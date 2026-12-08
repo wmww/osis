@@ -13,14 +13,18 @@
 - Merge reads only the commit header fields of §2.4.
 
 ## 1. Model
-- An **aspect state** is a tree of **fragments**, each of one merge **encoding** (§3.1) that fixes its state, join and read. A **position** holds one fragment: an aspect root, a struct field, an enum payload, a map entry's value, a list element's content.
-- A **write** is the smallest unit of authorship: a register value, an element creation, a reset, a flag, case, position or presence write. Each carries a **stamp** (§2.2). A write is never changed, only beaten by a later stamp or pruned by a reset.
-- A **delta** is a fragment of the same grammar as a state; applying it is join (§4.1).
-- A **reset** is a stamp on a fragment or element; every write under it with a smaller stamp is pruned (§4.2). It is the only way anything is removed, and a record left with no write goes.
+- An **aspect state** is a tree of **fragments**, each of one merge **encoding** (§3.1) that fixes its state, join and read.
+- A **position** holds one fragment: an aspect root, a struct field, an enum payload, a map entry's value or a list element's content.
+- A **write** is the smallest unit of authorship: a register value, an element creation, a reset, or a flag, case, position or presence write. Each carries a **stamp** (§2.2).
+- A write is never changed, only beaten by a later stamp or pruned by a reset.
+- A **delta** is a fragment of the same grammar as a state. Applying it is join (§4.1).
+- A **reset** is a stamp on a fragment or element. It prunes every write under it with a smaller stamp (§4.2).
+- A reset is the only way anything is removed. A record left with no write goes.
 - **Removal is final**:
-  - a map entry or list element is **live** while its creation is held and no reset reaches it (§5.6, §5.7); a write into one a reset reached stays in the state, hidden, until a reset prunes it, and never shows it again;
+  - a map entry or list element is **live** while its creation is held and no reset reaches it (§5.6, §5.7);
+  - a write into an entry or element a reset reached stays in the state, hidden, until a reset prunes it, and never shows the entry or element again;
   - an enum payload shows only while its case is current (§5.4);
-  - at a position (a register, a struct field, an aspect root) the later write wins: one at or above a reset there shows (§4.2).
+  - at a position such as a register, a struct field or an aspect root, the later write wins: one at or above a reset there shows (§4.2).
 - **Read** is a deterministic function from state to an osis value (spec/data-model.md §4). Apps see only reads.
 
 Notation: maps `{k: v}` in this file have int keys, sorted. The **writer** is the node producing a delta, a **reader** any node joining it.
@@ -28,38 +32,61 @@ Notation: maps `{k: v}` in this file have int keys, sorted. The **writer** is th
 ## 2. Stamps
 
 ### 2.1 Sources and dots
-A **dot** `(source, counter)`, counter ≥ 1, identifies one write for good (a delta's commit-level writes share one, §2.3) and is the identity of the element the write creates. Its **source** minted the counter:
+A **dot** `(source, counter)`, counter ≥ 1, identifies one write for good and is the identity of the element the write creates.
+- A delta's commit-level writes share one dot (§2.3).
+- A dot's **source** minted its counter. It is one of the three below.
 - `Commit(id)`: the commit itself, by its 32-byte ID. Counters run from 1 across all the commit's deltas, each aspect a disjoint range.
-- `Session(tid, nonce)`: a session of author `tid` (the thing its commits are signed as, spec/permissions.md §1) under a random 16-byte nonce.
-  - A new start is a new session: two copies of one store running at once, or one restored from a backup, are distinct sessions. A node also begins a new one, under a nonce no earlier session of it used, once a session-form write of the current one turns invalid (spec/sync-compaction.md §2).
-  - Every content write, durable or ephemeral, uses the current session, but ephemeral writes with an expiry use a second session begun with it.
-  - Counters are per (aspect, session), contiguous from 1, never reused, and kept in memory only: a session leaves no counter behind.
-  - A session-form commit carries its writes as its own, a snapshot as foreign stamps (§8).
-- `Derived(dot)`: synthetic, never written by a writer; made only by the register embedding (§7), for several identities out of one register write `dot`. Counters start at 1.
-
-A commit writes in one form, marked once in its header (spec/commits.md §3). Every write belongs to the author of its dot (of the underlying dot for `Derived`), for attribution, frontiers and un-merge.
+- `Session(tid, nonce)`: a session of author `tid` under a random 16-byte nonce. The author is the thing its commits are signed as (spec/permissions.md §1).
+  - A new start is a new session. Two copies of one store running at once, or one restored from a backup, are distinct sessions.
+  - A node also begins a new session, under a nonce no earlier session of it used, once a session-form write of the current one turns invalid (spec/sync-compaction.md §2).
+  - Every content write, durable or ephemeral, uses the current session. Ephemeral writes with an expiry instead use a second session begun with it.
+  - Counters are per (aspect, session), contiguous from 1 and never reused.
+  - Counters are kept in memory only: a session leaves no counter behind.
+  - A session-form commit carries its writes as its own. A snapshot carries them as foreign stamps (§8).
+- `Derived(dot)`: a synthetic source, made only by the register embedding (§7) for several identities out of one register write `dot`. No writer writes it. Its counters start at 1.
+- A commit writes in one form, marked once in its header (spec/commits.md §3).
+- Every write belongs to the author of its dot, for attribution, frontiers and un-merge. A `Derived` dot's write belongs to the author of the underlying dot.
 
 ### 2.2 Timestamps and stamps
 - A **timestamp** `ts` is one integer `wall_ms * 2^16 + logical`, `wall_ms < 2^47`.
-- **Clock**: a node's clock is `max(own wall clock, last ts seen)` (spec/sync-streams.md §1), `logical` counting up within one `wall_ms`. Receiving a commit advances it to the commit's ts.
-- **Parking**: a received commit with `wall_ms(ts)` more than `MAX_DRIFT` ahead of the receiver's wall clock is **parked**: kept unjoined and counted as not received (§8 Frontiers) until the wall clock catches up, then joined. A commit the node makes itself is never parked, whoever signs it.
-- A **stamp** is `(ts, dot)`; every write of a commit has the commit's ts.
+- **Clock**: a node's clock is `max(own wall clock, last ts seen)` (spec/sync-streams.md §1). `logical` counts up within one `wall_ms`.
+- Receiving a commit advances the clock to the commit's ts.
+- **Parking**: a received commit with `wall_ms(ts)` more than `MAX_DRIFT` ahead of the receiver's wall clock is **parked**.
+  - A parked commit is kept unjoined and counted as not received (§8 Frontiers) until the wall clock catches up. It is then joined.
+  - A commit the node makes itself is never parked, whoever signs it.
+- A **stamp** is `(ts, dot)`. Every write of a commit has the commit's ts.
 - **Total order on stamps**: by ts, then dot. "Later", "greater" and "wins" mean this order everywhere.
   - Dots order by source kind (`Session` < `Commit`), then source bytes (tid and nonce; commit ID), then counter.
   - `(Derived(d), i)` orders as the sequence `(d.source, d.ctr, i)` against any other dot's `(source, ctr)`: right after `d`, below every other greater write.
   - Two different writes never compare equal, except commit-level writes sharing a delta stamp (§2.3) and one write's copies in several records of a map dot (§5.6).
-- **Next stamp**: every stamp a node holds has a ts at most that of a commit it applied (a snapshot carries none above its own, §8), so its next commit stamps above all it holds, except the ephemeral commit that follows a durable one under its ts (spec/sync-compaction.md §2).
+- **Next stamp**: a node's next commit stamps above every stamp it holds, except the ephemeral commit that follows a durable one under its ts (spec/sync-compaction.md §2).
+  - Every stamp a node holds has a ts at most that of a commit it applied. A snapshot carries none above its own (§8).
 
 ### 2.3 Counters and attribution
 A delta's writes take counters from the range `[lo, hi)` of its source.
-- **Commit-level writes** (register values, fragment and element resets, flag writes, case writes, presence writes) all have the **delta stamp** `(ts, source, lo)`. A delta holds at most one per register; against its own reset they win by `>=` (§4.2).
-- **Creations and position writes** (sequence, set and map element creations, bag contributions, position writes, §6.1): each takes its own counter, the next in op order from `lo`. The first creation shares `lo` with the delta stamp; the two meet only as a text element's char register, where a flag write wins the tie (§5.7).
+- **Commit-level writes** are register values, fragment and element resets, flag writes, case writes and presence writes. They all have the **delta stamp** `(ts, source, lo)`.
+  - A delta holds at most one per register.
+  - Against the delta's own reset they win by `>=` (§4.2).
+- **Creations and position writes** are sequence, set and map element creations, bag contributions and position writes (§6.1). Each takes its own counter, the next in op order from `lo`.
+  - The first creation shares `lo` with the delta stamp. The two meet only as a text element's char register, where a flag write wins the tie (§5.7).
 - `hi = max(lo + 1, last counter + 1)`: every delta takes at least one counter.
-- A reader checks that every own-source write lies in `[lo, hi)`, every commit-level write has the delta stamp, and every own-source dot used as an element identity or anchor is in `[lo, hi)` (created here) or below `lo`. A counter repeated other than by copies of one write in several records of a map dot is a forged copy, joined by copy order (§4.1), not rejected.
-- **Attribution**: a write belongs to the delta whose range holds its dot (a `Derived` dot's to its underlying dot's delta; commit form: the commit's delta on that aspect); an element's or entry's creation to the delta of the element's dot.
+- A reader checks that:
+  - every own-source write lies in `[lo, hi)`;
+  - every commit-level write has the delta stamp;
+  - every own-source dot used as an element identity or anchor is in `[lo, hi)`, created here, or below `lo`.
+- A counter repeated, other than by copies of one write in several records of a map dot, is a **forged copy**. It is joined by copy order (§4.1), not rejected.
+- **Attribution**: a write belongs to the delta whose range holds its dot.
+  - A `Derived` dot's write belongs to its underlying dot's delta.
+  - In commit form, that delta is the commit's delta on the aspect.
+  - An element's or entry's creation belongs to the delta of the element's dot.
 
 ### 2.4 What merge reads from the header
-The commit's ts; per delta `(tid, ak, [lo, hi), delta hash)`, one delta per (tid, ak); the dot form (commit, or session with its nonce); the snapshot mark (a snapshot carries only foreign writes and takes no counters, §8); `expires` (§4.7). No other header field affects merge.
+Merge reads only these header fields:
+- the commit's ts;
+- per delta, `(tid, ak, [lo, hi), delta hash)`, one delta per (tid, ak);
+- the dot form: commit, or session with its nonce;
+- the snapshot mark (§8): a snapshot carries only foreign writes and takes no counters;
+- `expires` (§4.7).
 
 ## 3. Wire grammar
 Deltas and snapshots are osis canonical CBOR (spec/data-model.md §5). A **delta** is `[nonce, Sources, Commits, Fragment]`, a 16-byte random nonce first; it is self-contained, and its hash covers the whole array. A **writer's delta** is one not marked snapshot.
