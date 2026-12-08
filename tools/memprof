@@ -22,7 +22,8 @@ if [ ! -f "$lib" ] || [ "$src" -nt "$lib" ]; then
 fi
 status=0
 MEMPROF_OUT="$out" LD_PRELOAD="$lib" "$@" || status=$?
-for f in "$out".*; do
+for f in "$out".[0-9]*; do
+    case "${f##*.}" in *[!0-9]*) continue ;; esac
     [ -f "$f" ] && python3 "$dir/memprof_report.py" "$f" --top 40
 done
 exit $status
