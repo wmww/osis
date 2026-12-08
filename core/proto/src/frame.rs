@@ -108,8 +108,8 @@ mod tests {
         assert_eq!(d.pending(), 0);
     }
 
-    // spec/wire.md §11.1 (Hello: at most 16 versions, so a small first frame), spec/sync.md §2 Bounded input:
-    // no unbounded allocation; a declared length above the cap fails before any body arrives
+    // spec/wire.md §11.1 (Hello: at most 16 versions, so a small first frame): a declared length
+    // above the cap fails before any body arrives
     #[test]
     fn capped_first_frame() {
         let mut d = FrameDecoder::new();
@@ -122,9 +122,9 @@ mod tests {
         assert_eq!(d.next_frame().map(|f| f.map(|b| b.len())), Ok(Some(MAX_HELLO_BODY)));
     }
 
-    // spec/sync.md §2 (no peer input causes unbounded allocation): once a large frame is
-    // handed out the decoder holds no frame-sized buffer, whether the input ended with it or with
-    // the start of a small next frame (a connection is charged only `pending`)
+    // spec/sync.md §2 (What a node holds of an input is bounded by the bytes its author
+    // delivered): once a large frame is handed out the decoder holds no frame-sized buffer,
+    // whether the input ended with it or with the start of a small next frame
     #[test]
     fn large_frame_buffer_released() {
         let big = encode_frame(&vec![0x40; 1 << 20]);
