@@ -62,7 +62,7 @@ Ephemeral data is Core's memory class end to end.
 
 ## Caps and full peers
 - **Decode rule** (spec/sync-compaction.md §2 Holding): nothing of a memory commit from others is decoded before every page and value root it links is held (`apply::memory::memory_gate`). Only a commit whose author signed it waits so. A waiting one is examined again by the engine's own wakes, as a durable one.
-- **Caps**: only a node keeping S unread caps S's ephemeral entries (notes/sync-store.md Caps); a reader holds every ephemeral commit it reads. A peer's refusal: the writer reports `EphemeralRefused` and retries.
+- **Caps**: only a node keeping S unread caps S's ephemeral entries (notes/sync-store.md Caps); no cap bounds what a reader holds (it forgets as Holders and expiry say). A peer's refusal: the writer reports `EphemeralRefused` and retries.
 - **Full peer** (spec/sync-compaction.md §2; spec/sync-judgement.md §4 Deletes): at a peer full for the unit, a writer deletes a forgotten commit's entries without waiting for its carrier there, which waits for the room they hold; else the peer keeps entries every holder forgot, and one with room for one refresh of a cursor and not two keeps the old one to its expiry. At most once per peer: a holder lacking the carrier logs it again, and deleting again would loop. Rejected: the full peer giving room that grew to what it refused before anything new (a carrier larger than the room freed is refused again and the loop goes on).
 
 ### Bounds

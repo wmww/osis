@@ -1126,7 +1126,7 @@ fn ephemeral_page_past_items_refused() {
 /// spec/sync-compaction.md §2 (Holding: nothing of one from another node is decoded before its
 /// header lists): a received memory commit waits for the blobs its walk reaches (pages, value
 /// roots) only once its author's signature checks: a false one is bad input at once, nothing
-/// kept waiting; a true one waits undecoded.
+/// kept waiting; a true one waits undecoded, and the engine applies it once its pages arrive.
 #[test]
 fn memory_commit_waits_only_signed() {
     let mut w = world(false);
@@ -1144,6 +1144,10 @@ fn memory_commit_waits_only_signed() {
     let out = e.ingest_memory(&pk.bytes).unwrap();
     assert_eq!(out, crate::Ingested::Pending(pk.id, crate::Reason::WaitBlobs));
     assert!(!osis_base::costs::take().iter().any(|x| x.0 == "examine"), "nothing of it examined");
+    // its pages arriving apply it: the engine examines a waiting memory commit again as a durable one
+    e.put_memory_blobs(pk.blobs.clone()).unwrap();
+    e.reexamine().unwrap();
+    assert!(e.holds_memory(&pk.id) && !e.memory_pending(&pk.id), "applied once its pages arrive");
 }
 
 /// Hostile paged snapshots with several problems each (a carried write stamped after the

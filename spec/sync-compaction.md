@@ -68,7 +68,7 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
     - Once a commit with a part so dropped is forgotten, its author deletes its entries at a peer that keeps S unread once a superseder or coverer of its parts is held there, a superseder standing for the snapshot in Deleting at a peer that keeps S unread, and no other node deletes them.
     - One whose every part is superseded on arrival is not held.
     - An own write with `expires` superseded by a later own write before it was sent is never sent.
-- **Caps**: a node that keeps S unread carries S's ephemeral entries up to its cap (spec/sync-store.md §6 Caps). An entry it refuses reaches no holder through it until room appears there (an entry leaving, expiry included), when it pulls S again (spec/sync-streams.md §4 Full). A reader holds every ephemeral commit it reads.
+- **Caps**: a node that keeps S unread carries S's ephemeral entries up to its cap (spec/sync-store.md §6 Caps). An entry it refuses reaches no holder through it until room appears there (an entry leaving, expiry included), when it pulls S again (spec/sync-streams.md §4 Full). No cap bounds what a reader holds of what it reads (Holding).
 - **Relay-only commits**:
   - **Dropped unopened**: a relay-only blob as spec/sync-store.md §6 Relay-only drops it (size, expiry, a repeat of its blob ID, the unit's floor).
   - **Delivery**: it verifies the rest like an ephemeral commit and tells its valid ephemeral signal parts to listeners once (spec/data-model.md §2). It holds and logs nothing.
