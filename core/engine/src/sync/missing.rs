@@ -15,13 +15,28 @@
 //! Placed and dropped at the end of the transaction that moved a commit in `Indexes::missing`
 //! (`judge_due`), placed anew when a part of it comes to count missing; whether each has ended is
 //! judged after a transaction that placed one and at each complete pass noted
-//! (`Engine::rejudge_asks`), once ended for good. Memory only: an open places every ask anew, so
-//! a restart asks again.
+//! (`Engine::rejudge_asks`), once ended for good. Rows `mw/` keep each ask across a restart, so a
+//! quiet start asks nothing again.
 
 use crate::engine::{Core, Engine, Missing, Tx};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use osis_base::{CommitId, Tid};
+use osis_store::Shred;
 use std::collections::BTreeSet;
+
+/// `mw/` + commit: an ask's place (u64 BE) and whether it ended (one byte).
+const ROWS: &[u8] = b"mw/";
+
+fn key(c: &CommitId) -> Vec<u8> {
+    [ROWS, &c.0].concat()
+}
+
+fn put(tx: &mut Tx<'_>, c: CommitId, a: Ask) -> Result<()> {
+    let v = [&a.at.to_be_bytes()[..], &[u8::from(a.ended)]].concat();
+    tx.txn.put_local(&key(&c), &v, Shred::No)?;
+    tx.core.ix.asks.insert(c, a);
+    Ok(())
+}
 
 /// A held commit's ask for its missing parts (`Indexes::asks`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -73,12 +88,34 @@ pub(crate) fn judge_due(tx: &mut Tx<'_>) -> Result<()> {
         let missing = tx.core.ix.commits.get(&c).is_some_and(|m| m.missing_parts().next().is_some());
         let held = tx.core.ix.asks.contains_key(&c);
         if missing && (came || !held) {
-            tx.core.ix.asks.insert(c, Ask { at: tx.core.place, ended: false });
+            put(tx, c, Ask { at: tx.core.place, ended: false })?;
             tx.core.asks_new.insert(c);
         } else if !missing && held {
+            tx.txn.remove_local(&key(&c), Shred::No)?;
             tx.core.ix.asks.remove(&c);
         }
     }
+    Ok(())
+}
+
+/// Loads the asks at an open, once the held commits are indexed: indexing them came to count
+/// nothing missing, so a stored ask stands (`judge_due`); the pass place goes on from the highest.
+pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
+    let bad = || Error::Corrupt("ask");
+    let rows = tx.scan_rows(ROWS, |k, v| {
+        let c = CommitId(k.try_into().map_err(|_| bad())?);
+        let (at, ended) = v.split_at_checked(8).ok_or_else(bad)?;
+        let at = u64::from_be_bytes(at.try_into().map_err(|_| bad())?);
+        Ok((c, Ask { at, ended: ended == [1] }))
+    })?;
+    tx.core.place = tx.core.place.max(rows.iter().map(|(_, a)| a.at).max().unwrap_or(0));
+    for (c, a) in rows {
+        if !a.ended {
+            tx.core.asks_new.insert(c);
+        }
+        tx.core.ix.asks.insert(c, a);
+    }
+    tx.core.asks_due.values_mut().for_each(|came| *came = false);
     Ok(())
 }
 
@@ -110,7 +147,9 @@ impl Engine {
             return Ok(());
         }
         self.run(|tx| {
-            tx.core.ix.asks.extend(ended);
+            for (c, a) in ended {
+                put(tx, c, a)?;
+            }
             Ok(())
         })
     }

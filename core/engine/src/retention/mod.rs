@@ -2370,11 +2370,10 @@ mod tests {
         e.check_index();
     }
 
-    // spec/sync-judgement.md §4 (Asked by ID: from when it comes to have a part counting so; a
-    // restart asks again): C writes two aspects, both dropped under snapshots. Its first part goes
-    // missing (its cover stripped) and is unanswered through a pass; its second goes missing
-    // later: asked for anew, through a pass of its own, before C may be forgotten; a restart asks
-    // again. Fails with the ask kept ended (C forgotten at once, its second part never asked for).
+    // spec/sync-judgement.md §4 (Asked by ID: from when a part of it comes to count so): C
+    // writes two aspects, both dropped under snapshots. Its first part goes missing (its cover
+    // stripped) and is unanswered through a pass; its second goes missing later: asked for anew,
+    // through a pass of its own, before C may be forgotten; the end outlasts a restart. Fails with the ask kept ended (C forgotten at once, its second part never asked for).
     #[test]
     fn a_part_missing_after_its_commit_went_unanswered_is_asked_for() {
         let (mut lp, t, _, _, reg, other) = purger_and_writer();
@@ -2425,7 +2424,7 @@ mod tests {
         pass(&mut lp);
         assert!(lp.peers[0].engine.forgettable(&c).unwrap(), "unanswered through a pass of its own");
         lp.peers[0].restart(1).unwrap();
-        assert!(!crate::sync::missing::unanswered(&lp.peers[0].engine.core, &c), "a restart asks again");
+        assert!(crate::sync::missing::unanswered(&lp.peers[0].engine.core, &c), "a quiet start asks nothing again");
     }
 
     // spec/history.md §1 Bodies and deaths (a write of a delta invalid here supersedes nothing):
