@@ -163,12 +163,12 @@ instances=(
   "forkgrant rotation ForkGrant FG_rule_probe.cfg fail:Unsettled"  # probe: the rule's world settles with both sides' writes made
   "forkgrant rotation ForkGrant FG_waits_one.cfg pass"             # stale only where the keyset waits: holds while one side grants
   "forkgrant rotation ForkGrant FG_waits.cfg fail:NoLeak"          # ... and leaks once both do (the leak as found)
-  "forkgrant rotation ForkGrant FG_waits_churn.cfg fail:Quiet"     # ... and each re-seal into the other side's epoch costs that side a rotation
+  "forkgrant rotation ForkGrant FG_waits_churn.cfg pass"           # ... re-seals: no churn, a rotation that cannot box X records it, so each side's epochs name its own lowering
   "forkgrant rotation ForkGrant FG_sealer.cfg fail:NoLeak"         # negative control: the rule read at sealing only (a box put before its author held the fight)
-  "forkgrant rotation ForkGrant FG_text.cfg fail:NoLeak"           # negative control: a box at an excluded keyset not stale
+  "forkgrant rotation ForkGrant FG_text.cfg fail:NoLeak"           # negative control: a box at an excluded keyset not stale, both sides granting
   "forkgrant rotation ForkGrant FG_exclude.cfg fail:Kept"          # rejected: a box at a keyset not taken in excludes its epoch (a side loses the shared epoch)
   "forkgrant rotation ForkGrant FG_nocarry.cfg fail:Kept"          # rejected: no history carries such an epoch
-  "forkgrant rotation ForkGrant FG_reach.cfg fail:Quiet"           # rejected: Stale read through the histories that give an epoch (the sides rotate in turn for good)
+  "forkgrant rotation ForkGrant FG_reach.cfg pass"                 # Stale read through the histories that give an epoch: no churn either, for the same reason
   "forkgrant rotation ForkGrant FG_reseal.cfg fail:NoTake"         # negative control: the other side seals its own keysets for the grant
   "planted rotation Planted P_leaveout.cfg pass"    # a secrets.0 snapshot leaves out records at epochs its writer has not verified (spec/keys.md §9 Established and current)
   "planted rotation Planted P_wait.cfg fail"        # negative control: waiting for every keyed epoch stops compaction for good

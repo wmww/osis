@@ -53,9 +53,9 @@ Why it holds: an honest node holding a fight encrypts under an epoch that reache
 - A node holding the fight puts none. Where it would (granting the forked holder, re-sealing it into an epoch made without it) the epoch leaves the holder out with nothing recorded, which is judged as a box at each of the holder's keysets (the third completion): stale, so the role is rotated, and the rotation commit boxes the holder. A grant makes that rotation in its own commit, as a grant without history does. The new epoch names the lowering and is excluded where it is defeated; its history hands the holder the shared epochs before it.
 - A box put before its author held the fight, or by a hostile writer, blocks the epoch at every node once it holds the fight: each side rotates once, and neither writes under the epoch again (`FG_rule_ign`; reading the rule at sealing only leaks, `FG_sealer`).
 - A shared epoch stays shared. Each side's rotations carry it, and each side's grant of the forked holder gives that side's party the shared writes and its own side's, never the other's.
-- The other side's epochs made without the forked holder are merged by a rotation, never re-sealed into, so they take no box that would be stale there. Before this rule each re-seal cost the other side a rotation, for as long as both wrote (`FG_waits_churn`).
+- The other side's epochs made without the forked holder are merged by a rotation, never re-sealed into, so they take no box that would be stale there. A rotation that cannot box the forked holder records it left out (spec/keys.md §12 Left out), its causes that side's lowering, so each side's epochs since it held the grant name that side and the other never re-seals into them (`FG_waits_churn` passes).
 
-Stale reads an epoch's own boxes, not those of the epochs whose history gives it. A side's rotation that lists a shared epoch hands it to that side's holders; the other side goes on writing under it, and those writes are shared. Reading Stale through histories would have each side rotate in answer to the other for good (`FG_reach`).
+Stale reads an epoch's own boxes, not those of the epochs whose history gives it. A side's rotation that lists a shared epoch hands it to that side's holders; the other side goes on writing under it, and those writes are shared. Reading Stale through histories churns nowhere in ForkGrant either, for the reason above (`FG_reach` passes).
 
 Who writes what the rule reads: the box, a writer of the thing or (a reader box) a holder of the epoch, either of which can already force one rotation with a box at a superseded keyset; the keyset's names, its rotator; the epoch's names, its rotator. A party the node's reading removed writes none of them validly. The rule moves no exclusion, so a hostile box takes no epoch from either side.
 
@@ -117,7 +117,7 @@ core/test/tla/rotation (README there), `../run.sh forkseed|forkstore|forkwalk|fo
 - `ForkWalk` (does exclusion feed the walk; the walk given, not modelled): the rule passes both worlds; today's stratified text and the fixpoint each fail one (Roles and keys).
 - `ForkGrant` (each side granting the forked holder, re-seals, a side that learns of the fight late): the rule passes with both sides granting, with one, and with one granting before it holds the fight (`FG_rule`, `FG_rule_ign`, `FG_rule_one`: `NoLeak`, `NoTake`, `Quiet`, `LiveW`, `Kept`, `Readable`). Stale only where the keyset waits holds while one side grants and leaks once both do (`FG_waits_one`, `FG_waits`). Other fails are named in A box put later; the other side sealing for the role fails `NoTake` (`FG_reseal`).
 
-`ForkSeed` predates A box put later: it reads Stale through histories and rotates only when every current epoch is blocked, which hides the churn `FG_reach` shows; its `NoLeak` also counts a shared write its writer knew the other side's history gave. It needs bringing in line before its unfinished instances are run again.
+`ForkSeed` predates A box put later: it reads Stale through histories and rotates only when every current epoch is blocked; its `NoLeak` also counts a shared write its writer knew the other side's history gave. It needs bringing in line before its unfinished instances are run again.
 
 Not modelled: the walk and its sides, switching, several nodes per side, depth past one holder (a box put later inside a holder of the thing), tip adds and reader boxes as boxes put later, caps and floods at a store, the path clause of the fourth completion (a rotation, box or re-seal through a grant with no key standing).
 
@@ -151,11 +151,10 @@ Each piece lands on its own and names the tests it deletes. Piece 1 (deleting th
    - a choice switching away makes a joined part whose epoch now waits wait (`atomic::wait_again` follows every input of the epoch's wait), the node's own parts included; no disputes test drives it;
    - the path clause (completion 4);
    - tip adds put boxes later at old epochs and are not judged by the rule (not modelled either);
-   - FG_waits_churn's re-seal churn is not reached in the engine with the rule off: a holder left out with nothing recorded is judged boxed at each of its held keysets, its keyset from before the fight among them, which misses the removal, so the node rotates rather than re-seals; the late-box tests are the grant and the box put before the fight;
    - main's keep clause of other-side bodies is restated (spec/validity.md §5.2 Another side's writes), not deleted: the contested R stays kept so the fight stays in F.
-5. **Stores by every side** (the sides of a fight and the two store queries; spec/sync-store.md §3, §6). Deletes "Forks: every head epoch counts", notes/disputes.md's Storage under a fork with core/test/tla/sides, and the coherence rule's third item.
+5. **Stores by every side** (the sides of a fight and the two store queries; spec/sync-store.md §3, §6). Not started: the engine keeps one reading, so another side's head needs a hypothetical switch (piece 6's re-judgement) or a second, side-parametrized establishment (issues/store-sides-reading.md). Deletes "Forks: every head epoch counts", notes/disputes.md's Storage under a fork with core/test/tla/sides, and the coherence rule's third item.
 6. **Switching**: once convergence's rows and re-judgement are built (notes/convergence-design.md, piece 2), a choice is an input move; delete the pull anew of the reach.
-Pieces 2 and 3 are independent; 4 needs both; 5 needs 4.
+Pieces 2 and 3 are independent; 4 needs both; 5 needs 4 and a way to read another side (piece 6, or the second route).
 
 ## Spec draft
 Exclusion is spec/validity.md §5.4, a box put later spec/keys.md §5 Stale; the store paragraph below replaces spec/sync-store.md §3 "Forks: every head epoch counts" in piece 5.

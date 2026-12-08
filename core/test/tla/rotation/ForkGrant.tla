@@ -9,7 +9,11 @@
 \* Grants grants it read, boxing X at its own side's keyset into its current
 \* epochs: a box put later, in a commit that is not the epoch's rotation
 \* commit. A re-seal puts one too. A grant's role stands wherever it is held;
-\* it gives key access only where its box's keyset is taken in.
+\* it gives key access only where its box's keyset is taken in. X counts as
+\* a holder wherever a grant is held: a rotation that cannot box it (no
+\* standing for keys taken in) records it left out at its keysets blocked
+\* there, whose causes are the rotator's side's lowering, so the epoch names
+\* that lowering (xrec) and is recorded, not left out with nothing recorded.
 \* Late (what a box put later does):
 \*  "names" (the rule: one naming a keyset that names a fork lowering its
 \*    epoch does not name is stale, at every node holding the fight; nobody
@@ -58,11 +62,11 @@ KBad(n, k) == CASE k = "x1" -> TRUE
 \* epoch e names keyset k (and so the fork lowering k names): through its
 \* rotation commit's box or an epoch it lists
 RECURSIVE Names(_, _)
-Names(e, k) == ye[e].xbox = k \/ \E j \in ye[e].lists : Names(j, k)
+Names(e, k) == ye[e].xbox = k \/ ye[e].xrec = k \/ \E j \in ye[e].lists : Names(j, k)
 Held(n) == {i \in hc[n] : TRUE}
 LateAt(n, e) == {i \in hc[n] : e \in bc[i].es}
 RECURSIVE EDrop(_, _)
-EDrop(n, e) == \/ KDrop(n, ye[e].xbox)
+EDrop(n, e) == \/ KDrop(n, ye[e].xbox) \/ KDrop(n, ye[e].xrec)
                \/ \E j \in ye[e].lists : EDrop(n, j)
                \/ Late = "exclude" /\ \E i \in LateAt(n, e) : KDrop(n, bc[i].k)
 Cur(n) == {e \in hy[n] : ~EDrop(n, e) /\ ~\E j \in hy[n] : ~EDrop(n, j) /\ e \in ye[j].lists}
@@ -71,6 +75,7 @@ ForkStale(n, i, e) == /\ n \in kn /\ ~Names(e, bc[i].k)
                       /\ Late = "names" \/ (Late = "sealer" /\ bc[i].kn)
 \* X holds the role wherever a grant is held; for keys only where its box is taken in
 KeyHolder(n) == \E i \in hc[n] : bc[i].grant /\ (Seal = "reseal" \/ ~KDrop(n, bc[i].k))
+HoldsX(n) == \E i \in hc[n] : bc[i].grant
 OwnGrant(n) == \E i \in hc[n] : bc[i].grant /\ SideOf(bc[i].by) = SideOf(n)
 BoxesAt(n, e) == ({ye[e].xbox} \ {"none"}) \cup {bc[i].k : i \in LateAt(n, e)}
 XBoxes(n, e) == {k \in BoxesAt(n, e) : ~KDrop(n, k)}
@@ -80,7 +85,7 @@ Reached(n, e) == IF Reach THEN {j \in hy[n] : e \in Hist({j})} ELSE {e}
 StaleAt(n, e) == \E j \in Reached(n, e) :
                    \/ ye[j].xbox # "none" /\ KBad(n, ye[j].xbox)
                    \/ \E i \in LateAt(n, j) : KBad(n, bc[i].k) \/ ForkStale(n, i, j)
-LeftOut(n, e) == KeyHolder(n) /\ XBoxes(n, e) = {}
+LeftOut(n, e) == HoldsX(n) /\ XBoxes(n, e) = {} /\ ye[e].xrec = "none"
 Blocked(n, e) == StaleAt(n, e) \/ LeftOut(n, e)
 Due(n) == \E e \in Cur(n) : Blocked(n, e)
 
@@ -88,7 +93,8 @@ NoCarry(n) == IF Late = "nocarry" THEN {e \in Cur(n) : \E i \in LateAt(n, e) : K
 Rot(n) ==
   /\ Due(n) /\ nr[n] < MaxR
   /\ ye' = Ext(ye, [by |-> n, lists |-> Cur(n), carry |-> Cur(n) \ NoCarry(n),
-                    xbox |-> IF KeyHolder(n) THEN SealK(n) ELSE "none", own |-> OwnGrant(n)])
+                    xbox |-> IF KeyHolder(n) THEN SealK(n) ELSE "none",
+                    xrec |-> IF HoldsX(n) /\ ~KeyHolder(n) THEN SealK(n) ELSE "none", own |-> OwnGrant(n)])
   /\ hy' = [hy EXCEPT ![n] = @ \cup {Len(ye) + 1}]
   /\ nr' = [nr EXCEPT ![n] = @ + 1]
   /\ UNCHANGED <<bc, hc, kn, wr, ns>>
@@ -116,7 +122,7 @@ Write(n) ==
 \* what names the other side's keyset brings the fight with it
 DeliverY(n) == \E e \in (1..Len(ye)) \ hy[n] :
   /\ ye[e].lists \subseteq hy[n]
-  /\ Other(n, ye[e].xbox) => n \in kn
+  /\ (Other(n, ye[e].xbox) \/ Other(n, ye[e].xrec)) => n \in kn
   /\ hy' = [hy EXCEPT ![n] = @ \cup {e}]
   /\ UNCHANGED <<ye, bc, hc, kn, wr, nr, ns>>
 DeliverC(n) == \E i \in (DOMAIN bc) \ hc[n] :
@@ -125,7 +131,7 @@ DeliverC(n) == \E i \in (DOMAIN bc) \ hc[n] :
   /\ UNCHANGED <<ye, bc, hy, kn, wr, nr, ns>>
 Learn(n) == n \notin kn /\ kn' = kn \cup {n} /\ UNCHANGED <<ye, bc, hy, hc, wr, nr, ns>>
 
-Init == /\ ye = [i \in {1} |-> [by |-> "0", lists |-> {}, carry |-> {}, xbox |-> "none", own |-> FALSE]]
+Init == /\ ye = [i \in {1} |-> [by |-> "0", lists |-> {}, carry |-> {}, xbox |-> "none", xrec |-> "none", own |-> FALSE]]
         /\ bc = [i \in {} |-> 0]
         /\ hy = [n \in YN |-> {1}] /\ hc = [n \in YN |-> {}] /\ kn = YN \ Ign
         /\ wr = {} /\ nr = [n \in YN |-> 0] /\ ns = [n \in YN |-> 0]
