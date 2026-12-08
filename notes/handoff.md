@@ -4,7 +4,7 @@
 ## In flight
 - `davit-spec-terms`: "end" and "standing" overloads split; sync-opens §4-§6 and sync-judgement Fetched again rewritten (cleanup).
 - `davit-forks-switch-review`: review of fork piece 6 (a1f1559661: a choice as one input move; trial_side for piece 5).
-- `davit-content-first-review`: review of e87883fc82 (a covered-dropped part refetched when its epoch starts waiting) and the guessed invalid/purged case.
+- `davit-conv-finish`: rest of convergence piece 2 (one want per commit, take_redeliver, Removed spec clauses), order seed 446220273286, then piece 3 if time.
 - `davit-harness4`: the engine harness gives certificates only where sync would (workflow).
 
 ## Next, in order
