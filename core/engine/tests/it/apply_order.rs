@@ -80,7 +80,7 @@ fn each_order(mut p: Peer, rest: &[Package], order: &mut Vec<usize>, check: &mut
 
 /// The shape of a history: B's writes (1-2), the frontier's point (0: before B's writes,
 /// backdated; 1 between them; the last: after them), the lowerer (0: A, the mint admin; 2: C, an
-/// admin of G), the thing minted with admin one of G's dependents (0: none; 1: created in a later
+/// admin of G), the thing minted with admin a thing minted with G (0: none; 1: created in a later
 /// commit, so it can arrive late after a late mint admin; 2: in its mint admin's commit), and what follows the
 /// lowering (0 nothing, 1 B writes again unaware, 2 A grants B again, 3 A gives B read on the
 /// item: a commit naming a former leaf), and whether B's last write, which the lowerer then

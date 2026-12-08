@@ -55,8 +55,8 @@ impl Default for Options {
 /// it, its settings written before anyone is granted: every message kept for good (expiry ends a
 /// disappearing one), replacements refused when editing is off, and who may delete a message.
 /// One commit makes it whole (record, `retention^.0`, settings, the strong in `holder`'s `holds.0`).
-/// Until its first grant or link it is dependent, read by whoever reads `holder`; that first share
-/// makes it independent. Changing a setting later writes `retention^.0` whole; a participant
+/// Until its first grant or link its epochs derive from `holder`'s, so whoever reads `holder` reads
+/// it; that first share gives it random epochs. Changing a setting later writes `retention^.0` whole; a participant
 /// who has not seen it writes as before (its messages keep the expiry they were written with).
 pub fn create(db: &Osis, o: &Options, holder: Tid) -> Result<Tid> {
     let purge = match o.purge_by {

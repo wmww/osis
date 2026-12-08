@@ -22,7 +22,7 @@ pub(crate) fn synced(n: usize) -> LocalPeer {
     .0
 }
 
-/// `synced(n)` and `g`, an independent thing of peer 0's (`target_thing`), granting each of `grants` (peer, role), synced: built
+/// `synced(n)` and `g`, a thing of peer 0's with random epochs (`target_thing`), granting each of `grants` (peer, role), synced: built
 /// once per shape, a copy each call. Returns the peers, `g` and every peer's tid.
 pub(super) fn granted(n: usize, grants: &[(usize, Role)]) -> (LocalPeer, Tid, Vec<Tid>) {
     let (lp, (g, tids)) = LocalPeer::cached(&format!("rotation::granted/{n}/{grants:?}"), || {
@@ -48,7 +48,7 @@ pub(super) fn deliver_without_secrets(lp: &mut LocalPeer, from: usize, to: usize
     }
 }
 
-/// Peers: 0 = the mint admin of `t` (independent), 1 = W (a writer, then removed: rotation R1 of read
+/// Peers: 0 = the mint admin of `t` (random epochs), 1 = W (a writer, then removed: rotation R1 of read
 /// and write), 2 = P (an admin), 3 = N (an admin when `n_first`, else granted later by the
 /// caller). Returns R1's commits.
 fn removed_writer(n_first: bool) -> (LocalPeer, Tid, Vec<osis_base::CommitId>) {
@@ -2637,10 +2637,10 @@ fn departs_mark_void_elsewhere_through_holder() {
     assert!(!(opens && removed_reader_reads(&mut lp, g, &tids, 4)), "A encrypts under P's epoch, which V re-sealed to M");
 }
 
-/// D (0's) whose admin is T, a dependent thing of holder H (granted past the writer rules); H's writers
+/// D (0's) whose admin is T, a thing minted with holder H, its epochs derived (granted past the writer rules); H's writers
 /// W1 (1), W2 (2) read D; with a peer 3, it is a direct admin of D. D's rotator (0) has left.
 /// (lp, H, T, D).
-fn admin_through_a_dependent_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
+fn admin_through_a_thing_with_derived_epochs(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
     let mut lp = synced(n);
     let (o, w1, w2) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let h = sealable_actor(&mut lp, 0);
@@ -2678,13 +2678,13 @@ fn admin_through_a_dependent_thing(n: usize) -> (LocalPeer, Tid, Tid, Tid) {
 
 // spec/keys.md §11 (Encrypting under: a current epoch whose secret the node lacks, ordered
 // after a departure, is the rotators' boxed at it to judge): rotations stop once every epoch is
-// covered where it is read. D's admins are A (direct) and T, a dependent thing of holder H (no
+// covered where it is read. D's admins are A (direct) and T, a thing minted with holder H, its epochs derived (no
 // keyset: every rotation leaves it out); H's writers W1, W2 read D directly, so each may rotate
 // D's write role and holds only the write epochs it makes. D's rotator leaves; W1 rotates. Each
 // write epoch boxes A, which judges it; W2, lacking W1's, rotated, then W1, lacking W2's, for good.
 #[test]
 fn a_rotator_lacking_an_epoch_leaves_it_to_its_readers() {
-    let (mut lp, _, _, d) = admin_through_a_dependent_thing(4);
+    let (mut lp, _, _, d) = admin_through_a_thing_with_derived_epochs(4);
     let rounds = |lp: &mut LocalPeer| {
         let mut made = 0;
         for i in [1, 2, 3] {

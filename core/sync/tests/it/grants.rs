@@ -478,7 +478,7 @@ fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction() {
 
 // spec/sync-judgement.md §2 (Logging certificates: a record a role entry's evidence names goes as a
 // record), interim (notes/representation.md Build order), was (Holding a stub: role entries alone): Bob makes T1 in T0 and grants
-// Alice read on T1 (independent then); T1 holds T0 by a strong and the public reads T0, so T1's
+// Alice read on T1 (its epochs random then); T1 holds T0 by a strong and the public reads T0, so T1's
 // readers open its minting from T0. Alice, holding T1 as a stub until her grant applies, shown its
 // role entries alone, judges them by the record blob carrying T1's record, and reads T1.
 #[test]

@@ -19,7 +19,7 @@ fn peer(seed: u64) -> Peer {
 }
 
 // spec/sync-set.md §1, spec/keys.md §1 Epochs and keysets: a new node holds its node thing, minted with its
-// key and independent from its minting: `created.0` holding the key, `keys.0` with a keyset per
+// key and with random epochs from its minting: `created.0` holding the key, `keys.0` with a keyset per
 // role and a unit; its node root, minted with admin N, holds a strong to N.
 #[test]
 fn node_identity() {

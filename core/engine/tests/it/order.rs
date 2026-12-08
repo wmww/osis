@@ -62,8 +62,8 @@ pub(crate) enum Step {
     /// `by` grants `holder` `role` on `t` with an `until` (`ms` after the author's clock) and an
     /// the may-grant flag: a bare grant write like `SetGrant`, or with `flow` through `Engine::grant` (its
     /// authority checks, secrets, boxes, rotations). Scripted only (`random_step` never draws
-    /// it): a refusal panics. A may-grant grant needs the flow, which first makes G (dependent
-    /// in the setup) independent, about 12 KB.
+    /// it): a refusal panics. A may-grant grant needs the flow, which first gives G (derived epochs
+    /// in the setup) random epochs, about 12 KB.
     Grant { by: usize, t: usize, holder: usize, role: Role, until: Option<u64>, may_grant: bool, flow: bool },
     /// An explicit lowering (removal, or to read) with a frontier as of one of the holder's
     /// writes (`at`: 0 before all of them, backdated; the last: now).
@@ -180,11 +180,11 @@ pub(crate) enum Step {
     LinkedLower { by: usize, t: usize, holder: usize },
     // record-only things and the flows (`random_step` never draws these):
     /// `by` makes a thing by its record alone, whose mint admin is itself, or thing `admin` (needing
-    /// write on it), with a write on it: a dependent thing deriving from its mint admin, whose
+    /// write on it), with a write on it: a thing whose epochs derive from its mint admin, whose
     /// record grant no entry holds.
     RecordOnly { by: usize, admin: Option<usize> },
-    /// `by` grants `holder` (a peer, or 3: G) `role` on `t` through `Engine::grant`: a dependent
-    /// target is made independent first.
+    /// `by` grants `holder` (a peer, or 3: G) `role` on `t` through `Engine::grant`: a target
+    /// with derived epochs is given random ones first.
     GrantFlow { by: usize, t: usize, holder: usize, role: Role },
     /// `by` removes `holder`'s grant (a peer, or 3: G) on `t`, or lowers it to write, through
     /// `Engine::lower`: a mint admin's record grant included (a removal of no entry,
@@ -808,7 +808,7 @@ fn setup(seed: u64, addenda: bool) -> (LocalPeer, (Vec<Tid>, Tid)) {
 
 /// Plays `steps` on three peers: 0 is G's mint admin and gives 1 write and 2 admin on it. The
 /// peers write no addenda (`play_with` for histories carrying them).
-/// A new dependent thing's record at peer `by`, held by the node root's strong in a commit of its
+/// A new thing's record (its epochs derived) at peer `by`, held by the node root's strong in a commit of its
 /// own (spec/sync-set.md §2 Minting a thing), so the commit making it is on it alone. That commit
 /// is on the peer's node root, which no other node syncs: marked `seen`, never played.
 fn held_record(lp: &mut LocalPeer, by: usize, seen: &mut BTreeSet<CommitId>) -> osis_base::CreationRecord {
@@ -4939,7 +4939,7 @@ fn a_strong_after_a_lowering_waits_for_its_grant() {
 }
 
 // spec/keys.md §15 Lost access, No secret taken back: 0 makes T with admin G, takes admin there
-// and removes G's record grant, grants G read (T is made independent, its secrets boxed to G), writes T's
+// and removes G's record grant, grants G read (T is given random epochs, its secrets boxed to G), writes T's
 // `t:docs.0`, then removes G. A reader of G given that as made takes T's read secrets with the
 // grant and keeps them past the removal until a pass begun after the loss ends (When it learns
 // it); one given T's creation last applies the rest at once, where its roles give no secret, and

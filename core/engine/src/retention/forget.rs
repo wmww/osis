@@ -3,7 +3,7 @@
 //! spec/crypto.md, Deleted stays deleted). Runs in the transaction that drops the lost
 //! secrets, so it is done whole or not at all.
 //!
-//! A thing is forgotten when its independent is one of the things just lost and neither the
+//! A thing is forgotten when it is one of the things just lost and neither the
 //! node nor a held link key may read it now. Of a forgotten thing only the certificate material
 //! perm judges others' writes by stays: `created.0`, and the role-class aspects except
 //! `secrets.0` (grants, public keysets, units). Everything else goes, shredded:
@@ -57,7 +57,7 @@ pub(crate) enum Scope<'a> {
 /// What goes of a thing `forget` reaches.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Fate {
-    /// It stays: another path reads it, or its independent was not lost.
+    /// It stays: another path reads it, or it was not lost.
     Stays,
     /// A kept copy (`Core::ix.kept`).
     Kept,

@@ -400,7 +400,7 @@ fn an_admin_holding_the_may_grant_flag_grants_by_its_admin_path() {
 }
 
 // spec/permissions.md §2.3 Path's may-grant: every hop lets grant. H holds admin on T (both
-// independent); B writes H without the flag, C with it. B's grant on T is refused, though H
+// with random epochs); B writes H without the flag, C with it. B's grant on T is refused, though H
 // administers T; C's applies as a may-grant grant stating [H].
 #[test]
 fn a_flagless_writer_grants_nothing_through_an_admin_holder() {
@@ -434,8 +434,8 @@ fn a_may_grant_grant_by_a_record_grant_states_a_path_letting_grant() {
     spread(&mut lp);
     let t = thing_of(&mut lp, 0, h);
     spread(&mut lp);
-    // a holder other than its mint admin makes T independent (a dependent target is promoted by
-    // an admin alone)
+    // a holder other than its mint admin gives T random epochs (only an admin gives a target
+    // with derived epochs random ones)
     let x = thing_of(&mut lp, 0, pa);
     grant(&mut lp, 0, t, x, grant_of(Role::Read));
     grant(&mut lp, 0, h, pc, grant_of(Role::Write));

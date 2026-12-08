@@ -26,7 +26,7 @@ fn strong(e: &mut Engine, from: Tid, to: Tid, on: bool) {
     e.check_closure();
 }
 
-/// A dependent thing minted with admin `admin`, strongly referenced from `from` in the same transaction.
+/// A thing minted with admin `admin`, strongly referenced from `from` in the same transaction.
 fn make(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
     let (t, _) = crate::common::mint_from(e, admin, from, &[]);
     e.check_closure();
@@ -47,7 +47,7 @@ fn make_actor(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
 }
 
 // spec/sync-set.md §1, §2: a new account's node holds its node root, its node thing (by the node
-// root's strong), the account and the profile. A dependent thing minted with the
+// root's strong), the account and the profile. A thing minted with the
 // account as admin and referenced from it is held in its sync unit; removing the strong takes it out and
 // notes it as left with the sync unit it was in.
 #[test]
@@ -147,7 +147,7 @@ fn removal_costs_what_it_held() {
 // spec/sync-set.md §2 Not held: X in D's sync unit strongly references Y, a thing this node
 // never got, so D's keys do not open it and nothing else holds it: the strong is named, from X's
 // written strongs and in the whole list; a strong to a held thing is not. So is the node root's
-// strong to a thing never got: the local part holds only dependent things the node opens.
+// strong to a thing never got: the local part holds only things with derived epochs the node opens.
 #[test]
 fn a_strong_nothing_carries_is_named() {
     let (mut lp, _) = people(1);
@@ -173,8 +173,8 @@ fn a_strong_nothing_carries_is_named() {
     assert_eq!(all, want);
 }
 
-/// The `closure:` and sync set work of `edit` on a closure of `n` dependent things minted with admin D beside A
-/// (independent, minted with admin D) holding `m` dependent things, A sourced at another node, the sync set followed
+/// The `closure:` and sync set work of `edit` on a closure of `n` things with derived epochs minted with admin D beside A
+/// (random epochs, minted with admin D) holding `m` such things, A sourced at another node, the sync set followed
 /// before and after.
 fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
     let (mut lp, d) = alone();
@@ -371,7 +371,7 @@ fn try_make(e: &mut Engine, admin: Tid, from: Option<Tid>) -> osis_engine::Resul
 
 // spec/sync-set.md §2 Minting a thing: the commits of one storage transaction must
 // leave every thing they make in the node closure at its end, or nothing
-// applies. X and U are independent: a dependent thing minted with admin X referenced by X is made,
+// applies. X and U have random epochs: a thing minted with admin X referenced by X is made,
 // and so is one from U referenced only by X (the node reads U); one nothing references is refused
 // and leaves no commit; a thing minted in one commit and held by the next of its transaction is made,
 // and refused with that commit holding nothing, its record alone held by nothing and a holder of
@@ -386,7 +386,7 @@ fn a_thing_is_made_only_where_it_is_held() {
     let (x, u) = (make_actor(e, p, d), make_actor(e, p, d));
     let made = try_make(e, x, Some(x)).unwrap();
     assert!(e.closure_holds(&made));
-    assert!(try_make(e, u, Some(x)).is_ok_and(|t| e.closure_holds(&t)), "dependent on U, referenced by X");
+    assert!(try_make(e, u, Some(x)).is_ok_and(|t| e.closure_holds(&t)), "minted with U, referenced by X");
     let before = e.commit_ids().len();
     let r = try_make(e, x, None);
     assert!(matches!(r, Err(osis_engine::Error::NotHeld(_))), "held by nothing: {r:?}");
@@ -404,8 +404,8 @@ fn a_thing_is_made_only_where_it_is_held() {
     e.create_link(&p, &spec).unwrap();
 }
 
-// interim (notes/representation.md Build order), was (Sync unit; T's keys open): nested sharing. X and Y are independent, X is granted read on Y,
-// and X -> Y -> B with B dependent on Y. A reader of X (account 1, holding X by a strong) holds Y and
+// interim (notes/representation.md Build order), was (Sync unit; T's keys open): nested sharing. X and Y have random epochs, X is granted read on Y,
+// and X -> Y -> B with B minted with Y. A reader of X (account 1, holding X by a strong) holds Y and
 // B in X's sync unit, and has Y's unit in its sync set.
 #[test]
 fn nested_sharing_holds_what_the_shared_thing_reads() {
@@ -561,7 +561,7 @@ fn lowered_to_sync_the_head_keeps_its_write_keys() {
 
 // spec/sync-set.md §2 Cost: taking up an opener (a link key, as a bearer does) and making a
 // link cost what the new opener can open, never the node closure or every held thing: counted
-// (`closure:` and `reopen:`) with n and 10n independent things held.
+// (`closure:` and `reopen:`) with n and 10n things with random epochs held.
 #[test]
 fn a_take_up_costs_what_the_opener_opens() {
     let work = |n: usize| {
@@ -777,7 +777,7 @@ fn a_node_writes_only_what_it_holds() {
 }
 
 // spec/sync-set.md §3 (Nothing of R stays), spec/history.md §12 (What a held thing needs): a node's
-// own things are released whole as another's are. Dependent things minted with the node thing and
+// own things are released whole as another's are. Things minted with the node thing and
 // with the node root as admin, each written and then released, keep no
 // record, secret or part here: their record chains topping at this node keep nothing of them.
 #[test]
@@ -1230,7 +1230,7 @@ fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it() {
 
 // spec/sync-judgement.md §4 Dropped bodies: a thing whose record stays held outside the node
 // closure, entering it again, is pulled anew and its content comes back. Peer 0 makes X, and Y and
-// Z dependent in X's sync unit (X's strongs hold both; Y is Z's mint admin, Y's X's), and grants
+// Z in X's unit, their epochs derived (X's strongs hold both; Y is Z's mint admin, Y's X's), and grants
 // peer 1 read on X, which it holds. Peer 0 removes X's strong to Y: Y, still needed as Z's mint
 // admin, is released to its certificates. Peer 0 adds the strong back: no unit joins (Y's
 // bodies go under X's), so X's units are pulled anew, and Y reads again.

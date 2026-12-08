@@ -50,7 +50,7 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
 }
 
 /// T (node 0's, kept unread by node 1, read by node 2) strongs P, a thing node 0 made public, and
-/// D, a dependent of X, another public thing T reaches no other way. Node 2 reaches node 1 alone,
+/// D, minted with X, another public thing T reaches no other way. Node 2 reaches node 1 alone,
 /// which keeps T unread: whatever node 2 reads of P and D it reads from T's unit.
 fn reaching_public() -> (World, Tid, Tid, Tid) {
     let (mut w, t, _) = history::three(Gives::Reads, 1);
@@ -188,13 +188,13 @@ fn a_stranger_redeems_a_locator_after_a_rotation() {
 }
 
 // spec/wire.md §10, spec/links.md §5 Redeeming a locator: the link text is untrusted. A crafted locator of D,
-// a dependent of X that the public does not read, names Y (another thing the public reads) as
-// D's independent with Y's unit: node 1 follows Y and opens it, but D's record says its
-// independent is X, whose public grant is never held, so it writes no strong to D (the link
+// minted with X, which the public does not read, names Y (another thing the public reads) as
+// D's point with Y's unit: node 1 follows Y and opens it, but D's record says its
+// mint admin is X, whose public grant is never held, so it writes no strong to D (the link
 // reaches nothing: spec/links.md §5 Redeeming a locator) and reads nothing of it.
 #[test]
 #[ignore = "step 3 piece 2 (notes/representation.md Build order): untraced since opens per sharing point"]
-fn a_locator_naming_another_independent_reads_nothing_of_its_target() {
+fn a_locator_naming_another_point_reads_nothing_of_its_target() {
     let mut w = two_nodes();
     let a = w.node(0).account.unwrap();
     let x = make_actor(&mut w, 0, a, "x1");
@@ -206,7 +206,7 @@ fn a_locator_naming_another_independent_reads_nothing_of_its_target() {
     let crafted = osis_blob::Link::Locator(osis_blob::Locator { target: d, point: Some(y), ..ly });
     assert_eq!(w.redeem_any(1, &crafted), osis_sync::types::Waiting::Pending);
     w.run();
-    assert_eq!(reads(&mut w, 1, &d), None, "D read by a link naming another independent");
+    assert_eq!(reads(&mut w, 1, &d), None, "D read by a link naming another point");
     assert_eq!(reads(&mut w, 1, &x), None);
     let b = w.node(1).account.unwrap();
     let held: std::collections::BTreeSet<osis_base::Ref> = w.engine(1).get_typed(&b, &ct::HOLDS).unwrap().unwrap_or_default();

@@ -14,7 +14,7 @@
 //! - **Units.** Signers have no unit; every other thing in `unit_tids` has its own: the thing
 //!   and the members `Ev::Join`/`Ev::Leave` give it. Which things a
 //!   unit holds is the node closure's question (`addresses`), so here it is an input in time.
-//!   A thing outside `unit_tids` (a dependent thing) is carried only in the units holding it.
+//!   A thing outside `unit_tids` (no unit of its own) is carried only in the units holding it.
 //! - **Bodies.** A commit's body is under every unit whose unit holds the thing it writes
 //!   (roles-model commits write one thing: a copy per (commit, thing) is per commit here).
 //! - **The required set** of unit S over a held set H (`World::req`): the evidence closure
@@ -340,7 +340,7 @@ impl World {
     /// and record grants (`Rule::records`) on a path from S's thing to a thing of the unit, at any
     /// time. A record grant opens as a grant of admin from the mint admin to the thing it minted
     /// (spec/sync-set.md §2 T's keys open: effective role over paths that climb record grants; a
-    /// dependent's secrets derive from its mint admin's), standing since the thing's creation,
+    /// thing's derived secrets derive from its mint admin's), standing since the thing's creation,
     /// ordered before every write (spec/keys.md §2 Key access), and read at any time as grants
     /// are: a record grant removed later still opens (as a grant removed later does).
     fn chain_grants(&self, rule: &Rule, s: UnitTid, unit: &Things, reads: &BTreeSet<Grant>) -> BTreeSet<Grant> {
@@ -1146,7 +1146,7 @@ pub mod names {
     pub const O: Thing = 11;
     pub const D: Thing = 12;
     pub const R: Thing = 13;
-    /// A dependent of R (no unit of its own).
+    /// Minted with R, with no unit of its own.
     pub const E: Thing = 14;
     /// A third holder thing (W's), for paths of up to four holder things (`wide`).
     pub const H: Thing = 15;
@@ -1776,11 +1776,11 @@ pub const STORY_UNITS: usize = 6;
 
 /// roles-model's removed-node story (`paths::Sim`: may-grant grants, finalizes, `until`, covers, purges,
 /// addenda by the state-based rule, commits of several grant writes and of several
-/// things, self-removals, paths of two hops, a dependent written by descent)
+/// things, self-removals, paths of two hops, a thing written by descent)
 /// as an evidence world: its commits written in the order made, by the node of their signer (the
 /// hostile moves and every commit signed by X, whose keys and secrets the hostile party holds, by one hostile
 /// node), each node syncing what the story's does, readers trusting the honest removals. Units
-/// A, A2, ORG, T1, T2; D1, minted with T1, is in T1's unit (a dependent, no unit). `units`
+/// A, A2, ORG, T1, T2; D1, minted with T1, is in T1's unit (no unit of its own). `units`
 /// (`0..STORY_UNITS`) crosses things with units: 0 each alone; 1 ORG (on T2's paths) in T2's
 /// unit; 2 T1 (and D1) in A's unit (a path thing's unit holding the written thing); 3 ORG joining
 /// T2's unit after the removal; 4 ORG in T2's unit, leaving it after the removal; 5 T1 (and D1)

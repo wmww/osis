@@ -5,7 +5,7 @@ use crate::harness::history::value_ak;
 use osis_base::{Tid, Value};
 use osis_engine::Mutation;
 
-/// A two-node world (node 1 its account's second node) and a dependent of A made by node 0.
+/// A two-node world (node 1 its account's second node) and a thing minted with A by node 0.
 fn world() -> (World, Tid) {
     let mut w = World::new(0);
     w.add_node();
@@ -24,7 +24,7 @@ fn world() -> (World, Tid) {
 }
 
 // spec: none (measurement: notes/test-scale.md Scale; issues/memory-per-commit.md).
-/// By hand (`MEM_N` commits, default 50): node 0 writes a small value on a dependent of A
+/// By hand (`MEM_N` commits, default 50): node 0 writes a small value on a thing minted with A
 /// `MEM_N` times, each synced to node 1 and a second apart; the world is left live at exit, so
 /// `tools/memprof` records what both nodes keep.
 #[test]
@@ -115,7 +115,7 @@ fn write_values(w: &mut World, t: Tid, from: u64, n: u64) {
 // spec: none (measurement: notes/test-scale.md Scale; issues/memory-per-commit.md).
 /// What a held commit's followers keep is its own facts: per commit, a node's rows and sync
 /// read hold the reads of that commit's bodies, facts and judgements, each reading one row per
-/// thing for what is the thing's (how it syncs, its independent, whether its keys open it, the
+/// thing for what is the thing's (how it syncs, what its epochs derive from, whether its keys open it, the
 /// read floor), never that derivation's reads copied in. Counted at 10, 40 and 100 commits: the
 /// same reads per commit in both stretches, under what a copy of the per-thing derivations makes.
 #[test]

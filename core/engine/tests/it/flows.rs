@@ -1441,7 +1441,7 @@ fn inside_member_departure_leaves_holder_out() {
 // epoch was orphaned at that writer, whose rotation was orphaned at the admin: they rotated it
 // back and forth for good.
 #[test]
-fn dependent_mint_admin_gets_secrets_before_its_thing() {
+fn a_mint_admin_with_derived_epochs_gets_secrets_before_its_thing() {
     let (mut lp, ps) = people(3);
     let h = actor_of(&mut lp, 0, ps[0]);
     lp.peers[0].engine.grant(&h, &ps[1], &grant_of(Role::Write)).unwrap();
@@ -2349,8 +2349,8 @@ fn frontier_lists_covered_deltas_of_every_purge_by() {
 
 // spec/permissions.md §1.3 (mint admin), spec/keys.md §3 Derived and boxed roles; spec/wire.md §3: account 0
 // creates O (a chat) with itself as mint admin: its creation commit
-// carries `created.0` alone on O, a dependent of account 0 until its first grant makes it
-// independent. It grants account 1 admin, accounts 2 and 3 write. Its admins are
+// carries `created.0` alone on O, its epochs derived from account 0's until its first grant gives it
+// random ones. It grants account 1 admin, accounts 2 and 3 write. Its admins are
 // equal: account 1 removes account 0's record grant, stored nowhere. Writer 2 rotates
 // O to itself; the remaining admin recovers. O's admin grants on a thing below O through its record
 // chain.
@@ -2365,7 +2365,7 @@ fn chat_by_record() {
     assert_eq!(aks, BTreeSet::from(["created.0"]), "on O; beside it the account's strong holding it");
     assert_eq!(lp.peers[0].engine.mint_admin(&o), Some(ps[0]));
     assert_eq!(lp.peers[0].engine.role_on(&o).unwrap(), Some(Role::Admin));
-    assert!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap().is_none(), "A's dependent until its first grant");
+    assert!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap().is_none(), "epochs derived from A's until its first grant");
     for (p, r) in [(ps[1], Role::Admin), (ps[2], Role::Write), (ps[3], Role::Write)] {
         lp.peers[0].engine.grant(&o, &p, &grant_of(r)).unwrap();
     }
@@ -2449,12 +2449,12 @@ fn record_grant_removal_any_order() {
     }
 }
 
-// spec/keys.md §3 Derived and boxed roles, spec/crypto.md §3: a dependent thing (here minted with admin account 0's root D)
-// derives from its mint admin; the first grant makes it independent first (its rotation
+// spec/keys.md §3 Derived and boxed roles, spec/crypto.md §3: a thing with derived epochs (here minted with admin account 0's root D)
+// derives from its mint admin; the first grant gives it random epochs first (its rotation
 // before the grant, history carrying the derived epochs), and once the mint admin is removed it
 // opens nothing written since.
 #[test]
-fn first_grant_on_dependent_thing_rotates_first() {
+fn first_grant_on_a_thing_with_derived_epochs_rotates_first() {
     let (mut lp, ps) = people(3);
     let d = lp.peers[0].engine.tid();
     let (o, _) = lp.peers[0].engine.create_with_admin(&d).unwrap();
@@ -2465,7 +2465,7 @@ fn first_grant_on_dependent_thing_rotates_first() {
     let aks = |c: &CommitId| lp.peers[0].engine.header(c).unwrap().aspects.iter().filter(|a| a.tid == o).map(|a| a.ak.as_str().to_string()).collect::<BTreeSet<String>>();
     let new: Vec<CommitId> = done.commits.iter().filter(|c| !before.contains(c)).copied().collect();
     assert_eq!(new.len(), 2, "the rotation, then the grant");
-    assert!(aks(&new[0]).contains("keys.0") && !aks(&new[0]).contains("roles.0"), "made independent first");
+    assert!(aks(&new[0]).contains("keys.0") && !aks(&new[0]).contains("roles.0"), "given random epochs first");
     assert!(aks(&new[1]).contains("roles.0"));
     spread(&mut lp);
     assert_eq!(lp.peers[1].engine.get(&o, &ak("t:reg.0")).unwrap(), Some(s("derived")), "the grantee reads the derived write");
@@ -2493,8 +2493,8 @@ fn timed_admin(lp: &LocalPeer, i: usize) -> ct::Grant {
 }
 
 // spec/permissions.md §1.6 (The last admin): every write taking the last untimed admin's grant to
-// anything else is refused at its writer, on an independent thing (minted with an account) and a
-// dependent one (minted with the node thing) alike: a removal (here the admin's own),
+// anything else is refused at its writer, on a thing with random epochs (minted with an account) and
+// one with derived epochs (minted with the node thing) alike: a removal (here the admin's own),
 // a lowering below admin, an `until` by a lowering or by a grant. Refused, nothing is written.
 #[test]
 fn the_last_untimed_admin_is_kept() {
@@ -2516,7 +2516,7 @@ fn the_last_untimed_admin_is_kept() {
         assert_eq!(e.roster(&x).get(&a).map(|g| (g.role, g.until)), Some((Role::Admin, None)), "{x}: as it was");
     }
     assert_eq!(lp.peers[0].engine.commit_ids().len(), before, "nothing written");
-    assert_eq!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap(), None, "still dependent");
+    assert_eq!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap(), None, "epochs still derived");
 }
 
 // spec/permissions.md §1.6 (The last admin: a timed admin grant is no untimed admin): an admin
@@ -2570,11 +2570,11 @@ fn the_mark_lets_a_thing_go_adminless() {
     assert!(!e.destroyed(&t));
 }
 
-// spec/permissions.md §1.6 (The last admin: a dependent thing left so stays dependent): marked,
-// the last admin grant of a dependent thing goes; the thing stays dependent, its mint admin's
+// spec/permissions.md §1.6 (The last admin): marked, the last admin grant of a thing with derived
+// epochs goes; its epochs stay derived, its mint admin's
 // node still reads it by derivation, and nobody writes it.
 #[test]
-fn a_dependent_thing_marked_adminless_stays_dependent() {
+fn a_thing_marked_adminless_keeps_its_derived_epochs() {
     let (mut lp, _) = people(2);
     let n = lp.peers[0].engine.tid();
     let (o, _) = lp.peers[0].engine.create_with_admin(&n).unwrap();
@@ -2586,7 +2586,7 @@ fn a_dependent_thing_marked_adminless_stays_dependent() {
     for i in 0..2 {
         assert!(!lp.peers[i].engine.roster(&o).contains_key(&n), "peer {i}");
     }
-    assert_eq!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap(), None, "still dependent");
+    assert_eq!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap(), None, "epochs still derived");
     assert_eq!(lp.peers[0].engine.get(&o, &ak("t:reg.0")).unwrap(), Some(s("v")), "read by derivation");
     assert_eq!(lp.peers[0].engine.role_on(&o).unwrap(), None);
     let mut m = Mutation::new();

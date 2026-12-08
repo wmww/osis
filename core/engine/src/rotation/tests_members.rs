@@ -1701,9 +1701,9 @@ fn keyless_route_is_no_rotator() {
 }
 
 /// A destroyed holder's world (spec/keys.md §2 Closed): peer 0 makes T,
-/// expiring at `T0 + 50 s` (mint admin peer 0, independent) and X (independent),
+/// expiring at `T0 + 50 s` (mint admin peer 0, random epochs) and X (random epochs),
 /// grants T read on X; peer 2 makes G and peer 0 grants G read on T; peer 1 reads T, and peer
-/// 3 reads G; D is dependent, T its mint admin. Synced: T, X, G.
+/// 3 reads G; D's epochs derive from T, its mint admin. Synced: T, X, G.
 fn destroyed_world() -> (LocalPeer, Tid, Tid, Tid, Tid) {
     let mut lp = LocalPeer::new(4, 0, T0).unwrap();
     let me = lp.peers[0].engine.tid();
@@ -1740,8 +1740,8 @@ const T0: Time = Time(1_700_000_000_000);
 // T nor G, T's holder: peers 1 and 3, reading X only through T, open nothing of X's new epoch
 // from every secret they held and hold X for keys no more, nor any role on it (spec/permissions.md
 // §1.5 Close: T's grants end at its `expires`). Their nodes drop X keeping no copy, as at
-// a removal not saying retain (spec/keys.md §15 Lost access). Nobody holds D, T's
-// dependent, for keys
+// a removal not saying retain (spec/keys.md §15 Lost access). Nobody holds D, minted with
+// T, for keys
 #[test]
 fn destroying_a_holder_ends_access_through_it() {
     let (mut lp, t, x, g, d) = destroyed_world();

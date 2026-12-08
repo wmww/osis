@@ -1,7 +1,7 @@
 ---- MODULE EpochDerive ----
 \* Epoch-level derivation (notes/epoch-derivation.md): every epoch of a role
 \* of D is DERIVED (secret = kdf(mint admin M's epoch secret, tid, salt)) or
-\* RANDOM (boxed). No dependent/independent state, no promotion. One role
+\* RANDOM (boxed). No per-thing mode and no switch between modes. One role
 \* (read): content is what leaks.
 \*
 \* Parties: m1, m2 admins of M (so admins of D through the record grant);

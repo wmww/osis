@@ -523,8 +523,8 @@ impl Ways {
     /// The path from `from` into the thing (spec/permissions.md §1.4 Path): the things listed
     /// between them, each hop a direct grant or a descent (a run of record grants, whose things in
     /// between are not listed), the hops marked direct (a mint ancestor two or more record grants
-    /// up reaching by its direct grant), and whether its last hop is a record grant (so the thing's
-    /// own dependents are reached from the same listed things); the empty path for `from` itself.
+    /// up reaching by its direct grant), and whether its last hop is a record grant (so the things
+    /// minted with it are reached from the same listed things); the empty path for `from` itself.
     /// `None` where no path reaches it from `from`. O(its length × the record chains' depth).
     pub fn path(&self, records: &Records, from: &Tid) -> Option<(Vec<Tid>, PathMarks, bool)> {
         if *from == self.to {

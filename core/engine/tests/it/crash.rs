@@ -327,7 +327,7 @@ fn crash_every_write_of_a_hold_and_release() {
 // notes/node-closure.md (a rollback past the settle resets the follower), spec/sync-set.md §2:
 // a write removing D -> X fails at its store commit, after the node closure settled it (X and
 // Y, X -> Y, dropped and their grants no longer followed). The rollback holds them again, and Y
-// becoming independent then enters Y's sync unit at X's strong: the node closure equals one walked
+// given random epochs then enters its own unit at X's strong: the node closure equals one walked
 // afresh.
 #[test]
 fn a_write_failing_past_the_closures_settle_leaves_it_followed() {

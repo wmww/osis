@@ -40,9 +40,9 @@ fn keeps(lp: &mut LocalPeer, t: &Tid) -> bool {
     e.core.created(t).is_some()
 }
 
-/// A dependent thing minted with the node thing as admin with a value, held by a strong in the
+/// A thing minted with the node thing as admin with a value, held by a strong in the
 /// node root D's `holds.0`.
-fn dependent_of_d(lp: &mut LocalPeer) -> Tid {
+fn minted_with_d(lp: &mut LocalPeer) -> Tid {
     let e = &mut lp.peers[0].engine;
     let d = e.node_root().unwrap();
     let mut m = Mutation::new();
@@ -60,7 +60,7 @@ fn dependent_of_d(lp: &mut LocalPeer) -> Tid {
 #[test]
 fn a_destroyed_thing_is_held_and_released_as_any_thing() {
     let (mut lp, _) = people(1);
-    let (t, x) = (dependent_of_d(&mut lp), dependent_of_d(&mut lp));
+    let (t, x) = (minted_with_d(&mut lp), minted_with_d(&mut lp));
     let q = purge(&mut lp, t);
     past_floor(&mut lp);
     assert!(keeps(&mut lp, &t), "held: t keeps its record past the floor");

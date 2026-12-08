@@ -152,7 +152,7 @@ fn gaps(w: &World, rule: &Rule) -> Vec<Fail> {
 /// delivery never brings it there and its reader shows the write the node holding everything
 /// drops; each holds every property against its reference and is counted as the gap. Finding 1's
 /// and 17's (K writes D through [A, O], nobody honest syncs O with D or A), finding 3's (A raised
-/// on D after the removal, the removed K writing D), risk 3's (K writes E, a dependent of R, through
+/// on D after the removal, the removed K writing D), risk 3's (K writes E, minted with R, through
 /// [A, R], X syncing A alone, Y R alone). A node holding the removal that stamps D (Y syncing A)
 /// closes it.
 #[test]

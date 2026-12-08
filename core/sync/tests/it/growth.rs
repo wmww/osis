@@ -476,7 +476,7 @@ fn one_and_ten<T>(mut w: World, mut round: impl FnMut(&mut World, usize), end: i
     [(one, at_one), (w, at_ten)]
 }
 
-/// A round: node 0 mints a dependent thing with its account D as admin held from D, and one minted
+/// A round: node 0 mints a thing with its account D as admin held from D, and one minted
 /// with its node thing (held from the node root, `Engine::create_with_admin`), writes each, removes every strong to them and runs (a pass
 /// releases them).
 fn own_round(w: &mut World) {
@@ -1001,7 +1001,7 @@ fn declined_grants_count_alike_beside_neighbours() {
         &named![
             a_declined_grant_returns_storage_to_a_fresh_worlds,
             a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered,
-            a_dependent_thing_leaving_goes_while_its_unit_stays,
+            a_thing_leaving_goes_while_its_mint_admins_unit_stays,
             a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant,
             a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks,
             a_released_things_forgotten_commits_leave_no_own_entry,
@@ -1132,13 +1132,13 @@ fn releasing_a_retained_copy_returns_storage_to_a_fresh_worlds() {
     two_as_fresh(w, 2, "retained");
 }
 
-// Its dependent arm (spec/sync-set.md §3 Released: a thing leaving the node closure goes though
+// Its arm for a thing minted with another (spec/sync-set.md §3 Released: a thing leaving the node closure goes though
 // the unit that carried it stays): node 0 mints U with thing 0 as admin, held from thing 0,
 // which node 1's account reads and holds; thing 0 lets U go: at node 1 no row names U while
 // thing 0's unit stays; then both let thing 0 go, each node as a fresh world's.
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
-fn a_dependent_thing_leaving_goes_while_its_unit_stays() {
+fn a_thing_leaving_goes_while_its_mint_admins_unit_stays() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Write(0, 1), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
@@ -1151,7 +1151,7 @@ fn a_dependent_thing_leaving_goes_while_its_unit_stays() {
         assert!(named.is_empty(), "rows naming U at node 1: {named:?}\n{}", why_kept(&mut w, 1, &u));
     }
     let _ = play(&mut w, &[Unstrong(1, None, 0), Unstrong(0, None, 0), Run], String::new());
-    two_as_fresh(w, 2, "dependent");
+    two_as_fresh(w, 2, "minted with another");
 }
 
 // spec/sync-judgement.md §4 (Restart and forgetting: an own entry logs a commit held here),
@@ -1522,7 +1522,7 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
 }
 
 // spec: none (measurement: notes/test-scale.md Scale; notes/slim-design.md, Today).
-// What a dependent make, a 1-byte change and an independent make cost per make over real sync
+// What a make with derived epochs, a 1-byte change and a make with random epochs cost per make over real sync
 // (`today_row`), so a slimming job and its base are each one run.
 #[test]
 #[ignore = "by hand: prints notes/slim-design.md's Today table (three worlds)"]

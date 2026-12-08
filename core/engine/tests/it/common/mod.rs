@@ -209,7 +209,7 @@ fn mint_as(e: &mut Engine, admin: Tid, from: Tid, writes: &[(&Aspect<Value>, &st
     (t, e.commit(m).unwrap().unwrap())
 }
 
-/// A new dependent thing of peer `i`: its mint admin the account the peer acts for
+/// A new thing of peer `i`, its epochs derived: its mint admin the account the peer acts for
 /// (`settings_thing`: made for the account, so its other nodes read it, notes/accounts.md),
 /// else `Engine::me`; held where it lives and by every other peer (`LocalPeer::hold`), which
 /// keeps it once granted a role (`set_grant`).

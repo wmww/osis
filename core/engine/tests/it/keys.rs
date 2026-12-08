@@ -109,7 +109,7 @@ fn history_chain_from_state() {
     read_by_1(&mut lp, a);
     let roles = BTreeSet::from([Role::Read]);
     let only0 = [rcpt(&mut lp, 0, Role::Admin)];
-    // an independent thing's secrets are all three roles' (spec/crypto.md §3); then two read rotations
+    // a thing given random epochs gets all three roles' secrets (spec/crypto.md §3); then two read rotations
     rotation_commit_to(&mut lp, a, 9, BTreeSet::from(Role::ALL), &only0, &Names::default());
     let (_, r1) = rotation_commit_to(&mut lp, a, 1, roles.clone(), &only0, &Names::default());
     let (_, r2) = rotation_commit_to(&mut lp, a, 2, roles.clone(), &only0, &Names::default());
@@ -159,7 +159,7 @@ fn a_node_things_secrets_are_its_nodes_alone() {
     lp.sync_all().unwrap();
     assert!(lp.peers[1].engine.core.created(&n0).is_some(), "node 1 holds N0's record");
     assert!(!lp.peers[1].engine.epochs(&n0).is_some_and(|e| e.holds_any()), "another node holds none of N's secrets");
-    assert!(lp.peers[0].engine.epochs(&t).is_some_and(|e| e.read.holds_any()), "N's dependent derives from them");
+    assert!(lp.peers[0].engine.epochs(&t).is_some_and(|e| e.read.holds_any()), "a thing minted with N derives from them");
     let r = lp.peers[0].engine.recipient_for(&n0, Role::Read).unwrap();
     assert!(r.keys.own.contains_key(&Role::Read), "its own node boxes it symmetrically");
 }
@@ -223,7 +223,7 @@ fn late_keys_part_establishes_rotation() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);
-    // by the flow: `a` is made independent with its unit (spec/sync-store.md §2), whose
+    // by the flow: `a` is given random epochs and its unit (spec/sync-store.md §2), whose
     // steps the hand-written rotations list their delete keys from
     read_by_1(&mut lp, a);
     let (_, r1) = rotation_commit(&mut lp, a, 1, BTreeSet::from(Role::ALL), &Names::default());

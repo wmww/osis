@@ -5,5 +5,5 @@
 
 Ignored, each failing at `as_fresh` (run at 237627b057):
 - `growth::granted_and_redeemed_things_return_storage_to_a_fresh_worlds`, `growth::releasing_a_purged_thing_returns_storage_to_a_fresh_worlds`, `growth::releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds`: "rows a fresh node lacks (0 naming a thing it has no row of, 3 others)", each an `engine bp/c:...` row of 96, 206 and 221 bytes naming a thing the fresh node holds; `why kept` names nothing.
-- `growth::a_dependent_thing_leaving_goes_while_its_unit_stays` (growth.rs:1151): "rows naming U at node 1": one store `w/` entry under U, whose thing has no record and one commit, "nothing rooted needs it: it is in no queue (`Core::pass_due`, `Core::lost_due`): nothing will judge it, a missed note".
+- `growth::a_thing_leaving_goes_while_its_mint_admins_unit_stays` (growth.rs:1151): "rows naming U at node 1": one store `w/` entry under U, whose thing has no record and one commit, "nothing rooted needs it: it is in no queue (`Core::pass_due`, `Core::lost_due`): nothing will judge it, a missed note".
 - `growth::releasing_a_retained_copy_returns_storage_to_a_fresh_worlds`: "retained: the other: rows by family", the erased copy's thing kept whole (its record, three commits and their `c/`, `bp/` rows) with the same `why_kept`: a missed note.

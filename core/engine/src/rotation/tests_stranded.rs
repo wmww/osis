@@ -9,7 +9,7 @@ use crate::local_peer::LocalPeer;
 use osis_base::{CommitId, Role, Tid};
 use std::collections::BTreeSet;
 
-/// Peer 2's holder T holds read on G, an independent thing of peer 0's; everyone synced. (lp, G, T)
+/// Peer 2's holder T holds read on G, a thing of peer 0's; everyone synced. (lp, G, T)
 fn holder_on_g() -> (LocalPeer, Tid, Tid) {
     let (lp, (g, t)) = LocalPeer::cached("rotation::tests_stranded::holder_on_g", || {
         let mut lp = synced(3);
@@ -65,7 +65,7 @@ fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain() {
 
 // spec/sync-status.md §4 (stranded): nothing off the holder's authority chain is taken (peer
 // input never causes unbounded storage, spec/sync.md §2 Bounded input). A report naming T that
-// carries the role commits and record of X (and the step of X's mint admin, on T's chain too), an independent thing of peer 2's peer 0 never saw, leaves peer 0
+// carries the role commits and record of X (and the step of X's mint admin, on T's chain too), a thing of peer 2's peer 0 never saw, leaves peer 0
 // none of them; X's keys named under X itself are taken only as a holder's (X holds nothing).
 #[test]
 fn holder_keys_take_nothing_off_the_chain() {
@@ -96,7 +96,7 @@ fn an_asked_reseal_writes_only_what_differs() {
 }
 
 // spec/sync-status.md §4 (stranded): no grant write of anything off the chain. Peer 0 knows X, a
-// independent thing of peer 2's on no path to T; a report naming T that carries a later grant on X leaves
+// thing of peer 2's on no path to T; a report naming T that carries a later grant on X leaves
 // peer 0 without it.
 #[test]
 fn holder_keys_take_no_grant_write_off_the_chain() {
@@ -148,7 +148,7 @@ fn a_met_ask_goes_with_its_holder() {
     assert_eq!(asks(&mut lp, g), Vec::new(), "gone with the holder");
 }
 
-/// G, an independent thing of peer 0's, granting peer 1 read until a second on; synced.
+/// G, a thing of peer 0's, granting peer 1 read until a second on; synced.
 fn until_granted() -> (LocalPeer, Tid, Vec<Tid>) {
     let (lp, (g, tids)) = LocalPeer::cached("rotation::tests_stranded::until_granted", || {
         let mut lp = synced(2);
@@ -188,7 +188,7 @@ fn whether_a_body_wraps_moves_at_a_grants_until() {
     assert_eq!(fx.settle(&(), || { let held = e.commit_blobs(&c).unwrap(); e.may_log(&s, &crate::sync::BodyId::unit(c), &held).unwrap() }), Some((Some(true), false)), "the finalize is owed first");
 }
 
-/// Peer 1 writes again an independent thing W it makes, unknown to peer 0 (D): (W, D, D's
+/// Peer 1 writes again a thing W it makes, unknown to peer 0 (D): (W, D, D's
 /// bytes). D pends at peer 0 for W's record.
 fn on_unknown(lp: &mut LocalPeer, v: &str) -> (Tid, CommitId, Vec<u8>) {
     let w = sealable_actor(lp, 1);

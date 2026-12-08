@@ -283,8 +283,8 @@ fn t0_holding_t1(w: &mut World, of_t0: bool) -> (Tid, Tid, Tid) {
     (t0, t1, w.node(1).account.unwrap())
 }
 
-/// Alice's dependent T0 and T1 (minted with admin T0 when `of_t0`, else with her account), T0 -> T1; Bob
-/// granted read on T1 and holding it; T1 granted read on T0, its first grant (T0 made independent).
+/// Alice's T0 and T1, their epochs derived (minted with admin T0 when `of_t0`, else with her account), T0 -> T1; Bob
+/// granted read on T1 and holding it; T1 granted read on T0, its first grant (T0 given random epochs).
 fn shared_through_a_thing(of_t0: bool) -> (World, Tid, Tid) {
     let mut w = contacts();
     let (t0, t1, bob) = t0_holding_t1(&mut w, of_t0);
@@ -296,7 +296,7 @@ fn shared_through_a_thing(of_t0: bool) -> (World, Tid, Tid) {
 
 // spec/sync-set.md §2 (T's keys open), spec/sync-judgement.md §1 Per-unit copies:
 // T1 granted read on T0 (T0's first grant) and T1 -> T0: Bob, a reader of T1, reads T0 and what
-// was written on it before it was independent. T0's role commits reach him under T1's unit as
+// was written on it while its epochs were derived. T0's role commits reach him under T1's unit as
 // per-unit copies, logged though a certificate copy of fewer parts was logged there first.
 #[test]
 fn a_reader_of_a_thing_reads_what_it_is_granted() {
@@ -308,7 +308,7 @@ fn a_reader_of_a_thing_reads_what_it_is_granted() {
 }
 
 // spec/keys.md §15 (Lost access), spec/sync-set.md §3 (Lowering from read to sync): Alice
-// mints T1 with admin T0 and grants Bob write on T1 (T1 made independent); she then lowers T0's record grant
+// mints T1 with admin T0 and grants Bob write on T1 (T1 given random epochs); she then lowers T0's record grant
 // on T1 to sync, her only path to a role on T1. She loses read access to T1: she reads none of
 // it and keeps it unread by the sync secret T0's sync role gives; Bob still reads it.
 #[test]
@@ -434,8 +434,8 @@ fn a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync() {
     assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 unread");
 }
 
-/// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 made
-/// independent) and removes T0's record grant on it.
+/// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 given
+/// random epochs) and removes T0's record grant on it.
 fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
     let t2 = make_in(w, 2, t0, "t2");
     w.told(2, t2, alice, &grant(Role::Sync)).unwrap();
@@ -446,9 +446,9 @@ fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
 // spec/keys.md §15 (Lost access: a node drops every local unit it can no longer read),
 // spec/sync.md §3: Bob's node 2 mints T0 and grants Alice read; his node 1 mints T1 with admin T0;
 // Alice holds both. Node 1 removes Alice from T0 while node 2, not yet knowing, grants her sync
-// on T1 (T1 made independent). Alice holds only sync on T1 and nothing on T0: she reads neither.
+// on T1 (T1 given random epochs). Alice holds only sync on T1 and nothing on T0: she reads neither.
 #[test]
-fn a_reader_removed_as_a_sibling_grants_on_a_dependent_reads_it_no_more() {
+fn a_reader_removed_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_it_no_more() {
     let mut w = siblings();
     let alice = w.node(0).account.unwrap();
     let t0 = make_actor(&mut w, 2, None, "t0");
@@ -495,7 +495,7 @@ fn make_in_actor(w: &mut World, i: usize, admin: Tid, v: &str) -> Tid {
 // spec/sync-judgement.md §4 (Dropped bodies: a pull anew opens again each entry its store still
 // holds), notes/sync-store.md (Parked entries): Bob's T0 holds X and Y, minted with it; Alice reads
 // T0. Her engine forgets X's minting whole while its entry stays in her store under T0's unit
-// (in a history: a release forgets the commit making a holder independent that T0's readers
+// (in a history: a release forgets the commit giving a holder random epochs that T0's readers
 // keep must-hold).
 // Its blob noted no more, the entry waits for T0's unit, so when Y -> X reaches her and T0's
 // unit is pulled anew, it opens again.
@@ -599,14 +599,14 @@ fn a_thing_made_beside_its_strong_opens_once_held() {
     }
 }
 
-// spec/keys.md §12 (taken in for keys), §7 (history box: a grant or re-seal boxing e writes it again): Alice mints T with her root as admin and X with admin T, both dependent; she grants
-// Bob's account sync on X and on T (making each independent), X sync on T (keyless: X is one of
-// T's dependents), then Bob read on T, and Bob holds T. What was written before T was independent
-// is sealed under T's derived epochs, and the commit making it independent wraps under them: the read grant boxes Bob at read with the
+// spec/keys.md §12 (taken in for keys), §7 (history box: a grant or re-seal boxing e writes it again): Alice mints T with her root as admin and X with admin T, both with derived epochs; she grants
+// Bob's account sync on X and on T (giving each random epochs), X sync on T (keyless: X is
+// minted with T), then Bob read on T, and Bob holds T. What was written before T's epochs were random
+// is sealed under T's derived epochs, and the commit giving it random ones wraps under them: the read grant boxes Bob at read with the
 // history entry carrying them (not only at sync, his key access before the grant), so he reads
 // T and X.
 #[test]
-fn a_grant_after_its_thing_became_independent_brings_the_history_its_boxes_open() {
+fn a_grant_after_its_thing_got_random_epochs_brings_the_history_its_boxes_open() {
     let mut w = contacts();
     let bob = w.node(1).account.unwrap();
     let t = make_actor(&mut w, 0, None, "t");
@@ -689,8 +689,8 @@ fn refile(w: &mut World, from: usize, to: usize, s: &Unit, back: bool) {
 // §15 (Own self-removal: the derived epochs a self-removal of the record grant lapses stay current
 // at its author until it is out), spec/sync-set.md §3 (To be waited for: a peer with no role on
 // T2 is none for that self-removal): Bob's node 1 makes T0 and grants Alice read on it; his node 2
-// mints T2 with admin T0 (its value sealed under T0's epochs), grants Alice sync on T2 (T2 made
-// independent) and removes T0's record grant. T0 holds no role on T2: no reader of T0 reads T2,
+// mints T2 with admin T0 (its value sealed under T0's epochs), grants Alice sync on T2 (T2 given
+// random epochs) and removes T0's record grant. T0 holds no role on T2: no reader of T0 reads T2,
 // its mint admin account's nodes included, and every entry under T0's unit filed again after the
 // loss by a writer of T0 (who holds them all) gives none of T2's content back.
 #[test]
@@ -716,8 +716,8 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
 
 // spec/sync-set.md §2 (Stubs: a record naming the unit's thing its mint admin brings the stub),
 // spec/sync-set.md §2 (Stub: the record grant's writes): Bob's node 1 makes T0 and grants Alice
-// read on it; his node 2 mints T2 with admin T0, grants Alice sync on T2, untold (T2 made
-// independent), and removes T0's record grant (`to` None) or lowers it to sync. Only once that
+// read on it; his node 2 mints T2 with admin T0, grants Alice sync on T2, untold (T2 given
+// random epochs), and removes T0's record grant (`to` None) or lowers it to sync. Only once that
 // settled does Alice hold T0: T0's unit carries T2's minting, so she reads T2 no more only by T0's
 // carrying T2's stub with the record grant's writes. She reads T0, and none of T2.
 fn later_reader_reads_nothing(to: Option<Role>) {
@@ -796,7 +796,7 @@ fn a_mint_admins_readers_read_a_thing_again_once_granted_again() {
 }
 
 /// Bob's node 1 makes T0 and grants Alice read on it; Alice holds T0. Node 1 mints T1 with admin T0
-/// (made independent by a grant of Bob's admin when `key1`), then T2 with admin T1, made independent so. Each record grant
+/// (given random epochs by a grant of Bob's admin when `key1`), then T2 with admin T1, given them so. Each record grant
 /// stands: (world, T0, T1, T2). Built once per process per `key1` (`fixture_with`).
 fn record_chain_of_three(key1: bool) -> (World, Tid, Tid, Tid) {
     let (w, (t0, t1, t2)) = fixture_with(&format!("holding record chain {key1}"), || record_chain_built(key1));
@@ -818,8 +818,8 @@ fn record_chain_built(key1: bool) -> (World, (Tid, Tid, Tid)) {
 
 // spec/sync-set.md §2 (T's keys open: read counts through chains of role grants, the lowest role
 // along a chain), spec/permissions.md §1.7 Effective role: T0 admin on T1 and T1
-// admin on T2 by their record grants, each independent (or T1 left dependent): Alice, a reader of T0,
-// reads T1 and T2, and what is written on T2 after it was made independent.
+// admin on T2 by their record grants, each with random epochs (or T1's left derived): Alice, a reader of T0,
+// reads T1 and T2, and what is written on T2 after it got random epochs.
 #[test]
 fn a_reader_reads_down_a_chain_of_standing_record_grants() {
     for key1 in [false, true] {
@@ -836,7 +836,7 @@ fn a_reader_reads_down_a_chain_of_standing_record_grants() {
     }
 }
 
-// spec/sync-set.md §2 (T's keys open), spec/keys.md §15 (Lost access): as above, T1 independent; Bob
+// spec/sync-set.md §2 (T's keys open), spec/keys.md §15 (Lost access): as above, T1's epochs random; Bob
 // lowers T1's record grant on T2 to sync, or removes it (Alice then holds no secret of T2 by any
 // box: she read it by derivation alone). T0 reads T2 by no chain: Alice reads T2 no more and holds
 // none of its content, whatever T0's and T1's units carry (node 2 files them again), while
@@ -886,7 +886,7 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
 }
 
 // spec/sync-set.md §2 (T's keys open), spec/keys.md §15 (Lost access): Alice reads T0;
-// Bob's T2, minted with admin T0, is independent and Alice granted sync on T2 directly, holding it from her root too.
+// Bob's T2, minted with admin T0, has random epochs and Alice granted sync on T2 directly, holding it from her root too.
 // She reads T2 through T0. Bob removes T0's record grant: she keeps T2 unread by her own sync
 // grant and holds none of its content.
 #[test]
@@ -909,11 +909,11 @@ fn a_thing_read_through_one_unit_and_kept_unread_directly() {
 }
 
 // spec/sync-judgement.md §1 (Sealed sections), §3 (must-hold): Alice reads T0; Bob's node 2 mints
-// T2 with admin T0 (its value sealed under T0's epochs), then grants Alice admin on T2 (T2 made
-// independent) and she holds it: she reads T2's minting value, and holds every part her siblings
+// T2 with admin T0 (its value sealed under T0's epochs), then grants Alice admin on T2 (T2 given
+// random epochs) and she holds it: she reads T2's minting value, and holds every part her siblings
 // judge must-hold.
 #[test]
-fn a_grantee_reads_the_minting_value_of_a_dependent_made_independent() {
+fn a_grantee_reads_the_minting_value_of_a_thing_given_random_epochs() {
     let (mut w, (alice, _, t0)) = alice_reads_t0();
     let t2 = make_in(&mut w, 2, t0, "t2");
     w.told(2, t2, alice, &grant(Role::Admin)).unwrap();
@@ -995,13 +995,13 @@ fn an_ended_way_found_keyless_drops_its_copy() {
     assert_eq!(value(&mut w, 0, &t1), Some(Value::Str("t1".into())), "Alice reads T1");
 }
 
-// spec/sync-store.md §2 (Unit: concurrent promotions give sibling roots): Bob's offline
-// sibling grants T0 read on T1, making T1 independent; Bob, apart, grants Alice read on T1,
-// making it independent too, and Alice holds it. Both record a root of T1's one unit. Once the
+// spec/sync-store.md §2 (Unit: concurrent first grants give sibling roots): Bob's offline
+// sibling grants T0 read on T1, giving T1 random epochs; Bob, apart, grants Alice read on T1,
+// giving it random epochs too, and Alice holds it. Both record a root of T1's one unit. Once the
 // sibling is back, Alice and Bob hold the sibling's grant.
-fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
+fn a_reader_takes_a_concurrent_first_grant(cycle: bool) {
     // up to Bob's grants, built once per process (`fixture_with`)
-    let (mut w, (t0, t1)) = fixture_with("holding concurrent promotions", || {
+    let (mut w, (t0, t1)) = fixture_with("holding concurrent first grants", || {
         let mut w = siblings();
         let t0 = make(&mut w, 1, None, "t0");
         let t1 = make(&mut w, 1, None, "t1");
@@ -1029,17 +1029,17 @@ fn a_reader_takes_a_concurrent_promotions_grant(cycle: bool) {
     assert_eq!(w.engine(0).roster(&t1), w.engine(1).roster(&t1), "Alice's roster of T1 is Bob's: {}", w.why_role(0, &t1));
 }
 
-// The promotions alone: a re-seal of the sibling's epoch boxes Alice.
+// The first grants alone: a re-seal of the sibling's epoch boxes Alice.
 #[test]
-fn a_reader_takes_a_concurrent_promotions_grant_alone() {
-    a_reader_takes_a_concurrent_promotions_grant(false);
+fn a_reader_takes_a_concurrent_first_grant_alone() {
+    a_reader_takes_a_concurrent_first_grant(false);
 }
 
 // Bob's grant of T1 on T0 closes a cycle with the sibling's (ordered first, it makes Bob's keyless):
 // a rotation of T1, which boxes Alice at the epoch it is wrapped under, replaces the re-seal.
 #[test]
-fn a_reader_takes_a_concurrent_promotions_grant_through_a_rotation() {
-    a_reader_takes_a_concurrent_promotions_grant(true);
+fn a_reader_takes_a_concurrent_first_grant_through_a_rotation() {
+    a_reader_takes_a_concurrent_first_grant(true);
 }
 
 // spec/keys.md §16 (Retain: an ended way by a grant with key access just before its removal
@@ -1173,7 +1173,7 @@ fn a_reader_opens_a_deposit_it_takes() {
 // T1 is in her account's unit (its keys open T1 through T0), but no node reading the account holds
 // T1 and none of Alice's syncs T0: nothing carries it, and Alice reads nothing of it.
 #[test]
-fn a_dependent_nobody_carries_into_a_unit_is_not_held() {
+fn a_thing_nobody_carries_into_a_unit_is_not_held() {
     use crate::harness::script::*;
     let mut w = contacts();
     let _ = crate::harness::play(&mut w, &[New(0), Rotate(0, 0), NewIn(0, 0)], String::new());
@@ -1315,7 +1315,7 @@ fn removed_past_a_later_rotation() -> (World, Tid, Tid, Vec<osis_crypto::Secret3
     for h in [alice, k] {
         w.told(1, t0, h, &grant(Role::Read)).unwrap();
     }
-    // independent, so under a unit of its own
+    // random epochs, so under a unit of its own
     w.told(1, t3, k, &grant(Role::Read)).unwrap();
     strong(&mut w, 0, None, t0, true);
     w.run();

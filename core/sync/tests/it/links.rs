@@ -262,7 +262,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
 
 // spec/links.md §2 (Redeem: a redeemer keeps the seed until its grant is at a source and
 // SHOULD discard it then), spec/links.md §2 Redeeming, spec/sync-store.md §2
-// (Unit: every holder of a role on an independent thing syncs it through that unit):
+// (Unit: every holder of a role on a thing syncs it through its unit):
 // node 1 redeems node 0's single-use link; once node 0 holds the join, node 1 forgets the link (L
 // acted for no more) and syncs K read through D's strong to it: what node 0 writes
 // on K after reaches it. Redeeming the link again, L long gone, is done and writes no second join.

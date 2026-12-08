@@ -1,5 +1,5 @@
 //! Record blobs (spec/wire.md §3, spec/sync-judgement.md §2 Logging certificates): `RecordBlobPlaintext := ["records",
-//! [creation+]]`, raw creation records a dependent's chain needs. A record proves itself by its
+//! [creation+]]`, raw creation records a thing's record chain needs. A record proves itself by its
 //! hash (its tid), so a record blob carries no header, signature or commitments.
 
 use crate::cbor::{item, strictly_ascending};

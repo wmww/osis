@@ -719,7 +719,7 @@ fn the_other_findings_read_the_same_with_nothing_exempt() {
 
 // ---- Descent, self-removal by path end, `until` ----
 
-/// X writes D1 (a dependent of T1) stating [A]: by descent its hops are (X, A), (A, T1),
+/// X writes D1 (minted with T1) stating [A]: by descent its hops are (X, A), (A, T1),
 /// (T1, D1). H's removal of X cuts it unless listed; a lowering of the descent grant (T1, D1)
 /// audits the writes through it like any grant.
 #[test]
@@ -3535,7 +3535,7 @@ fn a_list_entry_keeps_an_grant_class_part_on_its_leafs_thing_alone() {
 /// A key its holder wrote down, and one the hostile party made up.
 const RK: Thing = KEYS | 0x40;
 const TK: Thing = KEYS | 0x41;
-/// A thing minted with a key (its own: no mint admin), and its dependent.
+/// A thing minted with a key (its own: no mint admin), and a thing minted with it.
 const T: Thing = 40;
 const TD: Thing = 41;
 

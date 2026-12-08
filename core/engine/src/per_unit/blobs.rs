@@ -924,7 +924,7 @@ impl Engine {
     }
 
     /// Per certificate of `g`'s units that the evidence of a held commit giving sync epochs of
-    /// `g`'s independent holds (spec/validity.md §3 Evidence of a commit), the least epoch such a commit is wrapped under (`giving_wrap_epoch`): its certificate epoch
+    /// `g` holds (spec/validity.md §3 Evidence of a commit), the least epoch such a commit is wrapped under (`giving_wrap_epoch`): its certificate epoch
     /// (spec/crypto.md §4 Who wraps under what). Kept while nothing it read moved (`memo`): each
     /// such commit's evidence is walked once per change, never per blob sealed. The kept evidence
     /// is followed first: the memo's reads are its rows, which move only as it follows.
@@ -961,8 +961,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// Whether these deltas of `c` hold a role part (`osis_schema::core_types::under_roles`) of `g`'s
-    /// independent.
+    /// Whether these deltas of `c` hold a role part (`osis_schema::core_types::under_roles`) of `g`.
     fn carries_roles(&self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {
         if self.core.created(g).is_none() {
             return false;
@@ -987,7 +986,7 @@ impl Engine {
         Ok(Some((ep, k)))
     }
 
-    /// The epoch this node encrypts parts `c` names (all on things under `g`'s independent, for a
+    /// The epoch this node encrypts parts `c` names (all on `g`, for a
     /// section; the blob's, for a wrap) under at `g`, and the secret: for role `Read` the read
     /// secret of the newest current read epoch held; for `Sync` (role parts, a blob carrying
     /// them, a certificate blob: spec/keys.md §7 Roles secrets) the roles secret of the newest
@@ -1073,7 +1072,7 @@ impl Engine {
         self.opening_secrets_by_epoch(g).into_iter().find(|(_, s)| osis_crypto::unwrap(s, b, wrap).is_ok()).map(|(e, _)| e)
     }
 
-    /// Whether these deltas of `c` hold the `secrets.0` or `keys.0` of `g`'s independent
+    /// Whether these deltas of `c` hold the `secrets.0` or `keys.0` of `g`
     /// (only a blob carrying them takes the wrap of a commit giving read epochs, `giving_wrap_epoch`).
     pub fn carries_secrets(&self, g: &Tid, c: &CommitId, parts: &[usize]) -> bool {
         if self.core.created(g).is_none() {
@@ -1083,7 +1082,7 @@ impl Engine {
         let Some(h) = self.header(c) else { return false };
         parts.iter().filter_map(|ai| h.aspects.get(*ai)).any(|x| x.tid == a && matches!(x.ak.as_str(), "secrets.0" | "keys.0"))
     }
-    /// For a commit giving read epochs of `g`'s independent (its `secrets.0` delta boxes them, or
+    /// For a commit giving read epochs of `g` (its `secrets.0` delta boxes them, or
     /// its `keys.0` delta writes a read keyset: a rotation, a grant, a re-seal): the held epoch
     /// with the greatest n that they supersede (spec/crypto.md §4, Who wraps under what), never
     /// one they are, since a recipient may lack them; `Plain` where they are the thing's first
@@ -1335,7 +1334,7 @@ mod tests {
     }
 
     // notes/node-closure.md (derived rows go with what they derive from): a node reads the
-    // per-thing rows of its thing D, as a body on D does (how D syncs, its independent, whether
+    // per-thing rows of its thing D, as a body on D does (how D syncs, whether
     // keys open it, and its own read floor and what its keys open), then releases D. Every
     // row D owns goes with it. Fails while those rows are never dropped.
     #[test]

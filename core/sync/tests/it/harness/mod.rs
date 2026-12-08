@@ -765,7 +765,7 @@ impl World {
 
     /// Node `i`'s locator of `target` (`Engine::locator`, as the product's `locator`
     /// makes it: the node's dialable key and where it is reached, as first-contact hints); `None`
-    /// while `target`'s independent owns no unit at node `i`.
+    /// while the thing `target`'s epochs derive from owns no unit at node `i`.
     pub fn locator(&mut self, i: usize, target: Tid) -> Option<osis_blob::Link> {
         let peers = osis_blob::link_peers(self.node(i).key.0, &self.net.map.items(i), &self.node(i).node.config().dial);
         self.write(i, |e| e.locator(&target, peers)).expect("a locator").map(osis_blob::Link::Locator)

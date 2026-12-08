@@ -5,9 +5,9 @@
 //! open, sizes, how to run.
 //!
 //! The rule under test.
-//! - **Things and grants.** Signers and independent things share one namespace; a grant is
+//! - **Things and grants.** Keys and things share one namespace; a grant is
 //!   (holder, target) with a role and an optional `until`; record grants stand at the start.
-//!   Dependent things are not modelled (a descent of one step is the direct grant).
+//!   Derived epochs are not modelled (a descent of one step is the direct grant).
 //! - **Commits.** One signer, a `ts`, the thing written (`on`) and a stated path [A1..Ak]: the
 //!   commit uses the grants joining [signer, A1, .., Ak, on] and no other. Kinds: content, an
 //!   grant write (setting a holder's grant on `on`; a lowering carries a frontier, a leaf of commit

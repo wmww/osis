@@ -215,7 +215,7 @@ pub struct Split {
 }
 
 /// A thing's path key (spec/crypto.md §4 Path entry): `kdf("path", roles, blind ‖ tid)`, `roles`
-/// the read roles secret of the thing's independent at the epoch its section is sealed under.
+/// the thing's read roles secret at the epoch its section is sealed under.
 pub fn path_key(roles: &Secret32, blind: &[u8; 16], t: &Tid) -> [u8; 32] {
     let mut input = Vec::with_capacity(16 + TID_LEN);
     input.extend_from_slice(blind);

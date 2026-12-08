@@ -544,7 +544,7 @@ fn facade_copy_read_content_withheld_without_the_removal() {
 
 // spec/keys.md §17 (Passing on: a copy's content came under its wrap's epoch alone): R's write
 // w reaches V first as a per-unit copy under h's unit (another thing R and V read, M does
-// not, whose independent reads g), so V reads it in no section of g. That opening counts for no epoch of g: V neither seals
+// not, which reads g), so V reads it in no section of g. That opening counts for no epoch of g: V neither seals
 // w for g's unit nor snapshots it under its own epoch of g, which M holds; not even once W
 // arrives. Once V opens R's entry of w under e_R, established, it does, and M reads nothing.
 #[test]
@@ -553,8 +553,8 @@ fn cross_thing_copy_content_never_resealed() {
     let h = super::tests::sealable_actor(&mut lp, R);
     let v_tid = lp.peers[V].engine.tid();
     lp.peers[R].engine.grant(&h, &v_tid, &grant(Role::Admin)).unwrap();
-    // h's independent reads g, so h's unit may carry w as a copy (spec/keys.md §15 Copies: a copy of
-    // content its independent may not read is not taken)
+    // h reads g, so h's unit may carry w as a copy (spec/keys.md §15 Copies: a copy of
+    // content its thing may not read is not taken)
     lp.peers[R].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
     send_skipping(&mut lp, R, V, &w_commits.iter().copied().chain([w]).collect());
     // V takes R's grant on h by its fire

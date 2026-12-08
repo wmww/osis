@@ -389,7 +389,7 @@ pub struct Held {
     /// The node itself (for "may drop" judgments that need the right).
     pub me: NodeId,
     /// Creation records the node knows without a held creation: things minted with a key and the raw records
-    /// a dependent's record chain carries (spec/permissions.md §1.3 Mint admin). A held creation's record is
+    /// a thing's record chain carries (spec/permissions.md §1.3 Mint admin). A held creation's record is
     /// known too (`model::records`); an input may list it here as well. A record is identity: a
     /// thing exists while a creation of it joins, or, no held commit listing a creation of it,
     /// while its record alone is known.

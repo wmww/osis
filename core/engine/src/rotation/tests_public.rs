@@ -198,8 +198,8 @@ fn a_may_grant_holder_makes_a_thing_public() {
 
 // spec/keys.md §1 (Epochs), §9 (Reading-only secrets: a box while the node's roles do not give its
 // role gives nothing): what an epoch's history says is what its history box says now, whatever
-// the node's roles. G, minted in P after P rotated twice, is dependent, its derived epochs
-// superseding one another. P's admin, its clock ahead, makes G independent, then gives the
+// the node's roles. G, minted in P after P rotated twice, has derived epochs
+// superseding one another. P's admin, its clock ahead, gives G random epochs, then gives the
 // public sync on P and on G. Stranger S (1) holds both and gets all three ahead of its clock: it
 // reads their boxes for reading only (P's secrets, so G's derived epochs), and the grant on G
 // waits for G's keys too. S's clock reaches G's independence alone: G's epochs start again from
@@ -236,7 +236,7 @@ fn an_epochs_history_is_its_states_whatever_the_roles() {
     // reading only and no role on G
     lp.peers[1].clock.advance(5 * drift / 2);
     lp.peers[1].reexamine().unwrap();
-    assert!(lp.peers[1].engine.commit_ids().contains(&late[0]), "G made independent here");
+    assert!(lp.peers[1].engine.commit_ids().contains(&late[0]), "G given random epochs here");
     assert!(!late[1..].iter().any(|c| lp.peers[1].engine.commit_ids().contains(c)), "the grants wait");
     lp.peers[1].engine.check_index();
     lp.peers[1].clock.advance(3 * drift);

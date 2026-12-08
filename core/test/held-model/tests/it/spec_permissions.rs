@@ -41,7 +41,7 @@ fn only_a_marked_own_cover_stands_on_its_removal() {
 }
 
 // spec/validity.md §2.2: a lowering from admin to write takes the admin-only writes before it
-// and leaves the dependent ones: each need judged by its own lowerings
+// and leaves the others: each need judged by its own lowerings
 #[test]
 fn lowering_to_write_takes_only_admin_writes() {
     let cs = vec![

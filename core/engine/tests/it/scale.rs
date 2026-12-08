@@ -554,7 +554,7 @@ fn roster_removal(n: usize) -> (u64, usize, u64) {
         let keysets = [Role::Read, Role::Write].into_iter().map(|r| (r, vec![(ep, kem.clone())])).collect();
         holders.push(Recipient { holder: Tid::from_bytes(x), role: Role::Write, keys: HolderKeys { keysets, own: BTreeMap::new() }, floor: 0 });
     }
-    // an independent thing's secrets are all three roles' (spec/crypto.md §3): the thing gets them first
+    // a thing given random epochs gets all three roles' secrets (spec/crypto.md §3): the thing gets them first
     e.set_actor(&a, true).unwrap();
     let view = e.epochs(&a).unwrap();
     let state = e.get_typed(&a, &ct::SECRETS).unwrap().unwrap_or_default();
@@ -2096,7 +2096,7 @@ fn removing_a_node() {
     }
 }
 
-/// The certificates an independent thing T of an account of `n` nodes carries in its unit
+/// The certificates a thing T with random epochs, of an account of `n` nodes carries in its unit
 /// (`Engine::certificates` at peer 0, the node that minted T): (copies, records, copy bytes) with paired node
 /// 1 the one node writing in T, and with every paired node writing once.
 fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
@@ -2146,7 +2146,7 @@ fn unit_evidence(n: usize) -> [[u64; 3]; 2] {
 }
 
 // spec/validity.md §3 (Evidence of a commit), spec/sync-judgement.md §2
-// (Evidence of a unit; Public key record): an independent thing of an account of n and 10n other nodes. Its unit
+// (Evidence of a unit; Public key record): a thing with random epochs of an account of n and 10n other nodes. Its unit
 // carries the path evidence of the nodes that write in it (each one's grant on A and its node
 // thing's record), and A's public key record: A's current key commits, which no grant
 // writes. So one writer's unit is flat in A's
@@ -2162,7 +2162,7 @@ fn evidence_per_unit() {
     linear("every node writing: records", small[1][1], big[1][1]);
 }
 
-/// What `k` things T_i, each minted independent with admin A (an account of `n` nodes, peer 0
+/// What `k` things T_i, each minted with admin A and given random epochs (an account of `n` nodes, peer 0
 /// minting), carry of A under their units (`Engine::certificates` at peer 0): per unit, the
 /// copies on A (A's public key record and its evidence on A: spec/sync-judgement.md §2 Public key record) and their
 /// bytes; over all units, the distinct (commit, parts) among them, each one blob however many

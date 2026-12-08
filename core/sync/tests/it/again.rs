@@ -56,7 +56,7 @@ fn encryptions(w: &mut World, c: &CommitId) -> usize {
 fn grant_reader(w: &mut World, t: Tid) -> Tid {
     w.write(0, |e| {
         let mut m = Mutation::new();
-        // minted by the node, not by `t`: a thing of `t`'s made independent makes `t` a holder,
+        // minted by the node, not by `t`: a thing minted with `t` given random epochs makes `t` a holder,
         // due a rotation for KEM keys (spec/crypto.md §3), a second encryption of everything
         let me = e.tid();
         let x = e.new_thing(&mut m, me);

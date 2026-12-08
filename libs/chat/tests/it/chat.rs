@@ -37,7 +37,7 @@ fn shown(db: &Osis, c: Tid, id: CommitId) -> (String, bool) {
 // notes/chat.md Create, spec/history.md §9 (a write is one commit), spec/history.md §3 (The
 // setting), spec/keys.md §1 Epochs and keysets: a chat is one commit holding its record, its settings, its
 // `retention^.0` (messages kept for good, the disappearing expiry, replacements refused when
-// editing is off, the retain default) and its holder's strong; dependent, minted with its holder, until its
+// editing is off, the retain default) and its holder's strong; minted with its holder, its epochs derived from the holder's until its
 // first grant gives it its keys; this account its admin.
 #[test]
 fn create_is_one_whole_commit() {
@@ -47,7 +47,7 @@ fn create_is_one_whole_commit() {
     let c = create(&db, &Options { name: "room".into(), purge_by: PurgeBy::Admin, edit: None, disappear: Some(day), retain_copies: false }, db.node()).unwrap();
     assert_eq!(commits(&db), n + 1, "one commit");
     let keys = |db: &Osis, c: Tid| db.engine(|e| e.get_typed(&c, &osis::internals::core_types::KEYS).unwrap().is_some());
-    assert!(!keys(&db, c), "dependent until shared");
+    assert!(!keys(&db, c), "epochs derived until shared");
     assert_eq!(db.role_on(c).unwrap(), Some(Role::Admin));
     let s = db.at(c, SETTINGS).get().unwrap().unwrap();
     assert_eq!((s.name.as_str(), s.purge), ("room", Some(Deletes::Admins)));
@@ -114,7 +114,7 @@ fn edit_is_own_and_purges_as_the_set_lets() {
         { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), c).unwrap(); w.commit().unwrap(); }
         let hers = post(&alice, c, "hers");
         deliver(&alice, &bob);
-        // what came while the channel was still a dependent bob could not open, again now he holds
+        // what came while the channel's epochs were still derived, which bob could not open, again now he holds
         // it (sync pulls a thing anew as it enters)
         deliver(&alice, &bob);
         assert!(matches!(edit(&bob, c, hers, "forged"), Err(Error::Invalid(_))), "another's message");

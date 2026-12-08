@@ -19,7 +19,7 @@ pub const A2: Thing = 11;
 pub const ORG: Thing = 12;
 pub const T1: Thing = 13;
 pub const T2: Thing = 14;
-/// A dependent of T1 (minted with it, in T1's unit): written by descent.
+/// Minted with T1, in T1's unit: written by descent.
 pub const D1: Thing = 15;
 /// A holder of admin on D1 (H's grant), writing T2 through D1, which holds write on T2 with the
 /// may-grant flag (J grants RD2 read): a reader of T2 holds D1's grants on J's path as evidence and not
@@ -50,8 +50,8 @@ const REMOVAL: u32 = 6;
 const B_UNTIL: u32 = 20;
 
 /// Account A (minted by H's key), the collaborator's account A2 (K's), ORG and T1 minted with A,
-/// T2 minted with ORG: a path to T2 has two hops above the signer's; D1 minted with T1, a
-/// dependent in T1's unit.
+/// T2 minted with ORG: a path to T2 has two hops above the signer's; D1 minted with T1, in
+/// T1's unit.
 pub fn account() -> World {
     minted_by(H)
 }

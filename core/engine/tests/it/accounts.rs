@@ -1,13 +1,13 @@
 //! Minting an account (notes/accounts.md; spec/permissions.md §1.3 Record grant, spec/sync-set.md §1): A minted with the node thing as mint admin and
-//! independent at once, its profile minted with admin A, the node entering both.
+//! with random epochs at once, its profile minted with admin A, the node entering both.
 
 use crate::common::T0;
 use osis_base::Role;
 use osis_engine::local_peer::Peer;
 use osis_schema::core_types as ct;
 
-// notes/accounts.md Minting: A is minted with the node thing as mint admin, independent; its
-// profile is minted with admin A, independent, held by a strong from A; the node holds A (a strong
+// notes/accounts.md Minting: A is minted with the node thing as mint admin, with random epochs; its
+// profile is minted with admin A, with random epochs, held by a strong from A; the node holds A (a strong
 // from its root) and reads both, the profile in A's sync unit, with admin on it by A's record
 // grant.
 #[test]
