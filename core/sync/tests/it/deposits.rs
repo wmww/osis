@@ -881,7 +881,7 @@ fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store() {
 // spec/sync-store.md §5 Peer budget: node 1 reads node 0's T; node 2 is T's admin. Split from both,
 // node 0 removes node 2; node 2, unaware, floods T with role commits, which node 1 takes as valid.
 // Node 1 then takes the removal: no side there applies them (no dispute), so they give it nothing
-// and fill node 2's budget there alone, and node 1 holds no commit of an entry it does not keep.
+// and fill node 2's budget there alone, and node 1 holds no body of an entry it does not keep.
 // Fails where a reader keeps every role commit it opened whatever its validity, or keeps its own
 // entries of one that stopped giving anything.
 #[test]
@@ -933,10 +933,13 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
     w.rejoin(0, 1);
     w.run();
     assert!(!w.engine(1).roster(&t).contains_key(&c), "node 1 holds the removal");
-    let (kept, held) = (kept(&w), flood.iter().filter(|c| w.engine(1).holds_commit(c)).count());
+    // a body held: a part of it (a commit let go keeps its header while an entry is known)
+    let e = w.engine(1);
+    let held = flood.iter().filter(|c| e.core.ix.commits.get(c).is_some_and(|m| (0..m.parts()).any(|ai| m.holds(ai)))).count();
+    let kept = kept(&w);
     assert!(flood.iter().all(|c| !w.engine(1).gives(c)), "they give node 1 nothing");
     assert!(kept < flood.len(), "node 1 keeps them within node 2's budget: {kept} of {}", flood.len());
-    assert_eq!(held, kept, "node 1 holds no commit of an entry it does not keep");
+    assert_eq!(held, kept, "node 1 holds no body of an entry it does not keep");
 }
 
 // spec/sync-judgement.md §4 Giving a body (a reader's entries go as deposits wherever a stamp it

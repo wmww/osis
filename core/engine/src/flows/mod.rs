@@ -280,13 +280,13 @@ pub(crate) fn held_in(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<crate::sync::Unit>
 
 /// `t`'s units (`held_in`) are pulled anew from every source (spec/sync-judgement.md §4
 /// Dropped bodies): what was forgotten of what they carry is fetched again. Durable before the
-/// transaction commits; a test peer's fetch stand-in reads it (`Wakes::pulled_anew`).
+/// transaction commits; a test peer's fetch stand-in reads it (`Engine::take_pulled_anew`).
 pub(crate) fn pull_anew(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     for s in held_in(tx, t)? {
         osis_base::costs::count("units pulled anew", 1);
         tx.blobs.refetch(&s);
-        if let Some(w) = &mut tx.core.wakes {
-            w.pulled_anew.insert(s);
+        if let Some(w) = &mut tx.core.pulled_anew {
+            w.insert(s);
         }
     }
     Ok(())
@@ -544,9 +544,6 @@ impl Engine {
     /// (`retake`), as they would be by its store opened afresh.
     pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
         let was = self.core.followed_links.insert_locator(link.target, link.followed());
-        if let Some(ch) = &mut self.core.wakes {
-            ch.reopen_awaits = true;
-        }
         self.refollow([link.followed()].into_iter().chain(was))?;
         self.run(|tx| retake(tx).map(drop))?;
         // its target's record, kept loose, is awaited now (`apply::awaits_record`): learned
@@ -618,9 +615,6 @@ impl Engine {
 
     /// Opens what link key `t`, taken up, may open now (`take_up_opener`).
     fn reopen_held(&mut self, t: Tid) -> Result<()> {
-        if let Some(ch) = &mut self.core.wakes {
-            ch.reopen_awaits = true;
-        }
         self.run(|tx| take_up_opener(tx, t))
     }
 

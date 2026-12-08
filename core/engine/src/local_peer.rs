@@ -70,7 +70,7 @@ pub struct Peer {
     pub discards: u64,
     /// How many carriers of a commit named for redelivery were ingested again.
     pub redelivered: u64,
-    /// The units the engine pulled anew (`Wakes::pulled_anew`) since a test took them: what
+    /// The units the engine pulled anew (`Engine::take_pulled_anew`) since a test took them: what
     /// node-sync would fetch again from them is the test's to deliver.
     pub pulled_anew: BTreeSet<crate::sync::Unit>,
     /// The commits of every package `receive` was given: what its sources would list again on a
@@ -92,7 +92,8 @@ pub struct Discarded {
     pub commit: CommitId,
     /// A copy carrying a pending commit (or parts of an applied one), as node-sync keeps its
     /// entry: delivered again when the engine names the commit (`Engine::take_redeliver`), kept
-    /// while the commit pends; after, kept as a copy of a part it misses (`Wakes`).
+    /// while the commit pends; after, kept as a copy of a part it misses, delivered again at a
+    /// restart (`fetch_discarded`).
     carries: bool,
 }
 
@@ -110,8 +111,8 @@ fn misses(core: &crate::engine::Core, id: &CommitId, b: &CommitBlob) -> bool {
 
 impl Peer {
     /// Receives a package and stands in for node-sync's carriers and fetches: a carrier of what
-    /// pends is ingested again when the engine names its commit, a copy of a missing part when
-    /// `Wakes` names it. The test's `Engine::ingest` is what
+    /// pends is ingested again when the engine names its commit, a copy of a missing part at a
+    /// restart. The test's `Engine::ingest` is what
     /// node-sync calls; only the fetching is played here.
     pub fn receive(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>) -> Result<Ingested> {
         // decoded once for the harness's own bookkeeping (the engine decodes what it ingests)
@@ -180,8 +181,7 @@ impl Peer {
         let mut guard = osis_base::loop_guard::LoopGuard::new("LocalPeer::wake (redelivering kept carriers and copies)");
         loop {
             self.engine.reexamine()?;
-            let w = self.engine.take_wakes();
-            self.pulled_anew.extend(w.pulled_anew.iter().copied());
+            self.pulled_anew.extend(self.engine.take_pulled_anew());
             let again = self.engine.take_redeliver();
             let core = &self.engine.core;
             // a commit named that is neither held nor pending (forgotten to pend again,
@@ -192,8 +192,7 @@ impl Peer {
                 }
             }
             // a carrier whose commit pends no more and is not named to deliver again is a copy of
-            // a part the applied commit misses, or goes (node-sync keeps the entry, fetched again
-            // when the commit is woken)
+            // a part the applied commit misses, delivered again at a restart, or goes
             self.discarded.retain_mut(|d| {
                 if !d.carries || core.ix.pending.contains_key(&d.commit) || again.contains(&d.commit) {
                     return true;
@@ -201,12 +200,7 @@ impl Peer {
                 d.carries = false;
                 misses(core, &d.commit, &d.blob)
             });
-            let due = |d: &Discarded| {
-                if d.carries {
-                    return again.contains(&d.commit);
-                }
-                w.reopen_awaits || w.reread.contains(&d.commit)
-            };
+            let due = |d: &Discarded| d.carries && again.contains(&d.commit);
             let (now, later): (Vec<_>, Vec<_>) = std::mem::take(&mut self.discarded).into_iter().partition(|d| due(d));
             self.discarded = later;
             if now.is_empty() {
@@ -251,7 +245,7 @@ impl Peer {
         let blob_disk = (MemoryBackend::new(), MemoryRoot::new());
         let c: Arc<dyn Clock> = clock.clone();
         let mut engine = Engine::create(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, Config::default(), c, Box::new(SeededRng::from_u64(seed)))?;
-        engine.take_wakes();
+        engine.take_pulled_anew();
         let events = engine.subscribe();
         Ok(Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: BTreeSet::new(), given: BTreeSet::new(), entries: BTreeMap::new() })
     }
@@ -268,7 +262,7 @@ impl Peer {
         let seed = seed.wrapping_add(self.restarts.wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut engine = Engine::open(Box::new(self.backend.clone()), Box::new(self.root.clone()), blob_area(&self.blob_disk, seed)?, cfg, c, Box::new(SeededRng::from_u64(seed)))?;
         self.events = engine.subscribe();
-        engine.take_wakes();
+        engine.take_pulled_anew();
         self.engine = engine;
         self.fetch_discarded()
     }
@@ -283,7 +277,7 @@ impl Peer {
         let seed = seed.wrapping_add((self.restarts + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
         let mut engine = Engine::open(Box::new(backend.clone()), Box::new(root.clone()), blob_area(&blob_disk, seed)?, Config::default(), c, Box::new(SeededRng::from_u64(seed)))?;
         let events = engine.subscribe();
-        engine.take_wakes();
+        engine.take_pulled_anew();
         let mut p = Peer { engine, clock, backend, root, blob_disk, events, restarts: self.restarts + 1, discarded: self.discarded.clone(), discards: self.discards, redelivered: self.redelivered, pulled_anew: self.pulled_anew.clone(), given: self.given.clone(), entries: self.entries.clone() };
         p.fetch_discarded()?;
         Ok(p)
@@ -309,7 +303,7 @@ impl Peer {
 
     /// What node-sync does at a start: every awaiting entry is fetched again.
     pub fn fetch_discarded(&mut self) -> Result<()> {
-        self.engine.take_wakes();
+        self.engine.take_pulled_anew();
         for d in std::mem::take(&mut self.discarded) {
             self.receive(&d.bytes, d.blobs)?;
         }

@@ -651,7 +651,7 @@ impl Waits {
     }
 }
 
-/// Names what the budget, new records and other arrivals free: `Wakes`, and the pending
+/// Names what the budget, new records and other arrivals free: the refused boxes to read again, and the pending
 /// commits to examine again, those parked under what arrived (`Wake`). The start of
 /// `Engine::reexamine`: costs what arrived and the commits parked under it.
 pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
@@ -689,9 +689,6 @@ pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
         out.extend(pend_on.get(w).into_iter().flatten().copied());
     }
     out.retain(|c| core.ix.pending.contains_key(c));
-    if let Some(ch) = &mut core.wakes {
-        ch.reread.extend(reread.iter().copied());
-    }
     core.waits.reread_due.extend(reread);
     out
 }

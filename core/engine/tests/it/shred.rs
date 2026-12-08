@@ -19,7 +19,7 @@ use std::sync::Arc;
 /// not incidentally rotate a leaked copy away) and small pages, recording every row written.
 fn peer(seed: u64) -> Peer {
     let mut p = peer_bare(seed);
-    p.engine.take_wakes();
+    p.engine.take_pulled_anew();
     p
 }
 
@@ -33,7 +33,7 @@ fn peer_bare(seed: u64) -> Peer {
     let blob_disk = (MemoryBackend::new(), MemoryRoot::new());
     blob_disk.0.record_history();
     let mut engine = Engine::create(Box::new(backend.clone()), Box::new(root.clone()), osis_engine::local_peer::blob_area(&blob_disk, seed).unwrap(), cfg, c, Box::new(SeededRng::from_u64(seed))).unwrap();
-    engine.take_wakes();
+    engine.take_pulled_anew();
     let events = engine.subscribe();
     Peer { engine, clock, backend, root, blob_disk, events, restarts: 0, discarded: Vec::new(), discards: 0, redelivered: 0, pulled_anew: Default::default(), given: Default::default(), entries: Default::default() }
 }

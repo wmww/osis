@@ -9,8 +9,7 @@ The promise: nodes that exchange what they hold come to read alike, at the lates
 A node fetches what it counts missing now. The keep and drop rules decide on today's judgement (a verdict, a cover, the secrets held, a stamp), several changes to those inputs raise no want for what they turn wanted again, a stream passes for good any entry declined on arrival, and some cases give the node no route to the secret or entry it needs. Proposal: notes/convergence-design.md (every refusal a standing verdict re-judged as its inputs move, against rows of every entry a source shows; an incarnation rule; a routes rule), with each face below classified there and model core/test/tla/converge.
 
 ## Faces: missing while a copy exists (the problem)
-- **A grant write let go, later valid**: no void lowering or late grant brings it back (issues/role-commit-let-go-needed.md, A grant write that later gives).
-- **A keyset carrying a lowering let go before it arrived**: never counts as arrived, so a removed party stays sealed to (issues/role-commit-let-go-needed.md, A name arriving after the named was let go).
+- **A keyset carrying a lowering let go before it arrived**: built, untested (issues/role-commit-let-go-needed.md).
 - **A late purge of a replacer**: the node that dropped A under a cover never counts it missing while a node given the purge first holds and reads it (issues/covered-drop-final.md, tess-call on which reading is right).
 - **A cover written before its commit**: arrival order decides whether a part is stripped; whether a copy stays elsewhere is unchecked (issues/covered-drop-final.md).
 - **A stamp fixed while its refused entry is in hand**: never taken (issues/restamp-in-hand-not-taken.md).

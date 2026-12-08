@@ -86,6 +86,7 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 - `Engine::local_census` keys keep the family's trailing `/` (`"pc/"`): a bare prefix reads no rows and a zero assert passes vacuously. Probe every row-count assert with its mechanism off.
 - `Hlc::peek` jumps to every received `ts`: a wait "until R's `ts`" ends when R arrives. A rule on wall clock reads `Hlc::wall`.
 - `local_peer::Peer::receive` wakes and re-examines after every ingest, hiding a skipped wake: probe through `Engine::ingest`. The order harness's `fetch_missing` never delivers what a node pulls anew.
+- `local_peer::Peer` fetches nothing the engine counts missing, but at a restart (`fetch_discarded`): a let-go commit counted missing again, a part valid again or uncovered, is the test's to deliver. It reads units pulled anew from `Engine::take_pulled_anew` (`Peer::pulled_anew`).
 - `LocalPeer::sync` carries no ephemeral commit (`memory_blob`, `ingest_memory`). A mutation changing nothing makes no commit.
 - A role commit past `grant`'s refusal needs `m.unchecked` plus `skip_writer_rules`.
 - A rolled-back `Engine::run` keeps what a trial cached in some `Core` maps: derive secrets from the store, never a trial-filled cache.

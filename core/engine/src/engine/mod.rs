@@ -1247,9 +1247,9 @@ pub struct Core {
     /// The commits on durable signal aspects `edits::settle` refolds besides those the changed commits
     /// names: a keep bound passed with no meta changing (`edits::time_passed`).
     pub refold: BTreeSet<(Tid, Ak, CommitId)>,
-    /// What brings back what the node could not judge, since a test peer last took it
-    /// (`Engine::take_wakes`; `None`: nothing kept).
-    pub wakes: Option<Wakes>,
+    /// The units pulled anew (`flows::pull_anew`) since a test peer last took them
+    /// (`Engine::take_pulled_anew`; `None`: nothing kept).
+    pub pulled_anew: Option<BTreeSet<crate::sync::Unit>>,
     /// Owed re-snapshots to try at the next `Engine::purge_resnapshots`
     /// (`Indexes::resnapshots_owed`): newly owed, every one at open, and those on a thing that
     /// may be written on now (`replace::wake_covers`).
@@ -1341,18 +1341,6 @@ impl Core {
     }
 }
 
-
-/// What a test peer's fetch stand-in reads to fetch again what the engine kept nothing of
-/// (`local_peer::Peer::receive`).
-#[derive(Clone, Debug, Default)]
-pub struct Wakes {
-    /// Commits whose boxes the reading-only budget now has room for.
-    pub reread: BTreeSet<CommitId>,
-    /// Every awaiting entry is fetched again (a link key taken up: boxes may open to it).
-    pub reopen_awaits: bool,
-    /// Units pulled anew (`flows::pull_anew`).
-    pub pulled_anew: BTreeSet<crate::sync::Unit>,
-}
 
 /// (thing, role, epoch) -> the commit that introduced it: (ts, commit ID).
 pub(crate) type EpochIntro = JMap<(Tid, osis_base::Role, osis_crypto::Epoch), (Ts, CommitId)>;
@@ -2073,7 +2061,7 @@ impl Core {
             lost_due: _,
             brought: _,
             entered: _,
-            wakes: _,
+            pulled_anew: _,
             resnapshots_due: _,
             openings: _,
             redeliver: _,
@@ -2422,7 +2410,7 @@ impl Core {
             handed_due: BTreeSet::new(),
             freed_waits: BTreeMap::new(),
             refold: BTreeSet::new(),
-            wakes: None,
+            pulled_anew: None,
             resnapshots_due: BTreeSet::new(),
             openings: BTreeMap::new(),
             missed: BTreeSet::new(),
@@ -3437,11 +3425,11 @@ impl Engine {
         self.core.events.test_subscribe_with(pending)
     }
 
-    /// What brings back what the node could not judge since the last call, keeping it from now
-    /// on (a test peer's fetches again).
+    /// The units pulled anew since the last call (`flows::pull_anew`), keeping them from now on
+    /// (a test peer's stand-in for sync's fetch from the start).
     #[doc(hidden)]
-    pub fn take_wakes(&mut self) -> Wakes {
-        self.core.wakes.replace(Wakes::default()).unwrap_or_default()
+    pub fn take_pulled_anew(&mut self) -> BTreeSet<crate::sync::Unit> {
+        self.core.pulled_anew.replace(BTreeSet::new()).unwrap_or_default()
     }
 
     /// The first `limit` local records under `prefix`, read in a store transaction dropped after:
@@ -3707,7 +3695,7 @@ impl Engine {
         fresh.compaction = std::mem::take(&mut self.core.compaction);
         // memory snapshots owed (a superset is harmless; no open derives them)
         fresh.fallen = std::mem::take(&mut self.core.fallen);
-        fresh.wakes = self.core.wakes.take();
+        fresh.pulled_anew = self.core.pulled_anew.take();
         // the sync units' sources are the handle's, set between transactions (`set_sourced`)
         fresh.sourced_elsewhere = std::mem::take(&mut self.core.sourced_elsewhere);
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
