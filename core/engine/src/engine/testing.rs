@@ -193,6 +193,13 @@ impl Engine {
         Ok(self.read(|tx| tx.state(tid, ak)?.map(crate::engine::state::encode).transpose())?.unwrap_or_default())
     }
 
+    /// Commits this node made itself among those it holds (tests capping a node's own writes:
+    /// a loop of duties writing without end).
+    #[doc(hidden)]
+    pub fn own_commit_count(&self) -> usize {
+        self.core.ix.commits.values().filter(|m| m.origin == crate::events::Origin::Local).count()
+    }
+
     /// The store's local rows and blobs by kind (a row's key up to its first `/`, else 3 bytes;
     /// node sync's `y/` rows by their next byte too): count and key plus value bytes. Tests
     /// counting what grows (notes/growth.md).

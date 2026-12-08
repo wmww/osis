@@ -52,6 +52,15 @@ pub const WIDE_CAP: u64 = 10_000;
 /// at infinity a livelock runs until the seed timeout (600 CPU-s) instead of failing in seconds.
 pub const STORM_CAP: u64 = 15_000;
 
+/// Own commits the nodes of a world may write with its clock standing (no wake or held-back
+/// input between them) before it panics as a storm: duties undoing each other, writing without
+/// end. Such a loop grows what every later delivery reads, so it passed the seed timeout (600
+/// CPU-s) long before `STORM_CAP` (a rotation and a re-seal, 2 commits a turn); this fails it in
+/// about a minute. Over 3x the most any default test, differential seed or simulation writes
+/// (18, a full-size differential seed). At 0 any duty a node writes in a run storms; at infinity
+/// such a loop runs to the seed timeout.
+pub const WRITE_CAP: u64 = 60;
+
 /// Settle rounds one step may take before the world panics: a settle loop that never ends is
 /// two modules undoing each other's acts. A round runs again only for an act a module reads, so
 /// a step takes a few. At 0 every step fails; at infinity such a loop hangs the test instead of
@@ -547,6 +556,10 @@ pub struct World {
     pub pass_waits: u32,
     /// Deliveries by node since the last `run` began (the storm panic names the busiest).
     delivered: BTreeMap<usize, u64>,
+    /// The world time of the last delivery and the own commits nodes wrote at it; past
+    /// `write_cap` the world panics as a storm (`WRITE_CAP`, the default).
+    instant: (Time, u64),
+    pub write_cap: u64,
     pub cap: u64,
     pub horizon_ms: u64,
     /// Records every delivery in `seen` while set, and each step's restarts and sends in
@@ -625,6 +638,8 @@ impl World {
             run_from: 0,
             pass_waits: 0,
             delivered: BTreeMap::new(),
+            instant: (Time(0), 0),
+            write_cap: WRITE_CAP,
             cap: RULE_CAP,
             horizon_ms: HORIZON_MS,
             trace: false,
@@ -1047,6 +1062,17 @@ impl World {
         self.deliver(i, Input::Tick);
     }
 
+    /// Panics as a storm, `why`, with where the world stands.
+    fn storm(&self, why: &str) -> ! {
+        let flowing: Vec<Seen> = self.net.queue.iter().take(8).map(|(n, x)| Seen::of(*n, x, self.node(*n).clock.mono())).collect();
+        let off: Vec<usize> = (0..self.net.online.len()).filter(|n| !self.online(*n)).collect();
+        let (busiest, most) = self.delivered.iter().max_by_key(|x| *x.1).map_or((0, 0), |(n, k)| (*n, *k));
+        panic!(
+            "storm: {why}; node {busiest} stepped most ({most} deliveries), its wake {:?} at {:?}; partitioned {:?}, powered off {off:?}; still flowing (first 8 of {}): {flowing:?}; wakes {:?}",
+            self.net.wakes.get(&busiest), self.now(), self.net.cut_off, self.net.queue.len(), self.net.wakes
+        );
+    }
+
     /// Steps node `i` with `input` and carries out every output: the one place a node is stepped.
     pub fn deliver(&mut self, i: usize, input: Input) {
         // a recording thread's phases split by the node stepped (`costs::node`)
@@ -1059,13 +1085,7 @@ impl World {
             std::panic::panic_any(Capped);
         }
         if run > self.cap {
-            let flowing: Vec<Seen> = self.net.queue.iter().take(8).map(|(n, x)| Seen::of(*n, x, self.node(*n).clock.mono())).collect();
-            let off: Vec<usize> = (0..self.net.online.len()).filter(|n| !self.online(*n)).collect();
-            let (busiest, most) = self.delivered.iter().max_by_key(|x| *x.1).map_or((0, 0), |(n, k)| (*n, *k));
-            panic!(
-                "storm: past the cap of {} deliveries in one run (counted from the last `run`'s start: deliveries outside a run add to it; `World::cap` raises it, `flush()` delivers without firing wakes); node {busiest} stepped most ({most} deliveries), its wake {:?} at {:?}; partitioned {:?}, powered off {off:?}; still flowing (first 8 of {}): {flowing:?}; wakes {:?}",
-                self.cap, self.net.wakes.get(&busiest), self.now(), self.net.cut_off, self.net.queue.len(), self.net.wakes
-            );
+            self.storm(&format!("past the cap of {} deliveries in one run (counted from the last `run`'s start: deliveries outside a run add to it; `World::cap` raises it, `flush()` delivers without firing wakes)", self.cap));
         }
         let seen = Seen::of(i, &input, self.node(i).clock.mono());
         if self.trace {
@@ -1093,7 +1113,9 @@ impl World {
         }
         let n = self.node_mut(i);
         let restarts = n.node.restarts();
+        let own = n.node.engine().own_commit_count();
         let mut out = n.node.handle(input);
+        let wrote = n.node.engine().own_commit_count().saturating_sub(own) as u64;
         let (restarted, rounds) = (n.node.restarts() > restarts, n.node.rounds());
         self.noted(Some(i));
         if self.trace {
@@ -1105,6 +1127,11 @@ impl World {
         osis_base::costs::peak("settle rounds most", rounds);
         if rounds > ROUND_CAP {
             panic!("settle loop: {rounds} rounds in one step ({seen:?})");
+        }
+        let now = self.now();
+        self.instant = (now, if self.instant.0 == now { self.instant.1 } else { 0 } + wrote);
+        if self.instant.1 > self.write_cap {
+            self.storm(&format!("past the cap of {} own commits written with the clock standing (`World::write_cap`: duties writing without end, no wake between them)", self.write_cap));
         }
         // one place of outputs (scenario one-wake-last): a step gives one wake, last
         let wakes = out.iter().filter(|o| matches!(o, Out::Wake(_))).count();
@@ -1669,6 +1696,8 @@ impl World {
             run_from: 0,
             pass_waits: 0,
             delivered: BTreeMap::new(),
+            instant: (Time(0), 0),
+            write_cap: self.write_cap,
             cap: self.cap,
             horizon_ms: self.horizon_ms,
             trace: self.trace,

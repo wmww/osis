@@ -191,3 +191,18 @@ fn a_shrink_candidate_past_its_cap_does_not_fail() {
     assert!(m.contains("storm: past the cap of 2 deliveries in one run"), "{m}");
     assert!(m.contains(" stepped most (2 deliveries), its wake "), "the busiest node and its wake against the clock: {m}");
 }
+
+// spec: none (test harness): own commits nodes write with the clock standing are capped
+// (`WRITE_CAP`): duties writing without end fail at it, the message naming the cap; a script's
+// own writes count nothing.
+#[test]
+fn own_commits_written_with_the_clock_standing_are_capped() {
+    use crate::harness::script::*;
+    let script = [New(0), Give(0, 0, Holder::Node(1), Reads), Strong(1, None, 0), Run, Unpair(0, 2), Run];
+    let mut w = crate::harness::history::world_of(0, 2, 3);
+    w.write_cap = 0;
+    let storm = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop(crate::harness::play(&mut w, &script, String::new()))));
+    let e = storm.expect_err("a duty written in a run");
+    let m = e.downcast_ref::<String>().expect("a message");
+    assert!(m.contains("storm: past the cap of 0 own commits written with the clock standing"), "{m}");
+}
