@@ -157,10 +157,19 @@ instances=(
   "forkwalk rotation ForkWalk FW_two_strat_quiet.cfg fail:Quiet"   # ... and the node's own rotations are excluded at itself for good
   "forkwalk rotation ForkWalk FW_two_fix.cfg pass"                 # exclusion and the walk iterated: settles in this world
   "forkwalk rotation ForkWalk FW_self_fix.cfg fail:Fix"            # negative control: ... and has no fixpoint in this one
-  "forkgrant rotation ForkGrant FG_rule.cfg pass"                  # a grant made on a side: no key access on the other, a box at a waiting keyset stale
-  "forkgrant rotation ForkGrant FG_text.cfg fail:NoLeak"           # negative control: an excluded keyset read as not held: its box not stale
+  "forkgrant rotation ForkGrant FG_rule.cfg pass"                  # notes/forks-principle.md, A box put later: both sides grant the forked holder; a box put later naming what its epoch does not is stale
+  "forkgrant rotation ForkGrant FG_rule_ign.cfg pass"              # ... one side granting before it holds the fight
+  "forkgrant rotation ForkGrant FG_rule_one.cfg pass"              # ... one side granting: no key access on the other
+  "forkgrant rotation ForkGrant FG_rule_probe.cfg fail:Unsettled"  # probe: the rule's world settles with both sides' writes made
+  "forkgrant rotation ForkGrant FG_waits_one.cfg pass"             # stale only where the keyset waits: holds while one side grants
+  "forkgrant rotation ForkGrant FG_waits.cfg fail:NoLeak"          # ... and leaks once both do (issues/forks-shared-epoch-after-fight.md as found)
+  "forkgrant rotation ForkGrant FG_waits_churn.cfg fail:Quiet"     # ... and each re-seal into the other side's epoch costs that side a rotation
+  "forkgrant rotation ForkGrant FG_sealer.cfg fail:NoLeak"         # negative control: the rule read at sealing only (a box put before its author held the fight)
+  "forkgrant rotation ForkGrant FG_text.cfg fail:NoLeak"           # negative control: a box at an excluded keyset not stale
+  "forkgrant rotation ForkGrant FG_exclude.cfg fail:Kept"          # rejected: a box at a keyset not taken in excludes its epoch (a side loses the shared epoch)
+  "forkgrant rotation ForkGrant FG_nocarry.cfg fail:Kept"          # rejected: no history carries such an epoch
+  "forkgrant rotation ForkGrant FG_reach.cfg fail:Quiet"           # rejected: Stale read through the histories that give an epoch (the sides rotate in turn for good)
   "forkgrant rotation ForkGrant FG_reseal.cfg fail:NoTake"         # negative control: the other side seals its own keysets for the grant
-  "forkgrant rotation ForkGrant FG_reseal_leak.cfg fail:NoLeak"    # ... and its rotation's history hands over the granter's side's writes
   "planted rotation Planted P_leaveout.cfg pass"    # a secrets.0 snapshot leaves out records at epochs its writer has not verified (spec/keys.md §9 Established and current)
   "planted rotation Planted P_wait.cfg fail"        # negative control: waiting for every keyed epoch stops compaction for good
   "planted rotation Planted P_all.cfg fail"         # negative control: carrying everything bases a planted epoch

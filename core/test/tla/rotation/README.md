@@ -229,17 +229,26 @@ notes/forks-principle.md (Roles and keys). The walk is given per world as functi
 | `FW_two_fix` | exclusion and the walk iterated | pass |
 | `FW_self_fix` | ... a grant naming the lowering it enables | **fails** `Fix`: no fixpoint |
 
-## A grant made on one side (`ForkGrant.tla`)
-notes/forks-principle.md (Roles and keys). X = {P, Q, O}, O a rotator of X valid on both sides and sided p (keyset xo: valid at z and excluded there). Bob (p) grants X read on Y boxing at xo; Carol (z) holds the grant's role and an excluded box. `StaleRule` `rule` or `text` (an excluded keyset read as not held, its box not stale); `Seal` `keyless` (the rule) or `reseal` (z seals its own keyset for the role). Invariants as ForkSeed's (`NoLeak`, `NoTake`, `Quiet`, `LiveW`, `Kept`). Module `ForkGrant`.
+## Grants of the forked holder, and a box put later (`ForkGrant.tla`)
+notes/forks-principle.md (Roles and keys; A box put later). X = {P, Q, O}: keyset xo is side p's (valid at z and excluded there), xq side z's (invalid at p). Bob (p) and Carol (z) write and rotate Y; X holds nothing on Y until a node in `Grants` grants it, boxing its own side's keyset into its current epochs: a box put later, as a re-seal's is (`MaxS` per node). A grant's role stands wherever held; it gives key access only where its box's keyset is taken in. A node rotates while any current epoch is blocked (stale, or leaving X out with X a holder for keys there). `Ign` nodes do not hold the fight at first and take nothing naming the other side's keyset until they learn. `Late`: `names` (the rule: a box put later naming a keyset that names a fork lowering its epoch does not name is stale at every node holding the fight, and such a node puts none), `waits` (stale only where its keyset waits), `sealer` (waits, and the rule read at sealing only), `text` (a box at an excluded keyset not stale), `exclude` and `nocarry` (waits, and an epoch with a held box at a keyset not taken in is excluded, or carried by no history). `Seal` `keyless` (the rule) or `reseal`. `Reach`: Stale read through every held epoch whose history gives the epoch. Invariants: `NoLeak` (a write made holding the fight, under an epoch its writer held a box to X at, is read by no party its side removed, through anything ever made but what had not reached the writer; a write under an epoch with no box to X at its writer is shared), `NoTake` (no rotation boxes X on the other side's grant alone), `Quiet` (rotations per node at most `QY`), `LiveW`, `Kept` (settled, each side's current epochs give the epoch from before the fight), `Readable` (settled, a side's member of X reads every write counting there). `MaxR` 5, `MaxW` 1. Module `ForkGrant`.
 
 | cfg | setting | result | distinct states |
 |---|---|---|---|
-| `FG_rule` | the rule | pass (settles with Carol rotating twice, Bob once) | 212 |
-| `FG_text` | `text` | **fails** `NoLeak`: Carol writes under the epoch the grant boxed xo into; P reads | 30 |
-| `FG_reseal` | `reseal` | **fails** `NoTake`: Carol's rotation boxes Q's keyset for Bob's grant | 24 |
-| `FG_reseal_leak` | `reseal` | **fails** `NoLeak`: that rotation's history gives Q Bob's write | 43 |
+| `FG_rule` | the rule, both grant | pass (`QY` 2); by hand at `MaxW` 2, `MaxS` 2: pass, 684,499 | 23,549 |
+| `FG_rule_ign` | ... Carol not holding the fight at first | pass (`QY` 3) | 76,361 |
+| `FG_rule_one` | ... Bob alone grants | pass (`QY` 2) | 573 |
+| `FG_rule_probe` | probe: the rule's world settles with both writes made | **fails** `Unsettled` (expected) | 6,864 |
+| `FG_waits_one` | `waits`, Bob alone grants | pass | 124 |
+| `FG_waits` | `waits`, both grant | **fails** `NoLeak`: Bob grants and writes under epoch 1; Carol's grant boxes xq into epoch 1 (or into her rotation listing it); Q reads | 20 |
+| `FG_waits_churn` | `waits`, Bob alone grants, re-seals | **fails** `Quiet`: Carol rotates for Bob's box, Bob re-seals X into her epoch, she rotates again | 1,411 |
+| `FG_sealer` | `sealer`, Carol not holding the fight at first | **fails** `NoLeak`: Carol grants, learns of the fight, writes under the epoch her box is in; Bob's rotation gives it to P | 187 |
+| `FG_text` | `text` | **fails** `NoLeak`: Carol writes under the epoch Bob's grant boxed xo into | 16 |
+| `FG_exclude` | `exclude` | **fails** `Kept`: Bob's box takes epoch 1 from Carol | 68 |
+| `FG_nocarry` | `nocarry` | **fails** `Kept`: Carol's rotation leaves epoch 1 out of its history | 1,080 |
+| `FG_reach` | `waits`, `Reach` | **fails** `Quiet`: Bob's rotation lists Carol's epoch, which makes it stale at her; she rotates, he lists that one | 975 |
+| `FG_reseal` | `reseal` | **fails** `NoTake`: Carol's rotation boxes Q's keyset on Bob's grant | 18 |
 
-Not modelled: the path clause (a rotation, box or re-seal through a grant with no key standing), re-seals, several grants.
+Not modelled: the path clause (a rotation, box or re-seal through a grant with no key standing), tip adds and reader boxes, depth past one holder, a hostile writer's boxes (as a node not holding the fight puts them, less the bound).
 
 ## Timed grants and finalizes (`Finalize.tla`)
 notes/timed-ends.md. One group, read role, writers A, B, X (admins), readers D1, D2. Grant writes are entries (spec/crdt.md §5.6): A's `until` writes on D1, D2 and its renewal of D2 (before any finalize) each reset the entry their author held live; a finalize resets the live entry of each ended grant (erase, or keep: an `until` 0 entry beside) and carries a rotation naming the departures its author applied, its own by the departs mark. Any delivery order, commits whole; boxes are global and secrets are the closure over boxes and history boxes. `Rule`: `named` (the rule) or `old` (a name met by its commit alone; the negative control). Invariants: `NoLeak` (content written knowing a departure that stands with every commit held is not readable by the departed reader; every honest writer writes whenever it may), `Settles` (once all is delivered and nobody has a key action left, the honest writers agree on the current epochs and may encrypt, and every holder, a renewed one included, holds each of them).
