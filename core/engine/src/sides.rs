@@ -311,6 +311,23 @@ impl crate::engine::Engine {
         // what the side's reading excluded and now takes in: its waiting parts join
         self.reexamine()
     }
+    /// Takes a side, `trust` or not, in the dispute listed `n`th (wrapping), as a user choosing
+    /// it would (engine tests switching at random); false where none is listed.
+    #[cfg(test)]
+    pub(crate) fn choose_listed(&mut self, n: u64, trust: bool) -> bool {
+        let (ds, _) = self.disputes(usize::MAX);
+        let Some(d) = (!ds.is_empty()).then(|| &ds[(n % ds.len() as u64) as usize]) else { return false };
+        self.choose(d.commit, d.op, d.holder, trust).unwrap_or_else(|e| panic!("choose: {e:?}"));
+        true
+    }
+    /// Takes a side, `trust` or not, in every dispute listed.
+    #[cfg(test)]
+    pub(crate) fn choose_every(&mut self, trust: bool) {
+        let (ds, _) = self.disputes(usize::MAX);
+        for d in ds {
+            self.choose(d.commit, d.op, d.holder, trust).unwrap_or_else(|e| panic!("choose: {e:?}"));
+        }
+    }
     /// Takes the walk's side in every dispute held where this node trusts the author, as a user
     /// choosing it would (engine tests settling under the walk). How many sides changed.
     #[cfg(test)]
@@ -429,5 +446,54 @@ mod tests {
             Ok(())
         })
         .unwrap();
+    }
+
+    // spec/validity.md §5.4 Fork lowerings: a part signed with no authority applies in no pass,
+    // so it joins no fight. H and X read g, then administer it. H removes X (L); X, not having
+    // seen L, removes H later (R). Peer 0 holds R first, then L: R is recorded and fights L.
+    // H then signs a removal of X stamped while it only read g, its list empty: a lowering
+    // ordered before R of a hop R rests on, applied by no pass. Peer 0 defeats L alone. Fails
+    // where every held lowering that cannot stand beside a fight joins it.
+    #[test]
+    fn junk_signed_with_no_authority_joins_no_fight() {
+        let mut lp = synced(3);
+        let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for i in [1, 2] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(Role::Read)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(10_000);
+        for i in [1, 2] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(Role::Admin)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let l = lp.peers[1].engine.lower(&g, &Lowering { holder: tids[2], new: None, retain: None }).unwrap().commits;
+        lp.advance(1_000);
+        let r = lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap().commits;
+        for c in &r {
+            let pk = lp.peers[2].engine.package(c).unwrap().unwrap();
+            lp.deliver(0, &pk).unwrap();
+        }
+        for c in &l {
+            let pk = lp.peers[1].engine.package(c).unwrap().unwrap();
+            lp.deliver(0, &pk).unwrap();
+        }
+        let mut m = crate::Mutation::new();
+        lp.peers[1].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[2])).unwrap();
+        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
+        m.ts = Some(osis_base::Ts::make(osis_base::Time(crate::rotation::tests::T0.0 + 5_000), 0).unwrap());
+        m.unchecked();
+        lp.peers[1].engine.core.skip_writer_rules = true;
+        let junk = lp.peers[1].commit(m).unwrap().unwrap();
+        lp.peers[1].engine.core.skip_writer_rules = false;
+        let pk = lp.peers[1].engine.package(&junk).unwrap().unwrap();
+        lp.deliver(0, &pk).unwrap();
+        let e = &mut lp.peers[0].engine;
+        assert!(e.core.ix.commits.contains_key(&junk) && !e.gives(&junk), "the junk is held and applies in no pass");
+        assert!(e.disputes(64).0.iter().any(|d| d.author == tids[2] && d.side.is_some_and(|s| s.trust)), "R is recorded");
+        let defeated: std::collections::BTreeSet<osis_base::CommitId> = e.core.ix.defeated.iter().copied().collect();
+        assert_eq!(defeated, l.iter().copied().collect(), "L alone is defeated");
     }
 }

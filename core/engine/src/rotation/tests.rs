@@ -9,7 +9,7 @@ use osis_schema::core_types as ct;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The wall time every rotation test starts at.
-pub(super) const T0: Time = Time(1_700_000_000_000);
+pub(crate) const T0: Time = Time(1_700_000_000_000);
 
 /// `n` fresh peers (`LocalPeer::new`, seed 0, at `T0`), synced: built once per test process, each
 /// caller handed a copy (notes/test-harnesses.md, Copied worlds).

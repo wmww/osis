@@ -561,10 +561,11 @@ impl<S: Store> Paths<S> {
         self.timeline.seed_commits(id)
     }
 
-    /// The defeated lowerings given the node's fights `fights` (spec/validity.md §5.4): of its
-    /// fork lowerings (each fight and every held lowering that cannot stand beside one), those
-    /// the settled walk does not apply. Exclusion reads it; nothing it decides feeds the walk.
-    pub fn defeated(&mut self, fights: &[WriteId]) -> BTreeSet<WriteId> {
+    /// The defeated lowerings given the node's fight candidates `fights` (spec/validity.md §5.4;
+    /// each with whether it is a fight only with a signed seed: a recorded side): of its fork
+    /// lowerings (each fight and every held lowering that cannot stand beside one), those the
+    /// settled walk does not apply. Exclusion reads it; nothing it decides feeds the walk.
+    pub fn defeated(&mut self, fights: &[(WriteId, bool)]) -> BTreeSet<WriteId> {
         let f = self.timeline.fork_lowerings(fights);
         f.into_iter().filter(|w| !matches!(self.timeline.status(w), Some(Status::Applied | Status::MayGrant))).collect()
     }

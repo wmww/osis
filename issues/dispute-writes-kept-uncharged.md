@@ -18,7 +18,7 @@ Options:
 3. The exact charge: a walk per dropped role commit, so work grows with the dropped role history.
 Or leave the flood open.
 
-For fork exclusion: seeds are read without authority, so a part no pass applies can make a fight (spec/validity.md §5.2) and so move F and what is excluded (notes/forks-principle.md); F must not read charged parts. Past the budget a forgotten lowering can also become a dispute unseen (issues/refused-dispute-write-not-pulled.md).
+For fork exclusion: F reads only parts signed with authority (spec/validity.md §5.4 Signed with authority), so a part no pass applies makes no fight and joins none (`sides::tests::junk_signed_with_no_authority_joins_no_fight`); a charge rule for the backdated parts some pass applies must keep each fight's signed seed held, or F changes with what is let go. Past the budget a forgotten lowering can also become a dispute unseen (issues/refused-dispute-write-not-pulled.md).
 
 ## Listing and detection
 A face of issues/work-grows-past-change.md. Finding disputes walks once per contestable removal (no exact filter exists: notes/disputes.md, Scan bound); detection (engine `sides::after_update`) reads every open dispute. `Engine::disputes(max)` lists the first `LIST_MAX` in commit ID order and counts the rest; every recorded side is listed whatever the cap, so nothing hides silently. The cap is no parameter of the `osis` API or CLI. Options: the bound as a parameter of `Osis::disputes`, or listing the recently flipped candidates first as detection does.

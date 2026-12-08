@@ -291,11 +291,17 @@ fn note_boxed(core: &mut Core, thing: &Tid, body: &Fragment) {
 }
 
 /// Notes the keysets an invalid `keys.0` body of `thing` (commit `id`) writes
-/// (`Indexes::keysets_invalid`).
+/// (`Indexes::keysets_invalid`), and what each names (`Indexes::keysets_invalid_names`).
 fn note_invalid(core: &mut Core, id: &CommitId, thing: &Tid, keysets: &[KeysetRec]) {
     for k in keysets {
-        if core.ix.keysets_invalid.insert((*thing, k.role, k.epoch), *id) {
+        let key = (*thing, k.role, k.epoch);
+        if core.ix.keysets_invalid.insert(key, *id) {
             core.touch();
+        }
+        for c in k.left_out.iter().flat_map(|x| x.2.iter()).chain(&k.lowerings) {
+            if core.ix.keysets_invalid_names.insert(key, *c) {
+                core.touch();
+            }
         }
     }
 }
@@ -330,6 +336,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
         let invalid: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_invalid_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in invalid {
             tx.core.ix.keysets_invalid.set(&(*a, r, e), &Default::default());
+            tx.core.ix.keysets_invalid_names.set(&(*a, r, e), &Default::default());
         }
         tx.core.unname(a);
     }

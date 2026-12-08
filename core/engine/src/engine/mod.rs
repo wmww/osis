@@ -699,6 +699,10 @@ indexes! {
     /// `Dropped::keysets`), each with those bodies' commits: (thing, role, epoch) -> commits. A
     /// keyset here and not in `keysets` is held invalid (spec/keys.md §5, Held keyset).
     pub keysets_invalid: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId>,
+    /// What the invalid bodies of each keyset in `keysets_invalid` name: the lowerings they
+    /// carry and the causes they record. One naming a defeated lowering is not taken in
+    /// (`Core::named_held`, spec/validity.md §5.4).
+    pub keysets_invalid_names: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId>,
     /// The commits holding a lowering this node's reading defeats (spec/validity.md §5.4,
     /// `sides::defeat`): a keyset carrying one, or a record naming one as a cause, is not held
     /// (`Core::keyset`, `cause_held`), so all that names it waits.
@@ -1630,7 +1634,15 @@ impl Core {
     /// arrives. Who writes the inputs: the box's writer names the keyset; a
     /// keyset that never comes stalls only that writer's part.
     pub(crate) fn named_held(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
-        self.keyset(m, r, k).is_some() || self.keyset_invalid(m, r, k) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
+        self.keyset(m, r, k).is_some() || (self.keyset_invalid(m, r, k) && !self.invalid_names_defeated(m, r, k)) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
+    }
+
+    /// Whether keyset `k` of role `r` of `m`, held invalid, names a lowering this node's reading
+    /// defeats (`Indexes::keysets_invalid_names`): the other side's keyset of a forked holder,
+    /// invalid here as its rotator was removed on this side. Not taken in (spec/validity.md §5.4),
+    /// so a grant boxing there gives no standing for keys and an epoch boxing there waits.
+    fn invalid_names_defeated(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
+        self.ix.keysets_invalid_names.get(&(*m, r, *k)).is_some_and(|cs| cs.iter().any(|c| self.ix.defeated.contains(c)))
     }
 
     /// Whether this node holds left-out cause `c` (spec/keys.md §12, Left out; Carried): its
@@ -2315,6 +2327,7 @@ impl Core {
             ix: Indexes {
                 keysets: JMap::by_run(|k| thing_run(&k.0)),
                 keysets_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
+                keysets_invalid_names: JSetMap::by_run(|k| thing_run(&k.0)),
                 sealed: JMap::by_run(|k| thing_run(&k.0)),
                 boxed: JMap::by_run(|k| thing_run(&k.0)),
                 steps: JSetMap::by_run(|k| thing_run(&k.0)),

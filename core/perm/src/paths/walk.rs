@@ -807,10 +807,28 @@ impl Walk {
     /// The seeds of `r`: those by themselves, and with each the other parts of its commit on its
     /// thing ordered before `r`.
     fn seeds_of(&mut self, r: Slot) -> BTreeSet<Slot> {
+        self.seeds(r, false)
+    }
+
+    /// `seeds_of`, or with `signed` only the seeds by themselves its holder's grant let sign
+    /// (spec/validity.md §5.4 Fork lowerings): whose least need at `r`'s hop that hop met just
+    /// before the seed's own key in the settled walk. A part signed where the hop never gave
+    /// what it needs applies in no pass, so it makes no fight.
+    ///
+    /// Invariant: what applies in no pass moves no exclusion. The hop's value before a seed is
+    /// set by the hop's setters, which never rest on it, so trusting `r` leaves it as is. Who
+    /// writes the inputs: the seed's author (any holder below the hop) and the hop's setters.
+    fn seeds(&mut self, r: Slot, signed: bool) -> BTreeSet<Slot> {
         let rt = self.it(r).clone();
         let before: Vec<Slot> = self.ed(rt.e).resting.range(..(rt.key, 0)).map(|x| x.1).collect();
         self.counts.audited += before.len() as u64;
-        let alone: Vec<Slot> = before.into_iter().filter(|&j| self.seeds_alone(r, j)).collect();
+        let alone: Vec<Slot> = before
+            .into_iter()
+            .filter(|&j| {
+                let jt = self.it(j);
+                self.seeds_alone(r, j) && (!signed || self.need(j, true).met(self.at(rt.e, jt.key, jt.ts), self.lets(rt.e, jt.key, jt.ts)))
+            })
+            .collect();
         let mut out: BTreeSet<Slot> = alone.iter().copied().collect();
         for j in alone {
             let jt = self.it(j);
@@ -1501,19 +1519,28 @@ impl Walk {
         self.seeds_of(r).into_iter().map(|j| self.it(j).id.0).collect()
     }
 
-    /// The fork lowerings of fights `fights` (spec/validity.md §5.4): each fight, and every held
-    /// lowering that cannot stand beside one (§5.2): one its seeds take, one whose seeds take it,
-    /// or one ordered before it that lowers a hop it rests on. Only lowerings on the hops a fight
-    /// rests on can take it, so a fight costs its seeds and those lowerings' seeds.
-    pub(super) fn fork_lowerings(&mut self, fights: &[WriteId]) -> BTreeSet<WriteId> {
+    /// The fork lowerings of fight candidates `fights` (spec/validity.md §5.4): each fight (a
+    /// candidate marked `seeded`, a recorded side, only with a signed seed: `seeds`), its
+    /// signed seeds that lower, and every held lowering whose path gave admin at its key that
+    /// cannot stand beside it (§5.2): one whose seeds take it, or one ordered before it that
+    /// lowers a hop it rests on. Only lowerings on the hops a fight rests on can take it, so a
+    /// fight costs its seeds and those lowerings' seeds.
+    ///
+    /// Invariant: a part applying in no pass moves no exclusion, so a removed party's parts
+    /// signed with no authority (charged, kept by nobody) neither make a fight nor join one.
+    pub(super) fn fork_lowerings(&mut self, fights: &[(WriteId, bool)]) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
-        for id in fights {
+        for (id, seeded) in fights {
             let Some(&r) = self.ids.get(id) else { continue };
             if !self.it(r).lowering() {
                 continue;
             }
+            let seeds = self.seeds(r, true);
+            if *seeded && seeds.is_empty() {
+                continue;
+            }
             out.insert(*id);
-            for j in self.seeds_of(r) {
+            for j in seeds {
                 if self.it(j).lowering() {
                     out.insert(self.it(j).id);
                 }
@@ -1523,7 +1550,8 @@ impl Walk {
             for h in hops {
                 let setters: Vec<(Key, Slot)> = self.ed(h).setters.iter().copied().collect();
                 for (k, l) in setters {
-                    if l == r || !self.it(l).lowering() || out.contains(&self.it(l).id) {
+                    // signed where its path gave no admin, it applies in no pass: no fork
+                    if l == r || !self.it(l).lowering() || out.contains(&self.it(l).id) || !self.admin(self.it(l)) {
                         continue;
                     }
                     if k < key || self.seeds_of(l).contains(&r) {

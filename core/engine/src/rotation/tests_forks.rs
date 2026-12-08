@@ -1,0 +1,518 @@
+//! Exclusion under a fork (spec/validity.md §5.4; notes/forks-principle.md, Properties 3-5),
+//! a randomized differential over fork stories. Admins a (peer 0) and b (peer 1) of actor t
+//! (Bob's) remove each other, b's removal stamped later; t reads y; Bob (peer 2) and Carol
+//! (peer 3) administer y and y2, so each is valid on both sides. Then a random story: Bob and
+//! Carol hear each removal at some step or not; the four pass commits to one another; Bob and
+//! Carol write, rotate (Bob t too), grant t on y2, switch sides, or, hostile, box t at the
+//! newest keyset of t they take in into an epoch of another side they hold; everyone runs its
+//! duties; a or b signs junk role parts stamped while it only read t (applying in no pass).
+//! Observers 4-6 read y, y2 and t:
+//! - **no cross-side keys**: a write on y or y2 by a node reading one side, under an epoch
+//!   made since the fight (one from before is shared: notes/forks-principle.md, What leaks or
+//!   stays open) reaching t there, is opened by no party that side removed, from every box any
+//!   peer holds;
+//! - **a grant gives its role on every side**: a node holding a grant of t on y2 reads t holding it;
+//! - **convergence**: observers 4 and 5 take one side and every commit in their own orders, 5
+//!   none of the junk: they read alike (rosters, content, established epochs, defeated);
+//! - **letting go**: observer 6, on that side, takes only what 4 holds applied (none of what
+//!   it excludes whole) and reads as 4 does.
+//!
+//! Fails with exclusion disabled (`Core::keyset_names_held`, `cause_held` ignoring the defeated
+//! set: a side's writes reach the party it removed through the other side's history), with a
+//! keyset held invalid taken in whatever it names (`Core::named_held`), and with junk making or
+//! joining fights (`Walk::fork_lowerings` reading every seed and lowering).
+
+#![allow(clippy::unwrap_used)]
+use super::tests::{Rng, held_by, held_secrets, opens_by, synced, Key, T0};
+use crate::flows::Lowering;
+use crate::local_peer::LocalPeer;
+use crate::Mutation;
+use osis_base::{Ak, CommitId, Role, Tid, Time, Ts, Value};
+use osis_schema::core_types as ct;
+use std::collections::{BTreeMap, BTreeSet};
+
+const A: usize = 0;
+const B: usize = 1;
+const BOB: usize = 2;
+const CAROL: usize = 3;
+const OBSERVERS: [usize; 3] = [4, 5, 6];
+const REG: &str = "t:reg.0";
+
+fn grant(role: Role) -> ct::Grant {
+    super::tests::grant(role)
+}
+
+/// The world before the fight: (peers, t, y, y2, every peer's tid). Built once.
+fn world() -> (LocalPeer, Tid, Tid, Tid, Vec<Tid>) {
+    let (lp, (t, y, y2, ps)) = LocalPeer::cached("rotation::tests_forks::world", || {
+        let mut lp = synced(7);
+        let ps: Vec<Tid> = (0..7).map(|i| lp.peers[i].engine.tid()).collect();
+        let made = |lp: &mut LocalPeer, actor: bool| {
+            let e = &mut lp.peers[BOB].engine;
+            let mut m = Mutation::new();
+            let x = if actor { e.new_actor_in(&mut m, ps[BOB]) } else { e.new_thing(&mut m, ps[BOB]) };
+            m.set(x, &Ak::new(REG).unwrap(), &Value::Int(0)).unwrap();
+            e.commit(m).unwrap().unwrap();
+            lp.hold(x);
+            x
+        };
+        let t = made(&mut lp, true);
+        let (y, y2) = (made(&mut lp, false), made(&mut lp, false));
+        // a and b read t first: their junk, stamped then, rests on grants giving no admin
+        for p in [A, B] {
+            lp.peers[BOB].engine.grant(&t, &ps[p], &grant(Role::Read)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        // a window before a and b hold t, where their junk is stamped
+        lp.advance(10_000);
+        let e = &mut lp.peers[BOB].engine;
+        for p in [A, B] {
+            e.grant(&t, &ps[p], &grant(Role::Admin)).unwrap();
+        }
+        for x in [y, y2] {
+            e.grant(&x, &ps[CAROL], &grant(Role::Admin)).unwrap();
+        }
+        e.grant(&y, &t, &grant(Role::Read)).unwrap();
+        for o in OBSERVERS {
+            for x in [t, y, y2] {
+                e.grant(&x, &ps[o], &grant(Role::Read)).unwrap();
+            }
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        (lp, (t, y, y2, ps))
+    });
+    (lp, t, y, y2, ps)
+}
+
+/// Delivers `ids` of peer `from` to `to` as a sync carries them (the parts of the units `to`
+/// syncs and the certificate parts).
+fn send(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
+    for id in ids {
+        let synced = lp.synced(to).unwrap();
+        let Some(parts) = lp.peers[from].engine.sent_parts(id, &synced).unwrap() else { continue };
+        let Some(pk) = lp.peers[from].engine.package_of_parts(id, &parts).unwrap() else { continue };
+        lp.deliver(to, &pk).unwrap();
+    }
+}
+
+/// The party peer `i`'s reading of t removed: a when it reads b admin and not a, b the other
+/// way round; none otherwise.
+fn removed_at(lp: &LocalPeer, i: usize, t: Tid, ps: &[Tid]) -> Option<usize> {
+    let r = lp.peers[i].engine.roster(&t);
+    match (r.contains_key(&ps[A]), r.contains_key(&ps[B])) {
+        (false, true) => Some(A),
+        (true, false) => Some(B),
+        _ => None,
+    }
+}
+
+/// Boxes of a `secrets.0` state, by field (`boxes` 0, `readers` 2) and key.
+type Boxes = BTreeMap<(u8, ct::BoxKey), ct::SecretBox>;
+
+/// The boxes of `st` at the epoch of `k`.
+fn at_epoch(st: &ct::Secrets, k: &Key) -> Boxes {
+    let at = |bk: &ct::BoxKey| osis_keys::aspects::from_schema(&bk.epoch).ok() == Some(k.2);
+    let mut out = Boxes::new();
+    for (f, m) in [(0, &st.boxes), (2, &st.readers)] {
+        out.extend(m.iter().filter(|(bk, _)| at(bk)).map(|(bk, b)| ((f, bk.clone()), b.clone())));
+    }
+    out
+}
+
+/// A forced commit and the boxes it puts: (commit, thing, field and key, box).
+type Forced = (CommitId, Tid, Vec<((u8, ct::BoxKey), ct::SecretBox)>);
+
+/// Peer `i` boxes holder `m` at keyset `to` into read epoch `e` of `x` (its secret held),
+/// signed past its writer rules.
+fn force_box(lp: &mut LocalPeer, i: usize, x: Tid, m: Tid, e: &osis_crypto::Epoch, to: (osis_crypto::Epoch, osis_crypto::KemPublicKey)) -> Option<Forced> {
+    let s = lp.peers[i].engine.epochs(&x).unwrap().read.secret(e).unwrap().secret().clone();
+    let mut one = osis_keys::ThingEpochs::default();
+    one.role_mut(Role::Read).set_secret(*e, s);
+    one.role_mut(Role::Read).set_established(*e, osis_keys::Provenance::Fixed);
+    let rcpt = osis_keys::Recipient { holder: m, role: Role::Read, keys: osis_keys::HolderKeys { keysets: [(Role::Read, vec![to])].into(), own: Default::default() }, floor: 0 };
+    let w = lp.peers[i].engine.run(|tx| Ok(osis_keys::box_holder(&x, &one, &osis_keys::HistoryBoxes::new(), &rcpt, &[Role::Read].into(), &mut *tx.rng)?)).unwrap();
+    let w = w?;
+    let mut mu = Mutation::new();
+    crate::flows::put_secrets(&mut mu, x, &w, true).unwrap();
+    let c = lp.peers[i].engine.commit_hostile(mu).ok()??;
+    let boxes = w.boxes.iter().map(|(k, b)| ((0, k.clone()), b.clone())).chain(w.readers.iter().map(|(k, b)| ((2, k.clone()), b.clone()))).collect();
+    Some((c, x, boxes))
+}
+
+/// What an observer reads: rosters, registers, established epochs, defeated commits.
+type Reading = (Vec<BTreeMap<Tid, osis_perm::Grant>>, Vec<Option<Value>>, BTreeSet<Key>, BTreeSet<CommitId>);
+
+fn reading(lp: &mut LocalPeer, i: usize, things: &[Tid]) -> Reading {
+    let e = &mut lp.peers[i].engine;
+    let rosters = things.iter().map(|x| e.roster(x)).collect();
+    let regs = things.iter().map(|x| e.get(x, &Ak::new(REG).unwrap()).unwrap()).collect();
+    let mut est = BTreeSet::new();
+    for x in things {
+        let v = e.epochs(x).unwrap_or_default();
+        for r in osis_keys::ROLES {
+            est.extend(v.role(r).current().into_iter().map(|ep| (*x, r, ep)));
+        }
+    }
+    (rosters, regs, est, e.core.ix.defeated.iter().copied().collect())
+}
+
+/// Delivers `order` to observer `o`, each commit once `o` holds the rotation commit of every
+/// write epoch it names (the epoch established or waiting): a write taken in before then stays
+/// applied when its epoch turns out to wait (notes/forks-principle.md, Build plan, piece 6).
+fn deliver_after_epochs(lp: &mut LocalPeer, o: usize, order: &[CommitId], author: &dyn Fn(&LocalPeer, &CommitId) -> usize) {
+    let mut left: Vec<CommitId> = order.to_vec();
+    while !left.is_empty() {
+        let ready = |lp: &LocalPeer, c: &CommitId| {
+            let h = lp.peers[author(lp, c)].engine.header(c).unwrap();
+            h.aspects.iter().all(|a| h.epoch_of(&a.tid).is_none_or(|w| lp.peers[o].engine.epochs(&w.root(&a.tid)).is_some_and(|v| v.read.get(&w.epoch).is_some_and(|i| i.established.is_some() || i.waiting))))
+        };
+        let i = left.iter().position(|c| ready(lp, c)).unwrap_or(0);
+        let c = left.remove(i);
+        let from = author(lp, &c);
+        send(lp, from, o, &[c]);
+    }
+}
+
+/// Fails naming what of two readings differs.
+fn alike(seed: u64, what: &str, x: &Reading, y: &Reading) {
+    for (i, (a, b)) in x.0.iter().zip(&y.0).enumerate() {
+        assert_eq!(a, b, "seed {seed}: {what}: roster of thing {i} differs");
+    }
+    assert_eq!(x.1, y.1, "seed {seed}: {what}: registers differ");
+    let d: Vec<_> = x.2.symmetric_difference(&y.2).collect();
+    assert!(d.is_empty(), "seed {seed}: {what}: current epochs differ: {d:?}");
+    let d: Vec<_> = x.3.symmetric_difference(&y.3).collect();
+    assert!(d.is_empty(), "seed {seed}: {what}: defeated differs: {d:?}");
+}
+
+/// What one story found: writes checked, writes made on a side, observers' choices.
+#[derive(Default, Debug)]
+struct Tally {
+    sided_writes: usize,
+    y2_grants: usize,
+    junk: usize,
+    forced: usize,
+}
+
+/// One seed of the story; panics on a property failing.
+fn story(seed: u64) -> Tally {
+    let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
+    let (mut lp, t, y, y2, ps) = world();
+    // epochs from before the fight: shared, whoever holds them may hand them on (not checked)
+    let shared: BTreeSet<Key> = (0..lp.peers.len()).flat_map(|i| held_by(&lp, i, &[t, y, y2])).collect();
+    let mut made: Vec<CommitId> = Vec::new();
+    let new_at = |lp: &LocalPeer, i: usize, before: &BTreeSet<CommitId>| -> Vec<CommitId> { lp.peers[i].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect() };
+    // the fight: b's removal of a stamped later than a's of b, neither seeing the other
+    lp.peers[B].clock.advance(5_000);
+    let mut fight = Vec::new();
+    for (p, other) in [(B, A), (A, B)] {
+        let before: BTreeSet<CommitId> = lp.peers[p].engine.commit_ids().into_iter().collect();
+        lp.peers[p].engine.lower(&t, &Lowering { holder: ps[other], new: None, retain: None }).unwrap();
+        fight.extend(new_at(&lp, p, &before));
+    }
+    made.extend(&fight);
+    const STEPS: u64 = 24;
+    // when Bob and Carol hear each removal of the fight (none: from what peers pass on)
+    let mut hears: Vec<(u64, usize, usize)> = Vec::new();
+    for n in [BOB, CAROL] {
+        for k in [0, 1] {
+            if rng.next(5) != 0 {
+                hears.push((rng.next(STEPS / 2), n, k));
+            }
+        }
+    }
+    let mut tally = Tally::default();
+    let mut junk: BTreeSet<CommitId> = BTreeSet::new();
+    // (thing, root, epoch, party the writer's side removed)
+    // with the boxes at that epoch the writer held as it wrote (`at_epoch`) and the forced
+    // commits it held
+    let mut writes: Vec<(Key, usize, Boxes, BTreeSet<CommitId>)> = Vec::new();
+    let mut grants_y2: Vec<CommitId> = Vec::new();
+    let mut forced: Vec<Forced> = Vec::new();
+    let actors = [A, B, BOB, CAROL];
+    for step in 0..STEPS {
+        for &(_, n, k) in hears.iter().filter(|h| h.0 == step) {
+            send(&mut lp, [B, A][k], n, &[fight[k]]);
+        }
+        let before: BTreeMap<usize, BTreeSet<CommitId>> = actors.iter().map(|&i| (i, lp.peers[i].engine.commit_ids().into_iter().collect())).collect();
+        lp.advance(1 + rng.next(500));
+        match rng.next(11) {
+            0..=2 => {
+                // one peer passes what it holds of the story to another, whole or one commit
+                let (from, to) = (actors[rng.next(4) as usize], actors[rng.next(4) as usize]);
+                let held: Vec<CommitId> = made.iter().filter(|c| lp.peers[from].engine.core.ix.commits.contains_key(c)).copied().collect();
+                if from != to && !held.is_empty() {
+                    let ids = if rng.next(3) == 0 { vec![held[rng.next(held.len() as u64) as usize]] } else { held };
+                    send(&mut lp, from, to, &ids);
+                }
+            }
+            3 | 4 => {
+                let (n, x) = ([BOB, CAROL][rng.next(2) as usize], [y, y2][rng.next(2) as usize]);
+                lp.role_duties(n).unwrap();
+                let mut m = Mutation::new();
+                m.set(x, &Ak::new(REG).unwrap(), &Value::Int(rng.next(1000) as i64)).unwrap();
+                if let Ok(Some(c)) = lp.peers[n].commit(m) {
+                    // its epoch reaches t where t holds a role on x at the writer
+                    let reaches = lp.peers[n].engine.roster(&x).contains_key(&t);
+                    let h = lp.peers[n].engine.header(&c).unwrap();
+                    if let (Some(p), Some(w), true) = (removed_at(&lp, n, t, &ps), h.epoch_of(&x), reaches) {
+                        let k = (w.root(&x), Role::Read, w.epoch);
+                        if !shared.contains(&k) {
+                            let held = lp.peers[n].engine.get_typed(&k.0, &ct::SECRETS).unwrap().unwrap_or_default();
+                            let seen = forced.iter().map(|f| f.0).filter(|c| lp.peers[n].engine.core.ix.commits.contains_key(c)).collect();
+                            writes.push((k, p, at_epoch(&held, &k), seen));
+                        }
+                    }
+                }
+            }
+            5 => {
+                // Bob, t's mint admin and valid on both sides, also rotates t: on a side, its
+                // keyset carries that side's removal, and is valid but not taken in on the other
+                let (n, x) = [(BOB, y), (BOB, y2), (BOB, t), (CAROL, y), (CAROL, y2)][rng.next(5) as usize];
+                let _ = lp.peers[n].engine.rotate_leaving_out(&x, &[Role::Read], &[]);
+            }
+            6 => {
+                lp.role_duties(actors[rng.next(4) as usize]).unwrap();
+            }
+            7 => {
+                // a grant of t on y2, made on whatever side its granter reads
+                let n = [BOB, CAROL][rng.next(2) as usize];
+                if !lp.peers[n].engine.roster(&y2).contains_key(&t) {
+                    let before: BTreeSet<CommitId> = lp.peers[n].engine.commit_ids().into_iter().collect();
+                    lp.peers[n].engine.grant(&y2, &t, &grant(Role::Read)).unwrap();
+                    grants_y2.extend(new_at(&lp, n, &before).into_iter().filter(|c| lp.peers[n].engine.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == y2 && a.ak.as_str() == "roles.0"))));
+                    tally.y2_grants += 1;
+                }
+            }
+            8 | 9 if rng.next(2) == 0 => {
+                // Bob or Carol, reading a side, boxes t at the newest keyset of t it takes in
+                // into an epoch of y or y2 whose secret it holds and does not take in (another
+                // side's), as a hostile admin may: where that epoch is taken in, the box is at a
+                // waiting keyset. Not into one it takes in: that it may hand to anyone of its
+                // own side, as any holder of a secret may
+                let mut can = Vec::new();
+                for n in [BOB, CAROL] {
+                    let k = lp.peers[n].engine.core.keysets_of(&t).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).map(|k| k.1);
+                    let (Some(_), Some(k)) = (removed_at(&lp, n, t, &ps), k) else { continue };
+                    for x in [y, y2] {
+                        let v = lp.peers[n].engine.epochs(&x).unwrap_or_default();
+                        can.extend(v.read.epochs().filter(|(_, i)| i.secret.is_some() && i.established.is_none()).map(|(e, _)| (n, x, *e, k)));
+                    }
+                }
+                if !can.is_empty() {
+                    let (n, x, e, k) = can[rng.next(can.len() as u64) as usize];
+                    if let Some(kem) = lp.peers[n].engine.keyset_kem(&t, Role::Read, &k).unwrap()
+                        && let Some(f) = force_box(&mut lp, n, x, t, &e, (k, kem))
+                    {
+                        forced.push(f);
+                        tally.forced += 1;
+                    }
+                }
+            }
+            8 => {
+                let (n, k, trust) = ([BOB, CAROL][rng.next(2) as usize], rng.next(64), rng.next(2) == 0);
+                lp.peers[n].engine.choose_listed(k, trust);
+            }
+            _ => {
+                // a or b signs a lowering of the other's grant on t stamped while it only read t:
+                // no pass applies it
+                let (p, other) = [(A, B), (B, A)][rng.next(2) as usize];
+                let mut m = Mutation::new();
+                lp.peers[p].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, t, ps[other])).unwrap();
+                m.frontier(osis_perm::Frontier::new(Vec::<CommitId>::new()));
+                m.ts = Some(Ts::make(Time(T0.0 + 1_000 + rng.next(8_000)), 0).unwrap());
+                m.unchecked();
+                lp.peers[p].engine.core.skip_writer_rules = true;
+                if let Ok(Some(c)) = lp.peers[p].commit(m) {
+                    junk.insert(c);
+                    tally.junk += 1;
+                }
+                lp.peers[p].engine.core.skip_writer_rules = false;
+            }
+        }
+        for &i in &actors {
+            made.extend(new_at(&lp, i, &before[&i]));
+        }
+        made.sort();
+        made.dedup();
+    }
+    tally.sided_writes = writes.len();
+
+    // no cross-side keys: from every box any peer holds, with what its own node holds
+    let things = [t, y, y2];
+    let mut states: Vec<(Tid, ct::Secrets)> = Vec::new();
+    let mut secrets = BTreeMap::new();
+    for p in &mut lp.peers {
+        for x in things {
+            if let Some(s) = p.engine.get_typed(&x, &ct::SECRETS).unwrap() {
+                states.push((x, s));
+            }
+        }
+        secrets.extend(held_secrets(&*p, &things));
+    }
+    // a box at the write's epoch that had not reached the writer does not stop its write
+    // (notes/forks-principle.md, What leaks or stays open: Races), and a box forced in hands
+    // its epoch and that epoch's history to the holder it names: left out, unless the writer
+    // held it
+    for (k, p, seen, seen_forced) in &writes {
+        let unseen: Vec<(Tid, u8, ct::BoxKey, ct::SecretBox)> = forced.iter().filter(|f| !seen_forced.contains(&f.0)).flat_map(|f| f.2.iter().map(|((fd, bk), b)| (f.1, *fd, bk.clone(), b.clone()))).collect();
+        let states: Vec<(Tid, ct::Secrets)> = states
+            .iter()
+            .map(|(x, st)| {
+                let mut st = st.clone();
+                for (f, m) in [(0, &mut st.boxes), (2, &mut st.readers)] {
+                    m.retain(|bk, b| !unseen.iter().any(|u| u.0 == *x && u.1 == f && u.2 == *bk && u.3 == *b) && (*x != k.0 || osis_keys::aspects::from_schema(&bk.epoch).ok() != Some(k.2) || seen.get(&(f, bk.clone())) == Some(b)));
+                }
+                (*x, st)
+            })
+            .collect();
+        let opened = opens_by(&lp, &states, &secrets, ps[*p], held_by(&lp, *p, &things), &BTreeSet::new());
+        if opened.contains_key(k) {
+            // the way it came, step by step
+            let mut way = Vec::new();
+            let mut at = *k;
+            while let Some(v) = opened.get(&at) {
+                way.push(format!("{at:?} by {v:?}"));
+                match v {
+                    super::tests::Via::History(h) => at = *h,
+                    super::tests::Via::Box(x, r, _, holder, ks) if *holder != ps[*p] => match ks.first() {
+                        Some(e) => at = (*holder, *r, *e),
+                        None => break,
+                    },
+                    _ => break,
+                }
+            }
+            panic!("seed {seed}: the party removed on a side ({p}) opens {k:?}, a write's epoch made there:\n{}", way.join("\n"));
+        }
+    }
+    // a grant gives its role wherever held, whichever side made it
+    for n in [BOB, CAROL] {
+        if grants_y2.iter().any(|c| lp.peers[n].engine.core.ix.commits.contains_key(c)) {
+            assert!(lp.peers[n].engine.roster(&y2).contains_key(&t), "seed {seed}: peer {n} holds a grant of t on y2 and reads t holding nothing there");
+        }
+    }
+
+    // observers: the fight first, a side taken, then the rest in their own orders
+    let author = |lp: &LocalPeer, c: &CommitId| actors.into_iter().find(|&i| lp.peers[i].engine.core.ix.commits.contains_key(c)).unwrap();
+    let side_a = rng.next(2) == 0;
+    for o in OBSERVERS {
+        for c in &fight {
+            let from = author(&lp, c);
+            send(&mut lp, from, o, &[*c]);
+        }
+        lp.peers[o].engine.choose_every(!side_a);
+    }
+    let rest: Vec<CommitId> = made.iter().filter(|c| !fight.contains(c)).copied().collect();
+    let shuffled = |rng: &mut Rng, mut v: Vec<CommitId>| {
+        for i in (1..v.len()).rev() {
+            v.swap(i, rng.next(i as u64 + 1) as usize);
+        }
+        v
+    };
+    let (o1, o2, o3) = (OBSERVERS[0], OBSERVERS[1], OBSERVERS[2]);
+    let order = shuffled(&mut rng, rest.clone());
+    deliver_after_epochs(&mut lp, o1, &order, &author);
+    let order = shuffled(&mut rng, rest.iter().filter(|c| !junk.contains(c)).copied().collect());
+    deliver_after_epochs(&mut lp, o2, &order, &author);
+    // what o1 excludes whole it holds as waiting, not applied: o3 never takes it
+    let applied: Vec<CommitId> = rest.iter().filter(|c| lp.peers[o1].engine.core.ix.commits.contains_key(c)).copied().collect();
+    let order = shuffled(&mut rng, applied);
+    deliver_after_epochs(&mut lp, o3, &order, &author);
+    let r1 = reading(&mut lp, o1, &things);
+    alike(seed, "observers on one side holding one set (but junk)", &r1, &reading(&mut lp, o2, &things));
+    alike(seed, "letting go of what is excluded", &r1, &reading(&mut lp, o3, &things));
+    tally
+}
+
+// spec/validity.md §5.4 Exclusion (Taken in); spec/keys.md §12 Standing for keys; notes/
+// forks-principle.md, Roles and keys: a grant made on one side gives its role on the other
+// and no keys. Bob holds b's removal of a first (b's side) and grants t read on y2, boxing t at
+// the keyset b's removal rotated t to. Carol holds a's removal first: there b was removed
+// before it, so that keyset is held invalid, and it carries b's removal, which her reading
+// defeats. She reads t holding read on y2 and seals t nothing for it. Fails where a keyset held
+// invalid is taken in whatever it names: Carol seals t at her side's keyset, and her next
+// rotation's history hands a what Bob's side wrote under y2.
+#[test]
+fn a_grant_made_on_one_side_gives_no_keys_on_the_other() {
+    let (mut lp, t, _, y2, ps) = world();
+    lp.peers[B].clock.advance(5_000);
+    let mut fight = Vec::new();
+    for (p, other) in [(B, A), (A, B)] {
+        fight.extend(lp.peers[p].engine.lower(&t, &Lowering { holder: ps[other], new: None, retain: None }).unwrap().commits);
+    }
+    let (w, r) = (fight[0], fight[1]);
+    for (n, order) in [(BOB, [(B, w), (A, r)]), (CAROL, [(A, r), (B, w)])] {
+        for (from, c) in order {
+            send(&mut lp, from, n, &[c]);
+        }
+    }
+    assert_eq!((removed_at(&lp, BOB, t, &ps), removed_at(&lp, CAROL, t, &ps)), (Some(A), Some(B)), "Bob on b's side, Carol on a's");
+    let g = lp.peers[BOB].engine.grant(&y2, &t, &grant(Role::Read)).unwrap().commits;
+    send(&mut lp, BOB, CAROL, &g);
+    let k = lp.peers[BOB].engine.core.keysets_of(&t).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).unwrap().1;
+    assert!(lp.peers[CAROL].engine.core.keyset_invalid(&t, Role::Read, &k), "the keyset Bob boxes t at is held invalid at Carol");
+    assert!(lp.peers[CAROL].engine.roster(&y2).contains_key(&t), "the role stands at Carol");
+    let cap = lp.peers[CAROL].engine.run(|tx| super::members::seal_role(tx, &y2, &t, Role::Read)).unwrap();
+    assert_eq!(cap, None, "Carol seals t nothing on the strength of Bob's grant");
+}
+
+// spec/keys.md §5 Stale (a box at a keyset whose body is held and waits); notes/forks-principle.md,
+// What leaks or stays open (Forced rotations): Bob, t's mint admin and valid on both sides,
+// holds b's removal first and rotates t, his keyset carrying it. Carol holds a's removal first
+// and rotates y; Bob, holding that epoch's secret as y's admin, boxes t at his keyset into it.
+// At Carol his keyset is valid and waits, so the box is stale and she writes under that epoch no
+// more. Fails with a box at a waiting keyset read as fresh: Carol writes under it, and b, in
+// Bob's keyset, reads what she writes on a's side.
+#[test]
+fn a_box_at_the_other_sides_keyset_makes_its_epoch_stale() {
+    let (mut lp, t, y, _, ps) = world();
+    lp.peers[B].clock.advance(5_000);
+    let mut fight = Vec::new();
+    for (p, other) in [(B, A), (A, B)] {
+        fight.extend(lp.peers[p].engine.lower(&t, &Lowering { holder: ps[other], new: None, retain: None }).unwrap().commits);
+    }
+    let (w, r) = (fight[0], fight[1]);
+    for (n, order) in [(BOB, [(B, w), (A, r)]), (CAROL, [(A, r), (B, w)])] {
+        for (from, c) in order {
+            send(&mut lp, from, n, &[c]);
+        }
+    }
+    let bobs_t = lp.peers[BOB].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap().unwrap();
+    let carols_y = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    send(&mut lp, BOB, CAROL, &[bobs_t]);
+    send(&mut lp, CAROL, BOB, &[carols_y]);
+    let e = lp.peers[CAROL].engine.epochs(&y).unwrap().read.newest_held().unwrap().0;
+    assert!(lp.peers[CAROL].engine.epochs(&y).unwrap().read.is_established(&e));
+    let k = lp.peers[BOB].engine.core.keysets_of(&t).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).unwrap().1;
+    let c = &lp.peers[CAROL].engine.core;
+    assert!(c.keyset(&t, Role::Read, &k).is_none() && c.ix.keysets.contains_key(&(t, Role::Read, k)), "Bob's keyset of t is valid and waits at Carol");
+    let kem = lp.peers[BOB].engine.keyset_kem(&t, Role::Read, &k).unwrap().unwrap();
+    let forced = force_box(&mut lp, BOB, y, t, &e, (k, kem)).unwrap();
+    send(&mut lp, BOB, CAROL, &[forced.0]);
+    assert!(super::tests::blocked_at(&mut lp, CAROL, y).contains(&Role::Read), "the box at Bob's keyset makes Carol's epoch stale");
+}
+
+// spec/validity.md §5.4 Exclusion: the differential above, 16 stories.
+#[test]
+#[ignore = "property"]
+fn fork_stories_keep_sides_apart_plain() {
+    let seeds: Vec<u64> = (0..16).collect();
+    let tallies = osis_base::testenv::run_seeds("rotation::tests_forks::fork_stories_keep_sides_apart_plain", &seeds, false, replay, story);
+    osis_base::testenv::reach_floor("stories with a write checked on a side", tallies.iter().map(|t| usize::from(t.sided_writes > 0)), 1, 2);
+    osis_base::testenv::reach_floor("stories with a grant of t on y2", tallies.iter().map(|t| usize::from(t.y2_grants > 0)), 1, 4);
+    osis_base::testenv::reach_floor("stories with junk", tallies.iter().map(|t| usize::from(t.junk > 0)), 1, 4);
+    osis_base::testenv::reach_floor("stories with a box forced into another side's epoch", tallies.iter().map(|t| usize::from(t.forced > 0)), 1, 8);
+}
+
+/// Seeds: OSIS_FORKS_START, OSIS_FORKS_SEEDS (default 0..400, a tenth at small size).
+#[test]
+#[ignore = "property"]
+fn fork_stories_keep_sides_apart_large() {
+    let range = osis_base::testenv::Seeds::from_env("OSIS_FORKS_START", "OSIS_FORKS_SEEDS", osis_base::testenv::large(0..400));
+    range.run("rotation::tests_forks::fork_stories_keep_sides_apart_large", replay, story);
+}
+
+fn replay(s: u64) -> String {
+    format!("OSIS_FORKS_START={s} OSIS_FORKS_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_forks::fork_stories_keep_sides_apart_large")
+}

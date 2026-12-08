@@ -475,18 +475,11 @@ impl<S: Store> Timeline<S> {
     }
 
     /// The defeated lowerings (spec/validity.md §5.4), as grant writes: `Paths::defeated` over
-    /// the node's fights, each recorded trusted write `trusted` with a seed and each of
+    /// the node's fights, each recorded trusted write `trusted` with a signed seed and each of
     /// `disputes`.
     pub fn defeated(&mut self, trusted: &BTreeSet<WriteId>, disputes: &BTreeSet<WriteId>) -> BTreeSet<WriteId> {
-        let mut fights = Vec::new();
-        for w in trusted {
-            if let Some(p) = self.part_of(w)
-                && !self.paths.seed_commits(&p).is_empty()
-            {
-                fights.push(p);
-            }
-        }
-        fights.extend(disputes.iter().filter_map(|w| self.part_of(w)));
+        let mut fights: Vec<(WriteId, bool)> = trusted.iter().filter_map(|w| self.part_of(w)).map(|p| (p, true)).collect();
+        fights.extend(disputes.iter().filter_map(|w| self.part_of(w)).map(|p| (p, false)));
         if fights.is_empty() {
             return BTreeSet::new();
         }
