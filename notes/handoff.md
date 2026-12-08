@@ -7,7 +7,7 @@ Running again since Tess's return.
 ## In flight
 - `davit-harness2`: harness fidelity part 2 (remaining hand-delivered packages, two ignored tests; workflow).
 - `davit-forks-exclusion-review`: review of fork piece 4 core (c4159652c3) incl. writing the owed randomized fork-story differential. Left in piece 4: path clause; switch-side applied writes (piece 6).
-- `davit-order-review`: review of re-pend on epoch wait (74a2ca2dcc; order failures 10 of 24 → 1); plus a view on "unknown input counts as met" as one structural cause (issues/creation-part-epoch-circular.md, write-epoch-header-unchecked.md).
+- `davit-admission`: one rule for admission checks (re-checked whenever any input changes, unknown to known included; no self-support); audit, spec, close creation-part-epoch-circular, write-epoch-header-unchecked, forget-created-ignores-record-blobs.
 - `davit-hang`: a hung differential seed (426304194871) — a step budget turns hangs into reported failures; then the hang itself.
 - Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
