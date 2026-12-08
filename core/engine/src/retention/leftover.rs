@@ -47,8 +47,8 @@ impl Leftover {
     /// Whether a snapshot's leftover lacks a write that is no longer gone (an entry it was
     /// stripped for left the list `list`: its purge fell): it counts as never received whole,
     /// read meanwhile (spec/history.md §8 Falling).
-    pub fn short(&self, list: &[crate::engine::Owned]) -> bool {
-        self.gives.is_some() && self.taken.iter().any(|o| list.binary_search(o).is_err())
+    pub fn short(&self, list: crate::engine::maps::Members<'_, (Tid, Ak), crate::engine::Owned>) -> bool {
+        self.gives.is_some() && self.taken.iter().any(|o| !list.contains(o))
     }
 }
 

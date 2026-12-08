@@ -149,7 +149,7 @@ pub(crate) fn keysets_of(tx: &mut Tx<'_>, m: &Tid, r: Role, k: Option<&Epoch>) -
 /// held invalid (`Core::keyset_invalid`): a stale box's causes (Left out).
 fn invalid_writers(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitId> {
     match core.keyset_invalid(m, r, k) {
-        true => core.ix.keysets_invalid.get(&(*m, r, *k)).cloned().unwrap_or_default(),
+        true => core.ix.keysets_invalid.of(&(*m, r, *k)).iter().copied().collect(),
         false => BTreeSet::new(),
     }
 }

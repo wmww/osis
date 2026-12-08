@@ -575,6 +575,20 @@ fn set_groups<'a, K: Ord, T: Ord>(g: Groups<'a, K, T, ()>) -> SetGroups<'a, K, T
     g.map(|(k, i)| (k, Members(i)))
 }
 
+/// One key's members of a `JSetMap`, owning a copy of the map (`JSetMap::copy_of`): held across
+/// writes of the map, and unchanged by them.
+#[derive(Clone)]
+pub struct SetCopy<K: Ord + Clone, T: Ord + Clone> {
+    set: Flat<K, T, ()>,
+    k: K,
+}
+
+impl<K: Ord + Clone, T: Ord + Clone> SetCopy<K, T> {
+    pub fn members(&self) -> Members<'_, K, T> {
+        Members(Inner { map: &self.set, k: &self.k })
+    }
+}
+
 /// A map of sets as one flattened set of `(key, member)` (a key with no member is absent), with
 /// each entry the running transaction changed. A write copies one path, however many members its
 /// key has (notes/snapshot-reads-design.md, The engine's state).
@@ -705,6 +719,25 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
         self.stamp(k, t, false);
         true
     }
+    /// Sets the members of `k` to `now`: inserts and removes only the members that differ.
+    /// Whether any did.
+    pub fn set(&mut self, k: &K, now: &std::collections::BTreeSet<T>) -> bool {
+        let gone: Vec<T> = Members(Inner { map: &self.set, k }).iter().filter(|t| !now.contains(t)).cloned().collect();
+        let mut moved = !gone.is_empty();
+        for t in &gone {
+            self.remove(k, t);
+        }
+        for t in now {
+            moved |= self.insert(k.clone(), t.clone());
+        }
+        moved
+    }
+    /// The members of `k` as an owned copy, for the price of a clone of the map's root (a read of
+    /// that key, as `get`).
+    pub fn copy_of(&self, k: &K) -> SetCopy<K, T> {
+        self.stamps.read(k);
+        SetCopy { set: self.set.clone(), k: k.clone() }
+    }
     /// Each entry the running transaction changed, and whether it was in when it began.
     pub fn was_in(&self) -> BTreeMap<(K, T), bool> {
         self.touched.iter().map(|e| (e.clone(), self.base.contains_key(e))).collect()
@@ -734,13 +767,15 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
 #[derive(Clone)]
 pub struct JNested<K: Ord + Clone, K2: Ord + Clone, V: Clone> {
     map: Flat<K, K2, V>,
+    /// The keys the running transaction changed an entry of.
+    touched: OrdSet<K>,
     stamps: Stamps,
     writes: u64,
 }
 
 impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> Default for JNested<K, K2, V> {
     fn default() -> Self {
-        JNested { map: OrdMap::new(), stamps: stamps::<Self>(), writes: 0 }
+        JNested { map: OrdMap::new(), touched: OrdSet::new(), stamps: stamps::<Self>(), writes: 0 }
     }
 }
 
@@ -774,7 +809,31 @@ impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
     }
     fn stamp(&mut self, k: &K) {
         self.stamps.wrote(k, inner_of(&self.map, k).is_some());
+        self.touched.insert(k.clone());
         self.writes += 1;
+    }
+    /// The keys the running transaction changed an entry of.
+    pub fn logged(&self) -> Vec<K> {
+        self.touched.iter().cloned().collect()
+    }
+    /// The value of `(k, k2)` to change in place.
+    pub fn get_mut(&mut self, k: &K, k2: &K2) -> Option<&mut V> {
+        if !self.map.contains_key(&inner(k, k2)) {
+            return None;
+        }
+        self.stamp(k);
+        self.map.get_mut(&inner(k, k2))
+    }
+    /// Removes every entry of `k`; whether there was one.
+    pub fn remove_key(&mut self, k: &K) -> bool {
+        let gone: Vec<K2> = inner_of(&self.map, k).map(|i| i.keys().cloned().collect()).unwrap_or_default();
+        for k2 in &gone {
+            self.map.remove(&inner(k, k2));
+        }
+        if !gone.is_empty() {
+            self.stamp(k);
+        }
+        !gone.is_empty()
     }
     pub fn insert(&mut self, k: K, k2: K2, v: V) -> Option<V> {
         let old = self.map.insert((k.clone(), k2), v);
@@ -792,7 +851,11 @@ impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> Indexed for JNested<K, K2
     fn name(&mut self, name: &'static str) {
         self.stamps.rename(name);
     }
-    fn commit(&mut self) {}
+    fn commit(&mut self) {
+        if !self.touched.is_empty() {
+            self.touched = OrdSet::new();
+        }
+    }
     fn writes(&self) -> u64 {
         self.writes
     }

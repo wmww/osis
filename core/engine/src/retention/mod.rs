@@ -27,6 +27,7 @@ use osis_crdt::Fragment;
 use osis_schema::core_types::is_role_class;
 use osis_store::Shred;
 use std::collections::{BTreeSet, HashMap, HashSet};
+use std::ops::Bound;
 
 pub(crate) mod bounds;
 pub mod compact;
@@ -261,7 +262,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     // (a plain commit counts only as its author's own whole replace: `snapshot::own_covers`)
     // (a gone delta's writes no body carries: nothing covers it)
     let gone = why == DropFor::Other && is_gone(tx.core, c, ai);
-    let snaps: Vec<CommitId> = if invalid || gone || matches!(why, DropFor::Destroyed | DropFor::LetGo) { Vec::new() } else { tx.core.ix.snapshots.get(&k).into_iter().flatten().map(|x| x.1).chain(snapshot::own_covers(tx.core, c, &a.tid, &a.ak)).filter(|s| s != c).collect() };
+    let snaps: Vec<CommitId> = if invalid || gone || matches!(why, DropFor::Destroyed | DropFor::LetGo) { Vec::new() } else { tx.core.held_snapshots(&k).map(|x| x.1).chain(snapshot::own_covers(tx.core, c, &a.tid, &a.ak)).filter(|s| s != c).collect() };
     let mut covered_by = BTreeSet::new();
     let own_cover = m.whole(ai);
     for s in snaps {
@@ -752,47 +753,78 @@ pub(crate) fn writes_of(h: &Header, id: &CommitId, ai: usize) -> Vec<Owned> {
 /// `writes_of` the gone list of the aspect names.
 pub(crate) fn gone_of(core: &Core, h: &Header, id: &CommitId, ai: usize) -> Vec<Owned> {
     let Some(v) = h.aspects.get(ai).and_then(|a| core.ix.gone.get(&(a.tid, a.ak.clone()))) else { return Vec::new() };
-    // sorted (`list_gone`)
-    writes_of(h, id, ai).into_iter().filter(|o| v.binary_search(o).is_ok()).collect()
+    writes_of(h, id, ai).into_iter().filter(|o| v.contains(o)).collect()
 }
 
-/// Whether a write of gone list `list` (sorted, `list_gone`) owns `d`: O(log its
-/// length) but for exact-dot entries of `d`'s source. A source's ranges are disjoint (a counter
-/// is one delta's), so the last starting at or below `d`'s counter is the only one that can.
-pub(crate) fn sorted_owns(list: &[Owned], d: &osis_crdt::Dot) -> bool {
+/// A list of writes in `Owned`'s order, read by range: a gone list, or a sorted `Vec`.
+pub(crate) trait SortedOwned {
+    /// The entries between `lo` and `hi`, in order.
+    fn between(&self, lo: Bound<&Owned>, hi: Bound<&Owned>) -> impl DoubleEndedIterator<Item = &Owned>;
+}
+
+impl SortedOwned for [Owned] {
+    fn between(&self, lo: Bound<&Owned>, hi: Bound<&Owned>) -> impl DoubleEndedIterator<Item = &Owned> {
+        let i = match lo {
+            Bound::Included(x) => self.partition_point(|y| y < x),
+            Bound::Excluded(x) => self.partition_point(|y| y <= x),
+            Bound::Unbounded => 0,
+        };
+        let j = match hi {
+            Bound::Included(x) => self.partition_point(|y| y <= x),
+            Bound::Excluded(x) => self.partition_point(|y| y < x),
+            Bound::Unbounded => self.len(),
+        };
+        self.get(i..j.max(i)).unwrap_or_default().iter()
+    }
+}
+
+impl SortedOwned for Vec<Owned> {
+    fn between(&self, lo: Bound<&Owned>, hi: Bound<&Owned>) -> impl DoubleEndedIterator<Item = &Owned> {
+        self.as_slice().between(lo, hi)
+    }
+}
+
+impl SortedOwned for crate::engine::maps::Members<'_, (Tid, Ak), Owned> {
+    fn between(&self, lo: Bound<&Owned>, hi: Bound<&Owned>) -> impl DoubleEndedIterator<Item = &Owned> {
+        self.range((lo, hi))
+    }
+}
+
+/// Whether a write of `list` owns `d`: O(log its length) but for exact-dot entries of `d`'s
+/// source. A source's ranges are disjoint (a counter is one delta's), so the last starting at or
+/// below `d`'s counter is the only one that can.
+pub(crate) fn sorted_owns(list: &(impl SortedOwned + ?Sized), d: &osis_crdt::Dot) -> bool {
     sorted_owner(list, d).is_some()
 }
 
 /// The entry of `list` owning `d` (`sorted_owns`).
-fn sorted_owner<'a>(list: &'a [Owned], d: &osis_crdt::Dot) -> Option<&'a Owned> {
-    if let osis_crdt::SourceKind::Commit(c) = d.src.kind()
-        && let Ok(i) = list.binary_search(&Owned::Commit(*c))
-    {
-        return list.get(i);
+fn sorted_owner<'a>(list: &'a (impl SortedOwned + ?Sized), d: &osis_crdt::Dot) -> Option<&'a Owned> {
+    if let osis_crdt::SourceKind::Commit(c) = d.src.kind() {
+        let k = Owned::Commit(*c);
+        if let Some(x) = list.between(Bound::Included(&k), Bound::Included(&k)).next() {
+            return Some(x);
+        }
     }
     // `Owned`'s order: ranges by source and start, then commits, then exact dots by source
-    let i = list.partition_point(|x| matches!(x, Owned::Range { src, lo, .. } if (src, *lo) <= (&d.src, d.ctr)));
-    if let Some(x) = i.checked_sub(1).and_then(|i| list.get(i)).filter(|x| x.owns(d)) {
+    let last = Owned::Range { src: d.src.clone(), lo: d.ctr, hi: u64::MAX };
+    if let Some(x) = list.between(Bound::Unbounded, Bound::Included(&last)).next_back().filter(|x| matches!(x, Owned::Range { .. }) && x.owns(d)) {
         return Some(x);
     }
-    let j = list.partition_point(|x| !matches!(x, Owned::Dots { src, .. } if *src >= d.src));
-    list.get(j..).unwrap_or_default().iter().take_while(|x| matches!(x, Owned::Dots { src, .. } if *src == d.src)).find(|x| x.owns(d))
+    let first = Owned::Dots { src: d.src.clone(), ctrs: Vec::new() };
+    list.between(Bound::Included(&first), Bound::Unbounded).take_while(|x| matches!(x, Owned::Dots { src, .. } if *src == d.src)).find(|x| x.owns(d))
 }
 
 /// Takes `gone` off the gone list of `(tid, ak)`.
 pub(crate) fn off_gone(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, gone: &[Owned]) {
     let k = (*tid, ak.clone());
-    let Some(list) = tx.core.ix.gone.get(&k) else { return };
-    if !gone.iter().any(|o| list.binary_search(o).is_ok()) {
-        return;
+    let mut any = false;
+    for o in gone {
+        any |= tx.core.ix.gone.remove(&k, o);
     }
-    tx.core.touch();
-    let list = tx.core.ix.gone.entry_or_default(k.clone());
-    list.retain(|x| !gone.contains(x));
-    if list.is_empty() {
-        tx.core.ix.gone.remove(&k);
+    if any {
+        tx.core.touch();
+        tx.core.gone_dirty.insert(k);
     }
-    tx.core.gone_dirty.insert(k);
 }
 
 /// Puts `o` on the gone list of `(tid, ak)` (spec/crdt.md §4.7): the join-time predicate
@@ -801,13 +833,9 @@ pub(crate) fn off_gone(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, gone: &[Owned]) {
 /// learned it in. Whether any was new.
 fn list_gone(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, o: &[Owned]) -> bool {
     let k = (*tid, ak.clone());
-    let list = tx.core.ix.gone.entry_or_default(k.clone());
     let mut new = false;
     for x in o {
-        if let Err(i) = list.binary_search(x) {
-            list.insert(i, x.clone());
-            new = true;
-        }
+        new |= tx.core.ix.gone.insert(k.clone(), x.clone());
     }
     if new {
         tx.core.touch();
@@ -1002,11 +1030,11 @@ pub(crate) fn hold_carrier(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut body: F
 /// The list entries it took writes of (`Leftover::taken`).
 fn strip_leftover(core: &Core, h: &Header, ai: usize, body: &mut Fragment) -> Vec<Owned> {
     let Some(list) = h.aspects.get(ai).and_then(|a| core.ix.gone.get(&(a.tid, a.ak.clone()))) else { return Vec::new() };
-    strip_taking(list, body)
+    strip_taking(&list, body)
 }
 
 /// `body` without the writes `list` owns, and the entries of `list` that owned one.
-pub(crate) fn strip_taking(list: &[Owned], body: &mut Fragment) -> Vec<Owned> {
+pub(crate) fn strip_taking(list: &(impl SortedOwned + ?Sized), body: &mut Fragment) -> Vec<Owned> {
     let taken = std::cell::RefCell::new(BTreeSet::new());
     body.remove_gone(&|d| {
         let hit = sorted_owner(list, d);
@@ -1154,7 +1182,10 @@ fn drop_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(T
     let gone = gone_of(tx.core, &m.header, c, ai);
     if gone.is_empty() {
         let Some(k) = m.header.aspects.get(ai).map(|a| (a.tid, a.ak.clone())) else { return Ok(()) };
-        let Some(list) = tx.core.ix.gone.get(&k).filter(|l| !l.is_empty() && m.header.kind.is_compaction()).cloned() else { return Ok(()) };
+        let list: Vec<Owned> = tx.core.ix.gone.of(&k).iter().cloned().collect();
+        if list.is_empty() || !m.header.kind.is_compaction() {
+            return Ok(());
+        }
         // the state took it stripped (`apply::join_into_state`): only the stored body changes
         if crate::apply::carries_any(tx, c, ai, &list)? {
             strip_carried(tx, c, ai)?;
@@ -1176,7 +1207,7 @@ pub(crate) fn persist_gone(tx: &mut Tx<'_>) -> Result<()> {
         tx.core.waits.lists_moved.insert(tid);
         match tx.core.ix.gone.get(&(tid, ak.clone())) {
             Some(list) => {
-                let enc = encode_owned(list);
+                let enc = encode_owned(&list.iter().cloned().collect::<Vec<_>>());
                 tx.put_aspect_local(records::GONE, &tid, &ak, &enc)?;
             }
             None => {
@@ -1210,7 +1241,7 @@ pub(crate) fn on_late(tx: &mut Tx<'_>, id: &CommitId, ais: Option<&BTreeSet<usiz
 /// Whether `(tid, ak)` lists copies of source `src`'s writes gone as a commit not held here
 /// (`purge::rejudge_carried`'s entries).
 fn carried_gone(core: &Core, tid: &Tid, ak: &Ak, src: &osis_crdt::Source) -> bool {
-    core.ix.gone.get(&(*tid, ak.clone())).into_iter().flatten().any(|o| matches!(o, Owned::Dots { src: s, .. } if s == src))
+    core.ix.gone.of(&(*tid, ak.clone())).iter().any(|o| matches!(o, Owned::Dots { src: s, .. } if s == src))
 }
 
 /// Parts `ais` of applied commit `id`: expiry (now or by timer), held purge requests naming
@@ -1671,7 +1702,7 @@ impl Engine {
             let mut by_own = Vec::new();
             let mut unheld = Vec::new();
             for (tid, ak, missing) in parts {
-                let snaps: Vec<CommitId> = tx.core.ix.snapshots.get(&(tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|s| *s != c).collect();
+                let snaps: Vec<CommitId> = tx.core.held_snapshots(&(tid, ak.clone())).map(|x| x.1).filter(|s| *s != c).collect();
                 let mut done = false;
                 for s in snaps {
                     // a part never received holds nothing to keep: any cover drops it,

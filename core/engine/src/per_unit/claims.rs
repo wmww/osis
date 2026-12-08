@@ -50,7 +50,7 @@ impl Core {
     pub(crate) fn step_secret(&self, x: &Tid, e: &Epoch) -> Option<X25519Secret> {
         let epochs = self.epochs(x)?;
         let sync = epochs.sync.reading_secret(e)?;
-        self.ix.steps.get(&(*x, *e))?.iter().find_map(|(k, c)| {
+        self.ix.steps.of(&(*x, *e)).iter().find_map(|(k, c)| {
             let roles = epochs.read.checked_roles(c).or_else(|| epochs.read.reading_secret(c).map(|s| osis_crypto::roles_secret(s.secret())))?;
             let ss = osis_crypto::step_secret(sync.secret(), &roles);
             (ss.public() == *k).then_some(ss)
@@ -76,7 +76,7 @@ impl Core {
     /// step entries' (each put by a reader, checked by none but readers: a junk one leaves only its
     /// writer's claims unfound).
     pub(crate) fn step_keys(&self, x: &Tid, e: &Epoch) -> Vec<[u8; 32]> {
-        self.ix.steps.get(&(*x, *e)).into_iter().flatten().map(|(k, _)| *k).collect()
+        self.ix.steps.of(&(*x, *e)).iter().map(|(k, _)| *k).collect()
     }
 
     /// The step keys of `x`'s current sync epochs known here (`step_keys`).

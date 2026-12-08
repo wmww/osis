@@ -62,14 +62,17 @@ pub(crate) fn pending_drops(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_comm
 fn strip_carried_waiting(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBlob, h: &Header, ai: usize) -> Result<()> {
     let Some(a) = h.aspects.get(ai) else { return Ok(()) };
     let Some(part) = blob.parts.iter().find(|p| p.ai == ai && p.delta != emptied()).cloned() else { return Ok(()) };
-    let Some(list) = tx.core.ix.gone.get(&(a.tid, a.ak.clone())).filter(|l| !l.is_empty()).cloned() else { return Ok(()) };
+    let list = tx.core.ix.gone.copy_of(&(a.tid, a.ak.clone()));
+    if list.members().is_empty() {
+        return Ok(());
+    }
     let bound = osis_base::memo::Memo::get_in(tx, |tx| &tx.core.waiting_carried, &(*id, ai), |tx| {
         // read for the answer's life: its commit leaving the pending set moves it, so the memo's
         // sweep drops it (bounded by what waits); a look re-pending it unchanged does not (`pend`)
         let _ = tx.core.ix.pending.get(id);
         bound(tx, id, &part, h, ai)
     });
-    if !bound.is_ok_and(|b| b.is_some_and(|b| b.meets(&list))) {
+    if !bound.is_ok_and(|b| b.is_some_and(|b| b.meets(list.members()))) {
         return Ok(());
     }
     let Ok(Some(l)) = carried(tx, id, &part, h, ai) else { return Ok(()) };
@@ -99,11 +102,14 @@ fn bound(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, a
 /// snapshot), `Err` when it cannot be read yet (its thing's record, a page away; parked).
 fn carried(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, ai: usize) -> std::result::Result<Option<leftover::Leftover>, ()> {
     let Some(a) = h.aspects.get(ai) else { return Ok(None) };
-    let Some(list) = tx.core.ix.gone.get(&(a.tid, a.ak.clone())).filter(|l| !l.is_empty()).cloned() else { return Ok(None) };
+    let list = tx.core.ix.gone.copy_of(&(a.tid, a.ak.clone()));
+    if list.members().is_empty() {
+        return Ok(None);
+    }
     let Some(dedup) = tx.core.dedup(&a.tid) else { return Err(()) };
     let Some(Decoded::Snapshot(snap)) = verify_waiting(tx, id, part, h, &dedup)? else { return Ok(None) };
     let mut f = snap.fragment.clone();
-    let taken = super::strip_taking(&list, &mut f);
+    let taken = super::strip_taking(&list.members(), &mut f);
     if f == snap.fragment {
         return Ok(None);
     }

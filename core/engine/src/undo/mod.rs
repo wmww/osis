@@ -250,7 +250,7 @@ fn replaced_kept(tx: &mut Tx<'_>, h: &Header, id: &CommitId, a: &osis_commit::As
         }
         let Some(m) = tx.core.ix.commits.get(&c) else { return Ok(false) };
         let Some(p) = m.header.aspects.get(ci) else { return Ok(false) };
-        let held = tx.core.ix.snapshots.get(&k).into_iter().flatten();
+        let held = tx.core.held_snapshots(&k);
         if held.filter(|x| snaps.contains(&x.1)).any(|x| crate::retention::reaches((&x.2, &x.3), &m.header, &c, p.hi)) {
             continue;
         }

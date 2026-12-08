@@ -397,7 +397,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     }
     // the role commits with a part on them
     let core = &*tx.core;
-    let roles: BTreeSet<osis_base::CommitId> = gone.iter().flat_map(|t| core.ix.held.commits_on(t).iter().map(|c| c.id).chain(core.on_thing(t).filter(|c| core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_role())))).collect();
+    let roles: BTreeSet<osis_base::CommitId> = gone.iter().flat_map(|t| core.ix.held.commits_on(t).map(|c| c.id).chain(core.on_thing(t).filter(|c| core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_role())))).collect();
     // what they noted of each such commit's parts on them goes with the parts: the holders their
     // `roles.0` entries keyed (as a destruction's, `destroy::destroy_thing`), the boxes their
     // `secrets.0` bodies wrote (`Indexes::boxes_to`, `keys::forget_dropped`)

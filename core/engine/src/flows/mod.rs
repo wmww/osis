@@ -403,7 +403,7 @@ impl crate::engine::Core {
     /// records are held) while it holds boxes, and nowhere otherwise: called on each change of
     /// what `holds_boxes` reads of `t`, and of a record on its chain (`note_record`).
     pub(crate) fn note_boxes(&mut self, t: Tid) {
-        let mut up = Vec::new();
+        let mut up = std::collections::BTreeSet::new();
         if holds_boxes(self, &t) {
             // `record_chain` ends a looping (hand-made) chain; a thing it passes twice is listed once
             let mut seen = std::collections::BTreeSet::from([t]);
@@ -411,25 +411,18 @@ impl crate::engine::Core {
                 if let osis_base::ChainStep::Up { admin, .. } = s
                     && seen.insert(admin)
                 {
-                    up.push(admin);
+                    up.insert(admin);
                 }
             }
         }
-        let was = self.ix.boxes_up.get(&t).cloned().unwrap_or_default();
-        if was == up {
-            return;
-        }
+        let was: Vec<Tid> = self.ix.boxes_up.of(&t).iter().copied().collect();
         for m in was.iter().filter(|m| !up.contains(m)) {
             self.ix.boxes_below.remove(m, &t);
         }
         for m in &up {
             self.ix.boxes_below.insert(*m, t);
         }
-        if up.is_empty() {
-            self.ix.boxes_up.remove(&t);
-        } else {
-            self.ix.boxes_up.insert(t, up);
-        }
+        self.ix.boxes_up.set(&t, &up);
     }
 
     /// `t`'s record came or went: the chains through it changed, its own and those of the things

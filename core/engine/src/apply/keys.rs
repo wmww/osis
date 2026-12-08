@@ -287,10 +287,7 @@ pub(crate) fn note_sealed(core: &mut Core, thing: &Tid, recs: &[SealedRec]) {
 /// Notes the step entries a valid `keys.0` body of `thing` puts (`KeysBody::steps`).
 pub(crate) fn note_steps(core: &mut Core, thing: &Tid, recs: &[(osis_crypto::Epoch, [u8; 32], osis_crypto::Epoch)]) {
     for (e, k, c) in recs {
-        let key = (*thing, *e);
-        let mut at = core.ix.steps.get(&key).cloned().unwrap_or_default();
-        if at.insert((*k, *c)) {
-            core.ix.steps.insert(key, at);
+        if core.ix.steps.insert((*thing, *e), (*k, *c)) {
             core.touch();
         }
     }
@@ -321,10 +318,7 @@ fn note_boxed(core: &mut Core, thing: &Tid, body: &Fragment) {
 /// (`Indexes::keysets_invalid`).
 fn note_invalid(core: &mut Core, id: &CommitId, thing: &Tid, keysets: &[KeysetRec]) {
     for k in keysets {
-        let key = (*thing, k.role, k.epoch);
-        let mut at = core.ix.keysets_invalid.get(&key).cloned().unwrap_or_default();
-        if at.insert(*id) {
-            core.ix.keysets_invalid.insert(key, at);
+        if core.ix.keysets_invalid.insert((*thing, k.role, k.epoch), *id) {
             core.touch();
         }
     }
@@ -351,7 +345,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
         }
         let steps: Vec<osis_crypto::Epoch> = tx.core.steps_noted(a).map(|x| x.0).collect();
         for e in steps {
-            tx.core.ix.steps.remove(&(*a, e));
+            tx.core.ix.steps.set(&(*a, e), &Default::default());
         }
         let boxed: Vec<(Role, osis_crypto::Epoch)> = tx.core.boxed_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in boxed {
@@ -359,7 +353,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
         }
         let invalid: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_invalid_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in invalid {
-            tx.core.ix.keysets_invalid.remove(&(*a, r, e));
+            tx.core.ix.keysets_invalid.set(&(*a, r, e), &Default::default());
         }
         tx.core.unname(a);
     }

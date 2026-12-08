@@ -87,7 +87,9 @@ pub(crate) fn load_kept(tx: &mut Tx<'_>) -> Result<()> {
         v.push((Tid::from_bytes(k.try_into().map_err(|_| bad())?), via));
         Ok(())
     })?;
-    tx.core.ix.kept.extend(v);
+    for (a, via) in v {
+        tx.core.ix.kept.set(&a, &via);
+    }
     Ok(())
 }
 
@@ -569,7 +571,7 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     tx.core.touch();
     // a copy re-granted is a holder's again once a secret came too: with none, a loss would not be
     // judged, and its content would stay with no mark
-    let held: Vec<(Tid, BTreeSet<Tid>)> = tx.core.ix.kept.iter().map(|(a, v)| (*a, v.clone())).collect();
+    let held: Vec<(Tid, BTreeSet<Tid>)> = kept_now(tx.core).into_iter().collect();
     let holder_again = |a: &Tid| readable(tx.core, a) && tx.core.ix.secrets.get(a).is_some_and(ThingEpochs::holds_any);
     let marks: BTreeMap<Tid, BTreeSet<Tid>> = held.iter().filter(|(a, _)| !dropped.contains(a) && !holder_again(a)).cloned().collect();
     let new: BTreeSet<Tid> = lost.iter().copied().collect();
@@ -577,15 +579,14 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     // every copy whose mark changes, the ones forgotten below included
     for (a, v) in &held {
         if kept.get(a) != Some(v) {
-            tx.core.ix.kept.remove(a);
+            tx.core.ix.kept.set(a, &BTreeSet::new());
             tx.txn.remove_local(&[KEPT_COPY, a.as_bytes()].concat(), osis_store::Shred::No)?;
         }
     }
     for (a, v) in &kept {
-        if tx.core.ix.kept.get(a) != Some(v) {
+        if tx.core.ix.kept.set(a, v) {
             let val: Vec<u8> = v.iter().flat_map(|t| t.as_bytes().iter().copied()).collect();
             tx.txn.put_local(&[KEPT_COPY, a.as_bytes()].concat(), &val, osis_store::Shred::No)?;
-            tx.core.ix.kept.insert(*a, v.clone());
         }
     }
     let gone: Vec<Tid> = held.iter().map(|(a, _)| *a).filter(|a| !kept.contains_key(a) && (dropped.contains(a) || marks.contains_key(a))).collect();
@@ -746,9 +747,14 @@ fn copies_moved(core: &Core) -> bool {
         return false;
     }
     let holder_again = |a: &Tid| readable(core, a) && core.ix.secrets.get(a).is_some_and(ThingEpochs::holds_any);
-    let marks: BTreeMap<Tid, BTreeSet<Tid>> = core.ix.kept.iter().filter(|(a, _)| !holder_again(a)).map(|(a, v)| (*a, v.clone())).collect();
-    let now = keeps(core, &BTreeSet::new(), &marks);
-    core.ix.kept.len() != now.len() || core.ix.kept.iter().any(|(a, v)| now.get(a) != Some(v))
+    let held = kept_now(core);
+    let marks: BTreeMap<Tid, BTreeSet<Tid>> = held.iter().filter(|(a, _)| !holder_again(a)).map(|(a, v)| (*a, v.clone())).collect();
+    keeps(core, &BTreeSet::new(), &marks) != held
+}
+
+/// The kept copies, each with the holders it hangs on.
+fn kept_now(core: &Core) -> BTreeMap<Tid, BTreeSet<Tid>> {
+    core.ix.kept.iter().map(|(a, v)| (*a, v.iter().copied().collect())).collect()
 }
 
 fn drop_scope(tx: &mut Tx<'_>, scope: LostScope<'_>) -> Result<Vec<Tid>> {

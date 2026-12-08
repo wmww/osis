@@ -21,16 +21,18 @@ use crate::retention::snapshot::Carried;
 /// Notes a held compaction snapshot of `(tid, ak)` with the frontiers and `Absorbed` its part
 /// gives; what its body carries is noted once read (`note_carried`).
 pub(crate) fn note_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, ts: osis_base::Ts, id: &CommitId, (fr, abs, _): Gives) {
-    // kept in (`ts`, ID) order, so arrival order (a rebuild's is the store's) does not show
-    let v = core.ix.snapshots.entry_or_default((*tid, ak.clone()));
-    match v.iter_mut().find(|x| x.1 == *id) {
-        Some(x) => {
-            x.2 = fr;
-            x.3 = abs;
+    // keyed by (`ts`, ID), so arrival order (a rebuild's is the store's) does not show
+    let k = (*tid, ak.clone());
+    let at = core.held_snapshots(&k).find(|x| x.1 == *id).map(|x| (x.0, x.1));
+    match at {
+        Some(at) => {
+            if let Some(x) = core.ix.snapshots.get_mut(&k, &at) {
+                x.2 = fr;
+                x.3 = abs;
+            }
         }
         None => {
-            let at = v.partition_point(|x| (x.0, x.1) < (ts, *id));
-            v.insert(at, (ts, *id, fr, abs, Default::default()));
+            core.ix.snapshots.insert(k, (ts, *id), (ts, *id, fr, abs, Default::default()));
         }
     }
 }
@@ -40,11 +42,10 @@ pub(crate) fn note_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, ts: osis_base::
 /// the commits it carries: the walk reads it again (`validity::reading`).
 pub(crate) fn note_carried(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId, c: Carried) {
     let k = (*tid, ak.clone());
-    let Some(x) = core.ix.snapshots.get_mut(&k).and_then(|v| v.iter_mut().find(|x| x.1 == *id)) else { return };
-    if x.4 == c {
-        return;
+    let Some(at) = core.held_snapshots(&k).find(|x| x.1 == *id && x.4 != c).map(|x| (x.0, x.1)) else { return };
+    if let Some(x) = core.ix.snapshots.get_mut(&k, &at) {
+        x.4 = c;
     }
-    x.4 = c;
     core.ix.held.touch_commit(*id);
     core.update_timelines();
 }
@@ -53,15 +54,9 @@ pub(crate) fn note_carried(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId, c
 /// the body (spec/history.md §8), which a rebuild cannot read.
 pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId) {
     let k = (*tid, ak.clone());
-    if let Some(mut v) = core.ix.snapshots.get(&k).cloned()
-        && v.iter().any(|x| x.1 == *id)
-    {
-        v.retain(|x| x.1 != *id);
-        if v.is_empty() {
-            core.ix.snapshots.remove(&k);
-        } else {
-            core.ix.snapshots.insert(k, v);
-        }
+    let at = core.held_snapshots(&k).find(|x| x.1 == *id).map(|x| (x.0, x.1));
+    if let Some(at) = at {
+        core.ix.snapshots.remove(&k, &at);
         // it carries nothing from here on (`retention::snapshot::carried`)
         core.ix.held.touch_commit(*id);
         core.update_timelines();
@@ -511,10 +506,8 @@ pub(crate) fn carries_any(tx: &mut Tx<'_>, c: &CommitId, ai: usize, owned: &[Own
 /// list, spec/crdt.md §4.7): applied to each body before it joins, never to a state (removal does
 /// not commute with join).
 pub(crate) fn remove_gone_writes(core: &Core, tid: &Tid, ak: &Ak, f: &mut Fragment) {
-    if let Some(v) = core.ix.gone.get(&(*tid, ak.clone()))
-        && !v.is_empty()
-    {
-        f.remove_gone(&|d| crate::retention::sorted_owns(v, d));
+    if let Some(v) = core.ix.gone.get(&(*tid, ak.clone())) {
+        f.remove_gone(&|d| crate::retention::sorted_owns(&v, d));
     }
 }
 
@@ -1109,12 +1102,13 @@ pub(crate) fn check_states(tx: &mut Tx<'_>, aspects: BTreeSet<(Tid, Ak)>) -> Res
         let k = (tid, ak.clone());
         // the gone list is a cache of the parts' statuses: a part held as a bare leftover
         // has its own writes on it, one held whole or as a leftover with its own writes live none
-        let list = tx.core.ix.gone.get(&k).cloned().unwrap_or_default();
+        let list = tx.core.ix.gone.copy_of(&k);
+        let list = list.members();
         for c in tx.core.ix.by_aspect.get(&k).map(|s| s.iter().map(|(_, c)| *c).collect::<Vec<_>>()).unwrap_or_default() {
             let Some(m) = tx.core.ix.commits.get(&c) else { continue };
             let Some(ai) = m.aspect(&tid, &ak) else { continue };
             let own = crate::retention::writes_of(&m.header, &c, ai);
-            let on = own.iter().filter(|o| list.binary_search(o).is_ok()).count();
+            let on = own.iter().filter(|o| list.contains(o)).count();
             if m.own_gone(ai) {
                 debug_assert_eq!(on, own.len(), "{c:?} on {tid:?} {ak:?}: held as an own-gone leftover, its writes not all gone");
             } else if m.holds(ai) {
@@ -1134,7 +1128,7 @@ pub(crate) fn check_states(tx: &mut Tx<'_>, aspects: BTreeSet<(Tid, Ak)>) -> Res
                 if !matches!(gives, Some(Some(_))) {
                     continue;
                 }
-                let bound = tx.core.ix.snapshots.get(&k).and_then(|v| v.iter().find(|x| x.1 == c)).map(|x| x.4.clone());
+                let bound = tx.core.held_snapshots(&k).find(|x| x.1 == c).map(|x| x.4.clone());
                 debug_assert!(bound.is_some_and(|b| b.spans().holds(held.spans())), "held snapshot {c:?} on {tid:?} {ak:?}: its carried bounds miss a write it holds");
             }
         }
@@ -1228,7 +1222,7 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     }
     let _s = osis_base::costs::span("rebuild");
     crate::engine::listing::before_rebuild(tx, tid, ak)?;
-    let listed = tx.core.gone_dirty.contains(&k).then(|| tx.core.ix.gone.get(&k).cloned()).flatten().filter(|l| !l.is_empty());
+    let listed = tx.core.gone_dirty.contains(&k).then(|| tx.core.ix.gone.of(&k).iter().cloned().collect::<Vec<_>>()).filter(|l| !l.is_empty());
     let mut carriers = Vec::new();
     let st = rebuilt(tx, tid, ak, listed.as_deref().map(|l| (l, &mut carriers)))?;
     for (c, ai) in &carriers {
@@ -1364,7 +1358,7 @@ pub(crate) fn rebuilt(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut carrying: Option<
     }
     // newest first (a join does not depend on the order), for `Fragment::settled_above`
     let held: Vec<(osis_base::Ts, CommitId)> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).map(|s| s.iter().rev().copied().collect()).unwrap_or_default();
-    let snapshots = tx.core.ix.snapshots.get(&(*tid, ak.clone())).is_some_and(|v| !v.is_empty());
+    let snapshots = tx.core.ix.snapshots.get(&(*tid, ak.clone())).is_some();
     // the part of `c` that may join, with whether it is a snapshot's and valid
     let joining = |tx: &mut Tx<'_>, c: &CommitId| -> Result<Option<(usize, bool, bool)>> {
         let Some(ai) = tx.core.ix.commits.get(c).and_then(|m| m.aspect(tid, ak)) else { return Ok(None) };
@@ -1382,7 +1376,7 @@ pub(crate) fn rebuilt(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut carrying: Option<
     let mut fast: Option<Fragment> = None;
     let listed = carrying.as_ref().map(|(l, _)| OwnedSet::of(l));
     // each body without the writes gone here, before it joins (spec/crdt.md §4.7)
-    let gone = tx.core.ix.gone.get(&(*tid, ak.clone())).filter(|v| !v.is_empty()).cloned();
+    let gone = Some(tx.core.ix.gone.copy_of(&(*tid, ak.clone()))).filter(|v| !v.members().is_empty());
     for (ts, c) in &held {
         // a body stamped `ts` carries nothing stamped later (a snapshot's writes included,
         // spec/crdt.md §8)
@@ -1416,7 +1410,7 @@ pub(crate) fn rebuilt(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut carrying: Option<
                 return Ok(());
             }
             if let Some(v) = &gone {
-                f.remove_gone(&|d| crate::retention::sorted_owns(v, d));
+                f.remove_gone(&|d| crate::retention::sorted_owns(&v.members(), d));
             }
             if let Some(x) = fast.as_mut().filter(|_| !settled) {
                 x.join_into(f.clone(), None, &mut Changes::new());
@@ -1438,7 +1432,7 @@ pub(crate) fn rebuilt(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut carrying: Option<
 /// here, as `rebuilt` joins them: a piece at a time (`each_held_piece`).
 pub(crate) fn each_held_valid_piece(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: &mut dyn FnMut(Fragment)) -> Result<()> {
     let held: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).map(|s| s.iter().map(|x| x.1).collect()).unwrap_or_default();
-    let gone = tx.core.ix.gone.get(&(*tid, ak.clone())).filter(|v| !v.is_empty()).cloned();
+    let gone = Some(tx.core.ix.gone.copy_of(&(*tid, ak.clone()))).filter(|v| !v.members().is_empty());
     for c in &held {
         let Some(ai) = tx.core.ix.commits.get(c).and_then(|m| m.aspect(tid, ak)) else { continue };
         if !super::stores_part(tx, c, ai)? || !tx.core.ix.commits.get(c).is_some_and(|m| m.valid_at(ai)) {
@@ -1446,7 +1440,7 @@ pub(crate) fn each_held_valid_piece(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: &mut
         }
         super::each_held_piece(tx, c, ai, &mut |_, mut p| {
             if let Some(v) = &gone {
-                p.remove_gone(&|d| crate::retention::sorted_owns(v, d));
+                p.remove_gone(&|d| crate::retention::sorted_owns(&v.members(), d));
             }
             f(p);
             Ok(())

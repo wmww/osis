@@ -51,7 +51,7 @@ fn reg_and_tag(lp: &mut LocalPeer, t: Tid) -> (CommitId, osis_engine::local_peer
 
 /// The frontiers of held snapshot `snap` of `(t, a)`.
 fn frontiers_of(e: &Engine, snap: &CommitId, t: &Tid, a: &Ak) -> osis_crdt::Frontiers {
-    e.core.ix.snapshots.get(&(*t, a.clone())).into_iter().flatten().find(|x| x.1 == *snap).map(|x| x.2.clone()).expect("a held snapshot")
+    e.core.held_snapshots(&(*t, a.clone())).find(|x| x.1 == *snap).map(|x| x.2.clone()).expect("a held snapshot")
 }
 
 /// The own source of held commit `c` at peer `i`.

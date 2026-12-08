@@ -209,7 +209,7 @@ fn role_lines(tx: &mut crate::engine::Tx<'_>, t: &Tid, out: &mut String) -> Resu
 fn kept_lines(core: &Core, t: &Tid, out: &mut String) {
     let copy = if crate::retention::forget::is_copy(core, t) { "yes" } else { "no" };
     let marks = core.ix.kept.get(t).map_or("none".to_owned(), |hs| hs.iter().map(|h| label(core, h)).collect::<Vec<_>>().join(", "));
-    let _ = write!(out, "\n  kept copy: {copy} (a held path reads it: {}); kept marks: {marks} ({} in all)", crate::retention::forget::read_path(core, t), core.ix.kept.len());
+    let _ = write!(out, "\n  kept copy: {copy} (a held path reads it: {}); kept marks: {marks} ({} in all)", crate::retention::forget::read_path(core, t), core.ix.kept.keys().count());
 }
 
 impl Engine {

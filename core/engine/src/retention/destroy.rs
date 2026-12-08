@@ -308,9 +308,8 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
         super::names::forget_aspect(tx, t, ak)?;
         tx.core.ix.forgotten.remove(&k);
         tx.core.ix.resnapshots_owed.remove(t, ak);
-        if tx.core.ix.gone.get(&k).is_some() {
+        if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
             tx.core.touch();
-            tx.core.ix.gone.remove(&k);
         }
         tx.core.gone_dirty.insert(k.clone());
         changed.insert(k);
@@ -326,7 +325,7 @@ pub(super) fn forget_aspect_rows(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) -> Result<()
     let k = (*t, ak.clone());
     tx.core.ix.forgotten.remove(&k);
     tx.core.ix.resnapshots_owed.remove(t, ak);
-    if tx.core.ix.gone.remove(&k).is_some() {
+    if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
         tx.core.touch();
     }
     for p in [records::GONE, records::PURGES, records::FORGOTTEN, records::RESNAPSHOTS_OWED] {

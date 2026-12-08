@@ -404,7 +404,7 @@ pub(crate) fn strip_due(core: &crate::engine::Core, c: &CommitId, m: &crate::eng
 pub(crate) fn reachers(core: &crate::engine::Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> BTreeSet<CommitId> {
     let Some(a) = m.view.aspects.get(ai) else { return BTreeSet::new() };
     let carries = |s: &CommitId| core.ix.commits.get(s).is_some_and(|sm| sm.view.kind.is_compaction() && sm.aspect(&a.tid, &a.ak).is_some_and(|sai| sm.valid_at(sai) && !sm.body_gone(sai) && !sm.missing(sai)));
-    core.ix.snapshots.get(&(a.tid, a.ak.clone())).into_iter().flatten().filter(|x| x.1 != *c && carries(&x.1) && crate::retention::snapshot::reaches((&x.2, &x.3), &m.header, c, a.hi)).map(|x| x.1).collect()
+    core.held_snapshots(&(a.tid, a.ak.clone())).filter(|x| x.1 != *c && carries(&x.1) && crate::retention::snapshot::reaches((&x.2, &x.3), &m.header, c, a.hi)).map(|x| x.1).collect()
 }
 
 /// A commit under one read thing's units (`Engine::bodies_for`): its closure body, its
@@ -739,7 +739,7 @@ impl Engine {
         {
             return Ok(Some(true));
         }
-        let snaps: Vec<CommitId> = self.core.ix.snapshots.get(&(a.tid, a.ak.clone())).into_iter().flatten().map(|x| x.1).filter(|x| x != c).collect();
+        let snaps: Vec<CommitId> = self.core.held_snapshots(&(a.tid, a.ak.clone())).map(|x| x.1).filter(|x| x != c).collect();
         let mut this = Some(false);
         for x in snaps {
             match self.covered(&x, c, &a.tid, &a.ak)? {

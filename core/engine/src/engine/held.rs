@@ -17,7 +17,8 @@ use std::sync::Arc;
 
 #[derive(Clone, Default)]
 pub struct Held {
-    commits: OrdMap<Tid, Arc<Vec<Arc<RoleCommit>>>>,
+    /// (Target, commit) -> each grant commit with a write on the target.
+    commits: OrdMap<(Tid, CommitId), Arc<RoleCommit>>,
     created: OrdMap<Tid, CreationRecord>,
     /// Holder -> things it is named on (grant writes, a creation record naming its mint admin), with counts.
     holders: OrdMap<Tid, OrdMap<Tid, usize>>,
@@ -147,9 +148,13 @@ impl Held {
         self.holders.keys()
     }
     /// Role commits with a write on `t`, of any validity.
-    pub fn commits_on(&self, t: &Tid) -> &[Arc<RoleCommit>] {
+    pub fn commits_on(&self, t: &Tid) -> impl DoubleEndedIterator<Item = &Arc<RoleCommit>> {
         self.rest.read(&Row::Commits(t));
-        self.commits.get(t).map(|v| v.as_slice()).unwrap_or_default()
+        self.commits.range((*t, CommitId([0; 32]))..=(*t, CommitId([0xff; 32]))).map(|(_, c)| c)
+    }
+    /// Whether a grant commit with a write on `t` is held (unstamped).
+    fn commits_on_any(&self, t: &Tid) -> bool {
+        self.commits.range((*t, CommitId([0; 32]))..=(*t, CommitId([0xff; 32]))).next().is_some()
     }
     /// Things `holder` is named on as a holder (grant writes, a creation record naming its mint admin).
     pub fn named_on(&self, holder: &Tid) -> impl Iterator<Item = &Tid> {
@@ -208,7 +213,7 @@ impl Held {
     /// Who named whom on `t` with `role` or above, as (signer, holder), of any validity and whatever
     /// followed, by grant writes.
     fn named_with(&self, t: &Tid, role: Role) -> impl Iterator<Item = (Tid, Tid)> {
-        self.commits_on(t).iter().flat_map(move |r| r.ops.iter().filter(move |o| o.target == *t && o.grant.as_ref().is_some_and(|e| e.role >= role)).filter_map(|o| Some((r.signer, o.holder.thing()?))))
+        self.commits_on(t).flat_map(move |r| r.ops.iter().filter(move |o| o.target == *t && o.grant.as_ref().is_some_and(|e| e.role >= role)).filter_map(|o| Some((r.signer, o.holder.thing()?))))
     }
 
     /// `t`'s possible admins (spec/commits.md §4): the least set holding `t` and, with each member, its
@@ -423,7 +428,7 @@ impl Held {
         self.changes += 1;
         let targets: BTreeSet<Tid> = c.ops.iter().map(|o| o.target).collect();
         for t in &targets {
-            Arc::make_mut(self.commits.entry(*t).or_default()).push(c.clone());
+            self.commits.insert((*t, c.id), c.clone());
             self.rest.wrote(&Row::Commits(t), true);
         }
         self.moved.extend(targets.iter().copied());
@@ -444,13 +449,8 @@ impl Held {
         self.touched_commits.insert(*id);
         self.rest.wrote(&Row::Id(id), false);
         for o in &c.ops {
-            if let Some(v) = self.commits.get_mut(&o.target) {
-                Arc::make_mut(v).retain(|x| !Arc::ptr_eq(x, &c));
-                if v.is_empty() {
-                    self.commits.remove(&o.target);
-                }
-            }
-            self.rest.wrote(&Row::Commits(&o.target), self.commits.contains_key(&o.target));
+            self.commits.remove(&(o.target, *id));
+            self.rest.wrote(&Row::Commits(&o.target), self.commits_on_any(&o.target));
             self.touched.insert(o.target);
             self.moved.insert(o.target);
         }
@@ -580,14 +580,14 @@ impl Held {
     pub fn all_things(&self) -> Vec<Tid> {
         self.rest.read_all();
         self.records_read.read_all();
-        let mut s: BTreeSet<Tid> = self.commits.keys().copied().collect();
+        let mut s: BTreeSet<Tid> = self.commits.keys().map(|k| k.0).collect();
         s.extend(self.created.keys().copied());
         s.into_iter().collect()
     }
     /// The grant commits on `thing`.
     pub fn grant_commits(&self, thing: &Tid) -> Vec<Arc<RoleCommit>> {
         self.rest.read(&Row::Commits(thing));
-        self.commits.get(thing).map(|v| v.to_vec()).unwrap_or_default()
+        self.commits_on(thing).cloned().collect()
     }
 }
 
@@ -1068,7 +1068,7 @@ mod tests {
                 if let Some(RecordLink::Admin(x)) = h.created(c).map(CreationRecord::record_link) {
                     next.insert(x);
                 }
-                for r in h.commits_on(c).iter().filter(|r| set.contains(&r.signer)) {
+                for r in h.commits_on(c).filter(|r| set.contains(&r.signer)) {
                     next.extend(r.ops.iter().filter(|o| o.target == *c && o.grant.as_ref().is_some_and(|e| e.role >= Role::Admin)).filter_map(|o| o.holder.thing()));
                 }
             }
@@ -1094,7 +1094,7 @@ mod tests {
             let ids = |cs: &[Arc<RoleCommit>]| cs.iter().map(|c| c.id.0).collect::<Vec<_>>();
             let tids = |ts: &mut dyn Iterator<Item = &Tid>| ts.map(|t| *t.as_bytes()).map(|b| { let mut x = [0; 32]; x[..15].copy_from_slice(&b); x }).collect::<Vec<_>>();
             match r {
-                0 => ids(h.commits_on(t)),
+                0 => ids(&h.commits_on(t).cloned().collect::<Vec<_>>()),
                 1 => ids(&h.grant_commits(t)),
                 2 => tids(&mut h.holders_of(t)),
                 3 => tids(&mut h.named_on(t)),

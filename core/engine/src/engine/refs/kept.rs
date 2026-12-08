@@ -38,7 +38,7 @@ pub(crate) fn counted(ak: &Ak) -> bool {
 
 /// Whether `tid`'s newest held valid setting says its history holds its references' targets.
 pub(crate) fn holds_history(core: &Core, tid: &Tid) -> bool {
-    core.ix.retention.get(tid).is_some_and(|s| !s.is_empty()) && crate::apply::validity::setting_now(core, tid).is_some_and(|s| s.history_holds_targets)
+    core.ix.retention.get(tid).is_some() && crate::apply::validity::setting_now(core, tid).is_some_and(|s| s.history_holds_targets)
 }
 
 fn part_key(source: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Vec<u8> {
@@ -314,7 +314,7 @@ pub(crate) fn write_all(tx: &mut Tx<'_>) -> Result<()> {
     for name in [PARTS, FROM, TO] {
         tx.txn.index(name)?;
     }
-    let things: Vec<Tid> = tx.core.ix.retention.keys().copied().collect();
+    let things: Vec<Tid> = tx.core.ix.retention.iter().map(|(t, _)| *t).collect();
     tx.core.kept_things_due.extend(things);
     settle(tx)
 }

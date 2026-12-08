@@ -783,7 +783,7 @@ pub(crate) fn mark_killed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, dead: &Killed) {
     }
     let core = &*tx.core;
     let mut on: BTreeSet<CommitId> = dead.dots.iter().filter_map(|d| core.commit_of(tid, ak, d)).collect();
-    on.extend(core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1));
+    on.extend(core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1));
     crate::engine::listing::note_killed(tx, tid, ak, &on);
 }
 

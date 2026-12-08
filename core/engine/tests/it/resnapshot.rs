@@ -91,7 +91,7 @@ fn purged(lp: &mut LocalPeer, t: Tid, secret: Secret) {
 fn own_snapshots(lp: &LocalPeer, t: Tid) -> usize {
     let e = &lp.peers[1].engine;
     let me = e.tid();
-    e.core.ix.snapshots.get(&(t, reg())).into_iter().flatten().filter(|x| e.header(&x.1).is_some_and(|h| h.signer == me)).count()
+    e.core.held_snapshots(&(t, reg())).filter(|x| e.header(&x.1).is_some_and(|h| h.signer == me)).count()
 }
 
 // spec/history.md §8 Purge: a writer that stops after applying a purge request, before writing the

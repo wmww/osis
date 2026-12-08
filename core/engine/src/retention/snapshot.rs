@@ -46,8 +46,8 @@ impl Spans {
         self.0.get(src).is_some_and(|v| v.get(v.partition_point(|r| r.1 <= lo)).is_some_and(|r| r.0 < hi))
     }
     /// Whether a write of `own` is here.
-    fn meets_owned(&self, own: &[Owned]) -> bool {
-        own.iter().any(|o| match o {
+    fn meets_owned<'a>(&self, own: impl IntoIterator<Item = &'a Owned>) -> bool {
+        own.into_iter().any(|o| match o {
             Owned::Range { src, lo, hi } => self.meets(src, *lo, *hi),
             Owned::Commit(c) => self.0.contains_key(&osis_crdt::Source::commit(*c)),
             Owned::Dots { src, ctrs } => ctrs.iter().any(|c| self.meets(src, *c, c.saturating_add(1))),
@@ -74,7 +74,7 @@ impl Carried {
         f.write_ranges(&mut |src, lo, hi| self.0.add(src, lo, hi));
     }
     /// Whether it holds a write of `own`.
-    pub(crate) fn meets(&self, own: &[Owned]) -> bool {
+    pub(crate) fn meets<'a>(&self, own: impl IntoIterator<Item = &'a Owned>) -> bool {
         self.0.meets_owned(own)
     }
     /// The runs of its writes (its memory).
@@ -96,7 +96,7 @@ impl Carried {
 /// other commits of a source have disjoint counters on an aspect (spec/commits.md §4), so the
 /// one holding a run's first counter is the last starting at or below it.
 pub(crate) fn carried(core: &Core, s: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
-    let Some(row) = core.ix.snapshots.get(&(*tid, ak.clone())).and_then(|v| v.iter().find(|x| x.1 == *s)) else { return Vec::new() };
+    let Some(row) = core.held_snapshots(&(*tid, ak.clone())).find(|x| x.1 == *s) else { return Vec::new() };
     let zero = CommitId([0; 32]);
     let mut out = Vec::new();
     for (src, runs) in &row.4.spans().0 {
@@ -127,7 +127,7 @@ pub(crate) fn carriers(core: &Core, c: &CommitId, v: &crate::engine::View) -> Ve
     let mut out = Vec::new();
     for a in &v.aspects {
         let meets = |w: &Spans| if v.form.counted() { a.lo < a.hi && w.meets(&src, a.lo, a.hi) } else { by_id(v.kind, v.form) && w.0.contains_key(&src) };
-        for x in core.ix.snapshots.get(&(a.tid, a.ak.clone())).into_iter().flatten().filter(|x| x.1 != *c && meets(x.4.spans())) {
+        for x in core.held_snapshots(&(a.tid, a.ak.clone())).filter(|x| x.1 != *c && meets(x.4.spans())) {
             out.extend(core.ix.commits.get(&x.1).and_then(|m| m.view.aspect(&a.tid, a.ak.as_str())).map(|sai| osis_perm::WriteId(x.1, sai as u32)));
         }
     }
@@ -136,7 +136,7 @@ pub(crate) fn carriers(core: &Core, c: &CommitId, v: &crate::engine::View) -> Ve
 
 /// Whether a held snapshot of `(tid, ak)` may carry a write of `own` (`Carried`).
 pub(crate) fn carried_meets(core: &Core, tid: &Tid, ak: &Ak, own: &[Owned]) -> bool {
-    core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().any(|s| s.4.meets(own))
+    core.held_snapshots(&(*tid, ak.clone())).any(|s| s.4.meets(own))
 }
 
 /// The state of `(tid, ak)` a snapshot of it ending at `ends` carries (`None`: a lasting one):
@@ -463,11 +463,7 @@ pub(crate) fn expiring_copies(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTr
     // each held valid snapshot with its own writes live: its expiry, if any
     let snaps: Vec<(CommitId, usize, Option<u64>)> = tx
         .core
-        .ix
-        .snapshots
-        .get(&(*tid, ak.clone()))
-        .into_iter()
-        .flatten()
+        .held_snapshots(&(*tid, ak.clone()))
         .filter_map(|x| {
             let m = tx.core.ix.commits.get(&x.1)?;
             let ai = m.aspect(tid, ak)?;
@@ -633,7 +629,7 @@ pub(crate) fn frontiers_now(tx: &Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, valid
 pub(crate) fn frontiers_upto(tx: &Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, valid_on: &dyn Fn(&CommitId) -> bool, upto: Option<&BTreeMap<osis_crdt::Source, u64>>) -> (Frontiers, BTreeSet<CommitId>) {
     let mut frontiers = Frontiers::default();
     let mut reflected = BTreeSet::new();
-    for (_, s, fr, _, _) in tx.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten() {
+    for (_, s, fr, _, _) in tx.core.held_snapshots(&(*tid, ak.clone())) {
         if valid_on(s) {
             for (src, f) in fr.sources() {
                 if f > frontiers.of(&src) {
@@ -754,7 +750,7 @@ pub(crate) fn facts_of(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, st: &SnapState) -> R
             }
         }
     }
-    let snaps: Vec<CommitId> = if rest.is_empty() { Vec::new() } else { tx.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).collect() };
+    let snaps: Vec<CommitId> = if rest.is_empty() { Vec::new() } else { tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).collect() };
     for s in snaps {
         if rest.is_empty() {
             break;
@@ -951,7 +947,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
         && m.header.form.counted()
         && m.header.kind.has_own_writes()
         && let Some(a) = m.header.aspects.get(cai)
-        && tx.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().any(|x| x.1 == *s && unseen_by(&x.2, &m.header, c, a.hi))
+        && tx.core.held_snapshots(&(*tid, ak.clone())).any(|x| x.1 == *s && unseen_by(&x.2, &m.header, c, a.hi))
     {
         return Ok(Some(false));
     }
@@ -1156,7 +1152,7 @@ fn covered_body(tx: &mut Tx<'_>, s: &CommitId, sai: usize, c: &CommitId, cai: us
 /// cover can stand for a commit: a forgotten one noted, or a snapshot held.
 pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid) -> bool, since: Option<Ts>) -> Result<bool> {
     let k = (*tid, ak.clone());
-    if !tx.core.ix.forgotten.contains_key(&k) && tx.core.ix.snapshots.get(&k).is_none_or(|v| v.is_empty()) {
+    if !tx.core.ix.forgotten.contains_key(&k) && tx.core.ix.snapshots.get(&k).is_none() {
         return Ok(false);
     }
     let live = tx.state(tid, ak)?.map(|st| st.live_writes()).unwrap_or_default();
@@ -1364,7 +1360,7 @@ fn owed_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>>
     // granted without history reads (spec/keys.md §17, Granted without history)
     let floor = tx.core.seal_epoch(tid).map_or(0, |x| x.1);
     let mut snaps = Vec::new();
-    for s in tx.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|s| super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect::<Vec<_>>() {
+    for s in tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).filter(|s| super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect::<Vec<_>>() {
         let ai = tx.core.ix.commits.get(&s).and_then(|m| m.aspect(tid, ak));
         let reads = floor == 0 || match ai {
             Some(ai) => crate::per_unit::opened::part_floor(tx, &s, ai, tid)?.is_some_and(|f| f >= floor),

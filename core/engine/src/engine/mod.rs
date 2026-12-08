@@ -521,7 +521,7 @@ indexes! {
     pub versions: JSetMap<(Tid, Ak, CommitId, Tid), (Ts, CommitId)>,
     /// Compaction snapshots held per aspect, with their frontiers and `Absorbed`: the bodies
     /// carrying a write besides its own (spec/history.md §5).
-    pub snapshots: JMap<(Tid, Ak), Vec<HeldSnapshot>>,
+    pub snapshots: JNested<(Tid, Ak), (Ts, CommitId), HeldSnapshot>,
     /// Per coverer, the commits with a dropped part naming it (`Dropped::covered_by`;
     /// derived, as `Core::put_meta` keeps it): what a coverer forgotten hands its own covers
     /// down to (`apply::unindex_commit`).
@@ -620,7 +620,7 @@ indexes! {
     /// an event, so no rebuild compares it.
     pub reseal_asks: JMap<(Tid, Tid), crate::sync::stranded::Ask>,
     /// Deltas whose value-carrying writes are gone (expired, purged).
-    pub gone: JMap<(Tid, Ak), Vec<Owned>>,
+    pub gone: JSetMap<(Tid, Ak), Owned>,
     /// The epochs this node holds per thing, as recorded (derived epochs aside: `Core::epochs`).
     pub secrets: JMap<Tid, ThingEpochs>,
     /// Things held destroyed (`Core::destroyed`), rows `records::DESTROYED`: kept where a
@@ -669,7 +669,7 @@ indexes! {
     pub leave_due: JSetMap<u64, (Tid, Ak)>,
     /// What each held `retention^.0` delta of a thing reading as a setting says, in key order,
     /// valid or not (spec/history.md §3 The setting; `validity::setting_now` reads the current one).
-    pub retention: JMap<Tid, Vec<(Point, Arc<osis_schema::core_types::RetentionSetting>)>>,
+    pub retention: JNested<Tid, Point, Arc<osis_schema::core_types::RetentionSetting>>,
     /// Parts writing beyond what their commit alone allows them, judged from the part and its
     /// header: `secrets.0` and `keys.0` parts of role commits beyond their grantees' boxes (a
     /// may-grant grant may carry only those, spec/permissions.md §2.3).
@@ -681,7 +681,7 @@ indexes! {
     /// it hold none. Derived (`Core::note_boxes`).
     pub boxes_below: JSetMap<Tid, Tid>,
     /// Per thing holding boxes, the things it is listed under in `boxes_below` (derived).
-    pub boxes_up: JMap<Tid, Vec<Tid>>,
+    pub boxes_up: JSetMap<Tid, Tid>,
     /// Every held `addenda.0` delta (spec/validity.md §2.3, Addenda), by (thing, commit):
     /// its author's write whether its body is held or not, with the entries its body says while
     /// held (`validity::note_addenda`, `validity::forget_addendum_body`).
@@ -714,7 +714,7 @@ indexes! {
     /// The keysets invalid `keys.0` bodies write (held, or their records once dropped,
     /// `Dropped::keysets`), each with those bodies' commits: (thing, role, epoch) -> commits. A
     /// keyset here and not in `keysets` is held invalid (spec/keys.md §5, Held keyset).
-    pub keysets_invalid: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), BTreeSet<CommitId>>,
+    pub keysets_invalid: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId>,
     /// The box records of each epoch (spec/validity.md §5.5 Box records): (thing, role, epoch) for
     /// each epoch a held valid `keys.0` body (a role commit's delta or a compaction snapshot)
     /// records a box at beside that epoch's keyset.
@@ -726,7 +726,7 @@ indexes! {
     pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
     /// The step entries of each sync epoch (spec/sync-store.md §3 Step key): (thing, epoch) for
     /// each sync epoch a held valid `keys.0` body puts one at, each step key with its claim epoch.
-    pub steps: JMap<(Tid, osis_crypto::Epoch), BTreeSet<([u8; 32], osis_crypto::Epoch)>>,
+    pub steps: JSetMap<(Tid, osis_crypto::Epoch), StepEntry>,
     /// Things lost by an `until` passing alone, waiting for node-sync to hear their units out
     /// (`rotation::lost::TIMED_LOST`): thing -> when first judged (engine ms).
     pub timed_lost: JMap<Tid, u64>,
@@ -734,7 +734,7 @@ indexes! {
     /// event, not derived from the commits held.
     pub claimed: JSetMap<Tid, (osis_base::Role, osis_crypto::Epoch)>,
     /// Kept copies (`rotation::lost`): each lost thing kept and the holders it hangs on.
-    pub kept: JMap<Tid, BTreeSet<Tid>>,
+    pub kept: JSetMap<Tid, Tid>,
     /// Things holding a purge-on-replace body this node would cover, an aspect the trigger owes
     /// a weighing (`compact::Trigger::owe`) or an owed re-snapshot (`resnapshots_owed`), but may
     /// not write on yet (`MayWrite::Later`: their minting is not here), under
@@ -814,6 +814,9 @@ pub(crate) struct CoreMark {
 
 /// A held compaction snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, signer),
 /// and the bounds of what its held part carries (`retention::snapshot::Carried`).
+/// A step entry: its step key and claim epoch (`Indexes::steps`).
+pub(crate) type StepEntry = ([u8; 32], osis_crypto::Epoch);
+
 pub(crate) type HeldSnapshot = (Ts, CommitId, osis_crdt::Frontiers, Vec<(CommitId, Tid)>, crate::retention::snapshot::Carried);
 
 /// A decoded commit record: its head (received, origin, dropped parts) and blob.
@@ -1538,8 +1541,13 @@ impl Core {
         self.ix.keysets.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
+    /// The compaction snapshots held of aspect `k`, by (`ts`, ID) (`Indexes::snapshots`).
+    pub fn held_snapshots<'a>(&'a self, k: &(Tid, Ak)) -> impl DoubleEndedIterator<Item = &'a HeldSnapshot> + use<'a> {
+        self.ix.snapshots.get(k).into_iter().flat_map(|i| i.values())
+    }
+
     /// Every keyset of thing `m` an invalid `keys.0` body writes (`Indexes::keysets_invalid`).
-    pub(crate) fn keysets_invalid_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &BTreeSet<CommitId>)> {
+    pub(crate) fn keysets_invalid_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, maps::Members<'_, (Tid, osis_base::Role, osis_crypto::Epoch), CommitId>)> {
         self.ix.keysets_invalid.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
@@ -1567,7 +1575,7 @@ impl Core {
     }
 
     /// Every sync epoch of thing `a` a valid `keys.0` body puts a step entry at (`Indexes::steps`).
-    pub(crate) fn steps_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_crypto::Epoch, &BTreeSet<([u8; 32], osis_crypto::Epoch)>)> {
+    pub(crate) fn steps_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_crypto::Epoch, maps::Members<'_, (Tid, osis_crypto::Epoch), StepEntry>)> {
         self.ix.steps.run(thing_run(a), (*a, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, v))
     }
 
@@ -2292,10 +2300,10 @@ impl Core {
             key_salt,
             ix: Indexes {
                 keysets: JMap::by_run(|k| thing_run(&k.0)),
-                keysets_invalid: JMap::by_run(|k| thing_run(&k.0)),
+                keysets_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
                 sealed: JMap::by_run(|k| thing_run(&k.0)),
                 boxed: JMap::by_run(|k| thing_run(&k.0)),
-                steps: JMap::by_run(|k| thing_run(&k.0)),
+                steps: JSetMap::by_run(|k| thing_run(&k.0)),
                 by_thing: JSetMap::by_run(|k| thing_run(&k.0)),
                 by_acting: JSetMap::by_run(|k| thing_run(&k.0)),
                 // what a write frees of a reading-only cap is read again (`waits::wake`)

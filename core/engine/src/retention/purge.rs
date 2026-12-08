@@ -588,7 +588,7 @@ pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut
     let k = (*tid, ak.clone());
     let had: Vec<Owned> = tx.core.ix.gone.get(&k).into_iter().flatten().filter(|o| matches!(o, Owned::Dots { .. })).cloned().collect();
     // no snapshot, nothing carried: the aspect's requests are not read (a signal's, say)
-    let mut snaps: Vec<CommitId> = tx.core.ix.snapshots.get(&k).into_iter().flatten().map(|x| x.1).collect();
+    let mut snaps: Vec<CommitId> = tx.core.held_snapshots(&k).map(|x| x.1).collect();
     if snaps.is_empty() && had.is_empty() {
         return Ok(());
     }

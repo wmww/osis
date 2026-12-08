@@ -11,7 +11,7 @@
 //! (`invalidate`), or one that fails to decode rebuilds it from the commit records once (a full
 //! re-judge).
 
-use super::maps::{JMap, JSetMap};
+use super::maps::{JMap, JNested, JSetMap};
 use super::{Core, Meta, Tx, records, scan_table};
 use osis_store::Transaction;
 use crate::error::{Error, Result};
@@ -496,18 +496,26 @@ fn put_map<K: Rec + Ord + Clone + std::hash::Hash + Send + Sync + 'static, V: Re
     put_rows(txn, name, keys, |k| m.get(k).map(enc))
 }
 
-/// `put_map` of a map keyed by aspect: a memory aspect's row is memory, whichever transaction
-/// writes it.
-fn put_aspect_map<V: Rec + Clone>(txn: &mut Transaction<'_>, name: &[u8], m: &JMap<(Tid, osis_base::Ak), V>, all: bool) -> Result<()> {
-    let keys: Vec<(Tid, osis_base::Ak)> = if all { m.keys().cloned().collect() } else { m.logged() };
+/// Writes what the running transaction changed of a nested map (`all`: every key) to index
+/// `name`, a row per key with its entries in order.
+fn put_nested<K: Rec + Ord + Clone + std::hash::Hash, K2: Rec + Ord + Clone, V: Rec + Clone>(txn: &mut Transaction<'_>, name: &[u8], m: &JNested<K, K2, V>, all: bool) -> Result<()> {
+    let keys: Vec<K> = if all { m.iter().map(|(k, _)| k.clone()).collect() } else { m.logged() };
+    put_rows(txn, name, keys, |k| m.get(k).map(|i| enc(&i.iter().map(|(k2, v)| (k2.clone(), v.clone())).collect::<Vec<(K2, V)>>())))
+}
+
+/// `put_nested` of a nested map keyed by aspect, a row per aspect with its entries' values in
+/// order: a memory aspect's row is memory, whichever transaction writes it.
+fn put_aspect_nested<K2: Ord + Clone, V: Rec + Clone>(txn: &mut Transaction<'_>, name: &[u8], m: &JNested<(Tid, osis_base::Ak), K2, V>, all: bool) -> Result<()> {
+    let keys: Vec<(Tid, osis_base::Ak)> = if all { m.iter().map(|(k, _)| k.clone()).collect() } else { m.logged() };
     if keys.is_empty() {
         return Ok(());
     }
+    let row = |k: &(Tid, osis_base::Ak)| m.get(k).map(|i| enc(&i.values().cloned().collect::<Vec<V>>()));
     let mode = txn.is_memory();
     let (mem, dur): (Vec<_>, Vec<_>) = keys.into_iter().partition(|(_, a)| a.ephemeral());
-    put_rows(txn, name, dur, |k| m.get(k).map(enc))?;
+    put_rows(txn, name, dur, row)?;
     txn.set_memory(true);
-    let r = put_rows(txn, name, mem, |k| m.get(k).map(enc));
+    let r = put_rows(txn, name, mem, row);
     txn.set_memory(mode);
     r
 }
@@ -857,13 +865,13 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     put_map(txn, EPOCH_INTRO, &c.ix.epoch_intro, all)?;
     put_map(txn, KEYSETS, &c.ix.keysets, all)?;
     put_map(txn, SEALED, &c.ix.sealed, all)?;
-    put_map(txn, STEPS, &c.ix.steps, all)?;
+    put_setmap(txn, STEPS, &c.ix.steps, all)?;
     put_map(txn, BOXED, &c.ix.boxed, all)?;
-    put_map(txn, KEYSETS_INVALID, &c.ix.keysets_invalid, all)?;
+    put_setmap(txn, KEYSETS_INVALID, &c.ix.keysets_invalid, all)?;
     put_setmap(txn, NAMES, &c.ix.names_on, all)?;
-    put_map(txn, RETENTION, &c.ix.retention, all)?;
+    put_nested(txn, RETENTION, &c.ix.retention, all)?;
     put_setmap(txn, ORIGINALS, &c.ix.originals, all)?;
-    put_aspect_map(txn, SNAPSHOTS, &c.ix.snapshots, all)?;
+    put_aspect_nested(txn, SNAPSHOTS, &c.ix.snapshots, all)?;
     write_secrets(tx, all)?;
     Ok(())
 }
@@ -1027,14 +1035,14 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, SEALED)? {
         tx.core.ix.sealed.insert(k, dec(&v)?);
     }
-    for (k, v) in scan::<(Tid, osis_crypto::Epoch)>(tx, STEPS)? {
-        tx.core.ix.steps.insert(k, dec(&v)?);
+    for ((k, x), _) in scan::<((Tid, osis_crypto::Epoch), ([u8; 32], osis_crypto::Epoch))>(tx, STEPS)? {
+        tx.core.ix.steps.insert(k, x);
     }
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, BOXED)? {
         tx.core.ix.boxed.insert(k, dec(&v)?);
     }
-    for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, KEYSETS_INVALID)? {
-        tx.core.ix.keysets_invalid.insert(k, dec(&v)?);
+    for ((k, c), _) in scan::<((Tid, Role, osis_crypto::Epoch), CommitId)>(tx, KEYSETS_INVALID)? {
+        tx.core.ix.keysets_invalid.insert(k, c);
     }
     for ((a, c), _) in scan::<(Tid, CommitId)>(tx, NAMES)? {
         tx.core.name(a, c);
@@ -1043,10 +1051,14 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         tx.core.ix.originals.insert(k, x);
     }
     for (k, v) in scan::<Tid>(tx, RETENTION)? {
-        tx.core.ix.retention.insert(k, dec(&v)?);
+        for (p, s) in dec::<Vec<(osis_perm::Point, std::sync::Arc<osis_schema::core_types::RetentionSetting>)>>(&v)? {
+            tx.core.ix.retention.insert(k, p, s);
+        }
     }
     for (k, v) in scan::<(Tid, osis_base::Ak)>(tx, SNAPSHOTS)? {
-        tx.core.ix.snapshots.insert(k, dec(&v)?);
+        for s in dec::<Vec<super::HeldSnapshot>>(&v)? {
+            tx.core.ix.snapshots.insert(k.clone(), (s.0, s.1), s);
+        }
     }
     Ok(())
 }

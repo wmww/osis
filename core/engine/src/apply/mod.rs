@@ -2194,7 +2194,9 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     for (k, v) in vl {
         let mut r = records::Rd::new(&k);
         let (tid, ak) = (r.tid()?, r.ak()?);
-        tx.core.ix.gone.insert((tid, ak), crate::retention::decode_owned(&v)?);
+        for o in crate::retention::decode_owned(&v)? {
+            tx.core.ix.gone.insert((tid, ak.clone()), o);
+        }
     }
     let secrets = tx.scan_rows(crate::engine::records::SECRETS, |k, v| {
         let t = Tid::from_bytes(k.try_into().map_err(|_| Error::Corrupt("secrets"))?);

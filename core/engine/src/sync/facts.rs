@@ -32,8 +32,8 @@ impl Engine {
     /// it (`retention::takes_late`).
     pub fn part_short(&mut self, c: &CommitId, ai: usize) -> bool {
         let Some(a) = self.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) else { return false };
-        let list = self.core.ix.gone.get(&(a.tid, a.ak.clone())).cloned().unwrap_or_default();
-        self.read(|tx| Ok(crate::retention::leftover::get(tx, &a.tid, &a.ak, c, ai)?.is_some_and(|l| l.short(&list)))).unwrap_or(false)
+        let list = self.core.ix.gone.copy_of(&(a.tid, a.ak.clone()));
+        self.read(|tx| Ok(crate::retention::leftover::get(tx, &a.tid, &a.ak, c, ai)?.is_some_and(|l| l.short(list.members())))).unwrap_or(false)
     }
 
     /// Whether blob `b`, as opened here, carries a part of its commit that counts as never
@@ -121,7 +121,7 @@ impl Engine {
             if self.part_covered(c, &h, *ai)? != Some(false) {
                 continue;
             }
-            for x in self.core.ix.snapshots.get(&(a.tid, a.ak.clone())).into_iter().flatten().map(|x| x.1).filter(|x| x != c) {
+            for x in self.core.held_snapshots(&(a.tid, a.ak.clone())).map(|x| x.1).filter(|x| x != c) {
                 let Some(sm) = self.core.ix.commits.get(&x) else { continue };
                 let later = self.header(&x).is_some_and(|sh| sh.ts > h.ts);
                 if later && let Some(sai) = self.header(&x).and_then(|sh| sh.aspect_index(&a.tid, a.ak.as_str())) && let Some(d) = sm.dropped(sai) {
@@ -155,7 +155,7 @@ impl Engine {
                 crate::retention::coverers(&self.core, c, *ai).into_iter().filter(|x| carries(x)).collect()
             } else {
                 let mut covering = BTreeSet::new();
-                for x in self.core.ix.snapshots.get(&(a.tid, a.ak.clone())).into_iter().flatten().map(|x| x.1).filter(|x| x != c).collect::<Vec<_>>() {
+                for x in self.core.held_snapshots(&(a.tid, a.ak.clone())).map(|x| x.1).filter(|x| x != c).collect::<Vec<_>>() {
                     if self.covered(&x, c, &a.tid, &a.ak)? == Some(true) {
                         covering.insert(x);
                     }

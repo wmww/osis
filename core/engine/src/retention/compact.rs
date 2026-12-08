@@ -131,7 +131,7 @@ impl Trigger {
         if !super::snapshot::claims(tx.core, s, &k.0, &k.1) {
             return Ok(());
         }
-        let Some(fr) = tx.core.ix.snapshots.get(k).and_then(|v| v.iter().find(|x| x.1 == *s)).map(|x| x.2.clone()) else { return Ok(()) };
+        let Some(fr) = tx.core.held_snapshots(k).find(|x| x.1 == *s).map(|x| x.2.clone()) else { return Ok(()) };
         for (src, stop) in stops {
             let f = fr.of(&src);
             if f >= stop {
@@ -544,7 +544,7 @@ fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<(Vec<Candi
 /// its drop. A live own body under another node's snapshot stays (spec/sync-compaction.md §1 own bodies),
 /// so it counts.
 fn covered_already(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let snaps: Vec<CommitId> = tx.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|s| s != c && super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect();
+    let snaps: Vec<CommitId> = tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).filter(|s| s != c && super::bounds::valid_snapshot_held(tx.core, s, tid, ak)).collect();
     for s in snaps {
         if !super::own_kept_under(tx, &s, c, tid, ak)? && super::snapshot::drops_under(tx, &s, c, tid, ak)? {
             return Ok(true);

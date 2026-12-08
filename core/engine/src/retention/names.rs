@@ -92,7 +92,7 @@ pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     let src = h.form.own_source(h.signer, *id);
     for a in &h.aspects {
         let k = (a.tid, a.ak.clone());
-        if tx.core.ix.snapshots.get(&k).is_none_or(|v| v.is_empty()) {
+        if tx.core.ix.snapshots.get(&k).is_none() {
             continue;
         }
         let n = Name { ts: h.ts, src: src.clone(), purge_author, by: a.purge_by, expires: h.expires };
@@ -127,7 +127,7 @@ pub(crate) fn held_again(core: &mut Core, id: &CommitId, aspects: &[crate::engin
 /// purge acts only on values, so a reset, flag, position write or value removal (a set
 /// element's tombstone among them) needs no name.
 fn carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTreeSet<(Ts, Source)>> {
-    let snaps: Vec<CommitId> = tx.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).collect();
+    let snaps: Vec<CommitId> = tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).collect();
     let mut out = BTreeSet::new();
     for s in snaps {
         let Some(sai) = super::held_part(tx.core, &s, tid, ak) else { continue };

@@ -154,11 +154,7 @@ pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep:
     for (tid, ak) in aspects {
         let snaps: Vec<(CommitId, Tid)> = tx
             .core
-            .ix
-            .snapshots
-            .get(&(*tid, ak.clone()))
-            .into_iter()
-            .flatten()
+            .held_snapshots(&(*tid, ak.clone()))
             .filter_map(|x| {
                 let (_, snap, author) = held_on(tx, &x.1, tid, ak)?;
                 (snap && crate::apply::copies::snapshot_valid(tx.core, &x.1, tid, ak)).then_some((x.1, author))

@@ -113,7 +113,7 @@ impl Engine {
     /// (`retention::snapshot::Carried`).
     #[doc(hidden)]
     pub fn carried_bounds(&self, tid: &Tid, ak: &Ak) -> Vec<usize> {
-        self.core.ix.snapshots.get(&(*tid, ak.clone())).into_iter().flatten().map(|s| s.4.len()).collect()
+        self.core.held_snapshots(&(*tid, ak.clone())).map(|s| s.4.len()).collect()
     }
 
     /// Commits `m` past the writer's rules, as a hostile node would: its role check, commit
@@ -738,15 +738,15 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("ranges", ix.ranges.entries()),
         ("rotation_role", &*ix.rotation_role),
         ("overreach", &*ix.overreach),
-        ("retention", &*ix.retention),
+        ("retention", ix.retention.entries()),
         ("addenda", &*ix.addenda),
         ("addenda_keyed", ix.addenda_keyed.entries()),
         ("boxes_to", ix.boxes_to.entries()),
         ("boxes_below", ix.boxes_below.entries()),
-        ("boxes_up", &*ix.boxes_up),
+        ("boxes_up", ix.boxes_up.entries()),
         ("epoch_intro", &*ix.epoch_intro),
         ("keysets", &*ix.keysets),
-        ("keysets_invalid", &*ix.keysets_invalid),
+        ("keysets_invalid", ix.keysets_invalid.entries()),
         ("actors", &*ix.actors),
         ("destroyed", &*ix.destroyed),
         ("keyset_parts", ix.keyset_parts.entries()),
@@ -764,7 +764,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("blob_parts", &*ix.blob_parts),
         ("commit_blobs", ix.commit_blobs.entries()),
         ("cert_blobs", &*ix.cert_blobs),
-        ("gone", &*ix.gone),
+        ("gone", ix.gone.entries()),
         ("covered_under", ix.covered_under.entries()),
         ("handed", &*ix.handed),
         ("handed_under", ix.handed_under.entries()),
@@ -773,14 +773,14 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("own_replaces", ix.own_replaces.entries()),
         ("sealed", &*ix.sealed),
         ("boxed", &*ix.boxed),
-        ("steps", &*ix.steps),
+        ("steps", ix.steps.entries()),
         ("leaving", ix.leaving.entries()),
         ("dated", &*ix.dated),
         ("leave_from", &*ix.leave_from),
         ("leave_due", ix.leave_due.entries()),
         ("resnapshots_owed", ix.resnapshots_owed.entries()),
         ("freed", &*ix.freed),
-        ("kept", &*ix.kept),
+        ("kept", ix.kept.entries()),
         ("timed_lost", &*ix.timed_lost),
         ("claimed", ix.claimed.entries()),
     ]
@@ -810,7 +810,7 @@ impl super::Core {
         }).collect();
         let mut snapshots: BTreeMap<CommitId, Vec<(Tid, Ak, String)>> = BTreeMap::new();
         for ((t, a), v) in ix.snapshots.iter() {
-            for s in v {
+            for s in v.values() {
                 snapshots.entry(s.1).or_default().push((*t, a.clone(), format!("{s:?}")));
             }
         }
@@ -837,7 +837,7 @@ impl super::Core {
         a.commits.len() == b.commits.len()
             && a.commits.iter().zip(b.commits.iter()).all(|((x, m), (y, n))| x == y && commit_digest(m) == commit_digest(n))
             && self.held_digest() == o.held_digest()
-            && *a.snapshots == *b.snapshots
+            && a.snapshots.entries() == b.snapshots.entries()
             && tables(a).iter().zip(tables(b).iter()).all(|((_, x), (_, y))| x.same(*y))
             && self.perm_parts(false) == o.perm_parts(false)
     }

@@ -145,7 +145,7 @@ pub struct Closure {
     /// things whose record chains pass through it), which goes with the last of them.
     by: JSetMap<(Vx, Vx), Tid>,
     /// Per (vertex, target), what its grant gives as last settled (`by` read back).
-    gave: JMap<(Vx, Tid), BTreeSet<Vx>>,
+    gave: JSetMap<(Vx, Tid), Vx>,
 }
 
 
@@ -646,14 +646,14 @@ impl Closure {
         self.moved_grant(v, w);
         for y in self.by.get(&(v, w)).into_iter().flatten().copied().collect::<Vec<_>>() {
             self.by.remove(&(v, w), &y);
-            self.gave.remove(&(v, y));
+            self.gave.set(&(v, y), &BTreeSet::new());
         }
     }
 
     /// Sets what `v`'s grant to `y` gives to `now`: each vertex given linked while some grant of
     /// `v` gives it (`by`). The vertices newly linked and those no grant of `v` gives any more.
     fn set_given(&mut self, v: Vx, y: Tid, now: BTreeSet<Vx>) -> (Vec<Vx>, Vec<Vx>) {
-        let old = self.gave.get(&(v, y)).cloned().unwrap_or_default();
+        let old: BTreeSet<Vx> = self.gave.of(&(v, y)).iter().copied().collect();
         let (mut linked, mut gone) = (Vec::new(), Vec::new());
         for w in now.difference(&old) {
             if !self.by.get(&(v, *w)).is_some_and(|s| !s.is_empty()) {
@@ -672,10 +672,7 @@ impl Closure {
                 gone.push(*w);
             }
         }
-        match now.is_empty() {
-            true => drop(self.gave.remove(&(v, y))),
-            false => drop(self.gave.insert((v, y), now)),
-        }
+        self.gave.set(&(v, y), &now);
         (linked, gone)
     }
 

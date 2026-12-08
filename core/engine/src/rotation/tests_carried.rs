@@ -440,12 +440,12 @@ fn keyset_held_only_with_its_lowerings() {
 fn reader_removal_stays_below() {
     let mut s = shape(2);
     let (r, xd, x1) = (s.node(R), s.xd(), s.x1());
-    let before: BTreeSet<CommitId> = s.lp.peers[A].engine.core.ix.held.commits_on(&xd).iter().map(|c| c.id).collect();
+    let before: BTreeSet<CommitId> = s.lp.peers[A].engine.core.ix.held.commits_on(&xd).map(|c| c.id).collect();
     let rm = removed(&mut s, R, Carry::Honest);
     // (A may hold the removal commit's `keys.0` part: Xd's keyset on a chain)
     assert!(s.lp.peers[A].engine.core.ix.held.grant_commit(&rm.rm).is_none(), "A holds R's removal");
     assert_eq!(s.lp.peers[A].engine.core.role_now(&r, &xd), Some(Role::Read), "A learns R left Xd");
-    let now: BTreeSet<CommitId> = s.lp.peers[A].engine.core.ix.held.commits_on(&xd).iter().map(|c| c.id).collect();
+    let now: BTreeSet<CommitId> = s.lp.peers[A].engine.core.ix.held.commits_on(&xd).map(|c| c.id).collect();
     assert_eq!(now, before, "A learns a grant write of Xd");
     assert!(s.lp.peers[A].engine.core.keysets_of(&x1).all(|(_, _, k)| k.lowerings.is_empty()), "X1's keysets carry a reader's removal");
 }

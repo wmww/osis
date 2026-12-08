@@ -907,16 +907,9 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
         let f = d.fragment();
         let ts = if h.kind.is_compaction() { f.winners().iter().map(|w| w.stamp.ts).max().unwrap_or(h.ts) } else { h.ts };
         let p = Point { ts, node: h.signer, commit: *id };
-        let put = |l: &mut Vec<(Point, Arc<ct::RetentionSetting>)>| {
-            if let Err(i) = l.binary_search_by(|x| x.0.cmp(&p)) {
-                l.insert(i, (p, Arc::new(setting.clone())));
-            }
-        };
-        core.ix.retention.upsert(a.tid, || {
-            let mut l = Vec::new();
-            put(&mut l);
-            l
-        }, put);
+        if core.ix.retention.get(&a.tid).is_none_or(|l| !l.contains_key(&p)) {
+            core.ix.retention.insert(a.tid, p, Arc::new(setting.clone()));
+        }
         setting_moved(core, &a.tid);
     }
 }
@@ -924,12 +917,9 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
 /// A `retention^.0` part of commit `id` on `t` no longer held (dropped, forgotten, unindexed):
 /// a setting not held is in force nowhere (spec/history.md §3 Current setting).
 pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
-    let Some(mut settings) = core.ix.retention.get(t).cloned() else { return };
-    settings.retain(|x| x.0.commit != *id);
-    if settings.is_empty() {
-        core.ix.retention.remove(t);
-    } else {
-        core.ix.retention.insert(*t, settings);
+    let Some(gone) = core.ix.retention.get(t).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect::<Vec<_>>()) else { return };
+    for p in &gone {
+        core.ix.retention.remove(t, p);
     }
     setting_moved(core, t);
 }
@@ -986,7 +976,7 @@ pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
 pub(crate) fn settings(core: &Core, tid: &Tid) -> Arc<Settings> {
     let Some(all) = core.ix.retention.get(tid) else { return Arc::default() };
     let valid = |p: &Point| core.ix.commits.get(&p.commit).is_some_and(|m| m.view.aspect(tid, osis_commit::retention::RETENTION).is_some_and(|ai| m.valid_at(ai) && !m.own_gone(ai)));
-    Arc::new(all.iter().filter(|x| valid(&x.0)).cloned().collect())
+    Arc::new(all.iter().filter(|x| valid(x.0)).map(|(p, s)| (*p, s.clone())).collect())
 }
 
 /// The current setting of `tid`: the newest held valid one (spec/history.md §3 Current setting), what

@@ -54,7 +54,7 @@ fn keys_epoch(lp: &mut LocalPeer, i: usize, g: Tid, e: &Epoch) -> bool {
 /// Whether a held valid `secrets.0` snapshot of `g` at peer `i` covers commit `c`'s part.
 fn covered(lp: &mut LocalPeer, i: usize, g: Tid, c: &CommitId) -> bool {
     let e = &mut lp.peers[i].engine;
-    let snaps: Vec<CommitId> = e.core.ix.snapshots.get(&(g, secrets_ak())).into_iter().flatten().map(|x| x.1).collect();
+    let snaps: Vec<CommitId> = e.core.held_snapshots(&(g, secrets_ak())).map(|x| x.1).collect();
     snaps.iter().any(|s| e.covered(s, c, &g, &secrets_ak()).unwrap() == Some(true))
 }
 

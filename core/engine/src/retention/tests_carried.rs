@@ -277,7 +277,7 @@ fn a_dead_write_keeps_no_name() {
     assert_eq!(names_on(&lp, 1, t, &reg()), 1, "after a restart");
     // overwritten again: the old snapshot leaving alone (nothing forgotten in its transaction)
     // takes the name with it, before the new write is forgotten
-    let old = lp.peers[1].engine.core.ix.snapshots.get(&(t, reg())).unwrap()[0].1;
+    let old = lp.peers[1].engine.core.held_snapshots(&(t, reg())).next().unwrap().1;
     let mut m = Mutation::new();
     m.set(t, &reg(), &Value::Int(99)).unwrap();
     let last = lp.peers[1].commit(m).unwrap().unwrap();
