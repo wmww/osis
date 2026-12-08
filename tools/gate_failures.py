@@ -40,6 +40,7 @@ or perf counters are off (`INSTR unavailable`).
 A `rate:` line's replay (REPLAY_STAGE, tools/test_select.py: its log's first line `gate: replay NAME
 REPRO`) that passes makes the line STALE-RATE (tools/merge-branch land removes it); one failing with
 units its NAME's patterns match prints `replayed:` and is no failure; any other failure is NEW. A
+replay of a line the list no longer has (a reread against a later main's list) is ignored. A
 `rate:` REPRO must be replayable: `rate:VAR=VAL,...` (a test) or `rate:SEED` (a sim scenario).
 
 A NEW unit naming its seed (a property's `seed N ... (replay: ...)` line, a sim seed) is replayed on
@@ -100,7 +101,7 @@ BAND = 2
 ROOM = 1.5
 
 
-Known = collections.namedtuple("Known", "issue pattern rate counts env")
+Known = collections.namedtuple("Known", "issue pattern rate counts env repro")
 # a `rate:` line's REPRO, replayed at the gate (`replays`): a test's settings, or a sim scenario's seed
 RATE_TEST = re.compile(r"^rate:\w+=[^\s,]*(,\w+=[^\s,]*)*$")
 RATE_SIM = re.compile(r"^rate:\d+$")
@@ -169,7 +170,7 @@ def known(root=ROOT):
         except re.error as e:
             errs.append(f"{KNOWN}:{n}: bad pattern {pat!r}: {e}")
             continue
-        names.setdefault(test_path(name), []).append(Known(issue, pat, repro.startswith("rate:"), counts, env))
+        names.setdefault(test_path(name), []).append(Known(issue, pat, repro.startswith("rate:"), counts, env, repro))
     for name, ks in names.items():
         if any(k.counts is not None for k in ks) and len(ks) > 1:
             errs.append(f"{KNOWN}: {name}: a test with a `counts:` line has no other line (its counts are the whole of its failure)")
@@ -497,6 +498,10 @@ def replay(rc, text, names, rows, replayed, stale_rate):
     name, repro = m.groups()
     path, sim = test_path(name), name.startswith("sim-sweep:")
     listed = names.get(path, [])
+    if not any(k.repro == repro for k in listed):
+        # a line the list no longer has (a reread against a later main's): its replay tells nothing
+        replayed.append(f"   replay ignored: {name} at {repro}: no such line in the list now")
+        return
     issues = ", ".join(dict.fromkeys(k.issue for k in listed if k.rate)) or "no `rate:` line now"
     if rc == "0":
         if path in passed(text, sim):

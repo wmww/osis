@@ -259,6 +259,8 @@ rc, out = summary(RATE, [("default-tests", "0", ""), ("gate.replay", "101", repl
 check("rate replay failed as listed: passes", (rc, out.split("\n")[1:]), (0, ["   replayed: x/r::t_plain at rate:S=1 fails as listed (issues/known.md)", ""]))
 rc, out = summary(RATE, [("gate.replay", "101", replay_fails("index out of bounds"))])
 check("rate replay failed otherwise: NEW-TEXT", (rc, "NEW-TEXT gate.replay  x/r::t_plain at rate:S=1: fails, but matching none of its patterns: index out of bounds" in out), (1, True))
+rc, out = summary("x/r::t_plain 2 issues/sim.md other\n", [("gate.replay", "101", replay_fails("index out of bounds")), ("gate.replay", "0", HEAD + "test r::t_plain ... ok\n\ntest result: ok. 1 passed; 0 failed\n")])
+check("replay of a line gone from the list: ignored", (rc, "NEW" in out, "STALE-RATE" in out, out.count("replay ignored: x/r::t_plain at rate:S=1: no such line in the list now")), (0, False, False, 2))
 rc, out = summary(RATE, [("gate.replay", "101", "error: could not compile\n")])
 check("rate replay log naming no line: NEW", (rc, "NEW   gate.replay  a replay log without its" in out), (1, True))
 _, errs = known("a rate:1 issues/known.md x\nsim-sweep:s rate:S=1 issues/known.md x\nsim-sweep:t rate:4 issues/known.md x\n")
