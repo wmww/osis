@@ -451,7 +451,7 @@ fn purged_list_element_takes_edit_in_any_order() {
     let request = lp.peers[0].engine.package(&p).unwrap().unwrap();
     // a fresh reader of t, handed what t's unit carries
     let mut fresh = lp.fresh_reader(0, t, 0x7a1c);
-    let rest: Vec<_> = lp.packages_of(0, &t).unwrap().into_iter().filter(|q| ![c, e, p].contains(&q.id)).collect();
+    let rest: Vec<_> = lp.packages_to_peer(0, &mut fresh).unwrap().into_iter().filter(|q| ![c, e, p].contains(&q.id)).collect();
     let mut digests = Vec::new();
     for order in [[&body, &edit, &request], [&request, &edit, &body], [&request, &body, &edit], [&edit, &request, &body]] {
         let mut q = fresh.copy().unwrap();
@@ -545,7 +545,7 @@ fn list_element_expiry_in_any_order() {
     // a fresh reader of t, handed what t's unit carries
     let mut fresh = lp.fresh_reader(0, t, 0x7a08);
     sync(&mut lp, 0, 1);
-    let pks = lp.packages_of(1, &t).unwrap();
+    let pks = lp.packages_to_peer(1, &mut fresh).unwrap();
     let (a, b) = (pks.iter().find(|p| p.id == put).unwrap(), pks.iter().find(|p| p.id == edit).unwrap());
     let rest: Vec<_> = pks.iter().filter(|p| p.id != put && p.id != edit).collect();
     let mut digests = Vec::new();
@@ -1067,15 +1067,14 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
     let held_back = [grant.id, xc.id, c];
     // what 1 and 0 send 2, again while what it syncs grows; x's units among them, as 2
     // syncs once it holds x's record (held back here)
-    let xs: std::collections::BTreeSet<_> = lp.peers[0].engine.unit_head(&x).unwrap().map(|_| osis_engine::sync::Unit::thing(x)).into_iter().collect();
+    let xs: osis_engine::local_peer::Synced = lp.peers[0].engine.unit_head(&x).unwrap().map(|_| (osis_engine::sync::Unit::thing(x), osis_engine::sync::Holding::Read)).into_iter().collect();
     let mut seen = xs.clone();
     let mut pks: Vec<_> = Vec::new();
     loop {
         let synced = lp.synced(2).unwrap();
-        if !pks.is_empty() && synced.is_subset(&seen) {
+        if !osis_engine::local_peer::join(&mut seen, &synced) && !pks.is_empty() {
             break;
         }
-        seen.extend(synced);
         pks = [1, 0].into_iter().flat_map(|i| lp.packages_under(i, &seen).unwrap()).collect();
         for p in pks.iter().filter(|p| !held_back.contains(&p.id)) {
             lp.deliver(2, p).unwrap();

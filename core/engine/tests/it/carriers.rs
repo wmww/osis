@@ -49,6 +49,13 @@ fn minted_with(lp: &mut LocalPeer, x: Tid, writes: &[(&osis_schema::Aspect<Value
     (w, c, e0.package(&d).unwrap().unwrap().bytes, d)
 }
 
+/// Peer 0 sends peer 1 C as a sync carries it, again once peer 1 holds C's strong to W: W is
+/// wanted then, found at peer 0, and its minting goes under its unit.
+fn brings(lp: &mut LocalPeer, c: CommitId) {
+    crate::flows::send_carried(lp, 0, 1, &[c]);
+    crate::flows::send_carried(lp, 0, 1, &[c]);
+}
+
 /// Whether something pending at `e` awaits `w`'s record (W held for itself, `Root::Awaited`).
 fn awaited(e: &Engine, w: &Tid) -> bool {
     e.core.ix.pend_on.contains_key(&osis_engine::apply::Wake::Record(*w))
@@ -115,7 +122,7 @@ fn a_commit_that_waited_for_its_record_was_received_when_it_came() {
     lp.advance(10_000);
     let between = lp.peers[1].engine.now();
     lp.advance(10_000);
-    crate::flows::send_carried(&mut lp, 0, 1, &[c]);
+    brings(&mut lp, c);
     pass_end(&mut lp.peers[1].engine);
     let author = lp.peers[0].engine.tid();
     let e1 = &mut lp.peers[1].engine;
@@ -202,7 +209,7 @@ fn a_pending_commit_handed_again_costs_a_lookup_unless_it_brings_something() {
     assert_eq!(ten.map(|x| x / 10), one, "{one:?} {ten:?}");
 
     assert!(lp.peers[1].engine.pends(&d), "kept by its entry");
-    crate::flows::send_carried(&mut lp, 0, 1, &[c]);
+    brings(&mut lp, c);
     pass_end(&mut lp.peers[1].engine);
     let author = lp.peers[0].engine.tid();
     let e1 = &mut lp.peers[1].engine;

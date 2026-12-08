@@ -347,11 +347,12 @@ pub fn reader(lp: &mut LocalPeer, admin: usize, t: Tid, seed: u64) -> osis_engin
     p.engine.hold(osis_base::Strong(t)).unwrap();
     let me = p.engine.tid();
     lp.peers[admin].engine.grant(&t, &me, &grant(Role::Read)).unwrap();
-    // told of the grant (`admin`'s locator), then what `admin` sends it: certificates (the grant
-    // among them), then what the units it then syncs carry
+    // told of the grant (`admin`'s locator), then what `admin` sends it, twice: what the units
+    // it then syncs carry (`t`'s once it holds its record)
     lp.tell(admin, &mut p, t);
     for _ in 0..2 {
-        let synced = p.engine.sync_set().unwrap().ids.keys().copied().collect();
+        lp.serve_apart(admin, &mut p).unwrap();
+        let synced = p.engine.sync_set().unwrap().ids.clone();
         for pk in lp.packages_under(admin, &synced).unwrap() {
             p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
         }
@@ -380,7 +381,8 @@ pub fn sync(lp: &mut LocalPeer, from: usize, to: usize) {
     lp.sync(from, to).unwrap();
 }
 
-/// What `from` sends peer `to` in a sync, `to`'s sync set as it stands (`LocalPeer::packages_for`).
+/// What `from` sends peer `to` in a sync, `to`'s sync set as it stands (`LocalPeer::packages_for`;
+/// record blobs: `LocalPeer::send_records`).
 pub fn packages_for(lp: &mut LocalPeer, from: usize, to: usize) -> Vec<Package> {
     lp.packages_for(from, to).unwrap()
 }
@@ -392,19 +394,30 @@ pub fn package_for(lp: &mut LocalPeer, from: usize, to: usize, id: CommitId) -> 
 }
 
 /// What `from` sends `p`, a node apart, in a sync: `packages_under` the units `p` syncs as it
-/// stands (an observer from `reader`, whose sync set its grant already moved).
+/// stands (an observer from `reader`, whose sync set its grant already moved), served first
+/// (`LocalPeer::serve_apart`).
 pub fn packages_for_peer(lp: &mut LocalPeer, from: usize, p: &mut osis_engine::local_peer::Peer) -> Vec<Package> {
+    lp.serve_apart(from, p).unwrap();
     let synced = osis_engine::local_peer::synced_by(&mut p.engine).unwrap();
     lp.packages_under(from, &synced).unwrap()
 }
 
 /// What `from` sends peer `to`, a reader of `t` given its grant alone (`LocalPeer::fresh_reader`):
 /// `packages_under` the units `to` syncs and `t`'s (as `from` holds them), which `to` syncs
-/// once it holds `t`'s record. `packages_to` without its copy of the world.
+/// once it holds `t`'s record, `to` taking the record blobs under those first
+/// (`records_reading`). `packages_to` without its copy of the world.
 pub fn packages_reading(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) -> Vec<Package> {
-    let mut synced = lp.synced(to).unwrap();
-    synced.extend(lp.peers[from].engine.unit_head(&t).unwrap().map(|_| osis_engine::sync::Unit::thing(t)));
+    let synced = records_reading(lp, from, to, t);
     lp.packages_under(from, &synced).unwrap()
+}
+
+/// Peer `to`, a reader of `t` given its grant alone, takes the record blobs `from` sends it under
+/// the units it syncs and `t`'s (`LocalPeer::send_records`): those units.
+pub fn records_reading(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) -> osis_engine::local_peer::Synced {
+    let mut synced = lp.synced(to).unwrap();
+    synced.extend(lp.peers[from].engine.unit_head(&t).unwrap().map(|_| (osis_engine::sync::Unit::thing(t), osis_engine::sync::Holding::Read)));
+    lp.send_records(from, to, &synced).unwrap();
+    synced
 }
 
 /// Commit `id` as `from` sends `p`, a node apart (`packages_for_peer`).
@@ -433,16 +446,16 @@ pub fn packages_to(lp: &mut LocalPeer, from: usize, to: usize) -> Vec<Package> {
 }
 
 /// Delivers to peer `to` of `other` (a net apart) what `lp`'s peer `from` sends it in a sync
-/// (`LocalPeer::packages_under` the units it syncs), but the packages `skip` names: again
-/// while what it syncs grows (a grant or a rotation it takes moves its units).
+/// (`LocalPeer::packages_under` the units it syncs, served first: `LocalPeer::serve_apart`), but the packages
+/// `skip` names: again while what it syncs grows (a grant or a rotation it takes moves its units).
 pub fn give_carried(lp: &mut LocalPeer, from: usize, other: &mut LocalPeer, to: usize, skip: impl Fn(&Package) -> bool) {
-    let mut seen = std::collections::BTreeSet::new();
+    let mut seen = osis_engine::local_peer::Synced::new();
     loop {
+        lp.serve_apart(from, &mut other.peers[to]).unwrap();
         let synced = other.synced(to).unwrap();
-        if !seen.is_empty() && synced.is_subset(&seen) {
+        if !osis_engine::local_peer::join(&mut seen, &synced) && !seen.is_empty() {
             return;
         }
-        seen.extend(synced.iter().copied());
         for p in lp.packages_under(from, &synced).unwrap().iter().filter(|p| !skip(p)) {
             other.deliver_any(to, p).unwrap();
         }

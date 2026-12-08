@@ -66,20 +66,17 @@ fn a_held_grant_counts_only_where_its_thing_is_held() {
     e.grant(&x, &ps[1], &grant_of(Role::Read)).unwrap();
     let mut new: Vec<CommitId> = e.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     new.sort_by_key(|c| e.header(c).unwrap().ts);
-    let hand = |lp: &mut LocalPeer| {
-        for c in &new {
-            if let Some(pk) = lp.package_carried(0, 1, c).unwrap() {
-                lp.deliver(1, &pk).unwrap();
-            }
-        }
-    };
-    hand(&mut lp);
+    // by hand, whole: no sync sends them to a node not syncing X
+    for c in &new {
+        let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
+        lp.deliver_any(1, &pk).unwrap();
+    }
     let held = |lp: &LocalPeer| lp.peers[1].engine.epochs(&x).is_some_and(|e| e.read.held().next().is_some());
     assert!(lp.peers[1].engine.roster(&x).contains_key(&ps[1]), "Bob's node holds the grant");
     assert_eq!(lp.peers[1].engine.role_on(&x).unwrap(), None, "which gives no role on a thing he does not sync");
     assert!(!held(&lp), "and no secret of it");
     lp.hold_at(1, x);
-    hand(&mut lp);
+    crate::flows::send_carried(&mut lp, 0, 1, &new);
     assert_eq!(lp.peers[1].engine.role_on(&x).unwrap(), Some(Role::Read), "held, X's grants count");
     assert!(held(&lp), "and its boxes open");
     assert_eq!(lp.peers[1].engine.get(&x, &ak("t:reg.0")).unwrap(), Some(s("x")), "Bob reads X");

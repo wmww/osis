@@ -2854,6 +2854,8 @@ mod tests {
         let t = p0.engine.new_thing(&mut m, me);
         m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Int(1)).unwrap();
         p0.commit(m).unwrap();
+        // peer 1 holds t: it follows t's role entries as a stub until it reads t
+        lp.hold_at(1, t);
         let b = lp.peers[1].engine.tid();
         let c = osis_base::Tid::from_bytes([7; 15]);
         let mut m = Mutation::new();

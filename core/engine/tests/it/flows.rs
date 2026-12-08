@@ -18,12 +18,22 @@ pub(crate) fn spread(lp: &mut LocalPeer) {
 }
 
 /// Delivers commits `ids` of peer `from` to peer `to` as a sync carries them
-/// (`LocalPeer::packages_under`): each holding the parts the units `to` syncs as it arrives
-/// carry and its certificate parts; one with neither is not sent.
+/// (`LocalPeer::packages_under`), after the record blobs `from` logs under the units `to` syncs
+/// (`LocalPeer::send_records`): each holding the parts its bodies under the units `to` syncs as
+/// it arrives hold; one with none is not sent. Again while what `to` syncs grows (what arrived
+/// brings a unit in: its entries go in the same sync).
 pub(crate) fn send_carried(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
-    for id in ids {
-        if let Some(pk) = lp.package_carried(from, to, id).unwrap() {
-            lp.deliver(to, &pk).unwrap();
+    let mut seen = osis_engine::local_peer::Synced::new();
+    loop {
+        let synced = lp.synced(to).unwrap();
+        if !osis_engine::local_peer::join(&mut seen, &synced) {
+            return;
+        }
+        lp.send_records(from, to, &synced).unwrap();
+        for id in ids {
+            if let Some(pk) = lp.package_carried(from, to, id).unwrap() {
+                lp.deliver(to, &pk).unwrap();
+            }
         }
     }
 }
@@ -2759,6 +2769,9 @@ fn a_strong_after_the_grant_arrived_enters() {
     let mut p = osis_engine::local_peer::Peer::new(4, T0).unwrap();
     lp.meet(0, &mut p).unwrap();
     set_grant(&mut lp.peers[0].engine, d, p.engine.tid(), Some(grant(Role::Read)), None);
+    // what D's unit carries: its record blobs, then its commits
+    let unit = osis_engine::local_peer::Synced::from([(osis_engine::sync::Unit::thing(d), osis_engine::sync::Holding::Read)]);
+    p.engine.learn_records(lp.peers[0].engine.sent_records(&unit).unwrap()).unwrap();
     for pk in lp.packages_of(0, &d).unwrap() {
         p.engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap();
     }

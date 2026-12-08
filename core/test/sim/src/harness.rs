@@ -491,17 +491,39 @@ impl Sim {
         Ok(out)
     }
 
+    /// Node `from` answers what `to` wants (`local_peer::answer_wants`) and `to` takes the record
+    /// blobs `from` logs under the units it syncs (`Engine::sent_records`): whether a record was
+    /// new there.
+    fn serve(&mut self, from: usize, to: usize) -> Res<bool> {
+        let (lo, hi) = (from.min(to), from.max(to));
+        let (x, y) = self.nodes.split_at_mut(hi);
+        let (Some(a), Some(b)) = (x.get_mut(lo), y.first_mut()) else { return Ok(false) };
+        let (f, t) = if from < to { (a, b) } else { (b, a) };
+        let (f, t) = (&mut f.peer.engine, &mut t.peer.engine);
+        let r = osis_engine::local_peer::answer_wants(f, t).and_then(|()| {
+            let synced = osis_engine::local_peer::synced_by(t)?;
+            t.learn_records(f.sent_records(&synced)?)
+        });
+        match r {
+            Ok(n) => Ok(n > 0),
+            Err(e) => {
+                self.engine_err(to, "records", e)?;
+                Ok(false)
+            }
+        }
+    }
+
     /// Packages of the commits node `from` holds that `to` lacks, wholly or by a part `from`
-    /// holds, each holding what the units `to` syncs carry as `from` sees them and its
-    /// certificate parts (`Engine::sent_parts`, as a sync sends: anti-entropy oracle; phase B's
-    /// nodes fetch entries by blob, so parts come the same way there).
+    /// holds, each holding the parts `from` sends under the units `to` syncs (`Engine::sent_parts`,
+    /// as a sync sends: anti-entropy oracle; phase B's nodes fetch entries by blob, so parts come
+    /// the same way there).
     fn missing(&mut self, from: usize, to: usize) -> Res<Vec<Package>> {
         let theirs = check::held(&self.node(to)?.peer.engine);
         let ours = check::held(self.engine(from)?);
         let lacks = |c: &CommitId| theirs.get(c).is_none_or(|gaps| ours.get(c).is_some_and(|mine| gaps.difference(mine).next().is_some()));
         let ids: Vec<CommitId> = self.engine(from)?.commit_ids().into_iter().filter(lacks).collect();
-        let synced: BTreeSet<osis_engine::sync::Unit> = match self.engine(to)?.sync_set() {
-            Ok(s) => s.ids.keys().copied().collect(),
+        let synced: osis_engine::local_peer::Synced = match self.engine(to)?.sync_set() {
+            Ok(s) => s.ids.clone(),
             Err(e) => {
                 self.engine_err(to, "sync set", e)?;
                 return Ok(Vec::new());
@@ -536,6 +558,7 @@ impl Sim {
                     if a == b || !self.node(a)?.up || !self.node(b)?.up {
                         continue;
                     }
+                    moved |= self.serve(a, b)?;
                     for p in self.missing(a, b)? {
                         if let Some(Ingested::Applied(_)) = self.deliver(b, &p)? {
                             moved = true;
@@ -800,9 +823,8 @@ impl Sim {
         self.nodes.iter().map(|n| (check::held(&n.peer.engine), n.peer.engine.pending().len())).collect()
     }
 
-    /// Quiescent invariants: nothing pending; every node holds each part the units it syncs
-    /// carry as another node sees them (`Engine::carried_under`; the certificates `missing` sends
-    /// besides go at a pass end where nothing held needs them); reads converge.
+    /// Quiescent invariants: nothing pending; every node holds each part another node sends it
+    /// under the units it syncs (`Engine::sent_parts`); reads converge.
     pub fn check_quiescent(&mut self) -> Res<()> {
         let es: Vec<(usize, &Engine)> = self.nodes.iter().enumerate().map(|(i, n)| (i, &n.peer.engine)).collect();
         let r = check::quiescent(&es);
@@ -810,21 +832,15 @@ impl Sim {
         for a in 0..self.nodes.len() {
             for b in (0..self.nodes.len()).filter(|b| *b != a) {
                 let theirs = check::held(&self.node(b)?.peer.engine);
-                // a unit in the stub class carries its thing's role entries alone (interim (notes/representation.md Build order): was Holding a stub)
                 let set = self.engine(b)?.sync_set().map_err(|e| self.fail(format!("node {b} sync set: {e}")))?;
-                // so does one it follows for a locator alone, not reaching its target (spec/links.md
+                // a unit it follows for a locator alone, not reaching its target, is a stub (spec/links.md
                 // §5 Redeeming a locator: it opens the unit by claims its role, none, gives nothing)
                 let n = self.node(b)?;
                 let redeeming: BTreeSet<osis_base::Tid> = n.told.iter().filter(|l| !n.peer.engine.holds_by_strong(&l.followed())).map(|l| l.followed()).collect();
-                let stub = |(s, h): (&osis_engine::sync::Unit, &osis_engine::sync::Holding)| *h == osis_engine::sync::Holding::Stub || redeeming.contains(&s.tid);
-                let stubs: BTreeSet<osis_engine::sync::Unit> = set.ids.iter().filter(|x| stub(*x)).map(|(s, _)| *s).collect();
-                let whole: BTreeSet<osis_engine::sync::Unit> = set.ids.iter().filter(|x| !stub(*x)).map(|(s, _)| *s).collect();
+                let synced: osis_engine::local_peer::Synced = set.ids.iter().map(|(s, h)| (*s, if redeeming.contains(&s.tid) { osis_engine::sync::Holding::Stub } else { *h })).collect();
                 for p in self.missing(a, b)? {
                     let e = self.engine(a)?;
-                    let roles: BTreeSet<usize> = e.header(&p.id).map(|h| h.aspects.iter().enumerate().filter(|(_, x)| ct::is_role_class(x.ak.as_str())).map(|(ai, _)| ai).collect()).unwrap_or_default();
-                    let carried = e.carried_under(&p.id, &whole).and_then(|w| e.carried_under(&p.id, &stubs).map(|s| (w, s)));
-                    let (w, st) = carried.map_err(|e| self.fail(format!("node {a} carried: {e}")))?;
-                    let parts: BTreeSet<usize> = w.unwrap_or_default().into_iter().chain(st.unwrap_or_default().into_iter().filter(|ai| roles.contains(ai))).collect();
+                    let parts = e.sent_parts(&p.id, &synced).map_err(|e| self.fail(format!("node {a} sent parts: {e}")))?.unwrap_or_default();
                     if parts.is_empty() {
                         continue;
                     }

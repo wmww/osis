@@ -1000,20 +1000,26 @@ fn record_then_grant_chain_applies() {
     assert!(certs.records.contains(&a));
     let mut fresh = LocalPeer::of(vec![obs], 1).unwrap();
     let synced = fresh.synced(0).unwrap();
-    // what a sync of C sends it, but A's minting: C's unit carries A's record as a record blob
-    // alone (`certs.records`), which waits here
+    // what a sync of C sends it but its record blobs: no commit carries A's record (C's unit
+    // carries it as a record blob alone, `certs.records`), so the write waits here
     let pks: Vec<_> = lp.packages_under(0, &synced).unwrap();
-    let minting_a = |p: &osis_engine::local_peer::Package| lp.peers[0].engine.header(&p.id).is_some_and(|h| h.aspects.iter().any(|x| x.tid == a && x.ak.as_str() == "created.0"));
-    let (rest, pk): (Vec<_>, Vec<_>) = pks.into_iter().filter(|p| !minting_a(p)).partition(|p| p.id != w);
+    // A's minting goes as a header alone at most (a held minting of a thing whose record goes)
+    let carries_a = |p: &osis_engine::local_peer::Package| {
+        let b = osis_commit::CommitBlob::decode(&p.bytes).unwrap();
+        b.parts.iter().any(|x| b.header.aspects.get(x.ai).is_some_and(|h| h.tid == a && h.ak.as_str() == "created.0"))
+    };
+    assert!(!pks.iter().any(carries_a), "no commit carries A's record");
+    let (rest, pk): (Vec<_>, Vec<_>) = pks.into_iter().partition(|p| p.id != w);
     // trimmed by `lp`'s peers, which `fresh` lacks
     for x in &rest {
         fresh.deliver_any(0, x).unwrap();
     }
     let r = fresh.deliver_any(0, &pk[0]).unwrap();
     assert!(matches!(r, Ingested::Pending(_, osis_engine::Reason::MissingChain(_) | osis_engine::Reason::UnknownCreated(_))), "{r:?}");
-    // the records it awaits, with their chains (a record nothing awaits is not kept)
-    let all = certs.records.iter().map(|t| lp.peers[0].engine.core.created(t).cloned().unwrap()).collect();
-    fresh.peers[0].engine.learn_records(all).unwrap();
+    // the record blobs (a record nothing awaits is not kept)
+    let records = lp.peers[0].engine.sent_records(&synced).unwrap();
+    assert!(records.iter().any(|r| r.tid() == a), "A's record goes as a record blob");
+    fresh.peers[0].engine.learn_records(records).unwrap();
     // what was thrown out is fetched again once its record came
     for x in rest.iter().chain(&pk) {
         fresh.deliver_any(0, x).unwrap();
@@ -1263,12 +1269,8 @@ fn late_invalid_part_unmerges_alike() {
         let i = lp.peers.len() - 1;
         lp.hold_at(i, u);
         let who = lp.peers[i].engine.tid();
-        // Bob takes its account's commits, as Alice did, so he can grant it
-        for id in lp.peers[i].engine.commit_ids() {
-            if let Some(pk) = lp.package_carried(i, 1, &id).unwrap() {
-                lp.deliver(1, &pk).unwrap();
-            }
-        }
+        // Bob is shown its keys, so he can grant it
+        lp.show_keys(i, 1).unwrap();
         lp.peers[1].know(&[who]).unwrap();
         lp.peers[1].engine.grant(&u, &who, &grant(Role::Read)).unwrap();
         i
@@ -1297,8 +1299,10 @@ fn late_invalid_part_unmerges_alike() {
     partial.parts.retain(|p| h.aspects[p.ai].ak.as_str() == "t:reg.0" && h.aspects[p.ai].tid == d);
     elsewhere.parts.retain(|p| h.aspects[p.ai].tid == u);
     let (partial, elsewhere) = (partial.encode(), elsewhere.encode());
-    // what d's and u's units carry but Bob's commit, then `seq`
+    // what d's and u's units carry (their record blobs first) but Bob's commit, then `seq`
     let feed = |lp: &mut LocalPeer, i: usize, seq: &[&[u8]]| {
+        records_reading(lp, 0, i, d);
+        records_reading(lp, 1, i, u);
         let base: Vec<_> = lp.packages_of(0, &d).unwrap().into_iter().chain(lp.packages_of(1, &u).unwrap()).filter(|p| p.id != c).collect();
         for p in &base {
             lp.deliver(i, p).unwrap();
@@ -1976,6 +1980,7 @@ fn removed_holder_write_compacted_earlier_stays_alike() {
         if all.is_empty() {
             all = packages_reading(&mut lp, 2, i, d);
         }
+        records_reading(&mut lp, 2, i, d);
         let base: Vec<_> = all.iter().filter(|p| !late.contains(&p.id)).cloned().collect();
         let pk = |id| all.iter().find(|p| p.id == id).unwrap().clone();
         for p in base.iter().cloned().chain(order.iter().map(|id| pk(*id))) {
@@ -2488,6 +2493,7 @@ fn flipped_snapshot_leaves_frontier_alike() {
         if pks.is_empty() {
             pks = packages_reading(&mut lp, 0, i, d).into_iter().filter(|p| held.contains(&p.id) && !bob.contains(&p.id)).collect();
         }
+        records_reading(&mut lp, 0, i, d);
         let pk = |id| pks.iter().find(|p| p.id == id).unwrap().clone();
         let base: Vec<_> = pks.iter().filter(|p| p.id != snap && p.id != rv).cloned().collect();
         for p in &base {
@@ -3352,6 +3358,7 @@ fn invalid_insert_leaves_no_trace_in_order() {
         if pks.is_empty() {
             pks = packages_reading(&mut lp, 0, i, d).into_iter().filter(|p| held.contains(&p.id)).collect();
         }
+        records_reading(&mut lp, 0, i, d);
         let (without, with_bob): (Vec<_>, Vec<_>) = pks.iter().partition(|p| p.id != bob);
         let orders = [without.clone(), with_bob.iter().chain(&without).copied().collect(), without.iter().chain(&with_bob).copied().collect::<Vec<_>>()];
         let order = &orders[k];

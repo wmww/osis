@@ -405,6 +405,16 @@ fn keyset_carrying_nothing_leaks() {
     }
 }
 
+/// A fresh node (seeded `seed`) added to `lp`, holding `t`: it follows `t` as a stub once a peer
+/// finds it. Its index.
+fn follower(lp: &mut LocalPeer, from: usize, seed: u64, t: Tid) -> usize {
+    let now = lp.peers[from].engine.now();
+    let mut p = crate::local_peer::Peer::new(seed, now).unwrap();
+    p.engine.hold(osis_base::Strong(t)).unwrap();
+    lp.peers.push(p);
+    lp.peers.len() - 1
+}
+
 // spec/keys.md §5 (Held keyset): a keyset is held only with the lowerings it carries. A holds
 // X1's knowing rotation without the removal it lists: X1's new keyset is not held there (no
 // anchor, nothing stale by it), and is once the removal arrives, whatever the order.
@@ -417,17 +427,12 @@ fn keyset_held_only_with_its_lowerings() {
     assert!(held(&s), "with what travels");
     // a peer holding X1's rotation alone
     let mut lp = s.lp.copy().unwrap();
-    let c = lp.peers.len();
-    let now = lp.peers[A].engine.now();
-    lp.peers.push(crate::local_peer::Peer::new(91, now).unwrap());
-    for pk in lp.packages_for(A, c).unwrap().into_iter().filter(|p| p.id != rm.rm) {
-        let _ = lp.peers[c].receive(&pk.bytes, pk.blobs);
-    }
+    let c = follower(&mut lp, A, 91, x1);
+    let skip = BTreeSet::from([rm.rm]);
+    super::tests::send_skipping(&mut lp, A, c, &skip);
     assert!(lp.peers[c].engine.core.ix.keysets.contains_key(&(x1, Role::Write, k)), "its body noted");
     assert!(lp.peers[c].engine.core.keyset(&x1, Role::Write, &k).is_none(), "not held without the removal");
-    for pk in lp.packages_for(A, c).unwrap().into_iter().filter(|p| p.id == rm.rm) {
-        lp.peers[c].receive(&pk.bytes, pk.blobs).unwrap();
-    }
+    super::tests::send_skipping(&mut lp, A, c, &BTreeSet::new());
     assert!(lp.peers[c].engine.core.keyset(&x1, Role::Write, &k).is_some(), "held once it arrives");
     assert!(s.lp.peers[A].engine.core.ix.commits.contains_key(&rm.x1_rot));
 }
@@ -711,24 +716,18 @@ fn own_lowering_keyset_held_only_with_its_own_grant_writes() {
     let (mut s, rm) = w_removed_from_x1();
     let x1 = s.x1();
     let (r, e, _) = s.lp.peers[B].engine.core.keysets_of(&x1).find(|x| x.0 == Role::Write && x.2.since.is_some_and(|p| p.commit == rm)).unwrap();
-    let c = s.lp.peers.len();
-    let now = s.lp.peers[B].engine.now();
-    s.lp.peers.push(crate::local_peer::Peer::new(92, now).unwrap());
+    let c = follower(&mut s.lp, B, 92, x1);
     let parts = keys_part(&s.lp, B, &rm, x1);
-    for pk in s.lp.packages_for(B, c).unwrap() {
-        if pk.id == rm {
-            let b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-            let _ = s.lp.peers[c].receive(&osis_commit::rewrite(&b, |ai| !parts.contains(&ai)).encode(), pk.blobs);
-        } else {
-            let _ = s.lp.peers[c].receive(&pk.bytes, pk.blobs);
-        }
+    let skip = BTreeSet::from([rm]);
+    super::tests::send_skipping(&mut s.lp, B, c, &skip);
+    for pk in s.lp.packages_for(B, c).unwrap().into_iter().filter(|p| p.id == rm) {
+        let b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
+        let _ = s.lp.peers[c].receive(&osis_commit::rewrite(&b, |ai| !parts.contains(&ai)).encode(), pk.blobs);
     }
     assert!(s.lp.peers[c].engine.core.ix.keysets.contains_key(&(x1, r, e)), "its body noted");
     assert!(s.lp.peers[c].engine.core.ix.held.grant_commit(&rm).is_none(), "the removal's grant writes held");
     assert!(s.lp.peers[c].engine.core.keyset(&x1, r, &e).is_none(), "held without the removal");
-    for pk in s.lp.packages_for(B, c).unwrap().into_iter().filter(|p| p.id == rm) {
-        s.lp.peers[c].receive(&pk.bytes, pk.blobs).unwrap();
-    }
+    super::tests::send_skipping(&mut s.lp, B, c, &BTreeSet::new());
     assert!(s.lp.peers[c].engine.core.keyset(&x1, r, &e).is_some(), "held once the removal arrives");
 }
 

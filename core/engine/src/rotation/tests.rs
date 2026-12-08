@@ -566,7 +566,7 @@ impl Arrival {
             .map(|(i, reads)| {
                 let mut synced = lp.synced(i).unwrap();
                 if reads {
-                    synced.extend(gs.iter().copied());
+                    synced.extend(gs.iter().map(|u| (*u, crate::sync::Holding::Read)));
                 }
                 lp.packages_under(0, &synced).unwrap()
             })
@@ -1576,10 +1576,19 @@ fn newest_event_names_departure() {
     }
 }
 
-/// Delivers every package of peer `from` to peer `to` but those in `skip`.
+/// Delivers what peer `from` sends peer `to` in a sync (its record blobs, then its packages) but
+/// the packages in `skip`, again while what `to` syncs grows.
 pub(super) fn send_skipping(lp: &mut LocalPeer, from: usize, to: usize, skip: &BTreeSet<osis_base::CommitId>) {
-    for pk in lp.packages_for(from, to).unwrap().iter().filter(|p| !skip.contains(&p.id)) {
-        let _ = lp.peers[to].receive(&pk.bytes, pk.blobs.clone());
+    let mut seen = crate::local_peer::Synced::new();
+    loop {
+        let synced = lp.synced(to).unwrap();
+        if !crate::local_peer::join(&mut seen, &synced) {
+            return;
+        }
+        lp.send_records(from, to, &synced).unwrap();
+        for pk in lp.packages_under(from, &synced).unwrap().iter().filter(|p| !skip.contains(&p.id)) {
+            let _ = lp.peers[to].receive(&pk.bytes, pk.blobs.clone());
+        }
     }
 }
 

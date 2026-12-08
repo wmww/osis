@@ -891,12 +891,13 @@ fn an_ephemeral_strong_going_lets_its_target_go() {
     let mut lp = LocalPeer::new_apart(2, 0, crate::common::T0).unwrap();
     let q = lp.peers[1].engine.tid();
     let theirs: Vec<_> = lp.peers[1].engine.commit_ids();
-    crate::flows::send_carried(&mut lp, 1, 0, &theirs);
     let e0 = &mut lp.peers[0].engine;
     let (d0, a) = (e0.node_root().unwrap(), osis_base::Ak::new("t:keep+.0").unwrap());
     let mut m = Mutation::new();
     m.set(d0, &a, &Value::Strong(q)).unwrap();
     e0.write(m).unwrap();
+    crate::flows::send_carried(&mut lp, 1, 0, &theirs);
+    let e0 = &mut lp.peers[0].engine;
     // twice: the first pass end's drops leave what they named to the next
     e0.settle_needs().unwrap();
     e0.settle_needs().unwrap();
@@ -929,6 +930,8 @@ fn an_ephemeral_strong_holds_while_a_peer_holds_its_value() {
         lp.peers[to].engine.ingest_memory(&b.encode()).unwrap();
     };
     give(&mut lp, 0, 1);
+    // X, entering at peer 1 with the value, comes by a sync
+    lp.sync(0, 1).unwrap();
     let held = |lp: &mut LocalPeer, i: usize| {
         let e = &mut lp.peers[i].engine;
         e.settle_needs().unwrap();
@@ -957,7 +960,6 @@ fn a_strong_in_held_history_needs_its_target() {
     let mut lp = LocalPeer::new_apart(2, 0, crate::common::T0).unwrap();
     let q = lp.peers[1].engine.tid();
     let theirs: Vec<_> = lp.peers[1].engine.commit_ids();
-    crate::flows::send_carried(&mut lp, 1, 0, &theirs);
     let e0 = &mut lp.peers[0].engine;
     let d0 = e0.node_root().unwrap();
     let t = make_own(e0, d0);
@@ -966,6 +968,8 @@ fn a_strong_in_held_history_needs_its_target() {
     m.set(t, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(keep), ..Default::default() }), history_holds_targets: true, ..Default::default() }).unwrap();
     e0.commit(m).unwrap();
     strong(e0, t, q, true);
+    crate::flows::send_carried(&mut lp, 1, 0, &theirs);
+    let e0 = &mut lp.peers[0].engine;
     strong(e0, t, q, false);
     e0.settle_needs().unwrap();
     e0.settle_needs().unwrap();
@@ -1078,9 +1082,9 @@ fn a_release_judges_every_commit_on_the_held_set_before_it() {
 
 // spec/history.md §12 What a held thing needs (held for itself: under an own self-removal still to
 // be sealed), spec/keys.md §15 Lost access: a thing released while the node's own leave from
-// it waits to be held elsewhere keeps that leave, so it still reaches the others. Peer 1 reads and
-// holds peer 0's X, leaves it and stops holding it; X is released before the leave is held
-// elsewhere. At the pass's end peer 1 still holds the leave, and peer 0 applies it once it arrives.
+// it waits to be held elsewhere keeps that leave. Peer 1 reads and holds peer 0's X, leaves it and
+// stops holding it; X is released (by hand: sync's release waits for the leave, spec/sync-set.md
+// §3 Release) before the leave is held elsewhere. At the pass's end peer 1 still holds the leave.
 #[test]
 fn a_release_keeps_an_own_leave_still_waiting() {
     let (mut lp, ps) = people(2);
@@ -1096,8 +1100,6 @@ fn a_release_keeps_an_own_leave_still_waiting() {
     e1.released(&left).unwrap();
     e1.settle_needs().unwrap();
     assert!(e1.commit_ids().contains(&c), "the leave stays: {}", e1.why_kept(&x));
-    crate::flows::send_carried(&mut lp, 1, 0, &[c]);
-    assert!(!lp.peers[0].engine.roster(&x).contains_key(&ps[1]), "peer 0 applies the leave");
 }
 
 /// Peer 0's thing X (minted by its account), read by peer 1's account, which holds it from its

@@ -104,10 +104,75 @@ impl Discarded {
     }
 }
 
-/// The units node `e` syncs for their bodies (`Engine::sync_set`): its stubs serve it role
-/// entries alone (spec/sync-set.md §2 Stubs), which `Engine::sent_parts` sends as certificates.
-pub fn synced_by(e: &mut Engine) -> Result<BTreeSet<crate::sync::Unit>> {
-    Ok(e.sync_set()?.ids.iter().filter(|(_, h)| **h != crate::sync::Holding::Stub).map(|(u, _)| *u).collect())
+/// The units a node syncs, each with how it holds it (`Engine::sync_set`): what sources send it
+/// (`Engine::sent_parts`, `Engine::sent_records`).
+pub type Synced = BTreeMap<crate::sync::Unit, crate::sync::Holding>;
+
+/// `Synced` as a memo key.
+type SyncedKey = Vec<(crate::sync::Unit, crate::sync::Holding)>;
+
+/// The units node `e` syncs (`Synced`).
+pub fn synced_by(e: &mut Engine) -> Result<Synced> {
+    Ok(e.sync_set()?.ids.clone())
+}
+
+/// Node `to` is shown `from`'s node thing's public key record (`Engine::public_key_record`), as a
+/// user shows a node it will grant (spec/permissions.md §2 Granting to a thing): its records,
+/// then its copies. The harness's route for a node's keys before it holds a role on a thing the
+/// other reads.
+pub fn show_keys(from: &mut Engine, to: &mut Peer) -> Result<()> {
+    let t = from.tid();
+    show_thing(from, &t, to)
+}
+
+/// `show_keys` for thing `t`: `to` is shown `t`'s public key record as `from` holds it.
+pub fn show_thing(from: &mut Engine, t: &Tid, to: &mut Peer) -> Result<()> {
+    let certs = from.public_key_record(t)?;
+    let records: Vec<osis_base::CreationRecord> = certs.records.iter().filter_map(|x| from.core.created(x).cloned()).collect();
+    let mut pks = Vec::new();
+    for (id, parts) in &certs.commits {
+        pks.extend(from.package_of_parts(id, parts)?);
+    }
+    to.engine.learn_records(records)?;
+    for pk in pks {
+        to.receive(&pk.bytes, pk.blobs)?;
+    }
+    Ok(())
+}
+
+/// `from` answers what `to` wants (`Engine::wants`): each wanted thing whose thing unit `from`
+/// syncs, read or as a stub, is found there with `from`'s record chain to its first sharing point
+/// (spec/sync-opens.md §4 Wanted; the harness plays no opens); a thing found and wanted no more is
+/// found no more.
+pub fn answer_wants(from: &mut Engine, to: &mut Engine) -> Result<()> {
+    let wanted: Vec<Tid> = to.wanted_all().into_iter().filter(|t| to.wants(t)).collect();
+    let found: Vec<Tid> = to.core.found.by.keys().copied().collect();
+    for t in found {
+        if !to.wants(&t) {
+            to.set_found(t, None);
+        }
+    }
+    for t in wanted {
+        let holds = from.sync_set()?.ids.get(&crate::sync::Unit::thing(t)).is_some_and(|h| *h != crate::sync::Holding::Unread);
+        if holds && to.core.found.by.get(&t).is_none() {
+            to.set_found(t, Some(from.chain_to_point(&t)));
+        }
+    }
+    Ok(())
+}
+
+/// Adds the units `more` to `seen`, a unit held as a stub in one and not in the other held so
+/// (it sends more); whether `seen` grew.
+pub fn join(seen: &mut Synced, more: &Synced) -> bool {
+    let mut grew = false;
+    for (u, h) in more {
+        let was = seen.get(u).copied();
+        if was.is_none() || (was == Some(crate::sync::Holding::Stub) && *h != crate::sync::Holding::Stub) {
+            seen.insert(*u, *h);
+            grew = true;
+        }
+    }
+    grew
 }
 
 /// Whether `b` carries a part applied commit `id` misses.
@@ -314,7 +379,12 @@ impl Peer {
     pub fn fetch_discarded(&mut self) -> Result<()> {
         self.engine.take_pulled_anew();
         for d in std::mem::take(&mut self.discarded) {
-            self.receive(&d.bytes, d.blobs)?;
+            // a copy refused (bad input, parked) is refused again, as node-sync's fetch takes it
+            if let Err(e) = self.receive(&d.bytes, d.blobs)
+                && osis_base::Classified::class(&e) == osis_base::ErrorClass::Local
+            {
+                return Err(e);
+            }
         }
         Ok(())
     }
@@ -361,41 +431,57 @@ impl Engine {
         Ok(Some((Package { id: *id, bytes, blobs }, record)))
     }
 
-    /// The parts of held commit `id` the bodies under the units `synced` hold.
-    pub fn carried_under(&mut self, id: &CommitId, synced: &BTreeSet<crate::sync::Unit>) -> Result<Option<BTreeSet<usize>>> {
+    /// The parts of held commit `id` this node sends a node syncing `synced` (`LocalPeer::
+    /// packages_under`): those its bodies under those units hold (`sync_bodies`: closure bodies
+    /// and certificate copies, a header-only copy holding none), under a unit held as a stub only
+    /// its role entries and its walk's copies (spec/sync-set.md §2 Stubs); `None` with none.
+    pub fn sent_parts(&mut self, id: &CommitId, synced: &Synced) -> Result<Option<BTreeSet<usize>>> {
         let bodies = self.sync_bodies(id)?;
+        let role = self.header(id).is_some_and(|h| h.kind.is_role()) || self.core.ix.commits.get(id).is_some_and(|m| m.view.purges);
         let mut parts: Option<BTreeSet<usize>> = None;
-        for (_, b) in bodies.iter().filter(|((s, _), _)| synced.contains(s)) {
-            parts.get_or_insert_default().extend(b.parts.iter().copied());
+        for ((s, on), b) in bodies.iter() {
+            let Some(held) = synced.get(s) else { continue };
+            if *held != crate::sync::Holding::Stub {
+                parts.get_or_insert_default().extend(b.parts.iter().copied());
+                continue;
+            }
+            match on {
+                Some(copy) if copy.walk => parts.get_or_insert_default().extend(b.parts.iter().copied()),
+                Some(_) => {}
+                // a role entry, or the role parts and creation records of another: what a stub
+                // holder counts (`read_facts_now`)
+                None => {
+                    let h = self.header(id);
+                    let counts = |ai: &usize| role || h.as_ref().and_then(|h| h.aspects.get(*ai)).is_some_and(|a| osis_schema::core_types::under_roles(a.ak.as_str()) || a.ak.as_str() == osis_schema::core_types::CREATED.as_str());
+                    let p: BTreeSet<usize> = b.parts.iter().copied().filter(counts).collect();
+                    if !p.is_empty() {
+                        parts.get_or_insert_default().extend(p);
+                    }
+                }
+            }
         }
         Ok(parts)
+    }
+
+    /// The raw creation records this node sends a node syncing `synced`, as record blobs
+    /// (`certificate_records`; under a unit held as a stub, those its thing's walk reads).
+    pub fn sent_records(&mut self, synced: &Synced) -> Result<Vec<osis_base::CreationRecord>> {
+        let mut tids = BTreeSet::new();
+        for (s, held) in synced {
+            let carried = self.certificate_records(s)?;
+            if *held == crate::sync::Holding::Stub {
+                let walk = self.core.certified.walk.get(s).cloned();
+                tids.extend(carried.iter().filter(|x| walk.as_ref().is_some_and(|w| w.records.contains(x))));
+            } else {
+                tids.extend(carried.iter().copied());
+            }
+        }
+        Ok(tids.iter().filter_map(|x| self.core.created(x).cloned()).collect())
     }
 
     /// Held commit `id` holding its parts `parts` alone (`package`; a header alone for none).
     pub fn package_of_parts(&mut self, id: &CommitId, parts: &BTreeSet<usize>) -> Result<Option<Package>> {
         Ok(self.package_with_record(id)?.map(|(pk, b)| holding(&pk, &b, parts)))
-    }
-
-    /// The parts of held commit `id` this node sends a node syncing `synced` (`LocalPeer::
-    /// packages_under`): those the units carry (`carried_under`) and its certificate parts
-    /// (`certificate_parts`); `None` with neither.
-    pub fn sent_parts(&mut self, id: &CommitId, synced: &BTreeSet<crate::sync::Unit>) -> Result<Option<BTreeSet<usize>>> {
-        let certs = self.certificate_parts(id);
-        Ok(match self.carried_under(id, synced)? {
-            Some(mut a) => {
-                a.extend(certs);
-                Some(a)
-            }
-            None if !certs.is_empty() => Some(certs),
-            None => None,
-        })
-    }
-
-    /// The certificate parts of held commit `id` (spec/history.md §12 What a held thing needs:
-    /// every part but content, `retention::forget::content`).
-    pub fn certificate_parts(&self, id: &CommitId) -> BTreeSet<usize> {
-        let Some(m) = self.core.ix.commits.get(id) else { return BTreeSet::new() };
-        m.view.aspects.iter().enumerate().filter(|(ai, a)| m.holds(*ai) && !crate::retention::forget::content(&a.ak)).map(|(ai, _)| ai).collect()
     }
 
     /// The blobs of a held commit's linked header lists that this node holds.
@@ -510,9 +596,9 @@ struct SyncMemo {
     whole: Kept<(), Arc<Vec<Arc<Whole>>>>,
     /// Per (units synced, commit) of a sender: its whole package holding the parts sent
     /// (`trim`), so a commit is trimmed once per change, not once per receiver.
-    trimmed: Kept<(Vec<crate::sync::Unit>, CommitId), Option<Arc<Sent>>>,
+    trimmed: Kept<(SyncedKey, CommitId), Option<Arc<Sent>>>,
     /// Per units synced of a sender: its packages under them (`sent_of`).
-    sent: Kept<Vec<crate::sync::Unit>, Hashed>,
+    sent: Kept<SyncedKey, Hashed>,
     /// (receiver, package hash): delivered and came back a duplicate.
     duplicate: HashSet<(usize, u64)>,
     /// Per package hash at a receiver: whether delivering it would bring nothing there
@@ -592,8 +678,8 @@ fn package_whole(e: &mut Engine, c: &CommitId) -> Result<Option<Arc<Whole>>> {
 
 /// `e`'s packages under `synced`, hashed: each whole package (`whole_of`) holding the parts
 /// sent (`Engine::sent_parts`, `trim`).
-fn sent_of(e: &mut Engine, m: &SyncMemo, synced: &BTreeSet<crate::sync::Unit>) -> Result<Hashed> {
-    let ids: Vec<crate::sync::Unit> = synced.iter().copied().collect();
+fn sent_of(e: &mut Engine, m: &SyncMemo, synced: &Synced) -> Result<Hashed> {
+    let ids: SyncedKey = synced.iter().map(|(u, h)| (*u, *h)).collect();
     e.memo(&m.sent, &ids, |e| {
         let mut out = Vec::new();
         for w in whole_of(e, m)?.iter() {
@@ -606,7 +692,7 @@ fn sent_of(e: &mut Engine, m: &SyncMemo, synced: &BTreeSet<crate::sync::Unit>) -
 
 /// Commit `c`'s whole package holding the parts `e` sends under `synced`; `None` where it sends
 /// none.
-fn trim(e: &mut Engine, m: &SyncMemo, c: &CommitId, synced: &BTreeSet<crate::sync::Unit>) -> Result<Option<Arc<Sent>>> {
+fn trim(e: &mut Engine, m: &SyncMemo, c: &CommitId, synced: &Synced) -> Result<Option<Arc<Sent>>> {
     let Some(w) = e.memo(&m.packaged, c, |e| package_whole(e, c))? else { return Ok(None) };
     let ((pk, n, on), b) = &*w;
     let Some(parts) = e.sent_parts(c, synced)? else { return Ok(None) };
@@ -695,11 +781,14 @@ impl LocalPeer {
             accs.push(make_account(&mut p.engine)?);
         }
         let ps: Vec<osis_base::Tid> = accs.iter().map(|a| a.thing).collect();
-        // each keeps the others' accounts (`Peer::know`), as a contact's link shows them: it
-        // follows each as a stub
+        // each keeps the others' accounts (`Peer::know`) and is shown their keys, as a contact's
+        // link shows them
         for j in 0..n {
             let others: Vec<osis_base::Tid> = ps.iter().copied().filter(|t| *t != ps[j]).collect();
             lp.peers[j].know(&others)?;
+            for t in &others {
+                lp.show(t, j)?;
+            }
         }
         lp.sync_all()?;
         let read = osis_schema::core_types::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
@@ -744,8 +833,12 @@ impl LocalPeer {
         let accounts: Vec<Option<osis_base::Tid>> = self.peers.iter_mut().map(|p| p.engine.settings_thing()).collect::<Result<_>>()?;
         let others: Vec<osis_base::Tid> = accounts.iter().take(n).flatten().copied().collect();
         self.peers[n].know(&others)?;
+        for t in &others {
+            self.show(t, n)?;
+        }
         for i in 0..n {
             self.peers[i].know(&[acc.thing])?;
+            self.show(&acc.thing, i)?;
         }
         self.sync_all()?;
         Ok((n, acc))
@@ -781,6 +874,26 @@ impl LocalPeer {
             wrote |= p.know(&all)?;
         }
         Ok(self.tell_grants()? || wrote)
+    }
+
+    /// Peer `to` is shown peer `from`'s node thing's public key record (`show_keys`).
+    pub fn show_keys(&mut self, from: usize, to: usize) -> Result<()> {
+        let (lo, hi) = (from.min(to), from.max(to));
+        let (x, y) = self.peers.split_at_mut(hi);
+        let (Some(a), Some(b)) = (x.get_mut(lo), y.first_mut()) else { return Ok(()) };
+        let (f, p) = if from < to { (a, b) } else { (b, a) };
+        show_keys(&mut f.engine, p)
+    }
+
+    /// Peer `to` is shown thing `t`'s public key record (`show_thing`) by the first other peer
+    /// holding `t`.
+    pub fn show(&mut self, t: &Tid, to: usize) -> Result<()> {
+        let Some(from) = (0..self.peers.len()).find(|j| *j != to && self.peers.get(*j).is_some_and(|p| p.engine.closure_holds(t))) else { return Ok(()) };
+        let (lo, hi) = (from.min(to), from.max(to));
+        let (x, y) = self.peers.split_at_mut(hi);
+        let (Some(a), Some(b)) = (x.get_mut(lo), y.first_mut()) else { return Ok(()) };
+        let (f, p) = if from < to { (a, b) } else { (b, a) };
+        show_thing(&mut f.engine, t, p)
     }
 
     /// Node `p` is told of `t` by peer `by` (a grantee handed `by`'s locator of `t`): it follows
@@ -915,6 +1028,7 @@ impl LocalPeer {
         let mut p = Peer::new(seed, self.peers[admin].engine.now()).unwrap_or_else(|e| panic!("fresh node: {e}"));
         let acc = make_account(&mut p.engine).unwrap_or_else(|e| panic!("account: {e}"));
         self.take_from(&mut p, admin).unwrap_or_else(|e| panic!("deliver: {e}"));
+        show_thing(&mut p.engine, &acc.thing, &mut self.peers[admin]).unwrap_or_else(|e| panic!("show: {e}"));
         let mut m = Mutation::new();
         m.op(acc.thing, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(t)) }).unwrap_or_else(|e| panic!("hold {t:?}: {e}"));
         p.commit(m).unwrap_or_else(|e| panic!("hold {t:?}: {e}"));
@@ -940,9 +1054,13 @@ impl LocalPeer {
         Ok(())
     }
 
-    /// Delivers to peer `to` what `f`, a node apart, sends it in a sync: each of `f`'s commits
-    /// holding the parts `f` sends a node syncing what `to` syncs (`Engine::sent_parts`).
+    /// Peer `to` is shown `f`'s keys (`show_keys`: `f`, a node apart, meets it), then takes what
+    /// `f` sends it in a sync: each of `f`'s commits holding the parts `f` sends a node syncing
+    /// what `to` syncs (`Engine::sent_parts`).
     pub fn take_from(&mut self, f: &mut Peer, to: usize) -> Result<()> {
+        if let Some(p) = self.peers.get_mut(to) {
+            show_keys(&mut f.engine, p)?;
+        }
         let synced = self.synced(to)?;
         for id in f.engine.commit_ids() {
             let Some(parts) = f.engine.sent_parts(&id, &synced)? else { continue };
@@ -1019,7 +1137,7 @@ impl LocalPeer {
     /// `packages_under` them.
     pub fn packages_of(&mut self, from: usize, t: &Tid) -> Result<Vec<Package>> {
         let Some(p) = self.peers.get_mut(from) else { return Ok(Vec::new()) };
-        let synced = p.engine.carrying(t)?;
+        let synced: Synced = p.engine.carrying(t)?.into_iter().map(|u| (u, crate::sync::Holding::Read)).collect();
         self.packages_under(from, &synced)
     }
 
@@ -1031,7 +1149,8 @@ impl LocalPeer {
 
     /// What `from` sends peer `to` once `to` syncs what a sync from `from` brings it to sync (its
     /// sync set after `sync`, on a copy of the world: a grant or rotation it takes moves its sync
-    /// IDs): `packages_under` those, for a test handing them over in its own order.
+    /// IDs): `packages_under` those, for a test handing them over in its own order (record
+    /// blobs: `send_records`).
     pub fn packages_to(&mut self, from: usize, to: usize) -> Result<Vec<Package>> {
         let mut c = self.copy()?;
         c.sync(from, to)?;
@@ -1040,18 +1159,23 @@ impl LocalPeer {
     }
 
     /// `packages_to` for `to`, a node apart from this net, told of `from`'s grants first
-    /// (`tell_apart`): what `from` sends it once it syncs what those packages bring it to sync (found on a copy of it, handed them again while its
-    /// sync set grows).
+    /// (`tell_apart`): what `from` sends it once it syncs what those packages bring it to sync
+    /// (found on a copy of it, handed them again while its sync set grows). `to` has its wants
+    /// answered and takes the record blobs `from` sends under those units (`serve_apart`).
     pub fn packages_to_peer(&mut self, from: usize, to: &mut Peer) -> Result<Vec<Package>> {
         self.tell_apart(from, to)?;
         let mut c = to.copy()?;
-        let mut seen = BTreeSet::new();
+        let mut seen = Synced::new();
         loop {
+            self.serve_apart(from, &mut c)?;
             let synced = synced_by(&mut c.engine)?;
-            if !seen.is_empty() && synced.is_subset(&seen) {
+            if !join(&mut seen, &synced) && !seen.is_empty() {
+                self.serve_apart(from, to)?;
+                if let Some(e) = self.peers.get_mut(from).map(|p| &mut p.engine) {
+                    to.engine.learn_records(e.sent_records(&seen)?)?;
+                }
                 return self.packages_under(from, &seen);
             }
-            seen.extend(synced);
             for p in self.packages_under(from, &seen)?.iter() {
                 let _ = c.receive(&p.bytes, p.blobs.clone());
             }
@@ -1071,23 +1195,23 @@ impl LocalPeer {
         Ok(out)
     }
 
-    /// The units peer `i` syncs for their bodies (`synced_by`).
-    pub fn synced(&mut self, i: usize) -> Result<BTreeSet<crate::sync::Unit>> {
+    /// The units peer `i` syncs (`synced_by`), its wants answered by every other peer first
+    /// (`answer_wants`): what peers send it.
+    pub fn synced(&mut self, i: usize) -> Result<Synced> {
+        for j in (0..self.peers.len()).filter(|j| *j != i) {
+            self.answer_wants(j, i)?;
+        }
         match self.peers.get_mut(i) {
             Some(p) => synced_by(&mut p.engine),
-            None => Ok(BTreeSet::new()),
+            None => Ok(Synced::new()),
         }
     }
 
     /// What `from` sends a node syncing the units `synced`, in `packages` order: each held
-    /// commit holding the parts those units carry as `from` sees them (`Engine::carried_under`,
-    /// the rule node-sync's bodies follow, spec/sync-judgement.md §1-§3) and its certificate
-    /// parts (`Engine::certificate_parts`); a commit with neither is not sent. So a node is never
-    /// given content of a thing no unit it syncs carries, which would wait there
-    /// (spec/commits.md §4 Outside the node closure). Certificates go to every node: they stand
-    /// for the routes the harness does not play (links, pairing), and a node keeps of them only what it needs
-    /// (spec/history.md §12 What a held thing needs).
-    pub fn packages_under(&mut self, from: usize, synced: &BTreeSet<crate::sync::Unit>) -> Result<Vec<Package>> {
+    /// commit holding the parts its bodies there hold as `from` sees them (`Engine::sent_parts`,
+    /// the rule node-sync's bodies and certificates follow, spec/sync-judgement.md §1-§2); a commit
+    /// with none is not sent. Record blobs go apart (`send_records`).
+    pub fn packages_under(&mut self, from: usize, synced: &Synced) -> Result<Vec<Package>> {
         let out: Vec<Package> = self.packages_hashed(from, synced)?.iter().map(|s| s.0.clone()).collect();
         self.memo.handed.extend(out.iter().map(|pk| (None, shape(pk))));
         Ok(out)
@@ -1096,7 +1220,7 @@ impl LocalPeer {
     /// `pk`, a commit peer `from` holds, holding only the parts it sends a node syncing `synced`
     /// (`Engine::sent_parts`; a header alone where it sends none): a package made earlier, trimmed
     /// as `from` sees it now. As it was where `from` holds no such commit.
-    pub fn trimmed(&mut self, from: usize, pk: &Package, synced: &BTreeSet<crate::sync::Unit>) -> Result<Package> {
+    pub fn trimmed(&mut self, from: usize, pk: &Package, synced: &Synced) -> Result<Package> {
         let Some(p) = self.peers.get_mut(from) else { return Ok(pk.clone()) };
         if p.engine.header(&pk.id).is_none() {
             return Ok(pk.clone());
@@ -1174,6 +1298,7 @@ impl LocalPeer {
     /// (`carried`): a delivery no sync makes is `deliver_any`'s.
     #[track_caller]
     pub fn deliver(&mut self, to: usize, pk: &Package) -> Result<Ingested> {
+        self.tell_unless_held(to)?;
         #[allow(clippy::panic)] // a test harness: a delivery no sync makes fails the test
         if cfg!(debug_assertions) && let Some(why) = osis_base::costs::paused(|| self.carried(to, pk))? {
             panic!("deliver: no peer sends {:?} as given to peer {to} (a sync trims it: `package_carried`; on purpose: `deliver_any`): {why}", pk.id);
@@ -1217,6 +1342,43 @@ impl LocalPeer {
         }
     }
 
+    /// `from` answers what `to` wants (`answer_wants`).
+    fn answer_wants(&mut self, from: usize, to: usize) -> Result<()> {
+        let (lo, hi) = (from.min(to), from.max(to));
+        let (x, y) = self.peers.split_at_mut(hi);
+        let (Some(a), Some(b)) = (x.get_mut(lo), y.first_mut()) else { return Ok(()) };
+        let (f, p) = if from < to { (a, b) } else { (b, a) };
+        answer_wants(&mut f.engine, &mut p.engine)
+    }
+
+    /// `to` takes the record blobs `from` logs under the units `synced` (`Engine::sent_records`);
+    /// whether a record was new there.
+    pub fn send_records(&mut self, from: usize, to: usize, synced: &Synced) -> Result<bool> {
+        let Some(e) = self.peers.get_mut(from).map(|p| &mut p.engine) else { return Ok(false) };
+        let records = e.sent_records(synced)?;
+        let Some(p) = self.peers.get_mut(to) else { return Ok(false) };
+        if records.is_empty() {
+            return Ok(false);
+        }
+        let n = p.engine.learn_records(records)?;
+        p.wake()?;
+        Ok(n > 0)
+    }
+
+    /// `p`, a node apart, has its wants answered by `from` (`answer_wants`), then takes the
+    /// record blobs `from` logs under the units it syncs (`send_records`).
+    pub fn serve_apart(&mut self, from: usize, p: &mut Peer) -> Result<()> {
+        let Some(e) = self.peers.get_mut(from).map(|p| &mut p.engine) else { return Ok(()) };
+        answer_wants(e, &mut p.engine)?;
+        let synced = synced_by(&mut p.engine)?;
+        let records = e.sent_records(&synced)?;
+        if !records.is_empty() {
+            p.engine.learn_records(records)?;
+            p.wake()?;
+        }
+        Ok(())
+    }
+
     /// Peer `to` fetches what it counts missing, as node-sync asks each source reading a unit
     /// carrying it (spec/sync-judgement.md §4 Asked by ID; a source's row showing the entry
     /// brings an unanswered one): each held commit with a part missing, from every other peer
@@ -1224,6 +1386,10 @@ impl LocalPeer {
     /// moves what counts missing: what a test calls where a node's next round would ask (after
     /// a delivery, a side chosen, an entry let go). `sync` brings the same from its sender.
     pub fn fetch(&mut self, to: usize) -> Result<()> {
+        let synced = self.synced(to)?;
+        for from in (0..self.peers.len()).filter(|j| *j != to) {
+            self.send_records(from, to, &synced)?;
+        }
         let Some(p) = self.peers.get_mut(to) else { return Ok(()) };
         let mut want = p.engine.parts_counting_missing();
         let mut guard = osis_base::loop_guard::LoopGuard::new("LocalPeer::fetch (what counts missing)");
@@ -1320,28 +1486,33 @@ impl LocalPeer {
     }
 
     /// `packages_under(from, synced)`, hashed (`sent_of`).
-    fn packages_hashed(&mut self, from: usize, synced: &BTreeSet<crate::sync::Unit>) -> Result<Hashed> {
+    fn packages_hashed(&mut self, from: usize, synced: &Synced) -> Result<Hashed> {
         let Some(p) = self.peers.get_mut(from) else { return Ok(Arc::default()) };
         sent_of(&mut p.engine, &self.memo, synced)
     }
 
-    /// `sync`; whether any delivery was more than a duplicate. `from` sends what the units
+    /// `sync`; whether any delivery was more than a duplicate. `to` is shown `from`'s keys where
+    /// it holds no record of `from`'s node (`show_keys`), and `from` sends what the units
     /// `to` syncs carry (`packages_for`), again under those `to` came to sync meanwhile (a grant
     /// bringing a thing in: its units join in the pass). A package `to` dropped at an earlier
     /// pass end goes only once which of its things `to` needs moved since.
     fn sync_changed(&mut self, from: usize, to: usize) -> Result<bool> {
         self.tell_unless_held(to)?;
+        // two peers syncing are shown each other's keys once (`show_keys`)
+        let node = self.peers.get(from).map(|p| p.engine.tid());
+        if node.is_some_and(|n| self.peers.get(to).is_some_and(|p| p.engine.core.created(&n).is_none())) {
+            self.show_keys(from, to)?;
+        }
         osis_base::testenv::checkpoint();
         let mut changed = false;
-        let mut seen = BTreeSet::new();
-        // each round after the first runs once `to` syncs a unit not synced before: at most
-        // one per unit it comes to sync
+        let mut seen = Synced::new();
+        // each round after the first runs once `to` syncs a unit not synced before (or no more
+        // as a stub alone): at most two per unit it comes to sync
         loop {
             let synced = self.synced(to)?;
-            if changed && synced.is_subset(&seen) {
+            if !join(&mut seen, &synced) && changed {
                 return Ok(changed);
             }
-            seen.extend(synced.iter().copied());
             if !self.sync_under(from, to, &synced)? {
                 return Ok(changed);
             }
@@ -1352,8 +1523,8 @@ impl LocalPeer {
     /// One round of `sync_changed`, to a node syncing `synced`. A package `to` dropped at an
     /// earlier pass end goes only once which of its things `to` needs moved since, checked again
     /// after the rest (what arrived may need it: a thing whose record awaits its parent's).
-    fn sync_under(&mut self, from: usize, to: usize, synced: &BTreeSet<crate::sync::Unit>) -> Result<bool> {
-        let mut changed = false;
+    fn sync_under(&mut self, from: usize, to: usize, synced: &Synced) -> Result<bool> {
+        let mut changed = self.send_records(from, to, synced)?;
         let pks = self.packages_hashed(from, synced)?;
         let dropped: Vec<&Sent> = pks.iter().map(|pk| &**pk).filter(|pk| self.memo.dropped.contains_key(&(to, pk.1))).collect();
         let still = self.still_dropped(to, &dropped)?;

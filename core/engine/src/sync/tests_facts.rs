@@ -16,13 +16,6 @@ fn ak(s: &str) -> Ak {
     Ak::new(s).unwrap()
 }
 
-fn send(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
-    for id in ids {
-        let pk = lp.peers[from].engine.package(id).unwrap().unwrap();
-        lp.deliver(to, &pk).unwrap();
-    }
-}
-
 /// Peer `i` notes blob `b` of `c` holding `parts` as opened (a shared blob unless `copy`).
 fn opened(lp: &mut LocalPeer, i: usize, b: u8, c: &CommitId, parts: &[usize], copy: bool) -> BlobId {
     let (id, c, ps) = (BlobId([b; 32]), *c, parts.iter().copied().collect::<PartSet>());
@@ -109,14 +102,15 @@ fn a_header_alone_holds_a_header_only_body_of_either_kind() {
     }
 }
 
-/// Peer 0 writes `n` aspects on a new thing minted with admin `d` in one commit (sent to peer 1 but for
-/// the commit itself): enough that its aspect list goes by link (spec/wire.md §4).
+/// Peer 0 writes `n` aspects on a new thing D holds, minted with admin `d`, in one commit (synced to
+/// peer 1 but for the commit itself): enough that its aspect list goes by link (spec/wire.md §4).
 fn wide_commit(lp: &mut LocalPeer, d: Tid, n: usize) -> (Tid, CommitId) {
     let e = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
     let t = e.new_thing(&mut m, d);
-    let made = e.commit(m).unwrap().unwrap();
-    send(lp, 0, 1, &[made]);
+    m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+    e.commit(m).unwrap().unwrap();
+    lp.sync(0, 1).unwrap();
     let mut m = Mutation::new();
     for i in 0..n {
         m.set(t, &ak(&format!("x:a{i}.0")), &Value::Int(1)).unwrap();
@@ -255,9 +249,6 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate() {
     let other = lp.peers[1].engine.tid();
     let e = &mut lp.peers[0].engine;
     e.set_kept_at_readers(d, true);
-    let mut m = Mutation::new();
-    m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
-    e.commit(m).unwrap();
     let done = e.grant(&t, &other, &ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
     let c = *done.commits.iter().find(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "roles.0")).expect("the grant");
     let s = crate::sync::Unit::kept(d);

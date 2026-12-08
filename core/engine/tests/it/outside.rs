@@ -182,8 +182,11 @@ fn a_grant_making_a_strong_valid_wakes_what_waits_on_its_target() {
     strong_m(&mut m, x, w);
     let s = lp.peers[2].engine.commit(m).unwrap().unwrap();
     wc.sort();
-    for c in &wc {
-        give(&mut lp, c);
+    // twice: W's content goes once peer 1, told of its grant, reads W's unit
+    for _ in 0..2 {
+        for c in &wc {
+            give(&mut lp, c);
+        }
     }
     let pk = lp.peers[2].engine.package(&s).unwrap().unwrap();
     lp.deliver(1, &pk).unwrap();

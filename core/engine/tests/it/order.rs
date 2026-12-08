@@ -1634,7 +1634,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     // read only for a while is sent too; the probe as it took the
     // setup's packs the first time kept for a written history
     let setup = written.then(|| format!("{seed}/{addenda}/{}/{tops:?}/{:?}/{:?}", now.0, access.iter().map(|(t, pk)| (*t, pk.id)).collect::<Vec<_>>(), packs[..base].iter().map(|pk| pk.id).collect::<Vec<_>>()));
-    let synced: BTreeSet<osis_engine::sync::Unit> = {
+    let synced: osis_engine::local_peer::Synced = {
         let mut build = || {
             let mut probe = under_test(reader.copy().unwrap(), now);
             for pk in &packs[..base] {
@@ -1646,10 +1646,10 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             None => build(),
             Some(key) => kept(&format!("order::probe/{key}"), build),
         };
-        let mut ever: BTreeSet<osis_engine::sync::Unit> = osis_engine::local_peer::synced_by(&mut probe.engine).unwrap();
+        let mut ever = osis_engine::local_peer::synced_by(&mut probe.engine).unwrap();
         for pk in packs[base..].iter().chain(&packs) {
             let _ = probe.receive(&pk.bytes, pk.blobs.clone());
-            ever.extend(osis_engine::local_peer::synced_by(&mut probe.engine).unwrap());
+            osis_engine::local_peer::join(&mut ever, &osis_engine::local_peer::synced_by(&mut probe.engine).unwrap());
         }
         ever
     };

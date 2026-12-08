@@ -752,11 +752,10 @@ fn a_removed_partys_grant_the_removal_does_not_list_falls_where_it_was_held() {
 // admin `t` (the strong to Y on `t`'s `holds.0` and Y's record in one commit) and writes Y's content.
 // Peer 3, given `b`'s removal first, sides with `b`: `a`'s writes are invalid, the pass ends and Y,
 // out of the node closure, is released. Taking `a`'s side then makes the minting's part on `t`
-// valid again: the node keeps that commit known through the release and fetches it again, and,
-// Y's record arriving again, pulls anew what it forgot of Y, so it reads Y as a node that always
-// stood on `a`'s side. Fails where a release forgets whole a commit whose other part was dropped
-// while invalid (nothing left to fetch), or where a record arriving again counts as new (a strong
-// reaching a thing whose record its transaction brought pulls nothing anew).
+// valid again: the node keeps that commit known through the release and fetches it again; Y,
+// back in the node closure, is found again, its record follows under its unit and the unit joins,
+// so it reads Y as a node that always stood on `a`'s side. Fails where a release forgets whole a
+// commit whose other part was dropped while invalid (nothing left to fetch).
 #[test]
 fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side_taken() {
     use crate::common::{ak, s, REG};
@@ -788,7 +787,9 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
     let missing: Vec<CommitId> = p.engine.commit_parts_missing().into_iter().filter(|(_, m)| !m.is_empty()).map(|(c, _)| c).collect();
     assert!(missing.contains(&ys[0]), "the minting is fetched again: {missing:?}");
     send_carried(&mut f.lp, 0, 3, &missing);
-    assert!(!f.lp.peers[3].pulled_anew.is_empty(), "Y's record arriving again pulls Y anew");
+    // the minting's part on `t` brings Y back into the node closure; found again, its record
+    // follows, and its unit joins the sync set (pulled from the start)
+    assert!(f.lp.synced(3).unwrap().get(&osis_engine::sync::Unit::thing(y)) == Some(&osis_engine::sync::Holding::Read), "Y's record arriving again brings Y's unit back");
     send_carried(&mut f.lp, 0, 3, &ys);
     pass_end(&mut f.lp.peers[3].engine);
     assert_eq!(f.lp.peers[3].engine.get(&y, &ak("t:reg.0")).unwrap(), Some(s("y")));
@@ -799,10 +800,8 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
 // record valid on either side) with `t`'s strong to it, then writes W's content apart (D). Peer 3,
 // on `b`'s side, holds the minting with its part on `t` dropped while invalid: W is outside its
 // node closure with its minting held, so at the pass end D counts as never received, and W,
-// needed by nothing, goes whole. Taking `a`'s side, `t`'s strong reaches W again: W is pulled
-// anew, so D comes back. Fails where W's going forgets the minting whole (it then arrives as a
-// commit held nothing of, W's record counted learned with the strong, and nothing pulls D again)
-// or where W's record in the minting's late part counts as learned.
+// needed by nothing, goes whole. Taking `a`'s side, `t`'s strong reaches W again: W, found
+// again, enters with its unit, so D comes back.
 #[test]
 fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     use crate::common::{ak, s, REG, TAGS};
@@ -851,17 +850,14 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     let dp = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
     p.engine.choose(dp.commit, dp.op, dp.holder, false).unwrap();
     // the sync exchange: what the node counts missing, the minting where it holds none of it
-    // (its signer logs it again), then all again where it pulls anew
-    p.pulled_anew.clear();
+    // (its signer logs it again), then all again: W found again, its unit joins
     let mut missing: Vec<CommitId> = p.engine.commit_parts_missing().into_iter().filter(|(_, m)| !m.is_empty()).map(|(c, _)| c).collect();
     if p.engine.header(&mc).is_none() {
         missing.push(mc);
     }
     send_carried(&mut f.lp, 0, 3, &missing);
-    if !f.lp.peers[3].pulled_anew.is_empty() {
-        send_carried(&mut f.lp, 0, 3, &[mc, d]);
-    }
     assert!(f.lp.peers[3].engine.closure_holds(&y), "W entered");
+    send_carried(&mut f.lp, 0, 3, &[mc, d]);
     pass_end(&mut f.lp.peers[3].engine);
     let e3 = &mut f.lp.peers[3].engine;
     assert_eq!(e3.get(&y, &ak("t:reg.0")).unwrap(), Some(s("y")), "the minting's content");
@@ -891,9 +887,11 @@ fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
     let (ds, _) = p.engine.disputes(usize::MAX);
     let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default").clone();
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
-    assert!(p.engine.commit_parts_missing().get(&ys[0]).is_some_and(|m| !m.is_empty()), "a's side: the minting's part on t is fetched again");
+    // the minting's part on t (its part on Y, under Y's unit, never came: Y was never wanted)
+    let on_t = p.engine.header(&ys[0]).unwrap().aspects.iter().position(|x| x.tid == f.t).unwrap();
+    assert!(p.engine.commit_parts_missing().get(&ys[0]).is_some_and(|m| m.contains(&on_t)), "a's side: the minting's part on t is fetched again");
     p.engine.choose(d.commit, d.op, d.holder, true).unwrap();
-    assert!(p.engine.commit_parts_missing().get(&ys[0]).is_none_or(|m| m.is_empty()), "b's side again: nothing to fetch");
+    assert!(p.engine.commit_parts_missing().get(&ys[0]).is_none_or(|m| !m.contains(&on_t)), "b's side again: nothing to fetch");
     for i in [2, 3] {
         let e = &mut f.lp.peers[i].engine;
         e.role_duties().unwrap();

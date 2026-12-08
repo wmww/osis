@@ -175,7 +175,7 @@ fn a_strong_in_a_chunked_element_of_held_history_holds_its_target() {
     assert!(held(&mut lp, 0) && lp.peers[0].engine.closure_holds(&x), "the writer's history holds X");
     let mut late = Vec::new();
     for c in lp.commit_ids(0).difference(&had) {
-        let mut pk = lp.peers[0].engine.package(c).unwrap().unwrap();
+        let Some(mut pk) = lp.package_carried(0, 1, c).unwrap() else { continue };
         if *c == w {
             late = std::mem::take(&mut pk.blobs);
         }
@@ -185,6 +185,8 @@ fn a_strong_in_a_chunked_element_of_held_history_holds_its_target() {
     assert!(!held(&mut lp, 1) && !lp.peers[1].engine.closure_holds(&x), "the reader, the chunks not held");
     lp.peers[1].engine.put_blobs(late).unwrap();
     lp.peers[1].reexamine().unwrap();
+    // X, entering, is fetched
+    lp.fetch(1).unwrap();
     assert!(held(&mut lp, 1) && lp.peers[1].engine.closure_holds(&x), "the reader, its chunks held");
     let mut m = Mutation::new();
     m.set(s, &ct::RETENTION, &r2_setting(false)).unwrap();

@@ -92,7 +92,7 @@ fn world() -> (LocalPeer, Tid, Tid, Tid, Vec<Tid>) {
 }
 
 /// Delivers `ids` of peer `from` to `to` as a sync carries them (the parts of the units `to`
-/// syncs and the certificate parts).
+/// syncs, certificates among them).
 fn send(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
     for id in ids {
         let synced = lp.synced(to).unwrap();

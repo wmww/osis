@@ -770,7 +770,7 @@ fn forge_setup() -> Forge {
     // holds their records
     let mut synced = osis_engine::local_peer::synced_by(&mut node.engine).unwrap();
     for t in [x, y, z] {
-        synced.extend(lp.peers[0].engine.unit_head(&t).unwrap().map(|_| osis_engine::sync::Unit::thing(t)));
+        synced.extend(lp.peers[0].engine.unit_head(&t).unwrap().map(|_| (osis_engine::sync::Unit::thing(t), osis_engine::sync::Holding::Read)));
     }
     let setup = lp.packages_under(0, &synced).unwrap();
     Forge { lp, setup, x, y, z, node }
@@ -888,9 +888,8 @@ fn purge_whose_only_part_is_parked_applies() {
         let b = forge_with(&mut f, &[(x, "t:future.0", Made::Parked, None)], vec![osis_commit::PurgeItem::Author { tid: x, ak: ak("t:reg.0"), author: me }]);
         // a node holding x, granted read on it: it keeps what it is given of x
         let mut p = f.lp.fresh_reader(0, x, FRESH);
-        // what peer 0 sends it: what the units it syncs carry
-        let synced = osis_engine::local_peer::synced_by(&mut p.engine).unwrap();
-        let setup = f.lp.packages_under(0, &synced).unwrap();
+        // what peer 0 sends it: what the units it comes to sync carry
+        let setup = f.lp.packages_to_peer(0, &mut p).unwrap();
         for pk in setup.iter().chain([&w]) {
             p.engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap();
         }

@@ -426,6 +426,16 @@ impl Engine {
         self.read(|tx| current_keys_in(tx, &t))
     }
 
+    /// `t`'s public key record as a node's user shows it to another (spec/permissions.md §2
+    /// Granting to a thing; `public_key_record_into`, its records closed): a test harness's route.
+    pub(crate) fn public_key_record(&mut self, t: &Tid) -> Result<Certs> {
+        let ev = self.evidence_now()?;
+        let mut out = Certs::default();
+        self.public_key_record_into(&ev, t, &mut out);
+        self.close_records(&ev, &mut out);
+        Ok(out)
+    }
+
     /// `t`'s public key record (spec/sync-judgement.md §2 Public key record): its record and current key commits
     /// excerpted to keys, each a certificate copy with its evidence (a reader judges it) and the lowerings its keysets carry
     /// (spec/sync-judgement.md §2 Public key record), added to `out`.
