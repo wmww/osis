@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Role commits state real paths (notes/path-form.md, Role paths; spec/permissions.md §1.4 Path,
 //! §2): each role commit the engine writes states the path by which its
-//! signer reaches what it writes, and the engine judges each grant write as a walk afresh over the
+//! author reaches what it writes, and the engine judges each grant write as a walk afresh over the
 //! stated paths does (`walk_afresh`).
 
 use crate::common;
@@ -128,9 +128,9 @@ fn hop(e: &osis_engine::Engine, p: Tid, q: Tid, marked: bool, point: Point) -> O
 
 // spec/permissions.md §1.4 Path, §2.3 Self-removal and May-grant grant, spec/wire.md §4 field 2:
 // every role commit states a real path. Over the representative world, each role commit A holds
-// states one path, purge index 0, whose hops from its signer to each thing it writes (to the
+// states one path, purge index 0, whose hops from its author to each thing it writes (to the
 // holder, for a self-removal) are held grants or descents just before its key, giving what the
-// commit needs there: the signer's role on the thing (admin for an admin's grant write, its role
+// commit needs there: the author's role on the thing (admin for an admin's grant write, its role
 // for a rotation), admin up to the holder for a self-removal, the granted role as
 // may-grant on the last grant for a may-grant grant. Every kind the table names is met.
 #[test]

@@ -456,8 +456,8 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
     let story = |q: Id, held: &Set| -> ((bool, bool), (bool, bool)) {
         let c = &w.commits[q];
         let by = |r: Role| (r == Role::Admin, r >= Role::Write);
-        // a destruction is a closing part, ordered among grant-class parts by (`ts`, signer): at
-        // the `ts` of a write by a signer ordered before X (H's grant of X at 1, its removal at 6,
+        // a destruction is a closing part, ordered among grant-class parts by (`ts`, author): at
+        // the `ts` of a write by an author ordered before X (H's grant of X at 1, its removal at 6,
         // B's cut at 3) it comes after that write (spec/validity.md §1, spec/history.md §11 Destruction)
         let destroy = matches!(c.kind, Kind::Purge { names: Names::Destroy });
         let base = match (c.signer, c.path.as_slice()) {

@@ -234,7 +234,7 @@ fn an_addendum_answers_every_cut_its_removals_commit_makes() {
     assert_eq!(verdict(&w, &all(&w, &[]), zc), Some(Content::Valid(By::Vouched)));
 }
 
-// spec/validity.md §2.3: an addendum vouches for no commit of its own signer.
+// spec/validity.md §2.3: an addendum vouches for no commit of its own author.
 #[test]
 fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
     let (mut w, ..) = paired();
@@ -291,7 +291,7 @@ fn a_purge_holds_the_right_only_through_its_own_chain() {
     agree_all(&w, &[]);
 }
 
-// spec/history.md §2: a removed signer's backdated purge through the cut grant takes nothing;
+// spec/history.md §2: a removed author's backdated purge through the cut grant takes nothing;
 // listed by the removal it stands.
 #[test]
 fn a_removed_signers_backdated_purge_takes_nothing() {
@@ -752,7 +752,7 @@ fn a_commit_arriving_after_its_snapshot_is_carried_by_it() {
 
 // spec/validity.md §2.1 Position: a commit with no grant-class part is ordered at the start of
 // its `ts`, so X's key rotation stamped in the millisecond of H's removal is ordered before it and
-// cut by it, whatever the signers' tids; listed, it stands.
+// cut by it, whatever the authors' tids; listed, it stands.
 #[test]
 fn a_role_class_delta_in_its_removals_millisecond_is_ordered_before_it() {
     let w = [admins(&[KX, KB]), vec![commit(4, ms(6), KX, vec![role_class(KT, &[KA])]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[]))])]].concat();

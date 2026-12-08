@@ -111,7 +111,7 @@ pub(crate) fn set_pending(core: &mut Core, id: &CommitId, r: Option<(Reason, Opt
             false => core.ix.pend_keys.insert(*id, std::sync::Arc::new(wakes)),
         };
     }
-    // what it needs while it pends (`retention::needed`): its signers, as a held commit's, and the
+    // what it needs while it pends (`retention::needed`): its authors, as a held commit's, and the
     // thing whose record or chain it awaits; those of one leaving unapplied are judged again
     // where it leaves (`pending_left`)
     let awaits = match &r {
@@ -291,9 +291,9 @@ struct Refused {
     reading_cap: BTreeSet<CommitId>,
     /// Under a thing's role caps.
     caps: BTreeMap<Tid, BTreeMap<(Role, osis_keys::Cap), BTreeSet<CommitId>>>,
-    /// Each commit under a role cap: its signer and the caps.
+    /// Each commit under a role cap: its author and the caps.
     of: BTreeMap<CommitId, (Tid, BTreeSet<RoleCap>)>,
-    /// The commits under an author cap by signer, moved from the chainless authors' budget to its
+    /// The commits under an author cap by author, moved from the chainless authors' budget to its
     /// own as its chain comes (`rekey`).
     signed: BTreeMap<Tid, BTreeSet<CommitId>>,
 }
@@ -334,7 +334,7 @@ impl Refused {
         }
     }
 
-    /// Signer `t`'s commits under author caps moved to the budget its chain gives now (`chained`):
+    /// Author `t`'s commits under author caps moved to the budget its chain gives now (`chained`):
     /// the things whose caps they are under. O(those commits).
     fn rekey(&mut self, t: &Tid, chained: bool) -> BTreeSet<Tid> {
         let now = osis_keys::Cap::Author(chained.then_some(*t));
@@ -375,9 +375,9 @@ pub(crate) struct Waits {
     pub examined: u64,
     /// Commits whose boxes a reading-only cap refused (`box_refused`, `cap_refused`).
     refused: Refused,
-    /// Commits reading-only secrets came from, with their signers.
+    /// Commits reading-only secrets came from, with their authors.
     reading: BTreeMap<CommitId, Tid>,
-    /// `reading` by signer: a source author whose chain comes moves the author budgets.
+    /// `reading` by author: a source author whose chain comes moves the author budgets.
     reading_signed: BTreeMap<Tid, BTreeSet<CommitId>>,
     /// Things whose caps freed room the last `wake` read again: looked at again at the next, in
     /// case what it read took less than the room.
@@ -739,7 +739,7 @@ pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
 /// source applying, dropped or forgotten, an epoch checked, the thing's secrets lost) or as a
 /// source author's chain comes (`records`): only those things' caps are looked at, so the work is
 /// the room freed, never the commits refused. A record going frees no room (its author's sources
-/// join the chainless authors' budget), and retention keeps a signer's record while a pending
+/// join the chainless authors' budget), and retention keeps an author's record while a pending
 /// commit it signed writes on a held thing (`retention::needed`), so nothing listed is left under
 /// a budget gone; were it, that budget's room reads as unused and takes it to be listed again.
 fn refused_with_room(core: &mut Core, records: &[Tid]) -> BTreeSet<CommitId> {
@@ -784,7 +784,7 @@ mod tests {
     use super::*;
 
     // spec/keys.md §9 (Reading-only secrets): a commit an author budget refused is listed under
-    // the budget its signer has now: the chainless authors' while no chain of it is held, its own
+    // the budget its author has now: the chainless authors' while no chain of it is held, its own
     // once one is, and back once it goes; a cap gives its room to its lowest commits first.
     #[test]
     fn refusals_follow_the_signers_chain() {

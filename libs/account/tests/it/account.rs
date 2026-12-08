@@ -314,7 +314,7 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     assert_eq!(Account::of(&b).unwrap(), Some(mine));
 }
 
-/// The durable commits `e` holds beyond `before`, in order: each one's kind, signer and (thing,
+/// The durable commits `e` holds beyond `before`, in order: each one's kind, author and (thing,
 /// aspect) entries, the node thing and its root named so, the other things by first appearance.
 /// Left out: the realm's own aspects
 /// (schema/realm.osis), which the harness does not write, and a commit of dial entries alone,

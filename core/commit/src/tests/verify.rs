@@ -31,7 +31,7 @@ pub(crate) fn register_delta(signer: Tid, at: Ts, lo: u64, v: &str) -> Vec<u8> {
     encode_delta(&d, &writer_ctx(SESSION, Kind::Content, at, signer, lo, lo + 1), None).unwrap()
 }
 
-/// A valid one-aspect content commit over a register delta, its blob and signer key.
+/// A valid one-aspect content commit over a register delta, its blob and signing key.
 pub(crate) fn one_commit() -> (CommitBlob, SigningSecret) {
     let key = SigningSecret::from_seed(&Secret32::from_bytes([0x41; 32]));
     let mut h = sample_header();

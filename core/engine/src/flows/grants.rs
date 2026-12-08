@@ -54,7 +54,7 @@ pub enum History {
 /// A grant or a raise of `holder`'s grant on `target` by `who` (its node thing, or a held link key
 /// signing), with the grantee's boxes for every granted role at each current epoch
 /// (spec/keys.md §12 Sealing). An admin's grant, or a may-grant grant (spec/permissions.md §2.3) where
-/// `who`'s effective may-grant allows it and the holder has no current grant. `leave`: the signer's
+/// `who`'s effective may-grant allows it and the holder has no current grant. `leave`: the author's
 /// own grant removed in the same commit (a single-use redemption, spec/links.md §1 Single use).
 /// `frontier`: the one a grant that audits carries (`Engine::grant_signed_then`). `history`:
 /// what it hands the holder of what was written before it.
@@ -342,7 +342,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
     }
     let mut done = Done::default();
     let mut m = Mutation::new();
-    // before the rotation: a departing commit's names carry its signer (`rotation_into`)
+    // before the rotation: a departing commit's names carry its author (`rotation_into`)
     if let Some(s) = signer {
         m.sign_as(s);
     }

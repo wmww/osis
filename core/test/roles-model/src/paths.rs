@@ -8,8 +8,8 @@
 //! - **Things and grants.** Keys and things share one namespace; a grant is
 //!   (holder, target) with a role and an optional `until`; record grants stand at the start.
 //!   Derived epochs are not modelled (a descent of one step is the direct grant).
-//! - **Commits.** One signer, a `ts`, the thing written (`on`) and a stated path [A1..Ak]: the
-//!   commit uses the grants joining [signer, A1, .., Ak, on] and no other. Kinds: content, an
+//! - **Commits.** One author, a `ts`, the thing written (`on`) and a stated path [A1..Ak]: the
+//!   commit uses the grants joining [author, A1, .., Ak, on] and no other. Kinds: content, an
 //!   grant write (setting a holder's grant on `on`; a lowering carries a frontier, a leaf of commit
 //!   IDs per thing), an addendum (plain content naming a removal and commits it vouches for). A commit of several grant writes
 //!   on one target (`World::commit`) is one part per write, consecutive in key order, the part on
@@ -18,13 +18,13 @@
 //!   giving no role at its own `ts` (none, or an `until` passed) is a removal. A write giving admin
 //!   with a later `until` on an untimed admin grant (a **timed admin write**) is a grant (`Rules::until`; as a
 //!   lowering it fails a required gate either way).
-//! - **Hops.** Consecutive members of [signer, A1..Ak, end] are joined by descent (the record
+//! - **Hops.** Consecutive members of [author, A1..Ak, end] are joined by descent (the record
 //!   grants down the mint chain) where the first is a mint ancestor of the second and the path does
 //!   not mark the pair direct (`World::push_marked`), else by their direct grant. The end is the thing written, except for a grant write whose path ends at the
-//!   holder of the grant it sets: a **self-removal**, needing admin on the holder (a signer
+//!   holder of the grant it sets: a **self-removal**, needing admin on the holder (an author
 //!   leaving by itself states no hop).
 //! - **Walk** (§1 along one path). Grant writes in key order
-//!   (`ts`, signer, ID), skipping the drop set D. One applies iff every grant of its path gives
+//!   (`ts`, author, ID), skipping the drop set D. One applies iff every grant of its path gives
 //!   admin at its `ts`; a self-removal only lowers. An applied explicit write taking a grant h
 //!   from admin, **as restored** (the highest role since the last explicit write on h, values an
 //!   `until` or a self-removal took included), to below puts in question every earlier held
@@ -71,7 +71,7 @@
 //!   down in role or in the flag (`Rules::any_fall`, `Rules::flag_falls`), and drops the writes
 //!   whose need there the grant no longer meets (`need`). A lower level is an arrangement: a thing
 //!   holding the lower role with the flag, written by the person.
-//! - **Purge authors.** A commit states its purge author (an index into [signer, path..]); a
+//! - **Purge authors.** A commit states its purge author (an index into [author, path..]); a
 //!   purge request by author P, valid as content along its path, holds the right over the earlier
 //!   deltas on its thing naming exactly P where P is on its chain (`purges`).
 //! - **Covers.** A compaction snapshot carries content commits; a list naming it names them; a
@@ -198,14 +198,14 @@ pub struct Commit {
     pub kind: Kind,
     /// The signing key that signed it (notes/write-path.md, Keys K2).
     pub key: Thing,
-    /// What it rests on: its key hop (key, signer), then the grants its stated path uses
+    /// What it rests on: its key hop (key, author), then the grants its stated path uses
     /// (`World::rests`, `World::hops`); empty for bad input.
     rest: Vec<Grant>,
     /// The path names no thing twice.
     well: bool,
     /// A grant write whose path ends at its holder: a self-removal.
     leave: bool,
-    /// The purge author: an index into [signer, path..] (notes/write-path.md §1).
+    /// The purge author: an index into [author, path..] (notes/write-path.md §1).
     pa: usize,
     /// Who may purge its delta (content only; `Rules::purge_classes` reads it).
     pub purge_by: PurgeBy,
@@ -281,7 +281,7 @@ pub struct Rules {
     /// Control (notes/write-path.md §1, Rejected): a lowering never puts in question the
     /// grants its own path rests on, read from the held writes, closed (`chain`).
     pub exempt_chain: bool,
-    /// An addendum vouches for no commit of its own signer (spec/validity.md §2.3 Addenda
+    /// An addendum vouches for no commit of its own author (spec/validity.md §2.3 Addenda
     /// asks only that its writer holds write on the thing, by any path).
     pub no_own_addendum: bool,
     /// A node sees a frontier's leaf for every thing a grant write it holds as evidence is on,
@@ -336,13 +336,13 @@ pub struct Rules {
     /// the flag, dropping the writes whose need the grant no longer meets (a may-grant grant falls
     /// with a writer's grant). False (control `-admin-falls`): only a fall from admin is judged.
     pub any_fall: bool,
-    /// A purge request holds the author right over a delta only where its own chain ([signer,
+    /// A purge request holds the author right over a delta only where its own chain ([author,
     /// path..]) holds the delta's purge author (notes/write-path.md §1, The purge author). False (control `-purge-any-path`): its path giving write on the thing suffices.
     pub purge_chain: bool,
     /// A request by author matches the deltas naming exactly that purge author. False (control
     /// `-purge-contains`): every delta whose chain holds it.
     pub purge_exact: bool,
-    /// The variant `-facts`, not the design: a carried write is judged by its own facts (signer,
+    /// The variant `-facts`, not the design: a carried write is judged by its own facts (author,
     /// `ts`, path, ID), a valid cover only standing in for its body, which closes the window a
     /// cover by a writer not yet holding a removal opens but makes every snapshot state those
     /// facts per carried commit. False (the rule, spec/validity.md §2.6 Copies): a valid
@@ -371,7 +371,7 @@ pub struct Rules {
     /// Control (`-refuse-shapes`): a commit of several grant writes carrying a self-removal or a
     /// part on a grant of its own stated path applies nowhere. False (the rule): it is judged part
     /// by part like any (`World::commit`), so a single-use link redemption (a may-grant grant and its
-    /// signer's own leave) applies.
+    /// author's own leave) applies.
     pub refuse_shapes: bool,
     /// How a write putting an end on an untimed admin grant (or shortening its end) is judged.
     pub until: Until,
@@ -599,7 +599,7 @@ impl World {
     pub fn new(records: &[Grant]) -> World {
         World { records: records.to_vec(), commits: vec![], expires: BTreeMap::new() }
     }
-    /// A commit signed by its signer's own key (`own_key`); its hops are read from its stated path
+    /// A commit signed by its author's own key (`own_key`); its hops are read from its stated path
     /// once, here (`World::rests`).
     pub fn push(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind) -> Id {
         self.push_marked(signer, ts, path, on, kind, &[])
@@ -608,7 +608,7 @@ impl World {
     pub fn push_signed(&mut self, key: Thing, signer: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind) -> Id {
         self.put(key, signer, ts, path, on, kind, &[])
     }
-    /// `push` with the hops `direct` (by index: hop 0 joins the signer to the first member after
+    /// `push` with the hops `direct` (by index: hop 0 joins the author to the first member after
     /// it) marked direct: joined by their direct grant though the first is a mint ancestor of the
     /// second (spec/permissions.md §1.4 Path, Direct mark; spec/wire.md §4 `marks`). A mark
     /// is allowed only on a hop otherwise read as a descent of two steps or more; on any other
@@ -649,15 +649,15 @@ impl World {
         self.commits.push(Commit { signer, key, ts, path: path.to_vec(), on, kind, rest, well, leave, pa: 0, purge_by: PurgeBy::AuthorOrAdmin, own: false, cid: i, own_path: false, direct: direct.to_vec(), needs: Role::Write, vouchable: true });
         i
     }
-    /// The hops a path of members `all` (signer first) signed by `key` rests on: the key hop
-    /// (key, signer), then each consecutive pair's joining grants, a `direct` one by its direct grant.
+    /// The hops a path of members `all` (author first) signed by `key` rests on: the key hop
+    /// (key, author), then each consecutive pair's joining grants, a `direct` one by its direct grant.
     fn path_hops(&self, key: Thing, all: &[Thing], direct: &[usize]) -> Vec<Grant> {
         let joined = all.windows(2).enumerate().flat_map(|(k, p)| if direct.contains(&k) { vec![(p[0], p[1])] } else { self.joins(p[0], p[1]) });
         all.first().map(|&s| (key, s)).into_iter().chain(joined).collect()
     }
     /// One commit of several grant writes on `on` along one path (spec/commits.md §2;
     /// notes/write-path.md W7). Its parts take effect in holder order, but the parts on an
-    /// grant the commit's stated path (signer, members, `on`) rests on last, whatever the holders'
+    /// grant the commit's stated path (author, members, `on`) rests on last, whatever the holders'
     /// order: its final hop (a self-removal of its last thing, as in a single-use link redemption),
     /// the record grant a descent ends with, or its key hop (a key removing itself acting as its
     /// thing). Two
@@ -673,7 +673,7 @@ impl World {
     /// `commit_marked` signed by key `key`.
     #[allow(clippy::too_many_arguments)]
     pub fn commit_signed(&mut self, key: Thing, signer: Thing, ts: u32, path: &[Thing], on: Thing, mut parts: Vec<Kind>, direct: &[usize]) -> Vec<Id> {
-        // the stated path's members, ending at the thing written (acting as itself, the signer)
+        // the stated path's members, ending at the thing written (acting as itself, the author)
         let mut all = vec![signer];
         all.extend(path);
         if !(path.is_empty() && on == signer) {
@@ -752,7 +752,7 @@ impl World {
     pub fn content(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing) -> Id {
         self.push(signer, ts, path, on, Kind::Content)
     }
-    /// Content stating `ix` (into [signer, path..]) as its purge author.
+    /// Content stating `ix` (into [author, path..]) as its purge author.
     pub fn content_as(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, ix: usize) -> Id {
         let i = self.content(signer, ts, path, on);
         self.authored(i, ix);
@@ -767,7 +767,7 @@ impl World {
     /// [A1..Ak] and purge-author index for every thing in `on`. A thing that is the path's last
     /// is written along the path ending at it (its part's path is the stated one less that
     /// thing); every other thing is one hop past the path's end. The index reads into
-    /// [signer, A1..Ak] for every part, so one naming Ak names, on Ak's own part, the thing
+    /// [author, A1..Ak] for every part, so one naming Ak names, on Ak's own part, the thing
     /// written.
     pub fn stated(&mut self, signer: Thing, ts: u32, path: &[Thing], ix: usize, on: &[Thing]) -> Vec<Id> {
         assert!(ix <= path.len(), "a purge author index past the path is bad input");
@@ -780,7 +780,7 @@ impl World {
     }
     /// One content commit in the split form (notes/path-form.md, The split form): each thing in
     /// `parts` with its own path, one purge author `author` for the commit, a member of every
-    /// thing's members ([signer, A1..Ak, thing]). Its parts are one commit (a list naming it names
+    /// thing's members ([author, A1..Ak, thing]). Its parts are one commit (a list naming it names
     /// them all), each judged along its own path.
     pub fn split(&mut self, signer: Thing, ts: u32, author: Thing, parts: &[(&[Thing], Thing)]) -> Vec<Id> {
         let ids: Vec<Id> = parts
@@ -810,12 +810,12 @@ impl World {
         assert!(matches!(self.commits[i].kind, Kind::Cover { .. }), "only a cover is an own cover");
         self.commits[i].own = true;
     }
-    /// [signer, path..]: the things a commit acts as.
+    /// [author, path..]: the things a commit acts as.
     pub fn chain(&self, i: Id) -> Vec<Thing> {
         let c = &self.commits[i];
         std::iter::once(c.signer).chain(c.path.iter().copied()).collect()
     }
-    /// The thing a commit names as its purge author: of [signer, path..], or the thing written.
+    /// The thing a commit names as its purge author: of [author, path..], or the thing written.
     pub fn purge_author(&self, i: Id) -> Thing {
         self.chain(i).get(self.commits[i].pa).copied().unwrap_or(self.commits[i].on)
     }
@@ -858,12 +858,12 @@ impl World {
     pub fn hops(&self, i: Id) -> &[Grant] {
         self.commits[i].rest.get(1..).unwrap_or(&[])
     }
-    /// What a commit rests on: its key hop (key, signer), then its path's grants (`hops`); none for
+    /// What a commit rests on: its key hop (key, author), then its path's grants (`hops`); none for
     /// bad input and for a key lowering its own grant. A path's role is the minimum over these.
     pub fn rests(&self, i: Id) -> &[Grant] {
         &self.commits[i].rest
     }
-    /// The key hop (key, signer) a commit is signed by (Keys K3).
+    /// The key hop (key, author) a commit is signed by (Keys K3).
     pub fn key_hop(&self, i: Id) -> Grant {
         (self.commits[i].key, self.commits[i].signer)
     }

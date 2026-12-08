@@ -62,7 +62,7 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
     {
         let core: &Core = tx.core;
         let rc = core.ix.held.grant_commit(&id).cloned();
-        // the mint admins a path's shape reads: up the chains of the signer, the path's members
+        // the mint admins a path's shape reads: up the chains of the author, the path's members
         // and the thing written
         let minted = |ts: &mut dyn Iterator<Item = Tid>| -> BTreeMap<Tid, Holder> {
             let mut out = BTreeMap::new();

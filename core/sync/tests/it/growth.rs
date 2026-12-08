@@ -1244,7 +1244,7 @@ fn record_blobs_at_a_store_stay_flat() {
 // spec/sync-judgement.md §2 (Logging certificates: one record blob per certificate epoch, a blob counting for
 // none losing to any counted one), spec/sync-store.md §6 (Delete): node 0 grants node 2's account
 // read on thing 0 and removes it, round after round, node 1 keeping S unread. Each rotation by
-// the same signer leaves the last newest-epoch record blob counting for none; the store holds the
+// the same author leaves the last newest-epoch record blob counting for none; the store holds the
 // writer's own record blobs after 1 round and after 5, no more (fails with a blob losing only to
 // one of its certificate epoch: the store keeps one per rotation).
 #[test]

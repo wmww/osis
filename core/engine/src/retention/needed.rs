@@ -34,7 +34,7 @@
 //! (`apply::set_pending`), or outside the node closure a content part on which is newly held
 //! (`Core::put_meta`) is noted in `Core::pass_due` until then, so a parent's record arriving
 //! before what needs it stays. A lost need waits for nothing but a pass in flight: a thing that
-//! lost one (a strong row gone, durable or ephemeral, `refs::note`; a signer's commit
+//! lost one (a strong row gone, durable or ephemeral, `refs::note`; an author's commit
 //! leaving pending; the last held commit acting as it gone, `apply::unindex`; a
 //! commit's part no longer missing, `Core::note_on`; a holder unnamed, `Held::take_unnamed`; the
 //! last held vertex no longer following its strong) is noted in `Core::lost_due`, judged at a pass's end or, with

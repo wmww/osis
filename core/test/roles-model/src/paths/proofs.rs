@@ -87,7 +87,7 @@ impl ProofWorld {
 }
 
 /// One grant write on A by `signer` at `ts`: `holder` set to `role` (a self-removal where the
-/// holder is the signer), its frontier honest over `received` where it lowers.
+/// holder is the author), its frontier honest over `received` where it lowers.
 fn write(w: &mut World, signer: Thing, ts: u32, holder: Thing, role: Role, received: &dyn Fn(Id) -> bool) -> Id {
     let lowers = role < Role::Admin && holder != signer;
     let f = if lowers { w.through((holder, A), |i| received(i)) } else { vec![] };
@@ -102,7 +102,7 @@ fn setup(r3: Role) -> World {
     w
 }
 
-/// A move: signer, holder, role written, `ts`, and whether the signer received what came before
+/// A move: author, holder, role written, `ts`, and whether the author received what came before
 /// (else the setup alone).
 pub type Move = (Thing, Thing, Role, u32, bool);
 

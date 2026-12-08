@@ -29,7 +29,7 @@ pub const J: Thing = 16;
 /// (`Setup::x_a2` 1, 2): the arrangement letting a writer of A2 with the flag add readers of T1 and no more
 /// (notes/write-path.md §1 G3), reached from A2 by descent.
 pub const GU: Thing = 17;
-/// Readers outside A (nodes, not signers): holding only T1 and D1, only T2 (part of the evidence).
+/// Readers outside A (nodes, not authors): holding only T1 and D1, only T2 (part of the evidence).
 pub const RD: Thing = 20;
 pub const RD2: Thing = 21;
 /// Nodes that trust nothing (paired after the fact, or a reader that never chose a side): N6
@@ -50,7 +50,7 @@ const REMOVAL: u32 = 6;
 const B_UNTIL: u32 = 20;
 
 /// Account A (minted by H's key), the collaborator's account A2 (K's), ORG and T1 minted with A,
-/// T2 minted with ORG: a path to T2 has two hops above the signer's; D1 minted with T1, in
+/// T2 minted with ORG: a path to T2 has two hops above the author's; D1 minted with T1, in
 /// T1's unit.
 pub fn account() -> World {
     minted_by(H)
@@ -128,7 +128,7 @@ pub struct Move {
 /// B in one commit (spec/commits.md §2), listing nothing; 44 to 46 put an end date on an admin grant
 /// (`Until`): X ending H's admin at the removal, backdated; X ending H's admin a tick after its own
 /// `ts`, stamped after X turns hostile; X ending A's admin on T1 at the removal through A2, backdated (the
-/// grant above the signer's on B's removal of A2 from T1, where B makes it). 47 to 53 lower an honest
+/// grant above the author's on B's removal of A2 from T1, where B makes it). 47 to 53 lower an honest
 /// admin: 47 and 48, with N5's key where X removed N5 before X turns hostile (`Setup::n5` 3), N5
 /// removing or lowering B, stamped before X's removal of N5 (the pair's first world); 49 and 50, X
 /// removing or lowering B, stamped before X's role writes; 51, X removing K from A2 where it
@@ -240,7 +240,7 @@ impl Sim {
         let key = own_key(c.0);
         self.put_signed(key, c, made, rng, hostile)
     }
-    /// `put`, signed by key `key` as the signer.
+    /// `put`, signed by key `key` as the author.
     fn put_signed(&mut self, key: Thing, c: (Thing, u32, &[Thing], Thing, Kind), made: u32, rng: &mut Rng, hostile: bool) -> Id {
         let (signer, ts, path, on, kind) = c;
         let i = self.w.push_signed(key, signer, ts, path, on, kind);
@@ -855,7 +855,7 @@ impl Sim {
             return;
         }
         let c: (Thing, &[Thing], Thing, Kind) = match mv.kind {
-            // X removes A from T1 through A2, a grant above the signer's on B's removal's path,
+            // X removes A from T1 through A2, a grant above the author's on B's removal's path,
             // listing the grant to A2 its own path rests on
             32 => (X, &[A2], T1, grant(A, Role::None).listing(self.w.cut(&[self.gs]))),
             // X removes the mint admin (the remover's granter where M minted A), listing nothing,
@@ -1347,7 +1347,7 @@ pub fn rebuild(w: &World, keep: &[Id]) -> (World, BTreeMap<Id, Id>) {
 }
 
 /// A relabelling of `w`'s commits that keeps the walk's order: the ids reversed, commits sharing
-/// `ts` and signer (ordered by id) kept in their order. As `rebuild`'s `keep`.
+/// `ts` and author (ordered by id) kept in their order. As `rebuild`'s `keep`.
 pub fn key_relabelling(w: &World) -> Vec<Id> {
     let mut perm: Vec<Id> = (0..w.commits.len()).rev().collect();
     let mut groups: BTreeMap<(u32, Thing), Vec<usize>> = BTreeMap::new();
@@ -1446,7 +1446,7 @@ pub fn effects(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Vec<Effect> 
 }
 
 /// Who an idle commit's effect is a fight among (notes/reference-models.md, paths 34 to 36): its parts
-/// and every grant-class commit whose applying it changes (`involved`); of them, those whose signer
+/// and every grant-class commit whose applying it changes (`involved`); of them, those whose author
 /// held what they need at their key in no reading (`illegit`: the node's; without the commit; with
 /// each held explicit lowering of another holder trusted besides, with and without it; trusting
 /// nothing): applied in none, nor every grant of their path giving admin there (a key lowering
@@ -2168,8 +2168,8 @@ pub fn tiny(i: u64, n: usize) -> World {
     w
 }
 
-/// One commit of a small world: a random signer, `ts` in 1..=n, one part or (one in four) two
-/// or three on distinct holders other than the signer, each from `part` with its own list; on A,
+/// One commit of a small world: a random author, `ts` in 1..=n, one part or (one in four) two
+/// or three on distinct holders other than the author, each from `part` with its own list; on A,
 /// or (`t1`, one in three) on T1 through [A] (A's record grant giving admin).
 fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, t1: bool, part: impl Fn(Thing, &mut Rng, u32) -> Kind) {
     let parties = [H, B, N5, Z, N6];
@@ -2574,7 +2574,7 @@ impl TinyStats {
     }
 }
 
-/// The may-grant grants of `rd` its signer held no role to make (notes/write-path.md §1
+/// The may-grant grants of `rd` its author held no role to make (notes/write-path.md §1
 /// G1, G2), read from the reading's own history (`Reading::hist`), not from the walk's rule: each
 /// sets a grant with no current grant, its role below admin, every hop (its key hop first) giving
 /// admin or that role with the flag, at its `ts`.
@@ -2711,7 +2711,7 @@ pub fn unaudited_key_commits(w: &World, v: &View, rd: &Reading) -> Vec<(Id, Id)>
 /// past a lowering of that key's grant taking the least it could apply by and not listing it,
 /// but where the node is shown that lowering as a dispute, counted `key unaudited, shown`:
 /// `unaudited_key_commits`),
-/// `illegit gains N`/`T`/`V` (an idle write's unshown effect never makes apply, nor is, a write whose signer held its role in no
+/// `illegit gains N`/`T`/`V` (an idle write's unshown effect never makes apply, nor is, a write whose author held its role in no
 /// reading: `fight_among`). Counted: of each idle write (a void lowering, any other lowering, any
 /// other grant write, held and doing nothing), an effect users observe (`Reading::observed`)
 /// with no dispute shown (`void`, `unapplied N`/`T`/`V`, `idle N`/`T`/`V`; findings 34 to 36), each

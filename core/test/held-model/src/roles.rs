@@ -196,7 +196,7 @@ impl Timeline {
         let mut tl = Timeline { w: paths::World::new(&world.record_grants(&names)), world, rd: Default::default(), rights: BTreeMap::new(), names, ids: BTreeMap::new(), writes: BTreeMap::new(), probes: BTreeMap::new() };
 
         // each commit as joined (a waiting or thrown part is not received), else as held, in id
-        // order: world ids are given by the order pushed, and keys tie on `ts` and signer by id
+        // order: world ids are given by the order pushed, and keys tie on `ts` and author by id
         let viewed: BTreeMap<CommitId, &Commit> = j.view.iter().map(|c| (c.id, c)).collect();
         let mut sorted: Vec<&Commit> = commits().map(|c| viewed.get(&c.id).copied().unwrap_or(c)).collect();
         sorted.sort_by_key(|c| c.id);

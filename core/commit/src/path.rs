@@ -11,10 +11,10 @@ use osis_base::Tid;
 use osis_crypto::Secret32;
 use std::collections::BTreeSet;
 
-/// One stated path `[i, A1, …, Ak, marks?]`: the purge-author index `purge` (0 names the signer, j
+/// One stated path `[i, A1, …, Ak, marks?]`: the purge-author index `purge` (0 names the author, j
 /// the listed thing Aj, spec/history.md §2), the listed things in order, and the hops it marks
 /// direct (`direct`: bit j marks hop j, joining members j and j + 1; spec/permissions.md §1.4
-/// Path, Direct mark). The empty path naming the signer is `Path::default()`.
+/// Path, Direct mark). The empty path naming the author is `Path::default()`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Path {
     pub purge: usize,
@@ -91,7 +91,7 @@ impl Path {
         self.purge.checked_sub(1).and_then(|j| self.things.get(j)).copied().unwrap_or(signer)
     }
 
-    /// The things between the signer and `t` along which it writes `t` (spec/permissions.md §1.4
+    /// The things between the author and `t` along which it writes `t` (spec/permissions.md §1.4
     /// Path): the listed things, less the last where that is `t` (the end, written along the path
     /// ending there); every other thing is written one hop past the end.
     pub fn to(&self, t: &Tid) -> &[Tid] {
@@ -156,7 +156,7 @@ impl Path {
     }
 }
 
-/// `Path`'s rules on listed things: at most `MAX_PATH_THINGS`, no tid twice, none the signer.
+/// `Path`'s rules on listed things: at most `MAX_PATH_THINGS`, no tid twice, none the author.
 fn listed_ok(things: &[Tid], signer: &Tid) -> bool {
     let mut seen = BTreeSet::new();
     things.len() <= MAX_PATH_THINGS && things.iter().all(|t| t != signer && seen.insert(*t))
@@ -207,7 +207,7 @@ impl Default for Paths {
 }
 
 /// The split form `[Opt(tid), [bytes+]]` (spec/wire.md §4): the purge author (`None`: the
-/// signer), then one sealed entry per thing written, in the order of the things (`Header::things`).
+/// author), then one sealed entry per thing written, in the order of the things (`Header::things`).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Split {
     pub author: Option<Tid>,
@@ -335,9 +335,9 @@ pub enum ThingPath {
     Bad,
 }
 
-/// Reads the things thing `t`'s entry lists, opened, against the commit's signer and purge author
+/// Reads the things thing `t`'s entry lists, opened, against the commit's author and purge author
 /// `author`: `Path`'s rules, `t` listed last if at all, and `author` among `t`'s members
-/// [signer, listed…, t].
+/// [author, listed…, t].
 pub(crate) fn thing_path(listed: Option<(Vec<Tid>, Marks)>, signer: &Tid, author: &Tid, t: &Tid) -> ThingPath {
     let Some((mut things, direct)) = listed else { return ThingPath::Bad };
     if !listed_ok(&things, signer) || things.iter().rev().skip(1).any(|x| x == t) {

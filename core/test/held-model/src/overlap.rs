@@ -169,7 +169,7 @@ pub fn removed_junk() -> World {
 }
 
 /// X's write H1 and a party holding no role writing in X's session on counters H1 used (in
-/// osis the session binds the author, so this stands for a signer of X's key with no standing).
+/// osis the session binds the author, so this stands for an author of X's key with no standing).
 pub fn stranger_junk() -> World {
     let s = session(X, 0);
     let events = vec![sess(FIRST, X, 1, &s, vec![(K, NONE, 1, 3)]), sess(FIRST + 1, STRANGER, 2, &s, vec![(K, NONE, 2, 3)])];

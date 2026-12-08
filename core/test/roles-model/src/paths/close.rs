@@ -1,7 +1,7 @@
 //! A holder's close (spec/permissions.md §1.5 Close): its un-making (`Kind::Close`), a request
 //! destroying it (`Names::Destroy`), both closing parts in the walk, or its record's `expires`.
 //!
-//! Random worlds: signers P1..P3 (own keys), groups G1 (P1's) and G2 (P2's), targets A1 (P3's) and
+//! Random worlds: authors P1..P3 (own keys), groups G1 (P1's) and G2 (P2's), targets A1 (P3's) and
 //! A2 (minted with G1, so G1 holds a record grant). Grants at the start give members roles on the
 //! groups (each group may hold one on the other: a cycle) and the groups write or admin on A1. Then
 //! events at distinct `ts`: content on A1 and A2 along paths through the groups, grant writes

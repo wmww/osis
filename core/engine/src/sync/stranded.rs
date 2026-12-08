@@ -287,7 +287,7 @@ impl Engine {
                 let on = |ai: usize| {
                     b.header.aspects.get(ai).is_some_and(|a| match a.ak.as_str() {
                         // the holder's keys, and the keysets of the chain's commits (the
-                        // holder's, its signers')
+                        // holder's, its authors')
                         "keys.0" => a.tid == *holder || chain.contains(&a.tid),
                         // whether the holder is an actor
                         "actor.0" => a.tid == *holder,

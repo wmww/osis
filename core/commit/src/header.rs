@@ -354,7 +354,7 @@ pub struct Header {
     /// A content snapshot that is its writer's own cover at a removal (spec/validity.md §1.7,
     /// Own cover; spec/wire.md §4 field 13): only its writer drops a body under it.
     pub own_cover: bool,
-    /// A role commit its signer means to leave a thing with no untimed admin (spec/wire.md §4
+    /// A role commit its author means to leave a thing with no untimed admin (spec/wire.md §4
     /// field 13, bit 1; spec/permissions.md §1.6 The last admin): read only by the writer's check.
     pub adminless: bool,
 }
@@ -503,7 +503,7 @@ impl Header {
     /// The key of this header's linked lists' content hashes (spec/wire.md §4 Inline or link):
     /// `kdf("header list", signer dedup secret, skeleton)`. Two commits differing anywhere outside
     /// their linked lists key them apart, so a list's blobs serve one commit only and what its
-    /// header costs a node to hold is what its signer delivered for it (notes/decode-bounds.md).
+    /// header costs a node to hold is what its author delivered for it (notes/decode-bounds.md).
     pub fn list_secret(&self, signer_dedup: &Secret32) -> Secret32 {
         self.list_secret_for(signer_dedup, &|f| self.links.get(f).is_some())
     }
@@ -565,7 +565,7 @@ impl Header {
     }
 }
 
-/// Verifies the signer's signature of `sigs` for commit `id` (spec/crypto.md §2): what it
+/// Verifies the signing key's signature of `sigs` for commit `id` (spec/crypto.md §2): what it
 /// vouches for, kept with the commit so the same bytes are never checked again.
 pub fn verify_signature(id: &CommitId, sigs: &crate::Sigs, key: &VerifyingKey) -> Result<Signed, Error> {
     key.verify(Domain::Commit, &id.0, &sigs.signature).map_err(|_| Error::BadSignature)?;
@@ -576,7 +576,7 @@ pub fn verify_signature(id: &CommitId, sigs: &crate::Sigs, key: &VerifyingKey) -
 /// signature bytes. It vouches only for
 /// those exact bytes under that exact key (`vouches`): a copy of the commit with other signature
 /// bytes, or the same bytes judged under another key, is not covered. Made only by
-/// `verify_signature`, by the signer (`Built::signed`), or read back from where one was kept.
+/// `verify_signature`, by its writer (`Built::signed`), or read back from where one was kept.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Signed([u8; 32]);
 

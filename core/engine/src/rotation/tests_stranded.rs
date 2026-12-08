@@ -47,7 +47,7 @@ fn holder_keys_bring_the_holders_new_keyset() {
 
 // spec/sync-status.md §4 (stranded), spec/wire.md §9 Holder keys: a receiver that knows nothing
 // of the holder takes its keys (a stranger granting from outside): the chain grows as each record
-// is learned, and the steps placing the keys a chain commit lists (its signer's) come with it.
+// is learned, and the steps placing the keys a chain commit lists (its author's) come with it.
 // Peer 1, apart from peer 0, takes the keys of a thing peer 0's node minted.
 #[test]
 fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain() {

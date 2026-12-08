@@ -161,7 +161,7 @@ pub(crate) fn index_addenda(core: &mut Core, point: Point, parts: &AddendaParts)
 }
 
 /// Indexes commit `id`'s addendum deltas (spec/validity.md §2.3, Addenda): every `addenda.0`
-/// delta its header names is its signer's write, whether its body is held or not; `parts`, the
+/// delta its header names is its author's write, whether its body is held or not; `parts`, the
 /// bodies just held, say its entries. A delta of a commit other than a content one is no
 /// addendum.
 pub(crate) fn note_addenda(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
@@ -518,7 +518,7 @@ pub(crate) enum Place {
 pub(crate) type WritePlace = (bool, Tid, Holder);
 
 /// The key that signed held commit `h` (spec/wire.md §4 field 1): the one its header names, else
-/// its signer's record's: what `apply::commit_key` verified its signature with (its invariant).
+/// its author's record's: what `apply::commit_key` verified its signature with (its invariant).
 /// A commit is held only once that check passed; where the record is not held the zero key
 /// stands in, which no record holds and no grant names.
 pub(crate) fn signing_key(core: &Core, h: &View) -> SignKey {
@@ -552,7 +552,7 @@ pub(crate) fn write_place(mint: &BTreeMap<Tid, Holder>, key: SignKey, signer: Ti
 /// one that is no record grant and that no held grant write (a grant or a removal, of any validity)
 /// not itself unjudgeable is ordered before the part, `at`. The part is by `signer` on `t` along
 /// `along`, its hops `direct` marked; `grant_class` for a `roles.0` part, `leaves` for one read as
-/// a self-removal, whose path ends at its holder, the last thing listed or the signer
+/// a self-removal, whose path ends at its holder, the last thing listed or the author
 /// (spec/permissions.md §1.4 Path). A path stating no grants (a thing named twice, a bad mark) is
 /// judged as it is. `record`: the records held, or carried by the commit. No other path is read:
 /// one that would also lead to `t` judges nothing (§1.4 Paths).
@@ -657,7 +657,7 @@ impl<'a> Reach<'a> {
 
     /// The holder whose grant a grant write of `key`'s commit as `signer` on `holder`'s grant
     /// leaves (its path ending at it, spec/permissions.md §2.3 Self-removal): a thing at the path's
-    /// end, or the signing key itself on the signer along the empty path (stating no hop).
+    /// end, or the signing key itself on the author along the empty path (stating no hop).
     fn leaving(key: SignKey, signer: Tid, end: &Tid, along: &[Tid], holder: &Holder) -> Option<Holder> {
         match holder {
             Holder::Thing(h) => (h == end).then_some(*holder),
@@ -668,7 +668,7 @@ impl<'a> Reach<'a> {
 
 /// Whether every grant write the `roles.0` part of aspect `ai` of commit `id` makes is unjudgeable
 /// (spec/commits.md §4): a grant of its path (to its holder, for a self-removal: the last thing
-/// listed or the signer) has no held grant write ordered before it (`unreached`). `es` its
+/// listed or the author) has no held grant write ordered before it (`unreached`). `es` its
 /// entries, `known`: every grant part held of the commit resolved (`resolved`). A part making no
 /// write yet (a reset whose creation is not held, or not all known) is read as one write after
 /// every grant write of its commit, along the whole path.
@@ -983,7 +983,7 @@ pub(crate) fn setting_now(core: &Core, tid: &Tid) -> Option<Arc<ct::RetentionSet
 }
 
 /// The path commit `h` (view `view`) states for thing `t`: the things it writes `t` along, the
-/// hops marked direct, and its purge author as an index into [signer, the things, `t`]. `None`
+/// hops marked direct, and its purge author as an index into [author, the things, `t`]. `None`
 /// where a split commit's entry for `t` is bad or opens nowhere here.
 pub(crate) fn stated(h: &Header, view: &View, t: &Tid) -> Option<(Vec<Tid>, osis_base::format::PathMarks, u32)> {
     let known;
@@ -1080,7 +1080,7 @@ fn read(core: &Core, id: &CommitId, h: &Header, view: &View, carries: bool) -> o
     osis_perm::Held { id: *id, ts: h.ts, signer: h.signer, key: signing_key(core, view), parts, role: core.ix.held.held_commit(id), carriers }
 }
 
-/// [signer, the things `t` is written along] of the path commit `h` states for `t` (`stated`).
+/// [author, the things `t` is written along] of the path commit `h` states for `t` (`stated`).
 pub(crate) fn chain(h: &Header, view: &View, t: &Tid) -> Option<Vec<Tid>> {
     stated(h, view, t).map(|(along, _, _)| std::iter::once(h.signer).chain(along).collect())
 }
@@ -1431,7 +1431,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                     super::atomic::rebuild(tx, tid, ak)
                 })?;
             }
-            // a request's right rests on its signers' roles as a write's validity does
+            // a request's right rests on its authors' roles as a write's validity does
             // (spec/history.md §2): the requests among the commits re-judged
             for (tid, ak) in crate::retention::purged_aspects(tx, &things, authored.iter().chain(&whole))? {
                 crate::retention::rejudge_purges(tx, &tid, &ak, &mut flipped)?;
@@ -1557,7 +1557,7 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     if !h.adminless && let Some(t) = left_adminless(core, &changed) {
         return Err(Error::LeavesNoAdmin(t));
     }
-    // the key it is signed by (`apply::commit_key`): a write on that key's grant on its signer is
+    // the key it is signed by (`apply::commit_key`): a write on that key's grant on its author is
     // the key's self-removal
     let key = h.key.or_else(|| core.created(&h.signer).and_then(CreationRecord::key));
     let me = Holder::Thing(h.signer);

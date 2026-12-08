@@ -142,7 +142,7 @@ pub struct Outcome {
     /// Things the node forgets: destroyed (`DropWhy::Destroyed`).
     pub destroyed: BTreeSet<ThingId>,
     /// Commits held of which the node holds nothing (every part it holds is `DropWhy::Unknown`, or
-    /// its signer's or acting thing's record is unknown): thrown out whole, their IDs kept to fetch them again once a
+    /// its author's or acting thing's record is unknown): thrown out whole, their IDs kept to fetch them again once a
     /// record comes (`act` removes them).
     pub revisit: BTreeSet<CommitId>,
     /// Commits void by overlapping session ranges (spec/commits.md §4) under the `Overlap` judged.

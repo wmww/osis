@@ -584,7 +584,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
         let (signer, author) = (cv.id(&h.signer), cv.id(&e.commit_purge_author(id).unwrap_or(h.signer)));
         // the path stated for each thing written: read off the header's one path, or the entry
         // of a split commit as this node opened it; one that opened as bad, or not at all, names
-        // the signer, which no path may (the part is invalid)
+        // the author, which no path may (the part is invalid)
         let opened = e.commit_paths(id);
         let mut paths = BTreeMap::new();
         for t in h.aspects.iter().map(|a| a.tid).chain(h.purge.iter().map(|p| *p.tid())) {

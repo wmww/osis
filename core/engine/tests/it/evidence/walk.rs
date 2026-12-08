@@ -48,7 +48,7 @@ impl World {
         self.commits.push(Commit { id, ts: ts(t), signer: tid(signer), key: own(tid(signer)), parts });
         id
     }
-    /// A grant write along the empty path (the signer the target's mint admin, or holding admin
+    /// A grant write along the empty path (the author the target's mint admin, or holding admin
     /// on it directly).
     fn set(&mut self, t: u64, signer: u8, on: u8, holder: u8, role: Option<Role>, frontier: &[CommitId]) -> CommitId {
         let value = role.map(Grant::new);
@@ -60,7 +60,7 @@ impl World {
     fn content(&mut self, t: u64, signer: u8, path: &[u8], on: u8) -> CommitId {
         self.push(t, signer, vec![content_part(path, on)])
     }
-    /// The walk's records: each mint admin's, and each signer naming none holding its own key.
+    /// The walk's records: each mint admin's, and each author naming none holding its own key.
     fn holders(&self) -> BTreeMap<Tid, Holder> {
         let mut r: BTreeMap<Tid, Holder> = self.records.iter().map(|(t, m)| (*t, Holder::Thing(*m))).collect();
         for c in &self.commits {
@@ -100,7 +100,7 @@ fn joins(records: &BTreeMap<Tid, Tid>, p: Tid, q: Tid) -> Vec<(Tid, Tid)> {
     vec![(p, q)]
 }
 
-/// A part's hops: members [signer, path.., on] (a self-removal ends at its holder).
+/// A part's hops: members [author, path.., on] (a self-removal ends at its holder).
 fn hops(records: &BTreeMap<Tid, Tid>, c: &Commit, p: &PPart) -> Vec<(Tid, Tid)> {
     let ak = *p.path.last().unwrap_or(&c.signer);
     let leave = matches!(&p.kind, PartKind::Grant(w) if w.holder == Holder::Thing(ak));

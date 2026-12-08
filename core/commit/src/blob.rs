@@ -46,7 +46,7 @@ pub struct CommitBlob {
     pub keys: BTreeMap<usize, [u8; 32]>,
 }
 
-/// A commit's signature (spec/wire.md §4 `sig`): the signer's key's, raw, over the commit ID.
+/// A commit's signature (spec/wire.md §4 `sig`): the signing key's, raw, over the commit ID.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Sigs {
     pub signature: Signature,

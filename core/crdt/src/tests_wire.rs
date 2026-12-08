@@ -321,7 +321,7 @@ fn snap_ok(b: &[u8], cx: &DeltaCtx) -> bool {
     decode_snapshot(b, cx, &mut Interner::new(), None).is_ok()
 }
 
-/// §8 Facts: a fact's purge author is never its commit's signer (node 1's session here); another
+/// §8 Facts: a fact's purge author is never its commit's author (node 1's session here); another
 /// tid is one.
 #[test]
 fn a_fact_naming_its_signer_as_purge_author_is_bad_input() {

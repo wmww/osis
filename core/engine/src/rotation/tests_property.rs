@@ -619,7 +619,7 @@ fn rotation_history(seed: u64) -> Reached {
         for p in (0..N).filter(|p| *p != x) {
             all.extend(run.lp.packages_for(p, x).unwrap());
         }
-        // drawn in history order (ts, signer), not by commit ID: an ID hashes the path a role commit
+        // drawn in history order (ts, author), not by commit ID: an ID hashes the path a role commit
         // states, so the role-paths property's two runs of a seed withhold the same writes
         let order = |c: &CommitId| (0..N).find_map(|p| run.lp.peers[p].engine.core.ix.commits.get(c).map(|m| (m.header.ts, m.header.signer)));
         let mut lowering: Vec<CommitId> = departing.iter().copied().collect();

@@ -98,7 +98,7 @@ pub struct Snapshot {
     pub fragment: Fragment,
     pub frontiers: Frontiers,
     /// Commit-form commits whose writes in this aspect the
-    /// writer had applied, with their signers (§8).
+    /// writer had applied, with their authors (§8).
     pub absorbed: BTreeMap<CommitId, Tid>,
     /// The purge facts of the commits whose stamps the fragment carries, by `(ts, source)`
     /// (§8 `Facts`), but `Fact::NARROWEST`, which a missing one stands for.
@@ -107,7 +107,7 @@ pub struct Snapshot {
 
 /// A carried commit's facts a purge judges it by where its header is not held (§8 `Facts`,
 /// spec/history.md §8 Purge): its purge-by class on the aspect, and its purge author where
-/// that is not its signer.
+/// that is not its author.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Fact {
     pub by: osis_base::PurgeBy,
@@ -115,7 +115,7 @@ pub struct Fact {
 }
 
 impl Fact {
-    /// `admin`, the signer its purge author: what only admins may purge, whoever wrote it.
+    /// `admin`, the author its purge author: what only admins may purge, whoever wrote it.
     pub const NARROWEST: Fact = Fact { by: osis_base::PurgeBy::Admin, purge_author: None };
 }
 
@@ -956,8 +956,8 @@ impl<'a> Dec<'a> {
     }
 
     /// Reads the `Facts` entry (§8) of `Commits` entry `k` into `out`: a purge-by class (0 to 3),
-    /// a purge author only where it is not the commit's signer (its session's tid; a
-    /// commit-form one's `Absorbed` signer where listed). The narrowest are left out.
+    /// a purge author only where it is not the commit's author (its session's tid; a
+    /// commit-form one's `Absorbed` author where listed). The narrowest are left out.
     pub(crate) fn add_fact(&self, k: usize, f: Item, absorbed: &BTreeMap<CommitId, Tid>, out: &mut Facts) -> Result<(), Error> {
         let c = self.commits.get(k).ok_or(Error::Malformed("facts not one per commit entry"))?;
         let (by, purge_author) = match f.as_list().map(List::tuple) {

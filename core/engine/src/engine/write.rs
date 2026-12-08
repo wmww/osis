@@ -371,7 +371,7 @@ pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
 
 /// The path a commit signed by `signer` states where no path is found for what it writes (a
 /// fire valid by its thing's setting alone, a relayed signal's snapshot, a writer past the rules
-/// naming `acts_for`): empty for the signer itself, else `acts_for` alone, named as purge author.
+/// naming `acts_for`): empty for the author itself, else `acts_for` alone, named as purge author.
 pub(crate) fn plain_path(signer: Tid, acts_for: Tid) -> osis_commit::Path {
     if acts_for == signer { osis_commit::Path::default() } else { osis_commit::Path::through(acts_for) }
 }
@@ -412,7 +412,7 @@ pub(crate) enum Stated {
 }
 
 /// What a commit states (spec/wire.md §4 field 2; notes/path-form.md The engine's choice). Each
-/// thing it writes gets its own path: the path from the signer giving the strictest role its
+/// thing it writes gets its own path: the path from the author giving the strictest role its
 /// aspects need there (`path_with`, memoized per (thing, role)), through the thing the commit
 /// acts for, named as purge author, where it acts for one (to it, it, then its path to the
 /// thing). One path in the clear where every thing's own path is read off one `Path`
@@ -478,18 +478,18 @@ pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite
     Ok(Stated::Split(author, paths))
 }
 
-/// How a role commit's grant writes on a thing reach it where that is not by the signer's role
+/// How a role commit's grant writes on a thing reach it where that is not by the author's role
 /// there (spec/permissions.md §2.3), read off what they write.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RoleWay {
-    /// An may-grant grant of this role (the signer holds no admin on the thing and the commit puts a
+    /// A may-grant grant of this role (the author holds no admin on the thing and the commit puts a
     /// grant): the path giving may-grant at it on the thing (spec/permissions.md §2.3 Path's
     /// may-grant).
     MayGrant(Role),
     /// A self-removal of this holder's grant (every grant write on the thing lowers that grant, and
-    /// it is the signer's own or the one the signer's admin on the thing rests on alone,
+    /// it is the author's own or the one the author's admin on the thing rests on alone,
     /// `validity::self_removal`): the path ending at the holder, giving admin on it
-    /// (spec/permissions.md §2.3 Self-removal; the empty path where the holder is the signer, or the
+    /// (spec/permissions.md §2.3 Self-removal; the empty path where the holder is the author, or the
     /// key signing as it).
     Leave(Tid),
 }
@@ -524,11 +524,11 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Holder, Opt
 
 /// The one path a role commit states (notes/path-form.md, Role paths; a role commit
 /// never states the split form, spec/wire.md §4): for each thing it writes, the path from the
-/// signer giving its role there (`role_with`, so a rotation reaches every role it rotates and an
+/// author giving its role there (`role_with`, so a rotation reaches every role it rotates and an
 /// admin's grant write admin), shortest by grants as for content (`path_with`); a compaction
 /// snapshot's, the role it needs (`snapshot_role`); a may-grant grant's, the path giving the grant's
 /// role as may-grant; a self-removal's, the path ending at the holder (`role_way`). A grant the
-/// signer gives itself on a thing it reaches by descent states a path not ending at the signer
+/// author gives itself on a thing it reaches by descent states a path not ending at the author
 /// (which would make it a self-removal): the path to the thing's mint admin, then the mint admin
 /// (its record grant the last hop). One `Path` serves every thing a role commit writes
 /// (`Path::one_of`). `None` where no path gives what a thing needs.
@@ -579,9 +579,9 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
 }
 
 /// The path from `node` into a thing through its mint admin `m` giving `need`, `m` listed last
-/// (its record grant the last hop): what a grant freezing a role of the thing states, its signer
+/// (its record grant the last hop): what a grant freezing a role of the thing states, its author
 /// holding that role through `m` (spec/keys.md §3 Derived epochs, Freezing), as a grant the
-/// signer gives itself does.
+/// author gives itself does.
 fn through(core: &Core, node: Tid, records: Records<'_>, m: Tid, need: Need, ts: Ts) -> Option<(Vec<Tid>, osis_base::format::PathMarks)> {
     let (mut listed, marks, _) = path_with(core, node, records, &m, need, ts)?;
     listed.push(m);
@@ -614,8 +614,8 @@ fn forced_split(things: usize) -> bool {
 // clear form for a commit writing two things or more.
 /// Whether one path `q` in the clear tells no reader of a thing the commit writes a roster fact
 /// it could not read already (notes/path-form.md, One path). Every thing's chain up to
-/// the end is a prefix of each reader's own. On the empty path every thing hangs off the signer:
-/// that the signer holds a role on what it writes is what "written by the signer" shows. Else what
+/// the end is a prefix of each reader's own. On the empty path every thing hangs off the author:
+/// that the author holds a role on what it writes is what "written by the author" shows. Else what
 /// `q` adds, for a thing `t` one hop past its end (not the end itself), is `t`'s last grant, read by
 /// the readers of every other thing `w` written.
 /// They read it already where `t` derives its read secret from `w` (`w` on `t`'s record chain,
@@ -1336,11 +1336,11 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             return Err(Error::Clash(format!("{t} expires at {}, which has passed", rec.expires().unwrap_or(0))));
         }
     }
-    // a record needs no authority: records alone act for their signer
+    // a record needs no authority: records alone act for their author
     if records_only {
         m.acts_for = None;
     }
-    // grant writes are judged without the thing acted for, so a role commit acts for its signer
+    // grant writes are judged without the thing acted for, so a role commit acts for its author
     // (spec/wire.md §4)
     if kind != Kind::Content && m.acts_for.is_some_and(|a| a != node) {
         return Err(Error::Misuse("a role commit acts for its signer only"));
@@ -1547,7 +1547,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         let out = if m.sweeps.contains(&(tid, ak.clone())) { sweep_of(tx, &tid, &ak, &w2.delta_stamp())?.map(|f| (f, w2.range())) } else { out };
         let Some((fragment, range)) = out else { continue };
         // a `keys.0` or `secrets.0` delta needs the role its receivers judge it by (a role commit
-        // acts for its signer, so for a confined write too): one they hold invalid is refused here
+        // acts for its author, so for a confined write too): one they hold invalid is refused here
         // (tests: `skip_writer_rules` forges past it)
         if !m.unchecked && !tx.core.skip_writer_rules
             && let Some(need) = crate::apply::validity::rotation_required(ak.as_str(), &fragment, &|d| d.origin().src == own_source(form, node) && range.lo <= d.origin().ctr && d.origin().ctr < range.hi)

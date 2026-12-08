@@ -46,7 +46,7 @@ impl Fitted for Header {
     }
 }
 
-/// The test signer's session nonce (spec/crdt.md §2.1).
+/// The test author's session nonce (spec/crdt.md §2.1).
 pub(crate) const NONCE: [u8; 16] = [0x5e; 16];
 pub(crate) const SESSION: Form = Form::Session(NONCE);
 

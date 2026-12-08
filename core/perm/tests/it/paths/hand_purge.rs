@@ -4,7 +4,7 @@
 //! `Rules::purging`), with the walk's reading asserted as the model test asserts it; then the
 //! walk's own worlds for spec sentences no model world reaches (selectors and stamps, a
 //! destruction by a writer and of every aspect, the author class through a listed thing, a copy
-//! judged by every snapshot's statement, an own cover by another signer's lowering, could hold).
+//! judged by every snapshot's statement, an own cover by another author's lowering, could hold).
 //! spec/history.md §2, spec/validity.md §2.6 Own cover;
 //! spec/history.md §2 Could hold the right, §8 Purge.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -74,7 +74,7 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     assert_eq!(purged(&w, &all(&w, &[])), Set::from([adm, other, own, any]));
 }
 
-// spec/history.md §2: Holding a role: a removed signer's backdated request by whole
+// spec/history.md §2: Holding a role: a removed author's backdated request by whole
 // aspect, and its backdated destruction, take nothing, trusted or not; listed by the removal they
 // stand.
 #[test]
@@ -346,7 +346,7 @@ fn a_backdated_cut_listing_a_request_gives_its_right_back() {
     super::incremental::every_order(&w);
 }
 
-// spec/history.md §8 Purge, Without the header: a snapshot's stated facts are its signer's word
+// spec/history.md §8 Purge, Without the header: a snapshot's stated facts are its author's word
 // (issues/forged-copy-undetected.md): W's cover of T1 states itself purge author and `writer` of
 // H's `admin` write, and W purges by author itself. A node holding the cover and the request but
 // not the write reads the copy purged (the hole, by construction); holding the write too, its own

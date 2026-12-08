@@ -82,7 +82,7 @@ fn names(p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
     names_t(p, &Target::of(ch, a, c))
 }
 
-/// Whether a snapshot this node would write as `who` stamped `ts` (signer and purge author `who`) holds
+/// Whether a snapshot this node would write as `who` stamped `ts` (author and purge author `who`) holds
 /// the right over held body `(tid, ak)` of `c` (`holds_right` for a snapshot not written yet: judged
 /// at the start of `ts`, its ID never counts). A purge-on-replace cover asks it
 /// (`replace::settle_none`).
@@ -124,7 +124,7 @@ pub(crate) fn item_names(item: &PurgeItem) -> (&Tid, &Ak, osis_perm::paths::Name
 /// delta `a` of a commit with header `ch` (spec/history.md §2): a request by its right as the
 /// walk judges it along the path it states for the thing (admin; write where the delta's
 /// purge-by is `writer`, or `author_or_admin` with the delta's purge author on its path), a
-/// snapshot by its own validity and its signer's role at its key. A function of the walk, the
+/// snapshot by its own validity and its author's role at its key. A function of the walk, the
 /// void set and the headers, so any node holding them judges alike, in any arrival order;
 /// `rejudge_purges` follows it when those change.
 pub(super) fn holds_right(core: &Core, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header) -> bool {
@@ -274,7 +274,7 @@ pub(crate) fn lasting(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Core, &Tid) -
 /// Whether request `pc` (header `p`) holds the right over no delta it could name, by the role
 /// timeline now (spec/history.md §2: an invalid request purges nothing): for each item, no
 /// purge-by class and no delta purge author gives it, the widest class (`writer`, every member) over
-/// each purge author the signer could write (`Held::reach`) that could write the item's thing
+/// each purge author the author could write (`Held::reach`) that could write the item's thing
 /// (`Held::upstream`). Forgetting such a request changes no read (`Engine::forgettable`); a
 /// re-grant giving it the right back brings it again as any forgotten commit.
 pub(crate) fn drops_nothing(core: &Core, pc: &CommitId, p: &Header) -> bool {
@@ -367,7 +367,7 @@ pub(crate) fn purged_by(tx: &mut Tx<'_>, ch: &Header, c: &CommitId, ai: usize) -
 }
 
 /// The held purge requests whose right may rest on `node` standing on `things`: signed by it or a
-/// possible writer of it (the right by author runs signer, purge author, thing), on one of `things` or on
+/// possible writer of it (the right by author runs author, purge author, thing), on one of `things` or on
 /// a thing one of them may write. A role elsewhere on the path may stay, so the class falling on the
 /// request's own thing does not say. Listing one more costs its bytes only.
 pub(crate) fn requests_resting_on(core: &Core, node: &Tid, things: &BTreeSet<Tid>) -> Vec<CommitId> {
@@ -394,8 +394,8 @@ pub(crate) fn known_purged(tx: &mut Tx<'_>, ch: &Header, c: &CommitId, ai: usize
 
 /// The aspects whose purges a re-judge may change, each once: those of `things` (timelines
 /// evaluated from scratch) with a held request (`aspect_requests`), and those named by a request of
-/// `commits` (re-judged: their signer's role may have moved on a thing they are on, or another
-/// input of theirs changed). A request's right rests only on its signers' roles on what it names
+/// `commits` (re-judged: their author's role may have moved on a thing they are on, or another
+/// input of theirs changed). A request's right rests only on its authors' roles on what it names
 /// (`right_holds`), so a role moving for anyone else re-judges none.
 pub(crate) fn purged_aspects<'a>(tx: &mut Tx<'_>, things: &BTreeSet<Tid>, commits: impl IntoIterator<Item = &'a CommitId>) -> Result<BTreeSet<(Tid, Ak)>> {
     let mut out = BTreeSet::new();
@@ -898,7 +898,7 @@ impl Engine {
 
     /// Whether a held request names a delta of `parts` of `c` and does not drop it, signed by one
     /// that could ever hold the right: a delete that took the body at a peer may be that request's,
-    /// not its keep bounds' (spec/sync-judgement.md §4). A request no signer ever had the right for took
+    /// not its keep bounds' (spec/sync-judgement.md §4). A request no author ever had the right for took
     /// nothing: a plain writer's aspect-wide one must not reopen every delete on the aspect.
     pub fn named_by_a_fallen_purge(&mut self, c: &CommitId, parts: &[usize]) -> Result<bool> {
         let c = *c;

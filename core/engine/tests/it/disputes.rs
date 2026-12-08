@@ -850,7 +850,7 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     let dp = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
     p.engine.choose(dp.commit, dp.op, dp.holder, false).unwrap();
     // the sync exchange: what the node counts missing, the minting where it holds none of it
-    // (its signer logs it again), then all again: W found again, its unit joins
+    // (its author logs it again), then all again: W found again, its unit joins
     let mut missing: Vec<CommitId> = p.engine.commit_parts_missing().into_iter().filter(|(_, m)| !m.is_empty()).map(|(c, _)| c).collect();
     if p.engine.header(&mc).is_none() {
         missing.push(mc);

@@ -97,7 +97,7 @@ fn build_role_commit_and_refusals() {
     assert_eq!(retention::purge_keep_until(&built.commit.header), Some(at.wall_ms().0 + osis_base::format::ROLE_KEEP_MS));
 }
 
-// spec/wire.md §4 (Inline or link): the aspect list of a commit carrying its signer's own
+// spec/wire.md §4 (Inline or link): the aspect list of a commit carrying its author's own
 // `created.0` is inline, whatever its size (a reader resolves a linked list by that record): too
 // large to be inline, it is refused; another thing's creation goes by link as any.
 #[test]
@@ -117,7 +117,7 @@ fn a_signers_creation_keeps_its_aspect_list_inline() {
 }
 
 // spec/wire.md §4, §6: a list above CHUNK_THRESHOLD goes by link to a chunk tree keyed by the
-// signer's dedup secret; a decoder resolves it and gets the same header and commit ID.
+// author's dedup secret; a decoder resolves it and gets the same header and commit ID.
 #[test]
 fn list_overflow_links() {
     let mut sink = MemoryBlobs::default();
@@ -146,8 +146,8 @@ fn list_overflow_links() {
     verify_blob(&back, &key().verifying_key(), &dedup, None).unwrap();
 }
 
-// A list no receiver would resolve (`MAX_LIST_BYTES`) fails at its signer, so a lowering's frontier
-// too large stamps nothing only the signer could apply.
+// A list no receiver would resolve (`MAX_LIST_BYTES`) fails at its author, so a lowering's frontier
+// too large stamps nothing only the author could apply.
 #[test]
 fn list_over_the_bound_refused_at_the_signer() {
     let b = role();
@@ -180,7 +180,7 @@ fn list_over_the_bound_refused_at_the_signer() {
 }
 
 // spec/wire.md §4 Inline or link (notes/decode-bounds.md): a linked list is keyed to its own header,
-// so another commit naming its tree resolves nothing: a node holds a commit's lists only as its signer
+// so another commit naming its tree resolves nothing: a node holds a commit's lists only as its author
 // delivered them, never one shared list per small commit (each would hold it whole again)
 #[test]
 fn a_linked_list_serves_its_own_commit_only() {

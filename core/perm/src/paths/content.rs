@@ -37,7 +37,7 @@ pub struct Fact {
     pub well: bool,
     pub purge_author: Option<Tid>,
     pub purge_by: PurgeBy,
-    /// [signer, A1..Ak].
+    /// [author, A1..Ak].
     pub chain: Vec<Tid>,
 }
 
@@ -51,7 +51,7 @@ impl Fact {
 pub enum FactClass {
     Plain,
     Role,
-    /// What it states of each commit it carries, and whether it is its signer's own cover. The
+    /// What it states of each commit it carries, and whether it is its author's own cover. The
     /// commits it carries are the store's (`Store::carried`).
     Snapshot { stated: BTreeMap<CommitId, Stated>, own: bool },
     /// Its entries: per removal, the list.
@@ -189,7 +189,7 @@ fn in_range(m: &SetMap<Pair, (Key, WriteId)>, e: &Pair, from: Bound<Key>, to: Bo
 
 impl MemStore {
     /// Every index entry `f` has: (commit, thing), what it lists, its request grants, its addenda
-    /// grants, an own cover's signer (a request's named key follows its right; what a snapshot
+    /// grants, an own cover's author (a request's named key follows its right; what a snapshot
     /// carries follows `carry`).
     fn index(&mut self, f: &Fact, add: bool) {
         set(&mut self.by_commit_on, (f.commit(), f.on), f.id, add);
@@ -381,7 +381,7 @@ impl<S: Store> Facts<S> {
     fn fact(&self, c: &Commit, id: WriteId, p: &crate::paths::Part, d: &crate::paths::Delta) -> Fact {
         let sh = shape(&self.mint, c.key, c.signer, &p.path, p.direct, p.on, None, false);
         let chain: Vec<Tid> = std::iter::once(c.signer).chain(p.path.iter().copied()).collect();
-        // a member of its path: the signer, a listed thing, or the thing written (spec/history.md §2 Purge author)
+        // a member of its path: the author, a listed thing, or the thing written (spec/history.md §2 Purge author)
         let purge_author = usize::try_from(d.purge_author).ok().and_then(|i| chain.get(i).copied().or((i == chain.len()).then_some(p.on)));
         let class = match &d.class {
             DeltaClass::Plain => FactClass::Plain,
@@ -724,7 +724,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// An own cover (spec/validity.md §2.6 Own cover): its path gave the role it needs just before its
-    /// position, and an explicit lowering the timeline applies, signed by its signer, ordered at
+    /// position, and an explicit lowering the timeline applies, signed by its author, ordered at
     /// or after it, lists it.
     fn own_cover(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> bool {
         let FactClass::Snapshot { own: true, .. } = d.class else { return false };
@@ -969,7 +969,7 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    /// The own covers that a lowering among `parts` (whose status changed) lists, by its signer:
+    /// The own covers that a lowering among `parts` (whose status changed) lists, by its author:
     /// such a cover's validity reads that lowering (spec/validity.md §2.6 Own cover).
     pub(super) fn own_listed(&self, parts: &BTreeSet<WriteId>) -> BTreeSet<CommitId> {
         let mut out = BTreeSet::new();

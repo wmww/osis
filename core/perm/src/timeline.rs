@@ -422,7 +422,7 @@ impl<S: Store> Timeline<S> {
         self.roles.get(id).map(|x| &x.0)
     }
 
-    /// A grant write held here: its signer, holder and target.
+    /// A grant write held here: its author, holder and target.
     pub fn grant_op(&self, w: &WriteId) -> Option<(Tid, Holder, Tid)> {
         let c = self.role_commit(&w.0)?;
         let op = c.ops.get(usize::try_from(w.1).ok()?)?;

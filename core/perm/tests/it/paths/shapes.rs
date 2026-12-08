@@ -141,7 +141,7 @@ fn hostile_shapes_judge_alike_without_panicking() {
         let p = robust(&records(), &[gy.clone(), c], &mut rng);
         assert_eq!(p.status(&WriteId(cid(2), 0)), Some(Status::Unapplied), "path of {n}");
     }
-    // a path naming a thing twice is bad input, also when the repeat is the signer or the target
+    // a path naming a thing twice is bad input, also when the repeat is the author or the target
     let twice = commit(2, ms(2), Y, vec![grant(T1, &[A, Y], Z, admin, Some(&[]))]);
     let into = commit(3, ms(2), Y, vec![grant(T1, &[A, T1], Z, admin, Some(&[]))]);
     let p = robust(&records(), &[gy.clone(), twice, into], &mut rng);
@@ -180,7 +180,7 @@ fn hostile_shapes_judge_alike_without_panicking() {
 
 /// A random soup of parts over 8 things: records with cycles, paths repeating things, any holder,
 /// value (`until`, may-grant, floor), frontier (naming any commit, held or not), deltas of every
-/// class; several parts per commit; ties in `ts` and signer.
+/// class; several parts per commit; ties in `ts` and author.
 pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Holder>, Vec<Commit>) {
     let mut r = Rng(i);
     let thing = |r: &mut Rng| 1 + r.below(8) as u32;
@@ -320,7 +320,7 @@ fn thousands_of_addenda_naming_one_commit_cost_one_read_each() {
             commit(3, ms(3), Z, vec![delta(T1, &[A], Role::Write, DeltaClass::Plain)]),
             commit(4, ms(4), H, vec![grant(A, &[], Z, None, Some(&[]))]),
         ];
-        // Z's own (vouching for nothing of its signer), then one by Y that vouches
+        // Z's own (vouching for nothing of its author), then one by Y that vouches
         c.extend((0..k).map(|i| commit(100 + i, ms(5), Z, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(4), ids(&[3]))]) })])));
         c.push(commit(99, ms(6), Y, vec![delta(T1, &[A], Role::Write, DeltaClass::Addendum { entries: BTreeMap::from([(cid(4), ids(&[3]))]) })]));
         let p = Paths::evaluate(&records(), BTreeSet::new(), &c);

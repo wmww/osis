@@ -680,7 +680,7 @@ fn expired_undelete_hides_alike() {
 // ---- root tables (§3.2, §8)
 
 /// A snapshot of a set whose `n` elements each carry a write by a commit of their own: half
-/// commit-form commits (each its own `Sources` entry, `Absorbed` with its signer, a `Facts`
+/// commit-form commits (each its own `Sources` entry, `Absorbed` with its author, a `Facts`
 /// entry naming a purge author), half one session's commits (`Commits` entries), and `n`
 /// frontier-only sessions (`Sources` and `Frontiers` entries). The shape any writer reaches by
 /// writing `n` commits whose writes survive in one aspect.

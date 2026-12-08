@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 pub type CommitId = u32;
 /// Things and nodes share one id space (spec/permissions.md §1.2: a holder is a thing; a
-/// node signs as its node thing, minted with its key). `NodeId` names a signer, `ThingId` a target.
+/// node signs as its node thing, minted with its key). `NodeId` names an author, `ThingId` a target.
 pub type NodeId = u32;
 pub type ThingId = u32;
 
@@ -298,8 +298,8 @@ pub struct Commit {
     pub frontier: Option<Vec<CommitId>>,
     /// `undoes` (spec/history.md §14).
     pub undoes: Option<CommitId>,
-    /// Snapshots only: marked as its signer's own cover (spec/wire.md §4 field 17 bit 0,
-    /// spec/validity.md §1.7 Own cover): only its signer drops a held body under it.
+    /// Snapshots only: marked as its author's own cover (spec/wire.md §4 field 17 bit 0,
+    /// spec/validity.md §1.7 Own cover): only its author drops a held body under it.
     pub own_cover: bool,
     /// `secrets.0` boxes it carries for the node (`fetch`): each opens with the node's own key
     /// and may be forged (it then opens nothing).

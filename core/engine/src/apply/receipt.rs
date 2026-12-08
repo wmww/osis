@@ -176,13 +176,13 @@ mod tests {
     }
 }
 
-/// What a lowering puts in question, per signer: the things its commits resting on the lowered
+/// What a lowering puts in question, per author: the things its commits resting on the lowered
 /// grants write (`scope_of`).
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct LoweringScope {
-    /// Signer -> things whose role-class and admin-only aspects the frontier lists its commits on.
+    /// Author -> things whose role-class and admin-only aspects the frontier lists its commits on.
     pub roles: BTreeMap<Tid, BTreeSet<Tid>>,
-    /// Signer -> things on whose every aspect the frontier lists its commits.
+    /// Author -> things on whose every aspect the frontier lists its commits.
     pub content: BTreeMap<Tid, BTreeSet<Tid>>,
 }
 
@@ -193,15 +193,15 @@ impl LoweringScope {
 }
 
 /// What lowering the grants `grants` (holder, target) puts in question (spec/validity.md §1.7
-/// Frontier): every commit with a part resting on one of them. Of those held, their signers and
+/// Frontier): every commit with a part resting on one of them. Of those held, their authors and
 /// the things they write (a grant-class part by its path, a delta along it:
 /// `osis_perm::paths::Paths::resting`). Of those not held (forgotten under a cover, or never
 /// received: Own cover), who could have signed one and where: whatever reaches the holder by held
-/// grants and records, on whatever the target reaches. The frontier lists each signer's received
-/// commits on those things: every commit resting on the grants, and those of the same signers
+/// grants and records, on whatever the target reaches. The frontier lists each author's received
+/// commits on those things: every commit resting on the grants, and those of the same authors
 /// there along other paths, which a list names to no effect.
 ///
-/// A key's grant (k, S) holds up only commits signed by k as S (its key hop): their signer is S.
+/// A key's grant (k, S) holds up only commits signed by k as S (its key hop): their author is S.
 pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Holder, Tid)]) -> LoweringScope {
     let mut scope = LoweringScope::default();
     for (holder, target) in grants {

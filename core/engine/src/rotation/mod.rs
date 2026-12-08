@@ -496,7 +496,7 @@ pub(crate) enum Departs {
 /// it holds (`departures::names`), its keysets the lowerings it holds in effect on `a`
 /// (`departures::carried`). `held` is this node's view (derived epochs for the switch to secrets
 /// of its own). `departs`: what the same commit departs from `a` (a removal's rotation): its
-/// names mark it by `ts`, signer and blind, and the commit covers that departure itself
+/// names mark it by `ts`, author and blind, and the commit covers that departure itself
 /// (spec/keys.md §10, covers).
 pub(crate) fn rotation_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, boxing: &Boxing, departs: Departs) -> Result<Rotation> {
     rotation_into_with(tx, m, a, roles, held, boxing, departs, false, None)

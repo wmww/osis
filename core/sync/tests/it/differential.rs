@@ -188,7 +188,7 @@ fn a_grant_released_before_anyone_received_it_is_lost() {
 // (a run gives node 0 its stub); node 1 writes it twice (its third body: compacted into a
 // snapshot node 1 signs) and releases it cut off from node 0, which holds it by a strong only
 // after. The writes and the snapshot carrying them are at no node: the oracle counts the snapshot
-// lost with them, by its signer, the writing node (`history::snapshots_lost`).
+// lost with them, by its author, the writing node (`history::snapshots_lost`).
 #[test]
 fn a_snapshot_released_with_the_writes_it_carries_is_lost() {
     use crate::harness::script::*;

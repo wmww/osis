@@ -176,7 +176,7 @@ fn check_types(ak: &str, f: &osis_crdt::Fragment) -> Result<(), Error> {
 }
 
 /// Verifies a received commit blob whose header lists are resolved: signature under the
-/// signer's key, header rules, then every part (hash and range check). `dedup` gives each
+/// signing key, header rules, then every part (hash and range check). `dedup` gives each
 /// thing's dedup secret. Returns the decoded deltas in part order.
 pub fn verify_blob(
     blob: &CommitBlob,

@@ -214,7 +214,7 @@ fn kept_lines(core: &Core, t: &Tid, out: &mut String) {
 
 impl Engine {
     /// Debug builds: what node-held commit `c` is, for naming a trace's `C..`: its kind, its
-    /// signer and the thing it acts for (`View::purge_author`), each thing and aspect it writes
+    /// author and the thing it acts for (`View::purge_author`), each thing and aspect it writes
     /// with that part's validity and hold here, and its rotation, re-seal, undo or expiry if any.
     /// `None` when this node holds no record of it.
     #[doc(hidden)]

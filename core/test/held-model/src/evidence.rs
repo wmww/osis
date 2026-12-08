@@ -11,7 +11,7 @@
 //!   removing a holder resets an entry whose creation (`creation`, named by the reset: the entry in
 //!   force in its writer's walk) is not held (spec/permissions.md §2.1). A pending grant write applies
 //!   nothing.
-//! - **Units.** Signers have no unit; every other thing in `unit_tids` has its own: the thing
+//! - **Units.** Authors have no unit; every other thing in `unit_tids` has its own: the thing
 //!   and the members `Ev::Join`/`Ev::Leave` give it. Which things a
 //!   unit holds is the node closure's question (`addresses`), so here it is an input in time.
 //!   A thing outside `unit_tids` (no unit of its own) is carried only in the units holding it.
@@ -972,8 +972,8 @@ impl World {
 /// What a joint node holds beside its one unit, and logs (`World::joint`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Joint {
-    /// The design: the stub of every holder on a path from the signer to a thing of the unit
-    /// (the world's paths and those its own reading shows) and the signer's own role entries;
+    /// The design: the stub of every holder on a path from the author to a thing of the unit
+    /// (the world's paths and those its own reading shows) and the author's own role entries;
     /// its write logged with what its view requires.
     Paths,
     /// Control of `J-act`: the unit alone.
@@ -1013,9 +1013,9 @@ impl World {
         let (f, b) = (reach(Things::from([a]), true), reach(unit.clone(), false));
         f.intersection(&b).copied().filter(|&x| x != a).collect()
     }
-    /// Holder `h`'s stub at `st`, excerpted to the grants on it from `from` (the signer and the
+    /// Holder `h`'s stub at `st`, excerpted to the grants on it from `from` (the author and the
     /// holders on its paths): its grant writes on those grants as its own unit carries them, with
-    /// their evidence there; the signer's (no unit in the model: its node's own) every written
+    /// their evidence there; the author's (no unit in the model: its node's own) every written
     /// grant write on it, with their evidence.
     pub fn stub(&self, rule: &Rule, st: &State, h: Thing, from: &Things) -> Set {
         let (seeds, avail): (Set, Set) = match st.entries.get(&h) {
@@ -1057,7 +1057,7 @@ impl World {
         }
         out
     }
-    /// The joint property: a node acting as a signer and holding one unit plus its paths'
+    /// The joint property: a node acting as an author and holding one unit plus its paths'
     /// stubs (`joint_held`) judges and acts as the node holding everything.
     /// - `J-judge`: each body S should carry that it holds, it judges as S's reference or as the
     ///   node holding everything (holding a removal S lacks takes it to the latter).
@@ -1132,9 +1132,9 @@ pub mod names {
     use super::Thing;
     /// The mint admin of A, its remover.
     pub const X: Thing = 1;
-    /// A member signer of A; removed, and writing on after.
+    /// A member author of A; removed, and writing on after.
     pub const K: Thing = 2;
-    /// Another member signer of A.
+    /// Another member author of A.
     pub const Q: Thing = 3;
     /// A holder K grants on A (`Shape::grant`).
     pub const Z: Thing = 4;
@@ -1777,7 +1777,7 @@ pub const STORY_UNITS: usize = 6;
 /// roles-model's removed-node story (`paths::Sim`: may-grant grants, finalizes, `until`, covers, purges,
 /// addenda by the state-based rule, commits of several grant writes and of several
 /// things, self-removals, paths of two hops, a thing written by descent)
-/// as an evidence world: its commits written in the order made, by the node of their signer (the
+/// as an evidence world: its commits written in the order made, by the node of their author (the
 /// hostile moves and every commit signed by X, whose keys and secrets the hostile party holds, by one hostile
 /// node), each node syncing what the story's does, readers trusting the honest removals. Units
 /// A, A2, ORG, T1, T2; D1, minted with T1, is in T1's unit (no unit of its own). `units`

@@ -29,7 +29,7 @@ const SIGNER: Tid = Tid::from_bytes([0x21; 15]);
 const LISTED: Tid = Tid::from_bytes([0x22; 15]);
 const THING: Tid = Tid::from_bytes([0x23; 15]);
 const BLIND: [u8; 16] = [0x34; 16];
-/// The signer's session nonce (spec/crdt.md §2.1).
+/// The author's session nonce (spec/crdt.md §2.1).
 const NONCE: [u8; osis_crdt::SESSION_NONCE_LEN] = [0x28; osis_crdt::SESSION_NONCE_LEN];
 const SESSION: Form = Form::Session(NONCE);
 
@@ -37,7 +37,7 @@ fn ts(wall: u64) -> Ts {
     Ts::make(Time(wall), 0).unwrap()
 }
 
-/// The own source of a commit of `form` by the signer (commit form: the placeholder).
+/// The own source of a commit of `form` by the author (commit form: the placeholder).
 fn own(form: Form) -> Source {
     form.own_source(SIGNER, CommitId([0; 32]))
 }

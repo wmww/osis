@@ -685,15 +685,15 @@ pub(crate) fn walk_source<'r>(valid_on: &dyn Fn(&CommitId) -> bool, resets: &dyn
 }
 
 /// What delta `a` of a commit with view `v` is judged by in a purge (spec/crdt.md §8 `Facts`):
-/// its purge-by, and its purge author where that is not its signer.
+/// its purge-by, and its purge author where that is not its author.
 pub(crate) fn header_fact(v: &crate::engine::View, a: &osis_commit::AspectEntry) -> osis_crdt::Fact {
     osis_crdt::Fact { by: a.purge_by, purge_author: v.other_purge_author() }
 }
 
-/// What a snapshot's `Facts` (with its `Absorbed` signers, `absorbed`) state of carried commit
-/// `k` (spec/crdt.md §8): its purge-by and its purge author, the signer where the fact names
-/// none (a session's tid; a commit-form commit's `Absorbed` signer). `None` where the snapshot
-/// names no signer (a commit-form commit it does not list as absorbed): it states nothing of it.
+/// What a snapshot's `Facts` (with its `Absorbed` authors, `absorbed`) state of carried commit
+/// `k` (spec/crdt.md §8): its purge-by and its purge author, the author where the fact names
+/// none (a session's tid; a commit-form commit's `Absorbed` author). `None` where the snapshot
+/// names no author (a commit-form commit it does not list as absorbed): it states nothing of it.
 pub(crate) fn stated(facts: &osis_crdt::Facts, absorbed: &dyn Fn(&CommitId) -> Option<Tid>, k: &(Ts, osis_crdt::Source)) -> Option<(osis_base::PurgeBy, Tid)> {
     let f = facts.get(k).copied().unwrap_or(osis_crdt::Fact::NARROWEST);
     let signer = match k.1.kind() {
@@ -974,7 +974,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
         // the snapshot states what a purge judges the body's writes by as the body does
         // (spec/history.md §5 Covered): a cover never leaves another class or purge author standing
         // for them where the header is not held. Judged on the commits both carry, each as
-        // stated (a fact left out is the narrowest, its purge author the signer where it names none)
+        // stated (a fact left out is the narrowest, its purge author the author where it names none)
         let both: Vec<_> = if held { body.stamps.intersection(&body.part_stamps).cloned().collect() } else { Vec::new() };
         let cover = |k: &(Ts, osis_crdt::Source)| stated(facts, &|x| abs.iter().find(|a| a.0 == *x).map(|a| a.1), k);
         let same = match &body_facts {

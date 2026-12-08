@@ -4,7 +4,7 @@
 //! T1 with A2 at write, and K gives Z write on A2; halfway H removes X. Parties (X one in three)
 //! write A's grants (admin or none,
 //! each listing earlier commits at random), T1's grants along [A] (A2's grant: write or
-//! none), content on T1 along [A] or [A2] (a purge author of the signer or the listed thing),
+//! none), content on T1 along [A] or [A2] (a purge author of the author or the listed thing),
 //! one commit writing a grant on A and A2's on T1 (write, admin or none), addenda against an
 //! earlier lowering, covers carrying earlier content and purges by author.
 //! spec/validity.md §1, §2, spec/history.md §2.
@@ -16,7 +16,7 @@ use roles_model::{Rng, Role};
 
 const PARTIES: [Thing; 6] = [m::H, m::B, m::X, m::N5, m::Z, m::K];
 
-/// One in three commits of other signers may be listed too.
+/// One in three commits of other authors may be listed too.
 fn rng_free(j: Id) -> bool {
     j.is_multiple_of(3)
 }
@@ -71,7 +71,7 @@ pub fn world(i: u64) -> (World, View) {
                     let a = if rng.below(2) == 0 { Role::Admin } else { Role::None };
                     let role = if role == Role::Write && rng.below(2) == 0 { Role::Admin } else { role };
                     let (fa, ft) = (w.cut(&l), w.cut(&list(&mut rng, &|_| true)));
-                    // in the commit's part order (spec/validity.md §1.2): the signer's
+                    // in the commit's part order (spec/validity.md §1.2): the author's
                     // own grant on A is a hop of the path stated for T1, so its part comes last
                     let on_a = |w: &mut World| w.push(s, ts, &[], m::A, Kind::set(h, a).listing(fa.clone()));
                     let on_t = |w: &mut World| w.push(s, ts, &[m::A], m::T1, Kind::set(m::A2, role).listing(ft.clone()));

@@ -39,7 +39,7 @@ pub(crate) struct Shape {
     /// A self-removal: a grant write whose path ends at the holder of the grant it sets, or a key
     /// lowering its own grant on the thing it signs as, acting as that thing.
     pub leave: bool,
-    /// What it rests on in order: its key hop (key, signer), then its path's grants; none where
+    /// What it rests on in order: its key hop (key, author), then its path's grants; none where
     /// not `well`, and none for a key lowering its own grant (it rests on that grant alone).
     pub hops: Vec<(Holder, Tid)>,
 }

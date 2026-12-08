@@ -234,7 +234,7 @@ pub struct Seen {
 struct Judge<'a> {
     w: &'a World,
     held: &'a Held,
-    /// held grant writes in key order: (key, thing, signer, grants applied)
+    /// held grant writes in key order: (key, thing, author, grants applied)
     walk: Vec<((u32, Cid), Id, Vec<(Grant, bool)>)>,
     roles: BTreeMap<Cid, V>,
 }

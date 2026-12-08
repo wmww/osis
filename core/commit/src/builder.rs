@@ -75,7 +75,7 @@ pub struct CommitBuilder {
 }
 
 /// The split form a commit states (spec/wire.md §4 `Split`): its purge author (`None`: the
-/// signer) and, per thing it writes, the things its path lists with the hops it marks direct, and
+/// author) and, per thing it writes, the things its path lists with the hops it marks direct, and
 /// the thing's read roles secret at the epoch its sections are sealed under
 /// (spec/crypto.md §4 Path entry).
 #[derive(Clone, Debug)]
@@ -207,7 +207,7 @@ impl CommitBuilder {
             Some(header.list_secret_for(&dedup, &|f| lists.iter().any(|(g, _)| *g == f)))
         };
         for (f, bytes) in lists {
-            // its signer's record is what a reader needs to resolve the list by: the aspect list
+            // its author's record is what a reader needs to resolve the list by: the aspect list
             // of a commit carrying it must be inline (spec/commits.md §2)
             if f == ListField::Aspects && header.aspects.iter().any(|a| a.tid == header.signer && a.ak.as_str() == crate::retention::CREATED) {
                 return Err(Error::TooLarge("the aspect list of a commit carrying its signer's creation"));

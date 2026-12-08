@@ -144,7 +144,7 @@ impl Header {
 
     /// Whether it may state `p` for a thing it writes.
     pub fn path_allowed(&self, p: &Path) -> bool {
-        // Interim (issues/stated-path-certificates.md): a role commit's index names its signer, until its purge
+        // Interim (issues/stated-path-certificates.md): a role commit's index names its author, until its purge
         // author is indexed along stated paths
         self.kind != Kind::Role || p.purge == 0
     }

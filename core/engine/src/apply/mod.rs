@@ -299,7 +299,7 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
     out
 }
 
-/// The key a commit with header `h` is signed by, its signer's record `author` (spec/wire.md §4
+/// The key a commit with header `h` is signed by, its author's record `author` (spec/wire.md §4
 /// field 1): the key the header names (its second form), else the record's. Bad input, the
 /// commit invalid whole at every reader alike: a second form naming the record's own key, or a
 /// first form on a thing whose record holds none.
@@ -308,7 +308,7 @@ pub(crate) fn carried_records(h: &Header, blob: &CommitBlob, id: &CommitId) -> B
 /// the walk rests the commit on this key's hop (`validity::signing_key`), so the key a part's
 /// role is judged by is exactly the key its signature verified with. Who writes each input: the
 /// header is the commit's sender's (a forged second form names a key it holds no signature
-/// of, and fails the check); the record is fixed by the signer's tid.
+/// of, and fails the check); the record is fixed by the author's tid.
 pub(crate) fn commit_key(h: &Header, author: &CreationRecord) -> Result<VerifyingKey> {
     Ok(VerifyingKey::from_slice(&named_key(h.key, author)?.0)?)
 }
@@ -328,9 +328,9 @@ fn named_key(named: Option<osis_base::SignKey>, author: &CreationRecord) -> Resu
 ///
 /// Invariant: a commit is treated as verified only if these exact signature bytes verified under
 /// this exact key. A verdict (`osis_commit::Signed`) is a hash of the key, the signed digest and
-/// the signature, made only by a check, by the signer, or kept with the commit: the held commit's
+/// the signature, made only by a check, by its writer, or kept with the commit: the held commit's
 /// (`Meta::signed`, the verdict on the signatures its record holds) and `known` (one this
-/// ingest already reached, or the signer's own) answer only when they are the verdict on exactly
+/// ingest already reached, or the author's own) answer only when they are the verdict on exactly
 /// these bytes and key; a copy with other signature bytes, or a key resolved otherwise since
 /// (another record or epoch key for its author), is checked anew.
 pub(crate) fn signature(core: &crate::engine::Core, id: &CommitId, sigs: &osis_commit::Sigs, key: &VerifyingKey, known: Option<osis_commit::Signed>) -> Option<osis_commit::Signed> {
@@ -343,7 +343,7 @@ pub(crate) fn signature(core: &crate::engine::Core, id: &CommitId, sigs: &osis_c
     osis_commit::verify_signature(id, sigs, key).ok()
 }
 
-/// Whether `blob`'s signature is by its key (`commit_key`), the signer's record from `record`,
+/// Whether `blob`'s signature is by its key (`commit_key`), the author's record from `record`,
 /// `known` a verdict kept for it (`signature`): `None` when that cannot be told yet (no record).
 pub(crate) fn signed_by_author(core: &crate::engine::Core, blob: &CommitBlob, id: &CommitId, record: Option<&CreationRecord>, known: Option<osis_commit::Signed>) -> Option<bool> {
     match commit_key(&blob.header, record?) {
@@ -604,7 +604,7 @@ pub(crate) fn resolve_lists(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitI
     }
 }
 
-/// Resolves the header lists of `h` from held blobs where its signer's record and every list are
+/// Resolves the header lists of `h` from held blobs where its author's record and every list are
 /// here, else leaves it as it was. Whether it is resolved.
 pub(crate) fn resolve_held(tx: &mut Tx<'_>, h: &mut Header) -> bool {
     if !h.is_resolved()
@@ -1010,7 +1010,7 @@ pub(crate) fn named_waits(core: &crate::engine::Core, t: &Tid, e: &osis_crypto::
     core.epochs(t).and_then(|x| x.read.get(e).map(|i| i.waiting)).unwrap_or(false)
 }
 
-/// The signer's record of commit `h`, else what it waits for whole: that record, or the record
+/// The author's record of commit `h`, else what it waits for whole: that record, or the record
 /// of its purge author, a member of every thing's path.
 // the other listed things' records, and those up their chains, are each part's wait
 // (`thing_wait`)
@@ -1405,7 +1405,7 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
 /// (read from it: first). Whether it was pending.
 fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     crate::retention::forget_waiting_leftovers(tx, id)?;
-    // nothing of it held: no copy of it is needed again, nor its signers' chains for it
+    // nothing of it held: no copy of it is needed again, nor its authors' chains for it
     if !tx.core.ix.commits.contains_key(id) {
         pending_left(tx.core, id);
     }
@@ -1611,7 +1611,7 @@ fn held_and_skip(tx: &mut Tx<'_>, id: &CommitId) -> Result<(CommitBlob, BTreeSet
 pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commit::Signed, received: Time) -> Result<()> {
     let id = blob.id();
     let mut b = blob.clone();
-    // a path stating a grant nobody granted its signer gives it nothing (`thing_wait`)
+    // a path stating a grant nobody granted its author gives it nothing (`thing_wait`)
     let h = blob.header.clone();
     let ungranted = |ai: usize| Error::Permission { tid: h.aspects.get(ai).map_or(h.signer, |a| a.tid), needs: osis_base::Role::Write };
     match examine(tx, &mut b, &id, &BTreeSet::new(), Origin::Local, &mut Some(signed))? {

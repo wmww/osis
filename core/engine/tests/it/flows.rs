@@ -601,7 +601,7 @@ fn removal_with_another_path_keeps_all() {
 // unknown) yields reading-only secrets; once it proves bad and is dropped, they go.
 #[test]
 fn dropped_pending_grant_drops_reading_secrets() {
-    // bob never met alice: her node thing, the grant's signer, is unknown to him
+    // bob never met alice: her node thing, the grant's author, is unknown to him
     let peer = |seed| osis_engine::local_peer::Peer::new(seed, crate::common::T0).unwrap();
     let mut lp = LocalPeer::apart(vec![peer(1), peer(2)], 0);
     let pa = lp.peers[0].engine.tid();
@@ -634,7 +634,7 @@ fn dropped_pending_grant_drops_reading_secrets() {
 }
 
 // spec/keys.md §9 (Reading-only secrets), notes/engine-store.md Rebuild: a pending grant's
-// boxes read while its signer is unknown, then again once the signer's record arrives (the open's
+// boxes read while its author is unknown, then again once the author's record arrives (the open's
 // sweep reads every pending commit's boxes), give the secret the same sources: one per pending
 // commit, so a store opened afresh equals the live node.
 #[test]
@@ -648,7 +648,7 @@ fn a_pending_grant_read_before_and_after_its_signer_is_known_is_one_source() {
     let alices: Vec<CommitId> = lp.peers[0].engine.commit_ids();
     let g = thing_of(&mut lp, 0, pa);
     let grant = *lp.peers[0].engine.grant(&g, &pb, &grant_of(Role::Read)).unwrap().commits.last().unwrap();
-    // the grant alone, its signer unknown: its boxes read for reading only
+    // the grant alone, its author unknown: its boxes read for reading only
     let pk = lp.peers[0].engine.package(&grant).unwrap().unwrap();
     lp.peers[1].receive(&pk.bytes, pk.blobs.clone()).unwrap();
     assert!(lp.peers[1].engine.core.created(&pa).is_none());
@@ -1024,7 +1024,7 @@ fn link_spec(target: Tid, role: Role, until: Option<osis_base::Time>) -> osis_en
 // spec/crdt.md §3.2 (commit form: own writes first among commits), spec/commits.md §4: a
 // redemption signed as L rewrites K's history boxes (remove + put next to the sharer node's
 // entries); its deltas must encode canonically whichever way L's and the sharer's tids sort (the
-// writer once encoded own writes under the signer's own source, out of the reader's order).
+// writer once encoded own writes under the author's own source, out of the reader's order).
 #[test]
 fn commit_form_redemption_canonical() {
     for l_first in [false, true] {

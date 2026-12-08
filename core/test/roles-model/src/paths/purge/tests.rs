@@ -41,7 +41,7 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
     assert!(read(&w, &Rules::fixed(), &[]).purged.is_empty(), "{by_w}");
 }
 
-/// A removed signer's backdated request by whole aspect, and its backdated destruction, take
+/// A removed author's backdated request by whole aspect, and its backdated destruction, take
 /// nothing, trusted or not; listed by the removal they stand. The request read at its key alone
 /// (`-purge-at-key`, "gone means gone") erases what the removal holds out; a destruction is a
 /// closing part, judged by the walk whatever that variant says (spec/history.md §11 Destruction).

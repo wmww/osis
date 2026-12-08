@@ -507,7 +507,7 @@ fn an_expiring_purge_of_a_forgotten_write_is_refused() {
 
 /// `world` with admin 0's thing X, which writer 1 writes and which holds write on the thing:
 /// writer 1 writes `SECRET` acting as X, purgeable by its author or an admin (X its purge author,
-/// writer 1 its signer); admin 0 gets it and writes a snapshot of the register. X, the commit and
+/// writer 1 its author); admin 0 gets it and writes a snapshot of the register. X, the commit and
 /// admin 0's snapshot.
 fn written_as_x(lp: &mut LocalPeer, t: Tid) -> (Tid, CommitId, CommitId) {
     let mut m = Mutation::new();
@@ -548,12 +548,12 @@ fn reads_after(lp: &mut LocalPeer, t: Tid, c: CommitId, ids: &[(usize, CommitId)
     e.get(&t, &reg()).unwrap() == Some(Value::Str("SECRET".into()))
 }
 
-// spec/crdt.md §8 (Facts: its purge author where that is not its signer),
+// spec/crdt.md §8 (Facts: its purge author where that is not its author),
 // spec/history.md §8 (Without the header): admin 0's snapshot states, for writer 1's write made as X, the
-// purge author its own commit named: X, neither writer 1 (its signer) nor admin 0 (the
+// purge author its own commit named: X, neither writer 1 (its author) nor admin 0 (the
 // snapshot's). Reader 2, holding the snapshot and never the commit, has the copy taken by a
 // request by author X and kept against one by author writer 1. Fails with a fact naming the
-// snapshot's signer or the carried commit's.
+// snapshot's author or the carried commit's.
 #[test]
 fn a_snapshot_states_each_carried_writes_own_purge_author() {
     for (by_x, takes) in [(true, true), (false, false)] {
@@ -567,7 +567,7 @@ fn a_snapshot_states_each_carried_writes_own_purge_author() {
 // spec/history.md §8 (Without the header: dropped only if it stands by every held valid snapshot),
 // issues/forged-copy-undetected.md (a snapshot's word for a carried write is never compared with
 // the original): admin 0's snapshot
-// misnames writer 1's write made as X, stating its signer, writer 1, as its purge author
+// misnames writer 1's write made as X, stating its author, writer 1, as its purge author
 // (a fact naming none). Reader 2 holding that
 // snapshot alone has the copy taken by a request by author writer 1, as by any snapshot's word
 // (today's behaviour, the owner's question); holding writer 1's honest snapshot too, the two

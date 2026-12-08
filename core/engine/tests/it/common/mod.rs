@@ -516,7 +516,7 @@ pub fn forge_snapshot_with(lp: &mut LocalPeer, by: usize, t: Tid, a: &osis_base:
     forge_snapshot_absorbing(lp, by, t, a, ts, f, frontiers, Default::default())
 }
 
-/// `forge_snapshot_with` listing `absorbed` (commit ID -> signer).
+/// `forge_snapshot_with` listing `absorbed` (commit ID -> author).
 #[allow(clippy::too_many_arguments)]
 pub fn forge_snapshot_absorbing(lp: &mut LocalPeer, by: usize, t: Tid, a: &osis_base::Ak, ts: osis_base::Ts, f: osis_crdt::Fragment, frontiers: osis_crdt::Frontiers, absorbed: std::collections::BTreeMap<osis_base::CommitId, Tid>) -> Vec<u8> {
     use osis_commit::{Form, Kind, writer_ctx};
@@ -537,7 +537,7 @@ pub fn forge_snapshot_bytes(lp: &mut LocalPeer, by: usize, t: Tid, a: &osis_base
     seal(lp, by, cb, &[t]).encode()
 }
 
-/// One write of `v` on `(t, a)` (typed by the core view of `a`, else untyped) by `cb`'s signer
+/// One write of `v` on `(t, a)` (typed by the core view of `a`, else untyped) by `cb`'s author
 /// under its form, kind and time, its counters from `lo`; purge-by left to the caller.
 pub fn forged_write(cb: &osis_commit::CommitBuilder, t: Tid, a: &Ak, lo: u64, v: &Value) -> osis_commit::AspectWrite {
     use osis_crdt::{Delta, Writer, create, encode_delta};

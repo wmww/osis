@@ -320,7 +320,7 @@ fn every_forget_of_a_world_of_every_case_reads_as_from_scratch() {
     }
 }
 
-/// A `doc.0` delta on `on` along `path` of `purge_by`, its signer its purge author.
+/// A `doc.0` delta on `on` along `path` of `purge_by`, its author its purge author.
 fn doc(on: u32, path: &[u32], purge_by: PurgeBy) -> Part {
     let d = Delta { aspect: Ak::new("doc.0").unwrap(), needs: Role::Write, purge_author: 0, purge_by, class: DeltaClass::Plain };
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }

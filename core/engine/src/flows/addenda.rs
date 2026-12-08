@@ -27,7 +27,7 @@
 //! that leaves this node's role as it was decides nothing. So a removal owing nothing costs nothing per step,
 //! and a node ingesting a history it received after it (a joiner) judges each removal once.
 //!
-//! Who writes each input: R, the candidates and every addendum are their signers' word (a
+//! Who writes each input: R, the candidates and every addendum are their authors' word (a
 //! removed party may sign any number, at any key and `ts`; any writer writes `addenda.0`); the
 //! walk and layer 2 judge them all. An addendum is content: it moves no component, so a flood of
 //! them gathers nothing; one keyed by R decides R again, once per addendum. This node writes only
@@ -511,7 +511,7 @@ fn gather(core: &Core, r: &CommitId, me: Tid, count: bool) -> Option<Gathered> {
 /// a holder of the role a part needs). Reads, beside `g`, its own addenda keyed by R and their
 /// validity (the epoch rule's counting among it) and the commits still held.
 ///
-/// Who writes each input: R and the candidates are their signers' word, judged by the walk and
+/// Who writes each input: R and the candidates are their authors' word, judged by the walk and
 /// layer 2; every addendum on N (any writer's, a removed party's forged ones included) is judged
 /// by the walk's least fixpoint, and only this node's own valid ones stop it owing.
 fn unvouched(core: &Core, r: &CommitId, g: &Gathered, me: Tid) -> BTreeMap<Tid, (BTreeSet<CommitId>, BTreeSet<Role>)> {

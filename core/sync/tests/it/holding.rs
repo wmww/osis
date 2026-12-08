@@ -1247,7 +1247,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
 
 // spec/crypto.md §4 (Who wraps under what), spec/sync-opens.md §6 (outdated: a removed holder is
 // served its removal): Bob's node 1 mints T0 and grants Alice and K read; Alice away, Bob's node
-// 2 (a signer new to her) removes her and node 1 then removes K. Back, she judges her removal:
+// 2 (an author new to her) removes her and node 1 then removes K. Back, she judges her removal:
 // its evidence opens under an epoch she holds though another rotation followed it.
 #[test]
 fn a_reader_away_judges_its_removal_past_a_later_rotation() {

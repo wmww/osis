@@ -149,7 +149,7 @@ fn validate_role_commit() {
     let mut x = h.clone();
     x.form = crate::tests::SESSION;
     assert!(invalid(&x).to_string().contains("session form outside a content commit"));
-    // Interim (issues/stated-path-certificates.md): a role commit's index names its signer
+    // Interim (issues/stated-path-certificates.md): a role commit's index names its author
     let mut x = h.clone();
     x.path = Paths::One(Path::through(t(9)));
     assert!(invalid(&x).to_string().contains("a path this commit may not state"));

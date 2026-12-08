@@ -2041,7 +2041,7 @@ fn a_commit_writes_its_paths_end_and_what_hangs_from_it() {
 
 /// A write may be by the thing it writes (notes/path-form.md, Whom a write is by): X writes T1 stating
 /// [A, T1] and naming T1. No request's chain holds T1, so B's purge by author T1 takes nothing; a
-/// request by a signer with no path to T1 is invalid.
+/// request by an author with no path to T1 is invalid.
 #[test]
 fn a_write_by_the_thing_it_writes_is_purged_by_no_request_by_author() {
     let (mut w, ..) = paired();
@@ -2122,8 +2122,8 @@ fn a_purge_holds_the_right_only_through_its_own_chain() {
     assert_eq!(fixed(&w, &[]).purged, Set::from([k]));
 }
 
-/// A removed signer's backdated purge through the cut grant takes nothing, trusted or not; listed
-/// by the removal it stands; a purge through a path the signer keeps still holds.
+/// A removed author's backdated purge through the cut grant takes nothing, trusted or not; listed
+/// by the removal it stands; a purge through a path the author keeps still holds.
 #[test]
 fn a_removed_signers_backdated_purge_takes_nothing() {
     let mut w = guests();
@@ -2307,7 +2307,7 @@ fn redeem(w: &mut World, ts: u32, r: Thing) -> Vec<Id> {
 }
 
 /// The reading trusting nothing, checked to be the reading of a relabelling keeping the key
-/// order (commits sharing `ts` and signer, a commit's parts among them, keep theirs).
+/// order (commits sharing `ts` and author, a commit's parts among them, keep theirs).
 fn keyed(w: &World) -> Reading {
     let rd = fixed(w, &[]);
     assert!(one_reading_relabelled(w, &Rules::fixed(), &View::all(w), &rd));

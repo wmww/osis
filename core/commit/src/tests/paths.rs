@@ -42,9 +42,9 @@ fn path_len(h: &Header) -> usize {
 
 // spec/wire.md §4 field 2: a path in the clear round-trips with the empty path, one listed thing
 // and MAX_PATH_THINGS of them; the decoder rejects a path past MAX_PATH_THINGS, an index past
-// its things, a thing twice, the signer listed, a key commitment in a path in the clear; a split
+// its things, a thing twice, the author listed, a key commitment in a path in the clear; a split
 // path of one entry, an entry of no padded length (one without its commitment), two entries
-// committing to one key, or naming its signer as purge author.
+// committing to one key, or naming its author as purge author.
 #[test]
 fn paths_decode_by_their_rules() {
     let many: Vec<_> = (0..MAX_PATH_THINGS).map(|i| osis_base::Tid::from_bytes([i as u8 + 20; 15])).collect();
@@ -408,7 +408,7 @@ fn seal_commit_unchecked(c: &CommitBlob, secret: &dyn Fn(&Tid) -> Secret32) -> E
 }
 
 // Interim (issues/stated-path-certificates.md): the walk reads every thing a commit writes as acting
-// for its one purge author, in the clear in either form, the signer for index 0. A role commit
+// for its one purge author, in the clear in either form, the author for index 0. A role commit
 // whose index names a listed thing is invalid.
 #[test]
 fn interim_acting_is_the_one_purge_author() {

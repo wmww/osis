@@ -135,7 +135,7 @@ pub struct GrantOp {
 pub struct RoleCommit {
     pub id: CommitId,
     pub ts: Ts,
-    /// Its signer (header field 1): the thing it is signed as, and the key that signed it.
+    /// Its author (header field 1): the thing it is signed as, and the key that signed it.
     pub signer: Tid,
     pub key: SignKey,
     /// The things its one stated path lists and the hops it marks direct (spec/wire.md §4
@@ -153,7 +153,7 @@ impl RoleCommit {
         Point { ts: self.ts, node: self.signer, commit: self.id }
     }
 
-    /// The things between its signer and `t` along which it writes `t` (spec/permissions.md §1.4
+    /// The things between its author and `t` along which it writes `t` (spec/permissions.md §1.4
     /// Path): the listed things, less the last where that is `t`.
     pub fn path_to(&self, t: &Tid) -> &[Tid] {
         match self.listed.split_last() {

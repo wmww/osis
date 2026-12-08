@@ -5,10 +5,10 @@
 //! drops) are kept in the order given; an update replays its component from the earliest key it
 //! touches, keeping the events given before any pass reached that key (`Walk::run`).
 //!
-//! The key hop (key, signer) (spec/permissions.md §1.2) is a grant like any, first on every path; a
+//! The key hop (key, author) (spec/permissions.md §1.2) is a grant like any, first on every path; a
 //! record holding a key gives it admin from the start as a mint admin's record grant does.
 //! Components join through the grants a held part sets: a grant none sets stands at its record
-//! value or none, so every commit resting on one signer's key hop shares no component for it.
+//! value or none, so every commit resting on one author's key hop shares no component for it.
 
 use super::path::shape;
 use super::{Changed, Commit, List, Part, PartKind, Status};

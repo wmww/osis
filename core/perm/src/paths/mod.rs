@@ -41,7 +41,7 @@ pub struct Commit {
     pub ts: Ts,
     /// The thing it is signed as.
     pub signer: Tid,
-    /// The key that signed it: its key hop is (key, signer) (spec/permissions.md §1.2).
+    /// The key that signed it: its key hop is (key, author) (spec/permissions.md §1.2).
     pub key: SignKey,
     /// In the header's order: a part's index here is its `WriteId` index.
     pub parts: Vec<Part>,
@@ -51,7 +51,7 @@ pub struct Commit {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Part {
     pub on: Tid,
-    /// [A1..Ak]: the things between the signer and `on` (spec/permissions.md §1.4 Path).
+    /// [A1..Ak]: the things between the author and `on` (spec/permissions.md §1.4 Path).
     pub path: Vec<Tid>,
     /// The hops its path marks direct (spec/permissions.md §1.4 Path, Direct mark): bit j for the hop joining
     /// members j and j + 1 of [S, A1..Ak, on].
@@ -134,7 +134,7 @@ pub struct Delta {
     /// The role its aspect needs: write; admin for an admin-only aspect, `keys.0`,
     /// `secrets.0` and a snapshot carrying one (spec/validity.md §2.6, Compaction snapshot).
     pub needs: Role,
-    /// Its purge author: an index into its members [signer, A1..Ak, the thing] (spec/history.md
+    /// Its purge author: an index into its members [author, A1..Ak, the thing] (spec/history.md
     /// §2 Purge author); past them, bad input.
     pub purge_author: u32,
     pub purge_by: PurgeBy,
@@ -150,7 +150,7 @@ pub enum DeltaClass {
     /// A compaction snapshot's delta, carrying copies of these commits' writes on its thing and
     /// aspect; a list naming the snapshot names them (spec/validity.md §2.6 Copies). `stated`: what it
     /// states of each carried commit (spec/crdt.md §8 `Facts`), read for a copy whose commit is not
-    /// held (spec/history.md §8 Without the header); `own`: marked as its signer's own cover (spec/validity.md §2.6 Own cover).
+    /// held (spec/history.md §8 Without the header); `own`: marked as its author's own cover (spec/validity.md §2.6 Own cover).
     Snapshot { carries: Frontier, stated: BTreeMap<CommitId, Stated>, own: bool },
     /// The `addenda.0` entries its delta creates (spec/validity.md §2.3 Addenda), each an addendum: per
     /// removal its key names, the list its value holds.
@@ -285,7 +285,7 @@ pub struct Changed {
     pub regrant: BTreeSet<(Holder, Tid)>,
     /// Commits whose namers changed: listed by a frontier or an addendum that went or was read
     /// further, carried by a snapshot a held list names that came, went or changed what it
-    /// carries; an own cover a lowering of its signer lists whose status changed.
+    /// carries; an own cover a lowering of its author lists whose status changed.
     pub named: BTreeSet<CommitId>,
     /// Commits, none in `named`, that a snapshot no held list names came or went carrying: a
     /// list alone reads what a snapshot carries for validity (spec/validity.md §2.6 Copies),

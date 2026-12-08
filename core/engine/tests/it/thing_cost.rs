@@ -209,7 +209,7 @@ fn what_a_reader_costs() {
 }
 
 /// A one-value commit on `t` by peer `i` (signed as `as_` where given, by a key granted on it):
-/// (opened bytes, header bytes, path bytes, signer form bytes over the first form, sealed blob
+/// (opened bytes, header bytes, path bytes, `signer` form bytes over the first form, sealed blob
 /// bytes).
 fn small_commit(lp: &mut LocalPeer, i: usize, t: Tid, as_: Option<Tid>, v: &str) -> [usize; 5] {
     let mut m = Mutation::new();
@@ -235,7 +235,7 @@ fn small_commit(lp: &mut LocalPeer, i: usize, t: Tid, as_: Option<Tid>, v: &str)
 // What a small commit costs in the accounts shape (notes/thing-cost.md): no epoch, no inner
 // signature; the account's first node writes the things minted with A along record grants (the empty
 // path, `[0]`, 2 B), a paired node states A (`[0, A]`, 2 B + 16 B), and a key granted on a thing
-// signs in the signer's second form, `[tid, signing_key]` (40 B more, spec/wire.md §4 field 1).
+// signs with the `signer` field's second form, `[tid, signing_key]` (40 B more, spec/wire.md §4 field 1).
 #[test]
 fn what_a_small_commit_costs() {
     let (mut lp, a) = account_two_nodes();

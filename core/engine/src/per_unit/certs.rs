@@ -201,7 +201,7 @@ impl Engine {
     }
 
     /// The records the evidence of `g`'s role entries names (spec/validity.md §3 Evidence of a
-    /// commit: `g`'s, each signer's, those the evidence closes over, and those up their record
+    /// commit: `g`'s, each author's, those the evidence closes over, and those up their record
     /// chains), as `out`'s `role_records` and among its records. The evidence itself, records
     /// closed.
     fn role_records_into(&mut self, ev: &Ev, g: &Tid, out: &mut Certs) -> Certs {
@@ -281,7 +281,7 @@ impl Engine {
         out
     }
 
-    /// `excerpt`'s parts of `c` on `x` (`excerpt_parts`), with the records of `x` and of `c`'s signer,
+    /// `excerpt`'s parts of `c` on `x` (`excerpt_parts`), with the records of `x` and of `c`'s author,
     /// added to `out`.
     pub(crate) fn add_excerpt(&mut self, c: &CommitId, x: &Tid, excerpt: Excerpt, out: &mut Certs) {
         let Some(h) = self.header(c) else { return };
