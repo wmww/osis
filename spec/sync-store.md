@@ -99,7 +99,7 @@ Each operation names a unit S. Writes are signed with the role keys of the recei
   - A node holding S's thing as a stub (spec/sync-set.md §2 Stubs) is shown only S's role entries, purge-request commits included (it declares its class opening S, spec/sync-opens.md §4 Source; spec/sync-streams.md §4), and fetches each whole.
 - **Taking a stamped entry**: a node keeping S unread takes the stamped entries it pulls (spec/sync-streams.md §4) by these rules, each with wrap and stamp.
   - Anyone holding a stamped entry may relay it. A stamp under a superseded write key is refused (code 9, which carries nothing more, never the head): such an entry goes as a deposit (spec/sync-deposits.md §1).
-  - A stamp counts while the epoch whose write key it verifies under counts: a stamp held under an epoch whose rotation lost validity (the head moved back, §3) is charged as unstamped, to the peer that brought it, or not kept when that peer is gone (§5 Peer budget).
+  - A stamp counts while the epoch whose write key it verifies under counts; one that stops counting leaves its entry charged as unstamped (§5 Peer budget).
   - Refused: a bad stamp; a blob whose prefix expiry has passed; a blob ID with a tombstone; a blob above `MAX_BLOB` (code 3); an ephemeral blob past S's ephemeral cap (code 12).
   - A stamped entry of a deposited entry's blob ID replaces its wrap and stamp and clears its deposited flag.
   - A stamped entry's wrap and stamp never change while it lives: taking its blob ID again changes nothing and logs no event, as does a deposit of a held blob ID.

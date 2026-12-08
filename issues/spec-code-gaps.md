@@ -16,7 +16,7 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 - Code only: osis-schema refuses schemas past `MAX_EXPAND` 64, `MAX_TYPE_DEPTH` 256, `MAX_INSTANCES` 10 000, `MAX_CHECK_WORK` 100 000, `MAX_NEST` 64 and `MAX_CHECK_DEPTH` (core/schema/src/schema.rs); no spec states them, so another implementation could accept a schema osis refuses. [Normal: whether a schema is valid must be the same everywhere; state the limits, or one work bound replacing them, checked against notes/arbitrary-values.md.]
 
 ## spec/validity.md, spec/links.md
-- The four §5.2 Sides and §1.8 The list items below are one design job (sides, held first, the told counter-removal, the list leaving out what moves R's end earlier), left for its own task.
+- The four §5.2 Sides and §1.8 The list items below are one design job (sides, held first, the told counter-removal, the list leaving out what shortens R's span), left for its own task.
 - §5.2 Held first records R trusted at the update that brings another party's seed of R, dispute or not; `sides::after_update` judges only the update's disputes, so a lowering that becomes a dispute later (its seed void then, applying after some other change) gets no side where the spec trusts it. [Low.]
   **Rule**: Held first fires when the commits taken in between two readings bring a seed S of held lowering R and the reading before applied R; nothing requires R's trust to change the reading at that update.
   **Code**: `sides::after_update` walks `Timeline::disputes()` only and `held_first` needs S in that update's `fresh`. If S is void when it arrives (its author's authority ended by another lowering), R is no dispute then and nothing is recorded; when a later update makes S apply (that other lowering voided, or a user choice), R becomes a dispute with no fresh seed: no side, the walk's.
@@ -24,7 +24,7 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
   **Fix shape**: judge held first per fresh remote grant-class part over every held frontier-carrying lowering it seeds (the walk's `seeds_alone` inverted), not over the update's disputes; or restate the spec rule at dispute detection if the simpler rule is accepted (disputes take the simplest rule to build).
 - §5.2 The counter-removal is told: only roles-model builds it (`countered`); `Engine::disputes` lists none. [Medium: port the model's rule.]
 - §5.2 "cannot stand beside" and choosing R dropping the others: unbuilt (`sides.rs` comment); "Its own" records lazily, equivalent only while that is unbuilt. [Medium/large, together; notes/perm-paths.md Read short of the spec.]
-- §1.8 The list (leave out what moves R's end earlier): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
+- §1.8 The list (leave out what shortens R's span): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
 - spec/links.md §2 Redeem, a link ended once every route refused L's claim key: unbuilt (issues/waits-on-a-designated-node.md, Ended link every source refuses). [Medium.]
 - §2.7 "A part on a core aspect is invalid" (ephemeral parts): no check; a core-form ephemeral AK may not be reachable. [Unsure: delete the clause if unreachable.]
 ## spec/crdt.md

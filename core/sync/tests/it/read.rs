@@ -1571,7 +1571,7 @@ fn a_deposit_is_stamped_only_as_promoted() {
 
 // spec/sync-deposits.md §2 (Promotion: only once a complete pass of S begun after the deposit
 // arrived and after the verdicts it rests on last turned has ended), spec/commits.md §4
-// Provisional: a deposit the promotion rule passes waits for such a pass (status runs one: read
+// Acts on a verdict: a deposit the promotion rule passes waits for such a pass (status runs one: read
 // wants it); a pass begun before its grounds moved again counts not.
 #[test]
 fn a_deposit_is_promoted_only_past_a_complete_pass() {
@@ -1598,7 +1598,7 @@ fn a_deposit_is_promoted_only_past_a_complete_pass() {
 
 // spec/sync-judgement.md §4 (Deletes: a delete resting on a verdict is sent only once a complete
 // pass of S begun after that verdict last turned has ended), spec/commits.md §4
-// Provisional: a body coming to be covered (its snapshot judged valid) is deleted at K only past
+// Acts on a verdict: a body coming to be covered (its snapshot judged valid) is deleted at K only past
 // such a pass, as is one purged; a duplicate rests on no verdict and goes at once.
 #[test]
 fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass() {

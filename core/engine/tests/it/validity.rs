@@ -3791,7 +3791,7 @@ fn opened_sections(f: &osis_commit::CommitBlob, c: &osis_commit::CommitBlob, pla
 // spec/wire.md §4 `Split` (an entry that is no padded list, breaks `Path`'s rules or leaves out the
 // purge author leaves its thing's parts holding nothing at every reader of it; a section carrying a
 // key its entry does not commit to, or a key beyond its parts' things, holds nothing), spec/commits.md
-// §4 Hostile input: Bob's split commit writing D (through H) and P, forged and signed again. Each
+// §4 Path entries: Bob's split commit writing D (through H) and P, forged and signed again. Each
 // forgery harms only the things it forges, alike at every reader of them whatever sections each
 // opened and in whatever order: Alice (reads D and P) takes both sections at once, P's then D's, or
 // D's then P's; Carol (reads P) takes P's. An entry under a key of the writer's own, carried by

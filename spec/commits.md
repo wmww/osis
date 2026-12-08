@@ -17,7 +17,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - kind, content or role (§2), and the compaction-snapshot marker;
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
   - optional `expires` (spec/history.md §9);
-  - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7); for a content commit, per thing written, the write epoch its parts are written under (spec/wire.md §4 field 7);
+  - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7); for a content commit, per thing written, its write epoch (spec/keys.md §11 Writing);
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
   - a 16-byte random blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, the frontier (spec/validity.md §1.7 Frontier);
@@ -121,7 +121,7 @@ A pending commit, or a held part that waits, is kept only while something the no
   - an entry under a unit in the node's store whose blob opened as the commit; it goes when it leaves the store;
   - a stranded report taken from a Stranded message (spec/wire.md §11.2), the newest per unit, while the holder it names is a current holder of the unit's thing and the node holds that thing, whose holder keys carry the commit (spec/sync-status.md §4 Stranded). It goes when a newer one on its unit is taken, or its holder or that thing goes.
 - The storage transaction in which its last carrier goes, or that took it from no carrier, leaves the commit as never received, until a carrier brings it again.
-- **Unvouched input**: entries that give the node nothing held (unopened, parked, unjudgeable, their commit pending, or known only for a part dropped as invalid) count against its local bounds per unit and source, unless their stamp verifies under S's head write key (spec/sync-store.md §5). Past them the node keeps neither the entry, nor what pends from it, nor what it knows of its commit, and reports that to the app. What a writer stamped is charged to the peer that brought it once the write key is not the head's.
+- **Unvouched input**: an entry that gives the node nothing held (unopened, parked, unjudgeable, its commit pending, or known only for a part dropped as invalid) is charged to the peer that brought it, unless a counting stamp vouches for it (spec/sync-store.md §5 Peer budget). Past that bound the node keeps neither the entry, nor what pends from it, nor what it knows of its commit, and reports that to the app.
 - **Records**: a record a record blob carries (spec/wire.md §3) is learned only while something awaits it (a commit or part pending for it, a strong to it from a thing of the node closure, spec/sync-set.md §2, or a locator being redeemed naming it, spec/sync-set.md §4), or while it is on the record chain of one learned so. A record blob's other records pend with the entry as their carrier.
 
 ### Unjudgeable

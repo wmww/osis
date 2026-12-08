@@ -79,9 +79,9 @@ Every lowering R of hop h made as an explicit write carries a **frontier**: the 
 
 ### 1.8 The list
 A writer chooses which received commits with grant-class parts resting on h it names; no reader checks the choice, and every node reads the list as written.
-- R's **end**, read in A's own walk over what it had received as of T and R, with R trusted: nothing where R does not apply; else the earliest `ts`, at or after T, at which a hop R rests on by its path stops giving admin (an `until` passing, or a write stamped by then setting it below); else no end. Ends are ordered: nothing, then each `ts` by value, then no end.
-- Where R's end with everything received named is no end, A names all of it.
-- Otherwise A names the received commits resting on h without grant-class parts, and takes those with grant-class parts one at a time in the order it received them, naming each where R's end with it named is not nothing and no earlier than without it.
+- R's **span**, read in A's own walk over what it had received as of T and R, with R trusted: nothing where R does not apply; else up to the earliest `ts`, at or after T, at which a hop R rests on by its path stops giving admin (an `until` passing, or a write stamped by then setting it below); else unbounded. Spans are ordered: nothing, then each `ts` by value, then unbounded.
+- Where R's span with everything received named is unbounded, A names all of it.
+- Otherwise A names the received commits resting on h without grant-class parts, and takes those with grant-class parts one at a time in the order it received them, naming each where R's span with it named is not nothing and no shorter than without it.
 - A lowering is stamped at once with what its writer had received. A client that wants to keep more MAY first sync, for as long as it chooses, the units of the things the lowered hop gave write on.
 
 ## 2. Content

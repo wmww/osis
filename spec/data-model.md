@@ -91,7 +91,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
   - every read applies this alike: typed, untyped, per path and watches;
   - a read of one commit's body (a listed part) holding such a link reads that body whole as not fetched;
   - when a missing blob arrives, the node delivers the aspect, or that commit, to its watches again.
-- Every blob is at most `MAX_BLOB` bytes (spec/wire.md §2); a commit's bound is its header lists' (spec/commits.md §1). A lowering's frontier (spec/validity.md §1) above `CHUNK_THRESHOLD` is chunked the same way.
+- Every blob is at most `MAX_BLOB` bytes (spec/wire.md §2); a commit's bound is its header lists' (spec/commits.md §1). A lowering's frontier (spec/validity.md §1.7 Frontier) above `CHUNK_THRESHOLD` is chunked the same way.
 
 ## 7. Hashing
 - **Keyed content hashes** (delta hashes, link content hashes) are keyed BLAKE3 under the thing's **dedup secret** (spec/crypto.md §5), so only its readers can compute or confirm them.
