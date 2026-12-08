@@ -800,7 +800,7 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
 fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
     let mut waits = std::mem::take(&mut tx.core.waits);
     let core = &*tx.core;
-    let ids = waits.named_due(|t, e| super::named_waits(core, t, e), |c| core.ix.commits.contains_key(c));
+    let ids = waits.named_due(|t, e| super::named_waits(core, t, e));
     tx.core.waits = waits;
     for id in ids {
         let Some(m) = tx.core.ix.commits.get(&id).cloned() else { continue };
