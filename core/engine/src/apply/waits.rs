@@ -37,8 +37,8 @@ pub(crate) fn wakes_of(core: &Core, id: &CommitId, r: &Reason, h: Option<&osis_c
         Reason::Parked | Reason::Unexamined | Reason::Fault => vec![Wake::Open],
         Reason::MissingChain(_) | Reason::UnknownCreated(_) => Vec::new(),
         Reason::Outside(t) => vec![Wake::Enters(*t)],
-        // an epoch's keyset is taken in as role inputs arrive
-        Reason::Epoch(_) => vec![Wake::Moved],
+        // followed by what its waiting reads (`Waits::epochs_due`)
+        Reason::Epoch(..) => Vec::new(),
         Reason::Drift => match h {
             Some(h) => vec![Wake::At(super::parked_until(h.ts))],
             None => vec![Wake::Moved],
@@ -55,7 +55,7 @@ pub(crate) fn wakes_of(core: &Core, id: &CommitId, r: &Reason, h: Option<&osis_c
     let recs: BTreeSet<Tid> = first.into_iter().chain(core.waits.records_of(id).iter().copied()).collect();
     let (held, unknown): (Vec<Tid>, Vec<Tid>) = recs.into_iter().partition(|x| core.created(x).is_some());
     out.extend(unknown.into_iter().map(Wake::Record));
-    if !held.is_empty() || core.waits.awaits_epoch(id) {
+    if !held.is_empty() {
         out.push(Wake::Moved);
     }
     // every thing a content part of it waits to see enter the node closure
@@ -392,9 +392,12 @@ pub(crate) struct Waits {
     /// Pending commits, and applied ones with parts waiting, by the things outside the node
     /// closure their content parts wait to see enter (`Reason::Outside`), noted as `records_of`.
     entries_of: BTreeMap<CommitId, Vec<Tid>>,
-    /// Pending commits, and applied ones with parts waiting, a part of which waits for its write
-    /// epoch (`Reason::Epoch`, whatever their first reason): parked under `Wake::Moved`.
-    epoch_of: BTreeSet<CommitId>,
+    /// Pending commits, and applied ones with parts waiting, by the write epochs their parts
+    /// wait for (`Reason::Epoch`, whatever their first reason), each epoch's waiting followed by
+    /// what it reads (`epochs_due`): an epoch is taken in by whatever route its inputs move.
+    epoch_of: BTreeMap<CommitId, BTreeSet<(Tid, osis_crypto::Epoch)>>,
+    on_epoch: BTreeMap<(Tid, osis_crypto::Epoch), BTreeSet<CommitId>>,
+    epoch_follow: EpochFollow,
     /// Records from record blobs nothing awaits yet (`Loose`).
     pub loose: Loose,
     /// Stamps a carrier of loose records whose every record was learned (`Engine::loose_feed`).
@@ -438,6 +441,16 @@ impl Default for UntakenFollow {
     }
 }
 
+/// `Waits::epoch_follow`.
+#[derive(Clone)]
+struct EpochFollow(Effects<(Tid, osis_crypto::Epoch), bool>);
+
+impl Default for EpochFollow {
+    fn default() -> Self {
+        EpochFollow(Effects::new("write epoch: waits"))
+    }
+}
+
 impl Waits {
     /// A commit's boxes had no room in the reading-only budget (`read_pending_boxes`).
     pub fn box_refused(&mut self, id: CommitId) {
@@ -470,7 +483,11 @@ impl Waits {
             match r {
                 Reason::MissingChain(t) | Reason::UnknownCreated(t) => drop(records.insert(*t)),
                 Reason::Outside(t) => drop(entries.insert(*t)),
-                Reason::Epoch(_) => drop(self.epoch_of.insert(id)),
+                Reason::Epoch(t, e) => {
+                    self.epoch_of.entry(id).or_default().insert((*t, *e));
+                    self.on_epoch.entry((*t, *e)).or_default().insert(id);
+                    self.epoch_follow.0.want((*t, *e));
+                }
                 _ => {}
             }
         }
@@ -503,7 +520,15 @@ impl Waits {
     /// `id` applied, or its last entry left.
     pub fn unawaits(&mut self, id: &CommitId) {
         self.entries_of.remove(id);
-        self.epoch_of.remove(id);
+        for k in self.epoch_of.remove(id).into_iter().flatten() {
+            if let Some(s) = self.on_epoch.get_mut(&k) {
+                s.remove(id);
+                if s.is_empty() {
+                    self.on_epoch.remove(&k);
+                    self.epoch_follow.0.unwant(&k);
+                }
+            }
+        }
         for t in self.records_of.remove(id).into_iter().flatten() {
             if let Some(s) = self.on_record.get_mut(&t) {
                 s.remove(id);
@@ -524,9 +549,24 @@ impl Waits {
         self.entries_of.get(id).map_or(&[], |v| v.as_slice())
     }
 
-    /// Whether a part of `id` waits for its write epoch (`parts_await`).
-    pub fn awaits_epoch(&self, id: &CommitId) -> bool {
-        self.epoch_of.contains(id)
+    /// The commits a part of which waits for a write epoch now taken in (`parts_await`): of the
+    /// epochs followed, those newly followed or whose inputs moved, judged by `waits`.
+    pub fn epochs_due(&mut self, waits: impl Fn(&Tid, &osis_crypto::Epoch) -> bool) -> Vec<CommitId> {
+        let mut out = Vec::new();
+        for k in self.epoch_follow.0.due() {
+            let Some(ids) = self.on_epoch.get(&k) else {
+                self.epoch_follow.0.unwant(&k);
+                continue;
+            };
+            let now = match self.epoch_follow.0.settle(&k, || waits(&k.0, &k.1)) {
+                Some((_, now)) => now,
+                None => self.epoch_follow.0.current(&k).unwrap_or(true),
+            };
+            if !now {
+                out.extend(ids.iter().copied());
+            }
+        }
+        out
     }
 
 
@@ -643,6 +683,10 @@ pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
     if std::mem::take(&mut core.waits.every_due) {
         out.extend(core.ix.pending.keys().copied());
     }
+    // the commits whose write epoch was taken in, by whatever route (`Waits::epochs_due`)
+    let mut waits = std::mem::take(&mut core.waits);
+    out.extend(waits.epochs_due(|t, e| super::named_waits(core, t, e)));
+    core.waits = waits;
     out.append(&mut core.waits.entered_due);
     for w in &keys {
         out.extend(pend_on.get(w).into_iter().flatten().copied());

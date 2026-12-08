@@ -295,7 +295,7 @@ fn a_write_naming_a_waiting_epoch_waits_with_it() {
     let y = w.y;
     assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting), "Bob's epoch waits at Dave");
     assert!(!reads_key(lp, DAVE, y, "k"), "Dave applies a write under an epoch that waits");
-    assert!(lp.peers[DAVE].engine.pending().iter().any(|(_, r)| *r == crate::Reason::Epoch(y)), "it waits for its epoch: {:?}", lp.peers[DAVE].engine.pending());
+    assert!(lp.peers[DAVE].engine.pending().iter().any(|(_, r)| matches!(r, crate::Reason::Epoch(t, e) if *t == y && *e == written)), "it waits for its epoch: {:?}", lp.peers[DAVE].engine.pending());
     send_skipping(lp, P, DAVE, &BTreeSet::new());
     assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.is_established(&written), "taken in with the keyset");
     assert!(reads_key(lp, DAVE, y, "k"), "the write joins with its epoch");
@@ -438,4 +438,24 @@ fn hostile_reader_boxes_force_at_most_one_rotation_per_rekey() {
         let (taken, rotations) = (keysets(lp).len() - start, read_epochs(lp, y) - epochs);
         assert!(rotations <= taken, "seed {seed}: Bob rotated Y {rotations} times for {taken} keysets of X taken");
     }
+}
+
+/// As above, Dave holding the removal's grant writes before Bob's write: the keyset Bob's epoch
+/// waits for comes alone, moving no grant write, and the part joins with its epoch (failed: it
+/// waited for an unrelated role input to move).
+#[test]
+fn a_write_joins_when_its_epoch_is_taken_in_by_a_keyset_alone() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    lp.role_duties(BOB).unwrap();
+    put_on(lp, BOB, w.y, "k", 1);
+    let written = newest_read(lp, BOB, w.y).unwrap();
+    removal_alone(lp, DAVE, w.x, w.rm);
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let y = w.y;
+    assert!(!reads_key(lp, DAVE, y, "k"), "Dave applies a write under an epoch that waits");
+    send_skipping(lp, P, DAVE, &BTreeSet::new());
+    assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.is_established(&written), "taken in with the keyset");
+    assert!(reads_key(lp, DAVE, y, "k"), "the write joins with its epoch: {:?}", lp.peers[DAVE].engine.pending());
 }

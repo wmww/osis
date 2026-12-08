@@ -70,8 +70,9 @@ pub enum Reason {
     Outside(Tid),
     /// A part waits: the write epoch its header names for its thing waits here (a body of its
     /// keyset is held, not all it names, spec/keys.md §9 Established and current), until it is
-    /// taken in (spec/commits.md §4 Apply).
-    Epoch(Tid),
+    /// taken in (spec/commits.md §4 Apply). The thing whose random epoch it names, and that
+    /// epoch (`WriteEpoch::root`).
+    Epoch(Tid, osis_crypto::Epoch),
     /// `ts` more than `MAX_DRIFT` ahead of the wall clock.
     Drift,
     /// A page of a paged delta or a blob of a linked header list has not arrived.
@@ -691,7 +692,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // epoch or a `ts` ahead names another wait
     let mut unjudged: BTreeMap<usize, Reason> = BTreeMap::new();
     // the parts whose write epoch waits here: each waits alone (`epoch_waits`)
-    let mut named: BTreeSet<usize> = BTreeSet::new();
+    let mut named: BTreeMap<usize, (Tid, osis_crypto::Epoch)> = BTreeMap::new();
     let hostile = origin == Origin::Local && tx.core.skip_writer_rules;
     for (ai, a) in h.aspects.iter().enumerate() {
         if skip.contains(&ai) || blob.part(ai).is_none() {
@@ -708,8 +709,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             // nothing but certificates applies on a thing outside the node closure: content waits
             // until it enters (a node's own commits write only what it holds, `check_written`)
             unjudged.insert(ai, Reason::Outside(a.tid));
-        } else if epoch_waits(tx.core, &h, &a.tid) {
-            named.insert(ai);
+        } else if let Some(k) = epoch_waits(tx.core, &h, &a.tid) {
+            named.insert(ai, k);
         }
     }
     // the slots a held purge request emptied while they waited (`retention::strip_purged`; perhaps just
@@ -751,7 +752,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         }
         blob.parts.retain(|p| !junk.contains(&p.ai));
         unjudged.retain(|ai, _| !junk.contains(ai));
-        named.retain(|ai| !junk.contains(ai));
+        named.retain(|ai, _| !junk.contains(ai));
         tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.signer), detail: "delta hash".into() }, tx.core.hlc.mono());
     }
     if only_junk {
@@ -772,10 +773,8 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         return Ok(Exam::Pending(Reason::Drift));
     }
     let mut aside = Aside::default();
-    for ai in &named {
-        if let Some(a) = h.aspects.get(*ai) {
-            aside.add(Reason::Epoch(a.tid), [*ai]);
-        }
+    for (ai, (t, e)) in &named {
+        aside.add(Reason::Epoch(*t, *e), [*ai]);
     }
     for (t, rec) in &carried {
         if let Some(held) = tx.core.created(t)
@@ -790,7 +789,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     let rules = !(tx.core.skip_writer_rules && h.signer == tx.core.tid());
     let mut bad: Vec<usize> = Vec::new();
     for p in &blob.parts {
-        if skip.contains(&p.ai) || unjudged.contains_key(&p.ai) || named.contains(&p.ai) {
+        if skip.contains(&p.ai) || unjudged.contains_key(&p.ai) || named.contains_key(&p.ai) {
             continue;
         }
         let a = h.aspects.get(p.ai).ok_or(Error::BadInput("part index"))?;
@@ -975,9 +974,16 @@ fn judge_part(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part,
 /// Invariant: a part waits exactly while its named epoch does, a function of held data: the
 /// header is the writer's, signed, and the epoch's wait is its keyset's (`members::set_waiting`).
 /// An epoch this node does not know names nothing it lacks, so nothing waits for it.
-fn epoch_waits(core: &crate::engine::Core, h: &Header, t: &Tid) -> bool {
-    let Some(w) = h.epoch_of(t) else { return false };
-    core.epochs(&w.root(t)).and_then(|e| e.read.get(&w.epoch).map(|i| i.waiting)).unwrap_or(false)
+/// The named epoch, keyed by the thing whose random epoch it is, where it waits.
+fn epoch_waits(core: &crate::engine::Core, h: &Header, t: &Tid) -> Option<(Tid, osis_crypto::Epoch)> {
+    let w = h.epoch_of(t)?;
+    let k = (w.root(t), w.epoch);
+    named_waits(core, &k.0, &k.1).then_some(k)
+}
+
+/// Whether read epoch `e` of `t` waits here (`epoch_waits`; `waits::wake` follows it).
+pub(crate) fn named_waits(core: &crate::engine::Core, t: &Tid, e: &osis_crypto::Epoch) -> bool {
+    core.epochs(t).and_then(|x| x.read.get(e).map(|i| i.waiting)).unwrap_or(false)
 }
 
 /// The signer's record of commit `h`, else what it waits for whole: that record, or the record
@@ -1607,7 +1613,7 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
             Reason::UnknownCreated(_) => "own commit not applicable: a thing's record is unknown",
             Reason::Outside(_) => "own commit not applicable: a thing outside the node closure",
             Reason::Drift => "own commit not applicable: ts drift",
-            Reason::Epoch(_) => "own commit not applicable: its write epoch waits",
+            Reason::Epoch(..) => "own commit not applicable: its write epoch waits",
             Reason::WaitBlobs => "own commit not applicable: blobs missing",
             Reason::Parked | Reason::Unexamined | Reason::Fault => "own commit not applicable: parked",
         })),
