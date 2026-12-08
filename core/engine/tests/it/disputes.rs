@@ -493,7 +493,7 @@ fn refused_then_void(below: bool) {
     assert_eq!(role(&lp), Some(Role::Write), "g applies");
 }
 
-// spec/validity.md §1 (the walk is a function of the held commits), §5.1 Trust set: admins a,
+// spec/validity.md §5.1 Trust set: admins a,
 // b and c of P (c's actor) and of t below it grant and lower one another and a holder k on P and
 // t, on skewed clocks, now and then hearing one another; readers 3 and 4 take every commit, each
 // in its own random order, and take the walk's side in every dispute (default sides follow

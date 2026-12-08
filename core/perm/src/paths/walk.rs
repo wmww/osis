@@ -1309,8 +1309,8 @@ impl Walk {
         it.live && (it.how.is_some() || it.ran > 0)
     }
 
-    /// Whether some pass of the settled walk applies held part `id` (spec/validity.md §4 What a
-    /// node keeps). Invariant: walking without every commit of which no part gives moves no pass:
+    /// Whether some pass of the settled walk applies held part `id` (spec/validity.md §4 What
+    /// gives). Invariant: walking without every commit of which no part gives moves no pass:
     /// a part no pass applies sets no hop, so no verdict or drop reads it, and its own drop
     /// keeps out only what never applies (roles-model `let_go_moves`).
     pub(super) fn gives(&self, id: &WriteId) -> bool {
