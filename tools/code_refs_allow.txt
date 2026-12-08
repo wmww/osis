@@ -72,7 +72,5 @@ Osis::open_link  planned: issues/api-deferred.md (bearer read)
 Tx::header  planned: issues/long-aspect-cost.md
 Try  rejected: notes/api.md (a timeout in the API)
 Value::Large  rejected: notes/api.md
-imbl  third-party: persistent collections crate (notes/snapshot-reads-design.md)
-OrdMap  third-party: imbl
 Backend::view  planned: notes/snapshot-reads-design.md
 StoreRead  planned: notes/snapshot-reads-design.md
