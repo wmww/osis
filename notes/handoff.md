@@ -6,7 +6,7 @@ Running again since Tess's return.
 
 ## In flight
 - `davit-harness2-review`: review of harness part 2 (4336cb4fe7; stub content no longer sent by the harness; certificates item left; workflow).
-- `davit-forks-fable2` (Fable, design only): issues/forks-shared-epoch-after-fight.md (a post-fight epoch valid on both sides leaks via re-grant history). Fork piece 4 core reviewed and landed (eced7cbd7e, 3f19bed9a9: junk makes no fights; a cross-side grant gives no keys; fork differential).
+- `davit-forks-latebox`: build the late-box stale rule (7f2aef8739; replaces "box at a waiting keyset is stale"); Fable design done. Limits accepted by Davit: unaware writer race; shared-epoch writes count on both sides.
 - `davit-admission`: one rule for admission checks (re-checked whenever any input changes, unknown to known included; no self-support); audit, spec, close creation-part-epoch-circular, write-epoch-header-unchecked, forget-created-ignores-record-blobs.
 - `davit-hang`: a hung differential seed (426304194871) — a step budget turns hangs into reported failures; then the hang itself.
 - Issues triage 3 landed (bd9cef40c5): 157 to 127, merged by cause.
