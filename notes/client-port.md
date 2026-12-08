@@ -108,7 +108,7 @@ Built ones with their 0/∞ lines: notes/arbitrary-values-table.md (`MAX_WRITE_O
 - Signed capability tokens: a second signature format and a removal list; `clients^.0` is removable data an admin already edits.
 - **Client-signed commits**: a signature over a header the client did not build is meaningless without the node's validation code; the node signs, as for its account.
 - **Node-authored scope lists**: two mechanisms for one thing, and a node-authored request carries the node's full power (confused deputy); acting as the client's thing makes the engine's role check the one bound.
-- **Thin nodes**, as a default: a node of an account is a full admin of it, so a scoped one needs another threat model; an unscoped one is `pair`. Other policies open (issues/client-auth.md).
+- **Thin nodes**, as a default: a node of an account is a full admin of it, so a scoped one needs another threat model; an unscoped one is `pair`. Other policies open (issues/act-as-several.md).
 - A thing minted with a key per thin client: the node would sign as a second key, and a record holding a key names no mint admin to carry attribution.
 - The main-session tier from key equality: any transport reporting an arbitrary peer key would get it.
 - Values typed by the node: typing is a view, not data.

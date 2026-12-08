@@ -21,7 +21,7 @@ type Copies = BTreeSet<CopyId<Id, Thing>>;
 type HeldCopies = BTreeMap<CopyId<Id, Thing>, Vec<Part<Thing>>>;
 
 /// The model's rule as the derivation is built: no carried-lowering seed.
-// Interim (issues/engine-evidence-trails-model.md): `keysets` goes when the derivation builds the keyset seed
+// Interim (issues/stated-path-certificates.md): `keysets` goes when the derivation builds the keyset seed
 fn derived() -> Rule {
     Rule { keysets: false, ..Rule::fixed() }
 }
@@ -207,7 +207,7 @@ fn the_derivation_agrees_with_the_model_plain() {
     }
 }
 
-// Interim (issues/engine-evidence-trails-model.md, Key hops): a story
+// Interim (issues/stated-path-certificates.md, Carried lowerings and key hops): a story
 // world with a grant write on a key hop or a commit signed by a key other than its signer's own (moves 54, 55) is
 // the model's alone
 fn other_keys(sim: &paths::Sim) -> bool {

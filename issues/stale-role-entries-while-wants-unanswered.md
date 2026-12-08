@@ -1,8 +1,22 @@
-# A source keeps stale role entries while its Wants go unanswered
-> Summary: In osis-sync `first` (a new reader syncing a closure), the minting node ends quiet holding its old record blob under the root and under every member's unit, where the reader holds the blob that replaced it. Seen while the minting node's Wants by ID go unanswered; with no Wants it fetches the reader's entries and they match. Cause untraced.
+# Parts counted missing that no holder serves
+> Summary: One cause, guessed: a node counts a part never received (and asks for it by ID) from what headers and certificate copies name, though no holder has or will serve it: role-commit parts held only from certificate copies (`created.0`, `secrets.0`, `keys.0` on things the node does not read), an expiring delta replaced and covered before anyone else held it, the accounts' and profiles' role and minting commits at an idle reconnect. The asks end after a complete pass (spec/sync-judgement.md §4 Asked by ID), but meanwhile a source in osis-sync `first` never takes the reader's newer role entries, a node's frontier can stop at the gap, and reconnects spend Wants nobody answers.
 > Priority: normal
-> Tags: sync, tests
+> Tags: sync, engine, tests
+
+## A source keeps stale role entries while its Wants go unanswered
+In osis-sync `first` (a new reader syncing a closure), the minting node ends quiet holding its old record blob under the root and under every member's unit, where the reader holds the blob that replaced it. Cause untraced.
 
 Seen in core/sync/tests/it/first.rs (`a_new_reader_logs_no_copy_of_what_its_source_holds`'s worlds), by comparing the store entries of nodes 0 and 2 at quiet. Node 0 holds role commits from certificate copies with parts it never receives (`created.0`, `secrets.0`, `keys.0` on things it does not read) and asks for them by ID (spec/sync-judgement.md §4 Asked by ID); nobody answers. Node 0 then never takes the reader's newer role entries under the root (one stale entry per member too). With the Want gate in `read::judge` off, node 0 fetches them (2 blobs, once per holding) and the stores match.
 
 So something about unanswered Wants keeps node 0 from judging or pulling the reader's newer entries: a convergence gap (issues/diverged-while-held.md). The test's bound (node 0 fetches no more at 5n than at n) passes only through it: once fixed, node 0 fetches the reader's winners, and the test must bound what node 0 lacks rather than fetch counts.
+
+## Wants at an idle reconnect
+In `history::shared(n)` node 1 (keeping the things unread) sends Want for the same few commits (Cf6fcc5, Ca69243, Ce82752, C69ff62, Ca6e160 at the default seed: the accounts' and profiles' role and minting commits), each answered with no entry by every peer. With the missing set's asks ending after a pass, `OSIS_SYNC_TRACE=1` on `idle::an_idle_reconnect_sends_reads_and_judges_the_same_at_10n` shows 25 Wanted `entry: None` over the test (about 120 before). Guessed, not traced: bodies node 1 judges must-hold that no source serves it (a stub's unit served role entries alone, or a unit not shared between the two), or one side naming a unit at a class the other does not serve it by.
+
+## A replaced expiring delta never received
+Under purge on replace, a node that gets an expiring delta's header after every holder dropped its body (replaced and covered) counts it never received: no snapshot's tables reach an expiring delta (`snapshot::covered_join`, spec/history.md §5 Covered), so it is never covered as never received. Since the missing set it is asked for through one pass, not until its expiry.
+- Repro: `setting::covers_settle_over_mixed_lifetimes_and_skewed_clocks` with an assert that no replaced write is `Meta::missing` at any peer fails after write 6: peer 2 writes field 0 expiring in 1 h, peer 0 concurrently expiring in 3 h; peer 2 covers and drops its own before peer 0 or 1 ever held the body, so both hold it `Missing(Plain)` (measured before the missing set: recheck how long now).
+- Not from the expiring cover: `covered_join` never counts an expiring delta not held covered, whatever covers it (a lasting cover of one a lasting write overwrote alike).
+- Cost: fetches no peer can answer; while missing, the node's own frontier for that session may stop at the gap (`frontiers_upto` walks held ranges), so its lasting snapshots reach none of the session's later never-received deltas while it is missing (until its ask ends and it is forgotten as never received, or its expiry: recheck).
+- A fix needs a way for a cover to vouch for an expiring delta it does not carry (its tables claim nothing, spec/crdt.md §8), or a judgment that a delta never received is replaced from its header and the state alone.
+- Not settled by superseded expiring writes (notes/ephemeral.md): that rule compares two held bodies' reads, so a header alone judges nothing; it applies to ephemeral commits only, and an ephemeral entry no source lists is forgotten anyway (spec/sync-compaction.md §2 Presence).

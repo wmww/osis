@@ -20,20 +20,18 @@ With history:
 - issues/memory-per-commit.md: live heap linear in commits held.
 
 With holders:
-- issues/holder-key-churn.md: a removal from m holders costs the network m² (rule).
-- issues/chat-add-cost.md: a joiner judges every member's role commits first.
+- issues/holder-key-churn.md: a removal from m holders costs the network m² (rule); a joiner judges every member's role commits first.
 
 Coarse reruns:
-- issues/derived-state-recomputed.md (engine memos, sync read, status, grants watches, failed addenda), issues/opens-hit-index-cost.md, issues/dispute-writes-kept-uncharged.md (listing), issues/sync-unbuilt.md (Coarse wake).
+- issues/derived-state-recomputed.md (engine memos, sync read, status, grants watches, failed addenda, stub covering), issues/dispute-writes-kept-uncharged.md (listing), issues/sync-unbuilt.md (Coarse wake).
 
 With units and things:
-- issues/many-units-cost.md: work per unit held at a reconnect or first sync.
+- issues/many-units-cost.md: work per unit held at a reconnect or first sync (a first Hit, ephemeral presence relisted each connection, an attach).
 - issues/many-things-cost.md: making one thing follows the account's whole certificate; a 2000-thing test runs by hand.
 - issues/record-chain-depth-cost.md: a chain of d actors costs d³ to sync.
-- issues/attach-pulls-unit-anew.md: an attach costs the size of what it joins.
 
 Whole loads:
-- issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md (O(n) fallbacks), issues/eph-parity.md (relisted each connection).
+- issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md (O(n) fallbacks).
 
 ## Not a problem (here)
 - Constant factors, Later: per-thing bytes (notes/slim-design.md, notes/thing-cost.md), issues/index-check-rebuild-cost.md (a debug check).

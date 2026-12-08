@@ -5,7 +5,7 @@
 
 ## What the built unit costs
 - An entry and stamp per enclosing unit on every commit: measured at about 1230 B on the wire, a sign and two stamp checks per commit per enclosing unit per reader pair, against a bare entry of about 153 B.
-- Work in the size of a thing when a reference to it changes (retag: its live blobs added under, or deleted from, the enclosing unit); attaching an existing thing measured at 83 to 146 KB (issues/attach-pulls-unit-anew.md).
+- Work in the size of a thing when a reference to it changes (retag: its live blobs added under, or deleted from, the enclosing unit); attaching an existing thing measured at 83 to 146 KB (issues/many-units-cost.md (an attach)).
 - Deposits into enclosing units by a nested thing's writers that cannot stamp there, and their promotion; per-unit copies where a unit's readers cannot open every section of a shared blob. These paths are among the least settled code (issues/differential-classes.md and the sync leftovers, notes/priorities.md).
 - What it buys is real only in part: a node keeping one root unread sees one bag of blobs and nothing of its inside, but only while it keeps none of the inner independent things under their own units (nor two overlapping roots); where it does, the same blobs under both show exactly which thing sits inside which. Bursts of entries when a thing is attached or detached show its extent to a node that watches.
 
@@ -34,6 +34,6 @@ Ways tried of hiding a closure's shape from a node keeping units unread (a flat 
 
 ## What the work found that stands whatever the unit is
 - The cost defects of many units: issues/many-units-cost.md.
-- Attaching a thing costs in the size of what it is attached to: issues/attach-pulls-unit-anew.md.
+- Attaching a thing costs in the size of what it is attached to: issues/many-units-cost.md (an attach).
 - A reference from a thing holding only sync on its target should bring it: issues/sync-only-reference.md.
 - What a node keeping data unread may know (its account; that units share a writer): spec/sync-store.md §2 What a sync holder learns; issues/keeper-learns-past-promise.md.

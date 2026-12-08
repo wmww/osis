@@ -34,4 +34,3 @@ The module notes (notes/sync-*.md) point here.
 - Diagnostics: an open refused (unit, code) is not reported.
 - Nothing calls `history_complete` (spec/sync-status.md §3) from the API (`CommitPage::complete` is always true, core/osis/src/commits.rs `listing_here`); the osis API sets caps by a plain write of `core::CAPS` (the node's entry on its account), with no typed reader beyond it.
 
-Larger gaps with their own issue: issues/ended-holder-untold.md.

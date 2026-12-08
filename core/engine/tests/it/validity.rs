@@ -973,7 +973,7 @@ fn write_reg(lp: &mut LocalPeer, i: usize, t: Tid, v: &str) -> osis_engine::Resu
 // node with no path may not write C. A fresh reader of C given n0's certificates for C but A's
 // raw record (the record-link step) holds nothing of the write until that record arrives.
 #[test]
-#[ignore = "issues/writes-on-unheld-things-tests.md"]
+#[ignore = "issues/engine-harness-whole-packages.md"]
 fn record_then_grant_chain_applies() {
     let mut lp = net(3, 0);
     lp.sync_all().unwrap();

@@ -14,7 +14,7 @@ Spec: spec/sync-opens.md §1-§6. Models: core/test/tla/net/NetOpen.tla (the ope
 - Each change of a connection's shared set is a `Moved` (`Joined`, `Left` with `Forgot`/`Kept`, `Ended`; a class change is a leave and a join; a kept record taken or released is one `Taken`/`Released`), handed at once to streams, read, status and deposits.
 
 ## Work follows change
-Per S, the digest of its credentials (`Engine::read_credentials` or `Unread::credentials`) is an `Effects` key; a move advances `changed_at(S)` (the store's `changed_note` row, keeping the digest so a restart advances only what moved), judges S's member in every record in memory holding it, and makes a filter addition and a test due on each connection. Only a whole filter (first contact) and the Hits index walk every unit (issues/opens-hit-index-cost.md). Rejected: S's roster in the digest (every grant would re-judge S on every connection).
+Per S, the digest of its credentials (`Engine::read_credentials` or `Unread::credentials`) is an `Effects` key; a move advances `changed_at(S)` (the store's `changed_note` row, keeping the digest so a restart advances only what moved), judges S's member in every record in memory holding it, and makes a filter addition and a test due on each connection. Only a whole filter (first contact) and the Hits index walk every unit (issues/many-units-cost.md (first Hit)). Rejected: S's roster in the digest (every grant would re-judge S on every connection).
 
 ## Judging and ending
 - An open is judged (`judge_open`) on P's credentials here: admissible and of the head, whole; admissible but not of the head, ended at its credential's epoch; else closed. A member's service is derived: whole where a whole open holds it, else ended at its own thing's open's epoch, else served nothing. Judged in the step of the change, whether or not a connection holds the record; a start follows every kept record with a member or an open once.
@@ -37,7 +37,7 @@ spec/sync-opens.md §1, §3. `one_per_pair` judges before a record is taken (sma
 - A kept record is created in the store before the answer naming it goes. A kept record with a member stays in memory from its first take until it goes; one with none leaves at the `flush` finding no connection holding it. Peer filters (sorted `Vec<u64>`, at most 2^22 entries) leave memory with their connection and are read again at the next take.
 - Changes mark the record dirty; `flush` writes it at the end of the step, after streams wrote positions, so a crash between leaves an older word that streams' rows cover.
 - `flush` evicts past `RECORD_BUDGET` (records in use stay), each with its charges in one transaction, so no peer's entries outlive its record; status is told (`record_gone`). A peer with no record has its charges per connection.
-- Strangers: each record may hold a full filter (about 5 MB on the wire), so a few such connections evict every other record. Taken as a cost attack (evicted peers are read from the start): issues/stranger-records-evict-honest.md.
+- Strangers: each record may hold a full filter (about 5 MB on the wire), so a few such connections evict every other record. Taken as a cost attack (evicted peers are read from the start): issues/resource-limits.md (Stranger records evict honest ones).
 
 ## Peers to wait for
 `Opens::wait_for` (spec/sync-set.md §3 To be waited for) is the one rule for duties that act once no peer could still take or tell what S holds: leave, a self-removal's drop, heard out, a complete pass with no source.

@@ -557,7 +557,7 @@ pub struct World {
     pub stepped: Vec<(usize, bool, usize)>,
     /// Checks after every script step that no entry whose commit the engine knows is left
     /// unparked from a read secret it awaits (`Node::lost_parks`); an entry that never opened (no
-    /// commit known) is outside it (issues/sync-parks-check.md).
+    /// commit known) is outside it (issues/workflow-tools-owed.md, Quiet checks).
     pub parks: bool,
     /// Nodes added from now on record every row and blob their disks are given (`forensic`,
     /// `recorded`), for what an attacker holding a device or watching a store learns.

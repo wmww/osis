@@ -41,7 +41,7 @@
 //!   Where that node's verdict differs from the node holding everything is **the gap**
 //!   (`World::gap`, notes/write-path.md §2 The gap; issues/removed-key-writes-show-far.md),
 //!   counted, never excluded silently.
-//! - **Keysets** (`World::rotate`, notes/write-path.md §2 D2; issues/engine-evidence-trails-model.md):
+//! - **Keysets** (`World::rotate`, notes/write-path.md §2 D2; issues/stated-path-certificates.md):
 //!   a rotation's keyset is a body on its thing carrying the lowerings its writer holds, each whole;
 //!   with `Rule::keysets` they are in the required set of every unit holding the keyset, and a
 //!   keyset pends at a node lacking one of them (spec/keys.md §5, Held keyset).
@@ -117,7 +117,7 @@ pub struct Rule {
     /// False: the control (grants only), which under-reads (record grants open keys as grants do: spec/sync-set.md §2).
     pub records: bool,
     pub lists: Lists,
-    /// The carried-lowering seed (issues/engine-evidence-trails-model.md): a held keyset's carried
+    /// The carried-lowering seed (issues/stated-path-certificates.md): a held keyset's carried
     /// lowerings are in the required set of each unit holding it. False: the control.
     pub keysets: bool,
     /// A node syncing S that cannot stamp it deposits what S's required set takes over its
@@ -827,7 +827,7 @@ impl World {
         }
         out
     }
-    /// P11, carried lowerings (issues/engine-evidence-trails-model.md): every lowering a keyset S holds
+    /// P11, carried lowerings (issues/stated-path-certificates.md): every lowering a keyset S holds
     /// carries is in S's entries and in its
     /// reader's required set (`P11`); a rotator holds what its
     /// keyset carries when it writes it (`P11-held`: the generators' own check).

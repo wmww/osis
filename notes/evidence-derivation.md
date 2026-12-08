@@ -17,7 +17,7 @@ S's evidence is the least set of copies holding: seeds, the bodies' known path e
 State per unit: atoms (per edge, the bodies bringing it) and the closure. Monotone changes extend the closure from what they add; a change that can shrink it (a forget, a body's last atom gone, a thing leaving) marks the unit dirty and closes it again from its seeds: O(its closure), never O(its bodies). Memory per unit: O(edges its bodies use + copies). Lookups are stamped per row, so a value derived from them is due exactly when a row it read moved.
 
 ## Carried lowerings
-A removal reaches another thing by the evidence closure and by carried lowerings (spec/keys.md §5 Holders' keysets): `per_unit/certs.rs` adds the `roles.0` parts of the lowerings a placed keyset carries beside the derivation's output; the derivation does not seed its closure with them, as held-model's `Rule::keysets` does (issues/engine-evidence-trails-model.md).
+A removal reaches another thing by the evidence closure and by carried lowerings (spec/keys.md §5 Holders' keysets): `per_unit/certs.rs` adds the `roles.0` parts of the lowerings a placed keyset carries beside the derivation's output; the derivation does not seed its closure with them, as held-model's `Rule::keysets` does (issues/stated-path-certificates.md).
 
 ## The engine's input
 `evidence::held` reads every held commit (any validity) into copies, from the index, nothing kept: a `roles.0` aspect is one part per grant write along its one path, every other aspect and purge item a content part.

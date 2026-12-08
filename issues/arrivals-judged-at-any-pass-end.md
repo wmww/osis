@@ -1,6 +1,0 @@
-# Arrivals are judged at any complete pass's end, not the one that brought them
-> Summary: `Engine::settle_needs` judges every arrival noted since the last pass end (`Core::pass_due`, one set) whenever any complete pass ends, while spec/history.md §12 judges an arrival when the pass that brought it ends. A unit's pass ending at once (no source to wait for, spec/sync-status.md §1) mid-stream drops what a later message of that stream would have made needed or whole: content waiting Outside a thing whose grant comes next is dropped as never received and fetched again.
-> Priority: low
-> Tags: engine, sync
-
-Cause checked in osis-chat `chat::since_goes_by_arrival`: bob holds the chat, then one hand delivery brings its minting (content waits Outside) and then its grant; the minting puts the chat's unit in bob's sync set, its complete pass ends at once (bob has no peer), `settle_needs` drops the waiting settings, and the grant arriving next finds them missing. The test delivers twice. Real sync heals by fetching the missing parts again (wasted work, not divergence). Arrivals with no pass in flight at all (a deposit taken outside any pass) wait for whichever pass ends next, possibly never on an idle node.

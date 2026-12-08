@@ -26,7 +26,7 @@
 
 ## Input
 Plain structs (`paths::Commit`, `Part`, `PartKind`, `GrantWrite`, `Delta`, `DeltaClass`), independent of the header's types, so the header's renames do not reach them; step 2's adapter fills them from held commits.
-- `Commit`: commit ID, `ts`, signer (the thing signed as), the key that signed it, its parts in header order (a part's index is its `WriteId` index). `Part`: the thing written (`on`), the stated path [A1..Ak], and a grant write (holder, value as `types::Grant` or a removal, holder a thing or a key (`osis_base::Holder`), frontier (`List`: the commits it names whole, which is how the timeline files a header's frontier, `List::whole`; per-thing leaves are the tests' form, issues/models-read-list-leaves.md) or none) or a `Delta`.
+- `Commit`: commit ID, `ts`, signer (the thing signed as), the key that signed it, its parts in header order (a part's index is its `WriteId` index). `Part`: the thing written (`on`), the stated path [A1..Ak], and a grant write (holder, value as `types::Grant` or a removal, holder a thing or a key (`osis_base::Holder`), frontier (`List`: the commits it names whole, which is how the timeline files a header's frontier, `List::whole`; per-thing leaves are the tests' form, issues/models-lag.md) or none) or a `Delta`.
 - `Delta`: aspect (`Ak`), the role it needs (write; admin for an admin-only aspect, `keys.0`, `secrets.0`, a snapshot carrying one), purge-author index into [signer, A1..Ak] (past the path: bad input, invalid), purge-by, class: `Plain` (a content commit's delta), `RoleClass` (judged like content), `Snapshot { carries, stated, own }` (what it states per carried commit; own cover mark), `Addendum { removal, list }`, `Purge { names }` (a request on this part's thing naming `Names::Author(tid)`, `Aspect`, `Commit(commit ID)` on its aspect, or `Destroy`; the header's field 8 items meet a path by the adapter, step 4c: a by-commit item's `[ts, source]` is resolved to the commit it names).
 - Records: thing to its record's holder (its mint admin, or the key it holds), given at construction or by `sync` (descent reads the mint admins; each holder's record grant stands at admin from the start).
 - Trust set: `WriteId`s of grant writes.
@@ -128,14 +128,14 @@ What the engine reads short of spec/permissions.md, each to finish against the m
 - the engine places a grant write among its own commit's by the grants of its own thing's stated path alone, where the walk reads those of every thing the commit writes (a record grant down to another thing written: issues/stated-path-certificates.md, Wait order by one thing's path);
 - a by-commit purge item is read as naming nothing (the engine names its own targets; only the request's right is the walk's), `signers_could` reads possible admins and writers, not `Paths::could_hold`;
 - the list (§5.1): the frontier leaves out no commit with grant-class parts that would end the lowering's authority, and the writer's check (`flows::grants::lower_in`, `usable_role_now`) reads the walk without the lowering trusted, so a removed admin cannot write its counter-removal (sides record its own lowering trusted all the same: `sides::tests`);
-- sides: "cannot stand beside" and "the counter-removal is told" are not read; held first is judged only for the update's disputes (issues/held-first-only-at-disputes.md); `Engine::disputes` clones the timeline per call;
+- sides: "cannot stand beside" and "the counter-removal is told" are not read; held first is judged only for the update's disputes (issues/spec-code-gaps.md, §5.2 Held first); `Engine::disputes` clones the timeline per call;
 - `rotation::members::keyless_in` runs over the whole timeline at every grant change;
 - `Timelines::get`/`path_now` stamp the whole timeline (coarser memo invalidation than per component).
 
 ## Left
 - Certificates and the indexes of a commit's purge author where that is not its author: `Indexes::by_acting` (its record is needed while the commit is held: `retention::needed`), `apply::header_wait`'s wait for its record, `write::check_acts`. What they stand in for is every listed thing of the path (its record needed): issues/stated-path-certificates.md, its sites marked Interim. `engine/acting.rs` is the confined client port (`Mutation::confine`), not a check of the purge author.
 - `paths::Store` over the engine index in place of `MemStore` (about 0.5 KB a held delta in memory until then): issues/perm-eval-cost.md.
-- Parked: the evidence differential runs with held-model's `Rule::keysets` off (issues/engine-evidence-trails-model.md).
+- Parked: the evidence differential runs with held-model's `Rule::keysets` off (issues/stated-path-certificates.md).
 
 ## Rejected
 - **A cap on the depth a void check reads**: the verdict would depend on the cap (notes/arbitrary-values.md). Within one check the walk caches, per (grant, position), the setter deciding a scan below it, so a check reads each grant position once (`counts::a_void_check_reads_each_setter_once`).

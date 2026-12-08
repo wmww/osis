@@ -1,5 +1,5 @@
 # What a node pays for holding many units
-> Summary: Every thing has its own units and a node holds those of every thing it reaches, so work per unit held at a reconnect or a first sync grows with the wrong thing. An idle reconnect is flat (core/sync/tests/it/idle.rs) and a first sync fetches each blob once (first.rs), but its round trips grow per member under thing units. Left: first-sync round trips, opens' filter reload, fixed rows per input, verifications and store rows per member at a first sync.
+> Summary: Every thing has its own units and a node holds those of every thing it reaches, so work per unit held at a reconnect or a first sync grows with the wrong thing. An idle reconnect is flat (core/sync/tests/it/idle.rs) and a first sync fetches each blob once (first.rs), but its round trips grow per member under thing units. Left: first-sync round trips, opens' filter reload, fixed rows per input, verifications and store rows per member at a first sync, a connection's first Hit indexing every shown credential, ephemeral presence relearned per connection, and no count test of an attach.
 > Priority: low
 > Tags: sync, engine, performance
 
@@ -21,3 +21,20 @@ Counts at n and 10n shared units: core/sync/tests/it/idle.rs (an idle reconnect'
 - Making n at once (sharing a tag of n notes): a box per holder each where epochs derive (none rotated), a keys commit each where they go random.
 - Removing one reader from a thing holding roles on n others: each of the n rotates (spec/keys.md §13 Required rotation): commits, bytes, head moves per store, what each remaining holder fetches.
 - A first sync through a node keeping the closure unread only; a first sync interrupted and resumed; start-up and the closure walk, each at n and 10n units.
+
+## A connection's first Hit indexes every shown credential
+a Hit names no unit, so the receiver finds it by indexing every credential it shows on that connection (the Hits are bound to the connection's challenges): one beacon and one Hit hash per shown credential, and a J per unit, at the first Hit of each connection. A known peer that reconnects often while either side changes pays it each time, whatever the two share.
+
+The index is built lazily (core/sync/src/opens/mod.rs `index_all`), so a reconnect the peer Hits nothing on costs nothing per unit; one Hit makes it O(n). A whole filter to a first contact is O(n) anyway; the cost that scales wrongly is a resumed record's.
+
+Option (wire change): a Hit also carries the f-bit value of the beacon it hit in the receiver's filter. The record keeps value -> (S, credential) for its own filter (beacons depend on `r` only, so the map lives with the record and changes per changed S), and the receiver checks the Hit against the few candidates. Costs the record O(n) memory (it already keeps the peer's filter, O(n)) and one maintenance step per record per change of S, so it trades this cost for a per-change one across records: decide with the store's record rows (`RECORD_BUDGET`).
+
+## Ephemeral presence relearned per connection
+A node relearns which memory entries a peer keeping S unread holds on every connection, from each stream's listing of its live ephemeral entries (spec/sync-compaction.md §2, spec/sync-streams.md §4), though only a peer restart loses them. A cost on reconnects, not a correctness gap.
+
+Wanted: list them again only after the peer restarted. Needs a design first: the requester cannot tell a restart (a cursor is sealed, and a restarted log draws its new incarnation only at its first append), the memory part of the node log has no cursor and keeps no deletion events, and the requester would keep presence per peer across connections.
+
+## An attach: no count test
+An attach of a thing held before (its minting known, so something of it may have been forgotten) pulls anew only the attached thing's own units, never the enclosing one (core/engine/src/sync/units.rs `refetch`, spec/sync-judgement.md §4 Dropped bodies); no default test counts an attach at n and 10n yet.
+
+Every part on a thing is a body under its thing unit, so the referrer's units are not pulled (guessed flat, unmeasured); toward keepers of the enclosing kept unit an attach costs the attached thing's size (`keep::an_attach_costs_its_size_*`). Tests to add: an attach at n and 10n members of the enclosing unit and of the attached thing, in default tests (as sync `growth::a_thing_another_node_makes_pulls_nothing_anew` for makes).

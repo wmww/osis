@@ -22,7 +22,7 @@ A unit's address is `kdf("address", tid)`, which anyone holding the tid computes
 A sync holder of T opens the header of every role commit it opens, naming each thing and aspect that commit writes, so a store learns which other things a role commit of T also writes. spec/sync-store.md §2 lists what it may learn (T's roster, admin history, creation record, frontiers, the evidence of T's role entries, its holders' key records), not these headers. Either the spec lists them or the design hides them (issues/per-thing-headers.md would).
 
 ### The filter shown
-A node keeping S unread shows its filter to every connection, so anyone holding S's public values learns it keeps S (issues/sync-tess-calls.md, built the reversible way).
+A node keeping S unread shows its filter to every connection, so anyone holding S's public values learns it keeps S (issues/privacy.md, Defaults built the reversible way).
 
 ## Not a problem
 - A keeper knowing whom it works for (by account, for billing and abuse) and that units share a writer: a writer's evidence copies are the same blobs under each unit it writes in (spec/sync-store.md §2 allows it; issues/privacy.md).

@@ -37,7 +37,7 @@ Rules of notes/write-path.md §1, each with what fails without it.
 31. Dispute candidates are explicit lowerings of another holder's grant: a holder's honest leave carries no list, so as a candidate it shows in honest histories.
 32. A trusted write's seeds are the unlisted writes whose least need its value does not meet: else a trusted lowering to write drops the grants made by the flag that its audit keeps.
 33. Properties compare what users observe, never which grant writes show as applied.
-34, 35, 36. **Idle writes decide fights** (accepted, counted): a write that applies nowhere can give a later lowering its verdict, or a lowering's drops let an earlier write take its authority, deciding a fight among parties that each held the role at their write, unshown, even with honest lists and honest writers. Required properties still hold. issues/idle-write-decides-removal.md.
+34, 35, 36. **Idle writes decide fights** (accepted, counted): a write that applies nowhere can give a later lowering its verdict, or a lowering's drops let an earlier write take its authority, deciding a fight among parties that each held the role at their write, unshown, even with honest lists and honest writers. Required properties still hold. issues/walk-open-readings.md, item 4.
 38. An end (an `until` on a standing admin) is a grant, not a lowering: judged at its key it lets a made-up key end the remover's admin; with forward drops it takes more than a removal and its drops outlive it.
 41. **Open**: no addendum vouches for a purge request (spec/history.md §2), so a request only a witness received in time falls with its writer's removal (`purge witnessed` fails). The fix is modelled but off in `fixed` (`Rules::purge_addenda`: an addendum by a holder of the class's role vouches for a request as for content): issues/addenda-gaps.md.
 43. A self-removal lowers, so `keeps` reads through it only where it gives what is asked: else rewriting its own grant unchanged shields a removal whose drops take that grant.
@@ -45,7 +45,7 @@ Rules of notes/write-path.md §1, each with what fails without it.
 45, 46. The remover keeps its own path against an end the removed party put on it by leaving that write out (L3); so no last-admin rule every node judges is needed, and two admins leaving at once leave a thing adminless.
 47. Reach-back candidates are tried together (W10): two removed keys' backdated lowerings of one admin mask each other, and tried alone neither removal is shown.
 48. Sides need its own (F1), held first (F2), a choice that drops what cannot stand beside it (F4), the counter-removal told (F5) and one side per fight: each control fails safety, liveness or dispute. Its own are commits it made, not those its key signed.
-49. **Open**: in rare `tiny` worlds an idle write of a party that held its role in no reading decides whether a removal applies (`illegit gains N`): issues/idle-write-decides-removal.md.
+49. **Open**: in rare `tiny` worlds an idle write of a party that held its role in no reading decides whether a removal applies (`illegit gains N`): issues/walk-open-readings.md, item 4.
 50. An honest node on the thief's side acts for that side until its user chooses: the cover window widened to "a writer whose walk does not apply the removal" (26).
 51. A recorded lowering's seeds can take its own authority; void trusted lowerings go together and the node reads by the plain walk. Honest trusted lowerings are never void.
 52. A lowering that applied taking nothing is still a side: an honest removal applying behind a thief's twin is what takes a backdated lowering.
@@ -73,7 +73,7 @@ core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_d
 12, 33. A body judged invalid is dropped at once and can be lost though a node holding everything shows it; waiting for a complete pass would only narrow this, since an earlier-ordered removal arriving late moves a verdict after a complete pass too.
 19. A removal on a hop reaches the units reading through the removed-from thing by chain-holder stubs (notes/stubs.md).
 21. Keys open through record grants: a record grant is an admin grant from the mint admin, standing from the thing's creation.
-24. A list entry is read as naming its commit's parts on every thing; the lists in the models are still per-thing leaves (issues/models-read-list-leaves.md).
+24. A list entry is read as naming its commit's parts on every thing; the lists in the models are still per-thing leaves (issues/models-lag.md).
 25. Only a removal waits for the creation of the entry it resets; waiting on every reset fails P1.
 26. A cut's list answers for itself alone (paths 44).
 39. In the model the thief reads its closure as if what it withholds were never written.

@@ -11,7 +11,12 @@
    - `Effects` causes: the key, not only the table, and whether a moved read came from the settle's own rollback;
    - the sync trace: an entry that stays NotOpen shows `+entry` without `+commit` and nothing says why;
    - a held-in-part placement reports misses and bail-outs as bare bools.
-2. **Quiet checks that miss stuck states**: `World::parks` skips store entries never opened (issues/sync-parks-check.md).
+2. **Quiet checks that miss stuck states**: The differential's `World::parks` check (`Node::lost_parks`, over `Follow::lost_parks`) checks only entries whose commit the engine knows yet neither holds nor pends; 20 faulted convergence seeds produce none, so the check never fires, and the entries that truly wait for a read secret (never opened, no commit known) are outside it. A stronger predicate meets ~1,600 unexplained unparked entries.
+   `lost_parks` (core/sync/src/store/follow.rs) counts an entry lost when `blob_commit` is known, `waits` holds and it is not parked. An entry that did not unwrap (`Opened::NotOpen`) has no commit known, so the main parking failure (a NotOpen entry not parked) is invisible to it. A probe over a faulted convergence simulation (20 seeds, at every step end) found 0 entries the check examines.
+
+   Parking is tested directly: asserts the parked entry is examined as the secret arrives (a `park` that does nothing fails it).
+
+   Stronger predicate tried (probe, not committed): a non-own entry, no commit known, unparked, whose wrap opens under none of `Engine::opening_secrets_of(thing)`. Over the same 20 seeds it matched ~1,600 entry-checks (all with bytes; ~200 deposited) while every history converged. Unclassified: they may be legitimate (an entry that opened to records, lists, a linked blob, whose secret left since) or real lost parks masked by the commit arriving another way. Classifying them (log the `Opened` each entry last gave) decides whether the check can be made real or should be dropped (it costs a full scan per step).
 3. **Generator census and a no-room knob**: which of a model's generators write a shape took a temporary panic in `World::put`; the sync harness has no knob holding pushes back, so a test cannot tell an at-once lost-access drop from release's pass wait.
 4. **Smaller items**:
    - The engine's rotation flow unit tests live in the lib binary, so each test edit rebuilds it (4-8 minutes): move them to `tests/it/` (issues/test-time.md, Properties and builds). A test helper reading a holder's boxes from `secrets.0` beside the rotation helpers (grants and re-seals record no box records).

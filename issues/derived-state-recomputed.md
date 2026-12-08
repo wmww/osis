@@ -1,5 +1,5 @@
 # Derived values rerun on reads wider than their answer
-> Summary: Engine, sync read, status and the `osis` watches derive values from what they read (`osis_base::memo`, `Effects`; notes/engine.md, Derived values), but several read wider than what decides their answer, so they rerun on changes that cannot move it: aspect state rows and whole timeline components, validity's five stale sets, read's judgements under a commit logged in many units, a source's lacking count, every grants watch on any role change, a failed addendum decide every transaction; plus debug comparisons and per-ask derivations not yet memos.
+> Summary: Engine, sync read, status and the `osis` watches derive values from what they read (`osis_base::memo`, `Effects`; notes/engine.md, Derived values), but several read wider than what decides their answer, so they rerun on changes that cannot move it: aspect state rows and whole timeline components, validity's five stale sets, read's judgements under a commit logged in many units, a source's lacking count, every grants watch on any role change, a failed addendum decide every transaction, the stub covering walk per change of any shared thing it reaches; plus debug comparisons and per-ask derivations not yet memos.
 > Priority: low
 > Tags: engine, sync, osis, performance, tests
 
@@ -54,3 +54,9 @@ A decide that waits (a thing outside the node closure, minting or keys not arriv
 Each change is checked by counted work (a step with nothing new derives no key, checks no signature, decodes no commit), never time.
 
 - **Blob stamp cleanup re-runs key indexes**: the store blob table's routine removal-stamp prune (every 65 removals) moves `index: secrets`, `index: boxed`, `timelines: into` and `timelines: held`, so judgements re-run though nothing they read changed (seen in `growth::a_declined_grant_returns_storage_to_a_fresh_worlds` round 10; the test now holds the prune off with `memo::prune_removals(false)`).
+
+## Serving holder stubs walks the shared things it reaches
+`Core::stub_covering_now` (spec/sync-opens.md §4 Covers, a thing unit in the stub class) walks every thing that is no leaf its thing reaches (`Held::reach_branching`) whenever one of them moves: for a node thing, its account's shared things, per change there. Leaves (things minted and shared with nobody) cost nothing.
+
+- Counted: engine `scale::a_node_things_stub_covering_is_flat_in_unshared_things` (3 things judged at 10 and 100 unshared things). Not counted against many shared things.
+- What a fix needs: the sharing points on which a thing holds sync or above, kept per thing and moved only where a grant on the way moves; a recursive memo cannot do it (grants form cycles: a cutoff's row read while that cutoff judges panics).

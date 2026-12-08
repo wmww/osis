@@ -13,7 +13,7 @@ What a node shows is a function of the commits it holds (spec/overview.md Determ
 
 ## held-model comparison (`tests/it/held.rs`, `Cfg::model`)
 Every judged node is converted into held-model's input and compared on what a user observes: applied commits, validity, which grant writes apply, rosters, reads, no forbidden value held, no covered purge-on-replace body held, and promised history (no body dropped that the held settings keep). Bodies are crdt-model fragments decoded from the engine's wire bytes. Every difference is tallied by kind.
-- Left out, counted by reason: paged, ephemeral, waiting or parked aspects, own writes from outside the history, and every aspect when a role commit carries parts outside the model (a carve-out to close by modelling them). Not compared as reads: role-class aspects and `retention^.0` (issues/held-model-setting-reads.md).
+- Left out, counted by reason: paged, ephemeral, waiting or parked aspects, own writes from outside the history, and every aspect when a role commit carries parts outside the model (a carve-out to close by modelling them). Not compared as reads: role-class aspects and `retention^.0` (issues/models-lag.md).
 
 ## Forged-copies property (osis-engine `retention::tests_forged`)
 Hostile input never produces a local error (spec/commits.md §4): a writer signs as snapshots the deltas of crdt-model's twin histories (copies of one stamp with other payloads, one dot under two stamps) and hostile sequence writes; peers receive them in two orders, tick a day and restart; no local-class error, all read alike. `forged_copies_fail_no_node_plain`/`_large`. Random samples reach the identity rules seldom, so hand cases give it teeth, one per identity rule, each failing with it undone.

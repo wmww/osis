@@ -69,7 +69,7 @@ The walk (spec/validity.md §1) is a run of passes over the grant-class parts in
 
 Why judged once: making a void or dropped write have no effect at all needs a non-monotone fixpoint; every such rule tried was circular, let a thief bring back a party removed earlier, or cost a walk per self-voiding write. The cost of the monotone walk:
 - **Stray drops**: a lowering applied at its key keeps its effect for good, so where a later removal drops it its drops stay made. At a node trusting the removal its seeds act first and nothing is judged; that difference is what trust is for.
-- **Idle writes**: a write that applies nowhere can still decide a fight among admins, unshown, and in rare worlds an idle write of a party that never held the role decides whether a removal applies: issues/idle-write-decides-removal.md.
+- **Idle writes**: a write that applies nowhere can still decide a fight among admins, unshown, and in rare worlds an idle write of a party that never held the role decides whether a removal applies: issues/walk-open-readings.md, item 4.
 - **Cost**: a lowering that drops nothing costs its place; a void one its `keeps` check (k² setters for k void lowerings along a chain of k grants, all the party's own writes); an applied one its drops and one restart.
 
 Rejected (each fails a model property): exempting the writes R's path rests on from its audit (a backdated grant to a made-up key survives the removal); reading a list entry as absent when it lowers a grant R rests on (circular, and lets a removed node strike entries with junk grants); applying a lowering whose drops take its authority; a rule every node judges for the last admin.
