@@ -249,7 +249,7 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
     let a1 = w.node(1).account.unwrap();
     while !w.engine(1).roster(&link.k).contains_key(&a1) && w.step_or_wake() {}
     w.partition(0, 1);
-    assert!(w.engine(1).role_on(&link.k).is_some(), "joined within the follow time");
+    assert!(w.engine(1).role_on(&link.k).unwrap().is_some(), "joined within the follow time");
     assert!(!w.engine(0).roster(&link.k).contains_key(&a1), "the join not at the sharer");
     w.advance(2 * FOLLOW_LINK_MS);
     assert!(w.node(1).node.redeeming(&link.k), "joined, the join not held: followed on");
@@ -389,7 +389,7 @@ fn a_paired_node_off_past_the_follow_time_still_enters_its_account() {
     w.run();
     let a = w.node(0).account.unwrap();
     let e = w.engine(j);
-    assert!(e.closure_holds(&a) && e.role_on(&a) == Some(Role::Admin), "the paired node entered its account");
+    assert!(e.closure_holds(&a) && e.role_on(&a).unwrap() == Some(Role::Admin), "the paired node entered its account");
 }
 
 // spec/sync-streams.md §4 (Fill order: an entry opening with a section it cannot open, holding a

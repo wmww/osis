@@ -365,7 +365,7 @@ impl Reader<'_> {
         if self.acting.is_some() {
             return true;
         }
-        let reads = |t: &Tid| self.e.role_on(t) >= Some(osis_base::Role::Read);
+        let reads = |t: &Tid| osis_engine::rotation::node_role(&self.e.core, t) >= Some(osis_base::Role::Read);
         reads(&thing) || self.e.core.created(&thing).and_then(|r| r.link_target()).is_some_and(|t| reads(&t))
     }
 
@@ -375,7 +375,7 @@ impl Reader<'_> {
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
         let role = match self.acting {
             Some(a) => self.e.acting_role(&a, &tid).filter(|_| !self.hidden(tid)),
-            None => self.e.role_on(&tid),
+            None => self.e.role_on(&tid)?,
         };
         // the engine's one rule for every route to a role (spec/crypto.md §6)
         Ok(self.e.usable_role(&tid, role)?)

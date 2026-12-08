@@ -35,16 +35,16 @@ fn a_grant_standing_again_by_an_invalid_removal_gives_its_role_again() {
     crate::flows::spread(&mut lp);
     lp.peers[0].engine.grant(&x, &ps[1], &grant_of(Role::Read)).unwrap();
     crate::flows::spread(&mut lp);
-    assert_eq!(lp.peers[1].engine.role_on(&x), Some(Role::Read), "Bob reads X");
+    assert_eq!(lp.peers[1].engine.role_on(&x).unwrap(), Some(Role::Read), "Bob reads X");
     let carol_out = lp.peers[0].engine.lower(&x, &osis_engine::flows::Lowering { holder: ps[2], new: None, retain: Some(false) }).unwrap().commits;
     lp.advance(1_000);
     let removal = lp.peers[2].engine.lower(&x, &osis_engine::flows::Lowering { holder: ps[1], new: None, retain: Some(false) }).unwrap().commits;
     lp.sync(2, 1).unwrap();
     carry_roles(&mut lp, 2, 1, &removal, x);
-    assert_eq!(lp.peers[1].engine.role_on(&x), None, "Carol's removal applies at Bob");
+    assert_eq!(lp.peers[1].engine.role_on(&x).unwrap(), None, "Carol's removal applies at Bob");
     carry_roles(&mut lp, 0, 1, &carol_out, x);
     assert!(lp.peers[1].engine.roster(&x).contains_key(&ps[1]), "Carol's removal is invalid: Bob's grant stands");
-    assert_eq!(lp.peers[1].engine.role_on(&x), Some(Role::Read), "Bob reads X again");
+    assert_eq!(lp.peers[1].engine.role_on(&x).unwrap(), Some(Role::Read), "Bob reads X again");
 }
 
 // spec/sync-set.md §2 The node's role (a grant is its target's own data: its grants count where the
@@ -75,11 +75,11 @@ fn a_held_grant_counts_only_where_its_thing_is_held() {
     hand(&mut lp);
     let held = |lp: &LocalPeer| lp.peers[1].engine.epochs(&x).is_some_and(|e| e.read.held().next().is_some());
     assert!(lp.peers[1].engine.roster(&x).contains_key(&ps[1]), "Bob's node holds the grant");
-    assert_eq!(lp.peers[1].engine.role_on(&x), None, "which gives no role on a thing he does not sync");
+    assert_eq!(lp.peers[1].engine.role_on(&x).unwrap(), None, "which gives no role on a thing he does not sync");
     assert!(!held(&lp), "and no secret of it");
     lp.hold_at(1, x);
     hand(&mut lp);
-    assert_eq!(lp.peers[1].engine.role_on(&x), Some(Role::Read), "held, X's grants count");
+    assert_eq!(lp.peers[1].engine.role_on(&x).unwrap(), Some(Role::Read), "held, X's grants count");
     assert!(held(&lp), "and its boxes open");
     assert_eq!(lp.peers[1].engine.get(&x, &ak("t:reg.0")).unwrap(), Some(s("x")), "Bob reads X");
 }

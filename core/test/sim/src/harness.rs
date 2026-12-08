@@ -617,7 +617,15 @@ impl Sim {
         let Some(&i) = self.dice.pick(&ups) else { return Ok(()) };
         let things = self.things.clone();
         let e = self.engine(i)?;
-        let writable: Vec<Tid> = things.into_iter().filter(|t| e.closure_holds(t) && e.role_on(t).is_some_and(|r| r >= Role::Write)).collect();
+        let mut writable = Vec::new();
+        let held: Vec<Tid> = things.into_iter().filter(|t| e.closure_holds(t)).collect();
+        for t in held {
+            match e.role_on(&t) {
+                Ok(r) if r >= Some(Role::Write) => writable.push(t),
+                Ok(_) => {}
+                Err(x) => return self.engine_err(i, "role_on", x),
+            }
+        }
         if writable.is_empty() {
             return Ok(());
         }

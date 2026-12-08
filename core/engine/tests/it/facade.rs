@@ -749,5 +749,5 @@ fn a_followed_write_link_reports_read_until_joined() {
     let mut m = Mutation::new();
     m.set(target, &REG, &s("by b")).unwrap();
     let wrote = e.commit(m);
-    assert_eq!((e.role_on(&target), wrote.is_ok()), (Some(Role::Read), false), "{wrote:?}\n{}", e.why_role(&target));
+    assert_eq!((e.role_on(&target).unwrap(), wrote.is_ok()), (Some(Role::Read), false), "{wrote:?}\n{}", e.why_role(&target));
 }

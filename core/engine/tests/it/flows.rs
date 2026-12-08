@@ -173,7 +173,7 @@ fn removal_rotates() {
     spread_sealed(&mut lp);
     assert_eq!(newest_read(&lp, 2, d), Some(e1), "carol is boxed at the new epoch");
     assert_eq!(lp.peers[1].engine.epochs(&d).unwrap().read.secret(&e1), None, "bob is not");
-    assert_eq!(lp.peers[1].engine.role_on(&d), None);
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), None);
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([2]), "bob does not read what follows");
     let lost = lp.peers[1].engine.drop_lost_secrets().unwrap();
     assert!(lost.contains(&d));
@@ -357,7 +357,7 @@ fn lost_built(from_e: bool) -> (LocalPeer, (Tid, Tid, Tid, Tid)) {
     let target = if from_e { e } else { d };
     lp.peers[0].engine.lower(&target, &Lowering { holder: pb, new: None, retain: None }).unwrap();
     spread(&mut lp);
-    assert_eq!(lp.peers[1].engine.role_on(&d), if from_e { Some(Role::Read) } else { None });
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), if from_e { Some(Role::Read) } else { None });
     (lp, (d, e, f, mine))
 }
 
@@ -578,7 +578,7 @@ fn a_regrant_brings_back_what_a_drop_forgot() {
 #[test]
 fn removal_with_another_path_keeps_all() {
     let mut x = lost_setup_from(true);
-    assert_eq!(x.lp.peers[1].engine.role_on(&x.e), Some(Role::Read));
+    assert_eq!(x.lp.peers[1].engine.role_on(&x.e).unwrap(), Some(Role::Read));
     assert!(x.lp.peers[1].engine.role_duties().unwrap().is_empty());
     assert!(x.lp.peers[1].engine.drop_lost_secrets().unwrap().is_empty());
     let reg = ak("t:reg.0");
@@ -670,7 +670,7 @@ fn may_grant_power() {
     for i in 0..3 {
         assert_eq!(lp.peers[i].engine.roster(&d).get(&pc).map(|e| e.role), Some(Role::Read), "peer {i}");
     }
-    assert_eq!(lp.peers[2].engine.role_on(&d), Some(Role::Read));
+    assert_eq!(lp.peers[2].engine.role_on(&d).unwrap(), Some(Role::Read));
     // no may-grant holder removes or lowers another holder
     assert!(lp.peers[1].engine.lower(&d, &Lowering { holder: pc, new: None, retain: None }).is_err());
     // a may-grant holder cannot grant an existing holder again
@@ -754,7 +754,7 @@ fn remover_lists_its_own_path_writes() {
     let to_b: Vec<CommitId> = lp.peers[2].engine.commit_ids().into_iter().filter(|c| !mid.contains(c)).collect();
     assert!(mid.len() > before.len() && !to_b.is_empty());
     send_carried(&mut lp, 2, 1, &to_b);
-    assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Admin));
+    assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Admin));
     assert!(!lp.peers[1].engine.roster(&t).contains_key(&pd), "Bob never got C's grant of D");
     lp.advance(1000);
     lp.peers[1].engine.lower(&t, &Lowering { holder: pc, new: None, retain: None }).unwrap();
@@ -872,7 +872,7 @@ fn intermediate_grantor_covered() {
     let g = new_ids(&lp, 3, &before);
     send_carried(&mut lp, 2, 1, &w1);
     send_carried(&mut lp, 3, 1, &g);
-    assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Admin));
+    assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Admin));
     lp.advance(1000);
     lp.peers[1].engine.lower(&t, &Lowering { holder: pc, new: None, retain: None }).unwrap();
     let r = lp.peers[1].engine.commit_ids().into_iter().find(|c| lp.peers[1].engine.header(c).unwrap().frontier.is_some()).unwrap();
@@ -921,7 +921,7 @@ fn late_joiner_after_compaction_agrees() {
     lp.peers[0].engine.grant(&t, &pb, &grant_of(Role::Admin)).unwrap();
     let to_b: Vec<CommitId> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !xr.contains(c)).collect();
     send_carried(&mut lp, 0, 1, &to_b);
-    assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Admin));
+    assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Admin));
     assert!(xr.iter().all(|c| lp.peers[1].engine.header(c).is_none()), "Bob never got X's rotation");
     assert!(!lp.peers[1].engine.roster(&t).contains_key(&pm));
     lp.advance(1000);
@@ -1115,12 +1115,12 @@ fn link_redeem_single_use() {
         assert_eq!(r.get(&ps1).map(|e| e.role), Some(Role::Read), "peer {i}");
         assert!(!r.contains_key(&l), "peer {i}: single use");
     }
-    assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Read));
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), Some(Role::Read));
     assert_eq!(newest_read(&lp, 1, d), newest_read(&lp, 0, d));
     // a second redeemer is too late
     spread(&mut lp);
     assert!(lp.peers[2].engine.redeem(&link, &ps2, true).is_err());
-    assert_eq!(lp.peers[2].engine.role_on(&d), None);
+    assert_eq!(lp.peers[2].engine.role_on(&d).unwrap(), None);
     // the sharer finalizes the used link: a removal of the absent grant, with its frontier
     // (spec/permissions.md §2.1, spec/links.md §4 Finalized)
     let fin = lp.peers[0].engine.finalize_link(&link.k, &l).unwrap();
@@ -1196,7 +1196,7 @@ fn single_use_loser_reads_again_once_finalized() {
         let r = lp.peers[i].engine.roster(&link.k);
         assert!(r.contains_key(&ps1) && !r.contains_key(&ps2) && !r.contains_key(&l), "peer {i}: {r:?}");
     }
-    assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Sync), "its read keys not back yet, peer 1 reads nothing (spec/sync-set.md §2 Node closure)");
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), Some(Role::Sync), "its read keys not back yet, peer 1 reads nothing (spec/sync-set.md §2 Node closure)");
     send_carried(&mut lp, 1, 2, &late);
     send_carried(&mut lp, 0, 2, &fin.commits);
     assert!(!lp.peers[2].engine.roster(&link.k).contains_key(&ps2));
@@ -1204,7 +1204,7 @@ fn single_use_loser_reads_again_once_finalized() {
     assert!(dropped.contains(&link.k), "{dropped:?}");
     // peer 1 fetches again what it dropped, now that it syncs K's units
     spread(&mut lp);
-    assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Read));
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), Some(Role::Read));
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([1]), "the winner reads the target, the loser not");
 }
 
@@ -1660,7 +1660,7 @@ fn write_link_rotates_as_signer() {
     let e1 = newest_read(&lp, 2, link.k).unwrap();
     assert_ne!(e0, e1);
     spread(&mut lp);
-    assert_eq!(lp.peers[2].engine.role_on(&d), Some(Role::Write));
+    assert_eq!(lp.peers[2].engine.role_on(&d).unwrap(), Some(Role::Write));
     assert!(lp.peers[1].engine.epochs(&link.k).is_none_or(|e| e.read.secret(&e1).is_none()));
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([2]), "the removed joiner reads nothing new");
 }
@@ -1943,7 +1943,7 @@ fn writer_rotating_to_itself_recovered() {
         assert_eq!(lp.peers[i].engine.epochs(&d).unwrap().read.current(), vec![e1], "peer {i}: its epoch superseded");
     }
     assert_eq!(newest_read(&lp, 2, d), Some(e1), "the member holds the new epoch");
-    assert_eq!(lp.peers[1].engine.role_on(&d), None, "the vandal is out");
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), None, "the vandal is out");
     assert!(lp.peers[1].engine.epochs(&d).is_none_or(|e| e.read.reading_secret(&e1).is_none()), "and not boxed");
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([2]));
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0]));
@@ -2150,7 +2150,7 @@ fn concurrent_rekeys_fork() {
         assert_eq!(e.read.current(), cur, "peer {i}");
         assert!(cur.iter().all(|x| e.read.secret(x).is_some()), "peer {i}: all held");
     }
-    assert_eq!(lp.peers[1].engine.role_on(&d), None);
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), None);
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0, 3]));
 }
 
@@ -2380,14 +2380,14 @@ fn chat_by_record() {
     let aks: BTreeSet<&str> = h.aspects.iter().filter(|a| a.tid == o).map(|a| a.ak.as_str()).collect();
     assert_eq!(aks, BTreeSet::from(["created.0"]), "on O; beside it the account's strong holding it");
     assert_eq!(lp.peers[0].engine.mint_admin(&o), Some(ps[0]));
-    assert_eq!(lp.peers[0].engine.role_on(&o), Some(Role::Admin));
+    assert_eq!(lp.peers[0].engine.role_on(&o).unwrap(), Some(Role::Admin));
     assert!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap().is_none(), "A's dependent until its first grant");
     for (p, r) in [(ps[1], Role::Admin), (ps[2], Role::Write), (ps[3], Role::Write)] {
         lp.peers[0].engine.grant(&o, &p, &grant_of(r)).unwrap();
     }
     spread(&mut lp);
     for (i, r) in [Role::Admin, Role::Admin, Role::Write, Role::Write].into_iter().enumerate() {
-        assert_eq!(lp.peers[i].engine.role_on(&o), Some(r), "peer {i}");
+        assert_eq!(lp.peers[i].engine.role_on(&o).unwrap(), Some(r), "peer {i}");
         assert_eq!(lp.peers[i].engine.roster(&o).get(&ps[0]).map(|e| e.role), Some(Role::Admin), "peer {i}: the record's grant");
     }
     // equal admins: the mint admin is removed like any
@@ -2396,8 +2396,8 @@ fn chat_by_record() {
     for i in 0..4 {
         assert!(!lp.peers[i].engine.roster(&o).contains_key(&ps[0]), "peer {i}");
     }
-    assert_eq!(lp.peers[0].engine.role_on(&o), None);
-    assert_eq!(lp.peers[1].engine.role_on(&o), Some(Role::Admin));
+    assert_eq!(lp.peers[0].engine.role_on(&o).unwrap(), None);
+    assert_eq!(lp.peers[1].engine.role_on(&o).unwrap(), Some(Role::Admin));
     // the record still names account 0: a commit carrying it again gives nothing back
     let rec = lp.peers[0].engine.get(&o, &ak("created.0")).unwrap().and_then(|v| osis_base::CreationRecord::from_value(&v)).unwrap();
     let mut m = Mutation::new();
@@ -2423,7 +2423,7 @@ fn chat_by_record() {
     assert_eq!(e2.n(), e0.n() + 2, "rotated above the vandal's epoch, listing it");
     spread_sealed(&mut lp);
     assert_eq!(newest_read(&lp, 3, o), Some(e2));
-    assert_eq!(lp.peers[2].engine.role_on(&o), None);
+    assert_eq!(lp.peers[2].engine.role_on(&o).unwrap(), None);
     assert_eq!(sealed_write(&mut lp, 3, o, "member"), BTreeSet::from([1]));
     // a thing minted with admin O, which account 1 holds: O's admin grants on it
     lp.peers[1].engine.hold(osis_base::Strong(o)).unwrap();
@@ -2431,7 +2431,7 @@ fn chat_by_record() {
     let t = thing_of(&mut lp, 1, o);
     lp.peers[1].engine.grant(&t, &ps[3], &grant_of(Role::Write)).unwrap();
     spread(&mut lp);
-    assert_eq!(lp.peers[3].engine.role_on(&t), Some(Role::Write));
+    assert_eq!(lp.peers[3].engine.role_on(&t).unwrap(), Some(Role::Write));
 }
 
 // spec/permissions.md §2.1: removing a mint admin's record grant, which no entry holds, resets an
@@ -2487,7 +2487,7 @@ fn first_grant_on_dependent_thing_rotates_first() {
     assert_eq!(lp.peers[1].engine.get(&o, &ak("t:reg.0")).unwrap(), Some(s("derived")), "the grantee reads the derived write");
     lp.peers[1].engine.lower(&o, &remove(d)).unwrap();
     spread_sealed(&mut lp);
-    assert_eq!(lp.peers[0].engine.role_on(&o), None);
+    assert_eq!(lp.peers[0].engine.role_on(&o).unwrap(), None);
     assert_eq!(sealed_write(&mut lp, 1, o, "after"), BTreeSet::new(), "the removed mint admin opens nothing new");
 }
 
@@ -2572,7 +2572,7 @@ fn the_mark_lets_a_thing_go_adminless() {
         assert!(e.header(&c).unwrap().adminless, "peer {i} holds the mark");
         assert_eq!(e.roster(&t).keys().copied().collect::<Vec<_>>(), vec![ps[1]], "peer {i}: the writer alone");
     }
-    assert_eq!(lp.peers[0].engine.role_on(&t), None);
+    assert_eq!(lp.peers[0].engine.role_on(&t).unwrap(), None);
     assert_eq!(sealed_write(&mut lp, 1, t, "after"), BTreeSet::new(), "the writer writes; the one who left reads nothing new");
     assert_eq!(lp.peers[1].engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("after")), "the writer reads it");
     let r = lp.peers[1].engine.grant(&t, &ps[0], &grant_of(Role::Read));
@@ -2604,7 +2604,7 @@ fn a_dependent_thing_marked_adminless_stays_dependent() {
     }
     assert_eq!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap(), None, "still dependent");
     assert_eq!(lp.peers[0].engine.get(&o, &ak("t:reg.0")).unwrap(), Some(s("v")), "read by derivation");
-    assert_eq!(lp.peers[0].engine.role_on(&o), None);
+    assert_eq!(lp.peers[0].engine.role_on(&o).unwrap(), None);
     let mut m = Mutation::new();
     m.set(o, &REG, &s("w")).unwrap();
     assert!(lp.peers[0].commit(m).is_err(), "nobody writes it");
@@ -2622,9 +2622,9 @@ fn concurrent_leaves_leave_no_admin() {
     lp.peers[1].engine.lower(&t, &remove(ps[1])).unwrap();
     spread(&mut lp);
     for i in 0..2 {
-        let e = &lp.peers[i].engine;
+        let e = &mut lp.peers[i].engine;
         assert!(e.roster(&t).values().all(|g| g.role != Role::Admin), "peer {i}: no admin left: {:?}", e.roster(&t));
-        assert_eq!(e.role_on(&t), None, "peer {i}");
+        assert_eq!(e.role_on(&t).unwrap(), None, "peer {i}");
     }
     let (mut lp, ps, u) = granted(2, &[(1, Role::Admin)]);
     lp.peers[0].engine.lower(&u, &remove(ps[1])).unwrap();
@@ -2677,7 +2677,7 @@ fn mint_admin_record_grant_removed_by_its_node() {
     for i in 0..2 {
         assert!(!lp.peers[i].engine.roster(&o).contains_key(&ps[0]), "peer {i}: P removed");
     }
-    assert_eq!(lp.peers[0].engine.role_on(&o), None);
+    assert_eq!(lp.peers[0].engine.role_on(&o).unwrap(), None);
 }
 
 // spec/permissions.md §1.6 (mint admin removable), notes/permissions.md, Moving a thing: a move is a grant then a
@@ -2691,7 +2691,7 @@ fn move_by_grant_then_remove() {
     let t = thing_of(&mut lp, 0, a);
     lp.peers[0].engine.grant(&t, &b, &grant_of(Role::Admin)).unwrap();
     spread(&mut lp);
-    assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Admin));
+    assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Admin));
     assert_eq!(sealed_write(&mut lp, 0, t, "shared"), BTreeSet::from([1]));
     let done = lp.peers[1].engine.lower(&t, &remove(a)).unwrap();
     assert!(aks_of(&lp, 1, &done.commits[0]).contains("secrets.0"), "an explicit lowering: T rotated");
@@ -2700,7 +2700,7 @@ fn move_by_grant_then_remove() {
         assert_eq!(lp.peers[i].engine.roster(&t).get(&a), None, "peer {i}: A's record grant is gone");
         assert_eq!(lp.peers[i].engine.roster(&t).get(&b).map(|e| e.role), Some(Role::Admin), "peer {i}");
     }
-    assert_eq!(lp.peers[0].engine.role_on(&t), None);
+    assert_eq!(lp.peers[0].engine.role_on(&t).unwrap(), None);
     assert_eq!(lp.peers[1].engine.get_typed(&t, &REG).unwrap(), Some(s("shared")), "the content stays under the same tid");
     assert_eq!(sealed_write(&mut lp, 1, t, "moved"), BTreeSet::new(), "A's node opens nothing new");
     let mut m = Mutation::new();
@@ -2709,7 +2709,7 @@ fn move_by_grant_then_remove() {
     // B's admin grants A write back: A's node reads again, as any holder
     lp.peers[1].engine.grant(&t, &a, &grant_of(Role::Write)).unwrap();
     spread(&mut lp);
-    assert_eq!(lp.peers[0].engine.role_on(&t), Some(Role::Write));
+    assert_eq!(lp.peers[0].engine.role_on(&t).unwrap(), Some(Role::Write));
     assert_eq!(sealed_write(&mut lp, 1, t, "shared"), BTreeSet::from([0]));
 }
 

@@ -817,6 +817,28 @@ fn rotation_without_its_boxes_orphans_nothing() {
     assert!(lp.peers[2].engine.epochs(&g).unwrap().read.secret(&w).is_some(), "W's boxes reach V");
 }
 
+// spec/sync-set.md §2 Node closure, spec/keys.md §11 Writing: peer 1's write grant on G reaches
+// it without its box (the `secrets.0` delta withheld). Holding no read secret of G, it reports at
+// most sync and its write is `NotHeld`; once the box arrives it reports write and writes.
+#[test]
+fn a_role_arriving_without_its_box_writes_nothing_until_it_does() {
+    let (mut lp, g, tids) = granted(2, &[]);
+    lp.peers[0].engine.grant(&g, &tids[1], &grant(Role::Write)).unwrap();
+    deliver_without_secrets(&mut lp, 0, 1, g);
+    let write = |lp: &mut LocalPeer| {
+        let mut m = crate::Mutation::new();
+        m.set(g, &osis_base::Ak::new("x:r.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
+        lp.peers[1].commit(m)
+    };
+    assert_eq!(lp.peers[1].engine.core.role_now(&tids[1], &g), Some(Role::Write), "the grant applied at peer 1");
+    let r = lp.peers[1].engine.role_on(&g).unwrap();
+    assert!(r <= Some(Role::Sync), "{r:?}");
+    assert!(matches!(write(&mut lp), Err(crate::Error::NotHeld(t)) if t == g));
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[1].engine.role_on(&g).unwrap(), Some(Role::Write));
+    write(&mut lp).unwrap().expect("peer 1 writes once its box arrived");
+}
+
 // spec/keys.md §9 (Established): established by its own valid rotation commit: peer 1's rotation G of read
 // (epoch s, boxing peers 2 and 4 only) falls invalid, peer 0 lowering 1 to read concurrently;
 // peer 4's rotation of read is a valid fork beside it. Unaware of the lowering, 2 and 4 re-grant

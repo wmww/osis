@@ -66,7 +66,7 @@ fn bob_removal() {
     assert_eq!(lp.peers[0].engine.state(&d, &ak("t:tags.0")).unwrap(), lp.peers[1].engine.state(&d, &ak("t:tags.0")).unwrap());
     // Bob's node saw its own edits go
     assert!(lp.peers[1].drain_events().iter().any(|e| matches!(e, Event::Changed { cause: osis_engine::Cause::Validity, .. })));
-    assert_eq!(lp.peers[1].engine.role_on(&d), None);
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), None);
     // re-grant makes every write of Bob valid again, the gap included: Alice dropped them while
     // invalid (spec/history.md §10 Invalid) and fetches them again from Bob, who kept his own
     lp.advance(DAY);
@@ -361,7 +361,7 @@ fn reused_counters_never_void_a_grant() {
     let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let g = set_grant(&mut lp.peers[0].engine, d, b, Some(grant(Role::Write)), None);
     lp.sync_all().unwrap();
-    assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Write));
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), Some(Role::Write));
     let h = lp.peers[0].engine.header(&g).unwrap();
     assert_eq!(h.form, Form::Commit, "role commits use commit form");
     let holders = h.aspects.iter().find(|x| x.tid == d && x.ak.as_str() == "roles.0").unwrap();
@@ -382,7 +382,7 @@ fn reused_counters_never_void_a_grant() {
     let secrets = crate::common::held_secrets(&mut lp, &[d]);
     let e = crate::common::seal_with(lp.peers[0].engine.identity().signing(), cb, &secrets).unwrap_err();
     assert!(e.to_string().contains("session form outside a content commit"), "{e}");
-    assert_eq!(lp.peers[1].engine.role_on(&d), Some(Role::Write));
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), Some(Role::Write));
 }
 
 // spec/commits.md §2: a role commit changes at most
@@ -403,9 +403,9 @@ fn role_content_rules() {
     // validity survives a restart (perm inputs reload from the store)
     remove(&mut lp, 0, d, b);
     sync(&mut lp, 0, 1);
-    assert_eq!(lp.peers[1].engine.role_on(&d), None);
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), None);
     lp.peers[1].restart(470).unwrap();
-    assert_eq!(lp.peers[1].engine.role_on(&d), None);
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), None);
     assert_eq!(lp.peers[1].engine.roster(&d).len(), 2, "the record grant and the one grant left");
 }
 

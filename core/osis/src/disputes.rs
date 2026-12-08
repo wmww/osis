@@ -117,7 +117,7 @@ impl Osis {
         self.locked(|l| {
             let (ds, left) = l.engine().disputes(LIST_MAX);
             // over a thing this node reads: another's roster is not its to show (`grants`)
-            let out: Vec<Dispute> = ds.iter().filter(|d| l.engine().role_on(&d.target) >= Some(osis_base::Role::Read)).filter_map(Dispute::of).collect();
+            let out: Vec<Dispute> = ds.iter().filter(|d| osis_engine::rotation::node_role(&l.engine().core, &d.target) >= Some(osis_base::Role::Read)).filter_map(Dispute::of).collect();
             Ok((out, left))
         })
     }

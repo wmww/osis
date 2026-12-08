@@ -98,8 +98,9 @@ fn holds_at(core: &Core, a: &Tid, min: Role) -> bool {
     role_here(core, a) >= Some(min)
 }
 
-/// The node's role on `a` (spec/sync-set.md §2 The node's role) as `Engine::role_on` reports it: the
-/// role the node's writes are checked by (`engine::write::check_role`, signed as its node thing),
+/// The node's role on `a` (spec/sync-set.md §2 The node's role) as `Engine::role_on` reports it,
+/// without its cap for a content write refused for want of an epoch (what read checks and role
+/// commits, which that refusal does not reach, use): the role the node's writes are checked by (`engine::write::check_role`, signed as its node thing),
 /// where the node holds `a` for reading by keys (`role_here`) and holds a read secret of it, else
 /// `role_here`'s, or sync where it holds only a sync secret (its read keys not arrived), since it
 /// writes only what it reads (spec/sync-set.md §2 Writing); at most read while no read secret it
@@ -111,7 +112,7 @@ fn holds_at(core: &Core, a: &Tid, min: Role) -> bool {
 /// (`grants_count`), the public's alone. A role through the public is one of secrets: no path
 /// lists the public, so it lets the node write nothing. It counts wherever the node holds the
 /// grant, synced or not: it is every party's, so it gives no node a secret anyone else lacks.
-pub(crate) fn node_role(core: &Core, a: &Tid) -> Option<Role> {
+pub fn node_role(core: &Core, a: &Tid) -> Option<Role> {
     let keyed = role_here(core, a);
     if keyed < Some(Role::Read) {
         return keyed;

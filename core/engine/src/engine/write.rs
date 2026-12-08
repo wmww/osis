@@ -750,17 +750,30 @@ pub(crate) fn ready_to_write(tx: &mut Tx<'_>, who: Tid, creates: &Creates, thing
         if !creates.contains_key(t) && read_keys_of(below, e) == ReadKeys::None {
             return Err(unread());
         }
-        let waits = |tx: &mut Tx<'_>| Ok::<_, Error>(write_epoch(tx.core, creates, t).is_none() || crate::per_unit::encrypt_blocked_in(tx, &who, &top, crate::rotation::Walk::Encrypt, Role::Read)?);
-        if waits(tx)? && (tx.txn.is_memory() || {
+        if waits(tx, who, creates, t, &top)? && (tx.txn.is_memory() || {
             let mut done = crate::flows::Done::default();
             crate::rotation::ensure_rotated(tx, who, top, &mut done)?;
             crate::rotation::rotate_unboxed(tx, who, top, &mut done)?;
-            waits(tx)?
+            waits(tx, who, creates, t, &top)?
         }) {
             return Err(Error::Permission { tid: *t, needs: Role::Write });
         }
     }
     Ok(())
+}
+
+/// Whether `who` has no epoch to write `t` under now (`write_epoch`), or encrypting under the
+/// thing `top` its epochs are is blocked at it.
+fn waits(tx: &mut Tx<'_>, who: Tid, creates: &Creates, t: &Tid, top: &Tid) -> Result<bool> {
+    Ok(write_epoch(tx.core, creates, t).is_none() || crate::per_unit::encrypt_blocked_in(tx, &who, top, crate::rotation::Walk::Encrypt, Role::Read)?)
+}
+
+/// Whether `ready_to_write` refuses `who`'s write on `t` for want of an epoch (`waits`), `who`
+/// not able to rotate read there to make one (issues/keyless-writer-refused-while-blocked.md).
+pub(crate) fn write_refused(tx: &mut Tx<'_>, who: Tid, t: &Tid) -> Result<bool> {
+    let creates = Creates::new();
+    let Some((top, ..)) = epochs_root(tx.core, &creates, t) else { return Ok(false) };
+    Ok(!crate::rotation::may_rotate(tx.core, &who, &top).contains(&Role::Read) && waits(tx, who, &creates, t, &top)?)
 }
 
 /// May `node` act for `acts_for` at `ts`: it is that thing or holds write on it? A receiver judges a

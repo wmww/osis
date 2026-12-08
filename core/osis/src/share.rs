@@ -337,7 +337,7 @@ fn grant(e: &osis_engine::Engine, t: &Tid, role: Role, o: GrantOpts) -> Result<c
 /// present one, or one past its `until` not yet removed): `h`'s departure, whose rotation only a
 /// lowering carries (spec/keys.md §13 Rotation duties), so it takes `set_role`.
 fn below_held(e: &osis_engine::Engine, t: &Tid, h: &Tid, role: Role) -> bool {
-    e.role_on(t) == Some(Role::Admin) && e.key_role(t, h).is_some_and(|r| role < r)
+    osis_engine::rotation::node_role(&e.core, t) == Some(Role::Admin) && e.key_role(t, h).is_some_and(|r| role < r)
 }
 
 /// `UnknownThing` unless `h` is the public or a thing whose record is known here.
@@ -775,7 +775,7 @@ impl Osis {
         let target = link.target();
         let mut started = false;
         Ok(self.waiting(move |db| {
-            if db.engine(|e| e.role_on(&target).is_some()) {
+            if db.engine(|e| e.core.exists(&target) && osis_engine::rotation::node_role(&e.core, &target).is_some()) {
                 return Some(Ok(target));
             }
             redeem_started(db, &link, joiner, &mut started, "link").or_else(|| redeem_over(db, &link, "link"))
@@ -821,7 +821,7 @@ impl Osis {
     /// (`finalize_link`, `remove_joiner`; any other node's removal is judged invalid wherever it
     /// lands): a reader of K's mint admin lists the link (`links`) and ends nothing.
     fn own_link(&self, k: Tid, target: Tid) -> bool {
-        self.engine(|e| e.core.created(&k).and_then(|r| r.link_target()) == Some(target) && e.role_on(&k) == Some(Role::Admin))
+        self.engine(|e| e.core.created(&k).and_then(|r| r.link_target()) == Some(target) && osis_engine::rotation::node_role(&e.core, &k) == Some(Role::Admin))
     }
 
     /// Ends a link: nobody can use it from now on. Those who joined by it keep their role; to remove

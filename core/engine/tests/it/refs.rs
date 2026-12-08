@@ -432,7 +432,7 @@ fn known_references_are_a_scan_of_held_values_plain() {
             let mut m = Mutation::new();
             let a = ak(HELD[rng.below(2) as usize]);
             let mut expiring = false;
-            let writes = lp.peers[by].engine.role_on(&t).is_some_and(|r| r >= Role::Write);
+            let writes = lp.peers[by].engine.role_on(&t).unwrap().is_some_and(|r| r >= Role::Write);
             match kind {
                 // the last step only delivers
                 _ if step == STEPS || !writes => {}

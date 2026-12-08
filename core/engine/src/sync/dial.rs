@@ -95,7 +95,7 @@ impl Engine {
         for t in std::iter::once(root).chain(on.iter().copied()) {
             // a node writes only what it holds: a thing not here yet (an account just paired
             // into) gets the entry at the next listen
-            if t != root && (self.role_on(&t) < Some(osis_base::Role::Write) || !self.core.writable(&t)) {
+            if t != root && (self.role_on(&t)? < Some(osis_base::Role::Write) || !self.core.writable(&t)) {
                 continue;
             }
             if self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().get(&me) != Some(&d) {

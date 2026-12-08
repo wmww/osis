@@ -28,7 +28,7 @@ fn every_encoding_converges() {
     let b = lp.peers[1].engine.tid();
     set_grant(&mut lp.peers[0].engine, t, b, Some(grant(Role::Write)), None);
     sync(&mut lp, 0, 1);
-    assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Write));
+    assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Write));
     for round in 0..3 {
         let mut m = Mutation::new();
         write_all(&mut m, t, round + 1, &format!("a{round}"));

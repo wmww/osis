@@ -19,9 +19,9 @@ fn minting_an_account() {
     assert_eq!(e.mint_admin(&acc.thing), Some(me));
     assert_eq!(e.mint_admin(&acc.profile), Some(acc.thing));
     assert!(e.closure_holds(&acc.profile) && e.sync_unit(&acc.thing).unwrap().contains(&acc.profile), "in A's sync unit");
-    assert_eq!(e.role_on(&acc.profile), Some(Role::Admin));
+    assert_eq!(e.role_on(&acc.profile).unwrap(), Some(Role::Admin));
     assert!(e.closure_holds(&acc.thing));
-    assert_eq!(e.role_on(&acc.thing), Some(Role::Admin));
+    assert_eq!(e.role_on(&acc.thing).unwrap(), Some(Role::Admin));
     e.check_closure();
 }
 

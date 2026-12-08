@@ -948,7 +948,7 @@ impl LocalPeer {
         }
         let done = p.engine.grant(&t, &holder, grant).unwrap_or_else(|e| panic!("grant {t:?}: {e}"));
         if holder != osis_base::Tid::PUBLIC && !self.peers.iter().any(|p| p.engine.tid() == holder) {
-            let writer = self.peers.iter().position(|p| p.engine.role_on(&holder) >= Some(osis_base::Role::Write));
+            let writer = self.peers.iter_mut().position(|p| p.engine.role_on(&holder).is_ok_and(|r| r >= Some(osis_base::Role::Write)));
             if let Some(j) = writer {
                 self.refer(j, holder, t);
             }
@@ -1421,7 +1421,7 @@ impl Engine {
         let key = osis_base::Value::Weak(*node);
         let mut m = Mutation::new();
         for t in std::iter::once(*a).chain(also.iter().copied()) {
-            if self.role_on(&t) >= Some(osis_base::Role::Write) && self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().contains_key(&osis_base::Weak(*node)) {
+            if self.role_on(&t)? >= Some(osis_base::Role::Write) && self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().contains_key(&osis_base::Weak(*node)) {
                 m.op(t, &ct::DIAL, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(key.clone()) })?;
             }
         }

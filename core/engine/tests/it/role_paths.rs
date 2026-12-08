@@ -632,7 +632,7 @@ fn reported_role_shape(seed: u64) -> usize {
     let mut through = 0;
     for (i, acc) in accs.iter().enumerate() {
         let e = &mut lp.peers[i].engine;
-        let role = e.role_on(&t);
+        let role = e.role_on(&t).unwrap();
         let why = e.why_role(&t);
         assert!(why.lines().next().is_some_and(|l| l.ends_with(&format!("role {role:?}"))), "seed {seed}: peer {i}: why_role names another role than role_on {role:?}:\n{why}");
         let mut m = Mutation::new();
@@ -678,7 +678,7 @@ fn a_write_through_a_keyless_grant_is_reported_and_accepted() {
     }
     let e = &mut lp.peers[1].engine;
     assert!(e.why_role(&t).contains("for keys: Some(Read)"), "the grant on the way is keyless:\n{}", e.why_role(&t));
-    assert_eq!(e.role_on(&t), Some(Role::Write));
+    assert_eq!(e.role_on(&t).unwrap(), Some(Role::Write));
     let mut m = Mutation::new();
     m.set(t, &REG, &s("by b")).unwrap();
     e.commit(m).unwrap().expect("B writes T");
@@ -687,8 +687,8 @@ fn a_write_through_a_keyless_grant_is_reported_and_accepted() {
 // spec/keys.md §11 Writing, §2 Who rotates (keyed): as `a_write_through_a_keyless_grant_is_reported_and_accepted`,
 // with C's account reading T. C removes itself (no rotation) and B learns it: T's epoch is blocked
 // at B, which may not rotate read through the keyless grant, so its write is refused (failed: it
-// named the blocked epoch and sealed later under another, spec/wire.md §4 field 7). Once A's
-// admin rotates, B writes, naming the new epoch.
+// named the blocked epoch and sealed later under another, spec/wire.md §4 field 7) and it reports
+// read meanwhile (failed: write). Once A's admin rotates, B writes, naming the new epoch.
 #[test]
 fn a_keyless_writer_blocked_by_a_known_departure_is_refused_until_a_rotation() {
     let (mut lp, accs) = crate::flows::accounts(3);
@@ -707,11 +707,13 @@ fn a_keyless_writer_blocked_by_a_known_departure_is_refused_until_a_rotation() {
         lp.peers[1].commit(m)
     };
     let before = lp.peers[1].engine.commit_ids().len();
+    assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Read), "B reports read while its write is refused");
     assert!(matches!(write(&mut lp), Err(osis_engine::Error::Permission { tid, .. }) if tid == t), "B may not rotate T and its epoch is blocked");
     assert_eq!(lp.peers[1].engine.commit_ids().len(), before, "nothing of it stays");
     lp.sync(2, 0).unwrap();
     lp.peers[0].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap().unwrap();
     spread(&mut lp);
+    assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Write));
     let c = write(&mut lp).unwrap().unwrap();
     let new = lp.peers[1].engine.epochs(&t).and_then(|e| e.read.newest_held().map(|x| x.0));
     assert_eq!(lp.peers[1].engine.header(&c).unwrap().epoch_of(&t).map(|e| e.epoch), new);
@@ -737,5 +739,5 @@ fn a_keyless_grant_without_read_keys_reports_no_role() {
     let mut m = Mutation::new();
     m.set(t, &REG, &s("by b")).unwrap();
     assert!(matches!(e.commit(m), Err(osis_engine::Error::NotHeld(_))), "B holds T as a stub");
-    assert_eq!(e.role_on(&t), None, "{}", e.why_role(&t));
+    assert_eq!(e.role_on(&t).unwrap(), None, "{}", e.why_role(&t));
 }

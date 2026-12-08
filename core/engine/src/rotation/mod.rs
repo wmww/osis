@@ -33,7 +33,8 @@ pub(crate) use lost::{forget_timed, load_kept, without_frozen};
 pub(crate) use lost::explain_due;
 pub(crate) use departures::{departures, key_role, own_leave_waits, own_self_removal};
 pub(crate) use members::{Boxing, Sealed, grant_keyless, sealed, sealed_granted};
-pub(crate) use lost::{boxes_kept, held_role, load_lost, may_derive, may_take_role, node_role, role_here, touch_held};
+pub(crate) use lost::{boxes_kept, held_role, load_lost, may_derive, may_take_role, role_here, touch_held};
+pub use lost::node_role;
 
 /// How far `blocked_epoch` follows boxes to holders (spec/keys.md §11, Encrypting under).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

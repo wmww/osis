@@ -106,7 +106,8 @@ impl Engine {
     /// a role on): `holder` is the public, a thing this node reads, or a current holder of one.
     /// Keys held otherwise (of a thing this node read once) may be stale, so they do not count.
     pub fn keys_current(&self, holder: &Tid) -> bool {
-        let reads = |t: &Tid| self.role_on(t) >= Some(osis_base::Role::Read);
+        // a write refused for want of an epoch still reads (`role_on`)
+        let reads = |t: &Tid| self.core.exists(t) && crate::rotation::node_role(&self.core, t) >= Some(osis_base::Role::Read);
         holder.is_public() || reads(holder) || self.grants_of(holder).iter().any(reads)
     }
 

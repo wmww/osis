@@ -725,7 +725,7 @@ impl World {
                 continue;
             }
             let e = self.engine(j);
-            assert!(e.closure_holds(&a) && e.role_on(&a).is_some(), "node {j}, paired by node {i}, holds no role on its account at quiet");
+            assert!(e.closure_holds(&a) && e.role_on(&a).unwrap().is_some(), "node {j}, paired by node {i}, holds no role on its account at quiet");
             self.pairing.remove(&j);
         }
     }

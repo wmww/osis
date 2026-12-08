@@ -208,12 +208,22 @@ impl Engine {
         self.core.roster_of(thing)
     }
 
-    /// This node's role on `tid` now (`rotation::node_role`, spec/sync-set.md §2 The node's role).
-    pub fn role_on(&self, tid: &Tid) -> Option<Role> {
+    /// This node's role on `tid` now (`rotation::node_role`, spec/sync-set.md §2 The node's role),
+    /// at most read while its write would be refused for want of an epoch it may not make
+    /// (`write::write_refused`, spec/keys.md §11 Writing).
+    pub fn role_on(&mut self, tid: &Tid) -> Result<Option<Role>> {
         if !self.core.exists(tid) {
-            return None;
+            return Ok(None);
         }
-        crate::rotation::node_role(&self.core, tid)
+        let role = crate::rotation::node_role(&self.core, tid);
+        if role < Some(Role::Write) {
+            return Ok(role);
+        }
+        let refused = self.read(|tx| {
+            let me = tx.core.tid();
+            crate::engine::write::write_refused(tx, me, tid)
+        })?;
+        Ok(if refused { Some(Role::Read) } else { role })
     }
 
     /// The local state fragment of `(tid, ak)` (tests, simulator invariants).

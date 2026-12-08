@@ -25,7 +25,7 @@ fn a_paired_node_holds_and_writes_the_account() {
     let n1 = lp.peers[1].engine.tid();
     let e1 = &mut lp.peers[1].engine;
     assert_eq!(e1.settings_thing().unwrap(), Some(a));
-    assert_eq!(e1.role_on(&a), Some(Role::Admin));
+    assert_eq!(e1.role_on(&a).unwrap(), Some(Role::Admin));
     assert!(e1.closure_holds(&a));
     assert_eq!(lp.peers[0].engine.roster(&a).get(&n1).map(|x| x.role), Some(Role::Admin));
     write(&mut lp, 1, a, "from 1");
@@ -50,7 +50,7 @@ fn only_an_admin_of_the_account_pairs() {
     w.engine.take_pairing(&a).unwrap();
     lp.peers.push(w);
     lp.sync_all().unwrap();
-    assert_eq!(lp.peers[1].engine.role_on(&a), Some(Role::Write));
+    assert_eq!(lp.peers[1].engine.role_on(&a).unwrap(), Some(Role::Write));
     let mut fresh = Peer::new(2, T0).unwrap();
     let (n2, k2) = (fresh.engine.tid(), fresh.engine.node_keys().unwrap());
     let r = lp.peers[1].engine.pair(&a, &n2, &k2, Role::Admin);
@@ -87,7 +87,7 @@ fn removing_a_node_rotates_the_account_and_drops_its_entries() {
     lp.sync_all().unwrap();
     lp.settle_needs().unwrap();
     let e1 = &mut lp.peers[1].engine;
-    assert_eq!(e1.role_on(&a), None, "removed: {:?}", e1.roster(&a).get(&n1));
+    assert_eq!(e1.role_on(&a).unwrap(), None, "removed: {:?}", e1.roster(&a).get(&n1));
     let now = lp.peers[0].engine.epochs(&a).unwrap().role(Role::Read).current();
     let e1 = &mut lp.peers[1].engine;
     assert!(e1.epochs(&a).is_none_or(|ep| now.iter().all(|x| ep.role(Role::Read).secret(x).is_none())), "the removed node holds no epoch of A made at its removal");

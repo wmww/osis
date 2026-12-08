@@ -272,7 +272,7 @@ fn a_box_with_no_keyset_splits_nobody() {
     put_on(&mut lp, 0, y, "by A", 1);
     lp.sync_all().unwrap();
     assert!(reads_key(&mut lp, 2, y, "by A"), "A's write on Y never reaches R");
-    assert_eq!(lp.peers[2].engine.role_on(&y), Some(Role::Write), "R's role on Y is not g's");
+    assert_eq!(lp.peers[2].engine.role_on(&y).unwrap(), Some(Role::Write), "R's role on Y is not g's");
     put_on(&mut lp, 2, y, "by R", 1);
     lp.sync_all().unwrap();
     assert!(reads_key(&mut lp, 0, y, "by R"), "R's write on Y never reaches A");

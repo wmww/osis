@@ -694,7 +694,7 @@ mod keys_tests {
         let t = thing(&mut lp, me);
         lp.peers[0].engine.grant(&t, &w, &ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
         lp.sync_all().unwrap();
-        assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Write));
+        assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Write));
         let before = lp.peers[0].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap();
         let mut m = Mutation::new();
         m.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(2)], op: Op::Set(None::<ct::Keyset>.to_value()) }).unwrap();

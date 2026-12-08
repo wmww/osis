@@ -638,7 +638,7 @@ impl Engine {
         let mut m = super::Mutation::new();
         m.fresh.clone_from(&held);
         for (tid, ak) in cands {
-            if is_role_class(ak.as_str()) || self.role_on(&tid) < Some(crate::engine::write::required_role(ak.as_str())) {
+            if is_role_class(ak.as_str()) || self.role_on(&tid)? < Some(crate::engine::write::required_role(ak.as_str())) {
                 continue;
             }
             // judged with no commit pending on the aspect (spec/sync-store.md §1), and, as a

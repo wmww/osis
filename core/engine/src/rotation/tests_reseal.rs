@@ -121,6 +121,30 @@ fn reseal_without_the_removal_leaks_nothing() {
     assert!(!leak, "M reads R's write once V holds W");
 }
 
+// spec/keys.md §9 (Established), §11 (Writing): R grants N (peer 5) write without history (a new
+// epoch, naming W); N gets R's commits but W, so the one read secret it holds is not established.
+// N reports read, not write, and its write is refused; once W arrives it reports write and writes.
+#[test]
+fn a_writer_holding_no_established_secret_reports_read_until_it_does() {
+    const N: usize = 5;
+    let (mut lp, g, w_commits, _, _, _) = shape_of(6, false);
+    let n = lp.peers[N].engine.tid();
+    lp.peers[R].engine.grant_with(&g, &n, &grant(Role::Write), crate::flows::grants::History::None).unwrap();
+    send_skipping(&mut lp, R, N, &w_commits);
+    let at_n = lp.peers[N].engine.epochs(&g).unwrap();
+    let held = at_n.read.held_newest_first();
+    assert!(held.len() == 1 && !at_n.read.is_established(&held[0].0), "N holds one read secret, not established: {}", held.len());
+    assert_eq!(lp.peers[N].engine.role_on(&g).unwrap(), Some(Role::Read));
+    let mut m = Mutation::new();
+    m.set(g, &x(), &Value::Int(1)).unwrap();
+    assert!(matches!(lp.peers[N].commit(m), Err(crate::Error::Permission { tid, .. }) if tid == g));
+    for pk in lp.packages_for(A2, N).unwrap().into_iter().filter(|p| w_commits.contains(&p.id)) {
+        let _ = lp.deliver(N, &pk);
+    }
+    assert_eq!(lp.peers[N].engine.role_on(&g).unwrap(), Some(Role::Write));
+    put(&mut lp, N, g, "n");
+}
+
 // spec/keys.md §17 (Passing on), spec/sync-compaction.md §1: V's snapshot of the aspect holding
 // R's write is V's own commit, under V's epoch: it waits while e_R is not established at V.
 #[test]
@@ -791,7 +815,7 @@ fn roles_at_now_move_at_an_until() {
     fx.want(1);
     let (e0, e1) = { let (a, b) = lp.peers.split_at_mut(1); (&mut a[0].engine, &mut b[0].engine) };
     assert_eq!(fx.settle(&0, || e0.core.role_now(&tids[1], &g)), Some((None, Some(Role::Read))));
-    assert_eq!(fx.settle(&1, || e1.role_on(&g)), Some((None, Some(Role::Read))));
+    assert_eq!(fx.settle(&1, || e1.role_on(&g).unwrap()), Some((None, Some(Role::Read))));
     assert!(fx.due().is_empty());
     let mut rosters: osis_base::memo::Effects<(), Vec<Tid>> = osis_base::memo::Effects::new("roster at now");
     rosters.want(());
@@ -807,7 +831,7 @@ fn roles_at_now_move_at_an_until() {
     assert!(rosters.settle(&(), || lp.peers[1].engine.roster(&g).into_keys().collect()).is_some_and(|(_, r)| !r.contains(&tids[1])));
     let (e0, e1) = { let (a, b) = lp.peers.split_at_mut(1); (&mut a[0].engine, &mut b[0].engine) };
     assert_eq!(fx.settle(&0, || e0.core.role_now(&tids[1], &g)), Some((Some(Some(Role::Read)), None)));
-    assert_eq!(fx.settle(&1, || e1.role_on(&g)), Some((Some(Some(Role::Read)), None)));
+    assert_eq!(fx.settle(&1, || e1.role_on(&g).unwrap()), Some((Some(Some(Role::Read)), None)));
 }
 
 // spec/permissions.md §2.3 (Finalize), spec/sync.md §2 (Work in proportion to change): a role duty

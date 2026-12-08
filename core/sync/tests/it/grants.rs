@@ -212,7 +212,7 @@ fn an_untold_grant_holds_nothing() {
         root_strong(&mut w, 1, t, true);
         let read = w.engine(1).get(&t, &ak()).unwrap();
         assert_eq!(read.is_some(), tell, "told {tell}: Bob reads T");
-        assert_eq!(w.engine(1).role_on(&t).is_some(), tell, "told {tell}: Bob holds T's grant");
+        assert_eq!(w.engine(1).role_on(&t).unwrap().is_some(), tell, "told {tell}: Bob holds T's grant");
     }
 }
 

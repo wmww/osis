@@ -403,7 +403,6 @@ fn fit(e: &mut osis_engine::Engine, t: Tid, a: &Ak, mut po: PathOp) -> PathOp {
 /// (and is refused by construction).
 fn aim(st: &Step, lp: &mut LocalPeer, things: &[Tid], ids: &[Tid], own: &[Vec<CommitId>]) -> (Step, bool) {
     use Step::*;
-    let want = |r: Role| move |lp: &LocalPeer, by: usize, t: &Tid| lp.peers[by].engine.knows(t) && lp.peers[by].engine.role_on(t) >= Some(r);
     // the first of the authors from `by` on with such a thing, and which of its things
     let pick = |lp: &LocalPeer, by: usize, t: usize, ok: &dyn Fn(&LocalPeer, usize, &Tid) -> bool| -> Option<(usize, usize)> {
         (0..3).map(|i| (by + i) % 3).find_map(|b| {
@@ -425,6 +424,12 @@ fn aim(st: &Step, lp: &mut LocalPeer, things: &[Tid], ids: &[Tid], own: &[Vec<Co
         }),
         _ => None,
     };
+    // each author's role on each thing it knows
+    let roles: Vec<std::collections::BTreeMap<Tid, Option<Role>>> = lp.peers.iter_mut().take(3).map(|p| {
+        let known: Vec<Tid> = things.iter().copied().filter(|t| p.engine.knows(t)).collect();
+        known.into_iter().map(|t| (t, p.engine.role_on(&t).unwrap())).collect()
+    }).collect();
+    let want = |r: Role| { let roles = &roles; move |_: &LocalPeer, by: usize, t: &Tid| roles[by].get(t).is_some_and(|x| *x >= Some(r)) };
     let lp = &*lp;
     let write = want(Role::Write);
     let admin = want(Role::Admin);
