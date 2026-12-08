@@ -1005,6 +1005,11 @@ pub struct Reading {
     pub dropper: BTreeMap<Id, Id>,
     /// Trusted writes the settled walk does not apply.
     pub void: Set,
+    /// The grant-class parts some pass of the settled walk applied (a superset of `applied`):
+    /// what gives (spec/validity.md §4 What a node keeps); a commit none of whose parts is here
+    /// moves no pass, so letting it go reads alike (`let_go_moves`). An earlier round under the
+    /// trust set (§5.1) counts nothing: the searches find no world where it matters.
+    pub ever: Set,
     /// Lowerings judged void (their own drops would take their authority) and not dropped later.
     pub voided: Set,
     /// Dropped commits whose drop the reading does not justify: the dropper is not applied (or,
@@ -1200,6 +1205,8 @@ struct Walk {
     self_taken: Set,
     dropper: BTreeMap<Id, Id>,
     voided: Set,
+    /// The grant-class parts some pass applied (`Reading::ever`).
+    ever: Set,
     rounds: u32,
     passes: u64,
     walked: u64,
@@ -1332,6 +1339,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
     let mut dropper = BTreeMap::new();
     let mut self_taken = Set::new();
     let mut verdict: BTreeMap<Id, Verdict> = BTreeMap::new();
+    let mut ever = Set::new();
     let (mut rounds, mut passes, mut walked, mut checked, mut from) = (0, 0, 0, 0, 0);
     loop {
         passes += 1;
@@ -1554,12 +1562,13 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                 restart = taken(&p, &cdrops, &judged_here, prev, order.len());
             }
         }
+        ever.extend(p.applied.iter().copied());
         if let Some(r) = restart {
             (from, rounds) = (r, rounds + 1);
             continue;
         }
         let voided = verdict.iter().filter(|(i, x)| **x == Verdict::Void && !dropped.contains(*i)).map(|(i, _)| *i).collect();
-        return Walk { pass: p, dropped, dropper, self_taken, voided, rounds, passes, walked, checked };
+        return Walk { pass: p, dropped, dropper, self_taken, voided, ever, rounds, passes, walked, checked };
     }
 }
 
@@ -1984,6 +1993,7 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
             dropper,
             void,
             voided: wk.voided,
+            ever: wk.ever,
             stray: Set::new(),
             rounds,
             passes,
@@ -2021,6 +2031,32 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
 /// (its drops of a lowering that dropped in turn, or of a grant a lowering applied under) changes
 /// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never
 /// one: trusted, its seeds drop its holder's earlier writes, so an honest re-grant would be shown.
+/// What a node letting go of every held commit that gives nothing reads otherwise than one
+/// keeping all (spec/validity.md §4 What a node keeps): a commit gives nothing where each part
+/// of it is grant-class, untrusted and applied by no pass (`Reading::ever`; `settled_only`, the
+/// weaker control: by no settled walk, `Reading::applied`). Compared: what users observe, which
+/// held writes the settled walk applies and which some pass applies, so a node letting go
+/// judges what it keeps as one keeping all does.
+pub fn let_go_moves(w: &World, rules: &Rules, v: &View, settled_only: bool) -> Option<String> {
+    let rd = judge(w, rules, v);
+    let gives = if settled_only { &rd.applied } else { &rd.ever };
+    let cids: BTreeSet<Id> = v.held.iter().map(|&i| w.cid(i)).collect();
+    let gone: Vec<Id> = cids.into_iter().filter(|&c| w.part_ids(c).filter(|j| v.held.contains(j)).all(|j| w.grant_class(j) && !gives.contains(&j) && !v.trust.contains(&j))).flat_map(|c| w.part_ids(c)).collect();
+    if gone.is_empty() {
+        return None;
+    }
+    let lv = v.clone().without(&gone);
+    let lr = judge(w, rules, &lv);
+    let kept = |s: &Set| -> Set { s.iter().copied().filter(|j| lv.held.contains(j)).collect() };
+    if lr.observed(w) != rd.observed(w) {
+        return Some(format!("letting go of {gone:?} moves what is observed"));
+    }
+    if kept(&lr.applied) != kept(&rd.applied) || kept(&lr.ever) != kept(&rd.ever) {
+        return Some(format!("letting go of {gone:?} moves which writes apply: settled {:?} -> {:?}, some pass {:?} -> {:?}", rd.applied, lr.applied, rd.ever, lr.ever));
+    }
+    None
+}
+
 pub fn disputes(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
     disputes_by(w, rules, v, |t, rd| t.applied != rd.applied || t.valid != rd.valid || t.roles != rd.roles || t.keys != rd.keys)
 }

@@ -14,13 +14,15 @@ use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
 
 type Finals = BTreeMap<(Holder, Tid), (Option<Role>, Option<Role>)>;
-pub(super) type Reading = (BTreeMap<WriteId, Status>, BTreeMap<(Holder, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeSet<WriteId>, BTreeMap<(Holder, Tid), [Option<Key>; 2]>, Purges);
+/// Statuses each with whether the part gives (`Paths::gives`), histories, finals, verdicts,
+/// copies, purged deltas, first points and purges.
+pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Holder, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeSet<WriteId>, BTreeMap<(Holder, Tid), [Option<Key>; 2]>, Purges);
 /// The purged copies, each request's right.
 type Purges = (BTreeSet<CommitId>, BTreeMap<WriteId, Right>);
 
 pub(super) fn reading<S: Store>(p: &Paths<S>) -> Reading {
     let rights = p.store().all().into_iter().filter_map(|id| Some((id, p.right(&id)?))).collect();
-    (p.statuses(), p.histories(), p.finals(), p.contents(), p.copies(), p.purged(), p.first_points(), (p.purged_copies(), rights))
+    (p.statuses().into_iter().map(|(id, st)| (id, (st, p.gives(&id)))).collect(), p.histories(), p.finals(), p.contents(), p.copies(), p.purged(), p.first_points(), (p.purged_copies(), rights))
 }
 
 fn valid(c: Option<&Content>) -> bool {

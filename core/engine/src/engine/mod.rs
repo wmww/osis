@@ -1372,7 +1372,8 @@ impl Core {
     }
 
     /// Sets whether the held commits `ids`, and what they read through, are kept beside what
-    /// their other parts give (`Meta::gives`): the walk applies a grant write of one, one is the
+    /// their other parts give (`Meta::gives`): some pass of the walk applies a grant write of one
+    /// (a dropped lowering's drops stand, and a verdict reached in a pass stands past it), one is the
     /// contested write of a dispute told here (`sides`), kept on either side so the node can list
     /// the dispute and offer the choice (spec/validity.md §5.2 Sides), a held valid keyset or
     /// left-out record names one (`Indexes::named_on`: a carried lowering or a cause, whatever its
@@ -1402,7 +1403,7 @@ impl Core {
                 todo.extend(self.ix.reads_from.get(&c).into_iter().flatten().copied());
             }
         }
-        let own = |core: &Core, c: &CommitId| core.sides.names(c) || core.ix.named_on.contains_key(c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.is_applied(&osis_perm::WriteId(*c, i as u32))));
+        let own = |core: &Core, c: &CommitId| core.sides.names(c) || core.ix.named_on.contains_key(c) || core.timelines.role_commit(c).is_some_and(|rc| (0..rc.ops.len()).any(|i| core.timelines.gives(&osis_perm::WriteId(*c, i as u32))));
         let readers = |core: &Core, c: &CommitId| core.ix.read_by.get(c).into_iter().flatten().copied().collect::<Vec<_>>();
         let outside = |core: &Core, y: &CommitId| !down.contains(y) && core.ix.commits.get(y).is_some_and(|m| m.gives());
         // the least fixed point over `down`, from what gives there by itself or by a reader outside

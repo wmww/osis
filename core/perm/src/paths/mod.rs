@@ -524,6 +524,11 @@ impl<S: Store> Paths<S> {
         self.timeline.status(id)
     }
 
+    /// Whether some pass of the settled walk applies held part `id` (`Walk::gives`).
+    pub fn gives(&self, id: &WriteId) -> bool {
+        self.timeline.gives(id)
+    }
+
     /// Applied part `id`: its grant and what it found there.
     pub fn applied(&self, id: &WriteId) -> Option<((Holder, Tid), Applied)> {
         self.timeline.applied_write(id)

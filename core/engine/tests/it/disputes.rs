@@ -321,6 +321,38 @@ fn a_grant_let_go_below_its_lowering_is_wanted_again_once_that_is_void() {
     let_go_then_void(true);
 }
 
+// spec/validity.md §4 What a node keeps: what some pass of the walk applies gives. On P, a
+// removes z (W); b, not having W, removes a (X, dropping W); d, not having X, removes b (Y,
+// dropping X). At peer 2, X applies in no settled walk but its drop of W stands: it gives, and is
+// kept. Fails where only the settled walk's writes give: X is let go, W applies and z loses P.
+#[test]
+fn a_dropped_lowering_whose_drops_stand_gives() {
+    let (mut lp, ps) = people(5);
+    let (a, b, d, z) = (ps[0], ps[1], ps[3], ps[4]);
+    let p = crate::flows::actor_of(&mut lp, 2, ps[2]);
+    for x in [a, b, d] {
+        lp.peers[2].engine.grant(&p, &x, &grant_of(Role::Admin)).unwrap();
+    }
+    lp.peers[2].engine.grant(&p, &z, &grant_of(Role::Read)).unwrap();
+    spread(&mut lp);
+    let mut made = Vec::new();
+    for (w, holder) in [(0, z), (1, a), (3, b)] {
+        lp.advance(1000);
+        let before = ids(&lp, w);
+        lp.peers[w].engine.lower(&p, &Lowering { holder, new: None, retain: None }).unwrap();
+        made.push((w, new_ids(&lp, w, &before)));
+    }
+    for (w, cs) in &made {
+        send_carried(&mut lp, *w, 2, cs);
+    }
+    let x = made[1].1[0];
+    let e = &mut lp.peers[2].engine;
+    assert!(e.roster(&p).contains_key(&z) && !e.roster(&p).contains_key(&b));
+    assert!(e.gives(&x), "the dropped lowering whose drop stands gives");
+    assert!(!e.release_entry(&x).unwrap());
+    assert!(e.roster(&p).contains_key(&z));
+}
+
 // spec/validity.md §4 What a node keeps, notes/principles.md (Fast by construction): only a
 // role moving wants a let-go commit again; letting one go moves none. b, lowered by L at peer 3,
 // raises and lowers k eight times there; each is let go in turn and none of the others counts

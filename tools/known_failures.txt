@@ -15,11 +15,10 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=696682297340,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+ unlike the reference
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=60 issues/rotate-first-order-seeds.md missed by the wakes
 osis-engine/order::held_set_decides_exhaustive rate:OSIS_ORDER_SEED=158330171871,OSIS_ORDER_LEN=40 issues/rotate-first-order-seeds.md shows other than the node keeping every body
-osis-engine/disputes::letting_go_reads_as_keeping_plain - issues/dropped-lowering-gives.md letting go and fetching never settle
-osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=626779744938,OSIS_LETGO_SEEDS=1 issues/dropped-lowering-gives.md letting go and fetching never settle
 osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=626779744958,OSIS_LETGO_SEEDS=1 issues/role-commit-let-go-needed.md gives at the reader keeping all; the one letting go holds other parts of it
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=525814030063,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+: Some\(.*\), the model does not
 held-model/spec_evidence::one_unit_reader_judges_as_everything_plain rate:OSIS_HELD_START=71228507543 issues/lowering-coverage-floor.md no keyset carries a lowering
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=69027307855,OSIS_ORDER_LEN=60 issues/order-held-shows-other.md Addenda .*shows other than the node keeping every body
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=69027307861,OSIS_ORDER_LEN=60 issues/order-held-shows-other.md PartsAway .*shows other than the node keeping every body
-osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=751990763001,OSIS_LETGO_SEEDS=1 issues/dropped-lowering-gives.md the reader letting go reads \S+'s roster unlike the one keeping all
+osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=751990763001,OSIS_LETGO_SEEDS=1 issues/role-commit-let-go-needed.md the reader letting go reads \S+'s roster unlike the one keeping all
+osis-engine/disputes::letting_go_reads_as_keeping_large rate:OSIS_LETGO_START=38,OSIS_LETGO_SEEDS=1 issues/role-commit-let-go-needed.md letting go and fetching never settle

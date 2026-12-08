@@ -242,6 +242,11 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
         if Some(a) != b {
             return Some(format!("part {i}: model {a:?}, walk {b:?}"));
         }
+        // what gives: some pass applied it (spec/validity.md §4 What a node keeps)
+        let (a, b) = (rd.ever.contains(&i), p.gives(id));
+        if a != b {
+            return Some(format!("part {i}: some pass applies it: model {a}, walk {b}"));
+        }
     }
     let copied: BTreeSet<CommitId> = rd.copied.iter().map(|&i| model_cid(w, i)).collect();
     if copied != p.copies() {

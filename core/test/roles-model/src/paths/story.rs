@@ -2769,6 +2769,12 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
         st.hit(ks, false, e.applies && !e.observed, i, w, || format!("{x} changes which writes apply"));
     }
     st.hit("one reading", true, !one_reading_relabelled(w, rules, v, &rd), i, w, || "a relabelling reads otherwise".to_string());
+    // letting go of what gives nothing reads alike; the control, judging by the settled walk
+    // alone, is counted (`small_worlds_hold_plain` asserts it is found)
+    let moved = let_go_moves(w, rules, v, false);
+    st.hit("let go", true, moved.is_some(), i, w, || moved.clone().unwrap_or_default());
+    let moved = let_go_moves(w, rules, v, true);
+    st.hit("let go by the settled walk", false, moved.is_some(), i, w, || moved.clone().unwrap_or_default());
     st.hit("self-taken", true, !rd.self_taken.is_empty(), i, w, || format!("commits {:?} lose their path's authority to their own drops", rd.self_taken));
     let unright = unright_flag_grants(w, &rd);
     st.hit("may-grant right", true, !unright.is_empty(), i, w, || format!("may-grant grants {unright:?} made with no right"));

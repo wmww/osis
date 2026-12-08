@@ -223,6 +223,9 @@ struct Item {
     seeded: bool,
     /// How the pass applied it, where it did.
     how: Option<How>,
+    /// The events whose pass applied it as it ended (`Event::ran`): with `how`, whether some pass
+    /// of the walk applies it (`Walk::gives`).
+    ran: u32,
     /// Made by right in the walk as it stands before its key (spec/validity.md §2.5 Re-grant).
     by_right: bool,
 }
@@ -231,7 +234,7 @@ impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, signer: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, by_right: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, signer: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, ran: 0, by_right: false }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -294,6 +297,10 @@ struct Event {
     key: Key,
     slot: Slot,
     drops: Vec<Slot>,
+    /// On the last event of a pass that ends: the parts it applied from its earliest drop on,
+    /// which the next pass walks again. Every part some pass applies is in the settled walk or in
+    /// one of these: a part before a pass's earliest drop stands as it was in the next pass.
+    ran: Vec<Slot>,
 }
 
 /// One component: its parts in key order, the events given in order, its trusted writes walked
@@ -310,7 +317,8 @@ struct Comp {
 /// What an update changed, as first found: `Walk::changed` compares with what stands.
 #[derive(Clone, Default)]
 struct Journal {
-    status: BTreeMap<WriteId, Option<Status>>,
+    /// Each part's status, and whether it gives (`Walk::gives`), as first found.
+    status: BTreeMap<WriteId, Option<(Status, bool)>>,
     hist: BTreeMap<(E, Key), Option<Entry>>,
     /// The grants whose holder's close changed, from the earliest key it changed at.
     closed: BTreeMap<E, Key>,
@@ -555,6 +563,7 @@ impl Walk {
                 dropped: None,
                 seeded: false,
                 how: None,
+                ran: 0,
                 by_right: false,
             });
         }
@@ -660,7 +669,7 @@ impl Walk {
     fn note(&mut self, s: Slot) {
         let id = self.it(s).id;
         if !self.journal.status.contains_key(&id) {
-            let st = self.status_of(s);
+            let st = self.status_of(s).map(|x| (x, self.gives_of(s)));
             self.journal.status.insert(id, st);
         }
     }
@@ -741,10 +750,10 @@ impl Walk {
         let j = std::mem::take(&mut self.journal);
         let mut ch = Changed::default();
         for (id, was) in j.status {
-            let now = self.ids.get(&id).and_then(|&s| self.status_of(s));
+            let now = self.ids.get(&id).and_then(|&s| Some((self.status_of(s)?, self.gives_of(s))));
             if now.is_some() && was != now {
                 ch.parts.insert(id);
-                if matches!(was, Some(Status::Applied | Status::MayGrant)) {
+                if matches!(was, Some((Status::Applied | Status::MayGrant, _))) {
                     ch.was_applied.insert(id);
                 }
             }
@@ -1039,6 +1048,12 @@ impl Walk {
         let undone = comp.events.split_off(keep);
         let mut at = from;
         for ev in undone {
+            for &s in &ev.ran {
+                if self.it(s).live {
+                    self.note(s);
+                    self.items[s].ran -= 1;
+                }
+            }
             for s in ev.drops.iter().copied().chain([ev.slot]) {
                 if !self.it(s).live {
                     continue;
@@ -1074,6 +1089,14 @@ impl Walk {
             // goes on from the earliest drop
             let Some(first) = cdrops.iter().map(|&s| self.it(s).key).min() else { return };
             self.counts.restarts += 1;
+            let ran: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.order.range(first..).map(|x| *x.1)).filter(|&s| self.it(s).how.is_some()).collect();
+            for &s in &ran {
+                self.note(s);
+                self.items[s].ran += 1;
+            }
+            if let Some(ev) = self.comps.get_mut(&c).and_then(|c| c.events.back_mut()) {
+                Arc::make_mut(ev).ran = ran;
+            }
             self.truncate(c, first);
             at = first;
         }
@@ -1150,7 +1173,7 @@ impl Walk {
                 drops = q;
             }
             if let Some(comp) = self.comps.get_mut(&c) {
-                comp.events.push_back(Arc::new(Event { key: it.key, slot: s, drops: drops.clone() }));
+                comp.events.push_back(Arc::new(Event { key: it.key, slot: s, drops: drops.clone(), ran: vec![] }));
             }
             if !kept {
                 return;
@@ -1279,6 +1302,19 @@ impl Walk {
 
     pub(super) fn status(&self, id: &WriteId) -> Option<Status> {
         self.ids.get(id).and_then(|&s| self.status_of(s))
+    }
+
+    fn gives_of(&self, s: Slot) -> bool {
+        let it = self.it(s);
+        it.live && (it.how.is_some() || it.ran > 0)
+    }
+
+    /// Whether some pass of the settled walk applies held part `id` (spec/validity.md §4 What a
+    /// node keeps). Invariant: walking without every commit of which no part gives moves no pass:
+    /// a part no pass applies sets no hop, so no verdict or drop reads it, and its own drop
+    /// keeps out only what never applies (roles-model `let_go_moves`).
+    pub(super) fn gives(&self, id: &WriteId) -> bool {
+        self.ids.get(id).is_some_and(|&s| self.gives_of(s))
     }
 
     pub(super) fn statuses(&self) -> BTreeMap<WriteId, Status> {

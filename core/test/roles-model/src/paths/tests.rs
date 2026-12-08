@@ -1209,6 +1209,37 @@ fn a_thiefs_lowering_after_the_removal_holds_nothing() {
     assert!((rd.role(H, A), rd.role(X, A), rd.role(M, A)) == (Admin, Gone, Admin) && rd.void.is_empty());
 }
 
+/// What gives (spec/validity.md §4 What a node keeps): a grant write some pass applied. X
+/// removes Z, B removes X (dropping X's removal, unlisted), M removes B (dropping B's removal):
+/// B's removal applies in no settled walk, but its drop stands, so letting it go alone would bring
+/// X's removal back. And H grants B, B removes N5, Z removes H keeping all but B's grant: B's
+/// removal keeps its verdict, so letting go of B's dropped grant (as the settled walk alone, the
+/// control, would) unmakes it.
+#[test]
+fn what_some_pass_applied_gives() {
+    let mut w = account();
+    for p in [B, X, M, Z] {
+        w.grant(H, 1, &[], A, p, Admin, &[]);
+    }
+    let xz = w.grant(X, 2, &[], A, Z, Gone, &[]);
+    let bx = w.grant(B, 3, &[], A, X, Gone, &[]);
+    w.grant(M, 4, &[], A, B, Gone, &[]);
+    let rd = fixed(&w, &[]);
+    assert!(rd.dropped.contains(&xz) && rd.dropped.contains(&bx) && rd.ever.contains(&bx) && rd.role(Z, A) == Admin, "{rd:?}");
+    assert_eq!(judge(&w, &Rules::fixed(), &View::all(&w).without(&[bx])).role(Z, A), Gone);
+    assert_eq!(let_go_moves(&w, &Rules::fixed(), &View::all(&w), false), None);
+    let mut w = account();
+    let gb = w.grant(H, 1, &[], A, B, Admin, &[]);
+    let gn = w.grant(H, 1, &[], A, N5, Admin, &[]);
+    let gz = w.grant(H, 1, &[], A, Z, Admin, &[]);
+    let bn = w.grant(B, 2, &[], A, N5, Gone, &[]);
+    w.grant(Z, 3, &[], A, H, Gone, &[gn, gz]);
+    let rd = fixed(&w, &[]);
+    assert!(rd.dropped.contains(&gb) && rd.ever.contains(&gb) && rd.applied.contains(&bn) && rd.role(N5, A) == Gone, "{rd:?}");
+    assert_eq!(let_go_moves(&w, &Rules::fixed(), &View::all(&w), false), None);
+    assert!(let_go_moves(&w, &Rules::fixed(), &View::all(&w), true).is_some());
+}
+
 /// Small worlds of admins granting and removing each other (`tiny`), of may-grant (`tiny_flags`;
 /// README.md, Paths, for the search), and of a thing detached from its folder written by marked
 /// direct hops (`tiny_detached`): one reading under a relabelling. Controls: a lowering whose drops take its author's
