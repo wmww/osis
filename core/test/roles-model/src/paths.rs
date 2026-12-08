@@ -1007,7 +1007,7 @@ pub struct Reading {
     pub void: Set,
     /// The grant-class parts some pass of the settled walk applied (a superset of `applied`):
     /// what gives (spec/validity.md §4 What gives); a commit none of whose parts is here
-    /// moves no pass, so letting it go reads alike (`let_go_moves`). An earlier round under the
+    /// moves no pass, so forgetting it reads alike (`forget_moves`). An earlier round under the
     /// trust set (§5.1) counts nothing: the searches find no world where it matters.
     pub ever: Set,
     /// Lowerings judged void (their own drops would take their authority) and not dropped later.
@@ -2031,13 +2031,13 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
 /// (its drops of a lowering that dropped in turn, or of a grant a lowering applied under) changes
 /// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never
 /// one: trusted, its seeds drop its holder's earlier writes, so an honest re-grant would be shown.
-/// What a node letting go of every held commit that gives nothing reads otherwise than one
+/// What a node forgetting every held commit that gives nothing reads otherwise than one
 /// keeping all (spec/validity.md §4 What gives): a commit gives nothing where each part
 /// of it is grant-class, untrusted and applied by no pass (`Reading::ever`; `settled_only`, the
 /// weaker control: by no settled walk, `Reading::applied`). Compared: what users observe, which
-/// held writes the settled walk applies and which some pass applies, so a node letting go
+/// held writes the settled walk applies and which some pass applies, so a node forgetting
 /// judges what it keeps as one keeping all does.
-pub fn let_go_moves(w: &World, rules: &Rules, v: &View, settled_only: bool) -> Option<String> {
+pub fn forget_moves(w: &World, rules: &Rules, v: &View, settled_only: bool) -> Option<String> {
     let rd = judge(w, rules, v);
     let gives = if settled_only { &rd.applied } else { &rd.ever };
     let cids: BTreeSet<Id> = v.held.iter().map(|&i| w.cid(i)).collect();
@@ -2049,10 +2049,10 @@ pub fn let_go_moves(w: &World, rules: &Rules, v: &View, settled_only: bool) -> O
     let lr = judge(w, rules, &lv);
     let kept = |s: &Set| -> Set { s.iter().copied().filter(|j| lv.held.contains(j)).collect() };
     if lr.observed(w) != rd.observed(w) {
-        return Some(format!("letting go of {gone:?} moves what is observed"));
+        return Some(format!("forgetting {gone:?} moves what is observed"));
     }
     if kept(&lr.applied) != kept(&rd.applied) || kept(&lr.ever) != kept(&rd.ever) {
-        return Some(format!("letting go of {gone:?} moves which writes apply: settled {:?} -> {:?}, some pass {:?} -> {:?}", rd.applied, lr.applied, rd.ever, lr.ever));
+        return Some(format!("forgetting {gone:?} moves which writes apply: settled {:?} -> {:?}, some pass {:?} -> {:?}", rd.applied, lr.applied, rd.ever, lr.ever));
     }
     None
 }

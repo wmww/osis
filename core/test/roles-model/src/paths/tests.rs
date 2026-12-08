@@ -1211,9 +1211,9 @@ fn a_thiefs_lowering_after_the_removal_holds_nothing() {
 
 /// What gives (spec/validity.md §4 What gives): a grant write some pass applied. X
 /// removes Z, B removes X (dropping X's removal, unlisted), M removes B (dropping B's removal):
-/// B's removal applies in no settled walk, but its drop stands, so letting it go alone would bring
+/// B's removal applies in no settled walk, but its drop stands, so forgetting it alone would bring
 /// X's removal back. And H grants B, B removes N5, Z removes H keeping all but B's grant: B's
-/// removal keeps its verdict, so letting go of B's dropped grant (as the settled walk alone, the
+/// removal keeps its verdict, so forgetting B's dropped grant (as the settled walk alone, the
 /// control, would) unmakes it.
 #[test]
 fn what_some_pass_applied_gives() {
@@ -1227,7 +1227,7 @@ fn what_some_pass_applied_gives() {
     let rd = fixed(&w, &[]);
     assert!(rd.dropped.contains(&xz) && rd.dropped.contains(&bx) && rd.ever.contains(&bx) && rd.role(Z, A) == Admin, "{rd:?}");
     assert_eq!(judge(&w, &Rules::fixed(), &View::all(&w).without(&[bx])).role(Z, A), Gone);
-    assert_eq!(let_go_moves(&w, &Rules::fixed(), &View::all(&w), false), None);
+    assert_eq!(forget_moves(&w, &Rules::fixed(), &View::all(&w), false), None);
     let mut w = account();
     let gb = w.grant(H, 1, &[], A, B, Admin, &[]);
     let gn = w.grant(H, 1, &[], A, N5, Admin, &[]);
@@ -1236,8 +1236,8 @@ fn what_some_pass_applied_gives() {
     w.grant(Z, 3, &[], A, H, Gone, &[gn, gz]);
     let rd = fixed(&w, &[]);
     assert!(rd.dropped.contains(&gb) && rd.ever.contains(&gb) && rd.applied.contains(&bn) && rd.role(N5, A) == Gone, "{rd:?}");
-    assert_eq!(let_go_moves(&w, &Rules::fixed(), &View::all(&w), false), None);
-    assert!(let_go_moves(&w, &Rules::fixed(), &View::all(&w), true).is_some());
+    assert_eq!(forget_moves(&w, &Rules::fixed(), &View::all(&w), false), None);
+    assert!(forget_moves(&w, &Rules::fixed(), &View::all(&w), true).is_some());
 }
 
 /// Small worlds of admins granting and removing each other (`tiny`), of may-grant (`tiny_flags`;

@@ -3,8 +3,10 @@
 env): each mutation runs copies of the binaries built for it, with cargo's env and OSIS_MUTANT, so
 a rebuild while a MUTATE_HEAVY run waits for the lock changes nothing it runs; the file is put back
 before the run; an OLD that is not an expression is refused before building; a mutation that does
-not build in a batch is built alone. Exit 1 on a mismatch."""
-import fcntl, json, os, subprocess, sys, tempfile
+not build in a batch is built alone; a file with uncommitted changes is refused; planted files go
+back on a signal mid-build, and edits made during the build are kept without the plants. Exit 1 on
+a mismatch."""
+import fcntl, json, os, signal, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
 MUTATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "mutate.py")
@@ -18,6 +20,12 @@ src = os.environ.get("FAKE_SRC")
 text = open(src).read() if src else ""
 if os.environ.get("FAKE_SEEN"):  # the tree as built
     open(os.environ["FAKE_SEEN"], "w").write(text)
+if os.environ.get("FAKE_EDIT"):  # someone edits the file mid-build: FAKE_EDIT is "OLD=>NEW"
+    a, b = os.environ["FAKE_EDIT"].split("=>")
+    open(src, "w").write(text.replace(a, b))
+if os.environ.get("FAKE_SLEEP"):
+    import time
+    time.sleep(float(os.environ["FAKE_SLEEP"]))
 if "OnceLock" in text and "BADNEW" in text:
     line = next(k + 1 for k, l in enumerate(text.splitlines()) if "BADNEW" in l)
     print(json.dumps({"reason": "compiler-message", "message": {"level": "error", "rendered": "error[E0308]: mismatched types",
@@ -186,6 +194,52 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     check("FILE:N through the rebuild", (p.returncode, "occurs" in err, [l for l in out.splitlines() if not l.startswith("   limit ")]),
           (0, False, ["| `%s`: `a < b` -> `a <= b` | none |" % src, "| `%s`: `BADOLD` -> `BADNEW` | none |" % src]))
     check("FILE:N rebuilt: file put back", open(src).read(), text)
+
+    def strays():
+        return [x for x in os.listdir(d) if x.endswith(".orig")]
+
+    # a signal mid-build: the files go back, the build is stopped, no copy left beside them
+    text = "fn f() -> bool { a < b && c }\n"
+    with open(src, "w") as f:
+        f.write(text)
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        os.path.exists(seen) and os.remove(seen)
+        p = mutate(src, "c", "!c", src, "a < b", "a <= b", "--", "-p", "x", FAKE_SRC=src, FAKE_SEEN=seen, FAKE_SLEEP="60")
+        t0 = time.time()
+        while not os.path.exists(seen) and time.time() - t0 < 30:
+            time.sleep(0.05)
+        p.send_signal(sig)
+        p.communicate(timeout=30)
+        check(f"{signal.Signals(sig).name}: put back", (p.returncode != 0, open(src).read(), strays()), (True, text, []))
+
+    # an edit during the build is kept, the plants taken out; one touching a plant: put back as read
+    with open(src, "w") as f:
+        f.write(text + "// x\n")
+    p = mutate(src, "c", "!c", src, "a < b", "a <= b", "--", "-p", "x", FAKE_SRC=src, FAKE_EDIT="// x=>// y\n// z")
+    p.communicate()
+    check("edited mid-build: edits kept", (open(src).read(), strays()), (text + "// y\n// z\n", []))
+    with open(src, "w") as f:
+        f.write(text)
+    p = mutate(src, "c", "!c", "--", "-p", "x", FAKE_SRC=src, FAKE_EDIT="!c=>!!c")
+    _, err = p.communicate()
+    check("plant edited mid-build: put back", (open(src).read(), strays(), "the edited text is at" in err), (text, [], True))
+
+    # uncommitted changes to a FILE: refused before planting
+    repo = os.path.join(d, "repo")
+    os.makedirs(repo)
+    g = ["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@t"]
+    subprocess.run(["git", "init", "-q", repo], check=True)
+    tracked = os.path.join(repo, "y.rs")
+    with open(tracked, "w") as f:
+        f.write(text)
+    subprocess.run(g + ["add", "y.rs"], check=True)
+    subprocess.run(g + ["commit", "-qm", "y"], check=True)
+    with open(tracked, "a") as f:
+        f.write("// wip\n")
+    os.path.exists(env["FAKE_ARGS"]) and os.remove(env["FAKE_ARGS"])
+    p = mutate(tracked, "c", "!c", "--", "-p", "x")
+    _, err = p.communicate()
+    check("uncommitted refused", (p.returncode, "uncommitted changes" in err, os.path.exists(env["FAKE_ARGS"]), open(tracked).read()), (1, True, False, text + "// wip\n"))
 # a second run in one worktree is refused while the first holds the worktree's lock
 with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     subprocess.run(["git", "init", "-q", d], check=True)

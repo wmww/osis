@@ -23,10 +23,14 @@ building: include the receiver, drop the `;`, or give it alone. A mutation whose
 batch (a pattern, or a value the `if` cannot hold both ways: a closure is its own type, a `const`
 takes no `if`) is built alone after the others are built again without it (each site as given, FILE:N
 kept); one that fails alone
-prints its compiler errors and its row says "does not build". Files are put back from
-their text as read before the edit (never from git, so uncommitted work survives) as soon as the
-build ends, before any test runs; a file changed during the build (someone else edited it) is left
-alone and the path of the original's copy, kept beside it, is printed. The build is a `cargo test`
+prints its compiler errors and its row says "does not build". A FILE with uncommitted changes is
+refused before anything is planted (a plant must never mix with work in progress). Files are put
+back as soon as the build ends, before any test runs, and on any exit before that (an error,
+SIGINT, SIGTERM, SIGHUP, SIGQUIT: the build's processes are stopped too); a file changed during the
+build (someone else edited it) has its plants taken out and the edits kept, or, where a plant was
+edited, is put back as read and the edited text is saved outside the tree, its path printed. A
+copy of each original sits beside it while planted (a `.orig` left behind means the run was
+killed outright). The build is a `cargo test`
 with tools/heavy's recording runner (`tools/heavy`, module doc): each test binary is copied as built,
 with cargo's args, cwd and env (`.cargo/config.toml`'s `[env]` included), and the tests run from the
 copies: neither the mutated tree nor a later rebuild in this worktree reaches them. Without a target
@@ -44,7 +48,7 @@ given): read a row's log by the path printed with it, and recheck a "none" by ha
 MUTATE_PER_HOLD mutations per hold (never run mutate.py itself under it: a batch would hold the
 lock for its whole length). A second run in one worktree while one runs is refused.
 The variable is read once per site, so a plant in a hot path costs nothing per call."""
-import fcntl, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, time
+import difflib, fcntl, importlib.machinery, importlib.util, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 VAR = "OSIS_MUTANT"
 TOOLS = os.path.dirname(os.path.abspath(__file__))
@@ -153,6 +157,93 @@ def worktree_lock():
     _LOCK.append(f)
 
 
+def dirty(paths):
+    """The paths among `paths` with uncommitted changes (or untracked); none outside a git work tree."""
+    out = []
+    for path in paths:
+        r = subprocess.run(["git", "status", "--porcelain", "--", os.path.basename(path)], cwd=os.path.dirname(os.path.abspath(path)), capture_output=True, text=True)
+        if r.returncode == 0 and r.stdout.strip():
+            out.append(path)
+    return out
+
+
+def stop_on_signals():
+    """SIGTERM, SIGHUP and SIGQUIT end the run as SIGINT does (an exception: planted files are put
+    back by `finally`), stopping this process's children (the build) first."""
+    def stop(sig, _f):
+        for pid in heavy.tree(os.getpid())[0]:
+            if pid != os.getpid():
+                try:
+                    os.kill(pid, signal.SIGTERM)
+                except OSError:
+                    pass
+        raise SystemExit(128 + sig)
+    for s in (signal.SIGTERM, signal.SIGHUP, signal.SIGQUIT):
+        signal.signal(s, stop)
+
+
+class Planted:
+    """The files planted, put back once (`put_back`) whatever ends the run."""
+
+    def __init__(self, texts, mutated, chunks):
+        self.texts, self.mutated, self.chunks, self.saved = texts, mutated, chunks, {}
+
+    def plant(self):
+        for path in self.texts:
+            # beside the file, so one left behind (the run killed outright) is seen
+            fd, self.saved[path] = tempfile.mkstemp(prefix=f".{os.path.basename(path)}.", suffix=".orig", dir=os.path.dirname(path) or ".")
+            os.close(fd)
+            shutil.copy2(path, self.saved[path])
+            with open(path, "w") as f:
+                f.write(self.mutated[path])
+
+    def unplant(self, path, now):
+        """`now`, an edit of the planted text of `path`, with its plants taken out: the lines each
+        plant is on must be untouched by the edit (else None), and go back as read."""
+        text, mut = self.texts[path], self.mutated[path]
+        # (planted lines, their lines as read), merged where plants share a line
+        ranges = []
+        for ms, me, os_, oe in sorted(self.chunks[path]):
+            r = [mut.count("\n", 0, ms), mut.count("\n", 0, me) + 1, text.count("\n", 0, os_), text.count("\n", 0, oe) + 1]
+            if ranges and r[0] < ranges[-1][1]:
+                ranges[-1][1], ranges[-1][3] = max(ranges[-1][1], r[1]), max(ranges[-1][3], r[3])
+            else:
+                ranges.append(r)
+        ml, nl, ol = mut.splitlines(True), now.splitlines(True), text.splitlines(True)
+        same = [b for b in difflib.SequenceMatcher(None, ml, nl, autojunk=False).get_opcodes() if b[0] == "equal"]
+        out, at = [], 0
+        for m0, m1, o0, o1 in ranges:
+            b = next((b for b in same if b[1] <= m0 and m1 <= b[2]), None)
+            if b is None:
+                return None
+            j = b[3] + m0 - b[1]
+            out += nl[at:j] + ol[o0:o1]
+            at = j + m1 - m0
+        return "".join(out + nl[at:])
+
+    def put_back(self):
+        """Each planted file as read; one edited meanwhile keeps its edits with the plants taken
+        out (`unplant`), else goes back as read, the edited text saved apart."""
+        for path, orig in list(self.saved.items()):
+            now = open(path).read()
+            back = self.texts[path]
+            if now != self.mutated[path]:
+                back = self.unplant(path, now)
+                if back is None:
+                    fd, keep = tempfile.mkstemp(prefix=f"mutate-edited-{os.path.basename(path)}.")
+                    with os.fdopen(fd, "w") as f:
+                        f.write(now)
+                    back = self.texts[path]
+                    print(f"mutate: {path} changed during the build, a plant among the edits: put back as read; the edited text is at {keep}", file=sys.stderr)
+                else:
+                    print(f"mutate: {path} changed during the build: its plants taken out, the edits kept", file=sys.stderr)
+            # written anew (a fresh mtime), so the next build rebuilds it
+            with open(path, "w") as f:
+                f.write(back)
+            os.remove(orig)
+            del self.saved[path]
+
+
 def main(argv):
     if argv[:1] == ["--run-bins"]:
         with open(os.path.join(argv[1], "in.json")) as f:
@@ -167,6 +258,7 @@ def main(argv):
         sys.exit(__doc__)
     k = argv.index("--")
     worktree_lock()
+    stop_on_signals()
     # sites (FILE, OLD, NEW), each with its mutation's index: a `+` joins a site to the one before
     muts, lines, group, given, i = [], [], [], [], 0
     while i < k:
@@ -185,6 +277,9 @@ def main(argv):
     n = len(set(group))
     rest = argv[k + 1 :]
     cargo_args, test_args = (rest[: rest.index("--")], rest[rest.index("--") + 1 :]) if "--" in rest else (rest, [])
+    unclean = dirty(sorted({path for path, _, _ in muts}))
+    if unclean:
+        sys.exit(f"mutate: uncommitted changes in {', '.join(unclean)}: commit them first (a plant must not mix with work in progress)")
     texts = {}
     starts = []
     for (path, old, new), line in zip(muts, lines):
@@ -214,8 +309,9 @@ def main(argv):
         on = f'{{ static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *ON.get_or_init(|| std::env::var_os("{VAR}").is_some_and(|v| v == "{group[i]}")) }}'
         return f"(if {on} {{ {muts[i][2]} }} else {{ ", " })"
 
-    def emit(path, text, lo, hi, ss, out):
-        """text[lo:hi] with the spans ss (sorted, each inside it) planted, appended to out."""
+    def emit(path, text, lo, hi, ss, out, chunks=None):
+        """text[lo:hi] with the spans ss (sorted, each inside it) planted, appended to out; each
+        outermost plant's span in the planted text and its OLD's in `text` added to chunks."""
         prev, k = lo, 0
         while k < len(ss):
             a, k = ss[k], k + 1
@@ -228,6 +324,7 @@ def main(argv):
                 inner.append(ss[k])
                 k += 1
             out.append(text[prev : a[0]])
+            at = len(out)
             # its lines in the mutated file, to name the mutation a build error points into
             first = "".join(out).count("\n") + 1
             if n == 1:  # a plain edit (a site inside it is its own group's: refused above)
@@ -238,30 +335,29 @@ def main(argv):
                 emit(path, text, a[0], a[1], inner, out)
                 out.append(post)
             sites[a[2]] = (path, first, "".join(out).count("\n") + 1)
+            if chunks is not None:
+                start = len("".join(out[:at]))
+                chunks.append((start, start + len("".join(out[at:])), a[0], a[1]))
             prev = a[1]
         out.append(text[prev:hi])
 
+    chunks = {}
     for path, ss in spans.items():
         ss.sort(key=lambda x: (x[0], -x[1]))
         out = []
-        emit(path, texts[path], 0, len(texts[path]), ss, out)
+        emit(path, texts[path], 0, len(texts[path]), ss, out, chunks.setdefault(path, []))
         mutated[path] = "".join(out)
     rec = tempfile.mkdtemp(prefix="mutate-bins-")
-    saved = {}
-    for path in texts:
-        # beside the file, so one left behind is seen
-        fd, saved[path] = tempfile.mkstemp(prefix=f".{os.path.basename(path)}.", suffix=".orig", dir=os.path.dirname(path) or ".")
-        os.close(fd)
-        shutil.copy2(path, saved[path])
-        with open(path, "w") as f:
-            f.write(mutated[path])
+    planted = Planted(texts, mutated, chunks)
     try:
-        return built(muts, group, given, rest, cargo_args, test_args, texts, mutated, saved, sites, rec)
+        planted.plant()
+        return built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec)
     finally:
+        planted.put_back()
         shutil.rmtree(rec, ignore_errors=True)
 
 
-def built(muts, group, given, rest, cargo_args, test_args, texts, mutated, saved, sites, rec):
+def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
     """Build with the mutated texts in place (copies of the binaries into rec), put the files back,
     then run and report. `given`: each site's FILE OLD NEW as given (FILE:N kept for a rebuild)."""
     select = [] if any(a.split("=")[0] in SELECT for a in cargo_args) else ["--tests"]
@@ -271,14 +367,7 @@ def built(muts, group, given, rest, cargo_args, test_args, texts, mutated, saved
             f.seek(0)
             build_out = f.read()
     finally:
-        for path, text in texts.items():
-            if open(path).read() == mutated[path]:
-                # written anew (a fresh mtime), so the next build rebuilds it
-                with open(path, "w") as f:
-                    f.write(text)
-                os.remove(saved[path])
-            else:
-                print(f"mutate: {path} changed during the build; left as it is, the original is at {saved[path]}", file=sys.stderr)
+        planted.put_back()
     n = len(set(group))
     rows = [" + ".join(f"| `{path}`: `{old}` -> `{new}`"[2 * (k > 0):] for k, (path, old, new) in enumerate(m for m, g in zip(muts, group) if g == j)) + " |"
             for j in range(n)]
