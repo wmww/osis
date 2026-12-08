@@ -5,7 +5,7 @@
 Winding down at Tess's request: running jobs finish and get their reviews; nothing new starts until she checks in.
 
 ## In flight (each gets its reviewer when it lands)
-- `davit-reader-boxing-review`: review and gate of 885e05017d (reader boxes; any holder re-seals; Stranded to reader peers). Relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link remain (issue Next).
+- `davit-reader-box-fix`: a hostile reader box at a left-out keyset forces unbounded rotations (issues/reader-box-at-a-left-out-key.md), a regression from reader boxing; model then fix. Reader boxing otherwise reviewed and landed (b8c4d46b21).
 - `davit-snapshot-3-review`: review and gate of snapshot piece 3, first half (indexes on `osis_base::pmap`, journals deleted). Rest of piece 3 (flattening, growing values, persistent Timeline) not built. Delete remote `davit-snapshot-reads` once piece 3 is done.
 - Convergence piece 2 streams half: reviewed and landed (0d4ca06592, test 41004d6b3d: a row-only entry is told not held, so held elsewhere never counts it). New issues: class-change-keeps-old-class-position, first-sync-lost-mid-fetch.
 
