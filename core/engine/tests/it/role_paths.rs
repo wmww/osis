@@ -705,3 +705,39 @@ fn a_keyless_grant_without_read_keys_reports_no_role() {
     assert!(matches!(e.commit(m), Err(osis_engine::Error::NotHeld(_))), "B holds T as a stub");
     assert_eq!(e.role_on(&t), None, "{}", e.why_role(&t));
 }
+
+// spec/keys.md §11 Writing, §2 Key access: B writes T only through a keyless grant (G's write on T)
+// and reads it by its own grant, so it may not rotate T. Reader C removes itself, which carries no
+// rotation. B's write once it knows is made, and sealed only after A's rotation reaches B, under the
+// epoch C does not hold (failed: refused, or sealed under the epoch C holds).
+#[test]
+fn a_writer_that_may_not_rotate_writes_and_seals_after_a_rotation() {
+    let (mut lp, accs) = crate::flows::accounts(3);
+    let g = actor_of(&mut lp, 0, accs[0]);
+    let t = actor_of(&mut lp, 0, accs[0]);
+    spread(&mut lp);
+    for (on, to, role) in [(g, t, Role::Read), (t, g, Role::Write), (t, accs[1], Role::Read), (t, accs[2], Role::Read), (g, accs[1], Role::Admin)] {
+        lp.peers[0].engine.grant(&on, &to, &grant_of(role)).unwrap();
+        spread(&mut lp);
+    }
+    for i in [1, 2] {
+        lp.hold_at(i, t);
+    }
+    spread(&mut lp);
+    assert_eq!(lp.peers[1].engine.role_on(&t), Some(Role::Write), "{}", lp.peers[1].engine.why_role(&t));
+    lp.peers[2].engine.lower(&t, &Lowering { holder: accs[2], new: None, retain: None }).unwrap();
+    lp.sync(2, 1).unwrap();
+    assert!(!lp.peers[1].engine.role_duty_due(&t).unwrap(), "B rotates T");
+    let mut m = Mutation::new();
+    m.set(t, &REG, &s("by b")).unwrap();
+    let c = lp.peers[1].commit(m).unwrap().expect("B writes T");
+    let sealed = |lp: &mut LocalPeer| lp.sealed(1, &[c]).unwrap().into_iter().filter(|p| !p.entries.is_empty()).collect::<Vec<_>>();
+    assert!(sealed(&mut lp).is_empty(), "B seals its write under an epoch C holds");
+    lp.sync(2, 0).unwrap();
+    assert!(!lp.role_duties(0).unwrap().is_empty(), "A rotates T");
+    lp.sync(0, 1).unwrap();
+    let pks = sealed(&mut lp);
+    assert!(!pks.is_empty(), "B seals its write once A's rotation reaches it");
+    assert!(lp.deliver_sealed(2, &pks).unwrap().contains(&c), "C opens B's write");
+    assert!(!lp.deliver_sealed(0, &pks).unwrap().contains(&c), "A does not open B's write");
+}
