@@ -700,7 +700,8 @@ fn write_under(core: &Core, creates: &Creates, t: &Tid) -> Option<(osis_commit::
 /// epoch (spec/keys.md §11 Writing: a write is encrypted under it when made): where
 /// it has no epoch to name (`write_epoch`) or encrypting under its epochs' thing is blocked
 /// (`Engine::wrap_blocked`), the finalizes and rotations `who` owes there first (none in a memory
-/// transaction, which writes no role commit); still so, the write waits: `Permission`, as for any
+/// transaction, which writes no role commit: `Engine::write` readies an ephemeral write before
+/// it); still so, the write waits: `Permission`, as for any
 /// input writing needs that has not reached this node.
 ///
 /// Invariant: the epoch a content commit names for a thing was not blocked at its writer when

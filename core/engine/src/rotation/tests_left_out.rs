@@ -512,3 +512,54 @@ fn a_write_logged_after_a_rotation_seals_under_the_epoch_it_names() {
     assert!(newest_read(lp, BOB, w.y).unwrap().n() > named.epoch.n(), "Bob holds Dave's rotation");
     assert_eq!(sealed_under(lp, BOB, BOB, c, w.y), Some(named.epoch), "Bob seals the write under another epoch than it names");
 }
+
+/// Random interleavings of Bob's writes on Y, Dave's rotations of Y reaching Bob, Bob's role
+/// duties, X's new keyset reaching Bob, and Bob logging: every content commit of Bob's on Y is
+/// sealed, whenever logged, under the epoch its header names (spec/keys.md §11 Writing).
+#[test]
+fn own_writes_seal_under_their_named_epoch_in_any_interleaving() {
+    let mut x = 0x9e37_79b9_7f4a_7c15u64;
+    let mut next = move |n: u64| {
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        x % n
+    };
+    for seed in 0..8 {
+        let mut w = world(seed % 2 == 0);
+        let lp = &mut w.lp;
+        let (y, dave) = (w.y, lp.peers[DAVE].engine.tid());
+        let mut mine: Vec<(CommitId, osis_crypto::Epoch)> = Vec::new();
+        let mut steps = Vec::new();
+        for k in 0..12 {
+            let step = if k == 11 { 4 } else { next(5) };
+            steps.push(step);
+            match step {
+                0 => {
+                    let before = lp.commit_ids(BOB);
+                    put_on(lp, BOB, y, "k", k);
+                    for c in lp.commit_ids(BOB).difference(&before) {
+                        if let Some(e) = lp.peers[BOB].engine.header(c).and_then(|h| h.epoch_of(&y).cloned()) {
+                            mine.push((*c, e.epoch));
+                        }
+                    }
+                }
+                1 => {
+                    lp.peers[DAVE].engine.run(|tx| super::rotate_now(tx, dave, y, &BTreeSet::from([Role::Read]))).unwrap();
+                    send_skipping(lp, DAVE, BOB, &BTreeSet::new());
+                }
+                2 => {
+                    lp.role_duties(BOB).unwrap();
+                }
+                3 => send_skipping(lp, P, BOB, &BTreeSet::new()),
+                _ => {
+                    for (c, named) in &mine {
+                        let under = sealed_under(lp, BOB, BOB, *c, y);
+                        assert!(under.is_none_or(|e| e == *named), "seed {seed}, steps {steps:?}: {c:?} names {named:?}, sealed under {under:?}");
+                    }
+                }
+            }
+        }
+        assert!(mine.iter().any(|(c, _)| sealed_under(lp, BOB, BOB, *c, y).is_some()) || mine.is_empty(), "seed {seed}: nothing logged, steps {steps:?}");
+    }
+}

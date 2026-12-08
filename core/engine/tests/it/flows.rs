@@ -1985,6 +1985,24 @@ fn a_writer_left_unboxed_waits_then_writes_through_different_holders_in_one_comm
     assert_eq!(lp.peers[2].engine.get(&d, &ak("t:reg.0")).unwrap(), Some(s("on d")));
 }
 
+// spec/keys.md §11 (Writing): writer B learns reader C's self-removal, which carries no rotation;
+// B's ephemeral write rotates first, as a durable one does, and names the new epoch (failed:
+// refused with `Permission` until something durable rotated, the memory commit writing no
+// rotation).
+#[test]
+fn an_ephemeral_write_with_a_rotation_due_rotates_first() {
+    let (mut lp, ps, d) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
+    lp.peers[2].engine.lower(&d, &Lowering { holder: ps[2], new: None, retain: None }).unwrap();
+    lp.sync(2, 1).unwrap();
+    let old = newest_read(&lp, 1, d);
+    let mut m = Mutation::new();
+    m.op(d, &ak("t:emap+.0"), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("k"))], op: osis_crdt::Op::Set(s("v")) }).unwrap();
+    let w = lp.peers[1].engine.write(m).unwrap().unwrap();
+    let new = newest_read(&lp, 1, d);
+    assert_ne!(new, old, "B rotated D");
+    assert_eq!(lp.peers[1].engine.header(&w.id).unwrap().epoch_of(&d).map(|e| e.epoch), new, "the write names the new epoch");
+}
+
 // spec/keys.md §4 (rotating needs only the role to rotate), spec/keys.md §13 Rotation duties: two writers each
 // rotate `d` from the same epoch boxing only themselves. Removing either rotates at once over
 // both forks, boxing the kept writer; removing the second rotates again. Either order; neither

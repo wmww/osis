@@ -1978,9 +1978,10 @@ fn removed_holder_write_compacted_earlier_stays_alike() {
             lp.deliver(i, &p).unwrap();
         }
         // "y", dropped while invalid where Carol's addendum waits for its epoch (Carol's rotation,
-        // which names the removal), comes again as a pass fetches it (spec/history.md §10 Invalid)
+        // which names the removal), is fetched again by a pass with Carol once vouched for
+        // (spec/history.md §10 Invalid)
         if order.contains(&y) {
-            lp.deliver(i, &pk(y)).unwrap();
+            lp.sync(2, i).unwrap();
         }
         lp.peers[i].reexamine().unwrap();
         // "y" reads only where its body came (Carol's addendum vouches for it)
