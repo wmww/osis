@@ -268,67 +268,143 @@ FlagW    := [i_from, i_to, Stamp, bool] | [i_from, i_to, Stamp, false, string]  
 ## 4. Join, prune, presence
 
 ### 4.1 Join
-`join(A, B)` of one encoding takes the union of the writes: per register the write of greatest stamp, per reset the greatest stamp, per collection the union of elements by dot (records of one dot joined recursively), then prunes (§4.2). Different encodings: §7. A state is a fragment with every stamp written in full; joining a delta into it is the same operation.
+`join(A, B)` of one encoding takes the union of the writes, then prunes (§4.2).
+- Per register it takes the write of greatest stamp.
+- Per reset it takes the greatest stamp.
+- Per collection it takes the union of elements by dot. Records of one dot join recursively.
+- Different encodings join by §7.
+- A state is a fragment with every stamp written in full. Joining a delta into it is the same operation.
 
-**Copy order.** Two copies of one write (equal stamps; a valid snapshot's copy joins beside the write's own delta's, spec/validity.md §2, so copies may differ) join part by part, each to the greater:
-1. in a map dot's records (§5.6), the key: by canonical bytes, the keyless record's copy lowest; a map write's key is its own value;
-2. the value: a register value by canonical bytes (links by their bytes), a case by its id, a text char by its scalar value;
-3. the rest: a creation or position write by its anchor (`HEAD` lowest, then dot order), then a position write by its sibling key (none lowest); a flag write `true` over `false`, an undelete's char then taken from the copies of that flag.
-
-A text char goes with the write carrying it: a creation's with the creation, an undelete's with its flag write (§5.7). Copies of one creation under different stamps are one write (§5.7 Join). In a `Slots` position a text slot's embedded records follow the register's winning copy (§7).
+**Copy order.** Two copies of one write join part by part, each part to the greater.
+- Copies of one write have equal stamps. A valid snapshot's copy joins beside the write's own delta's (spec/validity.md §2), so copies may differ.
+- The parts compare so:
+  1. the key, in a map dot's records (§5.6): by canonical bytes, the keyless record's copy lowest. A map write's key is its own value;
+  2. the value: a register value by canonical bytes, a link by its bytes; a case by its id; a text char by its scalar value;
+  3. the rest:
+     - a creation or position write by its anchor, `HEAD` lowest, then dot order;
+     - then a position write by its sibling key, none lowest;
+     - a flag write `true` over `false`. An undelete's char is then taken from the copies of that flag.
+- A text char goes with the write carrying it: a creation's with the creation, an undelete's with its flag write (§5.7).
+- Copies of one creation under different stamps are one write (§5.7 Join).
+- In a `Slots` position, a text slot's embedded records follow the register's winning copy (§7).
 
 ### 4.2 Prune
-Every fragment has an **effective reset** `E = max(E_parent, own R)` (none: `-inf`). A write with stamp `s` survives iff `s >= E`; at equality the write and the reset share a commit (a replace, an embedding) and the write wins.
+A write with stamp `s` survives iff `s >= E`, its fragment's effective reset.
+- Every fragment has an **effective reset** `E = max(E_parent, own R)`. With neither, `E` is `-inf`.
+- At equality the write and the reset share a commit, as in a replace or an embedding, and the write wins.
 - A register's write is dropped below `E`.
-- A composite's presence write (§4.3) is dropped below `E`; its children prune under `E`, and a nested fragment's own `R` below `E_parent` is dropped like any write.
-- A collection element's own `R` survives iff `>= E_parent`; its content prunes under `max(E_parent, R_elem)`. One left with only its `R` is a **tombstone**.
-- **A record with no surviving write goes**, in every collection: a set, bag or map record whose content and own `R` are all pruned; a sequence record with no creation, position, flag or content write. What anchors at a sequence record gone sits at its virtual anchor (§6.1).
+- A composite's presence write (§4.3) is dropped below `E`.
+- A composite's children prune under `E`. A nested fragment's own `R` below `E_parent` is dropped like any write.
+- A collection element's own `R` survives iff `>= E_parent`. Its content prunes under `max(E_parent, R_elem)`.
+- An element left with only its `R` is a **tombstone**.
+- **A record with no surviving write goes**, in every collection:
+  - a set, bag or map record goes when its content and own `R` are all pruned;
+  - a sequence record goes when it has no creation, position, flag or content write.
+- What anchors at a gone sequence record sits at its virtual anchor (§6.1).
 - **Emptiness**: a fragment is empty iff it holds no surviving write at any depth.
-- A `Slots` position has one effective reset, `max(E_parent, greatest slot reset)`, pruning every slot, a slot's own reset below it included; a slot's `W` below another slot's goes (§7).
+- A `Slots` position has one effective reset, `max(E_parent, greatest slot reset)`. It prunes every slot, a slot's own reset below it included.
+- A slot's `W` below another slot's goes (§7).
 - A delta pruned against the state it joins may contribute nothing.
 
 ### 4.3 Presence
-- A register is present iff it holds a surviving write.
-- A composite (bag, struct, enum, set, map, sequence) is present iff its **presence stamp** survives: the greatest stamp of every write inside it (children's writes, element creations (a map entry's: its keyed record's), element resets, value removals, nested resets, case, position and flag writes) and of its explicit `W`, but not its own reset. A sequence creation counts iff it is valued (text: its char is held; list: always) or its element has a flag write (text) or is reset (list).
-- Only explicit `W` is stored; the rest is computed from the surviving writes, so a write going (§4.6, §4.7) can lower presence.
-- A writer writes `W` (a commit-level write) only when creating or replacing a composite with no content writes in the delta (an empty set, an empty struct). `W` is a write like any other for frontiers and un-merge.
-- An aspect is present on a thing iff its root fragment is; `aspects.0` reads the present ones.
+A register is present iff it holds a surviving write, and a composite iff its **presence stamp** survives.
+- Composites are bags, structs, enums, sets, maps and sequences.
+- The presence stamp is the greatest stamp of the composite's explicit `W` and of every write inside it, but not of its own reset. The writes inside it are:
+  - children's writes;
+  - element creations, a map entry's being its keyed record's;
+  - element resets, value removals and nested resets;
+  - case, position and flag writes.
+- A sequence creation counts iff it is valued, or its element has a flag write in text or is reset in a list. A text creation is valued when its char is held, and a list creation always is.
+- Only explicit `W` is stored. The rest is computed from the surviving writes, so a write going (§4.6, §4.7) can lower presence.
+- `W` is a commit-level write. A writer writes it only when creating or replacing a composite with no content writes in the delta, such as an empty set or an empty struct.
+- `W` is a write like any other for frontiers and un-merge.
+- An aspect is present on a thing iff its root fragment is. `aspects.0` reads the present ones.
 
 ### 4.4 Read
-Per encoding, §5. A fragment not present reads absent: in a struct a missing field (reader default or typed-read error, spec/versioning.md §5), in a map entry or list element an element not live.
+A fragment not present reads absent; each encoding's read is in §5.
+- In a struct, an absent fragment is a missing field: a reader default or a typed-read error (spec/versioning.md §5).
+- In a map entry or list element, it is an element not live.
 
 ### 4.5 Ops and net effect
-An op is resolved against local state when written (index paths, keys and values become dots), so a removal names only dots the writer observed (a reference's also the ranges it holds as headers only, §5.5). It writes one delta per touched aspect (§5 lists each op's writes). A commit carries the **net effect** of its ops:
-- a register written twice carries the last value; all deletions of a commit are one flag write at the delta stamp;
-- an element created and removed in one commit is left out once no other write of the commit anchors at it (chained creations, position writes of moved elements), repeatedly, so a removed chain goes whole; one still named stays (a list element with its reset, a text element as its creation without its char).
+A commit carries the **net effect** of its ops, each resolved against local state when written.
+- Resolving an op turns index paths, keys and values into dots.
+- So a removal names only dots the writer observed. A reference's removal also names the ranges the writer holds as headers only (§5.5).
+- A commit writes one delta per touched aspect. §5 lists each op's writes.
+- A register written twice carries the last value.
+- All deletions of a commit are one flag write at the delta stamp.
+- An element created and removed in one commit is left out once no other write of the commit anchors at it, such as a chained creation or a position write of a moved element. This repeats, so a removed chain goes whole.
+- An element created and removed in one commit that is still named stays: a list element with its reset, a text element as its creation without its char.
 
 ### 4.6 Un-merge
-A node's state of an aspect is the join of every body it holds for it, each without the writes of deltas it judges invalid (spec/validity.md §2) and without gone writes (§4.7). It is a function of the held set, never of the order in which commits, lowerings (spec/validity.md §1) and judgements arrived; **un-merge** is recomputing it.
-- **Removed**: exactly the writes of invalid deltas are removed (attributed by dot, §2.3), their record creations included. Others' writes nested in a record it created stay; the record, its creation gone, reads as at a node that never held the delta (§5.6, §5.7 Live), and one left with no write goes (§4.2).
-- **A valid snapshot's copies** of those writes stay: a valid snapshot joins whole, so the state holds the snapshot's copy alone, with whatever payload it carries.
-- **Seq elements** created by an invalid delta lose their creation (anchor and char); others' position and flag writes on them (an undelete's char with its flag) and writes nested in them stay. The order is a function of the valid writes: what anchors at an element with no record left sits at its virtual anchor (§6.1).
-- A body dropped as covered is held through its valid coverers' copies (spec/history.md §5); once no valid coverer carries it, it is missing (spec/validity.md §2), and until a copy arrives the node holds less of it than one that kept it.
-- An ephemeral commit un-merged (a removed author, spec/sync-compaction.md §2) goes whole, with its records, as at a node that never held it.
+A node's state of an aspect is the join of every body it holds for it, each without the writes of deltas it judges invalid (spec/validity.md §2) and without gone writes (§4.7).
+- The state is a function of the held set, never of the order in which commits, lowerings (spec/validity.md §1) and judgements arrived.
+- **Un-merge** is recomputing it.
+- **Removed**: exactly the writes of invalid deltas are removed, their record creations included. Writes are attributed by dot (§2.3).
+  - Others' writes nested in a record an invalid delta created stay.
+  - That record, its creation gone, reads as at a node that never held the delta (§5.6, §5.7 Live).
+  - A record left with no write goes (§4.2).
+- **A valid snapshot's copies** of those writes stay. A valid snapshot joins whole, so the state holds the snapshot's copy alone, with whatever payload it carries.
+- **Seq elements** created by an invalid delta lose their creation: its anchor and char.
+  - Others' position and flag writes on them stay, an undelete's char with its flag, and so do writes nested in them.
+  - The order is a function of the valid writes: what anchors at an element with no record left sits at its virtual anchor (§6.1).
+- A body dropped as covered is held through its valid coverers' copies (spec/history.md §5).
+  - Once no valid coverer carries it, it is missing (spec/validity.md §2). Until a copy arrives, the node holds less of it than one that kept it.
+- An ephemeral commit un-merged, such as a removed author's (spec/sync-compaction.md §2), goes whole, with its records, as at a node that never held it.
 
 ### 4.7 Gone writes
-- **Gone writes**: a delta's writes are **gone** at a node once its wall clock reaches the delta's `expires` (**expiry**, spec/history.md §9), and once it applies a valid purge request naming the delta (spec/history.md §8 Purge): every write attributed to it (§2.3), resets, flags, position writes and creations included. Ephemeral data is alike.
-- The node removes gone writes from every body it holds (the delta's own and each snapshot's copy) and from every copy arriving later, as it removes an invalid delta's (§4.6). So a gone write has no effect on any read: what it superseded reads again where a body holding that is held, and others' writes in a record it created read as at a node that never held it.
+A gone write has no effect on any read.
+- **Gone writes**: a delta's writes are **gone** at a node once its wall clock reaches the delta's `expires` (**expiry**, spec/history.md §9), and once it applies a valid purge request naming the delta (spec/history.md §8 Purge).
+  - Every write attributed to the delta (§2.3) is gone, resets, flags, position writes and creations included.
+  - Ephemeral data is alike.
+- The node removes gone writes from every body it holds, the delta's own and each snapshot's copy, and from every copy arriving later, as it removes an invalid delta's (§4.6).
+  - What a gone write superseded reads again where a body holding that is held.
+  - Others' writes in a record a gone write created read as at a node that never held it.
 - Whether a write is gone is judged from the node's clock and the requests it holds, never from what it holds of the body: a node that never held the body reads as one that held and removed it.
-- **Value-carrying** writes are register values, case writes, `W` (an empty composite), set and bag element values, map writes (each carries its record's key) and sequence creations (the char, the list element); an undelete's char is its flag write's own value. Resets, flags and position writes carry no app data. Expiry and purge treat both alike; undo (spec/history.md §14) and a forgotten commit's name (spec/history.md §12 Forgetting) tell them apart.
+- **Value-carrying** writes are register values, case writes, `W`, set and bag element values, map writes and sequence creations.
+  - `W` carries an empty composite.
+  - A map write carries its record's key.
+  - A sequence creation carries the char or the list element.
+  - An undelete's char is its flag write's own value.
+- Resets, flags and position writes carry no app data.
+- Expiry and purge treat both kinds alike. Undo (spec/history.md §14) and a forgotten commit's name (spec/history.md §12 Forgetting) tell them apart.
 - What snapshots carry of writes with an end: §8 Values.
 
 ### 4.8 Death of a write
-Retention dates a replaced body by the deaths of its writes (spec/history.md §1), judging when a body was replaced from the bodies a node holds, never earlier than this.
-- A write is **dead** at a node once writes lasting at least as long as it (no expiry; for a write with one, those expiring no sooner) supersede it in their join: it is pruned by a reset (a register's implied reset, §5.1, included); beaten as a register, case, flag or position winner by a greater stamp; or its element is deleted or tombstoned, or a set element hidden by a value removal (§5.5). A gone write is not dead: it is not held.
-- **When**: at the earliest ts among the valid writes the node holds, lasting at least as long, that supersede it. A write only writes ending sooner supersede has no death: once they end it reads again.
-  - Each superseder is judged against the write alone, so the order of arrival does not matter. A write is held while any held body holds a copy of it (a register write also by a copy of its embedding, §7, which supersedes as the write does).
-  - A write's ts is its own commit's, also when a snapshot carries it; a valid snapshot's copy of a write whose own delta is invalid counts as the write.
-  - A text element's creation dies only by a delete beating the latest undelete of it the node holds: stamped after it, or a copy of its stamp (a delete wins the tie, §4.1).
-- **Which write**: a write is its position, kind and stamp, never its stamp alone (one op stamps many writes). Positions: a struct field, an enum payload, a set or bag element, a value removal by its dot, a map entry by its dot (its records are one entry, §5.6), each sequence element (a range record is one per element), and an entry's or element's content below its own writes. A `Slots` position's slots are one position, and a slot's embedding of the register is the register's writes (§7).
-- A fragment's **winning writes** are those it holds but: of a sequence element's position writes, `prev` (only `cur` wins, unless it is the creation's own); a text flag write that is not the winning one (§5.7); a text creation while its winning flag is a delete; in a map dot's records, a write beaten at its position by one in another record of the dot. An embedded char's creation, with its position write, is the register write it copies (§7), whatever records or slots hold it, and dies only with it. A write of fragment `A` is dead in `A ⊔ B` iff it wins in `A` and not in `A ⊔ B`.
-- **Copies** of one write (§4.1) are one write: what copy order decides never makes a copy another write, so losing by copy order is no death. Which elements a value removal hides is read in the copies held as they join, whether or not a reset prunes the element's write or the removal in the state. A register write is also the reset its stamp implies (§5.1), so a reset of that stamp at its position (another encoding's) is no death while the write wins.
-- **Revival**: only un-merge and gone writes revive a dead write. Invalid and gone writes supersede nothing, so a write only they superseded has no death; a valid write un-merged with the record it sits in still dies at a valid superseder (a reset on that record).
-- **Hidden writes**: a write hidden in an element not live (§5.6, §5.7 Live) or in a payload of a case not current is not dead by that; it dies when a reset prunes it or a delete beats a text undelete (a compacting writer's sweep included, spec/sync-compaction.md §1).
+Retention dates a replaced body by the deaths of its writes (spec/history.md §1).
+- Retention judges when a body was replaced from the bodies a node holds, and never dates it earlier than this section does.
+- A write is **dead** at a node once writes lasting at least as long as it supersede it in their join.
+  - For a write with no expiry, those are writes with no expiry. For a write with one, they are writes expiring no sooner.
+  - A write is superseded when a reset prunes it, a register's implied reset (§5.1) included.
+  - A write is superseded when a greater stamp beats it as a register, case, flag or position winner.
+  - A write is superseded when its element is deleted or tombstoned, or when it is a set element a value removal hides (§5.5).
+  - A gone write is not dead: it is not held.
+- **When**: a write dies at the earliest ts among the valid writes the node holds, lasting at least as long, that supersede it.
+  - A write that only writes ending sooner supersede has no death: once they end, it reads again.
+  - Each superseder is judged against the write alone, so the order of arrival does not matter.
+  - A write is held while any held body holds a copy of it. A register write is also held by a copy of its embedding (§7), which supersedes as the write does.
+  - A write's ts is its own commit's, also when a snapshot carries it.
+  - A valid snapshot's copy of a write whose own delta is invalid counts as the write.
+  - A text element's creation dies only by a delete beating the latest undelete of it the node holds. The delete beats it when stamped after it, or as a copy of its stamp: a delete wins the tie (§4.1).
+- **Which write**: a write is its position, kind and stamp, never its stamp alone. One op stamps many writes.
+  - The positions are a struct field, an enum payload, a set or bag element, a value removal by its dot, a map entry by its dot, each sequence element, and an entry's or element's content below its own writes.
+  - A map entry's records are one entry (§5.6). A range record is one position per element.
+  - A `Slots` position's slots are one position.
+  - A slot's embedding of the register is the register's writes (§7).
+- A fragment's **winning writes** are those it holds, except:
+  - of a sequence element's position writes, `prev`. Only `cur` wins, unless it is the creation's own;
+  - a text flag write that is not the winning one (§5.7);
+  - a text creation while its winning flag is a delete;
+  - in a map dot's records, a write beaten at its position by one in another record of the dot.
+- An embedded char's creation, with its position write, is the register write it copies (§7), whatever records or slots hold it, and dies only with it.
+- A write of fragment `A` is dead in `A ⊔ B` iff it wins in `A` and not in `A ⊔ B`.
+- **Copies** of one write (§4.1) are one write. What copy order decides never makes a copy another write, so losing by copy order is no death.
+- Which elements a value removal hides is read in the copies held as they join, whether or not a reset prunes the element's write or the removal in the state.
+- A register write is also the reset its stamp implies (§5.1). So a reset of that stamp at its position, another encoding's, is no death while the write wins.
+- **Revival**: only un-merge and gone writes revive a dead write.
+  - Invalid and gone writes supersede nothing, so a write only they superseded has no death.
+  - A valid write un-merged with the record it sits in still dies at a valid superseder, such as a reset on that record.
+- **Hidden writes**: a write hidden in an element not live (§5.6, §5.7 Live), or in a payload of a case not current, is not dead by that.
+  - It dies when a reset prunes it or a delete beats a text undelete, a compacting writer's sweep included (spec/sync-compaction.md §1).
 
 ## 5. Encodings
 Each encoding: state, join beyond §4.1, read, ops, tombstones. In op deltas `D` is the delta stamp (bare `0` on the wire) and `k, k+1, …` fresh counters (§2.3).
