@@ -16,7 +16,6 @@ workspace = true
 [dependencies]
 osis-base.workspace = true
 osis-crypto.workspace = true
-osis-schema.workspace = true
 osis-blob.workspace = true
 
 [dev-dependencies]

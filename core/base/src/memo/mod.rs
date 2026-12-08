@@ -814,24 +814,6 @@ impl Drop for Undoable {
     }
 }
 
-/// `Stamps::undoable` as a field a container's derived `Default` makes.
-#[derive(Clone, Debug)]
-pub struct UndoableStamps(Stamps);
-
-impl Default for UndoableStamps {
-    #[track_caller]
-    fn default() -> UndoableStamps {
-        UndoableStamps(Stamps::default().undoable())
-    }
-}
-
-impl Deref for UndoableStamps {
-    type Target = Stamps;
-    fn deref(&self) -> &Stamps {
-        &self.0
-    }
-}
-
 /// A container's key reads (`Stamps::read`), made away from the container (`Stamps::reader`): for
 /// a view of it handed out, read key by key as it is used.
 #[derive(Debug)]
@@ -2151,10 +2133,6 @@ impl<T: Ord + Hash + Clone + Send + Sync + 'static> StampedSet<T> {
     /// A reader's cursor over the items inserted from now on (`Feed`).
     pub fn feed(&self) -> Feed<T> {
         self.stamps.feed()
-    }
-    /// A handle reading this set's items (`Reader`, as `contains` reads them).
-    pub fn reader(&self) -> Reader {
-        self.stamps.reader()
     }
     /// Removes `t`; one not there changes nothing, so it moves nothing.
     pub fn remove(&mut self, t: &T) -> bool {

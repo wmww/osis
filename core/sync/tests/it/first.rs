@@ -198,8 +198,8 @@ fn what_a_reader_fetches_and_drops_does_not_grow() {
 // spec/sync-streams.md §4 (Reading: a server reads its log after its served heads are logged;
 // Pushes: ephemeral entries go only in a message with a cursor): a node holding an entry of S has
 // S's head logged, so its log names a position whenever it serves S and no ephemeral entry is
-// held back for one (streams::ephemeral_entries_wait_for_a_log_position builds that case on a
-// bare store): the minting node, the node keeping the closure unread and the new reader alike.
+// held back for one: the minting node, the node keeping the closure unread and the new reader
+// alike.
 #[test]
 fn a_node_holding_an_entry_of_s_has_its_head_logged() {
     let c = cost(N);

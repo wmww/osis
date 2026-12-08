@@ -18,8 +18,5 @@ osis.workspace = true
 osis-base.workspace = true
 osis-crypto.workspace = true
 
-[dev-dependencies]
-tokio.workspace = true
-
 [build-dependencies]
 osis-schema.workspace = true

@@ -2720,7 +2720,6 @@ dependencies = [
  "osis-base",
  "osis-crypto",
  "osis-schema",
- "tokio",
 ]
 
 [[package]]
@@ -2784,7 +2783,6 @@ dependencies = [
  "osis-commit",
  "osis-crdt",
  "osis-crypto",
- "osis-schema",
  "proptest",
 ]
 
@@ -2877,7 +2875,6 @@ dependencies = [
  "blake3",
  "osis-base",
  "osis-crypto",
- "osis-perm",
  "osis-schema",
  "proptest",
 ]
@@ -2900,7 +2897,6 @@ dependencies = [
 name = "osis-perm"
 version = "0.1.0"
 dependencies = [
- "held-model",
  "osis-base",
  "roles-model",
 ]
@@ -2912,7 +2908,6 @@ dependencies = [
  "osis-base",
  "osis-blob",
  "osis-crypto",
- "osis-schema",
  "proptest",
 ]
 

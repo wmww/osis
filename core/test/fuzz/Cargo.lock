@@ -730,7 +730,6 @@ dependencies = [
  "osis-commit",
  "osis-crdt",
  "osis-crypto",
- "osis-schema",
 ]
 
 [[package]]
@@ -788,7 +787,6 @@ dependencies = [
  "osis-base",
  "osis-blob",
  "osis-crypto",
- "osis-schema",
 ]
 
 [[package]]

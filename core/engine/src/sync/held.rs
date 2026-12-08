@@ -292,7 +292,7 @@ impl Engine {
     /// - spec/keys.md §15 Lost access: the loss of S's thing, from when it was judged
     ///   (`Cause::Lost`);
     /// - spec/history.md §3 Waiting for the setting: every read unit carrying a thing whose setting this
-    ///   node waits for, from where the wait began (`sync::setting`);
+    ///   node waits for, from where the wait began (the setting wait is its ask in `sync::missing`);
     /// - spec/sync-status.md §3 History complete: one pass of every unit read here.
     pub fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
         self.follow_rows()?;
