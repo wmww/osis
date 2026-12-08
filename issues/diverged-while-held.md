@@ -27,5 +27,5 @@ A node fetches what it counts missing now. The keep and drop rules decide on tod
 - Reads that differ by arrival order and then settle alike (determinism, not convergence).
 
 ## What deciding needs
-- Tess: the questions in notes/convergence-design.md (Questions for Tess): the late purge of a replacer (also issues/covered-drop-final.md), a fallen purge fetched back, rows charged to sources.
+- Settled (notes/convergence-design.md, Choices made): a fallen purge is fetched back from any holder, with none it stays gone; the replaced write comes back from any holder; rows charged to sources.
 - Diagnosis of the undiagnosed differential classes against the proposal.
