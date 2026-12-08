@@ -5,7 +5,7 @@
 - `davit-terms2`: open deprecated-terms rows (dependent/independent thing, signer in prose, others) reworded; dead_words (cleanup). Test character casts left: issues/test-character-casts.md (low).
 - `davit-forks-stores2`: fork piece 5 (stores judge by every side via trial_side). Piece 6 reviewed and landed (3b9985168c).
 - `davit-freed-chunk`: a hostile writer making an honest writer delete another thing's chunk (issues/freed-chunk-unheld-other-thing.md). Convergence piece 2 nearly done and reviewed (c7df5cb764); left: the setting as a drop input, a keyset wanting its carried lowerings; then piece 3.
-- `davit-harness4`: the engine harness gives certificates only where sync would (workflow).
+- `davit-harness4-review`: review of harness certificates (48274b612c; want-answering looser than the spec; two weakened checks to restore; workflow).
 
 ## Next, in order
 1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
