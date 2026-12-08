@@ -1312,7 +1312,7 @@ impl Walk {
     /// Whether some pass of the settled walk applies held part `id` (spec/validity.md §4 What
     /// gives). Invariant: walking without every commit of which no part gives moves no pass:
     /// a part no pass applies sets no hop, so no verdict or drop reads it, and its own drop
-    /// keeps out only what never applies (roles-model `let_go_moves`).
+    /// keeps out only what never applies (roles-model `forget_moves`).
     pub(super) fn gives(&self, id: &WriteId) -> bool {
         self.ids.get(id).is_some_and(|&s| self.gives_of(s))
     }
