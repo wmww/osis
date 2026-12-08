@@ -1502,7 +1502,7 @@ fn the_writers_rule_reads_each_clause() {
 
 /// Finding 49 (`tiny` with honest lists, world 387049 shrunk; every write held, nothing trusted):
 /// H grants Z admin and N6 admin until 4 at 2; Z grants N6 admin at 5; N6 sets H's admin to end at
-/// 9 at 7 and makes it standing again at 8; H removes Z at 10, listing nothing; Z removes N6 at 12.
+/// 9 at 7 and makes it untimed again at 8; H removes Z at 10, listing nothing; Z removes N6 at 12.
 /// Held, N6's second write gives H admin at 10 in the first pass: H's removal is judged there and
 /// drops Z's grant of N6, so neither of N6's writes applies in the end (N6 never held its role),
 /// and Z's removal of N6, reached without its role, never applies. Without it, the first pass reaches
@@ -1835,7 +1835,7 @@ fn a_may_grant_grant_by_a_removed_writer_falls_unless_listed() {
 
 /// An expired grant counts as none: a may-grant grant over it applies, before or after a finalize; a
 /// finalize applies only to an ended grant, by a writer holding at least its role (an admin for a
-/// timed admin grant), audits nothing and makes nothing standing.
+/// timed admin grant), audits nothing and makes no grant untimed.
 #[test]
 fn a_finalize_ends_an_ended_grant_and_a_may_grant_grant_follows_it() {
     let mut w = guests();
@@ -3409,7 +3409,7 @@ fn a_list_gives_no_role_the_path_never_gave() {
 
 /// The grant before an answering cut is read at the write's `ts`: H's removal at 2 lists Z's write
 /// stamped 5 (backdated, as above), but Z's grant ended at 3: the cut not taken, the grant gave
-/// nothing at 5. With a standing grant it stands.
+/// nothing at 5. With an untimed grant it stands.
 #[test]
 fn an_answered_cut_gives_back_only_what_the_grant_gave_at_the_write() {
     for until in [true, false] {

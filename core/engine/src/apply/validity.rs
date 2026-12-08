@@ -1512,14 +1512,14 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
     net.into_iter().map(|((t, m), e)| (t, m, e)).collect()
 }
 
-/// Whether grant writes `writes` (holder, new grant) on `t` would leave it, holding a standing
+/// Whether grant writes `writes` (holder, new grant) on `t` would leave it, holding an untimed
 /// admin now, with none (spec/permissions.md §1.6 The last admin): an untimed admin is an admin
 /// grant on `t` with no `until`, its record grant included while it stands, as this node's walk
 /// has them. Reads `t`'s own grants alone: an audit a write makes drops none of the writes its
 /// writer holds (its frontier lists them, `Engine::lowering_frontier`), so it leaves no other
 /// thing so at the writer.
 pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Holder, Option<Grant>)]) -> bool {
-    let standing = |e: &Grant| e.role == Role::Admin && e.until.is_none();
+    let untimed = |e: &Grant| e.role == Role::Admin && e.until.is_none();
     // the things' grants and the keys' (a key's grant is an untimed admin as any: spec/permissions.md §1.6)
     let mut now: Vec<(Holder, Grant)> = match core.timelines().on(t) {
         Some(on) => on.holders().into_iter().map(|(m, e)| (Holder::Thing(m), e)).collect(),
@@ -1528,7 +1528,7 @@ pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Holder, Option<Gr
     now.extend(core.timelines().key_grants(t, None).into_iter().map(|(k, e)| (Holder::Key(k), e)));
     let lowered = |m: &Holder| writes.iter().find(|(x, _)| x == m).map(|(_, e)| *e);
     let after = now.iter().filter_map(|(m, e)| lowered(m).unwrap_or(Some(*e))).chain(writes.iter().filter_map(|(_, e)| *e));
-    now.iter().any(|(_, e)| standing(e)) && !after.into_iter().any(|e| standing(&e))
+    now.iter().any(|(_, e)| untimed(e)) && !after.into_iter().any(|e| untimed(&e))
 }
 
 /// The first thing grant writes `changed` leave with no untimed admin (`leaves_no_admin`).

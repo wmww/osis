@@ -28,7 +28,7 @@ pub(crate) enum Excerpt {
 /// Chain material a verifier needs (spec/sync-judgement.md §2 Evidence of a unit): parts of commits to copy, commits
 /// to copy as headers alone (the requests destroying things whose records go), the held
 /// mintings of things whose records go (each with those things: a header-only copy of each is
-/// judged by its standing, spec/history.md §11), and raw creation records (a record blob's),
+/// judged by its order, spec/history.md §11 Witness), and raw creation records (a record blob's),
 /// which outlive the commits that minted them.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Certs {
@@ -382,7 +382,7 @@ impl Engine {
 
     /// What goes with `t`'s record, added to `out` (spec/history.md §11, A thing's mintings travel
     /// with its record; `close_records` adds it for every thing whose record goes): each held
-    /// minting of `t` (`out.mintings`: sync judges each header-only copy by its standing, logging
+    /// minting of `t` (`out.mintings`: sync judges each header-only copy by its order, logging
     /// the witness, `witness`) and, destroyed, each held request destroying it as a header alone.
     /// A node knowing `t` by its record so judges it live or destroyed, and when, as one holding
     /// every minting does: a minting again travels only while it is the witness, and only a right
@@ -412,7 +412,7 @@ impl Engine {
         self.add_closure(ev, &seeds, out);
     }
 
-    /// Every held minting of `t` with its standing (`witness` is the highest).
+    /// Every held minting of `t` with its order (`witness` is the last).
     pub fn mintings_of(&self, t: &Tid) -> Vec<crate::retention::Minting> {
         crate::retention::destroy::mintings(&self.core, t)
     }

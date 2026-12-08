@@ -15,7 +15,7 @@
      order: a fill newest first, several sources), so a position in A's log says nothing of when
      an entry was written.
    - B is outdated at A once A holds the rotation removing it, until B holds a credential of the
-     head again. Ended, A serves B only the superseding entries of B's epoch: the rotation and the
+     head again. Outdated, A serves B only the superseding entries of B's epoch: the rotation and the
      certificate entries ranked at B's epoch (EntryRule; FALSE: the position rule, served
      everything up to the highest position of such an entry), and once B proved its claim key at
      A's head (a regrant boxing B, logged at A: `cred` "claim"), the entries boxing B (ClaimServe).
@@ -28,7 +28,7 @@
    - A stream message carries a cursor: A's stream moves on past events it does not serve (the
      cursor of other members), so a requester following the cursor would skip them.
    - B widening from stub to read joins from the start; B dropping S forgets what it held.
-   - B removed (no role here: no box at A), ended and served everything A serves it: A closes
+   - B removed (no role here: no box at A), outdated and served everything A serves it: A closes
      the open (DoneClose), its credential opening nothing more until B proves another (its claim
      key); so a removed holder's outdated open does not stay for good. A holds a rotation only with
      the certificates written before it, and none ranked at B's epoch is written after it. B tells
@@ -88,19 +88,19 @@ vars == <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, a2b, b2a,
 Min(a, b) == IF a < b THEN a ELSE b
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 Kind(p) == hist[log[p]]
-Ends(p) == Kind(p) \in {"rot", "cert"}
+Supersedes(p) == Kind(p) \in {"rot", "cert"}
 HasRot == \E p \in 1..Len(log) : Kind(p) = "rot"
-Ended == HasRot /\ cred # "head"
-\* What A tells B, from what A holds now: whole (NONE), ended (HERE), or today's position cap.
-Cap == IF ~Ended THEN NONE
+Outdated == HasRot /\ cred # "head"
+\* What A tells B, from what A holds now: whole (NONE), outdated (HERE), or today's position cap.
+Cap == IF ~Outdated THEN NONE
        ELSE IF EntryRule THEN (IF ClaimServe /\ cred = "claim" THEN WIDE ELSE HERE)
-       ELSE Max({p \in 1..Len(log) : Ends(p)})
+       ELSE Max({p \in 1..Len(log) : Supersedes(p)})
 Boxes(p) == Kind(p) = "box" /\ cred = "claim"
 \* What A serves an outdated B by its rule.
-Entitled(p) == ~Ended \/ IF EntryRule THEN Ends(p) \/ (ClaimServe /\ Boxes(p)) ELSE p <= Cap
+Entitled(p) == ~Outdated \/ IF EntryRule THEN Supersedes(p) \/ (ClaimServe /\ Boxes(p)) ELSE p <= Cap
 \* What B is owed, from what A holds: the superseding entries of its epoch, and what boxes it once it proved
 \* the claim key those boxes carry.
-Owed(p) == ~Ended \/ Ends(p) \/ Boxes(p)
+Owed(p) == ~Outdated \/ Supersedes(p) \/ Boxes(p)
 \* The oracle, from the world's history: an entry written after the rotation that is no end of
 \* B's epoch (content or role entries under the new epoch).
 Forbidden(i) == hist[i] \in {"w", "r"} /\ \E j \in 1..(i - 1) : hist[j] = "rot"
@@ -237,7 +237,7 @@ Serve ==
     /\ LET p == sp + 1 IN
        /\ a2b' = Append(a2b, [t |-> "ev", j |-> jA, p |-> p, c |-> Carry(p)])
        /\ sp' = p
-       /\ leak' = (leak \/ (Carry(p) /\ Ended /\ Forbidden(log[p])))
+       /\ leak' = (leak \/ (Carry(p) /\ Outdated /\ Forbidden(log[p])))
     /\ UNCHANGED <<hist, sA, sB, log, cred, nA, nB, tA, tB, ackA, ackB, rA, rB, b2a, conn,
                    joinedA, jA, toldCap, joinedB, jB, pos, capB, got, refused, cnt, done, lost, shortA>>
 
@@ -330,7 +330,7 @@ Removed == HasRot /\ ~\E p \in 1..Len(log) : Kind(p) = "box"
 ServedOut == SharedA /\ joinedA /\ ~shortA /\ sp = Len(log) /\ toldCap = Cap /\ a2b = <<>> /\ b2a = <<>>
 DoneA ==
     /\ DoneClose /\ conn /\ ~done /\ nA = "read"
-    /\ Ended /\ cred = "old" /\ Removed
+    /\ Outdated /\ cred = "old" /\ Removed
     /\ ServedOut \/ ~DoneWaits
     /\ done' = TRUE /\ nA' = "no" /\ joinedA' = FALSE /\ lost' = FALSE
     /\ SayA("no")
@@ -368,5 +368,5 @@ Complete == (Quiet /\ SharedB) =>
 \* holder following S again is owed nothing more by a node that served it out).
 Served == (Quiet /\ done /\ ~lost) => \A p \in 1..Len(log) : (Owed(p) /\ (nB = "read" \/ Kind(p) # "w")) => log[p] \in got
 \* Quiet, a removed B shares nothing outdated: its open does not stay for good.
-Goes == (Quiet /\ Ended /\ cred = "old" /\ Removed) => ~SharedB
+Goes == (Quiet /\ Outdated /\ cred = "old" /\ Removed) => ~SharedB
 ====

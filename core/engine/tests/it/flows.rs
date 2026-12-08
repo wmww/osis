@@ -2487,7 +2487,7 @@ fn timed_admin(lp: &LocalPeer, i: usize) -> ct::Grant {
 // dependent one (minted with the node thing) alike: a removal (here the admin's own),
 // a lowering below admin, an `until` by a lowering or by a grant. Refused, nothing is written.
 #[test]
-fn the_last_standing_admin_is_kept() {
+fn the_last_untimed_admin_is_kept() {
     let (mut lp, ps) = people(1);
     let p = ps[0];
     let t = thing_of(&mut lp, 0, p);

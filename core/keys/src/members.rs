@@ -127,7 +127,7 @@ pub fn boxing_keyless(boxes: impl IntoIterator<Item = (Tid, Epoch)>, no_access: 
     boxes.into_iter().filter(|(h, _)| no_access(h)).map(|(_, e)| e).collect()
 }
 
-/// A grant for keys (spec/keys.md §2, key access): `holder`'s standing on `target`, at `order`
+/// A grant for keys (spec/keys.md §2, key access): `holder`'s tenure on `target`, at `order`
 /// in the agreed order (ties go by target, then holder).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grant<K> {
@@ -337,7 +337,7 @@ mod tests {
     }
 
     // spec/keys.md §2 (Key access): the later grant of a 2-cycle is keyless, whichever comes
-    // first; grants outside cycles keep key access; the mint admin's standing wins.
+    // first; grants outside cycles keep key access; the mint admin's tenure wins.
     #[test]
     fn key_access_two_cycle() {
         // grants (target, holder): Y holds X first, X holds Y later

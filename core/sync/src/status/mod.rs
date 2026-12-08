@@ -195,7 +195,7 @@ pub trait Ground: Net {
     /// nothing), nor seen deleted there (its tombstone refuses it).
     fn lacks(&mut self, at: Source, s: &Unit, b: &BlobId) -> Result<bool>;
     /// The position of this node's log the peer on `conn` reported for S (opens' Positions); none
-    /// for a member ended for its departure (shown nothing, spec/sync-status.md §2).
+    /// for a member outdated for its departure (shown nothing, spec/sync-status.md §2).
     fn reported(&self, conn: ConnId, s: &Unit) -> Option<Position>;
     /// Whether member S on `conn` is outdated (opens, spec/sync-opens.md §6).
     fn outdated(&self, conn: ConnId, s: &Unit) -> bool;

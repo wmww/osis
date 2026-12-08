@@ -698,7 +698,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
 // spec/sync-opens.md §6 (outdated: its `until` at a reader), (notes/representation.md; interim: a step
 // waits on the rotations of the epochs it registers): node 0 removes node 1's sync grant and
 // rotates the mint admin's admin secret (moving S's derived one) before it steps, so one step registers both and the admin rotation is
-// logged past the removal. Node 1, ended there, is still served what that step waits on: it
+// logged past the removal. Node 1, outdated there, is still served what that step waits on: it
 // judges its removal and holds nothing of S.
 #[test]
 fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal() {

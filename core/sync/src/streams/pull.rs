@@ -1790,7 +1790,7 @@ impl Streams {
         }
         let cursor = (batch.cursor.is_some() || batch.reply.as_ref().is_some_and(|r| r.whole)) && !mid_listing;
         let was_cursor = place.cursor.clone();
-        // an event 5 `ended` (spec/sync-streams.md §4 Outdated members): the member stands where it
+        // an event 5 `outdated` (spec/sync-streams.md §4 Outdated members): the member stands where it
         // stood before this message, whatever the message carries of it (one standing already
         // stays where it stands); a whole reply's from the start
         let whole_reply = batch.reply.as_ref().is_some_and(|r| r.whole);

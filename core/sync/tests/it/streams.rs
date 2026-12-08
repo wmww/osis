@@ -847,7 +847,7 @@ fn a_join_in_pages_keeps_its_position() {
 // covered), spec/sync-streams.md §4 (Reports: an Applied covers its message and every earlier one):
 // coverage is by message order, never by position. An Applied of a reply sent before the merging
 // one, naming the very position the merge stood at, covers no merge (failed: a server took any
-// Applied at or past the merge's position, so a member ended there closed with a Lost on entries
+// Applied at or past the merge's position, so a member outdated there closed with a Lost on entries
 // the peer had not stored). A merging reply asking no report is covered by the next message that
 // asks one.
 #[test]
@@ -1923,9 +1923,9 @@ fn ephemeral_listed_and_gone_with_the_connection() {
     assert!(!p.b.streams.knows(Source::Conn(C), None, &s, &e));
 }
 
-/// Member S of side `a` ended (`true`) or whole again, as opens would say (spec/sync-opens.md §6).
-fn set_outdated(p: &mut Pair, s: Unit, ended: bool) {
-    let at = ended.then(|| osis_sync::opens::Outdated { at: Some((osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap())), mark: [0; 32] });
+/// Member S of side `a` outdated (`true`) or whole again, as opens would say (spec/sync-opens.md §6).
+fn set_outdated(p: &mut Pair, s: Unit, outdated: bool) {
+    let at = outdated.then(|| osis_sync::opens::Outdated { at: Some((osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap())), mark: [0; 32] });
     p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().outdated = at;
     p.a.with(p.now, |st, c| st.member_moved(c, Moved::Outdated(C, s)));
 }
@@ -1978,7 +1978,7 @@ fn an_outdated_member_stands_and_goes_on_from_there() {
     assert!(knows(&p.b, p.b.src(), s, rotation), "the superseding entries of its epoch, whatever its position");
     assert!(p.b.streams.caught_up(C, &t));
     // spec/sync-status.md §1: outdated, a serves it nothing more (failed while only a
-    // member at the stream counted: a pass waiting on a source serving it ended never ended)
+    // member at the stream counted: a pass waiting on a source serving it outdated never ended)
     assert!(p.b.streams.caught_up(C, &s), "outdated is caught up");
     set_outdated(&mut p, s, false);
     p.run();

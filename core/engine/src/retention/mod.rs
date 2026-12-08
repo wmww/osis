@@ -412,7 +412,7 @@ impl Carried {
 
 /// Whether dropped part `ai` of `m` (commit `c`) stays dropped: its drop judged again, by every
 /// reason, from what is held now (notes/convergence-design.md point 5). Whatever moved, this is
-/// the one verdict; a drop it no longer upholds makes the part missing (`rejudge_drop`), asked
+/// the one verdict; a drop that no longer stands makes the part missing (`rejudge_drop`), asked
 /// for and judged on arrival, as at a node that never received it.
 /// - As covered, while a held valid snapshot on its chain of covers carries it (`Carried`), or two
 ///   valid held own replaces later than it do (`snapshot::own_covers`; spec/validity.md §2.6,
@@ -427,7 +427,7 @@ impl Carried {
 ///
 /// Inputs: held commits' validity and drops, the gone lists (moved only by purge requests every
 /// holder judges alike), the epochs' waits, the destructions and the clock. Each is a function of
-/// the held set, so nodes holding the same uphold the same drops.
+/// the held set, so nodes holding the same keep the same drops.
 pub(crate) fn drop_stands(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize, carried: &mut Carried) -> bool {
     let Some(d) = m.dropped(ai) else { return true };
     let Some(a) = m.header.aspects.get(ai) else { return true };
@@ -442,7 +442,7 @@ pub(crate) fn drop_stands(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai
 }
 
 /// Judges dropped part `ai` of `c` again (`drop_stands`), an input of its drop having moved: one
-/// no longer upheld is missing (`reopen_to_fetch`). Whether it went missing. The caller rebuilds
+/// whose drop no longer stands is missing (`reopen_to_fetch`). Whether it went missing. The caller rebuilds
 /// the aspect.
 pub(crate) fn rejudge_drop(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
     let core = &*tx.core;

@@ -759,7 +759,7 @@ fn access(run: &Run, at: usize, d: usize, t: Tid, r: Role) -> bool {
 }
 
 /// `access` as the rosters stood just before `point` (`None`: now), key access judged over the
-/// grants for keys standing there (a grant keyless then, its cycle's earlier grant standing, reads
+/// grants for keys standing there (a grant keyless then, its cycle's earlier grant held, reads
 /// nothing then, whatever a later removal gave it).
 fn access_at(run: &Run, at: usize, d: usize, t: Tid, r: Role, point: Option<osis_perm::Point>) -> bool {
     let core = &run.lp.peers[at].engine.core;

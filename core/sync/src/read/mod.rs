@@ -385,7 +385,7 @@ impl Read {
                 acted = true;
             }
         }
-        // each thing's minting copies by standing, before the bodies that read them (it reads
+        // each thing's minting copies by their order, before the bodies that read them (it reads
         // the engine, the own store and the bodies alone)
         for k in self.mintings.due() {
             let (s, t) = k;

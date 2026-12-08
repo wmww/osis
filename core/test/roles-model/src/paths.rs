@@ -156,7 +156,7 @@ impl Kind {
     pub fn purge(author: Thing) -> Kind {
         Kind::Purge { names: Names::Author(author) }
     }
-    /// A grant write setting `holder`'s grant to `role`, standing, listing nothing.
+    /// A grant write setting `holder`'s grant to `role`, untimed, listing nothing.
     pub fn set(holder: Thing, role: Role) -> Kind {
         Kind::Grant { holder, role, until: None, frontier: BTreeMap::new(), may_grant: false, finalize: false }
     }
@@ -459,7 +459,7 @@ pub enum Close {
 }
 
 /// A **timed admin write**: a write giving a grant that gives admin at its `ts` a value giving admin until an
-/// earlier end (an `until` after its `ts`; the grant standing, or ending later). How it is judged
+/// earlier end (an `until` after its `ts`; the grant untimed, or ending later). How it is judged
 /// (notes/reference-models.md, paths 38).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Until {
@@ -827,7 +827,7 @@ impl World {
         }
         f
     }
-    /// A grant write setting `holder`'s grant on `on`, standing; `frontier` is cut per thing.
+    /// A grant write setting `holder`'s grant on `on`, untimed; `frontier` is cut per thing.
     pub fn grant(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
         let f = self.cut(frontier);
         self.push(signer, ts, path, on, Kind::set(holder, role).listing(f))
@@ -904,7 +904,7 @@ impl World {
         }
     }
     /// A grant write giving admin until an end after its own `ts` (no self-removal): it lowers
-    /// where its grant gave admin ending later, or standing.
+    /// where its grant gave admin ending later, or untimed.
     pub fn ends(&self, i: Id) -> Option<Grant> {
         match &self.commits[i].kind {
             Kind::Grant { holder, role: Role::Admin, until: Some(u), finalize: false, .. } if *u > self.commits[i].ts && !self.leave(i) => Some((*holder, self.commits[i].on)),
@@ -1480,7 +1480,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
             // takes the grant down (`any_fall`: in role or, `flag_falls`, in the flag; else from
             // admin)
             let falls = if rules.any_fall { restored > after || (rules.flag_falls && rgrant > after_grant) } else { restored == Role::Admin && after < Role::Admin };
-            // or it puts an end on admin (`Until`): the grant gives admin at its `ts`, standing or
+            // or it puts an end on admin (`Until`): the grant gives admin at its `ts`, untimed or
             // ending after the end it sets
             let falls = falls || (rules.until != Until::Plain && explicit && w.ends(i).is_some() && alive(old, c.ts) == Role::Admin && old.1.is_none_or(|o| new.1.is_some_and(|u| u < o)));
             // the value it sets as the write at `t` needs it (`Until::Plain`: as at its own `ts`)

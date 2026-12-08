@@ -89,7 +89,7 @@ pub struct Open {
     pub bound: Option<[u8; 32]>,
     /// Outdated (spec/sync-opens.md §6): its credential's epoch, as held here; none: whole.
     pub outdated: Option<Outdated>,
-    /// Its credential below its level (replacing one at its level that had ended, §5 Opening):
+    /// Its credential below its level (replacing one at its level that was outdated, §5 Opening):
     /// what the units it names that need its level are served, outdated at that one's epoch.
     pub above: Option<Outdated>,
     /// This side's found position there (spec/sync-opens.md §4 Listing): every held-set log
@@ -118,7 +118,7 @@ impl Outdated {
 }
 
 /// The credential of an outdated open that served its peer out (spec/sync-opens.md §6 Served out):
-/// it opens P nothing on this record while it would open it ended here at the same service.
+/// it opens P nothing on this record while it would open it outdated here at the same service.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Spent {
     pub by: Credential,
@@ -130,7 +130,7 @@ pub(crate) struct Spent {
 }
 
 /// The credential and service of member `s` (`classes`: the peer's and this side's) shared within opens `via`
-/// (spec/sync-opens.md §6): a whole open's where any is; else ended, served the superseding entries of
+/// (spec/sync-opens.md §6): a whole open's where any is; else outdated, served the superseding entries of
 /// the open of its own thing (superseding entries are of P's units alone), or nothing where it is
 /// shared within no such open. A unit needing read (a thing unit both sides read) within an open whose
 /// credential is below read is served what that open serves above it (`Open::above`): a
@@ -3393,8 +3393,8 @@ impl Opens {
             }
             (Some(a), Some(b)) => {
                 self.member_changed(rid, &s);
-                // ended, a credential replaced widens what it is served (the holder its claim key
-                // proves): told as a change of ended (spec/sync-streams.md §4 Outdated members)
+                // outdated, a credential replaced widens what it is served (the holder its claim key
+                // proves): told as a change of outdated (spec/sync-streams.md §4 Outdated members)
                 if let Some(c) = conn.filter(|_| a.outdated != b.outdated || (b.outdated.is_some() && a.by != b.by)) {
                     moved.push(Moved::Outdated(c, s));
                 }
@@ -3977,11 +3977,11 @@ impl Opens {
                 return false;
             }
             let Some(adm) = self.admissible(&p) else { return false };
-            let ended = (!open_of_head(&adm, &o)).then(|| ctx.holds.outdated(&p, &o.by, o.bound));
+            let now = (!open_of_head(&adm, &o)).then(|| ctx.holds.outdated(&p, &o.by, o.bound));
             // replaced only by one of the head here or, at its level, of a newer epoch: an Offer
             // carries every credential strongest first, and an older one never takes the place
             // of a newer (it would serve the peer less than it holds)
-            let newer = match (ended, x.outdated) {
+            let newer = match (now, x.outdated) {
                 (None, _) => true,
                 (Some(Outdated { at: Some((r, e)), .. }), Some(Outdated { at: Some((q, f)), .. })) => x.level == o.level && r == q && e > f,
                 (Some(Outdated { at: Some(_), .. }), Some(Outdated { at: None, .. })) => x.level == o.level,
@@ -3991,7 +3991,7 @@ impl Opens {
                 return false;
             }
             // below the open's level, the units needing its level keep what the credential at
-            // its level served them, ended (`derive`); at its level, the new one serves them
+            // its level served them, outdated (`derive`); at its level, the new one serves them
             let above = if x.level > o.level { if matches!(x.by, Credential::ReadProof(_)) { x.outdated } else { x.above } } else { None };
             {
                 if let Some(x) = self.records.get_mut(&rid).and_then(|r| r.opens.get_mut(&p)) {
@@ -4002,7 +4002,7 @@ impl Opens {
                 {
                     self.dirty(rid).opens.insert(p);
                 }
-                self.set_outdated(ctx, rid, p, ended, moved);
+                self.set_outdated(ctx, rid, p, now, moved);
                 self.compute_in(ctx, rid, p, moved);
                 return false;
             }
@@ -4143,7 +4143,7 @@ impl Opens {
             return;
         };
         // a claim opened by its open signature stays admissible here once its block is bound to
-        // an older epoch (the head moved): ended, as an older epoch's proof is (§6)
+        // an older epoch (the head moved): outdated, as an older epoch's proof is (§6)
         let claimed = matches!(o.by, Credential::ClaimKey(_)) && adm.head.is_some();
         let admissible = claimed || adm.shows.iter().any(|x| x.credential() == o.by) || adm.tests.iter().any(|t| t.credential() == o.by);
         if !admissible {
@@ -4152,10 +4152,10 @@ impl Opens {
         }
         // its superseding entries judged now: a move of what decides them is told (a member
         // outdated again), whether or not its credential moved
-        let ended = (!open_of_head(&adm, &o)).then(|| ctx.holds.outdated(&p, &o.by, o.bound));
-        self.set_outdated(ctx, rid, p, ended, moved);
+        let now = (!open_of_head(&adm, &o)).then(|| ctx.holds.outdated(&p, &o.by, o.bound));
+        self.set_outdated(ctx, rid, p, now, moved);
         // what it serves may already have gone out, or its peer have lost its role since
-        if ended.is_some()
+        if now.is_some()
             && let Some(c) = self.conn_on(rid)
         {
             self.served_out(ctx, c, p, moved);

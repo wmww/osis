@@ -112,7 +112,7 @@ pub struct Move {
 }
 
 /// The thief's menu: 20 to 24 and 25, 26 are aimed at the remover (X, or a made-up key X grants
-/// admin, granting H admin, standing or until just after the removal; X removing M listing nothing,
+/// admin, granting H admin, untimed or until just after the removal; X removing M listing nothing,
 /// or listing M's grant of H; X lowering H listing its own grant); `N5_MOVES` are signed with the
 /// key of N5, removed by X before the theft (`Setup::n5` 3); 31 is X's twin of that removal; 32 is
 /// X removing A from T1 by [A2] (where it administers T1 through A2); 33 and 34 are X's own grant
@@ -138,7 +138,7 @@ pub struct Move {
 /// write-path.md, Keys K3), backdated before the removal, and acts as A by it,
 /// removing H (listing H's grant of X, which the key's grant rests on) or writing T1.
 pub const MOVES: usize = 56;
-/// N5 grants H admin, standing or until just after the removal; N5 removes H; N5 lowers H. Each
+/// N5 grants H admin, untimed or until just after the removal; N5 removes H; N5 lowers H. Each
 /// stamped before X's removal of N5.
 pub const N5_MOVES: std::ops::Range<usize> = 27..31;
 /// The moves the thief may make at tick 5, heard by H and B before the removal (`Move::made` 5):
@@ -845,7 +845,7 @@ impl Sim {
         }
         let mine = |m: &Sim, on: Thing| -> Set { (0..m.w.commits.len()).filter(|&i| m.w.commits[i].signer == X && m.w.commits[i].on == on && !m.w.grant_class(i) && m.w.hops(i).contains(&(X, A))).collect() };
         if (20..24).contains(&mv.kind) {
-            // a grant of admin to the remover, standing or timed, by X or by a key X made up
+            // a grant of admin to the remover, untimed or timed, by X or by a key X made up
             let by = if mv.kind < 22 { X } else { Z };
             if by == Z {
                 self.put((X, mv.ts.saturating_sub(1), &[], A, grant(Z, Role::Admin)), mv.made, rng, true);
@@ -2151,7 +2151,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
 
 /// A small world of admins removing and granting each other on A (H its mint): `n` commits, each
 /// by a random party at a random `ts`, one in four carrying two or three grant writes on distinct
-/// holders (`tiny_commit`), each setting a random party's grant to admin (standing, or one in three
+/// holders (`tiny_commit`), each setting a random party's grant to admin (untimed, or one in three
 /// until two ticks on) or none, listing each earlier write with probability one half.
 pub fn tiny(i: u64, n: usize) -> World {
     let mut rng = Rng::thread(0x701d, i as usize);
@@ -2227,7 +2227,7 @@ pub fn tiny_flags(i: u64, n: usize) -> World {
 /// Direct mark): T1 minted with admin A, A with admin H, so H is T1's mint ancestor two record grants up. `n` commits by
 /// a random party at a random `ts`, one in five on A (granting or removing a party's admin there,
 /// so it reaches T1 through [A]), else on T1: content, or setting a random holder's grant (A's is
-/// T1's record grant, a third of the time: removing it detaches T1) to admin (standing or until two
+/// T1's record grant, a third of the time: removing it detaches T1) to admin (untimed or until two
 /// ticks on) or none (half the time),
 /// listing each earlier write with probability one half. Each commit on T1 states, for H: the
 /// descent [], the descent through [A], [] with its hop marked direct (H's direct grant), or one in
@@ -2296,9 +2296,9 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
 /// the worlds open with H granting RK admin on A at 1, half with B granting RK admin on B (a
 /// node's second key), a quarter with N5 granting TK write on N5; a key signs as A, as the party
 /// the opening grants it on, or as any party, a third each. Content one in five, else one part or (one in four) two or three on
-/// distinct holders: a key's grant (one in three: admin, write or read, standing or timed, with or
+/// distinct holders: a key's grant (one in three: admin, write or read, untimed or timed, with or
 /// without the flag, or none; a key lowering its own among them), A's (one in six off A), else a
-/// party's (admin, standing or until two ticks on, write, read or none), listing each earlier
+/// party's (admin, untimed or until two ticks on, write, read or none), listing each earlier
 /// write with probability one half. Pairing is a grant to a node thing, removal the ordinary
 /// removal, a node's key rotation a key grant on its node thing and the lowering of the old one.
 pub fn tiny_keys(i: u64, n: usize) -> World {
