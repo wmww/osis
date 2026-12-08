@@ -4149,6 +4149,44 @@ mod tests {
         assert!(lp.peers[2].engine.core.ix.pending.is_empty());
     }
 
+    // spec/commits.md §4: a commit whose store write's sync fails may have landed (the memory
+    // goes back, the store may not): the next transaction reads the store again, and memory
+    // equals what an open finds, after a restart too, and after a power cut drops the write.
+    #[test]
+    fn a_commit_of_unknown_outcome_leaves_memory_as_an_open_finds_it() {
+        for cut in [false, true] {
+            for n in 0.. {
+                let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+                let p = &mut lp.peers[0];
+                let a = p.engine.tid();
+                let mut m = Mutation::new();
+                let t = p.engine.new_thing(&mut m, a);
+                p.engine.commit(m).unwrap();
+                p.backend.faults().at(n, osis_store::Fault::Unsynced);
+                let mut m = Mutation::new();
+                write(&mut m, t, "maybe");
+                let r = p.engine.commit(m);
+                p.backend.faults().revive();
+                if p.backend.faults().writes() <= n {
+                    assert!(r.is_ok());
+                    break;
+                }
+                assert!(r.is_err());
+                if cut {
+                    p.backend.power_cut();
+                    p.root.power_cut();
+                    p.restart(n).unwrap();
+                }
+                let mut m = Mutation::new();
+                write(&mut m, t, "after");
+                p.engine.commit(m).unwrap();
+                p.engine.check_index();
+                p.restart(n + 100).unwrap();
+                p.engine.check_index();
+            }
+        }
+    }
+
     // spec/commits.md §4, spec/history.md §5: the same for compaction, purge-on-replace covers and expiry by `tick`,
     // and a commit received a part at a time.
     #[test]

@@ -554,9 +554,9 @@ impl Held {
     /// transaction touched (a superset of what moved since the mark: one read as it was is not
     /// taken again, `osis_perm::Timeline::update`), and moved for `take_moved`.
     pub(crate) fn restore(&mut self, old: Held) {
-        let Held { commits, created, holders, granted, named, writes, mint_admin_of, branching, ids, records_read, rest, pairs, .. } = old;
+        let Held { commits, created, holders, granted, named, writes, mint_admin_of, branching, ids, records_read, rest, pairs, changes, .. } = old;
         (self.commits, self.created, self.holders, self.granted, self.named, self.writes, self.mint_admin_of, self.branching, self.ids) = (commits, created, holders, granted, named, writes, mint_admin_of, branching, ids);
-        (self.records_read, self.rest, self.pairs) = (records_read, rest, pairs);
+        (self.records_read, self.rest, self.pairs, self.changes) = (records_read, rest, pairs, changes);
         let things: Vec<Tid> = self.tx_things.iter().chain(&self.touched).copied().collect();
         self.touched.extend(things.iter().copied());
         self.moved.extend(things);
@@ -1140,9 +1140,11 @@ mod tests {
         check(&h);
         h.forget_record(&t.tid());
         check(&h);
+        let writes = m.writes();
         h.restore(m);
         s.end(true);
         check(&h);
+        assert_eq!(h.writes(), writes, "the count goes back with the set: equal to the mark's, nothing moved");
     }
 
     // spec: none (internal: notes/engine.md, Derived values). Each read of the timelines moves

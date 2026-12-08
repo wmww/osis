@@ -851,6 +851,30 @@ mod tests {
         }
     }
 
+    // spec: none (internal). Removals from a tree three levels deep (so branches borrow and
+    // merge, not only leaves), in an order mixing both ends and the middle, keep every node in
+    // bounds and the entries those of a `BTreeMap`, while a clone from before reads as it did.
+    #[test]
+    fn removals_rebalance_branches() {
+        let n: u32 = (MAX * MAX * 2) as u32;
+        let mut m: PMap<u32, u32> = (0..n).map(|i| (i.wrapping_mul(7919) % n, i)).collect();
+        let mut b: BTreeMap<u32, u32> = m.iter().map(|(k, v)| (*k, *v)).collect();
+        assert_eq!(shape(m.root.as_deref().unwrap(), true, None, None), 3);
+        let old = (m.clone(), b.clone());
+        for i in 0..n {
+            let k = i.wrapping_mul(104_729) % n;
+            assert_eq!(m.remove(&k), b.remove(&k));
+            if let Some(r) = m.root.as_deref() {
+                shape(r, true, None, None);
+            }
+            if i % 64 == 0 {
+                check(&m, &b);
+            }
+        }
+        assert!(m.is_empty() && m.root.is_none());
+        check(&old.0, &old.1);
+    }
+
     // spec: none (internal). A write under a clone copies its path alone: the untouched nodes stay
     // shared, and a write with no clone alive copies nothing.
     #[test]
