@@ -8,7 +8,7 @@ Running again since Tess's return.
 - `davit-deferred-writes-review`: review and gate of 94b6b53021 (header always the sealing epoch; rotate-first with an older secret; check the departed party cannot open that rotation). Fork piece 4 follows.
 - `davit-snapshot-3b`: rest of snapshot piece 3 (growing map values, persistent Timeline).
 - `davit-conv-wants-review`: review and gate of convergence part 2a (let-go refetch, take_wakes deleted). Left: one want per commit, take_redeliver, Removed spec clauses.
-- `davit-spec-dense-review`: old-against-new review of the spec density pass (keys, history, crdt, permissions, links).
+- `davit-gate-tools`: gate `--base` replays NEW failures on main; known-failures hygiene; gate cost re-measured (workflow).
 - Snapshot piece 3: indexes on imbl, flattened maps, reviewed and landed (7d3b117572). Left for piece 3: growing map values, persistent `osis_perm::Timeline`, then delete remote `davit-snapshot-reads`.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
 
@@ -28,7 +28,6 @@ Running again since Tess's return.
 - Every other question is an issue tagged `tess-call`.
 
 ## Pending
-- notes/complaints/davit-snapshot-3-review.md (not yet handled): a `--base` gate of a job already on main should also replay a NEW failure on origin/main, so another job's regression isn't blamed on it.
 - `wt` 0.7.0 is installed at user scope; sessions started before it run 0.6.1. Once a fresh coordinator session runs 0.7.0, drop: in tools/claim the key-change wipe in fuzz_target() (the cargo-fuzz release-profile removal may stay), the bisect reset, the "release still pruning, retry" hint, and holder()'s re-marking except for the worker-to-reviewer handoff of a still-claimed tree; in .claude/wt-mark the build-key shortcut (target/.wt-mark-key, touch -a); in notes/build.md (Worktrees, Release) the advice to wait for `wt list` to show a tree free.
 
 ## Not to build
