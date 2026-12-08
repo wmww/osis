@@ -294,8 +294,7 @@ fn a_total_counts_give_way_as_room() {
     let (b, x) = blob(300, Class::Durable, None);
     let used = st.usage(&s.id).unwrap().0.bytes + st.usage(&o.id).unwrap().0.bytes;
     let caps = |total: u64, memory: u64| caps(&[("total_bytes", total), ("memory_total", memory)]);
-    // an entry in memory counts what it holds there, about 1.5 KB beside its blob
-    st.set_caps(&caps(used + x.len() as u64, 2300));
+    st.set_caps(&caps(used + x.len() as u64, 1000));
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), x.clone(), &[]).unwrap(), Code::STORAGE_CAP);
     st.settle_at(Time(TOMBSTONE_LIFETIME_MS + 1)).unwrap();
     let (ob, ox) = blob(150, Class::Durable, None);
@@ -313,9 +312,10 @@ fn a_total_counts_give_way_as_room() {
     assert_eq!(st.take_stamped(&s.id, &big, bx.clone(), &[]).unwrap(), Code::STORAGE_CAP, "larger than the memory total");
     let (_, small, sx) = eph(&o, 400);
     assert_eq!(st.take_stamped(&o.id, &small, sx, &[]).unwrap(), Code::OK);
-    st.set_caps(&caps(u64::MAX, bx.len() as u64 + 2000));
+    st.set_caps(&caps(u64::MAX, bx.len() as u64 + 300));
     assert_eq!(st.room_grew().unwrap(), vec![s.id], "o's memory gives way: room for S's");
     assert_eq!(st.take_stamped(&s.id, &big, bx, &[]).unwrap(), Code::OK);
+    assert!(st.entry(&o.id, &small.blob).unwrap().is_none(), "o gave way");
 
     // o's tombstone and path, which no give-way frees, leave the durable total as o is held read
     let (ob, ox) = blob(160, Class::Durable, None);
@@ -877,7 +877,7 @@ fn ephemeral_entries_live_in_memory() {
         tx.commit().unwrap();
     }
     assert!(st.kept_bytes(&b).unwrap().is_none(), "released from memory");
-    // spec/sync-store.md §6: a tombstone's overhead counts toward the memory cap
+    // spec/sync-store.md §6: a tombstone's overhead counts toward the caps
     let after = st.usage(&s.id).unwrap().1.bytes;
     assert!(after > 0 && after < before - 100, "the entry left; what counts now is the two tombstones");
     {
@@ -906,44 +906,6 @@ fn ephemeral_entries_live_in_memory() {
     let mut st = unread(&Dev::new(), &s);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, r, false), rx, &[]).unwrap(), Code::DECLINED, "relay-only is never held");
 }
-
-// spec/sync-store.md §6 (Caps at a node keeping S unread: S's memory cap and the memory total
-// bound what memory holds): what S's ephemeral entries (each held elsewhere), and then their
-// tombstones, count toward the memory caps is what the memory part holds for them
-// (`Store::memory_held`): exactly, each one, from n to 10n; and all of them at n and at 10n
-// within a quarter, but for S's usage rows, which S keeps whatever it holds.
-#[test]
-fn memory_caps_count_what_memory_holds() {
-    let s = Sid::kept(10);
-    let at = |n: usize| {
-        let mut st = unread(&Dev::new(), &s);
-        let (held, used) = (st.memory_held(), st.usage(&s.id).unwrap().1.bytes);
-        let blobs: Vec<_> = (0..n).map(|i| blob(64, Class::Ephemeral, Some(10 * MAX_DRIFT_MS + i as u64))).collect();
-        for (b, x) in &blobs {
-            let e = Entry { class: Class::Ephemeral, expires: Some(Time(10 * MAX_DRIFT_MS)), ..stamped(&s, *b, false) };
-            assert_eq!(st.take_stamped(&s.id, &e, x.clone(), &[]).unwrap(), Code::OK);
-            // counted from the start: written, it adds nothing to the count
-            st.set_elsewhere(&s.id, b).unwrap();
-        }
-        let entries = (st.memory_held() - held, st.usage(&s.id).unwrap().1.bytes - used);
-        let items: Vec<_> = blobs.iter().map(|(b, _)| DeleteItem::sign(&s.write_key(), &s.id.name(), *b)).collect();
-        assert!(st.take_delete(&s.id, &items, OPEN).unwrap().iter().all(|c| *c == Code::OK));
-        [entries, (st.memory_held() - held, st.usage(&s.id).unwrap().1.bytes - used)]
-    };
-    let usage_rows = 2 * (osis_store::MEM_ROW_COST + 64);
-    let (small, large) = (at(N_ENTRIES), at(10 * N_ENTRIES));
-    for (i, what) in ["entries", "tombstones"].iter().enumerate() {
-        let ((h1, c1), (h10, c10)) = (small[i], large[i]);
-        let (h, c) = (h10 - h1, c10 - c1);
-        assert_eq!(h, c, "{what} from n to 10n: what memory holds more, the caps count more");
-        for (held, charged) in [(h1, c1), (h10, c10)] {
-            assert!(held <= charged + usage_rows && charged <= held + held / 4, "{what}: memory holds {held}, the caps count {charged}");
-        }
-    }
-}
-
-/// Entries a memory count test takes at n.
-const N_ENTRIES: usize = 20;
 
 // spec/sync-store.md §5 (Caps), §6 (Caps at a node keeping S unread): caps count only the units
 // kept unread; an ephemeral entry past S's memory cap is refused (12); at the total cap the sync

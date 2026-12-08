@@ -63,12 +63,11 @@ use rows::{EntryRow, R, Vouch, W};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 
-/// Bytes a durable entry counts toward the caps beside its blob: its row, index rows and log
-/// record on disk (an entry in memory counts what it holds there: `entries::overhead`). Minor
-/// consequence: the durable caps are approximate by this much per entry (0: rows count nothing;
-/// infinity: no entry fits).
+/// Bytes an entry counts toward the caps beside its blob, in memory as durably: its row, index
+/// rows and log record. Minor consequence: the caps are approximate by this much per entry (0:
+/// rows count nothing; infinity: no entry fits).
 pub(crate) const ENTRY_OVERHEAD: u64 = 256;
-/// Bytes a durable tombstone counts toward the caps (minor consequence, as `ENTRY_OVERHEAD`).
+/// Bytes a tombstone counts toward the caps (minor consequence, as `ENTRY_OVERHEAD`).
 pub(crate) const TOMB_OVERHEAD: u64 = 128;
 /// Rows a sweep or a give-way pass reads at a time (performance switch: each settle round does
 /// at most this much per kind and says it acted while more is due).
@@ -840,13 +839,12 @@ impl Store {
         Ok((d, m))
     }
 
-    /// Bytes the memory part holds: its store's rows and blobs and the memory log, at an estimate
-    /// of their cost held (`osis_store::Store::memory_held`, `Memory::held`). O(rows); tests
-    /// check the caps' charges against it.
+    /// Bytes the memory part's rows and blobs hold, at an estimate of their cost
+    /// (`osis_store::Store::memory_held`). O(rows); tests check that rows go.
     #[doc(hidden)]
     pub fn memory_held(&self) -> u64 {
         let g = self.lock();
-        g.ram.memory_held() + g.mem.held()
+        g.ram.memory_held()
     }
 
     /// Whether entry `e`'s stamp verifies under a head write key of S (a relay-only entry at a
@@ -1227,7 +1225,7 @@ impl Store {
                 }
                 return Ok(Ok(Code::OK));
             }
-            let need = size + entries::overhead(t.is_memory(), &row);
+            let need = size + ENTRY_OVERHEAD;
             if !role && let Some(cap) = make_room(t, env, s, need)? {
                 return Ok(Err((cap, need)));
             }
@@ -1290,7 +1288,7 @@ impl Store {
         let row = EntryRow { wrap: d.wrap, stamp: None, deposited: true, own: false, role, elsewhere: false, class, expires, size: 0, charged: from, brought: None, vouch: None };
         let caps = holding == Holding::Unread && !role;
         g.write_in(memory, |t, env| {
-            if caps && make_room(t, env, &s, size + entries::overhead(t.is_memory(), &row))?.is_some() {
+            if caps && make_room(t, env, &s, size + ENTRY_OVERHEAD)?.is_some() {
                 return Ok(Code::STORAGE_CAP);
             }
             entries::insert(t, env, &s, &b, row, Some(d.blob.clone()))?;

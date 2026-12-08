@@ -95,43 +95,11 @@ pub(crate) fn add_usage(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, f:
     put_usage(t, env, s, old, new)
 }
 
-/// What a row of `key` and `value` bytes holds in the memory part: its bytes, the store's kind
-/// byte and `MEM_ROW_COST`.
-fn mem_row(key: usize, value: usize) -> u64 {
-    (1 + key + value) as u64 + osis_store::MEM_ROW_COST
-}
-
-/// The length of a row key of a two-byte prefix, a unit and a blob ID.
-const ID_KEY: usize = 2 + osis_blob::UNIT_LEN + 32;
-
-/// What entry row `r` holds beside its blob's bytes, in the memory part (`memory`) or durably:
-/// in memory exactly what it holds there (`Store::memory_held`): its rows (`insert`'s; its name
-/// in its blob's row or `X/`, either one row of a unit's length), its blob's place, its
-/// memory log event; durably `ENTRY_OVERHEAD`.
-pub(crate) fn overhead(memory: bool, r: &EntryRow) -> u64 {
-    if !memory {
-        return ENTRY_OVERHEAD;
-    }
-    let id = |key: usize| mem_row(key, 0);
-    let source = |x: Option<Source>| x.map_or(0, |x| mem_row(rows::source_bytes(x).len() + ID_KEY, 8));
-    let optional = r.expires.map_or(0, |_| id(ID_KEY + 8)) + if r.deposited { id(ID_KEY) } else { 0 } + source(r.charged) + source(r.brought);
-    mem_row(ID_KEY, r.encode().len()) + id(ID_KEY) + osis_store::MEM_ROW_COST + optional + super::memory::EVENT
-}
-
-/// What tombstone `tomb` holds, in the memory part (`memory`, as `overhead`: its rows and its
-/// removal event) or durably (`TOMB_OVERHEAD`).
-fn tomb_overhead(memory: bool, tomb: &Tombstone) -> u64 {
-    if !memory {
-        return TOMB_OVERHEAD;
-    }
-    mem_row(ID_KEY, tomb.encode().len()) + mem_row(ID_KEY + 8, 0) + mem_row(ID_KEY, 0) + super::memory::REMOVAL
-}
-
-/// What entry row `r` adds to its unit's usage in the memory part (`memory`) or
-/// durably: role entries count toward no cap; a deposit waiting for a stamp counts toward the
-/// deposit budget too. Its blob counts its bytes beside its `overhead`.
-pub(crate) fn count(memory: bool, r: &EntryRow, sign: bool) -> impl Fn(&mut Usage) + use<> {
-    let held = r.size + overhead(memory, r);
+/// What entry row `r` adds to its unit's usage, in memory as durably: role entries count toward
+/// no cap; a deposit waiting for a stamp counts toward the deposit budget too. Its blob counts
+/// its bytes beside `ENTRY_OVERHEAD`.
+pub(crate) fn count(r: &EntryRow, sign: bool) -> impl Fn(&mut Usage) + use<> {
+    let held = r.size + ENTRY_OVERHEAD;
     let (role, deposited, size) = (r.role, r.deposited, r.size);
     move |u: &mut Usage| {
         let op = |x: &mut u64, n: u64| *x = if sign { x.saturating_add(n) } else { x.saturating_sub(n) };
@@ -151,7 +119,7 @@ pub(crate) fn count(memory: bool, r: &EntryRow, sign: bool) -> impl Fn(&mut Usag
 fn recount(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, old: &EntryRow, new: &EntryRow) -> Result<()> {
     charge(t, env, old, s, b, false)?;
     charge(t, env, new, s, b, true)?;
-    let (out, into) = (count(t.is_memory(), old, false), count(t.is_memory(), new, true));
+    let (out, into) = (count(old, false), count(new, true));
     add_usage(t, env, s, |u| {
         out(u);
         into(u);
@@ -320,7 +288,7 @@ pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
     }
     env.mem.fed.wrote_added(&(*s, *b), true, true);
     charge(t, env, &row, s, b, true)?;
-    add_usage(t, env, s, count(t.is_memory(), &row, true))?;
+    add_usage(t, env, s, count(&row, true))?;
     if row.size > 0 {
         log(t, env, s, b, Ev::Added)?;
     }
@@ -376,7 +344,7 @@ pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
         }
         env.mem.fed.wrote_added(&(*s, *b), true, true);
         charge(t, env, row, s, b, false)?;
-        add_usage(t, env, s, count(t.is_memory(), row, false))?;
+        add_usage(t, env, s, count(row, false))?;
         let ev = match how {
             Removal::Tomb(_) | Removal::Untombed if row.size > 0 => Ev::Deleted,
             _ => Ev::Gone,
@@ -398,7 +366,7 @@ pub(crate) fn put_tomb(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: 
     t.put_local(&rows::tomb_at_key(tomb_ends(t, tomb.at), s, b), &[], Shred::No)?;
     t.put_local(&rows::tomb_key(s, b), &tomb.encode(), Shred::No)?;
     t.put_local(&[rows::TOMB_BY_BLOB, &b.0, &s.to_bytes()].concat(), &[], Shred::No)?;
-    let n = tomb_overhead(t.is_memory(), &tomb);
+    let n = TOMB_OVERHEAD;
     add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_add(n))
 }
 
@@ -408,7 +376,7 @@ pub(crate) fn lift(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &Blo
     t.remove_local(&rows::tomb_key(s, b), Shred::No)?;
     t.remove_local(&rows::tomb_at_key(tomb_ends(t, old.at), s, b), Shred::No)?;
     t.remove_local(&[rows::TOMB_BY_BLOB, &b.0, &s.to_bytes()].concat(), Shred::No)?;
-    let n = tomb_overhead(t.is_memory(), &old);
+    let n = TOMB_OVERHEAD;
     add_usage(t, env, s, |u| u.bytes = u.bytes.saturating_sub(n))?;
     Ok(true)
 }
