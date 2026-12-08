@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-spec-terms`: "end" and "standing" overloads split; sync-opens §4-§6 and sync-judgement Fetched again rewritten (cleanup).
+- `davit-spec-terms-review`: review of term splits and the sync-opens rewrite (dd11c35abf; cleanup).
 - `davit-forks-switch-review`: review of fork piece 6 (a1f1559661: a choice as one input move; trial_side for piece 5).
 - `davit-conv-finish`: rest of convergence piece 2 (one want per commit, take_redeliver, Removed spec clauses), order seed 446220273286, then piece 3 if time.
 - `davit-harness4`: the engine harness gives certificates only where sync would (workflow).
