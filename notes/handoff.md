@@ -5,7 +5,7 @@
 Running again since Tess's return.
 
 ## In flight
-- `davit-conv-engine`: convergence piece 2, engine half.
+- `davit-conv-engine-review`: review and gate of convergence piece 2 engine half, part 1 (covers stripped; missing set). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses.
 - `davit-forks-header-review`: review and gate of fork pieces 1 and 3 (header inside each thing's aspect group).
 
 ## Landed this session, reviewed
