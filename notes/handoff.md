@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-spec-terms-review`: review of term splits and the sync-opens rewrite (dd11c35abf; cleanup).
+- `davit-examples`: thief/stolen wording and other promoted examples reworded to model concepts; dead_words (cleanup).
 - `davit-forks-stores2`: fork piece 5 (stores judge by every side via trial_side). Piece 6 reviewed and landed (3b9985168c).
 - `davit-conv-finish-review`: review of drop_stands (one rule for every drop), bad parts judged while their epoch waits, take_redeliver deleted. Left in piece 2: the setting as a drop input, a keyset wanting its carried lowerings; then piece 3.
 - `davit-harness4`: the engine harness gives certificates only where sync would (workflow).
@@ -14,7 +14,6 @@
 4. Order property: one let-go/sides seed and "missed by the wakes" seeds left (issues/order-plain-fails-on-main.md); refused dispute writes (issues/refused-dispute-write-not-pulled.md).
 5. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
-6. Cleanup (next free slot): reword about 325 uses of "thief"/"stolen" as removed admin or hostile writer (notes/terms.md), and find other examples promoted into pervasive references (CLAUDE.md: do not promote examples to definitions) — scenario words, app examples, named characters used as concepts in spec, notes, issues, code and models; reword to model concepts; dead_words entries.
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
