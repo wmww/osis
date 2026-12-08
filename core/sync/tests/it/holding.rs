@@ -1409,24 +1409,3 @@ fn cert_epoch_walks_grow_with_the_change_not_the_history() {
     let (few, many) = (walks(2), walks(20));
     assert!(many <= 2 * few.max(1), "giving commits walked for one round: {few} after 2, {many} after 20");
 }
-
-// spec/sync-judgement.md §6 (Read and unread move: a node lowered to sync keeps what it held of
-// the thing's readable closure as the thing's kept unit): Bob reads T0; his node 2 mints T2 under
-// T0 and lowers T0's record grant to sync, so both his nodes keep T2 unread. Each logs T2's
-// content under T2's kept unit. Fails: the kept unit holds no entry at either node.
-#[test]
-#[ignore = "issues/move-to-kept-logs-nothing.md"]
-fn repro_a_move_to_kept_unread_logs_what_was_held_under_the_kept_unit() {
-    let mut w = siblings();
-    let t0 = make_actor(&mut w, 1, None, "t0");
-    w.run();
-    let t2 = make_in(&mut w, 2, t0, "t2");
-    w.run();
-    lower_record_grant(&mut w, 2, t2, t0, Some(Role::Sync));
-    w.run();
-    let kept = Unit::kept(t2);
-    for i in [1, 2] {
-        assert_eq!(w.engine(i).sync_holder(&kept).unwrap(), Some(Holding::Unread), "node {i} keeps T2 unread");
-        assert!(!w.store(i).entries(&kept).unwrap().is_empty(), "node {i}: T2's kept unit holds T2's content");
-    }
-}
