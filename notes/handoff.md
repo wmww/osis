@@ -7,7 +7,7 @@ Running again since Tess's return.
 ## In flight
 - `davit-conv-wants`: convergence piece 2 engine half, part 2 (one want per commit; take_redeliver, take_wakes, let-go forget go).
 - `davit-drop-bounds-review`: review and gate of the dropped memory promise and caps.
-- `davit-write-revert`: writes succeed locally again (f34ae07d13's refusals reverted); the header question (issues/write-epoch-names-another-epoch.md) is with Tess.
+- `davit-write-revert-review`: review and gate of 171ab2b4fa (writes succeed locally again; rotate-first kept). Header question with Tess (issues/write-epoch-names-another-epoch.md).
 - `davit-imbl`: replace osis_base::pmap with a library (MPL now allowed), then the rest of snapshot piece 3.
 - Convergence piece 2 engine half, part 1: reviewed and landed (891ee1c897). Left: one want per commit, take_redeliver, take_wakes, let-go forget, Removed spec clauses; issues/stale-role-entries-while-wants-unanswered.md.
 
