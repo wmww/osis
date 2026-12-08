@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-spec-terms-review`: review of term splits and the sync-opens rewrite (dd11c35abf; cleanup).
-- `davit-forks-switch-review`: review of fork piece 6 (a1f1559661: a choice as one input move; trial_side for piece 5).
+- `davit-forks-stores2`: fork piece 5 (stores judge by every side via trial_side). Piece 6 reviewed and landed (3b9985168c).
 - `davit-conv-finish-review`: review of drop_stands (one rule for every drop), bad parts judged while their epoch waits, take_redeliver deleted. Left in piece 2: the setting as a drop input, a keyset wanting its carried lowerings; then piece 3.
 - `davit-harness4`: the engine harness gives certificates only where sync would (workflow).
 
