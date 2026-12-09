@@ -929,8 +929,8 @@ fn held_while_current(run: &Run, o: usize, d: usize, t: Tid, r: Role, e: &Epoch)
 /// on `k`'s thing, so could hand `k` on anyway, and that role has not moved past `k`: nobody
 /// departed it after the grant (the author's own departure, regained or not, included) and no
 /// later epoch of it was made. A grantee the grant reached before the lowering took `k` for its
-/// role, and keeps it (spec/keys.md §15 What tells it); one reached after holds it for opening
-/// only, not in `ever`. A grant that counts is named void, and a departure rotates the role:
+/// role (in `ever`; for opening only once the lowering arrives, but a hostile one keeps the bytes);
+/// one reached after holds it for opening only, not in `ever`. A grant that counts is named void, and a departure rotates the role:
 /// neither is excused. Read from the history (the grant's commits, the timelines the rosters come
 /// from, the epochs made), not from any key decision.
 fn left_reading(run: &Run, o: usize, d: usize, k: &Key) -> bool {
@@ -1346,9 +1346,8 @@ fn a_grant_audited_by_its_authors_lowering_rotates() {
 
 // The same with A's grant reaching X before the lowering does (issues/keys-strict-model-leaks.md,
 // A lowered admin's void re-grant): X holds the grant then, so takes M's read epoch for its role
-// (and keeps it so once the lowering arrives: issues/void-grant-secret-kept-for-role.md). Nothing
-// rotates M's read, so a hostile
-// X that kept the bytes reads M and, through G's box to M, G's read epoch peer 0 encrypts under:
+// (for opening only once the lowering arrives). Nothing rotates M's read, so a hostile X that kept
+// the bytes reads M and, through G's box to M, G's read epoch peer 0 encrypts under:
 // the leak issues/keys-strict-model-leaks.md describes, A still a reader. The oracle allows it (`left_reading`).
 #[test]
 fn a_grant_reaching_its_grantee_before_its_lowering_leaves_it_reading() {
@@ -1359,6 +1358,25 @@ fn a_grant_reaching_its_grantee_before_its_lowering_leaves_it_reading() {
     assert!(openable(&mut run.lp, 0, &[g, m], x, run.ever[2].clone()).contains(&(g, Role::Read, read(&run, g))), "X opens G's read epoch through M");
     assert!(left_reading(&run, 0, 2, &k));
     check(&mut run, 1, true);
+}
+
+// spec/keys.md §9 Reading-only secrets, §15 What tells it: once the lowering reaches X, A's grant
+// is void and its boxes in a commit not taken in, so X holds M's read epoch (taken for its role
+// while the grant stood) for opening only, and G's read epoch through G's box to M likewise, as
+// where the lowering came first: it still opens M, writes nothing under either, and holds
+// neither thing for a role. Failed with X keeping both held for its role.
+#[test]
+fn a_void_grants_secrets_are_opening_only_once_the_lowering_arrives() {
+    let (run, g, m, _) = lowered_granter(false, true);
+    let read = |run: &Run, t: Tid| run.lp.peers[0].engine.epochs(&t).and_then(|e| e.role(Role::Read).newest_held().map(|x| x.0)).unwrap();
+    let (n2, gn) = (read(&run, m), read(&run, g));
+    assert!(run.ever[2].contains(&(m, Role::Read, n2)), "X took M's read epoch for its role first");
+    for (t, e) in [(m, n2), (g, gn)] {
+        let x = run.lp.peers[2].engine.epochs(&t).unwrap_or_default();
+        assert!(x.read.reading_secret(&e).is_some() && x.read.is_reading_only(&e), "X opens {t:?} by {e:?}, for opening only");
+        assert!(ROLES.iter().all(|r| !x.role(*r).holds_for_role()), "X holds {t:?} for no role");
+        assert!(x.read.newest_held().is_none() && x.write.newest_held().is_none(), "X encrypts under no epoch of {t:?}");
+    }
 }
 
 // The same, then peer 0 removes A from M, re-adding it as a reader of M (`readd`) or not: A's
