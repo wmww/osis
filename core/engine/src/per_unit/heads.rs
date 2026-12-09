@@ -1,7 +1,7 @@
 //! Entitlement and heads (spec/sync-store.md §2-§3, spec/sync-judgement.md §1, spec/sync-set.md
 //! §2): who may read a thing, a thing's head, and the things followed by links and locators.
 
-use osis_base::memo::{Memo, Stamped};
+use osis_base::memo::Stamped;
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;
 use osis_base::{Tid, Role};
@@ -23,6 +23,7 @@ use std::sync::Arc;
 /// rotator's of the role) and the boxes opened here; the departures from held grant writes. No
 /// clock or step decides it: every holder judging the same role parts has the same head.
 pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
+    tx.core.refuse_one_reading(t);
     let empty = || Head::new(*t, Vec::new(), Vec::new());
     let Some(e) = tx.core.epochs(t) else { return Ok(empty()) };
     let deps = crate::rotation::departures(tx, t)?;
@@ -100,11 +101,12 @@ impl Core {
     }
 
     /// Whether `g`'s head here is established (spec/sync-store.md §4): not kept unread
-    /// (`holds_sync_alone`) without the secret of a current sync epoch. `None` where its record
-    /// is not held.
+    /// (`holds_sync_alone`) without the secret of a current sync epoch held for its role (one for
+    /// reading only judges nothing of how the node holds `g`, spec/keys.md §9). `None` where its
+    /// record is not held.
     pub(crate) fn head_established(&self, g: &Tid) -> Option<bool> {
         self.created(g)?;
-        Some(!self.holds_sync_alone(g) || self.epochs(g).is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some())))
+        Some(!self.holds_sync_alone(g) || self.epochs(g).is_some_and(|e| e.sync.current().iter().any(|x| e.sync.secret(x).is_some())))
     }
 
     /// Whether `x` reads `a` now (`keyed_role_now`).
@@ -119,11 +121,19 @@ impl crate::engine::State {
     /// a destroyed thing read nothing through them): what gives, takes and opens `a`'s secrets.
     /// Read on the memo clock (`role_now`).
     pub(crate) fn keyed_role_now(&self, x: &Tid, a: &Tid) -> Option<Role> {
-        let role = self.role_now(x, a);
-        if role.is_none() || crate::rotation::members::key_skip(self).is_empty() {
+        self.keyed_role_in(self.timelines(), x, a)
+    }
+
+    /// `keyed_role_now` read on walk `w`: this node's own timeline, or one side's (`held::Walk`).
+    pub(crate) fn keyed_role_in(&self, w: &impl crate::engine::held::Walk, x: &Tid, a: &Tid) -> Option<Role> {
+        let role = self.time.at(|now| {
+            let (roles, until) = w.roles_now(a, crate::flows::ts_at(now));
+            (roles.get(x).copied(), until.map(|u| u.0))
+        });
+        if role.is_none() || crate::rotation::members::key_skip(self, w).is_empty() {
             return role;
         }
-        role.min(crate::rotation::members::role_for_keys(self, x, a))
+        role.min(crate::rotation::members::role_for_keys(self, w, x, a))
     }
 }
 
@@ -135,16 +145,6 @@ impl Engine {
         (*self.core.timelines().keyless()).clone()
     }
 
-    /// `g`'s head here (`unit_head_now`); kept unread while a fight reaches it, judged by every
-    /// side (`Engine::store_sides`, spec/sync-store.md §3 Head). Derived once per write of what
-    /// it reads (`Core::unit_heads`), a destroyed thing's too.
-    pub fn unit_head(&mut self, g: &Tid) -> Result<Option<UnitHead>> {
-        Memo::get_in(self, |e| &e.core.unit_heads, g, |e| {
-            let Some(o) = e.read(|tx| unit_head_now(tx, g))? else { return Ok(None) };
-            let sides = e.store_sides()?;
-            Ok(Some(UnitHead { head: Arc::new(sides.head(g, (*o.head).clone())), established: o.established }))
-        })
-    }
 }
 
 /// `g`'s head here (spec/sync-store.md §2-§3), where it has units here: where its record is

@@ -56,7 +56,7 @@ fn floor_in(core: &crate::engine::State, a: &Tid, p: &Tid, seen: &mut BTreeSet<T
     }
     let holders: Vec<Tid> = on.holders().into_iter().map(|(h, _)| h).filter(|h| h != p).collect();
     for h in holders {
-        if super::members::role_for_keys(core, p, &h).is_some_and(|r| r >= Role::Read) {
+        if super::members::role_for_keys(core, core.timelines(), p, &h).is_some_and(|r| r >= Role::Read) {
             paths.push(floor_in(core, a, &h, &mut seen.clone()));
         }
     }

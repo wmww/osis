@@ -7,7 +7,7 @@ use crate::engine::Engine;
 use crate::error::{Error, Result};
 use osis_commit::{CommitBlob, Envelope, Section};
 use osis_base::{BlobId, CommitId, Role, Tid, Time};
-use osis_crypto::{CryptoRngCore, Epoch, RoleKey, Secret32, SigningSecret};
+use osis_crypto::{CryptoRngCore, Epoch, RoleKey, RoleSecret, Secret32, SigningSecret};
 use osis_keys::ThingEpochs;
 use osis_blob::Head;
 use std::collections::{BTreeMap, BTreeSet};
@@ -166,11 +166,12 @@ impl BodyCtx {
 /// The role keys this node holds for a head (spec/sync-store.md §2, spec/sync-store.md §6).
 #[derive(Clone, Default)]
 pub struct HeadKeys {
-    /// Opens (any held secret, spec/keys.md §11 Blocked: opening is not encrypting under).
+    /// Opens (a secret held for its role, spec/keys.md §9 Reading-only secrets; blocked or not,
+    /// §11: opening is not encrypting under).
     pub sync: Option<SigningSecret>,
     /// Stamps and deletes (an established epoch).
     pub write: Option<SigningSecret>,
-    /// Deposits (any held secret of the sync key's epoch).
+    /// Deposits (the sync key's epoch's secret, held for its role).
     pub deposit: Option<SigningSecret>,
     /// The head's epoch per role where held: sync, write.
     pub epochs: [Option<Epoch>; 2],
@@ -197,10 +198,9 @@ impl std::fmt::Debug for HeadKeys {
 
 /// The held epoch of role key `l`'s role whose key is `pk` (`keys`: `key_epochs` of `e`), with
 /// that key and whether that secret may be encrypted under (not reading-only, spec/keys.md §9 Established and current).
-fn matching(keys: &BTreeMap<[u8; 32], Epoch>, e: &ThingEpochs, l: RoleKey, pk: &osis_crypto::VerifyingKey) -> Option<(Epoch, SigningSecret, bool)> {
+fn matching(keys: &BTreeMap<[u8; 32], Epoch>, e: &ThingEpochs, l: RoleKey, pk: &osis_crypto::VerifyingKey) -> Option<(Epoch, RoleSecret)> {
     let ep = *keys.get(&pk.to_bytes())?;
-    let r = e.role(l.role());
-    Some((ep, osis_crypto::role_key(l, r.reading_secret(&ep)?), r.secret(&ep).is_some()))
+    Some((ep, e.role(l.role()).secret(&ep)?.clone()))
 }
 
 /// The epoch of each secret of role key `l`'s role held in `e` (reading-only included) by the key
@@ -1140,8 +1140,9 @@ impl Engine {
     }
 
     /// The keys this node holds for `head` of a unit of `g` (spec/sync-store.md §2, §6): per
-    /// role, of the first head key whose secret is held here; any held secret opens and deposits,
-    /// stamps and deletes need an established epoch (spec/keys.md §9 Established and current).
+    /// role, of the first head key whose secret is held here for its role (a secret for reading
+    /// only signs nothing, spec/keys.md §9 Reading-only secrets); stamps and deletes also need an
+    /// established epoch (§9 Established and current).
     pub fn head_keys(&mut self, g: &Tid, head: &Head) -> Result<HeadKeys> {
         Memo::get_in(self, |e| &e.core.head_keys, &(*g, head.id()), |e| e.head_keys_derived(g, head))
     }
@@ -1150,9 +1151,9 @@ impl Engine {
         let mut k = HeadKeys::default();
         if let Some(e) = self.epochs(g) {
             let keys = self.core.role_key_epochs(g);
-            if let Some((ep, s, _)) = head.keys(RoleKey::Sync).into_iter().find_map(|pk| matching(&keys.sync, &e, RoleKey::Sync, pk)) {
-                k.sync = Some(s);
-                k.deposit = e.sync.reading_secret(&ep).map(|s| osis_crypto::role_key(RoleKey::Deposit, s));
+            if let Some((ep, s)) = head.keys(RoleKey::Sync).into_iter().find_map(|pk| matching(&keys.sync, &e, RoleKey::Sync, pk)) {
+                k.sync = Some(osis_crypto::role_key(RoleKey::Sync, &s));
+                k.deposit = Some(osis_crypto::role_key(RoleKey::Deposit, &s));
                 k.epochs[0] = Some(ep);
             }
             if let Some((ep, w)) = self.head_write(g, &e, head) {
@@ -1367,20 +1368,19 @@ mod tests {
         assert!(e.core.opens_on.iter().all(|(t, a)| *t != d && *a != d), "nothing indexes D's rows");
     }
 
-    // spec/keys.md §9 Established and current: a secret learned only from a pending or invalid commit is never
-    // encrypted under; signing a stamp or delete is. A reading-only write or admin secret still
-    // finds the head's epoch (opening, walking) but is not offered for signing.
+    // spec/keys.md §9 Reading-only secrets: a secret learned only from a pending or invalid commit
+    // signs nothing: a head sync key whose secret is held for reading only gives no key to open or
+    // deposit with; held for its role, it does.
     #[test]
     fn reading_only_head_secret_never_signs() {
         let e = Epoch::new(2, [2; 32]).unwrap();
         let s = Secret32::from_bytes([5; 32]);
         let mut a = ThingEpochs::default();
-        a.write.set_reading_secret(e, s.clone(), osis_keys::Unchecked { author: Tid::from_bytes([1; 15]), commit: CommitId([1; 32]) });
-        a.write.set_established(e, osis_keys::Provenance::Rotated);
-        let pk = osis_crypto::role_key(RoleKey::Write, &s).verifying_key();
-        let (ep, got, checked) = matching(&key_epochs(&a, RoleKey::Write), &a, RoleKey::Write, &pk).unwrap();
-        assert_eq!((ep, got.verifying_key(), checked), (e, pk, false));
-        a.write.set_secret(e, s.clone());
-        assert!(matching(&key_epochs(&a, RoleKey::Write), &a, RoleKey::Write, &pk).unwrap().2);
+        a.sync.set_reading_secret(e, s.clone(), osis_keys::Unchecked { author: Tid::from_bytes([1; 15]), commit: CommitId([1; 32]) });
+        a.sync.set_established(e, osis_keys::Provenance::Rotated);
+        let pk = osis_crypto::role_key(RoleKey::Sync, &s).verifying_key();
+        assert!(matching(&key_epochs(&a, RoleKey::Sync), &a, RoleKey::Sync, &pk).is_none(), "for reading only");
+        a.sync.set_secret(e, s.clone());
+        assert_eq!(matching(&key_epochs(&a, RoleKey::Sync), &a, RoleKey::Sync, &pk).map(|(x, _)| x), Some(e), "held for its role");
     }
 }

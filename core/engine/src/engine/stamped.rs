@@ -46,6 +46,14 @@ pub struct State {
     pub(crate) found: crate::sync::Found,
     /// `rotation::lost::grants_count` per thing (`memo`).
     pub(crate) grants_count_of: memo::Memo<Tid, bool>,
+    /// The fights held (`State::fights`, `memo`).
+    pub(crate) fights: memo::Memo<(), Arc<Vec<crate::sides::Fight>>>,
+    /// Per thing, the fights whose disputed thing's reach holds it (`State::fights_reaching`).
+    pub(crate) fights_of: memo::Memo<Tid, Arc<Vec<crate::sides::Fight>>>,
+    /// Per list of fights, a walk per side of them (`State::side_walks`).
+    pub(crate) side_walks: memo::Memo<Arc<Vec<crate::sides::Fight>>, Arc<Vec<crate::sides::SideWalk>>>,
+    /// Per thing, the best role a side gives this node there (`State::side_role`).
+    pub(crate) side_roles: memo::Memo<Tid, Option<osis_base::Role>>,
     /// Links this node redeems (`Engine::follow_link`): K to the link key L, held in
     /// `link_keys`. K's unit, its tid, is in the sync set while followed
     /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again

@@ -278,32 +278,37 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> R
 /// the fights held.
 const SIDES_MAX: usize = 64;
 
-/// What a node keeping units unread judges by every side of the fights it holds
-/// (notes/forks-principle.md, The store; spec/sync-store.md §3 Head, §6 Delete),
-/// read by one trial switch per side (`Engine::trial_sides`). Empty where no fight reaches a
-/// thing kept unread.
+/// The view every judgement of a unit kept unread reads (notes/store-sides-design.md, One view):
+/// each thing's **readings**. A thing read here, or kept unread with no fight reaching it, has
+/// one, this node's own, and is not listed. One kept unread in the reach of fights it holds is
+/// listed with each side's reading that gives this node's things sync there, distinct, or with its
+/// own alone where none does (a store that lost access on every side, judged as with no fight
+/// until its drop).
+///
+/// Two layers, each with one source (the layering rule): what depends on the walk alone (roles)
+/// is read on a walk per side (`SideWalk`, `State::side_walks`), kept per trust assignment and
+/// readable anywhere, in a transaction too (`State::side_role`, read by `rotation::role_here`);
+/// what depends on exclusion (heads, keys taken in, lineage, gives) comes from one trial switch
+/// per side (`Engine::trial_sides`). Both run over the same sides: the trust assignments of the
+/// fights reaching the thing (`State::fights_reaching`). Every question is asked of all of a
+/// thing's readings at once (`Engine::view_*`, `Engine::unit_head`, `Engine::store_deletes`), so
+/// no path judges a listed thing by one reading.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct StoreSides {
-    /// Per thing kept unread in a fight's reach, per side reading it differently (this node's own
-    /// reading among them): its head there, and what it takes of what admits an entry.
-    heads: BTreeMap<Tid, Vec<SideHead>>,
-    /// Per such thing, every thing holding a role on it on some side, at the highest role any
-    /// side gives it (spec/sync-opens.md §4 What a request is answered, §6 Served out).
-    roles: BTreeMap<Tid, BTreeMap<Tid, osis_base::Role>>,
-    /// Per such thing, each side's lineage of its read and sync epochs, as it differs from the
-    /// others (spec/sync-opens.md §6: an outdated open is served its epoch's superseding
-    /// entries on every side).
-    lineages: BTreeMap<Tid, Vec<crate::sync::set::Lineage>>,
+pub struct Readings {
+    things: BTreeMap<Tid, Vec<Reading>>,
 }
 
-/// A thing's head on one side, and what that side takes of what admits an entry
-/// (spec/sync-store.md §6 Delete): the keys of the epochs it takes in (`heads::taken_keys`), and
-/// the role-entry commits on the thing that give there.
+/// One side's reading of a thing kept unread: its head, what it takes of what admits an entry
+/// (spec/sync-store.md §6 Delete: the keys of the epochs it takes in, `heads::taken_keys`, and the
+/// role-entry commits on the thing that give there) and its epoch lineage (spec/sync-opens.md §6
+/// Outdated), from its trial; every thing's effective role on the thing, from its walk.
 #[derive(Clone, Debug, PartialEq)]
-struct SideHead {
+struct Reading {
     head: Head,
     keys: BTreeSet<[u8; 32]>,
     gives: BTreeSet<CommitId>,
+    lineage: crate::sync::set::Lineage,
+    roles: Arc<BTreeMap<Tid, osis_base::Role>>,
 }
 
 /// What admitted an entry, as a side's judgement reads it: a key, a held role-entry commit, or
@@ -314,74 +319,85 @@ pub(crate) enum Admits {
     Record,
 }
 
-impl StoreSides {
-    /// `g`'s head judged by every side (spec/sync-store.md §3 Head): every side's head epochs.
-    /// `own`, the head of this node's own reading, where no fight reaches `g`.
+impl Readings {
+    /// `g`'s readings where it is listed (more than its own reading may judge it).
+    fn of(&self, g: &Tid) -> Option<&[Reading]> {
+        self.things.get(g).map(Vec::as_slice)
+    }
+
+    /// Whether `g` is listed: kept unread in the reach of a fight held here.
+    pub(crate) fn lists(&self, g: &Tid) -> bool {
+        self.things.contains_key(g)
+    }
+
+    /// `g`'s head judged by its readings (spec/sync-store.md §3 Head): every reading's head
+    /// epochs. `own`, the head of this node's own reading, where `g` is not listed.
     pub(crate) fn head(&self, g: &Tid, own: Head) -> Head {
-        let Some(hs) = self.heads.get(g) else { return own };
-        let sync = hs.iter().flat_map(|h| h.head.sync.iter().cloned()).collect();
-        let write = hs.iter().flat_map(|h| h.head.write.iter().copied()).collect();
+        let Some(rs) = self.of(g) else { return own };
+        let sync = rs.iter().flat_map(|r| r.head.sync.iter().cloned()).collect();
+        let write = rs.iter().flat_map(|r| r.head.write.iter().copied()).collect();
         Head::new(*g, sync, write)
     }
 
     /// Whether a Delete of an entry of `g` admitted by `by`, signed under head write key `key`,
-    /// is taken (spec/sync-store.md §6 Delete): one side has `key` at its head and takes the
-    /// entry, or no side takes it. Invariant (notes/forks-principle.md, The store): a side
-    /// deletes only what it takes, so a party removed on one side deletes nothing only the other
-    /// takes. With no fight reaching `g`, any head write key.
+    /// is taken (spec/sync-store.md §6 Delete): some reading takes the entry and has `key` at its
+    /// head, or none takes it. Invariant (notes/forks-principle.md, The store): a side deletes
+    /// only what it takes, so a party removed on one side deletes nothing only the other takes.
+    /// With one reading, any head write key: the store verified `key` is one.
     pub(crate) fn deletes(&self, g: &Tid, key: &osis_crypto::VerifyingKey, by: &Admits) -> bool {
-        let Some(hs) = self.heads.get(g) else { return true };
-        let takes = |h: &SideHead| match by {
-            Admits::Key(k) => h.keys.contains(k),
-            Admits::Commit(c) => h.gives.contains(c),
+        let Some(rs) = self.of(g) else { return true };
+        let takes = |r: &Reading| match by {
+            Admits::Key(k) => r.keys.contains(k),
+            Admits::Commit(c) => r.gives.contains(c),
             Admits::Record => true,
         };
-        hs.iter().any(|h| h.head.write.contains(key) && takes(h)) || !hs.iter().any(takes)
-    }
-
-    /// `g`'s epoch lineage on each side; none where no fight reaches `g`.
-    pub(crate) fn lineages(&self, g: &Tid) -> &[crate::sync::set::Lineage] {
-        self.lineages.get(g).map_or(&[], Vec::as_slice)
-    }
-
-    /// `holder`'s highest role on `g` on some side; none where no fight reaches `g`.
-    pub(crate) fn role(&self, g: &Tid, holder: &Tid) -> Option<osis_base::Role> {
-        self.roles.get(g)?.get(holder).copied()
+        rs.iter().any(|r| r.head.write.contains(key) && takes(r)) || !rs.iter().any(takes)
     }
 }
 
-/// One side's reading of the things kept unread: per thing its head and what it takes, every
-/// thing's effective role on it, and its epoch lineage.
-type Reading = BTreeMap<Tid, (SideHead, Arc<BTreeMap<Tid, osis_base::Role>>, crate::sync::set::Lineage)>;
+/// One fight: a disputed lowering R (its grant write and the holder it lowers) and the thing it
+/// is on.
+pub(crate) type Fight = (WriteId, Holder, Tid);
 
-fn reading(tx: &mut Tx<'_>, unread: &BTreeSet<Tid>) -> Result<Reading> {
-    let mut heads = BTreeMap::new();
-    for g in unread {
-        let roles = tx.core.time.at(|now| {
-            let (r, until) = tx.core.timelines().roles_now(g, crate::flows::ts_at(now));
-            (r, until.map(|u| u.0))
-        });
-        let lineage = tx.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).unwrap_or_default();
-        let head = SideHead { head: crate::per_unit::heads::head_of(tx, g)?, keys: crate::per_unit::heads::taken_keys(tx, g)?, gives: role_entries_giving(tx.core, g) };
-        heads.insert(*g, (head, roles, lineage));
+/// One side's walk: this node's timeline with the trust set of one assignment of trust to the
+/// fights listed (`State::side_walks`). Read only through the memo that made it, which read the
+/// whole timeline, so it holds exactly while that does.
+#[derive(Clone)]
+pub(crate) struct SideWalk {
+    /// The assignment: per fight listed, whether it is trusted.
+    trust: Vec<bool>,
+    tl: osis_perm::Timeline,
+    keyless: Arc<BTreeSet<(Tid, Tid)>>,
+}
+
+impl PartialEq for SideWalk {
+    fn eq(&self, o: &SideWalk) -> bool {
+        self.trust == o.trust && self.keyless == o.keyless
     }
-    Ok(heads)
 }
 
-/// The held commits with a delta on `g` whose entries are role entries (a role commit or one
-/// carrying a purge request, `Engine::role_commit`) and that give here. O(the held commits on
-/// `g`), read only under a fight reaching a thing kept unread.
-fn role_entries_giving(core: &Core, g: &Tid) -> BTreeSet<CommitId> {
-    let (lo, hi) = (Tid::from_bytes([0; osis_base::format::TID_LEN]), Tid::from_bytes([0xff; osis_base::format::TID_LEN]));
-    core.ix
-        .by_thing
-        .range((*g, lo)..=(*g, hi))
-        .flat_map(|(_, cs)| cs.iter().copied().collect::<Vec<_>>())
-        .filter(|c| core.ix.commits.get(c).is_some_and(|m| (m.header.kind.is_role() || m.view.purges) && m.gives()))
-        .collect()
+impl std::fmt::Debug for SideWalk {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "SideWalk({:?})", self.trust)
+    }
 }
 
-/// The sides tried over `n` fights: each an assignment of trust to every fight, those trusting
+impl crate::engine::held::Walk for SideWalk {
+    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Tid, osis_base::Role>>, Option<osis_base::Time>) {
+        self.tl.roles_on_now(thing, ts)
+    }
+    fn roles_on(&self, thing: &Tid, at: osis_perm::At, skip: &BTreeSet<(Tid, Tid)>) -> Arc<BTreeMap<Tid, osis_base::Role>> {
+        Arc::new(self.tl.roles_on_without(thing, at, skip))
+    }
+    fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>> {
+        self.keyless.clone()
+    }
+    fn grants_count(&self, core: &crate::engine::State, a: &Tid) -> bool {
+        crate::rotation::grants_count_in(core, self, a)
+    }
+}
+
+/// The trust assignments tried over `n` fights: each trusting some of them, those trusting
 /// fewest first, at most `SIDES_MAX`.
 fn assignments(n: usize) -> Vec<Vec<bool>> {
     let mut out = Vec::new();
@@ -408,11 +424,133 @@ fn subsets(n: usize, k: usize, from: usize, chosen: &mut Vec<usize>, out: &mut V
     }
 }
 
+impl crate::engine::State {
+    /// The fights held: each dispute listed (`disputes`: open, or with a side recorded). None
+    /// where no dispute was ever told (every one found is told at once, `after_update`).
+    pub(crate) fn fights(&self) -> Arc<Vec<Fight>> {
+        if self.sides.map.is_empty() {
+            return Arc::default();
+        }
+        self.fights.get(&(), || Arc::new(self.disputes(usize::MAX).0.into_iter().map(|d| (WriteId(d.commit, d.op), d.holder, d.target)).collect()))
+    }
+
+    /// The fights whose disputed thing's reach holds `a`: the sides `a` is judged by are the
+    /// assignments of trust to these alone, so fights on unrelated things add, never multiply
+    /// (notes/store-sides-design.md, `SIDES_MAX`).
+    pub(crate) fn fights_reaching(&self, a: &Tid) -> Arc<Vec<Fight>> {
+        let all = self.fights();
+        if all.is_empty() {
+            return all;
+        }
+        self.fights_of.get(a, || Arc::new(all.iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
+    }
+
+    /// A walk per side of `fights` (layer 1 of the view, `Readings`): per assignment of trust
+    /// (`assignments`), this node's timeline with its recorded sides and that assignment as its
+    /// trust set, skipping one whose trusted writes the walk does not all apply (they cannot stand
+    /// beside one another: a subset of them reads it). Cost: a timeline copy and walk per side,
+    /// once per change of the timeline, only under fights.
+    pub(crate) fn side_walks(&self, fights: &Arc<Vec<Fight>>) -> Arc<Vec<SideWalk>> {
+        self.side_walks.get(fights, || {
+            let base: osis_perm::Timeline = (**self.timelines()).clone();
+            let mut out = Vec::new();
+            let recorded: BTreeMap<(WriteId, Holder), bool> = self.sides.map.iter().map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
+            for a in assignments(fights.len()) {
+                // the trust set `choose_in` of this assignment feeds the walk
+                let mut sides = recorded.clone();
+                for ((w, h, _), t) in fights.iter().zip(&a) {
+                    sides.insert((*w, *h), *t);
+                }
+                let trust: BTreeSet<WriteId> = sides.iter().filter(|(_, t)| **t).map(|(k, _)| k.0).collect();
+                let mut tl = base.clone();
+                tl.set_trust(&trust);
+                if fights.iter().zip(&a).any(|((w, _, _), t)| *t && !tl.is_applied(w)) {
+                    continue;
+                }
+                let keyless = Arc::new(crate::rotation::members::keyless_in(&tl));
+                out.push(SideWalk { trust: a, tl, keyless });
+            }
+            Arc::new(out)
+        })
+    }
+
+    /// The best role a side of the fights reaching `a` gives this node there
+    /// (`rotation::role_here_in` on each side's walk); none where no fight reaches `a`.
+    pub(crate) fn side_role(&self, a: &Tid) -> Option<osis_base::Role> {
+        let fights = self.fights_reaching(a);
+        if fights.is_empty() {
+            return None;
+        }
+        self.side_roles.get(a, || self.side_walks(&fights).iter().filter_map(|w| crate::rotation::role_here_in(self, w, a)).max())
+    }
+}
+
+/// One side's trial reading of the things kept unread `unread`, per thing (layer 2).
+type Trial = BTreeMap<Tid, (Head, BTreeSet<[u8; 32]>, BTreeSet<CommitId>, crate::sync::set::Lineage)>;
+
+fn trial_reading(tx: &mut Tx<'_>, unread: &[Tid]) -> Result<Trial> {
+    let mut out = BTreeMap::new();
+    for g in unread {
+        let lineage = tx.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).unwrap_or_default();
+        let head = crate::per_unit::heads::head_of(tx, g)?;
+        let keys = crate::per_unit::heads::taken_keys(tx, g)?;
+        out.insert(*g, (head, keys, role_entries_giving(tx.core, g), lineage));
+    }
+    Ok(out)
+}
+
+/// The held commits with a delta on `g` whose entries are role entries (a role commit or one
+/// carrying a purge request, `Engine::role_commit`) and that give here. O(the held commits on
+/// `g`), read only under a fight reaching a thing kept unread.
+fn role_entries_giving(core: &Core, g: &Tid) -> BTreeSet<CommitId> {
+    let (lo, hi) = (Tid::from_bytes([0; osis_base::format::TID_LEN]), Tid::from_bytes([0xff; osis_base::format::TID_LEN]));
+    core.ix
+        .by_thing
+        .range((*g, lo)..=(*g, hi))
+        .flat_map(|(_, cs)| cs.iter().copied().collect::<Vec<_>>())
+        .filter(|c| core.ix.commits.get(c).is_some_and(|m| (m.header.kind.is_role() || m.view.purges) && m.gives()))
+        .collect()
+}
+
+/// The roles every thing holds on `g` on walk `w` now.
+fn roles_on(core: &crate::engine::State, w: &impl crate::engine::held::Walk, g: &Tid) -> Arc<BTreeMap<Tid, osis_base::Role>> {
+    core.time.at(|now| {
+        let (r, until) = w.roles_now(g, crate::flows::ts_at(now));
+        (r, until.map(|u| u.0))
+    })
+}
+
+thread_local! {
+    /// Debug builds: inside the view's own derivation (`Engine::readings`, `Engine::unit_head`),
+    /// where a single reading of a listed thing is what is being read.
+    static IN_VIEW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `f` as the view's own derivation, where reading one reading of a listed thing is allowed
+/// (`refuse_one_reading`).
+pub(crate) fn in_view<T>(f: impl FnOnce() -> T) -> T {
+    let was = IN_VIEW.with(|v| v.replace(true));
+    let out = f();
+    IN_VIEW.with(|v| v.set(was));
+    out
+}
+
+impl Core {
+    /// Debug builds: panics where `g` is listed in the view (`Readings`, as last derived and still
+    /// holding) and this is no derivation of the view: an accessor of this node's own reading of
+    /// a thing kept unread under a fight, which only the view may read (notes/store-sides-design.md,
+    /// One view).
+    pub(crate) fn refuse_one_reading(&self, g: &Tid) {
+        if cfg!(debug_assertions) && !IN_VIEW.with(std::cell::Cell::get) {
+            let listed = self.readings.held(&()).is_some_and(|(r, _)| r.lists(g));
+            assert!(!listed, "{g} is kept unread under a fight: judged by the view's readings, never by one (notes/store-sides-design.md, One view)");
+        }
+    }
+}
+
 impl crate::engine::Engine {
-    /// The fights held here judged by every side at the things this node keeps unread
-    /// (`StoreSides`), derived once per write of what the trials read (`Core::store_sides`).
     /// Whether a Delete of entry `by` of a unit of `g` kept unread here, signed under head write
-    /// key `key` (verified by the store), is taken (`StoreSides::deletes`): an entry taken on its
+    /// key `key` (verified by the store), is taken (`Readings::deletes`): an entry taken on its
     /// own signature is admitted by its commit, where it is a held role-entry commit.
     pub fn store_deletes(&mut self, g: &Tid, key: &osis_crypto::VerifyingKey, by: crate::sync::Admitted) -> Result<bool> {
         let by = match by {
@@ -422,65 +560,131 @@ impl crate::engine::Engine {
                 _ => Admits::Record,
             },
         };
-        Ok(self.store_sides()?.deletes(g, key, &by))
+        Ok(self.readings()?.deletes(g, key, &by))
     }
 
-    pub(crate) fn store_sides(&mut self) -> Result<Arc<StoreSides>> {
-        osis_base::memo::Memo::get_in(self, |e| &e.core.store_sides, &(), |e| e.store_sides_now().map(Arc::new))
+    /// `g`'s head here judged by its readings (`Readings::head`, spec/sync-store.md §3 Head).
+    /// Derived once per write of what it reads (`Core::unit_heads`), a destroyed thing's too.
+    pub fn unit_head(&mut self, g: &Tid) -> Result<Option<crate::sync::UnitHead>> {
+        osis_base::memo::Memo::get_in(self, |e| &e.core.unit_heads, g, |e| {
+            let Some(o) = in_view(|| e.read(|tx| crate::per_unit::heads::unit_head_now(tx, g)))? else { return Ok(None) };
+            let readings = e.readings()?;
+            Ok(Some(crate::sync::UnitHead { head: Arc::new(readings.head(g, (*o.head).clone())), established: o.established }))
+        })
     }
 
-    /// `store_sides` derived anew: the fights held (each dispute listed, open or with a side
-    /// recorded) whose thing's reach holds a thing kept unread, and over them every side this
-    /// node's trust set does not settle: one trial switch per assignment of trust, a side whose
-    /// trusted writes the walk does not all apply skipped (they cannot stand beside one another:
-    /// a subset of them reads it). Cost: a trial per side, only where a fight reaches a thing kept
-    /// unread.
-    fn store_sides_now(&mut self) -> Result<StoreSides> {
-        if self.core.sides.map.is_empty() {
-            return Ok(StoreSides::default());
+    /// The view (`Readings`), derived once per write of what its walks and trials read
+    /// (`Core::readings`).
+    pub(crate) fn readings(&mut self) -> Result<Arc<Readings>> {
+        osis_base::memo::Memo::get_in(self, |e| &e.core.readings, &(), |e| in_view(|| e.readings_now()).map(Arc::new))
+    }
+
+    /// `holder`'s role on `g` by `g`'s readings: the highest any gives it (spec/sync-opens.md §4
+    /// What a request is answered, §6 Served out).
+    pub(crate) fn view_role(&mut self, g: &Tid, holder: &Tid) -> Result<Option<osis_base::Role>> {
+        Ok(match self.readings()?.of(g) {
+            Some(rs) => rs.iter().filter_map(|r| r.roles.get(holder).copied()).max(),
+            None => self.core.role_now(holder, g),
+        })
+    }
+
+    /// `g`'s epoch lineage in each of its readings (spec/sync-opens.md §6: an outdated open is
+    /// served its epoch's superseding entries in every reading).
+    pub(crate) fn view_lineages(&mut self, g: &Tid) -> Result<Vec<crate::sync::set::Lineage>> {
+        Ok(match self.readings()?.of(g) {
+            Some(rs) => rs.iter().map(|r| r.lineage.clone()).collect(),
+            None => self.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).into_iter().collect(),
+        })
+    }
+
+    /// Whether held commit `c` gives anything held (`Meta::gives`; spec/validity.md §4 What
+    /// gives), by the readings of the things it has role entries on: where one is listed, on some
+    /// reading of it.
+    pub fn gives(&mut self, c: &CommitId) -> Result<bool> {
+        let Some(m) = self.core.ix.commits.get(c) else { return Ok(false) };
+        let things: Vec<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
+        let readings = self.readings()?;
+        let listed: Vec<&[Reading]> = things.iter().filter_map(|t| readings.of(t)).collect();
+        if listed.is_empty() {
+            return Ok(self.core.ix.commits.get(c).is_some_and(|m| m.gives()));
         }
-        let (ds, _) = self.disputes(usize::MAX);
-        let (mut fights, mut unread) = (Vec::new(), BTreeSet::new());
-        for d in ds {
-            let kept: Vec<Tid> = self.core.ix.held.reach(&std::iter::once(d.target).collect()).into_iter().filter(|g| self.core.holds_sync_alone(g)).collect();
-            if !kept.is_empty() {
-                fights.push((WriteId(d.commit, d.op), d.holder));
-                unread.extend(kept);
+        Ok(listed.iter().any(|rs| rs.iter().any(|r| r.gives.contains(c))))
+    }
+
+    /// `readings` derived anew: per thing kept unread that fights reach, grouped by the fights
+    /// reaching it (`State::fights_reaching`), a trial per side of them that the side's walk does
+    /// not skip (`State::side_walks`); per thing, the readings of the sides whose walk gives this
+    /// node's things sync there (`rotation::role_here_in`), distinct, else its own reading alone.
+    /// Cost: a trial per side per group, only where a fight reaches a thing kept unread.
+    fn readings_now(&mut self) -> Result<Readings> {
+        if self.core.fights().is_empty() {
+            return Ok(Readings::default());
+        }
+        let mut groups: BTreeMap<Arc<Vec<Fight>>, Vec<Tid>> = BTreeMap::new();
+        let held: Vec<Tid> = self.core.ix.secrets.keys().copied().filter(|g| self.core.holds_sync_alone(g)).collect();
+        for g in held {
+            let fights = self.core.fights_reaching(&g);
+            if !fights.is_empty() {
+                groups.entry(fights).or_default().push(g);
             }
         }
-        if fights.is_empty() {
-            return Ok(StoreSides::default());
-        }
-        let mut readings = vec![self.read(|tx| reading(tx, &unread))?];
-        for a in assignments(fights.len()) {
-            let sides: Vec<(WriteId, Holder, bool)> = fights.iter().zip(a).map(|((w, h), t)| (*w, *h, t)).collect();
-            let r = self.trial_sides(&sides, |tx| {
-                if sides.iter().any(|(w, _, t)| *t && !tx.core.timelines().is_applied(w)) {
-                    return Ok(None);
+        let mut out = Readings::default();
+        for (fights, unread) in groups {
+            let own = self.read(|tx| trial_reading(tx, &unread))?;
+            let walks = self.core.side_walks(&fights);
+            let mut per: BTreeMap<Tid, Vec<Reading>> = BTreeMap::new();
+            for w in walks.iter() {
+                let served: Vec<Tid> = unread.iter().filter(|g| crate::rotation::role_here_in(&self.core, w, g) >= Some(osis_base::Role::Sync)).copied().collect();
+                if served.is_empty() {
+                    continue;
                 }
-                reading(tx, &unread).map(Some)
-            })??;
-            readings.extend(r);
-        }
-        let mut out = StoreSides::default();
-        for heads in readings {
-            for (g, (h, roles, lineage)) in heads {
-                let ls = out.lineages.entry(g).or_default();
-                if !ls.contains(&lineage) {
-                    ls.push(lineage);
+                let trial: Vec<(WriteId, Holder, bool)> = fights.iter().zip(&w.trust).map(|((op, h, _), t)| (*op, *h, *t)).collect();
+                let r = self.trial_sides(&trial, |tx| trial_reading(tx, &served))??;
+                for (g, (head, keys, gives, lineage)) in r {
+                    let roles = roles_on(&self.core, w, &g);
+                    let x = Reading { head, keys, gives, lineage, roles };
+                    let rs = per.entry(g).or_default();
+                    if !rs.contains(&x) {
+                        rs.push(x);
+                    }
                 }
-                let at = out.heads.entry(g).or_default();
-                if !at.contains(&h) {
-                    at.push(h);
-                }
-                let all = out.roles.entry(g).or_default();
-                for (t, r) in roles.iter() {
-                    let x = all.entry(*t).or_insert(*r);
-                    *x = (*x).max(*r);
-                }
+            }
+            for g in &unread {
+                let rs = per.remove(g).unwrap_or_default();
+                let rs = match rs.is_empty() {
+                    false => rs,
+                    true => {
+                        let (head, keys, gives, lineage) = own.get(g).cloned().ok_or(Error::Misuse("own reading"))?;
+                        vec![Reading { head, keys, gives, lineage, roles: roles_on(&self.core, self.core.timelines(), g) }]
+                    }
+                };
+                out.things.insert(*g, rs);
             }
         }
         Ok(out)
+    }
+}
+
+impl crate::engine::State {
+    /// `Engine::disputes`.
+    pub(crate) fn disputes(&self, max: usize) -> (Vec<DisputeInfo>, usize) {
+        let mut out: BTreeMap<(WriteId, Holder), DisputeInfo> = BTreeMap::new();
+        let mut tl: osis_perm::Timeline = (**self.timelines()).clone();
+        let open = tl.disputes();
+        let left = open.len().saturating_sub(max);
+        for op in open.into_iter().take(max) {
+            let Some((author, holder, target)) = tl.grant_op(&op) else { continue };
+            out.insert((op, holder), DisputeInfo { commit: op.0, op: op.1, holder, target, author, side: self.sides.get(op, holder) });
+        }
+        for ((op, holder), side) in self.sides.map.iter() {
+            if out.contains_key(&(*op, *holder)) {
+                continue;
+            }
+            if let Some((author, h, target)) = tl.grant_op(op).filter(|x| x.1 == *holder) {
+                out.insert((*op, *holder), DisputeInfo { commit: op.0, op: op.1, holder: h, target, author, side: *side });
+            }
+        }
+        (out.into_values().collect(), left)
     }
 }
 
@@ -502,23 +706,7 @@ impl crate::engine::Engine {
     /// side taken here; at most `max` open ones are listed: (disputes, those left out). Reads a
     /// copy of the timeline (each candidate's trust is switched on and back).
     pub fn disputes(&self, max: usize) -> (Vec<DisputeInfo>, usize) {
-        let mut out: BTreeMap<(WriteId, Holder), DisputeInfo> = BTreeMap::new();
-        let mut tl: osis_perm::Timeline = (**self.core.timelines()).clone();
-        let open = tl.disputes();
-        let left = open.len().saturating_sub(max);
-        for op in open.into_iter().take(max) {
-            let Some((author, holder, target)) = tl.grant_op(&op) else { continue };
-            out.insert((op, holder), DisputeInfo { commit: op.0, op: op.1, holder, target, author, side: self.core.sides.get(op, holder) });
-        }
-        for ((op, holder), side) in self.core.sides.map.iter() {
-            if out.contains_key(&(*op, *holder)) {
-                continue;
-            }
-            if let Some((author, h, target)) = tl.grant_op(op).filter(|x| x.1 == *holder) {
-                out.insert((*op, *holder), DisputeInfo { commit: op.0, op: op.1, holder: h, target, author, side: *side });
-            }
-        }
-        (out.into_values().collect(), left)
+        self.core.disputes(max)
     }
 
     /// Takes a side in the dispute over grant write `op` of `commit` lowering `holder`: trust
@@ -651,21 +839,21 @@ mod tests {
     // side.
     #[test]
     fn a_side_deletes_what_it_takes() {
-        use super::{Admits, SideHead, StoreSides};
+        use super::{Admits, Reading, Readings};
         use osis_crypto::{RoleKey, role_key};
         let key = |n: u8| role_key(RoleKey::Write, &osis_crypto::Secret32::random(&mut osis_crypto::SeededRng::from_u64(u64::from(n)))).verifying_key();
         let g = Tid::from_bytes([7; osis_base::format::TID_LEN]);
         let (ka, kb) = (key(1), key(2));
         let (ca, cb, none) = (osis_base::CommitId([1; 32]), osis_base::CommitId([2; 32]), osis_base::CommitId([3; 32]));
-        let side = |k: osis_crypto::VerifyingKey, c: osis_base::CommitId| SideHead { head: osis_blob::Head::new(g, Vec::new(), vec![k]), keys: [k.to_bytes()].into(), gives: [c].into() };
-        let mut sides = StoreSides::default();
-        sides.heads.insert(g, vec![side(ka, ca), side(kb, cb)]);
+        let side = |k: osis_crypto::VerifyingKey, c: osis_base::CommitId| Reading { head: osis_blob::Head::new(g, Vec::new(), vec![k]), keys: [k.to_bytes()].into(), gives: [c].into(), lineage: Default::default(), roles: Default::default() };
+        let mut sides = Readings::default();
+        sides.things.insert(g, vec![side(ka, ca), side(kb, cb)]);
         assert!(sides.deletes(&g, &ka, &Admits::Key(ka.to_bytes())) && sides.deletes(&g, &ka, &Admits::Commit(ca)), "what a takes");
         assert!(!sides.deletes(&g, &ka, &Admits::Key(kb.to_bytes())), "a key only b takes");
         assert!(!sides.deletes(&g, &ka, &Admits::Commit(cb)), "a role commit giving only on b");
         assert!(sides.deletes(&g, &ka, &Admits::Commit(none)) && sides.deletes(&g, &kb, &Admits::Key([9; 32])), "what no side takes");
         assert!(sides.deletes(&g, &kb, &Admits::Record), "a record blob");
-        assert!(StoreSides::default().deletes(&g, &ka, &Admits::Key(kb.to_bytes())), "no fight: any head key");
+        assert!(Readings::default().deletes(&g, &ka, &Admits::Key(kb.to_bytes())), "no fight: any head key");
     }
 
     /// Admins H (peer 1) and X (peer 2) of g (peer 0's); X removes H, every peer holding it.
@@ -737,7 +925,7 @@ mod tests {
         lp.sync_all().unwrap();
         let [a, b] = cs[..] else { panic!("two grants: {cs:?}") };
         let e = &mut lp.peers[0].engine;
-        assert!(!e.gives(&a) && !e.gives(&b), "neither applies at peer 0");
+        assert!(!e.gives(&a).unwrap() && !e.gives(&b).unwrap(), "neither applies at peer 0");
         let w = osis_perm::WriteId(a, 0);
         e.run(|tx| {
             for (y, x) in [(a, b), (b, a)] {
@@ -749,14 +937,14 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert!(e.gives(&a) && e.gives(&b), "a told, b read through by a");
+        assert!(e.gives(&a).unwrap() && e.gives(&b).unwrap(), "a told, b read through by a");
         e.run(|tx| {
             tx.core.sides.map.remove(&(w, osis_base::Holder::Thing(tids[1])));
             tx.core.judge_gives([a]);
             Ok(())
         })
         .unwrap();
-        assert!(!e.gives(&a) && !e.gives(&b), "nothing outside the pair gives");
+        assert!(!e.gives(&a).unwrap() && !e.gives(&b).unwrap(), "nothing outside the pair gives");
         e.run(|tx| {
             for (y, x) in [(a, b), (b, a)] {
                 tx.core.ix.reads_from.remove(&y, &x);
@@ -810,7 +998,7 @@ mod tests {
         let pk = lp.peers[1].engine.package(&junk).unwrap().unwrap();
         lp.deliver(0, &pk).unwrap();
         let e = &mut lp.peers[0].engine;
-        assert!(e.core.ix.commits.contains_key(&junk) && !e.gives(&junk), "the junk is held and applies in no pass");
+        assert!(e.core.ix.commits.contains_key(&junk) && !e.gives(&junk).unwrap(), "the junk is held and applies in no pass");
         assert!(e.disputes(64).0.iter().any(|d| d.author == tids[2] && d.side.is_some_and(|s| s.trust)), "R is recorded");
         let defeated: std::collections::BTreeSet<osis_base::CommitId> = e.core.ix.defeated.iter().copied().collect();
         assert_eq!(defeated, l.iter().copied().collect(), "L alone is defeated");

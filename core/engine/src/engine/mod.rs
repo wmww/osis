@@ -1272,8 +1272,8 @@ pub struct Core {
     pub(crate) walks: crate::apply::walks::Walks,
     /// `Engine::unit_head` per thing (`memo`).
     pub(crate) unit_heads: memo::Memo<Tid, Option<crate::sync::UnitHead>>,
-    /// `Engine::store_sides` (`memo`).
-    pub(crate) store_sides: memo::Memo<(), Arc<crate::sides::StoreSides>>,
+    /// The view of every thing's readings (`Engine::readings`, `memo`).
+    pub(crate) readings: memo::Memo<(), Arc<crate::sides::Readings>>,
     /// The sync set per unit (`sync::rows`), followed per thing.
     pub(crate) sync_rows: crate::sync::rows::SyncRows,
     /// `Engine::pass_wanted` per unit asked (`memo::Cutoff`), refreshed by `follow`.
@@ -1931,7 +1931,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, grants_count_of: _, followed_links },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, grants_count_of: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2010,7 +2010,7 @@ impl Core {
             opens_on: _,
             held_fates: _,
             unit_heads: _,
-            store_sides: _,
+            readings: _,
             sync_rows: _,
             pass_wanted: _,
             read_things: _,
@@ -2230,6 +2230,10 @@ impl Core {
             st: State {
                 followed_links: Default::default(),
                 grants_count_of: memo::Memo::new("grants count"),
+                fights: memo::Memo::new("fights"),
+                fights_of: memo::Memo::new("fights of"),
+                side_walks: memo::Memo::new("side walks"),
+                side_roles: memo::Memo::new("side roles"),
                 link_keys: Default::default(),
                 epochs_of: memo::Memo::new("epochs"),
                 setting_timelines: memo::Memo::new("setting timeline"),
@@ -2416,7 +2420,7 @@ impl Core {
             memory_tx: false,
             walks: Default::default(),
             unit_heads: memo::Memo::new("unit heads"),
-            store_sides: memo::Memo::new("store sides"),
+            readings: memo::Memo::new("readings"),
             sync_rows: Default::default(),
             pass_wanted: memo::Cutoff::new("sync: pass wanted"),
             read_things: memo::Cutoff::new("sync: read things"),

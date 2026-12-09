@@ -3,7 +3,7 @@
 //! the API layer that names sides (tools/policy.py, the coherence rule).
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, value_ak, world_of};
+use crate::harness::history::{Gives, Holder, value_ak, world_of};
 use crate::harness::{World, grant};
 use osis_base::{Role, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
@@ -83,27 +83,38 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
     })
 }
 
-// notes/forks-principle.md (The store), spec/sync-store.md §3 Head, §6 Delete: admins a (node 0)
-// and b (node 1) of T remove each other apart; node 3, another node of a's account, holds a's
-// removal first, and node 4, of b's, b's (held first). Then each side's members reach one another
-// only through store node 2, which keeps T's unit unread and comes to hold both removals in an
-// order drawn per seed (both at once, or either side first). Each side writes and rotates at
-// random, before and after the store joins. Each reader holds every write of its side made after
-// the fight (served through the store: opened there by its own side's head, its stamps taken
-// under it) and none of the other side's (no key crosses); then b, removed on a's side, signs a
-// Delete of every entry the store holds with its own head write key: every entry of a's side's
-// writes after the fight stays. Fails with the store judging by its own reading alone (a side's
-// stamps refused, its reader not served), with a Delete taken under any head write key (b
-// deletes a's side's writes), with an open of the head by one head sync key alone (a side's
-// members served outdated), or with a reader behind its side's head left behind: its outdated
-// open served only the store's own superseding entries (seed 12), served out by the store's own
-// roles, or the peer's proofs judged without their copies (seeds 24, 27).
+// notes/forks-principle.md (The store), notes/store-sides-design.md (One view; At a store),
+// spec/sync-store.md §3 Head, §6 Delete: admins a (node 0) and b (node 1) of T remove each other
+// apart; node 3, another node of a's account, holds a's removal first, and node 4, of b's, b's
+// (held first). Then each side's members reach one another only through store node 2, which
+// keeps T's unit unread and comes to hold both removals in an order drawn per seed (both at once,
+// or either side first). Drawn per seed too: once the store holds the fight, one side removes the
+// store's holder (none, the side the store holds first, or the other), and one side's reader
+// is cut from the store while its side rotates three times. Each side writes and rotates at
+// random, before and after the store joins. Each reader of a side keeping the store's holder
+// holds every write of its side made after the fight (served through the store: opened there by
+// its own side's head, its stamps taken under it, caught up from three rotations behind) and none
+// of the other side's (no key crosses); then b, removed on a's side, signs a Delete of every entry
+// the store holds with its own head write key: every entry of a's side's writes after the fight
+// stays. Fails with the store judging by its own reading alone (a side's stamps refused, its
+// reader not served), with a Delete taken under any head write key (b deletes a's side's writes),
+// with an open of the head by one head sync key alone (a side's members served outdated), with a
+// reader behind its side's head left behind: its outdated open served only the store's own
+// superseding entries (seed 12), served out by the store's own roles, or the peer's proofs judged
+// without their copies (seeds 24, 27); or with the store dropping its sync secrets once its own
+// side removes its holder though the other keeps it (seeds 2, 3).
 // Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default 0..4; 0..40 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
 fn a_store_serves_every_side_of_a_fight_plain() {
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_SYNC_START", "OSIS_SYNC_SEEDS", osis_base::testenv::large(0..40));
     seeds.run("a_store_serves_every_side_of_a_fight_plain", |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), fork_store);
+}
+
+/// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and removes it.
+fn rotate_once(w: &mut World, i: usize) {
+    let k = w.history.things.len();
+    let _ = crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Run, Remove(i, 0, Holder::Thing(k)), Run], String::new());
 }
 
 /// One history of `a_store_serves_every_side_of_a_fight_plain`, drawn by `seed`.
@@ -132,47 +143,78 @@ fn fork_store(seed: u64) {
     w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
     w.run();
+    let first = draw(3);
+    // the store's own side: the removal it holds first (both at once: the walk's, taken as a's)
+    let own = if first == 2 { 0 } else { first as usize };
+    let cut = match draw(3) {
+        0 => None,
+        1 => Some(own),
+        _ => Some(1 - own),
+    };
     let mut made: [Vec<osis_base::CommitId>; 2] = [Vec::new(), Vec::new()];
-    let mut act = |w: &mut World, draw: &mut dyn FnMut(u64) -> u64| {
+    let act = |w: &mut World, made: &mut [Vec<osis_base::CommitId>; 2], draw: &mut dyn FnMut(u64) -> u64| {
         for _ in 0..1 + draw(3) {
             let side = draw(2) as usize;
             if draw(4) == 0 {
-                let _ = crate::harness::play(w, &[Rotate(side, 0)], String::new());
+                rotate_once(w, side);
             } else {
                 let n = made[side].len();
                 made[side].push(write_own(w, side, t, n));
             }
         }
     };
-    act(&mut w, &mut draw);
+    act(&mut w, &mut made, &mut draw);
     w.run();
     // each side's members only through the store, which joins in the order drawn
     for (x, y) in [(0, 3), (1, 4)] {
         w.partition(x, y);
     }
-    let first = draw(3);
     for (side, members) in [(0, [0, 3]), (1, [1, 4])] {
-        if first == 2 || first == side {
+        if first == 2 || first == side as u64 {
             members.iter().for_each(|m| w.rejoin(*m, 2));
         }
     }
     w.run();
-    act(&mut w, &mut draw);
+    act(&mut w, &mut made, &mut draw);
+    // the store holds the fight: one side removes the store's holder
+    if let Some(c) = cut {
+        for m in [0, 1, 3, 4] {
+            w.rejoin(m, 2);
+        }
+        w.run();
+        let holder = w.node(2).account.unwrap();
+        w.write(c, |e| e.lower(&t, &Lowering { holder, new: None, retain: None })).unwrap();
+        w.run();
+    }
+    // a side's reader three rotations behind its head
+    let behind = draw(2) as usize;
+    w.partition(3 + behind, 2);
+    w.rejoin(behind, 2);
+    for _ in 0..3 {
+        rotate_once(&mut w, behind);
+    }
+    let n = made[behind].len();
+    made[behind].push(write_own(&mut w, behind, t, n));
+    w.run();
     for m in [0, 1, 3, 4] {
         w.rejoin(m, 2);
     }
     // past every dial's backoff from the partitions
     let _ = crate::harness::play(&mut w, &[Advance(3_600_000), Run], String::new());
-    act(&mut w, &mut draw);
+    act(&mut w, &mut made, &mut draw);
     w.run();
     for (side, reader, other) in [(0, 3, 4), (1, 4, 3)] {
         for c in &made[side] {
-            assert!(w.engine(reader).holds_commit(c) && !w.engine(reader).pends(c), "seed {seed}: node {reader} holds its side's write {c:?}");
+            assert!(cut == Some(side) || w.engine(reader).holds_commit(c) && !w.engine(reader).pends(c), "seed {seed}: node {reader} holds its side's write {c:?} (cut {cut:?}, behind {behind}, first {first})");
             assert!(!w.engine(other).holds_commit(c), "seed {seed}: node {other} holds none of the other side's writes");
         }
     }
     let head = w.store(2).head(&s).unwrap().expect("node 2 keeps S");
-    let key = w.engine(1).head_keys(&t, &head).unwrap().write.expect("b holds a head write key");
+    // b's side not served there where it removed the store's holder
+    let Some(key) = w.engine(1).head_keys(&t, &head).unwrap().write else {
+        assert_eq!(cut, Some(1), "seed {seed}: b holds a head write key");
+        return;
+    };
     let entries = w.store(2).entries(&s).unwrap();
     let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&key, &s.name(), e.blob, None)).collect();
     let mut st = w.store(2).clone();

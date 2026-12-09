@@ -126,7 +126,7 @@ impl Engine {
 
     /// The claim blocks of an encryption of blob key `blob_key` and salt `salt` (spec/sync-store.md
     /// §3 Claim block): per thing of `boxing`, per current sync epoch of it whose secret this node
-    /// holds, each holder's one claim, the blob key and the key of the section holding the
+    /// holds for its role, each holder's one claim, the blob key and the key of the section holding the
     /// commit's role parts on the thing, sealed to the KEM key of the keyset its newest read box is
     /// to, else its box at sync at that epoch's (one with no KEM key here left out), signed
     /// by that epoch's sync key; a block of dummies alone where this node holds no step secret of
@@ -137,7 +137,8 @@ impl Engine {
         for b in boxing {
             let Some(epochs) = self.core.epochs(&b.thing) else { continue };
             for e in epochs.sync.current() {
-                let Some(secret) = epochs.sync.reading_secret(&e) else { continue };
+                // signed only with a secret held for its role (spec/keys.md §9 Reading-only secrets)
+                let Some(secret) = epochs.sync.secret(&e) else { continue };
                 let sync_key = role_key(RoleKey::Sync, secret.secret());
                 let mut claims = Vec::new();
                 if let Some(ss) = self.core.step_secret(&b.thing, &e)

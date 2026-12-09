@@ -1757,7 +1757,7 @@ fn destroying_a_holder_ends_access_through_it() {
     let core = &lp.peers[0].engine.core;
     assert!(!core.key_holders(&x).iter().any(|h| h.0 == t || h.0 == g), "nobody in T's place: {:?}", core.key_holders(&x));
     for n in [n1, n3] {
-        assert_eq!(super::members::role_for_keys(core, &n, &x), None, "no role for keys through T");
+        assert_eq!(super::members::role_for_keys(core, core.timelines(), &n, &x), None, "no role for keys through T");
         assert_eq!(core.timelines().role(&n, &x, osis_perm::At::now(crate::flows::now_ts(core))), None, "no role through T");
     }
     assert!(!core.current_holders(&x).iter().any(|h| h.0 == t), "T on X's roster no more");
@@ -2108,7 +2108,7 @@ fn a_void_cause_gives_while_a_keyset_records_it() {
     assert!(!lp.peers[0].engine.departures(&m).unwrap().iter().any(|x| x.holder == d), "the removal applies nowhere");
     for i in [0, 3] {
         for c in &rm {
-            assert!(lp.peers[i].engine.gives(c), "peer {i}: the cause gives");
+            assert!(lp.peers[i].engine.gives(c).unwrap(), "peer {i}: the cause gives");
         }
         assert!(lp.peers[i].engine.epochs(&g).unwrap().read.is_established(&e), "peer {i}: g0's epoch taken in");
         lp.peers[i].engine.check_index();
@@ -2136,7 +2136,7 @@ fn a_void_cause_gives_while_a_grants_record_names_it() {
     assert_eq!(sealed_at(&mut lp, 0, h, m), None, "the grant leaves M out");
     lp.sync_all().unwrap();
     for c in &rm {
-        assert!(lp.peers[0].engine.gives(c), "the cause gives");
+        assert!(lp.peers[0].engine.gives(c).unwrap(), "the cause gives");
     }
     lp.peers[0].engine.reseal_after_pass(&h).unwrap();
     assert_eq!(sealed_at(&mut lp, 0, h, m), Some(k0), "g0 re-seals M at k0");
@@ -2168,7 +2168,7 @@ fn a_void_lowering_gives_while_a_keyset_carries_it() {
     send_skipping(&mut lp, 2, 4, &BTreeSet::new());
     assert!(lp.peers[4].engine.core.keyset(&m, Role::Read, &kd).is_some(), "held at N");
     for c in &low {
-        assert!(lp.peers[4].engine.gives(c), "the lowering gives at N");
+        assert!(lp.peers[4].engine.gives(c).unwrap(), "the lowering gives at N");
     }
 }
 

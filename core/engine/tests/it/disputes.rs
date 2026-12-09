@@ -220,10 +220,10 @@ fn of_the_other_side_only_the_contested_write_gives_and_switching_applies_the_re
     send_carried(&mut f.lp, 1, 3, &w);
     send_carried(&mut f.lp, 1, 3, &g);
     let d = the_dispute(&f, 3);
-    assert!(f.lp.peers[3].engine.gives(&d.commit), "the contested write gives on the walk's side");
-    assert!(g.iter().all(|c| !f.lp.peers[3].engine.gives(c)), "b's later grant gives nothing there");
+    assert!(f.lp.peers[3].engine.gives(&d.commit).unwrap(), "the contested write gives on the walk's side");
+    assert!(g.iter().all(|c| !f.lp.peers[3].engine.gives(c).unwrap()), "b's later grant gives nothing there");
     let removal: Vec<CommitId> = r.iter().copied().filter(|c| f.lp.peers[2].engine.header(c).is_some_and(|h| h.kind.is_role())).collect();
-    assert!(removal.iter().all(|c| !f.lp.peers[2].engine.gives(c)), "a's removal, a seed of the trusted one, gives nothing at peer 2");
+    assert!(removal.iter().all(|c| !f.lp.peers[2].engine.gives(c).unwrap()), "a's removal, a seed of the trusted one, gives nothing at peer 2");
     assert!(g.iter().all(|c| f.lp.peers[3].engine.header(c).is_some()), "held whole all the same");
     let role = |f: &Fight| f.lp.peers[3].engine.roster(&f.t).get(&k).map(|e| e.role);
     assert_eq!(role(&f), Some(Role::Read), "its read alone");
@@ -317,7 +317,7 @@ fn a_creation_a_giving_removal_waits_for_gives() {
     send_carried(&mut f.lp, 4, 3, &sr);
     let e = &mut f.lp.peers[3].engine;
     assert!(!e.roster(&f.t).contains_key(&k), "k's self-removal applies");
-    assert!(g.iter().all(|c| e.gives(c)), "g gives by the removal read through it");
+    assert!(g.iter().all(|c| e.gives(c).unwrap()), "g gives by the removal read through it");
 }
 
 // spec/validity.md §4 What gives: what some pass of the walk applies gives. On P, a
@@ -347,7 +347,7 @@ fn a_dropped_lowering_whose_drops_stand_gives() {
     let x = made[1].1[0];
     let e = &mut lp.peers[2].engine;
     assert!(e.roster(&p).contains_key(&z) && !e.roster(&p).contains_key(&b));
-    assert!(e.gives(&x), "the dropped lowering whose drop stands gives");
+    assert!(e.gives(&x).unwrap(), "the dropped lowering whose drop stands gives");
 }
 
 // spec/validity.md §5.1 Trust set: admins a,
@@ -454,7 +454,7 @@ fn orders_history(seed: u64) -> usize {
     for (name, on) in [("P", p), ("t", t)] {
         assert_eq!(lp.peers[3].engine.roster(&on), lp.peers[4].engine.roster(&on), "seed {seed}: readers 3 and 4 read {name}'s roster unlike");
     }
-    made_ids.iter().filter(|c| lp.peers[4].engine.header(c).is_some_and(|h| h.kind.is_role()) && !lp.peers[4].engine.gives(c)).count()
+    made_ids.iter().filter(|c| lp.peers[4].engine.header(c).is_some_and(|h| h.kind.is_role()) && !lp.peers[4].engine.gives(c).unwrap()).count()
 }
 
 // notes/disputes.md, Detection and sides (first received): a removal waiting for an entry's creation

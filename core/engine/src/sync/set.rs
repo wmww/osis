@@ -429,11 +429,13 @@ impl Engine {
         c.head = Some(o.head.clone());
         c.keys = self.head_keys(t, &o.head)?;
         if let Some(e) = self.core.epochs(t) {
-            // each held sync secret's key and proof derived once (a curve multiplication)
+            // each held sync secret's key and proof derived once (a curve multiplication); its
+            // deposit key only where held for its role: one for reading only writes nothing
+            // (spec/keys.md §9 Reading-only secrets)
             for (epoch, x) in e.role(Role::Sync).held_newest_first() {
                 let seed = osis_crypto::role_key_seed(osis_crypto::RoleKey::Sync, x);
                 let sync = SigningSecret::from_seed(&seed);
-                c.held.push(super::HeldSync { epoch, sync_pk: sync.verifying_key().to_bytes(), proof: osis_crypto::kdf::sync_proof(&seed), deposit: osis_crypto::role_key(osis_crypto::RoleKey::Deposit, x), sync });
+                c.held.push(super::HeldSync { epoch, sync_pk: sync.verifying_key().to_bytes(), proof: osis_crypto::kdf::sync_proof(&seed), deposit: e.sync.secret(&epoch).map(|_| osis_crypto::role_key(osis_crypto::RoleKey::Deposit, x)), sync });
             }
             let read = e.role(Role::Read);
             let current = read.current();
@@ -491,16 +493,13 @@ impl Engine {
     /// What decides the superseding entries of epoch `e` of `role` of `s`'s thing (spec/sync-opens.md
     /// §6), judged from what is held now: the held rotation commits whose established epoch of
     /// `role` supersedes `e`, and the sync epochs they supersede, directly or through earlier
-    /// rotations (the certificate epochs whose blobs are superseding entries of `e`); kept unread
-    /// under a fight, on any side of it (`Engine::store_sides`, spec/sync-store.md §3 By every
-    /// side). None where no rotation supersedes `e`. O(the thing's epochs, per side).
+    /// rotations (the certificate epochs whose blobs are superseding entries of `e`), in any of
+    /// the thing's readings (`Engine::view_lineages`). None where no rotation supersedes `e`.
+    /// O(the thing's epochs, per reading).
     fn superseding(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Option<(Tid, Superseding)>> {
         let Some(t) = self.unit_thing(s)? else { return Ok(None) };
         let mut out = Superseding::default();
-        if let Some(ep) = self.core.epochs(&t) {
-            Lineage::of(&ep).superseding(role, e, &mut out);
-        }
-        for l in self.store_sides()?.lineages(&t) {
+        for l in self.view_lineages(&t)? {
             l.superseding(role, e, &mut out);
         }
         Ok((!out.rotations.is_empty()).then_some((t, out)))
@@ -549,43 +548,27 @@ impl Engine {
     }
 
     /// What every superseding mark of `s`'s thing reads (`superseding_mark` at each epoch of read and
-    /// sync), as a digest: an open's superseding mark moves only where this does. Every epoch, not
-    /// only established ones: the sync epochs a rotation supersedes are read whether or not
-    /// established; and each commit whose certificate epoch is a superseded sync epoch. O(the
-    /// thing's epochs and its certified commits).
+    /// sync), as a digest: an open's superseding mark moves only where this does. Every epoch of
+    /// each reading (`view_lineages`), not only established ones: the sync epochs a rotation
+    /// supersedes are read whether or not established; and each commit whose certificate epoch is
+    /// a superseded sync epoch. O(the thing's epochs per reading and its certified commits).
     pub fn superseding_marks(&mut self, s: &Unit) -> Result<[u8; 32]> {
         let mut h = osis_base::hash::Hasher::new();
-        if let Some(t) = self.unit_thing(s)?
-            && let Some(ep) = self.core.epochs(&t)
-        {
-            let superseded: BTreeSet<Epoch> = ep.role(Role::Sync).epochs().flat_map(|(_, i)| i.superseded_epochs()).collect();
-            for (c, y) in self.cert_epochs(&t)?.commits.iter().filter(|(_, y)| superseded.contains(y)) {
-                h.update(b"e").update(&c.0).update(&y.n().to_le_bytes()).update(y.nonce());
-            }
+        let Some(t) = self.unit_thing(s)? else { return Ok(h.finalize()) };
+        let lineages = self.view_lineages(&t)?;
+        let superseded: BTreeSet<Epoch> = lineages.iter().flat_map(|l| l.sync.values()).flat_map(|i| i.superseded.iter().copied()).collect();
+        for (c, y) in self.cert_epochs(&t)?.commits.iter().filter(|(_, y)| superseded.contains(y)) {
+            h.update(b"e").update(&c.0).update(&y.n().to_le_bytes()).update(y.nonce());
+        }
+        for l in &lineages {
             for role in [Role::Read, Role::Sync] {
-                for (e, i) in ep.role(role).epochs() {
-                    h.update(&[role as u8, u8::from(i.established.is_some())]).update(&e.n().to_le_bytes()).update(e.nonce());
-                    for c in i.rotations.keys() {
+                for (e, i) in l.role(role) {
+                    h.update(&[role as u8, u8::from(i.established)]).update(&e.n().to_le_bytes()).update(e.nonce());
+                    for c in &i.rotations {
                         h.update(b"r").update(&c.0);
                     }
-                    for y in i.superseded_epochs() {
+                    for y in &i.superseded {
                         h.update(b"s").update(&y.n().to_le_bytes()).update(y.nonce());
-                    }
-                }
-            }
-        }
-        // kept unread under a fight: every side's epochs (`superseding`)
-        if let Some(t) = self.unit_thing(s)? {
-            for l in self.store_sides()?.lineages(&t) {
-                for role in [Role::Read, Role::Sync] {
-                    for (e, i) in l.role(role) {
-                        h.update(&[role as u8, u8::from(i.established)]).update(&e.n().to_le_bytes()).update(e.nonce());
-                        for c in &i.rotations {
-                            h.update(b"r").update(&c.0);
-                        }
-                        for y in &i.superseded {
-                            h.update(b"s").update(&y.n().to_le_bytes()).update(y.nonce());
-                        }
                     }
                 }
             }

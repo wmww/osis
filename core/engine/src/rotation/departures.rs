@@ -184,7 +184,7 @@ fn direct_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<Departure>> {
         for r in osis_keys::ROLES {
             for e in epochs.role(r).current() {
                 let Some(author) = tx.core.ix.epoch_intro.get(&(*a, r, e)).and_then(|(_, c)| tx.core.ix.commits.get(c)).map(|m| m.view.author) else { continue };
-                note(author, super::members::role_for_keys(tx.core, &author, a), r);
+                note(author, super::members::role_for_keys(tx.core, tx.core.timelines(), &author, a), r);
             }
         }
     }
@@ -259,7 +259,7 @@ pub(crate) fn grant_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure
 /// The time is read up to the next `until` the answer turns at (`Clock::at`): a memo reading it
 /// (a thing's epochs, `Core::record_grant_leaving`) holds until then, not moving at every tick.
 pub fn may_rotate(core: &State, who: &Tid, a: &Tid) -> BTreeSet<Role> {
-    let skip = super::members::key_skip(core);
+    let skip = super::members::key_skip(core, core.timelines());
     let role = core.time.at(|now| {
         let ts = crate::flows::ts_at(now);
         // the role read back from `a` (`Timelines::role_now`): moved by the grants on what reaches it

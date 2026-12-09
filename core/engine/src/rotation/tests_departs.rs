@@ -445,7 +445,7 @@ fn who_may_rotate_moves_at_a_grants_until_alone() {
             lp.peers[A].engine.grant(&h, &g, &grant(Role::Read)).unwrap();
             lp.peers[A].clock.advance(1);
             lp.peers[A].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
-            assert!(!super::members::key_skip(&lp.peers[A].engine.core).is_empty(), "a keyless grant held");
+            assert!(!super::members::key_skip(&lp.peers[A].engine.core, lp.peers[A].engine.core.timelines()).is_empty(), "a keyless grant held");
         }
         let until = lp.peers[A].engine.now().0 + 1_000;
         lp.peers[A].engine.grant(&g, &w, &ct::Grant { until: Some(osis_base::Time(until)), ..grant(Role::Write) }).unwrap();

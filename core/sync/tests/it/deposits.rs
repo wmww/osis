@@ -835,14 +835,14 @@ fn a_flood_of_role_commits_no_side_applies_is_held_whole_and_unlogged_at_a_reade
     let blobs: Vec<Vec<BlobId>> = flood.iter().map(|c| w.engine(2).commit_blobs(c).unwrap().to_vec()).collect();
     let kept = |w: &crate::harness::World| blobs.iter().filter(|bs| bs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some())).count();
     let own = |w: &crate::harness::World| blobs.iter().filter(|bs| bs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some_and(|e| e.own))).count();
-    assert!(flood.iter().all(|c| w.engine(1).gives(c)) && kept(&w) == flood.len(), "node 1 holds them valid");
+    assert!(flood.iter().all(|c| w.engine(1).gives(c).unwrap()) && kept(&w) == flood.len(), "node 1 holds them valid");
     w.power_off(2);
     w.rejoin(0, 1);
     w.run();
     assert!(!w.engine(1).roster(&t).contains_key(&c), "node 1 holds the removal");
     let e = w.engine(1);
     let held = flood.iter().filter(|c| e.core.ix.commits.get(c).is_some_and(|m| (0..m.parts()).all(|ai| m.holds(ai)))).count();
-    assert!(flood.iter().all(|c| !w.engine(1).gives(c)), "they give node 1 nothing");
+    assert!(flood.iter().all(|c| !w.engine(1).gives(c).unwrap()), "they give node 1 nothing");
     assert_eq!(held, flood.len(), "node 1 holds each whole");
     assert_eq!(kept(&w), flood.len(), "the entries it pulled stay as they came");
     assert_eq!(own(&w), 0, "no own entry of them left");

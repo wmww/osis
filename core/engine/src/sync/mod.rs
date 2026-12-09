@@ -500,8 +500,10 @@ pub struct HeldSync {
     pub epoch: osis_crypto::Epoch,
     pub sync_pk: [u8; 32],
     pub proof: [u8; 32],
+    /// Proves and signs opens: any held secret opens and fetches (spec/keys.md §9).
     pub sync: SigningSecret,
-    pub deposit: SigningSecret,
+    /// Signs deposits: only a secret held for its role writes (spec/keys.md §9).
+    pub deposit: Option<SigningSecret>,
 }
 
 /// What a reader of S opens and acts with (spec/sync-opens.md §4, spec/sync-store.md §3).
@@ -814,13 +816,6 @@ impl Engine {
     /// A cursor over the commits held from now on (`memo::Feed`; a start lists `commit_ids`).
     pub fn commit_feed(&self) -> osis_base::memo::Feed<CommitId> {
         self.core.ix.commits.feed()
-    }
-
-    /// Whether held commit `c` gives anything held (`Meta::gives`; spec/validity.md §4 What
-    /// gives): a role commit that gives nothing is may-hold at a reader (spec/sync-judgement.md
-    /// §3).
-    pub fn gives(&mut self, c: &CommitId) -> bool {
-        self.core.ix.commits.get(c).is_some_and(|m| m.gives())
     }
 
     /// A cursor over the commits this node stops holding from now on (`memo::Removals`):

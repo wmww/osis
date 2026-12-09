@@ -462,7 +462,7 @@ impl NamesHeld<'_> {
     /// Whether `who` holds `r` on the thing now, for keys (`rotation::members::role_for_keys`:
     /// every `until` disregarded, through holders with key access).
     fn holder(&self, who: &Tid, r: Role) -> bool {
-        crate::rotation::members::role_for_keys(self.core, who, &self.thing) >= Some(r)
+        crate::rotation::members::role_for_keys(self.core, self.core.timelines(), who, &self.thing) >= Some(r)
     }
 
     /// Commit `c` is applied here with what its grant writes end: no reset of it names an entry

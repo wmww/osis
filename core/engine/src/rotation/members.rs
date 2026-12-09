@@ -92,15 +92,16 @@ fn keyless_among(tenures: BTreeMap<Tid, BTreeMap<Tid, Option<osis_perm::Point>>>
 /// disregarded), over its record chain and through holders whose grants have key access
 /// only (`key_skip`): a keyless grant gives no read through it (spec/keys.md
 /// §12 Role cycles), and a destroyed thing holds nothing, so a party holding `a` only so has left it.
-pub(crate) fn role_for_keys(core: &crate::engine::State, who: &Tid, a: &Tid) -> Option<Role> {
-    core.timelines().roles_on(a, osis_perm::At::KEYS, &key_skip(core)).get(who).copied()
+/// Read on walk `w`: this node's own timeline, or one side's (`held::Walk`).
+pub(crate) fn role_for_keys(core: &crate::engine::State, w: &impl crate::engine::held::Walk, who: &Tid, a: &Tid) -> Option<Role> {
+    w.roles_on(a, osis_perm::At::KEYS, &key_skip(core, w)).get(who).copied()
 }
 
-/// The grants for keys (target, holder) a role for keys does not pass through: the keyless ones
-/// (`key_access`) and those a destroyed thing holds (spec/keys.md §2, Holds; Closed). The
+/// The grants for keys (target, holder) a role for keys does not pass through on walk `w`: its
+/// keyless ones (`key_access` on this node's own) and those a destroyed thing holds (spec/keys.md §2, Holds; Closed). The
 /// keyless set itself where nothing destroyed is named as a holder.
-pub(crate) fn key_skip(core: &crate::engine::State) -> Arc<BTreeSet<(Tid, Tid)>> {
-    let keyless = key_access(core);
+pub(crate) fn key_skip(core: &crate::engine::State, w: &impl crate::engine::held::Walk) -> Arc<BTreeSet<(Tid, Tid)>> {
+    let keyless = w.keyless();
     let held = &core.ix.held;
     let gone: Vec<(Tid, Tid)> = core.ix.destroyed.iter().flat_map(|g| held.named_on(g).filter(|t| *t != g).map(|t| (*t, *g)).collect::<Vec<_>>()).collect();
     if gone.is_empty() {

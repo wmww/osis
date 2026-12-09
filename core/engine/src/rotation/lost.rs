@@ -130,32 +130,46 @@ pub fn node_role(core: &Core, a: &Tid) -> Option<Role> {
     if !grants_count(core, a) {
         return role(&Tid::PUBLIC).map(|r| r.min(cap));
     }
-    held_by(core, a, role).map(|r| r.min(cap))
+    held_by(core, core.timelines(), a, role).map(|r| r.min(cap))
 }
 
 /// What the node holds on `a` for keys (spec/keys.md §2 Holds): the best role its own things
 /// (itself, a held link key) and the public hold on `a` by paths with key access
 /// (`Core::keyed_role_now`), where `a`'s grants count (`grants_count`), else the public's. What
 /// it may hold secrets of, read and keep.
+///
+/// Judged by `a`'s readings (notes/store-sides-design.md, One view): where this node's own
+/// reading gives it less than sync and fights reach `a`, the sync some side's walk gives it
+/// (`State::side_role`): a node keeping `a` unread has no side, so it keeps syncing `a` while any
+/// side gives it that role. Never more than sync by another side: it reads by its own.
 pub(crate) fn role_here(core: &State, a: &Tid) -> Option<Role> {
-    if !grants_count(core, a) {
-        return core.keyed_role_now(&Tid::PUBLIC, a);
+    let own = role_here_in(core, core.timelines(), a);
+    if own >= Some(Role::Sync) {
+        return own;
     }
-    held_role(core, a)
+    own.max(core.side_role(a).map(|r| r.min(Role::Sync)))
+}
+
+/// `role_here` on walk `w` alone: this node's own timeline, or one side's (`held::Walk`).
+pub(crate) fn role_here_in(core: &State, w: &impl crate::engine::held::Walk, a: &Tid) -> Option<Role> {
+    if !w.grants_count(core, a) {
+        return core.keyed_role_in(w, &Tid::PUBLIC, a);
+    }
+    held_by(core, w, a, |m| core.keyed_role_in(w, m, a))
 }
 
 /// What the node holds on `a` for keys by `a`'s grants as held (`role_here`), whether or not
 /// they count.
-pub(crate) fn held_role(core: &crate::engine::State, a: &Tid) -> Option<Role> {
-    held_by(core, a, |m| core.keyed_role_now(m, a))
+pub(crate) fn held_role(core: &State, a: &Tid) -> Option<Role> {
+    held_by(core, core.timelines(), a, |m| core.keyed_role_now(m, a))
 }
 
 /// The best `role` of its node thing, the public, and each own thing among the holders reaching
 /// `a` (an own thing holding nothing there gives nothing, so a link key taken up moves only what
 /// it holds on).
-fn held_by(core: &crate::engine::State, a: &Tid, role: impl Fn(&Tid) -> Option<Role>) -> Option<Role> {
+fn held_by(core: &State, w: &impl crate::engine::held::Walk, a: &Tid, role: impl Fn(&Tid) -> Option<Role>) -> Option<Role> {
     let holders = core.time.at(|now| {
-        let (r, until) = core.timelines().roles_now(a, crate::flows::ts_at(now));
+        let (r, until) = w.roles_now(a, crate::flows::ts_at(now));
         (r, until.map(|u| u.0))
     });
     let own = holders.keys().filter(|h| core.is_own(h)).copied();
@@ -195,6 +209,24 @@ pub(crate) fn grants_count(core: &crate::engine::State, a: &Tid) -> bool {
         }
         false
     })
+}
+
+/// `grants_count` on walk `w` read whole, unkept (a side's walk, `SideWalk`).
+pub(crate) fn grants_count_in(core: &State, w: &impl crate::engine::held::Walk, a: &Tid) -> bool {
+    let mut seen = BTreeSet::from([*a]);
+    let mut todo = vec![*a];
+    while let Some(x) = todo.pop() {
+        if syncs(core, &x) {
+            return true;
+        }
+        for y in core.ix.held.named_on(&x) {
+            if !seen.contains(y) && core.keyed_role_in(w, &x, y).is_some() {
+                seen.insert(*y);
+                todo.push(*y);
+            }
+        }
+    }
+    false
 }
 
 /// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 The node's role):
@@ -307,7 +339,8 @@ fn sync_kept(tx: &mut Tx<'_>, a: &Tid, ks: &[osis_crypto::Epoch]) -> Result<bool
 }
 
 /// Which of sync secrets `held` of `a` (each with whether it is checked) the node keeps: all where
-/// its roles give `a`'s sync secrets or it holds no timeline of `a`; else each checked one no
+/// its roles give `a`'s sync secrets (`role_here`: in some reading of `a`) or it holds no
+/// timeline of `a`; else each checked one no
 /// newer than the newest epoch covering every departure of its own things from `a` known here (a
 /// claim's, after a grant it cannot read). An older one stays with it: the history boxes the
 /// newer secret opens give it again at the next reading of `secrets.0`.
@@ -490,7 +523,7 @@ struct Way {
 /// The ways to each of `things` the timeline shows.
 fn ways(core: &Core, things: &BTreeSet<Tid>) -> BTreeMap<Tid, BTreeMap<Tid, Way>> {
     let ts = now_ts(core);
-    let skip = crate::rotation::members::key_skip(core);
+    let skip = crate::rotation::members::key_skip(core, core.timelines());
     let mut out: BTreeMap<Tid, BTreeMap<Tid, Way>> = BTreeMap::new();
     for a in things {
         let w = out.entry(*a).or_default();

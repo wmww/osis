@@ -67,7 +67,7 @@ fn stamp_at(e: u64) -> Signature {
 fn creds(e: u64, writer: bool) -> Arc<ReadCredentials> {
     let keys = HeadKeys { sync: None, write: writer.then(|| key(RoleKey::Write, e)), deposit: None, epochs: [None; 2] };
     // the sync secrets of heads 0 to `e` held: an older head is one this node is past
-    let held = (0..=e).map(|i| osis_engine::sync::HeldSync { epoch: osis_crypto::Epoch::new(i, [0; 32]).unwrap(), sync_pk: key(RoleKey::Sync, i).verifying_key().to_bytes(), proof: [i as u8; 32], sync: key(RoleKey::Sync, i), deposit: key(RoleKey::Deposit, i) }).collect();
+    let held = (0..=e).map(|i| osis_engine::sync::HeldSync { epoch: osis_crypto::Epoch::new(i, [0; 32]).unwrap(), sync_pk: key(RoleKey::Sync, i).verifying_key().to_bytes(), proof: [i as u8; 32], sync: key(RoleKey::Sync, i), deposit: Some(key(RoleKey::Deposit, i)) }).collect();
     Arc::new(ReadCredentials { head: Some(Arc::new(head(e))), keys, held, ..Default::default() })
 }
 

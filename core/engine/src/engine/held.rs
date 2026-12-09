@@ -1034,6 +1034,37 @@ fn walk(from: &BTreeSet<Tid>, next: impl Fn(&Tid, &mut Vec<Tid>)) -> BTreeSet<Ti
     out
 }
 
+/// What a role is read on (layer 1 of the view): this node's own walk (`Timelines`) or one
+/// side's (`SideWalk`). Roles depend on the walk and the trust set alone (notes/forks-principle.md,
+/// The idea: nothing below feeds the walk), so the same rules read either.
+pub(crate) trait Walk {
+    /// Every holder's effective role on `thing` on the current grants at `ts`, and the earliest
+    /// `until` before which they hold (`Timeline::roles_on_now`).
+    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Tid, osis_base::Role>>, Option<osis_base::Time>);
+    /// Every holder's role on `thing` at `at` over the grants not in `skip` (`Timeline::roles_on`).
+    fn roles_on(&self, thing: &Tid, at: osis_perm::At, skip: &BTreeSet<(Tid, Tid)>) -> Arc<BTreeMap<Tid, osis_base::Role>>;
+    /// The keyless grants of this walk (`rotation::members::keyless_in`).
+    fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>>;
+    /// Whether `a`'s grants count for this node's role on this walk (`rotation::grants_count`).
+    fn grants_count(&self, core: &crate::engine::State, a: &Tid) -> bool;
+}
+
+impl Walk for Timelines {
+    fn roles_now(&self, thing: &Tid, ts: osis_base::Ts) -> (Arc<BTreeMap<Tid, osis_base::Role>>, Option<osis_base::Time>) {
+        Timelines::roles_now(self, thing, ts)
+    }
+    fn roles_on(&self, thing: &Tid, at: osis_perm::At, skip: &BTreeSet<(Tid, Tid)>) -> Arc<BTreeMap<Tid, osis_base::Role>> {
+        Timelines::roles_on(self, thing, at, skip)
+    }
+    fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>> {
+        Timelines::keyless(self)
+    }
+    fn grants_count(&self, core: &crate::engine::State, a: &Tid) -> bool {
+        crate::rotation::grants_count(core, a)
+    }
+}
+
+
 #[cfg(test)]
 mod tests {
     use super::*;

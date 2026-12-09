@@ -96,7 +96,7 @@ fn keys_at(cx: &mut Cx, s: &Unit, head: &SrcHead) -> Result<Option<osis_engine::
     let mut k = c.keys.clone();
     if let Some(h) = head.sync.iter().find_map(|(pk, _)| c.at(&pk.to_bytes())) {
         k.sync = Some(h.sync.clone());
-        k.deposit = Some(h.deposit.clone());
+        k.deposit = h.deposit.clone();
     }
     Ok(Some(k))
 }

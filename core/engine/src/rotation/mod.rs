@@ -34,7 +34,7 @@ pub(crate) use lost::{forget_timed, load_kept, without_frozen};
 pub(crate) use lost::explain_due;
 pub(crate) use departures::{departures, key_role, own_leave_waits, own_self_removal};
 pub(crate) use members::{Boxing, Sealed, grant_keyless, sealed, sealed_granted};
-pub(crate) use lost::{boxes_kept, held_role, load_lost, may_derive, may_take_role, role_here, touch_held};
+pub(crate) use lost::{boxes_kept, grants_count, grants_count_in, held_role, load_lost, may_derive, may_take_role, role_here, role_here_in, touch_held};
 pub use lost::node_role;
 
 /// How far `blocked_epoch` follows boxes to holders (spec/keys.md §11, Encrypting under).
@@ -975,7 +975,7 @@ fn trigger_secrets(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<std::sync::Arc
 /// boxes; a grant past its `until` gives none, as for a history add).
 pub(crate) fn reseals(core: &Core, who: &Tid, a: &Tid) -> BTreeSet<Role> {
     let mut out = may_rotate(core, who, a);
-    let held = members::role_for_keys(core, who, a).min(core.role_now(who, a));
+    let held = members::role_for_keys(core, core.timelines(), who, a).min(core.role_now(who, a));
     out.extend(ROLES.into_iter().filter(|r| held >= Some(*r)));
     out
 }
@@ -1119,7 +1119,7 @@ pub(crate) fn add_history(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
     let mut done = Done::default();
     let Some(epochs) = tx.core.epochs(&a) else { return Ok(done) };
     let me = tx.core.tid();
-    let Some(role) = members::role_for_keys(tx.core, &me, &a).min(tx.core.role_now(&me, &a)) else { return Ok(done) };
+    let Some(role) = members::role_for_keys(tx.core, tx.core.timelines(), &me, &a).min(tx.core.role_now(&me, &a)) else { return Ok(done) };
     // only at roles held: an add needs the role its keys name (a holder lowered still holds
     // the higher role's secrets, and its own departure does not block it)
     let mut hist = history_boxes(tx, &me, &a)?;
