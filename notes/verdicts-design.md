@@ -80,7 +80,7 @@ Each piece lands alone, deletes what it replaces, and names the tests it deletes
 0. Memo: `Verdicts` and the strata check (built); `Judge` (built with pend); ordered range stamps (with the first table that needs them).
 1. Pend (stratum 2, built), with the clock as its only time. Fixes the first and third faces.
 2. Drop (stratum 4, built).
-3. Retention tables and the sync facade's (5, 7); the history table comes with the history redesign.
+3. Retention tables and the sync facade's (5, 7); the history table comes with the history redesign. Built: handed (the pattern to copy: subjects a stamped map's keys, `judge` over `&State`, `agrees` from the act's own state, the act in the transaction's end where the hand list was settled, a `costs` count in `judge` for the n/10n check). Next by size: kept references (`kept_due`/`kept_things_due`, rows in store tables, so `agrees` reads the stored row: overlaps issues/index-check-not-per-transaction.md), forgotten and names, freed, carriers, resnapshots; needed last (its arrivals wait for the pass that brought them: the pass must become a stamped fact first).
 4. Timeline grain, then addenda and validity (3, 6), each counted at n and 10n.
 5. Sync (8): record blobs, parks, naming, change of ground.
 6. Timers: `next_timer`'s hand sources go; the clock's wake list is the timer.
