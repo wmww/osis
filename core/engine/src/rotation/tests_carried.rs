@@ -575,7 +575,7 @@ fn newcomer(s: &mut Shape, from: usize, t: Tid, seed: u64, order: Option<&mut su
     let xt = s.lp.peers[x].engine.tid();
     s.lp.peers[from].engine.grant(&t, &xt, &grant(Role::Read)).unwrap();
     // what a sync from `from` gives `x` (`packages_to`), and besides its packages, `from`'s keys
-    // and the record blobs it sends under what `x` comes to sync (a removed signer's among them)
+    // and the record blobs it sends under what `x` comes to sync (those of a removed holder's writes among them)
     let mut c = s.lp.copy().unwrap();
     c.sync(from, x).unwrap();
     let synced = c.synced(x).unwrap();
