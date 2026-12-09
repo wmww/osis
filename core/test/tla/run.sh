@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forksides, netstream, netshared
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, netstream, netshared
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -63,6 +63,12 @@ instances=(
   "forkgrant forks ForkGrant FG_rot_probe.cfg fail:RotNever"    # probe: a rotation through its own side's grant becomes current
   "forkgrant forks ForkGrant FG_path_probe.cfg fail:ZNever"    # probe: a Z grant through its own side's grant of X is sealed
   "forkgrant forks ForkGrant FG_path_vacuous.cfg fail:ZNoTake" # negative control: a grant with no box taken in for keys: the other side seals Z on a grant across sides
+  "forkremoval forks ForkRemoval FR_rule.cfg pass"            # notes/role-inputs-design.md: Stale from the state, a rotation's removals reaching the other side: each node forced at most once per shared epoch, no ping-pong
+  "forkremoval forks ForkRemoval FR_neutral.cfg pass"         # ... a node holding neither lowering making shared epochs after the fight
+  "forkremoval forks ForkRemoval FR_waits.cfg pass"           # ... a rotation of the node's own side arriving waiting: once per epoch, once per foreign rotation
+  "forkremoval forks ForkRemoval FR_state.cfg fail:SharedBound" # negative control: a rotation lists every live keyset in the state: the sides ping-pong
+  "forkremoval forks ForkRemoval FR_register.cfg fail:RotatorKnown" # negative control: one keyset per role (a register): a fork's other keyset is lost from the state
+  "forkremoval forks ForkRemoval FR_probe.cfg fail:NoForced"  # probe: a forced rotation happens
   "forksides forks ForkSides FX_enum.cfg pass"                 # issues/store-sides-found.md: enumeration with room for every side
   "forksides forks ForkSides FX_enum_cliff.cfg fail:Served"     # the cliff at two fights: the side trusting both, past the bound, unserved
   "forksides forks ForkSides FX_enum_hostile.cfg pass"          # ... a hostile rotator adds no side while the fights are fixed
@@ -158,7 +164,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forksides|netstream|netshared [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|netstream|netshared [cfg...]" >&2
   exit 2
 fi
 
