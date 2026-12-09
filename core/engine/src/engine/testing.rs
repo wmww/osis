@@ -445,7 +445,7 @@ impl Engine {
                 if blob.header.expires.is_some_and(|t| t <= now.0) {
                     return Ok(Some(format!("part {} on {:?} {} past its expiry", p.ai, a.tid, a.ak.as_str())));
                 }
-                if tx.core.dedup(&a.tid).is_some() && crate::retention::known_purged(tx, &blob.header, &c, p.ai)? {
+                if tx.core.dedup(&a.tid).is_some() && crate::retention::known_purged(&mut crate::engine::judge::Judge::of(tx), &blob.header, &c, p.ai)? {
                     return Ok(Some(format!("part {} on {:?} {} purged", p.ai, a.tid, a.ak.as_str())));
                 }
             }
@@ -765,6 +765,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("forks", &*ix.forks),
         ("actors", &*ix.actors),
         ("destroyed", &*ix.destroyed),
+        ("drops", &*ix.drops),
         ("keyset_parts", ix.keyset_parts.entries()),
         ("unmakings", &*ix.unmakings),
         ("holder_keys", &*ix.holder_keys),

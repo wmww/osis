@@ -11,6 +11,7 @@
 //! (`setting_kept_until`). A fixed-retention aspect has no setting: `ROLE_KEEP` after replaced for a
 //! role-class aspect or `addenda.0` (compactor policy), no history for `purge.0`.
 
+use crate::engine::State;
 use crate::engine::Core;
 use osis_base::format::ROLE_KEEP_MS;
 use osis_base::{Ak, CommitId, Tid, Time, Ts};
@@ -37,7 +38,7 @@ pub(crate) struct Kept {
 
 /// What history keeps of the bodies of `(tid, ak)`: the AK's setting timeline over the thing's
 /// held valid settings, a memo of what it read. O(the thing's held settings) when computed.
-pub(crate) fn of(core: &Core, tid: &Tid, ak: &Ak) -> Kept {
+pub(crate) fn of(core: &State, tid: &Tid, ak: &Ak) -> Kept {
     let a = ak.as_str();
     if osis_commit::retention::role_kept(a) {
         return Kept { role: true, ..Kept::default() };
@@ -49,7 +50,7 @@ pub(crate) fn of(core: &Core, tid: &Tid, ak: &Ak) -> Kept {
 }
 
 /// `of` computed: each held valid setting's entry for `ak`, runs merged.
-fn timeline(core: &Core, tid: &Tid, ak: &Ak) -> Kept {
+fn timeline(core: &crate::engine::State, tid: &Tid, ak: &Ak) -> Kept {
     let all = crate::apply::validity::settings(core, tid);
     steps_of(&all, |s| s.entry(ak), ak.signal())
 }
@@ -88,7 +89,7 @@ pub(crate) fn permanent(core: &Core, h: &osis_commit::Header, a: &osis_commit::A
 /// end. Whether a held body was replaced in the interval never matters, so a body arriving later,
 /// replaced there, finds the setting it is judged by wherever settings are held alike. O(settings
 /// x named AKs).
-pub(crate) fn setting_kept_until(core: &Core, tid: &Tid, c: &CommitId) -> u64 {
+pub(crate) fn setting_kept_until(core: &crate::engine::State, tid: &Tid, c: &CommitId) -> u64 {
     let all = crate::apply::validity::settings(core, tid);
     let Some(j) = all.iter().position(|(p, _)| p.commit == *c) else { return 0 };
     let Some(next) = all.get(j + 1).map(|n| n.0.ts) else { return 0 };

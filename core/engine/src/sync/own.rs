@@ -209,7 +209,7 @@ impl Engine {
         {
             let o = &mut self.core.own_commits;
             if o.feeds.is_none() {
-                o.feeds = Some((self.core.ix.commits.feed(), self.core.ix.held_wait.feed()));
+                o.feeds = Some((self.core.st.ix.commits.feed(), self.core.st.ix.held_wait.feed()));
             }
             if !o.candidates.contains_key(s) {
                 o.candidates.insert(*s, (None, BTreeSet::new()));

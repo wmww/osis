@@ -268,6 +268,10 @@ impl<T: Ord + Clone + Hash + Send + Sync + 'static> JSet<T> {
     pub fn feed(&self) -> osis_base::memo::Feed<T> {
         self.stamps.feed()
     }
+    /// A reader's cursor over the items removed from now on (`memo::Removals`).
+    pub fn removals(&self) -> osis_base::memo::Removals<T> {
+        self.stamps.removals()
+    }
     pub fn contains<Q: Ord + Hash + ?Sized>(&self, t: &Q) -> bool
     where
         T: Borrow<Q>,

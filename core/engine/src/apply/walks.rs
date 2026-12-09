@@ -638,7 +638,7 @@ pub(crate) fn advance(tx: &mut Tx<'_>, c: &CommitId, arrived: &BTreeSet<(Slot, B
 /// loop.
 pub(crate) fn rolled_back(core: &mut crate::engine::Core, n: usize) {
     core.walks.forget_since(n);
-    let ix = &core.ix;
+    let ix = &core.st.ix;
     let known = |c: &CommitId| ix.pending.contains_key(c) || ix.commits.get(c).is_some_and(|m| m.view.memory);
     core.walks.lost.retain(known);
     core.walks.trees_due.retain(known);

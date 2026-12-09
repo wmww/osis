@@ -14,6 +14,7 @@
 //! on it is a write on an unknown thing, but a grant write: the walk reads every held grant write
 //! whatever its stamp, so a destruction's right is judged as any request's (`kept_whole`).
 
+use crate::engine::State;
 use crate::engine::records;
 use crate::engine::{Core, DropFor, Tx};
 use crate::error::Result;
@@ -96,7 +97,7 @@ pub(crate) struct Destruction(Goes);
 
 impl Destruction {
     /// `t`'s destruction, `None` while it is not destroyed.
-    pub(crate) fn of(core: &Core, t: &Tid) -> Option<Destruction> {
+    pub(crate) fn of(core: &State, t: &Tid) -> Option<Destruction> {
         if !core.destroyed(t) {
             return None;
         }
@@ -121,14 +122,14 @@ struct Held {
 /// The held requests with an item on `t`'s `created.0`, found among the requests with a delta
 /// on `t` (`Indexes::purges_on`: a request has one on each thing it names), with their headers.
 /// Held whether or not `t` keeps its mintings: a destroyed thing keeping nothing still holds them.
-fn creation_requests<'a>(core: &'a Core, t: &'a Tid) -> impl Iterator<Item = (CommitId, &'a Header)> + 'a {
+fn creation_requests<'a>(core: &'a crate::engine::State, t: &'a Tid) -> impl Iterator<Item = (CommitId, &'a Header)> + 'a {
     let on_t = move |p: &Header| p.purge.iter().any(|i| i.tid() == t && i.ak().as_str() == CREATED);
     core.ix.purges_on.get(t).into_iter().flatten().filter_map(move |pc| core.ix.commits.get(pc).filter(|m| on_t(&m.header)).map(|m| (*pc, &*m.header)))
 }
 
 /// Each held minting of `t` (`Held`; its requests each a request with an item on `t`'s
 /// `created.0`, `creation_requests`).
-fn per_minting(core: &Core, t: &Tid) -> Vec<Held> {
+fn per_minting(core: &crate::engine::State, t: &Tid) -> Vec<Held> {
     let requests: Vec<(CommitId, &Header)> = creation_requests(core, t).collect();
     // `Core::mintings` lists held commits alone: each has its header
     let held = core.mintings(t).filter_map(|(c, ai)| {
@@ -142,7 +143,7 @@ fn per_minting(core: &Core, t: &Tid) -> Vec<Held> {
 
 /// Every held minting of `t` with its order (`Order`). Costs the held mintings times the
 /// held requests on `t`'s creation.
-pub fn mintings(core: &Core, t: &Tid) -> Vec<Minting> {
+pub fn mintings(core: &crate::engine::State, t: &Tid) -> Vec<Minting> {
     let per = per_minting(core, t);
     per.into_iter()
         .map(|Held { at: (commit, ai), expires, by }| {
@@ -157,7 +158,7 @@ pub fn mintings(core: &Core, t: &Tid) -> Vec<Minting> {
 /// goes with `t`'s record (`Engine::minting_evidence`): its header and, destroyed, the requests
 /// destroying it (`destroying_requests`). A node holding them judges `t` live or destroyed, and
 /// when, as one holding every minting does.
-pub fn witness(core: &Core, t: &Tid) -> Option<Minting> {
+pub fn witness(core: &crate::engine::State, t: &Tid) -> Option<Minting> {
     highest(&mintings(core, t))
 }
 
@@ -191,7 +192,9 @@ pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {
     }
     let mut changed = BTreeSet::new();
     for t in &fell {
-        reopen_fallen(tx, t)?;
+        // the parts it dropped are fetched again by their drop verdicts (`drops`); reads of the
+        // thing and its roles move, and whatever waited on it is judged again
+        tx.core.ix.held.record_back(*t);
         reads_again(t, &mut changed);
     }
     for t in &due {
@@ -241,32 +244,6 @@ fn unnamed(core: &mut Core) {
     for t in core.ix.held.take_unnamed() {
         core.note_lost(t);
     }
-}
-
-/// `t`'s destruction fell: the parts it dropped are fetched again (spec/history.md §11 Destruction).
-fn reopen_fallen(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
-    // a dropped keys.0 part's keysets left with it
-    if reopen_destroyed(tx, t)? {
-        crate::apply::keys::rebuild_keysets(tx, &BTreeSet::from([*t]))?;
-    }
-    // reads of the thing and its roles move, and whatever waited on the thing is judged again
-    tx.core.ix.held.record_back(*t);
-    Ok(())
-}
-
-/// The parts on `t` that `t`'s destruction dropped are judged again (`rejudge_drop`): missing,
-/// fetched again. Whether one was a `keys.0` part.
-fn reopen_destroyed(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
-    let commits: Vec<CommitId> = tx.core.on_thing(t).collect();
-    let mut keys = false;
-    for c in commits {
-        let Some(m) = tx.core.ix.commits.get(&c) else { continue };
-        let destroyed: Vec<(usize, bool)> = m.dropped_parts().filter(|(_, d)| d.why == DropFor::Destroyed).filter_map(|(ai, _)| m.header.aspects.get(ai).filter(|a| a.tid == *t).map(|a| (ai, a.ak.as_str() == "keys.0"))).collect();
-        for (ai, is_keys) in destroyed {
-            keys |= super::rejudge_drop(tx, &c, ai)? && is_keys;
-        }
-    }
-    Ok(keys)
 }
 
 /// What reads differently once `t` reads as gone or back while its record stays held.

@@ -205,10 +205,10 @@ pub(crate) fn defeat(core: &mut Core, disputes: Option<BTreeSet<WriteId>>) {
         (f.into_iter().map(|w| w.0).collect(), d.into_iter().map(|w| w.0).collect())
     };
     let same = |set: &crate::engine::maps::JSet<CommitId>, to: &BTreeSet<CommitId>| set.len() == to.len() && to.iter().all(|c| set.contains(c));
-    if same(&core.ix.defeated, &d) && same(&core.ix.forks, &f) {
+    if same(&core.st.ix.defeated, &d) && same(&core.st.ix.forks, &f) {
         return;
     }
-    for (set, to) in [(&mut core.ix.defeated, d), (&mut core.ix.forks, f)] {
+    for (set, to) in [(&mut core.st.ix.defeated, d), (&mut core.st.ix.forks, f)] {
         let gone: Vec<CommitId> = set.iter().filter(|c| !to.contains(*c)).copied().collect();
         for c in gone {
             set.remove(&c);
@@ -538,6 +538,7 @@ impl crate::engine::Engine {
     pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> T) -> Result<T> {
         let waits = self.core.waits.clone();
         let pend = self.core.pend.clone();
+        let drops = self.core.drops.clone();
         let queues = self.core.ix.held.queues();
         let mut out = None;
         let r = self.run(|tx| {
@@ -548,6 +549,7 @@ impl crate::engine::Engine {
         });
         self.core.waits = waits;
         self.core.pend = pend;
+        self.core.drops = drops;
         self.core.ix.held.requeue(queues);
         match (out, r) {
             (Some(v), _) => Ok(v),

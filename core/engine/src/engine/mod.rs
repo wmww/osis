@@ -25,6 +25,7 @@ pub(crate) mod read;
 pub mod refs;
 pub mod records;
 pub(crate) mod secrets;
+pub(crate) mod stamped;
 pub(crate) mod state;
 pub(crate) mod tree_refs;
 mod tx;
@@ -43,6 +44,7 @@ pub use explain::Row;
 pub use large::Trees;
 pub use write::Mutation;
 pub use tx::Tx;
+pub use stamped::State;
 pub(crate) use tx::{clear_table, scan_table};
 
 use crate::apply::Reason;
@@ -89,7 +91,7 @@ pub enum Hold {
     /// Every delta of it dropped (as covered, expired or purged), with what it keeps.
     Dropped(Dropped),
     /// None of its deltas held here: a part that may still arrive late, or never, or one dropped
-    /// under a cover since turned invalid (`retention::uncover`) (spec/validity.md §2.6: a
+    /// under a cover since turned invalid (`retention::drops`) (spec/validity.md §2.6: a
     /// snapshot's copies of their writes count).
     Missing(Missing),
 }
@@ -99,7 +101,7 @@ pub enum Hold {
 pub enum Missing {
     #[default]
     Plain,
-    /// Reopened to be fetched again (`retention::reopen_to_fetch`: valid again, uncovered, a
+    /// Reopened to be fetched again (`retention::drops`: valid again, uncovered, a
     /// fall), memory class: a memory commit holding no part stays known while one is
     /// (`retention::kept_invalid`), so a superseded part beside it does not take the commit, and
     /// the part to come, with it (`retention::memory::forget_if_spent`).
@@ -115,8 +117,8 @@ pub enum DropFor {
     /// As covered (compaction, `Engine::drop_body`, with a coverer): it comes back as missing once
     /// no coverer carries it.
     Cover,
-    /// While invalid, at the end of the transaction that judged it (`retention::drop_invalid`):
-    /// it comes back as missing when it turns valid (`retention::valid_again`).
+    /// While invalid, at the end of the transaction that judged it: it comes back as missing when
+    /// it turns valid (`retention::drops`).
     Invalid,
     /// Its thing was destroyed (`retention::destroy`): as `Other`, but an own-gone leftover goes too.
     Destroyed,
@@ -128,7 +130,7 @@ pub struct Dropped {
     /// The held valid snapshots that covered its body when it dropped (a forgotten one carries
     /// as the covers it dropped under do, `retention::handed`): their copies of its
     /// writes are its writes (`apply::rebuild`); once none carries it, a part dropped as
-    /// covered is missing again (`retention::uncover`).
+    /// covered is missing again (`retention::drops`).
     pub covered_by: BTreeSet<CommitId>,
     pub why: DropFor,
     /// A part dropped as covered: the wall ms from which a right holder may delete its body at
@@ -138,7 +140,7 @@ pub struct Dropped {
     pub peer_delete_from: u64,
     /// A part dropped as covered on a dated aspect, replaced: when it was replaced and the `ts`
     /// of its oldest dead write, judged while held. What its drop rested on: it stands while out
-    /// of history by these (`retention::drop_stands`), so a setting heard late that puts it back
+    /// of history by these (`retention::drops`), so a setting heard late that puts it back
     /// in history makes it missing, fetched back (spec/history.md §4 Fetched back). No earlier
     /// than holders holding more judge it (spec/history.md §1 Replaced at): at worst a body out of
     /// history at them is fetched back and judged again on arrival. Goes with the header.
@@ -558,6 +560,9 @@ indexes! {
     /// What each pending commit's last examination found (`apply::pend::found`): the act of the
     /// pend table runs where its verdict differs. Derived from `pending`, never persisted.
     pub pend_found: JMap<CommitId, Arc<crate::apply::pend::Found>>,
+    /// The parts dropped or judged invalid (`retention::drops::subject`): the drop table's
+    /// subjects. Derived from `commits` (`Core::index_drops`), never persisted.
+    pub drops: JSet<(CommitId, usize)>,
     /// The pending commits by what their found verdicts await (`apply::pend::Await`).
     pub awaits: JSetMap<crate::apply::pend::Await, CommitId>,
     /// Pending commits per thing they need held (`retention::needed`): its author (and
@@ -834,9 +839,8 @@ pub(crate) type CommitRecord = (index::RecordHead, CommitBlob);
 #[doc(hidden)]
 #[derive(Clone)]
 pub struct Core {
-    /// The indexes: a failed transaction puts them back.
-    pub ix: Indexes,
-    pub id: Identity,
+    /// The stamped state verdicts read (`State`): every field below is the writer's alone.
+    pub st: State,
     pub hlc: Hlc,
     pub states: HashMap<(Tid, Ak), Option<Fragment>>,
     /// `flows::secrets_in` per thing (`memo`): `secrets.0` decoded once and patched by each
@@ -879,6 +883,9 @@ pub struct Core {
     /// The pend table (`apply::pend`), its subjects the pending set's keys; out only while it
     /// judges (`pend::due`).
     pub(crate) pend: Option<crate::apply::pend::Table>,
+    /// The drop table (`retention::drops`), its subjects `Indexes::drops`; out only while it
+    /// judges.
+    pub(crate) drops: Option<crate::retention::drops::Table>,
     /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
     /// as what it found when it leaves the copy stored (`pend::found`).
     pub(crate) pend_seen: BTreeMap<CommitId, crate::apply::pend::Stands>,
@@ -918,10 +925,6 @@ pub struct Core {
     /// The store's row change count (`Store::row_changes`): what `rollback_to` drops the caches
     /// over the store for.
     pub(crate) store_rows: memo::Changes,
-    /// `Core::epochs` per thing (`memo`).
-    pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ThingEpochs>>>,
-    /// `rotation::lost::grants_count` per thing (`memo`).
-    pub(crate) grants_count_of: memo::Memo<Tid, bool>,
     /// `Core::role_key_epochs` per thing (`memo`).
     pub(crate) role_key_epochs: memo::Memo<Tid, Arc<crate::per_unit::RoleKeyEpochs>>,
     pub(crate) unread_of: memo::Memo<Tid, Arc<crate::per_unit::unread::Unread>>,
@@ -960,10 +963,6 @@ pub struct Core {
     pub(crate) held_fates: memo::Cutoff<CommitId, Option<crate::sync::HeldFate>>,
     /// Page indexes of the cached states kept paged in the store.
     pub pages: HashMap<(Tid, Ak), pages::StatePages>,
-    timelines: held::Timelines,
-    /// The sides taken in admin disputes (`crate::sides`), the walk's trust set; `detect`:
-    /// dispute detection is on (after open: a held set loaded again has no arrivals).
-    pub sides: crate::sides::Sides,
     pub detect: bool,
     /// The running transaction called `touch` (`rollback` drops the caches).
     pub dirty: bool,
@@ -988,11 +987,6 @@ pub struct Core {
     pub purges_moved: BTreeSet<osis_perm::paths::Scope>,
     pub stale_commits: BTreeSet<CommitId>,
     pub stale_all: bool,
-    /// The local schema of each app AK, registered or written with here (`records::SCHEMAS`):
-    /// typed views for undo and large-value write-back, also after a restart (snapshots need
-    /// none). Never from the wire. Indexed: a failed transaction's registration goes with its
-    /// record.
-    pub schemas: JMap<String, Arc<osis_schema::Schema>>,
     pub events: Events,
     /// States the running transaction wrote (dropped from the cache on rollback).
     pub written: Vec<(Tid, Ak)>,
@@ -1125,10 +1119,6 @@ pub struct Core {
     /// hostile granter's junk.
     #[cfg(test)]
     pub(crate) junk_boxes: Option<osis_keys::SecretsWrite>,
-    /// Link keys whose seed this node holds for now: they sign commits (`Mutation::sign_as`) and
-    /// open their boxes by their seed's secrets. Derived: each is held exactly while
-    /// `held_link_keys` or a followed link names it (`Engine::settle_link_key`). In memory only.
-    pub link_keys: memo::Stamped<Tid, Arc<Identity>>,
     /// Per unit, the heads Head answers gave, one per source that answered on a connection up
     /// now (spec/sync-store.md §6 Head: each answerer's word on its own head): step keys claims
     /// are computed at and found by beside this node's own. In memory only.
@@ -1141,15 +1131,6 @@ pub struct Core {
     /// Link keys held by `Engine::hold_link_key` until `drop_link_key` (making a link, a redeem,
     /// bearer use).
     pub(crate) held_link_keys: BTreeMap<Tid, Arc<Identity>>,
-    /// Links this node redeems (`Engine::follow_link`): K to the link key L, held in
-    /// `link_keys`. K's unit, its tid, is in the sync set while followed
-    /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again
-    /// at a start.
-    pub(crate) followed_links: crate::per_unit::heads::FollowedLinks,
-    /// The wall clock as memos read it (`memo::Clock`, wall ms): set at each transaction and by
-    /// node-sync before it asks its memos; a memo reads it whole (`get`) or up to the next time
-    /// that moves its answer (`until`).
-    pub time: memo::Clock,
     /// No purge-on-replace cover or drop (tests: an oracle holding every body, `Engine::keep_bodies`).
     pub keep_bodies: bool,
     /// The list bound, `MAX_LIST_BYTES` (tests: `Engine::list_bound`): what `receipt::fit` fits a
@@ -1188,10 +1169,6 @@ pub struct Core {
     pub batched: Option<BTreeMap<(Tid, Ak), Batched>>,
     /// Per aspect undo has checked, which held parts write each position (`undo::touch`).
     pub(crate) touches: crate::undo::touch::Touches,
-    /// What a waiting snapshot part carries, per (commit, part index), as a held snapshot's
-    /// bound (`retention::snapshot::Carried`; `None`: no snapshot it can join): decoded once while
-    /// its commit waits (`retention::pending`, `memo`).
-    pub(crate) waiting_carried: memo::Memo<(CommitId, usize), Option<crate::retention::snapshot::Carried>>,
     /// `Engine::part_keeps` per commit but for the clock (`retention::bounds::commit_bounds`,
     /// `memo`).
     pub(crate) part_bounds: memo::Memo<CommitId, Arc<Vec<(u64, u64)>>>,
@@ -1208,10 +1185,6 @@ pub struct Core {
     /// Aspects whose purge-on-replace bodies `retention::settle_none` judges at the end of the
     /// transaction.
     pub none_due: BTreeSet<(Tid, Ak)>,
-    /// Held snapshots whose part on an aspect lost copies to a strip this transaction
-    /// (`retention::put_leftover`): at its end they carry what dropped under them no more
-    /// (`retention::covers_stripped`).
-    pub stripped_due: BTreeSet<(CommitId, Tid, Ak)>,
     /// Things whose `retention^.0` deltas arrived, flipped or dropped this transaction: what their
     /// settings judge is judged again at its end (`retention::settings_changed`).
     pub settings_due: BTreeSet<Tid>,
@@ -1220,9 +1193,6 @@ pub struct Core {
     pub asks_due: BTreeSet<CommitId>,
     /// Asks placed since `Engine::rejudge_asks` last ran.
     pub asks_new: BTreeSet<CommitId>,
-    /// Commits with a part judged invalid this transaction (`Core::index_validity`): dropped at
-    /// its end where held (`retention::drop_invalid`).
-    pub drop_due: BTreeSet<CommitId>,
     /// Commits named by some thing or by none since the last `Core::judge_names` (`Core::name`,
     /// `Core::unname`): judged again by the keep rule there.
     pub names_moved: BTreeSet<CommitId>,
@@ -1279,8 +1249,6 @@ pub struct Core {
     pub missed: BTreeSet<(Tid, Ak, Option<CommitId>)>,
     /// `Engine::delta_live` per delta (`memo`).
     pub(crate) live_bodies: memo::Memo<(CommitId, Tid, Ak), bool>,
-    /// `retention::history::of` per aspect: its setting timeline (`memo`).
-    pub(crate) setting_timelines: memo::Memo<(Tid, Ak), crate::retention::history::Kept>,
     /// `retention::snapshot::covered` per (cover, body, aspect) (`memo`).
     pub(crate) covers: memo::Memo<(CommitId, CommitId, Tid, Ak), Option<bool>>,
     /// `Engine::piece_below` per piece link (`memo`): a node's links, decoded once while held.
@@ -1336,9 +1304,6 @@ pub struct Core {
     pub(crate) kept_at_readers: memo::StampedSet<Tid>,
     /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
     pub(crate) kept_scopes: crate::sync::KeptScopes,
-    /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
-    /// `Engine::set_found` sets it.
-    pub(crate) found: crate::sync::Found,
 }
 
 impl Core {
@@ -1354,6 +1319,146 @@ impl Core {
         #[cfg(debug_assertions)]
         c.unchecked_rows.clear();
         c
+    }
+}
+
+impl crate::engine::State {
+    /// The walk over the held set (`held::Timelines`), the one way to read it. Every change of
+    /// the held set is given to it before the change returns (`update_timelines`; a batch
+    /// operation gives its changes at its end and reads no walk before): no read sees it behind.
+    pub fn timelines(&self) -> &held::Timelines {
+        debug_assert!(!self.ix.held.is_touched(), "the walk read behind the held set");
+        &self.timelines
+    }
+
+    /// This node's tid: its node thing, which it writes as and holds roles as
+    /// (spec/permissions.md §1.2, own things).
+    pub(crate) fn tid(&self) -> Tid {
+        self.id.tid()
+    }
+
+    /// Held valid keyset `e` of role `r` of thing `m` (spec/keys.md §5, Held keyset): a valid
+    /// body of it noted (`Indexes::keysets`), with the lowerings it carries and the left-out
+    /// causes it records held here (`keyset_names_held`): until then it counts as not arrived, so
+    /// nothing seals to it, finds a box stale by it, or descends through it, and its own epoch
+    /// is not established (`rotation::members::set_waiting`).
+    pub(crate) fn keyset(&self, m: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> Option<&HeldKeyset> {
+        let k = (*m, r, *e);
+        self.ix.keysets.get(&k).filter(|v| self.keyset_names_held(v))
+    }
+
+    /// Whether keyset `k` of role `r` of holder `m`, named by a box of a thing, is
+    /// taken in here for what names it (spec/keys.md §5, Held keyset): held valid, held
+    /// invalid (its box is stale), or newer than no keyset of `m` of role `r` held (no older
+    /// keyset here to seal `m` at in its place: a derived epoch, which no keyset writes, among
+    /// them).
+    ///
+    /// Invariant: a node holding a box naming a keyset of `m` it lacks never seals `m` at an older
+    /// keyset on its strength (spec/keys.md §12 Carried): the part waits until the keyset
+    /// arrives. Who writes the inputs: the box's writer names the keyset; a
+    /// keyset that never comes stalls only that writer's part.
+    pub(crate) fn named_held(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
+        self.keyset(m, r, k).is_some() || (self.keyset_invalid(m, r, k) && !self.invalid_names_defeated(m, r, k)) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
+    }
+
+    /// Whether a valid `secrets.0` body of thing `a` puts a box at an epoch of `r` (`Indexes::boxed`).
+    pub(crate) fn boxes_role(&self, a: &Tid, r: osis_base::Role) -> bool {
+        self.ix.boxed.run(thing_run(a), (*a, r, osis_crypto::Epoch::ZERO)..).next().is_some_and(|(k, _)| k.0 == *a && k.1 == r)
+    }
+
+    /// Whether this node holds what keyset `v` names (spec/keys.md §5, Held keyset): the grant
+    /// writes of each commit it carries (`HeldKeyset::lowerings`), and each cause its left-out
+    /// records record (`cause_held`).
+    ///
+    /// Invariant: a keyset is taken in only with the commits its judgement rests on, so a node
+    /// never reads a record void for want of its cause, and a rotation copies only records whose
+    /// causes it holds (`members::records_at`). Who writes the inputs: the keyset's writers; a
+    /// cause or lowering nobody holds keeps only that keyset from arriving.
+    ///
+    /// A carried commit holding a defeated lowering counts as not held (spec/validity.md §5.4):
+    /// a keyset made knowing a lowering this node's side does not apply is the other side's, and
+    /// waits with all that names it, so nothing here seals to it, encrypts under its epoch or
+    /// takes in a write naming that epoch. The defeated set is the walk's output alone (who
+    /// writes it: this node's reading of held grant writes and its trust set), so exclusion
+    /// never feeds the walk.
+    fn keyset_names_held(&self, v: &HeldKeyset) -> bool {
+        v.lowerings.iter().all(|c| self.ix.held.grant_commit(c).is_some() && !self.ix.defeated.contains(c)) && v.left_out.values().flat_map(|xs| xs.values()).flatten().all(|c| self.cause_held(c))
+    }
+
+    /// Whether keyset `e` of role `r` of `m` is held invalid (spec/keys.md §5, Held keyset): an
+    /// invalid body writes it and no valid one does.
+    pub(crate) fn keyset_invalid(&self, m: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> bool {
+        let k = (*m, r, *e);
+        !self.ix.keysets.contains_key(&k) && self.ix.keysets_invalid.contains_key(&k)
+    }
+
+    /// Whether keyset `k` of role `r` of `m`, held invalid, names a lowering this node's reading
+    /// defeats (`Indexes::keysets_invalid_names`): the other side's keyset of a forked holder,
+    /// invalid here as its rotator was removed on this side. Not taken in (spec/validity.md §5.4),
+    /// so a grant boxing there is not taken in for keys and an epoch boxing there waits.
+    fn invalid_names_defeated(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
+        self.ix.keysets_invalid_names.get(&(*m, r, *k)).is_some_and(|cs| cs.iter().any(|c| self.ix.defeated.contains(c)))
+    }
+
+    /// The held valid keysets of thing `m`: (role, epoch, what is held of it) (`keyset`).
+    pub(crate) fn keysets_of(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {
+        self.keysets_noted(m).filter(|(_, _, v)| self.keyset_names_held(v))
+    }
+
+    /// The compaction snapshots held of aspect `k`, by (`ts`, ID) (`Indexes::snapshots`).
+    pub fn held_snapshots<'a>(&'a self, k: &(Tid, Ak)) -> impl DoubleEndedIterator<Item = &'a HeldSnapshot> + use<'a> {
+        self.ix.snapshots.get(k).into_iter().flat_map(|i| i.values())
+    }
+
+    /// Whether minting `ai` of `c` is gone or dropped by a purge or the destruction.
+    pub(crate) fn minting_gone(&self, c: &CommitId, ai: usize) -> bool {
+        let Some(m) = self.ix.commits.get(c) else { return false };
+        crate::retention::is_gone(self, c, ai) || m.dropped(ai).is_some_and(|d| matches!(d.why, DropFor::Other | DropFor::Destroyed))
+    }
+
+    /// Whether `t` is an own thing of this node (spec/permissions.md §1.2 Own things): its node thing,
+    /// a held link key.
+    pub(crate) fn is_own(&self, t: &Tid) -> bool {
+        *t == self.tid() || self.link_keys.contains_key(t)
+    }
+
+    /// Every keyset of thing `m` a valid body of which is noted (`Indexes::keysets`), held or not.
+    pub(crate) fn keysets_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {
+        self.ix.keysets.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
+    }
+
+    /// Whether this node holds left-out cause `c` (spec/keys.md §12, Left out; Carried): its
+    /// grant writes (a departure's or a grant's), or a `keys.0` part of it (a rotation commit's);
+    /// one holding a defeated lowering counts as not held (spec/validity.md §5.4).
+    pub(crate) fn cause_held(&self, c: &CommitId) -> bool {
+        if self.ix.defeated.contains(c) {
+            return false;
+        }
+        self.ix.held.grant_commit(c).is_some() || self.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() == "keys.0" && (m.holds(ai) || m.is_dropped(ai))))
+    }
+
+    /// The held mintings of `t`: its `created.0` deltas, each `(commit, delta index)`.
+    pub(crate) fn mintings<'s>(&'s self, t: &Tid) -> impl Iterator<Item = (CommitId, usize)> + 's {
+        let ak = Ak::new(osis_commit::retention::CREATED).ok();
+        let held = ak.as_ref().and_then(|ak| self.ix.by_aspect.get(&(*t, ak.clone())));
+        let t = *t;
+        held.into_iter().flatten().filter_map(move |(_, c)| Some((*c, self.ix.commits.get(c)?.aspect(&t, ak.as_ref()?)?)))
+    }
+
+    /// Whether `t` is destroyed: a minting of it was held (`mintings`), and each is gone
+    /// or dropped by a purge or the destruction (`retention::destroy`). One missing may yet come. A thing never held is unknown, not destroyed.
+    pub fn destroyed(&self, t: &Tid) -> bool {
+        let mut any = false;
+        self.mintings(t).all(|(c, ai)| {
+            any = true;
+            self.minting_gone(&c, ai)
+        }) && any
+    }
+
+    /// The held aspects of `t` and their commits (a range of `by_aspect`).
+    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), Places<'_>)> {
+        let t = *t;
+        self.ix.by_aspect.range((t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t)
     }
 }
 
@@ -1376,12 +1481,6 @@ impl Core {
     /// The held commits of either class with a delta on `k`.
     pub fn held_on<'a>(&'a self, k: &(Tid, Ak)) -> impl Iterator<Item = CommitId> + 'a {
         self.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1)
-    }
-
-    /// The held aspects of `t` and their commits (a range of `by_aspect`).
-    pub fn aspects_of(&self, t: &Tid) -> impl Iterator<Item = (&(Tid, Ak), Places<'_>)> {
-        let t = *t;
-        self.ix.by_aspect.range((t, Ak::MIN)..).take_while(move |((x, _), _)| *x == t)
     }
 
     /// The held commits with a delta on `t`, by author.
@@ -1537,33 +1636,11 @@ impl Core {
         run_of(&self.ix.by_acting, *thing).flat_map(|(_, s)| s.iter().copied())
     }
 
-    /// The held valid keysets of thing `m`: (role, epoch, what is held of it) (`keyset`).
-    pub(crate) fn keysets_of(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {
-        self.keysets_noted(m).filter(|(_, _, v)| self.keyset_names_held(v))
-    }
-
-    /// Every keyset of thing `m` a valid body of which is noted (`Indexes::keysets`), held or not.
-    pub(crate) fn keysets_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {
-        self.ix.keysets.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
-    }
-
-    /// The compaction snapshots held of aspect `k`, by (`ts`, ID) (`Indexes::snapshots`).
-    pub fn held_snapshots<'a>(&'a self, k: &(Tid, Ak)) -> impl DoubleEndedIterator<Item = &'a HeldSnapshot> + use<'a> {
-        self.ix.snapshots.get(k).into_iter().flat_map(|i| i.values())
-    }
-
     /// Every keyset of thing `m` an invalid `keys.0` body writes (`Indexes::keysets_invalid`).
     pub(crate) fn keysets_invalid_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, maps::Members<'_, (Tid, osis_base::Role, osis_crypto::Epoch), CommitId>)> {
         self.ix.keysets_invalid.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
-
-    /// Whether keyset `e` of role `r` of `m` is held invalid (spec/keys.md §5, Held keyset): an
-    /// invalid body writes it and no valid one does.
-    pub(crate) fn keyset_invalid(&self, m: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> bool {
-        let k = (*m, r, *e);
-        !self.ix.keysets.contains_key(&k) && self.ix.keysets_invalid.contains_key(&k)
-    }
 
     /// The boxes held valid `secrets.0` bodies of thing `a` put, by epoch and writing commit
     /// (`Indexes::sealed`).
@@ -1583,75 +1660,9 @@ impl Core {
         self.ix.boxed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
     }
 
-    /// Whether a valid `secrets.0` body of thing `a` puts a box at an epoch of `r` (`Indexes::boxed`).
-    pub(crate) fn boxes_role(&self, a: &Tid, r: osis_base::Role) -> bool {
-        self.ix.boxed.run(thing_run(a), (*a, r, osis_crypto::Epoch::ZERO)..).next().is_some_and(|(k, _)| k.0 == *a && k.1 == r)
-    }
-
     /// Every sync epoch of thing `a` a valid `keys.0` body puts a step entry at (`Indexes::steps`).
     pub(crate) fn steps_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_crypto::Epoch, maps::Members<'_, (Tid, osis_crypto::Epoch), StepEntry>)> {
         self.ix.steps.run(thing_run(a), (*a, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, v))
-    }
-
-    /// Held valid keyset `e` of role `r` of thing `m` (spec/keys.md §5, Held keyset): a valid
-    /// body of it noted (`Indexes::keysets`), with the lowerings it carries and the left-out
-    /// causes it records held here (`keyset_names_held`): until then it counts as not arrived, so
-    /// nothing seals to it, finds a box stale by it, or descends through it, and its own epoch
-    /// is not established (`rotation::members::set_waiting`).
-    pub(crate) fn keyset(&self, m: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> Option<&HeldKeyset> {
-        let k = (*m, r, *e);
-        self.ix.keysets.get(&k).filter(|v| self.keyset_names_held(v))
-    }
-
-    /// Whether this node holds what keyset `v` names (spec/keys.md §5, Held keyset): the grant
-    /// writes of each commit it carries (`HeldKeyset::lowerings`), and each cause its left-out
-    /// records record (`cause_held`).
-    ///
-    /// Invariant: a keyset is taken in only with the commits its judgement rests on, so a node
-    /// never reads a record void for want of its cause, and a rotation copies only records whose
-    /// causes it holds (`members::records_at`). Who writes the inputs: the keyset's writers; a
-    /// cause or lowering nobody holds keeps only that keyset from arriving.
-    ///
-    /// A carried commit holding a defeated lowering counts as not held (spec/validity.md §5.4):
-    /// a keyset made knowing a lowering this node's side does not apply is the other side's, and
-    /// waits with all that names it, so nothing here seals to it, encrypts under its epoch or
-    /// takes in a write naming that epoch. The defeated set is the walk's output alone (who
-    /// writes it: this node's reading of held grant writes and its trust set), so exclusion
-    /// never feeds the walk.
-    fn keyset_names_held(&self, v: &HeldKeyset) -> bool {
-        v.lowerings.iter().all(|c| self.ix.held.grant_commit(c).is_some() && !self.ix.defeated.contains(c)) && v.left_out.values().flat_map(|xs| xs.values()).flatten().all(|c| self.cause_held(c))
-    }
-
-    /// Whether keyset `k` of role `r` of holder `m`, named by a box of a thing, is
-    /// taken in here for what names it (spec/keys.md §5, Held keyset): held valid, held
-    /// invalid (its box is stale), or newer than no keyset of `m` of role `r` held (no older
-    /// keyset here to seal `m` at in its place: a derived epoch, which no keyset writes, among
-    /// them).
-    ///
-    /// Invariant: a node holding a box naming a keyset of `m` it lacks never seals `m` at an older
-    /// keyset on its strength (spec/keys.md §12 Carried): the part waits until the keyset
-    /// arrives. Who writes the inputs: the box's writer names the keyset; a
-    /// keyset that never comes stalls only that writer's part.
-    pub(crate) fn named_held(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
-        self.keyset(m, r, k).is_some() || (self.keyset_invalid(m, r, k) && !self.invalid_names_defeated(m, r, k)) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
-    }
-
-    /// Whether keyset `k` of role `r` of `m`, held invalid, names a lowering this node's reading
-    /// defeats (`Indexes::keysets_invalid_names`): the other side's keyset of a forked holder,
-    /// invalid here as its rotator was removed on this side. Not taken in (spec/validity.md §5.4),
-    /// so a grant boxing there is not taken in for keys and an epoch boxing there waits.
-    fn invalid_names_defeated(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
-        self.ix.keysets_invalid_names.get(&(*m, r, *k)).is_some_and(|cs| cs.iter().any(|c| self.ix.defeated.contains(c)))
-    }
-
-    /// Whether this node holds left-out cause `c` (spec/keys.md §12, Left out; Carried): its
-    /// grant writes (a departure's or a grant's), or a `keys.0` part of it (a rotation commit's);
-    /// one holding a defeated lowering counts as not held (spec/validity.md §5.4).
-    pub(crate) fn cause_held(&self, c: &CommitId) -> bool {
-        if self.ix.defeated.contains(c) {
-            return false;
-        }
-        self.ix.held.grant_commit(c).is_some() || self.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.ak.as_str() == "keys.0" && (m.holds(ai) || m.is_dropped(ai))))
     }
 
     /// Bounds the clock (`Clock::bound`) at the first time after now that a grant's `until` or a
@@ -1719,38 +1730,6 @@ impl Core {
         if self.mintings(&t).next().is_none() {
             self.brought.insert(t);
         }
-    }
-
-    /// The held mintings of `t`: its `created.0` deltas, each `(commit, delta index)`.
-    pub(crate) fn mintings<'s>(&'s self, t: &Tid) -> impl Iterator<Item = (CommitId, usize)> + 's {
-        let ak = Ak::new(osis_commit::retention::CREATED).ok();
-        let held = ak.as_ref().and_then(|ak| self.ix.by_aspect.get(&(*t, ak.clone())));
-        let t = *t;
-        held.into_iter().flatten().filter_map(move |(_, c)| Some((*c, self.ix.commits.get(c)?.aspect(&t, ak.as_ref()?)?)))
-    }
-
-    /// Whether `t` is destroyed: a minting of it was held (`mintings`), and each is gone
-    /// or dropped by a purge or the destruction (`retention::destroy`). One missing may yet come. A thing never held is unknown, not destroyed.
-    pub fn destroyed(&self, t: &Tid) -> bool {
-        let mut any = false;
-        self.mintings(t).all(|(c, ai)| {
-            any = true;
-            self.minting_gone(&c, ai)
-        }) && any
-    }
-
-    /// Whether minting `ai` of `c` is gone or dropped by a purge or the destruction.
-    pub(crate) fn minting_gone(&self, c: &CommitId, ai: usize) -> bool {
-        let Some(m) = self.ix.commits.get(c) else { return false };
-        crate::retention::is_gone(self, c, ai) || m.dropped(ai).is_some_and(|d| matches!(d.why, DropFor::Other | DropFor::Destroyed))
-    }
-
-    /// The walk over the held set (`held::Timelines`), the one way to read it. Every change of
-    /// the held set is given to it before the change returns (`update_timelines`; a batch
-    /// operation gives its changes at its end and reads no walk before): no read sees it behind.
-    pub fn timelines(&self) -> &held::Timelines {
-        debug_assert!(!self.ix.held.is_touched(), "the walk read behind the held set");
-        &self.timelines
     }
 
     /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.
@@ -1952,10 +1931,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            ix: _,
-            sides: _,
-            schemas: _,
-            timelines: _,
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, grants_count_of: _, followed_links },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -1986,12 +1962,9 @@ impl Core {
             reach_log: _,
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
             // rollback restores move
-            epochs_of: _,
-            grants_count_of: _,
             role_key_epochs: _,
             unread_of: _,
             live_bodies: _,
-            setting_timelines: _,
             covers: _,
             pieces_below: _,
             piece_roots: _,
@@ -2012,6 +1985,7 @@ impl Core {
             // a verdict table (`memo::Verdicts`): what a rollback restores moves its reads, and a
             // copy given and not acted on is given again until it agrees
             pend: _,
+            drops: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
             holders_named: _,
@@ -2050,7 +2024,6 @@ impl Core {
             unit_of: _,
             closure_follow: _,
             node_root: _,
-            waiting_carried: _,
             part_bounds: _,
             tree_roots: _,
             departures: _,
@@ -2075,7 +2048,6 @@ impl Core {
             // the trigger's estimates and arms: a failed write counted more than landed, which
             // costs a weighing at most
             compaction: _,
-            drop_due: _,
             names_moved: _,
             names_left: _,
             kept_due: _,
@@ -2089,7 +2061,6 @@ impl Core {
             freed_waits: _,
             refold: _,
             none_due: _,
-            stripped_due: _,
             settings_due: _,
             asks_due: _,
             asks_new: _,
@@ -2115,12 +2086,8 @@ impl Core {
             replaced_reads: _,
             death_walks: _,
             rebuilds: _,
-            // set at each transaction's start, and what its end records (taken at the commit,
-            // dropped at a rollback)
-            time: _,
             // set outside transactions: identity, configuration, node-sync's settings; checked
             // unchanged by every transaction (the value below, `Engine::run`)
-            id,
             detect,
             key_salt,
             addenda_on,
@@ -2130,15 +2097,12 @@ impl Core {
             refs_watched,
             commit_listeners,
             forge_bad,
-            link_keys,
             held_link_keys,
-            followed_links,
             keep_bodies,
             list_bound,
             sourced_elsewhere,
             kept_at_readers,
             kept_scopes: _,
-            found,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
             #[cfg(debug_assertions)]
@@ -2234,18 +2198,6 @@ impl Core {
         n[..8] == now[..8] && nonce_count(&now).wrapping_sub(nonce_count(n)) <= self.later_sessions
     }
 
-    /// This node's tid: its node thing, which it writes as and holds roles as
-    /// (spec/permissions.md §1.2, own things).
-    pub(crate) fn tid(&self) -> Tid {
-        self.id.tid()
-    }
-
-    /// Whether `t` is an own thing of this node (spec/permissions.md §1.2 Own things): its node thing,
-    /// a held link key.
-    pub(crate) fn is_own(&self, t: &Tid) -> bool {
-        *t == self.tid() || self.link_keys.contains_key(t)
-    }
-
     /// The key this node signs as `thing` by (spec/permissions.md §1.2 Signed as), with the key the
     /// header names (`None`: `thing`'s record's, the first form): the record's key where this
     /// node holds it, else the first held key holding a grant on `thing` that is alive now. The
@@ -2275,7 +2227,34 @@ impl Core {
     fn new(id: Identity, clock: Arc<dyn Clock>, session: osis_crdt::Session, expiring: osis_crdt::Session, store_rows: memo::Changes) -> Core {
         let key_salt = osis_base::hash::derive_key("osis node key index", id.seed().expose());
         let mut core = Core {
-            id,
+            st: State {
+                followed_links: Default::default(),
+                grants_count_of: memo::Memo::new("grants count"),
+                link_keys: Default::default(),
+                epochs_of: memo::Memo::new("epochs"),
+                setting_timelines: memo::Memo::new("setting timeline"),
+                found: Default::default(),
+                waiting_carried: memo::Memo::new("waiting snapshot: bound"),
+                id,
+                timelines: held::Timelines::default(),
+                sides: crate::sides::Sides::default(),
+                ix: Indexes {
+                    keysets: JMap::by_run(|k| thing_run(&k.0)),
+                    keysets_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
+                    keysets_invalid_names: JSetMap::by_run(|k| thing_run(&k.0)),
+                    sealed: JMap::by_run(|k| thing_run(&k.0)),
+                    boxed: JMap::by_run(|k| thing_run(&k.0)),
+                    steps: JSetMap::by_run(|k| thing_run(&k.0)),
+                    by_thing: JSetMap::by_run(|k| thing_run(&k.0)),
+                    by_acting: JSetMap::by_run(|k| thing_run(&k.0)),
+                    // what a write frees of a reading-only cap is read again (`waits::wake`)
+                    secrets: JMap::noting_writes(),
+                    ..Indexes::default()
+                }
+                .named(),
+                schemas: JMap::default(),
+                time: Default::default(),
+            },
             hlc: Hlc::new(clock, Ts::default()),
             states: HashMap::new(),
             secrets_read: memo::Memo::new("secrets: decode"),
@@ -2316,8 +2295,6 @@ impl Core {
             opens_on: BTreeSet::new(),
             held_fates: memo::Cutoff::new("sync: held fate"),
             pages: HashMap::new(),
-            timelines: held::Timelines::default(),
-            sides: crate::sides::Sides::default(),
             detect: false,
             stale_things: BTreeSet::new(),
             stale_authors: BTreeSet::new(),
@@ -2328,22 +2305,7 @@ impl Core {
             stale_all: true,
             dirty: false,
             key_salt,
-            ix: Indexes {
-                keysets: JMap::by_run(|k| thing_run(&k.0)),
-                keysets_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
-                keysets_invalid_names: JSetMap::by_run(|k| thing_run(&k.0)),
-                sealed: JMap::by_run(|k| thing_run(&k.0)),
-                boxed: JMap::by_run(|k| thing_run(&k.0)),
-                steps: JSetMap::by_run(|k| thing_run(&k.0)),
-                by_thing: JSetMap::by_run(|k| thing_run(&k.0)),
-                by_acting: JSetMap::by_run(|k| thing_run(&k.0)),
-                // what a write frees of a reading-only cap is read again (`waits::wake`)
-                secrets: JMap::noting_writes(),
-                ..Indexes::default()
-            }
-            .named(),
             waits: crate::apply::Waits::default(),
-            schemas: JMap::default(),
             events: Events::default(),
             written: Vec::new(),
             skip_writer_rules: false,
@@ -2399,18 +2361,13 @@ impl Core {
             lie_floor: None,
             #[cfg(test)]
             junk_boxes: None,
-            link_keys: Default::default(),
             heard: Default::default(),
             claim_keys: Default::default(),
             claim_page: osis_blob::CLAIM_PAGE,
             held_link_keys: Default::default(),
-            followed_links: Default::default(),
-            epochs_of: memo::Memo::new("epochs"),
-            grants_count_of: memo::Memo::new("grants count"),
             role_key_epochs: memo::Memo::new("role key epochs"),
             unread_of: memo::Memo::new("unread"),
             store_rows,
-            time: Default::default(),
             // judged once after an open: a commit applied before a restart left it owed
             keep_bodies: false,
             list_bound: osis_commit::MAX_LIST_BYTES,
@@ -2423,18 +2380,15 @@ impl Core {
             entered: None,
             batched: None,
             touches: Default::default(),
-            waiting_carried: memo::Memo::new("waiting snapshot: bound"),
             part_bounds: memo::Memo::new("part bounds"),
             tree_roots: memo::Memo::new("tree roots"),
             tree_reach: HashMap::new(),
             reach_log: Vec::new(),
             timer_floor: 0,
             none_due: BTreeSet::new(),
-            stripped_due: BTreeSet::new(),
             settings_due: BTreeSet::new(),
             asks_due: BTreeSet::new(),
             asks_new: BTreeSet::new(),
-            drop_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             names_left: BTreeSet::new(),
             kept_due: BTreeSet::new(),
@@ -2452,7 +2406,6 @@ impl Core {
             openings: BTreeMap::new(),
             missed: BTreeSet::new(),
             live_bodies: memo::Memo::new("delta live"),
-            setting_timelines: memo::Memo::new("setting timeline"),
             covers: memo::Memo::new("covered"),
             pieces_below: memo::Memo::new("pieces: below"),
             piece_roots: memo::Memo::new("pieces: roots"),
@@ -2477,11 +2430,12 @@ impl Core {
             sourced_elsewhere: BTreeSet::new(),
             kept_at_readers: memo::StampedSet::default(),
             kept_scopes: Default::default(),
-            found: Default::default(),
             pend: None,
+            drops: None,
             pend_seen: BTreeMap::new(),
         };
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
+        core.drops = Some(crate::retention::drops::table(&core.ix.drops));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
         core.time.set(now);
@@ -2597,11 +2551,6 @@ impl Core {
         let gone_settings: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| a.ak.as_str() == osis_commit::retention::RETENTION && self.ix.commits.get(&id).is_some_and(|o| o.own_gone(*ai) != m.own_gone(*ai))).map(|(_, a)| a.tid).collect();
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
-        // a part held or missing invalid (a late part joining, a leftover kept, one reopened)
-        // goes at the transaction's end if judged so (`retention::drop_invalid`)
-        if (0..m.parts()).any(|ai| !m.valid_at(ai) && (m.holds(ai) || m.missing(ai))) {
-            self.drop_due.insert(id);
-        }
         self.note_none(&m);
         self.touches.note(&id, &m);
         // held again: its meta decides its covers from now on
@@ -2614,6 +2563,7 @@ impl Core {
         // what it reads through gives with it (`judge_gives`), its parts' verdicts among the reasons
         let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
         self.ix.commits.insert(id, m);
+        self.index_drops(&id);
         if new && self.ix.named_on.contains_key(&id) {
             self.judge_gives([id]);
         }
@@ -2661,6 +2611,9 @@ impl Core {
 
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
         let m = self.ix.commits.remove(id)?;
+        for ai in 0..m.parts() {
+            self.st.ix.drops.remove(&(*id, ai));
+        }
         self.ix.held.touch_commit(*id);
         // the sides taken in its disputes go with it
         crate::sides::forget_commit(self, id);
@@ -2781,24 +2734,18 @@ impl Core {
 
     /// Re-indexes which parts of commit `id` are invalid here (call after setting `Meta::valid`).
     pub fn index_validity(&mut self, id: &CommitId) {
-        let due = self.ix.commits.get(id).map(|m| self.kept_parts(id, m)).unwrap_or_default();
+        let due = self.st.ix.commits.get(id).map(|m| self.kept_parts(id, m)).unwrap_or_default();
         self.kept_due.extend(due);
-        let Some(m) = self.ix.commits.get(id) else { return };
+        let Some(m) = self.st.ix.commits.get(id) else { return };
         let mut settings = Vec::new();
         let mut addenda = Vec::new();
         for (ai, a) in m.view.aspects.iter().enumerate() {
             let k = (a.tid, a.ak.clone());
-            let flipped = if m.valid_at(ai) { self.ix.invalid.remove(&k, id) } else { self.ix.invalid.insert(k.clone(), *id) };
+            let flipped = if m.valid_at(ai) { self.st.ix.invalid.remove(&k, id) } else { self.st.ix.invalid.insert(k.clone(), *id) };
             // an addendum's verdict is an input of the reading of what it lists against a
             // rotation (`validity::Judge::counts`)
             if flipped && osis_schema::core_types::is_addenda(a.ak.as_str()) {
                 addenda.push(a.tid);
-            }
-            if !m.valid_at(ai) {
-                // held or missing, it drops if judged invalid (`retention::drop_invalid`)
-                if m.holds(ai) || m.missing(ai) {
-                    self.drop_due.insert(*id);
-                }
             }
             // a flip of a setting may move its thing's current setting (`validity::setting_moved`)
             if a.ak.as_str() == osis_commit::retention::RETENTION {
@@ -2816,6 +2763,20 @@ impl Core {
             self.update_timelines();
         }
         edits::index_validity(self, id);
+        self.index_drops(id);
+    }
+
+    /// Notes which parts of commit `id` are the drop table's subjects (`Indexes::drops`), from
+    /// its meta now (none once it is not held).
+    fn index_drops(&mut self, id: &CommitId) {
+        let n = self.st.ix.commits.get(id).map_or(0, |m| m.parts());
+        for ai in 0..n {
+            let on = self.st.ix.commits.get(id).is_some_and(|m| crate::retention::drops::subject(m, ai));
+            match on {
+                true => drop(self.st.ix.drops.insert((*id, ai))),
+                false => drop(self.st.ix.drops.remove(&(*id, ai))),
+            }
+        }
     }
 
     /// The commit that wrote dot `d` on `(tid, ak)`, if held.
@@ -3027,17 +2988,11 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 /// The transaction's end, steps 3 and 4 (notes/engine.md): invalid bodies, settings, re-judging,
 /// asks and covers; then destructions and what nothing held needs any more.
 fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
-    // a body judged invalid goes at the end of the transaction that judged it
-    // (spec/history.md §10 Invalid), after this node's addenda vouched for what they list;
-    // a memory transaction drops memory parts only (`drop_invalid`)
-    if !tx.core.drop_due.is_empty() {
-        r = then(r, || crate::retention::drop_invalid(tx));
-    }
-    tx.core.drop_due.clear();
-    if !tx.core.stripped_due.is_empty() {
-        r = then(r, || crate::retention::covers_stripped(tx));
-    }
-    tx.core.stripped_due.clear();
+    // the drop table's acts (`retention::drops`): a body judged invalid goes at the end of the
+    // transaction that judged it (spec/history.md §10 Invalid), after this node's addenda vouched
+    // for what they list, and a drop no reason holds any more is fetched again; a memory
+    // transaction acts on memory parts only
+    r = then(r, || crate::retention::drops::settle(tx));
     if !tx.core.settings_due.is_empty() {
         // the new timelines walk rows dated by this transaction's joins and validity
         // changes (a superseder turning invalid moves its victims' rows later), so the
@@ -3046,12 +3001,9 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::settings_changed(tx));
     }
     tx.core.settings_due.clear();
-    // what the steps above marked stale is judged, and what turned invalid goes, in this
+    // what the steps above marked stale is judged, and the drops it moved acted on, in this
     // transaction
-    if tx.core.stale() {
-        r = then(r, || crate::apply::rejudged(tx, false).and_then(|_| crate::retention::drop_invalid(tx)));
-    }
-    tx.core.drop_due.clear();
+    r = then(r, || crate::retention::drops::settle(tx));
     if !tx.core.asks_due.is_empty() {
         r = then(r, || crate::sync::missing::judge_due(tx));
     }
@@ -3087,11 +3039,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     if r.is_ok() {
         crate::apply::paths::refresh(tx);
     }
-    while r.is_ok() && tx.core.stale() {
-        r = then(r, || crate::apply::rejudged(tx, false).and_then(|_| crate::retention::drop_invalid(tx)));
-        tx.core.drop_due.clear();
-    }
-    r
+    then(r, || crate::retention::drops::settle(tx))
 }
 
 /// The transaction's end, step 5 (notes/engine.md): what follows every change above, settled

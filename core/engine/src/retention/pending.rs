@@ -4,6 +4,7 @@
 
 use super::{T_EXPIRY, known_purged, leftover, make_leftover, writes_of};
 use crate::engine::Tx;
+use crate::engine::judge::Judge;
 use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid};
 use osis_commit::{Decoded, Header};
@@ -38,7 +39,7 @@ pub(crate) fn pending_drops(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_comm
         if let Some(t) = h.expires {
             tx.put_timer(t, id, ai, T_EXPIRY)?;
         }
-        if known_purged(tx, h, id, ai)? {
+        if known_purged(&mut Judge::of(tx), h, id, ai)? {
             strip_purged(tx, id, blob, h, ai)?;
         } else if h.kind.is_compaction() {
             strip_carried_waiting(tx, id, blob, h, ai)?;
@@ -66,11 +67,11 @@ fn strip_carried_waiting(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit:
     if list.members().is_empty() {
         return Ok(());
     }
-    let bound = osis_base::memo::Memo::get_in(tx, |tx| &tx.core.waiting_carried, &(*id, ai), |tx| {
+    let bound = osis_base::memo::Memo::get_in(&mut Judge::of(tx), |j| &j.st().waiting_carried, &(*id, ai), |j| {
         // read for the answer's life: its commit leaving the pending set moves it, so the memo's
         // sweep drops it (bounded by what waits); a look re-pending it unchanged does not (`pend`)
-        let _ = tx.core.ix.pending.get(id);
-        bound(tx, id, &part, h, ai)
+        let _ = j.st().ix.pending.get(id);
+        bound(j, id, &part, h, ai)
     });
     if !bound.is_ok_and(|b| b.is_some_and(|b| b.meets(list.members()))) {
         return Ok(());
@@ -89,25 +90,25 @@ fn strip_carried_waiting(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit:
 /// Whether snapshot part `part` (aspect `ai` of waiting commit `id`, header `h`) may carry a
 /// copy of a write its aspect's gone list names (`strip_carried_waiting` strips it then): read by
 /// the pend verdict (`apply::pend`), which a list moving judges again.
-pub(crate) fn carries_gone(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, ai: usize) -> bool {
+pub(crate) fn carries_gone(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_commit::Part, h: &Header, ai: usize) -> bool {
     let Some(a) = h.aspects.get(ai).filter(|_| h.kind.is_compaction() && part.delta != emptied()) else { return false };
-    let list = tx.core.ix.gone.copy_of(&(a.tid, a.ak.clone()));
+    let list = j.st().ix.gone.copy_of(&(a.tid, a.ak.clone()));
     if list.members().is_empty() {
         return false;
     }
-    let bound = osis_base::memo::Memo::get_in(tx, |tx| &tx.core.waiting_carried, &(*id, ai), |tx| {
-        let _ = tx.core.ix.pending.get(id);
-        bound(tx, id, part, h, ai)
+    let bound = osis_base::memo::Memo::get_in(j, |j| &j.st().waiting_carried, &(*id, ai), |j| {
+        let _ = j.st().ix.pending.get(id);
+        bound(j, id, part, h, ai)
     });
     bound.is_ok_and(|b| b.is_some_and(|b| b.meets(list.members())))
 }
 
 /// What snapshot part `part` (aspect `ai` of commit `id`, header `h`) carries (`Carried`);
 /// `None` when it is no snapshot it can join, `Err` when it cannot be read yet.
-fn bound(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, ai: usize) -> std::result::Result<Option<super::snapshot::Carried>, ()> {
+fn bound(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_commit::Part, h: &Header, ai: usize) -> std::result::Result<Option<super::snapshot::Carried>, ()> {
     let Some(a) = h.aspects.get(ai) else { return Ok(None) };
-    let Some(dedup) = tx.core.dedup(&a.tid) else { return Err(()) };
-    let Some(Decoded::Snapshot(snap)) = verify_waiting(tx, id, part, h, &dedup)? else { return Ok(None) };
+    let Some(dedup) = j.st().dedup(&a.tid) else { return Err(()) };
+    let Some(Decoded::Snapshot(snap)) = verify_waiting(j, id, part, h, &dedup)? else { return Ok(None) };
     let mut c = super::snapshot::Carried::default();
     c.add(&snap.fragment);
     Ok(Some(c))
@@ -123,7 +124,7 @@ fn carried(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header,
         return Ok(None);
     }
     let Some(dedup) = tx.core.dedup(&a.tid) else { return Err(()) };
-    let Some(Decoded::Snapshot(snap)) = verify_waiting(tx, id, part, h, &dedup)? else { return Ok(None) };
+    let Some(Decoded::Snapshot(snap)) = verify_waiting(&mut Judge::of(tx), id, part, h, &dedup)? else { return Ok(None) };
     let mut f = snap.fragment.clone();
     let taken = super::strip_taking(&list.members(), &mut f);
     if f == snap.fragment {
@@ -170,10 +171,10 @@ fn take_slot(b: &mut osis_commit::CommitBlob, ai: usize) -> bool {
 
 /// Part `part` of commit `id` (header `h`) checked and decoded as `apply::examine` would, `Err`
 /// when it cannot be read yet (a page away; parked: this build cannot read it), `Ok(None)` when bad.
-pub(crate) fn verify_waiting(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, dedup: &osis_crypto::Secret32) -> std::result::Result<Option<Decoded>, ()> {
+pub(crate) fn verify_waiting(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_commit::Part, h: &Header, dedup: &osis_crypto::Secret32) -> std::result::Result<Option<Decoded>, ()> {
     osis_base::costs::count("waiting snapshot: decoded", 1);
     let mut interner = osis_crdt::Interner::new();
-    let mut blobs = crate::engine::blobs::TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
+    let mut blobs = j.blobs();
     let mut paged = osis_blob::BlobReader::judging(dedup, h, &mut blobs);
     let reader: &mut dyn osis_crdt::PageSource = &mut paged;
     match osis_commit::verify_part(h, id, part, dedup, &mut interner, Some(reader)) {
@@ -202,7 +203,7 @@ fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBl
     let Some(dedup) = tx.core.dedup(&a.tid) else { return Ok(()) };
     let Some(p) = blob.parts.iter_mut().find(|p| p.ai == ai && p.delta != emptied()) else { return Ok(()) };
     // done: stripped and emptied; else it goes (spec/history.md §8 Waiting parts; parked: spec/versioning.md §2)
-    let done = match verify_waiting(tx, id, p, h, &dedup) {
+    let done = match verify_waiting(&mut Judge::of(tx), id, p, h, &dedup) {
         Ok(Some(Decoded::Delta(mut d))) => {
             d.fragment.remove_gone(&|x| o.iter().any(|y| y.owns(x)));
             let mut kept = leftover::get(tx, &a.tid, &a.ak, id, ai)?.map(|l| l.fragment).unwrap_or_default();
@@ -305,7 +306,7 @@ pub(crate) fn stripped_joined(tx: &mut Tx<'_>, id: &CommitId, joined: &[(usize, 
             changed.insert(k);
         }
         if let Some(a) = h.aspects.get(ai)
-            && !known_purged(tx, &h, id, ai)?
+            && !known_purged(&mut Judge::of(tx), &h, id, ai)?
         {
             tx.core.stale_things.insert(a.tid);
         }

@@ -95,7 +95,7 @@ impl Carried {
 /// not held (no row). A void commit is carried by none: the walk reads nothing of it, and the
 /// other commits of a source have disjoint counters on an aspect (spec/commits.md §4), so the
 /// one holding a run's first counter is the last starting at or below it.
-pub(crate) fn carried(core: &Core, s: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
+pub(crate) fn carried(core: &crate::engine::State, s: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
     let Some(row) = core.held_snapshots(&(*tid, ak.clone())).find(|x| x.1 == *s) else { return Vec::new() };
     let zero = CommitId([0; 32]);
     let mut out = Vec::new();
@@ -119,7 +119,7 @@ pub(crate) fn carried(core: &Core, s: &CommitId, tid: &Tid, ak: &Ak) -> Vec<Comm
 
 /// The held snapshots' parts carrying commit `c` (view `v`, held or about to be): `carried` from
 /// the commit's side, per aspect of it a lookup in each held snapshot's writes.
-pub(crate) fn carriers(core: &Core, c: &CommitId, v: &crate::engine::View) -> Vec<osis_perm::WriteId> {
+pub(crate) fn carriers(core: &crate::engine::State, c: &CommitId, v: &crate::engine::View) -> Vec<osis_perm::WriteId> {
     if !v.kind.has_own_writes() || core.ix.void.contains(c) {
         return Vec::new();
     }
@@ -843,7 +843,7 @@ pub(crate) fn whole_replace(h: &Header, ak: &Ak, f: &Fragment) -> bool {
 }
 
 /// `author`'s valid own replaces of `(tid, ak)` held here, oldest first.
-fn own_replaces<'c>(core: &'c Core, tid: &Tid, ak: &Ak, author: &Tid) -> impl DoubleEndedIterator<Item = (Ts, CommitId)> + 'c {
+fn own_replaces<'c>(core: &'c crate::engine::State, tid: &Tid, ak: &Ak, author: &Tid) -> impl DoubleEndedIterator<Item = (Ts, CommitId)> + 'c {
     let (tid, ak2) = (*tid, ak.clone());
     core.ix
         .own_replaces
@@ -863,7 +863,7 @@ pub(crate) fn own_replace(core: &Core, s: &CommitId, tid: &Tid, ak: &Ak) -> bool
 
 /// The own replaces that may cover `c` on `(tid, ak)`: its author's two newest valid held
 /// own replaces later than it, none for a memory commit (`covered` asks for two).
-pub(crate) fn own_covers(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
+pub(crate) fn own_covers(core: &crate::engine::State, c: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
     let Some(m) = core.ix.commits.get(c) else { return Vec::new() };
     if m.view.memory || !own_aspect(ak) {
         return Vec::new();
@@ -930,7 +930,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     if stamped_later(tx.core, c, s) {
         return Ok(Some(false));
     }
-    // a snapshot body still to arrive (or missing again, `uncover`): nothing is established
+    // a snapshot body still to arrive (or missing again): nothing is established
     // without its content (a delta's frontier or absorbed check below stands alone)
     if tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction() && m.missing(cai)) {
         return Ok(None);

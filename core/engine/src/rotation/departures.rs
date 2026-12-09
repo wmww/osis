@@ -10,6 +10,7 @@
 //! with its `until` disregarded (`key_role`), so a grant past its `until` departs only by its
 //! removal (a finalize, spec/permissions.md §2.3).
 
+use crate::engine::State;
 use crate::engine::{Core, On, Tx};
 use crate::error::Result;
 use crate::flows::secrets_in;
@@ -63,7 +64,7 @@ fn key_of(p: &osis_perm::Point) -> osis_keys::Key {
 /// counts); its start is the grant before the first of them (the record grant). Only commits this
 /// node holds: names are met by holding them. The timeline is read whole only for a write
 /// applying nothing (its verdicts over other grants and its author's role are judged there).
-pub(crate) fn grant_logs<'t>(core: &Core, on: &On<'t>, a: &Tid) -> BTreeMap<Tid, GrantLog> {
+pub(crate) fn grant_logs<'t>(core: &crate::engine::State, on: &On<'t>, a: &Tid) -> BTreeMap<Tid, GrantLog> {
     let mut by: BTreeMap<Tid, Vec<(osis_perm::Point, WriteId, &'t RoleCommit, &'t GrantOp)>> = BTreeMap::new();
     for (w, mc, op) in on.held() {
         let Some(holder) = op.holder.thing() else { continue };
@@ -257,7 +258,7 @@ pub(crate) fn grant_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure
 ///
 /// The time is read up to the next `until` the answer turns at (`Clock::at`): a memo reading it
 /// (a thing's epochs, `Core::record_grant_leaving`) holds until then, not moving at every tick.
-pub fn may_rotate(core: &Core, who: &Tid, a: &Tid) -> BTreeSet<Role> {
+pub fn may_rotate(core: &State, who: &Tid, a: &Tid) -> BTreeSet<Role> {
     let skip = super::members::key_skip(core);
     let role = core.time.at(|now| {
         let ts = crate::flows::ts_at(now);
@@ -294,7 +295,7 @@ pub(super) fn own_leaving(core: &Core, a: &Tid, d: &Departure) -> Option<osis_ba
 /// (`key_role`), when it is this node's own self-removal (`own_leaving_write`). A later write
 /// changing nothing (a sibling's concurrent removal of the same grant) leaves the removal it
 /// follows the one behind the departure.
-fn own_removal_on(core: &Core, tl: &Timeline, a: &Tid, holder: &Tid) -> Option<osis_base::CommitId> {
+fn own_removal_on(core: &crate::engine::State, tl: &Timeline, a: &Tid, holder: &Tid) -> Option<osis_base::CommitId> {
     let changed = |mc: &RoleCommit, op: &GrantOp| key_role(tl.edges_at(Some(mc.point())).get(holder, a)) != key_role(op.grant.as_ref());
     let (mc, op) = grant_writes(tl, a).filter(|(mc, op)| op.holder == osis_base::Holder::Thing(*holder) && changed(mc, op)).max_by_key(|(mc, _)| mc.point())?;
     own_leaving_write(core, tl, a, mc, op).then_some(mc.id)
@@ -304,26 +305,26 @@ fn own_removal_on(core: &Core, tl: &Timeline, a: &Tid, holder: &Tid) -> Option<o
 /// node's own self-removal (spec/permissions.md §2.3, spec/keys.md §15 Own self-removal): it lowers the grant, it is a
 /// self-removal, and it was made here, or by an own thing, or of a holder its own things
 /// administer (the account), whichever node made it: it waits for it to be out.
-fn own_leaving_write(core: &Core, tl: &Timeline, a: &Tid, mc: &RoleCommit, op: &GrantOp) -> bool {
+fn own_leaving_write(core: &crate::engine::State, tl: &Timeline, a: &Tid, mc: &RoleCommit, op: &GrantOp) -> bool {
     let Some(h) = op.holder.thing() else { return false };
     let own = own_author(core, &mc.id, &mc.author) || administered(core, &h);
     own && departure_of(tl, a, mc, op).is_some() && crate::apply::validity::self_removal(core, &mc.author, a, &h, mc.ts)
 }
 
 /// Whether commit `c` signed as `author` is this node's: made here, or signed as an own thing.
-fn own_author(core: &Core, c: &osis_base::CommitId, author: &Tid) -> bool {
+fn own_author(core: &crate::engine::State, c: &osis_base::CommitId, author: &Tid) -> bool {
     core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local) || core.is_own(author)
 }
 
 /// Whether this node's own things administer `h` (its account): a self-removal of `h` is the
 /// node's own, whichever of `h`'s nodes made it (spec/keys.md §15 Own self-removal).
-fn administered(core: &Core, h: &Tid) -> bool {
+fn administered(core: &crate::engine::State, h: &Tid) -> bool {
     core.is_own(h) || core.role_now(&core.tid(), h) == Some(Role::Admin)
 }
 
 /// Whether the newest write changing `holder`'s grant on `a` is an own self-removal sync waits
 /// on (`own_removal_on`, `held_wait`).
-pub(crate) fn own_leave_waits(core: &Core, a: &Tid, holder: &Tid) -> bool {
+pub(crate) fn own_leave_waits(core: &State, a: &Tid, holder: &Tid) -> bool {
     !core.ix.held_wait.is_empty() && core.timelines().get(a).and_then(|tl| own_removal_on(core, tl, a, holder)).is_some_and(|c| core.ix.held_wait.contains(&c))
 }
 

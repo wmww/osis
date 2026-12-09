@@ -1100,12 +1100,14 @@ fn kept_snapshots_stay_within_their_window() {
     }
 }
 
-/// A kept set (`kept_set`) of n elements, compacted: the work of one more element added, then of
-/// a body the snapshot covers dropped (`Engine::drop_body`), each with its transaction's dating.
+/// A kept set (`kept_set`, D one day) of n elements, its first removed past D, compacted: the
+/// work of one more element added, then of the first's body, out of history, dropped under the
+/// snapshot (`Engine::drop_body`), each with its transaction's dating.
 fn kept_set_changes(n: usize) -> [Work; 2] {
     let (mut lp, t, ids) = kept_set(n);
     let k = ak("t:keptset.0");
-    lp.advance(1);
+    kept_op(&mut lp, t, Op::Remove(Value::Str("e0".into())));
+    lp.advance(25 * 3_600_000);
     lp.peers[0].engine.snapshot(&t, &k).unwrap().unwrap();
     let (_, edit) = measured_at(&mut lp, 0, |lp| kept_op(lp, t, Op::Add(Value::Str("more".into()))));
     let (_, drop) = measured_at(&mut lp, 0, |lp| lp.peers[0].engine.drop_body(&ids[0], &t, &k).unwrap());
@@ -2472,4 +2474,45 @@ fn the_pend_table_judges_what_moved() {
     for (i, what) in ["an arrival: verdicts judged", "an arrival: examinations", "a record: verdicts judged", "a record: examinations"].into_iter().enumerate() {
         flat(what, small[i], big[i]);
     }
+}
+
+/// A node holding `n` writes of one register dropped as covered under its snapshot (node-sync's
+/// covered drops, `covered::drop_all_covered`), then the drop table's work (its verdicts judged,
+/// `retention::drops`) for the drops themselves, a write on another thing and a write on the
+/// register, with how many dropped.
+fn drops_work(n: usize) -> [u64; 4] {
+    let mut lp = crate::common::net_one(1);
+    let (t, u) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0));
+    let reg = crate::common::REG;
+    let mut writes = Vec::new();
+    for i in 0..n {
+        let mut m = Mutation::new();
+        m.set(t, &reg, &s(&format!("v{i}"))).unwrap();
+        writes.push(lp.peers[0].commit(m).unwrap().unwrap());
+    }
+    lp.advance(1);
+    lp.peers[0].engine.snapshot(&t, &ak("t:reg.0")).unwrap().unwrap();
+    let (dropped, drops) = measured_at(&mut lp, 0, |lp| crate::covered::drop_all_covered(&mut lp.peers[0].engine).unwrap().len());
+    assert!(dropped >= n - 1, "the covered writes drop: {dropped} of {n}");
+    let write = |lp: &mut LocalPeer, on: Tid, v: &str| {
+        let mut m = Mutation::new();
+        m.set(on, &reg, &s(v)).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+    };
+    let (_, other) = measured_at(&mut lp, 0, |lp| write(lp, u, "other"));
+    let (_, same) = measured_at(&mut lp, 0, |lp| write(lp, t, "same"));
+    let get = |w: &Work| w.spans.get("drops").copied().unwrap_or(0);
+    [get(&drops), get(&other), get(&same), dropped as u64]
+}
+
+// spec/history.md §1 (a drop stands while any of its reasons does), notes/verdicts-design.md
+// (Cost model): with n bodies dropped as covered, the drop table judges each drop once as it is
+// made, a write elsewhere judges none of them, and a write on their aspect judges what it moved,
+// never every drop held.
+#[test]
+fn the_drop_table_judges_what_moved() {
+    let (small, big) = (drops_work(20), drops_work(200));
+    linear("the drops made: verdicts judged", small[0], big[0]);
+    flat("a write elsewhere: verdicts judged", small[1], big[1]);
+    flat("a write on their aspect: verdicts judged", small[2], big[2]);
 }

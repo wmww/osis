@@ -701,14 +701,6 @@ fn after_store(tx: &mut Tx<'_>, j: &Joins) {
     }
 }
 
-/// `rebuild` of `(tid, ak)` in an apply: noted for its events and indexes.
-fn rebuild_changed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, j: &mut Joins) -> Result<()> {
-    rebuild(tx, tid, ak)?;
-    j.changed.insert((*tid, ak.clone()));
-    j.touched.whole(tid, ak);
-    Ok(())
-}
-
 /// The derived indexes of every aspect the joins changed (`observe_touched`).
 fn observe_all(tx: &mut Tx<'_>, j: &Joins) -> Result<()> {
     for (tid, ak) in &j.changed {
@@ -797,8 +789,8 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
 /// epoch's rotation. Inputs: the header, signed by the writer; the epoch's wait, its keyset's
 /// (`rotation::members::set_waiting`). Each such part leaves the state as a copy arriving now
 /// would wait: a held one (`retention::unhold`) with its bytes to the commit's pending copy
-/// (`late_parts`); one dropped as covered or invalid is missing, to be fetched
-/// (`retention::unhold_dropped`): a waiting part keeps its body and is judged only once its wait
+/// (`late_parts`); one dropped as covered or invalid is missing, to be fetched, by its drop
+/// verdict (`retention::drops`): a waiting part keeps its body and is judged only once its wait
 /// ends (spec/history.md §4, spec/commits.md §4), so neither drop holds for it.
 /// Cost: per move of a followed epoch's inputs, the commits naming that epoch.
 fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
@@ -810,11 +802,7 @@ fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
         let Some(m) = tx.core.ix.commits.get(&id).cloned() else { continue };
         let core = &*tx.core;
         let waits = |ai: &usize| m.header.aspects.get(*ai).is_some_and(|a| super::epoch_waits(core, &m.header, a).is_some());
-        let dropped: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.dropped(*ai).is_some_and(|d| d.as_cover() || d.why == crate::engine::DropFor::Invalid) && waits(ai)).collect();
         let waiting: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && waits(ai)).collect();
-        for ai in dropped {
-            crate::retention::unhold_dropped(tx, &id, ai)?;
-        }
         if waiting.is_empty() {
             continue;
         }
@@ -886,14 +874,6 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     crate::retention::forget_joined_leftovers(tx, &h, id, &late)?;
     note_held_rules(tx, &h, id, &parts)?;
     after_store(tx, &j);
-    // a snapshot back and judged invalid carries nothing: the parts dropped under its cover
-    // alone are missing again, as when a held one turns invalid (spec/validity.md §2.6)
-    let fell: Vec<usize> = if h.kind.is_compaction() { late.iter().copied().filter(|ai| tx.core.ix.commits.get(id).is_some_and(|m| !m.valid_at(*ai))).collect() } else { Vec::new() };
-    for ai in fell {
-        let Some(a) = h.aspects.get(ai) else { continue };
-        crate::retention::uncover(tx, &a.tid, &a.ak)?;
-        rebuild_changed(tx, &a.tid, &a.ak, &mut j)?;
-    }
     // expiry and purges for the late parts (a late snapshot part carrying purged values too)
     crate::retention::stripped_joined(tx, id, &parts.stripped_joined(), &mut j.changed)?;
     crate::retention::on_late(tx, id, Some(&late), &mut j.changed)?;
@@ -1014,9 +994,6 @@ impl Touched {
             }
             (slot, _) => *slot = None,
         }
-    }
-    pub(super) fn whole(&mut self, tid: &Tid, ak: &Ak) {
-        self.0.insert((*tid, ak.clone()), None);
     }
 }
 

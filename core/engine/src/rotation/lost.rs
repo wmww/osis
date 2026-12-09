@@ -2,6 +2,7 @@
 //! dropping the secrets of things this node no longer reads, unless a pending grant may yet give
 //! them back, and the pending-commit checks that decide it.
 
+use crate::engine::State;
 use crate::engine::{Core, Engine, Tx};
 use crate::error::{Error, Result};
 use crate::flows::now_ts;
@@ -94,7 +95,7 @@ pub(crate) fn load_kept(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 /// Whether the node holds `min` or above on `a` now (`role_here`).
-fn holds_at(core: &Core, a: &Tid, min: Role) -> bool {
+fn holds_at(core: &crate::engine::State, a: &Tid, min: Role) -> bool {
     role_here(core, a) >= Some(min)
 }
 
@@ -136,7 +137,7 @@ pub fn node_role(core: &Core, a: &Tid) -> Option<Role> {
 /// (itself, a held link key) and the public hold on `a` by paths with key access
 /// (`Core::keyed_role_now`), where `a`'s grants count (`grants_count`), else the public's. What
 /// it may hold secrets of, read and keep.
-pub(crate) fn role_here(core: &Core, a: &Tid) -> Option<Role> {
+pub(crate) fn role_here(core: &State, a: &Tid) -> Option<Role> {
     if !grants_count(core, a) {
         return core.keyed_role_now(&Tid::PUBLIC, a);
     }
@@ -145,14 +146,14 @@ pub(crate) fn role_here(core: &Core, a: &Tid) -> Option<Role> {
 
 /// What the node holds on `a` for keys by `a`'s grants as held (`role_here`), whether or not
 /// they count.
-pub(crate) fn held_role(core: &Core, a: &Tid) -> Option<Role> {
+pub(crate) fn held_role(core: &crate::engine::State, a: &Tid) -> Option<Role> {
     held_by(core, a, |m| core.keyed_role_now(m, a))
 }
 
 /// The best `role` of its node thing, the public, and each own thing among the holders reaching
 /// `a` (an own thing holding nothing there gives nothing, so a link key taken up moves only what
 /// it holds on).
-fn held_by(core: &Core, a: &Tid, role: impl Fn(&Tid) -> Option<Role>) -> Option<Role> {
+fn held_by(core: &crate::engine::State, a: &Tid, role: impl Fn(&Tid) -> Option<Role>) -> Option<Role> {
     let holders = core.time.at(|now| {
         let (r, until) = core.timelines().roles_now(a, crate::flows::ts_at(now));
         (r, until.map(|u| u.0))
@@ -168,7 +169,7 @@ fn held_by(core: &Core, a: &Tid, role: impl Fn(&Tid) -> Option<Role>) -> Option<
 /// and gives the node nothing, whoever it names. The walk down from `a` through what it is
 /// named on, stopping at the first thing synced: O(the things reached, each once), memoized per
 /// thing (`Core::grants_count_of`).
-pub(crate) fn grants_count(core: &Core, a: &Tid) -> bool {
+pub(crate) fn grants_count(core: &crate::engine::State, a: &Tid) -> bool {
     core.grants_count_of.get(a, || {
         let mut seen = BTreeSet::from([*a]);
         let mut todo = vec![*a];
@@ -199,7 +200,7 @@ pub(crate) fn grants_count(core: &Core, a: &Tid) -> bool {
 /// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 The node's role):
 /// an own thing, a thing it holds (read, kept unread or as a stub), or a link it redeems (its
 /// unit is in the sync set from the link's text, spec/sync-set.md §4).
-fn syncs(core: &Core, t: &Tid) -> bool {
+fn syncs(core: &crate::engine::State, t: &Tid) -> bool {
     core.is_own(t) || core.ix.closure.holds_any(t) || core.followed_links.contains(t)
 }
 
@@ -210,18 +211,18 @@ fn own_things(core: &Core) -> Vec<Tid> {
 
 /// Whether the node's roles give it `a`'s sync secrets (spec/keys.md §15 Lost access): sync
 /// or above (`holds_at`).
-fn holds_sync(core: &Core, a: &Tid) -> bool {
+fn holds_sync(core: &crate::engine::State, a: &Tid) -> bool {
     holds_at(core, a, Role::Sync)
 }
 
 /// Whether the node (`holds_at`) reads `a` now: read or above.
-pub(crate) fn readable(core: &Core, a: &Tid) -> bool {
+pub(crate) fn readable(core: &crate::engine::State, a: &Tid) -> bool {
     holds_at(core, a, Role::Read)
 }
 
 /// Whether the node's roles on `a` now give it secrets there (spec/keys.md §15 Lost access: a node
 /// holds no secret of a thing it cannot read): every role's, reading `a`; none else.
-fn may_hold(core: &Core, a: &Tid) -> bool {
+fn may_hold(core: &crate::engine::State, a: &Tid) -> bool {
     readable(core, a)
 }
 
@@ -229,7 +230,7 @@ fn may_hold(core: &Core, a: &Tid) -> bool {
 /// taken back): every role's where its roles give them (`may_hold`), the sync secret where
 /// they give only sync. Every applied box is opened by this rule (`Core::ingest_view`), so no
 /// box gives back what the trigger dropped.
-pub(crate) fn may_take_role(core: &Core, a: &Tid, r: Role) -> bool {
+pub(crate) fn may_take_role(core: &crate::engine::State, a: &Tid, r: Role) -> bool {
     may_hold(core, a) || r == Role::Sync && holds_sync(core, a)
 }
 
@@ -243,7 +244,7 @@ pub(crate) fn may_take_role(core: &Core, a: &Tid, r: Role) -> bool {
 /// Invariant: once the role commits held of `a` give the node no role at `r`, it derives no
 /// secret of `r` of `a` beyond an own self-removal's wait; what derivation read is dropped by the
 /// lost-access drop (`content_unread`).
-pub(crate) fn may_derive(core: &Core, a: &Tid, r: Role) -> bool {
+pub(crate) fn may_derive(core: &State, a: &Tid, r: Role) -> bool {
     let Some(on) = core.timelines().on(a) else { return true };
     held_role(core, a) >= Some(if r == Role::Sync { Role::Sync } else { Role::Read }) || may_take_role(core, a, r) || core.ix.held_wait.iter().any(|c| on.grants().role_commit(c).is_some())
 }

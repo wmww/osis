@@ -4,6 +4,7 @@
 //! (un-merge or re-merge, spec/crdt.md §4.6). Also the role-commit content rules
 //! osis-commit cannot see (spec/commits.md §2).
 
+use crate::engine::State;
 use crate::engine::write::required_role;
 use crate::engine::{Core, Meta, Owned, Tx, View};
 use crate::error::{Error, Result};
@@ -357,7 +358,7 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
 /// it ends by the entries it resets, so each such reset's creation must be held; if not, the
 /// commit applies nothing yet (`add_role_commit`). A reset beside a put of a live grant for its
 /// key decides nothing: the put sets the grant whatever it replaces.
-fn grant_ops(core: &Core, target: &Tid, g: Grants, es: &[Entry], own: Option<&Owned>) -> (Vec<GrantOp>, bool) {
+fn grant_ops(core: &crate::engine::State, target: &Tid, g: Grants, es: &[Entry], own: Option<&Owned>) -> (Vec<GrantOp>, bool) {
     let mut per: BTreeMap<Holder, Option<Grant>> = BTreeMap::new();
     for (d, k, v) in es {
         if let (Some(m), Some(e)) = (k, v)
@@ -478,14 +479,14 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
         if h.frontier.is_some() {
             crate::flows::addenda::note_due(core, id);
         }
-        core.ix.held.remove(id);
+        core.st.ix.held.remove(id);
     } else {
         // a role commit states one path (spec/wire.md §4); a split one's grant writes rest on none
         let (listed, direct) = match path {
             osis_commit::Paths::One(p) => (p.things.clone(), p.direct),
-            osis_commit::Paths::Split(_) => return core.ix.held.remove(id),
+            osis_commit::Paths::Split(_) => return core.st.ix.held.remove(id),
         };
-        core.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops });
+        core.st.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops });
     }
 }
 
@@ -521,7 +522,7 @@ pub(crate) type WritePlace = (bool, Tid, Holder);
 /// its author's record's: what `apply::commit_key` verified its signature with (its invariant).
 /// A commit is held only once that check passed; where the record is not held the zero key
 /// stands in, which no record holds and no grant names.
-pub(crate) fn signing_key(core: &Core, h: &View) -> SignKey {
+pub(crate) fn signing_key(core: &crate::engine::State, h: &View) -> SignKey {
     h.key.or_else(|| core.created(&h.author).and_then(CreationRecord::key)).unwrap_or(SignKey([0; 32]))
 }
 
@@ -557,7 +558,7 @@ pub(crate) fn write_place(mint: &BTreeMap<Tid, Holder>, key: SignKey, author: Ti
 /// judged as it is. `record`: the records held, or carried by the commit. No other path is read:
 /// one that would also lead to `t` judges nothing (§1.4 Paths).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn unreached(core: &Core, author: Tid, key: Option<SignKey>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, grant_class: bool, leaves: bool, at: Place, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
+pub(crate) fn unreached(core: &State, author: Tid, key: Option<SignKey>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, grant_class: bool, leaves: bool, at: Place, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
     let holder = leaves.then(|| Holder::Thing(along.last().copied().unwrap_or(author)));
     // the key its signature verified with (`apply::commit_key`)
     let key = key.or_else(|| record(&author).and_then(|r| r.key())).unwrap_or(SignKey([0; 32]));
@@ -569,7 +570,7 @@ pub(crate) fn unreached(core: &Core, author: Tid, key: Option<SignKey>, along: &
 /// A write's judgment reads only writes ordered strictly before it, so it ends, and never reads an
 /// grant past where that grant's judging stands.
 struct Reach<'a> {
-    core: &'a Core,
+    core: &'a State,
     record: &'a dyn Fn(&Tid) -> Option<CreationRecord>,
     /// A grant (holder, thing) -> its writes judged: the first not itself unjudgeable (`Ok`), or the
     /// last of those before it judged so far (`Err`), all unjudgeable.
@@ -593,7 +594,7 @@ fn chains(members: impl IntoIterator<Item = Tid>, record: &dyn Fn(&Tid) -> Optio
 }
 
 impl<'a> Reach<'a> {
-    fn new(core: &'a Core, record: &'a dyn Fn(&Tid) -> Option<CreationRecord>) -> Self {
+    fn new(core: &'a State, record: &'a dyn Fn(&Tid) -> Option<CreationRecord>) -> Self {
         Reach { core, record, first: BTreeMap::new() }
     }
 
@@ -614,7 +615,7 @@ impl<'a> Reach<'a> {
     /// Whether a held grant write on `p`'s grant on `q`, not itself unjudgeable, is ordered before
     /// `at`: whether the first such is.
     fn arrived(&mut self, p: Holder, q: Tid, at: Place) -> bool {
-        let core: &'a Core = self.core;
+        let core: &'a State = self.core;
         loop {
             let after = match self.first.get(&(p, q)) {
                 Some(Ok(w)) => return self.before(core.ix.held.grant_commit(&w.commit), w, p, q, at),
@@ -672,7 +673,7 @@ impl<'a> Reach<'a> {
 /// entries, `known`: every grant part held of the commit resolved (`resolved`). A part making no
 /// write yet (a reset whose creation is not held, or not all known) is read as one write after
 /// every grant write of its commit, along the whole path.
-pub(crate) fn writes_unreached(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[Entry], known: bool, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
+pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usize, es: &[Entry], known: bool, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
     let (Some(a), osis_commit::Paths::One(p)) = (h.aspects.get(ai), &h.path) else { return false };
     let along = p.to(&a.tid);
     let end = along.last().copied().unwrap_or(h.author);
@@ -697,7 +698,7 @@ pub(crate) fn writes_unreached(core: &Core, h: &Header, id: &CommitId, ai: usize
 
 /// Whether every reset of the `roles.0` entries `es` of aspect `ai` of commit `id` names a write
 /// held here (`grant_ops`).
-pub(crate) fn resolved(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[Entry]) -> bool {
+pub(crate) fn resolved(core: &State, h: &Header, id: &CommitId, ai: usize, es: &[Entry]) -> bool {
     h.aspects.get(ai).is_none_or(|a| Grants::of(a.ak.as_str()).is_none_or(|g| grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).1))
 }
 
@@ -969,7 +970,7 @@ pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
 /// (spec/history.md §3 Timeline; `retention::history`).
 /// Judged by the parts' validity flags (`Meta::valid`, set by every re-judge), from the views
 /// alone: no header is decoded.
-pub(crate) fn settings(core: &Core, tid: &Tid) -> Arc<Settings> {
+pub(crate) fn settings(core: &crate::engine::State, tid: &Tid) -> Arc<Settings> {
     let Some(all) = core.ix.retention.get(tid) else { return Arc::default() };
     let valid = |p: &Point| core.ix.commits.get(&p.commit).is_some_and(|m| m.view.aspect(tid, osis_commit::retention::RETENTION).is_some_and(|ai| m.valid_at(ai) && !m.own_gone(ai)));
     Arc::new(all.iter().filter(|x| valid(x.0)).map(|(p, s)| (*p, s.clone())).collect())
@@ -1015,20 +1016,20 @@ pub(crate) fn reading(core: &Core, id: &CommitId) -> Option<osis_perm::Held> {
 }
 
 /// `reading` of a commit by its header and view, held or about to be.
-pub(crate) fn reading_of(core: &Core, id: &CommitId, h: &Header, view: &View) -> osis_perm::Held {
+pub(crate) fn reading_of(core: &State, id: &CommitId, h: &Header, view: &View) -> osis_perm::Held {
     read(core, id, h, view, true)
 }
 
 
 /// Whether part `a` of commit `id` is an un-making (`Indexes::unmakings`).
-pub(crate) fn unmaking(core: &Core, id: &CommitId, a: &osis_commit::AspectEntry) -> bool {
+pub(crate) fn unmaking(core: &crate::engine::State, id: &CommitId, a: &osis_commit::AspectEntry) -> bool {
     a.ak.as_str() == "actor.0" && core.ix.unmakings.contains(&(*id, a.tid))
 }
 
 /// `reading_of`; without `carries`, what a snapshot carries and what carries the commit are left
 /// out: judging the commit's own deltas reads neither (`Judge::by_path`), and listing them
 /// costs O(the commits carried).
-fn read(core: &Core, id: &CommitId, h: &Header, view: &View, carries: bool) -> osis_perm::Held {
+fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, carries: bool) -> osis_perm::Held {
     let void = core.ix.void.contains(id);
     let none = |a: &osis_commit::AspectEntry| Part { on: a.tid, path: Vec::new(), direct: 0, kind: PartKind::None };
     let mut parts = Vec::with_capacity(h.aspects.len());
@@ -1178,10 +1179,7 @@ impl<'a> Judge<'a> {
 /// of components evaluated anew, and below what a continued walk touched), the commits whose
 /// other inputs changed (`stale_commits`: void, required roles, overreach), every one after a
 /// rebuild at open (`stale_all`); so the cost follows the change, not the held set. Rebuilds
-/// aspects whose validity flipped; returns them. Again while a rebuild left some stale (a part
-/// `retention::uncover` made missing loses what its body judged, the role it required among
-/// them: perm's timelines read it anew). Ends: only `uncover` marks stale here, and it turns
-/// parts dropped as covered missing, never back.
+/// aspects whose validity flipped; returns them. Again while a rebuild left some stale.
 /// `judged`: every commit judged again is added (`atomic::pend_again` reads them).
 pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<Vec<(Tid, Ak)>> {
     let _s = osis_base::costs::span("rejudge");
@@ -1268,9 +1266,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     // verdicts first (the core read only), each held commit once: by thing, a commit under the
     // first re-judged thing among its aspects; then the commits re-judged whole
     let mut news: Vec<(CommitId, Vec<bool>)> = Vec::new();
-    // a missing part judged again and still invalid may be judgeable now (a record come): it
-    // drops if judged invalid (`retention::drop_invalid`)
-    let mut missing_due: Vec<CommitId> = Vec::new();
     // the things of `keys.0` parts judged again and invalid: where such a body stood may have
     // moved with its path's cuts (`Indexes::stood`), so their keysets are noted again
     let mut stood_due: BTreeSet<Tid> = BTreeSet::new();
@@ -1290,9 +1285,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 let old = m.valid_at(ai);
                 if !v && a.ak.as_str() == "keys.0" {
                     stood_due.insert(a.tid);
-                }
-                if !v && !old && m.missing(ai) {
-                    missing_due.push(*id);
                 }
                 if v != old {
                     let n = now.get_or_insert_with(|| m.valid().to_vec());
@@ -1337,12 +1329,11 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     let me = tx.core.tid();
     let mut own_fell: Vec<(CommitId, Vec<Tid>)> = Vec::new();
     // parts dropped while invalid that turn valid: missing again, fetched
-    let mut back: Vec<(CommitId, usize)> = Vec::new();
     let mut fresh = false;
     let current = tx.core.current_sessions();
     let mut falls: Vec<(Tid, Ak)> = Vec::new();
     for (id, now) in news {
-        let Some(m) = tx.core.ix.commits.get(&id) else { continue };
+        let Some(m) = tx.core.st.ix.commits.get(&id) else { continue };
         let h = m.header.clone();
         if h.author == me && h.kind.has_own_writes() && m.valid().iter().zip(&now).any(|(a, b)| *a && !*b) {
             own_fell.push((id, h.aspects.iter().map(|a| a.tid).collect::<BTreeSet<_>>().into_iter().collect()));
@@ -1361,9 +1352,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 }
                 if *b {
                     rose.insert((x.tid, x.ak.clone()));
-                    if m.dropped_invalid(ai) {
-                        back.push((id, ai));
-                    }
                 } else {
                     fell.entry((x.tid, x.ak.clone())).or_default().push((id, ai));
                     // a held part's fall: one missing here (a release's) marks nothing
@@ -1387,7 +1375,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     }
     drop(judge);
     keyset_flips.extend(stood_due);
-    tx.core.drop_due.extend(missing_due);
     for (t, ak) in falls {
         crate::sync::falls::fell(tx, &t, &ak)?;
     }
@@ -1406,8 +1393,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         let d = misjudged_on(tx.core, things.iter().chain(&under));
         debug_assert!(d.is_none(), "{} changed outside the re-judged set", d.unwrap_or_default());
     }
-    // what its body judged goes with it (`reopen`): judged again by the next pass
-    crate::retention::valid_again(tx, &back)?;
     // each aspect rebuilt once, after its flips and every purge request's verdict on it (a
     // requester's flip moves all its requests: one rebuild per request read the aspect's bodies
     // once each). Nothing in it reads a state (`run_batched`): what does runs after.
@@ -1417,15 +1402,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 // a memory aspect's rebuild is memory work, whatever transaction re-judges it
                 let memory = ak.ephemeral();
                 tx.in_class(memory, |tx| {
-                    let k = (*tid, ak.clone());
-                    // a snapshot turned invalid gives nothing (its writer no longer vouches for it,
-                    // spec/validity.md §2.6): parts dropped under its cover alone are missing again
-                    // (an own replace likewise, spec/history.md §6 Own replaces)
-                    let snaps = fell.get(&k).into_iter().flatten().any(|(c, _)| tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction() || (0..m.parts()).any(|ai| m.whole(ai))));
                     let _s = osis_base::costs::span("rejudge: rebuild");
-                    if snaps {
-                        crate::retention::uncover(tx, tid, ak)?;
-                    }
                     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect rebuilt from
                     // what is held
                     super::atomic::rebuild(tx, tid, ak)
@@ -1470,7 +1447,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
 /// Whether `author` lowering `holder`'s grant on `target` at `ts` is a self-removal
 /// (spec/permissions.md §2.3): its own grant, or its authority on the target comes only through the
 /// holder (admin on the holder, and no admin on the target without the holder's grant).
-pub(crate) fn self_removal(core: &Core, author: &Tid, target: &Tid, holder: &Tid, ts: osis_base::Ts) -> bool {
+pub(crate) fn self_removal(core: &crate::engine::State, author: &Tid, target: &Tid, holder: &Tid, ts: osis_base::Ts) -> bool {
     if author == holder {
         return true;
     }

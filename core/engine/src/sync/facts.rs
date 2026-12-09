@@ -119,7 +119,7 @@ impl Engine {
         // as the rewrite
         let purged = !parts.is_empty() && self.read(|tx| {
             for ai in &parts {
-                if crate::retention::purged_by(tx, &h, &id, *ai)?.is_none() {
+                if crate::retention::purged_by(&mut crate::engine::judge::Judge::of(tx), &h, &id, *ai)?.is_none() {
                     return Ok(false);
                 }
             }

@@ -10,6 +10,7 @@
 //! history's rotation has a floor below its n (floors never exceed n, n grows along every
 //! supersedes chain), so neither hands it to a holder of that grant's floor, nor to a rotator that wrote a low floor.
 
+use crate::engine::State;
 use crate::engine::{Core, Tx};
 use crate::error::Result;
 use osis_base::{Role, Tid};
@@ -19,7 +20,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// `p`'s floor on `a` (spec/keys.md §8, A party's floor): its grant in force there (its floor,
 /// at least its author's: a party hands no history it was not given) and its floor through each
 /// holder of `a` it reads for keys, the least of them; 0 holding `a` by none.
-pub(crate) fn party_floor(core: &Core, a: &Tid, p: &Tid) -> u64 {
+pub(crate) fn party_floor(core: &crate::engine::State, a: &Tid, p: &Tid) -> u64 {
     if !any_floor(core, a) {
         return 0;
     }
@@ -36,13 +37,13 @@ pub(crate) fn holder_floor(core: &Core, a: &Tid, p: &Tid) -> u64 {
 }
 
 /// Whether some grant on `a` in force carries a floor: else every party's is 0.
-fn any_floor(core: &Core, a: &Tid) -> bool {
+fn any_floor(core: &crate::engine::State, a: &Tid) -> bool {
     core.timelines().on(a).is_some_and(|on| on.holders().iter().any(|(_, e)| e.floor.is_some()))
 }
 
 /// `party_floor`, `seen` the parties on the way (a cycle of grants reads as the greatest of its
 /// written floors: the least fixpoint).
-fn floor_in(core: &Core, a: &Tid, p: &Tid, seen: &mut BTreeSet<Tid>) -> u64 {
+fn floor_in(core: &crate::engine::State, a: &Tid, p: &Tid, seen: &mut BTreeSet<Tid>) -> u64 {
     if !seen.insert(*p) {
         return 0;
     }
@@ -66,7 +67,7 @@ fn floor_in(core: &Core, a: &Tid, p: &Tid, seen: &mut BTreeSet<Tid>) -> u64 {
 /// each epoch's own floor read from its opened history entries): its rotator's floor (the author of its
 /// rotation commit; unknown, as for an epoch held by a snapshot alone: the greatest floor of any
 /// holder, every rotator it could be), and this node's own.
-pub(crate) fn set(core: &Core, a: &Tid, view: &mut ThingEpochs) {
+pub(crate) fn set(core: &State, a: &Tid, view: &mut ThingEpochs) {
     // no party has a floor: no rule has anyone to keep anything from (things never granted without history pay nothing),
     // but a derived epoch reads its epoch of M's floor (spec/keys.md §8 Floors)
     let derived_floor = view.role(Role::Read).epochs().any(|(_, i)| i.derived.is_some() && i.floor.is_some_and(|f| f > 0));
@@ -133,7 +134,7 @@ impl ReadFloor {
 }
 
 /// The greatest floor of a holder of `a`.
-fn greatest(core: &Core, a: &Tid) -> u64 {
+fn greatest(core: &crate::engine::State, a: &Tid) -> u64 {
     let Some(on) = core.timelines().on(a) else { return 0 };
     let holders: Vec<Tid> = on.holders().into_iter().map(|(h, _)| h).collect();
     holders.iter().map(|h| party_floor(core, a, h)).max().unwrap_or(0)

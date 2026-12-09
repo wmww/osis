@@ -8,6 +8,7 @@
 //! and decided again when a record or roles secret that may have opened it goes (`openers_gone`):
 //! what a node decided of paths is a function of what it holds, live as a load decides it.
 
+use crate::engine::State;
 use crate::engine::{Core, Decided, Tx};
 use osis_base::Tid;
 use osis_commit::{Header, ThingPath};
@@ -19,7 +20,7 @@ use std::sync::Arc;
 /// record chain (`t` itself, its mint admin, …), newest first. `None`: nothing held is the key
 /// the entry commits to. Every route gives that one key (`Split::open`), so which route or roles
 /// secret found it changes nothing.
-pub(crate) fn open(core: &Core, h: &Header, key: Option<&[u8; 32]>, i: usize, t: &Tid) -> Option<ThingPath> {
+pub(crate) fn open(core: &crate::engine::State, h: &Header, key: Option<&[u8; 32]>, i: usize, t: &Tid) -> Option<ThingPath> {
     if let Some(k) = key {
         return h.open_path(i, k);
     }
@@ -55,14 +56,14 @@ pub(crate) fn open(core: &Core, h: &Header, key: Option<&[u8; 32]>, i: usize, t:
 }
 
 /// The things up `t`'s record chain as held, `t` first (`osis_base::record_chain`).
-fn up_chain<'a>(core: &'a Core, t: &Tid) -> impl Iterator<Item = Tid> + 'a {
+fn up_chain<'a>(core: &'a State, t: &Tid) -> impl Iterator<Item = Tid> + 'a {
     osis_base::record_chain(*t, |x| core.created(x).map(osis_base::CreationRecord::record_link)).filter_map(|s| s.thing())
 }
 
 /// What this node decided of the path split commit header `h` states for each thing: its path,
 /// `None` where bad; a thing whose path opens nowhere here yet is absent. `keys`: the path
 /// keys its held encryptions carried. `None` where its path is in the clear (`View::paths`).
-pub(crate) fn decided(core: &Core, h: &Header, keys: &BTreeMap<usize, [u8; 32]>) -> Option<Arc<Decided>> {
+pub(crate) fn decided(core: &State, h: &Header, keys: &BTreeMap<usize, [u8; 32]>) -> Option<Arc<Decided>> {
     if !h.is_split() {
         return None;
     }

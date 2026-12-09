@@ -328,7 +328,7 @@ fn resolved_header(tx: &mut Tx<'_>, c: &CommitId, cb: &osis_commit::CommitBlob) 
         return Some(resolved);
     }
     let mut h = (*resolved).clone();
-    crate::apply::resolve_held(tx, &mut h).then(|| Arc::new(h))
+    crate::apply::resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut h).then(|| Arc::new(h))
 }
 
 /// Commit `c` as held here (`whole`).
@@ -730,7 +730,7 @@ impl Engine {
             return Ok(Some(false));
         }
         // dropped as covered: covered while its chain of covers carries it, else it is missing
-        // again (`retention::uncover`), so no join of a later snapshot is asked
+        // again (`retention::drops`), so no join of a later snapshot is asked
         if self.core.ix.commits.get(c).and_then(|m| m.dropped(ai)).is_some_and(|d| d.as_cover()) {
             return Ok(Some(true));
         }

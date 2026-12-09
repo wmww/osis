@@ -4,10 +4,11 @@
 //! `rejudge_purges`), and `authors_could`, by roles of any validity at any time, for what must not
 //! turn on arrival (`could_stand`). A header never names role-class deltas (`Header::validate`).
 
-use super::{gone_of, hold_gone, list_gone, off_gone, purged_changed, rejudge_drop, unstrip, writes_of};
+use super::{gone_of, hold_gone, list_gone, off_gone, purged_changed, unstrip, writes_of};
 use crate::engine::Owned;
 use crate::engine::records::{self, Rd};
-use crate::engine::{Core, Engine, Tx};
+use crate::engine::judge::Judge;
+use crate::engine::{Core, State, Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_commit::{AspectEntry, Header, PurgeItem};
@@ -98,7 +99,7 @@ pub(super) fn would_hold_right(core: &Core, who: &Tid, ts: Ts, c: &CommitId, tid
 /// purge-by `by` and purge author `author` (spec/history.md §2): what a commit not written
 /// yet would hold (`would_hold_right`) and what a snapshot standing for a body holds
 /// (`right_holds`).
-fn role_right(core: &Core, who: &Tid, tid: &Tid, by: osis_base::PurgeBy, author: &Tid, point: Point) -> bool {
+fn role_right(core: &State, who: &Tid, tid: &Tid, by: osis_base::PurgeBy, author: &Tid, point: Point) -> bool {
     match core.timelines().role(who, tid, osis_perm::At::before(point)) {
         Some(osis_base::Role::Admin) => true,
         Some(osis_base::Role::Write) => by.writer() || by.author() && author == who,
@@ -127,7 +128,7 @@ pub(crate) fn item_names(item: &PurgeItem) -> (&Tid, &Ak, osis_perm::paths::Name
 /// snapshot by its own validity and its author's role at its key. A function of the walk, the
 /// void set and the headers, so any node holding them judges alike, in any arrival order;
 /// `rejudge_purges` follows it when those change.
-pub(super) fn holds_right(core: &Core, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header) -> bool {
+pub(super) fn holds_right(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header) -> bool {
     let purge_author = ch.purge_author();
     right_holds(core, p, pc, &Right { tid: a.tid, ak: a.ak.clone(), by: a.purge_by, purge_author })
 }
@@ -146,7 +147,7 @@ struct Right {
 }
 
 /// `holds_right` over the delta `a` describes.
-fn right_holds(core: &Core, p: &Header, pc: &CommitId, a: &Right) -> bool {
+fn right_holds(core: &State, p: &Header, pc: &CommitId, a: &Right) -> bool {
     if core.ix.void.contains(pc) {
         return false;
     }
@@ -214,7 +215,7 @@ pub(crate) fn check_request(core: &Core, p: &Header, pc: &CommitId) -> Result<()
 }
 
 /// Whether request `pc` (header `p`) drops delta `a` of commit `c` (header `ch`).
-pub(crate) fn stands(core: &Core, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
+pub(crate) fn stands(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
     names(p, a, ch, c) && holds_right(core, p, pc, a, ch)
 }
 
@@ -309,14 +310,14 @@ fn note_request(tx: &mut Tx<'_>, key: &[u8], pc: &CommitId) -> Result<()> {
 /// The held requests that may name delta `a` of commit `c` (header `ch`): those naming it and those with an item
 /// on more than one delta. Delete-for-everyone at scale: a request by name costs other deltas
 /// nothing.
-fn requests_on(tx: &mut Tx<'_>, a: &AspectEntry, ch: &Header, c: &CommitId) -> Result<Vec<Request>> {
+fn requests_on(j: &mut Judge<'_, '_>, a: &AspectEntry, ch: &Header, c: &CommitId) -> Result<Vec<Request>> {
     let mut ids = Vec::new();
     for key in [records::aspect_key(records::PURGES, &a.tid, &a.ak), records::purges_named_key(&a.tid, &a.ak, ch.ts, &ch.form.own_source(ch.author, *c))] {
-        if let Some(b) = tx.txn.get_local(&key)? {
+        if let Some(b) = j.local(&key)? {
             ids.extend(request_ids(&b)?);
         }
     }
-    Ok(ids.into_iter().filter_map(|pc| Some((pc, tx.core.ix.commits.get(&pc)?.header.clone()))).collect())
+    Ok(ids.into_iter().filter_map(|pc| Some((pc, j.st().ix.commits.get(&pc)?.header.clone()))).collect())
 }
 
 /// Whether a held request that could ever stand names delta `ai` of `c`, stamped before `at`: a
@@ -326,7 +327,7 @@ fn requests_on(tx: &mut Tx<'_>, a: &AspectEntry, ch: &Header, c: &CommitId) -> R
 pub(crate) fn named_before(tx: &mut Tx<'_>, c: &CommitId, ai: usize, at: Ts) -> Result<bool> {
     let Some(h) = tx.core.ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(false) };
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
-    Ok(requests_on(tx, a, &h, c)?.iter().any(|(_, p)| p.ts < at && could_stand(tx.core, p, a, &h, c)))
+    Ok(requests_on(&mut Judge::of(tx), a, &h, c)?.iter().any(|(_, p)| p.ts < at && could_stand(tx.core, p, a, &h, c)))
 }
 
 /// Every held request with an item on `(tid, ak)`, by name or not, each once.
@@ -360,10 +361,10 @@ fn named_by(core: &Core, item: &PurgeItem, at: Ts) -> Vec<CommitId> {
 
 /// The earliest held request by `(ts, ID)` that purges delta `ai` of commit `c`, what a history
 /// read shows as purged.
-pub(crate) fn purged_by(tx: &mut Tx<'_>, ch: &Header, c: &CommitId, ai: usize) -> Result<Option<CommitId>> {
+pub(crate) fn purged_by(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai: usize) -> Result<Option<CommitId>> {
     let Some(a) = ch.aspects.get(ai) else { return Ok(None) };
-    let requests = requests_on(tx, a, ch, c)?;
-    Ok(requests.iter().filter(|(pc, p)| stands(tx.core, p, pc, a, ch, c)).min_by_key(|(pc, p)| (p.ts, *pc)).map(|x| x.0))
+    let requests = requests_on(j, a, ch, c)?;
+    Ok(requests.iter().filter(|(pc, p)| stands(j.st(), p, pc, a, ch, c)).min_by_key(|(pc, p)| (p.ts, *pc)).map(|x| x.0))
 }
 
 /// The held purge requests whose right may rest on `node` standing on `things`: signed by it or a
@@ -388,8 +389,8 @@ pub(crate) fn requests_resting_on(core: &Core, node: &Tid, things: &BTreeSet<Tid
 }
 
 /// Is aspect `ai` of commit `c` (not applied yet) already purged by a held request?
-pub(crate) fn known_purged(tx: &mut Tx<'_>, ch: &Header, c: &CommitId, ai: usize) -> Result<bool> {
-    Ok(purged_by(tx, ch, c, ai)?.is_some())
+pub(crate) fn known_purged(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai: usize) -> Result<bool> {
+    Ok(purged_by(j, ch, c, ai)?.is_some())
 }
 
 /// The aspects whose purges a re-judge may change, each once: those of `things` (timelines
@@ -549,11 +550,10 @@ pub(crate) fn rejudge_purges(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut 
     off_gone(tx, tid, ak, &leaving);
     for (c, ai) in back {
         let Some(m) = tx.core.ix.commits.get(&c) else { continue };
+        // a dropped one is judged again by its drop verdict, which reads the gone list (`drops`)
         if m.stripped(ai) {
             // never received until a copy comes; its leftover set aside for a rise before one
             unstrip(tx, &c, ai, true)?;
-        } else if !m.missing(ai) {
-            rejudge_drop(tx, &c, ai)?;
         }
     }
     if leaving.is_empty() {
@@ -832,7 +832,7 @@ pub(crate) fn note_requests(tx: &mut Tx<'_>, id: &CommitId, h: &Header) -> Resul
 /// named body applied here before (this one never was), whichever came first.
 pub(super) fn purge_arrived(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ai: usize, purged: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     let Some(a) = h.aspects.get(ai) else { return Ok(()) };
-    let requests = requests_on(tx, a, h, id)?;
+    let requests = requests_on(&mut Judge::of(tx), a, h, id)?;
     if requests.is_empty() {
         return Ok(());
     }
@@ -877,7 +877,7 @@ impl Engine {
             let mut out = BTreeMap::new();
             for c in dropped {
                 let Some((h, Some(ai))) = tx.core.ix.commits.get(&c).map(|m| (m.header.clone(), m.aspect(tid, ak))) else { continue };
-                if let Some(by) = purged_by(tx, &h, &c, ai)? {
+                if let Some(by) = purged_by(&mut Judge::of(tx), &h, &c, ai)? {
                     out.insert(c, by);
                 }
             }
@@ -904,7 +904,7 @@ impl Engine {
             let Some(h) = tx.core.ix.commits.get(&c).map(|m| m.header.clone()) else { return Ok(false) };
             for ai in parts {
                 let Some(a) = h.aspects.get(*ai) else { continue };
-                let requests = requests_on(tx, a, &h, &c)?;
+                let requests = requests_on(&mut Judge::of(tx), a, &h, &c)?;
                 if requests.iter().any(|(pc, p)| could_stand(tx.core, p, a, &h, &c) && !holds_right(tx.core, p, pc, a, &h)) {
                     return Ok(true);
                 }

@@ -174,7 +174,7 @@ pub(crate) fn forget_dropped(tx: &mut Tx<'_>, h: &Header, ai: usize, bodies: &[F
 /// commit's also record the commit as the epoch's introduction if earliest: a rotation writes
 /// the rotated roles' keysets, nothing else does, so the epoch's introducer
 /// (`Indexes::epoch_intro`) is its rotation commit, or unknown while that `keys.0` part is not held
-/// (synced after a compaction, or missing again after `retention::uncover`).
+/// (synced after a compaction, or missing again after `retention::drops`).
 pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, thing: &Tid, keysets: &[KeysetRec]) {
     if keysets.is_empty() {
         return;

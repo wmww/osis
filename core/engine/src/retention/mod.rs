@@ -18,7 +18,7 @@
 //! rewritten without it (`drop_part_for`).
 
 use crate::engine::records::{self, Rd, Wr};
-use crate::engine::{Core, DropFor, Dropped, Engine, Hold, Missing, Owned, Tx};
+use crate::engine::{Core, State, DropFor, Dropped, Engine, Hold, Missing, Owned, Tx};
 use crate::error::{Error, Result};
 use crate::events::{Cause, Event};
 use osis_commit::{Header, Kind};
@@ -42,6 +42,7 @@ pub(crate) mod snapshot;
 #[cfg(test)]
 mod oracle;
 pub(crate) mod destroy;
+pub(crate) mod drops;
 pub(crate) mod needed;
 pub use destroy::{Goes, Minting, Order, highest};
 /// A request's point in a `Goes` (`ts`, author, commit ID).
@@ -73,7 +74,7 @@ pub(crate) const T_KEPT: u8 = 3;
 
 /// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
-pub(crate) fn signal_bound(core: &Core, h: &Header, a: &osis_commit::AspectEntry) -> Option<u64> {
+pub(crate) fn signal_bound(core: &State, h: &Header, a: &osis_commit::AspectEntry) -> Option<u64> {
     let t = history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts), h.ts).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0));
     (t < osis_commit::FOREVER).then_some(t)
 }
@@ -224,19 +225,20 @@ pub(crate) fn others_own_cover(core: &Core, s: &CommitId) -> bool {
 }
 
 /// `drop_part`, saying why.
-fn drop_part_for(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<()> {
-    if drop_body(tx, c, ai, why)?.is_some() && let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) {
+pub(super) fn drop_part_for(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<()> {
+    if drop_body(tx, c, ai, why)? && let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) {
         crate::apply::rebuild(tx, &a.tid, &a.ak)?;
     }
     Ok(())
 }
 
-/// `drop_part_for` but the rebuild: whether the aspect's state is to be rebuilt (`Some`), and
-/// then whether the drop made parts missing again (`uncover`).
-fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<Option<bool>> {
+/// `drop_part_for` but the rebuild: whether the aspect's state is to be rebuilt. A snapshot
+/// dropped other than as covered carries nothing, and an own replace dropped replaces nothing: the
+/// parts dropped under them alone are missing again, by their drop verdicts (`drops`).
+fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<bool> {
     tx.core.touch();
-    let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(None) };
-    let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(None) };
+    let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(false) };
+    let Some(a) = m.header.aspects.get(ai).cloned() else { return Ok(false) };
     // a part judged invalid drops as invalid, whatever else asks (spec/history.md §10): it
     // stays at peers and comes back once valid. As covered, a memory one would be forgotten,
     // and a holder judging it valid again would find it gone for good
@@ -246,7 +248,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     // nothing; a signal's gives nothing ever, and goes at its keep bound
     let leftover = invalid || why == DropFor::Destroyed || why == DropFor::Cover && drops_as_covered(&m, ai, tx.now().0) || a.ak.signal();
     if m.is_dropped(ai) || (m.own_gone(ai) && !leftover) {
-        return Ok(None);
+        return Ok(false);
     }
     // its keep-at-least bound, judged while it is held: peers delete it `MAX_DRIFT` past
     let keep = if why == DropFor::Cover { bounds::part_keep(tx, c, &a.tid, &a.ak)? } else { 0 };
@@ -259,7 +261,6 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     let k = (a.tid, a.ak.clone());
     // a stripped part's body is its leftover: read below as the held body, forgotten after
     let stripped = m.stripped(ai);
-    let snapshot = m.header.kind.is_compaction();
     // the held valid snapshots covering it: their copies of its writes stay its writes
     // (an invalid body's writes are none of the state's, whatever carries copies of them)
     // (a plain commit counts only as its author's own whole replace: `snapshot::own_covers`)
@@ -267,7 +268,6 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     let gone = why == DropFor::Other && is_gone(tx.core, c, ai);
     let snaps: Vec<CommitId> = if invalid || gone || why == DropFor::Destroyed { Vec::new() } else { tx.core.held_snapshots(&k).map(|x| x.1).chain(snapshot::own_covers(tx.core, c, &a.tid, &a.ak)).filter(|s| s != c).collect() };
     let mut covered_by = BTreeSet::new();
-    let own_cover = m.whole(ai);
     for s in snaps {
         if covered(tx, &s, c, &a.tid, &a.ak)? == Some(true) {
             covered_by.insert(s);
@@ -275,7 +275,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     }
     // as covered only under a coverer, which carries its writes (an expired leftover too)
     if why == DropFor::Cover && covered_by.is_empty() {
-        return Ok(None);
+        return Ok(false);
     }
     let (role, overreach) = (tx.core.ix.rotation_role.get(&(*c, ai)).copied(), tx.core.ix.overreach.contains(&(*c, ai)));
     // a role-class body whole: what keys noted from it (`keys::keysets_of`, `forget_dropped`)
@@ -305,7 +305,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     if stripped {
         leftover::remove(tx, &a.tid, &a.ak, c, ai)?;
     }
-    // a part missing (again, `uncover`) and dropped is dropped, as an open reads it: received
+    // a part missing (again) and dropped is dropped, as an open reads it: received
     m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, role, overreach, keysets, superseded_by: BTreeSet::new(), strips: false }));
     if osis_schema::core_types::is_addenda(a.ak.as_str()) {
         crate::apply::validity::forget_addendum_body(tx.core, c, &a.tid);
@@ -318,28 +318,21 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     tx.core.put_meta(*c, m);
     crate::apply::forget_snapshot(tx.core, &a.tid, &a.ak, c);
     crate::apply::keys::forget_dropped(tx, &header, ai, &role_bodies)?;
-    // a snapshot dropped other than as covered carries nothing: the parts dropped under its
-    // cover alone are missing again
-    let uncovered = ((snapshot && why == DropFor::Other) || (own_cover && why != DropFor::Cover)) && uncover(tx, &a.tid, &a.ak)?;
     // the one path (notes/engine-validity.md, Flips against dropped data): the aspect is rebuilt from what is
     // held now, shredded (every local copy of the body goes,
     // spec/history.md §8). A valid snapshot dropped vouches no more for invalid deltas' writes
     // it carried (spec/validity.md §2.6). A destroyed thing's aspects rebuild once, after its last part (`retention::destroy`).
-    // An invalid part gave nothing (`apply::rebuilt`): its drop leaves the state as it is
-    // unless it uncovered a part.
+    // An invalid part gave nothing (`apply::rebuilt`): its drop leaves the state as it is.
     if a.ak.signal() {
         crate::engine::refs::note(tx, &a.tid, &a.ak, fire_refs)?;
-        return Ok(None);
+        return Ok(false);
     }
-    if why == DropFor::Destroyed || (invalid && !uncovered) || in_place {
-        return Ok(None);
-    }
-    Ok(Some(uncovered))
+    Ok(!(why == DropFor::Destroyed || invalid || in_place))
 }
 
 /// The covers dropped part `ai` of `c` (or forgotten coverer `c`) dropped under on `(tid, ak)`
 /// (`Dropped::covered_by`; a forgotten coverer's kept covers, `retention::handed`).
-fn covers_named(core: &Core, x: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
+fn covers_named(core: &State, x: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
     match core.ix.commits.get(x) {
         Some(m) => m.aspect(tid, ak).and_then(|xai| m.dropped(xai)).map(|d| d.covered_by.iter().copied().collect()).unwrap_or_default(),
         None => core.ix.handed.get(x).map(|h| h.on(tid, ak).copied().collect()).unwrap_or_default(),
@@ -366,178 +359,36 @@ pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
     out
 }
 
-/// Per aspect, whether a held valid snapshot carrying a part dropped there is on a commit's
-/// chain of covers (`Dropped::covered_by`, through forgotten coverers), each commit judged once
-/// however many parts share its chain.
-pub(crate) struct Carried {
-    tid: Tid,
-    ak: Ak,
-    reached: HashMap<CommitId, bool>,
-}
-
-impl Carried {
-    pub(crate) fn new(tid: Tid, ak: Ak) -> Carried {
-        Carried { tid, ak, reached: HashMap::new() }
-    }
-
-    /// Whether a held valid snapshot on `c`'s chain of covers carries its part.
-    fn reaches(&mut self, core: &Core, c: &CommitId) -> bool {
-        let (tid, ak) = (&self.tid, &self.ak);
-        // a held valid snapshot carrying its part
-        let carries = |s: &CommitId| {
-            let Some(m) = core.ix.commits.get(s) else { return false };
-            let Some(ai) = m.aspect(tid, ak) else { return false };
-            m.view.kind.is_compaction() && m.valid_at(ai) && !m.is_dropped(ai) && !m.missing(ai)
-        };
-        let reached = &mut self.reached;
-        let mut visiting: HashSet<CommitId> = HashSet::new();
-        let mut stack = vec![(*c, false)];
-        while let Some((x, expanded)) = stack.pop() {
-            if reached.contains_key(&x) {
-                continue;
-            }
-            let ups = covers_named(core, &x, tid, ak);
-            if expanded {
-                let r = ups.iter().any(|y| carries(y) || reached.get(y).copied().unwrap_or(false));
-                reached.insert(x, r);
-                continue;
-            }
-            // a cycle (none: a cover is stamped no earlier) cannot loop
-            if !visiting.insert(x) {
-                continue;
-            }
-            stack.push((x, true));
-            stack.extend(ups.into_iter().filter(|y| !reached.contains_key(y) && !visiting.contains(y)).map(|y| (y, false)));
+/// Whether a held valid snapshot carrying `c`'s part on `(tid, ak)` is on its chain of covers
+/// (`Dropped::covered_by`, through forgotten coverers), each commit on it judged once.
+pub(super) fn cover_carries(core: &State, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+    // a held valid snapshot carrying its part
+    let carries = |s: &CommitId| {
+        let Some(m) = core.ix.commits.get(s) else { return false };
+        let Some(ai) = m.aspect(tid, ak) else { return false };
+        m.view.kind.is_compaction() && m.valid_at(ai) && !m.is_dropped(ai) && !m.missing(ai)
+    };
+    let mut reached: HashMap<CommitId, bool> = HashMap::new();
+    let mut visiting: HashSet<CommitId> = HashSet::new();
+    let mut stack = vec![(*c, false)];
+    while let Some((x, expanded)) = stack.pop() {
+        if reached.contains_key(&x) {
+            continue;
         }
-        reached.get(c).copied().unwrap_or(false)
-    }
-}
-
-/// Whether dropped part `ai` of `m` (commit `c`) stays dropped: its drop judged again, by every
-/// reason, from what is held now (notes/convergence-design.md point 5). Whatever moved, this is
-/// the one verdict; a drop that no longer stands makes the part missing (`rejudge_drop`), asked
-/// for and judged on arrival, as at a node that never received it.
-/// - As covered, while a held valid snapshot on its chain of covers carries it (`Carried`), or two
-///   valid held own replaces later than it do (`snapshot::own_covers`; spec/validity.md §2.6,
-///   spec/history.md §6), and while out of history by its thing's setting timeline now
-///   (`out_of_history`): a setting heard late that puts it back makes it missing, fetched back
-///   (spec/history.md §4 Fetched back).
-/// - As invalid, while it is invalid, or a signal past its keep bound (spec/history.md §10).
-/// - Either, never while its write epoch waits: a waiting part keeps its body and is judged once
-///   its wait ends (spec/history.md §4, spec/commits.md §4 Apply).
-/// - Purged, expired or past its bounds (`DropFor::Other`), while a held request drops it (its
-///   own writes on the gone list, `is_gone`), for good once expired, and while a signal is past
-///   its keep bound by its setting timeline (spec/history.md §7, §8, §9).
-/// - With its thing's destruction, while the thing reads destroyed (spec/history.md §11).
-///
-/// Inputs: held commits' validity and drops, the gone lists (moved only by purge requests every
-/// holder judges alike), the epochs' waits, the destructions, the setting timelines and the clock. Each is a function of
-/// the held set, so nodes holding the same keep the same drops.
-pub(crate) fn drop_stands(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize, carried: &mut Carried) -> bool {
-    let Some(d) = m.dropped(ai) else { return true };
-    let Some(a) = m.header.aspects.get(ai) else { return true };
-    let now = core.now().0;
-    let waits = || crate::apply::epoch_waits(core, &m.header, a).is_some();
-    match d.why {
-        DropFor::Cover => !waits() && out_of_history(core, &m.header, a, d, now) && (carried.reaches(core, c) || snapshot::own_covers(core, c, &a.tid, &a.ak).len() >= 2),
-        DropFor::Invalid => !waits() && (!m.valid_at(ai) || past_signal_bound(core, &m.header, ai, now)),
-        DropFor::Other => m.header.expires.is_some_and(|t| t <= now) || past_signal_bound(core, &m.header, ai, now) || is_gone(core, c, ai),
-        DropFor::Destroyed => core.destroyed(&a.tid),
-    }
-}
-
-/// Whether part `a` of `h`, dropped as covered (`d`), is out of history at wall ms `now` by its
-/// aspect's setting timeline, a setting with no older one held: past when a body replaced when it was leaves (`Dropped::dated`),
-/// or, dropped live or undated, past what keeps it while live. Leaving history is final, so only
-/// a setting stamped before it left can move this (spec/history.md §3 In history).
-fn out_of_history(core: &Core, h: &Header, a: &osis_commit::AspectEntry, d: &crate::engine::Dropped, now: u64) -> bool {
-    // settings go oldest first (`history::setting_kept_until`): one dropped before an older one
-    // arrived is needed again, else the older would read as in force over its interval (by its
-    // stamp: a snapshot's own orders it no earlier than its setting)
-    if a.ak.as_str() == osis_commit::retention::RETENTION && crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts) {
-        return false;
-    }
-    let k = history::of(core, &a.tid, &a.ak);
-    match d.dated {
-        Some((r, w)) => k.leaves_at(Some(r), w) <= now,
-        None => k.live_until(h.ts) <= now,
-    }
-}
-
-/// Judges dropped part `ai` of `c` again (`drop_stands`), an input of its drop having moved: one
-/// whose drop no longer stands is missing (`reopen_to_fetch`). Whether it went missing. The caller rebuilds
-/// the aspect.
-pub(crate) fn rejudge_drop(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
-    let core = &*tx.core;
-    let Some(m) = core.ix.commits.get(c) else { return Ok(false) };
-    let Some(a) = m.header.aspects.get(ai) else { return Ok(false) };
-    if !m.is_dropped(ai) || drop_stands(core, c, m, ai, &mut Carried::new(a.tid, a.ak.clone())) {
-        return Ok(false);
-    }
-    reopen_to_fetch(tx, c, ai)?;
-    Ok(true)
-}
-
-/// Judges again every part on `(tid, ak)` dropped as covered (`drop_stands`): a cover of the
-/// aspect fell, turned invalid, went missing or lost its copies, or its setting timeline moved. Each no cover carries any more is
-/// missing again, or dropped as invalid where judged so (`reopen_to_fetch`): it gives nothing, as
-/// at a node that never held it, until the body arrives again (a node still holding it finds it
-/// uncovered and logs it again, spec/sync-judgement.md §3; sync fetches it again). The caller
-/// rebuilds the aspect. Whether any part went missing.
-pub(crate) fn uncover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let core = &*tx.core;
-    let mut carried = Carried::new(*tid, ak.clone());
-    let mut lost = Vec::new();
-    for (_, c) in core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten() {
-        let Some(m) = core.ix.commits.get(c) else { continue };
-        let Some(ai) = m.aspect(tid, ak) else { continue };
-        if m.dropped(ai).is_some_and(|d| d.as_cover()) && !drop_stands(core, c, m, ai, &mut carried) {
-            lost.push((*c, ai));
+        let ups = covers_named(core, &x, tid, ak);
+        if expanded {
+            let r = ups.iter().any(|y| carries(y) || reached.get(y).copied().unwrap_or(false));
+            reached.insert(x, r);
+            continue;
         }
-    }
-    let any = !lost.is_empty();
-    for (c, ai) in lost {
-        // the epochs it introduced or held go too (`keys::rebuild_keysets` below)
-        reopen_to_fetch(tx, &c, ai)?;
-    }
-    if any && ak.as_str() == "keys.0" {
-        crate::apply::keys::rebuild_keysets(tx, &BTreeSet::from([*tid]))?;
-    }
-    Ok(any)
-}
-
-/// The snapshots that lost copies to a strip this transaction (`Core::stripped_due`) carry
-/// nothing dropped under them any more (spec/history.md §5 Covered): with the body gone, nothing
-/// tells whether a copy the strip took was what covered it (a purge of the write that replaced
-/// it brings that write back to life), so each such cover leaves the part's covers, and of a
-/// forgotten coverer's kept covers (`handed::unname`), and a part no other cover carries is missing
-/// again (`uncover`): asked for, and judged on arrival against the covers held then. The rule's
-/// inputs are the strips, made only by gone lists every holder judges alike, so nodes given the
-/// purge before or after the drop meet once the body comes from any holder; with none, it is
-/// gone alike. Cost: per strip, the parts on the aspect.
-pub(crate) fn covers_stripped(tx: &mut Tx<'_>) -> Result<()> {
-    let due = std::mem::take(&mut tx.core.stripped_due);
-    let mut aspects: BTreeSet<(Tid, Ak)> = BTreeSet::new();
-    for (s, tid, ak) in due {
-        let named: Vec<CommitId> = tx.core.ix.by_aspect.get(&(tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|c| tx.core.ix.commits.get(c).and_then(|m| m.aspect(&tid, &ak).and_then(|ai| m.dropped(ai))).is_some_and(|d| d.covered_by.contains(&s))).collect();
-        for c in named {
-            let Some(mut m) = tx.core.ix.commits.get(&c).cloned() else { continue };
-            let Some(ai) = m.aspect(&tid, &ak) else { continue };
-            if let Some(d) = m.dropped_mut(ai) {
-                d.covered_by.remove(&s);
-            }
-            tx.core.touch();
-            tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m))?;
+        // a cycle (none: a cover is stamped no earlier) cannot loop
+        if !visiting.insert(x) {
+            continue;
         }
-        handed::unname(tx, &s, &tid, &ak)?;
-        aspects.insert((tid, ak));
+        stack.push((x, true));
+        stack.extend(ups.into_iter().filter(|y| !reached.contains_key(y) && !visiting.contains(y)).map(|y| (y, false)));
     }
-    for (tid, ak) in aspects {
-        if uncover(tx, &tid, &ak)? {
-            crate::apply::rebuild(tx, &tid, &ak)?;
-        }
-    }
-    Ok(())
+    reached.get(c).copied().unwrap_or(false)
 }
 
 /// Whether held part `ai` of `m` goes once judged invalid (spec/history.md §10): any but a
@@ -546,7 +397,7 @@ pub(crate) fn covers_stripped(tx: &mut Tx<'_>) -> Result<()> {
 /// whole, spec/sync-deposits.md §2) and a part of this node's own commit (its user is told the write was
 /// refused and may write it again from it, `DiagnosticKind::OwnWriteInvalid`). A memory part
 /// goes as a durable one: its commit stays known while an entry of it is (`forgettable`).
-fn goes_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
+fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     m.holds(ai) && drops_invalid(core, c, m, ai)
 }
 
@@ -555,7 +406,7 @@ fn goes_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -
 /// Unjudgeable: `apply::unjudgeable`) and not waiting for its write epoch (judged once the wait
 /// ends, spec/commits.md §4: `apply::atomic::wait_again`), and neither a role commit's nor this
 /// node's own (`goes_invalid`).
-fn drops_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
+pub(super) fn drops_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     !m.valid_at(ai)
         && m.view.author != core.tid()
         && !m.view.kind.is_role()
@@ -563,14 +414,9 @@ fn drops_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) 
         && !m.header.aspects.get(ai).is_some_and(|a| crate::apply::epoch_waits(core, &m.header, a).is_some())
 }
 
-/// Whether part `ai` of `m` goes once judged invalid, held or missing (`drop_invalid`).
-fn goes_invalid_any(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
-    (m.holds(ai) || m.missing(ai)) && drops_invalid(core, c, m, ai)
-}
-
 /// Whether commit `m` holds no part and is known only for a part dropped while invalid (its
 /// header, so a copy is not taken while it stays invalid and valid again it is fetched,
-/// `valid_again`) or, memory class, one reopened to be fetched (`Missing::ToFetch`): durable and
+/// `drops`) or, memory class, one reopened to be fetched (`Missing::ToFetch`): durable and
 /// memory alike, kept while node-sync knows an entry of it (`Engine::forgettable`: one dropped
 /// as invalid is forgettable, spec/history.md §12 Forgetting); a memory one goes at a restart.
 pub(crate) fn kept_invalid(m: &crate::engine::Meta) -> bool {
@@ -609,54 +455,11 @@ fn purge_unlisted(core: &Core, c: &CommitId, ai: usize) -> bool {
     t < osis_commit::FOREVER && core.time.reached(t)
 }
 
-/// Drops every part judged invalid in this transaction (`Core::drop_due`), held or missing, but
-/// those `drops_invalid` keeps: its writes are none of the state's, so no read changes and no
-/// aspect is rebuilt (spec/crdt.md §4.6, spec/validity.md §2). A missing one (never
-/// received, or reopened to be fetched, `valid_again`) is dropped as invalid with no body, as one
-/// held throughout would be: what it is missing for is the same at every node holding the same
-/// (`drop_missing_invalid`). Run at the transaction's end, after
-/// this node's addenda (a witness lists what it received, `flows::addenda`). A memory
-/// transaction writes no durable row: it drops memory parts only.
-pub(crate) fn drop_invalid(tx: &mut Tx<'_>) -> Result<()> {
-    let memory_only = tx.txn.is_memory();
-    while !tx.core.drop_due.is_empty() {
-        let mut due = std::mem::take(&mut tx.core.drop_due);
-        if memory_only {
-            due.retain(|c| tx.core.ix.commits.get(c).is_some_and(|m| m.view.memory));
-        }
-        crate::apply::run_batched(tx, |tx| {
-            for c in &due {
-                let Some(m) = tx.core.ix.commits.get(c) else { continue };
-                let parts: Vec<(usize, bool)> = (0..m.view.aspects.len()).filter(|ai| goes_invalid_any(tx.core, c, m, *ai)).map(|ai| (ai, m.holds(ai))).collect();
-                let memory = m.view.memory;
-                tx.in_class(memory, |tx| {
-                    for (ai, held) in parts {
-                        if held {
-                            drop_part_for(tx, c, ai, DropFor::Invalid)?;
-                        } else {
-                            drop_missing_invalid(tx, c, ai)?;
-                        }
-                    }
-                    Ok(())
-                })?;
-            }
-            Ok(())
-        })?;
-        // a judgment the dropped body fed is kept with it (`Dropped`), but a keyset rebuild
-        // marks its commits for judging again: nothing flips, yet it is judged
-        crate::apply::rejudged(tx, false)?;
-    }
-    Ok(())
-}
-
 /// The things whose `retention^.0` settings arrived, flipped or dropped this transaction
 /// (`Core::settings_due`): what their settings judge is judged again (spec/history.md §3
 /// In history), from what is held, per aspect of the thing: the bodies that leave history or come
 /// back by the new timeline are told and marked (`leaving::settings_changed`: O(those bodies), no
-/// body read), each covered drop is judged again (`uncover`: one a setting stamped before it left
-/// puts back in history is missing, fetched back; O(the aspect's commits), a rare path), as is a
-/// fire dropped past its bound, and
-/// purge on replace is settled where some setting asks for it (`settle_none`: a setting arriving
+/// body read), and purge on replace is settled where some setting asks for it (`settle_none`: a setting arriving
 /// can make a writer owe a cover).
 pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
     while let Some(t) = tx.core.settings_due.pop_first() {
@@ -679,32 +482,6 @@ pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
                 tx.core.compaction.weigh((t, ak.clone()));
             }
             leaving::settings_changed(tx, &t, &ak)?;
-            if uncover(tx, &t, &ak)? {
-                crate::apply::rebuild(tx, &t, &ak)?;
-            }
-            if ak.signal() {
-                // a fire dropped past its bound is back in history under a setting stamped
-                // before it left: missing, fetched back
-                let fires: Vec<CommitId> = tx.core.ix.by_aspect.get(&(t, ak.clone())).into_iter().flatten().map(|x| x.1).collect();
-                for c in fires {
-                    if let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(&t, &ak).filter(|ai| m.dropped(*ai).is_some_and(|d| d.why == DropFor::Other))) {
-                        rejudge_drop(tx, &c, ai)?;
-                    }
-                }
-            }
-        }
-    }
-    Ok(())
-}
-
-/// The parts `parts` flipped valid: each dropped while invalid is judged again (`rejudge_drop`),
-/// missing once valid (spec/history.md §10): it gives nothing until the body arrives again, as at
-/// a node that never received it (sync fetches it from any holder; with none it stays gone at
-/// every node alike).
-pub(crate) fn valid_again(tx: &mut Tx<'_>, parts: &[(CommitId, usize)]) -> Result<()> {
-    for (c, ai) in parts {
-        if tx.core.ix.commits.get(c).is_some_and(|m| m.dropped_invalid(*ai)) {
-            rejudge_drop(tx, c, *ai)?;
         }
     }
     Ok(())
@@ -713,7 +490,7 @@ pub(crate) fn valid_again(tx: &mut Tx<'_>, parts: &[(CommitId, usize)]) -> Resul
 /// Makes dropped part `ai` of `c` missing, as at a node that never received it: what its body
 /// judged or gave goes too (`Dropped::role`; the header's one-delta rule for `secrets.0` stays,
 /// `validity::note_required`). Its meta after.
-fn reopen(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<crate::engine::Meta>> {
+pub(super) fn reopen(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<crate::engine::Meta>> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(None) };
     reopen_in(tx, c, &mut m, ai);
     tx.in_class(m.view.memory, |tx| tx.put_meta_record(c, m.clone()))?;
@@ -729,44 +506,6 @@ pub(super) fn reopen_in(tx: &mut Tx<'_>, c: &CommitId, m: &mut crate::engine::Me
     tx.core.stale_commits.insert(*c);
 }
 
-/// `reopen`, and sync fetches it again. A memory commit stays known
-/// while the part is to come (`Missing::ToFetch`). A dropped part judged invalid here
-/// (`drops_invalid`) is dropped as invalid instead (spec/history.md §10): a copy would drop so
-/// on arrival, and missing, its commit would wait for good for a body no honest node logs while
-/// invalid (spec/sync-judgement.md §3 Judged invalid). It is judged again with the rest: valid,
-/// `valid_again` reopens it. A drop stands while any of its reasons does (spec/history.md §1), so
-/// one with another reason standing (`still_dropped`) stays dropped for that.
-fn reopen_to_fetch(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
-    if let Some(why) = tx.core.ix.commits.get(c).filter(|m| m.is_dropped(ai)).and_then(|m| still_dropped(tx.core, c, m, ai)) {
-        return drop_again(tx, c, ai, why);
-    }
-    if let Some(mut m) = reopen(tx, c, ai)?.filter(|m| m.view.memory) {
-        m.set_hold(ai, Hold::Missing(Missing::ToFetch));
-        tx.core.put_meta(*c, m);
-    }
-    Ok(())
-}
-
-/// The reason dropped part `ai` of `c` stays dropped for once the one it was dropped for fell,
-/// if any: invalid (`drops_invalid`); purged, expired or a signal past its keep bound
-/// (`DropFor::Other`); its thing destroyed, where the destruction drops it
-/// (`destroy::destruction_drops`). Never as covered: that is judged from the body
-/// (spec/history.md §1 Replaced at), so a part whose other reason fell is fetched and judged on
-/// arrival against the covers held then.
-fn still_dropped(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> Option<DropFor> {
-    let a = m.header.aspects.get(ai)?;
-    let now = core.now().0;
-    if drops_invalid(core, c, m, ai) {
-        Some(DropFor::Invalid)
-    } else if m.header.expires.is_some_and(|t| t <= now) || past_signal_bound(core, &m.header, ai, now) || is_gone(core, c, ai) {
-        Some(DropFor::Other)
-    } else if core.destroyed(&a.tid) && destroy::destruction_drops(destroy::Destruction::of(core, &a.tid).as_ref(), a.ak.as_str(), &m.header) {
-        Some(DropFor::Destroyed)
-    } else {
-        None
-    }
-}
-
 /// Held part `ai` of `c` leaves the state for its commit's pending copy (`apply::atomic::wait_again`,
 /// which keeps its bytes): its body goes with what it gave (as a drop other than as covered: a
 /// snapshot's parts dropped under it alone are missing again), then it is missing (`reopen`),
@@ -780,22 +519,9 @@ pub(crate) fn unhold(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     Ok(())
 }
 
-/// Part `ai` of `c`, dropped as covered or invalid, its write epoch come to wait
-/// (`apply::atomic::wait_again`): the drop is judged again (`rejudge_drop`), so it leaves the
-/// state for want of its body, missing and fetched again, its copy waiting on arrival; the aspect
-/// read again without what covers' copies gave as its writes.
-pub(crate) fn unhold_dropped(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
-    if rejudge_drop(tx, c, ai)?
-        && let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned())
-    {
-        crate::apply::rebuild(tx, &a.tid, &a.ak)?;
-    }
-    Ok(())
-}
-
-/// Missing part `ai` of `c` judged invalid is dropped as invalid (`drop_invalid`): no body, so
+/// Missing part `ai` of `c` judged invalid is dropped as invalid (`drops`): no body, so
 /// nothing its body judged is kept.
-fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
+pub(super) fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     tx.core.touch();
     m.set_hold(ai, Hold::Dropped(Dropped { why: DropFor::Invalid, ..Dropped::default() }));
@@ -821,7 +547,7 @@ pub(crate) fn drop_again(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor)
 /// gone here (an expired delta's never comes back; its purge's fall made it missing
 /// already, `rejudge_purges`); else the copy is the leftover and brings nothing. One dropped
 /// as covered joins only once no cover carries it
-/// (`uncover` makes it missing), one dropped while invalid only once valid (`valid_again`). A memory part dropped other than as covered and gone by
+/// (`drops` makes it missing), one dropped while invalid only once valid (`drops`). A memory part dropped other than as covered and gone by
 /// no request (superseded, its thing deleted here) vanished whole and stays gone
 /// (`memory::forget_if_spent` forgets a spent commit); one missing when purged is a durable one's
 /// case. A signal's part past its keep bound is past every bound: no copy is taken
@@ -829,7 +555,7 @@ pub(crate) fn drop_again(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor)
 ///
 /// A verdict of the pend table (`apply::pend`): it reads the time through the memo clock, up to
 /// the bounds it turns at, so the copy is judged again when one passes.
-pub(crate) fn takes_late(core: &Core, c: &CommitId, ai: usize) -> bool {
+pub(crate) fn takes_late(core: &State, c: &CommitId, ai: usize) -> bool {
     let Some(m) = core.ix.commits.get(c) else { return false };
     let signal = m.header.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| signal_bound(core, &m.header, a));
     if signal.is_some_and(|t| core.time.reached(t)) {
@@ -848,7 +574,7 @@ pub(crate) fn takes_late(core: &Core, c: &CommitId, ai: usize) -> bool {
 
 /// Whether the value-carrying writes of delta `ai` of `c` are gone here
 /// (`make_leftover`, or missing past its expiry or under a standing request).
-pub(crate) fn is_gone(core: &Core, c: &CommitId, ai: usize) -> bool {
+pub(crate) fn is_gone(core: &State, c: &CommitId, ai: usize) -> bool {
     core.ix.commits.get(c).is_some_and(|m| !gone_of(core, &m.header, c, ai).is_empty())
 }
 
@@ -868,7 +594,7 @@ pub(crate) fn writes_of(h: &Header, id: &CommitId, ai: usize) -> Vec<Owned> {
 }
 
 /// `writes_of` the gone list of the aspect names.
-pub(crate) fn gone_of(core: &Core, h: &Header, id: &CommitId, ai: usize) -> Vec<Owned> {
+pub(crate) fn gone_of(core: &State, h: &Header, id: &CommitId, ai: usize) -> Vec<Owned> {
     let Some(v) = h.aspects.get(ai).and_then(|a| core.ix.gone.get(&(a.tid, a.ak.clone()))) else { return Vec::new() };
     writes_of(h, id, ai).into_iter().filter(|o| v.contains(o)).collect()
 }
@@ -1060,9 +786,11 @@ fn make_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, o: &[Owned], extra: &
     // (a held one, its fire's references with it; one dropped as covered stays so), the aspect
     // without it
     if gives.is_none() && body.is_empty() {
-        let uncovered = if m.holds(ai) { drop_body(tx, c, ai, DropFor::Other)?.unwrap_or(false) } else { false };
+        if m.holds(ai) {
+            drop_body(tx, c, ai, DropFor::Other)?;
+        }
         match at {
-            Some(at) if !uncovered => gone_in_place(tx, &a.tid, &a.ak, &at, o, revivals)?,
+            Some(at) => gone_in_place(tx, &a.tid, &a.ak, &at, o, revivals)?,
             _ => crate::apply::rebuild(tx, &a.tid, &a.ak)?,
         }
         return Ok(Some(k));
@@ -1177,9 +905,9 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
     {
         had = old.taken.into_iter().collect();
     }
-    // a snapshot losing copies carries what dropped under it no more (`covers_stripped`)
+    // a snapshot losing copies carries what dropped under it no more (`stripped_cover`)
     if m.header.kind.is_compaction() && !taken.is_subset(&had) {
-        tx.core.stripped_due.insert((*c, a.tid, a.ak.clone()));
+        stripped_cover(tx, c, &a.tid, &a.ak)?;
     }
     taken.extend(had);
     let taken: Vec<Owned> = taken.into_iter().collect();
@@ -1224,7 +952,7 @@ fn put_leftover(tx: &mut Tx<'_>, c: &CommitId, ai: usize, mut m: crate::engine::
 /// (`rejudge_purges`), a delta's leftover then `kept` aside for a rise before a copy comes (held
 /// gone again, it holds what it left, as at a node that never saw the fall:
 /// `make_leftover` adopts it). A whole replace missing at the fall is no own replace: the
-/// bodies dropped under it alone are missing again (`uncover`), as `drop_part_for` judges an own
+/// bodies dropped under it alone are missing again (`drops`), as `drop_part_for` judges an own
 /// cover dropped; for a joining copy the replace stays one.
 fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
@@ -1232,12 +960,11 @@ fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
     if !m.stripped(ai) {
         return Ok(());
     }
-    let own_cover = kept && m.whole(ai);
     tx.core.touch();
     if !kept {
         leftover::remove(tx, &a.tid, &a.ak, c, ai)?;
     }
-    // a memory commit stays known while the part is to come back (`reopen_to_fetch`); a copy
+    // a memory commit stays known while the part is to come back (`drops`); a copy
     // joining makes way itself (`kept` false)
     m.set_hold(ai, Hold::Missing(if kept && m.view.memory { Missing::ToFetch } else { Missing::Plain }));
     tx.core.stale_commits.insert(*c);
@@ -1247,10 +974,29 @@ fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
     // a snapshot missing indexes nothing, as an open reads it
     crate::apply::forget_snapshot(tx.core, &a.tid, &a.ak, c);
     tx.core.put_meta(*c, m);
-    if own_cover {
-        uncover(tx, &a.tid, &a.ak)?;
-    }
     crate::apply::rebuild(tx, &a.tid, &a.ak)
+}
+
+/// Snapshot `s`, losing copies to a strip, carries nothing dropped under it on `(tid, ak)` any more
+/// (spec/history.md §5 Covered): with the body gone, nothing tells whether a copy the strip took
+/// was what covered it (a purge of the write that replaced it brings that write back to life), so
+/// `s` leaves those parts' covers, and a forgotten coverer's kept covers (`handed::unname`); a part
+/// no other cover carries is missing again by its drop verdict (`drops`), asked for and judged on
+/// arrival against the covers held then. The strips are made only by gone lists every holder
+/// judges alike, so nodes given the purge before or after the drop meet once the body comes from
+/// any holder; with none, it is gone alike. Cost: per strip, the parts on the aspect.
+fn stripped_cover(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Result<()> {
+    let named: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|c| tx.core.ix.commits.get(c).and_then(|m| m.aspect(tid, ak).and_then(|ai| m.dropped(ai))).is_some_and(|d| d.covered_by.contains(s))).collect();
+    for c in named {
+        let Some(mut m) = tx.core.ix.commits.get(&c).cloned() else { continue };
+        let Some(ai) = m.aspect(tid, ak) else { continue };
+        if let Some(d) = m.dropped_mut(ai) {
+            d.covered_by.remove(s);
+        }
+        tx.core.touch();
+        tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m))?;
+    }
+    handed::unname(tx, s, tid, ak)
 }
 
 /// Takes delta `ai` of `c`'s writes off its body (`make_leftover`): at expiry, or `purged`. A snapshot has
@@ -1622,12 +1368,13 @@ impl Engine {
     /// clock: in memory, no store read (a timer removed without running may leave a false
     /// `true`, which the next `tick` clears); or a failed write's reload (`Engine::reload_owed`).
     pub fn timers_due(&self) -> bool {
-        self.core.timer_floor.min(self.pend_next().unwrap_or(u64::MAX)) <= self.now().0 || self.reload_owed()
+        self.core.timer_floor.min(self.verdicts_next().unwrap_or(u64::MAX)) <= self.now().0 || self.reload_owed()
     }
 
-    /// When a stored copy's pend verdict next turns by the time alone (`memo::Verdicts::next`).
-    fn pend_next(&self) -> Option<u64> {
-        self.core.pend.as_ref().and_then(|t| t.next())
+    /// When a stored copy's pend verdict or a part's drop verdict next turns by the time alone
+    /// (`memo::Verdicts::next`).
+    fn verdicts_next(&self) -> Option<u64> {
+        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.drops.as_ref().and_then(|t| t.next())).min()
     }
 
     /// When the next retention timer is due (wall ms).
@@ -1646,8 +1393,8 @@ impl Engine {
         let live = Some(core.compaction.next_at()).filter(|t| found && *t != u64::MAX);
         let fallen = (!core.fallen.is_empty()).then(|| self.now().0);
         // a stored copy whose pend verdict turns at a time (a `ts` ahead, an expiry, a signal's
-        // keep bound: `apply::pend`)
-        let drift = self.pend_next();
+        // keep bound: `apply::pend`), or a part whose drop verdict does (`drops`)
+        let drift = self.verdicts_next();
         // a failed write's reload (`Engine::reload_owed`): the tick's transaction runs it
         let reload = self.reload_owed().then(|| self.now().0);
         // blob waits a round takes on (`apply::walks::Walks::due`)
@@ -1787,7 +1534,7 @@ impl Engine {
     /// commit goes only whole. A valid part missing here drops as covered by the same rule, under
     /// a snapshot alone (`snapshot::covered` judges a body not held by the snapshot's tables): a
     /// node that never received a part a strip left out reads it as one received and dropped
-    /// under that cover, missing again once no coverer carries it (`uncover`). A memo-read
+    /// under that cover, missing again once no coverer carries it (`drops`). A memo-read
     /// judgement: what it read moving makes it due again.
     pub fn covered_drops(&mut self, c: &CommitId) -> Result<Vec<(Tid, Ak)>> {
         let Some(m) = self.core.ix.commits.get(c).cloned() else { return Ok(Vec::new()) };
@@ -1853,19 +1600,22 @@ impl Engine {
 
     /// Drops a body as covered (compaction, executed by node-sync): aspect `ak` of commit `c`.
     /// Refused unless a held valid snapshot covers it (every drop but expiry and purge is one
-    /// as covered, spec/history.md §5).
+    /// as covered, spec/history.md §5) and the drop stands (`drops`: past what keeps it).
     pub fn drop_body(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<()> {
         let (c, tid, ak) = (*c, *tid, ak.clone());
         self.run(|tx| {
             let ai = aspect_index(tx.core, &c, &tid, &ak).ok_or(Error::UnknownCommit(c))?;
             drop_part_for(tx, &c, ai, DropFor::Cover)?;
             // a judgment the dropped body fed is kept with it (`Dropped`), but a keyset rebuild
-            // marks its commits for judging again (as `drop_invalid`)
+            // marks its commits for judging again (as `drops::settle`)
             crate::apply::rejudged(tx, false)?;
-            match tx.core.ix.commits.get(&c) {
-                Some(m) if !m.holds(ai) || m.own_gone(ai) => Ok(()),
-                _ => Err(Error::Misuse("no held valid snapshot covers the body")),
+            if !tx.core.ix.commits.get(&c).is_some_and(|m| !m.holds(ai) || m.own_gone(ai)) {
+                return Err(Error::Misuse("no held valid snapshot covers the body"));
             }
+            if drops::judge(&crate::engine::judge::Judge::of(tx), &(c, ai)) != Some(DropFor::Cover) {
+                return Err(Error::Misuse("the body is kept: its drop would not stand"));
+            }
+            Ok(())
         })
     }
 }

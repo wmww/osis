@@ -462,7 +462,7 @@ pub(crate) fn unreceive_outside(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
         let Some(mut b) = read_pending(tx, &id)? else { continue };
         let things: Vec<Tid> = match tx.core.ix.commits.get(&id).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()) {
             Some(things) => things,
-            None if resolve_held(tx, &mut b.header) => b.header.aspects.iter().map(|a| a.tid).collect(),
+            None if resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut b.header) => b.header.aspects.iter().map(|a| a.tid).collect(),
             None => continue,
         };
         let ais: BTreeSet<usize> = b.parts.iter().map(|p| p.ai).filter(|ai| things.get(*ai) == Some(t)).collect();
@@ -586,7 +586,7 @@ pub(crate) fn parked(origin: Origin, ts: osis_base::Ts, now: Time) -> bool {
 
 /// Whether a received commit at `ts` is parked for drift (`parked`), the time read through the
 /// memo clock up to when it joins: read alike by `examine` and the pend verdict (`pend::judge`).
-pub(crate) fn drifts(core: &crate::engine::Core, ts: osis_base::Ts) -> bool {
+pub(crate) fn drifts(core: &crate::engine::State, ts: osis_base::Ts) -> bool {
     !core.time.reached(parked_until(ts))
 }
 
@@ -614,12 +614,12 @@ pub(crate) fn resolve_lists(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitI
 
 /// Resolves the header lists of `h` from held blobs where its author's record and every list are
 /// here, else leaves it as it was. Whether it is resolved.
-pub(crate) fn resolve_held(tx: &mut Tx<'_>, h: &mut Header) -> bool {
+pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut Header) -> bool {
     if !h.is_resolved()
-        && let Some(dedup) = tx.core.dedup(&h.author)
+        && let Some(dedup) = j.st().dedup(&h.author)
     {
         let mut r = h.clone();
-        if r.resolve(&mut TxBlobs::new(&mut tx.blobs, tx.txn.is_memory()), &dedup).is_ok() {
+        if r.resolve(&mut j.blobs(), &dedup).is_ok() {
             *h = r;
         }
     }
@@ -673,7 +673,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     // the record of its purge author, a member of every thing's path
     let acting = h.purge_author();
     let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author, acting]).filter_map(|t| tx.core.created(&t).map(|r| (t, r.clone()))).collect();
-    let chain_rec = |t: &Tid, core: &crate::engine::Core| -> Option<CreationRecord> { core.created(t).cloned().or_else(|| carried.get(t).cloned()) };
+    let chain_rec = |t: &Tid, core: &crate::engine::State| -> Option<CreationRecord> { core.created(t).cloned().or_else(|| carried.get(t).cloned()) };
     let record = |t: &Tid| -> Option<CreationRecord> { held.get(t).cloned().or_else(|| carried.get(t).cloned()) };
     let author = match header_wait(&h, &record) {
         Ok(a) => a,
@@ -982,7 +982,7 @@ fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, 
 /// writes the inputs: any writer names any epoch (the header is its claim); a `created.0` part is
 /// exactly one minting or bad by itself, so nothing but a record passes the wait so.
 /// The named epoch, keyed by the thing whose random epoch it is, where it waits.
-pub(crate) fn epoch_waits(core: &crate::engine::Core, h: &Header, a: &osis_commit::AspectEntry) -> Option<(Tid, osis_crypto::Epoch)> {
+pub(crate) fn epoch_waits(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry) -> Option<(Tid, osis_crypto::Epoch)> {
     if a.ak.as_str() == osis_commit::retention::CREATED {
         return None;
     }
@@ -992,7 +992,7 @@ pub(crate) fn epoch_waits(core: &crate::engine::Core, h: &Header, a: &osis_commi
 }
 
 /// Whether read epoch `e` of `t` waits here (`epoch_waits`).
-pub(crate) fn named_waits(core: &crate::engine::Core, t: &Tid, e: &osis_crypto::Epoch) -> bool {
+pub(crate) fn named_waits(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
     core.epochs(t).and_then(|x| x.read.get(e).map(|i| i.waiting)).unwrap_or(false)
 }
 
@@ -1004,13 +1004,13 @@ pub(crate) fn named_waits(core: &crate::engine::Core, t: &Tid, e: &osis_crypto::
 /// its verdict says so.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn part_wait(
-    core: &crate::engine::Core,
+    core: &crate::engine::State,
     h: &Header,
     id: &CommitId,
     a: &osis_commit::AspectEntry,
     path: Option<(&[Tid], osis_base::format::PathMarks)>,
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
-    chain_rec: &dyn Fn(&Tid, &crate::engine::Core) -> Option<CreationRecord>,
+    chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
     remote: bool,
 ) -> Option<Reason> {
     if let Some(wait) = thing_wait(core, h, id, a, path, record, chain_rec) {
@@ -1035,13 +1035,13 @@ fn header_wait(h: &Header, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> s
 /// What thing `a.tid` waits for: its `created.0` record, the record chain up to its top, an
 /// grant write on each grant of the path stated for it (spec/commits.md §4 Unjudgeable). A function of the thing, not of the part.
 fn thing_wait(
-    core: &crate::engine::Core,
+    core: &crate::engine::State,
     h: &Header,
     id: &CommitId,
     a: &osis_commit::AspectEntry,
     path: Option<(&[Tid], osis_base::format::PathMarks)>,
     record: &dyn Fn(&Tid) -> Option<CreationRecord>,
-    chain_rec: &dyn Fn(&Tid, &crate::engine::Core) -> Option<CreationRecord>,
+    chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>,
 ) -> Option<Reason> {
     // a destroyed thing is unknown, but for what judges its destruction written before it and its
     // grant writes whatever their stamp (`retention::destroy`); a minting never restores it, so one
@@ -1089,7 +1089,7 @@ fn thing_wait(
 /// The decoded `roles.0` parts among `whole` whose every grant write is unjudgeable
 /// (spec/commits.md §4, `validity::writes_unreached`). `skip`: parts held before, read by what the
 /// index holds of them (`Indexes::unresolved`).
-pub(crate) fn grant_unreached(core: &crate::engine::Core, h: &Header, id: &CommitId, whole: &[(usize, Decoded)], chain_rec: &dyn Fn(&Tid, &crate::engine::Core) -> Option<CreationRecord>) -> Vec<usize> {
+pub(crate) fn grant_unreached(core: &crate::engine::State, h: &Header, id: &CommitId, whole: &[(usize, Decoded)], chain_rec: &dyn Fn(&Tid, &crate::engine::State) -> Option<CreationRecord>) -> Vec<usize> {
     if !matches!(h.path, osis_commit::Paths::One(_)) {
         return Vec::new();
     }
@@ -1106,7 +1106,7 @@ pub(crate) fn grant_unreached(core: &crate::engine::Core, h: &Header, id: &Commi
 /// spec/wire.md §4 `Split`). Its
 /// validity flag reads false meanwhile, but it is not judged invalid
 /// (`retention::drops_invalid`).
-pub(crate) fn unjudgeable(core: &crate::engine::Core, id: &CommitId, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
+pub(crate) fn unjudgeable(core: &crate::engine::State, id: &CommitId, h: &Header, view: &crate::engine::View, ai: usize) -> bool {
     let Some(a) = h.aspects.get(ai) else { return false };
     let held = |t: &Tid| core.created(t).cloned();
     let path = validity::stated(h, view, &a.tid);
@@ -1435,7 +1435,7 @@ fn expire_stored(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
         None => old.header.clone(),
     };
     // a header whose lists are away is judged once they come (`retention::pending_drops`)
-    resolve_held(tx, &mut h);
+    resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut h);
     // a memory commit's copy is memory work, as its ingest is (`ingest_blob`)
     let memory = h.ephemeral.is_some();
     tx.in_class(memory, |tx| crate::retention::expire_waiting(tx, id, &old, &h))
@@ -1453,7 +1453,7 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
     {
         let mut verdict = kept_verdict(&stored);
         // a slot the header does not list has no true copy: a sender could grow the blob by them
-        if resolve_held(tx, &mut old.header) {
+        if resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut old.header) {
             let n = old.header.aspects.len();
             blob.parts.retain(|p| p.ai < n);
         }
@@ -1649,7 +1649,7 @@ impl Engine {
     /// when they resolve): `None` while one is away.
     pub(crate) fn held_resolved(&mut self, mut h: Header) -> Option<Header> {
         if !h.is_resolved() {
-            self.run(|tx| if resolve_held(tx, &mut h) { Ok(()) } else { Err(Error::Misuse("not resolved")) }).ok()?;
+            self.run(|tx| if resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut h) { Ok(()) } else { Err(Error::Misuse("not resolved")) }).ok()?;
         }
         Some(h)
     }
@@ -1713,7 +1713,7 @@ impl Engine {
             };
             let mut gone = false;
             for p in &copy.parts {
-                if meta.as_ref().is_some_and(|m| m.is_dropped(p.ai) || m.stripped(p.ai) && crate::retention::is_gone(tx.core, id, p.ai)) || pending.is_some() && (crate::retention::pending_expired(tx, &h, p.ai) || pending.as_ref().map(|b| crate::retention::waiting_stripped(tx, b, id, p.ai)).transpose()?.unwrap_or(false) || pending.as_ref().is_some_and(|b| !b.parts.iter().any(|q| q.ai == p.ai)) && crate::retention::known_purged(tx, &h, id, p.ai)?) {
+                if meta.as_ref().is_some_and(|m| m.is_dropped(p.ai) || m.stripped(p.ai) && crate::retention::is_gone(tx.core, id, p.ai)) || pending.is_some() && (crate::retention::pending_expired(tx, &h, p.ai) || pending.as_ref().map(|b| crate::retention::waiting_stripped(tx, b, id, p.ai)).transpose()?.unwrap_or(false) || pending.as_ref().is_some_and(|b| !b.parts.iter().any(|q| q.ai == p.ai)) && crate::retention::known_purged(&mut crate::engine::judge::Judge::of(tx), &h, id, p.ai)?) {
                     gone = true;
                     continue;
                 }
@@ -2049,6 +2049,9 @@ impl Engine {
         let _s = osis_base::costs::span("reexamine");
         // the refused read again by the last pass that did nothing else
         let mut idle = BTreeSet::new();
+        // each round applies a stored copy or learns a loose record it awaits, else it is the last
+        let mut guard = osis_base::loop_guard::LoopGuard::new("Engine::reexamine (stored copies applying)");
+        let pending = self.core.ix.pending.len() as u64;
         loop {
             self.promote_loose()?;
             waits::arrivals(&mut self.core);
@@ -2085,6 +2088,7 @@ impl Engine {
             // or the transaction's work it brings, is set aside alone
             let units: Vec<CommitId> = ids.iter().chain(arrived.keys()).chain(&lost).copied().collect::<BTreeSet<_>>().into_iter().collect();
             let all = units.len();
+            guard.round(all, || (pending + 2, format!("{pending} pending at the start")));
             let progressed = self.take_units(
                 units,
                 true,

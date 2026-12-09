@@ -107,6 +107,13 @@ impl Core {
         Some(!self.holds_sync_alone(g) || self.epochs(g).is_some_and(|e| e.sync.current().iter().any(|x| e.sync.reading_secret(x).is_some())))
     }
 
+    /// Whether `x` reads `a` now (`keyed_role_now`).
+    pub(crate) fn reads_now(&self, x: &Tid, a: &Tid) -> bool {
+        self.keyed_role_now(x, a) >= Some(Role::Read)
+    }
+}
+
+impl crate::engine::State {
     /// `x`'s role on `a` now as far as grants with key access give it (spec/keys.md
     /// §2 Holds, Key access, Closed: a keyless grant, one closing a cycle of grants, and
     /// a destroyed thing read nothing through them): what gives, takes and opens `a`'s secrets.
@@ -117,11 +124,6 @@ impl Core {
             return role;
         }
         role.min(crate::rotation::members::role_for_keys(self, x, a))
-    }
-
-    /// Whether `x` reads `a` now (`keyed_role_now`).
-    pub(crate) fn reads_now(&self, x: &Tid, a: &Tid) -> bool {
-        self.keyed_role_now(x, a) >= Some(Role::Read)
     }
 }
 

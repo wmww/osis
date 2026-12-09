@@ -317,13 +317,18 @@ impl osis_commit::BlobSink for ListBlobs<'_, '_, '_> {
 
 impl osis_commit::BlobSource for TxBlobs<'_, '_> {
     fn get(&mut self, link: &Link) -> Result<Vec<u8>, osis_commit::Error> {
-        let blob = self.blobs.get(&link.blob).map_err(|_| osis_commit::Error::Storage("blob"))?.ok_or(osis_commit::Error::Missing)?;
-        if osis_blob::blob_id(&blob) != link.blob {
-            return Err(osis_commit::Error::Corrupt);
-        }
-        let (_, pt) = osis_blob::open(&blob, &Secret32::from_bytes(link.key)).map_err(|_| osis_commit::Error::Corrupt)?;
-        Ok(pt)
+        source_get(self.blobs, link)
     }
+}
+
+/// The plaintext `link` names, from the blobs `blobs` holds (`osis_commit::BlobSource`).
+pub(crate) fn source_get(blobs: &mut Cipher<'_>, link: &Link) -> Result<Vec<u8>, osis_commit::Error> {
+    let blob = blobs.get(&link.blob).map_err(|_| osis_commit::Error::Storage("blob"))?.ok_or(osis_commit::Error::Missing)?;
+    if osis_blob::blob_id(&blob) != link.blob {
+        return Err(osis_commit::Error::Corrupt);
+    }
+    let (_, pt) = osis_blob::open(&blob, &Secret32::from_bytes(link.key)).map_err(|_| osis_commit::Error::Corrupt)?;
+    Ok(pt)
 }
 
 impl crate::engine::Engine {

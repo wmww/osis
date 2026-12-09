@@ -113,7 +113,7 @@ impl Engine {
     /// client of this node reads nothing of any of them (`readable_by`). Between transactions.
     pub fn set_sourced(&mut self, elsewhere: BTreeSet<Tid>, moving_back: &BTreeSet<Tid>) -> Result<()> {
         let away: BTreeSet<Tid> = elsewhere.difference(moving_back).filter(|g| Some(**g) != self.core.node_root).copied().collect();
-        self.core.ix.closure.set_away(self.core.node_root, away)?;
+        self.core.st.ix.closure.set_away(self.core.node_root, away)?;
         self.core.sourced_elsewhere = elsewhere;
         Ok(())
     }

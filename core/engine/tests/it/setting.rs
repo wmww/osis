@@ -798,34 +798,37 @@ fn two_admins_at_one_stamp_ordered_by_key() {
 }
 
 // notes/engine-retention-dating.md When, spec/crdt.md §4.8 When: a write dies at its superseder's own
-// stamp, read from any held body holding it. x1 is replaced by x2, kept 10 minutes; a snapshot
-// taken later carries x2, and x2's body drops under it: x1 still dies at x2's stamp, so its
-// listing and keep stay (dated at the snapshot, x1 was listed again)
+// stamp, read from any held body holding it. x1 is replaced by x2 and x2 by x3, each kept 10
+// minutes; a snapshot taken between x2 and x3 carries x2, and x2's body drops under it once out
+// of history: x1 still dies at x2's stamp, read from the snapshot, so its listing and keep stay
 #[test]
 fn a_covered_drop_redates_nothing() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
     let x1 = put(&mut lp, 0, d, "one");
     let x2 = put(&mut lp, 0, d, "two");
-    lp.advance(5 * 60_000);
-    lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    lp.advance(7 * 60_000);
+    lp.advance(1_000);
+    let s = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
+    lp.advance(1_000);
+    put(&mut lp, 0, d, "three");
+    lp.advance(11 * 60_000);
     lp.peers[0].tick().unwrap();
     let e = &mut lp.peers[0].engine;
     assert!(e.body_not_dropped(&x1, &d, &ak(A)) && e.body_not_dropped(&x2, &d, &ak(A)));
+    assert_eq!(e.covered(&s, &x2, &d, &ak(A)).unwrap(), Some(true));
     let keep = e.part_keeps(&x1).unwrap();
     assert!(!listed(&mut lp.peers[0], &x1, d), "out of history 10 minutes after x2");
     let e = &mut lp.peers[0].engine;
     e.drop_body(&x2, &d, &ak(A)).unwrap();
-    assert!(!e.body_not_dropped(&x2, &d, &ak(A)), "x2 is live and covered: in no history, it drops");
+    assert!(!e.body_not_dropped(&x2, &d, &ak(A)), "x2 is out of history and covered: it drops");
     assert_eq!(e.part_keeps(&x1).unwrap(), keep, "x1's keep stays");
     assert!(!listed(&mut lp.peers[0], &x1, d), "x1 is not listed again");
 }
 
 // spec/history.md §1 (when a body was replaced): a date is a function of the held bodies, so a
-// body leaving before its bound (`Engine::drop_body` skips it) takes its superseding writes with
-// it: what it replaced dies at the next held superseder (`osis_crdt::Held::leave` moving the
-// deaths its writes gave; a row left at the dropped one is early).
+// body leaving takes its superseding writes with it where no held body carries them: what it
+// replaced dies at the next held superseder (`osis_crdt::Held::leave` moving the deaths its writes
+// gave). x2, replaced by x3 and out of history, drops under a snapshot carrying x3 alone.
 #[test]
 fn a_body_leaving_redates_what_it_replaced() {
     let (mut lp, d) = setup();
@@ -835,7 +838,7 @@ fn a_body_leaving_redates_what_it_replaced() {
     let x2 = put(&mut lp, 0, d, "two");
     lp.advance(1_000);
     let x3 = put(&mut lp, 0, d, "three");
-    lp.advance(1_000);
+    lp.advance(11 * 60_000);
     let e = &mut lp.peers[0].engine;
     let s = e.snapshot(&d, &ak(A)).unwrap().unwrap();
     assert_eq!(e.replaced_at(&x1, &d, &ak(A)).unwrap(), Some(e.header(&x2).unwrap().ts));

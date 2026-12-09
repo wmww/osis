@@ -6,6 +6,7 @@
 //! (`super::blocking`): sealing at a keyset is encrypting under it, and a joint box is held back
 //! by departures only where every keyset it names misses one.
 
+use crate::engine::State;
 use crate::engine::{Core, Tx};
 use crate::error::Result;
 use crate::flows::secrets_in;
@@ -43,7 +44,7 @@ fn grants(core: &Core, also: &[Tid]) -> Vec<osis_keys::Grant<Order>> {
 
 /// The keyless grants (target, holder) among those this node holds (`grants`,
 /// `osis_keys::key_access`), kept by the timelines (`held::Timelines::keyless`).
-pub(crate) fn key_access(core: &Core) -> Arc<BTreeSet<(Tid, Tid)>> {
+pub(crate) fn key_access(core: &crate::engine::State) -> Arc<BTreeSet<(Tid, Tid)>> {
     core.timelines().keyless()
 }
 
@@ -91,14 +92,14 @@ fn keyless_among(tenures: BTreeMap<Tid, BTreeMap<Tid, Option<osis_perm::Point>>>
 /// disregarded), over its record chain and through holders whose grants have key access
 /// only (`key_skip`): a keyless grant gives no read through it (spec/keys.md
 /// §12 Role cycles), and a destroyed thing holds nothing, so a party holding `a` only so has left it.
-pub(crate) fn role_for_keys(core: &Core, who: &Tid, a: &Tid) -> Option<Role> {
+pub(crate) fn role_for_keys(core: &crate::engine::State, who: &Tid, a: &Tid) -> Option<Role> {
     core.timelines().roles_on(a, osis_perm::At::KEYS, &key_skip(core)).get(who).copied()
 }
 
 /// The grants for keys (target, holder) a role for keys does not pass through: the keyless ones
 /// (`key_access`) and those a destroyed thing holds (spec/keys.md §2, Holds; Closed). The
 /// keyless set itself where nothing destroyed is named as a holder.
-pub(crate) fn key_skip(core: &Core) -> Arc<BTreeSet<(Tid, Tid)>> {
+pub(crate) fn key_skip(core: &crate::engine::State) -> Arc<BTreeSet<(Tid, Tid)>> {
     let keyless = key_access(core);
     let held = &core.ix.held;
     let gone: Vec<(Tid, Tid)> = core.ix.destroyed.iter().flat_map(|g| held.named_on(g).filter(|t| *t != g).map(|t| (*t, *g)).collect::<Vec<_>>()).collect();
@@ -258,7 +259,7 @@ fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<Commit
 /// (its rotator holds all it names). Who writes the inputs: the keyset's writers; one naming what
 /// never comes stalls only that epoch and those listing it, which its holders' rotations pass by
 /// (a writer re-writing an honest keyset with such a name forces a rotation).
-pub(crate) fn set_waiting(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpochs) {
+pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpochs) {
     for r in ROLES {
         // ascending n: a keyset lists only epochs below its own, so each is judged after those
         let mut epochs: Vec<Epoch> = view.role(r).epochs().map(|(e, _)| *e).collect();
@@ -278,7 +279,7 @@ pub(crate) fn set_waiting(core: &Core, a: &Tid, view: &mut osis_keys::ThingEpoch
 }
 
 /// Whether epoch `e` of role `r` of `a` waits for what its own keyset names (`set_waiting`).
-fn waiting(core: &Core, a: &Tid, r: Role, e: &Epoch) -> bool {
+fn waiting(core: &crate::engine::State, a: &Tid, r: Role, e: &Epoch) -> bool {
     if !core.ix.keysets.contains_key(&(*a, r, *e)) {
         return false;
     }

@@ -17,6 +17,7 @@ mod lost;
 pub(crate) mod members;
 pub(crate) mod readers;
 
+use crate::engine::State;
 use crate::engine::{Core, Engine, Tx};
 use crate::error::{Error, Result};
 use crate::flows::{self, Done, put_keysets, put_secrets, secrets_in};
@@ -552,7 +553,7 @@ pub(crate) fn rotation_into_with(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, role
 /// lowering). Who writes the inputs: grant writes, judged by the walk; boxes and rotations, valid
 /// by their author's role (write, or an applying may-grant grant's: a reader forces none); a
 /// reader cannot make a role derived again by any keyset it writes.
-pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<BTreeSet<osis_base::CommitId>> {
+pub(crate) fn role_boxed(core: &State, a: &Tid, r: Role) -> Option<BTreeSet<osis_base::CommitId>> {
     let Some(m) = core.mint_admin(a) else { return Some(BTreeSet::new()) };
     let leaving = core.record_grant_leaving(a, r);
     let outside = |op: &osis_perm::GrantOp| op.holder.thing().is_some_and(|h| h != m && h != *a) && key_role(op.grant.as_ref()) >= Some(r);
@@ -568,7 +569,7 @@ pub(crate) fn role_boxed(core: &Core, a: &Tid, r: Role) -> Option<BTreeSet<osis_
 /// (`Indexes::boxed`, the open form's included), or a held valid
 /// rotation commit writing `r`'s keyset (a frozen keyset is none) or compaction snapshot keying
 /// an epoch of `r`.
-fn given(core: &Core, a: &Tid, r: Role) -> bool {
+fn given(core: &crate::engine::State, a: &Tid, r: Role) -> bool {
     core.boxes_role(a, r) || core.ix.secrets.get(a).is_some_and(|e| e.role(r).epochs().any(|(_, i)| i.rotations.values().any(|l| l.frozen.is_none()) || !i.snapshots.is_empty()))
 }
 

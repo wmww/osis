@@ -141,7 +141,7 @@ fn splice(tx: &mut Tx<'_>, x: &CommitId, h: &Handed) -> Result<()> {
     Ok(())
 }
 
-/// Snapshot `s` carries nothing on `(tid, ak)` any more (`retention::covers_stripped`): kept
+/// Snapshot `s` carries nothing on `(tid, ak)` any more (`retention::stripped_cover`): kept
 /// covers naming it there name it no more.
 pub(crate) fn unname(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Result<()> {
     let namers: Vec<CommitId> = tx.core.ix.handed_under.get(s).into_iter().flatten().copied().collect();

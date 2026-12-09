@@ -1,50 +1,63 @@
 //! The judging view (notes/verdicts-design.md): what a verdict function may read. A verdict is a
-//! function of the node's stamped containers and the memo clock alone, so the reads `memo`
-//! records while it runs are all its inputs; its table judges it again when one moves. A verdict
-//! takes a `Judge` and reaches nothing else: no raw time (`Tx::now`), no work list, no unstamped
-//! field. Each method here is a read of stamped state, the time read through the clock up to the
-//! bound the answer turns at.
-//!
-//! The functions behind some methods still take `Core` or `Tx` (the `State`/`Work` split,
-//! notes/snapshot-reads-design.md piece 4, makes that structural): each is listed here once, and
-//! `memo::Checks` compares the verdicts that read them with fresh runs.
+//! function of the node's stamped state (`State`), the store's rows and the held blobs, each read
+//! through a stamped container, and the time through the memo clock, so the reads `memo` records
+//! while it runs are all its inputs; its table judges it again when one moves. A verdict takes a
+//! `Judge` and reaches nothing else: the writer's fields (`Core` beside its `State`), the raw
+//! time and every store or blob write are out of its reach, so a read of them does not compile.
 
-use super::{Core, Meta, Tx};
+use super::blobs::Cipher;
+use super::{Meta, State, Tx};
 use crate::apply::Reason;
-use osis_base::{CommitId, CreationRecord, Tid};
+use osis_base::{BlobId, CommitId, CreationRecord, Tid};
 use osis_commit::{CommitBlob, Header};
+use osis_store::Transaction;
 
 /// A verdict's view of the node (the module doc).
-pub(crate) struct Judge<'j, 'a>(&'j mut Tx<'a>);
+pub(crate) struct Judge<'j, 'a> {
+    st: &'j State,
+    rows: &'j mut Transaction<'a>,
+    blobs: &'j mut Cipher<'a>,
+}
 
 impl<'j, 'a> Judge<'j, 'a> {
     pub(crate) fn of(tx: &'j mut Tx<'a>) -> Self {
-        Judge(tx)
+        Judge { st: &tx.core.st, rows: &mut tx.txn, blobs: &mut tx.blobs }
     }
 
-    fn core(&self) -> &Core {
-        self.0.core
+    /// The stamped state.
+    pub(crate) fn st(&self) -> &'j State {
+        self.st
+    }
+
+    /// Local row `key` (`Transaction::get_local`, stamped by the store).
+    pub(crate) fn local(&mut self, key: &[u8]) -> crate::error::Result<Option<Vec<u8>>> {
+        Ok(self.rows.get_local(key)?)
+    }
+
+    /// The held blobs, read only (`Reads`).
+    pub(crate) fn blobs(&mut self) -> Reads<'_, 'a> {
+        Reads(self.blobs)
     }
 
     /// Whether the judging time is at or past `t` (`memo::Clock::reached`).
     pub(crate) fn reached(&self, t: u64) -> bool {
-        self.core().time.reached(t)
+        self.st.time.reached(t)
     }
 
     /// Whether a received commit at `ts` is parked for drift (`apply::drifts`).
     pub(crate) fn drifts(&self, ts: osis_base::Ts) -> bool {
-        crate::apply::drifts(self.core(), ts)
+        crate::apply::drifts(self.st, ts)
     }
 
     /// The reason `id` pends for, if it does.
     pub(crate) fn pending(&self, id: &CommitId) -> Option<Reason> {
-        self.core().ix.pending.get(id).cloned()
+        self.st.ix.pending.get(id).cloned()
     }
 
     /// The stored pending copy of `id` and whether it is parked for a newer format, where this
     /// build decodes it.
     pub(crate) fn stored(&mut self, id: &CommitId) -> Option<(bool, CommitBlob)> {
-        let p = self.0.txn.get_pending(id).ok()??;
+        let p = self.rows.get_pending(id).ok()??;
         let parked = p.kind == osis_store::PendingKind::Parked;
         let b = match parked {
             true => CommitBlob::decode(&p.bytes).ok()?,
@@ -54,25 +67,25 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 
     /// Held commit `id`'s record.
-    pub(crate) fn commit(&self, id: &CommitId) -> Option<&Meta> {
-        self.0.core.ix.commits.get(id)
+    pub(crate) fn commit(&self, id: &CommitId) -> Option<&'j Meta> {
+        self.st.ix.commits.get(id)
     }
 
     /// `t`'s creation record, if held.
     pub(crate) fn created(&self, t: &Tid) -> Option<CreationRecord> {
-        self.core().created(t).cloned()
+        self.st.created(t).cloned()
     }
 
     /// `h` with its lists resolved from held blobs, where they all are (`apply::resolve_held`).
     pub(crate) fn resolve(&mut self, h: &mut Header) -> bool {
-        crate::apply::resolve_held(self.0, h)
+        crate::apply::resolve_held(self, h)
     }
 
     /// What part `a` of `h` waits for (`apply::part_wait`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn part_wait(&self, h: &Header, id: &CommitId, a: &osis_commit::AspectEntry, path: Option<(&[Tid], osis_base::format::PathMarks)>, record: &dyn Fn(&Tid) -> Option<CreationRecord>, carried: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<Reason> {
-        let chain_rec = |t: &Tid, core: &Core| core.created(t).cloned().or_else(|| carried(t));
-        crate::apply::part_wait(self.core(), h, id, a, path, record, &chain_rec, true)
+        let chain_rec = |t: &Tid, st: &State| st.created(t).cloned().or_else(|| carried(t));
+        crate::apply::part_wait(self.st, h, id, a, path, record, &chain_rec, true)
     }
 
     /// The path a held commit states for thing `t` (`validity::stated`).
@@ -82,31 +95,47 @@ impl<'j, 'a> Judge<'j, 'a> {
 
     /// Whether a late copy of dropped or stripped part `ai` of held `id` joins (`retention::takes_late`).
     pub(crate) fn takes_late(&self, id: &CommitId, ai: usize) -> bool {
-        crate::retention::takes_late(self.core(), id, ai)
+        crate::retention::takes_late(self.st, id, ai)
     }
 
     /// Whether content on `a` is frozen in a kept copy (`retention::forget::frozen`).
     pub(crate) fn frozen(&self, a: &osis_commit::AspectEntry) -> bool {
-        !self.core().ix.kept.is_empty() && crate::retention::forget::frozen(self.core(), &a.tid, &a.ak)
+        !self.st.ix.kept.is_empty() && crate::retention::forget::frozen(self.st, &a.tid, &a.ak)
     }
 
     /// Whether a held purge request names part `ai` of `id` (`retention::known_purged`).
     pub(crate) fn purged(&mut self, h: &Header, id: &CommitId, ai: usize) -> bool {
-        crate::retention::known_purged(self.0, h, id, ai).unwrap_or(false)
+        crate::retention::known_purged(self, h, id, ai).unwrap_or(false)
     }
 
     /// Whether snapshot part `p` of `id` may carry a gone write (`retention::carries_gone`).
     pub(crate) fn carries_gone(&mut self, id: &CommitId, p: &osis_commit::Part, h: &Header) -> bool {
-        crate::retention::carries_gone(self.0, id, p, h, p.ai)
+        crate::retention::carries_gone(self, id, p, h, p.ai)
     }
 
     /// Whether grant part `p` of `id`, decoded where its pages are held, has every grant write
     /// resting on a grant not arrived (`apply::grant_unreached`).
     pub(crate) fn grant_unreached(&mut self, h: &Header, id: &CommitId, p: &osis_commit::Part, carried: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
         let Some(a) = h.aspects.get(p.ai).filter(|a| crate::apply::validity::grant_ak(a.ak.as_str())) else { return false };
-        let Some(dedup) = self.core().dedup(&a.tid) else { return false };
-        let Ok(Some(d)) = crate::retention::verify_waiting(self.0, id, p, h, &dedup) else { return false };
-        let chain_rec = |t: &Tid, core: &Core| core.created(t).cloned().or_else(|| carried(t));
-        !crate::apply::grant_unreached(self.core(), h, id, &[(p.ai, d)], &chain_rec).is_empty()
+        let Some(dedup) = self.st.dedup(&a.tid) else { return false };
+        let Ok(Some(d)) = crate::retention::verify_waiting(self, id, p, h, &dedup) else { return false };
+        let chain_rec = |t: &Tid, st: &State| st.created(t).cloned().or_else(|| carried(t));
+        !crate::apply::grant_unreached(self.st, h, id, &[(p.ai, d)], &chain_rec).is_empty()
+    }
+}
+
+/// The held blobs, read only: a verdict's blob reads (each stamped by `Cipher`), and no hold or
+/// release.
+pub(crate) struct Reads<'k, 'a>(&'k mut Cipher<'a>);
+
+impl osis_blob::BlobFetch for Reads<'_, '_> {
+    fn fetch(&mut self, id: &BlobId) -> Result<Vec<u8>, osis_blob::Error> {
+        self.0.get(id).ok().flatten().ok_or(osis_blob::Error::Missing)
+    }
+}
+
+impl osis_commit::BlobSource for Reads<'_, '_> {
+    fn get(&mut self, link: &osis_base::Link) -> Result<Vec<u8>, osis_commit::Error> {
+        super::blobs::source_get(self.0, link)
     }
 }

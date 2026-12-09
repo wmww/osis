@@ -172,23 +172,6 @@ impl Core {
         Ok(tx.state(tid, &ak("keys.0")?)?.and_then(Fragment::read).and_then(|v| ct::KEYS.decode(&v).ok()))
     }
 
-    /// Effective role of `node` on `tid` now: read on the memo clock up to the first `until` the
-    /// answer depends on (`Timeline::roles_on_now`), so a memo reading it (the thing lists a sync
-    /// ID carries, access) moves when that passes, with a wake then (`Engine::clock_next`).
-    pub fn role_now(&self, node: &Tid, tid: &Tid) -> Option<Role> {
-        self.time.at(|now| {
-            let (role, until) = self.timelines().role_now(node, tid, ts_at(now));
-            (role, until.map(|u| u.0))
-        })
-    }
-
-    /// The mint admin of `tid` (spec/permissions.md §1.3 Mint admin): the next thing up its record chain,
-    /// whose epochs `tid`'s derived epochs derive from (spec/keys.md §3 Derived epochs). None for a thing minted
-    /// with a key or an unknown thing.
-    pub(crate) fn mint_admin(&self, tid: &Tid) -> Option<Tid> {
-        self.created(tid)?.mint_admin()
-    }
-
     /// Current holders of `thing` with their role and `until` (alive grants), its record grant
     /// included while it stands (with no timeline here, nothing wrote it: the mint admin alone).
     pub fn current_holders(&self, thing: &Tid) -> Vec<(Tid, Role, Option<Time>)> {
@@ -210,17 +193,26 @@ impl Core {
         self.grant_holders(thing).into_iter().filter(|(m, _)| !self.destroyed(m) && !self.unmade(m)).collect()
     }
 
+    /// Whether `tid` is an actor here (spec/keys.md §1 Actors): its `actor.0` is true and it
+    /// is not closed. Only an actor is granted a role.
+    pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
+        self.ix.actors.get(tid) == Some(&true) && !self.closed(tid)
+    }
+}
+
+impl crate::engine::State {
+    /// The mint admin of `tid` (spec/permissions.md §1.3 Mint admin): the next thing up its record chain,
+    /// whose epochs `tid`'s derived epochs derive from (spec/keys.md §3 Derived epochs). None for a thing minted
+    /// with a key or an unknown thing.
+    pub(crate) fn mint_admin(&self, tid: &Tid) -> Option<Tid> {
+        self.created(tid)?.mint_admin()
+    }
+
     /// Whether `tid` is shown here to be no actor (spec/keys.md §1 Actors): its `actor.0` is
     /// held and not true, or it is closed. A holder whose `actor.0` has not reached this node is
     /// not: a granter judged it an actor, and nothing here says otherwise.
     pub(crate) fn unmade(&self, tid: &Tid) -> bool {
         self.ix.actors.get(tid) == Some(&false) || self.closed(tid)
-    }
-
-    /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1.5 Close): for
-    /// good, whatever its `actor.0` says.
-    pub(crate) fn closed(&self, tid: &Tid) -> bool {
-        self.timelines().closed(tid)
     }
 
     /// The direct holders of `thing` for keys with destroyed things among them (`key_holders`
@@ -233,10 +225,20 @@ impl Core {
         }
     }
 
-    /// Whether `tid` is an actor here (spec/keys.md §1 Actors): its `actor.0` is true and it
-    /// is not closed. Only an actor is granted a role.
-    pub(crate) fn is_actor(&self, tid: &Tid) -> bool {
-        self.ix.actors.get(tid) == Some(&true) && !self.closed(tid)
+    /// Whether a closing part the walk applies closes `tid` (spec/permissions.md §1.5 Close): for
+    /// good, whatever its `actor.0` says.
+    pub(crate) fn closed(&self, tid: &Tid) -> bool {
+        self.timelines().closed(tid)
+    }
+
+    /// Effective role of `node` on `tid` now: read on the memo clock up to the first `until` the
+    /// answer depends on (`Timeline::roles_on_now`), so a memo reading it (the thing lists a sync
+    /// ID carries, access) moves when that passes, with a wake then (`Engine::clock_next`).
+    pub fn role_now(&self, node: &Tid, tid: &Tid) -> Option<Role> {
+        self.time.at(|now| {
+            let (role, until) = self.timelines().role_now(node, tid, ts_at(now));
+            (role, until.map(|u| u.0))
+        })
     }
 }
 
@@ -563,7 +565,7 @@ impl Engine {
         let ts: Vec<Tid> = ts.collect();
         self.run(|tx| {
             for t in ts {
-                tx.core.ix.closure.note_followed(tx.core.node_root, t);
+                tx.core.st.ix.closure.note_followed(tx.core.node_root, t);
             }
             Ok(())
         })

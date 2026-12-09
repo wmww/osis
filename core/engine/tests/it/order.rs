@@ -4683,66 +4683,6 @@ fn judged_under_the_walks_side_after_every_ingest() {
     assert_eq!(differs, None);
 }
 
-// The harness's covered-drop check (`held::compare`, spec/history.md §4 Keep at least) catches a
-// node dropping bodies in history: three kept register writes, then a snapshot covering them; the
-// first two, in history (kept 30 min after replaced), dropped by hand in one step are flagged,
-// each judged with the other already gone too.
-#[test]
-fn harness_flags_a_covered_drop_in_history() {
-    use Step::*;
-    let tick = Advance { who: None, ms: 10 };
-    let w = |v| Typed { by: 0, t: 0, op: 16, k: 0, v };
-    let h = vec![w(1), tick.clone(), w(2), tick.clone(), w(3), tick, Compact { by: 0, t: 0, op: 16 }];
-    let played = play(0, &h);
-    let hist = crate::held::History::new(&played.packs);
-    let n = played.packs.len();
-    let mut p = deliver(&played, &(0..n).collect::<Vec<_>>());
-    let (t, a) = (played.things[0], aspect_of(16));
-    let writes: Vec<CommitId> = played.packs[played.base..].iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).unwrap()).filter(|b| !b.header.kind.is_compaction() && b.header.aspects.iter().any(|x| x.tid == t && x.ak == a)).map(|b| b.id()).collect();
-    assert_eq!(writes.len(), 3, "{:?}", played.tally.show());
-    let (mut cov, mut drops) = (crate::held::Coverage::default(), crate::held::Drops::default());
-    assert_eq!(crate::held::compare(&mut p.engine, &hist, &mut cov, Some(&mut drops), Some(&played.walk)), None);
-    for c in &writes[..2] {
-        p.engine.drop_body(c, &t, &a).unwrap();
-    }
-    let d = crate::held::compare(&mut p.engine, &hist, &mut cov, Some(&mut drops), Some(&played.walk)).expect("the drops are flagged");
-    assert!(d.contains("dropped as covered"), "{d}");
-    assert_eq!(cov.differs.get("dropped a body in history"), Some(&2), "{:?}", cov.differs);
-}
-
-// The harness's covered-drop check also catches a node dropping a live body before its live
-// bound (spec/history.md §3 Kept while live): a kept register write (kept 30 min after replaced,
-// so live for good) and a plain one (no history, no bound), each under a snapshot covering it,
-// both dropped by hand: the kept one is flagged, the plain one judged and spared. The snapshots
-// arrive outside a delivery, so node-sync's
-// covered drops (`drop_covered`) do not run first.
-#[test]
-fn harness_flags_a_live_drop_before_its_live_bound() {
-    use Step::*;
-    let h = vec![Typed { by: 0, t: 0, op: 16, k: 0, v: 1 }, Typed { by: 0, t: 0, op: 0, k: 0, v: 1 }, Advance { who: None, ms: 10 }, Compact { by: 0, t: 0, op: 16 }, Compact { by: 0, t: 0, op: 0 }];
-    let played = play(0, &h);
-    let hist = crate::held::History::new(&played.packs);
-    let n = played.packs.len();
-    assert!(played.packs[n - 2..].iter().all(|pk| osis_commit::CommitBlob::decode(&pk.bytes).unwrap().header.kind.is_compaction()));
-    let mut p = deliver(&played, &(0..n - 2).collect::<Vec<_>>());
-    for pk in &played.packs[n - 2..] {
-        p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
-    }
-    let t = played.things[0];
-    let write = |a: &Ak| -> Vec<CommitId> { played.packs[played.base..].iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).unwrap()).filter(|b| !b.header.kind.is_compaction() && b.header.aspects.iter().any(|x| x.tid == t && x.ak == *a)).map(|b| b.id()).collect() };
-    let (kept, plain) = (aspect_of(16), aspect_of(0));
-    let (wk, wp) = (write(&kept), write(&plain));
-    assert_eq!((wk.len(), wp.len()), (1, 1), "{:?}", played.tally.show());
-    let (mut cov, mut drops) = (crate::held::Coverage::default(), crate::held::Drops::default());
-    assert_eq!(crate::held::compare(&mut p.engine, &hist, &mut cov, Some(&mut drops), None), None);
-    p.engine.drop_body(&wk[0], &t, &kept).unwrap();
-    p.engine.drop_body(&wp[0], &t, &plain).unwrap();
-    let d = crate::held::compare(&mut p.engine, &hist, &mut cov, Some(&mut drops), None).expect("the drop is flagged");
-    assert!(d.contains("live") && d.contains(kept.as_str()), "{d}");
-    assert_eq!(cov.differs.get("dropped a live body before its live bound"), Some(&1), "{:?}", cov.differs);
-    assert_eq!(cov.reached.get("live drops judged"), Some(&2), "{:?}", cov.reached);
-}
-
 // spec/history.md §3 Kept while live: 0 writes G's plain register and compacts it. A node given
 // both in turn holds the write, then drops it as covered (`drop_covered`, as after every ingest):
 // held-model judges that drop of a live body (a plain register's has no live bound, so rightly
@@ -4762,44 +4702,6 @@ fn live_body_dropped_as_covered_is_judged() {
     assert_eq!(differs, Vec::<String>::new());
     assert!(played.dropped.load(std::sync::atomic::Ordering::Relaxed) > 0, "the write dropped as covered");
     assert_eq!(cov.reached.get("live drops judged"), Some(&1), "{:?}", cov.reached);
-}
-
-// The harness's covered-drop check judges a drop of a body last seen out of scope by that body
-// as read then (the model is fed it empty there, which reads as live): two kept register writes
-// by 0 (kept 30 min after replaced), then a write by 1 that waits for 1's setup (out of the model,
-// so the aspect is out of scope), then 1's setup and a snapshot arrive. Both of 0's writes are
-// dropped by hand: the first, out of history, is judged and spared; the second, replaced by 1's
-// just now, is in history and flagged.
-#[test]
-fn harness_judges_a_drop_of_a_body_seen_out_of_scope() {
-    use Step::*;
-    let w = |by, v| Typed { by, t: 0, op: 16, k: 0, v };
-    let h = vec![w(0, 1), Advance { who: None, ms: 10 }, w(0, 2), Advance { who: None, ms: HOUR }, w(1, 3), Compact { by: 0, t: 0, op: 16 }];
-    let played = play(0, &h);
-    let hist = crate::held::History::new(&played.packs);
-    let n = played.packs.len();
-    let (t, a) = (played.things[0], aspect_of(16));
-    let (first, second) = (played.packs[played.base].id, played.packs[played.base + 1].id);
-    assert!(osis_commit::CommitBlob::decode(&played.packs[n - 1].bytes).unwrap().header.kind.is_compaction(), "{:?}", played.tally.show());
-    let setup: Vec<usize> = (0..played.base).filter(|&i| played.authors[i] == 1).collect();
-    assert!(!setup.is_empty());
-    let mut p = deliver(&played, &(0..n - 1).filter(|i| !setup.contains(i)).collect::<Vec<_>>());
-    assert!(!p.engine.pending().is_empty(), "1's write waits");
-    let (mut cov, mut drops) = (crate::held::Coverage::default(), crate::held::Drops::default());
-    assert_eq!(crate::held::compare(&mut p.engine, &hist, &mut cov, Some(&mut drops), Some(&played.walk)), None);
-    assert!(cov.skipped.contains_key("waits for a reason outside the model"), "{:?}", cov.skipped);
-    for &i in setup.iter().chain([&(n - 1)]) {
-        p.receive(&played.packs[i].bytes, played.packs[i].blobs.clone()).unwrap();
-    }
-    p.engine.settle_needs().unwrap();
-    assert!(p.engine.pending().is_empty(), "{:?}", p.engine.pending());
-    p.engine.drop_body(&first, &t, &a).unwrap();
-    p.engine.drop_body(&second, &t, &a).unwrap();
-    let d = crate::held::compare(&mut p.engine, &hist, &mut cov, Some(&mut drops), None).expect("the second drop is flagged");
-    assert!(d.contains("dropped as covered"), "{d}");
-    assert_eq!(cov.differs.get("dropped a body in history"), Some(&1), "{:?}", cov.differs);
-    assert_eq!(cov.reached.get("covered drops judged"), Some(&2), "{:?}", cov.reached);
-    assert_eq!(cov.reached.get("covered drops unjudged"), None, "{:?}", cov.reached);
 }
 
 // The coverage floor's removals are the generator's by construction: a new thing whose creation

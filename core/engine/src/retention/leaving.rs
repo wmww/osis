@@ -322,7 +322,7 @@ fn row_at(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<Ts
     if m.holds(ai) && !m.own_gone(ai) {
         return super::bounds::held_date(tx, c, tid, ak);
     }
-    Ok(super::purged_by(tx, &h, c, ai)?.map(|_| h.ts))
+    Ok(super::purged_by(&mut crate::engine::judge::Judge::of(tx), &h, c, ai)?.map(|_| h.ts))
 }
 
 /// What of a part its aspect's rows follow: held, valid, and its form (`bounds::Form`: as a
@@ -423,8 +423,8 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
         *whole.entry((t, a)).or_default() |= tell;
     }
     let mut changed: BTreeMap<(Tid, Ak), BTreeSet<CommitId>> = BTreeMap::new();
-    for (id, old) in tx.core.ix.commits.before() {
-        let new = tx.core.ix.commits.get(id);
+    for (id, old) in tx.core.st.ix.commits.before() {
+        let new = tx.core.st.ix.commits.get(id);
         let Some(view) = new.or(old).map(|m| m.view.clone()) else { continue };
         for (ai, a) in view.aspects.iter().enumerate() {
             if a.ak.signal() {
@@ -550,7 +550,7 @@ fn rows_exact_on(tx: &mut Tx<'_>, key: &(Tid, Ak), when: &str) -> Result<()> {
             (Some(f), Some((m, ai))) if m.valid_at(ai) && m.holds(ai) && !m.own_gone(ai) => f.date(&c),
             (Some(_), Some((m, ai))) if m.valid_at(ai) => {
                 let h = m.header.clone();
-                super::purged_by(tx, &h, &c, ai)?.map(|_| h.ts)
+                super::purged_by(&mut crate::engine::judge::Judge::of(tx), &h, &c, ai)?.map(|_| h.ts)
             }
             _ => None,
         };

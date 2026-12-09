@@ -118,7 +118,7 @@ fn part_here(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Here> {
     let header = m.header.clone();
     Ok(if holds {
         if past_due(tx.core, &header, ai, tx.now().0) { Here::Dropped } else { Here::Holds }
-    } else if let Some(by) = crate::retention::purged_by(tx, &header, c, ai)? {
+    } else if let Some(by) = crate::retention::purged_by(&mut crate::engine::judge::Judge::of(tx), &header, c, ai)? {
         Here::Purged(by)
     } else if dropped {
         Here::Dropped

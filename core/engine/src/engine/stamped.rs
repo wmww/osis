@@ -1,0 +1,67 @@
+//! The node's stamped state (`State`, notes/snapshot-reads-design.md, The engine's state): every
+//! fact a verdict reads, each in a stamped container (or a memo over them), so what a verdict
+//! read is all its inputs. `Core` holds it beside what only the writer touches (work lists,
+//! scratch, events, sessions); a verdict takes a `State` (through `engine::judge::Judge`), so a
+//! read of a writer's field does not compile.
+
+use super::{Indexes, held, maps::JMap};
+use osis_base::{Ak, CommitId, Tid};
+use crate::identity::Identity;
+use osis_base::memo;
+use std::sync::Arc;
+
+/// The stamped state (the module doc).
+#[derive(Clone)]
+pub struct State {
+    /// The indexes: a failed transaction puts them back.
+    pub ix: Indexes,
+    pub id: Identity,
+    pub(crate) timelines: held::Timelines,
+    /// The sides taken in admin disputes (`crate::sides`), the walk's trust set; `detect`:
+    /// dispute detection is on (after open: a held set loaded again has no arrivals).
+    pub sides: crate::sides::Sides,
+    /// The local schema of each app AK, registered or written with here (`records::SCHEMAS`):
+    /// typed views for undo and large-value write-back, also after a restart (snapshots need
+    /// none). Never from the wire. Indexed: a failed transaction's registration goes with its
+    /// record.
+    pub schemas: JMap<String, Arc<osis_schema::Schema>>,
+    /// The wall clock as memos read it (`memo::Clock`, wall ms): set at each transaction and by
+    /// node-sync before it asks its memos; a memo reads it whole (`get`) or up to the next time
+    /// that moves its answer (`until`).
+    pub time: memo::Clock,
+    /// What a waiting snapshot part carries, per (commit, part index), as a held snapshot's
+    /// bound (`retention::snapshot::Carried`; `None`: no snapshot it can join): decoded once while
+    /// its commit waits (`retention::pending`, `memo`).
+    pub(crate) waiting_carried: memo::Memo<(CommitId, usize), Option<crate::retention::snapshot::Carried>>,
+    /// `Core::epochs` per thing (`memo`).
+    pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ThingEpochs>>>,
+    /// Link keys whose seed this node holds for now: they sign commits (`Mutation::sign_as`) and
+    /// open their boxes by their seed's secrets. Derived: each is held exactly while
+    /// `held_link_keys` or a followed link names it (`Engine::settle_link_key`). In memory only.
+    pub link_keys: memo::Stamped<Tid, Arc<Identity>>,
+    /// `retention::history::of` per aspect: its setting timeline (`memo`).
+    pub(crate) setting_timelines: memo::Memo<(Tid, Ak), crate::retention::history::Kept>,
+    /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
+    /// `Engine::set_found` sets it.
+    pub(crate) found: crate::sync::Found,
+    /// `rotation::lost::grants_count` per thing (`memo`).
+    pub(crate) grants_count_of: memo::Memo<Tid, bool>,
+    /// Links this node redeems (`Engine::follow_link`): K to the link key L, held in
+    /// `link_keys`. K's unit, its tid, is in the sync set while followed
+    /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again
+    /// at a start.
+    pub(crate) followed_links: crate::per_unit::heads::FollowedLinks,
+}
+
+impl std::ops::Deref for super::Core {
+    type Target = State;
+    fn deref(&self) -> &State {
+        &self.st
+    }
+}
+
+impl std::ops::DerefMut for super::Core {
+    fn deref_mut(&mut self) -> &mut State {
+        &mut self.st
+    }
+}

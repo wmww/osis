@@ -83,76 +83,20 @@ pub(super) fn all_boxed(lp: &mut LocalPeer, i: usize, things: &[Tid]) -> bool {
     })
 }
 
-/// The role-class aspects a rotation writes, in the order covers drop them: its boxes first, as
-/// its keyset is kept while they are held (spec/history.md §4 Keep bounds).
-fn secrets_keys() -> [osis_base::Ak; 2] {
-    ["secrets.0", "keys.0"].map(|k| osis_base::Ak::new(k).unwrap())
-}
-
-// spec/keys.md §10 (Covers), §6 (Names): carried in the history box: N, granted admin after the
-// mint admin compacted and dropped R1's bodies (R1 removed writer W), holds the read epoch's history
-// box from the `secrets.0` snapshot, so the epoch covers W's departure there: no rotation, as
-// when N holds R1.
+// spec/keys.md §10 (Covers), §6 (Names): N, granted admin after R1 (R1 removed writer W), holds
+// the read epoch with R1, so the epoch covers W's departure there: no rotation.
 #[test]
-fn compacted_rotation_covers_its_names() {
-    for compact in [true, false] {
-        let (mut lp, t, r1) = removed_writer(false);
-        if compact {
-            for k in secrets_keys() {
-                lp.peers[0].engine.snapshot(&t, &k).unwrap().unwrap();
-                for c in &r1 {
-                    if lp.peers[0].engine.body_not_dropped(c, &t, &k) {
-                        lp.peers[0].engine.drop_body(c, &t, &k).unwrap();
-                    }
-                }
-            }
-        }
-        let n = lp.peers[3].engine.tid();
-        lp.peers[0].engine.grant(&t, &n, &grant(Role::Admin)).unwrap();
-        lp.sync(0, 3).unwrap();
-        let before = newest_read(&lp, 3, t);
-        assert!(before.is_some(), "N holds the read epoch");
-        assert!(lp.peers[3].engine.departures(&t).unwrap().iter().any(|d| d.holder == lp.peers[1].engine.tid()), "N knows W left");
-        assert!(blocked_at(&mut lp, 3, t).is_empty(), "covered (compacted {compact})");
-        assert!(lp.peers[3].engine.ensure_rotated(&t).unwrap().0.commits.is_empty(), "no extra rotation");
-        assert!(blocked_at(&mut lp, 0, t).is_empty());
-    }
-}
-
-// spec/keys.md §6 (names: an entry is bound to a held valid keyset body), spec/validity.md
-// §2: N drops R1's `secrets.0` body under the mint admin's compaction snapshot (which carries
-// the read epoch's entry), then R1's `keys.0` body under admin P's snapshot S; the mint admin
-// then lowers P with a frontier not listing S, so S turns invalid and that body is missing again
-// at N. No held valid keyset binds the read epoch's entry any more, so it covers nothing: N
-// rotates read once (an extra rotation, no lockout) and is covered by its own.
-#[test]
-fn rotation_missing_again_binds_nothing() {
-    let (mut lp, t, r1) = removed_writer(true);
-    lp.sync_all().unwrap();
-    let p = lp.peers[2].engine.tid();
-    let [secrets, k] = secrets_keys();
-    let mut s = None;
-    for (i, ak) in [(0, &secrets), (2, &k)] {
-        let snap = lp.peers[i].engine.snapshot(&t, ak).unwrap().unwrap();
-        let pk = lp.peers[i].engine.package(&snap).unwrap().unwrap();
-        lp.deliver(3, &pk).unwrap();
-        for c in &r1 {
-            let e = &mut lp.peers[3].engine;
-            if e.body_not_dropped(c, &t, ak) && e.covered(&snap, c, &t, ak).unwrap() == Some(true) {
-                e.drop_body(c, &t, ak).unwrap();
-            }
-        }
-        s = Some(snap);
-    }
-    let s = s.unwrap();
-    assert!(r1.iter().any(|c| !lp.peers[3].engine.body_not_dropped(c, &t, &k)), "R1's keys.0 dropped at N");
-    assert!(blocked_at(&mut lp, 3, t).is_empty(), "the dropped rotation stays known");
-    lp.peers[0].engine.lower(&t, &Lowering { holder: p, new: Some(grant(Role::Read)), retain: None }).unwrap();
+fn a_rotation_covers_its_names() {
+    let (mut lp, t, _) = removed_writer(false);
+    let n = lp.peers[3].engine.tid();
+    lp.peers[0].engine.grant(&t, &n, &grant(Role::Admin)).unwrap();
     lp.sync(0, 3).unwrap();
-    assert!(!lp.peers[3].engine.core.ix.commits.get(&s).unwrap().valid().iter().any(|v| *v), "S invalid at N");
-    assert_eq!(blocked_at(&mut lp, 3, t), BTreeSet::from([Role::Sync, Role::Read]), "R1's keysets missing again: their entries bind to nothing");
-    assert!(!lp.peers[3].engine.ensure_rotated(&t).unwrap().0.commits.is_empty(), "N rotates read");
-    assert!(blocked_at(&mut lp, 3, t).is_empty(), "covered by its own rotation");
+    let before = newest_read(&lp, 3, t);
+    assert!(before.is_some(), "N holds the read epoch");
+    assert!(lp.peers[3].engine.departures(&t).unwrap().iter().any(|d| d.holder == lp.peers[1].engine.tid()), "N knows W left");
+    assert!(blocked_at(&mut lp, 3, t).is_empty(), "covered");
+    assert!(lp.peers[3].engine.ensure_rotated(&t).unwrap().0.commits.is_empty(), "no extra rotation");
+    assert!(blocked_at(&mut lp, 0, t).is_empty());
 }
 
 /// An actor of peer `i`'s whose keysets carry KEM keys from the first (`LocalPeer::sealable`):

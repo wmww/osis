@@ -32,8 +32,15 @@ fn delta_live_read(tx: &mut Tx<'_>, (c, tid, ak): &(CommitId, Tid, Ak)) -> Resul
 /// (`history::Kept::leaves_at`, replaced at `replaced`, `None`: not replaced; its oldest dead
 /// write's `ts` `written`, `written_of`), for a setting no longer current while the timeline keeps it
 /// (`history::setting_kept_until`), and the purge-request floor.
-pub(crate) fn kept_until(core: &Core, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry, replaced: Option<Ts>, written: Ts) -> u64 {
-    let timeline = if a.ak.as_str() == osis_commit::retention::RETENTION { super::history::setting_kept_until(core, &a.tid, c) } else { 0 };
+pub(crate) fn kept_until(core: &crate::engine::State, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry, replaced: Option<Ts>, written: Ts) -> u64 {
+    // settings go oldest first (spec/history.md §3 Settings kept): one with an older held is kept
+    // for good, the last too (else the older would read as in force over its interval, by its
+    // stamp: a snapshot's own orders it no earlier than its setting)
+    let timeline = match a.ak.as_str() == osis_commit::retention::RETENTION {
+        true if crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts) => super::history::NEVER,
+        true => super::history::setting_kept_until(core, &a.tid, c),
+        false => 0,
+    };
     super::history::of(core, &a.tid, &a.ak).leaves_at(replaced, written).max(timeline).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0))
 }
 
@@ -144,15 +151,20 @@ fn part_bounds(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<(
 /// A valid part missing here, snapshot or not, has no date: it is bound as if replaced now
 /// (spec/history.md §4 Not held), so no cover drops a body that may be in history at its
 /// holders before it arrives and is judged (a body fetched back, one never received).
-pub(crate) fn live_keep(core: &Core, c: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> u64 {
+pub(crate) fn live_keep(core: &crate::engine::State, c: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> u64 {
     let Some(m) = core.ix.commits.get(c) else { return 0 };
-    if a.ak.signal() || !m.valid_at(ai) {
+    if !m.missing(ai) && (!m.holds(ai) || m.own_gone(ai)) {
         return 0;
     }
-    if m.missing(ai) {
-        return super::history::of(core, &a.tid, &a.ak).live_until(m.view.ts);
-    }
-    if m.view.kind.is_compaction() || !m.holds(ai) || m.own_gone(ai) {
+    live_until_of(core, m, ai, a)
+}
+
+/// `live_keep` of part `ai` of `m` (`a`) whatever is held of it: a valid delta's, a missing
+/// snapshot's too, its aspect's `history::Kept::live_until`; 0 for a signal, an invalid part or a
+/// snapshot held (what a part dropped as covered undated was kept while live by,
+/// `retention::drops`).
+pub(crate) fn live_until_of(core: &crate::engine::State, m: &crate::engine::Meta, ai: usize, a: &osis_commit::AspectEntry) -> u64 {
+    if a.ak.signal() || !m.valid_at(ai) || m.view.kind.is_compaction() && !m.missing(ai) {
         return 0;
     }
     super::history::of(core, &a.tid, &a.ak).live_until(m.view.ts)

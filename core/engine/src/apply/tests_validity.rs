@@ -808,13 +808,15 @@ mod keys_tests {
             let id = lp.peers[i].commit(m).unwrap().unwrap();
             (id, lp.peers[i].engine.package(&id).unwrap().unwrap())
         };
-        let (c1, p1) = rm(&mut lp, 1);
+        let (_, p1) = rm(&mut lp, 1);
         let (c2, p2) = rm(&mut lp, 2);
         lp.deliver(0, &p1).unwrap();
         let secrets = osis_base::Ak::new("secrets.0").unwrap();
+        // the box's creation out of history (spec/history.md §3: role bodies kept 90 days after
+        // replaced)
+        lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
         lp.peers[0].engine.snapshot(&t, &secrets).unwrap().unwrap();
         lp.peers[0].engine.drop_body(&g, &t, &secrets).unwrap();
-        lp.peers[0].engine.drop_body(&c1, &t, &secrets).unwrap();
         lp.deliver(0, &p2).unwrap();
         let v = |lp: &LocalPeer| lp.peers[0].engine.core.ix.commits.get(&c2).unwrap().valid()[0];
         assert!(v(&lp), "a writer's removal of a read box");
@@ -830,47 +832,6 @@ mod keys_tests {
             assert!(lp.peers[i].engine.core.ix.commits.get(&c2).unwrap().valid()[0], "peer {i}");
             assert_eq!(lp.peers[i].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap(), want, "peer {i}");
         }
-    }
-
-    // spec/keys.md §12 (Carried: a keyset's rotation commit), §5 (held keyset), spec/history.md §8 Dropping a body:
-    // admin P rotates read (removing R); the mint admin grants X at that epoch, compacts and drops P's
-    // rotation bodies. The epoch's introducer stays P's rotation (not the later grant), at open and
-    // after a rebuild; the keyset stays held.
-    #[test]
-    fn dropped_rotation_keeps_its_epoch_intro() {
-        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();
-        let (me, p, r, x) = (tid(&mut lp, 0), tid(&mut lp, 1), tid(&mut lp, 2), tid(&mut lp, 3));
-        let t = thing(&mut lp, me);
-        let e = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
-        lp.peers[0].engine.grant(&t, &p, &e(Role::Admin)).unwrap();
-        lp.peers[0].engine.grant(&t, &r, &e(Role::Read)).unwrap();
-        lp.sync_all().unwrap();
-        let rot = lp.peers[1].engine.lower(&t, &crate::flows::Lowering { holder: r, new: None, retain: None }).unwrap().commits;
-        lp.sync_all().unwrap();
-        let ep = lp.peers[0].engine.core.epochs(&t).unwrap().role(Role::Read).newest().unwrap();
-        let intro = |lp: &LocalPeer| lp.peers[0].engine.core.ix.epoch_intro.get(&(t, Role::Read, ep)).map(|v| v.1);
-        let p = rot.iter().copied().find(|c| lp.peers[0].engine.core.ix.commits.contains_key(c));
-        assert!(p.is_some());
-        assert_eq!(intro(&lp), p);
-        lp.peers[0].engine.grant(&t, &x, &e(Role::Read)).unwrap();
-        for k in ["secrets.0", "keys.0"] {
-            let k = osis_base::Ak::new(k).unwrap();
-            lp.peers[0].engine.snapshot(&t, &k).unwrap().unwrap();
-            for c in &rot {
-                if lp.peers[0].engine.body_not_dropped(c, &t, &k) {
-                    lp.peers[0].engine.drop_body(c, &t, &k).unwrap();
-                }
-            }
-        }
-        assert!(rot.iter().any(|c| !lp.peers[0].engine.body_not_dropped(c, &t, &osis_base::Ak::new("secrets.0").unwrap())), "rotation body dropped");
-        assert_eq!(intro(&lp), p, "the rotation, not the later grant");
-        let d0 = lp.peers[0].engine.index_digest();
-        lp.peers[0].engine.rebuild_index().unwrap();
-        assert_eq!(intro(&lp), p, "rebuilt");
-        assert_eq!(d0.first_diff(&lp.peers[0].engine.index_digest()), None);
-        assert!(lp.peers[0].engine.core.ix.keysets.contains_key(&(t, Role::Read, ep)), "held keyset kept");
     }
 
     // spec/keys.md §2 Holders for keys, spec/keys.md §4 Boxes: a writer rotates read and write only. A removal

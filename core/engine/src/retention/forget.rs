@@ -24,7 +24,7 @@
 //! lists go.
 
 use crate::engine::records;
-use crate::engine::{Core, DropFor, Tx};
+use crate::engine::{Core, State, DropFor, Tx};
 use crate::error::Result;
 use crate::events::{Cause, Event};
 use osis_commit::{CommitBlob, Header};
@@ -72,7 +72,7 @@ enum Fate {
 /// held link key), or one the node reads by its role there (`rotation::role_here`,
 /// notes/node-closure.md The node's role): the one role the lost-access drop judges by, so what
 /// it keeps is what that role reads.
-pub(crate) fn read_path(core: &Core, t: &Tid) -> bool {
+pub(crate) fn read_path(core: &State, t: &Tid) -> bool {
     core.created(t).is_some() && (*t == core.tid() || core.link_keys.contains_key(t) || crate::rotation::role_here(core, t) >= Some(osis_base::Role::Read))
 }
 
@@ -112,13 +112,13 @@ pub(crate) fn content(ak: &Ak) -> bool {
 
 /// Whether a part on `(t, ak)` is content of a kept copy, which takes none: everything an erased
 /// thing's forgetting would drop but `secrets.0`, where a re-grant's boxes come.
-pub(crate) fn frozen(core: &Core, t: &Tid, ak: &Ak) -> bool {
+pub(crate) fn frozen(core: &State, t: &Tid, ak: &Ak) -> bool {
     !KEPT.contains(&ak.as_str()) && ak.as_str() != "secrets.0" && is_copy(core, t)
 }
 
 /// Whether `t`, its record held, is a kept copy (`Core::ix.kept`), unless a held path still
 /// reads it, which is then no copy.
-pub(crate) fn is_copy(core: &Core, t: &Tid) -> bool {
+pub(crate) fn is_copy(core: &State, t: &Tid) -> bool {
     core.created(t).is_some() && core.ix.kept.contains_key(t) && !read_path(core, t)
 }
 
@@ -245,7 +245,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         }
         // whole when no part it keeps stays (a leftover is held outside the blob's parts) and
         // none it would take may come back: missing, or dropped while invalid or as covered
-        // (each comes back as missing, `retention::valid_again`, `uncover`), so a part on a held
+        // (each comes back as missing, `retention::drops`), so a part on a held
         // thing dropped while invalid is fetched again once a side taken makes it valid
         // (spec/history.md §12 A released thing, Invalid)
         let returns = |ai: usize| m.missing(ai) || m.dropped(ai).is_some_and(|d| matches!(d.why, DropFor::Invalid | DropFor::Cover));

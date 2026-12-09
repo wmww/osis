@@ -27,7 +27,7 @@ pub(crate) fn unindex_commit(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 pub(crate) fn unindex_unreceived(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     // every thing it writes on had something forgotten (a part waiting on one outside the node
     // closure goes with it): a strong reaching it later pulls anew (`Core::brought`)
-    if let Some(m) = tx.core.ix.commits.get(id) {
+    if let Some(m) = tx.core.st.ix.commits.get(id) {
         for a in &m.header.aspects {
             tx.core.brought.remove(&a.tid);
         }

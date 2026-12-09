@@ -16,153 +16,11 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 impl Core {
-    /// The steps up `tid`'s record chain through the held records (`osis_base::record_chain`).
-    pub(crate) fn record_chain(&self, tid: &Tid) -> RecordChain<impl FnMut(&Tid) -> Option<RecordLink> + '_> {
-        osis_base::record_chain(*tid, |t| self.created(t).map(CreationRecord::record_link))
-    }
-
-    /// The creation record of `tid`.
-    pub fn created(&self, tid: &Tid) -> Option<&CreationRecord> {
-        self.ix.held.created(tid)
-    }
-
-    pub(crate) fn dedup(&self, tid: &Tid) -> Option<Secret32> {
-        self.created(tid).map(|r| dedup_secret(r.nonce()))
-    }
-
-    /// The epochs this node holds of `tid` (spec/keys.md §9 Established and current): its record (opened boxes and history,
-    /// its own rotations; a held link key's from its seed) with the epochs derived from its mint
-    /// admin's (Derived epochs), established as what this node holds says. A function of what is
-    /// held now (`memo`): nothing about establishment is stored or invalidated.
-    ///
-    /// One hop per memo entry: a held record's thing views its own inputs over its mint admin's
-    /// memoized epochs, so a change reruns the things under what moved, one view each. Held
-    /// records cannot loop (a record hashes to its tid). A thing whose record is not held takes
-    /// the mint admin a found chain names, to pick the secrets tried on what arrives of it
-    /// (spec/sync-opens.md §4 Wanted): those hints are a peer's word and may loop, so the unheld
-    /// run up to the first held record is viewed in one run, cut at a repeat or past
-    /// `MAX_CHAIN_DEPTH` (a found chain's bound on the wire), over that record's epochs unless
-    /// its chain comes back through the hints.
-    pub(crate) fn epochs(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
-        // the held run up to the first answer kept, computed from the top down: each computes
-        // over a kept answer, so no computation nests more than one hop deep
-        if self.epochs_of.held(tid).is_none() {
-            let mut cold = Vec::new();
-            let mut at = osis_base::memo::unrecorded(|| self.created(tid).and_then(CreationRecord::mint_admin));
-            while let Some(m) = at.filter(|m| self.epochs_of.held(m).is_none()) {
-                cold.push(m);
-                at = osis_base::memo::unrecorded(|| self.created(&m).and_then(CreationRecord::mint_admin));
-            }
-            for m in cold.iter().rev() {
-                self.epochs_of.get(m, || self.epochs_hop(m));
-            }
-        }
-        self.epochs_of.get(tid, || self.epochs_hop(tid))
-    }
-
-    /// `epochs` computed: `tid`'s view over its mint admin's epochs (`epochs`); for a thing whose
-    /// record is not held, the found run's views from its first held record down.
-    fn epochs_hop(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
-        if let Some(c) = self.created(tid) {
-            let base = c.mint_admin().and_then(|m| self.epochs(&m));
-            return self.view_epochs(tid, base.as_deref()).map(Arc::new);
-        }
-        let up = |t: &Tid| match self.created(t) {
-            Some(c) => c.mint_admin(),
-            None => self.found.above(t),
-        };
-        let mut run = vec![*tid];
-        let mut top = None;
-        while let Some(m) = run.last().and_then(up) {
-            if self.created(&m).is_some() {
-                top = Some(m);
-                break;
-            }
-            if run.contains(&m) || run.len() > osis_base::format::MAX_CHAIN_DEPTH {
-                break;
-            }
-            run.push(m);
-        }
-        // a held record above whose chain comes back (through more hints) derives nothing here:
-        // its epochs would read these
-        let mut seen: std::collections::BTreeSet<Tid> = run.iter().copied().collect();
-        let mut at = top;
-        while let Some(m) = at {
-            if !seen.insert(m) {
-                top = None;
-                break;
-            }
-            at = up(&m);
-        }
-        let mut base = top.and_then(|m| self.epochs(&m));
-        for t in run.iter().rev() {
-            base = self.view_epochs(t, base.as_deref()).map(Arc::new);
-        }
-        base
-    }
-
-    fn view_epochs(&self, tid: &Tid, base: Option<&ThingEpochs>) -> Option<ThingEpochs> {
-        // counted: tests read how many views a change reruns
-        osis_base::costs::count("epochs: view", 1);
-        let record = self.link_key_epochs(tid).or_else(|| self.ix.secrets.get(tid).cloned());
-        if record.is_none() && base.is_none() {
-            return None;
-        }
-        let mut e = record.unwrap_or_default();
-        // each role derived or boxed (spec/keys.md §3 Derived and boxed roles): a derived one's
-        // epochs follow the mint admin's at every node; a boxed one's are its own (its derived
-        // epochs not current but where frozen, a frozen keyset counting in each commit giving a
-        // holder other than the mint admin the role)
-        let lapsed = |r: Role| !self.record_grant_gives(tid, r) && !self.record_grant_leaving(tid, r);
-        if let Some(b) = base {
-            e.add_derived(b, tid, lapsed, |r| crate::rotation::may_derive(self, tid, r));
-        }
-        let boxed: BTreeMap<Role, BTreeSet<CommitId>> = ROLES.into_iter().filter_map(|r| Some((r, crate::rotation::role_boxed(self, tid, r)?))).collect();
-        e.settle_boxed(|r| boxed.contains_key(&r), |r, c| boxed.get(&r).is_some_and(|by| by.contains(c)));
-        // an epoch whose keyset is not taken in here establishes nothing yet
-        crate::rotation::members::set_waiting(self, tid, &mut e);
-        e.establish(&self.names_held(tid));
-        // with no epoch of the mint admin held, frozen epochs are superseded alike
-        e.settle_derived();
-        crate::rotation::floors::set(self, tid, &mut e);
-        Some(e)
-    }
 
     /// The epochs of `tid`'s mint admin, which its derived epochs derive from (spec/keys.md §3
     /// Derived epochs); none for a thing minted with a key.
     pub(crate) fn base_epochs(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
         self.epochs(&self.mint_admin(tid)?)
-    }
-
-    /// Whether `tid`'s record grant stands at `r` or above (spec/keys.md §9 Established and
-    /// current: else its derived epochs of `r` are not current). The mint admin destroyed or
-    /// un-made, it stands nowhere (Holders, Destroyed; §1 Actors).
-    pub(crate) fn record_grant_gives(&self, tid: &Tid, r: Role) -> bool {
-        let Some(m) = self.mint_admin(tid) else { return false };
-        !self.destroyed(&m) && !self.unmade(&m) && self.grant_holders(tid).iter().any(|(h, role)| *h == m && *role >= r)
-    }
-
-    /// Whether `tid`'s record grant was lowered below `r` by an own self-removal sync waits on
-    /// (`sync::held::wait_if_own`), this node not one that may rotate `r` of `tid`: its derived
-    /// epochs of `r` stay current here until that commit is out (spec/keys.md §15 Own
-    /// self-removal), so the node logs that very commit under them and keeps its units open.
-    /// Invariant (convergence): a removal of the record grant, which no rotation carries, reaches
-    /// the holders through the mint admin, who learn from it alone that they hold the thing no
-    /// more. Who writes it: the self-removal is the node's own (made here, signed as an own thing,
-    /// or of a thing its own things administer); a removed node forges none of these.
-    pub(crate) fn record_grant_leaving(&self, tid: &Tid, r: Role) -> bool {
-        let Some(m) = self.mint_admin(tid) else { return false };
-        !crate::rotation::may_rotate(self, &self.tid(), tid).contains(&r) && crate::rotation::own_leave_waits(self, tid, &m)
-    }
-
-    /// The epochs of held link key `t`, from its seed (spec/crypto.md §3).
-    pub(crate) fn link_key_epochs(&self, t: &Tid) -> Option<ThingEpochs> {
-        self.link_keys.get(t).and_then(|k| k.link_epochs())
-    }
-
-    /// What this node holds for judging the names of `thing`'s epochs (spec/keys.md §6 Names).
-    pub(crate) fn names_held(&self, thing: &Tid) -> NamesHeld<'_> {
-        NamesHeld { core: self, thing: *thing, logs: std::cell::OnceCell::new() }
     }
 
     /// Opens what `secrets.0` of `thing` holds for this node or for things it holds secrets of
@@ -434,6 +292,151 @@ impl Core {
 
 }
 
+impl crate::engine::State {
+    /// The creation record of `tid`.
+    pub fn created(&self, tid: &Tid) -> Option<&CreationRecord> {
+        self.ix.held.created(tid)
+    }
+
+    pub(crate) fn dedup(&self, tid: &Tid) -> Option<Secret32> {
+        self.created(tid).map(|r| dedup_secret(r.nonce()))
+    }
+
+    /// The steps up `tid`'s record chain through the held records (`osis_base::record_chain`).
+    pub(crate) fn record_chain(&self, tid: &Tid) -> RecordChain<impl FnMut(&Tid) -> Option<RecordLink> + '_> {
+        osis_base::record_chain(*tid, |t| self.created(t).map(CreationRecord::record_link))
+    }
+
+    /// The epochs this node holds of `tid` (spec/keys.md §9 Established and current): its record (opened boxes and history,
+    /// its own rotations; a held link key's from its seed) with the epochs derived from its mint
+    /// admin's (Derived epochs), established as what this node holds says. A function of what is
+    /// held now (`memo`): nothing about establishment is stored or invalidated.
+    ///
+    /// One hop per memo entry: a held record's thing views its own inputs over its mint admin's
+    /// memoized epochs, so a change reruns the things under what moved, one view each. Held
+    /// records cannot loop (a record hashes to its tid). A thing whose record is not held takes
+    /// the mint admin a found chain names, to pick the secrets tried on what arrives of it
+    /// (spec/sync-opens.md §4 Wanted): those hints are a peer's word and may loop, so the unheld
+    /// run up to the first held record is viewed in one run, cut at a repeat or past
+    /// `MAX_CHAIN_DEPTH` (a found chain's bound on the wire), over that record's epochs unless
+    /// its chain comes back through the hints.
+    pub(crate) fn epochs(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
+        // the held run up to the first answer kept, computed from the top down: each computes
+        // over a kept answer, so no computation nests more than one hop deep
+        if self.epochs_of.held(tid).is_none() {
+            let mut cold = Vec::new();
+            let mut at = osis_base::memo::unrecorded(|| self.created(tid).and_then(CreationRecord::mint_admin));
+            while let Some(m) = at.filter(|m| self.epochs_of.held(m).is_none()) {
+                cold.push(m);
+                at = osis_base::memo::unrecorded(|| self.created(&m).and_then(CreationRecord::mint_admin));
+            }
+            for m in cold.iter().rev() {
+                self.epochs_of.get(m, || self.epochs_hop(m));
+            }
+        }
+        self.epochs_of.get(tid, || self.epochs_hop(tid))
+    }
+
+    /// `epochs` computed: `tid`'s view over its mint admin's epochs (`epochs`); for a thing whose
+    /// record is not held, the found run's views from its first held record down.
+    fn epochs_hop(&self, tid: &Tid) -> Option<Arc<ThingEpochs>> {
+        if let Some(c) = self.created(tid) {
+            let base = c.mint_admin().and_then(|m| self.epochs(&m));
+            return self.view_epochs(tid, base.as_deref()).map(Arc::new);
+        }
+        let up = |t: &Tid| match self.created(t) {
+            Some(c) => c.mint_admin(),
+            None => self.found.above(t),
+        };
+        let mut run = vec![*tid];
+        let mut top = None;
+        while let Some(m) = run.last().and_then(up) {
+            if self.created(&m).is_some() {
+                top = Some(m);
+                break;
+            }
+            if run.contains(&m) || run.len() > osis_base::format::MAX_CHAIN_DEPTH {
+                break;
+            }
+            run.push(m);
+        }
+        // a held record above whose chain comes back (through more hints) derives nothing here:
+        // its epochs would read these
+        let mut seen: std::collections::BTreeSet<Tid> = run.iter().copied().collect();
+        let mut at = top;
+        while let Some(m) = at {
+            if !seen.insert(m) {
+                top = None;
+                break;
+            }
+            at = up(&m);
+        }
+        let mut base = top.and_then(|m| self.epochs(&m));
+        for t in run.iter().rev() {
+            base = self.view_epochs(t, base.as_deref()).map(Arc::new);
+        }
+        base
+    }
+
+    fn view_epochs(&self, tid: &Tid, base: Option<&ThingEpochs>) -> Option<ThingEpochs> {
+        // counted: tests read how many views a change reruns
+        osis_base::costs::count("epochs: view", 1);
+        let record = self.link_key_epochs(tid).or_else(|| self.ix.secrets.get(tid).cloned());
+        if record.is_none() && base.is_none() {
+            return None;
+        }
+        let mut e = record.unwrap_or_default();
+        // each role derived or boxed (spec/keys.md §3 Derived and boxed roles): a derived one's
+        // epochs follow the mint admin's at every node; a boxed one's are its own (its derived
+        // epochs not current but where frozen, a frozen keyset counting in each commit giving a
+        // holder other than the mint admin the role)
+        let lapsed = |r: Role| !self.record_grant_gives(tid, r) && !self.record_grant_leaving(tid, r);
+        if let Some(b) = base {
+            e.add_derived(b, tid, lapsed, |r| crate::rotation::may_derive(self, tid, r));
+        }
+        let boxed: BTreeMap<Role, BTreeSet<CommitId>> = ROLES.into_iter().filter_map(|r| Some((r, crate::rotation::role_boxed(self, tid, r)?))).collect();
+        e.settle_boxed(|r| boxed.contains_key(&r), |r, c| boxed.get(&r).is_some_and(|by| by.contains(c)));
+        // an epoch whose keyset is not taken in here establishes nothing yet
+        crate::rotation::members::set_waiting(self, tid, &mut e);
+        e.establish(&self.names_held(tid));
+        // with no epoch of the mint admin held, frozen epochs are superseded alike
+        e.settle_derived();
+        crate::rotation::floors::set(self, tid, &mut e);
+        Some(e)
+    }
+
+    /// The epochs of held link key `t`, from its seed (spec/crypto.md §3).
+    pub(crate) fn link_key_epochs(&self, t: &Tid) -> Option<ThingEpochs> {
+        self.link_keys.get(t).and_then(|k| k.link_epochs())
+    }
+
+    /// Whether `tid`'s record grant stands at `r` or above (spec/keys.md §9 Established and
+    /// current: else its derived epochs of `r` are not current). The mint admin destroyed or
+    /// un-made, it stands nowhere (Holders, Destroyed; §1 Actors).
+    pub(crate) fn record_grant_gives(&self, tid: &Tid, r: Role) -> bool {
+        let Some(m) = self.mint_admin(tid) else { return false };
+        !self.destroyed(&m) && !self.unmade(&m) && self.grant_holders(tid).iter().any(|(h, role)| *h == m && *role >= r)
+    }
+
+    /// Whether `tid`'s record grant was lowered below `r` by an own self-removal sync waits on
+    /// (`sync::held::wait_if_own`), this node not one that may rotate `r` of `tid`: its derived
+    /// epochs of `r` stay current here until that commit is out (spec/keys.md §15 Own
+    /// self-removal), so the node logs that very commit under them and keeps its units open.
+    /// Invariant (convergence): a removal of the record grant, which no rotation carries, reaches
+    /// the holders through the mint admin, who learn from it alone that they hold the thing no
+    /// more. Who writes it: the self-removal is the node's own (made here, signed as an own thing,
+    /// or of a thing its own things administer); a removed node forges none of these.
+    pub(crate) fn record_grant_leaving(&self, tid: &Tid, r: Role) -> bool {
+        let Some(m) = self.mint_admin(tid) else { return false };
+        !crate::rotation::may_rotate(self, &self.tid(), tid).contains(&r) && crate::rotation::own_leave_waits(self, tid, &m)
+    }
+
+    /// What this node holds for judging the names of `thing`'s epochs (spec/keys.md §6 Names).
+    pub(crate) fn names_held(&self, thing: &Tid) -> NamesHeld<'_> {
+        NamesHeld { core: self, thing: *thing, logs: std::cell::OnceCell::new() }
+    }
+}
+
 /// What a `secrets.0` read handed to `Core::ingest_secrets` stands for.
 #[derive(Clone, Copy)]
 pub(crate) enum SecretsRead<'a> {
@@ -449,7 +452,7 @@ pub(crate) enum SecretsRead<'a> {
 /// The names a node holds (spec/keys.md §6 Names) for epochs of `thing`: applied commits, and the
 /// roles the authors of its rotation commits hold now.
 pub(crate) struct NamesHeld<'c> {
-    core: &'c Core,
+    core: &'c crate::engine::State,
     thing: Tid,
     /// Each holder's grant on the thing as this node holds it, read once (`departures::grant_logs`).
     logs: std::cell::OnceCell<std::collections::BTreeMap<Tid, osis_keys::GrantLog>>,

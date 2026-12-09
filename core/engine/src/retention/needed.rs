@@ -46,6 +46,7 @@
 //! the unrooted things reached when it is not, which go together: needs may form cycles (holders
 //! granted on each other).
 
+use crate::engine::State;
 use crate::engine::{Core, Engine, Tx};
 use crate::error::Result;
 use osis_base::Tid;
@@ -168,7 +169,7 @@ pub(crate) fn holds_content(core: &Core, t: &Tid) -> bool {
 /// Whether a part on `(t, ak)` applies here (spec/commits.md §4 Outside the node closure): it is
 /// no content (`forget::content`), or `t` is held whole (`whole`). Else it waits for `t` to enter
 /// (`apply::Reason::Outside`).
-pub(crate) fn applies_on(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
+pub(crate) fn applies_on(core: &State, t: &Tid, ak: &osis_base::Ak) -> bool {
     !super::forget::content(ak) || whole(core, t)
 }
 
@@ -178,7 +179,7 @@ pub(crate) fn applies_on(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
 /// content applies on a thing only where the node's roles read it now. Whatever blob carries a
 /// part, under whichever unit, opened by whichever held secret, and whenever it arrives against
 /// a loss, a thing kept unread or outside the node closure takes none of its content.
-pub(crate) fn whole(core: &Core, t: &Tid) -> bool {
+pub(crate) fn whole(core: &crate::engine::State, t: &Tid) -> bool {
     core.ix.closure.reads(t) || super::forget::is_copy(core, t)
 }
 

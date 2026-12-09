@@ -32,7 +32,7 @@ pub(crate) fn vanish(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
 /// none waits: as if it had never applied (`unindex_commit`), its receipt kept. A copy arriving
 /// again applies again and goes again by the same rule. One with a part dropped while invalid
 /// stays known (`super::kept_invalid`): a copy is not taken while it stays invalid, and valid again it
-/// is fetched (`valid_again`), the commit known until the part is back (`Missing::ToFetch`: a
+/// is fetched (`drops`), the commit known until the part is back (`Missing::ToFetch`: a
 /// part to come is not spent); node-sync forgets it once it knows no entry of it
 /// (`Engine::forgettable`, spec/sync-compaction.md §2 forgetting).
 pub(crate) fn forget_if_spent(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
