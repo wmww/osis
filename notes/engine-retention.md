@@ -18,7 +18,7 @@ A body drops in one of four ways: as covered once past its keep bound (live bodi
 - **Fallback for purge on replace**, if it proves costly: replaced writes become `writer` purgeable and the writer attaches a purge request for them to each edit. Costs: no partial replacement of a body, a request kept to its floor, leftovers. Not built.
 
 ## Bodies
-- Each part of an applied commit is in one state (`engine::Hold`): its body, its leftover, dropped (keeping its rotation role, overreach and keysets, so re-judging needs no body), or missing (plain, `Forgot`, `ToFetch`, the last memory only).
+- Each part of an applied commit is in one state (`engine::Hold`): its body, its leftover, dropped (keeping its rotation role and keysets, so re-judging needs no body), or missing (plain, `Forgot`, `ToFetch`, the last memory only).
 - A body is the commit's one blob (notes/whole-commits.md), but listing and retention judge each part alone (liveness, keep bound, dating by its own aspect). So a part drops on its own and the blob is rewritten without it. Rejected: a keep bound per purge-by class across a commit's parts (a kept part kept its commit's replaced purge-on-replace part past its cover).
 - "Held" is judged by the stored blob holding the part (`apply::stores_part`), not meta alone: during a join the commit is indexed before it is stored. A part still to arrive is neither judged nor dropped.
 - An index entry derived from a dropped body goes with it, since a rebuild cannot read it.

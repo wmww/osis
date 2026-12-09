@@ -911,10 +911,9 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     crate::retention::memory::forget_if_spent(tx, id)
 }
 
-/// The late parts of role commit `id` judged with the parts held before (a grant's `roles.0`
-/// part names what its `secrets.0` part may box): what that judged (an overreaching late
-/// `secrets.0` part) holds for their join; other aspects' flips go through the re-judge
-/// (`invalidated`, `revalidated`). Whether a late part's validity changed (`meta` updated).
+/// The late parts of role commit `id` judged on arrival, with the roles their `secrets.0` and
+/// `keys.0` deltas need noted: what that judged holds for their join; other aspects' flips go
+/// through the re-judge (`invalidated`, `revalidated`). Whether a late part's validity changed (`meta` updated).
 fn judge_late(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &Parts, all: &super::PartsRead<'_>, meta: &mut Meta) -> bool {
     validity::note_required(tx.core, h, id, all);
     tx.core.update_timelines();

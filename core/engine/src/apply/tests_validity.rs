@@ -84,44 +84,37 @@ mod tests {
     use crate::Mutation;
     use osis_base::{Role, Value, Time};
     use osis_schema::core_types as ct;
-    use std::collections::BTreeSet;
 
-    // spec/permissions.md §1.1, §2.3: the role-class aspects are written only by admins, except
-    // may-grant grants, which "carry the grantee's boxes for those roles". A grant's `secrets.0` part
-    // that writes another holder's box is not the grantee's: it gets no may-grant exemption.
+    // spec/permissions.md §2.3 May-grant grant, spec/keys.md §12 What boxes: a reader's may-grant
+    // grant boxes its grantee as reader boxes, nothing in `boxes`, and is valid at every node: the
+    // grantee holds the read secret. Fails where the grant writes `boxes` as an admin's grant does.
     #[test]
-    fn may_grant_grant_secrets_limited_to_grantee() {
-        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+    fn a_readers_may_grant_grant_boxes_as_reader_boxes() {
+        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
-        let me = lp.peers[0].engine.tid();
-        let (b, c) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-        let t = thing(&mut lp, me);
-        let value = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
-        let done = lp.peers[0].engine.grant(&t, &b, &value).unwrap();
-        let grant = *done.commits.last().unwrap();
-        let h = lp.peers[0].engine.header(&grant).unwrap();
-        let ai = h.aspects.iter().position(|a| a.ak.as_str() == "secrets.0").unwrap();
-        // an admin's grant writes remove + put (no exemption needed): valid as the admin's
-        assert!(lp.peers[0].engine.core.ix.commits.get(&grant).unwrap().valid()[ai], "an honest grant");
-        // a grant of c that also writes a box keyed to b
-        let s = lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
-        let (bk, bx) = s.boxes.iter().find(|(k, _)| k.holder == osis_base::Weak(b)).map(|(k, v)| (k.clone(), v.clone())).unwrap();
-        let mut m = Mutation::new();
-        crate::flows::put_grant(&mut m, t, c, &value).unwrap();
-        let w = osis_keys::SecretsWrite { boxes: [(bk, bx)].into_iter().collect(), ..Default::default() };
-        crate::flows::put_secrets(&mut m, t, &w, true).unwrap();
-        lp.peers[0].engine.core.skip_writer_rules = true;
-        let id = lp.peers[0].commit(m).unwrap().unwrap();
-        let h = lp.peers[0].engine.header(&id).unwrap();
-        let ai = h.aspects.iter().position(|a| a.ak.as_str() == "secrets.0").unwrap();
-        assert!(lp.peers[0].engine.core.ix.overreach.contains(&(id, ai)));
+        let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
+        let t = thing(&mut lp, a);
+        let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        lp.peers[0].engine.grant(&t, &b, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
+        observe(&mut lp, t, &[3]);
+        let id = *lp.peers[1].engine.grant(&t, &c, &read).unwrap().commits.last().unwrap();
+        lp.sync_all().unwrap();
+        let s = lp.peers[3].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
+        assert!(!s.boxes.keys().any(|k| k.holder == osis_base::Weak(c)), "no box in `boxes`");
+        assert!(s.readers.keys().any(|k| k.holder == osis_base::Weak(c) && k.role == Role::Read), "a reader box");
+        for i in [0, 3] {
+            assert!(lp.peers[i].engine.core.ix.commits.get(&id).unwrap().valid().iter().all(|v| *v), "peer {i}: valid");
+        }
+        let e = lp.peers[2].engine.epochs(&t).unwrap();
+        let cur = e.read.current();
+        assert!(!cur.is_empty() && cur.iter().all(|x| e.read.secret(x).is_some()), "the grantee reads");
     }
-    // spec/permissions.md §2.3, spec/keys.md §4 Boxes: a may-grant holder's grant boxing its grantee and, beside it, a
-    // junk box keyed to the admin: the commit's `secrets.0` delta is judged whole, so the junk is
-    // an overreach that voids the grantee's box with it (fails with a delta judged per holder's
-    // boxes: the grantee's standing alone).
+    // spec/keys.md §4 Validity of key writes, §12 What boxes (writing `boxes` needs the role to
+    // rotate): a reader's may-grant grant that also puts its grantee's box in `boxes` writes a
+    // `secrets.0` delta needing write: invalid at every node, though the grant applies. Fails
+    // where a may-grant grant's boxes stand or fall with the grant.
     #[test]
-    fn a_junk_box_voids_its_commits_whole_secrets_delta() {
+    fn a_readers_grant_writing_boxes_is_invalid() {
         let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
         let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
@@ -130,19 +123,21 @@ mod tests {
         lp.peers[0].engine.grant(&t, &b, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
         lp.sync_all().unwrap();
         let s = lp.peers[1].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
-        let (ak, ab) = s.boxes.iter().find(|(k, _)| k.holder == osis_base::Weak(a)).map(|(k, v)| (k.clone(), v.clone())).unwrap();
-        lp.peers[1].engine.core.junk_boxes = Some(osis_keys::SecretsWrite { boxes: [(ak, ab)].into_iter().collect(), ..Default::default() });
+        let (bk, bx) = s.boxes.iter().find(|(k, _)| k.holder == osis_base::Weak(b)).map(|(k, v)| (k.clone(), v.clone())).unwrap();
+        let ck = ct::BoxKey { holder: osis_base::Weak(c), ..bk };
+        let mut m = Mutation::new();
+        crate::flows::put_grant(&mut m, t, c, &read).unwrap();
+        crate::flows::put_secrets(&mut m, t, &osis_keys::SecretsWrite { boxes: [(ck, bx)].into_iter().collect(), ..Default::default() }, true).unwrap();
+        m.unchecked = true;
         lp.peers[1].engine.core.skip_writer_rules = true;
-        let id = *lp.peers[1].engine.grant(&t, &c, &read).unwrap().commits.last().unwrap();
+        let id = lp.peers[1].commit(m).unwrap().unwrap();
         lp.peers[1].engine.core.skip_writer_rules = false;
         lp.sync_all().unwrap();
-        let h = lp.peers[2].engine.header(&id).unwrap();
-        let ai = h.aspect_index(&t, "secrets.0").unwrap();
-        let named = lp.peers[2].engine.holders_named(&id);
-        assert_eq!(named.get(&ai), Some(&BTreeSet::from([a, c])), "one delta boxes both");
         for i in 0..3 {
-            let m = lp.peers[i].engine.core.ix.commits.get(&id).unwrap().clone();
-            assert!(!m.valid_at(ai), "peer {i}: the whole `secrets.0` delta is invalid");
+            let h = lp.peers[i].engine.header(&id).unwrap();
+            let si = h.aspect_index(&t, "secrets.0").unwrap();
+            assert!(lp.peers[i].engine.grant_write_applied(&t, &id), "peer {i}: the grant applies");
+            assert!(!lp.peers[i].engine.core.ix.commits.get(&id).unwrap().valid_at(si), "peer {i}: its `boxes` put is invalid");
         }
     }
     // spec/history.md §5 Covered: a hostile admin's `secrets.0` snapshot leaving c's box out while
@@ -244,8 +239,8 @@ mod tests {
     }
     // spec/permissions.md §2.3 (may-grant grant: no `keys.0`), spec/keys.md §4 (Validity of key
     // writes): a may-grant holder granting an organization writes nothing in `keys.0`. One also
-    // writing a left-out record of its grantee there gets no may-grant exemption: a record needs
-    // at least write, which a reader lacks.
+    // writing a left-out record of its grantee there writes an invalid `keys.0` delta: a record
+    // needs at least write, which a reader lacks.
     #[test]
     fn may_grant_grant_writes_no_keys() {
         let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
@@ -385,44 +380,10 @@ mod tests {
         assert!(matches!(lp.peers[1].receive(&pk.bytes, pk.blobs), Err(crate::Error::BadInput(_))));
         assert_eq!(lp.peers[1].engine.roster(&t).get(&b).map(|e| e.role), Some(Role::Write));
     }
-    // spec/permissions.md §2.3, spec/commits.md §4 (is joined on arrival): an may-grant holder's grant whose
-    // `secrets.0` part boxes beyond its grantee is invalid whatever the arrival order; here the
-    // `roles.0` part arrives first and the overreaching `secrets.0` part joins late.
-    #[test]
-    fn overreaching_grant_late_secrets_invalid() {
-        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();
-        let (a, b, c) = (tid(&mut lp, 0), tid(&mut lp, 1), tid(&mut lp, 2));
-        let t = thing(&mut lp, a);
-        let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
-        lp.peers[0].engine.grant(&t, &b, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
-        observe(&mut lp, t, &[3]);
-        // the may-grant holder grants c and also writes a box keyed to the admin
-        let s = lp.peers[1].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
-        let (ak, ab) = s.boxes.iter().find(|(k, _)| k.holder == osis_base::Weak(a)).map(|(k, v)| (k.clone(), v.clone())).unwrap();
-        let mut m = Mutation::new();
-        crate::flows::put_grant(&mut m, t, c, &read).unwrap();
-        let w = osis_keys::SecretsWrite { boxes: [(ak, ab)].into_iter().collect(), ..Default::default() };
-        crate::flows::put_secrets(&mut m, t, &w, true).unwrap();
-        m.unchecked = true;
-        lp.peers[1].engine.core.skip_writer_rules = true;
-        let id = lp.peers[1].commit(m).unwrap().unwrap();
-        let pk = lp.peers[1].engine.package(&id).unwrap().unwrap();
-        let blob = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
-        let si = blob.header.aspects.iter().position(|x| x.ak.as_str() == "secrets.0").unwrap();
-        let first = osis_commit::rewrite(&blob, |ai| ai == si);
-        lp.peers[3].receive(&first.encode(), pk.blobs.clone()).unwrap();
-        assert!(lp.peers[3].engine.header(&id).is_some() && !lp.peers[3].engine.core.ix.pending.contains_key(&id), "applied without its secrets.0 part");
-        lp.deliver(3, &pk).unwrap();
-        let m = lp.peers[3].engine.core.ix.commits.get(&id).unwrap();
-        assert!(!m.valid()[si], "the late overreaching part is invalid");
-        assert!(lp.peers[3].engine.core.ix.overreach.contains(&(id, si)));
-    }
-    // spec/permissions.md §2.3: a may-grant grant's `secrets.0` delta carries only puts of its
-    // grantees' boxes. One that also resets a box entry (here one the receiver has not seen yet)
-    // or a history box is un-merged at every node whatever the arrival order: validity depends on
-    // the delta alone.
+    // spec/keys.md §4 Validity of key writes: a reader's may-grant grant whose `secrets.0` delta
+    // also resets a box entry (here one the receiver has not seen yet) and a history box needs
+    // write: un-merged at every node whatever the arrival order, validity depending on the delta
+    // alone.
     #[test]
     fn may_grant_grant_resets_unmerged_any_order() {
         use osis_crdt::{Op, PathOp, PathSeg};
@@ -464,9 +425,10 @@ mod tests {
             assert_eq!(lp.peers[r].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap(), want, "receiver {r}");
         }
     }
-    // spec/permissions.md §2.3, spec/validity.md §2: an earlier grant on the same grant, arriving late, leaves an
-    // may-grant grant unapplied, its boxes with no exemption: judged again though its author's roles
-    // did not move, as where they came in the other order.
+    // spec/keys.md §4 Validity of key writes (its verdict reads nothing else of the commit): an
+    // earlier grant on the same grant, arriving late, leaves a may-grant grant unapplied; its
+    // reader boxes stand in either order, judged by their author's role alone. Fails where a
+    // may-grant grant's boxes stand or fall with the grant.
     #[test]
     fn may_grant_grant_overtaken_on_its_grant_any_order() {
         let mut lp = LocalPeer::fresh(5, Time(1_700_000_000_000));
@@ -491,7 +453,9 @@ mod tests {
         for r in [3, 4] {
             assert!(!lp.peers[r].engine.grant_write_applied(&t, &id), "receiver {r}");
         }
-        assert_eq!(lp.peers[3].engine.body_valid(&id, &t, &secrets), lp.peers[4].engine.body_valid(&id, &t, &secrets));
+        for r in [3, 4] {
+            assert_eq!(lp.peers[r].engine.body_valid(&id, &t, &secrets), Some(true), "receiver {r}");
+        }
         assert_eq!(lp.peers[3].engine.get_typed(&t, &ct::SECRETS).unwrap(), lp.peers[4].engine.get_typed(&t, &ct::SECRETS).unwrap());
     }
     // spec/permissions.md §2.3, spec/validity.md §1.4: a late grant makes an may-grant holder an admin earlier,
@@ -557,97 +521,6 @@ mod tests {
         for r in [3, 4] {
             assert_eq!(lp.peers[r].engine.body_valid(&id, &t, &ak), Some(false), "receiver {r}");
         }
-    }
-    // spec/permissions.md §2.3: a may-grant grant's `secrets.0` entries are new, created by its own
-    // delta. A record claiming the grantee's key at another holder's entry dot would merge into
-    // that entry (the stored key wins), overwriting its box: not a put, no may-grant exemption.
-    #[test]
-    fn may_grant_grant_foreign_entry_dot_rejected() {
-        use osis_crdt::{DeltaBuilder, Dot, Encoding, SlotRef, Op, PathOp, PathSeg, Source, Writer};
-        use osis_schema::Codec;
-        fn box_entries(f: &osis_crdt::Fragment) -> Vec<(Dot, Option<Value>)> {
-            let Some(SlotRef::Frag(osis_crdt::Fragment::Struct(st))) = f.slot(Encoding::Struct) else { return Vec::new() };
-            let Some(SlotRef::Frag(osis_crdt::Fragment::Map(m))) = st.field(0).and_then(|x| x.slot(Encoding::Map)) else { return Vec::new() };
-            m.entries().map(|(d, _, k, _)| (d.clone(), k.cloned())).collect()
-        }
-        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let (a, b, g) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
-        let t = thing(&mut lp, a);
-        let read = ct::Grant { role: Role::Read, until: None, may_grant: true, retain: false, floor: None };
-        lp.peers[0].engine.grant(&t, &b, &read).unwrap();
-        let ak = osis_base::Ak::new("secrets.0").unwrap();
-        let st = lp.peers[0].engine.state(&t, &ak).unwrap().unwrap();
-        let s = lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
-        // the admin's own box entry
-        let (a_dot, a_key) = box_entries(&st).into_iter().find_map(|(d, k)| Some((d, ct::BoxKey::from_value(&k?).ok().filter(|k| k.holder == osis_base::Weak(a))?))).unwrap();
-        let bx = s.boxes.get(&a_key).unwrap().clone();
-        let g_key = ct::BoxKey { holder: osis_base::Weak(g), role: Role::Read, epoch: a_key.epoch.clone() };
-        let schema = osis_schema::core_schema();
-        let view = schema.view("secrets.0").unwrap();
-        let ts = osis_base::Ts::make(Time(1_700_000_000_100), 0).unwrap();
-        let mut builder = DeltaBuilder::new(&st, Writer::new(ts, Source::session(osis_crdt::Session { node: b, nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), 1));
-        builder.apply(&PathOp { path: vec![PathSeg::Field(0), PathSeg::Key(g_key.to_value())], op: Op::Put(bx.to_value()) }, &view).unwrap();
-        let (d, range) = builder.finish().unwrap();
-        let own = crate::engine::Owned::Range { src: Source::session(osis_crdt::Session { node: b, nonce: [0; osis_crdt::SESSION_NONCE_LEN] }), lo: range.lo, hi: range.hi };
-        let granted = std::collections::BTreeMap::from([((t, g), Role::Read)]);
-        assert!(super::super::validity::grantee_boxes_only(&t, &d, &granted, None, &own), "an honest put");
-        // the same put written at the admin's entry dot
-        let mut builder = DeltaBuilder::new(&st, Writer::new(ts, a_dot.src.clone(), a_dot.ctr));
-        builder.apply(&PathOp { path: vec![PathSeg::Field(0), PathSeg::Key(g_key.to_value())], op: Op::Put(bx.to_value()) }, &view).unwrap();
-        let (forged, _) = builder.finish().unwrap();
-        assert_eq!(box_entries(&forged).remove(0).0, a_dot);
-        assert!(!super::super::validity::grantee_boxes_only(&t, &forged, &granted, None, &own), "a write into the admin's entry");
-    }
-    // spec/permissions.md §2.3: the may-grant exemption is for an applied may-grant grant's boxes. A
-    // reader pairing its own removal (which always applies) with a put that fails gets no
-    // exemption: its boxes for the failed grantee and its history boxes are judged as its own
-    // `secrets.0` write (admin), invalid. A redemption-shaped grant by an may-grant holder stays valid.
-    #[test]
-    fn self_removal_beside_failing_grant_no_exemption() {
-        use osis_base::Tid;
-        use osis_crdt::{Op, PathOp};
-        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
-        lp.sync_all().unwrap();
-        let tid = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.tid();
-        let (a, r, z, g) = (tid(&mut lp, 0), tid(&mut lp, 1), tid(&mut lp, 2), tid(&mut lp, 3));
-        let t = thing(&mut lp, a);
-        let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
-        lp.peers[0].engine.grant(&t, &r, &read).unwrap();
-        lp.sync_all().unwrap();
-        let before = lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
-        let (rk, rb) = before.boxes.iter().find(|(k, _)| k.holder == osis_base::Weak(r)).map(|(k, v)| (k.clone(), v.clone())).unwrap();
-        let zk = ct::BoxKey { holder: osis_base::Weak(z), role: Role::Admin, epoch: rk.epoch.clone() };
-        let hk = ct::HistoryKey { role: Role::Admin, epoch: rk.epoch.clone() };
-        let commit = |lp: &mut LocalPeer, who: Tid, grant: ct::Grant, i: usize| {
-            let mut m = Mutation::new();
-            m.op(t, &ct::ROLES, PathOp { path: Vec::new(), op: Op::Remove(Value::Weak(lp.peers[i].engine.tid())) }).unwrap();
-            crate::flows::put_grant(&mut m, t, who, &grant).unwrap();
-            let k = ct::BoxKey { holder: osis_base::Weak(who), role: grant.role, ..zk.clone() };
-            let h = ct::HistoryKey { role: grant.role, ..hk.clone() };
-            let w = osis_keys::SecretsWrite { boxes: [(k, rb.clone())].into_iter().collect(), history: [(h, vec![0; 48])].into_iter().collect(), ..Default::default() };
-            crate::flows::put_secrets(&mut m, t, &w, true).unwrap();
-            m.unchecked = true;
-            lp.peers[i].engine.core.skip_writer_rules = true;
-            let id = lp.peers[i].commit(m).unwrap().unwrap();
-            lp.peers[i].engine.core.skip_writer_rules = false;
-            let pk = lp.peers[i].engine.package(&id).unwrap().unwrap();
-            lp.deliver(0, &pk).unwrap();
-            let h = lp.peers[0].engine.header(&id).unwrap();
-            let si = h.aspects.iter().position(|x| x.ak.as_str() == "secrets.0").unwrap();
-            lp.peers[0].engine.core.ix.commits.get(&id).unwrap().valid()[si]
-        };
-        // the reader's self-removal plus a put of z at admin (no authority: fails)
-        assert!(!commit(&mut lp, z, ct::Grant { role: Role::Admin, ..read.clone() }, 1), "no exemption beside a failing put");
-        assert_eq!(lp.peers[0].engine.roster(&t).get(&z), None);
-        assert!(!lp.peers[0].engine.roster(&t).contains_key(&r), "the self-removal applies");
-        let s = lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
-        assert!(!s.boxes.contains_key(&zk) && s.history.get(&hk) != Some(&vec![0; 48]));
-        // honest shape: an may-grant holder's grant of g plus its own removal (a redemption)
-        lp.peers[0].engine.grant(&t, &z, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
-        lp.sync_all().unwrap();
-        assert!(commit(&mut lp, g, ct::Grant { role: Role::Read, ..read.clone() }, 2), "an applied may-grant grant's boxes");
-        assert_eq!(lp.peers[0].engine.roster(&t).get(&g).map(|e| e.role), Some(Role::Read));
     }
 }
 

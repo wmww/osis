@@ -286,7 +286,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     if why == DropFor::Cover && covered_by.is_empty() {
         return Ok(false);
     }
-    let (role, overreach) = (tx.core.ix.rotation_role.get(&(*c, ai)).copied(), tx.core.ix.overreach.contains(&(*c, ai)));
+    let role = tx.core.ix.rotation_role.get(&(*c, ai)).copied();
     // a role-class body whole: what keys noted from it (`keys::keysets_of`, `forget_dropped`)
     let role_bodies: Vec<Fragment> = if is_role_class(a.ak.as_str()) { crate::apply::held_fragment(tx, c, ai)?.into_iter().collect() } else { Vec::new() };
     let keysets = crate::apply::keys::keysets_of(&m.header, ai, &role_bodies);
@@ -315,7 +315,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
         leftover::remove(tx, &a.tid, &a.ak, c, ai)?;
     }
     // a part missing (again) and dropped is dropped, as an open reads it: received
-    m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, role, overreach, keysets, superseded_by: BTreeSet::new(), strips: false }));
+    m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, role, keysets, superseded_by: BTreeSet::new(), strips: false }));
     if osis_schema::core_types::is_addenda(a.ak.as_str()) {
         crate::apply::validity::forget_addendum_body(tx.core, c, &a.tid);
     }
@@ -544,7 +544,7 @@ pub(crate) fn drop_again(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor)
     let view = m.view.clone();
     let Some(d) = m.dropped_mut(ai).filter(|d| d.why != why) else { return Ok(()) };
     tx.core.touch();
-    *d = Dropped { why, role: d.role, overreach: d.overreach, keysets: std::mem::take(&mut d.keysets), ..Dropped::default() };
+    *d = Dropped { why, role: d.role, keysets: std::mem::take(&mut d.keysets), ..Dropped::default() };
     tx.core.stale_commits.insert(*c);
     tx.in_class(view.memory, |tx| tx.put_meta_record(c, m))
 }

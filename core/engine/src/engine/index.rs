@@ -1,7 +1,7 @@
 //! The persisted index (notes/local-store.md: a rebuildable index unit): what `apply::load`
 //! would otherwise re-derive at every open by decoding every commit and re-judging every delta.
 //! Each applied commit's meta (header and dropped parts in its record's head; per part its
-//! validity, rotation role and overreach in a small table), the indexes derived from
+//! validity and rotation role in a small table), the indexes derived from
 //! role bodies (box keys, epoch introductions, actors, snapshots) and
 //! perm's reading of each role commit's held parts (`PERM_PARTS`, written with the commit
 //! record) are written in the transaction that changes them, from what the transaction changed in the in-memory
@@ -654,7 +654,7 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
     w = w.raw(&m.signed().to_bytes()).u32(m.dropped_parts().count() as u32);
     for (a, d) in m.dropped_parts() {
         let role = d.role.map_or(0, |r| 1 + r as u8);
-        w = w.u32(a as u32).u8(u8::from(d.as_cover()) | u8::from(d.why == super::DropFor::Destroyed) << 1 | role << 2 | u8::from(d.overreach) << 5 | u8::from(d.why == super::DropFor::Invalid) << 6 | u8::from(d.strips) << 7).u32(d.covered_by.len() as u32);
+        w = w.u32(a as u32).u8(u8::from(d.as_cover()) | u8::from(d.why == super::DropFor::Destroyed) << 1 | role << 2 | u8::from(d.why == super::DropFor::Invalid) << 6 | u8::from(d.strips) << 7).u32(d.covered_by.len() as u32);
         for s in &d.covered_by {
             w = w.raw(&s.0);
         }
@@ -720,7 +720,7 @@ pub(super) fn meta_row(core: &Core, id: &CommitId, m: &Meta) -> Vec<u8> {
     out.extend_from_slice(&(m.parts() as u32).to_be_bytes());
     for (ai, v) in m.valid().iter().enumerate() {
         let role = core.ix.rotation_role.get(&(*id, ai)).map_or(0, |r| 1 + *r as u8);
-        out.push(u8::from(*v) | (role << 1) | (u8::from(core.ix.overreach.contains(&(*id, ai))) << 4) | (u8::from(m.missing(ai)) << 5) | (u8::from(m.whole(ai)) << 6));
+        out.push(u8::from(*v) | (role << 1) | (u8::from(m.missing(ai)) << 5) | (u8::from(m.whole(ai)) << 6));
     }
     let mut w = records::Wr(out);
     if let Some(p) = &m.view.paths {
@@ -832,7 +832,7 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
             None
         };
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
-        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, role, overreach: flags & 32 != 0, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
+        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, role, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
     }
     let (mut stripped, mut own_live) = (BTreeSet::new(), BTreeSet::new());
     for _ in 0..r.u32()? {
@@ -854,13 +854,12 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
 fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     let c = &*tx.core;
     let txn = &mut tx.txn;
-    // a commit's parts row carries their validity, rotation roles and overreach
+    // a commit's parts row carries their validity and rotation roles
     let ids: Vec<CommitId> = if all {
         c.ix.commits.keys().copied().collect()
     } else {
         let mut s: BTreeSet<CommitId> = c.ix.commits.logged().into_iter().collect();
         s.extend(c.ix.rotation_role.logged().into_iter().map(|k| k.0));
-        s.extend(c.ix.overreach.logged().into_iter().map(|k| k.0));
         s.into_iter().collect()
     };
     if !ids.is_empty() {
@@ -1030,9 +1029,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
             hold.push(super::Hold::stored(ai, &mut head, p & 32 != 0, p & 64 != 0));
             if let Some(r) = Role::ALL.get(<usize as From<u8>>::from((p >> 1) & 7).wrapping_sub(1)) {
                 tx.core.ix.rotation_role.insert((id, ai), *r);
-            }
-            if p & 16 != 0 {
-                tx.core.ix.overreach.insert((id, ai));
             }
         }
         let view = Arc::new(super::View::of(&header, paths));

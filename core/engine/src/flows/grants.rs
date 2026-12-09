@@ -217,12 +217,20 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, h
     if leave {
         removal(tx, &mut m, target, who)?;
     }
+    // its boxes are written as its author's re-seal would write them (spec/permissions.md §2.3
+    // May-grant grant, spec/keys.md §12 What boxes): by a node that may not rotate a role it
+    // boxes, as reader boxes beside whatever is at their keys, its history entries its own puts
+    let reader = !roles_up_to(grant.role).iter().all(|r| may.contains(r));
+    let place = |w: &osis_keys::SecretsWrite| match reader {
+        true => osis_keys::SecretsWrite { readers: w.boxes.clone(), history: w.history.clone(), ..Default::default() },
+        false => w.clone(),
+    };
     if let Some(w) = &boxes {
-        put_secrets(&mut m, target, w, !admin)?;
+        put_secrets(&mut m, target, &place(w), !admin)?;
     }
     let mut keys = osis_keys::KeysWrite::default();
     if let Some((_, (w, k))) = &freeze {
-        put_secrets(&mut m, target, w, !admin)?;
+        put_secrets(&mut m, target, &place(w), !admin)?;
         keys = k.clone();
     }
     // its left-out records, at each current epoch of each role it leaves the holder out of

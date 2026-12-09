@@ -111,7 +111,7 @@ osis-perm holds one walk, `paths`; `Grant` carries `may_grant: bool`.
 - A commit is judged as it applies, before the walk takes it, and a writer checks its own purge request before it applies: `Paths::judge(commit, part)` and `judge_right` are the point queries of `content` and `right` over a commit's reading (`validity::reading_of`), held or not.
 - The trust set is kept by (commit, op) (`Timeline::trusted`), so a trusted write held after the set was given (an open loads sides first) is trusted when it comes.
 - An open gives the walk every held commit's delta facts from its header (issues/perm-eval-cost.md).
-- `Judge::part` keeps the engine's own rules (`created.0`, `path_known`, too deep, the may-grant boxes exemption by `Way::MayGrant`) and asks `Paths::content` for the rest.
+- `Judge::part` keeps the engine's own rules (`created.0`, `path_known`, too deep) and asks `Paths::content` for the rest.
 - `timelines_changed` feeds `stale_commits` from `Changed.reached` and `ops`; role consequences are keyed by `Changed.grants()` and `created`.
 - The frontier a lowering carries (`receipt::scope_of`): the authors and things of every held commit resting on the lowered grants (`Paths::through`); the frontier lists those authors' received commits on those things.
 - Addenda owed (`flows::addenda::gather`): per cut R makes (`Applied::cuts(write | admin)`), the content commits with a delta stated along a path with that hop (`through`, `Paths::rests`).

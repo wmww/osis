@@ -94,7 +94,7 @@ A box seals one epoch's secret to one holder; a thing's boxes are its `secrets.0
   - `boxes` holds no box at its key;
   - its holder is not left out of its role at a current keyset of its own (§11 Left out at; §13 Re-key).
   - Every reader box counting at a key is a box there, and its holder tries each live one, counting or not.
-- **Validity of key writes**: a `keys.0` or `secrets.0` delta is judged by its author's role at its key (spec/validity.md §2), against the role it needs (below). A `keys.0` part's verdict reads nothing else of the commit (so a copy holding one is judged as the whole commit, spec/sync-judgement.md §2 Copies); a `secrets.0` part's reads only its grant-class parts on the thing (spec/permissions.md §2.3 The may-grant exemption). A rotation whose author lacks the role is invalid whole, its keysets included.
+- **Validity of key writes**: a `keys.0` or `secrets.0` delta is judged by its author's role at its key (spec/validity.md §2), against the role it needs (below). Its verdict reads nothing else of the commit (so a copy holding one is judged as the whole commit, spec/sync-judgement.md §2 Copies). A rotation whose author lacks the role is invalid whole, its keysets included.
   - `secrets.0`: each entry record (a put, a write into an entry, a removal) needs the role its key names, and at least write unless every record creates an entry of the delta's own in `history` or `readers` (a history add, reader boxes). A keyless record, a key that is no box or history key, and a write or reset of the whole value or of a field need admin.
   - `keys.0` writing frozen keysets and `steps` puts alone: r for a frozen keyset of r, read for a `steps` put.
   - Any other `keys.0` delta needs write when it touches only the `sync`, `read` and `write` fields, `steps` and left-out records (`out`), each record needing the role its key names, as a box does; admin when it touches any other field, writes or resets the whole value or the `out` field, or carries a keyless record or a key that is no box key.
@@ -263,7 +263,7 @@ Every current holder of a role is boxed at each of its current epochs, at the ne
   - A grant without history is a read rotation (§8 Without history).
   - **Re-added without history**: a grant without history to a party whose newest applied grant write on A is a removal also boxes that party, beside the boxing rule, at each established epoch the granter holds that the removal's rotation listed. Where the removal went without its rotation, there are none. The tip add boxes the rest (§13).
   - A re-seal (§14) boxes a current holder at the current epochs it has no box at, and replaces none.
-  - A re-seal by a node that may not rotate the role writes reader boxes and no history box.
+  - A grant or re-seal by a node that may not rotate the role writes reader boxes; such a re-seal writes no history box.
 - A grant or re-seal boxes the holder at the current epochs held, whether or not an epoch is blocked at the node, after the rotations the node may make.
 - Sealing to M's keyset is encrypting under M's epoch. A node about to rotate, grant or re-seal A therefore first makes the rotations of A's holders it is required to make (§13), so that A's boxes name their new keysets.
 - **Taken in for keys**: a grant write is taken in for keys at a node when all hold:

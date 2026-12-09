@@ -18,7 +18,7 @@ Other store kinds:
 
 ## Index tables
 Rebuildable `node/*` tables (`engine/index.rs`). The index check's rebuild must give every row.
-- `node/metas`: per commit what this node judged of it, never what its header says: a byte per part (valid, rotation role, overreach, missing, whole, miskeyed) and each thing's decided path in a split commit. Every judgement input from a body is in the row, so a fast open judges a held part as the running node did.
+- `node/metas`: per commit what this node judged of it, never what its header says: a byte per part (valid, rotation role, missing, whole, miskeyed) and each thing's decided path in a split commit. Every judgement input from a body is in the row, so a fast open judges a held part as the running node did.
 - `node/perm`: per role commit, perm's reading of its held `roles.0` parts, a pure function of the commit record written whenever the record is.
 - Others: boxes, epoch intros, keysets, retention, snapshots per aspect, addenda, and the reference index (notes/engine-refs.md).
 

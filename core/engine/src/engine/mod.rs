@@ -145,10 +145,9 @@ pub struct Dropped {
     /// than holders holding more judge it (spec/history.md §1 Replaced at): at worst a body out of
     /// history at them is fetched back and judged again on arrival. Goes with the header.
     pub dated: Option<(osis_base::Ts, osis_base::Ts)>,
-    /// Its `rotation_role` and `overreach` notes when it dropped: judgments the
-    /// body made, kept so re-judging the part (and a rebuild) needs no body.
+    /// Its `rotation_role` note when it dropped: a judgment the body made, kept so re-judging
+    /// the part (and a rebuild) needs no body.
     pub role: Option<osis_base::Role>,
-    pub overreach: bool,
     /// The keysets a `keys.0` body wrote (`apply::keys::keysets_of`): a role commit's are
     /// `epoch_intro` candidates; every valid one's are held keysets (`keysets`, spec/keys.md
     /// §5 Holders' keysets), and an invalid one's held invalid.
@@ -667,10 +666,6 @@ indexes! {
     /// What each held `retention^.0` delta of a thing reading as a setting says, in key order,
     /// valid or not (spec/history.md §3 The setting; `validity::setting_now` reads the current one).
     pub retention: JNested<Tid, Point, Arc<osis_schema::core_types::RetentionSetting>>,
-    /// Parts writing beyond what their commit alone allows them, judged from the part and its
-    /// header: `secrets.0` and `keys.0` parts of role commits beyond their grantees' boxes (a
-    /// may-grant grant may carry only those, spec/permissions.md §2.3).
-    pub overreach: JSet<(CommitId, usize)>,
     /// Keyed boxes per holder: holder -> (thing, box key), from `secrets.0` entries seen.
     pub boxes_to: JSetMap<Tid, (Tid, osis_base::Value)>,
     /// Per thing, the things down its record chains that hold boxes (`flows::holds_boxes`): what
@@ -976,7 +971,7 @@ pub struct Core {
     /// dropped by a rollback that changed anything.
     pub(crate) waits: crate::apply::Waits,
     /// What validity may have changed for since the last `rejudge_all`: things whose timeline
-    /// changed, commits whose other inputs changed (void, required roles, overreach), or
+    /// changed, commits whose other inputs changed (void, required roles), or
     /// everything (a rebuild at open).
     pub stale_things: BTreeSet<Tid>,
     /// Parts on `stale_under` by `stale_authors` wait for `rejudge_all` too.

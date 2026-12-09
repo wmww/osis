@@ -11,7 +11,7 @@ use crate::error::{Error, Result};
 use osis_commit::{Decoded, Header, Kind};
 use osis_base::{Ak, CommitId, CreationRecord, Holder, Role, SignKey, Tid, Value};
 use osis_crdt::{Dot, Fragment};
-use osis_perm::paths::{Content, Delta, DeltaClass, Part, PartKind, Way};
+use osis_perm::paths::{Content, Delta, DeltaClass, Part, PartKind};
 use osis_perm::{At, Grant, GrantOp, Frontier, Point, RoleCommit, WriteId};
 use osis_schema::core_types as ct;
 use osis_schema::{Codec, Type, typed_read};
@@ -800,10 +800,8 @@ fn entry_maps(f: &Fragment) -> Option<Vec<(u64, &osis_crdt::Map)>> {
     Some(out)
 }
 
-/// Records the roles `secrets.0` and `keys.0` deltas of a commit need, and the `secrets.0` parts
-/// of a role commit that write beyond its grantees' boxes. `read`: every held part of the
-/// commit (a late `secrets.0` part is judged with the `roles.0` part held before it). The
-/// commit's reading moves with them (`reading`): touched, the caller giving it to the walk.
+/// Records the roles `secrets.0` and `keys.0` deltas of a commit need. `read`: every held part of the
+/// commit. The commit's reading moves with them (`reading`): touched, the caller giving it to the walk.
 pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &super::PartsRead<'_>) {
     let parts = read.all();
     core.stale_commits.insert(*id);
@@ -816,77 +814,6 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
             core.ix.rotation_role.upsert((*id, *ai), || r, |e| *e = (*e).max(r));
         }
     }
-    if h.kind != Kind::Role {
-        return;
-    }
-    // the grants this commit puts, per target: what a may-grant grant may box
-    let mut granted: BTreeMap<(Tid, Tid), Role> = BTreeMap::new();
-    for (ai, es) in &read.perm().grants {
-        let Some(a) = h.aspects.get(*ai) else { continue };
-        for (_, m, e) in es {
-            // a key's grant boxes nothing (spec/permissions.md §2.4 Key grants)
-            if let (Some(Holder::Thing(m)), Some(e)) = (m, e) {
-                granted.insert((a.tid, *m), e.role);
-            }
-        }
-    }
-    // the frozen keysets this commit writes, per thing: the epochs its boxes to the thing's mint
-    // admin may key (spec/permissions.md §2.3 May-grant grant)
-    let mut frozen: BTreeMap<Tid, BTreeSet<(Role, osis_crypto::Epoch)>> = BTreeMap::new();
-    for (ai, d) in parts {
-        let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == "keys.0") else { continue };
-        if frozen_only(d.fragment()).is_some() {
-            let w = crate::apply::keys::keys_write(d.fragment());
-            frozen.entry(a.tid).or_default().extend(w.keysets.iter().filter_map(|(r, ks)| Some((*r, osis_keys::aspects::from_schema(&ks.epoch).ok()?))));
-        }
-    }
-    for (ai, d) in parts {
-        let Some(a) = h.aspects.get(*ai) else { continue };
-        if a.ak.as_str() == "secrets.0" {
-            let to_mint = core.created(&a.tid).and_then(CreationRecord::mint_admin).map(|m| (m, frozen.get(&a.tid).cloned().unwrap_or_default()));
-            if crate::engine::Owned::of(h, id, *ai).is_some_and(|own| grantee_boxes_only(&a.tid, d.fragment(), &granted, to_mint.as_ref(), &own)) {
-                core.ix.overreach.remove(&(*id, *ai));
-            } else {
-                core.ix.overreach.insert((*id, *ai));
-            }
-        }
-    }
-}
-
-/// Whether a `secrets.0` delta writes only the boxes of the holders `granted` puts on `thing`, at
-/// or below each one's role, boxes to `thing`'s mint admin at the epochs of the frozen keysets the
-/// commit writes (`to_mint`: the mint admin and those epochs) of roles at or below the highest
-/// granted role, and history boxes at or below that role, as puts only: entries this delta
-/// creates (`own` dots), no reset of the value, a field, a map or any entry (spec/permissions.md
-/// §2.3). Judged from the commit alone, so every node judges it alike whatever it holds.
-pub(super) fn grantee_boxes_only(thing: &Tid, f: &Fragment, granted: &BTreeMap<(Tid, Tid), Role>, to_mint: Option<&(Tid, BTreeSet<(Role, osis_crypto::Epoch)>)>, own: &crate::engine::Owned) -> bool {
-    // a write or reset of the whole value removes every box
-    if !f.is_plain_struct() {
-        return false;
-    }
-    let Some(osis_crdt::SlotRef::Frag(Fragment::Struct(st))) = f.slot(osis_crdt::Encoding::Struct) else { return false };
-    let top = granted.iter().filter(|((t, _), _)| t == thing).map(|(_, r)| *r).max();
-    let frozen = |k: &ct::BoxKey| to_mint.is_some_and(|(m, es)| k.holder.0 == *m && top.is_some_and(|t| k.role <= t) && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|e| es.contains(&(k.role, e))));
-    let fits = |k: &ct::BoxKey| granted.get(&(*thing, k.holder.0)).is_some_and(|r| k.role <= *r) || frozen(k);
-    for id in [0, 1] {
-        let Some(field) = st.field(id) else { continue };
-        // every entry new: created by this delta (its own dots), never a write into another's
-        if !field.is_put_only_map(&|d| own.owns(d)) {
-            return false;
-        }
-        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map) else { return false };
-        for (_, _, k, _) in m.entries() {
-            let Some(k) = k else { return false };
-            let ok = match id {
-                1 => typed(k, "history_key").and_then(|k| ct::HistoryKey::from_value(&k).ok()).is_some_and(|k| top.is_some_and(|t| k.role <= t)),
-                _ => typed(k, "box_key").and_then(|k| ct::BoxKey::from_value(&k).ok()).is_some_and(|k| fits(&k)),
-            };
-            if !ok {
-                return false;
-            }
-        }
-    }
-    true
 }
 
 /// Notes the held `retention^.0` bodies among `parts` (spec/history.md §3 The setting), each read
@@ -1154,19 +1081,6 @@ impl<'a> Judge<'a> {
         if unmaking(core, id, a) {
             return core.timelines().paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);
         }
-        // an applied may-grant grant carries the grantee's boxes (spec/permissions.md §2.3): every
-        // put on the thing applied as a may-grant grant (`overreach` checked the boxes
-        // against all of them), so a self-removal beside a failing put exempts nothing
-        if ak == "secrets.0"
-            && !core.ix.overreach.contains(&(*id, ai))
-            && let Some(c) = core.timelines().role_commit(id)
-        {
-            let grant = |i: usize| core.timelines().way(&WriteId(*id, i as u32)) == Some(Way::MayGrant);
-            let mut puts = c.ops.iter().enumerate().filter(|(_, o)| o.target == a.tid && o.grant.is_some()).peekable();
-            if puts.peek().is_some() && puts.all(|(i, _)| grant(i)) {
-                return true;
-            }
-        }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
         // as it applies, before the walk takes it
         let c = self.readings.entry(*id).or_insert_with(|| read(core, id, h, view, false).deltas());
@@ -1177,7 +1091,7 @@ impl<'a> Judge<'a> {
 /// Re-judges the held deltas whose validity may have changed since the last call: those on the
 /// things whose timeline changed (`Core::stale_things`, filled by `update_timelines`: the things
 /// of components evaluated anew, and below what a continued walk touched), the commits whose
-/// other inputs changed (`stale_commits`: void, required roles, overreach), every one after a
+/// other inputs changed (`stale_commits`: void, required roles), every one after a
 /// rebuild at open (`stale_all`); so the cost follows the change, not the held set. Rebuilds
 /// aspects whose validity flipped; returns them. Again while a rebuild left some stale.
 /// `judged`: every commit judged again is added (`atomic::pend_again` reads them).

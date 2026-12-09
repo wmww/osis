@@ -256,10 +256,12 @@ fn keyset(lp: &mut LocalPeer, i: usize, d: Tid, r: Role) -> Option<ct::Keyset> {
     osis_keys::aspects::keyset_of(&k, r).cloned()
 }
 
-/// Whether D's `secrets.0` at peer `i` boxes `h` at epoch `e` of `r`.
+/// Whether D's `secrets.0` at peer `i` boxes `h` at epoch `e` of `r`, in `boxes` or as a reader
+/// box (a grant by a node that may not rotate `r`, spec/keys.md §12 What boxes).
 fn boxed(lp: &mut LocalPeer, i: usize, d: Tid, h: Tid, r: Role, e: &osis_crypto::Epoch) -> bool {
-    let s: ct::Secrets = lp.peers[i].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap_or_default();
-    s.boxes.contains_key(&osis_keys::aspects::box_key(h, r, e))
+    let s = lp.peers[i].engine.run(|tx| crate::flows::secrets_state(tx, &d)).unwrap();
+    let k = osis_keys::aspects::box_key(h, r, e);
+    s.boxes.contains_key(&k) || s.readers.contains_key(&k)
 }
 
 /// Peer `i`'s head of D.
@@ -487,8 +489,8 @@ fn a_reader_outside_the_mint_admin_computes_the_frozen_step_secret() {
 // spec/keys.md §3 Derived epochs (Freezing: the grantee and M boxed, spec/permissions.md §2.3
 // May-grant grant): peer 1 reads M with may-grant, so derives D's epochs; it grants H, outside
 // M, read on D by may-grant: the grant freezes D's read and sync, boxing H and M at the frozen
-// epochs, and is valid at peer 0 (its boxes to M and frozen keysets within what a may-grant grant
-// carries). Failed when a may-grant grant's boxes to the mint admin were overreach.
+// epochs as reader boxes, and is valid at peer 0 (reader boxes and frozen keysets of read need
+// read). Failed when a may-grant grant's boxes to the mint admin were invalid.
 #[test]
 fn a_may_grant_grant_by_a_reader_through_the_mint_admin_freezes() {
     let mut lp = synced(2);
@@ -846,10 +848,11 @@ fn claimed_boxes_never_applied_keep_nothing_plain() {
     });
 }
 
-/// The epochs of role `r` of D at which D's `secrets.0` at peer `i` boxes `h`.
+/// The epochs of role `r` of D at which D's `secrets.0` at peer `i` boxes `h`, in `boxes` or as
+/// a reader box.
 fn boxed_at(lp: &mut LocalPeer, i: usize, d: Tid, h: Tid, r: Role) -> BTreeSet<osis_crypto::Epoch> {
-    let s: ct::Secrets = lp.peers[i].engine.get_typed(&d, &ct::SECRETS).unwrap().unwrap_or_default();
-    s.boxes.keys().filter(|k| k.holder.0 == h && k.role == r).map(|k| osis_keys::aspects::from_schema(&k.epoch).unwrap()).collect()
+    let s = lp.peers[i].engine.run(|tx| crate::flows::secrets_state(tx, &d)).unwrap();
+    s.boxes.keys().chain(s.readers.keys()).filter(|k| k.holder.0 == h && k.role == r).map(|k| osis_keys::aspects::from_schema(&k.epoch).unwrap()).collect()
 }
 
 // spec/keys.md §3 Derived epochs (Freezing: concurrent freezes fork); model freeze, control
@@ -1003,6 +1006,8 @@ fn junk_freeze(lp: &mut LocalPeer, i: usize, d: Tid, m: Tid, h: Tid) -> std::col
         key.epoch = osis_keys::aspects::to_schema(&out[&key.role]);
         (key, b)
     }));
+    // as a reader writes them: reader boxes (spec/keys.md §12 What boxes)
+    let w = osis_keys::SecretsWrite { readers: std::mem::take(&mut w.boxes), ..w };
     let mut mu = Mutation::new();
     crate::flows::put_grant(&mut mu, d, h, &grant(Role::Read)).unwrap();
     crate::flows::put_secrets(&mut mu, d, &w, true).unwrap();

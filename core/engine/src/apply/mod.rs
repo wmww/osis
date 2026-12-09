@@ -2381,9 +2381,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
                 if let Some(r) = d.role {
                     tx.core.ix.rotation_role.insert((id, ai), r);
                 }
-                if d.overreach {
-                    tx.core.ix.overreach.insert((id, ai));
-                }
             }
             atomic::index_commit(tx.core, &id, &m.view, &h);
             tx.core.put_meta(id, m);

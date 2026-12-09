@@ -52,7 +52,7 @@ Other key notes: holders (learning their keys, depth 0, left-out records, key ac
 
 ## Re-seals
 - **Re-seal is a SHOULD with a trigger** (a current holder without a box at a current epoch, or a Stranded report), owed by every holder of the epoch: without it a grant raced by a rotation is a silent permanent lockout, and with only rotators re-sealing a left-out holder waited on a writer for good. A missing box meaning exclusion looks exactly like one meaning an unknown grant, hence the guards: decided at the end of a complete pass, only at established epochs, only to current holders. Stranded reports: notes/stubs.md, Re-seal and stranded reports.
-- **Reader boxes** (spec/keys.md §4 Reader boxes): a node that may not rotate re-seals into `readers`, a map of its own, so who wrote a box is read from where it is. One counts only within limits that bound a hostile reader to one forced rotation per empty key, and per re-key of a left-out holder (Depth0 D0_hostile, D0_hostile_out; `rotation::readers`):
+- **Reader boxes** (spec/keys.md §4 Reader boxes): a node that may not rotate re-seals, and boxes the grantees of its may-grant grants, into `readers`, a map of its own, so who wrote a box is read from where it is. One counts only within limits that bound a hostile reader to one forced rotation per empty key, and per re-key of a left-out holder (Depth0 D0_hostile, D0_hostile_out; `rotation::readers`):
   - to a current holder with key access, as its own commit leaves the grant;
   - at a commit not ordered before its epoch's rotation commit;
   - at a key no rotator's box fills;

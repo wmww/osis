@@ -596,11 +596,11 @@ fn may_grants() -> Vec<Scenario> {
             steps: then(start(Role::Write), vec![Hostile { by: 1, t: 0, holder: 2, role: Some(Role::Write), may_grant: false }, Sync { from: 1, to: 0 }, tick.clone(), Lower { by: 0, t: 0, holder: 1, at: 9, to_read: false }]),
             orders: None,
         },
-        // spec/permissions.md §2.3: a grant past its author's may-grant gets no exemption for its `secrets.0`
+        // spec/keys.md §4 Validity of key writes: a grant past its author's may-grant does not apply; its reader boxes stand by its author's read
         Scenario {
             name: "may-grant grant through the flow after the flag went",
             spec: "spec/permissions.md §2, spec/validity.md §1, §2",
-            source: "hand-picked: 1 holds read with may-grant; 0 rewrites it to read without, unseen by 1, which grants 2 read through the flow: the grant is not applied and its `secrets.0` delta, no longer exempt, needs write: invalid",
+            source: "hand-picked: 1 holds read with may-grant; 0 rewrites it to read without, unseen by 1, which grants 2 read through the flow: the grant is not applied; its `secrets.0` delta, reader boxes, needs read: valid",
             steps: vec![SetGrant { by: 0, t: 0, holder: 2, role: None }, SetGrant { by: 0, t: 0, holder: 1, role: None }, Grant { by: 0, t: 0, holder: 1, role: Role::Read, until: None, may_grant: true, flow: true }, Sync { from: 0, to: 1 }, tick.clone(), Grant { by: 0, t: 0, holder: 1, role: Role::Read, until: None, may_grant: false, flow: false }, tick.clone(), Grant { by: 1, t: 0, holder: 2, role: Role::Read, until: None, may_grant: false, flow: true }],
             orders: None,
         },

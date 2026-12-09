@@ -194,15 +194,14 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     Ok(())
 }
 
-/// The rows part `ai` of `c`'s judgment derived (the roles its `secrets.0` or `keys.0` delta
-/// needs, an overreach) go: the part went missing
+/// The row part `ai` of `c`'s judgment derived (the role its `secrets.0` or `keys.0` delta
+/// needs) goes: the part went missing
 /// (`retention::reopen_in`) or its commit is forgotten. The commit's reading moves with them
 /// (`validity::reading`): touched, the caller giving it to the walk.
 pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usize) {
     if core.ix.rotation_role.remove(&(*c, ai)).is_some() {
         core.ix.held.touch_commit(*c);
     }
-    core.ix.overreach.remove(&(*c, ai));
 }
 
 /// Judges the forgotten marks on the aspects marked this transaction (`Core::forgotten_due`). A

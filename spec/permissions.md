@@ -124,16 +124,8 @@ Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes)
 - The new grant may carry the flag.
 - A may-grant grant carries no frontier, puts nothing in question and gets no verdict. It is never trusted (spec/validity.md §5.1 Trust set).
 - Holders by may-grant cannot change or remove any other grant.
-- A may-grant grant carries the grantee's boxes for the roles it gives; a grant to a key carries none.
-- It also carries what a grant making a role boxed needs (spec/keys.md §3 Derived epochs, Freezing): frozen keysets and boxes to the mint admin, or rotations. Each rotation is judged as any.
+- A may-grant grant carries the grantee's boxes for the roles it gives, as reader boxes for a role its author may not rotate (spec/keys.md §12 What boxes), and what a grant making a role boxed needs (spec/keys.md §3 Derived epochs, Freezing): frozen keysets and boxes to the mint admin, or rotations. A grant to a key carries none. Each is judged as any key write (spec/keys.md §4 Validity of key writes).
 - A may-grant grant over an expired grant still in the state at a higher role is that grant's departure for keys, and carries its rotation (spec/keys.md §13 Rotation duties). A client writes it only once the expired grant is finalized.
-- **The may-grant exemption**: a commit's `secrets.0` and `keys.0` deltas on T stand or fall with its may-grant grants, instead of needing the roles spec/keys.md §2 Who rotates asks, when all of these hold, judged from the commit alone:
-  - the commit puts a grant on T, and every grant it puts on T applies as a may-grant grant (spec/validity.md §1); a put applying as another kind, such as a self-removal, gives no exemption;
-  - its `secrets.0` delta holds only new keyed entries and resets nothing: no value, field, map or entry;
-  - each of those entries is a box keyed to a grantee at or below its granted role, a box keyed to T's mint admin at the role and epoch of a frozen keyset the commit writes on T, or a history box at or below the highest granted role;
-  - its `keys.0` delta, if any, writes only frozen keysets of roles at or below the granted one (spec/keys.md §3 Derived epochs, Freezing) and `steps` puts (spec/sync-store.md §3 Step key).
-  - A **new keyed entry** is a put: the delta creates the entry's dot (spec/crdt.md §5.6).
-- A delta that breaks the exemption's conditions gets no exemption. It is judged like any such delta: it needs the highest role it rotates, boxes or records, and at least write (spec/keys.md §4 Boxes, spec/validity.md §2).
 
 ### 2.4 Key grants
 Key grants (§1.2) are written by grant writes like any grant, but the entry is in `signers.0`, keyed by the key, and nothing is sealed to a key:
