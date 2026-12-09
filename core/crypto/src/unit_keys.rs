@@ -48,7 +48,7 @@ pub fn role_key_seed(role: RoleKey, secret: &Secret32) -> Secret32 {
 /// §11.2), `side` the signing side's (`by_listener`: 0 the dialer, 1 the listener), `challenge` the
 /// other side's Hello challenge. Invariant, as for `proof_digest`: an open signature made as one
 /// side verifies as no other, so a peer that copies this side's challenge into its own Hello
-/// cannot offer a signature it was sent back as its own (model `ON_side`).
+/// cannot offer a signature it was sent back as its own (model ON_side).
 pub fn open_digest(by_listener: bool, unit_tid: &Tid, challenge: &[u8; 32], static_key: &[u8; 32]) -> [u8; 32] {
     let v = Value::List(vec![Value::uint(u64::from(by_listener)), Value::Bytes(unit_tid.as_bytes().to_vec()), Value::Bytes(challenge.to_vec()), Value::Bytes(static_key.to_vec())]);
     *blake3::hash(&encode(&v)).as_bytes()

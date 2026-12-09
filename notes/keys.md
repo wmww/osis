@@ -3,7 +3,7 @@
 
 Principle: **rotating needs only the role to rotate**, never a prior secret; every other key rule is one of the three promises below.
 
-Other key notes: holders (learning their keys, depth 0, left-out records, key access): notes/keys-holders.md; history boxes, establishment, coverage, withdraws: notes/keys-establishment.md; derived epochs: notes/epoch-derivation.md; grants without history: notes/history-less-grant.md; forks (exclusion, a box put later): notes/forks-principle.md; key commits as certificates: notes/certificates.md; lost access: notes/engine-lost-access.md; the engine's side: notes/engine-roles.md; timed ends: notes/timed-ends.md; primitives and costs: notes/crypto.md. Models: core/test/tla/rotation/README.md.
+Other key notes: holders (learning their keys, depth 0, left-out records, key access): notes/keys-holders.md; history boxes, establishment, coverage, withdraws: notes/keys-establishment.md; derived epochs: notes/epoch-derivation.md; grants without history: notes/history-less-grant.md; forks (exclusion, a box put later): notes/forks-principle.md; key commits as certificates: notes/certificates.md; lost access: notes/engine-lost-access.md; the engine's side: notes/engine-roles.md; timed ends: notes/timed-ends.md; primitives and costs: notes/crypto.md. Models: the rotation TLA model's README.md (removed; git history).
 
 ## Structure
 - **A KEM key per role, one box per (holder, role, epoch)**: effective role is the minimum along the chain, so a box sealed to A's write key must open only for A's writers. With A holding admin on T and readers of its own, one KEM key per thing would hand A's readers T's admin secret. A box per holder carrying all its roles, sealed at its top role, would lock out its lower-role holders; and a rotation of one role touches that role's boxes only. Cheaper variants (one ML-KEM key per thing plus an X25519 key per role; roles sharing a key while their holders coincide): rejected, notes/chat.md Costs.
@@ -42,7 +42,7 @@ Other key notes: holders (learning their keys, depth 0, left-out records, key ac
   - A current fork's secret goes by box and by the rotation listing it only: a history add listing a current fork would supersede it at the epoch's holders and nowhere else, breaking the re-seal invariant.
   - Rejected: rotating only while holding every current secret (each lacked fork needed its own way out, and some shapes stayed stuck).
   - Cost: content under an epoch whose only holders are gone or hostile is lost to holders not boxed at it. A hostile writer gains nothing: superseding an epoch takes no secret from its holders.
-  - Model: Depth0 `D0_via_late`, `D0_stall`; Lockout.tla; Cover.tla.
+  - Model: Depth0 D0_via_late, D0_stall; Lockout.tla; Cover.tla.
 - **The three promises** (a key rule that is none of them is suspect):
   1. A secret once shared cannot be un-shared (spec/permissions.md, No taking back): a rotation keeps a departed party from new content and recovers nothing; any holder of an old secret may hand it to a current holder, so superseding an epoch unread loses nothing a live holder has.
   2. Every current holder of r is entitled to every current epoch of r and to the history its holders have: a node holding a current secret that sees a holder without its box gives it, even while that epoch is blocked at the node. The departed party is no current holder, nor is a holder whose grant the node may finalize.
@@ -52,7 +52,7 @@ Other key notes: holders (learning their keys, depth 0, left-out records, key ac
 
 ## Re-seals
 - **Re-seal is a SHOULD with a trigger** (a current holder without a box at a current epoch, or a Stranded report), owed by every holder of the epoch: without it a grant raced by a rotation is a silent permanent lockout, and with only rotators re-sealing a left-out holder waited on a writer for good. A missing box meaning exclusion looks exactly like one meaning an unknown grant, hence the guards: decided at the end of a complete pass, only at established epochs, only to current holders. Stranded reports: notes/stubs.md, Re-seal and stranded reports.
-- **Reader boxes** (spec/keys.md §4 Reader boxes): a node that may not rotate re-seals into `readers`, a map of its own, so who wrote a box is read from where it is. One counts only within limits that bound a hostile reader to one forced rotation per empty key, and per re-key of a left-out holder (Depth0 `D0_hostile`, `D0_hostile_out`; `rotation::readers`):
+- **Reader boxes** (spec/keys.md §4 Reader boxes): a node that may not rotate re-seals into `readers`, a map of its own, so who wrote a box is read from where it is. One counts only within limits that bound a hostile reader to one forced rotation per empty key, and per re-key of a left-out holder (Depth0 D0_hostile, D0_hostile_out; `rotation::readers`):
   - to a current holder with key access, as its own commit leaves the grant;
   - at a commit not ordered before its epoch's rotation commit;
   - at a key no rotator's box fills;

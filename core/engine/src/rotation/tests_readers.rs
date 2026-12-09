@@ -1,6 +1,6 @@
 //! Reader boxes (spec/keys.md §4 Reader boxes, §14 Re-seal, §13 Tip add): a holder left out of an
 //! epoch is re-sealed by any holder of it, the thing's one writer gone; a hostile reader's boxes
-//! force no rotation (core/test/tla/rotation Depth0 `D0_relay_live`, `D0_hostile`).
+//! force no rotation (the rotation TLA models (removed; git history) Depth0 D0_relay_live, D0_hostile).
 //!
 //! World: `g` of peer W (admin), read by R and H, peer N holding nothing on it.
 

@@ -1,3 +1,0 @@
----- MODULE MCHold ----
-EXTENDS NetHold
-====

@@ -12,15 +12,15 @@
 ## Why each rule
 Principle: a box or history entry hands a secret only to a party entitled to it; a holder granted without history is entitled to what follows its grant and to what its account's nodes could already read. Every rule is that principle at one writer of boxes or entries, or at one holder of an epoch.
 - **The grant's rotation removes no box**: prior holders keep their boxes at the epochs it lists, which open everything before.
-- **Floors live in history entries, never keysets**: only a holder of the epoch's secret writes an entry, and could hand all it opens anyway, while any writer may write a `keys.0` body of an epoch it does not hold (`X_floor_any`). Floors read as at most n, else a high floor on an own epoch is carried past a later grant without history (`X_cap_nocap`).
+- **Floors live in history entries, never keysets**: only a holder of the epoch's secret writes an entry, and could hand all it opens anyway, while any writer may write a `keys.0` body of an epoch it does not hold (X_floor_any). Floors read as at most n, else a high floor on an own epoch is carried past a later grant without history (X_cap_nocap).
 - **A rotation's floor** is the greatest of its rotator's and the holders it boxes, not of what it lists: a lister may hold no listed secret.
 - **A party's floor** is its newest grant's (a party hands no history it was not given), the least over its paths, read by the newest grant, never at a rotation's point (a re-added member may stamp a rotation before its removal). A self-rewrite lowering a floor is no lowering, else a history-less admin of a holder hands it history by self-removal.
-- **The carry rule judges the rotator too**: the rotator holds e by writing its rotation, which no box rule screens (`X_hostile_norotator`).
-- **The boxing rule** is needed beside it: a fork made beside the grant by a rotator not knowing the grant carries the past, and re-sealing the newcomer there hands it over (`X_nohist_nofloor`). A holder's own nodes count no epoch below their floor as current (`X_readd`).
+- **The carry rule judges the rotator too**: the rotator holds e by writing its rotation, which no box rule screens (X_hostile_norotator).
+- **The boxing rule** is needed beside it: a fork made beside the grant by a rotator not knowing the grant carries the past, and re-sealing the newcomer there hands it over (X_nohist_nofloor). A holder's own nodes count no epoch below their floor as current (X_readd).
 - **Only read has floors**: write, admin and sync history hands no content.
-- **Roles secrets**: a history-less holder must hold the role commits holders keep, to judge as they do (the roster, named commits, the disputes; no projection of the role history is enough). So role parts go under a sync epoch's roles secret (spec/keys.md §7 Roles secrets): sync has no floors. Without it n never meets the names of its grant's rotation (`X_names_noroles`).
-- **Low floor**: a current epoch whose floor is below a holder's bars its re-seal there, so read is rotated; not while the node holds an unsuperseded epoch whose names it does not meet, since it may lack a removal (`X_rmrace`).
-- **Re-add without history** is a grant without history that also boxes the member at each epoch its removal's rotation listed (`ReaddFresh`).
+- **Roles secrets**: a history-less holder must hold the role commits holders keep, to judge as they do (the roster, named commits, the disputes; no projection of the role history is enough). So role parts go under a sync epoch's roles secret (spec/keys.md §7 Roles secrets): sync has no floors. Without it n never meets the names of its grant's rotation (X_names_noroles).
+- **Low floor**: a current epoch whose floor is below a holder's bars its re-seal there, so read is rotated; not while the node holds an unsuperseded epoch whose names it does not meet, since it may lack a removal (X_rmrace).
+- **Re-add without history** is a grant without history that also boxes the member at each epoch its removal's rotation listed (ReaddFresh).
 - **Grant changes** keep the history choice unless their writer shows history: else promoting or renewing a history-less holder would hand it history.
 
 ## How it is built
@@ -36,10 +36,10 @@ Principle: a box or history entry hands a secret only to a party entitled to it;
 One integer per history entry and a roles secret per earlier epoch in it; nothing placed again per grant without history. A grant with history writes one box per dropped epoch; a re-add one per epoch its removal listed. Granted without history: one snapshot per aspect holding state (about 0.5 KB plus the state), flat in history, linear in aspects.
 
 ## Model (NoHistory.tla)
-One thing, one key role, honest admins and hostile parties rotating with any listing and floor; properties `NoPast`, `HonestPast`, `PriorKeep`, `NoAbsence`, `NewReads`, `Unlocked`, `Alike`, `Roster`, `ReaddFresh`. Every negative control named above fails; details and sizes: core/test/tla/rotation/README.md (Grants without history). Probes failing on accepted cases: `X_hostile2_all` (a writer's floor-0 epoch after the grant never reaches the newcomer), `X_two_strict` (two concurrent adds).
+One thing, one key role, honest admins and hostile parties rotating with any listing and floor; properties NoPast, HonestPast, PriorKeep, NoAbsence, NewReads, Unlocked, `Alike`, `Roster`, ReaddFresh. Every negative control named above fails; details and sizes: the rotation TLA model's README.md (removed; git history) (Grants without history). Probes failing on accepted cases: X_hostile2_all (a writer's floor-0 epoch after the grant never reaches the newcomer), X_two_strict (two concurrent adds).
 
 Gaps the model leaves (argued, not modelled):
 - **Holders**: a party's floor is the least over its paths; the model has single-node parties.
-- **Content**: the model has role commits only; the build rests on `NewReads` (every epoch a holder opens has a floor at least its own) and `HonestPast` (a part written before a grant without history has a floor below its rotation's n).
+- **Content**: the model has role commits only; the build rests on NewReads (every epoch a holder opens has a floor at least its own) and HonestPast (a part written before a grant without history has a floor below its rotation's n).
 - **Hostile n**: a larger n acts as a concurrent grant without history; a smaller one supersedes nothing at or above it.
 - **Units and steps**: a history-less holder opens S from its grant's step on, and a walk to an older step must not strand it. Also certificate copies, withdraw, void names (issues/history-less-grant.md).

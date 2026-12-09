@@ -104,8 +104,8 @@ pub fn blocked_roles_of(tx: &mut Tx<'_>, who: &Tid, a: &Tid, walk: Walk) -> Resu
 /// Invariant: a node holding M's secrets that knows a departure from M seals nothing at a keyset
 /// of M not covering it (`members::sealed` leaves M out), and writes no box or history entry
 /// under an epoch boxing M at such a keyset, at any height above M: the party removed from M
-/// opens none of it, M's rotation made or not (model `D0_above`, `D0_readers_out`,
-/// `NoLeakAbove`). Walked over the boxes without recursion (chains have no depth bound) but
+/// opens none of it, M's rotation made or not (model D0_above, D0_readers_out,
+/// NoLeakAbove). Walked over the boxes without recursion (chains have no depth bound) but
 /// at a joint box, each (thing, epoch) once per walk (boxes may cycle).
 pub(crate) fn blocked_epoch(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, e: &osis_crypto::Epoch, deps: &[Departure], walk: Walk) -> Result<bool> {
     Ok(walk_from(tx, who, a, r, (*a, *e), deps, walk, false, BTreeSet::new(), &mut BTreeSet::new())?.is_some())
@@ -546,9 +546,9 @@ pub(crate) fn rotation_into_with(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, role
 /// whatever became of the grant that prompted it; sticky, whoever leaves later.
 ///
 /// Invariant: a party removed from M derives M's later epochs, so a role held outside M must
-/// never follow them (models depjoint, depcarry `E_f1`), at any node; and a role whose secret
+/// never follow them (models depjoint, depcarry E_f1), at any node; and a role whose secret
 /// reached anyone but by derivation is boxed, so a box to a party holding no `r` is a departure
-/// due a rotation (model rotboxed `E_grant`, `E_rot`: a grant made void by its granter's concurrent
+/// due a rotation (model rotboxed E_grant, E_rot: a grant made void by its granter's concurrent
 /// lowering). Who writes the inputs: grant writes, judged by the walk; boxes and rotations, valid
 /// by their author's role (write, or an applying may-grant grant's: a reader forces none); a
 /// reader cannot make a role derived again by any keyset it writes.

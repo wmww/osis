@@ -599,7 +599,7 @@ ROLE_WORDS = {w: re.compile(p, re.A) for w, p in {
 DEMOTE_CRDT = ("core/crdt/", "core/test/crdt-model/", "spec/crdt.md", "notes/crdt.md")
 
 # Words of what the stub design replaced (notes/stubs.md; issues/deprecated-terms.md, Gone): refused
-# as DEAD_WORDS are, but Entry.tla, the checked rejected alternative, keeps them.
+# as DEAD_WORDS are.
 STUB_DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "edge piece": r"(?i)\bedge[ _-]?pieces?\b",
     "key part": r"(?i)\bkey[ _-]parts?\b|\bkey_part\w*",
@@ -634,7 +634,7 @@ STUB_DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "making commit": r"(?i)(\b|_)making[ _-]commits?(\b|_)",
     "way in": r"(?i)\bways? in\b(?=\s*([.,;:()]|$|\b(from|is|are|at|to|for|it|they|of)\b))",
 }.items()}
-STUB_DEAD_WORDS_OK = ("core/test/tla/rotation/Entry.tla",)
+STUB_DEAD_WORDS_OK = ()
 
 
 def prefilter(pat):

@@ -1,8 +1,8 @@
 //! Derived and boxed roles in the engine (spec/keys.md §3 Derived epochs; models
-//! core/test/tla/depjoint, depcarry): a derived role's epochs follow the mint admin's; a grant outside the mint
-//! admin freezes sync and read and rotates write and admin random (`E_recon`); a boxed role
+//! the depjoint TLA model (removed; git history), depcarry): a derived role's epochs follow the mint admin's; a grant outside the mint
+//! admin freezes sync and read and rotates write and admin random (E_recon); a boxed role
 //! follows no epoch of the mint admin, sticky, its frozen epochs stale once the mint admin rotates
-//! (`C_f1`, `E_f1stale`); one step secret formula (`C_f2`); a random rotation seals the mint admin
+//! (C_f1, E_f1stale); one step secret formula (C_f2); a random rotation seals the mint admin
 //! symmetrically; only actors hold roles, by a grant or as mint admin.
 
 #![allow(clippy::unwrap_used)]

@@ -3,8 +3,13 @@
    "a" and its peer "b" (or "c", a copy of b's store). A credential is the
    unit's current epoch; the rule is a function of what each node holds.
    Beacons (whole and additions, generations, pending set), Hit and its tag,
-   Lost, a removal (the removed side applies no later rotation), rotations carried
-   through their event (`until`), record loss. A rule of the design is a flag. *)
+   statements of each side's open (spec/sync-opens.md §3 Statements: kept until acknowledged,
+   stated first on a connection taking the record; a close stated closes the peer's open), the
+   record position (a connection naming a position not of the peer's record is a first contact),
+   a removal (the removed side applies no later rotation), rotations carried through their event
+   (`until`), record loss. A tester opens on an accepted answer while its credential is
+   admissible: an older epoch's opens outdated (§6), closed once served out. A rule of the design
+   is a flag. *)
 EXTENDS Naturals, Sequences, FiniteSets, TLC
 
 CONSTANTS
@@ -13,25 +18,32 @@ CONSTANTS
     TestPending,                    \* issue: test the whole pending set, not only what is newly changed
     AckTested,                      \* acked_pos = min(the peer's ack, tested_pos): nothing passes a change untested
     TagCheck,                       \* a Hit's accept must show the peer holds the credential
-    Until,                          \* a rotation's event is served before Lost
+    Until,                          \* an outdated open closes only once the peer passed the rotation (served out)
     GenBase,                        \* additions are taken only on the generation they extend
-    SReconcile,                     \* the digest of S, first message of each direction of a connection: a member on one side only is closed and pending again on both
-    DeclineLost,                    \* a tester declining an accepted Hit sends Lost
+    StmtKept,                       \* a statement is kept until acknowledged and stated again on the next connection
+    RecPos,                         \* a record older than its peer was told counts as lost (a first contact)
+    WholeNaming,                    \* proposed (issues/record-own-statements.md): a side whose peer's record position
+                                    \* at Resume is past the latest the peer gave it states its whole naming first
     Remark,                         \* re-marking (spec/sync-opens.md §5): the close of an open makes its credential pending again in this record, on both sides
     RepTested,                      \* that re-marking lowers tested_pos with acked_pos, so an ack in flight cannot raise it back
-    OfferGate,                      \* no Offer before the peer's digest is read, so this side's list precedes it
     Follow,                         \* the stream is Pushes: only a Push marked `report` is answered with a position
     PushReport,                     \* a Push carrying an `until` event is marked `report`
     CursorReport,                   \* a connection's first Pull reports its cursor, repairing a report lost with a connection
     TestAtArrival,                  \* the test of a filter's arrival precedes every later message of the connection
+    ArrivalNew,                     \* a filter arrival also tests what its new entries may show (every addition is new)
     Hostile                         \* the peer may answer any Hit as accepted
 
 A == "a"
+NoPos == [inc |-> <<>>, cnt |-> 0]
 Other(x, l) == CHOOSE y \in l : y # x
 Rec0 == [rid |-> 0, stored |-> {}, gen |-> 0, sentGen |-> 0, ackedGen |-> 0, ackRecv |-> 0, acked |-> 0, sentPos |-> 0,
          tested |-> 0, ranPos |-> 0, ranGen |-> 0, open |-> FALSE, proofEp |-> 0,
-         outst |-> FALSE, sentRot |-> 0, past |-> 0, seen |-> 0, digRead |-> FALSE]
-Node0(role, ep) == [ep |-> ep, pos |-> IF ep > 0 THEN 1 ELSE 0,
+         outst |-> FALSE, sentRot |-> 0, past |-> 0, seen |-> 0,
+         fresh |-> {}, stAck |-> FALSE, popen |-> FALSE, rpos |-> NoPos, rends |-> {}, rdrawn |-> FALSE, ppos |-> NoPos]
+\* stAck: this side's open statement the peer acknowledged; popen: the peer's latest held. rpos:
+\* the record position, rends the incarnations before it, rdrawn whether this start drew one;
+\* ppos: the latest position the peer gave.
+Node0(role, ep) == [ep |-> ep, pos |-> IF ep > 0 THEN 1 ELSE 0, rdraws |-> 0,
                     changed |-> [c \in 1..MaxEp |-> IF c = ep THEN 1 ELSE 0], rec |-> Rec0]
 
 VARIABLES st, role, removed, epoch, link, q, active, cloned, cnt
@@ -61,7 +73,9 @@ Pending(s) == {c \in Creds(s) : s.changed[c] > s.rec.acked}
 TestSet(s) == IF TestPending THEN Pending(s) ELSE {c \in Creds(s) : s.changed[c] > s.rec.ranPos}
 
 \* The test a change or arrival runs: on the pending set against the stored filter.
-Hits(s, stored) == IF s.rec.open THEN {} ELSE TestSet(s) \cap stored
+\* With the credentials whose beacons a filter arrival's new entries may show (`fresh`, spec/sync-opens.md
+\* §5 Testing: at a filter arrival).
+Hits(s, stored) == IF s.rec.open THEN {} ELSE (TestSet(s) \cup (IF ArrivalNew THEN Creds(s) \cap s.rec.fresh ELSE {})) \cap stored
 Whole(s) == [t |-> "B", gen |-> s.rec.sentGen + 1, base |-> 0, adds |-> Creds(s), pos |-> s.pos]
 Additions(s) ==
     [t |-> "B", gen |-> s.rec.sentGen + 1, base |-> s.rec.ackedGen,
@@ -70,7 +84,7 @@ Sent(s, b) == [s EXCEPT !.rec.sentGen = b.gen, !.rec.sentPos = b.pos]
 \* A test starts on what is stored now; tested_pos moves when it has no Offer unanswered.
 RunTest(s) ==
     LET hits == Hits(s, s.rec.stored)
-    IN Advance([s EXCEPT !.rec.ranPos = s.pos, !.rec.ranGen = s.rec.gen, !.rec.outst = hits # {},
+    IN Advance([s EXCEPT !.rec.ranPos = s.pos, !.rec.ranGen = s.rec.gen, !.rec.outst = hits # {}, !.rec.fresh = {},
                          !.rec.tested = IF hits = {} THEN s.pos ELSE @])
 HitMsg(s) == LET h == Hits(s, s.rec.stored) IN
     IF h # {} THEN <<[t |-> "Hit", c |-> CHOOSE x \in h : TRUE]>> ELSE <<>>
@@ -79,7 +93,18 @@ Finish(s) == IF s.rec.ranPos = s.pos /\ s.rec.ranGen = s.rec.gen
              THEN Advance([s EXCEPT !.rec.tested = s.rec.ranPos, !.rec.outst = FALSE])
              ELSE RunTest(s)
 FinishMsg(s) == IF s.rec.ranPos = s.pos /\ s.rec.ranGen = s.rec.gen THEN <<>> ELSE HitMsg(s)
-Dig(s) == IF SReconcile THEN <<[t |-> "Dig", open |-> s.rec.open]>> ELSE <<>>
+\* This side's open stated: the message, sent in the step that changes it.
+St(s) == <<[t |-> "St", open |-> s.rec.open]>>
+\* On a connection taking the record, an open whose acknowledged statement is not it is stated first.
+Unstated(s) == IF s.rec.open # s.rec.stAck THEN St(s) ELSE <<>>
+\* The first write of the peer's statements since a start draws a new incarnation.
+RecWrite(n, s) ==
+    LET s1 == IF s.rec.rdrawn THEN s
+              ELSE [s EXCEPT !.rdraws = @ + 1, !.rec.rdrawn = TRUE,
+                             !.rec.rends = IF s.rec.rpos = NoPos THEN @ ELSE @ \cup {s.rec.rpos},
+                             !.rec.rpos = [inc |-> <<n, s.rdraws + 1>>, cnt |-> s.rec.rpos.cnt]]
+    IN [s1 EXCEPT !.rec.rpos.cnt = @ + 1]
+OfRec(p, r) == p = NoPos \/ \E w \in r.rends \cup {r.rpos} : w.inc = p.inc /\ p.cnt <= w.cnt
 \* A connection's Pull carries the requester's cursor: the position of the peer's rotation it has applied.
 PullCur(s) == IF CursorReport /\ s.rec.seen > 0 THEN <<[t |-> "Past", ep |-> s.rec.seen]>> ELSE <<>>
 \* Pending again for this record alone: below this credential's changed_at, re-tested against
@@ -93,12 +118,14 @@ Close(s) == Repend([s EXCEPT !.rec.open = FALSE])
 Stale(s) == s.rec.open /\ s.rec.proofEp # s.ep
 
 Connect(x, y) ==
-    LET same == st[x].rec.rid # 0 /\ st[x].rec.rid = st[y].rec.rid
+    LET same == /\ st[x].rec.rid # 0 /\ st[x].rec.rid = st[y].rec.rid
+                /\ RecPos => OfRec(st[x].rec.ppos, st[y].rec) /\ OfRec(st[y].rec.ppos, st[x].rec)
         rid == cnt.rid + 1
         Fresh(s) == [s EXCEPT !.rec = [Rec0 EXCEPT !.rid = rid]]
-        Start(s) == [s EXCEPT !.rec.digRead = ~SReconcile]
-        sx == Start(IF same THEN st[x] ELSE Fresh(st[x]))
-        sy == Start(IF same THEN st[y] ELSE Fresh(st[y]))
+        \* WholeNaming: an acknowledgement this side never read may be missing; its open is stated again
+        Restated(s, p) == IF WholeNaming /\ p.rec.rpos # s.rec.ppos THEN [s EXCEPT !.rec.stAck = ~s.rec.open] ELSE s
+        sx == IF same THEN Restated(st[x], st[y]) ELSE Fresh(st[x])
+        sy == IF same THEN Restated(st[y], st[x]) ELSE Fresh(st[y])
         Msg(s) == IF same /\ s.rec.ackedGen > 0 THEN Additions(s) ELSE Whole(s)
     IN
     /\ link = {}
@@ -106,7 +133,7 @@ Connect(x, y) ==
     /\ x = A /\ y # A
     /\ link' = {x, y}
     /\ st' = [st EXCEPT ![x] = Sent(sx, Msg(sx)), ![y] = Sent(sy, Msg(sy))]
-    /\ q' = [q EXCEPT ![y] = Dig(sx) \o <<Msg(sx)>> \o PullCur(sx), ![x] = Dig(sy) \o <<Msg(sy)>> \o PullCur(sy)]
+    /\ q' = [q EXCEPT ![y] = Unstated(sx) \o <<Msg(sx)>> \o PullCur(sx), ![x] = Unstated(sy) \o <<Msg(sy)>> \o PullCur(sy)]
     /\ cnt' = IF same THEN cnt ELSE [cnt EXCEPT !.rid = rid]
     /\ UNCHANGED <<role, removed, epoch, active, cloned>>
 
@@ -115,9 +142,13 @@ Drop ==
     /\ cnt.drop < MaxDrop
     /\ link' = {}
     /\ q' = [s \in Stores |-> <<>>]
-    /\ st' = [s \in Stores |-> [st[s] EXCEPT !.rec.outst = FALSE, !.rec.sentRot = 0, !.rec.past = 0, !.rec.digRead = FALSE,
-                                                 !.rec.ackRecv = st[s].rec.acked, !.rec.tested = st[s].rec.acked,
-                                                 !.rec.ranPos = 0, !.rec.ranGen = 0]]
+    \* a Hit unanswered when the connection lets the record go re-marks P (spec/sync-opens.md §5)
+    /\ st' = [s \in Stores |->
+               LET d == [st[s] EXCEPT !.rec.outst = FALSE, !.rec.sentRot = 0, !.rec.past = 0,
+                                      !.rec.stAck = IF StmtKept THEN @ ELSE st[s].rec.open,
+                                      !.rec.ackRecv = st[s].rec.acked, !.rec.tested = st[s].rec.acked,
+                                      !.rec.ranPos = 0, !.rec.ranGen = 0]
+               IN IF st[s].rec.outst THEN Repend(d) ELSE d]
     /\ cnt' = [cnt EXCEPT !.drop = @ + 1]
     /\ UNCHANGED <<role, removed, epoch, active, cloned>>
 
@@ -141,7 +172,8 @@ Clone ==
 Activate ==
     /\ cloned /\ "c" \notin active
     /\ active' = active \cup {"c"}
-    /\ UNCHANGED <<st, role, removed, epoch, link, q, cloned, cnt>>
+    /\ st' = [st EXCEPT !["c"].rec.rdrawn = FALSE]
+    /\ UNCHANGED <<role, removed, epoch, link, q, cloned, cnt>>
 
 \* A credential change at n: pending from here on.
 Touch(s, c) == [s EXCEPT !.pos = @ + 1, !.changed[c] = s.pos + 1]
@@ -161,7 +193,8 @@ RecvB(n) ==
     /\ n \in link
     /\ q[n] # <<>> /\ m.t = "B"
     /\ IF m.base = 0 \/ m.base = s.rec.gen \/ ~GenBase
-       THEN LET s2 == [s EXCEPT !.rec.stored = IF m.base = 0 THEN m.adds ELSE @ \cup m.adds, !.rec.gen = m.gen]
+       THEN LET s2 == [s EXCEPT !.rec.stored = IF m.base = 0 THEN m.adds ELSE @ \cup m.adds, !.rec.gen = m.gen,
+                                    !.rec.fresh = @ \cup (IF m.base = 0 THEN m.adds \ s.rec.stored ELSE m.adds)]
                 testNow == TestAtArrival /\ ~s.rec.outst
             IN
             /\ st' = [st EXCEPT ![n] = IF testNow THEN RunTest(s2) ELSE s2]
@@ -191,7 +224,6 @@ Test(n) ==
     LET s == st[n] p == Other(n, link) IN
     /\ n \in link
     /\ ~s.rec.outst
-    /\ s.rec.digRead \/ ~OfferGate
     /\ s.rec.ranPos # s.pos \/ s.rec.ranGen # s.rec.gen
     /\ st' = [st EXCEPT ![n] = RunTest(s)]
     /\ q' = [q EXCEPT ![p] = @ \o HitMsg(s)]
@@ -203,29 +235,34 @@ RecvHit(n) ==
     /\ q[n] # <<>> /\ m.t = "Hit"
     /\ st' = IF ok THEN [st EXCEPT ![n].rec.open = TRUE, ![n].rec.proofEp = m.c]
              ELSE st
-    /\ q' = [q EXCEPT ![n] = Tail(@), ![p] = Append(@, [t |-> "Reply", ok |-> ok, c |-> m.c, tag |-> ok])]
+    /\ q' = [q EXCEPT ![n] = Tail(@),
+                      ![p] = (@ \o (IF ok /\ ~s.rec.open THEN <<[t |-> "St", open |-> TRUE]>> ELSE <<>>))
+                             \o <<[t |-> "Reply", ok |-> ok, c |-> m.c, tag |-> ok]>>]
     /\ UNCHANGED <<role, removed, epoch, link, active, cloned, cnt>>
 
 RecvReply(n) ==
     LET m == Head(q[n]) s == st[n] p == Other(n, link)
         accepted == m.ok /\ (m.tag \/ ~TagCheck)
-        ok == accepted /\ m.c \in Creds(s)
-        s2 == [s EXCEPT !.rec.open = @ \/ ok, !.rec.proofEp = IF ok THEN m.c ELSE @]
-        decline == IF accepted /\ ~ok /\ ~s.rec.open /\ DeclineLost THEN <<[t |-> "Lost"]>> ELSE <<>> IN
+        \* admissible: of this side's epoch (whole) or an older one it held (outdated)
+        ok == accepted /\ m.c > 0 /\ m.c <= s.ep
+        \* an outdated open takes a credential of the head in place
+        s2 == IF ok /\ (~s.rec.open \/ (Stale(s) /\ m.c = s.ep))
+              THEN [s EXCEPT !.rec.open = TRUE, !.rec.proofEp = m.c] ELSE s
+        stated == IF ok /\ ~s.rec.open THEN <<[t |-> "St", open |-> TRUE]>> ELSE <<>> IN
     /\ n \in link
     /\ q[n] # <<>> /\ m.t = "Reply"
     /\ st' = [st EXCEPT ![n] = Finish(s2)]
-    /\ q' = [q EXCEPT ![n] = Tail(@), ![p] = (@ \o decline) \o FinishMsg(s2)]
+    /\ q' = [q EXCEPT ![n] = Tail(@), ![p] = (@ \o stated) \o FinishMsg(s2)]
     /\ UNCHANGED <<role, removed, epoch, link, active, cloned, cnt>>
 
-\* An adversary peer answers a Hit "accepted" for a credential it lacks.
+\* An adversary peer answers a Hit "accepted" for a credential it lacks, stating its open.
 HostileReply(n) ==
     LET p == Other(n, link) IN
     /\ Hostile
     /\ n \in link
     /\ q[n] # <<>> /\ Head(q[n]).t = "Hit"
     /\ q' = [q EXCEPT ![n] = Tail(@),
-                      ![p] = Append(@, [t |-> "Reply", ok |-> TRUE, c |-> Head(q[n]).c, tag |-> FALSE])]
+                      ![p] = @ \o <<[t |-> "St", open |-> TRUE], [t |-> "Reply", ok |-> TRUE, c |-> Head(q[n]).c, tag |-> FALSE]>>]
     /\ UNCHANGED <<st, role, removed, epoch, link, active, cloned, cnt>>
 
 \* The adversary peer's filter claims every credential.
@@ -238,8 +275,8 @@ HostileFilter(n) ==
     /\ st' = [st EXCEPT ![n] = Sent(@, [gen |-> st[n].rec.sentGen + 1, pos |-> st[n].rec.sentPos])]
     /\ UNCHANGED <<role, removed, epoch, link, active, cloned>>
 
-\* The event that ends sharing: the open is judged again on what n holds. After a
-\* rotation Lost waits until the peer's Pull cursor has passed the rotation (`until`).
+\* An open outdated by this node's rotation closes once served out: the peer's Pull cursor
+\* passed the rotation (`until`). The close is stated.
 Judge(n) ==
     LET s == st[n] p == Other(n, link)
     IN
@@ -247,34 +284,29 @@ Judge(n) ==
     /\ Stale(s)
     /\ ~Until \/ s.rec.past >= s.ep
     /\ st' = [st EXCEPT ![n] = Close(@)]
-    /\ q' = [q EXCEPT ![p] = Append(@, [t |-> "Lost"])]
+    /\ q' = [q EXCEPT ![p] = Append(@, [t |-> "St", open |-> FALSE])]
     /\ UNCHANGED <<role, removed, epoch, link, active, cloned, cnt>>
 
-RecvLost(n) ==
+\* The peer's statement of its open: written (the record position moves) and answered with the
+\* position after the write. A close stated closes this side's open, which it states in turn.
+RecvSt(n) ==
+    LET m == Head(q[n]) p == Other(n, link) s == st[n]
+        closes == ~m.open /\ s.rec.open
+        s2 == RecWrite(n, [IF closes THEN Close(s) ELSE s EXCEPT !.rec.popen = m.open])
+    IN
+    /\ n \in link
+    /\ q[n] # <<>> /\ m.t = "St"
+    /\ st' = [st EXCEPT ![n] = s2]
+    /\ q' = [q EXCEPT ![n] = Tail(@),
+                      ![p] = (@ \o <<[t |-> "StAck", open |-> m.open, pos |-> s2.rec.rpos]>>)
+                             \o (IF closes THEN <<[t |-> "St", open |-> FALSE]>> ELSE <<>>)]
+    /\ UNCHANGED <<role, removed, epoch, link, active, cloned, cnt>>
+
+RecvStAck(n) ==
     LET m == Head(q[n]) IN
     /\ n \in link
-    /\ q[n] # <<>> /\ m.t = "Lost"
-    /\ st' = [st EXCEPT ![n] = Close(@)]
-    /\ q' = [q EXCEPT ![n] = Tail(@)]
-    /\ UNCHANGED <<role, removed, epoch, link, active, cloned, cnt>>
-
-\* The digest: first in each direction. On a difference this side's list goes out as the peer's
-\* digest is read, so it precedes every Offer this side sends (OfferGate).
-RecvDig(n) ==
-    LET m == Head(q[n]) p == Other(n, link) s == st[n] IN
-    /\ n \in link
-    /\ q[n] # <<>> /\ m.t = "Dig"
-    /\ st' = [st EXCEPT ![n].rec.digRead = TRUE]
-    /\ q' = [q EXCEPT ![n] = Tail(@),
-                      ![p] = IF m.open = s.rec.open THEN @ ELSE Append(@, [t |-> "List", open |-> s.rec.open])]
-    /\ UNCHANGED <<role, removed, epoch, link, active, cloned, cnt>>
-
-\* The peer's member list: a member only one side holds is closed and pending, on both sides.
-RecvList(n) ==
-    LET m == Head(q[n]) s == st[n] IN
-    /\ n \in link
-    /\ q[n] # <<>> /\ m.t = "List"
-    /\ st' = IF m.open = s.rec.open THEN st ELSE [st EXCEPT ![n] = Close(@)]
+    /\ q[n] # <<>> /\ m.t = "StAck"
+    /\ st' = [st EXCEPT ![n].rec.stAck = m.open, ![n].rec.ppos = m.pos]
     /\ q' = [q EXCEPT ![n] = Tail(@)]
     /\ UNCHANGED <<role, removed, epoch, link, active, cloned, cnt>>
 
@@ -340,8 +372,8 @@ Remove(n) ==
 Honest ==
     \/ \E n \in Stores :
         \/ SendAdd(n) \/ RecvB(n) \/ RecvAck(n) \/ RecvUnk(n) \/ Test(n) \/ RecvHit(n) \/ RecvReply(n)
-        \/ Judge(n) \/ RecvLost(n)
-        \/ SendRot(n) \/ RecvRot(n) \/ RecvPast(n) \/ RecvDig(n) \/ RecvList(n)
+        \/ Judge(n) \/ RecvSt(n) \/ RecvStAck(n)
+        \/ SendRot(n) \/ RecvRot(n) \/ RecvPast(n)
     \/ \E y \in Stores : Connect(A, y)
     \/ Activate
 
@@ -372,11 +404,16 @@ Quiet ==
         /\ ~ENABLED SendAdd(n)
         /\ ~ENABLED SendRot(n)
 
+\* L is shared at n: n holds it open and its record holds the peer's open (spec/sync-opens.md §4
+\* The shared set). An open at one side alone shares nothing (a Hit answered while the tester's
+\* credential moved on, the answer lost with a connection).
+Shared(n, p) == st[n].rec.open /\ st[n].rec.popen
+
 \* (1, 3) Once quiet, the pair share L exactly when the rule says so.
 RuleHolds ==
     Quiet =>
       \A n \in link : LET p == Other(n, link) IN
-        st[n].rec.open <=> Rule(n, p)
+        Shared(n, p) <=> Rule(n, p)
 
 \* (3) An open outdated by a rotation does not stand: once quiet, no open rests on a stale proof, so the
 \* requester's report of passing `until` always arrives.

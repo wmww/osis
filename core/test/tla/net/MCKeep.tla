@@ -1,3 +1,0 @@
----- MODULE MCKeep ----
-EXTENDS NetKeep
-====

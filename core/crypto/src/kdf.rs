@@ -159,7 +159,7 @@ pub fn beacon(match_value: &[u8; 32], unit: &[u8], r: &[u8; 32]) -> [u8; 32] {
 /// `kdf("sync proof", seed, "")`, `seed` the sync key's (`unit_keys::role_key_seed`). Invariant:
 /// only a holder of that sync secret computes it, so its beacon, Hit and tag prove the secret as
 /// a read secret's do, and a node holding only L's public keys finds no proof in a filter (model
-/// `ON_proofpub`).
+/// ON_proofpub).
 pub fn sync_proof(seed: &Secret32) -> [u8; 32] {
     *kdf(SYNC_PROOF, seed.expose(), b"").expose()
 }

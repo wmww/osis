@@ -3,7 +3,7 @@
 //! S unread that judges nothing (it pulls a writer's store, refuses a tombstoned blob ID, takes
 //! Deletes; a test may delete there as a hostile writer). `Read` runs as in a node over this
 //! fake ground (the product's is `read::live`); a few tests run it in a world.
-//! Each negative control of core/test/tla/net/NetHold.tla has a test here that
+//! Each negative control of the NetHold TLA model (removed; git history) has a test here that
 //! fails without its rule, and each judgement scenario from the old sync's issues one.
 
 use osis_base::memo::Stamped;

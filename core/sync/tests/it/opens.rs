@@ -1,6 +1,6 @@
 //! Opens: records, statements, the shared set, filters, Offer and outdated opens (spec/sync-opens.md §3-§6),
 //! between honest sides and against hostile scripted peers (harness::scripted). Each test named
-//! for a NetOpen control (core/test/tla/net/NetOpen.tla, `ON_*`) fails when that control's rule
+//! for a NetOpen control (the NetOpen TLA model (removed; git history), `ON_*`) fails when that control's rule
 //! is taken out of `osis_sync::opens`.
 
 use crate::harness::scripted::*;
@@ -474,7 +474,7 @@ fn a_hit_refused_beside_another_of_its_point_leaves_the_other_to_open_it() {
     assert!(r.sent().iter().any(|(_, m)| matches!(m, Msg::Units { tid, .. } if *tid == S.tid)), "S open by the sync proof");
 }
 
-// ---- NetOpen controls (core/test/tla/net/NetOpen.tla, ON_*): the hostile cases ----
+// ---- NetOpen controls (the NetOpen TLA model (removed; git history), ON_*): the hostile cases ----
 
 /// A store K at `head` that Adv dials keeping no record, then Hits once (`hit_once`).
 fn store_dialed_by_adv(head: &StepKeys, ch_adv: [u8; 32]) -> (Side, Adv) {

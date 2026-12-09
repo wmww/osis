@@ -1,0 +1,74 @@
+# Fork models (TLA+)
+> Summary: TLC models of notes/forks-principle.md, kept while the store-sides design is open: what a side excludes (`ForkSeed.tla`), a store under a direct fight (`ForkStore.tla`), whether exclusion feeds the walk (`ForkWalk.tla`), grants of a forked holder and a box put later (`ForkGrant.tla`). Each cfg's first line says what it checks; run with `../run.sh forkseed|forkstore|forkwalk|forkgrant`. They go once store sides is built and its tests carry the controls.
+
+## What a side excludes (`ForkSeed.tla`)
+notes/forks-principle.md. Predates A box put later: Stale reads through histories and a rotation is due only when every current epoch is blocked, so its unfinished instances are not run until it is brought in line. X: P removes Q (rp, keyset xp, read by P); with `Fight`, Z (admin by Q's backdated grant) removes P stamped before rp (r2, keyset xz carrying r2 and lo, read by Q), an indirect fight; Q removes O after rp with its rotation xw (lo, read by P and Q), a hop no fight lowers. Side p applies rp, side z r2 and lo. Bob and Carol (Y's writers) take the side of the first fight lowering held (both at once: z, the walk's order). `Seed` picks what is defeated: `stand` (the rule: F per node by main's "cannot stand beside", so {rp, r2} where both are held, less what the side applies), `pernode` (F by main's probes), `seeds`, `contested`, `unapplied`. Excluded: what names a defeated lowering, directly or through what it names. `Carry`, `Open`, `Grant`, `GRec`, `StaleEx`, `LeftBlock`, `Store` as in the module header; the rule is `cause`, `est`, `TRUE` throughout, `Store` `none` or `pending`. Invariants: `NoLeak` (a write made on a side is read by no party that side removed: with X a holder at its writer, through anything but what had not reached it; with X no holder, through what its writer held), `NoTake` (a box resting on a grant made on a side never seals X at a keyset of the party that side removed), `Quiet`, `Kept`, `LiveW`, `Readable` (settled, every write counting at a node is readable by its later holders), `Shared` (settled, a write made before its writer had a side counts everywhere), `Served` (an epoch placed at the store stays there until every node holds it). `MaxR` 3, `MaxW` 1. Module `ForkSeed`.
+
+| cfg | setting | result | distinct states |
+|---|---|---|---|
+| `FS_rule` | the rule, X a holder from the start | no violation (unfinished: stopped at 21.9M distinct states, depth 20, 4.5M queued, 37 min at 14 workers, loaded) | 21,864,601+ |
+| `FS_rule_nofight` | the rule, no fight (the race alone) | pass | 1,298,192 |
+| `FS_post` | ... a grant to X after the fight | pass | 304,268 |
+| `FS_preout` | ... X left out of epoch 1 with nothing recorded, re-sealed by sided nodes | no violation (unfinished: stopped at 20.3M distinct states, 4.7M queued, 20 min at 14 workers) | 20,349,763+ |
+| `FS_store` | ... Y's epochs only through a no-order store keeping what it excludes | no violation (unfinished: stopped at 30.5M distinct states, 8.8M queued, depth 19) | 30,508,101+ |
+| `FS_pernode` | F by main's probes | **fails** `NoLeak`: Carol (z) rotates leaving X out and writes; at Bob (p) r2 is no fight, so her epoch is not excluded; he re-seals X at xp; P reads | 19,875 |
+| `FS_reader` | `Carry="reader"`: a left-out record stands only where its cause does | **fails** `NoLeak`: Carol (p) leaves X out, cause rp; Bob (z) holds rp unapplied, re-seals X at xz; Q reads | 42,377 |
+| `FS_post_norec` | a grant after the fight, `GRec=FALSE` | **fails** `NoTake`: Bob (p, xp not held) grants X, boxing nothing and recording nothing; Carol (z) holds the grant and re-seals X at xz | 1,898 |
+| `FS_post_nostale` | ... `GRec`, `StaleEx=FALSE` | **fails** `NoLeak`: Bob's grant boxes X at xp into epoch 1; at Carol (z) that box is excluded and ignored, she writes under epoch 1; P reads | 4,053 |
+| `FS_preout_noleft` | X left out of epoch 1 with nothing recorded, `LeftBlock=FALSE` | **fails** `NoLeak`: Bob (p) re-seals X at xp into epoch 1 and writes; Carol (z) rotates, her epoch's history gives epoch 1 to Q | 998 |
+| `FS_open` | `Open="held"` (no header) | **fails** `Readable`: Carol's z-side write counts at Bob, boxed in her epoch, who may not pass it on | 868,484 |
+| `FS_store_drop` | `Store="drop"` (the store refuses or drops what it excludes) | **fails** `Served`: the store (side z) drops Bob's epoch boxing X at xp, which Carol lacks | 171 |
+| `FS_seeds` | only the trust set's seeds | **fails** `NoLeak` | 18,525 |
+| `FS_contested` | side-dependent lowerings on any hop | **fails** `Shared`: an epoch made knowing lo, before any side, vanishes at side p | 1,038,863 |
+| `FS_unapplied` | every unapplied lowering, no fight | **fails** `Shared` alike, from the plain race | 19,205 |
+
+Not modelled: switching, several nodes per side, depth past one holder, the walk (applications are given per side), re-seals and the grant travelling through the store.
+
+## A store under a direct fight (`ForkStore.tla`)
+notes/forks-principle.md (The store), not built. X = {P, L}: P removes L, L backdates the removal of P. One unit of a thing rotated through X; W a third party valid on both sides, sided `WSide`, whose rotations box X at its side's keyset (valid on both sides, excluded on the other). An epoch is taken in on a side when valid there, not excluded there, and every epoch it lists is taken in there. P and W are honest; L rotates listing any epochs, stamps under any key it holds and deletes what the store lets it. `HeadRule`: `text` (every epoch valid at the store's side `StoreSide`, no order being z), `valid` (every epoch valid on some side, lists read from commits alone), `union` (the rule: every side's head). `Del`: `head` (any head key), `lineage` (the key's epoch is or descends from the stamp's), `side` (the rule: one side has the key at its head and takes the stamp), `all` (every side taking the stamp has the key at its head). Invariants: `Served` (each side's head is in the store's), `NoCrossDelete` (nobody deletes an entry whose stamp its own side does not take), `Compact` (an honest party deletes what its side takes under any head key of its own). `MaxE` 4, `MaxN` 2. Module `ForkStore`.
+
+| cfg | setting | result | distinct states |
+|---|---|---|---|
+| `FT_rule` | the rule, W sided z | pass | 35,670 |
+| `FT_rule_wp` | ... W sided p | pass | 27,137 |
+| `FT_text` | `text`, no order | **fails** `Served`: P rotates, and its epoch, invalid at the store's side, is no head epoch there | 2 |
+| `FT_text_p` | `text` at a store on side p, `head` | **fails** `NoCrossDelete`: W's z-side epoch is a head there, L holds its key and deletes P's entry | 836 |
+| `FT_union_head` | `union`, `head` | **fails** `NoCrossDelete` alike | 266 |
+| `FT_valid_lineage` | `valid`, `lineage` | **fails** `NoCrossDelete`: L's rotation lists P's epoch, so its key descends from it | 1,017 |
+| `FT_union_lineage` | `union`, `lineage`; `Served`, `NoCrossDelete` | pass (a forged list makes no head epoch on any side; `Compact` fails between sibling heads, the wrong key) | 35,670 |
+| `FT_all` | `union`, `all` | **fails** `Compact`: once one side rotates no key deletes a shared entry | 29 |
+
+Not modelled: caps and floods, opens, the walk (validity per side is given), a store whose user chose.
+
+## Does exclusion feed the walk (`ForkWalk.tla`)
+notes/forks-principle.md (Roles and keys). The walk is given per world as functions of the grant writes it reads; the module is a worked argument with a rotation counter, not a search. Worlds and modes in the module header. Invariants: `Agree` (no lowering applied and defeated at one node), `Quiet`, `Fix`.
+
+| cfg | setting | result |
+|---|---|---|
+| `FW_two`, `FW_self` | the rule: the walk reads every grant write | pass |
+| `FW_two_strat` | excluded grants leave the reading after F is read | **fails** `Agree` |
+| `FW_two_strat_quiet` | ... | **fails** `Quiet`: each rotation of V carries the applied lowering, which is defeated |
+| `FW_two_fix` | exclusion and the walk iterated | pass |
+| `FW_self_fix` | ... a grant naming the lowering it enables | **fails** `Fix`: no fixpoint |
+
+## Grants of the forked holder, and a box put later (`ForkGrant.tla`)
+notes/forks-principle.md (Roles and keys; A box put later). X = {P, Q, O}: keyset xo is side p's (valid at z and excluded there), xq side z's (invalid at p). Bob (p) and Carol (z) write and rotate Y; X holds nothing on Y until a node in `Grants` grants it, boxing its own side's keyset into its current epochs: a box put later, as a re-seal's is (`MaxS` per node). A grant's role stands wherever held; it gives key access only where its box's keyset is taken in. X counts as a holder wherever a grant is held: a rotation that cannot box it records it left out, the causes being the rotator's side's lowering, so the epoch names that side (spec/keys.md §12 Left out). A node rotates while any current epoch is blocked (stale, or leaving X out with X a holder for keys there). `Ign` nodes do not hold the fight at first and take nothing naming the other side's keyset until they learn. `Late`: `names` (the rule: a box put later naming a keyset that names a fork lowering its epoch does not name is stale at every node holding the fight, and such a node puts none), `waits` (stale only where its keyset waits), `sealer` (waits, and the rule read at sealing only), `text` (a box at an excluded keyset not stale), `exclude` and `nocarry` (waits, and an epoch with a held box at a keyset not taken in is excluded, or carried by no history). `Seal` `keyless` (the rule) or `reseal`. `Reach`: Stale read through every held epoch whose history gives the epoch. Invariants: `NoLeak` (a write made holding the fight, under an epoch its writer held a box to X at, is read by no party its side removed, through anything ever made but what had not reached the writer; a write under an epoch with no box to X at its writer is shared), `NoTake` (no rotation boxes X on the other side's grant alone), `Quiet` (rotations per node at most `QY`), `LiveW`, `Kept` (settled, each side's current epochs give the epoch from before the fight), `Readable` (settled, a side's member of X reads every write counting there). `MaxR` 5, `MaxW` 1. Module `ForkGrant`.
+
+| cfg | setting | result | distinct states |
+|---|---|---|---|
+| `FG_rule` | the rule, both grant | pass (`QY` 2); by hand at `MaxW` 2, `MaxS` 2 before the left-out record: pass, 684,499 | 4,923 |
+| `FG_rule_ign` | ... Carol not holding the fight at first | pass (`QY` 3) | 12,195 |
+| `FG_rule_one` | ... Bob alone grants | pass (`QY` 2) | 285 |
+| `FG_rule_probe` | probe: the rule's world settles with both writes made | **fails** `Unsettled` (expected) | 4,536 |
+| `FG_waits_one` | `waits`, Bob alone grants | pass | 66 |
+| `FG_waits` | `waits`, both grant | **fails** `NoLeak`: Bob grants and writes under epoch 1; Carol's grant boxes xq into epoch 1 (or into her rotation listing it); Q reads | 20 |
+| `FG_waits_churn` | `waits`, both grant, re-seals | pass (`QY` 2): each side's epochs since its grant name its lowering (box or record), so the other side never re-seals into them | 1,749 |
+| `FG_sealer` | `sealer`, Carol not holding the fight at first | **fails** `NoLeak`: Carol grants, learns of the fight, writes under the epoch her box is in; Bob's rotation gives it to P | 186 |
+| `FG_text` | `text`, both grant | **fails** `NoLeak`: Carol writes under the epoch Bob's grant boxed xo into | 20 |
+| `FG_exclude` | `exclude` | **fails** `Kept`: Bob's box takes epoch 1 from Carol | 68 |
+| `FG_nocarry` | `nocarry` | **fails** `Kept`: Carol's rotation leaves epoch 1 out of its history | 374 |
+| `FG_reach` | `waits`, `Reach`, both grant | pass (`QY` 2), as `FG_waits_churn` | 2,325 |
+| `FG_reseal` | `reseal` | **fails** `NoTake`: Carol's rotation boxes Q's keyset on Bob's grant | 18 |
+
+Not modelled: the path clause (a rotation, box or re-seal through a grant with no key standing), tip adds and reader boxes, depth past one holder, a hostile writer's boxes (as a node not holding the fight puts them, less the bound).
+

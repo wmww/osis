@@ -3,7 +3,7 @@
 
 **Principle:** convergence is the one rule: per body under a unit must-hold, may-hold or must-not-hold, judged alike at every node from what it checked; join, leave, compaction and repair after a bad deletion are all this rule. notes/convergence-design.md generalizes it (every refusal a verdict judged again as its inputs move); its piece 3 (inputs first), not built, replaces the change-of-ground and role-entries-first clauses cited below.
 
-TLC findings S1-S18 are core/test/tla/sync/AMBIGUITIES.md's (its section numbers are not the spec's).
+TLC findings S1-S18 are the sync TLA model's AMBIGUITIES.md (removed; git history)'s (its section numbers are not the spec's).
 
 ## The rule
 - May-hold keeps a compactor's drop and a lagging holder's logging again from ping-ponging. A wrongful deletion is healed by a fresh encryption (spec/sync-judgement.md §5).

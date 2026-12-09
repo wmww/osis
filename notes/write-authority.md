@@ -1,5 +1,5 @@
 # Store authority: write keys of a bag's thing
-> Summary: Why store authority follows the current roles of the thing whose bag a store keeps (spec/sync-store.md §3, §6), purges at other bags' stores, rejected delete-key options; model core/test/tla/heads.
+> Summary: Why store authority follows the current roles of the thing whose bag a store keeps (spec/sync-store.md §3, §6), purges at other bags' stores, rejected delete-key options; model the heads TLA model (removed; git history).
 
 **T** is the thing whose bag (unit) a store keeps; **D** a thing a commit writes, carried in T's bag (D = T or not; D ≠ T: T holds read on D and reaches it by strongs, spec/sync-set.md §2). Epochs are derived from the mint admin's or random (notes/epoch-derivation.md).
 
@@ -20,10 +20,9 @@
 
 ## 2. The head: current covering epochs
 The rules are spec/sync-store.md §3 Head. Why:
-- **Covering, found by the model** (`HC_nocover`): a writer rotating concurrently with a lowering boxes the lowered writer at an epoch that stays current; a store taking stamps under any current epoch keeps taking that writer's.
+- **Covering, found by the model** (HC_nocover): a writer rotating concurrently with a lowering boxes the lowered writer at an epoch that stays current; a store taking stamps under any current epoch keeps taking that writer's.
 - **Why any rotation moves the head**: with heads moved only by admin-issued steps, a writer's rotation would move no head until an admin was online, so a removed sync holder would keep opening and a lowered writer keep stamping meanwhile.
 - **Junk keys**: a writer can publish a write key whose secret it boxes to nobody else, making itself the only stamper until an honest writer, finding no secret it holds for a current epoch, rotates (model: `Junk`, `Follow` holds). Availability only.
-- **Models still to rework**: core/test/tla StepKeys (sealing a holder by keysets its steps bind) becomes keysets bound by their rotation commits; the Steps and Entry models.
 
 ## 3. Derived write keys: why additive is sound
 The rule is spec/keys.md §3 Derived epochs (write keys; May derive).

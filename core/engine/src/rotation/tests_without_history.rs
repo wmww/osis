@@ -486,8 +486,8 @@ fn removed_member(b_without_history: bool) -> (LocalPeer, Tid, Vec<Tid>, BTreeSe
 }
 
 /// Asserts the re-added `m` reaches, from every peer's state, all of `read` (a new node of it
-/// opens what its earlier nodes read: model `ReaddFresh`) and, from its node or any state, none of
-/// `gone` (made knowing its removal: `NoAbsence`).
+/// opens what its earlier nodes read: model ReaddFresh) and, from its node or any state, none of
+/// `gone` (made knowing its removal: NoAbsence).
 fn readd_holds(lp: &mut LocalPeer, g: Tid, m: Tid, read: &BTreeSet<Epoch>, gone: &BTreeSet<Epoch>) {
     for i in 0..lp.peers.len() {
         let f = fresh(lp, i, g, m);

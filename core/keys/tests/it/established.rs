@@ -1,5 +1,5 @@
 //! Established epochs (spec/keys.md §9 Established and current; spec/keys.md §14 re-seal): the TLC traces of
-//! core/test/tla/rotation/AMBIGUITIES.md (R9, `MC_reorder`), snapshot establishment, the `secrets.0`
+//! the rotation TLA model's AMBIGUITIES.md (removed; git history) (R9, MC_reorder), snapshot establishment, the `secrets.0`
 //! records a compaction snapshot carries.
 
 use crate::common::*;

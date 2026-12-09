@@ -7,7 +7,7 @@
 //! nothing (`Store::set_unheld`), showing the secrets it holds (of no head epoch), and testing its
 //! claim keys at its head, so a source holding a grant or re-seal there opens S and shows the
 //! entry carrying its claim, which it takes (spec/sync-judgement.md §6 Stops).
-//! Leaving is `leave`'s: S is kept here while it waits there. Model: core/test/tla/net/NetKeep.tla.
+//! Leaving is `leave`'s: S is kept here while it waits there. Model: the NetKeep TLA model (removed; git history).
 //!
 //! Work follows change: the units this node syncs kept unread (`set::SyncsFollow`, O(moved)),
 //! and each S's judgement through one `Effects` key that reads its secrets and head by key, so a

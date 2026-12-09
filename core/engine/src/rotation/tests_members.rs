@@ -2,7 +2,7 @@
 //! anchored keyset or jointly (rule 1), stale boxes (rule 2), rotations due (rule 3), no key cycles (rule 4) and
 //! tainted keysets (4b). The leak oracle is `openable`: what a departed party opens from its old
 //! secrets and every box held, whatever its own node does. Shapes from the depth-0 model
-//! (core/test/tla/rotation/Depth0.tla).
+//! (the Depth0 TLA model (removed; git history)).
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{all_boxed, blocked_at, commit_ids, deliver_without_secrets, grant, sealable_actor, held_by, leaked, newest_read, openable, rotate_as, rotate_leaving_out, send_skipping, settle, synced};

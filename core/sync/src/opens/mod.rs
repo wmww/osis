@@ -2,10 +2,10 @@
 //!
 //! **Principle:** each side opens a sharing point P toward a peer only on its own proof, judged
 //! on what it holds now, that the peer holds P's secrets, and shares a unit only where an open
-//! covers its thing; who dialed proves nothing (model core/test/tla/net/NetOpen.tla). Membership
+//! covers its thing; who dialed proves nothing (model the NetOpen TLA model (removed; git history)). Membership
 //! is never negotiated: each side states its own naming (its opens, and the units it names within
 //! each) in the step that changes it, keeps the peer's latest statements in the record, and
-//! computes the shared set from the two (model core/test/tla/net/NetMember.tla).
+//! computes the shared set from the two (model the NetMember TLA model (removed; git history)).
 //!
 //! State: records (spec/sync-opens.md §3: pair key, proven claims, the opens with the credential,
 //! level, beacon, outdated epoch and found position each has, this side's open statements the peer

@@ -5,7 +5,7 @@
 //! nothing of it and holds X's old keyset, which Q opens.
 //!
 //! Invariant: a write Bob makes knowing the removal is opened by Q through no box another node
-//! writes later, whatever that node was told (`NoLeak` in core/test/tla/rotation/ForkSeed.tla).
+//! writes later, whatever that node was told (`NoLeak` in core/test/tla/forks/ForkSeed.tla).
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{grant, held_by, newest_read, openable, put_on, reads_key, sealable_actor, send_skipping, synced, target_thing};

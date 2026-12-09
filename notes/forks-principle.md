@@ -86,7 +86,7 @@ The subsystem is the walk wrapper (trust set, probes, F, defeated, the sides of 
 - **Costs carried**: the write-epoch header (about 40 bytes per thing per commit); one more rotation where a node knows a removal below a holder left out with nothing recorded; the one-side stall under Roles and keys.
 
 ## Models
-core/test/tla/rotation (README there: settings, results and controls), `../run.sh forkseed|forkstore|forkwalk|forkgrant`.
+core/test/tla/forks (README there: settings, results and controls), `../run.sh forkseed|forkstore|forkwalk|forkgrant`.
 - `ForkSeed`: what a side excludes. Passes with a grant after the fight and with the race alone; three instances unfinished at 20-30M states. It predates A box put later (reads Stale through histories, rotates only when every current epoch is blocked) and needs bringing in line before those run again.
 - `ForkStore`: a direct fight at a store; the every-side rule passes, every narrower head or delete rule fails (`FT_union_lineage`, deletes by lineage, passes too: the side rule less sibling heads).
 - `ForkWalk`: exclusion never feeding the walk passes both worlds; the stratified reading and the fixpoint each fail one.

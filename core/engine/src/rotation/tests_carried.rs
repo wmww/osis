@@ -1,5 +1,5 @@
-//! Carried lowerings (spec/keys.md §5, Carried lowerings; model core/test/tla/rotation
-//! Depth0.tla `Travel`, `D0_rm_*_travel*`): a keyset of a holder carries the lowerings of
+//! Carried lowerings (spec/keys.md §5, Carried lowerings; model the rotation TLA models (removed; git history)
+//! Depth0.tla Travel, D0_rm_*_travel*): a keyset of a holder carries the lowerings of
 //! writers and admins of it and below it that its rotator held, a node holds the keyset only
 //! with them, and so a parent's node learns a removal below its holder exactly when the
 //! keyset that excludes it arrives. Shape: G <- X1 <- .. <- Xd <- {W (write), R (read)}; A
@@ -7,7 +7,7 @@
 //! rotates up to X1; W never learns it.
 //!
 //! Invariant (the property as written, spec/permissions.md, No taking back; model
-//! `NoLeakKnowing`): once A holds a keyset of X1 made knowing W's removal, nothing A writes on G
+//! NoLeakKnowing): once A holds a keyset of X1 made knowing W's removal, nothing A writes on G
 //! from then on is under an epoch W opens, whatever W writes with what it holds (a rotation of
 //! X1 past the knowing keyset, a box at a keyset nobody holds, a backdated rotation of G).
 //! It holds because A holds the removal with the keyset, so every commit of W on X1 or G that
