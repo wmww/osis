@@ -9,10 +9,11 @@
 
 ## Next, in order
 1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
-2. Convergence: the rest of piece 2 (the setting as a drop input, carried lowerings, the per-cause spec clauses left: notes/convergence-design.md Build order), then piece 3 (inputs first). notes/convergence-design.md.
-3. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).
-4. Order property: one let-go/sides seed and "missed by the wakes" seeds left (issues/order-plain-fails-on-main.md); refused dispute writes (issues/refused-dispute-write-not-pulled.md).
-5. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
+2. Convergence design study (next forward slot): verdict inputs are listed by hand (`apply::waits::wakes_of` per reason), so a missed input is a silent divergence (the "missed by the wakes" order class, the record blob judged before its entry). Study deriving re-judgement from the reads a memo records (`osis_base::memo`), modelled against those faces. Also give Tess options for forgetting past the budget, which breaks "a verdict is a function of the held set" (issues/refused-dispute-write-not-pulled.md).
+3. Convergence: the rest of piece 2 (the setting as a drop input, carried lowerings, the per-cause spec clauses left: notes/convergence-design.md Build order), then piece 3 (inputs first). notes/convergence-design.md.
+4. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).
+5. Order property: one let-go/sides seed and "missed by the wakes" seeds left (issues/order-plain-fails-on-main.md); refused dispute writes (issues/refused-dispute-write-not-pulled.md).
+6. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
 
 ## Waiting on Tess
