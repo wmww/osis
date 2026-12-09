@@ -13,7 +13,7 @@
 3. History: landed and reviewed (notes/engine-retention-history.md). Left: the last purge-on-replace setting dropped once no known commit predates its end, so a body written under it arriving later can show as history (issues/history-settings-dropped-early.md).
 4. Convergence: piece 3 (inputs first). notes/convergence-design.md.
 5. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).
-6. Order property: one let-go/sides seed and "missed by the wakes" seeds left (issues/order-plain-fails-on-main.md).
+6. Order property: no failing seed known; a fixed history owed and a guessed gap (issues/order-gaps.md).
 7. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
 
 ## Waiting on Tess
