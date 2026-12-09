@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-gate5`: gate cost re-measured, known-failures hygiene with traced/untraced noted (workflow). Terms round 2 landed (0f15db82b3); left: ~330 `signer` identifiers, files then under edit (listed in tools/policy.py DEAD_WORDS_OK), the `sync.0` row.
-- `davit-forks-stores2`: fork piece 5 (stores judge by every side via trial_side). Piece 6 reviewed and landed (3b9985168c).
+- `davit-forks-stores-review`: review of fork piece 5 (e78bb8d121): trace store-reader-unserved (6/40 seeds), judge store-other-side-role-entries, deposit leak, SIDES_MAX.
 - `davit-freed-chunk-review`: review of the salted freed-chunk delete (2648681495). Convergence piece 2 nearly done and reviewed (c7df5cb764); left: the setting as a drop input, a keyset wanting its carried lowerings; then piece 3.
 - `davit-harness4-review`: review of harness certificates (48274b612c; want-answering looser than the spec; two weakened checks to restore; workflow).
 
