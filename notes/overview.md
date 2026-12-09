@@ -15,7 +15,7 @@ Crate graph and its rules: notes/architecture.md.
 - `core/` (packages keep the `osis-` prefix): `base` osis-base (values, CBOR, ids, chunker), crypto, crdt, schema, perm, store (encrypted local store), commit, keys, blob (blob framing, wraps, heads, large values, links), proto (protocol bytes), transport (in-process, QUIC, P2P, LAN), engine (engine, role flows, the sync facade), sync (connections, stores, judgement per unit), `osis` (the app API), `bench`.
 - `libs/account` osis-account (accounts on the `osis` API; notes/accounts.md); `libs/chat` osis-chat; `libs/kit` osis-kit (UI toolkit) and `app/` osis-app (prototype notes app; notes/app.md): built only when named.
 - `cli/` osis-cli (binary `osis`; notes/cli.md); `schema/` first-party schema files (notes/std.md).
-- `core/test/`: `sim` the deterministic simulator (notes/test-sim.md), `vectors`, `fuzz`, the reference models `crdt-model`, `roles-model`, `held-model`, and `tla` (TLA+ models).
+- `core/test/`: `sim` the deterministic simulator (notes/test-sim.md), `vectors`, `fuzz`, the reference models `crdt-model`, `roles-model`, and `tla` (TLA+ models).
 - `tools/`: the gate, the heavy lock, `claim`/`land` and the checks (`policy.py`, `doc_refs.py`, `code_refs.py`, `spec_map.py`, `mutate.py`, `ignores.py` (ignored tests by label); notes/gate.md).
 
 ## Running

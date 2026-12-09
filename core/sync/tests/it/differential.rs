@@ -1,6 +1,6 @@
 //! The reference-graph differential (harness::history, notes/test-properties.md): random
-//! histories over a few nodes of fewer accounts; at quiet every node holds what held-model
-//! `closure` says its node closure is, built from the history alone. Fresh worlds per seed;
+//! histories over a few nodes of fewer accounts; at quiet every node holds what the
+//! node closure model (`harness::node_closure`) says its node closure is, built from the history alone. Fresh worlds per seed;
 //! `OSIS_SYNC_START`/`OSIS_SYNC_SEEDS` pick the seeds (`history::size`: 6 at small size, 100
 //! under `OSIS_FULL=1`); a failure prints the history as a script, `OSIS_SYNC_SHRINK=1` shrinks
 //! it. A failure is a finding: its reproducer is a new hand-written test, never the seed.
@@ -79,7 +79,7 @@ const TWICE_EVERY: u64 = 4;
 // accounts and to things (chains), lowering, removing, rotating, a grantee holding what it is
 // granted by a strong (or not), pairing and removing a node, and on every second seed power loss,
 // partitions, lost, repeated and held-back messages, device faults and clock skew, healed and run
-// to quiet (within the storm cap): each node of an account reads a thing exactly when held-model's
+// to quiet (within the storm cap): each node of an account reads a thing exactly when the model's
 // node closure of the account reads it, then as the reference; its sync set and store hold what
 // the model holds; a removed node reads and keeps nothing of the history; no needed body is
 // deleted everywhere.

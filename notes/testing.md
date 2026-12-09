@@ -38,7 +38,7 @@ A seed runner's sample is a property, never a default test: a test running a har
 - `cargo test -p <crate>` for each crate it touched;
 - the `_plain` property of each seed runner it changed or whose property its change is about (`cargo test -p <crate> <binary> -- --ignored <name>_plain`; for a quick look at `held_set_decides_plain` set `OSIS_ORDER_SEEDS=1`);
 - `cargo test -p osis --test it` when it changed engine judgment (validity, keys, rotation, ending) or what syncs or is kept: the osis crate holds the cross-crate flows;
-- `-p osis-sync` when it changed the engine's sync facade; `-p held-model` and its `_plain` properties when it changed crdt-model; roles-model's `_plain` properties when it changed the model; `-p osis-cli -p osis-chat` when it changed schema/;
+- `-p osis-sync` when it changed the engine's sync facade; roles-model's `_plain` properties when it changed the model; `-p osis-cli -p osis-chat` when it changed schema/;
 - clippy;
 - `python3 tools/policy.py` right after writing a cited test: its spec-map checks (`spec_map:` lines) catch bad citations, and its stray-anchor message quotes the whole parenthesis without naming the failing piece.
 
@@ -83,7 +83,7 @@ Each component states its few properties (crdt: the join equals the model's lawf
 |---|---|---|---|
 | example | one spec rule or one minimal reproducer; steps in the body, no generator seed | under 1 s | every gate |
 | property | one generator, one oracle, one function with a size knob | small in the gate, large in release checks | gate (selected); release |
-| model | crdt-model, roles-model, held-model, TLA, with their own self-checks | small | when the model or its spec sections change |
+| model | crdt-model, roles-model, TLA, with their own self-checks | small | when the model or its spec sections change |
 | system | the sim: what no single engine can show (sync liveness, what peers keep, state bound) | small in the gate; large before a release | gate; release |
 | timing, fuzz | release timing, libFuzzer | by hand | by hand |
 
@@ -112,7 +112,6 @@ Where the default tests' time goes and the product levers: issues/test-time.md. 
 - **Ephemeral property**, inside the ephemeral redesign, not before: one node-level property (holders sharing peers that are not lossy read alike, caps respected); the sim scenarios for liveness only; rates as a counted-work check, never timed.
 - **Paged property cost**: `paged_apply_matches_whole_plain` seeds take 90-200 CPU-s each (ingest with its purge-on-replace snapshots about 30%, stored-state reloads after every step about 20%); the goal is the slowest large seed under a minute.
 - Judgment vectors still missing: linked header lists (an aspect list past `CHUNK_THRESHOLD`) and the secrets-side rotation scenarios (core/test/vectors/README.md).
-- held-model's comparison leaves out every aspect when a role commit carries parts outside the model (notes/test-properties.md, held-model comparison): a carve-out to close by modelling those role commits.
 - Tool fixes owed: issues/workflow-tools-owed.md.
 
 ## Not covered

@@ -8,8 +8,8 @@ Every judgement reads only the settings, the bodies held and the clock (its late
 
 ## Purge on replace
 A body with a dead write stamped below the end of the last setting purging on replace for its AK (the next setting's `ts`) is under purge on replace (`Kept::purge_end`, `bounds::written_of`).
-- "Written before", not "replaced before": a write's stamp is fixed, when it was replaced depends on what a node holds; a node lacking the earliest replacer dates later (held-model `Rule::PurgeByReplaced`, a negative control). A snapshot is judged by the oldest of its dating dead writes.
-- Nothing is carried from one setting to the next: a node must hold the purging setting itself. One holding a later setting but not the purging one shows what its timeline says (held-model `purged_content_never_shows`: the property is stated for nodes holding the setting).
+- "Written before", not "replaced before": a write's stamp is fixed, when it was replaced depends on what a node holds; a node lacking the earliest replacer dates later (held-model Rule::PurgeByReplaced, a negative control). A snapshot is judged by the oldest of its dating dead writes.
+- Nothing is carried from one setting to the next: a node must hold the purging setting itself. One holding a later setting but not the purging one shows what its timeline says (held-model purged_content_never_shows: the property is stated for nodes holding the setting).
 - Before the first held setting none is in force: a body replaced then is never in history.
 
 ## Settings kept
@@ -41,7 +41,7 @@ A replaced setting is kept (`history::setting_kept_until`, read by `bounds::kept
 
 Security: keep is promised only by nodes holding the setting. Beyond purge an admin can only shorten windows; a setting stamped late keeps only what was still in history then.
 
-Model: held-model `thing_history.rs` checks the judgement and its negative controls over every small world and random larger ones (purged content never shows, leaving history is final, kept while live, concurrent admins). Not modelled: covers and rights, validity flips of settings, settings kept, fetch back; the engine's randomized differential `setting::heard_in_any_order_large` covers arrival orders with covered drops between.
+Model: the retired held-model's thing_history.rs (`git show a3678cccca:core/test/held-model/README.md`) checked the judgement and its negative controls over every small world and random larger ones (purged content never shows, leaving history is final, kept while live, concurrent admins). Not modelled: covers and rights, validity flips of settings, settings kept, fetch back; the engine's randomized differential `setting::heard_in_any_order_large` covers arrival orders with covered drops between.
 
 ## Signals (spec/history.md §7)
 A signal's body is in no state, so nothing covers it: it is replaced when written and kept to its keep bound under its AK's entry. Past the bound this engine drops it (at apply, at its place leaving, or by `T_KEPT`), needing no compaction. Convergence with a node that keeps it: reads judge by the bound from the header; no copy past the bound is taken; nothing makes it missing again.

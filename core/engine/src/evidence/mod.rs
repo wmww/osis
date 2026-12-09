@@ -6,7 +6,7 @@
 //! the closure rules give over them. Changes come in by call (`add`, `forget`, `open_path`, `join`,
 //! `leave`, `add_unit`, `remove_unit`); each extends the closure from what it adds, or closes again from the unit's seeds
 //! where it can shrink it. `from_scratch` is the same closure from nothing. Generic over the thing
-//! (`T`) and commit (`C`) types so it runs over held-model's worlds as over the engine's.
+//! (`T`) and commit (`C`) types, a test world's as well as the engine's.
 //!
 //! The closure (E1, notes/evidence-derivation.md, The rule): a member brings every held grant write on each
 //! edge of its stated paths and on each edge it writes, whatever their validity or order, and every

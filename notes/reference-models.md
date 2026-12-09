@@ -1,5 +1,5 @@
 # Reference models of paths, evidence and removing a strong
-> Summary: The reference models behind the permission and sync design (roles-model `paths`, held-model): what each checks, how to run it, and the numbered findings that still constrain the design.
+> Summary: The reference models behind the permission and sync design (roles-model `paths`; the retired held-model): what each checks, how to run it, and the numbered findings that still constrain the design.
 
 All three are oracles written from spec/ and notes/write-path.md, never from code, never patched to match it (notes/test-properties.md, Models). osis-perm and osis-engine dev-depend on them for their differentials. A finding's hand world is in the model's tests under the name given or cited beside the number in code; each rule was removed once as a control and failed. Gaps in the numbering are findings whose rule no longer exists.
 
@@ -55,7 +55,7 @@ Rules of notes/write-path.md §1, each with what fails without it.
 58. A lowered holder's write can stand where nothing is trusted; the lowering is then shown as a dispute.
 
 ## held-model `evidence`
-core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_delivery.rs`, `spec_gaps.rs`, `spec_grants.rs`, `spec_story.rs`; sizes and counts: core/test/held-model/README.md (Evidence per unit). Judging is roles-model `paths` under `Rules::fixed`.
+Retired (`git show a3678cccca:core/test/held-model/README.md`; src/evidence.rs, tests spec_evidence.rs, spec_delivery.rs, spec_gaps.rs, spec_grants.rs, spec_story.rs; sizes and counts: its README, Evidence per unit). Judging is roles-model `paths` under `Rules::fixed`.
 - **What it is**: per unit, the required set over a node's holdings (E1), logged by every honest node syncing it as a function of current holdings (E2), stamped or deposited, delivered lazily (D1-D3), with each reader judged against a **reference**: a node holding everything but the grant writes the unit lacks that no honest node syncing it holds. Where the reference and the node holding everything differ is the **gap**, counted, never a failure; delivery rules are compared by their gap, which may only shrink.
 - **Properties**: P1 a one-unit reader's verdicts equal its reference's; P4 every honest entry is required and forgetting a body leaves no copy only it needed; P5 locality (a reader missing part of the evidence judges as the reference without it); P8 promotions agree; P11 keysets carry their lowerings.
 - **Worlds**: the family (30,720 shapes of route, unit timeline, removed writer, re-grant, mint chains), random worlds, `wide` (five things with random roles, second routes, split commits, late path entries, sparse bridges, per-reader trust), and the roles-model story under six unit crossings.
@@ -77,11 +77,11 @@ core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_d
 26. A cut's list answers for itself alone (paths 44).
 39. In the model the removed writer reads its closure as if what it withholds were never written.
 40. Keysets carry whole lowerings; in the model they close no gap, since a rotating writer already syncs the thing.
-41. Logging is every syncing node's, not a writer's: a node that cannot stamp a unit deposits what its required set takes (spec/sync-judgement.md §2 Logging certificates), which closes the gap where some node reading the unit holds the removal. Over all 30,720 family worlds and 500 random ones the worlds with the gap fall from 1,716 (control: only nodes that stamp log) to 840, none failing; in 252 of those closed a deposit no writer requires stays unpromoted (`deposits_only_narrow_the_gap`, `deposits_explore`).
+41. Logging is every syncing node's, not a writer's: a node that cannot stamp a unit deposits what its required set takes (spec/sync-judgement.md §2 Logging certificates), which closes the gap where some node reading the unit holds the removal. Over all 30,720 family worlds and 500 random ones the worlds with the gap fall from 1,716 (control: only nodes that stamp log) to 840, none failing; in 252 of those closed a deposit no writer requires stays unpromoted (deposits_only_narrow_the_gap, deposits_explore).
 42, 43. A write's key hop brings the grant writes on it; a key hop no held write puts pends, never judges invalid.
 
-## held-model `strong_tree`
-core/test/held-model/src/strong_tree.rs, tests `tests/it/spec_strong_tree.rs`: a spanning tree of one node's held set for removing a strong (spec/sync-set.md §2 Cost); with re-attaching it equals from-scratch reachability after every edit (P5). The node closure itself is held-model `addresses` (core/test/held-model/README.md).
+## held-model strong_tree
+Retired (`git show a3678cccca:core/test/held-model/README.md`; src/strong_tree.rs, tests spec_strong_tree.rs): a spanning tree of one node's held set for removing a strong (spec/sync-set.md §2 Cost); with re-attaching it equals from-scratch reachability after every edit (P5). The node closure itself is modelled by osis-sync's `harness::node_closure`.
 
 ### P5 counts
 Work is edges examined plus parent-chain steps, at n = 50 / 500. The ancestor step tries the target's other referrers first, each by walking its parent chain.

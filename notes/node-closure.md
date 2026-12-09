@@ -1,7 +1,7 @@
 # The node closure (engine)
 > Summary: How the engine holds spec/sync-set.md §1-§2: the node root, the closure as one spanning tree, how a grant is learned, the minting rule, work counts.
 
-Spec: spec/sync-set.md. Model: notes/reference-models.md (held-model `closure`). Code: core/engine/src/sync/units.rs (module doc: the structure and its costs), flows/roots.rs, sync/set.rs, retention/release.rs, apply/carriers.rs (module doc: the carrier invariant). Deposits and Stranded: notes/sync-deposits.md.
+Spec: spec/sync-set.md. Model: the sync differential's `harness::node_closure` (notes/test-properties.md). Code: core/engine/src/sync/units.rs (module doc: the structure and its costs), flows/roots.rs, sync/set.rs, retention/release.rs, apply/carriers.rs (module doc: the carrier invariant). Deposits and Stranded: notes/sync-deposits.md.
 
 **Principle:** a node holds exactly what its node root reaches by strongs, sync unit by sync unit; the structure is kept by edits, each costing what it changed.
 
@@ -44,7 +44,7 @@ The vertices and out-lists are units.rs's module doc and `given_by`; the rule is
 - Checked: `units::check_whole` (`Engine::check_closure`, inside `check_index`; the closure tests run it after every edit). It shares `given_by`, so `given_by`'s own rules need behaviour tests (`not_held`, stubs).
 
 ## The node's role
-spec/sync-set.md §2 The node's role. Oracle: held-model `closure` (`hc::closure`: the walk by the own things' roles over the world's grants), which the sync differential's `Model::closure` runs over its history.
+spec/sync-set.md §2 The node's role. Oracle: osis-sync's `harness::node_closure::closure` (the walk by the own things' roles over the world's grants), which the sync differential's `Model::closure` runs over its history.
 - `rotation::node_role` (`Engine::role_on`, which reads read where a write is refused for want of an epoch the node may not rotate to make, `write::write_refused`; `why_role`'s first line): the role a write is checked by (the commit checks its author's `Core::role_now` at its `ts`, as a judgement of any other party does): the best effective role the node thing and the public hold by the thing's grants as the node holds them, where those grants count (`rotation::lost::grants_count`: the node syncs the thing or holds its stub), keyless grants counting (spec/keys.md §2 Key access), and a held link key's at most read (spec/links.md §1 Bearer use: the node writes nothing as L). Where the node does not hold the thing for reading by keys it writes nothing there (spec/sync-set.md §2 Writing), so it reports `rotation::role_here`'s role. `role_here` is the best role its own things (the node thing, a link key it redeems by) and the public hold by paths with key access only (spec/keys.md §2 Holds): what the node holds secrets of, reads and keeps (the closure, lost access); never a write's check.
 - A role that grew opens the boxes kept out for want of it (`flows::retake`): after every re-judge and as an opener is taken up. The closure reads the role and the role reads the closure, so `units::settle` loops with `retake` until no box is due.
 - Lost access keeps what that same role reads (`retention::forget::read_path`). An ended grant's holder (`lost::was_ours`, read by `loss_seen`) is an own thing or one an own thing reads by the held grants, read without `grants_count`: once the grant naming a holder ended nothing finds it from below, its own secrets go, and a rule asking whether it still counts would never see the loss.

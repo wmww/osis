@@ -81,7 +81,7 @@ GATE_QUEUE = os.path.join(os.environ.get("XDG_RUNTIME_DIR") or "/tmp", "osis-gat
 # The short lane's memory cap (its CPU and wall caps are limit `heavy.short`): the summed resident
 # memory of the run's processes. The heavy lock's other job is keeping two large runs out of one
 # 30 GB box; 0 would stop every run, infinity would let a 16 GB bench beside a gate push the box into
-# swap. 4 GB is 20-100x a roles-model search or a held-model run and leaves a gate its room.
+# swap. 4 GB is 20-100x a roles-model search and leaves a gate its room.
 SHORT_RSS = 4 << 30
 # How often the lane measures its run: a run can pass a cap by this long's work (16 threads x 1 s);
 # 0 spins, infinity never stops anything.

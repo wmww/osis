@@ -1,6 +1,6 @@
 //! A destroyed thing at one node (spec/history.md §11 Destruction): what it keeps is held by the
 //! ordinary rules, while it is in the node closure or a held thing needs it, and released whole as
-//! any thing. Across nodes: osis-sync's `destruction::` tests; the reference reading: held-model.
+//! any thing. Across nodes: osis-sync's `destruction::` tests.
 
 use crate::common::{REG, s};
 use crate::flows::{people, thing_of, actor_of};

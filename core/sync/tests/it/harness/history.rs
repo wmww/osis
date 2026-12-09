@@ -1,7 +1,7 @@
 //! The reference-graph differential (notes/test-properties.md): random
 //! histories of minting, strongs added and removed, grants to accounts and to things (so chains
 //! occur), lowering, removing, rotating, pairing, removing a node and faults over a few nodes of
-//! fewer accounts; at quiet each node holds what held-model's node closure (`addresses::closure`)
+//! fewer accounts; at quiet each node holds what the node closure as the spec states it (`node_closure::closure`)
 //! says its node closure is, built from the history alone: it reads a thing exactly when the model
 //! reads it, then as the reference (a twin of a node of its account handed every commit
 //! directly: sync's property is perfect delivery to whoever holds the thing), its sync set holds the model's read and stored things and no store entry sits
@@ -16,7 +16,7 @@
 //! never from a node under test.
 
 use super::{DiskFault, Loss, Step, World};
-use held_model::addresses as ha;
+use super::node_closure as ha;
 use osis_base::{Ak, CommitId, Ref, Role, Tid, Value};
 use osis_crypto::{RngCore, SeededRng};
 use osis_engine::flows::Done;
@@ -865,10 +865,10 @@ pub fn reads_as(w: &mut World, refs: &mut Refs, k: usize, i: usize) {
     assert_eq!(got, want, "node {i} reads thing {k} unlike the reference");
 }
 
-/// The history as held-model sees it at the end, from the history and the reference alone:
+/// The history as the node closure model sees it at the end, from the history and the reference alone:
 /// model thing 0 is the public, then the accounts, then the history's things, then per account a
 /// node thing and its node root. A node of an account acts for it at admin (its node thing paired
-/// so), so its node closure is the account's: held-model's node closure (`ha::closure`) with the
+/// so), so its node closure is the account's: the node closure as the spec states it (`node_closure::closure`) with the
 /// account its own thing's, its root strongly referencing its node thing and the account (the
 /// account's strongs are its `holds.0`).
 pub struct Model {
@@ -1055,7 +1055,7 @@ impl Model {
             return true;
         }
         let cred = |v: &ha::View, p: usize| v.roles.get(&p).is_some_and(|r| *r >= ha::Role::Sync);
-        let points = (0..self.world.parent.len()).filter(|&p| p != x && ha::point(&self.world.parent, &self.world.grants, ha::Opens::Shared, p));
+        let points = (0..self.world.parent.len()).filter(|&p| p != x && ha::point(&self.world.parent, &self.world.grants, p));
         points.filter(|&p| ha::roles_from(&self.world.grants, p).get(&x).is_some_and(|r| *r >= ha::Role::Sync)).any(|p| {
             cred(&views[a], p) && views.iter().enumerate().any(|(b, v)| b != a && (v.read.contains(&x) || v.stubs.contains(&x)) && cred(v, p))
         })
@@ -1065,7 +1065,7 @@ impl Model {
     fn view(&self, a: usize) -> ha::View {
         let (at, records) = &self.nodes[a];
         let w = ha::World { records: records.clone(), ..self.world.clone() };
-        ha::closure(&w, at, ha::Rule::SPEC)
+        ha::closure(&w, at)
     }
 
     /// Per account, the history things whose record it holds after this model (`Made::records`):
@@ -1081,7 +1081,7 @@ impl Model {
         out
     }
 
-    /// What account `a`'s node holds (spec/sync-set.md §2): held-model's node closure for its
+    /// What account `a`'s node holds (spec/sync-set.md §2): the model's node closure for its
     /// node, with the readable closure of each thing it keeps unread.
     fn closure(&self, a: usize) -> View {
         let v = self.view(a);

@@ -1,5 +1,5 @@
 # What an account's nodes add to every unit
-> Summary: Copies of certificates are excerpted per unit (spec/sync-judgement.md §2 Copies; notes/certificates.md The excerpt). Left: a held copy holding more than S's excerpt stays (storage and exposure); a rotation boxing thousands of holders is unchecked against `MAX_BLOB`; the engine is not checked against held-model `excerpt`'s hand worlds.
+> Summary: Copies of certificates are excerpted per unit (spec/sync-judgement.md §2 Copies; notes/certificates.md The excerpt). Left: a held copy holding more than S's excerpt stays (storage and exposure); a rotation boxing thousands of holders is unchecked against `MAX_BLOB`.
 > Priority: normal
 > Tags: engine, perm, keys, performance
 
@@ -12,4 +12,4 @@ Such a held blob is no log of the body (`body_held_by` takes exactly the excerpt
 
 ## Other gaps
 - **Large rotations**: a rotation's `secrets.0` is one delta, which pages as any (spec/crdt.md §8); no test checks one boxing thousands of holders fits `MAX_BLOB`.
-- **Models**: the engine against held-model `excerpt`'s hand worlds: not ported.
+- **Models**: the retired held-model `excerpt`'s hand worlds (`git show a3678cccca:core/test/held-model/README.md`) were never ported to engine tests.

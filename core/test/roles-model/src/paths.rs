@@ -217,12 +217,6 @@ pub struct Commit {
     own_path: bool,
     /// The member pairs its path marks as joined by their direct grant (`World::push_marked`).
     pub direct: Vec<usize>,
-    /// The role a content-class part needs of its path (spec/validity.md §2.2): write, or admin
-    /// for a delta of an admin-only aspect. No generator here writes one needing admin.
-    pub needs: Role,
-    /// Whether an addendum may vouch for it (spec/validity.md §2.3 Addenda: a content commit's
-    /// delta, its commit carrying no purge request; a request never is, whatever this says).
-    pub vouchable: bool,
 }
 
 /// Where a re-granted path's writes count from.
@@ -644,7 +638,7 @@ impl World {
         // the hop it gives up alone, as a self-removal does)
         let rest = if well && !own_hop { self.path_hops(key, &all, direct) } else { vec![] };
         let i = self.commits.len();
-        self.commits.push(Commit { author, key, ts, path: path.to_vec(), on, kind, rest, well, leave, pa: 0, purge_by: PurgeBy::AuthorOrAdmin, own: false, cid: i, own_path: false, direct: direct.to_vec(), needs: Role::Write, vouchable: true });
+        self.commits.push(Commit { author, key, ts, path: path.to_vec(), on, kind, rest, well, leave, pa: 0, purge_by: PurgeBy::AuthorOrAdmin, own: false, cid: i, own_path: false, direct: direct.to_vec() });
         i
     }
     /// The hops a path of members `all` (author first) signed by `key` rests on: the key hop
@@ -1679,9 +1673,8 @@ fn known(w: &World, rules: &Rules, v: &View) -> Set {
 
 /// Valid content-class commits, and the addenda among them that vouch.
 fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
-    // per role a part needs (write; admin for an admin-only delta), each grant's first point
-    let needed: BTreeSet<Role> = v.held.iter().filter(|&&i| !w.grant_class(i)).map(|&i| w.commits[i].needs).chain([Role::Write]).collect();
-    let first: BTreeMap<Role, BTreeMap<Grant, Key>> = needed.into_iter().map(|r| (r, first_by_right(w, p, &v.held, r))).collect();
+    // each grant's first point giving write (every content-class part here needs write)
+    let first: BTreeMap<Role, BTreeMap<Grant, Key>> = BTreeMap::from([(Role::Write, first_by_right(w, p, &v.held, Role::Write))]);
     let fin = finals(p);
     let gives = |a: Id, r: Role| rest_of(w, rules, a).iter().all(|&e| role_at(w, p, e, w.pos(a)) >= r);
     let vouches = |a: Id| gives(a, Role::Write);
@@ -1698,7 +1691,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
                 continue;
             }
             let pos = w.pos(i);
-            let r = w.commits[i].needs;
+            let r = Role::Write;
             // an own cover stands while an explicit lowering by its writer naming it applies,
             // whatever it takes from its grant where this node holds it, its path having given the
             // role just before it (spec/validity.md §2.6 Own cover)
@@ -1717,7 +1710,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
             let answers = |l: &Low| {
                 w.in_frontier(l.id, i)
                     || valid.iter().any(|&a| match &w.commits[a].kind {
-                        Kind::Addendum { removal, list } if w.commits[i].vouchable && !matches!(w.commits[i].kind, Kind::Purge { .. }) => {
+                        Kind::Addendum { removal, list } if !matches!(w.commits[i].kind, Kind::Purge { .. }) => {
                             w.commits[a].on == w.commits[i].on
                                 && list.iter().any(|&c| w.names(c, i))
                                 && !(rules.no_own_addendum && w.commits[a].author == w.commits[i].author)
@@ -1790,16 +1783,16 @@ fn purges(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, copied: &Se
 /// The roles a content-class part holds as a purge request (spec/history.md §2 Holding a
 /// role), each judged at its key along its path (`holds`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Right {
-    pub admin: bool,
-    pub write: bool,
+struct Right {
+    admin: bool,
+    write: bool,
 }
 
 impl Right {
     /// Whether part `q`, holding these roles, holds a right over delta `d` (spec/history.md §2
     /// The right): `admin` over any; `write` over one purgeable by `writer`, or by
     /// `author_or_admin` where `q`'s chain holds `d`'s purge author.
-    pub fn over(self, w: &World, rules: &Rules, q: Id, d: Id) -> bool {
+    fn over(self, w: &World, rules: &Rules, q: Id, d: Id) -> bool {
         let on_chain = || !rules.purge_chain || w.chain(q).contains(&w.purge_author(d));
         self.admin
             || (self.write
@@ -1895,7 +1888,7 @@ pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
     if let Some(rd) = KEPT.with(|k| k.borrow().as_ref().filter(|k| ours(k)).and_then(|k| k.1.get(rules)?.get(v).cloned())) {
         return rd;
     }
-    let rd = judge_afresh(w, rules, v, None);
+    let rd = judge_afresh(w, rules, v);
     KEPT.with(|k| {
         if let Some(k) = k.borrow_mut().as_mut().filter(|k| ours(k)) {
             k.1.entry(*rules).or_default().insert(v.clone(), rd.clone());
@@ -1904,15 +1897,8 @@ pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
     rd
 }
 
-/// `judge`, and the roles each held content-class part holds as a purge request (`Right`): what a
-/// model with its own naming of deltas (held-model) reads a request's right from.
-pub fn judge_rights(w: &World, rules: &Rules, v: &View) -> (Reading, BTreeMap<Id, Right>) {
-    let mut rights = BTreeMap::new();
-    let rd = judge_afresh(w, rules, v, Some(&mut rights));
-    (rd, rights)
-}
 
-fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap<Id, Right>>) -> Reading {
+fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
     let mut active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i) && w.sets(*i).is_some()).collect();
     let mut void = Set::new();
     let (mut rounds, mut passes, mut walked, mut checked) = (0, 0, 0, 0);
@@ -1939,9 +1925,6 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View, rights: Option<&mut BTreeMap
             Set::new()
         };
         let purged = purges(w, rules, v, &wk.pass, &valid, &copied);
-        if let Some(rights) = rights {
-            rights.extend(v.held.iter().filter(|&&q| !w.grant_class(q) || w.closes(q).is_some()).map(|&q| (q, right_of(w, rules, v, &wk.pass, &valid, q))));
-        }
         let mut dropper = wk.dropper;
         dropper.extend(d0);
         let (keys, fin): (BTreeMap<Grant, Role>, BTreeMap<Grant, Role>) = finals(&wk.pass).into_iter().partition(|(e, _)| is_key(e.0));

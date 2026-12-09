@@ -1,7 +1,7 @@
 # A drop under a cover stays when the cover changes
 > Summary: What a cover carries can change after a body dropped under it (the cover turning invalid, a part the cover never listed arriving): left are a part a cover written before its commit leaves never received with no holder, writes gone alike under a cover turned invalid (an oracle excuse), and drops a validity flip undoes tested only at subsystem boundaries. A strip of the cover (a late purge of a replacer) gives the body back (spec/history.md §5 Covered).
 > Priority: normal
-> Tags: retention, engine, sync, held-model, tests
+> Tags: retention, engine, sync, tests
 
 A face of issues/diverged-while-held.md.
 

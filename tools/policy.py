@@ -2,7 +2,7 @@
 """Policy checks (notes/gate.md, Policy checks), each failure naming its rule: workspace lints on
 (so the compiler forbids unsafe; app/android denies it and keeps its one block), every external
 dependency has its line in notes/architecture.md §5, no target marked `test = false` /
-`doctest = false` has tests that would silently not run, held-model depends only on crdt-model and roles-model,
+`doctest = false` has tests that would silently not run,
 core/base/testenv-known.txt lists exactly the `OSIS_*` variables the sources name (`env_vars`),
 dispute queries stay in their places (`dispute_types`), no test binds the real LAN port or announces on the
 real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), world copies stay
@@ -106,14 +106,7 @@ for m in members:
     rel = os.path.relpath(m, ROOT)
     man = load(os.path.join(m, "Cargo.toml"))
     lints = man.get("lints", {})
-    is_model = rel.startswith(("core/test/crdt-model", "core/test/roles-model", "core/test/held-model"))
-    # held-model is an independent reading of the spec: its workspace dependencies are the other
-    # models, crdt-model (its values) and roles-model (`evidence` judges by `paths`)
-    if rel == "core/test/held-model":
-        for table in dep_tables(man):
-            for name, spec in table.items():
-                if name not in ("crdt-model", "roles-model") and (name in internal or (isinstance(spec, dict) and "path" in spec)):
-                    errs.append(f"{rel}: depends on workspace crate `{name}`; it may depend on crdt-model and roles-model only")
+    is_model = rel.startswith(("core/test/crdt-model", "core/test/roles-model"))
     # app/android: the workspace lints with unsafe_code at deny, for its one unsafe call (the NDK
     # makes a native window of the view's Surface only through a raw JNI call; notes/android.md)
     is_android = rel == "app/android"
@@ -673,7 +666,7 @@ def dead_words():
 # The issue tags (CLAUDE.md, Bookkeeping): a new tag is added here, deliberately.
 TAGS = {"security", "tests", "tess-call", "performance", "spec", "api", "app", "kit", "cli", "chat", "accounts",
         "android", "base", "bench", "blob", "commit", "core-ask", "crdt", "crypto", "data-model", "engine", "ephemeral",
-        "held-model", "keys", "memo", "naming", "notes", "osis", "perm", "proto", "retention", "schema",
+        "keys", "memo", "naming", "notes", "osis", "perm", "proto", "retention", "schema",
         "status", "store", "sync", "tools", "transport", "wire", "workflow"}
 # A note states the design; who decided it is in git (notes/agents/standing-jobs.md, Prose editor).
 DECISION_HEADING = re.compile(r"^#+ .*(?i:\bdecided\b|\bsettled\b|\btess'?s decisions?\b)|^#+ .*\bTaken\b")

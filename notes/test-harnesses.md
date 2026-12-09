@@ -118,7 +118,6 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 
 **Models and generators**
 - roles-model `family_run(stride)`: a stride sharing a factor with a dimension's size fixes that dimension. Probe a failing world by printing it beside its reference, never by shrinking first.
-- held-model `gen::shuffle` does not reorder `Held::dots`.
 - A generator may build states no encoder writes: check a state decodes from bytes before fixing a rule for it.
 - `rng(seed | 1)` over consecutive seeds makes pairs of seeds one history.
 

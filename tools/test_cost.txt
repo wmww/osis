@@ -4,7 +4,6 @@
 # and calls a line stale under G / 2 (STALE-COST); a new or raised line is 1.5x the count, as the
 # summary prints it, with the reason in the commit message.
 crdt-model/props 32
-held-model/it 300
 osis-account/it 59
 osis-account/osis_account 0.0013
 osis-app/it 270

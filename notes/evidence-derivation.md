@@ -1,11 +1,11 @@
 # Evidence derivation
-> Summary: `osis_engine::evidence` as built: the copies a unit requires (spec/sync-judgement.md §2 Evidence of a unit), input and rule, incremental upkeep, the kept derivation and certificate follow, checks and the differential against held-model, counts. Why: notes/certificates.md.
+> Summary: `osis_engine::evidence` as built: the copies a unit requires (spec/sync-judgement.md §2 Evidence of a unit), input and rule, incremental upkeep, the kept derivation and certificate follow, checks, counts. Why: notes/certificates.md.
 
 Principle: **a unit's evidence is a function of the copies the node holds and the unit's things: the least set the spec's rules close over them.** Nothing is logged once and remembered; a change re-derives exactly what it can move, and the incremental answer is the from-scratch answer by construction (same closure step, same seeds).
 
 ## Input and output
-- Per held **copy** (commit ID, thing; a role commit on two things is two copies), its parts on that thing: content or a grant write (its holder, and `gives_read`: read or above, applied in the walk here), and the hops of the path its commit states (`None` while a split entry is unopened, notes/path-form.md). Per unit: its thing and its unit's things.
-- No validity, no order: E1 takes every held write whatever its validity. The one verdict read is `gives_read` (an invalid or pending write opens no keys).
+- Per held **copy** (commit ID, thing; a role commit on two things is two copies), its parts on that thing: content or a grant write (its holder, and gives_read: read or above, applied in the walk here), and the hops of the path its commit states (`None` while a split entry is unopened, notes/path-form.md). Per unit: its thing and its unit's things.
+- No validity, no order: E1 takes every held write whatever its validity. The one verdict read is gives_read (an invalid or pending write opens no keys).
 - Output: `required(sid)`, every copy on a thing outside the unit in S's evidence, with a reason each. Records are taken by `per_unit/certs.rs` from the paths, not output.
 
 ## The rule (spec/sync-judgement.md §2 Evidence of a unit; under E1)
@@ -17,7 +17,7 @@ S's evidence is the least set of copies holding: seeds, the bodies' known path e
 State per unit: atoms (per edge, the bodies bringing it) and the closure. Monotone changes extend the closure from what they add; a change that can shrink it (a forget, a body's last atom gone, a thing leaving) marks the unit dirty and closes it again from its seeds: O(its closure), never O(its bodies). Memory per unit: O(edges its bodies use + copies). Lookups are stamped per row, so a value derived from them is due exactly when a row it read moved.
 
 ## Carried lowerings
-A removal reaches another thing by the evidence closure and by carried lowerings (spec/keys.md §5 Holders' keysets): `per_unit/certs.rs` adds the `roles.0` parts of the lowerings a placed keyset carries beside the derivation's output; the derivation does not seed its closure with them, as held-model's `Rule::keysets` does (issues/stated-path-certificates.md).
+A removal reaches another thing by the evidence closure and by carried lowerings (spec/keys.md §5 Holders' keysets): `per_unit/certs.rs` adds the `roles.0` parts of the lowerings a placed keyset carries beside the derivation's output; the derivation does not seed its closure with them (issues/stated-path-certificates.md).
 
 ## The engine's input
 `evidence::held` reads every held commit (any validity) into copies, from the index, nothing kept: a `roles.0` aspect is one part per grant write along its one path, every other aspect and purge item a content part.

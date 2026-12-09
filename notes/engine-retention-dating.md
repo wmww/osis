@@ -43,7 +43,7 @@ A covered drop past the body's keep bound never changes whether a held body is i
 ## Costs
 - A write on a kept aspect reads the rows of the positions it writes and supersedes, no body but its own: an edit of an 800k-char text written in one commit reads no blob; its first death reads the body once.
 - About 90 B a write as stored. A kept, frequently edited aspect holds snapshots within its window (3 at 8 and at 80 edits). Numbers per thing: notes/thing-cost.md.
-- The independent truth is held-model's `replaced_at`; multi-node dating tests await sync tests (issues/sync-tests-owed.md).
+- Multi-node dating tests await sync tests (issues/sync-tests-owed.md).
 
 ## Expiry in place
 An expired delta's writes leave the state in place (`apply::remove_in_place`, O(the delta)) when no held snapshot may carry them and no held write revives (`Held::take_revived`: one only the gone writes superseded is back, spec/crdt.md §4.8 Revival); else the aspect is rebuilt. Expiry is the one removal done in place; purges and late copies rebuild.

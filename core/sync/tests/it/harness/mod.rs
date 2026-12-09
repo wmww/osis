@@ -14,6 +14,7 @@
 
 pub mod history;
 pub mod lies;
+pub mod node_closure;
 pub mod netmap;
 pub mod scripted;
 pub mod sid;

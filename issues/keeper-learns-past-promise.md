@@ -6,7 +6,7 @@
 Each face below was checked by reading the spec, not by a run.
 
 ## Root cause (as far as known)
-What a keeper sees is decided by how delivery works (one ciphertext per blob across units, stubs named and followed so readers find chains, addresses computed from tids, a signed header naming every thing written), never checked against the promise. No model checks what a keeper learns (held-model `addresses` models stubs without epochs or privacy; NetOpen none).
+What a keeper sees is decided by how delivery works (one ciphertext per blob across units, stubs named and followed so readers find chains, addresses computed from tids, a signed header naming every thing written), never checked against the promise. No model checks what a keeper learns.
 
 ## Faces
 ### Units linked at rest

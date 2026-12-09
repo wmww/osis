@@ -2,7 +2,7 @@
 > Summary: The implementation's shape: crate map and layer DAG, fixed abstractions, error classes, pervasive rules, build and test performance rules, the dependency allowlist, conventions.
 
 ## 1. Crate map
-One workspace, root `Cargo.toml`: members `core/*` (library crates in unprefixed directories: `core/base` is osis-base), `libs/chat`, `libs/account`, `core/test/{sim,vectors,crdt-model,roles-model,held-model}`, `cli` (the default members, core) and the GUI `libs/kit`, `app`, `app/android` (below); `core/test` is excluded otherwise: `core/test/fuzz/` (cargo-fuzz, own workspace), `core/test/tla` (TLA+ specs, no crate). Internal crates are `[workspace.dependencies]`; members write `osis-base.workspace = true`. A new crate needs a line here.
+One workspace, root `Cargo.toml`: members `core/*` (library crates in unprefixed directories: `core/base` is osis-base), `libs/chat`, `libs/account`, `core/test/{sim,vectors,crdt-model,roles-model}`, `cli` (the default members, core) and the GUI `libs/kit`, `app`, `app/android` (below); `core/test` is excluded otherwise: `core/test/fuzz/` (cargo-fuzz, own workspace), `core/test/tla` (TLA+ specs, no crate). Internal crates are `[workspace.dependencies]`; members write `osis-base.workspace = true`. A new crate needs a line here.
 
 | layer | crate | contents |
 |---|---|---|
@@ -26,7 +26,6 @@ One workspace, root `Cargo.toml`: members `core/*` (library crates in unprefixed
 | 10 | `osis-sim` (`core/test/sim/`) | deterministic simulator: engine-to-engine runs (notes/test-sim.md) |
 | - | `crdt-model` (`core/test/crdt-model`) | reference model of spec/crdt.md (notes/crdt.md) |
 | - | `roles-model` (`core/test/roles-model`) | model of the role rules (notes/permissions.md) |
-| - | `held-model` (`core/test/held-model`) | what a node holding a body set reads, from spec/ alone (notes/test-properties.md, Models) |
 
 **GUI** (workspace members outside default-members, notes/app.md): `osis-kit` (`libs/kit/`, UI toolkit over Masonry), `osis-app` (`app/`, the first-party app) and `osis-android` (`app/android`, notes/android.md), reaching core only through `osis`, `osis-account` and `osis-chat` (`osis-schema` as a build-dependency). A bare cargo command never builds them (notes/build.md).
 

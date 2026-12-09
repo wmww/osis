@@ -48,7 +48,6 @@ PLANTS = [
     # lints, test = false, android, dependencies
     ("core/base/Cargo.toml", "[lints]\nworkspace = true\n", ""),
     ("core/test/crdt-model/Cargo.toml", 'unsafe_code = "forbid"', 'unsafe_code = "deny"'),
-    ("core/test/held-model/Cargo.toml", "crdt-model.workspace = true\n", "crdt-model.workspace = true\nosis-base.workspace = true\n"),
     ("app/android/Cargo.toml", 'unsafe_code = "deny"', 'unsafe_code = "allow"'),
     ("core/test/crdt-model/src/lib.rs", None, "\n#[cfg(test)]\nmod planted {}\n"),
     ("core/schema/src/lib.rs", None, "\n/// ```\n/// planted();\n/// ```\nfn planted_doc() {}\n"),
@@ -133,7 +132,6 @@ PLANTS = [
 EXPECT = [  # regexes the output must hold
     r"core/base: needs \[lints\] workspace = true",
     r"core/test/crdt-model: model needs \[lints.rust\] unsafe_code",
-    r"core/test/held-model: depends on workspace crate `osis-base`",
     r"app/android: needs the workspace lints",
     r"core/test/crdt-model: \[lib\] test = false but src/ has #\[cfg\(test\)\]",
     r"core/schema/src/lib\.rs: doctest = false but it has a doctest",
