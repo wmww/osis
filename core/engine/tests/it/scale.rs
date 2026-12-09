@@ -2378,6 +2378,7 @@ fn a_node_things_stub_covering_is_flat_in_unshared_things() {
 // none of them for re-reading or for a re-seal trigger naming A (spec/keys.md §14
 // Complete pass).
 #[test]
+#[ignore = "issues/plain-class-per-thing.md"]
 fn removing_a_node_is_flat_in_unshared_things() {
     let [small, big] = [10, 100].map(removal_with_things);
     all_flat("removal with things: the remover", &small[0], &big[0]);

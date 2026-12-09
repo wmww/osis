@@ -886,10 +886,6 @@ pub struct Core {
     /// a removal's decide reads it (`flows::addenda::Decides`): a role change on the thing that
     /// leaves this node's role as it was moves no reader.
     pub(crate) own_roles: memo::Cutoff<Tid, Option<osis_base::Role>>,
-    /// What the node holds of each mint admin of a held thing that has no grants of its own
-    /// (`sync::units::AdminHold`, `memo::Cutoff`): such a thing's class follows this row, so a
-    /// rotation of the mint admin that leaves it as it was moves none of them.
-    pub(crate) admin_holds: memo::Cutoff<Tid, crate::sync::units::AdminHold>,
     /// The held split commits waiting for a path to open (`apply::paths::Wait`): built again
     /// from `Indexes::paths_unknown` where `None` (an open, a rollback).
     pub(crate) paths_wait: Option<crate::apply::paths::Wait>,
@@ -2059,7 +2055,6 @@ impl Core {
             cert_records: _,
             wrap_blocks: _,
             own_roles: _,
-            admin_holds: _,
             read_facts: _,
             sync_bodies: _,
             sync_body_rows: _,
@@ -2330,7 +2325,6 @@ impl Core {
             proven: memo::Memo::new("sync: proven"),
             addenda_owed: crate::flows::addenda::Decides::default(),
             own_roles: memo::Cutoff::new("own roles"),
-            admin_holds: memo::Cutoff::new("closure: admin holds"),
             paths_wait: None,
             holders_named: memo::Memo::new("holders named: read"),
             cert_epochs: memo::Memo::new("certificate epochs: read"),

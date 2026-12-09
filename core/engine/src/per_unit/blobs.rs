@@ -1191,14 +1191,11 @@ impl crate::engine::Core {
         self.keys_open(thing, t)
     }
 
-    /// The per-thing rows (`Core::thing_syncs`, `keys_opens`, `read_floors`,
-    /// `admin_holds`)
-    /// owned by `t` go: it left the held set (`sync::held::forget_thing`). A later read derives
+    /// The per-thing rows (`Core::thing_syncs`, `keys_opens`, `read_floors`) owned by `t` go: it left the held set (`sync::held::forget_thing`). A later read derives
     /// them anew. O(those rows).
     pub(crate) fn unfollow_thing_rows(&mut self, t: &Tid) {
         self.thing_syncs.unfollow(t);
         self.read_floors.unfollow(t);
-        self.admin_holds.unfollow(t);
         let low = Tid::from_bytes([0; osis_base::format::TID_LEN]);
         for (_, x) in self.keys_opens.unfollow_from(&(*t, low), |k| k.0 == *t) {
             self.opens_on.remove(&(x, *t));

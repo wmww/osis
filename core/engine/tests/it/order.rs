@@ -3723,7 +3723,6 @@ fn tree_ends_are_fresh_deliveries_plain() {
 // every body.
 // At small size (a tenth of large; `OSIS_FULL=1` large).
 #[test]
-#[ignore = "issues/class-of-row-differs.md"]
 fn held_set_decides_plain() {
     held_set_decides_at(plain());
 }
@@ -3737,7 +3736,6 @@ fn held_set_decides_plain() {
 // keeps waiting); a minting's record stays known either way (`apply::epoch_waits`: with
 // `created.0` waiting too, the grants on the minted thing pend in one order only). Both read after the sync exchange (`fetch_missing`). Seeds as `held_set_decides_plain` (`OSIS_ORDER_START`, `OSIS_ORDER_SEEDS`).
 #[test]
-#[ignore = "issues/class-of-row-differs.md"]
 fn rotations_first_or_last_read_alike_plain() {
     let size = from_env("rotations first or last", 0..80, 60, Cfg { partial: 6, ..ORDERS });
     let fails: Vec<String> = par_map(&size.seeds, threads("OSIS_SEED_THREADS"), |seed| {
