@@ -7,4 +7,4 @@ Replay: `OSIS_SYNC_START=416383100809 OSIS_SYNC_SEEDS=1 cargo test -p osis-sync 
 
 core/sync/tests/it/harness/mod.rs:1489: `must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, commit): [(1, 0, Unit { tid: Tid(KmUlofxNCQSZ-sFn0xhE), kind: Thing }, BodyId { commit: CommitId(9f0fa992773c8681..), on: None })]`, identical in all five scenarios (one generated world under different faults).
 
-Found by the gate of date-due-cost (`--base 9ad233825f^`), each seed replayed failing on the base. Cause unknown: whether the reader is wrongly counted caught up or the body is wrongly kept from it is not checked.
+Found by the gate of date-due-cost (`--base 9ad233825f^`), each seed replayed failing on the base. Seed 1660865642 fails alike (refusing role entries, store failures), on d5bc75f2c8 too. Cause unknown: whether the reader is wrongly counted caught up or the body is wrongly kept from it is not checked.

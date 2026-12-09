@@ -5,7 +5,7 @@
 - `davit-netmodel`: review of 9ad233825f (Held tops and codec); NetStream/NetShared modelled to the current opens rules, the digest and Lost flags dropped (cleanup). Gate7 landed: `date_due` share of `rotation_holds_large` about 22% to 18%; the rest is spread (debug `check_row` a quarter).
 - `davit-store-sides`: build notes/store-sides-design.md pieces 1-4 (forward). History redesign reviewed (ad62c2dcb9): `Dropped::dated` kept; settings kept by the timeline, not by bodies held; differential `setting::heard_in_any_order_large` built. Left: issues/history-settings-dropped-early.md (the last purge-on-replace setting dropped: purged content can show as history).
 - `davit-checks`: review of the strict engine harness (4c55f48ee1: no product bugs, about 146 setups fixed); debug checks `checked_index` and `check_row` made proportional to change (workflow).
-- `davit-verdicts-review`: review of verdicts pieces 1-2 (088d76dafc, 0d263234f1, 958133d365): unrecorded reads left, one drop reason per part, issues/class-row-and-walk-differ.md (forward).
+- `davit-verdicts-review`: review of verdicts pieces 1-2 (088d76dafc, 0d263234f1, 958133d365): unrecorded reads left, one drop reason per part, the class row against the walk (forward).
 
 ## Next, in order
 1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
