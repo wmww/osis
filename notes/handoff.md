@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-netmodel`: model audit: retire models that do not check production code usefully, keep cheap oracles (notes/principles.md, Model before building); held-model and roles-model go to the coordinator before deletion (cleanup). Found issues/record-own-statements.md and issues/left-member-past-listing.md.
+- `davit-netmodel`: model audit: retire models that do not check production code usefully, keep cheap oracles (notes/principles.md, Model before building); held-model and roles-model go to the coordinator before deletion (cleanup). Found two sync gaps (own statements lost with a drop or restore; a left member past its listing), to be filed as issues.
 - `davit-store-sides-3`: owns finishing forks end to end: store sides pieces 3-4 (claims keep their clause; a secret for opening only opens), the spec rewrite of validity §5 and the store sections, the exclusion remainder, dropping tools/spec_remap.py; one review at the end (forward).
 - `davit-checks`: review of the strict engine harness (4c55f48ee1: no product bugs, about 146 setups fixed); debug checks `checked_index` and `check_row` made proportional to change (workflow).
 - `davit-verdicts-2`: owns verdicts end to end (notes/verdicts-design.md: State/Work split, drop table, retention, timeline stamps with addenda and validity, sync remnants, timers), folding in convergence piece 3, the record-blob face and issues/sims-must-hold-lacked.md; one review at the end (forward).
