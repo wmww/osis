@@ -3,14 +3,14 @@
 
 ## In flight
 - `davit-netmodel`: review of 9ad233825f (Held tops and codec); NetStream/NetShared modelled to the current opens rules, the digest and Lost flags dropped (cleanup). Gate7 landed: `date_due` share of `rotation_holds_large` about 22% to 18%; the rest is spread (debug `check_row` a quarter).
-- `davit-history-review`: review of the history redesign (139750e78c): `Dropped::dated` vs brute-force fetch-back, purge on replace by written time, settings dropped early (waiting for the setting), the convergence differential, the scale limit (forward). Store sides design: notes/store-sides-design.md, build next.
+- `davit-store-sides`: build notes/store-sides-design.md pieces 1-4 (forward). History redesign reviewed (ad62c2dcb9): `Dropped::dated` kept; settings kept by the timeline, not by bodies held; differential `setting::heard_in_any_order_large` built. Left: issues/history-settings-dropped-early.md (the last purge-on-replace setting dropped: purged content can show as history).
 - `davit-harness-found`: engine harness `answer_wants` spec-strict (issues/engine-harness-loose-found.md) (cleanup). Models review landed (081c31497f): held-model purge author fixed (the author rename had swapped it); NetStream digest/Lost rework stays in issues/models-lag.md.
 - `davit-verdicts-review`: review of verdicts pieces 1-2 (088d76dafc, 0d263234f1, 958133d365): unrecorded reads left, one drop reason per part, issues/class-row-and-walk-differ.md (forward).
 
 ## Next, in order
 1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
 2. Verdicts (notes/verdicts-design.md): pieces 3-7 after 1-2 (drop table, retention tables, timeline stamps then addenda and validity, sync remnants, timers). The record-blob face needs its verdict to read what awaits the record (`Indexes::awaits`, stamped). Store sides build (notes/store-sides-design.md) once the budget removal lands.
-3. History redesign: landed (notes/engine-retention-history.md). Left: the setting's randomized differential (notes/convergence-design.md piece 2); settings dropped early (issues/history-settings-dropped-early.md, tess-call).
+3. History: landed and reviewed (notes/engine-retention-history.md). Left: the last purge-on-replace setting dropped once no known commit predates its end, so a body written under it arriving later can show as history (issues/history-settings-dropped-early.md).
 4. Convergence: piece 3 (inputs first). notes/convergence-design.md.
 5. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).
 6. Order property: one let-go/sides seed and "missed by the wakes" seeds left (issues/order-plain-fails-on-main.md).
