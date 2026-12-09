@@ -4291,7 +4291,7 @@ fn snapshot_dropped_before_flip_joins_again() {
     assert_eq!(order_checks(&played, &order), Ok(()));
 }
 
-// spec/history.md §1 (when a body was replaced), §10 (a copy arriving joins as a late part): a snapshot's carried write killed by a lower-stamped write dies for it at
+// spec/history.md §1 (when a body was replaced), §10 (one arriving joins as a late part): a snapshot's carried write killed by a lower-stamped write dies for it at
 // its `ts`; a copy of a body dropped for its keep bounds joins again: A's
 // purge-on-replace snapshot carries B's entry, which B's undo (stamped before the snapshot, unseen
 // by A) killed; A's lowering of B then makes the undo invalid. Held after the undo, the snapshot

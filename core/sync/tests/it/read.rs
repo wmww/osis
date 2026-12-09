@@ -1405,7 +1405,7 @@ fn later_unheld_snapshot_blocks_uncovered() {
     assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::Must));
 }
 
-// spec/sync-judgement.md §5 (a part counting missing again lifts this node's own tombstones) (eph-reverts-seeds): a part
+// spec/sync-judgement.md §4 (Fetched again: the node's own tombstones of the body's entries end) (eph-reverts-seeds): a part
 // counting missing again lifts this node's own tombstones of its entries, so it is fetched again.
 #[test]
 fn missing_again_lifts_own_tombstones() {
