@@ -29,10 +29,12 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 mod cutoff;
 mod effects;
+mod verdicts;
 #[cfg(test)]
 mod view_sim;
 pub use cutoff::Cutoff;
 pub use effects::{Effects, Feed, HeldReads, Removals};
+pub use verdicts::Verdicts;
 
 /// Keys without a stamp of their own share one per bucket of their hash (`Table::absent`).
 /// Performance switch: at 1 every pruning moves what read any key without a stamp; at infinity
@@ -81,6 +83,9 @@ struct Table {
     restored: bool,
     /// The cutoff whose rows these stamps are (`Lazy`), whose keys it reports stale.
     lazy: Option<Weak<dyn Lazy>>,
+    /// The place in the fixed order of verdict tables of the one whose acts alone write the
+    /// container (`Stamps::stratum`; `None`: facts, which any table reads).
+    stratum: Option<u8>,
 }
 
 /// The rows of a `Cutoff`, whose stamps move only when it is refreshed: a read of a row holds
@@ -131,7 +136,7 @@ impl std::fmt::Debug for Logged {
 impl Default for Table {
     #[track_caller]
     fn default() -> Table {
-        Table { seq: 0, ver: 0, absent: [0; ABSENT_BUCKETS], keys: HashMap::default(), removed: Default::default(), prefixes: BTreeMap::new(), log: Default::default(), marks: BTreeMap::new(), name: None, born: std::panic::Location::caller(), undoable: false, restored: false, lazy: None }
+        Table { seq: 0, ver: 0, absent: [0; ABSENT_BUCKETS], keys: HashMap::default(), removed: Default::default(), prefixes: BTreeMap::new(), log: Default::default(), marks: BTreeMap::new(), name: None, born: std::panic::Location::caller(), undoable: false, restored: false, lazy: None, stratum: None }
     }
 }
 
@@ -341,6 +346,14 @@ impl Stamps {
             t.undoable = true;
             t.restored = true;
         }
+        self
+    }
+
+    /// The stamps of a container written only by the acts of the verdict table at place
+    /// `stratum` of the fixed order (`Verdicts`): a table earlier in the order reading it is a
+    /// debug failure, naming the container.
+    pub fn stratum(self, stratum: u8) -> Stamps {
+        lock(&self.0).stratum = Some(stratum);
         self
     }
 

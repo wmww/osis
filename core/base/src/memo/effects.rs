@@ -50,6 +50,8 @@ pub struct Effects<K, V> {
     tables: HashMap<usize, Indexed, Ids>,
     /// The followed keys' intervals, per clock read (`Arc::as_ptr` of it).
     clocks: HashMap<usize, Timed, Ids>,
+    /// Its place in the fixed order of verdict tables (`in_stratum`, `Verdicts`).
+    stratum: Option<u8>,
     #[cfg(debug_assertions)]
     checks: Checks,
 }
@@ -176,9 +178,23 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             pending: HashSet::default(),
             tables: HashMap::default(),
             clocks: HashMap::default(),
+            stratum: None,
             #[cfg(debug_assertions)]
             checks: Checks::default(),
         }
+    }
+
+    /// At place `stratum` of the fixed order of verdict tables (`Verdicts`): a value reading a
+    /// container a later table's acts write (`Stamps::stratum`) is a debug failure.
+    pub fn in_stratum(mut self, stratum: u8) -> Self {
+        self.stratum = Some(stratum);
+        self
+    }
+
+    /// The earliest time the judging time leaves a followed key's interval, of any clock read:
+    /// the key is due then.
+    pub fn next(&self) -> Option<u64> {
+        self.clocks.values().filter_map(|t| t.ends.iter().next().map(|(e, _)| *e)).filter(|e| *e < u64::MAX).min()
     }
 
     /// Follows `k`: its next `settle` reports it (nothing was acted on yet). A key followed
@@ -266,6 +282,21 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             return None;
         }
         f.value.clone()
+    }
+
+    /// `k`'s value as last settled, whether or not what it read moved since.
+    pub fn value(&self, k: &K) -> Option<V> {
+        self.get(k).and_then(|f| f.value.clone())
+    }
+
+    /// How many keys are followed.
+    pub fn len(&self) -> usize {
+        self.followed.len()
+    }
+
+    /// Whether no key is followed.
+    pub fn is_empty(&self) -> bool {
+        self.followed.is_empty()
     }
 
     /// Whether `k` is followed with a value settled (none since a failed settle).
@@ -531,6 +562,8 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
     }
 
     fn record(&mut self, k: &K, now: V, frame: super::Frame, checking: bool) -> Moved<V> {
+        #[cfg(debug_assertions)]
+        self.check_order(k, &frame.deps);
         if !checking && crate::costs::on() {
             self.count_unchanged(k, &now);
         }
@@ -562,6 +595,20 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
             self.pending.insert(n);
         }
         (was.as_ref() != Some(&now)).then_some((was, now))
+    }
+
+    /// Debug builds: no read of `k`'s value is of a container a table later in the fixed order
+    /// writes (`in_stratum`, `Stamps::stratum`), else which tables run first would decide it.
+    #[cfg(debug_assertions)]
+    #[allow(clippy::panic)]
+    fn check_order(&self, k: &K, deps: &[Dep]) {
+        let Some(at) = self.stratum else { return };
+        for d in deps {
+            let t = lock(&d.table);
+            if let Some(s) = t.stratum.filter(|s| *s > at) {
+                panic!("verdicts {} (place {at}): {k:?} read {}, written by the table at place {s}", self.name, t.cause(d.whole));
+            }
+        }
     }
 
     /// Indexes key `k`'s spans by their ends and starts, and wakes each end's clock then (the
@@ -765,6 +812,7 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Effects<K, V> {
                     (Arc::as_ptr(&clock) as usize, Timed { clock, ..t.clone() })
                 })
                 .collect(),
+            stratum: self.stratum,
             #[cfg(debug_assertions)]
             checks: self.checks.clone(),
         }

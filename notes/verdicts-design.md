@@ -33,7 +33,7 @@ The pattern behind most hand lists is read grain, not a missing concept: a stamp
 
 ## What memo needs
 1. **`Judge<'_>`, the judging view** (engine.md's unbuilt "view type holding only stamped containers"): makes a missed read structural instead of found by sampled `memo::Checks`. Every verdict function takes it; `Tx` and `Core` are not reachable from it.
-2. **`Verdicts<K, V>`**: `Effects` plus a key set bound to a container's `Feed`/`Removals`, the reconcile driver and its strata check. Small, in `osis_base::memo`.
+2. **`Verdicts<K, V>`** (built, `osis_base::memo`): `Effects` whose key set follows a container's `Feed`/`Removals`; `due` judges the keys whose reads moved and gives those the owner's held state disagrees with (`agrees`), again at every call until they agree, so an act lost to a rollback is retried. Its place in the fixed order (`Effects::in_stratum`) against containers marked as a later table's output (`Stamps::stratum`) is the strata check, debug builds only.
 3. **Ordered range stamps**: a range read of an ordered `Indexed` map (`by_aspect` before a `ts`, a grant's history up to a `ts`, the commits on a thing) records an interval, moved only by a write inside it. Today a range read is a whole-container read (`maps.rs` `range`: `read_all`), correct but re-judging everything that scanned.
 4. **Timelines at finer grain**: a part's validity and a removal's gathering read per grant history and per write status (issues/derived-state-recomputed.md items 2-3), not the whole component.
 5. **Nothing for absence, time or cross-transaction moves**: built and tested. What verdicts must stop doing is reading the raw time (`tx.now()`, `core.now()`) and unstamped `Core` fields.
