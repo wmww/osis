@@ -104,7 +104,6 @@ Per node, a body it holds is **must-hold**, **must-not-hold** or **may-hold** at
   - Once a delete took a delta covered by a snapshot under S, no one logs it again, even a node that judges it replaced later and still keeps it. Once no valid snapshot under S covers it, its holders log it again.
 - **Dropped bodies**: a node that dropped a body keeps knowing its entries, never their bytes.
   - It keeps no key or wrap of them.
-  - The bytes of a blob its freed links judged freed that bear their piece salt (spec/sync-compaction.md §1) are not stored, whoever brings them.
   - A body logged again by a node whose own entry was dropped is never offered or counted as a copy until its bytes are held again; an entry without bytes is no duplicate.
   - **Fetched again**: a body that counts as never received again (spec/validity.md §2.6, spec/history.md §10 Never received) is fetched again:
     - the node's own tombstones of the body's entries end;

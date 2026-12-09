@@ -411,8 +411,9 @@ impl Engine {
         })
     }
 
-    /// Whether blob `b` was judged freed here: its bytes are not kept, whoever brings them.
-    pub fn is_freed(&mut self, b: &BlobId) -> Result<bool> {
+    /// Tests: whether blob `b` was judged freed here, under any thing.
+    #[cfg(test)]
+    pub(crate) fn is_freed(&mut self, b: &BlobId) -> Result<bool> {
         let prefix = [records::FREED, &b.0].concat();
         self.read(|tx| Ok(rows(tx, &prefix)?.iter().any(|f| f.judged)))
     }

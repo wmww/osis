@@ -14,6 +14,7 @@ Each needs a sync world (three nodes, contacts or siblings, deposits) unless it 
 Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry-holds-label-unsettled` for the one named by unit).
 - unsettled-judgment-tests: a judgement staged while a fetch is out: a blob losing as needed whose extra delta dropped as covered is not deleted by a node fetching the cover; a body killed by a write the holder lacks stays until its cover is there; a purged delta dropped as covered leaves at once without a carrier.
 - must-carry-liveness: deleter and holder judge a part's liveness differently (a later write only one holds): no delete and log-again loop past the bounded once.
+- freed-chunk-other-thing: a hostile writer of t1 frames a t1 node over t2's chunks; an honest writer holding that node but not the chunks drops the body, and the store keeping S unread keeps t2's chunks (needs a hook delaying the writer's fetch of chosen blobs, not its Delete; tested at engine `retention::freed` and `store::a_delete_naming_a_salt_takes_only_a_blob_bearing_it`).
 - chunk-of-forgotten-commit: a source showing a piece again after it was deleted through the freed set (a lost answer) gets it judged and deleted.
 - reader-copy-linked-blobs: a body whose only copies are at readers comes back with its linked chunk, tree-node and page blobs.
 - promote-covered-only-deposit: a deposit whose parts a held snapshot carries is not promoted (deposits' act is tested on fake facts; the engine's `promotable` answer is not).
