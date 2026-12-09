@@ -5,7 +5,7 @@
 - `davit-gate5`: gate cost re-measured, known-failures hygiene with traced/untraced noted (workflow). Terms round 2 landed (0f15db82b3); left: ~330 `signer` identifiers, files then under edit (listed in tools/policy.py DEAD_WORDS_OK), the `sync.0` row.
 - `davit-forks-stores-review`: review of fork piece 5 (e78bb8d121): trace store-reader-unserved (6/40 seeds), judge store-other-side-role-entries, deposit leak, SIDES_MAX.
 - `davit-conv2-tail`: the rest of convergence piece 2 (the setting as a drop input, a keyset wanting its carried lowerings, the per-cause spec clauses); then piece 3. The freed-chunk delete is landed and reviewed (14071411c1).
-- `davit-harness4-review`: review of harness certificates (48274b612c; want-answering looser than the spec; two weakened checks to restore; workflow).
+- `davit-rotation-leak`: tracing issues/rotation-holds-departed-rotator-epoch.md (a node opens an epoch rotated to shut it out; security). The harness review landed (6b4c796c1c).
 
 ## Next, in order
 1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
