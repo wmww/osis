@@ -61,7 +61,9 @@ fn within_limits(core: &Core, a: &Tid, st: &osis_crdt::Fragment) -> BTreeMap<Box
         }
         let Some(bk) = crate::engine::secrets::typed_as::<BoxKey>(k, "box_key") else { continue };
         let Ok(e) = osis_keys::aspects::from_schema(&bk.epoch) else { continue };
-        let Some(crate::engine::Intro { ts: Some(intro_ts), commit: intro, .. }) = core.ix.epoch_intro.get(&(*a, bk.role, e)).copied() else { continue };
+        let Some(intro) = core.ix.epoch_intro.get(&(*a, bk.role, e)).map(|i| i.commit) else { continue };
+        // the rotation commit's `ts`: its header's, else its record's creation stamp
+        let Some(intro_ts) = core.ix.commits.get(&intro).map(|m| m.header.ts).or_else(|| core.ix.epoch_intro.get(&(*a, bk.role, e)).and_then(|i| i.ts)) else { continue };
         let holder = bk.holder.0;
         if !holder.is_public() && !super::members::keyed(core, a, &holder) {
             continue;

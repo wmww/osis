@@ -510,11 +510,9 @@ pub(crate) fn refresh_actor(tx: &mut Tx<'_>, things: &std::collections::BTreeSet
     Ok(())
 }
 
-/// Re-reads the rotation commits of `things` (`refresh_intro`) and drops from `keyset_parts`
-/// each held keyset part whose commit is forgotten. Called on every `keys.0` state change, once a
-/// keyset part is noted or forgotten, after validity flips and at load.
+/// Drops from `keyset_parts` each held keyset part of `things` whose commit is forgotten. Called
+/// once a keyset part is noted, after validity flips and at load.
 pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
-    refresh_intro(tx, things)?;
     for t in things {
         let ids: Vec<CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
         for id in ids {

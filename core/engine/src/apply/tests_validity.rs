@@ -671,6 +671,8 @@ mod keys_tests {
             .unwrap()
             .unwrap();
         let pk = lp.peers[1].engine.package(&snap).unwrap().unwrap();
+        // the forged state, which no held body gives, goes with what was derived from it
+        lp.peers[1].engine.rebuild_index().unwrap();
         lp.deliver(0, &pk).unwrap();
         assert!(!lp.peers[0].engine.core.ix.commits.get(&snap).unwrap().valid()[0], "a writer's keys.0 snapshot is invalid");
         assert_eq!(lp.peers[0].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap(), before);

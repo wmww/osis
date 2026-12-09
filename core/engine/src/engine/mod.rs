@@ -1495,8 +1495,9 @@ pub(crate) type EpochIntro = JMap<(Tid, osis_base::Role, osis_crypto::Epoch), In
 
 /// An epoch's rotation commit as its record in the `keys.0` state names it
 /// (`apply::keys::refresh_intro`, spec/keys.md §1 Epochs and keysets): the commit and, where the
-/// record's creation is held, its `ts`. A function of the state alone; its author, the epoch's
-/// rotator, is read apart (`State::rotator`). Ordered earliest first, a known `ts` first.
+/// record carries its creation stamp (a snapshot's copy), its `ts`. A function of the state
+/// alone; its author, the epoch's rotator, is read apart (`State::rotator`), and its `ts` from
+/// its header where held. Ordered earliest first, a known `ts` first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Intro {
     pub ts: Option<Ts>,
