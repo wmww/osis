@@ -135,12 +135,41 @@ fn part_bounds(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<(
     // (a date reads the aspect's state and held writes, which every write to it moves)
     let live = live_keep(tx.core, c, ai, a);
     if super::history::of(tx.core, &a.tid, &a.ak).forever_bound(w) == Some(live) {
-        return Ok((kept_until(tx.core, h, c, a, None, w).max(live), 0));
+        return Ok(cover_bounds(tx.core, h, c, a, None, live));
     }
     let r = part_replaced_at(tx, h, c, ai)?;
-    let k = kept_until(tx.core, h, c, a, r, w);
-    let k = if r.is_none() { k.max(live_keep(tx.core, c, ai, a)) } else { k };
-    Ok((k, r.map_or(0, |t| t.wall_ms().0)))
+    Ok(cover_bounds(tx.core, h, c, a, r.map(|r| (r, w)), live))
+}
+
+/// What keeps a part of commit `c` (header `h`, aspect `a`) from a drop as covered but for the
+/// clock, and when it was replaced (wall ms, 0: not), for `at_clock`: dated (replaced at `r`, its
+/// oldest dead write at `w`), its own aspect's setting at its replacement (`kept_until`); else
+/// that and `live`, what keeps it while live. The one bound: node-sync's covered drops read it
+/// with the date judged from the held bodies and `live_keep` (`part_bounds`), the drop verdict
+/// with the date its drop kept (`Dropped::dated`) and what kept it while held (`cover_keep`),
+/// both through `cover_due`.
+pub(crate) fn cover_bounds(core: &crate::engine::State, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry, dated: Option<(Ts, Ts)>, live: u64) -> (u64, u64) {
+    match dated {
+        Some((r, w)) => (kept_until(core, h, c, a, Some(r), w), r.wall_ms().0),
+        None => (kept_until(core, h, c, a, None, h.ts).max(live), 0),
+    }
+}
+
+/// Whether a cover may drop part `ai` of `m` now by what keeps it, `keep` its keep bound on the
+/// clock (`at_clock` of `cover_bounds`): not waiting for its write epoch (`cover_waits`) and past
+/// its bound. The one rule of a drop as covered by time and waits: every path making one
+/// (node-sync's `Engine::covered_drops` and `Engine::drop_body`, `memory::drop_covered`,
+/// `replace`'s settle) and the drop verdict (`retention::drops`) ask it, so none makes a drop
+/// another undoes.
+pub(crate) fn cover_due(core: &crate::engine::State, m: &crate::engine::Meta, ai: usize, keep: u64) -> bool {
+    !super::cover_waits(core, m, ai) && keep < osis_commit::FOREVER && core.time.reached(keep)
+}
+
+/// `cover_bounds` on the clock (`at_clock`) of dropped part `ai` of `m` (commit `c`, aspect `a`)
+/// dated `dated` (its drop's record), what kept it while held its live bound
+/// (`live_until_of`): what the drop verdict reads through `cover_due`.
+pub(crate) fn cover_keep(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize, a: &osis_commit::AspectEntry, dated: Option<(Ts, Ts)>) -> u64 {
+    at_clock(core, cover_bounds(core, &m.header, c, a, dated, live_until_of(core, m, ai, a)))
 }
 
 /// Until when part `ai` of `c` (`a`), not dated as replaced, is kept while live (spec/history.md
@@ -174,7 +203,7 @@ pub(crate) fn live_until_of(core: &crate::engine::State, m: &crate::engine::Meta
 /// clock is kept until the clock reaches it (spec/history.md §4 Keep bounds: a body leaves history
 /// no earlier than replaced). Only a dated part has a replacement (`part_replaced_at`): where no
 /// setting keeps history for its aspect nothing is dated and it adds no bound.
-fn at_clock(core: &Core, (k, last): (u64, u64)) -> u64 {
+fn at_clock(core: &crate::engine::State, (k, last): (u64, u64)) -> u64 {
     // read with a wake at `last`: the bound moves when the clock passes it
     if last > k && !core.time.reached(last) { last } else { k }
 }

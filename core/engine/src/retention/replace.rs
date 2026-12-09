@@ -222,8 +222,8 @@ pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
             // again then; out of history any writer's cover drops it (as `Engine::drop_from`)
             let now = tx.now().0;
             let floor = super::bounds::part_keep(tx, &c, &tid, &ak)?;
-            if floor > now {
-                if floor < osis_commit::FOREVER {
+            if !tx.core.ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(tx.core, m, ai, floor)) {
+                if floor > now && floor < osis_commit::FOREVER {
                     tx.put_timer(floor, &c, ai, super::T_FLOOR)?;
                 }
                 continue;

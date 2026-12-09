@@ -57,9 +57,10 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
 /// from what is held now (notes/convergence-design.md point 5):
 /// - As covered, while a held valid snapshot on its chain of covers carries it (`cover_carries`), or two
 ///   valid held own replaces later than it do (`snapshot::own_covers`; spec/validity.md §2.6,
-///   spec/history.md §6), and while past what keeps it by its thing's setting timeline now
-///   (`past_keep`): a setting heard late that puts it back makes it missing, fetched back
-///   (spec/history.md §4 Fetched back).
+///   spec/history.md §6), and while a cover may drop it by what keeps it (`bounds::cover_due`,
+///   the bound read from the date its drop kept and the setting timeline now: a setting heard
+///   late that puts it back makes it missing, fetched back, spec/history.md §4 Fetched back) and
+///   its write epoch does not wait.
 /// - As invalid, while it is invalid, or a signal past its keep bound (spec/history.md §10).
 /// - Either, never while its write epoch waits: a waiting part keeps its body and is judged once
 ///   its wait ends (spec/history.md §4, spec/commits.md §4 Apply).
@@ -70,10 +71,9 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
 /// Each is a function of the held set, so nodes holding the same keep the same drops.
 fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return true };
-    let waits = || crate::apply::epoch_waits(st, &m.header, a).is_some();
     match d.why {
-        DropFor::Cover => !waits() && past_keep(st, c, m, ai, a, d) && (super::cover_carries(st, c, &a.tid, &a.ak) || snapshot::own_covers(st, c, &a.tid, &a.ak).len() >= 2),
-        DropFor::Invalid => !waits() && (!m.valid_at(ai) || past_signal_bound(st, &m.header, ai)),
+        DropFor::Cover => super::bounds::cover_due(st, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && (super::cover_carries(st, c, &a.tid, &a.ak) || snapshot::own_covers(st, c, &a.tid, &a.ak).len() >= 2),
+        DropFor::Invalid => !super::cover_waits(st, m, ai) && (!m.valid_at(ai) || past_signal_bound(st, &m.header, ai)),
         why => other_stands(st, c, m, ai, why),
     }
 }
@@ -100,21 +100,6 @@ fn other_stands(st: &State, c: &CommitId, m: &Meta, ai: usize, why: DropFor) -> 
 /// left) makes it missing again, fetched back.
 pub(crate) fn past_signal_bound(st: &State, h: &Header, ai: usize) -> bool {
     h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| signal_bound(st, h, a)).is_some_and(|t| st.time.reached(t))
-}
-
-/// Whether part `a` of `h` (commit `c`, dropped as covered as `d`) is past what keeps it, the
-/// time read through the clock: the keep bound its drop was judged by (`bounds::part_keep`),
-/// read from the drop's record and the setting timeline now. Dated (`Dropped::dated`), what keeps
-/// it as replaced then (`bounds::kept_until`); else what keeps it while live besides
-/// (`bounds::live_until_of`). Leaving history is final, so only a setting stamped before it left
-/// moves this (spec/history.md §3 In history, §4 Fetched back).
-fn past_keep(st: &State, c: &CommitId, m: &Meta, ai: usize, a: &osis_commit::AspectEntry, d: &Dropped) -> bool {
-    let h = &m.header;
-    let keep = match d.dated {
-        Some((r, w)) => super::bounds::kept_until(st, h, c, a, Some(r), w),
-        None => super::bounds::kept_until(st, h, c, a, None, h.ts).max(super::bounds::live_until_of(st, m, ai, a)),
-    };
-    keep < osis_commit::FOREVER && st.time.reached(keep)
 }
 
 /// Whether part `k`'s hold agrees with verdict `v`: dropped for it, or not dropped where `None`.

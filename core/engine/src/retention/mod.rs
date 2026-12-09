@@ -1564,7 +1564,7 @@ impl Engine {
             held += usize::from(!missing);
             let leftover_due = !m.own_gone(ai) || m.header.expires.is_some_and(|t| reached(self, t));
             let keep = keeps.get(ai).copied().unwrap_or(osis_commit::FOREVER);
-            if compact::compactable(&a.ak) && leftover_due && !cover_waits(&self.core, &m, ai) && keep < osis_commit::FOREVER && reached(self, keep) {
+            if compact::compactable(&a.ak) && leftover_due && bounds::cover_due(&self.core, &m, ai, keep) {
                 parts.push((a.tid, a.ak.clone(), missing));
             }
         }
@@ -1614,6 +1614,10 @@ impl Engine {
         let (c, tid, ak) = (*c, *tid, ak.clone());
         self.run(|tx| {
             let ai = aspect_index(tx.core, &c, &tid, &ak).ok_or(Error::UnknownCommit(c))?;
+            let keep = bounds::part_keep(tx, &c, &tid, &ak)?;
+            if !tx.core.ix.commits.get(&c).is_some_and(|m| bounds::cover_due(tx.core, m, ai, keep)) {
+                return Err(Error::Misuse("the body is kept: its drop would not stand"));
+            }
             drop_part_for(tx, &c, ai, DropFor::Cover)?;
             // a judgment the dropped body fed is kept with it (`Dropped`), but a keyset rebuild
             // marks its commits for judging again (as `drops::settle`)

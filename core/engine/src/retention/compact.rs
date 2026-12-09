@@ -662,10 +662,10 @@ impl Load {
             class(tx);
             candidates(tx, tid, ak, me)
         })?;
-        let now = e.now().0;
         let (mut held, mut largest, mut bodies) = (0usize, 0usize, 0usize);
         for Candidate { c, ai, cost, body } in cands {
-            if e.part_keeps(&c)?.get(ai).copied().unwrap_or(0) > now {
+            let keep = e.part_keeps(&c)?.get(ai).copied().unwrap_or(0);
+            if !e.core.ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(&e.core, m, ai, keep)) {
                 continue;
             }
             held = held.saturating_add(cost);

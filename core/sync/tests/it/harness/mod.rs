@@ -1547,7 +1547,8 @@ impl World {
                 let entry = self.store(n).entry(s, b).unwrap().is_some();
                 let body = self.engine(n).holds_body(s, b).unwrap();
                 let tomb = self.store(n).tombstone(s, b).unwrap();
-                out += &format!("\n    blob {b:?}: entry {entry}, holds body {body}, tombstone {tomb:?}");
+                let shown = self.node(n).node.streams().known().shown_at(s, b);
+                out += &format!("\n    blob {b:?}: entry {entry}, holds body {body}, tombstone {tomb:?}, shown by {shown:?}");
             }
         }
         out
