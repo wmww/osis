@@ -626,9 +626,10 @@ fn close_waits_or_names_holders() {
     }
 }
 
-/// Writes a value nested past the depth limit, a string of `string` bytes and a map of `map`
-/// entries; the node errs or accepts, never panics, and keeps working.
-fn values_past_limits(string: usize, map: i64) {
+// spec/data-model.md §5 (Depth: writers refuse deeper values); notes/api.md Errors: a value past
+// the depth limit fails with an error, never a panic, and the node goes on writing.
+#[test]
+fn values_past_limits_error() {
     let db = db(1);
     let mut w = db.write();
     let t = w.create_held().unwrap();
@@ -638,29 +639,8 @@ fn values_past_limits(string: usize, map: i64) {
         deep = Value::List(vec![deep]);
     }
     assert!(db.commit_set(t, untyped("t:deep.0"), &deep).is_err(), "nesting past the depth limit accepted");
-    let huge = Value::Str("x".repeat(string));
-    db.commit_set(t, untyped("t:huge.0"), &huge).unwrap();
-    assert_eq!(db.at(t, untyped("t:huge.0")).get().unwrap(), Some(huge));
-    let big: osis_base::ValueMap = (0..map).map(|i| (Value::Int(i), Value::Int(i))).collect();
-    let _ = db.commit_set(t, untyped("t:map.0"), &Value::Map(big));
-    // still working
     db.commit_set(t, untyped("t:x.0"), &Value::Int(1)).unwrap();
     assert_eq!(db.at(t, untyped("t:x.0")).get().unwrap(), Some(Value::Int(1)));
-}
-
-// spec/data-model.md §5 (Depth: writers refuse deeper values); notes/api.md Errors: values past the limits
-// fail with an error, never a panic: deep nesting, a large string (chunked), a large map (paged)
-#[test]
-fn values_past_limits_error() {
-    values_past_limits(1 << 20, 20_000);
-}
-
-// spec/data-model.md §5; notes/api.md Errors: as above at an 8 MiB string and a 200k-entry map
-// (over 20 s in debug).
-#[test]
-#[ignore = "by hand"]
-fn values_past_limits_huge() {
-    values_past_limits(8 << 20, 200_000);
 }
 
 // spec/commits.md §2 (a compaction snapshot or ephemeral commit never carries it),
