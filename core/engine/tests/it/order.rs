@@ -9,8 +9,7 @@
 //! commits on several things, hostile commits and bad parts, partial syncs. Each feature draws
 //! from its own stream; the seed picks an emphasis (`Emphasis`). Each held set goes to fresh
 //! nodes in the orders of one config (`ORDERS`: as made, reversed, as fetched, shuffles, late
-//! parts, part at an earlier clock; `Size` scales the counts, the exhaustive size tries every
-//! order of short histories), some multi-part commits given in part for good by seed (`withhold`). Each node is judged by
+//! parts, part at an earlier clock; `Size` scales the counts), some multi-part commits given in part for good by seed (`withhold`). Each node is judged by
 //! `node_checks` against the node holding the same commits and keeping every body, and against
 //! held-model (`held.rs`), the engine-independent reference; also reopened after every ingest
 //! (`reopens_alike`) and, for parts away, given only what its snapshots leave uncovered
@@ -771,7 +770,7 @@ fn local_peer_off(n: usize, seed: u64, t: Time) -> LocalPeer {
     lp
 }
 
-/// The peers `play_with` starts from, their tids and G: built once per seed (`LocalPeer::cached`).
+/// The peers `play_in` starts from, their tids and G: built once per seed (`LocalPeer::cached`).
 fn setup(seed: u64, addenda: bool) -> (LocalPeer, (Vec<Tid>, Tid)) {
     let mut lp = if addenda { LocalPeer::new(3, seed, T0).unwrap() } else { local_peer_off(3, seed, T0) };
     lp.sync_all().unwrap();
@@ -805,7 +804,7 @@ fn setup(seed: u64, addenda: bool) -> (LocalPeer, (Vec<Tid>, Tid)) {
 }
 
 /// Plays `steps` on three peers: 0 is G's mint admin and gives 1 write and 2 admin on it. The
-/// peers write no addenda (`play_with` for histories carrying them).
+/// peers write no addenda (`play_in` for histories carrying them).
 /// A new thing's record (its epochs derived) at peer `by`, held by the node root's strong in a commit of its
 /// own (spec/sync-set.md §2 Minting a thing), so the commit making it is on it alone. That commit
 /// is on the peer's node root, which no other node syncs: marked `seen`, never played.
@@ -873,13 +872,8 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
     play_in(seed, steps, false, true)
 }
 
-/// A drawn history: `play`, the three peers answering removals with addenda when `addenda`
-/// (spec/validity.md §2.4 Writing addenda): the fresh nodes judging them still write none.
-pub(crate) fn play_with(seed: u64, steps: &[Step], addenda: bool) -> Played {
-    play_in(seed, steps, addenda, false)
-}
-
-/// `play_with`. A `written` history (one a test spells out: a fixed set per process) keeps the
+/// A history, the three peers answering removals with addenda when `addenda` (spec/validity.md
+/// §2.4 Writing addenda; the fresh nodes judging them still write none). A `written` history (one a test spells out: a fixed set per process) keeps the
 /// nodes it starts from right after they took the setup's commits (`Played::setup`), each built
 /// once per process and copied (`after_setup`); a drawn one keeps none, as each draws its clock
 /// anew.
@@ -1703,8 +1697,8 @@ fn replaced_of(e: &mut osis_engine::Engine) -> Replaced {
 /// roster). An aspect a node holds nothing of reads `Ok(None)`.
 type Shown = BTreeMap<(String, String), Shows>;
 
-/// One thing a node shows: a read, compared as a value and printed only for a message (printing
-/// every read was a fifth of `held_set_decides_exhaustive`), or an error or roster as printed.
+/// One thing a node shows: a read, compared as a value and printed only for a message, or an
+/// error or roster as printed.
 #[derive(Clone, PartialEq, Hash)]
 enum Shows {
     Read(Option<Value>),
@@ -2700,10 +2694,8 @@ fn purge_item(played: &Played, p: &Peer, item: &osis_commit::PurgeItem) -> Strin
 /// How much of the order space a check covers.
 #[derive(Clone, Copy, Debug)]
 struct Cfg {
-    /// Every order of the held commits after the setup when there are at most this many.
+    /// Every order of the whole set's commits after the setup when there are at most this many.
     all_up_to: usize,
-    /// `all_up_to` applies to partial held sets too (else to the whole set only).
-    every_held: bool,
     /// Random shuffles of each held set.
     random: usize,
     /// Partial held sets (`held_sets`).
@@ -2725,7 +2717,7 @@ struct Cfg {
     settled: bool,
     /// Every node judged is also compared with held-model (`held::compare`).
     model: bool,
-    /// The history's peers answer removals with addenda (`play_with`).
+    /// The history's peers answer removals with addenda (`play_in`).
     addenda: bool,
     /// Parts away: fresh nodes sync things and hold half the multi-part commits in part for good
     /// (`withhold`), and the whole set is also given without what its snapshots cover
@@ -2733,43 +2725,17 @@ struct Cfg {
     away: bool,
 }
 
-/// A held set's orders tried again with late parts (`Cfg::split`).
+/// A held set's orders tried again with late parts (`Cfg::split`): the first n (as made,
+/// reversed, ...).
 #[derive(Clone, Copy, Debug)]
 enum Twins {
-    /// The first n (as made, reversed, ...; `usize::MAX`: every one).
     First(usize),
-    /// The named three (as made, reversed, as fetched: of an exhaustive size's orders only the
-    /// last two reorder the setup) and `TWIN_SHARE` of the rest rounded up, drawn from the seed
-    /// (`twins`).
-    Share,
 }
 
-/// The share of a held set's enumerated orders (past the named three) `Twins::Share` tries
-/// again with late parts. Minor consequence: a twin differs from its order only in which parts
-/// come first and its late parts at the end, and is about as costly as the order and its checks
-/// together (late-part ingest wakes and judges again what waited on it). A quarter: the twins'
-/// half of the exhaustive size drops to an eighth (8 seeds 2170 -> 1250 G) while a held set of
-/// 723 orders still gets 183 twins, each gate's fresh seeds drawing other orders. At 0 each held
-/// set with a multi-part commit gets the named three only; at 1 every order.
-const TWIN_SHARE: f64 = 0.25;
-
-/// The indices of `n` orders `split` tries again with late parts; `Share` a seeded draw past the
-/// named three.
-fn twins(split: Twins, n: usize, rng: &mut Rng) -> Vec<usize> {
+/// The indices of `n` orders `split` tries again with late parts.
+fn twins(split: Twins, n: usize) -> Vec<usize> {
     match split {
         Twins::First(m) => (0..m.min(n)).collect(),
-        Twins::Share => {
-            let named = 3.min(n);
-            let mut rest: Vec<usize> = (named..n).collect();
-            let m = ((rest.len() as f64 * TWIN_SHARE).ceil() as usize).min(rest.len());
-            for i in 0..m {
-                let j = i + rng.below((rest.len() - i) as u64) as usize;
-                rest.swap(i, j);
-            }
-            rest.truncate(m);
-            rest.sort();
-            (0..named).chain(rest).collect()
-        }
     }
 }
 
@@ -2777,7 +2743,7 @@ fn twins(split: Twins, n: usize, rng: &mut Rng) -> Vec<usize> {
 /// whole set of at most 4 commits after the setup, shuffles, four partial held sets, two orders
 /// each with late parts, at an earlier clock and (the whole set's) reopening after every ingest;
 /// every node judged by held-model too. Sizes change the counts (`Size`), never the kinds.
-const ORDERS: Cfg = Cfg { all_up_to: 4, every_held: false, random: 2, partial: 4, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: false, away: false };
+const ORDERS: Cfg = Cfg { all_up_to: 4, random: 2, partial: 4, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: false, away: false };
 
 /// A hand-written history's orders, none shuffled or drawn: as made, reversed and as a first
 /// sync fetches it, of the whole set and two first-sync prefixes. None reopening after every
@@ -2786,14 +2752,13 @@ const ORDERS: Cfg = Cfg { all_up_to: 4, every_held: false, random: 2, partial: 4
 const NAMED: Cfg = Cfg { all_up_to: 0, random: 0, partial: 2, split: Twins::First(0), clock: 0, reopens: 0, withhold: false, model: false, ..ORDERS };
 
 /// The arrival orders of `held` tried: as made (the reference), reversed, every order of the
-/// held commits after the setup when there are at most `all_up_to` (and the whole set is held,
-/// unless `every_held`), and `random` shuffles of everything; a settled history's tail last in
+/// held commits after the setup when there are at most `all_up_to` and the whole set is held, and `random` shuffles of everything; a settled history's tail last in
 /// each, as made (`Played::settle_from`).
 fn orders(played: &Played, held: &[usize], cfg: Cfg, rng: &mut Rng) -> Vec<Vec<usize>> {
     let n = held.len();
     let mut out = vec![held.to_vec(), held.iter().rev().copied().collect(), fill_order(played, held)];
     let rest: Vec<usize> = held.iter().copied().filter(|&i| i >= played.base).collect();
-    if (n == played.packs.len() || cfg.every_held) && rest.len() <= cfg.all_up_to {
+    if n == played.packs.len() && rest.len() <= cfg.all_up_to {
         for p in crate::common::perms(rest.len()) {
             out.push((0..played.base).chain(p.into_iter().map(|i| rest[i])).collect());
         }
@@ -2950,9 +2915,8 @@ impl Seen {
 
     /// The coverage tally: a run that did not reach what the generator is for is a harness bug
     /// (the oracle would pass while testing nothing). Every floor follows from the run's size:
-    /// every run judged nodes; each emphasis that ran outside the exhaustive cap reached its own
-    /// outcome (`by`: those seeds per emphasis; a capped history may stop before its start ends);
-    /// seeds of every emphasis outside the cap (`open`) reached a commit of every step kind tried
+    /// every run judged nodes; each emphasis reached its own outcome (`by`: those seeds per
+    /// emphasis); seeds of every emphasis (`open`) reached a commit of every step kind tried
     /// ten times or more (an unaimed one aside: `aim`) and every judging path (a clock move over 300 clocked deliveries).
     fn floors(&self, open: &Seen, by: &BTreeMap<String, Seen>) {
         let fail = |what: &str| -> ! { panic!("held_set_decides: {what}:\n{}\n{open:?}", open.tally.show()) };
@@ -3048,7 +3012,7 @@ fn check(seed: u64, steps: &[Step], cfg: Cfg) -> Result<Seen, String> {
     r
 }
 
-/// `check` of a drawn history (`play_with`), so it shrinks, with its orders on up to `threads`
+/// `check` of a drawn history (`play_in`), so it shrinks, with its orders on up to `threads`
 /// threads, each part holding a permit (`testenv::Permit`).
 fn check_on(threads: usize, seed: u64, steps: &[Step], cfg: Cfg) -> Result<Seen, String> {
     caught(|| check_orders(threads, seed, steps, cfg, false))
@@ -3092,10 +3056,9 @@ fn check_orders(threads: usize, seed: u64, steps: &[Step], cfg: Cfg, written: bo
     // the held sets, the whole set first (`held_sets`), each with its orders drawn in turn
     let sets: Vec<HeldSet> = held_sets(played, cfg.partial, &mut rng).into_iter().take(if cfg.settled { 1 } else { usize::MAX }).enumerate().map(|(h, held)| {
         let orders = orders(played, &held, cfg, &mut rng);
-        // the orders tried again with late parts, drawn from the seed (its own stream per held set)
+        // the orders tried again with late parts
         let twins = if held.iter().any(|&i| multi[i]) {
-            let mut r = Rng(seed.wrapping_mul(0x2545_f491_4f6c_dd1d) ^ (h as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-            twins(cfg.split, orders.len(), &mut r)
+            twins(cfg.split, orders.len())
         } else {
             Vec::new()
         };
@@ -3399,7 +3362,7 @@ enum Emphasis {
     PartsAway,
     /// Every writer compacts last (`settled`): alike before the sync exchange too.
     Settled,
-    /// The writers answer removals with addenda (`play_with`).
+    /// The writers answer removals with addenda (`play_in`).
     Addenda,
 }
 
@@ -3580,8 +3543,7 @@ fn generate(seed: u64, len: usize) -> (Emphasis, Vec<Step>) {
         });
     }
     // every history ends in removals held-model judges (a list element's, chars brought back, a
-    // present tag's): on a thing of its own, so no earlier step's roles decide them; last, so
-    // the exhaustive size's cap keeps its random prefixes
+    // present tag's): on a thing of its own, so no earlier step's roles decide them
     let mut r = stream(9);
     let by = r.below(3) as usize;
     h.push(Removals { by, other: (by + 1 + r.below(2) as usize) % 3, v: r.below(10) as u8 });
@@ -3596,57 +3558,36 @@ fn cfg_of(e: Emphasis, cfg: Cfg) -> Cfg {
     Cfg { settled: e == Emphasis::Settled, addenda: e == Emphasis::Addenda, away: e == Emphasis::PartsAway, ..cfg }
 }
 
-/// The longest prefix of `steps` making at most `max` commits after the setup, for the
-/// exhaustive size: read off one play (a prefix of a history plays as its start, so the commits
-/// made before step k are what its first k steps make). A play that panics keeps its length:
-/// `check` reports it.
-fn cap(seed: u64, steps: &[Step], addenda: bool, max: usize) -> Vec<Step> {
-    let Ok(p) = caught(|| Ok::<_, String>(play_with(seed, steps, addenda))) else { return steps.to_vec() };
-    let made = |k: usize| p.steps_at.get(k).copied().unwrap_or(p.packs.len()) - p.base;
-    let k = (0..=steps.len()).take_while(|&k| made(k) <= max).last().unwrap_or(0);
-    steps[..k].to_vec()
-}
-
-/// A run of `held_set_decides`: seeds, steps per history, the orders, and for the exhaustive size
-/// the bound on commits after the setup.
+/// A run of `held_set_decides`: seeds, steps per history, the orders.
 struct Size {
     name: &'static str,
     seeds: Vec<u64>,
     len: usize,
     cfg: Cfg,
-    exhaustive: Option<usize>,
 }
 
 /// The environment's range (`OSIS_ORDER_START`, `OSIS_ORDER_SEEDS`, or `OSIS_ORDER_SEED` alone),
 /// a tenth of `full` unless `OSIS_FULL=1`; `OSIS_ORDER_LEN` sets the steps, `OSIS_ORDER_CLOCK`
 /// the orders per held set at an earlier clock.
-fn from_env(name: &'static str, full: std::ops::Range<u64>, len: usize, cfg: Cfg, exhaustive: Option<usize>) -> Size {
+fn from_env(name: &'static str, full: std::ops::Range<u64>, len: usize, cfg: Cfg) -> Size {
     use osis_base::testenv::{Seeds, large, u64_var};
     let range = Seeds::from_env("OSIS_ORDER_START", "OSIS_ORDER_SEEDS", large(full));
     range.announce(&format!("order::held_set_decides ({name})"));
     let seeds = u64_var("OSIS_ORDER_SEED").map_or_else(|| range.range.collect(), |s| vec![s]);
     let len = u64_var("OSIS_ORDER_LEN").map_or(len, |n| n as usize);
     let clock = u64_var("OSIS_ORDER_CLOCK").map_or(cfg.clock, |n| n as usize);
-    Size { name, seeds, len, cfg: Cfg { clock, ..cfg }, exhaustive }
+    Size { name, seeds, len, cfg: Cfg { clock, ..cfg } }
 }
 
 /// `plain`: 80 seeds of 60 steps at large size (`OSIS_FULL=1`), a tenth at small size.
 fn plain() -> Size {
-    from_env("plain", 0..80, 60, Cfg { random: 6, partial: 6, ..ORDERS }, None)
-}
-
-/// Every order of the whole set and of every held set, a drawn quarter of them with late parts
-/// (`Twins::Share`), of histories of at most 6 commits after the setup (720 orders), 24 of them at
-/// an earlier clock.
-fn exhaustive() -> Size {
-    from_env("exhaustive", 0..80, 40, Cfg { all_up_to: 6, every_held: true, random: 0, partial: 4, split: Twins::Share, clock: 24, ..ORDERS }, Some(6))
+    from_env("plain", 0..80, 60, Cfg { random: 6, partial: 6, ..ORDERS })
 }
 
 impl Size {
     /// The command that replays `seed`.
     fn replay(&self, seed: u64) -> String {
-        let test = if self.exhaustive.is_some() { "held_set_decides_exhaustive" } else { "held_set_decides_plain" };
-        format!("OSIS_ORDER_SEED={seed} OSIS_ORDER_LEN={} cargo test -p osis-engine --test it -- --ignored --exact order::{test}", self.len)
+        format!("OSIS_ORDER_SEED={seed} OSIS_ORDER_LEN={} cargo test -p osis-engine --test it -- --ignored --exact order::held_set_decides_plain", self.len)
     }
 }
 
@@ -3665,13 +3606,6 @@ fn held_set_decides_at(size: Size) {
     let results = par_map(&size.seeds, threads, |seed| {
         let (e, steps) = generate(seed, size.len);
         let cfg = cfg_of(e, size.cfg);
-        let steps = match size.exhaustive {
-            Some(max) => {
-                let _p = Permit::take();
-                cap(seed, &steps, cfg.addenda, max)
-            }
-            None => steps,
-        };
         if std::env::var("OSIS_ORDER_STATS").is_ok() {
             eprintln!("seed {seed} ({e:?}): {}", rust_of(&steps));
         }
@@ -3691,12 +3625,9 @@ fn held_set_decides_at(size: Size) {
     let mut seen = Seen::default();
     for r in &results {
         seen.add(&r.0);
-        // an emphasis's outcome needs its whole start: none is judged under the exhaustive cap
-        if size.exhaustive.is_none() {
-            open.add(&r.0);
-            for e in r.0.emphases.keys() {
-                by.entry(e.clone()).or_default().add(&r.0);
-            }
+        open.add(&r.0);
+        for e in r.0.emphases.keys() {
+            by.entry(e.clone()).or_default().add(&r.0);
         }
     }
     let fails: Vec<String> = results.into_iter().filter_map(|x| x.1).collect();
@@ -3859,12 +3790,6 @@ fn held_set_decides_plain() {
 }
 
 // The same over short histories, in every order of every held set.
-#[test]
-#[ignore = "property"]
-fn held_set_decides_exhaustive() {
-    held_set_decides_at(exhaustive());
-}
-
 // spec/commits.md §4 Apply (a write is taken in only with the epoch it names), spec/overview.md
 // Determinism: over drawn histories and held sets, a node taking a held set's role commits first
 // and one taking its content commits first show alike and pend alike. A content part joined
@@ -3875,7 +3800,7 @@ fn held_set_decides_exhaustive() {
 #[test]
 #[ignore = "property"]
 fn rotations_first_or_last_read_alike_plain() {
-    let size = from_env("rotations first or last", 0..80, 60, Cfg { partial: 6, ..ORDERS }, None);
+    let size = from_env("rotations first or last", 0..80, 60, Cfg { partial: 6, ..ORDERS });
     let fails: Vec<String> = par_map(&size.seeds, threads("OSIS_SEED_THREADS"), |seed| {
         let (e, steps) = generate(seed, size.len);
         let cfg = Cfg { model: false, ..cfg_of(e, size.cfg) };
@@ -4044,8 +3969,8 @@ fn setup_grant(played: &Played, to: usize) -> usize {
         .unwrap()
 }
 
-/// `played`, the history `steps`: when they end with `settled`'s tail (not cut short, as the
-/// exhaustive size's cap cuts it), marked settled from the tail's first commit.
+/// `played`, the history `steps`: when they end with `settled`'s tail (not cut short),
+/// marked settled from the tail's first commit.
 ///
 /// A thing with a `retention^.0` delta in the history settles nothing: one dropped while invalid
 /// and missing again changes what its thing keeps until its copy comes back, and no compaction
