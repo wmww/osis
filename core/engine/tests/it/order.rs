@@ -3853,7 +3853,7 @@ fn tree_ends_are_fresh_deliveries_plain() {
 // every body and against held-model.
 // At small size (a tenth of large; `OSIS_FULL=1` large).
 #[test]
-#[ignore = "issues/covered-drop-would-not-stand.md"]
+#[ignore = "property"]
 fn held_set_decides_plain() {
     held_set_decides_at(plain());
 }
