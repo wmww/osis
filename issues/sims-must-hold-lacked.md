@@ -1,0 +1,10 @@
+# Sims: a caught-up reader lacks a must-hold body at quiet
+> Summary: osis-sync sims at seed 416383100809 (five scenarios: refusing role entries, store failures, lost messages, a reader through a node keeping it unread, crashes and restarts) end with reader 0 caught up with holder 1 on a thing unit yet lacking a body it must hold. Fails on b45258111 too (before 9ad233825f); cause not looked for.
+> Priority: normal
+> Tags: sync, tests
+
+Replay: `OSIS_SYNC_START=416383100809 OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it sims::store_failures_plain -- --ignored`.
+
+core/sync/tests/it/harness/mod.rs:1489: `must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, commit): [(1, 0, Unit { tid: Tid(KmUlofxNCQSZ-sFn0xhE), kind: Thing }, BodyId { commit: CommitId(9f0fa992773c8681..), on: None })]`, identical in all five scenarios (one generated world under different faults).
+
+Found by the gate of date-due-cost (`--base 9ad233825f^`), each seed replayed failing on the base. Cause unknown: whether the reader is wrongly counted caught up or the body is wrongly kept from it is not checked.

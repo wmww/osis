@@ -12,3 +12,8 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=525814030063,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+: Some\(.*\), the model does not
 osis-engine/rotation::tests_property::rotation_holds_large rate:OSIS_ROTATION_START=576175182689,OSIS_ROTATION_SEEDS=1 issues/rotation-holds-departed-rotator-epoch.md made by a rotator that saw it depart
 osis-engine/rotation::tests_members::a_destruction_that_falls_gives_access_through_it_back - issues/class-row-and-walk-differ.md its class by its mint admin .*s row, and walked
+osis-sync/sims::a_peer_refusing_role_entries_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC_SEEDS=1 issues/sims-must-hold-lacked.md must-hold bodies a caught-up reader lacks at quiet
+osis-sync/sims::store_failures_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC_SEEDS=1 issues/sims-must-hold-lacked.md must-hold bodies a caught-up reader lacks at quiet
+osis-sync/sims::lost_and_repeated_messages_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC_SEEDS=1 issues/sims-must-hold-lacked.md must-hold bodies a caught-up reader lacks at quiet
+osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC_SEEDS=1 issues/sims-must-hold-lacked.md must-hold bodies a caught-up reader lacks at quiet
+osis-sync/sims::crashes_and_restarts_in_place_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC_SEEDS=1 issues/sims-must-hold-lacked.md must-hold bodies a caught-up reader lacks at quiet
