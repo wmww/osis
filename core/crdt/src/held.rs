@@ -44,7 +44,7 @@ use crate::fragment::{Elem, Fragment, Removal};
 use crate::stamp::{Dot, DotRange, Session, Source, SourceKind, Stamp};
 use crate::winners::{Kind, Place, Winners, Won, supersedes};
 use osis_base::{CommitId, Ts, Value};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::ops::Bound;
 
 /// Sequence elements per bucket row. At 1 a run record costs a row per element; unbounded, an
@@ -377,6 +377,39 @@ impl Ord for Step {
         u128::from_be_bytes(self.h).cmp(&u128::from_be_bytes(o.h))
     }
 }
+
+impl std::hash::Hash for Step {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        state.write_u128(u128::from_le_bytes(self.h));
+    }
+}
+
+/// Hashes positions for `Held::tops`: each step is already a hash (`Step::h`), so a step folds
+/// in with a multiply, not a keyed hash of its bytes.
+#[derive(Default)]
+struct StepHasher(u64);
+
+impl std::hash::Hasher for StepHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, b: &[u8]) {
+        for x in b {
+            self.write_u64(u64::from(*x));
+        }
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+    fn write_usize(&mut self, x: usize) {
+        self.write_u64(x as u64);
+    }
+    fn write_u128(&mut self, x: u128) {
+        self.write_u64(x as u64);
+    }
+}
+
+type Positions<V> = HashMap<Pos, V, std::hash::BuildHasherDefault<StepHasher>>;
 
 impl Step {
     fn new(of: StepOf) -> Step {
@@ -906,7 +939,7 @@ pub struct Held<R: Rows> {
     /// Whether a held write read again since `take_revived` (§4.8 Revival).
     revived: bool,
     /// The tops of the positions the change under way read, until `flush`.
-    tops: BTreeMap<Pos, At>,
+    tops: Positions<At>,
     /// The `W` rows the change under way wrote, by key (`None`: gone), until `flush`.
     cells: BTreeMap<Vec<u8>, Option<Cell>>,
 }
@@ -968,7 +1001,7 @@ fn can_supersede(s: Kind, w: Kind, same: bool) -> bool {
 
 impl<R: Rows> Held<R> {
     pub fn new(rows: R) -> Held<R> {
-        Held { rows, dated: BTreeMap::new(), moved: BTreeSet::new(), revived: false, tops: BTreeMap::new(), cells: BTreeMap::new() }
+        Held { rows, dated: BTreeMap::new(), moved: BTreeSet::new(), revived: false, tops: Positions::default(), cells: BTreeMap::new() }
     }
 
     /// Whether a write still held read again since the last call: a write with an end left the

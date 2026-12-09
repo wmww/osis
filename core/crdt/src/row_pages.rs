@@ -105,7 +105,8 @@ fn span(prefix: &[u8], id: &[u8]) -> Vec<u8> {
 /// bytes from a two-byte distance back. Greedy, the last place each four bytes were seen.
 fn pack(b: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(b.len() / 2);
-    let mut last = vec![usize::MAX; 1 << 12];
+    // per hash of four bytes, 1 + where they were last seen (0: not yet)
+    let mut last = [0u32; 1 << 12];
     let run = |out: &mut Vec<u8>, from: usize, to: usize| {
         for chunk in b.get(from..to).unwrap_or_default().chunks(128) {
             out.push(chunk.len() as u8 - 1);
@@ -115,15 +116,17 @@ fn pack(b: &[u8]) -> Vec<u8> {
     let (mut i, mut plain) = (0, 0);
     while let Some(four) = b.get(i..i + 4) {
         let h = (u32::from_le_bytes(four.try_into().unwrap_or([0; 4])).wrapping_mul(2654435761) >> 20) as usize;
-        let seen = last.get(h).copied().unwrap_or(usize::MAX);
+        let seen = last.get(h).map_or(0, |x| *x as usize);
         if let Some(x) = last.get_mut(h) {
-            *x = i;
+            *x = (i + 1) as u32;
         }
-        if seen != usize::MAX && i - seen <= u16::MAX as usize && b.get(seen..seen + 4) == Some(four) {
-            let len = (4..131).find(|n| b.get(i + n).is_none() || b.get(seen + n) != b.get(i + n)).unwrap_or(131);
+        let back = i + 1 - seen;
+        if seen != 0 && back <= u16::MAX as usize && b.get(seen - 1..seen + 3) == Some(four) {
+            let max = (b.len() - i).min(131);
+            let len = 4 + same(b.get(seen + 3..seen - 1 + max).unwrap_or_default(), b.get(i + 4..i + max).unwrap_or_default());
             run(&mut out, plain, i);
             out.push(128 + (len - 4) as u8);
-            out.extend_from_slice(&((i - seen) as u16).to_be_bytes());
+            out.extend_from_slice(&(back as u16).to_be_bytes());
             i += len;
             plain = i;
         } else {
@@ -134,10 +137,27 @@ fn pack(b: &[u8]) -> Vec<u8> {
     out
 }
 
+/// How many leading bytes `a` and `b` share, eight at a time.
+fn same(a: &[u8], b: &[u8]) -> usize {
+    let n = a.len().min(b.len());
+    let mut k = 0;
+    while let (Some(x), Some(y)) = (a.get(k..k + 8), b.get(k..k + 8)) {
+        let d = u64::from_le_bytes(x.try_into().unwrap_or([0; 8])) ^ u64::from_le_bytes(y.try_into().unwrap_or([0; 8]));
+        if d != 0 {
+            return k + (d.trailing_zeros() / 8) as usize;
+        }
+        k += 8;
+    }
+    while k < n && a.get(k) == b.get(k) {
+        k += 1;
+    }
+    k
+}
+
 /// `pack` undone.
 fn unpack(mut b: &[u8]) -> Result<Vec<u8>, Corrupt> {
     let bad = Corrupt("row page");
-    let mut out = Vec::with_capacity(b.len() * 2);
+    let mut out = Vec::with_capacity(b.len() * 6);
     while let Some((tag, rest)) = b.split_first() {
         if *tag < 128 {
             let (run, rest) = rest.split_at_checked(*tag as usize + 1).ok_or(bad)?;
@@ -147,10 +167,15 @@ fn unpack(mut b: &[u8]) -> Result<Vec<u8>, Corrupt> {
             let (back, rest) = rest.split_at_checked(2).ok_or(bad)?;
             let back = u16::from_be_bytes(back.try_into().map_err(|_| bad)?) as usize;
             let from = out.len().checked_sub(back).filter(|_| back > 0).ok_or(bad)?;
-            // byte by byte: a copy may run into what it writes
-            for k in 0..(*tag as usize - 128 + 4) {
-                let x = *out.get(from + k).ok_or(bad)?;
-                out.push(x);
+            let len = *tag as usize - 128 + 4;
+            if back >= len {
+                out.extend_from_within(from..from + len);
+            } else {
+                // byte by byte: the copy runs into what it writes
+                for k in 0..len {
+                    let x = *out.get(from + k).ok_or(bad)?;
+                    out.push(x);
+                }
             }
             b = rest;
         }
@@ -162,7 +187,7 @@ fn encode(p: &Page) -> Vec<u8> {
     let mut out = Vec::with_capacity(size(p) + 8 * p.len());
     let mut last: &[u8] = &[];
     for (k, v) in p {
-        let shared = k.iter().zip(last).take_while(|(a, b)| a == b).count().min(u16::MAX as usize);
+        let shared = same(k, last).min(u16::MAX as usize);
         out.extend_from_slice(&(shared as u16).to_be_bytes());
         out.extend_from_slice(&((k.len() - shared) as u16).to_be_bytes());
         out.extend_from_slice(k.get(shared..).unwrap_or_default());
