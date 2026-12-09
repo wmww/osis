@@ -574,7 +574,14 @@ fn newcomer(s: &mut Shape, from: usize, t: Tid, seed: u64, order: Option<&mut su
     s.lp.sync(x, from).unwrap();
     let xt = s.lp.peers[x].engine.tid();
     s.lp.peers[from].engine.grant(&t, &xt, &grant(Role::Read)).unwrap();
-    let mut pks = s.lp.packages_to(from, x).unwrap();
+    // what a sync from `from` gives `x` (`packages_to`), and besides its packages, `from`'s keys
+    // and the record blobs it sends under what `x` comes to sync (a removed signer's among them)
+    let mut c = s.lp.copy().unwrap();
+    c.sync(from, x).unwrap();
+    let synced = c.synced(x).unwrap();
+    s.lp.show_keys(from, x).unwrap();
+    s.lp.send_records(from, x, &synced).unwrap();
+    let mut pks = s.lp.packages_under(from, &synced).unwrap();
     if let Some(rng) = order {
         for k in (1..pks.len()).rev() {
             pks.swap(k, rng.next(k as u64 + 1) as usize);
