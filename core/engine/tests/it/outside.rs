@@ -347,6 +347,35 @@ fn a_part_waiting_aside_is_purged_where_it_waits() {
     assert!(!crate::common::recoverable(&mut lp.peers[1], b"SECRET-W8a3"));
 }
 
+// spec/commits.md §4 (Examined again: the thing a part waits on entering the node closure),
+// spec/history.md §8 Waiting parts: commit `c` pends whole on W (`waiting_on_w`) when peer 0's
+// request purging both its parts comes. A part both purged and waiting still waits: once W
+// enters, with nothing sent again, `c` is examined and applies, its parts gone, as a node
+// reopened then reads it.
+#[test]
+fn a_purged_part_waiting_outside_joins_once_its_thing_enters() {
+    let (reg, list) = (crate::common::ak("t:reg.0"), crate::common::ak("t:list.0"));
+    let (mut lp, x, w, c, _) = waiting_on_w(false, false);
+    let mut m = Mutation::new();
+    m.set(x, &reg, &Value::Str("x".into())).unwrap();
+    m.purge_commit(c, w, reg.clone());
+    m.purge_commit(c, w, list.clone());
+    let p = lp.peers[0].engine.commit(m).unwrap().unwrap();
+    let pk = lp.peers[0].engine.package(&p).unwrap().unwrap();
+    assert_eq!(lp.deliver(1, &pk).unwrap(), osis_engine::Ingested::Applied(p));
+    let d1 = lp.peers[1].engine.node_root().unwrap();
+    let mut m = Mutation::new();
+    strong_m(&mut m, d1, w);
+    lp.peers[1].engine.commit(m).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    assert!(e1.closure_holds(&w));
+    assert!(e1.pending().is_empty() && e1.commit_ids().contains(&c), "c examined once W entered: {:?}", e1.pending());
+    let live = (e1.get(&w, &reg).unwrap(), e1.get(&w, &list).unwrap());
+    assert_eq!(live, (None, None), "both gone");
+    e1.reload().unwrap();
+    assert_eq!((e1.get(&w, &reg).unwrap(), e1.get(&w, &list).unwrap()), live, "as reopened");
+}
+
 // spec/commits.md §4 (Examined again: the thing a part waits on entering the node closure), spec/history.md §9 (A
 // waiting part past its expiry: goes at T, counts as never received: its writes have no
 // effect anywhere, spec/crdt.md §4.7): commit `c`'s parts on W wait (`waiting_on_w`), aside or with
