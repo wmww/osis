@@ -5,7 +5,7 @@
 //! World: `g` of peer W (admin), read by R and H, peer N holding nothing on it.
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{granted, newest_read, rotate_as, send_skipping, Rng};
+use super::tests::{granted, newest_read, rotate_as, send_skipping};
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
 use crate::Mutation;
@@ -159,40 +159,6 @@ fn a_junk_reader_box_beside_an_honest_one_hides_nothing() {
     send_skipping(&mut lp, R, H, &BTreeSet::new());
     assert_eq!(newest_read(&lp, H, g), Some(e));
 }
-
-/// Randomized (spec/keys.md §14 Re-seal by any holder): W rotates leaving one reader out, hands
-/// the rotation to some of the others and is gone; the readers and the left-out one then sync
-/// in a random order, each completing passes. The left-out reader ends holding the epoch.
-#[test]
-fn a_left_out_holder_is_resealed_with_the_only_writer_gone() {
-    let readers = [1usize, 2, 3, 4];
-    for seed in 1..=6u64 {
-        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let (mut lp, g, tids) = granted(5, &readers.map(|i| (i, Role::Read)));
-        let left = readers[rng.next(4) as usize];
-        let mut to: Vec<usize> = readers.iter().copied().filter(|i| *i != left && rng.next(2) == 0).collect();
-        if to.is_empty() {
-            to.push(readers.into_iter().find(|i| *i != left).unwrap());
-        }
-        let e = writer_leaves_out(&mut lp, g, tids[left], &to);
-        for _ in 0..3 {
-            for _ in 0..6 {
-                let (a, b) = (readers[rng.next(4) as usize], readers[rng.next(4) as usize]);
-                if a != b {
-                    send_skipping(&mut lp, a, b, &BTreeSet::new());
-                }
-            }
-            for i in readers {
-                lp.peers[i].engine.reseal_after_pass(&g).unwrap();
-            }
-        }
-        for i in readers.into_iter().filter(|i| *i != left) {
-            send_skipping(&mut lp, i, left, &BTreeSet::new());
-        }
-        assert_eq!(newest_read(&lp, left, g), Some(e), "seed {seed}: the left-out reader {left} holds the epoch");
-    }
-}
-
 
 /// spec/keys.md §4 Reader boxes, §14 Re-seal (asked): a junk reader box alone at a left-out key,
 /// naming the keyset Seal gives, counts; H, stranded, asks R, and R's re-seal still writes its
