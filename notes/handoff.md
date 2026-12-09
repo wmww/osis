@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-netmodel`: review of 9ad233825f (Held tops and codec); NetStream/NetShared modelled to the current opens rules, the digest and Lost flags dropped (cleanup). Gate7 landed: `date_due` share of `rotation_holds_large` about 22% to 18%; the rest is spread (debug `check_row` a quarter).
-- `davit-store-sides`: build notes/store-sides-design.md pieces 1-4 (forward). History redesign reviewed (ad62c2dcb9): `Dropped::dated` kept; settings kept by the timeline, not by bodies held; differential `setting::heard_in_any_order_large` built. Left: issues/history-settings-dropped-early.md (the last purge-on-replace setting dropped: purged content can show as history).
+- `davit-store-sides-2`: review of store sides pieces 1-2 (c2427393fd, 934772a707); claims under the general rule (a box gives for opening whenever it does not give for a role); pieces 3 (the view) and 4 (`SIDES_MAX` per group) (forward). The rotation leak seed passes; the deposit issue is closed.
 - `davit-checks`: review of the strict engine harness (4c55f48ee1: no product bugs, about 146 setups fixed); debug checks `checked_index` and `check_row` made proportional to change (workflow).
 - `davit-verdicts-2`: verdicts State/Work split, then piece 3 (drop table), the record-blob face if it falls out (forward). Pieces 1-2 reviewed (8ed2e2aee7): every listed order seed passes now; issues/order-gaps.md keeps the owed fixed history.
 
