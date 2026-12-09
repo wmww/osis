@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-terms2`: open deprecated-terms rows (the dependent-thing words, signer in prose, others) reworded; dead_words (cleanup). Test character casts left: issues/test-character-casts.md (low).
+- `davit-notes-keys`: keys notes made true after two days of key rule changes (cleanup). Terms round 2 landed (0f15db82b3); left: ~330 `signer` identifiers, files then under edit (listed in tools/policy.py DEAD_WORDS_OK), the `sync.0` row.
 - `davit-forks-stores2`: fork piece 5 (stores judge by every side via trial_side). Piece 6 reviewed and landed (3b9985168c).
 - `davit-freed-chunk`: a hostile writer making an honest writer delete another thing's chunk (issues/freed-chunk-unheld-other-thing.md). Convergence piece 2 nearly done and reviewed (c7df5cb764); left: the setting as a drop input, a keyset wanting its carried lowerings; then piece 3.
 - `davit-harness4-review`: review of harness certificates (48274b612c; want-answering looser than the spec; two weakened checks to restore; workflow).
