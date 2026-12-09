@@ -243,6 +243,19 @@ fn story(seed: u64) -> Tally {
     let mut writes: Vec<(Key, usize, Boxes, BTreeSet<CommitId>)> = Vec::new();
     let mut grants_y2: Vec<CommitId> = Vec::new();
     let mut forced: Vec<Forced> = Vec::new();
+    // where Bob or Carol may force a box (the hostile step below): (peer, thing, epoch, keyset of t)
+    let forcible = |lp: &LocalPeer| {
+        let mut can = Vec::new();
+        for n in [BOB, CAROL] {
+            let k = lp.peers[n].engine.core.keysets_of(&t).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).map(|k| k.1);
+            let (Some(_), Some(k)) = (removed_at(lp, n, t, &ps), k) else { continue };
+            for x in [y, y2] {
+                let v = lp.peers[n].engine.epochs(&x).unwrap_or_default();
+                can.extend(v.read.epochs().filter(|(_, i)| i.secret.is_some() && i.established.is_none()).map(|(e, _)| (n, x, *e, k)));
+            }
+        }
+        can
+    };
     let actors = [A, B, BOB, CAROL];
     for step in 0..STEPS {
         for &(_, n, k) in hears.iter().filter(|h| h.0 == step) {
@@ -304,29 +317,19 @@ fn story(seed: u64) -> Tally {
                     tally.y2_grants += 1;
                 }
             }
-            8 | 9 if rng.next(2) == 0 => {
+            8 | 9 if !forcible(&lp).is_empty() => {
                 // Bob or Carol, reading a side, boxes t at the newest keyset of t it takes in
                 // into an epoch of y or y2 whose secret it holds and does not take in (another
                 // side's), as a hostile admin may: where that epoch is taken in, the box is at a
                 // waiting keyset. Not into one it takes in: that it may hand to anyone of its
                 // own side, as any holder of a secret may
-                let mut can = Vec::new();
-                for n in [BOB, CAROL] {
-                    let k = lp.peers[n].engine.core.keysets_of(&t).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).map(|k| k.1);
-                    let (Some(_), Some(k)) = (removed_at(&lp, n, t, &ps), k) else { continue };
-                    for x in [y, y2] {
-                        let v = lp.peers[n].engine.epochs(&x).unwrap_or_default();
-                        can.extend(v.read.epochs().filter(|(_, i)| i.secret.is_some() && i.established.is_none()).map(|(e, _)| (n, x, *e, k)));
-                    }
-                }
-                if !can.is_empty() {
-                    let (n, x, e, k) = can[rng.next(can.len() as u64) as usize];
-                    if let Some(kem) = lp.peers[n].engine.keyset_kem(&t, Role::Read, &k).unwrap()
-                        && let Some(f) = force_box(&mut lp, n, x, t, &e, (k, kem))
-                    {
-                        forced.push(f);
-                        tally.forced += 1;
-                    }
+                let can = forcible(&lp);
+                let (n, x, e, k) = can[rng.next(can.len() as u64) as usize];
+                if let Some(kem) = lp.peers[n].engine.keyset_kem(&t, Role::Read, &k).unwrap()
+                    && let Some(f) = force_box(&mut lp, n, x, t, &e, (k, kem))
+                {
+                    forced.push(f);
+                    tally.forced += 1;
                 }
             }
             8 => {
