@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: sync, tests
 
-The five properties are disabled (`#[ignore]` naming this issue) until it is fixed. Replay: `OSIS_SYNC_START=416383100809 OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it sims::store_failures_plain -- --ignored` (any of the five).
+The five properties (`sims::a_peer_refusing_role_entries_plain`, `store_failures_plain`, `lost_and_repeated_messages_plain`, `a_reader_through_a_node_keeping_it_unread_plain`, `crashes_and_restarts_in_place_plain`) are disabled (`#[ignore]` naming this issue) until it is fixed. Replay: `OSIS_SYNC_START=416383100809 OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it sims::store_failures_plain -- --ignored` (any of the five).
 
 core/sync/tests/it/harness/mod.rs:1489: `must-hold bodies a caught-up reader lacks at quiet (holder, reader, S, commit): [(1, 0, Unit { tid: Tid(KmUlofxNCQSZ-sFn0xhE), kind: Thing }, BodyId { commit: CommitId(9f0fa992773c8681..), on: None })]`, identical in all five scenarios (one generated world under different faults).
 
