@@ -742,12 +742,11 @@ indexes! {
     pub kept: JSetMap<Tid, Tid>,
     /// Things holding a purge-on-replace body this node would cover, an aspect the trigger owes
     /// a weighing (`compact::Trigger::owe`) or an owed re-snapshot (`resnapshots_owed`), but may
-    /// not write on yet (`MayWrite::Later`: their minting is not here), under
-    /// every thing on their record chain: what may move them
+    /// not write on yet (`MayWrite::Later`): the subjects of the may-write table
     /// (`retention::replace::wake_covers`). Not persisted: an open judges every held
     /// purge-on-replace aspect again, owes the trigger's weighings again
     /// (`Engine::owe_unwritable_held`) and makes every owed re-snapshot due (`purge::load_owed`).
-    pub cover_waits: JSetMap<Tid, Tid>,
+    pub cover_waiting: JSet<Tid>,
     /// Aspects this node owes a re-snapshot after purge requests dropped something here, with the
     /// named bodies it had applied (spec/history.md §8 Purge, `purge::owe_resnapshot`): written in
     /// the purge's transaction (`records::RESNAPSHOTS_OWED`), gone once the snapshot is written or
@@ -890,6 +889,9 @@ pub struct Core {
     /// The names table (`retention::names`), its subjects the aspects of
     /// `Indexes::forgotten_names`; out only while it judges.
     pub(crate) names: Option<crate::retention::names::Table>,
+    /// The may-write table (`retention::replace`), its subjects `Indexes::cover_waiting`; out
+    /// only while it judges.
+    pub(crate) may_write: Option<crate::retention::replace::Table>,
     /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
     /// as what it found when it leaves the copy stored (`pend::found`).
     pub(crate) pend_seen: BTreeMap<CommitId, crate::apply::pend::Stands>,
@@ -1984,6 +1986,7 @@ impl Core {
             handed: _,
             forgotten: _,
             names: _,
+            may_write: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
             holders_named: _,
@@ -2431,6 +2434,7 @@ impl Core {
             handed: None,
             forgotten: None,
             names: None,
+            may_write: None,
             pend_seen: BTreeMap::new(),
         };
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
@@ -2438,6 +2442,7 @@ impl Core {
         core.handed = Some(crate::retention::handed::table(&core.ix.handed));
         core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
         core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
+        core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
         core.time.set(now);
@@ -2990,7 +2995,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::sync::missing::judge_due(tx));
     }
     tx.core.asks_due.clear();
-    if !tx.core.ix.cover_waits.is_empty() && !tx.txn.is_memory() {
+    if !tx.txn.is_memory() {
         r = then(r, || crate::retention::replace::wake_covers(tx));
     }
     if !tx.core.none_due.is_empty() {

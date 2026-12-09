@@ -68,7 +68,7 @@ fn things(core: &Core, c: &CommitId) -> BTreeSet<Tid> {
 }
 
 /// The valid `retention^.0` parts on `t` of headers held here whose bodies are not.
-fn unreceived(core: &Core, t: &Tid) -> BTreeSet<CommitId> {
+fn unreceived(core: &crate::engine::State, t: &Tid) -> BTreeSet<CommitId> {
     let Ok(ak) = osis_base::Ak::new(osis_commit::retention::RETENTION) else { return BTreeSet::new() };
     core.ix.missing.get(&(ak.clone(), *t)).into_iter().flatten().filter(|c| {
         core.ix.commits.get(c).and_then(|m| Some((m, m.aspect(t, &ak)?))).is_some_and(|(m, ai)| m.valid_at(ai) && m.missing_as(ai) == Some(Missing::Plain))
@@ -77,7 +77,7 @@ fn unreceived(core: &Core, t: &Tid) -> BTreeSet<CommitId> {
 
 /// Whether some part of `t`'s setting not received is still asked for under a read unit
 /// (`awaits_setting`).
-pub(crate) fn waiting(core: &Core, t: &Tid) -> bool {
+pub(crate) fn waiting(core: &crate::engine::State, t: &Tid) -> bool {
     unreceived(core, t).iter().any(|c| core.ix.asks.get(c).is_some_and(|a| !a.ended && !a.unread))
 }
 

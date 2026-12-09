@@ -363,10 +363,15 @@ pub(crate) fn writable_split<V>(tx: &mut Tx<'_>, node: Tid, by_thing: BTreeMap<T
 /// `may_write` but for the role: whether the thing takes writes here (`Core::writable`) and this
 /// node holds the setting they are written under (`secrets::awaits_setting`).
 pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
-    if !tx.core.exists(tid) {
-        return Ok(MayWrite::No);
+    Ok(may_write_held(&tx.core.st, tid))
+}
+
+/// `may_write_on`, over the stamped state alone (a verdict's read, `retention::replace`).
+pub(crate) fn may_write_held(st: &super::State, tid: &Tid) -> MayWrite {
+    if st.created(tid).is_none() || st.destroyed(tid) {
+        return MayWrite::No;
     }
-    Ok(if tx.core.writable(tid) && !super::secrets::awaits_setting(tx.core, tid) { MayWrite::Yes } else { MayWrite::Later })
+    if st.mintings(tid).next().is_some() && !super::secrets::awaits_setting(st, tid) { MayWrite::Yes } else { MayWrite::Later }
 }
 
 /// The path a commit signed by `author` states where no path is found for what it writes (a

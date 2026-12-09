@@ -688,7 +688,7 @@ impl Load {
 /// Whether this node may write a snapshot of `k` now (`snapshot::may_snapshot`). Where it may not,
 /// `k` is owed a weighing (`Trigger::owe`) that what lets it write
 /// wakes (`Trigger::wake`): what it waits for arriving (`Later`: the thing waits in
-/// `Indexes::cover_waits`, `replace::wake_covers`) or a role moving above it
+/// `Indexes::cover_waiting`, `replace::wake_covers`) or a role moving above it
 /// (`Core::timelines_changed`).
 fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
     use crate::engine::write::MayWrite;

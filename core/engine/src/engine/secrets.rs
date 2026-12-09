@@ -560,7 +560,7 @@ pub struct CommitSecrets<'c> {
 /// node started waiting ended without it (`sync::missing`). What it writes is written under the
 /// setting (expiry, a fire's keep, a removal's `retain`, spec/history.md §3 The setting, Waiting
 /// for it), so it waits for it rather than judge the setting absent, until such a pass.
-pub(crate) fn awaits_setting(core: &Core, t: &Tid) -> bool {
+pub(crate) fn awaits_setting(core: &crate::engine::State, t: &Tid) -> bool {
     crate::sync::missing::waiting(core, t) && crate::apply::validity::settings(core, t).is_empty()
 }
 

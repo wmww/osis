@@ -1083,13 +1083,13 @@ mod tests {
     fn every_index_is_placed_in_the_check() {
         const OWN: &[&str] = &["held", "commits", "snapshots"];
         // node-local or re-derived by an open, so they differ from a fresh load by design: a
-        // transaction's work queues (`rekeyed`, `cover_waits`); what an open parks anew (`pending`, `pend_found`, `awaits`,
+        // transaction's work queues (`rekeyed`, `cover_waiting`); what an open parks anew (`pending`, `pend_found`, `awaits`,
         // `pend_by`, `pend_needs`, `pend_awaits`, `pend_awaited`: each examined again); rows not persisted for ephemeral aspects
         // (`forgotten`); events, not the held set (`falls`, `passes`, `role_arrivals`,
         // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);
         // the removals to judge for addenda, all of them again at an open (`addenda_due`,
         // `addenda_gathered`, `addenda_candidates`, `addenda_wake`).
-        const LEFT_OUT: &[&str] = &["forgotten", "pending", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "asks", "reseal_asks", "carriers", "carrying", "cover_waits", "closure", "addenda_due", "addenda_gathered", "addenda_candidates", "addenda_wake"];
+        const LEFT_OUT: &[&str] = &["forgotten", "pending", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "asks", "reseal_asks", "carriers", "carrying", "cover_waiting", "closure", "addenda_due", "addenda_gathered", "addenda_candidates", "addenda_wake"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
         for n in super::super::INDEX_NAMES {

@@ -1783,6 +1783,40 @@ mod tests {
         (lp, t)
     }
 
+    // spec/history.md §3 The setting (a write waits for the setting the node knows its thing
+    // has), §4 Purge on replace: writer 1 holds two bodies of a register and knows t's setting
+    // only by a header whose part it lacks, so it may write on t only later and t waits
+    // (`Indexes::cover_waiting`); the setting's part arriving ends the wait, with nothing else
+    // moving (the may-write verdict reads the setting; failed with a wait woken by `created.0`,
+    // `keys.0` and `secrets.0` alone).
+    #[test]
+    fn a_wait_to_write_ends_with_the_settings_arrival() {
+        let reg = Ak::new("x:a.0").unwrap();
+        let (mut lp, t) = admin_writer_reader(None);
+        for v in [1, 2] {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Int(v)).unwrap();
+            lp.peers[0].commit(m).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(10);
+        let mut m = Mutation::new();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(reg.clone(), osis_schema::History::Keep { until: None, after: Some(3_600_000) })).unwrap();
+        let s = lp.peers[0].commit(m).unwrap().unwrap();
+        let whole = lp.peers[0].engine.package(&s).unwrap().unwrap();
+        let mut header_only = whole.clone();
+        let mut blob = osis_commit::CommitBlob::decode(&whole.bytes).unwrap();
+        blob.parts.clear();
+        header_only.bytes = blob.encode();
+        lp.deliver_any(1, &header_only).unwrap();
+        let e = &mut lp.peers[1].engine;
+        e.owe_unwritable_held().unwrap();
+        assert!(e.core.ix.cover_waiting.contains(&t), "t waits for its setting");
+        lp.deliver_any(1, &whole).unwrap();
+        assert!(!lp.peers[1].engine.core.ix.cover_waiting.contains(&t), "the setting's arrival ends the wait");
+    }
+
     /// A thing of peer 0 whose `x:m.0` keeps history an hour (so replaced bodies are dated).
     fn kept_on(lp: &mut LocalPeer) -> (osis_base::Tid, Ak) {
         let a = lp.peers[0].engine.tid();
