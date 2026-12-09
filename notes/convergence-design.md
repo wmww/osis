@@ -77,7 +77,7 @@ What convergence requires of fork exclusion: an excluded part is pending for sto
 
 ## Model
 core/test/tla/converge (README there), `../run.sh converge|incarnation|routes`:
-- `Converge`: two readers meeting only through a store, one body and two inputs in any order. Rows plus re-judgement converge; the old finalities diverge (`CVC_declined`, `CVC_letgo`, `CVC_record`); bounded logging again needs both halves of point 3. Its budget actions (`CV_budget`, `CV_flip`) model a per-source bound core no longer has.
+- `Converge`: two readers meeting only through a store, one body and two inputs in any order. Rows plus re-judgement converge; the old finalities diverge (`CVC_declined`, `CVC_letgo`, `CVC_record`); bounded logging again needs both halves of point 3.
 - `Incarnation`: a record restored with no cursor (a cursor-only check and a plain write counter fail), a unit shredded and kept again, a stub widening, each control failing.
 - `Routes`: the race's loser and winner and a removal gone alone, each read through the copy at its certificate epoch, and an entry ending only after it was logged; each control fails.
 Not modelled: several bodies or stores, Want by ID, the missing set's forgetting, fork exclusion.
