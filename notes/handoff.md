@@ -15,7 +15,7 @@
 5. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).
 6. Order property: one let-go/sides seed and "missed by the wakes" seeds left (issues/order-plain-fails-on-main.md).
 7. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
-
+8. Debug checks proportional to change (workflow): the drop's index check (`checked_index`) and the held-write date check (`check_row`) rebuild whole; make each check what a transaction touched, keeping what it catches (notes/principles.md, The gate is the only tier; issues/test-time.md).
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
