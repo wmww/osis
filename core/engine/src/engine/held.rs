@@ -512,14 +512,12 @@ impl Held {
         std::mem::take(&mut self.moved)
     }
 
-    /// What `take_records` and `take_moved` would give now (a trial putting them back: `requeue`).
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by `Engine::trial_side`"))]
+    /// What `take_records` and `take_moved` would give now (a trial switch putting them back: `requeue`).
     pub(crate) fn queues(&self) -> (Vec<Tid>, BTreeSet<Tid>) {
         (self.records.clone(), self.moved.clone())
     }
 
     /// `queues` given back, beside what came since.
-    #[cfg_attr(not(test), expect(dead_code, reason = "used by `Engine::trial_side`"))]
     pub(crate) fn requeue(&mut self, (records, moved): (Vec<Tid>, BTreeSet<Tid>)) {
         for t in records {
             if !self.records.contains(&t) {

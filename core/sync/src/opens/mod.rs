@@ -993,6 +993,8 @@ struct Adm {
     step: Option<osis_crypto::SigningSecret>,
     /// The sync key of this node's head (none: no head here).
     head: Option<[u8; 32]>,
+    /// Every sync key of its head (`Creds::heads`).
+    heads: Vec<[u8; 32]>,
     /// The read proofs of its current read epochs.
     read_head: Vec<[u8; 32]>,
 }
@@ -1008,7 +1010,7 @@ impl Adm {
         let at = |k: &[u8; 32]| self.tests.iter().position(|t| matches!(t, Tested::Proof(_, x) if x == k));
         match by {
             Credential::ReadProof(m) => self.read_head.contains(m),
-            Credential::SyncProof(k) => self.head.is_none_or(|h| h == *k || at(k).zip(at(&h)).is_some_and(|(a, b)| a < b)),
+            Credential::SyncProof(k) => self.head.is_none_or(|h| h == *k || self.heads.contains(k) || at(k).zip(at(&h)).is_some_and(|(a, b)| a < b)),
             Credential::ClaimKey(k) => self.shows.contains(&Shown::ClaimKey(*k)) || self.tests.iter().any(|t| matches!(t, Tested::ClaimKey { key, .. } if key.verifying_key().to_bytes() == *k)),
         }
     }
@@ -1023,7 +1025,7 @@ impl Adm {
 /// epoch's proof, served outdated.
 fn open_of_head(adm: &Adm, o: &Open) -> bool {
     match o.by {
-        Credential::ClaimKey(_) => o.bound.is_some() && adm.head.is_none_or(|h| o.bound == Some(h)),
+        Credential::ClaimKey(_) => o.bound.is_some() && adm.head.is_none_or(|h| o.bound == Some(h) || o.bound.is_some_and(|b| adm.heads.contains(&b))),
         Credential::ReadProof(_) if adm.head.is_none() => true,
         _ => adm.of_head(&o.by),
     }
@@ -3720,7 +3722,7 @@ impl Opens {
     fn admissible(&self, s: &Tid) -> Option<Adm> {
         let creds = self.changed.at.get(s).map(|(_, _, c)| c.clone())?;
         let own = crate::types::class_of(creds.holding?);
-        Some(Adm { own, shows: creds.shows.clone(), tests: creds.tests.clone(), step: creds.step.clone(), head: creds.head, read_head: creds.read_head.clone() })
+        Some(Adm { own, shows: creds.shows.clone(), tests: creds.tests.clone(), step: creds.step.clone(), head: creds.head, heads: creds.heads.clone(), read_head: creds.read_head.clone() })
     }
 
     /// Tests the pending sharing points against the peer's latest filter and sends one Offer

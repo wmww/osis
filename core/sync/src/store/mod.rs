@@ -1299,7 +1299,8 @@ impl Store {
     /// Delete items for S (spec/sync-store.md §6 Delete, spec/wire.md §11.2 Delete): taken only at
     /// a node keeping S unread, on a connection where S is open (`by`, the credential it opened by:
     /// a member not outdated) by one other than the public's claim key at its head, which anyone
-    /// computes (else every item 8); each by a head write key. A verified one removes the entry,
+    /// computes (else every item 8); each by a head write key of a side that takes the entry's
+    /// stamp (`Head::side_deletes`: with one reading, any). A verified one removes the entry,
     /// leaving a tombstone (0); for an entry not held it changes nothing: 0 where a tombstone of
     /// the blob exists (a repeat), else 1, so no peer adds a row for a blob this node does not
     /// hold. One verifying under the keys of the head served before only is 9, any other 1. 13: S
@@ -1318,12 +1319,12 @@ impl Store {
         }
         let now = g.now;
         let unheld = g.unheld.contains(s);
-        // what the memory part holds of each blob: entry, tombstone, whether its bytes bear the
-        // item's salt
+        // what the memory part holds of each blob: entry (its stamp's verdict), tombstone,
+        // whether its bytes bear the item's salt
         let in_mem = g.read_in(true, |t, _| {
             let mut m = BTreeMap::new();
             for d in items {
-                m.insert(d.blob, (entries::get(t, s, &d.blob)?.is_some(), entries::tombstone(t, s, &d.blob)?.is_some(), bears(t, d)?));
+                m.insert(d.blob, (entries::get(t, s, &d.blob)?.map(|r| r.vouch), entries::tombstone(t, s, &d.blob)?.is_some(), bears(t, d)?));
             }
             Ok(m)
         })?;
@@ -1337,15 +1338,25 @@ impl Store {
             for d in items {
                 let b = d.blob;
                 let (mem_held, mem_tomb, mem_bears) = in_mem.get(&b).copied().unwrap_or_default();
-                let code = if d.verify(&s.name(), &head).is_ok() {
+                // invariant (notes/forks-principle.md, The store): a side deletes only what it
+                // takes, so a party removed on one side deletes no entry stamped under an epoch
+                // only the other side takes. The sides are the engine's judgement; the stamp's
+                // verdict (`Vouch`, the head write key it verified under) is this node's own.
+                let held = match mem_held {
+                    Some(v) => Some((true, v)),
+                    None => entries::get(t, s, &b)?.map(|r| (false, r.vouch)),
+                };
+                let code = if let Ok(k) = d.signing_key(&s.name(), &head) {
                     // an entry whose blob does not bear the item's salt is no entry of the piece
                     // it deletes: nothing goes (spec/sync-store.md §6 Delete)
-                    if mem_held {
+                    if held.is_some_and(|(_, v)| !head.side_deletes(k, v.as_ref().map(|v| &v.0))) {
+                        Code::REFUSED
+                    } else if held.is_some_and(|(mem, _)| mem) {
                         if mem_bears {
                             ephemeral.push(b);
                         }
                         Code::OK
-                    } else if entries::get(t, s, &b)?.is_some() {
+                    } else if held.is_some() {
                         if bears(t, d)? {
                             entries::remove(t, env, s, &b, tomb())?;
                         }

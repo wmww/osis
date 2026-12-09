@@ -19,12 +19,24 @@ pub struct HeadSync {
 }
 
 /// A node's head of unit `unit_tid` (spec/sync-store.md §3): per role, the keys of its head
-/// epochs (forks: every one), each list sorted and distinct.
+/// epochs, each list sorted and distinct. At a node keeping the unit unread while it holds a
+/// fight, every side's head epochs, and `sides` the sides that read it differently (none: one
+/// reading), which a Delete is judged by (§6 Delete).
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Head {
     pub unit_tid: Tid,
     pub sync: Vec<HeadSync>,
     pub write: Vec<VerifyingKey>,
+    pub sides: Vec<HeadSide>,
+}
+
+/// One side of the fights a node keeping a unit unread holds (spec/sync-store.md §3 Head): the
+/// write keys of its head epochs, and the write keys of the epochs another side takes in and it
+/// does not, so a stamp under one of those is not of this side.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct HeadSide {
+    pub write: Vec<[u8; 32]>,
+    pub foreign: Vec<[u8; 32]>,
 }
 
 /// What a Head answer and a head event carry (spec/wire.md §11.2): per head sync epoch whose
@@ -83,7 +95,32 @@ impl Head {
         sync.dedup();
         write.sort_by_key(VerifyingKey::to_bytes);
         write.dedup();
-        Head { unit_tid, sync, write }
+        Head { unit_tid, sync, write, sides: Vec::new() }
+    }
+
+    /// The head with `sides`, each sorted and distinct; one reading alike names none.
+    pub fn with_sides(mut self, mut sides: Vec<HeadSide>) -> Head {
+        for x in &mut sides {
+            x.write.sort();
+            x.write.dedup();
+            x.foreign.sort();
+            x.foreign.dedup();
+        }
+        sides.sort();
+        sides.dedup();
+        if sides.len() < 2 {
+            sides.clear();
+        }
+        self.sides = sides;
+        self
+    }
+
+    /// Whether a Delete signed under head write key `k` removes an entry whose stamp verified
+    /// under `stamp` (none: unstamped) (spec/sync-store.md §6 Delete): one side has `k` at its
+    /// head and takes the stamp. With one reading, any head write key.
+    pub fn side_deletes(&self, k: &VerifyingKey, stamp: Option<&[u8; 32]>) -> bool {
+        let k = k.to_bytes();
+        self.sides.is_empty() || self.sides.iter().any(|x| x.write.contains(&k) && stamp.is_none_or(|j| !x.foreign.contains(j)))
     }
 
     /// Whether it names no key at all.
@@ -117,12 +154,14 @@ impl Head {
 
     pub fn to_value(&self) -> Value {
         let sync = self.sync.iter().map(|s| Value::List(vec![Value::List(s.sync.iter().map(|k| Value::bytes(&k.to_bytes())).collect()), Value::List(s.deposit.iter().map(|k| Value::bytes(&k.to_bytes())).collect()), step_keys_value(&s.step_keys)]));
-        Value::List(vec![Value::bytes(self.unit_tid.as_bytes()), Value::List(sync.collect()), keys_value(&self.write)])
+        let raw = |ks: &[[u8; 32]]| Value::List(ks.iter().map(|k| Value::bytes(k)).collect());
+        let sides = self.sides.iter().map(|x| Value::List(vec![raw(&x.write), raw(&x.foreign)]));
+        Value::List(vec![Value::bytes(self.unit_tid.as_bytes()), Value::List(sync.collect()), keys_value(&self.write), Value::List(sides.collect())])
     }
 
     pub fn from_value(v: &Value) -> Result<Head, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("head")) };
-        let [unit, sync, write] = items.as_slice() else { return Err(Error::Malformed("head")) };
+        let [unit, sync, write, sides] = items.as_slice() else { return Err(Error::Malformed("head")) };
         let Value::List(sync) = sync else { return Err(Error::Malformed("head sync")) };
         let sync = sync
             .iter()
@@ -132,7 +171,16 @@ impl Head {
                 Ok(HeadSync { sync: opt_key(sk, "head sync key")?, deposit: opt_key(dk, "head deposit key")?, step_keys: step_keys_from(steps)? })
             })
             .collect::<Result<_, Error>>()?;
-        Ok(Head::new(Tid::from_bytes(get_bytes(unit, "head unit")?), sync, keys_from(write, "head write key")?))
+        let Value::List(sides) = sides else { return Err(Error::Malformed("head sides")) };
+        let sides = sides
+            .iter()
+            .map(|x| {
+                let Value::List(f) = x else { return Err(Error::Malformed("head side")) };
+                let [w, fo] = f.as_slice() else { return Err(Error::Malformed("head side")) };
+                Ok(HeadSide { write: step_keys_from(w)?, foreign: step_keys_from(fo)? })
+            })
+            .collect::<Result<_, Error>>()?;
+        Ok(Head::new(Tid::from_bytes(get_bytes(unit, "head unit")?), sync, keys_from(write, "head write key")?).with_sides(sides))
     }
 
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -212,5 +260,24 @@ pub(crate) mod tests {
         assert_eq!(two.wire().write, two.write, "its write keys");
         assert_eq!(wire_head_from(&wire_head_value(&two.wire())).unwrap(), two.wire());
         assert!(Head::parse(&[0x80]).is_err());
+        let side = |w: &Head, f: &Head| HeadSide { write: vec![w.write[0].to_bytes()], foreign: vec![f.write[0].to_bytes()] };
+        let sided = two.clone().with_sides(vec![side(&a, &b), side(&b, &a)]);
+        assert_eq!(Head::parse(&sided.to_bytes()).unwrap(), sided);
+    }
+
+    // spec/sync-store.md §6 Delete: with sides, a Delete under a side's head key removes what
+    // that side takes, never a stamp under an epoch only the other side takes; with one
+    // reading (`with_sides` of one), any head key deletes anything.
+    #[test]
+    fn a_side_deletes_what_it_takes() {
+        let (a, b) = (Secrets::new(10).head(), Secrets::new(20).head());
+        let two = Head::new(ID, Vec::new(), [a.write.clone(), b.write.clone()].concat());
+        let (ka, kb) = (a.write[0], b.write[0]);
+        let side = |w: &VerifyingKey, f: &VerifyingKey| HeadSide { write: vec![w.to_bytes()], foreign: vec![f.to_bytes()] };
+        let sided = two.clone().with_sides(vec![side(&ka, &kb), side(&kb, &ka)]);
+        assert!(sided.side_deletes(&ka, Some(&ka.to_bytes())) && sided.side_deletes(&ka, None));
+        assert!(!sided.side_deletes(&ka, Some(&kb.to_bytes())), "not the other side's stamp");
+        let one = two.with_sides(vec![side(&ka, &kb)]);
+        assert!(one.sides.is_empty() && one.side_deletes(&ka, Some(&kb.to_bytes())));
     }
 }

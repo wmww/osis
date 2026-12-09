@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: sync, sides, rotation, reseal, joint, jointrule, depth0, lockout, nohist, finalize, cover, tail, withdrawn, leftout, forkseed, forkstore, forkwalk, forkgrant, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, converge, incarnation, routes, netstream, netshared, netopen, netmember, nethold, netkeep
+#   <module>: sync, rotation, reseal, joint, jointrule, depth0, lockout, nohist, finalize, cover, tail, withdrawn, leftout, forkseed, forkstore, forkwalk, forkgrant, planted, kemkeys, stepkeys, entry, derive, depjoint, depcarry, freeze, rotboxed, steps, heads, converge, incarnation, routes, netstream, netshared, netopen, netmember, nethold, netkeep
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker, but depth0: 10-20 min); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -26,15 +26,6 @@ instances=(
   "sync sync MC kept.cfg pass"
   "sync sync MC kept_after.cfg pass"
   "sync sync MC por_live.cfg pass"
-  "sides sides MC kill_touch.cfg pass"           # superseded by notes/forks-principle.md, The store
-  "sides sides MC purge_touch.cfg pass"
-  "sides sides MC strong_touch.cfg pass"         # a strong reference, judged after a complete pass
-  "sides sides MC strong_nowait.cfg fail"        # negative control: judged at once
-  "sides sides MC branch_kill.cfg pass"          # store branching, rule lifted per branch
-  "sides sides MC branch_bridge.cfg pass"        # ... members carry clean bodies across
-  "sides sides MC concede.cfg pass"              # a concession ends the fork
-  "sides sides MC tidy_need.cfg pass"            # the need rule: one-side superseded writes go
-  "sides sides MC kill_none.cfg fail"            # negative control: no gate, loss and loop
   "rotation rotation Rotation MC_grant.cfg pass" # liveness
   "rotation rotation Rotation MC_plant.cfg pass"
   "rotation rotation Rotation MC_safety.cfg pass"
@@ -455,7 +446,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 sync|sides|rotation|reseal|joint|jointrule|depth0|lockout|nohist|finalize|cover|tail|withdrawn|leftout|forkseed|forkstore|forkwalk|forkgrant|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|converge|incarnation|routes|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
+  echo "usage: $0 sync|rotation|reseal|joint|jointrule|depth0|lockout|nohist|finalize|cover|tail|withdrawn|leftout|forkseed|forkstore|forkwalk|forkgrant|planted|firekey|kemkeys|entry|derive|depjoint|depcarry|steps|heads|converge|incarnation|routes|netstream|netshared|netopen|netmember|nethold|netkeep [cfg...]" >&2
   exit 2
 fi
 

@@ -49,6 +49,24 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
     Ok(Head::new(*t, sync, write))
 }
 
+/// The write keys of every write epoch of `t` taken in here (spec/sync-store.md §6 Delete: the
+/// stamps a side takes): its write keysets', and while its write role is derived, those its mint
+/// admin's write keysets give.
+pub(crate) fn taken_write_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<BTreeSet<[u8; 32]>> {
+    let mut out: BTreeSet<[u8; 32]> = BTreeSet::new();
+    let of = |tx: &mut Tx<'_>, m: &Tid| -> Result<Vec<osis_crypto::VerifyingKey>> {
+        let held = crate::rotation::members::keysets_of(tx, m, Role::Write, None)?;
+        Ok(held.valid.keys().filter_map(|q| osis_crypto::VerifyingKey::from_bytes(&tx.core.keyset(m, Role::Write, q)?.key?).ok()).collect())
+    };
+    out.extend(of(tx, t)?.iter().map(osis_crypto::VerifyingKey::to_bytes));
+    if crate::rotation::role_boxed(tx.core, t, Role::Write).is_none()
+        && let Some(m) = tx.core.mint_admin(t)
+    {
+        out.extend(of(tx, &m)?.iter().filter_map(|k| k.derive(t).ok()).map(|k| k.to_bytes()));
+    }
+    Ok(out)
+}
+
 /// The write keys of `t`'s derived write role (spec/keys.md §3 Derived epochs, Write key; a
 /// derived role follows its mint admin M's epochs at every node, spec/sync-store.md §3 Head): per
 /// current write keyset of M held here, M's write key moved by `t`'s tweak. Read off keysets alone, so a node holding no secret of M (a store keeping
@@ -110,10 +128,15 @@ impl Engine {
         (*self.core.timelines().keyless()).clone()
     }
 
-    /// `g`'s head here (`unit_head_now`). Derived once per write of what it reads
-    /// (`Core::unit_heads`), a destroyed thing's too.
+    /// `g`'s head here (`unit_head_now`); kept unread while a fight reaches it, judged by every
+    /// side (`Engine::store_sides`, spec/sync-store.md §3 Head). Derived once per write of what
+    /// it reads (`Core::unit_heads`), a destroyed thing's too.
     pub fn unit_head(&mut self, g: &Tid) -> Result<Option<UnitHead>> {
-        Memo::get_in(self, |e| &e.core.unit_heads, g, |e| e.read(|tx| unit_head_now(tx, g)))
+        Memo::get_in(self, |e| &e.core.unit_heads, g, |e| {
+            let Some(o) = e.read(|tx| unit_head_now(tx, g))? else { return Ok(None) };
+            let sides = e.store_sides()?;
+            Ok(Some(UnitHead { head: Arc::new(sides.head(g, (*o.head).clone())), established: o.established }))
+        })
     }
 }
 

@@ -90,8 +90,13 @@ impl DeleteItem {
     /// of its head (spec/sync-store.md §6). `unit`: the unit it is under, whose thing's head
     /// `head` is.
     pub fn verify(&self, unit: &UnitName, head: &Head) -> Result<(), Error> {
+        self.signing_key(unit, head).map(drop)
+    }
+
+    /// The head write key its signature verifies under (`verify`).
+    pub fn signing_key<'h>(&self, unit: &UnitName, head: &'h Head) -> Result<&'h VerifyingKey, Error> {
         let d = delete_digest(unit, &self.blob, self.salt.as_ref());
-        head.keys(RoleKey::Write).into_iter().any(|k| k.verify(Domain::Delete, &d, &self.sig).is_ok()).then_some(()).ok_or(Error::Verify("delete signature"))
+        head.keys(RoleKey::Write).into_iter().find(|k| k.verify(Domain::Delete, &d, &self.sig).is_ok()).ok_or(Error::Verify("delete signature"))
     }
 
     /// Whether the item applies to blob bytes `blob`: it names no salt, or `blob`'s prefix bears

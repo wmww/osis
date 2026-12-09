@@ -88,6 +88,10 @@ pub struct Creds {
     /// here): a member opened by a credential of another is outdated (spec/sync-opens.md §4 One open
     /// rule).
     pub head: Option<[u8; 32]>,
+    /// Every sync key of its head, beside `head`'s (a reader's: those whose sync secret it holds):
+    /// a member opened by any is of the head (every head epoch counts, spec/sync-store.md §3 Head;
+    /// each side's at a store holding a fight).
+    pub heads: Vec<[u8; 32]>,
     /// The read proofs of its current read epochs: one of another read epoch opens outdated.
     pub read_head: Vec<[u8; 32]>,
     /// Holding no secret of P's thing and no head claim keys, whose claims it would test at a
@@ -120,6 +124,7 @@ impl Creds {
         }
         c.step = uc.step.and(uc.keys.first().map(|(k, _)| k.clone()));
         c.head = c.step.as_ref().map(|k| k.verifying_key().to_bytes()).or(uc.head.first().copied());
+        c.heads = uc.head.clone();
         c
     }
 
@@ -134,6 +139,7 @@ impl Creds {
         c.read_head = rc.read.iter().filter(|r| r.current).map(|r| r.proof).collect();
         for h in rc.at_head() {
             c.shows.push(Shown::Proof(h.proof, h.sync_pk));
+            c.heads.push(h.sync_pk);
         }
         if let Some(head) = &rc.head {
             c.shows.extend(claims.iter().map(|x| Shown::ClaimKey(*x)));
@@ -167,6 +173,9 @@ impl Creds {
         }
         if let Some(k) = &self.head {
             h.update(b"h").update(k);
+        }
+        for k in &self.heads {
+            h.update(b"H").update(k);
         }
         for m in &self.read_head {
             h.update(b"r").update(m);

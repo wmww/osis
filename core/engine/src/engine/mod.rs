@@ -1293,6 +1293,8 @@ pub struct Core {
     pub(crate) walks: crate::apply::walks::Walks,
     /// `Engine::unit_head` per thing (`memo`).
     pub(crate) unit_heads: memo::Memo<Tid, Option<crate::sync::UnitHead>>,
+    /// `Engine::store_sides` (`memo`).
+    pub(crate) store_sides: memo::Memo<(), Arc<crate::sides::StoreSides>>,
     /// The sync set per unit (`sync::rows`), followed per thing.
     pub(crate) sync_rows: crate::sync::rows::SyncRows,
     /// `Engine::pass_wanted` per unit asked (`memo::Cutoff`), refreshed by `follow`.
@@ -2006,7 +2008,7 @@ impl Core {
             tree_reach: _,
             reach_log: _,
             // stamps a rollback puts back (`Stamps::restored`): a rolled-back transaction, a
-            // trial switch among them (`Engine::trial_side`), owes no pull
+            // trial switch among them (`Engine::trial_sides`), owes no pull
             role_moves: _,
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
             // rollback restores move
@@ -2054,6 +2056,7 @@ impl Core {
             opens_on: _,
             held_fates: _,
             unit_heads: _,
+            store_sides: _,
             sync_rows: _,
             pass_wanted: _,
             read_things: _,
@@ -2480,6 +2483,7 @@ impl Core {
             memory_tx: false,
             walks: Default::default(),
             unit_heads: memo::Memo::new("unit heads"),
+            store_sides: memo::Memo::new("store sides"),
             sync_rows: Default::default(),
             pass_wanted: memo::Cutoff::new("sync: pass wanted"),
             read_things: memo::Cutoff::new("sync: read things"),

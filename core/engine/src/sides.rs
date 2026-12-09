@@ -18,6 +18,8 @@ use osis_base::{CommitId, Holder, Tid, Value};
 use crate::engine::index::Rec;
 use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+use osis_blob::{Head, HeadSide};
 
 /// The side taken in one dispute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -255,24 +257,157 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Takes side `trust` in dispute (`w`, `holder`) as one input move (spec/validity.md §5.2 A side
-/// is an answer): recorded, fed to the walk, the defeated set read again, and every standing
-/// judgement re-judged in this transaction (`apply::take_in`): a part the side excludes waits, one
-/// it takes in joins, whatever came first. What gives on the disputed thing's reach moves
-/// (`Core::roles_moved`): a role commit refused there may give on this side, though no held
-/// grant write moved.
-pub(crate) fn choose_in(tx: &mut Tx<'_>, w: WriteId, holder: Holder, trust: bool) -> Result<()> {
-    tx.core.sides.set(w, holder, Some(Side { trust, chosen: true }));
-    tx.core.judge_gives([w.0]);
+/// Takes side `trust` in dispute (`w`, `holder`), for each one given, as one input move
+/// (spec/validity.md §5.2 A side is an answer): recorded, fed to the walk, the defeated set read
+/// again, and every judgement letting a part in judged again in this transaction (`apply::take_in`): a part
+/// the side excludes waits, one it takes in joins, whatever came first. What gives on each
+/// disputed thing's reach moves (`Core::roles_moved`): a role commit refused there may give on
+/// this side, though no held grant write moved.
+pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> Result<()> {
+    for (w, holder, trust) in sides {
+        tx.core.sides.set(*w, *holder, Some(Side { trust: *trust, chosen: true }));
+    }
+    tx.core.judge_gives(sides.iter().map(|s| s.0 .0));
     feed(tx.core);
     defeat(tx.core, None);
     // the trust set is an input of whether a role commit not held here would give, whatever the
     // walk over what is held does: what gives on the disputed thing's reach moved
-    if let Some(target) = tx.core.timelines().grant_op(&w).map(|x| x.2) {
-        let reach = tx.core.ix.held.reach(&std::iter::once(target).collect());
+    let targets: BTreeSet<Tid> = sides.iter().filter_map(|s| tx.core.timelines().grant_op(&s.0).map(|x| x.2)).collect();
+    if !targets.is_empty() {
+        let reach = tx.core.ix.held.reach(&targets);
         tx.core.roles_moved(&reach);
     }
     crate::apply::take_in(tx)
+}
+
+/// Most sides a node keeping units unread tries per update (notes/forks-principle.md, The store).
+/// Resource bound against hostile input: a removed admin signing a backdated lowering per holder
+/// makes 2^n sides. Past it the sides trusting the fewest fights are tried and the rest are not
+/// served (`assignments`). 0: a store serves its own reading alone; infinity: work exponential in
+/// the fights held.
+const SIDES_MAX: usize = 64;
+
+/// What a node keeping units unread judges by every side of the fights it holds
+/// (notes/forks-principle.md, The store; spec/sync-store.md §3 Head, §6 Delete),
+/// read by one trial switch per side (`Engine::trial_sides`). Empty where no fight reaches a
+/// thing kept unread.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct StoreSides {
+    /// Per thing kept unread in a fight's reach, per side reading it differently (this node's own
+    /// reading among them): its head there, and the write keys of every write epoch it takes in.
+    heads: BTreeMap<Tid, Vec<SideHead>>,
+}
+
+/// A thing's head on one side, and the write keys of every write epoch that side takes in.
+type SideHead = (Head, BTreeSet<[u8; 32]>);
+
+impl StoreSides {
+    /// `g`'s head judged by every side (spec/sync-store.md §3 Head): every side's head epochs, and
+    /// per side its head write keys and those of the epochs another side takes in and it does
+    /// not. `own`, the head of this node's own reading, where no fight reaches `g`.
+    pub(crate) fn head(&self, g: &Tid, own: Head) -> Head {
+        let Some(hs) = self.heads.get(g) else { return own };
+        let all: BTreeSet<[u8; 32]> = hs.iter().flat_map(|h| h.1.iter().copied()).collect();
+        let sync = hs.iter().flat_map(|h| h.0.sync.iter().cloned()).collect();
+        let write = hs.iter().flat_map(|h| h.0.write.iter().copied()).collect();
+        let sides = hs.iter().map(|(h, taken)| HeadSide { write: h.write.iter().map(|k| k.to_bytes()).collect(), foreign: all.difference(taken).copied().collect() }).collect();
+        Head::new(*g, sync, write).with_sides(sides)
+    }
+
+
+
+}
+
+/// One side's reading of the things kept unread: per thing its head and the write keys it takes
+/// in.
+type Reading = BTreeMap<Tid, SideHead>;
+
+fn reading(tx: &mut Tx<'_>, unread: &BTreeSet<Tid>) -> Result<Reading> {
+    let mut heads = BTreeMap::new();
+    for g in unread {
+        heads.insert(*g, (crate::per_unit::heads::head_of(tx, g)?, crate::per_unit::heads::taken_write_keys(tx, g)?));
+    }
+    Ok(heads)
+}
+
+/// The sides tried over `n` fights: each an assignment of trust to every fight, those trusting
+/// fewest first, at most `SIDES_MAX`.
+fn assignments(n: usize) -> Vec<Vec<bool>> {
+    let mut out = Vec::new();
+    for k in 0..=n {
+        subsets(n, k, 0, &mut Vec::new(), &mut out);
+    }
+    out
+}
+
+/// Pushes to `out` each assignment trusting `chosen` and `k - chosen.len()` more fights from
+/// `from` on, in order, while `out` holds fewer than `SIDES_MAX`.
+fn subsets(n: usize, k: usize, from: usize, chosen: &mut Vec<usize>, out: &mut Vec<Vec<bool>>) {
+    if out.len() >= SIDES_MAX {
+        return;
+    }
+    if chosen.len() == k {
+        out.push((0..n).map(|i| chosen.contains(&i)).collect());
+        return;
+    }
+    for i in from..n {
+        chosen.push(i);
+        subsets(n, k, i + 1, chosen, out);
+        chosen.pop();
+    }
+}
+
+impl crate::engine::Engine {
+    /// The fights held here judged by every side at the things this node keeps unread
+    /// (`StoreSides`), derived once per write of what the trials read (`Core::store_sides`).
+    pub(crate) fn store_sides(&mut self) -> Result<Arc<StoreSides>> {
+        osis_base::memo::Memo::get_in(self, |e| &e.core.store_sides, &(), |e| e.store_sides_now().map(Arc::new))
+    }
+
+    /// `store_sides` derived anew: the fights held (each dispute listed, open or with a side
+    /// recorded) whose thing's reach holds a thing kept unread, and over them every side this
+    /// node's trust set does not settle: one trial switch per assignment of trust, a side whose
+    /// trusted writes the walk does not all apply skipped (they cannot stand beside one another:
+    /// a subset of them reads it). Cost: a trial per side, only where a fight reaches a thing kept
+    /// unread.
+    fn store_sides_now(&mut self) -> Result<StoreSides> {
+        if self.core.sides.map.is_empty() {
+            return Ok(StoreSides::default());
+        }
+        let (ds, _) = self.disputes(usize::MAX);
+        let (mut fights, mut unread) = (Vec::new(), BTreeSet::new());
+        for d in ds {
+            let kept: Vec<Tid> = self.core.ix.held.reach(&std::iter::once(d.target).collect()).into_iter().filter(|g| self.core.holds_sync_alone(g)).collect();
+            if !kept.is_empty() {
+                fights.push((WriteId(d.commit, d.op), d.holder));
+                unread.extend(kept);
+            }
+        }
+        if fights.is_empty() {
+            return Ok(StoreSides::default());
+        }
+        let mut readings = vec![self.read(|tx| reading(tx, &unread))?];
+        for a in assignments(fights.len()) {
+            let sides: Vec<(WriteId, Holder, bool)> = fights.iter().zip(a).map(|((w, h), t)| (*w, *h, t)).collect();
+            let r = self.trial_sides(&sides, |tx| {
+                if sides.iter().any(|(w, _, t)| *t && !tx.core.timelines().is_applied(w)) {
+                    return Ok(None);
+                }
+                reading(tx, &unread).map(Some)
+            })??;
+            readings.extend(r);
+        }
+        let mut out = StoreSides::default();
+        for heads in readings {
+            for (g, h) in heads {
+                let at = out.heads.entry(g).or_default();
+                if !at.contains(&h) {
+                    at.push(h);
+                }
+            }
+        }
+        Ok(out)
+    }
 }
 
 /// Reads the record at open and gives the walk its trust set before anything is evaluated.
@@ -318,21 +453,20 @@ impl crate::engine::Engine {
     /// `UnknownCommit` when no held grant write is that.
     pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool) -> Result<()> {
         let w = self.dispute_op(commit, op, holder)?;
-        self.run(|tx| choose_in(tx, w, holder, trust))
+        self.run(|tx| choose_in(tx, &[(w, holder, trust)]))
     }
 
-    /// `f` of this node's state with a side taken as `choose` takes it, all of it undone after:
-    /// a trial switch, reading another side's state (notes/forks-principle.md piece 5). Invariant:
-    /// nothing of the trial stays (the transaction rolls back, and what `apply::take_in` took
-    /// from the waits and the held set's queues is put back), so a trial changes no reading.
-    #[cfg_attr(not(test), expect(dead_code, reason = "fork piece 5 reads other sides' heads through it"))]
-    pub(crate) fn trial_side<T>(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool, f: impl FnOnce(&mut Tx<'_>) -> T) -> Result<T> {
-        let w = self.dispute_op(commit, op, holder)?;
+    /// `f` of this node's state with the sides `sides` taken as `choose` takes them, all of it
+    /// undone after: a trial switch, reading another side's state (notes/forks-principle.md, The
+    /// store). Invariant: nothing of the trial stays (the transaction rolls back, and what
+    /// `apply::take_in` took from the waits and the held set's queues is put back), so a trial
+    /// changes no reading.
+    pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> T) -> Result<T> {
         let waits = self.core.waits.clone();
         let queues = self.core.ix.held.queues();
         let mut out = None;
         let r = self.run(|tx| {
-            choose_in(tx, w, holder, trust)?;
+            choose_in(tx, sides)?;
             out = Some(f(tx));
             // rolled back
             Err::<(), _>(Error::Misuse("trial"))
@@ -416,6 +550,20 @@ mod tests {
     use crate::local_peer::LocalPeer;
     use crate::rotation::tests::{grant, synced, target_thing};
     use osis_base::{Role, Tid};
+
+    // notes/forks-principle.md, The store (`SIDES_MAX`, a resource bound): the sides a store
+    // tries are every assignment of trust to its fights, those trusting fewest first, distinct;
+    // past the bound the side trusting none and each trusting one fight are still tried.
+    #[test]
+    fn the_sides_tried_trust_fewest_first_up_to_the_bound() {
+        let three = super::assignments(3);
+        assert_eq!(three.len(), 8);
+        assert!(three.windows(2).all(|w| w[0].iter().filter(|x| **x).count() <= w[1].iter().filter(|x| **x).count()));
+        assert_eq!(three.iter().collect::<std::collections::BTreeSet<_>>().len(), 8, "distinct");
+        let many = super::assignments(20);
+        assert_eq!(many.len(), super::SIDES_MAX);
+        assert!(many[..21].iter().all(|a| a.iter().filter(|x| **x).count() <= 1), "none, then each fight alone");
+    }
 
     /// Admins H (peer 1) and X (peer 2) of g (peer 0's); X removes H, every peer holding it.
     fn removed_h() -> (LocalPeer, Tid, Vec<Tid>) {
