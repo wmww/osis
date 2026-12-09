@@ -5,7 +5,7 @@
 - `davit-gate7`: `date_due` cost by design (issues/test-time.md lever 5) (workflow). Budget review landed (f034e6ca55): no leftovers; the caps' full marks and the deposit budget re-pull on exact conditions, not guesses.
 - `davit-history-review`: review of the history redesign (139750e78c): `Dropped::dated` vs brute-force fetch-back, purge on replace by written time, settings dropped early (waiting for the setting), the convergence differential, the scale limit (forward). Store sides design: notes/store-sides-design.md, build next.
 - `davit-harness-found`: engine harness `answer_wants` spec-strict (issues/engine-harness-loose-found.md) (cleanup). Models review landed (081c31497f): held-model purge author fixed (the author rename had swapped it); NetStream digest/Lost rework stays in issues/models-lag.md.
-- `davit-verdicts-1`: notes/verdicts-design.md pieces 1-2 (memo pieces, the pend table; deletes the pending wake index) (forward).
+- `davit-verdicts-review`: review of verdicts pieces 1-2 (088d76dafc, 0d263234f1, 958133d365): unrecorded reads left, one drop reason per part, issues/class-row-and-walk-differ.md (forward).
 
 ## Next, in order
 1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
