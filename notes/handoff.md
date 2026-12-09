@@ -2,10 +2,10 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-netmodel`: review of 9ad233825f (Held tops and codec); NetStream/NetShared modelled to the current opens rules, the digest and Lost flags dropped (cleanup). Gate7 landed: `date_due` share of `rotation_holds_large` about 22% to 18%; the rest is spread (debug `check_row` a quarter).
-- `davit-store-sides-3`: store sides pieces 3 (the view) and 4 (`SIDES_MAX` per group); claims keep their clause; a secret for opening only opens (no signing deposits, claim blocks or proofs with it) (forward). Pieces 1-2 reviewed (289b269355).
+- `davit-netmodel`: model audit: retire models that do not check production code usefully, keep cheap oracles (notes/principles.md, Model before building); held-model and roles-model go to the coordinator before deletion (cleanup). Found issues/record-own-statements.md and issues/left-member-past-listing.md.
+- `davit-store-sides-3`: owns finishing forks end to end: store sides pieces 3-4 (claims keep their clause; a secret for opening only opens), the spec rewrite of validity §5 and the store sections, the exclusion remainder, dropping tools/spec_remap.py; one review at the end (forward).
 - `davit-checks`: review of the strict engine harness (4c55f48ee1: no product bugs, about 146 setups fixed); debug checks `checked_index` and `check_row` made proportional to change (workflow).
-- `davit-verdicts-2`: verdicts State/Work split, then piece 3 (drop table), the record-blob face if it falls out (forward). Pieces 1-2 reviewed (8ed2e2aee7): every listed order seed passes now; issues/order-gaps.md keeps the owed fixed history.
+- `davit-verdicts-2`: owns verdicts end to end (notes/verdicts-design.md: State/Work split, drop table, retention, timeline stamps with addenda and validity, sync remnants, timers), folding in convergence piece 3, the record-blob face and issues/sims-must-hold-lacked.md; one review at the end (forward).
 
 ## Next, in order
 Re-read and reorder as things land; this is the current best guess, not a script.
