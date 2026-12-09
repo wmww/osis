@@ -263,7 +263,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     let keep = if why == DropFor::Cover { bounds::part_keep(tx, c, &a.tid, &a.ak)? } else { 0 };
     let peer_delete_from = bounds::peer_delete_from(keep);
     // what its drop as covered rests on: when it was replaced (spec/history.md §4 Fetched back)
-    let dated = if why == DropFor::Cover { bounds::drop_date(tx, c, ai)? } else { None };
+    let dated = if why == DropFor::Cover { bounds::drop_date(tx, c, ai)? } else { crate::engine::Dating::Live };
     if a.ak.as_str() == osis_commit::retention::RETENTION {
         crate::apply::validity::forget_setting(tx.core, &a.tid, c);
     }

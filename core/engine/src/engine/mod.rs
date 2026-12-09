@@ -139,13 +139,13 @@ pub struct Dropped {
     /// follows this node's clock alone; a delete at peers waits for every node's clock to agree
     /// (spec/history.md §4 Keep bounds).
     pub peer_delete_from: u64,
-    /// A part dropped as covered on a dated aspect, replaced: when it was replaced and the `ts`
-    /// of its oldest dead write, judged while held. What its drop rested on: it stands while out
-    /// of history by these (`retention::drops`), so a setting heard late that puts it back
-    /// in history makes it missing, fetched back (spec/history.md §4 Fetched back). No earlier
-    /// than holders holding more judge it (spec/history.md §1 Replaced at): at worst a body out of
-    /// history at them is fetched back and judged again on arrival. Goes with the header.
-    pub dated: Option<(osis_base::Ts, osis_base::Ts)>,
+    /// A part dropped as covered: when it was replaced, judged while held (`Dating`). What its
+    /// drop rested on: it stands while out of history by it (`retention::drops`), so a setting
+    /// heard late that puts it back in history makes it missing, fetched back (spec/history.md
+    /// §4 Fetched back). No earlier than holders holding more judge it (spec/history.md §1
+    /// Replaced at): at worst a body out of history at them is fetched back and judged again on
+    /// arrival. Goes with the header.
+    pub dated: Dating,
     /// Its `rotation_role` note when it dropped: a judgment the body made, kept so re-judging
     /// the part (and a rebuild) needs no body.
     pub role: Option<osis_base::Role>,
@@ -173,6 +173,19 @@ fn missing_of(m: &Meta) -> BTreeSet<(Ak, Tid)> {
 /// The coverers the dropped parts of `m` name (`Dropped::covered_by`).
 fn covers_of(m: &Meta) -> BTreeSet<CommitId> {
     m.dropped_parts().flat_map(|(_, d)| d.covered_by.iter().copied()).collect()
+}
+
+/// When a part dropped as covered was replaced, as judged while it was held (`Dropped::dated`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Dating {
+    /// Not replaced (or no drop as covered).
+    #[default]
+    Live,
+    /// Replaced at the first `ts`, its oldest dead write at the second.
+    Replaced(osis_base::Ts, osis_base::Ts),
+    /// Dropped at stamp `.0` where no setting kept history for its aspect, so no date was judged:
+    /// replaced no later than that, if at all (`retention::bounds::cover_bounds`).
+    Undated(osis_base::Ts),
 }
 
 impl Dropped {

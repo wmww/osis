@@ -694,8 +694,9 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
         }
         w = w.u64(d.peer_delete_from);
         w = match d.dated {
-            Some((r, x)) => w.u8(1).u64(r.to_u64()).u64(x.to_u64()),
-            None => w.u8(0),
+            super::Dating::Live => w.u8(0),
+            super::Dating::Replaced(r, x) => w.u8(1).u64(r.to_u64()).u64(x.to_u64()),
+            super::Dating::Undated(at) => w.u8(2).u64(at.to_u64()),
         };
     }
     w = w.u32(m.stripped_parts().count() as u32);
@@ -825,11 +826,12 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
             keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, by, key, at });
         }
         let peer_delete_from = r.u64()?;
-        let dated = if r.u8()? != 0 {
-            let ts = |n| Ts::from_u64(n).ok_or(Error::Corrupt("dropped part's date"));
-            Some((ts(r.u64()?)?, ts(r.u64()?)?))
-        } else {
-            None
+        let ts = |n| Ts::from_u64(n).ok_or(Error::Corrupt("dropped part's date"));
+        let dated = match r.u8()? {
+            0 => super::Dating::Live,
+            1 => super::Dating::Replaced(ts(r.u64()?)?, ts(r.u64()?)?),
+            2 => super::Dating::Undated(ts(r.u64()?)?),
+            _ => return Err(Error::Corrupt("dropped part's date")),
         };
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
         dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, role, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });

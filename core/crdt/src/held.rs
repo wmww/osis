@@ -64,6 +64,13 @@ pub type Row = (Vec<u8>, Vec<u8>);
 /// commit) (`Held::held`).
 pub type HeldWrite = (Option<Ts>, Vec<(Ts, CommitId)>);
 
+/// Whether snapshot `o` (stamp, commit) comes after snapshot `s` in cover order: stamped later,
+/// or at the same stamp with a lower commit ID (of two covering each other only the lower
+/// covers, spec/sync-compaction.md §1).
+pub fn covers_after(o: (Ts, &CommitId), s: (Ts, &CommitId)) -> bool {
+    o.0 > s.0 || o.0 == s.0 && o.1 < s.1
+}
+
 /// An ordered byte-keyed store.
 pub trait Rows {
     type Err: From<Corrupt>;
@@ -664,9 +671,9 @@ impl Cell {
         new
     }
     /// The holders it dates (spec/history.md §1): those it wins in, a snapshot only when no
-    /// snapshot stamped later holds it winning (that one keeps its history).
+    /// snapshot after it in cover order holds it winning (that one keeps its history).
     fn dated(&self) -> impl Iterator<Item = &Holder> {
-        self.holders.iter().filter(|h| h.wins && !(h.body.snap && self.holders.iter().any(|o| o.wins && o.body.snap && o.body.ts > h.body.ts && o.body.c != h.body.c)))
+        self.holders.iter().filter(|h| h.wins && !(h.body.snap && self.holders.iter().any(|o| o.wins && o.body.snap && covers_after((o.body.ts, &o.body.c), (h.body.ts, &h.body.c)))))
     }
     fn add(&mut self, h: Holder) {
         self.holders.retain(|x| x.body.c != h.body.c);

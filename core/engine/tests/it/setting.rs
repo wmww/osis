@@ -1511,6 +1511,59 @@ fn heard_in_any_order(seed: u64) -> usize {
     want.len()
 }
 
+// spec/history.md §4 Fetched back: a snapshot dropped as covered while no held setting kept
+// history for its aspect, then a setting stamped before it was replaced heard, keeping it: it is
+// back in history, fetched and listed as at a node that heard the setting first (its drop's date
+// is bounded by when it dropped, `Dating::Undated`; a snapshot has no keep while live).
+#[test]
+fn a_drop_made_before_any_setting_is_fetched_back_by_one_stamped_earlier() {
+    let (mut lp, d) = setup();
+    let base = base(&mut lp);
+    let x = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    let b1 = put(&mut lp, 1, d, "v1");
+    lp.sync_all().unwrap();
+    let s1 = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
+    let b2 = put(&mut lp, 1, d, "v2");
+    lp.sync_all().unwrap();
+    let s2 = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
+    let at = lp.peers[0].engine.now();
+    let [px, p1, ps1, p2, ps2] = [x, b1, s1, b2, s2].map(|c| pack(&mut lp, 0, &c));
+    let mut p = fresh(d, &base, &[&p1, &ps1, &p2, &ps2], at);
+    assert!(p.engine.covered_drops(&s1).unwrap().contains(&(d, ak(A))), "no setting held: covered, nothing keeps it");
+    p.engine.drop_body(&s1, &d, &ak(A)).unwrap();
+    assert!(!listed(&mut p, &s1, d));
+    p.engine.ingest(&px.bytes, px.blobs.clone()).unwrap();
+    p.engine.ingest(&ps1.bytes, ps1.blobs.clone()).unwrap();
+    assert!(listed(&mut p, &s1, d), "the setting heard puts it back in history, fetched again");
+}
+
+// spec/history.md §1 Replaced at: of two snapshots at one stamp carrying the same writes, the
+// lower ID covers the other (spec/sync-compaction.md §1) and so keeps their history: the other
+// is not dated by their deaths and drops under it, as it does at a node that dropped it before
+// they died.
+#[test]
+fn of_two_snapshots_at_one_stamp_the_lower_keeps_the_history() {
+    let (mut lp, d) = setup();
+    let base = base(&mut lp);
+    let x = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    let b1 = put(&mut lp, 1, d, "v1");
+    lp.sync_all().unwrap();
+    lp.advance(1_000);
+    let s0 = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
+    let s2 = lp.peers[2].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
+    let ts = |lp: &mut LocalPeer, c: &CommitId| lp.peers[0].engine.header(c).unwrap_or_else(|| lp.peers[2].engine.header(c).unwrap()).ts;
+    assert_eq!(ts(&mut lp, &s0), ts(&mut lp, &s2), "one stamp");
+    let b2 = put(&mut lp, 1, d, "v2");
+    lp.sync_all().unwrap();
+    let at = lp.peers[0].engine.now();
+    let packs: Vec<Package> = [x, b1, s0, s2, b2].iter().map(|c| pack(&mut lp, 0, c)).collect();
+    let mut p = fresh(d, &base, &packs.iter().collect::<Vec<_>>(), at);
+    let (lo, hi) = (s0.min(s2), s0.max(s2));
+    assert!(p.engine.covered_drops(&hi).unwrap().contains(&(d, ak(A))), "the lower keeps its history: it drops");
+    assert!(p.engine.covered_drops(&lo).unwrap().is_empty(), "the lower is kept, replaced");
+    assert!(listed(&mut p, &lo, d));
+}
+
 // spec/history.md §3 In history, §4 Fetched back, Determined (notes/convergence-design.md piece
 // 2): settings, covers and bodies reaching a node in any order, covered drops made between, show
 // the history a node given everything in order shows, once holders answer what it counts missing.

@@ -1,12 +1,10 @@
-# heard_in_any_order_large fails on main
-> Summary: osis-engine's `setting::heard_in_any_order_large` fails at one seed on main: a node lists on t:reg.0 unlike a node given everything in order. Disabled; cause untraced (suspect: bdc53d6e43, a held valid body replaced when a write of it is dead).
+# A dropped setting's settings-kept bound cannot be judged again
+> Summary: `setting::heard_in_any_order_large` fails at 1 in 10,000 seeds (5009463): a setting dropped as covered before a later setting arrived stays dropped, because `history::setting_kept_until` answers 0 for a setting not held, so the timeline it would have kept differs from a node that held it, and the two list different history. Disabled.
 > Priority: normal
 > Tags: engine, tests
 
-Found by a full gate at 4c9e1a83e2 (a tools-only branch on main's code). The test is disabled (`#[ignore]` naming this issue) until fixed.
+Replay: `OSIS_HEARD_START=5009463 OSIS_HEARD_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact setting::heard_in_any_order_large` (asserts `listed on t:reg.0 unlike a node given everything in order`). The test is disabled (`#[ignore]` naming this issue). The default 30 seeds and the other 9,999 of `OSIS_HEARD_START=5000000 OSIS_HEARD_SEEDS=10000` pass.
 
-Replay: `OSIS_HEARD_START=302186220544 OSIS_HEARD_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact setting::heard_in_any_order_large`
+Cause, traced: the out-of-order node drops two `retention^.0` deltas as covered (by a held retention snapshot) while no later setting is held; the in-order node holds them. Later settings arrive. A dropped setting's drop verdict reads `kept_until`, whose settings-kept clause is `setting_kept_until(core, tid, c)`; that finds `c`'s place among `validity::settings` (held valid settings only), so for a dropped `c` it answers 0 and the drop stands. At the in-order node the same settings are kept (spec/history.md §3 Settings kept: while a body replaced just before the next setting's `ts` would be in history), so its `t:reg.0` timeline differs and it drops a content body the other keeps.
 
-Fails with: `seed 302186220544: listed on t:reg.0 unlike a node given everything in order` (an `assert_eq!` in the test's comparison against the in-order node).
-
-Cause: untraced. Suspect, unchecked: bdc53d6e43 (replaced: a held valid body is replaced when a write of it is dead), the last engine change before the gate. Direction: replay at bdc53d6e43^ (`tools/bin-at`); if it passes there, the order dependence is in that change's replacement rule.
+The rule needs `c`'s own entries (its interval of the timeline), which a dropped setting no longer has, so "judge it again later" cannot be computed from what is held. Direction, for a design decision: either a setting never drops as covered while a later setting could make it kept (settings keep at least until no later setting can arrive under it; spec change), or a covered setting's drop keeps its entries (its body is small: `MAX_RETENTION_ENTRIES`), so the timeline and `setting_kept_until` read dropped settings too.
