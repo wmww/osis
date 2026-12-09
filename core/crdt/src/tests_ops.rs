@@ -465,6 +465,12 @@ proptest! {
     }
 }
 
+/// A map fragment holding only new keyed entries of its own (`own`: the delta's source and
+/// counter range), resetting nothing.
+fn put_only(f: &Fragment, own: &dyn Fn(&Dot) -> bool) -> bool {
+    matches!(f, Fragment::Map(m) if m.meta.reset.is_none() && m.entries.iter().all(|(id, e)| own(&id.dot) && e.reset.is_none() && id.key.is_some() && e.frag.is_some()))
+}
+
 /// §5.6 `put_new`: a new entry whatever is live, carrying the value whole (an unchanged value
 /// too) and resetting nothing; the key reads as the join of its live entries. A set into a live
 /// key is no put (its entry is not the delta's own).
@@ -480,20 +486,20 @@ fn map_put_new() {
         builder.apply(&PathOp { path: vec![PathSeg::Key(Value::Int(0))], op: Op::Put(Value::Int(v)) }, &view).unwrap();
         let (d, range) = builder.finish().unwrap();
         let own = |x: &Dot| x.src == a && range.lo <= x.ctr && x.ctr < range.hi;
-        assert!(d.is_put_only_map(&own));
+        assert!(put_only(&d, &own));
         // a set into the live key writes into an existing entry: not a put
         let mut builder = DeltaBuilder::new(&st, Writer::new(ts(t << 16), a.clone(), t));
         builder.apply(&PathOp { path: vec![PathSeg::Key(Value::Int(0))], op: Op::Set(Value::Int(v + 100)) }, &view).unwrap();
         let (s, range) = builder.finish().unwrap();
         let own = |x: &Dot| x.src == a && range.lo <= x.ctr && x.ctr < range.hi;
-        assert!(!s.is_put_only_map(&own));
+        assert!(!put_only(&s, &own));
         st.join(d);
         assert_eq!(st.read(), Some(one(v)));
     }
     let Fragment::Map(m) = &st else { panic!("map") };
     assert_eq!(m.entries.len(), 3);
     let rm = build(&st, Writer::new(ts(4 << 16), a, 4), &[PathOp { path: vec![], op: Op::Remove(Value::Int(0)) }], &view).unwrap().0;
-    assert!(!rm.is_put_only_map(&|_| true));
+    assert!(!put_only(&rm, &|_| true));
 }
 
 /// §5.6 `put_new` away from a map key: a register is written again; a composite (it would merge

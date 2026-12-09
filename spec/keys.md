@@ -63,7 +63,7 @@ While every holder of a role holds it through the mint admin, the role's epochs 
   - a grant write giving a holder other than M r or above (judged by the walk);
   - D's record grant standing below r (lowered, or M closed);
   - a write of D's `actor.0` (made or un-made an actor, §1 Actors);
-  - a box at an epoch of r, to any holder or the public (a held valid `secrets.0` body putting it), or an established rotation of r (§9; a frozen keyset is none).
+  - a box in `boxes` at an epoch of r, to any holder or the public (a held valid `secrets.0` body putting it; a reader box is none), or an established rotation of r (§9; a frozen keyset is none).
   - Otherwise r is **derived**: every holder of r holds it through M, and none holds a secret of r but by deriving it.
 - A **derived role**'s epochs are derived. A node through M derives each as it needs it, and a rotation of M moves them with no write on D. It is due no rotation: a departure from it is M's. Nothing boxes a derived epoch to a holder. A rotation of the role makes it boxed, and is random and supersedes every derived epoch (§1 Supersedes).
 - A **boxed role**'s epochs are fixed: random, or frozen (below). M is boxed like any holder, so each such epoch has a box to M naming an epoch of M, stale once a keyset of M superseding it is held (§5 Stale); a rotation of M moves nothing. A derived epoch of a boxed role is current only where frozen (§9); a node that may rotate r rotates while it holds an unfrozen one unsuperseded (§13 Withdraws).
@@ -88,7 +88,7 @@ A box seals one epoch's secret to one holder; a thing's boxes are its `secrets.0
 - **Ignored**: a box to the public of another form than open, an open box to a thing, and a box whose secret does not name its key's (role, epoch). An ignored box is none, and a re-seal writes over it.
 - A thing's **boxes** are those of its `secrets.0` state, its reader boxes that count among them (below; Stale reads more, §5). The boxes of a `secrets.0` delta the node judges invalid count for nothing. Such a box still opens for its holder until the role's next rotation, which nothing it does brings about unless it rides on a grant write that counts (§6): it carries any secret its author held, and an author no longer holding the role has a departure of its own (§10).
 - **Rotating needs only the role to rotate** (§2 Who rotates), never a secret of it: a rotation lists and supersedes every current epoch, held or not, its history box carries the established secrets the rotator holds, and a holder of a superseded secret the rotator lacked adds it (§13 History add). Only the commit's wrap needs a secret (spec/crypto.md §4): a node holding no established read secret of the thing is stranded (spec/sync-status.md §4 Stranded) until re-sealed.
-- **Reader boxes**: a box in `readers`, put by any holder of its epoch's role (a reader's re-seal or tip add, §13, §14), as an entry of its own beside whatever is at its key. One **counts** as one of the thing's boxes only when all hold:
+- **Reader boxes**: a box in `readers`, put by any holder of its epoch's role (a reader's grant, re-seal or tip add, §12, §13, §14), as an entry of its own beside whatever is at its key. One **counts** as one of the thing's boxes only when all hold:
   - its holder holds its role or above for keys (§2), with key access, as its commit leaves the holder's grant (its own grant writes applied);
   - its commit is not ordered before its epoch's rotation commit (by `ts`; at one `ts`, it is that commit);
   - `boxes` holds no box at its key;

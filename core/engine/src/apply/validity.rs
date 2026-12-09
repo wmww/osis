@@ -1437,8 +1437,8 @@ pub(crate) fn needs_adminless_mark<'f>(core: &Core, parts: impl IntoIterator<Ite
     left_adminless(core, &grant_writes(core, parts)).is_some()
 }
 
-/// Rules of a role commit that need its deltas
-/// (spec/commits.md §2, spec/wire.md §4 position 12).
+/// Writer rules of a role commit that need its deltas: the last admin, and a frontier exactly
+/// where an explicit write audits (spec/validity.md §1.7, spec/wire.md §4 position 12).
 pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Decoded)]) -> Result<()> {
     if h.kind != Kind::Role {
         return Ok(());
@@ -1456,23 +1456,6 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
         Holder::Thing(m) => self_removal(core, &h.author, target, m, h.ts),
         Holder::Key(k) => Some(*k) == key && *target == h.author,
     };
-    let mut holders: Vec<(Tid, Holder)> = changed.iter().map(|c| (c.0, c.1)).collect();
-    holders.sort();
-    holders.dedup();
-    if holders.len() > 1 {
-        // the one exception for grant writes in a plain role commit: a single-use
-        // redemption (a grant plus the author key's own self-removal, both on K,
-        // spec/links.md §1 Single use, spec/commits.md §2)
-        let redemption = holders.len() == 2 && holders.first().map(|m| m.0) == holders.last().map(|m| m.0) && changed.iter().any(|c| c.1 == me && c.2.is_none()) && changed.iter().any(|c| c.1 != me && c.2.is_some());
-        // or a removal of several others' grants on one target under one rotation (a link joiner
-        // with the link key, under one frontier; a finalize of several ended grants): no grant of
-        // it a self-removal, each gone or saying retain
-        let first = holders.first().map(|m| m.0);
-        let removal = changed.iter().all(|c| Some(c.0) == first && c.1 != me && c.2.is_none_or(|e| e.says_retain()) && !selfr(&c.0, &c.1));
-        if !redemption && !removal {
-            return Err(Error::BadInput("a role commit changes more than one grant"));
-        }
-    }
     // a frontier rides on an explicit write that audits (spec/validity.md §1.7): one
     // below the grant as restored, a removal (of an absent grant too, spec/permissions.md §2.1) included
     let audits = changed.iter().any(|(target, m, new)| new.is_none() || core.timelines().get(target).is_some_and(|tl| tl.audits(m, target, *new, h.ts)));

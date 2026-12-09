@@ -140,6 +140,25 @@ mod tests {
             assert!(!lp.peers[i].engine.core.ix.commits.get(&id).unwrap().valid_at(si), "peer {i}: its `boxes` put is invalid");
         }
     }
+    // spec/commits.md §2: a role commit carries any number of grant writes, each judged alone. An
+    // admin's one commit granting two holders is written, and both grants apply at a receiver.
+    // Fails where the writer refuses a role commit changing more than one grant.
+    #[test]
+    fn a_role_commit_grants_several_holders() {
+        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let (a, b, c) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
+        let t = thing(&mut lp, a);
+        let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        let mut m = Mutation::new();
+        crate::flows::put_grant(&mut m, t, b, &read).unwrap();
+        crate::flows::put_grant(&mut m, t, c, &read).unwrap();
+        let id = lp.peers[0].commit(m).unwrap().unwrap();
+        lp.sync_all().unwrap();
+        let roster = lp.peers[1].engine.roster(&t);
+        assert!(lp.peers[1].engine.grant_write_applied(&t, &id), "applied at a receiver");
+        assert!([b, c].iter().all(|h| roster.get(h).map(|e| e.role) == Some(Role::Read)), "both holders granted: {roster:?}");
+    }
     // spec/history.md §5 Covered: a hostile admin's `secrets.0` snapshot leaving c's box out while
     // its tables state c's grant absorbed (they over-claim) does not cover that grant: covering is
     // judged by the join with the snapshot's body, not its tables. Every node keeps the grant and

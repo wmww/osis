@@ -9,7 +9,6 @@ The goal (Tess): a spec that is simple, as short as it can be without being dens
 Today: 19 files, 640 KB, about 2,500 `§` cross-references and 3,600 parentheses. The sync files (spec/sync.md and its area files) read best: each has a principle and the rules follow from it. The core files (permissions, crypto, commits) read worst.
 
 **Dense.** Many bullets carry a rule, its exceptions, its reason, its consequences and three citations in one sentence of 100+ words.
-- spec/permissions.md §2.3 May-grant grant: the rule, then four sub-bullets that say which `secrets.0` and `keys.0` shapes keep its exemption.
 - spec/commits.md §4 Pending storage and Outside the node closure: each one paragraph mixing a definition, the storage bound, the hostile-input bound and the timing.
 - Inline citations repeat on every use of a term ("(spec/keys.md §11 Encrypting under)" appears dozens of times). Rough count: the citation parentheticals alone are 50-60 KB.
 
@@ -69,7 +68,7 @@ Total about 640 → 445 KB from deduplication, citations at first use and reason
 
 ## 3. Carve-out candidates
 Each to decide during the rewrite of its area. Where the candidate changes behaviour it is its own design job (model first, then spec and code together, gated), not part of a prose piece. Marked **Tess** where it touches API-visible behaviour, a promised property or significant performance.
-1. **Role commit shapes**: done (spec/commits.md §2, spec/validity.md §1.7 Frontier). No verdict moved: receivers already judged each grant write alone. Role commits still state one `Path`, so their things share it.
+1. **Role commit shapes**: done (spec/commits.md §2, spec/validity.md §1.7 Frontier). No verdict moved: receivers already judged each grant write alone, and the writer no longer refuses several. Role commits still state one `Path`, so their things share it.
 2. **Kinds of grant write**: the timed admin write went (Lowering already excludes it). The rest was not built: self-removal and finalize already share "no list, no verdict, nothing in question" but differ for reasons. A self-removal carries no rotation, since the leaver must not choose the next secret. A finalize carries its rotation, needs write and at least the ended grant's role, and acts on another holder's grant. Merging them changes who may do what, and gains nothing a reader can see. The candidate's two kinds also leave out grants (explicit and may-grant). Drop the candidate unless finalize itself goes (carve-out 18's area: an `until` passing as the departure).
 3. **Retain encoded as `until` 0** (spec/permissions.md §2.2, "A removal says retain or erase"): an explicit retain flag on the removal.
 4. **Key grants in their own aspect** (`signers.0`, with its own value and reset rules): one roster aspect keyed by holder (thing, key or the public).

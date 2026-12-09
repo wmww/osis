@@ -16,7 +16,7 @@
 //!   a grant of its own stated path last.
 //! - **Grants in time.** A grant gives its role at `ts` while its `until` is later; a write
 //!   giving no role at its own `ts` (none, or an `until` passed) is a removal. A write giving admin
-//!   with a later `until` on an untimed admin grant (a **timed admin write**) is a grant (`Rules::until`; as a
+//!   with a later `until` on an untimed admin grant is a grant (`Rules::until`; as a
 //!   lowering it fails a required gate either way).
 //! - **Hops.** Consecutive members of [author, A1..Ak, end] are joined by descent (the record
 //!   grants down the mint chain) where the first is a mint ancestor of the second and the path does
@@ -453,7 +453,7 @@ pub enum Close {
     Unfallen,
 }
 
-/// A **timed admin write**: a write giving a grant that gives admin at its `ts` a value giving admin until an
+/// A write giving a grant that gives admin at its `ts` a value giving admin until an
 /// earlier end (an `until` after its `ts`; the grant untimed, or ending later). How it is judged
 /// (notes/reference-models.md, paths 38).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

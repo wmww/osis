@@ -84,7 +84,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **standing** of a holder for key access, **standing for keys** (refused): its **tenure**; a grant write **taken in for keys** (spec/keys.md §2 Key access, §12).
 - a minting's **standing** and **end**: the witness is the minting ordered last, by when mintings **go** (spec/history.md §11 Witness).
 - a delta that **stands**, a grant write that **stands**, a cause that **stands**: a delta **upheld** (spec/validity.md §2.1), a grant write that **fits** (spec/keys.md §6), a cause **in force** (spec/keys.md §11).
-- **end** for a timed admin grant write: a **timed admin write** (spec/validity.md §1.1). **End** of a sync epoch: the rotation superseding it.
+- **end** or **timed admin write** for a write putting a later `until` on an admin grant: a grant write, no lowering (spec/validity.md §1.1). **End** of a sync epoch: the rotation superseding it.
 - **ended** open or member, **ending entries**, **ending marks** (refused): an **outdated** open or member, its epoch's **superseding entries**, what decides them (spec/sync-opens.md §6). Ended keeps its ordinary sense: a link, grant, pass or connection ends.
 - **readable end** (refused): a role commit's **readable excerpt** (spec/sync-judgement.md §2).
 - **way in** (refused) for a claim or a holder's grants: its **claim**; its grants.
