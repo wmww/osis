@@ -2555,7 +2555,8 @@ mod tests {
     // spec/validity.md §2.6, scale: a body dropped under a snapshot that drops under the next
     // and is forgotten, n times over, is carried by the newest alone: each forget writes one row of
     // kept covers (`retention::handed`: the first S's, then that row spliced past each next),
-    // O(1) whatever is dropped under it, and the chain reaches the newest, at n and 10n.
+    // O(1) whatever is dropped under it, its verdict judged once, and the chain reaches the
+    // newest, at n and 10n.
     #[test]
     fn forgotten_coverers_keep_the_chain_short() {
         let work = |n: i64| {
@@ -2585,13 +2586,54 @@ mod tests {
                 }
                 last = Some(s);
             }
-            let handed = osis_base::costs::take().iter().find(|x| x.0 == "forget: covers kept").map_or(0, |x| x.2);
+            let costs = osis_base::costs::take();
+            let handed = costs.iter().find(|x| x.0 == "forget: covers kept").map_or(0, |x| x.2);
+            let judged = costs.iter().find(|x| x.0 == "handed: judged").map_or(0, |x| x.2);
             let e = &mut lp.peers[0].engine;
             assert_eq!(e.coverers_of(&c, &t, &reg), vec![last.unwrap()], "the newest alone");
             e.check_index();
-            handed
+            (handed, judged)
         };
-        assert_eq!((work(4), work(40)), (3, 39), "one row written per forget");
+        let ((h4, j4), (h40, j40)) = (work(4), work(40));
+        assert_eq!((h4, h40), (3, 39), "one row written per forget");
+        assert_eq!((j4, j40), (1, 1), "one entry (the first S's), judged as it came: its rewrites move nothing it reads");
+    }
+
+    // spec/validity.md §2.6: a forgotten coverer held again decides its covers by its meta: its
+    // kept covers go (`retention::handed`, the verdict reads whether it is held). C drops under
+    // S1, S1 under S2, S1 forgotten while C names it; S1 arrives again (fails with an entry kept
+    // while held).
+    #[test]
+    fn a_forgotten_coverer_held_again_keeps_no_covers() {
+        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+        let reg = Ak::new("x:a.0").unwrap();
+        let e = &mut lp.peers[0].engine;
+        let me = e.tid();
+        let mut m = Mutation::new();
+        let t = e.new_thing(&mut m, me);
+        e.commit(m).unwrap();
+        let step = |lp: &mut LocalPeer, v: i64| {
+            lp.advance(10);
+            let e = &mut lp.peers[0].engine;
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Int(v)).unwrap();
+            let c = e.commit(m).unwrap().unwrap();
+            (c, e.snapshot(&t, &reg).unwrap().unwrap())
+        };
+        let (c, s1) = step(&mut lp, 1);
+        let s1_copy = lp.peers[0].engine.package(&s1).unwrap().unwrap();
+        lp.peers[0].engine.drop_body(&c, &t, &reg).unwrap();
+        let (_, _s2) = step(&mut lp, 2);
+        let e = &mut lp.peers[0].engine;
+        e.drop_body(&s1, &t, &reg).unwrap();
+        e.forget_commits(&[s1]).unwrap();
+        assert_eq!(e.core.ix.handed.keys().copied().collect::<Vec<_>>(), vec![s1], "C names S1");
+        // fetched again from a peer still showing it (as once S2 falls)
+        lp.deliver_any(0, &s1_copy).unwrap();
+        let e = &mut lp.peers[0].engine;
+        assert!(e.core.ix.commits.contains_key(&s1), "S1 held again");
+        assert!(e.core.ix.handed.is_empty(), "its meta decides its covers");
+        e.check_index();
     }
 
     // spec/validity.md §2.6: a forgotten coverer keeps its covers only while a held part names

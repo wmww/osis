@@ -886,6 +886,9 @@ pub struct Core {
     /// The drop table (`retention::drops`), its subjects `Indexes::drops`; out only while it
     /// judges.
     pub(crate) drops: Option<crate::retention::drops::Table>,
+    /// The handed table (`retention::handed`), its subjects `Indexes::handed`; out only while it
+    /// judges.
+    pub(crate) handed: Option<crate::retention::handed::Table>,
     /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
     /// as what it found when it leaves the copy stored (`pend::found`).
     pub(crate) pend_seen: BTreeMap<CommitId, crate::apply::pend::Stands>,
@@ -1220,9 +1223,6 @@ pub struct Core {
     /// Aspects with a forgotten mark (`Indexes::forgotten`) one of whose commits moved this
     /// transaction: judged at its end (`apply::settle_forgotten`).
     pub forgotten_due: BTreeSet<(Tid, Ak)>,
-    /// Coverers that held parts named less this transaction, or held again: their kept covers
-    /// (`Indexes::handed`) are judged at its end (`retention::handed::settle_due`).
-    pub handed_due: BTreeSet<CommitId>,
     /// Freed rows (thing, blob) whose judgment waits for a node blob not held, by that blob:
     /// judged again once it is (`retention::freed`). Memory only: a start judges every row.
     pub freed_waits: BTreeMap<osis_base::BlobId, BTreeSet<(Tid, osis_base::BlobId)>>,
@@ -1986,6 +1986,7 @@ impl Core {
             // copy given and not acted on is given again until it agrees
             pend: _,
             drops: _,
+            handed: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
             holders_named: _,
@@ -2057,7 +2058,6 @@ impl Core {
             learned_due: _,
             forgotten_names_due: _,
             forgotten_due: _,
-            handed_due: _,
             freed_waits: _,
             refold: _,
             none_due: _,
@@ -2402,7 +2402,6 @@ impl Core {
             learned_due: BTreeMap::new(),
             forgotten_names_due: BTreeSet::new(),
             forgotten_due: BTreeSet::new(),
-            handed_due: BTreeSet::new(),
             freed_waits: BTreeMap::new(),
             refold: BTreeSet::new(),
             pulled_anew: None,
@@ -2436,10 +2435,12 @@ impl Core {
             kept_scopes: Default::default(),
             pend: None,
             drops: None,
+            handed: None,
             pend_seen: BTreeMap::new(),
         };
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
         core.drops = Some(crate::retention::drops::table(&core.ix.drops));
+        core.handed = Some(crate::retention::handed::table(&core.ix.handed));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
         core.time.set(now);
@@ -2557,10 +2558,6 @@ impl Core {
         self.index_covers(&id, &had, &covers_of(&m));
         self.note_none(&m);
         self.touches.note(&id, &m);
-        // held again: its meta decides its covers from now on
-        if self.ix.handed.contains_key(&id) {
-            self.handed_due.insert(id);
-        }
         let addenda: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::is_addenda(a.ak.as_str()) && self.ix.commits.get(&id).is_some_and(|o| o.valid_at(*ai)) != m.valid_at(*ai)).map(|(_, a)| a.tid).collect();
         self.note_forgotten_due(&m);
         self.ix.held.touch_commit(id);
@@ -2676,9 +2673,6 @@ impl Core {
     fn index_covers(&mut self, id: &CommitId, was: &BTreeSet<CommitId>, now: &BTreeSet<CommitId>) {
         for s in was.difference(now) {
             self.ix.covered_under.remove(s, id);
-            if !self.ix.covered_under.contains_key(s) && self.ix.handed.contains_key(s) {
-                self.handed_due.insert(*s);
-            }
         }
         for s in now.difference(was) {
             self.ix.covered_under.insert(*s, *id);
@@ -3066,10 +3060,7 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::apply::settle_forgotten(tx));
     }
     tx.core.forgotten_due.clear();
-    if !tx.core.handed_due.is_empty() {
-        r = then(r, || crate::retention::handed::settle_due(tx));
-    }
-    tx.core.handed_due.clear();
+    r = then(r, || crate::retention::handed::settle(tx));
     r = then(r, || listing::listing_moved(tx));
     tx.core.listed_before.clear();
     tx.core.killed.clear();
