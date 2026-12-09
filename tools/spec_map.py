@@ -21,7 +21,7 @@ Exempt from `--uncited`: the models in core/test/ (oracles, not the implementati
 `spec: none` (client surfaces specified in notes/, not spec/).
 
 Placement (`--placement`): every `spec/<file>.md §N[.M]` in the tree (code, tests, notes, issues,
-models, TLA; not spec/, docs/ or the remap table), bare `§N` read as for tests, is scored against
+models, TLA; not spec/ or docs/), bare `§N` read as for tests, is scored against
 its file's sections and listed when:
   gone: §N is no section of the file;
   item: `step N` (rule, item) follows and §N has no numbered item N;
@@ -34,7 +34,7 @@ its file's sections and listed when:
       section's heading 3x and bold terms 2x, its length factored out.
 A list for an agent to review, not a gate: terms and narrow are guesses, and gone, item and name
 still misread a note's own § or a code word after a citation. Exit 1 if gone, item or name lists
-any. Every spec rewrite piece runs it after its remap (issues/spec-rewrite.md).
+any. A section move runs it after fixing its citations (issues/spec-rewrite.md).
 
 Usage (repo root):
   python3 tools/spec_map.py            write notes/testing-map.md (generated, gitignored)
@@ -373,9 +373,8 @@ SPEC_CITE = re.compile(r"spec/[\w-]+\.md\s*§\s*[\d.]+|§\s*[\d.]+")
 AFTER = re.compile(r"\s*(?:[,:]?\s*(?:step|rule|item)s?\s+(\d+)[,:]?)?\s*\(?\s*(`[^`\n]+`|[A-Z][^;:,.()/\"\[\]]{0,60})?")
 COMMENT = re.compile(r"^\s*(?://[/!]?|#|\\\*|\(\*)\s?")
 PLACED = (".rs", ".md", ".py", ".tla", ".cfg", ".vec", ".sh", ".toml", ".txt")
-# Not read: spec/ (its own cross-references), docs/ (may lag), consumed complaints, the remap table
-# (old sections by design), generated output.
-UNPLACED = ("spec/", "docs/", "notes/complaints/", "tools/spec_remap.py", "notes/testing-map.md")
+# Not read: spec/ (its own cross-references), docs/ (may lag), consumed complaints, generated output.
+UNPLACED = ("spec/", "docs/", "notes/complaints/", "notes/testing-map.md")
 STRICT = ("gone", "item", "name")
 
 

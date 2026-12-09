@@ -131,7 +131,7 @@ Two sides share a unit only within an open of a sharing point that covers its th
   - It tests the public's claim key at the source's head too, where it redeems a locator naming P (spec/links.md §5 Redeeming a locator), holds the public's grant on P, or follows P without reading it. Not reading P, it cannot read the roster, and the public's claim at its head is its one word of the public's role.
   - A sharing point is still followed with no credential shown, so its arrival and each head move go out as a filter generation.
 - **What a request is answered**: every request or item naming a unit S (Delete, Deposit items, Pull joins, Fetch, Want) is answered as for a unit the node does not hold, unless S is shared on the connection.
-  - A Head naming P is answered so too, unless P is open there, the peer has a proven role on P (§2), or the public holds a role on P by the role parts this node holds: its own grant, or through holders.
+  - A Head naming P is answered so too, unless P is open there, the peer has a proven role on P (§2), or the public holds a role on P by the role parts this node holds (in some reading, spec/sync-store.md §3 Readings): its own grant, or through holders.
   - A peer knowing only a unit's name or a tid thus learns from a node nothing a unit it does not hold would tell it.
 - **Source**: a **source** of S is a peer sharing it. Its **class** is what the peer does with S, as the peer declared it:
   - of a kept unit, a **store** source keeps it unread, so this node may Delete and deposit there (spec/sync-store.md §6); a **reader** source reads its thing;
@@ -199,14 +199,14 @@ An open stays whole while its credential is of the head here, serves only what s
 - **Outdated**: an open is outdated while its credential is admissible and not of the head here: the head moved past its sync key or past the one its claim was bound to, or a superseded epoch's proof opened it.
 - An outdated open stays open and serves only the superseding entries of its credential's epoch e. For a claim key, e is the epoch of the head sync key its claim was bound to.
 - An outdated open whose credential comes back to the head is whole again.
-- **Superseding entries** of e, judged per entry from what this node holds now:
+- **Superseding entries** of e, judged per entry from what this node holds now, in any of P's readings (spec/sync-store.md §3 Readings):
   - of a unit of P: each entry of a body of a rotation commit superseding e, and each certificate blob (spec/crypto.md §4) whose certificate epoch is a sync epoch such a rotation supersedes, directly or through earlier rotations;
   - of any other unit: none.
 - Each superseding entry is wrapped under an epoch a holder of e holds (spec/crypto.md §4 Who wraps under what).
 - A node does not serve an entry it cannot judge so, one it does not open.
 - **Closing**: an open closes when its credential is no longer admissible, when this node no longer follows its sharing point, or when the peer states it closed (P is open only while both sides hold it, §4).
 - **Served out**: an outdated open closes once both hold:
-  - no thing the peer proved holds a role on P by the role parts this node holds. A node keeping P unread cannot tell, and keeps the open;
+  - no thing the peer proved holds a role on P by the role parts this node holds, in any reading. A node keeping P unread cannot tell, and keeps the open;
   - each outdated member shared within it was served out: the peer reported applied (spec/sync-streams.md §4 Reports) a message telling it outdated at what it is served now, and every entry served it since, with no join of it under way or due.
 - A join of a member is due after it was told outdated again, or told an entry served it as not held, until a join from where it stands merged.
 - The credential of an open closed served out stays in the record as **spent**. A spent credential opens P nothing on that record (§5) while it stays admissible and not of the head here and what decides its superseding entries is as it was when the open closed: the rotations superseding its epoch, the sync epochs they supersede, and the commits whose certificate epoch is one of those. Otherwise it goes from the record and P is re-marked (§5 Testing).
