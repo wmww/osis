@@ -199,11 +199,11 @@ A node uses an epoch only once it holds what establishes it, and seals new conte
 - **Dropped**: an established epoch whose secret the node holds, not current, that a held rotation lists and may not carry (the carry rule at that rotation's epoch).
 - **Uses**: a node uses an epoch (encrypts under it, boxes its secret, puts it in a history box) only when it is established, but for the epochs a rotation commit makes, in that commit itself. The secret of any other epoch (whose rotation commit the node has not applied, or holds pending, unjudgeable or invalid, spec/commits.md §4) is kept for reading.
 - **Reading-only secrets**: a box opens with the node's own key and needs no record: it proves itself by what it opens.
-  - A secret learned only from a pending, unjudgeable or invalid commit (from its boxes, or from history boxes opened with such a secret) is kept for reading, and never encrypted under until an applied valid box, or a history box opened with a secret not so learned, carries it.
+  - A box gives its secret for reading only whenever it opens while its commit is held and not applied in full and valid (pending, unjudgeable, excluded or invalid, spec/commits.md §4), whatever the node's roles; so does a history box opened with such a secret. A secret is held for its role only from an applied valid box (or history box opened with a secret so held), as §15 says.
+  - A secret for reading only opens entries so they can be judged and proves an open. Nothing under it is shown as a value, encrypted under, boxed or put in a history box, and how a node holds a thing (spec/sync-set.md §2 Node closure) counts only secrets held for a role.
   - Such a commit's epochs count for nothing else: a box of it the node cannot open records nothing; what its history boxes carry supersedes nothing.
   - Sourced from a commit not applied in full, the secret goes when that commit's last part applies, it is judged bad, or its last entry leaves.
   - A node may cap how many such secrets it keeps (local policy); a secret a cap refused is kept once the cap has room, the refused commits taken lowest commit ID first, so what a node keeps is what reading its held pending commits in commit-ID order over what it kept gives.
-  - A box gives nothing, not even for reading, while the node's roles do not give its role, until they do (§15 No secret taken back).
 
 ## 10. Departures and covering
 A holder leaving a role is a departure; an epoch covers it when its rotator named the writes that took the holder down.
@@ -367,7 +367,7 @@ A node takes a thing's role secrets while its roles there give them, and otherwi
   - Once role commits on the thing apply, No secret taken back alone judges it.
 - **History entries**: a history entry opened under a secret the node held before that entry's ingest gives the earlier epochs and roles secrets it carries (§7 Roles secrets), whatever the node's roles.
   - One opened only under a secret the same ingest gave, which the node's roles do not keep (a box concurrent with its removal), gives nothing.
-- **Reading-only secrets** (§9) are taken by the same rules.
+- **Reading-only secrets** (§9) are given by the rule there, whatever the node's roles, and give no role.
 - **Copies**: of a copy opened under a unit (spec/sync-judgement.md §1), a node takes no content part (not role-class, `addenda.0`, `created.0` or `retention^.0`, spec/data-model.md §9) on a thing the unit's thing may not read now.
   - It keeps none of such a copy's bytes, and fetches the copy again once it holds read secrets of that thing.
 - **Lost access**: a node that learns it lost read access to a thing MUST drop those role secrets and every local unit it can no longer read by another path (the thing's own, spec/sync-set.md §2), except what it retains (§16). A commit of which it holds the header alone was read by no secret and stays.

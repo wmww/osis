@@ -80,13 +80,13 @@ fn derived_write_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<osis_crypto::Verif
 }
 
 impl Core {
-    /// Whether this node holds a sync secret of `g` (without one, kept unread, its head is not
-    /// established).
+    /// Whether this node holds a sync secret of `g` for its role (without one, kept unread, its
+    /// head is not established).
     pub(crate) fn holds_own_sync(&self, g: &Tid) -> bool {
-        self.epochs(g).is_some_and(|e| e.sync.holds_any()) || self.unread(g).holds_any()
+        self.epochs(g).is_some_and(|e| e.sync.holds_for_role()) || self.unread(g).holds_any()
     }
 
-    /// Whether the secrets of `g` held here are sync secrets alone (one at least): it reads no
+    /// Whether the secrets of `g` held here for a role are sync secrets alone (one at least): it reads no
     /// grant of `g`, so it keeps `g` unread, judged by its head (spec/sync.md §3, spec/sync-judgement.md
     /// §6).
     pub(crate) fn holds_sync_alone(&self, g: &Tid) -> bool {

@@ -869,11 +869,12 @@ impl Core {
 }
 
 /// How the node holds reached thing `x` (spec/sync-set.md §2 Node closure): read at its role read
-/// or above with a read secret of `x` (boxed or derived); kept unread at sync with a sync secret
-/// of it (one a box gave, `Core::unread`, among them); else a stub. The node root is read. The
+/// or above with a read secret of `x` held for its role (boxed or derived; never one held for
+/// opening only, spec/keys.md §9 Reading-only secrets); kept unread at sync with a sync secret of
+/// it so held (one a box gave, `Core::unread`, among them); else a stub. The node root is read. The
 /// role is the node's own things' and the public's over the grants that count
 /// (`rotation::role_here`).
-fn class_of(core: &Core, x: &Tid) -> Class {
+pub(super) fn class_of(core: &Core, x: &Tid) -> Class {
     if core.node_root == Some(*x) {
         return Class::Read;
     }
@@ -902,7 +903,7 @@ pub(crate) struct AdminHold {
 fn admin_hold(core: &Core, a: &Tid) -> AdminHold {
     let role = if core.is_own(a) { Some(Role::Admin) } else { crate::rotation::held_role(core, a) };
     let e = core.epochs(a);
-    let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_any());
+    let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_for_role());
     AdminHold { role, read: holds(Role::Read), sync: holds(Role::Sync) }
 }
 
@@ -937,7 +938,7 @@ fn plain_class(core: &Core, x: &Tid, a: &Tid) -> Class {
 fn walked_class(core: &Core, x: &Tid) -> Class {
     let role = crate::rotation::role_here(core, x);
     let e = core.epochs(x);
-    let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_any());
+    let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_for_role());
     if role >= Some(Role::Read) && holds(Role::Read) {
         Class::Read
     } else if role >= Some(Role::Sync) && (holds(Role::Sync) || core.unread(x).holds_any()) {

@@ -816,6 +816,12 @@ impl RoleEpochs {
     pub fn holds_any(&self) -> bool {
         self.map.values().any(|i| i.secret.is_some())
     }
+
+    /// Whether any secret is held for its role (`held`): what says how a node holds the thing
+    /// (spec/keys.md §9 Reading-only secrets).
+    pub fn holds_for_role(&self) -> bool {
+        self.held().next().is_some()
+    }
 }
 
 /// Drops `commit` from `from`: `None` when it was not there, else whether `from` is now empty.

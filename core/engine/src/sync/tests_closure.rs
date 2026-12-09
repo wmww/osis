@@ -43,3 +43,42 @@ fn a_roster_holder_whose_record_is_not_held_is_wanted() {
     assert!(!e.wants(&h), "wanted no more");
     assert!(e.sync_things().unwrap().contains(&h), "H followed as a stub");
 }
+
+// spec/keys.md §9 (Reading-only secrets: how a node holds a thing counts only secrets held for a
+// role); spec/sync-set.md §2 Node closure: peer 1 holds X at read, then at sync. With X's
+// secrets held for their role it holds X read, then kept unread; with the same secrets held for
+// reading only (as a box in a commit not taken in gives them) it holds X as a stub in both.
+// Failed with the class counting any secret held, reading-only ones included.
+#[test]
+fn the_class_counts_only_secrets_held_for_a_role() {
+    use super::units::Class;
+    for (role, held) in [(Role::Read, Class::Read), (Role::Sync, Class::Kept)] {
+        let mut lp = LocalPeer::new(2, 0, T0).unwrap();
+        let (p0, p1) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
+        lp.sync_all().unwrap();
+        let mut m = Mutation::new();
+        let x = lp.peers[0].engine.new_thing(&mut m, p0);
+        lp.peers[0].commit(m).unwrap();
+        lp.peers[0].engine.grant(&x, &p1, &ct::Grant { role, until: None, may_grant: false, retain: false, floor: None }).unwrap();
+        lp.hold_at(1, x);
+        lp.sync_all().unwrap();
+        let e = &mut lp.peers[1].engine;
+        assert_eq!(super::units::class_of(&e.core, &x), held, "{role:?}: X held by its secrets");
+        let from = osis_keys::Unchecked { author: p0, commit: osis_base::CommitId([9; 32]) };
+        e.run(|tx| {
+            let mut reading = osis_keys::ThingEpochs::default();
+            let held = tx.core.ix.secrets.get(&x).cloned().unwrap_or_default();
+            for r in osis_keys::ROLES {
+                for (ep, s) in held.role(r).held() {
+                    reading.role_mut(r).set_reading_secret(ep, s.secret().clone(), from);
+                }
+            }
+            tx.core.ix.secrets.insert(x, reading);
+            Ok(())
+        })
+        .unwrap();
+        let e = &lp.peers[1].engine;
+        assert!(e.core.ix.secrets.get(&x).is_some_and(|t| t.holds_any()), "{role:?}: X's secrets held for reading");
+        assert_eq!(super::units::class_of(&e.core, &x), Class::Stub, "{role:?}: X held as a stub");
+    }
+}
