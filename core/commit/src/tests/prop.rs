@@ -42,7 +42,7 @@ prop_compose! {
             l.set(f, x);
         }
         let mut h = Header {
-            signer: author,
+            author,
             key: None,
             // the split form (entries of each padded length, their key commitments distinct), or
             // the empty path or one through another thing in the clear

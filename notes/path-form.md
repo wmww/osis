@@ -66,8 +66,8 @@ Every role-class commit the engine writes states one path in the clear (never th
 A resource bound against hostile input (class R, notes/arbitrary-values.md): past it a writer refuses the path and a decoder rejects the header, alike everywhere. At 0 no write could go through a holder, so the bound must be at least the deepest nesting of holders anyone builds: a few levels (account, organization, a holder within it). Unbounded, one commit's path costs every reader a point query per hop (a descent's per record grant) and, while unjudgeable, a wait on a record per listed thing: a junk path of n made-up things parks a commit on n records, n set by the writer alone. 64 keeps a path's hops, and so a part's waits and point queries, at most 64 and a `Path` at most about 1 KiB; it hurts only a holder nested 65 deep. Any value well above real nesting serves.
 
 ## Bytes
-`signer` 16, `path` (from `thing_cost` and `osis_commit` tests):
-| commit | path bytes (+ signer: 16) |
+`author` 16, `path` (from `thing_cost` and `osis_commit` tests):
+| commit | path bytes (+ author: 16) |
 |---|---|
 | own things (`[0]`) | 2 |
 | dependent creation, minted with admin the author (`[0]`) | 2 |

@@ -100,7 +100,7 @@ fn make(lp: &mut LocalPeer, admin: Tid, build: fn(&mut Engine, Tid) -> Tid, labe
         assert_eq!(osis_commit::Path::default().encode().len(), 2);
         if show {
             let h = &blob.header;
-            eprintln!("  commit {:?} by {}: {} B (header {} B, {} blobs)", h.kind, if h.purge_author() == h.signer { "self" } else { "other" }, size, h.encode().len(), pk.blobs.len());
+            eprintln!("  commit {:?} by {}: {} B (header {} B, {} blobs)", h.kind, if h.purge_author() == h.author { "self" } else { "other" }, size, h.encode().len(), pk.blobs.len());
             for p in &blob.parts {
                 let a = &h.aspects[p.ai];
                 let whose = if a.tid == t { "t" } else if a.tid == admin { "admin" } else { "other" };
@@ -209,7 +209,7 @@ fn what_a_reader_costs() {
 }
 
 /// A one-value commit on `t` by peer `i` (signed as `as_` where given, by a key granted on it):
-/// (opened bytes, header bytes, path bytes, `signer` form bytes over the first form, sealed blob
+/// (opened bytes, header bytes, path bytes, `author` form bytes over the first form, sealed blob
 /// bytes).
 fn small_commit(lp: &mut LocalPeer, i: usize, t: Tid, as_: Option<Tid>, v: &str) -> [usize; 5] {
     let mut m = Mutation::new();
@@ -235,7 +235,7 @@ fn small_commit(lp: &mut LocalPeer, i: usize, t: Tid, as_: Option<Tid>, v: &str)
 // What a small commit costs in the accounts shape (notes/thing-cost.md): no epoch, no inner
 // signature; the account's first node writes the things minted with A along record grants (the empty
 // path, `[0]`, 2 B), a paired node states A (`[0, A]`, 2 B + 16 B), and a key granted on a thing
-// signs with the `signer` field's second form, `[tid, signing_key]` (40 B more, spec/wire.md §4 field 1).
+// signs with the `author` field's second form, `[tid, signing_key]` (40 B more, spec/wire.md §4 field 1).
 #[test]
 fn what_a_small_commit_costs() {
     let (mut lp, a) = account_two_nodes();
@@ -256,14 +256,14 @@ fn what_a_small_commit_costs() {
     small_commit(&mut kp, 0, k, None, "x");
     let by_admin = small_commit(&mut kp, 0, k, None, "y");
     let by_key = small_commit(&mut kp, 1, k, Some(k), "z");
-    eprintln!("small commit (opened, header, path, second signer form, sealed blob): minting node {by_minting:?}, paired node {by_paired:?}, T's admin {by_admin:?}, a key granted on T {by_key:?}");
+    eprintln!("small commit (opened, header, path, second author form, sealed blob): minting node {by_minting:?}, paired node {by_paired:?}, T's admin {by_admin:?}, a key granted on T {by_key:?}");
     assert_eq!((by_minting[2], by_paired[2]), (2, 18), "the empty path; A's tid stated");
     assert_eq!(by_paired[0] - by_minting[0], 16, "only the path differs");
     // the second form's key is a `signing_key` agility value (1617([1, h'..32..']), 39 B) in a
     // two-item list; the key's commit takes the commit form (1 B), not the node's session
     // form (19 B: its nonce), as no session of the key's is open
     assert_eq!(by_key[3], 40, "{by_key:?}");
-    assert_eq!(by_key[0] - by_admin[0], 40 - 18, "the signer field's second form and the commit form: {by_admin:?} {by_key:?}");
+    assert_eq!(by_key[0] - by_admin[0], 40 - 18, "the author field's second form and the commit form: {by_admin:?} {by_key:?}");
     assert!(by_minting[0] < 420 && by_minting[4] < 520, "{by_minting:?}");
 }
 

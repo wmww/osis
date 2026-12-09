@@ -1058,7 +1058,7 @@ fn a_release_judges_every_commit_on_the_held_set_before_it() {
     let both = e1.commit(m).unwrap().unwrap();
     // writes on Y alone, one ordered before it (forgotten first)
     let mut n = 0;
-    while !e1.commit_ids().iter().any(|c| *c < both && e1.header(c).is_some_and(|h| h.signer == ps[1] && h.aspects.iter().all(|a| a.tid == y))) {
+    while !e1.commit_ids().iter().any(|c| *c < both && e1.header(c).is_some_and(|h| h.author == ps[1] && h.aspects.iter().all(|a| a.tid == y))) {
         let mut m = Mutation::new();
         m.set(y, &crate::common::REG, &Value::Str(format!("y{n}"))).unwrap();
         e1.commit(m).unwrap();

@@ -210,7 +210,7 @@ impl Engine {
         let seeds: BTreeSet<(CommitId, Tid)> = aks.flat_map(|ak| self.core.ix.by_aspect.get(&(*g, ak)).into_iter().flatten().map(|(_, c)| (*c, *g)).collect::<Vec<_>>()).collect();
         let mut of = Certs::default();
         of.records.insert(*g);
-        of.records.extend(seeds.iter().filter_map(|(c, _)| self.header(c).map(|h| h.signer)));
+        of.records.extend(seeds.iter().filter_map(|(c, _)| self.header(c).map(|h| h.author)));
         self.add_closure(ev, &seeds, &mut of);
         self.close_records(ev, &mut of);
         out.records.extend(of.records.iter().copied());
@@ -240,7 +240,7 @@ impl Engine {
         let ev = self.evidence_now()?;
         let mut out = Certs::default();
         let Some(h) = self.header(c) else { return Ok(out) };
-        out.records.insert(h.signer);
+        out.records.insert(h.author);
         let on: Vec<_> = parts.iter().filter_map(|ai| h.aspects.get(*ai)).collect();
         let seeds: BTreeSet<(CommitId, Tid)> = on.iter().map(|a| (*c, a.tid)).collect();
         self.add_closure(&ev, &seeds, &mut out);
@@ -287,7 +287,7 @@ impl Engine {
         let Some(h) = self.header(c) else { return };
         out.add(*c, self.excerpt_parts(c, x, excerpt));
         out.records.insert(*x);
-        out.records.insert(h.signer);
+        out.records.insert(h.author);
     }
 
     /// The evidence `ev` closes `seeds` over (`Evidence::closure_of`, seeds not included), each

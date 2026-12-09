@@ -13,7 +13,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - **Left out** is a rotation's record of a holder it boxed nothing; **overlooked** is a holder whose grant and an epoch's rotation were each made without the other. Never "left out" for the latter.
 - **Actor**: a trait a thing has or lacks (the actor aspect), never a part played in a commit: what a commit acts through is its path. Never "actor" for a holder (say holder) or for the thing whose keys or secrets are meant (say thing).
 - **Key**: a value, never a thing: it has no tid or aspects, and nothing is sealed to it. An admin key is one admin among the others. No key is a "recovery key" (issues/recovery-design.md).
-- **Signed as**: a key signs, a thing is signed as. Never "signer" in prose for a thing or a path member (`signer` is only the header field).
+- **Signed as**: a key signs, a thing is signed as: the commit's **author** (the header field `author`). Never "signer"; `signers.0` (the key grants aspect) keeps the word.
 - **Key hop**: a grant like any; say so rather than treating it as special.
 - **Path**: what a commit states per thing it writes; vision names it by a retired word (issues/vision-inconsistencies.md).
 - **Grant**: never "edge" for a grant, a grant write or a departure (not a word for a permission). **Edge** only for a graph's, where code or a model treats things as nodes: never in the spec or the API.

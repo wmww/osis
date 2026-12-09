@@ -314,7 +314,7 @@ impl View {
             ts: h.ts,
             kind: h.kind,
             form: h.form,
-            author: h.signer,
+            author: h.author,
             key: h.key,
             purge_author: h.purge_author(),
             paths,
@@ -404,7 +404,7 @@ impl Owned {
     }
     pub fn of(h: &Header, id: &CommitId, ai: usize) -> Option<Owned> {
         let a = h.aspects.get(ai)?;
-        Some(Owned::of_form(h.form, h.signer, id, a.lo, a.hi))
+        Some(Owned::of_form(h.form, h.author, id, a.lo, a.hi))
     }
     /// `of` from the commit's `View`.
     pub fn of_view(v: &View, id: &CommitId, ai: usize) -> Option<Owned> {

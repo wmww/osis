@@ -21,7 +21,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **cut** for the parts of a commit a certificate copy holds (S's cut, the walk's cut, cut to keys; refused: `copy_cut`, "walk's cut", "cut to keys", "cut copy"): an **excerpt** (spec/sync-judgement.md §2 Copies; held-model `excerpt`).
 - **cut** for the things the sync set's walk passes no path through: they are **sourced away** (spec/sync-set.md §4; `Closure::away`).
 - **actor chain** (refused; vision/implementation.md still uses it, issues/vision-inconsistencies.md): a commit's **path**; a chain of things each minted with the one above is a **record chain**.
-- **signer** for the thing a commit is signed as or a path member (refused in prose, and in Rust identifiers by `tools/policy.py` `signer_idents`): its **author**; `signer` names the header field alone (spec/wire.md §4 field 1; `Header::signer`), and `signers.0` the key grants aspect. A unit's signing keys are `Engine::signing_keys`.
+- **signer** (refused in prose and in Rust identifiers by `tools/policy.py` `signer_idents`): the thing a commit is signed as is its **author**, the header field `author` (spec/wire.md §4 field 1; `Header::author`). Only the key grants aspect `signers.0` (`SIGNERS`) keeps the word. A unit's signing keys are `Engine::signing_keys`.
 - **demote**, **demotion**, **demoter** for a role change (refused, but crdt's cycle break): a **lowering** (`Engine::lower`; spec/keys.md §5 Carried lowerings).
 - **revoke**, **revocation** (refused, but the lines Still in the repo names): a **removal**; a link is **ended** (`Osis::end_link`).
 - **rights**, the **right to** an act, where a role is meant (refused): the **role**, named (notes/terms.md, Right).

@@ -89,7 +89,7 @@ pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     if !h.kind.has_own_writes() || h.expires.is_some_and(|t| t <= tx.now().0) {
         return Ok(());
     }
-    let src = h.form.own_source(h.signer, *id);
+    let src = h.form.own_source(h.author, *id);
     for a in &h.aspects {
         let k = (a.tid, a.ak.clone());
         if tx.core.ix.snapshots.get(&k).is_none() {

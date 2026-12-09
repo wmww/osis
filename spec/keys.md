@@ -131,12 +131,12 @@ A rotation names the grant writes that took holders down; a node meeting an epoc
   - apply there and **lower** the holder: give it less than its grant for keys just before (a lowering, a self-removal or a finalize);
   - apply nothing there, count and give the holder a role: **void**.
   - A name is the write's commit key (spec/validity.md §1.2), its holder, and whether it is void.
-- **Departs mark**: a rotation commit that itself lowers a holder of A cannot name itself; its names carry instead its departs mark: its `ts`, signer and header `blind` (spec/wire.md §4).
+- **Departs mark**: a rotation commit that itself lowers a holder of A cannot name itself; its names carry instead its departs mark: its `ts`, author and header `blind` (spec/wire.md §4).
 - Every history entry of one rotation carries the same names, and the rotated roles' keysets carry their digest. An entry is **bound** to each held valid rotation commit of its epoch whose keyset carries the digest of its names; a held valid `keys.0` compaction snapshot carrying the keyset beside a `secrets.0` snapshot carrying the entry counts as one, by its author.
 - The rotator logs every named commit under each unit it logs the rotation commit under (spec/sync-judgement.md §4).
 - **Met**: the names of a history entry are met at a node when:
   - each name's commit is applied with its `roles.0` delta on A, if it has one, held (a copy of the commit lacking it does not count) and resolved (spec/permissions.md §2.1: every entry its removals reset known, so its grant writes take part in the walk; a finalize held without the write it ends removes nobody); an applied name's write only while it fits there, a void name's write only while it applies nothing there;
-  - its departs mark, if any, is met: the node holds a role commit of that `ts`, signer and `blind` with its `roles.0` delta on A, resolved, each of its grant writes on A fitting there.
+  - its departs mark, if any, is met: the node holds a role commit of that `ts`, author and `blind` with its `roles.0` delta on A, resolved, each of its grant writes on A fitting there.
 - A holder of an epoch's secret may put an entry at its history key with any names, bound to nothing: it establishes the epoch where the genuine entry would not, and covers nothing.
 
 ## 7. History

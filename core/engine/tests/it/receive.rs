@@ -377,7 +377,7 @@ fn a_pending_commit_keeps_its_evidence() {
         lp.advance(1);
         c
     });
-    let own: Vec<_> = packages_to(&mut lp, 1, 2).into_iter().filter(|pk| lp.peers[1].engine.header(&pk.id).unwrap().signer == b).collect();
+    let own: Vec<_> = packages_to(&mut lp, 1, 2).into_iter().filter(|pk| lp.peers[1].engine.header(&pk.id).unwrap().author == b).collect();
     for pk in &own {
         lp.deliver(2, pk).unwrap();
     }
@@ -386,7 +386,7 @@ fn a_pending_commit_keeps_its_evidence() {
     assert!(e.release_entry(&w[0]).unwrap());
     // the grant, and nothing more of b's
     let bs = [b, lp.peers[1].engine.tid()];
-    let rest: Vec<_> = packages_to(&mut lp, 0, 2).into_iter().filter(|pk| !bs.contains(&lp.peers[0].engine.header(&pk.id).unwrap().signer)).collect();
+    let rest: Vec<_> = packages_to(&mut lp, 0, 2).into_iter().filter(|pk| !bs.contains(&lp.peers[0].engine.header(&pk.id).unwrap().author)).collect();
     for pk in &rest {
         lp.deliver(2, pk).unwrap();
     }
@@ -415,7 +415,7 @@ fn grantee_waits_for_grant() {
     lp.peers[1].commit(m).unwrap();
     // then b's own commits, then a's
     for pk in packages_for(&mut lp, 1, 2) {
-        if lp.peers[1].engine.header(&pk.id).unwrap().signer == b {
+        if lp.peers[1].engine.header(&pk.id).unwrap().author == b {
             lp.deliver(2, &pk).unwrap();
         }
     }

@@ -45,7 +45,7 @@ pub(crate) struct Target {
 impl Target {
     /// Delta `a` of commit `c` (header `h`).
     pub(crate) fn of(h: &Header, a: &AspectEntry, c: &CommitId) -> Target {
-        Target { tid: a.tid, ak: a.ak.clone(), ts: h.ts, src: h.form.own_source(h.signer, *c), purge_author: h.purge_author(), by: a.purge_by, expires: h.expires, own_writes: h.kind.has_own_writes() }
+        Target { tid: a.tid, ak: a.ak.clone(), ts: h.ts, src: h.form.own_source(h.author, *c), purge_author: h.purge_author(), by: a.purge_by, expires: h.expires, own_writes: h.kind.has_own_writes() }
     }
 
     /// The commit stamped `ts` of `src` on `(tid, ak)` as a snapshot states it (`snapshot::stated`:
@@ -152,7 +152,7 @@ fn right_holds(core: &Core, p: &Header, pc: &CommitId, a: &Right) -> bool {
     }
     if p.kind.is_compaction() {
         let valid = core.ix.commits.get(pc).is_some_and(|m| m.aspect(&a.tid, &a.ak).is_some_and(|ai| m.valid_at(ai)));
-        return valid && role_right(core, &p.signer, &a.tid, a.by, &a.purge_author, Point { ts: p.ts, node: p.signer, commit: *pc });
+        return valid && role_right(core, &p.author, &a.tid, a.by, &a.purge_author, Point { ts: p.ts, node: p.author, commit: *pc });
     }
     // its items on one (thing, aspect) are one request there: one path, one right
     let Some(j) = p.purge.iter().position(|it| item_names(it).0 == &a.tid && item_names(it).1 == &a.ak) else { return false };
@@ -229,7 +229,7 @@ fn authors_could(core: &Core, p: &Header, a: &Right) -> bool {
             || (by.author() && (*who == purge_author || held.ever_writers(&purge_author).contains(who)) && held.ever_writers(&a.tid).contains(&purge_author))
     };
     let p_author = p.purge_author();
-    could(&p.signer) && (p_author == p.signer || could(&p_author))
+    could(&p.author) && (p_author == p.author || could(&p_author))
 }
 
 /// Whether a request with header `p` names delta `a` of commit `c` (header `ch`), signed by ones
@@ -278,10 +278,10 @@ pub(crate) fn lasting(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Core, &Tid) -
 /// (`Held::upstream`). Forgetting such a request changes no read (`Engine::forgettable`); a
 /// re-grant giving it the right back brings it again as any forgotten commit.
 pub(crate) fn drops_nothing(core: &Core, pc: &CommitId, p: &Header) -> bool {
-    let reach = core.ix.held.reach(&BTreeSet::from([p.signer]));
+    let reach = core.ix.held.reach(&BTreeSet::from([p.author]));
     p.purge.iter().all(|item| {
         let up = core.ix.held.upstream(&BTreeSet::from([*item.tid()]));
-        std::iter::once(&p.signer).chain(reach.intersection(&up)).all(|purge_author| !right_holds(core, p, pc, &Right { tid: *item.tid(), ak: item.ak().clone(), by: osis_base::PurgeBy::Writer, purge_author: *purge_author }))
+        std::iter::once(&p.author).chain(reach.intersection(&up)).all(|purge_author| !right_holds(core, p, pc, &Right { tid: *item.tid(), ak: item.ak().clone(), by: osis_base::PurgeBy::Writer, purge_author: *purge_author }))
     })
 }
 
@@ -311,7 +311,7 @@ fn note_request(tx: &mut Tx<'_>, key: &[u8], pc: &CommitId) -> Result<()> {
 /// nothing.
 fn requests_on(tx: &mut Tx<'_>, a: &AspectEntry, ch: &Header, c: &CommitId) -> Result<Vec<Request>> {
     let mut ids = Vec::new();
-    for key in [records::aspect_key(records::PURGES, &a.tid, &a.ak), records::purges_named_key(&a.tid, &a.ak, ch.ts, &ch.form.own_source(ch.signer, *c))] {
+    for key in [records::aspect_key(records::PURGES, &a.tid, &a.ak), records::purges_named_key(&a.tid, &a.ak, ch.ts, &ch.form.own_source(ch.author, *c))] {
         if let Some(b) = tx.txn.get_local(&key)? {
             ids.extend(request_ids(&b)?);
         }
@@ -856,7 +856,7 @@ impl Core {
     pub(crate) fn purge_item(&self, c: &CommitId, tid: Tid, ak: Ak) -> Option<PurgeItem> {
         if let Some(m) = self.ix.commits.get(c) {
             let h = &m.header;
-            return Some(PurgeItem::Commit { tid, ak, ts: h.ts, src: h.form.own_source(h.signer, *c) });
+            return Some(PurgeItem::Commit { tid, ak, ts: h.ts, src: h.form.own_source(h.author, *c) });
         }
         let n = self.forgotten_name(c, &tid, &ak)?;
         Some(PurgeItem::Commit { ts: n.ts, src: n.src.clone(), tid, ak })

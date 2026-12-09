@@ -36,7 +36,7 @@ pub(crate) fn one_commit() -> (CommitBlob, SigningSecret) {
     let key = SigningSecret::from_seed(&Secret32::from_bytes([0x41; 32]));
     let mut h = sample_header();
     let at = h.ts;
-    let delta = register_delta(h.signer, at, 1, "hello");
+    let delta = register_delta(h.author, at, 1, "hello");
     h.aspects[0].hash = delta_hash(&sec(0xd0, &h.aspects[0].tid), &delta);
     let sigs = crate::Sigs::signed(&h.id(), &key);
     (CommitBlob { header: h, sigs, parts: vec![Part { ai: 0, delta }], keys: Default::default() }, key)
@@ -140,7 +140,7 @@ fn verify_deltas() {
     assert!(matches!(verify_blob(&b, &other.verifying_key(), &dedup, None), Err(Error::BadSignature)));
     // range check: a delta whose own writes reach above the header range [1, 2)
     let (mut b2, _) = one_commit();
-    let (author, at) = (b2.header.signer, b2.header.ts);
+    let (author, at) = (b2.header.author, b2.header.ts);
     let mut w = Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), 1);
     let set = Value::Set([Value::Int(1), Value::Int(2)].into_iter().collect());
     let fragment = create(&mut w, &AnyView, &set).unwrap();
@@ -182,7 +182,7 @@ fn verify_refuses_page_items() {
 #[test]
 fn keyed_map_removal_only_in_role_class_aspects() {
     let (mut b, _) = one_commit();
-    let (author, at) = (b.header.signer, b.header.ts);
+    let (author, at) = (b.header.author, b.header.ts);
     let dot = osis_crdt::Dot::new(SESSION.own_source(t(9), CommitId([0; 32])), 4);
     let w = Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), 1);
     let check = |b: &mut CommitBlob, keyed: bool, ak: &str| {
@@ -220,7 +220,7 @@ fn core_aspect_value_fits_its_type() {
 fn unchunked_large_value_is_bad_input() {
     use osis_base::format::CHUNK_THRESHOLD;
     let (mut b, _) = one_commit();
-    let (author, at) = (b.header.signer, b.header.ts);
+    let (author, at) = (b.header.author, b.header.ts);
     b.header.aspects[0].hi = 1 << 20;
     let fragment = |v: &Value| create(&mut Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), 1), &AnyView, v).unwrap();
     let check = |b: &mut CommitBlob, v: &Value| {

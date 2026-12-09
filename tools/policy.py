@@ -548,9 +548,8 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "minted under": r"(?i)\b(minted|mints) under\b",
     # a kept gap is a violation of the strict model (notes/terms.md, Accept)
     "accepted leak": r"(?i)\baccepted (leak|limit)s?\b",
-    # a key signs, a thing is signed as: its author (notes/terms.md, Signed as); `signer` is the
-    # header field alone
-    "signer": r"(?i)\b(the|its|a|their|whose|each|any|another) signers?\b(?! field)|\bsigner's\b",
+    # a key signs, a thing is signed as: its author (notes/terms.md, Signed as); `signers.0` stays
+    "signer": r"\b[Ss]igners?\b(?!\.0)",
     # a thing's epochs are derived or random, internal (notes/terms.md, Derived epoch)
     "dependent thing": r"(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b",
     # a model's weaker property is stated as that property, never a named limit
@@ -583,6 +582,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
 DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/vision-inconsistencies.md",),
+                 "signer": ("issues/vision-inconsistencies.md", "notes/terms.md"),
                  "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
                                      "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),
                  **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk")}}
@@ -659,24 +659,20 @@ DEAD = [(w, p, prefilter(p), DEAD_WORDS_OK.get(w, ())) for w, p in DEAD_WORDS.it
     [(w, p, prefilter(p), DEMOTE_CRDT if w.startswith("demot") else ()) for w, p in ROLE_WORDS.items()]
 
 
-# `signer` names the header field alone (notes/terms.md, Signed as): header.rs declares and reads it;
-# elsewhere code only reads it (`.signer`) or sets it in a header literal (`signer: value`). The thing
-# signed as is its author. `SIGNERS` is the `signers.0` aspect's const.
-SIGNER_HOME = "core/commit/src/header.rs"
+# The thing a commit is signed as is its author (notes/terms.md, Signed as). `SIGNERS` is the
+# `signers.0` aspect's const.
 SIGNER_IDENT = re.compile(r"(?i)\w*(?<![a-z])signers?(?![a-z])\w*")
 STRING = re.compile(r'"(\\.|[^"\\])*"')
 
 
 def signer_idents():
     for path, rel in walk(CODE_TOPS + ("tools",), ".rs"):
-        if rel == SIGNER_HOME:
-            continue
         text = STRING.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), code_of(path).replace("'\"'", "' '"))
         for m in SIGNER_IDENT.finditer(text):
             tok, at = m.group(), m.start()
-            if tok == "SIGNERS" or tok == "signer" and (text[at - 1] == "." or re.match(r":\s*[a-z]", text[m.end():])):
+            if tok == "SIGNERS":
                 continue
-            yield f"{rel}:{text.count(chr(10), 0, at) + 1}: identifier `{tok}`: `signer` is the header field alone; the thing signed as is its author (notes/terms.md, Signed as)"
+            yield f"{rel}:{text.count(chr(10), 0, at) + 1}: identifier `{tok}`: the thing signed as is its author (notes/terms.md, Signed as)"
 
 
 def dead_words():

@@ -121,7 +121,7 @@ pub(crate) fn set_pending(core: &mut Core, id: &CommitId, r: Option<(Reason, Opt
     let needs: Vec<Tid> = match &r {
         Some((_, Some(h))) => {
             // its purge author is a member of its path
-            let mut v = vec![h.signer, h.purge_author()];
+            let mut v = vec![h.author, h.purge_author()];
             v.extend(awaits);
             v.sort();
             v.dedup();

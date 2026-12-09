@@ -94,7 +94,7 @@ pub fn read_list(root: &Link, dedup: &Secret32, src: &mut dyn BlobSource, max: u
 
 impl Header {
     /// Fetches and fills every linked list, keyed by `list_secret` of the dedup secret of the
-    /// header's `signer`. A linked list at or below `CHUNK_THRESHOLD` or above `MAX_LIST_BYTES` is
+    /// header's `author`. A linked list at or below `CHUNK_THRESHOLD` or above `MAX_LIST_BYTES` is
     /// bad input.
     pub fn resolve(&mut self, src: &mut dyn BlobSource, author_dedup: &Secret32) -> Result<(), Error> {
         let key = self.list_secret(author_dedup);

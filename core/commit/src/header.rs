@@ -238,7 +238,7 @@ impl Header {
     /// Its one purge author (spec/history.md §2), in the clear in either form: a member of
     /// the path it states for every thing it writes.
     pub fn purge_author(&self) -> Tid {
-        self.path.purge_author(self.signer)
+        self.path.purge_author(self.author)
     }
 
     /// The path a split commit states for the thing at `i` among those it writes, opened under
@@ -247,7 +247,7 @@ impl Header {
         let Paths::Split(s) = &self.path else { return None };
         let listed = Split::open(key, s.entries.get(i)?)?;
         let t = self.things().get(i).copied()?;
-        Some(crate::path::thing_path(listed, &self.signer, &self.purge_author(), &t))
+        Some(crate::path::thing_path(listed, &self.author, &self.purge_author(), &t))
     }
 
     /// The epoch it writes thing `t`'s parts under (`epochs`).
@@ -322,9 +322,9 @@ impl Links {
 /// [`Header::resolve`](crate::Header::resolve) fills it; its link stays in `links`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Header {
-    /// The thing the commit is signed as (spec/wire.md §4 field 1, `Signer`): the commit is by it.
-    pub signer: Tid,
-    /// The key that signs it where it is not the one `signer`'s record holds: the second form
+    /// The thing the commit is signed as (spec/wire.md §4 field 1, `Author`): the commit is by it.
+    pub author: Tid,
+    /// The key that signs it where it is not the one `author`'s record holds: the second form
     /// `[tid, signing_key]`. Which key verifies the signature is read with the record
     /// (`osis_engine`'s `commit_key`): a decoder holds no record.
     pub key: Option<SignKey>,
@@ -518,10 +518,10 @@ impl Header {
         put_array(out, 13 + usize::from(flags != 0));
         put_uint(out, FORMAT_VERSION);
         match &self.key {
-            None => put_tid_bytes(out, &self.signer),
+            None => put_tid_bytes(out, &self.author),
             Some(k) => {
                 put_array(out, 2);
-                put_tid_bytes(out, &self.signer);
+                put_tid_bytes(out, &self.author);
                 osis_base::cbor::encode_into(&k.to_value(), out);
             }
         }
@@ -814,20 +814,20 @@ impl Header {
             [m] => item::uint(*m)?,
             _ => return Err(Error::Malformed("header arity")),
         };
-        let Some([_, signer, path, kind, ts, form, expires, aspects, purge, undoes, blind, frontier, ephemeral]) = all.get(..13).and_then(|x| <[Item; 13]>::try_from(x).ok()) else {
+        let Some([_, author, path, kind, ts, form, expires, aspects, purge, undoes, blind, frontier, ephemeral]) = all.get(..13).and_then(|x| <[Item; 13]>::try_from(x).ok()) else {
             return Err(Error::Malformed("header arity"));
         };
-        let (signer, key) = match signer.as_list() {
-            None => (item::tid(signer)?, None),
+        let (author, key) = match author.as_list() {
+            None => (item::tid(author)?, None),
             Some(l) => match (l.len(), l.first(), l.get(1)) {
-                (2, Some(t), Some(k)) => (item::tid(t)?, Some(SignKey::from_value(&k.to_value().map_err(|_| Error::Malformed("signer key"))?).ok_or(Error::Malformed("signer key: no ed25519 signing_key"))?)),
-                _ => return Err(Error::Malformed("signer")),
+                (2, Some(t), Some(k)) => (item::tid(t)?, Some(SignKey::from_value(&k.to_value().map_err(|_| Error::Malformed("author key"))?).ok_or(Error::Malformed("author key: no ed25519 signing_key"))?)),
+                _ => return Err(Error::Malformed("author")),
             },
         };
         let mut h = Header {
-            signer,
+            author,
             key,
-            path: Paths::read(path, &signer)?,
+            path: Paths::read(path, &author)?,
             kind: Kind::from_id(item::uint(kind)?).ok_or(Error::Malformed("kind"))?,
             ts: Ts::from_u64(item::uint(ts)?).ok_or(Error::Malformed("ts out of range"))?,
             form: Form::read(form)?,

@@ -151,7 +151,7 @@ fn one_path_reads_each_things_own() {
     assert_eq!(Path::one_of(each.iter().map(|(a, b)| (a, b)), s, t(9)), None);
 }
 
-// spec/wire.md §4: the commit ID, and so the signature, covers `signer`, `path` (a split form's
+// spec/wire.md §4: the commit ID, and so the signature, covers `author`, `path` (a split form's
 // author and entries included).
 #[test]
 fn author_and_path_are_signed() {
@@ -160,11 +160,11 @@ fn author_and_path_are_signed() {
         let k = key().verifying_key();
         verify_signature(&c.id(), &c.sigs, &k).unwrap();
         let flips: [&dyn Fn(&mut Header); 5] = [
-            &|h| h.signer = t(77),
+            &|h| h.author = t(77),
             &|h| h.path = Paths::One(Path::default()),
             &|h| h.path = Paths::One(Path { purge: 0, things: vec![t(2)], direct: 0 }),
-            &|h| if let Paths::Split(s) = &mut h.path { s.author = None } else { h.signer = t(78) },
-            &|h| if let Paths::Split(s) = &mut h.path { s.entries.swap(0, 1) } else { h.signer = t(79) },
+            &|h| if let Paths::Split(s) = &mut h.path { s.author = None } else { h.author = t(78) },
+            &|h| if let Paths::Split(s) = &mut h.path { s.entries.swap(0, 1) } else { h.author = t(79) },
         ];
         for flip in flips {
             let mut h = c.header.clone();
@@ -433,7 +433,7 @@ fn interim_acting_is_the_one_purge_author() {
 }
 
 // notes/path-form.md Bytes: a commit writing one thing along the empty path spends 18 bytes on
-// `signer` and `path` (16 + 2); one listed thing adds 16;
+// `author` and `path` (16 + 2); one listed thing adds 16;
 // several things along one path cost what one does; the split form 3 bytes, an author's 16, and
 // an entry per thing (117 B up to four listed things), each section 38 B for its thing's key.
 #[test]

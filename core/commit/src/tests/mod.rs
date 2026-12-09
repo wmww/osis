@@ -52,7 +52,7 @@ pub(crate) const SESSION: Form = Form::Session(NONCE);
 
 pub(crate) fn sample_header() -> Header {
     Header {
-        signer: t(1),
+        author: t(1),
         key: None,
         path: Paths::One(Path::through(t(2))),
         kind: Kind::Content,

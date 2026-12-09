@@ -1170,7 +1170,7 @@ fn snapshots_lost(w: &mut World, refs: &mut Refs, lost: &BTreeSet<CommitId>) -> 
     for (k, t, author) in by {
         for r in refs.all() {
             for b in r.engine.body_page(&t, &value_ak(), true, 0, usize::MAX).unwrap_or_default() {
-                let snapshot = r.engine.header(&b.id).is_some_and(|h| h.kind.is_compaction() && h.signer == author);
+                let snapshot = r.engine.header(&b.id).is_some_and(|h| h.kind.is_compaction() && h.author == author);
                 if snapshot {
                     out.insert(b.id, k);
                 }

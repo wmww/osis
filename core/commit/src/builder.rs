@@ -67,7 +67,7 @@ pub struct CommitBuilder {
     pub own_cover: bool,
     /// The adminless mark (`Header::adminless`).
     pub adminless: bool,
-    /// The header names the signing key (`Signer`'s second form): set where the key is not the
+    /// The header names the signing key (`Author`'s second form): set where the key is not the
     /// one `author`'s record holds.
     pub name_key: bool,
     /// The blob bound the commit is checked against: `MAX_BLOB` (tests shrink it).
@@ -175,7 +175,7 @@ impl CommitBuilder {
         };
 
         let mut header = Header {
-            signer: self.author,
+            author: self.author,
             // the key named is the one that signs: a writer never names another
             key: self.name_key.then(|| osis_base::SignKey(key.verifying_key().to_bytes())),
             path,
@@ -209,7 +209,7 @@ impl CommitBuilder {
         for (f, bytes) in lists {
             // its author's record is what a reader needs to resolve the list by: the aspect list
             // of a commit carrying it must be inline (spec/commits.md §2)
-            if f == ListField::Aspects && header.aspects.iter().any(|a| a.tid == header.signer && a.ak.as_str() == crate::retention::CREATED) {
+            if f == ListField::Aspects && header.aspects.iter().any(|a| a.tid == header.author && a.ak.as_str() == crate::retention::CREATED) {
                 return Err(Error::TooLarge("the aspect list of a commit carrying its author's creation"));
             }
             // no receiver would resolve it (`Header::resolve`)

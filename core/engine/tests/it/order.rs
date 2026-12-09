@@ -903,7 +903,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             // a commit on a node root alone stays at its node: the root is local (spec/sync-set.md §1)
             let local = lp.peers[i].engine.header(&id).is_some_and(|h| h.aspects.iter().all(|a| roots.contains(&a.tid)));
             if seen.insert(id) && !local {
-                let by = lp.peers[i].engine.header(&id).map(|h| h.signer);
+                let by = lp.peers[i].engine.header(&id).map(|h| h.author);
                 let author = ids.iter().position(|x| Some(*x) == by);
                 // from its author's node, which holds it whole: another may have dropped its parts
                 // on what it needs nothing of (another account's root); a fire is held only where
@@ -4069,7 +4069,7 @@ fn settled(mut h: Vec<Step>) -> Vec<Step> {
 /// a commit in the history).
 fn setup_grant(played: &Played, to: usize) -> usize {
     let decode = |i: usize| osis_commit::CommitBlob::decode(&played.packs[i].bytes).unwrap();
-    let account = played.authors.iter().position(|a| *a == to).map(|i| decode(i).header.signer).unwrap();
+    let account = played.authors.iter().position(|a| *a == to).map(|i| decode(i).header.author).unwrap();
     (0..played.base)
         .find(|&i| played.authors[i] == 0 && decode(i).header.aspects.iter().any(|a| a.tid == played.things[0] && a.ak.as_str() == "roles.0") && played.packs[i].bytes.windows(15).any(|w| w == account.as_bytes()))
         .unwrap()

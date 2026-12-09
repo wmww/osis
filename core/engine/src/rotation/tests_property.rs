@@ -347,7 +347,7 @@ impl Run {
     /// writes applied.
     fn after(&self, i: usize, c: &CommitId) -> Option<osis_perm::Point> {
         let h = &self.lp.peers[i].engine.core.ix.commits.get(c)?.header;
-        Some(osis_perm::Point { ts: h.ts, node: h.signer, commit: CommitId([0xff; 32]) })
+        Some(osis_perm::Point { ts: h.ts, node: h.author, commit: CommitId([0xff; 32]) })
     }
 
     /// The holders (no peers) epoch `e` of role `r` of thing `a` boxes in peer `i`'s
@@ -387,7 +387,7 @@ impl Run {
         let Some(om) = self.things.iter().find(|x| x.0 == m).map(|x| x.1) else { return true };
         let Some(dep) = tail_departure_point(self, om, m, d, r) else { return true };
         let Some(h) = core.ix.commits.get(c).map(|x| &x.header) else { return true };
-        let made = osis_perm::Point { ts: h.ts, node: h.signer, commit: *c };
+        let made = osis_perm::Point { ts: h.ts, node: h.author, commit: *c };
         !(held.contains(&dep.commit) && made < dep)
     }
 
@@ -621,7 +621,7 @@ fn rotation_history(seed: u64) -> Reached {
         }
         // drawn in history order (ts, author), not by commit ID: an ID hashes the path a role commit
         // states, so the role-paths property's two runs of a seed withhold the same writes
-        let order = |c: &CommitId| (0..N).find_map(|p| run.lp.peers[p].engine.core.ix.commits.get(c).map(|m| (m.header.ts, m.header.signer)));
+        let order = |c: &CommitId| (0..N).find_map(|p| run.lp.peers[p].engine.core.ix.commits.get(c).map(|m| (m.header.ts, m.header.author)));
         let mut lowering: Vec<CommitId> = departing.iter().copied().collect();
         lowering.sort_by_key(&order);
         all.sort_by_key(|p| order(&p.id));
@@ -909,7 +909,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
 /// lists `e` (spec/keys.md §1 Supersedes).
 fn held_while_current(run: &Run, o: usize, d: usize, t: Tid, r: Role, e: &Epoch) -> bool {
     let core = &run.lp.peers[o].engine.core;
-    let point = |c: &CommitId| core.ix.commits.get(c).map(|m| osis_perm::Point { ts: m.header.ts, node: m.header.signer, commit: *c });
+    let point = |c: &CommitId| core.ix.commits.get(c).map(|m| osis_perm::Point { ts: m.header.ts, node: m.header.author, commit: *c });
     let Some(start) = core.ix.epoch_intro.get(&(t, r, *e)).and_then(|(_, c)| point(c)) else { return false };
     let just_after = |p: osis_perm::Point| osis_perm::Point { commit: CommitId([0xff; 32]), ..p };
     let ep = core.epochs(&t).unwrap_or_default();
@@ -961,7 +961,7 @@ fn dump(run: &mut Run, o: usize, d: usize, k: Key, own: &BTreeSet<Key>, excused:
         out.push(format!("thing {i}: {t:?}, mint admin peer {ow}"));
     }
     if let Some(m) = run.made.get(&k) {
-        let rotator = run.lp.peers[o].engine.core.ix.epoch_intro.get(&k).and_then(|(_, c)| run.lp.peers[o].engine.core.ix.commits.get(c)).map(|c| name(run, &c.header.signer));
+        let rotator = run.lp.peers[o].engine.core.ix.epoch_intro.get(&k).and_then(|(_, c)| run.lp.peers[o].engine.core.ix.commits.get(c)).map(|c| name(run, &c.header.author));
         let blind: Vec<String> = m.blind.iter().map(|(t, e)| format!("{} at {}", name(run, t), ep(e))).collect();
         let carried: Vec<String> = m.carried.iter().map(ep).collect();
         out.push(format!("made by {rotator:?}: below {:?}, blind {blind:?}, carried {carried:?}, held the lost commits {:?}", m.below, lost.iter().map(|c| m.held.contains(c)).collect::<Vec<_>>()));

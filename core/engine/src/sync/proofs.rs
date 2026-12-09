@@ -191,7 +191,7 @@ impl Engine {
             let Some(h) = self.header(c) else { continue };
             let Some(ai) = h.aspect_index(t, "roles.0") else { continue };
             certs.commits.entry(*c).or_default().insert(ai);
-            certs.records.insert(h.signer);
+            certs.records.insert(h.author);
             self.add_closure(&ev, &BTreeSet::from([(*c, *t)]), &mut certs);
         }
         certs.records.extend(also.iter().copied());

@@ -36,7 +36,7 @@ pub fn delta_ctx(h: &Header, id: &CommitId, ai: usize, interner: &mut Interner) 
     let a = h.aspects.get(ai).ok_or(Error::Malformed("part index out of range"))?;
     let own = match h.form {
         Form::Commit => interner.commit(*id),
-        Form::Session(nonce) => interner.session(osis_crdt::Session { node: h.signer, nonce }),
+        Form::Session(nonce) => interner.session(osis_crdt::Session { node: h.author, nonce }),
     };
     Ok(DeltaCtx { ts: h.ts, own, range: CounterRange { lo: a.lo, hi: a.hi }, kind: h.kind.delta_kind() })
 }

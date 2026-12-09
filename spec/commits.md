@@ -12,7 +12,7 @@
 A commit is a signed header listing one delta per aspect it touches. Encoding: spec/wire.md §4.
 - Fields:
   - format version (spec/versioning.md §1);
-  - the **signer**: the tid of the thing the commit is signed as, its **author**, and the signing key where it is not the one that thing's creation record holds (spec/permissions.md §1);
+  - the **author**: the tid of the thing the commit is signed as, and the signing key where it is not the one that thing's creation record holds (spec/permissions.md §1);
   - the **paths**: for each thing it writes, the path it is written along, and its one purge author (spec/history.md §2). One path in the clear where every thing's is read off it, else the split form: the purge author in the clear and each thing's path sealed to the nodes that judge that thing (spec/wire.md §4 field 2). A write is never refused or split for its paths: one commit may write things its author reaches through different holders;
   - kind, content or role (§2), and the compaction-snapshot marker;
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
@@ -70,7 +70,7 @@ A commit's writes take dots in one of two forms.
 A node verifies a commit's header once, then judges, holds and applies each delta on its own.
 
 ### Verification
-- A commit's signature MUST verify under its signing key (the key the `signer` field names, else its author's record's key). Receivers dedup by commit ID.
+- A commit's signature MUST verify under its signing key (the key the `author` field names, else its author's record's key). Receivers dedup by commit ID.
 - Each **delta** is judged on its own, along the path its commit states for its thing (spec/permissions.md §1.4 Path, spec/validity.md §2). An invalid delta is un-merged alone (spec/crdt.md §4.6); the commit's other deltas stand.
 - Two commits of one session whose counter ranges on one aspect overlap are both invalid, but for their `created.0` deltas.
 - A commit blob whose clear prefix disagrees with its header (its expiry, spec/sync-store.md §1) is bad input.

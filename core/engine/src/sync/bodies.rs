@@ -1389,7 +1389,7 @@ impl Engine {
         let ctx = self.reading_ctx(s, &t)?;
         let Some(b) = self.commit_bodies_under(&ctx, c)?.into_iter().next() else { return Ok(Promote::Never) };
         let Some(h) = self.header(c) else { return Ok(Promote::NotYet) };
-        if crate::engine::write::role_of(&self.core, &h.signer, &t, h.ts) < Some(Role::Write) || !self.judged_valid(c, &b.parts) {
+        if crate::engine::write::role_of(&self.core, &h.author, &t, h.ts) < Some(Role::Write) || !self.judged_valid(c, &b.parts) {
             return Ok(Promote::Never);
         }
         let parts: crate::per_unit::Parts = b.parts.iter().copied().collect();

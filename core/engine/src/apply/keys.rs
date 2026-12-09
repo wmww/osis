@@ -179,7 +179,7 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, thing: &T
     if keysets.is_empty() {
         return;
     }
-    let at = osis_perm::Point { ts: h.ts, node: h.signer, commit: *id };
+    let at = osis_perm::Point { ts: h.ts, node: h.author, commit: *id };
     for k in keysets {
         if h.kind == Kind::Role {
             note_intro(core, h, id, thing, k.role, k.epoch);
@@ -197,7 +197,7 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, thing: &T
             held.key = k.key;
         }
         held.since = Some(held.since.map_or(at, |x| x.min(at)));
-        held.names.insert((k.names, h.signer));
+        held.names.insert((k.names, h.author));
         for (m, x, causes) in &k.left_out {
             held.left_out.entry(*m).or_default().entry(*x).or_default().extend(causes.iter().copied());
         }
@@ -728,7 +728,7 @@ pub(crate) fn after_join(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]
                 && a.ak.as_str() == "secrets.0"
                 && !valid.get(*ai).copied().unwrap_or(false)
             {
-                read_invalid(tx, &h.id(), h.signer, a.tid, &d.fragment)?;
+                read_invalid(tx, &h.id(), h.author, a.tid, &d.fragment)?;
             }
         }
     }
@@ -1107,7 +1107,7 @@ pub(crate) fn pending_boxes(tx: &mut Tx<'_>, blob: &osis_commit::CommitBlob, id:
         if (s.boxes.is_empty() && s.history.is_empty()) || tx.txn.get_local(&sealed_key(id, &a))?.is_some() {
             continue;
         }
-        out.push((a, s, osis_keys::Unchecked { author: blob.header.signer, commit: *id }));
+        out.push((a, s, osis_keys::Unchecked { author: blob.header.author, commit: *id }));
     }
     Ok(out)
 }
@@ -1920,7 +1920,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         // g's box to H, beside a part on H a later build wrote, signed again by O
         let gb = osis_commit::CommitBlob::decode(&lp.peers[o].engine.commit_bytes(&g).unwrap().unwrap()).unwrap();
         let gh = &gb.header;
-        let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Role, gh.ts, gh.signer, osis_commit::Path::default(), gh.form);
+        let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Role, gh.ts, gh.author, osis_commit::Path::default(), gh.form);
         let parked = osis_base::encode(&Value::List(vec![Value::Bytes(vec![0; 16]), Value::List(vec![]), Value::List(vec![]), Value::List(vec![Value::Int(99)])]));
         cb.aspects.push(osis_commit::AspectWrite::new(h, osis_base::Ak::new("secrets.0").unwrap(), 100, 101, parked));
         for p in &gb.parts {

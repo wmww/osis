@@ -316,10 +316,10 @@ pub(crate) fn commit_key(h: &Header, author: &CreationRecord) -> Result<Verifyin
 /// `commit_key` of a header naming `named` (`None`: the first form).
 fn named_key(named: Option<osis_base::SignKey>, author: &CreationRecord) -> Result<osis_base::SignKey> {
     Ok(match (named, author.key()) {
-        (Some(k), Some(r)) if k == r => return Err(Error::BadInput("a signer field's second form naming its record's key")),
+        (Some(k), Some(r)) if k == r => return Err(Error::BadInput("an author field's second form naming its record's key")),
         (Some(k), _) => k,
         (None, Some(r)) => r,
-        (None, None) => return Err(Error::BadInput("a signer field's first form on a thing whose record holds no key")),
+        (None, None) => return Err(Error::BadInput("an author field's first form on a thing whose record holds no key")),
     })
 }
 
@@ -608,7 +608,7 @@ pub(crate) fn resolve_lists(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitI
 /// here, else leaves it as it was. Whether it is resolved.
 pub(crate) fn resolve_held(tx: &mut Tx<'_>, h: &mut Header) -> bool {
     if !h.is_resolved()
-        && let Some(dedup) = tx.core.dedup(&h.signer)
+        && let Some(dedup) = tx.core.dedup(&h.author)
     {
         let mut r = h.clone();
         if r.resolve(&mut TxBlobs::new(&mut tx.blobs, tx.txn.is_memory()), &dedup).is_ok() {
@@ -647,12 +647,12 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     if !blob.header.is_resolved() {
         // a held author's signature first: a false one costs no list. An author's record carried
         // by this commit waits for the lists: only the aspects say which part holds it
-        if let Some(rec) = tx.core.created(&blob.header.signer).cloned()
+        if let Some(rec) = tx.core.created(&blob.header.author).cloned()
             && let Ok(vk) = commit_key(&blob.header, &rec)
         {
             *known = Some(check_signature(tx, blob, id, &vk, *known)?);
         }
-        let Some(dedup) = tx.core.dedup(&blob.header.signer) else { return Ok(Exam::Awaits(Reason::UnknownCreated(blob.header.signer))) };
+        let Some(dedup) = tx.core.dedup(&blob.header.author) else { return Ok(Exam::Awaits(Reason::UnknownCreated(blob.header.author))) };
         if !resolve_lists(tx, blob, id, &dedup)? {
             return Ok(Exam::Pending(Reason::WaitBlobs));
         }
@@ -664,7 +664,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     let carried = carried_records(&h, blob, id);
     // the record of its purge author, a member of every thing's path
     let acting = h.purge_author();
-    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.signer, acting]).filter_map(|t| tx.core.created(&t).map(|r| (t, r.clone()))).collect();
+    let held: BTreeMap<Tid, CreationRecord> = h.aspects.iter().map(|a| a.tid).chain([h.author, acting]).filter_map(|t| tx.core.created(&t).map(|r| (t, r.clone()))).collect();
     let chain_rec = |t: &Tid, core: &crate::engine::Core| -> Option<CreationRecord> { core.created(t).cloned().or_else(|| carried.get(t).cloned()) };
     let record = |t: &Tid| -> Option<CreationRecord> { held.get(t).cloned().or_else(|| carried.get(t).cloned()) };
     let author = match header_wait(&h, &record) {
@@ -737,7 +737,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         blob.parts.retain(|p| !junk.contains(&p.ai));
         unjudged.retain(|ai, _| !junk.contains(ai));
         named.retain(|ai, _| !junk.contains(ai));
-        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.signer), detail: "delta hash".into() }, tx.core.hlc.mono());
+        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.author), detail: "delta hash".into() }, tx.core.hlc.mono());
     }
     if only_junk {
         return Err(Error::BadInput("delta hash"));
@@ -758,7 +758,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     }
     let mut interner = Interner::new();
     // tests let a local writer break the writer rules, to test receivers
-    let rules = !(tx.core.skip_writer_rules && h.signer == tx.core.tid());
+    let rules = !(tx.core.skip_writer_rules && h.author == tx.core.tid());
     let mut bad: Vec<usize> = Vec::new();
     let mut fault: Option<Error> = None;
     // a part waiting for its write epoch is judged bad by itself now (`bad_alone`)
@@ -777,7 +777,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         if let Some(held) = tx.core.created(t)
             && held != rec
         {
-            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::CollidingRecord, tids: vec![*t], commit: Some(*id), peer: Some(h.signer), detail: String::new() }, tx.core.hlc.mono());
+            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::CollidingRecord, tids: vec![*t], commit: Some(*id), peer: Some(h.author), detail: String::new() }, tx.core.hlc.mono());
         }
     }
     let mut out = Parts { signed, whole: Vec::new(), streamed: Vec::new(), waiting: None, bad: fault, stripped: Vec::new() };
@@ -831,7 +831,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     let grants = if hostile { Vec::new() } else { grant_unreached(tx.core, &h, id, &out.whole, &chain_rec) };
     for ai in grants {
         out.whole.retain(|x| x.0 != ai);
-        unjudged.insert(ai, Reason::MissingChain(h.signer));
+        unjudged.insert(ai, Reason::MissingChain(h.author));
     }
     if !bad.is_empty() {
         // only bad parts beside parts of it awaiting a record (`note_unjudged`): unjudgeable,
@@ -847,7 +847,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         }
         blob.parts.retain(|p| !bad.contains(&p.ai));
         let detail = out.bad.as_ref().map(|e| e.to_string()).unwrap_or_default();
-        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.signer), detail }, tx.core.hlc.mono());
+        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.author), detail }, tx.core.hlc.mono());
     }
     // nothing else held and a part cannot be judged: unjudgeable
     if out.ais().is_empty() && aside.keys.is_empty() && let Some(r) = unjudged.values().next().cloned() {
@@ -1015,7 +1015,7 @@ pub(crate) fn named_waits(core: &crate::engine::Core, t: &Tid, e: &osis_crypto::
 // the other listed things' records, and those up their chains, are each part's wait
 // (`thing_wait`)
 fn header_wait(h: &Header, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> std::result::Result<CreationRecord, Reason> {
-    let author = record(&h.signer).ok_or(Reason::MissingChain(h.signer))?;
+    let author = record(&h.author).ok_or(Reason::MissingChain(h.author))?;
     let acting = h.purge_author();
     record(&acting).map(|_| author).ok_or(Reason::UnknownCreated(acting))
 }
@@ -1070,8 +1070,8 @@ fn thing_wait(
         }
     }
     let grant = validity::grant_ak(a.ak.as_str());
-    let at = if grant { validity::Place::Write(osis_perm::Point { ts: h.ts, node: h.signer, commit: *id }, None) } else { validity::Place::Start(h.ts) };
-    validity::unreached(core, h.signer, h.key, along, direct, &a.tid, grant, grant, at, &|t| chain_rec(t, core)).then_some(Reason::MissingChain(h.signer))
+    let at = if grant { validity::Place::Write(osis_perm::Point { ts: h.ts, node: h.author, commit: *id }, None) } else { validity::Place::Start(h.ts) };
+    validity::unreached(core, h.author, h.key, along, direct, &a.tid, grant, grant, at, &|t| chain_rec(t, core)).then_some(Reason::MissingChain(h.author))
 }
 
 /// The decoded `roles.0` parts among `whole` whose every grant write is unjudgeable
@@ -1378,7 +1378,7 @@ fn pend_aside(tx: &mut Tx<'_>, id: &CommitId, applied: &CommitBlob, w: Waiting) 
         return Ok(());
     }
     if w.reason == Reason::Parked {
-        return park(tx, id, &rest.encode(), rest.header.aspects.iter().map(|a| a.tid).collect(), Some(rest.header.signer), Some(&rest.header));
+        return park(tx, id, &rest.encode(), rest.header.aspects.iter().map(|a| a.tid).collect(), Some(rest.header.author), Some(&rest.header));
     }
     // the applied commit's held verdict answers for these signatures (`signature`)
     pend(tx, id, PendingKind::Pending, None, &rest.encode(), w.reason.clone(), Some(&rest.header))
@@ -1485,7 +1485,7 @@ fn with_pending(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<
         // so checked as such
         if sigs != merged.sigs {
             let carried = carried_records(&merged.header, &merged, id);
-            let author = tx.core.created(&merged.header.signer).cloned().or_else(|| carried.get(&merged.header.signer).cloned());
+            let author = tx.core.created(&merged.header.author).cloned().or_else(|| carried.get(&merged.header.author).cloned());
             if let Some(author) = author
                 && let Ok(vk) = commit_key(&merged.header, &author)
                 && let Some(s) = signature(tx.core, id, &sigs, &vk, None)
@@ -1551,11 +1551,11 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
             }
             let things = blob.header.aspects.iter().map(|a| a.tid).collect();
             if w.reason == Reason::Parked && w.others.is_empty() {
-                park(tx, id, &blob.encode(), things, Some(blob.header.signer), Some(&blob.header))?;
+                park(tx, id, &blob.encode(), things, Some(blob.header.author), Some(&blob.header))?;
                 return Ok(Ingested::Parked(*id));
             }
             if w.reason == Reason::Parked {
-                tell_parked(tx, id, things, Some(blob.header.signer));
+                tell_parked(tx, id, things, Some(blob.header.author));
             }
             pend(tx, id, PendingKind::Pending, known, &blob.encode(), w.reason.clone(), Some(&blob.header))?;
             Ingested::Pending(*id, w.reason)
@@ -1613,10 +1613,10 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
     let mut b = blob.clone();
     // a path stating a grant nobody granted its author gives it nothing (`thing_wait`)
     let h = blob.header.clone();
-    let ungranted = |ai: usize| Error::Permission { tid: h.aspects.get(ai).map_or(h.signer, |a| a.tid), needs: osis_base::Role::Write };
+    let ungranted = |ai: usize| Error::Permission { tid: h.aspects.get(ai).map_or(h.author, |a| a.tid), needs: osis_base::Role::Write };
     match examine(tx, &mut b, &id, &BTreeSet::new(), Origin::Local, &mut Some(signed))? {
-        Exam::Ready(Parts { waiting: Some(w), .. }) if w.reason == Reason::MissingChain(h.signer) => Err(ungranted(w.parts.first().map_or(0, |p| p.ai))),
-        Exam::Awaits(Reason::MissingChain(s)) if s == h.signer => Err(ungranted(0)),
+        Exam::Ready(Parts { waiting: Some(w), .. }) if w.reason == Reason::MissingChain(h.author) => Err(ungranted(w.parts.first().map_or(0, |p| p.ai))),
+        Exam::Awaits(Reason::MissingChain(s)) if s == h.author => Err(ungranted(0)),
         Exam::Ready(parts) if parts.waiting.is_some() => Err(Error::Misuse("own commit not applicable: a part waits")),
         // a node never writes a part others would drop
         Exam::Ready(Parts { bad: Some(e), .. }) if !tx.core.skip_writer_rules => Err(e),
@@ -1628,7 +1628,7 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
             apply_verified(tx, &b, parts, Origin::Local, received)?;
             // never emit a delta others would un-merge
             if !tx.core.skip_writer_rules && tx.core.ix.commits.get(&id).is_some_and(|m| m.valid().iter().any(|v| !v)) {
-                return Err(Error::Permission { tid: b.header.aspects.first().map_or(b.header.signer, |a| a.tid), needs: osis_base::Role::Write });
+                return Err(Error::Permission { tid: b.header.aspects.first().map_or(b.header.author, |a| a.tid), needs: osis_base::Role::Write });
             }
             Ok(())
         }
@@ -2192,7 +2192,7 @@ impl Engine {
             let m = self.core.ix.commits.get(id)?;
             let ai = m.aspect(tid, &ak)?;
             let purge_author = m.valid_at(ai).then_some(m.view.purge_author)?;
-            Some(Creation { commit: *id, ts: m.header.ts, node: m.header.signer, purge_author, received: m.received })
+            Some(Creation { commit: *id, ts: m.header.ts, node: m.header.author, purge_author, received: m.received })
         })
     }
 
@@ -2220,7 +2220,7 @@ impl Engine {
                     continue;
                 }
                 let purge_author = m.view.purge_author;
-                let c = Creation { commit: *id, ts: m.header.ts, node: m.header.signer, purge_author, received: m.received };
+                let c = Creation { commit: *id, ts: m.header.ts, node: m.header.author, purge_author, received: m.received };
                 if best.as_ref().is_none_or(|b| shown(&c) > shown(b)) {
                     best = Some(c);
                 }
@@ -2933,7 +2933,7 @@ mod tests {
     /// Whether `sigs` are the signature of commit `id` (header `h`) by its key (`commit_key`), from
     /// what is held: `false` when that cannot be told.
     fn signed_at(core: &crate::engine::Core, id: &osis_base::CommitId, h: &osis_commit::Header, sigs: &osis_commit::Sigs) -> bool {
-        let Some(r) = core.created(&h.signer) else { return false };
+        let Some(r) = core.created(&h.author) else { return false };
         super::commit_key(h, r).is_ok_and(|vk| super::signature(core, id, sigs, &vk, None).is_some())
     }
 
@@ -2990,7 +2990,7 @@ mod tests {
             let e = &mut lp.peers[1].engine;
             assert!(!signed_at(&e.core, id, &genuine.header, &forged.sigs), "forged signature bytes");
             assert!(signed_at(&e.core, id, &genuine.header, &genuine.sigs));
-            let as_other = osis_commit::Header { signer: other, ..genuine.header.clone() };
+            let as_other = osis_commit::Header { author: other, ..genuine.header.clone() };
             assert!(!signed_at(&e.core, id, &as_other, &genuine.sigs), "the genuine bytes under another key");
         }
     }

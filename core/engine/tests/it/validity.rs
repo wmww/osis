@@ -641,7 +641,7 @@ fn snapshot_vouches_for_its_writes() {
         lp.sync_all().unwrap();
         add_tag(&mut lp, 1, d, "mon");
         sync(&mut lp, 1, 0);
-        let mon = lp.peers[1].engine.commit_ids().into_iter().filter(|c| lp.peers[1].engine.header(c).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).max_by_key(|c| lp.peers[1].engine.header(c).unwrap().ts).unwrap();
+        let mon = lp.peers[1].engine.commit_ids().into_iter().filter(|c| lp.peers[1].engine.header(c).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).max_by_key(|c| lp.peers[1].engine.header(c).unwrap().ts).unwrap();
         lp.advance(DAY);
         add_tag(&mut lp, 1, d, "x");
         sync(&mut lp, 1, 0);
@@ -653,7 +653,7 @@ fn snapshot_vouches_for_its_writes() {
         let both = BTreeSet::from(["mon".to_string(), "x".to_string()]);
         assert_eq!(tags(&mut lp, 0, d), both, "Alice: the snapshot vouches for x");
         // Dave: everything of Alice's but Bob's own commits
-        let pks: Vec<_> = packages_for(&mut lp, 0, 3).into_iter().filter(|p| lp.peers[0].engine.header(&p.id).is_some_and(|h| h.signer != b)).collect();
+        let pks: Vec<_> = packages_for(&mut lp, 0, 3).into_iter().filter(|p| lp.peers[0].engine.header(&p.id).is_some_and(|h| h.author != b)).collect();
         let (late, early): (Vec<_>, Vec<_>) = pks.into_iter().partition(|p| if removal_first { p.id == snap } else { p.id == rv });
         for pk in early.iter().chain(&late) {
             lp.deliver(3, pk).unwrap();
@@ -682,7 +682,7 @@ fn entry_by(src: osis_crdt::Source, ts: osis_base::Ts, lo: u64, k: &str, v: &str
 /// The own source of held commit `c` at peer `i` (a session-form commit's session).
 fn source_of(lp: &LocalPeer, i: usize, c: &osis_base::CommitId) -> osis_crdt::Source {
     let h = lp.peers[i].engine.header(c).unwrap();
-    h.form.own_source(h.signer, *c)
+    h.form.own_source(h.author, *c)
 }
 
 /// Frontiers of one session source.
@@ -766,7 +766,7 @@ fn snapshot_before_grant_counts() {
     lp.advance(DAY);
     let snap = lp.peers[0].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
     // Dave: Alice's commits but the grant, then the grant
-    let pks: Vec<_> = packages_reading(&mut lp, 0, 2, d).into_iter().filter(|p| lp.peers[0].engine.header(&p.id).is_some_and(|h| h.signer != b)).collect();
+    let pks: Vec<_> = packages_reading(&mut lp, 0, 2, d).into_iter().filter(|p| lp.peers[0].engine.header(&p.id).is_some_and(|h| h.author != b)).collect();
     let (holders, content): (Vec<_>, Vec<_>) = pks.into_iter().partition(|p| p.id == g);
     for pk in &content {
         lp.deliver(2, pk).unwrap();
@@ -882,7 +882,7 @@ fn entry_created_after_lowering(snapshot_first: bool) {
     let snap_id = applied(lp.peers[2].receive(&snap, Vec::new()).unwrap());
     // Dave: Alice's and Carol's commits (the snapshot among them), none of Bob's
     for from in [0, 2] {
-        let mut pks: Vec<_> = packages_for(&mut lp, from, 3).into_iter().filter(|p| lp.peers[from].engine.header(&p.id).is_some_and(|h| h.signer != b)).collect();
+        let mut pks: Vec<_> = packages_for(&mut lp, from, 3).into_iter().filter(|p| lp.peers[from].engine.header(&p.id).is_some_and(|h| h.author != b)).collect();
         if snapshot_first {
             pks.sort_by_key(|p| p.id != snap_id);
         }
@@ -1218,7 +1218,7 @@ fn unmerge_paged_matches_fresh_large() {
         // B's writes last
         let mut fresh = lp.fresh_reader(0, d, 8001);
         let pks = lp.packages_to_peer(0, &mut fresh).unwrap();
-        let is_b = |lp: &LocalPeer, id: &osis_base::CommitId| lp.peers[0].engine.header(id).is_some_and(|h| h.signer == b && !is_role(&lp.peers[0].engine, id));
+        let is_b = |lp: &LocalPeer, id: &osis_base::CommitId| lp.peers[0].engine.header(id).is_some_and(|h| h.author == b && !is_role(&lp.peers[0].engine, id));
         for p in pks.iter().filter(|p| !is_b(&lp, &p.id)).chain(pks.iter().filter(|p| is_b(&lp, &p.id))) {
             fresh.engine.ingest(&p.bytes, p.blobs.clone()).unwrap();
         }
@@ -1423,7 +1423,7 @@ fn differing_copies_join_by_copy_order_alike() {
             assert_eq!(lp.peers[i].engine.get(&d, &reg).unwrap(), Some(want), "peer {i}");
             // history: from verified commits only
             let e = &lp.peers[i].engine;
-            let by_bob = e.held_commits(&[(d, reg.clone())]).iter().any(|x| x.header.signer == b);
+            let by_bob = e.held_commits(&[(d, reg.clone())]).iter().any(|x| x.header.author == b);
             assert_eq!(by_bob, real_first.is_some(), "peer {i}: Bob's commit listed only where held");
             let ch = e.changed(&d).unwrap();
             assert_eq!(ch.commit == real, real_first.is_some(), "peer {i}: last change");
@@ -1755,7 +1755,7 @@ fn lowered_compactor_snapshot_by_frontier() {
         lp.sync_all().unwrap();
         // Dave gets only what is delivered below
         push_reader(&mut lp, d, 6100);
-        let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
+        let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
         lp.advance(DAY);
         let snap = lp.peers[2].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
         sync(&mut lp, 2, 0);
@@ -1802,7 +1802,7 @@ fn reader_copy_voids_no_valid_carrier() {
         lp.sync_all().unwrap();
         add_tag(&mut lp, 1, d, "bob");
         lp.sync_all().unwrap();
-        let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
+        let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
         lp.advance(1_000);
         let snap = lp.peers[0].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
         let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
@@ -1840,7 +1840,7 @@ fn valid_carrier_dropped_alike_either_order() {
     lp.sync_all().unwrap();
     add_tag(&mut lp, 1, d, "bob");
     lp.sync_all().unwrap();
-    let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
+    let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
     lp.advance(1_000);
     let snap = lp.peers[0].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
     lp.advance(1_000);
@@ -1944,7 +1944,7 @@ fn snapshot_extra_dot_of_dropped_delta_joins_alike() {
 #[test]
 fn removed_holder_write_compacted_earlier_stays_alike() {
     let (mut lp, d, b, _) = setup();
-    let id_of = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.commit_ids().into_iter().filter(|c| lp.peers[i].engine.header(c).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).max_by_key(|c| lp.peers[i].engine.header(c).unwrap().ts).unwrap();
+    let id_of = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.commit_ids().into_iter().filter(|c| lp.peers[i].engine.header(c).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).max_by_key(|c| lp.peers[i].engine.header(c).unwrap().ts).unwrap();
     add_tag(&mut lp, 1, d, "mon");
     lp.sync_all().unwrap();
     lp.advance(DAY);
@@ -2023,7 +2023,7 @@ fn coverer_lowered_after_cover_drop_alike() {
         let mut obs = reader(&mut lp, 0, d, 0x5fa1);
         add_tag(&mut lp, 1, d, "bob");
         lp.sync_all().unwrap();
-        let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
+        let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
         lp.advance(1_000);
         let s1 = lp.peers[0].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
         sync(&mut lp, 0, 2);
@@ -2092,7 +2092,7 @@ fn invalidated_copy_of_shared_dot_goes_alike() {
     add_tag(&mut lp, 1, d, "bob");
     lp.sync_all().unwrap();
     let tags_ak = ak("t:tags.0");
-    let bob = lp.peers[1].engine.commit_ids().into_iter().find(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak == tags_ak))).unwrap();
+    let bob = lp.peers[1].engine.commit_ids().into_iter().find(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak == tags_ak))).unwrap();
     let bh = lp.peers[1].engine.header(&bob).unwrap();
     let lo = bh.aspects.iter().find(|a| a.ak == tags_ak).unwrap().lo;
     let empty = osis_crdt::Fragment::default();
@@ -2429,7 +2429,7 @@ fn missing_snapshot_not_covered_by_older() {
     lp.advance(1_000);
     add_tag(&mut lp, 1, d, "bob");
     lp.sync_all().unwrap();
-    let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.ak == tags_ak))).collect();
+    let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak == tags_ak))).collect();
     lp.advance(1_000);
     let s1 = lp.peers[0].engine.snapshot(&d, &tags_ak).unwrap().unwrap();
     sync(&mut lp, 0, 2);
@@ -2471,7 +2471,7 @@ fn flipped_snapshot_leaves_frontier_alike() {
     let (mut lp, d, b, c) = setup();
     add_tag(&mut lp, 1, d, "bob");
     sync(&mut lp, 1, 2);
-    let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.signer == b)).collect();
+    let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b)).collect();
     lp.advance(1_000);
     let snap = lp.peers[2].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
     sync(&mut lp, 2, 0);
@@ -2615,7 +2615,7 @@ fn late_snapshot_part_received_when_it_came() {
     add_tag(&mut lp, 1, d, "bob");
     sync(&mut lp, 1, 2);
     // Bob's commits on d
-    let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.signer == b && h.aspects.iter().any(|a| a.tid == d))).collect();
+    let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.tid == d))).collect();
     lp.advance(1_000);
     let snap = lp.peers[2].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
     sync(&mut lp, 2, 0);
@@ -4594,7 +4594,7 @@ fn every_stated_path_is_a_chain_of_held_grants() {
     let mut checked = 0;
     for id in ids {
         let Some(h) = e.header(&id) else { continue };
-        if h.kind.is_role() || h.purge_author() != h.signer {
+        if h.kind.is_role() || h.purge_author() != h.author {
             continue;
         }
         let pk = e.package(&id).unwrap().unwrap();
@@ -4603,7 +4603,7 @@ fn every_stated_path_is_a_chain_of_held_grants() {
         let chain = |e: &osis_engine::Engine, x: Tid| std::iter::successors(Some(x), |y| e.core.created(y).and_then(|r| r.mint_admin())).take(70).collect::<Vec<_>>();
         let hop = |e: &osis_engine::Engine, from: Tid, to: Tid| from == to || e.key_role(&to, &from).is_some() || chain(e, to).contains(&from);
         for (t, listed) in paths_stated(&c) {
-            let mut at = h.signer;
+            let mut at = h.author;
             for x in listed.iter().copied().chain([t]) {
                 assert!(hop(e, at, x), "{id:?}: {at:?} holds nothing on {x:?} (path to {t:?}: {listed:?})");
                 at = x;
@@ -4815,7 +4815,7 @@ fn one_path_in_the_clear_only_where_it_shows_no_reader_another_roster() {
 }
 
 // spec/wire.md §4 field 2; notes/path-form.md One path: a creation states one path in the
-// clear: minted with the node thing along the empty path (18 B on `signer` and `path`); under a
+// clear: minted with the node thing along the empty path (18 B on `author` and `path`); under a
 // parent the author holds by a grant along `[D]` (34 B), the new thing one record grant past it.
 // spec/permissions.md §1.4 Path (nothing but the stated path judges a part): a write acting as D on
 // E, which D holds no role on, is refused: no path through D gives the role.

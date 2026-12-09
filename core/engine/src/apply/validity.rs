@@ -168,7 +168,7 @@ pub(crate) fn note_addenda(core: &mut Core, h: &Header, id: &CommitId, parts: &[
     if h.kind != Kind::Content {
         return;
     }
-    let point = Point { ts: h.ts, node: h.signer, commit: *id };
+    let point = Point { ts: h.ts, node: h.author, commit: *id };
     let mut out = Vec::new();
     for (ai, a) in h.aspects.iter().enumerate().filter(|(_, a)| ct::is_addenda(a.ak.as_str())) {
         match parts.iter().find(|(x, _)| *x == ai) {
@@ -675,23 +675,23 @@ impl<'a> Reach<'a> {
 pub(crate) fn writes_unreached(core: &Core, h: &Header, id: &CommitId, ai: usize, es: &[Entry], known: bool, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
     let (Some(a), osis_commit::Paths::One(p)) = (h.aspects.get(ai), &h.path) else { return false };
     let along = p.to(&a.tid);
-    let end = along.last().copied().unwrap_or(h.signer);
-    let point = Point { ts: h.ts, node: h.signer, commit: *id };
+    let end = along.last().copied().unwrap_or(h.author);
+    let point = Point { ts: h.ts, node: h.author, commit: *id };
     let g = Grants::of(a.ak.as_str());
     let ops = match g.filter(|_| known) {
         Some(g) => grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).0,
         None => Vec::new(),
     };
     // the key its signature verified with (`apply::commit_key`)
-    let key = h.key.or_else(|| record(&h.signer).and_then(|r| r.key())).unwrap_or(SignKey([0; 32]));
+    let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key())).unwrap_or(SignKey([0; 32]));
     let mut reach = Reach::new(core, record);
     if ops.is_empty() {
-        return reach.unreached(key, h.signer, along, p.direct, a.tid, true, None, Place::Write(point, None));
+        return reach.unreached(key, h.author, along, p.direct, a.tid, true, None, Place::Write(point, None));
     }
-    let mint = chains([h.signer, a.tid].into_iter().chain(along.iter().copied()), record);
+    let mint = chains([h.author, a.tid].into_iter().chain(along.iter().copied()), record);
     ops.iter().all(|o| {
-        let at = Place::Write(point, Some(write_place(&mint, key, h.signer, along, p.direct, a.tid, o.holder)));
-        reach.unreached(key, h.signer, along, p.direct, a.tid, true, Reach::leaving(key, h.signer, &end, along, &o.holder), at)
+        let at = Place::Write(point, Some(write_place(&mint, key, h.author, along, p.direct, a.tid, o.holder)));
+        reach.unreached(key, h.author, along, p.direct, a.tid, true, Reach::leaving(key, h.author, &end, along, &o.holder), at)
     })
 }
 
@@ -902,7 +902,7 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
         };
         let f = d.fragment();
         let ts = if h.kind.is_compaction() { f.winners().iter().map(|w| w.stamp.ts).max().unwrap_or(h.ts) } else { h.ts };
-        let p = Point { ts, node: h.signer, commit: *id };
+        let p = Point { ts, node: h.author, commit: *id };
         if core.ix.retention.get(&a.tid).is_none_or(|l| !l.contains_key(&p)) {
             core.ix.retention.insert(a.tid, p, Arc::new(setting.clone()));
         }
@@ -1077,12 +1077,12 @@ fn read(core: &Core, id: &CommitId, h: &Header, view: &View, carries: bool) -> o
         }
     }
     let carriers = if void || !carries { Vec::new() } else { crate::retention::snapshot::carriers(core, id, view) };
-    osis_perm::Held { id: *id, ts: h.ts, author: h.signer, key: signing_key(core, view), parts, role: core.ix.held.held_commit(id), carriers }
+    osis_perm::Held { id: *id, ts: h.ts, author: h.author, key: signing_key(core, view), parts, role: core.ix.held.held_commit(id), carriers }
 }
 
 /// [author, the things `t` is written along] of the path commit `h` states for `t` (`stated`).
 pub(crate) fn chain(h: &Header, view: &View, t: &Tid) -> Option<Vec<Tid>> {
-    stated(h, view, t).map(|(along, _, _)| std::iter::once(h.signer).chain(along).collect())
+    stated(h, view, t).map(|(along, _, _)| std::iter::once(h.author).chain(along).collect())
 }
 
 /// The walk's index of purge item `j` of a commit with header `h` (`reading`).
@@ -1228,7 +1228,7 @@ fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
     let now = parts_valid(core, h, &m.view, id);
     (now != m.valid()).then(|| {
         let parts: Vec<_> = h.aspects.iter().zip(m.valid().iter().zip(&now)).filter(|(_, (a, b))| a != b).map(|(x, (a, _))| (x.tid, x.ak.as_str(), *a)).collect();
-        format!("validity of {id:?} ({:?} by {}): {parts:?}", h.kind, h.signer)
+        format!("validity of {id:?} ({:?} by {}): {parts:?}", h.kind, h.author)
     })
 }
 
@@ -1344,7 +1344,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     for (id, now) in news {
         let Some(m) = tx.core.ix.commits.get(&id) else { continue };
         let h = m.header.clone();
-        if h.signer == me && h.kind.has_own_writes() && m.valid().iter().zip(&now).any(|(a, b)| *a && !*b) {
+        if h.author == me && h.kind.has_own_writes() && m.valid().iter().zip(&now).any(|(a, b)| *a && !*b) {
             own_fell.push((id, h.aspects.iter().map(|a| a.tid).collect::<BTreeSet<_>>().into_iter().collect()));
             fresh |= matches!(h.form, osis_commit::Form::Session(n) if current.contains(&n));
         }
@@ -1559,11 +1559,11 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
     }
     // the key it is signed by (`apply::commit_key`): a write on that key's grant on its author is
     // the key's self-removal
-    let key = h.key.or_else(|| core.created(&h.signer).and_then(CreationRecord::key));
-    let me = Holder::Thing(h.signer);
+    let key = h.key.or_else(|| core.created(&h.author).and_then(CreationRecord::key));
+    let me = Holder::Thing(h.author);
     let selfr = |target: &Tid, m: &Holder| match m {
-        Holder::Thing(m) => self_removal(core, &h.signer, target, m, h.ts),
-        Holder::Key(k) => Some(*k) == key && *target == h.signer,
+        Holder::Thing(m) => self_removal(core, &h.author, target, m, h.ts),
+        Holder::Key(k) => Some(*k) == key && *target == h.author,
     };
     let mut holders: Vec<(Tid, Holder)> = changed.iter().map(|c| (c.0, c.1)).collect();
     holders.sort();
@@ -1604,7 +1604,7 @@ pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Deco
             if removes && old.is_some_and(|o| o.until.is_none() || o.alive_at(Some(h.ts))) {
                 return Err(Error::BadInput("a removal with no frontier of a grant not past its until"));
             }
-            let explicit = !selfr && tl.role(&h.signer, target, At::now(h.ts)) == Some(Role::Admin);
+            let explicit = !selfr && tl.role(&h.author, target, At::now(h.ts)) == Some(Role::Admin);
             if explicit && new.is_some_and(|e| !e.says_retain()) && tl.audits(m, target, *new, h.ts) {
                 return Err(Error::BadInput("an explicit write that audits with no frontier"));
             }

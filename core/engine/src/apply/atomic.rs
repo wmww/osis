@@ -110,7 +110,7 @@ fn overlaps(core: &Core, id: &CommitId, h: &Header) -> BTreeSet<CommitId> {
     if !h.form.counted() || !h.kind.has_own_writes() {
         return out;
     }
-    let src = h.form.own_source(h.signer, *id);
+    let src = h.form.own_source(h.author, *id);
     for a in &h.aspects {
         if let Some(m) = core.ix.ranges.get(&(a.tid, a.ak.clone(), src.clone())) {
             for ((lo, c), hi) in m.range(..(a.hi, CommitId([0; 32]))) {
@@ -600,7 +600,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         }
         tx.core.update_timelines();
         tx.core.events.diagnostic(
-            crate::events::Diagnostic { kind: crate::events::DiagnosticKind::OverlappingCounters, tids: vec![h.signer], commit: Some(id), peer: Some(h.signer), detail: String::new() },
+            crate::events::Diagnostic { kind: crate::events::DiagnosticKind::OverlappingCounters, tids: vec![h.author], commit: Some(id), peer: Some(h.author), detail: String::new() },
             tx.core.hlc.mono(),
         );
     }
@@ -652,9 +652,9 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     // commit's
     crate::retention::compact::Trigger::applied(tx, &id, &h, blob)?;
     if h.ephemeral.is_some() {
-        tx.core.events.queue(Event::Ephemeral { id, origin, author: h.signer, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
+        tx.core.events.queue(Event::Ephemeral { id, origin, author: h.author, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
     } else {
-        tx.core.events.queue(Event::Applied { id, origin, author: h.signer, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
+        tx.core.events.queue(Event::Applied { id, origin, author: h.author, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
     }
     if !flipped.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::Validity, changed: flipped });
@@ -915,7 +915,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
             tx.core.events.queue(Event::Roster { thing });
         }
     }
-    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.signer, purge_author: meta.view.purge_author, ts: h.ts, received: meta.received });
+    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.author, purge_author: meta.view.purge_author, ts: h.ts, received: meta.received });
     let changed = j.changed;
     if !changed.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::LateDelta, changed: changed.into_iter().collect() });

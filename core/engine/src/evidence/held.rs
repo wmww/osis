@@ -81,8 +81,8 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
         let key = crate::apply::validity::signing_key(core, &m.view);
         let hops = |t: &Tid, grant_class: bool| -> Option<Vec<(Holder, Tid)>> {
             let (along, direct, _) = crate::apply::validity::stated(&h, &m.view, t)?;
-            let mint = minted(&mut along.iter().copied().chain([h.signer, *t]));
-            Some(osis_perm::paths::hops(&mint, key, h.signer, &along, direct, *t, None, grant_class))
+            let mint = minted(&mut along.iter().copied().chain([h.author, *t]));
+            Some(osis_perm::paths::hops(&mint, key, h.author, &along, direct, *t, None, grant_class))
         };
         for a in &h.aspects {
             let t = a.tid;

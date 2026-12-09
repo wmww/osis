@@ -1316,7 +1316,7 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
         purge::purge_arrived(tx, id, h, ai, purged)?;
         // a snapshot's copies of commits not held here, judged by its facts; a commit whose copies
         // were judged so: its header decides from now on (spec/history.md §8 Without the header)
-        if h.kind.is_compaction() || carried_gone(tx.core, &a.tid, &a.ak, &h.form.own_source(h.signer, *id)) {
+        if h.kind.is_compaction() || carried_gone(tx.core, &a.tid, &a.ak, &h.form.own_source(h.author, *id)) {
             purge::rejudge_carried(tx, &a.tid, &a.ak, purged)?;
         }
         drop_gone(tx, id, ai, purged)?;

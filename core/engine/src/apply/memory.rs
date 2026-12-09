@@ -44,12 +44,12 @@ pub(crate) fn memory_gate(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId,
     super::walks::take_on(tx, id)?;
     // only a commit its author signed is kept waiting (as `examine` keeps one): an author not
     // held makes it unjudgeable there, nothing kept
-    let Some(author) = tx.core.created(&blob.header.signer).cloned() else { return Ok(None) };
+    let Some(author) = tx.core.created(&blob.header.author).cloned() else { return Ok(None) };
     let vk = super::commit_key(&blob.header, &author)?;
     *signed = Some(super::check_signature(tx, blob, id, &vk, *signed)?);
     if !blob.header.is_resolved() {
         // no dedup secret: examine finds it unjudgeable before it decodes anything
-        let Some(dedup) = tx.core.dedup(&blob.header.signer) else { return Ok(None) };
+        let Some(dedup) = tx.core.dedup(&blob.header.author) else { return Ok(None) };
         if !super::resolve_lists(tx, blob, id, &dedup)? {
             return wait(tx, blob, id, *signed).map(Some);
         }

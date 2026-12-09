@@ -46,7 +46,7 @@ fn a_key_granted_on_a_thing_signs_as_it() {
     let (mut lp, t, k) = granted();
     let c = write_as(&mut lp, t, "by key");
     let h = lp.peers[1].engine.header(&c).unwrap();
-    assert_eq!((h.signer, h.key), (t, Some(k)), "signed as T, the key named");
+    assert_eq!((h.author, h.key), (t, Some(k)), "signed as T, the key named");
     lp.advance(1000);
     spread(&mut lp);
     assert_eq!(reg(&mut lp, 0, t), Some(s("by key")), "valid at T's admin");

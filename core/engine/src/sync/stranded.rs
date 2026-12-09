@@ -188,7 +188,7 @@ impl Engine {
                 continue;
             }
             own.commits.entry(k).or_default().extend(self.excerpt_parts(&k, holder, crate::per_unit::Excerpt::Keys));
-            evidence.records.insert(h.signer);
+            evidence.records.insert(h.author);
             self.add_closure(&ev, &BTreeSet::from([(k, *holder)]), &mut evidence);
             self.carried_lowerings(&ev, holder, &k, &mut evidence);
         }

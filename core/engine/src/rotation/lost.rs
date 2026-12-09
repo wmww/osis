@@ -409,7 +409,7 @@ pub(crate) fn boxes_kept(core: &Core, blob: &osis_commit::CommitBlob, id: &osis_
         return BTreeSet::new();
     }
     let newer = |x: &Tid, k: &BoxKey| ours(core, &k.holder.0) && k.role == Role::Read && held.get(x).is_none_or(|n| k.epoch.n > *n);
-    crate::apply::keys::pending_secrets_writes(blob, id).into_iter().filter(|(x, w)| w.boxes.keys().any(|k| newer(x, k)) && may_grant(core, &blob.header.signer, x) && authentic(core, blob, id, x, known)).map(|(x, _)| x).collect()
+    crate::apply::keys::pending_secrets_writes(blob, id).into_iter().filter(|(x, w)| w.boxes.keys().any(|k| newer(x, k)) && may_grant(core, &blob.header.author, x) && authentic(core, blob, id, x, known)).map(|(x, _)| x).collect()
 }
 
 /// Whether pending `blob` is signed by its author and its `secrets.0` parts on `x` are the ones its
@@ -418,7 +418,7 @@ pub(crate) fn boxes_kept(core: &Core, blob: &osis_commit::CommitBlob, id: &osis_
 pub(crate) fn authentic(core: &Core, blob: &osis_commit::CommitBlob, id: &osis_base::CommitId, x: &Tid, known: Option<osis_commit::Signed>) -> bool {
     let h = &blob.header;
     let mut interner = osis_crdt::Interner::new();
-    crate::apply::signed_by_author(core, blob, id, core.created(&h.signer), known) == Some(true)
+    crate::apply::signed_by_author(core, blob, id, core.created(&h.author), known) == Some(true)
         && blob.parts.iter().all(|p| match h.aspects.get(p.ai) {
             Some(a) if a.tid == *x && a.ak.as_str() == "secrets.0" => core.dedup(x).is_some_and(|d| osis_commit::verify_part(h, id, p, &d, &mut interner, None).is_ok()),
             _ => true,

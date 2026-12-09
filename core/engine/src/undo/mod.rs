@@ -419,7 +419,7 @@ fn undone_parts(tx: &mut Tx<'_>, target: &CommitId, ts: Ts) -> Result<Vec<Invert
             return Err(Error::NotKept(*target));
         }
         let Some(Decoded::Delta(d)) = crate::apply::held_part(tx, target, ai)? else { return Err(Error::Corrupt("content part held without its delta")) };
-        let source = h.form.own_source(h.signer, *target);
+        let source = h.form.own_source(h.author, *target);
         let undone = Undone { delta: &d.fragment, source: &source, range: CounterRange { lo: a.lo, hi: a.hi } };
         if osis_crdt::restores(&undone) && !replaced_kept(tx, &h, target, a, now)? {
             return Err(Error::NotKept(*target));

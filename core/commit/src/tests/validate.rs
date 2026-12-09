@@ -420,8 +420,8 @@ fn session_form() {
     x.ephemeral = None;
     assert!(x.fitted().validate().is_err(), "a session-form snapshot");
     // the session's dots are its own: `(Session(author, nonce), ctr)`
-    let own = h.form.own_source(h.signer, h.id());
-    assert_eq!(own.as_session(), Some(osis_crdt::Session { node: h.signer, nonce: [6; 16] }));
+    let own = h.form.own_source(h.author, h.id());
+    assert_eq!(own.as_session(), Some(osis_crdt::Session { node: h.author, nonce: [6; 16] }));
     // another form value is malformed
     let mut v = crate::tests::header_value(&h);
     if let Value::List(items) = &mut v {

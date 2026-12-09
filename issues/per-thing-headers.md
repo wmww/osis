@@ -4,7 +4,7 @@
 > Tags: crypto, data-model, sync, tess-call
 
 Today the signed header lists every thing written (`aspects`, `purge`, `keys`, the path), and every copy and blob carries it whole.
-- The signed header holds the commit-wide fields (version, signer, kind, ts, form, expires, undoes, blind, ephemeral, flags) and, per thing written, the hash BLAKE3(salt ‖ canonical entry) of its **entry**, sorted by value (not by tid), padded with dummy hashes to a power of two so the count leaks only coarsely.
+- The signed header holds the commit-wide fields (version, author, kind, ts, form, expires, undoes, blind, ephemeral, flags) and, per thing written, the hash BLAKE3(salt ‖ canonical entry) of its **entry**, sorted by value (not by tid), padded with dummy hashes to a power of two so the count leaks only coarsely.
 - A thing's entry: T's tid, its aspect group, its purge items, its path (with marks and purge-author index), its frontier (a lowering is on one thing), and a random 16-byte salt (random, not derived from `blind`, or anyone holding one copy could test guessed tids against the others).
 - Every encryption carries the entry sealed under T's roles secret (sync for a role commit, read otherwise, as the path key does today) for each thing it carries a section of; a copy excerpted to T carries T's entry and the others' hashes only. Commit ID = BLAKE3(commit-wide fields ‖ the sorted hashes); the signature is unchanged over it.
 - Deletes: the `Split` form, path keys and commitments, the "one path" rule (Confidentiality between readers), and the commit-wide `keys` and `purge` lists.

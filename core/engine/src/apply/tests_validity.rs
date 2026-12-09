@@ -1096,7 +1096,7 @@ mod close_tests {
         let (lp, x, _, [before, _, after]) = writes_around_close(false, unmake);
         let core = &lp.peers[0].engine.core;
         let b = lp.peers[1].engine.tid();
-        let point = |c: &CommitId| core.ix.commits.get(c).map(|m| osis_perm::Point { ts: m.header.ts, node: m.header.signer, commit: *c }).unwrap();
+        let point = |c: &CommitId| core.ix.commits.get(c).map(|m| osis_perm::Point { ts: m.header.ts, node: m.header.author, commit: *c }).unwrap();
         let tl = core.timelines().get(&x).unwrap();
         assert_eq!(tl.role(&b, &x, osis_perm::At::before(point(&before))), Some(Role::Write), "before the close");
         assert_eq!(tl.role(&b, &x, osis_perm::At::before(point(&after))), None, "after the close");

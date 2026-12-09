@@ -49,9 +49,9 @@ A thing's `retention^.0` setting says how long history keeps each aspect's repla
 - Each held valid `retention^.0` body whose writes are not gone is read alone as a whole setting. It is no setting if it does not read as the aspect's type, has a `rules` key that is not an AK (spec/data-model.md §2), or has more than `MAX_RETENTION_ENTRIES` entries in `rules`.
 - A writer writes a setting whole, never by path, within those bounds, with no entry a write could not follow, and never undoes one.
 - A grant without history is followed by its author's write of the current setting (spec/keys.md §8 Floors) and by snapshots of the state written before it (spec/keys.md §17 Granted without history).
-- **Current setting**: the setting read from the held valid `retention^.0` body whose newest write has the greatest `(ts, signer, commit ID)` (a snapshot's body by the newest write it carries); with none, the thing has no setting. It alone is in force, whatever a body's `ts`; the others count only for the floor.
+- **Current setting**: the setting read from the held valid `retention^.0` body whose newest write has the greatest `(ts, author, commit ID)` (a snapshot's body by the newest write it carries); with none, the thing has no setting. It alone is in force, whatever a body's `ts`; the others count only for the floor.
 - **Floor**: purge on replace is one way: each AK has a floor F, and a replaced body holding a dead write with `ts < F`, among those its replaced-at is the latest of, is under purge on replace (§4), whatever the current setting's `history` says.
-  - F is joined over every held valid setting in `(ts, signer, commit ID)` order, whatever order they arrived in: the greatest of the values below, 0 with none.
+  - F is joined over every held valid setting in `(ts, author, commit ID)` order, whatever order they arrived in: the greatest of the values below, 0 with none.
     - each held setting's `purge_before` in its entry governing the AK;
     - for each held setting but the current whose entry governing the AK is `purge_on_replace`, the `ts` of the next held setting, unless some held setting's `purge_before` for the AK is above the `ts` of the setting purging on replace.
   - A writer of a setting fills each entry's `purge_before` with at least the floor of its AKs over the settings it holds and the new one.
@@ -193,7 +193,7 @@ A thing is destroyed once every minting of it is gone; nothing is written on it 
 - A thing whose every held minting is gone (spec/crdt.md §4.7) is **destroyed**.
 - **Witness**: the **witness** is the held minting ordered last, ties going to the lowest commit ID. Mintings are ordered first by whether they are gone, every one not gone after every gone one, then by when they go.
   - A held minting **goes** at the earlier of its expiry and the earliest held request dropping it. One with neither never goes.
-  - When mintings go is ordered so: an expiry at T comes before a request whose `wall_ms(ts)` is at least T, and after one stamped earlier; requests are ordered by `(ts, signer, commit ID)`; never comes last.
+  - When mintings go is ordered so: an expiry at T comes before a request whose `wall_ms(ts)` is at least T, and after one stamped earlier; requests are ordered by `(ts, author, commit ID)`; never comes last.
 - The thing is destroyed iff its witness is gone, and its **destruction** is when the witness goes. A node holding the witness, and the requests once destroyed, judges the thing live or destroyed as one holding every minting does; a header alone is no destruction.
 - **Nobody writes after the destruction**: a part on a destroyed thing whose commit is stamped after its destruction (`wall_ms(ts) >= T` for an expiry, `ts` greater than the request's for a request) is a part on an unknown thing, whatever its aspect, but a grant write, which is held and judged whatever its stamp.
 - **A minting never restores a thing**: while a thing is destroyed, a minting of it is a part on an unknown thing, whatever its `ts`. A copy of the creation arriving destroys it again.

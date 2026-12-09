@@ -648,7 +648,7 @@ impl Engine {
             let dropped = m.dropped(ai);
             let missing = m.missing(ai);
             let valid = m.valid().get(ai).copied().unwrap_or(true);
-            let _ = writeln!(out, "  {c:?} {:?} by {} ts {:?}: dropped {:?} missing {missing} valid {valid} covered by {:?}", h.kind, h.signer, h.ts, dropped.is_some(), dropped.map(|d| &d.covered_by));
+            let _ = writeln!(out, "  {c:?} {:?} by {} ts {:?}: dropped {:?} missing {missing} valid {valid} covered by {:?}", h.kind, h.author, h.ts, dropped.is_some(), dropped.map(|d| &d.covered_by));
         }
         let state = self.state(tid, ak).map(|s| format!("{s:?}")).unwrap_or_else(|e| format!("error {e}"));
         let _ = writeln!(out, "  state {state}");

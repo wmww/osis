@@ -596,7 +596,7 @@ pub fn part_keep(e: &mut Engine, c: &CommitId, t: &Tid, a: &Ak) -> u64 {
 
 /// The purge item naming commit `c`'s delta on `(tid, ak)` by its stamp, from its header `h`.
 pub fn stamp_item(h: &osis_commit::Header, c: CommitId, tid: Tid, ak: osis_base::Ak) -> osis_commit::PurgeItem {
-    osis_commit::PurgeItem::Commit { tid, ak, ts: h.ts, src: h.form.own_source(h.signer, c) }
+    osis_commit::PurgeItem::Commit { tid, ak, ts: h.ts, src: h.form.own_source(h.author, c) }
 }
 
 /// The blobs a held commit's deltas link (their pages and their values' trees, through the node

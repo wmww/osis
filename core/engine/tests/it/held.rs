@@ -126,7 +126,7 @@ impl History {
         let mut order: Vec<(u8, Vec<u8>, u64, CommitId)> = headers
             .iter()
             .map(|(id, h)| match h.form {
-                Form::Session(nonce) => (0, [&h.signer.as_bytes()[..], &nonce[..]].concat(), h.ts.to_u64(), *id),
+                Form::Session(nonce) => (0, [&h.author.as_bytes()[..], &nonce[..]].concat(), h.ts.to_u64(), *id),
                 Form::Commit => (1, id.0.to_vec(), 0, *id),
             })
             .collect();
@@ -311,7 +311,7 @@ impl Conv<'_> {
     fn dots(&mut self) -> Vec<hm::DotRange> {
         let mut out = Vec::new();
         for (id, h) in &self.hist.headers {
-            let src = source(&h.form.own_source(h.signer, *id));
+            let src = source(&h.form.own_source(h.author, *id));
             let commit = self.commit(id);
             for a in &h.aspects {
                 let (thing, aspect) = (self.id(&a.tid), self.aspect(a.ak.as_str()));
@@ -437,7 +437,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
         osis_commit::Paths::One(p) => p.things.clone(),
         osis_commit::Paths::Split(_) => Vec::new(),
     };
-    let named: BTreeSet<Tid> = hist.headers.values().flat_map(|h| [h.signer].into_iter().chain(h.aspects.iter().map(|a| a.tid)).chain(stated(h))).chain([e.tid()]).collect();
+    let named: BTreeSet<Tid> = hist.headers.values().flat_map(|h| [h.author].into_iter().chain(h.aspects.iter().map(|a| a.tid)).chain(stated(h))).chain([e.tid()]).collect();
     let ids = named.into_iter().enumerate().map(|(i, t)| (t, i as u32)).collect();
     let mut cv = Conv { hist, ids, extra: BTreeMap::new(), aspects: BTreeMap::new() };
     let applied: Vec<CommitId> = e.commit_ids();
@@ -569,7 +569,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
                 match p {
                     osis_commit::PurgeItem::Commit { ts, src, .. } => {
                         // the commit of that stamp in the history (one per stamp and source)
-                        let named = cv.hist.headers.iter().find(|(c, h)| h.ts == *ts && h.form.own_source(h.signer, **c) == *src).map(|x| *x.0);
+                        let named = cv.hist.headers.iter().find(|(c, h)| h.ts == *ts && h.form.own_source(h.author, **c) == *src).map(|x| *x.0);
                         let commit = match named {
                             Some(c) => cv.commit(&c),
                             None => cv.extra(Err(format!("{ts:?} {src:?}"))),
@@ -581,7 +581,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
                 }
             })
             .collect();
-        let (author, purge_author) = (cv.id(&h.signer), cv.id(&e.commit_purge_author(id).unwrap_or(h.signer)));
+        let (author, purge_author) = (cv.id(&h.author), cv.id(&e.commit_purge_author(id).unwrap_or(h.author)));
         // the path stated for each thing written: read off the header's one path, or the entry
         // of a split commit as this node opened it; one that opened as bad, or not at all, names
         // the author, which no path may (the part is invalid)
@@ -1045,7 +1045,7 @@ fn role_commits(e: &mut Engine, t: &Tid) -> Vec<String> {
             continue;
         }
         let parts: Vec<String> = h.aspects.iter().filter(|a| a.tid == *t).map(|a| format!("{} {:?}", a.ak.as_str(), e.body_fragment(&id, &a.tid, &a.ak).ok().flatten())).collect();
-        out.push(format!("{id:?} {:?} by {:?} ts {:?} frontier {:?} {parts:?}", h.kind, h.signer, h.ts, h.frontier));
+        out.push(format!("{id:?} {:?} by {:?} ts {:?} frontier {:?} {parts:?}", h.kind, h.author, h.ts, h.frontier));
     }
     out
 }

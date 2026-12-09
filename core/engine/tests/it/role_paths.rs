@@ -146,24 +146,24 @@ fn every_stated_role_path_is_a_chain_of_held_grants() {
         }
         let osis_commit::Paths::One(p) = &h.path else { panic!("{id:?}: a role commit states one path") };
         assert_eq!(p.purge, 0, "{id:?}");
-        let point = Point { ts: h.ts, node: h.signer, commit: id };
+        let point = Point { ts: h.ts, node: h.author, commit: id };
         *lens.entry(p.things.len()).or_default() += 1;
         // judged where its things' records are held: each node checks what it reads
-        if h.things().iter().any(|t| *t != h.signer && e.core.created(t).is_none()) {
+        if h.things().iter().any(|t| *t != h.author && e.core.created(t).is_none()) {
             continue;
         }
         for t in h.things() {
             let listed = p.to(&t).to_vec();
-            let end = listed.last().copied().unwrap_or(h.signer);
+            let end = listed.last().copied().unwrap_or(h.author);
             let tl = e.core.timelines().get(&t);
             let ops: Vec<(osis_base::Holder, Option<osis_perm::Grant>)> = tl.map(|tl| tl.held_on(&t).filter(|(w, _, _)| w.0 == id).map(|(_, _, op)| (op.holder, op.grant)).collect()).unwrap_or_default();
             let leave = !ops.is_empty() && ops.iter().any(|(m, _)| *m == osis_base::Holder::Thing(end));
             // a thing signed as writing itself: [S] (spec/permissions.md §1.4 Path)
-            let members: Vec<Tid> = std::iter::once(h.signer).chain(listed.iter().copied()).chain((!leave && t != h.signer).then_some(t)).collect();
-            let hops: Vec<(Role, Option<Role>)> = members.windows(2).enumerate().map(|(j, x)| hop(e, x[0], x[1], p.direct >> j & 1 == 1, point).unwrap_or_else(|| panic!("{id:?}: {:?} holds nothing on {:?} (path to {t:?}: {listed:?}; {:?}, effective {:?}, record {:?})", x[0], x[1], h.aspects.iter().map(|a| (a.tid, a.ak.as_str().to_string())).collect::<Vec<_>>(), e.core.timelines().role(&h.signer, &t, At::before(point)), e.core.created(&t)))).collect();
+            let members: Vec<Tid> = std::iter::once(h.author).chain(listed.iter().copied()).chain((!leave && t != h.author).then_some(t)).collect();
+            let hops: Vec<(Role, Option<Role>)> = members.windows(2).enumerate().map(|(j, x)| hop(e, x[0], x[1], p.direct >> j & 1 == 1, point).unwrap_or_else(|| panic!("{id:?}: {:?} holds nothing on {:?} (path to {t:?}: {listed:?}; {:?}, effective {:?}, record {:?})", x[0], x[1], h.aspects.iter().map(|a| (a.tid, a.ak.as_str().to_string())).collect::<Vec<_>>(), e.core.timelines().role(&h.author, &t, At::before(point)), e.core.created(&t)))).collect();
             let role = hops.iter().map(|x| x.0).min().unwrap_or(Role::Admin);
             let has = |ak: &str| h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == ak);
-            let effective = e.core.timelines().role(&h.signer, &t, At::before(point));
+            let effective = e.core.timelines().role(&h.author, &t, At::before(point));
             if leave {
                 assert_eq!(role, Role::Admin, "{id:?}: a self-removal's path gives admin up to its holder");
                 *seen.entry(if listed.is_empty() { "leave" } else { "leave through a holder" }).or_default() += 1;
@@ -217,7 +217,7 @@ pub(crate) fn walk_afresh(e: &osis_engine::Engine) -> (osis_perm::paths::Paths, 
         }
         let osis_commit::Paths::One(p) = &h.path else { panic!("a role commit states one path") };
         let mut parts = Vec::new();
-        named.insert(h.signer);
+        named.insert(h.author);
         named.extend(p.things.iter().copied());
         let things: std::collections::BTreeSet<Tid> = h.aspects.iter().map(|a| a.tid).collect();
         for t in things {
@@ -243,7 +243,7 @@ pub(crate) fn walk_afresh(e: &osis_engine::Engine) -> (osis_perm::paths::Paths, 
             }
         }
         if !parts.is_empty() {
-            commits.push(Commit { id, ts: h.ts, author: h.signer, key: e.core.created(&h.signer).and_then(|r| r.key()).expect("a held commit's author's record"), parts });
+            commits.push(Commit { id, ts: h.ts, author: h.author, key: e.core.created(&h.author).and_then(|r| r.key()).expect("a held commit's author's record"), parts });
         }
     }
     // every record up each named thing's chain, each record's holder

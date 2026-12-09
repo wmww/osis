@@ -1535,7 +1535,7 @@ impl World {
         let mut out = format!("\n  body {id:?}");
         if let Some(h) = self.engine(i).header(c) {
             let parts: Vec<String> = h.aspects.iter().enumerate().map(|(ai, a)| format!("{ai} {:?} {}", a.tid, a.ak.as_str())).collect();
-            out += &format!("\n  {:?} by {:?}: {}; synced at the reader {:?}", h.kind, h.signer, parts.join(", "), self.store(j).syncs().get(s));
+            out += &format!("\n  {:?} by {:?}: {}; synced at the reader {:?}", h.kind, h.author, parts.join(", "), self.store(j).syncs().get(s));
         }
         for (who, n) in [("holder", i), ("reader", j)] {
             let held = self.engine(n).holds_commit(c);
