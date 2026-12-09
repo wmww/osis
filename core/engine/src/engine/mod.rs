@@ -2899,15 +2899,23 @@ pub struct Engine {
     pub(crate) clock: Arc<dyn Clock>,
     pub(crate) cfg: Config,
     /// Debug builds: a durable transaction changed a state or a commit's parts, or a transaction
-    /// rolled back, since `check_index` last ran; it runs at the end of the engine's history (its
-    /// drop) or before a reload (`check_before_reload`). A copy starts clear: its original checks
-    /// their shared past.
+    /// rolled back, since the end checks last ran (`end_checks`: at the drop or before a reload).
     #[cfg(debug_assertions)]
     index_unchecked: bool,
-    /// Debug builds: a transaction ran since `checked_verdicts` last did; it runs at the end of
-    /// the engine's history. A copy starts clear, as for `index_unchecked`.
+    /// Debug builds: a transaction ran since `checked_verdicts` last did.
     #[cfg(debug_assertions)]
     verdicts_unchecked: bool,
+    /// Debug builds: commits this engine's transactions changed since the whole index check last
+    /// ran (`whole_check_due`).
+    #[cfg(debug_assertions)]
+    changed_since_whole: u64,
+    /// Debug builds: a transaction rolled back since the whole index check last ran: only it
+    /// checks that memory is what the store loads.
+    #[cfg(debug_assertions)]
+    rolled_back: bool,
+    /// Debug builds: the pasts this engine shares with copies (`Pasts`).
+    #[cfg(debug_assertions)]
+    pasts: std::sync::Mutex<Pasts>,
     /// Debug builds: the wall time the last transaction ran at, which the index is as of
     /// (`check_index`).
     #[cfg(debug_assertions)]
@@ -3254,7 +3262,7 @@ impl Engine {
         let rows = store.row_changes();
         // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
         let store = store.undoable();
-        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, loads: 0, rng, core: Core::new(id, clock.clone(), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
+        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, loads: 0, rng, core: Core::new(id, clock.clone(), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
     }
 
     /// A new node over an empty backend: a fresh signing key, its node thing and node root
@@ -3545,6 +3553,9 @@ impl Engine {
         // debug builds: whether the transaction changed a state or a part
         #[cfg(debug_assertions)]
         let mut changed = false;
+        // debug builds: how many commits it changed
+        #[cfg(debug_assertions)]
+        let mut commits_changed = 0u64;
         // debug builds: whether the transaction was durable (`flows::addenda::missed` after it)
         #[cfg(debug_assertions)]
         let mut durable = false;
@@ -3572,6 +3583,7 @@ impl Engine {
                 debug_assert!(r.is_err() || (tx.core.stale_things.is_empty() && tx.core.stale_authors.is_empty() && tx.core.stale_commits.is_empty()), "stale validity left unjudged: {:?} {:?} {:?}", tx.core.stale_things, tx.core.stale_authors, tx.core.stale_commits);
                 #[cfg(debug_assertions)]
                 if r.is_ok() {
+                    commits_changed = tx.core.ix.commits.before().len() as u64;
                     match crate::apply::check_rebuilt(&mut tx) {
                         Ok(c) => changed = c && !tx.txn.is_memory(),
                         Err(e) => r = Err(e),
@@ -3646,6 +3658,8 @@ impl Engine {
                 {
                     self.index_unchecked |= changed;
                     self.verdicts_unchecked = true;
+                    self.changed_since_whole += commits_changed;
+                    self.pasts.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner).current = None;
                 }
                 #[cfg(debug_assertions)]
                 if durable && !self.loading && self.check_every_tx && !self.index_poked() {
@@ -3683,6 +3697,7 @@ impl Engine {
                     // memory must be what the store loads: checked at the end of history, or
                     // before a reload replaces it (`check_before_reload`)
                     self.index_unchecked = true;
+                    self.rolled_back = true;
                 }
                 #[cfg(debug_assertions)]
                 if self.check_every_tx && !self.index_poked() && self.store.writes().unknown == self.failed_seen.1 {
@@ -3806,10 +3821,7 @@ impl Engine {
             // leaves it behind for good
             let behind = self.core.walk_behind(self.core.ix.commits.keys());
             assert!(behind.is_none(), "check_index: the walk reads {behind:?} behind the index");
-            self.checked_states()?;
-            let rows = std::mem::take(&mut self.core.unchecked_rows);
-            osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.read(|tx| crate::retention::leaving::rows_exact(tx, &rows)))))?;
-            self.index_unchecked = false;
+            self.checked_changed()?;
         }
         // link keys are derived: held exactly while `hold_link_key` or a followed link names them
         let named: BTreeSet<Tid> = self.core.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|l| l.as_ref())).copied().collect();
@@ -3905,7 +3917,66 @@ impl Engine {
                 assert_eq!(crate::apply::validity::misjudged(&fresh), None, "{at}: judged anew");
             }
         }
+        #[cfg(debug_assertions)]
+        self.checked_whole();
         Ok(())
+    }
+
+    /// Debug builds: what changed since the end checks last ran, checked in proportion to it:
+    /// each aspect a transaction joined or dropped into holds its bodies' join
+    /// (`checked_states`), and each aspect whose rows a transaction wrote or should have has a
+    /// row for every held part and no other (`leaving::rows_exact`).
+    #[cfg(debug_assertions)]
+    fn checked_changed(&mut self) -> Result<()> {
+        self.checked_states()?;
+        let rows = std::mem::take(&mut self.core.unchecked_rows);
+        osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.read(|tx| crate::retention::leaving::rows_exact(tx, &rows)))))?;
+        self.index_unchecked = false;
+        Ok(())
+    }
+
+    /// Debug builds: the whole index check ran, so this engine's history and every past shared
+    /// with its copies is checked (`whole_check_due`).
+    #[cfg(debug_assertions)]
+    fn checked_whole(&mut self) {
+        self.changed_since_whole = 0;
+        self.rolled_back = false;
+        let pasts = std::mem::take(self.pasts.get_mut().unwrap_or_else(std::sync::PoisonError::into_inner));
+        for p in pasts.all.iter().chain(&pasts.current) {
+            p.store(true, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    /// Debug builds: whether the end checks run the whole index check (`check_index`, O(the
+    /// history held)), so its cost stays in proportion to this engine's own work: where its
+    /// transactions changed at least as many commits as it holds since the check last ran, where
+    /// one rolled back (only the whole check compares memory with the store), or where a past it
+    /// shares with a copy is not checked yet (a copied world's history, checked by the first of
+    /// its copies to end). Otherwise only what changed is checked (`checked_changed`). Not
+    /// caught but by the whole check: an index row derived wrongly from records other than those
+    /// a transaction changed (one the incremental path should have rewritten when another record
+    /// arrived), and memory left unlike the store where nothing rolled back.
+    #[cfg(debug_assertions)]
+    fn whole_check_due(&self) -> bool {
+        let pasts = self.pasts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        self.rolled_back || pasts.all.iter().any(|p| !p.load(std::sync::atomic::Ordering::Relaxed)) || self.changed_since_whole > 0 && self.changed_since_whole >= self.core.ix.commits.len() as u64
+    }
+
+    /// Debug builds: the pasts a copy of this engine starts with: this one's and, where its
+    /// history is not wholly checked, the past up to now, shared with every copy taken since its
+    /// last transaction.
+    #[cfg(debug_assertions)]
+    pub(crate) fn pasts_for_copy(&self) -> std::sync::Mutex<Pasts> {
+        let mut mine = self.pasts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        mine.all.retain(|p| !p.load(std::sync::atomic::Ordering::Relaxed));
+        let mut all = mine.all.clone();
+        if mine.current.is_none() && (self.changed_since_whole > 0 || self.rolled_back || self.index_unchecked) {
+            let p = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            mine.all.push(p.clone());
+            mine.current = Some(p);
+        }
+        all.extend(mine.current.clone());
+        std::sync::Mutex::new(Pasts { all, current: None })
     }
 
     /// Debug builds: the whole verdict checks, run at the end of the history (not per
@@ -3992,12 +4063,7 @@ impl Drop for Engine {
         if self.index_poked {
             return;
         }
-        let r = if self.index_unchecked {
-            self.checked_index()
-        } else {
-            self.checked_verdicts();
-            self.checked_states()
-        };
+        let r = self.end_checks();
         // a store that fails (a crash test's) has nothing to check
         assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "end of history: {:?}", r.err());
         if r.is_ok() {
@@ -4012,6 +4078,18 @@ impl Drop for Engine {
             assert!(unwritten.is_empty(), "strips due and not written at the end of history: {unwritten:?}");
         }
     }
+}
+
+/// Debug builds: the stretches of history an engine shares with its copies, each set once one
+/// of the engines sharing it ran the whole index check, which read it (`whole_check_due`): a
+/// copied world's history is checked once, by the first of its copies to end.
+#[cfg(debug_assertions)]
+#[derive(Default)]
+pub(crate) struct Pasts {
+    /// Every past not known checked: those this engine was copied with and those it gave copies.
+    all: Vec<Arc<std::sync::atomic::AtomicBool>>,
+    /// The past up to now, given to copies taken since this engine's last transaction.
+    current: Option<Arc<std::sync::atomic::AtomicBool>>,
 }
 
 /// Debug builds: a check failing past it prints which engine copy it failed in
@@ -4046,9 +4124,21 @@ impl Engine {
         }
         // what the check's loads decode is not the history's (tests count decodes)
         let decoded = self.core.decoded.clone();
-        let r = self.checked_index();
+        let r = self.end_checks();
         self.core.decoded = decoded;
         assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "before a reload: {:?}", r.err());
+    }
+
+    /// Debug builds: the end of the history's index checks: the whole check where due
+    /// (`whole_check_due`), else what changed (`checked_changed`).
+    fn end_checks(&mut self) -> Result<()> {
+        if self.whole_check_due() {
+            self.checked_index()
+        } else if self.index_unchecked {
+            self.checked_changed()
+        } else {
+            Ok(())
+        }
     }
 
     /// Debug builds: no addendum trigger missed (`flows::addenda::missed`), and no

@@ -263,24 +263,43 @@ pub(super) fn unseen<R>(tx: &mut Tx<'_>, f: impl FnOnce(&mut Tx<'_>) -> R) -> R 
     r
 }
 
-/// `held_date` by the state: the part's winners the state as the part is judged against
-/// supersedes (`snapshot::outlived`: without the writes ending sooner, spec/crdt.md §4.8), a
-/// snapshot's leaving out those a held valid snapshot stamped later holds as winners, each dated
-/// by the held writes (one not held, or held undated: `Error::Corrupt`). The debug check of a row.
+/// `held_date` by the state, for each of `parts` (commit, part index) of `(tid, ak)`: the part's
+/// winners the state as the part is judged against supersedes (`snapshot::outlived`: without
+/// the writes ending sooner, spec/crdt.md §4.8), a snapshot's leaving out those a held valid
+/// snapshot stamped later holds as winners, each dated by the held writes (one not held, or held
+/// undated: `Error::Corrupt`). The debug check of the rows a transaction wrote: the state's pages
+/// the parts touch are read once for them all, and what outlives each life once, so its cost is
+/// that of the parts.
 #[cfg(debug_assertions)]
-pub(super) fn whole_date(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<Option<Ts>> {
-    let Some(a) = h.aspects.get(ai) else { return Ok(None) };
-    let (tid, ak) = (a.tid, a.ak.clone());
-    let by = super::snapshot::outlived(tx, &tid, &ak, h.expires)?;
+pub(super) fn whole_dates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, parts: &[(CommitId, usize)]) -> Result<Vec<Option<Ts>>> {
+    let mut by: std::collections::BTreeMap<Option<u64>, Option<super::snapshot::Outlived>> = std::collections::BTreeMap::new();
+    let r = parts.iter().map(|(c, ai)| {
+        let Some(h) = tx.core.ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(None) };
+        if let std::collections::btree_map::Entry::Vacant(e) = by.entry(h.expires) {
+            e.insert(super::snapshot::outlived(tx, tid, ak, h.expires)?);
+        }
+        whole_date(tx, &h, c, *ai, tid, ak, by.get(&h.expires).and_then(Option::as_ref))
+    }).collect();
+    tx.evict_pages(tid, ak);
+    r
+}
+
+/// `whole_dates` of one part, judged against the state without what `by` outlives; the pages
+/// read stay cached.
+#[cfg(debug_assertions)]
+fn whole_date(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, by: Option<&super::snapshot::Outlived>) -> Result<Option<Ts>> {
     let Some(f) = crate::apply::held_fragment(tx, c, ai)? else { return Ok(None) };
-    let Some(mut st) = super::snapshot::judged_state(tx, &tid, &ak, &f, by.as_ref(), true)? else { return Ok(None) };
+    let Some(mut st) = tx.state_part_kept(tid, ak, &f)? else { return Ok(None) };
+    if let Some(o) = by {
+        o.at(&mut st);
+    }
     let mine = winners_of(tx, &f);
     st.join(f);
     let dead = mine.minus(&winners_of(tx, &st));
-    let dead = not_carried_later(tx, h, c, &tid, &ak, dead)?;
+    let dead = not_carried_later(tx, h, c, tid, ak, dead)?;
     let mut out: Option<Ts> = None;
     for w in &dead {
-        let d = held_write(tx, &tid, &ak, w, h.expires)?.and_then(|x| x.0).ok_or(Error::Corrupt("a dead write no held body supersedes"))?;
+        let d = held_write(tx, tid, ak, w, h.expires)?.and_then(|x| x.0).ok_or(Error::Corrupt("a dead write no held body supersedes"))?;
         out = out.max(Some(d));
     }
     Ok(out)

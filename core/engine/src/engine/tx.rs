@@ -499,6 +499,14 @@ impl Tx<'_> {
         Ok(out)
     }
 
+    /// `state_part_at`, the pages read left cached: for a caller reading many pieces of one
+    /// state in turn, which evicts them once after (`evict_pages`).
+    #[cfg(debug_assertions)]
+    pub(crate) fn state_part_kept(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
+        self.load_touched(tid, ak, f)?;
+        Ok(self.cached(tid, ak).map(|s| s.part_at(f)))
+    }
+
     /// Loads the state of `(tid, ak)` with the pages a join of `f` meets (`pages::touch_of`).
     fn load_touched(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<()> {
         self.load_lazy(tid, ak)?;

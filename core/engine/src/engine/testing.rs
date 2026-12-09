@@ -92,11 +92,17 @@ impl Engine {
                 eph: self.eph.clone(),
                 clock,
                 cfg: self.cfg.clone(),
-                // the original checks their shared past
+                // their shared past is checked once, by whichever ends first (`pasts`)
                 #[cfg(debug_assertions)]
                 index_unchecked: false,
                 #[cfg(debug_assertions)]
                 verdicts_unchecked: false,
+                #[cfg(debug_assertions)]
+                changed_since_whole: 0,
+                #[cfg(debug_assertions)]
+                rolled_back: false,
+                #[cfg(debug_assertions)]
+                pasts: self.pasts_for_copy(),
                 #[cfg(debug_assertions)]
                 last_tx_wall: self.last_tx_wall,
                 #[cfg(debug_assertions)]

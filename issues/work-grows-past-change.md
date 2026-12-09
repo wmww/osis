@@ -34,7 +34,7 @@ Whole loads:
 - issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md (O(n) fallbacks).
 
 ## Not a problem (here)
-- Constant factors, Later: per-thing bytes (notes/slim-design.md, notes/thing-cost.md), issues/index-check-rebuild-cost.md (a debug check).
+- Constant factors, Later: per-thing bytes (notes/slim-design.md, notes/thing-cost.md), issues/index-check-not-per-transaction.md (a debug check).
 - Work in proportion to a change's own size, however large.
 - Reads waiting on applies (issues/ui-thread-waits-on-node.md) and bounded input (issues/resource-limits.md): other promises.
 

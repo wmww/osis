@@ -415,7 +415,7 @@ impl ToDate {
 /// node-sync, and told where it crosses the clock; the cursor moves back past a row that lands
 /// in history before it; each aspect touched rearms. A transaction's end dates twice: the held
 /// writes say which bodies they hold, so a later pass follows what changed since the earlier.
-/// Debug builds check each row written against the state (`bounds::whole_date`).
+/// Debug builds check the rows written against the state (`check_rows`).
 pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
     // per aspect: whole (telling rows landing in history), or the changed commits
     let mut whole: BTreeMap<(Tid, Ak), bool> = BTreeMap::new();
@@ -465,6 +465,8 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
             on.extend(tx.core.dates_moved.iter().filter(|x| x.0 == tid && x.1 == ak).map(|x| x.2));
             on
         };
+        #[cfg(debug_assertions)]
+        let mut checks = Vec::new();
         for c in on {
             let old = tx.core.ix.dated.get(&(c, tid, ak.clone())).copied();
             let new = if k.dated() { row_at(tx, &c, &tid, &ak)? } else { None };
@@ -474,7 +476,7 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
             drop(osis_base::costs::span("leaving: row dated"));
             #[cfg(debug_assertions)]
             if k.dated() {
-                check_row(tx, &c, &tid, &ak, new)?;
+                checks.push((c, new));
             }
             // a part replaced or dropped is told by its own change (`listing_moved`,
             // `commit_changes`); a row dated anew, where it crosses the clock
@@ -493,6 +495,8 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
                 tx.core.commits_named(tid, ak.clone(), c);
             }
         }
+        #[cfg(debug_assertions)]
+        check_rows(tx, &tid, &ak, &checks)?;
         if fresh && !tx.core.ix.leave_from.contains_key(&key) {
             set_from(tx, &tid, &ak, Some((u64::MAX, None)))?;
         }
@@ -501,20 +505,31 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Debug builds: row `new` of held valid part `(tid, ak)` of `c`, dated from the held writes, is
-/// its date by the state's deaths (`bounds::whole_date`: the part joined into a copy of the
-/// state at its positions). A test hook wrote states no body gives (`Core::unchecked_tx`): no
-/// check reads them.
+/// Debug builds: each row `new` of a held valid part of `(tid, ak)` of commit `c` in `rows`,
+/// dated from the held writes, is its date by the state's deaths (`bounds::whole_dates`: the
+/// part joined into a copy of the state at its positions). A test hook wrote states no body
+/// gives (`Core::unchecked_tx`): no check reads them.
 #[cfg(debug_assertions)]
-fn check_row(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, new: Option<Ts>) -> Result<()> {
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
-    let Some(ai) = m.aspect(tid, ak) else { return Ok(()) };
-    if tx.core.unchecked_tx || !(m.valid_at(ai) && m.holds(ai) && !m.own_gone(ai)) {
+fn check_rows(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, rows: &[(CommitId, Option<Ts>)]) -> Result<()> {
+    if tx.core.unchecked_tx {
         return Ok(());
     }
-    let h = m.header.clone();
-    let whole = super::bounds::unseen(tx, |tx| super::bounds::whole_date(tx, &h, c, ai))?;
-    assert_eq!(new, whole, "{c:?} on {tid:?} {ak:?}: dated from the held writes vs the state's deaths");
+    let (mut parts, mut want) = (Vec::new(), Vec::new());
+    for (c, new) in rows {
+        let Some(m) = tx.core.ix.commits.get(c) else { continue };
+        let Some(ai) = m.aspect(tid, ak) else { continue };
+        if m.valid_at(ai) && m.holds(ai) && !m.own_gone(ai) {
+            parts.push((*c, ai));
+            want.push(*new);
+        }
+    }
+    if parts.is_empty() {
+        return Ok(());
+    }
+    let whole = super::bounds::unseen(tx, |tx| super::bounds::whole_dates(tx, tid, ak, &parts))?;
+    for ((c, _), (new, whole)) in parts.iter().zip(want.iter().zip(whole)) {
+        assert_eq!(*new, whole, "{c:?} on {tid:?} {ak:?}: dated from the held writes vs the state's deaths");
+    }
     Ok(())
 }
 
@@ -548,7 +563,7 @@ fn rows_exact_on(tx: &mut Tx<'_>, key: &(Tid, Ak), when: &str) -> Result<()> {
 /// never per transaction): every held part of each aspect of `keys` (`Core::unchecked_rows`:
 /// those whose rows a transaction wrote or should have written since the last check) has its row
 /// at `row_at`, and no other row is left, so no dating missed a part whose date moved. Each row
-/// written is checked against the state where it is dated (`check_row`), not here.
+/// written is checked against the state where it is dated (`check_rows`), not here.
 #[cfg(debug_assertions)]
 pub(crate) fn rows_exact(tx: &mut Tx<'_>, keys: &BTreeSet<(Tid, Ak)>) -> Result<()> {
     super::bounds::unseen(tx, |tx| keys.iter().filter(|k| !k.1.signal()).try_for_each(|key| rows_exact_on(tx, key, "end of history")))
