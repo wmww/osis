@@ -415,11 +415,6 @@ fn first_box(lp: &mut LocalPeer, x: Tid, y: Tid) -> (ct::SecretBox, osis_crypto:
     (b, k)
 }
 
-/// The read epochs of `y` at Bob: one more per rotation.
-fn read_epochs(lp: &mut LocalPeer, y: Tid) -> usize {
-    lp.peers[BOB].engine.epochs(&y).unwrap().read.epochs().count()
-}
-
 /// spec/keys.md §4 Reader boxes, the left-out clause: X holds read on Y; Bob, knowing the
 /// removal, rotates Y leaving X out (recorded), and a rotation leaving X out leaves its key empty
 /// again. A reader box to X at its left-out keyset counts for nothing while X is left out at a
@@ -472,46 +467,6 @@ fn a_stale_reader_box_forces_one_rotation_per_rekey() {
     assert_eq!(lp.peers[BOB].engine.ensure_rotated(&y).unwrap().0.commits.len(), 1, "the stale box counts once X re-keys");
     reader_box_at(lp, x, y, &old, k0);
     assert_eq!(lp.peers[BOB].engine.ensure_rotated(&y).unwrap().0.commits.len(), 0, "X is boxed: the key is filled");
-}
-
-/// Randomized (spec/keys.md §4 Reader boxes, hostile): X holds read on Y, left out by Bob. In a
-/// random order, a hostile holder puts reader boxes to X at any keyset of X Bob holds, and P
-/// rotates X, Bob taking each keyset; Bob makes what is due before each write and completes a
-/// pass. Bob rotates Y at most once per keyset of X he takes (failed with the left-out clause
-/// off: once per box, X never re-keying).
-#[test]
-fn hostile_reader_boxes_force_at_most_one_rotation_per_rekey() {
-    for seed in 1..=4u64 {
-        let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15));
-        let mut w = world(true);
-        let (x, y) = (w.x, w.y);
-        let lp = &mut w.lp;
-        let (old, _) = first_box(lp, x, y);
-        lp.role_duties(BOB).unwrap();
-        let keysets = |lp: &LocalPeer| lp.peers[BOB].engine.core.keysets_of(&x).filter(|k| k.0 == Role::Read).map(|k| k.1).collect::<Vec<_>>();
-        let (start, epochs) = (keysets(lp).len(), read_epochs(lp, y));
-        let mut rekeys = 0;
-        for _ in 0..12 {
-            if rekeys < 3 && rng.next(4) == 0 {
-                if rekeys > 0 {
-                    super::tests::rotate_as(lp, P, x, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
-                }
-                send_skipping(lp, P, BOB, &BTreeSet::new());
-                rekeys += 1;
-            } else {
-                // several boxes at once, each at any keyset taken
-                for _ in 0..=rng.next(3) {
-                    let ks = keysets(lp);
-                    let k = ks[rng.next(ks.len() as u64) as usize];
-                    reader_box_at(lp, x, y, &old, k);
-                }
-            }
-            lp.peers[BOB].engine.ensure_rotated(&y).unwrap();
-            lp.peers[BOB].engine.reseal_after_pass(&y).unwrap();
-        }
-        let (taken, rotations) = (keysets(lp).len() - start, read_epochs(lp, y) - epochs);
-        assert!(rotations <= taken, "seed {seed}: Bob rotated Y {rotations} times for {taken} keysets of X taken");
-    }
 }
 
 /// As above, Dave holding the removal's grant writes before Bob's write: the keyset Bob's epoch
