@@ -1187,11 +1187,11 @@ fn single_use_finalization_audits() {
     }
 }
 
-// spec/links.md §4 Finalized, spec/validity.md §1, spec/keys.md §15 Lost access: the race flipped by the finalization. Peer 2 redeems first,
-// peer 1 later; peer 1 sees both, loses by its view and drops K's and the target's secrets as
-// any loser of a void grant. The sharer saw only peer 1's redemption: its finalization drops
-// peer 2's and peer 1 is in, and reads the target again once it fetches what it dropped (the
-// boxes its redemption holds give once its roles do). Peer 2 drops them then.
+// spec/links.md §4 Finalized, spec/validity.md §1, spec/keys.md §15 What tells it: the race flipped by the finalization. Peer 2 redeems first,
+// peer 1 later; peer 1 sees both, loses by its view, and holds K's and the target's secrets for
+// reading only (spec/keys.md §9 Reading-only secrets: its redemption is void), dropping none. The
+// sharer saw only peer 1's redemption: its finalization drops peer 2's and peer 1 is in, and
+// reads the target again by the boxes its redemption holds. Peer 2 drops them then.
 #[test]
 fn single_use_loser_reads_again_once_finalized() {
     let (mut lp, [_, ps1, ps2], d, link) = read_link_followed();
@@ -1202,7 +1202,11 @@ fn single_use_loser_reads_again_once_finalized() {
     send_carried(&mut lp, 2, 1, &early);
     assert!(!lp.peers[1].engine.roster(&link.k).contains_key(&ps1), "peer 1 lost by its view");
     let dropped = lp.peers[1].engine.drop_lost_secrets().unwrap();
-    assert!(dropped.contains(&link.k) && dropped.contains(&d), "{dropped:?}");
+    assert!(!dropped.contains(&link.k) && !dropped.contains(&d), "{dropped:?}");
+    for t in [link.k, d] {
+        let e = lp.peers[1].engine.epochs(&t).unwrap();
+        assert!(e.read.holds_any() && !e.read.holds_for_role(), "peer 1 holds {t:?}'s read secrets for reading only");
+    }
     send_carried(&mut lp, 1, 0, &late);
     lp.peers[0].clock.advance(2000);
     let fin = lp.peers[0].engine.finalize_link(&link.k, &l).unwrap();
@@ -1212,13 +1216,12 @@ fn single_use_loser_reads_again_once_finalized() {
         let r = lp.peers[i].engine.roster(&link.k);
         assert!(r.contains_key(&ps1) && !r.contains_key(&ps2) && !r.contains_key(&l), "peer {i}: {r:?}");
     }
-    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), Some(Role::Sync), "its read keys not back yet, peer 1 reads nothing (spec/sync-set.md §2 Node closure)");
+    assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), Some(Role::Read), "its redemption stands: peer 1 reads by the boxes it kept");
     send_carried(&mut lp, 1, 2, &late);
     send_carried(&mut lp, 0, 2, &fin.commits);
     assert!(!lp.peers[2].engine.roster(&link.k).contains_key(&ps2));
     let dropped = lp.peers[2].engine.drop_lost_secrets().unwrap();
     assert!(dropped.contains(&link.k), "{dropped:?}");
-    // peer 1 fetches again what it dropped, now that it syncs K's units
     spread(&mut lp);
     assert_eq!(lp.peers[1].engine.role_on(&d).unwrap(), Some(Role::Read));
     assert_eq!(sealed_write(&mut lp, 0, d, "after"), BTreeSet::from([1]), "the winner reads the target, the loser not");

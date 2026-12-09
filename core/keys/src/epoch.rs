@@ -451,7 +451,7 @@ impl RoleEpochs {
     /// earlier one its history box listed, in turn (spec/keys.md §9 Reading-only secrets): the
     /// box that gave it is in a commit no longer taken in, so its secret is as that commit
     /// arriving invalid would have given it. Whether any moved.
-    pub fn demote(&mut self, e: Epoch, from: Unchecked) -> bool {
+    pub fn set_reading_only(&mut self, e: Epoch, from: Unchecked) -> bool {
         let mut work = vec![e];
         let mut moved = false;
         while let Some(e) = work.pop() {

@@ -230,10 +230,9 @@ mod tests {
                 let holders = crate::rotation::recipients(tx, &b, &t, &[])?;
                 let mut m = Mutation::new();
                 m.unchecked();
-                let rot = crate::rotation::rotation_into(tx, &mut m, t, &[Role::Read].into_iter().collect(), &held, &holders, crate::rotation::Departs::No)?;
-                let c = crate::Engine::commit_tx(tx, m)?;
-                crate::rotation::record(tx, t, &rot)?;
-                Ok(c)
+                // not recorded as its own: an invalid rotation's epochs are for reading only
+                crate::rotation::rotation_into(tx, &mut m, t, &[Role::Read].into_iter().collect(), &held, &holders, crate::rotation::Departs::No)?;
+                crate::Engine::commit_tx(tx, m)
             })
             .unwrap()
             .unwrap();

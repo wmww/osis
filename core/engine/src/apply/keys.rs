@@ -775,7 +775,7 @@ pub(crate) fn invalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
         e.invalidate(c);
     }
     if let Some(Decoded::Delta(d)) = super::held_part(tx, c, ai)? {
-        demote(tx, osis_keys::Unchecked { author, commit: *c }, a.tid, &d.fragment)?;
+        reading_only_now(tx, osis_keys::Unchecked { author, commit: *c }, a.tid, &d.fragment)?;
         read_invalid(tx, c, author, a.tid, &d.fragment)?;
     }
     Ok(())
@@ -788,7 +788,7 @@ pub(crate) fn invalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
 /// to this node's holders give, what their history boxes listed, and in turn what the boxes keyed
 /// to a thing whose secret moved give. What some applied valid box still gives where the node's
 /// roles give that role is taken again by the state's read (`flows::observe_secrets`).
-fn demote(tx: &mut Tx<'_>, from: osis_keys::Unchecked, thing: Tid, delta: &Fragment) -> Result<()> {
+fn reading_only_now(tx: &mut Tx<'_>, from: osis_keys::Unchecked, thing: Tid, delta: &Fragment) -> Result<()> {
     let w = secrets_write(delta);
     let ours = |core: &Core, h: &Tid| *h == Tid::PUBLIC || crate::rotation::ours(core, h);
     let keys = |ks: &mut dyn Iterator<Item = &BoxKey>| -> Vec<(Role, osis_crypto::Epoch)> { ks.filter_map(|k| Some((k.role, osis_keys::aspects::from_schema(&k.epoch).ok()?))).collect() };
@@ -802,7 +802,7 @@ fn demote(tx: &mut Tx<'_>, from: osis_keys::Unchecked, thing: Tid, delta: &Fragm
         let mut any = false;
         edit_epochs(tx, t, |e| {
             for (r, ep) in cands {
-                any |= e.role_mut(r).demote(ep, from);
+                any |= e.role_mut(r).set_reading_only(ep, from);
             }
         });
         if !any {
