@@ -95,8 +95,8 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
 // holds every write of its side made after the fight (served through the store: opened there by
 // its own side's head, its stamps taken under it, caught up from three rotations behind) and none
 // of the other side's (no key crosses); then b, removed on a's side, signs a Delete of every entry
-// the store holds with its own head write key: every entry of a's side's writes after the fight
-// stays. Fails with the store judging by its own reading alone (a side's stamps refused, its
+// the store holds with its own head write key: where a's side keeps the store's holder, every
+// entry of a's side's writes after the fight stays. Fails with the store judging by its own reading alone (a side's stamps refused, its
 // reader not served), with a Delete taken under any head write key (b deletes a's side's writes),
 // with an open of the head by one head sync key alone (a side's members served outdated), with a
 // reader behind its side's head left behind: its outdated open served only the store's own
@@ -220,6 +220,10 @@ fn fork_store(seed: u64) {
     let mut st = w.store(2).clone();
     let e = w.engine(2);
     st.take_delete(&s, &items, crate::store::OPEN, &mut |k, a| e.store_deletes(&t, k, a).unwrap()).unwrap();
+    // a's side removed the store's holder: not served there, its entries protected by no side
+    if cut == Some(0) {
+        return;
+    }
     for e in entries {
         if w.engine(0).blob_commit(&e.blob).is_some_and(|c| made[0].contains(&c)) {
             assert!(w.store(2).entry(&s, &e.blob).unwrap().is_some(), "seed {seed}: b deletes none of a's side's writes");
