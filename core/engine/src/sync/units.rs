@@ -782,26 +782,21 @@ impl Core {
     pub(crate) fn covering_now(&self, x: &Tid) -> std::collections::BTreeMap<Tid, Role> {
         let roles = self.roles_held_now(x);
         let mut out: std::collections::BTreeMap<Tid, Role> = roles.iter().filter(|(p, _)| **p != Tid::PUBLIC && self.sharing_point(p)).map(|(p, r)| (*p, *r)).collect();
-        // one whose record is not held is opened as a sharing point (`Engine::is_sharing_point`)
-        if self.created(x).is_none() || self.sharing_point(x) {
+        if self.opened_as_point(x) {
             out.insert(*x, Role::Admin);
         }
         out
     }
 
     /// Whether `x` is followed as a sharing point (spec/sync.md §1): one by the role parts held,
-    /// or one this node cannot tell is none: its record not held (a link's K before its record
-    /// arrives, spec/links.md §2 Redeem), or reached by a strong and held as a stub with no
-    /// secret of `x`, so its role entries, which say whether a grant made it one, are unopened:
-    /// a role given it later through a holder is found by that holder's claim at `x`'s head
-    /// (spec/sync-set.md §2 Stubs). The last is followed for its credentials alone: what covers
-    /// `x` stays what its role parts held say (`covering_now`). A stub followed only to judge
-    /// roles (a record chain's, a roster's holder) is never read here, so no claim is tried
-    /// there. Invariant (security): this only makes the node ask Head and try its own claims;
-    /// a peer answers Head and accepts a claim only by its own rosters. Who writes it: `x`'s
-    /// minting and admins, the strongs the walk reads and the secrets this node holds.
+    /// or one this node cannot tell is none, its record not held (a link's K before its record
+    /// arrives, spec/links.md §2 Redeem). A stub reached by a strong with no secret of `x` finds a
+    /// role given it later through a holder by the claims its credentials test
+    /// (`ReadCredentials::claimants`, spec/sync-set.md §2 Stubs). Invariant (security): this only
+    /// makes the node ask Head and try its own claims; a peer answers Head and accepts a claim
+    /// only by its own rosters. Who writes it: `x`'s minting and admins.
     pub(crate) fn opened_as_point(&self, x: &Tid) -> bool {
-        self.created(x).is_none() || self.sharing_point(x) || (self.ix.closure.reached_stub(x) && self.epochs(x).is_none_or(|e| e.opening().is_empty()))
+        self.created(x).is_none() || self.sharing_point(x)
     }
 
     /// `Engine::stub_covering` of thing `x` (sync being the lowest role, "sync or above" is any
