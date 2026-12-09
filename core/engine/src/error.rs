@@ -35,8 +35,8 @@ pub enum Error {
     /// A transaction would leave a thing it minted outside the node closure (spec/sync-set.md §2
     /// Minting a thing). Local.
     NotHeld(Tid),
-    /// A role commit would leave this thing, which has an untimed admin, with none, and does not
-    /// carry the adminless mark (spec/permissions.md §1.6 The last admin). Local.
+    /// A role commit would leave this thing, which has an untimed admin, with none, unasked
+    /// (`Engine::leaving_adminless`; notes/api.md, The last admin). Local.
     LeavesNoAdmin(Tid),
     /// A grant, or a thing's minting as mint admin, names a thing that is no actor here
     /// (spec/keys.md §1 Actors: only an actor holds a role). Local.

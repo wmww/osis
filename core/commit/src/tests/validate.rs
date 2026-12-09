@@ -96,7 +96,7 @@ fn own_cover_flag() {
     assert_eq!(x.encode().len() + 1, marked.len(), "one byte, on the own cover alone");
     assert_eq!(Header::decode(&x.encode()).unwrap(), x);
     // a trailing 0 or a reserved bit is no canonical header
-    for f in [0x00, 0x04] {
+    for f in [0x00, 0x02] {
         let mut bad = x.encode();
         bad[0] += 1;
         bad.push(f);
@@ -105,22 +105,6 @@ fn own_cover_flag() {
     x.own_cover = true;
     x.ephemeral = Some(EphClass::Plain);
     assert!(invalid(&x).to_string().contains("own cover"), "an ephemeral own cover");
-}
-
-// spec/wire.md §4 (header flags): field 17 bit 1, the adminless mark, on a role commit only, one byte.
-#[test]
-fn adminless_flag() {
-    let mut x = role_header("roles.0");
-    x.fitted().validate().unwrap();
-    let plain = x.encode();
-    x.adminless = true;
-    x.fitted().validate().unwrap();
-    let marked = x.encode();
-    assert_eq!(plain.len() + 1, marked.len());
-    assert_eq!(Header::decode(&marked).unwrap(), x);
-    let mut c = sample_header();
-    c.adminless = true;
-    assert!(invalid(&c).to_string().contains("adminless"), "on a content commit");
 }
 
 pub(crate) fn role_header(ak: &str) -> Header {

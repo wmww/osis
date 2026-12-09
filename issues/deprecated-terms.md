@@ -79,7 +79,7 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **sync alone** (refused): the sync-only excerpt of a stub; "holding only sync".
 - **maker**, **minter**, **making commit** (refused): **minted**, **minting**, the **minting node**; an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer** (notes/terms.md, Who did it).
 - `WallMs` (refused): `osis_base::Time`.
-- **standing admin** (refused): an **untimed admin** (spec/permissions.md §1.6).
+- **standing admin** (refused): an **untimed admin** (notes/api.md, The last admin).
 - **standing judgement** (refused): a judgement letting a part in is **judged again** when an input moves (spec/commits.md §4 Judged again).
 - **standing** of a holder for key access, **standing for keys** (refused): its **tenure**; a grant write **taken in for keys** (spec/keys.md §2 Key access, §12).
 - a minting's **standing** and **end**: the witness is the minting ordered last, by when mintings **go** (spec/history.md §11 Witness).

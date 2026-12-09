@@ -121,7 +121,7 @@ No eager delivery: nothing logs a removal for its own sake. A node logs under ea
 ## 3. Core without accounts
 **Rule: core has things, signing keys, roles and paths; an account is an arrangement of them a library makes.**
 - An account is an ordinary thing A: its roster is its members, its private things those minted with it. A role on A reaches everything A holds a role on, so a space to share is another realm.
-- **The last admin is a writer's check only** (spec/permissions.md §1.6 The last admin; notes/permissions.md): a node does not remove the last admin it sees without being told to. No reader judges it, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would. Rejected: a last-admin rule every node judges: the one thing it did besides, keeping the remover's own path against an end date the removed party set, L3 does.
+- **The last admin is a writer's check only** (notes/api.md, The last admin; notes/permissions.md): a node does not remove the last admin it sees without being told to. No reader judges it, so two sole admins leaving at once leave a thing adminless, as a deliberate leave would. Rejected: a last-admin rule every node judges: the one thing it did besides, keeping the remover's own path against an end date the removed party set, L3 does.
 - An adminless thing changes no admin grant or admin-only aspect again; holders keep reading and writing as granted. Nothing recovers it.
 - What still acts as one thing: `author()` and `Write::act_as` (core/osis), thin clients' own things (notes/client-port.md). Not built: making a signing key and acting with one on a fresh key store, a session's default path and purge author (issues/act-as-several.md), a removal's result (issues/removal-result.md).
 

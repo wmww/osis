@@ -108,13 +108,6 @@ fn role_builder() -> CommitBuilder {
     b
 }
 
-/// `role_commit` with header flags bit 1 set (spec/wire.md §4 field 13).
-fn adminless_role_commit() -> CommitBlob {
-    let mut b = role_builder();
-    b.adminless = true;
-    built(b)
-}
-
 /// A compaction snapshot carrying the author's session's write (spec/crdt.md §8: its frontier
 /// names that session, which occurs in the fragment).
 fn snapshot() -> CommitBlob {
@@ -183,7 +176,6 @@ pub fn headers() -> VecFile {
     let c = content();
     cases.push(record("minimal content commit", "spec/wire.md §4; spec/commits.md §1", &c));
     cases.push(record("role commit", "spec/wire.md §4; spec/commits.md §2", &role_commit()));
-    cases.push(record("role commit with the adminless mark", "spec/wire.md §4 field 13; spec/permissions.md §1.6", &adminless_role_commit()));
     cases.push(record("content compaction snapshot", "spec/wire.md §4; spec/commits.md §2, spec/history.md §5", &snapshot()));
     let e = ephemeral(osis_commit::EphClass::Plain);
     cases.push(record("ephemeral commit", "spec/wire.md §4; spec/commits.md §2", &e));
@@ -484,11 +476,8 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     let bytes = osis_base::encode(&v);
     assert!(Header::decode(&bytes).is_err());
     out.push(case("unknown ephemeral marker", "spec/wire.md §4").with("header", hex(&bytes)).with("reject", "ephemeral"));
-    // header flags (field 17): 0 is absent, bits above 1 are reserved, bit 1 is a role commit's
-    let mut x = content.clone();
-    x.adminless = true;
-    out.push(reject("adminless mark on a content commit", "spec/wire.md §4 field 13", &x, "flags"));
-    for (name, f) in [("header flags of 0", 0), ("reserved header flag", 4)] {
+    // header flags (field 13): 0 is absent, bits above 0 are reserved
+    for (name, f) in [("header flags of 0", 0), ("reserved header flag", 2)] {
         let mut v = osis_base::decode(&m.encode(), &osis_base::Limits::DEFAULT).unwrap();
         if let Value::List(items) = &mut v {
             items.push(Value::Int(f));

@@ -114,10 +114,6 @@ impl Header {
         if self.frontier.is_some() && kind != Kind::Role {
             return Err(Error::Invalid("frontier outside a role commit"));
         }
-        // the adminless mark is a role commit's (spec/wire.md §4 field 13)
-        if self.adminless && kind != Kind::Role {
-            return Err(Error::Invalid("adminless mark not on a role commit"));
-        }
         // an own cover is a durable content snapshot (spec/wire.md §4 field 13)
         if self.own_cover && (kind != Kind::ContentSnapshot || self.ephemeral.is_some()) {
             return Err(Error::Invalid("own cover not a durable content snapshot"));

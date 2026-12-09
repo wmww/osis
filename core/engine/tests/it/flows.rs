@@ -2484,7 +2484,7 @@ fn first_grant_on_a_thing_with_derived_epochs_rotates_first() {
     assert_eq!(sealed_write(&mut lp, 1, o, "after"), BTreeSet::new(), "the removed mint admin opens nothing new");
 }
 
-// ---- The last admin (spec/permissions.md §1.6 Admins) ----
+// ---- The last admin (notes/api.md, The last admin) ----
 
 /// Whether the error is the last-admin refusal for `t`.
 fn leaves_no_admin(r: osis_engine::Result<osis_engine::flows::Done>, t: Tid) -> bool {
@@ -2501,7 +2501,7 @@ fn timed_admin(lp: &LocalPeer, i: usize) -> ct::Grant {
     ct::Grant { until: Some(osis_base::Time(lp.peers[i].engine.now().0 + 1_000_000_000)), ..grant_of(Role::Admin) }
 }
 
-// spec/permissions.md §1.6 (The last admin): every write taking the last untimed admin's grant to
+// notes/api.md (The last admin): every write taking the last untimed admin's grant to
 // anything else is refused at its writer, on a thing with random epochs (minted with an account) and
 // one with derived epochs (minted with the node thing) alike: a removal (here the admin's own),
 // a lowering below admin, an `until` by a lowering or by a grant. Refused, nothing is written.
@@ -2528,7 +2528,7 @@ fn the_last_untimed_admin_is_kept() {
     assert_eq!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap(), None, "epochs still derived");
 }
 
-// spec/permissions.md §1.6 (The last admin: a timed admin grant is no untimed admin): an admin
+// notes/api.md (The last admin: a timed admin grant is no untimed admin): an admin
 // leaving while the other admin's grant has an `until` is refused; with the other's `until`
 // dropped, the same leave goes through.
 #[test]
@@ -2543,26 +2543,21 @@ fn a_timed_admin_is_no_remaining_admin() {
     assert_eq!(lp.peers[0].engine.roster(&t).keys().copied().collect::<Vec<_>>(), vec![ps[1]]);
 }
 
-// spec/permissions.md §1.6 (The last admin; adminless mark): with the mark the last admin
-// leaves; the thing then has no admin at any node. Its writer still reads and writes it as
-// granted; nobody grants on it or destroys it by request; the mark is the header's and a
-// reader judges the commit as it would without it.
+// notes/api.md (The last admin): asked to, the last admin leaves; the thing then has no admin at
+// any node. Its writer still reads and writes it as granted; nobody grants on it or destroys it by
+// request.
 #[test]
-fn the_mark_lets_a_thing_go_adminless() {
+fn leaving_adminless_lets_a_thing_go_adminless() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
-    // a grant write in the scope that leaves an admin goes unmarked
-    let g = lp.peers[0].engine.leaving_adminless(|e| e.grant(&t, &ps[1], &grant_of(Role::Write))).unwrap();
-    assert!(g.commits.iter().all(|c| !lp.peers[0].engine.header(c).unwrap().adminless), "the mark is on no write that needs none");
+    lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Write)).unwrap();
     spread(&mut lp);
-    assert!(leaves_no_admin(lp.peers[0].engine.lower(&t, &remove(ps[0])), t), "unmarked, refused");
+    assert!(leaves_no_admin(lp.peers[0].engine.lower(&t, &remove(ps[0])), t), "unasked, refused");
     let done = lp.peers[0].engine.leaving_adminless(|e| e.lower(&t, &remove(ps[0]))).unwrap();
-    let c = done.commits[0];
-    assert!(lp.peers[0].engine.header(&c).unwrap().adminless, "the mark is on the grant write");
+    assert!(!done.commits.is_empty());
     spread(&mut lp);
     for i in 0..2 {
         let e = &lp.peers[i].engine;
-        assert!(e.header(&c).unwrap().adminless, "peer {i} holds the mark");
         assert_eq!(e.roster(&t).keys().copied().collect::<Vec<_>>(), vec![ps[1]], "peer {i}: the writer alone");
     }
     assert_eq!(lp.peers[0].engine.role_on(&t).unwrap(), None);
@@ -2579,17 +2574,17 @@ fn the_mark_lets_a_thing_go_adminless() {
     assert!(!e.destroyed(&t));
 }
 
-// spec/permissions.md §1.6 (The last admin): marked, the last admin grant of a thing with derived
+// notes/api.md (The last admin): asked to, the last admin grant of a thing with derived
 // epochs goes; its epochs stay derived, its mint admin's
 // node still reads it by derivation, and nobody writes it.
 #[test]
-fn a_thing_marked_adminless_keeps_its_derived_epochs() {
+fn a_thing_left_adminless_keeps_its_derived_epochs() {
     let (mut lp, _) = people(2);
     let n = lp.peers[0].engine.tid();
     let (o, _) = lp.peers[0].engine.create_with_admin(&n).unwrap();
     lp.hold(o);
     put(&mut lp, 0, o, &REG, &s("v"));
-    assert!(leaves_no_admin(lp.peers[0].engine.lower(&o, &remove(n)), o), "unmarked, refused");
+    assert!(leaves_no_admin(lp.peers[0].engine.lower(&o, &remove(n)), o), "unasked, refused");
     lp.peers[0].engine.leaving_adminless(|e| e.lower(&o, &remove(n))).unwrap();
     spread(&mut lp);
     for i in 0..2 {
@@ -2603,7 +2598,7 @@ fn a_thing_marked_adminless_keeps_its_derived_epochs() {
     assert!(lp.peers[0].commit(m).is_err(), "nobody writes it");
 }
 
-// spec/permissions.md §1.6 (The last admin: the writer's check, not a validity rule): two admins
+// notes/api.md (The last admin: the writer's check, not a validity rule): two admins
 // leave at once, each with the other standing in its own view, so each passes its check; both
 // leaves apply everywhere and the thing has no admin. Nothing fails at either node; each still
 // reads what it read. Two admins removing each other at once instead leave one (the earlier
@@ -2629,7 +2624,7 @@ fn concurrent_leaves_leave_no_admin() {
     }
 }
 
-// spec/permissions.md §1.6 (The last admin), spec/validity.md §1.4 (drops): G's admin Y (granted by P) made Z the
+// notes/api.md (The last admin), spec/validity.md §1.4 (drops): G's admin Y (granted by P) made Z the
 // only untimed admin of T, a thing minted with G, by granting Z and then removing G's record
 // grant on T. P removing Y from G audits Y's grant writes, T's included, but P's frontier lists
 // every write of Y's it holds, so at P they stand: the removal goes through and T keeps Z.

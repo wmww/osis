@@ -354,9 +354,6 @@ pub struct Header {
     /// A content snapshot that is its writer's own cover at a removal (spec/validity.md §1.7,
     /// Own cover; spec/wire.md §4 field 13): only its writer drops a body under it.
     pub own_cover: bool,
-    /// A role commit its author means to leave a thing with no untimed admin (spec/wire.md §4
-    /// field 13, bit 1; spec/permissions.md §1.6 The last admin): read only by the writer's check.
-    pub adminless: bool,
 }
 
 // ---- encode
@@ -541,9 +538,9 @@ impl Header {
         }
     }
 
-    /// The header's `flags` (spec/wire.md §4 field 13): bit 0 own cover, bit 1 adminless.
+    /// The header's `flags` (spec/wire.md §4 field 13): bit 0 own cover.
     fn flags(&self) -> u64 {
-        u64::from(self.own_cover) | u64::from(self.adminless) << 1
+        u64::from(self.own_cover)
     }
 
     /// Commit ID = BLAKE3(canonical header bytes).
@@ -841,7 +838,6 @@ impl Header {
             links: Links::default(),
             ephemeral: item::opt(ephemeral)?.map(|c| EphClass::from_id(item::uint(c)?).ok_or(Error::Malformed("ephemeral marker"))).transpose()?,
             own_cover: flags & 1 != 0,
-            adminless: flags & 2 != 0,
         };
         h.take_position(ListField::Aspects, aspects, stored)?;
         h.take_position(ListField::Purge, purge, stored)?;

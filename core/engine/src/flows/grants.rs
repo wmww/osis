@@ -686,15 +686,14 @@ impl Engine {
     }
 
     /// Whether writing `new` (`None`: a removal) on `holder`'s grant on `target` would leave
-    /// `target` with no untimed admin here, so that it is refused unless marked
+    /// `target` with no untimed admin here, so that it is refused unless meant
     /// (`leaving_adminless`): for a caller writing several commits that checks before the first.
     pub fn leaves_no_admin(&self, target: &Tid, holder: &Tid, new: Option<&Grant>) -> bool {
         crate::apply::validity::leaves_no_admin(&self.core, target, &[(Holder::Thing(*holder), new.map(perm_grant))])
     }
 
     /// `f` with the grant writes it signs allowed to leave a thing with no untimed admin
-    /// (spec/permissions.md §1.6 The last admin; otherwise `Error::LeavesNoAdmin`): each commit
-    /// that does carries the adminless mark, and no other.
+    /// (notes/api.md, The last admin; otherwise `Error::LeavesNoAdmin`).
     pub fn leaving_adminless<R>(&mut self, f: impl FnOnce(&mut Engine) -> R) -> R {
         let was = std::mem::replace(&mut self.core.leave_adminless, true);
         let r = f(self);

@@ -1404,14 +1404,14 @@ pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid
 }
 
 /// Whether grant writes `writes` (holder, new grant) on `t` would leave it, holding an untimed
-/// admin now, with none (spec/permissions.md §1.6 The last admin): an untimed admin is an admin
+/// admin now, with none (notes/api.md, The last admin): an untimed admin is an admin
 /// grant on `t` with no `until`, its record grant included while it stands, as this node's walk
 /// has them. Reads `t`'s own grants alone: an audit a write makes drops none of the writes its
 /// writer holds (its frontier lists them, `Engine::lowering_frontier`), so it leaves no other
 /// thing so at the writer.
 pub(crate) fn leaves_no_admin(core: &Core, t: &Tid, writes: &[(Holder, Option<Grant>)]) -> bool {
     let untimed = |e: &Grant| e.role == Role::Admin && e.until.is_none();
-    // the things' grants and the keys' (a key's grant is an untimed admin as any: spec/permissions.md §1.6)
+    // the things' grants and the keys' (a key's grant is an untimed admin as any: notes/api.md, The last admin)
     let mut now: Vec<(Holder, Grant)> = match core.timelines().on(t) {
         Some(on) => on.holders().into_iter().map(|(m, e)| (Holder::Thing(m), e)).collect(),
         None => core.mint_admin(t).map(|a| (Holder::Thing(a), Grant::new(Role::Admin))).into_iter().collect(),
@@ -1431,21 +1431,15 @@ fn left_adminless(core: &Core, changed: &[(Tid, Holder, Option<Grant>)]) -> Opti
     })
 }
 
-/// Whether a role commit with parts `parts` would leave a thing with no untimed admin: the
-/// commit the adminless mark goes on (`Engine::leaving_adminless`), and no other.
-pub(crate) fn needs_adminless_mark<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> bool {
-    left_adminless(core, &grant_writes(core, parts)).is_some()
-}
-
-/// Writer rules of a role commit that need its deltas: the last admin, and a frontier exactly
+/// Writer rules of a role commit that need its deltas: the last admin (notes/api.md), and a frontier exactly
 /// where an explicit write audits (spec/validity.md §1.7, spec/wire.md §4 position 12).
 pub(crate) fn check_content_rules(core: &Core, h: &Header, parts: &[(usize, Decoded)]) -> Result<()> {
     if h.kind != Kind::Role {
         return Ok(());
     }
     let changed = grant_writes(core, parts.iter().filter_map(|(ai, d)| h.aspects.get(*ai).map(|a| (a.tid, &a.ak, d.fragment()))));
-    // the last admin (spec/permissions.md §1.6 Admins): the adminless mark says it is meant
-    if !h.adminless && let Some(t) = left_adminless(core, &changed) {
+    // the last admin (notes/api.md, The last admin): `Engine::leaving_adminless` says it is meant
+    if !core.leave_adminless && let Some(t) = left_adminless(core, &changed) {
         return Err(Error::LeavesNoAdmin(t));
     }
     // the key it is signed by (`apply::commit_key`): a write on that key's grant on its author is

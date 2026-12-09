@@ -502,7 +502,7 @@ fn sharing_commands_local_plan_cli_4() {
     // CLI `source T`: shows where T's sync unit's calls go
     assert_eq!(s.ok(&["source", &g]).out, "local\n");
     assert_eq!(s.ok(&["--json", "source", &g]).line(), "{\"source\":\"local\"}");
-    // spec/permissions.md §1.6 (The last admin), notes/cli.md Exit codes: `leave` leaves as me,
+    // notes/api.md (The last admin), notes/cli.md Exit codes: `leave` leaves as me,
     // the account, g's only admin
     let o = s.call(&["leave", &g], "");
     assert_eq!(o.code, 7, "{}", o.err);

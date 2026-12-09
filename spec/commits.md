@@ -22,7 +22,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - a 16-byte random blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, the frontier (spec/validity.md §1.7 Frontier);
   - optional ephemeral marker: ephemeral or relay-only (§2);
-  - for a role commit with grant writes, the adminless mark (spec/permissions.md §1.6 The last admin); for a compaction snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
+  - for a compaction snapshot, the own-cover mark (spec/validity.md §1.7 Own cover);
   - the signature (spec/crypto.md §2).
 - **One path**: where every thing's path reads off one `Path` (spec/wire.md §4 field 2), a writer MUST use that form, unless it would tell a reader of one thing written a fact of another's roster (spec/permissions.md, Who sees the roster). It would for a thing T one hop past the path's last listed thing, unless every reader of each other thing W written reads T's last grant already: T's current read epochs derive from W's (W on their derivation list, spec/keys.md §3 Derived epochs), or T's last hop is by record grants and W's record chain holds T. Otherwise it uses the split form.
 - The aspect list, purge list and frontier are each inline, or a link to a chunk tree of their canonical bytes when above `CHUNK_THRESHOLD` (spec/data-model.md §6); those blobs go under every unit the commit's blob goes under (spec/sync-judgement.md §1). A writer refuses a commit whose aspect list would go by link while it carries a `created.0` delta on its author.

@@ -72,9 +72,6 @@ A thing holds no role from its close on, and nothing gives it one again.
 
 ### 1.6 Admins
 - Admins are equal and may remove each other, the mint admin included, and a key holding admin among them.
-- **Untimed admin**: a holder of an admin grant on the thing itself with no `until`, whatever the holder, the record grant and a key's grant included while they stand. A timed admin grant makes no untimed admin, nor does admin through another path.
-- **The last admin** (the writer's check): a node MUST NOT sign a role commit that, in its own walk with the commit applied, leaves a thing that had an untimed admin with none, unless the commit carries the **adminless mark** (spec/wire.md §4 field 13, bit 1). This covers every grant write that can do so: removing or lowering the last untimed admin's grant (below admin, or giving it an `until`), an admin's self-removal, and a removal whose list (spec/validity.md §1) drops the grant writes that made the last untimed admins. A close and an `until` passing are not covered.
-  - No reader judges by it: a role commit applies alike with or without the mark, which a reader stores and forwards with the header. So a thing may be left with no untimed admin, by a node that skips the check or by two admins' concurrent self-removals, each with the other standing in its author's view.
 - **With no admin left** (no admin grant on it, timed ones included), a thing's grants change only by may-grant grants, self-removals and finalizes below admin (§2.3), and only its record's `expires` ends it (destruction by request needs admin, spec/history.md §2).
 
 ### 1.7 Effective role

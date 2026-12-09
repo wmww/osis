@@ -235,7 +235,6 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Undo commit**: an ordinary content commit naming the commit it reverts (spec/history.md §14).
 - **Unit**: what nodes sync under one name (spec/sync.md §1).
 - **Unjudgeable**: a commit or part whose evidence has not arrived (spec/commits.md §4 Unjudgeable).
-- **Untimed admin**: an admin grant on the thing itself with no `until` (spec/permissions.md §1.6).
 - **Un-merge**: recomputing a state without the writes of invalid deltas (spec/crdt.md §4.6).
 - **Valid**, **applied**: a delta a node's judgement counts, and a grant-class part the timeline takes (spec/validity.md §1.3, §2.1).
 - **Value removal**: a set write hiding elements of a reference value, including ones held only as headers (spec/crdt.md §5.5).

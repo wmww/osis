@@ -65,8 +65,6 @@ pub struct CommitBuilder {
     pub ephemeral: Option<crate::header::EphClass>,
     /// The own-cover marker (spec/wire.md §4 field 13).
     pub own_cover: bool,
-    /// The adminless mark (`Header::adminless`).
-    pub adminless: bool,
     /// The header names the signing key (`Author`'s second form): set where the key is not the
     /// one `author`'s record holds.
     pub name_key: bool,
@@ -103,7 +101,7 @@ fn build_err(e: Error) -> Error {
 
 impl CommitBuilder {
     pub fn new(kind: Kind, ts: Ts, author: Tid, path: Path, form: Form) -> CommitBuilder {
-        CommitBuilder { kind, ts, author, path, split: None, form, expires: None, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, adminless: false, name_key: false, max_blob: MAX_BLOB }
+        CommitBuilder { kind, ts, author, path, split: None, form, expires: None, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, name_key: false, max_blob: MAX_BLOB }
     }
 
     /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
@@ -192,7 +190,6 @@ impl CommitBuilder {
             links: Links::default(),
             ephemeral: self.ephemeral,
             own_cover: self.own_cover,
-            adminless: self.adminless,
         };
         header.validate().map_err(build_err)?;
 

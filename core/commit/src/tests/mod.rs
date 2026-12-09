@@ -77,7 +77,6 @@ pub(crate) fn sample_header() -> Header {
         links: Links::default(),
         ephemeral: None,
         own_cover: false,
-        adminless: false,
     }
 }
 

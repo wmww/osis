@@ -65,7 +65,7 @@ prop_compose! {
             frontier: frontier.map(|n| (0..n).map(|i| CommitId([i; 32])).collect()),
             links: l,
             ephemeral: None,
-            own_cover: false, adminless: false,
+            own_cover: false,
         };
         // the lists' rule: sorted and distinct
         h.aspects.sort_by(|a, b| crate::header::aspect_order(&a.tid, a.ak.as_str()).cmp(&crate::header::aspect_order(&b.tid, b.ak.as_str())));

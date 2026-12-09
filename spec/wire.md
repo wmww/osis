@@ -122,7 +122,7 @@ Header fields by position:
 10. `blind`: 16 random bytes (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
 11. `frontier`: `Opt(frontier)`, the frontier value (spec/data-model.md §9) of a lowering made as an explicit write (spec/validity.md §1.7 Frontier), exactly `{0: set<32-byte commit ID>}`, inline or linked. Any other value there is bad input.
 12. `ephemeral`: `Opt(uint)`, the ephemeral marker (spec/commits.md §2): 0 an ephemeral commit, 1 a relay-only one. Present only with `kind` 2 and `form` 0, or `kind` 0, no `purge`, no list by link and no `created.0` aspect; every aspect's purge-by is `writer`; a relay-only commit is of `kind` 2 with no `expires` and no `undoes`, and a delta of it linking a page is bad input. Anything else is bad input.
-13. `flags`: uint, present only when nonzero, always last. Bit 0, own cover: its writer's own cover at a removal (spec/validity.md §1.7 Own cover), only with `kind` 2 and no `ephemeral`. Bit 1, adminless: the adminless mark (spec/permissions.md §1.6 The last admin), only with `kind` 1. Other bits are reserved and MUST be zero. A `flags` of 0, a reserved bit, or a bit on a header it is not allowed on is bad input.
+13. `flags`: uint, present only when nonzero, always last. Bit 0, own cover: its writer's own cover at a removal (spec/validity.md §1.7 Own cover), only with `kind` 2 and no `ephemeral`. Other bits are reserved and MUST be zero. A `flags` of 0, a reserved bit, or a bit on a header it is not allowed on is bad input.
 
 Aspect fields (its thing the group's `tid`): `ak` (text, spec/data-model.md §2, at most `MAX_AK_BYTES`); `lo`, `hi`: the counter range (`lo = hi = 0` for kinds 2, 3; else `1 <= lo < hi`); `by`: the purge-by class (spec/history.md §2); `hash`: the 32-byte delta hash of its one delta (spec/commits.md §1). `replaces`: `[]`, `[commit_id]` or `[commit_id, floor]` (`floor` ≥ 1; a floor of 0 is the second form, else bad input), the fire the delta claims to replace and that fire's floor (spec/history.md §7 Signals; where it may stand: spec/commits.md §2 Storage class).
 
@@ -380,7 +380,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 13 | refused: this session may not use the node | `[text]` |
     | 14 | closed: the node closed while the call was in hand | `[]` |
     | 15 | in use: the node's store is open elsewhere | `[]` |
-    | 16 | leaves no admin: the write would leave the thing with no untimed admin and carries no adminless mark (spec/permissions.md §1.6 The last admin) | `[tid]` |
+    | 16 | leaves no admin: the write would leave a thing that had an admin grant with no `until` with none, and its call's `leave_adminless` is not set (notes/api.md, The last admin) | `[tid]` |
 
   - **Payload**: `[0, ..]` is a delivery, `[1]` the subscription lapsed (its id is free), `[2, source]` a delivery above `max_reply`.
   - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).
