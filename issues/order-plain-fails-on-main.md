@@ -6,6 +6,8 @@
 ## Classes
 With parts waiting again once their write epoch does (`atomic::wait_again`) and letting go deleted, `OSIS_ORDER_START=2388029947 OSIS_ORDER_SEEDS=24` fails at ...959 alone, below (...963, and ...948, ...960, ...965, which failed the reopen check on `Indexes::defeated` after forks piece 4, pass since the deletion).
 
+Seed 713595071134 (`order::rotations_first_or_last_read_alike_plain`, Settled): content first and roles first pend different commits; not traced.
+
 ## Forgetting moves a read (out of scope: sides)
 Seeds 2388029959, 100902736133, 702001733916, and the fixed history `order::a_commit_pends_again_when_its_every_part_turns_unjudgeable`: "forgetting role commits giving nothing (N) moved a read: <tid> roles.0" (order.rs `forgetting_alike`). A roster read shows a grant write of a role commit that `Meta::gives` says gives nothing, and `release_entry` takes that write out of the read. Cause not traced. 100902736157 fails as "forgetting role commits giving nothing moved the disputes". Forgetting happens only past a bringer's budget (spec/validity.md §4 What gives); this is fork and dispute machinery the forks redesign replaces (notes/priorities.md, The work 1), so it is left to them.
 

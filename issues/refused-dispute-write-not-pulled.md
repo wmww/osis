@@ -6,6 +6,8 @@
 ## Traced (checked)
 `OSIS_ORDERS_START=64 OSIS_ORDERS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact disputes::refused_role_commits_come_back_large` (also 59, 185, 260, 336, in `OSIS_FULL=1`'s range): disputes.rs "gives at reader 4; reader 3 holds other parts of it". The one commit reader 3 lacks is a lowering that is the R of a dispute at reader 4. Reader 3 forgot it while it gave nothing; the commits that later made it a dispute moved no role or giving there, since without R the dispute does not exist. At 59, 185, 260 and 336 reader 3 does not keep R even once every commit is sent again: whether R is kept rests on whether its dispute was told here (`Sides::told`), which a node forgetting R and taking it again does not reach as one holding it throughout (cause guessed).
 
+Seed 713595071152 fails otherwise: "forgetting and pulling again never settle" (disputes.rs), not traced.
+
 Without forgetting, every arrival order reads alike (`disputes::orders_read_alike_large`, 400 seeds): the gap is only past the budget.
 
 ## Direction
