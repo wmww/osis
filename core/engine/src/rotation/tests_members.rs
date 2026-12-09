@@ -1440,6 +1440,34 @@ fn holder_rotation_rotates_above_at_once() {
     assert_eq!((cur.len(), cur[0].n()), (1, k.n() + 1), "one rotation of T");
 }
 
+// spec/keys.md §13 (Before encrypting, left unboxed; rotation due), §5 (stale): A (0), G's
+// admin, is left unboxed by B's rotation of G boxing B alone. A's next write on G rotates G, then
+// T, which holds G, in the same step (`rotate_above`): T's other admins and A, judging after, find
+// nothing due, and T moves one epoch past what B's rotation left due.
+#[test]
+fn a_write_left_unboxed_rotates_above_at_once() {
+    let mut lp = synced(4);
+    let [_, b, c, d] = std::array::from_fn(|i| lp.peers[i].engine.tid());
+    let g = sealable_actor(&mut lp, 0);
+    lp.peers[0].engine.grant(&g, &b, &grant(Role::Admin)).unwrap();
+    let t = sealable_actor(&mut lp, 0);
+    lp.peers[0].engine.grant(&t, &g, &grant(Role::Read)).unwrap();
+    for h in [c, d] {
+        lp.peers[0].engine.grant(&t, &h, &grant(Role::Admin)).unwrap();
+    }
+    lp.sync_all().unwrap();
+    lp.peers[1].engine.rotate_boxing_only(&[g], &[Role::Read], &[b]).unwrap().unwrap();
+    send_skipping(&mut lp, 1, 0, &BTreeSet::new());
+    let unboxed = newest_read(&lp, 1, g).unwrap();
+    assert!(lp.peers[0].engine.epochs(&g).unwrap().read.secret(&unboxed).is_none(), "A is left unboxed");
+    super::tests::put_on(&mut lp, 0, g, "k", 1);
+    assert!(newest_read(&lp, 0, g).unwrap().n() > unboxed.n(), "A rotated G before writing");
+    lp.sync_all().unwrap();
+    let after: Vec<usize> = [2, 3, 0].into_iter().map(|p| lp.peers[p].engine.ensure_rotated(&t).unwrap().0.commits.len()).collect();
+    assert_eq!(after, vec![0, 0, 0], "T's other admins, then A, find nothing due");
+    assert_eq!(lp.peers[2].engine.epochs(&t).unwrap().read.current().len(), 1, "T unforked");
+}
+
 /// Three rounds of R (0) rotating `g` as due and W (4) re-sealing it, synced: R rotates once, W
 /// re-seals nothing.
 fn r_rotates_once_w_reseals_nothing(lp: &mut LocalPeer, g: Tid) {
