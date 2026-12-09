@@ -67,7 +67,7 @@ Left as it is: the deposit budget is one per unit, so one side's deposits can fi
 ## `SIDES_MAX`
 A bound is needed in any design that serves more than one reading: each side costs a walk and a trial, and a party of a fight can make fights freely. Sides are the trust assignments of the fights reaching a thing (`State::fights_reaching`), so fights on unrelated things add, never multiply; past `SIDES_MAX` (64) assignments of one group, those trusting fewest fights are tried. The cliff that remains: seven or more fights reaching one thing kept unread. Then the sides trusting most of them go unserved at that store, and a removed admin's backdated lowerings each add a fight, so the side of an admin that made all of its own lowerings is the 128th assignment of 64. Its readers find the store refusing their stamps and their head.
 
-Removing the cliff needs sides that are found, not enumerated: see Questions for Tess.
+Sides found instead of enumerated move the cliff rather than remove it (Questions for Tess).
 
 ## What it deleted
 The per-path pattern "own reading, then every side" in sync's opens and the engine's sync calls (the old per-path accessors); the list of paths in spec/sync-store.md §3, now one rule (Readings); the issue that named the paths left on the own reading.
@@ -81,7 +81,7 @@ Each lands alone. Model first only for piece 5.
 2. **Entries of their epoch**: built (a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `Readings::deletes`).
 3. **The view**: built (`sides::Readings`, the layering rule, `role_here` through layer 1; osis-sync `disputes::a_store_serves_every_side_of_a_fight_plain` gains a side's reader three rotations behind and a store whose holder one side removed).
 4. **Sides per group of fights**: built (walks and trials per fights reaching a thing).
-5. **Sides found, not enumerated**, if Tess takes it (Questions).
+5. **Sides found, not enumerated**: only if Tess takes it (Questions).
 
 ## Questions for Tess
-**Sides a store serves.** Today: every assignment of trust, up to a bound. The alternative: a rotation states the trust set its rotator reads the thing by, and a store tries the sides its held epochs state. Cost then grows with the sides in use, not with two to the power of the fights. It puts a node's side on the wire for the thing's sync holders, needs a duty (a node whose epoch another side's rotation supersedes rotates once to state its own), leaves a side with no rotator unserved at stores, and still needs a bound against a party stating many sides. Not modelled. This note leans to it, after a two-fight `ForkStore`.
+**Sides a store serves**: keep enumerating, or let rotations state their side. Modelled (`ForkSides`); the choice, its costs and the recommendation to keep enumerating: issues/store-sides-found.md.

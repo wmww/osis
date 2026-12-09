@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, netstream, netshared
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forksides, netstream, netshared
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -59,6 +59,14 @@ instances=(
   "forkgrant forks ForkGrant FG_reseal.cfg fail:NoTake"         # negative control: the other side seals its own keysets for the grant
   "forkgrant forks ForkGrant FG_path_probe.cfg fail:ZNever"    # probe: a Z grant through its own side's grant of X is sealed
   "forkgrant forks ForkGrant FG_path_vacuous.cfg fail:ZNoTake" # negative control: a grant with no box taken in for keys: the other side seals Z on a grant across sides
+  "forksides forks ForkSides FX_enum.cfg pass"                 # issues/store-sides-found.md: enumeration with room for every side
+  "forksides forks ForkSides FX_enum_cliff.cfg fail:Served"     # the cliff at two fights: the side trusting both, past the bound, unserved
+  "forksides forks ForkSides FX_enum_hostile.cfg pass"          # ... a hostile rotator adds no side while the fights are fixed
+  "forksides forks ForkSides FX_stated.cfg pass"                # stated sides, every side with a rotator, the duty done
+  "forksides forks ForkSides FX_stated_norot.cfg fail:Served"   # a side with readers and no rotator unserved
+  "forksides forks ForkSides FX_stated_noduty.cfg fail:ServedAlways" # until the duty is done, a side whose shared epoch another side superseded is unserved
+  "forksides forks ForkSides FX_stated_flood.cfg fail:Served"   # every statement counted: a hostile party's statements push an honest side out
+  "forksides forks ForkSides FX_stated_bound.cfg pass"          # each author's newest statement alone, the bound at the authors
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
@@ -146,7 +154,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|netstream|netshared [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forksides|netstream|netshared [cfg...]" >&2
   exit 2
 fi
 

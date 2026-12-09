@@ -1,5 +1,5 @@
 # Fork models (TLA+)
-> Summary: TLC models of notes/forks-principle.md, kept while the store-sides design is open: what a side excludes (`ForkSeed.tla`), a store under a direct fight (`ForkStore.tla`), whether exclusion feeds the walk (`ForkWalk.tla`), grants of a forked holder and a box put later (`ForkGrant.tla`). Each cfg's first line says what it checks; run with `../run.sh forkseed|forkstore|forkwalk|forkgrant`. They go once store sides is built and its tests carry the controls.
+> Summary: TLC models of notes/forks-principle.md, kept while the store-sides design is open: what a side excludes (`ForkSeed.tla`), a store under a direct fight (`ForkStore.tla`), whether exclusion feeds the walk (`ForkWalk.tla`), grants of a forked holder and a box put later (`ForkGrant.tla`), which sides a store serves (`ForkSides.tla`). Each cfg's first line says what it checks; run with `../run.sh forkseed|forkstore|forkwalk|forkgrant|forksides`. They go once store sides is built and its tests carry the controls.
 
 ## What a side excludes (`ForkSeed.tla`)
 notes/forks-principle.md. Predates A box put later: Stale reads through histories and a rotation is due only when every current epoch is blocked, so its unfinished instances are not run until it is brought in line. X: P removes Q (rp, keyset xp, read by P); with `Fight`, Z (admin by Q's backdated grant) removes P stamped before rp (r2, keyset xz carrying r2 and lo, read by Q), an indirect fight; Q removes O after rp with its rotation xw (lo, read by P and Q), a hop no fight lowers. Side p applies rp, side z r2 and lo. Bob and Carol (Y's writers) take the side of the first fight lowering held (both at once: z, the walk's order). `Seed` picks what is defeated: `stand` (the rule: F per node by main's "cannot stand beside", so {rp, r2} where both are held, less what the side applies), `pernode` (F by main's probes), `seeds`, `contested`, `unapplied`. Excluded: what names a defeated lowering, directly or through what it names. `Carry`, `Open`, `Grant`, `GRec`, `StaleEx`, `LeftBlock`, `Store` as in the module header; the rule is `cause`, `est`, `TRUE` throughout, `Store` `none` or `pending`. Invariants: `NoLeak` (a write made on a side is read by no party that side removed: with X a holder at its writer, through anything but what had not reached it; with X no holder, through what its writer held), `NoTake` (a box resting on a grant made on a side never seals X at a keyset of the party that side removed), `Quiet`, `Kept`, `LiveW`, `Readable` (settled, every write counting at a node is readable by its later holders), `Shared` (settled, a write made before its writer had a side counts everywhere), `Served` (an epoch placed at the store stays there until every node holds it). `MaxR` 3, `MaxW` 1. Module `ForkSeed`.
@@ -74,5 +74,21 @@ notes/forks-principle.md (Roles and keys; A box put later). X = {P, Q, O}: keyse
 | `FG_reach` | `waits`, `Reach`, both grant | pass (`QY` 2), as `FG_waits_churn` | 2,325 |
 | `FG_reseal` | `reseal` | **fails** `NoTake`: Carol's rotation boxes Q's keyset on Bob's grant | 18 |
 
-Not modelled: the path clause (a rotation, box or re-seal through a grant with no key standing), tip adds and reader boxes, depth past one holder, a hostile writer's boxes (as a node not holding the fight puts them, less the bound).
+Not modelled: a rotation through a grant across sides (issues/forks-rotation-through-cross-side-grant.md), tip adds and reader boxes, depth past one holder, a hostile writer's boxes (as a node not holding the fight puts them, less the bound).
 
+
+## Which sides a store serves (`ForkSides.tla`)
+issues/store-sides-found.md. Two fights reach a thing a store keeps unread: four sides (the subsets of the two lowerings trusted). Epoch 1 is from before the fights, taken in on every side; an honest rotator of a side (`Rotators`) lists its side's head and makes an epoch taken in on that side alone; the hostile party H (side `HSide`, when `Hostile`) rotates stating any side. `Rule`: `enum` (the first `B` assignments, fewest trusted first: today's `SIDES_MAX`) or `stated` (a rotation states its rotator's side; the store tries the sides of the newest `B` statements, epoch 1 stating none trusted, each author's newest alone where `PerAuthor`). Invariants: `Served` (each side in `Readers` has its head in the store's, once every rotator whose side still reads epoch 1, superseded elsewhere, has rotated: the duty), `ServedAlways` (the same without waiting for the duty), `Cost` (sides tried at most `B`). `MaxE` 5. Module `ForkSides`.
+
+| cfg | setting | result | distinct states |
+|---|---|---|---|
+| `FX_enum` | `enum`, `B` 4 | pass | 341 |
+| `FX_enum_cliff` | `enum`, `B` 3 | **fails** `Served`: side {1, 2}, fourth in order, rotates and its head is no store head | 113 |
+| `FX_enum_hostile` | `enum`, `B` 4, H rotating | pass (H adds no fight here) | 1,555 |
+| `FX_stated` | `stated`, a rotator on every side | pass | 341 |
+| `FX_stated_norot` | ... side {2} has readers, no rotator | **fails** `Served`: sides {} and {1} rotate, epoch 1 is no store head, side {2} still writes under it | 5 |
+| `FX_stated_noduty` | ... `ServedAlways` | **fails**: between another side's rotation and its own, a side is unserved | 2 |
+| `FX_stated_flood` | `stated`, every statement counted, `B` 3, H rotating | **fails** `Served`: H's statements push side {1, 2} out | 303 |
+| `FX_stated_bound` | `stated`, each author's newest, `B` the authors (4), H rotating | pass | 1,555 |
+
+Not modelled: fights made by the hostile party (under `enum` each doubles the sides), several nodes per side, validity (a rotation is taken in on its side alone), the walk.
