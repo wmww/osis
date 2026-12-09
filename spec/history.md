@@ -183,7 +183,7 @@ A node keeps no delta it judges invalid, but its own and role commits'.
 - While a delta stays invalid and its commit is known (§12), a copy arriving again is not taken; once valid its drop no longer stands (§1). Its writer and any node that held it valid log it again (spec/sync-judgement.md §4).
 - A commit with no part held left and a part dropped as invalid stays known only while an entry of it is (spec/commits.md §4 Pending storage).
 - No node deletes a delta at peers for being invalid (spec/sync-judgement.md §3), and no node's own store keeps an entry of a body it judges invalid (spec/sync-judgement.md §4 Own store).
-- **Never received**: a body dropped other than as covered, invalid or out of history (a part missing when purged, a part of a released thing) counts as never received from then on. The node does not fetch it on its own; a copy arriving joins as a late part and is judged again; its holders log it while it is must-hold (spec/sync-judgement.md §3).
+- **Never received**: a body dropped other than as covered, invalid or out of history (a part missing when purged, a part of a released thing) counts as never received from then on. Nothing keeps a copy out: one arriving joins as a late part and is judged again. It is fetched once its drop no longer stands (§1; a released thing's part once the thing is reached again, spec/sync-judgement.md §4 Reached again), and its holders log it while it is must-hold (spec/sync-judgement.md §3).
 
 ## 11. Destruction
 A thing is destroyed once every minting of it is gone; nothing is written on it after.
@@ -218,11 +218,8 @@ A node forgets a commit, header and ID included, only where forgetting changes n
 - **Ephemeral**: an ephemeral commit goes whole, header included, once none of its parts is held and none waits (spec/sync-compaction.md §2); a purged one, or one with a part dropped as invalid, goes as a durable one.
 - **As never received**: a forgotten commit reads as never received: no list names it (spec/validity.md §1), and its covers stand for it.
   - A removal of its author names its writer's own cover instead (spec/validity.md §1.7 Own cover).
-  - A forgotten commit arriving again applies, and goes again by the same rules.
-  - A part dropped as invalid that turns valid after its commit was forgotten comes back only as a copy arriving again (§10).
-- **A cover that falls** (a removal of its author by a remover that had not received it, an addendum that falls, an own cover whose removal falls) cannot give a forgotten commit back.
-  - Its author's copy of a live write still held comes back while the author counts.
-  - A snapshot or own replace that reached a node before the removal's `ts` still counts for what it carries.
+  - Only a copy arriving again brings it back: it applies, and goes again by the same rules. No judgement moving gives it back, neither a part of it turning valid (§10) nor a cover that falls (a removal of its author by a remover that had not received it, an addendum that falls, an own cover whose removal falls).
+  - Of a cover that falls, its author's copy of a live write still held comes back while the author counts, and a snapshot or own replace that reached a node before the removal's `ts` still counts for what it carries.
 - **Undo**: forgetting may narrow what undo allows (§14), never widens it and never brings data back. Only the undoing node judges this.
 - **Last forgotten `ts`**: per aspect of a thing whose record it holds, but a signal, a node keeps across restarts the newest `ts` of a commit it forgot with a part valid there (§14).
 - **A forgotten commit's name**: a node forgetting a commit with writes of its own keeps, per aspect where a held snapshot carries a write stamped with the commit's `ts` and own source, across restarts: the commit's ID with that stamp and, from its header, its purge-by class there, its purge author there and its `expires`.
