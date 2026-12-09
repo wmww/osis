@@ -25,7 +25,6 @@ Format version 1, spec/versioning.md §1:
 | `PAGE_TARGET` | 64 KiB (65 536 bytes) |
 | chunker | `CHUNK_MIN` 16 KiB, `CHUNK_MAX` 256 KiB, gear table and boundary rule §6 |
 | tree fan-out | at most 512 links per interior node or link page (§6) |
-| `MAX_DELTA_BARE` | 262 144 (2^18) sequence elements in runs without `Content` per writer's delta, pages included (spec/crdt.md §3.3) |
 | `MAX_PAGE_ITEMS` | 2 097 152 (2^21) items (CBOR heads plus text string content bytes) in a durable delta's root fragment or one of its pages (spec/crdt.md §8) |
 | `MAX_RUN` | 4096 (2^12) elements per sequence run (spec/crdt.md §3.3) |
 | `MAX_AK_BYTES` | 1024 bytes, one AK (§4, §12) |
@@ -411,4 +410,4 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - Any object: CBOR nesting at most 512 deep, values inside it at most `MAX_VALUE_DEPTH` (spec/data-model.md §5); no array or map longer than the bytes that remain.
 - What a node holds of an input, and of a read: spec/sync.md §2 Bounded input.
 - Blob `MAX_BLOB`; frame `MAX_MESSAGE`; a message at most 2^20 CBOR data items in all; AK `MAX_AK_BYTES`; URL 256 bytes.
-- Header: each inline list at most `CHUNK_THRESHOLD` bytes, each linked one at most `MAX_LIST_BYTES`; a `Path` at most `MAX_PATH_THINGS` listed things; a `Split` one entry per thing written (115, 309 or 1084 bytes), always inline, within `MAX_BLOB` with the rest of the commit. Tree node and link page: 512 links (a tree node one length per link); tree level 48; link page levels as many as the pages delivered pay for (§6, page by page), a decode holding one link page per level on its way down. Sequence run: `MAX_RUN` elements, a list run's `Content` closing at `CHUNK_MAX` bytes; runs without `Content` in a writer or import delta: `MAX_DELTA_BARE` elements in all (spec/crdt.md §3.3). Link: §10. Messages: §11.2.
+- Header: each inline list at most `CHUNK_THRESHOLD` bytes, each linked one at most `MAX_LIST_BYTES`; a `Path` at most `MAX_PATH_THINGS` listed things; a `Split` one entry per thing written (115, 309 or 1084 bytes), always inline, within `MAX_BLOB` with the rest of the commit. Tree node and link page: 512 links (a tree node one length per link); tree level 48; link page levels as many as the pages delivered pay for (§6, page by page), a decode holding one link page per level on its way down. Sequence run: `MAX_RUN` elements, a list run's `Content` closing at `CHUNK_MAX` bytes (spec/crdt.md §3.3). Link: §10. Messages: §11.2.

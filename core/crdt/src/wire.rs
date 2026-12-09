@@ -160,9 +160,6 @@ pub struct Enc<'p> {
     commits: Vec<CommitEntry>,
     commit_idx: HashMap<(Ts, Source), u64>,
     pages: Option<&'p mut dyn PageSink>,
-    kind: DeltaKind,
-    /// Elements in runs without `Content` so far (§3.3 rule 7), pages included.
-    bare: u64,
     /// While a run's position (0) or flag (1) writes are encoded, the sources they name, noted
     /// when the run closes (§3.3 rule 1).
     defer: Option<usize>,
@@ -328,8 +325,6 @@ impl<'p> Enc<'p> {
             commits: Vec::new(),
             commit_idx: HashMap::new(),
             pages,
-            kind: cx.kind,
-            bare: 0,
             defer: None,
             deferred: [Vec::new(), Vec::new()],
             check: None,
@@ -430,19 +425,6 @@ impl<'p> Enc<'p> {
             Some(p) => Some(&mut **p),
             None => None,
         }
-    }
-
-    /// Counts `n` elements of a run without `Content`: more than `MAX_DELTA_BARE` in a writer's
-    /// delta is refused (§3.3 rule 7).
-    pub(crate) fn note_bare(&mut self, n: u64) -> Result<(), Error> {
-        if self.collecting || self.kind == DeltaKind::Snapshot {
-            return Ok(());
-        }
-        self.bare = self.bare.saturating_add(n);
-        if self.bare > osis_base::format::MAX_DELTA_BARE {
-            return Err(Error::Mismatch("more than MAX_DELTA_BARE elements without content"));
-        }
-        Ok(())
     }
 
     /// Whether `s` is a stamp of this commit.
@@ -741,8 +723,6 @@ pub struct Dec<'a> {
     pub(crate) links_seen: std::collections::HashSet<osis_base::BlobId>,
     /// Fragment nesting, across pages.
     pub(crate) depth: usize,
-    /// Sequence elements in runs without `Content` so far, across pages (§3.3 rule 7).
-    pub(crate) bare: u64,
     /// While a root is decoded for streaming: where the walk is, and the paged positions
     /// reached through steps, left undecoded (`stream`).
     pub(crate) streaming: Option<(Track, BTreeMap<Vec<crate::paging::Step>, crate::stream::Deferred>)>,
@@ -754,7 +734,7 @@ pub struct Dec<'a> {
 impl<'a> Dec<'a> {
     pub(crate) fn new(cx: &DeltaCtx, interner: &'a mut Interner, pages: Option<&'a mut dyn PageSource>) -> Dec<'a> {
         let own = interner.intern(&cx.own);
-        Dec { ts: cx.ts, own, range: cx.range, kind: cx.kind, sources: Vec::new(), commits: Vec::new(), interner, pages, fetched: Vec::new(), links_seen: Default::default(), depth: 0, bare: 0, streaming: None, checking: true }
+        Dec { ts: cx.ts, own, range: cx.range, kind: cx.kind, sources: Vec::new(), commits: Vec::new(), interner, pages, fetched: Vec::new(), links_seen: Default::default(), depth: 0, streaming: None, checking: true }
     }
 
     pub fn kind(&self) -> DeltaKind {

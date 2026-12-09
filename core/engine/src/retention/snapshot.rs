@@ -1230,21 +1230,13 @@ pub(crate) fn write_own_cover(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Opt
 /// `write_snapshot`, ending at `ends` (`write_cover`), an own cover when `own_cover`.
 fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: Option<u64>, own_cover: bool) -> Result<Option<CommitId>> {
     let (tid, ak) = (*tid, ak.clone());
-    // what no write can show any more goes first, by ordinary commits of at most
-    // `MAX_DELTA_BARE` content-less elements each: its bodies die and the snapshot does not
-    // carry it (spec/sync-compaction.md §1)
+    // what no write can show any more goes first, by one ordinary commit: its bodies die and the
+    // snapshot does not carry it (spec/sync-compaction.md §1)
     let probe = osis_crdt::Stamp::new(Default::default(), osis_crdt::Source::commit(CommitId([0; 32])), 1);
-    let mut last = None;
-    while !memory && osis_schema::core_types::is_content(ak.as_str()) {
-        let Some(sweep) = crate::engine::write::sweep_of(tx, &tid, &ak, &probe)? else { break };
-        // each commit takes what it sweeps for good (`sweep_laws`): never loop on one
-        if last.as_ref() == Some(&sweep) {
-            return Err(Error::Misuse("a sweep commit took nothing"));
-        }
+    if !memory && osis_schema::core_types::is_content(ak.as_str()) && crate::engine::write::sweep_of(tx, &tid, &ak, &probe)?.is_some() {
         let mut m = crate::engine::write::Mutation::new();
         m.sweep(tid, ak.clone(), tx.core.schemas.get(ak.as_str()).cloned());
         crate::engine::write::commit_in(tx, m)?;
-        last = Some(sweep);
     }
     let ts = tx.core.hlc.next();
     if may_snapshot(tx, &tid, &ak, memory, ts)? != MayWrite::Yes {

@@ -940,62 +940,6 @@ fn sweep_takes_what_a_parent_reset_hid() {
     assert_eq!(st.read(), Some(one("b")), "a case write stamped below the edit shows it");
 }
 
-/// Content-less sequence elements in `f`, what a writer's delta bounds by `MAX_DELTA_BARE`.
-fn bare(f: &Fragment) -> u64 {
-    match f {
-        Fragment::Struct(s) => s.fields.values().map(bare).sum(),
-        Fragment::Enum(e) => e.payloads.values().map(bare).sum(),
-        Fragment::Map(m) => m.entries.values().filter_map(|en| en.frag.as_deref()).map(bare).sum(),
-        Fragment::Seq(s) => s
-            .elems()
-            .values()
-            .map(|el| match &el.content {
-                crate::seq::SeqContent::None => el.span,
-                crate::seq::SeqContent::Char(_) => 0,
-                crate::seq::SeqContent::Frag(f) => bare(f),
-            })
-            .sum(),
-        _ => 0,
-    }
-}
-
-/// spec/sync-compaction.md §1: a sweep takes at most `MAX_DELTA_BARE` content-less elements, so it
-/// is a valid writer delta whatever is hidden; sweeps again take the rest until none is left.
-#[test]
-fn sweep_is_bounded_and_finishes() {
-    let (x, y, z) = (node(1), node(2), node(3));
-    // x wrote a text, y undeletes all of it, z replaces it concurrently: every char is hidden
-    let cap = osis_base::format::MAX_DELTA_BARE;
-    let n = cap + 3;
-    // x's creation is held nowhere (the replace pruned it), its delta reflected: a range record
-    // of all but the last four chars (one record however long), then four records of one, so
-    // the cap falls one record past the range and records are left after it in that sweep
-    let mut undel = Seq::empty(true);
-    let at = Writer::new(ts(9), y.clone(), 1).delta_stamp();
-    let hidden = |span, c| SeqElem { deleted: Some((at.clone(), false)), undel: Some(c), span, ..SeqElem::bare() };
-    undel.elems_mut().insert(Dot::new(x.clone(), 1), hidden(cap - 1, 'a'));
-    for c in cap..=n {
-        undel.elems_mut().insert(Dot::new(x.clone(), c), hidden(1, 'b'));
-    }
-    let mut st = replace(&mut Writer::new(ts(7), z.clone(), 1), &TyView(Ty::Text), &s("c")).unwrap();
-    st.join(Fragment::Seq(undel));
-    let xs = [(x, 1, n + 1)];
-    let reflected = in_ranges(&xs);
-    let want = st.read();
-    let mut steps = 0;
-    for k in 0.. {
-        let w = Writer::new(ts(20 + k), z.clone(), 9);
-        let Some(sw) = st.sweep(&w.delta_stamp(), &reflected) else { break };
-        assert_eq!(bare(&sw), if k == 0 { cap } else { 3 }, "step {k}: the cap, then the rest");
-        encode_delta(&Delta { nonce: [0; 16], fragment: sw.clone() }, &ctx_of(&w), None).expect("a valid writer delta");
-        st.join(sw);
-        steps += 1;
-    }
-    assert_eq!(steps, 2, "the cap, then the rest");
-    assert_eq!(st.read(), want);
-    assert!(!st.holds_write(&Dot::new(y, 1)), "every undelete is dead");
-}
-
 /// `v` with empty collections left out: a sweep's reset is a write, so a collection another writer
 /// reset meanwhile may read empty rather than absent, as under any concurrent removal (§4.3), an
 /// enum's payload too.
@@ -1016,8 +960,7 @@ fn shown(v: Value) -> Option<Value> {
 
 /// spec/sync-compaction.md §1: a sweep from any stale view (a random part of the commits, a random
 /// part of the expiries) changes no read, there or at a node holding everything; it is a valid
-/// writer delta; joined back it finds nothing more, so a compaction does not write forever; swept
-/// one content-less element at a time it ends where it would at once.
+/// writer delta; joined back it finds nothing more, so a compaction does not write forever.
 fn sweep_laws(seed: u64, ty: &Ty) -> usize {
     let mut r = crate::testutil::rng(seed | 1);
     let commits = crate::testutil::history_honest(&mut r, std::slice::from_ref(ty), 3, 5);
@@ -1044,15 +987,6 @@ fn sweep_laws(seed: u64, ty: &Ty) -> usize {
         let after = stripped(&joined(&view, &sw), &in_ranges(&gone));
         assert_eq!(after.read(), view.read(), "the view's read");
         assert_eq!(after.sweep(&stamp, &reflected), None, "swept once");
-        // swept a content-less element at a time, over as many commits as that takes: the same
-        let mut stepped = view.clone();
-        loop {
-            let mut left = 1;
-            let Some(part) = stepped.sweep_at_most(&stamp, &reflected, &mut left) else { break };
-            assert!(bare(&part) <= 1, "one element per step");
-            stepped.join(part);
-        }
-        assert!(stripped(&stepped, &in_ranges(&gone)) == after, "swept in steps");
         let all = held_all(&bodies, &in_ranges(&expired));
         let want = all.read();
         let all = stripped(&joined(&all, &sw), &in_ranges(&expired));

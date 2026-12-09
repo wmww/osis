@@ -7,7 +7,7 @@ use crate::stamp::{Dot, Stamp};
 use osis_base::Ts;
 use crate::wire::{Dec, DeltaKind, Enc, MAX_RUN, as_array, as_uint};
 use osis_base::cbor::{Item, List, MAJOR_TEXT, head, put_array, put_bool, put_text, put_uint};
-use osis_base::format::{CHUNK_MAX, MAX_DELTA_BARE};
+use osis_base::format::CHUNK_MAX;
 
 /// Content goes on the wire for text elements not deleted, their winning flag write no delete
 /// (rule 5, §5.7), and for list elements whose fragment exists.
@@ -242,11 +242,10 @@ fn encode_run(text: bool, parts: &[Part], content: Option<(&[u8], usize)>, cx: &
             }
         }
     }
-    let bare = match content {
+    match content {
         Some((fs, nfs)) => {
             put_array(out, nfs);
             out.extend_from_slice(fs);
-            nfs == 0
         }
         None if text && parts.iter().any(|p| p.ch.is_some()) => {
             let chars = || parts.iter().filter_map(|p| p.ch);
@@ -254,13 +253,9 @@ fn encode_run(text: bool, parts: &[Part], content: Option<(&[u8], usize)>, cx: &
             for c in chars() {
                 out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
             }
-            false
         }
-        None => {
-            put_array(out, 0);
-            true
-        }
-    };
+        None => put_array(out, 0),
+    }
     // rule 1: sources of position and flag writes count after the whole run's content (held:
     // `Runs::chunk` takes them, `Runs::close` notes them)
     cx.defer(0);
@@ -301,9 +296,6 @@ fn encode_run(text: bool, parts: &[Part], content: Option<(&[u8], usize)>, cx: &
             put_text(out, &u);
         }
     }
-    if bare {
-        cx.note_bare(n)?;
-    }
     Ok(())
 }
 
@@ -336,16 +328,9 @@ pub(crate) fn decode_elems(s: &mut Seq, runs: List, cx: &mut Dec) -> Result<(), 
             return Err(Error::Malformed("run length"));
         }
         let last = first.ctr.checked_add(n - 1).ok_or(Error::Malformed("run counter overflow"))?;
-        // before allocating: no run without a write, content-less elements bounded outside a
-        // snapshot (rule 7)
+        // before allocating: no run without a write (rule 7)
         if [creation, content, posw, flagw].iter().all(|v| v.is_empty_list()) {
             return Err(Error::Malformed("run without a write"));
-        }
-        if cx.kind() != DeltaKind::Snapshot && content.is_empty_list() {
-            cx.bare = cx.bare.saturating_add(n);
-            if cx.bare > MAX_DELTA_BARE {
-                return Err(Error::Malformed("more than MAX_DELTA_BARE elements without content"));
-            }
         }
         let own = first.src == *cx.own();
         if writer && own && last >= cx.range().hi {

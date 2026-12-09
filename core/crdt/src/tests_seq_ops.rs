@@ -419,24 +419,6 @@ fn text_op_over_register() {
     assert_eq!(read_str(&a.state), "axb");
 }
 
-/// §3.3 rule 7, §5.7 (a delete counts one per element, a move one per written position): the
-/// writer refuses a delete one element past the bound and writes one at it. A move is bounded by
-/// the content-less elements its delta holds: moving a run written whole places only its first
-/// element, so a move of more elements than the bound is written.
-#[test]
-fn long_delete_refused_whole() {
-    let max = osis_base::format::MAX_DELTA_BARE as usize;
-    let mut a = Replica::new(1);
-    a.grow(1, &[op(Op::Insert { at: 0, items: vec![s(&"a".repeat(max + 2))] })], &text_view());
-    let try_op = |o: Op| {
-        let mut b = DeltaBuilder::new(&a.state, Writer::new(ts(2 << 16), a.src.clone(), a.lo));
-        b.apply(&op(o), &text_view()).map(|_| ())
-    };
-    assert!(try_op(Op::Delete { at: 0, len: max + 1 }).is_err(), "a delete past the bound is refused");
-    assert!(try_op(Op::Delete { at: 0, len: max }).is_ok(), "a delete at the bound is written");
-    assert!(try_op(Op::Move { at: 1, len: max + 1, to: 0 }).is_ok(), "a run moves as one placement");
-}
-
 /// §4.2, §6.1: a received replace prunes the old records whole, so they go; a newer concurrent
 /// insert anchored inside the old text sits at its virtual anchor, after the new content, as at a
 /// node that never held the old text (worked example "Reset against a newer insert").

@@ -262,8 +262,7 @@ FlagW    := [i_from, i_to, Stamp, bool] | [i_from, i_to, Stamp, false, string]  
      - a creation run of a `Derived` source;
      - a commit-level write not at the delta stamp;
      - a foreign stamp other than a sibling key;
-     - an entry `Ci`;
-     - more than `MAX_DELTA_BARE` elements in runs with empty `Content`, pages included.
+     - an entry `Ci`.
 
 ## 4. Join, prune, presence
 
@@ -590,8 +589,6 @@ Text is a sequence of immutable chars, run-compressed; a list element holds a fr
 - A path op into element i → `[dot, 1, [], [nested fragment], [], []]`.
 - `replace(items)`: reset `D`, then a creation run.
 - `remove_aspect`: reset `D` alone. The aspect reads absent.
-- A delete or move whose delta would hold more than `MAX_DELTA_BARE` content-less elements (§3.3 rule 7) is refused whole. A delete counts one per element, a move one per written position.
-- `replace` and `remove_aspect` clear any length with one reset.
 
 **Tombstones**: a deleted element keeps its record (dot, `pos`, flag or element reset) until a reset prunes its writes.
 

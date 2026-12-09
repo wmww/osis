@@ -285,19 +285,10 @@ impl Fragment {
     /// may arrive, or turn valid), and one holding it does not hold it dead. Below a record it resets nothing more (that reset
     /// takes it all). An enum's payloads of a case not current are no such thing: any case write
     /// stamped between the enum's reset and theirs shows them. Not for role-class aspects (a
-    /// removal there names its key). One commit's worth: at most `MAX_DELTA_BARE` content-less
-    /// elements (spec/crdt.md §3.3 rule 7), the first ones in state order; the writer sweeps again for the rest.
+    /// removal there names its key).
     pub fn sweep(&self, r: &Stamp, reflected: &dyn Fn(&Dot) -> bool) -> Option<Fragment> {
-        let mut left = osis_base::format::MAX_DELTA_BARE;
-        self.sweep_at_most(r, reflected, &mut left)
-    }
-
-    /// `sweep` taking at most `left` content-less elements, less what it takes.
-    pub(crate) fn sweep_at_most(&self, r: &Stamp, reflected: &dyn Fn(&Dot) -> bool, left: &mut u64) -> Option<Fragment> {
-        let mut cx = SweepCx { r, reflected, left: *left, view: None, path: Vec::new() };
-        let out = self.sweep_in(&mut cx).unwrap_or_default();
-        *left = cx.left;
-        out
+        let mut cx = SweepCx { r, reflected, view: None, path: Vec::new() };
+        self.sweep_in(&mut cx).unwrap_or_default()
     }
 
     /// The sweep of this fragment at `cx.path`: where `cx` reads a stored paged state
@@ -317,9 +308,6 @@ impl Fragment {
                         }
                         None => out = Some(x),
                     }
-                }
-                if cx.left == 0 {
-                    break;
                 }
             }
             return Ok(out);
@@ -395,12 +383,7 @@ impl Fragment {
                     // an undelete's char under a creation a reset pruned: the element never shows
                     // again (§5.7), and a delete beats the undelete
                     if el.created.is_none() && el.undel.is_some() && (0..el.span).all(|i| reflected(&Dot::new(d.src.clone(), d.ctr + i))) {
-                        let span = el.span.min(cx.left);
-                        if span == 0 {
-                            break;
-                        }
-                        cx.left -= span;
-                        out.elems_mut().insert(d.clone(), SeqElem { deleted: Some((r.clone(), true)), span, ..SeqElem::bare() });
+                        out.elems_mut().insert(d.clone(), SeqElem { deleted: Some((r.clone(), true)), span: el.span, ..SeqElem::bare() });
                     }
                 }
                 (!out.elems().is_empty()).then_some(Fragment::Seq(out))
@@ -411,14 +394,11 @@ impl Fragment {
                     let SeqContent::Frag(f) = &el.content else { continue };
                     if seq::is_visible(el, false) {
                         // a list element's content is never paged (notes/engine-paged.md)
-                        let mut inner = SweepCx { r, reflected, left: cx.left, view: None, path: Vec::new() };
-                        let swept = f.sweep_in(&mut inner)?;
-                        cx.left = inner.left;
+                        let swept = f.sweep_in(&mut SweepCx { r, reflected, view: None, path: Vec::new() })?;
                         if let Some(inner) = swept {
                             out.elems_mut().insert(d.clone(), SeqElem { content: SeqContent::Frag(Box::new(inner)), ..SeqElem::bare() });
                         }
-                    } else if cx.left > 0 && f.written().is_some() && (el.reset().is_some() || (el.created.is_none() && reflected(d))) {
-                        cx.left -= 1;
+                    } else if f.written().is_some() && (el.reset().is_some() || (el.created.is_none() && reflected(d))) {
                         out.elems_mut().insert(d.clone(), SeqElem { deleted: Some((r.clone(), true)), ..SeqElem::bare() });
                     }
                 }
@@ -694,13 +674,11 @@ impl Keep {
     }
 }
 
-/// A sweep under way (`Fragment::sweep_in`): its reset stamp, what the state reflects, the
-/// content-less elements it may still take, and where it reads a stored paged state, that
-/// state's view and the path of the position swept.
+/// A sweep under way (`Fragment::sweep_in`): its reset stamp, what the state reflects, and where
+/// it reads a stored paged state, that state's view and the path of the position swept.
 struct SweepCx<'c, 'v> {
     r: &'c Stamp,
     reflected: &'c dyn Fn(&Dot) -> bool,
-    left: u64,
     view: Option<&'c mut crate::page_view::View<'v>>,
     path: Vec<Step>,
 }
@@ -728,6 +706,6 @@ impl SweepCx<'_, '_> {
 /// at a time: the writer holds the skeleton and a page per collection it is inside.
 pub fn sweep_paged(st: crate::Paged<'_>, r: &Stamp, reflected: &dyn Fn(&Dot) -> bool) -> Result<Option<Fragment>, Error> {
     let (mut view, skeleton) = crate::page_view::View::new(st)?;
-    let mut cx = SweepCx { r, reflected, left: osis_base::format::MAX_DELTA_BARE, view: Some(&mut view), path: Vec::new() };
+    let mut cx = SweepCx { r, reflected, view: Some(&mut view), path: Vec::new() };
     skeleton.sweep_in(&mut cx)
 }

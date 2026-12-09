@@ -95,15 +95,6 @@ fn dots_of(p: &Placement, r: Range<usize>) -> Vec<Dot> {
     p.rows(r.clone()).map(|r| r.dot.clone()).collect()
 }
 
-/// §3.3 rule 7: at most `MAX_DELTA_BARE` content-less elements per delta; a longer delete or move is refused whole.
-fn check_bare(out: &Seq) -> Result<(), Error> {
-    let n = out.elems().values().fold(0u64, |a, e| a.saturating_add(e.span));
-    if n > osis_base::format::MAX_DELTA_BARE {
-        return Err(Error::Mismatch("move of more than MAX_DELTA_BARE elements"));
-    }
-    Ok(())
-}
-
 fn position(w: &mut Writer, a: Anchor) -> SeqElem {
     SeqElem { pos: vec![(w.fresh(), a, None)], ..SeqElem::bare() }
 }
@@ -198,9 +189,6 @@ pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, v
             insert_run(w, &mut out, anchor.clone().map_or(Anchor::Head, Anchor::Dot), cs);
         }
         Op::DeleteDots { dots } => {
-            if dots.len() as u64 > osis_base::format::MAX_DELTA_BARE {
-                return Err(Error::Mismatch("delete longer than MAX_DELTA_BARE"));
-            }
             if !dots.iter().all(|d| s.holds(d)) {
                 return Err(Error::Mismatch("deleted element not in the state"));
             }
@@ -225,14 +213,8 @@ pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, v
             let l = &vis.0;
             let d = w.delta_stamp();
             let r = range_of(l, &vis, *at, *len)?;
-            let rows: Vec<&crate::seq_lin::Row> = l.p.rows(r.clone()).collect();
-            let n = rows.iter().fold(0u64, |a, r| a.saturating_add(r.span));
-            if n > osis_base::format::MAX_DELTA_BARE {
-                // §3.3 rule 7: a delete this long is refused whole
-                return Err(Error::Mismatch("delete longer than MAX_DELTA_BARE"));
-            }
-            for r in rows {
-                out.elems_mut().insert(r.dot.clone(), SeqElem { deleted: Some((d.clone(), true)), span: r.span, ..SeqElem::bare() });
+            for row in l.p.rows(r) {
+                out.elems_mut().insert(row.dot.clone(), SeqElem { deleted: Some((d.clone(), true)), span: row.span, ..SeqElem::bare() });
             }
         }
         Op::Move { at, len, to } => {
@@ -245,7 +227,6 @@ pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, v
             let dest = anchor_outside(&vis, range.clone(), *to)?;
             let pred = anchor_after(&vis, *at)?;
             *out.elems_mut() = move_writes(w, p, range, pred, dest, &|d| s.holding(d).is_some_and(|e| !e.pos.is_empty()));
-            check_bare(&out)?;
         }
         Op::Paste { dots, at } => {
             if !text {
@@ -266,7 +247,6 @@ pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, v
             let dest = anchor_outside(&vis, i0..i1 + 1, *at)?;
             let pred = pred_of(p, i0);
             *out.elems_mut() = move_writes(w, p, i0..i1 + 1, pred, dest, &|d| s.holding(d).is_some_and(|e| !e.pos.is_empty()));
-            check_bare(&out)?;
             let d = w.delta_stamp();
             for dot in dots {
                 let c = s.rec(dot).and_then(SeqElem::held_char);

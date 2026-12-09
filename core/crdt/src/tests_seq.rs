@@ -463,8 +463,8 @@ fn accepts_valid_runs() {
     assert_eq!(f.read(), Some(l(vec![i(1), i(2)])));
 }
 
-/// §3.3 rule 7: every malformed run is bad input; where a rule has a bound (`MAX_DELTA_BARE`, a
-/// segment's source, `Derived` creations) the run just inside it decodes.
+/// §3.3 rule 7: every malformed run is bad input; where a rule has a bound (a segment's source,
+/// `Derived` creations) the run just inside it decodes.
 #[test]
 fn rejects_bad_runs() {
     let bad = |f: Value| rejects(&delta(vec![], vec![], f), &wcx(), ErrorClass::BadInput);
@@ -502,17 +502,12 @@ fn rejects_bad_runs() {
     bad(list_with(vec![run(i(3), 1, created(1), l(vec![l(vec![i(0), l(vec![])])]), vec![], vec![])]));
     // a flag write off the delta stamp
     bad(text_with(vec![run(i(1), 1, l(vec![]), l(vec![]), vec![], vec![l(vec![i(0), i(0), l(vec![i(0), i(4)]), Value::Bool(true)])])]));
-    // a run carrying no write, in any delta; at most `MAX_DELTA_BARE` content-less elements per
-    // writer's delta: k · MAX_RUN of them pass, one run more does not
+    // a run carrying no write, in any delta
     let srcs = || vec![sess_value(osis_base::Tid::from_bytes([9; 15]))];
     let m = crate::MAX_RUN as i64;
-    let k = (osis_base::format::MAX_DELTA_BARE / crate::MAX_RUN) as i64;
-    let flag = || vec![l(vec![i(0), i(m - 1), i(0), Value::Bool(true)])];
-    let runs = |k: i64, f: &dyn Fn() -> Vec<Value>| text_with((0..k).map(|j| run(l(vec![i(1), i(1 + j * m)]), m, l(vec![]), l(vec![]), vec![], f())).collect());
-    rejects(&delta(srcs(), vec![], runs(1, &Vec::new)), &wcx(), ErrorClass::BadInput);
-    rejects(&delta(srcs(), vec![], runs(1, &Vec::new)), &snap_cx(), ErrorClass::BadInput);
-    decode_delta(&delta(srcs(), vec![], runs(k, &flag)), &wcx(), &mut Interner::new(), None).unwrap();
-    rejects(&delta(srcs(), vec![], runs(k + 1, &flag)), &wcx(), ErrorClass::BadInput);
+    let bare = text_with(vec![run(l(vec![i(1), i(1)]), m, l(vec![]), l(vec![]), vec![], vec![])]);
+    rejects(&delta(srcs(), vec![], bare.clone()), &wcx(), ErrorClass::BadInput);
+    rejects(&delta(srcs(), vec![], bare), &snap_cx(), ErrorClass::BadInput);
     // a segment's commit has the run's source
     let (a, b) = (osis_base::Tid::from_bytes([1; 15]), osis_base::Tid::from_bytes([2; 15]));
     let commits = vec![l(vec![i(1), i(10), i(0), i(1)]), l(vec![i(2), i(10), i(0), i(1)])];
@@ -1453,18 +1448,17 @@ fn a_move_below_its_creation_dies_at_the_creation_though_a_delete_beats_it() {
     crate::tests_model::reach_holds_the_change(&state, &after, &y);
 }
 
-/// §3.3 rule 7: a writer's encoder refuses a delta of more than `MAX_DELTA_BARE` content-less
-/// elements, however it was built, and encodes one at the bound; a snapshot's encoder any.
+/// §3.3, §5.7: a writer's delta holds content-less runs of any length, as a snapshot does: a
+/// delete of 2^18 + 1 elements encodes, and 65 deleted runs of `MAX_RUN` decode.
 #[test]
-fn encoder_refuses_more_bare_elements_than_the_bound() {
+fn a_writers_delta_holds_any_number_of_bare_elements() {
     let w = crate::ops::Writer::new(ts(2 << 16), node(2), 1);
-    let deleted = |span| {
-        let elems = [(Dot::new(node(1), 1), SeqElem { deleted: Some((w.delta_stamp(), true)), span, ..SeqElem::bare() })].into_iter().collect();
-        Delta { nonce: [0; 16], fragment: Fragment::Seq(Seq::new(true, Meta::default(), elems)) }
-    };
-    let max = osis_base::format::MAX_DELTA_BARE;
-    assert!(encode_delta(&deleted(max), &crate::testutil::ctx_of(&w), None).is_ok());
-    assert!(encode_delta(&deleted(max + 1), &crate::testutil::ctx_of(&w), None).is_err());
-    // a snapshot holds any number (§8)
-    crate::testutil::snapshot_bytes(&deleted(max + 1).fragment);
+    let span = (1 << 18) + 1;
+    let elems = [(Dot::new(node(1), 1), SeqElem { deleted: Some((w.delta_stamp(), true)), span, ..SeqElem::bare() })].into_iter().collect();
+    let d = Delta { nonce: [0; 16], fragment: Fragment::Seq(Seq::new(true, Meta::default(), elems)) };
+    encode_delta(&d, &crate::testutil::ctx_of(&w), None).expect("a long delete encodes");
+    let m = crate::MAX_RUN as i64;
+    let flag = || vec![l(vec![i(0), i(m - 1), i(0), Value::Bool(true)])];
+    let runs = text_with((0..65).map(|j| run(l(vec![i(1), i(1 + j * m)]), m, l(vec![]), l(vec![]), vec![], flag())).collect());
+    decode_delta(&delta(vec![sess_value(osis_base::Tid::from_bytes([9; 15]))], vec![], runs), &wcx(), &mut Interner::new(), None).expect("a long delete decodes");
 }
