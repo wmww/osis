@@ -28,8 +28,8 @@ A removal reaches another thing by the evidence closure and by carried lowerings
 - Every copy a certificate carries is excerpted (`Engine::excerpt_parts`) and closed over the derivation, whatever put it there.
 - Oracles: `Engine::kept_differs` and `certified_differs` against derivations from scratch, run by `check_evidence` and at the 1st, 2nd, 4th... follow in debug builds. `Engine::check_evidence` also checks a reader holding a thing's parts plus exactly the required copies judges every part as the node holding everything.
 
-## The differential
-Against held-model `evidence` under `Rule::fixed` at every held set of its worlds (plain and large properties), less chain stubs (stubs follow their own thing units). Hand worlds name each model finding and rule (`hand.rs`); `walk.rs` checks a reader with exactly the required copies judges every body as the writer, and less any copy a verdict reads, not alike.
+## The reader's walk
+`walk.rs` checks a reader with exactly the required copies judges every body as the writer, and less any copy a verdict reads, not alike.
 
 ## Counts (at n and 10n)
 A body appended on k edges: k + 1 atoms, no closure work. A role commit on an edge m bodies use: no body read, at most 2 copies visited. A thing entering a unit with b bodies: b + 1 bodies read. A body forgotten: no close while another body uses its edges. A write in one of n read things derives the same certificates at n and 10n.

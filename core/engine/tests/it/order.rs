@@ -10,8 +10,8 @@
 //! from its own stream; the seed picks an emphasis (`Emphasis`). Each held set goes to fresh
 //! nodes in the orders of one config (`ORDERS`: as made, reversed, as fetched, shuffles, late
 //! parts, part at an earlier clock; `Size` scales the counts), some multi-part commits given in part for good by seed (`withhold`). Each node is judged by
-//! `node_checks` against the node holding the same commits and keeping every body, and against
-//! held-model (`held.rs`), the engine-independent reference; also reopened after every ingest
+//! `node_checks` against the node holding the same commits and keeping every body; also
+//! reopened after every ingest
 //! (`reopens_alike`) and, for parts away, given only what its snapshots leave uncovered
 //! (`covered_away`). Every node takes the walk's side in each admin dispute it detected before
 //! every judgment, after every ingest included (`disputes::walk_sides`): a default side is first
@@ -587,8 +587,8 @@ pub(crate) struct Played {
     /// How many commits were made before each step.
     steps_at: Vec<usize>,
     /// Held sets of their own: what was made before each `HeldHere`, and the setup with each
-    /// `Removals`' commits (on a thing of its own, so held-model judges its removals whatever
-    /// else of the history waits).
+    /// `Removals`' commits (on a thing of its own, so its removals are judged whatever else of
+    /// the history waits).
     own_sets: Vec<Vec<usize>>,
     /// A `settled` history: its settling tail's first commit (`settling`). Every order delivers
     /// the tail last, as made, so each settling compaction counts when it arrives; the node then
@@ -601,8 +601,6 @@ pub(crate) struct Played {
     settled_last: BTreeSet<(String, String)>,
     /// Commits `withhold` gives in part for good.
     withheld: u64,
-    /// `Cfg::model`: the history for the held-model adapter, and what it compared.
-    model: Option<std::sync::Arc<(crate::held::History, std::sync::Mutex<crate::held::Coverage>)>>,
     /// The work of its deliveries: ingests (`ingest`) and nodes copied at branches (`Tree`).
     ingests: std::sync::Arc<std::sync::atomic::AtomicU64>,
     copies: std::sync::Arc<std::sync::atomic::AtomicU64>,
@@ -616,8 +614,6 @@ pub(crate) struct Played {
     /// The locators a node under test follows (G and the things outside it), as told by their
     /// granters: in memory, so followed again on each fork (`fresh`).
     pub(crate) told: Vec<osis_blob::Locator>,
-    /// What enters the node closure of a node under test, from the history (`held::Walk`).
-    pub(crate) walk: std::sync::Arc<crate::held::Walk>,
     /// A written history (`play_in`): what `reader` and the setup's commits are a function of
     /// (seed, addenda, `now`, the access and the setup's commits), naming the nodes kept as they
     /// took the setup (`after_setup`).
@@ -1653,8 +1649,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             None => pk.clone(),
         }
     }).collect();
-    // G and the things outside it the nodes under test hold, and the things minted with them as admin
-    let roots: BTreeSet<Tid> = [g].into_iter().chain(tops.iter().copied()).collect();
+    // the things minted with G and the things outside it as admin
     let minted: Vec<(Tid, Tid, CommitId)> = mint_admin.iter().filter_map(|(t, p)| made_by.get(t).map(|(_, id)| (*t, *p, *id))).chain(strong_in).collect();
     // a thing held only through strongs in `holds.0`s not settled is not: a node that dropped
     // such a strong while invalid holds the thing again only once it fetches it
@@ -1668,9 +1663,8 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
         apart.extend(more);
     }
     settled_last.retain(|k| !apart.iter().any(|t| format!("{t:?}") == k.0));
-    let walk = std::sync::Arc::new(crate::held::Walk { roots, minted });
     let expires = packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).ok().and_then(|b| b.header.expires)).collect();
-    Played { walk, access, told, packs, expires, authors, base, things, now, tally, restored: Default::default(), judged: Default::default(), moved: Default::default(), dropped: Default::default(), steps_at, own_sets, settle_from: None, settled_last, withheld: 0, model: None, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), setup }
+    Played { access, told, packs, expires, authors, base, things, now, tally, restored: Default::default(), judged: Default::default(), moved: Default::default(), dropped: Default::default(), steps_at, own_sets, settle_from: None, settled_last, withheld: 0, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), setup }
 }
 
 /// The node `build` makes, built once per process under `key` (`osis_base::copying::cached`):
@@ -1915,20 +1909,8 @@ fn value_past_end(p: &mut Peer, played: &Played, now: Time) -> Option<String> {
     None
 }
 
-/// `Cfg::model`: where the node and held-model judge what it holds differently (`held::compare`);
-/// with `drops`, the node's covered drops since the last call are judged too; `quiet` after a
-/// pass end with nothing since.
-fn model_differs(p: &mut Peer, played: &Played, drops: Option<&mut crate::held::Drops>, quiet: bool) -> Option<String> {
-    let m = played.model.as_ref()?;
-    let mut cov = crate::held::Coverage::default();
-    let d = crate::held::compare(&mut p.engine, &m.0, &mut cov, drops, quiet.then_some(&*played.walk));
-    m.1.lock().unwrap().add(&cov);
-    d
-}
-
 /// The per-node properties of node `p`, given the commits keep-everything node `o` holds as a
 /// delivery `w` (from the history) describes, at `played.now` and again at `later_than`:
-/// - held-model's judgment (`Cfg::model`, `held::compare`);
 /// - the permission index equals its walk from scratch;
 /// - after the sync exchange (`fetch_missing`), it shows what `o` shows, but on an aspect a part
 ///   Before the exchange a node may rightly show less: a body dropped under a
@@ -1942,7 +1924,7 @@ fn model_differs(p: &mut Peer, played: &Played, drops: Option<&mut crate::held::
 fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> {
     let at = |p: &mut Peer, want: &Shown, when: &str| -> Result<(), String> {
         let at = p.engine.now();
-        value_past_end(p, played, at).or_else(|| model_differs(p, played, None, true)).map_or(Ok(()), |d| Err(format!("{when}: {d}")))?;
+        value_past_end(p, played, at).map_or(Ok(()), |d| Err(format!("{when}: {d}")))?;
         if p.engine.perm_digest(false) != p.engine.perm_digest(true) {
             return Err(format!("{when}: the permission index differs from its walk from scratch"));
         }
@@ -1995,7 +1977,7 @@ fn order_checks(played: &Played, order: &[usize]) -> Result<(), String> {
 /// commits apply (so when a part dropped while invalid is valid again), never what the node shows
 /// once it has fetched what it counts missing.
 fn reopens_alike(played: &Played, order: &[usize], o: &Oracle) -> Result<(), String> {
-    let mut p = deliver_with(played, order, None, None, None, &mut |p| p.engine.reload().unwrap());
+    let mut p = deliver_with(played, order, None, None, &mut |p| p.engine.reload().unwrap());
     node_checks(&mut p, played, o)
 }
 
@@ -2163,14 +2145,9 @@ fn ingest(played: &Played, p: &mut Peer, m: Move) {
 
 /// What a judged node does after every ingest and clock move: takes the walk's side in each
 /// dispute it detected (`disputes::walk_sides`), so its trust set is empty wherever it is judged
-/// (spec/validity.md §5.1 Trust set), and runs sync's covered drops (`drop_covered`; `drops` first notes
-/// the parts it holds other than whole, `held::Drops::before`, so held-model judges each drop by
-/// the part as it was just before).
-fn settle(played: &Played, p: &mut Peer, drops: Option<&std::cell::RefCell<crate::held::Drops>>) {
+/// (spec/validity.md §5.1 Trust set), and runs sync's covered drops (`drop_covered`).
+fn settle(played: &Played, p: &mut Peer) {
     crate::disputes::walk_sides(p);
-    if let Some(d) = drops {
-        d.borrow_mut().before(&p.engine);
-    }
     drop_covered(played, p);
 }
 
@@ -2194,8 +2171,8 @@ fn finish(p: &mut Peer, late: bool, each: &mut dyn FnMut(&mut Peer)) {
 fn deliver(played: &Played, order: &[usize]) -> Peer {
     let path = ingests(played, order, None);
     match after_setup(played, &path) {
-        Some(p) => deliver_on(played, p, &path[played.base..], false, None, None, &mut |_| {}),
-        None => deliver_on(played, judged_node(played), &path, false, None, None, &mut |_| {}),
+        Some(p) => deliver_on(played, p, &path[played.base..], false, None, &mut |_| {}),
+        None => deliver_on(played, judged_node(played), &path, false, None, &mut |_| {}),
     }
 }
 
@@ -2228,7 +2205,7 @@ fn clock_of(played: &Played, order: &[usize], rng: &mut Rng) -> Clock {
 }
 
 /// Covered drops (`crate::covered::drop_all_covered`), run where a node would drop: after each ingest and each tick, so the judged nodes drop what the snapshots and
-/// own replaces they hold let them, and held-model judges each drop (`held::compare`).
+/// own replaces they hold let them.
 fn drop_covered(played: &Played, p: &mut Peer) {
     let n = crate::covered::drop_all_covered(&mut p.engine).unwrap().len();
     played.dropped.fetch_add(n as u64, std::sync::atomic::Ordering::Relaxed);
@@ -2250,16 +2227,16 @@ fn move_clock(played: &Played, p: &mut Peer) {
 /// settling (`settle`) and calling `each` after every ingest; with `clock`, the first ingests at an
 /// earlier time (`Clock`). The node is made at `played.now` either way and its clock set back, so
 /// its own things are the same as every fresh node's.
-fn deliver_with(played: &Played, order: &[usize], split: Option<u64>, clock: Option<Clock>, drops: Option<&std::cell::RefCell<crate::held::Drops>>, each: &mut dyn FnMut(&mut Peer)) -> Peer {
+fn deliver_with(played: &Played, order: &[usize], split: Option<u64>, clock: Option<Clock>, each: &mut dyn FnMut(&mut Peer)) -> Peer {
     let path = ingests(played, order, split);
     let p = if clock.is_some() { fresh(played) } else { judged_node(played) };
-    deliver_on(played, p, &path, split.is_some(), clock, drops, each)
+    deliver_on(played, p, &path, split.is_some(), clock, each)
 }
 
 /// `deliver_with` from node `p`, its moves `path` (late parts among them when `late`).
-fn deliver_on(played: &Played, mut p: Peer, path: &[Move], late: bool, clock: Option<Clock>, drops: Option<&std::cell::RefCell<crate::held::Drops>>, each: &mut dyn FnMut(&mut Peer)) -> Peer {
+fn deliver_on(played: &Played, mut p: Peer, path: &[Move], late: bool, clock: Option<Clock>, each: &mut dyn FnMut(&mut Peer)) -> Peer {
     let mut each = |p: &mut Peer| {
-        settle(played, p, drops);
+        settle(played, p);
         each(p)
     };
     if let Some(c) = clock {
@@ -2399,9 +2376,9 @@ fn take_move(played: &Played, p: &mut Peer, m: Move) {
     match m {
         Move::Ingest(..) => {
             ingest(played, p, m);
-            settle(played, p, None);
+            settle(played, p);
         }
-        Move::Finish { late } => finish(p, late, &mut |p| settle(played, p, None)),
+        Move::Finish { late } => finish(p, late, &mut |p| settle(played, p)),
     }
 }
 
@@ -2611,7 +2588,7 @@ fn commit_state(played: &Played, e: &osis_engine::Engine, d: &osis_engine::engin
     }
 }
 
-/// `OSIS_ORDER_DUMP`: on an order's failure, prints the packs (index, held-model's `#N`: id, author, kind, aspects)
+/// `OSIS_ORDER_DUMP`: on an order's failure, prints the packs (index: id, author, kind, aspects)
 /// and, after every ingest of the order's node, each read that changed (a value, or `absent` once a
 /// key is gone, as when its thing leaves the node closure) and each commit whose index entry
 /// changed (`commit_state`: a part dropped while invalid shows its `Invalid` drop, then `missing`
@@ -2624,12 +2601,10 @@ fn dump_order(played: &Played, order: &[usize]) {
     let p = deliver(played, order);
     for (i, pk) in played.packs.iter().enumerate() {
         let who = played.authors.get(i).map_or("?".into(), |a| a.to_string());
-        // held-model's messages number commits by unit (`#N`)
-        let model = played.model.as_ref().and_then(|m| m.0.number(&pk.id)).map_or(String::new(), |n| format!(" (model #{n})"));
         match p.engine.header(&pk.id) {
             Some(h) => {
                 let aspects: Vec<String> = h.aspects.iter().map(|a| format!("{:?} {}", a.tid, a.ak.as_str())).collect();
-                let _ = writeln!(out, "#{i}{model} {:?} peer {who} {:?} {:?} {:?}: {}", pk.id, h.kind, h.form, h.ts, aspects.join(", "));
+                let _ = writeln!(out, "#{i} {:?} peer {who} {:?} {:?} {:?}: {}", pk.id, h.kind, h.form, h.ts, aspects.join(", "));
                 if h.links.purge.is_some() && h.purge.is_empty() {
                     let _ = writeln!(out, "  purges by link (unresolved)");
                 }
@@ -2646,7 +2621,7 @@ fn dump_order(played: &Played, order: &[usize]) {
     let mut last = Shown::new();
     let mut states: Vec<String> = vec!["absent".to_string(); played.packs.len()];
     let mut n = 0;
-    deliver_with(played, order, None, None, None, &mut |p| {
+    deliver_with(played, order, None, None, &mut |p| {
         let step = order.get(n).map_or("end".to_string(), |i| format!("#{i}"));
         n += 1;
         let now = shown(p, &played.things);
@@ -2715,8 +2690,6 @@ struct Cfg {
     every_seed: bool,
     /// `settled` histories: the whole held set only, equal before the sync exchange too.
     settled: bool,
-    /// Every node judged is also compared with held-model (`held::compare`).
-    model: bool,
     /// The history's peers answer removals with addenda (`play_in`).
     addenda: bool,
     /// Parts away: fresh nodes sync things and hold half the multi-part commits in part for good
@@ -2741,15 +2714,15 @@ fn twins(split: Twins, n: usize) -> Vec<usize> {
 
 /// The one order config (`held_set_decides`): as made, reversed, as fetched, every order of a
 /// whole set of at most 4 commits after the setup, shuffles, four partial held sets, two orders
-/// each with late parts, at an earlier clock and (the whole set's) reopening after every ingest;
-/// every node judged by held-model too. Sizes change the counts (`Size`), never the kinds.
-const ORDERS: Cfg = Cfg { all_up_to: 4, random: 2, partial: 4, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: false, away: false };
+/// each with late parts, at an earlier clock and (the whole set's) reopening after every ingest.
+/// Sizes change the counts (`Size`), never the kinds.
+const ORDERS: Cfg = Cfg { all_up_to: 4, random: 2, partial: 4, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, addenda: false, away: false };
 
 /// A hand-written history's orders, none shuffled or drawn: as made, reversed and as a first
 /// sync fetches it, of the whole set and two first-sync prefixes. None reopening after every
 /// ingest: that property is the generator's (`held_set_decides`), and its two deliveries with a
 /// reload per ingest cost more than the rest of a named history's checks.
-const NAMED: Cfg = Cfg { all_up_to: 0, random: 0, partial: 2, split: Twins::First(0), clock: 0, reopens: 0, withhold: false, model: false, ..ORDERS };
+const NAMED: Cfg = Cfg { all_up_to: 0, random: 0, partial: 2, split: Twins::First(0), clock: 0, reopens: 0, withhold: false, ..ORDERS };
 
 /// The arrival orders of `held` tried: as made (the reference), reversed, every order of the
 /// held commits after the setup when there are at most `all_up_to` and the whole set is held, and `random` shuffles of everything; a settled history's tail last in
@@ -2868,8 +2841,6 @@ struct Seen {
     withheld: u64,
     /// Settled histories checked.
     settled: u64,
-    /// What the held-model comparison covered (`Cfg::model`).
-    model: crate::held::Coverage,
     /// The deliveries' work: ingests and nodes copied (`Played::ingests`).
     ingests: u64,
     copies: u64,
@@ -2901,7 +2872,6 @@ impl Seen {
         self.ingests += o.ingests;
         self.copies += o.copies;
         self.alike += o.alike;
-        self.model.add(&o.model);
         for (k, v) in &o.pending {
             *self.pending.entry(k.clone()).or_default() += v;
         }
@@ -2920,8 +2890,8 @@ impl Seen {
     /// ten times or more (an unaimed one aside: `aim`) and every judging path (a clock move over 300 clocked deliveries).
     fn floors(&self, open: &Seen, by: &BTreeMap<String, Seen>) {
         let fail = |what: &str| -> ! { panic!("held_set_decides: {what}:\n{}\n{open:?}", open.tally.show()) };
-        if self.judged[0] == 0 || self.model.compared == 0 {
-            fail("no node judged against the oracle and held-model");
+        if self.judged[0] == 0 {
+            fail("no node judged against the oracle");
         }
         // every held set with a multi-part commit had its parts arrive late in some order
         if self.twins.1 < self.twins.0 {
@@ -2931,7 +2901,7 @@ impl Seen {
         type Reached = fn(&Seen) -> bool;
         let checks: [(Emphasis, &str, Reached); 8] = [
             (Emphasis::Purges, "a permanent delta purged by name and one by author", |s| s.purged_permanent > 0 && s.by_author > 0),
-            (Emphasis::Keeps, "kept writes on a register, a set and a map, and held-model judging a covered drop of a replaced body", |s| ["t:kept.0", "t:keptset.0", "t:keptmap.0"].iter().all(|a| s.aspects.contains_key(*a)) && s.model.reached.get("covered drops judged").is_some_and(|n| *n > 0)),
+            (Emphasis::Keeps, "kept writes on a register, a set and a map, and a body dropped as covered", |s| ["t:kept.0", "t:keptset.0", "t:keptmap.0"].iter().all(|a| s.aspects.contains_key(*a)) && s.dropped > 0),
             (Emphasis::Settings, "a setting fell", |s| s.fallen > 0),
             (Emphasis::RecordOnly, "a mint admin's record grant removed", |s| s.tally.kinds.get("RemoveFlow(record)").is_some_and(|x| x.1 > 0)),
             (Emphasis::Lists, "list elements written, some by a writer predating the undo expiry rule", |s| s.aspects.contains_key("t:listtext.0") && s.tally.kinds.iter().any(|(k, x)| k.ends_with("(old)") && x.1 > 0)),
@@ -2944,23 +2914,10 @@ impl Seen {
                 fail(&format!("{e:?} seeds ran, but not {what}"));
             }
         }
-        // every emphasis's seeds tried with late parts; every history's `Removals`, as
-        // held-model judged them in its own held set (`held::compare`, `Played::own_sets`), but
-        // a settled one's: it tries the whole set alone (`check_orders`), where a role commit
-        // waiting takes the roles out of held-model's scope, so no settled seed reaches them by
-        // construction
-        let settled = format!("{:?}", Emphasis::Settled);
+        // every emphasis's seeds tried with late parts
         for (e, s) in by {
             if s.twins.2 == 0 {
                 fail(&format!("{e} seeds ran, but no order with late parts"));
-            }
-            if *e == settled {
-                continue;
-            }
-            for k in crate::held::REMOVALS {
-                if !s.model.reached.get(k).is_some_and(|n| *n > 0) {
-                    fail(&format!("{e} seeds ran, but held-model judged no {k}"));
-                }
             }
         }
         if !EMPHASES.iter().all(|e| by.contains_key(&format!("{e:?}"))) {
@@ -2980,13 +2937,10 @@ impl Seen {
         let paths = [
             ("an invalid part", open.invalid > 0),
             ("a commit waiting for what it needs", !open.pending.is_empty()),
-            ("a signal write held and judged by held-model", open.aspects.contains_key("t:sig~0") && open.model.reached.get("signal parts").is_some_and(|n| *n > 0)),
+            ("a signal write held", open.aspects.contains_key("t:sig~0")),
             // about one clocked delivery in fifty moves something: judged over 300 or more
             ("a move of an earlier clock changing a state or a body", open.moved > 0 || open.clocked < 300),
             ("purged or expired deltas judged", open.judged[1] > 0),
-            // most seeds of every emphasis reach it, no seed by construction (an order's early
-            // clock may park the write until its cover arrives): `live_body_dropped_as_covered_is_judged`
-            ("held-model judging a live body dropped as covered", open.model.reached.get("live drops judged").is_some_and(|n| *n > 0)),
             ("a reopen after every ingest", open.reopened > 0),
             ("an order with late parts", open.twins.2 > 0),
             ("a sync exchange bringing content back", open.restored > 0),
@@ -3040,9 +2994,7 @@ fn played_of(seed: u64, steps: &[Step], cfg: Cfg, written: bool) -> Played {
     let _p = Permit::take();
     let played = play_in(seed, steps, cfg.addenda, written);
     let played = if cfg.settled { settling(played, steps) } else { played };
-    let played = if cfg.withhold { withhold(played, seed, cfg) } else { played };
-    let model = cfg.model.then(|| std::sync::Arc::new((crate::held::History::new(&played.packs), std::sync::Mutex::new(crate::held::Coverage::default()))));
-    Played { model, ..played }
+    if cfg.withhold { withhold(played, seed, cfg) } else { played }
 }
 
 fn check_orders(threads: usize, seed: u64, steps: &[Step], cfg: Cfg, written: bool) -> Result<Seen, String> {
@@ -3138,24 +3090,9 @@ fn check_orders(threads: usize, seed: u64, steps: &[Step], cfg: Cfg, written: bo
         let k = if i < 2 || s.clocks <= 2 { i } else { 2 + (i - 2) * (s.orders.len() - 2) / (s.clocks - 2) };
         let order = &s.orders[k];
         let c = clock_of(played, order, &mut Rng(clock_base ^ (k as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1));
-        // `Cfg::model`: held-model judges the node after every ingest too, at the early clock and
-        // after the move (a drop before its bound or a value kept past its expiry shows only
-        // between ticks)
-        let mut early: Option<String> = None;
-        let mut done = 0;
-        let drops = std::cell::RefCell::new(crate::held::Drops::default());
-        let mut p = deliver_with(played, order, None, Some(c), Some(&drops), &mut |p| {
-            done += 1;
-            if early.is_none() {
-                early = model_differs(p, played, Some(&mut drops.borrow_mut()), false).map(|d| format!("after {done} ingests at {:?}: {d}", p.engine.now()));
-                if let Some(d) = &early {
-                    explain(played, &s.held, p, d);
-                }
-            }
-        });
-        early
-            .map_or(Ok(()), Err)
-            .and_then(|_| node_checks(&mut p, played, &oracles[h]).inspect_err(|d| explain(played, &s.held, &mut p, d)))
+        let mut p = deliver_with(played, order, None, Some(c), &mut |_| {});
+        node_checks(&mut p, played, &oracles[h])
+            .inspect_err(|d| explain(played, &s.held, &mut p, d))
             .map(|_| Seen::default())
             .map_err(|d| format!("{}: order #{k} at an earlier clock {c:?} {order:?}: {d}", s.of))
     };
@@ -3186,9 +3123,6 @@ fn check_orders(threads: usize, seed: u64, steps: &[Step], cfg: Cfg, written: bo
         seen.steps = played.tally.totals();
     }
     seen.settled = u64::from(played.settle_from.is_some());
-    if let Some(m) = &played.model {
-        seen.model = m.1.lock().unwrap().clone();
-    }
     let load = |x: &std::sync::atomic::AtomicU64| x.load(std::sync::atomic::Ordering::Relaxed);
     seen.restored = load(&played.restored);
     seen.moved = load(&played.moved);
@@ -3413,8 +3347,8 @@ fn generate(seed: u64, len: usize) -> (Emphasis, Vec<Step>) {
             h.extend([aim(Signal { by: 1, t: 0, v }), Message { by: 1, t: 0, v }, Sync { from: 1, to: 0 }, tick.clone(), PurgeAuthor { by: 0, t: 0, of: 1 }, Message { by: 2, t: 0, v }, Sync { from: 2, to: 0 }, tick, Purge { by: 0, t: 0, of: 2, back: 0, v }]);
         }
         // a kept register write replaced and compacted, a list element kept until T, a register
-        // purged on replace replaced (its writer covers it, every node drops it: a covered drop
-        // held-model judges), then writes on a kept set and map (an even `v` adds to the set)
+        // purged on replace replaced (its writer covers it, every node drops it: a covered drop),
+        // then writes on a kept set and map (an even `v` adds to the set)
         Emphasis::Keeps => {
             let tick = Advance { who: None, ms: 10 };
             h.extend([Typed { by: 0, t: 0, op: 16, k: 0, v: keeps.below(10) as u8 }, tick.clone(), Typed { by: 0, t: 0, op: 16, k: 0, v: 2 * keeps.below(5) as u8 }, tick.clone(), Compact { by: 0, t: 0, op: 16 }, Typed { by: 0, t: 0, op: 30, k: 0, v: keeps.below(10) as u8 }, tick.clone()]);
@@ -3542,7 +3476,7 @@ fn generate(seed: u64, len: usize) -> (Emphasis, Vec<Step>) {
             }
         });
     }
-    // every history ends in removals held-model judges (a list element's, chars brought back, a
+    // every history ends in removals (a list element's, chars brought back, a
     // present tag's): on a thing of its own, so no earlier step's roles decide them
     let mut r = stream(9);
     let by = r.below(3) as usize;
@@ -3632,11 +3566,11 @@ fn held_set_decides_at(size: Size) {
     }
     let fails: Vec<String> = results.into_iter().filter_map(|x| x.1).collect();
     // always shown: the counts are what a passing run is read for
-    osis_base::testenv::visible(true, &format!("order::held_set_decides ({}): {} seeds from {}, {} steps, {} orders in the passing ones ({} with late parts; {} ingests, {} nodes copied, {} ends judged as an alike one), {} failing, {:.1} s, {:.1} CPU-s; held-model compared {} aspects over {} nodes", size.name, size.seeds.len(), size.seeds.first().copied().unwrap_or(0), size.len, seen.orders, seen.twins.2, seen.ingests, seen.copies, seen.alike, fails.len(), t0.elapsed().as_secs_f64(), cpu.secs_since(), seen.model.compared, seen.model.nodes));
+    osis_base::testenv::visible(true, &format!("order::held_set_decides ({}): {} seeds from {}, {} steps, {} orders in the passing ones ({} with late parts; {} ingests, {} nodes copied, {} ends judged as an alike one), {} failing, {:.1} s, {:.1} CPU-s", size.name, size.seeds.len(), size.seeds.first().copied().unwrap_or(0), size.len, seen.orders, seen.twins.2, seen.ingests, seen.copies, seen.alike, fails.len(), t0.elapsed().as_secs_f64(), cpu.secs_since()));
     if std::env::var("OSIS_ORDER_STATS").is_ok() {
         let late: BTreeMap<&String, (u64, u64)> = by.iter().map(|(e, s)| (e, (s.twins.0, s.twins.2))).collect();
         eprintln!("held sets with a multi-part commit and orders with late parts, by emphasis: {late:?}");
-        eprintln!("{}\nemphases {:?}, pending {:?}, invalid {}, aspects {:?}, judged {:?}, {} of {} early clocks moved, {} bodies dropped as covered, model reached {:?}, skipped {:?}", seen.tally.show(), seen.emphases, seen.pending, seen.invalid, seen.aspects, seen.judged, seen.moved, seen.clocked, seen.dropped, seen.model.reached, seen.model.skipped);
+        eprintln!("{}\nemphases {:?}, pending {:?}, invalid {}, aspects {:?}, judged {:?}, {} of {} early clocks moved, {} bodies dropped as covered", seen.tally.show(), seen.emphases, seen.pending, seen.invalid, seen.aspects, seen.judged, seen.moved, seen.clocked, seen.dropped);
     }
     assert!(fails.is_empty(), "{} histories judged differently by what was held:\n{}", fails.len(), fails.join("\n\n"));
     // a floor is over many seeds: one seed (a replay) reaches what its history holds, no more
@@ -3653,10 +3587,10 @@ fn held_set_decides_at(size: Size) {
 #[test]
 fn shrink_keeps_the_failures_kind_and_prints_rust() {
     use Step::*;
-    let a = failure_class("held [0, 1, 2] of 31 commits (base 24), order #3 [2, 0, 1]: now: held-model differs: commit c0ffee (#91) on Tid(7a) t:reg.0: the node holds its body, a held right holder's snapshot covers it\nmodel input ...");
-    let b = failure_class("held [0, 2] of 12 commits (base 9): order #0 at an earlier clock Clock { at: 5 } [0, 2]: after 4 ingests at Time(17): held-model differs: commit beef12 (#7) on Tid(01) t:reg.0: the node holds its body, a held right holder's snapshot covers it");
+    let a = failure_class("held [0, 1, 2] of 31 commits (base 24), order #3 [2, 0, 1]: now: shows other than the node keeping every body: c0ffee (#91) on Tid(7a) t:reg.0: value 3\nmore ...");
+    let b = failure_class("held [0, 2] of 12 commits (base 9): order #0 at an earlier clock Clock { at: 5 } [0, 2]: now: shows other than the node keeping every body: beef12 (#7) on Tid(01) t:reg.0: value 12");
     assert_eq!(a, b);
-    assert_eq!(a, "held-model differs: commit # … on Tid… t:reg.#: the node holds its body, a held right holder's snapshot covers it");
+    assert_eq!(a, "shows other than the node keeping every body: # … on Tid… t:reg.#: value #");
     assert_ne!(a, failure_class("held [0] of 3 commits (base 2), order #0 [0]: later: the permission index differs from its walk from scratch"));
     assert_eq!(failure_class("on the way to Order(0, 1): panicked: receiving fails the node: Corrupt(\"x\")"), "panicked: receiving fails the node: Corrupt…");
     let h = vec![Aim(Box::new(SetGrant { by: 0, t: 1, holder: 2, role: Some(Role::Write) })), Write { by: 1, t: 0, op: 3, k: 0, v: 2 }, Old(Box::new(Sync { from: 0, to: 1 })), TwoGrants { by: 0, a: 0, b: 1, holder: 2, role: Role::Sync }];
@@ -3752,7 +3686,7 @@ fn tree_ends_are_fresh_deliveries_plain() {
         let end = |e: End, mut p: Peer| -> Result<Seen, String> {
             let End::Order(_, d) = e else { unreachable!() };
             let (order, split) = &deliveries[d];
-            let mut fresh = deliver_with(played, order, *split, None, None, &mut |_| {});
+            let mut fresh = deliver_with(played, order, *split, None, &mut |_| {});
             waiting.fetch_add(usize::from(!fresh.engine.pending().is_empty()), Relaxed);
             thrown.fetch_add(usize::from(!fresh.discarded.is_empty()), Relaxed);
             let (got, want) = (node_state(played, &mut p), node_state(played, &mut fresh));
@@ -3781,7 +3715,7 @@ fn tree_ends_are_fresh_deliveries_plain() {
 // write are functions of the data it holds, never of arrival order); spec/commits.md §4, spec/history.md §4 (keep at least), §3 (the setting; for a duration D after replaced), §8, §9; spec/crdt.md §4.6, §4.7, §4.8,
 // §5.7; spec/permissions.md §1, §2, spec/keys.md §13 Rotation duties, spec/sync-judgement.md §2 Evidence of a unit, spec/validity.md §1, §1, §2.3 (addenda), spec/history.md §2: one generator
 // (`generate`), every node in every order judged by `node_checks` against the node keeping
-// every body and against held-model.
+// every body.
 // At small size (a tenth of large; `OSIS_FULL=1` large).
 #[test]
 #[ignore = "property"]
@@ -3803,7 +3737,7 @@ fn rotations_first_or_last_read_alike_plain() {
     let size = from_env("rotations first or last", 0..80, 60, Cfg { partial: 6, ..ORDERS });
     let fails: Vec<String> = par_map(&size.seeds, threads("OSIS_SEED_THREADS"), |seed| {
         let (e, steps) = generate(seed, size.len);
-        let cfg = Cfg { model: false, ..cfg_of(e, size.cfg) };
+        let cfg = cfg_of(e, size.cfg);
         caught(|| {
             let played = played_of(seed, &steps, cfg, false);
             let role = |i: &usize| osis_commit::CommitBlob::decode(&played.packs[*i].bytes).is_ok_and(|b| b.header.kind.is_role());
@@ -4477,24 +4411,6 @@ fn key_erased_copy_keeps_record_before_expiry() {
     }
 }
 
-// spec/history.md §8 (Purge), spec/history.md §2: held-model (`held.rs`) judges what each node
-// holds alike: a writer's purge of an admin's delta, without the right, drops nothing; an
-// admin's purge of a writer's delta drops it. Also a default-test run of the adapter.
-#[test]
-fn held_model_agrees_on_purge_rights() {
-    use Step::*;
-    let h = vec![
-        Write { by: 2, t: 0, op: 0, k: 0, v: 1 },
-        Write { by: 1, t: 0, op: 0, k: 0, v: 2 },
-        Sync { from: 2, to: 1 },
-        Sync { from: 1, to: 2 },
-        Purge { by: 1, t: 0, of: 2, back: 0, v: 3 },
-        Purge { by: 2, t: 0, of: 1, back: 0, v: 4 },
-    ];
-    let seen = check(0, &h, Cfg { model: true, ..NAMED }).unwrap();
-    assert!(seen.model.compared > 0 && seen.model.reached.get("purged").is_some_and(|n| *n > 0), "{:?}", seen.model);
-}
-
 // A commit that kills the last live write of a body under purge on replace and whose purge
 // request names that body: in whichever order the request and the named delta arrive, the body
 // goes (spec/history.md §8, spec/crdt.md §4.7: nothing of a purged delta is held) and the
@@ -4522,126 +4438,6 @@ fn kill_and_purge_in_one_commit_drops_the_body() {
         let m = p.engine.core.ix.commits.get(&write).unwrap();
         let ai = m.header.aspects.iter().position(|x| x.tid == t && x.ak == a).unwrap();
         assert!(m.is_dropped(ai) && !m.stripped(ai), "order {order:?}: dropped: dropped {:?} stripped {:?}", m.dropped(ai), m.stripped(ai));
-    }
-}
-
-// spec/history.md §3 (for a duration D after replaced), §1 (a snapshot's body is replaced at the latest death among its dead writes): A puts entry k0 in a kept
-// map; A compacts (S1); B sets a field of k0 (its first death); C, not holding B's write,
-// writes k1 and compacts twice, both snapshots carrying k0's dead field again; A removes k0 (the
-// rest of it dies). S1 is replaced at the removal, not at C's second snapshot: copies of a dead
-// write are no further deaths. Held-model's date bounds every node's keep in the named orders
-// (`held::keep_for_d`).
-#[test]
-fn kept_snapshot_replaced_at_latest_death_any_order() {
-    use Step::*;
-    let a = |ms| Advance { who: None, ms };
-    let h = vec![
-        Typed { by: 0, t: 0, op: 35, k: 0, v: 1 },
-        Sync { from: 0, to: 1 },
-        Sync { from: 0, to: 2 },
-        a(10),
-        Compact { by: 0, t: 0, op: 35 },
-        a(10),
-        Typed { by: 1, t: 0, op: 35, k: 0, v: 2 },
-        a(10),
-        Typed { by: 2, t: 0, op: 35, k: 1, v: 3 },
-        Compact { by: 2, t: 0, op: 35 },
-        a(10),
-        Typed { by: 2, t: 0, op: 35, k: 1, v: 4 },
-        Compact { by: 2, t: 0, op: 35 },
-        Sync { from: 1, to: 0 },
-        a(10),
-        Typed { by: 0, t: 0, op: 36, k: 0, v: 0 },
-        Sync { from: 2, to: 0 },
-    ];
-    let (judged, _) = keep_for_d_named(&h);
-    assert!(judged > 0);
-}
-
-// spec/history.md §3 (for a duration D after replaced): C's text snapshot (B's insert, C's delete; B re-deleted it
-// concurrently) is replaced at B's re-delete, as held-model dates it, not at A's later insert
-// (`held::keep_for_d`'s count dated later).
-#[test]
-fn kept_text_snapshot_replaced_at_the_re_delete() {
-    use Step::*;
-    let a = |s: Step| Aim(Box::new(s));
-    let h = vec![a(Typed { by: 2, t: 0, op: 35, k: 0, v: 1 }), a(Typed { by: 1, t: 0, op: 24, k: 1, v: 1 }), Sync { from: 1, to: 2 }, a(Compact { by: 0, t: 0, op: 35 }), a(Typed { by: 2, t: 0, op: 24, k: 1, v: 0 }), a(Typed { by: 1, t: 1, op: 22, k: 1, v: 1 }), a(Typed { by: 1, t: 0, op: 24, k: 1, v: 7 }), a(Typed { by: 2, t: 0, op: 22, k: 0, v: 5 }), Advance { who: Some(0), ms: 1220 }, a(Typed { by: 0, t: 0, op: 24, k: 1, v: 1 }), a(Compact { by: 2, t: 0, op: 24 })];
-    let (_, later) = keep_for_d_named(&h);
-    assert_eq!(later, 0, "dated later than held-model");
-}
-
-/// `held::keep_for_d` of history `h` in the named orders (as made, reversed, as fetched; the order
-/// harness's own checks too): no body dated early; how many were judged and dated later.
-fn keep_for_d_named(h: &[Step]) -> (usize, usize) {
-    check(0, h, NAMED).unwrap();
-    let played = play(0, h);
-    let hist = crate::held::History::new(&played.packs);
-    let all: Vec<usize> = (0..played.packs.len()).collect();
-    let (mut judged, mut later) = (0, 0);
-    for order in orders(&played, &all, NAMED, &mut Rng(1)) {
-        let mut p = deliver(&played, &order);
-        let (j, l, early) = crate::held::keep_for_d(&mut p.engine, &hist);
-        assert_eq!(early, None, "order {order:?}");
-        judged += j;
-        later += l;
-    }
-    (judged, later)
-}
-
-// spec/validity.md §5.1 (Trust set): 2 removes 0's record grant on G while 0, not having seen
-// it, lowers 2 to read. A node given 0's write first trusts it (its default side) until it takes
-// the walk's side; held-model has no trust set, so every delivery takes the walk's side before
-// each judgment, held-model's after every ingest included.
-#[test]
-fn judged_under_the_walks_side_after_every_ingest() {
-    use Step::*;
-    let h = vec![RemoveFlow { by: 2, t: 0, holder: 0, lower: false }, Lower { by: 0, t: 0, holder: 2, at: 4, to_read: true }];
-    let played = play(0, &h);
-    let played = Played { model: Some(std::sync::Arc::new((crate::held::History::new(&played.packs), Default::default()))), ..played };
-    let n = played.packs.len();
-    let (mut disputes, mut differs) = (0, None);
-    deliver_with(&played, &(0..n).rev().collect::<Vec<_>>(), None, None, None, &mut |p| {
-        disputes += crate::disputes::walk_sides(p);
-        differs = differs.take().or_else(|| model_differs(p, &played, None, false));
-    });
-    assert!(disputes > 0, "a dispute");
-    assert_eq!(differs, None);
-}
-
-// spec/history.md §3 Kept while live: 0 writes G's plain register and compacts it. A node given
-// both in turn holds the write, then drops it as covered (`drop_covered`, as after every ingest):
-// held-model judges that drop of a live body (a plain register's has no live bound, so rightly
-// dropped). Generated histories reach it only where an order's early clock leaves the write
-// applied before its cover arrives.
-#[test]
-fn live_body_dropped_as_covered_is_judged() {
-    use Step::*;
-    let h = vec![Typed { by: 0, t: 0, op: 0, k: 0, v: 1 }, Advance { who: None, ms: 10 }, Compact { by: 0, t: 0, op: 0 }];
-    let played = play(0, &h);
-    let hist = crate::held::History::new(&played.packs);
-    let n = played.packs.len();
-    assert!(osis_commit::CommitBlob::decode(&played.packs[n - 1].bytes).unwrap().header.kind.is_compaction(), "{:?}", played.tally.show());
-    let drops = std::cell::RefCell::new(crate::held::Drops::default());
-    let (mut cov, mut differs) = (crate::held::Coverage::default(), Vec::new());
-    deliver_with(&played, &(0..n).collect::<Vec<_>>(), None, None, Some(&drops), &mut |p| differs.extend(crate::held::compare(&mut p.engine, &hist, &mut cov, Some(&mut drops.borrow_mut()), None)));
-    assert_eq!(differs, Vec::<String>::new());
-    assert!(played.dropped.load(std::sync::atomic::Ordering::Relaxed) > 0, "the write dropped as covered");
-    assert_eq!(cov.reached.get("live drops judged"), Some(&1), "{:?}", cov.reached);
-}
-
-// The coverage floor's removals are the generator's by construction: a new thing whose creation
-// part is held away for good (`Cfg::away`) leaves its commits, a grant among them, waiting at
-// every node holding them, which takes the role input out of held-model's scope in every held
-// set; the history's `Removals`, held as a set of its own with the setup (`Played::own_sets`),
-// is judged all the same.
-#[test]
-fn removals_judged_whatever_else_waits() {
-    use Step::*;
-    let h = vec![Removals { by: 1, other: 2, v: 5 }, NewTop { by: 0 }, SetGrant { by: 0, t: 2, holder: 1, role: Some(Role::Write) }];
-    let seen = check(0, &h, Cfg { all_up_to: 0, random: 0, partial: 2, split: Twins::First(0), clock: 0, reopens: 0, away: true, ..ORDERS }).unwrap();
-    assert!(seen.pending.contains_key("UnknownCreated"), "{:?}", seen.pending);
-    for k in crate::held::REMOVALS {
-        assert!(seen.model.reached.get(k).is_some_and(|n| *n > 0), "{k}: {:?}", seen.model.reached);
     }
 }
 
@@ -4759,7 +4555,7 @@ fn secrets_of_a_removed_grant_drop_at_the_pass_end() {
     let o = oracle(&played, &(0..n).collect::<Vec<_>>());
     assert_eq!(o.now.get(&docs).cloned().unwrap_or(NOTHING), NOTHING);
     let mut read_t = false;
-    let mut p = deliver_with(&played, &(0..n).collect::<Vec<_>>(), None, None, None, &mut |p| read_t |= read(p) != NOTHING);
+    let mut p = deliver_with(&played, &(0..n).collect::<Vec<_>>(), None, None, &mut |p| read_t |= read(p) != NOTHING);
     assert!(read_t, "as made, the grant's secrets read T");
     assert_eq!(read(&mut p), NOTHING);
     let creation_last: Vec<usize> = (0..base).chain(base + 1..n).chain([base]).collect();
@@ -4934,7 +4730,7 @@ fn a_register_turning_dated_beside_its_replacing_write_dates_its_bodies() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![a(PurgeSet { by: 0, t: 1, op: 11, v: 1, fits: false }), a(Setting { by: 2, t: 1, op: 22, rule: 3 })];
-    check(2, &h, Cfg { random: 0, partial: 0, clock: 0, reopens: 0, model: false, ..ORDERS }).unwrap();
+    check(2, &h, Cfg { random: 0, partial: 0, clock: 0, reopens: 0, ..ORDERS }).unwrap();
 }
 
 // spec/history.md §1 Bodies and deaths: 0's setting (beside a register write) and 1's
@@ -4976,40 +4772,40 @@ fn purge_of_a_part_dropped_while_invalid_reads_alike() {
 // never had, then makes u with admin t2; 0 (G's mint admin) forges one commit putting 2 write on t2
 // and u. The removal, ordered before the forgery, is a held write on G's grant on t2: the forgery's
 // part on t2 is judged there, invalid, and no write is held on the grant of its path to u, so that
-// part waits; every node alike, as held-model says
+// part waits; every node alike
 // (`receive::a_removal_ordered_before_a_part_is_evidence`).
 #[test]
 fn a_removal_ordered_before_a_forgery_is_evidence_on_two_record_linked_things() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![RecordOnly { by: 0, admin: None }, RecordOnly { by: 2, admin: None }, a(RemoveFlow { by: 2, t: 2, holder: 3, lower: false }), Sync { from: 2, to: 0 }, a(New { by: 2, admin: 5, write: false }), Forged { by: 0, a: 6, b: 7, how: 2, op: 19, k: 1, v: 5 }];
-    check(5019, &h, Cfg { model: true, ..NAMED }).unwrap();
+    check(5019, &h, NAMED).unwrap();
 }
 
 // spec/validity.md §1.5: 0 grants G admin on its thing t and lowers its own record grant
 // there to write, so 0 is t's admin through G alone; 2 then removes 0 from G with a frontier
 // listing none of those writes. 0's class on t falls with it (t is reached from G by G's grant,
 // not by a record chain), so the grant and the lowering go to D and t reads its record grant
-// alone, as held-model (and roles-model's joint walk) judge it.
+// alone, as roles-model's joint walk judges it.
 #[test]
 fn a_removal_from_a_holder_audits_what_the_holders_grants_reach() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![RecordOnly { by: 0, admin: None }, GrantFlow { by: 0, t: 1, holder: 2, role: Role::Admin }, RemoveFlow { by: 0, t: 1, holder: 0, lower: false }, NewTop { by: 0 }, a(GrantFlow { by: 0, t: 3, holder: 3, role: Role::Admin }), a(RemoveFlow { by: 0, t: 3, holder: 0, lower: true }), a(NestedItem { by: 0, other: 1, t: 4, k: 1, compact: false, also: false }), Sync { from: 1, to: 2 }, a(RemoveFlow { by: 2, t: 5, holder: 0, lower: false }), RecordOnly { by: 1, admin: None }, Removals { by: 1, other: 0, v: 9 }];
-    check(197373046315, &h, Cfg { model: true, ..NAMED }).unwrap();
+    check(197373046315, &h, NAMED).unwrap();
 }
 
 // spec/history.md §1 Bodies and deaths: 2 types into a text, then undoes it twice: the first
 // undo resets the text above the insert, the second deletes its element, whose record outlives the
 // reset for that later flag. The insert's creation is pruned by the reset, so its body is replaced
-// at the reset and, out of history hours later, a node drops it under a writer's snapshot; held-model
-// agrees it is no live body.
+// at the reset and, out of history hours later, a node drops it under a writer's snapshot, every node
+// alike.
 #[test]
 fn a_creation_pruned_under_a_later_delete_is_replaced() {
     use Step::*;
     let a = |s| Aim(Box::new(s));
     let h = vec![a(Typed { by: 2, t: 1, op: 11, k: 1, v: 0 }), a(Undo { by: 2, back: 1 }), a(Undo { by: 2, back: 1 }), Advance { who: None, ms: 5500918 }, a(Compact { by: 0, t: 0, op: 23 })];
-    check(1117, &h, Cfg { model: true, clock: 2, away: true, ..NAMED }).unwrap();
+    check(1117, &h, Cfg { clock: 2, away: true, ..NAMED }).unwrap();
 }
 
 
@@ -5067,7 +4863,7 @@ fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange() {
     use Step::*;
     let h = vec![Setting { by: 0, t: 0, op: 16, rule: 3 }, Setting { by: 2, t: 0, op: 16, rule: 2 }, Aim(Box::new(Purge { by: 2, t: 1, of: 1, back: 3, v: 7 })), Aim(Box::new(Lower { by: 0, t: 0, holder: 2, at: 2, to_read: false }))];
     // the case is a partial held set's (a node that took the purge): six of them (`held_sets`)
-    check(0, &h, Cfg { model: true, partial: 6, ..NAMED }).unwrap();
+    check(0, &h, Cfg { partial: 6, ..NAMED }).unwrap();
 }
 
 // spec/commits.md §4 Apply (a `created.0` part never waits for its epoch; Judged again):

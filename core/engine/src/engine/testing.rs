@@ -419,7 +419,7 @@ impl Engine {
     }
 
     /// The part indexes of the parts waiting commit `c`'s stored copy holds, gone ones
-    /// included (`None`: not waiting). Tests: the held-model adapter (`tests/it/held.rs`).
+    /// included (`None`: not waiting).
     #[doc(hidden)]
     pub fn pending_parts(&mut self, c: &CommitId) -> Result<Option<std::collections::BTreeSet<usize>>> {
         let c = *c;

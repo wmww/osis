@@ -28,8 +28,5 @@ imbl.workspace = true
 [dev-dependencies]
 # Judgment vectors (tests/it/judgment.rs): the `.vec` format and the vectors directory.
 osis-vectors.workspace = true
-# The held-model adapter (tests/it/held.rs): an independent reading of the spec to compare with;
-# its values are crdt-model fragments, decoded from the engine's wire bytes.
-held-model.workspace = true
+# crdt-model's wire decoding (src/apply/tests_paged.rs, src/retention/tests_forged.rs).
 crdt-model.workspace = true
-roles-model.workspace = true

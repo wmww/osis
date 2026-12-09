@@ -2854,7 +2854,6 @@ name = "osis-engine"
 version = "0.1.0"
 dependencies = [
  "crdt-model",
- "held-model",
  "imbl",
  "osis-base",
  "osis-blob",
@@ -2866,7 +2865,6 @@ dependencies = [
  "osis-schema",
  "osis-store",
  "osis-vectors",
- "roles-model",
 ]
 
 [[package]]

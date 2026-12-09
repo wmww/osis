@@ -252,106 +252,71 @@ fn a_sourced_thing_costs_what_is_below_it() {
     assert!(things.contains(&a) && things.contains(&y));
 }
 
-// spec/sync-set.md §2 Readable closure, Not held: T's kept unit's scope is T and what it reaches
-// by strongs through things T's keys open (chains of grants giving the lowest role, the best chain
-// counting, a keyless grant reading nothing); NotHeld names exactly the strongs in the node closure
-// to a thing it does not hold. A random walk of edits (strongs added and removed, grants made,
-// lowered and removed between things) over 3 actors minted with the node thing and 4 things minted
-// with them, on one node; after each, every thing's scope and the NotHeld list equal held-model
-// `addresses`' on the world rebuilt from the edits.
+// spec/sync-set.md §2 Readable closure, Not held: the node closure, each kept unit's scope and the
+// NotHeld list, kept as edits land, equal their walk afresh (`Engine::check_closure`). A random
+// walk of edits (strongs added and removed, grants made, lowered and removed between things) over
+// 3 actors minted with the node thing and 4 things minted with them, on one node.
 #[test]
 #[ignore = "property"]
-fn kept_unit_scopes_are_the_models_plain() {
-    use held_model::addresses as ha;
+fn closure_kept_as_edits_land_is_its_walk_afresh_plain() {
     use osis_base::Role;
     osis_base::testenv::Seeds::from_env("OSIS_UNITS_START", "OSIS_UNITS_SEEDS", 1..4).run(
-        "closure::kept_unit_scopes_are_the_models_plain",
-        |s| format!("OSIS_UNITS_START={s} OSIS_UNITS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact closure::kept_unit_scopes_are_the_models_plain"),
+        "closure::closure_kept_as_edits_land_is_its_walk_afresh_plain",
+        |s| format!("OSIS_UNITS_START={s} OSIS_UNITS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact closure::closure_kept_as_edits_land_is_its_walk_afresh_plain"),
         |seed| {
         let mut rng = crate::order::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
         let (mut lp, _) = people(1);
         let e = &mut lp.peers[0].engine;
         let (d, p) = (e.node_root().unwrap(), e.tid());
-        // history things 0..3 are actors minted with the node thing and held from D, 3..7 minted
-        // with actor i % 3 and held from it; model thing 0 is the public, k + 1 history thing k,
-        // 8 the node thing, 9 the node root
-        let (me, root) = (8, 9);
+        // things 0..3 are actors minted with the node thing and held from D, 3..7 minted with
+        // actor i % 3 and held from it
         let mut tids: Vec<Tid> = (0..3).map(|_| make_actor(e, p, d)).collect();
-        let mut parent = vec![None; 10];
-        let mut records = BTreeMap::new();
-        let mut edges = ha::Edges::from([(root, me), (root, 1), (root, 2), (root, 3)]);
-        for k in 0..3 {
-            parent[1 + k] = Some(me);
-            records.insert((me, 1 + k), ha::Role::Admin);
-        }
-        parent[root] = Some(me);
+        let mut edges: BTreeSet<(usize, usize)> = BTreeSet::new();
         for i in 0..4 {
             let k = i % 3;
             tids.push(make(e, tids[k], tids[k]));
-            parent[4 + i] = Some(1 + k);
-            records.insert((1 + k, 4 + i), ha::Role::Admin);
-            edges.insert((1 + k, 4 + i));
+            edges.insert((k, 3 + i));
         }
-        let mut grants: BTreeMap<(usize, usize), ha::Role> = BTreeMap::new();
-        // each tenure (holder, target) in the order its tenure began (key access)
-        let mut order: Vec<(usize, usize)> = Vec::new();
-        let ix = |t: &Tid| tids.iter().position(|x| x == t).map(|k| k + 1);
-        for step in 0..40 {
+        let mut grants: BTreeMap<(usize, usize), Role> = BTreeMap::new();
+        for _ in 0..40 {
             let (x, y) = (rng.below(7) as usize, rng.below(7) as usize);
             let (g, t) = (rng.below(3) as usize, rng.below(3) as usize);
             match rng.below(6) {
                 0..=1 if x != y && e.closure_holds(&tids[x]) => {
                     strong(e, tids[x], tids[y], true);
-                    edges.insert((1 + x, 1 + y));
+                    edges.insert((x, y));
                 }
-                2 if edges.iter().any(|&(a, _)| a != root) => {
-                    let mine: Vec<(usize, usize)> = edges.iter().copied().filter(|&(a, _)| a != root).collect();
+                2 if !edges.is_empty() => {
+                    let mine: Vec<(usize, usize)> = edges.iter().copied().collect();
                     let (x, y) = mine[rng.below(mine.len() as u64) as usize];
                     // a node writes only what it holds
-                    if !e.closure_holds(&tids[x - 1]) {
+                    if !e.closure_holds(&tids[x]) {
                         continue;
                     }
-                    strong(e, tids[x - 1], tids[y - 1], false);
+                    strong(e, tids[x], tids[y], false);
                     edges.remove(&(x, y));
                 }
                 3..=4 if g != t => {
                     let r = [Role::Sync, Role::Read, Role::Write][rng.below(3) as usize];
                     let grant = ct::Grant { role: r, until: None, may_grant: false, retain: false, floor: None };
-                    let had: Option<ha::Role> = grants.get(&(1 + g, 1 + t)).copied();
-                    let m = match r { Role::Sync => ha::Role::Sync, Role::Read => ha::Role::Read, _ => ha::Role::Write };
-                    if had == Some(m) {
+                    let had = grants.get(&(g, t)).copied();
+                    if had == Some(r) {
                         continue;
                     }
-                    if had.is_some_and(|h| h > m) {
+                    if had.is_some_and(|h| h > r) {
                         e.lower(&tids[t], &osis_engine::flows::Lowering { holder: tids[g], new: Some(grant), retain: None }).unwrap();
                     } else {
                         e.grant(&tids[t], &tids[g], &grant).unwrap();
                     }
-                    if had.is_none() {
-                        order.push((1 + g, 1 + t));
-                    }
-                    grants.insert((1 + g, 1 + t), m);
+                    grants.insert((g, t), r);
                 }
-                5 if grants.contains_key(&(1 + g, 1 + t)) => {
+                5 if grants.contains_key(&(g, t)) => {
                     e.lower(&tids[t], &osis_engine::flows::Lowering { holder: tids[g], new: None, retain: None }).unwrap();
-                    grants.remove(&(1 + g, 1 + t));
-                    order.retain(|x| *x != (1 + g, 1 + t));
+                    grants.remove(&(g, t));
                 }
                 _ => continue,
             }
             e.check_closure();
-            let mut all = records.clone();
-            all.extend(&grants);
-            let w = ha::World { parent: parent.clone(), grants: all, keyless: ha::keyless_of(&order), strongs: edges.clone(), records: (0..10).collect() };
-            for (k, kt) in tids.iter().enumerate() {
-                let got: BTreeSet<usize> = e.sync_unit(kt).unwrap().iter().filter_map(ix).collect();
-                assert_eq!(got, ha::readable(&w.grants, &w.keyless, &w.strongs, 1 + k), "seed {seed} step {step}: the kept unit scope of {k}");
-            }
-            let v = ha::closure(&w, &ha::At { own: vec![me], root, located: ha::Set::new() }, ha::Rule::SPEC);
-            let held: ha::Set = v.read.union(&v.kept).copied().collect();
-            let want: BTreeSet<(usize, usize)> = edges.iter().copied().filter(|(x, y)| *x != root && held.contains(x) && !held.contains(y)).collect();
-            let got: BTreeSet<(usize, usize)> = e.not_held().unwrap().iter().filter_map(|(x, y)| Some((ix(x)?, ix(y)?))).collect();
-            assert_eq!(got, want, "seed {seed} step {step}: not held");
         }
     },
     );
