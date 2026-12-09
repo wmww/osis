@@ -354,7 +354,7 @@ mod tests {
         let (mut lp, c, ai) = fired();
         late_copy(&mut lp, &c, ai, DropFor::Destroyed);
         let e = &mut lp.peers[0].engine;
-        e.run(|tx| crate::retention::drop_as_invalid(tx, &c, ai)).unwrap();
+        e.run(|tx| crate::retention::drop_again(tx, &c, ai, DropFor::Invalid)).unwrap();
         assert!(!e.pends(&c), "a copy of an invalid part never joins: it goes");
     }
 }

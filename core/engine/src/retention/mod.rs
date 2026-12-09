@@ -734,21 +734,37 @@ pub(super) fn reopen_in(tx: &mut Tx<'_>, c: &CommitId, m: &mut crate::engine::Me
 /// (`drops_invalid`) is dropped as invalid instead (spec/history.md §10): a copy would drop so
 /// on arrival, and missing, its commit would wait for good for a body no honest node logs while
 /// invalid (spec/sync-judgement.md §3 Judged invalid). It is judged again with the rest: valid,
-/// `valid_again` reopens it. One a held request purges stays dropped for that (spec/history.md
-/// §1: a drop stands while a reason does).
+/// `valid_again` reopens it. A drop stands while any of its reasons does (spec/history.md §1), so
+/// one with another reason standing (`still_dropped`) stays dropped for that.
 fn reopen_to_fetch(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
-    if tx.core.ix.commits.get(c).is_some_and(|m| m.is_dropped(ai) && drops_invalid(tx.core, c, m, ai)) {
-        return drop_as_invalid(tx, c, ai);
-    }
-    // a held request purges it: it stays dropped for that, whichever reason came first
-    if tx.core.ix.commits.get(c).is_some_and(|m| m.is_dropped(ai)) && is_gone(tx.core, c, ai) {
-        return drop_again(tx, c, ai, DropFor::Other);
+    if let Some(why) = tx.core.ix.commits.get(c).filter(|m| m.is_dropped(ai)).and_then(|m| still_dropped(tx.core, c, m, ai)) {
+        return drop_again(tx, c, ai, why);
     }
     if let Some(mut m) = reopen(tx, c, ai)?.filter(|m| m.view.memory) {
         m.set_hold(ai, Hold::Missing(Missing::ToFetch));
         tx.core.put_meta(*c, m);
     }
     Ok(())
+}
+
+/// The reason dropped part `ai` of `c` stays dropped for once the one it was dropped for fell,
+/// if any: invalid (`drops_invalid`); purged, expired or a signal past its keep bound
+/// (`DropFor::Other`); its thing destroyed, where the destruction drops it
+/// (`destroy::destruction_drops`). Never as covered: that is judged from the body
+/// (spec/history.md §1 Replaced at), so a part whose other reason fell is fetched and judged on
+/// arrival against the covers held then.
+fn still_dropped(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> Option<DropFor> {
+    let a = m.header.aspects.get(ai)?;
+    let now = core.now().0;
+    if drops_invalid(core, c, m, ai) {
+        Some(DropFor::Invalid)
+    } else if m.header.expires.is_some_and(|t| t <= now) || past_signal_bound(core, &m.header, ai, now) || is_gone(core, c, ai) {
+        Some(DropFor::Other)
+    } else if core.destroyed(&a.tid) && destroy::destruction_drops(destroy::Destruction::of(core, &a.tid).as_ref(), a.ak.as_str(), &m.header) {
+        Some(DropFor::Destroyed)
+    } else {
+        None
+    }
 }
 
 /// Held part `ai` of `c` leaves the state for its commit's pending copy (`apply::atomic::wait_again`,
@@ -786,15 +802,9 @@ fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> 
     tx.in_class(m.view.memory, |tx| tx.put_meta_record(c, m))
 }
 
-/// Dropped part `ai` of `c` (as covered, purged, its thing destroyed) is dropped as invalid in
-/// place, keeping the judgments its body made (`Dropped::role`); judged again (`stale_commits`).
-pub(crate) fn drop_as_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
-    drop_again(tx, c, ai, DropFor::Invalid)
-}
-
 /// Dropped part `ai` of `c` is dropped for `why` in place, keeping the judgments its body made
 /// (`Dropped::role`); judged again (`stale_commits`).
-fn drop_again(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<()> {
+pub(crate) fn drop_again(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     let view = m.view.clone();
     let Some(d) = m.dropped_mut(ai).filter(|d| d.why != why) else { return Ok(()) };
@@ -2520,6 +2530,42 @@ mod tests {
         lp.sync_all().unwrap();
         assert!(matches!(hold(&lp), Hold::Body { .. }), "C back from X");
         assert_eq!(lp.peers[0].engine.get(&t, &reg).unwrap(), Some(Value::Str("e".into())), "A reads as X");
+    }
+
+    // spec/history.md §1 (A drop stands while its reason does), §9: as
+    // `a_stripped_cover_gives_back_what_dropped_under_it`, but C expires, and has expired by the
+    // time S is stripped: C stays dropped for its expiry, never asked for.
+    #[test]
+    fn a_stripped_cover_gives_back_nothing_expired() {
+        let (mut lp, t, _, _, reg, other) = purger_and_writer();
+        let exp = lp.peers[2].engine.now().0 + 1_000;
+        let set = |lp: &mut LocalPeer, v: &str, expires: bool| {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Str(v.into())).unwrap();
+            if expires {
+                m.expires(t, &reg, Time(exp)).unwrap();
+            }
+            lp.peers[2].commit(m).unwrap().unwrap()
+        };
+        let c = set(&mut lp, "e", true);
+        let b = set(&mut lp, "f", false);
+        lp.sync_all().unwrap();
+        lp.advance(10);
+        let s = lp.peers[0].engine.snapshot(&t, &reg).unwrap().expect("a snapshot");
+        lp.peers[0].engine.drop_body(&c, &t, &reg).unwrap();
+        let hold = |lp: &LocalPeer| lp.peers[0].engine.core.ix.commits.get(&c).unwrap().hold_all()[0].clone();
+        assert!(matches!(hold(&lp), Hold::Dropped(d) if d.covered_by.contains(&s)), "C dropped under S: {:?}", hold(&lp));
+        lp.advance(2_000);
+        let mut m = Mutation::new();
+        m.purge_commit(b, t, reg.clone());
+        m.set(t, &other, &Value::Int(1)).unwrap();
+        let p = lp.peers[1].commit(m).unwrap().unwrap();
+        let p = lp.peers[1].engine.package(&p).unwrap().unwrap();
+        lp.deliver(0, &p).unwrap();
+        assert!(lp.peers[0].engine.core.ix.commits.get(&s).unwrap().stripped(0), "S held as its leftover");
+        assert!(matches!(hold(&lp), Hold::Dropped(d) if d.why == DropFor::Other), "C dropped for its expiry, not asked for: {:?}", hold(&lp));
+        lp.peers[0].engine.check_index();
     }
 
     // spec/sync-judgement.md §4 (Asked by ID: until a complete pass ends without it),

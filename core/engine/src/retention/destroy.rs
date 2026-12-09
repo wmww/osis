@@ -33,6 +33,13 @@ pub(crate) fn judges_destruction(ak: &str) -> bool {
     ak == CREATED || osis_schema::core_types::is_role_class(ak) || osis_commit::retention::destroying_request(ak)
 }
 
+/// Whether `destruction` of a thing drops a part on its aspect `ak` of a commit with header `h`:
+/// every part but what judges the destruction (`judges_destruction`) written before it, and the
+/// mintings and grant writes whatever their stamp (`kept_whole`).
+pub(crate) fn destruction_drops(destruction: Option<&Destruction>, ak: &str, h: &Header) -> bool {
+    !judges_destruction(ak) || !kept_whole(ak) && destruction.is_some_and(|e| e.after(h))
+}
+
 /// Aspects a destroyed thing keeps whatever their stamp: its mintings, and its grant writes (the
 /// walk's input, taken whatever their stamp, `thing_wait`): its destruction's right is judged as
 /// any request's, by every held grant write (spec/history.md §11 Destruction), so a removal stamped
@@ -278,10 +285,10 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
     // what stays still reads as gone (`Core::exists`): observers hear it
     reads_again(t, changed);
     let destruction = Destruction::of(tx.core, t);
-    let late = |core: &Core, id: &CommitId| destruction.as_ref().is_some_and(|e| core.ix.commits.get(id).is_some_and(|m| e.after(&m.header)));
+    let drops = |core: &Core, ak: &Ak, id: &CommitId| core.ix.commits.get(id).is_some_and(|m| destruction_drops(destruction.as_ref(), ak.as_str(), &m.header));
     let aspects: Vec<(Ak, Vec<CommitId>)> = tx.core.aspects_of(t).filter(|((_, ak), _)| !judges_destruction(ak.as_str())).map(|((_, ak), s)| (ak.clone(), s.iter().map(|x| x.1).collect())).collect();
     // what it keeps but for its parts written after the destruction
-    let partly: Vec<(Ak, Vec<CommitId>)> = tx.core.aspects_of(t).filter(|((_, ak), _)| judges_destruction(ak.as_str()) && !kept_whole(ak.as_str())).map(|((_, ak), s)| (ak.clone(), s.iter().map(|x| x.1).filter(|c| late(tx.core, c)).collect::<Vec<_>>())).filter(|(_, cs)| !cs.is_empty()).collect();
+    let partly: Vec<(Ak, Vec<CommitId>)> = tx.core.aspects_of(t).filter(|((_, ak), _)| judges_destruction(ak.as_str())).map(|((_, ak), s)| (ak.clone(), s.iter().map(|x| x.1).filter(|c| drops(tx.core, ak, c)).collect::<Vec<_>>())).filter(|(_, cs)| !cs.is_empty()).collect();
     for (ak, commits) in aspects.iter().chain(&partly) {
         for c in commits {
             if let Some(ai) = tx.core.ix.commits.get(c).and_then(|m| m.aspect(t, ak)) {
