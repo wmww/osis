@@ -447,22 +447,6 @@ impl RoleEpochs {
         self.map.remove(e);
     }
 
-    /// Holds `e`'s secret for opening only from now, sourced from `from`, and likewise each
-    /// earlier one its history box listed, in turn (spec/keys.md §9 Reading-only secrets): the
-    /// box that gave it is in a commit no longer taken in, so its secret is as that commit
-    /// arriving invalid would have given it. Whether any moved.
-    pub fn set_reading_only(&mut self, e: Epoch, from: Unchecked) -> bool {
-        let mut work = vec![e];
-        let mut moved = false;
-        while let Some(e) = work.pop() {
-            let Some(i) = self.map.get_mut(&e).filter(|i| i.checked().is_some()) else { continue };
-            i.reading.insert(from);
-            moved = true;
-            work.extend(i.supersedes.iter().copied());
-        }
-        moved
-    }
-
     /// What the role parts alone give of these epochs, as a node holding none of their
     /// secrets knows them: each epoch a held rotation or snapshot keys, with those (and a
     /// `Fixed` provenance); its secret and what its history box said go (spec/keys.md §15

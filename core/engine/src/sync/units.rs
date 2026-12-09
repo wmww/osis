@@ -454,12 +454,6 @@ impl Closure {
         self.tree.held.get(t).is_some_and(|ks| !ks.is_empty())
     }
 
-    /// Whether the node reads `t`: holds it read, or held it read when it left and has not
-    /// released it.
-    pub(crate) fn reads(&self, t: &Tid) -> bool {
-        self.read.contains(t) || self.left.get(t) == Some(&Class::Read)
-    }
-
     /// Whether `t` is kept unread now (spec/sync-set.md §2).
     pub(crate) fn kept(&self, t: &Tid) -> bool {
         self.class(t) == Some(Class::Kept)
@@ -861,6 +855,18 @@ impl Core {
         let Some(on) = self.timelines().on(t) else { return false };
         on.applied().any(|(_, o)| o.grant.is_some() && o.holder.thing().is_some_and(|h| Some(h) != m))
     }
+}
+
+/// Whether the node reads `t` (spec/sync-set.md §2-§3): holds it read, or held it read when it
+/// left and has not released it, unless every read secret of it held now is held for reading
+/// only. Judged from the secrets as they stand, never from what they were when `t` left: one
+/// held for reading only since (a void grant's, spec/keys.md §15 What tells it) shows nothing
+/// (§9 Reading-only secrets), as for a node that never read `t`. One whose secrets a lost access
+/// dropped still reads until released (what it retains stays read).
+pub(crate) fn reads(core: &crate::engine::State, t: &Tid) -> bool {
+    let cl = &core.ix.closure;
+    let reading_only = || core.epochs(t).is_some_and(|e| e.read.holds_any() && !e.read.holds_for_role());
+    cl.reads_now(t) || cl.left.get(t) == Some(&Class::Read) && !reading_only()
 }
 
 /// How the node holds reached thing `x` (spec/sync-set.md §2 Node closure): read at its role read
@@ -1569,9 +1575,9 @@ impl Engine {
         self.read(|tx| held_by_strong(tx, &t)).unwrap_or(false)
     }
 
-    /// Whether the node reads `t` (spec/sync-set.md §2), not kept unread.
+    /// Whether the node reads `t` (`reads`), not kept unread.
     pub fn closure_reads(&self, t: &Tid) -> bool {
-        self.core.ix.closure.reads(t)
+        reads(&self.core, t)
     }
 
     /// Whether `t` is kept unread: in the node closure by a sync secret alone (spec/sync-set.md

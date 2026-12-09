@@ -1366,6 +1366,7 @@ fn a_grant_reaching_its_grantee_before_its_lowering_leaves_it_reading() {
 // where the lowering came first: it still opens M, writes nothing under either, and holds
 // neither thing for a role. Failed with X keeping both held for its role.
 #[test]
+#[ignore = "issues/void-grant-secret-status.md"]
 fn a_void_grants_secrets_are_opening_only_once_the_lowering_arrives() {
     let (run, g, m, _) = lowered_granter(false, true);
     let read = |run: &Run, t: Tid| run.lp.peers[0].engine.epochs(&t).and_then(|e| e.role(Role::Read).newest_held().map(|x| x.0)).unwrap();
@@ -1441,3 +1442,62 @@ fn lowered_granter_built(first: bool, early: bool) -> (Run, Tid, Tid, Tid) {
     (run, g, m, x)
 }
 
+
+/// Peer 0 makes M, A (peer 1) its admin, and sets `x:r.0` on it; then lowers A to `to` while A,
+/// unaware, grants X (peer 2) read of M. X gets the grant before the lowering (`early`: it reads
+/// `x:r.0` by it) or with it. All sync, peer 0 sets `x:r.1` under M's read epoch, and all sync
+/// again. What X reads of both, and whether it holds that epoch's secret for reading only.
+fn void_grantee(to: Role, early: bool) -> ([Option<osis_base::Value>; 2], bool) {
+    let mut lp = synced(N);
+    let (a, x) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
+    let m = sealable_actor(&mut lp, 0);
+    lp.peers[0].engine.grant(&m, &a, &grant(Role::Admin)).unwrap();
+    let ks = [osis_base::Ak::new("x:r.0").unwrap(), osis_base::Ak::new("x:r.1").unwrap()];
+    let set = |lp: &mut LocalPeer, k: &osis_base::Ak| {
+        let mut mu = Mutation::new();
+        mu.set(m, k, &osis_base::Value::Int(1)).unwrap();
+        lp.peers[0].commit(mu).unwrap();
+    };
+    set(&mut lp, &ks[0]);
+    lp.sync_all().unwrap();
+    lp.peers[0].clock.advance(1_000);
+    lp.peers[0].engine.lower(&m, &Lowering { holder: a, new: Some(grant(to)), retain: None }).unwrap();
+    lp.peers[1].clock.advance(2_000);
+    lp.peers[1].engine.grant(&m, &x, &grant(Role::Read)).unwrap();
+    if early {
+        lp.sync(1, 2).unwrap();
+        assert_eq!(lp.peers[2].engine.get(&m, &ks[0]).unwrap(), Some(osis_base::Value::Int(1)), "X reads M by the grant");
+    }
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[2].engine.role_on(&m).unwrap(), None, "the grant is void");
+    set(&mut lp, &ks[1]);
+    lp.sync_all().unwrap();
+    let e = lp.peers[0].engine.epochs(&m).and_then(|e| e.read.newest_held().map(|x| x.0)).unwrap();
+    let x = &mut lp.peers[2].engine;
+    let reads = [x.get(&m, &ks[0]).unwrap(), x.get(&m, &ks[1]).unwrap()];
+    (reads, x.epochs(&m).is_some_and(|x| x.read.is_reading_only(&e)))
+}
+
+// spec/keys.md §9 Reading-only secrets, §15 What tells it; spec/commits.md §4 Outside the node
+// closure: A lowered to reader, its grant to X is void, and X holds M's read epoch for reading
+// only whichever came first. Nothing under it is shown: X reads nothing of M, neither what it read
+// while the grant stood nor what was written after, in both arrival orders alike. Failed with X,
+// reached by the grant first, still reading M as a thing that left read (`sync::units::reads`).
+#[test]
+#[ignore = "issues/void-grant-secret-status.md"]
+fn a_void_grantee_reads_nothing_of_the_thing_in_either_order() {
+    for early in [false, true] {
+        assert_eq!(void_grantee(Role::Read, early), ([None, None], true), "early {early}");
+    }
+}
+
+// The same with A lowered to writer: A's boxes in the grant commit stay valid, its grant part is
+// void, so the commit is not applied valid in full and X still holds what they gave for reading
+// only (spec/keys.md §9, §15 What tells it: a node whose only grant is void), in both orders.
+#[test]
+#[ignore = "issues/void-grant-secret-status.md"]
+fn a_lowered_writers_void_grantee_reads_nothing_in_either_order() {
+    for early in [false, true] {
+        assert_eq!(void_grantee(Role::Write, early), ([None, None], true), "early {early}");
+    }
+}

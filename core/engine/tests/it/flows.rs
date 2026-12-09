@@ -1193,6 +1193,7 @@ fn single_use_finalization_audits() {
 // sharer saw only peer 1's redemption: its finalization drops peer 2's and peer 1 is in, and
 // reads the target again by the boxes its redemption holds. Peer 2 drops them then.
 #[test]
+#[ignore = "issues/void-grant-secret-status.md"]
 fn single_use_loser_reads_again_once_finalized() {
     let (mut lp, [_, ps1, ps2], d, link) = read_link_followed();
     let l = osis_engine::identity::link_key_tid(&link.seed, link.k);

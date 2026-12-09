@@ -174,13 +174,13 @@ pub(crate) fn applies_on(core: &State, t: &Tid, ak: &osis_base::Ak) -> bool {
 }
 
 /// Whether the node holds `t` whole, so content on it applies (spec/commits.md §4 Outside the
-/// node closure, spec/keys.md §15 Lost access): the node closure reads it (`Closure::reads`:
+/// node closure, spec/keys.md §15 Lost access): the node closure reads it (`sync::units::reads`:
 /// in the local part or a read sync unit, held or leaving), or it is a retained copy. Invariant:
 /// content applies on a thing only where the node's roles read it now. Whatever blob carries a
 /// part, under whichever unit, opened by whichever held secret, and whenever it arrives against
 /// a loss, a thing kept unread or outside the node closure takes none of its content.
 pub(crate) fn whole(core: &crate::engine::State, t: &Tid) -> bool {
-    core.ix.closure.reads(t) || super::forget::is_copy(core, t)
+    crate::sync::units::reads(core, t) || super::forget::is_copy(core, t)
 }
 
 /// Whether the node holds a part on `(t, ak)` once it arrives: `t`'s record is held and the part

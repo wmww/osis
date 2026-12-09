@@ -775,53 +775,7 @@ pub(crate) fn invalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()
         e.invalidate(c);
     }
     if let Some(Decoded::Delta(d)) = super::held_part(tx, c, ai)? {
-        reading_only_now(tx, osis_keys::Unchecked { author, commit: *c }, a.tid, &d.fragment)?;
         read_invalid(tx, c, author, a.tid, &d.fragment)?;
-    }
-    Ok(())
-}
-
-/// `from`'s `secrets.0` delta on `thing` turned invalid: what its boxes gave this node for a role
-/// is held for opening only from now (spec/keys.md §9 Reading-only secrets), as the commit
-/// arriving invalid would have given it, whichever came first (a void grant's grantee that held
-/// the grant before the write voiding it, spec/keys.md §15 What tells it): each secret its boxes
-/// to this node's holders give, what their history boxes listed, and in turn what the boxes keyed
-/// to a thing whose secret moved give. What some applied valid box still gives where the node's
-/// roles give that role is taken again by the state's read (`flows::observe_secrets`).
-fn reading_only_now(tx: &mut Tx<'_>, from: osis_keys::Unchecked, thing: Tid, delta: &Fragment) -> Result<()> {
-    let w = secrets_write(delta);
-    let ours = |core: &Core, h: &Tid| *h == Tid::PUBLIC || crate::rotation::ours(core, h);
-    let keys = |ks: &mut dyn Iterator<Item = &BoxKey>| -> Vec<(Role, osis_crypto::Epoch)> { ks.filter_map(|k| Some((k.role, osis_keys::aspects::from_schema(&k.epoch).ok()?))).collect() };
-    let first = keys(&mut w.boxes.keys().chain(w.readers.keys()).filter(|k| ours(tx.core, &k.holder.0)));
-    let mut work = vec![(thing, first)];
-    let mut moved = Vec::new();
-    while let Some((t, cands)) = work.pop() {
-        if moved.contains(&t) {
-            continue;
-        }
-        let mut any = false;
-        edit_epochs(tx, t, |e| {
-            for (r, ep) in cands {
-                any |= e.role_mut(r).set_reading_only(ep, from);
-            }
-        });
-        if !any {
-            continue;
-        }
-        moved.push(t);
-        let mut per: std::collections::BTreeMap<Tid, Vec<BoxKey>> = std::collections::BTreeMap::new();
-        for (x, k) in tx.core.ix.boxes_to.get(&t).into_iter().flatten().filter(|(x, _)| *x != t) {
-            per.entry(*x).or_default().extend(crate::engine::secrets::typed_as::<BoxKey>(k, "box_key"));
-        }
-        work.extend(per.into_iter().map(|(x, ks)| (x, keys(&mut ks.iter()))));
-    }
-    if moved.is_empty() {
-        return Ok(());
-    }
-    tx.core.touch();
-    tx.core.waits.read_from(from);
-    for t in &moved {
-        crate::flows::observe_secrets(tx, t)?;
     }
     Ok(())
 }

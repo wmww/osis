@@ -368,7 +368,7 @@ fn timed_loss(core: &Core, a: &Tid) -> bool {
 pub const LOST_HEARD_WAIT_MS: u64 = osis_base::format::ROLE_KEEP_MS;
 
 /// Whether box recipient `m` is this node, a held link key or a thing it holds and reads now.
-pub(crate) fn ours(core: &Core, m: &Tid) -> bool {
+pub(super) fn ours(core: &Core, m: &Tid) -> bool {
     *m == core.tid() || core.link_keys.contains_key(m) || (core.ix.secrets.contains_key(m) && readable(core, m))
 }
 
