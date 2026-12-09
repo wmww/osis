@@ -8,7 +8,7 @@
 //! history only while every setting in force since its replacement kept it, and never once a
 //! setting in force since its oldest dead write purged on replace; so leaving history is final,
 //! whatever is set later. Replaced settings are kept while the timeline needs them
-//! (`setting_needed`). A fixed-retention aspect has no setting: `ROLE_KEEP` after replaced for a
+//! (`setting_kept_until`). A fixed-retention aspect has no setting: `ROLE_KEEP` after replaced for a
 //! role-class aspect or `addenda.0` (compactor policy), no history for `purge.0`.
 
 use crate::engine::Core;
@@ -51,12 +51,17 @@ pub(crate) fn of(core: &Core, tid: &Tid, ak: &Ak) -> Kept {
 /// `of` computed: each held valid setting's entry for `ak`, runs merged.
 fn timeline(core: &Core, tid: &Tid, ak: &Ak) -> Kept {
     let all = crate::apply::validity::settings(core, tid);
+    steps_of(&all, |s| s.entry(ak), ak.signal())
+}
+
+/// The timeline of the entries `entry` picks from each of `all`, in order (`signal`: purge on
+/// replace reads as no history, as a fire is history from its own `ts`).
+fn steps_of(all: &crate::apply::validity::Settings, entry: impl Fn(&osis_schema::core_types::RetentionSetting) -> Option<&osis_schema::core_types::RetentionEntry>, signal: bool) -> Kept {
     let mut steps: Vec<(Ts, Opt)> = Vec::new();
     let mut purge_end = Ts::ZERO;
     for (i, (p, s)) in all.iter().enumerate() {
-        let o = Opt::of(s.entry(ak));
-        // a fire is history from its own `ts`: purge on replace reads as no history there
-        let o = if ak.signal() && o == Opt::Purge { Opt::None } else { o };
+        let o = Opt::of(entry(s));
+        let o = if signal && o == Opt::Purge { Opt::None } else { o };
         if o == Opt::Purge {
             purge_end = all.get(i + 1).map_or(Ts::MAX, |n| n.0.ts);
         }
@@ -74,27 +79,55 @@ pub(crate) fn permanent(core: &Core, h: &osis_commit::Header, a: &osis_commit::A
     h.ephemeral.is_none() && h.expires.is_none() && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && of(core, &a.tid, &a.ak).forever(h.ts)
 }
 
-/// Whether held valid replaced setting `c` of `tid` is one the timeline needs (spec/history.md §3
-/// Settings kept): one in force at or after the oldest replaced-at of a body of the thing in
-/// history, or one of the two that date the end of the last purge on replace of an AK where a
-/// known part was written before that end. Every other replaced setting goes as any replaced
-/// body. O(the thing's aspects).
-pub(crate) fn setting_needed(core: &Core, tid: &Tid, c: &CommitId) -> bool {
+/// Until when held valid replaced setting `c` of `tid` is kept for the timeline (wall ms; 0: not
+/// a held valid replaced setting; spec/history.md §3 Settings kept): for good while an older
+/// valid setting is held, so settings go oldest first and the timeline never has a gap; else
+/// while a body replaced at the end of its interval would be in history under some AK's timeline
+/// (each AK a held setting names, and the default for every other), and for good while it is the
+/// last purging on replace for an AK and a known part on that AK is stamped below that purge's
+/// end. Whether a held body was replaced in the interval never matters, so a body arriving later,
+/// replaced there, finds the setting it is judged by wherever settings are held alike. O(settings
+/// x named AKs).
+pub(crate) fn setting_kept_until(core: &Core, tid: &Tid, c: &CommitId) -> u64 {
     let all = crate::apply::validity::settings(core, tid);
-    let Some(j) = all.iter().position(|(p, _)| p.commit == *c) else { return false };
-    let (Some(own), Some(next)) = (all.get(j).map(|n| n.0.ts), all.get(j + 1).map(|n| n.0.ts)) else { return false };
-    let aspects: Vec<Ak> = core.aspects_of(tid).map(|((_, a), _)| a.clone()).collect();
-    aspects.iter().filter(|ak| osis_commit::retention::fixed_purge_by(ak.as_str()).is_none()).any(|ak| {
-        if super::leaving::oldest_in_history(core, tid, ak).is_some_and(|r| r < next) {
-            return true;
+    let Some(j) = all.iter().position(|(p, _)| p.commit == *c) else { return 0 };
+    let Some(next) = all.get(j + 1).map(|n| n.0.ts) else { return 0 };
+    if j > 0 {
+        return NEVER;
+    }
+    let named: std::collections::BTreeSet<Ak> = all.iter().flat_map(|(_, s)| s.rules.keys().cloned()).filter(|ak| osis_commit::retention::fixed_purge_by(ak.as_str()).is_none()).collect();
+    // the last purging setting of an AK (the one before the setting starting at its end), with a
+    // part there stamped below that end
+    let purge_pinned = |ak: &Ak, k: &Kept| {
+        let end = k.purge_end;
+        end != Ts::ZERO && end != Ts::MAX && all.iter().position(|x| x.0.ts == end) == Some(j + 1)
+            && core.ix.by_aspect.get(&(*tid, ak.clone())).and_then(|s| s.iter().next().map(|x| x.0)).is_some_and(|w| w < end)
+    };
+    let mut until = 0;
+    for ak in &named {
+        let k = of(core, tid, ak);
+        if purge_pinned(ak, &k) {
+            return NEVER;
         }
-        let end = of(core, tid, ak).purge_end;
-        let dates_end = next == end || own == end;
-        dates_end && end != Ts::MAX && core.ix.by_aspect.get(&(*tid, ak.clone())).and_then(|s| s.iter().next().map(|x| x.0)).is_some_and(|w| w < end)
-    })
+        until = until.max(k.end_kept(next));
+    }
+    // AKs no held setting names: under the default, whatever they are
+    let k = steps_of(&all, |s| s.default.as_ref(), false);
+    let unnamed: Vec<Ak> = core.aspects_of(tid).map(|((_, a), _)| a.clone()).filter(|a| !named.contains(a) && osis_commit::retention::fixed_purge_by(a.as_str()).is_none()).collect();
+    if unnamed.iter().any(|ak| purge_pinned(ak, &k)) {
+        return NEVER;
+    }
+    until.max(k.end_kept(next))
 }
 
 impl Kept {
+    /// When a body replaced just before `end`, and written then, leaves history: the latest any
+    /// body replaced in an interval ending at `end` does (`leaves_at` is monotone in replaced-at).
+    fn end_kept(&self, end: Ts) -> u64 {
+        let Some(r) = end.to_u64().checked_sub(1).and_then(Ts::from_u64) else { return 0 };
+        self.leaves_at(Some(r), r)
+    }
+
     /// The wall ms before which a body replaced at `replaced`, its oldest dead write at `written`,
     /// is in history (0: never in it, as when replaced under no setting, no history or under
     /// purge on replace); `None`: not replaced, so in no history (a live body is in the state).

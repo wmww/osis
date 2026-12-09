@@ -11,5 +11,4 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=696682297340,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=525814030063,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+: Some\(.*\), the model does not
 osis-engine/rotation::tests_property::rotation_holds_large rate:OSIS_ROTATION_START=576175182689,OSIS_ROTATION_SEEDS=1 issues/rotation-holds-departed-rotator-epoch.md made by a rotator that saw it depart
-osis-engine/scale::kept_overwrite_dates_what_it_replaces - issues/scale-store-units-layout.md store units written: \d+ at n, \d+ at 10n: grows with the data
 osis-engine/rotation::tests_members::a_destruction_that_falls_gives_access_through_it_back - issues/class-row-and-walk-differ.md its class by its mint admin .*s row, and walked

@@ -1455,11 +1455,12 @@ fn kept_overwrite(n: usize) -> Work {
 // notes/engine-retention-dating.md Rows; spec/history.md §1, notes/test-scale.md Scale: an overwrite of a kept register dates
 // two bodies from the held writes, the one it replaces and itself (a date is the latest death of
 // the part's winners, so each is read for them), and notes only its own body in the held writes,
-// at n and 10n. n past where the held writes page (about 20 bodies): from one page to two levels
-// the pages written per overwrite go 1-2 to 3-5, the depth (log n), and stay so at 600.
+// at n and 10n. n past where the held writes page (about 20 bodies) and where the store's own pages
+// first split (about 50): below that the store's units written jump by its depth, by layout, not by
+// growth (13 at 40, 21 at 100, 30 at 400, 25 at 1000, 33 at 2000, bytes handed flat).
 #[test]
 fn kept_overwrite_dates_what_it_replaces() {
-    let (a, b) = (kept_overwrite(40), kept_overwrite(400));
+    let (a, b) = (kept_overwrite(60), kept_overwrite(600));
     assert_eq!((a.n("deaths: a body"), b.n("deaths: a body")), (1, 1), "its own body noted");
     assert_eq!((a.n("replaced at"), b.n("replaced at")), (2, 2), "two bodies dated");
     all_flat("an overwrite of a kept register", &a, &b);

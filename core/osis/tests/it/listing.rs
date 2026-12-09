@@ -344,6 +344,9 @@ fn purge_takes_no_setting_expiry() {
     use osis::core::{RetentionEntry, RetentionSetting};
     let db = db(0);
     let t = thing(&db);
+    // written under `thing`'s setting, so with no expiry: a request taking the new setting's
+    // would not reach it; listed as purged by the replaced setting, kept for it
+    let a = say(&db, t, "x");
     let minute = Some(Duration::from_secs(60));
     let rules = RetentionSetting {
         rules: [(msg(), RetentionEntry { history: Some(osis::History::FOREVER), expires: minute, refuse_replace: false })].into(),
@@ -351,8 +354,6 @@ fn purge_takes_no_setting_expiry() {
         ..Default::default()
     };
     db.commit_with(|w| w.at(t, osis::core::RETENTION).set(&rules)).unwrap();
-    // written under the setting: a write before every setting is in no history (spec/history.md §3)
-    let a = say(&db, t, "x");
     let mut w = db.write();
     w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(a)).unwrap();
     let rq = w.commit().unwrap().unwrap().stamp.id;

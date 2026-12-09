@@ -447,10 +447,16 @@ pub(crate) fn drop_stands(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai
 }
 
 /// Whether part `a` of `h`, dropped as covered (`d`), is out of history at wall ms `now` by its
-/// aspect's setting timeline: past when a body replaced when it was leaves (`Dropped::dated`),
+/// aspect's setting timeline, a setting with no older one held: past when a body replaced when it was leaves (`Dropped::dated`),
 /// or, dropped live or undated, past what keeps it while live. Leaving history is final, so only
 /// a setting stamped before it left can move this (spec/history.md §3 In history).
 fn out_of_history(core: &Core, h: &Header, a: &osis_commit::AspectEntry, d: &crate::engine::Dropped, now: u64) -> bool {
+    // settings go oldest first (`history::setting_kept_until`): one dropped before an older one
+    // arrived is needed again, else the older would read as in force over its interval (by its
+    // stamp: a snapshot's own orders it no earlier than its setting)
+    if a.ak.as_str() == osis_commit::retention::RETENTION && crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts) {
+        return false;
+    }
     let k = history::of(core, &a.tid, &a.ak);
     match d.dated {
         Some((r, w)) => k.leaves_at(Some(r), w) <= now,

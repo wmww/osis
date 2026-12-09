@@ -13,8 +13,11 @@ A body with a dead write stamped below the end of the last setting purging on re
 - Before the first held setting none is in force: a body replaced then is never in history.
 
 ## Settings kept
-A replaced setting is kept (`history::setting_needed`, read by `bounds::kept_until`) while it is in force at or after the oldest replaced-at of a body of its thing in history (each aspect's first place past its leaving cursor, `leaving::oldest_in_history`), or while it is the last purging setting of an AK or the one after it and a known commit on that AK is stamped below the end. Otherwise it goes as any replaced body: no settings pile up.
-- Gap: a node that dropped old settings and later receives a body (from a store, or a holder met later) replaced before its oldest held setting judges it under no setting; a holder that keeps it in history keeps those settings and shows them, but this node needs none of them and does not take them (issues/history-settings-dropped-early.md).
+A replaced setting is kept (`history::setting_kept_until`, read by `bounds::kept_until`) for good while an older valid setting is held, so settings go oldest first and the timeline never has a gap (a dropped middle setting would read as its predecessor in force over its interval). The oldest is kept until a body replaced just before the next setting's `ts` would leave history (`Kept::end_kept`, the latest any body replaced in its interval leaves), under each AK a held setting names and the default; and for good while it is the last purging setting of an AK with a known commit there stamped below the end.
+- The bound reads settings and the clock, never which bodies are held: a node holding none replaced in an interval keeps the setting as long as a holder does, so a body arriving later is judged alike. Under keep-for-good entries every setting is kept, as the history it dates is.
+- Gap left: the purge-on-replace clause reads the headers held (issues/history-settings-dropped-early.md).
+- An older setting arriving after a younger one dropped makes the younger's drop stand no more (`retention::drop_stands`): missing, fetched back.
+- An older setting that is never covered keeps every younger one.
 
 ## Fetch back and bodies not held
 - A drop as covered keeps the part's replaced-at and oldest dead write (`Dropped::dated`, judged while held: no earlier than the truth) and stands only while out of history by them (`retention::drop_stands`). A setting change judges every covered drop of each aspect again (`retention::settings_changed` → `uncover`): one back in history is missing, fetched from any source showing it, judged on arrival. A part dropped live or undated stands while past what keeps it while live.
@@ -38,7 +41,7 @@ A replaced setting is kept (`history::setting_needed`, read by `bounds::kept_unt
 
 Security: keep is promised only by nodes holding the setting. Beyond purge an admin can only shorten windows; a setting stamped late keeps only what was still in history then.
 
-Model: held-model `thing_history.rs` checks the judgement and its negative controls over every small world and random larger ones (purged content never shows, leaving history is final, kept while live, concurrent admins). Not modelled: covers and rights, validity flips of settings, settings kept, fetch back.
+Model: held-model `thing_history.rs` checks the judgement and its negative controls over every small world and random larger ones (purged content never shows, leaving history is final, kept while live, concurrent admins). Not modelled: covers and rights, validity flips of settings, settings kept, fetch back; the engine's randomized differential `setting::heard_in_any_order_large` covers arrival orders with covered drops between.
 
 ## Signals (spec/history.md §7)
 A signal's body is in no state, so nothing covers it: it is replaced when written and kept to its keep bound under its AK's entry. Past the bound this engine drops it (at apply, at its place leaving, or by `T_KEPT`), needing no compaction. Convergence with a node that keeps it: reads judge by the bound from the header; no copy past the bound is taken; nothing makes it missing again.

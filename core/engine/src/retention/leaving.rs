@@ -125,13 +125,6 @@ pub(crate) fn out_of_history(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> b
     core.ix.leave_from.get(&(*tid, ak.clone())).and_then(|f| f.1).is_some_and(|last| (*ts, *c) <= last)
 }
 
-/// The replaced-at of the oldest body of `(tid, ak)` in history: its first place past the cursor
-/// (`None`: none, or the aspect leaves nothing in order).
-pub(crate) fn oldest_in_history(core: &Core, tid: &Tid, ak: &Ak) -> Option<Ts> {
-    let (_, out) = core.ix.leave_from.get(&(*tid, ak.clone())).copied()?;
-    first_after(core, tid, ak, out).map(|p| p.0)
-}
-
 /// The first place of `(tid, ak)` past `out`.
 fn first_after(core: &Core, tid: &Tid, ak: &Ak, out: Option<Place>) -> Option<Place> {
     let s = places(core, tid, ak)?;

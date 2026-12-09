@@ -239,6 +239,53 @@ fn leaving_history_is_final() {
     assert!(!listed(&mut lp.peers[2], &v3, d), "shortened: out at once");
 }
 
+// spec/history.md §3 Settings kept: a replaced setting is kept while a body replaced at the end of
+// its interval could be in history, whether or not one is held. Alice holds no body replaced
+// under S0, yet keeps S0 (covered by her own snapshot), so `v1`, replaced under S0 and reaching
+// her later, is listed as at Bob; once nothing replaced then can be in history, S0 goes.
+#[test]
+fn a_setting_is_kept_for_bodies_not_held() {
+    let (mut lp, d) = setup();
+    let s0 = set(&mut lp, 0, d, &setting(&[(A, keep(2 * DAY))]));
+    lp.sync_all().unwrap();
+    let v1 = put(&mut lp, 1, d, "one");
+    let v2 = put(&mut lp, 1, d, "two");
+    set(&mut lp, 0, d, &setting(&[(A, keep(3 * DAY))]));
+    lp.peers[0].engine.snapshot(&d, &ak("retention^.0")).unwrap().unwrap();
+    lp.advance(DAY);
+    let now = lp.peers[0].engine.now();
+    lp.peers[0].engine.set_now(now);
+    assert!(lp.peers[0].engine.covered_drops(&s0).unwrap().is_empty(), "kept: a body replaced under it may still be in history");
+    for c in [v1, v2] {
+        let pk = pack(&mut lp, 1, &c);
+        lp.deliver(0, &pk).unwrap();
+    }
+    assert!(listed(&mut lp.peers[1], &v1, d));
+    assert!(listed(&mut lp.peers[0], &v1, d), "judged under S0, as at Bob");
+    lp.advance(3 * DAY);
+    let now = lp.peers[0].engine.now();
+    lp.peers[0].engine.set_now(now);
+    assert!(!listed(&mut lp.peers[0], &v1, d));
+    assert_eq!(lp.peers[0].engine.covered_drops(&s0).unwrap(), vec![(d, ak("retention^.0"))], "nothing replaced under it is in history any more");
+}
+
+// spec/history.md §3 Settings kept: settings go oldest first, so the timeline has no gap. Carol's
+// S1 keeps nothing, so nothing replaced under it is in history, but Alice's older S0 (keep for
+// good, uncovered) is held: S1 stays kept, else S0 would read as in force over S1's interval.
+#[test]
+fn settings_go_oldest_first() {
+    let (mut lp, d) = setup();
+    set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    lp.sync_all().unwrap();
+    let s1 = set(&mut lp, 2, d, &setting(&[]));
+    set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
+    lp.sync_all().unwrap();
+    lp.advance(DAY);
+    let now = lp.peers[0].engine.now();
+    lp.peers[0].engine.set_now(now);
+    assert!(lp.peers[0].engine.part_keeps(&s1).unwrap().iter().all(|k| *k > now.0), "kept while S0 is held");
+}
+
 /// Alice and Bob hold `v1` replaced on day 1 under two days of history and Bob's snapshot covering
 /// it; Carol writes forever on day 2 and only Bob hears it. On day 4 Alice drops `v1` (out of
 /// history by what she holds), then hears Carol's setting. `v1` and Carol's setting.
@@ -1377,4 +1424,98 @@ fn an_own_root_reset_is_kept_under_others_covers_while_only_an_expiring_write_fo
     let v2 = put(&mut lp, 1, d, "two");
     lp.sync_all().unwrap();
     assert!(!lp.peers[0].engine.own_kept_under(&v2, &r, &d, &ak(A)).unwrap(), "a lasting write implies a later reset");
+}
+
+/// A random history of settings by two admins, Bob's writes on `A` and Alice's snapshots over
+/// either aspect; a fresh node takes it in a random order, dropping what it may as covered along
+/// the way, then is served everything again (a holder answering what it counts missing). Settled (every
+/// covered drop made), it must list on `A` what a node given everything in order lists. Commits listed by the reference.
+fn heard_in_any_order(seed: u64) -> usize {
+    let mut r = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    let mut below = |n: u64| {
+        r ^= r << 13;
+        r ^= r >> 7;
+        r ^= r << 17;
+        r % n
+    };
+    let (mut lp, d) = setup();
+    let base = base(&mut lp);
+    let known: BTreeSet<CommitId> = lp.peers[0].engine.commit_ids().into_iter().collect();
+    let entries = [None, Some(keep(10 * 60_000)), Some(keep(40 * 60_000)), Some(History::FOREVER), Some(History::PurgeOnReplace)];
+    for i in 0..14 {
+        match below(8) {
+            0 | 1 => {
+                let x = match entries[below(entries.len() as u64) as usize] {
+                    Some(h) => setting(&[(A, h)]),
+                    None => setting(&[]),
+                };
+                set_setting(&mut lp, [0, 2][below(2) as usize], d, &x);
+            }
+            2..=5 => {
+                let mut m = Mutation::new();
+                m.set(d, &ak(A), &s(&format!("v{i}"))).unwrap();
+                lp.peers[1].commit(m).unwrap().unwrap();
+            }
+            _ => {
+                lp.sync_all().unwrap();
+                let on = ["retention^.0", A][below(2) as usize];
+                lp.peers[0].engine.snapshot(&d, &ak(on)).unwrap();
+            }
+        }
+        lp.advance(below(15 * 60_000));
+    }
+    lp.sync_all().unwrap();
+    lp.advance(below(30 * 60_000));
+    let at = lp.peers[0].engine.now();
+    let mut new: Vec<(osis_base::Ts, CommitId)> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !known.contains(c)).map(|c| (lp.peers[0].engine.header(&c).unwrap().ts, c)).collect();
+    new.sort();
+    let packs: Vec<(CommitId, Package)> = new.iter().filter_map(|(_, c)| Some((*c, lp.peers[0].engine.package(c).unwrap()?))).collect();
+    let on_a = |p: &mut Peer| -> BTreeSet<CommitId> { packs.iter().map(|x| x.0).filter(|c| listed(p, c, d)).collect() };
+    let in_order: Vec<&Package> = packs.iter().map(|x| &x.1).collect();
+    // every covered body a node may drop, dropped: a live body none of whose writes the setting
+    // keeps goes under a cover and is listed no more, at every node that drops it alike
+    let settle = |p: &mut Peer| {
+        for (c, _) in &packs {
+            for (t, k) in p.engine.covered_drops(c).unwrap() {
+                let _ = p.engine.drop_body(c, &t, &k);
+            }
+        }
+    };
+    let mut reference = fresh(d, &base, &in_order, at);
+    settle(&mut reference);
+    let want = on_a(&mut reference);
+    let mut order: Vec<&Package> = in_order.clone();
+    for i in (1..order.len()).rev() {
+        order.swap(i, below(i as u64 + 1) as usize);
+    }
+    let mut p = fresh(d, &base, &[], at);
+    for x in &order {
+        p.engine.ingest(&x.bytes, x.blobs.clone()).unwrap();
+        if below(3) == 0 {
+            settle(&mut p);
+        }
+    }
+    for x in &in_order {
+        p.engine.ingest(&x.bytes, x.blobs.clone()).unwrap();
+    }
+    settle(&mut p);
+    let got = on_a(&mut p);
+    assert_eq!(got, want, "seed {seed}: listed on {A} unlike a node given everything in order");
+    want.len()
+}
+
+// spec/history.md §3 In history, §4 Fetched back, Determined (notes/convergence-design.md piece
+// 2): settings, covers and bodies reaching a node in any order, covered drops made between, show
+// the history a node given everything in order shows, once holders answer what it counts missing.
+/// Seeds: OSIS_HEARD_START, OSIS_HEARD_SEEDS (default 0..300, a tenth at small size).
+#[test]
+#[ignore = "property"]
+fn heard_in_any_order_large() {
+    let range = osis_base::testenv::Seeds::from_env("OSIS_HEARD_START", "OSIS_HEARD_SEEDS", osis_base::testenv::large(0..300));
+    let listed = range.run("setting::heard_in_any_order_large", heard_replay, heard_in_any_order);
+    osis_base::testenv::reach_floor("seeds listing history", listed.into_iter().map(|n| usize::from(n > 0)), 1, 2);
+}
+
+fn heard_replay(s: u64) -> String {
+    format!("OSIS_HEARD_START={s} OSIS_HEARD_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact setting::heard_in_any_order_large")
 }

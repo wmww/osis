@@ -137,10 +137,11 @@ pub struct Dropped {
     /// (spec/history.md §4 Keep bounds).
     pub peer_delete_from: u64,
     /// A part dropped as covered on a dated aspect, replaced: when it was replaced and the `ts`
-    /// of its oldest dead write, judged while held (no later than the truth: a node holding more
-    /// dates no later). What its drop rested on: it stands while out of history by these
-    /// (`retention::drop_stands`), so a setting heard late that puts it back in history makes it
-    /// missing, fetched back (spec/history.md §4 Fetched back).
+    /// of its oldest dead write, judged while held. What its drop rested on: it stands while out
+    /// of history by these (`retention::drop_stands`), so a setting heard late that puts it back
+    /// in history makes it missing, fetched back (spec/history.md §4 Fetched back). No earlier
+    /// than holders holding more judge it (spec/history.md §1 Replaced at): at worst a body out of
+    /// history at them is fetched back and judged again on arrival. Goes with the header.
     pub dated: Option<(osis_base::Ts, osis_base::Ts)>,
     /// Its `rotation_role` and `overreach` notes when it dropped: judgments the
     /// body made, kept so re-judging the part (and a rebuild) needs no body.

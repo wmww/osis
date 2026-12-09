@@ -28,15 +28,13 @@ fn delta_live_read(tx: &mut Tx<'_>, (c, tid, ak): &(CommitId, Tid, Ak)) -> Resul
 }
 
 /// Before which wall ms delta `a` of `h` (of commit `c`) leaves only by purge request or expiry
-/// (spec/history.md §4 Keep bounds; 0: no bound): the later of when it leaves history
+/// (spec/history.md §4 Keep bounds; 0: no bound): the latest of when it leaves history
 /// (`history::Kept::leaves_at`, replaced at `replaced`, `None`: not replaced; its oldest dead
-/// write's `ts` `written`, `written_of`), for good for a setting its thing's timeline needs
-/// (`history::setting_needed`), and the purge-request floor.
+/// write's `ts` `written`, `written_of`), for a setting no longer current while the timeline keeps it
+/// (`history::setting_kept_until`), and the purge-request floor.
 pub(crate) fn kept_until(core: &Core, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry, replaced: Option<Ts>, written: Ts) -> u64 {
-    if replaced.is_some() && a.ak.as_str() == osis_commit::retention::RETENTION && super::history::setting_needed(core, &a.tid, c) {
-        return super::history::NEVER;
-    }
-    super::history::of(core, &a.tid, &a.ak).leaves_at(replaced, written).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0))
+    let timeline = if a.ak.as_str() == osis_commit::retention::RETENTION { super::history::setting_kept_until(core, &a.tid, c) } else { 0 };
+    super::history::of(core, &a.tid, &a.ak).leaves_at(replaced, written).max(timeline).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0))
 }
 
 /// The `ts` of the oldest dead write part `ai` of `c` is dated by, what purge on replace is
