@@ -57,6 +57,8 @@ instances=(
   "forkgrant forks ForkGrant FG_nocarry.cfg fail:Kept"          # rejected: no history carries such an epoch
   "forkgrant forks ForkGrant FG_reach.cfg pass"                 # Stale read through the histories that give an epoch: no churn either, for the same reason
   "forkgrant forks ForkGrant FG_reseal.cfg fail:NoTake"         # negative control: the other side seals its own keysets for the grant
+  "forkgrant forks ForkGrant FG_path_probe.cfg fail:ZNever"    # probe: a Z grant through its own side's grant of X is sealed
+  "forkgrant forks ForkGrant FG_path_vacuous.cfg fail:ZNoTake" # negative control: a grant with no box taken in for keys: the other side seals Z on a grant across sides
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid

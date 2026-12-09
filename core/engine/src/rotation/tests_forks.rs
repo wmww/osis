@@ -504,6 +504,39 @@ fn a_grant_made_on_one_side_gives_no_keys_on_the_other() {
     assert_eq!(cap, None, "Carol seals t nothing on the strength of Bob's grant");
 }
 
+// spec/keys.md §12 Taken in for keys (each grant its path runs through); notes/forks-principle.md,
+// Roles and keys: a grant across sides gives its role and no keys, however many grants removed.
+// t reads y from before the fight. Bob (b's side) raises t to admin on y. At a's side that role
+// stands with no keys beyond t's read, and a, t's admin there, grants z (a fresh actor of a's)
+// read on y through t. Carol (a's side) seals z nothing: its path runs through Bob's raise, which
+// she takes in for its role alone. Fails with a grant taken in for keys whatever its path: Carol
+// seals z read, and her re-seal hands y's history to a party whose role rests on a grant made on
+// the other side.
+#[test]
+fn a_grant_through_a_grant_across_sides_gives_no_keys() {
+    let (mut lp, t, y, _, ps, _) = sided(true);
+    lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap();
+    // every peer holds all of it: each keeps its side (a its own removal of b)
+    lp.sync_all().unwrap();
+    assert_eq!(removed_at(&lp, CAROL, t, &ps), Some(B), "Carol still on a's side");
+    assert_eq!(lp.peers[CAROL].engine.run(|tx| super::members::seal_role(tx, &y, &t, Role::Admin)).unwrap(), Some(Role::Read), "t sealed at its read alone at Carol");
+    let z = {
+        let e = &mut lp.peers[A].engine;
+        let mut m = Mutation::new();
+        let z = e.new_actor_in(&mut m, ps[A]);
+        e.commit(m).unwrap().unwrap();
+        z
+    };
+    let zg = lp.peers[A].engine.grant(&y, &z, &grant(Role::Read)).unwrap().commits;
+    let c = grant_commit(&lp, A, y, &zg);
+    let h = lp.peers[A].engine.header(&c).unwrap();
+    assert!(matches!(&h.path, osis_commit::Paths::One(p) if p.things.contains(&t)), "a grants through t: {:?}", h.path);
+    send(&mut lp, A, CAROL, &zg);
+    assert!(lp.peers[CAROL].engine.roster(&y).contains_key(&z), "the role stands at Carol");
+    let cap = lp.peers[CAROL].engine.run(|tx| super::members::seal_role(tx, &y, &z, Role::Read)).unwrap();
+    assert_eq!(cap, None, "Carol seals z nothing: its path runs through a grant across sides");
+}
+
 // spec/keys.md §5 Stale (a box at a keyset whose body is held and waits); notes/forks-principle.md,
 // What leaks or stays open (Forced rotations): Bob, t's mint admin and valid on both sides,
 // holds b's removal first and rotates t, his keyset carrying it. Carol holds a's removal first

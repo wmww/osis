@@ -42,7 +42,7 @@ spec/keys.md §9 Reading-only secrets states it, and the code does it (`Core::in
 
 Why it is sound:
 - A box opens only for a party its sealer sealed it to, and the sealer holds the secret. Refusing it protects nothing the sealer could not give another way. The integrity rule governs taking in, and opening is not taking in.
-- **No key crosses sides.** A side's rotations box that side's holders. A party the side removed is boxed by none of them, so opening gives it nothing. Where the other side's grant or re-seal boxes a node (osis-engine `rotation_holds_large` seed 576175182689: a sync holder re-sealed by the other side), that side reads the node as a holder, and what the secret opens is that side's content alone, which waits at the node. "A grant across sides gives its role, no keys" means no keys taken in: nothing there is encrypted under them, and a rotation through them waits.
+- **No key crosses sides.** A side's rotations box that side's holders. A party the side removed is boxed by none of them, so opening gives it nothing. Where the other side's grant or re-seal boxes a node (osis-engine `rotation_holds_large` seed 576175182689: a sync holder re-sealed by the other side), that side reads the node as a holder, and what the secret opens is that side's content alone, which waits at the node. "A grant across sides gives its role, no keys" means no keys taken in: nothing there is encrypted under them, and nobody whose grant's path runs through it is sealed.
 - **A box put later** is judged by Stale, which already reads every held box, waiting or not. Nothing changes.
 - A secret for reading only is never passed on, so no history hands it to a third party.
 

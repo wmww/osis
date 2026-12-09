@@ -32,9 +32,16 @@
 \*   epoch (TRUE, an earlier draft) or the epoch's own (FALSE, the rule).
 \* Ign: nodes that do not hold the fight at first (they hold their own side's
 \*   keyset and take nothing naming the other's until they learn).
+\* ZRule (a grant through X's grant, notes/forks-principle.md, Build plan): a
+\*   member of X on a side grants Z read on Y through a held grant of X
+\*   (valid only on its own side: P on p, Q on z); it carries no box (the member
+\*   holds no keys of Y by X's grant there), and Bob or Carol, holding Y, seals Z
+\*   where Z's grant is taken in for keys. "none" (no such grant), "path" (the
+\*   rule: taken in for keys only where the grant along its path, X's, is),
+\*   "vacuous" (a grant with no box is taken in).
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Late, Seal, Reach, Grants, Ign, MaxR, MaxS, MaxW, QY
+CONSTANTS Late, Seal, Reach, Grants, Ign, MaxR, MaxS, MaxW, QY, ZRule
 
 YN == {"Bob", "Carol"}
 SideOf(n) == IF n = "Bob" THEN "p" ELSE "z"
@@ -46,8 +53,12 @@ SealK(n) == IF n = "Bob" THEN "xo" ELSE "xq"
 \* ye: Y's epochs, by rotation commit. bc: the commits putting boxes later
 \* (grants and re-seals). hy, hc: what each node holds of them. kn: the nodes
 \* holding the fight. wr: writes. nr, ns: rotations and re-seals made.
-VARIABLES ye, bc, hy, hc, kn, wr, nr, ns
-vars == <<ye, bc, hy, hc, kn, wr, nr, ns>>
+\* zg: grants to Z ([s: the granting member's side, path: X's grant]); hz:
+\* what each node holds of them; zb: the nodes that sealed Z ([n, own: X's
+\* grant on its path made on n's side]); one grant to Z per side, one seal per node.
+VARIABLES ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb
+zv == <<zg, hz, zb>>
+vars == <<ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb>>
 Len(f) == Cardinality(DOMAIN f)
 Ext(f, x) == [i \in 1..Len(f) + 1 |-> IF i <= Len(f) THEN f[i] ELSE x]
 
@@ -97,45 +108,66 @@ Rot(n) ==
                     xrec |-> IF HoldsX(n) /\ ~KeyHolder(n) THEN SealK(n) ELSE "none", own |-> OwnGrant(n)])
   /\ hy' = [hy EXCEPT ![n] = @ \cup {Len(ye) + 1}]
   /\ nr' = [nr EXCEPT ![n] = @ + 1]
-  /\ UNCHANGED <<bc, hc, kn, wr, ns>>
+  /\ UNCHANGED <<bc, hc, kn, wr, ns, zg, hz, zb>>
 Put(n, es, g) ==
   /\ bc' = Ext(bc, [by |-> n, es |-> es, k |-> SealK(n), kn |-> n \in kn, grant |-> g])
   /\ hc' = [hc EXCEPT ![n] = @ \cup {Len(bc) + 1}]
 GrantX(n) ==
   /\ n \in Grants /\ ~\E i \in DOMAIN bc : bc[i].grant /\ bc[i].by = n
   /\ Put(n, Cur(n), TRUE)
-  /\ UNCHANGED <<ye, hy, kn, wr, nr, ns>>
+  /\ UNCHANGED <<ye, hy, kn, wr, nr, ns, zg, hz, zb>>
 \* a node holding the fight puts no box it reads as stale
 MayPut(n, e) == ~(n \in kn /\ Late \in {"names", "sealer"} /\ ~Names(e, SealK(n)))
 ReSeal(n) ==
   /\ KeyHolder(n) /\ ns[n] < MaxS
   /\ \E e \in Cur(n) : XBoxes(n, e) = {} /\ MayPut(n, e) /\ Put(n, {e}, FALSE)
   /\ ns' = [ns EXCEPT ![n] = @ + 1]
-  /\ UNCHANGED <<ye, hy, kn, wr, nr>>
+  /\ UNCHANGED <<ye, hy, kn, wr, nr, zg, hz, zb>>
 Write(n) ==
   /\ Cardinality({c \in wr : c.w = n}) < MaxW
   /\ \E e \in Cur(n) : ~Blocked(n, e) /\
        wr' = wr \cup {[id |-> Cardinality(wr) + 1, w |-> n, e |-> e, k |-> n \in kn,
                          reach |-> BoxesAt(n, e) # {},
                          unB |-> (DOMAIN bc) \ hc[n], unE |-> (DOMAIN ye) \ hy[n]]}
-  /\ UNCHANGED <<ye, bc, hy, hc, kn, nr, ns>>
+  /\ UNCHANGED <<ye, bc, hy, hc, kn, nr, ns, zg, hz, zb>>
 \* what names the other side's keyset brings the fight with it
 DeliverY(n) == \E e \in (1..Len(ye)) \ hy[n] :
   /\ ye[e].lists \subseteq hy[n]
   /\ (Other(n, ye[e].xbox) \/ Other(n, ye[e].xrec)) => n \in kn
   /\ hy' = [hy EXCEPT ![n] = @ \cup {e}]
-  /\ UNCHANGED <<ye, bc, hc, kn, wr, nr, ns>>
+  /\ UNCHANGED <<ye, bc, hc, kn, wr, nr, ns, zg, hz, zb>>
 DeliverC(n) == \E i \in (DOMAIN bc) \ hc[n] :
   /\ Other(n, bc[i].k) => n \in kn
   /\ hc' = [hc EXCEPT ![n] = @ \cup {i}]
-  /\ UNCHANGED <<ye, bc, hy, kn, wr, nr, ns>>
-Learn(n) == n \notin kn /\ kn' = kn \cup {n} /\ UNCHANGED <<ye, bc, hy, hc, wr, nr, ns>>
+  /\ UNCHANGED <<ye, bc, hy, kn, wr, nr, ns, zg, hz, zb>>
+Learn(n) == n \notin kn /\ kn' = kn \cup {n} /\ UNCHANGED <<ye, bc, hy, hc, wr, nr, ns, zg, hz, zb>>
+
+\* Z's grant g is valid at n where its granter is a member of X on n's side,
+\* and taken in for keys as ZRule says
+ZValid(n, g) == SideOf(n) = g.s
+ZTaken(n, g) == ZValid(n, g) /\ (ZRule = "vacuous" \/ ~KDrop(n, bc[g.path].k))
+GrantZ(s) ==
+  /\ ZRule # "none"
+  /\ \E i \in DOMAIN bc : /\ bc[i].grant /\ ~(\E g \in zg : g.s = s)
+                          /\ zg' = zg \cup {[s |-> s, path |-> i]}
+  /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, hz, zb>>
+DeliverZ(n) == \E g \in zg \ hz[n] :
+  /\ g.path \in hc[n]
+  /\ hz' = [hz EXCEPT ![n] = @ \cup {g}]
+  /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, zg, zb>>
+SealZ(n) == \E g \in hz[n] :
+  /\ ZTaken(n, g) /\ ~(\E b \in zb : b.n = n)
+  /\ zb' = zb \cup {[n |-> n, own |-> SideOf(bc[g.path].by) = SideOf(n)]}
+  /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, zg, hz>>
 
 Init == /\ ye = [i \in {1} |-> [by |-> "0", lists |-> {}, carry |-> {}, xbox |-> "none", xrec |-> "none", own |-> FALSE]]
         /\ bc = [i \in {} |-> 0]
         /\ hy = [n \in YN |-> {1}] /\ hc = [n \in YN |-> {}] /\ kn = YN \ Ign
         /\ wr = {} /\ nr = [n \in YN |-> 0] /\ ns = [n \in YN |-> 0]
-Next == \E n \in YN : GrantX(n) \/ ReSeal(n) \/ Rot(n) \/ Write(n) \/ DeliverY(n) \/ DeliverC(n) \/ Learn(n)
+        /\ zg = {} /\ hz = [n \in YN |-> {}] /\ zb = {}
+Next == \/ \E n \in YN : GrantX(n) \/ ReSeal(n) \/ Rot(n) \/ Write(n) \/ DeliverY(n) \/ DeliverC(n) \/ Learn(n)
+                       \/ DeliverZ(n) \/ SealZ(n)
+        \/ \E s \in {"p", "z"} : GrantZ(s)
 Spec == Init /\ [][Next]_vars
 
 Opens(x, B, E) == Hist({e \in E : ye[e].xbox \in KeysOf(x)} \cup UNION {bc[i].es : i \in {i \in B : bc[i].k \in KeysOf(x)}})
@@ -157,6 +189,15 @@ Kept == Settled => \A n \in YN : 1 \in Hist(Cur(n))
 \* a side's member of X reads every write that counts on its side
 Readable == Settled => \A n \in YN : (KeyHolder(n) /\ Seal = "keyless") =>
               \A c \in wr : ~EDrop(n, c.e) => c.e \in Opens(Member(SideOf(n)), hc[n], hy[n])
+\* ZNoTake: no box seals Z on the strength of the other side's grant of X,
+\* one step removed (a grant across sides gives its role, no keys)
+ZNoTake == \A b \in zb : b.own
+\* ZLive: settled, a Z grant through its own side's grant of X is taken in for
+\* keys there: the rule stalls no honest holder
+ZLive == (Settled /\ \A n \in YN : hz[n] = {g \in zg : g.path \in hc[n]}) =>
+           \A n \in YN : \A g \in hz[n] : (ZValid(n, g) /\ SideOf(bc[g.path].by) = SideOf(n)) => ZTaken(n, g)
+\* probe: a Z grant through its own side's grant gets sealed somewhere
+ZNever == zb = {}
 \* probe: some run settles with both sides' writes made
 Unsettled == ~(Settled /\ Cardinality(wr) = 2 * MaxW)
 ====

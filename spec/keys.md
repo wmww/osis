@@ -266,9 +266,10 @@ Every current holder of a role is boxed at each of its current epochs, at the ne
   - A re-seal by a node that may not rotate the role writes reader boxes and no history box.
 - A grant or re-seal boxes the holder at the current epochs held, whether or not an epoch is blocked at the node, after the rotations the node may make.
 - Sealing to M's keyset is encrypting under M's epoch. A node about to rotate, grant or re-seal A therefore first makes the rotations of A's holders it is required to make (§13), so that A's boxes name their new keysets.
-- **Taken in for keys**: a grant write is taken in for keys at a node when both hold:
+- **Taken in for keys**: a grant write is taken in for keys at a node when all hold:
   - each box to its holder that its commit's valid `secrets.0` part on A puts names keysets taken in (§5);
-  - each left-out record of its holder that its commit's valid `keys.0` part on A puts is taken in.
+  - each left-out record of its holder that its commit's valid `keys.0` part on A puts is taken in;
+  - each grant its commit's stated path to A runs through is: for each hop, the newest applied write of that holder's present tenure on the hop's thing is taken in for keys there (a grant gives keys only where the grants it rests on do). A cycle of hops gives no keys.
   - A part the node does not hold names nothing.
 - A rotation, grant or re-seal of A boxes H at most at the role given by the newest write of H's present tenure on A that is taken in, and not at all while none is. A tenure since A's creation counts whole.
   - Meanwhile H keeps its role, its key access and its boxes, and its departures are judged as ever.

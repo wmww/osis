@@ -511,24 +511,29 @@ pub(crate) fn seal_role(tx: &mut Tx<'_>, a: &Tid, m: &Tid, role: Role) -> Result
     })
 }
 
+/// A write of a holder's tenure: its point, commit, the role it gives for keys and its path's
+/// members (`hops_of`).
+type TenureWrite = (osis_perm::Point, CommitId, Option<Role>, Vec<Tid>);
+
 /// The holders of `a` this node seals below their role for keys (`seal_role`), each with what
 /// the newest write of its tenure taken in gives. A memo (`Core::seal_caps`).
 fn seal_caps(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeMap<Tid, Option<Role>>> {
     let mut out = BTreeMap::new();
     let Some(on) = tx.core.timelines().on(a) else { return Ok(out) };
     let since: BTreeMap<Tid, osis_perm::Point> = on.tenure_since().into_iter().filter_map(|(h, p)| Some((h, p?))).collect();
-    let mut writes: BTreeMap<Tid, Vec<(osis_perm::Point, CommitId, Option<Role>)>> = BTreeMap::new();
+    let mut writes: BTreeMap<Tid, Vec<TenureWrite>> = BTreeMap::new();
     for (w, mc, op) in on.held() {
         let Some(h) = op.holder.thing() else { continue };
         if since.get(&h).is_some_and(|p| mc.point() >= *p) && on.is_applied(&w) {
-            writes.entry(h).or_default().push((mc.point(), mc.id, super::departures::key_role(op.grant.as_ref())));
+            let hops = hops_of(mc, a);
+            writes.entry(h).or_default().push((mc.point(), mc.id, super::departures::key_role(op.grant.as_ref()), hops));
         }
     }
     for (h, mut ws) in writes {
         ws.sort();
         let (mut taken, mut capped) = (None, false);
-        for (_, c, role) in ws {
-            if write_taken(tx, &c, a, &h)? {
+        for (_, c, role, hops) in ws {
+            if write_taken(tx, &c, a, &h)? && path_taken(tx, &hops, &BTreeSet::new())? {
                 (taken, capped) = (role, false);
             } else {
                 capped = true;
@@ -539,6 +544,42 @@ fn seal_caps(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeMap<Tid, Option<Role>>> {
         }
     }
     Ok(out)
+}
+
+/// The members of `mc`'s stated path to `a`, its author first and `a` last: each consecutive
+/// pair a hop, a grant of the first on the second (spec/permissions.md §1.4 Path).
+fn hops_of(mc: &osis_perm::RoleCommit, a: &Tid) -> Vec<Tid> {
+    std::iter::once(mc.author).chain(mc.path_to(a).iter().copied()).chain(std::iter::once(*a)).collect()
+}
+
+/// Whether each grant along `hops` is taken in for keys here (spec/keys.md §12 Taken in for keys:
+/// a grant gives keys only where the grants it rests on do): per hop (h, t), the newest applied
+/// write of h's present tenure on t is taken in for keys on t, along its own path in turn. A hop
+/// with no such write (a record grant, a tenure since t's creation) rests on nothing. A cycle of
+/// hops (`seen`, the hops above this one) gives no keys. Invariant (security, notes/forks-principle.md, Roles and keys): no
+/// key reaches a holder through a grant the node takes in for its role alone, however many grants
+/// removed: a grant made on the other side gives its holder the role and no keys, so nothing
+/// written through that role gives keys either. Who writes the inputs: each hop's grant, by its
+/// granter; a hop's writer can make that hop give no keys, never one give keys it does not.
+fn path_taken(tx: &mut Tx<'_>, hops: &[Tid], seen: &BTreeSet<(Tid, Tid)>) -> Result<bool> {
+    for (h, t) in hops.iter().zip(hops.iter().skip(1)).map(|(h, t)| (*h, *t)) {
+        if seen.contains(&(h, t)) {
+            return Ok(false);
+        }
+        let newest = {
+            let Some(on) = tx.core.timelines().on(&t) else { continue };
+            let since = on.tenure_since().into_iter().find(|(x, _)| *x == h).and_then(|(_, p)| p);
+            let Some(since) = since else { continue };
+            on.held().filter(|(w, mc, op)| op.holder.thing() == Some(h) && mc.point() >= since && on.is_applied(w)).max_by_key(|(_, mc, _)| mc.point()).map(|(_, mc, _)| (mc.id, hops_of(mc, &t)))
+        };
+        let Some((c, inner)) = newest else { continue };
+        let mut deeper = seen.clone();
+        deeper.insert((h, t));
+        if !write_taken(tx, &c, &t, &h)? || !path_taken(tx, &inner, &deeper)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Whether commit `c`'s grant write on holder `m` of `a` is taken in for keys here
