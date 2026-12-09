@@ -10,3 +10,6 @@ What only the whole check catches: an index row derived wrongly from records oth
 To catch these per transaction, each derived table needs a derivation from one record (or one aspect) compared both ways for what the transaction changed: `edits::rebuild` per aspect for `originals`, the box and keyset rows per role commit, and so on. Rows judged from several records (the arrival-order class) stay the whole check's.
 
 Where the whole check's cost goes (cpuprof, engine `it` `validity::`): `apply::load` 70% (both loads), `rows_exact` 20%, the open's sweep `reopen_all` 18% (run twice: after the fast open and inside the rebuild's load), `rebuild_keysets` 16%, `update_timelines` 15%. Rejected: reusing the live engine's decoded states (needs a bytes compare per state) or its opened boxes (memoized crypto: issues/test-time.md).
+
+## Direction
+Not a Tess call: once derived indexes are memos over the records (notes/verdicts-design.md), each derived row is checkable against its own inputs per transaction; build it with that work, not apart.

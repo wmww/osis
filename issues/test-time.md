@@ -43,7 +43,6 @@ Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or
 
 ## Levers that need Tess
 - **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured. For test binaries only, every build, or not at all?
-- **The whole index check per transaction** (issues/index-check-not-per-transaction.md): what a copy changing little can only find in an engine that did as much as it holds, a per-record derivation would find in the transaction that made it. Worth building?
 
 ## Properties and builds
 - **Where the engine properties go** (cpuprof at gate size, one thread): `held_set_decides_plain` per seed about 90 CPU-s, ingest 46% (of it `Engine::reexamine` 26%: `retry_pending`, `date_due` a quarter of that), the drop's `checked_index` 14%, held-model comparison 11% (`held::convert` reading bodies and bytes back from the engine 6%), the oracle node 4%; `rotations_first_or_last_read_alike_plain` ingest 59% (two deliveries per held set, after a shared setup node), `played_of` 22%, `checked_index` 19%; `fork_stories_keep_sides_apart_large` ingest 39%, `date_due` about 19%, `checked_index` 20%; `covered_drops_move_nothing_large` sync 43%, `checked_index` 18%. What is left is engine per-ingest work on the pend paths (notes/verdicts-design.md is rebuilding them), `date_due` (lever 5) and the end checks (Levers that need Tess); none of the harnesses redoes work a shared fixture would save.
