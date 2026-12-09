@@ -1,11 +1,10 @@
 //! The store's memory part beside its rows (spec/sync-store.md §5, spec/sync-streams.md §3): the
-//! memory part of the node log (ordered by a counter of its own, no position), the charges
-//! ephemeral entries make, and the store's feeds. Ephemeral
+//! memory part of the node log (ordered by a counter of its own, no position), and the store's
+//! feeds. Ephemeral
 //! entries themselves, their tombstones, bytes and index rows, and the rows a connection keeps
 //! while it lasts, are the memory store's rows (`Inner::ram`). All of it is lost at a restart. Its reads and
 //! writes stamp `stamps`, so a memo may read it.
 
-use super::rows::Source;
 use crate::types::Unit;
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::Stamps;
@@ -27,8 +26,6 @@ pub(crate) struct Memory {
     pub next: u64,
     /// Removal events by when they were made, for the sweep.
     aging: BTreeSet<(Time, Unit, BlobId)>,
-    /// Bytes charged to each source by ephemeral entries.
-    pub charges: BTreeMap<Source, u64>,
     pub stamps: Stamps,
     /// Every entry added, removed, or whose wrap, stamp or deposited flag changed, durable or in
     /// memory: a `Feed<(Unit, BlobId)>` over it is a reader's cursor of entries to judge

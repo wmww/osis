@@ -207,7 +207,7 @@ impl T {
         // an own deposit, or (on given connections) an entry stamped under another step
         let on = matches!(target, Target::On(_));
         let e = Entry { blob: b, wrap: [5; 57], stamp: on.then_some(osis_crypto::Signature([7; 64])), deposited: !on, own: true, role: false, class: Class::Durable, expires: Some(Time(expires)) };
-        assert_eq!(self.store.log(&s, e, Some(bytes), None).unwrap(), Code::OK);
+        assert_eq!(self.store.log(&s, e, Some(bytes), false).unwrap(), Code::OK);
         self.offers.add(s, b, target);
         self.settle();
         b
@@ -451,7 +451,7 @@ fn a_writer_promotes_a_deposit() {
         .map(|i| {
             let (b, bytes) = blob(i, 8, Some(u64::MAX / 2));
             let e = Entry { blob: b, wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: Some(Time(u64::MAX / 2)) };
-            w.store(0).clone().log(&s, e, Some(bytes), None).unwrap();
+            w.store(0).clone().log(&s, e, Some(bytes), false).unwrap();
             b
         })
         .collect();
@@ -483,7 +483,7 @@ fn a_writer_promotes_a_deposit() {
     assert!(!gone.is_empty());
     assert_eq!(promotion(&mut w), Promotion::Wait, "the evidence is not under S");
     for (e, bytes) in gone {
-        st.log(&s, e, bytes, None).unwrap();
+        st.log(&s, e, bytes, false).unwrap();
     }
     assert_eq!(promotion(&mut w), Promotion::Yes, "the evidence under S again"
 );
@@ -792,107 +792,20 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online() {
     assert_eq!(w.store(2).head(&s).unwrap().map(|h| h.id()), after, "node 2 moved by node 1");
 }
 
-// spec/sync-store.md §5 (Peer budget: a commit known only for parts dropped as invalid gives
-// nothing held), §6 (Role entries), spec/history.md §10 (Invalid deltas): node 0 makes T,
-// gives nodes 1 and 3 sync (each keeps T unread and holds S, T's thing unit, which carries its
-// role entries: spec/sync-judgement.md §2 Copies) and node 2's account admin. Split {0, 1} from
-// {2, 3}: node 0 removes node 2, and node 2, unaware, writes role commits on T that node 3 takes
-// as valid. With nodes 0 and 2 off, node 3 meets node 1, which holds the removal: node 1 judges
-// them invalid (node 2's stamps are under a write key the removal superseded), so they fill node
-// 3's peer budget there alone, and what node 1 does not keep it does not hold. Node 3, taking the
-// removal, charges them to node 2 once node 2's stamps vouch under its head no more. Fails where
-// a store takes a role entry on its own signature whatever its validity, or keeps one that stopped
-// giving anything held on a stamp the head moved past.
+// spec/validity.md §4 What gives, spec/sync-judgement.md §3 may-hold, §4 Own store: node 1 reads
+// node 0's T; node 2 is T's admin. Split from both, node 0 removes node 2; node 2, unaware, floods
+// T with role commits, which node 1 takes as valid. Node 1 then takes the removal: no side there
+// applies them (no dispute), so they give it nothing; it holds each whole, the entries it pulled
+// stay as they came, and it keeps no own entry of them. Fails where a reader forgets a role
+// commit giving nothing.
 #[test]
-#[ignore = "by hand: passes; 19 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
-fn invalid_role_entries_fill_only_their_bringers_budget_at_a_store() {
-    use crate::harness::history::world_of;
-    use crate::harness::script::{Grant, New, Run, Syncs, Write, Writes};
-    use osis_base::{Role, Value, Weak};
-    use osis_crdt::{Op, PathOp, PathSeg};
-    use osis_schema::Codec;
-    use osis_schema::core_types as ct;
-    const BUDGET: u64 = 4_000;
-    let mut w = world_of(0, 4, 4);
-    w.cap = crate::harness::WIDE_CAP;
-    let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Syncs), Grant(0, 0, 3, Syncs), Grant(0, 0, 2, Writes), Run], String::new());
-    let t = w.history.things[0].0;
-    let s = Unit::thing(t);
-    let c = w.node(2).account.unwrap();
-    w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
-    // the stores' peer budget, by each one's entry in its account's `caps^.0`
-    for i in [1, 3] {
-        let (a, n) = (w.node(i).account.unwrap(), w.engine(i).tid());
-        w.write(i, |e| {
-            let caps = ct::Caps { policy: [("peer_bytes".to_string(), BUDGET)].into(), things: Default::default() };
-            let mut m = osis_engine::Mutation::new();
-            m.op(a, &ct::CAPS, PathOp { path: vec![PathSeg::Key(Weak(n).to_value())], op: Op::Set(caps.to_value()) }).unwrap();
-            e.commit(m).unwrap();
-        });
-    }
-    w.run();
-    for i in [1, 3] {
-        assert_eq!(w.engine(i).sync_holder(&Unit::kept(t)).unwrap(), Some(Holding::Unread), "node {i} keeps T unread");
-    }
-    for (a, b) in [(0, 2), (0, 3), (1, 2), (1, 3)] {
-        w.partition(a, b);
-    }
-    w.flush();
-    w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: c, new: None, retain: None })).unwrap();
-    w.run();
-    assert!(!w.engine(1).roster(&t).contains_key(&c), "node 1 holds the removal");
-    w.advance(1000);
-    let size = |w: &crate::harness::World, i: usize, of: &[BlobId]| -> u64 { of.iter().filter(|b| w.store(i).entry(&s, b).unwrap().is_some()).map(|b| w.store(i).blob_len(b).unwrap().unwrap_or(0)).sum() };
-    let held: BTreeSet<BlobId> = w.store(3).entries(&s).unwrap().into_iter().map(|e| e.blob).collect();
-    let admin = crate::harness::grant(Role::Admin);
-    let mut written = Vec::new();
-    for i in 0..4 {
-        written.push(w.write(2, |e| {
-            let mut m = osis_engine::Mutation::new();
-            m.op(t, &ct::ROLES, PathOp { path: vec![PathSeg::Key(Value::Weak(Tid::from_bytes([i; 15])))], op: Op::Put(admin.to_value()) }).unwrap();
-            e.commit(m).unwrap().expect("a role commit")
-        }));
-    }
-    w.run();
-    let theirs: Vec<BlobId> = w.store(3).entries(&s).unwrap().into_iter().map(|e| e.blob).filter(|b| !held.contains(b)).collect();
-    assert!(size(&w, 3, &theirs) > 2 * BUDGET, "node 3 holds node 2's role commits");
-    assert!(written.iter().all(|c| w.engine(3).gives(c)), "node 3 holds them valid");
-    w.power_off(0);
-    w.power_off(2);
-    w.rejoin(1, 3);
-    w.run();
-    assert!(!w.engine(3).roster(&t).contains_key(&c), "node 3 holds the removal");
-    let at1 = size(&w, 1, &theirs);
-    assert!(at1 <= BUDGET, "node 1 keeps node 2's invalid role commits within node 3's budget: {at1} bytes");
-    let unkept: Vec<BlobId> = theirs.iter().copied().filter(|b| w.store(1).entry(&s, b).unwrap().is_none()).collect();
-    let held = unkept.iter().filter(|b| w.engine(1).blob_commit(b).is_some_and(|c| w.engine(1).holds_commit(&c))).count();
-    assert_eq!(held, 0, "node 1 holds no commit of an entry it does not keep");
-    // node 3 took them valid on node 2's stamps, which vouch under no head past the removal
-    let at3 = size(&w, 3, &theirs);
-    assert!(at3 <= BUDGET, "node 3 keeps node 2's role commits, invalid now, within node 2's budget: {at3} bytes");
-    // its own entries of them (a deposit under S, a certificate copy under its account's unit)
-    // went with their giving: what it holds of them is what a peer entry under S keeps
-    let kept = written.iter().filter(|c| w.engine(2).commit_blobs(c).unwrap().iter().any(|b| w.store(3).entry(&s, b).unwrap().is_some_and(|e| !e.own))).count();
-    let held = written.iter().filter(|c| w.engine(3).holds_commit(c)).count();
-    assert_eq!(held, kept, "node 3 holds no commit of node 2's that only its own entries kept");
-}
-
-// spec/validity.md §5.2 Sides (a node keeps only what it judges valid on its own side),
-// spec/sync-store.md §5 Peer budget: node 1 reads node 0's T; node 2 is T's admin. Split from both,
-// node 0 removes node 2; node 2, unaware, floods T with role commits, which node 1 takes as valid.
-// Node 1 then takes the removal: no side there applies them (no dispute), so they give it nothing
-// and fill node 2's budget there alone, and node 1 holds no body of an entry it does not keep.
-// Fails where a reader keeps every role commit it opened whatever its validity, or keeps its own
-// entries of one that stopped giving anything.
-#[test]
-fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_reader() {
+fn a_flood_of_role_commits_no_side_applies_is_held_whole_and_unlogged_at_a_reader() {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Reads, Run, Write, Writes};
-    use osis_base::{Role, Value, Weak};
+    use osis_base::{Role, Value};
     use osis_crdt::{Op, PathOp, PathSeg};
     use osis_schema::Codec;
     use osis_schema::core_types as ct;
-    const BUDGET: u64 = 4_000;
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Run, Write(0, 0), Grant(0, 0, 1, Reads), Grant(0, 0, 2, Writes), Run], String::new());
@@ -900,13 +813,6 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
     let s = Unit::thing(t);
     let c = w.node(2).account.unwrap();
     w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
-    let (a, n) = (w.node(1).account.unwrap(), w.engine(1).tid());
-    w.write(1, |e| {
-        let caps = ct::Caps { policy: [("peer_bytes".to_string(), BUDGET)].into(), things: Default::default() };
-        let mut m = osis_engine::Mutation::new();
-        m.op(a, &ct::CAPS, PathOp { path: vec![PathSeg::Key(Weak(n).to_value())], op: Op::Set(caps.to_value()) }).unwrap();
-        e.commit(m).unwrap();
-    });
     w.run();
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Read), "node 1 reads T");
     for (x, y) in [(0, 1), (0, 2)] {
@@ -928,18 +834,18 @@ fn a_flood_of_role_commits_no_side_applies_fills_only_its_bringers_budget_at_a_r
     w.run();
     let blobs: Vec<Vec<BlobId>> = flood.iter().map(|c| w.engine(2).commit_blobs(c).unwrap().to_vec()).collect();
     let kept = |w: &crate::harness::World| blobs.iter().filter(|bs| bs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some())).count();
+    let own = |w: &crate::harness::World| blobs.iter().filter(|bs| bs.iter().any(|b| w.store(1).entry(&s, b).unwrap().is_some_and(|e| e.own))).count();
     assert!(flood.iter().all(|c| w.engine(1).gives(c)) && kept(&w) == flood.len(), "node 1 holds them valid");
     w.power_off(2);
     w.rejoin(0, 1);
     w.run();
     assert!(!w.engine(1).roster(&t).contains_key(&c), "node 1 holds the removal");
-    // a body held: a part of it (a commit let go keeps its header while an entry is known)
     let e = w.engine(1);
-    let held = flood.iter().filter(|c| e.core.ix.commits.get(c).is_some_and(|m| (0..m.parts()).any(|ai| m.holds(ai)))).count();
-    let kept = kept(&w);
+    let held = flood.iter().filter(|c| e.core.ix.commits.get(c).is_some_and(|m| (0..m.parts()).all(|ai| m.holds(ai)))).count();
     assert!(flood.iter().all(|c| !w.engine(1).gives(c)), "they give node 1 nothing");
-    assert!(kept < flood.len(), "node 1 keeps them within node 2's budget: {kept} of {}", flood.len());
-    assert_eq!(held, kept, "node 1 holds no body of an entry it does not keep");
+    assert_eq!(held, flood.len(), "node 1 holds each whole");
+    assert_eq!(kept(&w), flood.len(), "the entries it pulled stay as they came");
+    assert_eq!(own(&w), 0, "no own entry of them left");
 }
 
 // spec/sync-judgement.md §4 Giving a body (a reader's entries go as deposits wherever a stamp it

@@ -118,8 +118,7 @@ impl Live<'_, '_> {
         for (p, bytes) in pages {
             if let Some(e) = self.cx.store.entry(s, &p)? {
                 if !e.own {
-                    self.cx.store.log(s, Entry { own: true, ..e }, None, None)?;
-                    self.cx.store.uncharge(s, &p)?;
+                    self.cx.store.log(s, Entry { own: true, ..e }, None, false)?;
                 }
                 continue;
             }
@@ -130,7 +129,7 @@ impl Live<'_, '_> {
             let Some(bytes) = bytes else { continue };
             let wrap = osis_crypto::filler_wrap(&mut *self.cx.rng);
             let e = own_entry(self.cx, s, p, wrap, class, role)?;
-            self.cx.store.log(s, e, Some(bytes), None)?;
+            self.cx.store.log(s, e, Some(bytes), false)?;
         }
         Ok(())
     }
@@ -435,11 +434,7 @@ impl Ground for Live<'_, '_> {
         all.push((*b, e));
         for (x, e) in all {
             let stamp = osis_blob::sign_stamp(&w, &s.name(), &x, &e.wrap, role);
-            let own = e.own;
-            self.cx.store.log(s, Entry { stamp: Some(stamp), deposited: false, own: true, role, ..e }, None, None)?;
-            if !own {
-                self.cx.store.uncharge(s, &x)?;
-            }
+            self.cx.store.log(s, Entry { stamp: Some(stamp), deposited: false, own: true, role, ..e }, None, false)?;
         }
         Ok(())
     }
@@ -571,7 +566,7 @@ impl Ground for Live<'_, '_> {
                     let pages: Vec<_> = self.cx.store.pages_of(from, b)?.into_iter().map(|p| (p, None)).collect();
                     self.log_pages(s, pages, e.class, role)?;
                     let e = own_entry(self.cx, s, *b, wrap, e.class, role)?;
-                    let code = self.cx.store.log(s, e, None, None)?;
+                    let code = self.cx.store.log(s, e, None, false)?;
                     return Ok((code == osis_proto::Code::OK).then_some(*b));
                 }
             }
@@ -581,7 +576,7 @@ impl Ground for Live<'_, '_> {
         let pages: Vec<_> = sealed.pages.into_iter().map(|p| (osis_blob::blob_id(&p), Some(p))).collect();
         self.log_pages(s, pages, class, role)?;
         let e = own_entry(self.cx, s, sealed.id, wrap, class, role)?;
-        let code = self.cx.store.log(s, e, Some(sealed.blob), None)?;
+        let code = self.cx.store.log(s, e, Some(sealed.blob), false)?;
         Ok((code == osis_proto::Code::OK).then_some(sealed.id))
     }
     fn drop_own(&mut self, s: &Unit, b: &BlobId, c: &BodyId) -> Result<()> {
@@ -733,7 +728,7 @@ impl Ground for Live<'_, '_> {
         let sealed = self.cx.engine.seal_records(s, tids, self.cx.rng)?;
         let Some((blob, bytes, wrap)) = sealed else { return Ok(()) };
         let e = own_entry(self.cx, s, blob, wrap, Class::Durable, true)?;
-        self.cx.store.log(s, e, Some(bytes), None)?;
+        self.cx.store.log(s, e, Some(bytes), false)?;
         Ok(())
     }
     fn piece_roots(&mut self, c: &CommitId, parts: &osis_engine::sync::PartSet) -> Result<Arc<Vec<PieceLink>>> {
@@ -766,8 +761,7 @@ impl Ground for Live<'_, '_> {
                     self.restamp(s, b)?;
                 }
             } else if !e.own {
-                self.cx.store.log(s, Entry { own: true, ..e }, None, None)?;
-                self.cx.store.uncharge(s, b)?;
+                self.cx.store.log(s, Entry { own: true, ..e }, None, false)?;
             }
             return Ok(());
         }
@@ -776,7 +770,7 @@ impl Ground for Live<'_, '_> {
         // class and expiry come from the bytes' prefix
         let role = self.cx.engine.role_entry(s, b);
         let e = own_entry(self.cx, s, *b, wrap, Class::Durable, role)?;
-        self.cx.store.log(s, e, Some(bytes), None)?;
+        self.cx.store.log(s, e, Some(bytes), false)?;
         Ok(())
     }
     fn take(&mut self, s: &Unit, b: &BlobId) -> Result<()> {

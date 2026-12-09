@@ -130,7 +130,7 @@ fn expires_by_the_wall_clock(jump: i64) {
     let at = w.node_now(0).0 + 60_000;
     let mut st = w.node(0).store.clone();
     let (b, bytes) = blob(80, Class::Durable, at);
-    assert_eq!(st.log(&SID, own(b, Class::Durable, at), Some(bytes), None).unwrap(), osis_proto::Code::OK);
+    assert_eq!(st.log(&SID, own(b, Class::Durable, at), Some(bytes), false).unwrap(), osis_proto::Code::OK);
     w.write(0, |_| ());
     w.skew(0, jump);
     if jump < 0 {
@@ -246,9 +246,9 @@ fn a_store_failure_restarts_in_place_once_per_stretch() {
     let (e, ex) = blob(90, Class::Ephemeral, t + 36_000_000);
     let late = t + 7_200_000;
     let (d2, d2x) = blob(81, Class::Durable, late);
-    assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx), None).unwrap(), osis_proto::Code::OK);
-    assert_eq!(st.log(&SID, own(d2, Class::Durable, late), Some(d2x), None).unwrap(), osis_proto::Code::OK);
-    assert_eq!(st.log(&SID, own(e, Class::Ephemeral, t + 36_000_000), Some(ex), None).unwrap(), osis_proto::Code::OK);
+    assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx), false).unwrap(), osis_proto::Code::OK);
+    assert_eq!(st.log(&SID, own(d2, Class::Durable, late), Some(d2x), false).unwrap(), osis_proto::Code::OK);
+    assert_eq!(st.log(&SID, own(e, Class::Ephemeral, t + 36_000_000), Some(ex), false).unwrap(), osis_proto::Code::OK);
     // the test wrote the store beside the node: a step takes up its wake
     w.write(0, |_| ());
     let faults = w.store_faults(0);
@@ -308,7 +308,7 @@ fn a_failed_step_sends_nothing_it_queued() {
     let t = w.now().0;
     let mut st = w.node(1).store.clone();
     let (d, dx) = blob(80, Class::Durable, t + 60_000);
-    assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx), None).unwrap(), osis_proto::Code::OK);
+    assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx), false).unwrap(), osis_proto::Code::OK);
     // node 1's clock past the expiry: its next step writes it, and that write fails
     w.skew(1, 61_000);
     w.store_faults(1).at(0, Fault::Fail);

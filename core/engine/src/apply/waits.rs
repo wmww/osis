@@ -154,9 +154,6 @@ pub(crate) fn set_pending(core: &mut Core, id: &CommitId, r: Option<(Reason, Opt
             if core.ix.pending.remove(id).is_some() {
                 // its carriers go with it unless it pends again in this transaction (`carriers::settle`)
                 core.carriers_due.insert(*id);
-                if core.ix.commits.contains_key(id) {
-                    core.waits.unpended.wrote_added(id, true, true);
-                }
             }
         }
     }
@@ -194,8 +191,8 @@ pub(crate) fn next_at(core: &Core) -> Option<u64> {
 }
 
 /// Records known here only from record blobs no awaiting commit named yet (spec/commits.md §4
-/// Pending storage): each kept only while a store entry of a blob carrying it is (its carrier,
-/// charged to the peer that brought it), learned for good once something here awaits it
+/// Pending storage): each kept only while a store entry of a blob carrying it is (its carrier),
+/// learned for good once something here awaits it
 /// (`Engine::promote_loose`). In memory: a start opens the carriers again (store `Follow`).
 #[derive(Clone, Default)]
 pub(crate) struct Loose {
@@ -234,19 +231,16 @@ impl Loose {
         std::mem::take(&mut self.due)
     }
 
-    /// `t` is learned (or known): loose no more. The blobs it left carrying nothing.
-    pub fn learned(&mut self, t: &Tid) -> Vec<BlobId> {
-        let mut out = Vec::new();
+    /// `t` is learned (or known): loose no more.
+    pub fn learned(&mut self, t: &Tid) {
         for b in self.recs.remove(t).map(|x| x.1).unwrap_or_default() {
             if let Some(s) = self.by_blob.get_mut(&b) {
                 s.remove(t);
                 if s.is_empty() {
                     self.by_blob.remove(&b);
-                    out.push(b);
                 }
             }
         }
-        out
     }
 
     /// Whether `b` carries a loose record.
@@ -407,11 +401,6 @@ pub(crate) struct Waits {
     unnamed: Vec<(Tid, osis_crypto::Epoch)>,
     /// Records from record blobs nothing awaits yet (`Loose`).
     pub loose: Loose,
-    /// Stamps a carrier of loose records whose every record was learned (`Engine::loose_feed`).
-    pub carried: osis_base::memo::Stamps,
-    /// Stamps a held commit whose waiting parts all joined or went: it pends no more
-    /// (`Engine::unpended_feed`). Not put back by a rollback: a reader judges each again.
-    pub unpended: osis_base::memo::Stamps,
     /// The next `reexamine` wakes `Wake::Open` (an open loaded the pending commits).
     pub open_due: bool,
     /// Things whose gone lists or purge requests moved since the last `wake`: `Wake::Thing`.
@@ -698,11 +687,9 @@ impl Waits {
 pub(crate) fn wake(core: &mut Core) -> BTreeSet<CommitId> {
     let records = core.ix.held.take_records();
     let moved = core.ix.held.take_moved();
-    // learned, by whatever path: loose no more; a carrier left carrying nothing gives something held
+    // learned, by whatever path: loose no more
     for t in &records {
-        for b in core.waits.loose.learned(t) {
-            core.waits.carried.wrote_added(&b, true, true);
-        }
+        core.waits.loose.learned(t);
     }
     let reread = refused_with_room(core, &records);
     let mut out = BTreeSet::new();

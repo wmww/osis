@@ -309,7 +309,8 @@ fn classify(mine: &Mine, f: &Facts, s: &Unit, c: &BodyId, meta: &BodyMeta, later
     if f.body.invalid {
         return (Verdict::May, "judged invalid here");
     }
-    // a role commit giving nothing here: kept as it came, charged to its bringer (spec/sync-store.md §5)
+    // a role commit giving nothing here (spec/validity.md §4 What gives): peers' entries kept as
+    // they came, its own leaving the own store (spec/sync-judgement.md §4 Own store)
     if f.body.idle {
         return (Verdict::May, "a role commit giving nothing here");
     }
@@ -542,6 +543,8 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     let invalid = f.as_ref().is_some_and(|f| f.body.invalid);
     if verdict == Verdict::MustNot(Why::OutsideRequired) || (verdict == Verdict::May && invalid) {
         j.acts.extend(live.iter().map(|b| Act::Unlog(*b)));
+    } else if verdict == Verdict::May && f.as_ref().is_some_and(|f| f.body.idle) {
+        j.acts.extend(own.iter().filter(|e| e.own && live.contains(&e.blob)).map(|e| Act::Unlog(e.blob)));
     } else if matches!(verdict, Verdict::MustNot(_)) || dropped_here {
         j.acts.extend(live.iter().map(|b| Act::DropOwn(*b)));
     }

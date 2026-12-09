@@ -249,8 +249,9 @@ pub struct BodyFacts {
     /// carrying a request in force (`purge::drops_nothing`). Its entries leave the own store with
     /// no tombstone and are never deleted at a peer (spec/sync-judgement.md §4 Own store, Deletes).
     pub invalid: bool,
-    /// A role commit giving nothing held here (`Engine::gives`): may-hold, its entries kept
-    /// charged to their bringers (spec/sync-store.md §5 Peer budget), never deleted at a peer.
+    /// A role commit giving nothing held here (`Engine::gives`): may-hold, its own entries leave
+    /// the own store, peers' stay as they came, never deleted at a peer (spec/sync-judgement.md
+    /// §3, §4 Own store).
     pub idle: bool,
     /// A delta of it is kept (before its keep-at-least bound).
     pub kept: bool,
@@ -806,17 +807,11 @@ impl Engine {
         self.core.ix.commits.feed()
     }
 
-    /// Whether held commit `c` gives anything held: a part valid here (spec/sync-store.md §5 Peer
-    /// budget). An entry of one that does not is charged to the peer that brought it unless
-    /// stamped, whoever signed it (a role entry taken on its own signature included).
+    /// Whether held commit `c` gives anything held (`Meta::gives`; spec/validity.md §4 What
+    /// gives): a role commit that gives nothing is may-hold at a reader (spec/sync-judgement.md
+    /// §3).
     pub fn gives(&mut self, c: &CommitId) -> bool {
         self.core.ix.commits.get(c).is_some_and(|m| m.gives())
-    }
-
-    /// A cursor over the held commits whose `gives` moves from now on (a role commit judged
-    /// again as the timeline moves).
-    pub fn gives_feed(&self) -> crate::engine::GivesFeed {
-        self.core.ix.commits.gives_feed()
     }
 
     /// A cursor over the commits this node stops holding from now on (`memo::Removals`):
@@ -847,12 +842,6 @@ impl Engine {
     /// their commit; `memo::Feed`, a blob noted again included).
     pub fn blob_feed(&self) -> osis_base::memo::Feed<BlobId> {
         self.core.ix.blob_parts.feed()
-    }
-
-    /// A cursor over the held commits that pended no more from now on (their waiting parts
-    /// joined or went, `memo::Feed`): each may be judged again (`pends`).
-    pub fn unpended_feed(&self) -> osis_base::memo::Feed<CommitId> {
-        self.core.waits.unpended.feed()
     }
 
     /// Certificate blob `b` sealed here under `s` is in the own store no more: its row goes.

@@ -9,7 +9,7 @@ pub use acting::MintAdmin;
 pub(crate) mod blobs;
 pub(crate) mod clock;
 pub(crate) mod commits;
-pub use commits::{Commits, GivesFeed, Meta};
+pub use commits::{Commits, Meta};
 pub(crate) mod decoded;
 pub(crate) mod edits;
 pub(crate) mod held;
@@ -1215,11 +1215,6 @@ pub struct Core {
     /// Namings taken since the last `Core::judge_names` (`Core::unname`): where one is not noted
     /// again by then, the things its commit is on lost a need there (`needed::Need::Named`).
     pub names_left: BTreeSet<(Tid, CommitId)>,
-    /// Stamped per thing as what decides whether a role commit there gives moves
-    /// (`Core::roles_moved`), read by `Engine::role_moves`.
-    /// Written as removals, so the stamps stay bounded by the container's pruning whatever moves;
-    /// put back by a rollback (`Stamps::restored`).
-    pub role_moves: osis_base::memo::Stamps,
     /// Parts on counted aspects whose hold, validity or body moved (`Core::note_kept`): their
     /// history's strongs judged at the next closure settle (`refs::kept::settle`).
     pub kept_due: BTreeSet<(Tid, Ak, CommitId, usize)>,
@@ -1387,20 +1382,17 @@ impl Core {
     /// own verdict), or a held role commit kept reads its grant writes through an entry it
     /// created (`Indexes::read_by`). Every other grant write of the other side gives nothing here.
     ///
-    /// Invariant: what a node keeps is the least set closed under what its kept grant writes are
-    /// read through and what its held keysets and left-out records name, so forgetting a
-    /// commit giving nothing moves no grant write held and leaves nothing taken in waiting on a
-    /// name for good (spec/validity.md §4 What gives; spec/keys.md §5 Held keyset,
-    /// Taken in for keys), and reads naming each other keep nothing of themselves (a session
-    /// writer can reset an entry of its own it has yet to write). Another's role commit giving
-    /// nothing is held only while a store entry of it is, charged to its bringer
-    /// (`Engine::release_entry`), so what anyone brings that no side here applies is bounded by its budget. A
-    /// name keeps a commit only while a valid body naming it is held: a writer of a thing's
-    /// `keys.0` pins a commit of any size per name in its valid bodies there, no more than the
-    /// thing's own bodies it may write, and keeping never makes a name count as held that is not. Its inputs: the walk over held signed commits, the entries held role commits
-    /// create and reset, the names of held valid `keys.0` bodies, and the sides, local and
-    /// carried by nothing on the wire. Its cost: what `ids` read through, transitively, and their
-    /// readers.
+    /// Invariant: what gives is the least set closed under what its kept grant writes are read
+    /// through and what its held keysets and left-out records name, so a reader logging what
+    /// gives logs all that a node pulling it needs to read those writes and take in those
+    /// keysets (spec/validity.md §4 What gives; spec/sync-judgement.md §3 may-hold; spec/keys.md
+    /// §5 Held keyset, Taken in for keys), and reads naming each other give nothing of
+    /// themselves (a session writer can reset an entry of its own it has yet to write). Every
+    /// role commit brought is held whole whatever it gives. A name keeps a commit only while a
+    /// valid body naming it is held. Its inputs: the walk over held signed commits, the entries
+    /// held role commits create and reset, the names of held valid `keys.0` bodies, and the
+    /// sides, local and carried by nothing on the wire. Its cost: what `ids` read through,
+    /// transitively, and their readers.
     pub(crate) fn judge_gives(&mut self, ids: impl IntoIterator<Item = CommitId>) {
         // only a commit `ids` read through can move with them: a reader outside stays as it is
         let mut down = BTreeSet::new();
@@ -1423,28 +1415,10 @@ impl Core {
         }
         for c in &down {
             let g = own(self, c) || readers(self, c).iter().any(|y| gives.contains(y) || outside(self, y));
-            let Some(was) = self.ix.commits.get(c).map(|m| m.gives()) else { continue };
-            self.ix.commits.update(c, |m| m.set_kept(g));
-            if self.ix.commits.get(c).is_some_and(|m| m.gives() != was) {
-                self.gives_moved(c);
+            if self.ix.commits.get(c).is_some() {
+                self.ix.commits.update(c, |m| m.set_kept(g));
             }
         }
-    }
-
-    /// Whether held role commit `c` gives moved, or it came giving: what decides whether a role
-    /// commit at or below its things gives may have moved with it (a pass applying it,
-    /// what reads through it) though no role moved, so their `role_moves`
-    /// stamps move. A commit arriving or leaving while it gives nothing moves none: refusing one
-    /// owes nothing, so a refused commit is pulled again only as often as what gives moves. One
-    /// leaving that gave moves a role (`timelines_changed`).
-    fn gives_moved(&mut self, c: &CommitId) {
-        let Some(m) = self.ix.commits.get(c) else { return };
-        if !m.view.kind.is_role() {
-            return;
-        }
-        let on: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
-        let under = self.ix.held.reach(&on);
-        self.roles_moved(&under);
     }
 
     /// Notes that thing `a` names commit `c` (`Indexes::names_on`), judged again at
@@ -1470,16 +1444,6 @@ impl Core {
             if !self.ix.named_on.contains_key(&c) {
                 self.names_moved.insert(c);
             }
-        }
-    }
-
-    /// What decides whether a role commit on `things` gives moved (a role there, a role commit
-    /// giving or no longer, a side): their `role_moves` stamps
-    /// move, so what was refused there past a bringer's budget is pulled again
-    /// (spec/sync-store.md §5).
-    pub(crate) fn roles_moved(&mut self, things: &BTreeSet<Tid>) {
-        for t in things {
-            self.role_moves.wrote(t, false);
         }
     }
 
@@ -1522,9 +1486,6 @@ impl Core {
         let targets: BTreeSet<Tid> = c.grants().map(|p| p.1).chain(c.created.iter().copied()).collect();
         let moved = self.ix.held.upstream(&holders);
         let under = self.ix.held.reach(&targets);
-        // roles moved down from the targets: whether a role commit refused there past its
-        // bringer's budget gives may have moved (`Engine::role_moves`)
-        self.roles_moved(&under);
         // a role moved there, this node's maybe: a held purge-on-replace body may now be owed a
         // cover (`retention::settle_none`), an aspect weighed while this node could not write it
         // a weighing (`compact::Trigger::wake`)
@@ -2007,9 +1968,6 @@ impl Core {
             // drops what it may have read of blobs it held (`forget_reach_since`)
             tree_reach: _,
             reach_log: _,
-            // stamps a rollback puts back (`Stamps::restored`): a rolled-back transaction, a
-            // trial switch among them (`Engine::trial_sides`), owes no pull
-            role_moves: _,
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
             // rollback restores move
             epochs_of: _,
@@ -2457,7 +2415,6 @@ impl Core {
             drop_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             names_left: BTreeSet::new(),
-            role_moves: osis_base::memo::Stamps::named("role moves").restored(),
             kept_due: BTreeSet::new(),
             kept_things_due: BTreeSet::new(),
             freed_due: BTreeSet::new(),
@@ -2640,11 +2597,7 @@ impl Core {
         self.ix.held.touch_commit(id);
         // what it reads through gives with it (`judge_gives`), its parts' verdicts among the reasons
         let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
-        let gives_moved = self.ix.commits.get(&id).map_or(m.gives(), |o| o.gives() != m.gives());
         self.ix.commits.insert(id, m);
-        if gives_moved {
-            self.gives_moved(&id);
-        }
         if new && self.ix.named_on.contains_key(&id) {
             self.judge_gives([id]);
         }

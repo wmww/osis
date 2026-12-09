@@ -245,7 +245,7 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     let stamp = osis_blob::sign_stamp(&e.signing_keys(&s).unwrap().stamp.expect("a writer"), &s.name(), &framed, &wrap, false);
     let entry = osis_sync::types::Entry { blob: framed, wrap, stamp: Some(stamp), deposited: false, own: false, role: false, class: osis_blob::Class::Durable, expires: None };
     w.flush();
-    w.store(0).clone().log(&s, entry, Some(bytes), None).unwrap();
+    w.store(0).clone().log(&s, entry, Some(bytes), false).unwrap();
     w.heal();
     w.run();
     assert_eq!(w.engine(1).get(&t, &Ak::new("u:a0.0").unwrap()).unwrap(), Some(Value::Int(1)), "the reader reads the commit");

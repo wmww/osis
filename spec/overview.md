@@ -176,7 +176,6 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Path**: the things a commit writes a thing along, from the thing it is signed as (spec/permissions.md §1.4).
 - **Path key**, **split form**: the key a thing's sealed path opens under, and the header form sealing each thing's path (spec/crypto.md §4 Path entry, spec/commits.md §1 One path).
 - **Peer**: another node a node has a connection to (spec/sync.md §1).
-- **Peer budget**: the bound per peer on what it brought that gives the node nothing held, and on its charged rows (spec/sync-store.md §5).
 - **Pending**: a commit waiting for what it needs to be judged (spec/commits.md §4 Pending).
 - **Permanent** delta: one that only a purge removes (spec/history.md §8).
 - **Plain content**: a delta neither snapshot, purge request nor role-class (spec/validity.md §2.3).
@@ -207,7 +206,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Role timeline**, **roster**: the settled walk over grant-class parts, and who holds what in its final state (spec/validity.md §1.6).
 - **Role-class aspects**: `roles.0`, `signers.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9).
 - **Rotation**: a new epoch of a role (spec/keys.md §1 Epochs).
-- **Row**, **want**: what `known` keeps of an entry a source shows, and whether a charged row's entry is taken (spec/sync-judgement.md §4 Rows, Wants).
+- **Row**, **want**: what `known` keeps of an entry a source shows, and whether an announced row's entry is taken (spec/sync-judgement.md §4 Rows, Wants).
 - **Schema**, **revision**: what types a set of AKs, and its publish counter (spec/data-model.md §2, §10; spec/versioning.md §3).
 - **Scope** of a unit: the things whose bodies it holds (spec/sync-set.md §2 Units).
 - **Seal**, **stale**: which keyset of a holder a box goes to, and a box naming a superseded one (spec/keys.md §12 Seal, §5 Stale).

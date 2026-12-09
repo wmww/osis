@@ -44,8 +44,8 @@ struct Table {
     log: Log,
     /// Every body opens to a commit that pends here.
     pends: bool,
-    /// Every body opens to a commit held here, bringing something new or not.
-    held: Option<bool>,
+    /// Every body opens to a commit held here.
+    held: bool,
     /// Bodies that opened to a pending commit and were not kept.
     unkept: Vec<BlobId>,
     /// What opening a relay-only blob gives (none: it does not open).
@@ -77,8 +77,8 @@ impl Ground for Table {
         self.opened_under.push((*s, e.blob));
         Ok(match (self.pends, self.held) {
             (true, _) => Opening::Pends,
-            (false, Some(gave)) => Opening::Held { gave },
-            (false, None) => {
+            (false, true) => Opening::Held,
+            (false, false) => {
                 self.taken.insert(e.blob);
                 Opening::Taken
             }
@@ -309,7 +309,7 @@ impl Side {
     fn log_as(&mut self, s: Unit, n: usize, class: Class) -> BlobId {
         let (b, bytes) = blob(n, class);
         let e = Entry { blob: b, wrap: [n as u8; WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class, expires: None };
-        assert_eq!(self.store.log(&s, e, Some(bytes), None).unwrap(), Code::OK);
+        assert_eq!(self.store.log(&s, e, Some(bytes), false).unwrap(), Code::OK);
         b
     }
 
@@ -551,7 +551,7 @@ impl OnSide for Sid {
             assert_eq!(side.store.take_stamped(&self.id, &e, bytes, &[]).unwrap(), Code::OK);
         } else {
             side.hold(self.id, Holding::Read);
-            assert_eq!(side.store.log(&self.id, e, Some(bytes), None).unwrap(), Code::OK);
+            assert_eq!(side.store.log(&self.id, e, Some(bytes), false).unwrap(), Code::OK);
             side.hold(self.id, Holding::Unread);
         }
         b
@@ -1135,7 +1135,7 @@ fn a_body_taken_before_is_not_fetched_again() {
     let (x, y) = (p.a.log(s, 40_001), p.a.log(s, 40_002));
     let e = p.a.store.entry(&s, &x).unwrap().unwrap();
     let bytes = p.a.store.kept_bytes(&x).unwrap();
-    p.b.store.log(&s, Entry { own: false, ..e }, bytes, None).unwrap();
+    p.b.store.log(&s, Entry { own: false, ..e }, bytes, false).unwrap();
     p.shared_read(s);
     p.run();
     let fetched: Vec<BlobId> = p.sent_by_b(19).into_iter().flat_map(|m| if let Msg::Fetch { ids, .. } = m { ids.iter().flat_map(|(_, bs)| bs.clone()).collect::<Vec<_>>() } else { vec![] }).collect();
@@ -1200,8 +1200,8 @@ fn a_body_held_under_another_unit_is_taken() {
     let e = p.a.store.entry(&s, &x).unwrap().unwrap();
     let bytes = p.a.store.kept_bytes(&x).unwrap();
     p.b.hold(other, Holding::Read);
-    p.b.store.log(&other, Entry { own: true, wrap: [9; WRAP_LEN], ..e }, bytes, None).unwrap();
-    p.b.table.held = Some(false);
+    p.b.store.log(&other, Entry { own: true, wrap: [9; WRAP_LEN], ..e }, bytes, false).unwrap();
+    p.b.table.held = true;
     // a second source of S at b: bodies are announced without bytes
     p.b.hold(s, Holding::Read);
     p.b.open.members.entry(ConnId(9)).or_default().insert(s, member());
@@ -1224,7 +1224,7 @@ fn an_owed_body_settles_only_once_taken_under_its_unit() {
     let (s, other) = (sid(1), sid(2));
     let x = p.a.log(s, 40_000);
     assert_eq!(p.a.log(other, 40_000), x);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     // the bytes come by other's Fetch (announced last, fetched first); taking x under S fails
     p.b.table.fail_under = Some(s);
     p.b.faulty = true;
@@ -1257,7 +1257,7 @@ fn a_body_no_stream_shows_comes_when_asked_by_id() {
         }
         p.shared_read(s);
         p.run();
-        p.b.table.held = Some(true);
+        p.b.table.held = true;
         let mut asked = Vec::new();
         for i in 0..k {
             let (b, bytes) = blob(50 + i, Class::Durable);
@@ -1851,57 +1851,6 @@ fn a_held_stamp_under_another_wrap_is_judged() {
     assert_eq!(p.b.store.entry(&k.id, &b).unwrap().unwrap().wrap, held.wrap);
 }
 
-// spec/commits.md §4 (Pending storage: what pends from unvouched input is kept only while an entry
-// carries it, within the bounds per source), spec/sync-store.md §5 (Peer budget): a reader takes
-// unstamped bodies from one peer that open to pending commits, each kept as its commit's carrier
-// charged to that peer, until the peer's budget is spent; past it the body is not kept and what
-// pends from it is let go (`unkept`). Another peer's carrier, charged to it, stays.
-#[test]
-fn a_flood_of_pending_commits_is_bounded_per_peer() {
-    let mut p = Pair::new();
-    let s = sid(1);
-    let budget = 5 * 400;
-    p.a.store.set_caps(&caps(&[("peer_bytes", budget)]));
-    // another peer's carrier, charged to it
-    let other = Source::Conn(ConnId(9));
-    let (theirs, bytes) = blob(299, Class::Durable);
-    let e = Entry { blob: theirs, wrap: [1; WRAP_LEN], stamp: None, deposited: false, own: false, role: false, class: Class::Durable, expires: None };
-    assert_eq!(p.a.store.log(&s, e, Some(bytes), Some(other)).unwrap(), Code::OK);
-    let flood: Vec<BlobId> = (0..20).map(|i| p.b.log(s, 300 + i)).collect();
-    p.a.table.pends = true;
-    p.shared_read(s);
-    p.run();
-    let kept: Vec<BlobId> = flood.iter().copied().filter(|b| p.a.store.entry(&s, b).unwrap().is_some()).collect();
-    assert!(!kept.is_empty() && kept.len() < flood.len(), "kept within the budget: {}", kept.len());
-    assert_eq!(p.a.table.unkept.len() + kept.len(), flood.len(), "each one not kept is let go");
-    assert!(kept.iter().all(|b| !p.a.table.unkept.contains(b)));
-    assert!(p.a.store.entry(&s, &theirs).unwrap().is_some(), "the other peer's carrier stays");
-}
-
-// spec/sync-judgement.md §4 (Own store: a held blob goes on verbatim), spec/sync-store.md §5 (Peer
-// budget: an entry giving nothing held is charged unless stamped): a reader keeps each pulled body
-// opening to a held commit as it came; one that brought something is charged to no one, but
-// unstamped duplicates of what it holds (a peer's fresh encryptions) fill that peer's budget
-// alone: past it they are not kept.
-#[test]
-fn duplicates_of_held_commits_are_bounded_per_peer() {
-    for gave in [true, false] {
-        let mut p = Pair::new();
-        let s = sid(1);
-        p.a.store.set_caps(&caps(&[("peer_bytes", 5 * 400)]));
-        let flood: Vec<BlobId> = (0..20).map(|i| p.b.log(s, 300 + i)).collect();
-        p.a.table.held = Some(gave);
-        p.shared_read(s);
-        p.run();
-        let kept = flood.iter().filter(|b| p.a.store.entry(&s, b).unwrap().is_some()).count();
-        if gave {
-            assert_eq!(kept, flood.len(), "what brought something is kept whatever the budget");
-        } else {
-            assert!(kept > 0 && kept < flood.len(), "duplicates kept within the budget: {kept}");
-        }
-    }
-}
-
 // spec/sync-streams.md §4 (with its live ephemeral entries listed): at the first Pull and with every join: the
 // memory part goes with its bytes; known through the connection alone, gone with it.
 #[test]
@@ -1913,7 +1862,7 @@ fn ephemeral_listed_and_gone_with_the_connection() {
     p.a.log(s, 100);
     let (e, bytes) = blob(120, Class::Ephemeral);
     let entry = Entry { blob: e, wrap: [7; WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class: Class::Ephemeral, expires: None };
-    assert_eq!(p.a.store.log(&s, entry, Some(bytes), None).unwrap(), Code::OK);
+    assert_eq!(p.a.store.log(&s, entry, Some(bytes), false).unwrap(), Code::OK);
     p.b.hold(s, Holding::Read);
     p.join(s);
     p.run();
@@ -2132,7 +2081,7 @@ fn an_outdated_member_is_served_out_once_applied() {
     for keeps in [false, true] {
         let mut p = Pair::sharing(&[s, t]);
         if keeps {
-            p.b.table.held = Some(true);
+            p.b.table.held = true;
         }
         p.a.log(s, 100);
         p.run();
@@ -2351,7 +2300,7 @@ fn a_source_listing_what_it_never_gives_grows_nothing() {
 fn a_body_is_not_sent_back_to_the_peer_that_showed_it() {
     let mut p = Pair::new();
     let s = sid(1);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let x = p.a.log(s, 100);
     p.shared_read(s);
     p.run();
@@ -2375,7 +2324,7 @@ fn a_body_is_not_sent_back_to_the_peer_that_showed_it() {
 fn a_blob_held_under_one_unit_goes_inline_under_no_other() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let x = p.a.log(s1, 100);
     p.run();
     assert_eq!(p.a.log(s2, 100), x, "one blob under both");
@@ -2411,12 +2360,12 @@ fn adds_of(m: &Msg, x: BlobId) -> Vec<(UnitName, bool, [u8; WRAP_LEN])> {
 fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let x = p.a.log(s1, 100);
     p.run();
     let (_, bytes) = blob(100, Class::Durable);
     let e = Entry { blob: x, wrap: [7; WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None };
-    assert_eq!(p.a.store.log(&s2, e, Some(bytes), None).unwrap(), Code::OK);
+    assert_eq!(p.a.store.log(&s2, e, Some(bytes), false).unwrap(), Code::OK);
     p.run();
     assert!(p.seen.iter().filter(|(ab, _)| *ab).flat_map(|(_, m)| adds_of(m, x)).any(|(s, inl, _)| s == s2.name() && !inl), "announced under S2 without its bytes");
     assert_eq!(p.b.store.entry(&s1, &x).unwrap().unwrap().wrap, [100; WRAP_LEN]);
@@ -2429,7 +2378,7 @@ fn a_blob_taken_with_bytes_held_elsewhere_keeps_its_own_wrap() {
 fn a_blob_dropped_under_one_unit_before_another_announces_it_is_fetched() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let x = p.a.log(s1, 100);
     p.run();
     assert!(knows(&p.a, p.a.src(), s1, x), "b's stream shows it to a");
@@ -2448,7 +2397,7 @@ fn a_blob_dropped_under_one_unit_before_another_announces_it_is_fetched() {
 fn a_blob_inlined_in_a_lost_message_goes_inline_on_the_next_connection() {
     let (s1, s2) = (sid(1), sid(2));
     let mut p = Pair::sharing(&[s1, s2]);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     p.run();
     let x = p.a.log(s1, 100);
     p.run_with(|ab, m| ab && !adds_of(m, x).is_empty());
@@ -2729,7 +2678,7 @@ fn a_member_at_the_stream_opened_after_the_first_pull_joins() {
 fn pushes_wait_while_the_report_window_is_full() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     p.run();
     let window = osis_proto::limits::REPORT_WINDOW;
     let pushes = p.sent_by_a(43).len();
@@ -3130,7 +3079,7 @@ fn a_join_from_the_start_replaces_presence() {
 fn an_entry_taken_is_counted_held_and_never_streamed_back() {
     let back = |n: usize, keep: bool| {
         let mut p = Pair::new();
-        p.b.table.held = keep.then_some(true);
+        p.b.table.held = keep;
         let s = sid(1);
         p.shared_read(s);
         p.run();
@@ -3162,7 +3111,7 @@ fn an_entry_taken_is_counted_held_and_never_streamed_back() {
 #[test]
 fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
     let mut p = Pair::new();
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let s = sid(1);
     p.b.log(s, 50);
     p.shared_read(s);
@@ -3194,7 +3143,7 @@ fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
 #[test]
 fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
     let mut p = Pair::new();
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let s = sid(1);
     p.b.log(s, 50);
     p.shared_read(s);
@@ -3242,7 +3191,7 @@ fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
 #[test]
 fn a_count_waiting_on_an_unchecked_anchor_ends_with_its_connection() {
     let mut p = Pair::new();
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let s = sid(1);
     p.b.log(s, 50);
     p.shared_read(s);
@@ -3278,13 +3227,13 @@ fn a_count_waiting_on_an_unchecked_anchor_ends_with_its_connection() {
 #[test]
 fn an_applied_counting_an_entry_held_otherwise_carries_the_anchor() {
     let mut p = Pair::new();
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let s = sid(1);
     let (x, bytes) = blob(100, Class::Durable);
     for (side, w) in [(&mut p.a, 1u8), (&mut p.b, 2u8)] {
         side.hold(s, Holding::Read);
         let e = Entry { blob: x, wrap: [w; WRAP_LEN], stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None };
-        assert_eq!(side.store.log(&s, e, Some(bytes.clone()), None).unwrap(), Code::OK);
+        assert_eq!(side.store.log(&s, e, Some(bytes.clone()), false).unwrap(), Code::OK);
     }
     p.join(s);
     p.run();
@@ -3313,7 +3262,7 @@ fn an_applied_counting_an_entry_held_otherwise_carries_the_anchor() {
 #[test]
 fn an_applied_with_no_anchor_counts_nothing() {
     let mut p = Pair::new();
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     let s = sid(1);
     p.b.log(s, 50);
     p.shared_read(s);
@@ -3337,7 +3286,7 @@ fn an_applied_with_no_anchor_counts_nothing() {
 // and b keeps nothing for what it passed over.
 #[test]
 fn a_gap_is_counted_from_the_reply_that_reads_it_again() {
-    for keep in [Some(true), None] {
+    for keep in [true, false] {
         let mut p = Pair::new();
         p.b.table.held = keep;
         let s = sid(1);
@@ -3357,9 +3306,9 @@ fn a_gap_is_counted_from_the_reply_that_reads_it_again() {
         assert!(p.b.streams.caught_up(C, &s));
         for e in [x, y] {
             let held = p.b.store.entry(&s, &e).unwrap().is_some();
-            assert_eq!(knows(&p.a, p.a.src(), s, e), held, "a counts b holding it exactly when b holds it (keep {keep:?})");
+            assert_eq!(knows(&p.a, p.a.src(), s, e), held, "a counts b holding it exactly when b holds it (keep {keep})");
         }
-        assert_eq!([x, y].iter().all(|e| p.b.store.entry(&s, e).unwrap().is_some()), keep.is_some(), "b keeps them exactly when its table holds them");
+        assert_eq!([x, y].iter().all(|e| p.b.store.entry(&s, e).unwrap().is_some()), keep, "b keeps them exactly when its table holds them");
         assert_eq!(p.b.streams.holding(C), 0, "nothing kept for the gap");
     }
 }
@@ -3373,7 +3322,7 @@ fn a_gap_is_counted_from_the_reply_that_reads_it_again() {
 fn a_long_listing_is_counted_held_whole() {
     let s = sid(1);
     let mut p = Pair::new();
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     // about 7 KB inline each: two to a page of `SMALL_REPLY`
     let xs: Vec<BlobId> = (0..300).map(|i| p.a.log(s, 7000 + i)).collect();
     p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
@@ -3467,7 +3416,7 @@ fn a_requester_never_reporting_is_refused_past_the_window() {
 fn nothing_applies_while_an_applied_waits() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     p.run();
     p.b.pipe.full = true;
     let x = p.a.log(s, 100);
@@ -3984,32 +3933,6 @@ fn a_began_event_in_a_listing_from_the_start_pulls_nothing_again() {
     assert_eq!(from_start(&p), pulls, "S pulled from the start again");
 }
 
-// spec/sync-judgement.md §4 (What a source holds: rows charged to the source within its peer
-// budget, past it a mark), hostile source: a whole listing paged on and on, each page made-up IDs
-// it never gives, leaves this side holding the same at 2 pages as at 20 (what the listing keeps
-// is only what its end could replace: the rows its budget admits), and the source marked.
-#[test]
-fn a_listing_of_made_up_ids_grows_nothing() {
-    let flood = |pages: u8| {
-        let s = sid(1);
-        let mut p = Pair::sharing(&[s]);
-        p.b.store.set_caps(&caps(&[("peer_bytes", 10 * osis_sync::streams::ROW_COST)]));
-        for page in 0..pages {
-            p.run_with(|ab, m| ab && m.kind() == 42);
-            for (_, f) in std::mem::take(&mut p.held) {
-                let Frame::Ans(id, _) = f else { continue };
-                let events = (0..20u8).map(|i| (s.name(), Event::Added { blob_id: BlobId([page, i, 0xaa, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]), blob: None, wrap: [1; WRAP_LEN], stamp: None })).collect();
-                let r = osis_proto::PullReply { id, events, cursor: None, whole: true, trimmed: false, more: true, report: false, joins: Vec::new() };
-                p.b.with(p.now, |st, c| st.message(c, C, Incoming::Reply(To::Streams, id, Msg::PullReply(Box::new(r)))));
-            }
-        }
-        p.run_with(|ab, m| ab && m.kind() == 42);
-        assert_eq!(p.b.store.room_marks(&s).unwrap(), vec![(p.b.src(), false)], "the source marked for the rows refused");
-        p.b.streams.holding(C)
-    };
-    assert_eq!(flood(2), flood(20));
-}
-
 /// b keeps S unread and joins it from where it stopped (a leave and a join), the join's reply
 /// held back; S leaves again and is raised to read (pulled anew there). The pair, S and where the
 /// held-back join said S stopped.
@@ -4159,50 +4082,6 @@ fn what_a_peer_owes_a_stream() {
     assert_eq!(owed(&p), (None, None), "pulled to the end and reported");
 }
 
-// spec/sync-judgement.md §4 (What a source holds: a row past the source's budget marks it, owed
-// once its share admits a row): b's budget at a holds one row; j's row takes it while j's fetch is
-// held back, so y (too large to come inline) is refused a row and a is marked. Once j is held its
-// row is charged no more: the mark is owed, S is pulled again from the start there, and y is
-// fetched. Fails with marks owed by input moves alone (no input moves here).
-#[test]
-fn a_row_past_the_budget_comes_back_once_the_share_admits_it() {
-    let mut p = Pair::new();
-    let s = sid(1);
-    p.b.store.set_caps(&caps(&[("peer_bytes", osis_sync::streams::ROW_COST)]));
-    p.b.table.held = Some(true);
-    let j = p.a.log(s, 40_000);
-    p.shared_read(s);
-    p.run_with(|ab, m| ab && m.kind() == 20);
-    let y = p.a.log(s, 40_001);
-    p.run_with(|ab, m| ab && m.kind() == 20);
-    assert!(knows(&p.b, p.b.src(), s, j) && !knows(&p.b, p.b.src(), s, y), "y refused a row");
-    assert_eq!(p.b.store.room_marks(&s).unwrap(), vec![(p.b.src(), false)], "a marked");
-    p.release();
-    p.run();
-    assert!(p.b.table.opened.contains(&j));
-    assert!(p.b.table.opened.contains(&y), "y fetched once j's row was charged no more");
-    assert!(p.b.store.room_marks(&s).unwrap().is_empty(), "the mark went with the listing");
-}
-
-// spec/sync-judgement.md §4 (What a source holds: a mark is owed also once an input of S's wants
-// moves): b keeps S unread with no row budget at all, so x, stamped under a key its head does not
-// bear yet, gets no row and marks a. b's head moving to x's key owes the mark: S is pulled again
-// from the start there and x, inline, taken. Fails with marks owed by share alone (no row ever
-// goes here).
-#[test]
-fn a_row_past_the_budget_comes_back_once_an_input_moves() {
-    let (mut p, k) = Pair::kept();
-    p.b.store.set_caps(&caps(&[("peer_bytes", 0)]));
-    let x = k.stamped(&mut p.a, 500, false);
-    p.join(k.id);
-    p.run();
-    assert!(p.b.store.entry(&k.id, &x).unwrap().is_none() && !knows(&p.b, p.b.src(), k.id, x), "refused, no row");
-    assert_eq!(p.b.store.room_marks(&k.id).unwrap(), vec![(p.b.src(), false)], "a marked");
-    p.b.store.serve(&k.child(1, 0xee));
-    p.run();
-    assert!(p.b.store.entry(&k.id, &x).unwrap().is_some(), "taken once its head moved");
-}
-
 // spec/sync-judgement.md §4 (What a source holds: each row's want judged again when what it reads
 // moves), notes/principles.md (work in proportion to what changes): b keeps S unread and refuses n
 // entries stamped under a key its head does not bear, keeping their rows. Its head moving to that
@@ -4231,34 +4110,6 @@ fn a_head_move_judges_the_wants_it_moves_alone() {
     assert_eq!(count(30), (30, 0));
 }
 
-// spec/sync-judgement.md §4 (Rows: charged to the source within its peer budget, past it a mark
-// owed once a charged row goes, a row of an entry held or a blob known charged no more): a source showing far more entries than b's budget holds rows for leaves b fetching them
-// a budget at a time, whether b keeps each as an entry or opens it to what no entry keeps (a
-// page); each pull from the start is owed by rows freed, so they are bounded by the entries, and
-// once all are taken nothing is pulled again. Fails with a taken blob's row left charged: the
-// budget stays full and the mark is never owed.
-#[test]
-fn a_source_showing_more_than_the_budget_is_fetched_in_rounds() {
-    for kept in [Some(true), None] {
-        let s = sid(1);
-        let mut p = Pair::new();
-        let budget = 2;
-        p.b.store.set_caps(&caps(&[("peer_bytes", budget * osis_sync::streams::ROW_COST)]));
-        p.b.table.held = kept;
-        let n = 12;
-        let xs: Vec<BlobId> = (0..n).map(|i| p.a.log(s, 40_000 + i)).collect();
-        p.shared_read(s);
-        p.run();
-        assert!(xs.iter().all(|b| p.b.table.opened.contains(b)), "kept {kept:?}: every entry fetched");
-        assert!(p.b.store.room_marks(&s).unwrap().is_empty(), "kept {kept:?}: no mark left");
-        let from_start = |p: &Pair| p.sent_by_b(41).iter().filter(|m| matches!(m, Msg::Pull(q) if q.cursor.is_none() || q.joins.contains(&(s.name(), None)))).count();
-        let pulls = from_start(&p);
-        assert!(pulls <= n, "kept {kept:?}: {pulls} pulls from the start for {n} entries over a budget of {budget}");
-        p.run();
-        assert_eq!(from_start(&p), pulls, "kept {kept:?}: nothing pulled again once all are taken");
-    }
-}
-
 // spec/sync-streams.md §4 (Sends counted: the requester tells each entry the messages it reports
 // carried that it does not hold, before the Applied), spec/sync-status.md §2 (By a source's
 // report): b applies a push announcing x as its row while x's fetch is held back and reports it
@@ -4270,7 +4121,7 @@ fn a_source_showing_more_than_the_budget_is_fetched_in_rounds() {
 fn a_row_reported_applied_is_told_not_held() {
     let s = sid(1);
     let mut p = Pair::sharing(&[s]);
-    p.b.table.held = Some(true);
+    p.b.table.held = true;
     p.run();
     // y comes inline, so the Applied carries an anchor and counts what it does not tell
     let y = p.a.log(s, 100);

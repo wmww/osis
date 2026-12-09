@@ -75,12 +75,11 @@ fn at(w: &mut World, t: Tid, by: &[usize], from: usize, to: usize) -> Vec<Held> 
     (0..3).map(|i| held(w, i)).collect()
 }
 
-/// A store's per-entry attribution rows: who brought an entry uncharged (`B/`), who it is charged
-/// to (`W/`), whether it is unstamped (`D/`). One per entry at most, and which peer's copy came
-/// first is the run's order, not the number of writes (an author whose own entry went and came
-/// back holds a peer's copy, or logs its own, by which arrives first; a lowered writer's own copy
-/// is unstamped): each is bounded by the entries (`E/`), not compared.
-const ATTRIBUTION: [&str; 3] = ["B/", "W/", "D/"];
+/// A store's per-entry attribution rows: whether it is unstamped (`D/`). One per entry at most,
+/// and which peer's copy came first is the run's order, not the number of writes (an author whose
+/// own entry went and came back holds a peer's copy, or logs its own, by which arrives first; a
+/// lowered writer's own copy is unstamped): bounded by the entries (`E/`), not compared.
+const ATTRIBUTION: [&str; 1] = ["D/"];
 
 /// No more rows of any kind at 10n than at n, nor blobs (a few bytes for a counter that
 /// widened); a store's attribution rows at most one per entry.
@@ -1229,7 +1228,7 @@ fn record_blobs_at_a_store_stay_flat() {
             let mut rng = osis_crypto::SeededRng::from_u64(osis_base::testenv::seed_at(&[round as u64, i as u64]));
             let (blob, bytes, wrap) = w.engine(i).seal_records(&s, &records, &mut rng).unwrap().expect("sealed");
             let e = osis_sync::types::Entry { blob, wrap, stamp: None, deposited: false, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-            w.store(i).clone().log(&s, e, Some(bytes), None).unwrap();
+            w.store(i).clone().log(&s, e, Some(bytes), false).unwrap();
         }
         for i in writers {
             w.deliver(i, osis_sync::Input::Tick);

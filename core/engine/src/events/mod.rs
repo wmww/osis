@@ -142,10 +142,6 @@ pub enum DiagnosticKind {
     /// A dialed peer's clock differs from this node's by more than `OFFSET_DIAGNOSTIC_MS`
     /// (spec/sync-streams.md §1): one of the two is wrong (`detail`: the peer and the offset).
     ClockSkew,
-    /// A bound on unverified input from other nodes (peers' unvouched entries, peers' entries)
-    /// was reached under a unit: what came past it was not kept, and a real entry among it
-    /// arrives again from its holders (`detail`: the unit and the bound).
-    InputCapped,
     /// A connection to another node came up or ended, or a dial failed (osis-sync's driver;
     /// `detail`: the connection, the address dialed, why it ended).
     Connection,

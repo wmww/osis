@@ -42,5 +42,5 @@ Cause guessed from a trace (`OSIS_SYNC_TRACE=0,1:t1,opens`), not checked in code
 - Parts counted missing that no holder has (asked and never answered): issues/stale-role-entries-while-wants-unanswered.md.
 
 ## What deciding needs
-- Settled (notes/convergence-design.md, Drops): a fallen purge is fetched back from any holder, with none it stays gone; the replaced write comes back from any holder; rows charged to sources.
+- Settled (notes/convergence-design.md, Drops): a fallen purge is fetched back from any holder, with none it stays gone; the replaced write comes back from any holder; a row per entry a source shows.
 - Diagnosis of the undiagnosed differential classes against the proposal.

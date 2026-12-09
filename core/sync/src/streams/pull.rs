@@ -480,8 +480,8 @@ pub(super) fn class(rank: Rank, deposited: bool) -> Option<(u8, u64)> {
     }
 }
 
-/// Whether entry `b` of S is held or tombstoned here: a row a source shows of it is charged to no
-/// one (`known`). A store read that fails answers no.
+/// Whether entry `b` of S is held or tombstoned here: a row a source shows of it keeps no
+/// announcement (`known`). A store read that fails answers no.
 fn held_here(ctx: &mut Ctx, s: &Unit, b: &BlobId) -> bool {
     ctx.store.entry(s, b).ok().flatten().is_some() || ctx.store.tombstone(s, b).ok().flatten().is_some()
 }
@@ -518,14 +518,10 @@ impl Streams {
     /// failure fails the step at its settle).
     pub(super) fn save(&mut self, ctx: &mut Ctx, src: Source, ss: &[Unit], cursor: bool, ops: Vec<(Source, Op)>) -> bool {
         let (rec_ops, conn_ops): (Vec<_>, Vec<_>) = ops.into_iter().partition(|(at, _)| matches!(at, Source::Record(_)));
-        let mut freed = match self.known.remember(&conn_ops) {
-            Ok(f) => f,
-            Err(e) => {
-                self.failed(Err(e));
-                return false;
-            }
-        };
-        self.rows_freed(ctx, std::mem::take(&mut freed));
+        if let Err(e) = self.known.remember(&conn_ops) {
+            self.failed(Err(e));
+            return false;
+        }
         let anchor = self.places.get(&src).is_some_and(|p| p.anchor_moved);
         if rec_ops.is_empty() && (!matches!(src, Source::Record(_)) || (ss.is_empty() && !cursor && !anchor)) {
             return true;
@@ -535,9 +531,7 @@ impl Streams {
         let place = self.places.get(&src);
         let r = ctx.store.with_tx(|t| {
             for (at, op) in &rec_ops {
-                if known::write(t, *at, op)? < 0 {
-                    freed.insert(*at);
-                }
+                known::write(t, *at, op)?;
             }
             if let (Source::Record(rec), Some(p)) = (src, place) {
                 for s in ss {
@@ -563,8 +557,7 @@ impl Streams {
             }
             let lifts: Vec<(Source, Op)> = rec_ops.iter().zip(moved).filter_map(|((at, op), moved)| Some((*at, known::memory_lift(op, moved)?))).collect();
             let r = self.known.remember(&lifts);
-            self.failed(r.map(drop));
-            self.rows_freed(ctx, freed);
+            self.failed(r);
             if let Some(p) = self.places.get_mut(&src) {
                 match cursor {
                     true => p.stale.clear(),
@@ -587,14 +580,6 @@ impl Streams {
         }
         for s in done {
             let r = ctx.store.set_first_synced(&s);
-            self.failed(r);
-        }
-    }
-
-    /// Sources that released a charged row: their marks are owed (`Store::rows_freed`).
-    pub(super) fn rows_freed(&mut self, ctx: &mut Ctx, freed: BTreeSet<Source>) {
-        for src in freed {
-            let r = ctx.store.rows_freed(src);
             self.failed(r);
         }
     }
@@ -1110,11 +1095,11 @@ impl Streams {
     /// entry held unstamped (stamped in place at a writer, spec/sync-deposits.md §2), judged as
     /// any peer's stamp, and replaces a held one not under S's head as the engine judges it here
     /// (`Ground::head_write`; the served head may still be the old one) by one that is (stamped in
-    /// place on a head move, spec/sync-judgement.md §4 Own store; spec/sync-store.md §5 Peer budget:
+    /// place on a head move, spec/sync-judgement.md §4 Own store; spec/sync-store.md §6 Stamp:
     /// one that does not verify replaces no stamp held), each stamp checked once (`Store::take_stamp`).
-    fn new_stamp(&mut self, ctx: &mut Ctx, src: Source, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) {
+    fn new_stamp(&mut self, ctx: &mut Ctx, s: &Unit, b: &BlobId, wrap: &Wrap, stamp: &Stamp) {
         let head = ctx.ground.head_write(s);
-        let r = ctx.store.take_stamp(s, b, wrap, stamp, head, src);
+        let r = ctx.store.take_stamp(s, b, wrap, stamp, head);
         self.failed(r);
     }
 
@@ -1244,15 +1229,12 @@ impl Streams {
             return;
         }
         let e = entry_of(b, wrap, stamp, bytes);
-        let src = self.pull.get(&conn).map(|p| p.src);
         // a store or engine failure takes nothing: its row stays, wanting it, and the step fails
         match ctx.store.holding(&s) {
             // refused for room, a room mark at each source whose place passes it once settled
             // a role entry it opens (its wrap under a held sync secret, or a claim of its holder)
             // is taken on its own signature, as a reader takes it (spec/sync-store.md §6 Role
-            // entries): charged to no one while it gives something held, else to its bringer
-            // unless stamped (§5 Peer budget), so one no admin signed validly fills its bringer's
-            // budget alone; anything else on its stamp alone
+            // entries); anything else on its stamp alone
             Some(Holding::Unread) => match ctx.ground.take_unread(ctx.store, &s, &e, bytes) {
                 Ok(Opening::Bad) => {
                     if let Some(p) = self.pull.get_mut(&conn) {
@@ -1260,22 +1242,10 @@ impl Streams {
                     }
                     return;
                 }
-                Ok(o @ (Opening::Held { .. } | Opening::Pends)) => {
+                Ok(Opening::Held | Opening::Pends) => {
                     let e = Entry { role: true, ..e };
-                    let logged = match o == (Opening::Held { gave: true }) {
-                        true => ctx.store.log_given(&s, e, Some(bytes.to_vec()), src),
-                        false => ctx.store.log(&s, e, Some(bytes.to_vec()), src),
-                    };
-                    match logged {
-                        Ok(Code::OK) => {}
-                        // not kept past its bringer's budget: what it gave the engine goes too
-                        Ok(_) => {
-                            if let Err(e) = ctx.ground.unkept(ctx.store, &b) {
-                                return self.failed(Err(e));
-                            }
-                            self.budget_refused(ctx, conn, s, b);
-                        }
-                        Err(e) => return self.failed(Err(e)),
+                    if let Err(e) = self.keep(ctx, s, e, bytes) {
+                        return self.failed(Err(e));
                     }
                 }
                 Ok(_) if stamp.is_some() => {
@@ -1300,58 +1270,18 @@ impl Streams {
                     return;
                 }
                 // kept to open as secrets arrive, or as the carrier of its pending commit
-                // (store::Follow), an unstamped one within the source's peer budget
-                // (spec/sync-store.md §5; spec/sync-streams.md §4 Fill order; spec/commits.md §4
-                // Pending storage); one that can never open here is not kept, nor what pends
-                // from one not kept
-                Ok(o @ (Opening::Pends | Opening::NotOpen)) if o == Opening::Pends || ctx.ground.rank(&s, &b, &wrap) != Rank::Never => {
-                    match ctx.store.log(&s, e, Some(bytes.to_vec()), src) {
-                        Ok(Code::OK) => {}
-                        Ok(_) => {
-                            if o == Opening::Pends
-                                && let Err(e) = ctx.ground.unkept(ctx.store, &b)
-                            {
-                                return self.failed(Err(e));
-                            }
-                            self.budget_refused(ctx, conn, s, b);
-                        }
-                        Err(e) => return self.failed(Err(e)),
-                    }
-                }
-                // a commit held: its entry is kept as it came, read judges it as any entry of the
-                // body under S; charged to no one when it gave something held, else (a duplicate,
-                // or one known only for invalid parts) charged to its bringer unless stamped, so a
-                // peer's fresh encryptions of held commits fill its own budget alone
-                Ok(Opening::Held { gave }) => {
-                    let logged = match gave {
-                        true => ctx.store.log_given(&s, e, Some(bytes.to_vec()), src),
-                        false => ctx.store.log(&s, e, Some(bytes.to_vec()), src),
-                    };
-                    match logged {
-                        Ok(Code::OK) => {}
-                        Ok(_) => {
-                            if let Err(e) = ctx.ground.unkept(ctx.store, &b) {
-                                return self.failed(Err(e));
-                            }
-                            self.budget_refused(ctx, conn, s, b);
-                        }
-                        Err(e) => return self.failed(Err(e)),
-                    }
-                }
-                // an ephemeral commit held: its entry is kept, off the peer's budget
-                Ok(Opening::Memory) => {
-                    let r = ctx.store.log(&s, e, Some(bytes.to_vec()), src).and_then(|_| ctx.store.uncharge(&s, &b));
-                    if let Err(e) = r {
+                // (store::Follow; spec/sync-streams.md §4 Fill order; spec/commits.md §4 Pending
+                // storage); one that can never open here is not kept. A commit held: its entry is
+                // kept as it came, read judges it as any entry of the body under S
+                Ok(o @ (Opening::Held | Opening::Pends | Opening::NotOpen)) if o != Opening::NotOpen || ctx.ground.rank(&s, &b, &wrap) != Rank::Never => {
+                    if let Err(e) = self.keep(ctx, s, e, bytes) {
                         return self.failed(Err(e));
                     }
                 }
                 // opened to what no entry keeps (a page, records): the blob is known here, so its
-                // rows are charged no more (spec/sync-judgement.md §4 Rows)
+                // rows want nothing (spec/sync-judgement.md §4 Rows)
                 Ok(Opening::Taken) => match self.known.release(&s, &b) {
-                    Ok(freed) => {
-                        self.wants.held(s, b);
-                        self.rows_freed(ctx, freed);
-                    }
+                    Ok(()) => self.wants.held(s, b),
                     Err(e) => return self.failed(Err(e)),
                 },
                 Ok(_) => {}
@@ -1369,23 +1299,20 @@ impl Streams {
         }
     }
 
-    /// Entry `b` of S not kept past its bringer's peer budget (spec/sync-store.md §5): as a row
-    /// past that budget, its row there goes and the bringer is marked for S
-    /// (`Store::row_refused`), so it is fetched again once the budget admits it or S's inputs
-    /// move, never at once.
-    fn budget_refused(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId) {
-        let Some(src) = self.pull.get(&conn).map(|p| p.src) else { return };
-        let r = ctx.store.row_refused(&s, src);
-        self.failed(r);
-        self.wants.marked(s);
-        self.unrow(ctx, conn, s, b, &[src]);
+    /// Pulled entry `e` of S with `bytes`, logged as a peer's; one the store does not keep (its
+    /// blob ID tombstoned, expired) carries nothing it gave the engine (`Ground::unkept`).
+    fn keep(&mut self, ctx: &mut Ctx, s: Unit, e: Entry, bytes: &[u8]) -> crate::types::Result<()> {
+        let b = e.blob;
+        if ctx.store.log(&s, e, Some(bytes.to_vec()), true)? != Code::OK {
+            ctx.ground.unkept(ctx.store, &b)?;
+        }
+        Ok(())
     }
 
     /// Entry `b` of S refused for a cap: its rows at `srcs` (marked for it) go, and the messages
     /// applying this step write none (`no_row`).
     fn unrow(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, srcs: &[Source]) {
         self.no_row.insert((s, b));
-        // the charge it releases owes no mark: the refusal is what marked them
         let conns: Vec<(Source, Op)> = srcs.iter().copied().filter(|x| matches!(x, Source::Conn(_))).chain([Source::Conn(conn)]).collect::<BTreeSet<_>>().into_iter().map(|src| (src, Op::Remove(s, b))).collect();
         let r = self.known.remember(&conns);
         self.failed(r.map(drop));
@@ -1630,9 +1557,8 @@ impl Streams {
         self.no_row.clear();
     }
 
-    /// Applies one message: what each source holds (`known`: a row per entry shown, charged to
-    /// the source within its peer budget where this node neither holds nor tombstoned it, else
-    /// the source marked; a deletion only says the source no longer holds it, a head names its
+    /// Applies one message: what each source holds (`known`: a row per entry shown, keeping its
+    /// announcement where this node neither holds nor tombstoned it; a deletion only says the source no longer holds it, a head names its
     /// step), then the cursor stored (SN_cursor: only now), joins moved, and an Applied when asked
     /// (spec/sync-streams.md §4 Applying, Reports); for a record source all in one transaction.
     fn apply(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
@@ -1665,10 +1591,6 @@ impl Streams {
         // the members a deletion here shows a refused entry of may be gone at this source
         // (`Store::refused_may_be_gone`)
         let mut gone: BTreeSet<Unit> = BTreeSet::new();
-        // per source charged here, its room left and the rows charged to it so far; the members
-        // a row was refused of there (`Store::row_refused`)
-        let mut room: BTreeMap<Source, (u64, u64)> = BTreeMap::new();
-        let mut refused: BTreeSet<(Unit, Source)> = BTreeSet::new();
         for (s, e) in &batch.events {
             if !members.contains(s) {
                 continue;
@@ -1679,7 +1601,7 @@ impl Streams {
                     if let Some(st) = stamp
                         && ctx.store.holding(s).is_some_and(Holding::opens)
                     {
-                        self.new_stamp(ctx, src, s, b, wrap, st);
+                        self.new_stamp(ctx, s, b, wrap, st);
                     }
                     let class = match blob {
                         Some(v) => Prefix::parse(v).map_or(Class::Durable, |p| p.class()),
@@ -1691,29 +1613,12 @@ impl Streams {
                     } else if held_here(ctx, s, b) || ctx.ground.holds(b) {
                         ops.push((at, Op::Add(*s, *b, None)));
                         true
-                    } else if self.known.announced(at, s, b).is_some() {
+                    } else {
                         ops.push((at, Op::Add(*s, *b, Some((*wrap, *stamp)))));
                         true
-                    } else {
-                        let r = match room.get(&at) {
-                            Some(r) => Ok(*r),
-                            None => self.known.rows_charged(at).map(|n| (ctx.store.peer_bytes(), n)),
-                        };
-                        let (left, n) = match r {
-                            Ok(r) => r,
-                            Err(e) => return self.failed(Err(e)),
-                        };
-                        let fits = (n + 1).saturating_mul(known::ROW_COST) <= left;
-                        room.insert(at, (left, n + u64::from(fits)));
-                        match fits {
-                            true => ops.push((at, Op::Add(*s, *b, Some((*wrap, *stamp))))),
-                            false => drop(refused.insert((*s, src))),
-                        }
-                        fits
                     };
                     // a listing under way keeps only what its end could replace (presence of
-                    // `src`, which the peer budget bounds), so a source listing made-up IDs
-                    // grows it no further
+                    // `src`)
                     let listed = listing.as_ref().is_some_and(|l| l.contains_key(s)) || join_listing.contains_key(s);
                     if listed && kept {
                         if let Some(l) = listing.as_mut().and_then(|l| l.get_mut(s)) {
@@ -1727,7 +1632,7 @@ impl Streams {
                 Event::Deleted(b) => {
                     ops.push((src, Op::Remove(*s, *b)));
                     ops.push((Source::Conn(conn), Op::Remove(*s, *b)));
-                    // a delete seen matters of an entry held here once (its row not charged)
+                    // a delete seen matters of an entry held here once (its row not announced)
                     let here = held_here(ctx, s, b);
                     if here || (self.knows(src, Some(conn), s, b) && self.known.announced(src, s, b).is_none()) {
                         let _ = ctx.store.saw_deleted(src, s, b);
@@ -1773,12 +1678,6 @@ impl Streams {
             if let Err(e) = ctx.store.refused_may_be_gone(s, src) {
                 return self.failed(Err(e));
             }
-        }
-        for (s, at) in refused {
-            if let Err(e) = ctx.store.row_refused(&s, at) {
-                return self.failed(Err(e));
-            }
-            self.wants.marked(s);
         }
         // a listing from the start stores no cursor until it is read to its end: one cut short (a
         // connection lost, a restart) is read from the start again, so a listing that replaces

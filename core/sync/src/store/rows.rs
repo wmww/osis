@@ -1,7 +1,7 @@
 //! The store's rows: their keys and their bytes. Every row is a local record of the node's
 //! ciphertext store (`osis_store::Transaction::put_local`), keyed by a two-byte tag so each kind is
 //! its own stamp family; a memo reading one row moves only when that row (or a scan's prefix)
-//! is written. The memory part (`Inner::ram`) keeps the entry rows (`E X G M W B T t Y x U u`)
+//! is written. The memory part (`Inner::ram`) keeps the entry rows (`E X G M T t Y x U u`)
 //! of ephemeral entries alike, and every source's memory rows (`store::source`: `C/`, `K/`) with
 //! their aging rows (`w`); the rest are the durable store's alone.
 //!
@@ -14,9 +14,6 @@
 //!   the engine holds it no more.
 //! - `G/ b` the engine holds blob `b` (`osis_store::CipherStore::hold`; in the memory part, held in
 //!   memory).
-//! - `W/ src s b` an entry charged to a source (`source_bytes`): a connection's go when it closes
-//!   or at a start, a record's when the record is dropped; `V/ conn` the bytes charged to a
-//!   connection in all (a record's total is in the record).
 //! - `T/ s b` a tombstone (`Tomb`); `t/ at s b` tombstones by when they end, for the sweep;
 //!   `Y/ b s` the units holding a tombstone of blob `b` (whether a delete of it is recent here).
 //! - `x/ T s b` entries by prefix expiry, for the sweep.
@@ -60,9 +57,6 @@ pub(crate) const ENTRY: &[u8] = b"E/";
 pub(crate) const BY_BLOB: &[u8] = b"X/";
 pub(crate) const ENGINE: &[u8] = b"G/";
 pub(crate) const BLOB: &[u8] = b"M/";
-pub(crate) const CHARGED: &[u8] = b"W/";
-pub(crate) const BROUGHT: &[u8] = b"B/";
-pub(crate) const CONN_TOTAL: &[u8] = b"V/";
 pub(crate) const TOMB: &[u8] = b"T/";
 pub(crate) const TOMB_AT: &[u8] = b"t/";
 pub(crate) const TOMB_BY_BLOB: &[u8] = b"Y/";
@@ -83,9 +77,6 @@ pub(crate) const ANEW_SOME: &[u8] = &[2];
 pub(crate) const ROOM_STANDS: u8 = 0;
 /// A room mark's value: S is owed a pull from the start at that source (`ANEW_SOME`).
 pub(crate) const ROOM_OWED: u8 = 1;
-/// A room mark standing for a presence row its source's peer budget did not keep
-/// (`Store::row_refused`): owed also as that source's charges fall.
-pub(crate) const ROOM_ROWS: u8 = 2;
 pub(crate) const ROOM: &[u8] = b"R/";
 pub(crate) const FIRST: &[u8] = b"F/";
 pub(crate) const SYNCS: &[u8] = b"h/";
@@ -95,10 +86,9 @@ pub(crate) const SYNCS: &[u8] = b"h/";
 /// in the memory part (`store::source`), one owner per tag (notes/sync-store.md). All go with
 /// the source (a record's with the record, `RECORD_BUDGET`), a unit's also with their unit.
 pub(crate) mod tag {
-    // store: the peer budget's charges (record-wide), stands, deletes seen; a room mark: the
+    // store: stands, deletes seen; a room mark: the
     // source's place passed an entry of S refused for room (spec/sync-streams.md §4 Full), value
     // `ROOM_STANDS` or `ROOM_OWED` (S is to be pulled from the start there, `ANEW_SOME`)
-    pub(crate) const CHARGES: u8 = b'b';
     pub(crate) const STAND: u8 = b's';
     pub(crate) const SEEN: u8 = b'd';
     pub(crate) const ROOM_AT: u8 = b'f';
@@ -138,8 +128,6 @@ pub(crate) mod tag {
     // the source's anchor (record-wide: `h` held, `n` waiting for a reply to check the held one)
     pub(crate) const CLOSED: u8 = b'l';
     pub(crate) const ANCHOR: u8 = b'g';
-    // streams: how many of the source's presence rows of S are charged to it (`known::ROW_COST`)
-    pub(crate) const ROWS: u8 = b'q';
 }
 
 pub(crate) fn head_key(s: &Unit) -> Vec<u8> {
@@ -170,15 +158,6 @@ pub(crate) fn source_bytes(src: Source) -> Vec<u8> {
     }
 }
 pub(crate) const CONN: u8 = 2;
-pub(crate) fn charged_key(src: Source, s: &Unit, b: &BlobId) -> Vec<u8> {
-    [CHARGED, &source_bytes(src), &s.to_bytes(), &b.0].concat()
-}
-pub(crate) fn brought_key(src: Source, s: &Unit, b: &BlobId) -> Vec<u8> {
-    [BROUGHT, &source_bytes(src), &s.to_bytes(), &b.0].concat()
-}
-pub(crate) fn conn_total_key(c: crate::types::ConnId) -> Vec<u8> {
-    [CONN_TOTAL, &c.0.to_be_bytes()].concat()
-}
 pub(crate) fn tomb_key(s: &Unit, b: &BlobId) -> Vec<u8> {
     [TOMB, &s.to_bytes(), &b.0].concat()
 }
@@ -312,8 +291,7 @@ pub(crate) fn tail_sync(key: &[u8]) -> Result<Unit> {
     key.get(key.len().wrapping_sub(UNIT_LEN)..).and_then(Unit::from_bytes).ok_or_else(corrupt)
 }
 
-/// Who brought an unstamped entry, where its charge lives (spec/sync-store.md §5 Peer budget): the
-/// peer's record, durably, or the connection, while it lasts.
+/// A source: a peer's record, durably, or a connection with no record, while it lasts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Source {
     Record(RecordId),
@@ -334,12 +312,6 @@ pub(crate) struct EntryRow {
     pub elsewhere: bool,
     /// Its blob's prefix expiry, as it was logged.
     pub expires: Option<Time>,
-    /// Charged to this source (spec/sync-store.md §5 Peer budget) while it gives nothing held.
-    pub charged: Option<Source>,
-    /// The peer that brought it while uncharged (its stamp vouched, or it gave something held):
-    /// charged to it once its stamp no longer vouches (`Store::charge_unvouched`); cleared when
-    /// that peer goes.
-    pub brought: Option<Source>,
     /// The verdict on its stamp over its wrap (`Vouch`).
     pub vouch: Option<Vouch>,
     /// Its part's class; not stored.
@@ -382,8 +354,7 @@ const EXPIRES: u8 = 32;
 const VOUCHED: u8 = 64;
 
 impl EntryRow {
-    /// Flags, wrap, then each optional part present: stamp, expiry, verdict; then its two sources
-    /// (`source_bytes`, or 0).
+    /// Flags, wrap, then each optional part present: stamp, expiry, verdict.
     pub(crate) fn encode(&self) -> Vec<u8> {
         let bit = |on: bool, f: u8| if on { f } else { 0 };
         let flags = bit(self.stamp.is_some(), STAMPED)
@@ -403,11 +374,7 @@ impl EntryRow {
         if let Some(v) = self.vouch {
             w = w.raw(&v.0);
         }
-        let src = |w: W, x: Option<Source>| match x {
-            None => w.u8(0),
-            Some(x) => w.raw(&source_bytes(x)),
-        };
-        src(src(w, self.charged), self.brought).take()
+        w.take()
     }
 
     /// The row `v` of an entry in the part holding `class` (its size 0: `entries::get` fills it).
@@ -418,7 +385,6 @@ impl EntryRow {
         let stamp = if flags & STAMPED != 0 { Some(Signature(r.array()?)) } else { None };
         let expires = if flags & EXPIRES != 0 { Some(Time(r.u64()?)) } else { None };
         let vouch = if flags & VOUCHED != 0 { Some(Vouch(r.array()?)) } else { None };
-        let (charged, brought) = (r.source()?, r.source()?);
         r.end()?;
         Ok(EntryRow {
             wrap,
@@ -428,8 +394,6 @@ impl EntryRow {
             role: flags & ROLE != 0,
             elsewhere: flags & ELSEWHERE_FLAG != 0,
             expires,
-            charged,
-            brought,
             vouch,
             class,
             size: 0,

@@ -1639,8 +1639,7 @@ fn a_record_arriving_with_the_strong_pulls_nothing_and_ends_alike() {
 // peer 0 mints n things W, each with X's strong to it (C), and writes each again (D); peer 1, which
 // holds X, is given only the Ds, whole (entries a peer put under a unit peer 1 syncs). Each pends for its W's record across pass ends; once the last
 // entry carrying one goes (`release_entry`, as sync calls it), the pass end leaves nothing of it
-// or its W: what pends is bounded by what is carried (and that, from unvouched input, by the
-// sync store's budget per source, osis-sync `a_flood_of_pending_commits_is_bounded_per_peer`).
+// or its W: what pends is bounded by what is carried.
 // The one still carried applies once its C comes.
 #[test]
 fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer() {

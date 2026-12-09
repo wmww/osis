@@ -137,7 +137,7 @@ fn a_head_past_its_keys_drops_the_copy_and_takes_nothing() {
     assert!(events_of(&st, &s.id).len() <= events, "no deletion event");
     let (c, cbytes) = blob(102, Class::Durable, None);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, c, false), cbytes.clone(), &[]).unwrap(), Code::REFUSED);
-    assert_eq!(st.take_deposit(&deposit(&s, &cbytes, false), None).unwrap(), Code::RATE_LIMITED);
+    assert_eq!(st.take_deposit(&deposit(&s, &cbytes, false)).unwrap(), Code::RATE_LIMITED);
     assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), c, None)], OPEN).unwrap(), [Code::UNKNOWN_UNIT]);
     st.set_unheld(&s.id, false).unwrap();
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, c, false), cbytes, &[]).unwrap(), Code::OK, "at a held head again");
@@ -187,7 +187,7 @@ fn a_class_move_fetches_s_anew() {
 fn a_stamp_replaces_a_deposit_once() {
     let (_dev, s, mut st) = one_unread();
     let (b, bytes) = blob(100, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK);
+    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false)).unwrap(), Code::OK);
     assert!(st.entry(&s.id, &b).unwrap().unwrap().deposited);
     assert_eq!(st.usage(&s.id).unwrap().0.deposits, 1);
     let e = stamped(&s, b, false);
@@ -199,7 +199,7 @@ fn a_stamp_replaces_a_deposit_once() {
     other.wrap = wrap(5);
     other.stamp = Some(osis_blob::sign_stamp(&s.write_key(), &s.id.name(), &b, &other.wrap, false));
     assert_eq!(st.take_stamped(&s.id, &other, bytes.clone(), &[]).unwrap(), Code::OK);
-    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK, "a deposit of a held blob");
+    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false)).unwrap(), Code::OK, "a deposit of a held blob");
     assert_eq!(st.entry(&s.id, &b).unwrap().unwrap(), e, "wrap and stamp kept");
     assert_eq!(st.read_sync(&s.id, None, 100).unwrap().events, before, "no event");
 }
@@ -218,7 +218,7 @@ fn role_entries_pass_the_caps() {
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b1, false), x1, &[]).unwrap(), Code::OK);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b2, false), x2, &[]).unwrap(), Code::STORAGE_CAP);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b3, true), x3, &[]).unwrap(), Code::OK, "a stamped role entry");
-    assert_eq!(st.take_deposit(&deposit(&s, &x4, true), None).unwrap(), Code::OK, "a deposited role entry");
+    assert_eq!(st.take_deposit(&deposit(&s, &x4, true)).unwrap(), Code::OK, "a deposited role entry");
     assert_eq!(st.usage(&s.id).unwrap().0.entries, 1, "role entries count toward no cap");
     assert!(st.entry(&s.id, &b4).unwrap().is_some());
 }
@@ -234,12 +234,12 @@ fn role_domain_deposits_share_the_one_deposit_budget() {
     // no head claim keys: 64 entries
     for i in 0..64 {
         let (_, x) = blob(64 + i, Class::Durable, None);
-        assert_eq!(st.take_deposit(&deposit(&s, &x, true), None).unwrap(), Code::OK, "role-domain deposit {i}");
+        assert_eq!(st.take_deposit(&deposit(&s, &x, true)).unwrap(), Code::OK, "role-domain deposit {i}");
     }
     let (_, x) = blob(400, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &x, true), None).unwrap(), Code::DEPOSIT_BUDGET_FULL, "past the budget");
+    assert_eq!(st.take_deposit(&deposit(&s, &x, true)).unwrap(), Code::DEPOSIT_BUDGET_FULL, "past the budget");
     st.set_caps(&caps(&[]));
-    assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::DEPOSIT_BUDGET_FULL, "the plain domain shares it");
+    assert_eq!(st.take_deposit(&deposit(&s, &x, false)).unwrap(), Code::DEPOSIT_BUDGET_FULL, "the plain domain shares it");
 }
 
 // spec/sync-streams.md §4 (Full: the room of the cap that refused grows as an entry leaves,
@@ -432,7 +432,8 @@ fn full_by_connections_alone_ends_at_a_restart() {
     assert!(!st.waits_room(&s.id));
 }
 
-// spec/sync-deposits.md §1 (deposit refusals): 0 taken (and for a held or dropped blob, changing
+// spec/sync-deposits.md §1 (deposit from anyone): `take_deposit` names no offerer, so it answers
+// alike whoever offers. spec/sync-deposits.md §1 (deposit refusals): 0 taken (and for a held or dropped blob, changing
 // nothing); 4 for a unit the node will hold but holds no head of yet; 5 past the budget; 12
 // past a cap; 14 for a bad signature, a relay-only blob, an unknown unit; never the head.
 #[test]
@@ -441,23 +442,23 @@ fn deposit_answers() {
     let s = Sid::kept(10);
     let mut st = dev.open();
     let (b, bytes) = blob(100, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::DECLINED, "not synced");
+    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false)).unwrap(), Code::DECLINED, "not synced");
     st.set_sync_set(&holding(&[(&s, Holding::Unread)])).unwrap();
-    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::RATE_LIMITED, "no head yet");
+    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false)).unwrap(), Code::RATE_LIMITED, "no head yet");
         st.serve(&s.steps[0]);
     let mut forged = deposit(&s, &bytes, false);
     forged.wrap = wrap(7);
-    assert_eq!(st.take_deposit(&forged, None).unwrap(), Code::DECLINED, "bad signature");
+    assert_eq!(st.take_deposit(&forged).unwrap(), Code::DECLINED, "bad signature");
     let (_, relay) = blob(50, Class::Relay, Some(10));
-    assert_eq!(st.take_deposit(&deposit(&s, &relay, false), None).unwrap(), Code::DECLINED, "relay-only");
-    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK);
-    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK, "held");
+    assert_eq!(st.take_deposit(&deposit(&s, &relay, false)).unwrap(), Code::DECLINED, "relay-only");
+    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false)).unwrap(), Code::OK);
+    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false)).unwrap(), Code::OK, "held");
     st.drop_entry(&s.id, &b, Vec::new()).unwrap();
-    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false), None).unwrap(), Code::OK, "dropped");
+    assert_eq!(st.take_deposit(&deposit(&s, &bytes, false)).unwrap(), Code::OK, "dropped");
     assert!(st.entry(&s.id, &b).unwrap().is_none(), "nothing changed");
     st.set_caps(&caps(&[("entries", 0)]));
     let (_, x) = blob(101, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::STORAGE_CAP);
+    assert_eq!(st.take_deposit(&deposit(&s, &x, false)).unwrap(), Code::STORAGE_CAP);
 }
 
 // spec/sync-deposits.md §1 (deposit budget): one budget per unit for durable and ephemeral
@@ -471,137 +472,14 @@ fn deposit_budget() {
     for i in 0..64 {
         let class = if i % 2 == 0 { Class::Durable } else { Class::Ephemeral };
         let (b, x) = blob(64 + i, class, Some(10_000_000));
-        assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::OK, "deposit {i}");
+        assert_eq!(st.take_deposit(&deposit(&s, &x, false)).unwrap(), Code::OK, "deposit {i}");
         taken.push((b, x));
     }
     let (_, x) = blob(400, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::DEPOSIT_BUDGET_FULL);
+    assert_eq!(st.take_deposit(&deposit(&s, &x, false)).unwrap(), Code::DEPOSIT_BUDGET_FULL);
     let (b0, x0) = &taken[0];
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, *b0, false), x0.clone(), &[]).unwrap(), Code::OK);
-    assert_eq!(st.take_deposit(&deposit(&s, &x, false), None).unwrap(), Code::OK, "a stamp freed one");
-}
-
-// spec/sync-deposits.md §1 (deposit from anyone): a Deposit item on a connection where S is open is
-// taken by its signature and the budgets alone, whoever offers it: a peer with a record, a
-// connection without one, or none.
-#[test]
-fn deposits_from_anyone() {
-    let (_dev, s, mut st) = one_unread();
-    for (i, from) in [None, Some(Source::Conn(ConnId(3))), Some(Source::Record([4; 16]))].into_iter().enumerate() {
-        let (b, x) = blob(100 + i, Class::Durable, None);
-        assert_eq!(st.take_deposit(&deposit(&s, &x, false), from).unwrap(), Code::OK);
-        assert!(st.entry(&s.id, &b).unwrap().unwrap().deposited);
-    }
-}
-
-// spec/sync-opens.md §3 (a record dropped): drops everything of that peer with it and
-// spec/sync-store.md §5 (Peer budget): a record evicted past `RECORD_BUDGET` takes what was charged
-// to it in the same transaction: a failed eviction leaves both, a landed one neither.
-#[test]
-fn an_evicted_record_takes_its_charges_at_once() {
-    let (dev, s, mut st) = one_unread();
-    let rec = st.with_tx(|t| t.record_create([1; 32], &osis_store::Named::default())).unwrap();
-    let (b, x) = blob(1003, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &x, false), Some(Source::Record(rec))).unwrap(), Code::OK);
-    let none = std::collections::BTreeSet::new();
-    dev.faults.at(0, Fault::Fail);
-    assert!(st.write_records(0, &none, &none, |_| Ok(())).is_err());
-    assert!(st.with_read(|t| t.record(&rec)).unwrap().is_some() && st.entry(&s.id, &b).unwrap().is_some(), "a failed eviction leaves both");
-    assert_eq!(st.write_records(0, &none, &none, |_| Ok(())).unwrap(), [rec]);
-    assert!(st.with_read(|t| t.record(&rec)).unwrap().is_none());
-    assert!(st.entry(&s.id, &b).unwrap().is_none(), "what the peer brought went with its record");
-}
-
-// spec/sync-store.md §5 (Peer budget): a source going hands each entry charged to it to a peer's
-// record whose stream showed it present and has room, else the entry goes. Crossed dials' case
-// (spec/sync-opens.md §3 One record per pair): an entry both connections brought, charged to
-// the loser's record (a duplicate keeps its first charge), stays charged to the survivor's, whose
-// stream passed it and would not bring it again; likewise an eviction and a recordless
-// connection closing. A record that showed nothing, or one without room, takes nothing.
-#[test]
-fn a_gone_sources_charges_pass_to_a_record_that_showed_them() {
-    // the record row of what a source's stream showed present (osis-sync's `rows::tag::PRESENT`)
-    const PRESENT: u8 = b'k';
-    let (_dev, s, mut st) = one_unread();
-    st.set_caps(&caps(&[("peer_bytes", 600)]));
-    let rec = |st: &mut Store, k: u8| st.with_tx(|t| t.record_create([k; 32], &osis_store::Named::default())).unwrap();
-    let (loser, survivor, silent) = (rec(&mut st, 1), rec(&mut st, 2), rec(&mut st, 3));
-    let none = std::collections::BTreeSet::new();
-    let showed = |st: &mut Store, r: RecordId, b: BlobId| st.with_tx(|t| t.record_put_row(&r, PRESENT, &s.id, &b.0, Vec::new())).unwrap();
-    let brought = |st: &mut Store, i: usize, from: Source| {
-        let (b, x) = blob(i, Class::Durable, None);
-        assert_eq!(st.take_deposit(&deposit(&s, &x, false), Some(from)).unwrap(), Code::OK);
-        b
-    };
-    // crossed dials: brought on the loser first, then on the survivor
-    let b1 = brought(&mut st, 200, Source::Record(loser));
-    brought(&mut st, 200, Source::Record(survivor));
-    showed(&mut st, survivor, b1);
-    let dropped = std::collections::BTreeSet::from([loser]);
-    assert_eq!(st.write_records(u64::MAX, &none, &dropped, |_| Ok(())).unwrap(), [loser]);
-    assert!(st.entry(&s.id, &b1).unwrap().is_some(), "held: the survivor's stream passed it");
-    // a recordless connection closing: the record that showed it takes it
-    let c = Source::Conn(ConnId(7));
-    let b2 = brought(&mut st, 201, c);
-    let b3 = brought(&mut st, 202, c);
-    showed(&mut st, survivor, b2);
-    st.gone(c).unwrap();
-    assert!(st.entry(&s.id, &b2).unwrap().is_some(), "held: a record showed it");
-    assert!(st.entry(&s.id, &b3).unwrap().is_none(), "shown by no record: gone");
-    // the survivor's budget is full now (b1, b2): what it showed past it goes
-    let b4 = brought(&mut st, 203, Source::Record(silent));
-    showed(&mut st, survivor, b4);
-    let b5 = brought(&mut st, 204, Source::Record(silent));
-    // eviction: `silent` alone is not in use and goes past the budget
-    let in_use = std::collections::BTreeSet::from([survivor]);
-    assert_eq!(st.write_records(0, &in_use, &none, |_| Ok(())).unwrap(), [silent]);
-    assert!(st.entry(&s.id, &b4).unwrap().is_none(), "the survivor has no room: gone");
-    assert!(st.entry(&s.id, &b5).unwrap().is_none(), "shown by no record: gone");
-    // what the survivor took is charged to it: it goes with the survivor
-    st.gone(Source::Record(survivor)).unwrap();
-    assert!(st.entry(&s.id, &b1).unwrap().is_none() && st.entry(&s.id, &b2).unwrap().is_none(), "charged to the survivor");
-}
-
-// spec/sync-store.md §5 (Peer budget): unstamped entries giving nothing held count against the
-// peer that brought them, within a bound; past it they are not kept. A peer with no record is
-// charged per connection, and what it brought goes when the connection closes.
-#[test]
-fn peer_budget() {
-    let (_dev, s, mut st) = one_unread();
-    st.set_caps(&caps(&[("peer_bytes", 1500)]));
-    let c = Source::Conn(ConnId(1));
-    let (b1, x1) = blob(1000, Class::Durable, None);
-    let (_, x2) = blob(1001, Class::Durable, None);
-    let (b3, x3) = blob(1002, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &x1, false), Some(c)).unwrap(), Code::OK);
-    assert_eq!(st.take_deposit(&deposit(&s, &x2, false), Some(c)).unwrap(), Code::DEPOSIT_BUDGET_FULL);
-    assert_eq!(st.take_deposit(&deposit(&s, &x3, false), Some(Source::Conn(ConnId(2)))).unwrap(), Code::OK, "another peer's own bound");
-    st.uncharge(&s.id, &b3).unwrap();
-    st.gone(Source::Conn(ConnId(1))).unwrap();
-    st.gone(Source::Conn(ConnId(2))).unwrap();
-    assert!(st.entry(&s.id, &b1).unwrap().is_none(), "what the closed connection brought went");
-    assert!(st.entry(&s.id, &b3).unwrap().is_some(), "an entry giving something held stays");
-    assert_eq!(st.take_deposit(&deposit(&s, &x2, false), Some(c)).unwrap(), Code::OK, "the charge went with it");
-    // a peer's record: its charges outlive its connections and go with the record
-    let rec = st.with_tx(|t| t.record_create([1; 32], &osis_store::Named::default())).unwrap();
-    let (b4, x4) = blob(1003, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &x4, false), Some(Source::Record(rec))).unwrap(), Code::OK);
-    st.gone(Source::Conn(ConnId(1))).unwrap();
-    assert!(st.entry(&s.id, &b4).unwrap().is_some(), "a record's charge outlives a connection");
-    st.gone(Source::Record(rec)).unwrap();
-    assert!(st.entry(&s.id, &b4).unwrap().is_none(), "a dropped record is a first contact");
-    // a reader's own judgement logging unstamped entries a peer brought: the same bound
-    let r = Sid::new(40);
-    let mut st = Dev::new().open();
-    st.set_sync_set(&holding(&[(&r, Holding::Read)])).unwrap();
-    st.set_caps(&caps(&[("peer_bytes", 1500)]));
-    let unstamped = |b| Entry { blob: b, wrap: wrap(3), stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
-    let c = Source::Conn(ConnId(3));
-    assert_eq!(st.log(&r.id, unstamped(b1), Some(x1), Some(c)).unwrap(), Code::OK);
-    let (b2, x2) = blob(1001, Class::Durable, None);
-    assert_eq!(st.log(&r.id, unstamped(b2), Some(x2.clone()), Some(c)).unwrap(), Code::DEPOSIT_BUDGET_FULL, "past the peer's bound: not kept");
-    assert!(st.entry(&r.id, &b2).unwrap().is_none());
-    assert_eq!(st.log(&r.id, unstamped(b2), Some(x2), None).unwrap(), Code::OK, "an entry charged to nobody");
+    assert_eq!(st.take_deposit(&deposit(&s, &x, false)).unwrap(), Code::OK, "a stamp freed one");
 }
 
 // spec/sync-store.md §6 (delete opened): a Delete is taken at a node keeping S unread only on a
@@ -740,9 +618,9 @@ fn bytes_once_per_node() {
     st.set_sync_set(&holding(&[(&s1, Holding::Read), (&s2, Holding::Read)])).unwrap();
     let (b, x) = blob(100, Class::Durable, None);
     let e = Entry { blob: b, wrap: wrap(1), stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None };
-    assert_eq!(st.log(&s2.id, e.clone(), None, None).unwrap(), Code::OK);
+    assert_eq!(st.log(&s2.id, e.clone(), None, false).unwrap(), Code::OK);
     assert_eq!(events_of(&st, &s2.id), [NodeEvent::Began(s2.id)], "no bytes: not servable");
-    assert_eq!(st.log(&s1.id, e.clone(), Some(x.clone()), None).unwrap(), Code::OK);
+    assert_eq!(st.log(&s1.id, e.clone(), Some(x.clone()), false).unwrap(), Code::OK);
     assert_eq!(events_of(&st, &s2.id), [NodeEvent::Began(s2.id), NodeEvent::Added(s2.id, b)], "taken under the other unit naming it");
     // s2 named it first: its name goes, s1's stays
     st.drop_entry(&s2.id, &b, Vec::new()).unwrap();
@@ -795,13 +673,12 @@ fn a_stamp_verdict_answers_for_its_key_alone() {
 #[test]
 fn a_stamp_verdict_stays_with_its_wrap() {
     let s = Sid::new(10);
-    let mut st = reader(&s, 1 << 20);
-    let rec = record(&mut st, 1);
+    let mut st = reader(&s);
     let (b, x) = blob(100, Class::Durable, None);
-    assert_eq!(st.log(&s.id, stamped(&s, b, false), Some(x), Some(rec)).unwrap(), Code::OK);
+    assert_eq!(st.log(&s.id, stamped(&s, b, false), Some(x), true).unwrap(), Code::OK);
     assert!(st.stamp_under(&s.id, &b, &[s.head().keys.write]).unwrap());
     let forged = Entry { wrap: wrap(2), stamp: Some(osis_crypto::Signature([7; 64])), ..stamped(&s, b, false) };
-    assert_eq!(st.log(&s.id, forged, None, Some(rec)).unwrap(), Code::OK);
+    assert_eq!(st.log(&s.id, forged, None, true).unwrap(), Code::OK);
     let held = st.entry(&s.id, &b).unwrap().unwrap();
     assert_eq!((held.wrap, held.stamp), (wrap(2), stamped(&s, b, false).stamp), "the held stamp stays beside the new wrap");
     assert!(!st.stamp_under(&s.id, &b, &[s.head().keys.write]).unwrap(), "its verdict over the old wrap answers for the new one");
@@ -956,7 +833,7 @@ fn caps_govern_unread_and_the_largest_gives_way() {
     // a read unit takes nothing from the room
     let (rb, rx) = blob(9000, Class::Durable, None);
     let e = Entry { blob: rb, wrap: wrap(1), stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None };
-    assert_eq!(st.log(&r.id, e, Some(rx), None).unwrap(), Code::OK);
+    assert_eq!(st.log(&r.id, e, Some(rx), false).unwrap(), Code::OK);
     assert_eq!(st.entries(&s1.id).unwrap().len(), 3);
     let (eb, ex) = blob(1600, Class::Ephemeral, Some(MAX_DRIFT_MS));
     assert_eq!(st.take_stamped(&s1.id, &stamped(&s1, eb, false), ex, &[]).unwrap(), Code::STORAGE_CAP, "past S's memory cap");
@@ -1065,25 +942,24 @@ fn shred_drops_everything_of_s() {
 }
 
 /// Every kind of durable store operation, each one transaction: what peers bring (a stamped entry,
-/// a deposit charged to a peer's record, a Delete, a Register), the node's own judgement (log,
-/// drop, lift, uncharge), the rows `read` keeps in a source's record, the sweeps (the caps giving
-/// way, expiry, tombstones and record rows ending) and leaving S. (What a record-less connection
-/// brought goes at every start, in the start's one transaction: each reopen below runs it.)
+/// a deposit, a Delete, a Register), the node's own judgement (log, drop, lift, unlog),
+/// the rows `read` keeps in a source's record, the sweeps (the caps giving way, expiry, tombstones
+/// and record rows ending) and leaving S.
 const OPS: usize = 14;
 
 fn ops(st: &mut Store, s: &Sid, rec: RecordId, child: &Step, step: usize) {
     let b = |i: usize| blob(100 + i, Class::Durable, Some(5_000));
     let code = match step {
         0 => st.take_stamped(&s.id, &stamped(s, b(0).0, false), b(0).1, &[]).unwrap(),
-        1 => st.take_deposit(&deposit(s, &b(1).1, false), Some(Source::Record(rec))).unwrap(),
+        1 => st.take_deposit(&deposit(s, &b(1).1, false)).unwrap(),
         2 => st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b(0).0, None)], OPEN).unwrap()[0],
         3 => {
             let e = Entry { own: true, expires: Some(Time(5_000)), ..stamped(s, b(3).0, false) };
-            st.log(&s.id, e, Some(b(3).1), None).unwrap()
+            st.log(&s.id, e, Some(b(3).1), false).unwrap()
         }
         4 => code_of(st.drop_entry(&s.id, &b(3).0, b"note".to_vec()).unwrap()),
         5 => code_of(st.lift_tombstone(&s.id, &b(3).0).unwrap()),
-        6 => code_of(st.uncharge(&s.id, &b(1).0).is_ok()),
+        6 => code_of(st.unlog_entry(&s.id, &b(1).0).unwrap()),
         7 => code_of(st.set_stand(Source::Record(rec), &s.id, b"body", Some(&Stand { at: Time(0), logged: b(7).0, head: s.head().id(), fall: 0 })).is_ok()),
         8 => code_of(st.saw_deleted(Source::Record(rec), &s.id, &b(8).0).is_ok()),
         9 => st.take_stamped(&s.id, &stamped(s, b(9).0, false), b(9).1, &[]).unwrap(),
@@ -1119,7 +995,7 @@ fn observe(st: &Store, s: &Sid, rec: RecordId, n: usize) -> String {
     out += &format!("{:?}", st.usage(&s.id).unwrap().0);
     let b8 = blob(108, Class::Durable, Some(5_000)).0;
     out += &format!("\n{:?} {:?}", st.stand(Source::Record(rec), &s.id, b"body").unwrap(), st.seen_deleted(Source::Record(rec), &s.id, &b8).unwrap());
-    // the record's bytes: its rows, the peer's charge among them
+    // the record's bytes: its rows
     out += &format!(" {}", st.clone().with_tx(|t| t.records_total()).unwrap());
     out
 }
@@ -1306,14 +1182,14 @@ fn deposited_index_and_entry_feed_follow_entries() {
     let mut feed = st.entry_feed();
     let (b, bytes) = blob(40, Class::Durable, None);
     let e = Entry { blob: b, wrap: wrap(3), stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: None };
-    assert_eq!(st.log(&s.id, e.clone(), Some(bytes), None).unwrap(), Code::OK);
+    assert_eq!(st.log(&s.id, e.clone(), Some(bytes), false).unwrap(), Code::OK);
     assert_eq!(st.deposits(&s.id).unwrap().iter().map(|e| e.blob).collect::<Vec<_>>(), vec![b]);
     assert_eq!(feed.added(), vec![(s.id, b)]);
     assert_eq!(dev.open().all_deposits().unwrap().len(), 1, "durable");
-    st.log(&s.id, stamped(&s, b, false), None, None).unwrap();
+    st.log(&s.id, stamped(&s, b, false), None, false).unwrap();
     assert!(st.deposits(&s.id).unwrap().is_empty() && dev.open().all_deposits().unwrap().is_empty());
     assert_eq!(feed.added(), vec![(s.id, b)], "stamped: changed");
-    st.log(&s.id, stamped(&s, b, false), None, None).unwrap();
+    st.log(&s.id, stamped(&s, b, false), None, false).unwrap();
     assert!(feed.added().is_empty(), "no change, nothing fed");
 }
 
@@ -1334,149 +1210,32 @@ fn held_elsewhere_kept_while_the_entry_is() {
     assert!(st.elsewhere(&s.id, &b).unwrap(), "durable");
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), bytes, &[]).unwrap(), Code::OK);
     assert!(st.elsewhere(&s.id, &b).unwrap(), "taking it again keeps the record");
-    assert_eq!(st.log(&s.id, Entry { own: true, ..stamped(&s, b, false) }, None, None).unwrap(), Code::OK);
+    assert_eq!(st.log(&s.id, Entry { own: true, ..stamped(&s, b, false) }, None, false).unwrap(), Code::OK);
     assert!(st.entry(&s.id, &b).unwrap().unwrap().own && st.elsewhere(&s.id, &b).unwrap(), "relogging it keeps the record");
     assert!(st.drop_entry(&s.id, &b, Vec::new()).unwrap());
     assert!(!st.elsewhere(&s.id, &b).unwrap(), "gone with the entry");
 }
 
-/// A reader's store of `s` (S read here) serving `s`'s path as issued so far, `peer_bytes` its
-/// peer budget.
-fn reader(s: &Sid, peer_bytes: u64) -> Store {
+/// A reader's store of `s` (S read here) serving `s`'s path as issued so far.
+fn reader(s: &Sid) -> Store {
     let mut st = Dev::new().open();
     st.set_sync_set(&holding(&[(s, Holding::Read)])).unwrap();
-    st.set_caps(&caps(&[("peer_bytes", peer_bytes)]));
     st.serve_head(&s.id, &s.head().head).unwrap();
     st
 }
 
-// spec/sync-store.md §5 (Peer budget: a stamp vouches under S's head write key): a peer's entry
-// whose stamp does not verify under the head is charged as unstamped, so a forged stamp floods
-// no reader past the peer's bound; one under the head is charged to nobody.
+// spec/sync-store.md §6 (Taking a stamped entry: a stamp that verifies under no head write key
+// replaces no stamp held): a peer's entry whose stamp does not verify under the head is kept as
+// an unstamped one, and brought again it replaces no stamp held.
 #[test]
-fn a_forged_stamp_is_charged_as_unstamped() {
+fn a_forged_stamp_replaces_no_stamp_held() {
     let s = Sid::new(60);
-    let mut st = reader(&s, 1500);
-    let c = Source::Conn(ConnId(5));
+    let mut st = reader(&s);
     let forged = |b: BlobId| Entry { stamp: Some(osis_blob::sign_stamp(&role_key(RoleKey::Write, &Secret32::from_bytes([3; 32])), &s.id.name(), &b, &wrap(1), false)), ..stamped(&s, b, false) };
-    let (b1, x1) = blob(1000, Class::Durable, None);
-    let (b2, x2) = blob(1001, Class::Durable, None);
-    assert_eq!(st.log(&s.id, forged(b1), Some(x1), Some(c)).unwrap(), Code::OK);
-    assert_eq!(st.log(&s.id, forged(b2), Some(x2.clone()), Some(c)).unwrap(), Code::DEPOSIT_BUDGET_FULL, "past the peer's bound");
-    assert_eq!(st.log(&s.id, stamped(&s, b2, false), Some(x2), Some(c)).unwrap(), Code::OK, "vouched: charged to nobody");
-    // a forged stamp brought again replaces no stamp held
-    assert_eq!(st.log(&s.id, forged(b2), None, Some(c)).unwrap(), Code::OK);
-    assert_eq!(st.entry(&s.id, &b2).unwrap().unwrap().stamp, stamped(&s, b2, false).stamp);
-}
-
-// spec/sync-store.md §5 (Peer budget): a vouched entry's bringer, gone, hands it to a record whose
-// stream showed it; once the head moves past its stamp it is charged to that record and kept,
-// and goes with it.
-#[test]
-fn a_gone_bringer_passes_its_vouched_entries_on() {
-    const PRESENT: u8 = b'k';
-    let mut s = Sid::new(70);
-    let (b, x) = blob(100, Class::Durable, None);
-    let mut st = reader(&s, 10_000);
-    let rec = st.with_tx(|t| t.record_create([1; 32], &osis_store::Named::default())).unwrap();
-    assert_eq!(st.log(&s.id, stamped(&s, b, false), Some(x), Some(Source::Conn(ConnId(7)))).unwrap(), Code::OK);
-    st.with_tx(|t| t.record_put_row(&rec, PRESENT, &s.id, &b.0, Vec::new())).unwrap();
-    st.gone(Source::Conn(ConnId(7))).unwrap();
-    s.rotate(80);
-    st.serve_head(&s.id, &s.head().head).unwrap();
-    assert!(st.charge_unvouched(&s.id, &b).unwrap(), "charged to the record that showed it: kept");
-    st.gone(Source::Record(rec)).unwrap();
-    assert!(st.entry(&s.id, &b).unwrap().is_none(), "gone with that record");
-}
-
-// spec/sync-store.md §5 (Peer budget): a start ends every connection, so each source that is a
-// connection goes then: what one was charged passes to a record that showed it, else goes, and
-// the bringer of what one brought vouched is a record that showed it, or none, never the next
-// connection given the same number.
-#[test]
-fn a_start_passes_on_what_connections_brought() {
-    const PRESENT: u8 = b'k';
-    let mut s = Sid::new(70);
-    let dev = Dev::new();
-    let start = |st: &mut Store, s: &Sid| {
-        st.set_sync_set(&holding(&[(s, Holding::Read)])).unwrap();
-        st.set_caps(&caps(&[("peer_bytes", 10_000)]));
-        st.serve_head(&s.id, &s.head().head).unwrap();
-    };
-    let mut st = dev.open();
-    start(&mut st, &s);
-    let rec = st.with_tx(|t| t.record_create([1; 32], &osis_store::Named::default())).unwrap();
-    let (c7, c9) = (Source::Conn(ConnId(7)), Source::Conn(ConnId(9)));
-    // charged to connection 7: one a record showed, one none did
-    let (shown, x) = blob(100, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &x, false), Some(c7)).unwrap(), Code::OK);
-    let (unshown, x) = blob(101, Class::Durable, None);
-    assert_eq!(st.take_deposit(&deposit(&s, &x, false), Some(c7)).unwrap(), Code::OK);
-    st.with_tx(|t| t.record_put_row(&rec, PRESENT, &s.id, &shown.0, Vec::new())).unwrap();
-    // brought vouched by connection 9 alone, which was charged nothing
-    let (vouched, x) = blob(102, Class::Durable, None);
-    assert_eq!(st.log(&s.id, stamped(&s, vouched, false), Some(x), Some(c9)).unwrap(), Code::OK);
-    drop(st);
-    let mut st = dev.open();
-    start(&mut st, &s);
-    assert!(st.entry(&s.id, &unshown).unwrap().is_none(), "shown by no record: gone at the start");
-    assert!(st.entry(&s.id, &shown).unwrap().is_some(), "a record showed it: kept");
-    // the head moves past the stamp: connection 9 is gone, so the entry is not kept
-    s.rotate(80);
-    start(&mut st, &s);
-    assert!(!st.charge_unvouched(&s.id, &vouched).unwrap(), "its bringer went with the start");
-    assert!(st.entry(&s.id, &vouched).unwrap().is_none());
-    st.gone(Source::Record(rec)).unwrap();
-    assert!(st.entry(&s.id, &shown).unwrap().is_none(), "charged to the record that showed it");
-}
-
-/// A reader holding `n` entries stamped under S's first head, brought by one peer, one entry that
-/// peer brought unstamped, and one brought by a peer gone since; after a head move, one stamped
-/// under the new head. With the peer's budget at `budget` (`None`: room for the unstamped one and
-/// two old ones), each old carrier charged (`charge_unvouched`): (old ones kept, the gone peer's
-/// kept, entries left once the first peer goes too).
-fn old_key_carriers(n: usize, budget: Option<u64>) -> (usize, bool, usize) {
-    let mut s = Sid::new(70);
-    let c = Source::Conn(ConnId(6));
-    let olds: Vec<(BlobId, Vec<u8>)> = (0..n).map(|i| blob(100 + i, Class::Durable, None)).collect();
-    let (charged, xc) = blob(90, Class::Durable, None);
-    let budget = budget.unwrap_or((xc.len() + olds[0].1.len() + olds[1].1.len()) as u64);
-    let mut st = reader(&s, budget);
-    for (b, x) in &olds {
-        assert_eq!(st.log(&s.id, stamped(&s, *b, false), Some(x.clone()), Some(c)).unwrap(), Code::OK);
-    }
-    let unstamped = Entry { stamp: None, deposited: true, ..stamped(&s, charged, false) };
-    assert_eq!(st.log(&s.id, unstamped, Some(xc), Some(c)).unwrap(), Code::OK);
-    let (went, xw) = blob(92, Class::Durable, None);
-    assert_eq!(st.log(&s.id, stamped(&s, went, false), Some(xw), Some(Source::Conn(ConnId(7)))).unwrap(), Code::OK);
-    st.gone(Source::Conn(ConnId(7))).unwrap();
-    assert!(st.entry(&s.id, &went).unwrap().is_some(), "vouched: it stays with its peer gone");
-    s.rotate(80);
-    st.serve_head(&s.id, &s.head().head).unwrap();
-    let (fresh, xf) = blob(91, Class::Durable, None);
-    assert_eq!(st.log(&s.id, stamped(&s, fresh, false), Some(xf), Some(c)).unwrap(), Code::OK);
-    let kept = olds.iter().filter(|(b, _)| st.charge_unvouched(&s.id, b).unwrap()).count();
-    let went_kept = st.charge_unvouched(&s.id, &went).unwrap();
-    assert!(st.charge_unvouched(&s.id, &fresh).unwrap() && st.charge_unvouched(&s.id, &charged).unwrap(), "vouched, or charged already: unchanged");
-    assert_eq!(st.tombstone(&s.id, &olds[0].0).unwrap(), None, "none tombstoned");
-    st.gone(c).unwrap();
-    (kept, went_kept, st.entries(&s.id).unwrap().len())
-}
-
-// spec/sync-store.md §5 (Peer budget), spec/commits.md §4 (Pending storage): a stamp vouches only
-// under the head; otherwise the entry is charged. After a head move each carrier the old write key
-// stamped is charged to the peer that brought it: within its budget all n and 10n stay (an honest
-// rotation loses none) and go with that peer as charged entries do; past it the rest are not kept,
-// so what stays does not grow with what was stamped. One whose peer went is not kept; one stamped
-// under the new head stays uncharged.
-#[test]
-fn a_stamp_vouches_only_under_the_head() {
-    for n in [3usize, 30] {
-        let (kept, went, left) = old_key_carriers(n, Some(1 << 20));
-        assert_eq!((kept, went, left), (n, false, 1), "within budget, at {n}: all charged, gone with their peer; the new head's stays");
-        let (kept, _, left) = old_key_carriers(n, None);
-        assert_eq!((kept, left), (2, 1), "past the budget, at {n}: two kept");
-    }
+    let (b, x) = blob(1001, Class::Durable, None);
+    assert_eq!(st.log(&s.id, stamped(&s, b, false), Some(x), true).unwrap(), Code::OK);
+    assert_eq!(st.log(&s.id, forged(b), None, true).unwrap(), Code::OK);
+    assert_eq!(st.entry(&s.id, &b).unwrap().unwrap().stamp, stamped(&s, b, false).stamp);
 }
 
 // spec/history.md §12 (Forgetting: no delete of one of its blobs within `TOMBSTONE_LIFETIME`): the
@@ -1490,8 +1249,8 @@ fn a_blobs_tombstones_are_known_by_the_blob_until_they_end() {
     st.set_sync_set(&holding(&[(&s1, Holding::Read), (&s2, Holding::Read)])).unwrap();
     let (b, x) = blob(100, Class::Durable, None);
     let e = Entry { blob: b, wrap: wrap(1), stamp: None, deposited: false, own: true, role: false, class: Class::Durable, expires: None };
-    assert_eq!(st.log(&s1.id, e.clone(), Some(x), None).unwrap(), Code::OK);
-    assert_eq!(st.log(&s2.id, e, None, None).unwrap(), Code::OK);
+    assert_eq!(st.log(&s1.id, e.clone(), Some(x), false).unwrap(), Code::OK);
+    assert_eq!(st.log(&s2.id, e, None, false).unwrap(), Code::OK);
     assert!(st.tombstoned_under(&b).unwrap().is_empty());
     st.drop_entry(&s1.id, &b, Vec::new()).unwrap();
     st.drop_entry(&s2.id, &b, Vec::new()).unwrap();

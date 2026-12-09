@@ -13,7 +13,7 @@
 //! re-seal asks). The transaction where the last goes, or that took the commit from nothing,
 //! forgets its pending copy (`settle`): its parts count as never received.
 //!
-//! Who supplies a carrier: an entry, any peer, within its unvouched budget (spec/sync-store.md §5);
+//! Who supplies a carrier: an entry, any peer (unbounded per peer: issues/resource-limits.md);
 //! a report, anyone, but it carries only what `take_holder_keys` takes along a current holder's
 //! chain, one report per unit. Each carried commit is bytes of its carrier, so what pends for
 //! reports is bounded by the reports held.

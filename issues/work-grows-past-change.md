@@ -23,7 +23,7 @@ With holders:
 - issues/holder-key-churn.md: a removal from m holders costs the network m² (rule); a joiner judges every member's role commits first.
 
 Coarse reruns:
-- issues/derived-state-recomputed.md (engine memos, sync read, status, grants watches, failed addenda, stub covering), issues/dispute-writes-kept-uncharged.md (listing), issues/sync-unbuilt.md (Coarse wake).
+- issues/derived-state-recomputed.md (engine memos, sync read, status, grants watches, failed addenda, stub covering), issues/resource-limits.md (dispute listing), issues/sync-unbuilt.md (Coarse wake).
 
 With units and things:
 - issues/many-units-cost.md: work per unit held at a reconnect or first sync (a first Hit, ephemeral presence relisted each connection, an attach).

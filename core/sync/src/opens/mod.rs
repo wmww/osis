@@ -1052,8 +1052,7 @@ impl Opens {
     }
 
     /// The end of the node's step: what changed of each record is written, records past the
-    /// budget go (least recently used first, none a connection holds) with what was charged to
-    /// them, in one transaction (`Store::write_records`), memory's with them; a kept record no
+    /// budget go (least recently used first, none a connection holds), in one transaction (`Store::write_records`), memory's with them; a kept record no
     /// connection holds stays in memory while it has a member, without its peer's filter entries
     /// (read again at its next take). Returns the records that went (evicted, and others of
     /// a pair dropped). A store failure met during the step fails it here.
@@ -1805,7 +1804,7 @@ impl Opens {
     }
 
     /// spec/sync-opens.md §3 One record per pair: record `id`, of the pair `conn` holds, goes
-    /// (at `flush`, with its charges, as an eviction), each member it held re-marked on `conn`.
+    /// (at `flush`, as an eviction), each member it held re-marked on `conn`.
     fn drop_record(&mut self, ctx: &mut Ctx, id: RecordId, conn: ConnId) {
         // in memory, with its members, whether or not a start followed it
         if self.load(ctx, id).is_none() {
@@ -3911,10 +3910,7 @@ impl Opens {
                 // taken only for S shared here (spec/sync-opens.md §4 What a request is
                 // answered); else 14, as for a unit not synced here
                 OfferItem::Deposit(d) if ctx.store.unit_named(&d.unit).is_none_or(|s| self.member(conn, &s).is_none()) => SharedItem::code(Code::DECLINED),
-                OfferItem::Deposit(d) => {
-                    let src = self.record(conn).map_or(crate::store::Source::Conn(conn), crate::store::Source::Record);
-                    SharedItem::code(ctx.holds.deposit(src, &d))
-                }
+                OfferItem::Deposit(d) => SharedItem::code(ctx.holds.deposit(&d)),
             };
             answers.push(a);
         }

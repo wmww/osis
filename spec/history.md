@@ -178,7 +178,7 @@ A commit's `expires` ends every delta of it at every node at once.
 A node keeps no delta it judges invalid, but its own and role commits'.
 - **Invalid**: a node drops a held delta it judges invalid at the end of the transaction that judged it, whatever its keep bounds, never as covered. A delta of an applied commit never received that it judges invalid drops so too, with no body, and is not fetched. An unjudgeable or waiting one (spec/commits.md §4) is not judged.
 - It keeps only:
-  - a delta of a role commit: the role timeline reads every held grant-class part, of any validity (spec/validity.md §1), and a unit holds the commit whole (one giving nothing goes as §12 Charged out);
+  - a delta of a role commit: the role timeline reads every held grant-class part, of any validity (spec/validity.md §1), and a unit holds the commit whole;
   - a delta of its own commit: its user is told the write was refused and may write it again.
 - While a delta stays invalid and its commit is known (§12), a copy arriving again is not taken; once valid its drop no longer stands (§1). Its writer and any node that held it valid log it again (spec/sync-judgement.md §4).
 - A commit with no part held left and a part dropped as invalid stays known only while an entry of it is (spec/commits.md §4 Pending storage).
@@ -213,8 +213,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
 - **Covered or gone**: a node forgets an unlogged content commit or content compaction snapshot once each part of it is dropped as covered, as invalid, or as a fire out of history or past its expiry, is not held on a thing whose record is not held, or, of another's commit and not `created.0`, is not received and unanswered (spec/sync-judgement.md §4 Asked by ID).
 - **Purged**: it forgets an unlogged content commit of either class once nothing of it waits and it holds of it only parts gone for a purge: one at least, none past its `expires`, none permanent, none `created.0`, none listed (§13).
 - **Purge requests**: it forgets a commit carrying a purge request, each part dropped as covered or as invalid and one at least as invalid, once the commit is not lasting and the request holds the right over no delta it could name (no purge-by over any purge author its author could write gives it a right).
-- **Charged out**: it forgets another's role commit giving nothing (spec/validity.md §4 What gives) whole once no entry of it is held (spec/sync-store.md §5 Peer budget), whatever a source shows.
-- **Kept**: every other commit is kept: other role commits, a thing's first commit (its `created.0` part never drops), a lasting commit, a commit carrying a request but as above, a snapshot not so covered.
+- **Kept**: every other commit is kept: role commits, whatever they give (spec/validity.md §4 What gives), a thing's first commit (its `created.0` part never drops), a lasting commit, a commit carrying a request but as above, a snapshot not so covered.
 - **Ephemeral**: an ephemeral commit goes whole, header included, once none of its parts is held and none waits (spec/sync-compaction.md §2); a purged one, or one with a part dropped as invalid, goes as a durable one.
 - **As never received**: a forgotten commit reads as never received: no list names it (spec/validity.md §1), and its covers stand for it.
   - A removal of its author names its writer's own cover instead (spec/validity.md §1.7 Own cover).

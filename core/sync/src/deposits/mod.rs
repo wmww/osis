@@ -44,7 +44,7 @@ pub trait Net {
     /// Moves at each arrival of the peer's filter (spec/sync-deposits.md §1: a refused Deposit item
     /// waits for the next).
     fn filter_generation(&self, conn: ConnId) -> u64;
-    /// Where that peer's charges and rows live.
+    /// Where that peer's rows live.
     fn source(&self, conn: ConnId) -> Source;
     fn request(&mut self, conn: ConnId, m: Msg) -> Option<RequestId>;
     fn answer(&mut self, conn: ConnId, id: RequestId, m: Msg);

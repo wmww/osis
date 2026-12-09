@@ -2026,24 +2026,12 @@ impl Engine {
         r
     }
 
-    /// No entry in the sync store names a blob of commit `id` any more (sync's
+    /// No entry in the sync store names a blob of pending commit `id` any more (sync's
     /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
-    /// last carrier its pending copy (`carriers`). Another's held role commit giving nothing held
-    /// (`Meta::gives`, `Core::judge_gives`: not kept) is held only while an entry of it is, charged
-    /// to its bringer, so what one peer brings that no pass here applies is bounded by that peer's
-    /// budget (spec/validity.md §4 What gives): with its last entry it goes whole, as never
-    /// received (`forget_commits`), and is pulled again where shown, or once a role on its things
-    /// moves (`Engine::role_moves`). Forgetting it moves no reading: nothing that gives reads it.
-    /// Whether something went.
+    /// last carrier its pending copy (`carriers`). Whether it went.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
-            let me = self.core.tid();
-            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.author != me) {
-                return Ok(false);
-            }
-            self.forget_commits(&[*id])?;
-            self.reexamine()?;
-            return Ok(true);
+            return Ok(false);
         }
         let id = *id;
         self.run(|tx| carriers::entry_gone(tx, &id))?;

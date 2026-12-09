@@ -4,8 +4,8 @@
 //! One store of ciphertext per node for every unit it holds, read and kept unread alike:
 //! entries (wrap or filler, stamp, deposited flag), tombstones, blob bytes once per node, the
 //! head each unit serves, the node log with its per-unit index, usage against the caps and
-//! the deposit budget, charges against each peer's budget, and the rows a source's record keeps
-//! of what this node logged again there. Ephemeral entries, their tombstones and bytes live in a
+//! the deposit budget, and the rows a source's record keeps of what this node logged again
+//! there. Ephemeral entries, their tombstones and bytes live in a
 //! second store kept in memory (`Inner::ram`), with the same rows and the same rules
 //! (`entries`), beside the memory part of the log (`memory`). It is the engine's ciphertext door
 //! (`osis_store::CipherStore`, `cipher`): `Store` is a cheap handle over one locked store, held by
@@ -91,9 +91,6 @@ pub struct Policy {
     /// Ephemeral bytes held in memory per unit kept unread, and in total.
     pub memory_bytes: u64,
     pub memory_total: u64,
-    /// Bytes of unstamped entries giving nothing held one peer may charge (spec/sync-store.md §5
-    /// Peer budget; 0: no such entry is kept; infinity: one peer fills the store).
-    pub peer_bytes: u64,
     /// The deposit budget per unit, raised to the spec's recommended minimum.
     pub deposit_entries: u64,
     pub deposit_bytes: u64,
@@ -108,7 +105,6 @@ impl Default for Policy {
             total_bytes: 8 * 1024 * MIB,
             memory_bytes: 16 * MIB,
             memory_total: 256 * MIB,
-            peer_bytes: 64 * MIB,
             deposit_entries: 0,
             deposit_bytes: 0,
         }
@@ -126,7 +122,6 @@ impl Policy {
             total_bytes: get("total_bytes", d.total_bytes),
             memory_bytes: get("memory_bytes", d.memory_bytes),
             memory_total: get("memory_total", d.memory_total),
-            peer_bytes: get("peer_bytes", d.peer_bytes),
             deposit_entries: get("deposit_entries", d.deposit_entries),
             deposit_bytes: get("deposit_bytes", d.deposit_bytes),
         }
@@ -459,27 +454,11 @@ impl std::fmt::Debug for Store {
 }
 
 impl Store {
-    /// A store over `backend` and `root`, created there if none is. Entries a connection with no
-    /// record brought that still gave nothing held go: every connection ended with the last start.
+    /// A store over `backend` and `root`, created there if none is.
     pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
         let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), heads: head::Heads::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default() };
-        inner.write(|t, env| {
-            // a start ends every connection: each one charged or bringing goes (connection
-            // numbers start again, so none may name the next one given it)
-            let mut conns = BTreeSet::new();
-            for prefix in [rows::CHARGED, rows::BROUGHT] {
-                for (k, _) in t.scan_local(&[prefix, &[rows::CONN]].concat(), b"", usize::MAX)? {
-                    let id = k.get(prefix.len() + 1..prefix.len() + 9).and_then(|x| x.try_into().ok()).ok_or(crate::types::Error::Store(osis_store::Error::Corrupt("charged row")))?;
-                    conns.insert(crate::types::ConnId(u64::from_be_bytes(id)));
-                }
-            }
-            for c in conns {
-                Self::gone_from(t, env, Source::Conn(c))?;
-            }
-            Ok(())
-        })?;
         // what it synced before the start (`set_holdings`): `leave` judges each again
         for (k, v) in inner.read(|t, _| Ok(t.scan_local(rows::SYNCS, b"", usize::MAX)?))? {
             let s = rows::tail_sync(&k)?;
@@ -710,7 +689,7 @@ impl Store {
     }
 
     /// The deposited (unstamped) entries of S, durable then ephemeral (stamped reads). O(S's
-    /// deposits), which its deposit budget and the peer budgets bound.
+    /// deposits), which the deposit budget bounds at a node keeping S unread.
     pub fn deposits(&self, s: &Unit) -> Result<Vec<Entry>> {
         Ok(self.all_of(&[rows::DEPOSITED, &s.to_bytes()].concat())?.into_iter().map(|(_, e)| e).collect())
     }
@@ -919,29 +898,22 @@ impl Store {
     // Writes by this node's own judgement
 
     /// Logs entry `e` under S in this node's own store (a reader's judgement or an own entry),
-    /// with `bytes` unless held already; replaces the wrap, stamp and flags of one held. An
-    /// unstamped one is charged to `from` (spec/sync-store.md §5 Peer budget) until stamped or
-    /// `uncharge`d; a new one past `from`'s peer budget is not kept (5). Refused: a tombstoned
-    /// blob ID (never logged again under it), an expired or malformed blob, a relay-only one
-    /// (never held).
-    pub fn log(&mut self, s: &Unit, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>) -> Result<Code> {
-        self.log_checked(s, e, bytes, from, None, false)
-    }
-
-    /// `log` of an entry that gives this node something held (spec/sync-store.md §5 Peer budget):
-    /// charged to no one, `from` kept as the peer that brought it, charged to it once the entry
-    /// neither gives nor vouches (`charge_unvouched`).
-    pub fn log_given(&mut self, s: &Unit, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>) -> Result<Code> {
-        self.log_checked(s, e, bytes, from, None, true)
+    /// with `bytes` unless held already; replaces the wrap, stamp and flags of one held. `peer`:
+    /// a peer brought it, so its stamp counts only where it verifies under S's head write key
+    /// (spec/sync-store.md §6 Stamp), and one that does not replaces no stamp held. Refused: a
+    /// tombstoned blob ID (never logged again under it), an expired or malformed blob, a
+    /// relay-only one (never held).
+    pub fn log(&mut self, s: &Unit, e: Entry, bytes: Option<Vec<u8>>, peer: bool) -> Result<Code> {
+        self.log_checked(s, e, bytes, peer, None)
     }
 
     /// A peer's stamp `stamp` for held entry `b` of S under the same wrap, applied in stream
     /// order (spec/sync-streams.md §4 Applying): logged on an entry held unstamped, judged as any
-    /// peer's stamp (charged to `from` unless it vouches); one under `head` (a head write key of
+    /// peer's stamp; one under `head` (a head write key of
     /// S's thing as the engine judges it, which the served head may not follow yet) replaces a
     /// held one that is not (stamped in place on a head move). A held stamp's kept verdict
     /// answers for it, and the new one is checked once.
-    pub fn take_stamp(&mut self, s: &Unit, b: &BlobId, wrap: &crate::types::Wrap, stamp: &osis_crypto::Signature, head: Option<osis_crypto::VerifyingKey>, from: Source) -> Result<()> {
+    pub fn take_stamp(&mut self, s: &Unit, b: &BlobId, wrap: &crate::types::Wrap, stamp: &osis_crypto::Signature, head: Option<osis_crypto::VerifyingKey>) -> Result<()> {
         let Some(e) = self.entry(s, b)? else { return Ok(()) };
         if e.stamp == Some(*stamp) || e.wrap != *wrap || self.blob_len(b)?.is_none() {
             return Ok(());
@@ -953,20 +925,20 @@ impl Store {
         };
         let e = Entry { stamp: Some(*stamp), deposited: false, ..e };
         match at_head {
-            Some(v) => self.log_checked(s, e, None, None, Some(v), false).map(drop),
+            Some(v) => self.log_checked(s, e, None, false, Some(v)).map(drop),
             // a held stamp stays (`log`: one that does not vouch replaces none)
             None => {
                 // checked under the served head as any peer's stamp: once, where it bears `head`
                 let served = self.head(s)?;
                 let checked = head.filter(|k| served.is_some_and(|h| h.bears(osis_crypto::RoleKey::Write, k))).map(|_| None);
-                self.log_checked(s, e, None, Some(from), checked, false).map(drop)
+                self.log_checked(s, e, None, true, checked).map(drop)
             }
         }
     }
 
     /// `log`, with the verdict on `e`'s stamp under S's head already checked (`checked`), else
-    /// checked here for a peer's stamp; `given`: it gives something held (`log_given`).
-    fn log_checked(&mut self, s: &Unit, e: Entry, bytes: Option<Vec<u8>>, from: Option<Source>, checked: Option<Option<Vouch>>, given: bool) -> Result<Code> {
+    /// checked here for a peer's stamp.
+    fn log_checked(&mut self, s: &Unit, e: Entry, bytes: Option<Vec<u8>>, peer: bool, checked: Option<Option<Vouch>>) -> Result<Code> {
         let mut g = self.lock();
         let b = e.blob;
         let found = match &bytes {
@@ -977,11 +949,11 @@ impl Store {
             Ok(x) => x,
             Err(c) => return Ok(c),
         };
-        // a peer's stamp vouches only under S's head write key (spec/sync-store.md §5 Peer budget):
-        // one that does not verify there is charged as unstamped, and replaces no stamp held
-        // checked once where it enters, its verdict kept with the entry: one kept with a held copy
-        // of exactly this wrap and stamp answers (`Vouch`)
-        let vouch = match (&e.stamp, from, checked) {
+        // a peer's stamp vouches only under S's head write key (spec/sync-store.md §6 Stamp): one
+        // that does not verify there replaces no stamp held; checked once where it enters, its
+        // verdict kept with the entry: one kept with a held copy of exactly this wrap and stamp
+        // answers (`Vouch`)
+        let vouch = match (&e.stamp, peer, checked) {
             (_, _, Some(v)) => v,
             (Some(stamp), _, None) => {
                 let kept = g.find(s, &b)?.filter(|(_, r)| (r.wrap, r.stamp) == (e.wrap, e.stamp)).and_then(|(_, r)| r.vouch);
@@ -989,17 +961,12 @@ impl Store {
             }
             _ => None,
         };
-        let vouched = match (&e.stamp, from) {
+        let vouched = match (&e.stamp, peer) {
             (None, _) => false,
-            (Some(_), None) => true,
-            (Some(_), Some(_)) => vouch.is_some(),
+            (Some(_), false) => true,
+            (Some(_), true) => vouch.is_some(),
         };
-        let free = vouched || given;
-        let charged = if free { None } else { from };
-        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: e.deposited, own: e.own, role: e.role, elsewhere: false, class, expires, size: 0, charged, brought: if free { from } else { None }, vouch };
-        // a vouched or giving copy of a held one: off any charge, its bringer kept for when it
-        // neither vouches nor gives
-        let brought = |old: &EntryRow| if free { from.or(old.charged).or(old.brought) } else { old.brought };
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: e.deposited, own: e.own, role: e.role, elsewhere: false, class, expires, size: 0, vouch };
         let stamp = |old: &EntryRow| if vouched || old.stamp.is_none() { e.stamp } else { old.stamp };
         // a verdict stays only with the wrap and stamp it was made on
         let kept = |old: &EntryRow, st: Option<osis_crypto::Signature>| if (old.wrap, old.stamp) == (e.wrap, st) { old.vouch } else { None };
@@ -1009,12 +976,8 @@ impl Store {
         };
         // a held one keeps its size and record of being held elsewhere, and gains what this copy
         // brings
-        let merged = |old: &EntryRow| EntryRow { size: old.size, elsewhere: old.elsewhere, stamp: stamp(old), charged: if free { None } else { old.charged }, brought: brought(old), own: old.own || e.own, role: old.role || e.role, vouch: vouch(old), ..row.clone() };
+        let merged = |old: &EntryRow| EntryRow { size: old.size, elsewhere: old.elsewhere, stamp: stamp(old), own: old.own || e.own, role: old.role || e.role, vouch: vouch(old), ..row.clone() };
         let memory = class == Class::Ephemeral;
-        let durable = match charged {
-            Some(src) => g.read(|t, _| source_charge(t, src))?,
-            None => 0,
-        };
         g.write_in(memory, |t, env| {
             if entries::tombstone(t, s, &b)?.is_some() {
                 return Ok(Code::TOMBSTONED);
@@ -1027,11 +990,6 @@ impl Store {
                 // an ephemeral entry is held with its bytes alone (it has no time to wait for them)
                 if memory && size.is_none() {
                     return Ok(Code::MALFORMED);
-                }
-                if let Some(src) = charged
-                    && over_peer_budget(env, src, size.unwrap_or(0), durable)
-                {
-                    return Ok(Code::DEPOSIT_BUDGET_FULL);
                 }
                 entries::insert(t, env, s, &b, row.clone(), bytes)?;
                 return Ok(Code::OK);
@@ -1072,37 +1030,6 @@ impl Store {
         Ok(g.write_in(true, |t, env| entries::lift(t, env, s, b))? | g.write(|t, env| entries::lift(t, env, s, b))?)
     }
 
-    /// Entry `b` of S, a peer's kept uncharged, that gives nothing held now (or never did, kept
-    /// for its stamp): unless its stamp vouches (verifies under S's head write key,
-    /// spec/sync-store.md §5 Peer budget), charged to the peer that brought it, as an unstamped
-    /// one. Past that peer's budget, or with its peer gone, it is not kept (no tombstone: fetched
-    /// again where present). Whether it was kept.
-    pub fn charge_unvouched(&mut self, s: &Unit, b: &BlobId) -> Result<bool> {
-        let mut g = self.lock();
-        let Some((memory, old)) = g.find(s, b)? else { return Ok(false) };
-        let next = g.read(|t, env| unvouched(t, env, s, b, &old))?;
-        g.write_in(memory, |t, env| match &next {
-            Some(Some(new)) => entries::change(t, env, s, b, &old, new.clone()),
-            Some(None) => Ok(()),
-            None => entries::remove(t, env, s, b, Removal::Untombed).map(drop),
-        })?;
-        Ok(next.is_some())
-    }
-
-    /// Entry `b` of S gives this node something held: its charge to the peer that brought it ends.
-    pub fn uncharge(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
-        // its claim pages with it (spec/wire.md §5 Claim pages: a page gives what its blob does)
-        for p in self.pages_of(s, b)? {
-            self.uncharge(s, &p)?;
-        }
-        let mut g = self.lock();
-        let Some((memory, old)) = g.find(s, b)? else { return Ok(()) };
-        if old.charged.is_none() {
-            return Ok(());
-        }
-        g.write_in(memory, |t, env| entries::change(t, env, s, b, &old, EntryRow { charged: None, brought: old.charged, ..old.clone() }))
-    }
-
     /// Whether a source was recorded holding entry `b` of S (`set_elsewhere`).
     pub fn elsewhere(&self, s: &Unit, b: &BlobId) -> Result<bool> {
         Ok(self.lock().find(s, b)?.is_some_and(|(_, r)| r.elsewhere))
@@ -1141,49 +1068,6 @@ impl Store {
         })
     }
 
-    /// The peer budget (spec/sync-store.md §5): what one peer's entries giving nothing held may
-    /// be charged, and, apart, its rows of entries not held (`streams::ROW_COST` each).
-    pub fn peer_bytes(&self) -> u64 {
-        self.lock().policy.peer_bytes
-    }
-
-    /// A presence row `src` showed of S was not kept for its peer budget (spec/sync-judgement.md
-    /// §4 What a source holds): `src` is marked for S as a room mark marks it (written before its
-    /// place passes what showed it), owed once its charges fall (`rows_freed`) or an input of
-    /// S's wants moves (`marks_owed`).
-    pub fn row_refused(&mut self, s: &Unit, src: Source) -> Result<()> {
-        let mut g = self.lock();
-        if g.mark(s, src)?.is_some() {
-            return Ok(());
-        }
-        g.write_in(source::home(src), |t, _| Ok(set_marks(t, s, &[src], Some(rows::ROOM_ROWS))?))
-    }
-
-    /// `src` released a charged row: each mark at `src` standing for a row refused is owed
-    /// (`refused_may_be_gone`); one standing for a cap's room waits for that room.
-    /// O(the units it shows).
-    pub fn rows_freed(&mut self, src: Source) -> Result<()> {
-        let marked: Vec<Unit> = {
-            let mut g = self.lock();
-            g.read_in(source::home(src), |t, _| Ok(source::tag_rows_of(t, src, ROOM_AT)?.into_iter().filter(|(_, _, v)| v.as_slice() == [rows::ROOM_ROWS]).map(|(s, _, _)| s).collect()))?
-        };
-        for s in marked {
-            self.refused_may_be_gone(&s, src)?;
-        }
-        Ok(())
-    }
-
-    /// An input of S's wants moved (spec/sync-judgement.md §4 What a source holds): each
-    /// standing mark of S is owed.
-    pub fn marks_owed(&mut self, s: &Unit) -> Result<()> {
-        for (src, owed) in self.room_marks(s)? {
-            if !owed {
-                self.refused_may_be_gone(s, src)?;
-            }
-        }
-        Ok(())
-    }
-
     /// A stamped entry a node keeping S unread pulled (spec/sync-store.md §6 Taking a stamped
     /// entry), with its bytes. Refused: S not kept unread (14); an oversized (3) or malformed (2)
     /// blob; a relay-only one (14: relay-only rules); its prefix expiry passed (7); its blob ID
@@ -1214,7 +1098,7 @@ impl Store {
             Ok(r) => r,
             Err(c) => return Ok(c),
         };
-        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: false, own: false, role, elsewhere: false, class, expires, size: 0, charged: None, brought: None, vouch };
+        let row = EntryRow { wrap: e.wrap, stamp: e.stamp, deposited: false, own: false, role, elsewhere: false, class, expires, size: 0, vouch };
         let short = g.write_in(class == Class::Ephemeral, |t, env| {
             if entries::tombstone(t, s, &b)?.is_some() {
                 return Ok(Ok(Code::TOMBSTONED));
@@ -1242,11 +1126,11 @@ impl Store {
     }
 
     /// A Deposit item (spec/sync-deposits.md §1), taken by one rule at every node holding its sync
-    /// ID, whoever offers it (`from`: where its charge lives). Answers: 0 taken, or held or
-    /// dropped already (nothing changes); 4 for a unit in the sync set whose head this node
-    /// does not hold yet; 5 past the deposit budget or the peer's; 12 past S's caps; 14 a bad
+    /// ID, whoever offers it. Answers: 0 taken, or held or dropped already (nothing changes); 4
+    /// for a unit in the sync set whose head this node does not hold yet; 5 past the deposit
+    /// budget; 12 past S's caps; 14 a bad
     /// signature, a relay-only, oversized, malformed or expired blob, a unit not synced.
-    pub fn take_deposit(&mut self, d: &DepositItem, from: Option<Source>) -> Result<Code> {
+    pub fn take_deposit(&mut self, d: &DepositItem) -> Result<Code> {
         let mut g = self.lock();
         let Some(s) = g.names.get(&d.unit).copied() else { return Ok(Code::DECLINED) };
         let Some(holding) = g.holding(&s) else { return Ok(Code::DECLINED) };
@@ -1274,18 +1158,13 @@ impl Store {
             if u.deposits + mem_usage.deposits + 1 > be || u.deposit_bytes + mem_usage.deposit_bytes + size > bb {
                 return Ok(Err(Code::DEPOSIT_BUDGET_FULL));
             }
-            if let Some(src) = from
-                && over_peer_budget(env, src, size, source_charge(t, src)?)
-            {
-                return Ok(Err(Code::DEPOSIT_BUDGET_FULL));
-            }
             Ok(Ok(role))
         })?;
         let role = match checked {
             Ok(r) => r,
             Err(c) => return Ok(c),
         };
-        let row = EntryRow { wrap: d.wrap, stamp: None, deposited: true, own: false, role, elsewhere: false, class, expires, size: 0, charged: from, brought: None, vouch: None };
+        let row = EntryRow { wrap: d.wrap, stamp: None, deposited: true, own: false, role, elsewhere: false, class, expires, size: 0, vouch: None };
         let caps = holding == Holding::Unread && !role;
         g.write_in(memory, |t, env| {
             if caps && make_room(t, env, &s, size + ENTRY_OVERHEAD)?.is_some() {
@@ -1647,16 +1526,13 @@ impl Store {
         g.write_in(true, |t, env| drop_entries(t, env, s))
     }
 
-    /// A source went: a connection closed, or a peer's record was dropped (spec/sync-store.md §5
-    /// Peer budget: a lost record is a first contact). Each entry charged to it that still gives
-    /// nothing held moves to a record known to hold it (`heir`), else goes (fetched
-    /// again where present), and what was kept for a connection alone goes. One transaction.
+    /// A source went: a connection closed, or a peer's record was dropped (a lost record is a
+    /// first contact): what was kept for it in memory goes, and its room marks.
     pub fn gone(&mut self, src: Source) -> Result<()> {
         let mut g = self.lock();
         // a connection's room marks go with its memory rows: each S they marked is judged again
         let marked = g.read_in(true, |t, _| Ok(source::syncs_under(t, src, ROOM_AT)?))?;
         Self::gone_memory(&mut g, src)?;
-        g.write(|t, env| Self::gone_from(t, env, src))?;
         for s in marked {
             g.unmark(&s, &[src], |_| Ok(()))?;
         }
@@ -1665,12 +1541,11 @@ impl Store {
 
     /// Writes `f` (opens' rows of the records in use), then drops the records `dropped` (others
     /// of a pair, spec/sync-opens.md §3 One record per pair) and those past `budget` that are not
-    /// `in_use` (`osis_store::Transaction::records_evict`), each passing what was charged to it
-    /// on or dropping it (as `gone`), all in one transaction: a record never goes leaving its
-    /// peer's entries charged to nobody. The records that went.
+    /// `in_use` (`osis_store::Transaction::records_evict`), all in one transaction. The records
+    /// that went.
     pub fn write_records(&mut self, budget: u64, in_use: &BTreeSet<RecordId>, dropped: &BTreeSet<RecordId>, f: impl FnOnce(&mut Transaction<'_>) -> std::result::Result<(), osis_store::Error>) -> Result<Vec<RecordId>> {
         let mut g = self.lock();
-        let evicted = g.write(|t, env| {
+        let evicted = g.write(|t, _| {
             f(t)?;
             let mut evicted = Vec::new();
             for id in dropped {
@@ -1679,9 +1554,6 @@ impl Store {
                 }
             }
             evicted.extend(t.records_evict(budget, in_use)?);
-            for id in &evicted {
-                Self::gone_from(t, env, Source::Record(*id))?;
-            }
             Ok(evicted)
         })?;
         for id in &evicted {
@@ -1697,37 +1569,9 @@ impl Store {
         Ok(evicted)
     }
 
-    /// `gone_from` in the memory part, and the source's memory rows go.
+    /// The source's memory rows go.
     fn gone_memory(g: &mut Inner, src: Source) -> Result<()> {
-        g.write_in(true, |t, env| {
-            Self::gone_from(t, env, src)?;
-            Ok(source::forget_source(t, src)?)
-        })
-    }
-
-    /// `src` went, in `t`'s part: each entry charged to it passes to its `heir`, else goes; each
-    /// it brought uncharged names its heir as bringer, or none. An ephemeral entry has no heir:
-    /// a peer's record keeps no presence of it, and it is relisted at the next join, living at
-    /// most its drift window.
-    fn gone_from(t: &mut Transaction<'_>, env: &mut Env<'_>, src: Source) -> Result<()> {
-        let heir = |t: &mut Transaction<'_>, env: &Env<'_>, s: &Unit, b: &BlobId, size: Option<u64>| if t.is_memory() { Ok(None) } else { heir(t, env, src, s, b, size) };
-        for (k, _) in t.scan_local(&[rows::CHARGED, &rows::source_bytes(src)].concat(), b"", usize::MAX)? {
-            let (s, b) = rows::tail_ids(&k)?;
-            let Some(old) = entries::get(t, &s, &b)? else { continue };
-            match heir(t, env, &s, &b, Some(old.size))? {
-                Some(to) => entries::change(t, env, &s, &b, &old.clone(), EntryRow { charged: Some(to), ..old })?,
-                None => drop(entries::remove(t, env, &s, &b, Removal::Untombed)?),
-            }
-        }
-        // what it brought uncharged names another bringer that showed it, or none
-        for (k, _) in t.scan_local(&[rows::BROUGHT, &rows::source_bytes(src)].concat(), b"", usize::MAX)? {
-            let (s, b) = rows::tail_ids(&k)?;
-            if let Some(old) = entries::get(t, &s, &b)? {
-                let brought = heir(t, env, &s, &b, None)?;
-                entries::change(t, env, &s, &b, &old.clone(), EntryRow { brought, ..old })?;
-            }
-        }
-        Ok(())
+        g.write_in(true, |t, _| Ok(source::forget_source(t, src)?))
     }
 
     // What a source's record keeps for `read` (spec/sync-judgement.md §5)
@@ -1902,60 +1746,6 @@ fn stamp_verdict(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobI
         Some((signed, k)) => Ok(Ok((signed == osis_blob::Signed::RoleEntry, Some(rows::vouch_of(k))))),
         None if head::earlier(t, env, s, |k| rows::verify_stamp(k, s, b, wrap, stamp).is_some())? => Ok(Err(Code::NOT_HEAD_KEY)),
         None => Ok(Err(Code::REFUSED)),
-    }
-}
-
-/// Where entry `b` of S that `src` brought goes when `src` does (spec/sync-store.md §5 Peer budget):
-/// a peer's record, not `src`, known to hold it, with room for its `size` when it
-/// is charged. Else nobody: the entry goes, and a stream that passed it would not bring it
-/// again. O(records that showed it).
-fn heir(t: &mut Transaction<'_>, env: &Env<'_>, src: Source, s: &Unit, b: &BlobId, size: Option<u64>) -> Result<Option<Source>> {
-    for rec in t.records_with_row(s, rows::tag::PRESENT, &b.0, usize::MAX)? {
-        let to = Source::Record(rec);
-        if to == src {
-            continue;
-        }
-        if let Some(n) = size
-            && over_peer_budget(env, to, n, source_charge(t, to)?)
-        {
-            continue;
-        }
-        return Ok(Some(to));
-    }
-    Ok(None)
-}
-
-/// What `Store::charge_unvouched` makes of entry row `old`: kept as it is (`Some(None)`: its own,
-/// charged or still vouching), kept charged to the peer that brought it (`Some(Some(row))`), or
-/// not kept (`None`).
-fn unvouched(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, old: &EntryRow) -> Result<Option<Option<EntryRow>>> {
-    if old.own || old.charged.is_some() {
-        return Ok(Some(None));
-    }
-    if let Some(stamp) = old.stamp
-        && head_vouch(t, env, s, b, &old.wrap, &stamp, old.vouch)?.is_some()
-    {
-        return Ok(Some(None));
-    }
-    Ok(match old.brought {
-        Some(src) if !over_peer_budget(env, src, old.size, source_charge(t, src)?) => Some(Some(EntryRow { charged: Some(src), brought: None, ..old.clone() })),
-        _ => None,
-    })
-}
-
-/// Whether `size` more bytes charged to `src` pass its peer budget (spec/sync-store.md §5 Peer
-/// budget): what its durable and ephemeral entries giving nothing held are charged so far.
-/// `durable`: what it is charged durably (`source_charge`, read in the durable store).
-fn over_peer_budget(env: &Env<'_>, src: Source, size: u64, durable: u64) -> bool {
-    let mem = env.mem.charges.get(&src).copied().unwrap_or(0);
-    durable.saturating_add(mem).saturating_add(size) > env.policy.peer_bytes
-}
-
-/// Bytes charged to a source by durable entries.
-fn source_charge(t: &mut Transaction<'_>, src: Source) -> Result<u64> {
-    match src {
-        Source::Record(rec) => entries::record_charge(t, &rec),
-        Source::Conn(c) => entries::conn_charge(t, c),
     }
 }
 

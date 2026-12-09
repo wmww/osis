@@ -1983,31 +1983,7 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
     // (spec/sync-set.md §3 Release)
     pass_end(p);
     drop_covered(played, p);
-    at(p, &o.later, "later")?;
-    forgetting_alike(p, played)
-}
-
-/// spec/validity.md §4 What gives: another's role commit giving nothing here goes whole with its
-/// last entry (`release_entry`, as sync does past its bringer's budget) and nothing read moves
-/// with it: the node shows and lists the disputes it did, so what it keeps of another side (a
-/// dispute's contested write) is all its reading needs, whoever wrote the rest.
-fn forgetting_alike(p: &mut Peer, played: &Played) -> Result<(), String> {
-    let idle: Vec<CommitId> = p.engine.commit_ids().into_iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind.is_role()) && !p.engine.gives(c)).collect();
-    if idle.is_empty() {
-        return Ok(());
-    }
-    let (shows, listed) = (shown(p, &played.things), crate::disputes::listed(p));
-    for c in &idle {
-        p.engine.release_entry(c).unwrap();
-    }
-    if let Some(d) = shown_differs(&shows, &shown(p, &played.things), &|_| false) {
-        return Err(format!("forgetting role commits giving nothing ({}) moved a read: {d}", idle.len()));
-    }
-    let now = crate::disputes::listed(p);
-    if now != listed {
-        return Err(format!("forgetting role commits giving nothing moved the disputes:\n  want {listed:?}\n  got  {now:?}"));
-    }
-    Ok(())
+    at(p, &o.later, "later")
 }
 
 /// `node_checks` of a fresh node given `order` (all of it held) on `way`, against the

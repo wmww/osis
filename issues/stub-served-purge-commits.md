@@ -3,7 +3,7 @@
 > Priority: low
 > Tags: sync, spec
 
-**Now** (spec and code agree): `Engine::role_entry` counts a blob of a role commit, of a commit carrying a purge request, or a record blob; osis-sync `streams::serve::shown` shows a stub member those alone, judged by the stamp's domain where the server keeps the unit unread. So a stub of a thing with much purged content holds every purge-request commit on it, stamped (so uncharged), unopened, for as long as the purge request is kept (spec/history.md §12 Forgetting).
+**Now** (spec and code agree): `Engine::role_entry` counts a blob of a role commit, of a commit carrying a purge request, or a record blob; osis-sync `streams::serve::shown` shows a stub member those alone, judged by the stamp's domain where the server keeps the unit unread. So a stub of a thing with much purged content holds every purge-request commit on it, stamped, unopened, for as long as the purge request is kept (spec/history.md §12 Forgetting).
 
 **Why it is so**: a server keeping S unread can tell a role entry only by its stamp or deposit signature's domain (`"osis v1 role entry"`), and purge-request commits need that domain to pass the caps at such a server.
 

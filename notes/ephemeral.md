@@ -74,7 +74,7 @@ Ephemeral data is Core's memory class end to end.
 | `MAX_RELAY_BLOB` 64 KiB (spec/wire.md §2) | resource bound: larger relay-only blobs refused, not sent (`EphemeralRefused`) | no signals / 8 MiB pushed per entry per subscriber |
 | relay rate per unit: `RelayLimits` 6000 and 32 MiB per minute | resource bound: code 4 | no signals / traffic at line rate times subscribers |
 | ephemeral tombstone lifetime: `MAX_DRIFT` (spec/wire.md §2) | minor consequence: past it a holder that missed the deletion may log the entry again; the next writer finding it covered deletes it again | logs again at once / memory per delete for 30 days |
-| memory commits known with no body, for a part dropped while invalid (`retention::kept_invalid`): no number of their own | kept until node-sync knows no entry of it or a restart; bounded by what peers list (peer cap or peer budget) | - |
+| memory commits known with no body, for a part dropped while invalid (`retention::kept_invalid`): no number of their own | kept until node-sync knows no entry of it or a restart; bounded by what peers list (issues/resource-limits.md) | - |
 | memory commits held only as purged leftovers (`retention::kept_purged`): no number of their own | kept while an entry is known or a delete of one is within `MAX_DRIFT`, then forgotten | leftovers outlive any fall's use / memory grows by every purged write until restart |
 
 ## Restarts and lost access

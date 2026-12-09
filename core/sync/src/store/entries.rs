@@ -1,16 +1,14 @@
 //! Entries: insert, change and remove one, with every row that goes with it (the blob index, the
-//! expiry and tombstone sweeps, usage, charges, the log event) in the caller's transaction, so a
+//! expiry and tombstone sweeps, usage, the log event) in the caller's transaction, so a
 //! crash keeps all of them or none.
 //!
 //! One set of rules for both parts of the store: `t` is a transaction of the durable store or of
 //! the memory store (`Inner::ram`, in memory mode: `t.is_memory()`), which hold the same rows. What
 //! differs by part is written here by `t.is_memory()`, and nothing else does: the log (the node
-//! log, or the memory log's counter, spec/sync-streams.md §3), where charges add up (a peer's
-//! record or a connection's row, or memory: an ephemeral entry's charge goes with its source), a
-//! tombstone's lifetime (`TOMBSTONE_LIFETIME`, or `MAX_DRIFT`, spec/sync-store.md §5), and the total
+//! log, or the memory log's counter, spec/sync-streams.md §3), a tombstone's lifetime (`TOMBSTONE_LIFETIME`, or `MAX_DRIFT`, spec/sync-store.md §5), and the total
 //! of every unit kept unread (the durable caps' alone).
 
-use super::rows::{self, BlobRow, EntryRow, Source, Tombstone, Usage, R, W};
+use super::rows::{self, BlobRow, EntryRow, Tombstone, Usage};
 use crate::types::Unit;
 use super::{Env, ENTRY_OVERHEAD, TOMB_OVERHEAD};
 use crate::types::{Entry, Result};
@@ -19,10 +17,6 @@ use osis_base::{BlobId, Time};
 use osis_engine::sync::Holding;
 use osis_store::{Shred, Transaction};
 
-/// The record row of the bytes charged to a peer (spec/sync-store.md §5 Peer budget): record-wide,
-/// charges are per peer, not per unit.
-use super::rows::tag::CHARGES;
-
 /// How an entry leaves.
 #[derive(Clone, Debug)]
 pub(crate) enum Removal {
@@ -30,7 +24,7 @@ pub(crate) enum Removal {
     Tomb(Tombstone),
     /// Its expiry: every holder removes it alone, so no event and no tombstone.
     Expired,
-    /// The caps gave way, or what its connection brought went with it: a deletion event, no
+    /// The caps gave way, or this node's judgement dropped it untombed: a deletion event, no
     /// tombstone (fetched again where present).
     Untombed,
 }
@@ -115,10 +109,8 @@ pub(crate) fn count(r: &EntryRow, sign: bool) -> impl Fn(&mut Usage) + use<> {
     }
 }
 
-/// Entry `b` of S goes from row `old` to `new`: its charges and S's usage move.
-fn recount(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, old: &EntryRow, new: &EntryRow) -> Result<()> {
-    charge(t, env, old, s, b, false)?;
-    charge(t, env, new, s, b, true)?;
+/// Entry `b` of S goes from row `old` to `new`: S's usage moves.
+fn recount(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, old: &EntryRow, new: &EntryRow) -> Result<()> {
     let (out, into) = (count(old, false), count(new, true));
     add_usage(t, env, s, |u| {
         out(u);
@@ -208,62 +200,6 @@ fn under(t: &mut Transaction<'_>, index: &[u8], b: &BlobId) -> Result<Vec<Unit>>
     Ok(rows.into_iter().filter_map(|(k, _)| k.get(k.len().saturating_sub(osis_blob::UNIT_LEN)..).and_then(Unit::from_bytes)).collect())
 }
 
-/// Bytes charged to record `rec` so far.
-pub(crate) fn record_charge(t: &mut Transaction<'_>, rec: &osis_store::RecordId) -> Result<u64> {
-    t.record_get_wide_row(rec, CHARGES, b"")?.map_or(Ok(0), |v| R::new(&v).u64())
-}
-
-/// Bytes charged to connection `c` so far.
-pub(crate) fn conn_charge(t: &mut Transaction<'_>, c: crate::types::ConnId) -> Result<u64> {
-    t.get_local(&rows::conn_total_key(c))?.map_or(Ok(0), |v| R::new(&v).u64())
-}
-
-fn charge(t: &mut Transaction<'_>, env: &mut Env<'_>, r: &EntryRow, s: &Unit, b: &BlobId, sign: bool) -> Result<()> {
-    // who brought an uncharged one, found again when that peer goes (`Store::gone`)
-    if let Some(src) = r.brought {
-        let k = rows::brought_key(src, s, b);
-        if sign {
-            t.put_local(&k, &[], Shred::No)?;
-        } else {
-            t.remove_local(&k, Shred::No)?;
-        }
-    }
-    let Some(src) = r.charged else { return Ok(()) };
-    let k = rows::charged_key(src, s, b);
-    if sign {
-        t.put_local(&k, &r.size.to_be_bytes(), Shred::No)?;
-    } else {
-        t.remove_local(&k, Shred::No)?;
-    }
-    let n = |now: u64| if sign { now.saturating_add(r.size) } else { now.saturating_sub(r.size) };
-    match (t.is_memory(), src) {
-        (true, _) => {
-            let c = env.mem.charges.entry(src).or_default();
-            *c = n(*c);
-            if *c == 0 {
-                env.mem.charges.remove(&src);
-            }
-        }
-        (false, Source::Record(rec)) => {
-            let n = n(record_charge(t, &rec)?);
-            if n == 0 {
-                t.record_remove_wide_row(&rec, CHARGES, b"")?;
-            } else {
-                t.record_put_wide_row(&rec, CHARGES, b"", W::default().u64(n).take())?;
-            }
-        }
-        (false, Source::Conn(c)) => {
-            let n = n(conn_charge(t, c)?);
-            if n == 0 {
-                t.remove_local(&rows::conn_total_key(c), Shred::No)?;
-            } else {
-                t.put_local(&rows::conn_total_key(c), &n.to_be_bytes(), Shred::No)?;
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Stores a new entry `row` of S (no entry of `b` there yet), with `bytes` when they come with it.
 pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, mut row: EntryRow, bytes: Option<Vec<u8>>) -> Result<()> {
     match &bytes {
@@ -287,7 +223,6 @@ pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
         t.put_local(&rows::deposited_key(s, b), &[], Shred::No)?;
     }
     env.mem.fed.wrote_added(&(*s, *b), true, true);
-    charge(t, env, &row, s, b, true)?;
     add_usage(t, env, s, count(&row, true))?;
     if row.size > 0 {
         log(t, env, s, b, Ev::Added)?;
@@ -295,13 +230,13 @@ pub(crate) fn insert(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
     Ok(())
 }
 
-/// Replaces entry `b`'s row (its wrap, stamp, flags, charge); logs `Added` when what a reader
+/// Replaces entry `b`'s row (its wrap, stamp, flags); logs `Added` when what a reader
 /// sees of it changed.
 pub(crate) fn change(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobId, old: &EntryRow, new: EntryRow) -> Result<()> {
     if *old == new {
         return Ok(());
     }
-    recount(t, env, s, b, old, &new)?;
+    recount(t, env, s, old, &new)?;
     t.put_local(&rows::entry_key(s, b), &new.encode(), Shred::Yes)?;
     match (old.deposited, new.deposited) {
         (false, true) => t.put_local(&rows::deposited_key(s, b), &[], Shred::No)?,
@@ -343,7 +278,6 @@ pub(crate) fn remove(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &B
             t.record_remove_row(&rec, rows::tag::REFUSED, s, &b.0)?;
         }
         env.mem.fed.wrote_added(&(*s, *b), true, true);
-        charge(t, env, row, s, b, false)?;
         add_usage(t, env, s, count(row, false))?;
         let ev = match how {
             Removal::Tomb(_) | Removal::Untombed if row.size > 0 => Ev::Deleted,
@@ -417,7 +351,7 @@ pub(crate) fn bytes_arrived(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &Blob
     for s in naming(t, b)? {
         index_held(t, &s, b)?;
         if let Some(new) = get(t, &s, b)? {
-            recount(t, env, &s, b, &EntryRow { size: 0, ..new.clone() }, &new)?;
+            recount(t, env, &s, &EntryRow { size: 0, ..new.clone() }, &new)?;
             log(t, env, &s, b, Ev::Added)?;
         }
     }
@@ -473,7 +407,7 @@ pub(crate) fn unmade(t: &mut Transaction<'_>, env: &mut Env<'_>, b: &BlobId, byt
         None => {
             for s in names {
                 if let Some(new) = get(t, &s, b)? {
-                    recount(t, env, &s, b, &EntryRow { size: len, ..new.clone() }, &new)?;
+                    recount(t, env, &s, &EntryRow { size: len, ..new.clone() }, &new)?;
                 }
             }
         }

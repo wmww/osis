@@ -137,21 +137,12 @@ impl Parked {
 }
 
 /// The entries carrying a commit that pends here (spec/commits.md §4 Pending storage): the
-/// engine keeps its pending copy only while an entry of it is in the store, an unstamped one
-/// charged to the peer that brought it (spec/sync-store.md §5 Peer budget), so what one peer makes
-/// pend is bounded by its own budget. A blob no entry names any more lets its commit's pending
-/// entry carrier go once no blob of it is named (`release`); a commit held here and pending no more (an
-/// applied one's waiting parts joined too) takes its entries off their peers' budgets. Nothing kept but the feeds' cursors: a start sweeps every pending commit
-/// once.
+/// engine keeps its pending copy only while an entry of it is in the store. A blob no entry names
+/// any more lets its commit's pending entry carrier go once no blob of it is named (`release`).
+/// Nothing kept but the feeds' cursors: a start sweeps every pending commit once.
 #[derive(Clone, Default)]
 struct Carriers {
     unnamed: Option<Feed<BlobId>>,
-    /// Commits held, and held commits that pended no more (their waiting parts joined).
-    commits: Option<(Feed<CommitId>, Feed<CommitId>)>,
-    /// Held commits whose giving moved (`Engine::gives_feed`).
-    gives: Option<osis_engine::engine::GivesFeed>,
-    /// Record blobs whose loose records were all learned (`Engine::loose_feed`).
-    loose: Option<Feed<BlobId>>,
     /// Commits wanted redelivered (`Engine::redeliver_feed`).
     redeliver: Option<Feed<CommitId>>,
 }
@@ -205,22 +196,14 @@ pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
     }
 }
 
-/// Commit `c`'s entry carrier goes when no entry in the store names a blob of it (spec/commits.md
-/// §4 Pending storage: kept only while something carries it; `Engine::release_entry`, whose
-/// other carriers, fires and reports, the engine follows itself), and so does a held commit
-/// giving nothing held, at a reader as at a store (spec/validity.md §5.2 Sides: a node keeps
-/// only what it judges valid on its own side).
+/// Pending commit `c`'s entry carrier goes when no entry in the store names a blob of it
+/// (spec/commits.md §4 Pending storage: kept only while something carries it;
+/// `Engine::release_entry`, whose other carriers, fires and reports, the engine follows itself).
 pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Result<()> {
-    let pends = engine.pends(c);
-    if !pends && !(engine.holds_commit(c) && !engine.gives(c)) {
+    if !engine.pends(c) {
         return Ok(());
     }
-    let blobs = engine.commit_blobs(c)?;
-    // a held commit no entry ever carried came by no store
-    if !pends && blobs.is_empty() {
-        return Ok(());
-    }
-    for b in blobs.iter() {
+    for b in engine.commit_blobs(c)?.iter() {
         if store.named(b)? {
             return Ok(());
         }
@@ -269,63 +252,6 @@ impl Carriers {
                 Err(e) => {
                     self.redeliver = None;
                     return Err(e);
-                }
-            }
-        }
-        let held = match self.commits.as_mut() {
-            Some((f, u)) => f.added().into_iter().chain(u.added()).collect(),
-            None => {
-                self.commits = Some((engine.commit_feed(), engine.unpended_feed()));
-                Vec::new()
-            }
-        };
-        let mut given: Vec<BlobId> = Vec::new();
-        for c in held {
-            if !engine.holds_commit(&c) || engine.pends(&c) || !engine.gives(&c) {
-                continue;
-            }
-            given.extend(engine.commit_blobs(&c)?.iter().copied());
-        }
-        // a held commit judged again (a role commit as the timeline moves): one that gives
-        // something now takes its entries off their peers' budgets; one that gives nothing any
-        // more charges them to the peers that brought them, unless stamped (spec/sync-store.md §5
-        // Peer budget), its own entries leaving with no tombstone as a body judged invalid does
-        // (spec/sync-judgement.md §4 Own store), and goes whole once none is kept (`release`)
-        match self.gives.as_mut() {
-            Some(f) => {
-                for c in f.added() {
-                    if !engine.holds_commit(&c) || engine.pends(&c) {
-                        continue;
-                    }
-                    if engine.gives(&c) {
-                        given.extend(engine.commit_blobs(&c)?.iter().copied());
-                        continue;
-                    }
-                    for b in engine.commit_blobs(&c)?.iter() {
-                        for s in store.naming(b)? {
-                            if store.entry(&s, b)?.is_some_and(|e| e.own) {
-                                store.unlog_entry(&s, b)?;
-                            } else {
-                                store.charge_unvouched(&s, b)?;
-                            }
-                            acted = true;
-                        }
-                    }
-                    release(engine, store, &c)?;
-                }
-            }
-            None => self.gives = Some(engine.gives_feed()),
-        }
-        // a record blob whose records were all learned (spec/commits.md §4 Pending storage)
-        match self.loose.as_mut() {
-            Some(f) => given.extend(f.added().into_iter().filter(|b| !engine.carries_loose(b))),
-            None => self.loose = Some(engine.loose_feed()),
-        }
-        for b in &given {
-            for s in store.naming(b)? {
-                if store.entry(&s, b)?.is_some_and(|e| !e.own) {
-                    store.uncharge(&s, b)?;
-                    acted = true;
                 }
             }
         }
@@ -434,7 +360,6 @@ impl Follow {
             let r = self.heads.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.unit_head(&t)?.filter(|o| o.established).map(|o| o.head.clone())))?;
             if let Some((_, Some(h))) = r {
                 store.serve_head(&s, &h)?;
-                charge_unvouched(engine, store, &s)?;
                 acted = true;
             }
         }
@@ -554,29 +479,6 @@ fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> 
     Ok(opened)
 }
 
-/// Charges S's stamped peer entries giving nothing held (their commit pending, a record loose, or
-/// a held commit giving nothing: `Engine::gives`) whose stamp no longer vouches under S's served
-/// head to the peer that brought them (`Store::charge_unvouched`): a stamp vouches only under the
-/// head, otherwise the entry is charged (spec/sync-store.md §5 Peer budget). One past its peer's
-/// budget, or whose peer went, is not kept, and what it carried goes as its blob goes unnamed
-/// (`Carriers`). At a start and each move of the head: O(entries of S).
-fn charge_unvouched(engine: &mut Engine, store: &mut Store, s: &Unit) -> Result<()> {
-    for e in store.entries(s)? {
-        if e.own || e.stamp.is_none() {
-            continue;
-        }
-        let carries = match engine.blob_commit(&e.blob) {
-            Some(c) if engine.holds_commit(&c) => !engine.pends(&c) && !engine.gives(&c),
-            Some(c) => engine.pends(&c),
-            None => engine.carries_loose(&e.blob),
-        };
-        if carries {
-            store.charge_unvouched(s, &e.blob)?;
-        }
-    }
-    Ok(())
-}
-
 /// What entry `e` of S waits for: S's read secrets when its commit is neither held nor pending
 /// here (it did not open, what it opened to was thrown out, or, an own log, the commit was
 /// forgotten with lost access and opens again when access returns); the read secrets of each
@@ -617,9 +519,8 @@ fn park_read(engine: &mut Engine, store: &Store, read: &BTreeSet<Unit>, parked: 
     Ok(())
 }
 
-/// Opens the entries parked under `a`, the only ones its read secrets may open; one that gives
-/// something held is off its peer budget (spec/sync-store.md §5); each is parked again under what
-/// it still waits for. Whether one opened. O(the entries parked under `a`), never S's entries.
+/// Opens the entries parked under `a`, the only ones its read secrets may open; each is parked
+/// again under what it still waits for. Whether one opened. O(the entries parked under `a`), never S's entries.
 fn open_parked(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, a: &Awaits) -> Result<bool> {
     let xs: Vec<(Unit, BlobId)> = parked.under.get(a).map(|x| x.iter().copied().collect()).unwrap_or_default();
     open_these(engine, store, parked, creds, xs)
@@ -656,7 +557,6 @@ fn open_these(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds
             continue;
         }
         if matches!(o, Opened::Commit(..) | Opened::Linked | Opened::Records(_)) {
-            store.uncharge(&s, &b)?;
             opened = true;
         }
     }

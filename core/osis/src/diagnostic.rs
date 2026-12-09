@@ -38,10 +38,6 @@ pub enum Diagnostic {
     /// A clock far behind holds back others' writes here; one far ahead has this node's writes
     /// held back elsewhere. Fix the device's clock if it is this one.
     ClockSkew { detail: String },
-    /// Other nodes sent more unverified data under a unit than this node keeps: what came past
-    /// the bound was dropped. Real data among it arrives again from the nodes that hold it; a
-    /// lasting flood means another node misbehaves.
-    InputCapped { detail: String },
     /// A connection to another node came up or ended, or a dial failed (which address, why):
     /// for a log, and to tell why nothing syncs.
     Connection { detail: String },
@@ -77,7 +73,6 @@ impl From<osis_engine::Diagnostic> for Diagnostic {
             (K::Callback, ..) => Diagnostic::Callback { detail },
             (K::SyncStopped, ..) => Diagnostic::SyncStopped { detail },
             (K::ClockSkew, ..) => Diagnostic::ClockSkew { detail },
-            (K::InputCapped, ..) => Diagnostic::InputCapped { detail },
             (K::Connection, ..) => Diagnostic::Connection { detail },
             (K::Fault, ..) => Diagnostic::Fault { things: tids, commit: commit.map(Into::into), detail },
             (K::Parked, ..) => Diagnostic::Parked { things: tids, commit: commit.map(Into::into), peer, detail },
@@ -101,7 +96,6 @@ impl std::fmt::Display for Diagnostic {
             Diagnostic::Callback { detail } => ("callback", detail),
             Diagnostic::SyncStopped { detail } => ("sync stopped", detail),
             Diagnostic::ClockSkew { detail } => ("clock skew", detail),
-            Diagnostic::InputCapped { detail } => ("unverified input capped", detail),
             Diagnostic::Connection { detail } => ("connection", detail),
             Diagnostic::Fault { detail, .. } => ("fault", detail),
             Diagnostic::Parked { detail, .. } => ("from a newer format", detail),

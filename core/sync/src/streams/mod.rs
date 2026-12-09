@@ -25,8 +25,8 @@
 //! received cursors, `seq` applied, gaps, messages in hand awaiting an Applied, the fetch queue
 //! and the fetches out; per source (a peer's record, or the connection) the stored cursor, the
 //! members at the stream, joins in pages and where members that left stopped; `known` per source
-//! (a row per entry shown, those of entries not held charged to the source within its peer
-//! budget); the wants of entries lacked; the blobs asked from some source.
+//! (a row per entry shown, those of entries not held keeping their announcement); the wants of
+//! entries lacked; the blobs asked from some source.
 //!
 //! Durable (spec/sync-streams.md §3 Durability): a record source's place (the stream's cursor,
 //! members at it, joins, where members that left stopped) and what it showed (`known`) are rows of
@@ -45,7 +45,7 @@ mod relay;
 mod serve;
 mod want;
 
-pub use known::{Known, ROW_COST, Row as KnownRow};
+pub use known::{Known, Row as KnownRow};
 
 use crate::opens::{Member, Moved, Opens, Reported};
 use crate::types::Unit;
@@ -79,17 +79,12 @@ pub enum Opening {
     /// It opened to what no entry keeps: a piece.
     Taken,
     /// It opened to a commit held here, or a certificate blob: the entry is kept as it came, the
-    /// reader's own store's copy of the body (spec/sync-judgement.md §4 Own store: a held blob goes on verbatim);
-    /// `gave`: it brought something new and valid, else it stays charged to its bringer unless
-    /// stamped (spec/sync-store.md §5 Peer budget: it gives nothing held).
-    Held { gave: bool },
+    /// reader's own store's copy of the body (spec/sync-judgement.md §4 Own store: a held blob goes on verbatim).
+    Held,
     NotOpen,
     /// It opened to a commit that pends here (spec/commits.md §4 Pending storage): the entry is
     /// kept as its carrier (`store::Follow`).
     Pends,
-    /// It opened to an ephemeral commit now held here: the entry is kept, off its bringer's
-    /// budget.
-    Memory,
     /// It opened and is bad, or its bytes are not its ID's: asked again elsewhere.
     Bad,
 }
@@ -112,14 +107,6 @@ pub trait Ground {
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening>;
     /// The body's place in the fill order.
     fn rank(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Rank;
-    /// A digest of what the wants of S's entries read of the engine (the read secrets ranks
-    /// open by, the head's write key) and of the roles on S's things (whether a role commit
-    /// refused past its bringer's budget gives, `Engine::role_moves`): a moved digest owes S's
-    /// marks (`want::Wants`).
-    fn inputs(&mut self, s: &Unit) -> u64 {
-        let _ = s;
-        0
-    }
     /// An entry of S kept unread here, taken: a claim of a holder this node reaches S's thing
     /// through in its blob's blocks (`Engine::take_unread_entry`, spec/sync-store.md §3 Taking a
     /// claim), at a step key known here.
@@ -299,12 +286,12 @@ impl Streams {
         let (anew, owed) = store.anew_feed();
         let unkept = pull::forget_unkept(store.clone());
         let known = Known::new(store.clone());
-        let charged = known.charged_all();
-        let wants = want::Wants::new(known.feed(), charged.as_ref().cloned().unwrap_or_default());
+        let announced = known.announced_all();
+        let wants = want::Wants::new(known.feed(), announced.as_ref().cloned().unwrap_or_default());
         let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), caught: StampedSet::default(), busy: StampedSet::default(), busy_of: BTreeMap::new(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new() };
         st.failed(owed);
         st.failed(unkept);
-        st.failed(charged.map(drop));
+        st.failed(announced.map(drop));
         st
     }
 
@@ -579,11 +566,10 @@ impl Streams {
             }
         }
         match self.known.settle() {
-            Ok((held, freed)) => {
+            Ok(held) => {
                 for (s, b) in held {
                     self.wants.held(s, b);
                 }
-                self.rows_freed(ctx, freed);
             }
             Err(e) => self.failed(Err(e)),
         }
@@ -649,15 +635,13 @@ fn opened(engine: &mut Engine, b: &osis_base::BlobId, o: Result<Opened>) -> Resu
     let e = b;
     match o {
         Ok(o) if crate::store::pends(engine, e, &o) => Ok(Opening::Pends),
-        Ok(Opened::Commit(c, _)) if engine.holds_memory(&c) => Ok(Opening::Memory),
-        // it gives something held where it is new here and a part of it is valid: one known
-        // only for parts judged invalid (a forged role commit included) gives nothing
-        // (spec/sync-store.md §5 Peer budget)
-        Ok(Opened::Commit(c, i)) => Ok(Opening::Held { gave: !matches!(i, osis_engine::Ingested::Duplicate(_)) && engine.gives(&c) }),
-        // a certificate blob is kept as it came, counted as the own store's and charged to no
-        // one, as a start's open of it does (spec/sync-judgement.md §2 Logging certificates: one
-        // logged by any node counts; read keeps one per set of certificates, `cert_blobs`)
-        Ok(Opened::Records(_)) => Ok(Opening::Held { gave: true }),
+        // a commit held, a duplicate included: kept as it came, read's judgement decides which
+        // blob of it stays (spec/sync-judgement.md §3 Per blob)
+        Ok(Opened::Commit(..)) => Ok(Opening::Held),
+        // a certificate blob is kept as it came, counted as the own store's, as a start's open of
+        // it does (spec/sync-judgement.md §2 Logging certificates: one logged by any node counts;
+        // read keeps one per set of certificates, `cert_blobs`)
+        Ok(Opened::Records(_)) => Ok(Opening::Held),
         Ok(Opened::Linked) => Ok(Opening::Taken),
         Ok(Opened::NotOpen) => Ok(Opening::NotOpen),
         Ok(Opened::Bad) => Ok(Opening::Bad),
@@ -732,18 +716,6 @@ impl Ground for EngineGround<'_> {
 
     fn holds(&mut self, b: &BlobId) -> bool {
         self.engine.blob_commit(b).is_some() || self.engine.has_blob(b)
-    }
-
-    fn inputs(&mut self, s: &Unit) -> u64 {
-        let mut bytes = Vec::new();
-        for k in self.engine.current_read_secrets(s).unwrap_or_default() {
-            bytes.extend_from_slice(&osis_base::hash::hash(k.expose()));
-        }
-        if let Some(w) = self.head_write(s) {
-            bytes.extend_from_slice(&w.to_bytes());
-        }
-        bytes.extend_from_slice(&self.engine.role_moves(s).unwrap_or_default().to_be_bytes());
-        u64::from_be_bytes(osis_base::hash::hash(&bytes)[..8].try_into().unwrap_or_default())
     }
 
     fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {

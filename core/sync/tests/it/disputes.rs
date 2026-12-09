@@ -5,7 +5,7 @@
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, value_ak, world_of};
 use crate::harness::{World, grant};
-use osis_base::{Role, Tid, Value, Weak};
+use osis_base::{Role, Tid, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_engine::Mutation;
 use osis_engine::flows::Lowering;
@@ -20,29 +20,20 @@ pub(crate) fn trust_set(e: &osis_engine::Engine) -> BTreeSet<(osis_base::CommitI
 }
 
 // spec/validity.md §5.2 A side is an answer (what the new reading makes valid and the node lacks
-// is fetched like anything newly valid), spec/sync-store.md §5 Peer budget: admins a (node 0) and
-// b (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
+// is fetched like anything newly valid), spec/validity.md §4 What gives: admins a (node 0) and b
+// (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
 // on b's side. a then writes a value and floods T with role commits: on b's side they give c
-// nothing, so past a's node's budget c refuses them unfetched, and drops the value as invalid. c
-// takes a's side: over real connections, with nothing written since, it comes to hold every one
-// of them and reads the value. Fails where a choice owes no pull of what was refused (the wants
-// of T's entries unmoved).
+// nothing, yet c holds each whole, and drops the value as invalid. c takes a's side: over real
+// connections, with nothing written since, it reads the value. Fails where a choice owes no pull
+// of what was dropped (the wants of T's entries unmoved).
 #[test]
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
-    const BUDGET: u64 = 4_000;
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
     w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
-    let (c, n) = (w.node(2).account.unwrap(), w.engine(2).tid());
-    w.write(2, |e| {
-        let caps = ct::Caps { policy: [("peer_bytes".to_string(), BUDGET)].into(), things: Default::default() };
-        let mut m = Mutation::new();
-        m.op(c, &ct::CAPS, PathOp { path: vec![PathSeg::Key(Weak(n).to_value())], op: Op::Set(caps.to_value()) }).unwrap();
-        e.commit(m).unwrap();
-    });
     let _ = crate::harness::play(&mut w, &[Run, Partition(0, 1), Partition(0, 2), Run], String::new());
     w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
     w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
@@ -70,7 +61,7 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let roster = w.engine(2).roster(&t);
     assert!(!roster.contains_key(&a) && roster.contains_key(&b), "c on b's side");
     assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write invalid on b's side");
-    assert!(held(&mut w) < flood.len(), "c refuses a's flood past its budget: holds {}", held(&mut w));
+    assert_eq!(held(&mut w), flood.len(), "c holds a's flood whole, though it gives nothing");
     let (ds, _) = w.engine(2).disputes(usize::MAX);
     assert_eq!(ds.len(), 1, "{ds:?}");
     let d = &ds[0];
@@ -81,7 +72,6 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     assert!(roster.contains_key(&a) && !roster.contains_key(&b), "c on a's side");
     w.run();
     assert_eq!(reads(&mut w, 2), Some(x), "a's write fetched");
-    assert_eq!(held(&mut w), flood.len(), "a's flood fetched");
 }
 
 /// Node `i` writes a value under its own key `n` of thing `t`: the commit.

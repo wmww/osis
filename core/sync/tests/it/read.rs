@@ -1891,6 +1891,30 @@ fn invalid_body_is_never_deleted_at_k() {
     assert_eq!(w.at_k(S, cid(1)), 1);
 }
 
+// spec/sync-judgement.md §3 (may-hold: a role commit giving nothing here), §4 (Own store): its
+// own entry leaves the own store with no tombstone; a peer's entry of it stays as it came, and
+// neither is deleted at K. Fails where only a body judged invalid leaves the own store.
+#[test]
+fn a_role_commit_giving_nothing_leaves_only_its_own_entries() {
+    let mut idle = uncovered();
+    idle.body.idle = true;
+    let mut w = at_k_must_hold();
+    let own = w.own_blobs(S, cid(1));
+    assert_eq!(own.len(), 1, "logged while it gives");
+    w.judge(S, cid(1), idle.clone());
+    w.exchange();
+    assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
+    assert_eq!(w.g.unlogged, vec![(S, own[0])], "its own entry left with no tombstone");
+    assert_eq!(w.deletes(), 0, "never deleted at a peer");
+    let mut w = W::new();
+    w.g.done.insert(S, 0);
+    w.g.facts.insert((S, cid(2)), idle);
+    w.pulled(cid(2), &[S], 42, 1);
+    w.pass(2);
+    assert_eq!(w.read.verdict(&S, &cid(2)), Some(Verdict::May));
+    assert!(w.g.unlogged.is_empty(), "a peer's entry stays");
+}
+
 // spec/sync-judgement.md §4 (own store): a node logs what S must hold only while a reader can
 // pull it from here; once one can, it logs it.
 #[test]

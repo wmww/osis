@@ -260,9 +260,7 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
 /// Takes side `trust` in dispute (`w`, `holder`), for each one given, as one input move
 /// (spec/validity.md §5.2 A side is an answer): recorded, fed to the walk, the defeated set read
 /// again, and every judgement letting a part in judged again in this transaction (`apply::take_in`): a part
-/// the side excludes waits, one it takes in joins, whatever came first. What gives on each
-/// disputed thing's reach moves (`Core::roles_moved`): a role commit refused there may give on
-/// this side, though no held grant write moved.
+/// the side excludes waits, one it takes in joins, whatever came first.
 pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> Result<()> {
     for (w, holder, trust) in sides {
         tx.core.sides.set(*w, *holder, Some(Side { trust: *trust, chosen: true }));
@@ -270,13 +268,6 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> R
     tx.core.judge_gives(sides.iter().map(|s| s.0 .0));
     feed(tx.core);
     defeat(tx.core, None);
-    // the trust set is an input of whether a role commit not held here would give, whatever the
-    // walk over what is held does: what gives on the disputed thing's reach moved
-    let targets: BTreeSet<Tid> = sides.iter().filter_map(|s| tx.core.timelines().grant_op(&s.0).map(|x| x.2)).collect();
-    if !targets.is_empty() {
-        let reach = tx.core.ix.held.reach(&targets);
-        tx.core.roles_moved(&reach);
-    }
     crate::apply::take_in(tx)
 }
 

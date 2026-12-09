@@ -170,7 +170,7 @@ pub trait Ground {
         Ok(crate::deposits::Promotion::Yes)
     }
     /// Entry `b` of S stamped in place under S's head write key: the same blob and wrap, a new
-    /// stamp, this node's own from then on (off any peer budget).
+    /// stamp, this node's own from then on.
     fn restamp(&mut self, s: &Unit, b: &BlobId) -> Result<()>;
     /// This node's own tombstones of `c`'s entries under S.
     fn own_tombstones(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BlobId>>;
@@ -315,7 +315,7 @@ pub trait Ground {
         Ok(false)
     }
     /// Logs held piece `b` under S in the own store (filler wrap; a peer's entry of it becomes
-    /// own, off its peer budget).
+    /// own).
     fn log_piece(&mut self, s: &Unit, b: &BlobId) -> Result<()> {
         let _ = (s, b);
         Ok(())

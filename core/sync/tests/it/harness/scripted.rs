@@ -224,7 +224,7 @@ impl Holds for Table {
         let at = key.and_then(|k| self.epochs.get(&k)).map(|n| (role, osis_crypto::Epoch::new(u64::from(*n), [*n; 32]).unwrap()));
         osis_sync::opens::Outdated { at, mark: at.and(self.marks.get(p).copied()).unwrap_or_default() }
     }
-    fn deposit(&mut self, _src: osis_sync::store::Source, _item: &DepositItem) -> Code {
+    fn deposit(&mut self, _item: &DepositItem) -> Code {
         self.deposited
     }
     fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>) {

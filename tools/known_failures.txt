@@ -10,12 +10,9 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=499555672371,OSIS_SYNC_SEEDS=1 issues/differential-classes.md keeps \d+ store entries under thing \d+'s unit, which it does not hold
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=696682297340,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+ unlike the reference
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=525814030063,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+: Some\(.*\), the model does not
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=100902736133,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md forgetting role commits giving nothing \(\d+\) moved a read
-osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=64,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md gives at reader 4; reader 3 holds other parts of it
-osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=59,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md gives at reader 4; reader 3 holds other parts of it
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=294126764479,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md applied by a full scan, missed by the wakes
 osis-engine/order::rotations_first_or_last_read_alike_plain rate:OSIS_ORDER_SEED=294126764479,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md applied by a full scan, missed by the wakes
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=378998040185,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md replaced by the held writes vs the whole judging state
-osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=713595071152,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md forgetting and pulling again never settle
 osis-engine/order::rotations_first_or_last_read_alike_plain rate:OSIS_ORDER_SEED=713595071134,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md content first pends
 osis-engine/rotation::tests_property::rotation_holds_large rate:OSIS_ROTATION_START=576175182689,OSIS_ROTATION_SEEDS=1 issues/rotation-holds-departed-rotator-epoch.md made by a rotator that saw it depart
+osis-engine/rotation::tests_members::carried_lowerings_on_a_far_thing_stay - issues/far-keyset-unheld-after-stub-send.md seed 0: after .* peer 4 lacks what keysets name

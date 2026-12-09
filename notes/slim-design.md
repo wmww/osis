@@ -66,7 +66,7 @@ A thing alone is a unit of its own: about half its wire is the new unit's openin
 In order; each job recounts Today and the default thing-cost tests at its end, so the next ranks by real numbers.
 1. **Actors** (G): the copy rule (held-model first), the key rows.
 2. **Memory** (H): settled commits followed by coarser keys (a design question), the bulk of what a node keeps per commit.
-3. **`ou/` folded into `bp/`** (B, Not built) and **entry rows' `B/` and `brought`** (83 B per entry a peer brought, at every reader: kept so a carrier whose stamp stops vouching is charged to its bringer, `Store::charge_unvouched`; dropping them needs the peer-budget rules looked at again).
+3. **`ou/` folded into `bp/`** (B, Not built).
 4. **Empty optional header fields** (about 5 B): a trailing optional map would save them at the cost of a second header shape; not worth it alone.
 
 ## Ruled out

@@ -1,6 +1,6 @@
 //! Wants per presence row (spec/sync-judgement.md §4 What a source holds, Rows and
-//! re-judgement): an entry a source shows that this node neither holds nor tombstoned keeps a
-//! charged row with its announcement (`known::Shown`), and its want is a function of that and of
+//! re-judgement): an entry a source shows that this node neither holds nor tombstoned keeps an
+//! announced row (`known::Shown`), and its want is a function of that and of
 //! what the node holds now (`judge`), followed by key and judged again whenever something it read
 //! moves. A want turning take fetches the entry from a connection whose source shows it; a row
 //! shown again, a fetch failing at one source, or a
@@ -10,13 +10,8 @@
 //! Invariant: an entry some source shows is either held, tombstoned, refused by its want, under
 //! way at one connection, or waiting for a connection showing it (`unplaced`). Inputs: the rows
 //! (written only by what the source's stream showed, so a source can make this node judge only
-//! what it shows, within its peer budget), the store's entries, tombstones and head, and the
-//! engine's secrets and certificate blobs; no peer's word decides beyond its own rows.
-//!
-//! A row refused for its source's budget marks the source (`Store::row_refused`); the mark is
-//! owed once a charged row of that source goes (`Store::rows_freed`) or the digest of what S's
-//! wants read moves (`Ground::inputs`, followed per marked S here), so an entry not kept as a row
-//! is still judged again: either trigger alone fails (notes/convergence-design.md point 4).
+//! what it shows), the store's entries, tombstones and head, and the engine's secrets and
+//! certificate blobs; no peer's word decides beyond its own rows.
 
 use super::{Ctx, Rank, Streams, known::Row, pull::class};
 use crate::types::Unit;
@@ -40,8 +35,7 @@ pub(super) enum Want {
 
 #[derive(Clone)]
 pub(super) struct Wants {
-    /// Per (S, blob) with a charged row somewhere, its want. Bound: charged rows, each source's
-    /// within its peer budget.
+    /// Per (S, blob) with an announced row somewhere, its want. Bound: announced rows.
     fx: Effects<(Unit, BlobId), Want>,
     /// Presence rows written since the last step (`Known::feed`).
     rows: Feed<Row>,
@@ -50,9 +44,6 @@ pub(super) struct Wants {
     /// Keys wanting a fetch that no connection up shows: placed again as S joins a connection.
     /// Bound: as `fx`.
     unplaced: BTreeMap<Unit, BTreeSet<BlobId>>,
-    /// Per S with a source marked for a refused row, what its wants read beside the rows: the
-    /// engine's digest (`Ground::inputs`) and the head the store serves.
-    inputs: Effects<Unit, (u64, Option<osis_blob::HeadId>)>,
 }
 
 impl std::fmt::Debug for Wants {
@@ -62,13 +53,13 @@ impl std::fmt::Debug for Wants {
 }
 
 impl Wants {
-    /// Wants over `rows` from now on, and over `charged` (what a start finds charged).
-    pub(super) fn new(rows: Feed<Row>, charged: BTreeSet<(Unit, BlobId)>) -> Wants {
+    /// Wants over `rows` from now on, and over `announced` (what a start finds announced).
+    pub(super) fn new(rows: Feed<Row>, announced: BTreeSet<(Unit, BlobId)>) -> Wants {
         let mut fx = Effects::new("streams: wants");
-        for k in &charged {
+        for k in &announced {
             fx.want(*k);
         }
-        Wants { fx, rows, retry: charged, unplaced: BTreeMap::new(), inputs: Effects::new("streams: want inputs") }
+        Wants { fx, rows, retry: announced, unplaced: BTreeMap::new() }
     }
 
     /// S's keys that waited for a connection showing them, to place again.
@@ -91,14 +82,9 @@ impl Wants {
             bs.remove(&b);
         }
     }
-
-    /// A row of S was refused at some source: S's inputs are followed while it has marks.
-    pub(super) fn marked(&mut self, s: Unit) {
-        self.inputs.want(s);
-    }
 }
 
-/// The want of entry `b` of S, from its charged rows' announcement and what this node holds now.
+/// The want of entry `b` of S, from its announced rows' announcement and what this node holds now.
 fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
     let Some(holding) = ctx.store.holding(s) else { return Want::No };
     if ctx.store.entry(s, b).ok().flatten().is_some() || ctx.store.tombstone(s, b).ok().flatten().is_some() {
@@ -109,7 +95,7 @@ fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
     if ctx.ground.holds(b) {
         return Want::No;
     }
-    let Some((_, (wrap, stamp))) = known.charged(s, b).into_iter().next() else { return Want::No };
+    let Some((_, (wrap, stamp))) = known.announcements(s, b).into_iter().next() else { return Want::No };
     if ctx.store.blob_len(b).ok().flatten().is_some() {
         return Want::Take;
     }
@@ -132,12 +118,12 @@ fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
 }
 
 impl Streams {
-    /// Wants follow the rows written since and the inputs moved since; each key turned take, and
-    /// each due to be placed again, is placed. O(the rows written and the keys whose reads moved).
+    /// Wants follow the rows written since; each key turned take, and each due to be placed
+    /// again, is placed. O(the rows written and the keys whose reads moved).
     pub(super) fn wants_step(&mut self, ctx: &mut Ctx) {
         for (_, s, b) in self.wants.rows.added() {
             let k = (s, b);
-            if self.known.charged(&s, &b).is_empty() {
+            if self.known.announcements(&s, &b).is_empty() {
                 self.wants.held(s, b);
             } else {
                 self.wants.fx.want(k);
@@ -156,19 +142,6 @@ impl Streams {
             {
                 wants.retry.insert(k);
             }
-        }
-        let mut moved = Vec::new();
-        for s in wants.inputs.due() {
-            if let Some((Some(_), _)) = wants.inputs.settle(&s, || (ctx.ground.inputs(&s), ctx.store.head_id(&s).ok().flatten())) {
-                moved.push(s);
-            }
-            if ctx.store.room_marks(&s).is_ok_and(|m| m.is_empty()) {
-                wants.inputs.unwant(&s);
-            }
-        }
-        for s in moved {
-            let r = ctx.store.marks_owed(&s);
-            self.failed(r);
         }
         let mut placed = BTreeSet::new();
         for k in std::mem::take(&mut self.wants.retry) {

@@ -216,9 +216,8 @@ pub trait Holds {
     /// (spec/sync-opens.md §6): its credential's epoch of P's thing, as held here, and what
     /// decides its superseding entries now.
     fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Outdated;
-    /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered; `src` is where its peer
-    /// budget charge lives (the peer's record, else the connection).
-    fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code;
+    /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered.
+    fn deposit(&mut self, item: &DepositItem) -> Code;
     /// The heads of P Head answers gave, one per source on a connection up now
     /// (`Engine::hear_heads`).
     fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>);
@@ -427,9 +426,9 @@ impl Holds for NodeHolds<'_, '_> {
         credential_epoch(self.cx, &s, by, bound).unwrap_or(super::Outdated::NONE)
     }
 
-    fn deposit(&mut self, src: crate::store::Source, item: &DepositItem) -> Code {
+    fn deposit(&mut self, item: &DepositItem) -> Code {
         // a store failure refuses for now: the sender offers it again after its back-off
-        self.cx.store.take_deposit(item, Some(src)).unwrap_or(Code::RATE_LIMITED)
+        self.cx.store.take_deposit(item).unwrap_or(Code::RATE_LIMITED)
     }
 
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool {

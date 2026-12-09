@@ -265,7 +265,6 @@ form_place!(DiagnosticKind, "diagnostic", [
     DiagnosticKind::OwnWriteFailed,
     DiagnosticKind::SyncStopped,
     DiagnosticKind::ClockSkew,
-    DiagnosticKind::InputCapped,
     DiagnosticKind::Connection,
     DiagnosticKind::Fault,
 ]);

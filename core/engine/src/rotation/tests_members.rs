@@ -2103,10 +2103,10 @@ fn lower_q_concurrently(lp: &mut LocalPeer, m: Tid) {
 // spec/validity.md §4 (What gives: what a kept keyset names), spec/keys.md §5
 // (Held keyset), model `LO_inv` with `Keep = "named"` (`LO_inv_drop` fails `Live`): as above, g0
 // records k0 left out of G with Q's removal for cause. Once m0's lowering is held the removal
-// applies nowhere, yet g0's keyset of G names it, so no node forgets it and g0's epoch stays taken
-// in (failed: the removal forgotten as giving nothing, the epoch then waited for good).
+// applies nowhere, yet g0's keyset of G names it, so it gives (a reader logs it) and g0's epoch is
+// taken in. Fails where only what the walk applies gives.
 #[test]
-fn a_void_cause_is_kept_while_a_keyset_records_it() {
+fn a_void_cause_gives_while_a_keyset_records_it() {
     let (mut lp, m, g, k0) = left_out_world();
     let d = lp.peers[2].engine.tid();
     lower_q_concurrently(&mut lp, m);
@@ -2116,7 +2116,7 @@ fn a_void_cause_is_kept_while_a_keyset_records_it() {
     assert!(!lp.peers[0].engine.departures(&m).unwrap().iter().any(|x| x.holder == d), "the removal applies nowhere");
     for i in [0, 3] {
         for c in &rm {
-            assert!(!lp.peers[i].engine.release_entry(c).unwrap(), "peer {i}: the cause is kept");
+            assert!(lp.peers[i].engine.gives(c), "peer {i}: the cause gives");
         }
         assert!(lp.peers[i].engine.epochs(&g).unwrap().read.is_established(&e), "peer {i}: g0's epoch taken in");
         lp.peers[i].engine.check_index();
@@ -2127,11 +2127,10 @@ fn a_void_cause_is_kept_while_a_keyset_records_it() {
 // §12 (Taken in for keys): Q removes D from M alone while m0 lowers Q concurrently;
 // g0 gets the removal only and grants M read on H, judging k0 blocked by it, so the grant leaves
 // M out recording k0 with the removal for cause (no keyset records it). Once the lowering is held
-// the removal applies nowhere; the grant's record names it, so g0 keeps it, the grant's tenure
-// counts, and g0 re-seals M at k0 (failed: the removal forgotten, the tenure waited for good and
-// nobody boxed M on H).
+// the removal applies nowhere; the grant's record names it, so it gives, the grant's tenure
+// counts, and g0 re-seals M at k0. Fails where only what the walk applies gives.
 #[test]
-fn a_void_cause_is_kept_while_a_grants_record_names_it() {
+fn a_void_cause_gives_while_a_grants_record_names_it() {
     let (mut lp, m, _, k0) = left_out_world();
     let d = lp.peers[2].engine.tid();
     let h = sealable_actor(&mut lp, 0);
@@ -2145,7 +2144,7 @@ fn a_void_cause_is_kept_while_a_grants_record_names_it() {
     assert_eq!(sealed_at(&mut lp, 0, h, m), None, "the grant leaves M out");
     lp.sync_all().unwrap();
     for c in &rm {
-        assert!(!lp.peers[0].engine.release_entry(c).unwrap(), "the cause is kept");
+        assert!(lp.peers[0].engine.gives(c), "the cause gives");
     }
     lp.peers[0].engine.reseal_after_pass(&h).unwrap();
     assert_eq!(sealed_at(&mut lp, 0, h, m), Some(k0), "g0 re-seals M at k0");
@@ -2156,10 +2155,10 @@ fn a_void_cause_is_kept_while_a_grants_record_names_it() {
 // (Carried lowerings): M {h0 mint admin, A and D admins, V writer}. h0 removes A alone; A, not
 // knowing it, lowers V to read; D gets A's lowering but not the removal and rotates M, its keyset
 // carrying the lowering. N holds the removal and D's keyset: the lowering applies nowhere there,
-// yet the keyset carries it, so N keeps it and holds the keyset (failed: the lowering forgotten as
-// giving nothing, D's keyset never held at N).
+// yet the keyset carries it, so it gives there and N holds the keyset. Fails where only what the
+// walk applies gives.
 #[test]
-fn a_void_lowering_is_kept_while_a_keyset_carries_it() {
+fn a_void_lowering_gives_while_a_keyset_carries_it() {
     let mut lp = synced(5);
     let [_, a, d, v, _] = std::array::from_fn(|i| lp.peers[i].engine.tid());
     let m = sealable_actor(&mut lp, 0);
@@ -2177,75 +2176,8 @@ fn a_void_lowering_is_kept_while_a_keyset_carries_it() {
     send_skipping(&mut lp, 2, 4, &BTreeSet::new());
     assert!(lp.peers[4].engine.core.keyset(&m, Role::Read, &kd).is_some(), "held at N");
     for c in &low {
-        assert!(!lp.peers[4].engine.release_entry(c).unwrap(), "N keeps the lowering");
+        assert!(lp.peers[4].engine.gives(c), "the lowering gives at N");
     }
-    assert!(lp.peers[4].engine.core.keyset(&m, Role::Read, &kd).is_some(), "still held at N");
-}
-
-/// Every role commit peer `i` holds that gives nothing, forgotten as sync forgets it once no
-/// entry keeps it (`Engine::release_entry`).
-fn release_all(lp: &mut LocalPeer, i: usize) {
-    for c in lp.commit_ids(i) {
-        lp.peers[i].engine.release_entry(&c).unwrap();
-    }
-}
-
-/// A random history after g0 leaves M out of G and grants M read on H, both recording k0 with Q's
-/// removal for cause, while m0 lowers Q concurrently: peers pass what they hold, forget what gives
-/// nothing and re-seal, in any order. Once all is held and settled, then forgotten, no epoch of G
-/// waits and M is boxed at G's and H's current epochs.
-fn void_cause_history(seed: u64) {
-    let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let (mut lp, m, g, k0) = left_out_world();
-    let h = sealable_actor(&mut lp, 0);
-    lp.sync_all().unwrap();
-    lower_q_concurrently(&mut lp, m);
-    g0_leaves_m_out(&mut lp, 4, m, g, k0);
-    lp.peers[0].engine.grant(&h, &m, &grant(Role::Read)).unwrap();
-    let peers = [0, 1, 3, 4];
-    let mut log = Vec::new();
-    for _ in 0..6 {
-        match rng.next(3) {
-            0 => {
-                let (from, to) = (peers[rng.next(4) as usize], peers[rng.next(4) as usize]);
-                log.push(format!("send {from}->{to}"));
-                if from != to {
-                    send_skipping(&mut lp, from, to, &BTreeSet::new());
-                }
-            }
-            1 => {
-                let i = [0, 3][rng.next(2) as usize];
-                log.push(format!("release {i}"));
-                release_all(&mut lp, i);
-            }
-            _ => {
-                let i = [0, 3][rng.next(2) as usize];
-                log.push(format!("reseal {i}"));
-                lp.peers[i].engine.reseal_after_pass(&g).unwrap();
-            }
-        }
-    }
-    lp.sync_all().unwrap();
-    settle(&mut lp, &[0, 1, 3], &[m, g, h]);
-    // forgotten with nothing passed after (a peer here sends again what sync passes for good)
-    for i in [0, 3] {
-        release_all(&mut lp, i);
-        let waiting: Vec<Epoch> = lp.peers[i].engine.epochs(&g).unwrap().read.epochs().filter(|(_, x)| x.waiting).map(|(e, _)| *e).collect();
-        assert!(waiting.is_empty(), "seed {seed}: after {log:?}, peer {i}: epochs of G wait: {waiting:?}");
-    }
-    lp.peers[0].engine.reseal_after_pass(&h).unwrap();
-    assert!(all_boxed(&mut lp, 0, &[g, h]), "seed {seed}: after {log:?}: M boxed at G and H");
-}
-
-// spec/validity.md §4 (What gives), spec/keys.md §5 (Held keyset), §12 (Taken in for keys):
-// the randomized differential: `void_cause_history` over a few seeds (a property: seeds 0..8).
-// Fails with a void cause forgotten while a held keyset or a grant's record names it.
-#[test]
-#[ignore = "property"]
-fn void_causes_stall_nothing_plain() {
-    let name = "rotation::tests_members::void_causes_stall_nothing_plain";
-    let replay = |_: u64| format!("cargo test -p osis-engine --lib -- --ignored --exact {name}");
-    osis_base::testenv::run_seeds(name, &(0..8).collect::<Vec<u64>>(), false, replay, void_cause_history);
 }
 
 // spec/keys.md §11 (Left out at: a regrant ends the departure, and so the record): m0 removes D
@@ -2839,8 +2771,8 @@ fn carried_far_world() -> (LocalPeer, (Tid, Tid, Tid, BTreeSet<CommitId>)) {
 /// and T; T's admin (peer 0) grants O write on T and peer 4 sync on T, which 4 keeps unread. X
 /// lowers and re-grants writers of A and A on O, rotating O (its keysets carrying the lowerings
 /// on A), while peers pass what they hold (to 4 at times without O's role commits, as before
-/// it follows O's stub: it holds O's keysets by T's certificates alone), rotate and forget, in
-/// any order. After each pass every keyset the receiver has a body of is held: a lowering O's
+/// it follows O's stub: it holds O's keysets by T's certificates alone) and rotate, in any
+/// order. After each pass every keyset the receiver has a body of is held: a lowering O's
 /// keyset carries stays with A's certificates, whether or not anything else needs A
 /// (spec/history.md §12 What a held thing needs; spec/validity.md §4 What gives).
 fn carried_on_a_far_thing_history(seed: u64) {
@@ -2856,7 +2788,7 @@ fn carried_on_a_far_thing_history(seed: u64) {
     };
     check(&lp, 4, &log);
     for _ in 0..10 {
-        match rng.next(6) {
+        match rng.next(5) {
             0 | 1 => {
                 let w = 2 + rng.next(2) as usize;
                 let k = lp.peers[w].engine.tid();
@@ -2891,17 +2823,12 @@ fn carried_on_a_far_thing_history(seed: u64) {
                     check(&lp, to, &log);
                 }
             }
-            4 => {
+            _ => {
                 let from = rng.next(4) as usize;
                 log.push(format!("send {from}->4 without O's role commits"));
                 send_skipping(&mut lp, from, 4, &on_o);
                 lp.settle_needs().unwrap();
                 check(&lp, 4, &log);
-            }
-            _ => {
-                let i = rng.next(5) as usize;
-                log.push(format!("release {i}"));
-                release_all(&mut lp, i);
             }
         }
     }

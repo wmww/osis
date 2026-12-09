@@ -121,7 +121,7 @@ fn readers_logging_the_same_records_settle_on_one_record_blob() {
     let lowest = two_blob.0;
     for (i, (blob, bytes, wrap)) in [(1, one_blob), (2, two_blob)] {
         let e = osis_sync::types::Entry { blob, wrap, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-        w.store(i).clone().log(&s, e, Some(bytes), None).unwrap();
+        w.store(i).clone().log(&s, e, Some(bytes), false).unwrap();
     }
     // each reader comes back holding its own
     for i in [1, 2] {
@@ -180,7 +180,7 @@ fn reader_holding_a_loser() -> (World, osis_blob::Unit, Option<osis_crypto::Epoc
         })
         .unwrap();
     let e = osis_sync::types::Entry { blob: own.0, wrap: own.2, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-    w.store(1).clone().log(&s, e, Some(own.1), None).unwrap();
+    w.store(1).clone().log(&s, e, Some(own.1), false).unwrap();
     (w, s, under, won, own.0)
 }
 
@@ -516,7 +516,7 @@ fn an_end_logged_late_lets_nothing_else_through() {
                 continue;
             }
             let e = osis_sync::types::Entry { blob: sealed.id, wrap, stamp: None, deposited: true, own: true, role: false, class: osis_blob::Class::Durable, expires: None };
-            w.store(1).clone().log(&s, e, Some(sealed.blob), None).unwrap();
+            w.store(1).clone().log(&s, e, Some(sealed.blob), false).unwrap();
             copied += 1;
         }
     }

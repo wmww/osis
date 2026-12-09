@@ -444,20 +444,6 @@ impl Engine {
         Ok(())
     }
 
-    /// A digest of where what gives on the things of `s`'s scope last moved (`Core::roles_moved`):
-    /// one moving owes the marks of `s`'s entries refused past their bringer's budget
-    /// (spec/sync-store.md §5 Peer budget), since whether a role commit gives moves only with
-    /// that. A read of each stamp: a settle reading it is due when one moves.
-    pub fn role_moves(&mut self, s: &Unit) -> Result<u64> {
-        let scope = self.scope(s)?;
-        let mut bytes = Vec::with_capacity(scope.len() * 8);
-        for t in scope.iter() {
-            self.core.role_moves.read(t);
-            bytes.extend_from_slice(&self.core.role_moves.stamp(t).to_be_bytes());
-        }
-        Ok(u64::from_be_bytes(osis_base::hash::hash(&bytes)[..8].try_into().unwrap_or_default()))
-    }
-
     /// The read secrets of each thing opening `s` at its current epochs (history-less floors),
     /// else its newest held: what orders the wraps of `s`'s entries (`osis_blob::wrap_order`).
     pub fn current_read_secrets(&mut self, s: &Unit) -> Result<Vec<Secret32>> {

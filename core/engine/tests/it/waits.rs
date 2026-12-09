@@ -1258,8 +1258,7 @@ fn record_away() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_engine::loc
 
 // spec/commits.md §4 (Unjudgeable; Pending storage), spec/overview.md Determinism: a part
 // of an applied commit on a thing whose record is away waits in the commit's pending copy (its
-// carrier kept) and joins when the record comes, the commit not given again; the facade names it
-// then (`unpended_feed`), so sync takes its carriers off their peers' budgets.
+// carrier kept) and joins when the record comes, the commit not given again.
 #[test]
 fn an_applied_commits_part_joins_when_its_record_comes() {
     let (mut lp, (u, x, c, cp, xc)) = record_away();
@@ -1267,14 +1266,11 @@ fn an_applied_commits_part_joins_when_its_record_comes() {
     assert_eq!(e.ingest(&cp.bytes, Vec::new()).unwrap(), Ingested::Applied(c));
     assert_eq!(e.get(&u, &ak("t:reg.0")).unwrap(), Some(s("u")), "the part held applies");
     assert!(e.pends(&c), "the part away is kept with its commit: its carrier stays");
-    let mut unpended = e.unpended_feed();
     e.ingest(&xc.bytes, Vec::new()).unwrap();
     assert_eq!(e.get(&x, &ak("t:reg.0")).unwrap(), Some(s("x")), "joins once the record comes");
-    assert!(e.pending().is_empty(), "{:?}", e.pending());
     // and xc: its parts on x waited for x to enter, which it brings in (spec/commits.md §4
     // Outside the node closure)
-    let told: std::collections::BTreeSet<_> = unpended.added().into_iter().collect();
-    assert_eq!(told, [c, xc.id].into_iter().collect(), "sync is told: their carriers give something held now");
+    assert!(e.pending().is_empty(), "{:?}", e.pending());
 }
 
 // spec/commits.md §4 (Unjudgeable; Examined again): an applied commit with parts on two things

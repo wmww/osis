@@ -36,7 +36,7 @@ spec/sync-opens.md §1, §3. `one_per_pair` judges before a record is taken (sma
 ## Memory, writes, eviction
 - A kept record is created in the store before the answer naming it goes. A kept record with a member stays in memory from its first take until it goes; one with none leaves at the `flush` finding no connection holding it. Peer filters (sorted `Vec<u64>`, at most 2^22 entries) leave memory with their connection and are read again at the next take.
 - Changes mark the record dirty; `flush` writes it at the end of the step, after streams wrote positions, so a crash between leaves an older word that streams' rows cover.
-- `flush` evicts past `RECORD_BUDGET` (records in use stay), each with its charges in one transaction, so no peer's entries outlive its record; status is told (`record_gone`). A peer with no record has its charges per connection.
+- `flush` evicts past `RECORD_BUDGET` (records in use stay) in one transaction; status is told (`record_gone`).
 - Strangers: each record may hold a full filter (about 5 MB on the wire), so a few such connections evict every other record. Taken as a cost attack (evicted peers are read from the start): issues/resource-limits.md (Stranger records evict honest ones).
 
 ## Peers to wait for

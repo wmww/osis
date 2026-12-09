@@ -1,5 +1,5 @@
 # order properties failing on main
-> Summary: osis-engine `order::held_set_decides_plain` fails at 1 of 24 seeds on main: forgetting role commits moving a read (sides); a signal's keep bound missing from the wakes (seed 294126764479, both properties); replacing judged unlike the whole state (seed 378998040185); turning unjudgeable may have no trigger left; seed 10 runs for minutes.
+> Summary: osis-engine `order::held_set_decides_plain` fails at 1 of 24 seeds on main: a signal's keep bound missing from the wakes (seed 294126764479, both properties); replacing judged unlike the whole state (seed 378998040185); turning unjudgeable may have no trigger left; seed 10 runs for minutes.
 > Priority: critical
 > Tags: engine, tests
 
@@ -7,9 +7,6 @@
 With parts waiting again once their write epoch does (`atomic::wait_again`) and letting go deleted, `OSIS_ORDER_START=2388029947 OSIS_ORDER_SEEDS=24` fails at ...959 alone, below (...963, and ...948, ...960, ...965, which failed the reopen check on `Indexes::defeated` after forks piece 4, pass since the deletion).
 
 Seed 713595071134 (`order::rotations_first_or_last_read_alike_plain`, Settled): content first and roles first pend different commits; not traced.
-
-## Forgetting moves a read (out of scope: sides)
-Seeds 2388029959, 100902736133, 702001733916: "forgetting role commits giving nothing (N) moved a read: <tid> roles.0" (order.rs `forgetting_alike`). A roster read shows a grant write of a role commit that `Meta::gives` says gives nothing, and `release_entry` takes that write out of the read. Cause not traced. 100902736157 fails as "forgetting role commits giving nothing moved the disputes". Forgetting happens only past a bringer's budget (spec/validity.md §4 What gives); this is fork and dispute machinery the forks redesign replaces (notes/priorities.md, The work 1), so it is left to them.
 
 ## A wake misses an applicable commit
 Seed 294126764479 (`order::held_set_decides_plain` and `order::rotations_first_or_last_read_alike_plain`, Addenda, on the way to Order(0, 2)): "applied by a full scan, missed by the wakes" (order.rs:2227). Cause checked by a probe in `lost_wakes`: a stored copy pending on its write epoch, whose one part (a signal, dropped `DropFor::Other`) passed its keep bound; `takes_late` then refuses the copy (`past_signal_bound` at the raw `tx.now()`), but `wakes_of` adds `Wake::At` for `expires` only, so nothing wakes it. A fix by hand is another wake; the class goes with notes/verdicts-design.md (piece 1: the pend verdict reads time through the memo clock).

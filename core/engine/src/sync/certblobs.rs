@@ -411,12 +411,6 @@ impl Engine {
         self.core.waits.loose.carries(b)
     }
 
-    /// A cursor over the carriers of loose records or lists whose every one was learned or held
-    /// since: each gives something held now (`memo::Feed`).
-    pub fn loose_feed(&self) -> osis_base::memo::Feed<BlobId> {
-        self.core.waits.carried.feed()
-    }
-
     /// No entry in the store carries blob `b` any more: the loose records and lists only it
     /// carried go.
     pub fn forget_carrier(&mut self, b: &BlobId) {

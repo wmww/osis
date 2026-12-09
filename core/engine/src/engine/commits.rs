@@ -27,21 +27,6 @@ enum Facet {
     Parts(CommitId),
     /// The signature verdict and the repair mark.
     Rest(CommitId),
-    /// Whether it gives anything held (`Meta::gives`), logged with itself as it moves while held
-    /// (`GivesFeed`).
-    Gives(CommitId),
-}
-
-/// A cursor over the held commits whose `Meta::gives` moved from now on (`Commits::gives_feed`).
-#[derive(Clone)]
-pub struct GivesFeed(osis_base::memo::Feed<Facet>);
-
-impl GivesFeed {
-    /// The commits whose verdict moved since the last call, each once.
-    pub fn added(&mut self) -> Vec<CommitId> {
-        let out: BTreeSet<CommitId> = self.0.added().into_iter().filter_map(|f| if let Facet::Gives(c) = f { Some(c) } else { None }).collect();
-        out.into_iter().collect()
-    }
 }
 
 /// An indexed meta's reader of the index's stamps (`None` for a meta outside it: a copy, one
@@ -127,9 +112,9 @@ impl Meta {
         self.rec.read(Facet::Rest);
         self.signed
     }
-    /// Whether it gives anything held (spec/sync-store.md §5 Peer budget: a commit known only for
-    /// parts judged invalid gives nothing): a part valid here, kept by the keep rule
-    /// (`Core::judge_gives`: its grant parts, what names it); or no part to judge.
+    /// Whether it gives anything held (spec/validity.md §4 What gives): a part valid here, kept
+    /// by the keep rule (`Core::judge_gives`: its grant parts, what names it); or no part to
+    /// judge.
     pub fn gives(&self) -> bool {
         self.rec.read(Facet::Parts);
         self.gives_raw()
@@ -361,9 +346,6 @@ impl Commits {
                 if any || o.kept != n.kept {
                     self.stamps.wrote(&Facet::Parts(*c), true);
                 }
-                if o.gives_raw() != n.gives_raw() {
-                    self.stamps.wrote_added(&Facet::Gives(*c), true, true);
-                }
             }
             (o, n) => {
                 let present = n.is_some();
@@ -417,10 +399,6 @@ impl Commits {
     /// included; one added and then undone is given too (the reader finds it absent).
     pub fn feed(&self) -> osis_base::memo::Feed<CommitId> {
         self.stamps.feed()
-    }
-    /// A reader's cursor over the held commits whose `Meta::gives` moves from now on.
-    pub fn gives_feed(&self) -> GivesFeed {
-        GivesFeed(self.stamps.feed())
     }
     /// A reader's cursor over the commits removed from now on (`memo::Removals`).
     pub fn removals(&self) -> osis_base::memo::Removals<CommitId> {
