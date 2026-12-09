@@ -701,10 +701,12 @@ impl Tx<'_> {
         Ok(blob)
     }
 
-    /// The change stamp of commit `id`'s record (`Transaction::local_stamp`): what `Core::decoded`
-    /// keeps its decodes at.
+    /// The change stamp of commit `id`'s record (`Transaction::local_stamp`), the read recorded:
+    /// what `Core::decoded` keeps its decodes at.
     pub(crate) fn commit_stamp(&self, id: &CommitId) -> u64 {
-        self.txn.local_stamp(&records::commit_key(id))
+        let key = records::commit_key(id);
+        self.txn.noted_local(&key);
+        self.txn.local_stamp(&key)
     }
 
     /// Every stored pending or parked copy, a page at a time.

@@ -25,9 +25,11 @@ impl<'j, 'a> Judge<'j, 'a> {
         Judge { st: &tx.core.st, rows: &mut tx.txn, blobs: &mut tx.blobs, decoded: &mut tx.core.decoded }
     }
 
-    /// The stamp of local row `key` now (a cache key, no read recorded).
-    pub(crate) fn local_stamp(&self, key: &[u8]) -> u64 {
-        self.rows.local_stamp(key)
+    /// The stamp of commit `id`'s record, the read recorded (a cache key that is also an input).
+    pub(crate) fn commit_stamp(&self, id: &CommitId) -> u64 {
+        let key = super::records::commit_key(id);
+        self.rows.noted_local(&key);
+        self.rows.local_stamp(&key)
     }
 
     /// Held blob `id`'s bytes, opened, if held (stamped by `Cipher`).

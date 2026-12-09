@@ -6,7 +6,7 @@
 //! stamped, never through here.
 
 use super::decoded::DecodedCommits;
-use super::{State, Tx, records};
+use super::{State, Tx};
 use super::judge::Judge;
 use crate::error::Result;
 use osis_base::{BlobId, CommitId};
@@ -19,8 +19,6 @@ pub(crate) trait Reads {
     fn st(&self) -> &State;
     /// Local row `key`, stamped by the store.
     fn local(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>>;
-    /// The stamp of local row `key` now (no read recorded: a cache key).
-    fn local_stamp(&self, key: &[u8]) -> u64;
     /// Held blob `id`'s bytes, opened, if held.
     fn blob(&mut self, id: &BlobId) -> Result<Option<Vec<u8>>>;
     /// The decode cache (`Core::decoded`).
@@ -30,10 +28,8 @@ pub(crate) trait Reads {
     /// read noted either way).
     fn get_commit(&mut self, id: &CommitId) -> Result<Option<Arc<CommitBlob>>>;
 
-    /// The stamp of commit `id`'s record (a cache key).
-    fn commit_stamp(&self, id: &CommitId) -> u64 {
-        self.local_stamp(&records::commit_key(id))
-    }
+    /// The stamp of commit `id`'s record, the read recorded: a cache key that is also an input.
+    fn commit_stamp(&self, id: &CommitId) -> u64;
 }
 
 impl Reads for Tx<'_> {
@@ -43,8 +39,8 @@ impl Reads for Tx<'_> {
     fn local(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>> {
         Ok(self.txn.get_local(key)?)
     }
-    fn local_stamp(&self, key: &[u8]) -> u64 {
-        self.txn.local_stamp(key)
+    fn commit_stamp(&self, id: &CommitId) -> u64 {
+        Tx::commit_stamp(self, id)
     }
     fn blob(&mut self, id: &BlobId) -> Result<Option<Vec<u8>>> {
         self.blobs.get(id)
@@ -64,8 +60,8 @@ impl Reads for Judge<'_, '_> {
     fn local(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>> {
         Judge::local(self, key)
     }
-    fn local_stamp(&self, key: &[u8]) -> u64 {
-        self.local_stamp(key)
+    fn commit_stamp(&self, id: &CommitId) -> u64 {
+        Judge::commit_stamp(self, id)
     }
     fn blob(&mut self, id: &BlobId) -> Result<Option<Vec<u8>>> {
         self.blob(id)
