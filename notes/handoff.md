@@ -4,7 +4,7 @@
 ## In flight
 - `davit-netmodel`: review of 9ad233825f (Held tops and codec); NetStream/NetShared modelled to the current opens rules, the digest and Lost flags dropped (cleanup). Gate7 landed: `date_due` share of `rotation_holds_large` about 22% to 18%; the rest is spread (debug `check_row` a quarter).
 - `davit-store-sides`: build notes/store-sides-design.md pieces 1-4 (forward). History redesign reviewed (ad62c2dcb9): `Dropped::dated` kept; settings kept by the timeline, not by bodies held; differential `setting::heard_in_any_order_large` built. Left: issues/history-settings-dropped-early.md (the last purge-on-replace setting dropped: purged content can show as history).
-- `davit-harness-found`: engine harness `answer_wants` spec-strict (issues/engine-harness-loose-found.md) (cleanup). Models review landed (081c31497f): held-model purge author fixed (the author rename had swapped it); NetStream digest/Lost rework stays in issues/models-lag.md.
+- `davit-harness-found`: engine harness `answer_wants` spec-strict (cleanup, landed: issue deleted). Models review landed (081c31497f): held-model purge author fixed (the author rename had swapped it); NetStream digest/Lost rework stays in issues/models-lag.md.
 - `davit-verdicts-review`: review of verdicts pieces 1-2 (088d76dafc, 0d263234f1, 958133d365): unrecorded reads left, one drop reason per part, issues/class-row-and-walk-differ.md (forward).
 
 ## Next, in order

@@ -15,9 +15,20 @@ fn thing(lp: &mut LocalPeer, admin: Tid) -> Tid {
     t
 }
 
+/// Peer 0, an admin of `t`, grants each of peers `who` read on it, then all sync: a node takes a
+/// thing's commits only holding a role on it (spec/sync-opens.md §4 Wanted), so an observer of
+/// `t`'s commits reads it.
+fn observe(lp: &mut LocalPeer, t: Tid, who: &[usize]) {
+    for i in who {
+        let h = lp.peers[*i].engine.tid();
+        lp.peers[0].engine.grant(&t, &h, &crate::rotation::tests::grant(osis_base::Role::Read)).unwrap();
+    }
+    lp.sync_all().unwrap();
+}
+
 mod tests {
     #![allow(clippy::unwrap_used)]
-    use super::thing;
+    use super::{observe, thing};
 
     // spec/wire.md §4 field 2: the split form judges as the clear form does for the same write:
     // a node writing its own thing, a thing minted with it as admin and a thing of another account it
@@ -27,7 +38,7 @@ mod tests {
     #[test]
     fn split_and_clear_forms_apply_alike() {
         let run = |split: bool| {
-            let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+            let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
             lp.sync_all().unwrap();
             let (me, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
             let (t, g) = (thing(&mut lp, me), thing(&mut lp, me));
@@ -54,10 +65,10 @@ mod tests {
             assert_eq!(lp.peers[1].engine.header(&id).unwrap().is_split(), split);
             lp.hold(x);
             lp.sync_all().unwrap();
-            for i in 0..3 {
+            for i in 0..2 {
                 lp.peers[i].restart(1).unwrap();
             }
-            (0..3).map(|i| {
+            (0..2).map(|i| {
                 let e = &mut lp.peers[i].engine;
                 let vals: Vec<_> = [t, g, o, x].iter().map(|y| e.get(y, &a).unwrap()).collect();
                 let h = e.header(&id);
@@ -243,6 +254,7 @@ mod tests {
         let t = thing(&mut lp, a);
         let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
         lp.peers[0].engine.grant(&t, &b, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
+        observe(&mut lp, t, &[3]);
         let mut m = Mutation::new();
         let holder = lp.peers[2].engine.new_thing(&mut m, c);
         lp.peers[2].commit(m).unwrap();
@@ -335,7 +347,7 @@ mod tests {
         let t = thing(&mut lp, a);
         let write = ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None };
         lp.peers[0].engine.grant(&t, &b, &write).unwrap();
-        lp.sync_all().unwrap();
+        observe(&mut lp, t, &[2]);
         let mark = |lp: &mut LocalPeer, by: usize| {
             let mut m = Mutation::new();
             m.op(t, &ct::ACTOR, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Set(Value::Bool(true)) }).unwrap();
@@ -385,7 +397,7 @@ mod tests {
         let t = thing(&mut lp, a);
         let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
         lp.peers[0].engine.grant(&t, &b, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
-        lp.sync_all().unwrap();
+        observe(&mut lp, t, &[3]);
         // the may-grant holder grants c and also writes a box keyed to the admin
         let s = lp.peers[1].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
         let (ak, ab) = s.boxes.iter().find(|(k, _)| k.holder == osis_base::Weak(a)).map(|(k, v)| (k.clone(), v.clone())).unwrap();
@@ -424,7 +436,7 @@ mod tests {
         let t = thing(&mut lp, a);
         let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
         lp.peers[0].engine.grant(&t, &b, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
-        lp.sync_all().unwrap();
+        observe(&mut lp, t, &[3, 4]);
         // a grant of e the receivers have not seen yet
         let ge = *lp.peers[0].engine.grant(&t, &e, &read).unwrap().commits.last().unwrap();
         let ge = lp.peers[0].engine.package(&ge).unwrap().unwrap();
@@ -464,7 +476,7 @@ mod tests {
         let t = thing(&mut lp, a);
         let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
         lp.peers[0].engine.grant(&t, &b, &ct::Grant { may_grant: true, ..read.clone() }).unwrap();
-        lp.sync_all().unwrap();
+        observe(&mut lp, t, &[3, 4]);
         let by_admin = *lp.peers[0].engine.grant(&t, &e, &read).unwrap().commits.last().unwrap();
         let by_admin = lp.peers[0].engine.package(&by_admin).unwrap().unwrap();
         lp.advance(1000);
@@ -641,7 +653,7 @@ mod tests {
 
 mod keys_tests {
     #![allow(clippy::unwrap_used)]
-    use super::thing;
+    use super::{observe, thing};
     use crate::local_peer::LocalPeer;
     use crate::Mutation;
     use osis_base::{Role, Value, Time};
@@ -874,7 +886,7 @@ mod keys_tests {
         let (me, w, r) = (tid(&mut lp, 0), tid(&mut lp, 1), tid(&mut lp, 3));
         let t = thing(&mut lp, me);
         lp.peers[0].engine.grant(&t, &w, &ct::Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }).unwrap();
-        lp.sync_all().unwrap();
+        observe(&mut lp, t, &[2]);
         let before = lp.peers[0].engine.get_typed(&t, &ct::SECRETS).unwrap().unwrap();
         let mut m = Mutation::new();
         let admin: Vec<_> = before.boxes.keys().filter(|k| k.role == Role::Admin).cloned().collect();
@@ -995,7 +1007,7 @@ mod keys_tests {
 
 mod close_tests {
     #![allow(clippy::unwrap_used)]
-    use super::thing;
+    use super::{observe, thing};
     use crate::local_peer::LocalPeer;
     use crate::Mutation;
     use osis_base::{CommitId, Role, Tid, Time, Value};
@@ -1133,11 +1145,13 @@ mod close_tests {
         let (a, b) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
         let g = thing(&mut lp, a);
         lp.peers[0].engine.set_actor(&g, true).unwrap();
-        lp.sync_all().unwrap();
+        observe(&mut lp, g, &[2]);
         let admin = ct::Grant { role: Role::Admin, until: None, may_grant: false, retain: false, floor: None };
         let grant = lp.peers[0].engine.grant(&g, &b, &admin).unwrap().commits[0];
         let pk = lp.peers[0].engine.package(&grant).unwrap().unwrap();
         lp.deliver(1, &pk).unwrap();
+        // the grantee, told of the grant, takes G's record from a sync
+        lp.sync(0, 1).unwrap();
         let unmaking = unmake_at(&mut lp, 1, g);
         let pk = lp.peers[1].engine.package(&unmaking).unwrap().unwrap();
         lp.deliver(0, &pk).unwrap();

@@ -492,6 +492,10 @@ fn an_unjudgeable_grant_write_is_no_evidence() {
     let x = new_shared(&mut lp, 0);
     let (o, o2, q) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0), new_thing(&mut lp, 0));
     sync(&mut lp, 0, 1);
+    // the records the forgeries name, as x's unit carries those its commits name
+    for t in [o, o2, q] {
+        lp.show(&t, 1).unwrap();
+    }
     let forge = |lp: &mut LocalPeer, o: Tid, lo: u64| {
         lp.advance(1_000);
         let v = Value::Map(osis_base::ValueMap::from([(Value::Weak(o), grant(Role::Read).to_value()), (Value::Weak(q), grant(Role::Admin).to_value())]));
@@ -984,8 +988,12 @@ fn record_then_grant_chain_applies() {
     // a reader of C holding neither A nor what A writes
     let obs = reader(&mut lp, 1, c, 0x5e3);
     lp.sync_all().unwrap();
+    // A shown to peer 1's user, who grants it
+    lp.show(&a, 1).unwrap();
     set_grant(&mut lp.peers[1].engine, b, a, Some(grant(Role::Write)), None);
     set_grant(&mut lp.peers[1].engine, c, b, Some(grant(Role::Admin)), None);
+    // A's admin is told of the grant to A (a grant to a thing tells nobody)
+    lp.told(0, b);
     lp.sync_all().unwrap();
     assert!(write_reg(&mut lp, 2, c, "n2").is_err(), "no path: no write");
     lp.hold_at(0, c);
@@ -4403,6 +4411,8 @@ fn a_path_waiting_opens_when_its_roles_secret_comes() {
         }
         let carol = lp.peers[2].engine.tid();
         let grant = lp.peers[0].engine.grant(&d, &carol, &grant(Role::Read)).unwrap().commits;
+        // D's record, which Carol takes once told of the grant
+        lp.show(&d, 2).unwrap();
         for g in grant {
             let pk = lp.peers[0].engine.package(&g).unwrap().unwrap();
             unless_refused(lp.peers[2].engine.ingest(&pk.bytes, pk.blobs.clone()));
@@ -4433,6 +4443,8 @@ fn a_path_waiting_opens_when_a_pending_commit_gives_its_roles_secret() {
     let carol = lp.peers[2].engine.tid();
     lp.peers[0].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
     let grant = lp.peers[0].engine.grant(&d, &carol, &grant(Role::Read)).unwrap().commits;
+    // D's record, which Carol takes once told of the grant
+    lp.show(&d, 2).unwrap();
     for g in grant {
         let pk = lp.peers[0].engine.package(&g).unwrap().unwrap();
         assert!(matches!(lp.peers[2].engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap(), osis_engine::Ingested::Pending(_, osis_engine::Reason::Drift)));

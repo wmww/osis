@@ -70,7 +70,8 @@ fn holder_keys_reach_a_receiver_knowing_nothing_of_the_chain() {
 #[test]
 fn holder_keys_take_nothing_off_the_chain() {
     let (mut lp, _, t) = holder_on_g();
-    let x = sealable_actor(&mut lp, 2);
+    // not shown to peer 0
+    let x = super::tests::target_thing(&mut lp, 2);
     let keys = lp.peers[2].engine.holder_keys(&x).unwrap();
     let on_x = |c: &CommitId| lp.peers[2].engine.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == x));
     let mut ids = ids_of(&keys);
@@ -191,7 +192,12 @@ fn whether_a_body_wraps_moves_at_a_grants_until() {
 /// Peer 1 writes again a thing W it makes, unknown to peer 0 (D): (W, D, D's
 /// bytes). D pends at peer 0 for W's record.
 fn on_unknown(lp: &mut LocalPeer, v: &str) -> (Tid, CommitId, Vec<u8>) {
-    let w = sealable_actor(lp, 1);
+    let me = lp.peers[1].engine.tid();
+    let mut m = crate::Mutation::new();
+    let w = lp.peers[1].engine.new_thing(&mut m, me);
+    lp.peers[1].commit(m).unwrap();
+    lp.peers[1].engine.set_actor(&w, true).unwrap();
+    lp.hold(w);
     let mut m = crate::Mutation::new();
     m.set(w, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Str(v.into())).unwrap();
     let e1 = &mut lp.peers[1].engine;

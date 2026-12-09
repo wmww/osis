@@ -1313,7 +1313,8 @@ fn long_aspect_writes_are_flat() {
 /// holder, its removal of a holder, and the joiner ingesting those two).
 fn role_history_join(n: usize) -> [Work; 4] {
     let mut lp = net(2, 0);
-    let t = new_thing(&mut lp, 0);
+    // shared: the joiner takes t's commits only holding a role on it
+    let t = crate::common::new_shared(&mut lp, 0);
     // a history `roles.0` pages at before the measured one, so n and 10n compare paged states
     for i in 0..PAGED_HISTORY {
         grant_write(&mut lp.peers[0].engine, t, Tid::from_bytes([i as u8 + 100; 15]), Some(grant(Role::Read)), None);
@@ -1824,6 +1825,10 @@ fn forged_layers(n: usize) -> u64 {
     let qs: Vec<Tid> = (0..n).map(|_| new_thing(&mut lp, 0)).collect();
     let (e, r) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0));
     crate::common::sync(&mut lp, 0, 1);
+    // the records the forgeries name, as x's unit carries those its commits name
+    for t in fs.iter().chain(&qs).chain([&e, &r]) {
+        lp.show(t, 1).unwrap();
+    }
     let mut lo = 1u64 << 40;
     let mut forge = |lp: &mut LocalPeer, via: Tid, to: &[Tid]| {
         lp.advance(1_000);

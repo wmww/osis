@@ -21,8 +21,10 @@ pub(crate) fn spread(lp: &mut LocalPeer) {
 /// (`LocalPeer::packages_under`), after the record blobs `from` logs under the units `to` syncs
 /// (`LocalPeer::send_records`): each holding the parts its bodies under the units `to` syncs as
 /// it arrives hold; one with none is not sent. Again while what `to` syncs grows (what arrived
-/// brings a unit in: its entries go in the same sync).
+/// brings a unit in: its entries go in the same sync). `to` is first shown `from`'s keys, as a
+/// sync shows them (`LocalPeer::meet_keys`).
 pub(crate) fn send_carried(lp: &mut LocalPeer, from: usize, to: usize, ids: &[CommitId]) {
+    lp.meet_keys(from, to).unwrap();
     let mut seen = osis_engine::local_peer::Synced::new();
     loop {
         let synced = lp.synced(to).unwrap();
@@ -762,7 +764,8 @@ fn remover_lists_its_own_path_writes() {
     lp.peers[2].engine.grant(&t, &pb, &grant_of(Role::Admin)).unwrap();
     let to_b: Vec<CommitId> = lp.peers[2].engine.commit_ids().into_iter().filter(|c| !mid.contains(c)).collect();
     assert!(mid.len() > before.len() && !to_b.is_empty());
-    send_carried(&mut lp, 2, 1, &to_b);
+    // with T's history before, what Bob, once granted, syncs of it
+    send_carried(&mut lp, 2, 1, &before.iter().chain(&to_b).copied().collect::<Vec<_>>());
     assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Admin));
     assert!(!lp.peers[1].engine.roster(&t).contains_key(&pd), "Bob never got C's grant of D");
     lp.advance(1000);
@@ -834,12 +837,14 @@ fn grantor_cannot_backdate_removers_grant() {
 fn future_stamped_setter() {
     let (mut lp, ps, t) = granted(4, &[(2, Role::Admin)]);
     let (pb, pc, pd) = (ps[1], ps[2], ps[3]);
+    // T's history before: what Bob, once granted, syncs of it
+    let base = ids(&lp, 2);
     // C grants D (Bob never gets it), then Bob: C's counters at Bob have a gap
     lp.peers[2].engine.grant(&t, &pd, &grant_of(Role::Write)).unwrap();
     let before = ids(&lp, 2);
     lp.peers[2].engine.grant(&t, &pb, &grant_of(Role::Admin)).unwrap();
     let g = new_ids(&lp, 2, &before);
-    send_carried(&mut lp, 2, 1, &g);
+    send_carried(&mut lp, 2, 1, &base.iter().chain(&g).copied().collect::<Vec<_>>());
     // a rewrite of Bob's grant stamped half an hour ahead
     lp.peers[2].clock.advance(1_800_000);
     let before = ids(&lp, 2);
@@ -871,16 +876,18 @@ fn future_stamped_setter() {
 fn intermediate_grantor_covered() {
     let (mut lp, ps, t) = granted(5, &[(2, Role::Admin)]);
     let (pb, pc, py, pe) = (ps[1], ps[2], ps[3], ps[4]);
+    // T's history before: what Y, once granted, syncs of it
+    let base = ids(&lp, 2);
     lp.peers[2].engine.grant(&t, &pe, &grant_of(Role::Write)).unwrap();
     let before = ids(&lp, 2);
     lp.peers[2].engine.grant(&t, &py, &grant_of(Role::Admin)).unwrap();
     let w1 = new_ids(&lp, 2, &before);
-    send_carried(&mut lp, 2, 3, &w1);
+    send_carried(&mut lp, 2, 3, &base.iter().chain(&w1).copied().collect::<Vec<_>>());
     let before = ids(&lp, 3);
     lp.peers[3].engine.grant(&t, &pb, &grant_of(Role::Admin)).unwrap();
     let g = new_ids(&lp, 3, &before);
+    send_carried(&mut lp, 3, 1, &base.iter().chain(&g).copied().collect::<Vec<_>>());
     send_carried(&mut lp, 2, 1, &w1);
-    send_carried(&mut lp, 3, 1, &g);
     assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Admin));
     lp.advance(1000);
     lp.peers[1].engine.lower(&t, &Lowering { holder: pc, new: None, retain: None }).unwrap();
@@ -2226,6 +2233,8 @@ fn lockout_bundled_with_own_rotation_recovered() {
     let (mut lp, ps) = people(3);
     let t = thing_of(&mut lp, 1, ps[1]);
     lp.peers[1].engine.set_actor(&t, true).unwrap();
+    // the admin reads the vandal's thing: it judges the rotation's part there
+    lp.peers[1].engine.grant(&t, &ps[0], &grant_of(Role::Read)).unwrap();
     let (d, _, _) = locked_out(&mut lp, &ps, 0);
     let rv = lp.peers[1].engine.rotate_boxing_only(&[d, t], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
     spread_sealed(&mut lp);

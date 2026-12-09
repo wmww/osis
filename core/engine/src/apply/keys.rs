@@ -1251,8 +1251,7 @@ fn refused_boxes_read_when_a_grant_applies() {
             let n = u8::try_from(n).unwrap();
             lp.peers[1].engine.core.ix.secrets.insert(Tid::from_bytes([n; 15]), reading_only(n, CommitId([n; 32])));
         }
-        // the grants' commits reach the grantee before their fires
-        lp.hold_tells(true);
+        // the grants' commits reach the grantee before their things' records
         for c in p1.iter().chain(&p2) {
             let pk = lp.package_carried(0, 1, c).unwrap().unwrap();
             lp.deliver(1, &pk).unwrap();
@@ -1263,8 +1262,6 @@ fn refused_boxes_read_when_a_grant_applies() {
         // the first grant's thing arrives: it applies, its secret is checked, a place is free
         let created = lp.package_carried(0, 1, &c1).unwrap().unwrap();
         lp.deliver(1, &created).unwrap();
-        lp.hold_tells(false);
-        lp.tell_unless_held(1).unwrap();
         lp.peers[1].reexamine().unwrap();
         assert!(!lp.peers[1].engine.pending().iter().any(|(c, _)| *c == g1), "applied");
         assert!(held(&lp, &t2), "read once a place is free");
@@ -1646,6 +1643,8 @@ fn refused_boxes_read_when_a_grant_applies() {
         lp.peers[0].commit(m).unwrap();
         lp.hold(u);
         lp.hold(x);
+        // x shown to the grantee's user: it holds no role there yet
+        lp.show(&x, 1).unwrap();
         lp.sync(0, 1).unwrap();
         assert!(lp.peers[1].engine.core.created(&x).is_some(), "the grantee holds x's record");
         let xe = lp.peers[0].engine.core.epochs(&x).unwrap();
@@ -1784,12 +1783,10 @@ fn refused_boxes_read_when_a_grant_applies() {
         let n = lp.peers.len();
         flood(&mut lp, t, 2..n, 40);
         let before = candidates(&lp, &t);
-        let p = lp.peers[0].engine.package(&g).unwrap().unwrap();
-        // the grant's commit reaches the grantee before its fire
-        lp.hold_tells(true);
+        // the grant's commit reaches the grantee, told of it, before t's record
+        let p = lp.package_carried(0, 1, &g).unwrap().unwrap();
         assert!(matches!(lp.deliver(1, &p).unwrap(), crate::Ingested::Pending(_, crate::Reason::MissingChain(_) | crate::Reason::UnknownCreated(_))), "the grant waits for the granter's chain");
         assert_eq!(candidates(&lp, &t), before, "the pool is full: the grant's candidate waits");
-        lp.hold_tells(false);
         lp.sync(0, 1).unwrap();
         assert!(!lp.peers[1].engine.core.ix.pending.contains_key(&g), "the grant applied");
         assert_eq!(lp.peers[1].engine.get(&t, &osis_base::Ak::new("x:a.0").unwrap()).unwrap(), Some(Value::Int(1)));
@@ -1861,7 +1858,8 @@ fn refused_boxes_read_when_a_grant_applies() {
         let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
         let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
         let h = thing_of(&mut lp, o, tids[o]);
-        lp.peers[o].engine.set_actor(&h, true).unwrap();
+        // H, an actor O grants to, shown to N's user
+        lp.sealable(o, h);
         lp.sync_all().unwrap();
         let ids = |lp: &LocalPeer| lp.peers[o].engine.commit_ids().into_iter().collect::<std::collections::BTreeSet<_>>();
         let before = ids(&lp);
@@ -1874,18 +1872,17 @@ fn refused_boxes_read_when_a_grant_applies() {
         // keys the grant on H below lists are placed by it
         let on_h_first: Vec<CommitId> = done.commits.iter().filter(|c| **c != g).copied().collect();
         assert!(made.difference(&before).all(|c| lp.peers[n].engine.header(c).is_none()), "N holds nothing of A");
-        lp.hold_tells(true);
+        let before = ids(&lp);
+        lp.peers[o].engine.grant(&h, &tids[n], &grant(Role::Read)).unwrap();
+        let on_h: Vec<CommitId> = ids(&lp).difference(&before).copied().collect();
+        // N is told of the grant on H, as a grantee is handed a locator, so it finds A through H;
+        // the grant on A reaches it before the grant on H does
+        lp.tell_unless_held(n).unwrap();
         send(&mut lp, o, n, &[g]);
         assert!(lp.peers[n].engine.pending().iter().any(|(c, _)| *c == g), "the grant on A waits for A's record");
         let read = |lp: &LocalPeer, t: &Tid| lp.peers[n].engine.core.epochs(t).map(|e| e.read.clone()).unwrap_or_default();
         let e = lp.peers[o].engine.core.epochs(&a).unwrap().read.newest().unwrap();
         assert!(read(&lp, &a).secret(&e).is_none(), "N cannot open the box to H yet");
-        let before = ids(&lp);
-        lp.peers[o].engine.grant(&h, &tids[n], &grant(Role::Read)).unwrap();
-        let on_h: Vec<CommitId> = ids(&lp).difference(&before).copied().collect();
-        // N is told of the grant on H, as a grantee is handed a locator
-        lp.hold_tells(false);
-        lp.tell_unless_held(n).unwrap();
         send(&mut lp, o, n, &on_h_first);
         send(&mut lp, o, n, &on_h);
         assert!(read(&lp, &h).newest_held().is_some(), "N holds H's read secret");
@@ -1907,7 +1904,8 @@ fn refused_boxes_read_when_a_grant_applies() {
         let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
         let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
         let h = thing_of(&mut lp, o, tids[o]);
-        lp.peers[o].engine.set_actor(&h, true).unwrap();
+        // H, an actor O grants to, shown to N's user
+        lp.sealable(o, h);
         lp.sync_all().unwrap();
         let ids = |lp: &LocalPeer| lp.peers[o].engine.commit_ids().into_iter().collect::<std::collections::BTreeSet<_>>();
         let a = thing_of(&mut lp, o, tids[o]);

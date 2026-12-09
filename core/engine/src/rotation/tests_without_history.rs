@@ -585,6 +585,8 @@ fn grant_without_history_through_a_holder() {
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     let granted_at = grant_without_history(&mut lp, 0, g, t, Role::Read);
+    // T's admin is told of the grant to T (a grant to a thing tells nobody)
+    lp.told(2, g);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
     for i in 0..4 {

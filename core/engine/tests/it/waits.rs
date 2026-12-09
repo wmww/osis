@@ -1085,7 +1085,8 @@ fn record_and_reach(x_below: bool) -> (Reason, Tid, Option<Value>) {
             break x;
         }
     };
-    let xc = creation_of(&mut lp, 0, 2, x);
+    // x's minting: 2 syncs no unit of x yet
+    let xc = minting_of(&mut lp, 0, x);
     // 2 is told of its grant on y (`tell_unless_held`)
     lp.tell_unless_held(2).unwrap();
     lp.hold_tells(true);
@@ -1213,11 +1214,6 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
     let want = read(&mut lp.peers[0].engine);
     let got = read(&mut lp.peers[1].engine);
     (want, got, lp.peers[1].engine.pending().len())
-}
-
-/// Peer `i`'s package carrying `t`'s creation record, as it sends peer `to`.
-fn creation_of(lp: &mut LocalPeer, i: usize, to: usize, t: Tid) -> osis_engine::local_peer::Package {
-    packages_for(lp, i, to).into_iter().find(|p| osis_commit::CommitBlob::decode(&p.bytes).unwrap().header.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "created.0")).unwrap()
 }
 
 /// Peer `i`'s commit minting `t`, whole, as `t`'s thing unit carries it.

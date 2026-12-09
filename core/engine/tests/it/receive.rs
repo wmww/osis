@@ -20,7 +20,7 @@ fn creation_of(lp: &mut osis_engine::local_peer::LocalPeer, pks: &[osis_engine::
 #[test]
 fn bad_signature_rejected() {
     let mut lp = net(2, 0);
-    let t = new_thing(&mut lp, 0);
+    let t = new_shared(&mut lp, 0);
     let pks = packages_to(&mut lp, 0, 1);
     let at = creation_of(&mut lp, &pks, t);
     let mut blob = CommitBlob::decode(&pks[at].bytes).unwrap();

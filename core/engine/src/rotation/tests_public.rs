@@ -232,6 +232,9 @@ fn an_epochs_history_is_its_states_whatever_the_roles() {
         let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
         assert!(matches!(lp.deliver(1, &pk).unwrap(), crate::Ingested::Pending(..)), "each waits");
     }
+    // the public's role on G at peer 0 answers S's want of G: its record comes with its unit
+    let synced = lp.synced(1).unwrap();
+    lp.send_records(0, 1, &synced).unwrap();
     // G's independence applies, P's grant still ahead of S's clock: S holds P's secrets for
     // reading only and no role on G
     lp.peers[1].clock.advance(5 * drift / 2);

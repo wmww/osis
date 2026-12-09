@@ -41,6 +41,8 @@ pub(super) fn granted(n: usize, grants: &[(usize, Role)]) -> (LocalPeer, Tid, Ve
 /// Delivers every commit of peer `from` to peer `to` without the `secrets.0` deltas of `x`
 /// (what a node that does not read `x` gets of them: certificates).
 pub(super) fn deliver_without_secrets(lp: &mut LocalPeer, from: usize, to: usize, x: Tid) {
+    let synced = lp.synced(to).unwrap();
+    lp.send_records(from, to, &synced).unwrap();
     for pk in lp.packages_for(from, to).unwrap() {
         let b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
         let cut = osis_commit::rewrite(&b, |ai| b.header.aspects.get(ai).is_some_and(|a| a.tid == x && a.ak.as_str() == "secrets.0"));
@@ -408,7 +410,8 @@ fn box_applied_before_its_grant_is_taken_after_a_pending_read() {
     for late in [false, true] {
         let mut lp = synced(2);
         let (a, n) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
-        let g = sealable_actor(&mut lp, 0);
+        // not shown to N: its record comes late
+        let g = target_thing(&mut lp, 0);
         let grant: BTreeSet<_> = lp.peers[0].engine.grant(&g, &n, &grant(Role::Read)).unwrap().commits.into_iter().collect();
         let r = lp.peers[0].engine.rotate_boxing_only(&[g], &[Role::Read], &[a, n]).unwrap().unwrap();
         let e = newest_read(&lp, 0, g).unwrap();

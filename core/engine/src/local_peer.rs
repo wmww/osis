@@ -140,10 +140,12 @@ pub fn show_thing(from: &mut Engine, t: &Tid, to: &mut Peer) -> Result<()> {
     Ok(())
 }
 
-/// `from` answers what `to` wants (`Engine::wants`): each wanted thing whose thing unit `from`
-/// syncs, read or as a stub, is found there with `from`'s record chain to its first sharing point
-/// (spec/sync-opens.md §4 Wanted; the harness plays no opens, so it answers where node-sync may
-/// not: issues/engine-harness-loose-found.md); a thing found and wanted no more is found no more.
+/// `from` answers what `to` wants (`Engine::wants`) as node-sync's Found does (spec/sync-opens.md
+/// §4 Wanted): each wanted thing whose thing unit `from` syncs, read or as a stub, within an open
+/// covering it in the stub class (`open_between`, a sharing point of `Engine::stub_covering`), else
+/// where the public holds a role on it (`Engine::answers_head` with nothing proven) at its first
+/// sharing point; with `from`'s record chain to that point, the point appended as node-sync's
+/// `found` does. A thing found and wanted no more is found no more.
 pub fn answer_wants(from: &mut Engine, to: &mut Engine) -> Result<()> {
     let wanted: Vec<Tid> = to.wanted_all().into_iter().filter(|t| to.wants(t)).collect();
     let found: Vec<Tid> = to.core.found.by.keys().copied().collect();
@@ -153,12 +155,58 @@ pub fn answer_wants(from: &mut Engine, to: &mut Engine) -> Result<()> {
         }
     }
     for t in wanted {
-        let holds = from.sync_set()?.ids.get(&crate::sync::Unit::thing(t)).is_some_and(|h| *h != crate::sync::Holding::Unread);
-        if holds && to.core.found.by.get(&t).is_none() {
-            to.set_found(t, Some(from.chain_to_point(&t)));
+        if to.core.found.by.get(&t).is_some() {
+            continue;
         }
+        let s = crate::sync::Unit::thing(t);
+        if !from.sync_set()?.ids.get(&s).is_some_and(|h| *h != crate::sync::Holding::Unread) {
+            continue;
+        }
+        let covering = from.stub_covering(&s)?;
+        let mut open = None;
+        for p in covering.iter() {
+            if open_between(from, to, p)? {
+                open = Some(*p);
+                break;
+            }
+        }
+        let mut chain = from.chain_to_point(&t);
+        let first = chain.last().copied().unwrap_or(t);
+        let Some(p) = open.or(from.answers_head(&s, &[])?.then_some(first)) else { continue };
+        if p != t && !chain.contains(&p) {
+            chain.push(p);
+        }
+        chain.retain(|x| *x != t);
+        to.set_found(t, Some(chain));
     }
     Ok(())
+}
+
+/// Whether sharing point `p` is open between answerer `a` and asker `b` (spec/sync-opens.md §4
+/// The rule), as a stand-in for the credentials each shows (the harness plays no sync epochs or
+/// claim keys): `a` follows `p` and holds a role on it, the public's counting, by its view, and
+/// by that view the public or some holder of a role on `p` that `b` acts for or reaches by its
+/// own view holds one too; `b` follows a link or locator naming `p` (spec/links.md §5 Redeeming a
+/// locator), or follows `p` and reaches it by its own view. `b` acts for its node and the link
+/// keys it holds.
+pub fn open_between(a: &mut Engine, b: &mut Engine, p: &Tid) -> Result<bool> {
+    let follows = |e: &mut Engine| -> Result<bool> {
+        let units = &e.sync_set()?.ids;
+        Ok(units.contains_key(&crate::sync::Unit::thing(*p)) || units.contains_key(&crate::sync::Unit::kept(*p)))
+    };
+    let public = |e: &Engine| e.core.role_now(&Tid::PUBLIC, p).is_some();
+    let x = a.tid();
+    if !follows(a)? || !(public(a) || a.core.role_now(&x, p).is_some()) {
+        return Ok(false);
+    }
+    let y = b.tid();
+    let acts: Vec<Tid> = std::iter::once(y).chain(b.core.followed_links.all().values().flatten().copied()).collect();
+    let reaches = |b: &Engine, h: &Tid| acts.iter().any(|m| m == h || b.core.role_now(m, h).is_some());
+    let holders = a.core.timelines().roles_now(p, crate::flows::now_ts(&a.core)).0;
+    if !public(a) && !holders.keys().any(|h| reaches(b, h)) {
+        return Ok(false);
+    }
+    Ok(b.core.followed_links.link_of(p).is_some() || (follows(b)? && (public(b) || reaches(b, p))))
 }
 
 /// Adds the units `more` to `seen`, a unit held as a stub in one and not in the other held so
@@ -885,6 +933,16 @@ impl LocalPeer {
         show_keys(&mut f.engine, p)
     }
 
+    /// Peer `to` is shown `from`'s keys (`show_keys`) where it holds no record of `from`'s node:
+    /// two peers syncing are shown each other's keys once.
+    pub fn meet_keys(&mut self, from: usize, to: usize) -> Result<()> {
+        let node = self.peers.get(from).map(|p| p.engine.tid());
+        if node.is_some_and(|n| self.peers.get(to).is_some_and(|p| p.engine.core.created(&n).is_none())) {
+            self.show_keys(from, to)?;
+        }
+        Ok(())
+    }
+
     /// Peer `to` is shown thing `t`'s public key record (`show_thing`) by the first other peer
     /// holding `t`.
     pub fn show(&mut self, t: &Tid, to: usize) -> Result<()> {
@@ -1022,7 +1080,8 @@ impl LocalPeer {
     /// `seed`, `make_account`) whose account holds `t` and is granted read on it by peer
     /// `admin` through the flow, given the grant's commits alone: it keeps what it is then given
     /// of `t` in any order, as content waits until `t` enters its node closure (spec/commits.md §4
-    /// Outside the node closure). Peer `admin` holds the account's keys, given its commits.
+    /// Outside the node closure). Peer `admin` holds the account's keys, given its commits, and
+    /// tells it of the grant (`tell_apart`).
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test (and a peer index past the net)
     pub fn fresh_reader(&mut self, admin: usize, t: Tid, seed: u64) -> Peer {
         let mut p = Peer::new(seed, self.peers[admin].engine.now()).unwrap_or_else(|e| panic!("fresh node: {e}"));
@@ -1040,6 +1099,7 @@ impl LocalPeer {
                 p.receive(&pk.bytes, pk.blobs.clone()).unwrap_or_else(|e| panic!("grant to the reader: {e}"));
             }
         }
+        self.tell_apart(admin, &mut p).unwrap_or_else(|e| panic!("tell: {e}"));
         p
     }
 
@@ -1093,8 +1153,10 @@ impl LocalPeer {
     }
 
     /// Peer `i`, a writer of `h`, adds a strong from `h` to `t`: `h`'s sync unit carries `t`, so a
-    /// node reading `h` enters `t` through it (interim (notes/representation.md Build order): was First entry: a grant to a plain
-    /// holder tells nobody, a reference finds it).
+    /// node reading `h` holds `t` through it (interim (notes/representation.md Build order): was
+    /// First entry: a grant to a plain holder tells nobody). A reference finds nothing alone (a
+    /// want is answered only within an open, spec/sync-opens.md §4 Wanted), so peer `i` is told
+    /// `t` too (`told`); `h`'s other readers find it from `i` within an open of `h`.
     #[allow(clippy::panic)] // test harness: a write that fails fails the test
     pub fn refer(&mut self, i: usize, h: osis_base::Tid, t: osis_base::Tid) {
         let mut m = Mutation::new();
@@ -1102,6 +1164,22 @@ impl LocalPeer {
         m.op(h, &osis_schema::core_types::HOLDS, op).unwrap_or_else(|e| panic!("refer {t:?}: {e}"));
         let Some(p) = self.peers.get_mut(i) else { panic!("no peer {i}") };
         p.commit(m).unwrap_or_else(|e| panic!("refer {t:?}: {e}"));
+        self.told(i, t);
+    }
+
+    /// Peer `j` is told of `t` by the first other peer holding it (a user handed its locator): it
+    /// follows the locator unless it holds `t` or already follows a link of it (spec/links.md §5
+    /// Redeeming a locator).
+    #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a peer index past the net panics
+    pub fn told(&mut self, j: usize, t: Tid) {
+        if self.peers[j].engine.closure_holds(&t) && self.peers[j].engine.core.created(&t).is_some() {
+            return;
+        }
+        let Some(by) = (0..self.peers.len()).find(|i| *i != j && self.peers[*i].engine.closure_holds(&t) && self.peers[*i].engine.core.created(&t).is_some()) else { return };
+        let link = self.peers[by].engine.locator(&t, Vec::new()).ok().flatten().unwrap_or_else(|| panic!("no locator of {t:?} at peer {by}"));
+        if self.peers[j].engine.core.followed_links.get(&link.followed()).is_none() {
+            self.peers[j].engine.follow_locator(&link).unwrap_or_else(|e| panic!("follow {t:?}: {e}"));
+        }
     }
 
     /// Every peer not holding `t` holds it from its node root (`hold_at`).
@@ -1195,9 +1273,10 @@ impl LocalPeer {
         Ok(out)
     }
 
-    /// The units peer `i` syncs (`synced_by`), its wants answered by every other peer first
-    /// (`answer_wants`): what peers send it.
+    /// The units peer `i` syncs (`synced_by`), told of its grants (`tell_unless_held`) and its
+    /// wants answered by every other peer first (`answer_wants`): what peers send it.
     pub fn synced(&mut self, i: usize) -> Result<Synced> {
+        self.tell_unless_held(i)?;
         for j in (0..self.peers.len()).filter(|j| *j != i) {
             self.answer_wants(j, i)?;
         }
@@ -1256,10 +1335,19 @@ impl LocalPeer {
     }
 
     /// Peer `i`, an admin of thing `t`, makes `t` an actor: its keysets carry KEM keys from then on
-    /// (spec/keys.md §1 Actors, Published KEM keys). A holder other peers seal to.
+    /// (spec/keys.md §1 Actors, Published KEM keys). A holder other peers seal to, so its user
+    /// shows it to every other peer's (`show_thing`): a node grants to a thing only holding its
+    /// keys (spec/permissions.md §2 Granting to a thing).
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test
     pub fn sealable(&mut self, i: usize, t: Tid) {
         self.peers[i].engine.set_actor(&t, true).unwrap_or_else(|e| panic!("{t:?} an actor: {e}"));
+        for j in (0..self.peers.len()).filter(|j| *j != i) {
+            let (lo, hi) = (i.min(j), i.max(j));
+            let (x, y) = self.peers.split_at_mut(hi);
+            let (a, b) = (&mut x[lo], &mut y[0]);
+            let (f, p) = if i < j { (a, b) } else { (b, a) };
+            show_thing(&mut f.engine, &t, p).unwrap_or_else(|e| panic!("show {t:?}: {e}"));
+        }
     }
 
     /// Tells peer `to` of its grants (`tell_peer`), unless tells are held (`hold_tells`).
@@ -1498,11 +1586,7 @@ impl LocalPeer {
     /// pass end goes only once which of its things `to` needs moved since.
     fn sync_changed(&mut self, from: usize, to: usize) -> Result<bool> {
         self.tell_unless_held(to)?;
-        // two peers syncing are shown each other's keys once (`show_keys`)
-        let node = self.peers.get(from).map(|p| p.engine.tid());
-        if node.is_some_and(|n| self.peers.get(to).is_some_and(|p| p.engine.core.created(&n).is_none())) {
-            self.show_keys(from, to)?;
-        }
+        self.meet_keys(from, to)?;
         osis_base::testenv::checkpoint();
         let mut changed = false;
         let mut seen = Synced::new();

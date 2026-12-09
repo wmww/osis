@@ -208,6 +208,8 @@ fn link_key_opens_deep_holder_chain() {
     // followed: K's grants count where the node syncs K (spec/sync-set.md §2 The node's role)
     lp.peers[1].engine.follow_link(&link).unwrap();
     lp.peers[1].engine.hold_link_key(link.seed.clone(), link.k).unwrap();
+    // K's unit, found once the link is followed
+    sync(&mut lp, 0, 1);
     assert!(held(&lp, &link.k), "K, boxed to L");
     // the chain's references, content it now reads
     sync(&mut lp, 0, 1);

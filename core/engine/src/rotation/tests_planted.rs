@@ -197,7 +197,8 @@ fn unverified_genuine_entry_kept_beside() {
         let s = lp.peers[p].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
         s.boxes.contains_key(&osis_keys::aspects::box_key(tids[4], Role::Read, &e))
     };
-    for p in 0..5 {
+    // the role holders: peers 1 and 2 hold no role on G, so nothing of it
+    for p in [0, 3, 4] {
         assert!(boxed(&mut lp, p), "peer {p} lost N's box at e");
     }
     assert!(reads_key(&mut lp, 4, g, "w"), "N reads nothing written under e");

@@ -613,6 +613,9 @@ fn what_nothing_needs_goes_whatever_the_arrival_order() {
         let t = e1.new_thing(&mut m, q);
         m.set(t, &crate::common::REG, &Value::Str("t".into())).unwrap();
         e1.commit(m).unwrap();
+        // Q's user is shown peer 0's account, which it grants
+        lp.show(&p0, 1).unwrap();
+        let e1 = &mut lp.peers[1].engine;
         e1.grant(&t, &p0, &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
         let mut m = Mutation::new();
         m.set(profile, &crate::common::REG, &Value::Str("q".into())).unwrap();

@@ -2837,7 +2837,8 @@ mod tests {
         let t = p0.engine.new_thing(&mut m, me);
         m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Int(1)).unwrap();
         p0.commit(m).unwrap();
-        // peer 1 holds t: it follows t's role entries as a stub until it reads t
+        // peer 1 holds t: it follows t's role entries as a stub until it reads t (once told of its
+        // grant below)
         lp.hold_at(1, t);
         let b = lp.peers[1].engine.tid();
         let c = osis_base::Tid::from_bytes([7; 15]);
@@ -2848,7 +2849,7 @@ mod tests {
         }
         lp.peers[0].engine.core.skip_writer_rules = true;
         let id = lp.peers[0].commit(m).unwrap().unwrap();
-        lp.hold_tells(true);
+        // peer 1, told of its grant, finds t
         let pk = lp.peers[0].engine.package(&id).unwrap().unwrap();
         for p in lp.packages_for(0, 1).unwrap() {
             if p.id != id {
@@ -2856,8 +2857,6 @@ mod tests {
             }
         }
         assert_eq!(lp.deliver(1, &pk).unwrap(), Ingested::Applied(id));
-        lp.hold_tells(false);
-        lp.tell_unless_held(1).unwrap();
         assert_eq!(lp.peers[1].engine.roster(&t), lp.peers[0].engine.roster(&t));
     }
 

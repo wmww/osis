@@ -103,6 +103,13 @@ pub(crate) fn world() -> World {
     // a removal by a descent of two steps
     grant(&mut lp, 0, t8, pc, grant_of(Role::Admin));
     remove(&mut lp, 0, t8, pc);
+    // C and D read T3 and T5, whose paths run through holders: every node holds things whose
+    // evidence needs copies
+    for t in [t3, t5] {
+        for h in [pc, pd] {
+            grant(&mut lp, 0, t, h, grant_of(Role::Read));
+        }
+    }
     World { lp }
 }
 

@@ -178,7 +178,7 @@ fn a_derived_write_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody
     lp.peers[0].engine.grant(&m, &p1, &grant(Role::Admin)).unwrap();
     let d = thing(&mut lp, 0, m);
     let h = thing(&mut lp, 0, me);
-    lp.peers[0].engine.set_actor(&h, true).unwrap();
+    lp.sealable(0, h);
     for t in [m, d, h] {
         lp.hold(t);
     }

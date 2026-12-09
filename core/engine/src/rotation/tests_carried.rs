@@ -405,14 +405,24 @@ fn keyset_carrying_nothing_leaks() {
     }
 }
 
-/// A fresh node (seeded `seed`) added to `lp`, holding `t`: it follows `t` as a stub once a peer
-/// finds it. Its index.
-fn follower(lp: &mut LocalPeer, from: usize, seed: u64, t: Tid) -> usize {
-    let now = lp.peers[from].engine.now();
-    let mut p = crate::local_peer::Peer::new(seed, now).unwrap();
-    p.engine.hold(osis_base::Strong(t)).unwrap();
-    lp.peers.push(p);
-    lp.peers.len() - 1
+/// A fresh node (seeded `seed`) added to `lp`, granted read on G by A and given G's unit from A
+/// (its record blobs and commits, nothing of the Xs) but the commits in `skip`: it follows X1, a
+/// holder on G's roster, as a stub, so a peer syncing it sends X1's role parts. Its index.
+fn follower(lp: &mut LocalPeer, g: Tid, seed: u64, skip: &BTreeSet<CommitId>) -> usize {
+    let now = lp.peers[A].engine.now();
+    lp.peers.push(crate::local_peer::Peer::new(seed, now).unwrap());
+    let c = lp.peers.len() - 1;
+    lp.meet_keys(c, A).unwrap();
+    let me = lp.peers[c].engine.tid();
+    lp.peers[A].engine.grant(&g, &me, &grant(Role::Read)).unwrap();
+    lp.hold_at(c, g);
+    lp.synced(c).unwrap();
+    let on_g: crate::local_peer::Synced = [(crate::sync::Unit::thing(g), crate::sync::Holding::Read)].into_iter().collect();
+    lp.send_records(A, c, &on_g).unwrap();
+    for pk in lp.packages_under(A, &on_g).unwrap().iter().filter(|p| !skip.contains(&p.id)) {
+        lp.deliver(c, pk).unwrap();
+    }
+    c
 }
 
 // spec/keys.md §5 (Held keyset): a keyset is held only with the lowerings it carries. A holds
@@ -427,8 +437,8 @@ fn keyset_held_only_with_its_lowerings() {
     assert!(held(&s), "with what travels");
     // a peer holding X1's rotation alone
     let mut lp = s.lp.copy().unwrap();
-    let c = follower(&mut lp, A, 91, x1);
     let skip = BTreeSet::from([rm.rm]);
+    let c = follower(&mut lp, s.g, 91, &skip);
     super::tests::send_skipping(&mut lp, A, c, &skip);
     assert!(lp.peers[c].engine.core.ix.keysets.contains_key(&(x1, Role::Write, k)), "its body noted");
     assert!(lp.peers[c].engine.core.keyset(&x1, Role::Write, &k).is_none(), "not held without the removal");
@@ -723,9 +733,10 @@ fn own_lowering_keyset_held_only_with_its_own_grant_writes() {
     let (mut s, rm) = w_removed_from_x1();
     let x1 = s.x1();
     let (r, e, _) = s.lp.peers[B].engine.core.keysets_of(&x1).find(|x| x.0 == Role::Write && x.2.since.is_some_and(|p| p.commit == rm)).unwrap();
-    let c = follower(&mut s.lp, B, 92, x1);
-    let parts = keys_part(&s.lp, B, &rm, x1);
+    let g = s.g;
     let skip = BTreeSet::from([rm]);
+    let c = follower(&mut s.lp, g, 92, &skip);
+    let parts = keys_part(&s.lp, B, &rm, x1);
     super::tests::send_skipping(&mut s.lp, B, c, &skip);
     for pk in s.lp.packages_for(B, c).unwrap().into_iter().filter(|p| p.id == rm) {
         let b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
