@@ -1428,8 +1428,8 @@ fn an_own_root_reset_is_kept_under_others_covers_while_only_an_expiring_write_fo
 
 /// A random history of settings by two admins, Bob's writes on `A` and Alice's snapshots over
 /// either aspect; a fresh node takes it in a random order, dropping what it may as covered along
-/// the way, then is served everything again (a holder answering what it counts missing). Settled (every
-/// covered drop made), it must list on `A` what a node given everything in order lists. Commits listed by the reference.
+/// the way, then is served everything again (a holder answering what it counts missing) and drops
+/// what it may. It must list on `A` what a node given everything in order, served alike, lists. Commits listed by the reference.
 fn heard_in_any_order(seed: u64) -> usize {
     let mut r = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
     let mut below = |n: u64| {
@@ -1481,8 +1481,15 @@ fn heard_in_any_order(seed: u64) -> usize {
             }
         }
     };
+    // a holder answering what the node counts missing, then every drop it may make
+    let serve = |p: &mut Peer| {
+        for x in &in_order {
+            p.engine.ingest(&x.bytes, x.blobs.clone()).unwrap();
+        }
+        settle(p);
+    };
     let mut reference = fresh(d, &base, &in_order, at);
-    settle(&mut reference);
+    serve(&mut reference);
     let want = on_a(&mut reference);
     let mut order: Vec<&Package> = in_order.clone();
     for i in (1..order.len()).rev() {
@@ -1495,10 +1502,7 @@ fn heard_in_any_order(seed: u64) -> usize {
             settle(&mut p);
         }
     }
-    for x in &in_order {
-        p.engine.ingest(&x.bytes, x.blobs.clone()).unwrap();
-    }
-    settle(&mut p);
+    serve(&mut p);
     let got = on_a(&mut p);
     assert_eq!(got, want, "seed {seed}: listed on {A} unlike a node given everything in order");
     want.len()
