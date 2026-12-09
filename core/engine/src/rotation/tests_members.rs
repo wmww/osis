@@ -2695,9 +2695,8 @@ fn a_rotator_departure_alone_is_recorded_with_its_rotation() {
     assert_eq!(leaked(&mut lp, 0, &[m, g], p, start), Vec::<Tid>::new(), "P opens nothing new");
 }
 
-// spec/keys.md §1 (the rotation commit of an epoch: the commit its record in `keys.0` names; its
-// author by a snapshot's `Absorbed`), §9 (Established: the record in the state), §10 (rotator
-// departure): M {m0, N write}, N {n0, P write}. P rotates M through N (kP); m0 then grants W read
+// spec/keys.md §1 (rotator: the author of the commit its record in `keys.0` names, by a
+// snapshot's `Absorbed`), §9 (Established: the record in the state), §10 (rotator departure): M {m0, N write}, N {n0, P write}. P rotates M through N (kP); m0 then grants W read
 // on M and compacts M's `keys.0` and `secrets.0`. W never holds P's rotation commit, nor N's
 // roles: with the `secrets.0` snapshot alone kP has no record and is not established; with the
 // `keys.0` snapshot too it is, and once n0 removes P from N, W finds kP's rotator P departed.
@@ -2741,7 +2740,7 @@ fn a_rotator_seen_from_a_snapshot() {
     assert!(deps.iter().any(|d| d.holder == p && d.grant.is_none()), "W sees P's rotator departure: {deps:?}");
 }
 
-// spec/keys.md §1 (the rotation commit of an epoch: its record live or removed): P rotates M
+// spec/keys.md §1 (rotator: from its record, live or removed): P rotates M
 // (kP), then m0 rotates it again, its keyset listing kP so removing kP's entry; m0 compacts
 // `keys.0`. W, holding that snapshot and neither rotation's `keys.0` part, still knows kP's
 // rotation commit and rotator, by the removed record's dot and the snapshot's `Absorbed`.
