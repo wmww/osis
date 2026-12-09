@@ -557,7 +557,7 @@ fn junk_records(n: usize) -> (usize, usize, usize, bool) {
 
 // spec/commits.md §4 (Pending storage), spec/overview.md (Threat model: hostile readers only waste
 // storage; peer input never causes unbounded storage): records nothing here awaits are kept only
-// while their carrier is (its entry charged to the peer that brought it): n and 10n junk records
+// while their carrier is: n and 10n junk records
 // are never learned and go with their blob's entry, and they evict nothing another blob carries.
 #[test]
 fn junk_records_go_with_their_carrier() {

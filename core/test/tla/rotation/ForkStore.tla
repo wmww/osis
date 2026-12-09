@@ -69,7 +69,7 @@ Rot(a) ==
        /\ a # "L" => ls = Head(SideOf(a))
        /\ ye' = Ext(ye, [by |-> a, lists |-> ls])
   /\ UNCHANGED en
-\* an entry is taken (uncharged) only under a head write key
+\* an entry is taken stamped only under a head write key
 Stamp(a) ==
   /\ Cardinality(en) < MaxN
   /\ \E e \in Eps :

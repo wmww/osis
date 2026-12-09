@@ -35,7 +35,7 @@ Four agents at once, kept full, two on each kind of work below; only the coordin
 - Security, data loss and core correctness first. A promised property that keeps generating issues: bring her the case for relaxing it.
 
 ## The task loop
-- **A job is one agent** briefed with notes/agents/worker.md. It lands its own work on main.
+- **A job is one agent** briefed with notes/agents/worker.md. It lands its own work on main. Spawn it with no harness worktree isolation: its tree comes from `tools/claim`, and an isolated agent's git refuses that tree (it then builds cold in the harness tree, outside the shared target layout).
 - **Every job gets its own fresh reviewer after it lands** (notes/agents/reviewer.md), which gates once. A big change: one reviewer at its end. Notes, issues and spec alone: none.
 - **Stopgaps**: the smallest rule that closes the hole; every code site carries `// Interim (issues/<name>.md): <what replaces it>`, and the replacing build removes every marked site.
 - **Performance is the coordinator's**: a little slower but much simpler, more correct or more verifiable is a good trade (budgets: notes/test-scale.md). The gate's limit is 10 minutes on ostrich (issues/test-time.md), reached by fixing product, harness or test design, never by shrinking sizes that add coverage.

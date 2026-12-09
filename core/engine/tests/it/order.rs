@@ -3891,7 +3891,7 @@ fn rotations_first_or_last_read_alike_plain() {
             for held in held_sets(&played, cfg.partial, &mut rng) {
                 let (setup, rest): (Vec<usize>, Vec<usize>) = held.iter().partition(|i| **i < played.base);
                 let (roles, content): (Vec<usize>, Vec<usize>) = rest.into_iter().partition(role);
-                // after the sync exchange, as `node_checks` reads: what a budget threw out is fetched
+                // after the sync exchange, as `node_checks` reads: what the node counts missing is fetched
                 let read = |order: Vec<usize>| {
                     let mut p = deliver(&played, &order);
                     fetch_missing(&mut p, &played, &held);

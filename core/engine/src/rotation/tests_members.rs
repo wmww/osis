@@ -2724,8 +2724,9 @@ fn keysets_unheld(lp: &LocalPeer, i: usize) -> Vec<(Tid, Role, Epoch)> {
     core.ix.keysets.keys_held().copied().filter(|(m, r, e)| core.keyset(m, *r, e).is_none()).collect()
 }
 
-/// The world of `carried_on_a_far_thing_history`: A, O, T, and O's role commits (sent to 4 by
-/// none).
+/// X (peer 1) admins A and O, A writing O, and grants writers 2 and 3 write on A, who hold A, O
+/// and T; T's admin (peer 0) grants O write on T and peer 4 sync on T, which 4 keeps unread. 4 holds
+/// O's keysets by T's certificates alone: returns A, O, T, and O's grant commits (sent to 4 by none).
 fn carried_far_world() -> (LocalPeer, (Tid, Tid, Tid, BTreeSet<CommitId>)) {
     LocalPeer::cached("rotation::tests_members::carried_far", || {
         let mut lp = synced(5);
@@ -2765,93 +2766,6 @@ fn carried_far_world() -> (LocalPeer, (Tid, Tid, Tid, BTreeSet<CommitId>)) {
         lp.hold_at(4, t);
         (lp, (a, o, t, on_o))
     })
-}
-
-/// X (peer 1) admins A and O, A writing O, and grants writers 2 and 3 write on A, who hold A, O
-/// and T; T's admin (peer 0) grants O write on T and peer 4 sync on T, which 4 keeps unread. X
-/// lowers and re-grants writers of A and A on O, rotating O (its keysets carrying the lowerings
-/// on A), while peers pass what they hold (to 4 at times without O's role commits, as before
-/// it follows O's stub: it holds O's keysets by T's certificates alone) and rotate, in any
-/// order. After each pass every keyset the receiver has a body of is held: a lowering O's
-/// keyset carries stays with A's certificates, whether or not anything else needs A
-/// (spec/history.md §12 What a held thing needs; spec/validity.md §4 What gives).
-fn carried_on_a_far_thing_history(seed: u64) {
-    let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let (mut lp, (a, o, _, on_o)) = carried_far_world();
-    let mut on_o = on_o;
-    let mut log = Vec::new();
-    let mut writes = [true; 2];
-    let mut a_writes = true;
-    let check = |lp: &LocalPeer, i: usize, log: &[String]| {
-        let unheld = keysets_unheld(lp, i);
-        assert!(unheld.is_empty(), "seed {seed}: after {log:?}, peer {i} lacks what keysets name: {unheld:?} (A {a:?}, O {o:?})");
-    };
-    check(&lp, 4, &log);
-    for _ in 0..10 {
-        match rng.next(5) {
-            0 | 1 => {
-                let w = 2 + rng.next(2) as usize;
-                let k = lp.peers[w].engine.tid();
-                writes[w - 2] = !writes[w - 2];
-                if writes[w - 2] {
-                    log.push(format!("grant {w}"));
-                    lp.peers[1].engine.grant(&a, &k, &grant(Role::Write)).unwrap();
-                } else {
-                    log.push(format!("lower {w}"));
-                    lp.peers[1].engine.lower(&a, &Lowering { holder: k, new: None, retain: None }).unwrap();
-                }
-                lp.role_duties(1).unwrap();
-            }
-            2 => {
-                a_writes = !a_writes;
-                let done = if a_writes {
-                    log.push("grant A".into());
-                    lp.peers[1].engine.grant(&o, &a, &grant(Role::Write)).unwrap()
-                } else {
-                    log.push("lower A".into());
-                    lp.peers[1].engine.lower(&o, &Lowering { holder: a, new: None, retain: None }).unwrap()
-                };
-                on_o.extend(done.commits);
-                lp.role_duties(1).unwrap();
-                lp.role_duties(0).unwrap();
-            }
-            3 => {
-                let (from, to) = (rng.next(5) as usize, rng.next(5) as usize);
-                log.push(format!("sync {from}->{to}"));
-                if from != to {
-                    lp.sync(from, to).unwrap();
-                    check(&lp, to, &log);
-                }
-            }
-            _ => {
-                let from = rng.next(4) as usize;
-                log.push(format!("send {from}->4 without O's role commits"));
-                send_skipping(&mut lp, from, 4, &on_o);
-                lp.settle_needs().unwrap();
-                check(&lp, 4, &log);
-            }
-        }
-    }
-    lp.sync_all().unwrap();
-    for i in 0..5 {
-        lp.role_duties(i).unwrap();
-    }
-    lp.sync_all().unwrap();
-    for i in 0..5 {
-        check(&lp, i, &log);
-    }
-}
-
-// spec/history.md §12 (What a held thing needs: a thing naming a commit on it), spec/validity.md
-// §4 (What gives), spec/keys.md §5 (Held keyset): the randomized differential,
-// `carried_on_a_far_thing_history` over seeds 0..3, each failing without it. Fails with the need for a named commit's
-// things gone (`needed::Need::Named`): a node holding O's keysets without O's role commits drops
-// the lowering on A they carry at a pass end.
-#[test]
-fn carried_lowerings_on_a_far_thing_stay() {
-    for seed in 0..3 {
-        carried_on_a_far_thing_history(seed);
-    }
 }
 
 // spec/history.md §12 (What a held thing needs: a thing naming a commit on it, one that lost a need

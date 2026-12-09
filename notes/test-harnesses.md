@@ -56,7 +56,7 @@ A fixpoint loop a bug could keep going panics in debug builds past a bound from 
 - **Fetching**: `LocalPeer::fetch(i)` is node-sync's ask by ID: what peer i counts missing (`Engine::parts_counting_missing`), from every other peer sending it under i's units. `deliver` never fetches (the ask is a round of its own, and a test may look at the state between): a test reaching a part counted missing again calls `fetch`, never re-delivers by hand, so it fails where the engine does not count the part missing.
 - An observer is an account granted read and holding the thing (`common::reader`, `LocalPeer::fresh_reader`); a role-less node keeps no content, so comparing its reads compares nothing.
 - A test's receive of forged or partial input goes through `common::unless_refused`, never `let _ =`.
-- `Package`/`deliver`/`sync` hand over plaintext: "who can read" claims use the sealed mode (`LocalPeer::sealed`, `deliver_sealed`).
+- `Package`/`deliver`/`sync` hand over plaintext: "who can read" claims use the sealed mode (`LocalPeer::sealed`, `deliver_sealed`). So a stub's role entries reach the receiver opened even where it holds no sync secret of the thing and node-sync would leave them unopened: a test of such a node leaves that thing unit out of the `Synced` it sends under.
 
 ## Store-contents differential
 For a refactor that must not change stored bytes or write order: seeded memory stores are byte-deterministic once the index tag is pinned. A throwaway patch hashes each batch in `MemoryBackend::commit` and writes the hash per store to a probe file; run on main and the branch, sort, diff, ruling out tests that differ run to run on one build.

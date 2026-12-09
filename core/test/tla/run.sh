@@ -277,18 +277,15 @@ instances=(
   "rotboxed rotboxed RotBoxed S_box.cfg pass"                # what makes a derived role boxed: a box or a rotation, whatever became of its grant
   "rotboxed rotboxed RotBoxed E_rot.cfg fail:Gone"           # negative control: a rotation alone; a void freeze leaves its grantee the derived epoch
   "rotboxed rotboxed RotBoxed E_grant.cfg fail:Gone"         # negative control: a grant alone; a void grant without history leaves its grantee its epoch
-  "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, a let-go voider fetched back
+  "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
-  "converge converge Converge CVC_letgo.cfg fail:temporal"    # today: a role commit let go as giving nothing is forgotten, never fetched once it gives
+  "converge converge Converge CVC_letgo.cfg fail:temporal"    # negative control: a role commit let go as giving nothing is forgotten, never fetched once it gives
   "converge converge Converge CVC_record.cfg fail:temporal"   # today: a drop under a cover stays while the cover is held, purged replacer or not
   "converge converge Converge CVC_relog.cfg fail:temporal"    # adversary: logging again bounded, a Delete on stale inputs: the deleter turns take with no row and no route
   "converge converge Converge CVC_relog_first.cfg fail:temporal" # ... even with every input a Delete reads first at the source: the holder spent its logging before the input reached it
   "converge converge Converge CV_relog_ground.cfg pass"       # ... with that, and any input moving at the holder a change of ground
   "converge converge Converge CVC_relog_groundonly.cfg fail:temporal" # ... the ground rule without inputs first
-  "converge converge Converge CV_budget.cfg pass"             # a row not kept past the budget marks the source; the next input move pulls it from the start
-  "converge converge Converge CVC_budget.cfg fail:temporal"   # ... no mark: the declined entry's row is gone and its verdict turning take fetches nothing
-  "converge converge Converge CV_budget_cover.cfg pass"       # the mark beside bounded logging, inputs first and the ground rule
   "incarnation converge Incarnation IN_record.cfg pass"          # incarnation rule: an acknowledged statement counts only against the record incarnation it was taken under; a restore with no cursor in play states again; a restart never does (Cheap)
   "incarnation converge Incarnation INC_record.cfg fail:temporal" # today: detection by cursor alone, none in play: the lost statement is never sent again
   "incarnation converge Incarnation INC_counter.cfg fail:temporal" # negative control: a plain record write counter: a write after the restore reaches the lost position

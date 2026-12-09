@@ -62,4 +62,4 @@ Controls (each must fail):
 - C_subset shows only that a subset missing one relevant part breaks capture, which is why every holder holds the full stub.
 
 ## Not modelled
-Content entries, stamps and their recharge on a revert, Stops, Delete, deposits; holder removals and key leakage; the full walk (seeds, lists, keeps, may-grant, side switching); per-side store heads; dependent holders; the real step-ID order; link text and locators beyond C_link.
+Content entries, stamps and their revert, Stops, Delete, deposits; holder removals and key leakage; the full walk (seeds, lists, keeps, may-grant, side switching); per-side store heads; dependent holders; the real step-ID order; link text and locators beyond C_link.
