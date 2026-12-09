@@ -336,7 +336,7 @@ fn mesh(dbs: &[&osis::Osis]) {
 // spec/keys.md §5 (Carried lowerings): Carol reads G, which organization M (Bob's, Alice a reader of it
 // too) writes; Bob removes Erin, a writer of M. Carol's node holds the removal with M's new keyset
 // (it is how G's writers count Erin out), but it shows her no roster of M, before or after: only
-// G's, and M's to Bob. Once Carol reads M her watch on M's grants hears its roster, and hears it
+// G's, and M's to Bob, nor M's `roles.0` (read as the roster). Once Carol reads M her watch on M's grants hears its roster, and hears it
 // hidden once she reads it no more.
 #[test]
 fn a_parents_reader_sees_no_roster_of_its_member_org() {
@@ -365,6 +365,8 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     mesh(&all);
     assert!(carol.grants(g).unwrap().contains_key(&m), "G's roster shows to its reader");
     assert!(carol.grants(m).unwrap().is_empty(), "no roster of M");
+    let roles = || carol.at(m, osis::DynamicAspectKey::untyped(osis::Ak::new("roles.0").unwrap())).get().unwrap();
+    assert_eq!(roles(), None, "nor M's `roles.0`");
     bob.set_role(m, erin.author(), None, SetRoleOpts::default()).unwrap();
     mesh(&all);
     assert!(!bob.grants(m).unwrap().contains_key(&erin.author()), "Erin left M");
@@ -383,12 +385,14 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     mesh(&all);
     assert_eq!(carol.role_on(m).unwrap(), Some(Role::Read), "Carol reads M through T");
     assert!(carol.grants(m).unwrap().contains_key(&t), "M's roster shows to its reader");
+    assert!(roles().is_some(), "M's `roles.0` too");
     assert!(heard.lock().unwrap().last().is_some_and(|g| g.contains_key(&t)), "her watch heard it: {:?}", heard.lock().unwrap());
     // and once she no longer reads M (T's roster changed, M's not), it hears the roster hidden
     bob.set_role(t, carol.author(), None, SetRoleOpts::default()).unwrap();
     mesh(&all);
     assert_eq!(carol.role_on(m).unwrap(), None, "Carol left T");
     assert!(carol.grants(m).unwrap().is_empty(), "no roster of M");
+    assert_eq!(roles(), None, "nor its `roles.0`");
     assert!(heard.lock().unwrap().last().is_some_and(|g| g.is_empty()), "her watch heard it hidden: {:?}", heard.lock().unwrap());
 }
 

@@ -203,9 +203,15 @@ impl Reader<'_> {
         self.acting.is_some_and(|a| !self.e.readable_by(&a, &t))
     }
 
+    /// Whether `tid`'s `ak` reads as absent here: a thing hidden from the acting thing, or a
+    /// roster (`roles.0`) not shown here (`shows_roster`, as `grants`).
+    fn unshown(&self, tid: Tid, ak: &Ak) -> bool {
+        self.hidden(tid) || ak.as_str() == "roles.0" && !self.shows_roster(tid)
+    }
+
     /// The stored value of `tid` (its tid returned too), large values still links.
     pub(crate) fn raw(&mut self, tid: Tid, ak: &Ak) -> Result<(Tid, Option<Value>)> {
-        if self.hidden(tid) {
+        if self.unshown(tid, ak) {
             return Ok((tid, None));
         }
         Ok((tid, self.e.get_within(&tid, ak, Some(self.limit))?))
@@ -294,7 +300,7 @@ impl Reader<'_> {
             let (_, v) = self.raw(tid, ak)?;
             return Ok(v.and_then(|v| value_at(&v, &rest).cloned()));
         }
-        if self.hidden(tid) {
+        if self.unshown(tid, ak) {
             return Ok(None);
         }
         let v = self.e.get_at_within(&tid, ak, &crate::write::segs(&Path(to.to_vec()))?, Some(self.limit))?;

@@ -146,6 +146,8 @@ impl Filter {
     /// The slots it is found at.
     fn slots(&self) -> Vec<Slot> {
         match self {
+            // a roster shows only to a reader of the thing (`Reader::shows_roster`), as `Grants`
+            Filter::Aspect(t, ak, _) if ak.as_str() == "roles.0" => vec![Slot::Aspect(*t, ak.clone()), Slot::Roles],
             Filter::Aspect(t, ak, _) => vec![Slot::Aspect(*t, ak.clone())],
             Filter::Thing(t) | Filter::Due(Watch::Thing(t)) => vec![Slot::Thing(*t)],
             // the roster shows only to a reader of the thing (`Reader::shows_roster`): a role change
