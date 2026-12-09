@@ -41,23 +41,20 @@ fn coverer(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, right: bool) -> Re
 
 /// Whether held valid body `c` on `(tid, ak)` (part `ai`) is replaced (spec/history.md §1
 /// Bodies and deaths): a write of it is dead, superseded by a write lasting at least as long
-/// (`bounds::dead`: the held writes, O(part)), and joined into the state it changes nothing
-/// (spec/crdt.md §3.3: what it holds that the state lacks is dead, not un-merged with an invalid
-/// record it sits in, spec/crdt.md §4.6). The state as it is, not without the writes ending
-/// sooner (what a snapshot ending with the body carries, as the spec words it): such a write
-/// can hold the body's writes from the state only where it supersedes them, and those it alone
-/// supersedes are not dead for the body, so it is replaced in one exactly where it is in the
-/// other (checked against that whole judging state in debug builds, `replaced_judged`). A write
-/// the state holds as it is (a root reset a later write implies, kept by canonical form) wins in
-/// both, so a snapshot of the state is never replaced by its own content and writers' covers do
-/// not chase each other.
+/// (`bounds::dead`: the held writes at its positions, O(part)). Joined into the state it changes
+/// nothing whenever it is held valid: the state is the join of every held valid body, as held
+/// (its gone writes stripped, spec/crdt.md §4.6, §4.7), so the join is idempotent and needs no
+/// read of the state. Checked against the whole judging state rebuilt from the held bodies in
+/// debug builds (`replaced_judged`).
 pub(super) fn replaced(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let out = replaced_read(tx, c, ai, tid, ak)?;
+    let out = tx.core.ix.commits.get(c).is_some_and(|m| m.valid_at(ai)) && super::bounds::dead(tx, c, ai)?;
     #[cfg(debug_assertions)]
     {
         let whole = super::bounds::unseen(tx, |tx| replaced_judged(tx, c, ai, tid, ak))?;
         assert_eq!(out, whole, "replaced by the held writes vs the whole judging state");
     }
+    #[cfg(not(debug_assertions))]
+    let _ = (tid, ak);
     Ok(out)
 }
 
@@ -89,27 +86,6 @@ fn replaced_judged(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak)
     Ok(out)
 }
 
-fn replaced_read(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<bool> {
-    if !tx.core.ix.commits.get(c).is_some_and(|m| m.valid_at(ai)) || !super::bounds::dead(tx, c, ai)? {
-        return Ok(false);
-    }
-    let mut out = true;
-    crate::apply::each_held_piece(tx, c, ai, &mut |tx, f| {
-        if !out {
-            return Ok(());
-        }
-        out = match tx.state_at(tid, ak, &f)? {
-            Some(mut st) => {
-                let before = crate::engine::state::encode(&st)?;
-                st.join(f);
-                crate::engine::state::encode(&st)? == before
-            }
-            None => false,
-        };
-        Ok(())
-    })?;
-    Ok(out)
-}
 
 /// Judges the purge-on-replace bodies of the aspects marked this transaction (`Core::none_due`):
 /// a writer covers what is replaced and uncovered (one snapshot per aspect), then every covered
