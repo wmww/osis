@@ -1725,6 +1725,18 @@ impl Streams {
                     place.stopped.remove(s);
                     touched.push(*s);
                 }
+                // a member that left keeps where it stood only against the history it stood in:
+                // a reply from the start may stand on another (a source restored, its log
+                // trimmed past it), so it keeps nothing and joins from the start
+                // (spec/sync-opens.md §6 Positions)
+                let left: Vec<Unit> = place.stopped.keys().filter(|s| !members.contains(*s)).copied().collect();
+                for s in left {
+                    place.stopped.remove(&s);
+                    place.closed.remove(&s);
+                    ops.push((src, Op::Forget(s)));
+                    ops.push((Source::Conn(conn), Op::Forget(s)));
+                    touched.push(s);
+                }
             } else {
                 // a member that left since its Pull went keeps where it stopped (`left`), or where
                 // a pull anew or a join after it opened again put it: the reply moves nothing of it

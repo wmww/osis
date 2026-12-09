@@ -32,7 +32,7 @@ CONSTANTS
     BothPull,                       \* the listener pulls too
     StmtKept,                       \* a statement is kept until acknowledged and stated again on the next connection
     RecPos,                         \* a record older than its peer was told counts as lost (a first contact)
-    LeftVoid,                       \* proposed (issues/left-member-past-listing.md): a reply from the start drops the position
+    LeftVoid,                       \* spec/sync-opens.md §6 Positions: a reply from the start drops the position
                                     \* and presence a member that left the stream keeps
     WholeNaming,                    \* proposed (issues/record-own-statements.md): a side whose peer's record position
                                     \* at Resume is past the latest the peer gave it states its whole naming first

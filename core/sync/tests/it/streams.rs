@@ -3133,6 +3133,41 @@ fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
     assert!(!knows(&p.a, p.a.src(), s, x), "not counted held at the restored store");
 }
 
+// spec/sync-opens.md §6 (Positions: a position kept only against the history it was taken in),
+// NetStream SN_leftvoid: as above, with a second unit L whose y b took; on the reconnect L leaves
+// a's stream before the reply from the start comes, which covers no L. L keeps nothing of where it
+// stood at b: a counts b holding y no more and, shared again, L joins from the start (failed:
+// L rejoined from its kept position, a position of b's restored log too, listing nothing and
+// counting y held there).
+#[test]
+fn a_member_that_left_keeps_nothing_past_a_reply_from_the_start() {
+    let mut p = Pair::new();
+    p.b.table.held = true;
+    let (s, l) = (sid(1), sid(2));
+    p.b.log(s, 50);
+    p.shared_read(s);
+    p.shared_read(l);
+    p.run();
+    let (backend, root) = osis_base::copying::copying(|| (p.b.backend.test_copy(), p.b.root.test_copy()));
+    let y = p.a.log(l, 100);
+    p.run();
+    assert!(p.b.store.entry(&l, &y).unwrap().is_some() && knows(&p.a, p.a.src(), l, y), "b took y and a counts it");
+    p.b.backend = backend;
+    p.b.root = root;
+    p.b.restart_all(9);
+    p.a.streams.closed(C);
+    p.take_again();
+    p.a.leave(p.now, l);
+    p.seen.clear();
+    p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_)));
+    assert!(p.sent_by_b(42).first().is_some_and(|m| matches!(m, Msg::PullReply(r) if r.whole)), "answered from the start");
+    assert!(!knows(&p.a, p.a.src(), l, y), "y not counted held at the restored store");
+    p.a.join(p.now, l);
+    p.run_with(|ab, m| ab && matches!(m, Msg::PullReply(_) | Msg::Stream(_)));
+    let last = p.sent_by_a(41).into_iter().last().unwrap();
+    assert!(matches!(last, Msg::Pull(q) if q.joins.iter().any(|(z, c)| *z == l.name() && c.is_none())), "L joins from the start: {last:?}");
+}
+
 // spec/sync-streams.md §4 (Reports: a newer anchor waits until a reply on the connection checked
 // the one held), NetStream SN_echocheck: b takes x and y from a, a drops y, and b is restored
 // from before both. The restored b pulls first and takes x again, and z new (inline, held as its

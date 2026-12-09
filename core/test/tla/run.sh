@@ -99,7 +99,7 @@ instances=(
   "netstream net MCStream SN_rearm.cfg fail"
   "netstream net MCStream SN_stmtkept.cfg fail:CaughtUpHolds" # negative control: a close lost with a drop is never stated again
   "netstream net MCStream SN_naming.cfg fail:CaughtUpHolds" # finding (issues/record-own-statements.md): a record restored from before its own acknowledged open, the spec as written
-  "netstream net MCStream SN_leftvoid.cfg fail:PresenceSound" # finding (issues/left-member-past-listing.md): a member that left keeps its position past a reply from the start, the spec as written
+  "netstream net MCStream SN_leftvoid.cfg fail:PresenceSound" # control: a member that left keeps its position past a reply from the start (LeftVoid off)
   "netstream net MCStream SN_history.cfg fail"
   "netstream net MCStream SN_listdels.cfg fail"
   "netstream net MCStream SN_servehalf.cfg fail"   # negative control: caught up from the pulling half alone (CaughtUpServed)

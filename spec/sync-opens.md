@@ -221,7 +221,7 @@ An open stays whole while its credential is of the head here, serves only what s
   - A store behind is served the rotations superseding its epoch (spec/sync-store.md §6 A store moves) and is moved on; one past its keys stops (spec/sync-judgement.md §6 Stops).
 - **A peer that is no one**: a record whose peer is no one shares nothing once no connection holds it; while one does, that session's proofs count. Its peer is no one where who it may be (§3) is no one, its record naming a thing; it never resumes the record.
 - **Positions**: where a member stands in its source's log is the requester's own stored position (spec/sync-streams.md §4), durable while S is a member there.
-  - A unit that stops being a member keeps its position and what its source showed of it (presence, head and refusals, spec/sync-judgement.md §4) while that connection lasts, and joins from it if it is a member again there.
+  - A unit that stops being a member keeps its position and what its source showed of it (presence, head and refusals, spec/sync-judgement.md §4) while that connection lasts and no reply from the start comes on it (one may stand on another history of the source's log), and joins from it if it is a member again there.
   - When the connection ends, a restart included, both go for each unit no longer a member.
   - A side that stops holding S keeps nothing of it.
 - **Incarnations**: a stored position, what a source showed (spec/sync-judgement.md §4) and an acknowledged statement count only against the incarnations they were taken under; a restart moves none of them.
