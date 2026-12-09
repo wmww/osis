@@ -1,22 +1,26 @@
-//! What carries a pending commit (spec/commits.md §4 Pending storage): per commit that pends
-//! here, or holds a part that waits, the set of its carriers, persisted with it: an entry of it
-//! in the sync store, or the newest stranded report on a unit whose holder keys carry it.
+//! What carries a pending commit (spec/commits.md §4 Pending storage): per commit, the set of
+//! its carriers, persisted with it: an entry of it in the sync store, or the newest stranded
+//! report on a unit whose holder keys carry it. Each is a fact kept as long as it is true,
+//! whether the commit pends or applied: an entry from when a path takes the commit from it
+//! (`Engine::ingest` and its siblings) until sync lets it go (`Engine::release_entry`, once no
+//! entry in its store names a blob of the commit); a report until a newer one on its unit is
+//! taken (`report_taken`) or its holder or thing goes (`reports_gone`, beside the re-seal asks).
+//! A commit this node wrote is carried by that (`Own`, from its write while the commit is held or
+//! pends). A memory commit is carried by the memory lane, which keeps it while the node runs: no
+//! row.
 //!
-//! Invariant: at the end of every durable storage transaction, a commit pends here only while
-//! its carrier set is not empty, and a commit pending no more has none. Every path taking a
-//! commit names what it came from (`taken`): `Engine::ingest` and its siblings an entry, which
-//! sync (or a test standing in for it) lets go with `Engine::release_entry`; `ingest_valid` a
-//! report or nothing. A carrier goes in one place each: an entry by `release_entry`
-//! (sync's `store::follow::release`, once no entry in its store names a blob of the commit); a
-//! report when a newer one on its
-//! unit is taken (`report_taken`) or its holder or thing goes (`reports_gone`, beside the
-//! re-seal asks). The transaction where the last goes, or that took the commit from nothing,
-//! forgets its pending copy (`settle`): its parts count as never received.
+//! Invariant: at the end of every durable storage transaction a commit pends only while carried.
+//! A verdict per commit (`judge`, a table of stratum 5 over the pending set and the commits with
+//! carrier rows), acted on by `settle`: a durable pending copy nothing carries goes, as never
+//! received, so a copy taken from no carrier goes in the transaction that took it and one goes in
+//! the transaction its last carrier leaves in, a part waiting again (excluded, or for an epoch an
+//! arrival made it need) staying while its entry does; the rows of a commit neither held nor
+//! pending go with it.
 //!
 //! Who supplies a carrier: an entry, any peer (unbounded per peer: issues/resource-limits.md);
 //! a report, anyone, but it carries only what `take_holder_keys` takes along a current holder's
-//! chain, one report per unit. Each carried commit is bytes of its carrier, so what pends for
-//! reports is bounded by the reports held.
+//! chain, one report per unit. Each carried commit is bytes of its carrier, so what is kept for
+//! carriers is bounded by the entries and reports held.
 
 use crate::engine::Tx;
 use crate::error::{Error, Result};
@@ -35,6 +39,8 @@ pub enum Carrier {
     /// The newest stranded report taken on a unit of `thing` (a Stranded message), naming
     /// `holder`, a holder of `thing`: ordered by thing first, so a thing's reports are one range.
     Report { thing: Tid, holder: Tid },
+    /// This node wrote it (`apply::apply_local`): its own write, kept while the commit is.
+    Own,
 }
 
 impl Carrier {
@@ -42,18 +48,20 @@ impl Carrier {
         match self {
             Carrier::Entry => vec![0],
             Carrier::Report { thing, holder } => [&[1u8][..], thing.as_bytes(), holder.as_bytes()].concat(),
+            Carrier::Own => vec![2],
         }
     }
     fn decode(v: &[u8]) -> Option<Carrier> {
         match v.split_first()? {
             (0, []) => Some(Carrier::Entry),
+            (2, []) => Some(Carrier::Own),
             (1, r) if r.len() == 30 => Some(Carrier::Report { thing: Tid::from_bytes(r.get(..15)?.try_into().ok()?), holder: Tid::from_bytes(r.get(15..)?.try_into().ok()?) }),
             _ => None,
         }
     }
     /// Whether it is followed by what it is (`Indexes::carrying`): a report.
     fn followed(&self) -> bool {
-        !matches!(self, Carrier::Entry)
+        matches!(self, Carrier::Report { .. })
     }
 }
 
@@ -81,12 +89,10 @@ fn insert(tx: &mut Tx<'_>, c: CommitId, k: Carrier) {
     }
 }
 
-/// Commit `c` was taken from `from` (`None`: from nothing): a carrier of it while it pends here,
-/// judged at the transaction's end (`settle`).
+/// Commit `c` was taken from `from` (`None`: from nothing): a carrier of it until that goes.
 pub(crate) fn taken(tx: &mut Tx<'_>, c: &CommitId, from: Option<Carrier>) -> Result<()> {
-    tx.core.carriers_due.insert(*c);
     let Some(k) = from else { return Ok(()) };
-    if !tx.core.ix.pending.contains_key(c) || tx.core.ix.carriers.contains(c, &k) {
+    if tx.core.ix.carriers.contains(c, &k) {
         return Ok(());
     }
     insert(tx, *c, k);
@@ -94,9 +100,8 @@ pub(crate) fn taken(tx: &mut Tx<'_>, c: &CommitId, from: Option<Carrier>) -> Res
     Ok(())
 }
 
-/// Carrier `k` of `c` goes; `c` is judged at the transaction's end (`settle`).
+/// Carrier `k` of `c` goes.
 fn remove(tx: &mut Tx<'_>, c: &CommitId, k: &Carrier) -> Result<()> {
-    tx.core.carriers_due.insert(*c);
     if !tx.core.ix.carriers.remove(c, k) {
         return Ok(());
     }
@@ -141,29 +146,88 @@ pub(crate) fn reports_gone(tx: &mut Tx<'_>, thing: &Tid, keep: &impl Fn(&Tid) ->
     Ok(())
 }
 
-/// Carrier `Entry` of `c` goes (no entry in the store names a blob of it any more).
+/// Carrier `Entry` of `c` goes (no entry in the store names a blob of it any more), whether it
+/// pends or applied.
 pub(crate) fn entry_gone(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
     remove(tx, c, &Carrier::Entry)
 }
 
-/// Judges the commits whose carriers moved or that were taken or stopped pending this
-/// transaction: one pending with no carrier is forgotten, as never received (`forget`); one
-/// pending no more loses its carriers. Run to a fixpoint: forgetting stops it pending.
-pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    while let Some(c) = tx.core.carriers_due.pop_first() {
-        if tx.core.ix.pending.contains_key(&c) {
-            if !tx.core.ix.carriers.contains_key(&c) {
-                forget(tx, &c)?;
-            }
-            continue;
-        }
-        let ks: Vec<Carrier> = tx.core.ix.carriers.get(&c).into_iter().flatten().copied().collect();
-        for k in ks {
-            remove(tx, &c, &k)?;
-        }
-        tx.core.carriers_due.remove(&c);
+/// The table's place in the fixed order (`memo::Verdicts`).
+pub(crate) const STRATUM: u8 = 5;
+
+/// What a commit's carriers call for (the carriers verdict).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Carried {
+    /// Pending and carried, or not pending.
+    Stands,
+    /// A durable pending copy nothing carries: forgotten, as never received (`forget`).
+    Forget,
+    /// Neither held nor pending: its carrier rows go.
+    Strip,
+}
+
+/// The carriers table (`Core::carriers`).
+pub(crate) type Table = osis_base::memo::Verdicts<CommitId, Carried>;
+
+/// A new table, its subjects the pending set's keys and the commits with carrier rows.
+pub(crate) fn table(pending: &crate::engine::maps::JMap<CommitId, super::Reason>, carriers: &crate::engine::maps::JSetMap<CommitId, Carrier>) -> Table {
+    osis_base::memo::Verdicts::new("carriers", STRATUM, pending.feed(), pending.removals()).also(carriers.feed(), carriers.removals())
+}
+
+/// The carriers verdict of `c` (the module doc).
+fn judge(j: &mut crate::engine::judge::Judge<'_, '_>, c: &CommitId) -> Carried {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("carriers: judged", 1);
+    let st = j.st();
+    match (st.ix.pending.contains_key(c), st.ix.carriers.contains_key(c)) {
+        (true, false) if !in_memory_lane(j, c) => Carried::Forget,
+        (false, true) if !st.ix.commits.contains_key(c) => Carried::Strip,
+        _ => Carried::Stands,
     }
-    Ok(())
+}
+
+/// Whether pending `c` is a memory commit, carried by the memory lane (the module doc): read from
+/// its record where held, else from its stored copy's header.
+fn in_memory_lane(j: &mut crate::engine::judge::Judge<'_, '_>, c: &CommitId) -> bool {
+    match j.st().ix.commits.get(c) {
+        Some(m) => m.view.memory,
+        None => j.stored(c).is_some_and(|(_, b)| b.header.ephemeral.is_some()),
+    }
+}
+
+/// Brings every commit whose carriers verdict calls for it into line (`judge`), to a fixpoint:
+/// forgetting stops it pending.
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+    let mut guard = osis_base::loop_guard::LoopGuard::new("apply::carriers::settle");
+    loop {
+        let Some(mut t) = tx.core.carriers.take() else { return Ok(()) };
+        if !t.may_be_due() {
+            tx.core.carriers = Some(t);
+            return Ok(());
+        }
+        let due = t.due(tx, |tx, c| tx.core.ix.pending.contains_key(c) || tx.core.ix.carriers.contains_key(c), |tx, c| judge(&mut crate::engine::judge::Judge::of(tx), c), |_, _, v| *v == Carried::Stands);
+        let out: Vec<(CommitId, Carried)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
+        tx.core.carriers = Some(t);
+        if out.is_empty() {
+            return Ok(());
+        }
+        let n = out.len() as u64;
+        guard.round(n, || (n + 2, format!("{n} commits")));
+        for (c, v) in out {
+            match v {
+                Carried::Forget => {
+                    forget(tx, &c)?;
+                }
+                Carried::Strip => {
+                    let ks: Vec<Carrier> = tx.core.ix.carriers.get(&c).into_iter().flatten().copied().collect();
+                    for k in ks {
+                        remove(tx, &c, &k)?;
+                    }
+                }
+                Carried::Stands => {}
+            }
+        }
+    }
 }
 
 /// Drops the stored pending copy of durable commit `id` (a pending or parked commit, or an

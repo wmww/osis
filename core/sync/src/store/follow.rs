@@ -196,11 +196,11 @@ pub(crate) fn pends(engine: &mut Engine, b: &BlobId, o: &Opened) -> bool {
     }
 }
 
-/// Pending commit `c`'s entry carrier goes when no entry in the store names a blob of it
-/// (spec/commits.md §4 Pending storage: kept only while something carries it;
-/// `Engine::release_entry`, whose other carriers, fires and reports, the engine follows itself).
+/// Commit `c`'s entry carrier goes when no entry in the store names a blob of it, pending or
+/// applied (spec/commits.md §4 Pending storage: kept only while something carries it;
+/// `Engine::release_entry`, whose other carriers, reports, the engine follows itself).
 pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Result<()> {
-    if !engine.pends(c) {
+    if !engine.entry_carried(c) {
         return Ok(());
     }
     for b in engine.commit_blobs(c)?.iter() {
@@ -229,7 +229,7 @@ impl Carriers {
             }
             None => {
                 self.unnamed = Some(store.unnamed_feed());
-                for (c, _) in engine.pending() {
+                for c in engine.entry_carried_all() {
                     release(engine, store, &c)?;
                 }
             }

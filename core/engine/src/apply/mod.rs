@@ -1626,6 +1626,10 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
                 validity::check_content_rules(tx.core, &b.header, &parts.whole)?;
             }
             apply_verified(tx, &b, parts, Origin::Local, received)?;
+            // its own write carries it (`carriers`): a part of it waiting again stays
+            if !tx.txn.is_memory() {
+                carriers::taken(tx, &id, Some(carriers::Carrier::Own))?;
+            }
             // never emit a delta others would un-merge
             if !tx.core.skip_writer_rules && tx.core.ix.commits.get(&id).is_some_and(|m| m.valid().iter().any(|v| !v)) {
                 return Err(Error::Permission { tid: b.header.aspects.first().map_or(b.header.author, |a| a.tid), needs: osis_base::Role::Write });
@@ -2015,11 +2019,12 @@ impl Engine {
         r
     }
 
-    /// No entry in the sync store names a blob of pending commit `id` any more (sync's
-    /// `store::follow::release`, or a test standing in for it): that carrier goes, and with its
-    /// last carrier its pending copy (`carriers`). Whether it went.
+    /// No entry in the sync store names a blob of commit `id` any more (sync's
+    /// `store::follow::release`, or a test standing in for it), pending or applied: that carrier
+    /// goes, and with its last carrier a pending copy (`carriers`). Whether it went and nothing
+    /// pends of `id`.
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
-        if !self.core.ix.pending.contains_key(id) {
+        if !self.core.ix.carriers.contains(id, &carriers::Carrier::Entry) {
             return Ok(false);
         }
         let id = *id;
@@ -2027,6 +2032,17 @@ impl Engine {
         // what its reading-only secrets held of a cap reads what the cap refused (`waits::wake`)
         self.reexamine()?;
         Ok(!self.core.ix.pending.contains_key(&id))
+    }
+
+    /// Whether an entry carries commit `id` (`carriers`): sync tells when it lets that go
+    /// (`release_entry`).
+    pub fn entry_carried(&self, id: &CommitId) -> bool {
+        self.core.ix.carriers.contains(id, &carriers::Carrier::Entry)
+    }
+
+    /// The commits an entry carries (`entry_carried`).
+    pub fn entry_carried_all(&self) -> Vec<CommitId> {
+        self.core.ix.carriers.iter().filter(|(_, ks)| ks.contains(&carriers::Carrier::Entry)).map(|(c, _)| *c).collect()
     }
 
     /// The carriers of pending commit `id` (`carriers`).

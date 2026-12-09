@@ -61,9 +61,9 @@ fn awaited(e: &Engine, w: &Tid) -> bool {
     e.core.ix.awaits.contains_key(&osis_engine::apply::Await::Record(*w))
 }
 
-/// Peer 1's `pc/` rows (`apply::carriers`).
-fn carrier_rows(lp: &mut LocalPeer) -> usize {
-    lp.peers[1].engine.local_census().unwrap().get("pc/").map_or(0, |r| r.0)
+/// Peer 1's carriers of `c` (`apply::carriers`: its rows, as an open loads them).
+fn carrier_rows(lp: &mut LocalPeer, c: &CommitId) -> usize {
+    lp.peers[1].engine.pending_carriers(c).len()
 }
 
 // spec/commits.md §4 Pending storage (taken from no carrier, never received at the end of its
@@ -82,7 +82,27 @@ fn a_commit_taken_from_no_carrier_is_not_kept() {
     pass_end(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert!(!e1.pends(&d) && e1.core.created(&w).is_none(), "{}", e1.why_kept(&w));
-    assert_eq!(carrier_rows(&mut lp), 0);
+    assert_eq!(carrier_rows(&mut lp, &d), 0);
+}
+
+// spec/commits.md §4 Pending storage (a carrier is a fact as long as it holds, pending or applied):
+// an entry carries a commit from its take until sync lets the entry go, through the commit's
+// apply, so a part of it that comes to wait again is carried while the entry stays (failed with
+// carrier rows kept only while a commit pends: `order::a_bad_part_is_bad_while_its_epoch_waits`
+// is that case).
+#[test]
+fn an_entry_carries_an_applied_commit_until_it_is_let_go() {
+    let (mut lp, x) = base();
+    let (_, c, _, d) = minted(&mut lp, x, "d");
+    brings(&mut lp, c);
+    let b = lp.peers[0].engine.package(&d).unwrap().unwrap().bytes;
+    lp.peers[1].receive(&b, Vec::new()).unwrap();
+    let e1 = &mut lp.peers[1].engine;
+    assert!(e1.header(&d).is_some() && !e1.pends(&d), "D applied");
+    assert!(e1.entry_carried(&d), "its entry carries it, applied");
+    e1.release_entry(&d).unwrap();
+    assert!(!e1.entry_carried(&d), "let go");
+    assert!(e1.header(&d).is_some(), "an applied commit stays");
 }
 
 // spec/commits.md §4 Pending storage (with none left it counts as never received, until a carrier
@@ -105,7 +125,7 @@ fn a_commit_let_go_and_brought_again_pends_by_its_carriers() {
     assert!(e1.release_entry(&d).unwrap());
     pass_end(e1);
     assert!(!awaited(e1, &w));
-    assert_eq!(carrier_rows(&mut lp), 0);
+    assert_eq!(carrier_rows(&mut lp, &d), 0);
 }
 
 // spec/commits.md §4 Pending storage, spec/validity.md §1.7 Received: D, carried by an entry,

@@ -58,10 +58,7 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
         }
         None => {
             crate::apply::keys::note_awaits(core, id, Vec::new());
-            if core.ix.pending.remove(id).is_some() {
-                // its carriers go with it unless it pends again in this transaction (`carriers::settle`)
-                core.carriers_due.insert(*id);
-            }
+            core.ix.pending.remove(id);
         }
     }
     super::pend::found(tx, id);

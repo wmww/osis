@@ -446,6 +446,10 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, T: Ord + Clone + Send + Sync
     pub fn feed(&self) -> osis_base::memo::Feed<K> {
         self.stamps.feed()
     }
+    /// A reader's cursor over the keys that lose their last member from now on (`memo::Removals`).
+    pub fn removals(&self) -> osis_base::memo::Removals<K> {
+        self.stamps.removals()
+    }
     pub fn insert(&mut self, k: K, t: T) -> bool {
         if self.set.contains(&k, &t) {
             return false;

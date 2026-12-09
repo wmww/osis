@@ -892,6 +892,9 @@ pub struct Core {
     /// The may-write table (`retention::replace`), its subjects `Indexes::cover_waiting`; out
     /// only while it judges.
     pub(crate) may_write: Option<crate::retention::replace::Table>,
+    /// The carriers table (`apply::carriers`), its subjects the pending set and the commits with
+    /// carrier rows; out only while it judges.
+    pub(crate) carriers: Option<crate::apply::carriers::Table>,
     /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
     /// as what it found when it leaves the copy stored (`pend::found`).
     pub(crate) pend_seen: BTreeMap<CommitId, crate::apply::pend::Stands>,
@@ -1214,9 +1217,6 @@ pub struct Core {
     /// Freed rows (thing, blob) added this transaction: judged at its end, once their states are
     /// rebuilt (`retention::freed::settle_due`).
     pub freed_due: BTreeSet<(Tid, osis_base::BlobId)>,
-    /// Commits whose carriers moved, that were taken, or that stopped pending this transaction:
-    /// judged at its end (`apply::carriers::settle`).
-    pub carriers_due: BTreeSet<CommitId>,
     /// Per thing, the epochs whose secret its record came to hold this transaction (for reading,
     /// or checked), till the pending commits awaiting them are read (`apply::keys::reread_pending`).
     pub learned_due: BTreeMap<Tid, BTreeSet<(osis_base::Role, osis_keys::Epoch)>>,
@@ -1987,6 +1987,7 @@ impl Core {
             forgotten: _,
             names: _,
             may_write: _,
+            carriers: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
             holders_named: _,
@@ -2054,7 +2055,6 @@ impl Core {
             kept_due: _,
             kept_things_due: _,
             freed_due: _,
-            carriers_due: _,
             learned_due: _,
             freed_waits: _,
             refold: _,
@@ -2395,7 +2395,6 @@ impl Core {
             kept_due: BTreeSet::new(),
             kept_things_due: BTreeSet::new(),
             freed_due: BTreeSet::new(),
-            carriers_due: BTreeSet::new(),
             learned_due: BTreeMap::new(),
             freed_waits: BTreeMap::new(),
             refold: BTreeSet::new(),
@@ -2434,6 +2433,7 @@ impl Core {
             forgotten: None,
             names: None,
             may_write: None,
+            carriers: None,
             pend_seen: BTreeMap::new(),
         };
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
@@ -2442,6 +2442,7 @@ impl Core {
         core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
         core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
         core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
+        core.carriers = Some(crate::apply::carriers::table(&core.ix.pending, &core.ix.carriers));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
         core.time.set(now);
@@ -3054,7 +3055,6 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     if !tx.txn.is_memory() {
         r = then(r, || crate::apply::carriers::settle(tx));
     }
-    tx.core.carriers_due.clear();
     tx.core.learned_due.clear();
     // the blob waits of what pends no more go (`apply::walks::settle`)
     crate::apply::walks::settle(tx.core);

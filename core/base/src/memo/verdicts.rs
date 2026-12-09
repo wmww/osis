@@ -19,8 +19,8 @@ use std::hash::Hash;
 /// which table runs first never decides a verdict.
 pub struct Verdicts<K, V> {
     effects: Effects<K, V>,
-    added: Feed<K>,
-    removed: Removals<K>,
+    added: Vec<Feed<K>>,
+    removed: Vec<Removals<K>>,
     /// Keys the last look found disagreeing with the held state: looked at again by every `due`
     /// until one finds them agreeing.
     open: BTreeSet<K>,
@@ -36,7 +36,15 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
     /// Table `name` at place `stratum` of the fixed order, its subjects the keys a container adds
     /// (`added`) from now on, judged no more once it removes them (`removed`).
     pub fn new(name: &'static str, stratum: u8, added: Feed<K>, removed: Removals<K>) -> Self {
-        Verdicts { effects: Effects::new(name).in_stratum(stratum), added, removed, open: BTreeSet::new() }
+        Verdicts { effects: Effects::new(name).in_stratum(stratum), added: vec![added], removed: vec![removed], open: BTreeSet::new() }
+    }
+
+    /// Subjects added (`added`) and removed (`removed`) by another container too: a key is a
+    /// subject while `present` says so (the union of the containers' keys).
+    pub fn also(mut self, added: Feed<K>, removed: Removals<K>) -> Self {
+        self.added.push(added);
+        self.removed.push(removed);
+        self
     }
 
     /// The keys to act on, in key order: subjects added or removed since are followed or not
@@ -44,7 +52,7 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
     /// reads recorded) and given where `agrees` says the held state differs from its verdict.
     /// Costs the writes since the last call times their readers here, plus the keys given.
     pub fn due<C>(&mut self, cx: &mut C, present: impl Fn(&mut C, &K) -> bool, judge: impl Fn(&mut C, &K) -> V, agrees: impl Fn(&mut C, &K, &V) -> bool) -> Vec<K> {
-        let moved: BTreeSet<K> = self.added.added().into_iter().chain(self.removed.removed()).collect();
+        let moved: BTreeSet<K> = self.added.iter_mut().flat_map(|f| f.added()).chain(self.removed.iter_mut().flat_map(|r| r.removed())).collect();
         for k in moved {
             match present(cx, &k) {
                 true => self.effects.want(k),
@@ -78,7 +86,7 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
     /// Whether a `due` now may give a key (`Effects::may_be_due`), a key left disagreeing, or a
     /// subject added or removed since. False means the next `due` gives nothing.
     pub fn may_be_due(&self) -> bool {
-        !self.open.is_empty() || self.effects.may_be_due() || !self.added.clone().added().is_empty() || !self.removed.clone().removed().is_empty()
+        !self.open.is_empty() || self.effects.may_be_due() || self.added.iter().any(|f| !f.clone().added().is_empty()) || self.removed.iter().any(|r| !r.clone().removed().is_empty())
     }
 
     /// The earliest time a key's verdict may turn by the time alone: it is due then.
@@ -153,6 +161,28 @@ mod tests {
         w.facts.insert(2, 9);
         assert!(due(&mut t, &mut w).is_empty(), "a removed subject is judged no more");
         assert_eq!(t.len(), 1);
+    }
+
+    // spec: none (internal: notes/verdicts-design.md, The design). Subjects of two containers
+    // (`also`): a key either adds is judged, one leaving one container stays while the other
+    // holds it.
+    #[test]
+    fn subjects_of_two_containers_are_their_union() {
+        let w = world();
+        let other: StampedSet<u8> = StampedSet::default();
+        let mut t = table(&w).also(other.feed(), other.removals());
+        let mut both = (w, other);
+        both.0.subjects.insert(1);
+        both.1.insert(1);
+        both.1.insert(2);
+        let present = |w: &mut (World, StampedSet<u8>), k: &u8| w.0.subjects.contains(k) || w.1.contains(k);
+        let judge = |_: &mut (World, StampedSet<u8>), _: &u8| 0;
+        let agrees = |_: &mut (World, StampedSet<u8>), _: &u8, _: &u8| false;
+        assert_eq!(t.due(&mut both, present, judge, agrees), vec![1, 2]);
+        both.0.subjects.remove(&1);
+        assert_eq!(t.due(&mut both, present, judge, agrees), vec![1, 2], "1 stays: the other holds it");
+        both.1.remove(&1);
+        assert_eq!(t.due(&mut both, present, judge, agrees), vec![2]);
     }
 
     // spec: none (internal: notes/verdicts-design.md, Time). A verdict judged by the clock is due once the time leaves

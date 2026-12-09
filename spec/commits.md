@@ -118,7 +118,8 @@ A pending commit, or a held part that waits, is kept only while something the no
 - Its **carriers** are:
   - an entry under a unit in the node's store whose blob opened as the commit; it goes when it leaves the store;
   - a stranded report taken from a Stranded message (spec/wire.md §11.2), the newest per unit, while the holder it names is a current holder of the unit's thing and the node holds that thing, whose holder keys carry the commit (spec/sync-status.md §4 Stranded). It goes when a newer one on its unit is taken, or its holder or that thing goes.
-- The storage transaction in which its last carrier goes, or that took it from no carrier, leaves the commit as never received, until a carrier brings it again.
+- Each carrier is a fact for as long as it holds, whether the commit pends or applied: an entry from when the commit is taken from it until it leaves the store. A commit the node wrote is carried by that while it holds it, and a memory commit by the memory lane.
+- A pending commit nothing carries at the end of a storage transaction counts as never received, until a carrier brings it again: a copy taken from no carrier, one whose last carrier went, a part that waits again (excluded, or for an epoch an arrival made it need) once its entry left.
 - **Records**: a record a record blob carries (spec/wire.md §3) is learned only while something awaits it (a commit or part pending for it, a strong to it from a thing of the node closure, spec/sync-set.md §2, or a locator being redeemed naming it, spec/sync-set.md §4), or while it is on the record chain of one learned so. A record blob's other records pend with the entry as their carrier.
 
 ### Unjudgeable
