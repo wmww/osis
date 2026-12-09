@@ -534,7 +534,7 @@ fn note_created(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]) -> Resu
         if tx.core.created(&a.tid).is_some() {
             // the commit minting it: what waits on it is judged once the pass ends
             // (`retention::needed::uncarried`)
-            if tx.core.ix.pend_on.contains_key(&super::Wake::Enters(a.tid)) {
+            if super::pend::awaited(tx.core, &super::Await::Enters(a.tid)) {
                 tx.core.note_pass_due(a.tid);
             }
             continue;

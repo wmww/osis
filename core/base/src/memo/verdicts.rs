@@ -75,10 +75,10 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
         out
     }
 
-    /// Whether a `due` now would judge nothing: no key due or left disagreeing, no subject added
-    /// or removed unread, the judging time inside every key's interval.
-    pub fn idle(&mut self) -> bool {
-        self.open.is_empty() && self.effects.idle() && self.added.clone().added().is_empty() && self.removed.clone().removed().is_empty()
+    /// Whether a `due` now may give a key (`Effects::may_be_due`), a key left disagreeing, or a
+    /// subject added or removed since. False means the next `due` gives nothing.
+    pub fn may_be_due(&self) -> bool {
+        !self.open.is_empty() || self.effects.may_be_due() || !self.added.clone().added().is_empty() || !self.removed.clone().removed().is_empty()
     }
 
     /// The earliest time a key's verdict may turn by the time alone: it is due then.

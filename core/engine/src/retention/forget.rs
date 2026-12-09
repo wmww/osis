@@ -281,10 +281,10 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         crate::apply::keys::forget_dropped(tx, &h, ai, &bodies)?;
     }
     // pending and parked commits (and late parts waiting under an applied commit's ID) on the
-    // things reached, found by the things their headers write on (`apply::Wake::Thing`), and those
-    // whose header is not read yet (`Wake::Open`, examined at the open's first run)
-    let wakes = std::iter::once(crate::apply::Wake::Open).chain(reached.iter().map(|t| crate::apply::Wake::Thing(*t)));
-    let ids: BTreeSet<CommitId> = wakes.flat_map(|w| tx.core.ix.pend_on.get(&w).into_iter().flatten().copied().collect::<Vec<_>>()).collect();
+    // things reached, by the things their headers write on (`pend::Found::on`), and those not
+    // examined yet: a walk of the pending set, on this rare path
+    let core = &*tx.core;
+    let ids: BTreeSet<CommitId> = core.ix.pending.keys().filter(|c| core.ix.pend_found.get(*c).is_none_or(|f| f.on.iter().any(|t| reached.contains(t)))).copied().collect();
     for id in ids {
         let Some(p) = tx.txn.get_pending(&id)? else { continue };
         // unreadable by this build: its header names nothing we can judge
@@ -303,7 +303,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
             crate::sync::bodies::unseal_pending(tx, &id, None)?;
             tx.txn.remove_pending(&id, Shred::Yes)?;
             crate::apply::pending_left(tx.core, &id);
-            crate::apply::set_pending(tx.core, &id, None);
+            crate::apply::set_pending(tx, &id, None);
             continue;
         }
         // a grant that may still apply keeps its boxes (applied later without them, the node
@@ -328,7 +328,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         tx.txn.remove_pending(&id, Shred::Yes)?;
         if rest.parts.is_empty() {
             crate::apply::pending_left(tx.core, &id);
-            crate::apply::set_pending(tx.core, &id, None);
+            crate::apply::set_pending(tx, &id, None);
         } else {
             tx.txn.put_pending(&id, p.kind, p.verdict, p.received, &rest.encode())?;
         }

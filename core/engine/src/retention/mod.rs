@@ -56,7 +56,7 @@ pub(crate) use snapshot::{reaches, snapshot_state};
 pub(crate) use snapshot::write_snapshot;
 
 pub(crate) use replace::settle_none;
-pub(crate) use pending::{emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, pending_expired, stripped_joined, take_parts, waiting_stripped};
+pub(crate) use pending::{carries_gone, verify_waiting, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, pending_expired, stripped_joined, take_parts, waiting_stripped};
 use pending::strip_pending;
 pub(crate) use purge::{check_request, known_purged, lasting, load_owed, note_requests, purged_aspects, purged_by, rejudge_purges, requests_resting_on};
 pub(crate) use snapshot::covered;
@@ -728,10 +728,15 @@ pub(super) fn reopen_in(tx: &mut Tx<'_>, c: &CommitId, m: &mut crate::engine::Me
 /// (`drops_invalid`) is dropped as invalid instead (spec/history.md §10): a copy would drop so
 /// on arrival, and missing, its commit would wait for good for a body no honest node logs while
 /// invalid (spec/sync-judgement.md §3 Judged invalid). It is judged again with the rest: valid,
-/// `valid_again` reopens it.
+/// `valid_again` reopens it. One a held request purges stays dropped for that (spec/history.md
+/// §1: a drop stands while a reason does).
 fn reopen_to_fetch(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     if tx.core.ix.commits.get(c).is_some_and(|m| m.is_dropped(ai) && drops_invalid(tx.core, c, m, ai)) {
         return drop_as_invalid(tx, c, ai);
+    }
+    // a held request purges it: it stays dropped for that, whichever reason came first
+    if tx.core.ix.commits.get(c).is_some_and(|m| m.is_dropped(ai)) && is_gone(tx.core, c, ai) {
+        return drop_again(tx, c, ai, DropFor::Other);
     }
     if let Some(mut m) = reopen(tx, c, ai)?.filter(|m| m.view.memory) {
         m.set_hold(ai, Hold::Missing(Missing::ToFetch));
@@ -777,12 +782,18 @@ fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> 
 
 /// Dropped part `ai` of `c` (as covered, purged, its thing destroyed) is dropped as invalid in
 /// place, keeping the judgments its body made (`Dropped::role`); judged again (`stale_commits`).
-fn drop_as_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
+pub(crate) fn drop_as_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
+    drop_again(tx, c, ai, DropFor::Invalid)
+}
+
+/// Dropped part `ai` of `c` is dropped for `why` in place, keeping the judgments its body made
+/// (`Dropped::role`); judged again (`stale_commits`).
+fn drop_again(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     let view = m.view.clone();
-    let Some(d) = m.dropped_mut(ai).filter(|d| d.why != DropFor::Invalid) else { return Ok(()) };
+    let Some(d) = m.dropped_mut(ai).filter(|d| d.why != why) else { return Ok(()) };
     tx.core.touch();
-    *d = Dropped { why: DropFor::Invalid, role: d.role, overreach: d.overreach, keysets: std::mem::take(&mut d.keysets), ..Dropped::default() };
+    *d = Dropped { why, role: d.role, overreach: d.overreach, keysets: std::mem::take(&mut d.keysets), ..Dropped::default() };
     tx.core.stale_commits.insert(*c);
     tx.in_class(view.memory, |tx| tx.put_meta_record(c, m))
 }
@@ -799,20 +810,24 @@ fn drop_as_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
 /// (`memory::forget_if_spent` forgets a spent commit); one missing when purged is a durable one's
 /// case. A signal's part past its keep bound is past every bound: no copy is taken
 /// (spec/history.md §7 Signals), so a peer still holding it resends nothing that sticks.
-pub(crate) fn takes_late(tx: &Tx<'_>, c: &CommitId, ai: usize) -> bool {
-    let Some(m) = tx.core.ix.commits.get(c) else { return false };
-    if past_signal_bound(tx.core, &m.header, ai, tx.now().0) {
+///
+/// A verdict of the pend table (`apply::pend`): it reads the time through the memo clock, up to
+/// the bounds it turns at, so the copy is judged again when one passes.
+pub(crate) fn takes_late(core: &Core, c: &CommitId, ai: usize) -> bool {
+    let Some(m) = core.ix.commits.get(c) else { return false };
+    let signal = m.header.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| signal_bound(core, &m.header, a));
+    if signal.is_some_and(|t| core.time.reached(t)) {
         return false;
     }
     // an expiring snapshot past its expiry: a copy brings back nothing it may hold
-    if m.header.kind.is_compaction() && m.header.expires.is_some_and(|t| t <= tx.now().0) {
+    if m.header.kind.is_compaction() && m.header.expires.is_some_and(|t| core.time.reached(t)) {
         return false;
     }
     if m.stripped(ai) {
-        return gone_of(tx.core, &m.header, c, ai).is_empty();
+        return gone_of(core, &m.header, c, ai).is_empty();
     }
     let gone = m.dropped(ai).is_some_and(|d| matches!(d.why, DropFor::Other | DropFor::Destroyed));
-    gone && (!m.view.memory || is_gone(tx.core, c, ai))
+    gone && (!m.view.memory || is_gone(core, c, ai))
 }
 
 /// Whether the value-carrying writes of delta `ai` of `c` are gone here
@@ -1289,8 +1304,6 @@ fn drop_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(T
 /// Writes the gone lists changed in this transaction, each once however many parts joined it.
 pub(crate) fn persist_gone(tx: &mut Tx<'_>) -> Result<()> {
     for (tid, ak) in std::mem::take(&mut tx.core.gone_dirty) {
-        // pending copies writing on it are looked at again (`apply::Wake::Thing`)
-        tx.core.waits.lists_moved.insert(tid);
         match tx.core.ix.gone.get(&(tid, ak.clone())) {
             Some(list) => {
                 let enc = encode_owned(&list.iter().cloned().collect::<Vec<_>>());
@@ -1408,7 +1421,7 @@ pub(crate) enum TickUnit {
 /// Set aside, it finds nothing until the next open, and the floor waits on drift alone.
 fn find_due(tx: &mut Tx<'_>) -> Result<Vec<TickUnit>> {
     if tx.core.ticks_aside.contains(&TickUnit::Find) {
-        tx.core.timer_floor = crate::apply::next_at(tx.core).unwrap_or(u64::MAX);
+        tx.core.timer_floor = u64::MAX;
         return Ok(Vec::new());
     }
     #[cfg(test)]
@@ -1421,7 +1434,7 @@ fn find_due(tx: &mut Tx<'_>) -> Result<Vec<TickUnit>> {
     let now = tx.now().0;
     tx.core.compaction.passed(now);
     // the timers these put lower it again
-    tx.core.timer_floor = next.min(next_leave).min(tx.core.compaction.next_at()).min(crate::apply::next_at(tx.core).unwrap_or(u64::MAX));
+    tx.core.timer_floor = next.min(next_leave).min(tx.core.compaction.next_at());
     Ok(due.into_iter().map(TickUnit::Timer).chain(leave.into_iter().map(|(t, a)| TickUnit::Leave(t, a))).collect())
 }
 
@@ -1583,7 +1596,7 @@ impl Engine {
         r?;
         self.core.timer_floor = match self.core.ticks_aside.contains(&TickUnit::Find) {
             // as `find_due` set aside leaves it, whatever the faulting finding did not get to
-            true => crate::apply::next_at(&self.core).unwrap_or(u64::MAX),
+            true => u64::MAX,
             false => self.core.timer_floor.min(self.core.compaction.next_at()),
         };
         self.reexamine()
@@ -1593,7 +1606,12 @@ impl Engine {
     /// clock: in memory, no store read (a timer removed without running may leave a false
     /// `true`, which the next `tick` clears); or a failed write's reload (`Engine::reload_owed`).
     pub fn timers_due(&self) -> bool {
-        self.core.timer_floor <= self.now().0 || self.reload_owed()
+        self.core.timer_floor.min(self.pend_next().unwrap_or(u64::MAX)) <= self.now().0 || self.reload_owed()
+    }
+
+    /// When a stored copy's pend verdict next turns by the time alone (`memo::Verdicts::next`).
+    fn pend_next(&self) -> Option<u64> {
+        self.core.pend.as_ref().and_then(|t| t.next())
     }
 
     /// When the next retention timer is due (wall ms).
@@ -1611,8 +1629,9 @@ impl Engine {
         let aspect = leaving::next_due(core).filter(|_| found);
         let live = Some(core.compaction.next_at()).filter(|t| found && *t != u64::MAX);
         let fallen = (!core.fallen.is_empty()).then(|| self.now().0);
-        // a commit pending for its `ts` ahead (`apply::Wake::At`)
-        let drift = crate::apply::next_at(core);
+        // a stored copy whose pend verdict turns at a time (a `ts` ahead, an expiry, a signal's
+        // keep bound: `apply::pend`)
+        let drift = self.pend_next();
         // a failed write's reload (`Engine::reload_owed`): the tick's transaction runs it
         let reload = self.reload_owed().then(|| self.now().0);
         // blob waits a round takes on (`apply::walks::Walks::due`)
@@ -2534,10 +2553,10 @@ mod tests {
         assert!(e.forgettable(&c).unwrap(), "holding nothing else, forgotten as never received");
     }
 
-    // spec/history.md §5 Covered (judged on arrival by what is held then), §8: as
+    // spec/history.md §5 Covered, §1, §8: a drop stands while a reason does. As
     // `a_stripped_cover_gives_back_what_dropped_under_it`, but X purged C too, and A holds that
-    // purge: C, missing once S is stripped, comes from W (which has neither purge) and stays gone
-    // at A, which reads nothing.
+    // purge: once S is stripped C stays dropped for the purge, never asked for, and syncing W
+    // (which has neither purge) brings nothing back: A reads nothing.
     #[test]
     fn a_stripped_cover_gives_back_nothing_a_standing_purge_names() {
         let (mut lp, t, _, _, reg, other) = purger_and_writer();
@@ -2563,7 +2582,7 @@ mod tests {
             lp.deliver(0, &p).unwrap();
         }
         let hold = |lp: &LocalPeer| lp.peers[0].engine.core.ix.commits.get(&c).unwrap().hold_all()[0].clone();
-        assert!(matches!(hold(&lp), Hold::Missing(_)), "S stripped: C missing, asked for");
+        assert!(matches!(hold(&lp), Hold::Dropped(d) if d.why == DropFor::Other), "S stripped: C dropped for the purge, not asked for: {:?}", hold(&lp));
         assert_eq!(lp.peers[2].engine.get(&t, &reg).unwrap(), Some(Value::Str("f".into())), "W has neither purge");
         lp.sync(2, 0).unwrap();
         assert_eq!(lp.peers[0].engine.get(&t, &reg).unwrap(), None, "C stays purged at A");

@@ -269,6 +269,14 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         self.pending.is_empty() && !self.clocks.values().any(Timed::any_left)
     }
 
+    /// Whether a `due` now may give a key: one is known due, the judging time left a key's
+    /// interval, a container a key read changed since this read its log, or a cutoff row a key
+    /// read waits for its refresh. Reads no log: O(containers followed). False means the next
+    /// `due` gives nothing.
+    pub fn may_be_due(&self) -> bool {
+        !self.pending.is_empty() || self.clocks.values().any(Timed::any_left) || self.tables.values().any(|ix| lock(&ix.table).seq != ix.at || lazy_of(&ix.table).is_some_and(|l| !l.stale_keys().is_empty()))
+    }
+
     /// Whether `k` is followed.
     pub fn wants(&self, k: &K) -> bool {
         self.seq_of(k).is_some()

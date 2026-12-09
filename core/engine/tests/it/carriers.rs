@@ -58,7 +58,7 @@ fn brings(lp: &mut LocalPeer, c: CommitId) {
 
 /// Whether something pending at `e` awaits `w`'s record (W held for itself, `Root::Awaited`).
 fn awaited(e: &Engine, w: &Tid) -> bool {
-    e.core.ix.pend_on.contains_key(&osis_engine::apply::Wake::Record(*w))
+    e.core.ix.awaits.contains_key(&osis_engine::apply::Await::Record(*w))
 }
 
 /// Peer 1's `pc/` rows (`apply::carriers`).

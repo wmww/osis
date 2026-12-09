@@ -16,6 +16,7 @@ pub(crate) mod held;
 pub(crate) use held::On;
 pub mod listing;
 pub(crate) mod index;
+pub(crate) mod judge;
 pub(crate) mod maps;
 use osis_base::memo;
 pub(crate) mod pages;
@@ -551,16 +552,16 @@ indexes! {
     /// Node- and session-form ranges per (tid, ak, own source): (lo, commit) -> hi. Keyed by
     /// commit too: equivocating commits of one range are all held (spec/commits.md §4).
     pub ranges: JNested<(Tid, Ak, osis_crdt::Source), (u64, CommitId), u64>,
-    /// Written only through `apply::waits::set_pending`, with `pend_on`.
+    /// Written only through `apply::waits::set_pending`, with `pend_found`.
     pub pending: JMap<CommitId, Reason>,
-    /// Pending commits by what they await (`apply::waits::Wake`): an arrival examines only those
-    /// parked under it. Derived from `pending`, never persisted.
-    pub pend_on: JSetMap<crate::apply::Wake, CommitId>,
-    /// `pend_on`'s keys per pending commit.
-    pub pend_keys: JMap<CommitId, Arc<Vec<crate::apply::Wake>>>,
+    /// What each pending commit's last examination found (`apply::pend::found`): the act of the
+    /// pend table runs where its verdict differs. Derived from `pending`, never persisted.
+    pub pend_found: JMap<CommitId, Arc<crate::apply::pend::Found>>,
+    /// The pending commits by what their found verdicts await (`apply::pend::Await`).
+    pub awaits: JSetMap<crate::apply::pend::Await, CommitId>,
     /// Pending commits per thing they need held (`retention::needed`): its author (and
     /// purge author where it differs, from the header), as a held commit's, and the thing whose record
-    /// or chain it awaits. Derived from `pending` with `pend_on`, never persisted.
+    /// or chain it awaits. Derived from `pending`, never persisted.
     pub pend_by: JSetMap<Tid, CommitId>,
     /// `pend_by`'s keys per pending commit.
     pub pend_needs: JMap<CommitId, Arc<Vec<Tid>>>,
@@ -874,6 +875,12 @@ pub struct Core {
     /// The held split commits waiting for a path to open (`apply::paths::Wait`): built again
     /// from `Indexes::paths_unknown` where `None` (an open, a rollback).
     pub(crate) paths_wait: Option<crate::apply::paths::Wait>,
+    /// The pend table (`apply::pend`), its subjects the pending set's keys; out only while it
+    /// judges (`pend::due`).
+    pub(crate) pend: Option<crate::apply::pend::Table>,
+    /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
+    /// as what it found when it leaves the copy stored (`pend::found`).
+    pub(crate) pend_seen: BTreeMap<CommitId, crate::apply::pend::Stands>,
     /// `Engine::holders_named` per commit (`memo`): a stub's excerpt reads it for every grant commit it
     /// excerpts, and it decodes role parts.
     pub(crate) holders_named: memo::Memo<CommitId, Arc<BTreeMap<usize, BTreeSet<Tid>>>>,
@@ -1101,7 +1108,7 @@ pub struct Core {
     pub(crate) ticks_aside: BTreeSet<crate::retention::TickUnit>,
     /// The running transaction takes one unit alone (`Engine::split_units`; an arrival tried
     /// again after a fault): the commits a thing entering the node closure wakes are left to
-    /// the next round (`apply::wake_entered`), so a fault of theirs is theirs alone.
+    /// the next transaction (`apply::take_due`), so a fault of theirs is theirs alone.
     pub(crate) alone: bool,
     /// Tests: the facts this node's snapshots state, over the true ones (`snapshot::facts_of`).
     #[cfg(test)]
@@ -1171,9 +1178,9 @@ pub struct Core {
     /// anew.
     pub brought: BTreeSet<Tid>,
     /// The (context, thing) members entering the node closure since the last transaction's end
-    /// (`apply::wake_entered`): what waits for a thing to be read whole is examined again (a thing
-    /// kept unread read again enters a read context). `None` until the first such end, which
-    /// reads every awaited thing.
+    /// (`apply::redeliver_entered`): a held commit missing a part on one that a blob of it opened is
+    /// wanted redelivered (a thing kept unread read again enters a read context). `None` until
+    /// the first such end, which reads every held commit.
     pub(crate) entered: Option<memo::Feed<Tid>>,
     /// While `Some` (a tick round's expiries): the rebuilds asked, one per aspect, run once
     /// when it ends (`apply::run_batched`).
@@ -2001,6 +2008,11 @@ impl Core {
             addenda_owed: _,
             // built again from `ix.paths_unknown` (`apply::paths::Wait`)
             paths_wait: _,
+            // a verdict table (`memo::Verdicts`): what a rollback restores moves its reads, and a
+            // copy given and not acted on is given again until it agrees
+            pend: _,
+            // taken by the examination that put it, within its step
+            pend_seen: _,
             holders_named: _,
             cert_epochs: _,
             header_pass: _,
@@ -2465,7 +2477,10 @@ impl Core {
             kept_at_readers: memo::StampedSet::default(),
             kept_scopes: Default::default(),
             found: Default::default(),
+            pend: None,
+            pend_seen: BTreeMap::new(),
         };
+        core.pend = Some(crate::apply::pend::table(&core.ix.pending));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
         core.time.set(now);
@@ -2568,16 +2583,6 @@ impl Core {
         self.note_kept(&id, &m);
         // scale checks: each call walks every part of the commit
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
-        // a stored late copy brings nothing for a slot whose body went (dropped, or a leftover):
-        // looked at again (`apply::held_and_skip`, `Wake::Thing`), however the slot went
-        if self.ix.pending.contains_key(&id) {
-            let old = self.ix.commits.get(&id);
-            for (ai, a) in m.view.aspects.iter().enumerate() {
-                if m.body_gone(ai) && !old.is_some_and(|o| o.body_gone(ai)) {
-                    self.waits.lists_moved.insert(a.tid);
-                }
-            }
-        }
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
         let now = missing_of(&m);
         // the things it is on may be needed by nothing more once a part stops waiting
@@ -2977,14 +2982,15 @@ fn end_flows<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     let mut flows = osis_base::loop_guard::LoopGuard::new("Engine::run (the flows' writes bringing things into the node closure)");
     while r.is_ok() && !tx.txn.is_memory() {
         r = then(r, || crate::sync::units::settle(tx));
-        // what waits to see a thing enter the node closure joins as it enters
-        // (spec/commits.md §4 Outside the node closure), the closure settled again
+        // the pend table's acts: what waits to see a thing enter the node closure joins as it
+        // enters (spec/commits.md §4 Outside the node closure), and whatever else moved a stored
+        // copy's verdict in this transaction, the closure settled again
         let mut guard = osis_base::loop_guard::LoopGuard::new("Engine::run (what waits for things entering the node closure)");
         // each round wakes what things newly entered hold back, a thing entering as a commit
         // pending at the start applies: rounds by those, not by what is left pending
         let pending = tx.core.ix.pending.len() as u64;
         while r.is_ok() {
-            match crate::apply::wake_entered(tx) {
+            match crate::apply::take_due(tx) {
                 Ok(0) => break,
                 Ok(n) => {
                     guard.round(n, || (pending + 2, format!("{pending} pending at the start")));

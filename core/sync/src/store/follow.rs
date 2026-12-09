@@ -427,8 +427,8 @@ impl Follow {
 
 impl Follow {
     /// Tests: the entries of a read S that opened to a commit neither held nor pending here yet
-    /// are not parked, by a full scan of every read S's entries (as `Engine::lost_wakes` is for
-    /// the engine's parking place): empty when a new read secret, opening the parked entries
+    /// are not parked, by a full scan of every read S's entries (the engine's pend table needs
+    /// none: its verdicts record their own reads): empty when a new read secret, opening the parked entries
     /// alone, opens what opening every entry would. An entry that never opened to a commit is
     /// parked by the feed or S's start and unparked only by `open_parked`, as it opens to
     /// something no later read secret changes (records taken, bad bytes, a linked blob).

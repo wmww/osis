@@ -48,8 +48,6 @@ pub struct Held {
     /// Commits whose reading by the walk (`validity::reading`) may have changed since
     /// `take_touched_commits`.
     touched_commits: BTreeSet<CommitId>,
-    /// The same, for `take_moved`.
-    moved: BTreeSet<Tid>,
     /// Things whose creation record `create` added since `take_records`.
     records: Vec<Tid>,
     /// Holders a thing stopped naming since `take_unnamed` (`retention::destroy`: a destroyed one may
@@ -319,7 +317,6 @@ impl Held {
             self.count(now, true, false);
         }
         self.touched.insert(t);
-        self.moved.insert(t);
         old
     }
 
@@ -431,10 +428,8 @@ impl Held {
             self.commits.insert((*t, c.id), c.clone());
             self.rest.wrote(&Row::Commits(t), true);
         }
-        self.moved.extend(targets.iter().copied());
         self.touched.extend(targets);
         self.touched.insert(c.author);
-        self.moved.insert(c.author);
         self.count(named(&c), true, true);
         self.count_writes(&c, true);
         self.rest.wrote(&Row::Id(&c.id), true);
@@ -452,7 +447,6 @@ impl Held {
             self.commits.remove(&(o.target, *id));
             self.rest.wrote(&Row::Commits(&o.target), self.commits_on_any(&o.target));
             self.touched.insert(o.target);
-            self.moved.insert(o.target);
         }
         self.count(named(&c), false, true);
         self.count_writes(&c, false);
@@ -507,24 +501,18 @@ impl Held {
         std::mem::take(&mut self.records)
     }
 
-    /// Things whose held inputs changed since the last call of this one (`apply::waits`).
-    pub fn take_moved(&mut self) -> BTreeSet<Tid> {
-        std::mem::take(&mut self.moved)
-    }
-
-    /// What `take_records` and `take_moved` would give now (a trial switch putting them back: `requeue`).
-    pub(crate) fn queues(&self) -> (Vec<Tid>, BTreeSet<Tid>) {
-        (self.records.clone(), self.moved.clone())
+    /// What `take_records` would give now (a trial switch putting it back: `requeue`).
+    pub(crate) fn queues(&self) -> Vec<Tid> {
+        self.records.clone()
     }
 
     /// `queues` given back, beside what came since.
-    pub(crate) fn requeue(&mut self, (records, moved): (Vec<Tid>, BTreeSet<Tid>)) {
+    pub(crate) fn requeue(&mut self, records: Vec<Tid>) {
         for t in records {
             if !self.records.contains(&t) {
                 self.records.push(t);
             }
         }
-        self.moved.extend(moved);
     }
 
     /// Holders some thing stopped naming since the last call.
@@ -561,16 +549,14 @@ impl Held {
 
 impl Held {
     /// Puts back the held set of `old` (a clone taken at a mark, `Core::rollback_to`, where the
-    /// walk was up to it), keeping the queues others take from (`take_moved`, `take_unnamed`,
-    /// `take_records`) as they are: every thing the running transaction touched is moved for
-    /// `take_moved`. The timelines are put back beside it (`Timelines::restore`).
+    /// walk was up to it), keeping the queues others take from (`take_unnamed`, `take_records`)
+    /// as they are. The timelines are put back beside it (`Timelines::restore`).
     pub(crate) fn restore(&mut self, old: Held) {
         let things: Vec<Tid> = self.tx_things.iter().chain(&self.touched).copied().collect();
-        let (moved, records, unnamed, tx_things) = (std::mem::take(&mut self.moved), std::mem::take(&mut self.records), std::mem::take(&mut self.unnamed), std::mem::take(&mut self.tx_things));
+        let (records, unnamed, tx_things) = (std::mem::take(&mut self.records), std::mem::take(&mut self.unnamed), std::mem::take(&mut self.tx_things));
         *self = old;
-        (self.moved, self.records, self.unnamed, self.tx_things) = (moved, records, unnamed, tx_things);
-        self.tx_things.extend(things.iter().copied());
-        self.moved.extend(things);
+        (self.records, self.unnamed, self.tx_things) = (records, unnamed, tx_things);
+        self.tx_things.extend(things);
     }
 }
 

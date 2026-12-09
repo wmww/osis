@@ -239,5 +239,5 @@ fn a_report_letting_go_forgets_what_only_it_carries() {
 }
 
 fn awaited_at(e: &crate::Engine, w: &Tid) -> bool {
-    e.core.ix.pend_on.contains_key(&crate::apply::Wake::Record(*w))
+    e.core.ix.awaits.contains_key(&crate::apply::Await::Record(*w))
 }

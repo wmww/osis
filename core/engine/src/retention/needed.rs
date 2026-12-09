@@ -67,7 +67,9 @@ impl Engine {
         let mut due: BTreeSet<Tid> = match self.core.pass_due.replace(BTreeSet::new()) {
             Some(a) => a,
             None => {
-                let awaited = self.core.ix.pend_on.keys().filter_map(|w| if let crate::apply::Wake::Record(t) | crate::apply::Wake::Enters(t) = w { Some(*t) } else { None });
+                let awaited = self.core.ix.awaits.keys().map(|w| match w {
+                    crate::apply::Await::Record(t) | crate::apply::Await::Enters(t) => *t,
+                });
                 self.core.ix.held.things().copied().chain(awaited).collect()
             }
         };
@@ -202,7 +204,7 @@ pub(crate) fn minted_here(core: &Core, t: &Tid) -> bool {
 /// unit (`minted_here`; a unit holds only things of the node closure). They count as never
 /// received once the pass that brought them ends (`settle`).
 pub(crate) fn uncarried(core: &Core, t: &Tid) -> bool {
-    core.ix.pend_on.contains_key(&crate::apply::Wake::Enters(*t)) && !whole(core, t) && minted_here(core, t)
+    core.ix.awaits.contains_key(&crate::apply::Await::Enters(*t)) && !whole(core, t) && minted_here(core, t)
 }
 
 /// Whether the node holds more of `t` than `holding` allows.
@@ -272,7 +274,7 @@ pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
     if located(t) || core.found.by.get(t).is_some_and(|ts| ts.iter().any(located)) {
         return Some(Root::Located);
     }
-    if core.ix.pend_on.contains_key(&crate::apply::Wake::Record(*t)) || (core.ix.pend_on.contains_key(&crate::apply::Wake::Enters(*t)) && !minted_here(core, t)) {
+    if core.ix.awaits.contains_key(&crate::apply::Await::Record(*t)) || (core.ix.awaits.contains_key(&crate::apply::Await::Enters(*t)) && !minted_here(core, t)) {
         return Some(Root::Awaited);
     }
     // an own self-removal from it waits to be sealed under its units (`sync::held::wait_if_own`)
@@ -290,8 +292,8 @@ pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
 pub(crate) fn needs(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
     let core = &*tx.core;
     // a pending commit it signed or whose record it awaits first (`pend_by`), on the things it
-    // writes on (`Wake::Thing`), as if held
-    let pending = core.ix.pend_by.get(t).into_iter().flatten().flat_map(|c| core.ix.pend_keys.get(c).into_iter().flat_map(|ws| ws.iter()).filter_map(move |w| if let crate::apply::Wake::Thing(x) = w { Some((*x, Need::Pending(*c))) } else { None }));
+    // writes on (`pend::Found::on`), as if held
+    let pending = core.ix.pend_by.get(t).into_iter().flatten().flat_map(|c| core.ix.pend_found.get(c).into_iter().flat_map(|f| f.on.iter()).map(move |x| (*x, Need::Pending(*c))));
     // a held commit on it still waiting for a part (counted missing), by the things the node
     // closure holds those parts are on (spec/history.md §12: one the node fetches again): what
     // arrives there may reference it, and the commit stays whole for it

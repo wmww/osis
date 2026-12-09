@@ -86,6 +86,22 @@ fn strip_carried_waiting(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit:
     Ok(())
 }
 
+/// Whether snapshot part `part` (aspect `ai` of waiting commit `id`, header `h`) may carry a
+/// copy of a write its aspect's gone list names (`strip_carried_waiting` strips it then): read by
+/// the pend verdict (`apply::pend`), which a list moving judges again.
+pub(crate) fn carries_gone(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, ai: usize) -> bool {
+    let Some(a) = h.aspects.get(ai).filter(|_| h.kind.is_compaction() && part.delta != emptied()) else { return false };
+    let list = tx.core.ix.gone.copy_of(&(a.tid, a.ak.clone()));
+    if list.members().is_empty() {
+        return false;
+    }
+    let bound = osis_base::memo::Memo::get_in(tx, |tx| &tx.core.waiting_carried, &(*id, ai), |tx| {
+        let _ = tx.core.ix.pending.get(id);
+        bound(tx, id, part, h, ai)
+    });
+    bound.is_ok_and(|b| b.is_some_and(|b| b.meets(list.members())))
+}
+
 /// What snapshot part `part` (aspect `ai` of commit `id`, header `h`) carries (`Carried`);
 /// `None` when it is no snapshot it can join, `Err` when it cannot be read yet.
 fn bound(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, ai: usize) -> std::result::Result<Option<super::snapshot::Carried>, ()> {
@@ -154,7 +170,7 @@ fn take_slot(b: &mut osis_commit::CommitBlob, ai: usize) -> bool {
 
 /// Part `part` of commit `id` (header `h`) checked and decoded as `apply::examine` would, `Err`
 /// when it cannot be read yet (a page away; parked: this build cannot read it), `Ok(None)` when bad.
-fn verify_waiting(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, dedup: &osis_crypto::Secret32) -> std::result::Result<Option<Decoded>, ()> {
+pub(crate) fn verify_waiting(tx: &mut Tx<'_>, id: &CommitId, part: &osis_commit::Part, h: &Header, dedup: &osis_crypto::Secret32) -> std::result::Result<Option<Decoded>, ()> {
     osis_base::costs::count("waiting snapshot: decoded", 1);
     let mut interner = osis_crdt::Interner::new();
     let mut blobs = crate::engine::blobs::TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());

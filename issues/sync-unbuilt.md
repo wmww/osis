@@ -17,11 +17,10 @@ The module notes (notes/sync-*.md) point here.
 - **Fill order again** (spec/sync-streams.md §4 Fill order, 4): a body queued as not opening keeps its place when a read secret of S arrives; it should park under S's read secrets and be ranked again, as the store's parked entries are.
 - **Deposits**: clearing at sources keeping S unread needs streams' `known` to carry each entry's deposited flag and blob size.
 
-- **Wakes drained before the transaction**: `waits::wake` takes its queues before the reexamine's transaction runs, so a transaction that fails loses them unless a reload (`Wake::Open`) follows.
 - **Resting on a verdict waits on S alone**: a delete or promotion resting on a verdict waits for a complete pass of S (`judge::verdict_since`, notes/sync-read.md Resting on a verdict), where spec/commits.md §4 Acts on a verdict (a role commit or purge request under another unit). spec/sync-judgement.md §4 says S alone: settle which, then build or respec.
 
 ## Cost
-- **Coarse wake**: `Wake::Moved` (secrets of a thing, epoch, a path's grants) is woken by any change of the held role inputs, so k such pending commits (a peer's, within its budget) cost k examinations per role commit applied (notes/engine-apply.md Costs). Keying by the grant targets on a path needs the walk to say which things it read.
+- **Coarse reads of the pend verdict**: a stored copy waiting on a path's grants reads the timelines a whole component at a time, so a role move in that component judges each such copy again (an examination only where its verdict changed): issues/derived-state-recomputed.md, notes/verdicts-design.md (Timelines at finer grain).
 - **Loose records in memory**: `waits::Loose` holds every loose record in RAM, bounded only by the carriers (unbounded per peer: issues/resource-limits.md): disk-bounded input becomes RAM of the same order. Fix: a durable record-to-carrier map in the store, the engine naming awaited records as a feed, sync reopening the carriers it names.
 - **A write inside the loss check**: `Engine::lost_due` forgets the loss's cause place (`Cause::Lost`) and `lost_passed` records it, both inside the value `Life` settles (`lost_now`): a check that should only read writes a local row. Moving them out needs the cause place read as a stamped value the key follows.
 - **Unjudgeable bodies fetched again** (spec/commits.md §4, spec/sync-judgement.md §4 Dropped bodies): needs byte-less entries (`Streams::ask`, notes/sync-read.md); until then an awaiting entry keeps its bytes.

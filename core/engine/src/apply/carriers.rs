@@ -180,7 +180,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     }
     let things: Vec<Tid> = blob.filter(|b| b.header.kind.is_role()).map(|b| b.header.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default();
     super::drop_pending(tx, id)?;
-    tx.core.waits.unawaits(id);
     super::keys::forget_unchecked(tx, id)?;
     // secrets read from its boxes go unless something else reads them
     crate::rotation::touch_held(tx, things);

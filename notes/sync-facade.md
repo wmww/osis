@@ -13,20 +13,16 @@ Spec: spec/sync.md and its area files. The memo layer: notes/engine.md, Derived 
 ## Per-key rows
 Values derived from walks whose reads move far more often than the value are kept per key (notes/engine.md, Per-key rows): `sync::certified` (each opened unit's certificates as pieces, checked equal to the whole derivation), `sync_body(s, b)` per (commit, S, thing) so a body moving at one unit moves no reader of another's, `read_facts`, `wrap_blocked`, and the sync set rows (`sync/rows.rs`, whose module doc holds the design; every per-change reader goes by them, `sync_set` folds the whole for listing). What the node syncs per unit is the store's `synced`, written by leave (notes/sync-leave.md).
 
-## Pending: the engine's parking place
-The rule: notes/sync.md, Arriving early; the wakes: spec/commits.md §4 Examined again. `Indexes::pend_on` (`apply::waits::Wake`), written only beside `pending` (an index, rebuilt at load as `Wake::Open`); `reexamine` examines only what woke. The `order` harness checks after every step that a full scan applies nothing the wakes left (`Engine::lost_wakes`).
+## Pending: the pend table
+The rule: notes/sync.md, Arriving early; spec/commits.md §4 Examined again. Every stored copy (a pending commit, or late parts waiting under a held commit's ID) is a key of the pend table (`apply::pend`, notes/verdicts-design.md): its verdict says what holds it back, read through `engine::judge::Judge` (records, the node closure, epochs, timelines, held parts, purges, the stored copy, the time through the memo clock), so whatever moves an input judges it again and nothing is listed by hand. A copy whose verdict differs from what its last examination found (`Indexes::pend_found`) is examined again: at the end of the transaction that moved it (`apply::take_due`), else by `reexamine` (an end's drops, the clock). A verdict turning at a time wakes the node then (`memo::Verdicts::next`, in `Engine::next_timer`).
 
-Each wait's inputs and what moves them (a wake missing here is data that appears only at a restart):
-- `MissingChain`/`UnknownCreated`, awaited records: every record and grant write goes through `Held`, which notes `Record(t)` or `Moved`.
-- `Outside(t)`: the node closure reading `t` (`wake_entered`).
-- `Drift`, an expiry: the clock (`At`); an expiry already passed parks nothing.
-- `Parked`, `Unexamined`: an open. Every stored copy: what is gone on a thing it writes (`Thing(t)`).
+Outside the table:
+- Blob waits (`apply::walks`): a slot's walk lacking a blob, taken on by `walks::round`.
 - A path waiting (`apply::paths::Wait`, its doc): `paths::refresh` at each `rejudge_all` and at load.
-- A box the reading-only budget refused: room, read at every wake.
+- A box the reading-only budget refused: room, read at every `reexamine` (`waits::arrivals`).
 - An arrival no pass brought waits in `Core::pass_due` for the next pass end (judging it at once would judge hand-carried deliveries midway).
-Owed: one small world per wait asserting `lost_wakes` empty (issues/sync-tests-owed.md).
 
-**Failures reload.** `wake` takes what woke outside the round's transaction, so after a failed store write the next transaction reads the store again as an open does (`Engine::reload_owed`), carrying over only what no open derives (`waits`, the compaction trigger, `fallen`).
+**Failures reload.** After a failed store write the next transaction reads the store again as an open does (`Engine::reload_owed`), carrying over only what no open derives (`waits`, the compaction trigger, `fallen`); the pend table gives a copy again until a look finds it agreeing, so an examination lost to a failed transaction is made again.
 
 **Blob waits** (`apply/walks.rs`, whose doc states the principle and the O(P) invariant): each waiting slot keeps only its walk's frontier, indexed blob → slot, so W commits over one held tree cost W frontiers, and P pages cost O(P) walk steps and one decode and signature check per commit whatever the server's order. A part whose walk lacks a blob is set aside undecoded. Walks are re-derived, never journaled (an undo copy costs O(walk) per arrival). A blob a waiting commit comes to want that sync's store already holds is handed over (`Engine::take_wanted`), e.g. a header list's chunk fetched before the node above it.
 

@@ -2414,3 +2414,56 @@ fn repro_a_change_under_a_record_chain_is_flat() {
         .collect();
     assert!(grown.is_empty(), "grows with the chain: {grown:?}");
 }
+
+/// Peer 1 holding `n` commits pending on records it lacks, each writing on a thing peer 0 minted
+/// apart (spec/commits.md §4 Unjudgeable), and a thing both hold: built once per n.
+fn pending_on_records(n: usize) -> (LocalPeer, (Tid, Vec<osis_base::CreationRecord>)) {
+    LocalPeer::cached(&format!("scale::pending_on_records/{n}"), || {
+        let mut lp = crate::common::net_one(2);
+        let t = new_thing(&mut lp, 0);
+        lp.sync_all().unwrap();
+        let a = crate::common::account_of(&mut lp);
+        let mut recs = Vec::new();
+        for i in 0..n {
+            let mut m = Mutation::new();
+            let u = lp.peers[0].engine.new_thing(&mut m, a);
+            lp.peers[0].commit(m).unwrap().unwrap();
+            lp.hold_at(1, u);
+            let mut m = Mutation::new();
+            m.set(u, &crate::common::REG, &s(&format!("u{i}"))).unwrap();
+            let c = lp.peers[0].commit(m).unwrap().unwrap();
+            let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+            lp.peers[1].engine.ingest(&pk.bytes, pk.blobs).unwrap();
+            recs.push(lp.peers[0].engine.core.created(&u).cloned().unwrap());
+        }
+        assert_eq!(lp.peers[1].engine.pending().len(), n, "each waits for its record: {:?}", lp.peers[1].engine.pending().first());
+        (lp, (t, recs))
+    })
+}
+
+/// The pend table's work at peer 1 holding `n` waiting commits (`pending_on_records`): for an
+/// arrival none of them waits for, and for the record one waits for (verdicts judged,
+/// examinations).
+fn pend_work(n: usize) -> [u64; 4] {
+    let (mut lp, (t, recs)) = pending_on_records(n);
+    let mut m = Mutation::new();
+    m.set(t, &crate::common::REG, &s("other")).unwrap();
+    let c = lp.peers[0].commit(m).unwrap().unwrap();
+    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+    let (_, other) = measured_at(&mut lp, 1, |lp| lp.peers[1].engine.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
+    let (_, record) = measured_at(&mut lp, 1, |lp| lp.peers[1].engine.learn_records(vec![recs[0].clone()]).unwrap());
+    assert_eq!(lp.peers[1].engine.pending().len(), n - 1, "the one its record ends applies: {:?}", lp.peers[1].engine.pending().first());
+    let get = |w: &Work, k: &str| w.spans.get(k).copied().unwrap_or(0);
+    [get(&other, "pend"), get(&other, "examine"), get(&record, "pend"), get(&record, "examine")]
+}
+
+// spec/commits.md §4 (Judged again), notes/verdicts-design.md (Cost model): with n commits
+// waiting, an arrival none awaits judges no verdict of theirs, and a record one awaits judges
+// and examines that one alone: the pend table's work follows what moved, never what waits.
+#[test]
+fn the_pend_table_judges_what_moved() {
+    let (small, big) = (pend_work(20), pend_work(200));
+    for (i, what) in ["an arrival: verdicts judged", "an arrival: examinations", "a record: verdicts judged", "a record: examinations"].into_iter().enumerate() {
+        flat(what, small[i], big[i]);
+    }
+}

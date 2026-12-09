@@ -1671,7 +1671,7 @@ fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer() {
         assert!(e1.release_entry(d).unwrap());
     }
     pass_end(e1);
-    let awaited = |e: &Engine, w: &Tid| e.core.ix.pend_on.contains_key(&osis_engine::apply::Wake::Record(*w));
+    let awaited = |e: &Engine, w: &Tid| e.core.ix.awaits.contains_key(&osis_engine::apply::Await::Record(*w));
     for (w, _, d) in gone {
         assert!(!e1.pends(d) && e1.header(d).is_none(), "an uncarried D goes");
         assert!(!awaited(e1, w) && e1.core.created(w).is_none(), "nothing of its W is kept");

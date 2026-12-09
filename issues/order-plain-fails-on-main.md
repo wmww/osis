@@ -1,5 +1,5 @@
 # order properties failing on main
-> Summary: osis-engine `order::held_set_decides_plain` fails at 1 of 24 seeds on main: a signal's keep bound missing from the wakes (seed 294126764479, both properties); replacing judged unlike the whole state (seed 378998040185); no fixed history of a commit turning unjudgeable; seed 10 runs for minutes.
+> Summary: osis-engine `order::held_set_decides_plain` fails at 1 of 24 seeds on main: replacing judged unlike the whole state (seed 378998040185); no fixed history of a commit turning unjudgeable; seed 10 runs for minutes.
 > Priority: critical
 > Tags: engine, tests
 
@@ -7,9 +7,6 @@
 With parts waiting again once their write epoch does (`atomic::wait_again`) and letting go deleted, `OSIS_ORDER_START=2388029947 OSIS_ORDER_SEEDS=24` fails at ...959 alone, below (...963, and ...948, ...960, ...965, which failed the reopen check on `Indexes::defeated` after forks piece 4, pass since the deletion).
 
 Seed 713595071134 (`order::rotations_first_or_last_read_alike_plain`, Settled): content first and roles first pend different commits; not traced.
-
-## A wake misses an applicable commit
-Seed 294126764479 (`order::held_set_decides_plain` and `order::rotations_first_or_last_read_alike_plain`, Addenda, on the way to Order(0, 2)): "applied by a full scan, missed by the wakes" (order.rs:2227). Cause checked by a probe in `lost_wakes`: a stored copy pending on its write epoch, whose one part (a signal, dropped `DropFor::Other`) passed its keep bound; `takes_late` then refuses the copy (`past_signal_bound` at the raw `tx.now()`), but `wakes_of` adds `Wake::At` for `expires` only, so nothing wakes it. A fix by hand is another wake; the class goes with notes/verdicts-design.md (piece 1: the pend verdict reads time through the memo clock).
 
 ## No fixed history of a commit turning unjudgeable
 No fixed history covers a held commit pending again once every part turns unjudgeable, nor an own commit staying held at its author meanwhile (spec/commits.md §4 Unjudgeable): the two that did rested on removed delete keys. The trigger left (guessed, not probed): releasing a thing forgets its record and role commits (spec/history.md §12 A released thing), so a held commit whose stated path runs through a grant on that thing turns unjudgeable. One is owed: a commit held along a path through a thing outside the node closure, then that thing released.

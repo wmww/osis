@@ -43,6 +43,7 @@ Every container of mutable facts stamps its changes and reads (`memo::Stamps`), 
 
 ### `Effects<K, V>`
 - Work in proportion to change, for an owner that acts on values (sync's verdicts, validity per part): `due` costs the writes since its last call times their readers, never the keys followed. Memos stay pulled; push is `Effects` only.
+- **`Verdicts<K, V>`**: an `Effects` whose keys follow a container's keys, given while the owner's held state disagrees with their verdicts (notes/verdicts-design.md; the pend table, `apply::pend`).
 - **Why a key went due**: while `costs` records, `Effects::due` counts each due key under `"<effects> <- <cause>"` (the container whose stamp moved, e.g. `index: by_aspect`, `store: catalog kind 1`). The first tool when a judgement re-runs too often.
 
 ### Per-key rows
@@ -61,7 +62,7 @@ A follower's fixed point: `memo::writes` is one relaxed atomic bumped per write,
 ### What can be missed, and checks
 - A function reading a mutable `Core` field outside these containers, or a copy of store rows that records no read. A new memo's inputs get a stamped container first.
 - Debug builds compare a memo hit with a fresh run (`memo::Checks`) at the 1st, 4th, 16th... hit after a read container changed, and at hits 16, 256, 4096... whatever changed; `Effects` and `Cutoff` alike. A debug check reading beside a cache hit runs under `memo::unrecorded`.
-- Not built: a view type holding only stamped containers, which would make a missed read structural.
+- A verdict reads through `engine::judge::Judge`, a view holding only stamped reads and the clock, so a missed read does not compile in its text (notes/verdicts-design.md); memos and other `Effects` still take `Core`.
 - Coarse reads: whole-container reads are exact where the container is one value and coarse elsewhere (a stored aspect state row, a whole timeline). Key access is global but a keyless grant's cycle lies in one component, so timelines re-judge only changed components.
 
 ## Signature verdicts

@@ -1206,10 +1206,6 @@ fn once_each(seed: u64, n: usize, m: usize) -> (Vec<Option<Value>>, Vec<Option<V
     for (i, pk) in order.iter().enumerate() {
         let e = &mut lp.peers[1].engine;
         e.ingest(&pk.bytes, pk.blobs.clone()).unwrap();
-        // a full scan joins nothing the wakes left
-        let before = read(e);
-        assert_eq!(e.lost_wakes().unwrap(), Vec::new(), "seed {seed}: a wait ends only by its wake");
-        assert_eq!(read(e), before, "seed {seed}: a part's wait ends only by its wake");
         if i == restart {
             lp.peers[1].restart(seed).unwrap();
         }
@@ -1299,7 +1295,6 @@ fn each_waiting_part_joins_at_its_own_record() {
         let (t, pk) = &made[first];
         e.ingest(&pk.bytes, Vec::new()).unwrap();
         assert_eq!(e.get(t, &ak("t:reg.0")).unwrap(), Some(s("c")), "{first}: its part joins, the other still away");
-        assert_eq!(e.lost_wakes().unwrap(), Vec::new());
     }
 }
 
@@ -1339,7 +1334,6 @@ fn a_record_joins_its_part_beside_a_part_waiting_for_pages() {
     assert_eq!(e.get(&t, &ak("t:reg.0")).unwrap(), Some(s("t")), "the record's part joins");
     assert_eq!(e.get_typed(&u, &BIG).unwrap(), None, "the paged part still waits");
     assert_eq!(read, 0, "the paged part not decoded again");
-    assert_eq!(e.lost_wakes().unwrap(), Vec::new());
     e.put_blobs(cp.blobs.clone()).unwrap();
     assert_eq!(e.get_typed(&u, &BIG).unwrap(), Some(Value::Map(map)));
     assert!(e.pending().is_empty(), "{:?}", e.pending());
@@ -1362,7 +1356,7 @@ fn an_applied_commits_waiting_part_goes_with_its_carrier() {
 
 // spec/commits.md §4 (Unjudgeable; Order independence), spec/overview.md Determinism: every
 // commit given once, in any order, with a restart anywhere: a waiting part is examined when what
-// it awaits arrives (`lost_wakes`), and once all are held nothing pends and the node reads what
+// it awaits arrives (`apply::pend`), and once all are held nothing pends and the node reads what
 // the writer reads (record chains away included). The quick size (a property): seeds 0..24.
 #[test]
 #[ignore = "property"]

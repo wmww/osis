@@ -2294,6 +2294,7 @@ fn a_fill_goes_on_past_failed_writes_and_reloads() {
             match case {
                 "failed write" | "failed write, the last page" => {
                     p.backend.faults().at(n, osis_store::Fault::Fail);
+                    let loads = p.engine.loads();
                     let r = p.engine.put_blobs(vec![(b, held[&b].clone())]);
                     if p.backend.faults().writes() <= n {
                         r.unwrap();
@@ -2301,9 +2302,9 @@ fn a_fill_goes_on_past_failed_writes_and_reloads() {
                     }
                     p.backend.faults().revive();
                     // the reload a failed write owes (an arrival's own failing, or a later
-                    // write's its round leaves to the next step), at once as node-sync's step
-                    // does (`engine_reloaded`)
-                    assert!(r.is_err() || p.engine.reload_owed(), "{case} {n}");
+                    // write's its round leaves to the next step, unless a later transaction of
+                    // the same call ran it), at once as node-sync's step does (`engine_reloaded`)
+                    assert!(r.is_err() || p.engine.reload_owed() || p.engine.loads() > loads, "{case} {n}");
                     p.engine.run(|_| Ok(())).unwrap();
                 }
                 _ => {

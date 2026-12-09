@@ -9,7 +9,7 @@
 
 ## Next, in order
 1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
-2. Verdicts (notes/verdicts-design.md): pieces 3-7 after 1-2 (drop table, retention tables, timeline stamps then addenda and validity, sync remnants, timers). The record-blob face needs its verdict to read what awaits the record (stamp `Waits::on_record`). Store sides build (notes/store-sides-design.md) once the budget removal lands.
+2. Verdicts (notes/verdicts-design.md): pieces 3-7 after 1-2 (drop table, retention tables, timeline stamps then addenda and validity, sync remnants, timers). The record-blob face needs its verdict to read what awaits the record (`Indexes::awaits`, stamped). Store sides build (notes/store-sides-design.md) once the budget removal lands.
 3. History redesign: landed (notes/engine-retention-history.md). Left: the setting's randomized differential (notes/convergence-design.md piece 2); settings dropped early (issues/history-settings-dropped-early.md, tess-call).
 4. Convergence: piece 3 (inputs first). notes/convergence-design.md.
 5. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).

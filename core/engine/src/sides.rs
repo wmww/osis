@@ -482,6 +482,7 @@ impl crate::engine::Engine {
     /// changes no reading.
     pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> T) -> Result<T> {
         let waits = self.core.waits.clone();
+        let pend = self.core.pend.clone();
         let queues = self.core.ix.held.queues();
         let mut out = None;
         let r = self.run(|tx| {
@@ -491,6 +492,7 @@ impl crate::engine::Engine {
             Err::<(), _>(Error::Misuse("trial"))
         });
         self.core.waits = waits;
+        self.core.pend = pend;
         self.core.ix.held.requeue(queues);
         match (out, r) {
             (Some(v), _) => Ok(v),

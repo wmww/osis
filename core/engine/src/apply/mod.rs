@@ -10,6 +10,7 @@ pub(crate) mod unindex;
 pub(crate) mod memory;
 pub(crate) mod walks;
 mod waits;
+pub(crate) mod pend;
 pub mod keys;
 pub(crate) mod receipt;
 pub(crate) mod validity;
@@ -31,8 +32,8 @@ mod tests_failed_writes;
 mod tests_faults;
 
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
-pub use waits::Wake;
-pub(crate) use waits::{awaited, awaits_record, next_at, pending_left, set_pending};
+pub use pend::Await;
+pub(crate) use waits::{awaited, awaits_record, pending_left, set_pending};
 pub(crate) use waits::Waits;
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
@@ -105,8 +106,8 @@ pub(crate) enum Exam {
     Ready(Parts),
     /// The commit itself waits (its header lists, its epoch, drift): never for its parts.
     Pending(Reason),
-    /// The commit, or every held part of it, cannot be judged yet: it pends whole, parked under
-    /// what each part awaits (`pend_unjudgeable`).
+    /// The commit, or every held part of it, cannot be judged yet: it pends whole, its verdict
+    /// naming what each part awaits (`pend`).
     Awaits(Reason),
 }
 
@@ -377,7 +378,7 @@ fn read_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<Option<CommitBlob>> {
     let _s = osis_base::costs::span("reexamine: read pending");
     expire_stored(tx, id)?;
     let Some(p) = tx.txn.get_pending(id)? else {
-        set_pending(tx.core, id, None);
+        set_pending(tx, id, None);
         return Ok(None);
     };
     Ok(decode_pending(&p))
@@ -390,14 +391,12 @@ pub(crate) fn decode_pending(p: &osis_store::Pending) -> Option<CommitBlob> {
     decode(&p.bytes).ok()
 }
 
-/// The things the node closure comes to read whole since the last call wake the parts waiting for them
-/// (`Reason::Outside`, spec/commits.md §4 Outside the node closure): each such commit is
-/// examined again in this transaction, at its end (`Engine::run`; in one taking a unit alone,
-/// `Core::alone`, in the next round instead); each held commit on such a thing missing a part
-/// on it that a blob of it opened is wanted redelivered (`Engine::redeliver_feed`). How many
-/// were examined. The first call reads every thing awaited so and every held commit. O(what
-/// entered and the commits on it).
-pub(crate) fn wake_entered(tx: &mut Tx<'_>) -> Result<usize> {
+/// Each held commit on a thing the node closure came to read whole since the last call, missing a
+/// part on it that a blob of it opened here (taken out as outside the node closure, its pass since
+/// ended: `unreceive_outside`), is wanted redelivered (`Engine::redeliver_feed`): its entries open
+/// again (spec/sync-streams.md §4), as no pull brings a blob held. The first call reads every
+/// held commit. O(what entered and the commits on it).
+fn redeliver_entered(tx: &mut Tx<'_>) {
     let mut opened: Vec<CommitId> = Vec::new();
     let came: BTreeSet<Tid> = match tx.core.entered.as_mut() {
         Some(f) => f.added().into_iter().collect(),
@@ -406,36 +405,34 @@ pub(crate) fn wake_entered(tx: &mut Tx<'_>) -> Result<usize> {
             // what entered before a restart and was not opened again since
             let core = &*tx.core;
             opened.extend(core.ix.commits.keys().filter(|c| core.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| crate::retention::needed::whole(core, &a.tid) && missing_opened(core, c, &a.tid)))).copied());
-            tx.core.ix.pend_on.keys().filter_map(|w| if let Wake::Enters(t) = w { Some(*t) } else { None }).collect()
+            BTreeSet::new()
         }
     };
-    let mut ids: BTreeSet<CommitId> = BTreeSet::new();
     for t in came.iter().filter(|t| crate::retention::needed::whole(tx.core, t)) {
-        ids.extend(tx.core.ix.pend_on.get(&Wake::Enters(*t)).into_iter().flatten().copied());
-        // a held commit missing a part on `t` that a blob of it opened here (taken out as outside
-        // the node closure, its pass since ended: `unreceive_outside`): its entries open again
-        // (spec/sync-streams.md §4), as no pull brings a blob held
         opened.extend(tx.core.on_thing(t).filter(|c| missing_opened(tx.core, c, t)));
     }
     for c in opened {
         tx.core.name_redeliver(c);
     }
-    // a unit taken alone takes only its own work: what it wakes is the next round's
+}
+
+/// The pend table's acts in this transaction (`pend`): each stored copy whose verdict differs
+/// from what its last examination found is examined again, each as one step, so what waits for
+/// a thing entering the node closure joins as it enters (spec/commits.md §4 Outside the node
+/// closure), and what a clock bound, a record or a drop moved joins in the transaction that
+/// moved it. How many were examined. None in a transaction taking one unit alone
+/// (`Core::alone`): they stay given for the next.
+pub(crate) fn take_due(tx: &mut Tx<'_>) -> Result<usize> {
+    redeliver_entered(tx);
     if tx.core.alone {
-        tx.core.waits.entered_due.extend(ids);
         return Ok(0);
     }
-    let mut n = 0;
-    for id in ids {
-        if !tx.core.ix.pending.contains_key(&id) {
-            continue;
-        }
-        tx.core.waits.examined += 1;
-        n += 1;
-        let Some(b) = read_pending(tx, &id)? else { continue };
-        retry_pending(tx, id, b)?;
+    let ids = pend::due(tx);
+    if ids.is_empty() {
+        return Ok(0);
     }
-    Ok(n)
+    round(tx, &ids, &walks::Arrived::default(), &BTreeSet::new())?;
+    Ok(ids.len())
 }
 
 /// Whether held commit `c` counts missing a part on `t` that a blob of it opened here.
@@ -445,7 +442,7 @@ fn missing_opened(core: &crate::engine::Core, c: &CommitId, t: &Tid) -> bool {
     m.view.aspects.iter().enumerate().any(|(ai, a)| a.tid == *t && m.missing(ai) && blobs.iter().any(|x| x.parts.contains(&ai)))
 }
 
-/// Whether a member entered the node closure since `wake_entered` last looked (its feed, read
+/// Whether a member entered the node closure since `redeliver_entered` last looked (its feed, read
 /// without moving it) and is a member still: one a failed step's rollback took out again is not,
 /// so a write that fails and stays due brings no other round. O(what was logged since).
 pub(crate) fn entering(tx: &Tx<'_>) -> bool {
@@ -460,7 +457,7 @@ pub(crate) fn entering(tx: &Tx<'_>) -> bool {
 pub(crate) fn unreceive_outside(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
     // forgotten: a strong reaching it later pulls anew (`Core::brought`)
     tx.core.brought.remove(t);
-    let ids: Vec<CommitId> = tx.core.ix.pend_on.get(&Wake::Enters(*t)).into_iter().flatten().copied().collect();
+    let ids: Vec<CommitId> = tx.core.ix.awaits.get(&Await::Enters(*t)).into_iter().flatten().copied().collect();
     for id in ids {
         let Some(mut b) = read_pending(tx, &id)? else { continue };
         let things: Vec<Tid> = match tx.core.ix.commits.get(&id).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()) {
@@ -503,15 +500,16 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
 /// Re-judges, inside the running transaction, every judgement letting a part in that an input moved by it
 /// reads (spec/commits.md §4 Judged again), until none moves: validity and the joined
 /// parts whose epoch now waits (`atomic::rejudged`, run at least once: an input moving no
-/// validity may move an epoch's wait), then the pending commits a moved input woke (`waits::wake`,
-/// as `reexamine` takes them), each examined again as one step. A side chosen is such an input
+/// validity may move an epoch's wait), then the stored copies whose pend verdict moved
+/// (`pend::due`, as `reexamine` takes them), each examined again as one step. A side chosen is such an input
 /// (`sides::choose_in`), so one transaction leaves the node reading the side it chose.
 pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
     rejudged(tx, true)?;
     let mut guard = osis_base::loop_guard::LoopGuard::new("apply::take_in (woken commits applying)");
     let pending = tx.core.ix.pending.len() as u64;
     loop {
-        let ids = waits::wake(tx.core);
+        waits::arrivals(tx.core);
+        let ids = pend::due(tx);
         let reread = std::mem::take(&mut tx.core.waits.reread_due);
         if !reread.is_empty() {
             keys::read_refused(tx, &reread)?;
@@ -534,7 +532,11 @@ fn round(tx: &mut Tx<'_>, woken: &BTreeSet<CommitId>, arrived: &walks::Arrived, 
     let mut blobs: Vec<(CommitId, CommitBlob)> = Vec::new();
     for id in ids {
         tx.core.waits.examined += 1;
-        let Some(b) = read_pending(tx, &id)? else { continue };
+        // no copy to read: what it stands on is recorded as such
+        let Some(b) = read_pending(tx, &id)? else {
+            pend::found(tx, &id);
+            continue;
+        };
         blobs.push((id, b));
     }
     blobs.sort_by_key(|(_, b)| (!b.header.kind.is_role(), b.header.ts));
@@ -580,6 +582,12 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
 /// turn against it. A pending commit, or one relayed, is one received.
 pub(crate) fn parked(origin: Origin, ts: osis_base::Ts, now: Time) -> bool {
     origin == Origin::Remote && ts.wall_ms().0 > now.0.saturating_add(MAX_DRIFT_MS)
+}
+
+/// Whether a received commit at `ts` is parked for drift (`parked`), the time read through the
+/// memo clock up to when it joins: read alike by `examine` and the pend verdict (`pend::judge`).
+pub(crate) fn drifts(core: &crate::engine::Core, ts: osis_base::Ts) -> bool {
+    !core.time.reached(parked_until(ts))
 }
 
 /// The wall time a commit parked at `ts` joins at (`parked`).
@@ -687,14 +695,10 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
             Some(osis_commit::ThingPath::Known(p)) if !hostile => Some(p),
             _ => None,
         };
-        if let Some(wait) = thing_wait(tx.core, &h, id, a, path.as_ref().map(|p| (p.to(&a.tid), p.direct)), &record, &chain_rec) {
-            unjudged.insert(ai, wait);
-        } else if origin == Origin::Remote && record(&a.tid).is_some() && !crate::retention::needed::applies_on(tx.core, &a.tid, &a.ak) {
-            // nothing but certificates applies on a thing outside the node closure: content waits
-            // until it enters (a node's own commits write only what it holds, `check_written`)
-            unjudged.insert(ai, Reason::Outside(a.tid));
-        } else if let Some(k) = epoch_waits(tx.core, &h, a) {
-            named.insert(ai, k);
+        match part_wait(tx.core, &h, id, a, path.as_ref().map(|p| (p.to(&a.tid), p.direct)), &record, &chain_rec, origin == Origin::Remote) {
+            Some(Reason::Epoch(t, e)) => drop(named.insert(ai, (t, e))),
+            Some(wait) => drop(unjudged.insert(ai, wait)),
+            None => {}
         }
     }
     // the slots a held purge request emptied while they waited (`retention::strip_purged`; perhaps just
@@ -750,10 +754,9 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     *known = Some(signed);
     h.validate()?;
     if let Some(r) = unjudgeable {
-        return Ok(pend_unjudgeable(tx, id, &unjudged, r));
+        return Ok(Exam::Awaits(r));
     }
-    if parked(origin, h.ts, tx.now()) {
-        note_unjudged(tx, id, &unjudged);
+    if origin == Origin::Remote && drifts(tx.core, h.ts) {
         return Ok(Exam::Pending(Reason::Drift));
     }
     let mut interner = Interner::new();
@@ -837,9 +840,9 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         // only bad parts beside parts of it awaiting a record (`note_unjudged`): unjudgeable,
         // as it would be judged with them
         if out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty()
-            && let Some(t) = tx.core.waits.records_of(id).iter().find(|t| tx.core.created(t).is_none())
+            && let Some(t) = tx.core.ix.pend_found.get(id).map(|f| f.stands.records()).unwrap_or_default().into_iter().find(|t| tx.core.created(t).is_none())
         {
-            return Ok(Exam::Awaits(Reason::UnknownCreated(*t)));
+            return Ok(Exam::Awaits(Reason::UnknownCreated(t)));
         }
         // only bad parts: refused, nothing stored
         if rules && out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty() {
@@ -851,7 +854,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     }
     // nothing else held and a part cannot be judged: unjudgeable
     if out.ais().is_empty() && aside.keys.is_empty() && let Some(r) = unjudged.values().next().cloned() {
-        return Ok(pend_unjudgeable(tx, id, &unjudged, r));
+        return Ok(Exam::Awaits(r));
     }
     // nothing waits for a part, the header included (spec/commits.md §4): with every held part
     // waiting the commit applies as its header, the parts waiting under its ID. A part it cannot
@@ -876,29 +879,12 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     Ok(Exam::Ready(out))
 }
 
-/// The parts of commit `id`, pending for another reason, it cannot judge (`unjudged`) stay in the
-/// stored copy with the rest of it (spec/commits.md §4 Unjudgeable, Pending storage), the records
-/// they await noted (`waits`).
-fn note_unjudged(tx: &mut Tx<'_>, id: &CommitId, unjudged: &BTreeMap<usize, Reason>) {
-    if !unjudged.is_empty() {
-        tx.core.waits.parts_await(*id, unjudged.values());
-    }
-}
-
 /// A part's leftover as the part joins: a snapshot's with its frontiers, `Absorbed` and facts.
 pub(crate) fn leftover_part(l: crate::retention::leftover::Leftover) -> Decoded {
     match l.gives {
         None => Decoded::Delta(osis_crdt::Delta { nonce: [0; osis_crdt::NONCE_LEN], fragment: l.fragment }),
         Some((frontiers, absorbed, facts)) => Decoded::Snapshot(osis_crdt::Snapshot { nonce: [0; osis_crdt::NONCE_LEN], fragment: l.fragment, frontiers, absorbed: absorbed.into_iter().collect(), facts }),
     }
-}
-
-/// Commit `id` unjudgeable, its held parts for `unjudged` (its reason names `first`): examined
-/// again when any one of the records comes, as a part on another thing may apply
-/// (spec/commits.md §4).
-fn pend_unjudgeable(tx: &mut Tx<'_>, id: &CommitId, unjudged: &BTreeMap<usize, Reason>, first: Reason) -> Exam {
-    tx.core.waits.parts_await(*id, unjudged.values());
-    Exam::Awaits(first)
 }
 
 /// What judging a part alone found, short of bad (`judge_part`'s `Err`, `Parked` among those).
@@ -1005,9 +991,35 @@ pub(crate) fn epoch_waits(core: &crate::engine::Core, h: &Header, a: &osis_commi
     named_waits(core, &k.0, &k.1).then_some(k)
 }
 
-/// Whether read epoch `e` of `t` waits here (`epoch_waits`; `waits::wake` follows it).
+/// Whether read epoch `e` of `t` waits here (`epoch_waits`).
 pub(crate) fn named_waits(core: &crate::engine::Core, t: &Tid, e: &osis_crypto::Epoch) -> bool {
     core.epochs(t).and_then(|x| x.read.get(e).map(|i| i.waiting)).unwrap_or(false)
+}
+
+/// What part `a` of commit `h` (ID `id`) waits for, judged from held data alone: what it cannot be
+/// judged without (`thing_wait`), its thing entering the node closure (`remote`: a received
+/// commit; nothing but certificates applies on a thing outside it, and a node's own commits write
+/// only what it holds, `check_written`), or its write epoch (`epoch_waits`, as `Reason::Epoch`).
+/// Read alike by `examine` and the pend verdict (`pend::judge`), so a part waits exactly while
+/// its verdict says so.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn part_wait(
+    core: &crate::engine::Core,
+    h: &Header,
+    id: &CommitId,
+    a: &osis_commit::AspectEntry,
+    path: Option<(&[Tid], osis_base::format::PathMarks)>,
+    record: &dyn Fn(&Tid) -> Option<CreationRecord>,
+    chain_rec: &dyn Fn(&Tid, &crate::engine::Core) -> Option<CreationRecord>,
+    remote: bool,
+) -> Option<Reason> {
+    if let Some(wait) = thing_wait(core, h, id, a, path, record, chain_rec) {
+        return Some(wait);
+    }
+    if remote && record(&a.tid).is_some() && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
+        return Some(Reason::Outside(a.tid));
+    }
+    epoch_waits(core, h, a).map(|(t, e)| Reason::Epoch(t, e))
 }
 
 /// The author's record of commit `h`, else what it waits for whole: that record, or the record
@@ -1077,7 +1089,7 @@ fn thing_wait(
 /// The decoded `roles.0` parts among `whole` whose every grant write is unjudgeable
 /// (spec/commits.md §4, `validity::writes_unreached`). `skip`: parts held before, read by what the
 /// index holds of them (`Indexes::unresolved`).
-fn grant_unreached(core: &crate::engine::Core, h: &Header, id: &CommitId, whole: &[(usize, Decoded)], chain_rec: &dyn Fn(&Tid, &crate::engine::Core) -> Option<CreationRecord>) -> Vec<usize> {
+pub(crate) fn grant_unreached(core: &crate::engine::Core, h: &Header, id: &CommitId, whole: &[(usize, Decoded)], chain_rec: &dyn Fn(&Tid, &crate::engine::Core) -> Option<CreationRecord>) -> Vec<usize> {
     if !matches!(h.path, osis_commit::Paths::One(_)) {
         return Vec::new();
     }
@@ -1171,16 +1183,15 @@ fn set_aside(tx: &mut Tx<'_>, id: &CommitId, bytes: Option<&[u8]>, e: &Error) ->
         store_pending(tx, id, PendingKind::Pending, None, &b.encode(), Reason::Fault, Some(&b.header))?;
     }
     // what its parts awaited wakes it no more: an open does
-    tx.core.waits.unawaits(id);
-    set_pending(tx.core, id, Some((Reason::Fault, None)));
+    set_pending(tx, id, Some((Reason::Fault, None)));
     tell_fault(tx.core, Some(*id), things, e);
     Ok(Ingested::Pending(*id, Reason::Fault))
 }
 
 /// What a copy of commit `id` held or pending here returns when it brings nothing: each part it
 /// carries is held as its body (an applied commit's) or is the stored pending copy's part byte
-/// for byte, under the stored copy's signatures, that copy not past its expiry (`expire_stored`)
-/// and no clock wake of it due (`Wake::At`: its `ts` came within reach before a tick ran).
+/// for byte, under the stored copy's signatures, its pend verdict where its last examination left
+/// it (`pend::agrees`: no expiry, `ts` within reach or other input moved since).
 /// Ingesting it would end where it began (the stored copy, its receipt, its wait); a carrier it
 /// came by is still noted (`carriers::taken`, after). `None`: it may bring something, so
 /// `ingest_blob` judges it. Bytes decide, not a part's hash in the header: a pending commit may
@@ -1208,9 +1219,8 @@ fn rearrival(tx: &mut Tx<'_>, id: &CommitId, blob: &CommitBlob) -> Result<Option
         let applied = tx.core.ix.commits.contains_key(id) && held.len() == blob.parts.len();
         return Ok(applied.then_some(Ingested::Duplicate(*id)));
     };
-    // a clock wake due and not yet run (its `ts` within reach, before a tick): examined now
-    let now = tx.now().0;
-    if tx.core.ix.pend_keys.get(id).is_some_and(|ws| ws.iter().any(|w| matches!(w, Wake::At(t) if *t <= now))) {
+    // its verdict moved off what its last examination found (`pend`): examined now
+    if !pend::agrees(tx, id) {
         return Ok(None);
     }
     let Some(stored) = tx.txn.get_pending(id)? else { return Ok(None) };
@@ -1218,7 +1228,7 @@ fn rearrival(tx: &mut Tx<'_>, id: &CommitId, blob: &CommitBlob) -> Result<Option
         return Ok(None);
     }
     let Ok(old) = CommitBlob::decode_stored(&stored.bytes) else { return Ok(None) };
-    if old.sigs != blob.sigs || old.header.expires.is_some_and(|t| t <= now) {
+    if old.sigs != blob.sigs {
         return Ok(None);
     }
     let same = blob.parts.iter().all(|p| held.contains(&p.ai) || old.part(p.ai).is_some_and(|x| x.delta == p.delta));
@@ -1257,11 +1267,11 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
     }
     let received = first_received(tx, &id)?;
     let _s = osis_base::costs::span("examine");
+    pend::examining(tx, &id, &blob);
     let exam = examine(tx, &mut blob, &id, &BTreeSet::new(), origin, &mut known)?;
     let out = match exam {
         Exam::Ready(mut parts) => {
             let w = parts.waiting.take();
-            tx.core.waits.unawaits(&id);
             unpend(tx, &id)?;
             apply_verified(tx, &blob, parts, origin, received)?;
             // what a part still waiting read of its boxes may be what opens what it waits for
@@ -1290,14 +1300,6 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
     Ok(out)
 }
 
-/// What the waiting parts `w` of applied commit `id` await on their things, noted
-/// (`Waits::parts_await`): its pending copy parks under each (`waits::wakes_of`), whatever its
-/// first reason.
-fn note_awaited(tx: &mut Tx<'_>, id: &CommitId, w: &Waiting) {
-    tx.core.waits.unawaits(id);
-    tx.core.waits.parts_await(*id, std::iter::once(&w.reason).chain(&w.others));
-}
-
 /// Whether `id` gave reading-only secrets that may go now: no `secrets.0` part of it is missing
 /// (a part waiting: its boxes may open what it awaits).
 fn settled_boxes(tx: &Tx<'_>, id: &CommitId) -> bool {
@@ -1307,7 +1309,7 @@ fn settled_boxes(tx: &Tx<'_>, id: &CommitId) -> bool {
 /// Keeps commit `id` pending (`bytes` as stored) for `reason`, with its signature's verdict if
 /// one was reached (`signature`): no re-examination checks those bytes again. Its boxes are read
 /// for reading (`keys::read_pending_boxes`), as the open's sweep reads every pending row's.
-/// `h`: its header, where it decoded (`waits::wakes_of`).
+/// `h`: its header, where it decoded (`waits::set_pending`).
 fn pend(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Option<osis_commit::Signed>, bytes: &[u8], reason: Reason, h: Option<&Header>) -> Result<()> {
     if let Some(copy) = store_pending(tx, id, kind, signed, bytes, reason, h)? {
         keys::read_pending_boxes(tx, &copy, id)?;
@@ -1327,7 +1329,7 @@ fn store_pending(tx: &mut Tx<'_>, id: &CommitId, kind: PendingKind, signed: Opti
     crate::sync::bodies::unseal_pending(tx, id, copy.as_ref())?;
     tx.txn.put_pending(id, kind, signed.map(osis_commit::Signed::to_bytes), received.0, bytes)?;
     // unchanged at a look that keeps it waiting: what read it holds (`Core::waiting_carried`)
-    set_pending(tx.core, id, Some((reason, h)));
+    set_pending(tx, id, Some((reason, h)));
     Ok(copy)
 }
 
@@ -1364,10 +1366,9 @@ fn tell_parked(tx: &mut Tx<'_>, id: &CommitId, things: Vec<Tid>, peer: Option<Ti
     tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::Parked, tids: things, commit: Some(*id), peer, detail: "from a newer format".into() }, tx.core.hlc.mono());
 }
 
-/// Keeps the parts of applied commit `id` that wait alone pending under its ID, parked under
-/// what each awaits (`note_awaited`). `applied`: its blob.
+/// Keeps the parts of applied commit `id` that wait alone pending under its ID, its verdict
+/// naming what each awaits (`pend`). `applied`: its blob.
 fn pend_aside(tx: &mut Tx<'_>, id: &CommitId, applied: &CommitBlob, w: Waiting) -> Result<()> {
-    note_awaited(tx, id, &w);
     let mut rest = applied.clone();
     rest.parts = w.parts;
     rest.keys.extend(w.keys);
@@ -1393,7 +1394,7 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
         tx.core.name_redeliver(*id);
     }
     if was {
-        set_pending(tx.core, id, None);
+        set_pending(tx, id, None);
         tx.core.touch();
         crate::sync::bodies::unseal_pending(tx, id, None)?;
         tx.txn.remove_pending(id, Shred::Yes)?;
@@ -1539,10 +1540,10 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
     }
     let mut merged = merge_parts(held, blob.clone());
     let _s = osis_base::costs::span("examine");
+    pend::examining(tx, id, &merged);
     let out = match examine(tx, &mut merged, id, &skip, Origin::Remote, &mut known)? {
         // nothing joins: the late parts keep waiting under the applied commit
         Exam::Ready(Parts { waiting: Some(w), whole, streamed, .. }) if whole.is_empty() && streamed.is_empty() => {
-            note_awaited(tx, id, &w);
             blob.parts = w.parts;
             let n = blob.parts.len();
             crate::retention::pending_drops(tx, id, &mut blob, &merged.header)?;
@@ -1562,7 +1563,6 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
         }
         Exam::Ready(mut parts) => {
             let w = parts.waiting.take();
-            tx.core.waits.unawaits(id);
             unpend(tx, id)?;
             let ais = parts.ais();
             crate::retention::reopen_late(tx, id, &ais)?;
@@ -1598,7 +1598,7 @@ fn held_and_skip(tx: &mut Tx<'_>, id: &CommitId) -> Result<(CommitBlob, BTreeSet
     let meta = tx.core.ix.commits.get(id).cloned().ok_or(Error::Corrupt("commit index"))?;
     let mut skip: BTreeSet<usize> = held.parts.iter().map(|p| p.ai).collect();
     for ai in (0..meta.parts()).filter(|ai| meta.body_gone(*ai)) {
-        if !crate::retention::takes_late(tx, id, ai) {
+        if !crate::retention::takes_late(tx.core, id, ai) {
             skip.insert(ai);
         }
     }
@@ -1658,7 +1658,7 @@ impl Engine {
     /// a part or signature of a pending copy proved junk, when a true copy the first one kept out
     /// may be held (`with_pending`); a commit forgotten to pend again (`atomic::pend_again`) or
     /// unpended with a blob opened unchecked (`unpend`); a held commit missing a part a blob of it
-    /// opened on a thing come to be held whole (`wake_entered`). A follower starting reads
+    /// opened on a thing come to be held whole (`redeliver_entered`). A follower starting reads
     /// `redeliver_wanted` once, then the feed; each commit stays wanted until `redelivered`.
     pub fn redeliver_feed(&self) -> osis_base::memo::Feed<CommitId> {
         self.core.redeliver.feed()
@@ -1842,7 +1842,7 @@ impl Engine {
         if refused {
             return Ok(None);
         }
-        if matches!(&r, Ok(Ingested::Applied(_))) || !self.core.waits.entered_due.is_empty() {
+        if matches!(&r, Ok(Ingested::Applied(_))) {
             self.reexamine()?;
         }
         r.map(Some)
@@ -1857,17 +1857,6 @@ impl Engine {
             self.reexamine()?;
         }
         Ok(n)
-    }
-
-    /// Tests: examines every pending commit, as a full scan would (`waits::Waits::every_due`),
-    /// from the state the engine's calls left (no `reexamine` first: one would apply what a wake
-    /// left due and hide it): the commits that applied then, each a wake the index missed.
-    #[doc(hidden)]
-    pub fn lost_wakes(&mut self) -> Result<Vec<CommitId>> {
-        let before: Vec<CommitId> = self.core.ix.pending.keys().copied().collect();
-        self.core.waits.every_due = true;
-        self.reexamine()?;
-        Ok(before.into_iter().filter(|c| !self.core.ix.pending.contains_key(c) && self.core.ix.commits.contains_key(c)).collect())
     }
 
     /// Learns the loose records something here came to await, with the loose records on their
@@ -2020,7 +2009,7 @@ impl Engine {
             Ok(Ingested::Applied(_)) => self.reexamine()?,
             // it awaits a record kept loose: learned now (`promote_loose`); blobs it brought end
             // other commits' waits (`walks::Walks`)
-            _ if self.core.waits.loose.has_due() || self.core.walks.due() || !self.core.waits.entered_due.is_empty() => self.reexamine()?,
+            _ if self.core.waits.loose.has_due() || self.core.walks.due() => self.reexamine()?,
             _ => {}
         }
         r
@@ -2050,20 +2039,28 @@ impl Engine {
         self.core.waits.examined
     }
 
-    /// Re-examines the pending commits parked under what arrived since (`Wake`: a record, the
-    /// role inputs moving, the clock, an open; a blob a slot of theirs lacked last, once it
-    /// lacks nothing: `walks::round`) until none applies; nothing else is read.
-    /// Loose records something now awaits are learned first (`promote_loose`). Role commits are
-    /// tried first.
+    /// Takes what moved outside the transactions that moved it: loose records something now
+    /// awaits are learned (`promote_loose`), refused boxes read again where the reading-only caps
+    /// have room, and the stored copies whose pend verdict moved since the last transaction's
+    /// end (`pend::due`: an end's drops, the clock, a follow) or a blob a slot of theirs lacked
+    /// last reached, once it lacks nothing (`walks::round`), examined again, role commits first,
+    /// until none applies. What moved inside a transaction is examined at its end (`take_due`).
     pub fn reexamine(&mut self) -> Result<()> {
         let _s = osis_base::costs::span("reexamine");
         // the refused read again by the last pass that did nothing else
         let mut idle = BTreeSet::new();
         loop {
             self.promote_loose()?;
-            // the commits parked under what arrived, and those whose boxes the reading-only
-            // budget has room for now: examined again (`waits::wake`)
-            let ids = waits::wake(&mut self.core);
+            waits::arrivals(&mut self.core);
+            // judged at the writer's time now (a writer step)
+            self.step_to_now()?;
+            // the stored copies whose pend verdict moved off what their last examination found
+            // since the last transaction's end (`pend::due`), judged in a transaction of their
+            // own taking no other work, each then a unit of the round
+            let ids = match self.core.pend.as_ref().is_some_and(|t| t.may_be_due()) {
+                true => self.alone(|e| e.run(|tx| Ok(pend::due(tx))))?,
+                false => BTreeSet::new(),
+            };
             // the refused boxes the reading-only caps have room for, read again
             let reread = std::mem::take(&mut self.core.waits.reread_due);
             if !reread.is_empty() {
@@ -2112,7 +2109,7 @@ impl Engine {
             .any(|p| p);
             // a commit examined again may now await a record kept loose (`set_pending` named it
             // due): learned at the next round's `promote_loose`, though nothing applied
-            if !progressed && !self.core.waits.loose.has_due() && self.core.waits.entered_due.is_empty() {
+            if !progressed && !self.core.waits.loose.has_due() {
                 return Ok(());
             }
         }
@@ -2486,10 +2483,9 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     let mut pend = Vec::new();
     tx.each_pending(|id, p| pend.push((id, p.kind)))?;
     for (id, k) in pend {
-        set_pending(tx.core, &id, Some((if k == PendingKind::Parked { Reason::Parked } else { Reason::Unexamined }, None)));
+        set_pending(tx, &id, Some((if k == PendingKind::Parked { Reason::Parked } else { Reason::Unexamined }, None)));
     }
     // each examined once by the open's `reexamine`
-    tx.core.waits.open_due = true;
     crate::retention::destroy::load(tx, fast)?;
     // derived indexes from states (secrets: persisted, read again on a rebuild once its
     // re-judge settled the node's roles they are judged by, below)
@@ -2562,7 +2558,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
 /// is no arrival: what the index replayed wakes nothing.
 pub(crate) fn load_waits(core: &mut crate::engine::Core) {
     core.ix.held.take_records();
-    core.ix.held.take_moved();
     waits::load_reading(core);
 }
 

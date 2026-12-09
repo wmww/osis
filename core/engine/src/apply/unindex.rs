@@ -143,7 +143,8 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         }
     }
     let void = core.ix.void.remove(id);
-    super::set_pending(core, id, None);
+    super::set_pending(tx, id, None);
+    let core = &mut *tx.core;
     core.ix.unresolved.remove(id);
     super::validity::forget_reads(core, id);
     // perm reads nothing of a commit not held: its grant writes
