@@ -22,12 +22,11 @@ fn keep(after: u64) -> History {
 /// Alice (0) is mint admin of D, Bob (1) writes, Carol (2) is an admin: built once
 /// (`LocalPeer::cached`).
 fn setup() -> (LocalPeer, Tid) {
-    LocalPeer::cached("setting::setup", || setup_seeded(0))
+    LocalPeer::cached("setting::setup", build_setup)
 }
 
-/// `setup` over `net(3, seed)`.
-fn setup_seeded(seed: u64) -> (LocalPeer, Tid) {
-    let mut lp = net(3, seed);
+fn build_setup() -> (LocalPeer, Tid) {
+    let mut lp = net(3, 0);
     let mut m = Mutation::new();
     let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
     let d = lp.peers[0].engine.new_thing(&mut m, ids[0]);
@@ -45,7 +44,7 @@ fn setup_seeded(seed: u64) -> (LocalPeer, Tid) {
     (lp, d)
 }
 
-/// The fresh node's account as `setup_seeded` grants it (seed `FRESH` at `T0`).
+/// The fresh node's account as `setup` grants it (seed `FRESH` at `T0`).
 fn fresh_account() -> Peer {
     Peer::new(FRESH, crate::common::T0).unwrap()
 }
@@ -912,10 +911,10 @@ fn vouched_copy_dates_at_its_write() {
     assert!(!listed(&mut lp.peers[0], &w, d), "a covered drop moved W back into history");
 }
 
-/// The aspect no setting keeps in `covered_drops_move_nothing_*`, beside `A` (kept ten minutes).
+/// The aspect no setting keeps in `covered_drops_move_nothing_large`, beside `A` (kept ten minutes).
 const B: &str = "t:other.0";
 
-/// What a covered drop must leave alone of held part `c` on `a` (`covered_drops_move_nothing_*`):
+/// What a covered drop must leave alone of held part `c` on `a` (`covered_drops_move_nothing_large`):
 /// whether it is listed and its body in history, and for a body in history its keep bounds and
 /// the part's replaced-at.
 type Standing = (bool, bool, Option<(Vec<u64>, Option<osis_base::Ts>)>);
@@ -932,7 +931,7 @@ fn standing(p: &mut Peer, c: &CommitId, d: Tid, a: &str) -> Option<Standing> {
     Some((p.engine.listed_at(c, &[(d, ak(a))]).unwrap(), kept, bound))
 }
 
-/// One history of `covered_drops_move_nothing_*`: writes by Alice, Bob and Carol on a register
+/// One history of `covered_drops_move_nothing_large`: writes by Alice, Bob and Carol on a register
 /// `A` kept ten minutes, on `B` no setting keeps, or on both in one commit,
 /// syncs, Alice's snapshots of either, and maybe Bob removed with none of his writes counting
 /// (so snapshots vouch for them), at random gaps; then at a node holding all of it every part
@@ -946,7 +945,8 @@ fn covered_drops_history(seed: u64) -> usize {
         r ^= r << 17;
         r % n
     };
-    let (mut lp, d) = setup_seeded(9000 + seed);
+    // one shared world, copied: the seed varies the history, not the nodes
+    let (mut lp, d) = setup();
     lp.peers[0].engine.keep_bodies(true);
     // no writer answers the removal: what Bob's writes count for is what snapshots vouch for
     for i in 0..3 {
@@ -1026,14 +1026,6 @@ fn covered_drops_history(seed: u64) -> usize {
 // unkept aspect, some commits writing both, every covered part past its
 // keep bound dropped in random order; no drop moves the listing, in-history status, keep bounds
 // or replaced-at of a held body in history.
-#[test]
-#[ignore = "property"]
-fn covered_drops_move_nothing_plain() {
-    let seeds: Vec<u64> = (0..10).collect();
-    let dropped = osis_base::testenv::run_seeds("setting::covered_drops_move_nothing_plain", &seeds, false, covered_drops_replay, covered_drops_history);
-    osis_base::testenv::reach_floor("seeds dropping a covered body", dropped.into_iter().map(|n| usize::from(n > 0)), 1, 2);
-}
-
 /// Seeds: OSIS_COVERED_START, OSIS_COVERED_SEEDS (default 0..1000, a tenth at small size).
 #[test]
 #[ignore = "property"]

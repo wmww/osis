@@ -1,5 +1,5 @@
 # order properties failing on main
-> Summary: osis-engine `order::held_set_decides_plain` fails at 1 of 24 seeds on main: a signal's keep bound missing from the wakes (seed 294126764479, both properties); replacing judged unlike the whole state (seed 378998040185); turning unjudgeable may have no trigger left; seed 10 runs for minutes.
+> Summary: osis-engine `order::held_set_decides_plain` fails at 1 of 24 seeds on main: a signal's keep bound missing from the wakes (seed 294126764479, both properties); replacing judged unlike the whole state (seed 378998040185); no fixed history of a commit turning unjudgeable; seed 10 runs for minutes.
 > Priority: critical
 > Tags: engine, tests
 
@@ -11,8 +11,8 @@ Seed 713595071134 (`order::rotations_first_or_last_read_alike_plain`, Settled): 
 ## A wake misses an applicable commit
 Seed 294126764479 (`order::held_set_decides_plain` and `order::rotations_first_or_last_read_alike_plain`, Addenda, on the way to Order(0, 2)): "applied by a full scan, missed by the wakes" (order.rs:2227). Cause checked by a probe in `lost_wakes`: a stored copy pending on its write epoch, whose one part (a signal, dropped `DropFor::Other`) passed its keep bound; `takes_late` then refuses the copy (`past_signal_bound` at the raw `tx.now()`), but `wakes_of` adds `Wake::At` for `expires` only, so nothing wakes it. A fix by hand is another wake; the class goes with notes/verdicts-design.md (piece 1: the pend verdict reads time through the memo clock).
 
-## Turning unjudgeable may have no trigger left
-No fixed history covers a held commit pending again once every part turns unjudgeable, nor an own commit staying held at its author meanwhile (spec/commits.md §4 Unjudgeable): the two that did rested on removed delete keys. With forgetting gone too (the peer budget removal), nothing found makes a held grant write turn unjudgeable (role commits carry no expiry; records and secrets are never lost), so §4's "not itself unjudgeable" recursion has no base case (guessed by reading, not probed). If so, `apply::atomic::pend_again`, §4's "A node's own commit never pends once applied" and the Unjudgeable half of Judged again go; else a minimal test of the base case found is owed.
+## No fixed history of a commit turning unjudgeable
+No fixed history covers a held commit pending again once every part turns unjudgeable, nor an own commit staying held at its author meanwhile (spec/commits.md §4 Unjudgeable): the two that did rested on removed delete keys. The trigger left (guessed, not probed): releasing a thing forgets its record and role commits (spec/history.md §12 A released thing), so a held commit whose stated path runs through a grant on that thing turns unjudgeable. One is owed: a commit held along a path through a thing outside the node closure, then that thing released.
 
 ## Replacing judged unlike the whole state
 Seed 378998040185 (`order::held_set_decides_plain`, Keeps, on the way to Order(0, 7)): "replaced by the held writes vs the whole judging state" (`retention::replace`). Fails at 50d52601b5 too. Not traced.

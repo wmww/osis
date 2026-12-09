@@ -609,25 +609,18 @@ fn sides_settle_with_a_grant_on_one() {
     assert_eq!(counts[2], counts[3], "y2's read rotations settle: {counts:?}");
 }
 
-// spec/validity.md §5.4 Exclusion: the differential above, 16 stories.
-#[test]
-#[ignore = "property"]
-fn fork_stories_keep_sides_apart_plain() {
-    let seeds: Vec<u64> = (0..16).collect();
-    let tallies = osis_base::testenv::run_seeds("rotation::tests_forks::fork_stories_keep_sides_apart_plain", &seeds, false, replay, story);
-    osis_base::testenv::reach_floor("stories with a write checked on a side", tallies.iter().map(|t| usize::from(t.sided_writes > 0)), 1, 2);
-    osis_base::testenv::reach_floor("stories with a grant of t on y2", tallies.iter().map(|t| usize::from(t.y2_grants > 0)), 1, 4);
-    osis_base::testenv::reach_floor("stories with junk", tallies.iter().map(|t| usize::from(t.junk > 0)), 1, 4);
-    osis_base::testenv::reach_floor("stories with a box forced into another side's epoch", tallies.iter().map(|t| usize::from(t.forced > 0)), 1, 8);
-    osis_base::testenv::reach_floor("stories switching to the other side", tallies.iter().map(|t| usize::from(t.switched > 0)), 1, 2);
-}
-
+// spec/validity.md §5.4 Exclusion: the differential above.
 /// Seeds: OSIS_FORKS_START, OSIS_FORKS_SEEDS (default 0..400, a tenth at small size).
 #[test]
 #[ignore = "property"]
 fn fork_stories_keep_sides_apart_large() {
     let range = osis_base::testenv::Seeds::from_env("OSIS_FORKS_START", "OSIS_FORKS_SEEDS", osis_base::testenv::large(0..400));
-    range.run("rotation::tests_forks::fork_stories_keep_sides_apart_large", replay, story);
+    let tallies = range.run("rotation::tests_forks::fork_stories_keep_sides_apart_large", replay, story);
+    osis_base::testenv::reach_floor("stories with a write checked on a side", tallies.iter().map(|t| usize::from(t.sided_writes > 0)), 1, 2);
+    osis_base::testenv::reach_floor("stories with a grant of t on y2", tallies.iter().map(|t| usize::from(t.y2_grants > 0)), 1, 4);
+    osis_base::testenv::reach_floor("stories with junk", tallies.iter().map(|t| usize::from(t.junk > 0)), 1, 4);
+    osis_base::testenv::reach_floor("stories with a box forced into another side's epoch", tallies.iter().map(|t| usize::from(t.forced > 0)), 1, 8);
+    osis_base::testenv::reach_floor("stories switching to the other side", tallies.iter().map(|t| usize::from(t.switched > 0)), 1, 2);
 }
 
 fn replay(s: u64) -> String {
