@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-budget-review`: review of the peer budget removal (1fe5a3e5d8); trace issues/far-keyset-unheld-after-stub-send.md (cleanup).
+- `davit-budget-review`: review of the peer budget removal (1fe5a3e5d8); trace carried_lowerings_on_a_far_thing_stay's seed 0 (cleanup).
 - `davit-history-review`: review of the history redesign (139750e78c): `Dropped::dated` vs brute-force fetch-back, purge on replace by written time, settings dropped early (waiting for the setting), the convergence differential, the scale limit (forward). Store sides design: notes/store-sides-design.md, build next.
 - `davit-models-review`: review of whole lists (447c7fa463); NetStream digest/Lost flags; the unfiled held-model `histories_reach_destructions_unknown_things_and_settings_plain` failure (cleanup).
 - `davit-verdicts-1`: notes/verdicts-design.md pieces 1-2 (memo pieces, the pend table; deletes the pending wake index) (forward).
