@@ -6,7 +6,7 @@
 |---|---|
 | command forms: default tests, one crate, a property, sim-sweep, old vs new | notes/build.md, Profile and command forms |
 | what a job runs before landing | When tests run, below |
-| the gate: steps, selection, KNOWN and NEW, policy and spec-map checks | notes/gate.md |
+| the gate: steps, selection, failures, policy and spec-map checks | notes/gate.md |
 | replaying a seed, harness env vars, seed runners, copied worlds, debug checks | notes/test-harnesses.md |
 | counting instructions, profiling, the default-test cost | notes/test-harnesses.md, Measuring |
 | footguns | notes/build.md, Footguns; notes/test-harnesses.md, Harness footguns |

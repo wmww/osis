@@ -1,8 +1,7 @@
 #!/bin/sh
 # Tests tools/land against a temp repo with a bare origin and a stub tools/policy.py (runs
-# $POLICY_HOOK, exits $POLICY_RC; each run appends a line to $d/policy-runs) and a stub
-# tools/known_replay.py (exits $REPLAY_RC): it pushes only from a clean tree whose policy and new known
-# lines' replay pass; behind origin/main it rebases and goes on, unless the rebase conflicts (nothing
+# $POLICY_HOOK, exits $POLICY_RC; each run appends a line to $d/policy-runs): it pushes only from a
+# clean tree whose policy passes; behind origin/main it rebases and goes on, unless the rebase conflicts (nothing
 # moved) or brought code under the branch's code (stops, naming the files both sides changed); main
 # moving while policy runs rebases and reruns policy; a push changing a manifest is refused while
 # tools/locks (a stub exiting $LOCKS_RC) fails; `--delete BRANCH` deletes only after a push.
@@ -19,7 +18,6 @@ cd "$d/a"
 git config user.email t@t && git config user.name t
 mkdir tools notes
 printf 'import os, subprocess, sys\nopen(os.environ["RUNS"], "a").write("x\\n")\nif os.environ.get("POLICY_HOOK"): subprocess.run(os.environ["POLICY_HOOK"], shell=True, check=True)\nsys.exit(int(os.environ.get("POLICY_RC", "0")))\n' > tools/policy.py
-printf 'import os, sys\nsys.exit(int(os.environ.get("REPLAY_RC", "0")))\n' > tools/known_replay.py
 printf 'echo x >> "$RUNS.locks"; exit "${LOCKS_RC:-0}"\n' > tools/locks
 printf '1\n2\n3\n4\n5\n' > c
 printf '1\n2\n3\n' > notes/n.md
@@ -71,8 +69,6 @@ check "conflict: refused, nothing moved" "$rc $(git rev-parse HEAD) $(git status
 check "conflict: names the file" "$(grep -c 'conflicts in: notes/n.md' "$d/err")" "1"
 git reset -q --hard origin/main
 echo z >> f && git commit -qam last
-REPLAY_RC=1 "$land" 2> /dev/null && rc=0 || rc=$?
-check "a new rate: line not replaying as listed: refused" "$rc $(tip)" "1 $(git rev-parse origin/main)"
 "$land" --delete main 2> /dev/null && rc=0 || rc=$?
 check "--delete main: refused" "$rc" "1"
 locks() { cat "$RUNS.locks" 2> /dev/null | wc -l | tr -d " "; }

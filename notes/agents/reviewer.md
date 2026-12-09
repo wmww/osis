@@ -14,7 +14,7 @@ Read notes/agents/common.md and notes/gate.md first. You commit as a worker does
 - Fix what you find, as commits on top. File what is too large as an issue.
 
 ## Gate
-Once, on the final state: `tools/merge-branch gate <branch>`, then `tools/merge-branch land <branch>` (notes/gate.md, Running it; failures: notes/gate.md, Known failures). Never gate twice: everything is reviewed and fixed first. Then `wt release` inside the worktree, last.
+Once, on the final state: `tools/merge-branch gate <branch>`, then `tools/merge-branch land <branch>` (notes/gate.md, Running it; failures: notes/gate.md, Failures). Never gate twice: everything is reviewed and fixed first. Then `wt release` inside the worktree, last.
 
 ## Report
 At most 150 words: findings, fixes (commits), issues filed, gate result.

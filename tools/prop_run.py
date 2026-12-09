@@ -18,16 +18,10 @@ Its output is one libtest run (`running N tests`, the test lines, the failures' 
 result:`; exit 101 on a failure), so tools/gate_failures.py parses the target as before. A child
 that ends without its own `test result:` line (a crash, a signal, a hung-seed exit) or that ran
 no test: its output is printed and the target ends without a summary line, which the summary
-counts NEW, as for a crashed target.
-
-A test listed in tools/known_failures.txt with a `counts:` baseline runs at that line's REPRO
-setting (`VAR=VAL,...`; `-` keeps the gate's), so its failing counts compare with the baseline
-(tools/gate_failures.py, notes/gate.md, Known failures)."""
+counts failed, as for a crashed target."""
 import os, re, select, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gate_failures
 
 KEEP = ("--ignored", "--include-ignored", "--nocapture", "--show-output")
 
@@ -97,13 +91,12 @@ class Slots:
         os.write(self.w, b".")
 
 
-def main(argv, root=gate_failures.ROOT):
+def main(argv):
     if not argv:
         sys.exit(__doc__)
     bin_, args = argv[0], argv[1:]
     names = listed(bin_, args)
     keep = [a for a in args if a in KEEP]
-    envs = gate_failures.counted_envs(root)
     width = int(os.environ.get("RUST_TEST_THREADS") or os.cpu_count() or 1)
     slots = Slots(os.environ["GATE_SLOTS"]) if os.environ.get("GATE_SLOTS") else None
     print(f"\nrunning {len(names)} test{'' if len(names) == 1 else 's'}", flush=True)
@@ -114,7 +107,7 @@ def main(argv, root=gate_failures.ROOT):
         while todo and (slots.take() if slots else len(running) < width):
             n = todo.pop(0)
             out = tempfile.TemporaryFile("w+", errors="replace")
-            env = dict(os.environ, **envs.get(n, {}))
+            env = dict(os.environ)
             env.pop("GATE_SLOTS", None)
             p = subprocess.Popen([bin_, "--exact", n, *keep], stdout=out, stdin=subprocess.DEVNULL, env=env)
             running[p.pid] = (n, out, time.time(), p, os.pidfd_open(p.pid))

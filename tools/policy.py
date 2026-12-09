@@ -9,9 +9,8 @@ real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), 
 test-only (`test_copies`), only the engine's `apply::checked` vouches for checked delta bytes
 (`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), sync keeps
 no hashed collection (`sync_hashed`), sync's tests pin no harness seed (`pinned_seeds`),
-tools/known_failures.txt names existing issues, tests and valid patterns (`known_failures`),
 tools/test_cost.txt's lines are well formed and name workspace packages (`test_cost`), an
-`#[ignore = "..."]` naming an issue names an existing issues/ file (`ignore_issues`),
+`#[ignore = "..."]` naming an issue names an existing issues/ file that names the test (`ignore_issues`),
 union-merged lists have no duplicate and a stale-line check (`union_lists`), a notes section
 marked `<!-- registry -->` numbers its items uniquely and increasingly (`registries`), store row keys and sync's
 record tags are distinct and never literals (`row_prefixes`, `record_tags`), every pointer into
@@ -349,29 +348,6 @@ def pinned_seeds():
                 yield f"{rel}:{n}: {m[1]}({m[2]}, ..) pins a seed (notes/principles.md, Never pin a seed: a hand-written reproducer at seed 0)"
 
 
-def known_failures():
-    _, bad = gate_failures.known(ROOT)
-    yield from bad
-    sim = read(os.path.join(ROOT, "core/test/sim/src/scenarios.rs"))
-    dirs = {name: m for m, name in workspace_members().items()}
-    fns = {}  # per crate, `\bfn`, its `\b` after the literal for speed (`has`)
-    for line in read(os.path.join(ROOT, gate_failures.KNOWN)).splitlines():
-        if not line.strip() or line.startswith("#"):
-            continue
-        name = line.split()[0]
-        if name.startswith("sim-sweep:"):
-            if f'"{name.split(":", 1)[1]}"' not in sim:
-                yield f"{gate_failures.KNOWN}: {name}: no such sim scenario"
-            continue
-        crate, _, path = name.rpartition("/")
-        if crate not in dirs:
-            yield f"{gate_failures.KNOWN}: {name}: want CRATE/PATH, CRATE a workspace package"
-            continue
-        if crate not in fns:
-            fns[crate] = {f for p in rs_files(dirs[crate], members) for f in re.findall(r"fn(?<!\wfn) (\w+)", read(p))}
-        if path.split("::")[-1] not in fns[crate]:
-            yield f"{gate_failures.KNOWN}: {name}: no such test in {crate}"
-
 def test_cost():
     lines, bad = gate_failures.budgets(ROOT)
     yield from bad
@@ -459,27 +435,33 @@ def record_tags():
         if rel.startswith("core/sync/src/") and rel.endswith(".rs") and RECORD_CALL.search(code_of(path)):
             yield f"{rel}: a record row written with a literal tag (name it in {RECORD_TAGS}'s `tag`)"
 
-# An ignored test waits on an issue: its reason names the issue's file, which must exist, so deleting
-# the issue fails until the test runs again or names what it now waits on. A reason naming an issue
-# only by word ("issue", a bare slug, `issues/x` without `.md`) names no file to check.
+# An ignored test waits on an issue: its reason names the issue's file, which must exist and name the
+# test, so deleting the issue fails until the test runs again or names what it now waits on. A reason
+# naming an issue only by word ("issue", a bare slug, `issues/x` without `.md`) names no file to check.
 IGNORE = re.compile(r'#\[ignore\s*=\s*"([^"]*)"\]')
 ISSUE_FILE = re.compile(r"issues/([A-Za-z0-9_-]+)\.md")
+TEST_FN = re.compile(r"^\s*(?:pub\s+)?(?:async\s+)?fn\s+(\w+)")
 
 def ignore_issues():
     for path, rel in walk(CODE_TOPS, ".rs"):
         text = read(path)
         if "#[ignore" not in text:
             continue
-        for n, line in enumerate(text.split("\n"), 1):
+        lines = text.split("\n")
+        for n, line in enumerate(lines, 1):
             m = IGNORE.search(line)
             if not m or not re.search(r"\bissues?\b", m[1]):
                 continue
             files = ISSUE_FILE.findall(m[1])
             if not files:
                 yield f"{rel}:{n}: #[ignore = \"{m[1]}\"] names an issue but no issues/<name>.md file"
+            fn = next(filter(None, (TEST_FN.search(l) for l in lines[n:n + 10])), None)
             for f in files:
-                if not os.path.isfile(os.path.join(ROOT, "issues", f + ".md")):
+                issue = os.path.join(ROOT, "issues", f + ".md")
+                if not os.path.isfile(issue):
                     yield f"{rel}:{n}: #[ignore] names issues/{f}.md, which does not exist (run the test, or name what it waits on)"
+                elif fn and not re.search(rf"\b{fn[1]}\b", read(issue)):
+                    yield f"{rel}:{n}: #[ignore] names issues/{f}.md, which does not name the test {fn[1]}"
 
 
 def spec_anchors():
@@ -744,7 +726,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, known_failures, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, signer_idents, dead_words, bookkeeping]
+CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, signer_idents, dead_words, bookkeeping]
 
 
 def run(check):

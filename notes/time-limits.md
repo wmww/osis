@@ -29,7 +29,6 @@ Limits are multiples of the box's base unit `u` (the CPU-s of one fixed work qua
 | `gate.deny` | 4 | 5 |  | deny, core bans (too small for a share) |
 | `gate.properties` | 1614 | 92 | `gate.hold` | the selected properties |
 | `gate.sim` | 80 | 6.9 | `gate.hold` | every sim scenario at 15 seeds |
-| `gate.replay` | 55 | 88 |  | one `rate:` known line replayed at its REPRO, in the hold, each checked alone (no share): CPU above every one-seed REPRO, several threads for the order ones (up to about 50 u), below a whole property run (a coverage floor's, about 240 u); wall as `default-tests`, which it runs beside |
 | `gate.doctests` | 55 | 10 |  | the comments path's doctests (notes/gate.md, Components pay for themselves), as `build` |
 | `gate.gui-tests` | 82 | 11 | `gate` | GUI tests |
 | `gate.hold` | 3145 | 200 | `gate` | the gate's one heavy-lock hold |
@@ -41,7 +40,7 @@ Limits are multiples of the box's base unit `u` (the CPU-s of one fixed work qua
 
 ## Patterns
 Known causes of overruns. A report of a hit names the one that fits, or the cause when none does (then add it here). Wall over with CPU within is load: boxes run other agents' work beside a gate, usually at load 15-40.
-- **ostrich's CPU per u.** Ostrich spends about 1.6x fastbox-0's CPU-s per u on the same work (the quantum's mix misreads this CPU's cost of compiled Rust tests), so every ostrich gate is over `gate` wall (its CPU fits). A hold's test stages run their targets side by side (`tools/targets.py`), so each is CPU-bound at the cores other work leaves; a replay runs one seed, on one thread or (the order properties) a few. Selections reaching roles-model or held-model run `gate.properties` over its share. Levers: issues/test-time.md.
+- **ostrich's CPU per u.** Ostrich spends about 1.6x fastbox-0's CPU-s per u on the same work (the quantum's mix misreads this CPU's cost of compiled Rust tests), so every ostrich gate is over `gate` wall (its CPU fits). A hold's test stages run their targets side by side (`tools/targets.py`), so each is CPU-bound at the cores other work leaves. Selections reaching roles-model or held-model run `gate.properties` over its share. Levers: issues/test-time.md.
 - **fastbox-0: CPU at its shares, wall over by load.** A warm gate at load under 15 fits; CPU over 1.2x is worth a look.
 - **Builds after a low-crate change.** Any change below osis-engine since the target's last build (the branch's or main's) recompiles every dependent's test binaries: 330-1700 CPU-s, the top of which `build` is set at; clippy and, when the GUI is reached, `gate.gui-lint` pay too. Only a gate with nothing below its own top crates changed fits.
 - **An engine change.** osis-engine compiles twice (library and its `#[cfg(test)]` lib tests), then sync, sim, osis, chat and cli: near the `build` limit in every engine gate. Lever: issues/test-time.md, Properties and builds.

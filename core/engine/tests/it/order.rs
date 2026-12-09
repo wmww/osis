@@ -3680,7 +3680,7 @@ fn held_set_decides_at(size: Size) {
             let shrunk = u64_var("OSIS_ORDER_SHRINK").is_some_and(|n| n != 0);
             let (steps, err) = if shrunk { shrink(threads, seed, steps, cfg) } else { (steps, r.clone().unwrap_err()) };
             let what = if shrunk { "shrunk" } else { "as made; OSIS_ORDER_SHRINK=1 shrinks it" };
-            // the failure's first line on the seed line: what tools/known_failures.txt patterns match
+            // the failure's first line on the seed line
             let (head, rest) = err.split_once('\n').unwrap_or((&err, ""));
             let msg = format!("seed {seed}, {e:?} (replay: {}; {what}, for check({seed}, &h, {})): {head}\nlet h = {};\n{rest}", size.replay(seed), rust_of(&cfg), rust_of(&steps));
             eprintln!("{msg}\n");

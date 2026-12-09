@@ -67,7 +67,7 @@ case_ "doc comment, no cargo metadata" "core=1 gui=0 unify=0 select=diff" "echo 
 case_ "gate itself" "core=1 gui=0 unify=0 select=diff tooling=1" "echo '#' >> tools/gate.sh"
 # the tools' own files take the docs steps; a list goes by its lines (tools/test_select.py)
 case_ "a tool of its own" "core=docs gui=0 unify=0 select=none tooling=1" "echo x > tools/policy.py; echo x > tools/heavy_test.py"
-case_ "a list" "core=1 gui=0 unify=0 select=diff tooling=1" "echo x > tools/known_failures.txt"
+case_ "a list" "core=1 gui=0 unify=0 select=diff tooling=1" "echo x > tools/test_cost.txt"
 case_ "a tool and notes" "core=docs gui=0 unify=0 select=none tooling=1" "echo x > tools/policy.py; echo x >> notes/n.md"
 case_ "kit and core" "core=1 gui=1 unify=0 select=diff" "echo x >> libs/kit/src/a.rs; echo x >> core/osis/a.rs"
 case_ "core deleted" "core=1 gui=0 unify=0 select=diff" "git rm -q core/osis/a.rs"
@@ -136,19 +136,11 @@ held "every run, stdin closed" "exit 0: == sh -c echo 1 >> ran|== sh -c cat; ech
 printf '%s\n' "run a echo 1 >> ran" "run b echo out; exit 7" "run c echo 3 >> ran" > runs
 held "a failure ends nothing" "exit 1: == sh -c echo 1 >> ran|== sh -c echo out; exit 7|out|== sh -c echo 3 >> ran|ran: 1 3 res: a 0 b 7 c 0 " HEAVY_HELD=1
 [ "$(cat runs.2.log)" = out ] || { echo "FAIL held: runs.2.log is '$(cat runs.2.log)', want 'out'"; fail=1; }
-# replays start before the stages, side by side with them (the stage waits for the second replay's
-# file, the first replay for the stage's), output and results in order, log numbers by place
-rm -f b t1
-printf '%s\n' 'run gate.replay i=0; while [ ! -e t1 ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e t1 ] && echo A >> ran' 'run t i=0; while [ ! -e b ] && [ $i -lt 50 ]; do sleep 0.1; i=$((i + 1)); done; [ -e b ] && echo 1 >> ran && touch t1' 'run gate.replay echo B >> ran; touch b; exit 3' > runs
-held "replays side by side" "exit 1: == sh -c i=0; while [ ! -e b ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e b ] && echo 1 >> ran && touch t1|== sh -c i=0; while [ ! -e t1 ] && [ \$i -lt 50 ]; do sleep 0.1; i=\$((i + 1)); done; [ -e t1 ] && echo A >> ran|== sh -c echo B >> ran; touch b; exit 3|ran: B 1 A res: t 0 gate.replay 0 gate.replay 3 " HEAVY_HELD=1
-[ -e runs.2.log ] || { echo "FAIL held: the stage's log is not runs.2.log"; fail=1; }
-[ ! -e runs.1.out ] && [ ! -e runs.3.res ] || { echo "FAIL held: replay scratch files left"; fail=1; }
-# a result written before the hold (the GUI tests') kept; with --base the base replays run last
-# (tools/gate_base.py, its own test: here no NEW seed, so nothing built)
+# a result written before the hold (the GUI tests') kept
 printf 'gate.gui-tests 0 g\n' > runs.res
 printf '%s\n' "run t echo 1 >> ran" > runs
-rc=0; got=$(env HEAVY_HELD=1 sh "$gate" --held runs --base HEAD 2>&1) || rc=$?
-n=$((n + 1)); case "$rc $got" in "0 "*"gate_base.py"*"no NEW seed: no base replay"*) ;; *) echo "FAIL held --base: got $rc '$got'"; fail=1 ;; esac
+rc=0; got=$(env HEAVY_HELD=1 sh "$gate" --held runs 2>&1) || rc=$?
+n=$((n + 1)); [ "$rc" = 0 ] || { echo "FAIL held: got $rc '$got'"; fail=1; }
 n=$((n + 1)); [ "$(cut -d' ' -f1,2 runs.res | tr '\n' ' ')" = "gate.gui-tests 0 t 0 " ] || { echo "FAIL held: earlier results not kept: $(cat runs.res)"; fail=1; }
 # a default-tests stage whose target hangs (a fake cargo: target a's "binary" sleeps after
 # libtest's 60-second notice): stopped after GATE_HANG_S, its running test named, target b still run

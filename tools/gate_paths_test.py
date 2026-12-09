@@ -158,7 +158,7 @@ with tempfile.TemporaryDirectory() as d:
         "gate.sh": 'python3 "$tools/a.py"\n# tools/c.sh\npython3 tools/policy.py\n',
         "a.py": '"""Runs e.sh."""\nimport b\nimport os, subprocess\nsubprocess.run([os.path.join(HERE, "d")])\nprint("tools/f.sh fails")\n',
         "b.py": "x = 1\n", "d": '#!/bin/sh\ncc "$(dirname "$0")/g.c"\n', "g.c": "tools/h.py\n",
-        "policy.py": "import h\n", "h.py": "", "c.sh": "", "e.sh": "", "f.sh": "", "known_failures.txt": "",
+        "policy.py": "import h\n", "h.py": "", "c.sh": "", "e.sh": "", "f.sh": "", "test_cost.txt": "",
     }
     for f, text in files.items():
         with open(os.path.join(d, f), "w") as o:
@@ -169,7 +169,7 @@ with tempfile.TemporaryDirectory() as d:
     g.TOOLS = real
     g.runners.cache_clear()
 # the tree's: files the test stages run, each named in a different way
-check("the tree's runners", {"tools/prop_run.py", "tools/test_watch.py", "tools/test_count.sh", "tools/icount.c", "tools/bin-at"} - g.runners(), set())
-check("not a runner", [p for p in ("tools/policy.py", "tools/land", "tools/known_failures.txt", "tools/heavy_test.py") if g.runner(p)], [])
+check("the tree's runners", {"tools/prop_run.py", "tools/test_watch.py", "tools/test_count.sh", "tools/icount.c"} - g.runners(), set())
+check("not a runner", [p for p in ("tools/policy.py", "tools/land", "tools/test_cost.txt", "tools/heavy_test.py", "tools/bin-at") if g.runner(p)], [])
 print(f"gate paths: {n} cases, {'FAILED' if fail else 'ok'}")
 sys.exit(fail)

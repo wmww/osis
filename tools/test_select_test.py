@@ -77,7 +77,7 @@ defaults = ", ".join(f'"{p}"' for p in CRATES if p != "app")
 write("Cargo.toml", f"[workspace]\nresolver = \"2\"\nmembers = [{members}]\ndefault-members = [{defaults}]\n")
 for path, (name, deps) in CRATES.items():
     write(f"{path}/Cargo.toml", f'[package]\nname = "{name}"\nversion = "0.1.0"\nedition = "2021"\n[lib]\npath = "src/lib.rs"\n[dependencies]\n{deps}')
-write("core/base/src/lib.rs", PROP.format("base_prop_large") + '#[test] #[ignore] fn base_inline_large() {}\n#[test]\n#[ignore]\n// fn decoy_large names nothing\nfn base_after_comment_large() {}\n')
+write("core/base/src/lib.rs", PROP.format("base_prop_large") + '#[test] #[ignore] fn base_inline_large() {}\n#[test]\n#[ignore]\n// fn decoy_large names nothing\nfn base_after_comment_large() {}\n#[test]\n#[ignore = "issues/x.md"]\nfn base_disabled_large() {}\n')
 # a size word in the middle, a repro, a by-hand run, an example, a networking test: none are properties
 write("core/mid/src/lib.rs", "#[cfg(test)]\n// helpers\nmod t;\n#[cfg(test)] pub(crate) mod t2;\n#[cfg(any(test, feature = \"x\"))]\nmod t3;\n" + PROP.format("mid_prop_plain") + PROP.format("mid_by_hand") + PROP.format("quic_large_transfer") + PROP.format("repro_big_large") + "#[test]\nfn mid_quick() {}\n")
 write("core/mid/tests/it/main.rs", PROP.format("mid_it_plain") + PROP.format("mid_it_plain_over_quic"))
@@ -163,7 +163,7 @@ t = out("--paths", "core/mid/tests/it/via.rs", "core/test/model/src/lib.rs")
 check("test-only beside a dev-reach of the same crate", t, "mid_it_plain ", "mid_helper_large", "model_large", absent=["top_exhaustive", "mid_cfg_test_large"])
 
 t = out("--paths", "core/base/src/lib.rs")
-check("low crate", t, "crates selected: 7 of 10", "(nearly everything", "base_prop_large", "fzuser_large", "base_inline_large", "base_after_comment_large", "top_exhaustive", "every scenario", absent=["leaf_large", "held-model:", "decoy_large"])
+check("low crate", t, "crates selected: 7 of 10", "(nearly everything", "base_prop_large", "fzuser_large", "base_inline_large", "base_after_comment_large", "top_exhaustive", "every scenario", absent=["leaf_large", "held-model:", "decoy_large", "base_disabled_large"])
 
 t = out("--paths", "core/base/testenv-known.txt")
 check("pinned by policy.py", t, "selects nothing: core/base/testenv-known.txt (tools/policy.py", "crates touched: none", "nothing to run", absent=["base_prop_large"])
@@ -181,7 +181,7 @@ t = out("--paths", "core/test/tla/x.tla", "core/test/fuzz/x.rs", "clippy.toml", 
 check("outside any crate, read by no test", t, "(core/test/tla/run.sh", "core/test/fuzz/x.rs (the gate's fuzz check)", "clippy.toml (the gate's lints)", "README.md (no code reads it)",
       "tools/x.sh (the tools' own tests)", "tools/heavy_test.py (the tools' own tests)", "nothing to run")
 # a list with no diff to read: every crate
-check("a list under --paths", out("--paths", "tools/known_failures.txt"), "(every crate: tools/known_failures.txt: a list, its changed lines unread", "crates selected: 10 of 10")
+check("a list under --paths", out("--paths", "tools/test_cost.txt"), "(every crate: tools/test_cost.txt: a list, its changed lines unread", "crates selected: 10 of 10")
 # a source reading notes/: a notes path selects every crate
 write("core/leaf/src/r.rs", 'const S: &str = include_str!("../../../notes/a.md");\n')
 git("add", "-A")
@@ -210,32 +210,28 @@ with open("core/mid/Cargo.toml", "a") as f:
 check("a manifest change", out(), "crates touched: osis-leaf, osis-mid, osis-top")
 git("checkout", "--", "Cargo.toml", "core/mid/Cargo.toml")
 # a list's changed lines (added or removed, comments not) select the crates they name alone, every
-# test of each (osis-leaf's dependents not); a `sim-sweep:` line osis-sim
+# test of each (osis-leaf's dependents not)
 os.remove("core/top/new.rs")
 write("core/leaf/src/lib.rs", PROP.format("leaf_large"))
-write("tools/known_failures.txt", "# a comment naming osis-top/x\nosis-mid/m::gone 1 issues/i.md p\n")
-write("tools/test_cost.txt", "osis-mid/it 5\n")
+write("tools/test_cost.txt", "# a comment naming osis-top/x\nosis-mid/it 5\n")
 git("add", "-A")
 git("commit", "-qm", "lists")
 git("branch", "-f", "main")
-write("tools/known_failures.txt", "# another comment naming osis-top/y\nosis-leaf/leaf_large 1 issues/i.md p\nsim-sweep:two_nodes 9 issues/i.md p\n")
-check("list lines", out(), "crates named by changed list lines (every test of each, nothing it reaches): osis-leaf, osis-mid, osis-sim", "crates selected: 3 of 10", "leaf_large",
+write("tools/test_cost.txt", "# another comment naming osis-top/y\nosis-leaf/it 2\nosis-mid/it 5\n")
+check("list lines", out(), "crates named by changed list lines (every test of each, nothing it reaches): osis-leaf, osis-mid", "crates selected: 2 of 10", "leaf_large",
       absent=["every crate", "osis-top", "osis-app"])
-write("tools/known_failures.txt", "osis-gone/x 1 issues/i.md p\n")
+write("tools/test_cost.txt", "osis-gone/x 1\n")
 check("a list line naming no crate", out(), "(every crate: list lines naming no crate: osis-gone", "crates selected: 10 of 10")
-git("checkout", "--", "tools/known_failures.txt")
+git("checkout", "--", "tools/test_cost.txt")
 
 # --emit FILE: the gate's `build`, `check` and `run` lines appended to FILE, builds first, with the same
 # packages and offset; the report still printed
 emitted = os.path.abspath("emitted")
 write(emitted, "kept\n")
-# `rate:` lines replayed: a selected crate's and the sim's; an unselected crate's and a plain line not
-write("tools/known_failures.txt", "osis-mid/m::mid_it_plain rate:OSIS_ORDER_SEED=5,OSIS_SYNC_START=1 issues/i.md p\nosis-leaf/leaf_large rate:OSIS_ORDER_SEED=5 issues/i.md p\n"
-      "osis-mid/m::mid_prop_plain 1 issues/i.md p\nsim-sweep:two_nodes rate:9 issues/i.md p\n")
 check("--emit report", out("--emit", emitted, "--paths", "core/mid/src/lib.rs"), "crates selected")
 lines = open(emitted).read().splitlines()
 kinds = [l.split(" ", 1)[0] for l in lines]
-if kinds != ["kept", "build", "build", "build", "check", "run", "run", "run", "run", "run", "gui"]:
+if kinds != ["kept", "build", "build", "build", "check", "run", "run", "run", "gui"]:
     print(f"FAIL --emit: line kinds {kinds}\n" + "\n".join(lines))
     fails = 1
 check("--emit", "\n".join(lines), "build cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top --no-run\n",
@@ -243,10 +239,7 @@ check("--emit", "\n".join(lines), "build cargo test --locked --no-fail-fast -p o
       "build cargo test --locked -p osis-mid -p osis-top --tests --no-run", "build cargo build --locked --bin sim-sweep",
       "check python3 tools/test_select.py --listed mid_cfg_test_large mid_child_large ", "_RUNNER=" + test_select.RUNNER + " python3 tools/targets.py cargo test --locked --no-fail-fast ", " model_large top_exhaustive -- cargo", "cargo test --locked --quiet -p osis-mid -p osis-top --tests -- --list --ignored ",
       "run gate.properties env ", "OSIS_ORDER_START=7 ", "run gate.sim cargo run --locked --bin sim-sweep -- --seeds 15 --from 7",
-      "run gate.replay printf 'gate: replay %s %s\\n' osis-mid/m::mid_it_plain rate:OSIS_ORDER_SEED=5,OSIS_SYNC_START=1 && env OSIS_ORDER_SEED=5 OSIS_SYNC_START=1 cargo test --locked --no-fail-fast -p osis-mid --tests -- --exact m::mid_it_plain --include-ignored",
-      "run gate.replay printf 'gate: replay %s %s\\n' sim-sweep:two_nodes rate:9 && cargo run --locked --bin sim-sweep -- --seeds 1 --from 9 --only two_nodes",
-      absent=["paths:", "crates selected", "osis-leaf", "mid_prop_plain 1"])
-os.remove("tools/known_failures.txt")
+      absent=["paths:", "crates selected", "osis-leaf"])
 write(emitted, "")
 out("--emit", emitted, "--paths", "notes/a.md")
 check("--emit nothing", open(emitted).read(), absent=["build", "run"])

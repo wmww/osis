@@ -5,8 +5,7 @@
 # roles-model --bin roles-model`) or `--lib CRATE` (that crate's lib unit tests, e.g. osis-engine's
 # `rotation::tests`), built in this worktree and copied to OUT, for old-vs-new runs and
 # `tools/icount` comparisons (notes/build.md). Several TARGETs at one checkout: OUT ends in `/`, a
-# directory, each copied to OUT/CRATE/lib, OUT/CRATE/test-NAME or OUT/CRATE/bin-NAME (the gate's
-# base replays: tools/gate_base.py). To build a new test
+# directory, each copied to OUT/CRATE/lib, OUT/CRATE/test-NAME or OUT/CRATE/bin-NAME. To build a new test
 # against an old REV: `--patch FILE` applies a diff (`git apply --index`) on top of REV, `--take
 # PATH` (a file or directory, root-relative) replaces PATH with the starting commit's copy (files
 # the start lacks removed), `--take-at REV2 PATH` with REV2's (tools/src-at: a library's sources at

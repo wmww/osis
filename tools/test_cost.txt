@@ -1,6 +1,6 @@
 # Each default-test binary's instruction budget (notes/gate.md, The summary: Test cost): one per
 # line, CRATE/NAME G, NAME the binary's file name without cargo's hash, G in 10^9 user-space
-# instructions (tools/icount over the whole binary). The gate fails a binary over its G (NEW-COST)
+# instructions (tools/icount over the whole binary). The gate fails a binary over its G (OVER-COST)
 # and calls a line stale under G / 2 (STALE-COST); a new or raised line is 1.5x the count, as the
 # summary prints it, with the reason in the commit message.
 crdt-model/props 32

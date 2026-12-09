@@ -2,8 +2,8 @@
 # tools/land: push HEAD to origin's main, the landing step (notes/agents/worker.md, Landing). Run it
 # in your own claimed worktree: it needs a tree with no uncommitted tracked change (policy reads the
 # tree, so it would judge what the push lacks).
-# It fetches and, when HEAD lacks origin/main, rebases onto it (rerere off; tools/known_failures.txt
-# set-merges by its driver); a conflict aborts the rebase and is refused with its files. After a
+# It fetches and, when HEAD lacks origin/main, rebases onto it (rerere off); a conflict aborts the
+# rebase and is refused with its files. After a
 # rebase that brought code (anything outside notes/, spec/, issues/, docs/ and tools/*.txt) under a
 # branch that changes code, it stops: clippy and the tests of the crates of the files both sides
 # changed are owed, then land again. Otherwise it goes on: a notes-, spec- or issues-only landing
@@ -13,9 +13,6 @@
 # whole round again, so policy always judges the rebased tree (a rebase picking up a deleted file
 # leaves dangling links in the branch's text). Policy runs whole, even after a rebase touching none of
 # the branch's files: its costly checks (doc_refs, code_refs, spec_map) are cross-file.
-# A `rate:` line of tools/known_failures.txt that HEAD adds is replayed once, in the first round, and
-# judged as the gate will (tools/known_replay.py): the one step that builds (incrementally, in a
-# claimed worktree's warm target).
 # One command, so no `;` or `echo $?` between the check and the push drops the check's exit.
 # `--delete BRANCH` then deletes origin's BRANCH (the landed branch's pushed copy), only after the
 # push succeeded. Exit 1 refused, else git push's.
@@ -39,14 +36,13 @@ current() {
     base=$(git merge-base HEAD origin/main)
     n=$(git rev-list --count HEAD..origin/main)
     ours=$(git diff --name-only "$base" HEAD | code)
-    if ! out=$(git -c rerere.enabled=false rebase -q origin/main 2>&1); then
+    if ! git -c rerere.enabled=false rebase -q origin/main > /dev/null 2>&1; then
         files=$(git diff --name-only --diff-filter=U | tr '\n' ' ')
         git rebase --abort
         echo "land: rebase onto origin/main ($n commits$1) conflicts in: ${files:-?}; nothing moved: \`git -c rerere.enabled=false rebase origin/main\`, resolve, then land again; not pushed" >&2
         exit 1
     fi
     echo "land: rebased onto origin/main ($n commits$1)" >&2
-    printf '%s\n' "$out" | grep '^known_failures_merge:' >&2 || :
     theirs=$(git diff --name-only "$base" origin/main | code)
     if [ -n "$ours" ] && [ -n "$theirs" ]; then
         both=$(printf '%s\n%s\n' "$ours" "$theirs" | sort | uniq -d | tr '\n' ' ')
@@ -55,7 +51,6 @@ current() {
     fi
 }
 current ""
-python3 tools/known_replay.py || { echo "land: a new rate: known line does not replay as the gate will judge it (above); not pushed" >&2; exit 1; }
 while :; do
     # a manifest or lock change can leave a lock stale (the fuzz crate's: tools/locks)
     if git diff --name-only origin/main HEAD | grep -qE '(^|/)Cargo\.(toml|lock)$|^\.cargo/'; then

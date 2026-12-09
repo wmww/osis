@@ -19,8 +19,7 @@ scenario if osis-sim is one of those; `--all` selects every crate. A path outsid
 selects every crate (WHOLE: the workspace's build config, the gate's runners, schema/, anything
 unclassified) unless OUTSIDE names it as read by no test. No test reads tools/: of it only the
 runners (the files the gate's test stages execute) select every crate; a line changed in a list
-(LISTS: tools/known_failures.txt, tools/test_cost.txt) selects the crate it names (a `sim-sweep:`
-line osis-sim) alone, every test of it (under `--paths`, with no diff to read, every crate); any
+(LISTS: tools/test_cost.txt) selects the crate it names alone, every test of it (under `--paths`, with no diff to read, every crate); any
 other file selects nothing (the gate runs the tools' own tests). A file in PINNED (run-time data whose meaning an
 instant check fixes) selects nothing, nor in a diff does a .toml file whose changed lines are all
 blank or comments (gate_paths.toml_quiet).
@@ -30,15 +29,12 @@ crate reached only so, only the properties in files that can call the dependency
 default tests all run.
 
 A property test is an `#[ignore]` test whose name ends in a size word (SIZE_WORD).
-Nothing else names one: a new property test is picked up by its name alone.
+Nothing else names one: a new property test is picked up by its name alone. A test disabled on an
+issue (its `#[ignore = "..."]` reason naming an issues/ file) is never selected.
 
 A name the scan finds can still be in no built target (a file no target compiles): libtest's
 filters would then run nothing and pass. So the gate lists each selection's tests with the built
 binaries before its hold (`check`, `--listed`) and stops on a selected name nothing lists.
-
-Rate replays: each `rate:` line of tools/known_failures.txt whose crate is selected (a sim scenario's:
-when the sim is) runs once at its REPRO, as its own stage (gate_failures.REPLAY_STAGE), its log first
-naming the line; tools/gate_failures.py reports one passing as STALE-RATE.
 
 Offsets: one random value per run (--offset to repeat one) starts every harness seed range and
 sim sweep, so a gate samples seeds no earlier gate ran.
@@ -46,10 +42,12 @@ sim sweep, so a gate samples seeds no earlier gate ran.
 import json, os, random, re, shlex, subprocess, sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import gate_failures, gate_paths
+import gate_paths
 
 SIZE_WORD = re.compile(r"_(large|plain|exhaustive)$")
 IGNORE = re.compile(r"^(?!\s*//).*#\[(ignore\b|cfg_attr\(.*\bignore\b)")
+# a test disabled until its issue is fixed (notes/principles.md, A failure on main is traced or disabled promptly)
+DISABLED = re.compile(r'#\[ignore\s*=\s*"[^"]*\bissues/')
 FN = re.compile(r"^(?!\s*//).*?\bfn\s+(\$?\w+)")
 # How far past `#[ignore]` the test's `fn` can be: only other attributes and comments sit between.
 FN_WITHIN = 10
@@ -132,7 +130,7 @@ def listed_crates(base, lists):
     for f in lists:
         for line in run("git", "diff", "--no-ext-diff", "--unified=0", base, "--", f).split("\n"):
             if line[:1] in "+-" and not line.startswith(("+++", "---")) and (word := line[1:].split()[:1]) and not word[0].startswith("#"):
-                crates.add("osis-sim" if word[0].startswith("sim-sweep:") else word[0].partition("/")[0])
+                crates.add(word[0].partition("/")[0])
     return crates
 
 
@@ -300,8 +298,8 @@ def crate_files(pkg_dir, nested):
 
 def ignored_tests(files):
     """({name of an `#[ignore]` test: the files defining one of that name}, `file:line` of each
-    `#[ignore]` no name could be read for)."""
-    names, unread = {}, []
+    `#[ignore]` no name could be read for, the names disabled on an issue)."""
+    names, unread, disabled = {}, [], set()
     for f in files:
         lines = open(f, encoding="utf-8").read().split("\n")
         for i, line in enumerate(lines):
@@ -309,9 +307,11 @@ def ignored_tests(files):
                 m = next(filter(None, (FN.search(s) for s in lines[i:i + FN_WITHIN])), None)
                 if m and not m.group(1).startswith("$"):
                     names.setdefault(m.group(1), set()).add(f)
+                    if DISABLED.search(line):
+                        disabled.add(m.group(1))
                 else:
                     unread.append(f"{f}:{i + 1}")
-    return names, unread
+    return names, unread, disabled
 
 
 def properties(selected, dirs, local=None):
@@ -323,7 +323,7 @@ def properties(selected, dirs, local=None):
     for c in sorted(set(selected) | set(local)):
         nested = [d for n, d in dirs.items() if n != c and d.startswith(dirs[c] + "/")]
         files = crate_files(dirs[c], nested)
-        names, missed = ignored_tests(files)
+        names, missed, disabled = ignored_tests(files)
         unread += missed
         if c in selected and not selected[c]:
             keep = None
@@ -331,7 +331,7 @@ def properties(selected, dirs, local=None):
             keep = reaching(files, selected[c]) if c in selected else set()
             if keep is not None:
                 keep |= {f for f in files if os.path.relpath(f, dirs[c]).split("/", 1)[0] in local.get(c, ())}
-        chosen = {n for n, fs in names.items() if SIZE_WORD.search(n) and not n.startswith("repro_") and (keep is None or not fs.isdisjoint(keep))}
+        chosen = {n for n, fs in names.items() if SIZE_WORD.search(n) and not n.startswith("repro_") and n not in disabled and (keep is None or not fs.isdisjoint(keep))}
         if chosen:
             props[c] = sorted(chosen)
         others |= set(names) - chosen
@@ -378,15 +378,6 @@ def listed(wanted, cmd):
         print(f"gate: selected test {w} is in no built test target (a file the scan reads that no target compiles?): fix the selection, don't skip it")
     print(f"   {len(wanted) - len(missing)} of {len(wanted)} selected tests listed")
     return 1 if missing else 0
-
-
-def replay_command(name, repro):
-    """The command replaying one `rate:` line at its REPRO (the gate's REPLAY_STAGE; tools/known_replay.py)."""
-    at = repro[len("rate:"):]
-    if name.startswith("sim-sweep:"):
-        return ["cargo", "run", "--locked", "--bin", "sim-sweep", "--", "--seeds", "1", "--from", at, "--only", name.split(":", 1)[1]]
-    crate, _, path = name.rpartition("/")
-    return ["env", *at.split(","), "cargo", "test", "--locked", "--no-fail-fast", "-p", crate, "--tests", "--", "--exact", path, "--include-ignored"]
 
 
 def main():
@@ -444,7 +435,7 @@ def main():
     core_pkgs = [] if set(core_t) == defaults else [a for c in core_t for a in ("-p", c)]
 
     # unlocked builds first, with the same cargo arguments as the runs, so the runs build nothing
-    build, checks, cmds, replays = [], [], [], []
+    build, checks, cmds = [], [], []
     if core_t:
         build.append(["cargo", "test", "--locked", "--no-fail-fast", *core_pkgs, "--no-run"])
         cmds.append(("default-tests", ["python3", "tools/targets.py", "--watch", "cargo", "test", "--locked", "--no-fail-fast", *core_pkgs]))
@@ -457,23 +448,10 @@ def main():
     if sim:
         build.append(["cargo", "build", "--locked", "--bin", "sim-sweep"])
         cmds.append(("gate.sim", ["cargo", "run", "--locked", "--bin", "sim-sweep", "--", "--seeds", str(SIM_SEEDS), "--from", str(offset)]))
-    # each `rate:` line of a selected crate or scenario replayed at its REPRO, its log naming it
-    for name, repro in gate_failures.replays("."):
-        if name.startswith("sim-sweep:"):
-            if not sim:
-                continue
-        else:
-            crate = name.rpartition("/")[0]
-            if crate not in selected and crate not in local:
-                continue
-            # built by the properties' build already, or once here
-            if not any(b[:3] == ["cargo", "test", "--locked"] and crate in b[4::2] for b in build):
-                build.append(["cargo", "test", "--locked", "-p", crate, "--tests", "--no-run"])
-        replays.append(f"printf 'gate: replay %s %s\\n' {shlex.quote(name)} {shlex.quote(repro)} && {shlex.join(replay_command(name, repro))}")
     if emit:
         with open(emit, "a") as f:
             f.writelines([f"build {shlex.join(b)}\n" for b in build] + [f"check {shlex.join(c)}\n" for c in checks] + [f"run {n} {shlex.join(c)}\n" for n, c in cmds]
-                         + [f"run {gate_failures.REPLAY_STAGE} {r}\n" for r in replays] + ([f"gui {shlex.join(a for c in gui_t for a in ('-p', c))}\n"] if gui_t else []))
+                         + ([f"gui {shlex.join(a for c in gui_t for a in ('-p', c))}\n"] if gui_t else []))
 
     print(f"paths: {'every crate (--all)' if every else len(paths)}")
     for p, why in sorted(nothing.items()):
@@ -498,19 +476,16 @@ def main():
     for u in unread:
         print(f"  not read: {u} (an #[ignore] with no named fn, so not selected: check it by hand)")
     print(f"sim: {'every scenario, ' + str(SIM_SEEDS) + ' seeds from ' + str(offset) if sim else 'none'}")
-    print(f"rate replays: {len(replays)}")
-    if cmds or replays:
+    if cmds:
         # --paths takes the rest of the line, so it goes last
         how = ["--all"] if every else ["--paths", *paths] if given else ["--base", base] if base else []
         print(f"offset: {offset} (replay this selection: {shlex.join(['tools/test_select.py', '--offset', str(offset), *how])})")
-    if not cmds and not replays and not gui_t:
+    if not cmds and not gui_t:
         print("nothing to run")
         return 0
     print("commands (tools/gate.sh builds and checks, then runs these in its hold of the heavy lock):")
     for c in build + checks + [c for _, c in cmds]:
         print("  " + shlex.join(c))
-    for r in replays:
-        print("  " + r)
     return 0
 
 

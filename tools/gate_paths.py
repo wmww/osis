@@ -44,7 +44,7 @@ DOCS = re.compile(r"(spec|notes|issues)/.*\.md")
 # No test reads tools/: the gate's runners (`runners`) take the full gate, as do the lists it judges
 # runs by (test_select.py: a changed line selects the crate it names); any other file there is the
 # tools' own (`tooling`), a docs path to the steps.
-LISTS = ("tools/known_failures.txt", "tools/test_cost.txt")
+LISTS = ("tools/test_cost.txt",)
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 # Not followed from gate.sh: every gate runs it first, docs ones too, so an edit to it runs as it lands.
 RUN_BY_EVERY_GATE = ("policy.py",)

@@ -21,7 +21,7 @@ This list stays short: a new rule replaces one here or goes into a tool.
 ## Tests
 - Run what notes/testing.md (When tests run) lists for a job, and clippy. A crate others use runs its dependents' tests too (an engine change: osis-sync's and osis's); an API change others use builds the workspace (`cargo test --workspace --no-run`).
 - Seed breadth is the release checks' (notes/testing.md, What finds bugs): no large sizes, no confirming sweep after a seed fix. A new or rewritten randomized harness runs once at full size.
-- Main keeps compiling and is red only with listed failures: a failure your landing caused is fixed, or listed (tools/known_failures.txt plus an issue) in the same session.
+- Main stays green: a failure your landing caused is fixed, or its test disabled on an issue (notes/gate.md, Failures), in the same session.
 
 ## Landing
 - Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with a Co-Authored-By line naming your own model (CLAUDE.md, Workflow).

@@ -1,19 +1,15 @@
 #!/bin/sh
 # Tests tools/merge-branch against a temp repo with a bare origin, the real tools/claim and
-# tools/land, and fakes: wt (claim, list, release), tools/policy.py (exits $POLICY_RC), tools/known_replay.py (passes),
-# tools/gate.sh (prints a summary, exits $GATE_RC), tools/gate_failures.py (KNOWN only when ROOT lists
-# probe/x) and cargo (logs its arguments, exits $CARGO_RC).
-# gate: a conflict in notes/handoff.md alone takes main's side, any other stops before the gate as
-# does a policy failure; a branch changing a manifest gets tools/locks --fix first; the gate's
-# exit, log and summary come back. land: lands, deletes the pushed
-# copy and the gate record, and keeps the worktree holding the branch at the landed commit (a next
-# fix there is refused until gated, then lands; released, the branch claims again at origin/main); refuses after a failed gate unless --fixed or
-# its kept summary, read again against main's known failures and cost lines, passes (both sides
-# having changed one test's known lines: the branch's removals and main's additions); when
-# main moved, rebases and (none when main moved by notes alone) runs clippy and the tests of the packages both sides changed only (again
-# while main moves during them), a failure stopping the landing but a crate test failure the known
-# list accounts for; the summary's KNOWN-BUT-PASSED and STALE-COST lines are applied in a commit
-# landed with it (STALE-RATE too). Exit 1 on a mismatch.
+# tools/land, and fakes: wt (claim, list, release), tools/policy.py (exits $POLICY_RC), tools/gate.sh
+# (prints a summary, exits $GATE_RC) and cargo (logs its arguments, exits $CARGO_RC).
+# gate: a conflict stops before the gate, as does a policy failure; a branch changing a manifest
+# gets tools/locks --fix first; the gate's exit, log and summary come back. land: lands, deletes
+# the pushed copy and the gate record, and keeps the worktree holding the branch at the landed
+# commit (a next fix there is refused until gated, then lands; released, the branch claims again
+# at origin/main); refuses after a failed gate unless --fixed; when main moved, rebases and (none
+# when main moved by notes alone) runs clippy and the tests of the packages both sides changed
+# only (again while main moves during them), a failure stopping the landing; the summary's
+# STALE-COST lines are applied in a commit landed with it. Exit 1 on a mismatch.
 set -eu
 tools=$(cd "$(dirname "$0")" && pwd)
 d=$(mktemp -d)
@@ -53,47 +49,36 @@ cd "$d/a"
 [ "$(git remote get-url origin)" = "$d/origin.git" ] && [ "$(git rev-parse --show-toplevel)" = "$d/a" ] || { echo "FAIL: not the temp repo"; exit 1; }
 git config user.email t@t && git config user.name t
 mkdir -p tools notes core/x core/y
-cp "$tools/merge-branch" "$tools/claim" "$tools/land" "$tools/known_failures_merge.py" tools/
+cp "$tools/merge-branch" "$tools/claim" "$tools/land" tools/
 # POLICY_HOOK: a command run at the first call (main moving between tools/land's fetch and its push)
 printf '%s\n' 'import os, subprocess, sys' 'h, m = os.environ.get("POLICY_HOOK"), os.environ.get("CARGO_LOG", "") + ".policy-hooked"' \
     'if h and not os.path.exists(m): open(m, "w").close(); subprocess.run(["sh", "-c", h], capture_output=True)' \
     'sys.exit(int(os.environ.get("POLICY_RC", "0")))' > tools/policy.py
-echo 'pass' > tools/known_replay.py
 # tools/locks: logs its arguments; --fix with LOCKS_STALE set commits a refreshed lock
 printf '%s\n' '#!/bin/sh' 'echo "$*" >> "$CARGO_LOG.locks"' '[ "$1" = --fix ] && [ -n "${LOCKS_STALE:-}" ] || exit 0' \
     'echo r >> core/x/Cargo.lock && git add core/x/Cargo.lock && git commit -qm "locks: refreshed"' > tools/locks
 chmod +x tools/locks
-# GATE_KEEP=DIR: a failed gate keeps its files for the summary's re-read
-# GATE_STALE: summary lines to print (KNOWN-BUT-PASSED, STALE-COST)
+# GATE_STALE: summary lines to print (STALE-COST)
 printf '%s\n' 'echo "== test stages: 1 run of 1, 0 failed"' 'printf "%b" "${GATE_STALE:-}"' 'echo "== gate exit ${GATE_RC:-0}"' \
-    'if [ -n "${GATE_KEEP:-}" ]; then mkdir -p "$GATE_KEEP" && touch "$GATE_KEEP/sel" "$GATE_KEEP/sel.res"' \
-    '  echo "== summary again (kept): python3 tools/gate_failures.py $GATE_KEEP/sel $GATE_KEEP/sel.res"; fi' \
     'exit "${GATE_RC:-0}"' > tools/gate.sh
-# the summary: KNOWN only (exit 3) when ROOT's known list names probe/x and its cost list holds
-# probe/b at 2 or more (or not at all), else NEW (exit 1)
-printf '%s\n' 'import re, sys' 'r = sys.argv[3] + "/tools/"' 'b = re.findall(r"^probe/b (\S+)$", open(r + "test_cost.txt").read(), re.M)' \
-    'sys.exit(3 if "probe/x " in open(r + "known_failures.txt").read() and all(float(g) >= 2 for g in b) else 1)' > tools/gate_failures.py
 printf '[workspace]\nmembers = ["core/*"]\ndefault-members = ["core/*"]\n' > Cargo.toml
 for p in x y; do printf '[package]\nname = "%s"\n' $p > core/$p/Cargo.toml; printf '1\n2\n3\n4\n5\n' > core/$p/f; cp core/$p/f core/$p/g; done
-echo base > notes/handoff.md
-# the known list merges as the repo's does (tools/claim sets the driver)
-echo 'tools/known_failures.txt merge=known-failures' > .gitattributes
+echo base > notes/n.md
 git add -A && git commit -qm base && git push -q origin HEAD:main
 mb="$d/a/tools/merge-branch"
 tip() { git --git-dir="$d/origin.git" rev-parse main; }
 # a branch BRANCH changing FILES (line 1 of each), pushed as coord-BRANCH
 branch() { b=$1; shift; git checkout -q -b "$b" origin/main; for f in "$@"; do sed -i "1s/.*/$b/" "$f"; done; git commit -qam "$b"; git push -q origin "$b:coord-$b"; git checkout -q --detach origin/main; }
-# main changing FILES (line 5 of each, or the whole of notes/handoff.md)
+# main changing FILES (line 5 of each, or the whole of notes/n.md)
 main() { git checkout -q --detach origin/main; for f in "$@"; do sed -i "5s/.*/main$(git rev-list --count HEAD)/;1s/^base$/main/" "$f"; done; git commit -qam main; git push -q origin HEAD:main; git fetch -q; }
 git checkout -q --detach
 
-# gate: the handoff conflicts alone and takes main's side; the gate's exit, summary and log come back
-branch t1 core/x/f notes/handoff.md
-main notes/handoff.md
+# gate: rebased on a moved main; the gate's exit, summary and log come back
+branch t1 core/x/f
+main notes/n.md
 "$mb" gate t1 > "$d/out" 2> "$d/err" && rc=0 || rc=$?
 w=$(git worktree list | awk '$3 == "[t1]" { print $1 }')
 check "gate: exit" "$rc" "0"
-check "gate: handoff is main's" "$(cat "$w/notes/handoff.md")" "main"
 check "gate: on origin/main" "$(git -C "$w" merge-base --is-ancestor origin/main HEAD && echo yes)" "yes"
 check "gate: summary printed" "$(grep -c '^== gate exit 0' "$d/out")" "1"
 check "gate: log recorded" "$(tail -1 .git/gate-logs/t1/gate-1.log)" "gate=0"
@@ -139,56 +124,6 @@ before=$(tip)
 check "failed gate: land refused" "$rc $(tip)" "1 $before"
 "$mb" land t5 --fixed > /dev/null 2>&1 && rc=0 || rc=$?
 check "failed gate, --fixed: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 t5"
-git fetch -q
-
-# land after a failed gate whose NEW failure main listed since: its summary read again lands it
-branch t7 core/x/f
-GATE_RC=1 GATE_KEEP="$d/keep7" "$mb" gate t7 > /dev/null 2>&1 && rc=0 || rc=$?
-before=$(tip)
-"$mb" land t7 > /dev/null 2>&1 && rc=0 || rc=$?
-check "failed gate, main unlisted: land refused" "$rc $(tip)" "1 $before"
-git checkout -q --detach origin/main && mkdir -p issues && echo i > issues/p.md
-echo "probe/x rate:1 issues/p.md fails" > tools/known_failures.txt
-git add issues/p.md tools/known_failures.txt && git commit -qm listed && git push -q origin HEAD:main && git fetch -q
-"$mb" land t7 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "failed gate, listed on main since: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 t7"
-check "failed gate, listed: re-read said" "$(grep -c 'read again against origin/main.s known failures exits 3' "$d/err")" "1"
-rm -f "$CARGO_LOG"
-git fetch -q
-
-# land after a failed gate whose NEW-COST main raised since: the re-read takes main's cost line
-git checkout -q --detach origin/main && printf 'probe/a 5\nprobe/b 1\n' > tools/test_cost.txt
-git add tools/test_cost.txt && git commit -qm costs && git push -q origin HEAD:main && git fetch -q
-branch t8 core/x/f
-GATE_RC=1 GATE_KEEP="$d/keep8" "$mb" gate t8 > /dev/null 2>&1 && rc=0 || rc=$?
-before=$(tip)
-"$mb" land t8 > /dev/null 2>&1 && rc=0 || rc=$?
-check "failed gate, cost unraised: land refused" "$rc $(tip)" "1 $before"
-git checkout -q --detach origin/main && printf 'probe/a 5\nprobe/b 3\n' > tools/test_cost.txt
-git commit -qam raised && git push -q origin HEAD:main && git fetch -q
-"$mb" land t8 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "failed gate, cost raised on main since: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 t8"
-rm -f "$CARGO_LOG"
-git fetch -q
-
-# land after a failed gate when both sides changed one test's known lines: the branch dropped
-# probe/x's rate:1 line, main replaced it with rate:5 since (keeping rate:1 beside it, which must
-# not come back). The re-read and the rebase both take the branch's removals and main's additions
-git checkout -q --detach origin/main && printf 'probe/x rate:1 issues/p.md fails\nprobe/z - issues/p.md z\n' > tools/known_failures.txt
-git commit -qam known11 && git push -q origin HEAD:main && git fetch -q
-git checkout -q -b t11 origin/main && printf 'probe/z - issues/p.md z\n' > tools/known_failures.txt && sed -i 1s/.*/t11/ core/x/f
-git commit -qam t11 && git push -q origin t11:t11 && git checkout -q --detach origin/main
-GATE_RC=1 GATE_KEEP="$d/keep11" "$mb" gate t11 > /dev/null 2>&1 && rc=0 || rc=$?
-printf 'probe/x rate:1 issues/p.md fails\nprobe/z - issues/p.md z\nprobe/x rate:5 issues/p.md fails\n' > tools/known_failures.txt
-git commit -qam relisted && git push -q origin HEAD:main && git fetch -q
-"$mb" land t11 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "both changed one test's lines: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 t11"
-check "pushed under its own name: deleted" "$(git ls-remote "$d/origin.git" refs/heads/t11 | wc -l)" "0"
-check "both changed: re-read said" "$(grep -c 'read again against origin/main.s known failures exits 3' "$d/err")" "1"
-check "both changed: rebase set-merged" "$(grep -c 'both sides changed the lines of probe/x' "$d/err")" "1"
-check "both changed: known list" "$(git --git-dir="$d/origin.git" show main:tools/known_failures.txt)" "probe/z - issues/p.md z
-probe/x rate:5 issues/p.md fails"
-rm -f "$CARGO_LOG"
 git fetch -q
 
 # land after main moved: rebased, clippy and the tests of the package both sides changed (x, not
@@ -273,18 +208,16 @@ git -C "$w" checkout -q --theirs core/y/f && git -C "$w" add core/y/f && git -C 
 check "land conflict finished by hand: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr "\n" " ")" "0 fix8 t13 "
 check "land conflict finished by hand: checks ran" "$(grep -c 'clippy --all-targets' "$CARGO_LOG")" "1"
 
-# a passing gate's KNOWN-BUT-PASSED, STALE-RATE and STALE-COST lines: applied in a commit landed with
-# the branch; a `rate:` line not replayed passing, and a cost line main changed since the gate, kept
+# a passing gate's STALE-COST lines: applied in a commit landed with the branch; a cost line main
+# changed since the gate kept
 git checkout -q --detach origin/main
-printf 'probe/x rate:1 issues/p.md fails\nprobe/m::k - issues/p.md fails\nprobe/m::k rate:1 issues/p.md other\nsim-sweep:s 3 issues/p.md fails\n' > tools/known_failures.txt
 printf 'probe/a 5\nprobe/b 3\nprobe/c 8\nprobe/d 9\nprobe/gone 4\n' > tools/test_cost.txt
-git commit -qam lists && git push -q origin HEAD:main && git fetch -q
+git add tools/test_cost.txt && git commit -qm lists && git push -q origin HEAD:main && git fetch -q
 branch t9 core/x/f
-GATE_STALE='   KNOWN-BUT-PASSED: m::k (default-tests; issues/p.md)\n   STALE-RATE: probe/x rate:1 (its REPRO passed; issues/p.md)\n   KNOWN-BUT-PASSED: sim-sweep:s (gate.sim; issues/p.md)\n   STALE-COST: probe/c (default-tests; 1 G instructions, under its line 8 / 2: lower it to 1.5)\n   STALE-COST: probe/d (default-tests; 1 G instructions, under its line 9 / 2: lower it to 1.5)\n   STALE-COST: probe/gone (its crate ran, it did not: drop the line)\n' "$mb" gate t9 > /dev/null 2>&1
+GATE_STALE='   STALE-COST: probe/c (default-tests; 1 G instructions, under its line 8 / 2: lower it to 1.5)\n   STALE-COST: probe/d (default-tests; 1 G instructions, under its line 9 / 2: lower it to 1.5)\n   STALE-COST: probe/gone (its crate ran, it did not: drop the line)\n' "$mb" gate t9 > /dev/null 2>&1
 git checkout -q --detach origin/main && sed -i 's/^probe\/d 9$/probe\/d 20/' tools/test_cost.txt && git commit -qam raised-d && git push -q origin HEAD:main && git fetch -q
 "$mb" land t9 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "stale lines: landed with their commit" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr "\n" " ")" "0 land: the gate's stale known-failure and test-cost lines t9 "
-check "stale lines: known list" "$(git --git-dir="$d/origin.git" show main:tools/known_failures.txt)" "probe/m::k rate:1 issues/p.md other"
+check "stale lines: landed with their commit" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr "\n" " ")" "0 land: the gate's stale test-cost lines t9 "
 check "stale lines: cost list" "$(git --git-dir="$d/origin.git" show main:tools/test_cost.txt)" "probe/a 5
 probe/b 3
 probe/c 1.5
@@ -292,20 +225,13 @@ probe/d 20"
 rm -f "$CARGO_LOG"
 git fetch -q
 
-# a crate test failing after the land's rebase: judged against the landing's known list, refused
-# while unlisted, landed once main lists it (KNOWN only)
+# a crate test failing after the land's rebase: refused
 branch t14 core/x/f
 "$mb" gate t14 > /dev/null 2>&1
 git checkout -q --detach origin/main && sed -i 3s/.*/unlisted/ core/x/f && git commit -qam unlisted && git push -q origin HEAD:main && git fetch -q
 before=$(tip)
 CARGO_TEST_RC=101 "$mb" land t14 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "crate test fails, unlisted: not landed" "$rc $(tip) $(grep -c 'failed: cargo test -p x --no-fail-fast' "$d/err")" "1 $before 1"
-branch t15 core/x/f
-"$mb" gate t15 > /dev/null 2>&1
-git checkout -q --detach origin/main && echo 'probe/x - issues/p.md fails' >> tools/known_failures.txt && sed -i 3s/.*/listed/ core/x/f
-git commit -qam listed && git push -q origin HEAD:main && git fetch -q
-CARGO_TEST_RC=101 "$mb" land t15 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "crate test fails, listed: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main) $(grep -c 'KNOWN failures only' "$d/err")" "0 t15 1"
+check "crate test fails: not landed" "$rc $(tip) $(grep -c 'failed: cargo test -p x --no-fail-fast' "$d/err")" "1 $before 1"
 # gate of a branch changing a manifest: a stale lock refreshed in a commit of its own, then gated
 check "no manifest changed: locks never run" "$(cat "$CARGO_LOG.locks" 2> /dev/null | wc -l)" "0"
 branch t20 core/x/Cargo.toml

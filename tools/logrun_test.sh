@@ -18,12 +18,4 @@ one='echo "test a::b ... ok"; echo "test result: ok. 1 passed; 0 failed"; echo "
 [ "$rc" = 1 ] && grep -q -- "--exact a::c ran in no binary" "$d/out" && ! grep -q "a::b ran" "$d/out" || { echo "FAIL exact: $rc"; cat "$d/out"; exit 1; }
 "$tools/logrun" "$d/f" sh -c "$one" test -- --exact a::b > "$d/out" || { echo "FAIL exact all ran"; cat "$d/out"; exit 1; }
 "$tools/logrun" "$d/g" sh -c "$zero" build > "$d/out" || { echo "FAIL no filter"; exit 1; }
-# a failing `cargo test` marks each failing test as the gate does
-r=$d/root; mkdir -p "$r/tools" "$r/issues"; cp "$tools/logrun" "$tools/gate_failures.py" "$r/tools/"; touch "$r/issues/x.md"
-echo 'c/a::listed - issues/x.md boom' > "$r/tools/known_failures.txt"
-printf '%s\n' "     Running tests/it/main.rs (target/debug/deps/it-1)" "test a::listed ... FAILED" "test a::other ... FAILED" "" \
-    "failures:" "" "---- a::listed stdout ----" "boom" "---- a::other stdout ----" "bang" "" "failures:" "    a::listed" "    a::other" "" \
-    "test result: FAILED. 0 passed; 2 failed" "error: test failed, to rerun pass \`-p c --test it\`" "error: 1 target failed:" > "$d/run.txt"
-"$r/tools/logrun" "$d/k" sh -c "cat '$d/run.txt'; exit 101" test > "$d/out"; rc=$?
-[ "$rc" = 101 ] && grep -qx "logrun: KNOWN a::listed (issues/x.md)" "$d/out" && grep -qx "logrun: NEW a::other" "$d/out" || { echo "FAIL marks: $rc"; cat "$d/out"; exit 1; }
 echo "logrun_test: ok"

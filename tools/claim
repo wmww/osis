@@ -7,9 +7,8 @@ path claimed; then brings the branch to its pushed copy: REF, or else the one re
 a local branch that is no ancestor of it (`wt claim` checks out a local branch as it is, ignoring the
 base: a reviewer got a stale pre-rebase copy twice). With no pushed copy, a local branch origin/main
 contains (one landed and released earlier: landing keeps the branch) fast-forwards to origin/main,
-and one lacking origin/main is reported (a claim of an old local branch). Sets the repo's known-failures merge
-driver (tools/known_failures_merge.py) on the way, ends a `git bisect` an earlier task left in
-the worktree, and bounds the fuzz target (`fuzz_target`). Prints the worktree's path, last, on stdout:
+and one lacking origin/main is reported (a claim of an old local branch). Ends a `git bisect` an
+earlier task left in the worktree, and bounds the fuzz target (`fuzz_target`). Prints the worktree's path, last, on stdout:
 `W=$(tools/claim BRANCH)`. Before it, on stderr, the task's scratch directory name, BRANCH plus a random
 suffix: throwaway files go in that directory under the session's scratchpad, never its root (several
 agents share one scratchpad; notes/agents/common.md).
@@ -102,7 +101,6 @@ def main(argv):
         sys.exit(__doc__)
     branch, ref = argv[0], argv[2] if len(argv) == 3 else None
     git("fetch", "-q", "origin")
-    git("config", "merge.known-failures.driver", "python3 tools/known_failures_merge.py %O %A %B")
     if ref is None:
         pushed = pushed_copies(branch)
         if len(pushed) > 1:

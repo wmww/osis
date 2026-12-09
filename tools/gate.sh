@@ -2,7 +2,7 @@
 # The merge gate (notes/gate.md: steps, selection, summary, exit codes).
 # Usage: tools/gate.sh [--all] [--base REV] [--plan]   (from the worktree root, after
 # `git fetch && git rebase origin/main`; never under tools/heavy: it takes the lock itself)
-# Exit 0 passed, 3 only KNOWN failures, 1 a NEW one, 2 bad use or refused. The checks before the
+# Exit 0 passed, 1 failed, 2 bad use or refused. The checks before the
 # tests fail fast; every test stage runs to its end. --plan prints the step selection (tested by
 # tools/gate_select_test.sh).
 set -e
@@ -58,35 +58,17 @@ tested() {
 # Inside the one heavy-lock hold (the tests step at the end): each `run LIMIT CMD` line of the
 # selection file SEL as a test stage, every one run; results in SEL.res, logs SEL.N.log; exits 1
 # if any failed. Internal: the gate calls itself this way under tools/heavy, which sets
-# HEAVY_HELD; without it this would run the tests unlocked. The `gate.replay` runs (one seed each,
-# mostly on one thread) start first, side by side with the stages, each in its own subshell (its
-# `times` start at 0, and its CPU reaches the hold's at the `wait`), so their wall overlaps the
-# stages' instead of following it; their output and results are printed in order once all end.
-# Each run keeps its log number from its place in SEL.
-# Last, with --base, each NEW seed the stages found replayed on the base's binary (tools/gate_base.py:
-# its build checks the base out and back, so nothing after it in the gate builds).
+# HEAVY_HELD; without it this would run the tests unlocked.
 if [ -n "$held" ]; then
   [ -n "$HEAVY_HELD" ] || { echo "gate: --held is internal: only the gate's tools/heavy hold runs it" >&2; exit 2; }
   i=0
-  side=
+  results=$held.res
   while IFS= read -r l; do
     case "$l" in
-      "run gate.replay "*) l=${l#run }; i=$((i + 1)); side="$side $i"
-        ( results=$held.$i.res; : > "$results"; tested "${l%% *}" "$held.$i.log" sh -c "${l#* }" ) > "$held.$i.out" 2>&1 & ;;
-      "run "*) i=$((i + 1)) ;;
+      "run "*) l=${l#run }; i=$((i + 1)); tested "${l%% *}" "$held.$i.log" sh -c "${l#* }" ;;
     esac
   done < "$held"
-  i=0
-  while IFS= read -r l; do
-    case "$l" in
-      "run gate.replay "*) i=$((i + 1)) ;;
-      "run "*) l=${l#run }; i=$((i + 1)); results=$held.res; tested "${l%% *}" "$held.$i.log" sh -c "${l#* }" ;;
-    esac
-  done < "$held"
-  wait
-  for j in $side; do cat "$held.$j.out"; cat "$held.$j.res" >> "$held.res"; rm -f "$held.$j.out" "$held.$j.res"; done
-  [ -z "$base" ] || step python3 "$tools/gate_base.py" "$held" "$held.res" "$base"
-  awk '$2 != 0 && $1 != "gate.base" { f = 1 } END { exit f }' "$held.res"
+  awk '$2 != 0 { f = 1 } END { exit f }' "$held.res"
   exit
 fi
 # origin's main, fetched: the base of the selection and what HEAD must contain. Local main lags (the
@@ -158,8 +140,8 @@ results=$sel.res
 # The whole gate against its limit (`gate`, Tess's cap: `LIMIT CAP`), its lock wait (seconds, $1)
 # and its build stage left out (the cap bounds test cost; a rebuild after a rebase over a low crate
 # swings a gate by up to 1,300 CPU-s and is no test cost: `build` has its own limit), naming each
-# stage over its share when over; then every test stage's failure, KNOWN or NEW, and the pass
-# line or the summary's exit.
+# stage over its share when over; then every test stage's failure, and the pass line or the
+# summary's exit.
 build_cpu=0
 build_wall=0
 passed() {
@@ -167,25 +149,15 @@ passed() {
   echo "== the gate without its build and lock wait, against its cap (build: $build_cpu CPU-s, ${build_wall}s, left out)"
   python3 "$tools/limits.py" check gate $(( cpu - build_cpu )) $(( $(date +%s) - t0 - $1 - build_wall )) --since "$t0" || true
   # once a stage is expected (`$sel` exists), the summary decides: a hold that never ran (a
-  # refused or failed tools/heavy) leaves its stages unrun, which the summary counts NEW
+  # refused or failed tools/heavy) leaves its stages unrun, which the summary counts failed
   stale=
   if [ -e "$sel" ] || [ -e "$results" ]; then
     rc=0; python3 "$tools/gate_failures.py" "$sel" "$results" > "$tmp/summary" || rc=$?
     cat "$tmp/summary"
-    if [ "$rc" != 0 ]; then
-      # kept, so the summary can be read again once a known line is added
-      trap - EXIT
-      echo "== summary again (this gate's files kept in $tmp; rm -r it when done): python3 $tools/gate_failures.py $sel $results"
-      exit "$rc"
-    fi
-    # a known line whose test passed (stale unless `rate:`), a `rate:` line whose REPRO passed or a
-    # stale test-cost line: the pass line (the one read) says so; `tools/merge-branch land` applies them
-    n=$(grep -c '^   KNOWN-BUT-PASSED:' "$tmp/summary" || true)
-    [ "$n" = 0 ] || stale="; $n KNOWN-BUT-PASSED to remove (above; the landing applies it)"
-    n=$(grep -c '^   STALE-RATE:' "$tmp/summary" || true)
-    [ "$n" = 0 ] || stale="$stale; $n STALE-RATE to remove (above; the landing applies it)"
+    [ "$rc" = 0 ] || exit "$rc"
+    # a stale test-cost line: the pass line (the one read) says so; `tools/merge-branch land` applies it
     n=$(grep -c '^   STALE-COST:' "$tmp/summary" || true)
-    [ "$n" = 0 ] || stale="$stale; $n STALE-COST to lower (above; the landing applies it)"
+    [ "$n" = 0 ] || stale="; $n STALE-COST to lower (above; the landing applies it)"
   fi
   echo "== gate passed$2 ($(( $(date +%s) - t0 ))s)$stale"
 }
@@ -310,11 +282,10 @@ step sh -c 'for f in schema/*.osis; do printf "%s: " "$f"; cargo run --locked --
 # tools/heavy --gate goes ahead of waiting by-hand holds, checks the hold against `gate.hold` and
 # writes its lock wait to $wf, which the gate's own limit leaves out.
 # A failing stage ends neither the hold nor the gate: the summary follows. The GUI tests run
-# first, unlocked: the hold's base replays (tools/gate_base.py) leave the branch's changed crates to
-# rebuild.
+# first, unlocked.
 if [ -n "$gui_tested" ]; then gui_test; else echo "== GUI tests skipped (the change reaches no GUI package)"; fi
 wf=$tmp/wait
 export HEAVY_WAIT_FILE="$wf"
-step tools/heavy --gate sh tools/gate.sh --held "$sel" ${base:+--base "$base"} || :
+step tools/heavy --gate sh tools/gate.sh --held "$sel" || :
 wait_s=$(cat "$wf" 2>/dev/null || true); wait_s=${wait_s:-0}
 passed "${wait_s%.*}" ", ${wait_s%.*}s of it waiting for the heavy lock"

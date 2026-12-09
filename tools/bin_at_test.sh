@@ -35,7 +35,7 @@ check "the next build is the branch's" "$("$exe" --nocapture says 2>&1 | grep -c
 "$bin_at" "$old" "$d/out/say" -p probe --bin say 2> "$d/err" || { cat "$d/err"; exit 1; }
 check "--bin: OUT runs REV's binary" "$("$d/out/say")" old
 check "--bin: branch back" "$(git symbolic-ref --short HEAD)" task
-# several targets into a directory: built and run by tools/gate_base_test.py
+# several targets copy into a directory only (OUT ending in /)
 rc=0; "$bin_at" "$old" "$d/two" -p probe --lib probe 2> /dev/null || rc=$?
 check "several into a file: refused" "$rc" 2
 check "refused: branch back" "$(git symbolic-ref --short HEAD)" task

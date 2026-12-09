@@ -3,31 +3,23 @@
 Gate), every step checked and reported, run from any checkout of the repo.
 
   gate NAME [GATE ARGS]   W = NAME's worktree (the one `wt list` shows holding NAME, else
-      `tools/claim NAME`); `git fetch`; rebase W on origin/main (rerere off), a conflict in
-      notes/handoff.md taking main's side (tools/known_failures.txt set-merges by its driver, its
-      report printed), any other stopping with its files (the rebase left in
-      progress in W); when the branch changes a manifest or lock, `tools/locks --fix` (a stale lock
-      refreshed in a commit of its own); prints `git diff origin/main` of the merge-driven lists (check it shows only the
-      branch's own change); W's `tools/policy.py`; W's `tools/gate.sh GATE ARGS` with its log in
-      LOGS/NAME/gate-N.log; prints the gate's summary, the log's path and `gate=EXIT`, and records
-      the exit, HEAD and origin/main in LOGS/NAME/record.json. Exit: the gate's, or 2 refused
-      before it ran.
-  land NAME [--fixed]     in W: refused unless W is clean and its last gate exited 0 or 3 (with
-      --fixed: a NEW failure or failed check was fixed and its tests rerun by name), or its summary
-      read again (the files the gate kept) against the known failures the landing carries (HEAD's
-      tools/known_failures.txt merged with origin/main's, as the rebase merges them, and their
-      tools/test_cost.txt lines merged per binary) exits 0 or 3: its NEW failures and costs shown
-      on main and listed or raised there since; prints the
-      commits after the checked HEAD (refused if HEAD is no descendant of it); if origin/main moved
-      past the checked base, rebases as gate does, then (when both sides changed code, as tools/land
-      counts it) `cargo clippy --all-targets -- -D warnings`,
-      the same with `-p` for each non-default package both sides changed, and `cargo test -p
-      --no-fail-fast` each package both sides changed (its failures judged as the gate's: KNOWN only
-      passes, tools/known_failures.txt) (files changed base..HEAD and base..origin/main), again while
-      main moves meanwhile or before tools/land pushes (each round against the last); a conflict stops it, and once the rebase is finished by hand the next land checks and lands that; commits
-      the gate summary's KNOWN-BUT-PASSED lines removed from tools/known_failures.txt (but `rate:`
-      ones), its STALE-RATE lines (a `rate:` line whose REPRO passed) removed, and its STALE-COST lines lowered or dropped in tools/test_cost.txt (a line main changed
-      since kept); `tools/land
+      `tools/claim NAME`); `git fetch`; rebase W on origin/main (rerere off), a conflict stopping
+      with its files (the rebase left in progress in W); when the branch changes a manifest or
+      lock, `tools/locks --fix` (a stale lock refreshed in a commit of its own); prints `git diff
+      origin/main` of the union-merged lists (check it shows only the branch's own change); W's
+      `tools/policy.py`; W's `tools/gate.sh GATE ARGS` with its log in LOGS/NAME/gate-N.log;
+      prints the gate's summary, the log's path and `gate=EXIT`, and records the exit, HEAD and
+      origin/main in LOGS/NAME/record.json. Exit: the gate's, or 2 refused before it ran.
+  land NAME [--fixed]     in W: refused unless W is clean and its last gate passed (with --fixed: a
+      failure or failed check was fixed and its tests rerun by name); prints the commits after the
+      checked HEAD (refused if HEAD is no descendant of it); if origin/main moved past the checked
+      base, rebases as gate does, then (when both sides changed code, as tools/land counts it)
+      `cargo clippy --all-targets -- -D warnings`, the same with `-p` for each non-default package
+      both sides changed, and `cargo test -p --no-fail-fast` each package both sides changed
+      (files changed base..HEAD and base..origin/main), again while main moves meanwhile or before
+      tools/land pushes (each round against the last); a conflict stops it, and once the rebase is
+      finished by hand the next land checks and lands that; commits the gate summary's STALE-COST
+      lines lowered or dropped in tools/test_cost.txt (a line main changed since kept); `tools/land
       --delete` the one pushed copy origin/NAME or origin/*-NAME (plain `tools/land` with none); checks origin/main
       is HEAD; removes LOGS/NAME, so a later commit on NAME is gated before it lands. W keeps NAME
       checked out at the landed commit, its build warm for the next fix: `wt release` stays the
@@ -35,12 +27,10 @@ Gate), every step checked and reported, run from any checkout of the repo.
 
 LOGS is gate-logs/ in the repo's common git dir: one place per branch from any worktree, read by
 the next step. A failed check after a land's rebase is recorded like a failed gate."""
-import fnmatch, glob, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile, tomllib
+import fnmatch, glob, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tomllib
 
 sys.dont_write_bytecode = True
 TOOLS = os.path.dirname(os.path.abspath(__file__))
-HANDOFF = "notes/handoff.md"
-KNOWN = "tools/known_failures.txt"
 
 
 def load(name):
@@ -111,30 +101,13 @@ def mid_rebase(w):
 
 
 def rebase(w, code):
-    """Rebase W on origin/main; a conflict in notes/handoff.md takes main's side (`--ours` in a
-    rebase); any other stops, the rebase left in progress, exiting CODE. tools/known_failures.txt
-    merges by its driver (tools/known_failures_merge.py: each side's removals and additions, never
-    a removed line back), its report shown."""
+    """Rebase W on origin/main; a conflict stops, the rebase left in progress, exiting CODE."""
     r = run("git", "-c", "rerere.enabled=false", "rebase", "origin/main", cwd=w, check=False)
-    report = []
-    while True:
-        report += [l for l in r.stderr.splitlines() if l.startswith("known_failures_merge:")]
-        if not r.returncode:
-            break
+    if r.returncode:
         conflicts = git("diff", "--name-only", "--diff-filter=U", cwd=w).split()
-        if not conflicts or set(conflicts) - {HANDOFF}:
-            stop(f"rebase on origin/main stopped in {w} with conflicts in: {' '.join(conflicts) or '(none listed)'}\n"
-                 f"{(r.stderr or r.stdout).strip()}\nresolve them there (`git -c rerere.enabled=false rebase --continue`), "
-                 f"or `git rebase --abort`; then run this again", code)
-        if HANDOFF in conflicts:
-            git("checkout", "--ours", "--", HANDOFF, cwd=w)
-            git("add", "--", HANDOFF, cwd=w)
-            say(f"rebase: {HANDOFF} conflicted: took main's version")
-        # the commit may hold nothing else: then there is nothing left to commit
-        step = "--continue" if run("git", "diff", "--cached", "--quiet", cwd=w, check=False).returncode else "--skip"
-        r = run("git", "-c", "core.editor=true", "-c", "rerere.enabled=false", "rebase", step, cwd=w, check=False)
-    if report:
-        say(f"rebase: {KNOWN} set-merged, read it:\n" + "\n".join(report))
+        stop(f"rebase on origin/main stopped in {w} with conflicts in: {' '.join(conflicts) or '(none listed)'}\n"
+             f"{(r.stderr or r.stdout).strip()}\nresolve them there (`git -c rerere.enabled=false rebase --continue`), "
+             f"or `git rebase --abort`; then run this again", code)
     say(f"rebased on origin/main: {git('log', '--oneline', '-1', cwd=w)}")
 
 
@@ -145,7 +118,7 @@ def manifests(paths):
 
 
 def merged_lists(w):
-    """The paths .gitattributes gives a merge driver (union lists, known failures)."""
+    """The paths .gitattributes gives a merge driver (the union lists)."""
     p = os.path.join(w, ".gitattributes")
     if not os.path.exists(p):
         return []
@@ -174,7 +147,7 @@ def gate(name, args):
     lists = merged_lists(w)
     diff = git("diff", "origin/main", "--", *lists, cwd=w) if lists else ""
     if diff:
-        say(f"the merge-driven lists against origin/main (only the branch's own change may show):\n{diff}")
+        say(f"the union-merged lists against origin/main (only the branch's own change may show):\n{diff}")
     if shown("python3", "tools/policy.py", cwd=w):
         stop("policy failed (above): fix it in the branch; the gate did not run", 2)
     d = logs(w, name)
@@ -247,117 +220,25 @@ def checks(w, base, head):
 
 
 def crate_tests(w, name):
-    """`cargo test -p NAME --no-fail-fast` in W, shown and logged, its failures judged as the gate
-    judges a stage (tools/gate_failures.py against W's tools/known_failures.txt): True when it
-    passed or failed with KNOWN failures only."""
+    """`cargo test -p NAME --no-fail-fast` in W, shown: True when it passed."""
     c = ["cargo", "test", "-p", name, "--no-fail-fast"]
-    say(" ".join(c))
-    with tempfile.TemporaryDirectory() as t:
-        log = os.path.join(t, "test.log")
-        with open(log, "w") as f:
-            p = subprocess.Popen(c, cwd=w, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, text=True)
-            for line in p.stdout:
-                sys.stdout.write(line)
-                f.write(line)
-            rc = p.wait()
-        if not rc:
-            return True
-        sel, res = os.path.join(t, "sel"), os.path.join(t, "res")
-        open(sel, "w").write(f"run land.test {' '.join(c)}\n")
-        open(res, "w").write(f"land.test {rc} {log}\n")
-        r = run("python3", os.path.join(TOOLS, "gate_failures.py"), sel, res, w, cwd=w, check=False)
-    print(r.stdout, end="")
-    if r.returncode in (0, 3):
-        say(f"{' '.join(c)}: KNOWN failures only ({KNOWN}): passes as at the gate")
-        return True
-    say(f"failed: {' '.join(c)}")
-    return False
+    if shown(*c, cwd=w):
+        say(f"failed: {' '.join(c)}")
+        return False
+    return True
 
 
 COST = "tools/test_cost.txt"
 
 
-def merge_costs(base, head, main):
-    """tools/test_cost.txt's lines merged three ways over the gated base: per binary HEAD's line,
-    or MAIN's where only main changed it, the larger where both did; a line either side removed
-    stays removed."""
-    lines = lambda t: {f[0]: f[1] for l in t.splitlines() if len(f := l.split()) == 2 and not f[0].startswith("#")}
-    b, h, m = lines(base), lines(head), lines(main)
-    out = []
-    for name in dict.fromkeys([*h, *m]):
-        hv, mv, bv = h.get(name), m.get(name), b.get(name)
-        if (hv is None and bv is not None) or (mv is None and bv is not None):
-            continue
-        if hv is None or hv == bv:
-            v = mv
-        elif mv is None or mv == bv:
-            v = hv
-        else:
-            v = max(hv, mv, key=float)
-        out.append(f"{name} {v}\n")
-    return "".join(out)
-
-
-def reread(w, rec, main):
-    """(exit, summary) of the last gate's summary read again (tools/gate_failures.py on the files the
-    gate kept) against the known list the landing carries: HEAD's merged with MAIN's over the gated
-    base (tools/known_failures_merge.py), an issue kept when MAIN has it or the branch added it,
-    and the cost lines merged likewise (merge_costs); a test whose lines both sides changed gets the
-    branch's removals and main's additions, as the land's rebase resolves it.
-    None when there is nothing to read: no kept files."""
-    log = rec.get("log")
-    text = open(log, errors="replace").read() if log and os.path.exists(log) else ""
-    m = re.findall(r"^== summary again .*: python3 \S*gate_failures\.py (\S+) (\S+)$", text, re.M)
-    if not m or not all(os.path.exists(p) for p in m[-1]):
-        return None
-    show = lambda rev, path: run("git", "show", f"{rev}:{path}", cwd=w, check=False)
-    texts = [show(rev, KNOWN).stdout for rev in (rec["base"], rec["head"], main)]
-    kfm = load("known_failures_merge.py")
-    has = lambda rev, path: show(rev, path).returncode == 0
-    exists = lambda issue: has(main, issue) or (has(rec["head"], issue) and not has(rec["base"], issue))
-    merged, _ = kfm.merge(*texts, exists)
-    with tempfile.TemporaryDirectory() as root:
-        os.makedirs(os.path.join(root, "tools"))
-        with open(os.path.join(root, KNOWN), "w") as f:
-            f.write(merged)
-        with open(os.path.join(root, COST), "w") as f:
-            f.write(merge_costs(*(show(rev, COST).stdout for rev in (rec["base"], rec["head"], main))))
-        for line in kfm.records(merged)[1]:
-            issue = os.path.join(root, line.split()[2])
-            os.makedirs(os.path.dirname(issue), exist_ok=True)
-            open(issue, "w").close()
-        r = run("python3", os.path.join(TOOLS, "gate_failures.py"), *m[-1], root, cwd=w, check=False)
-    return r.returncode, r.stdout
-
-
-STALE_KNOWN = re.compile(r"^   KNOWN-BUT-PASSED: (\S+) \(", re.M)
-STALE_RATE = re.compile(r"^   STALE-RATE: (\S+) (\S+) \(", re.M)
 STALE_COST = re.compile(r"^   STALE-COST: (\S+) \((?:.*under its line (\S+) / .*: lower it to (\S+)|its crate ran, it did not: drop the line)\)$", re.M)
 
 
 def apply_stale(w, summary):
-    """Applies the summary's KNOWN-BUT-PASSED, STALE-RATE and STALE-COST lines to W's lists: each
-    listed test's lines removed but its `rate:` ones, each replayed `rate:` line that passed removed, each cost line lowered or dropped where it still reads as the
-    gate saw it. Commits the change; returns its lines (empty when nothing changed)."""
-    done, paths = [], []
-    gone = set(STALE_KNOWN.findall(summary))
-    rates = set(STALE_RATE.findall(summary))
-    p = os.path.join(w, KNOWN)
-    if (gone or rates) and os.path.exists(p):
-        out = []
-        for line in open(p).read().splitlines(keepends=True):
-            f = line.split()
-            # a failure names a test by its libtest path, its crate dropped (gate_failures.test_path)
-            path = "" if not f else f[0] if f[0].startswith("sim-sweep:") else f[0].rpartition("/")[2]
-            if len(f) > 1 and not line.startswith("#") and path in gone and not f[1].startswith("rate:"):
-                done.append(f"{KNOWN}: removed (KNOWN-BUT-PASSED) {line.strip()}")
-                continue
-            if len(f) > 1 and not line.startswith("#") and (f[0], f[1]) in rates:
-                done.append(f"{KNOWN}: removed (STALE-RATE) {line.strip()}")
-                continue
-            out.append(line)
-        open(p, "w").write("".join(out))
-        paths.append(KNOWN)
+    """Applies the summary's STALE-COST lines to tools/test_cost.txt: each line lowered or dropped
+    where it still reads as the gate saw it. Commits the change; returns its lines (empty when
+    nothing changed)."""
+    done = []
     costs = {m.group(1): (m.group(2), m.group(3)) for m in STALE_COST.finditer(summary)}
     p = os.path.join(w, COST)
     if costs and os.path.exists(p):
@@ -374,10 +255,8 @@ def apply_stale(w, summary):
                     line = f"{f[0]} {to}\n"
             out.append(line)
         open(p, "w").write("".join(out))
-        paths.append(COST)
     if done:
-        git("commit", "-qm", "land: the gate's stale known-failure and test-cost lines\n\n" + "\n".join(done),
-            "--", *paths, cwd=w)
+        git("commit", "-qm", "land: the gate's stale test-cost lines\n\n" + "\n".join(done), "--", COST, cwd=w)
     return done
 
 
@@ -396,16 +275,10 @@ def land(name, fixed):
     log = rec.get("log")
     text = open(log, errors="replace").read() if log and os.path.exists(log) else ""
     summary = text[text.rfind("== test stages:"):]
-    if rec["exit"] not in (0, 3):
-        again = None if fixed else reread(w, rec, main)
-        if again:
-            summary = again[1]
-        if again and again[0] in (0, 3):
-            say(f"the gate's summary read again against origin/main's known failures exits {again[0]}:\n{again[1].rstrip()}")
-        elif not fixed:
+    if rec["exit"] != 0:
+        if not fixed:
             stop(f"the last check failed ({rec['failed']}): fix it, rerun its tests by name, then land with --fixed", 1)
-        else:
-            say(f"landing with --fixed after: {rec['failed']}")
+        say(f"landing with --fixed after: {rec['failed']}")
     head = git("rev-parse", "HEAD", cwd=w)
     ancestor = lambda a, b: run("git", "merge-base", "--is-ancestor", a, b, cwd=w, check=False).returncode == 0
     # a land's rebase stopped on a conflict and finished by hand: HEAD is the rebased branch
@@ -447,7 +320,7 @@ def land(name, fixed):
             head = new
             git("fetch", "-q", "origin", "main", cwd=w)
             main = git("rev-parse", "origin/main", cwd=w)
-        # the gate's KNOWN-BUT-PASSED, STALE-RATE and STALE-COST lines, applied to the tree being landed
+        # the gate's STALE-COST lines, applied to the tree being landed
         for line in apply_stale(w, summary):
             say(f"applied: {line}")
         head = git("rev-parse", "HEAD", cwd=w)

@@ -3,7 +3,7 @@
 # of BRANCH, made from BASE when new; list: path and branch): a new branch starts at origin/main, a
 # stale local branch is reset to its pushed copy (naming the refs still holding what it dropped), an ancestor fast-forwards, a local
 # branch without a pushed copy that origin/main contains (landed earlier) fast-forwards to origin/main, a branch a worktree holds is handed back, a dirty worktree moves
-# nothing, a leftover bisect is ended, the known-failures merge driver is set, and the fuzz target loses
+# nothing, a leftover bisect is ended, and the fuzz target loses
 # its release profiles, or everything when its build key changed. Exit 1 on a mismatch.
 set -eu
 claim=$(cd "$(dirname "$0")" && pwd)/claim
@@ -44,7 +44,6 @@ git branch other task
 w=$("$claim" task 2> "$d/err")
 check "stale local reset to the pushed copy" "$(git -C "$w" rev-parse HEAD)" "$(git rev-parse origin/coord-task)"
 check "dropped commits named where kept" "$(grep -c 'each is still on other' "$d/err")" "1"
-check "merge driver set" "$(git config merge.known-failures.driver)" "python3 tools/known_failures_merge.py %O %A %B"
 # a new branch starts at origin/main as fetched
 w2=$("$claim" fresh 2> /dev/null)
 check "new branch at origin/main" "$(git -C "$w2" rev-parse HEAD)" "$(git rev-parse origin/main)"

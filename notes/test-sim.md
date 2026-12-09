@@ -3,7 +3,7 @@
 
 ## Running and replaying
 - `cargo run --bin sim-sweep -- --seeds N [--from S] [--only a,b] [--blocked] [--budget-secs T] [--jobs J] [--out DIR] [--list]` (dev profile, about 1.3x the release time). Runs seed-major across scenarios on J threads until done or out of budget; prints failures per scenario with each seed's replay; `--out` writes `DIR/failing-seeds.txt`; exits 1 on any failure. Sizes: notes/testing.md, Sizes.
-  - Its `N failing` summary leaves out KNOWN failures: a script judging a sweep greps `failing: osis_sim`, never ` 0 failing`.
+  - A script judging a sweep reads its exit or greps `failing: osis_sim`, never ` 0 failing`.
   - A sweep cut by its budget says so only in its per-scenario seed counts.
   - A seed past `OSIS_SEED_TIMEOUT_SECS` fails as hung (notes/test-harnesses.md, Seed runners).
 - **Replaying a seed**: a failure prints `osis_sim::replay("<scenario>", <seed>)` and the same run as `sim-sweep --seeds 1 --from <seed> --only <scenario>`. Call it from a test (`cargo test -p osis-sim --test it`), then write a minimal reproducer of the broken property; never pin the seed (notes/principles.md).

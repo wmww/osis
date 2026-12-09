@@ -84,7 +84,7 @@ const TWICE_EVERY: u64 = 4;
 // the model holds; a removed node reads and keeps nothing of the history; no needed body is
 // deleted everywhere.
 #[test]
-#[ignore = "property"]
+#[ignore = "issues/differential-classes.md"]
 fn histories_hold_their_closure_plain() {
     let (n, accounts, len, _) = size();
     worlds("histories_hold_their_closure_plain", |seed| history(seed, n, accounts, len, seed % 2 == 1));

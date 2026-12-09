@@ -210,7 +210,7 @@ def derive(n):
         if rs:
             # a part's time in a run is its checks summed (a stage checked twice in one gate)
             split_whole(top, limits[top][:2], [{k: tuple(map(sum, zip(*v))) for k, v in r.items()} for r in rs])
-        # a limit of its own holds each check (each rate replay), so its spread is over checks
+        # a limit of its own holds each check, so its spread is over checks
         for k in sorted({k for r in rs for k in r if k in limits and k not in whole_of and k != top}):
             v = [x for r in rs for x in r.get(k, [])]
             spread = lambda i: ", ".join(f"{q} {f(x[i] for x in v) / u:.1f}" for q, f in (("median", statistics.median), ("p90", p90), ("most", max)))

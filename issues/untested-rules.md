@@ -38,7 +38,7 @@ Cost-only plants left (each changes work, never a result; no counter to see it b
 - Forensic support (the shredding tests' attacker): `forensic_unit_slot`, `forensic_clear_row` and the padding check of a row it opens: weakening the attacker passes every test, so the oracle wants a test that it recovers each kind of row.
 
 ## osis-perm
-Plants (timeline.rs, graph.rs, types.rs) that fail no osis-perm, osis-engine, osis-keys or osis test but the two already listed in tools/known_failures.txt:
+Plants (timeline.rs, graph.rs, types.rs) that fail no osis-perm, osis-engine, osis-keys or osis test:
 - `edges_at`: `self.paths.closed_by_part(&g, at)` as `false` (a thing closed before `at` reads none there either way, unless a closing part that applied at `at` is voided later: not read through).
 - graph `set`: a record grant's explicit copy kept (`*e != RECORD_GRANT` as `true`): memory only, every read gives the record grant alike.
 

@@ -79,9 +79,9 @@ PLANTS = [
     ("core/crypto/src/lib.rs", None, "\nfn planted(x: X) { x.test_copy(); }\n"),
     ("core/perm/src/lib.rs", None, "\nfn planted(b: B) { let _ = Checked(b); }\n"),
     ("core/engine/src/apply/mod.rs", None, "\nfn planted(b: B) { let _ = Checked::verified(b); }\n"),
-    # known_failures
-    ("tools/known_failures.txt", None, f"osis-engine/planted::no_such_test_fn - {ISSUE} x\nsim-sweep:no_such_scenario - {ISSUE} x\n"
-     f"planted::a - issues/planted-missing.md x\nplanted::b - {ISSUE} (\n"),
+    # ignore_issues: an issue that does not exist, one not naming the test
+    ("core/base/src/planted_ignore.rs", None, "#[test]\n#[ignore = \"issues/planted-missing.md\"]\nfn planted_ignored_gone() {}\n"
+     f"#[test]\n#[ignore = \"{ISSUE}\"]\nfn planted_ignored_unnamed() {{}}\n"),
     # test_cost
     ("tools/test_cost.txt", None, "planted-crate/it 3\nosis-base/planted 0\n"),
     # row_prefixes
@@ -108,7 +108,6 @@ PLANTS = [
     ("notes/planted-registry.md", None, "# Planted\n> Summary: planted.\n\n## Open\n<!-- registry -->\n1. a\n2. b\n2. c\n\n## Other\n5. x\n1. y\ntext\n<!-- registry -->\n"),
     # union_lists: a duplicate line in each union-merged list, a key listed twice, a union list unchecked
     ("core/base/testenv-known.txt", None, f"{V}BENCH_MS\n"),
-    ("tools/known_failures.txt", None, f"osis-engine/planted::no_such_test_fn - {ISSUE} x\n"),
     (".gitattributes", None, "notes/time-limits.md merge=union\n"),
     # dead_words through its prefilter: mixed case, a case-sensitive word, a lookahead's `$` at a line's end
     # (split, so this file names none)
@@ -157,11 +156,8 @@ EXPECT = [  # regexes the output must hold
     r"core/crypto/src/lib\.rs:\d+: a world-copy hook outside tests",
     r"core/perm/src/lib\.rs:\d+: osis_crdt::Checked built outside",
     r"core/engine/src/apply/mod\.rs: 2 Checked::verified uses, want 1",
-    r"osis-engine/planted::no_such_test_fn: no such test in osis-engine",
-    r"planted::a: want CRATE/PATH",
-    r"sim-sweep:no_such_scenario: no such sim scenario",
-    r"issues/planted-missing\.md: no such issue file",
-    r"bad pattern '\('",
+    r"core/base/src/planted_ignore\.rs:2: #\[ignore\] names issues/planted-missing\.md, which does not exist",
+    r"core/base/src/planted_ignore\.rs:5: #\[ignore\] names issues/sync-unbuilt\.md, which does not name the test planted_ignored_unnamed",
     r"tools/test_cost\.txt: planted-crate/it: want CRATE/NAME, CRATE a workspace package",
     r"tools/test_cost\.txt:\d+: want `CRATE/NAME G` \(G over 0\), got 'osis-base/planted 0'",
     r"sync store: row key 'zq/x' \(core/sync/src/life\.rs:\d+ PLANTED_SUB\) and 'zq/' \(core/sync/src/life\.rs:\d+ PLANTED_ROW\) collide|sync store: row key 'zq/' \(core/sync/src/life\.rs:\d+ PLANTED_ROW\) and 'zq/x' \(core/sync/src/life\.rs:\d+ PLANTED_SUB\) collide",
@@ -178,7 +174,6 @@ EXPECT = [  # regexes the output must hold
     r"tools/code_refs_allow\.txt:\d+: `planted_listed_name` listed twice",
     r"tools/code_refs_allow\.txt:\d+: duplicate of line \d+",
     r"core/base/testenv-known\.txt:\d+: duplicate of line \d+",
-    r"tools/known_failures\.txt:\d+: duplicate of line \d+",
     r"\.gitattributes: notes/time-limits\.md has merge=union but no stale-line check",
     r"notes/planted-registry\.md:\d+: registry item 2 after 2 in ## Open",
     r"notes/planted-registry\.md:\d+: <!-- registry --> belongs on the line under a section's heading",
