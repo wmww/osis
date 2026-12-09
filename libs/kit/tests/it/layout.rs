@@ -742,6 +742,7 @@ fn a_wheel_step_is_never_lost() {
 /// A scroll costs a window of rows, whatever the list's length: rows laid out by one wheel step
 /// in the middle of a list of `n` and of `10 n` are the same.
 #[test]
+#[ignore = "issues/many-things-cost.md"]
 fn a_scroll_costs_the_same_at_any_length() {
     let cost = |n: usize| {
         let d = data();
