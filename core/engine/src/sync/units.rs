@@ -910,13 +910,14 @@ fn admin_hold(core: &Core, a: &Tid) -> AdminHold {
 /// The mint admin of `x` when `x` has no grants of its own, so that the node's role on it is its
 /// role on the mint admin capped by the record grant, and its secrets are the mint admin's
 /// derived (spec/keys.md §3 Derived epochs): minted with no key, no sharing point
-/// (`Core::sharing_point`), and no secrets or link key of its own. Reads `x`'s own
-/// rows alone, none of the mint admin's.
+/// (`Core::sharing_point`), no secrets or link key of its own, and its mint admin not destroyed
+/// (a destroyed thing holds nothing for keys, `rotation::members::key_skip`). Reads `x`'s own
+/// rows and whether its mint admin is destroyed.
 pub(crate) fn plain_admin(core: &Core, x: &Tid) -> Option<Tid> {
     let r = core.created(x)?;
     let a = r.mint_admin().filter(|_| r.key().is_none())?;
     let own = core.ix.secrets.contains_key(x) || core.link_keys.contains_key(x);
-    (!own && !core.sharing_point(x)).then_some(a)
+    (!own && !core.ix.destroyed.contains(&a) && !core.sharing_point(x)).then_some(a)
 }
 
 /// `class_of` of `x` with no grants of its own, by its mint admin `a`'s row (`AdminHold`, kept up
