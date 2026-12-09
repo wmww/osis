@@ -1059,7 +1059,7 @@ fn rotation_holds_plain() {
 /// Small size (a tenth of large) or large under `OSIS_FULL=1`; seeds: OSIS_ROTATION_START,
 /// OSIS_ROTATION_SEEDS.
 #[test]
-#[ignore = "property"]
+#[ignore = "issues/rotation-holds-uncovered-read.md"]
 fn rotation_holds_large() {
     let s = osis_base::testenv::Seeds::from_env("OSIS_ROTATION_START", "OSIS_ROTATION_SEEDS", osis_base::testenv::large(0..1_000));
     tally(&s.run("rotation::tests_property::rotation_holds_large", replay, rotation_history));
