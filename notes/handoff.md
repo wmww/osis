@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-gate5`: gate cost re-measured, known-failures hygiene with traced/untraced noted (workflow). Terms round 2 landed (0f15db82b3); left: ~330 `signer` identifiers, files then under edit (listed in tools/policy.py DEAD_WORDS_OK), the `sync.0` row.
+- `davit-gate5-review`: review of the gate5 test cuts (ba7ff5b383, 53e139f5db); settle issues/late-copy-wake-untested.md (workflow). Gate cost is in issues/test-time.md: properties grew, not default tests. Left from terms: ~330 `signer` identifiers, files listed in tools/policy.py DEAD_WORDS_OK, the `sync.0` row.
 - `davit-forks-stores-review`: review of fork piece 5 (e78bb8d121): trace store-reader-unserved (6/40 seeds), judge store-other-side-role-entries, deposit leak, SIDES_MAX.
 - `davit-conv2-tail`: the rest of convergence piece 2 (the setting as a drop input, a keyset wanting its carried lowerings, the per-cause spec clauses); then piece 3. The freed-chunk delete is landed and reviewed (14071411c1).
 - `davit-rotation-leak`: tracing issues/rotation-holds-departed-rotator-epoch.md (a node opens an epoch rotated to shut it out; security). The harness review landed (6b4c796c1c).
