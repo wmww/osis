@@ -2,7 +2,7 @@
 > Summary: For the next coordinator: what is in flight, what comes next, what waits on Tess. The route is notes/priorities.md; standing rules notes/agents/coordinator.md. Written by Davit.
 
 ## In flight
-- `davit-gate7`: `date_due` cost by design (issues/test-time.md lever 5) (workflow). Budget review landed (f034e6ca55): no leftovers; the caps' full marks and the deposit budget re-pull on exact conditions, not guesses.
+- `davit-netmodel`: review of 9ad233825f (Held tops and codec); NetStream/NetShared modelled to the current opens rules, the digest and Lost flags dropped (cleanup). Gate7 landed: `date_due` share of `rotation_holds_large` about 22% to 18%; the rest is spread (debug `check_row` a quarter).
 - `davit-history-review`: review of the history redesign (139750e78c): `Dropped::dated` vs brute-force fetch-back, purge on replace by written time, settings dropped early (waiting for the setting), the convergence differential, the scale limit (forward). Store sides design: notes/store-sides-design.md, build next.
 - `davit-harness-found`: engine harness `answer_wants` spec-strict (issues/engine-harness-loose-found.md) (cleanup). Models review landed (081c31497f): held-model purge author fixed (the author rename had swapped it); NetStream digest/Lost rework stays in issues/models-lag.md.
 - `davit-verdicts-review`: review of verdicts pieces 1-2 (088d76dafc, 0d263234f1, 958133d365): unrecorded reads left, one drop reason per part, issues/class-row-and-walk-differ.md (forward).
