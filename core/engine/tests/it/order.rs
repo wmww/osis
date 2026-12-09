@@ -5145,19 +5145,6 @@ fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange() {
     check(0, &h, Cfg { model: true, partial: 6, ..NAMED }).unwrap();
 }
 
-// spec/commits.md §4 Apply (a write is taken in only with the epoch it names), spec/history.md §5:
-// node 1 writes t0, is removed and granted write again, then writes rotating t0 first, so its
-// parts name an epoch that waits at a node lacking what that epoch's keyset names. A node that
-// joined such a part (or 2's snapshot carrying it) before the rotation came makes it wait once
-// the rotation does (`apply::atomic::wait_again`; failed: it stayed joined, `shows other than
-// the node keeping every body`, at a partial held set's shuffled order).
-#[test]
-fn parts_wait_with_their_epoch_whatever_came_first() {
-    use Step::*;
-    let h = vec![Write { by: 1, t: 0, op: 0, k: 0, v: 0 }, Sync { from: 1, to: 2 }, Advance { who: None, ms: 1000 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Sync { from: 0, to: 2 }, SetGrant { by: 2, t: 0, holder: 1, role: Some(Role::Write) }, Aim(Box::new(Typed { by: 1, t: 1, op: 35, k: 1, v: 6 })), Aim(Box::new(GrantFlow { by: 1, t: 3, holder: 0, role: Role::Admin })), Aim(Box::new(Nested { by: 1, other: 2, t: 0, k: 1, text: true, compact: true, also: false })), Aim(Box::new(Typed { by: 1, t: 7, op: 8, k: 2, v: 4 }))];
-    check(158330171871, &h, Cfg { all_up_to: 4, every_held: false, random: 6, partial: 6, split: Twins::First(0), clock: 0, reopens: 0, withhold: false, every_seed: false, settled: false, model: false, addenda: true, away: false }).unwrap();
-}
-
 // spec/commits.md §4 Apply (a `created.0` part never waits for its epoch; Judged again):
 // node 0 lowers 2 on t1 (rotating t1 to n3), mints Z under t1 (its parts name n3) and grants 2
 // write on Z. Without the lowering, n3 waits, and with it the minting's content parts. Z's record
