@@ -4,7 +4,7 @@
 ## In flight
 - `davit-notes-keys`: keys notes made true after two days of key rule changes (cleanup). Terms round 2 landed (0f15db82b3); left: ~330 `signer` identifiers, files then under edit (listed in tools/policy.py DEAD_WORDS_OK), the `sync.0` row.
 - `davit-forks-stores2`: fork piece 5 (stores judge by every side via trial_side). Piece 6 reviewed and landed (3b9985168c).
-- `davit-freed-chunk`: a hostile writer making an honest writer delete another thing's chunk. Convergence piece 2 nearly done and reviewed (c7df5cb764); left: the setting as a drop input, a keyset wanting its carried lowerings; then piece 3.
+- `davit-freed-chunk-review`: review of the salted freed-chunk delete (2648681495). Convergence piece 2 nearly done and reviewed (c7df5cb764); left: the setting as a drop input, a keyset wanting its carried lowerings; then piece 3.
 - `davit-harness4-review`: review of harness certificates (48274b612c; want-answering looser than the spec; two weakened checks to restore; workflow).
 
 ## Next, in order
