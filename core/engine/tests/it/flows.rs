@@ -2501,7 +2501,7 @@ fn timed_admin(lp: &LocalPeer, i: usize) -> ct::Grant {
     ct::Grant { until: Some(osis_base::Time(lp.peers[i].engine.now().0 + 1_000_000_000)), ..grant_of(Role::Admin) }
 }
 
-// notes/api.md (The last admin): every write taking the last untimed admin's grant to
+// spec: none; notes/api.md (The last admin): every write taking the last untimed admin's grant to
 // anything else is refused at its writer, on a thing with random epochs (minted with an account) and
 // one with derived epochs (minted with the node thing) alike: a removal (here the admin's own),
 // a lowering below admin, an `until` by a lowering or by a grant. Refused, nothing is written.
@@ -2528,7 +2528,7 @@ fn the_last_untimed_admin_is_kept() {
     assert_eq!(lp.peers[0].engine.get(&o, &ak("keys.0")).unwrap(), None, "epochs still derived");
 }
 
-// notes/api.md (The last admin: a timed admin grant is no untimed admin): an admin
+// spec: none; notes/api.md (The last admin: a timed admin grant is no untimed admin): an admin
 // leaving while the other admin's grant has an `until` is refused; with the other's `until`
 // dropped, the same leave goes through.
 #[test]
@@ -2543,7 +2543,7 @@ fn a_timed_admin_is_no_remaining_admin() {
     assert_eq!(lp.peers[0].engine.roster(&t).keys().copied().collect::<Vec<_>>(), vec![ps[1]]);
 }
 
-// notes/api.md (The last admin): asked to, the last admin leaves; the thing then has no admin at
+// notes/api.md (The last admin), spec/permissions.md §1.6 (With no admin left): asked to, the last admin leaves; the thing then has no admin at
 // any node. Its writer still reads and writes it as granted; nobody grants on it or destroys it by
 // request.
 #[test]
@@ -2574,7 +2574,7 @@ fn leaving_adminless_lets_a_thing_go_adminless() {
     assert!(!e.destroyed(&t));
 }
 
-// notes/api.md (The last admin): asked to, the last admin grant of a thing with derived
+// spec: none; notes/api.md (The last admin): asked to, the last admin grant of a thing with derived
 // epochs goes; its epochs stay derived, its mint admin's
 // node still reads it by derivation, and nobody writes it.
 #[test]

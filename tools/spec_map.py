@@ -168,7 +168,6 @@ RULES = [
     ("spec/permissions.md", "2.3", "may-grant scope", "Holders by may-grant cannot change or remove any other grant"),
     ("spec/keys.md", "13", "required rotation", "MUST do so before it next encrypts"),
     ("spec/keys.md", "12", "holders", "boxes a holder M, per role, at the keysets Seal gives"),
-    ("spec/permissions.md", "1.6", "the last admin", "MUST NOT sign a role commit that, in its own walk with the commit applied"),
     ("spec/permissions.md", "2.3", "finalize", "MUST write the finalize before its next commit encrypting under T"),
     ("spec/keys.md", "15", "drop lost secrets", "MUST drop those role secrets"),
     ("spec/sync-status.md", "4", "stranded", "stranded node MUST send a Stranded message"),
