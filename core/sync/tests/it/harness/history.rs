@@ -739,8 +739,9 @@ pub fn shared(n: usize) -> World {
 }
 
 /// A world of `accounts` accounts over `nodes` nodes: one node each, each account every other's
-/// contact (`introduce`), then a node paired to each account in turn (`World::pair`), quiet,
-/// handing its commits to the reference from now on. Nodes find each other only as the product
+/// contact (`introduce`), then a node paired to each account in turn (`World::pair`), quiet.
+/// It hands nothing to the reference: a test checking against it builds its world with
+/// `oracle_world`. Nodes find each other only as the product
 /// does: whom each dials is `Engine::dial_peers` (contacts' dial lists). Drawn per seed (IDs,
 /// keys and tie-breaks); built once per (seed, shape) per process and copied
 /// (`osis_base::copying::cached`: a history plays twice, and several tests share seeds). Its
@@ -768,11 +769,18 @@ pub fn world_of(seed: u64, accounts: usize, nodes: usize) -> World {
             let twins = firsts.into_iter().map(|(a, i)| (a, twin(&mut w, i))).collect();
             w.history.twins = Some(Twins(std::sync::Mutex::new(twins)));
             w.history.know = vec![BTreeSet::new(); nodes];
-            w.history.harvest = true;
             w
         },
         |w: &mut World| w.copy(),
     )
+}
+
+/// `world_of`, handing every commit a step writes to the reference (`harvest`), which `check`,
+/// `reference` and `lost` read: only a test reading them pays for the twins' ingest.
+pub fn oracle_world(seed: u64, accounts: usize, nodes: usize) -> World {
+    let mut w = world_of(seed, accounts, nodes);
+    w.history.harvest = true;
+    w
 }
 
 /// Every account becomes every other's contact (notes/keys-holders.md): of each pair of accounts,
@@ -805,6 +813,7 @@ pub fn introduce(w: &mut World) {
 /// parts), and the engine joins the parts a later copy carries (spec/commits.md §4). It is
 /// handed no commit in `lost`.
 pub fn reference(w: &mut World, lost: &BTreeSet<CommitId>) -> Refs {
+    assert!(w.history.harvest || w.history.events.is_empty(), "a reference of a world not built by `oracle_world`");
     for i in 0..w.len() {
         harvest(w, i);
     }

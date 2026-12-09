@@ -8,7 +8,7 @@
 //! both hold it, so node 2 keeps the thing's unit unread; then it runs to quiet.
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, Holder, check, reads_as, reference, world_of};
+use crate::harness::history::{Gives, Holder, check, oracle_world, reads_as, reference};
 use crate::harness::lies::Lie;
 use crate::harness::{DiskFault, Loss, Step, World, fixture, play};
 use osis_base::testenv::Seeds;
@@ -64,7 +64,7 @@ impl Drop for Failing {
 /// A copy of seed `seed`'s world after the common start, built once per process.
 fn started(seed: u64) -> World {
     fixture(&format!("sims start {seed}"), || {
-        let mut w = world_of(seed, 3, 3);
+        let mut w = oracle_world(seed, 3, 3);
         w.cap = crate::harness::STORM_CAP;
         let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
         w

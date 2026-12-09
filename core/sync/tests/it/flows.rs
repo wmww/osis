@@ -18,8 +18,8 @@ use osis_engine::flows::Lowering;
 #[test]
 fn a_raced_grant_is_resealed_at_a_complete_passs_end() {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, check, world_of};
-    let mut w = world_of(0, 4, 4);
+    use crate::harness::history::{Gives, check, oracle_world};
+    let mut w = oracle_world(0, 4, 4);
     w.cap = crate::harness::STORM_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 3, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
@@ -145,8 +145,8 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
 #[test]
 fn a_reader_joining_after_role_compaction_judges_alike() {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, check, value_ak, world_of};
-    let mut w = world_of(0, 4, 4);
+    use crate::harness::history::{Gives, check, oracle_world, value_ak};
+    let mut w = oracle_world(0, 4, 4);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 2, Gives::Writes), Write(2, 0), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Write(2, 0), Run], String::new());
     let t = w.history.things[0].0;
     let secrets = osis_base::Ak::new("secrets.0").unwrap();

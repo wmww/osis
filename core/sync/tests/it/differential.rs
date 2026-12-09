@@ -5,7 +5,7 @@
 //! under `OSIS_FULL=1`); a failure prints the history as a script, `OSIS_SYNC_SHRINK=1` shrinks
 //! it. A failure is a finding: its reproducer is a new hand-written test, never the seed.
 
-use crate::harness::history::{Lost, check, history, size, world_of};
+use crate::harness::history::{Lost, check, history, oracle_world, size, world_of};
 use crate::harness::{Step, World, play, shrinking};
 use osis_base::testenv::Seeds;
 
@@ -44,7 +44,7 @@ fn checked(seed: u64, accounts: usize, n: usize, steps: &[Step], replay: String,
 /// A history played to quiet, with its script (printed, and kept for a shrink, if dropped in a panic).
 fn played_with(seed: u64, accounts: usize, n: usize, steps: &[Step], replay: String, twice: bool) -> (World, osis_base::testenv::Script<Step>) {
     let played = |replay: String, again: bool| {
-        let mut w = world_of(seed, accounts, n);
+        let mut w = oracle_world(seed, accounts, n);
         if again {
             w.untrace();
         }
