@@ -572,7 +572,7 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
         each.insert(t, osis_commit::Path { purge: 0, things: listed, direct });
     }
     let one = osis_commit::Path::one_of(each.iter(), node, node);
-    // the shape rules (spec/commits.md §2: one grant per role commit) give one path; a hostile
+    // the flows write each role commit's grants on one target, so one path serves; a hostile
     // writer past them (`skip_writer_rules`: grant writes on several things) states the empty one
     debug_assert!(one.is_some() || each.is_empty() || core.skip_writer_rules, "a role commit's things are reached along one path: {each:?}");
     Ok(one)

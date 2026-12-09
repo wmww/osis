@@ -55,7 +55,7 @@ A link ends when L leaves K; a sharer node's explicit removal of L decides which
 - It writes the removal only after a complete pass of K's units (spec/sync-status.md §1), however long the pass takes. For an expiry, the pass ends after `until`.
 - The explicit removal puts L's may-grant grants in question: one its frontier names stands, and one it does not name is dropped (spec/validity.md §1.4).
 - An explicit removal of L from K, finalizing or not, removes S's strong to the seed thing in the same transaction, so the seed thing goes (spec/sync-set.md §3).
-- A joiner that may still hold the seed is removed only together with L, both removals in one commit with one rotation of K (spec/commits.md §2); a new link is a new L.
+- A joiner that may still hold the seed is removed only together with L, both removals in one commit with one rotation of K; a new link is a new L.
 - A removal from S does not end a link: the removed party reads through L until L is removed from K. An implementation MUST tell whoever removes a holder of S which of S's links still work, and let any node acting as S remove their L.
 
 ## 5. Locators

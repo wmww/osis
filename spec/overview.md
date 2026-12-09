@@ -154,7 +154,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Log**: write an entry into one's own store under a unit (spec/sync.md §1 Entry).
 - **Logged again once**: the bound on logging a body again at a source after a delete (spec/sync-judgement.md §5).
 - **Lost access**, **retain**: dropping what a node can no longer read, and the read-only copy it may keep (spec/keys.md §15, §16).
-- **Lowering**, **timed admin write**: a grant write giving below admin at its `ts`; an explicit write giving admin until a later time, which is none (spec/validity.md §1.1).
+- **Lowering**: a grant write, no self-removal and no finalize, giving below admin at its `ts` (spec/validity.md §1.1).
 - **Main session**, **client session**: a session acting as the node, and one acting as a client thing by a bearer secret (spec/sync-transport.md §6).
 - **May-grant**: a grant's flag letting its holder add holders up to its role (spec/permissions.md §2.2, §2.3 May-grant grant).
 - **Mint admin**: the admin a thing's creation record names (spec/permissions.md §1.3).

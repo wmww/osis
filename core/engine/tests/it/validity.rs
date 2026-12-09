@@ -3220,7 +3220,7 @@ fn relink_waits_for_a_commit_pending_on_the_aspect() {
     assert_eq!(e.relink(&lost, &[t].into(), &mut |_, _| true).unwrap(), None, "a commit pends on the aspect");
 }
 
-// spec/wire.md §4 position 12, spec/validity.md §1.7 (made as an explicit write carries a frontier): an explicit grant
+// spec/wire.md §4 position 12, spec/validity.md §1.7 (made as explicit writes carries one **frontier**): an explicit grant
 // write carries a frontier iff it audits. A lower role with none is refused (it would drop
 // every write of the holder's), as is a frontier on a write whose `until` is alive (it audits
 // nothing); `Engine::needs_frontier` says which.

@@ -213,7 +213,7 @@ fn a_finalize_lets_the_guest_hear_out() {
     assert!(lp.peers[2].engine.lost_leaving().unwrap().timed.contains_key(&t));
 }
 
-// spec/commits.md §2, spec/permissions.md §2.3 (Finalize): a writer never writes a removal of
+// spec/permissions.md §2.3 (Finalize): a writer never writes a removal of
 // another's grant with no frontier unless the grant is past its `until`: that would be a void
 // finalize, a removal by an admin that cuts off nobody.
 #[test]

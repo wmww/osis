@@ -357,9 +357,9 @@ fn removing_the_holder_one_acts_through_is_a_self_removal() {
     }
 }
 
-// spec/commits.md §2: a role commit changes at most one grant, a shape rule binding the writer
-// alone; a receiver judges each grant write on its own. B, admin of T1 by its own grant and
-// of T2 only through H, writes past the writer's rules one role commit granting C write on both.
+// spec/commits.md §2: a role commit carries any number of grant writes, each judged alone. B,
+// admin of T1 by its own grant and of T2 only through H, writes past the flows one role commit
+// granting C write on both.
 // No one path serves both things, so it states the Interim one; it is written, and a receiver
 // judges T1's grant write on its own. Fails where the writer asserts one path for every role
 // commit, shape rules skipped or not.

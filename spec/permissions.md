@@ -85,7 +85,7 @@ A thing holds no role from its close on, and nothing gives it one again.
 A grant write sets one holder's grant on a thing; an explicit write needs admin along its path, and the other three kinds need less and can do less.
 
 ### 2.1 Entries
-- A **grant write** grants, changes or removes a grant: a write to the target's `roles.0`, or `signers.0` for a key's grant (§2.4), in a role commit (spec/commits.md §2 says how many one may carry).
+- A **grant write** grants, changes or removes a grant: a write to the target's `roles.0`, or `signers.0` for a key's grant (§2.4), in a role commit (spec/commits.md §2).
 - Every grant write resets the holder's **current entry**: the entry created by the grant write in force on that grant in its writer's walk (spec/validity.md §1: the last applied write on it, where that put an entry), whatever the `roles.0` state holds of it.
 - A grant or change also writes a new entry holding the whole grant (spec/crdt.md §5.6 `put_new`).
 - A removal of a holder with no current entry (a record grant, or a grant already removed) resets an entry of its own delta: a record keyed by the holder at a fresh counter of the delta, holding the reset alone (spec/crdt.md §5.6). Its creation is that delta, so it is never waited for. A removal of an absent grant is a grant write too.
@@ -109,10 +109,10 @@ Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes)
 - **Self-removal**: a grant write on grant (X, T) whose path ends at X: X is its last listed thing, or the thing it is signed as where it lists none. A write on key k's grant on S, in a commit signed by k as S that states no thing for S, is a self-removal too, its path empty.
   - It applies iff its path gives admin on X (a thing leaving by itself: by its key hop alone; a key: whatever its grant gives) and it **lowers**: removes the grant, or sets no component of role, may-grant flag and `until` above the grant's value and no `floor` below it. An unchanged rewrite and a removal of an absent grant lower; a write that does not lower applies nothing.
   - It needs no authority on the target, carries no rotation (spec/keys.md §13 Rotation duties) and no frontier, and puts nothing in question (spec/validity.md §1); it rests on the grant it lowers as on its path.
-- **Finalize**: a removal of another holder's grant that carries no frontier and is no self-removal.
+- **Finalize**: a removal of another holder's grant, in a commit carrying no frontier, that is no self-removal. A writer writes one only of a grant past its `until` by its own clock (the writer's check).
   - It applies (spec/validity.md §1) iff the grant is past its `until` at the removal's `ts`, as the timeline orders it, and its path gives write on the target and a role there at least the grant's (a timed admin grant needs admin); else it applies nothing, whoever wrote it. A renewal ordered before it counts: the finalize then ends a superseded write and applies nothing.
   - It puts nothing in question, gets no verdict and leaves the hop as restored as it was (spec/validity.md §1), so the removed holder's own timestamps still decide its writes (spec/validity.md §1, §2).
-  - It is the grant's departure for keys (spec/keys.md §10 Departures and covering) and carries its rotation (spec/keys.md §13 Rotation duties) like any removal; one finalize may remove several ended grants of one target (spec/commits.md §2). It says retain or erase as the grant's `retain` says.
+  - It is the grant's departure for keys (spec/keys.md §10 Departures and covering) and carries its rotation (spec/keys.md §13 Rotation duties) like any removal. It says retain or erase as the grant's `retain` says.
   - A node with write on thing T holding a grant on T it may finalize, past its `until` by its own clock, MUST write the finalize before its next commit encrypting under T other than by sealing a box to T (spec/keys.md §11 Blocked), and boxes that holder nothing meanwhile (a grant renewing it excepted).
 - **Path's may-grant**: a path gives may-grant on T at role r at a point iff every grant of it lets grant at least r there. The key hop and record grants count among its grants (spec/validity.md §1).
   - A grant **lets grant** r where it gives at least r, and either gives admin or carries the flag.
