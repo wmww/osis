@@ -104,8 +104,10 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
 // Delete of every entry the store holds with its own head write key: every entry of a's side's
 // writes after the fight stays. Fails with the store judging by its own reading alone (a side's
 // stamps refused, its reader not served), with a Delete taken under any head write key (b
-// deletes a's side's writes), or with an open of the head by one head sync key alone (a side's
-// members served outdated).
+// deletes a's side's writes), with an open of the head by one head sync key alone (a side's
+// members served outdated), or with a reader behind its side's head left behind: its outdated
+// open served only the store's own superseding entries (seed 12), served out by the store's own
+// roles, or the peer's proofs judged without their copies (seeds 24, 27).
 // Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default 0..4; 0..40 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]

@@ -9,14 +9,60 @@ use crate::error::Result;
 use osis_base::{CommitId, Role, Tid};
 use osis_crypto::{Epoch, Secret32, SigningSecret};
 use osis_schema::core_types as ct;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// What decides an epoch's superseding entries (`Engine::superseding`): the rotations superseding it and
 /// the certificate epochs whose blobs are its superseding entries.
+#[derive(Default)]
 struct Superseding {
     rotations: BTreeSet<CommitId>,
     certs: BTreeSet<Epoch>,
+}
+
+/// What superseding reads of a thing's read and sync epochs in one reading: per epoch, whether it
+/// is established, its rotation commits and the epochs it supersedes.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Lineage {
+    read: BTreeMap<Epoch, EpochLine>,
+    sync: BTreeMap<Epoch, EpochLine>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct EpochLine {
+    established: bool,
+    rotations: BTreeSet<CommitId>,
+    superseded: BTreeSet<Epoch>,
+}
+
+impl Lineage {
+    pub(crate) fn of(ep: &osis_keys::ThingEpochs) -> Lineage {
+        let lines = |r: Role| ep.role(r).epochs().map(|(e, i)| (*e, EpochLine { established: i.established.is_some(), rotations: i.rotations.keys().copied().collect(), superseded: i.superseded_epochs() })).collect();
+        Lineage { read: lines(Role::Read), sync: lines(Role::Sync) }
+    }
+
+    fn role(&self, r: Role) -> &BTreeMap<Epoch, EpochLine> {
+        if r == Role::Read { &self.read } else { &self.sync }
+    }
+
+    /// Adds to `out` what decides the superseding entries of epoch `e` of `role` in this reading.
+    fn superseding(&self, role: Role, e: &Epoch, out: &mut Superseding) {
+        let rotations: BTreeSet<CommitId> = self.role(role).values().filter(|i| i.established && i.superseded.contains(e)).flat_map(|i| i.rotations.iter().copied()).collect();
+        if rotations.is_empty() {
+            return;
+        }
+        let mut certs: BTreeSet<Epoch> = self.sync.values().filter(|i| i.rotations.iter().any(|c| rotations.contains(c))).flat_map(|i| i.superseded.iter().copied()).collect();
+        let mut stack: Vec<Epoch> = certs.iter().copied().collect();
+        while let Some(x) = stack.pop() {
+            for y in self.sync.get(&x).map(|i| i.superseded.clone()).unwrap_or_default() {
+                if certs.insert(y) {
+                    stack.push(y);
+                }
+            }
+        }
+        out.rotations.extend(rotations);
+        out.certs.extend(certs);
+    }
 }
 
 impl Engine {
@@ -459,26 +505,19 @@ impl Engine {
     /// What decides the superseding entries of epoch `e` of `role` of `s`'s thing (spec/sync-opens.md
     /// §6), judged from what is held now: the held rotation commits whose established epoch of
     /// `role` supersedes `e`, and the sync epochs they supersede, directly or through earlier
-    /// rotations (the certificate epochs whose blobs are superseding entries of `e`). None where no rotation supersedes
-    /// `e`. O(the thing's epochs).
+    /// rotations (the certificate epochs whose blobs are superseding entries of `e`); kept unread
+    /// under a fight, on any side of it (`Engine::store_sides`, spec/sync-store.md §3 By every
+    /// side). None where no rotation supersedes `e`. O(the thing's epochs, per side).
     fn superseding(&mut self, s: &Unit, role: Role, e: &Epoch) -> Result<Option<(Tid, Superseding)>> {
         let Some(t) = self.unit_thing(s)? else { return Ok(None) };
-        let Some(ep) = self.core.epochs(&t) else { return Ok(None) };
-        let rotations: BTreeSet<CommitId> = ep.role(role).epochs().filter(|(_, i)| i.established.is_some() && i.superseded_epochs().contains(e)).flat_map(|(_, i)| i.rotations.keys().copied()).collect();
-        if rotations.is_empty() {
-            return Ok(None);
+        let mut out = Superseding::default();
+        if let Some(ep) = self.core.epochs(&t) {
+            Lineage::of(&ep).superseding(role, e, &mut out);
         }
-        let sync = ep.role(Role::Sync);
-        let mut certs: BTreeSet<Epoch> = sync.epochs().filter(|(_, i)| i.rotations.keys().any(|c| rotations.contains(c))).flat_map(|(_, i)| i.superseded_epochs()).collect();
-        let mut stack: Vec<Epoch> = certs.iter().copied().collect();
-        while let Some(x) = stack.pop() {
-            for y in sync.get(&x).map(|i| i.superseded_epochs()).unwrap_or_default() {
-                if certs.insert(y) {
-                    stack.push(y);
-                }
-            }
+        for l in self.store_sides()?.lineages(&t) {
+            l.superseding(role, e, &mut out);
         }
-        Ok(Some((t, Superseding { rotations, certs })))
+        Ok((!out.rotations.is_empty()).then_some((t, out)))
     }
 
     /// Whether held blob `b` under `s` is an superseding entry of epoch `e` of `role` of `s`'s thing
@@ -545,6 +584,22 @@ impl Engine {
                     }
                     for y in i.superseded_epochs() {
                         h.update(b"s").update(&y.n().to_le_bytes()).update(y.nonce());
+                    }
+                }
+            }
+        }
+        // kept unread under a fight: every side's epochs (`superseding`)
+        if let Some(t) = self.unit_thing(s)? {
+            for l in self.store_sides()?.lineages(&t) {
+                for role in [Role::Read, Role::Sync] {
+                    for (e, i) in l.role(role) {
+                        h.update(&[role as u8, u8::from(i.established)]).update(&e.n().to_le_bytes()).update(e.nonce());
+                        for c in &i.rotations {
+                            h.update(b"r").update(&c.0);
+                        }
+                        for y in &i.superseded {
+                            h.update(b"s").update(&y.n().to_le_bytes()).update(y.nonce());
+                        }
                     }
                 }
             }

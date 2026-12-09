@@ -435,15 +435,13 @@ impl Holds for NodeHolds<'_, '_> {
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool {
         let Some(s) = point_unit(self.cx, p) else { return false };
         // a failed read tells nothing
-        let none = osis_blob::Certificates::default();
-        self.cx.engine.proven(&proven.named.claims, &none).and_then(|x| self.cx.engine.answers_head(&s, &x)).unwrap_or(false)
+        self.cx.engine.proven(&proven.named.claims, &proven.copies).and_then(|x| self.cx.engine.answers_head(&s, &x)).unwrap_or(false)
     }
 
     fn holds_role(&mut self, p: &Tid, proven: &Proven) -> bool {
         let Some(s) = point_unit(self.cx, p) else { return true };
         // a failed read counts the peer as one that may hold P
-        let none = osis_blob::Certificates::default();
-        self.cx.engine.proven(&proven.named.claims, &none).and_then(|x| self.cx.engine.holds_role(&s, &x)).unwrap_or(true)
+        self.cx.engine.proven(&proven.named.claims, &proven.copies).and_then(|x| self.cx.engine.holds_role(&s, &x)).unwrap_or(true)
     }
 
     fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {

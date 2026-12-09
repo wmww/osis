@@ -296,6 +296,13 @@ pub struct StoreSides {
     /// Per thing kept unread in a fight's reach, per side reading it differently (this node's own
     /// reading among them): its head there, and the write keys of every write epoch it takes in.
     heads: BTreeMap<Tid, Vec<SideHead>>,
+    /// Per such thing, every thing holding a role on it on some side, at the highest role any
+    /// side gives it (spec/sync-opens.md §4 What a request is answered, §6 Served out).
+    roles: BTreeMap<Tid, BTreeMap<Tid, osis_base::Role>>,
+    /// Per such thing, each side's lineage of its read and sync epochs, as it differs from the
+    /// others (spec/sync-opens.md §6: an outdated open is served its epoch's superseding
+    /// entries on every side).
+    lineages: BTreeMap<Tid, Vec<crate::sync::set::Lineage>>,
 }
 
 /// A thing's head on one side, and the write keys of every write epoch that side takes in.
@@ -314,18 +321,30 @@ impl StoreSides {
         Head::new(*g, sync, write).with_sides(sides)
     }
 
+    /// `g`'s epoch lineage on each side; none where no fight reaches `g`.
+    pub(crate) fn lineages(&self, g: &Tid) -> &[crate::sync::set::Lineage] {
+        self.lineages.get(g).map_or(&[], Vec::as_slice)
+    }
 
-
+    /// `holder`'s highest role on `g` on some side; none where no fight reaches `g`.
+    pub(crate) fn role(&self, g: &Tid, holder: &Tid) -> Option<osis_base::Role> {
+        self.roles.get(g)?.get(holder).copied()
+    }
 }
 
 /// One side's reading of the things kept unread: per thing its head and the write keys it takes
-/// in.
-type Reading = BTreeMap<Tid, SideHead>;
+/// in, every thing's effective role on it, and its epoch lineage.
+type Reading = BTreeMap<Tid, (SideHead, Arc<BTreeMap<Tid, osis_base::Role>>, crate::sync::set::Lineage)>;
 
 fn reading(tx: &mut Tx<'_>, unread: &BTreeSet<Tid>) -> Result<Reading> {
     let mut heads = BTreeMap::new();
     for g in unread {
-        heads.insert(*g, (crate::per_unit::heads::head_of(tx, g)?, crate::per_unit::heads::taken_write_keys(tx, g)?));
+        let roles = tx.core.time.at(|now| {
+            let (r, until) = tx.core.timelines().roles_now(g, crate::flows::ts_at(now));
+            (r, until.map(|u| u.0))
+        });
+        let lineage = tx.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).unwrap_or_default();
+        heads.insert(*g, ((crate::per_unit::heads::head_of(tx, g)?, crate::per_unit::heads::taken_write_keys(tx, g)?), roles, lineage));
     }
     Ok(heads)
 }
@@ -399,10 +418,19 @@ impl crate::engine::Engine {
         }
         let mut out = StoreSides::default();
         for heads in readings {
-            for (g, h) in heads {
+            for (g, (h, roles, lineage)) in heads {
+                let ls = out.lineages.entry(g).or_default();
+                if !ls.contains(&lineage) {
+                    ls.push(lineage);
+                }
                 let at = out.heads.entry(g).or_default();
                 if !at.contains(&h) {
                     at.push(h);
+                }
+                let all = out.roles.entry(g).or_default();
+                for (t, r) in roles.iter() {
+                    let x = all.entry(*t).or_insert(*r);
+                    *x = (*x).max(*r);
                 }
             }
         }

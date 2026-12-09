@@ -131,8 +131,7 @@ impl Core {
     /// least of what its path gives and its own role on `a` here. The public's grant proves
     /// nothing of the peer: where it reads `a`, any party may hold it.
     pub(crate) fn proven_role(&self, p: &ProvenThing, a: &Tid) -> Option<Role> {
-        let on = if p.thing == *a { Some(Role::Admin) } else { self.role_now(&p.thing, a) };
-        p.role.min(on)
+        proven_role_by(p, a, |t| self.role_now(t, a))
     }
 
     /// Whether `t` is held only by this node: an own thing, or a thing without a key of its own
@@ -147,6 +146,11 @@ impl Core {
         let holders = self.key_holders(t);
         !holders.is_empty() && holders.iter().all(|(m, _)| self.held_here_only(m, seen))
     }
+}
+
+/// `proven_role` with `on` giving a thing's role on `a`.
+fn proven_role_by(p: &ProvenThing, a: &Tid, on: impl FnOnce(&Tid) -> Option<Role>) -> Option<Role> {
+    p.role.min(if p.thing == *a { Some(Role::Admin) } else { on(&p.thing) })
 }
 
 impl Engine {
@@ -264,15 +268,21 @@ impl Engine {
     /// its connection, and told HeadMoved (spec/sync-opens.md §4 What a request is answered): S
     /// synced here and a proven thing, or the public (its own grant, or through holders: anyone
     /// may act for it), holding a role on S's thing by the role parts held here, read or kept
-    /// unread alike. Who writes each input: the proofs, the peer, judged as `proven` says; the
-    /// roles, S's admins, by the role commits this node holds.
+    /// unread alike; kept unread under a fight reaching S's thing, a role on some side of it
+    /// (`Engine::store_sides`, spec/sync-store.md §3 By every side). Who writes each input: the
+    /// proofs, the peer, judged as `proven` says; the roles, S's admins, by the role commits this
+    /// node holds.
     pub fn answers_head(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
         if self.synced_holding(s)?.is_none() {
             return Ok(false);
         }
         let a = s.tid;
-        Ok(self.core.role_now(&Tid::PUBLIC, &a).is_some() || proven.iter().any(|p| self.core.proven_role(p, &a).is_some()))
+        if self.core.role_now(&Tid::PUBLIC, &a).is_some() || proven.iter().any(|p| self.core.proven_role(p, &a).is_some()) {
+            return Ok(true);
+        }
+        let sides = self.store_sides()?;
+        Ok(sides.role(&a, &Tid::PUBLIC).is_some() || proven.iter().any(|p| proven_role_by(p, &a, |t| sides.role(&a, t)).is_some()))
     }
 
     /// Whether a peer whose proofs prove `proven` may hold `s` (spec/sync-set.md §3 To be waited
@@ -289,14 +299,19 @@ impl Engine {
 
     /// Whether a thing a peer's proofs prove holds a role on `s`'s thing by the rosters here
     /// (spec/sync-opens.md §6 Served out: a removed holder holds none); `s` kept unread, this
-    /// node cannot tell: yes.
+    /// node cannot tell: yes. Where a unit of the thing is kept unread under a fight, a role on
+    /// some side counts (`Engine::store_sides`, spec/sync-store.md §3 By every side).
     pub fn holds_role(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
         let Some(holding) = self.synced_holding(s)? else { return Ok(true) };
         if holding == super::Holding::Unread {
             return Ok(true);
         }
-        Ok(proven.iter().any(|p| self.core.proven_role(p, &s.tid).is_some()))
+        if proven.iter().any(|p| self.core.proven_role(p, &s.tid).is_some()) {
+            return Ok(true);
+        }
+        let sides = self.store_sides()?;
+        Ok(proven.iter().any(|p| proven_role_by(p, &s.tid, |t| sides.role(&s.tid, t)).is_some()))
     }
 
     /// Whether some node other than this one may hold `s` by the rosters here (spec/sync-status.md
