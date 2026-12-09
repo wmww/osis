@@ -236,20 +236,29 @@ pub struct KeysWrite {
 }
 
 impl KeysWrite {
+    /// Applies the write as its rotations do: each keyset's listed entries removed, then its own
+    /// put (spec/keys.md §1 Epochs and keysets).
     pub fn apply(&self, k: &mut Keys) {
         for (r, ks) in &self.keysets {
-            let slot = match r {
-                Role::Sync => &mut k.sync,
-                Role::Read => &mut k.read,
-                Role::Write => &mut k.write,
-                Role::Admin => &mut k.admin,
-            };
-            *slot = Some(ks.clone());
+            let field = keysets_mut(k, *r);
+            for e in &ks.supersedes {
+                field.remove(e);
+            }
+            field.insert(ks.epoch.clone(), ks.clone());
         }
     }
 }
 
-/// The field of `keys.0` holding `role`'s keyset (spec/data-model.md §9).
+fn keysets_mut(k: &mut Keys, role: Role) -> &mut BTreeMap<ct::Epoch, Keyset> {
+    match role {
+        Role::Sync => &mut k.sync,
+        Role::Read => &mut k.read,
+        Role::Write => &mut k.write,
+        Role::Admin => &mut k.admin,
+    }
+}
+
+/// The field of `keys.0` holding `role`'s keysets (spec/data-model.md §9).
 pub const fn keyset_field(role: Role) -> u64 {
     match role {
         Role::Read => 0,
@@ -259,12 +268,12 @@ pub const fn keyset_field(role: Role) -> u64 {
     }
 }
 
-/// The keyset of `role` in `keys.0`.
-pub fn keyset_of(k: &Keys, role: Role) -> Option<&Keyset> {
+/// The current keysets of `role` in `keys.0`, by epoch.
+pub fn keysets_of(k: &Keys, role: Role) -> &BTreeMap<ct::Epoch, Keyset> {
     match role {
-        Role::Sync => k.sync.as_ref(),
-        Role::Read => k.read.as_ref(),
-        Role::Write => k.write.as_ref(),
-        Role::Admin => k.admin.as_ref(),
+        Role::Sync => &k.sync,
+        Role::Read => &k.read,
+        Role::Write => &k.write,
+        Role::Admin => &k.admin,
     }
 }

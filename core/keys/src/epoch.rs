@@ -129,6 +129,11 @@ pub struct EpochInfo {
     /// commit and snapshots then establish nothing: it waits as a part does, superseding nothing.
     /// Set on the view (`RoleEpochs::set_waiting`) before `establish`, never stored.
     pub waiting: bool,
+    /// A random epoch with no keyset record in the thing's `keys.0` state (spec/keys.md §9
+    /// Established and current): it has no known rotation commit, so it establishes nothing, as
+    /// with no rotation commit held; nothing waits on it. Set on the view
+    /// (`RoleEpochs::set_unrecorded`) before `establish`, never stored.
+    pub unrecorded: bool,
 }
 
 /// What a rotation commit's keyset of an epoch lists (spec/keys.md §1 Lists): the epochs (only
@@ -553,7 +558,7 @@ impl RoleEpochs {
     /// fixpoint over the set).
     fn established_by(&self, met: impl Fn(&EpochInfo) -> bool) -> BTreeMap<Epoch, Provenance> {
         let mut est: BTreeMap<Epoch, Provenance> = self.map.iter().filter_map(|(e, i)| i.established.filter(|p| p.sticky()).map(|p| (*e, p))).collect();
-        let base: Vec<Epoch> = self.map.iter().filter(|(e, i)| !est.contains_key(*e) && i.rotated() && !i.waiting && met(i)).map(|(e, _)| *e).collect();
+        let base: Vec<Epoch> = self.map.iter().filter(|(e, i)| !est.contains_key(*e) && i.rotated() && !i.waiting && !i.unrecorded && met(i)).map(|(e, _)| *e).collect();
         loop {
             let ready: Vec<Epoch> = base.iter().filter(|e| !est.contains_key(*e) && within_headroom(&est, e)).copied().collect();
             if ready.is_empty() {
@@ -756,6 +761,14 @@ impl RoleEpochs {
     pub fn set_waiting(&mut self, e: &Epoch) {
         if let Some(i) = self.map.get_mut(e) {
             i.waiting = true;
+        }
+    }
+
+    /// Marks `e` as having no keyset record (`EpochInfo::unrecorded`; on the view, before
+    /// `establish`).
+    pub fn set_unrecorded(&mut self, e: &Epoch) {
+        if let Some(i) = self.map.get_mut(e) {
+            i.unrecorded = true;
         }
     }
 
@@ -1108,6 +1121,7 @@ impl ThingEpochs {
                 i.unkeyed = false;
                 i.junk = false;
                 i.waiting = false;
+                i.unrecorded = false;
             }
         }
         self

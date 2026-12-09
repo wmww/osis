@@ -117,12 +117,13 @@ pub(crate) fn unseal(tx: &mut Tx<'_>, m: &mut Mutation, thing: Tid, roles: &BTre
     Ok(())
 }
 
-/// Writes the rotated roles' keysets into `m` (whole keysets: the field is replaced) and a
-/// grant's left-out records.
+/// Writes the rotated roles' keysets into `m`, each removing the entries of the epochs it lists
+/// (spec/keys.md §1 Epochs and keysets), and a grant's left-out records.
 pub(crate) fn put_keysets(m: &mut Mutation, thing: Tid, w: &KeysWrite) -> Result<()> {
     for (role, ks) in &w.keysets {
-        let f = osis_keys::aspects::keyset_field(*role);
-        m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Replace(Some(ks.clone()).to_value()) })?;
+        for op in keyset_ops(*role, ks) {
+            m.op(thing, &ct::KEYS, op)?;
+        }
     }
     for (k, xs) in &w.out {
         let v: std::collections::BTreeMap<ct::Epoch, BTreeSet<CommitId>> = xs.iter().map(|(x, c)| (osis_keys::aspects::to_schema(x), c.clone())).collect();
@@ -133,6 +134,15 @@ pub(crate) fn put_keysets(m: &mut Mutation, thing: Tid, w: &KeysWrite) -> Result
         m.op(thing, &ct::KEYS, PathOp { path: vec![PathSeg::Field(STEPS), PathSeg::Key(k.to_value())], op: Op::Put(osis_keys::aspects::to_schema(c).to_value()) })?;
     }
     Ok(())
+}
+
+/// The `keys.0` ops writing keyset `ks` of `role` as a rotation does: the entries of the epochs
+/// it lists removed, its own put (spec/keys.md §1 Epochs and keysets).
+pub fn keyset_ops(role: osis_base::Role, ks: &ct::Keyset) -> Vec<PathOp> {
+    let f = osis_keys::aspects::keyset_field(role);
+    let mut out: Vec<PathOp> = ks.supersedes.iter().map(|e| PathOp { path: vec![PathSeg::Field(f)], op: Op::Remove(e.to_value()) }).collect();
+    out.push(PathOp { path: vec![PathSeg::Field(f), PathSeg::Key(ks.epoch.to_value())], op: Op::Put(ks.to_value()) });
+    out
 }
 
 /// The step entries a commit boxing holders on `a` puts (spec/sync-store.md §3 Step key): at

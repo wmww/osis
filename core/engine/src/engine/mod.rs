@@ -713,9 +713,10 @@ indexes! {
     /// holder, the removal's `ts`, removal). A walk change naming such a grant at or before the
     /// removal, or a delta stated through it, makes it due again (`flows::addenda::wake`).
     pub addenda_wake: JSet<(Tid, osis_base::Holder, osis_base::Ts, CommitId)>,
-    /// The earliest valid held commit writing an epoch's keyset in `keys.0` (its rotation):
-    /// (thing, role, epoch) -> (`ts`, commit). Absent: unknown. What a box naming the keyset
-    /// carries (spec/keys.md §12, Carried) and a certificate of the thing's current keys.
+    /// Each epoch's rotation commit, from its keyset record in the `keys.0` state, live or
+    /// removed (`Intro`, spec/keys.md §1 Epochs and keysets): (thing, role, epoch). Absent: no
+    /// record. What a box naming the keyset carries (spec/keys.md §12, Carried) and the rotator
+    /// departure reads (§10).
     pub epoch_intro: EpochIntro,
     /// The held valid keysets (spec/keys.md §5, held keyset): (thing, role, epoch) for each
     /// keyset a held valid `keys.0` body (a role commit's delta or a compaction snapshot; kept
@@ -1477,7 +1478,36 @@ impl crate::engine::State {
 
 
 /// (thing, role, epoch) -> the commit that introduced it: (ts, commit ID).
-pub(crate) type EpochIntro = JMap<(Tid, osis_base::Role, osis_crypto::Epoch), (Ts, CommitId)>;
+pub(crate) type EpochIntro = JMap<(Tid, osis_base::Role, osis_crypto::Epoch), Intro>;
+
+/// An epoch's rotation commit as its record in the `keys.0` state names it
+/// (`apply::keys::refresh_intro`): the commit, its `ts` where known (its header held, or the
+/// record's creation held), and its author, the epoch's rotator (spec/keys.md §1 Epochs and
+/// keysets). Ordered earliest first, a known `ts` before an unknown one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Intro {
+    pub ts: Option<Ts>,
+    pub commit: CommitId,
+    pub author: Tid,
+}
+
+impl Intro {
+    fn order(&self) -> (bool, Option<Ts>, CommitId, Tid) {
+        (self.ts.is_none(), self.ts, self.commit, self.author)
+    }
+}
+
+impl PartialOrd for Intro {
+    fn partial_cmp(&self, o: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(o))
+    }
+}
+
+impl Ord for Intro {
+    fn cmp(&self, o: &Self) -> std::cmp::Ordering {
+        self.order().cmp(&o.order())
+    }
+}
 
 impl Core {
     /// Commit `c`'s held entries are wanted opened again (`Engine::redeliver_feed`): named anew,
@@ -2256,6 +2286,7 @@ impl Core {
                 timelines: held::Timelines::default(),
                 sides: crate::sides::Sides::default(),
                 ix: Indexes {
+                    epoch_intro: JMap::by_run(|k| thing_run(&k.0)),
                     keysets: JMap::by_run(|k| thing_run(&k.0)),
                     keysets_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
                     keysets_invalid_names: JSetMap::by_run(|k| thing_run(&k.0)),
@@ -2846,7 +2877,7 @@ fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item =
 }
 
 /// The run of a thing's entries in a map keyed by thing first (`JMap::by_run`).
-fn thing_run(a: &Tid) -> u64 {
+pub(crate) fn thing_run(a: &Tid) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     a.hash(&mut h);

@@ -161,7 +161,7 @@ fn a_rotation_before_the_grant_wraps_under_what_it_supersedes_or_not_at_all() {
     let before: Vec<Epoch> = at_a.read.held().map(|x| x.0).filter(|e| e.n() < granted_at.n() && at_a.read.provenance(e) != Some(osis_keys::Provenance::Derived)).collect();
     assert!(!before.is_empty(), "no rotation before the grant");
     for e in before {
-        let (_, r) = *lp.peers[0].engine.core.ix.epoch_intro.get(&(g, Role::Read, e)).unwrap();
+        let r = lp.peers[0].engine.core.ix.epoch_intro.get(&(g, Role::Read, e)).unwrap().commit;
         assert!(lp.peers[2].engine.core.ix.commits.contains_key(&r), "N lacks the rotation to {e:?}");
         let parts: Vec<usize> = (0..lp.peers[0].engine.header(&r).unwrap().aspects.len()).collect();
         let by_a = lp.peers[0].engine.wrap_secret(&g, Some((&r, &parts))).unwrap().expect("A wraps its rotation");

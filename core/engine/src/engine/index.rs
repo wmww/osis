@@ -353,6 +353,16 @@ impl<A: Rec, B: Rec, C: Rec, D: Rec, E: Rec> Rec for (A, B, C, D, E) {
     }
 }
 
+impl Rec for super::Intro {
+    fn to(&self) -> Value {
+        (self.ts, self.commit, self.author).to()
+    }
+    fn from(v: &Value) -> Option<Self> {
+        let (ts, commit, author) = <(Option<Ts>, CommitId, Tid) as Rec>::from(v)?;
+        Some(super::Intro { ts, commit, author })
+    }
+}
+
 impl Rec for osis_perm::Point {
     fn to(&self) -> Value {
         Value::List(vec![self.ts.to(), self.node.to(), self.commit.to()])

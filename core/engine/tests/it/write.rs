@@ -29,7 +29,7 @@ fn node_identity() {
     assert_eq!(rec.tid(), me);
     assert_eq!(rec.key().map(|k| k.0), Some(p.engine.identity().signing().verifying_key().to_bytes()));
     let keys = p.engine.get_typed(&me, &ct::KEYS).unwrap().unwrap();
-    assert!(keys.read.is_some() && keys.write.is_some() && keys.admin.is_some() && keys.sync.is_some(), "a keyset per role");
+    assert!([&keys.read, &keys.write, &keys.admin, &keys.sync].iter().all(|k| k.len() == 1), "a keyset per role");
     let root = p.engine.node_root().unwrap();
     assert_eq!(p.engine.core.created(&root).and_then(|r| r.mint_admin()), Some(me), "the node root is minted with admin N");
     assert!(p.engine.get_typed(&root, &ct::HOLDS).unwrap().is_some_and(|h| h.contains(&osis_base::Ref::Strong(osis_base::Strong(me)))), "the node root holds N");

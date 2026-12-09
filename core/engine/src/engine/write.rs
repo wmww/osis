@@ -1442,7 +1442,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         let item = tx.core.purge_item(&c, tid, ak).ok_or(Error::UnknownCommit(c))?;
         m.purge.push(item);
     }
-    let frozen_on = m.aspects.iter().filter(|((_, ak), am)| ak.as_str() == "keys.0" && am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Replace(v) if crate::apply::keys::keyset_of_value(v).is_some_and(|ks| ks.frozen.is_some())))).map(|((t, _), _)| *t).collect();
+    let frozen_on = m.aspects.iter().filter(|((_, ak), am)| ak.as_str() == "keys.0" && am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Put(v) if crate::apply::keys::keyset_of_value(v).is_some_and(|ks| ks.frozen.is_some())))).map(|((t, _), _)| *t).collect();
     let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, frozen_on };
     if !m.unchecked {
         check_acts(tx.core, node, &|t| base.creates.get(t), &base.acts_for, ts)?;

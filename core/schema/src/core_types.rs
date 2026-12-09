@@ -208,8 +208,8 @@ codec_struct! {
     /// records.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Keys {
-        0 read: Option<Keyset>, 1 write: Option<Keyset>, 2 admin: Option<Keyset>,
-        7 sync: Option<Keyset>, 9 steps: BTreeMap<StepKey, Epoch>,
+        0 read: BTreeMap<Epoch, Keyset>, 1 write: BTreeMap<Epoch, Keyset>, 2 admin: BTreeMap<Epoch, Keyset>,
+        7 sync: BTreeMap<Epoch, Keyset>, 9 steps: BTreeMap<StepKey, Epoch>,
         10 out: BTreeMap<BoxKey, BTreeMap<Epoch, BTreeSet<CommitId>>>,
     }
 }

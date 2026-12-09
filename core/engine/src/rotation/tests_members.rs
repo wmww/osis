@@ -674,7 +674,9 @@ fn forged_keyset_invalid_where_removal_arrived() {
     let x_d = Epoch::derive(&m, Role::Read, kk.n() + 1, &s_d).unwrap();
     let forged = osis_keys::keyset(Role::Read, &x_d, &s_d.clone().into(), &BTreeSet::from([k0, kk]), &Default::default(), true);
     let mut mu = Mutation::new();
-    mu.op(m, &ct::KEYS, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(0)], op: osis_crdt::Op::Replace(osis_schema::Codec::to_value(&Some(forged))) }).unwrap();
+    for op in crate::flows::keyset_ops(Role::Read, &forged) {
+        mu.op(m, &ct::KEYS, op).unwrap();
+    }
     mu.unchecked();
     lp.peers[2].clock.advance(60_000);
     lp.peers[2].engine.core.skip_writer_rules = true;
@@ -2693,6 +2695,86 @@ fn a_rotator_departure_alone_is_recorded_with_its_rotation() {
     assert_eq!(leaked(&mut lp, 0, &[m, g], p, start), Vec::<Tid>::new(), "P opens nothing new");
 }
 
+// spec/keys.md §1 (the rotation commit of an epoch: the commit its record in `keys.0` names; its
+// author by a snapshot's `Absorbed`), §9 (Established: the record in the state), §10 (rotator
+// departure): M {m0, N write}, N {n0, P write}. P rotates M through N (kP); m0 then grants W read
+// on M and compacts M's `keys.0` and `secrets.0`. W never holds P's rotation commit, nor N's
+// roles: with the `secrets.0` snapshot alone kP has no record and is not established; with the
+// `keys.0` snapshot too it is, and once n0 removes P from N, W finds kP's rotator P departed.
+#[test]
+fn a_rotator_seen_from_a_snapshot() {
+    let read = BTreeSet::from([Role::Read]);
+    let mut lp = synced(4);
+    let [_, p, _, w] = std::array::from_fn(|i| lp.peers[i].engine.tid());
+    let n = sealable_actor(&mut lp, 2);
+    lp.grant_through(2, n, p, &grant(Role::Write));
+    lp.sync_all().unwrap();
+    let m = sealable_actor(&mut lp, 0);
+    lp.grant_through(0, m, n, &grant(Role::Write));
+    lp.sync_all().unwrap();
+    lp.peers[1].clock.advance(1_000);
+    let before = commit_ids(&mut lp, 1);
+    rotate_skipping(&mut lp, 1, m, &read, &[]);
+    let p_rot = *commit_ids(&mut lp, 1).difference(&before).next().unwrap();
+    let kp = newest_read(&lp, 1, m).unwrap();
+    lp.sync(1, 0).unwrap();
+    lp.peers[0].engine.grant(&m, &w, &grant(Role::Read)).unwrap();
+    let snap = |lp: &mut LocalPeer, ak: &str| lp.peers[0].engine.snapshot(&m, &osis_base::Ak::new(ak).unwrap()).unwrap().unwrap();
+    let keys = snap(&mut lp, "keys.0");
+    snap(&mut lp, "secrets.0");
+    let pks: Vec<_> = lp.packages_for(0, 3).unwrap().into_iter().filter(|pk| pk.id != p_rot).collect();
+    for pk in pks.iter().filter(|pk| pk.id != keys) {
+        lp.deliver_any(3, pk).unwrap();
+    }
+    assert!(!lp.peers[3].engine.core.ix.commits.contains_key(&p_rot), "W lacks P's rotation");
+    let at_w = lp.peers[3].engine.epochs(&m).unwrap();
+    assert!(at_w.read.secret(&kp).is_some() && !at_w.read.is_established(&kp), "kP, with no record in W's `keys.0` state, is not established");
+    for pk in pks.iter().filter(|pk| pk.id == keys) {
+        lp.deliver_any(3, pk).unwrap();
+    }
+    assert_eq!(lp.peers[3].engine.core.ix.epoch_intro.get(&(m, Role::Read, kp)).map(|i| (i.commit, i.author)), Some((p_rot, p)), "kP's rotation commit and rotator, from the snapshot");
+    assert!(lp.peers[3].engine.epochs(&m).unwrap().read.is_current(&kp), "kP current at W");
+    removal(&mut lp, 2, n, p);
+    lp.sync(2, 3).unwrap();
+    assert!(!lp.peers[3].engine.core.ix.commits.contains_key(&p_rot), "W still lacks P's rotation");
+    let deps = lp.peers[3].engine.departures(&m).unwrap();
+    assert!(deps.iter().any(|d| d.holder == p && d.grant.is_none()), "W sees P's rotator departure: {deps:?}");
+}
+
+// spec/keys.md §1 (the rotation commit of an epoch: its record live or removed): P rotates M
+// (kP), then m0 rotates it again, its keyset listing kP so removing kP's entry; m0 compacts
+// `keys.0`. W, holding that snapshot and neither rotation's `keys.0` part, still knows kP's
+// rotation commit and rotator, by the removed record's dot and the snapshot's `Absorbed`.
+#[test]
+fn a_removed_keyset_keeps_its_rotation_commit() {
+    let read = BTreeSet::from([Role::Read]);
+    let mut lp = synced(3);
+    let [_, p, w] = std::array::from_fn(|i| lp.peers[i].engine.tid());
+    let m = sealable_actor(&mut lp, 0);
+    lp.grant_through(0, m, p, &grant(Role::Admin));
+    lp.grant_through(0, m, w, &grant(Role::Read));
+    lp.sync_all().unwrap();
+    let before = commit_ids(&mut lp, 1);
+    rotate_skipping(&mut lp, 1, m, &read, &[]);
+    let p_rot = *commit_ids(&mut lp, 1).difference(&before).next().unwrap();
+    let kp = newest_read(&lp, 1, m).unwrap();
+    lp.sync(1, 0).unwrap();
+    lp.peers[0].clock.advance(1_000);
+    let before = commit_ids(&mut lp, 0);
+    rotate_skipping(&mut lp, 0, m, &read, &[]);
+    let m_rot = *commit_ids(&mut lp, 0).difference(&before).next().unwrap();
+    let k: ct::Keys = lp.peers[0].engine.get_typed(&m, &ct::KEYS).unwrap().unwrap();
+    assert!(!k.read.contains_key(&osis_keys::aspects::to_schema(&kp)), "m0's rotation removed kP's entry");
+    let keys = lp.peers[0].engine.snapshot(&m, &osis_base::Ak::new("keys.0").unwrap()).unwrap().unwrap();
+    for pk in lp.packages_for(0, 2).unwrap().iter().filter(|pk| pk.id == keys) {
+        lp.deliver_any(2, pk).unwrap();
+    }
+    for c in [p_rot, m_rot] {
+        assert!(!lp.peers[2].engine.core.ix.commits.contains_key(&c), "W lacks {c:?}");
+    }
+    assert_eq!(lp.peers[2].engine.core.ix.epoch_intro.get(&(m, Role::Read, kp)).map(|i| (i.commit, i.author)), Some((p_rot, p)), "kP's rotation commit and rotator, from its removed record");
+}
+
 // spec/keys.md §11 Blocked (Left out: a rotation cause stands while held, a false record costs a re-key), model
 // `LO_hostile` (`HostileEnds`): A {a0, H writer, M}, M {a0}. H records M's current keyset with
 // A's own rotation as its cause, which stands everywhere for good. a0 then removes H: its
@@ -2708,7 +2790,7 @@ fn a_hostile_record_on_a_rotation_ends_with_its_writers_removal() {
     lp.peers[0].engine.grant(&a, &m, &grant(Role::Read)).unwrap();
     lp.sync_all().unwrap();
     let ea = newest_read(&lp, 0, a).unwrap();
-    let cause = lp.peers[0].engine.core.ix.epoch_intro.get(&(a, Role::Read, ea)).unwrap().1;
+    let cause = lp.peers[0].engine.core.ix.epoch_intro.get(&(a, Role::Read, ea)).unwrap().commit;
     let k = newest_read(&lp, 0, m).unwrap();
     rotate_recording(&mut lp, 1, a, m, k, &[cause]);
     lp.sync_all().unwrap();

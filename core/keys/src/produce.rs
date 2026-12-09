@@ -2,7 +2,7 @@
 //! Boxing an epoch's secret is encrypting under it: callers check the covers rule first
 //! (`covers`), except for the epochs a rotation creates.
 
-use crate::aspects::{KeysWrite, SecretsWrite, box_key, from_schema, history_key, keyset, keyset_of, to_schema};
+use crate::aspects::{KeysWrite, SecretsWrite, box_key, from_schema, history_key, keyset, keysets_of, to_schema};
 use crate::epoch::{ThingEpochs, Provenance, ROLES, SUITE, is_newer, newest_of};
 use crate::names::{Held, Names};
 use crate::open::{Alts, has_box};
@@ -25,17 +25,24 @@ pub struct HolderKeys {
 }
 
 impl HolderKeys {
-    /// From the holder's `keys.0`: its keysets carrying a KEM key.
+    /// From the holder's `keys.0`: per role, its newest current keyset carrying a KEM key.
     pub fn from_keys(k: &Keys) -> Result<HolderKeys, Error> {
         let mut keysets = BTreeMap::new();
         for r in ROLES {
-            if let Some(ks) = keyset_of(k, r) {
+            let mut newest: Option<(Epoch, KemPublicKey)> = None;
+            for ks in keysets_of(k, r).values() {
                 if ks.suite != SUITE {
                     return Err(Error::UnknownSuite(ks.suite));
                 }
                 // a keyset without a KEM key is sealed to nowhere (spec/crypto.md §3)
                 let Some(KemKey::X25519MlKem768(b)) = &ks.kem_key else { continue };
-                keysets.insert(r, vec![(from_schema(&ks.epoch)?, KemPublicKey::from_slice(b)?)]);
+                let e = from_schema(&ks.epoch)?;
+                if newest.as_ref().is_none_or(|(x, _)| crate::epoch::is_newer(&e, x)) {
+                    newest = Some((e, KemPublicKey::from_slice(b)?));
+                }
+            }
+            if let Some(x) = newest {
+                keysets.insert(r, vec![x]);
             }
         }
         Ok(HolderKeys { keysets, own: BTreeMap::new() })

@@ -155,11 +155,12 @@ type keyset = struct {
 
 /// A thing's public keys (spec/crypto.md §3).
 aspect keys.0: struct {
-    /// One per role.
-    read 0: option<keyset>,
-    write 1: option<keyset>,
-    admin 2: option<keyset>,
-    sync 7: option<keyset>,
+    /// Per role, its current keysets by epoch: a rotation removes the entries of the epochs it
+    /// lists and puts its own (spec/keys.md §1 Epochs and keysets).
+    read 0: map<epoch, keyset> = {},
+    write 1: map<epoch, keyset> = {},
+    admin 2: map<epoch, keyset> = {},
+    sync 7: map<epoch, keyset> = {},
     /// Per sync epoch and 32-byte public step key, its claim epoch: the read epoch whose roles
     /// secret its step secret takes, put by a reader whose claims use it (spec/sync-store.md §3).
     steps 9: map<step_key, epoch> = {},

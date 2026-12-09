@@ -13,6 +13,12 @@ impl Map {
         self.entries.iter().map(|(id, e)| (&id.dot, e.reset.as_ref(), id.key(), e.frag.as_deref()))
     }
 
+    /// Entry records as `entries`, each with its creation stamp where held: (dot, creation,
+    /// key, fragment if carried).
+    pub fn entries_created(&self) -> impl Iterator<Item = (&Dot, Option<&Stamp>, Option<&Value>, Option<&Fragment>)> {
+        self.entries.iter().map(|(id, e)| (&id.dot, e.created.as_ref(), id.key(), e.frag.as_deref()))
+    }
+
     /// The live records of key `k` (O(log n + their number)), with their own fragments.
     pub fn live(&self, k: &Value) -> Vec<(&Eid, &Fragment)> {
         self.live_ids(k).into_iter().filter_map(|id| Some((id, self.entries.get(id)?.frag.as_deref()?))).collect()

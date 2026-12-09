@@ -614,7 +614,7 @@ fn a_grant_holding_the_fight_rotates_in_its_commit() {
     let new: Vec<osis_crypto::Epoch> = read_keysets(&lp, BOB, y2).difference(&before).copied().collect();
     assert_eq!(new.len(), 1, "the grant makes one read epoch of y2");
     let e = new[0];
-    assert_eq!(lp.peers[BOB].engine.core.ix.epoch_intro.get(&(y2, Role::Read, e)).map(|x| x.1), Some(g), "in its own commit");
+    assert_eq!(lp.peers[BOB].engine.core.ix.epoch_intro.get(&(y2, Role::Read, e)).map(|x| x.commit), Some(g), "in its own commit");
     let st = lp.peers[BOB].engine.get_typed(&y2, &ct::SECRETS).unwrap().unwrap();
     assert!(st.boxes.keys().any(|k| k.holder.0 == t && k.role == Role::Read && osis_keys::aspects::from_schema(&k.epoch).ok() == Some(e)), "boxing t there");
     send(&mut lp, BOB, CAROL, &ids);

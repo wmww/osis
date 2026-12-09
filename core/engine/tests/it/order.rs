@@ -1360,9 +1360,14 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 Some(by)
             }
             Step::HostileKeys { by, t, field } => {
-                let v = None::<osis_schema::core_types::Keyset>.to_value();
+                // a keyset of the field's role put, made up
+                let role = osis_keys::ROLES.into_iter().find(|r| osis_keys::aspects::keyset_field(*r) == field).expect("a keyset field");
+                let e = osis_crypto::Epoch::new(1 << 40, [field as u8; 32]).unwrap();
+                let ks = osis_keys::keyset(role, &e, &osis_crypto::Secret32::from_bytes([7; 32]).into(), &Default::default(), &Default::default(), false);
                 let mut m = Mutation::new();
-                m.op(th(t), &osis_schema::core_types::KEYS, PathOp { path: vec![PathSeg::Field(field)], op: Op::Set(v) }).unwrap();
+                for op in osis_engine::flows::keyset_ops(role, &ks) {
+                    m.op(th(t), &osis_schema::core_types::KEYS, op).unwrap();
+                }
                 noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked).unwrap().expect("a keys.0 write writes");
                 Some(by)
             }

@@ -471,7 +471,7 @@ impl Engine {
     /// not merely a `keys.0` part (a step write is one too). Tests: delivering the
     /// keyset commits apart.
     pub fn writes_keyset(&self, t: &Tid, c: &CommitId) -> bool {
-        self.core.ix.epoch_intro.iter().any(|(k, v)| k.0 == *t && v.1 == *c)
+        self.core.ix.epoch_intro.iter().any(|(k, v)| k.0 == *t && v.commit == *c)
     }
 
     /// Drops the cached state of `(tid, ak)` and its loaded pages: a new session holds neither.

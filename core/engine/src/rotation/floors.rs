@@ -79,7 +79,7 @@ pub(crate) fn set(core: &State, a: &Tid, view: &mut ThingEpochs) {
     let mut rotators = BTreeMap::new();
     let mut unknown = None;
     for e in &epochs {
-        let author = core.ix.epoch_intro.get(&(*a, Role::Read, *e)).and_then(|(_, c)| core.ix.commits.get(c)).map(|m| m.view.author);
+        let author = core.ix.epoch_intro.get(&(*a, Role::Read, *e)).map(|i| i.author);
         let f = match author {
             Some(x) => party_floor(core, a, &x),
             None => *unknown.get_or_insert_with(|| greatest(core, a)),
@@ -154,7 +154,7 @@ pub(crate) fn removal_listed(core: &Core, a: &Tid, x: &Tid, view: &ThingEpochs, 
     let Some(rm) = rm else { return BTreeSet::new() };
     let mut out = BTreeSet::new();
     for (e, _) in view.role(Role::Read).epochs() {
-        if core.ix.epoch_intro.get(&(*a, Role::Read, *e)).is_some_and(|(_, c)| *c == rm) {
+        if core.ix.epoch_intro.get(&(*a, Role::Read, *e)).is_some_and(|i| i.commit == rm) {
             out.extend(core.ix.keysets.get(&(*a, Role::Read, *e)).map(|k| k.lists.clone()).unwrap_or_default());
         }
     }

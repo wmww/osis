@@ -1030,7 +1030,7 @@ impl Engine {
             let Some(ep) = self.epochs(&a) else { continue };
             for r in osis_keys::ROLES {
                 for (e, info) in ep.role(r).epochs() {
-                    if self.core.ix.epoch_intro.get(&(a, r, *e)).is_some_and(|x| x.1 == id) {
+                    if self.core.ix.epoch_intro.get(&(a, r, *e)).is_some_and(|x| x.commit == id) {
                         out.extend(info.names.iter().flat_map(|n| n.list.iter().map(|x| x.key.commit)).filter(|x| self.core.ix.commits.contains_key(x)));
                     }
                 }

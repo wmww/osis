@@ -529,8 +529,9 @@ fn write_rotation(m: &mut Mutation, a: Tid, r: &osis_keys::Rotation) {
         m.op(a, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(1), PathSeg::Key(k.to_value())], op: Op::Set(Value::Bytes(h.clone())) }).unwrap();
     }
     for (role, ks) in &r.keys.keysets {
-        let f = osis_keys::aspects::keyset_field(*role);
-        m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Replace(Some(ks.clone()).to_value()) }).unwrap();
+        for op in osis_engine::flows::keyset_ops(*role, ks) {
+            m.op(a, &ct::KEYS, op).unwrap();
+        }
     }
 }
 

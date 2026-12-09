@@ -50,8 +50,9 @@ fn rotation_commit_to(lp: &mut LocalPeer, a: Tid, seed: u64, roles: BTreeSet<Rol
         m.op(a, &ct::SECRETS, PathOp { path: vec![PathSeg::Field(1), PathSeg::Key(k.to_value())], op: Op::Set(Value::Bytes(h.clone())) }).unwrap();
     }
     for (role, ks) in &r.keys.keysets {
-        let f = osis_keys::aspects::keyset_field(*role);
-        m.op(a, &ct::KEYS, PathOp { path: vec![PathSeg::Field(f)], op: Op::Replace(Some(ks.clone()).to_value()) }).unwrap();
+        for op in osis_engine::flows::keyset_ops(*role, ks) {
+            m.op(a, &ct::KEYS, op).unwrap();
+        }
     }
     (e.commit(m).unwrap().unwrap(), r)
 }
@@ -177,7 +178,7 @@ fn a_link_keys_keysets_are_its_seeds() {
     let rec = lp.peers[0].engine.get_typed(&l.tid(), &ct::CREATED).unwrap().unwrap();
     assert_eq!((rec.link_key_of(), rec.key().map(|k| k.0)), (Some(link.k), Some(l.signing().verifying_key().to_bytes())), "its record names K and holds its key");
     let keys = lp.peers[0].engine.get_typed(&l.tid(), &ct::KEYS).unwrap().unwrap();
-    let Some(ct::KemKey::X25519MlKem768(published)) = keys.read.unwrap().kem_key else { panic!("a link key publishes its KEM key") };
+    let Some(ct::KemKey::X25519MlKem768(published)) = keys.read.into_values().next().unwrap().kem_key else { panic!("a link key publishes its KEM key") };
     assert_eq!(published, l.link_read().unwrap().kem().public().as_bytes().to_vec(), "its read keyset is the seed's");
     let seeded = l.link_epochs().unwrap();
     for r in osis_keys::ROLES {

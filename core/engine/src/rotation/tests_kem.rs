@@ -29,7 +29,7 @@ fn keys(lp: &mut LocalPeer, i: usize, t: Tid) -> ct::Keys {
 /// The roles whose keyset in `t`'s `keys.0` at peer `i` carries a KEM key.
 fn kem_roles(lp: &mut LocalPeer, i: usize, t: Tid) -> BTreeSet<Role> {
     let k = keys(lp, i, t);
-    ROLES.into_iter().filter(|r| osis_keys::aspects::keyset_of(&k, *r).is_some_and(|ks| ks.kem_key.is_some())).collect()
+    ROLES.into_iter().filter(|r| osis_keys::aspects::keysets_of(&k, *r).values().any(|ks| ks.kem_key.is_some())).collect()
 }
 
 /// The roles `a`'s `secrets.0` at peer `i` boxes `m` at.
@@ -38,9 +38,9 @@ fn boxed_roles(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid) -> BTreeSet<Role> {
     s.boxes.keys().filter(|k| k.holder == osis_base::Weak(m)).map(|k| k.role).collect()
 }
 
-/// The epoch of `t`'s read keyset at peer `i`.
+/// The epoch of `t`'s newest read keyset at peer `i`.
 fn read_epoch(lp: &mut LocalPeer, i: usize, t: Tid) -> ct::Epoch {
-    keys(lp, i, t).read.unwrap().epoch
+    keys(lp, i, t).read.into_keys().max_by_key(|e| (e.n, std::cmp::Reverse(e.nonce))).unwrap()
 }
 
 // spec/keys.md §1 Published KEM keys: an actor (made one, holding nothing) publishes a KEM key

@@ -31,7 +31,7 @@ fn derived_current(lp: &LocalPeer, i: usize, t: Tid, r: Role) -> bool {
 /// The roles whose keyset in `t`'s `keys.0` at peer `i` carries a KEM key.
 fn kem_roles(lp: &mut LocalPeer, i: usize, t: Tid) -> BTreeSet<Role> {
     let k: ct::Keys = lp.peers[i].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap_or_default();
-    osis_keys::ROLES.into_iter().filter(|r| osis_keys::aspects::keyset_of(&k, *r).is_some_and(|ks| ks.kem_key.is_some())).collect()
+    osis_keys::ROLES.into_iter().filter(|r| osis_keys::aspects::keysets_of(&k, *r).values().any(|ks| ks.kem_key.is_some())).collect()
 }
 
 // spec/keys.md §3 Derived epochs (A derived role, Freezing): D minted with actor M, M with the
@@ -250,10 +250,10 @@ fn store_outside(n: usize) -> (LocalPeer, Tid, Tid) {
     (lp, m, d)
 }
 
-/// D's keyset of `r` in its `keys.0` at peer `i`.
+/// D's newest current keyset of `r` in its `keys.0` at peer `i`.
 fn keyset(lp: &mut LocalPeer, i: usize, d: Tid, r: Role) -> Option<ct::Keyset> {
     let k: ct::Keys = lp.peers[i].engine.get_typed(&d, &ct::KEYS).unwrap().unwrap_or_default();
-    osis_keys::aspects::keyset_of(&k, r).cloned()
+    osis_keys::aspects::keysets_of(&k, r).values().max_by_key(|ks| (ks.epoch.n, std::cmp::Reverse(ks.epoch.nonce))).cloned()
 }
 
 /// Whether D's `secrets.0` at peer `i` boxes `h` at epoch `e` of `r`, in `boxes` or as a reader
@@ -1050,8 +1050,8 @@ fn a_grant_after_a_junk_freeze_writes_the_frozen_keyset() {
     junk_freeze(&mut lp, 1, d, m, h);
     let held = lp.peers[1].engine.epochs(&d).unwrap().read.newest_held().unwrap().0;
     lp.peers[1].engine.grant(&d, &g, &grant(Role::Read)).unwrap();
-    let ks = keyset(&mut lp, 1, d, Role::Read).filter(|k| k.frozen.is_some()).expect("a frozen read keyset");
-    assert_eq!(osis_keys::aspects::from_schema(&ks.epoch).unwrap(), held, "naming the derivation");
+    let k: ct::Keys = lp.peers[1].engine.get_typed(&d, &ct::KEYS).unwrap().unwrap_or_default();
+    assert!(k.read.get(&osis_keys::aspects::to_schema(&held)).is_some_and(|ks| ks.frozen.is_some()), "a frozen read keyset naming the derivation");
     assert!(boxed(&mut lp, 1, d, g, Role::Read, &held), "G boxed there");
 }
 

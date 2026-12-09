@@ -444,15 +444,15 @@ struct Rotator {
 }
 
 /// The rotator of epoch `e` of role `r` of `a` as `who` sees it (withdraw, `rotation_due`): the
-/// author of its rotation commit (`epoch_intro`); unknown without one (a snapshot's epoch). It
+/// author of its rotation commit (`epoch_intro`); unknown without a record (a derived epoch). It
 /// may rotate (`may_rotate`: over grants with key access): a rotator
 /// whose role runs through a keyless grant makes no valid rotation. `me` is this node, not its
 /// account: nodes of one account share an author, and two of them withdrawing alike would fork.
 fn epoch_rotator(core: &Core, who: &Tid, a: &Tid, r: Role, e: &osis_crypto::Epoch) -> Option<Rotator> {
-    let (_, c) = core.ix.epoch_intro.get(&(*a, r, *e))?;
-    let m = core.ix.commits.get(c)?;
-    let author = m.view.author;
-    Some(Rotator { me: author == *who && m.origin == crate::events::Origin::Local, may_rotate: may_rotate(core, &author, a).contains(&r) })
+    let i = core.ix.epoch_intro.get(&(*a, r, *e))?;
+    let author = i.author;
+    let me = author == *who && core.ix.commits.get(&i.commit).is_some_and(|m| m.origin == crate::events::Origin::Local);
+    Some(Rotator { me, may_rotate: may_rotate(core, &author, a).contains(&r) })
 }
 
 /// Current holders of `a` for keys (`Core::key_holders`) as a rotation by `who` boxes them

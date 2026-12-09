@@ -315,7 +315,7 @@ mod tests {
         lp.peers[0].engine.grant(&t, &c, &g(Role::Read)).unwrap();
         lp.sync_all().unwrap();
         let ep = |n: u8| osis_crypto::Epoch::new(1 << 40, [n; 32]).unwrap();
-        let frozen = |r: Role| osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(osis_keys::aspects::keyset_field(r))], op: osis_crdt::Op::Replace(osis_schema::Codec::to_value(&Some(osis_keys::aspects::frozen_keyset(&ep(1), &ep(2))))) };
+        let frozen = |r: Role| crate::flows::keyset_ops(r, &osis_keys::aspects::frozen_keyset(&ep(1), &ep(2))).remove(0);
         let step = || {
             let k = ct::StepKey { epoch: osis_keys::aspects::to_schema(&ep(1)), key: [7; 32] };
             osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(crate::flows::STEPS), osis_crdt::PathSeg::Key(osis_schema::Codec::to_value(&k))], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&osis_keys::aspects::to_schema(&ep(3)))) }
@@ -334,7 +334,7 @@ mod tests {
         let by_sync = write(&mut lp, 1, vec![frozen(Role::Sync)]);
         let above = write(&mut lp, 1, vec![frozen(Role::Read)]);
         let step_by_sync = write(&mut lp, 1, vec![step()]);
-        let marked = write(&mut lp, 2, vec![frozen(Role::Read), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(2)], op: osis_crdt::Op::Set(osis_schema::Codec::to_value(&None::<ct::Keyset>)) }]);
+        let marked = write(&mut lp, 2, vec![frozen(Role::Read), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Field(2)], op: osis_crdt::Op::Replace(osis_schema::Codec::to_value(&std::collections::BTreeMap::<ct::Epoch, ct::Keyset>::new())) }]);
         lp.sync_all().unwrap();
         for (id, valid, what) in [
             (read, true, "a reader's frozen read keyset"),
@@ -566,7 +566,7 @@ mod keys_tests {
         assert_eq!(lp.peers[1].engine.role_on(&t).unwrap(), Some(Role::Write));
         let before = lp.peers[0].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap();
         let mut m = Mutation::new();
-        m.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(2)], op: Op::Set(None::<ct::Keyset>.to_value()) }).unwrap();
+        m.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(2)], op: Op::Replace(std::collections::BTreeMap::<ct::Epoch, ct::Keyset>::new().to_value()) }).unwrap();
         assert!(lp.peers[1].commit(m.clone()).is_err(), "refused writer-side");
         lp.peers[1].engine.core.skip_writer_rules = true;
         lp.peers[1].commit(m).unwrap().unwrap();
@@ -618,7 +618,7 @@ mod keys_tests {
         }
         // a root reset with writer fields only
         let mut k = keys.clone();
-        k.admin = None;
+        k.admin.clear();
         let mut m = Mutation::new();
         m.replace(t, &ct::KEYS, &k).unwrap();
         force(&mut lp, 1, m);
@@ -646,14 +646,14 @@ mod keys_tests {
         assert!(matches!(lp.peers[1].engine.snapshot(&t, &keys_ak), Err(crate::Error::Permission { .. })), "refused writer-side");
         // the writer's state with a forged admin keyset (its write keyset, no write key) under a
         // dot nobody holds
-        let mut forged = before.write.clone().unwrap();
+        let mut forged = before.write.values().next().unwrap().clone();
         forged.key = None;
-        assert_ne!(Some(&forged), before.admin.as_ref());
+        assert!(!before.admin.values().any(|x| *x == forged));
         let st = lp.peers[1].engine.state(&t, &keys_ak).unwrap().unwrap();
         let ts = lp.peers[1].engine.core.hlc.next();
         let view = osis_schema::core_schema().view("keys.0").unwrap();
         let mut builder = DeltaBuilder::new(&st, Writer::new(ts, Source::commit(osis_base::CommitId([7; 32])), 1));
-        builder.apply(&PathOp { path: vec![PathSeg::Field(2)], op: Op::Set(Some(forged.clone()).to_value()) }, &view).unwrap();
+        builder.apply(&PathOp { path: vec![PathSeg::Field(2), PathSeg::Key(forged.epoch.to_value())], op: Op::Put(forged.to_value()) }, &view).unwrap();
         let (d, _) = builder.finish().unwrap();
         let mut st = st.clone();
         st.join(d);

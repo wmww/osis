@@ -42,7 +42,8 @@ pub fn keys_of(a: &ThingEpochs) -> Keys {
     let mut k = Keys::default();
     for r in ROLES {
         if let Some((e, s)) = a.role(r).newest_held() {
-            let ks = Some(keyset(r, &e, s, &Default::default(), &Default::default(), true));
+            let ks = keyset(r, &e, s, &Default::default(), &Default::default(), true);
+            let ks = std::collections::BTreeMap::from([(ks.epoch.clone(), ks)]);
             match r {
                 Role::Sync => k.sync = ks,
                 Role::Read => k.read = ks,

@@ -25,9 +25,9 @@ fn samples() -> Vec<(&'static str, &'static str, Value)> {
         (osis_base::Holder::Key(osis_base::SignKey([9; 32])), Grant { role: Role::Write, until: None, may_grant: false, retain: false, floor: None }),
     ]);
     let keys = Keys {
-        read: Some(Keyset { epoch: epoch(1), kem_key: Some(KemKey::X25519MlKem768(vec![9; 1216])), suite: 1, supersedes: BTreeSet::from([epoch(0)]), names: [6; 32], left_out: BTreeMap::from([(tid(11).into(), BTreeMap::from([(epoch(2), BTreeSet::from([CommitId([14; 32])]))]))]), lowerings: BTreeSet::from([CommitId([7; 32])]), lowers: true, key: None, frozen: None }),
-        write: Some(Keyset { epoch: epoch(2), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, key: Some(SigningKey::Ed25519(vec![8; 32])), frozen: None }),
-        sync: Some(Keyset { epoch: epoch(3), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, key: None, frozen: Some(epoch(4)) }),
+        read: BTreeMap::from([(epoch(1), Keyset { epoch: epoch(1), kem_key: Some(KemKey::X25519MlKem768(vec![9; 1216])), suite: 1, supersedes: BTreeSet::from([epoch(0)]), names: [6; 32], left_out: BTreeMap::from([(tid(11).into(), BTreeMap::from([(epoch(2), BTreeSet::from([CommitId([14; 32])]))]))]), lowerings: BTreeSet::from([CommitId([7; 32])]), lowers: true, key: None, frozen: None })]),
+        write: BTreeMap::from([(epoch(2), Keyset { epoch: epoch(2), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, key: Some(SigningKey::Ed25519(vec![8; 32])), frozen: None })]),
+        sync: BTreeMap::from([(epoch(3), Keyset { epoch: epoch(3), kem_key: None, suite: 1, supersedes: BTreeSet::new(), names: [6; 32], left_out: BTreeMap::new(), lowerings: BTreeSet::new(), lowers: false, key: None, frozen: Some(epoch(4)) })]),
         steps: BTreeMap::from([(StepKey { epoch: epoch(3), key: [17; 32] }, epoch(1))]),
         ..Keys::default()
     };

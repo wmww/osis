@@ -699,6 +699,14 @@ pub(crate) fn rotation_required(ak: &str, f: &Fragment, own: &dyn Fn(&osis_crdt:
     if st.field_ids().any(|id| !crate::flows::WRITER_FIELDS.contains(&id)) {
         return Some(Role::Admin);
     }
+    // a reset of a keyset field drops its records, removed ones included, and a keyless record
+    // is none of a role's: admin
+    for f in osis_keys::ROLES.iter().filter_map(|r| st.field(osis_keys::aspects::keyset_field(*r))) {
+        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = f.slot(osis_crdt::Encoding::Map).filter(|_| !f.has_reset()) else { return Some(Role::Admin) };
+        if m.entries().any(|(_, _, k, _)| k.is_none()) {
+            return Some(Role::Admin);
+        }
+    }
     let mut top = Role::Write;
     // a grant's left-out record needs the role its key names, as the box (spec/wire.md §7); a
     // rotation of its role removes it
@@ -727,7 +735,17 @@ pub(crate) fn frozen_only(f: &Fragment) -> Option<Role> {
         }
         fields.remove(&crate::flows::STEPS);
     }
-    let frozen: BTreeSet<u64> = w.keysets.iter().filter(|(_, ks)| ks.frozen.is_some()).map(|(r, _)| osis_keys::aspects::keyset_field(*r)).collect();
+    // each keyset field puts frozen keysets alone, removing nothing
+    let mut frozen: BTreeSet<u64> = BTreeSet::new();
+    for r in osis_keys::ROLES {
+        let id = osis_keys::aspects::keyset_field(r);
+        let Some(field) = st.field(id) else { continue };
+        let Some(osis_crdt::SlotRef::Frag(Fragment::Map(m))) = field.slot(osis_crdt::Encoding::Map).filter(|_| !field.has_reset()) else { return None };
+        if m.entries().any(|(_, r, _, v)| r.is_some() || !v.and_then(Fragment::read).as_ref().and_then(crate::apply::keys::keyset_of_value).is_some_and(|ks| ks.frozen.is_some())) {
+            return None;
+        }
+        frozen.insert(id);
+    }
     if fields != frozen {
         return None;
     }

@@ -459,7 +459,7 @@ impl Engine {
         let mut carried: BTreeSet<CommitId> = BTreeSet::new();
         let mut causes: BTreeSet<CommitId> = BTreeSet::new();
         for (r, e, x) in self.core.keysets_noted(t) {
-            if self.core.ix.epoch_intro.get(&(*t, r, e)).is_some_and(|i| i.1 == *c) {
+            if self.core.ix.epoch_intro.get(&(*t, r, e)).is_some_and(|i| i.commit == *c) {
                 carried.extend(x.lowerings.iter().copied());
                 causes.extend(x.left_out.values().flat_map(|xs| xs.values().flatten().copied()));
             }

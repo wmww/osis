@@ -246,10 +246,13 @@ fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<Commit
     core.ix.keysets.get(&(*m, r, *k)).filter(|_| core.keyset(m, r, k).is_none()).map(|x| x.by.clone())
 }
 
-/// Marks the epochs of thing `a` in `view` whose keyset is not taken in here
-/// (`RoleEpochs::set_waiting`, spec/keys.md §9 Established and current): a body of it is noted,
-/// but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its
-/// rotation commit's boxes name is not taken in (`Core::named_held`), or an epoch it lists waits.
+/// Marks the epochs of thing `a` in `view` that wait here (`RoleEpochs::set_waiting`,
+/// spec/keys.md §9 Established and current): those whose keyset is not taken in: a body of it is
+/// noted, but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its
+/// rotation commit's boxes name is not taken in (`Core::named_held`), or an epoch it lists
+/// waits. A random one with no keyset record in `a`'s `keys.0` state (`Indexes::epoch_intro`) is
+/// marked unrecorded (`RoleEpochs::set_unrecorded`): so every established one has a known
+/// rotation commit.
 ///
 /// Invariant: an epoch is established only with what its keyset names, so a node never takes in
 /// a rotation that left a holder out or boxed it at a keyset it lacks while sealing that holder
@@ -263,10 +266,16 @@ fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<Commit
 pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpochs) {
     for r in ROLES {
         // ascending n: a keyset lists only epochs below its own, so each is judged after those
-        let mut epochs: Vec<Epoch> = view.role(r).epochs().map(|(e, _)| *e).collect();
+        let mut epochs: Vec<Epoch> = view.role(r).epochs().filter(|(_, i)| i.derived.is_none() && !i.established.is_some_and(osis_keys::Provenance::sticky)).map(|(e, _)| *e).collect();
         epochs.sort_by_key(|e| (e.n(), *e));
         let mut found: BTreeSet<Epoch> = BTreeSet::new();
         for e in epochs {
+            // with no record, as with no rotation commit held: not established, and nothing
+            // waits on it
+            if !core.ix.epoch_intro.contains_key(&(*a, r, e)) {
+                view.role_mut(r).set_unrecorded(&e);
+                continue;
+            }
             // and one listing an epoch that waits here: its history hands that epoch on
             let lists = core.ix.keysets.get(&(*a, r, e)).is_some_and(|v| v.lists.iter().any(|j| found.contains(j)));
             if lists || waiting(core, a, r, &e) {
@@ -407,11 +416,12 @@ fn in_force(tx: &mut Tx<'_>, c: &CommitId) -> Result<bool> {
     Ok(false)
 }
 
-/// The commit that wrote keyset `e` of role `r` of `x` (a left-out cause, spec/keys.md §12 Sealing):
-/// its rotation commit (`Indexes::epoch_intro`), else the earliest held valid body writing it (a
-/// compaction snapshot's, `HeldKeyset::since`).
+/// The rotation commit of keyset `e` of role `r` of `x` (a left-out cause, spec/keys.md §12
+/// Sealing), from its record in `x`'s `keys.0` state (`Indexes::epoch_intro`); with none there (a
+/// reset of the field dropped it), the commit of its earliest held valid body
+/// (`HeldKeyset::since`).
 pub(crate) fn keyset_commit(core: &Core, x: &Tid, r: Role, e: &Epoch) -> Option<CommitId> {
-    core.ix.epoch_intro.get(&(*x, r, *e)).map(|v| v.1).or_else(|| core.keyset(x, r, e).and_then(|k| k.since).map(|p| p.commit))
+    core.ix.epoch_intro.get(&(*x, r, *e)).map(|v| v.commit).or_else(|| core.keyset(x, r, e).and_then(|k| k.since).map(|p| p.commit))
 }
 
 /// Whether held commit `c` has a `keys.0` part writing a keyset (`Indexes::keyset_parts`).
@@ -1011,7 +1021,7 @@ pub(crate) fn carried(core: &Core, w: Option<&osis_keys::SecretsWrite>, keys: Op
         .chain(granted)
         .flat_map(|(m, r, e)| {
             let carries = core.keyset(&m.0, r, &e).into_iter().flat_map(|x| x.lowerings.iter().copied());
-            core.ix.epoch_intro.get(&(m.0, r, e)).map(|x| x.1).into_iter().chain(carries).collect::<Vec<_>>()
+            core.ix.epoch_intro.get(&(m.0, r, e)).map(|x| x.commit).into_iter().chain(carries).collect::<Vec<_>>()
         })
         .chain(causes)
         .collect();

@@ -55,9 +55,9 @@ pub(crate) fn keysets_of(h: &Header, ai: usize, bodies: &[Fragment]) -> Vec<Keys
     out.into_iter().collect()
 }
 
-/// A `keys.0` body read: the keysets it writes, typed (whole keysets: a rotation replaces the
-/// field), each as noted (`KeysetRec`: its role, epoch, listed epochs, KEM key (suite 1), names
-/// digest, left-out keysets and carried lowerings).
+/// A `keys.0` body read: the keysets it puts, typed (a delta's puts, a snapshot's live
+/// entries), each as noted (`KeysetRec`: its role, epoch, listed epochs, KEM key (suite 1),
+/// names digest, left-out keysets and carried lowerings).
 #[derive(Clone)]
 pub(crate) struct KeysBody {
     pub write: KeysWrite,
@@ -70,10 +70,9 @@ pub(crate) struct KeysBody {
 impl KeysBody {
     pub(crate) fn of(body: &Fragment) -> KeysBody {
         let write = keys_write(body);
-        let recs = write
-            .keysets
-            .iter()
-            .filter_map(|(role, ks)| {
+        let recs = keyset_puts(body)
+            .into_iter()
+            .filter_map(|KeysetPut { role, dot, created, frag: f, keyset: ks, .. }| {
                 let epoch = osis_keys::aspects::from_schema(&ks.epoch).ok()?;
                 let lists = ks.supersedes.iter().filter_map(|x| osis_keys::aspects::from_schema(x).ok()).collect();
                 let kem = match &ks.kem_key {
@@ -81,29 +80,102 @@ impl KeysBody {
                     _ => None,
                 };
                 let left_out = ks.left_out.iter().flat_map(|(m, xs)| xs.iter().filter_map(|(x, causes)| Some((m.0, osis_keys::aspects::from_schema(x).ok()?, causes.iter().copied().collect())))).collect();
+                // the commits that wrote it: its entry's (a delta's: its own commit; a
+                // snapshot's copy: by its dot and stamps)
+                let mut by = commits_of(f);
+                if let osis_crdt::SourceKind::Commit(c) = dot.src.kind() {
+                    by.insert(*c);
+                }
                 let mut lowerings: Vec<CommitId> = ks.lowerings.iter().copied().collect();
                 if ks.lowers {
-                    // its rotation commit: the commit its write names (a role commit is commit
-                    // form, spec/crdt.md §2.1), a snapshot's copy by its stamps
-                    let f = field(body, osis_keys::aspects::keyset_field(*role));
-                    lowerings.extend(f.into_iter().flat_map(Fragment::live_writes).filter_map(|(d, _)| match d.src.kind() {
-                        osis_crdt::SourceKind::Commit(c) => Some(*c),
-                        _ => None,
-                    }));
+                    // its rotation commit (a role commit is commit form, spec/crdt.md §2.1)
+                    lowerings.extend(by.iter().copied());
                     lowerings.sort();
                     lowerings.dedup();
                 }
                 let key = ks.key.as_ref().and_then(signing_key_bytes);
-                // when its write was made: a snapshot's copy keeps its rotation's stamp
-                let at = field(body, osis_keys::aspects::keyset_field(*role)).and_then(Fragment::write_stamp).map(|st| st.ts);
-                // the commits that wrote it (a delta's: its own commit; a snapshot's: by its stamps)
-                let by = field(body, osis_keys::aspects::keyset_field(*role)).map(commits_of).unwrap_or_default().into_iter().collect();
-                Some(KeysetRec { role: *role, epoch, lists, kem, names: ks.names, left_out, lowerings, by, key, at })
+                // when its entry was made: a snapshot's copy keeps its rotation's creation stamp
+                let at = created.map(|st| st.ts);
+                Some(KeysetRec { role, epoch, lists, kem, names: ks.names, left_out, lowerings, by: by.into_iter().collect(), key, at })
             })
             .collect();
         let steps = write.steps.iter().map(|((e, k), c)| (*e, *k, *c)).collect();
         KeysBody { write, recs, steps }
     }
+}
+
+/// A keyset entry record of a `keys.0` delta or state (`keyset_puts`).
+pub(crate) struct KeysetPut<'f> {
+    pub role: Role,
+    pub dot: &'f osis_crdt::Dot,
+    /// Its creation's stamp, where held.
+    pub created: Option<&'f osis_crdt::Stamp>,
+    /// Its key, typed.
+    pub key: Option<ct::Epoch>,
+    pub frag: &'f Fragment,
+    pub keyset: ct::Keyset,
+}
+
+/// The epoch a keyset field's entry key names.
+fn key_epoch(k: Option<&Value>) -> Option<ct::Epoch> {
+    k.and_then(|k| typed(k, "epoch")).and_then(|v| ct::Epoch::from_value(&v).ok())
+}
+
+/// The keysets `f` (a `keys.0` delta or state) puts: per role, each entry record holding a
+/// keyset.
+pub(crate) fn keyset_puts(f: &Fragment) -> Vec<KeysetPut<'_>> {
+    let mut out = Vec::new();
+    for role in ROLES {
+        for (dot, created, k, e) in map(field(f, osis_keys::aspects::keyset_field(role))).into_iter().flat_map(|m| m.entries_created()) {
+            if let Some(frag) = e
+                && let Some(keyset) = frag.read().as_ref().and_then(keyset_of_value)
+            {
+                out.push(KeysetPut { role, dot, created, key: key_epoch(k), frag, keyset });
+            }
+        }
+    }
+    out
+}
+
+/// Re-derives the rotation commits of `things`' epochs (`Indexes::epoch_intro`, spec/keys.md §1
+/// Epochs and keysets) from their `keys.0` states: per keyset record, live or removed, the
+/// commit its dot names, with that commit's `ts` and author from its header where held, else
+/// its creation stamp's `ts` (a removed record has none) and the author a held snapshot's
+/// `Absorbed` names. Several records of one epoch: the earliest.
+pub(crate) fn refresh_intro(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
+    let ak = crate::flows::ak("keys.0")?;
+    for t in things {
+        let mut found: std::collections::BTreeMap<(Role, osis_crypto::Epoch), crate::engine::Intro> = std::collections::BTreeMap::new();
+        if let Some(st) = tx.state(t, &ak)?.cloned() {
+            for r in ROLES {
+                for (dot, created, k, _) in map(field(&st, osis_keys::aspects::keyset_field(r))).into_iter().flat_map(|m| m.entries_created()) {
+                    let osis_crdt::SourceKind::Commit(c) = dot.src.kind() else { continue };
+                    let Some(e) = key_epoch(k).and_then(|e| osis_keys::aspects::from_schema(&e).ok()) else { continue };
+                    let (ts, author) = match tx.core.ix.commits.get(c) {
+                        Some(m) => (Some(m.header.ts), Some(m.view.author)),
+                        None => (created.map(|s| s.ts), tx.core.held_snapshots(&(*t, ak.clone())).find_map(|x| x.3.iter().find(|(id, _)| id == c).map(|x| x.1))),
+                    };
+                    let Some(author) = author else { continue };
+                    let v = crate::engine::Intro { ts, commit: *c, author };
+                    found.entry((r, e)).and_modify(|x| *x = (*x).min(v)).or_insert(v);
+                }
+            }
+        }
+        let had: Vec<(Role, osis_crypto::Epoch)> = tx.core.ix.epoch_intro.run(crate::engine::thing_run(t), (*t, Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(|x| x.0.0 == *t).map(|x| (x.0.1, x.0.2)).collect();
+        for (r, e) in had {
+            if !found.contains_key(&(r, e)) {
+                tx.core.ix.epoch_intro.remove(&(*t, r, e));
+                tx.core.touch();
+            }
+        }
+        for ((r, e), v) in found {
+            if tx.core.ix.epoch_intro.get(&(*t, r, e)) != Some(&v) {
+                tx.core.ix.epoch_intro.insert((*t, r, e), v);
+                tx.core.touch();
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The commits whose writes `f` holds live (commit-form sources).
@@ -170,20 +242,13 @@ pub(crate) fn forget_dropped(tx: &mut Tx<'_>, h: &Header, ai: usize, bodies: &[F
 }
 
 /// Notes the keysets a valid `keys.0` body of `thing` writes (`KeysBody::recs`, or a dropped part's
-/// record): each is a held valid keyset (`keysets`); a role
-/// commit's also record the commit as the epoch's introduction if earliest: a rotation writes
-/// the rotated roles' keysets, nothing else does, so the epoch's introducer
-/// (`Indexes::epoch_intro`) is its rotation commit, or unknown while that `keys.0` part is not held
-/// (synced after a compaction, or missing again after `retention::drops`).
+/// record): each is a held valid keyset (`keysets`).
 pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, thing: &Tid, keysets: &[KeysetRec]) {
     if keysets.is_empty() {
         return;
     }
     let at = osis_perm::Point { ts: h.ts, node: h.author, commit: *id };
     for k in keysets {
-        if h.kind == Kind::Role {
-            note_intro(core, h, id, thing, k.role, k.epoch);
-        }
         let key = (*thing, k.role, k.epoch);
         let mut held = core.ix.keysets.get(&key).cloned().unwrap_or_default();
         let before = held.clone();
@@ -306,16 +371,16 @@ fn note_invalid(core: &mut Core, id: &CommitId, thing: &Tid, keysets: &[KeysetRe
     }
 }
 
-/// Re-derives `epoch_intro`, `keysets`, `names_on`, `sealed` and `boxed` of `things` from their valid
-/// `keys.0` and `secrets.0` parts (after validity flips, drops, and at load once validity is
-/// judged): an invalid write (a removed admin's backdated rotation) never introduces an epoch,
-/// makes one held, or puts a box Stale reads.
+/// Re-derives `epoch_intro` of `things` from their `keys.0` states, and `keysets`, `names_on`,
+/// `sealed` and `boxed` from their valid `keys.0` and `secrets.0` parts (after validity flips,
+/// drops, and at load once validity is judged): an invalid write (a removed admin's backdated
+/// rotation) never makes an epoch's record or a held keyset, or puts a box Stale reads.
 pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     if things.is_empty() {
         return Ok(());
     }
     tx.core.touch();
-    tx.core.ix.epoch_intro.retain(|(a, _, _), _| !things.contains(a));
+    refresh_intro(tx, things)?;
     for a in things {
         let held: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in held {
@@ -467,11 +532,6 @@ pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTr
     Ok(())
 }
 
-pub(crate) fn note_intro(core: &mut Core, h: &Header, id: &CommitId, thing: &Tid, r: Role, e: osis_crypto::Epoch) {
-    let v = (h.ts, *id);
-    core.ix.epoch_intro.upsert((*thing, r, e), || v, |slot| *slot = (*slot).min(v));
-}
-
 /// The `secrets.0` write a delta makes: keyed entries put, keyed entries reset removed (a removal
 /// record carries its entry's key, spec/crdt.md §5.6).
 pub(crate) fn secrets_write(delta: &Fragment) -> SecretsWrite {
@@ -581,15 +641,12 @@ pub(crate) fn secrets_patch(read: &mut ct::Secrets, delta: &Fragment, state: &Fr
     true
 }
 
-/// The keysets a `keys.0` delta writes (whole keysets: a rotation replaces the field).
+/// What a `keys.0` delta writes: the keysets it puts (one per role in a rotation), its step
+/// entries and left-out records.
 pub(crate) fn keys_write(delta: &Fragment) -> KeysWrite {
     let mut w = KeysWrite::default();
-    for r in osis_keys::ROLES {
-        if let Some(v) = field(delta, osis_keys::aspects::keyset_field(r)).and_then(Fragment::read)
-            && let Some(ks) = keyset_of_value(&v)
-        {
-            w.keysets.insert(r, ks);
-        }
+    for p in keyset_puts(delta) {
+        w.keysets.insert(p.role, p.keyset);
     }
     w.out = out_records(delta);
     if let Some(m) = map(field(delta, crate::flows::STEPS)) {
@@ -628,6 +685,9 @@ pub(crate) fn check_keysets(h: &Header, (ai, d): &(usize, Decoded)) -> Result<()
     if !h.aspects.get(*ai).is_some_and(|a| a.ak.as_str() == "keys.0") {
         return Ok(());
     }
+    if keyset_puts(d.fragment()).iter().any(|p| p.key.as_ref() != Some(&p.keyset.epoch)) {
+        return Err(crate::error::Error::BadInput("a keyset put under another epoch's key"));
+    }
     let w = keys_write(d.fragment());
     if w.keysets.values().any(|ks| ks.left_out.values().any(|xs| xs.values().any(std::collections::BTreeSet::is_empty))) || w.out.values().any(|xs| xs.is_empty() || xs.values().any(std::collections::BTreeSet::is_empty)) {
         return Err(crate::error::Error::BadInput("a keyset recording a keyset left out with no cause"));
@@ -651,12 +711,7 @@ pub(crate) fn signing_key_bytes(k: &ct::SigningKey) -> Option<[u8; 32]> {
 }
 
 pub(crate) fn keyset_of_value(v: &Value) -> Option<ct::Keyset> {
-    // an `option<keyset>` field: `some(keyset)`
-    let inner = match v {
-        Value::Enum(1, Some(p)) => p.as_ref(),
-        v => v,
-    };
-    ct::Keyset::from_value(&typed(inner, "keyset")?).ok()
+    ct::Keyset::from_value(&typed(v, "keyset")?).ok()
 }
 
 /// Inputs gathered before a commit's deltas join: per thing, its `secrets.0` part and `keys.0`
@@ -1455,7 +1510,7 @@ fn refused_boxes_read_when_a_grant_applies() {
             // the writer's `keys.0`: E's keyset with another secret's keys
             let junk = osis_keys::keyset(Role::Read, &e, &Secret32::from_bytes([0x66; 32]).into(), &Default::default(), &Default::default(), true);
             let mut mu = Mutation::new();
-            mu.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(0)], op: Op::Set(Some(junk.clone()).to_value()) }).unwrap();
+            mu.op(t, &ct::KEYS, PathOp { path: vec![PathSeg::Field(0), PathSeg::Key(junk.epoch.to_value())], op: Op::Put(junk.to_value()) }).unwrap();
             mu.unchecked();
             lp.peers[1].engine.core.skip_writer_rules = true;
             lp.peers[1].commit(mu).unwrap().unwrap();
@@ -1468,7 +1523,7 @@ fn refused_boxes_read_when_a_grant_applies() {
             if !junk_first {
                 lp.sync(1, 2).unwrap();
             }
-            assert_eq!(lp.peers[2].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap().read, Some(junk), "the writer's keyset applied");
+            assert_eq!(lp.peers[2].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap().read.get(&junk.epoch).map(|k| &k.kem_key), Some(&junk.kem_key), "the writer's keys applied (written into E's entry: fields it leaves default stay)");
             let ed = lp.peers[2].engine.epochs(&t).unwrap();
             assert_eq!(ed.read.newest_held().map(|(e, s)| (e, s.secret())), Some((e, &genuine)), "junk first: {junk_first}");
             assert_eq!(lp.peers[2].engine.wrap_secret(&t, None).unwrap().as_ref(), Some(&genuine));

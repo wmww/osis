@@ -321,7 +321,7 @@ impl Run {
             for r in ROLES {
                 for (x, info) in e.role(r).epochs() {
                     if info.checked().is_some() && !known.contains(&(t, r, *x)) {
-                        let own = self.lp.peers[i].engine.core.ix.epoch_intro.get(&(t, r, *x)).map(|v| v.1);
+                        let own = self.lp.peers[i].engine.core.ix.epoch_intro.get(&(t, r, *x)).map(|v| v.commit);
                         let after = own.and_then(|c| self.after(i, &c));
                         // a peer reading a holder the epoch boxes reads it rightly
                         let via = self.boxed_holders(i, t, r, x);
@@ -382,7 +382,7 @@ impl Run {
     /// compaction snapshot are not read: wider than Seal there.
     fn excused(&self, o: usize, held: &BTreeSet<CommitId>, m: Tid, r: Role, k: &Epoch, d: usize) -> bool {
         let core = &self.lp.peers[o].engine.core;
-        let Some((_, c)) = core.ix.epoch_intro.get(&(m, r, *k)) else { return true };
+        let Some(c) = core.ix.epoch_intro.get(&(m, r, *k)).map(|i| &i.commit) else { return true };
         if held.contains(c) && self.boxed.get(&(*c, r)).into_iter().flatten().any(|(m2, k2)| self.superseded(o, held, *m2, r, k2)) {
             return false;
         }
@@ -912,7 +912,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
 fn held_while_current(run: &Run, o: usize, d: usize, t: Tid, r: Role, e: &Epoch) -> bool {
     let core = &run.lp.peers[o].engine.core;
     let point = |c: &CommitId| core.ix.commits.get(c).map(|m| osis_perm::Point { ts: m.header.ts, node: m.header.author, commit: *c });
-    let Some(start) = core.ix.epoch_intro.get(&(t, r, *e)).and_then(|(_, c)| point(c)) else { return false };
+    let Some(start) = core.ix.epoch_intro.get(&(t, r, *e)).and_then(|i| point(&i.commit)) else { return false };
     let just_after = |p: osis_perm::Point| osis_perm::Point { commit: CommitId([0xff; 32]), ..p };
     let ep = core.epochs(&t).unwrap_or_default();
     let end = ep.role(r).epochs().flat_map(|(_, info)| info.rotations.iter().filter(|(_, list)| list.epochs.contains(e)).filter_map(|(c, _)| point(c))).min();
@@ -965,7 +965,7 @@ fn dump(run: &mut Run, o: usize, d: usize, k: Key, own: &BTreeSet<Key>, excused:
         out.push(format!("thing {i}: {t:?}, mint admin peer {ow}"));
     }
     if let Some(m) = run.made.get(&k) {
-        let rotator = run.lp.peers[o].engine.core.ix.epoch_intro.get(&k).and_then(|(_, c)| run.lp.peers[o].engine.core.ix.commits.get(c)).map(|c| name(run, &c.header.author));
+        let rotator = run.lp.peers[o].engine.core.ix.epoch_intro.get(&k).map(|i| name(run, &i.author));
         let blind: Vec<String> = m.blind.iter().map(|(t, e)| format!("{} at {}", name(run, t), ep(e))).collect();
         let carried: Vec<String> = m.carried.iter().map(ep).collect();
         out.push(format!("made by {rotator:?}: below {:?}, blind {blind:?}, carried {carried:?}, held the lost commits {:?}", m.below, lost.iter().map(|c| m.held.contains(c)).collect::<Vec<_>>()));
