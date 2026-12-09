@@ -344,6 +344,36 @@ fn pages_away_hold_back_only_their_part() {
     }
 }
 
+// spec/commits.md §4 (Pending storage): 2, removed unknowingly, writes a paged part and a plain
+// one; at 1 the plain part joins and the paged one waits for its pages in the stored copy. The
+// removal coming drops the missing part as invalid: the copy brings nothing more, so it goes.
+#[test]
+fn a_copy_whose_waiting_part_drops_as_invalid_goes() {
+    let map: osis_base::ValueMap = (0..2000).map(|i| (Value::Str(format!("key {i:05}")), Value::Str("v".repeat(60)))).collect();
+    let mut lp = net(3, 0);
+    let t = new_shared(&mut lp, 0);
+    let w = lp.peers[2].engine.tid();
+    set_grant(&mut lp.peers[0].engine, t, w, Some(grant(osis_base::Role::Write)), None);
+    sync(&mut lp, 0, 1);
+    sync(&mut lp, 0, 2);
+    lp.advance(10);
+    set_grant(&mut lp.peers[0].engine, t, w, None, None);
+    lp.advance(10);
+    let mut m = Mutation::new();
+    m.set(t, &REG, &s("forged")).unwrap();
+    m.set(t, &BIG, &Value::Map(map)).unwrap();
+    let id = lp.peers[2].commit(m).unwrap().unwrap();
+    let pk = package_for(&mut lp, 2, 1, id);
+    assert!(!pk.blobs.is_empty(), "paged");
+    let e = &mut lp.peers[1].engine;
+    assert_eq!(e.ingest(&pk.bytes, Vec::new()).unwrap(), Ingested::Applied(id));
+    assert_eq!(e.pending(), vec![(id, Reason::WaitBlobs)]);
+    sync(&mut lp, 0, 1);
+    let e = &mut lp.peers[1].engine;
+    assert_eq!(e.get(&t, &ak("t:reg.0")).unwrap(), Some(s("new")), "invalid now");
+    assert!(e.pending().is_empty(), "{:?}", e.pending());
+}
+
 // spec/commits.md §4: a commit across things, one thing's part away: the other part shows; the
 // part away joins when it comes.
 #[test]
