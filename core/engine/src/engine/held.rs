@@ -1045,8 +1045,6 @@ pub(crate) trait Walk {
     fn roles_on(&self, thing: &Tid, at: osis_perm::At, skip: &BTreeSet<(Tid, Tid)>) -> Arc<BTreeMap<Tid, osis_base::Role>>;
     /// The keyless grants of this walk (`rotation::members::keyless_in`).
     fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>>;
-    /// Whether `a`'s grants count for this node's role on this walk (`rotation::grants_count`).
-    fn grants_count(&self, core: &crate::engine::State, a: &Tid) -> bool;
 }
 
 impl Walk for Timelines {
@@ -1058,9 +1056,6 @@ impl Walk for Timelines {
     }
     fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>> {
         Timelines::keyless(self)
-    }
-    fn grants_count(&self, core: &crate::engine::State, a: &Tid) -> bool {
-        crate::rotation::grants_count(core, a)
     }
 }
 

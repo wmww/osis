@@ -392,9 +392,6 @@ impl crate::engine::held::Walk for SideWalk {
     fn keyless(&self) -> Arc<BTreeSet<(Tid, Tid)>> {
         self.keyless.clone()
     }
-    fn grants_count(&self, core: &crate::engine::State, a: &Tid) -> bool {
-        crate::rotation::grants_count_in(core, self, a)
-    }
 }
 
 /// The trust assignments tried over `n` fights: each trusting some of them, those trusting

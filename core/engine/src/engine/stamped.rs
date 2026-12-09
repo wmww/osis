@@ -44,8 +44,6 @@ pub struct State {
     /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
     /// `Engine::set_found` sets it.
     pub(crate) found: crate::sync::Found,
-    /// `rotation::lost::grants_count` per thing (`memo`).
-    pub(crate) grants_count_of: memo::Memo<Tid, bool>,
     /// The fights held (`State::fights`, `memo`).
     pub(crate) fights: memo::Memo<(), Arc<Vec<crate::sides::Fight>>>,
     /// Per thing, the fights whose disputed thing's reach holds it (`State::fights_reaching`).

@@ -1928,7 +1928,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, grants_count_of: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2227,7 +2227,6 @@ impl Core {
         let mut core = Core {
             st: State {
                 followed_links: Default::default(),
-                grants_count_of: memo::Memo::new("grants count"),
                 fights: memo::Memo::new("fights"),
                 fights_of: memo::Memo::new("fights of"),
                 side_walks: memo::Memo::new("side walks"),

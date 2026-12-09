@@ -152,7 +152,7 @@ pub(crate) fn role_here(core: &State, a: &Tid) -> Option<Role> {
 
 /// `role_here` on walk `w` alone: this node's own timeline, or one side's (`held::Walk`).
 pub(crate) fn role_here_in(core: &State, w: &impl crate::engine::held::Walk, a: &Tid) -> Option<Role> {
-    if !w.grants_count(core, a) {
+    if !grants_count(core, a) {
         return core.keyed_role_in(w, &Tid::PUBLIC, a);
     }
     held_by(core, w, a, |m| core.keyed_role_in(w, m, a))
@@ -177,56 +177,13 @@ fn held_by(core: &State, w: &impl crate::engine::held::Walk, a: &Tid, role: impl
 }
 
 /// Whether the grants the node holds of `a` count for its role (spec/sync-set.md §2 The node's role:
-/// grants belong to the thing granted): the node syncs `a` or redeems a link of it (`syncs`), or
-/// `a` is a holder found from such a thing up: one holding a role now, with key access, on a
-/// thing whose grants count, by a held grant write. A grant of any other thing is held as some commit's certificate
-/// and gives the node nothing, whoever it names. The walk down from `a` through what it is
-/// named on, stopping at the first thing synced: O(the things reached, each once), memoized per
-/// thing (`Core::grants_count_of`).
-pub(crate) fn grants_count(core: &crate::engine::State, a: &Tid) -> bool {
-    core.grants_count_of.get(a, || {
-        let mut seen = BTreeSet::from([*a]);
-        let mut todo = vec![*a];
-        while let Some(x) = todo.pop() {
-            if syncs(core, &x) {
-                return true;
-            }
-            for y in core.ix.held.named_on(&x) {
-                if seen.contains(y) || core.keyed_role_now(&x, y).is_none() {
-                    continue;
-                }
-                seen.insert(*y);
-                // a kept answer stands for the walk from `y` (the same walk's, whatever loops):
-                // a chain of things, each named on the next, costs a step per thing, not per chain
-                if core.grants_count_of.held(y).is_some() {
-                    if grants_count(core, y) {
-                        return true;
-                    }
-                    continue;
-                }
-                todo.push(*y);
-            }
-        }
-        false
-    })
-}
-
-/// `grants_count` on walk `w` read whole, unkept (a side's walk, `SideWalk`).
-pub(crate) fn grants_count_in(core: &State, w: &impl crate::engine::held::Walk, a: &Tid) -> bool {
-    let mut seen = BTreeSet::from([*a]);
-    let mut todo = vec![*a];
-    while let Some(x) = todo.pop() {
-        if syncs(core, &x) {
-            return true;
-        }
-        for y in core.ix.held.named_on(&x) {
-            if !seen.contains(y) && core.keyed_role_in(w, &x, y).is_some() {
-                seen.insert(*y);
-                todo.push(*y);
-            }
-        }
-    }
-    false
+/// grants belong to the thing granted): the node holds `a` (read, kept unread or as a stub),
+/// redeems a link of it, or `a` is an own thing (`syncs`). A holder on the roster of a thing the
+/// node holds is followed as a stub, so its grants count by that. A grant of any other thing is
+/// held as some commit's certificate and gives the node nothing, whoever it names. The same on
+/// every walk: what the node holds is blind to sides.
+pub(crate) fn grants_count(core: &State, a: &Tid) -> bool {
+    syncs(core, a)
 }
 
 /// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 The node's role):
