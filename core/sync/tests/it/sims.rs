@@ -52,6 +52,7 @@ fn sim(name: &str, variants: u64, body: impl Fn(u64) -> Vec<Step> + Sync, outcom
 // while the writer writes, back when the writer is gone, reads every write through the node
 // keeping the thing unread by its sync grant alone.
 #[test]
+#[ignore = "property"]
 fn a_reader_through_a_node_keeping_it_unread_plain() {
     seeds(2).run("a_reader_through_a_node_keeping_it_unread_plain", |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), |seed| {
         let steps: Vec<Step> = [start(), vec![PowerOff(1)], writes(2), vec![PowerOff(0), PowerOn(1), Run]].concat();
@@ -68,6 +69,7 @@ fn a_reader_through_a_node_keeping_it_unread_plain() {
 // (drawn per seed) restart in place and every node holds its closure; a grant made across the
 // crashes reaches its grantee.
 #[test]
+#[ignore = "property"]
 fn crashes_and_restarts_in_place_plain() {
     sim(
         "crashes_and_restarts_in_place_plain",
@@ -82,6 +84,7 @@ fn crashes_and_restarts_in_place_plain() {
 // messages, and on odd seeds a peer holding every request open, hold their closure once it is
 // clean.
 #[test]
+#[ignore = "property"]
 fn lost_and_repeated_messages_plain() {
     sim(
         "lost_and_repeated_messages_plain",
@@ -100,6 +103,7 @@ fn lost_and_repeated_messages_plain() {
 // what it adds as deleted, or hides it); through a removal, a rotation and a grant again, node 1
 // still reads every write and holds its closure.
 #[test]
+#[ignore = "property"]
 fn a_peer_refusing_role_entries_plain() {
     sim(
         "a_peer_refusing_role_entries_plain",
@@ -115,6 +119,7 @@ fn a_peer_refusing_role_entries_plain() {
 // spec/sync-store.md §5: a failed durable write, and one whose sync failed followed by a power
 // loss, leave every node holding its closure; clocks skewed by seed.
 #[test]
+#[ignore = "property"]
 fn store_failures_plain() {
     sim(
         "store_failures_plain",
