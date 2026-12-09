@@ -65,7 +65,7 @@ A bag's current writers delete at its stores (spec/sync-store.md §6 Delete, spe
 - **A setting by one not a possible admin binds nothing**: the author alone counts (a path naming an admin saves nothing).
 
 ## What users observe
-- **A delete a witness saw**: a witness's vouch keeps a delete a removed node made before its removal, as for messages (Finding 41).
+- **A delete a witness saw**: a delete a removed node made before its removal, which the remover did not list, is undone even where a remaining writer received it, unlike a message (Finding 41).
 - **Against a removed key**: a delete whose author is later removed, listing nothing that names it, is undone, and the content comes back from any node that kept it; nodes that had all applied it lose it for good.
 - **Before a removal**: a hostile admin key can delete anything it reaches until it is removed, for good where every holder applied it first (no bin: spec/history.md Prompt), as for writes.
 - **A destruction** is judged as any purge request, so a removed key destroys nothing.
