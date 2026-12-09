@@ -1516,7 +1516,7 @@ fn heard_in_any_order(seed: u64) -> usize {
 // the history a node given everything in order shows, once holders answer what it counts missing.
 /// Seeds: OSIS_HEARD_START, OSIS_HEARD_SEEDS (default 0..300, a tenth at small size).
 #[test]
-#[ignore = "property"]
+#[ignore = "issues/heard-order-listed.md"]
 fn heard_in_any_order_large() {
     let range = osis_base::testenv::Seeds::from_env("OSIS_HEARD_START", "OSIS_HEARD_SEEDS", osis_base::testenv::large(0..300));
     let listed = range.run("setting::heard_in_any_order_large", heard_replay, heard_in_any_order);
