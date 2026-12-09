@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 /// Aspects read from the in-memory indexes, not from a state.
 fn synthetic_ak(ak: &str) -> bool {
-    matches!(ak, "aspects.0" | "roles.0" | "signers.0")
+    matches!(ak, "aspects.0" | "roles.0")
 }
 
 fn grant_value(e: &Grant) -> Value {
@@ -88,14 +88,13 @@ impl Engine {
         }
         let v = match ak.as_str() {
             "aspects.0" => Some(Value::Set(self.aspects_within(&tid, max)?.into_iter().map(|a| Value::Str(a.as_str().to_string())).collect())),
+            // the roster, the walk's key grants alive now among it (the record's key too,
+            // spec/data-model.md §9)
             "roles.0" => {
                 let r = self.core.roster_of(&tid);
-                (!r.is_empty()).then(|| Value::Map(r.iter().map(|(m, e)| (Value::Weak(*m), grant_value(e))).collect()))
-            }
-            // the walk's key grants alive now, the record's key among them (spec/data-model.md §9)
-            "signers.0" => {
                 let g = self.core.timelines().key_grants(&tid, Some(crate::flows::now_ts(&self.core)));
-                (!g.is_empty()).then(|| Value::Map(g.iter().map(|(k, e)| (k.to_value(), grant_value(e))).collect()))
+                let all: Vec<(Value, Value)> = r.iter().map(|(m, e)| (Value::Weak(*m), grant_value(e))).chain(g.iter().map(|(k, e)| (k.to_value(), grant_value(e)))).collect();
+                (!all.is_empty()).then(|| Value::Map(all.into_iter().collect()))
             }
             _ => self.read(|tx| tx.reading(&tid, &ak, max, |tx| Ok(tx.state(&tid, &ak)?.and_then(Fragment::read))))?,
         };

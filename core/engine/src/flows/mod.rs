@@ -149,11 +149,8 @@ pub(crate) fn own_steps(core: &Core, a: &Tid, also: &[osis_crypto::Epoch]) -> st
 /// (`grants::reset_current`, spec/permissions.md §2.1).
 pub(crate) fn put_grant(m: &mut Mutation, target: Tid, holder: impl Into<osis_base::Holder>, e: &ct::Grant) -> Result<()> {
     let holder = holder.into();
-    let path = vec![PathSeg::Key(crate::apply::validity::Grants::key(&holder))];
-    match holder {
-        osis_base::Holder::Thing(_) => m.op(target, &ct::ROLES, PathOp { path, op: Op::Put(e.to_value()) })?,
-        osis_base::Holder::Key(_) => m.op(target, &ct::SIGNERS, PathOp { path, op: Op::Put(e.to_value()) })?,
-    };
+    let path = vec![PathSeg::Key(crate::apply::validity::holder_key(&holder))];
+    m.op(target, &ct::ROLES, PathOp { path, op: Op::Put(e.to_value()) })?;
     Ok(())
 }
 

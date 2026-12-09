@@ -634,9 +634,9 @@ indexes! {
     /// (`records::UNMAKINGS`): (commit, thing). The walk reads each as a closing part
     /// (spec/permissions.md §1.5 Close; `validity::read`).
     pub unmakings: JSet<(CommitId, Tid)>,
-    /// Keyed grant entries seen: (target, grant aspect, entry dot) -> (holder, the held role
-    /// commit creating it).
-    pub holder_keys: JMap<(Tid, crate::apply::validity::Grants, Dot), (osis_base::Holder, CommitId)>,
+    /// Keyed grant entries seen: (target, entry dot) -> (holder, the held role commit creating
+    /// it).
+    pub holder_keys: JMap<(Tid, Dot), (osis_base::Holder, CommitId)>,
     /// Per held role commit, the held role commits creating the entries its resets name
     /// (`holder_keys`): what its grant writes are read through (`validity::note_reads`).
     pub reads_from: JSetMap<CommitId, CommitId>,

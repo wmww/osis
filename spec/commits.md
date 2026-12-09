@@ -41,7 +41,7 @@ A commit is of one kind; a commit spanning several is bad input (§4 Header faul
 - **`created.0`** is carried by a thing's first durable commit, of either kind. A commit whose only deltas are `created.0` and that does not expire is a role commit. A compaction snapshot or ephemeral commit never carries it. A durable commit's `created.0` part MUST be exactly one minting of the record (a write setting the thing's record, typed by the `creation` struct, spec/data-model.md §9), nothing else; otherwise that delta is bad input (§4).
 - **Compaction snapshot**: content or role kind with the compaction-snapshot marker, snapshot deltas (spec/crdt.md §8), no own writes and empty counter ranges (spec/sync-compaction.md §1).
   - Its writer may write the aspect (admin for `keys.0` and `secrets.0`); a receiver judges it as any delta of its author, and a snapshot failing that gives nothing (spec/validity.md §2).
-  - `roles.0` and `signers.0` are never snapshotted: the role timeline walks every grant write (spec/validity.md §1).
+  - `roles.0` is never snapshotted: the role timeline walks every grant write (spec/validity.md §1).
 - **Ephemeral commit**: a commit with the ephemeral marker, writing ephemeral (`+`) aspects (spec/data-model.md §2). It is a content commit of its author's own writes (§3), or an **ephemeral snapshot**: a compaction snapshot of one `+` aspect.
   - An ephemeral snapshot's delta is the writer's state of the aspect, every author's writes under their stamps, with the tables over the sources in it. It carries no write of a delta with an `expires` (spec/crdt.md §8), and, of `secrets.0`, no record at an epoch its writer has not verified (spec/keys.md §9 Established and current).
 - **Relay-only commit**: a commit with the relay marker, writing ephemeral signal (`+~`) aspects in commit form, as snapshot deltas with empty tables. Its deltas never page (each must fit a blob alone; one linking a page is bad input), and it carries no `expires` and no `undoes`.
@@ -78,7 +78,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
 - **Header faults**: besides its layout's own (spec/wire.md §4), a header is bad input when it holds:
   - an aspect of the wrong class for its kind (§2; `created.0` fits either kind);
   - `created.0` in a kind without own writes or with the ephemeral marker;
-  - a role compaction snapshot of `roles.0` or `signers.0`;
+  - a role compaction snapshot of `roles.0`;
   - a role-class, `addenda.0` or `purge.0` aspect whose purge-by is not its fixed one (spec/history.md §2 Fixed retention), or `expires` beside such an aspect;
   - a content compaction snapshot's delta without fixed retention whose purge-by is not `writer`;
   - `expires` or a purge item on a role commit;
@@ -92,7 +92,7 @@ A fault of the header or signature refuses the commit, in any copy; each delta i
 - A delta that matches and is **bad by itself** never applies; nothing marks it, so it is judged again if it comes again. Bad by itself means:
   - it does not decode;
   - a `created.0` delta that is not one minting of its record, or whose commit does not expire at its record's `expires` (spec/history.md §11);
-  - a `roles.0` write inside an entry it did not create, or a value that is no well-formed grant (spec/permissions.md §2); a `signers.0` write that is no well-formed key grant (spec/data-model.md §9); a `keys.0` write of a keyset recording a keyset left out with no cause (spec/wire.md §7 Left out);
+  - a `roles.0` write inside an entry it did not create, or an entry it creates that is no well-formed grant (spec/data-model.md §9); a `keys.0` write of a keyset recording a keyset left out with no cause (spec/wire.md §7 Left out);
   - a value held unchunked that spec/data-model.md §6 chunks;
   - a page not framed for the delta: another salt than its link bears, or another expiry or class than its commit's (spec/wire.md §5);
   - a carried write stamped after its commit.

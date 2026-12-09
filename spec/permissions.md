@@ -18,7 +18,7 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
   - **Sync** gives the sync secret (spec/keys.md §1 Epochs and keysets) and nothing to read: its holder derives the thing's sync key (spec/sync-store.md §2), so it keeps and serves the thing's units unread (spec/sync.md §3), and opens no section, roster or content of it.
   - **Admin** = write + change role grants + purge (spec/history.md §2) + write admin-only (`^`) aspects (spec/data-model.md §2; spec/validity.md §2).
   - Ephemeral writes (spec/data-model.md §2) need the role the durable write would need.
-- **Role grant** (**grant**): a record (holder, target, value), stored on the target: in `roles.0`, or `signers.0` for a key (spec/data-model.md §9). What it reaches beyond its target follows from paths (§1.4).
+- **Role grant** (**grant**): a record (holder, target, value), stored on the target in `roles.0`, keyed by the holder (spec/data-model.md §9). What it reaches beyond its target follows from paths (§1.4).
 - A grant write whose holder is its target is not applied (spec/validity.md §1).
 - A strong (spec/data-model.md §8) grants no role on its target, and removing one removes none.
 - A **role commit** (spec/commits.md §2) carries writes of **role-class aspects** (spec/data-model.md §9).
@@ -27,7 +27,7 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
 
 ### 1.2 Signing keys and the public
 - **Signing key** (a thing's **key**): a public signing key holding a grant on a thing, by which it signs as that thing. It is a value: it has no tid, aspect or roster, and nothing is sealed to it.
-- **Key grant**: a grant whose holder is a key, in the thing's `signers.0`, read by the thing's readers; the role timeline reads it as any grant. Its value is a role, an optional `until` and the may-grant flag (§2.2).
+- **Key grant**: a grant whose holder is a key; the role timeline reads it as any grant. Its value is a role, an optional `until` and the may-grant flag (§2.2).
 - **Signed as**: every commit names the thing S it is signed as and is signed by one key k (spec/wire.md §4 field 1). It acts only as S and the things its paths list (§1.4). No kind of thing signs: a thing signed as holds roles, takes grants, mints things and is listed on paths like any thing.
 - A commit naming k beside S where k is the key S's record holds, or naming S alone where S's record holds no key, is invalid whole, at every reader alike.
 - **Key hop**: the grant (k, S): k's grant on S, or the record's key's admin (§1.3). It is a grant like any: granted, changed, lowered and removed by grant writes, walked and judged as any (spec/validity.md §1), giving what its value gives.
@@ -82,7 +82,7 @@ A thing holds no role from its close on, and nothing gives it one again.
 A grant write sets one holder's grant on a thing; an explicit write needs admin along its path, and the other three kinds need less and can do less.
 
 ### 2.1 Entries
-- A **grant write** grants, changes or removes a grant: a write to the target's `roles.0`, or `signers.0` for a key's grant (§2.4), in a role commit (spec/commits.md §2).
+- A **grant write** grants, changes or removes a grant: a write to the target's `roles.0`, in a role commit (spec/commits.md §2).
 - Every grant write resets the holder's **current entry**: the entry created by the grant write in force on that grant in its writer's walk (spec/validity.md §1: the last applied write on it, where that put an entry), whatever the `roles.0` state holds of it.
 - A grant or change also writes a new entry holding the whole grant (spec/crdt.md §5.6 `put_new`).
 - A removal of a holder with no current entry (a record grant, or a grant already removed) resets an entry of its own delta: a record keyed by the holder at a fresh counter of the delta, holding the reset alone (spec/crdt.md §5.6). Its creation is that delta, so it is never waited for. A removal of an absent grant is a grant write too.
@@ -125,7 +125,7 @@ Every grant write is judged as one of four kinds (spec/validity.md §1.3 Passes)
 - A may-grant grant over an expired grant still in the state at a higher role is that grant's departure for keys, and carries its rotation (spec/keys.md §13 Rotation duties). A client writes it only once the expired grant is finalized.
 
 ### 2.4 Key grants
-Key grants (§1.2) are written by grant writes like any grant, but the entry is in `signers.0`, keyed by the key, and nothing is sealed to a key:
+Key grants (§1.2) are written by grant writes like any grant, but nothing is sealed to a key:
 - its value carries no `retain` and no `floor`;
 - a removal is the plain entry reset (the `until` 0 form is bad input), and says neither retain nor erase;
 - the write carries no boxes and no rotation (spec/keys.md §13 Rotation duties).

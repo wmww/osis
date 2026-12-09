@@ -248,7 +248,7 @@ fn unnamed(core: &mut Core) {
 
 /// What reads differently once `t` reads as gone or back while its record stays held.
 fn reads_again(t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) {
-    for ak in [CREATED, "roles.0", "signers.0"] {
+    for ak in [CREATED, "roles.0"] {
         if let Ok(ak) = Ak::new(ak) {
             changed.insert((*t, ak));
         }

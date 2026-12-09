@@ -3,7 +3,7 @@
 use osis_base::{Role, Time};
 use osis_perm::Grant;
 
-// spec/data-model.md §9 (`signers.0`): a key's grant carries no retain, no floor and no until 0;
+// spec/data-model.md §9 (well-formed grant): a key's grant carries no retain, no floor and no until 0;
 // any other until, role and may-grant fit.
 #[test]
 fn a_key_holds_no_retain_floor_or_until_0() {

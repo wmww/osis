@@ -1326,7 +1326,7 @@ fn held_sources(core: &Core, tid: &Tid, ak: &Ak) -> BTreeSet<osis_crdt::Source> 
     .collect()
 }
 
-/// Whether `ak` is ever compacted (spec/commits.md §2): not `roles.0` or `signers.0`
+/// Whether `ak` is ever compacted (spec/commits.md §2): not `roles.0`
 /// (`never_compacted`), `created.0`, `addenda.0` or a signal (no state). `keys.0` and `secrets.0`
 /// are, by an admin.
 pub(crate) fn compacted(ak: &Ak) -> bool {
@@ -1425,7 +1425,7 @@ impl Engine {
         let (tid, ak) = (*tid, ak.clone());
         // the role timeline walks every grant write (spec/commits.md §2)
         if osis_schema::core_types::never_compacted(ak.as_str()) {
-            return Err(Error::Misuse("roles.0 and signers.0 are never compacted"));
+            return Err(Error::Misuse("roles.0 is never compacted"));
         }
         if ak.as_str() == "created.0" {
             return Err(Error::Misuse("created.0 is never compacted"));

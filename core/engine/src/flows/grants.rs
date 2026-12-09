@@ -8,7 +8,7 @@ use crate::error::{Error, Result};
 use crate::apply::validity::perm_grant;
 use crate::rotation;
 use crate::Mutation;
-use crate::apply::validity::Grants;
+use crate::apply::validity::holder_key;
 use osis_base::{CommitId, Holder, Role, Tid, Time};
 use osis_keys::{Departure, ROLES, box_holder, roles_up_to};
 
@@ -288,8 +288,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, h
 /// one entry per holder.
 fn current_entry(tx: &Tx<'_>, target: &Tid, holder: &Holder) -> Option<(osis_crdt::Dot, osis_base::Value)> {
     let c = tx.core.timelines().get(target)?.in_force(holder, target)?;
-    let g = Grants::of_holder(holder);
-    tx.core.ix.holder_keys.iter().find(|((t, x, _), (m, by))| t == target && *x == g && m == holder && *by == c).map(|((_, _, d), (m, _))| (d.clone(), Grants::key(m)))
+    tx.core.ix.holder_keys.iter().find(|((t, _), (m, by))| t == target && m == holder && *by == c).map(|((_, d), (m, _))| (d.clone(), holder_key(m)))
 }
 
 /// Resets `holder`'s current entry on `target` in `m`, if it has one (spec/permissions.md §2.1):
@@ -297,7 +296,7 @@ fn current_entry(tx: &Tx<'_>, target: &Tid, holder: &Holder) -> Option<(osis_crd
 pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl Into<Holder>) -> Result<bool> {
     let holder = holder.into();
     let Some(e) = current_entry(tx, &target, &holder) else { return Ok(false) };
-    m.dead_resets.entry((target, super::ak(Grants::of_holder(&holder).ak())?)).or_default().push(e);
+    m.dead_resets.entry((target, super::ak("roles.0")?)).or_default().push(e);
     Ok(true)
 }
 
@@ -308,7 +307,7 @@ pub(crate) fn reset_current(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: 
 pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl Into<Holder>) -> Result<()> {
     let holder = holder.into();
     if !reset_current(tx, m, target, holder)? {
-        m.fresh_resets.entry((target, super::ak(Grants::of_holder(&holder).ak())?)).or_default().push(Grants::key(&holder));
+        m.fresh_resets.entry((target, super::ak("roles.0")?)).or_default().push(holder_key(&holder));
     }
     Ok(())
 }

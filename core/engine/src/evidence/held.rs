@@ -17,7 +17,7 @@ use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The derivation over the engine's held set: its holders things or keys (a key hop's grant
-/// writes, `signers.0`'s, are evidence as any grant's), its units sync units.
+/// writes are evidence as any grant's), its units sync units.
 pub type Ev = Evidence<CommitId, Tid, Holder, Unit>;
 /// The held copies with their parts as the derivation takes them.
 pub type Copies = super::HeldCopies<CommitId, Tid, Holder>;
@@ -87,10 +87,9 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
         for a in &h.aspects {
             let t = a.tid;
             let on = parts.entry(t).or_default();
-            // a grant aspect's parts: one per grant write there, things' on `roles.0`, keys' on
-            // `signers.0`
-            let writes: Vec<(usize, &osis_perm::GrantOp)> = match (&rc, crate::apply::validity::Grants::of(a.ak.as_str())) {
-                (Some(rc), Some(g)) => rc.ops.iter().enumerate().filter(|(_, o)| o.target == t && crate::apply::validity::Grants::of_holder(&o.holder) == g).collect(),
+            // a `roles.0` part: one per grant write there
+            let writes: Vec<(usize, &osis_perm::GrantOp)> = match &rc {
+                Some(rc) if crate::apply::validity::grant_ak(a.ak.as_str()) => rc.ops.iter().enumerate().filter(|(_, o)| o.target == t).collect(),
                 _ => Vec::new(),
             };
             if let (Some(rc), false) = (&rc, writes.is_empty()) {

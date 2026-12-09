@@ -248,7 +248,7 @@ impl Mutation {
 /// (`secrets.0`, `keys.0`) and other content.
 pub(crate) fn required_role(ak: &str) -> Role {
     match ak {
-        "roles.0" | "signers.0" | "actor.0" => Role::Admin,
+        "roles.0" | "actor.0" => Role::Admin,
         _ if Ak::markers_of(ak).admin_only => Role::Admin,
         _ => Role::Write,
     }

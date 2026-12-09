@@ -93,8 +93,8 @@ impl fmt::Debug for SignKey {
     }
 }
 
-/// The holder of a grant (spec/permissions.md §1.1): a thing (`roles.0`), or a signing key
-/// (`signers.0`, a key grant). Keys order after things.
+/// The holder of a grant (spec/permissions.md §1.1): a thing, or a signing key (a key grant).
+/// Keys order after things.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Holder {
     Thing(Tid),

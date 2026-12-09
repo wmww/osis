@@ -91,12 +91,10 @@ type grant = struct {
     floor 4: option<int>,
 };
 
-/// Who holds which roles on the thing, by holder.
-aspect roles.0: map<weak, grant>;
-
-/// Which keys sign as the thing, with what grant (spec/permissions.md §1 Key grant): by key, its
-/// grant as `roles.0`'s (role, `until`, `may_grant`; never `retain` or `floor`).
-aspect signers.0: map<signing_key, grant>;
+/// Who holds which roles on the thing, by holder: a `weak` naming a thing (the zero tid, the
+/// public) or a `signing_key` naming a key, whose grant never holds `retain` or `floor`
+/// (spec/data-model.md §9).
+aspect roles.0: map<any, grant>;
 
 /// A set of 32-byte commit IDs.
 type frontier = struct {

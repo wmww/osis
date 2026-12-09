@@ -40,7 +40,7 @@ fn granted() -> (LocalPeer, Tid, SignKey) {
 
 // spec/permissions.md §1.2 Key hop, spec/wire.md §4 field 1: a commit signed as T by a key granted
 // write on T names that key and holds its role by the grant alone (peer 1's node reads T only);
-// the grant reads back as T's `signers.0` beside T's roster
+// the grant reads back in T's `roles.0`, keyed by the key, beside T's things
 #[test]
 fn a_key_granted_on_a_thing_signs_as_it() {
     let (mut lp, t, k) = granted();
@@ -50,9 +50,10 @@ fn a_key_granted_on_a_thing_signs_as_it() {
     lp.advance(1000);
     spread(&mut lp);
     assert_eq!(reg(&mut lp, 0, t), Some(s("by key")), "valid at T's admin");
-    let grants = lp.peers[0].engine.get(&t, &ak("signers.0")).unwrap().expect("T's key grants");
+    let grants = lp.peers[0].engine.get(&t, &ak("roles.0")).unwrap().expect("T's grants");
     let osis_base::Value::Map(m) = grants else { panic!("{grants:?}") };
-    assert_eq!(m.keys().cloned().collect::<Vec<_>>(), vec![k.to_value()]);
+    let keys: Vec<osis_base::Value> = m.keys().filter(|v| !matches!(v, osis_base::Value::Weak(_))).cloned().collect();
+    assert_eq!(keys, vec![k.to_value()]);
 }
 
 // spec/permissions.md §2.4 Key grants, spec/validity.md §1.7 Frontier: removing a key's grant is the ordinary lowering, its
@@ -136,7 +137,24 @@ fn a_header_naming_a_key_it_was_not_signed_by_is_refused() {
     assert_eq!(reg(&mut lp, 0, t), Some(s("new")));
 }
 
-// spec/data-model.md §9 `signers.0`: a key grant carrying a `floor` (or `retain`, or `until` 0)
+// spec/data-model.md §9 (well-formed grant): a `roles.0` entry is keyed by a weak or a
+// `signing_key` value; one keyed by anything else is bad by itself
+#[test]
+fn a_grant_keyed_by_no_holder_is_bad_input() {
+    let (mut lp, ps) = people(2);
+    let t = thing_of(&mut lp, 0, ps[0]);
+    lp.peers[0].engine.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
+    lp.advance(1000);
+    spread(&mut lp);
+    let mut m = Mutation::new();
+    let key = osis_base::Value::Str("nobody".into());
+    m.op(t, &osis_schema::core_types::ROLES, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(key)], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&grant_of(Role::Write))) }).unwrap();
+    let c = lp.peers[0].engine.commit_hostile(m).unwrap().unwrap();
+    let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+    assert!(lp.deliver(1, &pk).is_err(), "bad input");
+}
+
+// spec/data-model.md §9 (well-formed grant): a key grant carrying a `floor` (or `retain`, or `until` 0)
 // is bad by itself; a reader applies none of it
 #[test]
 fn a_key_grant_holding_a_floor_grants_nothing() {
@@ -148,11 +166,12 @@ fn a_key_grant_holding_a_floor_grants_nothing() {
     let k = key_of(&lp, 1);
     let mut m = Mutation::new();
     let e = osis_schema::core_types::Grant { floor: Some(1), ..grant_of(Role::Write) };
-    m.op(t, &osis_schema::core_types::SIGNERS, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(k.to_value())], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&e)) }).unwrap();
+    m.op(t, &osis_schema::core_types::ROLES, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(k.to_value())], op: osis_crdt::Op::Put(osis_schema::Codec::to_value(&e)) }).unwrap();
     let c = lp.peers[0].engine.commit_hostile(m).unwrap().unwrap();
     let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     assert!(lp.deliver(1, &pk).is_err(), "bad input");
-    assert_eq!(lp.peers[1].engine.get(&t, &ak("signers.0")).unwrap(), None);
+    let Some(osis_base::Value::Map(m)) = lp.peers[1].engine.get(&t, &ak("roles.0")).unwrap() else { panic!("T's roster") };
+    assert!(m.keys().all(|k| matches!(k, osis_base::Value::Weak(_))), "no key grant");
     let mut m = Mutation::new();
     m.sign_as(t);
     m.set(t, &REG, &s("by key")).unwrap();
@@ -160,7 +179,7 @@ fn a_key_grant_holding_a_floor_grants_nothing() {
 }
 
 // spec/validity.md §3 Evidence of a commit: a commit signed by a granted key states its key
-// hop first; the grant writes on it (the `signers.0` write granting the key) are evidence of the
+// hop first; the grant writes on it (the `roles.0` write granting the key) are evidence of the
 // commit wherever it is held, here a unit whose unit is D alone (D minted with T as admin, written
 // as T by the key, so T's grant to the key is outside the unit)
 #[test]

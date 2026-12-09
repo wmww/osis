@@ -7,7 +7,7 @@ The exact rules: spec/permissions.md §1-§2 (paths, grants), spec/validity.md �
 
 ## Keys
 **Rule: a key signs as one thing, by a grant on it that is a grant like any.**
-- **K1. Key grants.** A thing's keys are the keys holding a grant on it, in `signers.0`, read by its readers and walked with its other grants. A thing's creation record names a mint admin or holds one key; that **record's key** holds admin from the start, as a mint admin does by the record grant, until a grant write changes it. How a thing was minted matters to nothing afterwards (notes/principles.md, Things are all made of the same stuff).
+- **K1. Key grants.** A thing's keys are the keys holding a grant on it, `roles.0` entries keyed by the key, read by its readers and walked with its other grants. A thing's creation record names a mint admin or holds one key; that **record's key** holds admin from the start, as a mint admin does by the record grant, until a grant write changes it. How a thing was minted matters to nothing afterwards (notes/principles.md, Things are all made of the same stuff).
 - **K2.** A commit names the thing S it is **signed as** and its key; S starts every path it states.
 - **K3. The key hop is a grant.** (k, S) is the first hop of every path of a commit k signs as S: a role, an `until` and the may-grant flag, granted, changed and removed by ordinary grant writes along a path giving admin on S (or by may-grant). Nothing vouches for a role write: it rests on its writer's path like any.
 - **K4. Lowering a key's grant is the ordinary lowering**: it lists the commits k signed as S that its writer received and puts every other in question. A key dropping its own grant is a self-removal. A key and an admin removing each other are an admin dispute like any.

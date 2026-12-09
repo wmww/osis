@@ -11,7 +11,7 @@ use osis_base::{Ak, CommitId, CreationRecord, Ref, Role, Value, Time, Weak};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Role-class aspects (spec/data-model.md §9): fixed retention, spec/commits.md §2.
-pub const ROLE_CLASS: [&str; 5] = ["roles.0", "signers.0", "secrets.0", "keys.0", "actor.0"];
+pub const ROLE_CLASS: [&str; 4] = ["roles.0", "secrets.0", "keys.0", "actor.0"];
 
 pub fn is_role_class(ak: &str) -> bool {
     ROLE_CLASS.contains(&ak)
@@ -29,7 +29,7 @@ pub fn under_roles(ak: &str) -> bool {
 /// Whether `ak` is never compaction-snapshotted (spec/commits.md §2): the role timeline walks
 /// every grant write.
 pub fn never_compacted(ak: &str) -> bool {
-    ak == "roles.0" || ak == "signers.0"
+    ak == "roles.0"
 }
 
 /// The addenda aspect (spec/validity.md §2.3, Addenda).
@@ -334,13 +334,27 @@ codec_struct! {
     pub struct Tag { 0 color: Option<String> }
 }
 
-pub type Holders = BTreeMap<Weak, Grant>;
+/// Grants by holder (spec/data-model.md §9 `roles.0`).
+pub type Holders = BTreeMap<osis_base::Holder, Grant>;
+
+/// A `roles.0` key: a weak naming a thing, or a `signing_key` value naming a key.
+impl Codec for osis_base::Holder {
+    fn to_value(&self) -> Value {
+        match self {
+            osis_base::Holder::Thing(t) => Value::Weak(*t),
+            osis_base::Holder::Key(k) => k.to_value(),
+        }
+    }
+    fn from_value(v: &Value) -> Result<Self, PathError> {
+        match v {
+            Value::Weak(t) => Ok(osis_base::Holder::Thing(*t)),
+            v => osis_base::SignKey::from_value(v).map(osis_base::Holder::Key).ok_or_else(|| mismatch("holder")),
+        }
+    }
+}
 
 pub const CREATED: Aspect<CreationRecord> = Aspect::new("created.0", &CORE);
 pub const ROLES: Aspect<Holders> = Aspect::new("roles.0", &CORE);
-/// Key grants by key (spec/data-model.md §9 `signers.0`).
-pub type KeyGrants = BTreeMap<SigningKey, Grant>;
-pub const SIGNERS: Aspect<KeyGrants> = Aspect::new("signers.0", &CORE);
 /// Removal commit ID -> what the author vouches for (spec/validity.md §2.3, Addenda).
 pub type Addenda = BTreeMap<Vec<u8>, Frontier>;
 pub const ADDENDA: Aspect<Addenda> = Aspect::new(ADDENDA_AK, &CORE);

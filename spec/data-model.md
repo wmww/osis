@@ -111,15 +111,15 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types, flags and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable and none is a signal.
 - Every thing a core aspect's value names is named by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
 - `creation` holds exactly one of fields 0 and 1 (spec/wire.md §3): `created.0` is typed by that rule, not by the missing-field rule of spec/versioning.md §5.
-- **Role-class aspects** are `roles.0`, `signers.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role-class aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
-- A **well-formed grant** in `roles.0` holds its role, its may-grant flag (`may_grant`) and optionally `until`, `retain` and `floor` (spec/permissions.md §2). A **well-formed key grant** in `signers.0` holds its role, its may-grant flag and optionally `until`, not 0, and is keyed by the canonical bytes of a `signing_key` value. A `signers.0` delta writing inside an entry it does not create, or holding a key or value not so formed, is bad by itself (spec/commits.md §4).
+- **Role-class aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role-class aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
+- A **well-formed grant** in `roles.0` is keyed by its holder, a weak naming a thing (the zero tid, the public) or a `signing_key` value naming a key, and holds its role, its may-grant flag (`may_grant`) and optionally `until`, `retain` and `floor` (spec/permissions.md §2); a key's holds no `retain`, no `floor` and no `until` 0.
 
 | aspect | owner |
 |---|---|
 | `aspects.0`, `created.0` | the AKs present (synthetic); the creation record, §1 and spec/history.md §11 Destruction |
 | `name.0`, `body.0` | content any app uses |
 | `holds.0`, `tag.0` | §8 |
-| `roles.0`, `signers.0` | read as the role timeline's roster and key grants (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of their deltas |
+| `roles.0` | read as the role timeline's roster, key grants included (spec/permissions.md §1, §2, spec/validity.md §1), not as the join of its deltas |
 | `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
 | `keys.0`, `secrets.0`, `actor.0` | spec/crypto.md §3, spec/keys.md §1 Epochs and keysets; spec/sync-store.md §2; box layouts spec/wire.md §7 |
 | `dial.0` | each node's dial entry by node thing, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |

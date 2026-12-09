@@ -204,7 +204,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Role entry**: an entry of a role commit, a purge-request commit or a blob either links, or a record blob, signed under the role-entry domain; a thing's role entries are those under its thing unit, what a stub is served (spec/sync-store.md §6 Role entries).
 - **Role parts**: deltas on role-class aspects: roster, key grants, keysets, boxes, actor flag (spec/keys.md §7 Roles secrets).
 - **Role timeline**, **roster**: the settled walk over grant-class parts, and who holds what in its final state (spec/validity.md §1.6).
-- **Role-class aspects**: `roles.0`, `signers.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9).
+- **Role-class aspects**: `roles.0`, `keys.0`, `secrets.0`, `actor.0` (spec/data-model.md §9).
 - **Rotation**: a new epoch of a role (spec/keys.md §1 Epochs).
 - **Row**, **want**: what `known` keeps of an entry a source shows, and whether an announced row's entry is taken (spec/sync-judgement.md §4 Rows, Wants).
 - **Schema**, **revision**: what types a set of AKs, and its publish counter (spec/data-model.md §2, §10; spec/versioning.md §3).

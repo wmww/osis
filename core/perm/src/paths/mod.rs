@@ -78,7 +78,7 @@ impl PartKind {
     }
 }
 
-/// A write on `holder`'s grant: a `roles.0` write, or a `signers.0` write on a key's.
+/// A write on `holder`'s grant (a thing's or a key's): a `roles.0` write.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GrantWrite {
     pub holder: Holder,

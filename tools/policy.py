@@ -530,8 +530,8 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "minted under": r"(?i)\b(minted|mints) under\b",
     # a kept gap is a violation of the strict model (notes/terms.md, Accept)
     "accepted leak": r"(?i)\baccepted (leak|limit)s?\b",
-    # a key signs, a thing is signed as: its author (notes/terms.md, Signed as); `signers.0` stays
-    "signer": r"\b[Ss]igners?\b(?!\.0)",
+    # a key signs, a thing is signed as: its author (notes/terms.md, Signed as)
+    "signer": r"\b[Ss]igners?\b",
     # a thing's epochs are derived or random, internal (notes/terms.md, Derived epoch)
     "dependent thing": r"(?i)\b(in)?dependent things?\b|\b(made|making|makes|make|becoming|became) (\w+ )?independent\b|\ba dependent of\b|\bits independent\b",
     # a model's weaker property is stated as that property, never a named limit
@@ -641,8 +641,7 @@ DEAD = [(w, p, prefilter(p), DEAD_WORDS_OK.get(w, ())) for w, p in DEAD_WORDS.it
     [(w, p, prefilter(p), DEMOTE_CRDT if w.startswith("demot") else ()) for w, p in ROLE_WORDS.items()]
 
 
-# The thing a commit is signed as is its author (notes/terms.md, Signed as). `SIGNERS` is the
-# `signers.0` aspect's const.
+# The thing a commit is signed as is its author (notes/terms.md, Signed as).
 SIGNER_IDENT = re.compile(r"(?i)\w*(?<![a-z])signers?(?![a-z])\w*")
 STRING = re.compile(r'"(\\.|[^"\\])*"')
 
@@ -652,8 +651,6 @@ def signer_idents():
         text = STRING.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), code_of(path).replace("'\"'", "' '"))
         for m in SIGNER_IDENT.finditer(text):
             tok, at = m.group(), m.start()
-            if tok == "SIGNERS":
-                continue
             yield f"{rel}:{text.count(chr(10), 0, at) + 1}: identifier `{tok}`: the thing signed as is its author (notes/terms.md, Signed as)"
 
 

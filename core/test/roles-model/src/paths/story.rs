@@ -2279,7 +2279,7 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
 /// A small world of accounts as ordinary things (spec/permissions.md §1.2, notes/accounts.md): node things H, B,
 /// N5, Z, N6, each minted with its own key (so its key holds admin on it), and A minted with
 /// H as mint admin, T1 with A. `n` commits at random `ts`, each signed by a party's own key as
-/// itself, or (one in two) by RK or TK as A or as a party (the key's grant there, `signers.0`);
+/// itself, or (one in two) by RK or TK as A or as a party (the key's grant there);
 /// on A (one in two), T1 or a party's node thing; acting as itself where it writes its own thing,
 /// else by its direct grant or (one in two, past a party) through A: [N, A, T1] and [N, A, N']. Half
 /// the worlds open with H granting RK admin on A at 1, half with B granting RK admin on B (a

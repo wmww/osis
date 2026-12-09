@@ -144,7 +144,7 @@ impl Engine {
             let f = d.fragment();
             let named: Vec<Tid> = match a.ak.as_str() {
                 // a key's grant names no holder (nothing is sealed to a key)
-                "roles.0" => crate::apply::validity::grant_holders(&self.core, &a.tid, crate::apply::validity::Grants::Things, f).into_iter().filter_map(|h| h.thing()).collect(),
+                "roles.0" => crate::apply::validity::grant_holders(&self.core, &a.tid, f).into_iter().filter_map(|h| h.thing()).collect(),
                 // the holders its records are keyed with, puts and removals
                 _ => f.field_keys(0).into_iter().filter_map(osis_commit::box_holder).collect(),
             };
@@ -313,7 +313,7 @@ impl Engine {
         let needed = self.destroyed_upstream(ev, g);
         for e in needed {
             out.records.insert(e);
-            let frozen: BTreeSet<(CommitId, Tid)> = ["roles.0", "signers.0"].into_iter().filter_map(|k| osis_base::Ak::new(k).ok()).flat_map(|k| self.core.ix.by_aspect.get(&(e, k)).into_iter().flatten().map(|(_, c)| (*c, e)).collect::<Vec<_>>()).collect();
+            let frozen: BTreeSet<(CommitId, Tid)> = osis_base::Ak::new("roles.0").ok().into_iter().flat_map(|k| self.core.ix.by_aspect.get(&(e, k)).into_iter().flatten().map(|(_, c)| (*c, e)).collect::<Vec<_>>()).collect();
             for (c, x) in &frozen {
                 self.add_excerpt(c, x, Excerpt::Evidence, out);
             }

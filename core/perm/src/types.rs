@@ -48,7 +48,7 @@ impl Grant {
     pub fn says_retain(&self) -> bool {
         self.until == Some(osis_base::Time(0))
     }
-    /// Whether a key may hold this value (spec/data-model.md §9 `signers.0`): no `retain`, no
+    /// Whether a key may hold this value (spec/data-model.md §9 `roles.0`): no `retain`, no
     /// `floor`, and no removal saying retain.
     pub fn fits_key(&self) -> bool {
         !self.retain && self.floor.is_none() && !self.says_retain()
@@ -125,7 +125,7 @@ impl Frontier {
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct GrantOp {
     pub target: Tid,
-    /// A thing (`roles.0`) or a key (`signers.0`).
+    /// A thing or a key.
     pub holder: Holder,
     pub grant: Option<Grant>,
 }

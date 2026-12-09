@@ -43,60 +43,25 @@ pub(crate) fn header_frontier(h: &Header) -> Option<Arc<Frontier>> {
     h.frontier.clone().map(|ids| Arc::new(Frontier::of_sorted(ids)))
 }
 
-/// Whether `ak` holds grant writes (`roles.0` of things, `signers.0` of keys): perm reads them.
+/// Whether `ak` holds grant writes (`roles.0`): perm reads them.
 pub(crate) fn grant_ak(ak: &str) -> bool {
-    Grants::of(ak).is_some()
+    ak == "roles.0"
 }
 
-/// Which grants a grant aspect holds: things' (`roles.0`, keyed by a weak) or keys' (`signers.0`,
-/// keyed by a `signing_key` value). Its entries' dots are its own: a commit's two grant aspects on
-/// a thing may use the same counters, so an entry is named by its aspect too.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub enum Grants {
-    Things,
-    Keys,
+/// The holder a `roles.0` entry key names: a weak a thing, a `signing_key` value a key
+/// (spec/data-model.md §9); `None`: no holder (bad input as a created entry's key).
+pub(crate) fn holder_of(k: &Value) -> Option<Holder> {
+    <Holder as osis_schema::Codec>::from_value(k).ok()
 }
 
-impl Grants {
-    pub(crate) fn of(ak: &str) -> Option<Grants> {
-        match ak {
-            "roles.0" => Some(Grants::Things),
-            "signers.0" => Some(Grants::Keys),
-            _ => None,
-        }
-    }
-    /// The aspect holding `h`'s grants.
-    pub(crate) fn of_holder(h: &Holder) -> Grants {
-        match h {
-            Holder::Thing(_) => Grants::Things,
-            Holder::Key(_) => Grants::Keys,
-        }
-    }
-    pub(crate) fn ak(self) -> &'static str {
-        match self {
-            Grants::Things => "roles.0",
-            Grants::Keys => "signers.0",
-        }
-    }
-    /// The holder an entry key names here; `None`: no holder (bad input as a created entry's key).
-    pub(crate) fn holder(self, k: &Value) -> Option<Holder> {
-        match (self, k) {
-            (Grants::Things, Value::Weak(m)) => Some(Holder::Thing(*m)),
-            (Grants::Keys, k) => SignKey::from_value(k).map(Holder::Key),
-            _ => None,
-        }
-    }
-    /// The entry key naming `h` here.
-    pub(crate) fn key(h: &Holder) -> Value {
-        match h {
-            Holder::Thing(m) => Value::Weak(*m),
-            Holder::Key(k) => k.to_value(),
-        }
-    }
-    /// Whether `e` is a grant this aspect may hold: any thing's, a key's as `Grant::fits_key`.
-    fn fits(self, e: &Grant) -> bool {
-        self == Grants::Things || e.fits_key()
-    }
+/// The `roles.0` entry key naming `h`.
+pub(crate) fn holder_key(h: &Holder) -> Value {
+    osis_schema::Codec::to_value(h)
+}
+
+/// Whether `h` may hold grant `e`: any thing; a key as `Grant::fits_key`.
+fn fits(h: &Holder, e: &Grant) -> bool {
+    matches!(h, Holder::Thing(_)) || e.fits_key()
 }
 
 /// Whether `ak`'s writes reach perm instead of a state: grant writes and creation records.
@@ -255,13 +220,15 @@ impl PermParts {
         let mut out = PermParts::default();
         for (ai, d) in parts {
             let Some(a) = h.aspects.get(*ai) else { continue };
-            let Some(g) = Grants::of(a.ak.as_str()) else { continue };
+            if !grant_ak(a.ak.as_str()) {
+            continue;
+        }
             let es = entries(d.fragment())
                 .into_iter()
                 // a removal record keyed by no holder acts on no holder's entry (spec/crdt.md §5.6)
-                .filter(|(_, k, x)| x.is_some() || k.as_ref().is_none_or(|k| g.holder(k).is_some()))
+                .filter(|(_, k, x)| x.is_some() || k.as_ref().is_none_or(|k| holder_of(k).is_some()))
                 .filter_map(|(d, k, x)| {
-                    let m = k.as_ref().and_then(|k| g.holder(k));
+                    let m = k.as_ref().and_then(holder_of);
                     let grant = match x {
                         Some(x) => Some(x.read().as_ref().and_then(grant_of)?),
                         None => None,
@@ -277,17 +244,17 @@ impl PermParts {
     }
 }
 
-/// Records the holder of every grant entry these deltas of aspect `g` create: (target, `g`, entry
-/// dot) -> holder. Only the delta carrying the entry's dot (`own`) creates it (a nested write
+/// Records the holder of every grant entry these `roles.0` deltas create: (target, entry dot) ->
+/// holder. Only the delta carrying the entry's dot (`own`) creates it (a nested write
 /// into another's entry is bad input, `check_holders_parts`).
-fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, g: Grants, es: &[Entry], own: Option<&Owned>) -> bool {
+fn note_keys(core: &mut Core, id: &CommitId, target: &Tid, es: &[Entry], own: Option<&Owned>) -> bool {
     let mut new = false;
     for (d, k, _) in es {
         if let Some(m) = k
             && own.is_some_and(|o| o.owns(d.origin()))
-            && core.ix.holder_keys.get(&(*target, g, d.clone())).is_none()
+            && core.ix.holder_keys.get(&(*target, d.clone())).is_none()
         {
-            core.ix.holder_keys.insert((*target, g, d.clone()), (*m, *id));
+            core.ix.holder_keys.insert((*target, d.clone()), (*m, *id));
             new = true;
         }
     }
@@ -302,10 +269,12 @@ fn reads_of(core: &Core, h: &View, id: &CommitId, parts: &PermParts) -> BTreeSet
     let mut out = BTreeSet::new();
     for (ai, es) in &parts.grants {
         let (Some(a), Some(own)) = (h.aspects.get(*ai), Owned::of_view(h, id, *ai)) else { continue };
-        let Some(g) = Grants::of(a.ak.as_str()) else { continue };
+        if !grant_ak(a.ak.as_str()) {
+            continue;
+        }
         let live_puts: BTreeSet<&Holder> = es.iter().filter(|(d, _, v)| own.owns(d.origin()) && v.is_some_and(|e| !e.says_retain())).filter_map(|(_, m, _)| m.as_ref()).collect();
         for (d, _, _) in es.iter().filter(|(d, k, v)| v.is_none() && !own.owns(d.origin()) && !k.as_ref().is_some_and(|k| live_puts.contains(k))) {
-            if let Some((_, by)) = core.ix.holder_keys.get(&(a.tid, g, d.clone())).filter(|(_, by)| by != id) {
+            if let Some((_, by)) = core.ix.holder_keys.get(&(a.tid, d.clone())).filter(|(_, by)| by != id) {
                 out.insert(*by);
             }
         }
@@ -341,9 +310,9 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
     let parts = super::perm_parts(tx, id)?;
     for (ai, es) in &parts.grants {
         let Some(a) = view.aspects.get(*ai).filter(|a| on(&a.tid)) else { continue };
-        let (Some(g), Some(own)) = (Grants::of(a.ak.as_str()), crate::engine::Owned::of_view(&view, id, *ai)) else { continue };
+        let Some(own) = crate::engine::Owned::of_view(&view, id, *ai).filter(|_| grant_ak(a.ak.as_str())) else { continue };
         for (d, _, _) in es.iter().filter(|(d, _, _)| own.owns(d.origin())) {
-            tx.core.ix.holder_keys.remove(&(a.tid, g, d.clone()));
+            tx.core.ix.holder_keys.remove(&(a.tid, d.clone()));
         }
     }
     let readers: BTreeSet<CommitId> = tx.core.ix.read_by.get(id).map(|s| s.iter().copied().collect()).unwrap_or_default();
@@ -358,7 +327,7 @@ pub(crate) fn unkey_holders(tx: &mut Tx<'_>, id: &CommitId, on: &dyn Fn(&Tid) ->
 /// it ends by the entries it resets, so each such reset's creation must be held; if not, the
 /// commit applies nothing yet (`add_role_commit`). A reset beside a put of a live grant for its
 /// key decides nothing: the put sets the grant whatever it replaces.
-fn grant_ops(core: &crate::engine::State, target: &Tid, g: Grants, es: &[Entry], own: Option<&Owned>) -> (Vec<GrantOp>, bool) {
+fn grant_ops(core: &crate::engine::State, target: &Tid, es: &[Entry], own: Option<&Owned>) -> (Vec<GrantOp>, bool) {
     let mut per: BTreeMap<Holder, Option<Grant>> = BTreeMap::new();
     for (d, k, v) in es {
         if let (Some(m), Some(e)) = (k, v)
@@ -378,7 +347,7 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, g: Grants, es: &[Entry],
         // the entry's creation: one held, else this delta's own (`note_keys` records it so once
         // the commit is held)
         let own_key = || es.iter().find(|(x, m, _)| x == d && m.is_some() && own.is_some_and(|o| o.owns(x.origin()))).and_then(|x| x.1);
-        match core.ix.holder_keys.get(&(*target, g, d.clone())).map(|(m, _)| *m).or_else(own_key) {
+        match core.ix.holder_keys.get(&(*target, d.clone())).map(|(m, _)| *m).or_else(own_key) {
             Some(m) if k.is_some_and(|k| k != m) => {}
             Some(m) => {
                 removed.insert(m);
@@ -392,33 +361,35 @@ fn grant_ops(core: &crate::engine::State, target: &Tid, g: Grants, es: &[Entry],
     (per.into_iter().map(|(holder, grant)| GrantOp { target: *target, holder, grant }).collect(), known)
 }
 
-/// Holders whose grant on `target` a delta of grant aspect `g` writes: an entry it creates names
+/// Holders whose grant on `target` a `roles.0` delta writes: an entry it creates names
 /// its key, an entry reset the holder its creation keyed (known here or not named).
-pub(crate) fn grant_holders(core: &Core, target: &Tid, g: Grants, f: &Fragment) -> Vec<Holder> {
+pub(crate) fn grant_holders(core: &Core, target: &Tid, f: &Fragment) -> Vec<Holder> {
     entries(f)
         .into_iter()
         .filter_map(|(d, k, v)| match (k, v) {
-            (Some(k), Some(_)) => g.holder(&k),
-            (k, None) => core.ix.holder_keys.get(&(*target, g, d)).map(|(m, _)| *m).filter(|m| k.as_ref().is_none_or(|k| *k == Grants::key(m))),
+            (Some(k), Some(_)) => holder_of(&k),
+            (k, None) => core.ix.holder_keys.get(&(*target, d)).map(|(m, _)| *m).filter(|m| k.as_ref().is_none_or(|k| *k == holder_key(m))),
             _ => None,
         })
         .collect()
 }
 
-/// A grant aspect's delta (`roles.0`, `signers.0`) writing inside an entry it did not create is
+/// A `roles.0` delta writing inside an entry it did not create is
 /// bad input (a grant change is remove + put, spec/permissions.md §2.1), and so is one holding a
-/// value that is no well-formed grant for it, or a `signers.0` entry it creates keyed by no
-/// `signing_key` value (spec/data-model.md §9): judged from the delta and its header alone, the
+/// value that is no well-formed grant for its holder, or an entry it creates keyed by no holder
+/// (spec/data-model.md §9): judged from the delta and its header alone, the
 /// one judgment of a grant's shape; perm never sees another.
 pub(crate) fn check_holders_parts(h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) -> Result<()> {
     for (ai, d) in parts {
         let Some(a) = h.aspects.get(*ai) else { continue };
-        let Some(g) = Grants::of(a.ak.as_str()) else { continue };
+        if !grant_ak(a.ak.as_str()) {
+            continue;
+        }
         let es = entries(d.fragment());
-        if es.iter().any(|(_, _, f)| f.as_ref().is_some_and(|f| f.read().as_ref().and_then(grant_of).is_none_or(|e| !g.fits(&e)))) {
+        if es.iter().any(|(_, k, f)| f.as_ref().is_some_and(|f| f.read().as_ref().and_then(grant_of).is_none_or(|e| k.as_ref().and_then(holder_of).is_some_and(|m| !fits(&m, &e))))) {
             return Err(Error::BadInput("a grant aspect's value that is no well-formed grant for it"));
         }
-        if es.iter().any(|(_, k, f)| f.is_some() && k.as_ref().is_none_or(|k| g.holder(k).is_none())) {
+        if es.iter().any(|(_, k, f)| f.is_some() && k.as_ref().is_none_or(|k| holder_of(k).is_none())) {
             return Err(Error::BadInput("a grant aspect's entry keyed by no holder"));
         }
         if h.kind.has_own_writes() {
@@ -449,9 +420,9 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
     core.stale_commits.insert(*id);
     for (ai, es) in &parts.grants {
         if let Some(a) = h.aspects.get(*ai)
-            && let Some(g) = Grants::of(a.ak.as_str())
+            && grant_ak(a.ak.as_str())
         {
-            note_keys(core, id, &a.tid, g, es, Owned::of_view(h, id, *ai).as_ref());
+            note_keys(core, id, &a.tid, es, Owned::of_view(h, id, *ai).as_ref());
         }
     }
     let mut ops = Vec::new();
@@ -496,8 +467,10 @@ pub(crate) fn grant_writes_of(core: &Core, h: &View, id: &CommitId, parts: &Perm
     let mut out = Vec::new();
     for (ai, es) in &parts.grants {
         let Some(a) = h.aspects.get(*ai) else { continue };
-        let Some(g) = Grants::of(a.ak.as_str()) else { continue };
-        let (v, k) = grant_ops(core, &a.tid, g, es, Owned::of_view(h, id, *ai).as_ref());
+        if !grant_ak(a.ak.as_str()) {
+            continue;
+        }
+        let (v, k) = grant_ops(core, &a.tid, es, Owned::of_view(h, id, *ai).as_ref());
         out.push((a.tid, v, k));
     }
     out
@@ -678,10 +651,9 @@ pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usiz
     let along = p.to(&a.tid);
     let end = along.last().copied().unwrap_or(h.author);
     let point = Point { ts: h.ts, node: h.author, commit: *id };
-    let g = Grants::of(a.ak.as_str());
-    let ops = match g.filter(|_| known) {
-        Some(g) => grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).0,
-        None => Vec::new(),
+    let ops = match grant_ak(a.ak.as_str()) && known {
+        true => grant_ops(core, &a.tid, es, Owned::of(h, id, ai).as_ref()).0,
+        false => Vec::new(),
     };
     // the key its signature verified with (`apply::commit_key`)
     let key = h.key.or_else(|| record(&h.author).and_then(|r| r.key())).unwrap_or(SignKey([0; 32]));
@@ -699,7 +671,7 @@ pub(crate) fn writes_unreached(core: &State, h: &Header, id: &CommitId, ai: usiz
 /// Whether every reset of the `roles.0` entries `es` of aspect `ai` of commit `id` names a write
 /// held here (`grant_ops`).
 pub(crate) fn resolved(core: &State, h: &Header, id: &CommitId, ai: usize, es: &[Entry]) -> bool {
-    h.aspects.get(ai).is_none_or(|a| Grants::of(a.ak.as_str()).is_none_or(|g| grant_ops(core, &a.tid, g, es, Owned::of(h, id, ai).as_ref()).1))
+    h.aspects.get(ai).is_none_or(|a| !grant_ak(a.ak.as_str()) || grant_ops(core, &a.tid, es, Owned::of(h, id, ai).as_ref()).1)
 }
 
 /// The role a `keys.0` or `secrets.0` delta needs (spec/keys.md §4 Boxes). `keys.0`: frozen
@@ -1380,12 +1352,14 @@ pub(crate) fn self_removal(core: &crate::engine::State, author: &Tid, target: &T
 pub(crate) fn grant_writes<'f>(core: &Core, parts: impl IntoIterator<Item = (Tid, &'f Ak, &'f Fragment)>) -> Vec<(Tid, Holder, Option<Grant>)> {
     let mut changed: Vec<(Tid, Holder, Option<Grant>)> = Vec::new();
     for (t, ak, f) in parts {
-        let Some(g) = Grants::of(ak.as_str()) else { continue };
+        if !grant_ak(ak.as_str()) {
+            continue;
+        }
         for (dot, k, frag) in entries(f) {
-            match k.as_ref().and_then(|k| g.holder(k)) {
+            match k.as_ref().and_then(holder_of) {
                 Some(m) => changed.push((t, m, frag.and_then(|f| f.read()).as_ref().and_then(grant_of))),
                 None => {
-                    if let Some((m, _)) = core.ix.holder_keys.get(&(t, g, dot)) {
+                    if let Some((m, _)) = core.ix.holder_keys.get(&(t, dot)) {
                         changed.push((t, *m, None));
                     }
                 }

@@ -1296,7 +1296,7 @@ mod tests {
     // spec/keys.md §7 Roles secrets, spec/crypto.md §4 Wrap: a role commit's role section and wrap go under
     // the sync roles secret, so a node holding only sync secrets of the thing opens them, and
     // the read secret does not: making it an actor (giving sync epochs: under the derived sync
-    // epoch it supersedes) and a key grant (`signers.0`, a grant-class part the walk reads). Fails while
+    // epoch it supersedes) and a key grant (`roles.0`, a grant-class part the walk reads). Fails while
     // role parts go under a read epoch, or a key grant goes in a read section.
     #[test]
     fn role_parts_open_by_the_sync_secret_alone() {
@@ -1312,7 +1312,7 @@ mod tests {
         let own = e.core.epochs(&t).unwrap();
         let grant = osis_schema::core_types::Grant { role: osis_base::Role::Write, until: None, may_grant: false, retain: false, floor: None };
         let keyed = *e.grant_key(&t, &osis_base::SignKey([9; 32]), Some(&grant)).unwrap().commits.last().unwrap();
-        for (c, epochs, ak) in [(made, derived, "keys.0"), (keyed, own, "signers.0")] {
+        for (c, epochs, ak) in [(made, derived, "keys.0"), (keyed, own, "roles.0")] {
             let body = e.body(&c).unwrap().unwrap();
             let sealed = e.seal(&body, osis_blob::Class::Durable, &[], &mut osis_crypto::SeededRng::from_u64(1)).unwrap().unwrap();
             let w = e.wrap_secret(&t, Some((&c, &body.parts))).unwrap().unwrap();
