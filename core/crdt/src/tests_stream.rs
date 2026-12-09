@@ -373,7 +373,7 @@ fn case(seed: u64) -> Result<Tally, String> {
 #[test]
 #[ignore = "property"]
 fn stream_check_matches_whole_large() {
-    let out = crate::testutil::crdt_seeds("tests_stream::stream_check_matches_whole_large", 0..600, |seed| case(seed).unwrap_or_else(|e| panic!("seed {seed}: {e}")));
+    let out = crate::testutil::crdt_seeds("tests_stream::stream_check_matches_whole_large", osis_base::testenv::large(0..600), |seed| case(seed).unwrap_or_else(|e| panic!("seed {seed}: {e}")));
     use osis_base::testenv::reach_floor as f;
     // a seed may reach none of any: an unpaged one (seed / 3 % 3 == 0) pages nothing
     f("accepted", out.iter().map(|x| x.accepted), 1, 2);

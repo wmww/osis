@@ -262,7 +262,7 @@ fn paged_snapshot_encodes_as_whole_plain() {
 #[test]
 #[ignore = "property"]
 fn paged_snapshot_encodes_as_whole_large() {
-    paged_cases("tests_walk::paged_snapshot_encodes_as_whole_large", 0..600);
+    paged_cases("tests_walk::paged_snapshot_encodes_as_whole_large", osis_base::testenv::large(0..600));
 }
 
 fn paged_cases(name: &str, seeds: std::ops::Range<u64>) {
