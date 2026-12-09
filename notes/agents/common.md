@@ -27,6 +27,8 @@
 - GUI apps: test, interact with and screenshot them with the gui-testing skill.
 
 ## Complaints
+Issues: state the problem, its cause (or that it is untraced) and the direction, with the details a fixer needs; keep bulk measurements in commit messages, not in the issue.
+
 A workflow problem that cost you real time and that someone could fix (a tool that gave a wrong answer, a wrong note, a missing check) goes in `notes/complaints/<task>.md`: a few lines, what happened and what would have prevented it. Anything that blocked you goes in your report. The coordinator clears them (notes/agents/coordinator.md, Standing jobs).
 
 ## Memory
