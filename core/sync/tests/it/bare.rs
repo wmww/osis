@@ -89,7 +89,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let u = osis_blob::Unit::kept(s).name();
     let asks = [
         Msg::Head { id: 2, unit_tid: s },
-        Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, sig: osis_crypto::Signature([7; 64]) }] },
+        Msg::Delete { id: 3, unit: u, items: vec![osis_blob::DeleteItem { blob, salt: None, sig: osis_crypto::Signature([7; 64]) }] },
         Msg::Offer { id: TOP_BIT | 4, items: vec![OfferItem::Deposit(DepositItem { unit: u, blob: vec![0x53; 120], wrap: [5; 57], sig: osis_crypto::Signature([7; 64]) })] },
         Msg::Fetch { id: TOP_BIT | 5, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![blob])] },
         Msg::Want { id: TOP_BIT | 6, max_reply: REPLY_BUDGET as u64, ids: vec![(u, vec![commit])] },

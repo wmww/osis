@@ -5,7 +5,8 @@
 //! piece salt: fixed by its framer, so no link forges it) is no piece of the thing by that link
 //! and leaves the set untouched; an unreached interior node is walked (its bytes held or fetched)
 //! and its links join the set; an unreached piece is dropped here and deleted at every peer's
-//! entry of the thing's units the node writes. A chunk not held is judged without its bytes. A
+//! entry of the thing's units the node writes. A chunk not held is judged without its bytes: its
+//! delete names the thing's piece salt, and a store removes only an entry whose blob bears it. A
 //! judgment needing a node blob nobody serves waits.
 //!
 //! Brute force and small: every judgment recomputes reach from the truth of the trees, which the
@@ -159,9 +160,11 @@ impl World {
         if self.nodes[n].blobs.remove(&l.piece) {
             self.deleted.push(Deleted { node: n, unit_tid: None, piece: l.piece, thing, checked });
         }
+        // a delete names the piece salt of `thing` and the link's key: a store removes an entry
+        // only when its blob bears it, i.e. is a piece of `thing` (checked or not here)
         let unit_tids = self.unit_tids.get(&thing).cloned().unwrap_or_default();
         for g in unit_tids {
-            if self.nodes[n].unit_tids.contains(&g) && self.entries.remove(&(g, l.piece)) {
+            if self.nodes[n].unit_tids.contains(&g) && self.pieces[l.piece].thing == thing && self.entries.remove(&(g, l.piece)) {
                 self.deleted.push(Deleted { node: n, unit_tid: Some(g), piece: l.piece, thing, checked });
             }
         }

@@ -256,7 +256,7 @@ Want      [47, id, max_reply, [[unit, [commit_id+]]+]] -> Wanted [48, id, [[comm
 proof  := [creation, key, sig, [tid*]]
 item   := [0, hit, Opt(sig), level] | [2, unit, blob, wrap, sig]
 join   := [unit, Opt(cursor)]
-ditem  := [blob_id, sig]
+ditem  := [blob_id, Opt(salt), sig]
 at     := [incarnation, count]
 outcome := [0, value] | [1, code, detail*]
 payload := [0, value] | [1] | [2, value]
@@ -289,7 +289,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - **Resume** (spec/sync-opens.md §3): `nonce` 32 random bytes; each `tag` 32 bytes, with `at` the latest record position of that record the listener gave (none: none given), at most `MAX_RESUME_TAGS` items, as many as fit one message. **Resumed**: the listener's own `nonce`, and `tag` when it holds a listed record, with `at` the latest record position of the dialer's it was given. An `at`'s `incarnation` is 16 bytes (spec/sync-opens.md §3 Record position).
 - **Stamp**: `stamp` under `"osis v1 stamp"` (`"osis v1 role entry"` for a role entry, spec/sync-store.md §6), digest BLAKE3(canonical `[unit, blob_id, wrap]`).
 - **Deposit item**: `sig` by the deposit key under `"osis v1 deposit"` (`"osis v1 role entry"` for a role entry), digest as for a stamp.
-- **Delete** (spec/sync-store.md §6 Delete): each `ditem`'s `sig` under `"osis v1 delete"` over digest BLAKE3(canonical `[unit, blob_id]`), by a head write key. Status gives one code per item in order.
+- **Delete** (spec/sync-store.md §6 Delete): each `ditem`'s `salt` 16 bytes, its `sig` under `"osis v1 delete"` over digest BLAKE3(canonical `[unit, blob_id, Opt(salt)]`), by a head write key. Status gives one code per item in order.
 - **Events**: 0 an entry added or a deposited one stamped, its wrap and stamp replaced (no stamp: deposited), 1 deleted, 2 the sender is full for the unit (`full` a bool: true full, false room again; only in a Stream with no cursor), 3 a new head, 4 the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12; only in a Stream with no cursor), 5 the member is outdated (`outdated` a bool: true outdated, its position kept; false whole again; only in a message with a cursor), 6 the sender began holding the unit (only in a message with a cursor, never in a listing of the unit from the start). Their meaning: spec/sync-streams.md §3, §4 (Full, Refused, Outdated members).
 - **Stranded** (spec/sync-status.md §4 Stranded): node to node only, answered Ok whatever the receiver does with it: the thing the sender is stranded on, the holder (a tid) it reads that thing through, and that holder's holder keys (§9).
 - **Client port** (kinds 24-29; spec/sync-transport.md §5 One key, §6 Local and client sessions): `session_id` is 16 bytes; `secret` is exactly 32 bytes. Auth is answered Reply `[0, []]` or Error (spec/sync-transport.md §6 Auth).

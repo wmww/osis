@@ -119,11 +119,12 @@ fn join(v: &Value) -> R {
     opt_of(&a[1], cursor)
 }
 
-/// `ditem := [blob_id, sig]`.
+/// `ditem := [blob_id, Opt(salt), sig]`.
 fn ditem(v: &Value) -> R {
-    let a = tuple(v, 2)?;
+    let a = tuple(v, 3)?;
     b(&a[0], 32)?;
-    b(&a[1], 64)
+    opt_of(&a[1], |x| b(x, 16))?;
+    b(&a[2], 64)
 }
 
 /// A record position: `[incarnation (16 bytes), count]`.

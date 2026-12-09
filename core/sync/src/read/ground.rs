@@ -340,10 +340,11 @@ pub trait Ground {
     fn freed_added(&mut self) -> Vec<(BlobId, Tid)> {
         Vec::new()
     }
-    /// Freed link `b` of thing `t` is in the set.
-    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> bool {
+    /// Freed link `b` of thing `t` is in the set, and no bytes of `b` held here deny it is `t`'s
+    /// piece (`Engine::freed_link`).
+    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<bool> {
         let _ = (b, t);
-        false
+        Ok(false)
     }
     /// The units read here carrying thing `t` (`Engine::carrying`).
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {

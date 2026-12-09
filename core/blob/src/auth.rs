@@ -61,40 +61,61 @@ fn entry_domain(plain: Domain, role: bool) -> Domain {
     if role { Domain::RoleEntry } else { plain }
 }
 
-/// A delete item `[blob_id, sig]` (spec/wire.md §11.2): a head write key's signature.
+/// A delete item `[blob_id, Opt(salt), sig]` (spec/wire.md §11.2): a head write key's signature.
+/// `salt`: a piece's delete names the piece salt its thing gives it, and is taken only for a blob
+/// whose prefix bears it (spec/sync-store.md §6 Delete).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DeleteItem {
     pub blob: BlobId,
+    pub salt: Option<[u8; 16]>,
     pub sig: Signature,
 }
 
-/// Digest of a delete: BLAKE3 of canonical `[unit, blob_id]` (spec/wire.md §11.2 Delete).
-pub fn delete_digest(unit: &UnitName, blob: &BlobId) -> [u8; 32] {
-    osis_base::hash::hash(&encode(&Value::List(vec![Value::bytes(&unit.0), Value::bytes(&blob.0)])))
+/// Digest of a delete: BLAKE3 of canonical `[unit, blob_id, Opt(salt)]` (spec/wire.md §11.2 Delete).
+pub fn delete_digest(unit: &UnitName, blob: &BlobId, salt: Option<&[u8; 16]>) -> [u8; 32] {
+    osis_base::hash::hash(&encode(&Value::List(vec![Value::bytes(&unit.0), Value::bytes(&blob.0), opt_salt(salt)])))
+}
+
+fn opt_salt(salt: Option<&[u8; 16]>) -> Value {
+    Value::List(salt.map(|s| Value::bytes(s)).into_iter().collect())
 }
 
 impl DeleteItem {
     /// Signed by a write key of the unit's thing (spec/sync-store.md §6 Delete).
-    pub fn sign(write: &SigningSecret, unit: &UnitName, blob: BlobId) -> DeleteItem {
-        DeleteItem { blob, sig: write.sign(Domain::Delete, &delete_digest(unit, &blob)) }
+    pub fn sign(write: &SigningSecret, unit: &UnitName, blob: BlobId, salt: Option<[u8; 16]>) -> DeleteItem {
+        DeleteItem { blob, salt, sig: write.sign(Domain::Delete, &delete_digest(unit, &blob, salt.as_ref())) }
     }
 
     /// The check at a node that cannot read the unit: the signature verifies under a write key
     /// of its head (spec/sync-store.md §6). `unit`: the unit it is under, whose thing's head
     /// `head` is.
     pub fn verify(&self, unit: &UnitName, head: &Head) -> Result<(), Error> {
-        let d = delete_digest(unit, &self.blob);
+        let d = delete_digest(unit, &self.blob, self.salt.as_ref());
         head.keys(RoleKey::Write).into_iter().any(|k| k.verify(Domain::Delete, &d, &self.sig).is_ok()).then_some(()).ok_or(Error::Verify("delete signature"))
     }
 
+    /// Whether the item applies to blob bytes `blob`: it names no salt, or `blob`'s prefix bears
+    /// the salt it names.
+    pub fn bears(&self, blob: &[u8]) -> bool {
+        self.salt.is_none_or(|s| crate::prefix_salt(blob) == Some(s))
+    }
+
     pub fn to_value(&self) -> Value {
-        Value::List(vec![Value::bytes(&self.blob.0), Value::bytes(&self.sig.0)])
+        Value::List(vec![Value::bytes(&self.blob.0), opt_salt(self.salt.as_ref()), Value::bytes(&self.sig.0)])
     }
 
     pub fn from_value(v: &Value) -> Result<DeleteItem, Error> {
         let Value::List(items) = v else { return Err(Error::Malformed("delete item")) };
-        let [blob, sig] = items.as_slice() else { return Err(Error::Malformed("delete item")) };
-        Ok(DeleteItem { blob: BlobId(get_bytes(blob, "delete blob")?), sig: Signature(get_bytes(sig, "delete signature")?) })
+        let [blob, salt, sig] = items.as_slice() else { return Err(Error::Malformed("delete item")) };
+        let salt = match salt {
+            Value::List(x) => match x.as_slice() {
+                [] => None,
+                [s] => Some(get_bytes(s, "delete salt")?),
+                _ => return Err(Error::Malformed("delete salt")),
+            },
+            _ => return Err(Error::Malformed("delete salt")),
+        };
+        Ok(DeleteItem { blob: BlobId(get_bytes(blob, "delete blob")?), salt, sig: Signature(get_bytes(sig, "delete signature")?) })
     }
 }
 
@@ -126,7 +147,7 @@ mod tests {
     }
 
     // spec/sync-store.md §6 Delete, spec/wire.md §11.2: a Delete item verifies only under a head
-    // write key, bound to its unit and blob; a write key the head does not hold (a writer whose
+    // write key, bound to its unit, blob and salt; a write key the head does not hold (a writer whose
     // lowering rotated write), the sync key and the deposit key fail; layouts round trip.
     #[test]
     fn deletes() {
@@ -135,16 +156,21 @@ mod tests {
         let l = crate::Unit::thing(s0.unit_tid).name();
         let b = BlobId([9; 32]);
         let write = role_key(RoleKey::Write, &g.write);
-        let item = DeleteItem::sign(&write, &l, b);
+        let item = DeleteItem::sign(&write, &l, b, None);
         item.verify(&l, &s0).unwrap();
         let old = role_key(RoleKey::Write, &Secret32::from_bytes([3; 32]));
-        assert!(DeleteItem::sign(&old, &l, b).verify(&l, &s0).is_err(), "a write key not of the head");
-        assert!(DeleteItem::sign(&role_key(RoleKey::Sync, &g.sync), &l, b).verify(&l, &s0).is_err());
-        assert!(DeleteItem::sign(&role_key(RoleKey::Deposit, &g.sync), &l, b).verify(&l, &s0).is_err());
+        assert!(DeleteItem::sign(&old, &l, b, None).verify(&l, &s0).is_err(), "a write key not of the head");
+        assert!(DeleteItem::sign(&role_key(RoleKey::Sync, &g.sync), &l, b, None).verify(&l, &s0).is_err());
+        assert!(DeleteItem::sign(&role_key(RoleKey::Deposit, &g.sync), &l, b, None).verify(&l, &s0).is_err());
         assert!(DeleteItem { blob: BlobId([8; 32]), ..item.clone() }.verify(&l, &s0).is_err(), "bound to its blob");
         assert!(item.verify(&crate::Unit::thing(osis_base::Tid::from_bytes([7; 15])).name(), &s0).is_err(), "bound to its unit");
-        assert!(write.verifying_key().verify(Domain::Stamp, &delete_digest(&l, &b), &item.sig).is_err(), "under its own domain");
+        assert!(write.verifying_key().verify(Domain::Stamp, &delete_digest(&l, &b, None), &item.sig).is_err(), "under its own domain");
         assert_eq!(DeleteItem::from_value(&item.to_value()).unwrap(), item);
+        let salted = DeleteItem::sign(&write, &l, b, Some([5; 16]));
+        salted.verify(&l, &s0).unwrap();
+        assert!(DeleteItem { salt: Some([6; 16]), ..salted.clone() }.verify(&l, &s0).is_err(), "bound to its salt");
+        assert!(DeleteItem { salt: None, ..salted.clone() }.verify(&l, &s0).is_err(), "bound to naming a salt");
+        assert_eq!(DeleteItem::from_value(&salted.to_value()).unwrap(), salted);
         let Value::List(mut x) = item.to_value() else { unreachable!() };
         x.push(Value::List(vec![]));
         assert!(DeleteItem::from_value(&Value::List(x)).is_err());

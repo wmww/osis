@@ -14,7 +14,10 @@
 //! A held blob is checked against its link first: one that does not open under the link's key, or
 //! whose prefix salt is not the piece salt of this thing's dedup secret and that key, is no piece
 //! of this thing by this link (a link to another thing's piece), so its bytes stay and it is not
-//! walked or deleted (`piece_of`).
+//! walked or deleted (`piece_of`). A chunk not held is judged without its bytes: a judged row
+//! keeps, as its link's salt, the piece salt its thing gives it, which every delete of it names,
+//! so a store deletes only a blob bearing it, and bytes held later that do not bear it end the
+//! row (`Engine::freed_link`).
 //!
 //! Rows: `fl/` + blob ID + tid, in the class of the body that freed them (a memory commit's are
 //! memory rows, gone at a restart as the pieces are).
@@ -212,7 +215,13 @@ fn judge(tx: &mut Tx<'_>, fs: Vec<Freed>) -> Result<Judgment> {
     }
     let mut out = Judgment::default();
     for (t, mut fs) in by_thing {
-        let dedup = tx.core.dedup(&t);
+        // no dedup secret: nothing is a piece of the thing by any link
+        let Some(d) = tx.core.dedup(&t) else {
+            for f in &fs {
+                remove(tx, f)?;
+            }
+            continue;
+        };
         loop {
             let blobs: BTreeSet<BlobId> = fs.iter().map(|f| f.link.blob).collect();
             let refs = crate::engine::tree_refs::tree_refs_in(tx, &t, &blobs)?;
@@ -232,12 +241,12 @@ fn judge(tx: &mut Tx<'_>, fs: Vec<Freed>) -> Result<Judgment> {
                 if !f.judged {
                     match tx.blobs.get(&f.link.blob)? {
                         Some(bytes) => {
-                            if !piece_of(dedup.as_ref(), &bytes, &f.link) {
+                            if !piece_of(Some(&d), &bytes, &f.link) {
                                 remove(tx, &f)?;
                                 continue;
                             }
                             if !f.leaf
-                                && let Some((leaf, links)) = crate::engine::large::kids_of(dedup.as_ref(), &crate::engine::large::opens(&f.link), &bytes)
+                                && let Some((leaf, links)) = crate::engine::large::kids_of(Some(&d), &crate::engine::large::opens(&f.link), &bytes)
                             {
                                 kids.extend(links.into_iter().map(|link| Freed::new(t, link, leaf, f.memory)));
                             }
@@ -247,6 +256,8 @@ fn judge(tx: &mut Tx<'_>, fs: Vec<Freed>) -> Result<Judgment> {
                                 tx.blobs.release(&f.link.blob, f.memory)?;
                             }
                         }
+                        // a chunk not held is judged without its bytes: what deletes it names
+                        // this thing's piece salt (below), which another thing's blob does not bear
                         None if f.leaf => {}
                         None => {
                             tx.core.freed_waits.entry(f.link.blob).or_default().insert((t, f.link.blob));
@@ -254,6 +265,7 @@ fn judge(tx: &mut Tx<'_>, fs: Vec<Freed>) -> Result<Judgment> {
                         }
                     }
                     f.judged = true;
+                    f.link.salt = osis_crypto::piece_salt(&d, &f.link.key);
                     f.link.key = [0; 32];
                     put(tx, &f)?;
                     out.fresh.insert(f.link.blob);
@@ -645,6 +657,86 @@ mod tests {
             let (level, kids) = osis_blob::tree::parse_node(pt).unwrap();
             Link { hash: osis_blob::tree::node_hash(d1, level, &kids), salt: osis_crypto::piece_salt(d1, &l.key), ..*l }
         });
+    }
+
+    /// A writer of t1 who reads t2 frames a t1 tree node over the chunks of a level-1 node of
+    /// t2's tree and writes it as a t1 value, then replaces it twice; a node holding that node
+    /// but not the chunks drops that body and judges its links. The node, t1, and each chunk
+    /// with its bytes.
+    fn framed_over_unheld_chunks() -> (LocalPeer, Tid, Vec<(BlobId, Vec<u8>)>) {
+        let (mut lp, t2, a, _) = three_replaces();
+        let e = &mut lp.peers[0].engine;
+        let me = e.tid();
+        let mut m = Mutation::new();
+        let t1 = e.new_thing(&mut m, me);
+        lp.peers[0].commit(m).unwrap();
+        let e = &mut lp.peers[0].engine;
+        let Some(Value::Link(mut l)) = e.get(&t2, &a).unwrap() else { panic!("t2 holds a large value") };
+        let kids = loop {
+            let (_, pt) = osis_blob::open(&e.blob(&l.blob).unwrap().unwrap(), &osis_crypto::Secret32::from_bytes(l.key)).unwrap();
+            let (level, kids) = osis_blob::tree::parse_node(&pt).unwrap();
+            if level == 1 {
+                break kids;
+            }
+            *l = kids[0].0;
+        };
+        let d1 = e.run(|tx| Ok(tx.core.dedup(&t1).unwrap())).unwrap();
+        let key = osis_crypto::BlobKey::fresh(&mut osis_crypto::SeededRng::from_u64(9));
+        let salt = osis_crypto::piece_salt(&d1, key.secret().expose());
+        let prefix = osis_blob::Prefix::new(salt, None).unwrap();
+        let (key, blob) = osis_blob::frame_under(key, &prefix, &osis_blob::tree::node_plaintext(1, &kids).unwrap()).unwrap();
+        let id = osis_blob::blob_id(&blob);
+        e.put_blobs(vec![(id, blob)]).unwrap();
+        let forged = Link { hash: osis_blob::tree::node_hash(&d1, 1, &kids), blob: id, suite: osis_crypto::SUITE_1, key: *key.expose(), salt };
+        let mut cs = Vec::new();
+        for v in [Value::Link(Box::new(forged)), Value::Int(1), Value::Int(2)] {
+            lp.advance(1000);
+            let mut m = Mutation::new();
+            m.set(t1, &a, &v).unwrap();
+            cs.push(lp.peers[0].commit(m).unwrap().unwrap());
+        }
+        let e = &mut lp.peers[0].engine;
+        let chunks: Vec<(BlobId, Vec<u8>)> = kids.iter().map(|(l, _)| (l.blob, e.blob(&l.blob).unwrap().unwrap())).collect();
+        // not fetched here yet (only a test releases a live tree's pieces)
+        e.run(|tx| {
+            for (b, _) in &chunks {
+                tx.blobs.release(b, false)?;
+            }
+            Ok(())
+        })
+        .unwrap();
+        e.drop_body(&cs[0], &t1, &a).unwrap();
+        let j = judge_all(e);
+        assert!(j.freed.iter().any(|f| f.link.blob == id), "t1's node freed");
+        (lp, t1, chunks)
+    }
+
+    // spec/sync-compaction.md §1 freed links, spec/sync-store.md §6 Delete (a freed link's delete
+    // names its thing's piece salt, taken only for a blob bearing it): a chunk not held is judged
+    // freed without its bytes, and what deletes it names t1's piece salt, which t2's chunk does
+    // not bear, however t1's node linked it
+    #[test]
+    fn an_unheld_chunk_of_another_thing_is_deleted_by_this_things_salt() {
+        let (mut lp, t1, chunks) = framed_over_unheld_chunks();
+        let e = &mut lp.peers[0].engine;
+        for (b, bytes) in &chunks {
+            let f = e.freed_link(b, &t1).unwrap().expect("judged freed without its bytes");
+            assert_ne!(osis_blob::prefix_salt(bytes), Some(f.link.salt), "deleted by t1's piece salt, which t2's chunk does not bear");
+        }
+        // t2's live tree whole again for the index checks
+        e.put_blobs(chunks).unwrap();
+    }
+
+    // spec/sync-compaction.md §1 freed links (a held blob not the thing's piece by its salt:
+    // nothing goes through the link): the chunks' bytes held after the judgment deny the rows
+    #[test]
+    fn bytes_held_after_the_judgment_deny_another_things_piece() {
+        let (mut lp, t1, chunks) = framed_over_unheld_chunks();
+        let e = &mut lp.peers[0].engine;
+        e.put_blobs(chunks.clone()).unwrap();
+        for (b, _) in &chunks {
+            assert!(e.freed_link(b, &t1).unwrap().is_none(), "t2's chunk held: no freed link of t1");
+        }
     }
 
     // spec/sync-compaction.md §1 freed links (a piece goes once no held source of its thing links it): a

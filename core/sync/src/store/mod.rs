@@ -1318,11 +1318,12 @@ impl Store {
         }
         let now = g.now;
         let unheld = g.unheld.contains(s);
-        // what the memory part holds of each blob: entry, tombstone
+        // what the memory part holds of each blob: entry, tombstone, whether its bytes bear the
+        // item's salt
         let in_mem = g.read_in(true, |t, _| {
             let mut m = BTreeMap::new();
             for d in items {
-                m.insert(d.blob, (entries::get(t, s, &d.blob)?.is_some(), entries::tombstone(t, s, &d.blob)?.is_some()));
+                m.insert(d.blob, (entries::get(t, s, &d.blob)?.is_some(), entries::tombstone(t, s, &d.blob)?.is_some(), bears(t, d)?));
             }
             Ok(m)
         })?;
@@ -1335,13 +1336,19 @@ impl Store {
             let mut out = Vec::with_capacity(items.len());
             for d in items {
                 let b = d.blob;
-                let (mem_held, mem_tomb) = in_mem.get(&b).copied().unwrap_or_default();
+                let (mem_held, mem_tomb, mem_bears) = in_mem.get(&b).copied().unwrap_or_default();
                 let code = if d.verify(&s.name(), &head).is_ok() {
+                    // an entry whose blob does not bear the item's salt is no entry of the piece
+                    // it deletes: nothing goes (spec/sync-store.md §6 Delete)
                     if mem_held {
-                        ephemeral.push(b);
+                        if mem_bears {
+                            ephemeral.push(b);
+                        }
                         Code::OK
                     } else if entries::get(t, s, &b)?.is_some() {
-                        entries::remove(t, env, s, &b, tomb())?;
+                        if bears(t, d)? {
+                            entries::remove(t, env, s, &b, tomb())?;
+                        }
                         Code::OK
                     } else if mem_tomb || entries::tombstone(t, s, &b)?.is_some() {
                         Code::OK
@@ -2223,4 +2230,13 @@ fn anew_marks(t: &mut Transaction<'_>, raised: bool) -> Result<BTreeSet<Unit>> {
         }
     }
     Ok(out)
+}
+
+/// Whether the bytes held of `d`'s blob bear the salt `d` names (`DeleteItem::bears`): reads
+/// their first `SALT_END` bytes, none for an item naming no salt; none held bear none.
+fn bears(t: &mut Transaction<'_>, d: &DeleteItem) -> Result<bool> {
+    if d.salt.is_none() {
+        return Ok(true);
+    }
+    Ok(t.read_blob(&d.blob, 0, osis_blob::SALT_END)?.is_some_and(|b| d.bears(&b)))
 }

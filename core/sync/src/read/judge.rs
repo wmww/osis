@@ -720,7 +720,7 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
     osis_base::costs::count("read: freed", 1);
     let mut acts = BTreeSet::new();
     let mut known = false;
-    if !g.freed_link(b, t) {
+    if !g.freed_link(b, t)? {
         return Ok((acts, false));
     }
     for s in g.carrying(t)? {

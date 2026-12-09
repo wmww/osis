@@ -138,7 +138,7 @@ fn a_head_past_its_keys_drops_the_copy_and_takes_nothing() {
     let (c, cbytes) = blob(102, Class::Durable, None);
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, c, false), cbytes.clone(), &[]).unwrap(), Code::REFUSED);
     assert_eq!(st.take_deposit(&deposit(&s, &cbytes, false), None).unwrap(), Code::RATE_LIMITED);
-    assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), c)], OPEN).unwrap(), [Code::UNKNOWN_UNIT]);
+    assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), c, None)], OPEN).unwrap(), [Code::UNKNOWN_UNIT]);
     st.set_unheld(&s.id, false).unwrap();
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, c, false), cbytes, &[]).unwrap(), Code::OK, "at a held head again");
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), bytes, &[]).unwrap(), Code::OK, "re-fetched");
@@ -252,7 +252,7 @@ fn a_total_refusal_ends_as_room_for_it_frees() {
     for n in 0..3 {
         let (b, x) = blob(200 + n, Class::Durable, None);
         assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap(), Code::OK);
-        assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b)], OPEN).unwrap(), [Code::OK]);
+        assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b, None)], OPEN).unwrap(), [Code::OK]);
     }
     let (b, x) = blob(300, Class::Durable, None);
     let used = st.usage(&s.id).unwrap().0.bytes;
@@ -289,7 +289,7 @@ fn a_total_counts_give_way_as_room() {
     for n in 0..3 {
         let (b, x) = blob(200 + n, Class::Durable, None);
         assert_eq!(st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap(), Code::OK);
-        assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b)], OPEN).unwrap(), [Code::OK]);
+        assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b, None)], OPEN).unwrap(), [Code::OK]);
     }
     let (b, x) = blob(300, Class::Durable, None);
     let used = st.usage(&s.id).unwrap().0.bytes + st.usage(&o.id).unwrap().0.bytes;
@@ -320,7 +320,7 @@ fn a_total_counts_give_way_as_room() {
     // o's tombstone and path, which no give-way frees, leave the durable total as o is held read
     let (ob, ox) = blob(160, Class::Durable, None);
     assert_eq!(st.take_stamped(&o.id, &stamped(&o, ob, false), ox, &[]).unwrap(), Code::OK);
-    assert_eq!(st.take_delete(&o.id, &[DeleteItem::sign(&o.write_key(), &o.id.name(), ob)], OPEN).unwrap(), [Code::OK]);
+    assert_eq!(st.take_delete(&o.id, &[DeleteItem::sign(&o.write_key(), &o.id.name(), ob, None)], OPEN).unwrap(), [Code::OK]);
     let (b, x) = blob(310, Class::Durable, None);
     let o_fixed = st.usage(&o.id).unwrap().0.bytes;
     assert!(o_fixed >= 256, "o's path and tombstone");
@@ -612,7 +612,7 @@ fn delete_needs_a_store_credential() {
     let (_dev, s, mut st) = one_unread();
     let (b, x) = blob(100, Class::Durable, None);
     st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
-    let del = DeleteItem::sign(&s.write_key(), &s.id.name(), b);
+    let del = DeleteItem::sign(&s.write_key(), &s.id.name(), b, None);
     assert_eq!(st.take_delete(&s.id, &[del.clone(), del.clone()], None).unwrap(), [Code::NOT_OPEN, Code::NOT_OPEN]);
     let public = Credential::ClaimKey(osis_crypto::public_claim_key(&s.id.tid, &s.steps[0].step_key).verifying_key().to_bytes());
     assert_eq!(st.take_delete(&s.id, std::slice::from_ref(&del), Some(&public)).unwrap(), [Code::NOT_OPEN], "open by the public's claim key");
@@ -632,7 +632,7 @@ fn delete_of_an_entry_not_held_changes_nothing() {
     let (b, x) = blob(100, Class::Durable, None);
     let (never, _) = blob(101, Class::Durable, None);
     st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
-    let del = |b| DeleteItem::sign(&s.write_key(), &s.id.name(), b);
+    let del = |b| DeleteItem::sign(&s.write_key(), &s.id.name(), b, None);
     let before = st.usage(&s.id).unwrap().0;
     assert_eq!(st.take_delete(&s.id, &[del(never)], OPEN).unwrap(), [Code::REFUSED]);
     assert!(st.tombstone(&s.id, &never).unwrap().is_none(), "no tombstone for a blob never held");
@@ -640,8 +640,30 @@ fn delete_of_an_entry_not_held_changes_nothing() {
     assert_eq!(st.take_delete(&s.id, &[del(b), del(b)], OPEN).unwrap(), [Code::OK, Code::OK], "a repeat is idempotent");
 }
 
-// spec/sync-store.md §6 (Delete): checking a Delete reads nothing of the blob: one signature by
-// a head write key over the unit and blob ID (counted at n and 10n).
+// spec/sync-store.md §6 (Delete: an item naming a salt is taken only for a blob whose prefix
+// bears it): a piece's delete naming a salt its blob does not bear (a freed link of one thing to
+// another thing's piece) is answered 0 and removes nothing; naming the salt it bears, it goes.
+// Reads the blob's first `SALT_END` bytes alone.
+#[test]
+fn a_delete_naming_a_salt_takes_only_a_blob_bearing_it() {
+    let (_dev, s, mut st) = one_unread();
+    let (b, x) = blob(10_000, Class::Durable, None);
+    st.take_stamped(&s.id, &stamped(&s, b, false), x.clone(), &[]).unwrap();
+    let del = |salt| DeleteItem::sign(&s.write_key(), &s.id.name(), b, Some(salt));
+    let other = [0xee; 16];
+    assert_ne!(osis_blob::prefix_salt(&x), Some(other));
+    osis_base::costs::take();
+    assert_eq!(st.take_delete(&s.id, &[del(other)], OPEN).unwrap(), [Code::OK]);
+    assert!(st.entry(&s.id, &b).unwrap().is_some(), "kept: not the piece the delete names");
+    assert!(st.tombstone(&s.id, &b).unwrap().is_none());
+    let read: u64 = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "store blob bytes read").map(|(.., n)| n).sum();
+    assert_eq!(read, osis_blob::SALT_END as u64, "the salt alone read");
+    assert_eq!(st.take_delete(&s.id, &[del(osis_blob::prefix_salt(&x).unwrap())], OPEN).unwrap(), [Code::OK]);
+    assert!(st.entry(&s.id, &b).unwrap().is_none(), "deleted: the piece it names");
+}
+
+// spec/sync-store.md §6 (Delete): checking a Delete naming no salt reads nothing of the blob:
+// one signature by a head write key over the unit and blob ID (counted at n and 10n).
 #[test]
 fn delete_reads_no_blob_bytes() {
     let read = |n: usize| {
@@ -649,7 +671,7 @@ fn delete_reads_no_blob_bytes() {
         let (b, x) = blob(n, Class::Durable, None);
         st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
         osis_base::costs::take();
-        assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b)], OPEN).unwrap(), [Code::OK]);
+        assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b, None)], OPEN).unwrap(), [Code::OK]);
         osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "store blob bytes read").map(|(.., n)| n).sum::<u64>()
     };
     assert_eq!((read(10_000), read(100_000)), (0, 0), "no blob bytes read");
@@ -682,7 +704,7 @@ fn settling_the_time_reads_only_what_is_due() {
             st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
             let (b, x) = blob(100 + n + i, Class::Durable, None);
             st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
-            st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b)], OPEN).unwrap();
+            st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b, None)], OPEN).unwrap();
         }
         osis_base::costs::take();
         st.settle_at(Time(500)).unwrap();
@@ -700,7 +722,7 @@ fn tombstones_end_after_their_lifetime() {
     let (b, x) = blob(100, Class::Durable, None);
     let e = stamped(&s, b, false);
     st.take_stamped(&s.id, &e, x.clone(), &[]).unwrap();
-    st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b)], OPEN).unwrap();
+    st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b, None)], OPEN).unwrap();
     st.settle_at(Time(TOMBSTONE_LIFETIME_MS - 1)).unwrap();
     assert_eq!(st.take_stamped(&s.id, &e, x.clone(), &[]).unwrap(), Code::TOMBSTONED);
     st.settle_at(Time(TOMBSTONE_LIFETIME_MS)).unwrap();
@@ -866,7 +888,7 @@ fn ephemeral_entries_live_in_memory() {
         tx.hold(&b, x.clone(), true).unwrap();
         tx.commit().unwrap();
     }
-    assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b2)], OPEN).unwrap(), vec![Code::OK]);
+    assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b2, None)], OPEN).unwrap(), vec![Code::OK]);
     let before = st.usage(&s.id).unwrap().1.bytes;
     st.drop_entry(&s.id, &b, Vec::new()).unwrap();
     assert!(st.kept_bytes(&b).unwrap().is_some(), "the engine still holds it in memory");
@@ -966,7 +988,7 @@ fn log_reads_by_member() {
     assert!(only1.whole && !only1.more);
     assert_eq!(only1.events.len(), 5, "s1's began event, head and three entries");
     assert!(only1.events.iter().all(|e| e.event.unit() == s1.id));
-    st.take_delete(&s1.id, &[DeleteItem::sign(&s1.write_key(), &s1.id.name(), bs[0])], OPEN).unwrap();
+    st.take_delete(&s1.id, &[DeleteItem::sign(&s1.write_key(), &s1.id.name(), bs[0], None)], OPEN).unwrap();
     let join = st.read_sync(&s2.id, None, 100).unwrap();
     assert_eq!(join.events.len(), 5);
     let next = st.read_log(&BTreeSet::from([s1.id, s2.id]), only1.cursor.as_ref(), 100).unwrap();
@@ -1014,7 +1036,7 @@ fn shred_drops_everything_of_s() {
     st.take_stamped(&s.id, &stamped(&s, b, false), x, &[]).unwrap();
     let (b2, x2) = blob(101, Class::Durable, None);
     st.take_stamped(&s.id, &stamped(&s, b2, false), x2, &[]).unwrap();
-    st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b2)], OPEN).unwrap();
+    st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b2, None)], OPEN).unwrap();
     let rec = st.with_tx(|t| t.record_create([1; 32], &osis_store::Named::default())).unwrap();
     st.saw_deleted(Source::Record(rec), &s.id, &b2).unwrap();
     let conn = Source::Conn(ConnId(4));
@@ -1054,7 +1076,7 @@ fn ops(st: &mut Store, s: &Sid, rec: RecordId, child: &Step, step: usize) {
     let code = match step {
         0 => st.take_stamped(&s.id, &stamped(s, b(0).0, false), b(0).1, &[]).unwrap(),
         1 => st.take_deposit(&deposit(s, &b(1).1, false), Some(Source::Record(rec))).unwrap(),
-        2 => st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b(0).0)], OPEN).unwrap()[0],
+        2 => st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b(0).0, None)], OPEN).unwrap()[0],
         3 => {
             let e = Entry { own: true, expires: Some(Time(5_000)), ..stamped(s, b(3).0, false) };
             st.log(&s.id, e, Some(b(3).1), None).unwrap()
@@ -1219,7 +1241,7 @@ fn removal_and_expiry_cost_alike_at_any_size() {
     let (mut large, _, _) = filled(200, 3);
     let del = |st: &mut Store| {
         let (b, _) = blob(500_000, Class::Durable, Some(1_000));
-        rows_read(|| assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b)], OPEN).unwrap(), [Code::OK]))
+        rows_read(|| assert_eq!(st.take_delete(&s.id, &[DeleteItem::sign(&s.write_key(), &s.id.name(), b, None)], OPEN).unwrap(), [Code::OK]))
     };
     let (a, b) = (del(&mut small), del(&mut large));
     assert_eq!(a, b, "a delete with its blob's reference check: {a} rows at n, {b} at 10n");

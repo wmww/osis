@@ -7,10 +7,9 @@ use std::collections::BTreeSet;
 
 /// Drops, and bodies held again (fetched again, or arriving anew), interleaved with freed-set
 /// steps until nothing moves; checks at every drop or delete that no source the node holds of the
-/// link's thing reaches the piece (P1) and that a piece whose bytes it held is the thing's (P3).
+/// link's thing reaches the piece (P1) and that the piece is the thing's, held or not (P3).
 /// A body held again while its links wait is what judging at the drop, rather than when the
-/// delete is sent, gets wrong. A chunk not held is deleted unchecked, another thing's among them
-/// (issues/freed-chunk-unheld-other-thing.md).
+/// delete is sent, gets wrong.
 fn run(w: &mut World, rng: &mut Rng, drops: &mut Vec<(usize, usize)>) {
     let mut again = Vec::new();
     loop {
@@ -38,7 +37,7 @@ fn run(w: &mut World, rng: &mut Rng, drops: &mut Vec<(usize, usize)>) {
             moved |= w.step(n, t, &l) != Step::Waits;
             for d in &w.deleted[k..] {
                 assert!(!reach.contains(&d.piece), "P1: node {n} deleted piece {} a held source of thing {t} reaches", d.piece);
-                assert!(w.pieces[d.piece].thing == d.thing || !d.checked, "P3: node {n} deleted held piece {} of another thing through thing {t}'s link", d.piece);
+                assert!(w.pieces[d.piece].thing == d.thing, "P3: node {n} deleted piece {} of another thing through thing {t}'s link (checked: {})", d.piece, d.checked);
             }
         }
         if !moved && drops.is_empty() && again.is_empty() {
@@ -187,6 +186,25 @@ fn a_link_to_another_things_piece_deletes_and_keeps_nothing() {
     w.settle(&mut Rng::new(1));
     assert!(!w.entries.contains(&(1, n.piece)) && !w.entries.contains(&(1, c.piece)));
     assert!(w.entries.contains(&(2, n.piece)), "thing 2's walk leaves thing 1's unit 2 alone");
+}
+
+// A writer of thing 1 frames a thing 1 node whose child is thing 2's chunk; a node writing unit 1
+// (carrying both things) holds the node but not the chunk. Dropping thing 1's body deletes the
+// node; the chunk's delete names thing 1's piece salt, which thing 2's chunk does not bear.
+#[test]
+fn an_unheld_chunk_of_another_thing_is_not_deleted() {
+    let mut w = base();
+    let c = piece(&mut w, 2, vec![]);
+    let n = piece(&mut w, 1, vec![c.clone()]);
+    w.sources = vec![Source { thing: 1, links: vec![n.clone()] }];
+    let mut s = node(&w, &[0], &[1]);
+    s.blobs.remove(&c.piece);
+    w.nodes = vec![s];
+    w.drop_source(0, 0);
+    w.settle(&mut Rng::new(1));
+    assert!(!w.entries.contains(&(1, n.piece)), "thing 1's node deleted");
+    assert!(w.entries.contains(&(1, c.piece)), "thing 2's chunk kept");
+    assert!(w.nodes[0].freed.is_empty());
 }
 
 // Thing 1 under units 1 and 2: a node writing unit 1 only deletes unit 1's entry; unit 2's

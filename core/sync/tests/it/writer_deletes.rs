@@ -61,9 +61,9 @@ fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
     let _ = play(&mut w, &[Lower(0, 0, Holder::Node(2), Gives::Reads), Run], String::new());
     assert_ne!(w.store(1).head_id(&s).unwrap(), head, "the head moved");
     assert!(head_keys(&mut w, 2, t, &s).write.is_none(), "node 2 holds no head write key");
-    assert_eq!(take(&w, &s, DeleteItem::sign(&old, &s.name(), b)), Code::NOT_HEAD_KEY);
+    assert_eq!(take(&w, &s, DeleteItem::sign(&old, &s.name(), b, None)), Code::NOT_HEAD_KEY);
     assert!(held(&w, &s, &b), "the blob stays");
     let admin = head_keys(&mut w, 0, t, &s).write.expect("node 0 writes thing 0");
-    assert_eq!(take(&w, &s, DeleteItem::sign(&admin, &s.name(), b)), Code::OK);
+    assert_eq!(take(&w, &s, DeleteItem::sign(&admin, &s.name(), b, None)), Code::OK);
     assert!(!held(&w, &s, &b));
 }

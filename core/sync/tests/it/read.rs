@@ -295,8 +295,8 @@ impl Ground for Fake {
     fn freed_added(&mut self) -> Vec<(BlobId, Tid)> {
         std::mem::take(&mut self.freed_feed)
     }
-    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> bool {
-        self.freed.contains_key(&(*b, *t))
+    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<bool> {
+        Ok(self.freed.contains_key(&(*b, *t)))
     }
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         Ok(self.carrying.get(t).cloned().unwrap_or_default())
@@ -545,7 +545,7 @@ impl Ground for Fake {
     }
     /// By the head's write key.
     fn delete_item(&mut self, s: &Unit, _head: &SrcHead, b: &BlobId) -> Result<Option<osis_blob::DeleteItem>> {
-        Ok(self.creds.get(s).and_then(|c| c.keys.write.as_ref().map(|d| osis_blob::DeleteItem::sign(d, &s.name(), *b))))
+        Ok(self.creds.get(s).and_then(|c| c.keys.write.as_ref().map(|d| osis_blob::DeleteItem::sign(d, &s.name(), *b, None))))
     }
     fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<osis_proto::msg::Id>> {
         if self.delete_item(s, head, b)?.is_none() {

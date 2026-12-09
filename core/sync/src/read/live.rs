@@ -602,7 +602,7 @@ impl Ground for Live<'_, '_> {
     }
     fn delete_item(&mut self, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<DeleteItem>> {
         let Some(keys) = keys_at(self.cx, s, head)? else { return Ok(None) };
-        Ok(delete_item(&keys, s, *b))
+        Ok(delete_item(&keys, s, *b, None))
     }
     fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<RequestId>> {
         let Some(item) = self.delete_item(s, head, b)? else { return Ok(None) };
@@ -809,8 +809,8 @@ impl Ground for Live<'_, '_> {
             }
         }
     }
-    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> bool {
-        self.cx.engine.freed_link(b, t).is_some()
+    fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<bool> {
+        Ok(self.cx.engine.freed_link(b, t)?.is_some())
     }
     fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         Ok(self.cx.engine.carrying(t)?)
@@ -820,9 +820,10 @@ impl Ground for Live<'_, '_> {
         Ok(())
     }
     fn delete_freed(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId, t: &Tid) -> Result<Option<RequestId>> {
-        let Some(f) = self.cx.engine.freed_link(b, t) else { return Ok(None) };
+        let Some(f) = self.cx.engine.freed_link(b, t)? else { return Ok(None) };
         let Some(keys) = keys_at(self.cx, s, head)? else { return Ok(None) };
-        let Some(item) = delete_item(&keys, s, f.link.blob) else { return Ok(None) };
+        // named by its piece salt: a store deletes only a blob that is this thing's piece
+        let Some(item) = delete_item(&keys, s, f.link.blob, Some(f.link.salt)) else { return Ok(None) };
         Ok(self.sessions.get_mut(conn).map(|session| session.request(To::Read, Msg::Delete { id: 0, unit: s.name(), items: vec![item] })))
     }
     fn freed_done(&mut self, b: &BlobId, t: &Tid) -> Result<()> {
@@ -869,7 +870,8 @@ fn stand_key(c: &BodyId) -> Vec<u8> {
 
 /// A Delete of blob `b` at a source on head keys `keys` (spec/sync-store.md §6 Delete): by its
 /// head's write key, held only by a current writer of S's thing. One rule for every blob a node
-/// deletes at a source keeping S unread: commit blobs, freed links and certificate blobs alike.
-fn delete_item(keys: &osis_engine::per_unit::HeadKeys, s: &Unit, b: BlobId) -> Option<DeleteItem> {
-    keys.write.as_ref().map(|w| DeleteItem::sign(w, &s.name(), b))
+/// deletes at a source keeping S unread: commit blobs, freed links and certificate blobs alike; a
+/// freed link's names its piece salt (`salt`).
+fn delete_item(keys: &osis_engine::per_unit::HeadKeys, s: &Unit, b: BlobId, salt: Option<[u8; 16]>) -> Option<DeleteItem> {
+    keys.write.as_ref().map(|w| DeleteItem::sign(w, &s.name(), b, salt))
 }

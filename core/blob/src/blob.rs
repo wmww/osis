@@ -175,6 +175,15 @@ pub fn clear_prefix(blob: &[u8]) -> Result<Option<Prefix>, Error> {
     }
 }
 
+/// The prefix salt of a blob whose bytes begin with `head` (at least `SALT_END` of them), or none
+/// for a short head or an unknown framing version.
+pub fn prefix_salt(head: &[u8]) -> Option<[u8; 16]> {
+    (head.first() == Some(&BLOB_FRAMING_VERSION)).then(|| head.get(1..SALT_END)?.try_into().ok()).flatten()
+}
+
+/// Where a blob's prefix salt ends: its first `SALT_END` bytes give `prefix_salt`.
+pub const SALT_END: usize = 17;
+
 /// Smallest ciphertext: one padded byte plus the 16-byte tag.
 const MIN_CIPHERTEXT: usize = 17;
 

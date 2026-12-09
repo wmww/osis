@@ -881,9 +881,17 @@ impl Engine {
         self.core.ix.freed.feed()
     }
 
-    /// Freed link `b` of thing `t`, while judged freed and in the set (stamped).
-    pub fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Option<Arc<crate::retention::freed::Freed>> {
-        self.core.ix.freed.get(&(*b, *t)).cloned()
+    /// Freed link `b` of thing `t`, while judged freed and in the set (stamped): its link's salt
+    /// is the piece salt `t` gives it. None where bytes of `b` held here (come since it was judged
+    /// without them) do not bear that salt: no piece of `t`, nothing is dropped or deleted
+    /// through it (spec/sync-compaction.md §1 Freed links).
+    // Invariant: nothing goes through a freed link of t but a blob bearing t's piece salt. Its
+    // writer fixes a blob's salt under the dedup secret of the thing it framed it for, and the
+    // blob ID covers it: a writer of t1 linking t2's blob cannot make it bear t1's.
+    pub fn freed_link(&mut self, b: &BlobId, t: &Tid) -> Result<Option<Arc<crate::retention::freed::Freed>>> {
+        let Some(f) = self.core.ix.freed.get(&(*b, *t)).cloned() else { return Ok(None) };
+        let head = self.read(|tx| tx.blobs.read(b, 0, osis_blob::SALT_END))?;
+        Ok(head.is_none_or(|h| osis_blob::prefix_salt(&h) == Some(f.link.salt)).then_some(f))
     }
 
     // Keys and secrets for a unit

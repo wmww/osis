@@ -54,7 +54,7 @@ Built: keys and heads (roles derived or boxed, actors, heads by current covering
 - **Piece 2** (opens and finding): a naming ended while away lists its open again (issues/carriage-close-while-away-lists.md).
 - **Piece 3** (kept units at readers, holder stubs): the locator tests at a store; the holder stub bound (notes/carriage-design.md, Open); `first::a_first_sync_of_n_units_*` (issues/many-units-cost.md).
 - **Piece 4** (boxed roles at holders outside M): the `order::` fixed histories (issues/order-plain-fails-on-main.md); the tests labelled `untraced since randomize went`.
-- **Purge**: issues/freed-chunk-unheld-other-thing.md; `flows::a_reader_joining_after_role_compaction_*` (ignored, untraced).
+- **Purge**: `flows::a_reader_joining_after_role_compaction_*` (ignored, untraced).
 - **Models**: the steps TLA models (core/test/tla/steps, rotation/StepKeys) to rework as notes/write-authority.md §2 says.
 - **Code and models still naming the old design** (dependent things, steps, `sync.0`, delete keys; code marked `interim (notes/representation.md Build order)`): issues/deprecated-terms.md (Still in the repo).
 
