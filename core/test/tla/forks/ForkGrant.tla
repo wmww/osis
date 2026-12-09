@@ -39,9 +39,17 @@
 \*   where Z's grant is taken in for keys. "none" (no such grant), "path" (the
 \*   rule: taken in for keys only where the grant along its path, X's, is),
 \*   "vacuous" (a grant with no box is taken in).
+\* RotRule (a rotation through X's grant, notes/forks-principle.md, Roles and
+\*   keys): the member of X on a side (P on p, Q on z), holding the role by a
+\*   held grant of X and no secret of Y, rotates Y: it boxes X at its side's
+\*   keyset and holds the secret it makes; a node taking the epoch in adds the
+\*   epochs it lists to its history (History add). Invalid on the other side.
+\*   "none" (no such rotation), "take" (established wherever valid), "wait"
+\*   (the rule: established only where the grant on its path is taken in for
+\*   keys; it waits like an excluded epoch).
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Late, Seal, Reach, Grants, Ign, MaxR, MaxS, MaxW, QY, ZRule
+CONSTANTS Late, Seal, Reach, Grants, Ign, MaxR, MaxS, MaxW, QY, ZRule, RotRule
 
 YN == {"Bob", "Carol"}
 SideOf(n) == IF n = "Bob" THEN "p" ELSE "z"
@@ -50,7 +58,8 @@ Removed(s) == IF s = "p" THEN "Q" ELSE "P"
 Member(s) == IF s = "p" THEN "P" ELSE "Q"
 SealK(n) == IF n = "Bob" THEN "xo" ELSE "xq"
 
-\* ye: Y's epochs, by rotation commit. bc: the commits putting boxes later
+\* ye: Y's epochs, by rotation commit (mem: the side of the member of X that
+\* made it through grant via, or "none"). bc: the commits putting boxes later
 \* (grants and re-seals). hy, hc: what each node holds of them. kn: the nodes
 \* holding the fight. wr: writes. nr, ns: rotations and re-seals made.
 \* zg: grants to Z ([s: the granting member's side, path: X's grant]); hz:
@@ -77,7 +86,9 @@ Names(e, k) == ye[e].xbox = k \/ ye[e].xrec = k \/ \E j \in ye[e].lists : Names(
 Held(n) == {i \in hc[n] : TRUE}
 LateAt(n, e) == {i \in hc[n] : e \in bc[i].es}
 RECURSIVE EDrop(_, _)
-EDrop(n, e) == \/ KDrop(n, ye[e].xbox) \/ KDrop(n, ye[e].xrec)
+\* a member's epoch counts for nothing at n: invalid there, or waiting
+MDrop(n, e) == ye[e].mem # "none" /\ (ye[e].mem # SideOf(n) \/ (RotRule = "wait" /\ KDrop(n, bc[ye[e].via].k)))
+EDrop(n, e) == \/ KDrop(n, ye[e].xbox) \/ KDrop(n, ye[e].xrec) \/ MDrop(n, e)
                \/ \E j \in ye[e].lists : EDrop(n, j)
                \/ Late = "exclude" /\ \E i \in LateAt(n, e) : KDrop(n, bc[i].k)
 Cur(n) == {e \in hy[n] : ~EDrop(n, e) /\ ~\E j \in hy[n] : ~EDrop(n, j) /\ e \in ye[j].lists}
@@ -91,7 +102,10 @@ OwnGrant(n) == \E i \in hc[n] : bc[i].grant /\ SideOf(bc[i].by) = SideOf(n)
 BoxesAt(n, e) == ({ye[e].xbox} \ {"none"}) \cup {bc[i].k : i \in LateAt(n, e)}
 XBoxes(n, e) == {k \in BoxesAt(n, e) : ~KDrop(n, k)}
 RECURSIVE Hist(_)
-Hist(S) == LET T == S \cup UNION {ye[e].carry : e \in S} IN IF T = S THEN S ELSE Hist(T)
+\* what e's history gives: what its rotator carried, and for a member's epoch
+\* (made holding no secret) what a node taking it in adds
+Carry(e) == ye[e].carry \cup (IF ye[e].mem # "none" /\ \E n \in YN : e \in hy[n] /\ ~EDrop(n, e) THEN ye[e].lists ELSE {})
+Hist(S) == LET T == S \cup UNION {Carry(e) : e \in S} IN IF T = S THEN S ELSE Hist(T)
 Reached(n, e) == IF Reach THEN {j \in hy[n] : e \in Hist({j})} ELSE {e}
 StaleAt(n, e) == \E j \in Reached(n, e) :
                    \/ ye[j].xbox # "none" /\ KBad(n, ye[j].xbox)
@@ -105,10 +119,18 @@ Rot(n) ==
   /\ Due(n) /\ nr[n] < MaxR
   /\ ye' = Ext(ye, [by |-> n, lists |-> Cur(n), carry |-> Cur(n) \ NoCarry(n),
                     xbox |-> IF KeyHolder(n) THEN SealK(n) ELSE "none",
-                    xrec |-> IF HoldsX(n) /\ ~KeyHolder(n) THEN SealK(n) ELSE "none", own |-> OwnGrant(n)])
+                    xrec |-> IF HoldsX(n) /\ ~KeyHolder(n) THEN SealK(n) ELSE "none", own |-> OwnGrant(n),
+                    mem |-> "none", via |-> 0])
   /\ hy' = [hy EXCEPT ![n] = @ \cup {Len(ye) + 1}]
   /\ nr' = [nr EXCEPT ![n] = @ + 1]
   /\ UNCHANGED <<bc, hc, kn, wr, ns, zg, hz, zb>>
+\* the member of X on n's side, holding what n holds, rotates through a held grant of X
+MRot(n) ==
+  /\ RotRule # "none" /\ ~\E e \in DOMAIN ye : ye[e].mem = SideOf(n)
+  /\ \E i \in hc[n] : bc[i].grant /\
+       ye' = Ext(ye, [by |-> "m", lists |-> Cur(n), carry |-> {}, xbox |-> SealK(n), xrec |-> "none",
+                      own |-> TRUE, mem |-> SideOf(n), via |-> i])
+  /\ UNCHANGED <<bc, hy, hc, kn, wr, nr, ns, zg, hz, zb>>
 Put(n, es, g) ==
   /\ bc' = Ext(bc, [by |-> n, es |-> es, k |-> SealK(n), kn |-> n \in kn, grant |-> g])
   /\ hc' = [hc EXCEPT ![n] = @ \cup {Len(bc) + 1}]
@@ -132,7 +154,7 @@ Write(n) ==
   /\ UNCHANGED <<ye, bc, hy, hc, kn, nr, ns, zg, hz, zb>>
 \* what names the other side's keyset brings the fight with it
 DeliverY(n) == \E e \in (1..Len(ye)) \ hy[n] :
-  /\ ye[e].lists \subseteq hy[n]
+  /\ ye[e].lists \subseteq hy[n] /\ (ye[e].mem # "none" => ye[e].via \in hc[n])
   /\ (Other(n, ye[e].xbox) \/ Other(n, ye[e].xrec)) => n \in kn
   /\ hy' = [hy EXCEPT ![n] = @ \cup {e}]
   /\ UNCHANGED <<ye, bc, hc, kn, wr, nr, ns, zg, hz, zb>>
@@ -160,17 +182,17 @@ SealZ(n) == \E g \in hz[n] :
   /\ zb' = zb \cup {[n |-> n, own |-> SideOf(bc[g.path].by) = SideOf(n)]}
   /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, zg, hz>>
 
-Init == /\ ye = [i \in {1} |-> [by |-> "0", lists |-> {}, carry |-> {}, xbox |-> "none", xrec |-> "none", own |-> FALSE]]
+Init == /\ ye = [i \in {1} |-> [by |-> "0", lists |-> {}, carry |-> {}, xbox |-> "none", xrec |-> "none", own |-> FALSE, mem |-> "none", via |-> 0]]
         /\ bc = [i \in {} |-> 0]
         /\ hy = [n \in YN |-> {1}] /\ hc = [n \in YN |-> {}] /\ kn = YN \ Ign
         /\ wr = {} /\ nr = [n \in YN |-> 0] /\ ns = [n \in YN |-> 0]
         /\ zg = {} /\ hz = [n \in YN |-> {}] /\ zb = {}
 Next == \/ \E n \in YN : GrantX(n) \/ ReSeal(n) \/ Rot(n) \/ Write(n) \/ DeliverY(n) \/ DeliverC(n) \/ Learn(n)
-                       \/ DeliverZ(n) \/ SealZ(n)
+                       \/ DeliverZ(n) \/ SealZ(n) \/ MRot(n)
         \/ \E s \in {"p", "z"} : GrantZ(s)
 Spec == Init /\ [][Next]_vars
 
-Opens(x, B, E) == Hist({e \in E : ye[e].xbox \in KeysOf(x)} \cup UNION {bc[i].es : i \in {i \in B : bc[i].k \in KeysOf(x)}})
+Opens(x, B, E) == Hist({e \in E : ye[e].xbox \in KeysOf(x) \/ (ye[e].mem # "none" /\ Member(ye[e].mem) = x)} \cup UNION {bc[i].es : i \in {i \in B : bc[i].k \in KeysOf(x)}})
 \* NoLeak: a write made holding the fight, under an epoch its writer held a box
 \* to X at, is read by no party the writer's side removed, through any box or
 \* epoch ever made but those that had not reached the writer. A write under
@@ -187,8 +209,17 @@ LiveW == Settled => \A n \in YN : \E e \in Cur(n) : ~Blocked(n, e)
 \* each side's current epochs still give the epoch from before the fight
 Kept == Settled => \A n \in YN : 1 \in Hist(Cur(n))
 \* a side's member of X reads every write that counts on its side
-Readable == Settled => \A n \in YN : (KeyHolder(n) /\ Seal = "keyless") =>
+Readable == Settled => \A n \in YN : KeyHolder(n) =>
               \A c \in wr : ~EDrop(n, c.e) => c.e \in Opens(Member(SideOf(n)), hc[n], hy[n])
+\* NoGain: a party reads no write of Y while no node of its side granted X: a
+\* grant made on the other side, and a fight, give it nothing to read
+SideGrant(s) == \E i \in DOMAIN bc : bc[i].grant /\ SideOf(bc[i].by) = s
+NoGain == \A s \in {"p", "z"} : ~SideGrant(s) => \A c \in wr : c.e \notin Opens(Member(s), DOMAIN bc, DOMAIN ye)
+\* RotLive: settled, a member's rotation through its own side's grant is taken in there
+RotLive == Settled => \A n \in YN : \A e \in hy[n] :
+             (ye[e].mem = SideOf(n) /\ SideOf(bc[ye[e].via].by) = SideOf(n)) => ~EDrop(n, e)
+\* probe: some member's rotation is current somewhere
+RotNever == ~\E n \in YN : \E e \in Cur(n) : ye[e].mem # "none"
 \* ZNoTake: no box seals Z on the strength of the other side's grant of X,
 \* one step removed (a grant across sides gives its role, no keys)
 ZNoTake == \A b \in zb : b.own

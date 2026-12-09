@@ -56,7 +56,11 @@ instances=(
   "forkgrant forks ForkGrant FG_exclude.cfg fail:Kept"          # rejected: a box at a keyset not taken in excludes its epoch (a side loses the shared epoch)
   "forkgrant forks ForkGrant FG_nocarry.cfg fail:Kept"          # rejected: no history carries such an epoch
   "forkgrant forks ForkGrant FG_reach.cfg pass"                 # Stale read through the histories that give an epoch: no churn either, for the same reason
-  "forkgrant forks ForkGrant FG_reseal.cfg fail:NoTake"         # negative control: the other side seals its own keysets for the grant
+  "forkgrant forks ForkGrant FG_reseal.cfg fail:NoGain"         # negative control: the other side seals its own keysets for the grant: the party the granter's side removed reads the thing
+  "forkgrant forks ForkGrant FG_reseal_rest.cfg pass"           # ... and nothing else fails: no write made on a side since the fight leaks
+  "forkgrant forks ForkGrant FG_rot.cfg pass"                   # a rotation through a grant across sides waits: nothing gained, a side's own grant rotated through
+  "forkgrant forks ForkGrant FG_rot_take.cfg fail:NoGain"       # negative control: such a rotation established: its rotator reads what that side writes and its history
+  "forkgrant forks ForkGrant FG_rot_probe.cfg fail:RotNever"    # probe: a rotation through its own side's grant becomes current
   "forkgrant forks ForkGrant FG_path_probe.cfg fail:ZNever"    # probe: a Z grant through its own side's grant of X is sealed
   "forkgrant forks ForkGrant FG_path_vacuous.cfg fail:ZNoTake" # negative control: a grant with no box taken in for keys: the other side seals Z on a grant across sides
   "forksides forks ForkSides FX_enum.cfg pass"                 # issues/store-sides-found.md: enumeration with room for every side
