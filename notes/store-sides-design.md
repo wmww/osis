@@ -60,7 +60,7 @@ A store keeps, per entry, the verdict that admitted it:
 - a deposit: its sync epoch (the deposit key it verified under: the signature names it, nothing on the wire);
 - a role entry taken on its own signature: its commit (the engine finds it by the blob); a record blob names none and every side takes it.
 
-An entry is taken by the sides that take its epoch in, or on which its commit gives. A Delete is taken where one side has the signing key at its head and takes the entry, or no side takes it. This is the integrity rule's shape applied to store operations: what is signed names an epoch, and counts only with it. In the model a deposit is an entry stamped under its epoch, which `FT_rule` covers.
+An entry is taken by the sides that take its epoch in, or on which its commit gives. A Delete is refused where some side takes the entry and none of those has the signing key at its head: no side loses what it takes to another side's key. An entry no side takes is protected for nobody, so any head key deletes it; with one reading this is the store with no fight, where a writer's judgement deletes what the store cannot judge. What stays open: a role entry pending at the store on every side (it lacks what it names) may give on one side once completed, and either side's head writer may delete it meanwhile. This is the integrity rule's shape applied to store operations: what is signed names an epoch, and counts only with it. In the model a deposit is an entry stamped under its epoch, which `FT_rule` covers.
 
 Left as it is: the deposit budget is one per unit, so one side's deposits can fill it, as either side can fill the unit's cap.
 
@@ -83,7 +83,7 @@ The same five as notes/forks-principle.md lists. "A unit kept unread judged by e
 ## Build pieces
 Each lands alone. Model first only for piece 5.
 1. **What a box gives**: built (spec/keys.md §9 Reading-only secrets; the class by secrets held for a role; `rotation_holds` counts only secrets held for a role). The claim clause stays (Questions, 2).
-2. **Entries of their epoch**: built (a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `StoreSides::deletes`; the per-side groups of the served head gone). An entry no side takes (a junk role commit giving nowhere) either side may delete: no side is protected by refusing it.
+2. **Entries of their epoch**: built (a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `StoreSides::deletes`; the per-side groups of the served head gone).
 3. **The view**: one engine type for a unit's readings; sync's store, opens and streams read only it; the engine's judgements of a thing kept unread read it (gives, staying sync secrets, keeping the unit, claims); the debug refusal of the own reading. The store test gains: a side's reader three rotations behind catches up; a store whose holder one side removed serves the other.
 4. **Sides per group of fights**: the trials and the bound.
 5. **Sides found, not enumerated**, if Tess takes it (Questions, 1).

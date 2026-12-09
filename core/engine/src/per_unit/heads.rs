@@ -95,7 +95,7 @@ impl Core {
     /// grant of `g`, so it keeps `g` unread, judged by its head (spec/sync.md §3, spec/sync-judgement.md
     /// §6).
     pub(crate) fn holds_sync_alone(&self, g: &Tid) -> bool {
-        let others = self.ix.secrets.get(g).is_some_and(|e| osis_keys::ROLES.iter().any(|r| *r != osis_base::Role::Sync && e.role(*r).holds_any()));
+        let others = self.ix.secrets.get(g).is_some_and(|e| osis_keys::ROLES.iter().any(|r| *r != osis_base::Role::Sync && e.role(*r).holds_for_role()));
         self.holds_own_sync(g) && !others
     }
 

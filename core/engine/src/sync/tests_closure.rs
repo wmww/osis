@@ -65,6 +65,24 @@ fn the_class_counts_only_secrets_held_for_a_role() {
         let e = &mut lp.peers[1].engine;
         assert_eq!(super::units::class_of(&e.core, &x), held, "{role:?}: X held by its secrets");
         let from = osis_keys::Unchecked { author: p0, commit: osis_base::CommitId([9; 32]) };
+        if role == Role::Sync {
+            // spec/sync-store.md §6 Delete (a side takes a deposit where its deposit key is of a
+            // sync epoch it takes in): the head sync epoch's deposit key is among those taken
+            let (head, taken) = e.run(|tx| Ok((crate::per_unit::heads::head_of(tx, &x)?, crate::per_unit::heads::taken_keys(tx, &x)?))).unwrap();
+            let dk = head.sync.iter().find_map(|s| s.deposit).expect("a head deposit key");
+            assert!(taken.contains(&dk.to_bytes()), "the head deposit key is taken");
+            // a read secret for opening beside them: X still kept unread by its sync secrets
+            e.run(|tx| {
+                let mut with = tx.core.ix.secrets.get(&x).cloned().unwrap_or_default();
+                let s = osis_crypto::Secret32::random(&mut osis_crypto::SeededRng::from_u64(5));
+                with.read.set_reading_secret(osis_crypto::Epoch::new(1, [5; 32]).unwrap(), s, from);
+                tx.core.ix.secrets.insert(x, with);
+                Ok(())
+            })
+            .unwrap();
+            assert!(e.core.holds_sync_alone(&x), "kept unread beside a read secret for opening");
+            assert_eq!(super::units::class_of(&e.core, &x), Class::Kept);
+        }
         e.run(|tx| {
             let mut reading = osis_keys::ThingEpochs::default();
             let held = tx.core.ix.secrets.get(&x).cloned().unwrap_or_default();
