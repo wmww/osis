@@ -362,7 +362,7 @@ instances=(
   "netshared net MCShared TN_until.cfg fail"
   "netshared net MCShared TN_genbase.cfg fail"
   "netshared net MCShared TN_reconcile.cfg fail"
-  "netshared net MCShared TN_retest.cfg fail"
+  "netshared net MCShared TN_remark.cfg fail"
   "netshared net MCShared TN_decline.cfg fail"
   "netshared net MCShared TN_report.cfg fail"
   "netshared net MCShared TN_cursorrep.cfg fail"

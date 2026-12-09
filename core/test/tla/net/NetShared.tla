@@ -17,7 +17,7 @@ CONSTANTS
     GenBase,                        \* additions are taken only on the generation they extend
     SReconcile,                     \* the digest of S, first message of each direction of a connection: a member on one side only is closed and pending again on both
     DeclineLost,                    \* a tester declining an accepted Hit sends Lost
-    LostRetest,                     \* a member lost for a reason other than a credential change is pending again in this record, on both sides
+    Remark,                         \* re-marking (spec/sync-opens.md §5): the close of an open makes its credential pending again in this record, on both sides
     RepTested,                      \* that re-marking lowers tested_pos with acked_pos, so an ack in flight cannot raise it back
     OfferGate,                      \* no Offer before the peer's digest is read, so this side's list precedes it
     Follow,                         \* the stream is Pushes: only a Push marked `report` is answered with a position
@@ -85,7 +85,7 @@ PullCur(s) == IF CursorReport /\ s.rec.seen > 0 THEN <<[t |-> "Past", ep |-> s.r
 \* Pending again for this record alone: below this credential's changed_at, re-tested against
 \* the stored filter. The peer's ack stands (it still holds the beacon), so no beacon is re-sent.
 Repend(s) ==
-    IF ~LostRetest \/ s.ep = 0 THEN s
+    IF ~Remark \/ s.ep = 0 THEN s
     ELSE LET b == s.changed[s.ep] - 1
          IN [s EXCEPT !.rec.acked = Min(@, b), !.rec.tested = IF RepTested THEN Min(@, b) ELSE @, !.rec.ranPos = 0]
 Close(s) == Repend([s EXCEPT !.rec.open = FALSE])
