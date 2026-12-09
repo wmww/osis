@@ -875,6 +875,13 @@ pub(crate) fn settings(core: &crate::engine::State, tid: &Tid) -> Arc<Settings> 
     Arc::new(all.iter().filter(|x| valid(x.0)).map(|(p, s)| (*p, s.clone())).collect())
 }
 
+/// Whether setting `c` of `tid` is held as a body (not only as the entries its drop as covered
+/// kept, `Dropped::setting`): what "an older setting held" counts (spec/history.md §3 Settings
+/// kept).
+pub(crate) fn setting_body_held(core: &crate::engine::State, tid: &Tid, c: &CommitId) -> bool {
+    core.ix.commits.get(c).is_some_and(|m| m.view.aspect(tid, osis_commit::retention::RETENTION).is_some_and(|ai| m.holds(ai)))
+}
+
 /// The current setting of `tid`: the newest held valid one (spec/history.md §3 Timeline), what
 /// history keeps and what this node writes under (the writer fills expiry and refuses a replace
 /// by it).

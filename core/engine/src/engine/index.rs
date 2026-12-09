@@ -698,6 +698,10 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
             super::Dating::Replaced(r, x) => w.u8(1).u64(r.to_u64()).u64(x.to_u64()),
             super::Dating::Undated(at) => w.u8(2).u64(at.to_u64()),
         };
+        w = match &d.setting {
+            Some((ts, s)) => w.u8(1).u64(ts.to_u64()).bytes(&osis_schema::codec::Codec::to_value(&**s).to_bytes()),
+            None => w.u8(0),
+        };
     }
     w = w.u32(m.stripped_parts().count() as u32);
     for a in m.stripped_parts() {
@@ -833,8 +837,16 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
             2 => super::Dating::Undated(ts(r.u64()?)?),
             _ => return Err(Error::Corrupt("dropped part's date")),
         };
+        let setting = match r.u8()? {
+            0 => None,
+            _ => {
+                let at = ts(r.u64()?)?;
+                let s = osis_base::Value::from_bytes(r.bytes()?).and_then(|v| osis_schema::core_types::retention_setting(&v)).ok_or(Error::Corrupt("dropped setting"))?;
+                Some((at, Arc::new(s)))
+            }
+        };
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
-        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, role, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
+        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, setting, role, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
     }
     let (mut stripped, mut own_live) = (BTreeSet::new(), BTreeSet::new());
     for _ in 0..r.u32()? {

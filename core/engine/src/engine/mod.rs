@@ -146,6 +146,10 @@ pub struct Dropped {
     /// Replaced at): at worst a body out of history at them is fetched back and judged again on
     /// arrival. Goes with the header.
     pub dated: Dating,
+    /// A `retention^.0` part dropped as covered: the setting it read as and its timeline stamp
+    /// (`validity::note_settings`), so it stays in its thing's timeline (spec/history.md §3
+    /// Timeline). Goes with the header.
+    pub setting: Option<(osis_base::Ts, Arc<osis_schema::core_types::RetentionSetting>)>,
     /// Its `rotation_role` note when it dropped: a judgment the body made, kept so re-judging
     /// the part (and a rebuild) needs no body.
     pub role: Option<osis_base::Role>,
@@ -2577,6 +2581,7 @@ impl Core {
         let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
         self.ix.commits.insert(id, m);
         self.index_drops(&id);
+        self.index_kept_settings(&id);
         if new && self.ix.named_on.contains_key(&id) {
             self.judge_gives([id]);
         }
@@ -2762,6 +2767,35 @@ impl Core {
         }
         edits::index_validity(self, id);
         self.index_drops(id);
+    }
+
+    /// A `retention^.0` part of commit `id` dropped as covered stays in `Indexes::retention` by
+    /// the setting its drop kept (`Dropped::setting`); one neither held nor so dropped is no
+    /// setting (spec/history.md §3 Timeline). A held one is `validity::note_settings`'.
+    fn index_kept_settings(&mut self, id: &CommitId) {
+        let Some(m) = self.st.ix.commits.get(id) else { return };
+        let mut moved = Vec::new();
+        for (ai, a) in m.view.aspects.iter().enumerate().filter(|(_, a)| a.ak.as_str() == osis_commit::retention::RETENTION) {
+            let has: Vec<osis_perm::Point> = self.st.ix.retention.get(&a.tid).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect()).unwrap_or_default();
+            match m.hold(ai) {
+                Some(Hold::Body { .. } | Hold::Leftover { .. }) => {}
+                Some(Hold::Dropped(Dropped { why: DropFor::Cover, setting: Some((ts, s)), .. })) => {
+                    let p = osis_perm::Point { ts: *ts, node: m.header.author, commit: *id };
+                    if !has.contains(&p) {
+                        moved.push((a.tid, Some((p, s.clone()))));
+                    }
+                }
+                _ if !has.is_empty() => moved.push((a.tid, None)),
+                _ => {}
+            }
+        }
+        for (t, add) in moved {
+            match add {
+                Some((p, s)) => drop(self.st.ix.retention.insert(t, p, s)),
+                None => crate::apply::validity::forget_setting(self, &t, id),
+            }
+            crate::apply::validity::setting_moved(self, &t);
+        }
     }
 
     /// Notes which parts of commit `id` are the drop table's subjects (`Indexes::drops`), from

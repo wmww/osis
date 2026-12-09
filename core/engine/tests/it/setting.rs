@@ -1564,12 +1564,29 @@ fn of_two_snapshots_at_one_stamp_the_lower_keeps_the_history() {
     assert!(listed(&mut p, &lo, d));
 }
 
+// spec/history.md §3 Timeline: a setting dropped as covered stays in its thing's timeline by
+// the entries its drop keeps (`Dropped::setting`), also as the store is loaded afresh, so a
+// setting heard later finds the interval it ends as at a node that held the dropped one.
+#[test]
+fn a_setting_dropped_as_covered_stays_in_the_timeline() {
+    let (mut lp, d) = setup();
+    let s1 = set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
+    set(&mut lp, 0, d, &setting(&[]));
+    let r = ak("retention^.0");
+    lp.peers[0].engine.snapshot(&d, &r).unwrap().unwrap();
+    lp.advance(30 * 60_000);
+    let e = &mut lp.peers[0].engine;
+    e.drop_body(&s1, &d, &r).unwrap();
+    assert!(e.core.ix.retention.get(&d).is_some_and(|l| l.keys().any(|p| p.commit == s1)), "its entries stay in the timeline");
+    e.check_index();
+}
+
 // spec/history.md §3 In history, §4 Fetched back, Determined (notes/convergence-design.md piece
 // 2): settings, covers and bodies reaching a node in any order, covered drops made between, show
 // the history a node given everything in order shows, once holders answer what it counts missing.
 /// Seeds: OSIS_HEARD_START, OSIS_HEARD_SEEDS (default 0..300, a tenth at small size).
 #[test]
-#[ignore = "issues/heard-order-listed.md"]
+#[ignore = "property"]
 fn heard_in_any_order_large() {
     let range = osis_base::testenv::Seeds::from_env("OSIS_HEARD_START", "OSIS_HEARD_SEEDS", osis_base::testenv::large(0..300));
     let listed = range.run("setting::heard_in_any_order_large", heard_replay, heard_in_any_order);

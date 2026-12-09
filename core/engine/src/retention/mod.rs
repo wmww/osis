@@ -264,8 +264,14 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     let peer_delete_from = bounds::peer_delete_from(keep);
     // what its drop as covered rests on: when it was replaced (spec/history.md §4 Fetched back)
     let dated = if why == DropFor::Cover { bounds::drop_date(tx, c, ai)? } else { crate::engine::Dating::Live };
+    // a setting dropped as covered stays in its thing's timeline, its entries kept with the drop
+    // (spec/history.md §3 Timeline); dropped otherwise, it is none
+    let mut setting = None;
     if a.ak.as_str() == osis_commit::retention::RETENTION {
-        crate::apply::validity::forget_setting(tx.core, &a.tid, c);
+        match why {
+            DropFor::Cover => setting = tx.core.ix.retention.get(&a.tid).and_then(|l| l.iter().find(|(p, _)| p.commit == *c).map(|(p, s)| (p.ts, s.clone()))),
+            _ => crate::apply::validity::forget_setting(tx.core, &a.tid, c),
+        }
     }
     let k = (a.tid, a.ak.clone());
     // a stripped part's body is its leftover: read below as the held body, forgotten after
@@ -315,7 +321,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
         leftover::remove(tx, &a.tid, &a.ak, c, ai)?;
     }
     // a part missing (again) and dropped is dropped, as an open reads it: received
-    m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, role, keysets, superseded_by: BTreeSet::new(), strips: false }));
+    m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, setting, role, keysets, superseded_by: BTreeSet::new(), strips: false }));
     if osis_schema::core_types::is_addenda(a.ak.as_str()) {
         crate::apply::validity::forget_addendum_body(tx.core, c, &a.tid);
     }

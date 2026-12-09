@@ -80,9 +80,10 @@ pub(crate) fn permanent(core: &Core, h: &osis_commit::Header, a: &osis_commit::A
     h.ephemeral.is_none() && h.expires.is_none() && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && of(core, &a.tid, &a.ak).forever(h.ts)
 }
 
-/// Until when held valid replaced setting `c` of `tid` is kept for the timeline (wall ms; 0: not
-/// a held valid replaced setting; spec/history.md §3 Settings kept): for good while an older
-/// valid setting is held, so settings go oldest first and the timeline never has a gap; else
+/// Until when valid replaced setting `c` of `tid`, held or dropped as covered (its entries kept,
+/// `Dropped::setting`), is kept for the timeline (wall ms; 0: neither, or not replaced;
+/// spec/history.md §3 Settings kept): for good while an older valid setting is held as a body
+/// (`validity::setting_body_held`), so settings go oldest first and the timeline never has a gap; else
 /// while a body replaced at the end of its interval would be in history under some AK's timeline
 /// (each AK a held setting names, and the default for every other), and for good while it is the
 /// last purging on replace for an AK and a known part on that AK is stamped below that purge's
@@ -93,7 +94,7 @@ pub(crate) fn setting_kept_until(core: &crate::engine::State, tid: &Tid, c: &Com
     let all = crate::apply::validity::settings(core, tid);
     let Some(j) = all.iter().position(|(p, _)| p.commit == *c) else { return 0 };
     let Some(next) = all.get(j + 1).map(|n| n.0.ts) else { return 0 };
-    if j > 0 {
+    if all.iter().take(j).any(|(p, _)| crate::apply::validity::setting_body_held(core, tid, &p.commit)) {
         return NEVER;
     }
     let named: std::collections::BTreeSet<Ak> = all.iter().flat_map(|(_, s)| s.rules.keys().cloned()).filter(|ak| osis_commit::retention::fixed_purge_by(ak.as_str()).is_none()).collect();

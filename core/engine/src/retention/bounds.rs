@@ -37,7 +37,7 @@ pub(crate) fn kept_until(core: &crate::engine::State, h: &Header, c: &CommitId, 
     // for good, the last too (else the older would read as in force over its interval, by its
     // stamp: a snapshot's own orders it no earlier than its setting)
     let timeline = match a.ak.as_str() == osis_commit::retention::RETENTION {
-        true if crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts) => super::history::NEVER,
+        true if crate::apply::validity::settings(core, &a.tid).iter().any(|(p, _)| p.ts < h.ts && crate::apply::validity::setting_body_held(core, &a.tid, &p.commit)) => super::history::NEVER,
         true => super::history::setting_kept_until(core, &a.tid, c),
         false => 0,
     };
