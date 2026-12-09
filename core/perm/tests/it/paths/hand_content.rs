@@ -925,7 +925,7 @@ fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     assert_eq!(verdict(&w, &all(&w, &[]), parts[1]), Some(Content::Valid(By::Listed)));
 }
 
-// spec/validity.md §1.8 (the list): an entry names its commit whole: Z's commit on T1 through [A]
+// spec/validity.md §1.1 (names a part whose commit): an entry names its commit whole: Z's commit on T1 through [A]
 // and on A, its part on T1 listed, keeps both parts; listing nothing, both fall. Mutation: an
 // entry naming only its own part fails it.
 #[test]
@@ -941,7 +941,7 @@ fn a_list_entry_names_its_commit_whole() {
     }
 }
 
-// spec/validity.md §1.8 (the list): the same for grant-class parts a lowering's audit drops: X's
+// spec/validity.md §1.1 (names a part whose commit): the same for grant-class parts a lowering's audit drops: X's
 // commit granting on T1 through [A] and on A, its part on T1 listed, keeps both grants; listing
 // nothing, both drop.
 #[test]

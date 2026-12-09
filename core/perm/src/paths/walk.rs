@@ -1024,7 +1024,7 @@ impl Walk {
         };
     }
 
-    /// `r`'s list names `j`: it names `j`'s commit (spec/validity.md §1.8 The list).
+    /// `r`'s list names `j`: it names `j`'s commit (spec/validity.md §1.1 Terms).
     fn listed(&self, r: Slot, j: Slot) -> bool {
         let jt = self.it(j);
         self.it(r).frontier.as_ref().is_some_and(|f| f.covers(&jt.id.0))

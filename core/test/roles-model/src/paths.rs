@@ -899,7 +899,7 @@ impl World {
             _ => None,
         }
     }
-    /// `r`'s frontier names `j` (spec/validity.md §1.8 The list: an entry names its commit whole,
+    /// `r`'s frontier names `j` (spec/validity.md §1.1 Terms: an entry names its commit whole,
     /// every part on every thing).
     pub(crate) fn in_frontier(&self, r: Id, j: Id) -> bool {
         matches!(&self.commits[r].kind, Kind::Grant { frontier, .. } if frontier.iter().any(|&c| self.names(c, j)))

@@ -219,7 +219,6 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Slots**: a position's state under several encodings (spec/crdt.md §7).
 - **Snapshot**: a delta standing for an aspect's state (spec/crdt.md §8); a compaction snapshot covers the bodies it carries (spec/history.md §5 Covered).
 - **Source**: in a stamp, who wrote a dot (spec/crdt.md §2.1); in sync, a peer sharing a unit now (spec/sync.md §1 Peer).
-- **Span** of a lowering: how long it keeps its authority in its writer's walk, which its list may not shorten (spec/validity.md §1.8).
 - **Stall**, **owes**: closing a connection on which the oldest answer the peer owes has not moved (spec/sync-streams.md §1 Stall).
 - **Stamp**: a write's order, its timestamp and dot (spec/crdt.md §2.2); at a store, a writer's signature on an entry (spec/sync-store.md §6 Stamp).
 - **Static key**: the key the transport authenticated for a side of a connection (spec/wire.md §11.1).

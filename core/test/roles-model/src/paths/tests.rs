@@ -3472,7 +3472,7 @@ fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     assert!(any_cut(&w).valid.contains(&parts[0]));
 }
 
-// ---- A list entry names its commit whole (spec/validity.md §1.8 The list) ----
+// ---- A list entry names its commit whole (spec/validity.md §1.1 Terms) ----
 
 /// Z writes one commit with a part on T1 through [A] and a part on A; H removes Z from A listing
 /// the part on T1: the entry names the commit, so both parts stand; listing nothing, both fall.

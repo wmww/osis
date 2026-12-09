@@ -77,10 +77,8 @@ A role commit with lowerings made as explicit writes carries one **frontier**, t
 - A frontier above `CHUNK_THRESHOLD` is a chunked large value referenced by link (spec/commits.md §1). It is part of R's commit: every copy of R carries it whole.
 
 ### 1.8 The list
-A writer chooses which received commits with grant-class parts resting on a lowered hop it names; no reader checks the choice, and every node reads the list as written.
-- R's **span**, read in A's own walk over what it had received as of T and R, with R trusted: nothing where R does not apply; else up to the earliest `ts`, at or after T, at which a hop R rests on by its path stops giving admin (an `until` passing, or a write stamped by then setting it below); else unbounded. Spans are ordered: nothing, then each `ts` by value, then unbounded.
-- Where each lowering's span with everything received named is unbounded, A names all of it.
-- Otherwise A names the received commits resting on a lowered hop without grant-class parts, and takes those with grant-class parts one at a time in the order it received them, naming each where no lowering's span with it named is nothing or shorter than without it.
+Every node reads a list as written; what it names is its writer's choice, which no reader checks.
+- A writer names the commits it received resting on a lowered hop, but none whose grant-class parts would, in its own walk, void its lowering or end its own authority sooner (the procedure: notes/write-path.md, L3).
 - A lowering is stamped at once with what its writer had received. A client that wants to keep more MAY first sync, for as long as it chooses, the units of the things the lowered hop gave write on.
 
 ## 2. Content

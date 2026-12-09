@@ -73,7 +73,7 @@ Each to decide during the rewrite of its area. Where the candidate changes behav
 3. **Retain encoded as `until` 0** (spec/permissions.md §2.2, "A removal says retain or erase"): an explicit retain flag on the removal.
 4. **Key grants in their own aspect** (`signers.0`, with its own value and reset rules): one roster aspect keyed by holder (thing, key or the public).
 5. **The adminless mark** (spec/permissions.md §1.6 The last admin): no reader reads it, so it leaves the wire; the last-admin check is a writer's local confirmation, described in notes/api.md.
-6. **The list's algorithm** (spec/validity.md §1.8 The list, `end(F)`): state only the property a writer must keep (a list never names what would take its own authority) and move the procedure to notes.
+6. **The list's algorithm**: done. spec/validity.md §1.8 states the property (a writer names what it received resting on the hop, none of it voiding or shortening its lowering's authority in its own walk); the span and the procedure are notes/write-path.md L3. No verdict moved: no reader read it. Core still names everything (issues/spec-code-gaps.md).
 7. **Frontier over `MAX_LIST_BYTES`** (leave out plain content, then purge requests): a frontier is always a chunk tree, bounded only as any header list.
 8. **Own-cover snapshots** (mark bit, a validity clause, "only the writer drops under it"): check whether the frontier can name forgotten commits through the writer's existing snapshot instead.
 9. **Addenda** (spec/validity.md §2.3 Addenda: a second validity fixpoint, writer duties keyed to a wall-clock window): keep only if content a lowerer had not received must survive; else that content is lost unless re-granted (**Tess**: a promised property).

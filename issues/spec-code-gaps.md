@@ -24,7 +24,7 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
   **Fix shape**: judge held first per fresh remote grant-class part over every held frontier-carrying lowering it seeds (the walk's `seeds_alone` inverted), not over the update's disputes; or restate the spec rule at dispute detection if the simpler rule is accepted (disputes take the simplest rule to build).
 - §5.2 The counter-removal is told: only roles-model builds it (`countered`); `Engine::disputes` lists none. [Medium: port the model's rule.]
 - §5.2 "cannot stand beside" and choosing R dropping the others: unbuilt (`sides.rs` comment); "Its own" records lazily, equivalent only while that is unbuilt. [Medium/large, together; notes/perm-paths.md Read short of the spec.]
-- §1.8 The list (leave out what shortens R's span): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
+- §1.8 The list (leave out what would shorten R's span, notes/write-path.md L3): unbuilt, the frontier lists everything; so the writer refuses a removed admin's counter-removal, a writer rule no spec states (the test needs `skip_writer_rules`). [Large.]
 - spec/links.md §2 Redeem, a link ended once every route refused L's claim key: unbuilt (issues/waits-on-a-designated-node.md, Ended link every source refuses). [Medium.]
 - §2.7 "A part on a core aspect is invalid" (ephemeral parts): no check; a core-form ephemeral AK may not be reachable. [Unsure: delete the clause if unreachable.]
 ## spec/crdt.md

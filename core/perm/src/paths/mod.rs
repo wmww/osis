@@ -84,7 +84,7 @@ pub struct GrantWrite {
     pub holder: Holder,
     /// `None`: a removal.
     pub value: Option<Grant>,
-    /// Its list, naming commits whole (spec/validity.md §1.8 The list). A removal of another
+    /// Its list, naming commits whole (spec/validity.md §1.1 Terms). A removal of another
     /// holder's grant with none that is no self-removal is a finalize.
     pub frontier: Option<Frontier>,
 }

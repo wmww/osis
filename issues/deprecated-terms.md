@@ -16,7 +16,7 @@ Everything below is **deprecated**: never build on it, never add a use. Where a 
 
 ## Gone
 Each line: the retired sense, what stands in its place, where it lives. A word may come back with a new, legitimate sense, so the list names senses, not words. A word with no other sense is refused by `tools/policy.py` (`DEAD_WORDS`, `ROLE_WORDS`, `STUB_DEAD_WORDS`; "refused" below); tools/code_refs.py skips this list.
-- **Per-thing leaves** of a lowering's list (an entry naming its commit's parts on one thing): an entry names its commit whole (spec/validity.md §1.8 The list; notes/whole-commits.md).
+- **Per-thing leaves** of a lowering's list (an entry naming its commit's parts on one thing): an entry names its commit whole (spec/validity.md §1.1 Terms; notes/whole-commits.md).
 - **cut** for a grant without history or the read rotation it makes (refused as identifiers: `Cut.tla`, `CutTo`, `X_cut`, `tests_cut`, `OSIS_CUT_`): a **grant without history** (spec/keys.md §8 Without history, §17 Granted without history; model `NoHistory.tla`, engine `rotation::tests_without_history`). **Cut** keeps one sense: a lowering of a hop below what a delta needs (spec/validity.md §2.1).
 - **cut** for the parts of a commit a certificate copy holds (S's cut, the walk's cut, cut to keys; refused: `copy_cut`, "walk's cut", "cut to keys", "cut copy"): an **excerpt** (spec/sync-judgement.md §2 Copies; held-model `excerpt`).
 - **cut** for the things the sync set's walk passes no path through: they are **sourced away** (spec/sync-set.md §4; `Closure::away`).
