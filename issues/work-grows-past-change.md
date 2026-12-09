@@ -29,6 +29,7 @@ With units and things:
 - issues/many-units-cost.md: work per unit held at a reconnect or first sync (a first Hit, ephemeral presence relisted each connection, an attach).
 - issues/many-things-cost.md: making one thing follows the account's whole certificate; a 2000-thing test runs by hand.
 - issues/record-chain-depth-cost.md: a chain of d actors costs d³ to sync.
+- A cascade over holders d deep walks O(d²) keysets: `rotation::walk_from` walks each thing's whole sub-lattice of holders instead of taking each holder's own verdict, so `ensure_rotated` on the top of a lattice 2 wide counts `rotation: keysets walked` 114, 334, 1110 at depth 2, 4, 8 (cause guessed from the code, unprofiled).
 
 Whole loads:
 - issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md (O(n) fallbacks).

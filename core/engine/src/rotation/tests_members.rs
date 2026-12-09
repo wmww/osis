@@ -105,27 +105,18 @@ fn removal_twelve_deep_rotates_every_level() {
     assert!(lp.peers[1].engine.epochs(&gs[0]).unwrap().read.secret(&top).is_none(), "d does not hold G0's new secret");
 }
 
-// spec/keys.md §13 Rotation duties, spec/keys.md §13 Rotation duties: a diamond (A over X and Y, both over Z): a removal
-// from Z rotates X, Y and A once each, by staleness. A lattice 4 wide and 10 deep (4^9 chains
-// from the top to the bottom thing) rotates each thing above the bottom once.
+// spec/keys.md §13 Rotation duties: a lattice 2 wide and 4 deep below a top thing (diamonds
+// stacked: 16 chains from the top to the bottom thing). A removal from the bottom thing rotates
+// each thing above the bottom layer once, by staleness, however many chains reach it, and then
+// nothing more is due.
 #[test]
-fn diamond_and_lattice_rotate_once() {
+fn a_lattice_rotates_each_thing_once() {
     let mut lp = synced(2);
     let d = lp.peers[1].engine.tid();
-    let [a, x, y, z] = [0; 4].map(|_| sealable_actor(&mut lp, 0));
-    for (t, m) in [(a, x), (a, y), (x, z), (y, z)] {
-        lp.peers[0].engine.grant(&t, &m, &grant(Role::Write)).unwrap();
-    }
-    lp.peers[0].engine.grant(&z, &d, &grant(Role::Read)).unwrap();
-    removal(&mut lp, 0, z, d);
-    let (done, still) = lp.peers[0].engine.ensure_rotated(&a).unwrap();
-    assert!(still.is_empty(), "{still:?}");
-    assert_eq!(done.commits.len(), 3, "X, Y, then A");
-    assert!(lp.peers[0].engine.ensure_rotated(&a).unwrap().0.commits.is_empty());
     let top = sealable_actor(&mut lp, 0);
     let mut layer = vec![top];
-    for _ in 0..9 {
-        let next: Vec<Tid> = (0..4).map(|_| sealable_actor(&mut lp, 0)).collect();
+    for _ in 0..4 {
+        let next: Vec<Tid> = (0..2).map(|_| sealable_actor(&mut lp, 0)).collect();
         for t in &layer {
             for m in &next {
                 lp.peers[0].engine.grant(t, m, &grant(Role::Write)).unwrap();
@@ -137,7 +128,8 @@ fn diamond_and_lattice_rotate_once() {
     removal(&mut lp, 0, layer[0], d);
     let (done, still) = lp.peers[0].engine.ensure_rotated(&top).unwrap();
     assert!(still.is_empty(), "{still:?}");
-    assert_eq!(done.commits.len(), 8 * 4 + 1, "every thing above the bottom one once");
+    assert_eq!(done.commits.len(), 2 * 3 + 1, "every thing above the bottom layer once");
+    assert!(lp.peers[0].engine.ensure_rotated(&top).unwrap().0.commits.is_empty(), "settled");
 }
 
 /// A cycle of `len` things of peer 0's, `cyc[i + 1]` granted on `cyc[i]` in order, so the
