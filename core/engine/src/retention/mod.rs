@@ -150,7 +150,7 @@ pub(crate) fn decode_owned(b: &[u8]) -> Result<Vec<Owned>> {
 }
 
 /// The part index of `(tid, ak)` in known commit `c`.
-fn aspect_index(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Option<usize> {
+fn aspect_index(core: &crate::engine::State, c: &CommitId, tid: &Tid, ak: &Ak) -> Option<usize> {
     core.ix.commits.get(c)?.aspect(tid, ak)
 }
 

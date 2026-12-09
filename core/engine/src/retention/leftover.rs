@@ -52,15 +52,10 @@ impl Leftover {
     }
 }
 
-/// The fragment a leftover row keeps (a verdict's read of it, `Judge::each_held_piece`).
-pub(crate) fn fragment_of(row: &[u8]) -> Result<Fragment> {
-    Ok(Leftover::decode(row)?.fragment)
-}
-
 /// The leftover of part `ai` of `c` on `(tid, ak)`, if kept (an applied part's, `Hold::Leftover`,
 /// or a waiting part's).
-pub(crate) fn get(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Result<Option<Leftover>> {
-    tx.txn.get_local(&records::leftover_key(tid, ak, c, ai))?.as_deref().map(Leftover::decode).transpose()
+pub(crate) fn get<R: crate::engine::reads::Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Result<Option<Leftover>> {
+    tx.local(&records::leftover_key(tid, ak, c, ai))?.as_deref().map(Leftover::decode).transpose()
 }
 
 /// Keeps `l` as the leftover of part `ai` of `c` (replacing one kept), in the aspect's class.

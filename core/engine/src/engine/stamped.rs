@@ -52,6 +52,8 @@ pub struct State {
     pub(crate) side_walks: memo::Memo<Arc<Vec<crate::sides::Fight>>, Arc<Vec<crate::sides::SideWalk>>>,
     /// Per thing, the best role a side gives this node there (`State::side_role`).
     pub(crate) side_roles: memo::Memo<Tid, Option<osis_base::Role>>,
+    /// `retention::snapshot::covered` per (cover, body, aspect) (`memo`): a verdict reads it.
+    pub(crate) covers: memo::Memo<(CommitId, CommitId, Tid, Ak), Option<bool>>,
     /// Links this node redeems (`Engine::follow_link`): K to the link key L, held in
     /// `link_keys`. K's unit, its tid, is in the sync set while followed
     /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again

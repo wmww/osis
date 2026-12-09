@@ -17,11 +17,43 @@ pub(crate) struct Judge<'j, 'a> {
     st: &'j State,
     rows: &'j mut Transaction<'a>,
     blobs: &'j mut Cipher<'a>,
+    decoded: &'j mut super::decoded::DecodedCommits,
 }
 
 impl<'j, 'a> Judge<'j, 'a> {
     pub(crate) fn of(tx: &'j mut Tx<'a>) -> Self {
-        Judge { st: &tx.core.st, rows: &mut tx.txn, blobs: &mut tx.blobs }
+        Judge { st: &tx.core.st, rows: &mut tx.txn, blobs: &mut tx.blobs, decoded: &mut tx.core.decoded }
+    }
+
+    /// The stamp of local row `key` now (a cache key, no read recorded).
+    pub(crate) fn local_stamp(&self, key: &[u8]) -> u64 {
+        self.rows.local_stamp(key)
+    }
+
+    /// Held blob `id`'s bytes, opened, if held (stamped by `Cipher`).
+    pub(crate) fn blob(&mut self, id: &BlobId) -> crate::error::Result<Option<Vec<u8>>> {
+        self.blobs.get(id)
+    }
+
+    /// The decode cache (`Core::decoded`): keyed by each record's stamp.
+    pub(crate) fn decoded(&mut self) -> &mut super::decoded::DecodedCommits {
+        self.decoded
+    }
+
+    /// The blob of the stored record of commit `id` (`Tx::get_commit`'s read, through the
+    /// decode cache).
+    pub(crate) fn get_commit(&mut self, id: &CommitId) -> crate::error::Result<Option<std::sync::Arc<CommitBlob>>> {
+        let key = super::records::commit_key(id);
+        self.rows.noted_local(&key);
+        let at = self.rows.local_stamp(&key);
+        let rows = &mut *self.rows;
+        if let Some(b) = self.decoded.record(id, at, || osis_base::costs::paused(|| rows.get_local(&key)))? {
+            return Ok(Some(b));
+        }
+        let Some(v) = self.rows.get_local(&key)? else { return Ok(None) };
+        let b = std::sync::Arc::new(super::decode_commit_record(&v)?.1);
+        self.decoded.keep_record(*id, at, b.clone(), &v);
+        Ok(Some(b))
     }
 
     /// The stamped state.
@@ -34,37 +66,9 @@ impl<'j, 'a> Judge<'j, 'a> {
         Ok(self.rows.get_local(key)?)
     }
 
-    /// The held blobs, read only (`Reads`).
-    pub(crate) fn blobs(&mut self) -> Reads<'_, 'a> {
-        Reads(self.blobs)
-    }
-
-    /// Each piece of the held part of commit `id` on aspect `ai`, as `apply::each_held_piece`
-    /// streams it: its leftover where stripped, else its body and pages, each read stamped (the
-    /// commit's record and leftover rows, its page blobs). Whether a part is held.
-    pub(crate) fn each_held_piece(&mut self, id: &CommitId, ai: usize, f: &mut dyn FnMut(osis_crdt::Fragment)) -> crate::error::Result<bool> {
-        let Some(m) = self.st.ix.commits.get(id) else { return Ok(false) };
-        let (h, stripped) = (m.header.clone(), m.stripped(ai));
-        let Some(a) = h.aspects.get(ai) else { return Ok(false) };
-        if stripped {
-            let Some(row) = self.local(&super::records::leftover_key(&a.tid, &a.ak, id, ai))? else { return Err(crate::error::Error::Corrupt("leftover missing")) };
-            f(crate::retention::leftover::fragment_of(&row)?);
-            return Ok(true);
-        }
-        let Some(v) = self.local(&super::records::commit_key(id))? else { return Ok(false) };
-        let blob = super::decode_commit_record(&v)?.1;
-        let Some(p) = blob.part(ai) else { return Ok(false) };
-        let dedup = self.st.dedup(&a.tid).ok_or(crate::error::Error::Corrupt("dedup"))?;
-        let mut pages = JudgedPages { blobs: Reads(self.blobs), dedup: &dedup };
-        let mut interner = osis_crdt::Interner::new();
-        osis_commit::read_part(&h, id, ai, crate::apply::checked(&p.delta), &mut interner, Some(&mut pages), None, &mut |piece| {
-            f(match piece {
-                osis_crdt::Piece::Skeleton(x) | osis_crdt::Piece::Page { fragment: x, .. } => x,
-            });
-            Ok(())
-        })
-        .map_err(|_| crate::error::Error::Corrupt("a verified delta failed to decode again"))?;
-        Ok(true)
+    /// The held blobs, read only (`BlobReads`).
+    pub(crate) fn blobs(&mut self) -> BlobReads<'_, 'a> {
+        BlobReads(self.blobs)
     }
 
     /// Whether the judging time is at or past `t` (`memo::Clock::reached`).
@@ -152,29 +156,17 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 }
 
-/// A part's pages, read through a verdict's blob reads.
-struct JudgedPages<'k, 'a, 'd> {
-    blobs: Reads<'k, 'a>,
-    dedup: &'d osis_crypto::Secret32,
-}
-
-impl osis_crdt::PageSource for JudgedPages<'_, '_, '_> {
-    fn get(&mut self, link: &osis_base::Link) -> Result<Vec<u8>, osis_crdt::PageError> {
-        osis_blob::BlobReader::new(self.dedup, &mut self.blobs).get(link)
-    }
-}
-
 /// The held blobs, read only: a verdict's blob reads (each stamped by `Cipher`), and no hold or
 /// release.
-pub(crate) struct Reads<'k, 'a>(&'k mut Cipher<'a>);
+pub(crate) struct BlobReads<'k, 'a>(&'k mut Cipher<'a>);
 
-impl osis_blob::BlobFetch for Reads<'_, '_> {
+impl osis_blob::BlobFetch for BlobReads<'_, '_> {
     fn fetch(&mut self, id: &BlobId) -> Result<Vec<u8>, osis_blob::Error> {
         self.0.get(id).ok().flatten().ok_or(osis_blob::Error::Missing)
     }
 }
 
-impl osis_commit::BlobSource for Reads<'_, '_> {
+impl osis_commit::BlobSource for BlobReads<'_, '_> {
     fn get(&mut self, link: &osis_base::Link) -> Result<Vec<u8>, osis_commit::Error> {
         super::blobs::source_get(self.0, link)
     }

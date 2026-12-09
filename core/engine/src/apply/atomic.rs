@@ -2,6 +2,7 @@
 //! after its role records reach perm, marks the bodies its joins may have replaced, applies expiry and purges, and
 //! re-judges held deltas when the held set changed; events go out after it is durable.
 
+use crate::engine::reads::Reads;
 use super::{Parts, Streamed, validity};
 use crate::engine::{Core, Hold, Meta, Missing, Owned, Tx, records};
 use crate::error::{Error, Result};
@@ -215,16 +216,16 @@ pub(super) fn in_order(parts: &Parts) -> Vec<(usize, PartRef<'_>)> {
 
 /// A streamed delta's pages, read through the transaction the code joining its pieces holds too
 /// (`each_piece`): each borrows it in turn.
-struct SharedPages<'c, 't, 'a> {
-    tx: &'c RefCell<&'t mut Tx<'a>>,
+struct SharedPages<'c, 't, R: ?Sized> {
+    tx: &'c RefCell<&'t mut R>,
     dedup: &'c osis_crypto::Secret32,
 }
 
-impl osis_crdt::PageSource for SharedPages<'_, '_, '_> {
+impl<R: Reads + ?Sized> osis_crdt::PageSource for SharedPages<'_, '_, R> {
     fn get(&mut self, link: &osis_base::Link) -> std::result::Result<Vec<u8>, osis_crdt::PageError> {
         let mut tx = self.tx.try_borrow_mut().map_err(|_| osis_crdt::PageError::Storage)?;
         let tx = &mut **tx;
-        let mut blobs = crate::engine::blobs::TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
+        let mut blobs = crate::engine::reads::Fetch(tx);
         let page = osis_blob::BlobReader::new(self.dedup, &mut blobs).get(link)?;
         // counted: tests read how many stored bytes a stream decoded
         osis_base::costs::count("stream: bytes", page.len() as u64);
@@ -253,7 +254,15 @@ pub(super) fn each_piece(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &Comm
     let p = blob.part(s.ai).ok_or(Error::Corrupt("streamed part"))?;
     // its page index is kept from this first stream of it (`held_part_at`)
     let mut index = osis_crdt::PageIndex::default();
-    stream_stored(tx, h, id, s.ai, super::checked(&p.delta), &s.dedup, None, &mut |tx, p| {
+    stream_stored(tx, h, id, s.ai, super::checked(&p.delta), &s.dedup, None, &mut |tx: &mut Tx<'_>, p| {
+        #[cfg(test)]
+        if let Some(n) = tx.core.piece_fault.as_mut() {
+            if *n == 0 {
+                // a store failure: the transaction fails (a fault would set the commit aside)
+                return Err(Error::Store(osis_store::Error::Misuse("test: piece fault")));
+            }
+            *n -= 1;
+        }
         index.add(&p);
         f(tx, piece_fragment(p))
     })?;
@@ -269,7 +278,7 @@ pub(super) fn each_piece(tx: &mut Tx<'_>, h: &Header, id: &CommitId, blob: &Comm
 /// spec/crdt.md §8): the transaction is shared between the page source and `f`. A snapshot's
 /// frontiers and `Absorbed`. `want`: only the pages it names (the skeleton always).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn stream_stored(tx: &mut Tx<'_>, h: &Header, id: &CommitId, ai: usize, delta: osis_crdt::Checked<'_>, dedup: &osis_crypto::Secret32, want: Option<osis_crdt::Want<'_>>, f: &mut dyn FnMut(&mut Tx<'_>, osis_crdt::Piece) -> Result<()>) -> Result<Option<Gives>> {
+pub(super) fn stream_stored<R: Reads + ?Sized>(tx: &mut R, h: &Header, id: &CommitId, ai: usize, delta: osis_crdt::Checked<'_>, dedup: &osis_crypto::Secret32, want: Option<osis_crdt::Want<'_>>, f: &mut dyn FnMut(&mut R, osis_crdt::Piece) -> Result<()>) -> Result<Option<Gives>> {
     let cell = RefCell::new(tx);
     let mut failed = None;
     let mut pages = SharedPages { tx: &cell, dedup };
@@ -279,15 +288,6 @@ pub(super) fn stream_stored(tx: &mut Tx<'_>, h: &Header, id: &CommitId, ai: usiz
         // counted: tests read how many pieces streamed
         let _s = osis_base::costs::span("apply: piece");
         let mut tx = cell.try_borrow_mut().map_err(|_| STOPPED)?;
-        #[cfg(test)]
-        if let Some(n) = tx.core.piece_fault.as_mut() {
-            if *n == 0 {
-                // a store failure: the transaction fails (a fault would set the commit aside)
-                failed = Some(Error::Store(osis_store::Error::Misuse("test: piece fault")));
-                return Err(STOPPED);
-            }
-            *n -= 1;
-        }
         f(&mut tx, piece).map_err(|e| {
             failed = Some(e);
             STOPPED

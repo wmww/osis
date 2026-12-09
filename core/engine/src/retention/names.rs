@@ -138,10 +138,11 @@ fn carried(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> Result<BTreeSet<(Ts, Source)
     let snaps: Vec<(CommitId, usize)> = st.held_snapshots(k).filter_map(|x| st.ix.commits.get(&x.1).and_then(|m| m.aspect(&k.0, &k.1).filter(|ai| m.holds(*ai))).map(|ai| (x.1, ai))).collect();
     let mut out = BTreeSet::new();
     for (s, sai) in snaps {
-        j.each_held_piece(&s, sai, &mut |f| {
+        crate::apply::each_held_piece(j, &s, sai, &mut |_, f| {
             let mut valued = BTreeSet::new();
             f.each_valued(&mut |d| _ = valued.insert(d.clone()));
             out.extend(f.writes().into_iter().filter(|(d, _)| valued.contains(d)).filter_map(|(d, ts)| Some((ts?, osis_crdt::fact_source(&d.src)))));
+            Ok(())
         })?;
     }
     Ok(out)

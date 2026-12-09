@@ -805,13 +805,13 @@ pub(super) fn by_id(kind: Kind, form: Form) -> bool {
 /// cover lasts as long as what it covers. A lasting one any; an expiring one, whose copies end
 /// at its expiry, only a body ending no later (so a forged expiry never drops a lasting body
 /// early).
-pub(crate) fn expiry_covers(core: &Core, s: &CommitId, c: &CommitId) -> bool {
+pub(crate) fn expiry_covers(core: &crate::engine::State, s: &CommitId, c: &CommitId) -> bool {
     let ends = |x: &CommitId| core.ix.commits.get(x).and_then(|m| m.header.expires);
     ends(s).is_none_or(|t| ends(c).is_some_and(|e| e <= t))
 }
 
 /// Whether `c` is a compaction snapshot stamped later than `s`.
-pub(super) fn stamped_later(core: &Core, c: &CommitId, s: &CommitId) -> bool {
+pub(super) fn stamped_later(core: &crate::engine::State, c: &CommitId, s: &CommitId) -> bool {
     let ts = |x: &CommitId| core.ix.commits.get(x).map(|m| m.view.ts);
     core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction()) && ts(c) > ts(s)
 }
@@ -856,7 +856,7 @@ fn own_replaces<'c>(core: &'c crate::engine::State, tid: &Tid, ak: &Ak, author: 
 
 /// Whether held commit `s` stands as an own replace of `(tid, ak)` (spec/history.md §6 Own
 /// replaces): a plain whole replace of its author, valid here.
-pub(crate) fn own_replace(core: &Core, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(crate) fn own_replace(core: &crate::engine::State, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(m) = core.ix.commits.get(s) else { return false };
     core.ix.own_replaces.get(&(*tid, ak.clone(), m.view.author)).is_some_and(|x| x.contains(&(m.view.ts, *s))) && m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai))
 }
@@ -874,11 +874,11 @@ pub(crate) fn own_covers(core: &crate::engine::State, c: &CommitId, tid: &Tid, a
 
 /// Whether `s` drops held body `c` as its cover: `covered`, but of two covered-equal snapshots only
 /// the higher commit ID goes (spec/sync-compaction.md §1).
-pub(crate) fn drops_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
+pub(crate) fn drops_under<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
     if covered(tx, s, c, tid, ak)? != Some(true) {
         return Ok(false);
     }
-    let snapshot = tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction());
+    let snapshot = tx.st().ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction());
     Ok(!(snapshot && c < s && covered(tx, c, s, tid, ak)? == Some(true)))
 }
 
@@ -887,21 +887,21 @@ pub(crate) fn drops_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid
 /// `c`'s author wrote before their last replace stays: a function of the commits held here,
 /// the same at every node holding them. A memo (`Core::covers`): sync's judgement of a body asks
 /// it per snapshot of its aspects at every rerun, and a join reads both bodies.
-pub(crate) fn covered(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
+pub(crate) fn covered<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
     let key = (*s, *c, *tid, ak.clone());
-    osis_base::memo::Memo::get_in(tx, |tx| &tx.core.covers, &key, |tx| covered_read(tx, &key.0, &key.1, &key.2, &key.3))
+    osis_base::memo::Memo::get_in(tx, |tx| &tx.st().covers, &key, |tx| covered_read(tx, &key.0, &key.1, &key.2, &key.3))
 }
 
 /// `covered` read anew.
-fn covered_read(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
-    let Some(sm) = tx.core.ix.commits.get(s) else { return covered_join(tx, s, c, tid, ak) };
+fn covered_read<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
+    let Some(sm) = tx.st().ix.commits.get(s) else { return covered_join(tx, s, c, tid, ak) };
     if sm.view.kind.is_compaction() {
         return covered_join(tx, s, c, tid, ak);
     }
     let (s_author, s_ts) = (sm.view.author, sm.view.ts);
-    let Some(cm) = tx.core.ix.commits.get(c) else { return Ok(None) };
+    let Some(cm) = tx.st().ix.commits.get(c) else { return Ok(None) };
     let (author, cts) = (cm.view.author, cm.view.ts);
-    let may = own_replace(tx.core, s, tid, ak) && s_author == author && s_ts > cts && !cm.view.memory && cm.view.kind == Kind::Content;
+    let may = own_replace(tx.st(), s, tid, ak) && s_author == author && s_ts > cts && !cm.view.memory && cm.view.kind == Kind::Content;
     if !may {
         return Ok(Some(false));
     }
@@ -909,7 +909,7 @@ fn covered_read(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak)
         Some(true) => {}
         other => return Ok(other),
     }
-    let Some(second) = own_replaces(tx.core, tid, ak, &author).rev().take_while(|x| x.0 > cts).map(|x| x.1).find(|x| x != s) else { return Ok(Some(false)) };
+    let Some(second) = own_replaces(tx.st(), tid, ak, &author).rev().take_while(|x| x.0 > cts).map(|x| x.1).find(|x| x != s) else { return Ok(Some(false)) };
     covered_join(tx, &second, c, tid, ak)
 }
 
@@ -917,25 +917,25 @@ fn covered_read(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak)
 /// Cost: the body and that part, about twice the body, plus the snapshot's root and the pages
 /// at the body's positions (`PageIndex`, kept per write of its record): flat in the snapshot's
 /// size past one page.
-pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
+pub(crate) fn covered_join<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<bool>> {
     // counted: tests read how many pairs are joined
     let _s = osis_base::costs::span("covered: join");
-    let (Some(sai), Some(cai)) = (aspect_index(tx.core, s, tid, ak), aspect_index(tx.core, c, tid, ak)) else { return Ok(None) };
+    let (Some(sai), Some(cai)) = (aspect_index(tx.st(), s, tid, ak), aspect_index(tx.st(), c, tid, ak)) else { return Ok(None) };
     // an invalid snapshot gives nothing, so covers nothing (spec/validity.md §2.6); an expiring
     // one only what ends with it (`expiry_covers`)
-    if !crate::apply::copies::snapshot_valid(tx.core, s, tid, ak) || !expiry_covers(tx.core, s, c) {
+    if !crate::apply::copies::snapshot_valid(tx.st(), s, tid, ak) || !expiry_covers(tx.st(), s, c) {
         return Ok(Some(false));
     }
     // a snapshot body is covered only by one stamped no earlier (spec/history.md §5 Covered)
-    if stamped_later(tx.core, c, s) {
+    if stamped_later(tx.st(), c, s) {
         return Ok(Some(false));
     }
     // a snapshot body still to arrive (or missing again): nothing is established
     // without its content (a delta's frontier or absorbed check below stands alone)
-    if tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction() && m.missing(cai)) {
+    if tx.st().ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction() && m.missing(cai)) {
         return Ok(None);
     }
-    let Some(m) = tx.core.ix.commits.get(c).cloned() else { return Ok(None) };
+    let Some(m) = tx.st().ix.commits.get(c).cloned() else { return Ok(None) };
     // a memory body not held that the snapshot's frontier (indexed) does not reach: judged
     // before the snapshot is read, as below. A held body is judged by the join alone: a
     // snapshot whose writer held it behind a gap in its session carries its writes past its
@@ -947,7 +947,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
         && m.header.form.counted()
         && m.header.kind.has_own_writes()
         && let Some(a) = m.header.aspects.get(cai)
-        && tx.core.held_snapshots(&(*tid, ak.clone())).any(|x| x.1 == *s && unseen_by(&x.2, &m.header, c, a.hi))
+        && tx.st().held_snapshots(&(*tid, ak.clone())).any(|x| x.1 == *s && unseen_by(&x.2, &m.header, c, a.hi))
     {
         return Ok(Some(false));
     }
@@ -955,7 +955,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     // a valid snapshot body's copies all count (spec/validity.md §2.6): it must carry them
     // all; an invalid one gives nothing, its copies of writes a received valid delta supplies
     // are left out
-    let strip = is_snapshot && !crate::apply::copies::snapshot_valid(tx.core, c, tid, ak);
+    let strip = is_snapshot && !crate::apply::copies::snapshot_valid(tx.st(), c, tid, ak);
     let body = covered_body(tx, s, sai, c, cai, strip, tid, ak)?;
     let (held, gives) = (body.held, body.gives);
     let body_facts = body.facts;
@@ -964,7 +964,7 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     // a snapshot never carries an expiring delta's writes (spec/crdt.md §8): held, the join
     // below judges it (covered once none of its writes lives); not held and not gone, the
     // frontier alone would wrongly say covered
-    if !held && m.header.aspects.get(cai).is_some_and(|_| m.header.expires.is_some()) && !super::is_gone(tx.core, c, cai) {
+    if !held && m.header.aspects.get(cai).is_some_and(|_| m.header.expires.is_some()) && !super::is_gone(tx.st(), c, cai) {
         return Ok(Some(false));
     }
     // the snapshot not held: nothing is established
@@ -1007,12 +1007,12 @@ pub(crate) fn covered_join(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Ti
     // a part never received, against a snapshot held as its leftover: the copies a strip took
     // may be what its tables vouched for (a purged write that replaced the part), so the tables
     // establish nothing (spec/history.md §5 Never received)
-    if !held && m.missing(cai) && tx.core.ix.commits.get(s).is_some_and(|x| x.stripped(sai)) {
+    if !held && m.missing(cai) && tx.st().ix.commits.get(s).is_some_and(|x| x.stripped(sai)) {
         return Ok(None);
     }
     // a part never received that the snapshot's writer may have held gone: its tables reach it
     // without carrying it (`purge::named_before`)
-    if !held && m.missing(cai) && let Some(at) = tx.core.ix.commits.get(s).map(|x| x.view.ts) && super::purge::named_before(tx, c, cai, at)? {
+    if !held && m.missing(cai) && let Some(at) = tx.st().ix.commits.get(s).map(|x| x.view.ts) && super::purge::named_before(tx, c, cai, at)? {
         return Ok(None);
     }
     // a body this node holds no delta of (dropped at its keep bounds or as covered, a purge
@@ -1058,17 +1058,17 @@ struct CoveredBody {
 /// Positions join independently (spec/crdt.md §4.1), so the groups' judgments are the whole
 /// body's. A body that fits one group is read once.
 #[allow(clippy::too_many_arguments)]
-fn covered_body(tx: &mut Tx<'_>, s: &CommitId, sai: usize, c: &CommitId, cai: usize, strip: bool, tid: &Tid, ak: &Ak) -> Result<CoveredBody> {
-    let root = |tx: &mut Tx<'_>, x: &CommitId, ai: usize| -> Result<usize> { Ok(tx.get_commit(x)?.and_then(|b| b.part(ai).map(|p| p.delta.len())).unwrap_or(0)) };
+fn covered_body<R: crate::engine::reads::Reads>(tx: &mut R, s: &CommitId, sai: usize, c: &CommitId, cai: usize, strip: bool, tid: &Tid, ak: &Ak) -> Result<CoveredBody> {
+    let root = |tx: &mut R, x: &CommitId, ai: usize| -> Result<usize> { Ok(tx.get_commit(x)?.and_then(|b| b.part(ai).map(|p| p.delta.len())).unwrap_or(0)) };
     let room = root(tx, s, sai)?.saturating_add(root(tx, c, cai)?);
     let mut out = CoveredBody { held: false, gives: None, facts: None, stamps: BTreeSet::new(), part_stamps: BTreeSet::new(), part_bytes: 0, judged: false, unchanged: true };
     let mut ix = osis_crdt::CopyIndex::default();
     let mut skeleton: Option<Fragment> = None;
     // the body joined while it fits one group
     let (mut whole, mut size, mut fits, mut whole_only) = (Fragment::default(), 0usize, true, false);
-    let read = |tx: &mut Tx<'_>, mut f: Fragment| {
+    let read = |tx: &mut R, mut f: Fragment| {
         if strip {
-            let core = &*tx.core;
+            let core = tx.st();
             f.remove_writes(&|d| crate::apply::copies::any_delta(core, tid, ak, d, &|_, m, ai| !m.missing(ai) && m.valid_at(ai)));
         }
         f
@@ -1103,7 +1103,7 @@ fn covered_body(tx: &mut Tx<'_>, s: &CommitId, sai: usize, c: &CommitId, cai: us
     })?;
     out.held = body_gives.is_some();
     out.facts = body_gives.flatten().map(|(_, abs, facts)| (facts, abs.into_iter().collect()));
-    let judge = |tx: &mut Tx<'_>, out: &mut CoveredBody, group: Fragment| -> Result<()> {
+    let judge = |tx: &mut R, out: &mut CoveredBody, group: Fragment| -> Result<()> {
         let (mut part, gives) = crate::apply::held_part_at(tx, s, sai, &group)?;
         osis_base::costs::peak("covered: body group held", group.approx_bytes() as u64);
         out.part_bytes = out.part_bytes.saturating_add(part.approx_bytes() as u64);

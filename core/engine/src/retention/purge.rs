@@ -222,7 +222,7 @@ pub(crate) fn stands(core: &State, p: &Header, pc: &CommitId, a: &AspectEntry, c
 /// Whether a request with header `p` is signed by ones that could ever hold the right over delta
 /// `a` of a commit with header `ch`: `holds_right` with roles of any validity at any time, so held
 /// inputs only widen it.
-fn authors_could(core: &Core, p: &Header, a: &Right) -> bool {
+fn authors_could(core: &crate::engine::State, p: &Header, a: &Right) -> bool {
     let (held, by, purge_author) = (&core.ix.held, a.by, a.purge_author);
     let could = |who: &Tid| {
         held.ever_admins(&a.tid).contains(who)
@@ -235,7 +235,7 @@ fn authors_could(core: &Core, p: &Header, a: &Right) -> bool {
 
 /// Whether a request with header `p` names delta `a` of commit `c` (header `ch`), signed by ones
 /// that could ever hold the right.
-fn could_stand(core: &Core, p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
+fn could_stand(core: &crate::engine::State, p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
     let purge_author = ch.purge_author();
     names(p, a, ch, c) && authors_could(core, p, &Right { tid: a.tid, ak: a.ak.clone(), by: a.purge_by, purge_author })
 }
@@ -310,7 +310,7 @@ fn note_request(tx: &mut Tx<'_>, key: &[u8], pc: &CommitId) -> Result<()> {
 /// The held requests that may name delta `a` of commit `c` (header `ch`): those naming it and those with an item
 /// on more than one delta. Delete-for-everyone at scale: a request by name costs other deltas
 /// nothing.
-fn requests_on(j: &mut Judge<'_, '_>, a: &AspectEntry, ch: &Header, c: &CommitId) -> Result<Vec<Request>> {
+fn requests_on<R: crate::engine::reads::Reads + ?Sized>(j: &mut R, a: &AspectEntry, ch: &Header, c: &CommitId) -> Result<Vec<Request>> {
     let mut ids = Vec::new();
     for key in [records::aspect_key(records::PURGES, &a.tid, &a.ak), records::purges_named_key(&a.tid, &a.ak, ch.ts, &ch.form.own_source(ch.author, *c))] {
         if let Some(b) = j.local(&key)? {
@@ -324,10 +324,10 @@ fn requests_on(j: &mut Judge<'_, '_>, a: &AspectEntry, ch: &Header, c: &CommitId
 /// snapshot stamped `at` may then be written with its writes gone, carrying none of them (spec/crdt.md
 /// §4.7) though its tables count them applied (§8), so the tables alone never cover it
 /// (spec/history.md §5 Covered). A writer holding the request stamps after it.
-pub(crate) fn named_before(tx: &mut Tx<'_>, c: &CommitId, ai: usize, at: Ts) -> Result<bool> {
-    let Some(h) = tx.core.ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(false) };
+pub(crate) fn named_before<R: crate::engine::reads::Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, at: Ts) -> Result<bool> {
+    let Some(h) = tx.st().ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(false) };
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
-    Ok(requests_on(&mut Judge::of(tx), a, &h, c)?.iter().any(|(_, p)| p.ts < at && could_stand(tx.core, p, a, &h, c)))
+    Ok(requests_on(tx, a, &h, c)?.iter().any(|(_, p)| p.ts < at && could_stand(tx.st(), p, a, &h, c)))
 }
 
 /// Every held request with an item on `(tid, ak)`, by name or not, each once.

@@ -22,6 +22,7 @@ use osis_base::memo;
 pub(crate) mod pages;
 pub(crate) mod large;
 pub(crate) mod read;
+pub(crate) mod reads;
 pub mod refs;
 pub mod records;
 pub(crate) mod secrets;
@@ -1246,8 +1247,6 @@ pub struct Core {
     pub missed: BTreeSet<(Tid, Ak, Option<CommitId>)>,
     /// `Engine::delta_live` per delta (`memo`).
     pub(crate) live_bodies: memo::Memo<(CommitId, Tid, Ak), bool>,
-    /// `retention::snapshot::covered` per (cover, body, aspect) (`memo`).
-    pub(crate) covers: memo::Memo<(CommitId, CommitId, Tid, Ak), Option<bool>>,
     /// `Engine::piece_below` per piece link (`memo`): a node's links, decoded once while held.
     pub(crate) pieces_below: memo::Memo<crate::sync::PieceLink, Option<Arc<Vec<crate::sync::PieceLink>>>>,
     /// `Engine::piece_roots` per (commit, parts) (`memo`): a body's links, decoded once while held.
@@ -1928,7 +1927,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _ },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -1962,7 +1961,6 @@ impl Core {
             role_key_epochs: _,
             unread_of: _,
             live_bodies: _,
-            covers: _,
             pieces_below: _,
             piece_roots: _,
             secrets_read: _,
@@ -2231,6 +2229,7 @@ impl Core {
                 fights_of: memo::Memo::new("fights of"),
                 side_walks: memo::Memo::new("side walks"),
                 side_roles: memo::Memo::new("side roles"),
+                covers: memo::Memo::new("covered"),
                 link_keys: Default::default(),
                 epochs_of: memo::Memo::new("epochs"),
                 setting_timelines: memo::Memo::new("setting timeline"),
@@ -2403,7 +2402,6 @@ impl Core {
             openings: BTreeMap::new(),
             missed: BTreeSet::new(),
             live_bodies: memo::Memo::new("delta live"),
-            covers: memo::Memo::new("covered"),
             pieces_below: memo::Memo::new("pieces: below"),
             piece_roots: memo::Memo::new("pieces: roots"),
             replaced_reads: 0,
@@ -2766,6 +2764,9 @@ impl Core {
         }
     }
 
+}
+
+impl State {
     /// The commit that wrote dot `d` on `(tid, ak)`, if held.
     pub fn commit_of(&self, tid: &Tid, ak: &Ak, d: &Dot) -> Option<CommitId> {
         let d = d.origin();

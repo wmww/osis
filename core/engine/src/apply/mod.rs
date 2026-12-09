@@ -41,6 +41,7 @@ pub(crate) use atomic::{apply_verified, carries_any, state_holds_any, each_held_
 #[cfg(debug_assertions)]
 pub(crate) use atomic::joined_without;
 
+use crate::engine::reads::Reads;
 use crate::engine::blobs::TxBlobs;
 use crate::engine::{Engine, Meta, Step, Tx, decode_commit_record, records};
 use crate::error::{Error, Result};
@@ -2590,13 +2591,13 @@ pub(crate) fn checked(bytes: &[u8]) -> osis_crdt::Checked<'_> {
 
 /// Decodes the parts of a stored commit record (or of one about to be stored: a blob `examine`
 /// accepted) whole, decode-only (`checked`, `osis_commit::read_part_whole`).
-fn examine_stored<'p>(tx: &mut Tx<'_>, h: &Header, parts: impl IntoIterator<Item = &'p osis_commit::Part>, id: &CommitId) -> Result<Vec<(usize, Decoded)>> {
+fn examine_stored<'p, R: Reads + ?Sized>(tx: &mut R, h: &Header, parts: impl IntoIterator<Item = &'p osis_commit::Part>, id: &CommitId) -> Result<Vec<(usize, Decoded)>> {
     let mut out = Vec::new();
     let mut interner = Interner::new();
     for p in parts {
         let a = h.aspects.get(p.ai).ok_or(Error::Corrupt("part index"))?;
-        let dedup = tx.core.dedup(&a.tid).ok_or(Error::Corrupt("dedup"))?;
-        let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
+        let dedup = tx.st().dedup(&a.tid).ok_or(Error::Corrupt("dedup"))?;
+        let mut blobs = crate::engine::reads::Fetch(tx);
         let mut paged = BlobReader::new(&dedup, &mut blobs);
         let reader: &mut dyn osis_crdt::PageSource = &mut paged;
         out.push((p.ai, osis_commit::read_part_whole(h, id, p.ai, checked(&p.delta), &mut interner, Some(reader)).map_err(|_| Error::Corrupt("stored delta"))?));
@@ -2643,14 +2644,14 @@ pub(crate) fn stored_fragment(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Resu
 /// element by element holds about one page of it. `None` when no part is held, else a snapshot's
 /// frontiers and `Absorbed`. A stripped part (`Hold::Leftover`) is its leftover, one piece
 /// (`retention::leftover`).
-pub(crate) fn each_held_piece(tx: &mut Tx<'_>, id: &CommitId, ai: usize, f: &mut dyn FnMut(&mut Tx<'_>, osis_crdt::Fragment) -> Result<()>) -> Result<Option<Option<crate::engine::Gives>>> {
+pub(crate) fn each_held_piece<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize, f: &mut dyn FnMut(&mut R, osis_crdt::Fragment) -> Result<()>) -> Result<Option<Option<crate::engine::Gives>>> {
     each_held_page(tx, id, ai, None, &mut |tx, p| f(tx, atomic::piece_fragment(p)))
 }
 
 /// `each_held_piece` handing over the pieces themselves, only the pages `want` names (a
 /// stripped part's leftover is one skeleton).
-pub(crate) fn each_held_page(tx: &mut Tx<'_>, id: &CommitId, ai: usize, want: Option<osis_crdt::Want<'_>>, f: &mut dyn FnMut(&mut Tx<'_>, osis_crdt::Piece) -> Result<()>) -> Result<Option<Option<crate::engine::Gives>>> {
-    let Some((h, stripped)) = tx.core.ix.commits.get(id).map(|m| (m.header.clone(), m.stripped(ai))) else { return Ok(None) };
+pub(crate) fn each_held_page<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize, want: Option<osis_crdt::Want<'_>>, f: &mut dyn FnMut(&mut R, osis_crdt::Piece) -> Result<()>) -> Result<Option<Option<crate::engine::Gives>>> {
+    let Some((h, stripped)) = tx.st().ix.commits.get(id).map(|m| (m.header.clone(), m.stripped(ai))) else { return Ok(None) };
     let Some(a) = h.aspects.get(ai) else { return Ok(None) };
     if stripped {
         let Some(l) = crate::retention::leftover::get(tx, &a.tid, &a.ak, id, ai)? else { return Err(Error::Corrupt("leftover missing")) };
@@ -2659,7 +2660,7 @@ pub(crate) fn each_held_page(tx: &mut Tx<'_>, id: &CommitId, ai: usize, want: Op
     }
     let Some(blob) = tx.get_commit(id)? else { return Ok(None) };
     let Some(p) = blob.part(ai) else { return Ok(None) };
-    let dedup = tx.core.dedup(&a.tid).ok_or(Error::Corrupt("dedup"))?;
+    let dedup = tx.st().dedup(&a.tid).ok_or(Error::Corrupt("dedup"))?;
     // counted with its pages (`atomic::SharedPages`)
     osis_base::costs::count("stream: bytes", p.delta.len() as u64);
     Ok(Some(atomic::stream_stored(tx, &h, id, ai, checked(&p.delta), &dedup, want, f)?))
@@ -2669,10 +2670,10 @@ pub(crate) fn each_held_page(tx: &mut Tx<'_>, id: &CommitId, ai: usize, want: Op
 /// what `each_held_piece` returns: its skeleton and the pages holding them (`PageIndex`, found
 /// by the first read of the part and kept per write of its record, `Core::decoded`), so a read
 /// costs the root and `at`'s pages, flat in the part's size.
-pub(crate) fn held_part_at(tx: &mut Tx<'_>, id: &CommitId, ai: usize, at: &osis_crdt::Fragment) -> Result<(osis_crdt::Fragment, Option<Option<crate::engine::Gives>>)> {
-    let stored = if tx.core.ix.commits.get(id).is_some_and(|m| m.stripped(ai)) { None } else { tx.get_commit(id)?.and_then(|b| b.part(ai).cloned()) };
+pub(crate) fn held_part_at<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize, at: &osis_crdt::Fragment) -> Result<(osis_crdt::Fragment, Option<Option<crate::engine::Gives>>)> {
+    let stored = if tx.st().ix.commits.get(id).is_some_and(|m| m.stripped(ai)) { None } else { tx.get_commit(id)?.and_then(|b| b.part(ai).cloned()) };
     let stamp = tx.commit_stamp(id);
-    let mut kept = stored.as_ref().and_then(|p| tx.core.decoded.page_index(id, stamp, p));
+    let mut kept = stored.as_ref().and_then(|p| tx.decoded().page_index(id, stamp, p));
     // a paged part's index is stored beside it since its apply: a session streams no page to
     // find the pages of a position
     if kept.is_none()
@@ -2680,14 +2681,14 @@ pub(crate) fn held_part_at(tx: &mut Tx<'_>, id: &CommitId, ai: usize, at: &osis_
         && let Some(x) = stored_page_index(tx, id, ai)?
     {
         let x = Arc::new(x);
-        tx.core.decoded.keep_page_index(*id, stamp, p, x.clone());
+        tx.decoded().keep_page_index(*id, stamp, p, x.clone());
         kept = Some(x);
     }
     // a part with no pages is its skeleton: read decoded once per write of its record, not
     // streamed whole at each read
     if let Some(p) = &stored
         && kept.as_ref().is_some_and(|k| k.unpaged())
-        && let Some(h) = tx.core.ix.commits.get(id).map(|m| m.header.clone())
+        && let Some(h) = tx.st().ix.commits.get(id).map(|m| m.header.clone())
     {
         let d = decoded_part(tx, &h, id, stamp, p)?;
         let gives = match &*d {
@@ -2708,14 +2709,14 @@ pub(crate) fn held_part_at(tx: &mut Tx<'_>, id: &CommitId, ai: usize, at: &osis_
         Ok(())
     })?;
     if let (Some(p), Some(x), Some(_)) = (&stored, index, &gives) {
-        tx.core.decoded.keep_page_index(*id, stamp, p, Arc::new(x));
+        tx.decoded().keep_page_index(*id, stamp, p, Arc::new(x));
     }
     Ok((part, gives))
 }
 
 /// The root of the held part of commit `id` on aspect `ai`: its skeleton, no page read (a
 /// stripped part's leftover whole). What its root's own writes read (a whole reset).
-pub(crate) fn held_root(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::Fragment>> {
+pub(crate) fn held_root<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::Fragment>> {
     let mut root = None;
     let none = |_: &[osis_crdt::Step], _: &[usize]| false;
     let held = each_held_page(tx, id, ai, Some(&none), &mut |_, p| {
@@ -2733,8 +2734,8 @@ fn page_index_key(id: &CommitId, ai: usize) -> Vec<u8> {
 
 /// The stored page index of part `ai` of commit `id` (`put_page_index`), if it has one: a paged
 /// part applied here.
-pub(crate) fn stored_page_index(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::PageIndex>> {
-    match tx.txn.get_local(&page_index_key(id, ai))? {
+pub(crate) fn stored_page_index<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::PageIndex>> {
+    match tx.local(&page_index_key(id, ai))? {
         Some(b) => Ok(Some(osis_crdt::PageIndex::from_bytes(&b)?)),
         None => Ok(None),
     }
@@ -2796,13 +2797,13 @@ pub(crate) fn held_parts_at(tx: &mut Tx<'_>, id: &CommitId, keep: &dyn Fn(usize)
 
 /// Stored part `p` of commit `id` (header `header`, record stamp `at`) decoded, once per write
 /// of the record (`Core::decoded`).
-fn decoded_part(tx: &mut Tx<'_>, header: &Header, id: &CommitId, at: u64, p: &osis_commit::Part) -> Result<Arc<Decoded>> {
-    if let Some(d) = tx.core.decoded.part(id, at, p) {
+fn decoded_part<R: Reads + ?Sized>(tx: &mut R, header: &Header, id: &CommitId, at: u64, p: &osis_commit::Part) -> Result<Arc<Decoded>> {
+    if let Some(d) = tx.decoded().part(id, at, p) {
         return Ok(d);
     }
     drop(osis_base::costs::span("part decode"));
     let d = Arc::new(examine_stored(tx, header, [p], id)?.pop().map(|x| x.1).ok_or(Error::Corrupt("stored delta"))?);
-    tx.core.decoded.keep_part(*id, at, p, d.clone());
+    tx.decoded().keep_part(*id, at, p, d.clone());
     Ok(d)
 }
 

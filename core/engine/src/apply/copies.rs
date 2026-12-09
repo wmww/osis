@@ -10,7 +10,7 @@ use osis_crdt::Dot;
 /// Whether some held commit carrying dot `d` on `(tid, ak)` (spec/validity.md §2.6) has its
 /// delta of that aspect as `f` judges it: the session-form commit whose range holds it; for
 /// `Commit(c)`, `c` itself as a commit-form commit with the aspect.
-pub(crate) fn any_delta(core: &Core, tid: &Tid, ak: &Ak, d: &Dot, f: &dyn Fn(&CommitId, &Meta, usize) -> bool) -> bool {
+pub(crate) fn any_delta(core: &crate::engine::State, tid: &Tid, ak: &Ak, d: &Dot, f: &dyn Fn(&CommitId, &Meta, usize) -> bool) -> bool {
     let at = |m: &Meta| m.aspect(tid, ak);
     let d = d.origin();
     match d.src.kind() {
@@ -43,6 +43,6 @@ pub(crate) fn reflected(core: &Core, tid: &Tid, ak: &Ak, d: &Dot) -> bool {
 
 /// Whether held snapshot `snap`'s part on `(tid, ak)` is valid (`Judge::part`: its author could
 /// write the aspect at it).
-pub(crate) fn snapshot_valid(core: &Core, snap: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(crate) fn snapshot_valid(core: &crate::engine::State, snap: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     core.ix.commits.get(snap).is_some_and(|m| m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai)))
 }
