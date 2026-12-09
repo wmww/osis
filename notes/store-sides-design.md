@@ -1,0 +1,96 @@
+# Store sides: design
+> Summary: Proposal, not built. A node keeping a unit unread still judges by every side (the walk per side cannot be avoided), but through one view no store path can read past; what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for opening only, at readers and stores alike. What it deletes, the rules left outside the fork subsystem, the build pieces, and two questions for Tess.
+
+Principle and built state: notes/forks-principle.md (The store). This note states what is true under the proposal.
+
+## The rule
+**A node keeping a unit unread has no side there. It holds and opens for every side, and judges each operation by the sides of the unit, taking it where one side takes it whole.**
+
+Three parts, each one mechanism:
+1. **Judging is by sides**, through one view.
+2. **Holding and opening are blind to sides.**
+3. **Every entry is of what admitted it.**
+
+## Why the walk per side stays
+A store with no fork judgement at all would be simpler. It does not work, for a reason the model shows:
+- Sides differ in validity before they differ in names. A rotation by the removed party names nothing and is valid on its own side only; nothing signed says so. A store reading roles one way is on a side (`FT_text`: the honest party's rotations are invalid there).
+- Taking every epoch valid on some side, and sorting deletes by the lists rotations sign, fails too: the removed party's rotation lists the other side's epoch and deletes under it (`FT_valid_lineage`).
+- A store serving only what every side takes needs every side's reading to know it, and no removal would take effect at a store while any fight stands, which a removed admin starts at will.
+
+So a store reads roles once per side. What can be blind to sides is everything else: what it holds, and what its keys open. `../run.sh forkstore` passes as listed (run for this note).
+
+## 1. One view
+Every judgement sync asks of a unit goes through one view of that unit, given by the engine: its **readings**. A reader's unit has one reading, its own. A unit kept unread has one per side. The view answers only questions over all its readings:
+- some reading: the head keys, a role on the thing, an epoch's superseding entries, whether a role commit gives;
+- one reading whole: a Delete (the key at that reading's head, the entry taken by that reading).
+
+No call gives sync a single reading of a unit kept unread, so a store path cannot read the node's own reading: there is no such answer to ask for. With no fight the view has one reading and costs nothing more. The reader and the store run the same code over a different number of readings.
+
+Today the same thing is done per path: `Engine::answers_head`, `Engine::holds_role`, `Engine::unit_head` and the superseding entries each read the own reading and then `StoreSides`. The paths still reading the own reading alone are the ones this note's issues name, and in the engine `Engine::gives` and the lost-access judgement of sync secrets (rotation `lost.rs`). notes/disputes.md already says: if stores need more than a few sites, stop and redesign.
+
+Inside the engine, the judgements of a thing kept unread (what gives, which secrets stay, whether it keeps the unit, its claims) read the same view. The own-reading accessors refuse a thing kept unread under a fight outside a trial, in debug builds, so a path that forgets fails every fork store test.
+
+A reading is still made by a trial switch (`Engine::trial_sides`). That is brute force on a rare path, and stays.
+
+## 2. Holding and opening are blind to sides
+**What a box gives.** One rule, for readers and stores:
+- A box gives its secret **for opening** whenever it opens, while its commit is held and not taken in: pending, waiting, excluded or invalid. Each of those may yet turn (an arrival, a later write, a switch of sides), and the node's roles are among what the opening is there to judge, so no role is asked.
+- A secret is **held for its role** only from a box in a commit taken in, while the node's roles give that role (spec/keys.md §15 No secret taken back).
+- A secret for opening opens entries so they can be judged and proves an open. Nothing under it is shown as a value, encrypted under, boxed on, put in a history box or counted for a head. It goes with its source commit. How a node holds a thing (read, kept unread) is by the secrets it holds for a role, never by one for opening.
+
+This is what the code does (`Core::ingest_view`, `apply::keys::read_invalid`). The spec says otherwise in one bullet (spec/keys.md §9 Reading-only secrets, last bullet), and that bullet is the one to change. With it, both clauses of §15 From a claim fold into the rule: a claim's box is a box in a commit not yet taken in.
+
+Why it is sound:
+- A box opens only for a party its sealer sealed it to, and the sealer holds the secret. Refusing it protects nothing the sealer could not give another way. The integrity rule governs taking in, and opening is not taking in.
+- **No key crosses sides.** A side's rotations box that side's holders. A party the side removed is boxed by none of them, so opening gives it nothing. Where the other side's grant or re-seal boxes a node (issues/rotation-holds-departed-rotator-epoch.md: peer 4), that side reads the node as a holder, and what the secret opens is that side's content alone, which waits at the node. "A grant across sides gives its role, no keys" means no keys taken in: nothing there is encrypted under them, and a rotation through them waits.
+- **A box put later** is judged by Stale, which already reads every held box, waiting or not. Nothing changes.
+- A secret for opening is never passed on, so no history hands it to a third party.
+
+What it costs: an honest node that lost a role holds, for opening, a secret someone holding it sealed to it in a commit not valid there, for as long as it holds that commit. It reads no value by it.
+
+**At a store** nearly every use of a key is opening: a store shows no values and encrypts nothing. So:
+- It opens every side's role entries with whatever sync secrets its boxes give. A side's reader any number of rotations behind is served each in turn.
+- A role commit gives where it gives on some side. With the peer budget gone every role commit brought is held, so this needs no rule today; a later bound (issues/resource-limits.md) must charge only what gives on no side.
+- It keeps a unit while some side's head sync key is one a sync secret it holds derives, and serves each side while that holds of that side's head. A side that removed the store's holder is not served there. Its sync secrets go only when no side gives its things the role.
+- A secret of an epoch some side takes in is outside the reading-only caps.
+
+## 3. Every entry is of what admitted it
+A store keeps, per entry, the verdict that admitted it:
+- a stamp: its write epoch (kept today);
+- a deposit: its sync epoch. A deposit is signed under the deposit key of one sync epoch, so the signature already names it; nothing changes on the wire;
+- a role entry taken on its own signature: its commit.
+
+An entry is taken by the sides that take its epoch in, or on which its commit gives. A Delete is taken where one side has the signing key at its head and takes the entry. "An unstamped entry every side takes" goes. This is the integrity rule's shape applied to store operations: what is signed names an epoch, and counts only with it. In the model a deposit is an entry stamped under its epoch, which `FT_rule` covers.
+
+Left as it is: the deposit budget is one per unit, so one side's deposits can fill it, as either side can fill the unit's cap.
+
+## `SIDES_MAX`
+A bound is needed in any design that serves more than one reading: each reading costs a walk, and a party of a fight can make fights freely. What it counts today is not principled:
+- It counts assignments of trust, most of which no node reads by, and counts them across the whole store, so fights on unrelated things multiply.
+- Past it the sides trusting most fights go unserved. With seven fights reaching one thing, an admin trusting all seven of its own lowerings is the 128th assignment tried of 64.
+
+Built with the pieces below: sides are counted per group of fights that reach a common thing kept unread, so unrelated fights add. The bound then stays as a resource bound whose cliff is six fights on one thing.
+
+Removing the cliff needs sides that are found, not enumerated: see Questions.
+
+## What it deletes
+- The per-path pattern "own reading, then every side" in sync's opens and the engine's sync calls; the list of paths in spec/sync-store.md §3 By every side, and the "judged by every side" clauses in §5 and §6 and in spec/sync-opens.md §4 and §6, become one sentence.
+- "An unstamped entry every side takes" (spec/sync-store.md §6 Delete), and the write keys another side takes kept apart per side (`HeadSide`): a side lists what it takes.
+- The role condition on a box for reading (spec/keys.md §9 last bullet) and the two clauses of §15 From a claim.
+- The rotation property's premise that a secret for opening from a commit not taken in is a leak.
+- issues/store-other-side-role-entries.md, issues/store-deposit-sides.md, and the store's part of issues/rotation-holds-departed-rotator-epoch.md.
+
+## Rules outside the fork subsystem
+The same five as notes/forks-principle.md lists. "A unit kept unread judged by every side" stays the one store rule and now covers holding and entries. What a box gives is a keys rule with no fork words. The subsystem's store questions ("the heads of every side; does one side take both these epochs") become one: the readings of a unit.
+
+## Build pieces
+Each lands alone. Model first only for piece 5.
+1. **What a box gives**: the spec rule (keys §9, §15); holding class by secrets held for a role; the rotation property reads leaks as values read or epochs encrypted under. Waits on Tess (Questions, 1).
+2. **Entries of their epoch**: keep a deposit's verdict; Delete by the side taking the entry, role entries included. Closes the deposit issue.
+3. **The view**: one engine type for a unit's readings; sync's store, opens and streams read only it; the engine's judgements of a thing kept unread read it (gives, staying sync secrets, keeping the unit, claims); the debug refusal of the own reading. The store test gains: a side's reader three rotations behind catches up; a store whose holder one side removed serves the other.
+4. **Sides per group of fights**: the trials and the bound.
+5. **Sides found, not enumerated**, if Tess takes it (Questions, 2).
+
+## Questions for Tess
+1. **A box in a commit not valid at the node.** The rule above lets an honest node that lost a role hold a secret for opening while it holds a commit, not valid there, that seals it one. The other choice gates opening by the node's roles: it needs a carve-out for a node that never held a grant, a role check on every side at stores, and closes nothing a holder of the secret cannot open another way. This note takes the rule above.
+2. **Sides a store serves.** Today: every assignment of trust, up to a bound. The alternative: a rotation states the trust set its rotator reads the thing by, and a store tries the sides its held epochs state. Cost then grows with the sides in use, not with two to the power of the fights. It puts a node's side on the wire for the thing's sync holders, needs a duty (a node whose epoch another side's rotation supersedes rotates once to state its own), leaves a side with no rotator unserved at stores, and still needs a bound against a party stating many sides. Not modelled. This note leans to it, after a two-fight `ForkStore`.
