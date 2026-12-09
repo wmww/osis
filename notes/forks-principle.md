@@ -98,7 +98,12 @@ Not modelled: the walk and its sides, switching, several nodes per side, depth p
 ## Build plan
 The store after piece 5 (one view, holding blind to sides, entries of their epoch, the bound): notes/store-sides-design.md.
 
-What is left; each piece lands alone and names the tests it deletes.
-- **Exclusion, remainder**:
-  - the path clause: a rotation, box or re-seal stating a path through a grant none of whose grant writes is taken in for keys waits (not in the spec; only exclusion, where the role stands without its keys, needs it);
-  - tip adds put boxes later at old epochs and are not judged by the rule (not modelled either).
+What is left: the path clause, a design question (below). Not modelled: tip adds and reader boxes as boxes put later.
+
+**Tip adds** need no rule of their own (checked against the code): Stale reads every box put by a commit other than the epoch's rotation commit, and every reader box counting there (`members::late_keysets`), so a tip add's box is judged wherever its epoch is current. A tip add boxes a dropped epoch, current at the adder only where its superseding rotation is excluded there; on the other side, where it may be current, a box naming the adder's side's keyset is stale, so that side rotates once and writes no more under it. What the box hands is the epoch's history, a shared epoch's being the leak already stated (What leaks, Shared epochs). Cost: one rotation on the other side per such tip add.
+
+**The path clause** (open, a design question). Checked against the code: on the other side a grant made on one side gives its holder X the role and seals X nothing (`members::seal_role`, `write_taken`). X's members there hold no keys of the thing by it, but the role lets them act:
+- a rotation through X's grant: valid there and boxes nobody new (X is still sealed nothing), so it only forces a rotation;
+- a grant through X's grant to a third party Z: its role part stands, it carries no boxes (X holds no keys), so Z's write is taken in for keys vacuously and that side's honest re-sealers seal Z, history included.
+
+The clause as first written (a rotation, box or re-seal stating a path through a grant none of whose grant writes is taken in for keys waits) covers the first and not the second: a grant is a role part and is never excluded. A rule covering both: a grant write is taken in for keys only where the grant writes along the path it states are, and a rotation, box or re-seal stating a path through a grant with none taken in waits. That is a keys rule with no fork words, but new: it needs a ForkGrant run before it is built (a grant through the forked holder's grant on the other side), and a judgement on whether the second case is a leak at all, since there the side reading X as holding the role grants by that role like any admin.

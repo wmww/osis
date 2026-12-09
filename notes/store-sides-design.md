@@ -30,7 +30,7 @@ No call gives a single reading of a listed thing: `Engine::unit_head`, `view_rol
 
 Through layer 1 the engine's judgements of a thing kept unread read the view in a transaction: `rotation::role_here` is the node's own role, raised to sync where its own reading gives less and some side gives sync (never more than sync: a node reads by its own reading). The closure's class (keeping the unit), lost access (the sync secrets that stay), `may_take_role` (taking a box's sync secret) and claims all read `role_here`.
 
-Not read through the view: a claim's own clause (spec/keys.md §15 From a claim: no grant on the thing held, or the epoch covering every departure known here) reads the own reading. With no side giving the node sync it is the store that lost access, which the view reads by its own reading anyway.
+A claim's own clause (spec/keys.md §15 From a claim) needs no view. Where some side gives the node sync, `role_here` is sync, so No secret taken back gives a claimed sync secret without the clause; where none does, the view is the own reading. Its covering clause reads keysets taken in (layer 2), which a transaction could not read anyway.
 
 ## 2. Holding and opening are blind to sides
 **What a box gives.** One rule, for readers and stores:
