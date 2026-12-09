@@ -100,9 +100,9 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
 // reader not served), with a Delete taken under any head write key (b deletes a's side's writes),
 // with an open of the head by one head sync key alone (a side's members served outdated), with a
 // reader behind its side's head left behind: its outdated open served only the store's own
-// superseding entries (seed 12), served out by the store's own roles, or the peer's proofs judged
-// without their copies (seeds 24, 27); or with the store dropping its sync secrets once its own
-// side removes its holder though the other keeps it (seeds 2, 3).
+// superseding entries, served out by the store's own roles, or the peer's proofs judged without
+// their copies; or with the store dropping its sync secrets once its own side removes its holder
+// though the other keeps it. Every history starts from one fight (`fight`), built once per process.
 // Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default 0..4; 0..40 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
@@ -114,7 +114,30 @@ fn a_store_serves_every_side_of_a_fight_plain() {
 /// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and removes it.
 fn rotate_once(w: &mut World, i: usize) {
     let k = w.history.things.len();
-    let _ = crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Run, Remove(i, 0, Holder::Thing(k)), Run], String::new());
+    let _ = crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Remove(i, 0, Holder::Thing(k)), Run], String::new());
+}
+
+/// The fight every history of `a_store_serves_every_side_of_a_fight_plain` starts from, built once
+/// per process: admins a (node 0) and b (node 1) of T (thing 0), store node 2 holding T to sync,
+/// nodes 3 and 4 a second node of a's account and of b's; every pair apart, a and b remove each
+/// other. T, a and b.
+fn fight() -> (World, (Tid, Tid, Tid)) {
+    let mut w = world_of(0, 3, 5);
+    w.cap = crate::harness::WIDE_CAP;
+    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
+    let t = w.history.things[0].0;
+    let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
+    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
+    w.run();
+    // each side apart, the store with neither
+    for (x, y) in [(0, 1), (0, 4), (1, 3), (3, 4), (0, 2), (1, 2), (2, 3), (2, 4)] {
+        w.partition(x, y);
+    }
+    w.run();
+    w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
+    w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
+    w.run();
+    (w, (t, a, b))
 }
 
 /// One history of `a_store_serves_every_side_of_a_fight_plain`, drawn by `seed`.
@@ -126,23 +149,8 @@ fn fork_store(seed: u64) {
         rng ^= rng << 17;
         rng % n
     };
-    // nodes 3 and 4: a second node of a's account and of b's
-    let mut w = world_of(0, 3, 5);
-    w.cap = crate::harness::WIDE_CAP;
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
-    let t = w.history.things[0].0;
+    let (mut w, (t, _, _)) = crate::harness::fixture_with("disputes::fight", fight);
     let s = osis_blob::Unit::kept(t);
-    let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
-    w.write(0, |e| e.grant(&t, &b, &grant(Role::Admin))).unwrap();
-    w.run();
-    // the fight: each side apart, the store with neither
-    for (x, y) in [(0, 1), (0, 4), (1, 3), (3, 4), (0, 2), (1, 2), (2, 3), (2, 4)] {
-        w.partition(x, y);
-    }
-    w.run();
-    w.write(1, |e| e.lower(&t, &Lowering { holder: a, new: None, retain: None })).unwrap();
-    w.write(0, |e| e.lower(&t, &Lowering { holder: b, new: None, retain: None })).unwrap();
-    w.run();
     let first = draw(3);
     // the store's own side: the removal it holds first (both at once: the walk's, taken as a's)
     let own = if first == 2 { 0 } else { first as usize };
