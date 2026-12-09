@@ -183,7 +183,7 @@ pub enum Dating {
     Live,
     /// Replaced at the first `ts`, its oldest dead write at the second.
     Replaced(osis_base::Ts, osis_base::Ts),
-    /// Dropped at stamp `.0` where no setting kept history for its aspect, so no date was judged:
+    /// Dropped at the clock `.0` where no setting kept history for its aspect, so no date was judged:
     /// replaced no later than that, if at all (`retention::bounds::cover_bounds`).
     Undated(osis_base::Ts),
 }
