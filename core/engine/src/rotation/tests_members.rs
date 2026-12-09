@@ -1440,7 +1440,7 @@ fn holder_rotation_rotates_above_at_once() {
     assert_eq!((cur.len(), cur[0].n()), (1, k.n() + 1), "one rotation of T");
 }
 
-// spec/keys.md §13 (Before encrypting, left unboxed; rotation due), §5 (stale): A (0), G's
+// spec/keys.md §13 (Before encrypting; Upward), §5 (stale): A (0), G's
 // admin, is left unboxed by B's rotation of G boxing B alone. A's next write on G rotates G, then
 // T, which holds G, in the same step (`rotate_above`): T's other admins and A, judging after, find
 // nothing due, and T moves one epoch past what B's rotation left due.
