@@ -71,7 +71,7 @@ A bound is needed in any design that serves more than one reading: each reading 
 
 Built with the pieces below: sides are counted per group of fights that reach a common thing kept unread, so unrelated fights add. The bound then stays as a resource bound whose cliff is six fights on one thing.
 
-Removing the cliff needs sides that are found, not enumerated: see Questions.
+Removing the cliff needs sides that are found, not enumerated: see Questions for Tess.
 
 ## What it deletes
 - The per-path pattern "own reading, then every side" in sync's opens and the engine's sync calls; the list of paths in spec/sync-store.md §3 By every side, and the "judged by every side" clauses in §5 and §6 and in spec/sync-opens.md §4 and §6, become one sentence.
@@ -85,12 +85,11 @@ The same five as notes/forks-principle.md lists. "A unit kept unread judged by e
 
 ## Build pieces
 Each lands alone. Model first only for piece 5.
-1. **What a box gives**: the spec rule (keys §9, §15); holding class by secrets held for a role; the rotation property reads leaks as values read or epochs encrypted under. Waits on Tess (Questions, 1).
+1. **What a box gives**: the spec rule (keys §9, §15); holding class by secrets held for a role; the rotation property reads leaks as values read or epochs encrypted under.
 2. **Entries of their epoch**: keep a deposit's verdict; Delete by the side taking the entry, role entries included. Closes the deposit issue.
 3. **The view**: one engine type for a unit's readings; sync's store, opens and streams read only it; the engine's judgements of a thing kept unread read it (gives, staying sync secrets, keeping the unit, claims); the debug refusal of the own reading. The store test gains: a side's reader three rotations behind catches up; a store whose holder one side removed serves the other.
 4. **Sides per group of fights**: the trials and the bound.
 5. **Sides found, not enumerated**, if Tess takes it (Questions, 2).
 
 ## Questions for Tess
-1. **A box in a commit not valid at the node.** The rule above lets an honest node that lost a role hold a secret for opening while it holds a commit, not valid there, that seals it one. The other choice gates opening by the node's roles: it needs a carve-out for a node that never held a grant, a role check on every side at stores, and closes nothing a holder of the secret cannot open another way. This note takes the rule above.
-2. **Sides a store serves.** Today: every assignment of trust, up to a bound. The alternative: a rotation states the trust set its rotator reads the thing by, and a store tries the sides its held epochs state. Cost then grows with the sides in use, not with two to the power of the fights. It puts a node's side on the wire for the thing's sync holders, needs a duty (a node whose epoch another side's rotation supersedes rotates once to state its own), leaves a side with no rotator unserved at stores, and still needs a bound against a party stating many sides. Not modelled. This note leans to it, after a two-fight `ForkStore`.
+1. **Sides a store serves.** Today: every assignment of trust, up to a bound. The alternative: a rotation states the trust set its rotator reads the thing by, and a store tries the sides its held epochs state. Cost then grows with the sides in use, not with two to the power of the fights. It puts a node's side on the wire for the thing's sync holders, needs a duty (a node whose epoch another side's rotation supersedes rotates once to state its own), leaves a side with no rotator unserved at stores, and still needs a bound against a party stating many sides. Not modelled. This note leans to it, after a two-fight `ForkStore`.

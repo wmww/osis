@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-budget-removal`: delete the whole peer budget (charges, hand-off, mark; every role commit brought is held), plain rules where a case needs one, the rest into issues/resource-limits.md; judge the rows bound alike (cleanup). Gate5 review landed (dae948443a); its open lead: a part dropped with its destroyed thing and later re-marked invalid gets no late-copy wake.
-- `davit-history-redesign`: history kept while every setting since replacement kept it (forward). Store sides design written (notes/store-sides-design.md): one view of a unit's readings, holding and opening blind to sides, every entry of what admitted it; build after the budget removal lands. Waiting on Tess: opening without the role (its Q1). Its Q2 (issues/store-sides-found.md) waits on a two-fight ForkStore model first.
+- `davit-history-redesign`: history kept while every setting since replacement kept it (forward). Store sides design written (notes/store-sides-design.md): one view of a unit's readings, holding and opening blind to sides, every entry of what admitted it; build after the budget removal lands. Opening without the role: Tess agreed to the note's rule (spec/keys.md §9, §15 to follow it; the rotation_holds property to drop epochs the settled side excludes). Its Q2 (issues/store-sides-found.md) waits on a two-fight ForkStore model first.
 - `davit-terms-finish`: the `sync.0`/delete-keys sweep (cleanup).
 - `davit-verdicts-1`: notes/verdicts-design.md pieces 1-2 (memo pieces, the pend table; deletes the pending wake index) (forward).
 
