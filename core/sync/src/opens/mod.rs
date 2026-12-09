@@ -1034,8 +1034,8 @@ fn open_of_head(adm: &Adm, o: &Open) -> bool {
 impl Opens {
     // ---- the product's entry points ----
 
-    /// `Proved` (Resume or NoRecord, then Digest); Resume, Resumed, Digest, Members, Beacons,
-    /// Offer, Shared, Lost.
+    /// `Proved` (Resume or NoRecord); Resume, Resumed, NoRecord, Beacons, Offer, Shared, Head,
+    /// HeadReply, HeadMoved, Units, Wants, Found.
     pub fn on_message(&mut self, cx: &mut Cx, sessions: &mut Sessions, unread: &Unread, conn: ConnId, m: Incoming, moved: &mut Vec<Moved>) {
         self.live(cx, sessions, unread, |o, ctx| o.message(ctx, conn, m, moved));
     }

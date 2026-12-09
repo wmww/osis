@@ -768,7 +768,7 @@ fn absence_is_no_deletion_but_from_the_start() {
 // past S's entry (taken on another connection while S was not shared); on a new connection a opens
 // S before b's first Pull, which crosses the open and does not name S. Its cursor names no position
 // for S (failed: the first Pull's cursor stood for every member it did not join, past an entry b
-// never received, so an outdated member there closed at once with a Lost and b never got it). Once b
+// never received, so b never got that entry). Once b
 // opens S too it joins, and S stands where that join is read to.
 #[test]
 fn a_first_pull_crossing_an_open_names_no_position_for_it() {
@@ -847,9 +847,8 @@ fn a_join_in_pages_keeps_its_position() {
 // covered), spec/sync-streams.md §4 (Reports: an Applied covers its message and every earlier one):
 // coverage is by message order, never by position. An Applied of a reply sent before the merging
 // one, naming the very position the merge stood at, covers no merge (failed: a server took any
-// Applied at or past the merge's position, so a member outdated there closed with a Lost on entries
-// the peer had not stored). A merging reply asking no report is covered by the next message that
-// asks one.
+// Applied at or past the merge's position as covering it). A merging reply asking no report is
+// covered by the next message that asks one.
 #[test]
 fn a_merge_is_covered_by_its_own_message_not_an_earlier_one() {
     let applied = |a: &mut Side, c: &[u8]| a.with(1, |st, cx| st.message(cx, C, Incoming::Push(Msg::Applied { cursor: osis_proto::Cursor::new(c.to_vec()).unwrap(), stored: true, anchor: None })));

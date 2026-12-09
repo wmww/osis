@@ -1200,7 +1200,7 @@ fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &P
     let fresh_all = fresh_all(&*g, work, s, p.pulled, sources);
     let deadline = p.deadline.0;
     let timed_out = clock.reached(deadline);
-    // a record that no longer holds S has nothing of S left to read (closed: a Lost)
+    // a record that no longer holds S has nothing of S left to read
     let holding = g.records_holding(s).unwrap_or_default();
     let records = p.waits.iter().all(|r| read.contains(r) || !holding.contains(r));
     let done = timed_out || (fresh_all && records && !(sources.is_empty() && g.waited(s, true).unwrap_or(true)));

@@ -90,7 +90,7 @@ enum Due {
 /// The module a received message goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum To {
-    /// Proved; Resume, Beacons, Offer, Lost, NoRecord; Digest, Members.
+    /// Proved; Resume, Beacons, Offer, NoRecord, Head; HeadMoved, Units, Wants, Found.
     Opens,
     /// Pull, Fetch; Stream, Applied.
     Streams,
@@ -113,7 +113,7 @@ impl Incoming {
             Incoming::Proved => Some(To::Opens),
             Incoming::Reply(to, ..) => Some(*to),
             Incoming::Request(_, m) | Incoming::Push(m) => match m.kind() {
-                34 | 36 | 37 | 38 | 40 | 45 | 46 | 49 | 51..=54 => Some(To::Opens),
+                34 | 36 | 37 | 40 | 49 | 51..=54 => Some(To::Opens),
                 19 | 41 | 43 | 44 | 47 => Some(To::Streams),
                 14 => Some(To::Deposits),
                 30 => Some(To::Stranded),
@@ -380,8 +380,8 @@ impl Session {
         true
     }
 
-    /// Pushes a message that never waits for room: opens' Digest and Members, once a connection
-    /// and bounded by a record's shared set.
+    /// Pushes a message that never waits for room: opens' HeadMoved and Units, and a port's
+    /// Notify that must go.
     pub fn push_now(&mut self, m: Msg) {
         self.write(m.encode());
     }
@@ -781,7 +781,7 @@ impl Session {
     /// Keep or close (spec/sync-opens.md §1): this side has nothing under way on the connection.
     /// Whether the peer is quiet too: a Ping sent while this side had nothing under way came back
     /// with no other frame before it, so whatever the peer sent in answer to what this side sent
-    /// (a test's Offer after a filter, a Lost) has arrived and nothing came since. Else a probe
+    /// (a test's Offer after a filter, a statement) has arrived and nothing came since. Else a probe
     /// goes (one at a time) and this is asked again when its Pong comes.
     pub fn quiet(&mut self) -> bool {
         let pings = [self.probe.map(|(p, _)| p), self.ping.map(|(p, _)| p)];

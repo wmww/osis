@@ -214,7 +214,7 @@ fn a_class_moving_and_back_settles_on_one_member() {
         let mut p = Pair::new(a, b, account(1), account(2));
         p.run();
         assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S));
-        // a's Lost and its Offer declaring keys go out; a reads again before b takes them
+        // a's statements and its Offer declaring keys go out; a reads again before b takes them
         p.a.table.set(S, Some(creds(Holding::Stub)));
         p.a.settle();
         if back {
@@ -1012,11 +1012,10 @@ fn a_credential_change_costs_per_connection_not_per_unit() {
     assert_eq!(change_with_conns(10, 20), 10 * change_with_conns(10, 2));
 }
 
-// spec/sync-opens.md §5 (opening): a Lost after an Offer names only a unit whose Hit the peer
-// answered with a valid tag: an OK with no valid tag (a hostile answer to a filter's false
-// positive) learns no unit.
+// spec/sync-opens.md §5 (opening): an Offer opens only a unit whose Hit the peer answered with a
+// valid tag: an OK with no valid tag (a hostile answer to a filter's false positive) opens nothing.
 #[test]
-fn no_lost_names_s_without_a_valid_tag() {
+fn no_open_of_s_without_a_valid_tag() {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
     r.table.set(S, Some(reader(&st, &[])));
@@ -1027,7 +1026,6 @@ fn no_lost_names_s_without_a_valid_tag() {
     let Some(Msg::Offer { id, .. }) = of_kind(&sent, 37).pop() else { panic!("an Offer") };
     adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some([0; 32]), sig: None, level: osis_proto::Level::Sync }] });
     assert!(!r.open(adv.peer, &S));
-    assert!(of_kind(&r.sent(), 38).is_empty(), "no Lost");
 }
 
 // spec/wire.md §11.2 (Beacons): a whole filter narrower than its entry count needs (one that
@@ -1305,7 +1303,7 @@ enum PairCrash {
 // record at both ends; connection 1 then settles the pair and connection 2 closes. A side losing
 // power before or inside the step that settles it at its end keeps connection 2's record, and
 // one end may hold a record the other dropped; the pair's next connection leaves one record at
-// each end. Then b stops reading S: once its Lost closes S, a waits on b for S no more, as with
+// each end. Then b stops reading S: once its statement ends S, a waits on b for S no more, as with
 // one connection all along (a record left holding S would hold that wait until evicted).
 #[test]
 fn a_crash_settling_crossed_dials_leaves_one_record() {
@@ -1361,7 +1359,7 @@ fn a_crash_settling_crossed_dials_leaves_one_record() {
         p.b.table.set(S, None);
         p.b.settle();
         p.run();
-        assert!(!p.a.open(p.ca, &S), "{crash:?}: b's Lost closed S");
+        assert!(!p.a.open(p.ca, &S), "{crash:?}: b's statement ended S");
         assert!(!wait_s(&p), "{crash:?}: a waits on b for S no more");
     }
 }
@@ -1679,8 +1677,7 @@ fn eviction_spares_a_record_a_resume_lists() {
 
 /// `a` and `b` read S and meet; `a` loses power at the end of the `k`-th step in which it takes a
 /// message, before that step's records are written (`crash_taking`); then, with `leave`, `b`
-/// stops reading S once the two share it (a Lost naming where S stopped), `a` crashing at that
-/// Lost instead. Both connect again twice, `b` reading S again. Whether `a` crashed.
+/// stops reading S once the two share it, `a` crashing at that statement instead. Both connect again twice, `b` reading S again. Whether `a` crashed.
 fn crash_before_flush(k: usize, leave: bool) -> bool {
     let st = StepKeys::new(1, 0);
     let mut p = reader_pair(account(1), account(2));
@@ -1745,8 +1742,8 @@ fn crash_before_flush(k: usize, leave: bool) -> bool {
 // spec/sync-opens.md §3 (records; statements) and spec/sync-streams.md §3 (Durability: partial
 // loss is atomic per record): opens writes a record at its step's end, after what streams wrote
 // in the step; a power loss at the end of any step, before that write, leaves an older record
-// that the next connection's digest brings back to agreement, and a member the peer closed with
-// a Lost rejoins from where that Lost (or the digest) says, never from where the stream held it.
+// (spec/sync-opens.md §6 Of the record), and the next connections open S both ways with nothing
+// left to state or test.
 #[test]
 fn a_crash_before_a_step_writes_its_records() {
     for leave in [false, true] {
