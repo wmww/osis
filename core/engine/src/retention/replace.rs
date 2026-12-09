@@ -261,8 +261,8 @@ fn mark_strips(tx: &mut Tx<'_>, bodies: &[CommitId]) -> Result<()> {
 }
 
 /// Whether held body `c` (part `ai`) of `(tid, ak)` is under purge on replace (spec/history.md
-/// §3): replaced, and the current setting's entry purges on replace or its floor is past the
-/// body's oldest dead write (`bounds::written_of`).
+/// §3): replaced, and a setting purging on replace was in force at or after its oldest dead
+/// write (`bounds::written_of`).
 fn under_purge(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, kept: &super::history::Kept) -> Result<bool> {
     if !replaced(tx, c, ai, tid, ak)? {
         return Ok(false);

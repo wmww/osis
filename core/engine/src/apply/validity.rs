@@ -911,7 +911,7 @@ pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &
 }
 
 /// A `retention^.0` part of commit `id` on `t` no longer held (dropped, forgotten, unindexed):
-/// a setting not held is in force nowhere (spec/history.md §3 Current setting).
+/// a setting not held is in force nowhere (spec/history.md §3 Timeline).
 pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
     let Some(gone) = core.ix.retention.get(t).map(|l| l.keys().filter(|p| p.commit == *id).copied().collect::<Vec<_>>()) else { return };
     for p in &gone {
@@ -921,7 +921,7 @@ pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
 }
 
 /// `t`'s held valid settings moved (one held, dropped, purged or turning valid or invalid), so
-/// its current setting may have (spec/history.md §3 Current setting): what its history judges is judged
+/// its current setting may have (spec/history.md §3 Timeline): what its history judges is judged
 /// again (`retention::settings_changed`).
 pub(crate) fn setting_moved(core: &mut Core, t: &Tid) {
     core.settings_due.insert(*t);
@@ -965,8 +965,8 @@ pub(crate) fn retain_default(core: &Core, tid: &Tid) -> bool {
 }
 
 /// The valid `retention^.0` bodies held on `tid`, ordered by the setting write each carries (a
-/// snapshot's by its own: `note_settings`); the last is the current setting (spec/history.md §3
-/// Current setting; `retention::history`).
+/// snapshot's by its own: `note_settings`): the timeline, the last the current setting
+/// (spec/history.md §3 Timeline; `retention::history`).
 /// Judged by the parts' validity flags (`Meta::valid`, set by every re-judge), from the views
 /// alone: no header is decoded.
 pub(crate) fn settings(core: &Core, tid: &Tid) -> Arc<Settings> {
@@ -975,7 +975,7 @@ pub(crate) fn settings(core: &Core, tid: &Tid) -> Arc<Settings> {
     Arc::new(all.iter().filter(|x| valid(x.0)).map(|(p, s)| (*p, s.clone())).collect())
 }
 
-/// The current setting of `tid`: the newest held valid one (spec/history.md §3 Current setting), what
+/// The current setting of `tid`: the newest held valid one (spec/history.md §3 Timeline), what
 /// history keeps and what this node writes under (the writer fills expiry and refuses a replace
 /// by it).
 pub(crate) fn setting_now(core: &Core, tid: &Tid) -> Option<Arc<ct::RetentionSetting>> {

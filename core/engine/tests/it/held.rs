@@ -362,7 +362,7 @@ fn setting(cv: &mut Conv, f: Option<&Fragment>, snapshot: bool) -> Option<hm::Se
         Some(osis_schema::History::PurgeOnReplace) => hm::Opt::Purge,
         Some(osis_schema::History::Keep { until, after }) => hm::Opt::Keep { after: after.unwrap_or(0), until: until.map_or(0, |u| if u >= osis_commit::FOREVER { u64::MAX } else { u }) },
     };
-    let entry = |e: &ct::RetentionEntry| hm::SettingEntry { history: opt(e), expires: None, purge_before: e.purge_before.map_or(0, osis_base::Ts::to_u64) };
+    let entry = |e: &ct::RetentionEntry| hm::SettingEntry { history: opt(e), expires: None };
     Some(hm::Setting { rules: x.rules.iter().map(|(k, e)| (cv.aspect(k.as_str()).name, entry(e))).collect(), default: x.default.as_ref().map(entry), written })
 }
 
@@ -750,7 +750,8 @@ enum Seen {
 /// drops a body the settings it holds keep in history, or a live one before its live bound, on
 /// its clock), dated as
 /// held-model dates it with the body as last seen held. A drop is judged once: a setting arriving
-/// later that puts the body back in history does not make it wrong (Dropped stays dropped).
+/// later that puts the body back in history makes it missing at the engine, which held-model does
+/// not model (spec/history.md §4 Fetched back).
 /// `quiet`, the caller's word that a pass ended with nothing arriving, leaving the node closure
 /// or ticking since, with what the history says enters the node closure (`Walk`): a thing
 /// outside it then holds its certificates alone (`hm::at_quiet`).

@@ -1404,8 +1404,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             }
             // a fire is history from its own `ts`: one the settings held would not keep would be
             // in no history at all
-            let wall = ts.wall_ms().0;
-            if !memory && crate::retention::history::of(tx.core, &tid, &ak).leaves_at(Some(wall), ts) <= wall {
+            if !memory && crate::retention::history::of(tx.core, &tid, &ak).leaves_at(Some(ts), ts) <= ts.wall_ms().0 {
                 return Err(Error::Misuse(FIRE_IN_NO_HISTORY));
             }
         }
@@ -1457,19 +1456,6 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
             let bad = |q: &osis_schema::core_types::RetentionEntry| !osis_commit::retention::entry_fits(q);
             if am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Replace(v) if osis_schema::core_types::retention_setting(v).is_some_and(|r| r.rules.values().chain(&r.default).any(bad)))) {
                 return Err(Error::Misuse("retention^.0 with an entry out of range"));
-            }
-            // purge on replace is one way: the floors joined over every held valid setting
-            // carried, this write's stamp where the current one purged on replace
-            // (spec/history.md §3 Floor)
-            let all = crate::apply::validity::settings(tx.core, &tid);
-            let held: Vec<(osis_base::Ts, &osis_schema::core_types::RetentionSetting)> = all.iter().map(|(p, x)| (p.ts, &**x)).collect();
-            for o in &mut am.ops {
-                if let osis_crdt::Op::Replace(v) = &mut o.op
-                    && let Some(mut s) = osis_schema::core_types::retention_setting(v)
-                {
-                    osis_commit::retention::carry_floors(&mut s, &held, plan.ts);
-                    *v = osis_schema::Codec::to_value(&s);
-                }
             }
         }
         let framing = match kind {

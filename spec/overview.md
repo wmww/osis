@@ -109,7 +109,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Expiry**: the time after which a commit's content is gone everywhere (spec/history.md §9).
 - **Fight**, **seed**: a held lowering carrying a frontier and a seed of it; a grant-class part a trusted lowering's list leaves out that it takes off its hop (spec/validity.md §5.2, §5.1 Seeds).
 - **Fire**: a write of a signal (spec/data-model.md §2).
-- **Floor** of an AK: the `ts` below which replaced bodies are under purge on replace, whatever the current setting says (spec/history.md §3 Floor). Of a read epoch, a party's floor and a **seal floor**: how far back a holder granted without history reads (spec/keys.md §8, §17 Granted without history). A unit's relay-only floor: spec/sync-store.md §6 Relay-only; an author's relay-only floor: spec/sync-compaction.md §2 Delivered once.
+- **Floor** of a read epoch, a party's floor and a **seal floor**: how far back a holder granted without history reads (spec/keys.md §8, §17 Granted without history). A unit's relay-only floor: spec/sync-store.md §6 Relay-only; an author's relay-only floor: spec/sync-compaction.md §2 Delivered once.
 - **Follow** a unit: sync it without holding its thing in the node closure (spec/sync-set.md §2 Sync set).
 - **Forget** a commit: drop it, header and ID included, where that changes no read (spec/history.md §12).
 - **Fork lowering**, **defeated**, **excluded**: a lowering of a node's fights or one that cannot stand beside them; one its reading does not apply; a key or content part naming a defeated one, which waits (spec/validity.md §5.4).
@@ -129,7 +129,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Holder**: a thing, key or the public holding a role on a thing (spec/permissions.md §1.1).
 - **Holder for keys**, **key access**, **tenure**: a holder as keys count it, whether a grant carries keys, and the grant that orders holders for it (spec/keys.md §2).
 - **Holder keys**: a holder's current key commits with their evidence, sent in a Stranded message (spec/wire.md §9).
-- **In history**, **out of history**: a replaced body the current setting keeps, or not (spec/history.md §3).
+- **In history**, **out of history**: a replaced body every setting in force since its replacement kept, or not, for good (spec/history.md §3 In history).
 - **Incarnation**: a node log's run since a store start, and a record position's alike (spec/sync-streams.md §3 Cursor, spec/sync-opens.md §3 Record position).
 - **Judged again**: every judgement letting a part in is judged again whenever an input it reads moves (spec/commits.md §4 Judged again).
 - **Keep at least**: how long history keeps a body (spec/history.md §4).
@@ -212,7 +212,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Seal**, **stale**: which keyset of a holder a box goes to, and a box naming a superseded one (spec/keys.md §12 Seal, §5 Stale).
 - **Section**: a commit blob's parts on one thing, under that thing's section key (spec/crypto.md §4 Section).
 - **Set aside**: a commit a node's own failure kept from applying, tried again at the next open (spec/commits.md §4 Apply).
-- **Setting**: a thing's retention rules (spec/history.md §3 The setting).
+- **Setting**: a thing's retention rules (spec/history.md §3 The setting); its AK's **timeline**: each held setting in force from its `ts` (spec/history.md §3 Timeline).
 - **Sharing point**: a thing whose holders open it on connections (spec/sync.md §1).
 - **Signed as**: the thing a commit's key signs as (spec/permissions.md §1.2).
 - **Signed with authority**: a seed or lowering whose path gave what it needs just before its key, in the node's reading (spec/validity.md §5.4).

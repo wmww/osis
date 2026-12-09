@@ -5,9 +5,9 @@
 //! (`Indexes::leave_from`, `leave_due`). The places: a signal's fires by `ts` (`by_aspect`: a fire
 //! is replaced when written); a value aspect's rows (`Indexes::leaving`), one per held valid
 //! part replaced on a dated aspect (`history::Kept::dated`), at its replaced-at (a purged part
-//! at its own `ts`), kept for parts out of history too (a late setting may bring them
-//! back). A window passing walks the places that leave; a setting change those that leave or come
-//! back; each once, reading no body and walking none that stays.
+//! at its own `ts`), kept for parts out of history too (a setting heard late, stamped before they
+//! left, may bring them back). A window passing walks the places that leave; a setting change
+//! those that leave or come back; each once, reading no body and walking none that stays.
 //!
 //! A row is its part's replaced-at, exact (`bounds::held_date`): every reader of a dated part's
 //! date reads its row (`bounds::dated_replaced_at`), and `date_due` dates again, at a
@@ -42,14 +42,14 @@ fn row_key(tid: &Tid, ak: &Ak, p: &Place) -> Vec<u8> {
 }
 
 /// When a body of `k` replaced at `ts` leaves history (wall ms): the first time at or after its
-/// replacement at which the current setting does not keep it (spec/history.md §3 The setting), so
-/// places leave in replaced order whatever the clock. `leaves_at` reads one replaced under no
-/// history as out at once (0), also when replaced ahead of the clock; here it leaves at its
-/// replacement, which only tells it late, never early. A body under the setting's floor (out when
-/// replaced) is scheduled as one above it, so told late, never early: the order stays one cursor.
+/// replacement at which the setting in force does not keep it (spec/history.md §3 In history), so
+/// places leave in replaced order whatever the clock (`leaves_at` is monotone in replaced-at).
+/// `leaves_at` reads one replaced under no history as out at once (0), also when replaced ahead of
+/// the clock; here it leaves at its replacement, which only tells it late, never early. A body
+/// under purge on replace (out when replaced) is scheduled as one that is not, so told late,
+/// never early: the order stays one cursor.
 fn leaves(k: &history::Kept, ts: Ts) -> u64 {
-    let r = ts.wall_ms().0;
-    k.leaves_at(Some(r), Ts::MAX).max(r)
+    k.leaves_at(Some(ts), Ts::MAX).max(ts.wall_ms().0)
 }
 
 /// Writes local row `key` (`val`; `None`: removed) in `ak`'s class.
@@ -123,6 +123,13 @@ fn places<'a>(core: &'a Core, tid: &Tid, ak: &Ak) -> Option<crate::engine::maps:
 pub(crate) fn out_of_history(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(ts) = core.ix.dated.get(&(*c, *tid, ak.clone())) else { return false };
     core.ix.leave_from.get(&(*tid, ak.clone())).and_then(|f| f.1).is_some_and(|last| (*ts, *c) <= last)
+}
+
+/// The replaced-at of the oldest body of `(tid, ak)` in history: its first place past the cursor
+/// (`None`: none, or the aspect leaves nothing in order).
+pub(crate) fn oldest_in_history(core: &Core, tid: &Tid, ak: &Ak) -> Option<Ts> {
+    let (_, out) = core.ix.leave_from.get(&(*tid, ak.clone())).copied()?;
+    first_after(core, tid, ak, out).map(|p| p.0)
 }
 
 /// The first place of `(tid, ak)` past `out`.

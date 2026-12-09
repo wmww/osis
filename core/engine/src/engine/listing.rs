@@ -225,7 +225,7 @@ fn opened_at(tx: &mut Tx<'_>, o: &CommitId, tid: &Tid, ak: &osis_base::Ak, floor
 pub(crate) fn purged_keep(core: &crate::engine::Core, c: &CommitId, ai: usize) -> u64 {
     let Some(m) = core.ix.commits.get(c) else { return 0 };
     let Some(a) = m.view.aspects.get(ai) else { return 0 };
-    let keep = crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(m.view.ts.wall_ms().0), m.view.ts);
+    let keep = crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(m.view.ts), m.view.ts);
     let h = &m.header;
     let due = h.expires.into_iter().chain(h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| crate::retention::signal_bound(core, h, a))).min();
     due.map_or(keep, |t| keep.min(t))

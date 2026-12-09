@@ -123,10 +123,6 @@ impl GrantWrite {
 pub struct SettingEntry {
     pub history: Opt,
     pub expires: Option<u64>,
-    /// `purge_before`: a body holding a dead write whose `ts` is before this one is under purge on
-    /// replace (0: none). Joined over the held settings (`Setting::joined_floor`); a writer writes
-    /// the join (`Setting::written_after`).
-    pub purge_before: u64,
 }
 
 /// A whole `retention^.0` setting: per aspect name its entry, and the default entry for every
@@ -148,41 +144,6 @@ impl Setting {
     /// The entry governing aspect `a` (spec/history.md §3 The setting).
     pub fn entry_of(&self, a: Aspect) -> Option<SettingEntry> {
         self.entry(a.name)
-    }
-
-    /// The entry governing aspect `name` (`None`: an aspect no setting names, so the default).
-    fn governing(&self, name: Option<u32>) -> Option<SettingEntry> {
-        name.map_or(self.default, |n| self.entry(n))
-    }
-
-    /// The `purge_before` of aspect `name` (`None`: one no setting names) joined over `held`,
-    /// each setting with the `ts` of the write it carries, ordered by key (spec/history.md §3
-    /// One way): the greatest of every held setting's floor there and, for each one but the
-    /// newest whose entry there purges on replace, the stamp of the next held one, unless a held
-    /// floor there is already past its own stamp (`thing_history::joined_floor`).
-    pub fn joined_floor(held: &[(u64, &Setting)], name: Option<u32>) -> u64 {
-        let base = held.iter().filter_map(|(_, s)| s.governing(name)).map(|e| e.purge_before).max().unwrap_or(0);
-        let purges = |s: &Setting| s.governing(name).is_some_and(|e| e.history == Opt::Purge);
-        held.windows(2).filter(|w| purges(w[0].1) && base <= w[0].0).map(|w| w[1].0).fold(base, u64::max)
-    }
-
-    /// `self` as a writer holding `held` (ordered by key) writes it at `ts`, after each
-    /// (spec/history.md §3 Floor): each entry's `purge_before` is at least the floor of its AK
-    /// joined over `held` and `self`; the default's at least that of every AK `self` names not
-    /// and of those no setting names (a default with no history if there is none).
-    pub fn written_after(mut self, held: &[(u64, &Setting)], ts: u64) -> Setting {
-        let all: Vec<(u64, &Setting)> = held.iter().copied().chain([(ts, &self)]).collect();
-        let own: Vec<u64> = self.rules.iter().map(|(n, _)| Setting::joined_floor(&all, Some(*n))).collect();
-        let lost = held.iter().flat_map(|(_, s)| s.rules.iter().map(|r| r.0)).filter(|n| !self.rules.iter().any(|x| x.0 == *n));
-        let floor = lost.map(|n| Setting::joined_floor(&all, Some(n))).fold(Setting::joined_floor(&all, None), u64::max);
-        for ((_, e), f) in self.rules.iter_mut().zip(own) {
-            e.purge_before = e.purge_before.max(f);
-        }
-        if floor > 0 {
-            let d = self.default.get_or_insert(SettingEntry { history: Opt::None, expires: None, purge_before: 0 });
-            d.purge_before = d.purge_before.max(floor);
-        }
-        self
     }
 }
 

@@ -119,7 +119,7 @@ pub fn addendum(removal: CommitId, listed: Vec<CommitId>) -> Body {
 
 /// A setting keeping `SIG`'s fires or not.
 pub fn setting(keeps: bool) -> Body {
-    let keep = SettingEntry { history: Opt::Keep { after: 0, until: NEVER }, expires: None, purge_before: 0 };
+    let keep = SettingEntry { history: Opt::Keep { after: 0, until: NEVER }, expires: None };
     Body::Held(Delta::Retention(Setting { rules: if keeps { vec![(SIG.name, keep)] } else { vec![] }, default: None, written: None }))
 }
 

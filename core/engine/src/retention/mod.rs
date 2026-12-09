@@ -74,13 +74,14 @@ pub(crate) const T_KEPT: u8 = 3;
 /// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
 pub(crate) fn signal_bound(core: &Core, h: &Header, a: &osis_commit::AspectEntry) -> Option<u64> {
-    let t = bounds::kept_until(core, h, a, Some(h.ts.wall_ms().0), h.ts);
+    let t = history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts), h.ts).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0));
     (t < osis_commit::FOREVER).then_some(t)
 }
 
 /// Whether part `ai` of `h` is a signal's past its keep bound at wall ms `now` (spec/history.md §7
-/// Signals): past every bound, so no read shows it, no copy of it is taken and nothing makes it
-/// missing again (fetched).
+/// Signals): past every bound, so no read shows it and no copy of it is taken; only a setting
+/// heard later that puts it back in history (one stamped before it left) makes it missing again,
+/// fetched back (`settings_changed`).
 pub(crate) fn past_signal_bound(core: &Core, h: &Header, ai: usize, now: u64) -> bool {
     h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| signal_bound(core, h, a)).is_some_and(|t| t <= now)
 }
@@ -250,6 +251,8 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
     // its keep-at-least bound, judged while it is held: peers delete it `MAX_DRIFT` past
     let keep = if why == DropFor::Cover { bounds::part_keep(tx, c, &a.tid, &a.ak)? } else { 0 };
     let peer_delete_from = bounds::peer_delete_from(keep);
+    // what its drop as covered rests on: when it was replaced (spec/history.md §4 Fetched back)
+    let dated = if why == DropFor::Cover { bounds::drop_date(tx, c, ai)? } else { None };
     if a.ak.as_str() == osis_commit::retention::RETENTION {
         crate::apply::validity::forget_setting(tx.core, &a.tid, c);
     }
@@ -303,7 +306,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<O
         leftover::remove(tx, &a.tid, &a.ak, c, ai)?;
     }
     // a part missing (again, `uncover`) and dropped is dropped, as an open reads it: received
-    m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, role, overreach, keysets, superseded_by: BTreeSet::new(), strips: false }));
+    m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, role, overreach, keysets, superseded_by: BTreeSet::new(), strips: false }));
     if osis_schema::core_types::is_addenda(a.ak.as_str()) {
         crate::apply::validity::forget_addendum_body(tx.core, c, &a.tid);
     }
@@ -416,17 +419,19 @@ impl Carried {
 /// for and judged on arrival, as at a node that never received it.
 /// - As covered, while a held valid snapshot on its chain of covers carries it (`Carried`), or two
 ///   valid held own replaces later than it do (`snapshot::own_covers`; spec/validity.md §2.6,
-///   spec/history.md §6).
+///   spec/history.md §6), and while out of history by its thing's setting timeline now
+///   (`out_of_history`): a setting heard late that puts it back makes it missing, fetched back
+///   (spec/history.md §4 Fetched back).
 /// - As invalid, while it is invalid, or a signal past its keep bound (spec/history.md §10).
 /// - Either, never while its write epoch waits: a waiting part keeps its body and is judged once
 ///   its wait ends (spec/history.md §4, spec/commits.md §4 Apply).
 /// - Purged, expired or past its bounds (`DropFor::Other`), while a held request drops it (its
-///   own writes on the gone list, `is_gone`), and for good once expired or a signal past its
-///   keep bound (spec/history.md §8, §9).
+///   own writes on the gone list, `is_gone`), for good once expired, and while a signal is past
+///   its keep bound by its setting timeline (spec/history.md §7, §8, §9).
 /// - With its thing's destruction, while the thing reads destroyed (spec/history.md §11).
 ///
 /// Inputs: held commits' validity and drops, the gone lists (moved only by purge requests every
-/// holder judges alike), the epochs' waits, the destructions and the clock. Each is a function of
+/// holder judges alike), the epochs' waits, the destructions, the setting timelines and the clock. Each is a function of
 /// the held set, so nodes holding the same keep the same drops.
 pub(crate) fn drop_stands(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize, carried: &mut Carried) -> bool {
     let Some(d) = m.dropped(ai) else { return true };
@@ -434,10 +439,22 @@ pub(crate) fn drop_stands(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai
     let now = core.now().0;
     let waits = || crate::apply::epoch_waits(core, &m.header, a).is_some();
     match d.why {
-        DropFor::Cover => !waits() && (carried.reaches(core, c) || snapshot::own_covers(core, c, &a.tid, &a.ak).len() >= 2),
+        DropFor::Cover => !waits() && out_of_history(core, &m.header, a, d, now) && (carried.reaches(core, c) || snapshot::own_covers(core, c, &a.tid, &a.ak).len() >= 2),
         DropFor::Invalid => !waits() && (!m.valid_at(ai) || past_signal_bound(core, &m.header, ai, now)),
         DropFor::Other => m.header.expires.is_some_and(|t| t <= now) || past_signal_bound(core, &m.header, ai, now) || is_gone(core, c, ai),
         DropFor::Destroyed => core.destroyed(&a.tid),
+    }
+}
+
+/// Whether part `a` of `h`, dropped as covered (`d`), is out of history at wall ms `now` by its
+/// aspect's setting timeline: past when a body replaced when it was leaves (`Dropped::dated`),
+/// or, dropped live or undated, past what keeps it while live. Leaving history is final, so only
+/// a setting stamped before it left can move this (spec/history.md §3 In history).
+fn out_of_history(core: &Core, h: &Header, a: &osis_commit::AspectEntry, d: &crate::engine::Dropped, now: u64) -> bool {
+    let k = history::of(core, &a.tid, &a.ak);
+    match d.dated {
+        Some((r, w)) => k.leaves_at(Some(r), w) <= now,
+        None => k.live_until(h.ts) <= now,
     }
 }
 
@@ -456,7 +473,7 @@ pub(crate) fn rejudge_drop(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<b
 }
 
 /// Judges again every part on `(tid, ak)` dropped as covered (`drop_stands`): a cover of the
-/// aspect fell, turned invalid, went missing or lost its copies. Each no cover carries any more is
+/// aspect fell, turned invalid, went missing or lost its copies, or its setting timeline moved. Each no cover carries any more is
 /// missing again, or dropped as invalid where judged so (`reopen_to_fetch`): it gives nothing, as
 /// at a node that never held it, until the body arrives again (a node still holding it finds it
 /// uncovered and logs it again, spec/sync-judgement.md §3; sync fetches it again). The caller
@@ -628,10 +645,13 @@ pub(crate) fn drop_invalid(tx: &mut Tx<'_>) -> Result<()> {
 
 /// The things whose `retention^.0` settings arrived, flipped or dropped this transaction
 /// (`Core::settings_due`): what their settings judge is judged again (spec/history.md §3
-/// Current setting), from what is held, per aspect of the thing: the bodies that leave history or come
-/// back by the new setting are told and marked (`leaving::settings_changed`: O(those bodies), no
-/// body read), and purge on replace is settled where some setting asks for it (`settle_none`: a
-/// setting arriving can make a writer owe a cover).
+/// In history), from what is held, per aspect of the thing: the bodies that leave history or come
+/// back by the new timeline are told and marked (`leaving::settings_changed`: O(those bodies), no
+/// body read), each covered drop is judged again (`uncover`: one a setting stamped before it left
+/// puts back in history is missing, fetched back; O(the aspect's commits), a rare path), as is a
+/// fire dropped past its bound, and
+/// purge on replace is settled where some setting asks for it (`settle_none`: a setting arriving
+/// can make a writer owe a cover).
 pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
     while let Some(t) = tx.core.settings_due.pop_first() {
         let aspects: Vec<Ak> = tx.core.aspects_of(&t).map(|((_, a), _)| a.clone()).collect();
@@ -653,6 +673,19 @@ pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
                 tx.core.compaction.weigh((t, ak.clone()));
             }
             leaving::settings_changed(tx, &t, &ak)?;
+            if uncover(tx, &t, &ak)? {
+                crate::apply::rebuild(tx, &t, &ak)?;
+            }
+            if ak.signal() {
+                // a fire dropped past its bound is back in history under a setting stamped
+                // before it left: missing, fetched back
+                let fires: Vec<CommitId> = tx.core.ix.by_aspect.get(&(t, ak.clone())).into_iter().flatten().map(|x| x.1).collect();
+                for c in fires {
+                    if let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(&t, &ak).filter(|ai| m.dropped(*ai).is_some_and(|d| d.why == DropFor::Other))) {
+                        rejudge_drop(tx, &c, ai)?;
+                    }
+                }
+            }
         }
     }
     Ok(())
@@ -1331,7 +1364,7 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
         // while its setting keeps it (`leaving`), then by its commit's purge floor if later
         if a.ak.signal() {
             let now = tx.now().0;
-            if history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(h.ts.wall_ms().0), h.ts) > now {
+            if history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(h.ts), h.ts) > now {
                 leaving::fire_held(tx, &a.tid, &a.ak, (h.ts, *id))?;
             } else {
                 match signal_bound(tx.core, h, a) {

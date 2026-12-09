@@ -338,8 +338,8 @@ fn live_delta_kept_to_its_live_bound() {
     // a newer setting decides, ahead of the clock too
     assert_eq!(live(vec![setting(5, 0, REG, keep_after(1)), setting(6, 4, REG, Opt::None)], 3).0, dropped);
     // one way: a keep after purge on replace keeps no delta written before it
-    let p = Setting { rules: vec![(REG.name, SettingEntry { history: Opt::Purge, expires: None, purge_before: 0 })], default: None, written: None };
-    let k = Setting { rules: vec![(REG.name, SettingEntry { history: keep_after(1), expires: None, purge_before: 0 })], default: None, written: None }.written_after(&[(ts(0), &p)], ts(2));
+    let p = Setting { rules: vec![(REG.name, SettingEntry { history: Opt::Purge, expires: None })], default: None, written: None };
+    let k = Setting { rules: vec![(REG.name, SettingEntry { history: keep_after(1), expires: None })], default: None, written: None };
     assert_eq!(live(vec![setting_by(5, MINT_ADMIN, 0, p), setting_by(6, MINT_ADMIN, 2, k)], 3).0, dropped);
     // another aspect's keep keeps nothing here
     assert_eq!(live(vec![setting(5, 0, OTHER, KEPT)], 3).0, dropped);

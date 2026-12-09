@@ -135,6 +135,12 @@ pub struct Dropped {
     /// follows this node's clock alone; a delete at peers waits for every node's clock to agree
     /// (spec/history.md §4 Keep bounds).
     pub peer_delete_from: u64,
+    /// A part dropped as covered on a dated aspect, replaced: when it was replaced and the `ts`
+    /// of its oldest dead write, judged while held (no later than the truth: a node holding more
+    /// dates no later). What its drop rested on: it stands while out of history by these
+    /// (`retention::drop_stands`), so a setting heard late that puts it back in history makes it
+    /// missing, fetched back (spec/history.md §4 Fetched back).
+    pub dated: Option<(osis_base::Ts, osis_base::Ts)>,
     /// Its `rotation_role` and `overreach` notes when it dropped: judgments the
     /// body made, kept so re-judging the part (and a rebuild) needs no body.
     pub role: Option<osis_base::Role>,
@@ -1265,6 +1271,8 @@ pub struct Core {
     pub missed: BTreeSet<(Tid, Ak, Option<CommitId>)>,
     /// `Engine::delta_live` per delta (`memo`).
     pub(crate) live_bodies: memo::Memo<(CommitId, Tid, Ak), bool>,
+    /// `retention::history::of` per aspect: its setting timeline (`memo`).
+    pub(crate) setting_timelines: memo::Memo<(Tid, Ak), crate::retention::history::Kept>,
     /// `retention::snapshot::covered` per (cover, body, aspect) (`memo`).
     pub(crate) covers: memo::Memo<(CommitId, CommitId, Tid, Ak), Option<bool>>,
     /// `Engine::piece_below` per piece link (`memo`): a node's links, decoded once while held.
@@ -1975,6 +1983,7 @@ impl Core {
             role_key_epochs: _,
             unread_of: _,
             live_bodies: _,
+            setting_timelines: _,
             covers: _,
             pieces_below: _,
             piece_roots: _,
@@ -2430,6 +2439,7 @@ impl Core {
             openings: BTreeMap::new(),
             missed: BTreeSet::new(),
             live_bodies: memo::Memo::new("delta live"),
+            setting_timelines: memo::Memo::new("setting timeline"),
             covers: memo::Memo::new("covered"),
             pieces_below: memo::Memo::new("pieces: below"),
             piece_roots: memo::Memo::new("pieces: roots"),

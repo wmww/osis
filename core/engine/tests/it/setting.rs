@@ -192,7 +192,7 @@ fn setting_over_its_bounds_is_none() {
     }
 }
 
-// spec/history.md §3 Current setting: the timeline (`ix.retention`) survives an open and a rebuild
+// spec/history.md §3 Timeline: the timeline (`ix.retention`) survives an open and a rebuild
 #[test]
 fn setting_after_reopen() {
     let (mut lp, d) = setup();
@@ -210,70 +210,90 @@ fn setting_after_reopen() {
     assert!(listed(&mut lp.peers[2], &v1, d));
 }
 
-// spec/history.md §3 The setting, Dropped stays dropped: a shortening hides what it ends at once,
-// and a later extension reaches what each node still holds, never what it dropped
+const DAY: u64 = 24 * HOUR;
+
+// spec/history.md §3 In history: leaving history is final. A body replaced on day 1 under two days
+// of history, set to forever on day 4: it left on day 3 and stays out at every node, those still
+// holding it too; what is replaced under the new setting is kept. A shortening acts at once.
 #[test]
-fn shortening_hides_and_extension_reaches_only_what_is_held() {
+fn leaving_history_is_final() {
     let (mut lp, d) = setup();
-    set(&mut lp, 0, d, &setting(&[(A, keep(10 * HOUR))]));
+    set(&mut lp, 0, d, &setting(&[(A, keep(2 * DAY))]));
     let v1 = put(&mut lp, 1, d, "one");
     put(&mut lp, 1, d, "two");
     lp.sync_all().unwrap();
     assert!(listed(&mut lp.peers[2], &v1, d));
-    set(&mut lp, 0, d, &setting(&[]));
-    lp.sync_all().unwrap();
-    assert!(!listed(&mut lp.peers[2], &v1, d), "shortened: out");
-    // Alice covers and drops it (out of history); the others hold it
-    lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    lp.peers[0].engine.drop_body(&v1, &d, &ak(A)).unwrap();
-    assert!(lp.peers[2].engine.body_not_dropped(&v1, &d, &ak(A)));
+    lp.advance(3 * DAY);
     set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
     lp.sync_all().unwrap();
-    assert!(!lp.peers[0].engine.body_not_dropped(&v1, &d, &ak(A)), "dropped stays dropped");
     for i in 0..3 {
-        let held = lp.peers[i].engine.body_not_dropped(&v1, &d, &ak(A));
-        assert_eq!(listed(&mut lp.peers[i], &v1, d), held, "peer {i}: an extension reaches what is held");
+        assert!(!listed(&mut lp.peers[i], &v1, d), "peer {i}: left on day 3, stays out");
     }
-    assert!(listed(&mut lp.peers[2], &v1, d), "a reader holding it shows it again");
-    // what is replaced under the extension is kept
+    assert!(lp.peers[2].engine.body_not_dropped(&v1, &d, &ak(A)), "a reader that held it on");
     let v3 = put(&mut lp, 1, d, "three");
     put(&mut lp, 1, d, "four");
     lp.sync_all().unwrap();
-    assert!(listed(&mut lp.peers[2], &v3, d));
+    assert!(listed(&mut lp.peers[2], &v3, d), "replaced under the new setting: kept");
+    set(&mut lp, 0, d, &setting(&[]));
+    lp.sync_all().unwrap();
+    assert!(!listed(&mut lp.peers[2], &v3, d), "shortened: out at once");
 }
 
-// spec/history.md §4 Dropped stays dropped: a node that rightly dropped a body out of history
-// does not fetch it again when a late setting (stamped earlier) puts it in history, nor take a
-// copy a node still holding it (and listing it) offers
-#[test]
-fn dropped_before_a_late_extension_is_not_fetched() {
+/// Alice and Bob hold `v1` replaced on day 1 under two days of history and Bob's snapshot covering
+/// it; Carol writes forever on day 2 and only Bob hears it. On day 4 Alice drops `v1` (out of
+/// history by what she holds), then hears Carol's setting. `v1` and Carol's setting.
+fn heard_late() -> (LocalPeer, Tid, CommitId, Package) {
     let (mut lp, d) = setup();
-    // Carol's setting, stamped before the writes, reaches the others late
+    set(&mut lp, 0, d, &setting(&[(A, keep(2 * DAY))]));
+    lp.sync_all().unwrap();
+    let v1 = put(&mut lp, 1, d, "one");
+    let v2 = put(&mut lp, 1, d, "two");
+    let snap = lp.peers[1].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
+    for c in [v1, v2, snap] {
+        let pk = pack(&mut lp, 1, &c);
+        lp.deliver(0, &pk).unwrap();
+    }
+    lp.advance(DAY);
     let x = set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
     let px = pack(&mut lp, 2, &x);
-    let v1 = put(&mut lp, 1, d, "one");
-    put(&mut lp, 1, d, "two");
-    let snap = lp.peers[1].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    for i in [0, 1] {
-        for c in [v1, snap] {
-            let pk = pack(&mut lp, 1, &c);
-            lp.deliver(i, &pk).unwrap();
-        }
-    }
-    // Alice drops v1 as covered: out of history, nothing keeps it
+    lp.deliver(1, &px).unwrap();
+    lp.advance(2 * DAY);
+    let now = lp.peers[0].engine.now();
+    lp.peers[0].engine.set_now(now);
+    assert_eq!(lp.peers[0].engine.covered_drops(&v1).unwrap(), vec![(d, ak(A))], "out of history at Alice");
     lp.peers[0].engine.drop_body(&v1, &d, &ak(A)).unwrap();
-    for i in [0, 1] {
-        lp.deliver(i, &px).unwrap();
-    }
+    lp.deliver(0, &px).unwrap();
+    (lp, d, v1, px)
+}
+
+// spec/history.md §4 Fetched back: a setting stamped before a body left history, heard after a
+// node dropped it, puts it back: the node counts it missing and fetches it from a holder, and lists
+// it on arrival as the holder does
+#[test]
+fn a_setting_heard_late_fetches_back_what_it_keeps() {
+    let (mut lp, d, v1, _) = heard_late();
     let ai = lp.peers[0].engine.header(&v1).unwrap().aspects.iter().position(|a| a.ak == ak(A)).unwrap();
-    let m = lp.peers[0].engine.core.ix.commits.get(&v1).unwrap();
-    assert!(m.is_dropped(ai) && !m.missing(ai), "dropped, not missing: not fetched");
-    assert!(!listed(&mut lp.peers[0], &v1, d), "not held: not listed");
-    assert!(listed(&mut lp.peers[1], &v1, d), "held: in history");
-    // Bob, holding it, offers everything: Alice takes no copy
+    assert!(lp.peers[0].engine.core.ix.commits.get(&v1).unwrap().missing(ai), "back in history: missing");
+    assert!(listed(&mut lp.peers[1], &v1, d), "Bob, who heard it in time, keeps it");
     lp.sync(1, 0).unwrap();
-    assert!(!lp.peers[0].engine.body_not_dropped(&v1, &d, &ak(A)), "a copy offered is not taken");
-    assert!(!listed(&mut lp.peers[0], &v1, d));
+    assert!(lp.peers[0].engine.body_not_dropped(&v1, &d, &ak(A)), "fetched back");
+    assert!(listed(&mut lp.peers[0], &v1, d), "listed as at Bob");
+}
+
+// spec/history.md §4 Not held: a body counted missing to be fetched back has no date, so it is
+// bound as if replaced now: the cover that dropped it drops it no more before it arrives
+#[test]
+fn a_body_fetched_back_does_not_drop_before_it_arrives() {
+    let (mut lp, d, v1, _) = heard_late();
+    let ai = lp.peers[0].engine.header(&v1).unwrap().aspects.iter().position(|a| a.ak == ak(A)).unwrap();
+    assert!(lp.peers[0].engine.core.ix.commits.get(&v1).unwrap().missing(ai));
+    for _ in 0..2 {
+        let now = lp.peers[0].engine.now();
+        lp.peers[0].engine.set_now(now);
+        assert!(lp.peers[0].engine.covered_drops(&v1).unwrap().is_empty(), "no cover drops it while missing");
+        lp.advance(DAY);
+    }
+    let _ = d;
 }
 
 // spec/history.md §4 (purge on replace cover), §4 (purge on replace drop): a setting arriving late at a
@@ -510,33 +530,31 @@ fn covers_settle_over_mixed_lifetimes_and_skewed_clocks() {
     }
 }
 
-// spec/history.md §3 Floor: a keep after purge on replace carries a floor at its own stamp, so
-// what was written before it is under purge on replace when replaced, at every node; what is
-// written after it is kept
+// spec/history.md §3 Purge on replace: under a keep after purge on replace, what was written
+// before the keep is under purge on replace when replaced, at every node; what is written after
+// it is kept
 #[test]
 fn purge_then_keep_keeps_what_is_written_after() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
     let v0 = put(&mut lp, 0, d, "zero");
     lp.advance(1_000);
-    let k = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
-    let e = lp.peers[0].engine.get(&d, &ak("retention^.0")).unwrap().and_then(|v| ct::retention_setting(&v)).unwrap();
-    assert_eq!(e.rules[&ak(A)].purge_before, Some(lp.peers[0].engine.header(&k).unwrap().ts), "the floor at its own stamp");
+    set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
     lp.advance(1_000);
     let v1 = put(&mut lp, 0, d, "one");
     put(&mut lp, 0, d, "two");
     lp.sync_all().unwrap();
     for i in 0..3 {
-        assert!(!listed(&mut lp.peers[i], &v0, d), "peer {i}: written before the floor");
+        assert!(!listed(&mut lp.peers[i], &v0, d), "peer {i}: written before the keep");
         assert!(listed(&mut lp.peers[i], &v1, d), "peer {i}: written after it");
     }
     assert!(!lp.peers[0].engine.body_not_dropped(&v0, &d, &ak(A)), "the writer covered it");
 }
 
-// spec/history.md §3 Floor: the floor is the keep's whole `ts`, so content written in the
-// same ms as the keep, before it, is under the floor too, at every node
+// spec/history.md §3 Purge on replace: settings are in force by whole `ts`, so content written in
+// the same ms as the keep, before it, is under purge on replace too, at every node
 #[test]
-fn written_in_the_keeps_own_ms_before_it_is_floored() {
+fn written_in_the_keeps_own_ms_before_it_is_under_purge() {
     let (mut lp, d) = setup();
     set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
     let mut m = Mutation::new();
@@ -548,17 +566,16 @@ fn written_in_the_keeps_own_ms_before_it_is_floored() {
     put(&mut lp, 0, d, "one");
     lp.sync_all().unwrap();
     for i in 0..3 {
-        assert!(!listed(&mut lp.peers[i], &v0, d), "peer {i}: written before the floor");
+        assert!(!listed(&mut lp.peers[i], &v0, d), "peer {i}: written before the keep");
     }
 }
 
-// spec/history.md §3 Floor: concurrent admins. Alice turns purge on replace on; Carol, not
-// holding it, writes a keep, which carries no floor. A node holding both joins the floor at the
-// keep's stamp, in either order, so content replaced under Alice's setting is not listed (by the
-// keep alone it would be); what is written after the keep is. Carol, once she holds Alice's,
-// writes the join into her next setting.
+// spec/history.md §3 Purge on replace: concurrent admins. Alice turns purge on replace on; Carol,
+// not holding it, writes a keep. A node holding both, in either order, lists no content written
+// under Alice's setting; what is written after the keep it lists. A node holding the keep alone
+// lists what was replaced after the keep, written under the purge or not.
 #[test]
-fn concurrent_admins_lose_no_purge_floor() {
+fn concurrent_admins_keep_purge_on_replace() {
     let (mut lp, d) = setup();
     let base = base(&mut lp);
     let p = set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
@@ -567,25 +584,18 @@ fn concurrent_admins_lose_no_purge_floor() {
     let k = set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
     let v2 = put(&mut lp, 1, d, "two");
     let v3 = put(&mut lp, 1, d, "three");
-    let kept = ct::retention_setting(&lp.peers[2].engine.get(&d, &ak("retention^.0")).unwrap().unwrap()).unwrap();
-    assert_eq!(kept.rules[&ak(A)].purge_before, None, "written without Alice's setting");
     let pk: Vec<Package> = [(0, &p), (1, &v0), (1, &v1), (2, &k), (1, &v2), (1, &v3)].into_iter().map(|(i, c)| pack(&mut lp, i, c)).collect();
     let rest = [&pk[1], &pk[2], &pk[4], &pk[5]];
     let now = lp.peers[0].engine.now();
     let mut alone = fresh(d, &base, &[&pk[3], rest[0], rest[1], rest[2], rest[3]], now);
-    assert!(listed(&mut alone, &v0, d), "the keep alone lists it: that node never heard of the purge");
+    assert!(!listed(&mut alone, &v0, d), "replaced before every setting it holds: under none");
+    assert!(listed(&mut alone, &v1, d), "replaced after the keep: that node never heard of the purge");
     for order in [[&pk[0], &pk[3]], [&pk[3], &pk[0]]] {
         let mut n = fresh(d, &base, &[order[0], order[1], rest[0], rest[1], rest[2], rest[3]], now);
         assert!(!listed(&mut n, &v0, d), "replaced under purge on replace");
         assert!(listed(&mut n, &v2, d), "written after the keep");
+        assert!(!listed(&mut n, &v1, d), "written under purge on replace");
     }
-    lp.deliver(2, &pk[0]).unwrap();
-    let k2 = set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
-    let joined = ct::retention_setting(&lp.peers[2].engine.get(&d, &ak("retention^.0")).unwrap().unwrap()).unwrap();
-    assert_eq!(joined.rules[&ak(A)].purge_before, Some(lp.peers[2].engine.header(&k).unwrap().ts), "the join, at the keep's stamp");
-    let pk2 = pack(&mut lp, 2, &k2);
-    let mut later = fresh(d, &base, &[&pk2, rest[0], rest[1], rest[2], rest[3]], now);
-    assert!(!listed(&mut later, &v0, d) && listed(&mut later, &v2, d), "the carried join, alone");
 }
 
 // spec/history.md §4 Purge on replace: content replaced under purge on replace is never listed,
@@ -614,8 +624,8 @@ fn purge_on_replace_never_listed_ahead_of_the_clock() {
 fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
     let (mut lp, d) = setup();
     let base = base(&mut lp);
-    // v1 written under purge on replace, replaced after the keep: under its floor, out at its
-    // replacement, but dated (the current setting keeps history)
+    // v1 written under purge on replace, replaced after the keep: under purge on replace, out at
+    // its replacement, but dated (a setting keeps history)
     let x = set(&mut lp, 0, d, &setting(&[(A, History::PurgeOnReplace)]));
     let v1 = put(&mut lp, 1, d, "one");
     lp.advance(1_000);
@@ -712,7 +722,7 @@ fn purge_on_replace_part_goes_whatever_its_commit_keeps() {
     }
 }
 
-// spec/history.md §3 Current setting: two admins' settings at one wall ms are ordered by key, whatever
+// spec/history.md §3 Timeline: two admins' settings at one wall ms are ordered by key, whatever
 // order they arrive in: the later by key is in force, the other for no time at all
 #[test]
 fn two_admins_at_one_stamp_ordered_by_key() {

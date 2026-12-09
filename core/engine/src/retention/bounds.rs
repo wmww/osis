@@ -27,23 +27,28 @@ fn delta_live_read(tx: &mut Tx<'_>, (c, tid, ak): &(CommitId, Tid, Ak)) -> Resul
     Ok(r)
 }
 
-/// Before which wall ms delta `a` of `h` leaves only by purge
-/// request or expiry (spec/history.md §4 Keep bounds; 0: no floor): the later of when it leaves
-/// history (`history::Kept::leaves_at`, replaced at wall ms `replaced`, `None`: not replaced; its
-/// oldest dead write's `ts` `written`, `written_of`) and the purge-request floor.
-pub(crate) fn kept_until(core: &Core, h: &Header, a: &osis_commit::AspectEntry, replaced: Option<u64>, written: Ts) -> u64 {
+/// Before which wall ms delta `a` of `h` (of commit `c`) leaves only by purge request or expiry
+/// (spec/history.md §4 Keep bounds; 0: no bound): the later of when it leaves history
+/// (`history::Kept::leaves_at`, replaced at `replaced`, `None`: not replaced; its oldest dead
+/// write's `ts` `written`, `written_of`), for good for a setting its thing's timeline needs
+/// (`history::setting_needed`), and the purge-request floor.
+pub(crate) fn kept_until(core: &Core, h: &Header, c: &CommitId, a: &osis_commit::AspectEntry, replaced: Option<Ts>, written: Ts) -> u64 {
+    if replaced.is_some() && a.ak.as_str() == osis_commit::retention::RETENTION && super::history::setting_needed(core, &a.tid, c) {
+        return super::history::NEVER;
+    }
     super::history::of(core, &a.tid, &a.ak).leaves_at(replaced, written).max(osis_commit::retention::purge_keep_until(h).unwrap_or(0))
 }
 
-/// The `ts` of the oldest dead write part `ai` of `c` is dated by, what the floor of its
-/// aspect's setting is judged against (spec/history.md §3 Floor): a delta's own `ts` (its writes
-/// carry it); a snapshot's, where its own `ts` is not already before the floor, the oldest among
-/// the dead writes that date it (`dating_deaths`). Read only where the setting has a floor.
+/// The `ts` of the oldest dead write part `ai` of `c` is dated by, what purge on replace is
+/// judged against (spec/history.md §3 Purge on replace): a delta's own `ts` (its writes carry
+/// it); a snapshot's, where its own `ts` is not already before the end of purge on replace, the
+/// oldest among the dead writes that date it (`dating_deaths`). Read only where a setting purged
+/// on replace.
 pub(crate) fn written_of(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<Ts> {
     let own = h.ts;
     let Some(a) = h.aspects.get(ai) else { return Ok(own) };
-    let floor = super::history::of(tx.core, &a.tid, &a.ak).floor();
-    if !h.kind.is_compaction() || own < floor || floor == Ts::ZERO {
+    let end = super::history::of(tx.core, &a.tid, &a.ak).purge_end();
+    if !h.kind.is_compaction() || own < end || end == Ts::ZERO {
         return Ok(own);
     }
     let (tid, ak) = (a.tid, a.ak.clone());
@@ -81,9 +86,17 @@ pub(crate) fn part_keep(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Re
 pub(crate) fn body_history_keep(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<u64> {
     let (ai, h) = known_part(tx.core, c, tid, ak)?;
     tx.core.replaced_reads += 1;
-    let r = part_replaced_at(tx, &h, c, ai)?.map(|t| t.wall_ms().0);
+    let r = part_replaced_at(tx, &h, c, ai)?;
     let w = written_of(tx, &h, c, ai)?;
-    Ok(h.aspects.get(ai).map_or(0, |a| kept_until(tx.core, &h, a, r, w)))
+    Ok(h.aspects.get(ai).map_or(0, |a| kept_until(tx.core, &h, c, a, r, w)))
+}
+
+/// When held part `ai` of `c` was replaced and its oldest dead write's `ts`, where it is dated
+/// (`part_replaced_at`): what a drop as covered keeps of it (`Dropped::dated`).
+pub(crate) fn drop_date(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<(Ts, Ts)>> {
+    let h = tx.core.ix.commits.get(c).ok_or(Error::UnknownCommit(*c))?.header.clone();
+    let Some(r) = part_replaced_at(tx, &h, c, ai)? else { return Ok(None) };
+    Ok(Some((r, written_of(tx, &h, c, ai)?)))
 }
 
 /// Whether part `ai` of `c` is in kept history by its thing's setting alone at wall ms `now`
@@ -96,7 +109,7 @@ pub(crate) fn setting_keeps(tx: &mut Tx<'_>, c: &CommitId, ai: usize, now: u64) 
     let until = match part_replaced_at(tx, &h, c, ai)? {
         Some(r) => {
             let w = written_of(tx, &h, c, ai)?;
-            super::history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(r.wall_ms().0), w)
+            super::history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(r), w)
         }
         None => live_keep(tx.core, c, ai, a),
     };
@@ -117,12 +130,12 @@ fn part_bounds(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<(
     // (a date reads the aspect's state and held writes, which every write to it moves)
     let live = live_keep(tx.core, c, ai, a);
     if super::history::of(tx.core, &a.tid, &a.ak).forever_bound(w) == Some(live) {
-        return Ok((kept_until(tx.core, h, a, None, w).max(live), 0));
+        return Ok((kept_until(tx.core, h, c, a, None, w).max(live), 0));
     }
-    let r = part_replaced_at(tx, h, c, ai)?.map(|t| t.wall_ms().0);
-    let k = kept_until(tx.core, h, a, r, w);
+    let r = part_replaced_at(tx, h, c, ai)?;
+    let k = kept_until(tx.core, h, c, a, r, w);
     let k = if r.is_none() { k.max(live_keep(tx.core, c, ai, a)) } else { k };
-    Ok((k, r.unwrap_or(0)))
+    Ok((k, r.map_or(0, |t| t.wall_ms().0)))
 }
 
 /// Until when part `ai` of `c` (`a`), not dated as replaced, is kept while live (spec/history.md
@@ -130,9 +143,18 @@ fn part_bounds(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<(
 /// values, not a snapshot's or a signal's; 0 for any other. On an aspect some setting keeps
 /// history (`bounded`), a part `part_replaced_at` dates nothing of is live; on any other
 /// `live_until` is 0 but for fixed retention, whose parts are dated (role) or never out.
+/// A valid part missing here, snapshot or not, has no date: it is bound as if replaced now
+/// (spec/history.md §4 Not held), so no cover drops a body that may be in history at its
+/// holders before it arrives and is judged (a body fetched back, one never received).
 pub(crate) fn live_keep(core: &Core, c: &CommitId, ai: usize, a: &osis_commit::AspectEntry) -> u64 {
     let Some(m) = core.ix.commits.get(c) else { return 0 };
-    if m.view.kind.is_compaction() || a.ak.signal() || !m.holds(ai) || m.own_gone(ai) || !m.valid_at(ai) {
+    if a.ak.signal() || !m.valid_at(ai) {
+        return 0;
+    }
+    if m.missing(ai) {
+        return super::history::of(core, &a.tid, &a.ak).live_until(m.view.ts);
+    }
+    if m.view.kind.is_compaction() || !m.holds(ai) || m.own_gone(ai) {
         return 0;
     }
     super::history::of(core, &a.tid, &a.ak).live_until(m.view.ts)

@@ -95,7 +95,7 @@ A grant write sets one holder's grant on a thing; an explicit write needs admin 
 
 ### 2.2 Values
 - A grant's value is a role and the fields below; the timeline reads them (spec/validity.md §1).
-- **`until`**: the grant counts as removed from `wall_ms(t) >= until`. A grant with an `until` carries **`retain`**: whether its `until` passing says retain (spec/keys.md §16 Retain), as its writer wants, else as the thing's **default** when written: `retain` of its current `retention^.0` setting (spec/history.md §3 Current setting). A reader reads `retain` only beside an `until`.
+- **`until`**: the grant counts as removed from `wall_ms(t) >= until`. A grant with an `until` carries **`retain`**: whether its `until` passing says retain (spec/keys.md §16 Retain), as its writer wants, else as the thing's **default** when written: `retain` of its current `retention^.0` setting (spec/history.md §3 Timeline). A reader reads `retain` only beside an `until`.
 - **May-grant flag** (`may_grant`): whether its holder may add new holders up to the grant's role (§2.3 May-grant grant).
 - **`floor`**: a grant **without history** carries the n of the read rotation its commit makes (spec/keys.md §8 Without history); its holder reads the current state (snapshots, spec/keys.md §17 Granted without history) and is handed no commit written before it. A change of the grant keeps its `floor` unless its writer shows history (a grant with history, at its author's floor). A grant without history is written by an admin of the target, to a holder holding no role on it.
 - A removal says **retain or erase** (spec/keys.md §16 Retain):

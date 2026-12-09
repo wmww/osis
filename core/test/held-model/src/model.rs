@@ -115,7 +115,7 @@ pub struct Outcome {
     /// last is the current setting (spec/history.md §3 The setting, In force).
     pub settings: BTreeMap<ThingId, Vec<(Key, Setting)>>,
     /// Per replaced body, the `ts` of the oldest dead write it is dated by (a fire: its own):
-    /// what the current entry's `purge_before` is judged against.
+    /// what purge on replace is judged against.
     pub oldest_dead: BTreeMap<PartRef, u64>,
     /// Replaced value bodies under purge on replace by the current setting (`Outcome::purges`;
     /// never a signal's).
@@ -153,30 +153,34 @@ pub struct Outcome {
 }
 
 impl Outcome {
-    /// The current setting's entry for `(t, a)`, as the greenfield judgment takes it: the newest
-    /// held valid setting by the write it carries (spec/history.md §3 Current setting), its entry
-    /// governing `a` (purge on replace reading as no history on a signal), with the floor of `a`
-    /// joined over every held valid setting (One way). `None`: no setting, or a fixed-retention
-    /// aspect.
-    fn current(&self, t: ThingId, a: Aspect) -> Option<thing_history::Setting> {
+    /// The setting timeline of `(t, a)`, as the greenfield judgment takes it: each held valid
+    /// setting by the write it carries (spec/history.md §3 The setting), its entry governing `a`
+    /// (purge on replace reading as no history on a signal). Empty: no setting, or a
+    /// fixed-retention aspect. In stamp units (`MS` per ms), as `thing_history` judges one scale.
+    fn timeline(&self, t: ThingId, a: Aspect) -> Vec<thing_history::Setting> {
         if a.fixed() {
-            return None;
+            return Vec::new();
         }
-        let held = self.settings.get(&t)?;
-        let (_, s) = held.last()?;
-        let opt = s.entry_of(a).map_or(Opt::None, |e| e.history);
-        let opt = if a.signal && opt == Opt::Purge { Opt::None } else { opt };
-        let stamps: Vec<(u64, &Setting)> = held.iter().map(|(k, s)| (k.0, s)).collect();
-        Some(thing_history::Setting { ts: 0, id: 0, opt, floor: Setting::joined_floor(&stamps, Some(a.name)) })
+        let Some(held) = self.settings.get(&t) else { return Vec::new() };
+        held.iter().enumerate().map(|(i, (k, s))| {
+            let opt = s.entry_of(a).map_or(Opt::None, |e| e.history);
+            let opt = match opt {
+                Opt::Purge if a.signal => Opt::None,
+                Opt::Keep { after, until } => Opt::Keep { after: after.saturating_mul(MS), until: if until == NEVER { NEVER } else { until.saturating_mul(MS) } },
+                o => o,
+            };
+            thing_history::Setting { ts: k.0, id: i as u32, opt }
+        }).collect()
     }
     /// The moment a body of `(t, a)` replaced at wall ms `r`, its oldest dead write at `ts` `w`,
-    /// leaves history by the current setting (spec/history.md §3 The setting). `NEVER`:
+    /// leaves history by its timeline (spec/history.md §3 The setting). `NEVER`:
     /// a fixed-retention aspect, or a setting keeping it for good.
     pub fn out(&self, t: ThingId, a: Aspect, r: u64, w: u64) -> u64 {
         if a.fixed() {
             return NEVER;
         }
-        thing_history::out(self.current(t, a), thing_history::Rule::Floor, &thing_history::Body { ts: w, id: 0, fire: a.signal }, r)
+        let o = thing_history::out(&self.timeline(t, a), thing_history::Rule::Timeline, &thing_history::Body { ts: w, id: 0, fire: a.signal }, r.saturating_mul(MS));
+        if o == NEVER { NEVER } else { o / MS }
     }
     /// Whether a body of `(t, a)` replaced at `r` (oldest dead write at `w`) is in history at
     /// `now`: it leaves later than replaced (one under no history or purge on replace never is,
@@ -186,16 +190,16 @@ impl Outcome {
         o > r && now < o
     }
     /// Whether a body of `(t, a)` replaced at `r` (oldest dead write at `w`) is kept from a
-    /// covered drop at `now`: in history, or, where the current setting keeps history for `a`,
+    /// covered drop at `now`: in history, or, where a setting of its timeline keeps history for `a`,
     /// until the node's clock reaches `r` (spec/history.md §4 Keep bounds); elsewhere nothing is
     /// dated and a covered body drops at once, whatever the thing's other aspects keep. Per part:
     /// `r` is the part's own replacement. Listing follows history.
     pub fn kept(&self, t: ThingId, a: Aspect, r: u64, w: u64, now: u64) -> bool {
         self.in_history(t, a, r, w, now) || now < r && self.aspect_keeps(t, a)
     }
-    /// Whether the current setting of `t` keeps history for `a` (the entry governing it reads `keep`).
+    /// Whether a setting of `t`'s timeline for `a` keeps history (the entry governing it reads `keep`).
     pub fn aspect_keeps(&self, t: ThingId, a: Aspect) -> bool {
-        self.current(t, a).is_some_and(|s| matches!(s.opt, Opt::Keep { .. }))
+        self.timeline(t, a).iter().any(|s| matches!(s.opt, Opt::Keep { .. }))
     }
     /// Whether part `i` of `c` is a live delta of spec/history.md §3 Kept while live: held valid,
     /// not replaced, a content commit's (not a snapshot's; role-class parts are fixed retention),
@@ -210,13 +214,14 @@ impl Outcome {
         if a.fixed() {
             return NEVER;
         }
-        thing_history::live_until(self.current(t, a), &thing_history::Body { ts: w, id: 0, fire: false })
+        let l = thing_history::live_until(&self.timeline(t, a), thing_history::Rule::Timeline, &thing_history::Body { ts: w, id: 0, fire: false });
+        if l == NEVER { NEVER } else { l / MS }
     }
     /// Whether a value body of `(t, a)` replaced at `r`, its oldest dead write at `w`, is under
-    /// purge on replace by the current setting: its entry purges on replace, or `w` is before its
-    /// `purge_before` (spec/history.md §3 Floor).
+    /// purge on replace: `w` is before the end of the last setting purging on replace
+    /// (spec/history.md §3 Purge on replace).
     pub fn purges(&self, t: ThingId, a: Aspect, r: u64, w: u64) -> bool {
-        thing_history::under_purge(self.current(t, a), thing_history::Rule::Floor, &thing_history::Body { ts: w, id: 0, fire: a.signal }, r)
+        thing_history::under_purge(&self.timeline(t, a), thing_history::Rule::Timeline, &thing_history::Body { ts: w, id: 0, fire: a.signal }, r.saturating_mul(MS))
     }
 }
 

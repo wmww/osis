@@ -68,7 +68,7 @@ pub struct RetentionEntry {
 impl From<RetentionEntry> for osis_schema::core_types::RetentionEntry {
     fn from(r: RetentionEntry) -> osis_schema::core_types::RetentionEntry {
         let history = r.history.and_then(history_into);
-        osis_schema::core_types::RetentionEntry { history, expires: r.expires.map(ms), r#final: r.refuse_replace, purge_before: None }
+        osis_schema::core_types::RetentionEntry { history, expires: r.expires.map(ms), r#final: r.refuse_replace }
     }
 }
 

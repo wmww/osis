@@ -693,6 +693,10 @@ pub(crate) fn record_head(m: &Meta) -> Vec<u8> {
             };
         }
         w = w.u64(d.peer_delete_from);
+        w = match d.dated {
+            Some((r, x)) => w.u8(1).u64(r.to_u64()).u64(x.to_u64()),
+            None => w.u8(0),
+        };
     }
     w = w.u32(m.stripped_parts().count() as u32);
     for a in m.stripped_parts() {
@@ -821,8 +825,14 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
             keysets.push(super::KeysetRec { role, epoch: e, lists, kem, names, left_out, lowerings, by, key, at });
         }
         let peer_delete_from = r.u64()?;
+        let dated = if r.u8()? != 0 {
+            let ts = |n| Ts::from_u64(n).ok_or(Error::Corrupt("dropped part's date"));
+            Some((ts(r.u64()?)?, ts(r.u64()?)?))
+        } else {
+            None
+        };
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
-        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, role, overreach: flags & 32 != 0, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
+        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, role, overreach: flags & 32 != 0, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
     }
     let (mut stripped, mut own_live) = (BTreeSet::new(), BTreeSet::new());
     for _ in 0..r.u32()? {

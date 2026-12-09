@@ -209,7 +209,7 @@ pub fn setting_by(id: CommitId, author: NodeId, h: u64, x: Setting) -> Commit {
 }
 /// The mint admin's setting at hour `h` giving aspect `a` the entry `opt`.
 pub fn setting(id: CommitId, h: u64, a: Aspect, opt: Opt) -> Commit {
-    setting_by(id, MINT_ADMIN, h, Setting { rules: vec![(a.name, SettingEntry { history: opt, expires: None, purge_before: 0 })], default: None, written: None })
+    setting_by(id, MINT_ADMIN, h, Setting { rules: vec![(a.name, SettingEntry { history: opt, expires: None })], default: None, written: None })
 }
 /// Kept `d` hours after replaced.
 pub fn keep_after(d: u64) -> Opt {

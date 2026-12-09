@@ -904,6 +904,7 @@ fn first_sync(n: usize) -> (Work, u64) {
     for i in 0..n {
         add(&mut lp, 0, t, &TAGS, format!("{i:08}{}", "e".repeat(192)));
     }
+    lp.advance(2 * 24 * 3_600_000);
     let pks = crate::common::packages_to(&mut lp, 0, 1);
     // the grant's fire comes with the grant: it carries the thing's record and the grant
     lp.hold_tells(true);
@@ -1714,7 +1715,8 @@ fn a_set_grown_one_element_a_write_writes_what_it_gained() {
 
 /// A fresh reader gets n commits each replacing the last on a kept register (`t:kept.0`, dated),
 /// all before the thing's record and its grant (they pend), then those, waking them in one
-/// transaction, the reader listening to commits: its work.
+/// transaction two days on (past the day each is kept, so a listing reads each one's date), the
+/// reader listening to commits: its work.
 fn kept_backlog(n: usize) -> Work {
     use crate::common::KEPT;
     let (mut lp, (t, base)) = reader_net();
@@ -1723,6 +1725,7 @@ fn kept_backlog(n: usize) -> Work {
         m.set(t, &KEPT, &s(&format!("v{i}"))).unwrap();
         lp.peers[0].commit(m).unwrap().unwrap();
     }
+    lp.advance(2 * 24 * 3_600_000);
     let pks = crate::common::packages_to(&mut lp, 0, 1);
     // the grant's fire comes with the grant: it carries the thing's record and the grant
     lp.hold_tells(true);

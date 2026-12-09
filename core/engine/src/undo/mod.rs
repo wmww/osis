@@ -34,10 +34,10 @@ pub enum Reverted {
 }
 
 /// Whether part `a`'s history would be kept at wall ms `now` had a write stamped by `h`
-/// replaced it: its thing's current setting counted from `h`'s `ts` (spec/history.md §3), what it
-/// replaced taken as written before any floor. By the setting alone, never by what is held.
+/// replaced it: its thing's setting timeline counted from `h`'s `ts` (spec/history.md §3), what it
+/// replaced taken as written before any purge on replace. By the setting alone, never by what is held.
 fn keeps_now(core: &Core, h: &Header, a: &osis_commit::AspectEntry, now: u64) -> bool {
-    crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts.wall_ms().0), osis_base::Ts::ZERO) > now
+    crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(h.ts), osis_base::Ts::ZERO) > now
 }
 
 /// The valid parts of `(tid, ak)` ordered before `at` whose headers are held, oldest first, each

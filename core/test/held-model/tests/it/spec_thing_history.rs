@@ -8,32 +8,21 @@ use held_model::thing_history::*;
 const END: Ms = 7;
 const OPTS: [Opt; 6] = [Opt::None, Opt::Keep { after: 1, until: 0 }, Opt::Keep { after: 3, until: 0 }, Opt::Keep { after: 0, until: 4 }, Opt::Keep { after: 0, until: NEVER }, Opt::Purge];
 
-/// The settings written on one thing, by admins that may not hold each other's: setting `id`'s
-/// writer held the settings `held[id]` names (a bit per id) when it wrote, and `saw[id]` is what it
-/// knew of, itself and transitively what those held knew.
+/// The settings written on one thing, by admins that may not hold each other's (nothing is
+/// carried from one setting to the next, so what a writer held does not matter).
 #[derive(Clone, Debug)]
 struct World {
     settings: Vec<Setting>,
-    saw: Vec<u64>,
 }
 
 impl World {
-    /// The world `plan` writes (each setting's stamp, option and the earlier ones its writer
-    /// holds, stamped before it), each writer carrying floors by `rule`.
-    fn of(plan: &[(Ms, Opt, u64)], rule: Rule) -> World {
-        let mut w = World { settings: Vec::new(), saw: Vec::new() };
-        for (id, &(ts, opt, held)) in plan.iter().enumerate() {
-            let h: Vec<Setting> = w.settings.iter().filter(|s| held & (1 << s.id) != 0).copied().collect();
-            w.settings.push(written_after(&h, ts, id as u32, opt, rule));
-            let saw = h.iter().fold(1 << id, |m, s| m | w.saw[s.id as usize]);
-            w.saw.push(saw);
-        }
-        w
+    /// The world `plan` writes (each setting's stamp and option).
+    fn of(plan: &[(Ms, Opt, u64)]) -> World {
+        World { settings: plan.iter().enumerate().map(|(id, &(ts, opt, _))| Setting { ts, id: id as u32, opt }).collect() }
     }
-    /// Whether a node holding `known` has learnt of setting `s`: it holds it, or one whose writer
-    /// knew of it.
+    /// Whether a node holding `known` has learnt of setting `s`: it holds it.
     fn learnt(&self, known: &[Setting], s: &Setting) -> bool {
-        known.iter().any(|k| self.saw[k.id as usize] & (1 << s.id) != 0)
+        known.contains(s)
     }
 }
 
@@ -61,9 +50,9 @@ fn plans(n: usize) -> Vec<Vec<(Ms, Opt, u64)>> {
     all
 }
 
-/// The worlds of `plans(n)`, written by `rule`.
-fn worlds(n: usize, rule: Rule) -> Vec<World> {
-    plans(n).iter().map(|p| World::of(p, rule)).collect()
+/// The worlds of `plans(n)`.
+fn worlds(n: usize) -> Vec<World> {
+    plans(n).iter().map(|p| World::of(p)).collect()
 }
 
 /// Every subset of `v`.
@@ -102,8 +91,7 @@ fn purged_under(w: &World, all: &[Body], b: &Body) -> Option<Setting> {
 /// The violations of purge on replace's promise in one world under `rule`: a body replaced under
 /// purge on replace (`purged_under`) shown at any moment from its replacement by a node holding
 /// `held` of the bodies and `known` of the settings, having learnt of the setting it was replaced
-/// under (holding it, or one whose writer knew of it: a node that never heard of it shows what
-/// the settings it holds say).
+/// under (holding it: a node that does not shows what the settings it holds say).
 fn shown_purged(w: &World, all: &[Body], known: &[Setting], held: &[Body], rule: Rule) -> usize {
     let mut n = 0;
     for b in held {
@@ -118,22 +106,21 @@ fn shown_purged(w: &World, all: &[Body], known: &[Setting], held: &[Body], rule:
 }
 
 /// The rules whose violations the tests count: the design first, then its negative controls.
-const RULES: [Rule; 4] = [Rule::Floor, Rule::NoJoin, Rule::NoFloor, Rule::FloorByReplaced];
+const RULES: [Rule; 3] = [Rule::Timeline, Rule::CurrentAlone, Rule::PurgeByReplaced];
 
-/// Purge on replace is one way (Tess's decision 3): content replaced under it never shows, at
-/// any node that learnt of the setting it was replaced under, whatever else it holds (any subset
-/// of the settings, so concurrent admins' in any combination, and of the bodies, so a replacement
-/// dated late) and in whatever order it came. Over every small world: up to two settings, written
-/// in a chain or by admins not holding each other's. Negative controls: the current setting's
-/// floor alone (no join), no floor, or the floor read against the dated replacement: purged
-/// content shows.
+/// Purge on replace is one way: content replaced under it never shows, at any node holding the
+/// setting it was replaced under, whatever else it holds (any subset of the settings, so
+/// concurrent admins' in any combination, and of the bodies, so a replacement dated late) and in
+/// whatever order it came. Over every small world: up to two settings. Negative controls: the
+/// newest setting alone, or purge on replace read against the dated replacement: purged content
+/// shows.
 #[test]
 fn purged_content_never_shows() {
     let all = bodies(false);
-    let mut shown = [0; 4];
+    let mut shown = [0; 3];
     let mut reached = 0;
     for (k, rule) in RULES.into_iter().enumerate() {
-        for w in worlds(2, rule) {
+        for w in worlds(2) {
             for known in subsets(&w.settings).into_iter().filter(|k| !k.is_empty()) {
                 for held in subsets(&all) {
                     if k == 0 {
@@ -175,7 +162,7 @@ fn random_plan(r: &mut Rng) -> (Vec<(Ms, Opt, u64)>, Vec<Body>) {
 /// replaced under.
 #[test]
 fn purged_content_never_shows_random() {
-    let mut shown = [0; 4];
+    let mut shown = [0; 3];
     let mut reached = 0;
     let mut r = Rng::new(0);
     for _ in 0..4000 {
@@ -184,7 +171,7 @@ fn purged_content_never_shows_random() {
         let held = pick(&mut r, &all);
         let keep: Vec<bool> = plan.iter().map(|_| r.chance(60)).collect();
         for (k, rule) in RULES.into_iter().enumerate() {
-            let w = World::of(&plan, rule);
+            let w = World::of(&plan);
             let known: Vec<Setting> = w.settings.iter().zip(&keep).filter(|x| *x.1).map(|x| *x.0).collect();
             if k == 0 {
                 reached += held.iter().filter(|b| purged_under(&w, &all, b).is_some_and(|u| w.learnt(&known, &u))).count();
@@ -194,7 +181,7 @@ fn purged_content_never_shows_random() {
             shown[k] += n;
         }
         // an eager node in a random arrival order
-        let w = World::of(&plan, Rule::Floor);
+        let w = World::of(&plan);
         #[derive(Clone, Copy)]
         enum Item {
             S(Setting),
@@ -207,16 +194,16 @@ fn purged_content_never_shows_random() {
             match i {
                 Item::S(s) => {
                     now = now.max(s.ts) + r.below(3);
-                    n.setting(s, Rule::Floor, now)
+                    n.setting(s, Rule::Timeline, now)
                 }
                 Item::B(b) => {
                     now = now.max(b.ts) + r.below(3);
-                    n.body(b, Rule::Floor, now)
+                    n.body(b, Rule::Timeline, now)
                 }
             }
             for b in &n.held {
                 if purged_under(&w, &all, b).is_some_and(|u| w.learnt(&n.settings, &u)) {
-                    assert!(!n.history(Rule::Floor, now).contains(&b.id), "{w:?} {all:?}: eager shows {b:?} at {now}");
+                    assert!(!n.history(Rule::Timeline, now).contains(&b.id), "{w:?} {all:?}: eager shows {b:?} at {now}");
                 }
             }
         }
@@ -224,81 +211,77 @@ fn purged_content_never_shows_random() {
     assert!(reached > 0 && shown[1..].iter().all(|&n| n > 0), "reached {reached}, shown {shown:?}");
 }
 
-/// A setting carrying the join makes the older ones add nothing (so compaction, which drops them,
-/// loses nothing): a node holding it and any subset of what its writer held judges by its floor
-/// alone. Over every small world and a third setting by a writer holding any subset, but two
-/// concurrent settings at one exact `ts` (issues/purge-floor-exact-ts-ties.md). Negative control: a join that
-/// also counts a purging setting a held floor already passes moves the floor at a node holding
-/// fewer of the settings between.
+/// Leaving history is final: a setting written later (stamped after every held one) shows
+/// nothing that was out of history when it was written, at any moment; one written while a body
+/// is in history may keep it longer or shorter. Over every small world and a third setting; the
+/// newest setting alone shows again what left.
 #[test]
-fn a_carried_join_makes_older_settings_add_nothing() {
-    let unskipped = |s: &[Setting]| {
-        let mut s = s.to_vec();
-        s.sort();
-        let base = s.iter().map(|x| x.floor).max().unwrap_or(0);
-        s.windows(2).filter(|w| w[0].opt == Opt::Purge).map(|w| w[1].ts).fold(base, Ms::max)
-    };
-    let mut moved = 0;
-    for p in plans(2).into_iter().filter(|p| p.len() < 2 || p[0].0 != p[1].0) {
-        for held in 0..1u64 << p.len() {
-            for opt in [Opt::None, Opt::Keep { after: 1, until: 0 }, Opt::Purge] {
-                let mut p = p.clone();
-                p.push((END, opt, held));
-                let w = World::of(&p, Rule::Floor);
-                let c = *w.settings.last().unwrap();
-                let h: Vec<Setting> = w.settings.iter().filter(|s| held & (1 << s.id) != 0).copied().collect();
-                for s in subsets(&h) {
-                    let s = [s, vec![c]].concat();
-                    assert_eq!(joined_floor(&s, Rule::Floor), c.floor, "{w:?} holding {s:?}");
-                    moved += usize::from(unskipped(&s) != c.floor);
+fn leaving_history_is_final() {
+    let (mut kept_longer, mut revived) = (0, 0);
+    for w in worlds(2) {
+        for &opt in &OPTS {
+            for x in 0..END + 2 {
+                if w.settings.iter().any(|s| s.ts > x) {
+                    continue;
+                }
+                let grown = [w.settings.clone(), vec![Setting { ts: x, id: 9, opt }]].concat();
+                for b in bodies(false).into_iter().chain(bodies(true)) {
+                    let all = bodies(b.fire);
+                    let Some(r) = replaced_at(&all, &b) else { continue };
+                    // still in history when the new setting came into force (from its own stamp)
+                    let o = out(&w.settings, Rule::Timeline, &b, r);
+                    let was_in = r >= x || o > r && o >= x;
+                    for now in x..END + 8 {
+                        let after = kept(&grown, Rule::Timeline, &b, r, now);
+                        assert!(!after || was_in, "{w:?} + {opt:?} at {x}: {b:?} at {now}");
+                        kept_longer += usize::from(after && !kept(&w.settings, Rule::Timeline, &b, r, now));
+                        revived += usize::from(kept(&grown, Rule::CurrentAlone, &b, r, now) && !was_in);
+                    }
                 }
             }
         }
     }
-    assert!(moved > 0);
+    assert!(kept_longer > 0 && revived > 0, "kept longer {kept_longer}, revived {revived}");
 }
 
 /// Kept while live (spec/history.md §3): a live body is kept at m exactly while a replacement of
-/// it at m would be kept by the current setting. Entries with a D and a T too.
+/// it at m would be kept by the newest setting. Entries with a D and a T too.
 #[test]
 fn kept_while_live_while_a_replacement_would_be_kept() {
     let mut opts = OPTS.to_vec();
     opts.push(Opt::Keep { after: 1, until: 5 });
     for prev in [None, Some(Opt::Purge)] {
         for &opt in &opts {
-            let p: Vec<Setting> = prev.map(|o| written_after(&[], 2, 0, o, Rule::Floor)).into_iter().collect();
-            let cur = Some(written_after(&p, 3, 1, opt, Rule::Floor));
+            let s: Vec<Setting> = prev.map(|o| Setting { ts: 2, id: 0, opt: o }).into_iter().chain([Setting { ts: 3, id: 1, opt }]).collect();
             for ts in 0..END {
                 let b = Body { ts, id: 0, fire: false };
-                let l = live_until(cur, &b);
-                for m in ts..END + 6 {
-                    assert_eq!(m < l, out(cur, Rule::Floor, &b, m) > m, "{cur:?} {b:?} m {m}: live until {l}");
+                let l = live_until(&s, Rule::Timeline, &b);
+                for m in ts.max(3)..END + 6 {
+                    assert_eq!(m < l, out(&s, Rule::Timeline, &b, m) > m, "{s:?} {b:?} m {m}: live until {l}");
                 }
-                assert_eq!(l == NEVER, out(cur, Rule::Floor, &b, NEVER - 1) > NEVER - 1, "{cur:?} {b:?}");
+                assert_eq!(l == NEVER, out(&s, Rule::Timeline, &b, NEVER - 1) > NEVER - 1, "{s:?} {b:?}");
             }
         }
     }
 }
 
 /// Concurrent admins: one turns purge on replace on, another, not holding it, writes a keep. A
-/// node holding both keeps the purged content out by the joined floor (the keep's own carries
-/// none), whichever it got first; the keep still decides what is written after it; a setting
-/// written by an admin holding both carries the join, alone too. Without the join it shows.
+/// node holding both keeps the purged content out (what is written before the keep), whichever
+/// it got first; the keep decides what is written after it. A node holding the keep alone shows
+/// what was replaced after it. The newest setting alone shows the purged content.
 #[test]
-fn concurrent_admins_lose_no_floor() {
-    let p = written_after(&[], 1, 0, Opt::Purge, Rule::Floor);
-    let k = written_after(&[], 3, 1, Opt::Keep { after: 0, until: NEVER }, Rule::Floor);
-    assert_eq!(k.floor, 0);
-    // 0 is replaced at 2, under purge on replace; 2 is written after the keep and replaced at 6
+fn concurrent_admins_purge_on_replace_stays() {
+    let p = Setting { ts: 1, id: 0, opt: Opt::Purge };
+    let k = Setting { ts: 3, id: 1, opt: Opt::Keep { after: 0, until: NEVER } };
+    // 0 is replaced at 2, under purge on replace; 1 is written under it and replaced at 4; 2 is
+    // written after the keep and replaced at 6
     let held = [Body { ts: 0, id: 0, fire: false }, Body { ts: 2, id: 1, fire: false }, Body { ts: 4, id: 2, fire: false }, Body { ts: 6, id: 3, fire: false }];
     for both in [[p, k], [k, p]] {
-        assert_eq!(joined_floor(&both, Rule::Floor), 3);
-        assert_eq!(history(&both, Rule::Floor, &held, 7), [2]);
-        assert_eq!(history(&both, Rule::NoJoin, &held, 7), [0, 1, 2], "no join: purged content shows");
+        assert_eq!(purge_end(&both), 3);
+        assert_eq!(history(&both, Rule::Timeline, &held, 7), [2]);
+        assert_eq!(history(&both, Rule::CurrentAlone, &held, 7), [0, 1, 2], "the newest alone: purged content shows");
     }
-    let c = written_after(&[p, k], 5, 2, Opt::Keep { after: 0, until: NEVER }, Rule::Floor);
-    assert_eq!(c.floor, 3);
-    assert_eq!(history(&[c], Rule::Floor, &held, 7), [2]);
+    assert_eq!(history(&[k], Rule::Timeline, &held, 7), [1, 2], "replaced before the keep, under no setting held: out");
 }
 
 /// The same properties through `evaluate`.
@@ -326,21 +309,9 @@ fn ev_timelines(n: usize, stamps: &[u64], opts: &[Opt]) -> Vec<Vec<(u64, Opt)>> 
 fn all_opts() -> Vec<Opt> {
     EV_OPTS.iter().map(|f| f()).collect()
 }
-/// The mint admin's settings of a timeline on aspect `a`, keyed in list order, each written
-/// holding those stamped before it (`Setting::written_after`: the floor carried).
+/// The mint admin's settings of a timeline on aspect `a`, keyed in list order.
 fn settings_of(a: Aspect, tl: &[(u64, Opt)]) -> Vec<Commit> {
-    let mut out: Vec<Commit> = Vec::new();
-    for (i, &(h, o)) in tl.iter().enumerate() {
-        let mut before: Vec<&Commit> = out.iter().filter(|c| c.ts <= ts(h)).collect();
-        before.sort_by_key(|c| c.key());
-        let held: Vec<(u64, &Setting)> = before.iter().filter_map(|c| match &c.parts[0].body {
-            Body::Held(Delta::Retention(x)) => Some((c.ts, x)),
-            _ => None,
-        }).collect();
-        let x = Setting { rules: vec![(a.name, SettingEntry { history: o, expires: None, purge_before: 0 })], default: None, written: None }.written_after(&held, ts(h));
-        out.push(setting_by(100 + i as CommitId, MINT_ADMIN, h, x));
-    }
-    out
+    tl.iter().enumerate().map(|(i, &(h, o))| setting_by(100 + i as CommitId, MINT_ADMIN, h, Setting { rules: vec![(a.name, SettingEntry { history: o, expires: None })], default: None, written: None })).collect()
 }
 /// Body `id` at hour `h`: a register write on `REG`, or a fire on `SIG`.
 fn body(id: CommitId, h: u64, fire: bool) -> Commit {
@@ -392,15 +363,14 @@ fn ev_in_force_from_its_own_commit() {
     assert!(listed(&h, REG).is_empty());
 }
 
-// spec/history.md §3 (Current setting), notes/engine-retention-history.md Rules, 1 and 3: the
-// newest held valid setting alone decides, whatever older ones are held and in whatever order: a
-// node also holding an older one shows what a node holding only the newer shows, but where the
-// older purged on replace (one way: the newer carries a floor at its own stamp, so a body written
-// before it is under purge on replace). Of two admins' settings at one stamp the later key
-// decides, as alone. A newer setting re-shows a body still held; an older one arriving late
-// changes nothing.
+// spec/history.md §3 (In history): every setting in force since a body's replacement decides,
+// whatever order they came in: an older setting, in force before every replacement, changes
+// nothing but where it purged on replace (a body written before its end is under purge on
+// replace). Of two admins' settings at one stamp the later key is in force, as alone. A setting
+// written after a body left history shows it nowhere; one written while it was in history keeps
+// it as it says.
 #[test]
-fn ev_the_newest_setting_alone_decides() {
+fn ev_settings_in_force_since_replaced_decide() {
     // 10 written at 2, before the newer's stamp; replaced at 4 and 6
     let bodies = || vec![body(10, 2, false), body(11, 4, false), body(12, 6, false)];
     let view = |h: &Held| {
@@ -422,7 +392,7 @@ fn ev_the_newest_setting_alone_decides() {
             }
             // two admins at hour 2: node 1's key is the later
             let granted = grant(5, MINT_ADMIN, 0, 1, Some(Role::Admin), None);
-            let s = |id, by, opt| setting_by(id, by, 2, Setting { rules: vec![(REG.name, SettingEntry { history: opt, expires: None, purge_before: 0 })], default: None, written: None });
+            let s = |id, by, opt| setting_by(id, by, 2, Setting { rules: vec![(REG.name, SettingEntry { history: opt, expires: None })], default: None, written: None });
             let (lo, hi) = (s(100, MINT_ADMIN, older), s(101, 1, newer));
             for now in 6..12 {
                 let at_once = |cs: Vec<Commit>| view(&held(now, [vec![granted.clone()], cs, bodies()].concat()));
@@ -432,19 +402,19 @@ fn ev_the_newest_setting_alone_decides() {
             }
         }
     }
-    // 10 replaced at 4, kept an hour: out at 5; a newer keep of 5 hours re-shows it, an older none
-    // arriving late changes nothing
-    assert!(!listed(&world(6, &[(0, keep_after(1))], false, bodies()), REG).contains(&10));
-    assert!(listed(&world(6, &[(0, keep_after(1)), (5, keep_after(5))], false, bodies()), REG).contains(&10));
-    assert!(listed(&world(6, &[(5, keep_after(5)), (0, Opt::None)], false, bodies()), REG).contains(&10));
+    // 10 replaced at 4, kept two hours: out at 6; a keep of 5 hours written at 7 shows it nowhere,
+    // one written at 5 (heard late or not) keeps it to 9; shrinking acts at once
+    assert!(!listed(&world(7, &[(0, keep_after(2))], false, bodies()), REG).contains(&10));
+    assert!(!listed(&world(8, &[(0, keep_after(2)), (7, keep_after(5))], false, bodies()), REG).contains(&10));
+    for tl in [[(0, keep_after(2)), (5, keep_after(5))], [(5, keep_after(5)), (0, keep_after(2))]] {
+        assert!(listed(&world(8, &tl, false, bodies()), REG).contains(&10));
+    }
+    assert!(!listed(&world(5, &[(0, keep_after(5)), (5, Opt::None)], false, bodies()), REG).contains(&10));
 }
 
-// spec/history.md §4 (Purge on replace), §3 (Floor), notes/engine-retention-history.md Rules,
-// 3: content replaced under purge on replace (the setting in force by stamp at its
-// replacement purged: the oracle, from the past no node keeps) is never history at a node holding
-// that setting or a later one, however late it dates the replacement (holding fewer bodies). Each
-// setting is written by an admin holding those stamped before it (one written without the purging
-// setting carries no floor: the writer's word, as for any default)
+// spec/history.md §3 (Purge on replace): content replaced under purge on replace (the setting in
+// force by stamp at its replacement purged: the oracle) is never history at a node holding that
+// setting, however late it dates the replacement (holding fewer bodies)
 #[test]
 fn ev_purge_on_replace_content_is_never_history_however_dated() {
     let mut reached = 0;
@@ -465,7 +435,7 @@ fn ev_purge_on_replace_content_is_never_history_however_dated() {
     assert!(reached > 0);
 }
 
-// spec/history.md §3 (Floor): the greenfield counterexample, judged by `evaluate`: a keep after
+// spec/history.md §3 (Purge on replace): the greenfield counterexample, judged by `evaluate`: a keep after
 // purge on replace keeps no body written before it, so a node dating the replacement after the
 // keep shows none; a body written after it is kept as the keep says
 #[test]
@@ -511,7 +481,7 @@ fn ev_who_may_purge_changes_no_history() {
 fn ev_only_valid_settings_are_in_force_and_none_judges_validity() {
     let bodies = || vec![body(10, 1, false), body(11, 3, false)];
     // just after the grant: a write at its `ts` is concurrent with it (spec/validity.md §2.1, Position)
-    let by_writer = Commit { ts: ts(0) + 1, ..setting_by(19, 1, 0, Setting { rules: vec![(REG.name, SettingEntry { history: KEPT, expires: Some(HOUR), purge_before: 0 })], default: None, written: None }) };
+    let by_writer = Commit { ts: ts(0) + 1, ..setting_by(19, 1, 0, Setting { rules: vec![(REG.name, SettingEntry { history: KEPT, expires: Some(HOUR) })], default: None, written: None }) };
     let granted = |role| grant(5, MINT_ADMIN, 0, 1, Some(role), None);
     let h = held(4, [vec![granted(Role::Write), by_writer.clone()], bodies()].concat());
     assert!(listed(&h, REG).is_empty(), "a writer's setting is none");
@@ -566,10 +536,8 @@ fn shown_writes(h: &Held, a: Aspect) -> BTreeSet<Stamp> {
     evaluate(h).history.get(&(T, a)).map(|s| s.iter().map(|x| x.0.clone()).collect()).unwrap_or_default()
 }
 
-// spec/history.md §3 (The setting: a function of the settings and bodies held): with nothing late
-// a node that drops at the first allowed moment shows, at every moment, what a node keeping
-// everything shows under one setting, and no more under several (a newer setting may keep what an
-// earlier one let go: dropped stays dropped)
+// spec/history.md §3 (In history: leaving history is final): with nothing late a node that drops
+// at the first allowed moment shows, at every moment, what a node keeping everything shows
 #[test]
 fn ev_nothing_late_dropping_loses_no_history() {
     let mut dropped = 0;
@@ -583,11 +551,7 @@ fn ev_nothing_late_dropping_loses_no_history() {
                 n = eager(n, now);
                 let keep_all = held(now, all.iter().filter(|c| c.ts / MS <= at(now)).cloned().collect());
                 let (e, k) = (shown_writes(&n, aspect(fire)), shown_writes(&keep_all, aspect(fire)));
-                assert!(e.is_subset(&k), "{tl:?} fire {fire} now {now}: shows more");
-                // one setting, held before every body
-                if tl.iter().all(|x| x.0 == 0) && tl.len() <= 1 {
-                    assert_eq!(e, k, "{tl:?} fire {fire} now {now}");
-                }
+                assert_eq!(e, k, "{tl:?} fire {fire} now {now}");
             }
             dropped += n.commits.iter().filter(|c| c.parts.iter().any(|p| matches!(p.body, Body::Dropped(_) | Body::Missing))).count();
         }
@@ -595,9 +559,9 @@ fn ev_nothing_late_dropping_loses_no_history() {
     assert!(dropped > 0);
 }
 
-// spec/history.md §4 (the setting; dropped stays dropped): in any arrival order, late, a node
-// dropping at the first allowed moment never shows what a node holding everything does not, and
-// what it lacks it dropped itself
+// spec/history.md §3 (In history): in any arrival order, late, a node dropping at the first
+// allowed moment never shows what a node holding everything does not, and what it lacks it
+// dropped itself (fetching back, which brings it again, is not modelled here)
 #[test]
 fn ev_any_order_dropping_shows_a_subset() {
     let opts = [Opt::None, keep_after(1), KEPT, Opt::Purge];
