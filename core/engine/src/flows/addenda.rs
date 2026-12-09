@@ -484,7 +484,7 @@ fn gather(core: &Core, r: &CommitId, me: Tid, count: bool) -> Option<Gathered> {
             let v = &cm.view;
             // not made by itself; ordered before R (at its `ts` or earlier, spec/validity.md §2.1 Position); what
             // the frontier lists needs no addendum
-            if v.signer == me || v.purges || v.kind != osis_commit::Kind::Content || frontier.covers(&c) || v.ts > m.view.ts || !window(cm.received, m.view.ts, m.received) {
+            if v.author == me || v.purges || v.kind != osis_commit::Kind::Content || frontier.covers(&c) || v.ts > m.view.ts || !window(cm.received, m.view.ts, m.received) {
                 continue;
             }
             for (ai, x) in (0u32..).zip(&v.aspects) {
@@ -525,7 +525,7 @@ fn unvouched(core: &Core, r: &CommitId, g: &Gathered, me: Tid) -> BTreeMap<Tid, 
         let held: Vec<(&CommitId, &BTreeSet<Role>)> = cs.iter().filter(|(c, _)| core.ix.commits.contains_key(c)).collect();
         // a valid addendum of this node's on N against R listing the commit, read by R
         // (`Indexes::addenda_keyed`), so another removal's addenda move nothing here
-        let mine_on_n: Vec<CommitId> = core.ix.addenda_keyed.get(r).into_iter().flatten().filter(|(t, ac)| t == n && core.ix.commits.get(ac).is_some_and(|am| am.view.signer == me && am.view.aspect(n, ct::ADDENDA_AK).is_some_and(|ai| am.valid_at(ai)))).map(|(_, ac)| *ac).collect();
+        let mine_on_n: Vec<CommitId> = core.ix.addenda_keyed.get(r).into_iter().flatten().filter(|(t, ac)| t == n && core.ix.commits.get(ac).is_some_and(|am| am.view.author == me && am.view.aspect(n, ct::ADDENDA_AK).is_some_and(|ai| am.valid_at(ai)))).map(|(_, ac)| *ac).collect();
         let vouched = |c: &CommitId| mine_on_n.iter().any(|ac| core.ix.addenda.get(&(*n, *ac)).is_some_and(|x| x.entries.iter().any(|(removal, list)| removal == r && list.contains(c))));
         let needs: BTreeSet<Role> = held.iter().filter(|(c, _)| !vouched(c)).flat_map(|(_, qs)| qs.iter().copied()).collect();
         if !needs.is_empty() {

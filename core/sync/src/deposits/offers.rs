@@ -63,7 +63,7 @@ pub trait Judge {
 
 impl Judge for osis_engine::Engine {
     fn deposit_key(&mut self, s: &Unit) -> Result<Option<SigningSecret>> {
-        Ok(self.signers(s)?.deposit)
+        Ok(self.signing_keys(s)?.deposit)
     }
     fn head_deposit_key(&mut self, s: &Unit, head: &SrcHead) -> Result<Option<SigningSecret>> {
         Ok(self.read_credentials(s)?.and_then(|c| head.sync.iter().find_map(|(k, _)| c.at(&k.to_bytes())).map(|h| h.deposit.clone())))

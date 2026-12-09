@@ -96,13 +96,13 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
             core.note_boxes(a.tid);
         }
         core.ix.invalid.remove(&k, id);
-        core.ix.by_thing.remove(&(a.tid, v.signer), id);
+        core.ix.by_thing.remove(&(a.tid, v.author), id);
         core.ix.purges_on.remove(&a.tid, id);
         if a.ak.as_str() == osis_commit::retention::RETENTION {
             super::validity::forget_setting(core, &a.tid, id);
         }
         if v.form.counted() && v.kind.has_own_writes() && a.lo < a.hi {
-            core.ix.ranges.remove(&(a.tid, a.ak.clone(), v.form.own_source(v.signer, *id)), &(a.lo, *id));
+            core.ix.ranges.remove(&(a.tid, a.ak.clone(), v.form.own_source(v.author, *id)), &(a.lo, *id));
         }
         super::atomic::forget_snapshot(core, &a.tid, &a.ak, id);
         // a memory commit's aspect holds no durable one (ephemeral aspects): one row per aspect;
@@ -120,7 +120,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     }
     // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
     if let Some(x) = v.other_purge_author() {
-        core.ix.by_acting.remove(&(x, v.signer), id);
+        core.ix.by_acting.remove(&(x, v.author), id);
         // the last held commit acting as it was a need (`retention::needed::Need::Acting`)
         if core.acting_for(&x).next().is_none() {
             core.note_lost(x);

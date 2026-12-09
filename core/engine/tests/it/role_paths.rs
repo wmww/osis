@@ -243,7 +243,7 @@ pub(crate) fn walk_afresh(e: &osis_engine::Engine) -> (osis_perm::paths::Paths, 
             }
         }
         if !parts.is_empty() {
-            commits.push(Commit { id, ts: h.ts, signer: h.signer, key: e.core.created(&h.signer).and_then(|r| r.key()).expect("a held commit's author's record"), parts });
+            commits.push(Commit { id, ts: h.ts, author: h.signer, key: e.core.created(&h.signer).and_then(|r| r.key()).expect("a held commit's author's record"), parts });
         }
     }
     // every record up each named thing's chain, each record's holder
@@ -270,8 +270,8 @@ pub(crate) fn differs_from_afresh(e: &osis_engine::Engine) -> Vec<String> {
         let old = tl.is_applied(w);
         let new = matches!(paths.status(nid), Some(osis_perm::paths::Status::Applied | osis_perm::paths::Status::MayGrant));
         if old != new {
-            let (signer, holder, _) = tl.grant_op(w).unwrap();
-            out.push(format!("grant write {:?} by {signer:?} on ({holder:?}, {t:?}): engine {old}, afresh {:?}", w.0, paths.status(nid)));
+            let (author, holder, _) = tl.grant_op(w).unwrap();
+            out.push(format!("grant write {:?} by {author:?} on ({holder:?}, {t:?}): engine {old}, afresh {:?}", w.0, paths.status(nid)));
         }
     }
     let finals = paths.finals();

@@ -116,7 +116,7 @@ pub const CREATION_ID: CommitId = 2_000_000;
 /// Thing `t`'s creation commit (one `created.0` part), by `author` at `ts`.
 pub fn creation(t: ThingId, link: RecordLink, author: NodeId, ts: u64, purge_by: PurgeBy, expires: Option<u64>) -> Commit {
     let part = Part { thing: t, aspect: Aspect::CREATED, purge_by, body: Body::Held(Delta::Created(link)), stripped: Default::default(), replaces: None };
-    Commit { id: CREATION_ID + t, signer: author, author: author, paths: Default::default(), ts, expires, kind: CommitKind::Content, parts: vec![part], purge: vec![], frontier: None, undoes: None, own_cover: false, boxes: vec![] }
+    Commit { id: CREATION_ID + t, author, purge_author: author, paths: Default::default(), ts, expires, kind: CommitKind::Content, parts: vec![part], purge: vec![], frontier: None, undoes: None, own_cover: false, boxes: vec![] }
 }
 
 /// Every `CREATIONS` thing's creation, an hour before `START`, durable and purgeable by admins.
@@ -246,13 +246,13 @@ pub fn history(seed: u64, n: usize) -> Held {
             let d = Delta::Retention(setting(&mut r, START));
             let part = plain_part(t, Aspect::RETENTION, PurgeBy::Admin, d);
             let id = new_id(&mut r);
-            commits.push(Commit { id, signer: chief, author: chief, paths: Default::default(), ts: (START - HOUR / 2) * MS + k as u64, expires: None, kind: CommitKind::Content, parts: vec![part], purge: vec![], frontier: None, undoes: None, own_cover: false, boxes: vec![] });
+            commits.push(Commit { id, author: chief, purge_author: chief, paths: Default::default(), ts: (START - HOUR / 2) * MS + k as u64, expires: None, kind: CommitKind::Content, parts: vec![part], purge: vec![], frontier: None, undoes: None, own_cover: false, boxes: vec![] });
         }
     }
     let base = |id, author, ts| Commit {
         id,
-        signer: author,
-        author: author, paths: Default::default(),
+        author,
+        purge_author: author, paths: Default::default(),
         ts,
         expires: None,
         kind: CommitKind::Content,
@@ -315,7 +315,7 @@ pub fn history(seed: u64, n: usize) -> Held {
                 let may_grant = role.is_some() && r.chance(15);
                 let until = (role.is_some() && r.chance(25)).then(|| w + r.below(4) * HOUR);
                 let frontier = (role != Some(Role::Admin))
-                    .then(|| commits.iter().filter(|c| c.signer == holder && r.chance(60)).map(|c| c.id).collect());
+                    .then(|| commits.iter().filter(|c| c.author == holder && r.chance(60)).map(|c| c.id).collect());
                 let e = GrantWrite { holder, role, may_grant, until };
                 Commit { kind: CommitKind::Role, frontier, parts: vec![role_part(thing, e)], ..base(id, author, ts) }
             } else if sub < 70 {
@@ -366,7 +366,7 @@ pub fn history(seed: u64, n: usize) -> Held {
             let item = match if tp.aspect == Aspect::CREATED { 1 } else { k } {
                 0 => PurgeItem::Commit { commit: target.id, thing: tp.thing, aspect: tp.aspect },
                 1 => PurgeItem::Aspect { thing: tp.thing, aspect: tp.aspect },
-                _ => PurgeItem::Author { thing: tp.thing, aspect: tp.aspect, author: target.signer },
+                _ => PurgeItem::Author { thing: tp.thing, aspect: tp.aspect, author: target.author },
             };
             let ws = set(ts, id, r.below(5) as i64);
             // the chief, else often a node a grant names on the thing: a grant or lowering between
@@ -430,7 +430,7 @@ pub fn history(seed: u64, n: usize) -> Held {
             }
         };
         let c = stated(&mut r, c, &commits);
-        let author = c.signer;
+        let author = c.author;
         let content = c.kind == CommitKind::Content;
         commits.push(c);
         // a writer applying a kill of a purge-on-replace body it holds covers it in that transaction
@@ -483,7 +483,7 @@ fn stated(r: &mut Rng, c: Commit, commits: &[Commit]) -> Commit {
         .chain(CREATIONS.iter().filter_map(|&(t, link, _)| Some((link.mint_admin()?, t))))
         .collect();
     let things: BTreeSet<ThingId> = c.clone().along(&[]).paths.into_keys().collect();
-    let through: Vec<ThingId> = HOLDERS.iter().copied().filter(|&x| x != c.signer && granted.contains(&(c.signer, x)) && things.iter().all(|&t| x != t && granted.contains(&(x, t)))).collect();
+    let through: Vec<ThingId> = HOLDERS.iter().copied().filter(|&x| x != c.author && granted.contains(&(c.author, x)) && things.iter().all(|&t| x != t && granted.contains(&(x, t)))).collect();
     let x = if !through.is_empty() && r.chance(50) {
         r.pick(&through)
     } else if r.chance(3) {
@@ -491,7 +491,7 @@ fn stated(r: &mut Rng, c: Commit, commits: &[Commit]) -> Commit {
     } else {
         return c;
     };
-    let author = if r.chance(50) { x } else { c.signer };
+    let author = if r.chance(50) { x } else { c.author };
     Commit { author, ..c.along(&[x]) }
 }
 

@@ -64,25 +64,25 @@ impl World {
         }
         v
     }
-    /// The grants the path `signer` states for a part on `thing` uses (spec/permissions.md §1.4
+    /// The grants the path `author` states for a part on `thing` uses (spec/permissions.md §1.4
     /// Path, Hops, the key hop left out), and which of them are record grants; `None` where its
     /// members name a thing twice or its marks are invalid. `holder`: the part's holder, for an
     /// grant write (a path ending at it is a self-removal's).
-    pub fn hops(&self, signer: NodeId, path: &Path, thing: ThingId, holder: Option<NodeId>) -> Option<Vec<(Hop, bool)>> {
-        let key = (signer, path.clone(), thing, holder);
+    pub fn hops(&self, author: NodeId, path: &Path, thing: ThingId, holder: Option<NodeId>) -> Option<Vec<(Hop, bool)>> {
+        let key = (author, path.clone(), thing, holder);
         if let Some(h) = self.hops.lock().unwrap().get(&key) {
             return h.clone();
         }
-        let h = self.hops_afresh(signer, path, thing, holder);
+        let h = self.hops_afresh(author, path, thing, holder);
         self.hops.lock().unwrap().insert(key, h.clone());
         h
     }
-    fn hops_afresh(&self, signer: NodeId, path: &Path, thing: ThingId, holder: Option<NodeId>) -> Option<Vec<(Hop, bool)>> {
-        let names = Interned::new(self.links.keys().copied().chain(self.links.values().filter_map(|l| l.mint_admin())).chain([signer, thing]).chain(path.things.iter().copied()).chain(holder));
+    fn hops_afresh(&self, author: NodeId, path: &Path, thing: ThingId, holder: Option<NodeId>) -> Option<Vec<(Hop, bool)>> {
+        let names = Interned::new(self.links.keys().copied().chain(self.links.values().filter_map(|l| l.mint_admin())).chain([author, thing]).chain(path.things.iter().copied()).chain(holder));
         let mut w = paths::World::new(&self.record_grants(&names));
         let things: Vec<paths::Thing> = path.things.iter().map(|&t| names.thing(t)).collect();
         let kind = holder.map_or(Kind::Content, |h| Kind::set(names.thing(h), roles_model::Role::None));
-        let i = w.push_marked(names.thing(signer), 0, &things, names.thing(thing), kind, &path.direct);
+        let i = w.push_marked(names.thing(author), 0, &things, names.thing(thing), kind, &path.direct);
         w.well(i).then(|| w.hops(i).iter().map(|&e| ((names.id(e.0), names.id(e.1)), w.is_record(e))).collect())
     }
     /// The grants of the path `c` states for each thing it writes, that thing its last member: its
@@ -90,7 +90,7 @@ impl World {
     pub fn stated(&self, c: &Commit) -> BTreeSet<Hop> {
         let empty = Path::default();
         let things: BTreeSet<ThingId> = c.parts.iter().map(|p| p.thing).collect();
-        things.into_iter().flat_map(|t| self.hops(c.signer, c.paths.get(&t).unwrap_or(&empty), t, None).unwrap_or_default()).map(|x| x.0).collect()
+        things.into_iter().flat_map(|t| self.hops(c.author, c.paths.get(&t).unwrap_or(&empty), t, None).unwrap_or_default()).map(|x| x.0).collect()
     }
     fn record_grants(&self, names: &Interned) -> Vec<paths::Grant> {
         self.links.iter().filter_map(|(&t, l)| Some((names.thing(l.mint_admin()?), names.thing(t)))).collect()
@@ -187,7 +187,7 @@ impl Timeline {
                 let purge = c.purge.iter().map(|i| match *i {
                     PurgeItem::Commit { thing, .. } | PurgeItem::Aspect { thing, .. } | PurgeItem::Author { thing, .. } => thing,
                 });
-                [c.signer, c.author].into_iter().chain(parts).chain(paths).chain(purge).chain(grants(c).into_iter().map(|e| e.holder)).collect::<Vec<_>>()
+                [c.author, c.purge_author].into_iter().chain(parts).chain(paths).chain(purge).chain(grants(c).into_iter().map(|e| e.holder)).collect::<Vec<_>>()
             })),
         );
         let until = |u: u64| u.saturating_mul(MS);
@@ -219,7 +219,7 @@ impl Timeline {
         let mut held = paths::Set::new();
         for (c, ofs) in plan {
             let joined = viewed.contains_key(&c.id);
-            let (signer, ts) = (tl.names.thing(c.signer), time(c.ts));
+            let (author, ts) = (tl.names.thing(c.author), time(c.ts));
             let mut ids = Vec::new();
             for of in ofs {
                 let (thing, kinds, part): (ThingId, Vec<Kind>, Option<&Part>) = match of {
@@ -264,11 +264,11 @@ impl Timeline {
                 let path = c.paths.get(&thing).unwrap_or(&empty);
                 let things: Vec<paths::Thing> = path.things.iter().map(|&t| tl.names.thing(t)).collect();
                 // the purge author: a member of the part's path (spec/history.md §2), by its index
-                let members: Vec<ThingId> = [c.signer].into_iter().chain(path.things.iter().copied()).chain([thing]).collect();
-                let author = members.iter().position(|&m| m == c.author);
+                let members: Vec<ThingId> = [c.author].into_iter().chain(path.things.iter().copied()).chain([thing]).collect();
+                let purge_ix = members.iter().position(|&m| m == c.purge_author);
                 for kind in kinds {
                     let grant = matches!(kind, Kind::Grant { .. });
-                    let i = tl.w.push_marked(signer, ts, &things, tl.names.thing(thing), kind, &path.direct);
+                    let i = tl.w.push_marked(author, ts, &things, tl.names.thing(thing), kind, &path.direct);
                     assert!(tl.ids[&of].contains(&i), "a world part where it was planned");
                     ids.push(i);
                     if let Some(p) = part {
@@ -285,12 +285,12 @@ impl Timeline {
                             PurgeBy::Writer => paths::PurgeBy::Writer,
                         };
                     }
-                    if let (Some(ix), false) = (author, grant) {
+                    if let (Some(ix), false) = (purge_ix, grant) {
                         tl.w.authored(i, ix.min(path.things.len() + 1));
                     }
                     // held: a part of an applied commit; a delta whose path leaves its commit's
                     // purge author out holds nothing (spec/history.md §2)
-                    if joined && (grant || author.is_some()) {
+                    if joined && (grant || purge_ix.is_some()) {
                         held.insert(i);
                     }
                 }

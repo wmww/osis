@@ -45,7 +45,7 @@ pub struct CommitBuilder {
     pub kind: Kind,
     pub ts: Ts,
     /// The thing it is signed as (spec/wire.md §4 field 1).
-    pub signer: Tid,
+    pub author: Tid,
     /// The one path it states in the clear (spec/wire.md §4 field 2), where `split` is `None`.
     pub path: Path,
     /// The split form it states instead, where the things' own paths are not one `Path`.
@@ -68,7 +68,7 @@ pub struct CommitBuilder {
     /// The adminless mark (`Header::adminless`).
     pub adminless: bool,
     /// The header names the signing key (`Signer`'s second form): set where the key is not the
-    /// one `signer`'s record holds.
+    /// one `author`'s record holds.
     pub name_key: bool,
     /// The blob bound the commit is checked against: `MAX_BLOB` (tests shrink it).
     pub(crate) max_blob: usize,
@@ -102,8 +102,8 @@ fn build_err(e: Error) -> Error {
 }
 
 impl CommitBuilder {
-    pub fn new(kind: Kind, ts: Ts, signer: Tid, path: Path, form: Form) -> CommitBuilder {
-        CommitBuilder { kind, ts, signer, path, split: None, form, expires: None, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, adminless: false, name_key: false, max_blob: MAX_BLOB }
+    pub fn new(kind: Kind, ts: Ts, author: Tid, path: Path, form: Form) -> CommitBuilder {
+        CommitBuilder { kind, ts, author, path, split: None, form, expires: None, aspects: Vec::new(), purge: Vec::new(), undoes: None, frontier: None, blind: None, ephemeral: None, own_cover: false, adminless: false, name_key: false, max_blob: MAX_BLOB }
     }
 
     /// Builds the header (lists above `CHUNK_THRESHOLD` go by link through `sink`), signs it,
@@ -156,7 +156,7 @@ impl CommitBuilder {
         let mut path_keys = BTreeMap::new();
         let path = match &self.split {
             None => {
-                self.path.check(&self.signer).map_err(build_err)?;
+                self.path.check(&self.author).map_err(build_err)?;
                 Paths::One(self.path.clone())
             }
             Some(sw) => {
@@ -170,12 +170,12 @@ impl CommitBuilder {
                     es.push(Split::seal(&key, &listed.0, listed.1)?);
                     path_keys.insert(i, key);
                 }
-                Paths::Split(Split { author: sw.author.filter(|a| *a != self.signer), entries: es })
+                Paths::Split(Split { author: sw.author.filter(|a| *a != self.author), entries: es })
             }
         };
 
         let mut header = Header {
-            signer: self.signer,
+            signer: self.author,
             // the key named is the one that signs: a writer never names another
             key: self.name_key.then(|| osis_base::SignKey(key.verifying_key().to_bytes())),
             path,
@@ -203,7 +203,7 @@ impl CommitBuilder {
         let list_key = if lists.is_empty() {
             None
         } else {
-            let dedup = secrets.dedup(&self.signer).ok_or(Error::Build("dedup secret of the author not supplied"))?;
+            let dedup = secrets.dedup(&self.author).ok_or(Error::Build("dedup secret of the author not supplied"))?;
             Some(header.list_secret_for(&dedup, &|f| lists.iter().any(|(g, _)| *g == f)))
         };
         for (f, bytes) in lists {

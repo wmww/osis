@@ -73,7 +73,7 @@ fn within_limits(core: &Core, a: &Tid, st: &osis_crdt::Fragment) -> BTreeMap<Box
             if ts < intro_ts || ts == intro_ts && c != intro {
                 continue;
             }
-            let point = osis_perm::Point { ts, node: meta.view.signer, commit: c };
+            let point = osis_perm::Point { ts, node: meta.view.author, commit: c };
             if !on.grant_after(&holder, point).is_some_and(|g| !g.says_retain() && g.role >= bk.role) {
                 continue;
             }

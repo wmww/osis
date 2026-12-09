@@ -86,9 +86,9 @@ impl Path {
         Path { purge: 1, things: vec![x], direct: 0 }
     }
 
-    /// The purge author it names, `signer` for index 0.
-    pub fn purge_author(&self, signer: Tid) -> Tid {
-        self.purge.checked_sub(1).and_then(|j| self.things.get(j)).copied().unwrap_or(signer)
+    /// The purge author it names, `author` for index 0.
+    pub fn purge_author(&self, author: Tid) -> Tid {
+        self.purge.checked_sub(1).and_then(|j| self.things.get(j)).copied().unwrap_or(author)
     }
 
     /// The things between the author and `t` along which it writes `t` (spec/permissions.md §1.4
@@ -102,11 +102,11 @@ impl Path {
     }
 
     /// The one path off which every `(thing, own path)` of `each` is read (`to` of each thing
-    /// equal to its own path's), its index naming `author`; `None` where they are no one path
-    /// (the split form) or `author` is not on it. Of the paths that serve, the one listing a
+    /// equal to its own path's), its index naming `purge_author`; `None` where they are no one path
+    /// (the split form) or `purge_author` is not on it. Of the paths that serve, the one listing a
     /// written thing last where that is the end of every other thing's path, or the first thing's
     /// own as stated.
-    pub fn one_of<'a>(each: impl IntoIterator<Item = (&'a Tid, &'a Path)> + Clone, signer: Tid, author: Tid) -> Option<Path> {
+    pub fn one_of<'a>(each: impl IntoIterator<Item = (&'a Tid, &'a Path)> + Clone, author: Tid, purge_author: Tid) -> Option<Path> {
         let (t0, p0) = each.clone().into_iter().next()?;
         // the first thing is the end, or one hop past it
         let below = p0.to(t0).to_vec();
@@ -116,7 +116,7 @@ impl Path {
             if !each.clone().into_iter().all(|(t, p)| q.to(t) == p.to(t) && q.direct == p.direct) {
                 return None;
             }
-            let purge = if author == signer { 0 } else { 1 + q.things.iter().position(|x| *x == author)? };
+            let purge = if purge_author == author { 0 } else { 1 + q.things.iter().position(|x| *x == purge_author)? };
             Some(Path { purge, ..q })
         })
     }
@@ -132,34 +132,34 @@ impl Path {
         put_listed(out, Some(self.purge as u64), &self.things, self.direct);
     }
 
-    /// Reads a `Path` of a commit signed by `signer`: i ≤ k, k ≤ `MAX_PATH_THINGS`, no tid twice
-    /// and none equal to `signer` (spec/wire.md §4), else malformed.
-    pub(crate) fn read(v: Item, signer: &Tid) -> Result<Path, Error> {
+    /// Reads a `Path` of a commit signed by `author`: i ≤ k, k ≤ `MAX_PATH_THINGS`, no tid twice
+    /// and none equal to `author` (spec/wire.md §4), else malformed.
+    pub(crate) fn read(v: Item, author: &Tid) -> Result<Path, Error> {
         let l: Vec<Item> = item::list(v)?.iter().collect();
         let (first, rest) = l.split_first().ok_or(Error::Malformed("empty path"))?;
         let purge = item::idx(*first)?;
         let (things, direct) = read_listed(rest)?;
         let p = Path { purge, things, direct };
-        p.check(signer)?;
+        p.check(author)?;
         Ok(p)
     }
 
-    /// The decoder's rules on a path of a commit signed by `signer` (spec/wire.md §4).
-    pub(crate) fn check(&self, signer: &Tid) -> Result<(), Error> {
+    /// The decoder's rules on a path of a commit signed by `author` (spec/wire.md §4).
+    pub(crate) fn check(&self, author: &Tid) -> Result<(), Error> {
         if self.purge > self.things.len() {
             return Err(Error::Malformed("purge-author index out of range"));
         }
         if past(self.direct, self.things.len()) {
             return Err(Error::Malformed("path marks a hop past its own"));
         }
-        listed_ok(&self.things, signer).then_some(()).ok_or(Error::Malformed("path longer than MAX_PATH_THINGS, or listing a thing twice or its author"))
+        listed_ok(&self.things, author).then_some(()).ok_or(Error::Malformed("path longer than MAX_PATH_THINGS, or listing a thing twice or its author"))
     }
 }
 
 /// `Path`'s rules on listed things: at most `MAX_PATH_THINGS`, no tid twice, none the author.
-fn listed_ok(things: &[Tid], signer: &Tid) -> bool {
+fn listed_ok(things: &[Tid], author: &Tid) -> bool {
     let mut seen = BTreeSet::new();
-    things.len() <= MAX_PATH_THINGS && things.iter().all(|t| t != signer && seen.insert(*t))
+    things.len() <= MAX_PATH_THINGS && things.iter().all(|t| t != author && seen.insert(*t))
 }
 
 // For Tess 3 (notes/path-form.md): what a split entry's size shows of the count of things its path
@@ -270,10 +270,10 @@ impl Split {
         self.entries.iter().for_each(|e| put_bytes(out, e));
     }
 
-    fn read(v: Item, signer: &Tid) -> Result<Split, Error> {
+    fn read(v: Item, author: &Tid) -> Result<Split, Error> {
         let Some([a, es]) = item::list(v)?.tuple() else { return Err(Error::Malformed("split path arity")) };
-        let author = item::opt(a)?.map(item::tid).transpose()?;
-        if author == Some(*signer) {
+        let purge_author = item::opt(a)?.map(item::tid).transpose()?;
+        if purge_author == Some(*author) {
             return Err(Error::Malformed("split path naming its author as purge author"));
         }
         let entries = item::list(es)?.iter().map(|e| e.as_bytes().map(<[u8]>::to_vec).ok_or(Error::Malformed("split path entry"))).collect::<Result<Vec<_>, _>>()?;
@@ -281,7 +281,7 @@ impl Split {
             return Err(Error::Malformed("split path of fewer than two things"));
         }
         entries_ok(&entries)?;
-        Ok(Split { author, entries })
+        Ok(Split { author: purge_author, entries })
     }
 }
 
@@ -300,11 +300,11 @@ pub(crate) fn entries_ok(entries: &[Vec<u8>]) -> Result<(), Error> {
 }
 
 impl Paths {
-    /// Its one purge author (spec/history.md §2), `signer` where it names none.
-    pub fn purge_author(&self, signer: Tid) -> Tid {
+    /// Its one purge author (spec/history.md §2), `author` where it names none.
+    pub fn purge_author(&self, author: Tid) -> Tid {
         match self {
-            Paths::One(p) => p.purge_author(signer),
-            Paths::Split(s) => s.author.unwrap_or(signer),
+            Paths::One(p) => p.purge_author(author),
+            Paths::Split(s) => s.author.unwrap_or(author),
         }
     }
 
@@ -316,10 +316,10 @@ impl Paths {
     }
 
     /// Reads a header's `path`: a `Path` (its first item a uint) or a `Split`.
-    pub(crate) fn read(v: Item, signer: &Tid) -> Result<Paths, Error> {
+    pub(crate) fn read(v: Item, author: &Tid) -> Result<Paths, Error> {
         match item::list(v)?.first() {
-            Some(first) if first.as_uint().is_some() => Ok(Paths::One(Path::read(v, signer)?)),
-            _ => Ok(Paths::Split(Split::read(v, signer)?)),
+            Some(first) if first.as_uint().is_some() => Ok(Paths::One(Path::read(v, author)?)),
+            _ => Ok(Paths::Split(Split::read(v, author)?)),
         }
     }
 }
@@ -336,18 +336,18 @@ pub enum ThingPath {
 }
 
 /// Reads the things thing `t`'s entry lists, opened, against the commit's author and purge author
-/// `author`: `Path`'s rules, `t` listed last if at all, and `author` among `t`'s members
-/// [author, listed…, t].
-pub(crate) fn thing_path(listed: Option<(Vec<Tid>, Marks)>, signer: &Tid, author: &Tid, t: &Tid) -> ThingPath {
+/// `purge_author`: `Path`'s rules, `t` listed last if at all, and `purge_author` among `t`'s
+/// members [author, listed…, t].
+pub(crate) fn thing_path(listed: Option<(Vec<Tid>, Marks)>, author: &Tid, purge_author: &Tid, t: &Tid) -> ThingPath {
     let Some((mut things, direct)) = listed else { return ThingPath::Bad };
-    if !listed_ok(&things, signer) || things.iter().rev().skip(1).any(|x| x == t) {
+    if !listed_ok(&things, author) || things.iter().rev().skip(1).any(|x| x == t) {
         return ThingPath::Bad;
     }
-    let purge = if author == signer {
+    let purge = if purge_author == author {
         0
-    } else if let Some(j) = things.iter().position(|x| x == author) {
+    } else if let Some(j) = things.iter().position(|x| x == purge_author) {
         j + 1
-    } else if author == t {
+    } else if purge_author == t {
         things.push(*t);
         things.len()
     } else {

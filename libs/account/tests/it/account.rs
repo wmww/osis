@@ -331,12 +331,12 @@ fn layout(e: &mut osis::internals::engine::Engine, before: &[osis::internals::Ra
     };
     for id in e.commit_ids().into_iter().filter(|id| !before.contains(id)) {
         let v = osis::internals::engine::engine::View::of(&e.header(&id).unwrap(), None);
-        let signer = name(v.signer);
+        let author = name(v.author);
         if v.aspects.iter().all(|a| a.ak.as_str() == "dial.0") {
             continue;
         }
         let entries: Vec<String> = v.aspects.iter().filter(|a| !a.ak.as_str().starts_with("realm:")).map(|a| format!("{} {}", name(a.tid), a.ak.as_str())).collect();
-        out.push(format!("{:?} by {signer}: {}", v.kind, entries.join(", ")));
+        out.push(format!("{:?} by {author}: {}", v.kind, entries.join(", ")));
         let keyed = ["keys.0", "secrets.0", "sync.0", "created.0", "dial.0"];
         valued.extend(v.aspects.iter().filter(|a| !keyed.contains(&a.ak.as_str()) && !a.ak.as_str().starts_with("realm:")).map(|a| (name(a.tid), a.tid, a.ak.clone())));
     }

@@ -430,7 +430,7 @@ fn scope(e: &mut Engine, hist: &History, held: &[(CommitId, Arc<Header>, bool)])
 }
 
 fn convert(e: &mut Engine, hist: &History) -> Input {
-    // the things the headers name take ids in tid order: keys `(ts, signer, commit)` and a
+    // the things the headers name take ids in tid order: keys `(ts, author, commit)` and a
     // commit's parts by thing order alike (spec/validity.md §1.2); a thing only a body
     // names (a holder) takes the next id
     let stated = |h: &Header| match &h.path {
@@ -581,7 +581,7 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
                 }
             })
             .collect();
-        let (signer, author) = (cv.id(&h.signer), cv.id(&e.commit_purge_author(id).unwrap_or(h.signer)));
+        let (author, purge_author) = (cv.id(&h.signer), cv.id(&e.commit_purge_author(id).unwrap_or(h.signer)));
         // the path stated for each thing written: read off the header's one path, or the entry
         // of a split commit as this node opened it; one that opened as bad, or not at all, names
         // the author, which no path may (the part is invalid)
@@ -594,12 +594,12 @@ fn convert(e: &mut Engine, hist: &History) -> Input {
             };
             let path = match one {
                 Some(p) => hm::Path { things: p.to(&t).iter().map(|x| cv.id(x)).collect(), direct: (0..128).filter(|j| p.direct >> j & 1 == 1).collect() },
-                None => hm::Path::along(&[signer]),
+                None => hm::Path::along(&[author]),
             };
             paths.insert(cv.id(&t), path);
         }
         let undoes = h.undoes.as_ref().map(|c| cv.commit(c));
-        commits.push(hm::Commit { id: unit_tid, signer, author, paths, ts: h.ts.to_u64(), expires: h.expires, kind, parts, purge, frontier, undoes, own_cover: h.own_cover, boxes: vec![] });
+        commits.push(hm::Commit { id: unit_tid, author, purge_author, paths, ts: h.ts.to_u64(), expires: h.expires, kind, parts, purge, frontier, undoes, own_cover: h.own_cover, boxes: vec![] });
     }
     let me = cv.id(&e.tid());
     // every record the node holds of an id named, mint admins naming more
@@ -808,7 +808,7 @@ pub(crate) fn compare(e: &mut Engine, hist: &History, cov: &mut Coverage, drops:
         });
         reach("undo commits", cs.iter().filter(|c| c.undoes.is_some()).count());
         reach("commits listing a thing", cs.iter().filter(|c| c.paths.values().any(|p| !p.things.is_empty())).count());
-        reach("commits by a listed purge author", cs.iter().filter(|c| c.author != c.signer).count());
+        reach("commits by a listed purge author", cs.iter().filter(|c| c.purge_author != c.author).count());
         let addenda = cs.iter().flat_map(|c| c.parts.iter()).filter(|p| matches!(&p.body, hm::Body::Held(hm::Delta::Addenda(es)) if !es.is_empty())).count();
         reach("addenda", addenda);
         if addenda > 0 {
@@ -816,7 +816,7 @@ pub(crate) fn compare(e: &mut Engine, hist: &History, cov: &mut Coverage, drops:
         }
         reach("may-grant grants", grants().filter(|(_, e)| e.may_grant).count());
         reach("untils", grants().filter(|(_, e)| e.until.is_some()).count());
-        reach("own grant writes", grants().filter(|(c, e)| e.holder == c.signer).count());
+        reach("own grant writes", grants().filter(|(c, e)| e.holder == c.author).count());
         reach("removals with no frontier", grants().filter(|(c, e)| e.role.is_none() && e.holder != NOBODY && c.frontier.is_none()).count());
     }
     // the model's input on the things `what` is about: now, things, their commits

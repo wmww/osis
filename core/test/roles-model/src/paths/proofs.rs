@@ -86,12 +86,12 @@ impl ProofWorld {
     }
 }
 
-/// One grant write on A by `signer` at `ts`: `holder` set to `role` (a self-removal where the
+/// One grant write on A by `author` at `ts`: `holder` set to `role` (a self-removal where the
 /// holder is the author), its frontier honest over `received` where it lowers.
-fn write(w: &mut World, signer: Thing, ts: u32, holder: Thing, role: Role, received: &dyn Fn(Id) -> bool) -> Id {
-    let lowers = role < Role::Admin && holder != signer;
+fn write(w: &mut World, author: Thing, ts: u32, holder: Thing, role: Role, received: &dyn Fn(Id) -> bool) -> Id {
+    let lowers = role < Role::Admin && holder != author;
     let f = if lowers { w.through((holder, A), |i| received(i)) } else { vec![] };
-    w.grant(signer, ts, &[], A, holder, role, &f)
+    w.grant(author, ts, &[], A, holder, role, &f)
 }
 
 /// The setup: N1 (A's mint admin) grants N2 admin and N3 `r3` at 1.
@@ -388,7 +388,7 @@ pub fn proof_trace(m: &ProofWorld) -> String {
         .iter()
         .enumerate()
         .map(|(i, c)| match &c.kind {
-            Kind::Grant { holder, role, frontier, .. } => format!("{i}: {} sets {holder} {role:?} at {} listing {:?}", c.signer, c.ts, frontier.values().flatten().collect::<Vec<_>>()),
+            Kind::Grant { holder, role, frontier, .. } => format!("{i}: {} sets {holder} {role:?} at {} listing {:?}", c.author, c.ts, frontier.values().flatten().collect::<Vec<_>>()),
             k => format!("{i}: {k:?}"),
         })
         .collect();

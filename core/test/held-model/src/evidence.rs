@@ -991,8 +991,8 @@ pub enum Joint {
 
 impl World {
     /// The things signing a written commit that have no unit: what a node acts as.
-    pub fn signers(&self, st: &State) -> Things {
-        st.written.iter().map(|&i| self.w.commits[i].signer).filter(|a| !self.unit_tids.contains(a)).collect()
+    pub fn authors(&self, st: &State) -> Things {
+        st.written.iter().map(|&i| self.w.commits[i].author).filter(|a| !self.unit_tids.contains(a)).collect()
     }
     /// The grants a reading gives a role on (records included): the read graph paths run over.
     fn role_grants(&self, rd: &paths::Reading) -> BTreeSet<Grant> {
@@ -1080,7 +1080,7 @@ impl World {
         for &s in &self.unit_tids {
             let owed = self.owed_bodies(st, s);
             let refv = self.verdicts(&self.reference(rule, st, s, &Set::new()), &owed);
-            for a in self.signers(st) {
+            for a in self.authors(st) {
                 // the paths it would write along: the world's, and those its own reading shows,
                 // each holder's stub on any of them held (every path, found by what it holds),
                 // until its reading shows no path more
@@ -1676,16 +1676,16 @@ pub fn wide(seed: u64, len: usize, opt: Wide) -> World {
     w
 }
 
-/// A path for `signer` in a `wide` world and the thing written at its end: three times in four a
-/// walk from `signer` along grants some grant write set (granted, removed or junk; one to five
+/// A path for `author` in a `wide` world and the thing written at its end: three times in four a
+/// walk from `author` along grants some grant write set (granted, removed or junk; one to five
 /// things), else a random increasing subset of the things before a random target.
-fn wide_route(w: &World, rng: &mut roles_model::Rng, signer: Thing) -> (Vec<Thing>, Thing) {
+fn wide_route(w: &World, rng: &mut roles_model::Rng, author: Thing) -> (Vec<Thing>, Thing) {
     use names::*;
     let things = [A, O, H, D, R];
     if rng.below(4) != 0 {
         let grants: BTreeSet<Grant> = (0..w.by.len()).filter_map(|i| w.w.sets(i)).chain(w.w.records.iter().copied()).filter(|e| things.contains(&e.1)).collect();
         let mut path: Vec<Thing> = vec![];
-        let mut cur = signer;
+        let mut cur = author;
         loop {
             let next: Vec<Thing> = grants.iter().filter(|e| e.0 == cur && !path.contains(&e.1)).map(|e| e.1).collect();
             if next.is_empty() {
@@ -1827,9 +1827,9 @@ pub fn story_world(sim: &paths::Sim, units: usize) -> World {
             retagged = true;
         }
         let c = &sim.w.commits[i];
-        let signer = if sim.hostile_moves.contains_key(&i) { X } else { c.signer };
-        let n = *node.entry(signer).or_insert_with(|| {
-            w.nodes.push(Node { honest: signer != X, syncs: Things::new(), stamps: None });
+        let author = if sim.hostile_moves.contains_key(&i) { X } else { c.author };
+        let n = *node.entry(author).or_insert_with(|| {
+            w.nodes.push(Node { honest: author != X, syncs: Things::new(), stamps: None });
             w.nodes.len() - 1
         });
         let mine: Vec<Thing> = c.path.iter().copied().chain([c.on]).filter(|x| w.unit_tids.contains(x)).collect();

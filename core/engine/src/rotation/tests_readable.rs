@@ -30,7 +30,7 @@ fn deciders(lp: &mut LocalPeer, i: usize, g: Tid, h: Tid) -> BTreeSet<CommitId> 
     let tl = lp.peers[i].engine.core.timelines().get(&g).cloned();
     let Some(tl) = tl else { return BTreeSet::new() };
     let held: Vec<(CommitId, Tid, Tid)> = tl.held_on_owned(g).filter_map(|(_, c, o)| match o.holder {
-        Holder::Thing(x) => Some((c.id, c.signer, x)),
+        Holder::Thing(x) => Some((c.id, c.author, x)),
         Holder::Key(_) => None,
     }).collect();
     let granters: BTreeSet<Tid> = held.iter().filter(|(_, _, x)| *x == h).map(|(_, s, _)| *s).collect();

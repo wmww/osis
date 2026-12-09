@@ -172,7 +172,7 @@ pub fn pins(n: &Names, r: Role, d: &Departure, held: &dyn Held) -> bool {
 /// Invariant: what covers a departure is unforgeable by the departed party. A history entry
 /// counts only as the keyset body (a rotation commit's, or a compaction snapshot's) that
 /// publishes its names' digest, and only while that body's author, and for the entry's own
-/// departure its rotation commit's signer, holds the role: a leaver holding the secret can write
+/// departure its rotation commit's author, holds the role: a leaver holding the secret can write
 /// entries, backdate a rotation naming its own self-removal, or rotate in the self-removal
 /// itself, and each is its own (so it must hold the role, which it does not), or nobody's (an
 /// entry no keyset commits to). A rotator that is no leaver naming a departure it holds while
@@ -242,13 +242,13 @@ mod tests {
     }
 
     // spec/keys.md §10 (Covers): a departs mark names its rotation commit's own write taking the
-    // holder below r only while that commit's signer holds r, so a leaver rotating in its own
+    // holder below r only while that commit's author holds r, so a leaver rotating in its own
     // self-removal pins nothing by its mark. (In the engine the rotator rule, `departures`, also
     // leaves the leaver's epoch uncovered while current; this is the covers rule alone.)
     #[test]
-    fn a_departs_mark_pins_only_while_its_signer_holds_the_role() {
-        struct Signer(bool);
-        impl Held for Signer {
+    fn a_departs_mark_pins_only_while_its_author_holds_the_role() {
+        struct Author(bool);
+        impl Held for Author {
             fn met(&self, _: &Name) -> bool {
                 true
             }
@@ -270,7 +270,7 @@ mod tests {
         let removal = GrantWrite { key, role: None, applied: true, takes: true, fits: true, counts: false };
         let d = Departure::holder(w, Role::Sync).upto(Role::Write).grant(GrantLog { start: Some(Role::Write), writes: vec![removal] });
         let n = Names { departs: Some(crate::names::Own { ts: 5, author: w, blind: [0; 16] }), ..Names::default() };
-        assert!(pins(&n, Role::Read, &d, &Signer(true)), "its signer holding read: pinned");
-        assert!(!pins(&n, Role::Read, &d, &Signer(false)), "its signer gone: nothing");
+        assert!(pins(&n, Role::Read, &d, &Author(true)), "its author holding read: pinned");
+        assert!(!pins(&n, Role::Read, &d, &Author(false)), "its author gone: nothing");
     }
 }

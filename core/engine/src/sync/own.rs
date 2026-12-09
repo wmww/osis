@@ -110,7 +110,7 @@ impl Engine {
             let own = waits || {
                 let core = &self.core;
                 core.ix.commits.get(c).is_some_and(|m| {
-                    let a = &m.view.signer;
+                    let a = &m.view.author;
                     m.origin == crate::events::Origin::Local && (core.tid() == *a || core.followed_links.is_key(a)) && m.view.aspects.iter().any(|x| ctx.holds(&x.tid))
                 })
             };

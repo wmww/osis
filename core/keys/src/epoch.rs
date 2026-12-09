@@ -242,7 +242,7 @@ impl EpochInfo {
     }
 }
 
-/// The source of a reading-only secret: the unchecked commit and its signer.
+/// The source of a reading-only secret: the unchecked commit and its author.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Unchecked {
     pub author: Tid,

@@ -120,7 +120,7 @@ impl Held {
     /// Clears S's deposits past the bounds (spec/sync-deposits.md §2 Clearing deposits) when this
     /// node writes S.
     fn clear(&mut self, h: &mut Here<'_>, s: &Unit) -> Result<bool> {
-        if h.engine.signers(s)?.stamp.is_none() {
+        if h.engine.signing_keys(s)?.stamp.is_none() {
             return Ok(false);
         }
         let mut idle = Vec::new();
@@ -208,7 +208,7 @@ pub enum Promotion {
 /// evidence is under S (`evidence_under`). The one judgement of it: read stamps by it, held keeps such a
 /// deposit from clearing.
 pub fn promotion(engine: &mut Engine, store: &Store, s: &Unit, c: &CommitId, b: &BlobId) -> Result<Promotion> {
-    if !store.holding(s).is_some_and(Holding::opens) || engine.signers(s)?.stamp.is_none() {
+    if !store.holding(s).is_some_and(Holding::opens) || engine.signing_keys(s)?.stamp.is_none() {
         return Ok(Promotion::No);
     }
     let ev = match engine.promotable(s, c)? {

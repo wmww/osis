@@ -70,7 +70,7 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
 fn index_acting(core: &mut Core, id: &CommitId, h: &crate::engine::View) {
     // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
     if let Some(x) = h.other_purge_author() {
-        core.ix.by_acting.insert((x, h.signer), *id);
+        core.ix.by_acting.insert((x, h.author), *id);
     }
     if h.paths.as_ref().is_some_and(|p| h.aspects.iter().any(|a| !p.contains_key(&a.tid))) {
         core.ix.paths_unknown.insert(*id);
@@ -91,12 +91,12 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &crate::engine::Vi
         if core.ix.aspect_things.insert(a.ak.clone(), a.tid) && a.ak.as_str() == "secrets.0" {
             core.note_boxes(a.tid);
         }
-        core.ix.by_thing.insert((a.tid, h.signer), *id);
+        core.ix.by_thing.insert((a.tid, h.author), *id);
         if h.purges {
             core.ix.purges_on.insert(a.tid, *id);
         }
         if h.form.counted() && h.kind.has_own_writes() && a.lo < a.hi {
-            core.ix.ranges.insert((a.tid, a.ak.clone(), h.form.own_source(h.signer, *id)), (a.lo, *id), a.hi);
+            core.ix.ranges.insert((a.tid, a.ak.clone(), h.form.own_source(h.author, *id)), (a.lo, *id), a.hi);
         }
     }
     index_acting(core, id, h);
@@ -652,9 +652,9 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     // commit's
     crate::retention::compact::Trigger::applied(tx, &id, &h, blob)?;
     if h.ephemeral.is_some() {
-        tx.core.events.queue(Event::Ephemeral { id, origin, signer: h.signer, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
+        tx.core.events.queue(Event::Ephemeral { id, origin, author: h.signer, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
     } else {
-        tx.core.events.queue(Event::Applied { id, origin, signer: h.signer, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
+        tx.core.events.queue(Event::Applied { id, origin, author: h.signer, purge_author: view.purge_author, ts: h.ts, received, changed: changed.into_iter().collect() });
     }
     if !flipped.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::Validity, changed: flipped });
@@ -763,7 +763,7 @@ fn pend_again(tx: &mut Tx<'_>, judged: &BTreeSet<CommitId>) -> Result<()> {
     for id in judged {
         let Some(m) = tx.core.ix.commits.get(id).cloned() else { continue };
         let n = m.view.aspects.len();
-        if m.view.signer == me || (0..n).any(|ai| m.holds(ai) && m.valid_at(ai)) {
+        if m.view.author == me || (0..n).any(|ai| m.holds(ai) && m.valid_at(ai)) {
             continue;
         }
         // held: its bodies, and the parts that wait alone in its pending copy
@@ -915,7 +915,7 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
             tx.core.events.queue(Event::Roster { thing });
         }
     }
-    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, signer: h.signer, purge_author: meta.view.purge_author, ts: h.ts, received: meta.received });
+    tx.core.events.queue(Event::Joined { id: *id, origin: meta.origin, author: h.signer, purge_author: meta.view.purge_author, ts: h.ts, received: meta.received });
     let changed = j.changed;
     if !changed.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::LateDelta, changed: changed.into_iter().collect() });

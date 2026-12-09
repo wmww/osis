@@ -597,7 +597,7 @@ fn lists_trust_seeds_disputes() {
 }
 
 #[test]
-fn a_removal_of_two_hops_holds_against_a_lowering_above_its_signer() {
+fn a_removal_of_two_hops_holds_against_a_lowering_above_its_author() {
     let (mut w, ..) = paired();
     w.grant(K, 1, &[], A2, X, Admin, &[]);
     let gs = w.grant(B, 2, &[A], T1, A2, Admin, &[]);

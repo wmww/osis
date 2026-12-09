@@ -101,7 +101,7 @@ fn build_role_commit_and_refusals() {
 // `created.0` is inline, whatever its size (a reader resolves a linked list by that record): too
 // large to be inline, it is refused; another thing's creation goes by link as any.
 #[test]
-fn a_signers_creation_keeps_its_aspect_list_inline() {
+fn a_authors_creation_keeps_its_aspect_list_inline() {
     for (on, refused) in [(t(1), true), (t(9), false)] {
         let mut b = content(2000);
         let mut a = AspectWrite::new(on, Ak::new("created.0").unwrap(), 1, 2, register_delta(t(1), ts(1_000_000), 1, "r"));
@@ -149,7 +149,7 @@ fn list_overflow_links() {
 // A list no receiver would resolve (`MAX_LIST_BYTES`) fails at its author, so a lowering's frontier
 // too large stamps nothing only the author could apply.
 #[test]
-fn list_over_the_bound_refused_at_the_signer() {
+fn list_over_the_bound_refused_at_the_author() {
     let b = role();
     let mut sink = MemoryBlobs::default();
     // the most IDs that fit the bound, and one more
@@ -329,10 +329,10 @@ fn envelope_rejections() {
     assert!(seal_commit(&rewrite(&c, |_| true), &c.header, |_| (), |_, _| Some((Secret32::from_bytes([2; 32]), vec![])), &[extra.clone(), extra], &mut rng).is_err());
 }
 
-fn big_delta(signer: Tid, at: Ts, len: usize) -> Vec<u8> {
-    let mut w = Writer::new(at, SESSION.own_source(signer, CommitId([0; 32])), 1);
+fn big_delta(author: Tid, at: Ts, len: usize) -> Vec<u8> {
+    let mut w = Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), 1);
     let fragment = create(&mut w, &AnyView, &Value::Bytes(vec![0x5a; len])).unwrap();
-    encode_delta(&Delta { nonce: [1; 16], fragment }, &writer_ctx(SESSION, Kind::Content, at, signer, 1, 2), None).unwrap()
+    encode_delta(&Delta { nonce: [1; 16], fragment }, &writer_ctx(SESSION, Kind::Content, at, author, 1, 2), None).unwrap()
 }
 
 // spec/sync-judgement.md §1 (no size split), spec/commits.md §1 (commit fits a blob): the whole commit

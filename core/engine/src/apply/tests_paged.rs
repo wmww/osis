@@ -854,7 +854,7 @@ fn own_replace_passes_hole_whole_or_paged() {
     let e = &w.lp.peers[3].engine;
     let me = e.tid();
     let held: Vec<crate::engine::HeldSnapshot> = e.core.held_snapshots(&(w.t, aks()[3].clone())).cloned().collect();
-    let cover = held.iter().find(|(_, c, _, _, _)| e.core.ix.commits.get(c).is_some_and(|m| m.view.signer == me)).expect("node 3 covers its replaced write");
+    let cover = held.iter().find(|(_, c, _, _, _)| e.core.ix.commits.get(c).is_some_and(|m| m.view.author == me)).expect("node 3 covers its replaced write");
     assert!(cover.2.sources().any(|(_, f)| f == 2), "the cover passes the hole below node 1's replace: {:?}", cover.2);
 }
 

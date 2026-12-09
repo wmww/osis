@@ -419,7 +419,7 @@ fn session_form() {
     assert!(x.fitted().validate().is_err(), "a session-form snapshot");
     x.ephemeral = None;
     assert!(x.fitted().validate().is_err(), "a session-form snapshot");
-    // the session's dots are its own: `(Session(signer, nonce), ctr)`
+    // the session's dots are its own: `(Session(author, nonce), ctr)`
     let own = h.form.own_source(h.signer, h.id());
     assert_eq!(own.as_session(), Some(osis_crdt::Session { node: h.signer, nonce: [6; 16] }));
     // another form value is malformed

@@ -38,12 +38,12 @@ fn records() -> BTreeMap<Tid, Holder> {
     r
 }
 
-/// A commit of one grant write by `signer` at `ts` (whole ms) on `on` along `path`, setting
+/// A commit of one grant write by `author` at `ts` (whole ms) on `on` along `path`, setting
 /// `holder`'s grant to `role` (none: a removal listing nothing).
-fn write(id: u64, signer: u32, ts: u64, path: &[u32], on: u32, holder: u32, role: Option<Role>) -> Commit {
+fn write(id: u64, author: u32, ts: u64, path: &[u32], on: u32, holder: u32, role: Option<Role>) -> Commit {
     let frontier = Some(Arc::new(List::default()));
     let ew = GrantWrite { holder: Holder::Thing(t(holder)), value: role.map(Grant::new), frontier };
-    Commit { id: cid(id), ts: Ts::make(Time(ts), 0).unwrap(), signer: t(signer), key: own(t(signer)), parts: vec![Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(ew) }] }
+    Commit { id: cid(id), ts: Ts::make(Time(ts), 0).unwrap(), author: t(author), key: own(t(author)), parts: vec![Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(ew) }] }
 }
 
 fn delta(a: Counts, b: Counts) -> Counts {
@@ -344,16 +344,16 @@ fn from_scratch_is_linear_in_the_parts() {
     assert_eq!((small.steps, small.passes, large.steps, large.passes), (101, 1, 1001, 1));
 }
 
-/// A content commit of one plain delta by `signer` on `on` along `path` (an addendum: `against`
+/// A content commit of one plain delta by `author` on `on` along `path` (an addendum: `against`
 /// removal listing `list`).
-fn content(id: u64, signer: u32, ts: u64, path: &[u32], on: u32, against: Option<(u64, &[u64])>) -> Commit {
+fn content(id: u64, author: u32, ts: u64, path: &[u32], on: u32, against: Option<(u64, &[u64])>) -> Commit {
     let class = match against {
         Some((r, l)) => DeltaClass::Addendum { entries: BTreeMap::from([(cid(r), Frontier::new(l.iter().map(|&i| cid(i))))]) },
         None => DeltaClass::Plain,
     };
     let aspect = Ak::new(if against.is_some() { "addenda.0" } else { "doc.0" }).unwrap();
     let d = Delta { aspect, needs: Role::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class };
-    Commit { id: cid(id), ts: Ts::make(Time(ts), 0).unwrap(), signer: t(signer), key: own(t(signer)), parts: vec![Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }] }
+    Commit { id: cid(id), ts: Ts::make(Time(ts), 0).unwrap(), author: t(author), key: own(t(author)), parts: vec![Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }] }
 }
 
 /// H grants X admin on A at 1; X writes n deltas on C (minted with A) along [A] at 10..; the
@@ -604,9 +604,9 @@ impl Store for Counting {
     fn set_right(&mut self, id: &WriteId, right: Right) {
         self.inner.set_right(id, right)
     }
-    fn own_covers(&self, signer: &Tid) -> Vec<WriteId> {
+    fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
         self.tick();
-        self.inner.own_covers(signer)
+        self.inner.own_covers(author)
     }
     fn addenda_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
         self.tick();

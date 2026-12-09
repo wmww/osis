@@ -123,7 +123,7 @@ pub(crate) fn carriers(core: &Core, c: &CommitId, v: &crate::engine::View) -> Ve
     if !v.kind.has_own_writes() || core.ix.void.contains(c) {
         return Vec::new();
     }
-    let src = v.form.own_source(v.signer, *c);
+    let src = v.form.own_source(v.author, *c);
     let mut out = Vec::new();
     for a in &v.aspects {
         let meets = |w: &Spans| if v.form.counted() { a.lo < a.hi && w.meets(&src, a.lo, a.hi) } else { by_id(v.kind, v.form) && w.0.contains_key(&src) };
@@ -696,12 +696,12 @@ pub(crate) fn header_fact(v: &crate::engine::View, a: &osis_commit::AspectEntry)
 /// names no author (a commit-form commit it does not list as absorbed): it states nothing of it.
 pub(crate) fn stated(facts: &osis_crdt::Facts, absorbed: &dyn Fn(&CommitId) -> Option<Tid>, k: &(Ts, osis_crdt::Source)) -> Option<(osis_base::PurgeBy, Tid)> {
     let f = facts.get(k).copied().unwrap_or(osis_crdt::Fact::NARROWEST);
-    let signer = match k.1.kind() {
+    let author = match k.1.kind() {
         osis_crdt::SourceKind::Session(s) => Some(s.node),
         osis_crdt::SourceKind::Commit(c) => absorbed(c),
         osis_crdt::SourceKind::Derived(_) => None,
     };
-    Some((f.by, f.purge_author.or(signer)?))
+    Some((f.by, f.purge_author.or(author)?))
 }
 
 /// The carried commits `(ts, origin source)` whose writes `f` holds.
@@ -858,7 +858,7 @@ fn own_replaces<'c>(core: &'c Core, tid: &Tid, ak: &Ak, author: &Tid) -> impl Do
 /// replaces): a plain whole replace of its author, valid here.
 pub(crate) fn own_replace(core: &Core, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(m) = core.ix.commits.get(s) else { return false };
-    core.ix.own_replaces.get(&(*tid, ak.clone(), m.view.signer)).is_some_and(|x| x.contains(&(m.view.ts, *s))) && m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai))
+    core.ix.own_replaces.get(&(*tid, ak.clone(), m.view.author)).is_some_and(|x| x.contains(&(m.view.ts, *s))) && m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai))
 }
 
 /// The own replaces that may cover `c` on `(tid, ak)`: its author's two newest valid held
@@ -869,7 +869,7 @@ pub(crate) fn own_covers(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Vec<C
         return Vec::new();
     }
     let ts = m.view.ts;
-    own_replaces(core, tid, ak, &m.view.signer).rev().take_while(|x| x.0 > ts).take(2).map(|x| x.1).collect()
+    own_replaces(core, tid, ak, &m.view.author).rev().take_while(|x| x.0 > ts).take(2).map(|x| x.1).collect()
 }
 
 /// Whether `s` drops held body `c` as its cover: `covered`, but of two covered-equal snapshots only
@@ -898,9 +898,9 @@ fn covered_read(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak)
     if sm.view.kind.is_compaction() {
         return covered_join(tx, s, c, tid, ak);
     }
-    let (s_author, s_ts) = (sm.view.signer, sm.view.ts);
+    let (s_author, s_ts) = (sm.view.author, sm.view.ts);
     let Some(cm) = tx.core.ix.commits.get(c) else { return Ok(None) };
-    let (author, cts) = (cm.view.signer, cm.view.ts);
+    let (author, cts) = (cm.view.author, cm.view.ts);
     let may = own_replace(tx.core, s, tid, ak) && s_author == author && s_ts > cts && !cm.view.memory && cm.view.kind == Kind::Content;
     if !may {
         return Ok(Some(false));
@@ -1305,7 +1305,7 @@ pub(crate) fn build_snapshot(tx: &mut Tx<'_>, tid: Tid, ak: Ak, st: SnapState, t
     absorbed.retain(|c, _| listed.contains(&osis_crdt::Source::commit(*c)));
     let facts = facts_of(tx, &tid, &ak, &st)?;
     let purge_by = osis_commit::retention::snapshot_purge_by(ak.as_str());
-    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, signer: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires, restores: false, own_cover, adminless: false, frozen_on: Default::default() };
+    let plan = CommitPlan { kind, ts, acts_for: node, form: Form::Commit, creates: Default::default(), purge: Vec::new(), undoes: None, frontier: None, author: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires, restores: false, own_cover, adminless: false, frozen_on: Default::default() };
     let d = Resolved { tid, ak, fragment: Fragment::default(), lo: 0, hi: 0, schema: None, purge_by: Some(purge_by), expires, replaces: None, original_floor: 0, snapshot: Some(crate::engine::write::SnapshotPart { state: st, frontiers, absorbed, facts }), chunks: Vec::new() };
     build_and_apply(tx, plan, vec![d])
 }

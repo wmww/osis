@@ -191,7 +191,7 @@ impl Kind {
 
 #[derive(Clone, Debug)]
 pub struct Commit {
-    pub signer: Thing,
+    pub author: Thing,
     pub ts: u32,
     pub path: Vec<Thing>,
     pub on: Thing,
@@ -601,12 +601,12 @@ impl World {
     }
     /// A commit signed by its author's own key (`own_key`); its hops are read from its stated path
     /// once, here (`World::rests`).
-    pub fn push(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind) -> Id {
-        self.push_marked(signer, ts, path, on, kind, &[])
+    pub fn push(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind) -> Id {
+        self.push_marked(author, ts, path, on, kind, &[])
     }
-    /// A commit signed by key `key` as `signer` (notes/write-path.md, Keys K2).
-    pub fn push_signed(&mut self, key: Thing, signer: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind) -> Id {
-        self.put(key, signer, ts, path, on, kind, &[])
+    /// A commit signed by key `key` as `author` (notes/write-path.md, Keys K2).
+    pub fn push_signed(&mut self, key: Thing, author: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind) -> Id {
+        self.put(key, author, ts, path, on, kind, &[])
     }
     /// `push` with the hops `direct` (by index: hop 0 joins the author to the first member after
     /// it) marked direct: joined by their direct grant though the first is a mint ancestor of the
@@ -614,17 +614,17 @@ impl World {
     /// is allowed only on a hop otherwise read as a descent of two steps or more; on any other
     /// (no record chain between them, a one-step descent whose record grant is the direct grant, a
     /// position past the members) the part applies nowhere, as a member named twice does.
-    pub fn push_marked(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind, direct: &[usize]) -> Id {
-        self.put(own_key(signer), signer, ts, path, on, kind, direct)
+    pub fn push_marked(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind, direct: &[usize]) -> Id {
+        self.put(own_key(author), author, ts, path, on, kind, direct)
     }
     #[allow(clippy::too_many_arguments)]
-    fn put(&mut self, key: Thing, signer: Thing, ts: u32, path: &[Thing], on: Thing, mut kind: Kind, direct: &[usize]) -> Id {
-        assert!(is_key(key) && !is_key(signer) && !is_key(on) && !path.iter().any(|&t| is_key(t)), "keys sign; things are signed as, listed and written");
-        let mut all = vec![signer];
+    fn put(&mut self, key: Thing, author: Thing, ts: u32, path: &[Thing], on: Thing, mut kind: Kind, direct: &[usize]) -> Id {
+        assert!(is_key(key) && !is_key(author) && !is_key(on) && !path.iter().any(|&t| is_key(t)), "keys sign; things are signed as, listed and written");
+        let mut all = vec![author];
         all.extend(path);
         // a thing acting as itself (signed as the thing written, nothing listed) states no grant:
         // its key hop alone
-        let itself = path.is_empty() && on == signer;
+        let itself = path.is_empty() && on == author;
         // the path's end decides the class: a grant write whose path ends at the holder is a
         // self-removal, as is a write by a key on its own key hop, acting as its thing (K4); any
         // other ends at the thing written
@@ -636,7 +636,7 @@ impl World {
         // a finalize is a shape (spec/permissions.md §2.3 Finalize): a frontier-less removal of
         // another holder's grant that is no self-removal; the flag marks only the frontier's absence
         if let Kind::Grant { holder, finalize, .. } = &mut kind {
-            *finalize = *finalize && !leave && *holder != signer;
+            *finalize = *finalize && !leave && *holder != author;
         }
         let marks_ok = direct.iter().all(|&k| k + 1 < all.len() && self.joins(all[k], all[k + 1]).len() >= 2);
         // a grant write whose holder is its target is not applied (spec/permissions.md §1.1)
@@ -646,7 +646,7 @@ impl World {
         // the hop it gives up alone, as a self-removal does)
         let rest = if well && !own_hop { self.path_hops(key, &all, direct) } else { vec![] };
         let i = self.commits.len();
-        self.commits.push(Commit { signer, key, ts, path: path.to_vec(), on, kind, rest, well, leave, pa: 0, purge_by: PurgeBy::AuthorOrAdmin, own: false, cid: i, own_path: false, direct: direct.to_vec(), needs: Role::Write, vouchable: true });
+        self.commits.push(Commit { author, key, ts, path: path.to_vec(), on, kind, rest, well, leave, pa: 0, purge_by: PurgeBy::AuthorOrAdmin, own: false, cid: i, own_path: false, direct: direct.to_vec(), needs: Role::Write, vouchable: true });
         i
     }
     /// The hops a path of members `all` (author first) signed by `key` rests on: the key hop
@@ -663,20 +663,20 @@ impl World {
     /// thing). Two
     /// parts on one holder's grant are bad input, applying nowhere (the `roles.0` delta's map keys
     /// would repeat: spec/data-model.md deterministic CBOR).
-    pub fn commit(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, parts: Vec<Kind>) -> Vec<Id> {
-        self.commit_marked(signer, ts, path, on, parts, &[])
+    pub fn commit(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, parts: Vec<Kind>) -> Vec<Id> {
+        self.commit_marked(author, ts, path, on, parts, &[])
     }
     /// `commit` with the hops `direct` marked direct (`push_marked`).
-    pub fn commit_marked(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, parts: Vec<Kind>, direct: &[usize]) -> Vec<Id> {
-        self.commit_signed(own_key(signer), signer, ts, path, on, parts, direct)
+    pub fn commit_marked(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, parts: Vec<Kind>, direct: &[usize]) -> Vec<Id> {
+        self.commit_signed(own_key(author), author, ts, path, on, parts, direct)
     }
     /// `commit_marked` signed by key `key`.
     #[allow(clippy::too_many_arguments)]
-    pub fn commit_signed(&mut self, key: Thing, signer: Thing, ts: u32, path: &[Thing], on: Thing, mut parts: Vec<Kind>, direct: &[usize]) -> Vec<Id> {
+    pub fn commit_signed(&mut self, key: Thing, author: Thing, ts: u32, path: &[Thing], on: Thing, mut parts: Vec<Kind>, direct: &[usize]) -> Vec<Id> {
         // the stated path's members, ending at the thing written (acting as itself, the author)
-        let mut all = vec![signer];
+        let mut all = vec![author];
         all.extend(path);
-        if !(path.is_empty() && on == signer) {
+        if !(path.is_empty() && on == author) {
             all.push(on);
         }
         let own = self.path_hops(key, &all, direct);
@@ -684,7 +684,7 @@ impl World {
             Kind::Grant { holder, .. } => (own.contains(&(*holder, on)), *holder),
             _ => panic!("a commit of several parts carries grant writes"),
         });
-        let ids: Vec<Id> = parts.into_iter().map(|k| self.put(key, signer, ts, path, on, k, direct)).collect();
+        let ids: Vec<Id> = parts.into_iter().map(|k| self.put(key, author, ts, path, on, k, direct)).collect();
         self.group(&ids);
         ids
     }
@@ -749,12 +749,12 @@ impl World {
         }
         vec![(p, q)]
     }
-    pub fn content(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing) -> Id {
-        self.push(signer, ts, path, on, Kind::Content)
+    pub fn content(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing) -> Id {
+        self.push(author, ts, path, on, Kind::Content)
     }
     /// Content stating `ix` (into [author, path..]) as its purge author.
-    pub fn content_as(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, ix: usize) -> Id {
-        let i = self.content(signer, ts, path, on);
+    pub fn content_as(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, ix: usize) -> Id {
+        let i = self.content(author, ts, path, on);
         self.authored(i, ix);
         i
     }
@@ -769,37 +769,37 @@ impl World {
     /// thing); every other thing is one hop past the path's end. The index reads into
     /// [author, A1..Ak] for every part, so one naming Ak names, on Ak's own part, the thing
     /// written.
-    pub fn stated(&mut self, signer: Thing, ts: u32, path: &[Thing], ix: usize, on: &[Thing]) -> Vec<Id> {
+    pub fn stated(&mut self, author: Thing, ts: u32, path: &[Thing], ix: usize, on: &[Thing]) -> Vec<Id> {
         assert!(ix <= path.len(), "a purge author index past the path is bad input");
         on.iter()
             .map(|&t| {
                 let own = if path.last() == Some(&t) { &path[..path.len() - 1] } else { path };
-                self.content_as(signer, ts, own, t, ix)
+                self.content_as(author, ts, own, t, ix)
             })
             .collect()
     }
     /// One content commit in the split form (notes/path-form.md, The split form): each thing in
-    /// `parts` with its own path, one purge author `author` for the commit, a member of every
-    /// thing's members ([author, A1..Ak, thing]). Its parts are one commit (a list naming it names
+    /// `parts` with its own path, one purge author `purge_author` for the commit, a member of every
+    /// thing's members ([purge_author, A1..Ak, thing]). Its parts are one commit (a list naming it names
     /// them all), each judged along its own path.
-    pub fn split(&mut self, signer: Thing, ts: u32, author: Thing, parts: &[(&[Thing], Thing)]) -> Vec<Id> {
+    pub fn split(&mut self, author: Thing, ts: u32, purge_author: Thing, parts: &[(&[Thing], Thing)]) -> Vec<Id> {
         let ids: Vec<Id> = parts
             .iter()
             .map(|&(path, on)| {
-                let ix = std::iter::once(signer).chain(path.iter().copied()).chain([on]).position(|m| m == author);
-                self.content_as(signer, ts, path, on, ix.expect("the purge author is a member of every thing's path"))
+                let ix = std::iter::once(author).chain(path.iter().copied()).chain([on]).position(|m| m == purge_author);
+                self.content_as(author, ts, path, on, ix.expect("the purge author is a member of every thing's path"))
             })
             .collect();
         self.group(&ids);
         ids
     }
-    /// A purge request by `author` on `on`, along `path`.
-    pub fn purge(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, author: Thing) -> Id {
-        self.push(signer, ts, path, on, Kind::purge(author))
+    /// A purge request by `purge_author` on `on`, along `path`.
+    pub fn purge(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, purge_author: Thing) -> Id {
+        self.push(author, ts, path, on, Kind::purge(purge_author))
     }
     /// A purge request naming `names` on `on`, along `path`.
-    pub fn request(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, names: Names) -> Id {
-        self.push(signer, ts, path, on, Kind::Purge { names })
+    pub fn request(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, names: Names) -> Id {
+        self.push(author, ts, path, on, Kind::Purge { names })
     }
     /// Sets who may purge content `i`.
     pub fn set_purge_by(&mut self, i: Id, r: PurgeBy) {
@@ -813,7 +813,7 @@ impl World {
     /// [author, path..]: the things a commit acts as.
     pub fn chain(&self, i: Id) -> Vec<Thing> {
         let c = &self.commits[i];
-        std::iter::once(c.signer).chain(c.path.iter().copied()).collect()
+        std::iter::once(c.author).chain(c.path.iter().copied()).collect()
     }
     /// The thing a commit names as its purge author: of [author, path..], or the thing written.
     pub fn purge_author(&self, i: Id) -> Thing {
@@ -828,17 +828,17 @@ impl World {
         f
     }
     /// A grant write setting `holder`'s grant on `on`, untimed; `frontier` is cut per thing.
-    pub fn grant(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
+    pub fn grant(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
         let f = self.cut(frontier);
-        self.push(signer, ts, path, on, Kind::set(holder, role).listing(f))
+        self.push(author, ts, path, on, Kind::set(holder, role).listing(f))
     }
     /// `grant` with the may-grant flag.
-    pub fn grant_flagged(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
+    pub fn grant_flagged(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
         let f = self.cut(frontier);
-        self.push(signer, ts, path, on, Kind::set(holder, role).may_grant().listing(f))
+        self.push(author, ts, path, on, Kind::set(holder, role).may_grant().listing(f))
     }
-    pub fn addendum(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, removal: Id, list: &[Id]) -> Id {
-        self.push(signer, ts, path, on, Kind::Addendum { removal, list: list.iter().copied().collect() })
+    pub fn addendum(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, removal: Id, list: &[Id]) -> Id {
+        self.push(author, ts, path, on, Kind::Addendum { removal, list: list.iter().copied().collect() })
     }
     pub fn edit(&mut self, i: Id, f: impl FnOnce(Kind) -> Kind) {
         let k = std::mem::replace(&mut self.commits[i].kind, Kind::Content);
@@ -848,7 +848,7 @@ impl World {
         self.edit(i, |k| k.until(t));
     }
     pub fn key(&self, i: Id) -> Key {
-        (self.commits[i].ts, self.commits[i].signer, i)
+        (self.commits[i].ts, self.commits[i].author, i)
     }
     /// A content-class commit's position: the start of its `ts`.
     pub fn pos(&self, i: Id) -> Key {
@@ -865,7 +865,7 @@ impl World {
     }
     /// The key hop (key, author) a commit is signed by (Keys K3).
     pub fn key_hop(&self, i: Id) -> Grant {
-        (self.commits[i].key, self.commits[i].signer)
+        (self.commits[i].key, self.commits[i].author)
     }
     /// A grant write on a key hop (its holder a key; Keys K3).
     pub fn key_write(&self, i: Id) -> bool {
@@ -1733,7 +1733,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
             if rules.own_cover
                 && w.commits[i].own
                 && hops.iter().all(|&e| role_at(w, p, e, pos) >= r)
-                && p.applied.iter().any(|&l| lowering(l) && w.commits[l].signer == w.commits[i].signer && w.key(l) >= pos && listed(w, v, l, i))
+                && p.applied.iter().any(|&l| lowering(l) && w.commits[l].author == w.commits[i].author && w.key(l) >= pos && listed(w, v, l, i))
             {
                 next.insert(i);
                 continue;
@@ -1747,7 +1747,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
                         Kind::Addendum { removal, list } if w.commits[i].vouchable && !matches!(w.commits[i].kind, Kind::Purge { .. }) => {
                             w.commits[a].on == w.commits[i].on
                                 && list.iter().any(|&c| w.names(c, i))
-                                && !(rules.no_own_addendum && w.commits[a].signer == w.commits[i].signer)
+                                && !(rules.no_own_addendum && w.commits[a].author == w.commits[i].author)
                                 && w.cid(l.id) == w.cid(*removal)
                                 && w.key(l.id) > pos
                                 && w.key(l.id) < w.pos(a)
@@ -1871,7 +1871,7 @@ fn holds(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id, r: Ro
                     Kind::Addendum { removal, list } => {
                         w.commits[a].on == on
                             && list.iter().any(|&c| w.names(c, q))
-                            && !(rules.no_own_addendum && w.commits[a].signer == w.commits[q].signer)
+                            && !(rules.no_own_addendum && w.commits[a].author == w.commits[q].author)
                             && w.cid(l.id) == w.cid(*removal)
                             && w.key(l.id) > pos
                             && w.key(l.id) < w.pos(a)
@@ -2072,7 +2072,7 @@ pub fn disputes_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading
         .copied()
         .filter(|&r| {
             let Kind::Grant { holder, .. } = &w.commits[r].kind else { return false };
-            *holder != w.commits[r].signer
+            *holder != w.commits[r].author
                 && rules.lowering(w, r).is_some()
                 && !(explicit && w.leave(r))
                 && !v.trust.contains(&r)
@@ -2105,7 +2105,7 @@ pub fn disputes_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading
 
 /// A dispute candidate: an explicit lowering of another holder's grant (no self-removal).
 fn candidate(w: &World, rules: &Rules, r: Id) -> bool {
-    rules.lowering(w, r).is_some() && !w.leave(r) && w.sets(r).is_some_and(|h| h.0 != w.commits[r].signer)
+    rules.lowering(w, r).is_some() && !w.leave(r) && w.sets(r).is_some_and(|h| h.0 != w.commits[r].author)
 }
 
 /// Lowering `l` cannot stand beside lowering `r` (notes/write-path.md §1 F4): `r`'s

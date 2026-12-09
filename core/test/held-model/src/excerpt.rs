@@ -86,7 +86,7 @@ impl Delta {
 #[derive(Clone, Debug)]
 pub struct Commit {
     pub id: Cid,
-    pub signer: Id,
+    pub author: Id,
     pub thing: Id,
     pub hops: Vec<(Id, Id)>,
     pub ts: u32,
@@ -399,10 +399,10 @@ pub fn world(seed: u64) -> World {
     }
     let mut id: Cid = 100;
     let mut ts: u32 = 0;
-    let mut push = |w: &mut World, signer: Id, thing: Id, hops: Vec<(Id, Id)>, parts: Vec<Delta>| -> Cid {
+    let mut push = |w: &mut World, author: Id, thing: Id, hops: Vec<(Id, Id)>, parts: Vec<Delta>| -> Cid {
         id += 1;
         ts += 1;
-        w.commits.push(Commit { id, signer, thing, hops, ts, parts });
+        w.commits.push(Commit { id, author, thing, hops, ts, parts });
         id
     };
     let rd = |holder, epoch, keyset| BoxAt { holder, role: Role::Read, epoch, keyset };

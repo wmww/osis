@@ -97,7 +97,7 @@ impl Engine {
                 let plain = !admin_class(&ak);
                 for c in tx.core.held_on(&(t, ak.clone())) {
                     let Some(m) = tx.core.ix.commits.get(&c) else { continue };
-                    if m.view.signer == node && m.received.0 <= as_of.0 {
+                    if m.view.author == node && m.received.0 <= as_of.0 {
                         f.commits.insert(c);
                         if plain && m.view.kind != osis_commit::Kind::Role && !m.view.purges {
                             content.push((std::cmp::Reverse(m.received.0), c));
@@ -208,17 +208,17 @@ pub(crate) fn scope_of(core: &Core, grants: &[(osis_base::Holder, Tid)]) -> Lowe
         for c in core.timelines().paths().resting(holder, target) {
             let Some(m) = core.ix.commits.get(&c) else { continue };
             let things: BTreeSet<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
-            scope.roles.entry(m.view.signer).or_default().extend(things.iter().copied());
-            scope.content.entry(m.view.signer).or_default().extend(things);
+            scope.roles.entry(m.view.author).or_default().extend(things.iter().copied());
+            scope.content.entry(m.view.author).or_default().extend(things);
         }
         let below = core.ix.held.reach(&BTreeSet::from([*target]));
-        let signers = match holder {
+        let authors = match holder {
             osis_base::Holder::Thing(h) => core.ix.held.upstream(&BTreeSet::from([*h])),
             osis_base::Holder::Key(_) => BTreeSet::from([*target]),
         };
-        for signer in signers {
-            scope.roles.entry(signer).or_default().extend(below.iter().copied());
-            scope.content.entry(signer).or_default().extend(below.iter().copied());
+        for author in authors {
+            scope.roles.entry(author).or_default().extend(below.iter().copied());
+            scope.content.entry(author).or_default().extend(below.iter().copied());
         }
     }
     scope

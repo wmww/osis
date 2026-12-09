@@ -403,9 +403,9 @@ fn kinds(seed: u64) -> BTreeSet<String> {
         o.history.keys().any(|k| k.1.signal),
         !o.under_purge.is_empty(),
         o.fates.values().any(|f| *f == Fate::MayDrop(DropWhy::PastBound)),
-        along(&|c, v| v && c.author == c.signer),
+        along(&|c, v| v && c.purge_author == c.author),
         along(&|_, v| !v),
-        along(&|c, v| v && c.author != c.signer),
+        along(&|c, v| v && c.purge_author != c.author),
     ];
     let mut k: BTreeSet<String> = SHAPES.iter().zip(reached).filter(|x| x.1).map(|x| x.0.to_string()).collect();
     let kind = |f: &Fate| match f {

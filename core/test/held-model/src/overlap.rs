@@ -88,7 +88,7 @@ pub struct Event {
 }
 
 fn commit(id: CommitId, author: NodeId, h: u64, kind: CommitKind, parts: Vec<Part>, frontier: Option<Vec<CommitId>>) -> Commit {
-    Commit { id, signer: author, author: author, paths: Default::default(), ts: hour(h), expires: None, kind, parts, purge: vec![], frontier, undoes: None, own_cover: false, boxes: vec![] }
+    Commit { id, author, purge_author: author, paths: Default::default(), ts: hour(h), expires: None, kind, parts, purge: vec![], frontier, undoes: None, own_cover: false, boxes: vec![] }
 }
 
 fn part(aspect: Aspect, body: Body) -> Part {
@@ -251,13 +251,13 @@ pub fn world(seed: u64, honest: bool, rule_inputs: bool) -> World {
                 sess(id, STRANGER, h, &src, vec![(a, NONE, lo, hi)])
             }
             4 => {
-                let xs: Vec<CommitId> = events.iter().filter(|e| e.commit.signer == X && r.chance(50)).map(|e| e.commit.id).collect();
+                let xs: Vec<CommitId> = events.iter().filter(|e| e.commit.author == X && r.chance(50)).map(|e| e.commit.id).collect();
                 grant(id, ADMIN, h, X, None, Some(xs))
             }
             5 => grant(id, ADMIN, h, X, Some(r.pick(&[Role::Write, Role::Admin])), None),
             6 => {
                 let Some(&rm) = removals(&events).last() else { continue };
-                let xs: Vec<CommitId> = events.iter().filter(|e| e.commit.signer == X && r.chance(60)).map(|e| e.commit.id).collect();
+                let xs: Vec<CommitId> = events.iter().filter(|e| e.commit.author == X && r.chance(60)).map(|e| e.commit.id).collect();
                 let (author, src) = if r.chance(50) { (W, session(W, 0)) } else { (X, sx.clone()) };
                 if rule_inputs && r.chance(60) {
                     let (lo, hi) = range(&mut r, &src, Aspect::ADDENDA, author == X);

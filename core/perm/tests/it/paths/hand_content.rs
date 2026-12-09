@@ -39,7 +39,7 @@ fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
 
 // spec/validity.md §2.1: a write is judged along its stated path alone.
 #[test]
-fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
+fn a_write_on_a_cut_path_never_shows_by_another_path_its_author_holds() {
     let (mut w, ..) = paired();
     w.grant(K, 1, &[], A2, X, Write, &[]);
     w.grant(B, 2, &[A], T1, A2, Write, &[]);
@@ -236,7 +236,7 @@ fn an_addendum_answers_every_cut_its_removals_commit_makes() {
 
 // spec/validity.md §2.3: an addendum vouches for no commit of its own author.
 #[test]
-fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
+fn an_addendum_vouches_for_no_commit_of_its_own_author() {
     let (mut w, ..) = paired();
     w.grant(K, 1, &[], A2, X, Write, &[]);
     w.grant(B, 2, &[A], T1, A2, Write, &[]);
@@ -294,7 +294,7 @@ fn a_purge_holds_the_right_only_through_its_own_chain() {
 // spec/history.md §2: a removed author's backdated purge through the cut grant takes nothing;
 // listed by the removal it stands.
 #[test]
-fn a_removed_signers_backdated_purge_takes_nothing() {
+fn a_removed_authors_backdated_purge_takes_nothing() {
     let mut w = may_grant_world();
     w.grant(H, 1, &[], A, X, Admin, &[]);
     w.content_as(H, 2, &[A], T1, 1);
@@ -455,8 +455,8 @@ fn own_doc(on: u32) -> Part {
     doc(on, &[], "doc.0", DeltaClass::Plain)
 }
 
-fn signed(id: u64, ts: u64, key: SignKey, signer: u32, parts: Vec<Part>) -> Commit {
-    Commit { key, ..commit(id, ms(ts), signer, parts) }
+fn signed(id: u64, ts: u64, key: SignKey, author: u32, parts: Vec<Part>) -> Commit {
+    Commit { key, ..commit(id, ms(ts), author, parts) }
 }
 
 // spec/permissions.md §1.2, §2: a key hop's grant is a grant like any (Keys K1 to K5 of
@@ -543,7 +543,7 @@ fn an_addendum_vouches_for_admin_only_content_only_by_admin() {
         commit(6, ms(2), KX, vec![Part { direct: 0, kind: PartKind::Delta(Delta { aspect: Ak::new("doc.0").unwrap(), needs: R::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class: DeltaClass::Plain }), ..role_class(KT, &[KA]) }]),
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::new(R::Write)), Some(&[]))]),
     ];
-    let by = |signer, id| commit(id, ms(6), signer, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]);
+    let by = |author, id| commit(id, ms(6), author, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]);
     let p = Paths::evaluate(&recs(), BTreeSet::new(), &[base.clone(), vec![by(KN, 8)]].concat());
     assert_eq!(p.content(&WriteId(cid(4), 0)), Some(Content::Invalid));
     assert_eq!(p.content(&WriteId(cid(6), 0)), Some(Content::Valid(By::Held)));

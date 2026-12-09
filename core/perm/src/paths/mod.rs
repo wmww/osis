@@ -24,14 +24,14 @@ pub use content::{Fact, FactClass, Holding, MemStore, NameKey, Pair, Store};
 pub use walk::{Applied, Counts, History, Key, Way};
 pub use path::Mint;
 
-/// The grants a part signed by `key` as `signer` on `on` along `path` (hops `direct` marked) rests
+/// The grants a part signed by `key` as `author` on `on` along `path` (hops `direct` marked) rests
 /// on, its key hop first, as the walk reads them (spec/permissions.md §1.4 Hops); `holder` for an
 /// grant write, `grant_class` for a grant-class part. None where its path is not well formed, and
 /// none for a key lowering its own grant. `mint` holds each known record's holder: its mint
 /// admin, or the key it holds.
 #[allow(clippy::too_many_arguments)]
-pub fn hops(mint: &(impl Mint + ?Sized), key: SignKey, signer: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Vec<(Holder, Tid)> {
-    path::shape(mint, key, signer, path, direct, on, holder, grant_class).hops
+pub fn hops(mint: &(impl Mint + ?Sized), key: SignKey, author: Tid, path: &[Tid], direct: osis_base::format::PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Vec<(Holder, Tid)> {
+    path::shape(mint, key, author, path, direct, on, holder, grant_class).hops
 }
 
 /// A held commit's parts.
@@ -40,7 +40,7 @@ pub struct Commit {
     pub id: CommitId,
     pub ts: Ts,
     /// The thing it is signed as.
-    pub signer: Tid,
+    pub author: Tid,
     /// The key that signed it: its key hop is (key, author) (spec/permissions.md §1.2).
     pub key: SignKey,
     /// In the header's order: a part's index here is its `WriteId` index.

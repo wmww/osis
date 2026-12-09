@@ -680,7 +680,7 @@ impl std::fmt::Debug for ReadCredentials {
 
 /// The keys this node signs entries of a unit with (spec/sync-deposits.md).
 #[derive(Clone, Default)]
-pub struct Signers {
+pub struct SigningKeys {
     /// Its head's write key, established here: stamps and deletes.
     pub stamp: Option<SigningSecret>,
     /// The deposit key its head bears, from a held sync secret.

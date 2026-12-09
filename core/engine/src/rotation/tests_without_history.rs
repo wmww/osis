@@ -757,7 +757,7 @@ fn grant_without_history_state_cost_does_not_grow_with_history() {
 fn own_snapshots(lp: &LocalPeer, i: usize) -> usize {
     let e = &lp.peers[i].engine;
     let me = e.tid();
-    e.core.ix.commits.values().filter(|m| m.header.kind.is_compaction() && m.view.signer == me).count()
+    e.core.ix.commits.values().filter(|m| m.header.kind.is_compaction() && m.view.author == me).count()
 }
 
 // spec/keys.md §17 (Granted without history): a writer granted with history after a grant without history (or a new node

@@ -96,7 +96,7 @@ pub fn world(i: u64) -> (World, View) {
                 if let Some(r) = pick(&mut rng, &lowerings) {
                     let rts = w.commits[r].ts;
                     let x = w.sets(r).map(|e| e.0);
-                    let l = list(&mut rng, &|j| contents.contains(&j) && w.commits[j].ts <= rts && (Some(w.commits[j].signer) == x || rng_free(j)));
+                    let l = list(&mut rng, &|j| contents.contains(&j) && w.commits[j].ts <= rts && (Some(w.commits[j].author) == x || rng_free(j)));
                     w.addendum(s, ts.max(rts + 1), &[m::A], m::T1, r, &l);
                 }
             }

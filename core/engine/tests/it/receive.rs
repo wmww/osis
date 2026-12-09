@@ -58,7 +58,7 @@ fn dedup_and_events() {
     }
     let ev = lp.peers[1].drain_events();
     let last = ev.iter().rev().find_map(|e| match e {
-        Event::Applied { origin, changed, signer, .. } => Some((*origin, changed.clone(), *signer)),
+        Event::Applied { origin, changed, author, .. } => Some((*origin, changed.clone(), *author)),
         _ => None,
     });
     let (origin, changed, author) = last.unwrap();

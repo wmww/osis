@@ -698,7 +698,7 @@ impl Ground for EngineGround<'_> {
     }
 
     fn stamp(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Option<osis_proto::Stamp> {
-        let w = self.engine.signers(s).ok()?.stamp?;
+        let w = self.engine.signing_keys(s).ok()?.stamp?;
         Some(osis_blob::sign_stamp(&w, &s.name(), b, wrap, false))
     }
 

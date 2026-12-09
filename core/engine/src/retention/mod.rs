@@ -534,7 +534,7 @@ fn goes_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -
 /// node's own (`goes_invalid`).
 fn drops_invalid(core: &Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     !m.valid_at(ai)
-        && m.view.signer != core.tid()
+        && m.view.author != core.tid()
         && !m.view.kind.is_role()
         && !crate::apply::unjudgeable(core, c, &m.header, &m.view, ai)
         && !m.header.aspects.get(ai).is_some_and(|a| crate::apply::epoch_waits(core, &m.header, a).is_some())
@@ -1596,7 +1596,7 @@ impl Engine {
     pub fn own_held_before(&self, s: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
         let Some(m) = self.core.ix.commits.get(s) else { return Vec::new() };
         let ts = m.view.ts;
-        self.core.ix.own_held.get(&(*tid, ak.clone(), m.view.signer)).into_iter().flatten().take_while(|x| x.0 < ts).map(|x| x.1).collect()
+        self.core.ix.own_held.get(&(*tid, ak.clone(), m.view.author)).into_iter().flatten().take_while(|x| x.0 < ts).map(|x| x.1).collect()
     }
 
     /// The own replaces that may cover `c` on `(tid, ak)` (`snapshot::own_covers`).
@@ -1660,7 +1660,7 @@ impl Engine {
         // a part asked for through a complete pass that no one answered is forgotten as never
         // received (`sync::missing`): another's commit holding nothing else goes with its header
         // (a creation stays: its header carries the minting)
-        let unanswered = |ai: usize| m.missing(ai) && m.view.signer != self.core.tid() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::sync::missing::unanswered(&self.core, c);
+        let unanswered = |ai: usize| m.missing(ai) && m.view.author != self.core.tid() && m.header.aspects.get(ai).is_some_and(|a| a.ak.as_str() != osis_commit::retention::CREATED) && crate::sync::missing::unanswered(&self.core, c);
         let gone = |ai: usize| covered(ai) || m.dropped_invalid(ai) || spent(ai) || unheld(ai) || unanswered(ai);
         let n = m.view.aspects.len();
         if matches!(m.view.kind, Kind::Content | Kind::ContentSnapshot) && (0..n).all(gone) {

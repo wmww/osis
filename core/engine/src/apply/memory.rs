@@ -97,7 +97,7 @@ impl Engine {
     /// (tests, diagnostics).
     pub fn memory_commits(&self) -> Vec<(CommitId, usize, bool)> {
         let me = self.core.tid();
-        self.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|(id, m)| (*id, (0..m.view.aspects.len()).filter(|ai| m.holds(*ai)).count(), m.view.signer == me)).collect()
+        self.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|(id, m)| (*id, (0..m.view.aspects.len()).filter(|ai| m.holds(*ai)).count(), m.view.author == me)).collect()
     }
 
     /// Writes a fresh snapshot of each aspect a held valid memory compaction snapshot turned

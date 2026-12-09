@@ -43,8 +43,8 @@ pub fn delta_ctx(h: &Header, id: &CommitId, ai: usize, interner: &mut Interner) 
 
 /// The writer-side context for encoding a delta of `kind` in a commit (commit form uses a
 /// placeholder own source: own dots are encoded without it).
-pub fn writer_ctx(form: Form, kind: crate::Kind, ts: osis_base::Ts, signer: Tid, lo: u64, hi: u64) -> DeltaCtx {
-    DeltaCtx { ts, own: form.own_source(signer, CommitId([0; 32])), range: CounterRange { lo, hi }, kind: kind.delta_kind() }
+pub fn writer_ctx(form: Form, kind: crate::Kind, ts: osis_base::Ts, author: Tid, lo: u64, hi: u64) -> DeltaCtx {
+    DeltaCtx { ts, own: form.own_source(author, CommitId([0; 32])), range: CounterRange { lo, hi }, kind: kind.delta_kind() }
 }
 
 /// The page source of a relay-only commit's deltas, which never page (spec/commits.md §2): any

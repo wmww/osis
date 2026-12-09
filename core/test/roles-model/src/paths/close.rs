@@ -212,7 +212,7 @@ pub fn as_self_removals(w: &World) -> Option<(World, View)> {
         let mut path = cc.path.clone();
         path.push(cc.on);
         for x in THINGS.into_iter().filter(|&x| x != cc.on) {
-            let j = rw.push(cc.signer, cc.ts, &path, x, Kind::set(cc.on, Role::None));
+            let j = rw.push(cc.author, cc.ts, &path, x, Kind::set(cc.on, Role::None));
             extra.entry(c).or_default().push(j);
         }
     }

@@ -237,7 +237,7 @@ fn records(h: &Held, parked: &BTreeSet<CommitId>) -> World {
         let more: Vec<(ThingId, RecordLink)> = h
             .commits
             .iter()
-            .filter(|c| !parked.contains(&c.id) && world.known(c.signer))
+            .filter(|c| !parked.contains(&c.id) && world.known(c.author))
             .flat_map(|c| c.parts.iter())
             .filter_map(|p| Some((p.thing, creation(p)?)))
             .filter(|(t, l)| !world.known(*t) && !matches!(l, RecordLink::Admin(a) if !world.known(*a)))
@@ -428,7 +428,7 @@ fn unknown(world: &World, exists: &BTreeSet<ThingId>, c: &Commit, p: &Part) -> b
 /// spec/commits.md §4 Unjudgeable: a commit is unjudgeable while the record of the thing it is
 /// signed as is unknown, or its key hop is not that record's key (no key grant is modelled).
 fn judgeable(world: &World, c: &Commit) -> bool {
-    world.minted_with_key(c.signer)
+    world.minted_with_key(c.author)
 }
 
 /// A grant write's place in the order a wait reads (spec/validity.md §1.2): its key,
@@ -489,7 +489,7 @@ fn unreached(grants: &BTreeMap<Hop, Vec<Placed>>, c: &Commit, i: usize, world: &
         _ => None,
     };
     let empty = Path::default();
-    let hops = world.hops(c.signer, c.paths.get(&p.thing).unwrap_or(&empty), p.thing, holder);
+    let hops = world.hops(c.author, c.paths.get(&p.thing).unwrap_or(&empty), p.thing, holder);
     let at = At::of(c, i, world);
     hops.is_some_and(|hs| hs.iter().any(|&(e, record)| !record && !grants.get(&e).is_some_and(|ws| ws.iter().any(|w| at.after(w)))))
 }
@@ -678,7 +678,7 @@ fn judge(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
         for (i, p) in c.parts.iter().enumerate() {
             if let Body::Held(Delta::Retention(x)) = &p.body {
                 if p.aspect == Aspect::RETENTION && o.valid.get(&(c.id, i)) == Some(&true) && !o.gone.contains(&(c.id, p.thing, p.aspect)) {
-                    let key = (x.written.unwrap_or(c.ts), c.signer, c.id);
+                    let key = (x.written.unwrap_or(c.ts), c.author, c.id);
                     o.settings.entry(p.thing).or_default().push((key, x.clone()));
                 }
             }
@@ -998,7 +998,7 @@ fn fate(
     }
     let (t, a) = (p.thing, p.aspect);
     let copy = body(p).is_some_and(|f| !dots.writes_of(t, a, f, &|x| is_gone(x, t, a)).is_empty());
-    if !waits && p.body != Body::Parked && o.valid.get(&pr) == Some(&false) && c.signer != me {
+    if !waits && p.body != Body::Parked && o.valid.get(&pr) == Some(&false) && c.author != me {
         return (Fate::MustDrop(DropWhy::Invalid), false);
     }
     if waits || p.body == Body::Parked {
@@ -1050,7 +1050,7 @@ fn fate(
     let outlasts = |s: &Commit| s.expires.unwrap_or(NEVER) >= c.expires.unwrap_or(NEVER) && !expired(s, now);
     let covering: Vec<(CommitId, bool)> = live
         .iter()
-        .filter(|s| s.kind == CommitKind::Snapshot && s.id != c.id && o.applied.contains(&s.id) && outlasts(s) && !(c.kind == CommitKind::Snapshot && (c.ts, s.id) > (s.ts, c.id)) && (!s.own_cover || s.signer == me))
+        .filter(|s| s.kind == CommitKind::Snapshot && s.id != c.id && o.applied.contains(&s.id) && outlasts(s) && !(c.kind == CommitKind::Snapshot && (c.ts, s.id) > (s.ts, c.id)) && (!s.own_cover || s.author == me))
         .filter(|s| {
             s.parts.iter().enumerate().any(|(j, q)| {
                 q.thing == t && q.aspect == a && o.valid.get(&(s.id, j)) == Some(&true) && !never_received(s, q) && body(q).is_some_and(|sw| covers(sw, &ws))
@@ -1094,7 +1094,7 @@ pub fn cover(h: &Held, o: &Outcome, thing: ThingId, aspect: Aspect, ends: Option
     let part = Part { thing, aspect, purge_by: PurgeBy::Writer, body: Body::Held(Delta::Writes(f)), stripped: Default::default(), replaces: None };
     // along a path holding the right over what it owes there, else one giving `me` write
     let path = o.cover_along.get(&(thing, aspect)).or(o.my_paths.get(&thing)).cloned().unwrap_or_default();
-    Commit { id, signer: h.me, author: h.me, paths: [(thing, path)].into(), ts, expires: ends, kind: CommitKind::Snapshot, parts: vec![part], purge: vec![], frontier: None, undoes: None, own_cover: false, boxes: vec![] }
+    Commit { id, author: h.me, purge_author: h.me, paths: [(thing, path)].into(), ts, expires: ends, kind: CommitKind::Snapshot, parts: vec![part], purge: vec![], frontier: None, undoes: None, own_cover: false, boxes: vec![] }
 }
 
 /// The covers `me` owes (`Outcome::owed`): per aspect, one ending when each owed body ends (a

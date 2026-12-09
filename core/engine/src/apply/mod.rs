@@ -2038,7 +2038,7 @@ impl Engine {
     pub fn release_entry(&mut self, id: &CommitId) -> Result<bool> {
         if !self.core.ix.pending.contains_key(id) {
             let me = self.core.tid();
-            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.signer != me) {
+            if !self.core.ix.commits.get(id).is_some_and(|m| m.view.kind.is_role() && !m.gives() && m.view.author != me) {
                 return Ok(false);
             }
             self.forget_commits(&[*id])?;
@@ -2357,7 +2357,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         // what each addendum says, from its row
         for (id, parts) in crate::engine::index::load_addenda(tx)? {
             let Some(v) = tx.core.ix.commits.get(&id).map(|m| m.view.clone()) else { continue };
-            validity::index_addenda(tx.core, osis_perm::Point { ts: v.ts, node: v.signer, commit: id }, &parts);
+            validity::index_addenda(tx.core, osis_perm::Point { ts: v.ts, node: v.author, commit: id }, &parts);
         }
         drop(_s);
     } else {
@@ -2822,7 +2822,7 @@ mod tests {
     // second form naming the record's key, or a first form on a record holding none, is invalid
     // whole (two encodings of one signing, or none)
     #[test]
-    fn a_signer_form_names_one_key() {
+    fn a_author_form_names_one_key() {
         use osis_base::{CreationRecord, SignKey, Tid};
         let keyed = CreationRecord::with_key(osis_base::SignKey([3; 32]), [0; 32]);
         let minted = CreationRecord::with_admin(Tid::from_bytes([1; 15]), [0; 32]);

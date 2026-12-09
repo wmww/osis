@@ -57,7 +57,7 @@ fn an_excerpted_copy_judges_as_the_whole_copy() {
 fn hand(admin_rotates: bool) -> World {
     let rd = |holder, epoch, keyset| BoxAt { holder, role: Role::Read, epoch, keyset };
     let mut cs = Vec::new();
-    let mut c = |id, signer, thing, hops: Vec<(Id, Id)>, parts| cs.push(Commit { id, signer, thing, hops, ts: id, parts });
+    let mut c = |id, author, thing, hops: Vec<(Id, Id)>, parts| cs.push(Commit { id, author, thing, hops, ts: id, parts });
     c(1, 1, A, vec![(1, A)], vec![Delta::Keys { keyset: 0 }, Delta::Secrets(vec![rd(1, 0, 0)])]);
     if admin_rotates {
         c(2, 1, A, vec![(1, A)], vec![Delta::Roles(vec![Grant { holder: 2, role: Some(Role::Admin), may_grant: false }]), Delta::Secrets(vec![rd(2, 0, 0)])]);

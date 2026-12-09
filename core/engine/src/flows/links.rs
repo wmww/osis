@@ -239,9 +239,9 @@ impl Engine {
         let Some(tl) = core.timelines().get(k) else { return false };
         let joiner = |h: &Tid| *h == me || core.role_now(&me, h) == Some(Role::Admin);
         core.on_thing(k).filter_map(|c| tl.role_commit(&c)).any(|mc| {
-            core.created(&mc.signer).is_some_and(|r| r.link_key_of() == Some(*k))
-                && mc.ops.iter().any(|o| o.target == *k && o.grant.is_some() && o.holder.thing().is_some_and(|h| h != mc.signer && joiner(&h)))
-                && tl.lowered_unaudited(&mc.signer, k)
+            core.created(&mc.author).is_some_and(|r| r.link_key_of() == Some(*k))
+                && mc.ops.iter().any(|o| o.target == *k && o.grant.is_some() && o.holder.thing().is_some_and(|h| h != mc.author && joiner(&h)))
+                && tl.lowered_unaudited(&mc.author, k)
         })
     }
 

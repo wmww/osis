@@ -638,7 +638,7 @@ fn dropped_pending_grant_drops_reading_secrets() {
 // sweep reads every pending commit's boxes), give the secret the same sources: one per pending
 // commit, so a store opened afresh equals the live node.
 #[test]
-fn a_pending_grant_read_before_and_after_its_signer_is_known_is_one_source() {
+fn a_pending_grant_read_before_and_after_its_author_is_known_is_one_source() {
     let mut lp = LocalPeer::new(2, 0, crate::common::T0).unwrap();
     let pa = lp.peers[0].engine.tid();
     let pb = lp.peers[1].engine.tid();
@@ -1623,7 +1623,7 @@ fn reader_leaves_then_rotation() {
 // spec/keys.md §2 (who rotates): a write-link redemption boxes K under the cascade run
 // with L's authority: L rotates away a joiner's departure, signing as L.
 #[test]
-fn write_link_rotates_as_signer() {
+fn write_link_rotates_as_author() {
     let (mut lp, ps) = people(3);
     let (pa, ps1, ps2) = (ps[0], ps[1], ps[2]);
     let d = thing_of(&mut lp, 0, pa);

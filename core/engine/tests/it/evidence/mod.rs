@@ -211,7 +211,7 @@ fn the_derivation_agrees_with_the_model_plain() {
 // world with a grant write on a key hop or a commit signed by a key other than its author's own (moves 54, 55) is
 // the model's alone
 fn other_keys(sim: &paths::Sim) -> bool {
-    (0..sim.w.commits.len()).any(|j| sim.w.key_write(j) || sim.w.commits[j].key != paths::own_key(sim.w.commits[j].signer))
+    (0..sim.w.commits.len()).any(|j| sim.w.key_write(j) || sim.w.commits[j].key != paths::own_key(sim.w.commits[j].author))
 }
 
 /// Random worlds (junk, hostile paths, two-holder removals, retags), story worlds under the six

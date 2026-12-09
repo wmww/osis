@@ -100,20 +100,20 @@ impl PWorld {
     fn deliver(&mut self, i: Id, made: u32, rng: &mut Rng, late: bool, logged: &[Thing]) {
         let mut units = Things::from([self.w.commits[i].on]);
         units.extend(logged);
-        let signer = self.w.commits[i].signer;
+        let author = self.w.commits[i].author;
         self.made.push(made);
         let mut recv = BTreeMap::new();
         for (&n, s) in &self.sync {
             if !s.iter().any(|u| units.contains(u)) || (n == LJ && made < JOIN) {
                 continue;
             }
-            let t = if n == signer || n == X { made } else if late && rng.below(2) == 0 { SETTLE.max(made) } else { made + rng.below(2) as u32 };
+            let t = if n == author || n == X { made } else if late && rng.below(2) == 0 { SETTLE.max(made) } else { made + rng.below(2) as u32 };
             recv.insert(n, t);
         }
         self.recv.push(recv);
     }
-    fn put(&mut self, signer: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind, made: u32, rng: &mut Rng, late: bool) -> Id {
-        let i = self.w.push(signer, ts, path, on, kind);
+    fn put(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, kind: Kind, made: u32, rng: &mut Rng, late: bool) -> Id {
+        let i = self.w.push(author, ts, path, on, kind);
         self.deliver(i, made, rng, late, &[]);
         i
     }
@@ -154,7 +154,7 @@ impl PWorld {
     fn answer(&mut self, r: Id, h: Grant, rules: &Rules, rng: &mut Rng) {
         let rts = self.w.commits[r].ts;
         for n in [H, B, W, K] {
-            if n == self.w.commits[r].signer || n == h.0 {
+            if n == self.w.commits[r].author || n == h.0 {
                 continue;
             }
             let list: Vec<Id> = (0..self.w.commits.len())
@@ -259,7 +259,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
         // H's own cover of T1 carrying X's writes showing in its walk, then forgotten
         let v = m.view_at(H, Some(HOSTILE));
         let rd = judge(&m.w, rules, &v);
-        let carries: Set = rd.valid.iter().chain(&rd.copied).copied().filter(|&i| m.w.commits[i].signer == X && m.w.commits[i].on == T1 && matches!(m.w.commits[i].kind, Kind::Content) && !rd.purged.contains(&i)).collect();
+        let carries: Set = rd.valid.iter().chain(&rd.copied).copied().filter(|&i| m.w.commits[i].author == X && m.w.commits[i].on == T1 && matches!(m.w.commits[i].kind, Kind::Content) && !rd.purged.contains(&i)).collect();
         let c = m.put(H, HOSTILE, &[A], T1, Kind::Cover { carries: carries.clone() }, HOSTILE, rng, false);
         m.w.own_cover(c);
         m.recv[c].insert(B, if s.b_saw_own { HOSTILE } else { SETTLE });
@@ -460,7 +460,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         // the `ts` of a write by an author ordered before X (H's grant of X at 1, its removal at 6,
         // B's cut at 3) it comes after that write (spec/validity.md §1, spec/history.md §11 Destruction)
         let destroy = matches!(c.kind, Kind::Purge { names: Names::Destroy });
-        let base = match (c.signer, c.path.as_slice()) {
+        let base = match (c.author, c.path.as_slice()) {
             (H, _) => by(if m.rh.is_some_and(|rh| held.contains(&rh) && !w.in_frontier(rh, q)) { Role::None } else { Role::Admin }),
             (B, _) => by(Role::Admin),
             (W, _) => by(Role::Write),
@@ -477,7 +477,7 @@ pub fn purge_check(m: &PWorld, rules: &Rules, st: &mut PStats) {
         };
         let mut req = base;
         // (stamped after the removal, nothing vouches for it: it is no edit made before it)
-        if c.signer == X && !destroy && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && c.ts > 1 && c.ts <= REMOVAL && held.contains(&m.r) {
+        if c.author == X && !destroy && c.path == [A] && !w.in_frontier(m.r, q) && m.made[q] <= REMOVAL && c.ts > 1 && c.ts <= REMOVAL && held.contains(&m.r) {
             for (wit, r) in [(B, Role::Admin), (W, Role::Write), (K, ra)] {
                 if m.got(q, wit, REMOVAL) {
                     req = (req.0 || r == Role::Admin, req.1 || r >= Role::Write);
@@ -627,7 +627,7 @@ pub fn purge_trace(m: &PWorld) -> String {
     let mut s = format!("{:?} moves {:?}\n", m.setup, m.moves);
     for (i, c) in m.w.commits.iter().enumerate() {
         let tag = if m.hostile_moves.contains(&i) { " (hostile)" } else { "" };
-        s += &format!("  {i}: {} ts {} made {} {:?} on {}: {:?} purge_by {:?} author {}{tag}; recv {:?}\n", c.signer, c.ts, m.made[i], c.path, c.on, c.kind, c.purge_by, m.w.purge_author(i), m.recv[i]);
+        s += &format!("  {i}: {} ts {} made {} {:?} on {}: {:?} purge_by {:?} author {}{tag}; recv {:?}\n", c.author, c.ts, m.made[i], c.path, c.on, c.kind, c.purge_by, m.w.purge_author(i), m.recv[i]);
     }
     s
 }

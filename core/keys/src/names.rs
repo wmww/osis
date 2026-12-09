@@ -130,7 +130,7 @@ pub trait Held {
     /// fitting here (`GrantWrite::fits`) for an applied name, applying nothing for a void one.
     fn met(&self, n: &Name) -> bool;
     /// `node` holds role `r` on the thing now, for keys (spec/keys.md §2, Holds): a departure
-    /// a rotation commit itself makes is covered by it while its signer does.
+    /// a rotation commit itself makes is covered by it while its author does.
     fn holds(&self, node: &Tid, r: Role) -> bool;
     /// A held valid keyset of epoch `e` of role `r` (a rotation commit's or a compaction
     /// snapshot's body) publishes `digest` as its names' and its author holds `r` now

@@ -1192,7 +1192,7 @@ fn a_thing_nobody_carries_into_a_unit_is_not_held() {
 // Node 1 logs the record blob carrying node 2's record only once it holds the removal, after the
 // rotation: her `until` covers it (spec/sync-opens.md §6: certificate blobs whose certificate epoch is hers).
 #[test]
-fn a_reader_judges_its_removal_by_a_signer_new_to_it() {
+fn a_reader_judges_its_removal_by_a_author_new_to_it() {
     let mut w = siblings();
     let t0 = make(&mut w, 1, None, "v1");
     let alice = w.node(0).account.unwrap();

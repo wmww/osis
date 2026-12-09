@@ -154,7 +154,7 @@ fn one_path_reads_each_things_own() {
 // spec/wire.md §4: the commit ID, and so the signature, covers `signer`, `path` (a split form's
 // author and entries included).
 #[test]
-fn signer_and_path_are_signed() {
+fn author_and_path_are_signed() {
     for b in [content(1), split(2)] {
         let c = built(b);
         let k = key().verifying_key();
@@ -437,12 +437,12 @@ fn interim_acting_is_the_one_purge_author() {
 // several things along one path cost what one does; the split form 3 bytes, an author's 16, and
 // an entry per thing (117 B up to four listed things), each section 38 B for its thing's key.
 #[test]
-fn header_bytes_of_signer_and_path() {
+fn header_bytes_of_author_and_path() {
     let mut h = sample_header();
     h.path = Paths::default();
     let base = h.encode().len();
-    let signer = osis_base::cbor::Item::parse(&h.encode(), &osis_base::Limits::new(512, 1 << 20)).unwrap().as_list().unwrap().iter().nth(1).unwrap().bytes().len();
-    assert_eq!((signer, Path::default().encode().len()), (16, 2));
+    let author = osis_base::cbor::Item::parse(&h.encode(), &osis_base::Limits::new(512, 1 << 20)).unwrap().as_list().unwrap().iter().nth(1).unwrap().bytes().len();
+    assert_eq!((author, Path::default().encode().len()), (16, 2));
     h.path = Paths::One(Path::through(t(2)));
     assert_eq!(h.encode().len(), base + 16);
     assert_eq!(path_len(&built(content(3)).header), path_len(&built(content(1)).header));

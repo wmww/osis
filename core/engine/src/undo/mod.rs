@@ -331,7 +331,7 @@ pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, acts_for: Tid, ts: Opti
         crate::engine::acting::check_undo(tx, acts_for, &deltas, ts)?;
     }
     // an undo writes under this open's session, like any content commit (spec/commits.md §3)
-    let plan = CommitPlan { kind: Kind::Content, ts, acts_for, form: Form::Session(nonce), creates: Default::default(), purge: Vec::new(), undoes: Some(target), frontier: None, signer: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires: None, restores: false, own_cover: false, adminless: false, frozen_on: BTreeSet::new() };
+    let plan = CommitPlan { kind: Kind::Content, ts, acts_for, form: Form::Session(nonce), creates: Default::default(), purge: Vec::new(), undoes: Some(target), frontier: None, author: node, key: None, blind: crate::engine::write::draw_blind(&mut *tx.rng), expires: None, restores: false, own_cover: false, adminless: false, frozen_on: BTreeSet::new() };
     build_one(tx, plan, deltas)
 }
 

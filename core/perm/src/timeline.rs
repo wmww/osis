@@ -21,7 +21,7 @@ pub struct Held {
     pub id: CommitId,
     pub ts: Ts,
     /// The thing it is signed as, and the key that signed it.
-    pub signer: Tid,
+    pub author: Tid,
     pub key: SignKey,
     /// Its parts but its grant writes, in the node's numbering (`WriteId(id, index)`): a delta, or
     /// `PartKind::None` where nothing is read.
@@ -39,7 +39,7 @@ pub struct Held {
 impl Held {
     /// Its parts but its grant writes, as the walk's input.
     pub fn deltas(self) -> paths::Commit {
-        paths::Commit { id: self.id, ts: self.ts, signer: self.signer, key: self.key, parts: self.parts }
+        paths::Commit { id: self.id, ts: self.ts, author: self.author, key: self.key, parts: self.parts }
     }
 
     /// Its parts and its grant writes as the walk's input: op k is part `parts.len() + k`, along
@@ -50,7 +50,7 @@ impl Held {
             let list = r.frontier.as_ref().map(|f| Arc::new(paths::List::whole((**f).clone())));
             parts.extend(r.ops.iter().map(|o| paths::Part { on: o.target, path: r.path_to(&o.target).to_vec(), direct: r.direct, kind: paths::PartKind::Grant(paths::GrantWrite { holder: o.holder, value: o.grant, frontier: list.clone() }) }));
         }
-        paths::Commit { id: self.id, ts: self.ts, signer: self.signer, key: self.key, parts }
+        paths::Commit { id: self.id, ts: self.ts, author: self.author, key: self.key, parts }
     }
 }
 
@@ -59,8 +59,8 @@ impl Held {
 pub trait HeldSet {
     /// The `created.0` record of `thing`, if held.
     fn created(&self, thing: &Tid) -> Option<CreationRecord>;
-    /// The held commits signed as `signer`: asked when its record goes.
-    fn signed_as(&self, signer: &Tid) -> Vec<CommitId>;
+    /// The held commits signed as `author`: asked when its record goes.
+    fn signed_as(&self, author: &Tid) -> Vec<CommitId>;
     /// Held commit `id` as the walk reads it; `None` where it is not held or nothing of it is
     /// read.
     fn commit(&self, id: &CommitId) -> Option<Held>;
@@ -92,12 +92,12 @@ impl At {
 
 /// The key just before every part of the commit at `p`.
 pub fn key_of(p: Point) -> Key {
-    Key { ts: p.ts, signer: p.node, commit: p.commit, part: 0 }
+    Key { ts: p.ts, author: p.node, commit: p.commit, part: 0 }
 }
 
 /// The point of the commit holding the part at `k`.
 pub fn point_of(k: Key) -> Point {
-    Point { ts: k.ts, node: k.signer, commit: k.commit }
+    Point { ts: k.ts, node: k.author, commit: k.commit }
 }
 
 /// What an update changed.
@@ -251,8 +251,8 @@ impl<S: Store> Timeline<S> {
             match now {
                 // signed as a thing whose record is not held: nothing of it is read until that
                 // record comes
-                Some(h) if self.records.link(&h.signer).is_none() => {
-                    self.waiting.insert(h.signer, *id);
+                Some(h) if self.records.link(&h.author).is_none() => {
+                    self.waiting.insert(h.author, *id);
                     carriers.insert(*id, Vec::new());
                     gone.push(*id);
                 }
@@ -334,7 +334,7 @@ impl<S: Store> Timeline<S> {
     pub fn reads_now(&self, held: &dyn HeldSet, id: &CommitId) -> bool {
         match held.commit(id) {
             None => !self.paths.holds(id) && !self.roles.contains_key(id),
-            Some(h) if self.records.link(&h.signer).is_none() => self.waiting.contains(&h.signer, id),
+            Some(h) if self.records.link(&h.author).is_none() => self.waiting.contains(&h.author, id),
             Some(h) => match self.roles.get(id) {
                 Some((role, parts)) => h.role.as_ref().is_some_and(|r| r == role) && h.parts == **parts,
                 None => h.role.is_none() && self.paths.reads(&h.commit(), &h.carriers),
@@ -426,7 +426,7 @@ impl<S: Store> Timeline<S> {
     pub fn grant_op(&self, w: &WriteId) -> Option<(Tid, Holder, Tid)> {
         let c = self.role_commit(&w.0)?;
         let op = c.ops.get(usize::try_from(w.1).ok()?)?;
-        Some((c.signer, op.holder, op.target))
+        Some((c.author, op.holder, op.target))
     }
 
     /// The grant writes held on `t`, applied or not, each with its ID, commit and op.

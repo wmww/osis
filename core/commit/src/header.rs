@@ -70,17 +70,17 @@ impl EphClass {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Form {
     Commit,
-    /// Session form: dots `(Session(signer, nonce), counter)`, counters per (aspect, session);
+    /// Session form: dots `(Session(author, nonce), counter)`, counters per (aspect, session);
     /// every content commit with own writes, durable or memory.
     Session([u8; osis_crdt::SESSION_NONCE_LEN]),
 }
 
 impl Form {
-    /// The own source of a commit of this form signed by `signer` (`commit` for commit form).
-    pub fn own_source(&self, signer: Tid, commit: CommitId) -> osis_crdt::Source {
+    /// The own source of a commit of this form signed by `author` (`commit` for commit form).
+    pub fn own_source(&self, author: Tid, commit: CommitId) -> osis_crdt::Source {
         match self {
             Form::Commit => osis_crdt::Source::commit(commit),
-            Form::Session(nonce) => osis_crdt::Source::session(osis_crdt::Session { node: signer, nonce: *nonce }),
+            Form::Session(nonce) => osis_crdt::Source::session(osis_crdt::Session { node: author, nonce: *nonce }),
         }
     }
 
@@ -501,15 +501,15 @@ impl Header {
     }
 
     /// The key of this header's linked lists' content hashes (spec/wire.md §4 Inline or link):
-    /// `kdf("header list", signer dedup secret, skeleton)`. Two commits differing anywhere outside
+    /// `kdf("header list", author dedup secret, skeleton)`. Two commits differing anywhere outside
     /// their linked lists key them apart, so a list's blobs serve one commit only and what its
     /// header costs a node to hold is what its author delivered for it (notes/decode-bounds.md).
-    pub fn list_secret(&self, signer_dedup: &Secret32) -> Secret32 {
-        self.list_secret_for(signer_dedup, &|f| self.links.get(f).is_some())
+    pub fn list_secret(&self, author_dedup: &Secret32) -> Secret32 {
+        self.list_secret_for(author_dedup, &|f| self.links.get(f).is_some())
     }
 
-    pub(crate) fn list_secret_for(&self, signer_dedup: &Secret32, linked: &dyn Fn(ListField) -> bool) -> Secret32 {
-        osis_crypto::kdf::kdf("header list", signer_dedup.expose(), &self.skeleton(linked))
+    pub(crate) fn list_secret_for(&self, author_dedup: &Secret32, linked: &dyn Fn(ListField) -> bool) -> Secret32 {
+        osis_crypto::kdf::kdf("header list", author_dedup.expose(), &self.skeleton(linked))
     }
 
     fn encode_with(&self, out: &mut Vec<u8>, position: &dyn Fn(&Header, &mut Vec<u8>, ListField)) {

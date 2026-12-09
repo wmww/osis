@@ -17,12 +17,12 @@ impl HeldSet for World {
     fn created(&self, t: &Tid) -> Option<CreationRecord> {
         self.records.get(t).cloned()
     }
-    fn signed_as(&self, signer: &Tid) -> Vec<CommitId> {
-        self.commits.values().filter(|c| c.signer == *signer).map(|c| c.id).collect()
+    fn signed_as(&self, author: &Tid) -> Vec<CommitId> {
+        self.commits.values().filter(|c| c.author == *author).map(|c| c.id).collect()
     }
     fn commit(&self, id: &CommitId) -> Option<Held> {
         let c = self.commits.get(id)?;
-        Some(Held { id: c.id, ts: c.ts, signer: c.signer, key: c.key, parts: Vec::new(), role: Some(c.clone()), carriers: Vec::new() })
+        Some(Held { id: c.id, ts: c.ts, author: c.author, key: c.key, parts: Vec::new(), role: Some(c.clone()), carriers: Vec::new() })
     }
 }
 
@@ -50,7 +50,7 @@ impl World {
     fn write(&mut self, id: u8, at: u64, by: Tid, ops: Vec<GrantOp>, frontier: bool) -> CommitId {
         let key = self.records[&by].key().unwrap();
         let f = frontier.then(|| Arc::new(Frontier::new(self.commits.keys().copied())));
-        let c = RoleCommit { id: CommitId([id; 32]), ts: ms(at), signer: by, key, listed: Vec::new(), direct: 0, frontier: f, ops };
+        let c = RoleCommit { id: CommitId([id; 32]), ts: ms(at), author: by, key, listed: Vec::new(), direct: 0, frontier: f, ops };
         self.commits.insert(c.id, Arc::new(c));
         CommitId([id; 32])
     }

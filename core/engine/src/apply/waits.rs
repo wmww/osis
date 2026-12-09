@@ -165,8 +165,8 @@ pub(crate) fn set_pending(core: &mut Core, id: &CommitId, r: Option<(Reason, Opt
 /// Pending commit `id` leaves unapplied (its last carrier gone, its things forgotten): a need of
 /// what it needed goes, so each is judged again (`retention::needed`). Call before it unpends.
 pub(crate) fn pending_left(core: &mut Core, id: &CommitId) {
-    let signers = core.ix.pend_needs.get(id).cloned().unwrap_or_default();
-    for k in signers.iter() {
+    let needed = core.ix.pend_needs.get(id).cloned().unwrap_or_default();
+    for k in needed.iter() {
         core.note_lost(*k);
     }
 }
@@ -299,24 +299,24 @@ struct Refused {
 }
 
 impl Refused {
-    fn note(&mut self, c: CommitId, signer: Tid, thing: Tid, r: Role, cap: osis_keys::Cap) {
+    fn note(&mut self, c: CommitId, author: Tid, thing: Tid, r: Role, cap: osis_keys::Cap) {
         self.caps.entry(thing).or_default().entry((r, cap)).or_default().insert(c);
-        self.of.entry(c).or_insert_with(|| (signer, BTreeSet::new())).1.insert((thing, r, cap));
+        self.of.entry(c).or_insert_with(|| (author, BTreeSet::new())).1.insert((thing, r, cap));
         if matches!(cap, osis_keys::Cap::Author(_)) {
-            self.signed.entry(signer).or_default().insert(c);
+            self.signed.entry(author).or_default().insert(c);
         }
     }
 
     fn forget(&mut self, c: &CommitId) {
         self.reading_cap.remove(c);
-        let Some((signer, caps)) = self.of.remove(c) else { return };
+        let Some((author, caps)) = self.of.remove(c) else { return };
         for (a, r, cap) in caps {
             self.unlist(&a, r, cap, c);
         }
-        if let Some(s) = self.signed.get_mut(&signer) {
+        if let Some(s) = self.signed.get_mut(&author) {
             s.remove(c);
             if s.is_empty() {
-                self.signed.remove(&signer);
+                self.signed.remove(&author);
             }
         }
     }
@@ -787,7 +787,7 @@ mod tests {
     // the budget its author has now: the chainless authors' while no chain of it is held, its own
     // once one is, and back once it goes; a cap gives its room to its lowest commits first.
     #[test]
-    fn refusals_follow_the_signers_chain() {
+    fn refusals_follow_the_authors_chain() {
         use osis_keys::Cap;
         let (a, x) = (Tid::from_bytes([1; 15]), Tid::from_bytes([2; 15]));
         let (c, d) = (CommitId([3; 32]), CommitId([4; 32]));

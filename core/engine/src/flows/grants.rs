@@ -59,8 +59,8 @@ pub enum History {
 /// `frontier`: the one a grant that audits carries (`Engine::grant_signed_then`). `history`:
 /// what it hands the holder of what was written before it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, holder: Tid, grant: &Grant, leave: bool, frontier: Option<osis_perm::Frontier>, history: History) -> Result<Done> {
-    let who = signer.unwrap_or(tx.core.tid());
+pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, holder: Tid, grant: &Grant, leave: bool, frontier: Option<osis_perm::Frontier>, history: History) -> Result<Done> {
+    let who = author.unwrap_or(tx.core.tid());
     if grant.until == Some(osis_base::Time(0)) {
         return Err(Error::Misuse("`until` 0 is a removal's saying retain"));
     }
@@ -145,7 +145,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, h
     }
     let mut m = Mutation::new();
     reset_current(tx, &mut m, target, holder)?;
-    if let Some(s) = signer {
+    if let Some(s) = author {
         m.sign_as(s);
     }
     // a box at a current epoch that would be stale as a box put later (spec/keys.md §5 Stale,
@@ -315,8 +315,8 @@ pub(crate) fn removal(tx: &Tx<'_>, m: &mut Mutation, target: Tid, holder: impl I
 /// rotate does), and the leaver drops what it lost. An explicit removal of an absent grant resets
 /// its dead entries (spec/permissions.md §2.1). With `others`, an explicit removal of those
 /// holders' grants too, under the same frontier and one rotation (spec/commits.md §2).
-pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], frontier: Option<osis_perm::Frontier>) -> Result<Done> {
-    let who = signer.unwrap_or(tx.core.tid());
+pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lowering, others: &[Tid], frontier: Option<osis_perm::Frontier>) -> Result<Done> {
+    let who = author.unwrap_or(tx.core.tid());
     let holder = d.holder;
     let ts = now_ts(tx.core);
     let tl = tx.core.timelines().get(&target).ok_or(Error::UnknownThing(target))?;
@@ -343,7 +343,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, signer: Option<Tid>, target: Tid, d: &Lo
     let mut done = Done::default();
     let mut m = Mutation::new();
     // before the rotation: a departing commit's names carry its author (`rotation_into`)
-    if let Some(s) = signer {
+    if let Some(s) = author {
         m.sign_as(s);
     }
     if old.is_none() && d.new.is_some() {
@@ -591,8 +591,8 @@ impl Engine {
     /// explicit write that audits carries its author's frontier, else every write of the holder's
     /// it puts in question drops, received or not. `then` runs in the same transaction.
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn grant_signed_then(&mut self, signer: Option<Tid>, target: Tid, holder: Tid, grant: &Grant, leave: bool, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
-        let who = signer.unwrap_or(self.core.tid());
+    pub(crate) fn grant_signed_then(&mut self, author: Option<Tid>, target: Tid, holder: Tid, grant: &Grant, leave: bool, history: History, then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
+        let who = author.unwrap_or(self.core.tid());
         let new = Some(perm_grant(grant));
         let audits = self.core.role_now(&who, &target) == Some(Role::Admin) && self.needs_frontier(&target, &holder, Some(grant));
         let frontier = match audits {
@@ -604,7 +604,7 @@ impl Engine {
         };
         let (frontier, covers) = frontier;
         let mut done = self.run(|tx| {
-            let done = grant_history(tx, signer, target, holder, grant, leave, frontier, history)?;
+            let done = grant_history(tx, author, target, holder, grant, leave, frontier, history)?;
             then(tx)?;
             Ok(done)
         })?;
@@ -696,12 +696,12 @@ impl Engine {
 
     /// `lower` that also removes `others` in the same commit under one rotation
     /// (spec/commits.md §2); `d.new` must then be `None`.
-    pub(crate) fn remove_signed(&mut self, signer: Option<Tid>, target: &Tid, d: &Lowering, others: &[Tid]) -> Result<Done> {
-        self.remove_signed_then(signer, target, d, others, |_| Ok(()))
+    pub(crate) fn remove_signed(&mut self, author: Option<Tid>, target: &Tid, d: &Lowering, others: &[Tid]) -> Result<Done> {
+        self.remove_signed_then(author, target, d, others, |_| Ok(()))
     }
 
     /// `remove_signed`, then `then` in the same transaction.
-    pub(crate) fn remove_signed_then(&mut self, signer: Option<Tid>, target: &Tid, d: &Lowering, others: &[Tid], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
+    pub(crate) fn remove_signed_then(&mut self, author: Option<Tid>, target: &Tid, d: &Lowering, others: &[Tid], then: impl FnOnce(&mut Tx<'_>) -> Result<()>) -> Result<Done> {
         let t = *target;
         let new = match self.core.timelines().get(&t) {
             Some(tl) => written(&self.core, &t, tl.edges_at(None).get(&d.holder, &t), d)?,
@@ -713,7 +713,7 @@ impl Engine {
         let (frontier, covers) = if audits { self.lowering_frontier(t, ops)? } else { (None, Vec::new()) };
         let d = d.clone();
         let mut done = self.run(|tx| {
-            let done = lower_in(tx, signer, t, &d, others, frontier)?;
+            let done = lower_in(tx, author, t, &d, others, frontier)?;
             then(tx)?;
             Ok(done)
         })?;

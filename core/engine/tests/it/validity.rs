@@ -1412,7 +1412,7 @@ fn differing_copies_join_by_copy_order_alike() {
             }
             let evs = lp.peers[i].drain_events();
             if real_first == Some(true) {
-                let changed = evs.iter().any(|e| matches!(e, Event::Applied { id, signer, changed, .. } if Some(*id) == fid && *signer == c && changed.contains(&(d, reg.clone()))));
+                let changed = evs.iter().any(|e| matches!(e, Event::Applied { id, author, changed, .. } if Some(*id) == fid && *author == c && changed.contains(&(d, reg.clone()))));
                 assert_eq!(changed, wins, "peer {i}: the change is the snapshot's: {evs:?}");
             }
             if real_first == Some(false) {
@@ -3681,7 +3681,7 @@ fn paths_stated(c: &osis_commit::CommitBlob) -> Vec<(Tid, Vec<Tid>)> {
 }
 
 // A write is never refused or split for its paths (notes/path-form.md), spec/wire.md §4 `Split`: a write of things
-// its signer reaches through different holders is one commit, never refused or split: Bob writes D
+// its author reaches through different holders is one commit, never refused or split: Bob writes D
 // through H and P directly, and the commit states each thing's own path, sealed. Alice reads both;
 // Carol, who opens P's section alone, reads P as Alice does; every node's index is its store's.
 #[test]
@@ -3827,7 +3827,7 @@ fn hostile_split_commits_harm_only_their_forged_things_alike_everywhere() {
         ("an entry under another key", with(id_, osis_commit::Split::seal(&mine, &[h], 0).unwrap()), None, Box::new(own), false, true),
         ("an entry under the writer's own key, carried", with(id_, osis_commit::Split::seal(&mine, &[h], 0).unwrap()), None, Box::new(|i| if i == id_ { BTreeMap::from([(i, mine)]) } else { own(i) }), true, true),
         ("entries swapped", swapped, None, Box::new(own), false, false),
-        ("a list naming the signer", with(id_, osis_commit::Split::seal(&c.keys[&id_], &[bob], 0).unwrap()), None, Box::new(own), false, true),
+        ("a list naming the author", with(id_, osis_commit::Split::seal(&c.keys[&id_], &[bob], 0).unwrap()), None, Box::new(own), false, true),
         ("a purge author off P's path", es.clone(), Some(h), Box::new(own), true, false),
         ("a key beyond P's section's things", es.clone(), None, Box::new(|i| if i == ip { c.keys.clone() } else { own(i) }), true, false),
     ];
@@ -3964,7 +3964,7 @@ fn r_s(ks: &osis_crypto::aead::Keystream) -> (p1305::N, u128) {
 /// A split entry of class 4 committing to `k1` whose ciphertext opens under both `k1` and `k2`:
 /// XChaCha20-Poly1305 commits to no key, so whoever picks both keys solves one linear equation
 /// over Poly1305's field for one ciphertext block. Under `k1` it opens to a canonical list of four
-/// tids (a path of well-formed shape, purge author the signer); under `k2` to bytes that are no
+/// tids (a path of well-formed shape, purge author the author); under `k2` to bytes that are no
 /// list. Its commitment (spec/crypto.md §4 Path entry) names `k1` alone.
 fn entry_under_two_keys(k1: &[u8; 32], k2: &[u8; 32]) -> Vec<u8> {
     use osis_crypto::aead::{Keystream, ZERO_NONCE, open};
@@ -4582,7 +4582,7 @@ fn a_destruction_beside_a_write_through_another_thing_reaches_a_dependents_holde
 
 // spec/wire.md §4 field 2; notes/path-form.md The engine's choice: no honest commit states a wrong path. Over a world of
 // grants, holders and creations, every part's path read off what each commit Alice holds states is
-// a real chain: each hop a grant or a record descent held, from the signer to the thing.
+// a real chain: each hop a grant or a record descent held, from the author to the thing.
 #[test]
 fn every_stated_path_is_a_chain_of_held_grants() {
     let (mut lp, _, d, p) = two_paths_world();
@@ -4644,7 +4644,7 @@ fn holders_world(n: usize) -> (LocalPeer, Vec<Tid>, Tid, Tid) {
 }
 
 // spec/permissions.md §1.4 Path, spec/wire.md §4 field 2: a write states the chain of
-// holders by which its signer reaches what it writes, naming the signer as purge author (the
+// holders by which its author reaches what it writes, naming the author as purge author (the
 // thing it acts for, listed, where it acts for one): none for what it holds directly, three for a
 // thing reached through three; every node applies it as before (Interim, spec/validity.md
 // §2). Where the things' paths differ the commit states the split form (notes/path-form.md).
@@ -4816,7 +4816,7 @@ fn one_path_in_the_clear_only_where_it_shows_no_reader_another_roster() {
 
 // spec/wire.md §4 field 2; notes/path-form.md One path: a creation states one path in the
 // clear: minted with the node thing along the empty path (18 B on `signer` and `path`); under a
-// parent the signer holds by a grant along `[D]` (34 B), the new thing one record grant past it.
+// parent the author holds by a grant along `[D]` (34 B), the new thing one record grant past it.
 // spec/permissions.md §1.4 Path (nothing but the stated path judges a part): a write acting as D on
 // E, which D holds no role on, is refused: no path through D gives the role.
 #[test]

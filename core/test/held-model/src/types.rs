@@ -280,10 +280,10 @@ pub enum PurgeItem {
 pub struct Commit {
     pub id: CommitId,
     /// The signing node (spec/wire.md §4 field 1).
-    pub signer: NodeId,
+    pub author: NodeId,
     /// Its purge author (spec/history.md §2): the thing signed as, or a thing its path lists; a
     /// member of the path of every thing it writes (a part whose path leaves it out holds nothing).
-    pub author: ThingId,
+    pub purge_author: ThingId,
     /// The path it states for each thing it writes (spec/permissions.md §1.4 Path); none listed for
     /// a thing with no entry.
     pub paths: BTreeMap<ThingId, Path>,
@@ -322,7 +322,7 @@ pub type Key = (u64, NodeId, CommitId);
 
 impl Commit {
     pub fn key(&self) -> Key {
-        (self.ts, self.signer, self.id)
+        (self.ts, self.author, self.id)
     }
     pub fn is_role(&self) -> bool {
         self.kind == CommitKind::Role

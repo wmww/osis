@@ -485,7 +485,7 @@ pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pa
             osis_commit::Paths::One(p) => (p.things.clone(), p.direct),
             osis_commit::Paths::Split(_) => return core.ix.held.remove(id),
         };
-        core.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, signer: h.signer, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops });
+        core.ix.held.add_commit(RoleCommit { id: *id, ts: h.ts, author: h.author, key: signing_key(core, h), listed, direct, frontier: h.frontier.clone(), ops });
     }
 }
 
@@ -522,7 +522,7 @@ pub(crate) type WritePlace = (bool, Tid, Holder);
 /// A commit is held only once that check passed; where the record is not held the zero key
 /// stands in, which no record holds and no grant names.
 pub(crate) fn signing_key(core: &Core, h: &View) -> SignKey {
-    h.key.or_else(|| core.created(&h.signer).and_then(CreationRecord::key)).unwrap_or(SignKey([0; 32]))
+    h.key.or_else(|| core.created(&h.author).and_then(CreationRecord::key)).unwrap_or(SignKey([0; 32]))
 }
 
 impl Place {
@@ -537,31 +537,31 @@ impl Place {
 }
 
 /// The place of the grant write on `holder`'s grant on `target` in a commit signed by `key` as
-/// `signer` stating `along` (marks `direct`) for `target`, `mint` holding the record chains it
+/// `author` stating `along` (marks `direct`) for `target`, `mint` holding the record chains it
 /// reads. Interim
 /// (issues/stated-path-certificates.md, Wait order by one thing's path): a grant on another thing's path counts as stated only
 /// where it is on `target`'s, so a write on a record grant down to a thing the commit writes other
 /// than by grant writes may sit apart from the walk's place for it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn write_place(mint: &BTreeMap<Tid, Holder>, key: SignKey, signer: Tid, along: &[Tid], direct: osis_base::format::PathMarks, target: Tid, holder: Holder) -> WritePlace {
-    let stated = osis_perm::paths::hops(mint, key, signer, along, direct, target, None, true).contains(&(holder, target));
+pub(crate) fn write_place(mint: &BTreeMap<Tid, Holder>, key: SignKey, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, target: Tid, holder: Holder) -> WritePlace {
+    let stated = osis_perm::paths::hops(mint, key, author, along, direct, target, None, true).contains(&(holder, target));
     (stated, target, holder)
 }
 
 /// Whether a grant of the path a part states has not arrived (spec/commits.md §4 Unjudgeable):
 /// one that is no record grant and that no held grant write (a grant or a removal, of any validity)
-/// not itself unjudgeable is ordered before the part, `at`. The part is by `signer` on `t` along
+/// not itself unjudgeable is ordered before the part, `at`. The part is by `author` on `t` along
 /// `along`, its hops `direct` marked; `grant_class` for a `roles.0` part, `leaves` for one read as
 /// a self-removal, whose path ends at its holder, the last thing listed or the author
 /// (spec/permissions.md §1.4 Path). A path stating no grants (a thing named twice, a bad mark) is
 /// judged as it is. `record`: the records held, or carried by the commit. No other path is read:
 /// one that would also lead to `t` judges nothing (§1.4 Paths).
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn unreached(core: &Core, signer: Tid, key: Option<SignKey>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, grant_class: bool, leaves: bool, at: Place, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
-    let holder = leaves.then(|| Holder::Thing(along.last().copied().unwrap_or(signer)));
+pub(crate) fn unreached(core: &Core, author: Tid, key: Option<SignKey>, along: &[Tid], direct: osis_base::format::PathMarks, t: &Tid, grant_class: bool, leaves: bool, at: Place, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> bool {
+    let holder = leaves.then(|| Holder::Thing(along.last().copied().unwrap_or(author)));
     // the key its signature verified with (`apply::commit_key`)
-    let key = key.or_else(|| record(&signer).and_then(|r| r.key())).unwrap_or(SignKey([0; 32]));
-    Reach::new(core, record).unreached(key, signer, along, direct, *t, grant_class, holder, at)
+    let key = key.or_else(|| record(&author).and_then(|r| r.key())).unwrap_or(SignKey([0; 32]));
+    Reach::new(core, record).unreached(key, author, along, direct, *t, grant_class, holder, at)
 }
 
 /// The path wait over the held grant writes. Each grant's writes are judged in order, each once, up
@@ -601,13 +601,13 @@ impl<'a> Reach<'a> {
         chains(members, self.record)
     }
 
-    /// Whether a grant of the path stated by `key`'s commit as `signer` has not arrived: one that
+    /// Whether a grant of the path stated by `key`'s commit as `author` has not arrived: one that
     /// is no record grant with no held grant write before `at`, the key hop among them (a key
-    /// granted on `signer` waits for its grant as any holder does).
+    /// granted on `author` waits for its grant as any holder does).
     #[allow(clippy::too_many_arguments)]
-    fn unreached(&mut self, key: SignKey, signer: Tid, along: &[Tid], direct: osis_base::format::PathMarks, t: Tid, grant_class: bool, holder: Option<Holder>, at: Place) -> bool {
-        let mint = self.mint([signer, t].into_iter().chain(along.iter().copied()));
-        let hops = osis_perm::paths::hops(&mint, key, signer, along, direct, t, holder, grant_class);
+    fn unreached(&mut self, key: SignKey, author: Tid, along: &[Tid], direct: osis_base::format::PathMarks, t: Tid, grant_class: bool, holder: Option<Holder>, at: Place) -> bool {
+        let mint = self.mint([author, t].into_iter().chain(along.iter().copied()));
+        let hops = osis_perm::paths::hops(&mint, key, author, along, direct, t, holder, grant_class);
         hops.into_iter().any(|(p, q)| mint.get(&q) != Some(&p) && !self.arrived(p, q, at))
     }
 
@@ -642,26 +642,26 @@ impl<'a> Reach<'a> {
         at.after(w, || {
             let Some(c) = c else { return (true, q, p) };
             let along = c.path_to(&q);
-            write_place(&self.mint([c.signer, q].into_iter().chain(along.iter().copied())), c.key, c.signer, along, c.direct, q, p)
+            write_place(&self.mint([c.author, q].into_iter().chain(along.iter().copied())), c.key, c.author, along, c.direct, q, p)
         })
     }
 
     /// Whether the held grant write of `c` on `holder`'s grant on `target` is itself unjudgeable.
     fn write_unreached(&mut self, c: &RoleCommit, holder: Holder, target: Tid) -> bool {
         let along = c.path_to(&target);
-        let end = along.last().copied().unwrap_or(c.signer);
-        let mint = self.mint([c.signer, target].into_iter().chain(along.iter().copied()));
-        let at = Place::Write(c.point(), Some(write_place(&mint, c.key, c.signer, along, c.direct, target, holder)));
-        self.unreached(c.key, c.signer, along, c.direct, target, true, Self::leaving(c.key, c.signer, &end, along, &holder), at)
+        let end = along.last().copied().unwrap_or(c.author);
+        let mint = self.mint([c.author, target].into_iter().chain(along.iter().copied()));
+        let at = Place::Write(c.point(), Some(write_place(&mint, c.key, c.author, along, c.direct, target, holder)));
+        self.unreached(c.key, c.author, along, c.direct, target, true, Self::leaving(c.key, c.author, &end, along, &holder), at)
     }
 
-    /// The holder whose grant a grant write of `key`'s commit as `signer` on `holder`'s grant
+    /// The holder whose grant a grant write of `key`'s commit as `author` on `holder`'s grant
     /// leaves (its path ending at it, spec/permissions.md §2.3 Self-removal): a thing at the path's
     /// end, or the signing key itself on the author along the empty path (stating no hop).
-    fn leaving(key: SignKey, signer: Tid, end: &Tid, along: &[Tid], holder: &Holder) -> Option<Holder> {
+    fn leaving(key: SignKey, author: Tid, end: &Tid, along: &[Tid], holder: &Holder) -> Option<Holder> {
         match holder {
             Holder::Thing(h) => (h == end).then_some(*holder),
-            Holder::Key(k) => (*k == key && along.is_empty() && *end == signer).then_some(*holder),
+            Holder::Key(k) => (*k == key && along.is_empty() && *end == author).then_some(*holder),
         }
     }
 }
@@ -1077,7 +1077,7 @@ fn read(core: &Core, id: &CommitId, h: &Header, view: &View, carries: bool) -> o
         }
     }
     let carriers = if void || !carries { Vec::new() } else { crate::retention::snapshot::carriers(core, id, view) };
-    osis_perm::Held { id: *id, ts: h.ts, signer: h.signer, key: signing_key(core, view), parts, role: core.ix.held.held_commit(id), carriers }
+    osis_perm::Held { id: *id, ts: h.ts, author: h.signer, key: signing_key(core, view), parts, role: core.ix.held.held_commit(id), carriers }
 }
 
 /// [author, the things `t` is written along] of the path commit `h` states for `t` (`stated`).
@@ -1099,8 +1099,8 @@ impl osis_perm::HeldSet for Core {
     }
     /// O(the held commits): a record of a thing signed as goes only with what is signed as it
     /// (`retention::needed`), so this finds none but for a record forgotten out of turn.
-    fn signed_as(&self, signer: &Tid) -> Vec<CommitId> {
-        self.ix.commits.iter().filter(|(_, m)| m.view.signer == *signer).map(|(id, _)| *id).collect()
+    fn signed_as(&self, author: &Tid) -> Vec<CommitId> {
+        self.ix.commits.iter().filter(|(_, m)| m.view.author == *author).map(|(id, _)| *id).collect()
     }
 }
 
@@ -1283,7 +1283,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
             let mut now: Option<Vec<bool>> = None;
             for (ai, a) in m.header.aspects.iter().enumerate() {
                 // parts on things not re-judged keep their flag
-                if !(whole || things.contains(&a.tid) || under.contains(&a.tid) && authors.contains(&m.view.signer)) {
+                if !(whole || things.contains(&a.tid) || under.contains(&a.tid) && authors.contains(&m.view.author)) {
                     continue;
                 }
                 let v = judge.part(&m.header, &m.view, id, ai);

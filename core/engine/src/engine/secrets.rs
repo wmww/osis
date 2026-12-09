@@ -536,7 +536,7 @@ impl osis_keys::Held for NamesHeld<'_> {
         let Some(set) = self.core.ix.by_aspect.get(&(self.thing, roles)) else { return false };
         let ts = osis_base::Ts::from_u64(own.ts).unwrap_or_default();
         set.range((ts, CommitId([0; 32]))..=(ts, CommitId([0xff; 32]))).any(|(_, c)| {
-            self.core.ix.commits.get(c).is_some_and(|m| m.view.signer == own.author && m.view.kind.is_role() && m.header.blind == own.blind) && self.resolved(c) && self.fits(&osis_keys::Key { ts: own.ts, node: own.author, commit: *c }, None)
+            self.core.ix.commits.get(c).is_some_and(|m| m.view.author == own.author && m.view.kind.is_role() && m.header.blind == own.blind) && self.resolved(c) && self.fits(&osis_keys::Key { ts: own.ts, node: own.author, commit: *c }, None)
         })
     }
     fn marks(&self, own: &Own, key: &osis_keys::Key) -> bool {

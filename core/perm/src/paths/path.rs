@@ -65,7 +65,7 @@ pub(crate) fn joins(mint: &(impl Mint + ?Sized), p: Tid, q: Tid) -> Vec<(Holder,
     vec![(Holder::Thing(p), q)]
 }
 
-/// The shape of a part signed by `key` as `signer` on `on` along `path` marking the hops
+/// The shape of a part signed by `key` as `author` on `on` along `path` marking the hops
 /// `direct`; `holder` for a grant write (spec/permissions.md §1.4 Path). Members are
 /// [S, A1..Ak, T]; [S] where S acts as itself (T is S, nothing listed); a self-removal's end at its
 /// holder. A key's grant on S written by that key acting as S is its self-removal: it states no
@@ -74,13 +74,13 @@ pub(crate) fn joins(mint: &(impl Mint + ?Sized), p: Tid, q: Tid) -> Vec<(Holder,
 /// read as a descent of two steps or more, or past the members, leaves the part not `well`
 /// (Direct mark), as does a member named twice or a grant write whose holder is its target.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn shape(mint: &(impl Mint + ?Sized), key: SignKey, signer: Tid, path: &[Tid], direct: PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Shape {
-    let itself = path.is_empty() && on == signer;
+pub(crate) fn shape(mint: &(impl Mint + ?Sized), key: SignKey, author: Tid, path: &[Tid], direct: PathMarks, on: Tid, holder: Option<Holder>, grant_class: bool) -> Shape {
+    let itself = path.is_empty() && on == author;
     let own_hop = grant_class && itself && holder == Some(Holder::Key(key));
-    let last = *path.last().unwrap_or(&signer);
+    let last = *path.last().unwrap_or(&author);
     let leave = own_hop || holder == Some(Holder::Thing(last));
     let marked = |j: usize| j < PathMarks::BITS as usize && direct >> j & 1 == 1;
-    let mut members = vec![signer];
+    let mut members = vec![author];
     members.extend(path);
     if !leave && !itself {
         members.push(on);
@@ -92,7 +92,7 @@ pub(crate) fn shape(mint: &(impl Mint + ?Sized), key: SignKey, signer: Tid, path
     // a key holding no grant on S (a stranger's, one removed, one never granted) gives nothing as
     // S whatever path it states (`hand_content::a_key_hops_grant_is_a_grant_like_any`). The key is the
     // one that signed: the caller hands the key the commit's signature was checked against.
-    let mut hops = vec![(Holder::Key(key), signer)];
+    let mut hops = vec![(Holder::Key(key), author)];
     for (j, pair) in members.windows(2).enumerate() {
         if let [a, b] = pair {
             let down = joins(mint, *a, *b);

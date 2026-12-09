@@ -23,12 +23,12 @@ impl Secrets for TestSecrets {
     }
 }
 
-/// A one-register delta by `signer` at `ts`, counter `lo`.
-pub(crate) fn register_delta(signer: Tid, at: Ts, lo: u64, v: &str) -> Vec<u8> {
-    let mut w = Writer::new(at, SESSION.own_source(signer, CommitId([0; 32])), lo);
+/// A one-register delta by `author` at `ts`, counter `lo`.
+pub(crate) fn register_delta(author: Tid, at: Ts, lo: u64, v: &str) -> Vec<u8> {
+    let mut w = Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), lo);
     let fragment = create(&mut w, &AnyView, &Value::Str(v.into())).unwrap();
     let d = Delta { nonce: [lo as u8; 16], fragment };
-    encode_delta(&d, &writer_ctx(SESSION, Kind::Content, at, signer, lo, lo + 1), None).unwrap()
+    encode_delta(&d, &writer_ctx(SESSION, Kind::Content, at, author, lo, lo + 1), None).unwrap()
 }
 
 /// A valid one-aspect content commit over a register delta, its blob and signing key.
@@ -140,13 +140,13 @@ fn verify_deltas() {
     assert!(matches!(verify_blob(&b, &other.verifying_key(), &dedup, None), Err(Error::BadSignature)));
     // range check: a delta whose own writes reach above the header range [1, 2)
     let (mut b2, _) = one_commit();
-    let (signer, at) = (b2.header.signer, b2.header.ts);
-    let mut w = Writer::new(at, SESSION.own_source(signer, CommitId([0; 32])), 1);
+    let (author, at) = (b2.header.signer, b2.header.ts);
+    let mut w = Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), 1);
     let set = Value::Set([Value::Int(1), Value::Int(2)].into_iter().collect());
     let fragment = create(&mut w, &AnyView, &set).unwrap();
     let r = w.range();
     assert!(r.hi > 2);
-    let delta = encode_delta(&Delta { nonce: [5; 16], fragment }, &writer_ctx(SESSION, Kind::Content, at, signer, r.lo, r.hi), None).unwrap();
+    let delta = encode_delta(&Delta { nonce: [5; 16], fragment }, &writer_ctx(SESSION, Kind::Content, at, author, r.lo, r.hi), None).unwrap();
     b2.header.aspects[0].hash = delta_hash(&sec(0xd0, &t(3)), &delta);
     b2.parts[0].delta = delta;
     let mut i = Interner::new();
@@ -182,12 +182,12 @@ fn verify_refuses_page_items() {
 #[test]
 fn keyed_map_removal_only_in_role_class_aspects() {
     let (mut b, _) = one_commit();
-    let (signer, at) = (b.header.signer, b.header.ts);
+    let (author, at) = (b.header.signer, b.header.ts);
     let dot = osis_crdt::Dot::new(SESSION.own_source(t(9), CommitId([0; 32])), 4);
-    let w = Writer::new(at, SESSION.own_source(signer, CommitId([0; 32])), 1);
+    let w = Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), 1);
     let check = |b: &mut CommitBlob, keyed: bool, ak: &str| {
         let fragment = osis_crdt::reset_entries(&w.clone().keyed_removals(keyed), &[(dot.clone(), Value::Weak(t(5)))]);
-        let delta = encode_delta(&Delta { nonce: [5; 16], fragment }, &writer_ctx(SESSION, Kind::Content, at, signer, 1, 2), None).unwrap();
+        let delta = encode_delta(&Delta { nonce: [5; 16], fragment }, &writer_ctx(SESSION, Kind::Content, at, author, 1, 2), None).unwrap();
         b.header.aspects[0].ak = osis_base::Ak::new(ak).unwrap();
         b.header.aspects[0].hash = delta_hash(&sec(0xd0, &t(3)), &delta);
         b.parts[0].delta = delta;
@@ -220,11 +220,11 @@ fn core_aspect_value_fits_its_type() {
 fn unchunked_large_value_is_bad_input() {
     use osis_base::format::CHUNK_THRESHOLD;
     let (mut b, _) = one_commit();
-    let (signer, at) = (b.header.signer, b.header.ts);
+    let (author, at) = (b.header.signer, b.header.ts);
     b.header.aspects[0].hi = 1 << 20;
-    let fragment = |v: &Value| create(&mut Writer::new(at, SESSION.own_source(signer, CommitId([0; 32])), 1), &AnyView, v).unwrap();
+    let fragment = |v: &Value| create(&mut Writer::new(at, SESSION.own_source(author, CommitId([0; 32])), 1), &AnyView, v).unwrap();
     let check = |b: &mut CommitBlob, v: &Value| {
-        let delta = encode_delta(&Delta { nonce: [5; 16], fragment: fragment(v) }, &writer_ctx(SESSION, Kind::Content, at, signer, 1, b.header.aspects[0].hi), None).unwrap();
+        let delta = encode_delta(&Delta { nonce: [5; 16], fragment: fragment(v) }, &writer_ctx(SESSION, Kind::Content, at, author, 1, b.header.aspects[0].hi), None).unwrap();
         b.header.aspects[0].hash = delta_hash(&sec(0xd0, &t(3)), &delta);
         b.parts[0].delta = delta;
         verify_part(&b.header, &b.id(), &b.parts[0], &sec(0xd0, &t(3)), &mut Interner::new(), None)

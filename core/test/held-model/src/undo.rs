@@ -78,5 +78,5 @@ pub fn undo(h: &Held, target: CommitId, id: CommitId, ts: u64, author: NodeId) -
         return None;
     }
     let expires = expiries.into_iter().next().flatten();
-    Some(Commit { id, signer: author, author: author, paths: Default::default(), ts, expires, kind: CommitKind::Content, parts, purge: vec![], frontier: None, undoes: Some(target), own_cover: false, boxes: vec![] })
+    Some(Commit { id, author, purge_author: author, paths: Default::default(), ts, expires, kind: CommitKind::Content, parts, purge: vec![], frontier: None, undoes: Some(target), own_cover: false, boxes: vec![] })
 }

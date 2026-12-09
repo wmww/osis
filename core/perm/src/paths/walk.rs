@@ -68,7 +68,7 @@ struct Entry {
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub struct Key {
     pub ts: Ts,
-    pub signer: Tid,
+    pub author: Tid,
     pub commit: CommitId,
     pub part: u32,
 }
@@ -76,12 +76,12 @@ pub struct Key {
 impl Key {
     /// The start of `ts` (spec/validity.md §2.1 Position): before every part at that `ts`.
     pub fn start(ts: Ts) -> Key {
-        Key { ts, signer: Tid::from_bytes([0; 15]), commit: CommitId([0; 32]), part: 0 }
+        Key { ts, author: Tid::from_bytes([0; 15]), commit: CommitId([0; 32]), part: 0 }
     }
 }
 
 /// Before every part.
-const FIRST: Key = Key { ts: Ts::ZERO, signer: Tid::from_bytes([0; 15]), commit: CommitId([0; 32]), part: 0 };
+const FIRST: Key = Key { ts: Ts::ZERO, author: Tid::from_bytes([0; 15]), commit: CommitId([0; 32]), part: 0 };
 
 /// Work done, for the count tests (notes/perm-paths.md, Cost).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -198,7 +198,7 @@ struct Item {
     key: Key,
     id: WriteId,
     ts: Ts,
-    signer: Tid,
+    author: Tid,
     on: Tid,
     /// The grant it sets.
     e: E,
@@ -234,7 +234,7 @@ impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, signer: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, ran: 0, by_right: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, ran: 0, by_right: false }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -509,7 +509,7 @@ impl Walk {
         let mut sets: BTreeSet<(Holder, Tid)> = BTreeSet::new();
         let mut twice = false;
         for p in c.parts.iter().filter(|p| !matches!(p.kind, PartKind::None)) {
-            own.extend(shape(&self.mint, c.key, c.signer, &p.path, p.direct, p.on, None, true).hops);
+            own.extend(shape(&self.mint, c.key, c.author, &p.path, p.direct, p.on, None, true).hops);
             if let PartKind::Grant(w) = &p.kind {
                 twice |= !sets.insert((w.holder, p.on));
             }
@@ -527,18 +527,18 @@ impl Walk {
         let mut out = vec![];
         for (place, (_, on, close, holder, n)) in parts.into_iter().enumerate() {
             let Some(p) = c.parts.get(n as usize) else { continue };
-            let key = Key { ts: c.ts, signer: c.signer, commit: c.id, part: place as u32 };
+            let key = Key { ts: c.ts, author: c.author, commit: c.id, part: place as u32 };
             if close {
-                let sh = shape(&self.mint, c.key, c.signer, &p.path, p.direct, on, None, true);
+                let sh = shape(&self.mint, c.key, c.author, &p.path, p.direct, on, None, true);
                 let well = sh.well && !twice;
                 let hops: Vec<E> = if well { sh.hops.iter().map(|&h| self.intern(h)).collect() } else { vec![] };
                 let under = self.under(&hops);
                 let e = self.intern((holder, on));
-                out.push(Item { key, id: WriteId(c.id, n), ts: c.ts, signer: c.signer, on, e, value: None, frontier: None, hops, well, close: true, under, live: true, ..Item::nil() });
+                out.push(Item { key, id: WriteId(c.id, n), ts: c.ts, author: c.author, on, e, value: None, frontier: None, hops, well, close: true, under, live: true, ..Item::nil() });
                 continue;
             }
             let Part { path, direct, kind: PartKind::Grant(w), .. } = p else { continue };
-            let sh = shape(&self.mint, c.key, c.signer, path, *direct, on, Some(holder), true);
+            let sh = shape(&self.mint, c.key, c.author, path, *direct, on, Some(holder), true);
             let well = sh.well && !twice;
             let hops: Vec<E> = if well { sh.hops.iter().map(|&h| self.intern(h)).collect() } else { vec![] };
             let under = self.under(&hops);
@@ -546,7 +546,7 @@ impl Walk {
                 key,
                 id: WriteId(c.id, n),
                 ts: c.ts,
-                signer: c.signer,
+                author: c.author,
                 on,
                 e: self.intern((holder, on)),
                 value: w.value,
@@ -555,7 +555,7 @@ impl Walk {
                 well,
                 leave: sh.leave,
                 // a removal of another holder's grant carrying no frontier, no self-removal (spec/permissions.md §2.3 Finalize)
-                finalize: w.value.is_none() && w.frontier.is_none() && !sh.leave && holder != Holder::Thing(c.signer),
+                finalize: w.value.is_none() && w.frontier.is_none() && !sh.leave && holder != Holder::Thing(c.author),
                 close: false,
                 under,
                 live: true,
@@ -1499,7 +1499,7 @@ impl Walk {
     /// drops include another lowering of another holder's grant (a reach-back candidate).
     pub(super) fn candidates(&mut self, trust: &Set<WriteId>) -> Vec<(WriteId, bool)> {
         let slots: Vec<Slot> = self.ids.values().copied().collect();
-        let contested = |w: &Self, s: Slot| w.it(s).lowering() && w.ed(w.it(s).e).name.0 != Holder::Thing(w.it(s).signer);
+        let contested = |w: &Self, s: Slot| w.it(s).lowering() && w.ed(w.it(s).e).name.0 != Holder::Thing(w.it(s).author);
         let back: BTreeSet<Slot> = slots.iter().filter(|&&s| contested(self, s)).filter_map(|&s| self.it(s).dropped).collect();
         let mut out = vec![];
         for s in slots {

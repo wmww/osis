@@ -118,15 +118,15 @@ pub(crate) fn key_of_spki(der: &[u8]) -> Option<PublicKey> {
     rest.try_into().ok()
 }
 
-/// Public key and rustls signer for an Ed25519 seed.
+/// Public key and rustls signing key for an Ed25519 seed.
 pub(crate) fn keypair(seed: &[u8; 32]) -> Result<(PublicKey, Arc<CertifiedKey>), Error> {
     use ring::signature::KeyPair;
     let kp = ring::signature::Ed25519KeyPair::from_seed_unchecked(seed).map_err(|e| Error::Io(e.to_string()))?;
     let pk: PublicKey = kp.public_key().as_ref().try_into().map_err(|_| Error::Io("ed25519 key length".into()))?;
     let der = zeroize::Zeroizing::new([&PKCS8_PREFIX[..], &seed[..]].concat());
-    let signer = rustls::crypto::ring::sign::any_eddsa_type(&PrivatePkcs8KeyDer::from(der.as_slice()))
+    let signing_key = rustls::crypto::ring::sign::any_eddsa_type(&PrivatePkcs8KeyDer::from(der.as_slice()))
         .map_err(|e| Error::Io(e.to_string()))?;
-    Ok((pk, Arc::new(CertifiedKey::new(vec![CertificateDer::from(spki(&pk))], signer))))
+    Ok((pk, Arc::new(CertifiedKey::new(vec![CertificateDer::from(spki(&pk))], signing_key))))
 }
 
 fn algs() -> WebPkiSupportedAlgorithms {
@@ -828,8 +828,8 @@ mod tests {
         let pk8 = EcdsaKeyPair::generate_pkcs8(&P256, &rng).unwrap();
         let point = EcdsaKeyPair::from_pkcs8(&P256, pk8.as_ref(), &rng).unwrap().public_key().as_ref().to_vec();
         let der = rustls::pki_types::PrivateKeyDer::Pkcs8(PrivatePkcs8KeyDer::from(pk8.as_ref().to_vec()));
-        let signer = rustls::crypto::ring::sign::any_ecdsa_type(&der).unwrap();
-        let me = Arc::new(CertifiedKey::new(vec![CertificateDer::from([&P256_SPKI[..], &point].concat())], signer));
+        let signing_key = rustls::crypto::ring::sign::any_ecdsa_type(&der).unwrap();
+        let me = Arc::new(CertifiedKey::new(vec![CertificateDer::from([&P256_SPKI[..], &point].concat())], signing_key));
         rt().block_on(async {
             let (mut l, sa) = listener(9).await;
             let ep = endpoint();

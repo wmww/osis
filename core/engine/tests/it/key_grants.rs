@@ -50,8 +50,8 @@ fn a_key_granted_on_a_thing_signs_as_it() {
     lp.advance(1000);
     spread(&mut lp);
     assert_eq!(reg(&mut lp, 0, t), Some(s("by key")), "valid at T's admin");
-    let signers = lp.peers[0].engine.get(&t, &ak("signers.0")).unwrap().expect("T's key grants");
-    let osis_base::Value::Map(m) = signers else { panic!("{signers:?}") };
+    let grants = lp.peers[0].engine.get(&t, &ak("signers.0")).unwrap().expect("T's key grants");
+    let osis_base::Value::Map(m) = grants else { panic!("{grants:?}") };
     assert_eq!(m.keys().cloned().collect::<Vec<_>>(), vec![k.to_value()]);
 }
 

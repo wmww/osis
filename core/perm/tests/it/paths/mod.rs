@@ -89,9 +89,9 @@ pub fn ms(n: u64) -> Ts {
     Ts::make(Time(n), 0).unwrap()
 }
 
-/// A commit signed as `signer` by its own key (`own`).
-pub fn commit(id: u64, ts: Ts, signer: u32, parts: Vec<Part>) -> Commit {
-    Commit { id: cid(id), ts, signer: t(signer), key: own(t(signer)), parts }
+/// A commit signed as `author` by its own key (`own`).
+pub fn commit(id: u64, ts: Ts, author: u32, parts: Vec<Part>) -> Commit {
+    Commit { id: cid(id), ts, author: t(author), key: own(t(author)), parts }
 }
 
 fn role(r: roles_model::Role) -> Option<Role> {
@@ -182,7 +182,7 @@ pub fn input(w: &World, v: &View) -> Input {
             let direct = k.direct.iter().fold(0, |m, &j| m | 1 << j);
             out.push(Part { on: tid(k.on), path: k.path.iter().map(|&t| tid(t)).collect(), direct, kind });
         }
-        commits.push(Commit { id: cid(c as u64), ts: ms(first.ts as u64), signer: tid(first.signer), key: key(first.key), parts: out });
+        commits.push(Commit { id: cid(c as u64), ts: ms(first.ts as u64), author: tid(first.author), key: key(first.key), parts: out });
     }
     let trust = v.trust.iter().filter_map(|i| ids.get(i).copied()).collect();
     Input { records, commits, trust, ids }

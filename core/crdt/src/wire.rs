@@ -966,12 +966,12 @@ impl<'a> Dec<'a> {
             None => (as_uint(f)?, None),
         };
         let by = osis_base::PurgeBy::from_id(by).ok_or(Error::Malformed("fact class"))?;
-        let signer = match fact_source(&c.src).kind() {
+        let author = match fact_source(&c.src).kind() {
             SourceKind::Session(s) => Some(s.node),
             SourceKind::Commit(id) => absorbed.get(id).copied(),
             SourceKind::Derived(_) => None,
         };
-        if purge_author.is_some() && purge_author == signer {
+        if purge_author.is_some() && purge_author == author {
             return Err(Error::Malformed("fact naming its commit's author as purge author"));
         }
         let f = Fact { by, purge_author };

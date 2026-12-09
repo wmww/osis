@@ -60,7 +60,7 @@ pub struct Mutation {
     /// Role flows judge their own authority (may-grant grants, self-removals).
     pub(crate) unchecked: bool,
     /// The thing signed as where it is not the node's (commit form).
-    pub(crate) signer: Option<Tid>,
+    pub(crate) author: Option<Tid>,
     /// Map entries to reset whatever their liveness here (spec/crdt.md §5.6): an explicit removal
     /// of a grant already removed (role flows).
     pub(crate) dead_resets: BTreeMap<(Tid, Ak), Vec<(osis_crdt::Dot, Value)>>,
@@ -91,7 +91,7 @@ fn ak_of<K: RawKey>(key: &K) -> Result<Ak> {
 
 impl Mutation {
     pub fn new() -> Mutation {
-        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, signer: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
+        Mutation { creates: Creates::new(), actors: Vec::new(), aspects: BTreeMap::new(), acts_for: None, confined: false, commit_form: false, purge: Vec::new(), purge_named: Vec::new(), undoes: None, frontier: None, unchecked: false, author: None, dead_resets: BTreeMap::new(), fresh_resets: BTreeMap::new(), sweeps: BTreeSet::new(), fresh: Default::default(), ts: None, blind: None }
     }
 
     /// The thing this node acts for (header field 2); default the node itself.
@@ -112,7 +112,7 @@ impl Mutation {
     /// Signed as; `Core::key_for`): its record's key, else a key granted on it, in commit form
     /// (its key holders share no counters).
     pub fn sign_as(&mut self, thing: Tid) -> &mut Self {
-        self.signer = Some(thing);
+        self.author = Some(thing);
         self
     }
 
@@ -369,11 +369,11 @@ pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
     Ok(if tx.core.writable(tid) && !super::secrets::awaits_setting(tx.core, tid) { MayWrite::Yes } else { MayWrite::Later })
 }
 
-/// The path a commit signed by `signer` states where no path is found for what it writes (a
+/// The path a commit signed by `author` states where no path is found for what it writes (a
 /// fire valid by its thing's setting alone, a relayed signal's snapshot, a writer past the rules
 /// naming `acts_for`): empty for the author itself, else `acts_for` alone, named as purge author.
-pub(crate) fn plain_path(signer: Tid, acts_for: Tid) -> osis_commit::Path {
-    if acts_for == signer { osis_commit::Path::default() } else { osis_commit::Path::through(acts_for) }
+pub(crate) fn plain_path(author: Tid, acts_for: Tid) -> osis_commit::Path {
+    if acts_for == author { osis_commit::Path::default() } else { osis_commit::Path::through(acts_for) }
 }
 
 /// A path found (`path_with`): the things listed, the hops marked direct, and whether its last hop
@@ -421,7 +421,7 @@ pub(crate) enum Stated {
 /// so that one path serves all. A role commit states `role_path`. A commit where no path gives the role on a thing it writes is
 /// refused (past the writer's rules, `skip_writer_rules`, it states `plain_path`). A path listing more than `MAX_PATH_THINGS` things is refused.
 pub(crate) fn stated_paths(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Stated> {
-    let (node, acts_for) = (plan.signer, plan.acts_for);
+    let (node, acts_for) = (plan.author, plan.acts_for);
     let fallback = Stated::One(plain_path(node, acts_for));
     if plan.kind.is_role() {
         let real = role_path(core, plan, writes, grants)?;
@@ -498,7 +498,7 @@ enum RoleWay {
 fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Option<RoleWay> {
     let on: Vec<(Holder, Option<osis_perm::Grant>)> = grants.iter().filter(|(x, _, _)| x == t).map(|(_, h, e)| (*h, *e)).collect();
     let (h, _) = on.first()?;
-    let node = plan.signer;
+    let node = plan.author;
     let old = |m: &Holder| match (core.timelines().get(t), m) {
         (Some(tl), Holder::Thing(m)) => tl.edges_at(None).get(m, t).copied(),
         (_, Holder::Key(k)) => core.timelines().key_grant(k, t),
@@ -533,7 +533,7 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Holder, Opt
 /// (its record grant the last hop). One `Path` serves every thing a role commit writes
 /// (`Path::one_of`). `None` where no path gives what a thing needs.
 fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Option<osis_commit::Path>> {
-    let node = plan.signer;
+    let node = plan.author;
     let records: Records<'_> = &|t| plan.creates.get(t);
     let things: BTreeSet<Tid> = writes.iter().map(|w| w.tid).collect();
     let mut each: BTreeMap<Tid, osis_commit::Path> = BTreeMap::new();
@@ -862,8 +862,8 @@ pub(crate) struct CommitPlan {
     pub undoes: Option<CommitId>,
     pub frontier: Option<osis_perm::Frontier>,
     /// The thing it is signed as: the node, or a thing a key it holds holds a grant on.
-    pub signer: Tid,
-    /// The key it is signed by where that is not `signer`'s record's (the header names it).
+    pub author: Tid,
+    /// The key it is signed by where that is not `author`'s record's (the header names it).
     pub key: Option<osis_base::SignKey>,
     /// The header's blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry).
     pub blind: [u8; 16],
@@ -1052,7 +1052,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
 
 /// Encodes, pages, reserves counters, builds and signs.
 fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
-    let node = plan.signer;
+    let node = plan.author;
     // the mark goes only on a commit that needs it: one marking nothing it leaves would say
     // more than its author meant
     let adminless = plan.adminless && crate::apply::validity::needs_adminless_mark(tx.core, deltas.iter().map(|d| (d.tid, &d.ak, &d.fragment)));
@@ -1268,7 +1268,7 @@ fn local_part(m: &mut Mutation, root: Tid) -> Option<Mutation> {
 
 /// `commit_in` for any mutation.
 pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
-    let (node, key) = match m.signer {
+    let (node, key) = match m.author {
         Some(s) => (s, tx.core.key_for(&s).ok_or(Error::Misuse("no key held with a grant on the author"))?.1),
         None => (tx.core.tid(), None),
     };
@@ -1358,7 +1358,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // under `Engine::leaving_adminless`, a grant write may carry the adminless mark (`build`)
     let adminless = tx.core.leave_adminless && kind == Kind::Role && m.aspects.keys().any(|(_, ak)| crate::apply::validity::grant_ak(ak.as_str()));
     let frozen_on = m.aspects.iter().filter(|((_, ak), am)| ak.as_str() == "keys.0" && am.ops.iter().any(|o| matches!(&o.op, osis_crdt::Op::Replace(v) if crate::apply::keys::keyset_of_value(v).is_some_and(|ks| ks.frozen.is_some())))).map(|((t, _), _)| *t).collect();
-    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), signer: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, adminless, frozen_on };
+    let base = CommitPlan { kind, ts, acts_for: m.acts_for.unwrap_or(node), form: Form::Commit, creates: std::mem::take(&mut m.creates), purge: std::mem::take(&mut m.purge), undoes: None, frontier: m.frontier.take(), author: node, key, blind: m.blind.unwrap_or_else(|| draw_blind(&mut *tx.rng)), expires: None, restores: false, own_cover: false, adminless, frozen_on };
     if !m.unchecked {
         check_acts(tx.core, node, &|t| base.creates.get(t), &base.acts_for, ts)?;
     }
@@ -1433,7 +1433,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
     // (`Core::expiring`)
     let mut plan = base;
     plan.expires = expires;
-    plan.form = if kind != Kind::Content || m.commit_form || plan.signer != tx.core.id.tid() { Form::Commit } else { Form::Session(tx.core.nonce_as(&plan.signer, if memory && expires.is_some() { tx.core.expiring.nonce } else { tx.core.session.nonce })) };
+    plan.form = if kind != Kind::Content || m.commit_form || plan.author != tx.core.id.tid() { Form::Commit } else { Form::Session(tx.core.nonce_as(&plan.author, if memory && expires.is_some() { tx.core.expiring.nonce } else { tx.core.session.nonce })) };
     let form = plan.form;
     let mut next_ctr = 1u64;
     let mut deltas: Vec<Resolved> = Vec::new();
@@ -1603,7 +1603,7 @@ fn header_only_parts(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Vec<osis_crd
         let Some(m) = tx.core.ix.commits.get(&c) else { continue };
         let Some(a) = m.aspect(tid, ak).filter(|ai| m.valid_at(*ai) && m.missing(*ai)).and_then(|ai| m.view.aspects.get(ai)) else { continue };
         if a.lo < a.hi && reset.is_none_or(|r| m.view.ts >= r) {
-            out.push(osis_crdt::DotRange { first: osis_crdt::Dot::new(m.view.form.own_source(m.view.signer, c), a.lo), hi: a.hi });
+            out.push(osis_crdt::DotRange { first: osis_crdt::Dot::new(m.view.form.own_source(m.view.author, c), a.lo), hi: a.hi });
         }
     }
     Ok(out)

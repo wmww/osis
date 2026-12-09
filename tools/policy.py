@@ -583,8 +583,6 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
 DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/vision-inconsistencies.md",),
-                 "signer": ("core/engine/src/engine/held.rs", "core/engine/src/engine/mod.rs", "core/engine/tests/it/validity.rs",
-                            "core/keys/src/covers.rs", "core/keys/src/epoch.rs", "core/keys/src/names.rs"),
                  "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
                                      "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),
                  **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk")}}
@@ -661,6 +659,26 @@ DEAD = [(w, p, prefilter(p), DEAD_WORDS_OK.get(w, ())) for w, p in DEAD_WORDS.it
     [(w, p, prefilter(p), DEMOTE_CRDT if w.startswith("demot") else ()) for w, p in ROLE_WORDS.items()]
 
 
+# `signer` names the header field alone (notes/terms.md, Signed as): header.rs declares and reads it;
+# elsewhere code only reads it (`.signer`) or sets it in a header literal (`signer: value`). The thing
+# signed as is its author. `SIGNERS` is the `signers.0` aspect's const.
+SIGNER_HOME = "core/commit/src/header.rs"
+SIGNER_IDENT = re.compile(r"(?i)\w*(?<![a-z])signers?(?![a-z])\w*")
+STRING = re.compile(r'"(\\.|[^"\\])*"')
+
+
+def signer_idents():
+    for path, rel in walk(CODE_TOPS + ("tools",), ".rs"):
+        if rel == SIGNER_HOME:
+            continue
+        text = STRING.sub(lambda m: re.sub(r"[^\n]", " ", m.group()), code_of(path).replace("'\"'", "' '"))
+        for m in SIGNER_IDENT.finditer(text):
+            tok, at = m.group(), m.start()
+            if tok == "SIGNERS" or tok == "signer" and (text[at - 1] == "." or re.match(r":\s*[a-z]", text[m.end():])):
+                continue
+            yield f"{rel}:{text.count(chr(10), 0, at) + 1}: identifier `{tok}`: `signer` is the header field alone; the thing signed as is its author (notes/terms.md, Signed as)"
+
+
 def dead_words():
     tracked = subprocess.run(["git", "ls-files"], cwd=ROOT, capture_output=True, text=True, check=True).stdout.split("\n")
     skip = ("docs/", "notes/complaints/", "libs/kit/patches/", "issues/deprecated-terms.md", "tools/policy.py") + HUMAN_OWNED
@@ -730,7 +748,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, known_failures, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, dead_words, bookkeeping]
+CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, known_failures, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, signer_idents, dead_words, bookkeeping]
 
 
 def run(check):

@@ -141,8 +141,8 @@ fn mint_admin_is_an_grant() {
 // account, the account its purge author, is valid only where every grant of that path gives write;
 // it waits while a grant of the path is neither a record grant nor set by a held grant
 #[test]
-fn a_delta_along_an_account_rests_on_its_signers_grant_there() {
-    let as_account = |id, author, h| Commit { author: ACCOUNT, parts: vec![Part { thing: 12, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(h, id, 1)]) }], ..content(id, author, h, vec![]) }.along(&[ACCOUNT]);
+fn a_delta_along_an_account_rests_on_its_authors_grant_there() {
+    let as_account = |id, author, h| Commit { purge_author: ACCOUNT, parts: vec![Part { thing: 12, ..part(REG, PurgeBy::AuthorOrAdmin, vec![set(h, id, 1)]) }], ..content(id, author, h, vec![]) }.along(&[ACCOUNT]);
     let o = evaluate(&held(5, vec![as_account(10, 2, 1), as_account(11, 1, 1)]));
     assert!(o.valid[&(10, 0)]);
     assert!(!o.valid.contains_key(&(11, 0)), "nothing leads from node 1 to thing 12: it waits");
@@ -183,7 +183,7 @@ fn the_author_right_needs_the_purge_author_on_the_requests_path() {
             grant_on(6, MINT_ADMIN, 0, LINK_K, GrantWrite::role(1, Some(Role::Write)), None),
             grant_on(7, MINT_ADMIN, 0, LINK_K, GrantWrite::role(2, Some(Role::Write)), None),
             grant_on(8, MINT_ADMIN, 0, T, GrantWrite::role(3, Some(Role::Write)), None),
-            Commit { author: LINK_K, ..reg(10, 1, 1, REG, by, 1).along(&[LINK_K]) },
+            Commit { purge_author: LINK_K, ..reg(10, 1, 1, REG, by, 1).along(&[LINK_K]) },
         ];
         v.push(purge(20, requester, 2, PurgeItem::Commit { commit: 10, thing: T, aspect: REG }).along(path));
         evaluate(&held(5, v))

@@ -78,7 +78,7 @@ fn a_request_holds_each_class_of_its_named_deltas_alone() {
 // aspect, and its backdated destruction, take nothing, trusted or not; listed by the removal they
 // stand.
 #[test]
-fn a_removed_signers_backdated_request_or_destruction_takes_nothing() {
+fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
     for names in [Names::Aspect, Names::Destroy] {
         let mut w = base();
         let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);

@@ -766,7 +766,7 @@ pub(crate) fn after_join(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]
 /// longer count (another valid commit of the same epoch keeps it); its boxes stay open for
 /// reading (`read_invalid`).
 pub(crate) fn invalidated(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
-    let Some((a, author)) = tx.core.ix.commits.get(c).and_then(|m| Some((m.header.aspects.get(ai)?.clone(), m.view.signer))) else { return Ok(()) };
+    let Some((a, author)) = tx.core.ix.commits.get(c).and_then(|m| Some((m.header.aspects.get(ai)?.clone(), m.view.author))) else { return Ok(()) };
     if a.ak.as_str() != "secrets.0" {
         return Ok(());
     }
@@ -833,7 +833,7 @@ pub(crate) fn reread_invalid(tx: &mut Tx<'_>, thing: &Tid) -> Result<bool> {
     let ids: Vec<(CommitId, usize, Tid)> = (tx.core.ix.invalid.get(&(*thing, ak.clone())).into_iter().flatten())
         .flat_map(|c| {
             let m = tx.core.ix.commits.get(c).filter(|m| m.header.kind == Kind::Role);
-            m.and_then(|m| m.aspect(thing, &ak).filter(|ai| !m.valid_at(*ai) && m.holds(*ai)).map(|ai| (*c, ai, m.view.signer)))
+            m.and_then(|m| m.aspect(thing, &ak).filter(|ai| !m.valid_at(*ai) && m.holds(*ai)).map(|ai| (*c, ai, m.view.author)))
         })
         .collect();
     let mut learned = false;

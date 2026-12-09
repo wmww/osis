@@ -43,28 +43,28 @@ impl World {
     fn new(records: &[(u8, u8)]) -> World {
         World { records: records.iter().map(|&(m, t)| (tid(t), tid(m))).collect(), commits: vec![] }
     }
-    fn push(&mut self, t: u64, signer: u8, parts: Vec<PPart>) -> CommitId {
+    fn push(&mut self, t: u64, author: u8, parts: Vec<PPart>) -> CommitId {
         let id = cid(self.commits.len() as u32 + 1);
-        self.commits.push(Commit { id, ts: ts(t), signer: tid(signer), key: own(tid(signer)), parts });
+        self.commits.push(Commit { id, ts: ts(t), author: tid(author), key: own(tid(author)), parts });
         id
     }
     /// A grant write along the empty path (the author the target's mint admin, or holding admin
     /// on it directly).
-    fn set(&mut self, t: u64, signer: u8, on: u8, holder: u8, role: Option<Role>, frontier: &[CommitId]) -> CommitId {
+    fn set(&mut self, t: u64, author: u8, on: u8, holder: u8, role: Option<Role>, frontier: &[CommitId]) -> CommitId {
         let value = role.map(Grant::new);
         // A1's single list: each commit in the leaf of every thing it writes
         let entries = frontier.iter().flat_map(|x| self.commits.iter().filter(move |c| c.id == *x).flat_map(|c| c.parts.iter().map(|p| (p.on, c.id))));
         let frontier = Some(Arc::new(List::new(entries.collect::<Vec<_>>())));
-        self.push(t, signer, vec![grant_part(&[], on, holder, value, frontier)])
+        self.push(t, author, vec![grant_part(&[], on, holder, value, frontier)])
     }
-    fn content(&mut self, t: u64, signer: u8, path: &[u8], on: u8) -> CommitId {
-        self.push(t, signer, vec![content_part(path, on)])
+    fn content(&mut self, t: u64, author: u8, path: &[u8], on: u8) -> CommitId {
+        self.push(t, author, vec![content_part(path, on)])
     }
     /// The walk's records: each mint admin's, and each author naming none holding its own key.
     fn holders(&self) -> BTreeMap<Tid, Holder> {
         let mut r: BTreeMap<Tid, Holder> = self.records.iter().map(|(t, m)| (*t, Holder::Thing(*m))).collect();
         for c in &self.commits {
-            r.entry(c.signer).or_insert(Holder::Key(own(c.signer)));
+            r.entry(c.author).or_insert(Holder::Key(own(c.author)));
         }
         r
     }
@@ -102,14 +102,14 @@ fn joins(records: &BTreeMap<Tid, Tid>, p: Tid, q: Tid) -> Vec<(Tid, Tid)> {
 
 /// A part's hops: members [author, path.., on] (a self-removal ends at its holder).
 fn hops(records: &BTreeMap<Tid, Tid>, c: &Commit, p: &PPart) -> Vec<(Tid, Tid)> {
-    let ak = *p.path.last().unwrap_or(&c.signer);
+    let ak = *p.path.last().unwrap_or(&c.author);
     let leave = matches!(&p.kind, PartKind::Grant(w) if w.holder == Holder::Thing(ak));
-    let mut members = vec![c.signer];
+    let mut members = vec![c.author];
     members.extend(&p.path);
     if !leave {
         members.push(p.on);
     }
-    if !(p.on == c.signer && p.path.is_empty() && matches!(p.kind, PartKind::Delta(_))) {
+    if !(p.on == c.author && p.path.is_empty() && matches!(p.kind, PartKind::Delta(_))) {
         return members.windows(2).flat_map(|w| joins(records, w[0], w[1])).collect();
     }
     vec![]

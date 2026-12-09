@@ -938,7 +938,7 @@ fn left_reading(run: &Run, o: usize, d: usize, k: &Key) -> bool {
     let write = h.commits.iter().filter_map(|c| tl.role_commit(c)).find_map(|mc| mc.ops.iter().position(|op| op.target == h.on && op.holder == osis_base::Holder::Thing(run.tids[d])).map(|ix| (mc, ix)));
     let Some((mc, ix)) = write else { return false };
     let applies = tl.is_applied(&osis_perm::WriteId(mc.id, ix as u32));
-    let counts = tl.role(&mc.signer, &h.on, osis_perm::At::before(mc.point())) >= Some(Role::Write);
+    let counts = tl.role(&mc.author, &h.on, osis_perm::At::before(mc.point())) >= Some(Role::Write);
     let after = |p: Option<osis_perm::Point>| p.is_some_and(|p| p > mc.point());
     let departed = (0..N).any(|p| after(departure_point(run, o, k.0, p, k.1)) || after(path_loss_point(run, o, p, k.0, k.1)));
     let moved = run.made.keys().any(|m| m.0 == k.0 && m.1 == k.1 && m.2.n() > k.2.n());

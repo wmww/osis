@@ -97,8 +97,8 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
                 for (_, o) in writes {
                     let path = rc.path_to(&t);
                     let kind = Kind::Write(Write { holder: o.holder });
-                    let mint = minted(&mut path.iter().copied().chain([rc.signer, t]));
-                    let hops = osis_perm::paths::hops(&mint, rc.key, rc.signer, path, rc.direct, t, Some(o.holder), true);
+                    let mint = minted(&mut path.iter().copied().chain([rc.author, t]));
+                    let hops = osis_perm::paths::hops(&mint, rc.key, rc.author, path, rc.direct, t, Some(o.holder), true);
                     on.push(Part { kind, hops: Some(hops) });
                 }
                 continue;

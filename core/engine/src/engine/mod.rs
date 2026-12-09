@@ -238,7 +238,7 @@ impl HeldKeyset {
     }
 }
 
-/// A snapshot part's frontiers and `Absorbed` (commit, signer).
+/// A snapshot part's frontiers and `Absorbed` (commit, author).
 pub(crate) type Gives = (osis_crdt::Frontiers, Vec<(CommitId, Tid)>, osis_crdt::Facts);
 
 impl Hold {
@@ -269,9 +269,9 @@ pub struct View {
     pub ts: Ts,
     pub kind: osis_commit::Kind,
     pub form: Form,
-    pub signer: Tid,
+    pub author: Tid,
     /// The key it names as its signing key (`Header::key`, the second form); `None`: its
-    /// signer's record's.
+    /// author's record's.
     pub key: Option<osis_base::SignKey>,
     /// Its one purge author (`Header::purge_author`), in the clear in either path form: a member
     /// of the path of every thing it writes.
@@ -314,7 +314,7 @@ impl View {
             ts: h.ts,
             kind: h.kind,
             form: h.form,
-            signer: h.signer,
+            author: h.signer,
             key: h.key,
             purge_author: h.purge_author(),
             paths,
@@ -326,9 +326,9 @@ impl View {
         }
     }
 
-    /// Its purge author where that is not its signer.
+    /// Its purge author where that is not its author.
     pub fn other_purge_author(&self) -> Option<Tid> {
-        Some(self.purge_author).filter(|x| *x != self.signer)
+        Some(self.purge_author).filter(|x| *x != self.author)
     }
 
     /// Whether the path it states for thing `t` is known here and not bad (`paths`).
@@ -409,7 +409,7 @@ impl Owned {
     /// `of` from the commit's `View`.
     pub fn of_view(v: &View, id: &CommitId, ai: usize) -> Option<Owned> {
         let a = v.aspects.get(ai)?;
-        Some(Owned::of_form(v.form, v.signer, id, a.lo, a.hi))
+        Some(Owned::of_form(v.form, v.author, id, a.lo, a.hi))
     }
     /// Whether `d` (an origin dot, never `Derived`) belongs to this delta.
     pub fn owns(&self, d: &Dot) -> bool {
@@ -487,7 +487,7 @@ indexes! {
     pub missing_things: JSetMap<Tid, Ak>,
     /// Held commits per aspect their header lists: (`ts`, commit), whatever the part's validity
     /// and whether its body is held. Invariant (also for `by_thing`): it finds
-    /// commits, never decides anything alone, since any signer's header can list any aspect.
+    /// commits, never decides anything alone, since any author's header can list any aspect.
     /// What a thing has reads the state (`Tx::state`); what a commit counts for (a field's retention) reads its parts valid here
     /// (`Meta::valid_at`), body held or not.
     pub by_aspect: JSetMap<(Tid, Ak), (Ts, CommitId)>,
@@ -535,7 +535,7 @@ indexes! {
     /// on each thing it names, spec/history.md §8): what finds a thing's requests
     /// (`retention::destroy`) without reading its other commits.
     pub purges_on: JSetMap<Tid, CommitId>,
-    /// Held commits per (purge author, signer), where those differ: each such thing is needed
+    /// Held commits per (purge author, author), where those differ: each such thing is needed
     /// while one is held (`retention::needed::Need::Acting`). Interim
     /// (issues/stated-path-certificates.md).
     pub by_acting: JSetMap<(Tid, Tid), CommitId>,
@@ -552,7 +552,7 @@ indexes! {
     pub pend_on: JSetMap<crate::apply::Wake, CommitId>,
     /// `pend_on`'s keys per pending commit.
     pub pend_keys: JMap<CommitId, Arc<Vec<crate::apply::Wake>>>,
-    /// Pending commits per thing they need held (`retention::needed`): each signer (author, and
+    /// Pending commits per thing they need held (`retention::needed`): its author (and
     /// purge author where it differs, from the header), as a held commit's, and the thing whose record
     /// or chain it awaits. Derived from `pending` with `pend_on`, never persisted.
     pub pend_by: JSetMap<Tid, CommitId>,
@@ -810,7 +810,7 @@ pub(crate) struct CoreMark {
     walked: usize,
 }
 
-/// A held compaction snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, signer),
+/// A held compaction snapshot of an aspect: `ts`, ID, frontiers, `Absorbed` (commit, author),
 /// and the bounds of what its held part carries (`retention::snapshot::Carried`).
 /// A step entry: its step key and claim epoch (`Indexes::steps`).
 pub(crate) type StepEntry = ([u8; 32], osis_crypto::Epoch);
@@ -2222,17 +2222,17 @@ impl Core {
         self.later_sessions = self.later_sessions.saturating_add(1);
     }
 
-    /// The nonce `signer` writes under, given this open's session nonce `base`: the node's own
-    /// for itself; for another signer one no reader can link to `base` or to another signer's
+    /// The nonce `author` writes under, given this open's session nonce `base`: the node's own
+    /// for itself; for another author one no reader can link to `base` or to another author's
     /// (spec/crdt.md §2.2): its first half and an offset to the count keyed on the node's seed,
-    /// `base`'s first half and the signer, so `own_plain` still tells the sessions of this open.
-    pub(crate) fn nonce_as(&self, signer: &Tid, base: Nonce) -> Nonce {
-        if *signer == self.id.tid() {
+    /// `base`'s first half and the author, so `own_plain` still tells the sessions of this open.
+    pub(crate) fn nonce_as(&self, author: &Tid, base: Nonce) -> Nonce {
+        if *author == self.id.tid() {
             return base;
         }
         let mut b = self.id.seed().expose().to_vec();
         b.extend_from_slice(&base[..8]);
-        b.extend_from_slice(signer.as_bytes());
+        b.extend_from_slice(author.as_bytes());
         let h = osis_base::hash::derive_key("osis session nonce", &b);
         let mut offset = [0u8; 8];
         offset.copy_from_slice(&h[8..16]);
@@ -2248,9 +2248,9 @@ impl Core {
         std::iter::once(self.id.tid()).flat_map(|a| [self.nonce_as(&a, self.session.nonce), self.nonce_as(&a, self.expiring.nonce)]).collect()
     }
 
-    /// Whether `n` is the nonce of a plain session of `signer` of this open (`fresh_session`).
-    pub(crate) fn own_plain(&self, signer: &Tid, n: &Nonce) -> bool {
-        let now = self.nonce_as(signer, self.session.nonce);
+    /// Whether `n` is the nonce of a plain session of `author` of this open (`fresh_session`).
+    pub(crate) fn own_plain(&self, author: &Tid, n: &Nonce) -> bool {
+        let now = self.nonce_as(author, self.session.nonce);
         n[..8] == now[..8] && nonce_count(&now).wrapping_sub(nonce_count(n)) <= self.later_sessions
     }
 
@@ -2782,7 +2782,7 @@ impl Core {
             if !crate::retention::snapshot::own_aspect(&a.ak) {
                 continue;
             }
-            let k = (a.tid, a.ak.clone(), m.view.signer);
+            let k = (a.tid, a.ak.clone(), m.view.author);
             let e = (m.view.ts, *id);
             let held = add && m.holds(ai);
             if held {
@@ -4229,7 +4229,7 @@ mod tests {
         // every commit on g applied (what waited came again, then as node-sync fetches what it
         // lacks); beside them only peer 2's own (its addendum to the removal)
         let own = [c, lp.peers[2].engine.tid()];
-        let others = |p: &Peer| p.engine.core.ix.commits.iter().filter(|(_, m)| !own.contains(&m.view.signer) && m.view.aspects.iter().any(|a| a.tid == g)).map(|(id, _)| *id).collect::<BTreeSet<_>>();
+        let others = |p: &Peer| p.engine.core.ix.commits.iter().filter(|(_, m)| !own.contains(&m.view.author) && m.view.aspects.iter().any(|a| a.tid == g)).map(|(id, _)| *id).collect::<BTreeSet<_>>();
         assert_eq!(others(&lp.peers[2]), others(&lp.peers[0]));
         assert!(lp.peers[2].engine.core.ix.pending.is_empty());
     }

@@ -97,7 +97,7 @@ pub(crate) fn grant_logs<'t>(core: &Core, on: &On<'t>, a: &Tid) -> BTreeMap<Tid,
                         }
                     }
                     let fits = takes || grants.into_iter().any(|e| tl.applies_over(&w, e));
-                    (takes, fits, tl.role(&mc.signer, a, At::before(p)) >= Some(Role::Write))
+                    (takes, fits, tl.role(&mc.author, a, At::before(p)) >= Some(Role::Write))
                 };
                 writes.push(GrantWrite { key: key_of(&p), role, applied, takes, fits, counts });
             }
@@ -182,7 +182,7 @@ fn direct_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<Departure>> {
         // nothing), departed it
         for r in osis_keys::ROLES {
             for e in epochs.role(r).current() {
-                let Some(author) = tx.core.ix.epoch_intro.get(&(*a, r, e)).and_then(|(_, c)| tx.core.ix.commits.get(c)).map(|m| m.view.signer) else { continue };
+                let Some(author) = tx.core.ix.epoch_intro.get(&(*a, r, e)).and_then(|(_, c)| tx.core.ix.commits.get(c)).map(|m| m.view.author) else { continue };
                 note(author, super::members::role_for_keys(tx.core, &author, a), r);
             }
         }
@@ -213,7 +213,7 @@ pub(crate) fn departure_causes(tx: &mut Tx<'_>, x: &Tid, r: Role, d: &Departure,
     let mut out = BTreeSet::new();
     for e in current {
         let Some(c) = super::members::keyset_commit(tx.core, x, r, &e) else { continue };
-        if boxed.contains(&e) || tx.core.ix.commits.get(&c).is_some_and(|m| m.view.signer == d.holder) {
+        if boxed.contains(&e) || tx.core.ix.commits.get(&c).is_some_and(|m| m.view.author == d.holder) {
             out.insert(c);
         }
     }
@@ -306,13 +306,13 @@ fn own_removal_on(core: &Core, tl: &Timeline, a: &Tid, holder: &Tid) -> Option<o
 /// administer (the account), whichever node made it: it waits for it to be out.
 fn own_leaving_write(core: &Core, tl: &Timeline, a: &Tid, mc: &RoleCommit, op: &GrantOp) -> bool {
     let Some(h) = op.holder.thing() else { return false };
-    let own = own_author(core, &mc.id, &mc.signer) || administered(core, &h);
-    own && departure_of(tl, a, mc, op).is_some() && crate::apply::validity::self_removal(core, &mc.signer, a, &h, mc.ts)
+    let own = own_author(core, &mc.id, &mc.author) || administered(core, &h);
+    own && departure_of(tl, a, mc, op).is_some() && crate::apply::validity::self_removal(core, &mc.author, a, &h, mc.ts)
 }
 
-/// Whether commit `c` signed as `signer` is this node's: made here, or signed as an own thing.
-fn own_author(core: &Core, c: &osis_base::CommitId, signer: &Tid) -> bool {
-    core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local) || core.is_own(signer)
+/// Whether commit `c` signed as `author` is this node's: made here, or signed as an own thing.
+fn own_author(core: &Core, c: &osis_base::CommitId, author: &Tid) -> bool {
+    core.ix.commits.get(c).is_some_and(|m| m.origin == crate::events::Origin::Local) || core.is_own(author)
 }
 
 /// Whether this node's own things administer `h` (its account): a self-removal of `h` is the

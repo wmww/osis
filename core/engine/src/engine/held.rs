@@ -210,22 +210,22 @@ impl Held {
         walk(from, |t, s| s.extend(self.mint_admin_of(t)))
     }
 
-    /// Who named whom on `t` with `role` or above, as (signer, holder), of any validity and whatever
+    /// Who named whom on `t` with `role` or above, as (author, holder), of any validity and whatever
     /// followed, by grant writes.
     fn named_with(&self, t: &Tid, role: Role) -> impl Iterator<Item = (Tid, Tid)> {
-        self.commits_on(t).flat_map(move |r| r.ops.iter().filter(move |o| o.target == *t && o.grant.as_ref().is_some_and(|e| e.role >= role)).filter_map(|o| Some((r.signer, o.holder.thing()?))))
+        self.commits_on(t).flat_map(move |r| r.ops.iter().filter(move |o| o.target == *t && o.grant.as_ref().is_some_and(|e| e.role >= role)).filter_map(|o| Some((r.author, o.holder.thing()?))))
     }
 
     /// `t`'s possible admins (spec/commits.md §4): the least set holding `t` and, with each member, its
     /// mint admin and any holder named with admin on it by a grant write a member signed; of any validity and whatever followed. So a forger is in it only if a
     /// member named it, and held inputs only grow, so it does, whatever the order: use it where
-    /// "could this signer ever have been admin" must not depend on arrival (a timeline read does).
+    /// "could this author ever have been admin" must not depend on arrival (a timeline read does).
     /// A member need not hold admin on the thing it signs for: it could as well have named the holder
     /// on `t`. Linear in the role writes on its members.
     pub fn ever_admins(&self, t: &Tid) -> BTreeSet<Tid> {
         let mut set = BTreeSet::from([*t]);
         let mut todo = vec![*t];
-        // holders named by a signer not (yet) in the set
+        // holders named by an author not (yet) in the set
         let mut waiting: BTreeMap<Tid, Vec<Tid>> = BTreeMap::new();
         while let Some(c) = todo.pop() {
             let mut named = waiting.remove(&c).unwrap_or_default();
@@ -433,8 +433,8 @@ impl Held {
         }
         self.moved.extend(targets.iter().copied());
         self.touched.extend(targets);
-        self.touched.insert(c.signer);
-        self.moved.insert(c.signer);
+        self.touched.insert(c.author);
+        self.moved.insert(c.author);
         self.count(named(&c), true, true);
         self.count_writes(&c, true);
         self.rest.wrote(&Row::Id(&c.id), true);
@@ -954,7 +954,7 @@ impl Timelines {
             self.roles.retain(|t, r| !into.iter().any(|x| x == t || r.contains_key(x)));
         }
         // the grant writes held on a thing, and which of them apply: a write that came or went
-        // (`held`), one whose standing moved (`ops`). A commit moves nothing of its signer's.
+        // (`held`), one whose standing moved (`ops`). A commit moves nothing of its author's.
         let stood: BTreeSet<Tid> = c.ops.iter().filter_map(|w| self.of.grant_op(w)).map(|(_, _, target)| target).collect();
         for t in c.held.iter().chain(&stood) {
             self.stamps.wrote(&Read::Held(*t), true);
@@ -1063,7 +1063,7 @@ mod tests {
     fn grant(id: u64, by: Tid, on: Tid, to: Tid, role: Role) -> RoleCommit {
         let mut c = [0; 32];
         c[..8].copy_from_slice(&id.to_be_bytes());
-        RoleCommit { id: CommitId(c), ts: Ts::make(osis_base::Time(1), 0).unwrap(), signer: by, key: osis_base::SignKey([0; 32]), listed: Vec::new(), direct: 0, frontier: None, ops: vec![GrantOp { target: on, holder: Holder::Thing(to), grant: Some(Grant::new(role)) }] }
+        RoleCommit { id: CommitId(c), ts: Ts::make(osis_base::Time(1), 0).unwrap(), author: by, key: osis_base::SignKey([0; 32]), listed: Vec::new(), direct: 0, frontier: None, ops: vec![GrantOp { target: on, holder: Holder::Thing(to), grant: Some(Grant::new(role)) }] }
     }
 
     /// The held set alone as the walk reads it: each counting grant commit along the empty path.
@@ -1072,15 +1072,15 @@ mod tests {
         fn created(&self, t: &Tid) -> Option<CreationRecord> {
             self.0.created(t).cloned()
         }
-        fn signed_as(&self, signer: &Tid) -> Vec<CommitId> {
-            self.0.ids.values().filter(|c| c.signer == *signer).map(|c| c.id).collect()
+        fn signed_as(&self, author: &Tid) -> Vec<CommitId> {
+            self.0.ids.values().filter(|c| c.author == *author).map(|c| c.id).collect()
         }
         fn commit(&self, id: &CommitId) -> Option<osis_perm::Held> {
             let c = self.0.held_commit(id)?;
-            // signed by its signer's record's key (`grant` names none); the walk reads nothing of
+            // signed by its author's record's key (`grant` names none); the walk reads nothing of
             // it until that record is held
-            let key = self.0.created(&c.signer).and_then(CreationRecord::key).unwrap_or(osis_base::SignKey([0; 32]));
-            Some(osis_perm::Held { id: *id, ts: c.ts, signer: c.signer, key, parts: Vec::new(), role: Some(c), carriers: Vec::new() })
+            let key = self.0.created(&c.author).and_then(CreationRecord::key).unwrap_or(osis_base::SignKey([0; 32]));
+            Some(osis_perm::Held { id: *id, ts: c.ts, author: c.author, key, parts: Vec::new(), role: Some(c), carriers: Vec::new() })
         }
     }
 
@@ -1106,7 +1106,7 @@ mod tests {
                 if let Some(RecordLink::Admin(x)) = h.created(c).map(CreationRecord::record_link) {
                     next.insert(x);
                 }
-                for r in h.commits_on(c).filter(|r| set.contains(&r.signer)) {
+                for r in h.commits_on(c).filter(|r| set.contains(&r.author)) {
                     next.extend(r.ops.iter().filter(|o| o.target == *c && o.grant.as_ref().is_some_and(|e| e.role >= Role::Admin)).filter_map(|o| o.holder.thing()));
                 }
             }
@@ -1382,7 +1382,7 @@ mod tests {
         }
     }
 
-    // spec/commits.md §4: a thing's possible admins are a function of what is held, in any order; more held only adds; what a signer outside them writes adds nothing, a chain of forgeries included.
+    // spec/commits.md §4: a thing's possible admins are a function of what is held, in any order; more held only adds; what an author outside them writes adds nothing, a chain of forgeries included.
     #[test]
     fn possible_admins_least_and_order_free() {
         let mut r = 0x9E37_79B9_7F4A_7C15u64;

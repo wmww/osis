@@ -450,7 +450,7 @@ struct Rotator {
 fn epoch_rotator(core: &Core, who: &Tid, a: &Tid, r: Role, e: &osis_crypto::Epoch) -> Option<Rotator> {
     let (_, c) = core.ix.epoch_intro.get(&(*a, r, *e))?;
     let m = core.ix.commits.get(c)?;
-    let author = m.view.signer;
+    let author = m.view.author;
     Some(Rotator { me: author == *who && m.origin == crate::events::Origin::Local, may_rotate: may_rotate(core, &author, a).contains(&r) })
 }
 
@@ -511,7 +511,7 @@ pub(crate) fn rotation_into_with(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, role
     let own = if departs != Departs::No {
         let ts = *m.ts.get_or_insert_with(|| tx.core.hlc.next());
         let blind = *m.blind.get_or_insert_with(|| crate::engine::write::draw_blind(&mut *tx.rng));
-        let author = match m.signer {
+        let author = match m.author {
             Some(s) => s,
             None => tx.core.tid(),
         };
@@ -856,8 +856,8 @@ pub(crate) fn mint_actor(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, seed: 
     // as its commit would judge the creation, before anything is held of it: signed by the key
     // it is minted with as it, else by this node
     let creates = BTreeMap::from([(t, rec.clone())]);
-    let signer = if rec.key().is_some() { t } else { tx.core.tid() };
-    crate::engine::write::check_authority(tx.core, signer, &|x| creates.get(x), &t, osis_commit::retention::CREATED, tx.core.hlc.peek())?;
+    let author = if rec.key().is_some() { t } else { tx.core.tid() };
+    crate::engine::write::check_authority(tx.core, author, &|x| creates.get(x), &t, osis_commit::retention::CREATED, tx.core.hlc.peek())?;
     crate::engine::write::check_mint_admin(tx.core, &rec)?;
     let (c, rot) = actor_rot(tx, t, Some(rec), seed, done)?;
     recorded(tx, t, c, &rot, done)?;

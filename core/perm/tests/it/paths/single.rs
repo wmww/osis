@@ -191,8 +191,8 @@ impl Store for Reversed {
     fn set_right(&mut self, id: &WriteId, right: Right) {
         self.0.set_right(id, right)
     }
-    fn own_covers(&self, signer: &Tid) -> Vec<WriteId> {
-        rev(self.0.own_covers(signer))
+    fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
+        rev(self.0.own_covers(author))
     }
     fn addenda_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
         rev(self.0.addenda_through(e, from, to))

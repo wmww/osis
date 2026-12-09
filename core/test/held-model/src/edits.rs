@@ -93,7 +93,7 @@ fn named<'a>(o: &Outcome, by_id: &BTreeMap<CommitId, &'a Commit>, v: &Commit, i:
     let p = &v.parts[i];
     let x = *by_id.get(&p.replaces?)?;
     let j = x.parts.iter().position(|q| q.thing == p.thing && q.aspect == p.aspect)?;
-    let ok = o.valid.get(&(x.id, j)) == Some(&true) && x.parts[j].replaces.is_none() && x.author == v.author && (x.ts, x.id) < (v.ts, v.id);
+    let ok = o.valid.get(&(x.id, j)) == Some(&true) && x.parts[j].replaces.is_none() && x.purge_author == v.purge_author && (x.ts, x.id) < (v.ts, v.id);
     ok.then_some((x, j))
 }
 

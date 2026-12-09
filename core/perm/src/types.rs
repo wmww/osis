@@ -136,7 +136,7 @@ pub struct RoleCommit {
     pub id: CommitId,
     pub ts: Ts,
     /// Its author (header field 1): the thing it is signed as, and the key that signed it.
-    pub signer: Tid,
+    pub author: Tid,
     pub key: SignKey,
     /// The things its one stated path lists and the hops it marks direct (spec/wire.md §4
     /// `Path`).
@@ -150,7 +150,7 @@ pub struct RoleCommit {
 
 impl RoleCommit {
     pub fn point(&self) -> Point {
-        Point { ts: self.ts, node: self.signer, commit: self.id }
+        Point { ts: self.ts, node: self.author, commit: self.id }
     }
 
     /// The things between its author and `t` along which it writes `t` (spec/permissions.md §1.4

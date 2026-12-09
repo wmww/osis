@@ -24,7 +24,7 @@ pub type Pair = (Holder, Tid);
 pub struct Fact {
     pub id: WriteId,
     pub ts: Ts,
-    pub signer: Tid,
+    pub author: Tid,
     /// The start of its `ts` (spec/validity.md §2.1 Position).
     pub pos: Key,
     pub on: Tid,
@@ -139,8 +139,8 @@ pub trait Store {
     fn right(&self, id: &WriteId) -> Right;
     /// Sets a request's stored right: it is in `requests` while it holds one.
     fn set_right(&mut self, id: &WriteId, right: Right);
-    /// The own covers signed by `signer`.
-    fn own_covers(&self, signer: &Tid) -> Vec<WriteId>;
+    /// The own covers signed by `author`.
+    fn own_covers(&self, author: &Tid) -> Vec<WriteId>;
     /// The addenda with grant `e` on their path, positioned within (`from`, `to`).
     fn addenda_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId>;
     /// Every delta with grant `e` on its path, positioned within (`from`, `to`): the index that
@@ -207,7 +207,7 @@ impl MemStore {
             }
             FactClass::Snapshot { own, .. } => {
                 if *own {
-                    set(&mut self.own, f.signer, f.id, add);
+                    set(&mut self.own, f.author, f.id, add);
                 }
             }
             FactClass::Purge(_) => {
@@ -291,8 +291,8 @@ impl Store for MemStore {
             self.rights.remove(id);
         }
     }
-    fn own_covers(&self, signer: &Tid) -> Vec<WriteId> {
-        self.own.get(signer).into_iter().flatten().copied().collect()
+    fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
+        self.own.get(author).into_iter().flatten().copied().collect()
     }
     fn addenda_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
         in_range(&self.addenda_on, e, from, to)
@@ -319,7 +319,7 @@ impl Store for MemStore {
 /// are the store's alone).
 #[derive(Clone)]
 pub(super) struct CommitFacts {
-    signer: Tid,
+    author: Tid,
     /// Its grant writes' frontiers.
     lists: Vec<(WriteId, Arc<List>)>,
     /// The grants its grant writes set, each with the role it sets (spec/history.md §2
@@ -379,8 +379,8 @@ impl<S: Store> Facts<S> {
 
     /// The facts of delta `d`, part `p` of commit `c`, under ID `id`.
     fn fact(&self, c: &Commit, id: WriteId, p: &crate::paths::Part, d: &crate::paths::Delta) -> Fact {
-        let sh = shape(&self.mint, c.key, c.signer, &p.path, p.direct, p.on, None, false);
-        let chain: Vec<Tid> = std::iter::once(c.signer).chain(p.path.iter().copied()).collect();
+        let sh = shape(&self.mint, c.key, c.author, &p.path, p.direct, p.on, None, false);
+        let chain: Vec<Tid> = std::iter::once(c.author).chain(p.path.iter().copied()).collect();
         // a member of its path: the author, a listed thing, or the thing written (spec/history.md §2 Purge author)
         let purge_author = usize::try_from(d.purge_author).ok().and_then(|i| chain.get(i).copied().or((i == chain.len()).then_some(p.on)));
         let class = match &d.class {
@@ -390,7 +390,7 @@ impl<S: Store> Facts<S> {
             DeltaClass::Addendum { entries } => FactClass::Addendum(entries.clone()),
             DeltaClass::Purge { names } => FactClass::Purge(*names),
         };
-        Fact { id, ts: c.ts, signer: c.signer, pos: Key::start(c.ts), on: p.on, aspect: d.aspect.clone(), needs: d.needs, class, hops: sh.hops, well: sh.well && purge_author.is_some(), purge_author, purge_by: d.purge_by, chain }
+        Fact { id, ts: c.ts, author: c.author, pos: Key::start(c.ts), on: p.on, aspect: d.aspect.clone(), needs: d.needs, class, hops: sh.hops, well: sh.well && purge_author.is_some(), purge_author, purge_by: d.purge_by, chain }
     }
 
     /// The right part `ix` of `c`, a purge request, holds over the held set, held or not (`None`
@@ -421,7 +421,7 @@ impl<S: Store> Facts<S> {
     pub(super) fn take(&mut self, commits: &[&Commit]) -> Taken {
         let mut out = Taken::default();
         for c in commits {
-            let mut cf = CommitFacts { signer: c.signer, lists: vec![], sets: vec![] };
+            let mut cf = CommitFacts { author: c.author, lists: vec![], sets: vec![] };
             let mut role = false;
             let mut facts = vec![];
             for (ix, p) in (0u32..).zip(c.parts.iter()) {
@@ -689,7 +689,7 @@ impl<S: Store> Facts<S> {
     /// before `a`, where its other conditions hold.
     fn vouches(&self, tl: &Walk, a: &Fact, d: &Fact, counts: &mut Counts) -> Vec<WriteId> {
         let FactClass::Addendum(entries) = &a.class else { return vec![] };
-        if a.on != d.on || a.signer == d.signer || !self.vouchable(d) || !d.well {
+        if a.on != d.on || a.author == d.author || !self.vouchable(d) || !d.well {
             return vec![];
         }
         let need = d.needs.max(Role::Write);
@@ -735,7 +735,7 @@ impl<S: Store> Facts<S> {
         gave && self.named_on(&d.commit(), &d.on).any(|w| {
             let w = &w;
             counts.content += 1;
-            tl.applied_write(w).is_some_and(|(_, a)| a.explicit && a.key.signer == d.signer && a.key >= d.pos && a.value.filter(|v| v.alive_at(Some(a.key.ts))).map(|v| v.role) < Some(Role::Admin))
+            tl.applied_write(w).is_some_and(|(_, a)| a.explicit && a.key.author == d.author && a.key >= d.pos && a.value.filter(|v| v.alive_at(Some(a.key.ts))).map(|v| v.role) < Some(Role::Admin))
         })
     }
 
@@ -975,7 +975,7 @@ impl<S: Store> Facts<S> {
         let mut out = BTreeSet::new();
         for id in parts {
             let Some(cf) = self.commits.get(&id.0).filter(|cf| cf.lists.iter().any(|(w, _)| w == id)) else { continue };
-            for s in self.store.own_covers(&cf.signer) {
+            for s in self.store.own_covers(&cf.author) {
                 let on = self.store.get(&s).map(|f| f.on);
                 if on.is_some_and(|on| self.named_on(&s.0, &on).any(|n| n == *id)) {
                     out.insert(s.0);

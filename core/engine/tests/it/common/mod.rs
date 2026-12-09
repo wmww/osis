@@ -541,13 +541,13 @@ pub fn forge_snapshot_bytes(lp: &mut LocalPeer, by: usize, t: Tid, a: &osis_base
 /// under its form, kind and time, its counters from `lo`; purge-by left to the caller.
 pub fn forged_write(cb: &osis_commit::CommitBuilder, t: Tid, a: &Ak, lo: u64, v: &Value) -> osis_commit::AspectWrite {
     use osis_crdt::{Delta, Writer, create, encode_delta};
-    let mut w = Writer::new(cb.ts, cb.form.own_source(cb.signer, CommitId([0; 32])), lo);
+    let mut w = Writer::new(cb.ts, cb.form.own_source(cb.author, CommitId([0; 32])), lo);
     let f = match osis_schema::core_schema().view(a.as_str()) {
         Some(view) => create(&mut w, &view, v).unwrap(),
         None => create(&mut w, &osis_crdt::AnyView, v).unwrap(),
     };
     let r = w.range();
-    let cx = osis_commit::writer_ctx(cb.form, cb.kind, cb.ts, cb.signer, r.lo, r.hi);
+    let cx = osis_commit::writer_ctx(cb.form, cb.kind, cb.ts, cb.author, r.lo, r.hi);
     let bytes = encode_delta(&Delta { nonce: [7; 16], fragment: f }, &cx, None).unwrap();
     osis_commit::AspectWrite::new(t, a.clone(), r.lo, r.hi, bytes)
 }

@@ -313,7 +313,7 @@ fn p4_evidence_leaves_with_the_last_commit_that_needed_it() {
     let rule = Rule::fixed();
     let mut st = w.run(&rule, |_| {});
     assert!(w.copies(&st, D).is_superset(&Set::from([gk, r])));
-    let kw: Vec<Id> = st.entries[&D].iter().copied().filter(|&i| w.w.commits[i].signer == K).collect();
+    let kw: Vec<Id> = st.entries[&D].iter().copied().filter(|&i| w.w.commits[i].author == K).collect();
     for i in kw {
         w.forget(&rule, &mut st, i);
     }

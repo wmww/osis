@@ -48,7 +48,7 @@ fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
 
 /// notes/write-path.md §1: a write is judged along its stated path alone.
 #[test]
-fn a_write_on_a_cut_path_never_shows_by_another_path_its_signer_holds() {
+fn a_write_on_a_cut_path_never_shows_by_another_path_its_author_holds() {
     let (mut w, ..) = paired();
     w.grant(K, 1, &[], A2, X, Write, &[]);
     w.grant(B, 2, &[A], T1, A2, Write, &[]);
@@ -376,13 +376,13 @@ fn own_addendum() -> (World, Id, Id) {
 
 #[test]
 #[ignore = "notes/reference-models.md (roles-model paths): a removed node holding write by another path vouches for its own backdated writes through the cut one"]
-fn repro_a_write_made_after_the_removal_does_not_show_by_its_signers_addendum() {
+fn repro_a_write_made_after_the_removal_does_not_show_by_its_authors_addendum() {
     let (w, r, back) = own_addendum();
     assert!(!design(&w, &[r]).shows(back));
 }
 
 #[test]
-fn an_addendum_vouches_for_no_commit_of_its_own_signer() {
+fn an_addendum_vouches_for_no_commit_of_its_own_author() {
     let (w, r, back) = own_addendum();
     assert!(!with(&w, &[r], |x| x.no_own_addendum = true).shows(back));
 }
@@ -1637,7 +1637,7 @@ fn an_equivocating_twin_of_an_earlier_removal() {
 /// the grant B lowers) and it applies. X making A leave T1 through A (a self-removal, marked) is
 /// dropped by H's removal of X the same way. X's write through A2 after B's removal shows nowhere.
 #[test]
-fn a_removal_of_two_hops_holds_against_a_lowering_above_its_signer() {
+fn a_removal_of_two_hops_holds_against_a_lowering_above_its_author() {
     let (mut w, ..) = paired();
     w.grant(K, 1, &[], A2, X, Admin, &[]);
     let gs = w.grant(B, 2, &[A], T1, A2, Admin, &[]);
@@ -2125,7 +2125,7 @@ fn a_purge_holds_the_right_only_through_its_own_chain() {
 /// A removed author's backdated purge through the cut grant takes nothing, trusted or not; listed
 /// by the removal it stands; a purge through a path the author keeps still holds.
 #[test]
-fn a_removed_signers_backdated_purge_takes_nothing() {
+fn a_removed_authors_backdated_purge_takes_nothing() {
     let mut w = guests();
     w.grant(H, 1, &[], A, X, Admin, &[]);
     let h = w.content_as(H, 2, &[A], T1, 1);
@@ -2158,7 +2158,7 @@ fn a_cover_by_a_writer_not_yet_holding_the_removal_carries_the_late_write() {
     for (rules, carried) in [(Rules::fixed(), true), (Rules { cover_facts: true, ..Rules::fixed() }, false)] {
         let m = Sim::build(&s, &rules, &[Move { kind: 41, ts: 7, made: 7 }], &mut Rng(1));
         let late = *m.hostile_moves.keys().next().unwrap();
-        let (window, after): (Vec<Id>, Vec<Id>) = (0..m.w.commits.len()).filter(|&i| m.w.commits[i].signer == K && matches!(m.w.commits[i].kind, Kind::Cover { .. })).partition(|c| m.unaware.contains(c));
+        let (window, after): (Vec<Id>, Vec<Id>) = (0..m.w.commits.len()).filter(|&i| m.w.commits[i].author == K && matches!(m.w.commits[i].kind, Kind::Cover { .. })).partition(|c| m.unaware.contains(c));
         assert_eq!(window.len(), 1);
         assert!(m.w.names(window[0], late));
         // K's cover made once it holds the removal carries the late write only as the window
@@ -2794,7 +2794,7 @@ fn tiny_detached_worlds_reach_the_marked_cases() {
                 (false, true, true) => "marked applies",
                 (false, true, false) => "marked applies nowhere",
                 (false, false, _) => {
-                    let all: Vec<Thing> = std::iter::once(c.signer).chain(c.path.iter().copied()).chain([T1]).collect();
+                    let all: Vec<Thing> = std::iter::once(c.author).chain(c.path.iter().copied()).chain([T1]).collect();
                     let off = |j: usize| match all.get(j + 1) {
                         None => Some("mark past the hops"),
                         Some(&q) if t.w.mint_of(q) == Some(all[j]) => Some("mark on a one-step descent"),
@@ -2803,7 +2803,7 @@ fn tiny_detached_worlds_reach_the_marked_cases() {
                     };
                     c.direct.iter().find_map(|&j| off(j)).unwrap_or("other")
                 }
-                (true, _, false) if c.on == T1 && c.signer == H && c.path.is_empty() => "descent applies nowhere",
+                (true, _, false) if c.on == T1 && c.author == H && c.path.is_empty() => "descent applies nowhere",
                 _ => "other",
             };
             *n.entry(key).or_default() += 1;

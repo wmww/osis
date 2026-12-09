@@ -1,7 +1,7 @@
 //! Purge requests (spec/history.md §8, §2). Every question about one comes down
 //! to two: does it name a delta (`names`), and does it have the right? The right has two readings:
 //! `holds_right` by the role timeline, which what a request drops follows (`stands`,
-//! `rejudge_purges`), and `signers_could`, by roles of any validity at any time, for what must not
+//! `rejudge_purges`), and `authors_could`, by roles of any validity at any time, for what must not
 //! turn on arrival (`could_stand`). A header never names role-class deltas (`Header::validate`).
 
 use super::{gone_of, hold_gone, list_gone, off_gone, purged_changed, rejudge_drop, unstrip, writes_of};
@@ -221,7 +221,7 @@ pub(crate) fn stands(core: &Core, p: &Header, pc: &CommitId, a: &AspectEntry, ch
 /// Whether a request with header `p` is signed by ones that could ever hold the right over delta
 /// `a` of a commit with header `ch`: `holds_right` with roles of any validity at any time, so held
 /// inputs only widen it.
-fn signers_could(core: &Core, p: &Header, a: &Right) -> bool {
+fn authors_could(core: &Core, p: &Header, a: &Right) -> bool {
     let (held, by, purge_author) = (&core.ix.held, a.by, a.purge_author);
     let could = |who: &Tid| {
         held.ever_admins(&a.tid).contains(who)
@@ -236,7 +236,7 @@ fn signers_could(core: &Core, p: &Header, a: &Right) -> bool {
 /// that could ever hold the right.
 fn could_stand(core: &Core, p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
     let purge_author = ch.purge_author();
-    names(p, a, ch, c) && signers_could(core, p, &Right { tid: a.tid, ak: a.ak.clone(), by: a.purge_by, purge_author })
+    names(p, a, ch, c) && authors_could(core, p, &Right { tid: a.tid, ak: a.ak.clone(), by: a.purge_by, purge_author })
 }
 
 /// Whether snapshot `s` may stand for body `(tid, ak)` of `c`: its purge author holds the right over it
@@ -376,7 +376,7 @@ pub(crate) fn requests_resting_on(core: &Core, node: &Tid, things: &BTreeSet<Tid
     let mut out = Vec::new();
     for (pc, m) in core.ix.commits.iter().filter(|(_, m)| m.view.purges) {
         let purge_author = m.view.purge_author;
-        if !(m.view.signer == *node || purge_author == *node || writers.contains(&m.view.signer) || writers.contains(&purge_author)) {
+        if !(m.view.author == *node || purge_author == *node || writers.contains(&m.view.author) || writers.contains(&purge_author)) {
             continue;
         }
         let on = |t: &Tid| *reach.entry(*t).or_insert_with(|| things.contains(t) || !core.ix.held.ever_writers(t).is_disjoint(things));

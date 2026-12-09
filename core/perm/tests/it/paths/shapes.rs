@@ -112,7 +112,7 @@ fn a_part_is_taken_before_its_commits_own_path_part() {
 // ended grant along [A] carrying no frontier: an explicit removal listing nothing, which drops
 // N5's grant (as a finalize it would drop nothing).
 #[test]
-fn a_frontier_less_removal_of_the_signers_own_grant_is_explicit() {
+fn a_frontier_less_removal_of_the_authors_own_grant_is_explicit() {
     const N5: u32 = 4;
     let timed = Some(Grant { until: Some(Time(3)), ..Grant::new(Role::Admin) });
     let commits = [
@@ -234,9 +234,9 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Holder>, Vec<Commit>) {
             };
             parts.push(Part { on, path, direct: 0, kind });
         }
-        let signer = t(thing(&mut r));
-        let key = if r.below(3) == 0 { key(&mut r) } else { own(signer) };
-        commits.push(Commit { id: cid(id), ts: ms(r.below(6) as u64), signer, key, parts });
+        let author = t(thing(&mut r));
+        let key = if r.below(3) == 0 { key(&mut r) } else { own(author) };
+        commits.push(Commit { id: cid(id), ts: ms(r.below(6) as u64), author, key, parts });
     }
     (records, commits)
 }
@@ -281,10 +281,10 @@ fn hostile_addenda_and_snapshots_judge_alike_without_panicking() {
     }
     // a snapshot claiming copies of commits not yet made, unknown, role commits and itself:
     // copies are shown, never made valid; one by the removed party after its removal is invalid
-    for (signer, ts, carries) in [(Y, 6, vec![3, 30, 31, 1, 9]), (Z, 6, vec![3, 9])] {
-        let snap = commit(9, ms(ts), signer, vec![delta(T1, &[A], Role::Write, DeltaClass::Snapshot { carries: ids(&carries), stated: BTreeMap::new(), own: false })]);
+    for (author, ts, carries) in [(Y, 6, vec![3, 30, 31, 1, 9]), (Z, 6, vec![3, 9])] {
+        let snap = commit(9, ms(ts), author, vec![delta(T1, &[A], Role::Write, DeltaClass::Snapshot { carries: ids(&carries), stated: BTreeMap::new(), own: false })]);
         let p = robust(&records(), &with(vec![snap]), &mut rng);
-        assert_eq!(p.content(&WriteId(cid(3), 0)), Some(if signer == Y { Content::Copied } else { Content::Invalid }));
+        assert_eq!(p.content(&WriteId(cid(3), 0)), Some(if author == Y { Content::Copied } else { Content::Invalid }));
         assert!(!p.copies().contains(&cid(9)));
     }
     // deltas along made-up paths, a repeated thing, a purge author past the path
