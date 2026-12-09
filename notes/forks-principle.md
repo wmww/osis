@@ -94,6 +94,8 @@ core/test/tla/rotation (README there: settings, results and controls), `../run.s
 Not modelled: the walk and its sides, switching, several nodes per side, depth past one holder, tip adds and reader boxes as boxes put later, caps and floods at a store, the path clause.
 
 ## Build plan
+The store after piece 5 (one view, holding blind to sides, entries of their epoch, the bound): notes/store-sides-design.md.
+
 What is left; each piece lands alone and names the tests it deletes.
 - **Exclusion, remainder**:
   - the path clause: a rotation, box or re-seal stating a path through a grant none of whose grant writes is taken in for keys waits (not in the spec; only exclusion, where the role stands without its keys, needs it);

@@ -4,7 +4,7 @@
 ## In flight
 - `davit-budget-removal`: delete the whole peer budget (charges, hand-off, mark; every role commit brought is held), plain rules where a case needs one, the rest into issues/resource-limits.md; judge the rows bound alike (cleanup). Gate5 review landed (dae948443a); its open lead: a part dropped with its destroyed thing and later re-marked invalid gets no late-copy wake.
 - `davit-store-sides-design` (Fable, design only): the store side of forks after the piece 5 review (f4077d2cb7 fixed three store paths reading the store's own reading). One view every store path reads, or side-blind stores; side-blind key intake (issues/store-other-side-role-entries.md); deposits (issues/store-deposit-sides.md); whether `SIDES_MAX` stays. Writes a store-sides design note.
-- `davit-signer-rename`: the ~330 `signer` identifiers, the DEAD_WORDS_OK files, the `sync.0` row (cleanup).
+- `davit-terms-finish`: `Header::signer` and spec prose to author; the `sync.0`/delete-keys sweep (cleanup). Signer identifiers landed (c83564742d).
 - `davit-conv-study`: convergence verdicts derived through the memo system instead of hand-listed wakes; writes a verdicts design note (forward). The rotation leak is traced (issues/rotation-holds-departed-rotator-epoch.md): boxes in commits not valid at the node give read secrets in code, not in spec; folded into the store-sides design.
 
 ## Next, in order
