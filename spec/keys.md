@@ -269,7 +269,7 @@ Every current holder of a role is boxed at each of its current epochs, at the ne
 - **Taken in for keys**: a grant write is taken in for keys at a node when all hold:
   - each box to its holder that its commit's valid `secrets.0` part on A puts names keysets taken in (§5);
   - each left-out record of its holder that its commit's valid `keys.0` part on A puts is taken in;
-  - each grant its commit's stated path to A runs through is: for each hop, the newest applied write of that holder's present tenure on the hop's thing is taken in for keys there (a grant gives keys only where the grants it rests on do). A cycle of hops gives no keys.
+  - each grant its commit's stated path to A runs through is, as it stood when the commit applied: for each hop, the cap below (the role of the newest write taken in of the holder's tenure on the hop's thing) read over the writes applied before the commit is the role the tenure then gave. A grant gives keys only where the grants it rests on did.
   - A part the node does not hold names nothing.
 - A rotation, grant or re-seal of A boxes H at most at the role given by the newest write of H's present tenure on A that is taken in, and not at all while none is. A tenure since A's creation counts whole.
   - Meanwhile H keeps its role, its key access and its boxes, and its departures are judged as ever.
