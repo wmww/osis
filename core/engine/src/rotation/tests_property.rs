@@ -58,6 +58,12 @@ struct Made {
 struct Handed {
     /// Its index into `log`.
     step: usize,
+    /// Its author.
+    author: usize,
+    /// Its target.
+    on: Tid,
+    /// The commits its author wrote for it (rotations first, then the grant).
+    commits: BTreeSet<CommitId>,
 }
 
 struct Run {
@@ -244,8 +250,10 @@ impl Run {
         // the things `i` may read
         let all: Vec<Tid> = self.all().into_iter().filter(|a| self.lp.peers[i].engine.get_typed(a, &ct::SECRETS).is_ok()).collect();
         let before = openable(&mut self.lp, i, &all, self.tids[j], BTreeSet::new());
+        let ids = super::tests::commit_ids(&mut self.lp, i);
         if self.lp.peers[i].engine.grant(&t, &self.tids[j], &grant(r)).is_ok() {
-            let handed = Handed { step: self.log.len() };
+            let commits: BTreeSet<CommitId> = super::tests::commit_ids(&mut self.lp, i).difference(&ids).copied().collect();
+            let handed = Handed { step: self.log.len(), author: i, on: t, commits };
             let had: BTreeSet<Key> = self.held(i).into_iter().filter(|k| k.0 == t).collect();
             let after = openable(&mut self.lp, i, &all, self.tids[j], BTreeSet::new());
             let boxed: BTreeSet<Key> = after.difference(&before).filter(|k| had.contains(k)).copied().collect();
@@ -831,7 +839,7 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
             }
             // no departed holder reads later content: what a holder that may write encrypts
             // under opens to no peer without access, from all it ever held for a role or made
-            // and every box;
+            // and every box (but a secret a grant left it reading: `left_reading`);
             // nor does any epoch made by a rotator that saw the peer lose access (it held the
             // commit that cost the peer the thing, directly or below, and the peer reads it in
             // none of the rotator's rosters, nor in the settled ones while it was current: `holder_at`),
@@ -842,7 +850,8 @@ fn check(run: &mut Run, seed: u64, rotated: bool) {
             // content), or it opens only through excused boxes (`excused`)
             let gone: Vec<usize> = (0..N).filter(|d| !access(run, o, *d, t, r)).collect();
             for &d in &gone {
-                let opens = openable(&mut run.lp, o, &all, run.tids[d], run.ever[d].clone());
+                let kept: BTreeSet<Key> = run.ever[d].iter().filter(|k| !left_reading(run, o, d, k)).copied().collect();
+                let opens = openable(&mut run.lp, o, &all, run.tids[d], kept);
                 // a secret of `t` first held since a grant handed it, not before
                 let own: BTreeSet<Key> = run.ever[d].iter().filter(|k| k.0 != t || run.handed[d].get(k).is_none_or(|g| run.first.get(&(d, **k)).is_some_and(|f| *f <= g.step))).copied().collect();
                 for &(h, hr) in direct.iter().filter(|x| x.1 >= r.max(Role::Write)) {
@@ -910,6 +919,34 @@ fn held_while_current(run: &Run, o: usize, d: usize, t: Tid, r: Role, e: &Epoch)
     let before_end = |p: &osis_perm::Point| end.is_none_or(|x| *p < x);
     let writes = run.all().iter().filter_map(|a| core.timelines().get(a)).flat_map(|tl| tl.applied_writes().into_values()).filter(|p| *p > start).collect::<BTreeSet<_>>();
     std::iter::once(start).chain(writes).map(just_after).filter(before_end).any(|p| access_at(run, o, d, t, r, Some(p)))
+}
+
+/// Whether peer `d` was first handed secret `k` by a grant that leaves it reading: the accepted
+/// leak of a concurrently lowered admin's grant (issues/keys-strict-model-leaks.md; spec/keys.md
+/// §4 Boxes: an invalid box opens until the role's next rotation, which nothing it does brings
+/// about). The grant's write applies nothing and does not count in peer `o`'s settled timeline of
+/// its target (its author held no write there just before it), its author still holds `k`'s role
+/// on `k`'s thing, so could hand `k` on anyway, and that role has not moved past `k`: nobody
+/// departed it after the grant (the author's own departure, regained or not, included) and no
+/// later epoch of it was made. A grantee the grant reached before the lowering took `k` for its
+/// role, and keeps it (spec/keys.md §15 What tells it); one reached after holds it for opening
+/// only, not in `ever`. A grant that counts is named void, and a departure rotates the role:
+/// neither is excused. Read from the history (the grant's commits, the timelines the rosters come
+/// from, the epochs made), not from any key decision.
+fn left_reading(run: &Run, o: usize, d: usize, k: &Key) -> bool {
+    let Some(h) = run.handed[d].get(k) else { return false };
+    if run.first.get(&(d, *k)).is_none_or(|f| *f <= h.step) {
+        return false;
+    }
+    let Some(tl) = run.lp.peers[o].engine.core.timelines().get(&h.on) else { return false };
+    let write = h.commits.iter().filter_map(|c| tl.role_commit(c)).find_map(|mc| mc.ops.iter().position(|op| op.target == h.on && op.holder == osis_base::Holder::Thing(run.tids[d])).map(|ix| (mc, ix)));
+    let Some((mc, ix)) = write else { return false };
+    let applies = tl.is_applied(&osis_perm::WriteId(mc.id, ix as u32));
+    let counts = tl.role(&mc.author, &h.on, osis_perm::At::before(mc.point())) >= Some(Role::Write);
+    let after = |p: Option<osis_perm::Point>| p.is_some_and(|p| p > mc.point());
+    let departed = (0..N).any(|p| after(departure_point(run, o, k.0, p, k.1)) || after(path_loss_point(run, o, p, k.0, k.1)));
+    let moved = run.made.keys().any(|m| m.0 == k.0 && m.1 == k.1 && m.2.n() > k.2.n());
+    !applies && !counts && !departed && !moved && access(run, o, h.author, k.0, k.1)
 }
 
 /// `OSIS_ROTATION_DUMP`: on a leak of epoch `k` to peer `d`, prints a legend, how `k` was made,
@@ -1059,7 +1096,7 @@ fn rotation_holds_plain() {
 /// Small size (a tenth of large) or large under `OSIS_FULL=1`; seeds: OSIS_ROTATION_START,
 /// OSIS_ROTATION_SEEDS.
 #[test]
-#[ignore = "issues/rotation-holds-uncovered-read.md"]
+#[ignore = "property"]
 fn rotation_holds_large() {
     let s = osis_base::testenv::Seeds::from_env("OSIS_ROTATION_START", "OSIS_ROTATION_SEEDS", osis_base::testenv::large(0..1_000));
     tally(&s.run("rotation::tests_property::rotation_holds_large", replay, rotation_history));
@@ -1287,7 +1324,7 @@ fn a_grant_concurrent_with_a_rotation_entitles_its_grantee() {
 // epoch for its role.
 #[test]
 fn a_grant_by_a_lowered_admin_leaves_its_grantee_opening_only() {
-    let (mut run, g, m, _) = lowered_granter(false);
+    let (mut run, g, m, _) = lowered_granter(false, false);
     let read = |run: &Run, t: Tid| run.lp.peers[0].engine.epochs(&t).and_then(|e| e.role(Role::Read).newest_held().map(|x| x.0)).unwrap();
     assert_eq!(run.key_role(0, &m, 1), Some(Role::Read), "A still reads M");
     let x = run.lp.peers[2].engine.epochs(&m).unwrap_or_default();
@@ -1300,21 +1337,65 @@ fn a_grant_by_a_lowered_admin_leaves_its_grantee_opening_only() {
 // named void, and M's read rotates; X opens no epoch of G peer 0 encrypts under.
 #[test]
 fn a_grant_audited_by_its_authors_lowering_rotates() {
-    let (mut run, g, m, x) = lowered_granter(true);
+    let (mut run, g, m, x) = lowered_granter(true, false);
     let read = |run: &Run, t: Tid| run.lp.peers[0].engine.epochs(&t).and_then(|e| e.role(Role::Read).newest_held().map(|x| x.0)).unwrap();
     assert!(!run.ever[2].contains(&(m, Role::Read, read(&run, m))), "M's read rotated past X");
     assert!(!openable(&mut run.lp, 0, &[g, m], x, run.ever[2].clone()).contains(&(g, Role::Read, read(&run, g))));
     check(&mut run, 1, true);
 }
 
-/// `a_grant_by_a_lowered_admin_leaves_its_grantee_opening_only`'s history, A's grant
-/// before its lowering (`first`) or after, settled: the run, G, M and X.
-/// Built once per order, a copy each call.
-fn lowered_granter(first: bool) -> (Run, Tid, Tid, Tid) {
-    LocalPeer::cached_world(&format!("rotation::tests_property::lowered_granter/{first}"), || lowered_granter_built(first), |(run, g, m, x)| (run.copy(), *g, *m, *x))
+// The same with A's grant reaching X before the lowering does (issues/keys-strict-model-leaks.md,
+// A lowered admin's void re-grant): X holds the grant then, so takes M's read epoch for its role
+// (and keeps it so once the lowering arrives: issues/void-grant-secret-kept-for-role.md). Nothing
+// rotates M's read, so a hostile
+// X that kept the bytes reads M and, through G's box to M, G's read epoch peer 0 encrypts under:
+// the accepted leak, A still a reader. The oracle allows it (`left_reading`).
+#[test]
+fn a_grant_reaching_its_grantee_before_its_lowering_leaves_it_reading() {
+    let (mut run, g, m, x) = lowered_granter(false, true);
+    let read = |run: &Run, t: Tid| run.lp.peers[0].engine.epochs(&t).and_then(|e| e.role(Role::Read).newest_held().map(|x| x.0)).unwrap();
+    let k = (m, Role::Read, read(&run, m));
+    assert!(run.ever[2].contains(&k), "X took M's read epoch for its role");
+    assert!(openable(&mut run.lp, 0, &[g, m], x, run.ever[2].clone()).contains(&(g, Role::Read, read(&run, g))), "X opens G's read epoch through M");
+    assert!(left_reading(&run, 0, 2, &k));
+    check(&mut run, 1, true);
 }
 
-fn lowered_granter_built(first: bool) -> (Run, Tid, Tid, Tid) {
+// The same, then peer 0 removes A from M, re-adding it as a reader of M (`readd`) or not: A's
+// departure rotates M's read and, through M, G's, so X opens no epoch of G peer 0 encrypts under;
+// the excuse ends with the role's rotation, the author's departure counted even once it reads
+// again (else a missing rotation there would read as excused).
+#[test]
+fn the_lowered_granters_removal_shuts_its_grantee_out() {
+    for readd in [false, true] {
+        let (mut run, g, m, x) = lowered_granter(false, true);
+        let a = run.tids[1];
+        let read = |run: &Run, t: Tid| run.lp.peers[0].engine.epochs(&t).and_then(|e| e.role(Role::Read).newest_held().map(|x| x.0)).unwrap();
+        let k = (m, Role::Read, read(&run, m));
+        step(&mut run, 0, |run| {
+            run.lp.peers[0].clock.advance(3_000);
+            run.lp.peers[0].engine.lower(&m, &Lowering { holder: a, new: None, retain: None }).unwrap();
+            if readd {
+                run.lp.peers[0].clock.advance(1_000);
+                run.lp.peers[0].engine.grant(&m, &a, &grant(Role::Read)).unwrap();
+            }
+        });
+        settle(&mut run, 1, true);
+        assert_eq!(access(&run, 0, 1, m, Role::Read), readd);
+        assert!(!left_reading(&run, 0, 2, &k), "readd {readd}: the excuse outlives A's departure");
+        assert!(!openable(&mut run.lp, 0, &[g, m], x, run.ever[2].clone()).contains(&(g, Role::Read, read(&run, g))), "readd {readd}");
+        check(&mut run, 1, true);
+    }
+}
+
+/// `a_grant_by_a_lowered_admin_leaves_its_grantee_opening_only`'s history, A's grant
+/// before its lowering (`first`) or after, reaching X before the lowering does (`early`) or
+/// with it, settled: the run, G, M and X. Built once per shape, a copy each call.
+fn lowered_granter(first: bool, early: bool) -> (Run, Tid, Tid, Tid) {
+    LocalPeer::cached_world(&format!("rotation::tests_property::lowered_granter/{first}/{early}"), || lowered_granter_built(first, early), |(run, g, m, x)| (run.copy(), *g, *m, *x))
+}
+
+fn lowered_granter_built(first: bool, early: bool) -> (Run, Tid, Tid, Tid) {
     let mut lp = synced(N);
     let (a, x) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1333,6 +1414,10 @@ fn lowered_granter_built(first: bool) -> (Run, Tid, Tid, Tid) {
         run.grant(1, 2, m, Role::Read);
     });
     assert!(run.handed[2].keys().any(|k| k.0 == m && k.1 == Role::Read), "the grant boxed X");
+    if early {
+        run.lp.sync(1, 2).unwrap();
+        run.note();
+    }
     settle(&mut run, 0, true);
     assert_eq!(run.key_role(0, &m, 2), None, "the grant is invalid");
     (run, g, m, x)
