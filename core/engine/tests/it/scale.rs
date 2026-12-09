@@ -2505,6 +2505,34 @@ fn drops_work(n: usize) -> [u64; 4] {
     [get(&drops), get(&other), get(&same), dropped as u64]
 }
 
+/// A write elsewhere and a write on `t`, after `n` own writes on `t` (each carried by itself,
+/// `Carrier::Own`): the carriers table's judgements in each.
+fn carriers_work(n: usize) -> [u64; 2] {
+    let mut lp = crate::common::net_one(1);
+    let (t, u) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0));
+    let reg = crate::common::REG;
+    let write = |lp: &mut LocalPeer, on: Tid, v: &str| {
+        let mut m = Mutation::new();
+        m.set(on, &reg, &s(v)).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+    };
+    for i in 0..n {
+        write(&mut lp, t, &format!("v{i}"));
+    }
+    let (_, other) = measured_at(&mut lp, 0, |lp| write(lp, u, "other"));
+    let (_, same) = measured_at(&mut lp, 0, |lp| write(lp, t, "same"));
+    [other.n("carriers: judged"), same.n("carriers: judged")]
+}
+
+// spec/commits.md §4 Pending storage, notes/verdicts-design.md (Cost model): with n own commits
+// carried, a write judges its own carriers alone, never every carried commit.
+#[test]
+fn the_carriers_table_judges_what_moved() {
+    let (small, big) = (carriers_work(20), carriers_work(200));
+    flat("a write elsewhere: carriers judged", small[0], big[0]);
+    flat("a write on their thing: carriers judged", small[1], big[1]);
+}
+
 // spec/history.md §1 (A drop stands while its reason does), notes/verdicts-design.md
 // (Cost model): with n bodies dropped as covered, the drop table judges each drop once as it is
 // made, a write elsewhere judges none of them, and a write on their aspect judges what it moved,
