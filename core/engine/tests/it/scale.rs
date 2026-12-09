@@ -1087,7 +1087,7 @@ fn kept_snapshots(edits: usize) -> (usize, Work) {
     (snaps.len(), last.unwrap())
 }
 
-// spec/history.md §3 (for a duration D after replaced), §1 (a snapshot's body is replaced at the latest death among its dead writes that no held valid snapshot stamped later carries); notes/test-scale.md, Scale: a kept set edited n and 10n times keeps
+// spec/history.md §3 (for a duration D after replaced), §1 (a snapshot's body is replaced at the latest death among its dead writes that no held valid snapshot after it in cover order); notes/test-scale.md, Scale: a kept set edited n and 10n times keeps
 // the snapshots of its D window, not all; judging them reads each whole, O(the set's state),
 // and walks flat (death walks, replaced reads).
 #[test]
