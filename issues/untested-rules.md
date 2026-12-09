@@ -44,7 +44,7 @@ Plants (timeline.rs, graph.rs, types.rs) that fail no osis-perm, osis-engine, os
 
 ## osis-engine
 - **apply, retention and undo plants no engine test catches** (36 of the 75 from issues/held-model-earns-nothing.md's measurement; `order::held_set_decides_plain` misses them too, and the 9 in apply/validity, atomic and mod also the exhaustive size before it went). Each wants a hand test or the rule shown redundant (some are likely cost-only); the code is under the verdicts rebuild (notes/verdicts-design.md):
-  - `apply/validity.rs`: `m.entries().all(|(d, r, _, f)| r.is_none() && f.is_some() && own(d))` as `true`; `x == d` as `x != d`; `m.holds(ai)` as `false`; `*k == Grants::key(m)` as `*k != Grants::key(m)`.
+  - `apply/validity.rs`: `m.entries().all(|(d, r, _, f)| r.is_none() && f.is_some() && own(d))` as `true`; `x == d` as `x != d`; `m.holds(ai)` as `false`; `*k == holder_key(m)` as `*k != holder_key(m)`.
   - `apply/atomic.rs`: `grants` as `true`; `a.ak.as_str() == "secrets.0"` as `true`.
   - `apply/mod.rs`: `matches!(&r, Err(e) if e.is_fault())` as `true`; `n > 0` as `false`; `origin == Origin::Local` as `true`; `fresh` as `false`; `a.ak.as_str() != osis_commit::retention::CREATED` as `false`.
   - `apply/walks.rs`: `t.is_some_and(|t| w.refused(t))` as `false`; `!seen.insert(link.blob)` as `false`.
