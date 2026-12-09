@@ -3,7 +3,7 @@
 
 ## In flight
 - `davit-budget-review`: review of the peer budget removal (1fe5a3e5d8); trace issues/far-keyset-unheld-after-stub-send.md (cleanup).
-- `davit-history-redesign`: history kept while every setting since replacement kept it (forward). Store sides design written (notes/store-sides-design.md): one view of a unit's readings, holding and opening blind to sides, every entry of what admitted it; build after the budget removal lands. Opening without the role: Tess agreed to the note's rule (spec/keys.md §9, §15 to follow it; the rotation_holds property to drop epochs the settled side excludes). Its Q2 (issues/store-sides-found.md) waits on a two-fight ForkStore model first.
+- `davit-history-review`: review of the history redesign (139750e78c): `Dropped::dated` vs brute-force fetch-back, purge on replace by written time, settings dropped early (waiting for the setting), the convergence differential, the scale limit (forward). Store sides design: notes/store-sides-design.md, build next.
 - `davit-models-review`: review of whole lists (447c7fa463); NetStream digest/Lost flags; the unfiled held-model `histories_reach_destructions_unknown_things_and_settings_plain` failure (cleanup).
 - `davit-verdicts-1`: notes/verdicts-design.md pieces 1-2 (memo pieces, the pend table; deletes the pending wake index) (forward).
 
