@@ -43,6 +43,20 @@ Plants (timeline.rs, graph.rs, types.rs) that fail no osis-perm, osis-engine, os
 - graph `set`: a record grant's explicit copy kept (`*e != RECORD_GRANT` as `true`): memory only, every read gives the record grant alike.
 
 ## osis-engine
+- **apply, retention and undo plants no engine test catches** (36 of the 75 from issues/held-model-earns-nothing.md's measurement; `order::held_set_decides_plain` misses them too, and the 9 in apply/validity, atomic and mod also the exhaustive size before it went). Each wants a hand test or the rule shown redundant (some are likely cost-only); the code is under the verdicts rebuild (notes/verdicts-design.md):
+  - `apply/validity.rs`: `m.entries().all(|(d, r, _, f)| r.is_none() && f.is_some() && own(d))` as `true`; `x == d` as `x != d`; `m.holds(ai)` as `false`; `*k == Grants::key(m)` as `*k != Grants::key(m)`.
+  - `apply/atomic.rs`: `grants` as `true`; `a.ak.as_str() == "secrets.0"` as `true`.
+  - `apply/mod.rs`: `matches!(&r, Err(e) if e.is_fault())` as `true`; `n > 0` as `false`; `origin == Origin::Local` as `true`; `fresh` as `false`; `a.ak.as_str() != osis_commit::retention::CREATED` as `false`.
+  - `apply/walks.rs`: `t.is_some_and(|t| w.refused(t))` as `false`; `!seen.insert(link.blob)` as `false`.
+  - `retention/mod.rs`: `tx.core.mintings(&a.tid).nth(1).is_some()` as `false`; `history::permanent(core, &m.header, a)` as `false`; `m.header.aspects.get(ai).is_some_and(|a| a.ak.signal())` as `true`.
+  - `retention/snapshot.rs`: `live_part(tx.core, &x.1, ai)` as `true`; `m.valid_at(ai)` as `true`; `x.1 != *c` as `true`; `h.kind.has_own_writes()` as `true`.
+  - `retention/purge.rs`: `!crate::apply::copies::snapshot_valid(tx.core, &s, tid, ak)` as `false`; `self.wide.is_empty()` as `false`; `on(tx.core, &a.tid)` as `true`; `writes_of(&m.header, &c, ai).is_empty()` as `false`.
+  - `retention/compact.rs`: `s != c` as `s == c`; `level - 1` as `level`.
+  - `retention/freed.rs`: `refs.blobs.contains(&l.blob)` as `false`; `done.is_empty()` as `false`.
+  - `retention/bounds.rs`: `last > k` as `true`; `m.aspect(tid, ak).is_some_and(|ai| !m.body_gone(ai) && !m.missing(ai) && m.valid_at(ai))` as `true`; `super::leaving::dating_due(tx.core, &tid, &ak)` as `false`.
+  - `retention/leaving.rs`: `crate::engine::listing::listened(tx.core, &tid, &ak)` as `true`.
+  - `retention/needed.rs`: `gone.is_empty()` as `false`; `minted_here(core, t)` as `true`.
+  - `undo/mod.rs`: `x.0.has_position_reset()` as `true`; `b.seen.contains(&p.1)` as `false`.
 - `rotation::grants_count`'s kept answer (`grants_count_of.held(y)` then `grants_count(core, y)`, planted as `false`): a walk meeting a thing whose answer is already kept fails no engine test. Reaching it needs the holder's answer kept and the walking thing's not, in one state: every probe so far computed the walking thing's answer first. The cut is only cost (`seen` and the kept answer stand for the walk).
 
 ## Covered so far
