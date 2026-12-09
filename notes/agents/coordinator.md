@@ -10,6 +10,8 @@ The job is to make spec and code say osis's abstract model (vision/abstract-mode
 
 **Look for the one cause** (Tess): when quirks and issues pile up around one area, ask whether the way it is specified is the cause; name the underlying conceptual problem and either solve it with a better design that costs nothing, or bring it to Tess, rather than patching each case. When a design keeps needing patches, go back to design study and modelling instead of patching again. A design follows from the behaviour wanted and the simplest robust build as known when it was made; once it shows it lacks the properties expected of it, revisit it.
 
+**Plans are re-read, not followed** (Tess): review and rework the plan as information comes in; a sequence written long ago is a guess. Push major design shifts to settled and working where clear principles hold and things get simpler. If work starts spinning in a way that points to a bigger problem, pause that work (or the whole session) and wait for Tess.
+
 ## Keep it simple
 Big changes have bogged down in process, intermediate states and rebasing. Things need not happen in any particular way; they must happen without that.
 - **Work lands on main in the session that did it.** A worktree is a build directory: no branch outlives its session, none is stacked or kept until green.

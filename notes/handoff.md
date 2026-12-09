@@ -15,7 +15,7 @@
 5. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).
 6. Order property: no failing seed known; a fixed history owed and a guessed gap (issues/order-gaps.md).
 7. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
-8. Test speed, standing workflow job (repeat): take the costliest tests and properties (`tools/pertest.py top`, issues/test-time.md) and fix a few at a time by notes/principles.md "Slow tests are fixed, never turned down": shrink each bug test to its case, share setup, rebuild random tests around the cases that find bugs, and fix wrong complexity in osis. The gate was about 10 minutes before and the code base has not grown much.
+8. Test speed, standing workflow job (repeat): take the costliest tests and properties (`tools/pertest.py top`, issues/test-time.md) and fix a few at a time by notes/principles.md "Slow tests are fixed, never turned down": shrink each bug test to its case, share setup, rebuild random tests around the cases that find bugs, and fix wrong complexity in osis. Nuke and rewrite whole sets of tests around their properties, or nuke redundant ones outright ("The smallest test set that gets correctness"): less test code and less runtime each round. The gate was about 10 minutes before and the code base has not grown much.
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
