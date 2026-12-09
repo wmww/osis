@@ -4,7 +4,7 @@
 ## In flight
 - `davit-gate7`: `date_due` cost by design (issues/test-time.md lever 5) (workflow). Budget review landed (f034e6ca55): no leftovers; the caps' full marks and the deposit budget re-pull on exact conditions, not guesses.
 - `davit-history-review`: review of the history redesign (139750e78c): `Dropped::dated` vs brute-force fetch-back, purge on replace by written time, settings dropped early (waiting for the setting), the convergence differential, the scale limit (forward). Store sides design: notes/store-sides-design.md, build next.
-- `davit-models-review`: review of whole lists (447c7fa463); NetStream digest/Lost flags; the unfiled held-model `histories_reach_destructions_unknown_things_and_settings_plain` failure (cleanup).
+- `davit-harness-found`: engine harness `answer_wants` spec-strict (issues/engine-harness-loose-found.md) (cleanup). Models review landed (081c31497f): held-model purge author fixed (the signer rename had swapped it); NetStream digest/Lost rework stays in issues/models-lag.md.
 - `davit-verdicts-1`: notes/verdicts-design.md pieces 1-2 (memo pieces, the pend table; deletes the pending wake index) (forward).
 
 ## Next, in order
