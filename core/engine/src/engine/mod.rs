@@ -1437,6 +1437,19 @@ impl crate::engine::State {
     }
 
     /// Every keyset of thing `m` a valid body of which is noted (`Indexes::keysets`), held or not.
+    /// The rotator of epoch `e` of role `r` of `a` (spec/keys.md §1 Epochs and keysets): the
+    /// author of its rotation commit (`Indexes::epoch_intro`), by the commit's header where held,
+    /// else as a held `keys.0` compaction snapshot's `Absorbed` names it. `None`: no record, or
+    /// neither held.
+    pub(crate) fn rotator(&self, a: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> Option<Tid> {
+        let c = self.ix.epoch_intro.get(&(*a, r, *e))?.commit;
+        if let Some(m) = self.ix.commits.get(&c) {
+            return Some(m.view.author);
+        }
+        let ak = Ak::new("keys.0").ok()?;
+        self.held_snapshots(&(*a, ak)).find_map(|x| x.3.iter().find(|(id, _)| *id == c).map(|x| x.1))
+    }
+
     pub(crate) fn keysets_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &HeldKeyset)> {
         self.ix.keysets.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
@@ -1481,19 +1494,18 @@ impl crate::engine::State {
 pub(crate) type EpochIntro = JMap<(Tid, osis_base::Role, osis_crypto::Epoch), Intro>;
 
 /// An epoch's rotation commit as its record in the `keys.0` state names it
-/// (`apply::keys::refresh_intro`): the commit, its `ts` where known (its header held, or the
-/// record's creation held), and its author, the epoch's rotator (spec/keys.md §1 Epochs and
-/// keysets). Ordered earliest first, a known `ts` before an unknown one.
+/// (`apply::keys::refresh_intro`, spec/keys.md §1 Epochs and keysets): the commit and, where the
+/// record's creation is held, its `ts`. A function of the state alone; its author, the epoch's
+/// rotator, is read apart (`State::rotator`). Ordered earliest first, a known `ts` first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Intro {
     pub ts: Option<Ts>,
     pub commit: CommitId,
-    pub author: Tid,
 }
 
 impl Intro {
-    fn order(&self) -> (bool, Option<Ts>, CommitId, Tid) {
-        (self.ts.is_none(), self.ts, self.commit, self.author)
+    fn order(&self) -> (bool, Option<Ts>, CommitId) {
+        (self.ts.is_none(), self.ts, self.commit)
     }
 }
 

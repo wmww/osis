@@ -2731,7 +2731,7 @@ fn a_rotator_seen_from_a_snapshot() {
     for pk in pks.iter().filter(|pk| pk.id == keys) {
         lp.deliver_any(3, pk).unwrap();
     }
-    assert_eq!(lp.peers[3].engine.core.ix.epoch_intro.get(&(m, Role::Read, kp)).map(|i| (i.commit, i.author)), Some((p_rot, p)), "kP's rotation commit and rotator, from the snapshot");
+    assert_eq!(lp.peers[3].engine.core.ix.epoch_intro.get(&(m, Role::Read, kp)).map(|i| i.commit).zip(lp.peers[3].engine.core.rotator(&m, Role::Read, &kp)), Some((p_rot, p)), "kP's rotation commit and rotator, from the snapshot");
     assert!(lp.peers[3].engine.epochs(&m).unwrap().read.is_current(&kp), "kP current at W");
     removal(&mut lp, 2, n, p);
     lp.sync(2, 3).unwrap();
@@ -2771,7 +2771,7 @@ fn a_removed_keyset_keeps_its_rotation_commit() {
     for c in [p_rot, m_rot] {
         assert!(!lp.peers[2].engine.core.ix.commits.contains_key(&c), "W lacks {c:?}");
     }
-    assert_eq!(lp.peers[2].engine.core.ix.epoch_intro.get(&(m, Role::Read, kp)).map(|i| (i.commit, i.author)), Some((p_rot, p)), "kP's rotation commit and rotator, from its removed record");
+    assert_eq!(lp.peers[2].engine.core.ix.epoch_intro.get(&(m, Role::Read, kp)).map(|i| i.commit).zip(lp.peers[2].engine.core.rotator(&m, Role::Read, &kp)), Some((p_rot, p)), "kP's rotation commit and rotator, from its removed record");
 }
 
 // spec/keys.md §11 Blocked (Left out: a rotation cause stands while held, a false record costs a re-key), model

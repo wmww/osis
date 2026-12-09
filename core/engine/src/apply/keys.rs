@@ -139,9 +139,8 @@ pub(crate) fn keyset_puts(f: &Fragment) -> Vec<KeysetPut<'_>> {
 
 /// Re-derives the rotation commits of `things`' epochs (`Indexes::epoch_intro`, spec/keys.md §1
 /// Epochs and keysets) from their `keys.0` states: per keyset record, live or removed, the
-/// commit its dot names, with that commit's `ts` and author from its header where held, else
-/// its creation stamp's `ts` (a removed record has none) and the author a held snapshot's
-/// `Absorbed` names. Several records of one epoch: the earliest.
+/// commit its dot names, with its creation stamp's `ts` (a removed record has none). Several
+/// records of one epoch: the earliest.
 pub(crate) fn refresh_intro(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     let ak = crate::flows::ak("keys.0")?;
     for t in things {
@@ -151,12 +150,7 @@ pub(crate) fn refresh_intro(tx: &mut Tx<'_>, things: &std::collections::BTreeSet
                 for (dot, created, k, _) in map(field(&st, osis_keys::aspects::keyset_field(r))).into_iter().flat_map(|m| m.entries_created()) {
                     let osis_crdt::SourceKind::Commit(c) = dot.src.kind() else { continue };
                     let Some(e) = key_epoch(k).and_then(|e| osis_keys::aspects::from_schema(&e).ok()) else { continue };
-                    let (ts, author) = match tx.core.ix.commits.get(c) {
-                        Some(m) => (Some(m.header.ts), Some(m.view.author)),
-                        None => (created.map(|s| s.ts), tx.core.held_snapshots(&(*t, ak.clone())).find_map(|x| x.3.iter().find(|(id, _)| id == c).map(|x| x.1))),
-                    };
-                    let Some(author) = author else { continue };
-                    let v = crate::engine::Intro { ts, commit: *c, author };
+                    let v = crate::engine::Intro { ts: created.map(|s| s.ts), commit: *c };
                     found.entry((r, e)).and_modify(|x| *x = (*x).min(v)).or_insert(v);
                 }
             }
@@ -516,9 +510,11 @@ pub(crate) fn refresh_actor(tx: &mut Tx<'_>, things: &std::collections::BTreeSet
     Ok(())
 }
 
-/// Drops from `keyset_parts` each held keyset part of `things` whose commit is forgotten. Called
-/// once a keyset part is noted, after validity flips and at load.
+/// Re-reads the rotation commits of `things` (`refresh_intro`) and drops from `keyset_parts`
+/// each held keyset part whose commit is forgotten. Called on every `keys.0` state change, once a
+/// keyset part is noted or forgotten, after validity flips and at load.
 pub(crate) fn refresh_keys_state(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
+    refresh_intro(tx, things)?;
     for t in things {
         let ids: Vec<CommitId> = tx.core.ix.keyset_parts.get(t).into_iter().flatten().copied().collect();
         for id in ids {

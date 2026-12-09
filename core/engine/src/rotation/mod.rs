@@ -449,9 +449,8 @@ struct Rotator {
 /// whose role runs through a keyless grant makes no valid rotation. `me` is this node, not its
 /// account: nodes of one account share an author, and two of them withdrawing alike would fork.
 fn epoch_rotator(core: &Core, who: &Tid, a: &Tid, r: Role, e: &osis_crypto::Epoch) -> Option<Rotator> {
-    let i = core.ix.epoch_intro.get(&(*a, r, *e))?;
-    let author = i.author;
-    let me = author == *who && core.ix.commits.get(&i.commit).is_some_and(|m| m.origin == crate::events::Origin::Local);
+    let author = core.rotator(a, r, e)?;
+    let me = author == *who && core.ix.epoch_intro.get(&(*a, r, *e)).and_then(|i| core.ix.commits.get(&i.commit)).is_some_and(|m| m.origin == crate::events::Origin::Local);
     Some(Rotator { me, may_rotate: may_rotate(core, &author, a).contains(&r) })
 }
 

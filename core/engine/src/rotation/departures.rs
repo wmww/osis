@@ -183,7 +183,7 @@ fn direct_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeSet<Departure>> {
         // nothing), departed it
         for r in osis_keys::ROLES {
             for e in epochs.role(r).current() {
-                let Some(author) = tx.core.ix.epoch_intro.get(&(*a, r, e)).map(|i| i.author) else { continue };
+                let Some(author) = tx.core.rotator(a, r, &e) else { continue };
                 note(author, super::members::role_for_keys(tx.core, tx.core.timelines(), &author, a), r);
             }
         }

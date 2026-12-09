@@ -79,7 +79,7 @@ pub(crate) fn set(core: &State, a: &Tid, view: &mut ThingEpochs) {
     let mut rotators = BTreeMap::new();
     let mut unknown = None;
     for e in &epochs {
-        let author = core.ix.epoch_intro.get(&(*a, Role::Read, *e)).map(|i| i.author);
+        let author = core.rotator(a, Role::Read, e);
         let f = match author {
             Some(x) => party_floor(core, a, &x),
             None => *unknown.get_or_insert_with(|| greatest(core, a)),

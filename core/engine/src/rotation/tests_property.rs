@@ -965,7 +965,7 @@ fn dump(run: &mut Run, o: usize, d: usize, k: Key, own: &BTreeSet<Key>, excused:
         out.push(format!("thing {i}: {t:?}, mint admin peer {ow}"));
     }
     if let Some(m) = run.made.get(&k) {
-        let rotator = run.lp.peers[o].engine.core.ix.epoch_intro.get(&k).map(|i| name(run, &i.author));
+        let rotator = run.lp.peers[o].engine.core.rotator(&k.0, k.1, &k.2).map(|a| name(run, &a));
         let blind: Vec<String> = m.blind.iter().map(|(t, e)| format!("{} at {}", name(run, t), ep(e))).collect();
         let carried: Vec<String> = m.carried.iter().map(ep).collect();
         out.push(format!("made by {rotator:?}: below {:?}, blind {blind:?}, carried {carried:?}, held the lost commits {:?}", m.below, lost.iter().map(|c| m.held.contains(c)).collect::<Vec<_>>()));
