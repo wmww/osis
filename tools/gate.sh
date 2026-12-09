@@ -201,7 +201,7 @@ gui_pkgs="-p osis-kit -p osis-app -p osis-android"
 # A lint in target/ waits for the GUI tests' cargos to pass cargo's lock on the build directory
 # (`--started`: tools/targets.py), so it runs beside them rather than ahead of them
 gui_started() {
-  [ -n "$gui_tested" ] || return 0
+  [ -n "$gt" ] || return 0
   until [ -e "$tmp/gui.started" ] || [ -e "$tmp/gui.log.rc" ]; do sleep 1; done
 }
 # shellcheck disable=SC2086
@@ -210,8 +210,10 @@ gui_lint() { gui_started; limited gate.gui-lint cargo clippy $gui_pkgs --all-tar
 # Android triple, in with-ndk's own target dir (target/android/: its lock is not target/'s, so this
 # runs beside the lints and tests there). No rust target or NDK fails here with what to install.
 android_lint() { limited gate.android app/android/with-ndk aarch64-linux-android cargo clippy -p osis-android --target aarch64-linux-android --locked -- -D warnings; }
-# the GUI packages whose tests run: every one on a GUI-only change, else the selection's (`gui` line)
+# the GUI packages whose tests run: every one on a GUI-only change, else the selection's (`gui` line);
+# gt names their stage once it runs (`gui_started`)
 gui_tested=$gui_pkgs
+gt=
 # the GUI's test binaries, built in the build stage so gate.gui-tests measures only the tests
 gui_build_cmd() { echo "cargo test $gui_tested --locked --no-fail-fast --no-run"; }
 # shellcheck disable=SC2086
@@ -223,6 +225,7 @@ gui_only() {
   unify_check
   limited build sh -c "$(gui_build_cmd)"
   build_cpu=$((step_cpu + ws_cpu)) build_wall=$((step_wall + ws_wall))
+  gt=gui_test
   beside gui_test gui_lint android_lint
   passed 0 ", $1: core build and tests skipped"
   exit 0
@@ -272,14 +275,16 @@ if [ "$core" = comments ]; then
   passed 0 ", comments-only change: builds, tests but doctests, and deny skipped"
   exit 0
 fi
-# the tests the gate runs, as `build CMD`, `run CMD` and `gui PKGS` lines: the branch's selection
-# (default tests, GUI tests, properties and sim scenarios at small size, on one random offset)
+# the tests the gate runs, as `build CMD`, `run CMD`, `gui PKGS`, `guicheck PKGS` and `fuzz` lines:
+# the branch's selection (default tests, GUI tests or check, properties and sim scenarios at small
+# size, on one random offset, the fuzz check)
 : > "$sel"
 offset=$(python3 -c 'import random; print(random.randrange(10**12))')
 if [ "$select" = all ]; then from=--all; else from="--base $base"; fi
 # shellcheck disable=SC2086
 step python3 tools/test_select.py $from --offset "$offset" --emit "$sel"
 gui_tested=$(sed -n 's/^gui //p' "$sel")
+gui_checked=$(sed -n 's/^guicheck //p' "$sel")
 [ -z "$gui_tested" ] || echo "build $(gui_build_cmd)" >> "$sel"
 # deny and the unification check before the lints and builds: a new advisory or a unification
 # break found after them wastes them
@@ -299,6 +304,10 @@ fuzz_check() {
     echo "gate: the fuzz targets do not compile (above; needs the nightly toolchain and cargo-fuzz)" >&2; return 1; }
 }
 fuzz() { step fuzz_check; }
+# a core change reaching the GUI packages without touching libs/kit/ or app/: no GUI tests, lints or
+# Android check, only this, so a core API change that breaks the app still fails
+# shellcheck disable=SC2086
+gui_check() { limited gate.gui-check cargo check $gui_checked --all-targets --locked; }
 # every binary the tests run, built unlocked with the runs' own cargo arguments, so the hold only runs
 builds() {
   while IFS= read -r l; do
@@ -314,12 +323,17 @@ while IFS= read -r l; do
 done < "$sel"
 step sh -c 'for f in schema/*.osis; do printf "%s: " "$f"; cargo run --locked --quiet --bin osis -- schema check "$f" || exit 1; done'
 # The lints, the fuzz check and the GUI tests side by side, unlocked: each uses a core or two. Lints
-# before the hold: a lint failure found after minutes of tests wastes them. Core's clippy, then the
-# GUI's on the same artifacts (the core crates are linted already); they wait for the GUI tests'
-# start (`gui_started`).
-lints() { gui_started; limited gate.clippy cargo clippy --all-targets --locked -- -D warnings; gui_lint; }
-if [ -n "$gui_tested" ]; then gt=gui_test; else echo "== GUI tests skipped (the change reaches no GUI package)"; gt=; fi
-beside $gt lints android_lint fuzz
+# before the hold: a lint failure found after minutes of tests wastes them. Core's clippy, then, on a
+# GUI change or --all, the GUI's on the same artifacts (the core crates are linted already); they
+# wait for the GUI tests' start (`gui_started`). The GUI's lints and the Android check run only
+# with its tests (tools/test_select.py: a change under libs/kit/ or app/, or --all).
+gt= gl= al= gc= fz=
+if [ -n "$gui_tested" ]; then gt=gui_test al=android_lint gl=1
+else echo "== GUI tests, GUI lints and the Android check skipped (no libs/kit/ or app/ path)"; fi
+[ -z "$gui_checked" ] || gc=gui_check
+if grep -qx fuzz "$sel"; then fz=fuzz; else echo "== fuzz check skipped (the change reaches no crate the fuzz targets use)"; fi
+lints() { gui_started; limited gate.clippy cargo clippy --all-targets --locked -- -D warnings; [ -z "$gl" ] || gui_lint; }
+beside $gt lints $al $gc $fz
 # The tests, in one hold of the box-wide heavy lock (tools/heavy, notes/build.md, Heavy lock): two
 # all-core runs at once each take about twice as long. Doctests compile inside it, at run time.
 # tools/heavy --gate goes ahead of waiting by-hand holds, checks the hold against `gate.hold` and

@@ -134,7 +134,7 @@ t = out("--paths", "notes/a.md")
 check("notes only", t, "selects nothing: notes/a.md", "crates selected: 0 of 10", "default tests: none", "GUI tests: none", "nothing to run", absent=["cargo test"])
 
 t = out("--paths", "core/mid/src/lib.rs")
-check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-sim, osis-top\n", "GUI tests: osis-app\n", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "every scenario, 15 seeds from 7", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
+check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-sim, osis-top\n", "GUI checked only (no libs/kit/ or app/ path): osis-app\n", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "every scenario, 15 seeds from 7", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
 check("replay line", t, "offset: 7 (replay this selection: tools/test_select.py --offset 7 --paths core/mid/src/lib.rs)")
 check("substring filter", t, "--skip mid_it_plain_over_quic")
 check("env", t, "OSIS_ORDER_START=7", "OSIS_CRDT_SEED=7", absent=["OSIS_ORDER_SEED=", "OSIS_ORDER_SEEDS="])
@@ -176,10 +176,10 @@ check("workspace config", t, "crates selected: 10 of 10", "every crate: Cargo.lo
 
 # outside every crate: every crate, unless known to be read by no test
 for f, why in (("tools/prop_run.py", "the gate's runners"), ("tools/gone.py", "the gate's runners"), ("schema/orphan.osis", "the schemas"), ("schema/README.md", "the schemas"), ("weird.txt", "outside every crate")):
-    check(f"every crate: {f}", out("--paths", f), f"(every crate: {f}: {why}", "crates selected: 10 of 10", "GUI tests: osis-app")
+    check(f"every crate: {f}", out("--paths", f), f"(every crate: {f}: {why}", "crates selected: 10 of 10", "GUI checked only (no libs/kit/ or app/ path): osis-app")
 t = out("--paths", "core/test/tla/x.tla", "core/test/fuzz/x.rs", "clippy.toml", "README.md", "tools/x.sh", "tools/heavy_test.py")
 check("outside any crate, read by no test", t, "(core/test/tla/run.sh", "core/test/fuzz/x.rs (the gate's fuzz check)", "clippy.toml (the gate's lints)", "README.md (no code reads it)",
-      "tools/x.sh (the tools' own tests)", "tools/heavy_test.py (the tools' own tests)", "nothing to run")
+      "tools/x.sh (the tools' own tests)", "tools/heavy_test.py (the tools' own tests)", "fuzz check: yes", "crates selected: 0 of 10")
 # a list with no diff to read: every crate
 check("a list under --paths", out("--paths", "tools/test_cost.txt"), "(every crate: tools/test_cost.txt: a list, its changed lines unread", "crates selected: 10 of 10")
 # a source reading notes/: a notes path selects every crate
@@ -228,18 +228,30 @@ git("checkout", "--", "tools/test_cost.txt")
 # packages and offset; the report still printed
 emitted = os.path.abspath("emitted")
 write(emitted, "kept\n")
+# the fuzz targets use osis-mid
+write(test_select.FUZZ, '[dependencies]\nosis-mid = { path = "../../mid" }\n')
 check("--emit report", out("--emit", emitted, "--paths", "core/mid/src/lib.rs"), "crates selected")
 lines = open(emitted).read().splitlines()
 kinds = [l.split(" ", 1)[0] for l in lines]
-if kinds != ["kept", "build", "build", "build", "check", "run", "run", "run", "gui"]:
+if kinds != ["kept", "build", "build", "build", "check", "run", "run", "run", "guicheck", "fuzz"]:
     print(f"FAIL --emit: line kinds {kinds}\n" + "\n".join(lines))
     fails = 1
 check("--emit", "\n".join(lines), "build cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top --no-run\n",
-      "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top\n", "gui -p osis-app",
+      "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top\n", "guicheck -p osis-app\n", "\nfuzz",
       "build cargo test --locked -p osis-mid -p osis-top --tests --no-run", "build cargo build --locked --bin sim-sweep",
       "check python3 tools/test_select.py --listed mid_cfg_test_large mid_child_large ", "_RUNNER=" + test_select.RUNNER + " python3 tools/targets.py cargo test --locked --no-fail-fast ", " model_large top_exhaustive -- cargo", "cargo test --locked --quiet -p osis-mid -p osis-top --tests -- --list --ignored ",
       "run gate.properties env ", "OSIS_ORDER_START=7 ", "run gate.sim cargo run --locked --bin sim-sweep -- --seeds 15 --from 7",
-      absent=["paths:", "crates selected", "osis-leaf"])
+      absent=["paths:", "crates selected", "osis-leaf", "gui -p"])
+# a GUI path runs the GUI tests it reaches, not a check; a crate the fuzz targets do not use, no fuzz check
+for paths, want, absent in ((["app/src/main.rs", "core/mid/src/lib.rs"], ["gui -p osis-app\n", "fuzz\n"], ["guicheck"]),
+                            (["core/leaf/src/lib.rs"], [], ["gui", "fuzz"]), (["core/test/fuzz/x.rs"], ["fuzz\n"], ["gui", "run "])):
+    write(emitted, "")
+    out("--emit", emitted, "--paths", *paths)
+    check(f"--emit {paths}", open(emitted).read(), *want, absent=absent)
+write(emitted, "")
+out("--emit", emitted, "--all")
+check("--emit --all", open(emitted).read(), "gui -p osis-app\n", "fuzz\n", absent=["guicheck"])
+os.remove(test_select.FUZZ)
 write(emitted, "")
 out("--emit", emitted, "--paths", "notes/a.md")
 check("--emit nothing", open(emitted).read(), absent=["build", "run"])

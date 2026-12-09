@@ -5,7 +5,7 @@ hold of the heavy lock (the GUI tests before it).
 
   tools/test_select.py [--base REV | --all] [--offset N]          print the selection and its commands
   tools/test_select.py --paths PATH...                            select for these paths, not a diff
-  tools/test_select.py --emit FILE ...                             also append the gate's `build CMD`, `check CMD`, `run LIMIT CMD` and `gui PKGS` lines to FILE
+  tools/test_select.py --emit FILE ...                             also append the gate's `build CMD`, `check CMD`, `run LIMIT CMD`, `gui PKGS`, `guicheck PKGS` and `fuzz` lines to FILE
   tools/test_select.py --listed NAME... -- CMD...                  run CMD (a `cargo test ... -- --list`), fail naming each NAME it lists no test of
 
 The default base is the merge base with origin/main as last fetched, as in the gate (local main lags).
@@ -14,8 +14,12 @@ The properties run under tools/prop_run.py (cargo's runner): each test in its ow
 measured by the gate.
 
 The set: the crates the paths touch and their dependents (the Cargo graph): each one's default tests
-(the GUI's, `gui PKGS`, before the hold) and its property tests at small size, and every sim
-scenario if osis-sim is one of those; `--all` selects every crate. A path outside every crate
+and its property tests at small size, and every sim scenario if osis-sim is one of those; `--all`
+selects every crate. GUI packages selected run their tests (`gui PKGS`, before the hold) only with
+`--all` or a path under libs/kit/ or app/ (gate_paths.GUI); else they are only checked (`guicheck
+PKGS`: `cargo check`, so a core API change that breaks them still fails). The fuzz targets
+(core/test/fuzz, their own workspace) are checked (`fuzz`) with `--all`, a path under core/test/fuzz/,
+or a selected crate they depend on (FUZZ). A path outside every crate
 selects every crate (WHOLE: the workspace's build config, the gate's runners, schema/, anything
 unclassified) unless OUTSIDE names it as read by no test. No test reads tools/: of it only the
 runners (the files the gate's test stages execute) select every crate; a line changed in a list
@@ -64,6 +68,9 @@ WHOLE = (
 )
 # The gate's lists (gate_paths.LISTS); its runners (each selects every crate): gate_paths.runner.
 LISTS = gate_paths.LISTS
+
+# The fuzz workspace's manifest: the crates it depends on by path (`fuzz_deps`).
+FUZZ = "core/test/fuzz/Cargo.toml"
 
 # Paths outside every crate that no test reads, with what covers them instead. Anything else outside
 # a crate selects every crate. A Rust line reading spec/, notes/ or issues/ (gate_paths.readers) makes
@@ -132,6 +139,14 @@ def listed_crates(base, lists):
             if line[:1] in "+-" and not line.startswith(("+++", "---")) and (word := line[1:].split()[:1]) and not word[0].startswith("#"):
                 crates.add(word[0].partition("/")[0])
     return crates
+
+
+def fuzz_deps():
+    """The workspace crates the fuzz targets depend on (FUZZ's `name = { path = ... }` lines)."""
+    try:
+        return set(re.findall(r"^([\w-]+)\s*=\s*\{[^}]*\bpath\s*=", open(FUZZ).read(), re.M))
+    except OSError:
+        return set()
 
 
 def owner(path, dirs):
@@ -432,6 +447,11 @@ def main():
     # edits too: its tests are its default targets, whatever file they sit in); bare `cargo test`
     # when that is every default member
     core_t, gui_t = sorted(chosen & defaults), sorted(chosen - defaults)
+    # a core change only checks the GUI packages it reaches; their tests run on a GUI change
+    gui_touched = every or any(p.startswith(gate_paths.GUI) for p in paths)
+    gui_checked = [] if gui_touched else gui_t
+    gui_t = gui_t if gui_touched else []
+    fuzz = every or any(p.startswith("core/test/fuzz/") for p in paths) or bool(chosen & fuzz_deps())
     core_pkgs = [] if set(core_t) == defaults else [a for c in core_t for a in ("-p", c)]
 
     # unlocked builds first, with the same cargo arguments as the runs, so the runs build nothing
@@ -451,7 +471,9 @@ def main():
     if emit:
         with open(emit, "a") as f:
             f.writelines([f"build {shlex.join(b)}\n" for b in build] + [f"check {shlex.join(c)}\n" for c in checks] + [f"run {n} {shlex.join(c)}\n" for n, c in cmds]
-                         + ([f"gui {shlex.join(a for c in gui_t for a in ('-p', c))}\n"] if gui_t else []))
+                         + ([f"gui {shlex.join(a for c in gui_t for a in ('-p', c))}\n"] if gui_t else [])
+                         + ([f"guicheck {shlex.join(a for c in gui_checked for a in ('-p', c))}\n"] if gui_checked else [])
+                         + (["fuzz\n"] if fuzz else []))
 
     print(f"paths: {'every crate (--all)' if every else len(paths)}")
     for p, why in sorted(nothing.items()):
@@ -469,6 +491,9 @@ def main():
         print(f"  {c}: test-only edits: the properties under its {' and '.join(f'{x}/' for x in sorted(t))} (its dependents never link them)")
     print(f"default tests: {', '.join(core_t) or 'none'}")
     print(f"GUI tests: {', '.join(gui_t) or 'none'}")
+    if gui_checked:
+        print(f"GUI checked only (no libs/kit/ or app/ path): {', '.join(gui_checked)}")
+    print(f"fuzz check: {'yes' if fuzz else 'no'}")
     count = sum(len(v) for v in props.values())
     print(f"property tests: {count}")
     for c, names in props.items():
@@ -480,7 +505,7 @@ def main():
         # --paths takes the rest of the line, so it goes last
         how = ["--all"] if every else ["--paths", *paths] if given else ["--base", base] if base else []
         print(f"offset: {offset} (replay this selection: {shlex.join(['tools/test_select.py', '--offset', str(offset), *how])})")
-    if not cmds and not gui_t:
+    if not cmds and not gui_t and not gui_checked and not fuzz:
         print("nothing to run")
         return 0
     print("commands (tools/gate.sh builds and checks, then runs these in its hold of the heavy lock):")
