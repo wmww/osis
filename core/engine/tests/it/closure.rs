@@ -1082,9 +1082,11 @@ fn a_release_judges_every_commit_on_the_held_set_before_it() {
 
 // spec/history.md §12 What a held thing needs (held for itself: under an own self-removal still to
 // be sealed), spec/keys.md §15 Lost access: a thing released while the node's own leave from
-// it waits to be held elsewhere keeps that leave. Peer 1 reads and holds peer 0's X, leaves it and
-// stops holding it; X is released (by hand: sync's release waits for the leave, spec/sync-set.md
-// §3 Release) before the leave is held elsewhere. At the pass's end peer 1 still holds the leave.
+// it waits to be held elsewhere keeps that leave, so it still reaches the others. Peer 1 reads and
+// holds peer 0's X, leaves it and stops holding it. While X waits to be released, the leave waits
+// under X's unit (what keeps sync syncing it, spec/sync-set.md §3 Stopping) and goes to peer 0,
+// which applies it; X is released (by hand) before the leave is held elsewhere, and at the pass's
+// end peer 1 still holds the leave.
 #[test]
 fn a_release_keeps_an_own_leave_still_waiting() {
     let (mut lp, ps) = people(2);
@@ -1097,6 +1099,10 @@ fn a_release_keeps_an_own_leave_still_waiting() {
     e1.unhold(osis_base::Strong(x)).unwrap();
     let left: BTreeSet<Tid> = e1.left_closure();
     assert!(left.contains(&x), "X left the node closure");
+    assert!(e1.removal_waits_under(&osis_engine::sync::Unit::thing(x)).unwrap(), "the leave waits under X's unit");
+    crate::flows::send_carried(&mut lp, 1, 0, &[c]);
+    assert!(!lp.peers[0].engine.roster(&x).contains_key(&ps[1]), "peer 0 applies the leave");
+    let e1 = &mut lp.peers[1].engine;
     e1.released(&left).unwrap();
     e1.settle_needs().unwrap();
     assert!(e1.commit_ids().contains(&c), "the leave stays: {}", e1.why_kept(&x));

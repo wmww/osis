@@ -142,8 +142,8 @@ pub fn show_thing(from: &mut Engine, t: &Tid, to: &mut Peer) -> Result<()> {
 
 /// `from` answers what `to` wants (`Engine::wants`): each wanted thing whose thing unit `from`
 /// syncs, read or as a stub, is found there with `from`'s record chain to its first sharing point
-/// (spec/sync-opens.md §4 Wanted; the harness plays no opens); a thing found and wanted no more is
-/// found no more.
+/// (spec/sync-opens.md §4 Wanted; the harness plays no opens, so it answers where node-sync may
+/// not: issues/engine-harness-loose-found.md); a thing found and wanted no more is found no more.
 pub fn answer_wants(from: &mut Engine, to: &mut Engine) -> Result<()> {
     let wanted: Vec<Tid> = to.wanted_all().into_iter().filter(|t| to.wants(t)).collect();
     let found: Vec<Tid> = to.core.found.by.keys().copied().collect();

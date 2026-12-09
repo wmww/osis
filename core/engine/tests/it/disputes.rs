@@ -755,7 +755,8 @@ fn a_removed_partys_grant_the_removal_does_not_list_falls_where_it_was_held() {
 // valid again: the node keeps that commit known through the release and fetches it again; Y,
 // back in the node closure, is found again, its record follows under its unit and the unit joins,
 // so it reads Y as a node that always stood on `a`'s side. Fails where a release forgets whole a
-// commit whose other part was dropped while invalid (nothing left to fetch).
+// commit whose other part was dropped while invalid (nothing left to fetch). A record arriving
+// again after a release counting as brought: `closure::a_thing_released_in_the_pass_that_brought_it_is_pulled_anew`.
 #[test]
 fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side_taken() {
     use crate::common::{ak, s, REG};
@@ -782,8 +783,7 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
     let (ds, _) = p.engine.disputes(usize::MAX);
     let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
-    // the sync exchange: what the node counts missing, then all again where it pulls anew
-    p.pulled_anew.clear();
+    // the sync exchange: what the node counts missing, then all again
     let missing: Vec<CommitId> = p.engine.commit_parts_missing().into_iter().filter(|(_, m)| !m.is_empty()).map(|(c, _)| c).collect();
     assert!(missing.contains(&ys[0]), "the minting is fetched again: {missing:?}");
     send_carried(&mut f.lp, 0, 3, &missing);
