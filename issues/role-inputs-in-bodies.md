@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: retention, engine, keys, spec, security
 
-The fix is one design choice for both sides: either the state (and its snapshots) carries what the judgements and serving read, so role-class bodies drop under covers like content; or the bodies a judgement reads stay whole while it can read them, and the growth is stated. Serving copies from snapshots (option 1 below) widens the input losses unless the snapshot carries those inputs.
+Design: notes/role-inputs-design.md (judgements read the state and headers, fail closed where the state cannot show an input; bodies drop under covers). The fix is one design choice for both sides: either the state (and its snapshots) carries what the judgements and serving read, so role-class bodies drop under covers like content; or the bodies a judgement reads stay whole while it can read them, and the growth is stated. Serving copies from snapshots (option 1 below) widens the input losses unless the snapshot carries those inputs.
 
 ## Live bodies kept for good
 Property: storage follows current state (notes/principles.md, storage attributable; notes/test-scale.md Scale), and every drop but expiry and purge is a cover (spec/history.md §1). Measured: 30 rotations of every role of a thing with two holders leave about 30 more `secrets.0` bodies at the admin and the reader (`keys.0` stays flat: `growth::rotations_keep_keysets_flat`). The state grows too (history boxes, notes/growth.md); the bodies double it.
