@@ -2817,3 +2817,34 @@ fn a_named_things_certificates_go_with_the_name() {
     assert!(core.on_thing(&o).next().is_none(), "O went");
     assert!(core.on_thing(&a).next().is_none(), "A went with O's names");
 }
+
+// spec/keys.md §2 (Holds: a thing's grants count where the node syncs it or it holds a role now,
+// with key access, on one whose grants count): N reads Y and H; A, which N does not hold, holds
+// read on Y and grants H read, so N reads A through H. Y removes A: A's grants no longer count at
+// N, though N still holds A's grant to H, so N holds no role on A.
+#[test]
+fn a_removed_holders_grants_give_nothing() {
+    let mut lp = synced(2);
+    let n = lp.peers[1].engine.tid();
+    let [y, h] = [0; 2].map(|_| sealable_actor(&mut lp, 0));
+    let a = {
+        let me = lp.peers[0].engine.tid();
+        let mut m = Mutation::new();
+        let a = lp.peers[0].engine.new_thing(&mut m, me);
+        lp.peers[0].commit(m).unwrap();
+        lp.sealable(0, a);
+        lp.hold_at(0, a);
+        a
+    };
+    for t in [y, h] {
+        lp.peers[0].engine.grant(&t, &n, &grant(Role::Read)).unwrap();
+    }
+    lp.peers[0].engine.grant(&a, &h, &grant(Role::Read)).unwrap();
+    lp.peers[0].engine.grant(&y, &a, &grant(Role::Read)).unwrap();
+    lp.sync_all().unwrap();
+    assert!(!lp.peers[1].engine.closure_holds(&a), "N does not hold A");
+    assert_eq!(lp.peers[1].engine.role_on(&a).unwrap(), Some(Role::Read), "N reads A through H");
+    lp.peers[0].engine.lower(&y, &Lowering { holder: a, new: None, retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[1].engine.role_on(&a).unwrap(), None, "A's grants count no more at N");
+}
