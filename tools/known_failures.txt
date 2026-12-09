@@ -15,3 +15,5 @@ osis-sync/sims::store_failures_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC
 osis-sync/sims::lost_and_repeated_messages_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC_SEEDS=1 issues/sims-must-hold-lacked.md must-hold bodies a caught-up reader lacks at quiet
 osis-sync/sims::a_reader_through_a_node_keeping_it_unread_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC_SEEDS=1 issues/sims-must-hold-lacked.md must-hold bodies a caught-up reader lacks at quiet
 osis-sync/sims::crashes_and_restarts_in_place_plain rate:OSIS_SYNC_START=416383100809,OSIS_SYNC_SEEDS=1 issues/sims-must-hold-lacked.md must-hold bodies a caught-up reader lacks at quiet
+osis-sync/sims::a_peer_refusing_role_entries_plain rate:OSIS_SYNC_START=1660865642,OSIS_SYNC_SEEDS=1 issues/differential-classes.md must-hold bodies a caught-up reader lacks at quiet
+osis-sync/sims::store_failures_plain rate:OSIS_SYNC_START=1660865642,OSIS_SYNC_SEEDS=1 issues/differential-classes.md must-hold bodies a caught-up reader lacks at quiet

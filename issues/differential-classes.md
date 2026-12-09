@@ -11,7 +11,7 @@ At c3593b0867 full size fails 1 of 100 seeds (88) and small size (backups and re
 
 | Class | Seeds failing | Verdict |
 |---|---|---|
-| A caught-up reader lacks a must-hold body at quiet | small 387 | not traced; full 3 and small 844878757252 failed so from a body a Fetch was answered nothing for while its member was outdated, never asked again (fixed at 5cb1fd02fa); full 66 failed so from a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S) |
+| A caught-up reader lacks a must-hold body at quiet | small 387; `sims::a_peer_refusing_role_entries_plain` and `sims::store_failures_plain` 1660865642 (on main before verdicts piece 1) | not traced; full 3 and small 844878757252 failed so from a body a Fetch was answered nothing for while its member was outdated, never asked again (fixed at 5cb1fd02fa); full 66 failed so from a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S) |
 | A stub never judges a role entry: its author's record blob dropped as unneeded | none now (full 14 did) | sync/engine bug, cause checked; a convergence face (below) |
 | A sync set holding a stub where the model holds none | small 225, 257 | oracle gap, cause checked (below) |
 | A storm past the delivery cap | none now (full 79 did) | not traced |
