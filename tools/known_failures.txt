@@ -18,7 +18,6 @@ osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_STAR
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=294126764479,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md applied by a full scan, missed by the wakes
 osis-engine/order::rotations_first_or_last_read_alike_plain rate:OSIS_ORDER_SEED=294126764479,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md applied by a full scan, missed by the wakes
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=378998040185,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md replaced by the held writes vs the whole judging state
-osis-engine/rotation::tests_carried::rotation_judged_alike_by_a_node_joining_after_compaction_plain - issues/rotation-newcomer-after-compaction-fails.md seed 1: the newcomer holds W.s boxes
 osis-engine/disputes::refused_role_commits_come_back_large rate:OSIS_ORDERS_START=713595071152,OSIS_ORDERS_SEEDS=1 issues/refused-dispute-write-not-pulled.md forgetting and pulling again never settle
 osis-engine/order::rotations_first_or_last_read_alike_plain rate:OSIS_ORDER_SEED=713595071134,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md content first pends
 osis-sync/disputes::a_store_serves_every_side_of_a_fight_plain rate:OSIS_SYNC_START=12,OSIS_SYNC_SEEDS=1 issues/store-reader-unserved.md node \d+ holds its side's write
