@@ -2505,7 +2505,7 @@ fn drops_work(n: usize) -> [u64; 4] {
     [get(&drops), get(&other), get(&same), dropped as u64]
 }
 
-// spec/history.md §1 (a drop stands while any of its reasons does), notes/verdicts-design.md
+// spec/history.md §1 (A drop stands while its reason does), notes/verdicts-design.md
 // (Cost model): with n bodies dropped as covered, the drop table judges each drop once as it is
 // made, a write elsewhere judges none of them, and a write on their aspect judges what it moved,
 // never every drop held.

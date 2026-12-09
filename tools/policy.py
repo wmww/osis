@@ -216,7 +216,7 @@ DISPUTE_CALLS = re.compile(r"\.(set_trust|disputes|seed_commits|defeated)\s*\(")
 # hooks (the `Core` field and the update, commit and rollback calls, the load at open, the
 # event's definition and the module's export).
 SIDES_NAMES = re.compile(r"\bsides::|\bDisputeInfo\b|\bDisputeDetected\b|\.choose\s*\(")
-SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs")
+SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs")
 
 def dispute_types():
     for path, rel in walk(("core",), ".rs"):
