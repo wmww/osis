@@ -21,6 +21,9 @@ impl Secrets for TestSecrets {
     fn write_epoch(&self, tid: &Tid) -> Option<WriteEpoch> {
         Some(super::write_epoch(tid))
     }
+    fn role_epoch(&self, tid: &Tid) -> Option<WriteEpoch> {
+        Some(super::write_epoch(tid))
+    }
 }
 
 /// A one-register delta by `author` at `ts`, counter `lo`.

@@ -36,14 +36,15 @@ impl Header {
         }
 
         let kind = self.kind;
-        // a content commit names, per thing it writes, the epoch it writes it under; a role
-        // commit none (spec/wire.md §4 `Group`)
-        if kind.is_role() {
-            ord(self.epochs.is_empty(), "write epoch in a role commit")?;
-        } else {
-            ord(self.epochs.iter().map(|(t, _)| *t).eq(self.things()), "write epochs other than one per thing written")?;
-            for (t, e) in &self.epochs {
-                e.check(t)?;
+        // a group names the epoch its section is sealed under: every thing a content commit
+        // writes, each thing a role commit writes a role-class part on (spec/wire.md §4 `Group`)
+        let named: Vec<osis_base::Tid> = self.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| crate::header::names_epoch(kind.is_role(), g)).filter_map(|g| g.first().map(|a| a.tid)).collect();
+        ord(self.epochs.iter().map(|(t, _)| *t).eq(named), "write epochs other than one per group sealed under one")?;
+        for (t, e) in &self.epochs {
+            e.check(t)?;
+            // a role commit names its epoch as itself (spec/wire.md §4 field 7)
+            if kind.is_role() && !e.chain.is_empty() {
+                return Err(Error::Invalid("a role commit's write epoch with a derivation list"));
             }
         }
         // session form belongs to content commits: role writes are commit form, so no later commit

@@ -146,11 +146,20 @@ impl CommitBuilder {
         // (spec/wire.md §4 field 2)
         let mut things: Vec<Tid> = entries.iter().map(|e| e.tid).collect();
         things.dedup();
-        // a content commit names the epoch it writes each thing under (spec/wire.md §4 `Group`)
-        let epochs = match kind.is_role() {
-            true => Vec::new(),
-            false => things.iter().map(|t| secrets.write_epoch(t).map(|e| (*t, e)).ok_or(Error::Build("no epoch to write a thing under"))).collect::<Result<Vec<_>, _>>()?,
-        };
+        // each group names the epoch its section is sealed under (spec/wire.md §4 `Group`): a
+        // content commit's write epoch, a role commit's sync epoch for its role-class parts
+        let mut epochs = Vec::new();
+        for g in entries.chunk_by(|a, b| a.tid == b.tid) {
+            let Some(t) = g.first().map(|a| a.tid) else { continue };
+            if !crate::header::names_epoch(kind.is_role(), g) {
+                continue;
+            }
+            let e = match kind.is_role() {
+                true => secrets.role_epoch(&t),
+                false => secrets.write_epoch(&t),
+            };
+            epochs.push((t, e.ok_or(Error::Build("no epoch to write a thing under"))?));
+        }
         let mut path_keys = BTreeMap::new();
         let path = match &self.split {
             None => {

@@ -11,6 +11,9 @@ pub trait Secrets {
     /// The epoch a content commit writes a thing's parts under (spec/wire.md §4 `WriteEpoch`):
     /// the one the writer's encryptions of them seal under.
     fn write_epoch(&self, tid: &Tid) -> Option<WriteEpoch>;
+    /// The sync epoch a role commit's role-class parts on a thing (`parts`, its writes there) are
+    /// sealed under (spec/crypto.md §4 Who wraps under what), named in the thing's group.
+    fn role_epoch(&self, tid: &Tid) -> Option<WriteEpoch>;
 }
 
 /// Clear blob prefix inputs of a linked blob (spec/wire.md §5): its salt and expiry; osis-blob

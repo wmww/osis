@@ -133,10 +133,11 @@ pub struct AspectEntry {
     pub original_floor: u64,
 }
 
-/// The epoch a content commit writes a thing's parts under (spec/wire.md §4 `WriteEpoch`, in
-/// the thing's aspect group): the random read epoch it derives from, of the last thing of `chain`
-/// (the thing itself where `chain` is empty), and its derivation list, per hop up the record chain
-/// the mint admin, nearest first.
+/// The epoch a commit's section of its parts on a thing is sealed under (spec/wire.md §4
+/// `WriteEpoch`, in the thing's aspect group): a content commit's read write epoch, a role
+/// commit's sync epoch for its role-class parts. Named as the random epoch it derives from, of the
+/// last thing of `chain` (the thing itself where `chain` is empty), and its derivation list, per
+/// hop up the record chain the mint admin, nearest first.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct WriteEpoch {
     pub epoch: Epoch,
@@ -250,7 +251,7 @@ impl Header {
         Some(crate::path::thing_path(listed, &self.author, &self.purge_author(), &t))
     }
 
-    /// The epoch it writes thing `t`'s parts under (`epochs`).
+    /// The epoch its section of parts on thing `t` is sealed under (`epochs`).
     pub fn epoch_of(&self, t: &Tid) -> Option<&WriteEpoch> {
         self.epochs.binary_search_by(|(x, _)| x.cmp(t)).ok().and_then(|i| self.epochs.get(i)).map(|(_, e)| e)
     }
@@ -646,13 +647,20 @@ fn read_purge_by(r: &mut Reader<'_>) -> Result<PurgeBy, Error> {
 /// Items per aspect in a group (spec/wire.md §4 `Group`).
 const ASPECT_ITEMS: usize = 6;
 
-/// A thing's group of wire aspects `[tid, WriteEpoch?, (ak, lo, hi, by, hash, replaces)+]`, the
-/// write epoch exactly where `with_epoch` (a content commit's): their entries, the aspects strictly
-/// ascending by `ak` (`aspect_order`).
-fn read_group(r: &mut Reader<'_>, with_epoch: bool) -> Result<(Tid, Option<WriteEpoch>, Vec<AspectEntry>), Error> {
+/// A thing's group of wire aspects `[tid, WriteEpoch?, (ak, lo, hi, by, hash, replaces)+]`: their
+/// entries, the aspects strictly ascending by `ak` (`aspect_order`). The write epoch is there
+/// exactly where the group holds a part sealed under an epoch of the thing it names: every group
+/// of a content commit, a role commit's holding a role-class part (spec/wire.md §4 `Group`).
+fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<WriteEpoch>, Vec<AspectEntry>), Error> {
     let n = r.array()?;
+    // a content group always names one; a role group's arity tells
+    let with_epoch = match n.checked_sub(1).map(|x| x % ASPECT_ITEMS) {
+        Some(0) if role => false,
+        Some(1) => true,
+        _ => return Err(Error::Malformed("aspect group arity")),
+    };
     let head = 1 + usize::from(with_epoch);
-    if n <= head || (n - head) % ASPECT_ITEMS != 0 {
+    if n <= head {
         return Err(Error::Malformed("aspect group arity"));
     }
     let tid = read_tid(r)?;
@@ -667,7 +675,15 @@ fn read_group(r: &mut Reader<'_>, with_epoch: bool) -> Result<(Tid, Option<Write
         }
         aspects.push(a);
     }
+    if with_epoch != names_epoch(role, &aspects) {
+        return Err(Error::Malformed("aspect group write epoch"));
+    }
     Ok((tid, epoch, aspects))
+}
+
+/// Whether a group of these aspects names a write epoch (`read_group`).
+pub(crate) fn names_epoch(role: bool, aspects: &[AspectEntry]) -> bool {
+    !role || aspects.iter().any(|a| osis_schema::core_types::is_role_class(a.ak.as_str()))
 }
 
 /// The groups of an aspect list, by tid strictly ascending (as `read_items` holds other lists'
@@ -676,13 +692,13 @@ fn read_group(r: &mut Reader<'_>, with_epoch: bool) -> Result<(Tid, Option<Write
 /// A header's aspects and write epochs (`Header::aspects`, `Header::epochs`).
 type Groups = (Vec<AspectEntry>, Vec<(Tid, WriteEpoch)>);
 
-fn read_groups(r: &mut Reader<'_>, with_epoch: bool) -> Result<Groups, Error> {
+fn read_groups(r: &mut Reader<'_>, role: bool) -> Result<Groups, Error> {
     let n = r.array()?;
     let mut out = Vec::with_capacity(n.min(r.remaining() / MIN_GROUP));
-    let mut epochs = Vec::with_capacity(if with_epoch { n.min(r.remaining() / MIN_GROUP) } else { 0 });
+    let mut epochs = Vec::with_capacity(n.min(r.remaining() / MIN_GROUP));
     let mut prev: Option<Tid> = None;
     for _ in 0..n {
-        let (tid, epoch, aspects) = read_group(r, with_epoch)?;
+        let (tid, epoch, aspects) = read_group(r, role)?;
         if prev.is_some_and(|p| p >= tid) {
             return Err(Error::Malformed("aspect groups not sorted and distinct"));
         }
@@ -766,7 +782,7 @@ impl Header {
         }
         let r = &mut Reader::new(bytes);
         match f {
-            ListField::Aspects => (self.aspects, self.epochs) = read_groups(r, !self.kind.is_role())?,
+            ListField::Aspects => (self.aspects, self.epochs) = read_groups(r, self.kind.is_role())?,
             ListField::Purge => self.purge = read_items(r, MIN_PURGE, read_purge)?,
             ListField::Frontier => {}
         }

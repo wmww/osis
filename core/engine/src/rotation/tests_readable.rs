@@ -193,15 +193,14 @@ fn a_body_under_an_epoch_its_certificate_epoch_supersedes_gets_no_copy() {
     }
 }
 
-// spec/crypto.md §4 (Who wraps under what), issues/role-inputs-in-bodies.md (Certificate epochs
-// after a role snapshot): peer 0 grants peer 1 read on `g`, then removes it with its rotation;
-// peer 0 rotates again, snapshots `keys.0` and `secrets.0` and drops what they cover past
-// `ROLE_KEEP`. Every giver holding the removal in its
-// evidence is gone, so the removal and the grant lie under no epoch peer 1 holds, as body or
-// readable excerpt: an ended holder away past `ROLE_KEEP` is never told.
+// spec/crypto.md §4 (Who wraps under what: a certificate epoch is read from role commits'
+// headers): peer 0 grants peer 1 read on `g`, then removes it with its rotation; peer 0 rotates
+// again, snapshots `keys.0` and `secrets.0` and drops what they cover past `ROLE_KEEP`. The
+// removal's header still names the sync epoch it is sealed under, so the removal and the grant
+// lie under an epoch peer 1 holds, as body or readable excerpt: an ended holder away past
+// `ROLE_KEEP` is told. Failed while the certificate epoch was read from held parts.
 #[test]
-#[ignore = "issues/role-inputs-in-bodies.md"]
-fn repro_a_removal_past_role_keep_reaches_its_holder() {
+fn a_removal_past_role_keep_reaches_its_holder() {
     let mut lp = synced(2);
     let h = lp.peers[1].engine.tid();
     let g = target_thing(&mut lp, 0);

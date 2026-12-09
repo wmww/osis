@@ -560,7 +560,8 @@ fn a_write_left_unboxed_rotates_first() {
     put_on(lp, BOB, y, "k", 1);
     let written = newest_read(lp, BOB, y).unwrap();
     assert!(written.n() > unboxed.n(), "Bob rotated Y before the write");
-    let named: Vec<_> = lp.commit_ids(BOB).difference(&before).filter_map(|c| lp.peers[BOB].engine.header(c).and_then(|h| h.epoch_of(&y).cloned())).collect();
+    // the content commits' write epochs (a role commit names the sync epoch it is sealed under)
+    let named: Vec<_> = lp.commit_ids(BOB).difference(&before).filter_map(|c| lp.peers[BOB].engine.header(c).filter(|h| !h.kind.is_role()).and_then(|h| h.epoch_of(&y).cloned())).collect();
     assert_eq!(named.iter().map(|e| e.epoch).collect::<Vec<_>>(), vec![written], "the write names the new epoch");
     send_skipping(lp, BOB, DAVE, &BTreeSet::new());
     assert!(reads_key(lp, DAVE, y, "k"), "Dave reads the write");

@@ -679,6 +679,16 @@ pub(crate) fn write_epoch(core: &Core, creates: &Creates, t: &Tid) -> Option<osi
     write_under(core, creates, t).map(|x| x.0)
 }
 
+/// `t`'s epochs as this node holds them; for a thing whose own are not held (one `creates` mints),
+/// derived from the first thing up its chain whose epochs are held (`epochs_root`).
+fn epochs_view(core: &Core, creates: &Creates, t: &Tid) -> Option<Arc<osis_keys::ThingEpochs>> {
+    let (_, below, mut view) = epochs_root(core, creates, t)?;
+    for x in below.iter().rev() {
+        view = Arc::new(osis_keys::ThingEpochs::derived(&view, x));
+    }
+    Some(view)
+}
+
 /// `write_epoch`, with that epoch's roles secret, which `t`'s path key derives from (spec/crypto.md
 /// §4 Path entry).
 fn write_under(core: &Core, creates: &Creates, t: &Tid) -> Option<(osis_commit::WriteEpoch, osis_crypto::Secret32)> {
@@ -699,6 +709,80 @@ fn write_under(core: &Core, creates: &Creates, t: &Tid) -> Option<(osis_commit::
     let (up, epoch) = core.derivation(&top, Role::Read, &ep, true);
     let chain: Vec<Tid> = below.iter().skip(1).copied().chain((top != *t).then_some(top)).chain(up).collect();
     (chain.len() <= osis_base::format::MAX_CHAIN_DEPTH).then_some((osis_commit::WriteEpoch { epoch, chain }, roles))
+}
+
+/// What a role commit gives of a thing's sync epochs (spec/crypto.md §4 Who wraps under what):
+/// the epochs its `secrets.0` part boxes and its `keys.0` part writes a keyset of, and the epochs
+/// those keysets list. A compaction snapshot gives the thing's current sync epochs, whose boxes
+/// and keysets it carries.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct Gives {
+    epochs: BTreeSet<osis_crypto::Epoch>,
+    listed: BTreeSet<osis_crypto::Epoch>,
+}
+
+impl Gives {
+    fn note(&mut self, core: &Core, d: &Resolved) {
+        let ak = d.ak.as_str();
+        if ak != "keys.0" && ak != "secrets.0" {
+            return;
+        }
+        if d.snapshot.is_some() {
+            if let Some(e) = core.epochs(&d.tid) {
+                self.epochs.extend(e.sync.current());
+            }
+            return;
+        }
+        if ak == "keys.0" {
+            if let Some(ks) = crate::apply::keys::keys_write(&d.fragment).keysets.remove(&Role::Sync)
+                && let Ok(e) = osis_keys::aspects::from_schema(&ks.epoch)
+            {
+                self.epochs.insert(e);
+                self.listed.extend(ks.supersedes.iter().filter_map(|x| osis_keys::aspects::from_schema(x).ok()));
+            }
+        } else {
+            let w = crate::apply::keys::secrets_write(&d.fragment);
+            self.epochs.extend(w.boxes.keys().filter(|k| k.role == Role::Sync).filter_map(|k| osis_keys::aspects::from_schema(&k.epoch).ok()));
+        }
+    }
+}
+
+/// The sync epoch a role commit's role-class parts on thing `t` are sealed under, named in its
+/// group (spec/wire.md §4 `Group`, spec/crypto.md §4 Who wraps under what): where it gives sync
+/// epochs (`gives`), of the epochs they supersede the newest whose roles secret this node holds
+/// (else the newest), so a recipient opens it with what it held before; where they supersede
+/// nothing (the thing's first), the newest given; else this node's newest current sync epoch
+/// held, else its newest current one (for a thing `creates` mints, derived from the first thing
+/// up its chain whose epochs are held; with none known, epoch zero, which no node holds). Named
+/// as itself, derived or not, with an empty derivation list.
+pub(crate) fn role_epoch(core: &Core, creates: &Creates, t: &Tid, gives: Option<&Gives>) -> Option<osis_commit::WriteEpoch> {
+    let newest = |s: &mut dyn Iterator<Item = osis_crypto::Epoch>| s.max_by(|a, b| a.n().cmp(&b.n()).then(b.nonce().cmp(a.nonce())));
+    let view = epochs_view(core, creates, t);
+    let ep = match gives.filter(|g| !g.epochs.is_empty()) {
+        Some(g) => {
+            let mut below = g.listed.clone();
+            if let Some(e) = &view {
+                below.extend(e.sync.superseded_by(g.epochs.iter().filter(|x| e.sync.get(x).is_some())).unwrap_or_default());
+                // a new random epoch supersedes every derived one too (spec/keys.md §1 Supersedes)
+                if g.epochs.iter().any(|x| e.sync.get(x).is_none()) {
+                    below.extend(e.sync.epochs().map(|(x, _)| *x).filter(|x| e.sync.provenance(x) == Some(osis_keys::Provenance::Derived)));
+                }
+            }
+            below.retain(|x| !g.epochs.contains(x));
+            match below.is_empty() {
+                true => newest(&mut g.epochs.iter().copied())?,
+                false => {
+                    let keyed = view.as_ref().and_then(|e| newest(&mut below.iter().copied().filter(|x| e.sync.checked_roles(x).is_some())));
+                    keyed.or_else(|| newest(&mut below.iter().copied()))?
+                }
+            }
+        }
+        // its newest current sync epoch held, else its newest current one (a node holding no
+        // sync secret, a removed one, still writes a removal: a holder of the epoch logs it)
+        None => view.as_ref().and_then(|e| osis_keys::wrap_epoch(&e.sync).or_else(|| e.sync.newest())).unwrap_or(osis_crypto::Epoch::ZERO),
+    };
+    // named as itself, derived or not: its readers wrap under it and never derive it
+    Some(osis_commit::WriteEpoch { epoch: ep, chain: Vec::new() })
 }
 
 /// The read secrets of a thing the node holds, its own or derived (`read_keys`).
@@ -936,7 +1020,7 @@ pub(crate) fn settle(core: &Core, memory: bool, kind: Kind, ts: Ts, tid: &Tid, a
 /// secret, the commit's expiry, of the class of `memory` (a memory commit's blobs are held in
 /// memory).
 pub(crate) fn framing_for(core: &Core, memory: bool, plan: &CommitPlan, tid: &Tid) -> Result<Framing> {
-    let secrets = CommitSecrets { core, created: &plan.creates };
+    let secrets = CommitSecrets { core, created: &plan.creates, gives: None };
     let dedup = osis_commit::Secrets::dedup(&secrets, tid).ok_or(Error::UnknownThing(*tid))?;
     let class = if memory { osis_blob::Class::Ephemeral } else { osis_blob::Class::Durable };
     Ok(Framing { dedup, expiry: plan.expires.map(Time), class })
@@ -1045,7 +1129,7 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     // what it names is what its encryptions go under: its newest current epoch held now
     #[cfg(debug_assertions)]
     if !tx.core.skip_writer_rules {
-        for (t, _) in &built.commit.header.epochs {
+        for (t, _) in built.commit.header.epochs.iter().filter(|_| !built.commit.header.kind.is_role()) {
             let now = tx.core.epochs(t).and_then(|e| osis_keys::wrap_epoch(&e.read));
             debug_assert_eq!(tx.core.written_under(&built.commit.header, t).map(|x| x.0), now, "the write epoch of {t:?} is not the one sealed under");
         }
@@ -1058,7 +1142,11 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
     let node = plan.author;
     let grants = if plan.kind == Kind::Role { crate::apply::validity::grant_writes(tx.core, deltas.iter().map(|d| (d.tid, &d.ak, &d.fragment))) } else { Vec::new() };
     let mut writes = Vec::with_capacity(deltas.len());
+    let mut gives: BTreeMap<Tid, Gives> = BTreeMap::new();
     for mut d in deltas {
+        if plan.kind.is_role() {
+            gives.entry(d.tid).or_default().note(tx.core, &d);
+        }
         let (purge_by, expires) = settle(tx.core, tx.txn.is_memory(), plan.kind, plan.ts, &d.tid, &d.ak, d.schema.as_deref(), d.replaces.is_some(), d.purge_by, d.expires)?;
         // one expiry per commit (spec/history.md §9): `one_commit` saw to it
         if expires != plan.expires && !plan.restores {
@@ -1122,7 +1210,7 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
     b.ephemeral = tx.txn.is_memory().then_some(osis_commit::EphClass::Plain);
     let built = {
         let core: &Core = tx.core;
-        let secrets = CommitSecrets { core, created: &plan.creates };
+        let secrets = CommitSecrets { core, created: &plan.creates, gives: Some(&gives) };
         let mut seed = [0u8; 32];
         tx.rng.fill_bytes(&mut seed);
         let mut list_rng = osis_crypto::SeededRng::from_seed(seed);

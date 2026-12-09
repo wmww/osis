@@ -41,7 +41,8 @@ pub(crate) trait Fitted {
 impl Fitted for Header {
     fn fitted(&self) -> Header {
         let mut h = self.clone();
-        h.epochs = if h.kind.is_role() { Vec::new() } else { h.things().into_iter().map(|t| (t, write_epoch(&t))).collect() };
+        let kind = h.kind;
+        h.epochs = h.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| crate::header::names_epoch(kind.is_role(), g)).filter_map(|g| g.first()).map(|a| (a.tid, write_epoch(&a.tid))).collect();
         h
     }
 }
@@ -206,7 +207,7 @@ fn header_rejects_malformed() {
 }
 
 // spec/wire.md §4 `Group`: a content commit's group names its thing's write epoch after its tid
-// (round-trips, in the commit ID), a role commit's none; a derivation list past
+// (round-trips, in the commit ID), a role commit's only where it holds a role-class part; a derivation list past
 // `MAX_CHAIN_DEPTH`, repeating a thing or listing the group's own, an `n` past the int range, or
 // a group missing or adding the epoch, is malformed. A writer with no epoch for a thing builds
 // no content commit.
@@ -238,10 +239,19 @@ fn write_epoch_in_its_group() {
     let over = [&max[..at_n], &[0x1b, 0x80, 0, 0, 0, 0, 0, 0, 0], &max[at_n + 9..]].concat();
     let e = Header::decode(&over).unwrap_err();
     assert_eq!(osis_base::Classified::class(&e), osis_base::ErrorClass::BadInput, "{e:?}");
-    // the same group read by a role commit, and a content group without it
+    // the same group read by a role commit (no role-class part), and a content group without it
     let mut role = h.clone();
     role.kind = Kind::Role;
-    assert!(matches!(Header::decode(&role.encode()), Err(Error::Malformed(_))), "an epoch in a role commit");
+    assert!(matches!(Header::decode(&role.encode()), Err(Error::Malformed(_))), "an epoch in a role commit's group of no role-class part");
+    // a role commit's group of a role-class part names one, and is malformed without
+    role.aspects.iter_mut().for_each(|a| a.ak = osis_base::Ak::new("keys.0").unwrap());
+    role.aspects.dedup_by(|a, b| a.tid == b.tid);
+    let role = role.fitted();
+    assert!(!role.epochs.is_empty());
+    assert_eq!(Header::decode(&role.encode()).unwrap(), role);
+    let mut bare_role = role.clone();
+    bare_role.epochs.clear();
+    assert!(matches!(Header::decode(&bare_role.encode()), Err(Error::Malformed(_))), "a role-class group without one");
     let mut bare = h.clone();
     bare.epochs.clear();
     assert!(matches!(Header::decode(&bare.encode()), Err(Error::Malformed(_))), "a content group without one");
@@ -253,6 +263,9 @@ fn write_epoch_in_its_group() {
             verify::TestSecrets.dedup(tid)
         }
         fn write_epoch(&self, _: &Tid) -> Option<WriteEpoch> {
+            None
+        }
+        fn role_epoch(&self, _: &Tid) -> Option<WriteEpoch> {
             None
         }
     }

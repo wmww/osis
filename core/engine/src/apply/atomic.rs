@@ -78,9 +78,10 @@ fn index_acting(core: &mut Core, id: &CommitId, h: &crate::engine::View) {
 }
 
 /// Adds a commit to the per-aspect and session range indexes, and to the commits by the write
-/// epochs header `hd` names, each epoch's wait followed (`Waits::follow_named`).
+/// epochs header `hd` names, each epoch's wait followed (`Waits::follow_named`): a content
+/// commit's, which its parts wait on (a role commit's parts never do, `epoch_waits`).
 pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &crate::engine::View, hd: &Header) {
-    for (t, w) in &hd.epochs {
+    for (t, w) in hd.epochs.iter().filter(|_| !hd.kind.is_role()) {
         let k = (w.root(t), w.epoch);
         core.ix.by_named_epoch.insert(k, *id);
         core.waits.follow_named(k);

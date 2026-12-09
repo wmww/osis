@@ -118,7 +118,7 @@ pub(crate) fn role_header(ak: &str) -> Header {
     a.purge_by = retention::ROLE_PURGE_BY;
     a.hash = [1; 32];
     h.expires = None;
-    h
+    crate::tests::Fitted::fitted(&h)
 }
 
 // spec/commits.md §2, spec/history.md §9: role commits carry no expires, keep fixed retention, may touch secrets.0 and keys.0 of several things; a frontier only on role

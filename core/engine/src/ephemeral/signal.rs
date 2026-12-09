@@ -99,7 +99,7 @@ impl Engine {
             let mut b = CommitBuilder::new(Kind::ContentSnapshot, ts, me, crate::engine::write::plain_path(me, acts_for), Form::Commit);
             b.aspects = writes;
             b.ephemeral = Some(EphClass::Relay);
-            let secrets = CommitSecrets { core: tx.core, created: &creates };
+            let secrets = CommitSecrets { core: tx.core, created: &creates, gives: None };
             let built = b.build(tx.core.id.signing(), &secrets, &mut MemoryBlobs::default(), &mut *tx.rng)?;
             Ok(EphCommit { id: built.commit.id(), blob: built.commit })
         })

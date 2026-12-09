@@ -23,6 +23,9 @@ impl osis_commit::Secrets for Secrets {
     fn write_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
         Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::new(1, [2; 32]).unwrap(), chain: Vec::new() })
     }
+    fn role_epoch(&self, t: &Tid) -> Option<osis_commit::WriteEpoch> {
+        self.write_epoch(t)
+    }
 }
 
 // spec/commits.md §1: a minimal content commit (header plus one register delta, untyped `author`

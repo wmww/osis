@@ -22,6 +22,10 @@ impl Secrets for VSecrets {
     fn write_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
         Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::new(2, [0x31; 32]).unwrap(), chain: vec![Tid::from_bytes([0x5a; 15])] })
     }
+    // the thing's own sync epoch at n 1
+    fn role_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
+        Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::new(1, [0x32; 32]).unwrap(), chain: Vec::new() })
+    }
 }
 
 const AUTHOR: Tid = Tid::from_bytes([0x21; 15]);
@@ -164,10 +168,13 @@ fn reject(name: &str, spec: &str, h: &Header, rule: &str) -> Record {
     case(name, spec).with("header", hex(&bytes)).with("reject", rule)
 }
 
-/// `h` with a write epoch per thing written where it is a content commit, none in a role commit.
+/// `h` with the write epochs its groups call for: one per thing a content commit writes, one per
+/// thing a role commit writes a role-class part on.
 fn fitted(h: &Header) -> Header {
     let mut h = h.clone();
-    h.epochs = if h.kind.is_role() { Vec::new() } else { h.things().into_iter().map(|t| (t, VSecrets.write_epoch(&t).unwrap())).collect() };
+    let role = h.kind.is_role();
+    let named: Vec<Tid> = h.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| !role || g.iter().any(|a| osis_schema::core_types::is_role_class(a.ak.as_str()))).filter_map(|g| g.first().map(|a| a.tid)).collect();
+    h.epochs = named.into_iter().map(|t| (t, if role { VSecrets.role_epoch(&t) } else { VSecrets.write_epoch(&t) }.unwrap())).collect();
     h
 }
 
@@ -196,14 +203,18 @@ pub fn headers() -> VecFile {
     let mut x = h.clone();
     x.kind = Kind::Role;
     cases.push(reject("content aspect in a role commit", "spec/commits.md §2", &x, "aspect-class"));
-    // write epochs (spec/wire.md §4 field 7): one in each content group, none in a role commit's,
-    // the derivation list bounded, distinct and without the group's own thing
+    // write epochs (spec/wire.md §4 field 7): one in each content group and each role group of a
+    // role-class part, a role commit's named as itself; the derivation list bounded, distinct and
+    // without the group's own thing
     let mut x = h.clone();
     x.epochs.clear();
     cases.push(reject("content group without its write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
     let mut x = role_commit().header;
-    x.epochs = x.things().into_iter().map(|t| (t, VSecrets.write_epoch(&t).unwrap())).collect();
-    cases.push(reject("role group with a write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
+    x.epochs.clear();
+    cases.push(reject("role group without its write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
+    let mut x = role_commit().header;
+    x.epochs.iter_mut().for_each(|(_, e)| e.chain = vec![Tid::from_bytes([0x5a; 15])]);
+    cases.push(reject("role group naming a derivation list", "spec/wire.md §4 field 7", &x, "write-epoch"));
     let t0 = h.epochs[0].0;
     for (name, chain) in [
         ("write epoch derivation list past MAX_CHAIN_DEPTH", (0..=osis_base::format::MAX_CHAIN_DEPTH as u8).map(|i| Tid::from_bytes([0x80 + i; 15])).collect::<Vec<_>>()),

@@ -552,6 +552,8 @@ pub struct CommitSecrets<'c> {
     pub core: &'c Core,
     /// Creation records of things the commit creates.
     pub created: &'c crate::engine::write::Creates,
+    /// What a role commit gives of each thing's sync epochs (`write::role_epoch`).
+    pub gives: Option<&'c BTreeMap<Tid, crate::engine::write::Gives>>,
 }
 
 /// Whether this node waits for a `retention^.0` setting on `t` while it holds none valid: a held
@@ -610,6 +612,10 @@ impl osis_commit::Secrets for HandSecrets {
     fn write_epoch(&self, tid: &Tid) -> Option<osis_commit::WriteEpoch> {
         Some(self.epochs.get(tid).cloned().unwrap_or(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::ZERO, chain: Vec::new() }))
     }
+    /// The epoch zero (named by no secret): a hand-built role commit is never logged by its writer.
+    fn role_epoch(&self, _: &Tid) -> Option<osis_commit::WriteEpoch> {
+        Some(osis_commit::WriteEpoch { epoch: osis_crypto::Epoch::ZERO, chain: Vec::new() })
+    }
 }
 
 impl crate::Engine {
@@ -628,6 +634,9 @@ impl osis_commit::Secrets for CommitSecrets<'_> {
     }
     fn write_epoch(&self, tid: &Tid) -> Option<osis_commit::WriteEpoch> {
         crate::engine::write::write_epoch(self.core, self.created, tid)
+    }
+    fn role_epoch(&self, tid: &Tid) -> Option<osis_commit::WriteEpoch> {
+        crate::engine::write::role_epoch(self.core, self.created, tid, self.gives.and_then(|g| g.get(tid)))
     }
 }
 

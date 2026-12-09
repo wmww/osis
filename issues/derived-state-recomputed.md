@@ -18,7 +18,7 @@ A face of issues/work-grows-past-change.md.
 
 ## Not memos, by audit
 - Clock-relative, per ask: `rotation::blocked_roles_of`, `Engine::upkeep`, `rotation_due`, `reseal_candidates`, `Core::keys_open`, `finalizable`, `roster_of`.
-- Not clock-relative, per ask: `per_unit::certs::destroyed_upstream`, `giving_wrap_epoch`, `part_body`, `Engine::epochs`' fallback.
+- Not clock-relative, per ask: `per_unit::certs::destroyed_upstream`, `part_body`, `Engine::epochs`' fallback.
 - Blocked by unstamped reads: `readable_by` (`sourced_elsewhere`), `next_timer`/`timers_due`, `freed_wants`.
 
 ## Sync read judges again with the answer it held

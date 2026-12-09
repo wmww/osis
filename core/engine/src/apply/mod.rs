@@ -981,10 +981,11 @@ fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, 
 /// joined so waits again once the epoch does (`atomic::wait_again`). No part counts toward letting
 /// itself in: an epoch's wait reads role parts and records, and neither waits for an epoch. Who
 /// writes the inputs: any writer names any epoch (the header is its claim); a `created.0` part is
-/// exactly one minting or bad by itself, so nothing but a record passes the wait so.
+/// exactly one minting or bad by itself, so nothing but a record passes the wait so. A role
+/// commit's parts wait on no epoch: rotating needs no secret (spec/commits.md §4 Apply).
 /// The named epoch, keyed by the thing whose random epoch it is, where it waits.
 pub(crate) fn epoch_waits(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry) -> Option<(Tid, osis_crypto::Epoch)> {
-    if a.ak.as_str() == osis_commit::retention::CREATED {
+    if h.kind.is_role() || a.ak.as_str() == osis_commit::retention::CREATED {
         return None;
     }
     let w = h.epoch_of(&a.tid)?;
