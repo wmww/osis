@@ -1349,7 +1349,7 @@ fn a_grant_audited_by_its_authors_lowering_rotates() {
 // (and keeps it so once the lowering arrives: issues/void-grant-secret-kept-for-role.md). Nothing
 // rotates M's read, so a hostile
 // X that kept the bytes reads M and, through G's box to M, G's read epoch peer 0 encrypts under:
-// the accepted leak, A still a reader. The oracle allows it (`left_reading`).
+// the leak issues/keys-strict-model-leaks.md describes, A still a reader. The oracle allows it (`left_reading`).
 #[test]
 fn a_grant_reaching_its_grantee_before_its_lowering_leaves_it_reading() {
     let (mut run, g, m, x) = lowered_granter(false, true);
