@@ -46,7 +46,7 @@ pub const WIDE_CAP: u64 = 10_000;
 
 /// Deliveries one `run` of a differential history, simulation or flow world may make before it
 /// panics as a storm: over 3x the most one run makes in any default seed, full-size seed or
-/// simulation (4,455, a full-size `lost_and_repeated_messages_plain` seed; a history's median
+/// simulation (4,455, a full-size seed of the sims' `lost_and_repeated_messages` scenario; a history's median
 /// run 10). A run is bounded in time by its horizon, so what is paced by time (redials toward an
 /// unreachable peer) stays under it, however many runs a history has. At 0 every history storms;
 /// at infinity a livelock runs until the seed timeout (600 CPU-s) instead of failing in seconds.

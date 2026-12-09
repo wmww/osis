@@ -36,7 +36,7 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 - `Live::fresh` (held blobs handed to `Engine::seal_body`): no World test; a mutation passing none fails no osis-sync test (the engine's `rotation::tests_reseal::facade_*` cover the contract). Cheapest found: a purge of one thing's part of a commit spanning two things, the other thing's section then logged again verbatim.
 
 - The facade's waits (notes/sync-facade.md, Pending): a world for a refused box freed by room.
-- The differential's "a fresh reader that syncs only through a node keeping S unread reads alike" as an oracle clause (notes/sync-test-harness.md): today only the simulation `sims::a_reader_through_a_node_keeping_it_unread_plain`.
+- The differential's "a fresh reader that syncs only through a node keeping S unread reads alike" as an oracle clause (notes/sync-test-harness.md): today only the sims' `a_reader_through_a_node_keeping_it_unread` scenario.
 - Whether a node keeping the target unread needs its own grant's grant write for the lost-access rule.
 - A new node syncing a unit catching up from the stub it carries.
 - Provisional verdicts (spec/commits.md §4): no world or differential where a delete or promotion on partial evidence (a lowering not yet arrived) would lose a write; `read::a_delete_resting_on_a_verdict_waits_*` and `read::a_deposit_is_promoted_only_past_a_complete_pass` test the wait on a fake ground.
