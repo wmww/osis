@@ -194,3 +194,23 @@ fn the_author_right_needs_the_purge_author_on_the_requests_path() {
     assert!(cs(PurgeBy::Writer, 3, &[]).purged.contains_key(&(10, 0)), "any writer's request takes a `writer` delta");
     assert!(!cs(PurgeBy::Admin, 2, &[LINK_K]).purged.contains_key(&(10, 0)), "an `admin` delta is no writer's");
 }
+
+// spec/history.md §8 (by author P: the deltas whose purge author is exactly P): node 1 writes T as
+// itself and along [K] as K; a purge by author K takes the second alone, one by author 1 the first
+#[test]
+fn a_purge_by_author_names_the_purge_author() {
+    let cs = |p: NodeId| {
+        evaluate(&held(5, vec![
+            grant_on(5, MINT_ADMIN, 0, T, GrantWrite::role(LINK_K, Some(Role::Write)), None),
+            grant_on(6, MINT_ADMIN, 0, LINK_K, GrantWrite::role(1, Some(Role::Write)), None),
+            grant_on(7, MINT_ADMIN, 0, T, GrantWrite::role(1, Some(Role::Write)), None),
+            reg(10, 1, 1, REG, PurgeBy::AuthorOrAdmin, 1),
+            Commit { purge_author: LINK_K, ..reg(11, 1, 1, REG, PurgeBy::AuthorOrAdmin, 2).along(&[LINK_K]) },
+            purge(20, MINT_ADMIN, 2, PurgeItem::Author { thing: T, aspect: REG, author: p }),
+        ]))
+    };
+    let o = cs(LINK_K);
+    assert!(o.valid[&(11, 0)] && o.purged.contains_key(&(11, 0)) && !o.purged.contains_key(&(10, 0)));
+    let o = cs(1);
+    assert!(o.purged.contains_key(&(10, 0)) && !o.purged.contains_key(&(11, 0)));
+}

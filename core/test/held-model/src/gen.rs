@@ -347,7 +347,7 @@ pub fn history(seed: u64, n: usize) -> Held {
             let item = match if tp.aspect == Aspect::CREATED { 1 } else { k } {
                 0 => PurgeItem::Commit { commit: target.id, thing: tp.thing, aspect: tp.aspect },
                 1 => PurgeItem::Aspect { thing: tp.thing, aspect: tp.aspect },
-                _ => PurgeItem::Author { thing: tp.thing, aspect: tp.aspect, author: target.author },
+                _ => PurgeItem::Author { thing: tp.thing, aspect: tp.aspect, author: target.purge_author },
             };
             let ws = set(ts, id, r.below(5) as i64);
             // the chief, else often a node a grant names on the thing: a grant or lowering between
@@ -470,8 +470,8 @@ fn stated(r: &mut Rng, c: Commit, commits: &[Commit]) -> Commit {
     } else {
         return c;
     };
-    let author = if r.chance(50) { x } else { c.author };
-    Commit { author, ..c.along(&[x]) }
+    let purge_author = if r.chance(50) { x } else { c.author };
+    Commit { purge_author, ..c.along(&[x]) }
 }
 
 /// A random content write on `aspect` from the writer's view `prior` (crdt-model's ops, now and

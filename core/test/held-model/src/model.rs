@@ -321,7 +321,7 @@ fn names<'a>(q: &'a Commit, c: &'a Commit, p: &'a Part) -> impl Iterator<Item = 
             && match **it {
                 PurgeItem::Commit { commit, thing, aspect } => commit == c.id && p.thing == thing && p.aspect == aspect,
                 PurgeItem::Aspect { thing, aspect } => p.thing == thing && p.aspect == aspect,
-                PurgeItem::Author { thing, aspect, author } => p.thing == thing && p.aspect == aspect && c.author == author,
+                PurgeItem::Author { thing, aspect, author } => p.thing == thing && p.aspect == aspect && c.purge_author == author,
             }
     })
 }
