@@ -18,9 +18,9 @@ llvm=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64/bin
 # release: a debug build turns on wgpu's debug labels (they crash the emulator's Vulkan driver)
 # and masonry's debug log file, and is slow on a phone; NDK r28+ aligns to 16 KB pages
 (cd "$root" && app/android/with-ndk "$target" cargo build --release -p osis-android --target "$target")
-out=$root/target/$target/release/apk
+out=$here/target/$target/release/apk
 rm -rf "$out" && mkdir -p "$out/lib/$dir"
-cp "$root/target/$target/release/libosis_android.so" "$out/lib/$dir/"
+cp "$here/target/$target/release/libosis_android.so" "$out/lib/$dir/"
 "$llvm/llvm-strip" --strip-debug "$out/lib/$dir/libosis_android.so"
 # java/: the activity, the view and its input connection, as classes.dex
 mkdir -p "$out/classes"

@@ -50,6 +50,12 @@ try:
     open(limits.NOTE, "w").write(TABLE.replace("| b | 30 |", "| b | 41 |"))
     r, o = out(limits.split)
     expect("split over", (r, [l.split(":")[0] for l in o.splitlines() if "OVER" in l]), (1, ["whole CPU"]))
+    # wall shares overlap (stages side by side): their sum may pass the whole, no one share may
+    open(limits.NOTE, "w").write(TABLE.replace("| b | 30 | 400 |", "| b | 30 | 900 |"))
+    expect("split: wall shares summing past the whole fit", out(limits.split)[0], 0)
+    open(limits.NOTE, "w").write(TABLE.replace("| b | 30 | 400 |", "| b | 30 | 1100 |"))
+    r, o = out(limits.split)
+    expect("split: a wall share past the whole", (r, [l.split(":")[0] for l in o.splitlines() if "OVER" in l]), (1, ["whole wall"]))
     open(limits.NOTE, "w").write(TABLE.replace("| `whole` |", "| `nowhere` |"))
     r, o = out(limits.split)
     expect("split dangling", (r, "nowhere: no such limit" in o), (1, True))
@@ -119,10 +125,10 @@ try:
         log.append(dict(rec, t=t + 3, name="g", cpu=200 * scale, wall=200 * scale, over=[], who=here, since=t))
     open(limits.LOG, "w").write("".join(json.dumps(o) + "\n" for o in log))
     r, o = out(limits.derive, 3)
-    # less q's fixed share, g's 96 CPU and 95 wall: h 0.6 and 0.8 of it, p 0.2, r 0.1 CPU; the
-    # wall's fractions sum to 1.1, so scaled by 1/1.1. Of h's 57 CPU and 69 wall: x 0.5 and 0.5,
-    # y 0.5 and 0.25.
-    expect("derive", r, {"h": (57.0, 69.0), "p": (19.0, 17.0), "q": (4, 5), "r": (9.6, 8.6), "x": (28.0, 34.0), "y": (28.0, 17.0)})
+    # CPU: less q's fixed share, g's 96: h 0.6 of it, p 0.2, r 0.1. Wall: g's whole 100, fractions
+    # not summed (stages side by side overlap), q's kept: h 0.8, p 0.2, r 0.1. Of h's 57 CPU and 80
+    # wall: x 0.5 and 0.5, y 0.5 and 0.25.
+    expect("derive", r, {"h": (57.0, 80.0), "p": (19.0, 20.0), "q": (4, 5), "r": (9.6, 10.0), "x": (28.0, 40.0), "y": (28.0, 20.0)})
     expect("derive reports lone per check", [l.split(": ", 1)[1] for l in o.splitlines() if "`lone`" in l],
            ["CPU median 5.0, p90 20.0, most 20.0 u; wall median 5.0, p90 20.0, most 20.0 u"])
 

@@ -122,12 +122,14 @@ check "fetch fails" "gate: fetching origin main failed; using the last fetched o
 core=0 gui=1 unify=0 select=none"
 git checkout -q t; git remote remove origin
 check "no origin/main" "core=1 gui=1 unify=1 select=all tooling=1"
-# the hold's runner (--held): only under tools/heavy (HEAVY_HELD), each `run LIMIT CMD` line in order with
-# stdin closed, every one run, `LIMIT EXIT LOG` per run added to runs.res (the gate's, its GUI tests' line already in it); exit 1 if any failed; `build` lines are not its
+# the hold's runner (--held): only under tools/heavy (HEAVY_HELD), every `run LIMIT CMD` line side by side
+# with stdin closed, each output printed in order, `LIMIT EXIT LOG` per run added to runs.res (the gate's,
+# its GUI tests' line already in it); exit 1 if any failed; `build` lines are not its. `ran` and the
+# results are in the order the runs ended: compared sorted
 held() {
   name=$1 want=$2; shift 2
   rm -f ran runs.res; rc=0; got=$(env "$@" sh "$gate" --held runs 2>&1) || rc=$?
-  got="exit $rc: $(printf '%s\n' "$got" | grep -v -e '^   (' -e '^   limit ' | tr '\n' '|')ran: $(cat ran 2>/dev/null | tr '\n' ' ')res: $(cut -d' ' -f1,2 runs.res 2>/dev/null | tr '\n' ' ')"
+  got="exit $rc: $(printf '%s\n' "$got" | grep -v -e '^   (' -e '^   limit ' | tr '\n' '|')ran: $(sort ran 2>/dev/null | tr '\n' ' ')res: $(cut -d' ' -f1,2 runs.res 2>/dev/null | sort | tr '\n' ' ')"
   n=$((n + 1)); if [ "$got" = "$want" ]; then :; else echo "FAIL held $name: got '$got', want '$want'"; fail=1; fi
 }
 printf '%s\n' "build echo b >> ran" "run t echo 1 >> ran" "run t cat; echo 2 >> ran" "run t echo 3 >> ran" > runs
@@ -136,6 +138,10 @@ held "every run, stdin closed" "exit 0: == sh -c echo 1 >> ran|== sh -c cat; ech
 printf '%s\n' "run a echo 1 >> ran" "run b echo out; exit 7" "run c echo 3 >> ran" > runs
 held "a failure ends nothing" "exit 1: == sh -c echo 1 >> ran|== sh -c echo out; exit 7|out|== sh -c echo 3 >> ran|ran: 1 3 res: a 0 b 7 c 0 " HEAVY_HELD=1
 [ "$(cat runs.2.log)" = out ] || { echo "FAIL held: runs.2.log is '$(cat runs.2.log)', want 'out'"; fail=1; }
+# side by side: the first run waits (up to 5 s) for the second's file; the pool holds a slot per thread
+printf '%s\n' "run a i=0; until [ -e go ] || [ \$i -gt 50 ]; do sleep 0.1; i=\$((i + 1)); done; rm go" "run b touch go" \
+  "run c python3 -c 'import os; os.set_blocking(3, False); print(len(os.read(3, 4096)))'" > runs
+held "side by side, one pool" "exit 0: == sh -c i=0; until [ -e go ] || [ \$i -gt 50 ]; do sleep 0.1; i=\$((i + 1)); done; rm go|== sh -c touch go|== sh -c python3 -c 'import os; os.set_blocking(3, False); print(len(os.read(3, 4096)))'|$(nproc)|ran: res: a 0 b 0 c 0 " HEAVY_HELD=1
 # a result written before the hold (the GUI tests') kept
 printf 'gate.gui-tests 0 g\n' > runs.res
 printf '%s\n' "run t echo 1 >> ran" > runs

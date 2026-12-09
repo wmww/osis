@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Tests tools/targets.py against a fake cargo: one run per listed target with the selection
 replaced, a doctest run only of listed packages with doctests and only when no kind is named,
-runs side by side (each output whole), the first non-zero exit, and tools/prop_run.py's shared
+runs side by side (each output whole), the first non-zero exit, `--started` written while a run
+still runs, an inherited pool held per run (not under prop_run), and tools/prop_run.py's shared
 slot pool. Exit 1 on a mismatch."""
-import os, shutil, stat, subprocess, sys, tempfile
+import os, shutil, stat, subprocess, sys, tempfile, time
 
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 sys.dont_write_bytecode = True
@@ -27,7 +28,7 @@ if "--no-run" in a:
     sys.exit(0)
 print("     Running " + " ".join(a))
 sys.stdout.flush()
-time.sleep(0.6 if "slow" in a else 0.1)
+time.sleep(2 if "slow" in a else 0.1)
 print("end " + " ".join(a))
 sys.exit(101 if "bad" in a else 0)
 '''
@@ -66,6 +67,28 @@ check("a failing run's exit", rc, 101)
 rc, out = run("cargo", "test", "--tests", "-p", "a", "--", "--ignored", "x")
 check("a named kind: no doctests; libtest args kept", sorted(l for l in out if l.startswith("     Running")),
       ["     Running test -p a --lib -- --ignored x", "     Running test -p a --test slow -- --ignored x", "     Running test -p b --test bad -- --ignored x"])
+
+# --started: written once every run printed `Running`, while the slow one still runs
+f = os.path.join(d, "started")
+p = subprocess.Popen([sys.executable, f"{TOOLS}/targets.py", "--started", f, "cargo", "test", "-p", "a"], stdout=subprocess.DEVNULL, env=env, cwd=d)
+while not os.path.exists(f) and p.poll() is None:
+    time.sleep(0.05)
+check("--started written before the slow run ends", (os.path.exists(f), p.poll()), (True, None))
+p.wait()
+
+# an inherited one-slot pool: one run at a time, the slot given back; under prop_run as cargo's
+# runner the runs hold none (its tests do), so side by side
+def pooled(**extra):
+    r, w = os.pipe()
+    os.write(w, b".")
+    p = subprocess.run([sys.executable, f"{TOOLS}/targets.py", "cargo", "test", "-p", "a"], stdout=subprocess.PIPE, text=True,
+                       env=dict(env, GATE_SLOTS=f"{r},{w}", **extra), cwd=d, pass_fds=(r, w))
+    os.set_blocking(r, False)
+    left = os.read(r, 8)
+    os.close(r), os.close(w)
+    return [l.split()[-1] for l in p.stdout.split("\n") if l.startswith("end")], left
+check("an inherited pool: a slot per run", pooled(), (["--lib", "slow", "bad", "--doc"], b"."))
+check("an inherited pool under prop_run: no slot per run", pooled(CARGO_TARGET_X_RUNNER="/t/prop_run.py")[0][-1], "slow")
 
 # the pool: a token per slot, taken without blocking; given back
 r, w = os.pipe()

@@ -11,7 +11,8 @@
                                        every check)
   tools/limits.py unit                 measure this box's base unit (alone: take the heavy lock)
   tools/limits.py table                every limit in seconds on this box
-  tools/limits.py split                every whole's shares sum to at most it (exits 1 if not)
+  tools/limits.py split                every whole's CPU shares sum to at most it, each wall share
+                                       is at most its wall (exits 1 if not)
   tools/limits.py derive [--gates N]   shares re-derived from this box's last N (default 10) gates
                                        in limits.log, as table rows to copy into the note
   tools/limits.py tests [--jobs N] [--part I/N]
@@ -25,7 +26,9 @@ is k u, a wall limit k u 16 / threads (16 quanta spread over the box's threads; 
 `over share:` for a stage over only its share, `LIMIT` for any other limit; it appends the check to ~/.cache/osis/limits.log (JSON lines:
 time, box, name, cpu, wall, limits, the 1-minute load, over), the record of every hit. A limit's
 `share of` cell names the whole it is a share of (a gate stage of `gate.hold` or `gate`): the
-shares of a whole sum to at most it, so a whole over its limit names its parts over their share.
+CPU shares of a whole sum to at most it; a wall share is the part of the whole's wall the stage
+spans, at most the whole's (stages run side by side overlap). A whole over its limit names its
+parts over their share.
 """
 import json, os, re, resource, socket, statistics, subprocess, sys, time
 
@@ -132,7 +135,8 @@ def shares(whole, since):
 
 
 def split():
-    """Every whole's shares sum to at most it: 0 if so, else 1 with each whole over."""
+    """Every whole's CPU shares sum to at most it and each wall share is at most its wall (stages
+    side by side overlap in wall): 0 if so, else 1 with each whole over."""
     _, limits = tables()
     bad = 0
     for whole in sorted({w for _, _, w in limits.values() if w}):
@@ -142,10 +146,10 @@ def split():
             bad = 1
             continue
         for i, k in ((0, "CPU"), (1, "wall")):
-            total = sum(limits[n][i] for n in parts)
+            total = sum(limits[n][i] for n in parts) if i == 0 else max(limits[n][i] for n in parts)
             ok = total <= limits[whole][i]
             bad |= not ok
-            print(f"{whole} {k}: shares {total:g} of {limits[whole][i]:g} u{'' if ok else '  OVER'} ({', '.join(f'{n} {limits[n][i]:g}' for n in parts)})")
+            print(f"{whole} {k}: {'shares' if i == 0 else 'largest share'} {total:g} of {limits[whole][i]:g} u{'' if ok else '  OVER'} ({', '.join(f'{n} {limits[n][i]:g}' for n in parts)})")
     return bad
 
 
@@ -173,8 +177,9 @@ def derive(n):
     """Each whole's shares from the last n runs of the top whole: a part's share is the whole's limit
     times the median fraction of the whole it took in the runs where it ran (a stage that runs in
     few gates, as the unification check, is judged by those alone, and the others' shares do not
-    move for it), so the rest is the time between the parts. Fractions summing over 1 are scaled
-    down to fit. A part never measured keeps its share, taken off the top. Floors, so the shares
+    move for it). CPU fractions summing over 1 are scaled down to fit, and a part never measured
+    keeps its CPU share, taken off the top; wall fractions are not summed (stages side by side
+    overlap). Floors, so the shares
     still sum to at most their whole. Prints table rows in u, then each limit of its own seen in
     those runs with its spread; returns {name: (cpu_u, wall_u)}."""
     units, limits = tables()
@@ -191,8 +196,8 @@ def derive(n):
         ran = {k: [r for r in rs if k in r and whole in r] for k in parts}
         frac = {k: [statistics.median(r[k][i] / r[whole][i] if r[whole][i] else 0 for r in ran[k]) for i in (0, 1)] for k in parts if ran[k]}
         for i in (0, 1):
-            avail = budget[i] - sum(limits[k][i] for k in parts if k not in frac)
-            scale = 1 / max(1.0, sum(f[i] for f in frac.values()))
+            avail = budget[i] - (sum(limits[k][i] for k in parts if k not in frac) if i == 0 else 0)
+            scale = 1 / max(1.0, sum(f[i] for f in frac.values())) if i == 0 else 1
             for k in parts:
                 out.setdefault(k, list(limits[k][:2]))
                 if k in frac:
