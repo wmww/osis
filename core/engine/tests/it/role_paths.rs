@@ -44,7 +44,8 @@ fn may_grant(role: Role) -> ct::Grant {
 /// on T1 ends and B finalizes it; C redeems a single-use link to T7; on T6, B grants D write and
 /// writes content only C receives, A removes B (the grant falls), and C writes an addendum for the
 /// content, then leaves T6 itself (an admin's leave); A removes
-/// C from T8, which A reaches by a descent of two steps.
+/// C from T8, which A reaches by a descent of two steps; last, A grants C and D read on T3 and
+/// T5, so every node reads things whose paths run through holders.
 pub(crate) fn world() -> World {
     let (mut lp, ps) = people(4);
     let (pa, pb, pc, pd) = (ps[0], ps[1], ps[2], ps[3]);
@@ -103,8 +104,7 @@ pub(crate) fn world() -> World {
     // a removal by a descent of two steps
     grant(&mut lp, 0, t8, pc, grant_of(Role::Admin));
     remove(&mut lp, 0, t8, pc);
-    // C and D read T3 and T5, whose paths run through holders: every node holds things whose
-    // evidence needs copies
+    // C and D read T3 and T5: every node holds things whose evidence needs copies
     for t in [t3, t5] {
         for h in [pc, pd] {
             grant(&mut lp, 0, t, h, grant_of(Role::Read));
