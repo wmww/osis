@@ -901,6 +901,41 @@ mod tests {
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
     }
 
+    // notes/store-sides-design.md (One view): a node's role for keys is its own reading's, raised
+    // to sync where some side gives it more, never above. H and X remove each other; peer 3, a
+    // reader of g, reads X's side (no order) and X then removes it. On H's side X's removal of
+    // peer 3 is void and peer 3 still reads g: peer 3 keeps g at sync, not read. Fails with
+    // `role_here` on the own reading alone (none), or a side's role taken whole (read).
+    #[test]
+    fn a_node_removed_on_its_own_side_keeps_sync_where_another_side_keeps_it() {
+        let mut lp = synced(4);
+        let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for (i, r) in [(1, Role::Admin), (2, Role::Admin), (3, Role::Read)] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(r)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let mut m = crate::Mutation::new();
+        lp.peers[1].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[2])).unwrap();
+        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
+        m.unchecked();
+        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].commit(m).unwrap().unwrap();
+        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.sync_all().unwrap();
+        assert_eq!(crate::rotation::role_here(&lp.peers[3].engine.core, &g), Some(Role::Read), "peer 3 reads g on X's side");
+        lp.advance(1_000);
+        lp.peers[2].engine.lower(&g, &Lowering { holder: tids[3], new: None, retain: None }).unwrap();
+        lp.sync_all().unwrap();
+        let core = &lp.peers[3].engine.core;
+        assert_eq!(core.side_role(&g), Some(Role::Read), "H's side keeps peer 3 a reader");
+        assert_eq!(crate::rotation::role_here(core, &g), Some(Role::Sync), "sync by H's side, never read");
+    }
+
     // spec/validity.md §4 What gives: what a node keeps is the least set closed under
     // what its kept grant writes are read through. A session writer can reset an entry of its own
     // it has yet to write, so two of its role commits can each read through the other's entry

@@ -174,7 +174,7 @@ A fork is two lowerings each cutting the other off, neither author having seen t
 
 ### 5.1 Trust set
 - **Trust set**: the held lowerings carrying a frontier that a node sides with, an input of its walk. Nodes holding the same commits under the same trust set read alike. It is the node's own, kept across restarts and carried by nothing on the wire.
-- A fight has no right answer: each side goes on working, each node reports the dispute and lets its user switch, and no side is picked for everyone. A side changes nothing outside what the disputed thing reaches. The nodes of one account are parties like any other.
+- A fight has no right answer: each side goes on working, each node reports the dispute and lets its user switch, sides are never merged and no side is picked for everyone. A side changes nothing outside what the disputed thing reaches. The nodes of one account are parties like any other.
 - **Seeds** of a trusted write R on hop h: each held grant-class part of another commit ordered before R that rests on h, that R's list does not name, and whose least need at h (§1.4) R's value at R's `ts` does not meet; with each, every other held grant-class part on the same thing of the same commit ordered before R.
 - D starts, before the first pass, at the seeds of every trusted write. A trusted write the settled walk does not apply is **void**: every void write loses its seeds, and the walk is redone from scratch without them, until none is void.
 

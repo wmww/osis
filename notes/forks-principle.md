@@ -102,7 +102,7 @@ What is left: the path clause, a design question (below). Not modelled: tip adds
 
 **Tip adds** need no rule of their own (checked against the code): Stale reads every box put by a commit other than the epoch's rotation commit, and every reader box counting there (`members::late_keysets`), so a tip add's box is judged wherever its epoch is current. A tip add boxes a dropped epoch, current at the adder only where its superseding rotation is excluded there; on the other side, where it may be current, a box naming the adder's side's keyset is stale, so that side rotates once and writes no more under it. What the box hands is the epoch's history, a shared epoch's being the leak already stated (What leaks, Shared epochs). Cost: one rotation on the other side per such tip add.
 
-**The path clause** (open, a design question). Checked against the code: on the other side a grant made on one side gives its holder X the role and seals X nothing (`members::seal_role`, `write_taken`). X's members there hold no keys of the thing by it, but the role lets them act:
+**The path clause** (open, a design question: issues/forks-path-clause.md). Checked against the code: on the other side a grant made on one side gives its holder X the role and seals X nothing (`members::seal_role`, `write_taken`). X's members there hold no keys of the thing by it, but the role lets them act:
 - a rotation through X's grant: valid there and boxes nobody new (X is still sealed nothing), so it only forces a rotation;
 - a grant through X's grant to a third party Z: its role part stands, it carries no boxes (X holds no keys), so Z's write is taken in for keys vacuously and that side's honest re-sealers seal Z, history included.
 

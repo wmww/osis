@@ -1,5 +1,5 @@
 # Store sides: design
-> Summary: Built through piece 4. A node keeping a unit unread judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for opening only (opens and fetches, never writes). The cliff left, the rules outside the fork subsystem, and the question for Tess.
+> Summary: Built through piece 4. A node keeping a unit unread judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for reading only (opens and fetches, never writes). The cliff left, the rules outside the fork subsystem, and the question for Tess.
 
 Principle: notes/forks-principle.md (The store).
 
@@ -34,25 +34,25 @@ A claim's own clause (spec/keys.md §15 From a claim) needs no view. Where some 
 
 ## 2. Holding and opening are blind to sides
 **What a box gives.** One rule, for readers and stores:
-- A box gives its secret **for opening** whenever it opens, while its commit is held and not taken in: pending, waiting, excluded or invalid. Each of those may yet turn (an arrival, a later write, a switch of sides), and the node's roles are among what the opening is there to judge, so no role is asked.
+- A box gives its secret **for reading only** whenever it opens, while its commit is held and not taken in: pending, waiting, excluded or invalid. Each of those may yet turn (an arrival, a later write, a switch of sides), and the node's roles are among what the opening is there to judge, so no role is asked.
 - A secret is **held for its role** only from a box in a commit taken in, while the node's roles give that role (spec/keys.md §15 No secret taken back), or from a box its own claim reached (§15 From a claim): a claimant takes in the claimed rotation before it holds its grant (the grant is logged under the epoch that rotation supersedes), so its grant's box is in a commit taken in while its roles do not give the role yet.
-- **A secret for opening opens and fetches, and never writes.** It opens entries so they can be judged and proves an open to fetch them (a source judges the proof by its own head, so it serves only what its own reading grants; what the node's side excludes still waits there); nothing under it is shown as a value, encrypted under, boxed on or put in a history box, and nothing is signed with it (no deposit, stamp, Delete or claim block; `HeadKeys` are role-only). How a node holds a thing (read, kept unread) and what it keeps are judged by the secrets it holds for a role, never by one for opening. It goes with its source commit.
+- **A secret for reading only opens and fetches, and never writes.** It opens entries so they can be judged and proves an open to fetch them (a source judges the proof by its own head, so it serves only what its own reading grants; what the node's side excludes still waits there); nothing under it is shown as a value, encrypted under, boxed on or put in a history box, and nothing is signed with it (no deposit, stamp, Delete or claim block; `HeadKeys` are role-only). How a node holds a thing (read, kept unread) and what it keeps are judged by the secrets it holds for a role, never by one for reading only. It goes with its source commit.
 
-spec/keys.md §9 Reading-only secrets states it, and the code does it (`Core::ingest_view`, `apply::keys::read_invalid`; the node closure's class counts only secrets held for a role, `RoleEpochs::holds_for_role`; `Engine::head_keys`, `claim_blocks` and a reader's deposit keys only from secrets held for a role). The claim clause is not a case of opening: with it off the claimant never opens its grant (osis-sync `keep::an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag` fails). Folding it into "a box gives for opening whenever it does not give for a role" fails Lost access: a removed store would keep its old secrets, and never stop keeping S.
+spec/keys.md §9 Reading-only secrets states it, and the code does it (`Core::ingest_view`, `apply::keys::read_invalid`; the node closure's class counts only secrets held for a role, `RoleEpochs::holds_for_role`; `Engine::head_keys`, `claim_blocks` and a reader's deposit keys only from secrets held for a role). The claim clause is not a case of opening: with it off the claimant never opens its grant (osis-sync `keep::an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag` fails). Folding it into "a box gives for reading only whenever it does not give for a role" fails Lost access: a removed store would keep its old secrets, and never stop keeping S.
 
 Why it is sound:
 - A box opens only for a party its sealer sealed it to, and the sealer holds the secret. Refusing it protects nothing the sealer could not give another way. The integrity rule governs taking in, and opening is not taking in.
 - **No key crosses sides.** A side's rotations box that side's holders. A party the side removed is boxed by none of them, so opening gives it nothing. Where the other side's grant or re-seal boxes a node (osis-engine `rotation_holds_large` seed 576175182689: a sync holder re-sealed by the other side), that side reads the node as a holder, and what the secret opens is that side's content alone, which waits at the node. "A grant across sides gives its role, no keys" means no keys taken in: nothing there is encrypted under them, and a rotation through them waits.
 - **A box put later** is judged by Stale, which already reads every held box, waiting or not. Nothing changes.
-- A secret for opening is never passed on, so no history hands it to a third party.
+- A secret for reading only is never passed on, so no history hands it to a third party.
 
-What it costs: an honest node that lost a role holds, for opening, a secret someone holding it sealed to it in a commit not valid there, for as long as it holds that commit. It reads no value by it.
+What it costs: an honest node that lost a role holds, for reading only, a secret someone holding it sealed to it in a commit not valid there, for as long as it holds that commit. It reads no value by it.
 
 **At a store** nearly every use of a key is opening: a store shows no values and encrypts nothing. So:
 - It opens every side's role entries with whatever sync secrets its boxes give. A side's reader any number of rotations behind is served each in turn.
 - A role commit gives where it gives on some side. With the peer budget gone every role commit brought is held, so this needs no rule today; a later bound (issues/resource-limits.md) must charge only what gives on no side.
 - It keeps a unit, and its sync secrets, while some side gives its things sync there (`role_here`), and serves only the sides that do: a side that removed the store's holder is not served there, and the other side's readers keep their store.
-- The reading-only caps count a store's other-side secrets like any secret for opening (spec/keys.md §9: `MAX_READING` per role, `MAX_READING_PER_AUTHOR` per author, and the things held through such secrets alone). Each goes with its source commit, so a side's rotator whose rotations the store holds unapplied past the per-author cap leaves that side's head behind there: a cliff, written in notes/forks-principle.md (What leaks). Exempting secrets of epochs some side takes in would need the trials inside ingest, which runs in a transaction.
+- The reading-only caps count a store's other-side secrets like any secret for reading only (spec/keys.md §9: `MAX_READING` per role, `MAX_READING_PER_AUTHOR` per author, and the things held through such secrets alone). Each goes with its source commit, so a side's rotator whose rotations the store holds unapplied past the per-author cap leaves that side's head behind there: a cliff, written in notes/forks-principle.md (What leaks). Exempting secrets of epochs some side takes in would need the trials inside ingest, which runs in a transaction.
 
 ## 3. Every entry is of what admitted it
 A store keeps, per entry, the verdict that admitted it:
@@ -77,7 +77,7 @@ The same five as notes/forks-principle.md lists. "Every judgement of a unit made
 
 ## Build pieces
 Each lands alone. Model first only for piece 5.
-1. **What a box gives**: built (spec/keys.md §9 Reading-only secrets; the class by secrets held for a role; `rotation_holds` counts only secrets held for a role; nothing signed with a secret for opening).
+1. **What a box gives**: built (spec/keys.md §9 Reading-only secrets; the class by secrets held for a role; `rotation_holds` counts only secrets held for a role; nothing signed with a secret for reading only).
 2. **Entries of their epoch**: built (a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `Readings::deletes`).
 3. **The view**: built (`sides::Readings`, the layering rule, `role_here` through layer 1; osis-sync `disputes::a_store_serves_every_side_of_a_fight_plain` gains a side's reader three rotations behind and a store whose holder one side removed).
 4. **Sides per group of fights**: built (walks and trials per fights reaching a thing).
