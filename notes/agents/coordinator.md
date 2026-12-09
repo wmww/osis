@@ -12,6 +12,8 @@ The job is to make spec and code say osis's abstract model (vision/abstract-mode
 
 **Plans are re-read, not followed** (Tess): review and rework the plan as information comes in; a sequence written long ago is a guess. Push major design shifts to settled and working where clear principles hold and things get simpler. If work starts spinning in a way that points to a bigger problem, pause that work (or the whole session) and wait for Tess.
 
+**Ask whether it should run before making it faster** (Tess): when a stage, test or mechanism shows up as costly, first ask what it is for and whether that still applies (GUI and Android steps ran on every core change for no current reason, and were made parallel before anyone asked); only then make what remains cheaper.
+
 **One worker owns a line of work** (Tess): a refactor or design build goes to one worker end to end, across its pieces, continued by message rather than a fresh agent per piece (each fresh agent pays for reading in again). It commits and lands as it goes (main may break while a big change is in flight); one reviewer reads the whole change at its end, or at a natural seam of a very large one. Split work only where pieces are truly independent and can run side by side.
 
 ## Keep it simple
