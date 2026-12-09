@@ -46,7 +46,12 @@ fn may_grant(role: Role) -> ct::Grant {
 /// content, then leaves T6 itself (an admin's leave); A removes
 /// C from T8, which A reaches by a descent of two steps; last, A grants C and D read on T3 and
 /// T5, so every node reads things whose paths run through holders.
+/// Built once per process, a copy each call (notes/test-harnesses.md, Copied worlds).
 pub(crate) fn world() -> World {
+    World { lp: LocalPeer::cached("role_paths::world", || (built(), ())).0 }
+}
+
+fn built() -> LocalPeer {
     let (mut lp, ps) = people(4);
     let (pa, pb, pc, pd) = (ps[0], ps[1], ps[2], ps[3]);
     let mut things: Vec<Tid> = (0..13).map(|i| if i == 12 { actor_of(&mut lp, 0, pa) } else { thing_of(&mut lp, 0, pa) }).collect();
@@ -110,7 +115,7 @@ pub(crate) fn world() -> World {
             grant(&mut lp, 0, t, h, grant_of(Role::Read));
         }
     }
-    World { lp }
+    lp
 }
 
 /// Whether `p` is on `q`'s record chain (above `q`).
