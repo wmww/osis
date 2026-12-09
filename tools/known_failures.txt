@@ -12,7 +12,5 @@ osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=
 osis-sync/differential::histories_hold_their_closure_plain rate:OSIS_SYNC_START=525814030063,OSIS_SYNC_SEEDS=1 issues/differential-classes.md node \d+ reads thing \d+: Some\(.*\), the model does not
 osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=294126764479,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md applied by a full scan, missed by the wakes
 osis-engine/order::rotations_first_or_last_read_alike_plain rate:OSIS_ORDER_SEED=294126764479,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md applied by a full scan, missed by the wakes
-osis-engine/order::held_set_decides_plain rate:OSIS_ORDER_SEED=378998040185,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md replaced by the held writes vs the whole judging state
-osis-engine/order::rotations_first_or_last_read_alike_plain rate:OSIS_ORDER_SEED=713595071134,OSIS_ORDER_LEN=60 issues/order-plain-fails-on-main.md content first pends
 osis-engine/rotation::tests_property::rotation_holds_large rate:OSIS_ROTATION_START=576175182689,OSIS_ROTATION_SEEDS=1 issues/rotation-holds-departed-rotator-epoch.md made by a rotator that saw it depart
 osis-engine/scale::kept_overwrite_dates_what_it_replaces - issues/scale-store-units-layout.md store units written: \d+ at n, \d+ at 10n: grows with the data
