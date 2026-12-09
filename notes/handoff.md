@@ -4,7 +4,7 @@
 ## In flight
 - `davit-gate5-review`: review of the gate5 test cuts (ba7ff5b383, 53e139f5db); settle issues/late-copy-wake-untested.md (workflow). Gate cost is in issues/test-time.md: properties grew, not default tests. Left from terms: ~330 `signer` identifiers, files listed in tools/policy.py DEAD_WORDS_OK, the `sync.0` row.
 - `davit-forks-stores-review`: review of fork piece 5 (e78bb8d121): trace store-reader-unserved (6/40 seeds), judge store-other-side-role-entries, deposit leak, SIDES_MAX.
-- `davit-conv2-tail`: convergence piece 2 tail, under review: per-cause spec clauses folded, carried lowerings found already reached; the setting as a drop input blocked (issues/history-of-a-body-not-held.md, tess-call). The freed-chunk delete is landed and reviewed (14071411c1).
+- `davit-signer-rename`: the ~330 `signer` identifiers, the DEAD_WORDS_OK files, the `sync.0` row (cleanup).
 - `davit-rotation-leak`: tracing issues/rotation-holds-departed-rotator-epoch.md (a node opens an epoch rotated to shut it out; security). The harness review landed (6b4c796c1c).
 
 ## Next, in order
