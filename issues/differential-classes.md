@@ -1,5 +1,5 @@
 # Sync differential: failing classes
-> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose author's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, an engine Corrupt last seen at an older tree.
+> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle held-model `addresses::closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose author's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, store entries kept under a thing not held, an engine Corrupt last seen at an older tree.
 > Priority: normal
 > Tags: sync, engine, tests
 
@@ -18,6 +18,7 @@ At c3593b0867 full size fails 1 of 100 seeds (88) and small size (backups and re
 | A node reads a thing unlike the reference | full 88; small 696682297340 | not traced |
 | A node reads a thing the model has it not read | small 525814030063 | not traced |
 | A paired node holding no role on its account | small 167 | not traced |
+| A node keeps store entries under a thing's unit it does not hold | small 499555672371 | not traced |
 | An engine Corrupt at the end of a history | none now | below |
 
 ## The oracle's stub routes untested at small size
