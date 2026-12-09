@@ -430,8 +430,8 @@ fn session_form() {
     assert!(Header::decode(&osis_base::encode(&v)).is_err());
 }
 
-// spec/wire.md §4: the sort keys order as canonical bytes do: aspects by `[tid, ak]` (the text
-// head's width steps at 24, 256 and 65536 bytes), delete keys by `[level, key]` (any u8 level)
+// spec/wire.md §4: aspects' sort key `[tid, ak]` orders as its canonical bytes do (the text
+// head's width steps at 24, 256 and 65536 bytes)
 #[test]
 fn sort_orders_match_canonical_bytes() {
     use osis_base::cbor::{put_array, put_bytes, put_text};

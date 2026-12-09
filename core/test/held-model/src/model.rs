@@ -548,8 +548,7 @@ fn forget(h: &Held, things: &BTreeSet<ThingId>) -> Held {
 /// node closure, every thing not in `closure` (spec/history.md §12 What a held thing needs): its
 /// certificates alone, never content, whether or not it was ever in the node closure. `h` with
 /// every content part on such a thing counting as never received: all but its creation and its
-/// role commits' parts (role-class: `roles.0`, and the `sync.0` steps place keys by; `retention^.0`
-/// is content).
+/// role commits' parts (role-class; `retention^.0` is content).
 pub fn at_quiet(h: &Held, closure: &BTreeSet<ThingId>) -> Held {
     let mut n = h.clone();
     for c in n.commits.iter_mut() {
@@ -609,8 +608,8 @@ pub fn judged_with(h: &Held, ov: &Overlap) -> (Outcome, Timeline) {
 }
 
 /// Validity of part `i` of applied commit `c` by its authority, before any overlap: a record
-/// needs none (spec/permissions.md §1.3 Mint admin); a grant write, whether it applied; any other part (a role
-/// commit's `sync.0` among them), whether its delta is valid; no validity depends on a setting.
+/// needs none (spec/permissions.md §1.3 Mint admin); a grant write, whether it applied; any other part, whether
+/// its delta is valid; no validity depends on a setting.
 fn part_valid(tl: &Timeline, c: &Commit, i: usize) -> bool {
     match &c.parts[i].body {
         _ if c.parts[i].aspect == Aspect::CREATED => true,

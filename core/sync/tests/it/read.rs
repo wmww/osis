@@ -631,7 +631,7 @@ struct W {
 }
 
 impl W {
-    /// A writer of S holding the delete key, K a store source at head 0.
+    /// A writer of S at head 0, K a store source at head 0.
     fn new() -> W {
         let mut g = Fake::default();
         g.creds.insert(S, creds(0, true));
@@ -911,14 +911,14 @@ fn covered_entry_leaves_own_log_without_a_delete() {
     // the author keeps the body (not dropped by the engine), covered by snapshot 2 held in S
     w.judge(S, cid(1), covered(cid(2)));
     assert!(w.own_blobs(S, cid(1)).is_empty(), "the covered entry stays in the own log");
-    assert_eq!(w.deletes(), 0, "no delete key: nothing deleted at K");
-    // K's tombstone of nothing: what it holds stays until a key holder deletes it
+    assert_eq!(w.deletes(), 0, "no writer of S: nothing deleted at K");
+    // K's tombstone of nothing: what it holds stays until a writer of S deletes it
     w.g.k.held.clear();
     w.exchange();
     assert_eq!(w.at_k(S, cid(1)), 0, "K pulled the covered body back");
 }
 
-// spec/sync-judgement.md §4 (deletes): a delete-key holder deletes a covered entry at K only once
+// spec/sync-judgement.md §4 (deletes): a writer of S deletes a covered entry at K only once
 // K's stream shows its carrier, whatever this node holds or sent (HN_known).
 #[test]
 fn delete_waits_for_carrier_in_known() {
@@ -1759,9 +1759,9 @@ fn deleted_while_unjudged_is_logged_again_once_must_hold() {
     assert_eq!(w.logs(S, cid(1)), 2, "must-hold: logged again at K");
 }
 
-// spec/sync-judgement.md §4 (giving a body: nothing but role commits given at a source on an
-// earlier step of its recorded path), notes/representation.md; interim: a non-writer whose `sync.0`
-// records step 1 gives K, standing at step 0, nothing until K stands at step 1.
+// spec/sync-judgement.md §4 (Giving a body: at a source behind its head, the role commits first,
+// the rest once the source stands at its head): a non-writer at head 1 gives K, at head 0, nothing
+// until K stands at head 1.
 #[test]
 fn a_non_writer_deposits_nothing_at_a_source_behind_its_head() {
     let mut w = W::new();
@@ -1775,10 +1775,9 @@ fn a_non_writer_deposits_nothing_at_a_source_behind_its_head() {
     assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
 }
 
-// notes/representation.md; interim (registering waits on the source holding the role commits the step
-// depends on; Taking a stamped entry: one under a superseded write key goes as a deposit): a
-// non-writer at step 1 gives K, standing at step 0, a role commit it holds unstamped, so the
-// registration it waits on can pass.
+// spec/sync-judgement.md §4 (Giving a body: at a source behind its head, the role commits first),
+// spec/sync-store.md §6 (Stamp: an entry under a superseded write key goes as a deposit): a
+// non-writer at head 1 gives K, at head 0, a role commit it holds unstamped, which moves K's head.
 #[test]
 fn a_non_writer_deposits_a_role_commit_at_a_source_behind_its_head() {
     let mut w = W::new();
@@ -1792,7 +1791,7 @@ fn a_non_writer_deposits_a_role_commit_at_a_source_behind_its_head() {
     assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
 }
 
-// spec/sync-compaction.md §1 (duplicates: of two entries of one body at K the delete-key holder
+// spec/sync-compaction.md §1 (duplicates: of two entries of one body at K a writer of S
 // deletes the higher blob ID; Only what the node checked): a blob of the
 // same opened parts whose unopened sections differ from the node's by their bytes (a forged
 // section of a thing it does not read, ground to the lowest blob ID and stamped by a writer that

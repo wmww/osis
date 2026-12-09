@@ -118,8 +118,8 @@ fn wide_commit(lp: &mut LocalPeer, d: Tid, n: usize) -> (Tid, CommitId) {
     (t, lp.peers[0].engine.commit(m).unwrap().unwrap())
 }
 
-/// Commit `c`'s blob as peer 0 seals it, framed again under `prefix` of its header (`None`: as
-/// sealed), with its wrap under `s` for D (peer 1 reads D): (blob ID, wrap, bytes).
+/// Commit `c`'s blob as peer 0 seals it, framed again under a prefix of another class where `junk`
+/// (else as sealed), with its wrap for D (peer 1 reads D): (blob ID, wrap, bytes).
 fn framed_entry(lp: &mut LocalPeer, d: Tid, c: &CommitId, junk: bool) -> (BlobId, crate::sync::Wrap, Vec<u8>) {
     let e = &mut lp.peers[0].engine;
     let body = e.body(c).unwrap().expect("a body");
@@ -164,9 +164,8 @@ fn a_commit_stays_wanted_redelivered_until_redelivered() {
 
 // spec/commits.md §4 (a node holding a blob it opened before the header's lists resolved opens it again once they do),
 // spec/sync-store.md §1: a blob opened before its header lists resolve is checked once they do.
-// A framer's blob of a genuine commit under commitments to a key of its own (so the thing's
-// delete-key holders cannot delete it at a node keeping S unread) is opened again as the lists
-// arrive and refused; the genuine blob opened alike is opened again and gives its parts.
+// A framer's blob of a genuine commit under a prefix disagreeing with its header (another class)
+// is opened again as the lists arrive and refused; the genuine blob opened alike is opened again and gives its parts.
 // Fails if the blob is never opened again (it stays the commit's blob, kept and served as its
 // body).
 #[test]
@@ -190,7 +189,7 @@ fn a_blob_opened_before_its_lists_resolve_is_checked_once_they_do() {
         e.redelivered(&c, n).unwrap();
         match junk {
             true => {
-                assert!(matches!(again, super::Opened::Bad), "a framer's commitments: bad");
+                assert!(matches!(again, super::Opened::Bad), "a framer's prefix: bad");
                 assert_eq!(e.blob_commit(&b), None, "no blob of the commit");
             }
             false => {

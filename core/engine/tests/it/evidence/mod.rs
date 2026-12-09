@@ -3,7 +3,7 @@
 //! chain stubs: every grant write on a stated path's grants), the oracle: at every step of a
 //! world, for every node's held set and every unit's held entries, under every unit, the
 //! copies the derivation keeps incrementally and computes from scratch equal the model's required
-//! copies. Hand worlds per model test naming a rule or finding; the derivation's own (a waiting path entry, delete-key steps); count tests.
+//! copies. Hand worlds per model test naming a rule or finding; the derivation's own (a waiting path entry); count tests.
 use held_model::evidence::{self as hm, Rule, Shape, World};
 use osis_engine::evidence::{CopyId, Evidence, Kind, Part, Write};
 use roles_model::paths::{self, Id, Rules, Set, Thing, Things};

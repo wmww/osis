@@ -1,6 +1,6 @@
 //! Deletes at a node keeping S unread (spec/sync-store.md §6 Delete):
-//! a writer that is no admin of S deletes there what it may purge, by the delete keys of the
-//! levels it holds, never what it holds no level key for. On `three`: node 0 (admin) makes thing
+//! a writer that is no admin of S deletes there what its judgement drops, under a head write key,
+//! never a write it may not purge. On `three`: node 0 (admin) makes thing
 //! 0, node 1's account keeps it unread, node 2 writes it; `four` adds a second writer, node 3.
 //! What each delete may do is judged locally (tests/it/read.rs on a fake ground; the engine's
 //! `blob_gone`, `strip_of`, `blob_loses`: osis-engine `sync::tests_facts`); these are the
@@ -102,11 +102,10 @@ fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread() {
     assert_eq!(w.engine(0).get(&t, &value_ak()).unwrap(), Some(Value::Str("v1".into())), "the admin reads the purge: what the purged write replaced (spec/crdt.md §4.7)");
 }
 
-// spec/sync-judgement.md §4 (Deletes: a holder of the needed delete key or level keys),
-// spec/sync-store.md §6: writer 2 replaces two of writer 3's values, one purgeable by any writer, one
-// by its author or an admin only; with the admin and the author away, writer 2 deletes the
-// replaced one any writer may purge at the node keeping S unread (level 3), and the other stays
-// (it holds no level key there).
+// spec/sync-judgement.md §4 (Deletes), spec/sync-store.md §6: writer 2 replaces two of writer 3's
+// values, one purgeable by any writer, one by its author or an admin only; with the admin and the
+// author away, writer 2 deletes the replaced one any writer may purge at the node keeping S unread,
+// and the other stays (writer 2 may not purge it, so its judgement drops nothing of it).
 #[test]
 fn a_writer_deletes_only_what_it_may_purge() {
     let (mut w, t, s) = four();
@@ -214,7 +213,7 @@ fn an_owed_delete_waits_for_the_digests_to_agree() {
 
 // spec/sync-judgement.md §4 (Deletes; Dropped bodies): the owed delete survives a restart of the
 // purging writer while node 1 is away; it signs from the prefix salt and aspects it kept of the
-// dropped blob (`BlobOf`), its bytes gone. (An admin's delete key needs no kept blob.)
+// dropped blob (`BlobOf`), its bytes gone.
 #[test]
 fn an_owed_delete_survives_the_purgers_restart() {
     assert!(purged_while_away(2, true), "the purge deleted it at node 1 after the purger's restart");

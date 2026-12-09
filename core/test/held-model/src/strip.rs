@@ -5,15 +5,14 @@
 //!
 //! - `World`: the commit's parts, the ones in S's body (every reader of S opens those) and the
 //!   others (sections of things outside S's sync unit, opened only by nodes reading them
-//!   elsewhere), the parts that go, and per node what it opens, which delete keys it holds and
-//!   whether it writes S.
+//!   elsewhere), the parts that go, and per node what it opens and whether it writes S.
 //! - The protocol (`Net`), per node, from its own view alone: a blob holding an opened gone part
-//!   is must-not-hold (it leaves the own log once the rest is logged as the rewrite; a key holder
+//!   is must-not-hold (it leaves the own log once the rest is logged as the rewrite; a writer of S
 //!   deletes it at K once K shows a carrier of each live body part); of two blobs with the same
 //!   body parts, fewer sections wins in the own log (deleted at K only when identical, the higher
 //!   ID); a blob lacking a body part another blob carries, that the node still needs, is
 //!   redundant (deleted at K). A node logs a body again at K once per change of its ground (§4).
-//!   Only a writer of S logs at K; any node holding the delete keys deletes there. A blob a node
+//!   Only a writer of S logs or deletes at K (spec/sync-store.md §6 Delete: under a head write key). A blob a node
 //!   receives stale still gives it its other parts, and its section list counts for which
 //!   unopened sections every blob carries.
 //! - Covers: a node holding a covered part's snapshot drops the part as covered; it strips it
@@ -53,8 +52,6 @@ pub struct World {
     pub late: Vec<bool>,
     /// Per node: the parts it opens (the body and some others).
     pub reads: Vec<Parts>,
-    /// Per node: the parts whose delete keys it holds (a Delete of a blob needs every part's).
-    pub keys: Vec<Parts>,
     pub writer: Vec<bool>,
     /// The ground of a gone body part travels under S: a node learns it from K before acting
     /// there (Role entries first).
@@ -362,7 +359,7 @@ impl<'a> Net<'a> {
         let (kb, ks) = (self.k.blobs.clone(), self.k.snaps.clone());
         self.take(n, &kb, &ks);
         // K takes a writer's own log, snapshots included (a reader that does not write S logs
-        // nothing there; it may still hold delete keys)
+        // and deletes nothing there)
         if self.w.writer[n] {
             let own = self.nodes[n].own.blobs.clone();
             for (id, b) in &own {
@@ -377,9 +374,6 @@ impl<'a> Net<'a> {
         let need = self.need(n);
         let kb = self.k.blobs.clone();
         for (id, b) in &kb {
-            if !b.is_subset(&self.w.keys[n]) {
-                continue;
-            }
             let carried = |s: &Self| need.is_disjoint(b) || kb.iter().filter(|(i, x)| *i != id && s.k.blobs.contains_key(i) && !s.stale(n, x)).any(|(_, x)| need.intersection(b).all(|p| x.contains(p)));
             // a covered part's blob goes once K shows a snapshot reaching it: a new reader learning
             // the rest from K finds it covered there
@@ -437,8 +431,7 @@ pub enum Diff {
     /// A node's own log holds a blob with a part it knows gone, or not one blob (none where S's
     /// whole body is gone).
     OwnLog(usize, Vec<Parts>),
-    /// K holds a blob carrying a gone part that a node opening it, holding every key it needs and
-    /// writing S, could have deleted; or two blobs where such a node could have deleted one.
+    /// K holds a blob carrying a gone part that a writer of S opening it could have deleted; or two blobs where such a node could have deleted one.
     AtK(Vec<Parts>),
 }
 
@@ -448,11 +441,10 @@ pub fn world(r: &mut Rng, nodes: usize, parts: usize) -> World {
     let gone: Parts = (0..parts).filter(|_| r.chance(40)).collect();
     let covered: Parts = body.iter().filter(|p| !gone.contains(p) && r.chance(40)).copied().collect();
     let reads = (0..nodes).map(|_| (0..parts).filter(|p| body.contains(p) || r.chance(50)).collect()).collect();
-    let keys = (0..nodes).map(|_| (0..parts).filter(|_| r.chance(70)).collect()).collect();
     let writer = (0..nodes).map(|_| r.chance(70)).collect();
     // node 0 holds the commit from the start, so it reaches K
     let late = (0..nodes).map(|i| i > 0 && r.chance(30)).collect();
-    World { parts, body, gone, covered, late, reads, keys, writer, ground_under_s: r.chance(70) }
+    World { parts, body, gone, covered, late, reads, writer, ground_under_s: r.chance(70) }
 }
 
 pub fn history(r: &mut Rng, w: &World, len: usize) -> Vec<Event> {
@@ -530,16 +522,16 @@ pub fn run(w: &World, h: &[Event], off: Off) -> Result<(), Diff> {
         }
     }
     let at_k: Vec<Parts> = net.k.blobs.values().cloned().collect();
-    let could = |b: &Parts, p: &P| (0..n).any(|i| w.writer[i] && w.reads[i].contains(p) && b.is_subset(&w.keys[i]));
+    let could = |p: &P| (0..n).any(|i| w.writer[i] && w.reads[i].contains(p));
     let strips: Parts = w.gone.union(&w.covered).copied().collect();
-    if at_k.iter().any(|b| b.intersection(&strips).any(|p| could(b, p))) {
+    if at_k.iter().any(|b| b.intersection(&strips).any(could)) {
         return Err(Diff::AtK(at_k));
     }
-    // two at K where a node holding every key of the one that should go could delete it
+    // two at K where a writer of S could delete the one that should go
     if at_k.len() > 1 {
         let wanted: Parts = (0..w.parts).filter(|p| !strips.contains(p)).collect();
         let sole = at_k.iter().filter(|b| **b == wanted).count() == 1;
-        let deletable = at_k.iter().filter(|b| **b != wanted).all(|b| (0..n).any(|i| b.is_subset(&w.keys[i]) && b.difference(&wanted).all(|p| w.reads[i].contains(p))));
+        let deletable = at_k.iter().filter(|b| **b != wanted).all(|b| (0..n).any(|i| w.writer[i] && b.difference(&wanted).all(|p| w.reads[i].contains(p))));
         if sole && deletable {
             return Err(Diff::AtK(at_k));
         }

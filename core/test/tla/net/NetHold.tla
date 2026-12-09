@@ -33,7 +33,7 @@ CONSTANTS
     InvalidBlocks,  \* control: ... counting one this node dropped as invalid (§3: it does not count)
     FallAny,        \* §5: c judged invalid here counts as a fall whether held valid before or arriving invalid
     DelRoleView,    \* §4 Role entries first: a delete waits while K's stream shows a role commit this node lacks
-    Dups,           \* spec/sync-compaction.md §1 Duplicates: of two entries of one body at K, a delete-key holder deletes the higher
+    Dups,           \* spec/sync-compaction.md §1 Duplicates: of two entries of one body at K, a writer of S deletes the higher
     Cap,            \* K's cap on entries of b and c (x, a role entry, counts toward none); 9: none
     FullCarrier,    \* spec/sync-judgement.md §4 Deletes: at a source full for S, a carrier it lacks counts as held
     OwnLog,         \* §4 Own store: an entry covered and dropped leaves the log even where its body stays local

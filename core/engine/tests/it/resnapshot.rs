@@ -66,7 +66,7 @@ fn purged(lp: &mut LocalPeer, t: Tid, secret: Secret) {
         c = Some(id);
         lp.advance(1_000);
         if v == "old" {
-            // what the secret replaces, as this writer reads it (nothing without the delete keys)
+            // what the secret replaces, as this writer reads it
             old = lp.peers[1].engine.get(&t, &reg()).unwrap();
         }
     }

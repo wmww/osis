@@ -484,7 +484,7 @@ mod tests {
 
     // spec/sync-compaction.md §1 freed links: a dropped body's pieces no held source of its thing links
     // are freed (the walk follows its unshared nodes and stops at shared ones); none a held
-    // body or the live state links is; and each is judged by the delete keys of its link.
+    // body or the live state links is; and each is judged in the drop's transaction, its key gone.
     #[test]
     fn dropped_body_frees_exactly_its_unlinked_pieces() {
         let (mut lp, t, a, cs) = three_replaces();

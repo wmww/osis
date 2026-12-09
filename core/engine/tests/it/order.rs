@@ -611,8 +611,6 @@ pub(crate) struct Played {
     /// (`share_top`), given what its access to them needs (`setup`), so it keeps what it receives
     /// of them in any order.
     reader: std::sync::Arc<std::sync::Mutex<Peer>>,
-    /// The history's three peers as it left them: what an author shows of its own commits.
-    writers: std::sync::Arc<std::sync::Mutex<Vec<Peer>>>,
     /// The grants on the things outside G (`share_top`), each with the holder it names: setup,
     /// never played.
     pub(crate) access: Vec<(Tid, Package)>,
@@ -1678,7 +1676,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     settled_last.retain(|k| !apart.iter().any(|t| format!("{t:?}") == k.0));
     let walk = std::sync::Arc::new(crate::held::Walk { roots, minted });
     let expires = packs.iter().map(|pk| osis_commit::CommitBlob::decode(&pk.bytes).ok().and_then(|b| b.header.expires)).collect();
-    Played { walk, access, told, packs, expires, authors, base, things, now, tally, restored: Default::default(), judged: Default::default(), moved: Default::default(), dropped: Default::default(), steps_at, own_sets, settle_from: None, settled_last, withheld: 0, model: None, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), writers: std::sync::Arc::new(std::sync::Mutex::new(std::mem::take(&mut lp.peers))), setup }
+    Played { walk, access, told, packs, expires, authors, base, things, now, tally, restored: Default::default(), judged: Default::default(), moved: Default::default(), dropped: Default::default(), steps_at, own_sets, settle_from: None, settled_last, withheld: 0, model: None, ingests: Default::default(), copies: Default::default(), reader: std::sync::Arc::new(std::sync::Mutex::new(reader)), setup }
 }
 
 /// The node `build` makes, built once per process under `key` (`osis_base::copying::cached`):
@@ -5273,46 +5271,6 @@ fn a_leftover_short_of_a_fallen_purge_is_fetched_in_the_exchange() {
     let h = vec![Setting { by: 0, t: 0, op: 16, rule: 3 }, Setting { by: 2, t: 0, op: 16, rule: 2 }, Aim(Box::new(Purge { by: 2, t: 1, of: 1, back: 3, v: 7 })), Aim(Box::new(Lower { by: 0, t: 0, holder: 2, at: 2, to_read: false }))];
     // the case is a partial held set's (a node that took the purge): six of them (`held_sets`)
     check(0, &h, Cfg { model: true, partial: 6, ..NAMED }).unwrap();
-}
-
-// spec/commits.md §4 Unjudgeable (a commit whose every held part is unjudgeable pends): 2 makes a
-// thing independent (its `sync.0` records a step) and grants itself write on it along G, listing
-// that step's delete key; 1 removes 2 from G backdated before the `sync.0` write, so that write is
-// invalid, no valid write places the step, and every part of the grant is unjudgeable. A node
-// given the grant before the removal applies it, then must pend it again, as one given the
-// removal first does.
-#[test]
-fn a_commit_pends_again_when_its_every_part_turns_unjudgeable() {
-    use Step::*;
-    let h = vec![Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Aim(Box::new(Typed { by: 0, t: 1, op: 26, k: 0, v: 2 })), Mixed { by: 1, t: 0, op: 18, k: 2, v: 9 }, Aim(Box::new(Lower { by: 0, t: 5, holder: 2, at: 1, to_read: false })), Aim(Box::new(RemoveFlow { by: 0, t: 7, holder: 1, lower: false })), Aim(Box::new(GrantFlow { by: 1, t: 6, holder: 2, role: Role::Admin })), Aim(Box::new(New { by: 0, admin: 0, write: true })), Forged { by: 2, a: 7, b: 7, how: 0, op: 25, k: 1, v: 1 }, Aim(Box::new(GrantFlow { by: 2, t: 7, holder: 2, role: Role::Write }))];
-    check(0, &h, Cfg { model: true, addenda: true, ..NAMED }).unwrap();
-}
-
-// spec/commits.md §4 Unjudgeable (a node's own applied commit does not pend): the history of
-// `a_commit_pends_again_when_its_every_part_turns_unjudgeable` at 2, the grant's
-// author, given every commit: the grant every other node pends stays held there, its parts
-// invalid, as an own invalid part is kept (spec/history.md §10 Invalid).
-#[test]
-fn an_own_commit_turning_unjudgeable_stays_at_its_node() {
-    use Step::*;
-    let h = vec![Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Aim(Box::new(Typed { by: 0, t: 1, op: 26, k: 0, v: 2 })), Mixed { by: 1, t: 0, op: 18, k: 2, v: 9 }, Aim(Box::new(Lower { by: 0, t: 5, holder: 2, at: 1, to_read: false })), Aim(Box::new(RemoveFlow { by: 0, t: 7, holder: 1, lower: false })), Aim(Box::new(GrantFlow { by: 1, t: 6, holder: 2, role: Role::Admin })), Aim(Box::new(New { by: 0, admin: 0, write: true })), Forged { by: 2, a: 7, b: 7, how: 0, op: 25, k: 1, v: 1 }, Aim(Box::new(GrantFlow { by: 2, t: 7, holder: 2, role: Role::Write }))];
-    let played = play_with(0, &h, true);
-    let (i, pk) = played.packs.iter().enumerate().rev().find(|(i, pk)| played.authors[*i] == 2 && osis_commit::CommitBlob::decode(&pk.bytes).is_ok_and(|b| b.header.aspects.iter().any(|a| a.ak.as_str() == "roles.0"))).expect("2's grant");
-    let id = pk.id;
-    // a fresh node given every commit pends it
-    let mut fresh = played.reader.lock().unwrap().copy().unwrap();
-    for pk in &played.packs {
-        let _ = fresh.receive(&pk.bytes, pk.blobs.clone());
-    }
-    assert!(fresh.engine.header(&id).is_none() && fresh.engine.pending().iter().any(|(c, _)| *c == id), "#{i} pends at a fresh node");
-    let mut w = played.writers.lock().unwrap();
-    let p = &mut w[2];
-    for pk in &played.packs {
-        let _ = p.receive(&pk.bytes, pk.blobs.clone());
-    }
-    let n = p.engine.header(&id).expect("held at its author").aspects.len();
-    assert!(!p.engine.pending().iter().any(|(c, _)| *c == id), "#{i} does not pend at its author");
-    assert!((0..n).all(|ai| p.engine.part_valid(&id, ai) != Some(true)), "#{i}: no part valid at its author");
 }
 
 // spec/commits.md §4 Apply (a write is taken in only with the epoch it names), spec/history.md §5:

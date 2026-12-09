@@ -2717,7 +2717,7 @@ fn served_secrets(lp: &mut LocalPeer, g: Tid) -> (std::sync::Arc<ct::Secrets>, c
 // here, and A's `holds.0` still names G, so the node keeps G's role commits: it holds G by no
 // role, so none of G's secrets, though its boxes to A open by A's. Its store loaded afresh says
 // the same, rebuilt from the commit records too (`check_index`). Fails when the rebuild reads
-// G's `secrets.0` before its re-judge settles the leave (its delete keys judged): A then still
+// G's `secrets.0` before its re-judge settles the leave: A then still
 // reads as G's admin, and the boxes give back what the node dropped.
 #[test]
 fn a_left_thing_stays_without_secrets_when_rebuilt() {

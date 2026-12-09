@@ -16,7 +16,7 @@
 //!
 //! Scope (held-model ASSUMPTIONS.md): every content aspect (`core_types::is_content`), of every
 //! encoding, and every known thing's roster; the others count through the validity and grants they
-//! decide (`keys.0`, `secrets.0`, `sync.0`: outside the model; `created.0`: its input;
+//! decide (`keys.0`, `secrets.0`: outside the model; `created.0`: its input;
 //! `addenda.0`: fed as entries, issues/models-lag.md). A content aspect is not compared
 //! (`Coverage::skipped`, by reason) when a commit on it is outside the model (paged, ephemeral,
 //! waiting for blobs or parked). No aspect is compared when the role input is

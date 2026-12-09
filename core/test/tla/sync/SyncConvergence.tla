@@ -8,7 +8,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS
-  Nodes, Writers,      \* Writers: stamp, log, hold every delete key
+  Nodes, Writers,      \* Writers: stamp, log, delete
   Commits, Snaps,      \* Snaps: compaction-snapshot commits
   DepositC,            \* commits whose author is no writer: deposited
   Author, Deps,        \* Deps[c]: commits the author applied before writing c
@@ -212,7 +212,7 @@ Remove(B, tombed) ==
   /\ tomb' = IF tombed THEN tomb \cup B ELSE tomb
   /\ seen' = [m \in Nodes |-> seen[m] \ B]   \* re-adding is a new log event
 
-\* spec/sync-judgement.md §4: delete key holders delete must-not-hold bodies; of two blobs with
+\* spec/sync-judgement.md §4: writers delete must-not-hold bodies; of two blobs with
 \* the same delta set the higher ID goes; a body with live writes only while
 \* another entry under the unit carries them.
 DupHigher(b) == \E x \in atStore : SameBody(x, b) /\ x.v < b.v

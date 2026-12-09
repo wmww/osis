@@ -623,9 +623,9 @@ fn delete_needs_a_store_credential() {
     assert!(st.kept_bytes(&b).unwrap().is_none(), "its bytes went with the last entry naming them");
 }
 
-// spec/sync-store.md §6 (an item whose entry is not held): a Delete of an entry not held changes nothing: by the
-// delete key 0 where a tombstone of the blob exists (a repeat), else 1; by levels 1. So a peer
-// adds no row for a blob this node does not hold.
+// spec/sync-store.md §6 (an item whose entry is not held): a Delete of an entry not held changes
+// nothing: 0 where a tombstone of the blob exists (a repeat), else 1. So a peer adds no row for a
+// blob this node does not hold.
 #[test]
 fn delete_of_an_entry_not_held_changes_nothing() {
     let (_dev, s, mut st) = one_unread();

@@ -53,8 +53,7 @@ fn build(b: CommitBuilder, sink: &mut MemoryBlobs) -> Result<Built, Error> {
     b.build(&key(), &TestSecrets, sink, &mut rng())
 }
 
-// spec/commits.md §1, spec/history.md §2, spec/wire.md §4: a built content commit verifies; its delete keys follow the
-// untyped `admin` purge-by (level 1, one per thing).
+// spec/commits.md §1, spec/wire.md §4: a built content commit round-trips and verifies.
 #[test]
 fn build_content() {
     let mut sink = MemoryBlobs::default();

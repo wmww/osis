@@ -923,7 +923,7 @@ fn forge_snapshot_in(w: &mut World, by: usize, ak: &Ak, ts: osis_base::Ts, f: os
     forge_snapshot_sec(w, by, ak, ts, f, mutate, memory, reroot, sec)
 }
 
-/// The secrets a forger lists for `w.t`: the delete keys its minting lists, a made-up level-2 key.
+/// The secrets a forger writes `w.t` with: its dedup secret, from its creation record, and node 0's write epoch.
 fn hand(w: &mut World) -> crate::engine::secrets::HandSecrets {
     let rec = w.lp.peers[0].engine.get_typed(&w.t, &ct::CREATED).unwrap().unwrap();
     w.lp.peers[0].engine.hand_secrets(&[rec])
@@ -1762,7 +1762,7 @@ fn hostile_link_trees_cost_rounds_by_pages() {
         depths.push(levels);
     }
     assert!(depths.contains(&2) && depths.contains(&3) && depths.iter().any(|d| *d >= 4), "{depths:?}");
-    // a root list of several links (each about 230 bytes with its delete keys)
+    // a root list of several links
     let roomy = osis_crdt::PageParams { target: 1000, ..fan(3) };
     let _roomy = osis_crdt::PageParams::set_test(Some(roomy));
     let chain: Reroot<'_> = &|put, top| {
@@ -2334,9 +2334,8 @@ fn a_fill_goes_on_past_failed_writes_and_reloads() {
 /// spec/commits.md §4 (Examined again), notes/sync-facade.md (Blob waits): every hold of a blob a
 /// wait lacks wakes it, whatever path holds it. A commit waiting at node 3 for pages node 3 then
 /// holds by a write of its own (a forger's commit linking the pages that write makes: its root
-/// list taken from the same write in a copy of the world, its delete keys those the write lists,
-/// spec/commits.md §4) is woken by that write, nothing delivered. Fails with an own
-/// write's holds not noted.
+/// list taken from the same write in a copy of the world, spec/commits.md §4) is woken by that
+/// write, nothing delivered. Fails with an own write's holds not noted.
 #[test]
 fn an_own_write_holding_a_wanted_page_ends_the_wait() {
     let params = small_pages();

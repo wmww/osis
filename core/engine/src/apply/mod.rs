@@ -2534,8 +2534,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
         // the held keysets and boxes from the valid `keys.0` and `secrets.0` parts, now judged
         keys::rebuild_keysets(tx, &things)?;
         // the `secrets.0` states read again under the roles the re-judge settled, by the open's
-        // sweep (what the live node reads them by): before it, a removal whose delete keys were
-        // not yet judged removes nobody, and its boxes would give back what the node dropped on
+        // sweep (what the live node reads them by): before it, a removal not yet judged removes
+        // nobody, and its boxes would give back what the node dropped on
         // losing access; what they open is judged in turn
         crate::flows::reopen_all(tx)?;
         if tx.core.stale() {

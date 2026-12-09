@@ -56,7 +56,7 @@ Built: keys and heads (roles derived or boxed, actors, heads by current covering
 - **Piece 4** (boxed roles at holders outside M): the `order::` fixed histories (issues/order-plain-fails-on-main.md); the tests labelled `untraced since randomize went`.
 - **Purge**: `flows::a_reader_joining_after_role_compaction_*` (ignored, untraced).
 - **Models**: the steps TLA models (core/test/tla/steps, rotation/StepKeys) to rework as notes/write-authority.md §2 says.
-- **Code and models still naming the old design** (dependent things, steps, `sync.0`, delete keys; code marked `interim (notes/representation.md Build order)`): issues/deprecated-terms.md (Still in the repo).
+- **Code and models still naming the old design** (dependent things, steps; code marked `interim (notes/representation.md Build order)`): issues/deprecated-terms.md (Still in the repo).
 
 ## Prior art
 No surveyed system hides cheap from full. Keyhive gives every document its own key tree and pays a removal once per document; Peergos, Cryptree and WNFS make every document a cheap child and promote on sharing write access; Matrix and MLS pay per room or group. Derivation from the group's epoch is the only known way to make a removal O(1) across many things. Beelay reconciles document sets with RIBLT; additive key derivation is BIP32's and Tor v3's.

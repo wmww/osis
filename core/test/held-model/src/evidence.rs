@@ -32,7 +32,7 @@
 //! - **Delivery** (`Placement`): nodes sync units (`Node::syncs`, closed as a node closure is:
 //!   a node syncing S syncs every unit of a thing in S's unit) and hold what those carry and what
 //!   they wrote. An honest node logs under each unit it syncs what its own view requires there;
-//!   an entry no syncing node requires is deleted (a delete-key holder deletes, a holder whose view
+//!   an entry no syncing node requires is deleted (a writer of the unit deletes, a holder whose view
 //!   requires it logs again: the union). The removed writer logs its own bodies and the grants they rest on,
 //!   never a lowering.
 //! - **The reference** (`World::reference`): a reader of S is judged against a node holding

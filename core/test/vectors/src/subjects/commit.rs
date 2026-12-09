@@ -89,7 +89,7 @@ fn content() -> CommitBlob {
     let at = ts(1_700_000_000_000);
     let mut b = CommitBuilder::new(Kind::Content, at, AUTHOR, osis_commit::Path::through(LISTED), SESSION);
     let mut a = AspectWrite::new(THING, Ak::new("app:title.0").unwrap(), 1, 2, delta(SESSION, Kind::Content, at, 1, Value::Str("hello".into()), 1));
-    // two delete keys (admin, author), so their order is a case
+    // a purge-by other than the default, so `by` is a case
     a.purge_by = PurgeBy::AuthorOrAdmin;
     b.aspects.push(a);
     built(b)

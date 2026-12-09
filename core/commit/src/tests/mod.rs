@@ -82,7 +82,7 @@ pub(crate) fn sample_header() -> Header {
 }
 
 // spec/wire.md §4: a stored header (verified on arrival) reads back as `decode` reads it,
-// without the delete keys' point checks
+// without the canonical re-encode
 #[test]
 fn stored_header_reads_alike() {
     let h = sample_header();

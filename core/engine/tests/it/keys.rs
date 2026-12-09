@@ -65,7 +65,7 @@ fn rotation_out_of_order() {
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);
     read_by_1(&mut lp, a);
-    // read alone: c2 lists the delete keys the grant's keysets place, which node 1 holds without c1
+    // read alone
     let (c1, r1) = rotation_commit(&mut lp, a, 1, BTreeSet::from([Role::Read]), &Names::default());
     let e1 = r1.rotated.iter().find(|x| x.role == Role::Read).unwrap().epoch;
     let v0 = lp.peers[0].engine.epochs(&a).unwrap();
@@ -223,8 +223,7 @@ fn late_keys_part_establishes_rotation() {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
     let a = new_thing(&mut lp, 0);
-    // by the flow: `a` is given random epochs and its unit (spec/sync-store.md §2), whose
-    // steps the hand-written rotations list their delete keys from
+    // by the flow: `a` is given random epochs (spec/keys.md §3)
     read_by_1(&mut lp, a);
     let (_, r1) = rotation_commit(&mut lp, a, 1, BTreeSet::from(Role::ALL), &Names::default());
     let e1 = r1.rotated.iter().find(|x| x.role == Role::Read).unwrap().epoch;

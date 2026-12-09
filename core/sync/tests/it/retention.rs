@@ -114,7 +114,7 @@ fn a_released_things_unit_write_stays_off_its_mint_admins_unit() {
     let _ = play(&mut w, &[Unstrong(0, Some(0), 1), Run], String::new());
     assert!(w.engine(0).core.created(&u).is_none(), "node 0 forgot u");
     for c in &writes {
-        assert!(w.engine(1).holds_commit(c), "node 1 holds u's sync.0 write {c:?}");
-        assert!(!w.engine(1).sync_bodies(c).unwrap().keys().any(|k| k.0 == s), "t's unit carries u's sync.0 write {c:?}");
+        assert!(w.engine(1).holds_commit(c), "node 1 holds u's keys.0 write {c:?}");
+        assert!(!w.engine(1).sync_bodies(c).unwrap().keys().any(|k| k.0 == s), "t's unit carries u's keys.0 write {c:?}");
     }
 }
