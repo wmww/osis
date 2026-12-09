@@ -132,7 +132,7 @@ impl PWorld {
     pub fn view_at(&self, n: Thing, t: Option<u32>) -> View {
         let held = self.held_at(n, t);
         let trust = if n == N6 { Set::new() } else { [Some(self.r), self.rh].into_iter().flatten().filter(|i| held.contains(i)).collect() };
-        View { held, leaves: None, trust }
+        View { held, trust }
     }
     pub fn nodes(&self) -> [Thing; 7] {
         [H, B, W, K, RD, LJ, N6]
@@ -222,7 +222,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
         }
     }
     if s.o_cut {
-        let f = m.w.cut(&m.w.through((ORG, T1), |i| m.got(i, B, 3)));
+        let f = list(&m.w.through((ORG, T1), |i| m.got(i, B, 3)));
         m.rb = Some(m.put(B, 3, &[A], T1, grant(ORG, Role::None).listing(f), 3, rng, false));
     }
     let play = |m: &mut PWorld, mv: &PMove, rng: &mut Rng| {
@@ -268,12 +268,12 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
     }
     let mut listed = m.w.through((X, A), |i| m.got(i, H, HOSTILE) && m.made[i] <= HOSTILE && !m.forgot.contains(&i));
     listed.extend(m.own);
-    let f = m.w.cut(&listed);
+    let f = list(&listed);
     m.r = m.w.push(H, REMOVAL, &[], A, grant(X, Role::None).listing(f));
     m.deliver(m.r, REMOVAL, rng, false, &[T1]);
     if s.o_cut {
         // M, hoodwinked, lists everything X made through (X, ORG) by X turning hostile
-        let f = m.w.cut(&m.w.through((X, ORG), |i| m.made[i] <= HOSTILE));
+        let f = list(&m.w.through((X, ORG), |i| m.made[i] <= HOSTILE));
         let rm = m.w.push(M, REMOVAL, &[], ORG, grant(X, Role::None).listing(f));
         m.deliver(rm, REMOVAL, rng, false, &[T1]);
         m.rm = Some(rm);
@@ -302,7 +302,7 @@ pub fn purge_build(setup: &PSetup, moves: &[PMove], rules: &Rules, rng: &mut Rng
     }
     if s.own {
         let all = m.w.through((H, A), |i| m.got(i, B, 9));
-        let f = m.w.cut(&all);
+        let f = list(&all);
         let rh = m.w.push(B, 9, &[], A, grant(H, Role::None).listing(f));
         m.rh = Some(rh);
         m.deliver(rh, 9, rng, false, &[T1]);

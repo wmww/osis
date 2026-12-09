@@ -405,49 +405,20 @@ fn forgetting(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
     None
 }
 
-/// A view seeing no frontier leaf: its commits added, then each commit updated with every leaf
-/// seen, one to three at a time (a chunked frontier's leaves arriving late), each `Changed`
-/// checked; the end reads as from scratch over the full view.
-fn leaves_arriving(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
-    let mut part = v.clone();
-    part.leaves = Some(Default::default());
-    let mut full = v.clone();
-    full.leaves = None;
-    let (a, b) = (input(w, &part), input(w, &full));
-    let mut t = Tracked::new(Paths::evaluate(&a.records, a.trust.clone(), &a.commits));
-    let mut rng = Rng(seed);
-    let mut order: Vec<usize> = (0..b.commits.len()).collect();
-    for k in (1..order.len()).rev() {
-        order.swap(k, rng.below(k + 1));
-    }
-    let mut rest = &order[..];
-    while !rest.is_empty() {
-        let (batch, more) = rest.split_at((1 + rng.below(3)).min(rest.len()));
-        let cs: Vec<Commit> = batch.iter().map(|&i| b.commits[i].clone()).collect();
-        let renewed: BTreeSet<CommitId> = cs.iter().map(|c| c.id).collect();
-        if let Some(d) = t.renewing(&renewed, |p| p.sync(&[], &[], &[], &cs, &Default::default())) {
-            return Some(format!("updating {renewed:?}: {d}\n{}", m::tiny_trace(w)));
-        }
-        rest = more;
-    }
-    let scratch = Paths::evaluate(&b.records, b.trust.clone(), &b.commits);
-    (t.r != reading(&scratch)).then(|| format!("updated and from scratch differ\n{}", m::tiny_trace(w)))
-}
-
-/// Tiny worlds of every kind and content worlds `start..start + n`, forgetting and leaves
-/// arriving: the failures, at most three.
+/// Tiny worlds of every kind and content worlds `start..start + n`, forgetting: the failures, at
+/// most three.
 fn forgets(start: u64, n: u64) -> Vec<String> {
     let tiny = MODES.iter().flat_map(|&mode| {
         (start..start + n).filter_map(move |i| {
             let t = m::tiny_world(i, mode, &rules());
-            forgetting(&t.w, &t.v, i).or_else(|| leaves_arriving(&t.w, &t.v, i)).map(|d| format!("world {i} {mode:?}: {d}"))
+            forgetting(&t.w, &t.v, i).map(|d| format!("world {i} {mode:?}: {d}"))
         })
     });
     let content = (start..start + n).filter_map(|i| {
         let (w, v) = super::content::world(i);
-        forgetting(&w, &v, i).or_else(|| leaves_arriving(&w, &v, i)).map(|d| format!("content world {i}: {d}"))
+        forgetting(&w, &v, i).map(|d| format!("content world {i}: {d}"))
     });
-    let purge = purges(start, n, |w, v, i| forgetting(w, v, i).or_else(|| leaves_arriving(w, v, i)));
+    let purge = purges(start, n, forgetting);
     tiny.chain(content).chain(purge).take(3).collect()
 }
 
@@ -510,7 +481,7 @@ fn a_verdict_kept_past_a_later_restart_would_misjudge() {
         for mask in 0u32..1 << n {
             let gone: Vec<usize> = (0..n).filter(|k| mask >> k & 1 == 1).collect();
             let kept: m::Set = (0..n).filter(|k| mask >> k & 1 == 0).collect();
-            super::agree(&w, &m::View { held: kept.clone(), leaves: None, trust: m::Set::new() });
+            super::agree(&w, &m::View { held: kept.clone(), trust: m::Set::new() });
             let mut t = full.clone();
             assert_eq!(t.step(|p| p.forget(&gone.iter().map(|&k| inp.commits[k].id).collect::<Vec<_>>())), None, "variant {variant} forgetting {gone:?}");
             let rest: Vec<Commit> = (0..n).filter(|k| kept.contains(k)).map(|k| inp.commits[k].clone()).collect();
@@ -548,7 +519,7 @@ fn two_lowerings_on_one_thing_fall_together_in_every_order_and_forget() {
             for mask in 0u32..1 << n {
                 let gone: Vec<CommitId> = (0..n).filter(|k| mask >> k & 1 == 1).map(|k| inp.commits[k].id).collect();
                 let held: m::Set = all.held.iter().copied().filter(|&i| !gone.contains(&inp.ids[&i].0)).collect();
-                super::agree(&w, &m::View { held, leaves: None, trust: all.trust.clone() });
+                super::agree(&w, &m::View { held, trust: all.trust.clone() });
                 let mut t = full.clone();
                 assert_eq!(t.step(|p| p.forget(&gone)), None, "{listed} {trust:?} forgetting {gone:?}");
                 let rest: Vec<Commit> = inp.commits.iter().filter(|c| !gone.contains(&c.id)).cloned().collect();

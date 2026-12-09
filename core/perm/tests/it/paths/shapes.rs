@@ -10,14 +10,13 @@
 use super::incremental::{reading, Reading, Tracked};
 use super::{cid, commit, ms, own, t};
 use osis_base::{Ak, Holder, PurgeBy, Role, SignKey, Tid, Ts, Time};
-use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, List, Names, Part, PartKind, Paths, Status};
+use osis_perm::paths::{Changed, Commit, Content, Delta, DeltaClass, GrantWrite, Names, Part, PartKind, Paths, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 fn grant(on: u32, path: &[u32], holder: u32, value: Option<Grant>, frontier: Option<&[u64]>) -> Part {
-    let frontier = frontier.map(|f| Arc::new(super::whole(&[H, Y, Z, A, LK, T1].map(t), f.iter().map(|&c| cid(c)))));
+    let frontier = frontier.map(|f| Frontier::new(f.iter().map(|&c| cid(c))));
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Thing(t(holder)), value, frontier }) }
 }
 
@@ -228,7 +227,7 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Holder>, Vec<Commit>) {
                     retain: false,
                     floor: (r.below(6) == 0).then(|| r.below(3) as u64),
                 });
-                let frontier = (r.below(4) > 0).then(|| Arc::new(List::new((0..r.below(4)).map(|_| (t(thing(&mut r)), cid(r.below(40) as u64))))));
+                let frontier = (r.below(4) > 0).then(|| Frontier::new((0..r.below(4)).map(|_| cid(r.below(40) as u64))));
                 let holder = if r.below(4) == 0 { Holder::Key(key(&mut r)) } else { Holder::Thing(t(thing(&mut r))) };
                 PartKind::Grant(GrantWrite { holder, value, frontier })
             };

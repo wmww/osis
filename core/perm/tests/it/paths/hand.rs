@@ -9,7 +9,6 @@
 use super::{agree, agree_all, may_grant_world, paired, rows};
 use roles_model::paths::*;
 use roles_model::Role::{self, Admin, None as Gone, Read, Write};
-use std::collections::BTreeMap;
 
 // ---- Descent, self-removal by path end, `until` ----
 
@@ -71,7 +70,7 @@ fn descent_leaves_and_until() {
             let mut w = account();
             let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
             let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-            w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+            w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(list(&[gh, gb])));
             let r = w.push(B, 5, &[], T1, Kind::set(H, Gone));
             w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
             w.push_marked(H, 4, &[], T1, Kind::set(Z, Admin), &[0]);
@@ -128,13 +127,13 @@ fn a_marked_final_hop_is_the_last_grant() {
     let mut w = account();
     let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
     let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-    w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+    w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(list(&[gh, gb])));
     w.push_marked(H, 3, &[], T1, Kind::set(B, Gone), &[0]);
     agree_all(&w, &[]);
     let mut w = account();
     let gh = w.push(H, 1, &[A], T1, Kind::set(H, Read).may_grant());
     let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-    w.push(B, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+    w.push(B, 2, &[], T1, Kind::set(A, Gone).listing(list(&[gh, gb])));
     w.push_marked(H, 3, &[], T1, Kind::set(Z, Read), &[0]);
     w.push_marked(H, 3, &[], T1, Kind::set(N5, Write), &[0]);
     agree_all(&w, &[]);
@@ -147,11 +146,11 @@ fn a_party_with_both_routes_is_cut_off_by_removing_both() {
         let mut w = account();
         let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
         let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-        let detach = w.push(B, 3, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+        let detach = w.push(B, 3, &[], T1, Kind::set(A, Gone).listing(list(&[gh, gb])));
         w.content(H, 4, &[], T1);
         let marked = w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
         let list = if listed { vec![marked] } else { vec![] };
-        let r = w.push(B, 5, &[], T1, Kind::set(H, Gone).listing(w.cut(&list)));
+        let r = w.push(B, 5, &[], T1, Kind::set(H, Gone).listing(list.iter().collect()));
         w.push_marked(H, 6, &[], T1, Kind::Content, &[0]);
         agree_all(&w, &[]);
         agree_all(&w, &[r]);
@@ -184,12 +183,12 @@ fn a_marked_hop_under_a_removal_with_a_list() {
     for (marked, listed) in [(true, true), (true, false), (false, true)] {
         let mut w = account();
         let gs: Vec<Id> = [H, B, N5].iter().map(|&h| w.push(H, 1, &[A], T1, Kind::set(h, Admin))).collect();
-        w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&gs)));
+        w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(list(&gs)));
         let gx = w.push_marked(H, 3, &[], T1, Kind::set(X, Write), if marked { &[0] } else { &[] });
         let hc = w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
         w.content(X, 5, &[], T1);
         let list = if listed { vec![hc, gx] } else { vec![hc] };
-        let r = w.push(B, 6, &[], T1, Kind::set(H, Gone).listing(w.cut(&list)));
+        let r = w.push(B, 6, &[], T1, Kind::set(H, Gone).listing(list.iter().collect()));
         agree_all(&w, &[]);
         agree_all(&w, &[r]);
     }
@@ -281,7 +280,7 @@ fn two_nodes_removing_each_other_never_leave_no_admin() {
     let pick = |bits: u32, ids: &[Id]| -> Set { ids.iter().enumerate().filter(|(k, _)| bits >> k & 1 == 1).map(|(_, i)| *i).collect() };
     for h in 0..8u32 {
         for t in 0..4u32 {
-            agree(&w, &View { held: pick(h, &[gx, rh, rx]), leaves: None, trust: pick(t, &[rh, rx]) });
+            agree(&w, &View { held: pick(h, &[gx, rh, rx]), trust: pick(t, &[rh, rx]) });
         }
     }
 }
@@ -772,7 +771,7 @@ fn a_write_clearing_the_flag_audits_the_grants_made_by_it() {
     w.grant(H, 1, &[], A, B, Admin, &[]);
     agree_all(&w, &[]);
     agree_all(&w, &[plain]);
-    w.edit(plain, |k| k.listing(BTreeMap::from([(T1, Set::from([z]))])));
+    w.edit(plain, |k| k.listing(Set::from([z])));
     agree_all(&w, &[]);
 }
 
@@ -799,7 +798,7 @@ fn a_flag_kept_below_the_granted_role_keeps_the_grants_it_still_covers() {
     let rd = judge(&w, &Rules::fixed(), &v);
     assert_eq!((rd.role(Z, A), rd.role(N6, A)), (Read, Gone));
     agree(&w, &v);
-    w.edit(plain, |k| k.listing(BTreeMap::from([(A, Set::from([z]))])));
+    w.edit(plain, |k| k.listing(Set::from([z])));
     assert_eq!(roles(&w), (Read, Gone));
     agree_all(&w, &[]);
 }
@@ -864,7 +863,7 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
     let ga = w.grant(H, 1, &[A, T1], D1, A, Admin, &[]);
     w.commit(X, 5, &[], A, vec![Kind::set(X, Gone), Kind::set(B, Gone)]);
     w.commit(X, 5, &[], A, vec![Kind::set(N5, Admin), Kind::set(N5, Write)]);
-    let rec = w.commit(H, 5, &[A], D1, vec![Kind::set(T1, Gone).listing(w.cut(&[ga])), Kind::set(N5, Admin)]);
+    let rec = w.commit(H, 5, &[A], D1, vec![Kind::set(T1, Gone).listing(list(&[ga])), Kind::set(N5, Admin)]);
     agree_all(&w, &[]);
     agree_all(&w, &[rec[1]]);
 }
@@ -904,10 +903,10 @@ fn a_link_redemption_grants_once_and_ends_the_link() {
     let back = w.push(L, 2, &[], LK, Kind::set(z2, Read));
     agree_all(&w, &[]);
     let mut w2 = w.clone();
-    let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&red)));
+    let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(list(&red)));
     agree_all(&w, &[]);
     agree_all(&w, &[end]);
-    let end = w2.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w2.cut(&[red[0], red[1], back])));
+    let end = w2.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(list(&[red[0], red[1], back])));
     agree_all(&w2, &[end]);
 }
 
@@ -930,7 +929,7 @@ fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed(
                 (a, one(&mut w, t2, R2))
             };
             let list: Vec<Id> = if neither { vec![] } else if both { seen.iter().chain(&other).copied().collect() } else { seen.clone() };
-            let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&list)));
+            let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(list.iter().collect()));
             agree_all(&w, &[]);
             agree_all(&w, &[end]);
         }
@@ -955,12 +954,12 @@ fn an_unapplied_grant_changes_nothing_observed() {
 fn h_lowers_n5(listing: &[Id]) -> World {
     let mut w = account();
     let h = w.push(H, 7, &[], A, Kind::set(N5, Write).may_grant());
-    w.push(N5, 4, &[], A, Kind::set(Z, Write).may_grant().listing(w.cut(&[h])));
+    w.push(N5, 4, &[], A, Kind::set(Z, Write).may_grant().listing(list(&[h])));
     w.push(H, 4, &[], A, Kind::set(N5, Admin));
     w.push(H, 4, &[], A, Kind::set(Z, Admin));
-    w.push(Z, 5, &[], A, Kind::set(H, Read).listing(w.cut(&[0, 1, 2, 3])));
-    w.push(Z, 5, &[], A, Kind::set(N5, Read).listing(w.cut(&[0, 2, 3])));
-    let f = w.cut(listing);
+    w.push(Z, 5, &[], A, Kind::set(H, Read).listing(list(&[0, 1, 2, 3])));
+    w.push(Z, 5, &[], A, Kind::set(N5, Read).listing(list(&[0, 2, 3])));
+    let f = list(listing);
     w.edit(h, |k| k.listing(f));
     w
 }
@@ -979,8 +978,8 @@ fn a_grant_applying_nowhere_gives_a_lowering_its_verdict() {
     let mut w = account();
     w.push(H, 6, &[], A, Kind::set(N5, Gone));
     w.commit(N5, 2, &[], A, vec![Kind::set(H, Admin).until(4), Kind::set(B, Admin)]);
-    let b = w.push(B, 4, &[], A, Kind::set(H, Admin).listing(w.cut(&[1, 2])));
-    w.push(H, 2, &[], A, Kind::set(N5, Admin).listing(w.cut(&[b])));
+    let b = w.push(B, 4, &[], A, Kind::set(H, Admin).listing(list(&[1, 2])));
+    w.push(H, 2, &[], A, Kind::set(N5, Admin).listing(list(&[b])));
     agree_all(&w, &[]);
     agree(&w, &View::all(&w).without(&[b]));
 }
@@ -990,7 +989,7 @@ fn with_honest_writers_a_grant_applying_nowhere_decides_a_fight() {
     for end in [Kind::set(H, Admin).until(8), Kind::set(H, Gone)] {
         let mut w = account();
         w.push(H, 5, &[], A, Kind::set(B, Admin));
-        w.push(B, 6, &[], A, end.listing(w.cut(&[0])));
+        w.push(B, 6, &[], A, end.listing(list(&[0])));
         w.push(B, 7, &[], A, Kind::set(Z, Admin));
         let g = w.push(Z, 8, &[], A, Kind::set(H, Admin));
         let r = w.push(H, 12, &[], A, Kind::set(B, Gone));
@@ -1005,7 +1004,7 @@ fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {
     let mut w = account();
     let gb = w.push(H, 2, &[], A, Kind::set(B, Admin));
     let gn = w.push(H, 2, &[], A, Kind::set(N6, Admin));
-    w.push(N6, 3, &[], A, Kind::set(H, Gone).listing(w.cut(&[gn])));
-    w.commit(B, 3, &[], A, vec![Kind::set(H, Admin).until(5).listing(w.cut(&[gb, gn])), Kind::set(N6, Admin).until(5).listing(w.cut(&[gb]))]);
+    w.push(N6, 3, &[], A, Kind::set(H, Gone).listing(list(&[gn])));
+    w.commit(B, 3, &[], A, vec![Kind::set(H, Admin).until(5).listing(list(&[gb, gn])), Kind::set(N6, Admin).until(5).listing(list(&[gb]))]);
     agree_all(&w, &[]);
 }

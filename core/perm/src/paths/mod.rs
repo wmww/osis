@@ -18,7 +18,6 @@ mod walk;
 use crate::types::{Grant, Frontier, WriteId};
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, SignKey, Tid, Ts};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 pub use content::{Fact, FactClass, Holding, MemStore, NameKey, Pair, Store};
 pub use walk::{Applied, Counts, History, Key, Way};
@@ -79,52 +78,15 @@ impl PartKind {
     }
 }
 
-/// A lowering's list (spec/validity.md §1.8 The list) by leaf: per thing, the commits its leaf names. An
-/// entry in thing t's leaf names its commit's parts on t alone, so a reader holding t's leaf alone
-/// reads it as a node holding every leaf (notes/reference-models.md, evidence 24). A single list
-/// naming commits whole (A1's header field) is the leaf of every thing those commits write.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct List {
-    leaves: BTreeMap<Tid, Frontier>,
-    /// Commits named whole: every part of each, on whatever thing (a header's one frontier).
-    whole: Frontier,
-}
-
-impl List {
-    /// The list of entries (thing, commit).
-    pub fn new(entries: impl IntoIterator<Item = (Tid, CommitId)>) -> List {
-        let mut by: BTreeMap<Tid, BTreeSet<CommitId>> = BTreeMap::new();
-        for (t, c) in entries {
-            by.entry(t).or_default().insert(c);
-        }
-        List { leaves: by.into_iter().map(|(t, cs)| (t, Frontier::new(cs))).collect(), whole: Frontier::default() }
-    }
-
-    /// The list naming every part of each commit of `frontier`, on whatever thing.
-    pub fn whole(frontier: Frontier) -> List {
-        List { leaves: BTreeMap::new(), whole: frontier }
-    }
-
-    /// Whether it names `commit`'s parts on `on`: it names the commit whole, or its leaf of `on`
-    /// lists it.
-    pub fn names(&self, commit: &CommitId, on: &Tid) -> bool {
-        self.whole.covers(commit) || self.leaves.get(on).is_some_and(|f| f.covers(commit))
-    }
-
-    /// Its entries: (thing, commit) per leaf entry, (none, commit) for a commit named whole.
-    pub fn keys(&self) -> impl Iterator<Item = (Option<Tid>, CommitId)> + '_ {
-        self.leaves.iter().flat_map(|(t, f)| f.commits().iter().map(|c| (Some(*t), *c))).chain(self.whole.commits().iter().map(|c| (None, *c)))
-    }
-}
-
 /// A write on `holder`'s grant: a `roles.0` write, or a `signers.0` write on a key's.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GrantWrite {
     pub holder: Holder,
     /// `None`: a removal.
     pub value: Option<Grant>,
-    /// A removal of another holder's grant with none that is no self-removal is a finalize.
-    pub frontier: Option<Arc<List>>,
+    /// Its list, naming commits whole (spec/validity.md §1.8 The list). A removal of another
+    /// holder's grant with none that is no self-removal is a finalize.
+    pub frontier: Option<Frontier>,
 }
 
 /// A delta judged as content (spec/validity.md §2).
@@ -400,8 +362,7 @@ impl<S: Store> Paths<S> {
     /// One update of everything that moved: the records that came (thing, its record's holder) and went
     /// (a held part whose hops read one is the caller's to give again: `through`), the
     /// commits no longer held, and the commits held now, each added or, where held already,
-    /// replaced by the version given (a chunked frontier's leaf arriving: the same commit, its
-    /// frontier read further; every part of a commit given is reported as new); then, per commit of `carriers`, the held
+    /// replaced by the version given (every part of a commit given is reported as new); then, per commit of `carriers`, the held
     /// snapshots carrying it are those given (none for one that went): a snapshot's reading lists
     /// the commits it carries among those held when it is read, and a carried commit that comes
     /// or goes later moves that list by itself alone.
@@ -420,11 +381,11 @@ impl<S: Store> Paths<S> {
         let held: Vec<CommitId> = given.iter().map(|c| c.id).chain(gone.iter().copied()).filter(|c| self.holds(c)).collect::<BTreeSet<_>>().into_iter().collect();
         let mut taken = self.let_go(&held);
         let t = self.take(&given);
-        // a list read further names more with the walk unchanged: what it names is reported
+        // a list given names what it names, whether or not the walk moved: reported
         for c in &given {
             for p in &c.parts {
                 if let PartKind::Grant(GrantWrite { frontier: Some(f), .. }) = &p.kind {
-                    taken.listed.extend(f.keys().map(|(_, c)| c));
+                    taken.listed.extend(f.commits().iter().copied());
                 }
             }
         }
@@ -434,7 +395,7 @@ impl<S: Store> Paths<S> {
         taken.snapshots.extend(t.snapshots);
         for (c, by) in carriers {
             let moved = self.facts.set_carriers(c, by);
-            taken.snapshots.extend(moved.into_iter().map(|(s, on)| (s, on, vec![*c])));
+            taken.snapshots.extend(moved.into_iter().map(|s| (s, vec![*c])));
         }
         self.timeline.settle(&self.trust, &BTreeSet::new());
         self.finish(taken)
@@ -502,8 +463,8 @@ impl<S: Store> Paths<S> {
         // further, and of a snapshot that came, went or changed while a list names it (one held,
         // or one that went with it)
         let through = self.facts.carried_by(&taken.listed);
-        for (s, on, carried) in taken.snapshots {
-            let listed = taken.listed.contains(&s) || self.facts.in_a_list(&s, &on);
+        for (s, carried) in taken.snapshots {
+            let listed = taken.listed.contains(&s) || self.facts.in_a_list(&s);
             if listed { &mut ch.named } else { &mut ch.carried }.extend(carried);
         }
         ch.named.extend(taken.listed);

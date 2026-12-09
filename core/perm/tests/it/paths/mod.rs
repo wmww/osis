@@ -22,11 +22,10 @@ mod single;
 
 use crate::common::{seeded, sharded};
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, SignKey, Tid, Ts, Time};
-use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, List, Names, Part, PartKind, Paths, Stated, Status};
+use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Names, Part, PartKind, Paths, Stated, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::{self as m, Honesty, Id, Kind, Reading, Rules, Thing, TinyMode, View, World};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 /// The model's rules: `Rules::purging` (`Rules::fixed` with the spec's purge readings: rights by class and selector, requests
 /// reaching copies, own covers standing with their removal).
@@ -168,12 +167,10 @@ pub fn input(w: &World, v: &View) -> Input {
         for (n, &i) in parts.iter().enumerate() {
             ids.insert(i, WriteId(cid(c as u64), n as u32));
             let k = &w.commits[i];
-            let seen = |t: &Thing| v.leaves.as_ref().is_none_or(|l| l.contains(t));
             let kind = match &k.kind {
                 Kind::Grant { holder, role: r, until, frontier, may_grant, finalize } => {
                     let value = role(*r).map(|v| Grant { role: v, until: until.map(|u| Time(u as u64)), may_grant: *may_grant, retain: false, floor: None });
-                    let listed = frontier.iter().filter(|(t, _)| seen(t)).flat_map(|(t, l)| l.iter().map(|&j| (tid(*t), model_cid(w, j))));
-                    let frontier = (!finalize).then(|| Arc::new(List::new(listed)));
+                    let frontier = (!finalize).then(|| Frontier::new(frontier.iter().map(|&j| model_cid(w, j))));
                     PartKind::Grant(GrantWrite { holder: self::holder(*holder), value, frontier })
                 }
                 Kind::Close => PartKind::Close,
@@ -319,13 +316,6 @@ pub fn walk(w: &World, v: &View) -> (Input, Paths) {
     let inp = input(w, v);
     let p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
     (inp, p)
-}
-
-/// A list naming each of `commits` whole: in the leaf of each of `things` (as A1's single list
-/// reads, for hand worlds whose rule is not the leaf's).
-pub fn whole(things: &[Tid], commits: impl IntoIterator<Item = CommitId>) -> List {
-    let cs: Vec<CommitId> = commits.into_iter().collect();
-    List::new(things.iter().flat_map(|&t| cs.iter().map(move |&c| (t, c))))
 }
 
 /// The walk's verdict on model delta `i` in `v` of `w`.

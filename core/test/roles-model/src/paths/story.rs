@@ -357,7 +357,7 @@ impl Sim {
         }
         if s.mint > 0 {
             m.put((M, 1, &[A], T1, Kind::Content), 1, rng, false);
-            let f = m.w.cut(&m.w.through((M, A), |_| true));
+            let f = list(&m.w.through((M, A), |_| true));
             m.put((M, 2, &[], A, grant(M, Role::None).listing(f)), 2, rng, false);
             m.put((M, 3, &[A], T1, Kind::Content), 3, rng, false);
         }
@@ -372,7 +372,7 @@ impl Sim {
         m.put((J, 3, &[D1], T2, grant(RD2, Role::Read)), 3, rng, false);
         // B removes J from D1 by [A] at 4 (a descent of two steps); J writes T2 after it, and at 10
         // makes D1 leave T2 (an honest holder thing's leave)
-        let f = m.w.cut(&m.w.through((J, D1), |i| m.got(i, B, 4)));
+        let f = list(&m.w.through((J, D1), |i| m.got(i, B, 4)));
         m.put((B, 4, &[A], D1, grant(J, Role::None).listing(f)), 4, rng, false);
         m.put((J, 5, &[D1], T2, Kind::Content), 5, rng, false);
         m.put((J, 10, &[D1], T2, grant(D1, Role::None)), 10, rng, false);
@@ -395,7 +395,7 @@ impl Sim {
             // equivocation (move 31): X's twin of its removal of N5, at its `ts`, ordered before it
             // (a commit ID the hostile party ground), listing H's grant of N5 and not N5's grant to B
             for mv in moves.iter().filter(|mv| mv.kind == 31) {
-                let f = m.w.cut(&[g]);
+                let f = list(&[g]);
                 let twin = m.put((X, 3, &[], A, grant(N5, Role::None).listing(f)), mv.made, rng, true);
                 m.hostile_moves.insert(twin, 31);
                 if mv.made < REMOVAL {
@@ -403,7 +403,7 @@ impl Sim {
                     m.recv[twin].insert(B, mv.made);
                 }
             }
-            let f = m.w.cut(&[g, gb5]);
+            let f = list(&[g, gb5]);
             let out = m.put((X, 3, &[], A, grant(N5, Role::None).listing(f)), 3, rng, false);
             m.recv[out].insert(H, 3);
             m.recv[out].insert(B, 3);
@@ -423,8 +423,8 @@ impl Sim {
             m.xrole = Some(g);
         } else if x_role == 5 {
             // one commit writing two things: RD read on T1 through A, A2 admin on T2 through A, ORG
-            let f1 = m.w.cut(&m.w.through((RD, T1), |_| true));
-            let f2 = m.w.cut(&m.w.through((A2, T2), |_| true));
+            let f1 = list(&m.w.through((RD, T1), |_| true));
+            let f2 = list(&m.w.through((A2, T2), |_| true));
             let ids = m.put_group(X, 3, vec![(&[A], T1, grant(RD, Role::Read).listing(f1)), (&[A, ORG], T2, grant(A2, Role::Admin).listing(f2))], 3, rng, false);
             if m.sync[&H].contains(&T1) || m.sync[&H].contains(&T2) {
                 for &g in &ids {
@@ -438,7 +438,7 @@ impl Sim {
                 2 => (&[A], T1, A2, Role::None),
                 _ => (&[A, ORG], T2, A2, Role::Admin),
             };
-            let f = m.w.cut(&m.w.through((holder, on), |_| true));
+            let f = list(&m.w.through((holder, on), |_| true));
             let g = m.put((X, 3, path, on, grant(holder, role).listing(f)), 3, rng, false);
             if m.sync[&H].contains(&on) {
                 m.recv[g].insert(H, if s.x_role_seen { 3 } else { SETTLE });
@@ -466,7 +466,7 @@ impl Sim {
                     m.play(mv, rng);
                 }
                 if s.x_first {
-                    let f = m.w.cut(&m.w.through((H, A), |_| true));
+                    let f = list(&m.w.through((H, A), |_| true));
                     let i = m.put((X, 5, &[], A, grant(H, Role::None).listing(f)), 5, rng, false);
                     m.recv[i].values_mut().for_each(|t| *t = 5);
                     m.xfirst = Some(i);
@@ -487,7 +487,7 @@ impl Sim {
         // K compacts T1 at 10, carrying what shows there in its own walk
         m.cover(K, 10, &[], rules, rng);
         if s.b_side_x {
-            let f = m.w.cut(&m.w.through((H, A), |i| i != m.r));
+            let f = list(&m.w.through((H, A), |i| i != m.r));
             m.rx = Some(m.put((X, 5, &[], A, grant(H, Role::None).listing(f)), 7, rng, false));
         }
         // the settle: whatever exists reaches every node syncing its unit
@@ -529,20 +529,20 @@ impl Sim {
         let all = self.w.through((X, A), |i| self.got(i, H, REMOVAL - 1));
         let i = self.w.commits.len();
         self.logged.insert(i, Things::from([ORG, T1, T2]));
-        self.r = self.put((H, REMOVAL, &[], A, Kind::set(X, Role::None).listing(self.w.cut(&all))), REMOVAL, rng, false);
+        self.r = self.put((H, REMOVAL, &[], A, Kind::set(X, Role::None).listing(list(&all))), REMOVAL, rng, false);
         self.stand(H, self.r, &all, rules);
         if self.setup.x_a2 == 2 {
             let all = self.w.through((X, A2), |i| self.got(i, K, REMOVAL - 1));
             let i = self.w.commits.len();
             self.logged.insert(i, Things::from([T1]));
-            let r2 = self.put((K, REMOVAL, &[], A2, Kind::set(X, Role::None).listing(self.w.cut(&all))), REMOVAL, rng, false);
+            let r2 = self.put((K, REMOVAL, &[], A2, Kind::set(X, Role::None).listing(list(&all))), REMOVAL, rng, false);
             self.r2 = Some(r2);
             self.stand(K, r2, &all, rules);
         }
         // B removes A2 from T1 where its own walk gives it admin on A (X may have lowered it)
         if self.setup.x_a2 == 4 && judge(&self.w, rules, &self.view_at(B, Some(REMOVAL - 1), rules)).role(B, A) == Role::Admin {
             let all = self.w.through((A2, T1), |i| self.got(i, B, REMOVAL - 1));
-            let r3 = self.put((B, REMOVAL, &[A], T1, Kind::set(A2, Role::None).listing(self.w.cut(&all))), REMOVAL, rng, false);
+            let r3 = self.put((B, REMOVAL, &[A], T1, Kind::set(A2, Role::None).listing(list(&all))), REMOVAL, rng, false);
             self.r3 = Some(r3);
             self.stand(B, r3, &all, rules);
         }
@@ -551,7 +551,7 @@ impl Sim {
         let at = |e: Grant| b.state.get(&e).is_some_and(|&v| alive(v, REMOVAL) == Role::Admin);
         if self.setup.x_a2 == 5 && at((B, A)) && at((A2, T1)) {
             let all = self.w.through((A2, T1), |i| self.got(i, B, REMOVAL - 1));
-            let k = self.put((B, REMOVAL, &[A], T1, Kind::set(A2, Role::Write).may_grant().listing(self.w.cut(&all))), REMOVAL, rng, false);
+            let k = self.put((B, REMOVAL, &[A], T1, Kind::set(A2, Role::Write).may_grant().listing(list(&all))), REMOVAL, rng, false);
             self.flagged = Some(k);
             self.stand(B, k, &all, rules);
         }
@@ -585,12 +585,12 @@ impl Sim {
         let base: Vec<Id> = all.iter().copied().filter(|&i| !self.w.grant_class(i)).collect();
         let classed = self.received(n, all.iter().copied().filter(|&i| self.w.grant_class(i)), rules);
         let kept = writers_keep(base, &classed, rules.own_end, |l| {
-            let f = self.w.cut(l);
+            let f = list(l);
             self.w.edit(r, |k| k.listing(f));
             self.touch(REMOVAL);
             self.end_at(n, REMOVAL, r, rules)
         });
-        let f = self.w.cut(&kept);
+        let f = list(&kept);
         self.w.edit(r, |k| k.listing(f));
         self.touch(REMOVAL);
     }
@@ -691,10 +691,10 @@ impl Sim {
         }
         let grant = Kind::set;
         if s.n5 > 0 && s.n5 < 3 {
-            let f = self.w.cut(&self.w.through((N5, A), |i| self.got(i, H, AFTER)));
+            let f = list(&self.w.through((N5, A), |i| self.got(i, H, AFTER)));
             self.put((H, AFTER, &[], A, grant(N5, Role::Admin).listing(f)), AFTER, rng, false);
         }
-        let f = self.w.cut(&self.w.through((A2, T1), |i| self.got(i, B, AFTER)));
+        let f = list(&self.w.through((A2, T1), |i| self.got(i, B, AFTER)));
         let g = if s.x_a2 == 5 { grant(A2, Role::Write).may_grant() } else { grant(A2, Role::Write) };
         self.put((B, AFTER, &[A], T1, g.listing(f)), AFTER, rng, false);
     }
@@ -759,7 +759,7 @@ impl Sim {
             // a key the hostile party made up, granted admin on A by X backdated, acting as A
             let at = mv.ts.min(REMOVAL - 1);
             self.put((X, at, &[], A, grant(TK, Role::Admin)), mv.made, rng, true);
-            let (on, kind) = if mv.kind == 54 { (A, grant(H, Role::None).listing(self.w.cut(&[self.gx]))) } else { (T1, Kind::Content) };
+            let (on, kind) = if mv.kind == 54 { (A, grant(H, Role::None).listing(list(&[self.gx]))) } else { (T1, Kind::Content) };
             self.put_signed(TK, (A, mv.ts.max(at), &[], on, kind), mv.made, rng, true);
             return;
         }
@@ -857,12 +857,12 @@ impl Sim {
         let c: (Thing, &[Thing], Thing, Kind) = match mv.kind {
             // X removes A from T1 through A2, a grant above the author's on B's removal's path,
             // listing the grant to A2 its own path rests on
-            32 => (X, &[A2], T1, grant(A, Role::None).listing(self.w.cut(&[self.gs]))),
+            32 => (X, &[A2], T1, grant(A, Role::None).listing(list(&[self.gs]))),
             // X removes the mint admin (the remover's granter where M minted A), listing nothing,
             // or listing M's grant of H
             24 => (X, &[], A, grant(M, Role::None)),
-            25 => (X, &[], A, grant(H, Role::Write).listing(self.w.cut(&[self.gx]))),
-            26 => (X, &[], A, grant(M, Role::None).listing(self.w.cut(&self.gh.into_iter().collect::<Vec<_>>()))),
+            25 => (X, &[], A, grant(H, Role::Write).listing(list(&[self.gx]))),
+            26 => (X, &[], A, grant(M, Role::None).listing(list(&self.gh.into_iter().collect::<Vec<_>>()))),
             0 | 16 => (X, &[A], T1, Kind::Content),
             1 => (X, &[A, ORG], T2, Kind::Content),
             2 => (X, &[A2], T1, Kind::Content),
@@ -914,8 +914,7 @@ impl Sim {
     pub fn held(&self, n: Thing) -> Set {
         self.held_at(n, None)
     }
-    /// The node's view by `t`: leaves for the things it syncs, and with `Rules::evidence_leaves`
-    /// for every thing a held grant write is on. Its trust set: the sides it recorded (`sides`:
+    /// The node's view by `t`: what it holds, and its trust set: the sides it recorded (`sides`:
     /// its own lowerings and those it held first); B's user (`Setup::b_side_x`) chooses X's
     /// removal of H until it chooses H's removal of X at `AFTER` (`choose`); from `AFTER` on, what
     /// its user chose then (`chose`). The nodes that trust nothing record nothing: a node with no
@@ -930,8 +929,7 @@ impl Sim {
     }
     fn view_choosing(&self, n: Thing, t: Option<u32>, rules: &Rules, chosen: bool) -> View {
         let (held, trust) = if self.untrusting().contains(&n) { (self.held_at(n, t), Set::new()) } else { self.stood(n, t, rules) };
-        let leaves = self.leaves(n, &held, rules);
-        let mut v = View { held, leaves: Some(leaves), trust };
+        let mut v = View { held, trust };
         let before = t.is_some_and(|t| t < AFTER);
         if self.setup.b_side_x && n == B {
             // its user's choices (F4): X's removal of H once held, then H's removal of X
@@ -948,13 +946,6 @@ impl Sim {
             }
         }
         v
-    }
-    fn leaves(&self, n: Thing, held: &Set, rules: &Rules) -> Things {
-        let mut leaves = self.sync[&n].clone();
-        if rules.evidence_leaves {
-            leaves.extend(held.iter().filter(|&&i| self.w.grant_class(i)).map(|&i| self.w.commits[i].on));
-        }
-        leaves
     }
     /// The sides `n` recorded by `t` (notes/write-path.md §1, First received), from its own
     /// history. F1: an explicit lowering it wrote, when it writes it. F2: an explicit lowering R
@@ -990,8 +981,7 @@ impl Sim {
             }
             // what the update brings: another party's writes (its own are no arrival)
             let arrived: Vec<Id> = new.iter().copied().filter(|&i| !self.own(n, i, rules)).collect();
-            let leaves = self.leaves(n, &now, rules);
-            let v_now = View { held: now.clone(), leaves: Some(leaves), trust: Set::new() };
+            let v_now = View { held: now.clone(), trust: Set::new() };
             // F2: the lowerings held before this update that would seed a write it brings
             if rules.sides != Sides::NoReceipt {
                 let tie = rules.sides == Sides::Tie;
@@ -1012,7 +1002,7 @@ impl Sim {
                     })
                     .collect();
                 if !cands.is_empty() {
-                    let rd = (!tie).then(|| judge(w, rules, &View { held: before.clone(), leaves: Some(self.leaves(n, &before, rules)), trust: trust.clone() }));
+                    let rd = (!tie).then(|| judge(w, rules, &View { held: before.clone(), trust: trust.clone() }));
                     for (r, late) in cands {
                         // its reading applied it (variant `Lowered`: and it took its hop down there)
                         let took = |rd: &Reading| !rd.by_flag.contains(&r) && if rules.sides == Sides::Lowered { rd.lowered.contains(&r) } else { rd.applied.contains(&r) };
@@ -1292,7 +1282,7 @@ pub fn trace(m: &Sim) -> String {
                 if let Some(u) = until {
                     k += &format!(" until {u}");
                 }
-                k + &format!(" frontier {:?}", frontier.values().flatten().collect::<Vec<_>>())
+                k + &format!(" frontier {:?}", frontier.iter().collect::<Vec<_>>())
             }
             Kind::Addendum { removal, list } => format!("addendum against {removal} {list:?}"),
             Kind::Purge { names: Names::Author(a) } => format!("purge by author {}", name(a)),
@@ -1319,8 +1309,7 @@ pub fn rebuild(w: &World, keep: &[Id]) -> (World, BTreeMap<Id, Id>) {
         let c = &w.commits[i];
         let kind = match &c.kind {
             Kind::Grant { holder, role, until, frontier, may_grant, finalize } => {
-                let f = frontier.iter().map(|(t, l)| (*t, ids(l))).collect();
-                Kind::Grant { holder: *holder, role: *role, until: *until, frontier: f, may_grant: *may_grant, finalize: *finalize }
+                Kind::Grant { holder: *holder, role: *role, until: *until, frontier: ids(frontier), may_grant: *may_grant, finalize: *finalize }
             }
             Kind::Addendum { removal, list } => Kind::Addendum { removal: map[removal], list: ids(list) },
             Kind::Content => Kind::Content,
@@ -1368,7 +1357,7 @@ pub fn key_relabelling(w: &World) -> Vec<Id> {
 pub fn one_reading_relabelled(w: &World, rules: &Rules, v: &View, rd: &Reading) -> bool {
     let (w2, map) = rebuild(w, &key_relabelling(w));
     let m = |s: &Set| s.iter().map(|i| map[i]).collect::<Set>();
-    let v2 = View { held: m(&v.held), leaves: v.leaves.clone(), trust: m(&v.trust) };
+    let v2 = View { held: m(&v.held), trust: m(&v.trust) };
     let r2 = judge(&w2, rules, &v2);
     r2.applied == m(&rd.applied) && r2.valid == m(&rd.valid) && r2.purged == m(&rd.purged) && r2.dropped == m(&rd.dropped) && r2.voided == m(&rd.voided) && r2.roles == rd.roles
 }
@@ -2186,7 +2175,7 @@ fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, t1: bool, part: impl Fn(T
         if s != h && !holders.contains(&h) {
             holders.push(h);
             let fin = matches!(kind, Kind::Grant { finalize: true, .. });
-            parts.push(if fin { kind } else { kind.listing(w.cut(&list)) });
+            parts.push(if fin { kind } else { kind.listing(list.iter().collect()) });
         }
     }
     match parts.len() {
@@ -2253,7 +2242,7 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
         if rng.below(5) == 0 {
             let h = parties[rng.below(5)];
             let k = if rng.below(2) == 0 { Kind::set(h, Role::Admin) } else { Kind::set(h, Role::None) };
-            let k = k.listing(w.cut(&list));
+            let k = k.listing(list.iter().collect());
             w.push(s, ts, &[], A, k);
             continue;
         }
@@ -2279,7 +2268,7 @@ pub fn tiny_detached(i: u64, n: usize) -> World {
                     2 => Kind::set(h, Role::Admin).until(ts + 2),
                     _ => Kind::set(h, Role::None),
                 };
-                k.listing(w.cut(&list))
+                k.listing(list.iter().collect())
             }
         };
         w.push_marked(s, ts, path, T1, kind, direct);
@@ -2367,7 +2356,7 @@ pub fn tiny_keys(i: u64, n: usize) -> World {
             };
             if h != s && h != on && !holders.contains(&h) {
                 holders.push(h);
-                parts.push(kind.listing(w.cut(&list)));
+                parts.push(kind.listing(list.iter().collect()));
             }
         }
         match parts.len() {
@@ -2459,13 +2448,13 @@ pub fn tiny_world(i: u64, mode: TinyMode, rules: &Rules) -> Tiny {
                 recv[r] = got.clone();
                 if rules.lowering(&w, r).is_some() && !w.leave(r) {
                     let l = writers_list(&w, rules, r, &got);
-                    let f = w.cut(&l);
+                    let f = list(&l);
                     w.edit(r, |k| k.listing(f));
                 }
             }
             let honest = mode.honest == Honesty::Lists || {
                 let lows: Set = parts.iter().copied().filter(|&r| rules.lowering(&w, r).is_some() && !w.leave(r)).collect();
-                let v = View { held: got.iter().chain(&parts).copied().collect(), leaves: None, trust: lows };
+                let v = View { held: got.iter().chain(&parts).copied().collect(), trust: lows };
                 let rd = judge(&w, rules, &v);
                 parts.iter().all(|r| rd.applied.contains(r)) && rd.void.is_empty()
             };
@@ -2500,13 +2489,13 @@ fn resting(w: &World, r: Id, among: impl IntoIterator<Item = Id>) -> Vec<Id> {
 /// `r`.
 pub fn writers_list(w: &World, rules: &Rules, r: Id, recv: &[Id]) -> Vec<Id> {
     let all = resting(w, r, recv.iter().copied());
-    let mut v = View { held: recv.iter().copied().collect(), leaves: None, trust: Set::from([r]) };
+    let mut v = View { held: recv.iter().copied().collect(), trust: Set::from([r]) };
     v.held.insert(r);
     let base: Vec<Id> = all.iter().copied().filter(|&j| !w.grant_class(j)).collect();
     let classed: Vec<Id> = all.iter().copied().filter(|&j| w.grant_class(j)).collect();
     let mut w = w.clone();
     writers_keep(base, &classed, rules.own_end, |l| {
-        let f = w.cut(l);
+        let f = list(l);
         w.edit(r, |k| k.listing(f));
         end_of(&w, &judge(&w, rules, &v), r)
     })
@@ -2608,7 +2597,7 @@ pub fn unright_flag_grants(w: &World, rd: &Reading) -> Vec<Id> {
 /// (G5), read from the reading's own history (`Reading::hist`). The hop's value before the
 /// lowering is read as written (its `until` and any self-removal after it aside), never above the
 /// value the walk audits against, so a grant this names was in question there.
-pub fn unaudited_flag_grants(w: &World, v: &View, rd: &Reading) -> Vec<Id> {
+pub fn unaudited_flag_grants(w: &World, rd: &Reading) -> Vec<Id> {
     let gives = |i: Id, role: Role| match w.commits[i].kind {
         Kind::Grant { may_grant, .. } if role == Role::Admin || may_grant => role,
         _ => Role::None,
@@ -2624,7 +2613,7 @@ pub fn unaudited_flag_grants(w: &World, v: &View, rd: &Reading) -> Vec<Id> {
                     let l = kl.2;
                     let explicit = !w.leave(l) && !rd.by_flag.contains(&l) && !matches!(w.commits[l].kind, Kind::Grant { finalize: true, .. });
                     let prev = if n == 0 { if w.is_record(e) { Role::Admin } else { Role::None } } else { gives(h[n - 1].0 .2, h[n - 1].1 .0) };
-                    kl > w.key(j) && explicit && w.cid(l) != w.cid(j) && !listed(w, v, l, j) && prev >= *r && gives(l, alive(val, w.commits[l].ts)) < *r
+                    kl > w.key(j) && explicit && w.cid(l) != w.cid(j) && !w.in_frontier(l, j) && prev >= *r && gives(l, alive(val, w.commits[l].ts)) < *r
                 })
             })
         })
@@ -2664,7 +2653,7 @@ pub fn unright_key_writes(w: &World, rd: &Reading) -> Vec<Id> {
 /// as what the hop lets grant; else the same), read from the reading's own history (K4: a lowered
 /// key's commits fall unless the lowering lists them), each with that lowering. Content whose key
 /// gives write in the end is left to re-grant.
-pub fn unaudited_key_commits(w: &World, v: &View, rd: &Reading) -> Vec<(Id, Id)> {
+pub fn unaudited_key_commits(w: &World, rd: &Reading) -> Vec<(Id, Id)> {
     // what a value written by `l` gives (`flag`: as what it lets grant)
     let gives = |l: Id, role: Role, flag: bool| match w.commits[l].kind {
         Kind::Grant { may_grant, .. } if flag && !(role == Role::Admin || may_grant) => Role::None,
@@ -2695,7 +2684,7 @@ pub fn unaudited_key_commits(w: &World, v: &View, rd: &Reading) -> Vec<(Id, Id)>
                 let l = kl.2;
                 let explicit = !w.leave(l) && !rd.by_flag.contains(&l) && !matches!(w.commits[l].kind, Kind::Grant { finalize: true, .. });
                 let prev = if n == 0 { if w.is_record(h) { Role::Admin } else { Role::None } } else { gives(hist[n - 1].0 .2, alive(hist[n - 1].1, w.commits[l].ts), by.1) };
-                (kl > at && explicit && gives(l, alive(val, w.commits[l].ts), least.1) < least.0 && prev >= by.0 && w.cid(l) != w.cid(j) && !listed(w, v, l, j)).then_some((j, l))
+                (kl > at && explicit && gives(l, alive(val, w.commits[l].ts), least.1) < least.0 && prev >= by.0 && w.cid(l) != w.cid(j) && !w.in_frontier(l, j)).then_some((j, l))
             })
         })
         .collect()
@@ -2778,7 +2767,7 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
     st.hit("self-taken", true, !rd.self_taken.is_empty(), i, w, || format!("commits {:?} lose their path's authority to their own drops", rd.self_taken));
     let unright = unright_flag_grants(w, &rd);
     st.hit("may-grant right", true, !unright.is_empty(), i, w, || format!("may-grant grants {unright:?} made with no right"));
-    let unaudited = unaudited_flag_grants(w, v, &rd);
+    let unaudited = unaudited_flag_grants(w, &rd);
     st.hit("may-grant audited", true, !unaudited.is_empty(), i, w, || format!("may-grant grants {unaudited:?} stand past a lowering taking their need"));
     // reach: a key's grant written by a key and by a member, by may-grant, a key acting below
     // admin, and drops made by a lowering of a key's grant
@@ -2796,7 +2785,7 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
     // a node not trusting the lowering reads by the walk, each lowering judged once: a commit it
     // keeps past one is its failure only where the node is not shown that lowering as a dispute
     // (W10); shown, it is counted
-    let kept = unaudited_key_commits(w, v, &rd);
+    let kept = unaudited_key_commits(w, &rd);
     let shown = if kept.is_empty() { vec![] } else { disputes(w, rules, v) };
     let (told, kept): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(_, l)| shown.contains(l));
     st.hit("key audited", true, !kept.is_empty(), i, w, || format!("(commit, lowering) {kept:?}: commits show past a lowering of their key's grant, unlisted, no dispute shown"));
@@ -2811,7 +2800,7 @@ pub fn shrink_world(t: &Tiny, fails: &dyn Fn(&Tiny) -> bool) -> Tiny {
             let keep: Vec<Id> = (0..t.w.commits.len()).filter(|&j| j != k).collect();
             let (w2, map) = rebuild(&t.w, &keep);
             let m = |s: &Set| s.iter().filter_map(|i| map.get(i).copied()).collect::<Set>();
-            let v2 = View { held: m(&t.v.held), leaves: t.v.leaves.clone(), trust: m(&t.v.trust) };
+            let v2 = View { held: m(&t.v.held), trust: m(&t.v.trust) };
             let recv = keep.iter().map(|&j| t.recv[j].iter().filter_map(|i| map.get(i).copied()).collect()).collect();
             let t2 = Tiny { w: w2, v: v2, recv };
             if fails(&t2) {
@@ -2869,7 +2858,7 @@ pub fn tiny_trace(w: &World) -> String {
         if let Kind::Grant { holder, role, frontier, until, may_grant, finalize } = &c.kind {
             let what = if *finalize { "finalize".to_string() } else { format!("{role:?}{}{}", if *may_grant { " may grant" } else { "" }, until.map_or(String::new(), |u| format!(" until {u}"))) };
             let part = if w.parts(c.cid) > 1 { format!(" (commit {})", c.cid) } else { String::new() };
-            s += &format!("  {i}: {}{by} ts {}{part}{at}: {} := {what} listing {:?}\n", name(&c.author), c.ts, name(holder), frontier.values().flatten().collect::<Vec<_>>());
+            s += &format!("  {i}: {}{by} ts {}{part}{at}: {} := {what} listing {:?}\n", name(&c.author), c.ts, name(holder), frontier.iter().collect::<Vec<_>>());
         } else if matches!(c.kind, Kind::Content) {
             s += &format!("  {i}: {}{by} ts {}{at}: content\n", name(&c.author), c.ts);
         }

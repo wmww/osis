@@ -12,8 +12,7 @@ use osis_base::Tid;
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, Ts};
 use osis_perm::paths::{Commit, Delta, DeltaClass, GrantWrite, Fact, Holding, Key, MemStore, NameKey, Names, Pair, Part, PartKind, Paths, Right, Status, Store};
 use std::ops::Bound;
-use osis_perm::{Grant, WriteId};
-use std::sync::Arc;
+use osis_perm::{Frontier, Grant, WriteId};
 use roles_model::paths as m;
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
@@ -239,7 +238,7 @@ fn any_lookup_order_reads_alike() {
 /// A grant write on `on` along `path` setting `holder` to `role` (none: a removal), its frontier
 /// listing `list`.
 fn ew(on: u32, path: &[u32], holder: u32, role: Option<Role>, list: &[u64]) -> Part {
-    let frontier = Some(Arc::new(super::whole(&[H, M, X, Y, Z, W, A, B, C, N].map(t), list.iter().map(|&c| cid(c)))));
+    let frontier = Some(Frontier::new(list.iter().map(|&c| cid(c))));
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Thing(t(holder)), value: role.map(Grant::new), frontier }) }
 }
 
@@ -407,10 +406,10 @@ fn every_order_and_forget_of_a_destruction_racing_a_cut_reads_as_from_scratch() 
     in_every_order(&recs(), &c, |t, order| assert!(t.r == scratch, "order {order:?}"));
 }
 
-// A frontier leaf arriving (`Paths::sync`) that makes a lowering list what it dropped, and going again:
+// A held lowering given again (`Paths::sync`) with a list naming what it dropped, and back again:
 // each as from scratch, `Changed` exact, under every trust of the world.
 #[test]
-fn a_leaf_arriving_that_lists_a_drop_reads_as_from_scratch() {
+fn a_lowering_given_again_listing_a_drop_reads_as_from_scratch() {
     let c = forget_world();
     let mut listing = c.clone();
     listing[4] = commit(5, ms(5), H, vec![ew(A, &[], X, None, &[2])]);
@@ -459,7 +458,7 @@ fn liveness_reads_alike_in_every_arrival_order() {
 fn a_part_arriving_before_a_judged_lowering_is_dropped_by_it() {
     let mut w = m::account();
     let g = w.push(m::H, 1, &[m::A], m::T1, m::Kind::set(m::H, roles_model::Role::Admin));
-    w.push_marked(m::H, 6, &[], m::T1, m::Kind::set(m::A, roles_model::Role::None).listing(w.cut(&[g])), &[0]);
+    w.push_marked(m::H, 6, &[], m::T1, m::Kind::set(m::A, roles_model::Role::None).listing(m::list(&[g])), &[0]);
     let late = w.push(m::B, 2, &[m::A], m::T1, m::Kind::set(m::N5, roles_model::Role::None));
     let inp = input(&w, &m::View::all(&w));
     let mut one = Paths::single(&inp.records, BTreeSet::new());

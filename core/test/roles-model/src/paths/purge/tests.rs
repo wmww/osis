@@ -56,7 +56,7 @@ fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
             assert!(read(&w, &Rules::purging(), &trust).purged.is_empty(), "{names:?} {trust:?}");
         }
         assert_eq!(read(&w, &Rules { purge_at_key: true, ..Rules::purging() }, &[r]).purged.contains(&h), names == Names::Aspect, "{names:?}");
-        w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([q]))])));
+        w.edit(r, |k| k.listing(Set::from([q])));
         assert!(read(&w, &Rules::purging(), &[r]).purged.contains(&h), "{names:?}");
     }
 }
@@ -78,7 +78,7 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
         for trust in [vec![], vec![r]] {
             assert!(!read(&w, &Rules::purging(), &trust).purged.contains(&h), "{on_thing} {trust:?}");
         }
-        w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([q]))])));
+        w.edit(r, |k| k.listing(Set::from([q])));
         assert!(read(&w, &Rules::purging(), &[r]).purged.contains(&h), "{on_thing}");
     }
 }

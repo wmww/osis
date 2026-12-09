@@ -8,7 +8,7 @@
 
 use super::path::shape;
 use super::walk::{Counts, Key, Walk};
-use super::{By, Changed, Commit, Content, DeltaClass, List, Names, PartKind, Right, Scope, Stated, Status};
+use super::{By, Changed, Commit, Content, DeltaClass, Names, PartKind, Right, Scope, Stated, Status};
 use crate::types::{Frontier, WriteId};
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, Tid, Ts};
 use osis_base::flat::{Map, Set, SetMap};
@@ -321,7 +321,7 @@ impl Store for MemStore {
 pub(super) struct CommitFacts {
     author: Tid,
     /// Its grant writes' frontiers.
-    lists: Vec<(WriteId, Arc<List>)>,
+    lists: Vec<(WriteId, Frontier)>,
     /// The grants its grant writes set, each with the role it sets (spec/history.md §2
     /// Could hold the right).
     sets: Vec<(Pair, Role)>,
@@ -332,9 +332,8 @@ pub(super) struct Facts<S> {
     mint: Map<Tid, Holder>,
     /// The held role commits (a commit with a role-class part).
     commits: Map<CommitId, Arc<CommitFacts>>,
-    /// Per (commit, thing), the frontiers (grant writes) whose leaf of the thing lists it; under
-    /// no thing, those naming the commit whole (`List::whole`).
-    named: SetMap<(CommitId, Option<Tid>), WriteId>,
+    /// Per commit, the frontiers (grant writes) naming it.
+    named: SetMap<CommitId, WriteId>,
     /// Per grant, how many held grant writes set it at each role (`Role::ALL`'s order), whatever
     /// their validity: what a node that cannot judge reads (Could hold the right).
     ever: Map<Pair, [u32; 4]>,
@@ -347,10 +346,9 @@ impl<S: Store> Facts<S> {
         Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: Map::new(), named: SetMap::default(), ever: Map::new(), store, counts: Counts::default() }
     }
 
-    /// The grant writes whose list names commit `c`'s parts on `on`.
-    fn named_on(&self, c: &CommitId, on: &Tid) -> impl Iterator<Item = WriteId> + '_ {
-        let c = *c;
-        [Some(*on), None].into_iter().flat_map(move |t| self.named.get(&(c, t))).flatten().copied()
+    /// The grant writes whose list names commit `c`.
+    fn named(&self, c: &CommitId) -> impl Iterator<Item = WriteId> + '_ {
+        self.named.get(c).into_iter().flatten().copied()
     }
 
     /// A record that came: `t`'s record holder.
@@ -444,7 +442,7 @@ impl<S: Store> Facts<S> {
                             _ => Frontier::default(),
                         };
                         if matches!(f.class, FactClass::Snapshot { .. }) {
-                            out.snapshots.push((c.id, p.on, carries.commits().to_vec()));
+                            out.snapshots.push((c.id, carries.commits().to_vec()));
                         }
                         facts.push((f, carries));
                         out.deltas.push(id);
@@ -462,8 +460,8 @@ impl<S: Store> Facts<S> {
             }
             if role {
                 for (id, f) in &cf.lists {
-                    for (t, x) in f.keys() {
-                        self.named.insert((x, t), *id);
+                    for x in f.commits() {
+                        self.named.insert(*x, *id);
                     }
                 }
                 for (e, r) in &cf.sets {
@@ -496,9 +494,9 @@ impl<S: Store> Facts<S> {
                     }
                 }
                 for (id, f) in &cf.lists {
-                    for (t, x) in f.keys() {
-                        self.named.remove(&(x, t), id);
-                        out.listed.insert(x);
+                    for x in f.commits() {
+                        self.named.remove(x, id);
+                        out.listed.insert(*x);
                     }
                 }
             }
@@ -509,7 +507,7 @@ impl<S: Store> Facts<S> {
                 let Some(f) = self.store.remove(&id) else { continue };
                 match &f.class {
                     FactClass::Addendum(_) => out.listed.extend(f.class.listed()),
-                    FactClass::Snapshot { .. } => out.snapshots.push((*c, f.on, carried)),
+                    FactClass::Snapshot { .. } => out.snapshots.push((*c, carried)),
                     FactClass::Purge(_) if right.any() => out.scopes.extend(f.scope()),
                     _ => {}
                 }
@@ -529,28 +527,28 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    /// Whether a held list names commit `c` for thing `on`: a frontier's leaf or an addendum.
-    pub(super) fn in_a_list(&self, c: &CommitId, on: &Tid) -> bool {
-        self.named_on(c, on).next().is_some() || !self.addenda_listing(c).is_empty()
+    /// Whether a held list names commit `c`: a frontier or an addendum.
+    pub(super) fn in_a_list(&self, c: &CommitId) -> bool {
+        self.named(c).next().is_some() || !self.addenda_listing(c).is_empty()
     }
 
-    /// The held snapshots (delta, thing) that carry commit `c` and are not of `by`, or are of
-    /// `by` and do not carry it.
-    pub(super) fn carriers_moved(&self, c: &CommitId, by: &[WriteId]) -> Vec<(WriteId, Tid)> {
-        let snapshot = |s: &WriteId| self.store.get(s).filter(|f| matches!(f.class, FactClass::Snapshot { .. })).map(|f| f.on);
-        let want: BTreeSet<WriteId> = by.iter().filter(|s| snapshot(s).is_some()).copied().collect();
+    /// The held snapshots that carry commit `c` and are not of `by`, or are of `by` and do not
+    /// carry it.
+    pub(super) fn carriers_moved(&self, c: &CommitId, by: &[WriteId]) -> Vec<WriteId> {
+        let snapshot = |s: &WriteId| self.store.get(s).is_some_and(|f| matches!(f.class, FactClass::Snapshot { .. }));
+        let want: BTreeSet<WriteId> = by.iter().filter(|s| snapshot(s)).copied().collect();
         let now: BTreeSet<WriteId> = self.store.carrying(c).into_iter().collect();
-        now.symmetric_difference(&want).filter_map(|s| Some((*s, snapshot(s)?))).collect()
+        now.symmetric_difference(&want).filter(|s| snapshot(s)).copied().collect()
     }
 
     /// Brings the held snapshots carrying commit `c` to those of `by` held as snapshots. Returns
-    /// each snapshot (commit, thing) that carries `c` or stopped carrying it by this.
-    pub(super) fn set_carriers(&mut self, c: &CommitId, by: &[WriteId]) -> Vec<(CommitId, Tid)> {
+    /// the commit of each snapshot that carries `c` or stopped carrying it by this.
+    pub(super) fn set_carriers(&mut self, c: &CommitId, by: &[WriteId]) -> Vec<CommitId> {
         let moved = self.carriers_moved(c, by);
-        for (s, _) in &moved {
+        for s in &moved {
             self.store.carry(s, *c, by.contains(s));
         }
-        moved.into_iter().map(|(s, on)| (s.0, on)).collect()
+        moved.into_iter().map(|s| s.0).collect()
     }
 
     /// Whether `c`, a commit with no grant write, is held exactly as given: its deltas' facts, and
@@ -591,7 +589,7 @@ impl<S: Store> Facts<S> {
     fn namers(&self, d: &Fact, counts: &mut Counts) -> Vec<Namer> {
         let mut out = vec![];
         for c in self.named_as(d, counts) {
-            out.extend(self.named_on(&c, &d.on).map(Namer::Write));
+            out.extend(self.named(&c).map(Namer::Write));
             out.extend(self.addenda_listing(&c).into_iter().map(Namer::Addendum));
         }
         counts.content += out.len() as u64;
@@ -732,7 +730,7 @@ impl<S: Store> Facts<S> {
             counts.content += 1;
             tl.role_before(h, t, &d.pos) >= Some(d.needs)
         });
-        gave && self.named_on(&d.commit(), &d.on).any(|w| {
+        gave && self.named(&d.commit()).any(|w| {
             let w = &w;
             counts.content += 1;
             tl.applied_write(w).is_some_and(|(_, a)| a.explicit && a.key.author == d.author && a.key >= d.pos && a.value.filter(|v| v.alive_at(Some(a.key.ts))).map(|v| v.role) < Some(Role::Admin))
@@ -976,8 +974,7 @@ impl<S: Store> Facts<S> {
         for id in parts {
             let Some(cf) = self.commits.get(&id.0).filter(|cf| cf.lists.iter().any(|(w, _)| w == id)) else { continue };
             for s in self.store.own_covers(&cf.author) {
-                let on = self.store.get(&s).map(|f| f.on);
-                if on.is_some_and(|on| self.named_on(&s.0, &on).any(|n| n == *id)) {
+                if self.store.get(&s).is_some() && self.named(&s.0).any(|n| n == *id) {
                     out.insert(s.0);
                 }
             }
@@ -1152,9 +1149,9 @@ pub(super) struct Taken {
     /// Commits whose namers changed: listed by an addendum or a frontier that went or was read
     /// further.
     pub listed: BTreeSet<CommitId>,
-    /// The snapshots taken or forgotten (commit, thing), and those that came to carry a commit
-    /// or stopped, each with the commits concerned.
-    pub snapshots: Vec<(CommitId, Tid, Vec<CommitId>)>,
+    /// The snapshots taken or forgotten, and those that came to carry a commit or stopped, each
+    /// with the commits concerned.
+    pub snapshots: Vec<(CommitId, Vec<CommitId>)>,
     /// The new addenda.
     pub addenda: Vec<WriteId>,
     /// The scopes of the requests forgotten holding a right.

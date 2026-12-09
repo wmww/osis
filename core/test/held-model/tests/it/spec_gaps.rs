@@ -76,36 +76,9 @@ fn gaps_a_split_commit_is_judged_per_part_by_each_unit() {
     let wg = w;
     let rule = Rule::fixed();
     let st = wg.run(&rule, |_| {});
-    let rd = |s| wg.verdicts(&wg.reader(&rule, &st, s, &Set::new()), &Set::from([ids[0], ids[1]]));
+    let rd = |s| wg.verdicts(&wg.reader(&st, s, &Set::new()), &Set::from([ids[0], ids[1]]));
     assert_eq!(rd(D)[&ids[0]], Verdict::Invalid);
     assert_eq!(rd(R)[&ids[1]], Verdict::Valid);
-}
-
-/// A list entry names its part on its leaf's thing alone (finding 24; `wide` seed 14204407701,
-/// split, late and mint, shrunk): Z writes one commit in the split form, a part on D through
-/// [A, O] and a part on A directly; X removes Z from A listing the commit's part on D only (it
-/// lists what it chooses: nothing checks a list). The judge (roles-model `paths`,
-/// `World::in_leaves`) reads an entry per thing, so A's reader, holding the whole list, and the
-/// node holding everything both judge Z's part on A unlisted (invalid), under every rule.
-#[test]
-fn gaps_a_list_entry_names_its_part_on_its_leafs_thing_alone() {
-    let pw = paths::World::new(&[(X, A), (W, O), (Y, D)]);
-    let mut w = World::new(pw, &[A, O, D]);
-    let (x, wn, y, z) = (w.node(true, &[A]), w.node(true, &[O]), w.node(true, &[D]), w.node(true, &[A, D]));
-    w.write(x, |p| p.grant(X, 1, &[], A, Z, Role::Write, &[]));
-    w.write(wn, |p| p.grant(W, 1, &[], O, A, Role::Write, &[]));
-    w.write(y, |p| p.grant(Y, 1, &[], D, O, Role::Write, &[]));
-    let ids = w.write_parts(z, |p| p.split(Z, 2, Z, &[(&[A, O], D), (&[], A)]));
-    w.write(x, |p| p.grant(X, 3, &[], A, Z, Role::None, &[ids[0]]));
-    for (name, rule) in deliveries() {
-        let f = gap_fails(&w, &rule, &[]);
-        assert!(f.iter().all(|f| f.prop.starts_with("P1") || f.prop == "P8-promote") && !f.iter().any(|f| f.prop == "P1" && f.id == ids[1]), "{name}: {f:?}");
-    }
-    let wl = w;
-    let rule = Rule::fixed();
-    let st = wl.run(&rule, |_| {});
-    let full = wl.verdicts(&wl.full(&st, &Set::new()), &Set::from([ids[0], ids[1]]));
-    assert_eq!((full[&ids[0]], full[&ids[1]]), (Verdict::Valid, Verdict::Invalid));
 }
 
 /// A path entry opening late: K writes D along [A]; its entry opens only when Y's key commit on D
@@ -129,7 +102,7 @@ fn gaps_a_path_entry_opening_late_brings_its_evidence_then() {
     let rule = Rule::fixed();
     let mut seen = vec![];
     wg.run(&rule, |st| {
-        let v = wg.verdicts(&wg.reader(&rule, st, D, &Set::new()), &Set::from([c]));
+        let v = wg.verdicts(&wg.reader(st, D, &Set::new()), &Set::from([c]));
         seen.push((st.step, v.get(&c).copied(), wg.copies(st, D).contains(&g)));
     });
     assert_eq!(seen[2], (3, Some(Verdict::Pending), false), "{seen:?}");

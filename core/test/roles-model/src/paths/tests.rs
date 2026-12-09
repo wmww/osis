@@ -98,7 +98,7 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     let first = w.content(X, 8, &[A, ORG], T2);
     // T2's unit at a source that never held A: X's write and the grant riding with it
     let source = Set::from([first, gx]);
-    let v = View { held: evidence(&w, &Set::from([first]), &source), leaves: Some(Things::from([T2])), trust: Set::new() };
+    let v = View { held: evidence(&w, &Set::from([first]), &source), trust: Set::new() };
     assert!(judge(&w, &Rules::design(), &v).valid.contains(&first));
     let v = View { held: evidence(&w, &Set::from([first, r]), &source), ..v };
     assert!(!judge(&w, &Rules::design(), &v).shows(first));
@@ -133,7 +133,7 @@ fn a_grant_the_removal_does_not_list_falls_and_a_listed_one_stands() {
     let (mut w, gs, kc, r, later) = shared_by_x();
     let rd = fixed(&w, &[r]);
     assert!(!rd.applied.contains(&gs) && rd.role(A2, T1) == Gone && !rd.shows(kc) && !rd.shows(later), "{rd:?}");
-    let f = w.cut(&[gs]);
+    let f = list(&[gs]);
     w.edit(r, |k| k.listing(f));
     let rd = fixed(&w, &[r]);
     assert!(rd.applied.contains(&gs) && rd.role(A2, T1) == Write && rd.valid.contains(&kc) && rd.valid.contains(&later), "{rd:?}");
@@ -145,7 +145,7 @@ fn a_removal_the_removed_party_made_stands_only_where_listed() {
     let (mut w, out, r, kc) = unshared_by_x();
     let rd = fixed(&w, &[r]);
     assert!(!rd.applied.contains(&out) && rd.role(A2, T1) == Write && rd.valid.contains(&kc), "{rd:?}");
-    let f = w.cut(&[out]);
+    let f = list(&[out]);
     w.edit(r, |k| k.listing(f));
     let rd = fixed(&w, &[r]);
     assert!(rd.applied.contains(&out) && rd.role(A2, T1) == Gone && !rd.shows(kc), "{rd:?}");
@@ -212,9 +212,10 @@ fn repro_a_re_granted_writers_addendum_vouches() {
 
 // ---- Alike: a reader outside A ----
 
-/// X pairs N5 (H received it and lists it); N5 writes T1. The reader holds T1's unit, the
-/// removal logged there and the evidence.
-fn reader_of_t1() -> (World, View, Id) {
+/// X pairs N5 (H received it and lists it); N5 writes T1. A reader holding T1's unit, the
+/// removal logged there and the evidence reads as a member.
+#[test]
+fn a_reader_of_t1_reads_as_a_member() {
     let (mut w, ..) = paired();
     let g5 = w.grant(X, 2, &[], A, N5, Admin, &[]);
     let c = w.content(N5, 3, &[A], T1);
@@ -222,25 +223,10 @@ fn reader_of_t1() -> (World, View, Id) {
     w.content(N5, 8, &[A], T1);
     let all = View::all(&w).held;
     let unit: Set = all.iter().copied().filter(|&i| w.commits[i].on == T1 || i == r).collect();
-    let v = View { held: evidence(&w, &unit, &all), leaves: Some(Things::from([T1])), trust: Set::from([r]) };
+    let v = View { held: evidence(&w, &unit, &all), trust: Set::from([r]) };
     assert!(v.held.contains(&g5));
-    (w, v, c)
-}
-
-#[test]
-#[ignore = "notes/reference-models.md (roles-model paths): a reader holding only T's leaf cannot tell a listed grant on A from a dropped one"]
-fn repro_a_reader_with_its_things_leaf_reads_as_a_member() {
-    let (w, v, c) = reader_of_t1();
-    let member = design(&w, &v.trust.iter().copied().collect::<Vec<_>>());
+    let member = design(&w, &[r]);
     assert!(member.valid.contains(&c));
-    assert_eq!(judge(&w, &Rules::design(), &v).valid, member.valid);
-}
-
-#[test]
-fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
-    let (w, mut v, _) = reader_of_t1();
-    v.leaves = Some(Things::from([T1, A]));
-    let member = design(&w, &v.trust.iter().copied().collect::<Vec<_>>());
     assert_eq!(judge(&w, &Rules::design(), &v).valid, member.valid);
 }
 
@@ -347,7 +333,7 @@ fn two_nodes_removing_each_other_never_leave_no_admin() {
     for held in 0..8u32 {
         for trust in 0..4u32 {
             let pick = |bits: u32, ids: &[Id]| -> Set { ids.iter().enumerate().filter(|(k, _)| bits >> k & 1 == 1).map(|(_, i)| *i).collect() };
-            let v = View { held: pick(held, &[gx, rh, rx]), leaves: None, trust: pick(trust, &[rh, rx]) };
+            let v = View { held: pick(held, &[gx, rh, rx]), trust: pick(trust, &[rh, rx]) };
             for rules in [Rules::design(), Rules::fixed()] {
                 let n = admins(&judge(&w, &rules, &v));
                 assert!(n >= 1 && (n == 1 || !v.held.contains(&rh)), "{v:?}");
@@ -849,11 +835,9 @@ fn assert_holds(st: &Stats, what: &str) {
 /// Under the first round's reading the wanted behaviour fails where the findings say.
 #[test]
 #[ignore = "property"]
-fn the_notes_rules_fail_liveness_and_alike_plain() {
+fn the_notes_rules_fail_liveness_plain() {
     let st = random_from(0, 400, &Rules::design());
-    for k in ["liveness", "alike"] {
-        assert!(st.fails.contains_key(k), "{k}: {:?}", st.fails);
-    }
+    assert!(st.fails.contains_key("liveness"), "{:?}", st.fails);
 }
 
 /// Each fix alone is needed: without it the search fails.
@@ -862,7 +846,6 @@ fn the_notes_rules_fail_liveness_and_alike_plain() {
 fn each_fix_is_needed_plain() {
     let f = Rules::fixed();
     let cases = [
-        ("leaves", Rules { evidence_leaves: false, ..f }),
         ("no-void", Rules { self_void: false, ..f }),
         ("listed", Rules { stands: false, ..f }),
         ("exempt", Rules { exempt_chain: true, ..f }),
@@ -1460,7 +1443,7 @@ fn the_writers_rule_leaves_out_what_ends_the_removers_path_sooner() {
     let h_at = |rules: &Rules| {
         let mut w = w.clone();
         let l = writers_list(&w, rules, r, &recv);
-        let f = w.cut(&l);
+        let f = list(&l);
         w.edit(r, |k| k.listing(f));
         let rd = judge(&w, rules, &View::all(&w).trusting(&[r]));
         assert!(rd.applied.contains(&r) && rd.void.is_empty(), "{rd:?}");
@@ -1515,11 +1498,11 @@ fn the_writers_rule_reads_each_clause() {
 fn repro_an_idle_write_with_no_right_decides_nothing() {
     let mut w = account();
     w.push(Z, 12, &[], A, Kind::set(N6, Gone));
-    let again = w.push(N6, 8, &[], A, Kind::set(H, Admin).listing(w.cut(&[0])));
-    w.push(N6, 7, &[], A, Kind::set(H, Admin).until(9).listing(w.cut(&[0, 1])));
-    w.push(Z, 5, &[], A, Kind::set(N6, Admin).listing(w.cut(&[1, 2])));
+    let again = w.push(N6, 8, &[], A, Kind::set(H, Admin).listing(list(&[0])));
+    w.push(N6, 7, &[], A, Kind::set(H, Admin).until(9).listing(list(&[0, 1])));
+    w.push(Z, 5, &[], A, Kind::set(N6, Admin).listing(list(&[1, 2])));
     let r = w.push(H, 10, &[], A, Kind::set(Z, Gone));
-    w.commit(H, 2, &[], A, vec![Kind::set(Z, Admin).listing(w.cut(&[0, 2])), Kind::set(N6, Admin).until(4).listing(w.cut(&[1, 3, 4]))]);
+    w.commit(H, 2, &[], A, vec![Kind::set(Z, Admin).listing(list(&[0, 2])), Kind::set(N6, Admin).until(4).listing(list(&[1, 3, 4]))]);
     let all = fixed(&w, &[]);
     let less = judge(&w, &Rules::fixed(), &View::all(&w).without(&[again]));
     assert!(!all.applied.contains(&again) && all.applied.contains(&r), "{all:?}");
@@ -1939,7 +1922,7 @@ fn a_write_clearing_the_flag_audits_the_grants_made_by_it() {
     let rd = fixed(&w, &[]);
     assert!(rd.applied.contains(&plain) && rd.dropped.contains(&z));
     assert_eq!(fixed_but(&w, &[], |r| r.flag_falls = false).role(Z, T1), Role::Read);
-    w.edit(plain, |k| k.listing(BTreeMap::from([(T1, Set::from([z]))])));
+    w.edit(plain, |k| k.listing(Set::from([z])));
     let rd = fixed(&w, &[]);
     assert!(rd.applied.contains(&z) && rd.role(Z, T1) == Role::Read);
 }
@@ -1956,7 +1939,7 @@ fn an_ended_value_restores_its_flag_as_its_role() {
     let z = w.push(N5, 2, &[], A, Kind::set(Z, Role::Read));
     let c = w.content(N5, 2, &[], A);
     let ended = w.push(H, 4, &[], A, Kind::set(N5, Write).may_grant().until(3));
-    w.edit(ended, |k| k.listing(BTreeMap::from([(A, Set::from([z, c]))])));
+    w.edit(ended, |k| k.listing(Set::from([z, c])));
     w.grant(H, 5, &[], A, N5, Gone, &[]);
     let rd = fixed(&w, &[]);
     assert!(!rd.valid.contains(&c), "{rd:?}");
@@ -2138,7 +2121,7 @@ fn a_removed_authors_backdated_purge_takes_nothing() {
         assert!(!rd.valid.contains(&q) && rd.valid.contains(&qk), "{trust:?}");
         assert_eq!(rd.purged, Set::from([k]), "{trust:?}");
     }
-    w.edit(r, |kind| kind.listing(BTreeMap::from([(T1, Set::from([q]))])));
+    w.edit(r, |kind| kind.listing(Set::from([q])));
     assert!(fixed(&w, &[r]).purged.contains(&h));
 }
 
@@ -2196,7 +2179,7 @@ fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
     assert!(rd.valid.contains(&x) && rd.valid.contains(&bc));
     // under copies (the rule) both covers stay valid, so their copies show it, named or not
     assert!(judge(&w, &Rules::fixed(), &v).shows(x));
-    w.edit(r, |k| k.listing(BTreeMap::new()));
+    w.edit(r, |k| k.listing(Set::new()));
     assert!(judge(&w, &Rules::fixed(), &v).shows(x));
     let rd = judge(&w, &facts, &v);
     assert!(!rd.valid.contains(&x) && rd.valid.contains(&own));
@@ -2219,7 +2202,7 @@ fn a_fallen_cover_takes_nothing_honest() {
     let forgot = View::all(&w).trusting(&[r]).without(&[b, x]);
     let rd = judge(&w, &Rules::fixed(), &forgot);
     assert!(!rd.valid.contains(&b) && !rd.shows(x));
-    w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([xc]))])));
+    w.edit(r, |k| k.listing(Set::from([xc])));
     let rd = judge(&w, &Rules::fixed(), &forgot);
     assert!(rd.valid.contains(&xc) && rd.shows(b) && rd.shows(x));
 }
@@ -2268,7 +2251,7 @@ fn a_commit_of_several_writes_is_judged_part_by_part_its_own_path_last() {
         let ga = w.grant(H, 1, &[A, T1], D1, A, Admin, &[]);
         let own = w.commit(X, 5, &[], A, vec![Kind::set(X, Gone), Kind::set(B, Gone)]);
         let twice = w.commit(X, 5, &[], A, vec![Kind::set(N5, Admin), Kind::set(N5, Write)]);
-        let rec = w.commit(H, 5, &[A], D1, vec![Kind::set(T1, Gone).listing(w.cut(&[ga])), Kind::set(N5, Admin)]);
+        let rec = w.commit(H, 5, &[A], D1, vec![Kind::set(T1, Gone).listing(list(&[ga])), Kind::set(N5, Admin)]);
         (w, own, twice, rec)
     };
     let (w, own, twice, rec) = build();
@@ -2368,7 +2351,7 @@ fn a_link_key_used_after_redemption_keeps_nothing_past_the_sharers_removal() {
     let back = w.push(L, 2, &[], LK, Kind::set(z2, Role::Read));
     let before = fixed(&w, &[]);
     assert!(!before.applied.contains(&late) && before.applied.contains(&back) && before.role(z2, LK) == Role::Read);
-    let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&red)));
+    let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(list(&red)));
     for t in [&[][..], &[end]] {
         let rd = fixed(&w, t);
         assert!(rd.applied.contains(&end) && rd.dropped == Set::from([late, back]), "{t:?} {rd:?}");
@@ -2381,7 +2364,7 @@ fn a_link_key_used_after_redemption_keeps_nothing_past_the_sharers_removal() {
     let mut w = link();
     let red = redeem(&mut w, 3, R1);
     let back = w.push(L, 2, &[], LK, Kind::set(z2, Role::Read));
-    let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&[red[0], red[1], back])));
+    let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(list(&[red[0], red[1], back])));
     let rd = fixed(&w, &[end]);
     assert!(rd.applied.contains(&end) && rd.applied.contains(&back) && rd.role(z2, LK) == Role::Read, "{rd:?}");
 }
@@ -2429,7 +2412,7 @@ fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed(
                     (a, one(&mut w, t2.unwrap_or(4), R2))
                 }
             };
-            let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(w.cut(&list(&a, &b))));
+            let end = w.push(H, 6, &[A], LK, Kind::set(L, Gone).listing(list(&a, &b).iter().collect()));
             out.push((name, w, end, fixed, fair));
         };
         add("unseen", Some(3), 4, &|a, _| a.to_vec(), true, (Gone, Gone), (read, Gone));
@@ -2583,7 +2566,7 @@ fn a_detached_things_owner_writes_it_only_by_a_marked_direct_hop() {
     const T: Thing = 40;
     let mut w = World::new(&[(H, A), (A, T)]);
     let g = w.push(H, 1, &[A], T, Kind::set(H, Admin));
-    let cut = w.push(H, 2, &[], T, Kind::set(A, Gone).listing(w.cut(&[g])));
+    let cut = w.push(H, 2, &[], T, Kind::set(A, Gone).listing(list(&[g])));
     assert_eq!(w.hops(cut), [(H, A), (A, T)], "the removal of A's record grant rests on its descent");
     let by_descent = w.content(H, 3, &[], T);
     let through_a = w.content(H, 3, &[A], T);
@@ -2683,14 +2666,14 @@ fn a_marked_final_hop_is_the_last_grant() {
     let mut w = account();
     let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
     let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-    w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+    w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(list(&[gh, gb])));
     let r = w.push_marked(H, 3, &[], T1, Kind::set(B, Gone), &[0]);
     let rd = fixed(&w, &[]);
     assert!(rd.applied.contains(&r) && rd.role(B, T1) == Gone, "{rd:?}");
     let mut w = account();
     let gh = w.push(H, 1, &[A], T1, Kind::set(H, Role::Read).may_grant());
     let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-    w.push(B, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+    w.push(B, 2, &[], T1, Kind::set(A, Gone).listing(list(&[gh, gb])));
     let inv = w.push_marked(H, 3, &[], T1, Kind::set(Z, Role::Read), &[0]);
     let too_much = w.push_marked(H, 3, &[], T1, Kind::set(N5, Write), &[0]);
     let rd = fixed(&w, &[]);
@@ -2708,18 +2691,18 @@ fn a_party_with_both_routes_is_cut_off_by_removing_both() {
     let mut w = account();
     let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
     let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-    let detach = w.push(B, 3, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+    let detach = w.push(B, 3, &[], T1, Kind::set(A, Gone).listing(list(&[gh, gb])));
     let by_descent = w.content(H, 4, &[], T1);
     let marked = w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
     let rd = fixed(&w, &[]);
     assert!(rd.applied.contains(&gb) && rd.applied.contains(&detach), "{rd:?}");
     assert!(!rd.valid.contains(&by_descent) && rd.valid.contains(&marked), "{rd:?}");
-    let r = w.push(B, 5, &[], T1, Kind::set(H, Gone).listing(w.cut(&[marked])));
+    let r = w.push(B, 5, &[], T1, Kind::set(H, Gone).listing(list(&[marked])));
     let later = w.push_marked(H, 6, &[], T1, Kind::Content, &[0]);
     let rd = fixed(&w, &[]);
     assert!(rd.applied.contains(&r) && rd.valid.contains(&marked) && !rd.valid.contains(&later), "{rd:?}");
     assert_eq!(rd.role(H, T1), Gone);
-    w.edit(r, |k| k.listing(BTreeMap::new()));
+    w.edit(r, |k| k.listing(Set::new()));
     let rd = fixed(&w, &[]);
     assert!(rd.applied.contains(&r) && !rd.valid.contains(&marked), "unlisted, the marked write falls with the grant: {rd:?}");
 }
@@ -2733,7 +2716,7 @@ fn a_removed_far_ancestors_backdated_marked_writes_fall() {
     let mut w = account();
     let gh = w.push(H, 1, &[A], T1, Kind::set(H, Admin));
     let gb = w.push(H, 1, &[A], T1, Kind::set(B, Admin));
-    w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&[gh, gb])));
+    w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(list(&[gh, gb])));
     let r = w.push(B, 5, &[], T1, Kind::set(H, Gone));
     let back = w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
     let grant = w.push_marked(H, 4, &[], T1, Kind::set(Z, Admin), &[0]);
@@ -2758,13 +2741,13 @@ fn a_marked_hop_under_a_removal_with_a_list() {
     for (marked, listed) in [(true, true), (true, false), (false, true)] {
         let mut w = account();
         let gs: Vec<Id> = [H, B, N5].iter().map(|&h| w.push(H, 1, &[A], T1, Kind::set(h, Admin))).collect();
-        let detach = w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(w.cut(&gs)));
+        let detach = w.push(H, 2, &[], T1, Kind::set(A, Gone).listing(list(&gs)));
         let mark: &[usize] = if marked { &[0] } else { &[] };
         let gx = w.push_marked(H, 3, &[], T1, Kind::set(X, Write), mark);
         let hc = w.push_marked(H, 4, &[], T1, Kind::Content, &[0]);
         let xc = w.content(X, 5, &[], T1);
         let list = if listed { vec![hc, gx] } else { vec![hc] };
-        let r = w.push(B, 6, &[], T1, Kind::set(H, Gone).listing(w.cut(&list)));
+        let r = w.push(B, 6, &[], T1, Kind::set(H, Gone).listing(list.iter().collect()));
         for t in [&[][..], &[r]] {
             let rd = fixed(&w, t);
             let ctx = format!("{marked} {listed} {t:?}: {rd:?}");
@@ -2899,12 +2882,12 @@ fn an_unapplied_grant_changes_nothing_observed() {
 fn h_lowers_n5(listing: &[Id]) -> (World, Id) {
     let mut w = account();
     let h = w.push(H, 7, &[], A, Kind::set(N5, Write).may_grant());
-    w.push(N5, 4, &[], A, Kind::set(Z, Write).may_grant().listing(w.cut(&[h])));
+    w.push(N5, 4, &[], A, Kind::set(Z, Write).may_grant().listing(list(&[h])));
     w.push(H, 4, &[], A, Kind::set(N5, Admin));
     w.push(H, 4, &[], A, Kind::set(Z, Admin));
-    w.push(Z, 5, &[], A, Kind::set(H, Role::Read).listing(w.cut(&[0, 1, 2, 3])));
-    w.push(Z, 5, &[], A, Kind::set(N5, Role::Read).listing(w.cut(&[0, 2, 3])));
-    let f = w.cut(listing);
+    w.push(Z, 5, &[], A, Kind::set(H, Role::Read).listing(list(&[0, 1, 2, 3])));
+    w.push(Z, 5, &[], A, Kind::set(N5, Role::Read).listing(list(&[0, 2, 3])));
+    let f = list(listing);
     w.edit(h, |k| k.listing(f));
     (w, h)
 }
@@ -2956,8 +2939,8 @@ fn a_grant_applying_nowhere_gives_a_lowering_its_verdict() {
     let mut w = account();
     let r = w.push(H, 6, &[], A, Kind::set(N5, Gone));
     w.commit(N5, 2, &[], A, vec![Kind::set(H, Admin).until(4), Kind::set(B, Admin)]);
-    let b = w.push(B, 4, &[], A, Kind::set(H, Admin).listing(w.cut(&[1, 2])));
-    w.push(H, 2, &[], A, Kind::set(N5, Admin).listing(w.cut(&[b])));
+    let b = w.push(B, 4, &[], A, Kind::set(H, Admin).listing(list(&[1, 2])));
+    w.push(H, 2, &[], A, Kind::set(N5, Admin).listing(list(&[b])));
     for rules in [Rules::fixed(), Rules { until: Until::AtKey, ..Rules::fixed() }] {
         let v = View::all(&w);
         let rd = judge(&w, &rules, &v);
@@ -2976,7 +2959,7 @@ fn a_grant_applying_nowhere_gives_a_lowering_its_verdict() {
 fn b_ends_h(end: Kind) -> (World, Id, Id, Vec<Vec<Id>>) {
     let mut w = account();
     w.push(H, 5, &[], A, Kind::set(B, Admin));
-    w.push(B, 6, &[], A, end.listing(w.cut(&[0])));
+    w.push(B, 6, &[], A, end.listing(list(&[0])));
     w.push(B, 7, &[], A, Kind::set(Z, Admin));
     let g = w.push(Z, 8, &[], A, Kind::set(H, Admin));
     let r = w.push(H, 12, &[], A, Kind::set(B, Gone));
@@ -3046,8 +3029,8 @@ fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {
     let mut w = account();
     let gb = w.push(H, 2, &[], A, Kind::set(B, Admin));
     let gn = w.push(H, 2, &[], A, Kind::set(N6, Admin));
-    let r = w.push(N6, 3, &[], A, Kind::set(H, Gone).listing(w.cut(&[gn])));
-    let ends = w.commit(B, 3, &[], A, vec![Kind::set(H, Admin).until(5).listing(w.cut(&[gb, gn])), Kind::set(N6, Admin).until(5).listing(w.cut(&[gb]))]);
+    let r = w.push(N6, 3, &[], A, Kind::set(H, Gone).listing(list(&[gn])));
+    let ends = w.commit(B, 3, &[], A, vec![Kind::set(H, Admin).until(5).listing(list(&[gb, gn])), Kind::set(N6, Admin).until(5).listing(list(&[gb]))]);
     let v = View::all(&w);
     let at_key = judge(&w, &Rules { until: Until::AtKey, ..Rules::fixed() }, &v);
     assert!(at_key.applied.is_superset(&Set::from([r, ends[0], ends[1]])) && at_key.dropped.contains(&gb), "{at_key:?}");
@@ -3071,12 +3054,12 @@ fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {
 fn an_end_judged_at_its_key_lets_an_idle_write_lengthen_a_grant() {
     let mut w = account();
     w.push(N5, 5, &[], A, Kind::set(Z, Admin));
-    let g = w.push(Z, 5, &[], A, Kind::set(B, Admin).listing(w.cut(&[0])));
-    w.push(H, 2, &[], A, Kind::set(N6, Admin).listing(w.cut(&[0, 1])));
+    let g = w.push(Z, 5, &[], A, Kind::set(B, Admin).listing(list(&[0])));
+    w.push(H, 2, &[], A, Kind::set(N6, Admin).listing(list(&[0, 1])));
     let end = w.push(Z, 5, &[], A, Kind::set(B, Admin).until(7));
     w.push(N6, 5, &[], A, Kind::set(N5, Gone));
     let r = w.push(N5, 7, &[], A, Kind::set(N6, Gone));
-    w.commit(N6, 3, &[], A, vec![Kind::set(B, Admin).until(5), Kind::set(N5, Admin).listing(w.cut(&[0, 1, 2, 3, 5]))]);
+    w.commit(N6, 3, &[], A, vec![Kind::set(B, Admin).until(5), Kind::set(N5, Admin).listing(list(&[0, 1, 2, 3, 5]))]);
     let v = View::all(&w).trusting(&[r]);
     let at_key = Rules { until: Until::AtKey, ..Rules::fixed() };
     let rd = judge(&w, &at_key, &v);
@@ -3105,7 +3088,7 @@ fn an_end_judged_at_its_key_lets_a_made_up_key_end_the_removers_admin() {
     let (mut w, gx, _) = paired();
     let gz = w.push(X, 1, &[], A, Kind::set(Z, Admin));
     let end = w.push(Z, 2, &[], A, Kind::set(H, Admin).until(7));
-    let r = w.push(H, 6, &[], A, Kind::set(X, Gone).listing(w.cut(&[gx])));
+    let r = w.push(H, 6, &[], A, Kind::set(X, Gone).listing(list(&[gx])));
     let at_key = Rules { until: Until::AtKey, ..Rules::fixed() };
     let rd = judge(&w, &at_key, &View::all(&w));
     assert!(rd.applied.is_superset(&Set::from([r, end])) && rd.dropped.contains(&gz) && rd.role(H, A) == Gone, "{rd:?}");
@@ -3475,7 +3458,7 @@ fn an_addendum_answers_the_cut_it_is_against_alone() {
 }
 
 /// Z's one commit writes CT through [A] and A directly; M cuts (A, CT), then H removes Z listing
-/// the commit in both leaves: the part on A stands by H's list; the part on CT falls to M's cut,
+/// the commit: the part on A stands by H's list; the part on CT falls to M's cut,
 /// which H's list does not answer.
 #[test]
 fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
@@ -3489,44 +3472,36 @@ fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     assert!(any_cut(&w).valid.contains(&parts[0]));
 }
 
-// ---- A list entry names its part on its leaf's thing alone (notes/reference-models.md, evidence 24) ----
+// ---- A list entry names its commit whole (spec/validity.md §1.8 The list) ----
 
 /// Z writes one commit with a part on T1 through [A] and a part on A; H removes Z from A listing
-/// the commit in T1's leaf alone. The entry names the part on T1, not the part on A: a reader of A
-/// holds no leaf of T1, so only this reading is one every node can make. Listed in both leaves
-/// (the honest remover: each part resting on the lowered grant, in its own thing's leaf), both stand.
+/// the part on T1: the entry names the commit, so both parts stand; listing nothing, both fall.
 #[test]
-fn a_list_entry_names_its_part_on_its_leafs_thing_alone() {
-    let (mut w, ..) = paired();
-    w.grant(H, 1, &[], A, Z, Write, &[]);
-    let parts = w.split(Z, 2, Z, &[(&[A], T1), (&[], A)]);
-    let (on_t1, on_a) = (parts[0], parts[1]);
-    let mut w2 = w.clone();
-    w.grant(H, 4, &[], A, Z, Gone, &[on_t1]);
-    let rd = fixed(&w, &[]);
-    assert!(rd.valid.contains(&on_t1) && !rd.shows(on_a), "{rd:?}");
-    let honest = w2.through((Z, A), |_| true);
-    assert!(honest.contains(&on_t1) && honest.contains(&on_a));
-    w2.grant(H, 4, &[], A, Z, Gone, &honest);
-    let rd = fixed(&w2, &[]);
-    assert!(rd.valid.contains(&on_t1) && rd.valid.contains(&on_a), "{rd:?}");
+fn a_list_entry_names_its_commit_whole() {
+    for listed in [false, true] {
+        let (mut w, ..) = paired();
+        w.grant(H, 1, &[], A, Z, Write, &[]);
+        let parts = w.split(Z, 2, Z, &[(&[A], T1), (&[], A)]);
+        w.grant(H, 4, &[], A, Z, Gone, if listed { &parts[..1] } else { &[] });
+        let rd = fixed(&w, &[]);
+        assert!(rd.shows(parts[0]) == listed && rd.shows(parts[1]) == listed, "listed {listed}: {rd:?}");
+    }
 }
 
-/// The same for a grant-class part, which a lowering's audit drops: X's one commit grants K write
-/// on T1 through [A] and B write on A; H removes X from A listing the commit in T1's leaf alone:
-/// the grant on T1 stays, the grant on A drops; listed in both leaves, both stay.
+/// The same for grant-class parts, which a lowering's audit drops: X's one commit grants K write
+/// on T1 through [A] and B write on A; H removes X from A listing the part on T1: both stay;
+/// listing nothing, both drop.
 #[test]
-fn a_list_entry_keeps_an_grant_class_part_on_its_leafs_thing_alone() {
-    for both in [false, true] {
+fn a_list_entry_keeps_every_grant_class_part_of_its_commit() {
+    for listed in [false, true] {
         let mut w = World::new(&[(H, A), (A, T1)]);
         w.grant(H, 1, &[], A, X, Admin, &[]);
         let on_t1 = w.push(X, 2, &[A], T1, Kind::set(K, Write));
         let on_a = w.push(X, 2, &[], A, Kind::set(B, Write));
         w.group(&[on_t1, on_a]);
-        let list = if both { w.cut(&[on_t1, on_a]) } else { w.cut(&[on_t1]) };
-        w.push(H, 4, &[], A, Kind::set(X, Gone).listing(list));
+        w.push(H, 4, &[], A, Kind::set(X, Gone).listing(list(&[on_t1][..usize::from(listed)])));
         let rd = fixed(&w, &[]);
-        assert!(rd.applied.contains(&on_t1) && rd.applied.contains(&on_a) == both, "both {both}: {rd:?}");
+        assert!(rd.applied.contains(&on_t1) == listed && rd.applied.contains(&on_a) == listed, "listed {listed}: {rd:?}");
     }
 }
 
@@ -3680,7 +3655,7 @@ fn a_removed_nodes_backdated_key_grant_falls_where_its_removal_is_trusted() {
     let mut w = account();
     let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
     let attach = w.push(X, 4, &[], A, Kind::set(TK, Admin));
-    let th = w.push_signed(TK, A, 5, &[], A, Kind::set(H, Gone).listing(w.cut(&[gx])));
+    let th = w.push_signed(TK, A, 5, &[], A, Kind::set(H, Gone).listing(list(&[gx])));
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let t = fixed(&w, &[r]);
     assert!(t.dropped.contains(&attach) && !t.applied.contains(&th) && t.applied.contains(&r), "{t:?}");
@@ -3708,7 +3683,7 @@ fn removing_a_key_drops_what_it_signed_unless_listed() {
         (w, add, c1, g1, c2, g2)
     };
     let (mut w, _, c1, g1, c2, g2) = base();
-    let f = w.cut(&[c1, g1]);
+    let f = list(&[c1, g1]);
     let r = w.push_signed(RK, A, 5, &[], A, Kind::set(TK, Gone).listing(f));
     for trust in [vec![], vec![r]] {
         let rd = fixed(&w, &trust);
@@ -3728,7 +3703,7 @@ fn removing_a_key_drops_what_it_signed_unless_listed() {
     // lists RK's add of TK, which its own key rests on)
     let (mut w, add, ..) = base();
     let by_rk = w.push_signed(RK, A, 5, &[], A, Kind::set(TK, Gone));
-    let by_tk = w.push_signed(TK, A, 5, &[], A, Kind::set(RK, Gone).listing(w.cut(&[add])));
+    let by_tk = w.push_signed(TK, A, 5, &[], A, Kind::set(RK, Gone).listing(list(&[add])));
     let v = View::all(&w);
     let rd = judge(&w, &Rules::fixed(), &v);
     assert!(rd.applied.contains(&by_rk) && !rd.applied.contains(&by_tk) && rd.key_role(RK, A) == Admin, "{rd:?}");
@@ -3785,7 +3760,7 @@ fn a_key_removal_dropping_its_own_keys_add_is_void() {
     let rd = fixed(&w, &[]);
     assert!(rd.voided.contains(&r) && rd.key_role(RK, A) == Admin && rd.key_role(TK, A) == Admin, "{rd:?}");
     assert!(fixed_but(&w, &[], |r| r.key_hop = false).applied.contains(&r));
-    w.edit(r, |k| k.listing(BTreeMap::from([(A, Set::from([add]))])));
+    w.edit(r, |k| k.listing(Set::from([add])));
     let rd = fixed(&w, &[]);
     assert!(rd.applied.contains(&r) && rd.key_role(RK, A) == Gone && rd.key_role(TK, A) == Admin, "{rd:?}");
 }
@@ -3889,7 +3864,7 @@ fn a_lowered_keys_grant_standing_where_nothing_is_trusted_is_shown() {
         w.push(H, 1, &[], A, Kind::set(x, Admin));
         let g = by(&mut w, x, 4, Kind::set(z, Admin));
         let c = by(&mut w, z, 5, Kind::Content);
-        let cut = w.cut(&[g]);
+        let cut = list(&[g]);
         by(&mut w, z, 5, Kind::set(x, Write).listing(cut));
         let late = by(&mut w, z, 6, Kind::set(B, Admin));
         let out = w.commit(H, 7, &[], A, vec![Kind::set(x, Gone), Kind::set(z, Gone)]);

@@ -121,7 +121,7 @@ fn f42_the_grant_writes_on_a_writes_key_hop_are_evidence() {
     assert_eq!(fails(&w, &rule), vec![]);
     let st = w.run(&rule, |_| {});
     assert!(st.entries[&D].contains(&grant));
-    assert_eq!(w.verdicts(&w.reader(&rule, &st, D, &Set::new()), &Set::from([c]))[&c], Verdict::Valid);
+    assert_eq!(w.verdicts(&w.reader(&st, D, &Set::new()), &Set::from([c]))[&c], Verdict::Valid);
 }
 
 /// Finding 43 (spec/commits.md §4 Unjudgeable): the key hop is a hop. KEY, signing as A (minted by

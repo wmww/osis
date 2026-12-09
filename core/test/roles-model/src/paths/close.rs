@@ -222,14 +222,12 @@ pub fn as_self_removals(w: &World) -> Option<(World, View)> {
     for i in 0..w.commits.len() {
         let Kind::Grant { frontier, .. } = &w.commits[i].kind else { continue };
         let ends = |j: Id| w.sets(i) == rw.sets(j);
-        let named: Vec<Id> = extra.iter().flat_map(|(c, js)| js.iter().copied().filter(move |&j| frontier.values().any(|l| l.contains(c)) || ends(j))).collect();
+        let named: Vec<Id> = extra.iter().flat_map(|(c, js)| js.iter().copied().filter(move |&j| frontier.iter().any(|&e| w.names(e, *c)) || ends(j))).collect();
         if named.is_empty() {
             continue;
         }
         let mut f = frontier.clone();
-        for (t, l) in rw.cut(&named) {
-            f.entry(t).or_default().extend(l);
-        }
+        f.extend(named);
         rw.edit(i, |k| k.listing(f));
     }
     let v = View::all(&rw);

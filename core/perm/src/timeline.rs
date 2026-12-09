@@ -47,7 +47,7 @@ impl Held {
     pub fn commit(&self) -> paths::Commit {
         let mut parts = self.parts.clone();
         if let Some(r) = &self.role {
-            let list = r.frontier.as_ref().map(|f| Arc::new(paths::List::whole((**f).clone())));
+            let list = r.frontier.as_ref().map(|f| (**f).clone());
             parts.extend(r.ops.iter().map(|o| paths::Part { on: o.target, path: r.path_to(&o.target).to_vec(), direct: r.direct, kind: paths::PartKind::Grant(paths::GrantWrite { holder: o.holder, value: o.grant, frontier: list.clone() }) }));
         }
         paths::Commit { id: self.id, ts: self.ts, author: self.author, key: self.key, parts }

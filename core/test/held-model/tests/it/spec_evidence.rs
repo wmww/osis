@@ -58,7 +58,7 @@ fn p8_a_promotion_after_a_complete_pass_is_reversed_by_a_later_write() {
     let rule = Rule::fixed();
     let mut taken: Vec<(usize, Id)> = vec![];
     let st = w.run(&rule, |st| {
-        let seen = w.reader(&rule, st, D, &Set::new());
+        let seen = w.reader(st, D, &Set::new());
         for i in w.promotions(&seen, &w.bodies(D, &st.units, &seen.v.held)) {
             taken.push((st.step, i));
         }
@@ -184,7 +184,7 @@ fn gap_judged_against_everything_the_reader_fails() {
     let w = org_apart();
     let st = w.run(&Rule::fixed(), |_| {});
     let full = w.verdicts(&w.full(&st, &Set::new()), &st.written);
-    let rd = w.verdicts(&w.reader(&Rule::fixed(), &st, D, &Set::new()), &w.owed_bodies(&st, D));
+    let rd = w.verdicts(&w.reader(&st, D, &Set::new()), &w.owed_bodies(&st, D));
     assert!(rd.iter().any(|(i, v)| *v != full[i]), "{rd:?} {full:?}");
     assert_eq!(w.p1(&Rule::fixed(), &st), vec![]);
 }
@@ -218,7 +218,7 @@ fn keysets_a_rotation_carries_the_lowerings_its_writer_holds() {
     w.run(&rule, |st| at.push(st.entries[&D].contains(&r)));
     assert_eq!(at, [false, false, false, true, true]);
     let st = w.run(&rule, |_| {});
-    let v = w.verdicts(&w.reader(&rule, &st, D, &Set::new()), &Set::from([ks, late]));
+    let v = w.verdicts(&w.reader(&st, D, &Set::new()), &Set::from([ks, late]));
     assert_eq!((v[&ks], v[&late]), (Verdict::Valid, Verdict::Invalid));
     let f = fails(&w, &Rule { keysets: false, ..rule });
     assert!(f.iter().any(|f| f.prop == "P11" && f.unit == D && f.id == r), "{f:?}");
@@ -239,25 +239,6 @@ fn carrying() -> (World, [Id; 3]) {
     (w, [r, ks, late])
 }
 
-/// Finding 4, the list whole (notes/write-path.md §2, E4): K (admin of A) grants Z on A; Z
-/// writes D; X removes K, its list naming the grant. A copy of the removal under D carries its
-/// whole list, so D's reader reads the grant listed; reading only its unit's entries (the control
-/// `Lists::Unit`) it reads the grant unlisted and drops it (roles-model finding 5, through units).
-#[test]
-fn f4_a_reader_needs_the_leaf_of_each_evidence_copy() {
-    let pw = roles_model::paths::World::new(&[(X, A), (Y, D)]);
-    let mut w = World::new(pw, &[A, D]);
-    let (x, y, k, z) = (w.node(true, &[A, D]), w.node(true, &[D]), w.node(true, &[A]), w.node(true, &[]));
-    w.write(x, |p| p.grant(X, 1, &[], A, K, Role::Admin, &[]));
-    w.write(y, |p| p.grant(Y, 1, &[], D, A, Role::Write, &[]));
-    let gz = w.write(k, |p| p.grant(K, 2, &[], A, Z, Role::Write, &[]));
-    let zc = w.write(z, |p| p.content(Z, 3, &[A], D));
-    w.write(x, |p| p.grant(X, 6, &[], A, K, Role::None, &[gz]));
-    let f = fails(&w, &Rule { lists: Lists::Unit, ..Rule::fixed() });
-    assert!(f.iter().any(|f| f.prop == "P1" && f.unit == D && f.id == zc && f.reader == Some(Verdict::Invalid)), "{f:?}");
-    assert_eq!(fails(&w, &Rule::fixed()), vec![]);
-}
-
 /// Finding 5: a reader holding part of a path's evidence judges where it should wait. D's reader
 /// holds K's write and K's grant on A but not X's earlier removal (stamped before the write): no
 /// grant lacks a setter, so the write is not pending, and it reads valid until the removal comes.
@@ -271,12 +252,12 @@ fn f5_partial_evidence_judges_before_a_complete_pass() {
     // the removed writer's write (stamped after the removal) without the removal
     let late = *st.entries[&D].iter().max().unwrap();
     let r = st.written.iter().copied().find(|&i| w.removes(i).is_some()).unwrap();
-    let v = w.reader(&Rule::fixed(), &st, D, &Set::from([r]));
+    let v = w.reader(&st, D, &Set::from([r]));
     assert_eq!(w.verdicts(&v, &Set::from([late]))[&late], Verdict::Valid);
-    assert_eq!(w.verdicts(&w.reader(&Rule::fixed(), &st, D, &Set::new()), &Set::from([late]))[&late], Verdict::Invalid);
+    assert_eq!(w.verdicts(&w.reader(&st, D, &Set::new()), &Set::from([late]))[&late], Verdict::Invalid);
     // with no grant write on K's grant at all, it pends
     let g = 0;
-    let v = w.reader(&Rule::fixed(), &st, D, &Set::from([g, r]));
+    let v = w.reader(&st, D, &Set::from([g, r]));
     assert_eq!(w.verdicts(&v, &Set::from([late]))[&late], Verdict::Pending);
     // and judged from the same partial evidence the node holding everything else agrees (locality)
     assert_eq!(w.p5_order(&Rule::fixed(), &st, 5).0, vec![]);
@@ -406,7 +387,7 @@ fn one_unit_reader_judges_as_everything_large() {
 
 fn variants() -> Vec<(&'static str, Rule)> {
     let d = Rule::fixed();
-    vec![("fixed", d), ("atlog", Rule { placement: Placement::AtLog, ..d }), ("unit-lists", Rule { lists: Lists::Unit, ..d }), ("stamped-only", stamped_only())]
+    vec![("fixed", d), ("atlog", Rule { placement: Placement::AtLog, ..d }), ("stamped-only", stamped_only())]
 }
 
 /// Every check at every step of `w` under `rule`: failures by property.

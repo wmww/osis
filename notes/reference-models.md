@@ -17,7 +17,7 @@ core/test/roles-model/src/paths.rs, `src/paths/story.rs`, tests `src/paths/tests
 Rules of notes/write-path.md §1, each with what fails without it.
 1. A role write the removal's list does not name falls, whoever else received it: no rule over the held set tells the hostile key's world from the honest one (notes/removal.md, Nothing vouches for a role write). The user redoes it as their own.
 4, 7, 12, 15. **A removal's authority against its own audit** (W4, L3): a removal whose drops take its own standing is void (else a removed admin's empty-list removal drops grants and then does not apply); its writer leaves out, in the order received, what would unmake it (else listing everything blesses the removed admin's removal of the remover); no reader reads an entry as absent (every such reader rule is circular or lets junk grants strike entries); nothing on the removal's own chain is exempt (else a backdated grant to a made-up key survives).
-5. A reader must see a removal's whole list, not one thing's part of it (E4).
+5. A reader reads a removal's whole list, never one thing's part of it (E4): a reader seeing only its things' part reads listed writes as unlisted (alike fails). The models carry lists whole (an entry names its commit), so no control is left.
 6. Both sides of a standing dispute stop rotating: an epoch covering a departure the node's walk does not apply is the other side's, read but never current (`Withdraw::SideOnly`).
 9, 56. Re-grant counts from each hop's first write made by right, applied or dropped (C1, C2): counting any first write lets an idle grant by a party without the role move a first point back; counting only applied ones loses the collateral grantee.
 10. No addendum counts for a commit of its own author: else a removed node vouches for its own backdated writes through another path.
@@ -64,7 +64,7 @@ core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_d
 ### Findings (evidence)
 1, 17, 18, 20, 23, 38. **The gap**: lazy delivery reaches no further than an honest node holding the removal (or the grant) and syncing the unit; a removed writer's other route, a read hop, or a grant nobody syncing S holds all land there: issues/removed-key-writes-show-far.md.
 2, 3. Copies are a function of current holdings, never placed once: placed at logging, a reader pends for good when a thing leaves the unit, a removal no body needed never arrives, and copies outlive what needed them.
-4. A copy carries its lowering's list whole (E4): a reader seeing only its unit's part of a list drops listed grants.
+4. A copy carries its lowering's list whole (E4; paths 5).
 5, 7. A verdict on partial evidence is provisional: no rule over the held set tells partial from complete evidence, so verdicts are final only after a complete pass, and promotion and store deletes wait for one.
 6. A lowering is evidence of every commit its verdict reads, not only those it lists: kept only with what it names, an unnamed invalid commit pends for good once the named one is forgotten.
 8. A split commit brings each thing's evidence only to that thing's unit.
@@ -73,7 +73,6 @@ core/test/held-model/src/evidence.rs, tests `tests/it/spec_evidence.rs`, `spec_d
 12, 33. A body judged invalid is dropped at once and can be lost though a node holding everything shows it; waiting for a complete pass would only narrow this, since an earlier-ordered removal arriving late moves a verdict after a complete pass too.
 19. A removal on a hop reaches the units reading through the removed-from thing by chain-holder stubs (notes/stubs.md).
 21. Keys open through record grants: a record grant is an admin grant from the mint admin, standing from the thing's creation.
-24. A list entry is read as naming its commit's parts on every thing; the lists in the models are still per-thing leaves (issues/models-lag.md).
 25. Only a removal waits for the creation of the entry it resets; waiting on every reset fails P1.
 26. A cut's list answers for itself alone (paths 44).
 39. In the model the removed writer reads its closure as if what it withholds were never written.

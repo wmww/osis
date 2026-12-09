@@ -227,11 +227,8 @@ impl Timeline {
                         let p = &c.parts[i];
                         let kinds = match &p.body {
                             Body::Held(Delta::Grant(e)) if c.is_role() => {
-                                // one leaf per thing: an entry names its commit's parts on that thing
-                                let mut frontier: BTreeMap<paths::Thing, paths::Set> = BTreeMap::new();
-                                for x in c.frontier.iter().flatten().flat_map(|&x| all(&tl, x)) {
-                                    frontier.entry(on[x]).or_default().insert(x);
-                                }
+                                // an entry names its commit whole
+                                let frontier: paths::Set = c.frontier.iter().flatten().flat_map(|&x| all(&tl, x)).collect();
                                 // a removal carrying no frontier is a finalize, where it is no self-removal (the world reads that)
                                 let removal = e.role.is_none() || e.until == Some(0);
                                 vec![Kind::Grant { holder: tl.names.thing(e.holder), role: role(e.role), until: e.until.map(|u| time(until(u))), frontier, may_grant: e.may_grant, finalize: removal && c.frontier.is_none() }]
@@ -300,7 +297,7 @@ impl Timeline {
             }
         }
         // what the node could state now: a request along each path giving it write in the end
-        let first = paths::judge(&tl.w, &RULES(), &View { held: held.clone(), leaves: None, trust: paths::Set::new() });
+        let first = paths::judge(&tl.w, &RULES(), &View { held: held.clone(), trust: paths::Set::new() });
         let end = time(u64::MAX);
         let things: BTreeSet<ThingId> = sorted.iter().flat_map(|c| c.parts.iter().map(|p| p.thing)).collect();
         if tl.world.known(j.me) {
@@ -314,7 +311,7 @@ impl Timeline {
                 }
             }
         }
-        (tl.rd, tl.rights) = paths::judge_rights(&tl.w, &RULES(), &View { held, leaves: None, trust: paths::Set::new() });
+        (tl.rd, tl.rights) = paths::judge_rights(&tl.w, &RULES(), &View { held, trust: paths::Set::new() });
         tl
     }
 

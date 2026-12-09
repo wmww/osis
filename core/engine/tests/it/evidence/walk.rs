@@ -4,10 +4,9 @@
 //! are built by hand with real stated paths, the walk's plain input, with a minimal adapter (`Node`) from it to the derivation's `Part`s.
 use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, SignKey, Tid, Ts, Time};
 use osis_engine::evidence::{CopyId, Evidence, Kind, Part, Write};
-use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, List, Part as PPart, PartKind, Paths};
-use osis_perm::{Grant, WriteId};
+use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Part as PPart, PartKind, Paths};
+use osis_perm::{Frontier, Grant, WriteId};
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 const X: u8 = 1;
 const Y: u8 = 2;
@@ -52,9 +51,7 @@ impl World {
     /// on it directly).
     fn set(&mut self, t: u64, author: u8, on: u8, holder: u8, role: Option<Role>, frontier: &[CommitId]) -> CommitId {
         let value = role.map(Grant::new);
-        // A1's single list: each commit in the leaf of every thing it writes
-        let entries = frontier.iter().flat_map(|x| self.commits.iter().filter(move |c| c.id == *x).flat_map(|c| c.parts.iter().map(|p| (p.on, c.id))));
-        let frontier = Some(Arc::new(List::new(entries.collect::<Vec<_>>())));
+        let frontier = Some(Frontier::new(frontier.iter().copied()));
         self.push(t, author, vec![grant_part(&[], on, holder, value, frontier)])
     }
     fn content(&mut self, t: u64, author: u8, path: &[u8], on: u8) -> CommitId {
@@ -77,7 +74,7 @@ fn own(t: Tid) -> SignKey {
     SignKey(b)
 }
 
-fn grant_part(path: &[u8], on: u8, holder: u8, value: Option<Grant>, frontier: Option<Arc<List>>) -> PPart {
+fn grant_part(path: &[u8], on: u8, holder: u8, value: Option<Grant>, frontier: Option<Frontier>) -> PPart {
     PPart { on: tid(on), path: path.iter().map(|&t| tid(t)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Thing(tid(holder)), value, frontier }) }
 }
 fn content_part(path: &[u8], on: u8) -> PPart {
@@ -351,7 +348,7 @@ fn f9_a_removal_of_two_holders_brings_both_creations_under_the_walk() {
     let gk = w.set(1, X, A, K, Some(Role::Write), &[]);
     let gq = w.set(1, X, A, Q, Some(Role::Write), &[]);
     let ck = w.content(2, K, &[A], D);
-    let fr = Some(Arc::new(List::new([(tid(D), ck)])));
+    let fr = Some(Frontier::new([ck]));
     let rm = w.push(5, X, vec![grant_part(&[], A, K, None, fr.clone()), grant_part(&[], A, Q, None, fr)]);
     let ck2 = w.content(6, K, &[A], D);
     let (req, wv) = reader_agrees(&w, &[D], &[]);

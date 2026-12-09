@@ -52,8 +52,7 @@
 //!   with the bodies it judges). The control (`deposit` false) logs only where it stamps.
 //! - **Readers.** A reader holding one unit holds its entries and trusts what the world trusts
 //!   that it holds. A lowering's list is in the lowering (notes/write-path.md §2, E4): every
-//!   copy carries it whole, so whoever holds a lowering reads its whole list (`Lists::Whole`; the
-//!   control `Lists::Unit` shows a reader only its unit's things' entries).
+//!   copy carries it whole, so whoever holds a lowering reads its whole list.
 //! - **Promoting** (`promotions`, `p8_promotions`): a reader promotes a body it judges valid after a
 //!   complete pass of its unit or (the control) on any partial arrival. A body judged invalid
 //!   is dropped at once (spec/history.md §10 Invalid): no act waits for it.
@@ -89,17 +88,6 @@ pub enum Placement {
     AtLog,
 }
 
-/// What of a held lowering's list a reader reads (notes/write-path.md §2, E4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Lists {
-    /// The design: the list is in the lowering, so every copy carries it whole and whoever holds
-    /// the lowering reads all of it.
-    Whole,
-    /// Control: a reader reads only the entries for its unit's things (a copy carrying part of
-    /// its list; finding 4).
-    Unit,
-}
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Rule {
     pub placement: Placement,
@@ -116,7 +104,6 @@ pub struct Rule {
     /// minted, at any time: `World::chain_grants`): keys open through them (spec/sync-set.md §2).
     /// False: the control (grants only), which under-reads (record grants open keys as grants do: spec/sync-set.md §2).
     pub records: bool,
-    pub lists: Lists,
     /// The carried-lowering seed (issues/stated-path-certificates.md): a held keyset's carried
     /// lowerings are in the required set of each unit holding it. False: the control.
     pub keysets: bool,
@@ -131,7 +118,7 @@ impl Rule {
     /// grant write on a stated path's grants and on the grants its commit sets, lazy delivery, chain
     /// stubs, lists whole.
     pub fn fixed() -> Rule {
-        Rule { placement: Placement::Function, chain_stubs: true, commit_grants: true, records: true, lists: Lists::Whole, keysets: true, deposit: true }
+        Rule { placement: Placement::Function, chain_stubs: true, commit_grants: true, records: true, keysets: true, deposit: true }
     }
     /// The control of chain stubs: a unit carries its bodies' evidence alone.
     pub fn bodies_only() -> Rule {
@@ -378,7 +365,7 @@ impl World {
             return Set::new();
         }
         let trust = self.trust.intersection(h).copied().collect();
-        let seen = Seen { v: View { held: h.clone(), leaves: None, trust } };
+        let seen = Seen { v: View { held: h.clone(), trust } };
         self.verdicts(&seen, &ids).into_iter().filter(|(_, v)| *v == Verdict::Valid).map(|(i, _)| i).collect()
     }
     /// Part `i`'s stated path is not known over `h`: its entry opens late (`World::opens`) and
@@ -428,7 +415,7 @@ impl World {
                 let applied = walks.entry(cid).or_insert_with(|| {
                     let held: Set = (0..n).filter(|&j| at[j] < at[cid]).collect();
                     let trust = self.trust.intersection(&held).copied().collect();
-                    paths::judge(&self.w, &self.rules, &View { held, leaves: None, trust }).applied
+                    paths::judge(&self.w, &self.rules, &View { held, trust }).applied
                 });
                 let last = applied.iter().copied().filter(|&j| self.w.sets(j) == Some(e)).max_by_key(|&j| self.w.key(j))?;
                 self.grant(last).then_some(last)
@@ -711,7 +698,7 @@ impl World {
         let waiting: Set = s.v.held.iter().copied().filter(|&i| self.w.grant_class(i) && self.pend_with(&s.v.held, i, &mut memo)).collect();
         let held: Set = s.v.held.difference(&waiting).copied().collect();
         let trust = s.v.trust.intersection(&held).copied().collect();
-        let rd = paths::judge(&self.w, &self.rules, &View { held, leaves: s.v.leaves.clone(), trust });
+        let rd = paths::judge(&self.w, &self.rules, &View { held, trust });
         ids.iter()
             .map(|&i| {
                 let ok = if self.w.grant_class(i) { rd.applied.contains(&i) } else { rd.valid.contains(&i) || rd.copied.contains(&i) };
@@ -721,23 +708,19 @@ impl World {
             .collect()
     }
     /// What a reader holding unit `s` alone judges from (its held set minus `without`).
-    pub fn reader(&self, rule: &Rule, st: &State, s: UnitTid, without: &Set) -> Seen {
+    pub fn reader(&self, st: &State, s: UnitTid, without: &Set) -> Seen {
         let held: Set = st.entries[&s].difference(without).copied().collect();
-        self.reader_of(rule, &st.units[&s], held)
+        self.reader_of(held)
     }
-    fn reader_of(&self, rule: &Rule, unit: &Things, held: Set) -> Seen {
-        let leaves = match rule.lists {
-            Lists::Whole => None,
-            Lists::Unit => Some(unit.clone()),
-        };
+    fn reader_of(&self, held: Set) -> Seen {
         let trust = self.trust.intersection(&held).copied().collect();
-        Seen { v: View { held, leaves, trust } }
+        Seen { v: View { held, trust } }
     }
     /// What the node holding everything written (and not forgotten) judges from.
     pub fn full(&self, st: &State, without: &Set) -> Seen {
         let held: Set = st.written.iter().copied().filter(|i| !st.forgotten.contains(i) && !without.contains(i)).collect();
         let trust = self.trust.intersection(&held).copied().collect();
-        Seen { v: View { held, leaves: None, trust } }
+        Seen { v: View { held, trust } }
     }
     /// The grant writes, written and not forgotten, that S's entries lack and no source of S holds:
     /// what lazy delivery has not brought S (notes/write-path.md §2, D1 to D3: evidence
@@ -812,7 +795,7 @@ impl World {
         for &s in &self.unit_tids {
             let owed = self.owed_bodies(st, s);
             let fv = self.verdicts(&trusting(self.reference(rule, st, s, &Set::new())), &owed);
-            let v = trusting(self.reader(rule, st, s, &Set::new()));
+            let v = trusting(self.reader(st, s, &Set::new()));
             let rv = self.verdicts(&v, &owed.intersection(&v.v.held).copied().collect());
             for &i in &owed {
                 let r = rv.get(&i).copied();
@@ -873,13 +856,13 @@ impl World {
             return out;
         }
         for &s in &self.unit_tids {
-            let before_v = self.reader(rule, st, s, &Set::new());
+            let before_v = self.reader(st, s, &Set::new());
             // (an opener of a late path entry is a key, not a body anyone forgets)
             let content: Vec<Id> = self.bodies(s, &st.units, &st.entries[&s]).into_iter().filter(|&i| matches!(self.w.commits[i].kind, Kind::Content) && !self.opens.values().any(|&o| o == i)).collect();
             for i in content {
                 let mut st2 = st.clone();
                 self.forget(rule, &mut st2, i);
-                let after_v = self.reader(rule, &st2, s, &Set::new());
+                let after_v = self.reader(&st2, s, &Set::new());
                 let rest: Set = after_v.v.held.intersection(&self.bodies(s, &st2.units, &before_v.v.held)).copied().collect();
                 let (a, b) = (self.verdicts(&before_v, &rest), self.verdicts(&after_v, &rest));
                 for j in &rest {
@@ -912,10 +895,10 @@ impl World {
             let bodies = self.bodies(s, &st.units, &held);
             for &i in &bodies {
                 let ev: Vec<Id> = self.closure(rule, &Set::from([i]), &held).into_iter().filter(|&j| j != i).take(cap).collect();
-                let fin = self.verdicts(&self.reader(rule, st, s, &Set::new()), &Set::from([i]))[&i];
+                let fin = self.verdicts(&self.reader(st, s, &Set::new()), &Set::from([i]))[&i];
                 for mask in 1..(1u32 << ev.len()) {
                     let y: Set = ev.iter().enumerate().filter(|(b, _)| mask >> b & 1 == 1).map(|(_, &j)| j).collect();
-                    let r = self.verdicts(&self.reader(rule, st, s, &y), &Set::from([i]))[&i];
+                    let r = self.verdicts(&self.reader(st, s, &y), &Set::from([i]))[&i];
                     let f = self.verdicts(&self.reference(rule, st, s, &y), &Set::from([i]))[&i];
                     if r != f {
                         out.push(Fail { prop: "P5-order", step: st.step, unit: s, id: i, reader: Some(r), full: Some(f) });
@@ -949,7 +932,7 @@ impl World {
             }
         };
         for &s in &self.unit_tids {
-            let seen = self.reader(rule, st, s, &Set::new());
+            let seen = self.reader(st, s, &Set::new());
             let bodies = self.bodies(s, &st.units, &seen.v.held);
             check(s, self.promotions(&seen, &bodies));
             if when == PromoteWhen::AfterPass {
@@ -959,7 +942,7 @@ impl World {
                 let ev: Vec<Id> = self.closure(rule, &Set::from([i]), &seen.v.held).into_iter().filter(|&j| j != i).take(cap).collect();
                 for mask in 1..(1u32 << ev.len()) {
                     let y: Set = ev.iter().enumerate().filter(|(b, _)| mask >> b & 1 == 1).map(|(_, &j)| j).collect();
-                    check(s, self.promotions(&self.reader(rule, st, s, &y), &Set::from([i])));
+                    check(s, self.promotions(&self.reader(st, s, &y), &Set::from([i])));
                 }
             }
         }
@@ -1074,7 +1057,7 @@ impl World {
         let ts = self.w.commits.iter().map(|c| c.ts).max().unwrap_or(0) + 1;
         let seen = |held: Set| {
             let trust = self.trust.intersection(&held).copied().collect();
-            Seen { v: View { held, leaves: None, trust } }
+            Seen { v: View { held, trust } }
         };
         let mut out = vec![];
         for &s in &self.unit_tids {
@@ -1113,7 +1096,7 @@ impl World {
                         if jv == Verdict::Valid {
                             let view = if j == Joint::UnitLog { st.entries[&s].iter().copied().chain([i]).collect() } else { mine.clone() };
                             let logged: Set = st.entries[&s].union(&w2.req(rule, s, &st.units, &view)).copied().collect();
-                            let r = w2.verdicts(&w2.reader_of(rule, &st.units[&s], logged), &Set::from([i]))[&i];
+                            let r = w2.verdicts(&w2.reader_of(logged), &Set::from([i]))[&i];
                             if r != f {
                                 out.push(Fail { prop: "J-logged", step: st.step, unit: s, id: i, reader: Some(r), full: Some(f) });
                             }

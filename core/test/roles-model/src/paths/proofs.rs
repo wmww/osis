@@ -196,9 +196,9 @@ pub fn proof_family(mut k: usize) -> ProofWorld {
 /// nothing, so it has no own sides.
 pub fn sides_after(w: &World, rules: &Rules, held: &Set, trust: &Set, batch: &Set) -> Set {
     let now: Set = held.union(batch).copied().collect();
-    let v_now = View { held: now, leaves: None, trust: Set::new() };
+    let v_now = View { held: now, trust: Set::new() };
     let seeds_of = seeds_once(w, rules, &v_now);
-    let before = judge(w, rules, &View { held: held.clone(), leaves: None, trust: trust.clone() });
+    let before = judge(w, rules, &View { held: held.clone(), trust: trust.clone() });
     let mut t = trust.clone();
     for &r in held {
         if trust.contains(&r) || !candidate(w, rules, r) || !before.applied.contains(&r) || before.by_flag.contains(&r) {
@@ -244,7 +244,7 @@ pub fn proven(w: &World, rules: &Rules, pr: ProofRules, held: &Set, trust: &Set,
 pub fn proof_reading(w: &World, rules: &Rules, pr: ProofRules, held: &Set, trust: &Set, c: &Set) -> Reading {
     let all: Set = held.union(c).copied().collect();
     let trust = if pr.receipt { sides_after(w, rules, held, trust, c) } else { trust.clone() };
-    judge(w, rules, &View { held: all, leaves: None, trust })
+    judge(w, rules, &View { held: all, trust })
 }
 
 /// The lowerings (grant writes giving below admin at their `ts`, spec/validity.md §1.1) V's own
@@ -281,10 +281,10 @@ pub fn proof_check(m: &ProofWorld, pr: ProofRules, st: &mut ProofStats, rng: &mu
     let rules = Rules::fixed();
     let held = m.held();
     let trust = trust_of(w, &rules, &m.batches);
-    let own = judge(w, &rules, &View { held: held.clone(), leaves: None, trust: trust.clone() });
+    let own = judge(w, &rules, &View { held: held.clone(), trust: trust.clone() });
     let missing: Vec<Id> = (0..w.commits.len()).filter(|i| !held.contains(i)).collect();
     let all: Set = (0..w.commits.len()).collect();
-    let everything = judge(w, &rules, &View { held: all.clone(), leaves: None, trust: trust_of(w, &rules, &[held.clone(), all.difference(&held).copied().collect()]) });
+    let everything = judge(w, &rules, &View { held: all.clone(), trust: trust_of(w, &rules, &[held.clone(), all.difference(&held).copied().collect()]) });
     let copies: Vec<Set> = if missing.len() <= 7 {
         (0..1usize << missing.len()).map(|b| missing.iter().enumerate().filter(|(k, _)| b >> k & 1 == 1).map(|(_, &i)| i).collect()).collect()
     } else {
@@ -304,7 +304,7 @@ pub fn proof_check(m: &ProofWorld, pr: ProofRules, st: &mut ProofStats, rng: &mu
                 fails.push(format!("revive: P {p} proven {got:?} with copies {c:?}, undoing {undone:?} V's own reading applies"));
             }
             // receipt: no more than taking the copies in proves
-            let recv = judge(w, &rules, &View { held: with, leaves: None, trust: sides_after(w, &rules, &held, &trust, c) });
+            let recv = judge(w, &rules, &View { held: with, trust: sides_after(w, &rules, &held, &trust, c) });
             if got > Role::None && path_role(&recv, p) == Role::None {
                 fails.push(format!("receipt: P {p} proven {got:?} with copies {c:?}; taken in, they prove nothing"));
             }
@@ -340,10 +340,10 @@ pub fn proof_check(m: &ProofWorld, pr: ProofRules, st: &mut ProofStats, rng: &mu
                 st.count("waits", 1);
                 let later = evidence(w, &held, &all);
                 let t2 = sides_after(w, &rules, &held, &trust, &later.difference(&held).copied().collect());
-                let own2 = judge(w, &rules, &View { held: later.clone(), leaves: None, trust: t2.clone() });
+                let own2 = judge(w, &rules, &View { held: later.clone(), trust: t2.clone() });
                 let honest2: Set = honest.difference(&later).copied().collect();
                 let got2 = proven(w, &rules, pr, &later, &t2, &own2, p, &honest2);
-                let want2 = path_role(&judge(w, &rules, &View { held: later.union(&honest2).copied().collect(), leaves: None, trust: t2 }), p);
+                let want2 = path_role(&judge(w, &rules, &View { held: later.union(&honest2).copied().collect(), trust: t2 }), p);
                 if got2 != want2 {
                     fails.push(format!("waits: P {p} by honest copies {honest:?} denied; with V's own evidence {later:?} proven {got2:?}, its reading {want2:?}"));
                 }
@@ -388,7 +388,7 @@ pub fn proof_trace(m: &ProofWorld) -> String {
         .iter()
         .enumerate()
         .map(|(i, c)| match &c.kind {
-            Kind::Grant { holder, role, frontier, .. } => format!("{i}: {} sets {holder} {role:?} at {} listing {:?}", c.author, c.ts, frontier.values().flatten().collect::<Vec<_>>()),
+            Kind::Grant { holder, role, frontier, .. } => format!("{i}: {} sets {holder} {role:?} at {} listing {:?}", c.author, c.ts, frontier.iter().collect::<Vec<_>>()),
             k => format!("{i}: {k:?}"),
         })
         .collect();
@@ -401,7 +401,7 @@ mod tests {
     use Role::{Admin, None as Gone};
 
     fn own(w: &World, held: &Set, trust: &Set) -> Reading {
-        judge(w, &Rules::fixed(), &View { held: held.clone(), leaves: None, trust: trust.clone() })
+        judge(w, &Rules::fixed(), &View { held: held.clone(), trust: trust.clone() })
     }
 
     // spec: spec/sync-opens.md §2 Connection proofs

@@ -10,8 +10,8 @@
 //!   Derived epochs are not modelled (a descent of one step is the direct grant).
 //! - **Commits.** One author, a `ts`, the thing written (`on`) and a stated path [A1..Ak]: the
 //!   commit uses the grants joining [author, A1, .., Ak, on] and no other. Kinds: content, an
-//!   grant write (setting a holder's grant on `on`; a lowering carries a frontier, a leaf of commit
-//!   IDs per thing), an addendum (plain content naming a removal and commits it vouches for). A commit of several grant writes
+//!   grant write (setting a holder's grant on `on`; a lowering carries a frontier, the commits
+//!   it names whole), an addendum (plain content naming a removal and commits it vouches for). A commit of several grant writes
 //!   on one target (`World::commit`) is one part per write, consecutive in key order, the part on
 //!   a grant of its own stated path last.
 //! - **Grants in time.** A grant gives its role at `ts` while its `until` is later; a write
@@ -61,8 +61,6 @@
 //!   walk is redone.
 //! - **Disputes** (`disputes`): a held explicit lowering of another holder's grant (no
 //!   self-removal or may-grant grant: `Candidates`), not trusted, whose trust changes the reading.
-//! - **Leaves.** A node sees a frontier's leaf for a thing only where its view says so
-//!   (`View::leaves`); an entry in a leaf it does not see is not listed for it.
 //! - **May-grant and finalizes** (notes/write-path.md §1 G1 to G5). A grant carries a
 //!   may-grant flag. A grant write without admin on its path applies as a may-grant grant where it
 //!   adds a grant below admin to a holder with none current, every hop of its path giving at least
@@ -105,7 +103,7 @@ pub enum Kind {
         holder: Thing,
         role: Role,
         until: Option<u32>,
-        frontier: BTreeMap<Thing, Set>,
+        frontier: Set,
         /// The may-grant flag (notes/write-path.md §1 G1): its holder may add holders up to
         /// its role. An admin grant lets its holder grant every role below admin whatever this says.
         may_grant: bool,
@@ -158,7 +156,7 @@ impl Kind {
     }
     /// A grant write setting `holder`'s grant to `role`, untimed, listing nothing.
     pub fn set(holder: Thing, role: Role) -> Kind {
-        Kind::Grant { holder, role, until: None, frontier: BTreeMap::new(), may_grant: false, finalize: false }
+        Kind::Grant { holder, role, until: None, frontier: Set::new(), may_grant: false, finalize: false }
     }
     /// A finalize of `holder`'s ended grant.
     pub fn finalize(holder: Thing) -> Kind {
@@ -175,7 +173,7 @@ impl Kind {
         }
         self
     }
-    fn with(mut self, f: impl FnOnce(&mut Option<u32>, &mut BTreeMap<Thing, Set>)) -> Kind {
+    fn with(mut self, f: impl FnOnce(&mut Option<u32>, &mut Set)) -> Kind {
         if let Kind::Grant { until, frontier, .. } = &mut self {
             f(until, frontier);
         }
@@ -184,7 +182,7 @@ impl Kind {
     pub fn until(self, t: u32) -> Kind {
         self.with(|u, _| *u = Some(t))
     }
-    pub fn listing(self, f: BTreeMap<Thing, Set>) -> Kind {
+    pub fn listing(self, f: Set) -> Kind {
         self.with(|_, l| *l = f)
     }
 }
@@ -284,9 +282,6 @@ pub struct Rules {
     /// An addendum vouches for no commit of its own author (spec/validity.md §2.3 Addenda
     /// asks only that its writer holds write on the thing, by any path).
     pub no_own_addendum: bool,
-    /// A node sees a frontier's leaf for every thing a grant write it holds as evidence is on,
-    /// besides the things it syncs (finding 5).
-    pub evidence_leaves: bool,
     /// Honest writing in `Sim` (a policy, not a judging rule): the state-based rule, writing
     /// whenever the node's own walk shows an owed commit it could write named by no addendum of
     /// its own that counts; false, a node answers only the first time its walk applies a removal.
@@ -491,7 +486,6 @@ impl Rules {
         Rules {
             regrant: Regrant::FirstApplied,
             no_own_addendum: false,
-            evidence_leaves: false,
             rewrite: false,
             leave_in_question: false,
             self_void: false,
@@ -513,7 +507,6 @@ impl Rules {
             regrant: Regrant::FirstByRight,
             exempt_chain: false,
             no_own_addendum: true,
-            evidence_leaves: true,
             rewrite: true,
             leave_in_question: true,
             self_void: true,
@@ -574,6 +567,11 @@ pub const fn own_key(t: Thing) -> Thing {
 
 pub const fn is_key(t: Thing) -> bool {
     t >= KEYS
+}
+
+/// A frontier naming the commits of `ids` whole.
+pub fn list(ids: &[Id]) -> Set {
+    ids.iter().copied().collect()
 }
 
 /// The role a value gives at `ts`.
@@ -819,23 +817,13 @@ impl World {
     pub fn purge_author(&self, i: Id) -> Thing {
         self.chain(i).get(self.commits[i].pa).copied().unwrap_or(self.commits[i].on)
     }
-    /// A frontier listing `ids`, cut per thing.
-    pub fn cut(&self, ids: &[Id]) -> BTreeMap<Thing, Set> {
-        let mut f: BTreeMap<Thing, Set> = BTreeMap::new();
-        for &i in ids {
-            f.entry(self.commits[i].on).or_default().insert(i);
-        }
-        f
-    }
-    /// A grant write setting `holder`'s grant on `on`, untimed; `frontier` is cut per thing.
+    /// A grant write setting `holder`'s grant on `on`, untimed, listing `frontier`.
     pub fn grant(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
-        let f = self.cut(frontier);
-        self.push(author, ts, path, on, Kind::set(holder, role).listing(f))
+        self.push(author, ts, path, on, Kind::set(holder, role).listing(list(frontier)))
     }
     /// `grant` with the may-grant flag.
     pub fn grant_flagged(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, holder: Thing, role: Role, frontier: &[Id]) -> Id {
-        let f = self.cut(frontier);
-        self.push(author, ts, path, on, Kind::set(holder, role).may_grant().listing(f))
+        self.push(author, ts, path, on, Kind::set(holder, role).may_grant().listing(list(frontier)))
     }
     pub fn addendum(&mut self, author: Thing, ts: u32, path: &[Thing], on: Thing, removal: Id, list: &[Id]) -> Id {
         self.push(author, ts, path, on, Kind::Addendum { removal, list: list.iter().copied().collect() })
@@ -911,19 +899,10 @@ impl World {
             _ => None,
         }
     }
-    /// `r`'s frontier names `j` (spec/validity.md §1.8 The list: an entry in thing t's
-    /// leaf names its commit's parts on t alone, notes/reference-models.md, evidence 24).
-    fn in_frontier(&self, r: Id, j: Id) -> bool {
-        self.in_leaves(r, j, None)
-    }
-    /// `r`'s frontier names `j` in the leaf of `j`'s own thing, where that leaf is one of `leaves`
-    /// (None: any leaf): a reader holding one thing's leaf reads it alone.
-    fn in_leaves(&self, r: Id, j: Id, leaves: Option<&Things>) -> bool {
-        let on = self.commits[j].on;
-        match &self.commits[r].kind {
-            Kind::Grant { frontier, .. } => leaves.is_none_or(|s| s.contains(&on)) && frontier.get(&on).is_some_and(|l| l.iter().any(|&c| self.names(c, j))),
-            _ => false,
-        }
+    /// `r`'s frontier names `j` (spec/validity.md §1.8 The list: an entry names its commit whole,
+    /// every part on every thing).
+    pub(crate) fn in_frontier(&self, r: Id, j: Id) -> bool {
+        matches!(&self.commits[r].kind, Kind::Grant { frontier, .. } if frontier.iter().any(|&c| self.names(c, j)))
     }
     /// A list entry `c` names commit `j`: it is `j`'s commit, or a cover carrying `j`.
     pub fn names(&self, c: Id, j: Id) -> bool {
@@ -936,18 +915,17 @@ impl World {
     }
 }
 
-/// What a node judges from: the commits it holds, the frontier leaves it sees (None: every
-/// leaf), its trust set.
+/// What a node judges from: the commits it holds and its trust set (whoever holds a lowering
+/// reads its whole list).
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct View {
     pub held: Set,
-    pub leaves: Option<Things>,
     pub trust: Set,
 }
 
 impl View {
     pub fn all(w: &World) -> View {
-        View { held: (0..w.commits.len()).collect(), leaves: None, trust: Set::new() }
+        View { held: (0..w.commits.len()).collect(), trust: Set::new() }
     }
     pub fn trusting(mut self, t: &[Id]) -> View {
         self.trust = t.iter().copied().collect();
@@ -1213,11 +1191,6 @@ struct Walk {
     checked: u64,
 }
 
-/// R's list names `j`: its frontier, in a leaf the node sees.
-pub(crate) fn listed(w: &World, v: &View, r: Id, j: Id) -> bool {
-    w.in_leaves(r, j, v.leaves.as_ref())
-}
-
 /// Control `exempt_chain`: the grants R's own authority rests on, as the held writes give them:
 /// those giving admin on a grant of its path, and so on along their paths.
 fn chain(w: &World, held: &Set, r: Id) -> Set {
@@ -1256,11 +1229,11 @@ pub(crate) fn rests_on(w: &World, rules: &Rules, j: Id, e: Grant) -> bool {
 /// `Rules::drops`, of `cands` (the held grant-class parts it may drop: ordered before it, not
 /// dropped, not void): under `Commit` (for seeds; the walk's audit reads it in `gone`), every
 /// part on the same thing of a commit it drops a part of; under `Part`, none.
-fn widen(w: &World, rules: &Rules, v: &View, r: Id, cands: &[Id], q: &Set) -> Set {
+fn widen(w: &World, rules: &Rules, r: Id, cands: &[Id], q: &Set) -> Set {
     if rules.drops == Drops::Part {
         return Set::new();
     }
-    let other = |j: Id| w.cid(j) != w.cid(r) && !q.contains(&j) && !listed(w, v, r, j);
+    let other = |j: Id| w.cid(j) != w.cid(r) && !q.contains(&j) && !w.in_frontier(r, j);
     let cids: BTreeSet<(Id, Thing)> = q.iter().map(|&j| (w.cid(j), w.commits[j].on)).collect();
     cands.iter().copied().filter(|&j| cids.contains(&(w.cid(j), w.commits[j].on)) && other(j)).collect()
 }
@@ -1497,7 +1470,7 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                     let n = need(w, rules, j, e, p.by_flag.contains(&j) || !p.applied.contains(&j));
                     let (a, ag) = at(w.commits[j].ts);
                     let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
-                    w.cid(j) != c.cid && rests_on(w, rules, j, e) && !exempt.contains(&j) && !unfallen && !listed(w, v, i, j) && n.met(restored, rgrant) && !n.met(a, ag)
+                    w.cid(j) != c.cid && rests_on(w, rules, j, e) && !exempt.contains(&j) && !unfallen && !w.in_frontier(i, j) && n.met(restored, rgrant) && !n.met(a, ag)
                 };
                 // `Drops::Commit`: with another part of its commit on its thing, not dropped or void
                 let gone = |j: Id| {
@@ -1587,13 +1560,13 @@ fn seeds(w: &World, rules: &Rules, v: &View, active: &Set) -> BTreeMap<Id, Id> {
             let n = || need(w, rules, j, h, true);
             let unmet = || !rules.seeds_by_need || !n().met(a, grantable(a, *may_grant));
             let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
-            if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && rests_on(w, rules, j, h) && !exempt.contains(&j) && !unfallen && !listed(w, v, r, j) && unmet() {
+            if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && rests_on(w, rules, j, h) && !exempt.contains(&j) && !unfallen && !w.in_frontier(r, j) && unmet() {
                 d.entry(j).or_insert(r);
             }
         }
         let cands: Vec<Id> = v.held.iter().copied().filter(|&j| w.grant_class(j) && w.key(j) < w.key(r)).collect();
         let mine: Set = d.iter().filter(|(_, x)| **x == r).map(|(j, _)| *j).collect();
-        for j in widen(w, rules, v, r, &cands, &mine) {
+        for j in widen(w, rules, r, &cands, &mine) {
             d.entry(j).or_insert(r);
         }
     }
@@ -1733,7 +1706,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
             if rules.own_cover
                 && w.commits[i].own
                 && hops.iter().all(|&e| role_at(w, p, e, pos) >= r)
-                && p.applied.iter().any(|&l| lowering(l) && w.commits[l].author == w.commits[i].author && w.key(l) >= pos && listed(w, v, l, i))
+                && p.applied.iter().any(|&l| lowering(l) && w.commits[l].author == w.commits[i].author && w.key(l) >= pos && w.in_frontier(l, i))
             {
                 next.insert(i);
                 continue;
@@ -1742,7 +1715,7 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
             // a cut is answered by its own list, or by a valid addendum against it whose path gives
             // the role the delta needs (an addendum vouches for no purge request: spec/validity.md §2.3, plain content)
             let answers = |l: &Low| {
-                listed(w, v, l.id, i)
+                w.in_frontier(l.id, i)
                     || valid.iter().any(|&a| match &w.commits[a].kind {
                         Kind::Addendum { removal, list } if w.commits[i].vouchable && !matches!(w.commits[i].kind, Kind::Purge { .. }) => {
                             w.commits[a].on == w.commits[i].on
@@ -1865,7 +1838,7 @@ fn holds(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id, r: Ro
     let cuts: Vec<&Low> = p.lows.iter().filter(|l| l.explicit && hops.contains(&l.grant) && l.before >= r && l.after < r).collect();
     let gives = |a: Id| rest_of(w, rules, a).iter().all(|&e| role_at(w, p, e, w.pos(a)) >= r);
     let answers = |l: &Low| {
-        listed(w, v, l.id, q)
+        w.in_frontier(l.id, q)
             || (rules.purge_addenda
                 && valid.iter().any(|&a| match &w.commits[a].kind {
                     Kind::Addendum { removal, list } => {
@@ -2016,7 +1989,7 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
             let seed = v.trust.contains(&r) && !rd.void.contains(&r);
             let Some(h) = w.sets(r) else { return true };
             let lowering = seed || (rules.lowering(w, r).is_some() && !w.leave(r));
-            !(rd.applied.contains(&r) && lowering && w.key(j) < w.key(r) && rests_on(w, rules, j, h) && !listed(w, v, r, j))
+            !(rd.applied.contains(&r) && lowering && w.key(j) < w.key(r) && rests_on(w, rules, j, h) && !w.in_frontier(r, j))
         })
         .collect()
 }

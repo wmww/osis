@@ -76,7 +76,7 @@ fn a_close_falls_with_its_authors_removal_unless_listed() {
     let rd = read(&w, &Rules::fixed());
     assert!(rd.dropped.contains(&close) && rd.valid.contains(&c));
     assert!(!read(&w, &with(Close::Unfallen)).valid.contains(&c));
-    w.edit(removal, |k| k.listing(BTreeMap::from([(G1, Set::from([close]))])));
+    w.edit(removal, |k| k.listing(Set::from([close])));
     let rd = read(&w, &Rules::fixed());
     assert!(rd.applied.contains(&close) && !rd.valid.contains(&c));
 }
@@ -92,7 +92,7 @@ fn a_backdated_write_through_a_closed_holder_stands_until_the_targets_admin_cuts
     let rd = read(&w, &Rules::fixed());
     assert!(rd.cuts.iter().any(|(e, _)| *e == (G1, A1)), "the removal takes G1's grant down as restored");
     assert!(!rd.valid.contains(&backdated));
-    w.edit(removal, |k| k.listing(BTreeMap::from([(A1, Set::from([backdated]))])));
+    w.edit(removal, |k| k.listing(Set::from([backdated])));
     assert!(read(&w, &Rules::fixed()).valid.contains(&backdated));
 }
 

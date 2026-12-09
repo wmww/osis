@@ -8,13 +8,12 @@
 
 use super::{agree, agree_all, all, cid, commit, may_grant_world, model_cid, ms, paired, t, verdict, walk};
 use osis_base::{Ak, Holder, PurgeBy, Role as R, SignKey, Tid};
-use osis_perm::paths::{By, Commit, Content, Delta, DeltaClass, GrantWrite, List, Part, PartKind, Paths, Status};
+use osis_perm::paths::{By, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Write};
 use roles_model::Rng;
 use std::collections::{BTreeMap, BTreeSet};
-use std::sync::Arc;
 
 // ---- Safety and liveness ----
 
@@ -76,7 +75,7 @@ fn a_removal_logged_only_where_the_node_wrote_leaves_a_window() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     let first = w.content(X, 8, &[A, ORG], T2);
     let source = Set::from([first, gx]);
-    let v = View { held: evidence(&w, &Set::from([first]), &source), leaves: Some(Things::from([T2])), trust: Set::new() };
+    let v = View { held: evidence(&w, &Set::from([first]), &source), trust: Set::new() };
     agree(&w, &v);
     agree(&w, &View { held: evidence(&w, &Set::from([first, r]), &source), ..v });
 }
@@ -103,7 +102,7 @@ fn a_grant_the_removal_does_not_list_falls_and_a_listed_one_stands() {
     let (inp, p) = walk(&w, &all(&w, &[r]));
     assert_eq!(p.status(&inp.ids[&gs]), Some(Status::Dropped));
     assert_eq!((verdict(&w, &all(&w, &[r]), kc), verdict(&w, &all(&w, &[r]), later)), (Some(Content::Invalid), Some(Content::Invalid)));
-    let f = w.cut(&[gs]);
+    let f = list(&[gs]);
     w.edit(r, |k| k.listing(f));
     agree_all(&w, &[r]);
     let (inp, p) = walk(&w, &all(&w, &[r]));
@@ -122,7 +121,7 @@ fn a_removal_the_removed_party_made_stands_only_where_listed() {
     agree_all(&w, &[r]);
     let (inp, p) = walk(&w, &all(&w, &[r]));
     assert_eq!(p.status(&inp.ids[&out]), Some(Status::Dropped));
-    let f = w.cut(&[out]);
+    let f = list(&[out]);
     w.edit(r, |k| k.listing(f));
     agree_all(&w, &[r]);
     let (inp, p) = walk(&w, &all(&w, &[r]));
@@ -304,7 +303,7 @@ fn a_removed_authors_backdated_purge_takes_nothing() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     agree_all(&w, &[]);
     agree_all(&w, &[r]);
-    w.edit(r, |kind| kind.listing(BTreeMap::from([(T1, Set::from([q]))])));
+    w.edit(r, |kind| kind.listing(Set::from([q])));
     agree_all(&w, &[r]);
 }
 
@@ -335,7 +334,7 @@ fn a_removal_naming_its_own_cover_keeps_what_the_cover_carries() {
     let own = w.push(H, 5, &[A], T1, Kind::Cover { carries: Set::from([x]) });
     let r = w.grant(H, 6, &[], A, X, Gone, &[own]);
     agree(&w, &all(&w, &[r]).without(&[x]));
-    w.edit(r, |k| k.listing(BTreeMap::new()));
+    w.edit(r, |k| k.listing(Set::new()));
     agree(&w, &all(&w, &[r]).without(&[x]));
 }
 
@@ -349,7 +348,7 @@ fn a_fallen_cover_takes_nothing_honest() {
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     agree_all(&w, &[r]);
     agree(&w, &all(&w, &[r]).without(&[b, x]));
-    w.edit(r, |k| k.listing(BTreeMap::from([(T1, Set::from([xc]))])));
+    w.edit(r, |k| k.listing(Set::from([xc])));
     agree(&w, &all(&w, &[r]).without(&[b, x]));
     assert_eq!(verdict(&w, &all(&w, &[r]), b), Some(Content::Valid(By::Held)));
     assert_eq!(verdict(&w, &all(&w, &[r]), x), Some(Content::Valid(By::Listed)));
@@ -374,9 +373,9 @@ fn masking_lowerings_removals_are_shown_together() {
 
 // ---- Alike: a reader outside A ----
 
-// spec/validity.md §3: a reader holding the leaves of its evidence reads as a member.
+// spec/validity.md §3: a reader holding its evidence reads as a member.
 #[test]
-fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
+fn a_reader_holding_its_evidence_reads_as_a_member() {
     let (mut w, ..) = paired();
     let g5 = w.grant(X, 2, &[], A, N5, Admin, &[]);
     w.content(N5, 3, &[A], T1);
@@ -384,9 +383,7 @@ fn a_reader_with_the_leaves_of_its_evidence_reads_as_a_member() {
     w.content(N5, 8, &[A], T1);
     let held = View::all(&w).held;
     let unit: Set = held.iter().copied().filter(|&i| w.commits[i].on == T1 || i == r).collect();
-    let v = View { held: evidence(&w, &unit, &held), leaves: Some(Things::from([T1, A])), trust: Set::from([r]) };
-    agree(&w, &v);
-    agree(&w, &View { leaves: Some(Things::from([T1])), ..v });
+    agree(&w, &View { held: evidence(&w, &unit, &held), trust: Set::from([r]) });
 }
 
 // ---- The walk's own: spec sentences no model test reaches ----
@@ -397,7 +394,7 @@ fn role_class(on: u32, path: &[u32]) -> Part {
 }
 
 fn grant(on: u32, path: &[u32], holder: u32, value: Option<Grant>, listing: Option<&[u64]>) -> Part {
-    let frontier = listing.map(|l| Arc::new(super::whole(&[KH, KX, KB, KA, KT, KS, KZ, KY, KG].map(t), l.iter().map(|&i| cid(i)))));
+    let frontier = listing.map(|l| Frontier::new(l.iter().map(|&i| cid(i))));
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Thing(t(holder)), value, frontier }) }
 }
 
@@ -447,7 +444,7 @@ fn a_late_record_reaches_every_part_resting_on_its_grant() {
 }
 
 fn key_grant(on: u32, key: SignKey, value: Option<Grant>) -> Part {
-    Part { on: t(on), path: vec![], direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Key(key), value, frontier: Some(Arc::new(List::default())) }) }
+    Part { on: t(on), path: vec![], direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Key(key), value, frontier: Some(Frontier::default()) }) }
 }
 
 /// A plain delta on `on` by `on` itself, nothing listed.
@@ -574,7 +571,6 @@ fn an_addendum_vouches_for_no_commit_carrying_a_purge_request() {
 
 const KZ: u32 = 4;
 const KY: u32 = 6;
-const KG: u32 = 5;
 
 fn doc(on: u32, path: &[u32], aspect: &str, class: DeltaClass) -> Part {
     let d = Delta { aspect: Ak::new(aspect).unwrap(), needs: R::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class };
@@ -916,7 +912,7 @@ fn an_addendum_answers_the_cut_it_is_against_alone() {
 }
 
 // spec/validity.md §2.1 (content): Z's one commit on CT through [A] and on A; M cuts (A, CT),
-// then H removes Z listing the commit in both leaves: the part on A stands, the part on CT falls.
+// then H removes Z listing the commit: the part on A stands, the part on CT falls.
 #[test]
 fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     let mut w = cut_twice();
@@ -929,40 +925,34 @@ fn a_commits_parts_answer_the_cuts_of_their_own_paths() {
     assert_eq!(verdict(&w, &all(&w, &[]), parts[1]), Some(Content::Valid(By::Listed)));
 }
 
-// spec/validity.md §1.8 (the list): an entry in thing t's leaf names its commit's part on t
-// alone: Z's commit on T1 through [A] and on A, listed in T1's leaf only, keeps its part on T1 and
-// loses its part on A; listed in both leaves (the honest remover), both stand. Mutation: an entry
-// naming its commit's parts on every thing fails it.
+// spec/validity.md §1.8 (the list): an entry names its commit whole: Z's commit on T1 through [A]
+// and on A, its part on T1 listed, keeps both parts; listing nothing, both fall. Mutation: an
+// entry naming only its own part fails it.
 #[test]
-fn a_list_entry_names_its_part_on_its_leafs_thing_alone() {
-    let (mut w, ..) = paired();
-    w.grant(H, 1, &[], A, Z, Write, &[]);
-    let parts = w.split(Z, 2, Z, &[(&[A], T1), (&[], A)]);
-    let (on_t1, on_a) = (parts[0], parts[1]);
-    let mut w2 = w.clone();
-    w.grant(H, 4, &[], A, Z, Gone, &[on_t1]);
-    agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), on_t1), Some(Content::Valid(By::Listed)));
-    assert_eq!(verdict(&w, &all(&w, &[]), on_a), Some(Content::Invalid));
-    let honest = w2.through((Z, A), |_| true);
-    w2.grant(H, 4, &[], A, Z, Gone, &honest);
-    agree_all(&w2, &[]);
-    assert_eq!(verdict(&w2, &all(&w2, &[]), on_a), Some(Content::Valid(By::Listed)));
+fn a_list_entry_names_its_commit_whole() {
+    for listed in [false, true] {
+        let (mut w, ..) = paired();
+        w.grant(H, 1, &[], A, Z, Write, &[]);
+        let parts = w.split(Z, 2, Z, &[(&[A], T1), (&[], A)]);
+        w.grant(H, 4, &[], A, Z, Gone, &parts[..usize::from(listed)]);
+        agree_all(&w, &[]);
+        let want = if listed { Some(Content::Valid(By::Listed)) } else { Some(Content::Invalid) };
+        assert_eq!((verdict(&w, &all(&w, &[]), parts[0]), verdict(&w, &all(&w, &[]), parts[1])), (want, want), "listed {listed}");
+    }
 }
 
 // spec/validity.md §1.8 (the list): the same for grant-class parts a lowering's audit drops: X's
-// commit granting on T1 through [A] and on A, listed in T1's leaf alone, keeps the grant on T1 and
-// drops the one on A. Mutation: `List::names` reading every leaf fails it.
+// commit granting on T1 through [A] and on A, its part on T1 listed, keeps both grants; listing
+// nothing, both drop.
 #[test]
-fn a_list_entry_keeps_an_grant_class_part_on_its_leafs_thing_alone() {
-    for both in [false, true] {
+fn a_list_entry_keeps_every_grant_class_part_of_its_commit() {
+    for listed in [false, true] {
         let mut w = World::new(&[(H, A), (A, T1)]);
         w.grant(H, 1, &[], A, X, Admin, &[]);
         let on_t1 = w.push(X, 2, &[A], T1, Kind::set(K, Write));
         let on_a = w.push(X, 2, &[], A, Kind::set(B, Write));
         w.group(&[on_t1, on_a]);
-        let list = if both { w.cut(&[on_t1, on_a]) } else { w.cut(&[on_t1]) };
-        w.push(H, 4, &[], A, Kind::set(X, Gone).listing(list));
+        w.grant(H, 4, &[], A, X, Gone, &[on_t1][..usize::from(listed)]);
         agree_all(&w, &[]);
     }
 }

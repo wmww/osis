@@ -11,8 +11,8 @@
 //! value or none, so every commit resting on one author's key hop shares no component for it.
 
 use super::path::shape;
-use super::{Changed, Commit, List, Part, PartKind, Status};
-use crate::types::{Grant, WriteId};
+use super::{Changed, Commit, Part, PartKind, Status};
+use crate::types::{Frontier, Grant, WriteId};
 use osis_base::{CommitId, Holder, Role, Tid, Time, Ts};
 use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
@@ -203,7 +203,7 @@ struct Item {
     /// The grant it sets.
     e: E,
     value: Option<Grant>,
-    frontier: Option<Arc<List>>,
+    frontier: Option<Frontier>,
     /// Its path's grants; none where not `well`.
     hops: Vec<E>,
     /// Its members name no thing twice, its marks are valid and its commit sets no grant twice.
@@ -1027,7 +1027,7 @@ impl Walk {
     /// `r`'s list names `j`: its leaf of `j`'s thing lists `j`'s commit.
     fn listed(&self, r: Slot, j: Slot) -> bool {
         let jt = self.it(j);
-        self.it(r).frontier.as_ref().is_some_and(|f| f.names(&jt.id.0, &jt.on))
+        self.it(r).frontier.as_ref().is_some_and(|f| f.covers(&jt.id.0))
     }
 
     /// What `j` needs of a grant it rests on (spec/validity.md §1.4): admin; a may-grant grant (`as_flag`:
