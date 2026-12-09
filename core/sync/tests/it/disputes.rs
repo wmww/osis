@@ -175,7 +175,9 @@ fn fork_store(seed: u64) {
     let key = w.engine(1).head_keys(&t, &head).unwrap().write.expect("b holds a head write key");
     let entries = w.store(2).entries(&s).unwrap();
     let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&key, &s.name(), e.blob, None)).collect();
-    w.store(2).clone().take_delete(&s, &items, crate::store::OPEN).unwrap();
+    let mut st = w.store(2).clone();
+    let e = w.engine(2);
+    st.take_delete(&s, &items, crate::store::OPEN, &mut |k, a| e.store_deletes(&t, k, a).unwrap()).unwrap();
     for e in entries {
         if w.engine(0).blob_commit(&e.blob).is_some_and(|c| made[0].contains(&c)) {
             assert!(w.store(2).entry(&s, &e.blob).unwrap().is_some(), "seed {seed}: b deletes none of a's side's writes");

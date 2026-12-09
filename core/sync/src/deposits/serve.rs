@@ -17,7 +17,9 @@ pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: Re
             // open by a credential of this node's head: a member not outdated (spec/sync-store.md §6
             // Delete); the store refuses the public's claim key
             let by = net.member(conn, &unit_tid).filter(|m| m.outdated.is_none()).map(|m| m.by);
-            let codes = h.store.take_delete(&unit_tid, &items, by.as_ref()).unwrap_or_else(|_| vec![Code::REFUSED; items.len()]);
+            let engine = &mut *h.engine;
+            let mut deletes = |k: &osis_crypto::VerifyingKey, a| engine.store_deletes(&unit_tid.tid, k, a).unwrap_or(false);
+            let codes = h.store.take_delete(&unit_tid, &items, by.as_ref(), &mut deletes).unwrap_or_else(|_| vec![Code::REFUSED; items.len()]);
             Msg::Status { id, codes }
         }
         _ => Msg::Error { id, code: Code::UNSUPPORTED },

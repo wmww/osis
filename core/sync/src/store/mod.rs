@@ -55,7 +55,7 @@ use memory::Memory;
 use osis_base::format::{MAX_BLOB, TOMBSTONE_LIFETIME_MS};
 use osis_base::memo::{Clock, Effects};
 use osis_base::{BlobId, Time};
-use osis_engine::sync::{Caps, Holding, SyncSet};
+use osis_engine::sync::{Admitted, Caps, Holding, SyncSet};
 use osis_blob::{Class, DeleteItem, Head, HeadId, Prefix};
 use osis_proto::{Code, DepositItem};
 use osis_store::{Ciphertext, LogRead, NodeEvent, Shred, Suspended, Transaction};
@@ -1147,7 +1147,7 @@ impl Store {
             if held {
                 return Ok(Err(Code::OK));
             }
-            let Some(signed) = head.keys(osis_crypto::RoleKey::Deposit).into_iter().find_map(|k| osis_blob::verify_deposit(k, &d.unit, &b, &d.wrap, &d.sig).ok()) else { return Ok(Err(Code::DECLINED)) };
+            let Some((signed, k)) = head.keys(osis_crypto::RoleKey::Deposit).into_iter().find_map(|k| Some((osis_blob::verify_deposit(k, &d.unit, &b, &d.wrap, &d.sig).ok()?, rows::vouch_of(k)))) else { return Ok(Err(Code::DECLINED)) };
             let role = signed == osis_blob::Signed::RoleEntry;
             let mut claims = 0;
             for k in head.keys(osis_crypto::RoleKey::Sync) {
@@ -1158,13 +1158,13 @@ impl Store {
             if u.deposits + mem_usage.deposits + 1 > be || u.deposit_bytes + mem_usage.deposit_bytes + size > bb {
                 return Ok(Err(Code::DEPOSIT_BUDGET_FULL));
             }
-            Ok(Ok(role))
+            Ok(Ok((role, k)))
         })?;
-        let role = match checked {
+        let (role, vouch) = match checked {
             Ok(r) => r,
             Err(c) => return Ok(c),
         };
-        let row = EntryRow { wrap: d.wrap, stamp: None, deposited: true, own: false, role, elsewhere: false, class, expires, size: 0, vouch: None };
+        let row = EntryRow { wrap: d.wrap, stamp: None, deposited: true, own: false, role, elsewhere: false, class, expires, size: 0, vouch: Some(vouch) };
         let caps = holding == Holding::Unread && !role;
         g.write_in(memory, |t, env| {
             if caps && make_room(t, env, &s, size + ENTRY_OVERHEAD)?.is_some() {
@@ -1178,13 +1178,14 @@ impl Store {
     /// Delete items for S (spec/sync-store.md §6 Delete, spec/wire.md §11.2 Delete): taken only at
     /// a node keeping S unread, on a connection where S is open (`by`, the credential it opened by:
     /// a member not outdated) by one other than the public's claim key at its head, which anyone
-    /// computes (else every item 8); each by a head write key of a side that takes the entry's
-    /// stamp (`Head::side_deletes`: with one reading, any). A verified one removes the entry,
+    /// computes (else every item 8); each by a head write key, taken where `deletes` (the
+    /// engine's judgement by every side, `Engine::store_deletes`) takes it for what admitted the
+    /// entry: its verdict's key, else the blob, taken on its own signature. A verified one removes the entry,
     /// leaving a tombstone (0); for an entry not held it changes nothing: 0 where a tombstone of
     /// the blob exists (a repeat), else 1, so no peer adds a row for a blob this node does not
     /// hold. One verifying under the keys of the head served before only is 9, any other 1. 13: S
     /// not held; 14: S read.
-    pub fn take_delete(&mut self, s: &Unit, items: &[DeleteItem], by: Option<&Credential>) -> Result<Vec<Code>> {
+    pub fn take_delete(&mut self, s: &Unit, items: &[DeleteItem], by: Option<&Credential>, deletes: &mut dyn FnMut(&osis_crypto::VerifyingKey, Admitted) -> bool) -> Result<Vec<Code>> {
         let mut g = self.lock();
         let all = |c: Code| Ok(vec![c; items.len()]);
         match g.holding(s) {
@@ -1198,7 +1199,7 @@ impl Store {
         }
         let now = g.now;
         let unheld = g.unheld.contains(s);
-        // what the memory part holds of each blob: entry (its stamp's verdict), tombstone,
+        // what the memory part holds of each blob: entry (its verdict), tombstone,
         // whether its bytes bear the item's salt
         let in_mem = g.read_in(true, |t, _| {
             let mut m = BTreeMap::new();
@@ -1218,9 +1219,9 @@ impl Store {
                 let b = d.blob;
                 let (mem_held, mem_tomb, mem_bears) = in_mem.get(&b).copied().unwrap_or_default();
                 // invariant (notes/forks-principle.md, The store): a side deletes only what it
-                // takes, so a party removed on one side deletes no entry stamped under an epoch
-                // only the other side takes. The sides are the engine's judgement; the stamp's
-                // verdict (`Vouch`, the head write key it verified under) is this node's own.
+                // takes, so a party removed on one side deletes no entry only the other side
+                // takes. The sides are the engine's judgement; the entry's verdict (`Vouch`, the
+                // key its stamp or deposit verified under) is this node's own.
                 let held = match mem_held {
                     Some(v) => Some((true, v)),
                     None => entries::get(t, s, &b)?.map(|r| (false, r.vouch)),
@@ -1228,7 +1229,7 @@ impl Store {
                 let code = if let Ok(k) = d.signing_key(&s.name(), &head) {
                     // an entry whose blob does not bear the item's salt is no entry of the piece
                     // it deletes: nothing goes (spec/sync-store.md §6 Delete)
-                    if held.is_some_and(|(_, v)| !head.side_deletes(k, v.as_ref().map(|v| &v.0))) {
+                    if held.is_some_and(|(_, v)| !deletes(k, v.map_or(Admitted::Blob(b), |v| Admitted::Key(v.0)))) {
                         Code::REFUSED
                     } else if held.is_some_and(|(mem, _)| mem) {
                         if mem_bears {

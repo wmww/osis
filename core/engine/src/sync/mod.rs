@@ -456,6 +456,15 @@ impl ThingSync {
     }
 }
 
+/// What admitted an entry at a node keeping its unit unread (spec/sync-store.md §6 Delete): the
+/// key its stamp or deposit signature verified under, or, for one taken on its own signature (a
+/// role entry it opens), the blob itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Admitted {
+    Key([u8; 32]),
+    Blob(BlobId),
+}
+
 /// How a node holds a unit (spec/sync.md §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Holding {

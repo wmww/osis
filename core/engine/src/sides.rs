@@ -19,7 +19,7 @@ use crate::engine::index::Rec;
 use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
-use osis_blob::{Head, HeadSide};
+use osis_blob::Head;
 
 /// The side taken in one dispute.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -285,7 +285,7 @@ const SIDES_MAX: usize = 64;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StoreSides {
     /// Per thing kept unread in a fight's reach, per side reading it differently (this node's own
-    /// reading among them): its head there, and the write keys of every write epoch it takes in.
+    /// reading among them): its head there, and what it takes of what admits an entry.
     heads: BTreeMap<Tid, Vec<SideHead>>,
     /// Per such thing, every thing holding a role on it on some side, at the highest role any
     /// side gives it (spec/sync-opens.md §4 What a request is answered, §6 Served out).
@@ -296,20 +296,47 @@ pub struct StoreSides {
     lineages: BTreeMap<Tid, Vec<crate::sync::set::Lineage>>,
 }
 
-/// A thing's head on one side, and the write keys of every write epoch that side takes in.
-type SideHead = (Head, BTreeSet<[u8; 32]>);
+/// A thing's head on one side, and what that side takes of what admits an entry
+/// (spec/sync-store.md §6 Delete): the keys of the epochs it takes in (`heads::taken_keys`), and
+/// the role-entry commits on the thing that give there.
+#[derive(Clone, Debug, PartialEq)]
+struct SideHead {
+    head: Head,
+    keys: BTreeSet<[u8; 32]>,
+    gives: BTreeSet<CommitId>,
+}
+
+/// What admitted an entry, as a side's judgement reads it: a key, a held role-entry commit, or
+/// neither (a record blob, which proves itself and names no epoch: taken by every side).
+pub(crate) enum Admits {
+    Key([u8; 32]),
+    Commit(CommitId),
+    Record,
+}
 
 impl StoreSides {
-    /// `g`'s head judged by every side (spec/sync-store.md §3 Head): every side's head epochs, and
-    /// per side its head write keys and those of the epochs another side takes in and it does
-    /// not. `own`, the head of this node's own reading, where no fight reaches `g`.
+    /// `g`'s head judged by every side (spec/sync-store.md §3 Head): every side's head epochs.
+    /// `own`, the head of this node's own reading, where no fight reaches `g`.
     pub(crate) fn head(&self, g: &Tid, own: Head) -> Head {
         let Some(hs) = self.heads.get(g) else { return own };
-        let all: BTreeSet<[u8; 32]> = hs.iter().flat_map(|h| h.1.iter().copied()).collect();
-        let sync = hs.iter().flat_map(|h| h.0.sync.iter().cloned()).collect();
-        let write = hs.iter().flat_map(|h| h.0.write.iter().copied()).collect();
-        let sides = hs.iter().map(|(h, taken)| HeadSide { write: h.write.iter().map(|k| k.to_bytes()).collect(), foreign: all.difference(taken).copied().collect() }).collect();
-        Head::new(*g, sync, write).with_sides(sides)
+        let sync = hs.iter().flat_map(|h| h.head.sync.iter().cloned()).collect();
+        let write = hs.iter().flat_map(|h| h.head.write.iter().copied()).collect();
+        Head::new(*g, sync, write)
+    }
+
+    /// Whether a Delete of an entry of `g` admitted by `by`, signed under head write key `key`,
+    /// is taken (spec/sync-store.md §6 Delete): one side has `key` at its head and takes the
+    /// entry, or no side takes it. Invariant (notes/forks-principle.md, The store): a side
+    /// deletes only what it takes, so a party removed on one side deletes nothing only the other
+    /// takes. With no fight reaching `g`, any head write key.
+    pub(crate) fn deletes(&self, g: &Tid, key: &osis_crypto::VerifyingKey, by: &Admits) -> bool {
+        let Some(hs) = self.heads.get(g) else { return true };
+        let takes = |h: &SideHead| match by {
+            Admits::Key(k) => h.keys.contains(k),
+            Admits::Commit(c) => h.gives.contains(c),
+            Admits::Record => true,
+        };
+        hs.iter().any(|h| h.head.write.contains(key) && takes(h)) || !hs.iter().any(takes)
     }
 
     /// `g`'s epoch lineage on each side; none where no fight reaches `g`.
@@ -323,8 +350,8 @@ impl StoreSides {
     }
 }
 
-/// One side's reading of the things kept unread: per thing its head and the write keys it takes
-/// in, every thing's effective role on it, and its epoch lineage.
+/// One side's reading of the things kept unread: per thing its head and what it takes, every
+/// thing's effective role on it, and its epoch lineage.
 type Reading = BTreeMap<Tid, (SideHead, Arc<BTreeMap<Tid, osis_base::Role>>, crate::sync::set::Lineage)>;
 
 fn reading(tx: &mut Tx<'_>, unread: &BTreeSet<Tid>) -> Result<Reading> {
@@ -335,9 +362,23 @@ fn reading(tx: &mut Tx<'_>, unread: &BTreeSet<Tid>) -> Result<Reading> {
             (r, until.map(|u| u.0))
         });
         let lineage = tx.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).unwrap_or_default();
-        heads.insert(*g, ((crate::per_unit::heads::head_of(tx, g)?, crate::per_unit::heads::taken_write_keys(tx, g)?), roles, lineage));
+        let head = SideHead { head: crate::per_unit::heads::head_of(tx, g)?, keys: crate::per_unit::heads::taken_keys(tx, g)?, gives: role_entries_giving(tx.core, g) };
+        heads.insert(*g, (head, roles, lineage));
     }
     Ok(heads)
+}
+
+/// The held commits with a delta on `g` whose entries are role entries (a role commit or one
+/// carrying a purge request, `Engine::role_commit`) and that give here. O(the held commits on
+/// `g`), read only under a fight reaching a thing kept unread.
+fn role_entries_giving(core: &Core, g: &Tid) -> BTreeSet<CommitId> {
+    let (lo, hi) = (Tid::from_bytes([0; osis_base::format::TID_LEN]), Tid::from_bytes([0xff; osis_base::format::TID_LEN]));
+    core.ix
+        .by_thing
+        .range((*g, lo)..=(*g, hi))
+        .flat_map(|(_, cs)| cs.iter().copied().collect::<Vec<_>>())
+        .filter(|c| core.ix.commits.get(c).is_some_and(|m| (m.header.kind.is_role() || m.view.purges) && m.gives()))
+        .collect()
 }
 
 /// The sides tried over `n` fights: each an assignment of trust to every fight, those trusting
@@ -370,6 +411,20 @@ fn subsets(n: usize, k: usize, from: usize, chosen: &mut Vec<usize>, out: &mut V
 impl crate::engine::Engine {
     /// The fights held here judged by every side at the things this node keeps unread
     /// (`StoreSides`), derived once per write of what the trials read (`Core::store_sides`).
+    /// Whether a Delete of entry `by` of a unit of `g` kept unread here, signed under head write
+    /// key `key` (verified by the store), is taken (`StoreSides::deletes`): an entry taken on its
+    /// own signature is admitted by its commit, where it is a held role-entry commit.
+    pub fn store_deletes(&mut self, g: &Tid, key: &osis_crypto::VerifyingKey, by: crate::sync::Admitted) -> Result<bool> {
+        let by = match by {
+            crate::sync::Admitted::Key(k) => Admits::Key(k),
+            crate::sync::Admitted::Blob(b) => match self.blob_commit(&b) {
+                Some(c) if self.role_commit(&c) => Admits::Commit(c),
+                _ => Admits::Record,
+            },
+        };
+        Ok(self.store_sides()?.deletes(g, key, &by))
+    }
+
     pub(crate) fn store_sides(&mut self) -> Result<Arc<StoreSides>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.store_sides, &(), |e| e.store_sides_now().map(Arc::new))
     }
@@ -584,6 +639,31 @@ mod tests {
         let many = super::assignments(20);
         assert_eq!(many.len(), super::SIDES_MAX);
         assert!(many[..21].iter().all(|a| a.iter().filter(|x| **x).count() <= 1), "none, then each fight alone");
+    }
+
+    // spec/sync-store.md §6 Delete (one side has the signing key at its head and takes the
+    // entry); notes/forks-principle.md, The store: sides a and b of g, each with its own head
+    // write key. A Delete under a's key takes an entry admitted by a key a takes or by a role
+    // commit giving on a, never one only b takes; an entry no side takes, or a record blob, goes
+    // under either key. Failed with an unstamped entry (a deposit, a role entry) taken by every
+    // side.
+    #[test]
+    fn a_side_deletes_what_it_takes() {
+        use super::{Admits, SideHead, StoreSides};
+        use osis_crypto::{RoleKey, role_key};
+        let key = |n: u8| role_key(RoleKey::Write, &osis_crypto::Secret32::random(&mut osis_crypto::SeededRng::from_u64(u64::from(n)))).verifying_key();
+        let g = Tid::from_bytes([7; osis_base::format::TID_LEN]);
+        let (ka, kb) = (key(1), key(2));
+        let (ca, cb, none) = (osis_base::CommitId([1; 32]), osis_base::CommitId([2; 32]), osis_base::CommitId([3; 32]));
+        let side = |k: osis_crypto::VerifyingKey, c: osis_base::CommitId| SideHead { head: osis_blob::Head::new(g, Vec::new(), vec![k]), keys: [k.to_bytes()].into(), gives: [c].into() };
+        let mut sides = StoreSides::default();
+        sides.heads.insert(g, vec![side(ka, ca), side(kb, cb)]);
+        assert!(sides.deletes(&g, &ka, &Admits::Key(ka.to_bytes())) && sides.deletes(&g, &ka, &Admits::Commit(ca)), "what a takes");
+        assert!(!sides.deletes(&g, &ka, &Admits::Key(kb.to_bytes())), "a key only b takes");
+        assert!(!sides.deletes(&g, &ka, &Admits::Commit(cb)), "a role commit giving only on b");
+        assert!(sides.deletes(&g, &ka, &Admits::Commit(none)) && sides.deletes(&g, &kb, &Admits::Key([9; 32])), "what no side takes");
+        assert!(sides.deletes(&g, &kb, &Admits::Record), "a record blob");
+        assert!(StoreSides::default().deletes(&g, &ka, &Admits::Key(kb.to_bytes())), "no fight: any head key");
     }
 
     /// Admins H (peer 1) and X (peer 2) of g (peer 0's); X removes H, every peer holding it.

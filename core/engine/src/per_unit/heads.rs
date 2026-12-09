@@ -49,11 +49,16 @@ pub(crate) fn head_of(tx: &mut Tx<'_>, t: &Tid) -> Result<Head> {
     Ok(Head::new(*t, sync, write))
 }
 
-/// The write keys of every write epoch of `t` taken in here (spec/sync-store.md §6 Delete: the
-/// stamps a side takes): its write keysets', and while its write role is derived, those its mint
-/// admin's write keysets give.
-pub(crate) fn taken_write_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<BTreeSet<[u8; 32]>> {
+/// The keys of every epoch of `t` taken in here that admit an entry (spec/sync-store.md §6
+/// Delete: the stamps and deposits a side takes): each write epoch's write key (its write
+/// keysets', and while its write role is derived, those its mint admin's write keysets give), and
+/// each established sync epoch's deposit key where its secret is held (none else verifies a
+/// deposit here).
+pub(crate) fn taken_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<BTreeSet<[u8; 32]>> {
     let mut out: BTreeSet<[u8; 32]> = BTreeSet::new();
+    if let Some(e) = tx.core.epochs(t) {
+        out.extend(e.sync.epochs().filter(|(_, i)| i.established.is_some()).filter_map(|(ep, _)| e.sync.reading_secret(ep)).map(|s| role_key(RoleKey::Deposit, s.secret()).verifying_key().to_bytes()));
+    }
     let of = |tx: &mut Tx<'_>, m: &Tid| -> Result<Vec<osis_crypto::VerifyingKey>> {
         let held = crate::rotation::members::keysets_of(tx, m, Role::Write, None)?;
         Ok(held.valid.keys().filter_map(|q| osis_crypto::VerifyingKey::from_bytes(&tx.core.keyset(m, Role::Write, q)?.key?).ok()).collect())

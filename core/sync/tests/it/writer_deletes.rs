@@ -16,9 +16,11 @@ fn head_keys(w: &mut World, by: usize, t: Tid, s: &Unit) -> osis_engine::per_uni
     w.engine(by).head_keys(&t, &head).unwrap()
 }
 
-/// Node 1's store takes `item` under `s` by a store credential (`Store::take_delete`).
-fn take(w: &World, s: &Unit, item: DeleteItem) -> Code {
-    w.store(1).clone().take_delete(s, &[item], crate::store::OPEN).unwrap()[0]
+/// Node 1's store takes `item` under `s` by a store credential, judged by its engine (`Store::take_delete`).
+fn take(w: &mut World, s: &Unit, item: DeleteItem) -> Code {
+    let mut st = w.store(1).clone();
+    let e = w.engine(1);
+    st.take_delete(s, &[item], crate::store::OPEN, &mut |k, a| e.store_deletes(&s.tid, k, a).unwrap()).unwrap()[0]
 }
 
 /// Node `i` writes `ak` of thing `t`, purgeable by `by`.
@@ -61,9 +63,9 @@ fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
     let _ = play(&mut w, &[Lower(0, 0, Holder::Node(2), Gives::Reads), Run], String::new());
     assert_ne!(w.store(1).head_id(&s).unwrap(), head, "the head moved");
     assert!(head_keys(&mut w, 2, t, &s).write.is_none(), "node 2 holds no head write key");
-    assert_eq!(take(&w, &s, DeleteItem::sign(&old, &s.name(), b, None)), Code::NOT_HEAD_KEY);
+    assert_eq!(take(&mut w, &s, DeleteItem::sign(&old, &s.name(), b, None)), Code::NOT_HEAD_KEY);
     assert!(held(&w, &s, &b), "the blob stays");
     let admin = head_keys(&mut w, 0, t, &s).write.expect("node 0 writes thing 0");
-    assert_eq!(take(&w, &s, DeleteItem::sign(&admin, &s.name(), b, None)), Code::OK);
+    assert_eq!(take(&mut w, &s, DeleteItem::sign(&admin, &s.name(), b, None)), Code::OK);
     assert!(!held(&w, &s, &b));
 }

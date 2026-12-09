@@ -312,7 +312,7 @@ pub(crate) struct EntryRow {
     pub elsewhere: bool,
     /// Its blob's prefix expiry, as it was logged.
     pub expires: Option<Time>,
-    /// The verdict on its stamp over its wrap (`Vouch`).
+    /// The verdict that admitted it (`Vouch`): its stamp over its wrap, or its deposit signature.
     pub vouch: Option<Vouch>,
     /// Its part's class; not stored.
     pub class: Class,
@@ -320,8 +320,9 @@ pub(crate) struct EntryRow {
     pub size: u64,
 }
 
-/// A stamp verdict kept with its entry (notes/engine.md, Signature verdicts): the entry's stamp,
-/// over its wrap, verified under write key `.0`. A check is a function of those bytes and that
+/// The verdict that admitted an entry (notes/engine.md, Signature verdicts; spec/sync-store.md §6
+/// Delete): its stamp, over its wrap, verified under write key `.0`, or its deposit signature
+/// under deposit key `.0` (the sync epoch it is of). A check is a function of those bytes and that
 /// key alone, so it runs once where the entry enters and its verdict answers every later check
 /// under that key (`answers`); another key is checked anew. It is kept only with the wrap and
 /// stamp it was made on. Made only by a check, read back only from this node's rows.
