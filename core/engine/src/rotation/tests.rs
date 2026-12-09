@@ -278,7 +278,7 @@ pub(super) fn settle(lp: &mut LocalPeer, admins: &[usize], things: &[Tid]) -> us
         for &p in admins {
             for x in things {
                 n += lp.peers[p].engine.ensure_rotated(x).unwrap().0.commits.len();
-                n += lp.peers[p].engine.reseal_after_pass(x).unwrap().commits.len();
+                n += lp.peers[p].engine.upkeep_after_pass(x).unwrap().commits.len();
             }
             lp.sync_all().unwrap();
         }
@@ -497,8 +497,8 @@ impl Arrival {
             for p in 0..3 {
                 let e = &mut lp.peers[p].engine;
                 e.ensure_rotated(&g).unwrap();
-                e.pass_end_rotations(&g).unwrap();
-                e.reseal_after_pass(&g).unwrap();
+                e.upkeep_rotations(&g).unwrap();
+                e.upkeep_after_pass(&g).unwrap();
             }
         }
         // whether N is a reader where every commit is held (the steps' guess is not: removals
@@ -630,15 +630,15 @@ fn forked_role_reseal_reaches_fixpoint() {
     assert_eq!(e.write.current().len(), 2, "write forked");
     assert_eq!(e.write.current().iter().filter(|x| e.write.secret(x).is_some()).count(), 1, "B holds one fork");
     for pass in 0..3 {
-        assert!(lp.peers[1].engine.reseal_after_pass(&g).unwrap().commits.is_empty(), "B re-sealed itself on pass {pass}");
+        assert!(lp.peers[1].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "B re-sealed itself on pass {pass}");
         lp.sync_all().unwrap();
     }
-    assert_eq!(lp.peers[0].engine.reseal_after_pass(&g).unwrap().commits.len(), 1, "A re-seals B");
+    assert_eq!(lp.peers[0].engine.upkeep_after_pass(&g).unwrap().commits.len(), 1, "A re-seals B");
     lp.sync_all().unwrap();
     // a re-seal or history add left due, once
     let mut rounds = Vec::new();
     loop {
-        let n: usize = (0..3).map(|p| lp.peers[p].engine.reseal_after_pass(&g).unwrap().commits.len()).sum();
+        let n: usize = (0..3).map(|p| lp.peers[p].engine.upkeep_after_pass(&g).unwrap().commits.len()).sum();
         lp.sync_all().unwrap();
         rounds.push(n);
         if n == 0 || rounds.len() > 4 {
@@ -673,12 +673,12 @@ fn forked_role_resealed_without_a_node_holding_every_fork() {
     }
     for _ in 0..3 {
         for p in [1, 2] {
-            lp.peers[p].engine.reseal_after_pass(&g).unwrap();
+            lp.peers[p].engine.upkeep_after_pass(&g).unwrap();
         }
         lp.sync_all().unwrap();
     }
     for p in [1, 2] {
-        assert!(lp.peers[p].engine.reseal_after_pass(&g).unwrap().commits.is_empty(), "peer {p}: fixpoint");
+        assert!(lp.peers[p].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "peer {p}: fixpoint");
         let e = lp.peers[p].engine.epochs(&g).unwrap();
         assert!(e.write.current().iter().all(|x| e.write.secret(x).is_some()), "peer {p} holds both forks");
     }
@@ -738,7 +738,7 @@ fn orphaned_epoch_rotated() {
     for _ in 0..3 {
         for p in 0..3 {
             lp.peers[p].engine.ensure_rotated(&g).unwrap();
-            lp.peers[p].engine.reseal_after_pass(&g).unwrap();
+            lp.peers[p].engine.upkeep_after_pass(&g).unwrap();
         }
         lp.sync_all().unwrap();
     }
@@ -1099,7 +1099,7 @@ fn departures_settle(lp: &mut LocalPeer, g: Tid, was: [Option<Role>; 5]) {
         let mut n = 0;
         let concurrent = round % 2 == 1;
         for &p in &stay {
-            n += lp.peers[p].engine.reseal_after_pass(&g).unwrap().commits.len();
+            n += lp.peers[p].engine.upkeep_after_pass(&g).unwrap().commits.len();
             n += lp.peers[p].engine.ensure_rotated(&g).unwrap().0.commits.len();
             if !concurrent {
                 lp.sync_all().unwrap();
@@ -1180,7 +1180,7 @@ fn finalize_without_secret_rotates_history_added() {
     assert!(e.write.newest_held().is_some() && !e.write.is_current(&lacked), "the lacked epoch is superseded");
     assert!(e.write.secret(&lacked).is_none());
     lp.sync(2, 0).unwrap();
-    assert!(!lp.peers[0].engine.reseal_after_pass(&g).unwrap().commits.is_empty(), "A adds the superseded secret to X's history");
+    assert!(!lp.peers[0].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "A adds the superseded secret to X's history");
     lp.sync(0, 2).unwrap();
     assert!(lp.peers[2].engine.epochs(&g).unwrap().write.secret(&lacked).is_some(), "X holds it by history");
 }
@@ -1203,12 +1203,12 @@ fn a_finalize_rotates_only_what_its_writer_can_wrap() {
     assert!(lp.peers[1].engine.epochs(&g).unwrap().read.newest_held().is_none(), "W holds no current read secret");
     let sync_before = lp.peers[1].engine.epochs(&g).unwrap().sync.current();
     lp.peers[1].clock.advance(1_000);
-    let done = lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    let done = lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(done.commits.len(), 1, "W finalizes S alone");
     assert_eq!(lp.peers[1].engine.epochs(&g).unwrap().sync.current(), sync_before, "no sync rotation");
     assert!(lp.peers[1].engine.core.key_holders(&g).iter().all(|h| h.0 != tids[2]), "S is no holder at W");
     lp.sync(1, 0).unwrap();
-    lp.peers[0].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[0].engine.upkeep_after_pass(&g).unwrap();
     lp.sync_all().unwrap();
     lp.peers[1].engine.ensure_rotated(&g).unwrap();
     lp.sync_all().unwrap();
@@ -1257,7 +1257,7 @@ pub(super) fn rounds_to_settle(lp: &mut LocalPeer, g: Tid) -> Vec<usize> {
     let mut out = Vec::new();
     loop {
         // what is due at once, then what a complete pass decides
-        let n: usize = (0..lp.peers.len()).map(|p| lp.peers[p].engine.ensure_rotated(&g).unwrap().0.commits.len() + lp.peers[p].engine.pass_end_rotations(&g).unwrap().commits.len()).sum();
+        let n: usize = (0..lp.peers.len()).map(|p| lp.peers[p].engine.ensure_rotated(&g).unwrap().0.commits.len() + lp.peers[p].engine.upkeep_rotations(&g).unwrap().commits.len()).sum();
         lp.sync_all().unwrap();
         out.push(n);
         if n == 0 || out.len() > 8 {
@@ -1314,7 +1314,7 @@ fn partial_views_rotate_nothing_for_forks() {
             lp.sync(*from, *to).unwrap();
         }
         for (p, m) in made.iter_mut().enumerate() {
-            *m += lp.peers[p].engine.ensure_rotated(&g).unwrap().0.commits.len() + lp.peers[p].engine.pass_end_rotations(&g).unwrap().commits.len();
+            *m += lp.peers[p].engine.ensure_rotated(&g).unwrap().0.commits.len() + lp.peers[p].engine.upkeep_rotations(&g).unwrap().commits.len();
         }
     }
     assert_eq!(made, [0; 5], "nothing rotates for a fork");
@@ -1362,7 +1362,7 @@ fn finalize_without_its_until_unmet() {
     let at_x = lp.peers[2].engine.epochs(&g).unwrap();
     assert!(at_x.read.secret(&e).is_some(), "X holds e's secret");
     assert!(!at_x.read.is_established(&e), "e established at X, where its finalize applies nothing");
-    lp.peers[2].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[2].engine.upkeep_after_pass(&g).unwrap();
     let to_d = ct::BoxKey { holder: osis_base::Weak(tids[1]), role: Role::Read, epoch: osis_keys::aspects::to_schema(&e) };
     let at_x = lp.peers[2].engine.run(|tx| crate::flows::secrets_in(tx, &g)).unwrap();
     assert!(!at_x.boxes.contains_key(&to_d), "X re-sealed e to D");
@@ -1575,7 +1575,7 @@ fn fork_sibling_reseal() {
     let w = newest_read(&lp, 0, a).unwrap();
     assert_ne!(w, e1, "a1 rotated");
     send_skipping(&mut lp, 0, 1, &removal);
-    lp.peers[1].engine.reseal_after_pass(&a).unwrap();
+    lp.peers[1].engine.upkeep_after_pass(&a).unwrap();
     assert!(openable(&mut lp, 1, &[a], tids[2], start.clone()).contains(&(a, Role::Read, e1)), "a2 re-sealed D at e1");
     assert!(!openable(&mut lp, 1, &[a], tids[2], start).contains(&(a, Role::Read, w)), "D opens the epoch a1 writes under");
 }
@@ -1663,7 +1663,7 @@ fn finalize_beside_renewal_settles() {
         for i in 0..4 {
             lp.peers[i].clock.advance(1_000);
             let _ = lp.peers[i].engine.ensure_rotated(&g);
-            let _ = lp.peers[i].engine.reseal_after_pass(&g);
+            let _ = lp.peers[i].engine.upkeep_after_pass(&g);
         }
     }
     lp.sync_all().unwrap();
@@ -1688,7 +1688,7 @@ fn renewed_holder_resealed() {
         for i in 0..3 {
             lp.peers[i].clock.advance(1_000);
             let _ = lp.peers[i].engine.ensure_rotated(&g);
-            let _ = lp.peers[i].engine.reseal_after_pass(&g);
+            let _ = lp.peers[i].engine.upkeep_after_pass(&g);
         }
     }
     lp.sync_all().unwrap();
@@ -1730,7 +1730,7 @@ fn forks_unboxed_with_departure_rotate_lacking_secrets() {
     for _ in 0..4 {
         for p in [1, 2] {
             let _ = lp.peers[p].engine.ensure_rotated(&g);
-            let _ = lp.peers[p].engine.reseal_after_pass(&g);
+            let _ = lp.peers[p].engine.upkeep_after_pass(&g);
         }
         lp.sync(1, 2).unwrap();
         lp.sync(2, 1).unwrap();
@@ -1842,7 +1842,7 @@ fn ended_holder_not_resealed() {
     let me = tids[2];
     assert!(!lp.peers[2].engine.run(|tx| Ok(crate::flows::grants::finalizable(tx.core, &me, &g))).unwrap().is_empty(), "X may finalize D");
     let (e, _) = lp.peers[2].engine.epochs(&g).unwrap().read.newest_held().unwrap();
-    let _ = lp.peers[2].engine.reseal_after_pass(&g);
+    let _ = lp.peers[2].engine.upkeep_after_pass(&g);
     let d = tids[1];
     let _ = lp.peers[2].engine.run(|tx| super::reseal_one(tx, g, d, &BTreeSet::from([Role::Read]), super::Reseal::Missing));
     assert!(!boxes_of(&mut lp, 2, g, tids[1]).contains(&osis_keys::aspects::box_key(tids[1], Role::Read, &e)), "X boxed ended D at the new read epoch");
@@ -1873,7 +1873,7 @@ fn forks_with_ended_grant_finalize_after_reseal() {
     }
     for _ in 0..4 {
         for p in [1, 2] {
-            let _ = lp.peers[p].engine.reseal_after_pass(&g);
+            let _ = lp.peers[p].engine.upkeep_after_pass(&g);
             let _ = lp.peers[p].engine.ensure_rotated(&g);
         }
         lp.sync(1, 2).unwrap();
@@ -2316,7 +2316,7 @@ fn raise_invalid_through_holder_resealed() {
     send_skipping(&mut lp, 0, 1, &dem);
     send_skipping(&mut lp, 3, 1, &dem);
     assert!(lp.peers[1].engine.core.role_now(&tids[2], &g).is_some(), "P still lacks D");
-    let _ = lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    let _ = lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     lp.sync(1, 0).unwrap();
     assert!(!removed_reader_reads(&mut lp, g, &tids, 0), "A encrypts under an epoch M opens");
     lp.sync_all().unwrap();
@@ -2365,7 +2365,7 @@ fn raise_name_over_older_raise_resealed(r: Role) {
     assert!(!removed_opens(&mut lp, g, &tids, 0, r), "{r:?}: A's own rotation boxes M");
     send_skipping(&mut lp, 0, 3, &BTreeSet::new());
     assert_eq!(lp.peers[3].engine.core.role_now(&tids[2], &g), Some(r), "G3 holds M at R");
-    assert!(!lp.peers[3].engine.reseal_after_pass(&g).unwrap().commits.is_empty(), "R re-seals M at A's epoch");
+    assert!(!lp.peers[3].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "R re-seals M at A's epoch");
     send_skipping(&mut lp, 3, 0, &BTreeSet::new());
     send_skipping(&mut lp, 5, 0, &BTreeSet::new());
     assert!(!removed_opens(&mut lp, g, &tids, 0, r), "{r:?}: A encrypts under an epoch M opens");
@@ -2422,7 +2422,7 @@ fn drop_over_older_raise_resealed() {
     }
     send_skipping(&mut lp, 0, 3, &t);
     assert_eq!(lp.peers[3].engine.core.role_now(&tids[2], &g), Some(Role::Read), "G3 holds M at R");
-    assert!(!lp.peers[3].engine.reseal_after_pass(&g).unwrap().commits.is_empty(), "R re-seals M at A's epoch");
+    assert!(!lp.peers[3].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "R re-seals M at A's epoch");
     send_skipping(&mut lp, 3, 0, &BTreeSet::new());
     send_skipping(&mut lp, 5, 0, &BTreeSet::new());
     assert!(!removed_reader_reads(&mut lp, g, &tids, 0), "A encrypts under an epoch M opens");
@@ -2495,7 +2495,7 @@ fn removal_by_lowered_admin_pins_nothing() {
     send_skipping(&mut lp, 1, 4, &BTreeSet::new());
     send_skipping(&mut lp, 3, 4, &BTreeSet::new());
     assert_eq!(lp.peers[4].engine.core.role_now(&tids[2], &g), Some(Role::Read), "L2 applies nothing at V, M a reader");
-    let _ = lp.peers[4].engine.reseal_after_pass(&g).unwrap();
+    let _ = lp.peers[4].engine.upkeep_after_pass(&g).unwrap();
     assert!(!openable(&mut lp, 4, &[g], tids[2], BTreeSet::new()).contains(&(g, Role::Read, x)), "V re-sealed M at X's epoch, L2 void there");
     send_skipping(&mut lp, 1, 0, &BTreeSet::new());
     send_skipping(&mut lp, 3, 0, &BTreeSet::new());
@@ -2531,7 +2531,7 @@ fn applied_name_void_elsewhere_through_holder() {
     send_skipping(&mut lp, 0, 4, &dem);
     assert!(lp.peers[4].engine.core.role_now(&tids[1], &g).is_none(), "Rp applies at V");
     assert_eq!(lp.peers[4].engine.core.role_now(&tids[2], &g), Some(Role::Read), "L applies nothing at V");
-    let _ = lp.peers[4].engine.reseal_after_pass(&g).unwrap();
+    let _ = lp.peers[4].engine.upkeep_after_pass(&g).unwrap();
     let opens = openable(&mut lp, 4, &[g], tids[2], BTreeSet::new()).contains(&(g, Role::Read, x));
     assert!(!(opens && removed_reader_reads(&mut lp, g, &tids, 4)), "A encrypts under its epoch, which V re-sealed to M");
 }
@@ -2579,7 +2579,7 @@ fn departs_mark_void_elsewhere_through_holder() {
     send_skipping(&mut lp, 0, 4, &dem);
     assert_eq!(lp.peers[4].engine.core.role_now(&tids[1], &g), Some(Role::Write), "Dp applies at V");
     assert_eq!(lp.peers[4].engine.core.role_now(&tids[2], &g), Some(Role::Read), "L applies nothing at V");
-    let _ = lp.peers[4].engine.reseal_after_pass(&g).unwrap();
+    let _ = lp.peers[4].engine.upkeep_after_pass(&g).unwrap();
     let opens = openable(&mut lp, 4, &[g], tids[2], BTreeSet::new()).contains(&(g, Role::Read, x));
     assert!(!(opens && removed_reader_reads(&mut lp, g, &tids, 4)), "A encrypts under P's epoch, which V re-sealed to M");
 }

@@ -662,7 +662,7 @@ fn sides_settle_with_a_grant_on_one() {
         }
         for n in [BOB, CAROL] {
             made.extend(lp.role_duties(n).unwrap());
-            made.extend(lp.peers[n].engine.reseal_run(&y2).unwrap().commits);
+            made.extend(lp.peers[n].engine.run_upkeep(&y2).unwrap().commits);
         }
         counts.push((read_keysets(&lp, BOB, y2).len(), read_keysets(&lp, CAROL, y2).len()));
     }

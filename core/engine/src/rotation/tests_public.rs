@@ -116,7 +116,7 @@ fn an_ignored_box_to_the_public_is_resealed_over() {
     lp.sync_all().unwrap();
     let s = lp.peers[0].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
     assert!(current.iter().all(|(r, e)| !osis_keys::has_box(&g, &s, &osis_keys::aspects::box_key(Tid::PUBLIC, *r, e))), "the junk applied, ignored");
-    assert!(!lp.peers[0].engine.reseal_after_pass(&g).unwrap().commits.is_empty(), "the trigger re-seals the public");
+    assert!(!lp.peers[0].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "the trigger re-seals the public");
     assert_eq!(current_read_sync(&lp, 0, g), current, "a re-seal, no rotation");
     assert_eq!(opened_by_anyone(&mut lp, g), current);
 }
@@ -151,11 +151,11 @@ fn a_replayed_open_box_is_resealed_over_once() {
     let s = lp.peers[0].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
     assert_eq!(s.boxes.get(&key), Some(&replay), "the replay applied");
     assert!(!osis_keys::has_box(&g, &s, &key), "a replayed box is ignored");
-    assert!(!lp.peers[0].engine.reseal_after_pass(&g).unwrap().commits.is_empty(), "the trigger re-seals the public");
+    assert!(!lp.peers[0].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "the trigger re-seals the public");
     lp.sync_all().unwrap();
     assert_eq!(opened_by_anyone(&mut lp, g), current, "anyone opens the current epochs again");
     for i in [0, 1] {
-        assert!(lp.peers[i].engine.reseal_after_pass(&g).unwrap().commits.is_empty(), "peer {i}: the trigger settles");
+        assert!(lp.peers[i].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "peer {i}: the trigger settles");
     }
 }
 

@@ -2,7 +2,7 @@
 //! it awaits is held for itself (spec/history.md §12 What a held thing needs), only while an entry
 //! or a report carries it. Reports: rotation::tests_stranded.
 
-use crate::common::{ak, pass_end, REG};
+use crate::common::{ak, upkeep, REG};
 use osis_base::{CommitId, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::local_peer::LocalPeer;
@@ -26,7 +26,7 @@ fn base() -> (LocalPeer, Tid) {
     let all = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &all);
     crate::flows::send_carried(&mut lp, 0, 1, &all);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert!(lp.peers[1].engine.closure_holds(&x));
     (lp, x)
 }
@@ -77,9 +77,9 @@ fn a_commit_taken_from_no_carrier_is_not_kept() {
     e1.ingest_valid(&d_bytes, None).unwrap();
     assert!(!e1.pends(&d) && e1.header(&d).is_none(), "nothing of D kept");
     assert!(!awaited(e1, &w));
-    pass_end(e1);
+    upkeep(e1);
     lp.peers[1].restart(0).unwrap();
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert!(!e1.pends(&d) && e1.core.created(&w).is_none(), "{}", e1.why_kept(&w));
     assert_eq!(carrier_rows(&mut lp, &d), 0);
@@ -115,15 +115,15 @@ fn a_commit_let_go_and_brought_again_pends_by_its_carriers() {
     lp.peers[1].receive(&b, Vec::new()).unwrap();
     let e1 = &mut lp.peers[1].engine;
     assert!(e1.release_entry(&d).unwrap(), "D had its entry alone");
-    pass_end(e1);
+    upkeep(e1);
     assert!(!e1.pends(&d) && !awaited(e1, &w) && e1.pending_carriers(&d).is_empty());
     lp.peers[1].receive(&b, Vec::new()).unwrap();
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert_eq!(e1.pending_carriers(&d), vec![Carrier::Entry]);
     assert!(e1.pends(&d) && awaited(e1, &w), "brought again, it roots its thing");
     assert!(e1.release_entry(&d).unwrap());
-    pass_end(e1);
+    upkeep(e1);
     assert!(!awaited(e1, &w));
     assert_eq!(carrier_rows(&mut lp, &d), 0);
 }
@@ -143,7 +143,7 @@ fn a_commit_that_waited_for_its_record_was_received_when_it_came() {
     let between = lp.peers[1].engine.now();
     lp.advance(10_000);
     brings(&mut lp, c);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let author = lp.peers[0].engine.tid();
     let e1 = &mut lp.peers[1].engine;
     assert!(!e1.pends(&d) && e1.header(&d).is_some(), "D applied");
@@ -230,7 +230,7 @@ fn a_pending_commit_handed_again_costs_a_lookup_unless_it_brings_something() {
 
     assert!(lp.peers[1].engine.pends(&d), "kept by its entry");
     brings(&mut lp, c);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let author = lp.peers[0].engine.tid();
     let e1 = &mut lp.peers[1].engine;
     assert!(!e1.pends(&d) && e1.header(&d).is_some(), "D applied");

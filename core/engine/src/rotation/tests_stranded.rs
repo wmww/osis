@@ -122,7 +122,7 @@ fn asks(lp: &mut LocalPeer, g: Tid) -> Vec<(Tid, bool)> {
 fn report_and_pass(lp: &mut LocalPeer, g: Tid, m: Tid) {
     let s = crate::sync::Unit::thing(g);
     assert!(lp.peers[0].engine.take_stranded(&s, &m, &osis_blob::Certificates::default()).unwrap(), "asked");
-    lp.peers[0].engine.reseal_run(&g).unwrap();
+    lp.peers[0].engine.run_upkeep(&g).unwrap();
 }
 
 // spec/keys.md §14 (Re-seal: none to a holder whose grant it may finalize), spec/sync-status.md §4 (stranded):
@@ -145,7 +145,7 @@ fn a_met_ask_goes_with_its_holder() {
     report_and_pass(&mut lp, g, tids[1]);
     assert_eq!(asks(&mut lp, g), vec![(tids[1], true)], "met");
     lp.peers[0].engine.lower(&g, &crate::flows::Lowering { holder: tids[1], new: None, retain: None }).unwrap();
-    lp.peers[0].engine.reseal_run(&g).unwrap();
+    lp.peers[0].engine.run_upkeep(&g).unwrap();
     assert_eq!(asks(&mut lp, g), Vec::new(), "gone with the holder");
 }
 
@@ -238,7 +238,7 @@ fn a_report_letting_go_forgets_what_only_it_carries() {
     assert_eq!(e0.pending_carriers(&d2), vec![Carrier::Entry], "D2 kept by its entry");
     assert_eq!(e0.pending_carriers(&d3), vec![k], "D3 carried by the newer report");
     e0.lower(&g, &crate::flows::Lowering { holder: m, new: None, retain: None }).unwrap();
-    e0.reseal_run(&g).unwrap();
+    e0.run_upkeep(&g).unwrap();
     e0.settle_needs().unwrap();
     assert!(!lp.peers[0].engine.pends(&d3) && !awaited_at(&lp.peers[0].engine, &w3), "D3 goes with its holder");
     assert!(lp.peers[0].engine.pends(&d2) && awaited_at(&lp.peers[0].engine, &w2));

@@ -615,7 +615,7 @@ pub fn held_bytes(e: &mut Engine, c: &CommitId) -> Option<Vec<u8>> {
 
 /// A pass ends with no source in flight (spec/sync-set.md §3 Release: at once): what left the
 /// node closure is released, then what the pass brought is judged.
-pub fn pass_end(e: &mut Engine) {
+pub fn upkeep(e: &mut Engine) {
     let left: std::collections::BTreeSet<Tid> = e.left_closure();
     e.released(&left).unwrap();
     e.settle_needs().unwrap();

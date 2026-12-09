@@ -57,7 +57,7 @@ fn churn_below_rotates_g_once_per_rotation_below() {
                     lp.sync(from, h).unwrap();
                 }
                 g_rot += lp.peers[h].engine.ensure_rotated(&g).unwrap().0.commits.len();
-                lp.peers[h].engine.reseal_after_pass(&g).unwrap();
+                lp.peers[h].engine.upkeep_after_pass(&g).unwrap();
                 writes += 1;
             }
         }
@@ -67,13 +67,13 @@ fn churn_below_rotates_g_once_per_rotation_below() {
         lp.sync_all().unwrap();
         for (p, x) in [(3, m), (2, a), (0, g), (1, g)] {
             lp.peers[p].engine.ensure_rotated(&x).unwrap();
-            lp.peers[p].engine.reseal_after_pass(&x).unwrap();
+            lp.peers[p].engine.upkeep_after_pass(&x).unwrap();
             lp.sync_all().unwrap();
         }
         let mut quiet = 0;
         for h in [0, 1, 0, 1] {
             quiet += lp.peers[h].engine.ensure_rotated(&g).unwrap().0.commits.len();
-            lp.peers[h].engine.reseal_after_pass(&g).unwrap();
+            lp.peers[h].engine.upkeep_after_pass(&g).unwrap();
             lp.sync(h, 1 - h).unwrap();
         }
         assert_eq!(quiet, 0, "lag {lag}: {quiet} rotations of G with nothing changing below");

@@ -1771,7 +1771,7 @@ fn oracle(played: &Played, held: &[usize]) -> Oracle {
         received(&mut p, &pk.bytes, pk.blobs.clone());
     }
     p.tick().unwrap();
-    pass_end(&mut p);
+    upkeep(&mut p);
     crate::disputes::walk_sides(&mut p);
     // a purge drops at this node too: what one that fell left missing comes back as anywhere
     fetch_missing(&mut p, played, held);
@@ -1824,7 +1824,7 @@ fn fetch_missing(p: &mut Peer, played: &Played, held: &[usize]) {
         was = now;
     }
     // the exchange is a pass: what it brought that nothing held needs goes
-    pass_end(p);
+    upkeep(p);
 }
 
 /// The units node `p` syncs (`Engine::sync_set`).
@@ -1878,7 +1878,7 @@ fn give(played: &Played, p: &mut Peer, bytes: &[u8], blobs: Vec<(osis_base::Blob
 /// keeps the secrets the grant gave and reads on, where one given the removal first never took
 /// them; without the release a thing a strong held for a while (until a removal arrived
 /// invalidating it) stays, one never held goes: what a node holds would follow arrival order.
-fn pass_end(p: &mut Peer) {
+fn upkeep(p: &mut Peer) {
     p.engine.role_duties().unwrap();
     let left: BTreeSet<Tid> = p.engine.left_closure();
     p.engine.released(&left).unwrap();
@@ -1975,7 +1975,7 @@ fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> 
     p.tick().unwrap();
     // with no pass in flight, what the tick took out of the node closure is released at once
     // (spec/sync-set.md §3 Release)
-    pass_end(p);
+    upkeep(p);
     drop_covered(played, p);
     at(p, &o.later, "later")
 }
@@ -2186,7 +2186,7 @@ fn finish(p: &mut Peer, late: bool, each: &mut dyn FnMut(&mut Peer)) {
     p.tick().unwrap();
     // the pass ended: what left the node closure is released, what it brought that nothing
     // held needs goes
-    pass_end(p);
+    upkeep(p);
     each(p);
 }
 
@@ -4738,7 +4738,7 @@ fn a_strong_after_a_lowering_waits_for_its_grant() {
 // `t:docs.0`, then removes G. A reader of G given that as made takes T's read secrets with the
 // grant and keeps them past the removal until a pass begun after the loss ends (When it learns
 // it); one given T's creation last applies the rest at once, where its roles give no secret, and
-// never takes them. So a pass end runs the lost-access drop (`pass_end`): then both read T as
+// never takes them. So a pass end runs the lost-access drop (`upkeep`): then both read T as
 // the node holding every commit does, as absent.
 #[test]
 fn secrets_of_a_removed_grant_drop_at_the_pass_end() {

@@ -309,9 +309,9 @@ pub(crate) fn blocked_roles(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<BTree
 pub(crate) enum Due {
     /// Only what encrypting under the thing waits for (`ensure_rotated`).
     Encrypt,
-    /// Also withdraws and the like, at the end of a complete pass of this thing's units
-    /// (`pass_end_rotations`), for it and the holders below it.
-    PassEnd(Tid),
+    /// Also withdraws, re-keys and low floors, at this thing's upkeep (`upkeep_rotations`), for
+    /// it and the holders below it.
+    Upkeep(Tid),
 }
 
 /// The roles of `a` that `who` may rotate, but `kept` (`Keep`), whose rotation is due
@@ -321,7 +321,7 @@ pub(crate) enum Due {
 /// or a box to a thing whose grant is keyless (the knowing re-key, rule 4), or is orphaned
 /// (`orphaned`); one due only
 /// for current epochs whose secret this node lacks, where its new epoch boxes a rotator
-/// (`boxes_rotator`). With `Due::PassEnd` also when an unsuperseded epoch is not current here
+/// (`boxes_rotator`). With `Due::Upkeep` also when an unsuperseded epoch is not current here
 /// and `who` withdraws it, when a current read epoch's floor is below a holder's
 /// (`floors::low_floor_due`), or when the pass's thing leaves holder `a` out at a current
 /// keyset of `a` (`members::rekey_due`). A fork alone is due nothing else: it stands until the role next
@@ -379,11 +379,11 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         // or by any node that may rotate when its rotator may not (or is unknown: a snapshot's
         // epoch); withdraws by several fork, which stands
         let current = epochs.role(r).current();
-        due = due || matches!(mode, Due::PassEnd(_)) && epochs.role(r).unsuperseded().iter().any(|e| !current.contains(e) && epoch_rotator(tx.core, who, a, r, e).is_none_or(|m| m.me || !m.may_rotate));
+        due = due || matches!(mode, Due::Upkeep(_)) && epochs.role(r).unsuperseded().iter().any(|e| !current.contains(e) && epoch_rotator(tx.core, who, a, r, e).is_none_or(|m| m.me || !m.may_rotate));
         // a current read epoch a holder's floor bars it from (spec/keys.md §8, Floors)
-        due = due || matches!(mode, Due::PassEnd(_)) && r == Role::Read && floors::low_floor_due(tx, who, a)?;
+        due = due || matches!(mode, Due::Upkeep(_)) && r == Role::Read && floors::low_floor_due(tx, who, a)?;
         // the pass's thing leaves `a` out at a current keyset of `a` (spec/keys.md §13, Re-key)
-        if let Due::PassEnd(p) = mode
+        if let Due::Upkeep(p) = mode
             && p != *a
         {
             due = due || members::rekey_due(tx, &p, a, r)?;
@@ -790,16 +790,15 @@ fn owed_below(tx: &mut Tx<'_>, who: Tid, a: Tid) -> Result<bool> {
     Ok(false)
 }
 
-/// The rotations nothing waits for, on `a` and the holders below it (`rotate_below`) by
-/// `who`, with the other rotations due there: withdraws of unsuperseded epochs not current here.
-/// Decided at the end of a complete pass of `a`'s units (`Engine::pass_end`), as re-seals and
-/// history adds are, never by `ensure_rotated`: no epoch they supersede is one this node would
-/// encrypt under while it misses a departure.
-fn pass_end_rotations(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done) -> Result<()> {
+/// The rotations of `a`'s upkeep (spec/keys.md §13 Upkeep), on `a` and the holders below it
+/// (`rotate_below`) by `who`: every one encrypting would make due, and withdraws, re-keys and
+/// low floors, which `ensure_rotated` never makes: no epoch they supersede is one this node
+/// would encrypt under while it misses a departure.
+fn upkeep_rotations(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done) -> Result<()> {
     if tx.core.created(&a).is_none() {
         return Ok(());
     }
-    let rotated = rotate_below(tx, who, a, None, Due::PassEnd(a), done)?;
+    let rotated = rotate_below(tx, who, a, None, Due::Upkeep(a), done)?;
     rotate_above(tx, who, rotated, None, done)
 }
 
@@ -990,7 +989,7 @@ fn ended_holders(core: &Core, who: &Tid, a: &Tid) -> BTreeSet<Tid> {
 /// Which boxes a re-seal writes (`reseal_one`).
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Reseal {
-    /// The trigger's (`pass_end`): at the current epochs the holder has no box at, whose
+    /// The trigger's (`upkeep`): at the current epochs the holder has no box at, whose
     /// secret this node holds; it replaces no box (`osis_keys::reseal_holder`).
     Missing,
     /// A stranded report's ask (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded): at every current epoch held,
@@ -1312,42 +1311,39 @@ impl Engine {
         })
     }
 
-    /// `pass_end` after a complete pass of `thing`'s units noted now (tests: the pass sync
+    /// `upkeep` after a complete pass of `thing`'s units noted now (tests: the pass sync
     /// would note), run whether or not the thing has a unit read here.
     #[doc(hidden)]
-    pub fn reseal_after_pass(&mut self, thing: &Tid) -> Result<Done> {
+    pub fn upkeep_after_pass(&mut self, thing: &Tid) -> Result<Done> {
         let now = self.begin_pass_now();
         if let crate::sync::ThingSync::Read(ids) = self.thing_sync(thing)? {
             for s in ids {
                 self.note_complete_pass_now(&s, now)?;
             }
         }
-        self.reseal_run(thing)
+        self.run_upkeep(thing)
     }
 
-    /// What a complete pass of `thing`'s units makes due, once one began after every role
-    /// commit on it received from elsewhere (`note_complete_pass`); nothing otherwise: the
-    /// rotations of `thing` nothing waits for
-    /// (`pass_end_rotations`: withdraws), the re-seals of
-    /// the holders the trigger names, the history its current epochs lack (spec/keys.md §14 Re-seal,
-    /// spec/keys.md §7 History box) and the snapshots a grant without history owes (spec/keys.md §17,
-    /// Granted without history).
-    pub fn pass_end(&mut self, thing: &Tid) -> Result<Done> {
+    /// `thing`'s upkeep (spec/keys.md §14 Complete pass), once a complete pass of its units began
+    /// after every role commit on it received from elsewhere (`note_complete_pass`); nothing
+    /// otherwise: its rotations (`upkeep_rotations`), the re-seals of the holders the trigger
+    /// names, history adds, the tip add and the snapshots a grant without history owes.
+    pub fn upkeep(&mut self, thing: &Tid) -> Result<Done> {
         if !self.complete_pass(thing)? {
             return Ok(Done::default());
         }
-        self.reseal_run(thing)
+        self.run_upkeep(thing)
     }
 
-    /// `pass_end`'s re-seal work, its complete pass found.
-    fn reseal_run(&mut self, thing: &Tid) -> Result<Done> {
+    /// `upkeep`'s work, its complete pass found.
+    fn run_upkeep(&mut self, thing: &Tid) -> Result<Done> {
         let a = *thing;
         self.run(|tx| {
             let mut done = Done::default();
             // a node removed from its account writes nothing as it (it may still hold the read
             // secrets through the pass its drop waits for)
             let me = tx.core.tid();
-            pass_end_rotations(tx, me, a, &mut done)?;
+            upkeep_rotations(tx, me, a, &mut done)?;
             let mut due = reseal_candidates(tx, &a)?;
             if !due.is_empty() {
                 // the rotations due and the finalizes of ended grants go first where this node can
@@ -1389,17 +1385,17 @@ impl Engine {
         })
     }
 
-    /// `pass_end_rotations` alone, as a complete pass's end runs it (tests: the withdraws without the
-    /// re-seals and history adds of `pass_end`).
+    /// `upkeep_rotations` alone (tests: the rotations without the re-seals and history adds of
+    /// `upkeep`).
     #[cfg(test)]
-    pub(crate) fn pass_end_rotations(&mut self, thing: &Tid) -> Result<Done> {
+    pub(crate) fn upkeep_rotations(&mut self, thing: &Tid) -> Result<Done> {
         let a = *thing;
         self.run(|tx| {
             let mut done = Done::default();
             // a node removed from its account writes nothing as it (it may still hold the read
             // secrets through the pass its drop waits for)
             let me = tx.core.tid();
-            pass_end_rotations(tx, me, a, &mut done)?;
+            upkeep_rotations(tx, me, a, &mut done)?;
             Ok(done)
         })
     }

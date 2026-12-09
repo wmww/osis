@@ -75,7 +75,7 @@ fn rotations_due(lp: &mut LocalPeer, i: usize, g: Tid) -> usize {
 fn a_reader_reseals_a_left_out_holder_with_the_writer_gone() {
     let (mut lp, g, tids) = world();
     let e = writer_leaves_out(&mut lp, g, tids[H], &[R]);
-    lp.peers[R].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[R].engine.upkeep_after_pass(&g).unwrap();
     let s = lp.peers[R].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
     assert!(s.readers.keys().any(|k| k.holder.0 == tids[H]), "a reader box");
     send_skipping(&mut lp, R, H, &BTreeSet::new());
@@ -92,7 +92,7 @@ fn a_reader_takes_a_stranded_report() {
     assert_ne!(newest_read(&lp, H, g), Some(e), "H is left out");
     let keys = lp.peers[H].engine.holder_keys(&tids[H]).unwrap();
     assert!(lp.peers[R].engine.take_stranded(&crate::sync::Unit::thing(g), &tids[H], &keys).unwrap(), "the ask is taken");
-    lp.peers[R].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[R].engine.upkeep_after_pass(&g).unwrap();
     send_skipping(&mut lp, R, H, &BTreeSet::new());
     assert_eq!(newest_read(&lp, H, g), Some(e));
 }
@@ -173,7 +173,7 @@ fn a_junk_reader_box_alone_is_answered_by_a_stranded_ask() {
     assert_ne!(newest_read(&lp, H, g), Some(e), "H is left out");
     let keys = lp.peers[H].engine.holder_keys(&tids[H]).unwrap();
     lp.peers[R].engine.take_stranded(&crate::sync::Unit::thing(g), &tids[H], &keys).unwrap();
-    lp.peers[R].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[R].engine.upkeep_after_pass(&g).unwrap();
     send_skipping(&mut lp, R, H, &BTreeSet::new());
     assert_eq!(newest_read(&lp, H, g), Some(e), "H reads the epoch past the junk box");
 }
@@ -188,7 +188,7 @@ fn a_junk_reader_box_alone_hides_no_holder_from_a_writer() {
     let e = writer_leaves_out(&mut lp, g, tids[H], &[R, N, H]);
     reader_box(&mut lp, N, g, tids[H], None, true);
     send_skipping(&mut lp, N, W, &BTreeSet::new());
-    lp.peers[W].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[W].engine.upkeep_after_pass(&g).unwrap();
     send_skipping(&mut lp, W, H, &BTreeSet::new());
     assert_eq!(newest_read(&lp, H, g), Some(e), "W re-seals H past the junk box");
 }
@@ -200,7 +200,7 @@ fn a_junk_reader_box_alone_hides_no_holder_from_a_writer() {
 fn a_readers_reseal_carries_its_holders_claim() {
     let (mut lp, g, tids) = world();
     writer_leaves_out(&mut lp, g, tids[H], &[R]);
-    let c = lp.peers[R].engine.reseal_after_pass(&g).unwrap().commits[0];
+    let c = lp.peers[R].engine.upkeep_after_pass(&g).unwrap().commits[0];
     let pk = lp.packages_for(R, H).unwrap().into_iter().find(|p| p.id == c).unwrap();
     let b = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
     let boxing = lp.peers[R].engine.boxing(&b, &b.header, &[]).unwrap();

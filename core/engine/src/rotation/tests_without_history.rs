@@ -53,7 +53,7 @@ fn settle_all(lp: &mut LocalPeer, g: Tid) {
         let mut n = 0;
         for p in 0..lp.peers.len() {
             n += lp.peers[p].engine.ensure_rotated(&g).map(|x| x.0.commits.len()).unwrap_or(0);
-            n += lp.peers[p].engine.reseal_after_pass(&g).map(|x| x.commits.len()).unwrap_or(0);
+            n += lp.peers[p].engine.upkeep_after_pass(&g).map(|x| x.commits.len()).unwrap_or(0);
             lp.sync_all().unwrap();
         }
         if n == 0 {
@@ -197,7 +197,7 @@ fn holder_lacking_the_rotation_before_the_grant_reseals_nothing_below_it() {
     assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current(), vec![granted_at], "N counts an epoch below its floor current");
     let at_b = lp.peers[1].engine.epochs(&g).unwrap().read.current();
     assert!(at_b.len() > 1 && at_b.contains(&granted_at), "the epoch before the rotation is not current at B beside the grant's epoch: {at_b:?}");
-    lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     for i in [1, 3] {
         lp.sync(1, i).unwrap();
         lp.sync(0, i).unwrap();
@@ -395,7 +395,7 @@ fn nothing_before_a_grant(seed: u64) {
             }
             3 => {
                 let p = rng.next(5) as usize;
-                let _ = lp.peers[p].engine.reseal_after_pass(&g);
+                let _ = lp.peers[p].engine.upkeep_after_pass(&g);
             }
             4 => {
                 let p = rng.next(2) as usize;
@@ -415,7 +415,7 @@ fn nothing_before_a_grant(seed: u64) {
     }
     lp.sync_all().unwrap();
     for p in [0, 1, 2] {
-        let _ = lp.peers[p].engine.reseal_after_pass(&g);
+        let _ = lp.peers[p].engine.upkeep_after_pass(&g);
     }
     lp.sync_all().unwrap();
     for (who, known) in &before {
@@ -552,8 +552,8 @@ fn compacted_grant_without_history_keeps_its_floors() {
     for _ in 0..3 {
         lp.sync(0, 3).unwrap();
         lp.sync(3, 0).unwrap();
-        let _ = lp.peers[0].engine.reseal_after_pass(&g);
-        let _ = lp.peers[3].engine.reseal_after_pass(&g);
+        let _ = lp.peers[0].engine.upkeep_after_pass(&g);
+        let _ = lp.peers[3].engine.upkeep_after_pass(&g);
     }
     lp.sync(0, 3).unwrap();
     let held: BTreeSet<osis_base::CommitId> = super::tests::commit_ids(&mut lp, 3);
@@ -683,7 +683,7 @@ fn low_floor_waits_for_the_names() {
             let _ = lp.peers[1].receive(&pk.bytes, pk.blobs.clone());
         }
     }
-    lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     let m = reaches(&mut lp, 1, g, tids[2]);
     assert!(m.is_subset(&read), "B's state hands M {:?}, made knowing its removal", m.difference(&read).collect::<Vec<_>>());
 }
@@ -804,7 +804,7 @@ fn late_bodies_a_grant_without_history_covers_owe_no_snapshot() {
     }
     lp.deliver_sealed(2, &held).unwrap();
     lp.peers[2].engine.purge_resnapshots().unwrap();
-    lp.peers[2].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[2].engine.upkeep_after_pass(&g).unwrap();
     for a in 0..4 {
         let ak = osis_base::Ak::new(format!("x:a{a}.0")).unwrap();
         assert_eq!(lp.peers[2].engine.get(&g, &ak).unwrap(), Some(osis_base::Value::Str("value 2".into())), "W reads another state");

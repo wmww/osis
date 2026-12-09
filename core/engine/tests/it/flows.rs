@@ -1434,7 +1434,7 @@ fn inside_member_departure_leaves_holder_out() {
     let (rot, _) = lp.peers[0].engine.ensure_rotated(&k1).unwrap();
     assert_eq!(rot.commits.len(), 1, "alice rotates K1; C boxes no K1, so nothing is stale above");
     spread(&mut lp);
-    assert!(!lp.peers[0].engine.reseal_after_pass(&c).unwrap().commits.is_empty(), "alice re-seals K1 to C");
+    assert!(!lp.peers[0].engine.upkeep_after_pass(&c).unwrap().commits.is_empty(), "alice re-seals K1 to C");
     spread(&mut lp);
     let top = newest_read(&lp, 0, c).unwrap();
     assert!(lp.peers[2].engine.epochs(&c).is_some_and(|e| e.read.secret(&top).is_some()), "late reads C again");
@@ -2090,7 +2090,7 @@ fn lockout_beside_kept_writer_superseded_history_added() {
         assert_eq!(lp.peers[i].engine.epochs(&d).unwrap().read.current(), vec![e1], "peer {i}");
         assert_eq!(newest_read(&lp, i, d), Some(e1), "peer {i}");
     }
-    assert!(!lp.peers[2].engine.reseal_after_pass(&d).unwrap().commits.is_empty(), "the honest writer adds its epoch to the history");
+    assert!(!lp.peers[2].engine.upkeep_after_pass(&d).unwrap().commits.is_empty(), "the honest writer adds its epoch to the history");
     spread_sealed(&mut lp);
     for i in [0, 3] {
         assert!(lp.peers[i].engine.epochs(&d).unwrap().read.secret(&eh).is_some(), "peer {i} holds the honest epoch by history");
@@ -2285,7 +2285,7 @@ fn rotation_missing_admin_recovered() {
     assert_eq!(lp.peers[2].engine.body_valid(&w, &d, &ak("t:reg.0")), Some(true), "the member's content stays valid");
     assert!(lp.peers[2].engine.epochs(&d).unwrap().read.secret(&ev).is_some(), "and readable to it");
     assert!(lp.peers[3].engine.epochs(&d).unwrap().read.reading_secret(&ev).is_none(), "the joiner lacks ev");
-    assert!(!lp.peers[2].engine.reseal_after_pass(&d).unwrap().commits.is_empty(), "the member adds ev to the history");
+    assert!(!lp.peers[2].engine.upkeep_after_pass(&d).unwrap().commits.is_empty(), "the member adds ev to the history");
     spread_sealed(&mut lp);
     assert!(lp.peers[3].engine.epochs(&d).unwrap().read.reading_secret(&ev).is_some(), "the joiner reads ev after the member's add");
 }
@@ -2747,7 +2747,7 @@ fn a_fork_by_two_siblings_ends_quiet() {
         for i in 0..2 {
             // what is due at once, then what a complete pass's end decides
             n += lp.peers[i].engine.ensure_rotated(&t).unwrap().0.commits.len();
-            n += lp.peers[i].engine.reseal_after_pass(&t).unwrap().commits.len();
+            n += lp.peers[i].engine.upkeep_after_pass(&t).unwrap().commits.len();
         }
         made.push(n);
         spread(&mut lp);

@@ -547,13 +547,13 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
     send_carried(&mut f.lp, 0, 3, &r);
     send_carried(&mut f.lp, 0, 3, &ys);
     let p = &mut f.lp.peers[3];
-    let pass_end = |e: &mut osis_engine::Engine| {
+    let upkeep = |e: &mut osis_engine::Engine| {
         e.role_duties().unwrap();
         let left: BTreeSet<Tid> = e.left_closure();
         e.released(&left).unwrap();
         e.settle_needs().unwrap();
     };
-    pass_end(&mut p.engine);
+    upkeep(&mut p.engine);
     assert_eq!(p.engine.get(&y, &ak("t:reg.0")).unwrap(), None, "b's side: Y never applied");
     let (ds, _) = p.engine.disputes(usize::MAX);
     let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
@@ -566,7 +566,7 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
     // follows, and its unit joins the sync set (pulled from the start)
     assert!(f.lp.synced(3).unwrap().get(&osis_engine::sync::Unit::thing(y)) == Some(&osis_engine::sync::Holding::Read), "Y's record arriving again brings Y's unit back");
     send_carried(&mut f.lp, 0, 3, &ys);
-    pass_end(&mut f.lp.peers[3].engine);
+    upkeep(&mut f.lp.peers[3].engine);
     assert_eq!(f.lp.peers[3].engine.get(&y, &ak("t:reg.0")).unwrap(), Some(s("y")));
 }
 
@@ -612,14 +612,14 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     send_carried(&mut f.lp, 1, 3, &w);
     send_carried(&mut f.lp, 0, 3, &r);
     send_carried(&mut f.lp, 0, 3, &[mc, d]);
-    let pass_end = |e: &mut osis_engine::Engine| {
+    let upkeep = |e: &mut osis_engine::Engine| {
         e.role_duties().unwrap();
         let left: BTreeSet<Tid> = e.left_closure();
         e.released(&left).unwrap();
         e.settle_needs().unwrap();
     };
     let p = &mut f.lp.peers[3];
-    pass_end(&mut p.engine);
+    upkeep(&mut p.engine);
     assert!(!p.engine.closure_holds(&y) && p.engine.header(&d).is_none() && p.engine.get(&y, &ak("t:reg.0")).unwrap().is_none(), "b's side: W outside, D never received");
     let (ds, _) = p.engine.disputes(usize::MAX);
     let dp = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
@@ -633,7 +633,7 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     send_carried(&mut f.lp, 0, 3, &missing);
     assert!(f.lp.peers[3].engine.closure_holds(&y), "W entered");
     send_carried(&mut f.lp, 0, 3, &[mc, d]);
-    pass_end(&mut f.lp.peers[3].engine);
+    upkeep(&mut f.lp.peers[3].engine);
     let e3 = &mut f.lp.peers[3].engine;
     assert_eq!(e3.get(&y, &ak("t:reg.0")).unwrap(), Some(s("y")), "the minting's content");
     assert_eq!(e3.get(&y, &ak("t:tags.0")).unwrap(), Some(tags), "D");

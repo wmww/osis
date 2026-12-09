@@ -195,7 +195,7 @@ fn keyless_holder_never_resealed() {
     let (done, still) = lp.peers[0].engine.ensure_rotated(&b).unwrap();
     assert!(still.is_empty(), "{still:?}");
     assert_eq!(done.commits.len(), 2, "P, then B");
-    assert!(lp.peers[0].engine.reseal_after_pass(&q).unwrap().commits.is_empty(), "P has no key access to Q");
+    assert!(lp.peers[0].engine.upkeep_after_pass(&q).unwrap().commits.is_empty(), "P has no key access to Q");
     assert!(!boxes(&mut lp, 0, q, p));
     assert!(lp.peers[0].engine.ensure_rotated(&b).unwrap().0.commits.is_empty(), "no churn around the cycle");
     assert_eq!(settle(&mut lp, &[0], &[b, p, q]), 0);
@@ -224,15 +224,15 @@ fn grant_on_mint_admin_keyless_until_record_grant_goes() {
     lp.peers[0].clock.advance(1);
     lp.peers[0].engine.grant(&t, &d, &grant(Role::Admin)).unwrap();
     lp.sync(0, 1).unwrap();
-    assert!(lp.peers[1].engine.reseal_after_pass(&x).unwrap().commits.is_empty(), "nothing to re-seal while the record grant stands");
+    assert!(lp.peers[1].engine.upkeep_after_pass(&x).unwrap().commits.is_empty(), "nothing to re-seal while the record grant stands");
     lp.peers[1].clock.advance(1);
     removal(&mut lp, 1, t, x);
     // T's removal rotation was judged with its grant keyless: no KEM key in its read keyset; KEM
     // key due at T's pass end writes one (spec/crypto.md §3)
-    lp.peers[1].engine.reseal_after_pass(&t).unwrap();
+    lp.peers[1].engine.upkeep_after_pass(&t).unwrap();
     lp.sync(1, 0).unwrap();
     assert!(!lp.peers[0].engine.roster(&t).contains_key(&x), "X's record grant is gone");
-    let done = lp.peers[0].engine.reseal_after_pass(&x).unwrap();
+    let done = lp.peers[0].engine.upkeep_after_pass(&x).unwrap();
     assert!(!done.commits.is_empty(), "X re-seals T: its grant has key access now");
     assert!(boxes(&mut lp, 0, x, t));
     lp.sync(0, 1).unwrap();
@@ -1374,7 +1374,7 @@ fn lowered_holder_adds_no_history_above_its_role() {
     assert_eq!(lp.peers[1].engine.core.role_now(&w, &g), Some(Role::Read), "W knows its lowering");
     let e = lp.peers[1].engine.epochs(&g).unwrap();
     assert!(e.write.current().iter().all(|c| e.write.secret(c).is_some()), "W holds the current write epoch");
-    let done = lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    let done = lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     assert!(done.commits.is_empty(), "no write history from a reader");
 }
 
@@ -1475,7 +1475,7 @@ fn r_rotates_once_w_reseals_nothing(lp: &mut LocalPeer, g: Tid) {
     for _ in 0..3 {
         let rot = lp.peers[0].engine.ensure_rotated(&g).unwrap().0.commits.len();
         lp.sync_all().unwrap();
-        let reseal = lp.peers[4].engine.reseal_after_pass(&g).unwrap().commits.len();
+        let reseal = lp.peers[4].engine.upkeep_after_pass(&g).unwrap().commits.len();
         lp.sync_all().unwrap();
         counts.push((rot, reseal));
     }
@@ -1603,7 +1603,7 @@ fn removal_alone_left_out_stays_out_at_co_writer() {
     // a1's rotation waits at W for its cause, so W re-seals into its own current epoch the boxes
     // that rotation removed from G's state, but none into a1's epoch
     let e1 = newest_read(&lp, 0, g).unwrap();
-    lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     let boxed = lp.peers[1].engine.run(|tx| super::members::boxed_keysets(tx, &g, Role::Read, &e1)).unwrap();
     assert!(boxed.iter().all(|(h, _)| *h != a), "W re-seals A into a1's epoch: {boxed:?}");
     lp.sync_all().unwrap();
@@ -1611,7 +1611,7 @@ fn removal_alone_left_out_stays_out_at_co_writer() {
     assert!(!leaked(&mut lp, 0, &[a, g], e, start.clone()).contains(&g), "E opens nothing a1 writes under G");
     lp.peers[0].engine.ensure_rotated(&a).unwrap();
     lp.sync_all().unwrap();
-    assert_eq!(lp.peers[1].engine.reseal_after_pass(&g).unwrap().commits.len(), 1, "W re-seals A at its knowing keyset");
+    assert_eq!(lp.peers[1].engine.upkeep_after_pass(&g).unwrap().commits.len(), 1, "W re-seals A at its knowing keyset");
     lp.sync_all().unwrap();
     assert_eq!(sealed_at(&mut lp, 1, g, a), newest_read(&lp, 0, a));
     assert_eq!(leaked(&mut lp, 0, &[a, g], e, start), Vec::<Tid>::new());
@@ -1643,7 +1643,7 @@ fn reseal_candidates_follow_the_finalize_before_them() {
     let cands = lp.peers[1].engine.run(|tx| super::reseal_candidates(tx, &g)).unwrap();
     assert!(cands.iter().any(|c| c.0 == m), "M is a candidate before the finalize: {cands:?}");
     let before = newest_read(&lp, 1, m);
-    lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     assert!(lp.peers[1].engine.core.current_holders(&m).iter().all(|(h, _, _)| *h != y), "X finalized Y");
     assert!(blocked_at(&mut lp, 1, m).is_empty(), "its rotation covers Y's departure");
     let now = newest_read(&lp, 1, m);
@@ -1883,7 +1883,7 @@ fn grants_leave_the_current_keys_as_they_were() {
 
 /// What osis-sync's driver runs at peer `i` with nothing written: the role commits owed on each
 /// held thing (`Life`, when `role_duty_due`), the lost-access drop (when `role_duties_due`), then
-/// a complete pass of each unit it wants one of, its end deciding (`pass_end`, as status calls
+/// a complete pass of each unit it wants one of, its end deciding (`upkeep`, as status calls
 /// it).
 pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
     let e = &mut lp.peers[i].engine;
@@ -1900,7 +1900,7 @@ pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
         let now = e.begin_pass();
         e.note_complete_pass(&s, now).unwrap();
         if let Some(o) = e.unit_thing(&s).unwrap() {
-            e.pass_end(&o).unwrap();
+            e.upkeep(&o).unwrap();
         }
     }
 }
@@ -2166,7 +2166,7 @@ fn a_void_cause_gives_while_a_grants_record_names_it() {
     for c in &rm {
         assert!(lp.peers[0].engine.gives(c).unwrap(), "the cause gives");
     }
-    lp.peers[0].engine.reseal_after_pass(&h).unwrap();
+    lp.peers[0].engine.upkeep_after_pass(&h).unwrap();
     assert_eq!(sealed_at(&mut lp, 0, h, m), Some(k0), "g0 re-seals M at k0");
     lp.peers[0].engine.check_index();
 }
@@ -2220,7 +2220,7 @@ fn left_out_ends_with_a_regrant() {
         .unwrap();
     lp.sync_all().unwrap();
     assert!(!lp.peers[0].engine.departures(&m).unwrap().iter().any(|x| x.holder == d), "D's departure ended");
-    lp.peers[3].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[3].engine.upkeep_after_pass(&g).unwrap();
     lp.sync_all().unwrap();
     assert_eq!(sealed_at(&mut lp, 0, g, m), Some(k0), "W re-seals M at k0");
     settle(&mut lp, &[0, 1, 3], &[m, g]);
@@ -2270,12 +2270,12 @@ fn left_out_waits_for_a_withheld_cause() {
     send_skipping(&mut lp, 0, 3, &rm);
     assert!(lp.peers[3].engine.departures(&m).unwrap().is_empty(), "W lacks the removal");
     assert!(lp.peers[3].engine.epochs(&g).unwrap().read.get(&e_g0).is_some_and(|i| i.waiting), "g0's epoch waits at W for its cause");
-    lp.peers[3].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[3].engine.upkeep_after_pass(&g).unwrap();
     assert!(!super::tests::openable(&mut lp, 3, &[m, g], d, start.clone()).contains(&(g, Role::Read, e_g0)), "D opens g0's epoch from W's state");
     send_skipping(&mut lp, 1, 3, &BTreeSet::new());
     assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current().len(), 2, "taken in with its cause: G forks at W");
     assert!(!lp.peers[3].engine.ensure_rotated(&g).unwrap().0.commits.is_empty(), "W's epoch boxing M at k0 is blocked: W rotates");
-    lp.peers[3].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[3].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(boxing_at(&mut lp, 3, g, m, k0), Vec::<Epoch>::new(), "the cause is in force: W seals M at k0 nowhere");
     assert!(!leaked(&mut lp, 3, &[m, g], d, start.clone()).contains(&g), "D opens nothing of G's new epoch");
     lp.sync_all().unwrap();
@@ -2319,12 +2319,12 @@ fn rotator_judging_by_order_rekeys_a_recorded_keyset() {
     assert!(recorded(&lp, 0, g, m).contains_key(&ki), "recording ki");
     lp.sync_all().unwrap();
     let n = ki.n();
-    lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(newest_read(&lp, 1, m).unwrap().n(), n + 1, "m0 re-keys M once");
-    lp.peers[1].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(newest_read(&lp, 1, m).unwrap().n(), n + 1, "and not again");
     lp.sync_all().unwrap();
-    lp.peers[0].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[0].engine.upkeep_after_pass(&g).unwrap();
     lp.sync_all().unwrap();
     assert_eq!(sealed_at(&mut lp, 0, g, m), newest_read(&lp, 1, m), "g0 re-seals M at the fresh keyset");
     assert!(all_boxed(&mut lp, 0, &[g]));
@@ -2378,8 +2378,8 @@ fn hostile_record_forces_one_rotation_per_record() {
         rotate_recording(&mut lp, 1, a, m, k, &causes);
         lp.sync_all().unwrap();
         assert_eq!(sealed_at(&mut lp, 0, a, m), None, "round {round}: M left out");
-        lp.peers[0].engine.reseal_after_pass(&a).unwrap();
-        lp.peers[0].engine.reseal_after_pass(&a).unwrap();
+        lp.peers[0].engine.upkeep_after_pass(&a).unwrap();
+        lp.peers[0].engine.upkeep_after_pass(&a).unwrap();
         assert_eq!(newest_read(&lp, 0, m).unwrap().n(), k.n() + 1, "round {round}: one rotation of M");
         lp.sync_all().unwrap();
         assert_eq!(sealed_at(&mut lp, 0, a, m), newest_read(&lp, 0, m), "round {round}: A re-seals M");
@@ -2388,7 +2388,7 @@ fn hostile_record_forces_one_rotation_per_record() {
     for (q, causes) in [(Epoch::new(99, [9; 32]).unwrap(), rm.clone()), (current, grant), (current, vec![CommitId([3; 32])])] {
         rotate_recording(&mut lp, 1, a, m, q, &causes);
         lp.sync_all().unwrap();
-        lp.peers[0].engine.reseal_after_pass(&a).unwrap();
+        lp.peers[0].engine.upkeep_after_pass(&a).unwrap();
         assert_eq!(newest_read(&lp, 0, m), Some(current), "recording {q:?} with {causes:?} forces no rotation of M");
         lp.sync_all().unwrap();
         assert_eq!(sealed_at(&mut lp, 0, a, m), Some(current), "A re-seals M at it");
@@ -2501,7 +2501,7 @@ fn a_removed_writers_unheld_cause_keeps_only_its_epoch_waiting() {
         for p in [0, 2] {
             for x in [a, g] {
                 last += lp.peers[p].engine.ensure_rotated(&x).unwrap().0.commits.len();
-                last += lp.peers[p].engine.reseal_after_pass(&x).unwrap().commits.len();
+                last += lp.peers[p].engine.upkeep_after_pass(&x).unwrap().commits.len();
             }
             for (x, y) in [(0, 2), (2, 0), (0, 1), (2, 1)] {
                 lp.sync(x, y).unwrap();
@@ -2564,7 +2564,7 @@ fn a_box_departure_is_recorded_with_its_epochs_rotation() {
     let rec = recorded(&lp, 3, g, m);
     assert!(rec.get(&k1).is_some_and(|c| c.contains(&q_rot)), "W records k1 with Q's rotation: {rec:?}");
     lp.sync_all().unwrap();
-    lp.peers[0].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[0].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(boxing_at(&mut lp, 0, g, m, k1), Vec::<Epoch>::new(), "g0 seals M at k1 nowhere");
     lp.sync_all().unwrap();
     assert!(lp.peers[3].engine.ensure_rotated(&g).unwrap().0.commits.is_empty(), "W owes G nothing more");
@@ -2683,7 +2683,7 @@ fn a_rotator_departure_alone_is_recorded_with_its_rotation() {
     let rec = recorded(&lp, 3, g, m);
     assert!(rec.get(&kp).is_some_and(|c| c.contains(&p_rot)), "W records kP with P's rotation: {rec:?}");
     lp.sync_all().unwrap();
-    lp.peers[4].engine.reseal_after_pass(&g).unwrap();
+    lp.peers[4].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(boxing_at(&mut lp, 4, g, m, kp), Vec::<Epoch>::new(), "g0 seals M at kP nowhere");
     lp.sync_all().unwrap();
     assert!(lp.peers[3].engine.ensure_rotated(&g).unwrap().0.commits.is_empty(), "W owes G nothing more");

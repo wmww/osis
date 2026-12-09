@@ -13,7 +13,7 @@
 //! - Receiving side: `take_stranded(s, holder, keys)` (a Stranded message): the keys taken (`take_holder_keys`) and the ask recorded
 //!   (rows `rs/`, durable), keyed by the holder's current key commits as held after taking:
 //!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the thing's units from an
-//!   unmet ask on; `pass_end` re-seals each asked holder (`rotation::Reseal::Asked`: every
+//!   unmet ask on; `upkeep` re-seals each asked holder (`rotation::Reseal::Asked`: every
 //!   current epoch held, only where a box differs from the one Seal gives now) and marks the ask
 //!   met; one refused stays unmet, tried again at the thing's next pass end. An ask goes, met or
 //!   not, once its holder is no longer current (at a pass's end, which a role commit of the thing
@@ -204,7 +204,7 @@ impl Engine {
     /// §4 Stranded): only for a unit read here whose thing `holder` is a current holder of and that this
     /// node re-seals a role of at or below the holder's; then the keys are taken
     /// (`take_holder_keys`) and the re-seal asked for, met at the end of the thing's next complete
-    /// pass (`pass_end`). Returns whether the ask is new.
+    /// pass (`upkeep`). Returns whether the ask is new.
     pub fn take_stranded(&mut self, s: &Unit, holder: &Tid, keys: &Certificates) -> Result<bool> {
         if self.read_head(s)?.is_none() {
             return Ok(false);

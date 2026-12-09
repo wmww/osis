@@ -1,7 +1,7 @@
 //! The node closure (spec/sync-set.md §1-§3): what the node root reaches by strongs, sync unit
 //! by sync unit, what left it, and what its changes cost.
 
-use crate::common::pass_end;
+use crate::common::upkeep;
 use crate::flows::people;
 use osis_base::{Tid, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -1127,7 +1127,7 @@ fn x_read_at_1() -> (LocalPeer, Tid) {
         let all = lp.peers[0].engine.commit_ids();
         crate::flows::send_carried(&mut lp, 0, 1, &all);
         crate::flows::send_carried(&mut lp, 0, 1, &all);
-        pass_end(&mut lp.peers[1].engine);
+        upkeep(&mut lp.peers[1].engine);
         assert!(lp.peers[1].engine.closure_holds(&x));
         (lp, x)
     })
@@ -1163,7 +1163,7 @@ fn fetch_until_settled(lp: &mut LocalPeer, mut was: BTreeSet<osis_engine::sync::
         pulls += usize::from(pulled);
         let all = lp.peers[0].engine.commit_ids();
         crate::flows::send_carried(lp, 0, 1, &all);
-        pass_end(&mut lp.peers[1].engine);
+        upkeep(&mut lp.peers[1].engine);
     }
     panic!("{name}: still pulling");
 }
@@ -1209,7 +1209,7 @@ fn minted_with_y(n: usize, y_too: bool) -> (LocalPeer, Tid, Tid) {
     crate::flows::send_carried(&mut lp, 0, 1, &all);
     crate::flows::send_carried(&mut lp, 0, 1, &all);
     lp.peers[1].pulled_anew.clear();
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert!(e1.closure_holds(&x) && e1.closure_holds(&y) == y_too, "{}", e1.why_kept(&y));
     (lp, x, y)
@@ -1226,7 +1226,7 @@ fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it() {
     assert_eq!(once.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "held, Y reads");
     let d1 = once.peers[1].engine.node_root().unwrap();
     strong(&mut once.peers[1].engine, d1, y, false);
-    pass_end(&mut once.peers[1].engine);
+    upkeep(&mut once.peers[1].engine);
     let ids: BTreeSet<osis_base::CommitId> = never.peers[0].engine.commit_ids().into_iter().collect();
     let [a, b] = [&mut never, &mut once].map(|lp| {
         let e = &mut lp.peers[1].engine;
@@ -1263,14 +1263,14 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew() {
     let all = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &all);
     crate::flows::send_carried(&mut lp, 0, 1, &all);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert!(lp.peers[1].engine.closure_holds(&z), "Z in X's sync unit");
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y in X's sync unit reads");
     let before = lp.peers[0].engine.commit_ids();
     strong(&mut lp.peers[0].engine, x, y, false);
     let cut: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     crate::flows::send_carried(&mut lp, 0, 1, &cut);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert!(!e1.closure_holds(&y) && e1.core.created(&y).is_some(), "Y outside, its record kept: {}", e1.why_kept(&y));
     assert_eq!(e1.get(&y, &reg).unwrap(), None, "Y's content went at the release");
@@ -1283,7 +1283,7 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew() {
     assert!(lp.peers[1].engine.closure_holds(&y), "Y back in X's sync unit");
     assert_eq!(synced(&mut lp), was, "no unit joins");
     assert!(pull_again(&mut lp, &was), "Y's entry pulls anew");
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
 
@@ -1312,13 +1312,13 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew() {
     let all = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &all);
     crate::flows::send_carried(&mut lp, 0, 1, &all);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y in X's sync unit reads");
     let before = lp.peers[0].engine.commit_ids();
     strong(&mut lp.peers[0].engine, x, y, false);
     let cut: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
     crate::flows::send_carried(&mut lp, 0, 1, &cut);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert!(!e1.closure_holds(&y) && !e1.mintings_of(&y).is_empty(), "Y outside, its minting held: {}", e1.why_kept(&y));
     assert_eq!(e1.get(&y, &reg).unwrap(), None, "Y's content went at the release");
@@ -1340,7 +1340,7 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew() {
     crate::flows::send_carried(&mut lp, 0, 1, &back);
     assert!(lp.peers[1].engine.closure_holds(&y), "Y back in X's sync unit");
     assert!(pull_again(&mut lp, &was), "Y's entry pulls anew");
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
 
@@ -1385,7 +1385,7 @@ fn a_thing_released_in_the_pass_that_brought_it_is_pulled_anew() {
     assert!(lp.peers[1].pulled_anew.contains(&osis_engine::sync::Unit::thing(y)), "Y's unit pulls anew: {:?}", lp.peers[1].pulled_anew);
     let all = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &all);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "Y's content back");
 }
 
@@ -1403,7 +1403,7 @@ fn a_part_waiting_on_a_thing_that_goes_with_its_commit_is_pulled_anew() {
     let (mut lp, x) = x_read_at_1();
     let (v, mv) = crate::common::mint_from(&mut lp.peers[0].engine, x, x, &[(&crate::common::REG, "v")]);
     crate::flows::send_carried(&mut lp, 0, 1, &[mv]);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert!(lp.peers[1].engine.closure_holds(&v), "V in X's sync unit");
     let e0 = &mut lp.peers[0].engine;
     let (w, c) = crate::common::mint_from(e0, x, x, &[(&crate::common::REG, "w")]);
@@ -1433,7 +1433,7 @@ fn a_part_waiting_on_a_thing_that_goes_with_its_commit_is_pulled_anew() {
     drop(lp.peers[1].receive(&on(x), cp.blobs.clone()));
     assert!(lp.peers[1].engine.closure_holds(&w), "W in X's sync unit");
     assert!(pull_again(&mut lp, &was), "W's entry pulls anew");
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert_eq!(lp.peers[1].engine.get(&w, &reg).unwrap(), Some(Value::Str("w2".into())), "D's write on W back");
 }
 
@@ -1459,11 +1459,11 @@ fn a_part_outside_the_node_closure_waits_beside_one_in_it() {
     r.receive(&b.encode(), pk.blobs.clone()).unwrap();
     assert_eq!(r.engine.get(&y, &reg).unwrap(), None, "the part on Y waits");
     assert!(r.engine.pending().iter().any(|p| p.0 == c), "the commit pends: its every held part waits");
-    pass_end(&mut r.engine);
+    upkeep(&mut r.engine);
     assert!(!r.engine.pends(&c) && r.engine.header(&c).is_none(), "not carried: never received");
     r.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     assert!(r.engine.pends(&c), "the part on Y waits");
-    pass_end(&mut r.engine);
+    upkeep(&mut r.engine);
     assert_eq!(r.engine.get(&x, &reg).unwrap(), Some(Value::Str("x2".into())), "X reads the commit");
     assert_eq!(r.engine.get(&y, &reg).unwrap(), None, "Y still none");
     assert!(!r.engine.pends(&c), "the part on Y not carried");
@@ -1550,7 +1550,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
         crate::flows::send_carried(&mut lp, 0, 1, &all);
         let d1 = lp.peers[1].engine.node_root().unwrap();
         strong(&mut lp.peers[1].engine, d1, x, true);
-        pass_end(&mut lp.peers[1].engine);
+        upkeep(&mut lp.peers[1].engine);
         let e0 = &mut lp.peers[0].engine;
         let (w, c) = crate::common::mint_from(e0, x, x, &[(&crate::common::REG, "w")]);
         let mut m = Mutation::new();
@@ -1582,10 +1582,10 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
                 (None, "restart") => lp.peers[1].restart(0).unwrap(),
                 (None, "D gone") => assert!(lp.peers[1].engine.release_entry(&d).unwrap(), "{name}: D pends"),
                 (None, "W's record") => drop(lp.peers[1].engine.open_entry(&osis_engine::sync::Unit::thing(sx), &record.0, &record.2, &record.1, &[]).unwrap()),
-                (None, _) => pass_end(&mut lp.peers[1].engine),
+                (None, _) => upkeep(&mut lp.peers[1].engine),
             }
         }
-        pass_end(&mut lp.peers[1].engine);
+        upkeep(&mut lp.peers[1].engine);
         let pulls = fetch_until_settled(&mut lp, was, &name);
         let e = &mut lp.peers[1].engine;
         assert_eq!(e.get(&w, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("w".into())), "{name}: W reads C");
@@ -1664,16 +1664,16 @@ fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer() {
         let pk = lp.peers[0].engine.package(d).unwrap().unwrap();
         lp.deliver_any(1, &pk).unwrap();
     }
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     lp.peers[1].restart(0).unwrap();
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert!(ds.iter().all(|d| e1.pends(d)), "each D pends while carried");
     let (kept, gone) = made.split_last().unwrap();
     for (_, _, d) in gone {
         assert!(e1.release_entry(d).unwrap());
     }
-    pass_end(e1);
+    upkeep(e1);
     let awaited = |e: &Engine, w: &Tid| e.core.ix.awaits.contains_key(&osis_engine::apply::Await::Record(*w));
     for (w, _, d) in gone {
         assert!(!e1.pends(d) && e1.header(d).is_none(), "an uncarried D goes");
@@ -1682,7 +1682,7 @@ fn a_commit_awaiting_its_record_is_kept_while_carried_and_no_longer() {
     assert_eq!(e1.pending().len(), 1, "only the carried D pends");
     assert!(awaited(e1, &kept.0));
     crate::flows::send_carried(&mut lp, 0, 1, &[kept.1]);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert!(!e1.pends(&kept.2));
     assert_eq!(e1.get(&kept.0, &crate::common::ak("t:reg.0")).unwrap(), Some(Value::Str("d".into())), "the carried D applies with its record");

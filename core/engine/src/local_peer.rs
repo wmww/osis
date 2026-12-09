@@ -1570,7 +1570,7 @@ impl LocalPeer {
         self.know_all()?;
         self.sync_changed(from, to)?;
         // the pass ended: what it brought that `to` needs nothing of goes
-        self.pass_end(to)
+        self.upkeep(to)
     }
 
     /// `packages_under(from, synced)`, hashed (`sent_of`).
@@ -1693,7 +1693,7 @@ impl LocalPeer {
 
     /// Peer `to`'s pass ended (`Engine::settle_needs`): what it delivered that `to` dropped, on
     /// things outside its node closure, is noted (`SyncMemo::dropped`).
-    fn pass_end(&mut self, to: usize) -> Result<()> {
+    fn upkeep(&mut self, to: usize) -> Result<()> {
         let Some(p) = self.peers.get_mut(to) else { return Ok(()) };
         p.engine.settle_needs()?;
         let gone: Vec<(u64, Vec<Tid>)> = self.memo.in_pass.remove(&to).unwrap_or_default().into_iter().filter(|(_, id, on)| !p.engine.core.ix.pending.contains_key(id) && !p.engine.holds_whole(id) && !on.iter().any(|t| p.engine.closure_holds(t))).map(|(h, _, on)| (h, on)).collect();
@@ -1730,7 +1730,7 @@ impl LocalPeer {
     /// needs goes.
     pub fn settle_needs(&mut self) -> Result<()> {
         for i in 0..self.peers.len() {
-            self.pass_end(i)?;
+            self.upkeep(i)?;
         }
         Ok(())
     }

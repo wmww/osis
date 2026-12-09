@@ -59,7 +59,7 @@ fn holds(lp: &LocalPeer, i: usize, t: Tid, m: Tid) -> bool {
 fn reseal(lp: &mut LocalPeer, t: Tid) {
     for _ in 0..2 {
         for i in [0, 1, 3] {
-            lp.peers[i].engine.reseal_after_pass(&t).unwrap();
+            lp.peers[i].engine.upkeep_after_pass(&t).unwrap();
         }
         spread(lp);
     }

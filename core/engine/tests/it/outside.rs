@@ -1,7 +1,7 @@
 //! Content of a thing outside the node closure (spec/commits.md §4 Outside the node closure,
 //! Pending storage): what waits, what is carried, what is fetched again, and what it stores.
 
-use crate::common::pass_end;
+use crate::common::upkeep;
 use osis_base::{CommitId, Tid, Value};
 use osis_crdt::{Op, PathOp};
 use osis_engine::local_peer::LocalPeer;
@@ -51,7 +51,7 @@ fn base_n(n: usize) -> ((LocalPeer, Tid), Vec<Tid>) {
             give(&mut lp, &c);
         }
     }
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert!(lp.peers[1].engine.closure_holds(&x));
     ((lp, x), ps)
 }
@@ -103,7 +103,7 @@ fn a_minting_before_its_authors_grant_waits_whole_across_a_pass_end() {
         }
         assert!(lp.peers[1].engine.pends(&mc) && lp.peers[1].engine.pends(&d), "both wait");
         if !same_pass {
-            pass_end(&mut lp.peers[1].engine);
+            upkeep(&mut lp.peers[1].engine);
             let e1 = &mut lp.peers[1].engine;
             assert!(e1.pends(&mc) && e1.pends(&d), "W's minting not held: carried, they stay");
         }
@@ -112,7 +112,7 @@ fn a_minting_before_its_authors_grant_waits_whole_across_a_pass_end() {
             give(&mut lp, c);
         }
         let pulled = pull(&mut lp);
-        pass_end(&mut lp.peers[1].engine);
+        upkeep(&mut lp.peers[1].engine);
         let e1 = &mut lp.peers[1].engine;
         assert!(e1.closure_holds(&w), "same pass {same_pass} (pulled {pulled}): W entered");
         assert_eq!(e1.get(&w, &reg).unwrap(), Some(Value::Str("w".into())), "same pass {same_pass}: M's content");
@@ -143,14 +143,14 @@ fn content_dropped_as_not_carried_comes_back_when_the_minting_strong_does() {
     let d = lp.peers[0].engine.commit(m).unwrap().unwrap();
     give_parts(&mut lp, &mc, |t| t != x);
     give(&mut lp, &d);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert!(e1.core.created(&w).is_some() && e1.header(&d).is_none() && e1.get(&w, &reg).unwrap().is_none(), "not carried: never received, W's record kept");
     lp.peers[1].pulled_anew.clear();
     give(&mut lp, &mc);
     assert!(lp.peers[1].engine.closure_holds(&w), "W entered");
     assert!(pull(&mut lp), "W's record held when it entered: pulled anew");
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let e1 = &mut lp.peers[1].engine;
     assert_eq!(e1.get(&w, &reg).unwrap(), Some(Value::Str("w".into())), "M's content");
     assert_eq!(e1.get(&w, &crate::common::ak("t:tags.0")).unwrap(), Some(Value::Set([Value::Str("d".into())].into_iter().collect())), "D's content");
@@ -228,7 +228,7 @@ fn outside_rows(n: usize) -> (Rows, Rows) {
         a.keys().chain(b.keys()).collect::<BTreeSet<_>>().into_iter().map(|k| (k.clone(), b.get(k).map_or(0, |v| v.0) as i64 - a.get(k).map_or(0, |v| v.0) as i64)).filter(|x| x.1 != 0).collect()
     };
     // minted here: the writes wait, then go at the pass end
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     let mut a = lp.copy().unwrap();
     let before = a.peers[1].engine.census().unwrap();
     give_parts(&mut a, &mc, |t| t != x);
@@ -237,7 +237,7 @@ fn outside_rows(n: usize) -> (Rows, Rows) {
         let pk = a.peers[0].engine.package(d).unwrap().unwrap();
         a.deliver_any(1, &pk).unwrap();
     }
-    pass_end(&mut a.peers[1].engine);
+    upkeep(&mut a.peers[1].engine);
     let minted = diff(&before, &a.peers[1].engine.census().unwrap());
     // not minted here: they wait while carried; their carriers go
     let mut b = lp.copy().unwrap();
@@ -247,12 +247,12 @@ fn outside_rows(n: usize) -> (Rows, Rows) {
         let pk = b.peers[0].engine.package(d).unwrap().unwrap();
         b.deliver_any(1, &pk).unwrap();
     }
-    pass_end(&mut b.peers[1].engine);
+    upkeep(&mut b.peers[1].engine);
     assert_eq!(b.peers[1].engine.pending().len(), n, "they wait while carried");
     for d in &ds {
         b.peers[1].engine.release_entry(d).unwrap();
     }
-    pass_end(&mut b.peers[1].engine);
+    upkeep(&mut b.peers[1].engine);
     let carried = diff(&before, &b.peers[1].engine.census().unwrap());
     (minted, carried)
 }
@@ -320,7 +320,7 @@ fn enter(lp: &mut LocalPeer, w: Tid) {
     lp.peers[1].engine.commit(m).unwrap();
     assert!(lp.peers[1].engine.closure_holds(&w));
     pull(lp);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
 }
 
 // spec/history.md §8 Waiting parts (gone from then on, no other local copy
@@ -425,11 +425,11 @@ fn a_locators_found_chain_stays_while_it_is_redeemed() {
     for c in lp.peers[0].engine.commit_ids() {
         give(&mut lp, &c);
     }
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert!(lp.peers[1].engine.core.created(&x).is_some(), "the found chain stays");
     assert!(lp.peers[1].engine.core.created(&d).is_some(), "the target stays");
     assert!(lp.peers[1].engine.wants(&d), "and is wanted, its record held");
     lp.peers[1].engine.unfollow_locator(&d);
-    pass_end(&mut lp.peers[1].engine);
+    upkeep(&mut lp.peers[1].engine);
     assert!(lp.peers[1].engine.core.created(&x).is_none() && lp.peers[1].engine.core.created(&d).is_none(), "both go once the locator is let go");
 }

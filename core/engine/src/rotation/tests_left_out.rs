@@ -79,7 +79,7 @@ fn bob_writes_dave_reseals(w: &mut World) -> bool {
     let written = newest_read(lp, BOB, w.y).unwrap();
     send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
     lp.role_duties(DAVE).unwrap();
-    lp.peers[DAVE].engine.reseal_after_pass(&w.y).unwrap();
+    lp.peers[DAVE].engine.upkeep_after_pass(&w.y).unwrap();
     let q = lp.peers[Q].engine.tid();
     openable(lp, DAVE, &[w.y], q, w.q_keys.clone()).contains(&(w.y, Role::Read, written))
 }
@@ -175,12 +175,12 @@ fn left_out_history(seed: u64) {
             Step::Dave => {
                 send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
                 lp.role_duties(DAVE).unwrap();
-                lp.peers[DAVE].engine.reseal_after_pass(&w.y).unwrap();
+                lp.peers[DAVE].engine.upkeep_after_pass(&w.y).unwrap();
             }
             Step::Bob => {
                 send_skipping(lp, DAVE, BOB, &BTreeSet::new());
                 lp.role_duties(BOB).unwrap();
-                lp.peers[BOB].engine.reseal_after_pass(&w.y).unwrap();
+                lp.peers[BOB].engine.upkeep_after_pass(&w.y).unwrap();
             }
             Step::Keyset => send_skipping(lp, P, BOB, &BTreeSet::new()),
             Step::DaveRotates => {
@@ -604,7 +604,7 @@ fn an_epoch_leaving_out_a_holder_whose_grant_is_not_taken_in_is_blocked() {
     let written = newest_read(&lp, BOB, y).unwrap();
     send_skipping(&mut lp, BOB, DAVE, &BTreeSet::from([rm]));
     lp.role_duties(DAVE).unwrap();
-    lp.peers[DAVE].engine.reseal_after_pass(&y).unwrap();
+    lp.peers[DAVE].engine.upkeep_after_pass(&y).unwrap();
     assert!(!openable(&mut lp, DAVE, &[x, y], q, q_keys).contains(&(y, Role::Read, written)), "Q opens what Bob wrote knowing its removal");
 }
 

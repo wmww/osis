@@ -162,7 +162,7 @@ fn the_mint_admin_is_re_sealed_no_derived_epoch() {
     let m = lp.peers[0].engine.new_actor(me).unwrap();
     let d = thing(&mut lp, 0, m);
     rotate_as(&mut lp, 0, m, &BTreeSet::from([Role::Read]), &[]).unwrap();
-    assert!(lp.peers[0].engine.reseal_after_pass(&d).unwrap().commits.is_empty(), "nothing re-sealed on D");
+    assert!(lp.peers[0].engine.upkeep_after_pass(&d).unwrap().commits.is_empty(), "nothing re-sealed on D");
 }
 
 // spec/keys.md §3 Derived epochs (A boxed role: a derived epoch not frozen is not current;
@@ -190,7 +190,7 @@ fn a_derived_write_epoch_concurrent_with_an_outside_grant_is_re_sealed_to_nobody
         assert!(!lp.peers[i].engine.epochs(&d).unwrap().write.current().iter().any(|x| lp.peers[i].engine.epochs(&d).unwrap().write.get(x).is_some_and(osis_keys::EpochInfo::is_derived)), "peer {i}: the derived write epoch current");
     }
     for i in 0..2 {
-        lp.peers[i].engine.reseal_after_pass(&d).unwrap();
+        lp.peers[i].engine.upkeep_after_pass(&d).unwrap();
     }
     lp.sync_all().unwrap();
     for i in 0..2 {
@@ -1363,7 +1363,7 @@ fn void_grants_leave_their_grantees_nothing_plain() {
         for _ in 0..3 {
             for i in 0..2 {
                 lp.peers[i].engine.ensure_rotated(&d).unwrap();
-                lp.peers[i].engine.reseal_after_pass(&d).unwrap();
+                lp.peers[i].engine.upkeep_after_pass(&d).unwrap();
             }
             lp.sync_all().unwrap();
         }

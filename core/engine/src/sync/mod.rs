@@ -1085,7 +1085,7 @@ impl Engine {
     }
 
     /// A complete pass of `s` begun at place `began` (`begin_pass`) ended (spec/sync-status.md
-    /// §1): kept durably, the last per unit; the re-seal and history-add trigger (`pass_end`)
+    /// §1): kept durably, the last per unit; the re-seal and history-add trigger (`upkeep`)
     /// and history completeness read it.
     pub fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
         self.note_complete_pass_now(s, began)

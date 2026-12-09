@@ -204,7 +204,7 @@ impl Ground for Live<'_, '_> {
         // engine re-seals, adds history and makes S's thing's owed rotations once every unit
         // of it had one
         if let Some(t) = self.cx.engine.unit_thing(s)? {
-            self.cx.engine.pass_end(&t)?;
+            self.cx.engine.upkeep(&t)?;
         }
         // what the pass brought that nothing held needs goes (spec/history.md §12 What a held
         // thing needs)
