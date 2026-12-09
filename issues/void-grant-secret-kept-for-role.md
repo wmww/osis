@@ -1,7 +1,7 @@
 # A void grant's secret stays held for a role
 > Summary: A grantee that took a read secret from a grant before learning the grant is void (its author was concurrently lowered) keeps that secret held for its role, though it holds no role on the thing; spec/keys.md §9 and §15 disagree on whether it should become reading-only, go, or stay.
 > Priority: normal
-> Tags: engine, keys, security, tess-call
+> Tags: engine, keys, security
 
 Shape: `rotation::tests_property::a_grant_reaching_its_grantee_before_its_lowering_leaves_it_reading`. Peer 0 lowers admin A of M to reader; A, unaware, grants X read of M; X receives the grant before the lowering and takes M's read epoch for its role. After the lowering arrives X has no role on M, yet `RoleEpochs::held()` (checked, not reading-only) still yields that epoch at X. Checked by the test's world; whether X's node then shows M's values to its user is unchecked.
 
