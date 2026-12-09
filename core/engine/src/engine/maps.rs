@@ -528,7 +528,7 @@ impl<K: Ord + Clone + std::fmt::Debug, K2: Ord + Clone + std::fmt::Debug, V: Clo
     }
 }
 
-impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
+impl<K: Ord + Clone + Hash + Send + Sync + 'static, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
     /// The entries of `k`, if any (a read of that key: any change of its entries moves it).
     pub fn get(&self, k: &K) -> Option<Inner<'_, K, K2, V>> {
         self.stamps.read(k);
@@ -549,8 +549,14 @@ impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
         self.stamps.read_all();
         self.map.entries()
     }
-    fn stamp(&mut self, k: &K) {
-        self.stamps.wrote(k, self.map.contains_key(k));
+    /// Stamps `k` after a change of its entries; `had`: it had entries before (a `Feed`'s key
+    /// when it had none, a `Removals`' when it has none now).
+    fn stamp(&mut self, k: &K, had: bool) {
+        if self.map.contains_key(k) {
+            self.stamps.wrote_added(k, true, !had);
+        } else {
+            self.stamps.wrote_removed(k);
+        }
         self.touched.insert(k.clone());
         self.writes += 1;
     }
@@ -561,18 +567,31 @@ impl<K: Ord + Clone + Hash, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
     /// The value of `(k, k2)` to change in place.
     pub fn get_mut(&mut self, k: &K, k2: &K2) -> Option<&mut V> {
         self.map.get2(k, k2)?;
-        self.stamp(k);
+        self.stamp(k, true);
         self.map.get_mut(k, k2)
     }
     pub fn insert(&mut self, k: K, k2: K2, v: V) -> Option<V> {
+        let had = self.map.contains_key(&k);
         let old = self.map.insert(k.clone(), k2, v);
-        self.stamp(&k);
+        self.stamp(&k, had);
         old
     }
     pub fn remove(&mut self, k: &K, k2: &K2) -> Option<V> {
         let old = self.map.remove(k, k2)?;
-        self.stamp(k);
+        self.stamp(k, true);
         Some(old)
+    }
+}
+
+impl<K: Ord + Clone + Hash + Send + Sync + 'static, K2: Ord + Clone, V: Clone> JNested<K, K2, V> {
+    /// A reader's cursor over the keys that gain a first entry from now on (`memo::Feed`), an
+    /// undo restoring one included.
+    pub fn feed(&self) -> osis_base::memo::Feed<K> {
+        self.stamps.feed()
+    }
+    /// A reader's cursor over the keys that lose their last entry from now on (`memo::Removals`).
+    pub fn removals(&self) -> osis_base::memo::Removals<K> {
+        self.stamps.removals()
     }
 }
 

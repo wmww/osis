@@ -3,8 +3,9 @@
 //! header (`Name`), so a purge naming it by ID finds the copies (`Core::purge_item`) and a request
 //! naming its stamp is judged by its own facts, as by its header (`purge::rejudge_carried`,
 //! `check_request`). It goes once no held snapshot of the aspect carries a write stamped with it:
-//! a held snapshot leaving (`atomic::forget_snapshot`) or the commit held again marks the aspect
-//! (`Core::forgotten_names_due`), judged at the transaction's end (`settle_due`). Only a
+//! a verdict per aspect (`judge`, a table of stratum 5 over `Indexes::forgotten_names`) reading
+//! its held snapshots' bodies, whether each named commit is held again and the time, acted on at
+//! the transaction's end (`settle`). Only a
 //! value-carrying write not past its expiry keeps one: a purge acts on values alone, so a
 //! removal's tombstone keeps none, nor an expired write gone. So names are bounded by the live values held snapshots carry; a dead write's goes with
 //! the last snapshot holding it. Durable rows `records::FORGOTTEN_NAMES`; an ephemeral aspect's in memory, as its
@@ -17,6 +18,7 @@
 
 use super::purge::Target;
 use crate::engine::records::{self, Rd, Wr};
+use crate::engine::judge::Judge;
 use crate::engine::{Core, Tx};
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, PurgeBy, Tid, Ts};
@@ -99,63 +101,65 @@ pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
         let row = n.encode();
         tx.in_class(a.ak.ephemeral(), |tx| Ok(tx.txn.put_local(&key(&a.tid, &a.ak, id), &row, Shred::No)?))?;
         tx.core.ix.forgotten_names.insert(k.clone(), *id, n);
-        tx.core.forgotten_names_due.insert(k);
     }
     Ok(())
 }
 
-/// The held snapshots of `(tid, ak)` changed: its names are judged at the transaction's end.
-pub(crate) fn snapshots_moved(core: &mut Core, tid: &Tid, ak: &Ak) {
-    let k = (*tid, ak.clone());
-    if core.ix.forgotten_names.get(&k).is_some() {
-        core.forgotten_names_due.insert(k);
-    }
+/// The table's place in the fixed order (`memo::Verdicts`).
+pub(crate) const STRATUM: u8 = 5;
+
+/// The names table (`Core::names`): per aspect, the names that go now.
+pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), BTreeSet<CommitId>>;
+
+/// A new table, its subjects the aspects of `Indexes::forgotten_names`.
+pub(crate) fn table(names: &crate::engine::maps::JNested<(Tid, Ak), CommitId, Name>) -> Table {
+    osis_base::memo::Verdicts::new("names", STRATUM, names.feed(), names.removals())
 }
 
-/// Commit `id` held again: its header decides from now on, its names go at the transaction's end.
-pub(crate) fn held_again(core: &mut Core, id: &CommitId, aspects: &[crate::engine::AspectView]) {
-    for a in aspects {
-        let k = (a.tid, a.ak.clone());
-        if core.ix.forgotten_names.get(&k).is_some_and(|m| m.contains_key(id)) {
-            core.forgotten_names_due.insert(k);
-        }
-    }
+/// The names on `k` that go now: those whose commit is held again (its header decides), or
+/// stamped like no value-carrying write the held snapshots of `k` carry (an expired write's value
+/// is stripped from them, `retention::leftover`). A store failure reading a snapshot drops
+/// nothing.
+fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> BTreeSet<CommitId> {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("names: judged", 1);
+    let st = j.st();
+    let names: Vec<(CommitId, Name)> = st.ix.forgotten_names.get(k).map(|m| m.iter().map(|(c, n)| (*c, n.clone())).collect()).unwrap_or_default();
+    let Ok(carried) = carried(j, k) else { return BTreeSet::new() };
+    names.into_iter().filter(|(c, n)| st.ix.commits.contains_key(c) || !carried.contains(&(n.ts, n.src.clone()))).map(|(c, _)| c).collect()
 }
 
 /// The stamps `(ts, origin source)` of every value-carrying write (spec/crdt.md §4.7) the held
-/// snapshots of `(tid, ak)` carry, valid or not: one body read each. A
-/// purge acts only on values, so a reset, flag, position write or value removal (a set
-/// element's tombstone among them) needs no name.
-fn carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTreeSet<(Ts, Source)>> {
-    let snaps: Vec<CommitId> = tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| x.1).collect();
+/// snapshots of `k` carry, valid or not: one body read each. A purge acts only on values, so a
+/// reset, flag, position write or value removal (a set element's tombstone among them) needs no
+/// name.
+fn carried(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> Result<BTreeSet<(Ts, Source)>> {
+    let st = j.st();
+    let snaps: Vec<(CommitId, usize)> = st.held_snapshots(k).filter_map(|x| st.ix.commits.get(&x.1).and_then(|m| m.aspect(&k.0, &k.1).filter(|ai| m.holds(*ai))).map(|ai| (x.1, ai))).collect();
     let mut out = BTreeSet::new();
-    for s in snaps {
-        let Some(sai) = super::held_part(tx.core, &s, tid, ak) else { continue };
-        let memory = tx.is_memory_commit(&s);
-        tx.in_class(memory, |tx| {
-            crate::apply::each_held_piece(tx, &s, sai, &mut |_, f| {
-                let mut valued = BTreeSet::new();
-                f.each_valued(&mut |d| _ = valued.insert(d.clone()));
-                out.extend(f.writes().into_iter().filter(|(d, _)| valued.contains(d)).filter_map(|(d, ts)| Some((ts?, osis_crdt::fact_source(&d.src)))));
-                Ok(())
-            })
+    for (s, sai) in snaps {
+        j.each_held_piece(&s, sai, &mut |f| {
+            let mut valued = BTreeSet::new();
+            f.each_valued(&mut |d| _ = valued.insert(d.clone()));
+            out.extend(f.writes().into_iter().filter(|(d, _)| valued.contains(d)).filter_map(|(d, ts)| Some((ts?, osis_crdt::fact_source(&d.src)))));
         })?;
     }
     Ok(out)
 }
 
-/// Judges the names on the aspects marked this transaction: one goes once no held snapshot of
-/// its aspect carries a write stamped with it, or its commit is held again.
-pub(crate) fn settle_due(tx: &mut Tx<'_>) -> Result<()> {
-    for (tid, ak) in std::mem::take(&mut tx.core.forgotten_names_due) {
-        let names: Vec<(CommitId, Name)> = tx.core.ix.forgotten_names.get(&(tid, ak.clone())).map(|m| m.iter().map(|(c, n)| (*c, n.clone())).collect()).unwrap_or_default();
-        if names.is_empty() {
-            continue;
-        }
-        let carried = carried(tx, &tid, &ak)?;
-        let now = tx.now().0;
-        for (c, n) in names {
-            if tx.core.ix.commits.contains_key(&c) || !carried.contains(&(n.ts, n.src.clone())) || n.expires.is_some_and(|t| t <= now) {
+/// Drops the names whose verdict says they go (`judge`).
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+    let Some(mut t) = tx.core.names.take() else { return Ok(()) };
+    if !t.may_be_due() {
+        tx.core.names = Some(t);
+        return Ok(());
+    }
+    let due = t.due(tx, |tx, k| tx.core.ix.forgotten_names.get(k).is_some(), |tx, k| judge(&mut Judge::of(tx), k), |_, _, go| go.is_empty());
+    let out: Vec<((Tid, Ak), BTreeSet<CommitId>)> = due.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+    tx.core.names = Some(t);
+    for ((tid, ak), go) in out {
+        for c in go {
+            if tx.core.ix.forgotten_names.get(&(tid, ak.clone())).is_some_and(|m| m.contains_key(&c)) {
                 drop_name(tx, &tid, &ak, &c)?;
             }
         }

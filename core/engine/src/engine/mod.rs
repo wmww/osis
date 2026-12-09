@@ -884,6 +884,12 @@ pub struct Core {
     /// The handed table (`retention::handed`), its subjects `Indexes::handed`; out only while it
     /// judges.
     pub(crate) handed: Option<crate::retention::handed::Table>,
+    /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`; out only while
+    /// it judges.
+    pub(crate) forgotten: Option<crate::apply::unindex::ForgottenTable>,
+    /// The names table (`retention::names`), its subjects the aspects of
+    /// `Indexes::forgotten_names`; out only while it judges.
+    pub(crate) names: Option<crate::retention::names::Table>,
     /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
     /// as what it found when it leaves the copy stored (`pend::found`).
     pub(crate) pend_seen: BTreeMap<CommitId, crate::apply::pend::Stands>,
@@ -1212,12 +1218,6 @@ pub struct Core {
     /// Per thing, the epochs whose secret its record came to hold this transaction (for reading,
     /// or checked), till the pending commits awaiting them are read (`apply::keys::reread_pending`).
     pub learned_due: BTreeMap<Tid, BTreeSet<(osis_base::Role, osis_keys::Epoch)>>,
-    /// Aspects with a forgotten commit's name (`Indexes::forgotten_names`) whose held snapshots moved this
-    /// transaction: judged at its end (`retention::names::settle_due`).
-    pub forgotten_names_due: BTreeSet<(Tid, Ak)>,
-    /// Aspects with a forgotten mark (`Indexes::forgotten`) one of whose commits moved this
-    /// transaction: judged at its end (`apply::settle_forgotten`).
-    pub forgotten_due: BTreeSet<(Tid, Ak)>,
     /// Freed rows (thing, blob) whose judgment waits for a node blob not held, by that blob:
     /// judged again once it is (`retention::freed`). Memory only: a start judges every row.
     pub freed_waits: BTreeMap<osis_base::BlobId, BTreeSet<(Tid, osis_base::BlobId)>>,
@@ -1982,6 +1982,8 @@ impl Core {
             pend: _,
             drops: _,
             handed: _,
+            forgotten: _,
+            names: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
             holders_named: _,
@@ -2051,8 +2053,6 @@ impl Core {
             freed_due: _,
             carriers_due: _,
             learned_due: _,
-            forgotten_names_due: _,
-            forgotten_due: _,
             freed_waits: _,
             refold: _,
             none_due: _,
@@ -2395,8 +2395,6 @@ impl Core {
             freed_due: BTreeSet::new(),
             carriers_due: BTreeSet::new(),
             learned_due: BTreeMap::new(),
-            forgotten_names_due: BTreeSet::new(),
-            forgotten_due: BTreeSet::new(),
             freed_waits: BTreeMap::new(),
             refold: BTreeSet::new(),
             pulled_anew: None,
@@ -2431,11 +2429,15 @@ impl Core {
             pend: None,
             drops: None,
             handed: None,
+            forgotten: None,
+            names: None,
             pend_seen: BTreeMap::new(),
         };
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
         core.drops = Some(crate::retention::drops::table(&core.ix.drops));
         core.handed = Some(crate::retention::handed::table(&core.ix.handed));
+        core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
+        core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
         core.time.set(now);
@@ -2554,7 +2556,6 @@ impl Core {
         self.note_none(&m);
         self.touches.note(&id, &m);
         let addenda: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::is_addenda(a.ak.as_str()) && self.ix.commits.get(&id).is_some_and(|o| o.valid_at(*ai)) != m.valid_at(*ai)).map(|(_, a)| a.tid).collect();
-        self.note_forgotten_due(&m);
         self.ix.held.touch_commit(id);
         // what it reads through gives with it (`judge_gives`), its parts' verdicts among the reasons
         let parts_moved = self.ix.commits.get(&id).map_or(m.parts_give(), |o| o.parts_give() != m.parts_give());
@@ -2624,19 +2625,7 @@ impl Core {
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.note_none(&m);
         self.touches.note(id, &m);
-        self.note_forgotten_due(&m);
         Some(m)
-    }
-
-    /// The aspects of `m` with a forgotten mark: its owner, a body there an undo could revert,
-    /// may have gone (`apply::settle_forgotten`).
-    fn note_forgotten_due(&mut self, m: &Meta) {
-        for a in &m.view.aspects {
-            let k = (a.tid, a.ak.clone());
-            if self.ix.forgotten.contains_key(&k) {
-                self.forgotten_due.insert(k);
-            }
-        }
     }
 
     /// Notes every thing `m` is on for the pass's need judgement (`retention::needed`).
@@ -3047,14 +3036,8 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::freed::settle_due(tx));
     }
     tx.core.freed_due.clear();
-    if !tx.core.forgotten_names_due.is_empty() {
-        r = then(r, || crate::retention::names::settle_due(tx));
-    }
-    tx.core.forgotten_names_due.clear();
-    if !tx.core.forgotten_due.is_empty() {
-        r = then(r, || crate::apply::settle_forgotten(tx));
-    }
-    tx.core.forgotten_due.clear();
+    r = then(r, || crate::retention::names::settle(tx));
+    r = then(r, || crate::apply::settle_forgotten(tx));
     r = then(r, || crate::retention::handed::settle(tx));
     r = then(r, || listing::listing_moved(tx));
     tx.core.listed_before.clear();

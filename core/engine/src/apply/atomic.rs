@@ -60,7 +60,6 @@ pub(crate) fn forget_snapshot(core: &mut Core, tid: &Tid, ak: &Ak, id: &CommitId
         // it carries nothing from here on (`retention::snapshot::carried`)
         core.ix.held.touch_commit(*id);
         core.update_timelines();
-        crate::retention::names::snapshots_moved(core, tid, ak);
     }
 }
 
@@ -85,7 +84,6 @@ pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &crate::engine::Vi
         core.ix.by_named_epoch.insert(k, *id);
         core.waits.follow_named(k);
     }
-    crate::retention::names::held_again(core, id, &h.aspects);
     for a in &h.aspects {
         core.ix.by_aspect.insert((a.tid, a.ak.clone()), (h.ts, *id));
         if core.ix.aspect_things.insert(a.ak.clone(), a.tid) && a.ak.as_str() == "secrets.0" {

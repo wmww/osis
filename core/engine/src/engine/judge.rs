@@ -39,6 +39,34 @@ impl<'j, 'a> Judge<'j, 'a> {
         Reads(self.blobs)
     }
 
+    /// Each piece of the held part of commit `id` on aspect `ai`, as `apply::each_held_piece`
+    /// streams it: its leftover where stripped, else its body and pages, each read stamped (the
+    /// commit's record and leftover rows, its page blobs). Whether a part is held.
+    pub(crate) fn each_held_piece(&mut self, id: &CommitId, ai: usize, f: &mut dyn FnMut(osis_crdt::Fragment)) -> crate::error::Result<bool> {
+        let Some(m) = self.st.ix.commits.get(id) else { return Ok(false) };
+        let (h, stripped) = (m.header.clone(), m.stripped(ai));
+        let Some(a) = h.aspects.get(ai) else { return Ok(false) };
+        if stripped {
+            let Some(row) = self.local(&super::records::leftover_key(&a.tid, &a.ak, id, ai))? else { return Err(crate::error::Error::Corrupt("leftover missing")) };
+            f(crate::retention::leftover::fragment_of(&row)?);
+            return Ok(true);
+        }
+        let Some(v) = self.local(&super::records::commit_key(id))? else { return Ok(false) };
+        let blob = super::decode_commit_record(&v)?.1;
+        let Some(p) = blob.part(ai) else { return Ok(false) };
+        let dedup = self.st.dedup(&a.tid).ok_or(crate::error::Error::Corrupt("dedup"))?;
+        let mut pages = JudgedPages { blobs: Reads(self.blobs), dedup: &dedup };
+        let mut interner = osis_crdt::Interner::new();
+        osis_commit::read_part(&h, id, ai, crate::apply::checked(&p.delta), &mut interner, Some(&mut pages), None, &mut |piece| {
+            f(match piece {
+                osis_crdt::Piece::Skeleton(x) | osis_crdt::Piece::Page { fragment: x, .. } => x,
+            });
+            Ok(())
+        })
+        .map_err(|_| crate::error::Error::Corrupt("a verified delta failed to decode again"))?;
+        Ok(true)
+    }
+
     /// Whether the judging time is at or past `t` (`memo::Clock::reached`).
     pub(crate) fn reached(&self, t: u64) -> bool {
         self.st.time.reached(t)
@@ -121,6 +149,18 @@ impl<'j, 'a> Judge<'j, 'a> {
         let Ok(Some(d)) = crate::retention::verify_waiting(self, id, p, h, &dedup) else { return false };
         let chain_rec = |t: &Tid, st: &State| st.created(t).cloned().or_else(|| carried(t));
         !crate::apply::grant_unreached(self.st, h, id, &[(p.ai, d)], &chain_rec).is_empty()
+    }
+}
+
+/// A part's pages, read through a verdict's blob reads.
+struct JudgedPages<'k, 'a, 'd> {
+    blobs: Reads<'k, 'a>,
+    dedup: &'d osis_crypto::Secret32,
+}
+
+impl osis_crdt::PageSource for JudgedPages<'_, '_, '_> {
+    fn get(&mut self, link: &osis_base::Link) -> Result<Vec<u8>, osis_crdt::PageError> {
+        osis_blob::BlobReader::new(self.dedup, &mut self.blobs).get(link)
     }
 }
 

@@ -499,7 +499,7 @@ fn put_map<K: Rec + Ord + Clone + std::hash::Hash + Send + Sync + 'static, V: Re
 
 /// Writes what the running transaction changed of a nested map (`all`: every key) to index
 /// `name`, a row per key with its entries in order.
-fn put_nested<K: Rec + Ord + Clone + std::hash::Hash, K2: Rec + Ord + Clone, V: Rec + Clone>(txn: &mut Transaction<'_>, name: &[u8], m: &JNested<K, K2, V>, all: bool) -> Result<()> {
+fn put_nested<K: Rec + Ord + Clone + std::hash::Hash + Send + Sync + 'static, K2: Rec + Ord + Clone, V: Rec + Clone>(txn: &mut Transaction<'_>, name: &[u8], m: &JNested<K, K2, V>, all: bool) -> Result<()> {
     let keys: Vec<K> = if all { m.iter().map(|(k, _)| k.clone()).collect() } else { m.logged() };
     put_rows(txn, name, keys, |k| m.get(k).map(|i| enc(&i.iter().map(|(k2, v)| (k2.clone(), v.clone())).collect::<Vec<(K2, V)>>())))
 }

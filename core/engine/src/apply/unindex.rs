@@ -114,7 +114,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
             if !v.memory {
                 tx.txn.put_local(&records::aspect_key(records::FORGOTTEN, &a.tid, &a.ak), &v.ts.to_u64().to_be_bytes(), Shred::No)?;
             }
-            core.forgotten_due.insert(k.clone());
             core.ix.forgotten.insert(k, v.ts);
         }
     }
@@ -204,16 +203,41 @@ pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usi
     }
 }
 
-/// Judges the forgotten marks on the aspects marked this transaction (`Core::forgotten_due`). A
-/// mark's owner is the aspect's held bodies an undo could revert (a part with own writes held
-/// here, `undo::undone_parts`): only an undo of one walks the aspect's history past what was
-/// forgotten (`undo::replaced_kept`), so the mark goes with the last of them. A body written
-/// after is stamped after every forgotten one, whose live writes the held snapshots it walks
-/// carry; one arriving late is judged as at a node that never held the forgotten ones.
+/// The forgotten table's place in the fixed order (`memo::Verdicts`).
+pub(crate) const FORGOTTEN_STRATUM: u8 = 5;
+
+/// The forgotten table (`Core::forgotten`): whether each aspect's forgotten mark stays.
+pub(crate) type ForgottenTable = osis_base::memo::Verdicts<(Tid, osis_base::Ak), bool>;
+
+/// A new forgotten table, its subjects the keys of `Indexes::forgotten`.
+pub(crate) fn forgotten_table(marks: &crate::engine::maps::JMap<(Tid, osis_base::Ak), osis_base::Ts>) -> ForgottenTable {
+    osis_base::memo::Verdicts::new("forgotten", FORGOTTEN_STRATUM, marks.feed(), marks.removals())
+}
+
+/// Whether the forgotten mark on `(tid, ak)` stays. A mark's owner is the aspect's held bodies
+/// an undo could revert (a part with own writes held here, `undo::undone_parts`): only an undo of
+/// one walks the aspect's history past what was forgotten (`undo::replaced_kept`), so the mark
+/// goes with the last of them. A body written after is stamped after every forgotten one, whose
+/// live writes the held snapshots it walks carry; one arriving late is judged as at a node that
+/// never held the forgotten ones.
+fn forgotten_stays(st: &crate::engine::State, k: &(Tid, osis_base::Ak)) -> bool {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("forgotten: judged", 1);
+    revertible_held(st, &k.0, &k.1)
+}
+
+/// The forgotten marks whose verdict says they go (`forgotten_stays`): dropped with their rows.
 pub(crate) fn settle_forgotten(tx: &mut Tx<'_>) -> Result<()> {
-    for (tid, ak) in std::mem::take(&mut tx.core.forgotten_due) {
-        let k = (tid, ak.clone());
-        if !tx.core.ix.forgotten.contains_key(&k) || revertible_held(tx.core, &tid, &ak) {
+    let Some(mut t) = tx.core.forgotten.take() else { return Ok(()) };
+    if !t.may_be_due() {
+        tx.core.forgotten = Some(t);
+        return Ok(());
+    }
+    let due = t.due(tx, |tx, k| tx.core.ix.forgotten.contains_key(k), |tx, k| forgotten_stays(crate::engine::judge::Judge::of(tx).st(), k), |_, _, stays| *stays);
+    tx.core.forgotten = Some(t);
+    for k in due {
+        let (tid, ak) = k.clone();
+        if !tx.core.ix.forgotten.contains_key(&k) {
             continue;
         }
         tx.core.ix.forgotten.remove(&k);
@@ -224,7 +248,7 @@ pub(crate) fn settle_forgotten(tx: &mut Tx<'_>) -> Result<()> {
 
 /// Whether a commit on `(tid, ak)` holds its part there with own writes (newest first: a live
 /// write's body is held).
-fn revertible_held(core: &crate::engine::Core, tid: &Tid, ak: &osis_base::Ak) -> bool {
+fn revertible_held(core: &crate::engine::State, tid: &Tid, ak: &osis_base::Ak) -> bool {
     let held = |c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.view.kind.has_own_writes() && m.aspect(tid, ak).is_some_and(|ai| m.holds(ai)));
     core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().rev().any(|(_, c)| held(c))
 }
