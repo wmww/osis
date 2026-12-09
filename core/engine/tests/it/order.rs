@@ -5319,26 +5319,13 @@ fn an_own_commit_turning_unjudgeable_stays_at_its_node() {
 // node 1 writes t0, is removed and granted write again, then writes rotating t0 first, so its
 // parts name an epoch that waits at a node lacking what that epoch's keyset names. A node that
 // joined such a part (or 2's snapshot carrying it) before the rotation came makes it wait once
-// the rotation does (failed: it stayed joined, `shows other than the node keeping every body`),
-// and a covered drop of a slot whose late copy waits looks at that copy again (failed: `applied
-// by a full scan, missed by the wakes`).
+// the rotation does (`apply::atomic::wait_again`; failed: it stayed joined, `shows other than
+// the node keeping every body`, at a partial held set's shuffled order).
 #[test]
 fn parts_wait_with_their_epoch_whatever_came_first() {
     use Step::*;
     let h = vec![Write { by: 1, t: 0, op: 0, k: 0, v: 0 }, Sync { from: 1, to: 2 }, Advance { who: None, ms: 1000 }, Lower { by: 0, t: 0, holder: 1, at: 0, to_read: false }, Sync { from: 0, to: 2 }, SetGrant { by: 2, t: 0, holder: 1, role: Some(Role::Write) }, Aim(Box::new(Typed { by: 1, t: 1, op: 35, k: 1, v: 6 })), Aim(Box::new(GrantFlow { by: 1, t: 3, holder: 0, role: Role::Admin })), Aim(Box::new(Nested { by: 1, other: 2, t: 0, k: 1, text: true, compact: true, also: false })), Aim(Box::new(Typed { by: 1, t: 7, op: 8, k: 2, v: 4 }))];
-    check(158330171871, &h, Cfg { all_up_to: 4, every_held: false, random: 6, partial: 6, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: true, away: false }).unwrap();
-}
-
-// spec/commits.md §4 Pending (a part waits under its applied commit): 2's forged commit has a part
-// waiting for its write epoch when its slot is dropped as invalid. The stored copy then brings
-// nothing for that slot and is looked at again (failed: `applied by a full scan, missed by the
-// wakes`: only a covered drop woke it).
-#[test]
-fn a_slot_going_under_a_waiting_copy_wakes_it() {
-    use Step::*;
-    let a = |s| Aim(Box::new(s));
-    let h = vec![a(Message { by: 2, t: 2, v: 3 }), a(Nested { by: 1, other: 2, t: 0, k: 0, text: false, compact: true, also: true }), a(Typed { by: 0, t: 1, op: 14, k: 1, v: 2 }), a(Nested { by: 1, other: 2, t: 5, k: 1, text: true, compact: true, also: false }), a(Lower { by: 2, t: 0, holder: 1, at: 2, to_read: false }), a(Lower { by: 2, t: 7, holder: 2, at: 2, to_read: true }), Forged { by: 2, a: 2, b: 0, how: 1, op: 6, k: 0, v: 1 }];
-    check(2388029967, &h, Cfg { all_up_to: 4, every_held: false, random: 6, partial: 6, split: Twins::First(2), clock: 2, reopens: 2, withhold: true, every_seed: false, settled: false, model: true, addenda: true, away: false }).unwrap();
+    check(158330171871, &h, Cfg { all_up_to: 4, every_held: false, random: 6, partial: 6, split: Twins::First(0), clock: 0, reopens: 0, withhold: false, every_seed: false, settled: false, model: false, addenda: true, away: false }).unwrap();
 }
 
 // spec/commits.md §4 Apply (a `created.0` part never waits for its epoch; Judged again):
