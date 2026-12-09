@@ -367,6 +367,9 @@ fn a_write_dropped_as_covered_waits_once_its_epoch_does() {
     }
     assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting), "Bob's epoch waits at Dave");
     assert!(matches!(part(lp), Some(crate::engine::Hold::Missing(_))), "the write is no longer covered: {:?}", part(lp));
+    // and no cover drops it again while it waits: node-sync's covered drops judge as the drop table
+    let e = &mut lp.peers[DAVE].engine;
+    assert!(e.covered_drops(&write).unwrap().is_empty() && !e.droppable_if_covered(&write, &y, &ak), "a waiting part is dropped as covered again");
     // fetched again, it waits with its epoch
     send_skipping(lp, BOB, DAVE, &skip);
     let pending = lp.peers[DAVE].engine.pending();

@@ -274,3 +274,61 @@ pub(crate) fn agrees(tx: &mut Tx<'_>, id: &CommitId) -> bool {
 pub(crate) fn awaited(core: &crate::engine::Core, w: &Await) -> bool {
     core.ix.awaits.contains_key(w)
 }
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use crate::local_peer::LocalPeer;
+    use crate::Mutation;
+    use osis_base::{Ak, CommitId, Time, Value};
+    use osis_schema::core_types as ct;
+    use std::collections::BTreeMap;
+
+    const T0: Time = Time(1_700_000_000_000);
+    const HOUR: u64 = 3_600_000;
+
+    // spec/history.md §7 Signals (a fire out of history takes no copy), §8 Purge, spec/commits.md
+    // §4 Judged again: a late copy of a purged fire, stored waiting under the held commit, goes once
+    // the fire passes its keep bound, by the clock alone (order seed 294126764479's lost commit,
+    // notes/verdicts-design.md Faces).
+    #[test]
+    fn a_late_copy_of_a_purged_fire_goes_at_its_keep_bound() {
+        let mut lp = LocalPeer::fresh(1, T0);
+        let a = lp.peers[0].engine.tid();
+        let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
+        let log = Ak::new("t:log~0").unwrap();
+        let keep = ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR) }), ..Default::default() };
+        let mut m = Mutation::new();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::from(BTreeMap::from([(log.clone(), keep)]))).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        lp.hold(t);
+        let mut m = Mutation::new();
+        m.set(t, &log, &Value::Int(1)).unwrap();
+        let c: CommitId = lp.peers[0].commit(m).unwrap().unwrap();
+        let ai = lp.peers[0].engine.core.ix.commits.get(&c).unwrap().view.aspect(&t, "t:log~0").unwrap();
+        let blob = lp.peers[0].engine.package_with_record(&c).unwrap().unwrap().1;
+        let mut copy = (*blob).clone();
+        copy.parts.retain(|p| p.ai == ai);
+        let mut m = Mutation::new();
+        m.set(t, &ct::PURGE, &lp.peers[0].engine.now()).unwrap();
+        m.purge_commit(c, t, log.clone());
+        lp.peers[0].commit(m).unwrap();
+        let e = &mut lp.peers[0].engine;
+        assert!(e.core.ix.commits.get(&c).unwrap().dropped(ai).is_some(), "the purge drops the fire");
+        e.run(|tx| {
+            assert!(crate::retention::takes_late(tx.core, &c, ai), "a copy of a purged fire joins");
+            super::super::pend(tx, &c, osis_store::PendingKind::Pending, None, &copy.encode(), super::Reason::WaitBlobs, Some(&copy.header))
+        })
+        .unwrap();
+        assert!(e.pends(&c), "the copy waits");
+        let ts = e.core.ix.commits.get(&c).unwrap().view.ts.wall_ms().0;
+        assert_eq!(e.next_timer().unwrap(), Some(ts + HOUR), "a wake at the keep bound");
+        lp.advance(HOUR - 1_000);
+        lp.peers[0].tick().unwrap();
+        assert!(lp.peers[0].engine.pends(&c), "before the bound it stays");
+        lp.advance(1_000);
+        assert!(lp.peers[0].engine.timers_due());
+        lp.peers[0].tick().unwrap();
+        assert!(!lp.peers[0].engine.pends(&c), "past the bound no copy is taken: it goes");
+    }
+}

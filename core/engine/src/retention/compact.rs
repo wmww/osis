@@ -199,7 +199,7 @@ impl Trigger {
     /// nothing.
     pub(crate) fn counts(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, blob: &CommitBlob, ai: usize) -> Result<()> {
         let now = tx.now().0;
-        if !compactable(ak) || tx.core.ix.commits.get(c).is_some_and(|m| !super::drops_as_covered(m, ai, now)) {
+        if !compactable(ak) || tx.core.ix.commits.get(c).is_some_and(|m| !super::drops_as_covered(tx.core, m, ai, now)) {
             return Ok(());
         }
         let k = (*tid, ak.clone());
@@ -471,7 +471,7 @@ fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<(Vec<Candi
         .into_iter()
         .filter_map(|c| {
             let m = tx.core.ix.commits.get(&c)?;
-            let ai = m.aspect(tid, ak).filter(|ai| m.holds(*ai) && m.valid_at(*ai) && super::drops_as_covered(m, *ai, now))?;
+            let ai = m.aspect(tid, ak).filter(|ai| m.holds(*ai) && m.valid_at(*ai) && super::drops_as_covered(tx.core, m, *ai, now))?;
             m.header.aspects.get(ai).filter(|_| m.header.expires.is_none())?;
             Some((c, ai, super::snapshot::by_id(m.header.kind, m.header.form), m.view.kind.is_compaction()))
         })

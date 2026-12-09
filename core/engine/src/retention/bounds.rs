@@ -1016,7 +1016,7 @@ impl Engine {
     /// `retention::drops_as_covered`).
     pub fn droppable_if_covered(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
         let Some(m) = self.core.ix.commits.get(c) else { return false };
-        m.aspect(tid, ak).is_some_and(|ai| super::drops_as_covered(m, ai, self.now().0))
+        m.aspect(tid, ak).is_some_and(|ai| super::drops_as_covered(&self.core, m, ai, self.now().0))
     }
 
     /// The snapshots that covered `c`'s part on `(tid, ak)` when it dropped, and those that
