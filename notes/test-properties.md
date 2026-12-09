@@ -28,7 +28,7 @@ No departed holder reads later content; every holder ends reading everything (sp
 - **Without-history and addenda differentials** (`rotation::tests_without_history`, `apply::tests_addenda`): covering seed sets chosen by planted faults and checked against plants not used to choose them.
 
 ## Reference-graph differential and sims (osis-sync `differential::`, `sims::`)
-`differential::histories_hold_their_closure_plain` and five `sims::*_plain`, harness `history.rs`; all six disabled on their failures (issues/differential-classes.md, issues/sims-must-hold-lacked.md), otherwise run at the gate when osis-sync or a crate below changes.
+`differential::histories_hold_their_closure_plain` and five `sims::*_plain`, harness `history.rs`; the differential disabled on its failures (issues/differential-classes.md); run at the gate when osis-sync or a crate below changes.
 - **World and steps**: one node per account, accounts mutual contacts, a node paired to each; steps mint, write, give and lower roles, rotate, add and drop strongs, pair, and inject faults (power, partitions, loss, disk faults, skew).
 - **Model, from the history and the reference alone**: grants from the reference's rosters, strongs from its `holds.0` and held history, per account held-model's node closure (`Rule::SPEC`). A thing no model closure holds at a clean quiet is gone for good.
 - **Compared at quiet**: values and rosters where the model reads the thing; each node's holding of each thing's units as the model's; no store entry the model has the node not hold; some node holds a body of each held value; both ends of each connection hold one shared set; quiet within `STORM_CAP`; every fourth seed plays twice with identical traces.

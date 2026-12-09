@@ -2866,6 +2866,28 @@ fn a_reader_names_a_thing_an_open_covers_below_read_as_a_stub() {
     }
 }
 
+// spec/sync-opens.md §6 (Of the class): `a` reads H, shared as a stub within P (covering it in
+// the stub class alone); P stops covering it, so H leaves with the connection up, then covers it
+// at read, so H is shared again as a reader. Where it stood was served role entries alone, so it
+// left keeping nothing and joins from the start (fails with a member leaving in the stub class
+// keeping its position: its rejoin as a reader skipped every content entry before it; the sims'
+// caught-up reader lacking a must-hold body).
+#[test]
+fn a_reader_shared_as_a_stub_that_leaves_rejoins_from_the_start() {
+    use osis_sync::types::Holding::Read;
+    let (mut p, _) = stub_met(Read, true, true, false);
+    let h = nth(9);
+    assert_eq!(p.a.opens.member(p.ca, &h).map(|m| m.own), Some(SourceClass::Stub), "shared as a stub");
+    p.a.moved.clear();
+    p.a.table.set_unit(h, Some((Read, &[])));
+    p.settle();
+    assert!(!p.a.open(p.ca, &h), "H left");
+    p.a.table.set_unit(h, Some((Read, &[(P, osis_base::Role::Read)])));
+    p.settle();
+    assert_eq!(p.a.opens.member(p.ca, &h).map(|m| m.own), Some(SourceClass::Reader), "shared again as a reader");
+    assert!(p.a.moved.iter().any(|m| matches!(m, Moved::Left(c, s, at) if *c == p.ca && *s == h && at.how == Leaving::Forgot)), "left keeping nothing: {:?}", p.a.moved);
+}
+
 // spec/sync-opens.md §4 (Changes: the found position rises to a page's end once its answer is
 // read): changes named on a connection that ends before any arrives are named again at the next
 // reconnect, and found then.
