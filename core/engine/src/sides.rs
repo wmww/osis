@@ -438,11 +438,11 @@ impl crate::engine::State {
     /// assignments of trust to these alone, so fights on unrelated things add, never multiply
     /// (notes/store-sides-design.md, `SIDES_MAX`).
     pub(crate) fn fights_reaching(&self, a: &Tid) -> Arc<Vec<Fight>> {
-        let all = self.fights();
-        if all.is_empty() {
-            return all;
+        if self.fights().is_empty() {
+            return Arc::default();
         }
-        self.fights_of.get(a, || Arc::new(all.iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
+        // the fights read inside, so the answer holds only while they do
+        self.fights_of.get(a, || Arc::new(self.fights().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
     }
 
     /// A walk per side of `fights` (layer 1 of the view, `Readings`): per assignment of trust
@@ -899,6 +899,40 @@ mod tests {
         assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer 0: the walk's side: {r:?}");
         let (ds, _) = lp.peers[0].engine.disputes(64);
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
+    }
+
+    // notes/store-sides-design.md (`SIDES_MAX`): the fights reaching a thing follow the fights
+    // held. Admin pairs (1, 2) and (3, 4) of g each remove each other; peer 0 reads g's fights
+    // after the first fight and again after the second. Fails with the fights read outside the
+    // memo of those reaching g: the first answer kept.
+    #[test]
+    fn the_fights_reaching_a_thing_follow_the_fights_held() {
+        let mut lp = synced(5);
+        let tids: Vec<Tid> = (0..5).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for h in &tids[1..5] {
+            lp.peers[0].engine.grant(&g, h, &grant(Role::Admin)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        let fight = |lp: &mut LocalPeer, x: usize, h: usize| {
+            lp.advance(1_000);
+            lp.peers[x].engine.lower(&g, &Lowering { holder: tids[h], new: None, retain: None }).unwrap();
+            lp.advance(1_000);
+            let mut m = crate::Mutation::new();
+            lp.peers[h].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[x])).unwrap();
+            m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
+            m.unchecked();
+            lp.peers[h].engine.core.skip_writer_rules = true;
+            lp.peers[h].commit(m).unwrap().unwrap();
+            lp.peers[h].engine.core.skip_writer_rules = false;
+            lp.sync_all().unwrap();
+            lp.peers[0].engine.core.fights_reaching(&g).len()
+        };
+        let one = fight(&mut lp, 2, 1);
+        assert!(one >= 1, "the first fight reaches g");
+        let both = fight(&mut lp, 4, 3);
+        assert_eq!(both, lp.peers[0].engine.core.fights().len(), "every fight held reaches g");
+        assert!(both > one, "the second fight reaches g too");
     }
 
     // notes/store-sides-design.md (One view): a node's role for keys is its own reading's, raised
