@@ -370,9 +370,9 @@ impl<'a> Net<'a> {
             let snaps = self.nodes[n].own.snaps.clone();
             Self::take_snaps(&mut self.k.snaps, &snaps);
         }
-        // deletes at K
+        // deletes at K, by a writer of S alone (a Delete is signed under a head write key)
         let need = self.need(n);
-        let kb = self.k.blobs.clone();
+        let kb = if self.w.writer[n] { self.k.blobs.clone() } else { Default::default() };
         for (id, b) in &kb {
             let carried = |s: &Self| need.is_disjoint(b) || kb.iter().filter(|(i, x)| *i != id && s.k.blobs.contains_key(i) && !s.stale(n, x)).any(|(_, x)| need.intersection(b).all(|p| x.contains(p)));
             // a covered part's blob goes once K shows a snapshot reaching it: a new reader learning
