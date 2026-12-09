@@ -1526,3 +1526,23 @@ fn heard_in_any_order_large() {
 fn heard_replay(s: u64) -> String {
     format!("OSIS_HEARD_START={s} OSIS_HEARD_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact setting::heard_in_any_order_large")
 }
+
+// spec/history.md §3 Settings kept (settings go oldest first): the newest setting, live and
+// covered by a snapshot of the setting, stays held while an older setting is: node-sync's covered
+// drop and the drop verdict read one keep bound (`bounds::kept_until`), so neither drops it
+// (notes/verdicts-design.md Faces, two derivations of what keeps a body).
+#[test]
+fn the_newest_setting_stays_while_an_older_is_held() {
+    let (mut lp, d) = setup();
+    set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
+    let s2 = set(&mut lp, 0, d, &setting(&[(A, History::FOREVER)]));
+    let r = ak("retention^.0");
+    lp.advance(1_000);
+    let e = &mut lp.peers[0].engine;
+    let snap = e.snapshot(&d, &r).unwrap().unwrap();
+    assert_eq!(e.covered(&snap, &s2, &d, &r).unwrap(), Some(true));
+    let refused = e.drop_body(&s2, &d, &r).unwrap_err();
+    assert!(refused.to_string().contains("kept"), "{refused}");
+    assert!(e.body_not_dropped(&s2, &d, &r));
+    assert_eq!(crate::covered::drop_all_covered(e).unwrap(), Vec::<osis_base::CommitId>::new(), "node-sync's covered drops keep it too");
+}
