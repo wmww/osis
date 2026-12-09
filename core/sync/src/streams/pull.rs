@@ -1728,7 +1728,7 @@ impl Streams {
                 // a member that left keeps where it stood only against the history it stood in:
                 // a reply from the start may stand on another (a source restored, its log
                 // trimmed past it), so it keeps nothing and joins from the start
-                // (spec/sync-opens.md §6 Positions)
+                // (spec/sync-opens.md §6 Incarnations)
                 let left: Vec<Unit> = place.stopped.keys().filter(|s| !members.contains(*s)).copied().collect();
                 for s in left {
                     place.stopped.remove(&s);

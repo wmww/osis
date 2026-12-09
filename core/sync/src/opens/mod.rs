@@ -3368,7 +3368,7 @@ impl Opens {
                 self.record_members.wrote(&(src, s), false);
                 // where it stood in the stub class while this side holds S above it was served
                 // role entries alone: a position of no class S may join with again here but the
-                // stub, so it goes with it (spec/sync-opens.md §6 Of the class)
+                // stub, so it goes with it (spec/sync-opens.md §6 Incarnations, Of the class)
                 let below = m.own == SourceClass::Stub && self.naming.get(&s).is_some_and(|n| n.holding != Holding::Stub);
                 match conn {
                     Some(c) => self.left_conn(c, s, &m, if gone || below { Leaving::Forgot } else { Leaving::Kept }, moved),
