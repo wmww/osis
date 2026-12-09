@@ -17,7 +17,7 @@ Gate cost: CPU-s per gate that selects it (properties, `~/.cache/osis/prop-costs
 | engine rotation lib tests (`rotation::tests*`) | spec/keys.md rules one by one | 424 G (the costliest module) | rotation properties, keys `it` |
 | engine rotation properties (`rotation_holds`, forks, without-history, derived, left-out, ...) | no departed holder reads later content; every holder ends reading everything | about 900 CPU-s | rotation lib tests |
 | engine apply and retention properties (paged, addenda, forged copies, waits, parts, shred, covered drops, tree ends) | what a node shows is a function of the commits it holds | about 300 CPU-s | engine `it` validity, shred, setting |
-| order harness (`held_set_decides`, `rotations_first_or_last`) | the same, over random histories in every order | 600-700 CPU-s; disabled on issues/class-of-row-differs.md | the properties above |
+| order harness (`held_set_decides`, `rotations_first_or_last_read_alike`) | the same, over random histories in every order | 600-700 CPU-s; disabled on issues/class-of-row-differs.md | the properties above |
 | osis-sync `it` modules on `LocalPeer`-free product nodes (notes/sync-test-harness.md) | each sync rule end to end | 1,662 G | engine sync facade tests |
 | sync differential (`differential::histories_hold_their_closure_plain`) and its oracle (reference twins, node closure model) | at quiet every node holds its node closure and reads as its account's twin | 0 (disabled on issues/differential-classes.md); its 18 hand worlds about 120 G | sync `it` |
 | sync sims (`sims::scenarios_hold_their_closure_plain`) | the same under named fault schedules | 0 (disabled on issues/sims-lossy-storm.md) | the differential |
