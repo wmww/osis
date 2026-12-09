@@ -8,14 +8,17 @@
 - `davit-verdicts-2`: verdicts State/Work split, then piece 3 (drop table), the record-blob face if it falls out (forward). Pieces 1-2 reviewed (8ed2e2aee7): every listed order seed passes now; issues/order-gaps.md keeps the owed fixed history.
 
 ## Next, in order
-1. Forks: piece 5 (stores judge by every side, via the trial switch), then rewrite spec/validity.md §5 to the built design and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan).
-2. Verdicts (notes/verdicts-design.md): pieces 3-7 after 1-2 (drop table, retention tables, timeline stamps then addenda and validity, sync remnants, timers). The record-blob face needs its verdict to read what awaits the record (`Indexes::awaits`, stamped). Store sides build (notes/store-sides-design.md) once the budget removal lands.
-3. History: landed and reviewed (notes/engine-retention-history.md). Left: the last purge-on-replace setting dropped once no known commit predates its end, so a body written under it arriving later can show as history (issues/history-settings-dropped-early.md).
-4. Convergence: piece 3 (inputs first). notes/convergence-design.md.
-5. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md); piece 7 adds the node's own wake timer. Check notes/engine.md's "a read never judges at a time before the writer's" against the design (a read can after the wall clock goes back).
-6. Order property: no failing seed known; a fixed history owed and a guessed gap (issues/order-gaps.md).
+Re-read and reorder as things land; this is the current best guess, not a script.
+1. Forks: store sides pieces 3-4 (in flight, notes/store-sides-design.md), then rewrite spec/validity.md §5 and the store sections to the built design, and drop tools/spec_remap.py once the fork and convergence sections are rewritten. Left in exclusion: the path clause, tip adds (notes/forks-principle.md Build plan). Open for Tess later: which sides a store serves (issues/store-sides-found.md), after a two-fight ForkStore model.
+2. Verdicts (notes/verdicts-design.md): piece 3 in flight, then retention tables, timeline stamps with addenda and validity, sync remnants, timers. Convergence piece 3 (inputs reach a node before it acts at a source, notes/convergence-design.md) and the record-blob face should become verdict reads: fold them in rather than building them apart.
+3. Open bugs: a caught-up reader lacking a must-hold body (issues/sims-must-hold-lacked.md, untraced; likely a verdicts face); purged content shown as history once the last purge-on-replace setting drops (issues/history-settings-dropped-early.md).
+4. Role inputs in bodies (issues/role-inputs-in-bodies.md): structural, not started; design first.
+5. Snapshot reads pieces 4-7 (notes/snapshot-reads-design.md), built on the same memo system as verdicts; piece 7 adds the node's own wake timer (verdicts piece 7, timers: build once). Check notes/engine.md's "a read never judges at a time before the writer's" (a read can after the wall clock goes back).
+6. The worst of work-grows-past-change (issues/work-grows-past-change.md).
 7. Designated-node faces: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
-8. Test speed, standing workflow job (repeat): take the costliest tests and properties (`tools/pertest.py top`, issues/test-time.md) and fix a few at a time by notes/principles.md "Slow tests are fixed, never turned down": shrink each bug test to its case, share setup, rebuild random tests around the cases that find bugs, and fix wrong complexity in osis. Nuke and rewrite whole sets of tests around their properties, or nuke redundant ones outright ("The smallest test set that gets correctness"): less test code and less runtime each round. The gate was about 10 minutes before and the code base has not grown much.
+8. Order: a fixed history owed and a guessed gap (issues/order-gaps.md).
+9. Test speed, standing workflow job (repeat): take the costliest tests and properties (`tools/pertest.py top`, issues/test-time.md) and fix a few at a time by notes/principles.md "Slow tests are fixed, never turned down": shrink each bug test to its case, share setup, rebuild random tests around the cases that find bugs, and fix wrong complexity in osis. Nuke and rewrite whole sets of tests around their properties, or nuke redundant ones outright ("The smallest test set that gets correctness"): less test code and less runtime each round. The gate was about 10 minutes before and the code base has not grown much.
+10. Before alpha: an adversarial review across keys, forks and convergence, and the privacy session with Tess (Waiting on Tess).
 
 ## Waiting on Tess
 - Every other question is an issue tagged `tess-call`.
