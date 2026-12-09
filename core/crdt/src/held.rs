@@ -380,36 +380,12 @@ impl Ord for Step {
 
 impl std::hash::Hash for Step {
     fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-        state.write_u128(u128::from_le_bytes(self.h));
+        // already a hash: eight of its bytes are spread enough
+        state.write_u64(u64::from_le_bytes(*self.h.first_chunk().unwrap_or(&[0; 8])));
     }
 }
 
-/// Hashes positions for `Held::tops`: each step is already a hash (`Step::h`), so a step folds
-/// in with a multiply, not a keyed hash of its bytes.
-#[derive(Default)]
-struct StepHasher(u64);
-
-impl std::hash::Hasher for StepHasher {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, b: &[u8]) {
-        for x in b {
-            self.write_u64(u64::from(*x));
-        }
-    }
-    fn write_u64(&mut self, x: u64) {
-        self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-    fn write_usize(&mut self, x: usize) {
-        self.write_u64(x as u64);
-    }
-    fn write_u128(&mut self, x: u128) {
-        self.write_u64(x as u64);
-    }
-}
-
-type Positions<V> = HashMap<Pos, V, std::hash::BuildHasherDefault<StepHasher>>;
+type Positions<V> = HashMap<Pos, V, osis_base::hash::Ids>;
 
 impl Step {
     fn new(of: StepOf) -> Step {
@@ -1148,10 +1124,11 @@ impl<R: Rows> Held<R> {
     /// are forgotten.
     fn flush(&mut self) -> Result<(), R::Err> {
         self.cells.clear();
-        for (pos, at) in std::mem::take(&mut self.tops) {
-            if !at.dirty {
-                continue;
-            }
+        // in position order: the pages a store lays out may depend on the order of its writes,
+        // and the map's order differs between processes
+        let mut moved: Vec<(Pos, At)> = std::mem::take(&mut self.tops).into_iter().filter(|x| x.1.dirty).collect();
+        moved.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+        for (pos, at) in moved {
             let key = pos_key(b'A', &pos);
             match &at.tops.all {
                 Some(all) => self.rows.put(&key, &at.tops.encode(all))?,

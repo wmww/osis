@@ -398,6 +398,63 @@ fn body(i: usize) -> Body {
     Body { c: osis_base::CommitId([i as u8 + 1; 32]), ts: ts((i as u64 + 1) << 16), snap: i % 2 == 1, ends: None }
 }
 
+/// A change writes the tops it moved in position order (`Held::flush`): the pages a store lays
+/// out may depend on the order of its writes, so the stored bytes do not depend on how the
+/// change kept them.
+#[test]
+fn tops_are_written_in_position_order() {
+    use crate::held::{Corrupt, Row, Rows};
+    #[derive(Default)]
+    struct Logged(MemRows, Vec<Vec<Vec<u8>>>);
+    impl Logged {
+        fn note(&mut self, key: &[u8]) {
+            if key.first() == Some(&0) && key.last() == Some(&b'A') {
+                if self.1.is_empty() {
+                    self.1.push(Vec::new());
+                }
+                self.1.last_mut().unwrap().push(key.to_vec());
+            }
+        }
+    }
+    impl Rows for Logged {
+        type Err = Corrupt;
+        fn get(&mut self, key: &[u8]) -> Result<Option<Vec<u8>>, Corrupt> {
+            self.0.get(key)
+        }
+        fn put(&mut self, key: &[u8], val: &[u8]) -> Result<(), Corrupt> {
+            self.note(key);
+            self.0.put(key, val)
+        }
+        fn del(&mut self, key: &[u8]) -> Result<(), Corrupt> {
+            self.note(key);
+            self.0.del(key)
+        }
+        fn scan(&mut self, from: &[u8], to: &[u8], limit: usize) -> Result<Vec<Row>, Corrupt> {
+            self.0.scan(from, to, limit)
+        }
+        fn scan_back(&mut self, from: &[u8], to: &[u8], limit: usize) -> Result<Vec<Row>, Corrupt> {
+            self.0.scan_back(from, to, limit)
+        }
+        fn flush(&mut self) -> Result<(), Corrupt> {
+            self.1.push(Vec::new());
+            Ok(())
+        }
+    }
+    let empty = Fragment::Seq(Seq::new(true, Meta::default(), BTreeMap::new()));
+    let text = edit(&empty, 3, 1, vec![Op::Insert { at: 0, items: vec![s(&"abcdefghij".repeat(400))] }]);
+    let del = edit(&text, 5, 5000, vec![Op::Delete { at: 100, len: 3800 }]);
+    let mut ix = Held::new(Logged::default());
+    for (i, b) in [&text, &del].into_iter().enumerate() {
+        ix.join(&body(i), &BodyWrites::of(b, true), &[]).unwrap();
+    }
+    ix.leave(&body(1)).unwrap();
+    let flushes = &ix.rows.1;
+    assert!(flushes.iter().map(Vec::len).max() > Some(8), "changes moving many tops: {:?}", flushes.iter().map(Vec::len).collect::<Vec<_>>());
+    for keys in flushes {
+        assert!(keys.is_sorted(), "a change's tops written in position order");
+    }
+}
+
 /// The index of `bodies` (`Held`), each joined whole as body `i`.
 pub(crate) fn held_of<'a>(bodies: impl IntoIterator<Item = &'a Fragment>) -> Held<MemRows> {
     let mut ix = Held::new(MemRows::default());

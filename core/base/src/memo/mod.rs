@@ -22,6 +22,7 @@
 use std::borrow::Borrow;
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
+use crate::hash::Ids;
 use std::hash::{Hash, Hasher};
 use std::ops::Deref;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -1015,46 +1016,6 @@ pub(crate) struct Frame {
     bounded: u32,
     /// The times its answer holds over, one span per clock read (`Clock`).
     spans: Vec<Span>,
-}
-
-/// The hasher of the memo's own maps keyed by ids already spread (a table's address, a key's
-/// stamp hash: `Frame::seen`, `Table::keys`, `Effects`' indexes): a multiply-fold, then a mix
-/// under a per-process random seed so a peer choosing keys cannot pick colliding ones; SipHash
-/// there cost a tenth of a sync history (every read inside a memo notes one). One seed serves
-/// the whole process, so a history played twice in one process iterates these maps alike: keep
-/// them to lookups (an order drawn from one would escape the determinism check).
-#[derive(Clone, Copy, Default)]
-pub(crate) struct Ids;
-
-impl std::hash::BuildHasher for Ids {
-    type Hasher = IdHasher;
-    fn build_hasher(&self) -> IdHasher {
-        static SEED: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
-        IdHasher(*SEED.get_or_init(|| std::hash::BuildHasher::hash_one(&std::collections::hash_map::RandomState::new(), 0u8)))
-    }
-}
-
-pub(crate) struct IdHasher(u64);
-
-impl Hasher for IdHasher {
-    fn finish(&self) -> u64 {
-        // murmur3's finalizer: every input bit reaches every output bit
-        let mut h = self.0;
-        h = (h ^ (h >> 33)).wrapping_mul(0xff51_afd7_ed55_8ccd);
-        h = (h ^ (h >> 33)).wrapping_mul(0xc4ce_b9fe_1a85_ec53);
-        h ^ (h >> 33)
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        for b in bytes {
-            self.write_u64(u64::from(*b));
-        }
-    }
-    fn write_u64(&mut self, x: u64) {
-        self.0 = (self.0.rotate_left(26) ^ x).wrapping_mul(0x517c_c1b7_2722_0a95);
-    }
-    fn write_usize(&mut self, x: usize) {
-        self.write_u64(x as u64);
-    }
 }
 
 impl Frame {
