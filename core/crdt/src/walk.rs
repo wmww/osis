@@ -329,44 +329,27 @@ impl Sink for Uncreated {
 
 /// `Fragment::shown_writes`: the value-carrying writes (§4.7) of what the read shows. Only the
 /// chosen slot, the current case's payload and live records are walked; of a position, its
-/// `W`, register value and case write; of a live set or bag element its creation; of a list
-/// element its creation; of a text element the write its char is the value of (`char_by`).
-/// Inside a live map record every write held counts (`keyed` deep): each carries the record's
-/// key, which the read shows (§4.7, §5.6).
+/// `W`, register value and case write; of a live set or bag element its creation; of a live map
+/// record its creation, which carries the key (§5.6); of a list element its creation; of a text
+/// element the write its char is the value of (`char_by`).
 struct Shown<'a> {
     out: &'a mut std::collections::BTreeSet<Dot>,
-    keyed: usize,
 }
 
 impl Sink for Shown<'_> {
     const EXPAND: bool = true;
     fn put(&mut self, _: &[Place], kind: Kind, s: &Stamp) -> bool {
-        if self.keyed > 0 || matches!(kind, Kind::W | Kind::Value | Kind::Case) {
+        if matches!(kind, Kind::W | Kind::Value | Kind::Case) {
             self.out.insert(s.dot.origin().clone());
         }
         false
     }
     fn part(&mut self, _: &[Place], read: &dyn Fn() -> bool) -> bool {
-        self.keyed > 0 || read()
+        read()
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         let taken = match r {
-            _ if self.keyed > 0 => {
-                match r {
-                    Rec::Entry(..) => self.keyed += 1,
-                    Rec::Elem(d, ..) if r.created() => _ = self.out.insert(d.origin().clone()),
-                    _ => {}
-                }
-                return Next::On;
-            }
-            Rec::Entry(id, e) => {
-                let live = id.key.is_some() && e.created.is_some() && e.frag.as_deref().is_some_and(Fragment::present);
-                if live {
-                    self.keyed += 1;
-                }
-                // its creation is taken as a write inside it
-                return if live { Next::On } else { Next::NoContent };
-            }
+            Rec::Entry(id, e) => e.created.as_ref().map(|c| &c.dot).filter(|_| id.key.is_some() && e.frag.as_deref().is_some_and(Fragment::present)),
             Rec::Elem(d, x, hidden) => (!hidden && x.frag.as_deref().is_some_and(Fragment::present)).then_some(d),
             Rec::Seq(d, el, true) => el.char_by().map(|(_, by)| by.map_or(d, |f| &f.dot)),
             Rec::Seq(d, el, false) => crate::seq::is_visible(el, false).then_some(d),
@@ -377,14 +360,6 @@ impl Sink for Shown<'_> {
                 Next::On
             }
             None => Next::NoContent,
-        }
-    }
-    fn left(&mut self, r: Rec<'_>) {
-        // an entry not live left `keyed` at 0 and walked nothing inside
-        if let Rec::Entry(..) = r
-            && self.keyed > 0
-        {
-            self.keyed -= 1;
         }
     }
 }
@@ -404,24 +379,26 @@ impl Sink for KeyedResets {
     }
 }
 
-/// `Fragment::each_valued`: value-carrying writes (§4.7), and every write inside a keyed map
-/// record (`keyed` deep), each of which carries its key.
+/// `Fragment::each_valued`: value-carrying writes (§4.7).
 struct Valued<'a> {
     f: &'a mut dyn FnMut(&Dot),
-    keyed: usize,
 }
 
 impl Sink for Valued<'_> {
     fn put(&mut self, _: &[Place], kind: Kind, s: &Stamp) -> bool {
-        if self.keyed > 0 || matches!(kind, Kind::W | Kind::Value | Kind::Case) {
+        if matches!(kind, Kind::W | Kind::Value | Kind::Case) {
             (self.f)(s.dot.origin());
         }
         false
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         match r {
-            Rec::Entry(id, _) if id.key.is_some() => self.keyed += 1,
-            Rec::Elem(d, ..) if self.keyed > 0 && r.created() => (self.f)(d.origin()),
+            // a keyed record's creation carries its key (§5.6)
+            Rec::Entry(id, e) if id.key.is_some() => {
+                if let Some(c) = &e.created {
+                    (self.f)(c.dot.origin());
+                }
+            }
             Rec::Seq(d, el, text) => {
                 // an undelete's char is its flag write's own value
                 if el.undel.is_some()
@@ -430,21 +407,13 @@ impl Sink for Valued<'_> {
                     (self.f)(st.dot.origin());
                 }
                 // a range record's creations (list) or chars (text), each its own
-                let valued = !text && el.created.is_some() || matches!(el.content, SeqContent::Char(_));
-                if valued || self.keyed > 0 && el.created.is_some() {
+                if !text && el.created.is_some() || matches!(el.content, SeqContent::Char(_)) {
                     (0..el.span).for_each(|k| (self.f)(crate::seq_span::nth(d, k).origin()));
                 }
             }
             _ => {}
         }
         Next::On
-    }
-    fn left(&mut self, r: Rec<'_>) {
-        if let Rec::Entry(id, _) = r
-            && id.key.is_some()
-        {
-            self.keyed -= 1;
-        }
     }
 }
 
@@ -537,14 +506,14 @@ impl Fragment {
     /// shows (`Shown`): what an undo writing back that read copies (spec/history.md §14 Undo
     /// expiry).
     pub fn shown_writes(&self, out: &mut std::collections::BTreeSet<Dot>) {
-        walk(self, &mut Shown { out, keyed: 0 });
+        walk(self, &mut Shown { out });
     }
 
     /// Calls `f` with the origin dot of every value-carrying write held here with its value
-    /// (§4.7), and every write of a keyed map record (each carries the record's key). A dot may
+    /// (§4.7). A dot may
     /// come more than once; once `remove_gone` took a dot's writes, a fragment names it no more.
     pub fn each_valued(&self, f: &mut dyn FnMut(&Dot)) {
-        walk(self, &mut Valued { f, keyed: 0 });
+        walk(self, &mut Valued { f });
     }
 
     /// Whether the fragment holds a write stamped exactly `s`: a register, case, reset or `W`

@@ -170,7 +170,7 @@ FlagW    := [i_from, i_to, Stamp, bool] | [i_from, i_to, Stamp, false, string]  
   - A set or bag element's creation ts is its value register's stamp, which only its creation writes (§5.5).
 - **Keys.** Set elements have no key. Their value is a `Register`.
   - A map record is identified by its dot and its key.
-  - A map entry's creation and nested writes each carry the key as their own value.
+  - A map entry's creation and nested writes sit in records carrying the key.
   - A removal carries the key only in a role-class aspect (spec/data-model.md §9). Elsewhere a removal is the dot's keyless record (§5.6).
 
 ### 3.3 Canonical rules
@@ -277,7 +277,7 @@ FlagW    := [i_from, i_to, Stamp, bool] | [i_from, i_to, Stamp, false, string]  
 **Copy order.** Two copies of one write join part by part, each part to the greater.
 - Copies of one write have equal stamps. A valid snapshot's copy joins beside the write's own delta's (spec/validity.md §2), so copies may differ.
 - The parts compare so:
-  1. the key, in a map dot's records (§5.6): by canonical bytes, the keyless record's copy lowest. A map write's key is its own value;
+  1. the key of the map record holding the copy (§5.6): by canonical bytes, the keyless record's copy lowest;
   2. the value: a register value by canonical bytes, a link by its bytes; a case by its id; a text char by its scalar value;
   3. the rest:
      - a creation or position write by its anchor, `HEAD` lowest, then dot order;
@@ -359,12 +359,12 @@ A gone write has no effect on any read.
   - What a gone write superseded reads again where a body holding that is held.
   - Others' writes in a record a gone write created read as at a node that never held it.
 - Whether a write is gone is judged from the node's clock and the requests it holds, never from what it holds of the body: a node that never held the body reads as one that held and removed it.
-- **Value-carrying** writes are register values, case writes, `W`, set and bag element values, map writes and sequence creations.
+- **Value-carrying** writes are register values, case writes, `W`, set and bag element values, map record creations and sequence creations.
   - `W` carries an empty composite.
-  - A map write carries its record's key.
+  - A map record's creation carries its key.
   - A sequence creation carries the char or the list element.
   - An undelete's char is its flag write's own value.
-- Resets, flags and position writes carry no app data.
+- Resets, flags and position writes carry no app data, in a map record too: its key shows only while its creation is held (§5.6 Live).
 - Expiry and purge treat both kinds alike. Undo (spec/history.md §14) and a forgotten commit's name (spec/history.md §12 Forgetting) tell them apart.
 - What snapshots carry of writes with an end: §8 Values.
 
@@ -489,7 +489,7 @@ Each encoding gives its state, its join beyond §4.1, its read, its ops and its 
 
 ### 5.6 Map (7)
 - State: `R`, `W`, entry records `{(dot, key): (R_rec, creation, fragment)}`, and locally an index from key to live records, which is not in the lattice.
-  - A record's key is part of its identity. Each write in it carries the key as its own value (§4.7).
+  - A record's key is part of its identity; as app data its creation carries it (§4.7).
   - A dot's **keyless** record `(dot, -)` holds its removals outside role-class aspects, and nothing else.
   - The records of a dot are one entry (§4.8).
 - **Removal** of a record resets every record of its dot.

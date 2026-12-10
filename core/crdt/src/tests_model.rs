@@ -711,9 +711,10 @@ fn no_content_skips_a_records_content() {
 }
 
 /// spec/history.md §14 Undo expiry, spec/crdt.md §4.7: the writes an undo writing back a read
-/// copies (`Fragment::shown_writes`) are the value-carrying writes of what the read shows, and
-/// every write in a live map record (each carries its key): no reset, no unchosen case's or
-/// slot's payload, no element a value removal hides, nothing in a record not live.
+/// copies (`Fragment::shown_writes`) are the value-carrying writes of what the read shows: no
+/// reset, no unchosen case's or slot's payload, no element a value removal hides, nothing in a
+/// record not live. A live map record shows its key through its creation alone, so inside it the
+/// same holds: a deleted element and its flag are not shown.
 #[test]
 fn shown_writes_are_what_the_read_shows() {
     use crdt_model::state::{Anchor, Composite, Content, Elem, Entry, Removal, SeqElem};
@@ -731,8 +732,7 @@ fn shown_writes_are_what_the_read_shows() {
         ]
         .into(),
     };
-    // a live record: its list's deleted element and its delete flag carry the key; a record
-    // whose creation is gone shows nothing
+    // in a live record, a deleted list element; a record whose creation is gone shows nothing
     let list = MFrag::Seq {
         text: false,
         c: Composite::default(),
@@ -760,7 +760,29 @@ fn shown_writes_are_what_the_read_shows() {
     };
     let mut out = BTreeSet::new();
     frag(&f).shown_writes(&mut out);
-    let want: BTreeSet<Dot> = [3, 4, 5, 9, 10, 11, 12, 13, 14, 18].iter().map(|n| crate::testutil::dot(&st(*n).dot)).collect();
+    let want: BTreeSet<Dot> = [3, 4, 5, 9, 10, 11, 18].iter().map(|n| crate::testutil::dot(&st(*n).dot)).collect();
+    assert_eq!(out, want);
+}
+
+/// spec/crdt.md §4.7, spec/history.md §12 (a forgotten commit's name): `each_valued` names a
+/// map record's creation, which carries its key, and inside the record only what is
+/// value-carrying of itself: no reset, no delete flag.
+#[test]
+fn a_map_record_values_only_its_creation_and_values() {
+    use crdt_model::state::{Anchor, Composite, Content, Entry, SeqElem};
+    use crdt_model::stamp::Stamp as MStamp;
+    use crdt_model::value::Value as MValue;
+    let st = |n: u8| MStamp { ts: u64::from(n) << 16, dot: MDot { source: MSource::session(n, 0), ctr: 1 } };
+    let list = MFrag::Seq {
+        text: false,
+        c: Composite::default(),
+        elems: [(st(4).dot, SeqElem { created: Some((st(4), Anchor::Head)), content: Content::Frag(Box::new(MFrag::Register { reset: None, write: None })), pos: vec![], deleted: Some((st(5), true)), undel: None })].into(),
+    };
+    let inner = MFrag::Struct { c: Composite::default(), fields: [(0, MFrag::Register { reset: Some(st(2)), write: Some((st(3), MValue::Int(1))) }), (1, list)].into() };
+    let map = MFrag::Map { c: Composite::default(), entries: [((st(1).dot, Some(MValue::Int(1))), Entry { reset: None, frag: Some(Box::new(inner)), created: Some(st(1)) })].into() };
+    let mut out = BTreeSet::new();
+    frag(&map).each_valued(&mut |d| _ = out.insert(d.clone()));
+    let want: BTreeSet<Dot> = [1, 3, 4].iter().map(|n| crate::testutil::dot(&st(*n).dot)).collect();
     assert_eq!(out, want);
 }
 
