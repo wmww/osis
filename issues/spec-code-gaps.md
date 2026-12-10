@@ -37,7 +37,6 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 - spec/crypto.md §1 "Batch and single verification MUST agree": no batch verification exists. [Keep for other implementations, or drop.]
 
 ## spec/sync-store.md, spec/sync-judgement.md, spec/sync-deposits.md
-- spec/sync-store.md §6; Register "in its sync set": code takes Registers for a unit left and waiting to stop (`path.rs` checks only `Unread`). [Small; decide which, likely the spec: S is kept while it waits.]
 - Code only: a Deposit item at a stopped store is answered 4 (`store/mod.rs`, path filtered by `unheld`); a stamped entry pulled there 1, an ephemeral one without bytes 2. [Small: state the codes, or answer 14.]
 
 ## spec/sync-opens.md, sync-set.md, sync-status.md, sync-streams.md, sync-transport.md

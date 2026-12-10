@@ -1584,7 +1584,7 @@ fn filter_after_minting(n: usize) -> u64 {
     w.node(1).node.opens().peer_filter_held(c).0
 }
 
-// spec/sync-opens.md §4 (Why sharing points suffice; Admissible): things minted with an account
+// spec/sync-opens.md §4 (Admissible): things minted with an account
 // and granted nothing else are no sharing points: they show no credential, so a node's filter is
 // as large at 10n such things as at n. Fails if each thing shows its own.
 #[test]

@@ -5,7 +5,7 @@
 
 ## Properties
 - **Deposit budget**: deposits are best effort (spec/sync.md §2 Unread data): anyone able to deposit can fill the deposit budget while no writer is online, and what needs it then waits.
-- **Junk sections**: a depositor (anyone holding S's deposit key) can deposit a commit with junk in place of a section a writer of S cannot open. Once stamped, that writer promotes one more deposit of the commit by its bytes alone (§2 Promotion), and every later variant, the genuine deposit included, stays deposited, so readers of that section syncing through stores of S lack the body until a writer of S that opens the section is online and promotes the genuine deposit by its delta (a junk section opens nowhere, so no holder deletes it as bad). Two stamped blobs per commit at most, as far as a writer that cannot open the section judges; variants not promoted count against the deposit budget.
+- **Junk sections**: a depositor can deposit a commit with junk in place of a section a writer of S cannot open. Once that writer promotes it (by its bytes alone, §2 Promotion), every later variant, the genuine deposit included, stays deposited, so readers of that section syncing through stores of S lack the body until a writer of S that opens the section promotes the genuine deposit by its delta. Two stamped blobs per commit at most, as far as a writer that cannot open the section judges; variants not promoted count against the deposit budget.
 
 ## 1. Deposits
 - **Deposit** (an Offer Deposit item, spec/wire.md §11.2: `[S, blob, wrap, sig]`, `sig` by S's head's deposit key): add one entry with the given wrap and no stamp, flagged deposited.

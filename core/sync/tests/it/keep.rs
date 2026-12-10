@@ -288,9 +288,9 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal() {
 }
 
 // spec/sync-opens.md §4 (One open rule: an older step's sync proof opens S served up to that
-// step's end), §6 (a reader behind is served the rotations it lacks, then opens S whole by its new
-// proof): node 2 reads t and is away while node 0 rotates t and writes it; back, it reads the
-// write, and every member of S it has open is open whole (no `until`).
+// step's end), §6 (Outdated member: a reader behind is served the rotations it lacks, then opens S
+// whole by its new proof): node 2 reads t and is away while node 0 rotates t and writes it; back,
+// it reads the write, and every member of S it has open is open whole (no `until`).
 #[test]
 fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole() {
     use crate::harness::history::{Gives, three, value_ak};
