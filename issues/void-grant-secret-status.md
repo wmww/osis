@@ -1,26 +1,30 @@
-# A void grant's secrets: held for a role or for opening is not derived
-> Summary: Whether a box's secret is held for a role or only for opening is fixed when the secret is taken, never derived again from what is held (rules settled, partial build on branch `role-inputs-void-wip`). So a void grant's grantee that held the grant before the write voiding it keeps the secrets for its role (and reads the thing), and a lowered writer's void grant gives its grantee secrets for its role or none, depending on arrival order. spec/keys.md §9 and §15 What tells it say both orders hold them for opening only.
+# A secret's status is fixed when it is taken, not derived
+> Summary: Whether a box's secret is held for a role or only for opening is fixed when the secret is taken, so a void grant's grantee ends differently by arrival order. Design: notes/secret-status-design.md (record sources, derive status from verdicts and roles; a judged-void grant keeps nothing). Waits on Tess for that last point, which reverses spec/keys.md §15.
 > Priority: normal
-> Tags: engine, keys
+> Tags: engine, keys, tess-call
 
-Tests disabled on this issue (osis-engine; `--lib` unless marked):
-- `rotation::tests_property::a_void_grantee_reads_nothing_of_the_thing_in_either_order`: A lowered to reader. X reached by the grant first reads `[Some(1), Some(1)]` and holds M's read epoch for its role; X reached by the lowering first reads `[None, None]` and holds it for opening only.
-- `rotation::tests_property::a_lowered_writers_void_grantee_reads_nothing_in_either_order`: A lowered to writer. The grant's `secrets.0` delta stays valid and its grant part is void. Grant first: X holds the epoch for its role and reads both values. Lowering first: X holds no secret from the box at all (`may_take_role` refuses it, and nothing gives it for opening).
-- `rotation::tests_property::a_void_grants_secrets_are_opening_only_once_the_lowering_arrives`.
-- `flows::single_use_loser_reads_again_once_finalized` (`--test it`): the loser of a single-use race drops K's and the target's secrets as lost; it should hold them for opening only, since its redemption is void.
+Design: notes/secret-status-design.md.
 
-Spec: §9 Reading-only secrets: a box gives its secret for opening only while "its commit is held and not applied in full and valid". §15 What tells it: "a node whose only grant is void keeps the secrets its boxes gave, held for reading only ... whether it took them before the void write arrived or after".
+## For Tess
+Should a node whose grant turned out void drop the grant's secrets after a pass, as a removed node does (the design), or keep them for opening while it holds the commit (spec/keys.md §15 What tells it, today)?
+- Keeping breaks Lost is dropped: a removed node's own offline rotation, now invalid, boxes it with the whole history and hands back what the drop took.
+- Dropping costs: a grant void at its grantee that later stands (a single-use race the finalization turns) is learned only when a holder boxes the grantee again, found by its claim through the stub. A removal later voided already works so.
 
-Cause (checked): `osis_keys::EpochInfo` marks a secret reading-only only by the pending or invalid commits it came from (`reading`). A secret taken from an applied valid box records nothing about that box, so nothing can judge it again once the box's commit stops being applied valid. An action marking the secrets reading-only when a `secrets.0` delta turned invalid did pass the two-orders test. It was removed because an open re-judges every loaded commit and replayed that action on secrets the live node had since taken back from a valid box. That failed `disputes::orders_read_alike` (seed 15), `fork_stories_keep_sides_apart_large` and `rotation_holds_large` on the index check.
+## Cause (checked)
+`osis_keys::EpochInfo` marks a secret reading-only only by the pending or invalid commits it came from (`reading`); `set_secret` clears them. A secret taken from an applied valid box records nothing of that box, so nothing judges it again once the box's commit stops being applied valid. An action marking it reading-only when a `secrets.0` delta turned invalid was replayed by an open on secrets since taken back from a valid box (`disputes::orders_read_alike`, `fork_stories_keep_sides_apart_large`, `rotation_holds_large` failed on the index check): any fix by actions has an order.
 
-Rules (settled; spec/keys.md §15 to say them in a sentence or two, with the build):
-- **Provenance**: some box record of the thing's `secrets.0` state, live or removed (a removal keeps its dot, so a removed node's boxes still say who gave them), in a commit applied valid in full, gave the secret; a history entry opened under a secret with provenance gives it too. Read as "live" alone it breaks Lost access: a removal's rotation removes the removed node's boxes, so nothing would be dropped after the pass.
-- With provenance and the roles giving the role: held for the role. With provenance and not the roles: Lost access governs it (kept, for opening only, until the pass ends, then dropped; no new sealing meanwhile; its own pre-loss commits still go out wrapped). With none: held for opening by its source, and goes with it; never through the lost-access drop.
-- One tombstone-aware box index, replacing `Indexes::boxed` (Stale reads its live records), never a second index beside it.
+## Build
+- Keep every source of a held secret (commit, and the opening secret where another epoch's), applied or not; a source dropped under a cover becomes the cover. Own rotations, mintings, derivations and claims record theirs.
+- Derive on the view: for its role, for opening, lost (the note's rule). Lost access's trigger becomes "a held secret no rule keeps".
+- Ingest records sources without asking the roles.
+- spec/keys.md §9 and §15 rewritten to the rule; issues/keys-strict-model-leaks.md's first shape says an honest grantee drops.
+- Local branch `role-inputs-void-wip` (provenance from a tombstone-aware box index; 81 engine lib tests failed) is superseded: delete it.
 
-Partial build (local branch `role-inputs-void-wip`, on piece 4): `Indexes::boxed` notes removed records per giving commit (SealedAt::removed, osis_crdt::Map::records); the view marks status (lost::settle_provenance: EpochInfo::opening for lost-governed, `reading` from the void sources for no provenance, hold_for_opening); the record keeps a checked secret's void sources (EpochInfo::opened_by, filled by pending reads that now open boxes at checked epochs); `over_held` counts only secrets with provenance; spec/keys.md §9, §15 text. `a_void_grantee_reads_nothing_of_the_thing_in_either_order` passes there; 81 engine lib tests fail. Open, found there:
-- **Index check**: the boxed index noted incrementally differs from one rebuilt from the store in removed records (e.g. `rotation_after_invalid_one_through_regrants`: a removed record by an invalid rotation's commit is in the rebuilt state and not in the live one). Cause untraced: either the live and rebuilt `secrets.0` states hold different tombstones (only live records were indexed before, so it never showed), or the incremental keys miss removals.
-- **Writers refused** (`Permission ... needs: Write` in about 50 tests, e.g. `apply::tests_addenda`'s world: a fresh actor minted with content in one commit): some ordinary secret comes out without provenance. Untraced; the own-rotation and minting cases (no box to the node, lost::own_rotation) are the first suspects.
-- **A lowered writer's grant, lowering first**: the grant's box is valid in the state but its commit not applied in full; `may_take_role` refuses it at ingest, so the record never holds it. The build adds it for opening in the refused-role branch of `ingest_view` from the box index, but the index may not hold the box yet when ingest runs.
-- **Through a holder**: `a_void_grants_secrets_are_opening_only_once_the_lowering_arrives` wants G's epoch, given through G's (valid) box to M, held for opening when M's secret is: it has provenance by the rule above, so it is lost-governed, not opening by source.
-Then re-enable the four tests above and delete this issue.
+## Tests disabled on this issue
+osis-engine; `--lib` unless marked. Re-enable each with its intent corrected (the note, Tests):
+- `rotation::tests_property::a_void_grantee_reads_nothing_of_the_thing_in_either_order`: A lowered to reader. Today X reached by the grant first reads `[Some(1), Some(1)]` and holds M's read epoch for its role; reached by the lowering first it reads `[None, None]` and holds it for opening. To expect: `[None, None]` and no secret, both orders.
+- `rotation::tests_property::a_lowered_writers_void_grantee_reads_nothing_in_either_order`: A lowered to writer; the box part stays valid, the grant write is void. Same expectation.
+- `rotation::tests_property::a_void_grants_secrets_are_opening_only_once_the_lowering_arrives`: to expect no role and no encrypting, then nothing held of M or G once the pass ends.
+- `flows::single_use_loser_reads_again_once_finalized` (`--test it`): to expect the loser dropping K's and the target's secrets, and reading again once the finalization makes its redemption stand.
+
+Then delete this issue.
