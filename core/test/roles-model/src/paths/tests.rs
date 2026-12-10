@@ -864,7 +864,7 @@ fn each_fix_is_needed_plain() {
 /// CPU-s), a thread per core, each from its own index (a larger sample is split across holds by
 /// the start, as `-- N paths --from K` splits a search).
 #[test]
-#[ignore = "issues/roles-model-dispute-world.md"]
+#[ignore = "property"]
 fn random_worlds_hold_large() {
     let start = crate::env_u64("OSIS_ROLES_START").unwrap_or(0);
     let n = crate::env_u64("OSIS_ROLES_SEEDS").unwrap_or(13_000);
@@ -3040,16 +3040,17 @@ fn an_end_judged_at_its_key_applies_for_good_and_can_strand_the_thing() {
 }
 
 
-/// Why `Until::AtKey` is not the rule: the required gate it fails (`illegit gains V`, `tiny` with
-/// honest lists, 1 in 1,000,000; world 888396 shrunk, trusting N5's removal of N6, which ends void).
+/// Why `Until::AtKey` is not the rule (finding 38): an idle write gains (`tiny` with honest lists,
+/// world 888396 shrunk, trusting N5's removal of N6, which ends void).
 /// N6, admin by H's grant at 2, in one commit at 3 gives B admin until 5 and N5 admin; N5 grants Z
 /// admin at 5; Z, at 5, grants B admin and then sets B's admin to end at 7; N6 removes N5 at 5.
 /// Judged at its key Z's end (B standing by Z's grant) applies; N6's removal drops N5's grant of Z;
 /// restarted, Z holds nothing and its grant applies nowhere, but its end keeps its verdict and,
 /// lowering nothing as restored (B admin), applies: B admin until 7, not 5. Without Z's grant held
 /// the end lengthens B's end, takes nothing and has no right: B until 5. So an idle write of a party
-/// that held its role in no reading changes roles, unshown. (The verdict's raise check, finding 27,
-/// reads roles only.) Under the rule both of Z's writes apply nowhere and nothing idle has an effect.
+/// that held its role in no reading changes roles (shown only as N6's removal of N5 being a dispute,
+/// once N5's void removal no longer takes it down). (The verdict's raise check, finding 27, reads
+/// roles only.) Under the rule both of Z's writes apply nowhere and nothing idle has an effect.
 #[test]
 fn an_end_judged_at_its_key_lets_an_idle_write_lengthen_a_grant() {
     let mut w = account();
@@ -3066,7 +3067,7 @@ fn an_end_judged_at_its_key_lets_an_idle_write_lengthen_a_grant() {
     assert!(rd.void == Set::from([r]) && rd.applied.contains(&end) && !rd.applied.contains(&g) && rd.state[&(B, A)] == (Admin, Some(7)), "{rd:?}");
     let without = judge(&w, &at_key, &v.clone().without(&[g]));
     assert!(!without.applied.contains(&end) && without.state[&(B, A)] == (Admin, Some(5)), "{without:?}");
-    let fx: Vec<Id> = effects(&w, &at_key, &v, &rd).into_iter().filter(|e| e.observed && !e.shown).map(|e| e.id).collect();
+    let fx: Vec<Id> = effects(&w, &at_key, &v, &rd).into_iter().filter(|e| e.observed).map(|e| e.id).collect();
     assert_eq!(fx, vec![g]);
     assert_eq!(fight_among(&w, &at_key, &v, &rd, &[g]).gains, Set::from([g]));
     let rd = judge(&w, &Rules::fixed(), &v);
@@ -3226,6 +3227,35 @@ fn a_lowering_that_applied_taking_nothing_is_a_side() {
     }
 }
 
+/// A trusted write void by its own seeds takes no other trusted write with it (spec/validity.md
+/// §5.1 Seeds). H made X and B admins of A; B shared T1 with A2 (K's; X admin of A2). X, through
+/// [A2], ends A's grant on T1 at 6, stamped 4; B removes A2 from T1 at 6 listing nothing; X
+/// removes H at 7 listing nothing. A node that held X's removal of H first trusts it: void, its
+/// seeds taking X's own grant and B's with it. Trusted beside it, B's removal applies once those
+/// seeds are lost, so where it is not trusted it is shown as a dispute. Control `-void-together`:
+/// both fail in the first round and lose their seeds together, B's removal falls to the end date,
+/// and trusting it changes nothing: not shown, the removal lost silently.
+#[test]
+fn a_void_trusted_write_takes_no_other_trusted_write_with_it() {
+    let mut w = account();
+    w.grant(H, 1, &[], A, X, Admin, &[]);
+    w.grant(H, 1, &[], A, B, Admin, &[]);
+    w.grant(K, 1, &[], A2, X, Admin, &[]);
+    w.grant(B, 2, &[A], T1, A2, Admin, &[]);
+    let end = w.push(X, 4, &[A2], T1, Kind::set(A, Admin).until(6));
+    let r = w.grant(B, 6, &[A], T1, A2, Gone, &[]);
+    let off = w.grant(X, 7, &[], A, H, Gone, &[]);
+    let v = View::all(&w).trusting(&[off]);
+    for void_alone in [true, false] {
+        let rules = Rules { void_alone, ..Rules::fixed() };
+        let rd = judge(&w, &rules, &v);
+        assert!(rd.void == Set::from([off]) && rd.applied.contains(&end) && !rd.applied.contains(&r), "{rd:?}");
+        let both = judge(&w, &rules, &v.clone().trusting_also(r));
+        assert_eq!(both.applied.contains(&r), void_alone, "{both:?}");
+        assert_eq!(disputes(&w, &rules, &v), if void_alone { vec![r] } else { vec![] });
+    }
+}
+
 /// F4, a choice drops an earlier lowering of its own path. M minted A and paired H; H paired X
 /// and N5, and X removed N5 at 3. X, hostile, lowers H to write stamped 1, listing its own
 /// grant, and removes it stamped 5 listing nothing; H removes X at 6, naming X's removal of N5
@@ -3233,8 +3263,9 @@ fn a_lowering_that_applied_taking_nothing_is_a_side() {
 /// lowering out. A node that heard X first recorded both of X's lowerings. Choosing the honest
 /// lowerings drops both records: the lowering as a seed of H's removal, X's removal of H as an
 /// earlier lowering of the hop H's removal rests on. Control `-choice-seeds` (only the seeds,
-/// either way): X's removal of H stays recorded beside H's removal of X, its seeds take X's own
-/// grant, and X's removal of N5, unapplied in that round, loses its seeds with it.
+/// either way): X's removal of H stays recorded beside H's removal of X, void (its seeds take X's
+/// own grant); with `-void-together` too, X's removal of N5, unapplied in that round only under
+/// those seeds, loses its seeds with it.
 #[test]
 fn a_choice_drops_an_earlier_lowering_of_its_own_path() {
     let mut w = minted_by(M);
@@ -3248,12 +3279,14 @@ fn a_choice_drops_an_earlier_lowering_of_its_own_path() {
     let v = View::all(&w).trusting(&[down, off]);
     let rd = judge(&w, &Rules::fixed(), &v);
     assert!(rd.role(H, A) == Gone && rd.role(X, A) == Admin && !rd.applied.contains(&r), "{rd:?}");
-    for (sides, void) in [(Sides::Received, false), (Sides::ChoiceSeeds, true)] {
-        let rules = Rules { sides, ..Rules::fixed() };
+    for (sides, void_alone) in [(Sides::Received, true), (Sides::ChoiceSeeds, true), (Sides::ChoiceSeeds, false)] {
+        let rules = Rules { sides, void_alone, ..Rules::fixed() };
+        let kept = sides == Sides::ChoiceSeeds;
         let chosen = [r, out5].into_iter().fold(v.clone(), |v, c| choose(&w, &rules, &v, c));
-        assert_eq!(chosen.trust.contains(&off), void, "{sides:?}");
+        assert_eq!(chosen.trust.contains(&off), kept, "{sides:?}");
         let rd = judge(&w, &rules, &chosen);
-        assert_eq!(rd.void.contains(&out5), void, "{sides:?}: {rd:?}");
+        assert_eq!(rd.void.contains(&off), kept, "{sides:?}: {rd:?}");
+        assert_eq!(rd.void.contains(&out5), !void_alone, "{sides:?}: {rd:?}");
         assert!(rd.applied.contains(&r) && rd.role(H, A) == Admin && rd.role(X, A) == Gone && rd.role(N5, A) == Gone, "{sides:?}: {rd:?}");
     }
 }

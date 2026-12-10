@@ -341,6 +341,11 @@ pub struct Rules {
     /// commit's lowerings applied before it too (spec/commits.md §2). False (control
     /// `-own-drops`): over its own drops alone.
     pub commit_drops: bool,
+    /// A trusted write the settled walk does not apply is void only where the walk does not apply
+    /// it without the other such writes' seeds either (every one of them where none is). False
+    /// (control `-void-together`): all of them at once, so a write failing only under another's
+    /// seeds loses its own, and an honest removal falls to a void write of the removed party.
+    pub void_alone: bool,
     /// Which held writes are dispute candidates.
     pub candidates: Candidates,
     /// A candidate whose drops in the reading include another explicit lowering of another
@@ -486,6 +491,7 @@ impl Rules {
             audit_held: false,
             stands: false,
             own_end: false,
+            void_alone: false,
             candidates: Candidates::All,
             joint: false,
             seeds_by_need: false,
@@ -518,6 +524,7 @@ impl Rules {
             purge_exact: true,
             cover_facts: false,
             commit_drops: true,
+            void_alone: true,
             candidates: Candidates::Explicit,
             joint: true,
             key_hop: true,
@@ -1909,7 +1916,19 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
         walked += wk.walked;
         checked += wk.checked;
         let applied: Set = wk.pass.applied.iter().copied().collect();
-        let gone: Vec<Id> = active.iter().copied().filter(|r| !applied.contains(r)).collect();
+        let failing: Vec<Id> = active.iter().copied().filter(|r| !applied.contains(r)).collect();
+        // void: each failing write the walk does not apply without the other failing writes'
+        // seeds either, or every failing one where none is (spec/validity.md §5.1 Seeds)
+        let mut gone: Vec<Id> = failing.clone();
+        if rules.void_alone && failing.len() > 1 {
+            gone.retain(|&r| {
+                let rest: Set = active.iter().copied().filter(|j| *j == r || !failing.contains(j)).collect();
+                !settle(w, rules, v, &rest).0.pass.applied.contains(&r)
+            });
+            if gone.is_empty() {
+                gone = failing;
+            }
+        }
         if !gone.is_empty() {
             rounds += 1;
             for r in gone {

@@ -581,6 +581,18 @@ fn lists_trust_seeds_disputes() {
             w.grant(K, 3, &[A2], T1, A2, Gone, &[]);
             (w, vec![vec![]])
         }),
+        // spec/validity.md §5.1 Seeds: a trusted write void by its own seeds (X's removal of H,
+        // taking X's grant and B's) takes no other trusted write with it: B's removal of A2 applies
+        // trusted beside it, so it is a dispute where untrusted (control `-void-together`).
+        ("a_void_trusted_write_takes_no_other_trusted_write_with_it", || {
+            let (mut w, ..) = paired();
+            w.grant(K, 1, &[], A2, X, Admin, &[]);
+            w.grant(B, 2, &[A], T1, A2, Admin, &[]);
+            w.push(X, 4, &[A2], T1, Kind::set(A, Admin).until(6));
+            let r = w.grant(B, 6, &[A], T1, A2, Gone, &[]);
+            let off = w.grant(X, 7, &[], A, H, Gone, &[]);
+            (w, vec![vec![off], vec![off, r]])
+        }),
         // spec/validity.md §5.1 Seeds: a trusted lowering to write keeps the grants made by flag
         // (control `-seeds-all`).
         ("a_trusted_lowering_to_write_keeps_the_grants_made_by_flag", || {

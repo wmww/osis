@@ -875,9 +875,9 @@ impl Walk {
     }
 
     /// Settles every component an update touched, and those holding a write of `switched` (added
-    /// to or taken from `trust`), each as from scratch under the trust set (spec/validity.md §5.1 Trust set): its
-    /// held trusted writes walked as trusted, then the walk, the trusted writes it does not apply
-    /// void, all at once, and the walk again without their seeds, until none is.
+    /// to or taken from `trust`), each as from scratch under the trust set (spec/validity.md §5.1
+    /// Seeds): its held trusted writes walked as trusted, then the walk, the trusted writes it does
+    /// not apply void (`void_of`), and the walk again without their seeds, until none fails.
     pub(super) fn settle(&mut self, trust: &Set<WriteId>, switched: &BTreeSet<WriteId>) {
         for id in switched {
             if let Some(&s) = self.ids.get(id) {
@@ -898,18 +898,13 @@ impl Walk {
                         self.void.remove(&id);
                     }
                 }
-                let Some(comp) = self.comps.get_mut(&c) else { break };
-                if comp.active != active {
-                    comp.active = active;
-                    self.counts.scratch += 1;
-                    self.reseed(c);
-                }
+                self.set_active(c, active);
                 self.run(c);
-                let gone: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&s| self.it(s).how.is_none()).collect();
-                if gone.is_empty() {
+                let failing: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&s| self.it(s).how.is_none()).collect();
+                if failing.is_empty() {
                     break;
                 }
-                for s in gone {
+                for s in self.void_of(c, failing) {
                     self.void.insert(self.it(s).id);
                     if let Some(comp) = self.comps.get_mut(&c) {
                         comp.void.insert(s);
@@ -917,6 +912,33 @@ impl Walk {
                 }
                 round += 1;
             }
+        }
+    }
+
+    /// Of the trusted writes `failing` that component `c`'s walk does not apply, those it does not
+    /// apply without the others' seeds either, or all of them where none is (spec/validity.md §5.1
+    /// Seeds): a write failing only under another's seeds keeps its own. Leaves `c` active as it
+    /// stood, walked again by the caller.
+    fn void_of(&mut self, c: E, failing: Vec<Slot>) -> Vec<Slot> {
+        let Some(base) = self.comps.get(&c).map(|comp| comp.active.clone()).filter(|_| failing.len() > 1) else { return failing };
+        let mut gone = Vec::new();
+        for &s in &failing {
+            self.set_active(c, base.iter().copied().filter(|r| *r == s || !failing.contains(r)).collect());
+            self.run(c);
+            if self.it(s).how.is_none() {
+                gone.push(s);
+            }
+        }
+        self.set_active(c, base);
+        if gone.is_empty() { failing } else { gone }
+    }
+
+    /// Walks component `c` under the trusted writes `active` from its next run.
+    fn set_active(&mut self, c: E, active: Set<Slot>) {
+        if let Some(comp) = self.comps.get_mut(&c).filter(|comp| comp.active != active) {
+            comp.active = active;
+            self.counts.scratch += 1;
+            self.reseed(c);
         }
     }
 
