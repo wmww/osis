@@ -641,14 +641,14 @@ impl Engine {
             if is_role_class(ak.as_str()) || self.role_on(&tid)? < Some(crate::engine::write::required_role(ak.as_str())) {
                 continue;
             }
-            // judged with no commit pending on the aspect (spec/sync-store.md §1), and, as a
-            // snapshot, only while every write it would carry may go under this node's epoch
-            // (spec/keys.md §17 Passing on): it waits otherwise. It writes the live value alone,
+            // judged with no commit pending on the aspect (spec/sync-store.md §1), and only
+            // while a snapshot of it would not wait (`snapshot_waits`: every write it would carry
+            // may go under this node's epoch, spec/keys.md §17 Passing on). It writes the live value alone,
             // where that value's tree reaches a lost blob (`relink_field`): current state, so
             // the floor clause binds it not; a blob only replaced versions reach is never written
             // (`a_repair_after_a_grant_without_history_passes_on_live_state_alone`)
             let k = (tid, ak.clone());
-            if self.read(|tx| Ok(pending_on(tx, &k.0, &k.1)? || (osis_schema::core_types::is_content(k.1.as_str()) && !crate::retention::snapshot::carried_passes_on(tx, &k.0, &k.1)?)))? {
+            if self.read(|tx| Ok(pending_on(tx, &k.0, &k.1)? || crate::retention::snapshot::snapshot_waits(tx, &k.0, &k.1)? != crate::engine::write::MayWrite::Yes))? {
                 continue;
             }
             // one field failing (a blob not held, a value too large) leaves the others

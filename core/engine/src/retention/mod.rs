@@ -1730,10 +1730,15 @@ mod tests {
     /// purge-on-replace verdicts one more edit of the first judges, and whether that aspect's
     /// replaced body went under its cover.
     fn none_judged(n: usize) -> (u64, bool) {
+        judged_by_an_edit(n, osis_schema::History::PurgeOnReplace, "purge on replace: judged")
+    }
+
+    /// `none_judged` with every aspect's entry `history`, counting `what`.
+    fn judged_by_an_edit(n: usize, history: osis_schema::History, what: &str) -> (u64, bool) {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let me = lp.peers[0].engine.tid();
         let aks: Vec<Ak> = (0..n).map(|i| Ak::new(format!("x:a{i}.0")).unwrap()).collect();
-        let purge = ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() };
+        let purge = ct::RetentionEntry { history: Some(history), ..Default::default() };
         let mut m = Mutation::new();
         let t = lp.peers[0].engine.new_thing(&mut m, me);
         let setting: ct::RetentionSetting = aks.iter().map(|a| (a.clone(), purge)).collect();
@@ -1754,7 +1759,7 @@ mod tests {
         let mut m = Mutation::new();
         m.set(t, &aks[0], &Value::Int(9)).unwrap();
         lp.peers[0].commit(m).unwrap();
-        let judged = osis_base::costs::take().iter().filter(|c| c.0 == "purge on replace: judged").map(|c| c.2).sum();
+        let judged = osis_base::costs::take().iter().filter(|c| c.0 == what).map(|c| c.2).sum();
         (judged, !lp.peers[0].engine.body_not_dropped(&last.unwrap(), &t, &aks[0]))
     }
 
@@ -1795,6 +1800,16 @@ mod tests {
         assert!(told(&mut lp), "told leaving once the clock passed its bound");
     }
 
+    // notes/verdicts-design.md (history cursors), notes/principles.md (Check scaling): an edit of
+    // one dated aspect judges that aspect's cursor alone, at 4 and 40 aspects with cursors.
+    #[test]
+    fn an_edit_judges_its_own_aspects_cursor() {
+        let keep = osis_schema::History::Keep { until: None, after: Some(1_000_000) };
+        let (small, _) = judged_by_an_edit(4, keep, "leaving: judged");
+        let (big, _) = judged_by_an_edit(40, keep, "leaving: judged");
+        assert!(small > 0 && big == small, "cursors judged by one edit: {small} of 4 aspects, {big} of 40");
+    }
+
     // spec/history.md §4 (Purge on replace), notes/verdicts-design.md (the none table): an edit
     // of one purge-on-replace aspect judges that aspect's verdict alone, whatever the other
     // aspects held: its cover written and the body it replaced dropped, at 4 and 40 aspects.
@@ -1804,6 +1819,53 @@ mod tests {
         assert!(went, "the replaced body went under the cover");
         let (big, _) = none_judged(40);
         assert!(small > 0 && big == small, "verdicts judged by one edit: {small} of 4 aspects, {big} of 40");
+    }
+
+    /// A purge-on-replace body whose commit carries a purge request, replaced and covered: whether
+    /// it is held just short of its purge floor and just past it, the clock passing it with no
+    /// write, a restart between when `restart`; and whether its aspect's verdict wakes the node at
+    /// the floor.
+    fn floor_kept(restart: bool) -> (bool, bool, bool) {
+        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+        let me = lp.peers[0].engine.tid();
+        let (x, y) = (Ak::new("x:a.0").unwrap(), Ak::new("x:b.0").unwrap());
+        let purge = ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() };
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        m.set(t, &ct::RETENTION, &[(x.clone(), purge)].into_iter().collect::<ct::RetentionSetting>()).unwrap();
+        m.set(t, &y, &Value::Int(0)).unwrap();
+        let first = lp.peers[0].commit(m).unwrap().unwrap();
+        lp.advance(1000);
+        let mut m = Mutation::new();
+        m.set(t, &x, &Value::Int(1)).unwrap();
+        m.purge_commit(first, t, y.clone());
+        let body = lp.peers[0].commit(m).unwrap().unwrap();
+        lp.advance(1000);
+        let mut m = Mutation::new();
+        m.set(t, &x, &Value::Int(2)).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        let floor = lp.peers[0].engine.header(&body).unwrap().ts.wall_ms().0 + osis_base::format::ROLE_KEEP_MS;
+        let now = lp.peers[0].engine.now().0;
+        lp.advance(floor - now - 1);
+        lp.peers[0].tick().unwrap();
+        let before = lp.peers[0].engine.body_not_dropped(&body, &t, &x);
+        if restart {
+            lp.peers[0].restart(1).unwrap();
+        }
+        // the verdict's own wake, not a timer (a listing's at the floor may come too)
+        let woken = super::replace::none_next(&lp.peers[0].engine.core) == Some(floor);
+        lp.advance(2);
+        lp.peers[0].tick().unwrap();
+        (before, lp.peers[0].engine.body_not_dropped(&body, &t, &x), woken)
+    }
+
+    // spec/history.md §4 (Purge on replace, A request's commit), notes/verdicts-design.md (the
+    // none table): a replaced purge-on-replace body its commit's purge floor keeps goes as the
+    // clock passes the floor, by its aspect's verdict alone (no timer), across a restart alike.
+    #[test]
+    fn a_purge_on_replace_body_goes_at_its_purge_floor() {
+        assert_eq!(floor_kept(false), (true, false, true), "held to its floor, a wake there, gone past it");
+        assert_eq!(floor_kept(true), (true, false, true), "the same across a restart");
     }
 
     // spec/history.md §12 Forgetting, §14: a forgotten commit's mark (`f/`) stays while the aspect
