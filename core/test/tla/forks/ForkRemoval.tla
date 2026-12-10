@@ -1,5 +1,5 @@
 ---- MODULE ForkRemoval ----
-\* notes/role-inputs-design.md (Stale from the state; Forks): key judgements
+\* notes/role-inputs.md (Stale; Properties, Forks): key judgements
 \* read the `secrets.0` state, so a rotation's removals at the epochs it lists
 \* reach a node whether or not the rotation supersedes them there: its
 \* `secrets.0` part applies while its epoch waits (another side's rotation,

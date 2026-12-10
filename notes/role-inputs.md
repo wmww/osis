@@ -1,0 +1,59 @@
+# Role inputs: key judgements read the state, not bodies
+> Summary: Every key and certificate judgement reads the `keys.0` and `secrets.0` state (as held valid bodies and snapshots join it) or the role commit's header, never a role-class body as such, failing closed where the state cannot show an input; so live role-class bodies drop under covers like content, but for two keeps for keys. What carries each input, the keeps, the properties checked.
+
+**Principle:** a key judgement reads the role-class state and role commit headers alone; an input the state does not show makes the epoch unusable, never usable. The exceptions are two body reads, each holding its part only while it matters: Established's box clause and a grant taken in for keys.
+
+Fits notes/verdicts-design.md: each judgement is a function of stamped containers (the aspect states, the commits index, headers). Model: `ForkRemoval` (core/test/tla/forks/README.md).
+
+## Inputs
+**Rotation commit and rotator: the keyset's write in the state.**
+- `keys.0`'s per-role field is the role's current keysets, `map<epoch, keyset>`; a rotation removes the entries of the epochs it lists and puts its own (a frozen keyset is an entry), so a fork's keysets all stay (with one keyset per role, a node keying from a snapshot past `ROLE_KEEP` never learned the other side's, nor its rotator).
+- The **rotation commit of e** is the commit that wrote e's record in the `keys.0` state, live or removed: a role-class removal keeps the record as a tombstone `(dot, e, R)` (spec/crdt.md §5.6), and its dot's source is `Commit(id)`, so a rotation removing e (or a snapshot carrying the removal) loses e's keyset but not who wrote it. `Absorbed` gives a snapshot copy's author (spec/crdt.md §8). The **rotator** is that commit's author.
+- A snapshot's attribution is its writer's word. That writer is an admin (role-class snapshots need admin, spec/validity.md §2.6), already trusted with the key state: it could box the departed party outright.
+- **Established reads the record**: e is established only where the `keys.0` state holds e's record. So every established random epoch has a known rotation commit: no "unknown rotator" exists, and a keyset lost with a fallen role cover (below) leaves its epoch waiting, not current with no rotator.
+- Cost: a tombstone per superseded keyset (about 50 B per rotation per role), the class of growth row 3 (map tombstones, kept until the field is reset), as `secrets.0`'s box tombstones already are. Neither is bounded by what is current.
+
+**Stale: the boxes the `secrets.0` state holds.**
+- Stale, and §11's "left out with nothing recorded", read the boxes (and reader boxes) of the `secrets.0` state, not every box a held body put.
+- What the state loses: a box at a current epoch removed by a write that does not supersede the epoch here. Honest writes do that only through a rotation whose epoch waits here (another side's, or one whose names have not arrived). A grant re-writing a box re-writes it at the same keyset, or its writer would have found the box stale and rotated first.
+- **Fails closed** with an existing rule: a holder still holding r with no box at e in the state and no record naming it is "left out with nothing recorded", judged as boxed at each of its held valid keysets, each a box put later (§11). Any superseded one makes e stale, so the side rotates. The fork test `forged_keyset_invalid_where_removal_arrived` passes this way: its box is gone from the state, so the clause fires.
+- A fallen role cover (below) is caught the same way.
+
+**Established's box clause: the rotation commit's part, kept while its epoch is unsuperseded.**
+- e waits for the keysets its rotation commit's boxes at e name (spec/keys.md §9). Read from the state, that input is lost the same way: a later rotation whose epoch waits here removes those boxes, e stops waiting and is established without the lowerings its keysets carry, and a re-seal at e at an older keyset hands e to a removed party (`tests_left_out::an_invalid_write_waits_with_its_epoch` fails so). Failing closed has no answer here (a tombstone keeps the box key, not the keysets it named; e waiting on the remover's epoch deadlocks with that epoch listing e).
+- So `Indexes::sealed` stays fed by held valid bodies, read for the rotation commit alone (`members::waiting`, `epoch_forks`), and the commit's `secrets.0` part is kept while its epoch is not superseded here (`retention::role_keeps`): one part per unsuperseded epoch. Once e is superseded, the clause no longer moves anything a node uses. Either keep alone holds the part in `a_waiting_epochs_rotation_outlasts_its_cover`; this one matters alone only where a keyset once taken in stops being so.
+
+**Taken in for keys: the grant's part, kept while the wait lasts.**
+- `write_taken` reads the boxes the grant commit's held `secrets.0` part puts; a part not held names nothing.
+- A `secrets.0` part one of whose boxes names a keyset not taken in is kept however covered (`retention::role_keeps`, read by `bounds::cover_due` and `drops_as_covered`, so every covered-drop path and the drop table agree). The window ends when the keyset arrives: storage follows a wait, not history (`a_waiting_grants_part_outlasts_its_cover`).
+- A node that never held the part (keying from the snapshot) never saw the newer keyset named, so it seals H at the keysets it holds. That is the stated property (spec/keys.md §12: a keyset made without knowledge of a removal is sealed to until one made knowing it arrives), not a new gap.
+- Rejected: a record of each dropped `secrets.0` part's named keysets kept with the header (a marker kept for good, where the body is needed only for the wait); making the grant's `secrets.0` part wait as an apply wait (its boxes would leave the state and the holder's own view would change).
+
+**Certificate epochs: the role commit's header names its write epoch.**
+- A role commit's group, for each thing it writes a role-class part on, names a **write epoch**: the epoch its own section of those parts is sealed under, a sync epoch, as a content commit's names its read epoch (spec/wire.md §4 field 7: one meaning, the epoch the group's section is sealed under). Its author names, where it gives sync epochs, the newest it holds of those they supersede (else the newest of them; where they supersede nothing, the newest given); otherwise its newest current sync epoch held, else its newest current one (`write::role_epoch`). Named as itself with an empty derivation list: readers wrap under it, never derive it, and a reader holding a derived epoch only from a history box knows no derivation. Compaction snapshots too. No part waits on it (spec/commits.md §4 Apply): rotating needs no secret.
+- Every node wraps a role commit writing the thing's `keys.0` or `secrets.0` under that epoch (`Engine::role_commit_epoch`), so the giving wrap is a fact of the commit. Other role commits take the plain rule at other nodes, as other nodes' encryptions of content do.
+- A write E's **certificate epoch** is the least such named epoch whose roles secret the node holds, among held role commits writing `keys.0` or `secrets.0` on the thing whose evidence holds E, read from headers (kept for good: spec/history.md §12 Kept) and grant-class parts (never compacted). The set is a little wider than the givers (history adds, record-only writes), which only lowers the least epoch, and every holder holds every earlier sync epoch on its side (spec/keys.md §7 Roles secrets).
+- So a holder away for any time is told its end, at no cost beyond headers (`rotation::tests_readable::a_removal_past_role_keep_reaches_its_holder`, failing where the named epoch depends on held parts).
+- Cost: a write epoch per role-class group, about 40 bytes per thing per role commit.
+
+**Supersedes reads the keyset record.** What a rotation lists is read from its held keyset (`EpochInfo::listed`, from `Indexes::keysets`, a snapshot's copy included), so a rotation whose `secrets.0` part dropped still supersedes what it lists (`withdrawn_epoch_compacts_judged_alike`).
+
+**Serving.** Keys reach readers through public key records: current key commits, snapshots among them (spec/sync-judgement.md §2). Stubs serve role entries as held and role snapshots. `Engine::logged_with` (tests only) still reads a role commit's own parts.
+
+**Retention.** A role-class delta, live or replaced, is kept at least `ROLE_KEEP` (live: from its own `ts`; replaced: from its replacement), then drops under any held valid covering snapshot but for the two keeps above (spec/history.md §3, §4 Kept for keys; notes/growth.md, Bounded by design). The state's own growth (history boxes O(R²), box and keyset tombstones, names) is in notes/growth.md.
+
+
+## Properties
+- **No designated node**: every input is the joined state, a header or a node's own held part; any holder serves the snapshot, its claims and the headers. The one wait is the taken-in keep, judged by each node alone.
+- **Convergence**: nodes holding the same commits and covers read the same state, so they judge alike. Fail-closed rules add rotations, never hide one.
+- **Offline across `ROLE_KEEP`**: the holder's boxes at current epochs are in the state; the role snapshot carries its claims (spec/sync-store.md §3 Claim block), so it opens them whatever epochs it holds; epochs it missed come through the history box of an epoch it is boxed at. Where no snapshot boxes it, it is stranded and re-sealed by any holder, as when "a rotation compacted strands it" (spec/keys.md §13).
+- **The cover risk** (a role snapshot whose writer a removal not listing it removes; spec/validity.md §2.6): bodies dropped under it count as never received, and a write only it carried is lost where no node holds its body. Then:
+  - a lost box at a current epoch, its holder still holding the role, is "left out with nothing recorded": the epoch is stale wherever the holder has a superseded keyset, and rotated; the holder is re-sealed;
+  - a lost history entry is put again by a holder's history add;
+  - a lost keyset leaves its epoch with no record in the state, so not established (Established reads the record): it waits, superseding nothing, as if its rotation's `keys.0` part had not arrived;
+  - where the removal takes the writer below every role (the usual removal), its rotation supersedes every epoch the lost writes boxed at, and nothing above matters.
+- **Forks**: a rotation another side applies removes, here, boxes at epochs it does not supersede (its `secrets.0` part names nothing this side defeats while its keyset does). Fail closed: the epoch leaves the holder out with nothing recorded, and the side's first node that may rotate rotates once. Bounded (`ForkRemoval`, core/test/tla/forks/README.md): a rotation lists only its rotator's current epochs, so only an epoch current on both sides (made before the fight, or by a node holding neither lowering) is ever blocked this way; each blocks a node at most once (the forced rotation supersedes it), and a rotation of another side costs a node at most one rotation. A rotation listing every keyset in the state ping-pongs (`FR_state`).
+- **Arrival order**: a rotation of this side applied while its epoch waits (its names or keysets not yet arrived) removes boxes at an epoch still current, so a node writing in that window rotates once (`FR_waits`: once per epoch, never looping). The same race as a box put later at a keyset not yet arrived: failing closed costs a rotation, never a leak.
+
+## Left
+- `Dropped::keysets` (records of every keyset ever written, notes/growth.md): with current keysets in the state, Stale could read "below M's newest current keyset and not among them" instead of list chains, and the records could go; that also closes a gap a snapshot leaves (a box naming M's keyset two rotations back is stale only through the middle keyset's list).

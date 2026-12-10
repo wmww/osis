@@ -13,7 +13,7 @@
 \* rests on J alone: the commit setting the grant E writes (J itself, or the grant of J's path E
 \* writes) has E in its evidence too, stays applied while J may be dropped, and is wrapped under
 \* an epoch H holds (every holder holds every earlier sync epoch), so N need not keep a J that
-\* E drops (checked: issues/role-inputs-in-bodies.md).
+\* E drops (checked: notes/role-inputs.md, Certificate epochs).
 \* Faces (N receives the writes in any order and serves H what H opens of them):
 \*   "loser": R, a rotation superseding e that leaves H out (its writer never held J), wrapped
 \*     under e; E, a write dropping J by its frontier (a single-use link's finalization), under
