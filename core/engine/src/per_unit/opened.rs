@@ -41,8 +41,9 @@
 //! opened and not yet ingested, plus held and pending commits opened again whose rows were not
 //! yet written.
 
+use crate::engine::reads::Reads;
 use std::sync::Arc;
-use crate::engine::{Core, Engine, Hold, Tx, records};
+use crate::engine::{Engine, Hold, Tx, records};
 use crate::error::{Error, Result};
 use crate::events::Origin;
 use osis_base::{CommitId, Tid};
@@ -129,7 +130,7 @@ fn value(genuine: bool, delta: &[u8]) -> Vec<u8> {
     [&[u8::from(genuine)][..], &osis_base::hash::hash(delta)].concat()
 }
 
-impl Core {
+impl crate::engine::State {
     /// The floor of read epoch `ep` of thing `t` as this node reads it (spec/keys.md §8,
     /// Floors): 0 where unknown.
     pub(crate) fn read_floor(&self, t: &Tid, ep: &Epoch) -> u64 {
@@ -281,7 +282,7 @@ type Row = (u32, Tid, Epoch, Vec<u8>);
 
 /// The `OPENED_UNDER` rows of commit `c` recorded here, written or not (`ai`: of that index
 /// alone, `HEADER` for header openings).
-fn rows(tx: &mut Tx<'_>, c: &CommitId, ai: Option<u32>) -> Result<Vec<Row>> {
+fn rows<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: Option<u32>) -> Result<Vec<Row>> {
     let whole = [records::OPENED_UNDER, c.0.as_slice()].concat();
     let mut prefix = whole.clone();
     if let Some(ai) = ai {
@@ -297,14 +298,14 @@ fn rows(tx: &mut Tx<'_>, c: &CommitId, ai: Option<u32>) -> Result<Vec<Row>> {
     };
     let mut out = Vec::new();
     let skip = whole.len();
-    tx.scan(&prefix, |k, v| {
+    tx.scan_local(&prefix, &mut |k, v| {
         let full = [prefix.as_slice(), k].concat();
         out.push(row(full.get(skip..).unwrap_or_default(), &v)?);
         Ok(())
     })?;
-    for (k, v) in tx.core.openings.get(c).into_iter().flatten() {
+    for (k, v) in tx.unwritten_openings(c) {
         if k.starts_with(&prefix) {
-            let r = row(k.get(skip..).unwrap_or_default(), v)?;
+            let r = row(k.get(skip..).unwrap_or_default(), &v)?;
             if !out.iter().any(|x| (x.0, x.1, x.2) == (r.0, r.1, r.2)) {
                 out.push(r);
             }
@@ -314,7 +315,7 @@ fn rows(tx: &mut Tx<'_>, c: &CommitId, ai: Option<u32>) -> Result<Vec<Row>> {
 }
 
 /// The openings of commit `c`'s parts recorded here, written or not (`ai`: of that part alone).
-fn openings(tx: &mut Tx<'_>, c: &CommitId, ai: Option<usize>) -> Result<Vec<Opening>> {
+fn openings<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: Option<usize>) -> Result<Vec<Opening>> {
     let mut out = Vec::new();
     for (i, t, e, v) in rows(tx, c, ai.map(part_index))? {
         if i == HEADER {
@@ -334,8 +335,8 @@ fn header_openings(tx: &mut Tx<'_>, c: &CommitId) -> Result<Vec<(Tid, Epoch)>> {
 
 /// Whether one of `under` (part `ai`'s openings) is genuine and under an epoch of `t`
 /// established here now: its delta checked against the header, else equal to the held delta.
-fn established_genuine(tx: &mut Tx<'_>, c: &CommitId, ai: usize, t: &Tid, mut under: Vec<Opening>) -> Result<bool> {
-    under.retain(|o| o.1 == *t && tx.core.read_established(t, &o.2));
+fn established_genuine<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, t: &Tid, mut under: Vec<Opening>) -> Result<bool> {
+    under.retain(|o| o.1 == *t && tx.st().read_established(t, &o.2));
     if under.iter().any(|o| o.3) {
         return Ok(true);
     }
@@ -354,31 +355,31 @@ fn established_genuine(tx: &mut Tx<'_>, c: &CommitId, ai: usize, t: &Tid, mut un
 /// (`holds_no_content`); else, where `floor` is above 0, only by an opening (its own write's
 /// record, `note_own`) under an epoch of at least that floor; and its own write, or one it
 /// opened a genuine section of under an epoch established here now (the module's invariant).
-pub(crate) fn passes_on(tx: &mut Tx<'_>, c: &CommitId, ai: usize, t: &Tid, ak: &str, floor: Option<u64>) -> Result<bool> {
+pub(crate) fn passes_on<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, t: &Tid, ak: &str, floor: Option<u64>) -> Result<bool> {
     if !is_content(ak) {
         return Ok(true);
     }
-    if holds_no_content(tx, c, ai) {
+    if holds_no_content(tx.st(), c, ai) {
         return Ok(true);
     }
-    let own = tx.core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local);
+    let own = tx.st().ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local);
     let under = openings(tx, c, Some(ai))?;
-    let Some(under) = above_floor(tx, t, under, floor) else { return Ok(false) };
+    let Some(under) = above_floor(tx.st(), t, under, floor) else { return Ok(false) };
     Ok(own || established_genuine(tx, c, ai, t, under)?)
 }
 
 /// Whether held commit `c` holds no content of part `ai`: dropped, gone, or missing
 /// (nothing of it to pass on).
-fn holds_no_content(tx: &Tx<'_>, c: &CommitId, ai: usize) -> bool {
-    tx.core.ix.commits.get(c).is_some_and(|m| matches!(m.hold(ai), Some(Hold::Leftover { own_live: false, .. } | Hold::Dropped(_) | Hold::Missing(_))))
+fn holds_no_content(st: &crate::engine::State, c: &CommitId, ai: usize) -> bool {
+    st.ix.commits.get(c).is_some_and(|m| matches!(m.hold(ai), Some(Hold::Leftover { own_live: false, .. } | Hold::Dropped(_) | Hold::Missing(_))))
 }
 
 /// The floor clause: of `under` (a part's openings), those under an epoch of thing `t` whose
 /// floor is at least `floor`; `None` where `floor` is above 0 and none is (the part was written
 /// below it, or its epoch is unknown). Every opening where `floor` is `None` or 0.
-fn above_floor(tx: &Tx<'_>, t: &Tid, mut under: Vec<Opening>, floor: Option<u64>) -> Option<Vec<Opening>> {
+fn above_floor(st: &crate::engine::State, t: &Tid, mut under: Vec<Opening>, floor: Option<u64>) -> Option<Vec<Opening>> {
     let Some(f) = floor.filter(|f| *f > 0) else { return Some(under) };
-    under.retain(|o| o.1 == *t && tx.core.read_floor(t, &o.2) >= f);
+    under.retain(|o| o.1 == *t && st.read_floor(t, &o.2) >= f);
     (!under.is_empty()).then_some(under)
 }
 
@@ -396,7 +397,7 @@ pub(super) struct Wrapping {
 /// the part on as its epoch's own content would (spec/keys.md §17 Passing on).
 fn opened_under_wrap(tx: &mut Tx<'_>, c: &CommitId, ai: usize, w: &Wrapping) -> Result<bool> {
     let under = openings(tx, c, Some(ai))?;
-    match above_floor(tx, &w.thing, under, Some(w.floor)) {
+    match above_floor(tx.core, &w.thing, under, Some(w.floor)) {
         Some(under) if !under.is_empty() => established_genuine(tx, c, ai, &w.thing, under),
         _ => Ok(false),
     }
@@ -416,9 +417,9 @@ pub(crate) struct HeaderPass {
 
 /// Whether part `ai` on `t` of `c` passes at floor `f` (`header_passes`), given its openings.
 fn part_passes(tx: &mut Tx<'_>, c: &CommitId, own: bool, ai: usize, t: &Tid, under: &[Opening], f: Option<u64>) -> Result<bool> {
-    Ok(match above_floor(tx, t, under.to_vec(), f) {
+    Ok(match above_floor(tx.core, t, under.to_vec(), f) {
         None => false,
-        Some(under) => own || holds_no_content(tx, c, ai) || established_genuine(tx, c, ai, t, under)?,
+        Some(under) => own || holds_no_content(tx.core, c, ai) || established_genuine(tx, c, ai, t, under)?,
     })
 }
 

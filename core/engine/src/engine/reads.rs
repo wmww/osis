@@ -41,6 +41,19 @@ pub(crate) trait Reads {
     /// When held write `w` of `(tid, ak)` died for a holder ending at `ends`
     /// (`retention::bounds::held_write`).
     fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>>;
+    /// The live writes of body `c` in the held writes of `(tid, ak)` (`osis_crdt::Held::alive`).
+    fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64>;
+    /// The part of the state of `(tid, ak)` a join of `f` meets: its skeleton and the pages
+    /// holding `f`'s dots (`Tx::state_at`).
+    fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>>;
+    /// The whole state of `(tid, ak)`: O(state), for rare paths.
+    fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>>;
+    /// Calls `f` on every local row starting with `prefix` (its key without it), in key order.
+    fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> Result<()>;
+    /// The openings of commit `c` noted and not yet written (`Core::openings`): the writer's,
+    /// during the ingest that writes them (`per_unit::opened::persist`) and for a commit only
+    /// relayed; none for a verdict, which judges once they are written.
+    fn unwritten_openings(&self, c: &CommitId) -> crate::per_unit::opened::Rows;
 }
 
 impl Reads for Tx<'_> {
@@ -74,6 +87,22 @@ impl Reads for Tx<'_> {
         crate::retention::bounds::settle_index(self, tid, ak)?;
         crate::retention::bounds::held_write(self, tid, ak, w, ends)
     }
+    fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
+        crate::retention::bounds::settle_index(self, tid, ak)?;
+        crate::retention::bounds::held_alive(self, tid, ak, c)
+    }
+    fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
+        Tx::state_at(self, tid, ak, f)
+    }
+    fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
+        Ok(Tx::state(self, tid, ak)?.cloned())
+    }
+    fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> Result<()> {
+        super::scan_local_pages(&mut self.txn, prefix, f)
+    }
+    fn unwritten_openings(&self, c: &CommitId) -> crate::per_unit::opened::Rows {
+        self.core.openings.get(c).cloned().unwrap_or_default()
+    }
 }
 
 impl Reads for Judge<'_, '_> {
@@ -103,6 +132,21 @@ impl Reads for Judge<'_, '_> {
     }
     fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>> {
         Judge::held_write(self, tid, ak, w, ends)
+    }
+    fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
+        Judge::held_alive(self, tid, ak, c)
+    }
+    fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
+        Judge::state_at(self, tid, ak, f)
+    }
+    fn state(&mut self, tid: &Tid, ak: &Ak) -> Result<Option<Fragment>> {
+        Judge::state(self, tid, ak)
+    }
+    fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> Result<()> {
+        Judge::scan_local(self, prefix, f)
+    }
+    fn unwritten_openings(&self, _: &CommitId) -> crate::per_unit::opened::Rows {
+        Vec::new()
     }
 }
 

@@ -1459,12 +1459,12 @@ pub(crate) fn rebuilt(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, mut carrying: Option<
 
 /// Calls `f` with each piece of each held valid body of `(tid, ak)`, without the writes gone
 /// here, as `rebuilt` joins them: a piece at a time (`each_held_piece`).
-pub(crate) fn each_held_valid_piece(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: &mut dyn FnMut(Fragment)) -> Result<()> {
-    let held: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).map(|s| s.iter().map(|x| x.1).collect()).unwrap_or_default();
-    let gone = Some(tx.core.ix.gone.copy_of(&(*tid, ak.clone()))).filter(|v| !v.members().is_empty());
+pub(crate) fn each_held_valid_piece<R: crate::engine::reads::Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, f: &mut dyn FnMut(Fragment)) -> Result<()> {
+    let held: Vec<CommitId> = tx.st().ix.by_aspect.get(&(*tid, ak.clone())).map(|s| s.iter().map(|x| x.1).collect()).unwrap_or_default();
+    let gone = Some(tx.st().ix.gone.copy_of(&(*tid, ak.clone()))).filter(|v| !v.members().is_empty());
     for c in &held {
-        let Some(ai) = tx.core.ix.commits.get(c).and_then(|m| m.aspect(tid, ak)) else { continue };
-        if !super::stores_part(tx, c, ai)? || !tx.core.ix.commits.get(c).is_some_and(|m| m.valid_at(ai)) {
+        let Some(ai) = tx.st().ix.commits.get(c).and_then(|m| m.aspect(tid, ak)) else { continue };
+        if !super::stores_part(tx, c, ai)? || !tx.st().ix.commits.get(c).is_some_and(|m| m.valid_at(ai)) {
             continue;
         }
         super::each_held_piece(tx, c, ai, &mut |_, mut p| {

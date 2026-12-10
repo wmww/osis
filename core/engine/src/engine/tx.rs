@@ -743,19 +743,7 @@ impl Tx<'_> {
 
     /// Scans local records under `prefix` (keys returned without it).
     pub fn scan(&mut self, prefix: &[u8], mut f: impl FnMut(&[u8], Vec<u8>) -> Result<()>) -> Result<()> {
-        let mut from: Vec<u8> = Vec::new();
-        loop {
-            let page = self.txn.scan_local(prefix, &from, SCAN_PAGE)?;
-            let n = page.len();
-            for (k, v) in page {
-                let tail = k.get(prefix.len()..).unwrap_or_default();
-                from = [tail, &[0]].concat();
-                f(tail, v)?;
-            }
-            if n < SCAN_PAGE {
-                return Ok(());
-            }
-        }
+        super::scan_local_pages(&mut self.txn, prefix, &mut f)
     }
 
     /// `scan`, each row (key, value) made a `T` by `f`, in key order.
@@ -792,6 +780,27 @@ pub(crate) fn scan_table(txn: &mut Transaction<'_>, t: osis_store::Table, start:
         for (k, v) in rows {
             from = [k.as_slice(), &[0]].concat();
             f(k, v)?;
+        }
+        if n < SCAN_PAGE {
+            return Ok(());
+        }
+    }
+}
+
+/// A scan's call per row: its key (past the prefix) and value.
+pub(crate) type EachRow<'f> = dyn FnMut(&[u8], Vec<u8>) -> Result<()> + 'f;
+
+/// Calls `f` on every local row starting with `prefix` (its key without it), in key order, a
+/// page of rows per store call.
+pub(crate) fn scan_local_pages(txn: &mut Transaction<'_>, prefix: &[u8], f: &mut EachRow<'_>) -> Result<()> {
+    let mut from: Vec<u8> = Vec::new();
+    loop {
+        let page = txn.scan_local(prefix, &from, SCAN_PAGE)?;
+        let n = page.len();
+        for (k, v) in page {
+            let tail = k.get(prefix.len()..).unwrap_or_default();
+            from = [tail, &[0]].concat();
+            f(tail, v)?;
         }
         if n < SCAN_PAGE {
             return Ok(());

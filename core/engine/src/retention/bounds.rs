@@ -489,6 +489,19 @@ pub(crate) fn held_write_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak
     Held::new(osis_crdt::PagedRows::with_cache(rows, PAGE_KEY, osis_crdt::PageCache::default())).held(w, ends)
 }
 
+/// The live writes of body `c` in the held writes of `(tid, ak)` (`osis_crdt::Held::alive`), read
+/// from the rows alone, as the writer last settled them: a reader's (`Reads::held_alive`).
+pub(crate) fn held_alive_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
+    let Some(table) = txn.table(tid, ak, HELD_TABLE)? else { return Ok(0) };
+    let rows = IndexRows { txn, tid: *tid, ak: ak.clone(), table: Some(table), shred: Shred::No };
+    Held::new(osis_crdt::PagedRows::with_cache(rows, PAGE_KEY, osis_crdt::PageCache::default())).alive(c)
+}
+
+/// The live writes of body `c` in the held writes of `(tid, ak)`, as last settled (`settle_index`).
+pub(crate) fn held_alive(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
+    index(tx, tid, ak, Shred::No)?.alive(c)
+}
+
 /// Whether the held writes of `(tid, ak)` are kept (`followed`), read from the rows alone.
 pub(crate) fn held_kept_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
     Ok(txn.table(tid, ak, HELD_TABLE)?.is_some())
@@ -916,8 +929,8 @@ pub(crate) fn mark_bounded(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
 /// alive: `osis_crdt::Held::alive`, kept wherever a write with an end is held, `follow`; none
 /// kept, the state is the one it is judged against). Not held: the whole state without the
 /// writes ending sooner (`snapshot::outlived`).
-pub(super) fn live(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
-    let Some(h) = tx.core.ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(true) };
+pub(super) fn live<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Result<bool> {
+    let Some(h) = tx.st().ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(true) };
     if h.kind.is_compaction() {
         return snapshot_live(tx, &h, c, ai);
     }
@@ -941,23 +954,18 @@ pub(super) fn live(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
         return Ok(true);
     }
     if held {
-        if !(bounded(tx.core, &a.tid, &a.ak) || followed(tx, &a.tid, &a.ak)?) {
+        if !tx.held_kept(&a.tid, &a.ak)? {
             return Ok(false);
         }
-        settle_index(tx, &a.tid, &a.ak)?;
-        if tx.txn.table(&a.tid, &a.ak, HELD_TABLE)?.is_none() {
-            return Ok(false);
-        }
-        return Ok(index(tx, &a.tid, &a.ak, Shred::No)?.alive(c)? > 0);
+        return Ok(tx.held_alive(&a.tid, &a.ak, c)? > 0);
     }
     let by = super::snapshot::outlived(tx, &a.tid, &a.ak, h.expires)?;
-    Ok(match &by {
-        Some(o) => tx.state(&a.tid, &a.ak)?.cloned().is_some_and(|mut st| {
+    Ok(tx.state(&a.tid, &a.ak)?.is_some_and(|mut st| {
+        if let Some(o) = &by {
             o.at(&mut st);
-            owns(&st)
-        }),
-        None => tx.state(&a.tid, &a.ak)?.is_some_and(owns),
-    })
+        }
+        owns(&st)
+    }))
 }
 
 /// Whether a compaction snapshot carries a write still live in this node's state (`delta_live`;
@@ -967,10 +975,10 @@ pub(super) fn live(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
 /// is live while the state holds a write stamped at or before its `ts` (the header's `ts` bounds
 /// what it carried) or one without a `ts` (an element identity whose record carries none): an
 /// over-approximation, so its delete at peers waits for a carrier (spec/sync-compaction.md §1).
-pub(super) fn snapshot_live(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result<bool> {
+pub(super) fn snapshot_live<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: usize) -> Result<bool> {
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
     // by dot: records without a `ts` count too
-    let valid = crate::apply::copies::snapshot_valid(tx.core, c, &a.tid, &a.ak);
+    let valid = crate::apply::copies::snapshot_valid(tx.st(), c, &a.tid, &a.ak);
     let by = super::snapshot::outlived(tx, &a.tid, &a.ak, h.expires)?;
     let mut live = false;
     let held = crate::apply::each_held_piece(tx, c, ai, &mut |tx, f| {
@@ -987,7 +995,7 @@ pub(super) fn snapshot_live(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize
     if live || held.is_some() {
         return Ok(live);
     }
-    let Some(mut st) = tx.state(&a.tid, &a.ak)?.cloned() else { return Ok(false) };
+    let Some(mut st) = tx.state(&a.tid, &a.ak)? else { return Ok(false) };
     if let Some(o) = &by {
         o.at(&mut st);
     }

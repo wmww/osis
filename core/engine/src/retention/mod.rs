@@ -1864,9 +1864,9 @@ mod tests {
         lp.deliver_any(1, &header_only).unwrap();
         let e = &mut lp.peers[1].engine;
         e.owe_unwritable_held().unwrap();
-        assert!(e.core.ix.cover_waiting.contains(&t), "t waits for its setting");
+        assert!(e.core.ix.cover_waiting.contains(&(t, reg.clone())), "t waits for its setting");
         lp.deliver_any(1, &whole).unwrap();
-        assert!(!lp.peers[1].engine.core.ix.cover_waiting.contains(&t), "the setting's arrival ends the wait");
+        assert!(!lp.peers[1].engine.core.ix.cover_waiting.contains(&(t, reg)), "the setting's arrival ends the wait");
     }
 
     /// A thing of peer 0 whose `x:m.0` keeps history an hour (so replaced bodies are dated).

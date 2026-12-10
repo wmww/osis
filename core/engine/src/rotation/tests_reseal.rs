@@ -161,6 +161,33 @@ fn snapshot_without_the_removal_leaks_nothing() {
     assert!(!reads(&mut lp, M, g, "w"));
 }
 
+// spec/keys.md §17 (Passing on), notes/verdicts-design.md (the may-write table): V holds its own
+// write and R's under e_R, not established there, so it may snapshot the aspect only later and it
+// waits (`Indexes::cover_waiting`) by the rule that made it wait (`snapshot::snapshot_waits`):
+// a transaction touching nothing of g judges nothing of it (failed: a verdict reading only the
+// thing's minting and setting let it go and took it back each transaction), and W arriving ends
+// the wait.
+#[test]
+fn a_wait_to_snapshot_for_an_epoch_ends_with_the_epoch() {
+    let (mut lp, g, w_commits, e_r, _, entry) = shape_at_v();
+    lp.deliver_sealed(V, &entry).unwrap();
+    put(&mut lp, V, g, "v");
+    lp.peers[V].engine.owe_unwritable_held().unwrap();
+    let waiting = |lp: &LocalPeer| lp.peers[V].engine.core.ix.cover_waiting.contains(&(g, x()));
+    assert!(waiting(&lp), "V waits to snapshot g's x for e_R");
+    let me = lp.peers[V].engine.tid();
+    osis_base::costs::take();
+    let mut m = Mutation::new();
+    let u = lp.peers[V].engine.new_thing(&mut m, me);
+    m.set(u, &x(), &Value::Int(1)).unwrap();
+    lp.peers[V].commit(m).unwrap();
+    let judged: u64 = osis_base::costs::take().iter().filter(|c| c.0 == "may write: judged").map(|c| c.2).sum();
+    assert_eq!(judged, 0, "a write elsewhere judges no wait");
+    assert!(waiting(&lp), "still waiting for e_R");
+    w_arrives(&mut lp, g, &w_commits, &e_r);
+    assert!(!waiting(&lp), "e_R established ends the wait");
+}
+
 // spec/validity.md §1.4, a removal voided by its author's concurrent lowering,
 // spec/keys.md §17 (Passing on): A lowered a2 (D) before W, so wherever D is held W applies
 // nothing and M reads on; e_R's names are met nowhere D is. V, holding D and e_R's box, reads R's

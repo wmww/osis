@@ -138,9 +138,9 @@ pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
         let ts = tx.core.hlc.peek();
         let may = if !uncovered.is_empty() { super::snapshot::may_snapshot(tx, &tid, &ak, memory, ts)? } else { MayWrite::No };
         match may {
-            MayWrite::Later => await_cover(tx.core, &tid),
-            MayWrite::Yes if tx.core.ix.cover_waiting.contains(&tid) => {
-                end_wait(tx.core, &tid);
+            MayWrite::Later => await_cover(tx.core, &tid, &ak),
+            MayWrite::Yes if tx.core.ix.cover_waiting.contains(&k) => {
+                end_wait(tx.core, &tid, &ak);
                 tx.core.compaction.wake(&tid);
             }
             _ => {}
@@ -251,61 +251,63 @@ fn under_purge(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, kep
     Ok(kept.purge_on_replace(w))
 }
 
-/// `t` waits to be written on before this node covers its bodies or weighs them for the trigger
-/// (`Indexes::cover_waiting`), until its may-write verdict (`waiting`) turns.
-pub(crate) fn await_cover(core: &mut Core, t: &Tid) {
-    core.ix.cover_waiting.insert(*t);
+/// Aspect `(t, ak)` waits to be snapshotted before this node covers its bodies, weighs it for
+/// the trigger or writes its owed re-snapshot (`Indexes::cover_waiting`), until its may-write
+/// verdict (`judge`) turns.
+pub(crate) fn await_cover(core: &mut Core, t: &Tid, ak: &Ak) {
+    core.ix.cover_waiting.insert((*t, ak.clone()));
 }
 
-/// `t` waits no more (`Indexes::cover_waiting`).
-fn end_wait(core: &mut Core, t: &Tid) {
-    core.ix.cover_waiting.remove(t);
+/// `(t, ak)` waits no more (`Indexes::cover_waiting`).
+fn end_wait(core: &mut Core, t: &Tid, ak: &Ak) {
+    core.ix.cover_waiting.remove(&(*t, ak.clone()));
 }
 
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 5;
 
-/// The may-write table (`Core::may_write`): whether each waiting thing may be written on now.
-pub(crate) type Table = osis_base::memo::Verdicts<Tid, MayWrite>;
+/// The may-write table (`Core::may_write`): whether a snapshot of each waiting aspect may be
+/// written now, as far as the held inputs say.
+pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), MayWrite>;
 
 /// A new table, its subjects `Indexes::cover_waiting`.
-pub(crate) fn table(waiting: &crate::engine::maps::JSet<Tid>) -> Table {
+pub(crate) fn table(waiting: &crate::engine::maps::JSet<(Tid, Ak)>) -> Table {
     osis_base::memo::Verdicts::new("may write", STRATUM, waiting.feed(), waiting.removals())
 }
 
-/// The may-write verdict of waiting thing `t` (`write::may_write_held`): its minting, its
-/// record chain's and its setting's arrival, its destruction.
-fn judge(st: &crate::engine::State, t: &Tid) -> MayWrite {
+/// The may-write verdict of waiting aspect `k` (`snapshot::snapshot_waits`), the rule it entered
+/// the waits by: the epochs its held writes were read under, its thing's minting, record chain,
+/// setting and destruction.
+fn judge(j: &mut crate::engine::judge::Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("may write: judged", 1);
-    crate::engine::write::may_write_held(st, t)
+    // a read failing judges it waiting still: judged again when what it read moves
+    super::snapshot::snapshot_waits(j, &k.0, &k.1).unwrap_or(MayWrite::Later)
 }
 
-/// The waiting things whose verdict turned (`judge`): each leaves the waits with its owed
-/// re-snapshots due (`Engine::purge_resnapshots`) and, where it may be written on now, its
-/// purge-on-replace aspects due (`settle_none`) and the trigger's owed weighings woken
-/// (`compact::Trigger::wake`), so whether a writer covers is a function of the held set,
-/// whatever came last (spec/history.md §4 Purge on replace).
+/// The waiting aspects whose verdict turned (`judge`): each leaves the waits with its owed
+/// re-snapshot due (`Engine::purge_resnapshots`) and, where it may be written now, the trigger's
+/// owed weighings woken (`compact::Trigger::wake`) and, purged on replace, its bodies judged
+/// (`settle_none`), so whether a writer covers is a function of the held set, whatever came last
+/// (spec/history.md §4 Purge on replace).
 pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut table) = tx.core.may_write.take() else { return Ok(()) };
     if !table.may_be_due() {
         tx.core.may_write = Some(table);
         return Ok(());
     }
-    let due = table.due(tx, |tx, t| tx.core.ix.cover_waiting.contains(t), |tx, t| judge(crate::engine::judge::Judge::of(tx).st(), t), |_, _, may| *may == MayWrite::Later);
-    let out: Vec<(Tid, MayWrite)> = due.into_iter().filter_map(|t| table.verdict(&t).map(|v| (t, v))).collect();
+    let due = table.due(tx, |tx, k| tx.core.ix.cover_waiting.contains(k), |tx, k| judge(&mut crate::engine::judge::Judge::of(tx), k), |_, _, may| *may == MayWrite::Later);
+    let out: Vec<((Tid, Ak), MayWrite)> = due.into_iter().filter_map(|k| table.verdict(&k).map(|v| (k, v))).collect();
     tx.core.may_write = Some(table);
-    for (t, may) in out {
-        end_wait(tx.core, &t);
-        let owed: Vec<Ak> = tx.core.ix.resnapshots_owed.get(&t).into_iter().flat_map(|m| m.keys().cloned()).collect();
-        tx.core.resnapshots_due.extend(owed.into_iter().map(|a| (t, a)));
+    for ((t, ak), may) in out {
+        end_wait(tx.core, &t, &ak);
+        if tx.core.ix.resnapshots_owed.get(&t).is_some_and(|m| m.contains_key(&ak)) {
+            tx.core.resnapshots_due.insert((t, ak.clone()));
+        }
         if may == MayWrite::Yes {
             tx.core.compaction.wake(&t);
-            let on: Vec<Ak> = tx.core.aspects_of(&t).map(|((_, a), _)| a.clone()).collect();
-            for ak in on {
-                if super::history::of(tx.core, &t, &ak).purges() {
-                    tx.core.none_due.insert((t, ak));
-                }
+            if super::history::of(tx.core, &t, &ak).purges() {
+                tx.core.none_due.insert((t, ak));
             }
         }
     }

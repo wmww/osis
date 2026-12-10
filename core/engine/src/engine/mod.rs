@@ -46,7 +46,7 @@ pub use large::Trees;
 pub use write::Mutation;
 pub use tx::Tx;
 pub use stamped::State;
-pub(crate) use tx::{clear_table, scan_table};
+pub(crate) use tx::{EachRow, clear_table, scan_local_pages, scan_table};
 
 use crate::apply::Reason;
 use crate::error::{Error, Result};
@@ -759,13 +759,13 @@ indexes! {
     pub claimed: JSetMap<Tid, (osis_base::Role, osis_crypto::Epoch)>,
     /// Kept copies (`rotation::lost`): each lost thing kept and the holders it hangs on.
     pub kept: JSetMap<Tid, Tid>,
-    /// Things holding a purge-on-replace body this node would cover, an aspect the trigger owes
-    /// a weighing (`compact::Trigger::owe`) or an owed re-snapshot (`resnapshots_owed`), but may
-    /// not write on yet (`MayWrite::Later`): the subjects of the may-write table
+    /// Aspects holding a purge-on-replace body this node would cover, the trigger owes a weighing
+    /// (`compact::Trigger::owe`) or with an owed re-snapshot (`resnapshots_owed`), that this node
+    /// may not snapshot yet (`snapshot::snapshot_waits`): the subjects of the may-write table
     /// (`retention::replace::wake_covers`). Not persisted: an open judges every held
     /// purge-on-replace aspect again, owes the trigger's weighings again
     /// (`Engine::owe_unwritable_held`) and makes every owed re-snapshot due (`purge::load_owed`).
-    pub cover_waiting: JSet<Tid>,
+    pub cover_waiting: JSet<(Tid, Ak)>,
     /// Aspects this node owes a re-snapshot after purge requests dropped something here, with the
     /// named bodies it had applied (spec/history.md §8 Purge, `purge::owe_resnapshot`): written in
     /// the purge's transaction (`records::RESNAPSHOTS_OWED`), gone once the snapshot is written or

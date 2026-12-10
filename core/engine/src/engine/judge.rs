@@ -58,16 +58,16 @@ impl<'j, 'a> Judge<'j, 'a> {
         Ok(Some(b))
     }
 
-    /// The state of `(tid, ak)` at `f`'s positions (`Reads::state_part_at`), from the rows: its
-    /// unit, and of a paged state the pages `f` touches (`pages::touch_of`; all of them where `f`
-    /// may reset a paged collection), each row read stamped by the store. The rows are the state
-    /// mid-transaction too: every writer stores what it changes as it goes, a state named as a
-    /// body before that part leaves (`Tx::pin_states`), and a paged sequence's placement, laid out
-    /// at the end (`Tx::settle_placements`), is not read.
-    pub(crate) fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &osis_crdt::Fragment) -> crate::error::Result<Option<osis_crdt::Fragment>> {
+    /// The state of `(tid, ak)` from the rows, loaded as far as `f` reaches (`None`: whole): its
+    /// unit, and of a paged state its skeleton with the pages `f` touches (`pages::touch_of`; all
+    /// of them where `f` may reset a paged collection), each row read stamped by the store. The
+    /// rows are the state mid-transaction too: every writer stores what it changes as it goes, a
+    /// state named as a body before that part leaves (`Tx::pin_states`), and a paged sequence's
+    /// placement, laid out at the end (`Tx::settle_placements`), is not read.
+    fn state_loaded(&mut self, tid: &Tid, ak: &Ak, f: Option<&osis_crdt::Fragment>) -> crate::error::Result<Option<osis_crdt::Fragment>> {
         use super::{pages, state};
         let Some(u) = self.rows.get_aspect(tid, ak)? else { return Ok(None) };
-        let st = match state::stored(&u.state)? {
+        Ok(Some(match state::stored(&u.state)? {
             state::Stored::Empty => return Ok(None),
             state::Stored::Whole(b) => state::decode(b)?,
             state::Stored::Body(c) => {
@@ -76,7 +76,7 @@ impl<'j, 'a> Judge<'j, 'a> {
             }
             state::Stored::Paged(b) => {
                 let (mut st, mut idx) = pages::open(b, &self.st.key_salt)?;
-                let touched = match pages::touch_of(f, Some(&idx)) {
+                let touched = match f.and_then(|f| pages::touch_of(f, Some(&idx))) {
                     Some(mut t) => {
                         // what a join's placement follow needs: no read
                         t.seqs.clear();
@@ -89,8 +89,33 @@ impl<'j, 'a> Judge<'j, 'a> {
                 }
                 st
             }
-        };
-        Ok(Some(st.part_at(f)))
+        }))
+    }
+
+    /// The state of `(tid, ak)` at `f`'s positions (`Reads::state_part_at`), from the rows.
+    pub(crate) fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &osis_crdt::Fragment) -> crate::error::Result<Option<osis_crdt::Fragment>> {
+        Ok(self.state_loaded(tid, ak, Some(f))?.map(|st| st.part_at(f)))
+    }
+
+    /// The part of the state of `(tid, ak)` a join of `f` meets (`Reads::state_at`), from the rows.
+    pub(crate) fn state_at(&mut self, tid: &Tid, ak: &Ak, f: &osis_crdt::Fragment) -> crate::error::Result<Option<osis_crdt::Fragment>> {
+        self.state_loaded(tid, ak, Some(f))
+    }
+
+    /// The whole state of `(tid, ak)` (`Reads::state`), from the rows.
+    pub(crate) fn state(&mut self, tid: &Tid, ak: &Ak) -> crate::error::Result<Option<osis_crdt::Fragment>> {
+        self.state_loaded(tid, ak, None)
+    }
+
+    /// The local rows starting with `prefix`, keys without it, in key order (`Reads::scan_local`).
+    pub(crate) fn scan_local(&mut self, prefix: &[u8], f: &mut super::EachRow<'_>) -> crate::error::Result<()> {
+        super::scan_local_pages(self.rows, prefix, f)
+    }
+
+    /// The live writes of body `c` in the held writes of `(tid, ak)` (`osis_crdt::Held::alive`),
+    /// from the rows as the writer last settled them (`bounds::settle_changed`).
+    pub(crate) fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> crate::error::Result<u64> {
+        crate::retention::bounds::held_alive_in(self.rows, tid, ak, c)
     }
 
     /// Whether the held writes of `(tid, ak)` are kept, from the rows as the writer last settled

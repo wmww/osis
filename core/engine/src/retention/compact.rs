@@ -694,7 +694,7 @@ fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
     use crate::engine::write::MayWrite;
     let may = super::snapshot::may_snapshot(tx, &k.0, &k.1, k.1.ephemeral(), tx.core.hlc.peek())?;
     if may == MayWrite::Later {
-        super::replace::await_cover(tx.core, &k.0);
+        super::replace::await_cover(tx.core, &k.0, &k.1);
     }
     if may != MayWrite::Yes {
         tx.core.compaction.owe(k.clone());

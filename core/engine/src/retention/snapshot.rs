@@ -1,6 +1,7 @@
 //! Compaction snapshots (spec/commits.md §2, spec/history.md §5, spec/crdt.md §8): writing one, the bounds it
 //! carries, and the covered test.
 
+use crate::engine::reads::Reads;
 use super::aspect_index;
 #[cfg(test)]
 use super::oracle;
@@ -178,7 +179,7 @@ impl Ends {
 /// held bodies without them (`osis_crdt::Joined`): a write of that join missing from the stored
 /// state is superseded there by writes `ends` names alone, so lies in their reach. Reads every
 /// held body twice, a piece at a time; holds a piece, the writes with an end, and what they reach.
-fn superseded(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, all: &[Owned], ends: &[Ends]) -> Result<Vec<Fragment>> {
+fn superseded<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, all: &[Owned], ends: &[Ends]) -> Result<Vec<Fragment>> {
     let mut x = Fragment::default();
     crate::apply::each_held_valid_piece(tx, tid, ak, &mut |mut f| {
         f.remove_writes(&|d| !super::sorted_owns(all, d));
@@ -213,7 +214,7 @@ fn expiring_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Vec<Owned>> {
 /// those writes, joined with that, is the join of the held bodies without them at the piece
 /// (`Outlived::at`): for a lasting body, what a snapshot carries. `None`: no write ends sooner,
 /// the state as it is.
-pub(crate) fn outlived(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, life: Option<u64>) -> Result<Option<Outlived>> {
+pub(crate) fn outlived<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, life: Option<u64>) -> Result<Option<Outlived>> {
     let sooner = ending_before(tx, tid, ak, life)?;
     if sooner.is_empty() {
         return Ok(None);
@@ -241,7 +242,7 @@ impl Outlived {
 }
 
 /// `outlived`'s judging state at piece `f`: `Tx::state_part_at` (`part`) or `Tx::state_at`.
-pub(crate) fn judged_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: &Fragment, by: Option<&Outlived>, part: bool) -> Result<Option<Fragment>> {
+pub(crate) fn judged_state<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, f: &Fragment, by: Option<&Outlived>, part: bool) -> Result<Option<Fragment>> {
     let st = if part { tx.state_part_at(tid, ak, f)? } else { tx.state_at(tid, ak, f)? };
     Ok(st.map(|mut st| {
         if let Some(o) = by {
@@ -253,17 +254,17 @@ pub(crate) fn judged_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: &Fragment, by
 
 /// The writes of `(tid, ak)` ending before `life` (`None`: every write with an end), sorted
 /// (`expiring_writes`).
-fn ending_before(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, life: Option<u64>) -> Result<Vec<Owned>> {
+fn ending_before<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak, life: Option<u64>) -> Result<Vec<Owned>> {
     let sooner = |t: u64| life.is_none_or(|l| t < l);
     let mut expiring: Vec<Owned> = tx
-        .core
+        .st()
         .ix
         .by_aspect
         .get(&(*tid, ak.clone()))
         .into_iter()
         .flatten()
         .filter_map(|(_, c)| {
-            let m = tx.core.ix.commits.get(c)?;
+            let m = tx.st().ix.commits.get(c)?;
             let ai = m.aspect(tid, ak)?;
             m.header.aspects.get(ai)?;
             m.header.expires.filter(|t| sooner(*t))?;
@@ -446,7 +447,7 @@ pub(crate) fn expiring_carriers(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<B
 }
 
 /// Whether part `ai` of held commit `c` is held, valid, its own writes not gone.
-fn live_part(core: &Core, c: &CommitId, ai: usize) -> bool {
+fn live_part(core: &crate::engine::State, c: &CommitId, ai: usize) -> bool {
     core.ix.commits.get(c).is_some_and(|m| m.holds(ai) && !m.own_gone(ai) && m.valid_at(ai) && !super::is_gone(core, c, ai))
 }
 
@@ -458,17 +459,17 @@ fn live_part(core: &Core, c: &CommitId, ai: usize) -> bool {
 /// body holds lasts (else a forged expiring snapshot ends a lasting write, or extends an
 /// expiring one, in what an honest node writes from it: its snapshots, its undo). Every write
 /// of a dot, value-carrying or not: a gone write has no effect (spec/crdt.md §4.7).
-pub(crate) fn expiring_copies(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTreeMap<u64, Vec<Owned>>> {
-    let now = tx.now().0;
+pub(crate) fn expiring_copies<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak) -> Result<BTreeMap<u64, Vec<Owned>>> {
+    let now = tx.st().time.now();
     // each held valid snapshot with its own writes live: its expiry, if any
     let snaps: Vec<(CommitId, usize, Option<u64>)> = tx
-        .core
+        .st()
         .held_snapshots(&(*tid, ak.clone()))
         .filter_map(|x| {
-            let m = tx.core.ix.commits.get(&x.1)?;
+            let m = tx.st().ix.commits.get(&x.1)?;
             let ai = m.aspect(tid, ak)?;
             let t = m.header.expires;
-            (t.is_none_or(|t| t > now) && live_part(tx.core, &x.1, ai)).then_some((x.1, ai, t))
+            (t.is_none_or(|t| t > now) && live_part(tx.st(), &x.1, ai)).then_some((x.1, ai, t))
         })
         .collect();
     let mut out: BTreeMap<u64, Vec<Owned>> = BTreeMap::new();
@@ -491,7 +492,7 @@ pub(crate) fn expiring_copies(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<BTr
     let mut last: BTreeMap<(osis_crdt::Source, u64), u64> = BTreeMap::new();
     for (t, f) in &expiring {
         for (d, _) in f.writes() {
-            if tx.core.write_expiry(tid, ak, &d).is_none() && !lasting.contains(&(d.src.clone(), d.ctr)) {
+            if tx.st().write_expiry(tid, ak, &d).is_none() && !lasting.contains(&(d.src.clone(), d.ctr)) {
                 let e = last.entry((d.src, d.ctr)).or_insert(*t);
                 *e = (*e).max(*t);
             }
@@ -1164,14 +1165,14 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
     }))
 }
 
-/// Whether this node may write a snapshot of `(tid, ak)` stamped `ts` (`write::may_write`): as the
-/// node that writes on the thing (`Core::me`), holding the
-/// strictest role a write the snapshot carries could need (`snapshot_role`; tests may write one a
-/// receiver judges invalid). `write_snapshot`'s check, so what a purge-on-replace cover asks
-/// (`replace::settle_none`).
+/// Whether this node may write a snapshot of `(tid, ak)` stamped `ts`: what it waits for among
+/// the held inputs (`snapshot_waits`), then as the node that writes on the thing (`Core::me`),
+/// holding the strictest role a write the snapshot carries could need (`snapshot_role`; tests
+/// may write one a receiver judges invalid). `write_snapshot`'s check, so what a
+/// purge-on-replace cover, the compaction trigger and an owed re-snapshot ask.
 pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts: Ts) -> Result<MayWrite> {
-    let node = tx.core.tid();
-    if is_content(ak.as_str()) && !carried_passes_on(tx, tid, ak)? {
+    let held = snapshot_waits(tx, tid, ak)?;
+    if held == MayWrite::Later {
         return Ok(MayWrite::Later);
     }
     let skip = tx.core.skip_writer_rules;
@@ -1180,7 +1181,24 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
         (true, false) => Some(crate::engine::write::required_role(ak.as_str())),
         (false, _) => Some(crate::engine::write::snapshot_role(ak.as_str())),
     };
-    crate::engine::write::may_write(tx, node, tid, need, ts)
+    if let Some(need) = need
+        && crate::engine::write::check_role(tx.core, tx.core.tid(), &|_| None, tid, need, ts).is_err()
+    {
+        return Ok(MayWrite::No);
+    }
+    Ok(held)
+}
+
+/// What a snapshot of `(tid, ak)` waits for among the held inputs, whatever the role: every write
+/// it would carry may go under this node's epoch (`carried_passes_on`), and the thing takes
+/// writes here (`write::may_write_held`: minting, setting, destruction). A thing whose snapshot
+/// may only `Later` waits (`Indexes::cover_waiting`) on this one rule, the may-write table's
+/// verdict (`replace::wake_covers`).
+pub(crate) fn snapshot_waits<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak) -> Result<MayWrite> {
+    if is_content(ak.as_str()) && !carried_passes_on(tx, tid, ak)? {
+        return Ok(MayWrite::Later);
+    }
+    Ok(crate::engine::write::may_write_held(tx.st(), tid))
 }
 
 /// Whether every write a snapshot of `(tid, ak)` would carry from a held body may go under this
@@ -1192,9 +1210,9 @@ pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts
 /// secrets), and their replacement leaves them nothing to pass on. A snapshot carries state, not
 /// the commits: the floor clause binds it not, so one written after a grant without history carries
 /// the state written before it to the grant's holder (spec/keys.md §17, Granted without history).
-pub(crate) fn carried_passes_on(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let held: Vec<(CommitId, usize)> = tx.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().filter_map(|(_, c)| {
-        let m = tx.core.ix.commits.get(c)?;
+pub(crate) fn carried_passes_on<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak) -> Result<bool> {
+    let held: Vec<(CommitId, usize)> = tx.st().ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().filter_map(|(_, c)| {
+        let m = tx.st().ix.commits.get(c)?;
         let ai = m.aspect(tid, ak)?;
         matches!(m.hold(ai), Some(crate::engine::Hold::Body { .. } | crate::engine::Hold::Leftover { .. })).then_some((*c, ai))
     }).collect();
@@ -1338,7 +1356,7 @@ fn owed_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>>
     let ts = tx.core.hlc.peek();
     let may = may_snapshot(tx, tid, ak, memory, ts)?;
     if may == MayWrite::Later {
-        super::replace::await_cover(tx.core, tid);
+        super::replace::await_cover(tx.core, tid, ak);
         return Ok(None);
     }
     tx.core.ix.resnapshots_owed.remove(tid, ak);

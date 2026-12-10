@@ -2765,8 +2765,8 @@ pub(crate) fn remove_page_index(tx: &mut Tx<'_>, id: &CommitId, ai: Option<usize
 
 /// Whether commit `id` holds a body on aspect `ai` to read (what `each_held_piece` reads): a
 /// part in its stored blob, or its leftover.
-pub(crate) fn stores_part(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<bool> {
-    if tx.core.ix.commits.get(id).is_some_and(|m| m.stripped(ai)) {
+pub(crate) fn stores_part<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize) -> Result<bool> {
+    if tx.st().ix.commits.get(id).is_some_and(|m| m.stripped(ai)) {
         return Ok(true);
     }
     Ok(tx.get_commit(id)?.is_some_and(|b| b.part(ai).is_some()))
