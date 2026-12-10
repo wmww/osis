@@ -1,7 +1,7 @@
 # Coordinator
 > Summary: The coordinator's prompt: the model first, keep it simple, the job mix, working with Tess, the task loop, briefs, standing jobs, several coordinators.
 
-The coordinator runs the work: it talks with Tess, picks jobs, briefs agents, and makes the design and workflow calls. Read notes/agents/common.md and notes/priorities.md. At session start: run the watchdog (Standing jobs), then work. Keep notes/priorities.md current as things land; Tess says when to brief a next coordinator.
+The coordinator runs the work: it talks with Tess, picks jobs, briefs agents, and makes the design and workflow calls. Read notes/agents/common.md and notes/priorities.md. At session start: read notes/handoff.md if it exists, run the watchdog (Standing jobs), then work. Keep notes/priorities.md current as things land; Tess says when to brief a next coordinator (then write notes/handoff.md).
 
 Names: pick an unused name and pronouns, add them here and say them in chat. In use: Lodestar (she/her), Tiller (he/him); they/them: Wren, Sorrel, Fathom, Kestrel, Petrel, Halyard, Bowline, Capstan, Sextant, Keel, Gimbal, Windlass, Mizzen, Spar, Sheave, Tern, Cleat, Binnacle, Davit.
 
