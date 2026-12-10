@@ -24,32 +24,32 @@ Every compatible node has these; the files below give the rules that make them h
 - Domain strings such as `"osis v1 commit"` are fixed byte strings; their `v1` is not a protocol version.
 
 ## File map
-In reading order. The spec is being rewritten file by file (issues/spec-rewrite.md); a file marked *skeleton* has its headings only, and its rules are still where "now in" says, until its piece moves them.
+In reading order.
 
-| file | principle (owns) | now in |
-|---|---|---|
-| spec/overview.md | properties every node has, how to read the spec, this map, the glossary index | |
-| spec/data-model.md | every datum is an aspect of a thing; every value is canonical CBOR (things, tids, AKs and markers, types, values, large values, hashing, references, the core schema, schemas) | itself |
-| spec/versioning.md | formats only grow; what a node cannot read it parks | itself |
-| spec/crdt.md | one merge rule: the later stamp wins and a reset prunes older writes; join is a lattice (stamps, grammar, join, prune, presence, un-merge, gone writes, death, encodings, linearization, slots, paging and snapshots, diff) | itself |
-| spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone (header, kinds, dot forms, verification, pending, unjudgeable, apply) | itself |
-| spec/history.md | a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release (bodies and deaths, purge-by and the right, setting, keep bounds, covered, own replaces, signals, purge, expiry, invalid, destruction, forgetting, listing, undo) | itself |
-| spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, mint admin, paths, close, admins, effective role, grant writes) | itself |
-| spec/validity.md | validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names (the walk, frontier and list, content, addenda, re-grant, snapshots, evidence of a commit, invalid deltas, forks) | itself |
-| spec/keys.md | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows | itself |
-| spec/crypto.md | suite 1 and its derivations (primitives, signatures, kdf table, wraps, sections, path entries, hashes, links, agility) | itself |
-| spec/links.md | a link is an actor K granted on the target and a link key L holding a role on K; redeeming is a may-grant grant by L (link, redeem, a joiner's leave, ending a link, locators) | itself |
-| spec/sync.md | the one kind of node: what every node guarantees in sync, what a peer can and cannot do, how it holds a thing | itself |
-| spec/sync-set.md | a node holds exactly its node closure | itself |
-| spec/sync-store.md | a unit is synced under its name for its thing's life; its keys are its thing's current epochs | itself |
-| spec/sync-opens.md | a side opens a sharing point only on its own proof, judged on what it holds now | itself |
-| spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every holder sees after one exchange (what goes under a unit, evidence and certificates, the judgement, acting on it, logging again, kept unread) | itself |
-| spec/sync-compaction.md | how covering snapshots are made and what they drop; ephemeral commits | itself |
-| spec/sync-deposits.md | a deposit is the one way a non-writer adds an entry | itself |
-| spec/sync-streams.md | each open unit is pulled from each peer by one stream; a gap is repaired by reading again | itself |
-| spec/sync-status.md | status says only what is true now, of the sources connected now (caught up, complete passes, held elsewhere, waits, stranded) | itself |
-| spec/sync-transport.md | sync needs only an ordered, confidential byte stream with an authenticated peer key | itself |
-| spec/wire.md | byte layouts and constants only | itself |
+| file | principle (owns) |
+|---|---|
+| spec/overview.md | properties every node has, how to read the spec, this map, the glossary index |
+| spec/data-model.md | every datum is an aspect of a thing; every value is canonical CBOR (things, tids, AKs and markers, types, values, large values, hashing, references, the core schema, schemas) |
+| spec/versioning.md | formats only grow; what a node cannot read it parks |
+| spec/crdt.md | one merge rule: the later stamp wins and a reset prunes older writes; join is a lattice (stamps, grammar, join, prune, presence, un-merge, gone writes, death, encodings, linearization, slots, paging and snapshots, diff) |
+| spec/commits.md | a commit is one signed, atomic set of deltas, each judged alone (header, kinds, dot forms, verification, pending, unjudgeable, apply) |
+| spec/history.md | a body drops only as covered, by expiry, by purge or as invalid, or with its thing at release (bodies and deaths, purge-by and the right, setting, keep bounds, covered, own replaces, signals, purge, expiry, invalid, destruction, forgetting, listing, undo) |
+| spec/permissions.md | a role reaches only along stated paths of grants (roles, holders, keys and the public, mint admin, paths, close, admins, effective role, grant writes) |
+| spec/validity.md | validity is a function of the held commits: the walk orders grant writes, and a lowering's list keeps what it names (the walk, frontier and list, content, addenda, re-grant, snapshots, evidence of a commit, invalid deltas, forks) |
+| spec/keys.md | rotating needs only the role to rotate; a node encrypts only under an epoch that covers every departure it knows |
+| spec/crypto.md | suite 1 and its derivations (primitives, signatures, kdf table, wraps, sections, path entries, hashes, links, agility) |
+| spec/links.md | a link is an actor K granted on the target and a link key L holding a role on K; redeeming is a may-grant grant by L (link, redeem, a joiner's leave, ending a link, locators) |
+| spec/sync.md | the one kind of node: what every node guarantees in sync, what a peer can and cannot do, how it holds a thing |
+| spec/sync-set.md | a node holds exactly its node closure |
+| spec/sync-store.md | a unit is synced under its name for its thing's life; its keys are its thing's current epochs |
+| spec/sync-opens.md | a side opens a sharing point only on its own proof, judged on what it holds now |
+| spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every holder sees after one exchange (what goes under a unit, evidence and certificates, the judgement, acting on it, logging again, kept unread) |
+| spec/sync-compaction.md | how covering snapshots are made and what they drop; ephemeral commits |
+| spec/sync-deposits.md | a deposit is the one way a non-writer adds an entry |
+| spec/sync-streams.md | each open unit is pulled from each peer by one stream; a gap is repaired by reading again |
+| spec/sync-status.md | status says only what is true now, of the sources connected now (caught up, complete passes, held elsewhere, waits, stranded) |
+| spec/sync-transport.md | sync needs only an ordered, confidential byte stream with an authenticated peer key |
+| spec/wire.md | byte layouts and constants only |
 
 ## Glossary
 Each term with a few words and the section that defines it. A term's definition is there, not here.
