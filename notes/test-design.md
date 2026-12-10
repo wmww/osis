@@ -47,11 +47,17 @@ Both went (the random differential, its node closure model and its random histor
 ### osis API
 8 sites against osis, chat, account and cli: 5 caught, by osis `it` (4) and cli (3), overlapping on 2; cli alone caught `commits.rs`'s in-effect filter, osis `it` alone the retention setting's `after`. 3 nothing catches (issues/untested-rules.md, osis).
 
-### keys and rotation (first 6 of 10)
-A plant there runs 1,000-1,700 reaching tests (most engine, sync and osis tests reach rotation), about 3,000 CPU-s a plant even scoped, and a plant that hangs costs its binary's cap. Rotation `members.rs`'s fork-or-public clause as `false`: nothing catches. `departures.rs` `core.is_own(h)` as `false`: only osis `it`, by hanging. `rotation/mod.rs` `!rotator && walk == Walk::Log` as `false`: sync `it` alone (grants, reach). `lost.rs` `copy_readable_by`'s `h == thing`: no test reaches the loop over kept holders. `members.rs` `*role >= r` as `>`: engine rotation lib tests and `left_out_holds_plain`. keys `epoch.rs` `i.rotated()` as `true`: keys and engine rotation lib tests. So far no property alone.
+### keys and rotation
+10 sites: 8 caught, 1 nothing catches (rotation `members.rs`'s fork-or-public clause), 1 reached by no test (`lost.rs` `copy_readable_by`'s loop over kept holders). `departures.rs` `core.is_own(h)` as `false`: only osis `it`, by hanging. `rotation/mod.rs` `!rotator && walk == Walk::Log` as `false`: sync `it` alone (grants, reach). `members.rs` `*role >= r` as `>`: engine rotation lib tests and `left_out_holds_plain`. keys `epoch.rs` `i.rotated()` as `true`: keys and engine rotation lib tests. `lost.rs` `!via.is_empty()`, `!holds_at(..)` and the keyed-timeline clause, and `is_copy`: engine rotation and sync `holding` tests, `claimed_boxes_never_applied_keep_nothing_plain` beside them. No property caught a plant alone. Cost: 1,000-1,700 reaching tests a plant, 500-3,900 CPU-s.
+
+### engine apply and retention
+12 sites (and 2 in engine sync): 6 caught, each by default tests (engine `apply::tests_addenda`, `validity`, `scale`, `tests_paged`, osis `sharing`), properties beside them on 4 (`a_removed_writers_writes_read_alike_*`, `paged_apply_matches_whole_plain`, the rotation properties), none alone; 8 nothing catches (issues/untested-rules.md, osis-engine). The order harness (`held_set_decides`, `rotations_first_or_last_read_alike`) caught none of the 18 engine plants.
+
+### osis-sync's own modules
+18 sites (streams, opens, read and judgement, store, deposits, status, driver, session): 4 caught (opens' filter width by sync `it` and the disputes property; judge.rs `holds_body` by `deletes::`; opens' named-things check by `grants::`; session's request check by hanging osis and sync binaries); 14 nothing catches (issues/untested-rules.md, osis-sync). Most of osis-sync's own decisions are checked by no test that fails without them: the largest gap measured. Cost: 100-900 CPU-s a plant scoped (osis-sync's and osis's tests).
 
 ### Not yet measured
-The rest of keys and rotation, engine apply and retention, osis-sync's own modules (sites drawn: seeds 20261209 and 20261210), the sim.
+The sim (osis-sim sweep).
 
 ## Target
 - **One oracle per property, at its layer.** The node closure is the engine's (spec/sync-set.md §2): hand worlds plus the walk-afresh property. Sync's reference check is one-sided (a node reads only as its account's twin reads); what a node must hold is asserted by hand worlds, each sync rule's own test.
