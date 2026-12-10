@@ -779,8 +779,6 @@ fn forge_setup() -> Forge {
 #[derive(Clone, Copy, PartialEq)]
 enum Made {
     Good,
-    /// Hashes, bad by itself.
-    Bad,
     /// A later build's: parks here.
     Parked,
 }
@@ -805,7 +803,6 @@ fn forge_with(f: &mut Forge, parts: &[(Tid, &str, Made, Option<u64>)], purge: Ve
         let mut w = forged_write(&cb, *t, &ak(k), 1000 + n as u64 * 100, &s("ok"));
         match how {
             Made::Good => {}
-            Made::Bad => w.delta = osis_base::encode(&Value::List(vec![Value::Int(1)])),
             // an encoding this build does not know (99), carrying `PARKED_MARK`
             Made::Parked => w.delta = osis_base::encode(&Value::List(vec![Value::Bytes(vec![0; 16]), Value::List(vec![]), Value::List(vec![]), Value::List(vec![Value::Int(99), Value::Bytes(PARKED_MARK.to_vec())])])),
         }
@@ -945,73 +942,5 @@ fn parked_part_goes_at_its_purge() {
         assert_eq!(p.engine.pending(), vec![], "parked first: {parked_first}");
         assert_eq!(p.engine.pending_value_past_end(&b.id(), now).unwrap(), None, "parked first: {parked_first}");
         assert_eq!(found_in(&mut p, PARKED_MARK), vec![], "parked first: {parked_first}");
-    }
-}
-
-// spec/commits.md §4, spec/history.md §9: beside a part past its expiry, a part bad by itself or parked and a true one,
-// with a relay's junk on two of the slots: in any order, each true copy delivered again at the end, the
-// node reads alike. The `_plain` property takes every seventh of the 120 orders; the exhaustive one all.
-#[test]
-#[ignore = "property"]
-fn forged_parts_beside_a_part_past_expiry_alike_plain() {
-    forged_parts_beside_a_part_past_expiry(7);
-}
-
-// As above, in every order.
-#[test]
-#[ignore = "property"]
-fn forged_parts_beside_a_part_past_expiry_alike_in_every_order_exhaustive() {
-    forged_parts_beside_a_part_past_expiry(1);
-}
-
-/// Every `stride`th order of the five deliveries.
-fn forged_parts_beside_a_part_past_expiry(stride: usize) {
-    use crate::common::*;
-    for how in [Made::Bad, Made::Parked] {
-        let mut f = forge_setup();
-        let (x, y, z) = (f.x, f.y, f.z);
-        let b = forge(&mut f, &[(x, "t:brief.0", Made::Good, Some(1000)), (y, "t:reg.0", how, None), (z, "t:reg.0", Made::Good, None)]);
-        let now = osis_base::Time(f.lp.peers[0].engine.wall().0 + 5000);
-        let junk = |t: Tid, fill: u8| {
-            let mut c = b.clone();
-            let h = c.header.clone();
-            c.parts.retain(|p| h.aspects[p.ai].tid == t);
-            for p in &mut c.parts {
-                p.delta = osis_base::encode(&Value::List(vec![Value::Bytes(vec![fill; 40])]));
-            }
-            c.encode()
-        };
-        let items = [cut(&b, &[x]), cut(&b, &[y]), cut(&b, &[z]), junk(x, 1), junk(z, 2)];
-        let mut orders: Vec<Vec<usize>> = vec![Vec::new()];
-        for i in 0..items.len() {
-            orders = orders.iter().flat_map(|q| (0..=q.len()).map(move |at| { let mut o = q.clone(); o.insert(at, i); o })).collect();
-        }
-        {
-            // the orders on a thread per core, each on its own node
-            let picked: Vec<&Vec<usize>> = orders.iter().step_by(stride).collect();
-            let idx: Vec<u64> = (0..picked.len() as u64).collect();
-            let node = std::sync::Mutex::new(f.fresh(now));
-            let one = |j: u64| {
-                let order = picked[j as usize];
-                let mut p = node.lock().unwrap_or_else(|e| e.into_inner()).copy().unwrap();
-                for pk in &f.setup {
-                    crate::common::unless_refused(p.engine.ingest(&pk.bytes, Vec::new()));
-                }
-                for i in order {
-                    crate::common::unless_refused(p.engine.ingest(&items[*i], Vec::new()));
-                    p.reexamine().unwrap();
-                }
-                for i in [0, 1, 2] {
-                    crate::common::unless_refused(p.engine.ingest(&items[i], Vec::new()));
-                    p.reexamine().unwrap();
-                }
-                format!("applied {} pending {:?} reads {:?} {:?} {:?}", p.engine.commit_ids().contains(&b.id()), p.engine.pending(), p.engine.get(&x, &ak("t:brief.0")).unwrap(), p.engine.get(&y, &ak("t:reg.0")).unwrap(), p.engine.get(&z, &ak("t:reg.0")).unwrap())
-            };
-            let mut seen = std::collections::BTreeMap::<String, Vec<usize>>::new();
-            for (order, got) in picked.iter().zip(osis_base::testenv::par_map(&idx, osis_base::testenv::threads("OSIS_SEED_THREADS"), one)) {
-                seen.entry(got).or_insert_with(|| (*order).clone());
-            }
-            assert_eq!(seen.len(), 1, "bad {}: {seen:#?}", how == Made::Bad);
-        }
     }
 }

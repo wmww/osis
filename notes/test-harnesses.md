@@ -7,7 +7,7 @@
 - **Per-iteration seeds**: `testenv::seed_at(&[seed, round, i])`, a hash of coordinates; never `seed * k + i` (collides once `i` reaches `k`).
 - **`_plain` and `_large`**: a seed runner's `_plain` runs the gate-sized sample (a fixed covering set chosen by planted faults, or an offset range); its `_large` the full range.
 - Engine lib harnesses: `cargo test -p osis-engine --lib <path> -- --ignored --exact`.
-- Crate-wide seeds: osis-crdt `OSIS_CRDT_SEED`; osis-perm `OSIS_PERM_SEED` (16 shards, the panic names the shard's seed); the order harness `OSIS_ORDER_START`/`_SEEDS`/`_SEED`/`_LEN`/`_CLOCK`, with `OSIS_ORDER_SHRINK=1` (prints a compilable history; `OSIS_SHRINK_MATCH`/`_ANY` choose what counts as the same failure), `OSIS_ORDER_STATS=1`, `OSIS_ORDER_DUMP=1`; seq cold edits `OSIS_SEQ_COLD_SHRINK=1`; osis-sync `OSIS_SYNC_SALT=<n>` (XORs every world's seed); the sim: notes/test-sim.md.
+- Crate-wide seeds: osis-crdt `OSIS_CRDT_SEED`; osis-perm `OSIS_PERM_SEED` (16 shards, the panic names the shard's seed); the order harness `OSIS_ORDER_DUMP=1`; a shrink's `OSIS_SHRINK_MATCH`/`_ANY` (`testenv::shrink`) choose what counts as the same failure; seq cold edits `OSIS_SEQ_COLD_SHRINK=1`; osis-sync `OSIS_SYNC_SALT=<n>` (XORs every world's seed); the sim: notes/test-sim.md.
 - For a node-holds-or-drops difference, a dump of the shrunk history usually names the cause; probe the drop decision rather than shrinking further.
 
 ## One test on origin/main

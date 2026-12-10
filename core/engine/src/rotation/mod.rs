@@ -915,7 +915,8 @@ fn actor_rot(tx: &mut Tx<'_>, t: Tid, rec: Option<osis_base::CreationRecord>, se
 /// lacking one lacks its box there (one box per (holder, role, epoch)), and such a node holding
 /// it re-seals; and every holder of a current epoch holds every earlier established secret any
 /// holder of that epoch holds (`add_history`: a current epoch only non-rotators hold is superseded
-/// by the next rotation and its secret added by them). `tests_property::rotation_holds_*` checks it.
+/// by the next rotation and its secret added by them). The rotation oracle checks it
+/// (`tests_property`).
 /// A memo (`Core::reseal_scans`).
 pub(crate) fn reseal_candidates(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
     osis_base::memo::Memo::get_in(tx, |tx| &tx.core.reseal_scans, a, |tx| reseal_scan(tx, a))

@@ -42,7 +42,7 @@ spec/keys.md §9 Reading-only secrets states it, and the code does it (`Core::in
 
 Why it is sound:
 - A box opens only for a party its sealer sealed it to, and the sealer holds the secret. Refusing it protects nothing the sealer could not give another way. The integrity rule governs taking in, and opening is not taking in.
-- **No key crosses sides.** A side's rotations box that side's holders. A party the side removed is boxed by none of them, so opening gives it nothing. Where the other side's grant or re-seal boxes a node (osis-engine `rotation_holds_large` seed 576175182689: a sync holder re-sealed by the other side), that side reads the node as a holder, and what the secret opens is that side's content alone, which waits at the node. "A grant across sides gives its role, no keys" means no keys taken in: nothing there is encrypted under them, and nobody whose grant's path runs through it is sealed.
+- **No key crosses sides.** A side's rotations box that side's holders. A party the side removed is boxed by none of them, so opening gives it nothing. Where the other side's grant or re-seal boxes a node (a sync holder re-sealed by the other side), that side reads the node as a holder, and what the secret opens is that side's content alone, which waits at the node. "A grant across sides gives its role, no keys" means no keys taken in: nothing there is encrypted under them, and nobody whose grant's path runs through it is sealed.
 - **A box put later** is judged by Stale, which already reads every held box, waiting or not. Nothing changes.
 - A secret for reading only is never passed on, so no history hands it to a third party.
 
@@ -73,6 +73,6 @@ Rotations stating their side move the cliff rather than remove it; judging by ea
 The same five as notes/forks-principle.md lists. "Every judgement of a unit made over its readings" is the one store rule, covering holding and entries. What a box gives is a keys rule with no fork words. The subsystem's store question is one: the readings of a thing.
 
 ## Where it is built
-- What a box gives: spec/keys.md §9 Reading-only secrets; `rotation_holds` counts only secrets held for a role; nothing is signed with a secret held for reading only.
+- What a box gives: spec/keys.md §9 Reading-only secrets; the rotation oracle (`rotation::tests_property`) counts only secrets held for a role; nothing is signed with a secret held for reading only.
 - Entries of their epoch: a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `Readings::deletes`.
 - The view: `sides::Readings`, the layering rule, `role_here` through layer 1 (osis-sync `disputes::a_store_serves_every_side_of_a_fight_plain`); walks and trials per group of fights reaching a thing.

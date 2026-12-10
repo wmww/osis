@@ -41,7 +41,7 @@ A replaced setting is kept (`history::setting_kept_until`, read by `bounds::kept
 
 Security: keep is promised only by nodes holding the setting. Beyond purge an admin can only shorten windows; a setting stamped late keeps only what was still in history then.
 
-Model: the retired held-model's thing_history.rs (`git show a3678cccca:core/test/held-model/README.md`) checked the judgement and its negative controls over every small world and random larger ones (purged content never shows, leaving history is final, kept while live, concurrent admins). Not modelled: covers and rights, validity flips of settings, settings kept, fetch back; the engine's randomized differential `setting::heard_in_any_order_large` covers arrival orders with covered drops between.
+Model: the retired held-model's thing_history.rs (`git show a3678cccca:core/test/held-model/README.md`) checked the judgement and its negative controls over every small world and random larger ones (purged content never shows, leaving history is final, kept while live, concurrent admins). Not modelled: covers and rights, validity flips of settings, settings kept, fetch back; the engine's `setting::` hand tests cover a setting heard late around covered drops.
 
 ## Signals (spec/history.md §7)
 A signal's body is in no state, so nothing covers it: it is replaced when written and kept to its keep bound under its AK's entry. Past the bound this engine drops it (at apply, at its place leaving, or by `T_KEPT`), needing no compaction. Convergence with a node that keeps it: reads judge by the bound from the header; no copy past the bound is taken; nothing makes it missing again.

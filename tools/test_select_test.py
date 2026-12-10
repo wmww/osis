@@ -118,7 +118,7 @@ write("core/leaf/src/lib.rs", PROP.format("leaf_large") + "macro_rules! t { ($n:
 for f in ("notes/a.md", "tools/x.sh", "tools/heavy_test.py", "schema/core.osis", "schema/README.md", "schema/orphan.osis"):
     write(f, "x\n")
 write("core/mid/build.rs", '// reads "../../schema/core.osis"\n')
-write("core/base/testenv-known.txt", "OSIS_ORDER_START\nOSIS_ORDER_SEEDS\nOSIS_ORDER_SEED\nOSIS_CRDT_SEED\n")
+write("core/base/testenv-known.txt", "OSIS_ORDERS_START\nOSIS_ORDERS_SEEDS\nOSIS_CRDT_SEED\n")
 subprocess.run(["cargo", "metadata", "--format-version", "1"], check=True, capture_output=True)
 test_select.metadata = functools.cache(test_select.metadata)
 git("init", "-q", "-b", "main")
@@ -137,7 +137,7 @@ t = out("--paths", "core/mid/src/lib.rs")
 check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-sim, osis-top\n", "GUI checked only (no libs/kit/ or app/ path): osis-app\n", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "every scenario, 15 seeds from 7", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
 check("replay line", t, "offset: 7 (replay this selection: tools/test_select.py --offset 7 --paths core/mid/src/lib.rs)")
 check("substring filter", t, "--skip mid_it_plain_over_quic")
-check("env", t, "OSIS_ORDER_START=7", "OSIS_CRDT_SEED=7", absent=["OSIS_ORDER_SEED=", "OSIS_ORDER_SEEDS="])
+check("env", t, "OSIS_ORDERS_START=7", "OSIS_CRDT_SEED=7", absent=["OSIS_ORDERS_SEEDS="])
 
 t = out("--paths", "core/test/model/src/lib.rs")
 check("dev edge selects and stops", t, "crates selected: 4 of 10", "default tests: held-model, osis-fz, osis-mid, osis-pathy\n", "GUI tests: none", "held-model: model_large", "osis-mid: mid_child_large mid_dup_large mid_helper_large mid_macro_large mid_renamed_large mid_single_large mid_via_helper_large\n", "osis-pathy: pathy_large",
@@ -240,7 +240,7 @@ check("--emit", "\n".join(lines), "build cargo test --locked --no-fail-fast -p o
       "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top\n", "guicheck -p osis-app\n", "\nfuzz",
       "build cargo test --locked -p osis-mid -p osis-top --tests --no-run", "build cargo build --locked --bin sim-sweep",
       "check python3 tools/test_select.py --listed mid_cfg_test_large mid_child_large ", "_RUNNER=" + test_select.RUNNER + " python3 tools/targets.py cargo test --locked --no-fail-fast ", " model_large top_exhaustive -- cargo", "cargo test --locked --quiet -p osis-mid -p osis-top --tests -- --list --ignored ",
-      "run gate.properties env ", "OSIS_ORDER_START=7 ", "run gate.sim cargo run --locked --bin sim-sweep -- --seeds 15 --from 7",
+      "run gate.properties env ", "OSIS_ORDERS_START=7 ", "run gate.sim cargo run --locked --bin sim-sweep -- --seeds 15 --from 7",
       absent=["paths:", "crates selected", "osis-leaf", "gui -p"])
 # a GUI path runs the GUI tests it reaches, not a check; a crate the fuzz targets do not use, no fuzz check
 for paths, want, absent in ((["app/src/main.rs", "core/mid/src/lib.rs"], ["gui -p osis-app\n", "fuzz\n"], ["guicheck"]),

@@ -59,7 +59,7 @@ FN_WITHIN = 10
 # (osis_base::testenv::large).
 SIM_SEEDS = 15
 # Variables that shift a harness's seeds without choosing one: every `_START`, and the two
-# xor'ed into each run's seed. `OSIS_ORDER_SEED` and the like pick a single seed: never set.
+# xor'ed into each run's seed. A `_SEEDS` and the like narrow the range: never set.
 XOR_SEEDS = ("OSIS_CRDT_SEED", "OSIS_PERM_SEED")
 # Paths outside every crate that select every crate, and why: what every test is built or run with.
 WHOLE = (

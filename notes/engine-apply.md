@@ -2,7 +2,7 @@
 > Summary: How the engine examines, pends, applies and re-examines commits (`apply/`): sessions and the HLC, parts waiting alone, evidence missing, junk, faults set aside, carriers, what the writer refuses, costs. Rules: spec/commits.md §2-§4.
 
 ## Principle
-What applies is a function of the parts held and everything else held, never of arrival order or which parts came together (`order::held_set_decides`). A header or signature fault refuses the commit; each part is judged alone from the signed header, its bytes and held data. What cannot be judged yet waits in one place.
+What applies is a function of the parts held and everything else held, never of arrival order or which parts came together (engine `tests/it/order.rs`). A header or signature fault refuses the commit; each part is judged alone from the signed header, its bytes and held data. What cannot be judged yet waits in one place.
 
 ## Judged again
 Every check letting a part in is judged again whenever an input moves, and no part counts toward letting itself in (spec/commits.md §4 Judged again). Each check and what keeps it standing:

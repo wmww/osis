@@ -8,8 +8,6 @@
 use crate::error::Error;
 use crate::local_peer::LocalPeer;
 use crate::Mutation;
-use crdt_model::r#gen::{Rng, kitchen_sink};
-use crdt_model::ops::Ty;
 use crdt_model::stamp::Source as MSource;
 use crdt_model::state::Frag as MFrag;
 use osis_base::{Ak, Classified, CommitId, ErrorClass, Tid, Ts, Value};
@@ -261,68 +259,6 @@ fn a_register_write_joining_a_text_holding_its_embedding_is_stored() {
         lp.peers[p].restart(p as u64).unwrap();
         assert_eq!(lp.peers[p].engine.get(&t, &ak()).unwrap(), Some(Value::Str("qac".into())), "peer {p}");
     }
-}
-
-/// Seed `k`'s forged history (crdt-model's generators, notes/crdt.md Tests): writers 0 and 1
-/// sharing a source and clock (copies of one write differing in payload, one dot under two
-/// stamps) on a random type, or hostile single-record text and list writes.
-fn forged_history(k: u64) -> Vec<MFrag> {
-    let mut r = Rng(2 * k + 1);
-    match k % 3 {
-        0 => {
-            let types = [vec![kitchen_sink()], vec![Ty::Set(Box::new(Ty::Register))], vec![Ty::Text], vec![Ty::List(Box::new(Ty::Register))], vec![Ty::Register, Ty::Text, Ty::Counter, Ty::Set(Box::new(Ty::Register))]];
-            let ty = types[r.below(types.len())].clone();
-            let srcs = vec![MSource::session(1, 0), MSource::session(1, 0), MSource::session(2, 0)];
-            let rounds = 3 + r.below(3);
-            crdt_model::r#gen::history(&mut r, &ty, srcs, rounds, false, false, true).into_iter().map(|c| c.delta).collect()
-        }
-        n => {
-            let slots = n == 1 && r.chance(1, 2);
-            crdt_model::r#gen::hostile(&mut r, n == 2, slots)
-        }
-    }
-}
-
-/// Seed `k`: writer 1 forges each delta of `forged_history(k)` as a snapshot; peer 0 receives them
-/// as made, peer 2 in reverse. No peer fails at any step, and all end reading alike. How many
-/// it forged.
-fn forged_copies_case(k: u64) -> usize {
-    let (mut lp, t) = world();
-    let mut made = Vec::new();
-    for d in forged_history(k).iter().filter_map(carried) {
-        made.extend(forge(&mut lp, t, d));
-        lp.advance(10);
-    }
-    for c in &made {
-        deliver(&mut lp, 0, c);
-    }
-    for c in made.iter().rev() {
-        deliver(&mut lp, 2, c);
-    }
-    settle_alike(&mut lp, t);
-    made.len()
-}
-
-fn replay(k: u64) -> String {
-    format!("OSIS_FORGED_START={k} OSIS_FORGED_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact retention::tests_forged::forged_copies_fail_no_node_large")
-}
-
-/// Hostile input never produces a local error, the quick sample (a property): one seed of each kind.
-#[test]
-#[ignore = "property"]
-fn forged_copies_fail_no_node_plain() {
-    let made = osis_base::testenv::run_seeds("retention::tests_forged::forged_copies_fail_no_node_plain", &[0, 1, 2], false, replay, forged_copies_case);
-    assert!(made.iter().all(|n| *n > 0), "every kind forges: {made:?}");
-}
-
-/// `forged_copies_fail_no_node_plain` at size: 300 seeds (`OSIS_FULL=1`), a tenth by default;
-/// `OSIS_FORGED_START`/`OSIS_FORGED_SEEDS` pick them.
-#[test]
-#[ignore = "property"]
-fn forged_copies_fail_no_node_large() {
-    let s = osis_base::testenv::Seeds::from_env("OSIS_FORGED_START", "OSIS_FORGED_SEEDS", osis_base::testenv::large(0..300));
-    let made = s.run("retention::tests_forged::forged_copies_fail_no_node_large", replay, forged_copies_case);
-    osis_base::testenv::reach_floor("seeds forging", made.into_iter().map(|n| usize::from(n > 0)), 1, 2);
 }
 
 // spec/crdt.md §4.8 When, §5.5, spec/history.md §1 (nodes holding the same bodies judge alike;

@@ -23,7 +23,7 @@ Keys and forks keep their promises and their shape (notes/handoff.md, How the pr
 9. **Before alpha**: an adversarial review across keys, forks and convergence; the privacy session with Tess (below).
 
 ## Tests
-One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): delete the order harness and the properties shown redundant; design the generated promise board and the one world harness, then build them; fill osis-sync's module layers and delete the world tests they cover; planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is about 555 s and CPU-bound, about half of its hold in properties (issues/test-time.md).
+One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): measure the properties step 1 left; design the generated promise board and the one world harness, then build them; fill osis-sync's module layers and delete the world tests they cover; planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is about 555 s and CPU-bound, about half of its hold in properties (issues/test-time.md).
 
 Standing beside it:
 - **Debug checks proportional to change**: per transaction the whole index check is not yet (issues/index-check-not-per-transaction.md).

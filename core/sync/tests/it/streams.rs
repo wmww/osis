@@ -2885,101 +2885,6 @@ fn held(side: &Side, s: Unit) -> std::collections::BTreeSet<BlobId> {
     side.store.entries(&s).unwrap().into_iter().map(|e| e.blob).chain(side.table.opened_under.iter().filter(|(x, _)| *x == s).map(|(_, b)| *b)).collect()
 }
 
-/// One random history over two units: logs at either side under either and frames delivered in a random order (each direction in order, as a
-/// connection keeps it), both sides settling after each. After every step a side that says its
-/// source caught up on a unit holds what the source holds of it, and the source holds or keeps
-/// the row of what it holds of it, whatever the other unit's traffic. `logs`: how many entries each side writes
-/// in all. The (step, unit) at which a side said caught up.
-fn caught_up_history(seed: u64, logs: usize) -> usize {
-    let mut said = 0;
-    let mut rng = seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
-    let mut next = move |n: u64| {
-        rng ^= rng << 13;
-        rng ^= rng >> 7;
-        rng ^= rng << 17;
-        rng % n
-    };
-    let mut p = Pair::new();
-    let ids = [sid(1), sid(2)];
-    for s in ids {
-        p.a.hold(s, Holding::Read);
-        p.b.hold(s, Holding::Read);
-    }
-    let (mut ab, mut ba): (VecDeque<Frame>, VecDeque<Frame>) = (VecDeque::new(), VecDeque::new());
-    let mut joined = 0;
-    let (mut na, mut nb) = (0, 0);
-    // a node logs an ephemeral entry only once its log names a position (a real node's holds
-    // its units' heads first)
-    let (mut durable_a, mut durable_b) = (false, false);
-    for step in 0..400 {
-        let now = p.now;
-        let pick = next(10);
-        match pick {
-            // each unit becomes a member at both sides (opens agreed it) before either Pull of
-            // it lands, the second whenever drawn (after the first's Pulls were answered, or not)
-            0 | 1 if joined < ids.len() => {
-                let s = ids[joined];
-                joined += 1;
-                p.a.join(now, s);
-                p.b.join(now, s);
-            }
-            // small entries come inline, large ones by Fetch; some ephemeral (pushed at the
-            // position the log already stood at)
-            2 if na < logs => {
-                na += 1;
-                let s = ids[next(2) as usize];
-                let class = if next(4) == 0 && durable_a { Class::Ephemeral } else { Class::Durable };
-                durable_a |= class == Class::Durable;
-                p.a.log_as(s, if next(3) == 0 { 20_000 + na } else { 1000 + na }, class);
-            }
-            3 if nb < logs => {
-                nb += 1;
-                let s = ids[next(2) as usize];
-                let class = if next(4) == 0 && durable_b { Class::Ephemeral } else { Class::Durable };
-                durable_b |= class == Class::Durable;
-                p.b.log_as(s, if next(3) == 0 { 30_000 + nb } else { 2000 + nb }, class);
-            }
-            // a side's pushes find no room for a while (spec/sync-streams.md §4 Pushes)
-            6 => p.a.pipe.full = !p.a.pipe.full,
-            7 => p.b.pipe.full = !p.b.pipe.full,
-            4 if !ab.is_empty() => {
-                let f = ab.pop_front().unwrap();
-                deliver(&mut p.b, now, f);
-            }
-            5 if !ba.is_empty() => {
-                let f = ba.pop_front().unwrap();
-                deliver(&mut p.a, now, f);
-            }
-            _ => {}
-        }
-        p.a.with(now, |st, c| st.tick(c).unwrap());
-        p.b.with(now, |st, c| st.tick(c).unwrap());
-        ab.extend(p.a.pipe.out.drain(..).map(|(_, f)| f));
-        ba.extend(p.b.pipe.out.drain(..).map(|(_, f)| f));
-        for s in ids {
-            let (ha, hb) = (held(&p.a, s), held(&p.b, s));
-            for (name, here, other, there, coming, held_back) in [("a", &p.a, &p.b, &hb, &ba, p.b.pipe.full), ("b", &p.b, &p.a, &ha, &ab, p.a.pipe.full)] {
-                if !here.streams.caught_up(C, &s) {
-                    continue;
-                }
-                said += 1;
-                let mine = held(here, s);
-                // what this side served is applied there: each entry held, or its row kept to
-                // fetch by its want (spec/sync-judgement.md §4 Rows)
-                let unapplied: Vec<&BlobId> = mine.difference(there).filter(|b| !other.streams.known().present(&s, b)).collect();
-                assert!(unapplied.is_empty(), "seed {seed} step {step}: {name} says its source caught up, yet the source applied none of {unapplied:?}");
-                // this side read the source's stream to its end: what it holds is here, unless a
-                // message on its way or one it cannot push yet announces more (NetStream.tla
-                // CaughtUpHolds: ~dirty, ~inflight)
-                if coming.is_empty() && !held_back {
-                    assert!(there.is_subset(&mine), "seed {seed} step {step}: {name} says its source caught up, yet it lacks {:?}", there.difference(&mine).collect::<Vec<_>>());
-                }
-            }
-        }
-    }
-    said
-}
-
 fn deliver(to: &mut Side, now: u64, f: Frame) {
     let m = f.msg();
     let inc = match f {
@@ -2988,20 +2893,6 @@ fn deliver(to: &mut Side, now: u64, f: Frame) {
         Frame::Push(_) => Incoming::Push(m),
     };
     to.with(now, |st, c| st.message(c, C, inc));
-}
-
-// spec/sync-status.md §1 (caught up: another unit's traffic on the connection moves nothing of S's caught up): differential over random histories on two
-// units: this node holds what a source said caught up on one holds (it read the source's stream to
-// its end), and the source applied every message served to it (each entry held, or its row kept:
-// it is not caught up itself until it fetched them), whatever order the frames arrive in. A seed runner, so a
-// property: `OSIS_CAUGHT_START`/`OSIS_CAUGHT_SEEDS` (100 seeds at small size, 1000 under `OSIS_FULL=1`).
-#[test]
-#[ignore = "property"]
-fn caught_up_matches_what_each_side_holds_plain() {
-    let name = "caught_up_matches_what_each_side_holds_plain";
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_CAUGHT_START", "OSIS_CAUGHT_SEEDS", osis_base::testenv::large(0..1000));
-    let said = seeds.run(name, |s| format!("OSIS_CAUGHT_START={s} OSIS_CAUGHT_SEEDS=1"), |seed| caught_up_history(seed, 6));
-    osis_base::testenv::reach_floor("caught up said", said, 100, 1);
 }
 
 // spec/sync-streams.md §4 (Applying: a listing from the start replaces what the source holds as

@@ -21,10 +21,10 @@ failures:
 ---- order::known_plain stdout ----
 panicked at x.rs:1:1:
 known_plain: 2 of 8 seeds failed or hung:
-seed 41 (replay: OSIS_ORDER_SEED=41 cargo test x): order #3 reads Some
+seed 41 (replay: OSIS_ORDERS_START=41 cargo test x): order #3 reads Some
 
-seed 42, Lists (replay: OSIS_ORDER_SEED=42 cargo test x; as made; for check(42, Cfg { a: 1 })): h = vec![]
-seed 42, Lists (replay: OSIS_ORDER_SEED=42 cargo test x; as made; for check(42, Cfg { a: 1 })): h = vec![]
+seed 42, Lists (replay: OSIS_ORDERS_START=42 cargo test x; as made; for check(42, Cfg { a: 1 })): h = vec![]
+seed 42, Lists (replay: OSIS_ORDERS_START=42 cargo test x; as made; for check(42, Cfg { a: 1 })): h = vec![]
 
 ---- other_large stdout ----
 assertion failed: floor
@@ -147,7 +147,7 @@ def names(text):
 
 got = gate_failures.cargo_failures(FAILING + COUNT1)
 check("cargo names", [n for n, _ in got], ["order::known_plain", "other_large"])
-check("cargo seeds shown", got[0][1], ["seed 41 (replay: OSIS_ORDER_SEED=41 cargo test x)", "seed 42, Lists (replay: OSIS_ORDER_SEED=42 cargo test x)"])
+check("cargo seeds shown", got[0][1], ["seed 41 (replay: OSIS_ORDERS_START=41 cargo test x)", "seed 42, Lists (replay: OSIS_ORDERS_START=42 cargo test x)"])
 check("a panic without seeds", got[1][1], [])
 check("hung-seed exit", names(EXITED + COUNT1), [None])
 check("SIGKILL", names(KILLED + COUNT1), [None])
@@ -183,7 +183,7 @@ def summary(stages, expected=None):
 rc, out = summary([("default-tests", "101", FAILING + COUNT1), ("gate.sim", "1", SIM)])
 check("failures listed", (rc, out.split("\n")[-2]), (1, "== gate FAILED: 4 failures"))
 check("a failure named", "FAILED gate.sim  sim-sweep:three_random\n" in out, True)
-check("seed lines shown", "seed 42, Lists (replay: OSIS_ORDER_SEED=42 cargo test x)\n" in out, True)
+check("seed lines shown", "seed 42, Lists (replay: OSIS_ORDERS_START=42 cargo test x)\n" in out, True)
 for what, text in [("hung-seed exit", EXITED), ("SIGKILL", KILLED), ("crash after summary", LATE), ("doctest", DOCTEST)]:
     rc, out = summary([("default-tests", "101", FAILING + text + "error: 2 targets failed:\n")])
     check(f"{what}: counted", (rc, out.split("\n")[-2]), (1, "== gate FAILED: 3 failures"))
@@ -205,7 +205,7 @@ rc, out = summary([("default-tests", "0", ""), ("gate.sim", "0", "")])
 check("pass", (rc, out), (0, "== test stages: 2 run of 2, 0 failed\n"))
 # the property and sim stages' runs by CPU-s: runner summary lines (not progress lines), the order
 # harness's `NAME (SIZE)` line naming test NAME_SIZE, then tests with no line
-PROPS = """a::p_large: 3 seeds from 0 (OSIS_COVERED_START=0)
+PROPS = """a::p_large: 3 seeds from 0 (OSIS_CLAIMED_START=0)
 a::p_large: 1 of 3 run, 0 failing, 0 hung, 16 threads, 60.0 s, 900.0 CPU-s (running)
 a::p_large: 3 of 3 run, 0 failing, 0 hung, 16 threads, 70.5 s, 1000.5 CPU-s
 test a::p_large ... ok

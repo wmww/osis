@@ -232,18 +232,16 @@ fn msg() -> Ak {
     ak("t:msg.0")
 }
 
-/// The signal `Step::Signal` writes.
+/// A signal aspect the base setting names (spec/history.md §7 Signals).
 fn sig() -> Ak {
     ak("t:sig~0")
 }
 
-/// The aspect a purge of `commit` on `t` names: its signal or message write if it has one on
-/// `t`, else `t:reg.0` (a register write).
+/// The aspect a purge of `commit` on `t` names: its message write if it has one on `t`, else
+/// `t:reg.0` (a register write).
 fn purged_ak(e: &osis_engine::Engine, commit: &CommitId, t: Tid) -> Ak {
     let on = |x: &Ak| e.header(commit).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t && a.ak == *x));
-    if on(&sig()) {
-        sig()
-    } else if on(&msg()) {
+    if on(&msg()) {
         msg()
     } else {
         ak("t:reg.0")

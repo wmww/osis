@@ -649,7 +649,7 @@ pub(crate) fn resolve_held(j: &mut crate::engine::judge::Judge<'_, '_>, h: &mut 
 ///
 /// A wait ends as the held set grows, and a validity falling may start one again: an applied
 /// commit whose every held part turns unjudgeable pends again (`atomic::pend_again`), so what
-/// applies is one result for every order (`tests/it` `order::held_set_decides` plays them).
+/// applies is one result for every order.
 pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, skip: &BTreeSet<usize>, origin: Origin, known: &mut Option<osis_commit::Signed>) -> Result<Exam> {
     // its blob waits taken on from what arrived for them (this transaction's holds among them)
     walks::take_on(tx, id)?;

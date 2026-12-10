@@ -1,13 +1,13 @@
 //! Applying a delta a piece at a time leaves what applying it whole does (notes/
-//! engine-paged.md, Streamed apply; spec/crdt.md §8): the same random history runs in two worlds
-//! of four nodes, one applying every part decoded whole through the pre-streaming join
+//! engine-paged.md, Streamed apply; spec/crdt.md §8): scripted histories run in two worlds of four
+//! nodes, one applying every part decoded whole through the pre-streaming join
 //! (`Core::whole_apply`, `oracle::join_into_state`; every other decision of a part's apply is
-//! `atomic::join_part`'s in both worlds), and after every step each node's ingest outcomes,
-//! states and indexes must agree, and after the last when each body was replaced. Histories: paged maps and sets filled, edited and
-//! replaced (root resets), turned into registers (encoding changes), a map with a paged part
-//! and unpaged entries in one aspect, multi-aspect commits, compaction snapshots, writes by a
-//! node without the role (invalid deltas, un-merging), bounded retention (when replaced), and partial,
-//! reordered deliveries, some first without their pages (pending, then applied).
+//! `atomic::join_part`'s in both worlds), and each node's ingest outcomes, states, indexes and
+//! when each body was replaced must agree. Histories: paged maps and sets filled, edited and
+//! replaced (root resets), turned into registers (encoding changes), a map with a paged part and
+//! unpaged entries in one aspect, multi-aspect commits, compaction snapshots, writes by a node
+//! without the role (invalid deltas, un-merging), bounded retention (when replaced), and
+//! deliveries some first without their pages (pending, then applied).
 
 use crate::local_peer::{LocalPeer, Package};
 use crate::Mutation;
@@ -98,13 +98,6 @@ fn s(i: u64, g: u64) -> Value {
     Value::Str(format!("value-{i:08}-g-{g:08}"))
 }
 
-/// A random paged map: a half to two and a half times `ENTRIES` fat entries at a random key offset.
-fn big_map(r: &mut Rng, g: u64) -> Value {
-    let n = ENTRIES / 2 + r.below(2 * ENTRIES);
-    let off = r.below(ENTRIES / 2);
-    Value::Map((0..n).map(|i| (Value::Int((i + off) as i64), fat(i, g))).collect())
-}
-
 /// Entries of the hand-written tests' paged collections: enough that an un-merge or delete of
 /// some keeps the rest paged. Cost follows the entry count, so each entry is fat: together they
 /// span `WIRE_PIECES` wire chunks of the mean size (`CHUNK_MIN` plus the content-defined cut's
@@ -127,22 +120,12 @@ fn fat_map(n: u64, g: u64) -> Value {
     Value::Map((0..n).map(|i| (Value::Int(i as i64), fat(i, g))).collect())
 }
 
-/// A hand-written fill of aspect `asp` (`fill_value`'s shapes, `ENTRIES` fat entries).
+/// A fill of aspect `asp`: `ENTRIES` fat entries in a map, a map's field or a set.
 fn fixed_fill(asp: usize, g: u64) -> Value {
     match asp {
         0 => fat_map(ENTRIES, g),
         1 => Value::Map(osis_base::ValueMap::from([(Value::Str("big".into()), fat_map(ENTRIES, g)), (Value::Str("x".into()), Value::Int(g as i64))])),
         2 => Value::Set((0..ENTRIES).map(|i| fat(i, g)).collect()),
-        _ => Value::Int(g as i64),
-    }
-}
-
-/// The value of aspect `asp` after a fill.
-fn fill_value(asp: usize, r: &mut Rng, g: u64) -> Value {
-    match asp {
-        0 => big_map(r, g),
-        1 => Value::Map(osis_base::ValueMap::from([(Value::Str("big".into()), big_map(r, g)), (Value::Str("x".into()), Value::Int(g as i64))])),
-        2 => Value::Set((0..ENTRIES / 2 + r.below(2 * ENTRIES)).map(|i| fat(i + r.below(3), g)).collect()),
         _ => Value::Int(g as i64),
     }
 }
@@ -198,96 +181,11 @@ impl World {
         f(&mut m);
         self.lp.peers[by].commit(m).unwrap().unwrap()
     }
-    /// Runs one step of the script; every world draws the same numbers.
-    fn step(&mut self, r: &mut Rng, g: u64) {
-        let aks = aks();
-        let by = r.below(NODES as u64) as usize;
-        let what = r.below(10);
-        let asp = r.below(3) as usize;
-        let t = self.t;
-        let mut m = Mutation::new();
-        match what {
-            // a fill, a replace (a root reset), or a multi-aspect commit
-            0..=2 => {
-                let v = fill_value(asp, r, g);
-                if what == 1 {
-                    m.replace(t, &aks[asp], &v).unwrap();
-                } else {
-                    m.set(t, &aks[asp], &v).unwrap();
-                }
-                if what == 2 {
-                    m.set(t, &aks[3], &Value::Int(g as i64)).unwrap();
-                }
-                // purgeable by every writer, or the untyped default
-                if r.below(3) < 2 {
-                    m.purge_by(t, &aks[asp], PurgeBy::Writer).unwrap();
-                }
-            }
-            3 | 4 => {
-                let cur = self.lp.peers[by].engine.get(&t, &aks[asp]).unwrap();
-                m.set(t, &aks[asp], &edited(cur, r, g)).unwrap();
-            }
-            // another encoding over a paged collection
-            5 => {
-                m.set(t, &aks[asp], &Value::Int(g as i64)).unwrap();
-            }
-            6 => {
-                let c = self.lp.peers[by].engine.snapshot(&t, &aks[asp]);
-                self.log.push(format!("snapshot by {by}: {c:?}"));
-                return;
-            }
-            _ => {
-                self.send(r);
-                return;
-            }
-        }
-        let c = self.lp.peers[by].commit(m);
-        self.log.push(format!("commit by {by}: {c:?}"));
-    }
-
-    /// Delivers the commits on T one node holds that another lacks, in a random order, some
-    /// first without their pages (what else each holds, its own root's, draws nothing).
-    fn send(&mut self, r: &mut Rng) {
-        let from = r.below(NODES as u64) as usize;
-        let to = (from + 1 + r.below(NODES as u64 - 1) as usize) % NODES;
-        let t = self.t;
-        let mut pks: Vec<Package> = self.lp.packages_for(from, to).unwrap();
-        pks.retain(|p| osis_commit::CommitBlob::decode(&p.bytes).is_ok_and(|b| b.header.aspects.iter().any(|a| a.tid == t)));
-        // a commit applied as its header with parts waiting is still sent
-        let held: Vec<CommitId> = self.lp.peers[to].engine.commit_ids();
-        let waiting: Vec<CommitId> = self.lp.peers[to].engine.pending().into_iter().map(|x| x.0).collect();
-        pks.retain(|p| !held.contains(&p.id) || waiting.contains(&p.id));
-        for i in (1..pks.len()).rev() {
-            pks.swap(i, r.below(i as u64 + 1) as usize);
-        }
-        for pk in pks {
-            if !pk.blobs.is_empty() && r.below(3) == 0 {
-                let bare = Package { blobs: Vec::new(), ..pk.clone() };
-                let out = deliver(&mut self.lp, to, &bare);
-                self.log.push(format!("{from}->{to} bare {:?}: {out}", pk.id));
-            }
-            let out = deliver(&mut self.lp, to, &pk);
-            self.log.push(format!("{from}->{to} {:?}: {out}", pk.id));
-        }
-    }
 
     /// Node 0 removes the rogue with a frontier before all its writes.
     fn lower(&mut self) {
         let c = lower_peer(self, ROGUE);
         self.log.push(format!("lower: {c:?}"));
-    }
-
-    fn sync(&mut self) {
-        for from in 0..NODES {
-            for to in 0..NODES {
-                if from != to {
-                    for pk in self.lp.packages_for(from, to).unwrap() {
-                        let out = deliver(&mut self.lp, to, &pk);
-                        self.log.push(format!("{from}->{to} {:?}: {out}", pk.id));
-                    }
-                }
-            }
-        }
     }
 
     /// What must agree: per node, every aspect's state and read, what pends, and the indexes,
@@ -352,58 +250,6 @@ fn first_diff(x: &str, y: &str, names: [&str; 2]) -> String {
     path.reverse();
     let tail = |v: &[&str]| v[i.min(v.len())..(i + 8).min(v.len())].join("\n");
     format!("at line {i} under\n{}\n--- {}\n{}\n--- {}\n{}", path.join("\n"), names[0], tail(&a), names[1], tail(&b))
-}
-
-/// Runs `steps` steps of seed `seed` in both worlds, comparing after each, the stored states
-/// with the cached ones and when each body was replaced after the last (`stored_each`: the
-/// stored states after each).
-fn differential(seed: u64, steps: u64, stored_each: bool) -> BTreeMap<&'static str, u64> {
-    osis_base::costs::take();
-    let (mut lp, t) = build(seed);
-    let mut old = of(lp.copy().unwrap(), t, true);
-    let mut new = of(lp, t, false);
-    let (mut rn, mut ro) = (Rng::new(seed), Rng::new(seed));
-    for g in 0..=steps {
-        if g == steps {
-            new.sync();
-            old.sync();
-        } else if g == steps / 2 {
-            new.lower();
-            old.lower();
-        } else {
-            new.step(&mut rn, g);
-            old.step(&mut ro, g);
-        }
-        assert_eq!(new.log, old.log, "seed {seed} step {g}: outcomes differ");
-        let stored = stored_each || g == steps;
-        let (a, b) = (new.seen(stored, g == steps, false), old.seen(stored, g == steps, false));
-        assert_eq!(a.len(), b.len(), "seed {seed} step {g}: held commits differ");
-        if a != b {
-            let (a, b) = (new.seen(false, g == steps, true), old.seen(false, g == steps, true));
-            let (x, y) = a.iter().zip(&b).find(|(x, y)| x != y).unwrap();
-            panic!("seed {seed} step {g}: page-by-page apply differs from whole\n{}\nlog {:#?}", first_diff(x, y, ["page by page", "whole"]), new.log);
-        }
-    }
-    let mut c: BTreeMap<&'static str, u64> = osis_base::costs::take().into_iter().map(|(k, _, n)| (k, n)).collect();
-    c.insert("waited for pages", new.log.iter().filter(|l| l.contains("WaitBlobs")).count() as u64);
-    c
-}
-
-#[test]
-#[ignore = "property"]
-fn paged_apply_matches_whole_plain() {
-    let c = differential(0, 14, false);
-    // the history reached what it is for: paged deltas streamed, a reset joined by pages, a
-    // commit waiting for its pages
-    assert!(["apply: piece", "reset: by pages", "waited for pages"].iter().all(|k| c.get(k).is_some_and(|n| *n > 0)), "{c:?}");
-}
-
-#[test]
-#[ignore = "property"]
-fn paged_apply_matches_whole_large() {
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_PAGED_APPLY_START", "OSIS_PAGED_APPLY_SEEDS", osis_base::testenv::large(1..25));
-    let replay = |s: u64| format!("OSIS_PAGED_APPLY_START={s} OSIS_PAGED_APPLY_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact apply::tests_paged::paged_apply_matches_whole_large");
-    seeds.run("apply::tests_paged::paged_apply_matches_whole_large", replay, |seed| differential(seed, 30, true));
 }
 
 /// Runs `script` in a world applying page by page and in one applying whole, then compares
@@ -1842,50 +1688,6 @@ fn walk_fill(w: &mut World, pk: &Package, one: bool) -> (usize, bool) {
     let waits = e.pending().into_iter().any(|x| x.0 == pk.id);
     e.put_blobs(pk.blobs.clone()).unwrap();
     (rounds, waits)
-}
-
-/// spec/sync-streams.md (page discovery), spec/wire.md §6: every value an honest writer commits,
-/// paged small, is fetched whole by sync's walk alone and applies: the reference model's bulk
-/// values over every encoding (nested maps, sets, lists, structs, enums), and large values
-/// standing alone, in a list of links in a register, and as one-link lists in the entries of a
-/// paged map (the walk takes a list of links for a position's tree; their blobs are tree roots).
-#[test]
-#[ignore = "property"]
-fn honest_values_sync_through_the_fetch_walk_plain() {
-    use crdt_model::r#gen::{Rng as MRng, bulk_value, kitchen_sink};
-    let params = small_pages();
-    let a = aks()[1].clone();
-    let big = |i: u64| Value::Str(format!("{:x}", i % 16).repeat(osis_base::format::CHUNK_THRESHOLD + 1 + i as usize));
-    let name = "apply::tests_paged::honest_values_sync_through_the_fetch_walk_plain";
-    let seeds = osis_base::testenv::Seeds::from_env("OSIS_HONEST_PAGES_START", "OSIS_HONEST_PAGES_SEEDS", 0..8);
-    let replay = |s: u64| format!("OSIS_HONEST_PAGES_START={s} OSIS_HONEST_PAGES_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact {name}");
-    seeds.run(name, replay, |seed| {
-        // per seed thread: the page parameters are the thread's
-        let _pages = osis_crdt::PageParams::set_test(Some(params));
-        let mut r = MRng(seed + 1);
-        let generated = osis_base::decode(&bulk_value(&mut r, &kitchen_sink(), 0).canonical(), &osis_base::Limits::DEFAULT).unwrap();
-        let mut v = vec![(Value::Str("gen".into()), generated)];
-        // large values in two of any eight consecutive seeds, sized by the seed's place among
-        // them (an offset seed's own number would size a value past memory)
-        let k = seed % 8;
-        if k < 2 {
-            v.push((Value::Str("lone".into()), big(k * 100)));
-            v.push((Value::Str("list".into()), Value::List(vec![big(k * 100 + 1), big(k * 100 + 2)])));
-            v.push((Value::Str("map".into()), Value::Map((0..12).map(|i| (Value::Int(i), Value::List(vec![big(k * 100 + 10 + i as u64)]))).collect())));
-        }
-        let v = Value::Map(v.into_iter().collect());
-        let mut w = world_under(params);
-        let t = w.t;
-        let c = w.commit(0, |m| { m.set(t, &a, &v).unwrap(); });
-        let pk = w.lp.peers[0].engine.package(&c).unwrap().unwrap();
-        let (rounds, waits) = walk_fill(&mut w, &pk, false);
-        assert!(!waits, "seed {seed}: left waiting after {rounds} rounds");
-        let want = w.lp.peers[0].engine.get(&t, &a).unwrap();
-        assert!(want.is_some() && w.lp.peers[3].engine.get(&t, &a).unwrap() == want, "seed {seed}: node 3 reads what node 0 does");
-        // every value pages under the small pages (the generated one alone too): the walk takes
-        // more than one round
-        assert!(rounds > 1, "seed {seed}: fetched in one round, nothing paged");
-    });
 }
 
 /// spec/sync-streams.md (page discovery), spec/crdt.md §3.3 rule 7: the walk follows paged
