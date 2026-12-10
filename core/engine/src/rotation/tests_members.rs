@@ -754,8 +754,7 @@ fn lacking_carried_keyset() {
     assert_eq!(leaked(&mut lp, 4, &[m, a], d, start), Vec::<Tid>::new());
 }
 
-// spec/keys.md §5 (Stale reads the state's boxes), §11 Blocked (left out with nothing recorded),
-// notes/role-inputs-design.md §3 Arrival order: a rotation applied while its epoch waits strips
+// spec/keys.md §5 (Stale), §11 Blocked, notes/role-inputs-design.md §3 Arrival order: a rotation applied while its epoch waits strips
 // boxes at an epoch still current. a0 rotates A onto M's knowing keyset kk (e1); Z re-keys M (k2)
 // and a0 rotates A onto it (e2), removing e1's boxes. W gets a0's rotation without k2's commit,
 // so e2 waits there and e1 stays current with no box to M in W's state. W reads M as left out at
