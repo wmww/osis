@@ -47,10 +47,18 @@ others are built and numbered again (`mutant-<k>.log` is the k-th of those, not 
 given): read a row's log by the path printed with it, and recheck a "none" by hand. MUTATE_HEAVY=1 runs the tests in holds of tools/heavy,
 MUTATE_PER_HOLD mutations per hold (never run mutate.py itself under it: a batch would hold the
 lock for its whole length). A second run in one worktree while one runs is refused.
+
+Each mutation runs only the tests that reach its sites: a batch's unmutated run (a hold of its own)
+records, per test, every site its threads reach (a planted site prints a marker once per thread,
+captured as the test's stdout, `--show-output`); a mutation then runs each binary with `--exact` and
+the tests that reached it, or not at all ("reached by no test"). A binary failing unmutated, or not
+printing libtest's `successes:`/`failures:` sections, runs whole. A site reached only from a thread
+outliving its test (a runtime shared across tests) is credited to the test that spawned the thread.
 The variable is read once per site, so a plant in a hot path costs nothing per call."""
 import difflib, fcntl, importlib.machinery, importlib.util, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 VAR = "OSIS_MUTANT"
+REACH, MARK = "OSIS_MUTANT_REACH", "MUTATE_REACHED"
 TOOLS = os.path.dirname(os.path.abspath(__file__))
 _l = importlib.machinery.SourceFileLoader("heavy", os.path.join(TOOLS, "heavy"))
 heavy = importlib.util.module_from_spec(importlib.util.spec_from_loader("heavy", _l))
@@ -90,8 +98,9 @@ def caps(bins, base):
 
 
 def run_bins(bins, mutants, timeouts):
-    """Per mutation (`mutants`: the OSIS_MUTANT value of each, None for none set), each binary's
-    (built path, exit code, output, wall s, timed out). `bins` are tools/heavy's recorded runs (a
+    """Per mutation (`mutants`: each its OSIS_MUTANT value, None for none set, and per binary the
+    argv it runs, None to skip it: `scoped`), each binary's (built path, exit code, output, wall s,
+    timed out). `bins` are tools/heavy's recorded runs (a
     copy's argv, cwd, cargo's env, the built path), run side by side (a binary's slow tail leaves
     cores to the others), each killed (its process tree) past its cap in `timeouts`; None: the
     unmutated run first, its result first, the caps from it (`caps`). MUTATE_HEAVY: MUTATE_PER_HOLD
@@ -111,13 +120,31 @@ def run_bins(bins, mutants, timeouts):
     return out + [run_one(bins, i, timeouts) for i in mutants]
 
 
+def scoped(b, tests):
+    """Binary run `b`'s argv narrowed to `tests` (`reached`): the unmutated run's own selection, so
+    its ignored-test flags stay; None: no test of it reaches the plant."""
+    if tests is None:
+        return b["argv"]
+    if not tests:
+        return None
+    a = b["argv"][1:]
+    keep = (["--include-ignored"] if {"--ignored", "--include-ignored"} & set(a) else []) + [x for x in a if x.startswith("--test-threads")]
+    return [b["argv"][0], *keep, "--exact", *sorted(tests)]
+
+
 def run_one(bins, i, timeouts):
+    """`i`: (OSIS_MUTANT value, per binary its argv or None to skip it) or None for the unmutated
+    run, which records what each test reaches (REACH, `--show-output`)."""
     with tempfile.TemporaryDirectory(prefix="mutate-out-") as d:
         runs, t0 = [], time.time()
         for k, b in enumerate(bins):
             f = open(os.path.join(d, str(k)), "w+")
-            e = dict(b["env"], **({VAR: i} if i is not None else {}))
-            runs.append([b["bin"], f, subprocess.Popen(b["argv"], cwd=b["cwd"], env=e, stdout=f, stderr=subprocess.STDOUT), None, False])
+            argv = b["argv"] + ["--show-output"] if i is None else i[1][k]
+            if argv is None:
+                runs.append([b["bin"], f, None, 0.0, False])
+                continue
+            e = dict(b["env"], **({REACH: "1"} if i is None else {VAR: i[0]} if i[0] is not None else {}))
+            runs.append([b["bin"], f, subprocess.Popen(argv, cwd=b["cwd"], env=e, stdout=f, stderr=subprocess.STDOUT), None, False])
         while True:
             for r, cap in zip(runs, timeouts):
                 if r[3] is None and r[2].poll() is not None:
@@ -132,9 +159,28 @@ def run_one(bins, i, timeouts):
         res = []
         for (exe, f, p, wall, killed), cap in zip(runs, timeouts):
             f.seek(0)
-            res.append((exe, p.returncode, f.read() + (f"\nmutate: killed after {wall:.0f} s (cap {cap:.0f} s)\n" if killed else ""), wall, killed))
+            if p is None:
+                res.append((exe, 0, "mutate: no test here reaches the plant\n", 0.0, False))
+            else:
+                res.append((exe, p.returncode, f.read() + (f"\nmutate: killed after {wall:.0f} s (cap {cap:.0f} s)\n" if killed else ""), wall, killed))
             f.close()
     return res
+
+
+def reached(text):
+    """Per mutation, the tests whose captured stdout (`--show-output`) says they reached it; None
+    where the output is no libtest's under `--show-output` (no `successes:` or `failures:`): its
+    mutations run unscoped."""
+    if not re.search(r"^(successes|failures):$", text, re.M):
+        return None
+    out, name = {}, None
+    for l in text.splitlines():
+        m = re.fullmatch(r"---- (\S+) stdout ----", l)
+        if m:
+            name = m.group(1)
+        elif l.startswith(MARK + " ") and name:
+            out.setdefault(l.split()[1], set()).add(name)
+    return out
 
 
 _LOCK = []
@@ -306,7 +352,13 @@ def main(argv):
     def wrap(i):
         """The text before and after OLD planted in a batch: `(if <OSIS_MUTANT is i> { NEW } else { OLD })`."""
         # the variable read once per site: a read per call slows hot paths several-fold
-        on = f'{{ static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *ON.get_or_init(|| std::env::var_os("{VAR}").is_some_and(|v| v == "{group[i]}")) }}'
+        # under REACH (the unmutated run) each test thread reaching the site says so once, on its
+        # captured stdout: `--show-output` prints it under the test's name (`reached`)
+        reach = (f'static R: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); '
+                 f'if *R.get_or_init(|| std::env::var_os("{REACH}").is_some()) {{ '
+                 f'thread_local! {{ static HIT: std::cell::Cell<bool> = const {{ std::cell::Cell::new(false) }}; }} '
+                 f'if !HIT.with(|h| h.replace(true)) {{ print!("\\n{MARK} {group[i]}\\n"); }} }} ')
+        on = f'{{ {reach}static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new(); *ON.get_or_init(|| std::env::var_os("{VAR}").is_some_and(|v| v == "{group[i]}")) }}'
         return f"(if {on} {{ {muts[i][2]} }} else {{ ", " })"
 
     def emit(path, text, lo, hi, ss, out, chunks=None):
@@ -409,17 +461,23 @@ def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
     os.makedirs(out_dir, exist_ok=True)
     per = max(1, int(os.environ.get("MUTATE_PER_HOLD", "1")))
     # a batch first runs its binaries unmutated, in the first hold: their walls set the caps
-    done, timeouts = {}, None if n > 1 else caps(bins, None)
+    done, timeouts, reach = {}, None if n > 1 else caps(bins, None), [None] * len(bins)
     for i, row in enumerate(rows):
         if i not in done:
             ids = list(range(i, min(i + per, len(rows))))
-            res = run_bins(bins, [str(k) if n > 1 else None for k in ids], timeouts)
             if timeouts is None:
-                base, res = res[0], res[1:]
+                base = run_bins(bins, [], None)[0]
                 timeouts = caps(bins, base)
                 bad = [f"{os.path.basename(exe)} exited {rc}" for exe, rc, *_ in base if rc]
                 if bad:
-                    print(f"mutate: unmutated, {', '.join(bad)}: a failure below may not be the plant's", file=sys.stderr)
+                    print(f"mutate: unmutated, {', '.join(bad)}: a failure below may not be the plant's (its binary runs unscoped)", file=sys.stderr)
+                # a binary failing unmutated may have failed where its reach would show: unscoped
+                reach = [reached(text) if not rc else None for _, rc, text, *_ in base]
+            if n > 1:
+                plan = [(str(k), [scoped(b, None if r is None else r.get(str(k), set())) for b, r in zip(bins, reach)]) for k in ids]
+            else:
+                plan = [(None, [b["argv"] for b in bins]) for _ in ids]
+            res = run_bins(bins, plan, timeouts)
             done.update(zip(ids, res))
         failed, out, ran = [], [], 0
         for exe, rc, text, wall, killed in done.pop(i):
@@ -435,7 +493,8 @@ def built(muts, group, given, rest, cargo_args, test_args, planted, sites, rec):
         with open(log, "w") as f:
             f.write("".join(out))
         # a filter matching no test is no catch: say so, never "none"
-        print(f"{row} {', '.join(failed) if failed else 'none' if ran else 'no test ran'} |", flush=True)
+        idle = 'reached by no test' if out and all(o.endswith("mutate: no test here reaches the plant\n") for o in out) else 'no test ran'
+        print(f"{row} {', '.join(failed) if failed else 'none' if ran else idle} |", flush=True)
         # every row names its log: after a mutation that does not build the rest are built again
         # and numbered anew, so mutant-<k> is not the k-th mutation given
         print(f"mutate: mutation {i}'s output: {log}", file=sys.stderr)

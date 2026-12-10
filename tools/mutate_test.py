@@ -4,8 +4,8 @@ env): each mutation runs copies of the binaries built for it, with cargo's env a
 a rebuild while a MUTATE_HEAVY run waits for the lock changes nothing it runs; the file is put back
 before the run; an OLD that is not an expression is refused before building; a mutation that does
 not build in a batch is built alone; a file with uncommitted changes is refused; planted files go
-back on a signal mid-build, and edits made during the build are kept without the plants. Exit 1 on
-a mismatch."""
+back on a signal mid-build, and edits made during the build are kept without the plants; each
+mutation runs only the tests that reached its sites unmutated. Exit 1 on a mismatch."""
 import fcntl, json, os, signal, subprocess, sys, tempfile, time
 
 sys.dont_write_bytecode = True
@@ -123,6 +123,20 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     check("--sites", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
           (0, ["| `%s`: `c` -> `!c` | none |" % src, "| `%s`: `d` -> `!d` | t |" % src]))
 
+    # scoping: the unmutated run (REACH, --show-output) says which tests reach each site; a
+    # mutation runs only those (`--exact`), and a binary no test of which reaches it not at all
+    calls = os.path.join(d, "calls")
+    with open(exe, "w") as f:
+        f.write('#!/bin/sh\necho "$OSIS_MUTANT|$*" >> %s\necho "running 1 test"\n'
+                'if [ -n "$OSIS_MUTANT_REACH" ]; then printf "test t ... ok\\n\\nsuccesses:\\n\\n---- t stdout ----\\nMUTATE_REACHED 1\\n\\nsuccesses:\\n    t\\n"; exit 0; fi\n'
+                'if [ "$OSIS_MUTANT" = 1 ]; then echo "test t ... FAILED"; exit 101; fi\necho "test t ... ok"\n' % calls)
+    p = mutate(src, "c", "!c", src, "d", "!d", "--", "-p", "x", "--", "--include-ignored", "--skip", "u")
+    out, _ = p.communicate()
+    check("scoped: rows", (p.returncode, [l for l in out.splitlines() if not l.startswith("   limit ")]),
+          (0, ["| `%s`: `c` -> `!c` | reached by no test |" % src, "| `%s`: `d` -> `!d` | t |" % src]))
+    check("scoped: runs", open(calls).read().splitlines(), ["|--include-ignored --skip u --show-output", "1|--include-ignored --exact t"])
+    os.remove(calls)
+
     # a filter matching no test is no catch, never "none"
     with open(exe, "w") as f:
         f.write('#!/bin/sh\necho "running 0 tests"\n')
@@ -152,7 +166,7 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
           (0, ["| `%s`: `a < b && c` -> `false` | none |" % src, "| `%s`: `c` -> `!c` | t |" % src]))
     built = open(seen).read()
     outer = built.index('== "0")) } { false } else { ')
-    check("nested: inner inside the outer's OLD branch", (built.count("OnceLock::new()") == 2, outer < built.index('== "1")) } { !c } else { c })')),
+    check("nested: inner inside the outer's OLD branch", (built.count("static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new()") == 2, outer < built.index('== "1")) } { !c } else { c })')),
           (True, True))
     check("nested: file put back", open(src).read(), "fn f() -> bool { a < b && c }\n")
     os.remove(env["FAKE_ARGS"])
