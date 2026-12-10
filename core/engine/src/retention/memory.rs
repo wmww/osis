@@ -285,16 +285,17 @@ fn may_supersede(q: &Fragment) -> bool {
 
 /// Whether writes `q` of an author supersede its earlier writes `p` on one aspect (spec/sync-compaction.md
 /// §2 Superseded parts): `p` expires (`p_exp`), `q` too and no earlier (`q_exp`), neither carries a reset, every write of `q` is
-/// later than every write of `p` and none is into a record it did not create (it would be
-/// hidden with `p`'s), and `p` joined into `q` reads as `q` alone (a cursor's newer entry at
-/// its key, a register's newer write). While `q` is held nothing reads `p`, and `p` goes first.
+/// later than every write of `p`, none of `p`'s is into a record it did not create (the read
+/// hides that record without its creation, so the read cannot tell `p` is lost), and `p` joined
+/// into `q` reads as `q` alone (a cursor's newer entry at its key, a register's newer write).
+/// While `q` is held nothing reads `p`, and `p` goes first.
 pub(crate) fn supersedes(q: &Fragment, q_exp: Option<u64>, p: &Fragment, p_exp: Option<u64>) -> bool {
     let Some(tp) = p_exp else { return false };
     // a superseder expires, no earlier than `p`: a plain one could be absorbed
     // by a cover that does not supersede `p`, and a node getting only the cover would hold `p`;
     // a reset in either part would make the relation intransitive or drop a tombstone, and the
     // drop order-dependent
-    if q_exp.is_none_or(|t| t < tp) || !may_supersede(q) || p.has_any_reset() || q.holds_uncreated() {
+    if q_exp.is_none_or(|t| t < tp) || !may_supersede(q) || p.has_any_reset() || p.holds_uncreated() {
         return false;
     }
     let Some(newest_p) = p.writes().into_iter().filter_map(|(_, ts)| ts).max() else { return false };
@@ -307,3 +308,37 @@ pub(crate) fn supersedes(q: &Fragment, q_exp: Option<u64>, p: &Fragment, p_exp: 
     j.read() == q.read()
 }
 
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use osis_base::{Tid, Ts, Value, ValueMap};
+    use osis_crdt::{AnyView, DeltaBuilder, Fragment, Op, PathOp, PathSeg, Session, Source, Writer};
+
+    fn src(n: u8) -> Source {
+        Source::session(Session { node: Tid::from_bytes([n; 15]), nonce: [0; osis_crdt::SESSION_NONCE_LEN] })
+    }
+
+    /// `n`'s delta of `op` at `path` over `st`, stamped `ts`.
+    fn delta(st: &Fragment, n: u8, ts: u64, path: &[&str], op: Op) -> Fragment {
+        let mut b = DeltaBuilder::new(st, Writer::new(Ts::from_u64(ts).unwrap(), src(n), ts));
+        let path = path.iter().map(|k| PathSeg::Key(Value::Str((*k).into()))).collect();
+        b.apply(&PathOp { path, op }, &AnyView).unwrap();
+        b.finish().unwrap().0
+    }
+
+    // spec/sync-compaction.md §2 Superseded parts: node 1 creates record `k`; node 2 writes
+    // `k.a` into it (`p`), then later `k.b` or `m` (`q`). Without the creation `k` reads as
+    // nothing, so read equality cannot tell that dropping `p` loses `k.a` wherever the creation
+    // is held: a part writing into a record it does not create is never superseded.
+    #[test]
+    fn a_write_into_anothers_record_is_never_superseded() {
+        let inner = |k: &str| Value::Map(ValueMap::from_iter([(Value::Str(k.into()), Value::Int(1))]));
+        let st = delta(&Fragment::default(), 1, 1, &["k"], Op::Set(inner("z")));
+        let p = delta(&st, 2, 10, &["k", "a"], Op::Set(Value::Int(1)));
+        for q in [delta(&st, 2, 20, &["k", "b"], Op::Set(Value::Int(2))), delta(&st, 2, 20, &["m"], Op::Set(Value::Int(2)))] {
+            assert!(!super::supersedes(&q, Some(100), &p, Some(50)), "{q:?}");
+        }
+        assert!(p.holds_uncreated() && p.read() == Some(Value::Map(ValueMap::new())), "k hidden in p alone");
+    }
+}

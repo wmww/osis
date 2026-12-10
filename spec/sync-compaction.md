@@ -61,7 +61,8 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
     - The superseding commit and part qualify when all of these hold:
       - its `expires` is not earlier;
       - it carries no reset;
-      - each of its writes has a later `ts` than every write of the superseded part and is not into a record it does not create;
+      - each of its writes has a later `ts` than every write of the superseded part;
+      - the superseded part writes into no record it does not create;
       - its delta joined with the superseded part reads (spec/crdt.md §4.4) as it does alone.
     - This is judged when the superseding part is held valid (on arrival, at its build, or when it turns valid) and when the superseded part's writes go at its expiry.
     - The dropped part's writes then vanish whole, as if never applied, at every node, its author included.
