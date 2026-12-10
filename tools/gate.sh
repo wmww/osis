@@ -307,7 +307,12 @@ fuzz() { step fuzz_check; }
 # a core change reaching the GUI packages without touching libs/kit/ or app/: no GUI tests, lints or
 # Android check, only this, so a core API change that breaks the app still fails
 # shellcheck disable=SC2086
-gui_check() { limited gate.gui-check cargo check $gui_checked --all-targets --locked; }
+# A target's first check builds every GUI dependency (about 870 CPU-s): a setup cost, judged as
+# `build` until a check has passed in this target.
+gui_check() {
+  local n=gate.gui-check; [ -e target/.gui-checked ] || n=build
+  limited $n cargo check $gui_checked --all-targets --locked; touch target/.gui-checked
+}
 # every binary the tests run, built unlocked with the runs' own cargo arguments, so the hold only runs
 builds() {
   while IFS= read -r l; do
