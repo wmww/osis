@@ -425,11 +425,6 @@ fn note_rows(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, d: Delta) -> Result<()> {
                 tx.txn.table_remove(from, &fk, Shred::Yes)?;
                 tx.txn.table_remove(to, &tk, Shred::Yes)?;
                 moved.push((target, ak.clone()));
-                // a need of the target went (a strong): judged once the pass ends
-                // (`retention::needed`)
-                if kind == RefKind::Strong {
-                    tx.core.note_lost(target);
-                }
                 tx.core.ix.closure.note_row(*source, target);
             } else {
                 tx.txn.table_put(from, &fk, new.to_be_bytes().to_vec(), Shred::No)?;

@@ -59,7 +59,7 @@ Plants (timeline.rs, graph.rs, types.rs, paths/walk.rs) that fail no osis-perm, 
   - `retention/freed.rs`: `refs.blobs.contains(&l.blob)` as `false`; `done.is_empty()` as `false`.
   - `retention/bounds.rs`: `last > k` as `true`; `m.aspect(tid, ak).is_some_and(|ai| !m.body_gone(ai) && !m.missing(ai) && m.valid_at(ai))` as `true`; in `engine/reads.rs` (`Reads::replaced_at` for `Tx`) `crate::retention::leaving::dating_due(self.core, tid, ak)` as `false`.
   - `retention/leaving.rs`: `crate::engine::listing::listened(tx.core, &tid, &ak)` as `true`.
-  - `retention/needed.rs`: `gone.is_empty()` as `false`; `minted_here(core, t)` as `true`.
+  - `retention/needed.rs`: `minted_here(core, t)` as `true` (in `rooted`; `go`'s `gone.is_empty()` is cost-only: what follows does nothing for none).
   - `undo/mod.rs`: `x.0.has_position_reset()` as `true`; `b.seen.contains(&p.1)` as `false`.
 
 ## osis

@@ -1490,7 +1490,7 @@ fn waiting_and_pulling_anew_cost_the_thing_not_the_node_closure() {
     };
     let (small, large) = (work(5), work(50));
     eprintln!("wait, enter, release, gone at n, 10n:\n{small:?}\n{large:?}");
-    assert!(small.3.get("needed: things due").is_some_and(|c| *c > 0), "a thing judged");
+    assert!(small.3.get("needed: things judged").is_some_and(|c| *c > 0), "a thing judged");
     assert!(small.1.get("units pulled anew").is_some_and(|c| *c > 0), "pulled anew on entry");
     assert_eq!(small, large);
 }

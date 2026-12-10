@@ -225,10 +225,6 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
     let is: BTreeSet<Await> = now.iter().flat_map(|f| f.awaits.iter().copied()).collect();
     for w in was.difference(&is) {
         tx.core.ix.awaits.remove(w, id);
-        // held for itself while awaited (`retention::needed::Root::Awaited`): judged again
-        if let Await::Enters(t) = w {
-            tx.core.note_lost(*t);
-        }
     }
     for w in is.difference(&was) {
         tx.core.ix.awaits.insert(*w, *id);
@@ -236,10 +232,10 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
             Await::Record(t) => {
                 tx.core.waits.loose.want(t);
                 // judged once the pass ends: a record nothing needs is not awaited (`retention::needed`)
-                tx.core.note_pass_due(*t);
+                tx.core.note_arrived(*t);
             }
             // judged once the pass ends: what no synced unit carries goes (`needed::uncarried`)
-            Await::Enters(t) => tx.core.note_pass_due(*t),
+            Await::Enters(t) => tx.core.note_arrived(*t),
         }
     }
     match now {
@@ -271,7 +267,7 @@ pub(crate) fn agrees(tx: &mut Tx<'_>, id: &CommitId) -> bool {
 }
 
 /// Whether something here awaits record or entry `w` (`Indexes::awaits`).
-pub(crate) fn awaited(core: &crate::engine::Core, w: &Await) -> bool {
+pub(crate) fn awaited(core: &crate::engine::State, w: &Await) -> bool {
     core.ix.awaits.contains_key(w)
 }
 

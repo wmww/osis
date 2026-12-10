@@ -1353,6 +1353,9 @@ fn refused_boxes_read_when_a_grant_applies() {
         let (p1, p2) = (grant(&t1), grant(&t2));
         let g1 = *p1.last().unwrap();
         lp.peers[1].engine.index_poked = true;
+        // a pass in flight: the things below, held of nothing else, wait for it
+        let p = lp.peers[1].engine.begin_pass();
+        lp.peers[1].engine.passes_in_flight(&[p].into()).unwrap();
         for n in 0..MAX_READING_THINGS - 1 {
             let n = u8::try_from(n).unwrap();
             lp.peers[1].engine.core.ix.secrets.insert(Tid::from_bytes([n; 15]), reading_only(n, CommitId([n; 32])));

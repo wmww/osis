@@ -29,112 +29,247 @@
 //! goes as any once released. Everything else goes whole, as never
 //! received, when the pass that brought it ends or its last need went (`settle`).
 //!
-//! An arrival is judged once the pass in flight ends (`Engine::settle_needs`): a thing whose
-//! record was learned (`apply::atomic::learn_record`), that a commit that pends awaits
-//! (`apply::set_pending`), or outside the node closure a content part on which is newly held
-//! (`Core::put_meta`) is noted in `Core::pass_due` until then, so a parent's record arriving
-//! before what needs it stays. A lost need waits for nothing but a pass in flight: a thing that
-//! lost one (a strong row gone, durable or ephemeral, `refs::note`; an author's commit
-//! leaving pending; the last held commit acting as it gone, `apply::unindex`; a
-//! commit's part no longer missing, `Core::note_on`; a holder unnamed, `Held::take_unnamed`; the
-//! last held vertex no longer following its strong) is noted in `Core::lost_due`, judged at a pass's end or, with
-//! none in flight, at once (`Engine::settle_lost`). A release judges what it released, and what
-//! each was named holder on, in its own transaction
-//! (`Engine::released`). Either way at the end of a transaction (`Engine::run`, in turn with
-//! destructions, on the node closure settled). The judgement walks the needs up from the thing
-//! (`search`) and stops at the first rooted one, so it costs O(1) while the thing is needed and
-//! the unrooted things reached when it is not, which go together: needs may form cycles (holders
-//! granted on each other).
+//! When (spec/history.md §12 Judged at the end of the pass): each thing whose record or secrets
+//! are held is a key of the needed table (`Table`, `judge`), its verdict whether the node holds
+//! more of it than `holding` allows (`excess`) and, if so, whether its wait is over
+//! (`Indexes::needs_wait`, `Since`). An arrival (a record learned, `apply::atomic::learn_record`;
+//! a record or entry a pending commit comes to await, `apply::pend::found`; a minting held while
+//! content waits on it) waits for every pass in flight as it came, or with none in flight for the
+//! next pass to end, so a parent's record arriving before what needs it stays. A lost need (the
+//! verdict turning to excess with no wait noted) waits for the passes in flight then, none: at
+//! once. A release judges what it released, and what each was named holder on, in its own
+//! transaction (`Engine::released`, `Since::Now`). The passes in flight are sync's
+//! (`Engine::passes_in_flight`, `Flights`). Acted on at the end of a transaction
+//! (`Engine::run`, in turn with destructions, on the node closure settled): what goes, goes
+//! (`go`). The judgement walks the needs up from the thing (`search`) and stops at the first
+//! rooted one, so it costs O(1) while the thing is needed and the unrooted things reached when it
+//! is not, which go together: needs may form cycles (holders granted on each other). Things
+//! holding only commits on them (no record, secrets or wait) are no subjects.
 
-use crate::engine::State;
-use crate::engine::{Core, Engine, Tx};
+use crate::engine::judge::Judge;
+use crate::engine::{Engine, State, Tx};
 use crate::error::Result;
+use osis_base::memo::{self, Verdicts};
 use osis_base::Tid;
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 
 impl Engine {
-    /// A pass ended (sync: every connected peer's pass in flight; a test: a delivery batch): what
-    /// arrived outside the node closure or lost a need since the last call and nothing held needs
-    /// goes (spec/history.md §12 What a held thing needs), as at a release. The first call after an
-    /// open judges every held record and every record a pending commit awaits, as an open keeps
-    /// no list of what arrived. O(what arrived). First this node's dial entry where missing
+    /// Sync's passes in flight now, by the place each began (`Engine::begin_pass`): a pass gone
+    /// from them ended, complete or not. What arrived in a pass that ended and what lost a need
+    /// while none is in flight, and that nothing held needs, goes (spec/history.md §12 What a held
+    /// thing needs). At each pass's end this node's dial entry is written where missing
     /// (`refresh_dial`).
+    pub fn passes_in_flight(&mut self, now: &BTreeSet<u64>) -> Result<()> {
+        if self.core.flights.set(now) > 0 {
+            self.pass_ended()?;
+        }
+        self.judge_needs()
+    }
+
+    /// A pass no sync status follows ended (a hand-delivering harness: a delivery batch): what
+    /// arrived with no pass in flight is judged, as at a pass end (`passes_in_flight`).
     pub fn settle_needs(&mut self) -> Result<()> {
+        if !self.core.flights.end_open() {
+            self.core.flights.end(1);
+        }
+        self.pass_ended()?;
+        self.judge_needs()
+    }
+
+    fn pass_ended(&mut self) -> Result<()> {
         // this node's dial entry goes on the things it names that the pass brought
         self.refresh_dial()?;
         // what waits on a thing it brought counts as never received from now (`Core::brought`)
         self.core.brought.clear();
-        let mut due: BTreeSet<Tid> = match self.core.pass_due.replace(BTreeSet::new()) {
-            Some(a) => a,
-            None => {
-                let awaited = self.core.ix.awaits.keys().map(|w| match w {
-                    crate::apply::Await::Record(t) | crate::apply::Await::Enters(t) => *t,
-                });
-                self.core.ix.held.things().copied().chain(awaited).collect()
-            }
-        };
-        due.append(&mut self.core.lost_due);
-        let r = self.settle_due(&due);
-        // judged again at the next pass's end
-        if r.is_err() {
-            for t in due {
-                self.core.note_pass_due(t);
-            }
-        }
-        r
+        Ok(())
     }
 
-    /// No pass is in flight (sync: none begun and not ended): what lost a need since the last
-    /// judgement and nothing held needs goes, as at a pass end. A lost need waits for nothing;
-    /// an arrival waits for the pass that brought it (a parent's record before what needs it),
-    /// so one also arrived since (`Core::pass_due`) waits for that pass. After an open no pass is
-    /// in flight, what arrived before it came by a pass the open ended: every held record is
-    /// judged as at the first pass end (`settle_needs`), else what was leaving at a crash (no
-    /// open keeps that) would wait for a pass an idle node never ends. O(what lost a need), and O(held) once after an open.
-    pub fn settle_lost(&mut self) -> Result<()> {
-        if self.core.pass_due.is_none() {
-            return self.settle_needs();
+    /// The needed table judged where a move outside a transaction may have made a key due.
+    fn judge_needs(&mut self) -> Result<()> {
+        match may_be_due(&self.core) {
+            true => self.run(|_| Ok(())),
+            false => Ok(()),
         }
-        let Some(arrived) = &self.core.pass_due else { return Ok(()) };
-        let due: BTreeSet<Tid> = self.core.lost_due.difference(arrived).copied().collect();
-        if due.is_empty() {
-            return Ok(());
-        }
-        self.core.lost_due.retain(|t| !due.contains(t));
-        let r = self.settle_due(&due);
-        if r.is_err() {
-            self.core.lost_due.extend(due);
-        }
-        r
+    }
+}
+
+/// When a thing outside the node closure is judged (the module doc).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Since {
+    /// Released, or named holder by a thing released: in this transaction.
+    Now,
+    /// Arrived or lost a need at pass place `p` (`Core::place`): once no pass begun at or before
+    /// `p` is in flight.
+    At(u64),
+    /// Arrived with no pass in flight, `n` passes ended then: once another ends.
+    Quiet(u64),
+}
+
+/// The sync passes as the needed table reads them: the place each pass in flight began at, as
+/// sync last stated them (`Engine::passes_in_flight`), and how many ended. Set between
+/// transactions; memory only. An open is a pass in flight at place 0, ended by the first
+/// statement or `Engine::settle_needs`: what arrived before it came by a pass the open ended, so
+/// every held thing is judged then, as no open keeps what was leaving.
+#[derive(Clone)]
+pub(crate) struct Flights {
+    at: memo::StampedSet<u64>,
+    ended: memo::Stamped<(), u64>,
+}
+
+impl Default for Flights {
+    fn default() -> Self {
+        let mut at = memo::StampedSet::default();
+        at.insert(OPEN);
+        Flights { at, ended: memo::Stamped::default() }
+    }
+}
+
+/// The open's pass place (`Flights`): below every pass sync begins.
+const OPEN: u64 = 0;
+
+impl Flights {
+    fn ended(&self) -> u64 {
+        self.ended.get(&()).copied().unwrap_or(0)
     }
 
-    /// `due` judged: those outside the node closure nothing held needs go.
-    pub(crate) fn settle_due(&mut self, due: &BTreeSet<Tid>) -> Result<()> {
-        // scale checks: a pass end reads what is due, not what is held
-        osis_base::costs::count("needed: things due", due.len() as u64);
-        let cl = &self.core.ix.closure;
-        let due: Vec<Tid> = due.iter().filter(|t| !cl.holds(t)).copied().collect();
-        if due.is_empty() {
-            return Ok(());
+    /// When a thing arriving now at pass place `place` is judged.
+    pub(crate) fn since_arrival(&self, place: u64) -> Since {
+        match self.at.is_empty() {
+            true => Since::Quiet(self.ended()),
+            false => Since::At(place),
         }
-        // judged in a read first: a pass that leaves only what is held writes nothing
-        let goes = self.read(|tx| {
-            for t in &due {
-                if excess(tx, t)? {
-                    return Ok(true);
-                }
-            }
-            Ok(false)
-        })?;
-        if !goes {
-            return Ok(());
-        }
-        self.run(|tx| {
-            tx.core.needs_due.extend(due.iter().copied());
-            Ok(())
-        })
     }
+
+    /// Whether a wait `s` is over.
+    fn over(&self, s: &Since) -> bool {
+        match s {
+            Since::Now => true,
+            Since::At(p) => self.at.iter().next().is_none_or(|b| b > p),
+            Since::Quiet(n) => self.ended() > *n,
+        }
+    }
+
+    /// The passes in flight are `now`: how many ended.
+    fn set(&mut self, now: &BTreeSet<u64>) -> u64 {
+        let gone: Vec<u64> = memo::unrecorded(|| self.at.iter().filter(|b| !now.contains(b)).copied().collect());
+        for b in &gone {
+            self.at.remove(b);
+        }
+        for b in now {
+            self.at.insert(*b);
+        }
+        self.end(gone.len() as u64);
+        gone.len() as u64
+    }
+
+    /// The open's pass ended, if it was in flight: whether it was.
+    fn end_open(&mut self) -> bool {
+        let was = self.at.remove(&OPEN);
+        if was {
+            self.end(1);
+        }
+        was
+    }
+
+    /// `n` more passes ended.
+    fn end(&mut self, n: u64) {
+        if n > 0 {
+            let e = memo::unrecorded(|| self.ended());
+            self.ended.insert((), e + n);
+        }
+    }
+
+    /// Debug builds: the state, set outside transactions (`Core::rollback_classes`).
+    pub(crate) fn state(&self) -> (Vec<u64>, u64) {
+        memo::unrecorded(|| (self.at.iter().copied().collect(), self.ended()))
+    }
+}
+
+/// A thing's verdict (`judge`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fate {
+    /// It holds no more than `holding` allows: no wait.
+    Stays,
+    /// It holds more, with no wait noted: a lost need, waiting from now.
+    Unnoted,
+    /// It holds more, its wait not over.
+    Waits,
+    /// It holds more, its wait over: what goes, goes (`go`).
+    Goes,
+    /// A read failed: judged again when what it read moves.
+    Unjudged,
+}
+
+/// The table's place in the fixed order (`memo::Verdicts`).
+pub(crate) const STRATUM: u8 = 5;
+
+/// The needed table (`Core::needed`).
+pub(crate) type Table = Verdicts<Tid, Fate>;
+
+/// A new table, its subjects the things whose record or secrets are held and those waiting.
+pub(crate) fn table(st: &State) -> Table {
+    Verdicts::new("needed", STRATUM, st.ix.held.records_feed(), st.ix.held.records_removals()).also(st.ix.secrets.feed(), st.ix.secrets.removals()).also(st.ix.needs_wait.feed(), st.ix.needs_wait.removals())
+}
+
+/// Whether the table may give a key now (`Verdicts::may_be_due`).
+pub(crate) fn may_be_due(core: &crate::engine::Core) -> bool {
+    core.needed.as_ref().is_some_and(|t| t.may_be_due())
+}
+
+/// `t`'s verdict (the module doc).
+fn judge(j: &mut Judge<'_, '_>, t: &Tid) -> Fate {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("needed: things judged", 1);
+    let st = j.st();
+    if st.ix.closure.holds(t) {
+        return Fate::Stays;
+    }
+    match excess(j, t) {
+        Err(_) => Fate::Unjudged,
+        Ok(false) => Fate::Stays,
+        Ok(true) => match st.ix.needs_wait.get(t) {
+            None => Fate::Unnoted,
+            Some(s) if st.flights.over(s) => Fate::Goes,
+            Some(_) => Fate::Waits,
+        },
+    }
+}
+
+/// Whether the held state agrees with verdict `v` of `t`: a wait noted exactly while it waits.
+fn agrees(tx: &mut Tx<'_>, t: &Tid, v: &Fate) -> bool {
+    let waits = tx.core.ix.needs_wait.contains_key(t);
+    match v {
+        Fate::Stays => !waits,
+        Fate::Waits => waits,
+        Fate::Unjudged => true,
+        Fate::Unnoted | Fate::Goes => false,
+    }
+}
+
+/// Acts on every key whose verdict the held state disagrees with: a wait dropped or noted, and
+/// what goes, gone (`go`). The keys acted on, with their verdicts.
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<Vec<(Tid, Fate)>> {
+    let Some(mut t) = tx.core.needed.take() else { return Ok(Vec::new()) };
+    let keys = t.due(tx, |tx, k| holds_any(tx.core, k) || tx.core.ix.needs_wait.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), agrees);
+    let out: Vec<(Tid, Fate)> = keys.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+    tx.core.needed = Some(t);
+    let mut goes = BTreeSet::new();
+    for (k, v) in &out {
+        match v {
+            Fate::Stays => drop(tx.core.ix.needs_wait.remove(k)),
+            Fate::Unnoted => {
+                let p = tx.core.place;
+                tx.core.ix.needs_wait.insert(*k, Since::At(p));
+            }
+            Fate::Goes => drop(goes.insert(*k)),
+            Fate::Waits | Fate::Unjudged => {}
+        }
+    }
+    if !goes.is_empty() {
+        go(tx, goes)?;
+    }
+    Ok(out)
 }
 
 /// What the node holds of a thing (spec/history.md §12 What a held thing needs): the one rule
@@ -152,9 +287,9 @@ pub(crate) enum Holding {
 
 /// What the node holds of `t` (`Holding`), by its state alone: never by what arrived when.
 /// `reached` as `search` leaves it.
-pub(crate) fn holding(tx: &mut Tx<'_>, t: &Tid, reached: &mut Reached) -> Result<Holding> {
-    Ok(match search(tx, t, reached)? {
-        Some((x, Root::Held | Root::Copy)) if x == *t && whole(tx.core, t) => Holding::Whole,
+pub(crate) fn holding(j: &mut Judge<'_, '_>, t: &Tid, reached: &mut Reached) -> Result<Holding> {
+    Ok(match search(j, t, reached)? {
+        Some((x, Root::Held | Root::Copy)) if x == *t && whole(j.st(), t) => Holding::Whole,
         Some(_) => Holding::Certificates,
         None => Holding::Nothing,
     })
@@ -162,8 +297,14 @@ pub(crate) fn holding(tx: &mut Tx<'_>, t: &Tid, reached: &mut Reached) -> Result
 
 /// Whether the node holds a content part on `t` (`forget::content`): what a thing held as
 /// certificates loses. O(the commits on `t`).
-pub(crate) fn holds_content(core: &Core, t: &Tid) -> bool {
-    core.aspects_of(t).filter(|((_, ak), _)| super::forget::content(ak)).any(|((_, ak), cs)| cs.iter().any(|(_, c)| core.ix.commits.get(c).is_some_and(|m| m.aspect(t, ak).is_some_and(|ai| m.holds(ai)))))
+pub(crate) fn holds_content(core: &State, t: &Tid) -> bool {
+    held_part_on(core, t, super::forget::content)
+}
+
+/// Whether a held commit holds a part on `t` whose AK `which` takes (read by thing, so a commit
+/// on another thing moves nothing).
+fn held_part_on(core: &State, t: &Tid, which: impl Fn(&osis_base::Ak) -> bool) -> bool {
+    core.on_thing(t).any(|c| core.ix.commits.get(&c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.tid == *t && which(&a.ak) && m.holds(ai))))
 }
 
 /// Whether a part on `(t, ak)` applies here (spec/commits.md §4 Outside the node closure): it is
@@ -186,7 +327,7 @@ pub(crate) fn whole(core: &crate::engine::State, t: &Tid) -> bool {
 /// Whether the node holds a part on `(t, ak)` once it arrives: `t`'s record is held and the part
 /// applies (`applies_on`). Such a part missing keeps its commit's header (spec/history.md §12 A
 /// released thing).
-pub(crate) fn takes_part(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
+pub(crate) fn takes_part(core: &State, t: &Tid, ak: &osis_base::Ak) -> bool {
     core.created(t).is_some() && applies_on(core, t, ak)
 }
 
@@ -195,7 +336,7 @@ pub(crate) fn takes_part(core: &Core, t: &Tid, ak: &osis_base::Ak) -> bool {
 /// node closure). Until then a strong bringing `t` in may come with its record in one transaction
 /// (the commit minting it), which pulls nothing anew (spec/sync-judgement.md §4 Dropped bodies),
 /// so what waits on `t` is kept while carried. O(the commits on `t`'s `created.0`).
-pub(crate) fn minted_here(core: &Core, t: &Tid) -> bool {
+pub(crate) fn minted_here(core: &State, t: &Tid) -> bool {
     let Ok(ak) = osis_base::Ak::new("created.0") else { return false };
     core.ix.by_aspect.get(&(*t, ak.clone())).is_some_and(|cs| cs.iter().any(|(_, c)| core.ix.commits.get(c).is_some_and(|m| m.aspect(t, &ak).is_some_and(|ai| m.holds(ai)))))
 }
@@ -204,21 +345,22 @@ pub(crate) fn minted_here(core: &Core, t: &Tid) -> bool {
 /// (spec/commits.md §4 Pending storage): `t` is not held whole and the node judges it in no sync
 /// unit (`minted_here`; a unit holds only things of the node closure). They count as never
 /// received once the pass that brought them ends (`settle`).
-pub(crate) fn uncarried(core: &Core, t: &Tid) -> bool {
+pub(crate) fn uncarried(core: &State, t: &Tid) -> bool {
     core.ix.awaits.contains_key(&crate::apply::Await::Enters(*t)) && !whole(core, t) && minted_here(core, t)
 }
 
 /// Whether the node holds more of `t` than `holding` allows.
-fn excess(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
-    if !holds_any(tx.core, t) {
+fn excess(j: &mut Judge<'_, '_>, t: &Tid) -> Result<bool> {
+    let st = j.st();
+    if !holds_any(st, t) {
         return Ok(false);
     }
-    if uncarried(tx.core, t) {
+    if uncarried(st, t) {
         return Ok(true);
     }
-    Ok(match holding(tx, t, &mut Reached::new())? {
+    Ok(match holding(j, t, &mut Reached::new())? {
         Holding::Whole => false,
-        Holding::Certificates => holds_content(tx.core, t),
+        Holding::Certificates => holds_content(st, t),
         Holding::Nothing => true,
     })
 }
@@ -263,7 +405,7 @@ pub(crate) enum Need {
 }
 
 /// Why `t` is kept for itself (the module doc), if it is.
-pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
+pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
     let cl = &core.ix.closure;
     if cl.holds_any(t) || cl.left().contains_key(t) {
         return Some(Root::Held);
@@ -290,8 +432,8 @@ pub(crate) fn rooted(core: &Core, t: &Tid) -> Option<Root> {
 /// closure, those a held commit on it has a part missing on and those a grant write on it names
 /// holder. The rule (`holding`) and the explainer (`Engine::why_kept`)
 /// both read it.
-pub(crate) fn needs(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
-    let core = &*tx.core;
+pub(crate) fn needs(j: &mut Judge<'_, '_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
+    let core = j.st();
     // a pending commit it signed or whose record it awaits first (`pend_by`), on the things it
     // writes on (`pend::Found::on`), as if held
     let pending = core.ix.pend_by.get(t).into_iter().flatten().flat_map(|c| core.ix.pend_found.get(c).into_iter().flat_map(|f| f.on.iter()).map(move |x| (*x, Need::Pending(*c))));
@@ -309,10 +451,9 @@ pub(crate) fn needs(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
     let mut out: Vec<(Tid, Need)> = core.ix.held.named_on(t).map(|x| (*x, Need::Holder)).chain(pending).chain(acting).chain(waiting).chain(named).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)
-    let refs = crate::engine::refs::to(&mut tx.txn, t)?;
+    let refs = crate::engine::refs::to(j.rows(), t)?;
     // a strong in a held body of a thing whose history holds its targets (`refs::kept`)
-    let kept = crate::engine::refs::kept::to(tx, t)?;
-    let core = &*tx.core;
+    let kept = crate::engine::refs::kept::to(j.rows(), t)?;
     out.extend(kept.into_iter().filter(|(s, _)| core.ix.closure.holds(s)).map(|(s, ak)| (s, Need::Strong(ak))));
     for r in refs {
         if crate::engine::refs::holds_target(r.kind, &r.ak) && core.ix.closure.holds(&r.source) {
@@ -329,14 +470,14 @@ pub(crate) type Reached = BTreeMap<Tid, Option<(Tid, Need)>>;
 /// Walks the needs up from `t` (`needs`), breadth first, to the first rooted thing: that thing
 /// and why it is rooted, its chain to `t` in `reached`. `None` when nothing rooted needs `t`,
 /// through any chain of needs: `reached` then holds `t` and every thing needing it, none rooted.
-pub(crate) fn search(tx: &mut Tx<'_>, t: &Tid, reached: &mut Reached) -> Result<Option<(Tid, Root)>> {
+pub(crate) fn search(j: &mut Judge<'_, '_>, t: &Tid, reached: &mut Reached) -> Result<Option<(Tid, Root)>> {
     reached.insert(*t, None);
     let mut todo = std::collections::VecDeque::from([*t]);
     while let Some(x) = todo.pop_front() {
-        if let Some(r) = rooted(tx.core, &x) {
+        if let Some(r) = rooted(j.st(), &x) {
             return Ok(Some((x, r)));
         }
-        for (y, why) in needs(tx, &x)? {
+        for (y, why) in needs(j, &x)? {
             if let std::collections::btree_map::Entry::Vacant(e) = reached.entry(y) {
                 e.insert(Some((x, why)));
                 todo.push_back(y);
@@ -346,19 +487,18 @@ pub(crate) fn search(tx: &mut Tx<'_>, t: &Tid, reached: &mut Reached) -> Result<
     Ok(None)
 }
 
-/// Whether anything of `t` is held: its record, a commit on it, its secrets, or a pending part
-/// awaiting its record or its entry.
-pub(crate) fn holds_any(core: &Core, t: &Tid) -> bool {
-    core.created(t).is_some() || core.on_thing(t).next().is_some() || core.ix.secrets.get(t).is_some() || crate::apply::awaited(core, t)
+/// Whether anything of `t` is held: its record, its secrets, a pending part awaiting its record
+/// or its entry, or a part on it of a held commit (not one counting as never received: the
+/// header a commit with parts elsewhere keeps when `t` goes).
+pub(crate) fn holds_any(core: &State, t: &Tid) -> bool {
+    core.created(t).is_some() || core.ix.secrets.get(t).is_some() || crate::apply::awaited(core, t) || held_part_on(core, t, |_| true)
 }
 
-/// Judges the things due (`Core::needs_due`) by what the node holds of each (`holding`): one
-/// held as certificates loses its content as never received (`forget::Scope::Local`), and every
-/// one nothing rooted needs goes, with what only it kept, whole, as never received
-/// (`forget::Scope::Whole`), its secrets, record and role arrival with it. Whether anything
-/// went: what it named and signed is due in turn.
-pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
-    let due = std::mem::take(&mut tx.core.needs_due);
+/// Judges the things whose wait is over (`settle`) by what the node holds of each (`holding`):
+/// one held as certificates loses its content as never received (`forget::Scope::Local`), and
+/// every one nothing rooted needs goes, with what only it kept, whole, as never received
+/// (`forget::Scope::Whole`), its secrets, record, role arrival and wait with it.
+fn go(tx: &mut Tx<'_>, due: BTreeSet<Tid>) -> Result<()> {
     // what waits on a thing no synced unit carries counts as never received (`uncarried`)
     for t in &due {
         if uncarried(tx.core, t) {
@@ -372,7 +512,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             continue;
         }
         let mut reached = Reached::new();
-        let h = holding(tx, &t, &mut reached)?;
+        let h = holding(&mut Judge::of(tx), &t, &mut reached)?;
         // scale checks: a pass end judges the things due, each searching what needs it
         osis_base::costs::count("needed: things judged", 1);
         osis_base::costs::count("needed: things searched", reached.len() as u64);
@@ -391,7 +531,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     super::forget::forget(tx, super::forget::Scope::Local(&content), &BTreeMap::new())?;
     gone.retain(|t| holds_any(tx.core, t));
     if gone.is_empty() {
-        return Ok(!content.is_empty());
+        return Ok(());
     }
     osis_base::costs::count("needed: things dropped", gone.len() as u64);
     // what waits on a thing going whole goes with it, as never received
@@ -438,6 +578,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
         }
         tx.core.ix.actors.remove(t);
         tx.core.ix.secrets.remove(t);
+        tx.core.ix.needs_wait.remove(t);
         crate::sync::stranded::drop_asks(tx, t, |_| false)?;
         crate::sync::held::forget_thing(tx, t)?;
         if tx.core.created(t).is_some() {
@@ -451,5 +592,66 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
     // the paths their records and secrets opened, decided again without them
     crate::apply::paths::openers_gone(tx, &gone)?;
     crate::apply::rejudged(tx, true)?;
-    Ok(true)
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use crate::local_peer::LocalPeer;
+    use crate::Mutation;
+    use osis_base::{Tid, Time};
+
+    /// Peers 0 and 1 synced, the open's pass ended at peer 1, and peer 0's new thing T, which
+    /// nothing at peer 1 needs, with its minting commit.
+    fn world() -> (LocalPeer, Tid, crate::local_peer::Package) {
+        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let me = lp.peers[0].engine.tid();
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        let c = lp.peers[0].commit(m).unwrap().unwrap();
+        let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+        (lp, t, pk)
+    }
+
+    /// Whether peer 1 holds T's record.
+    fn held(lp: &LocalPeer, t: &Tid) -> bool {
+        lp.peers[1].engine.core.created(t).is_some()
+    }
+
+    // spec/history.md §12 (Judged at the end of the pass): an arrival waits for every pass in
+    // flight as it came; a pass begun after it ending judges nothing (failed: any pass's end
+    // judged every arrival since the last).
+    #[test]
+    fn an_arrival_waits_for_the_passes_in_flight_as_it_came() {
+        let (mut lp, t, pk) = world();
+        let e = &mut lp.peers[1].engine;
+        let a = e.begin_pass();
+        e.passes_in_flight(&[a].into()).unwrap();
+        lp.deliver_any(1, &pk).unwrap();
+        assert!(held(&lp, &t), "control: its record arrived");
+        let e = &mut lp.peers[1].engine;
+        let b = e.begin_pass();
+        e.passes_in_flight(&[a, b].into()).unwrap();
+        e.passes_in_flight(&[a].into()).unwrap();
+        assert!(held(&lp, &t), "a pass begun after it ended: it waits");
+        lp.peers[1].engine.passes_in_flight(&Default::default()).unwrap();
+        assert!(!held(&lp, &t), "the pass in flight as it came ended: nothing needs it");
+    }
+
+    // spec/history.md §12 (Judged at the end of the pass): one arriving with no pass in flight
+    // waits for the next pass to end.
+    #[test]
+    fn an_arrival_with_no_pass_in_flight_waits_for_the_next_end() {
+        let (mut lp, t, pk) = world();
+        lp.peers[1].engine.passes_in_flight(&Default::default()).unwrap();
+        lp.deliver_any(1, &pk).unwrap();
+        assert!(held(&lp, &t), "it waits");
+        let e = &mut lp.peers[1].engine;
+        let a = e.begin_pass();
+        e.passes_in_flight(&[a].into()).unwrap();
+        e.passes_in_flight(&Default::default()).unwrap();
+        assert!(!held(&lp, &t), "the next pass ended");
+    }
 }

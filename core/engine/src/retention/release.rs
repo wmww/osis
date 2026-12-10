@@ -43,10 +43,11 @@ impl Engine {
             for t in &out {
                 tx.core.ix.closure.released(t);
             }
-            tx.core.needs_due.extend(out.iter().copied());
             // and what each was named holder on: needed by it only while it was in the closure
             let named: Vec<Tid> = out.iter().flat_map(|t| tx.core.ix.held.named_on(t).copied().collect::<Vec<_>>()).collect();
-            tx.core.needs_due.extend(named);
+            for t in out.iter().copied().chain(named) {
+                tx.core.ix.needs_wait.insert(t, crate::retention::needed::Since::Now);
+            }
             Ok(())
         })
     }

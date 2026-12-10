@@ -19,8 +19,7 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
         core.walks.unpended(id);
     }
     // what it needs while it pends (`retention::needed`): its authors, as a held commit's, and the
-    // thing whose record or chain it awaits; those of one leaving unapplied are judged again
-    // where it leaves (`pending_left`)
+    // thing whose record or chain it awaits
     let awaits = match &r {
         Some((Reason::MissingChain(t) | Reason::UnknownCreated(t), _)) => Some(*t),
         _ => None,
@@ -64,18 +63,10 @@ pub(crate) fn set_pending(tx: &mut Tx<'_>, id: &CommitId, r: Option<(Reason, Opt
     super::pend::found(tx, id);
 }
 
-/// Pending commit `id` leaves unapplied (its last carrier gone, its things forgotten): a need of
-/// what it needed goes, so each is judged again (`retention::needed`). Call before it unpends.
-pub(crate) fn pending_left(core: &mut Core, id: &CommitId) {
-    let needed = core.ix.pend_needs.get(id).cloned().unwrap_or_default();
-    for k in needed.iter() {
-        core.note_lost(*k);
-    }
-}
 
 /// Whether something here awaits a part of whose thing waits for what it needs there: its record
 /// or its entry into the node closure (`retention::needed::Root::Awaited`).
-pub(crate) fn awaited(core: &Core, t: &Tid) -> bool {
+pub(crate) fn awaited(core: &crate::engine::State, t: &Tid) -> bool {
     pend::awaited(core, &Await::Record(*t)) || pend::awaited(core, &Await::Enters(*t))
 }
 

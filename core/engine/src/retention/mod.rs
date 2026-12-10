@@ -1677,7 +1677,7 @@ mod tests {
         assert_eq!(lp.peers[1].engine.get(&t, &x).unwrap(), Some(Value::Int(1)), "control: held, read");
         lp.peers[1].engine.unhold(osis_base::Strong(t)).unwrap();
         lp.peers[1].restart(1).unwrap();
-        lp.peers[1].engine.settle_lost().unwrap();
+        lp.peers[1].engine.passes_in_flight(&Default::default()).unwrap();
         assert_eq!(lp.peers[1].engine.get(&t, &x).unwrap(), None);
     }
 

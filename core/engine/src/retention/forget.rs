@@ -302,7 +302,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
             }
             crate::sync::bodies::unseal_pending(tx, &id, None)?;
             tx.txn.remove_pending(&id, Shred::Yes)?;
-            crate::apply::pending_left(tx.core, &id);
             crate::apply::set_pending(tx, &id, None);
             continue;
         }
@@ -327,7 +326,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         crate::sync::bodies::unseal_pending(tx, &id, (!rest.parts.is_empty()).then_some(&rest))?;
         tx.txn.remove_pending(&id, Shred::Yes)?;
         if rest.parts.is_empty() {
-            crate::apply::pending_left(tx.core, &id);
             crate::apply::set_pending(tx, &id, None);
         } else {
             tx.txn.put_pending(&id, p.kind, p.verdict, p.received, &rest.encode())?;

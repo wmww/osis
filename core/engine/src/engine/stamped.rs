@@ -77,6 +77,9 @@ pub struct State {
     /// The things whose kept unit this node holds while it reads them, as sync's records found
     /// it (spec/sync-set.md §2 Kept units at readers). `Engine::set_kept_at_readers` sets it.
     pub(crate) kept_at_readers: memo::StampedSet<Tid>,
+    /// The sync passes in flight and how many ended (`retention::needed::Flights`): when a thing
+    /// outside the node closure is judged. Set between transactions (`Engine::passes_in_flight`).
+    pub(crate) flights: crate::retention::needed::Flights,
 }
 
 impl State {
@@ -84,7 +87,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, seal_caps, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, seal_caps, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers, flights } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -109,6 +112,7 @@ impl State {
             reach: reach.clone(),
             thing_syncs: thing_syncs.share(),
             kept_at_readers: kept_at_readers.clone(),
+            flights: flights.clone(),
         }
     }
 

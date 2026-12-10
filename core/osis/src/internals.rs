@@ -27,8 +27,8 @@ pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {
 /// Every commit `from` holds, taken in at `to` as one sync pass (spec/history.md §12 Judged at the end
 /// of the pass): what came before ends its pass first, so what this one brings
 /// waits for its own end (`Engine::settle_needs`), when what nothing at `to` needs goes. The
-/// engine-level path of hand-delivering harnesses: `to`'s sync status, seeing no pass in flight,
-/// judges only lost needs meanwhile (`Engine::settle_lost`).
+/// engine-level path of hand-delivering harnesses: what arrives with none of `to`'s sync passes in
+/// flight waits for the next pass to end (`retention::needed::Since::Quiet`).
 pub fn deliver(from: &Osis, to: &Osis) -> osis_engine::Result<Vec<osis_engine::Result<osis_engine::Ingested>>> {
     to.engine(|e| e.settle_needs())?;
     let ids = from.engine(|e| e.commit_ids());

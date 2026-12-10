@@ -50,9 +50,6 @@ pub struct Held {
     touched_commits: BTreeSet<CommitId>,
     /// Things whose creation record `create` added since `take_records`.
     records: Vec<Tid>,
-    /// Holders a thing stopped naming since `take_unnamed` (`retention::destroy`: a destroyed one may
-    /// have lost the last thing relying on it).
-    unnamed: BTreeSet<Tid>,
     /// Stamps `created`, per thing.
     records_read: HeldStamps,
     /// Stamps everything else, per key of each map (`Row`).
@@ -167,6 +164,16 @@ impl Held {
         self.granted.get(holder).into_iter().flat_map(|m| m.keys())
     }
 
+    /// A cursor over the things whose record is held from now on (`created`).
+    pub(crate) fn records_feed(&self) -> osis_base::memo::Feed<Tid> {
+        self.records_read.feed()
+    }
+
+    /// A cursor over the things whose record goes from now on.
+    pub(crate) fn records_removals(&self) -> osis_base::memo::Removals<Tid> {
+        self.records_read.removals()
+    }
+
     /// A reader's cursor over the (holder, thing) pairs a naming is added to from now on: one
     /// named and then undone is given too.
     pub fn pairs_feed(&self) -> osis_base::memo::Feed<(Tid, Tid)> {
@@ -270,7 +277,11 @@ impl Held {
 
     fn set_created(&mut self, t: Tid, r: Option<CreationRecord>) -> Option<CreationRecord> {
         self.changes += 1;
-        self.records_read.wrote_added(&t, r.is_some(), !self.created.contains_key(&t));
+        match r.is_some() {
+            true => self.records_read.wrote_added(&t, true, !self.created.contains_key(&t)),
+            false if self.created.contains_key(&t) => self.records_read.wrote_removed(&t),
+            false => {}
+        }
         let old = match r {
             Some(r) => {
                 if let Some(up) = r.mint_admin() {
@@ -361,7 +372,6 @@ impl Held {
                 }
                 if *n == 0 {
                     e.remove(&t);
-                    self.unnamed.insert(m);
                     if let Some(x) = self.named.get_mut(&t) {
                         x.remove(&m);
                         if x.is_empty() {
@@ -515,10 +525,6 @@ impl Held {
         }
     }
 
-    /// Holders some thing stopped naming since the last call.
-    pub fn take_unnamed(&mut self) -> BTreeSet<Tid> {
-        std::mem::take(&mut self.unnamed)
-    }
 
     /// Things whose held inputs changed since the last call.
     pub fn take_touched(&mut self) -> BTreeSet<Tid> {
@@ -549,13 +555,13 @@ impl Held {
 
 impl Held {
     /// Puts back the held set of `old` (a clone taken at a mark, `Core::rollback_to`, where the
-    /// walk was up to it), keeping the queues others take from (`take_unnamed`, `take_records`)
+    /// walk was up to it), keeping the queue others take from (`take_records`)
     /// as they are. The timelines are put back beside it (`Timelines::restore`).
     pub(crate) fn restore(&mut self, old: Held) {
         let things: Vec<Tid> = self.tx_things.iter().chain(&self.touched).copied().collect();
-        let (records, unnamed, tx_things) = (std::mem::take(&mut self.records), std::mem::take(&mut self.unnamed), std::mem::take(&mut self.tx_things));
+        let (records, tx_things) = (std::mem::take(&mut self.records), std::mem::take(&mut self.tx_things));
         *self = old;
-        (self.records, self.unnamed, self.tx_things) = (records, unnamed, tx_things);
+        (self.records, self.tx_things) = (records, tx_things);
         self.tx_things.extend(things);
     }
 }

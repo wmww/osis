@@ -534,7 +534,7 @@ fn note_created(tx: &mut Tx<'_>, h: &Header, parts: &[(usize, Decoded)]) -> Resu
             // the commit minting it: what waits on it is judged once the pass ends
             // (`retention::needed::uncarried`)
             if super::pend::awaited(tx.core, &super::Await::Enters(a.tid)) {
-                tx.core.note_pass_due(a.tid);
+                tx.core.note_arrived(a.tid);
             }
             continue;
         }
@@ -558,8 +558,8 @@ pub(crate) fn learn_record(tx: &mut Tx<'_>, rec: CreationRecord) -> Result<bool>
     tx.core.ix.held.create(rec);
     tx.core.note_record(t);
     tx.core.update_timelines();
-    // judged once the pass that brought it ends (`Engine::settle_needs`)
-    tx.core.note_pass_due(t);
+    // judged once the pass that brought it ends (`retention::needed`)
+    tx.core.note_arrived(t);
     Ok(true)
 }
 

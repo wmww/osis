@@ -178,7 +178,6 @@ pub(crate) fn destroying_requests(core: &Core, t: &Tid) -> BTreeSet<CommitId> {
 /// Ends the things a gone list changed on in this transaction (`Core::gone_dirty`,
 /// taken at the end of the transaction, so any arrival order lands here).
 pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {
-    unnamed(tx.core);
     let dirty: BTreeSet<Tid> = tx.core.gone_dirty.iter().filter(|(_, ak)| ak.as_str() == CREATED).map(|(t, _)| *t).collect();
     let (due, fell): (BTreeSet<Tid>, BTreeSet<Tid>) = dirty.into_iter().partition(|t| tx.core.destroyed(t));
     for t in &due {
@@ -236,14 +235,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, fast: bool) -> Result<()> {
         note(tx, &t, true)?;
     }
     Ok(())
-}
-
-/// The holders some thing stopped naming since the last call (`Held::take_unnamed`): each is
-/// judged for whether anything held still needs it (`retention::needed`).
-fn unnamed(core: &mut Core) {
-    for t in core.ix.held.take_unnamed() {
-        core.note_lost(t);
-    }
 }
 
 /// What reads differently once `t` reads as gone or back while its record stays held.

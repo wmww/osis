@@ -120,10 +120,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     // Interim (issues/stated-path-certificates.md): every listed thing of each stated path
     if let Some(x) = v.other_purge_author() {
         core.ix.by_acting.remove(&(x, v.author), id);
-        // the last held commit acting as it was a need (`retention::needed::Need::Acting`)
-        if core.acting_for(&x).next().is_none() {
-            core.note_lost(x);
-        }
     }
     core.ix.paths_unknown.remove(id);
     super::validity::forget_addenda(core, id, &v.aspects);

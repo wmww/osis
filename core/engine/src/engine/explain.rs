@@ -257,15 +257,13 @@ impl Engine {
                         return Ok(format!("{name}: nothing of it is held"));
                     }
                     let mut reached = needed::Reached::new();
-                    let Some((r, why)) = needed::search(tx, &t, &mut reached)? else {
+                    let Some((r, why)) = needed::search(&mut crate::engine::judge::Judge::of(tx), &t, &mut reached)? else {
                         let core = &*tx.core;
                         let others: Vec<String> = reached.keys().filter(|x| **x != t).map(|x| label(core, x)).collect();
                         // which judgement it waits for (`retention::needed`): none is a missed note
-                        let when = match &core.pass_due {
-                            None => "every held record is judged at the first pass end after an open (`Core::pass_due` unset)",
-                            Some(a) if a.contains(&t) => "it arrived in the pass in flight: judged when that pass ends (`Core::pass_due`)",
-                            Some(_) if core.lost_due.contains(&t) => "it lost a need: judged at a pass end, or at once with none in flight (`Core::lost_due`)",
-                            Some(_) => "it is in no queue (`Core::pass_due`, `Core::lost_due`): nothing will judge it, a missed note",
+                        let when = match core.ix.needs_wait.get(&t) {
+                            Some(s) => format!("it waits to be judged ({s:?}, `retention::needed::Since`)"),
+                            None => "no wait noted: the needed table notes one at the next transaction's end".to_string(),
                         };
                         return Ok(format!("{name}: nothing rooted needs it: {when}{}", if others.is_empty() { String::new() } else { format!(" (with {})", others.join(", ")) }));
                     };

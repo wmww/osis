@@ -558,11 +558,6 @@ impl Engine {
     /// Stops following the locator of `target` (`follow_locator`).
     pub fn unfollow_locator(&mut self, target: &Tid) {
         let point = self.core.followed_links.remove_locator(target);
-        // kept no more for itself, nor its found chain (`retention::needed::Root::Located`)
-        let chain = self.core.found.chains().get(target).cloned().unwrap_or_default();
-        for t in std::iter::once(*target).chain(chain) {
-            self.core.note_lost(t);
-        }
         // a failed settle is tried again at the next transaction's end
         let _ = self.refollow(point.into_iter());
     }

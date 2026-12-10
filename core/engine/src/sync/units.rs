@@ -465,15 +465,12 @@ impl Closure {
         self.tree.parent.get(v)
     }
 
-    /// Notes whether `v`'s strong to `t` counts for `targeted`; whether `t` lost its last.
-    fn set_targeted(&mut self, t: Tid, v: Vx, on: bool) -> bool {
-        let set = |c: &Closure| c.targeted.get(&t).is_some_and(|v| !v.is_empty());
-        let was = set(self);
+    /// Notes whether `v`'s strong to `t` counts for `targeted`.
+    fn set_targeted(&mut self, t: Tid, v: Vx, on: bool) {
         match on {
             true => drop(self.targeted.insert(t, v)),
             false => drop(self.targeted.remove(&t, &v)),
         }
-        was && !set(self)
     }
 
     /// Whether a held vertex's strong or roster reaches `t`, whose record was not held when it
@@ -1240,12 +1237,9 @@ fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
     Ok(())
 }
 
-/// Notes whether `v`'s strong to `y` counts for `Closure::targeted`; `y` losing its last is
-/// judged for what it still needs (`retention::needed`).
+/// Notes whether `v`'s strong to `y` counts for `Closure::targeted`.
 fn set_targeted(tx: &mut Tx<'_>, y: Tid, v: Vx, on: bool) {
-    if tx.core.ix.closure.set_targeted(y, v, on) {
-        tx.core.note_lost(y);
-    }
+    tx.core.ix.closure.set_targeted(y, v, on);
 }
 
 /// Sets what held vertex `v`'s grant to `y` gives to `now`, moving the tree.

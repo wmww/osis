@@ -206,12 +206,9 @@ impl Ground for Live<'_, '_> {
         if let Some(t) = self.cx.engine.unit_thing(s)? {
             self.cx.engine.upkeep(&t)?;
         }
-        // what the pass brought that nothing held needs goes (spec/history.md §12 What a held
-        // thing needs)
-        self.cx.engine.settle_needs()?;
         Ok(())
     }
-    fn settle_lost(&mut self) -> Result<()> {
-        Ok(self.cx.engine.settle_lost()?)
+    fn passes_in_flight(&mut self, at: &BTreeSet<u64>) -> Result<()> {
+        Ok(self.cx.engine.passes_in_flight(at)?)
     }
 }

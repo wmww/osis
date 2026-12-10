@@ -147,7 +147,6 @@ fn bump(tx: &mut Tx<'_>, source: &Tid, target: &Tid, kind: RefKind, ak: &Ak, n: 
     if new == 0 {
         tx.txn.table_remove(from, &fk, Shred::Yes)?;
         tx.txn.table_remove(to, &tk, Shred::Yes)?;
-        tx.core.note_lost(*target);
         tx.core.ix.closure.note_row(*source, *target);
     } else {
         tx.txn.table_put(from, &fk, new.to_be_bytes().to_vec(), Shred::No)?;
@@ -336,11 +335,11 @@ pub(crate) fn from(tx: &mut Tx<'_>, source: &Tid) -> Result<Vec<(Tid, RefKind, A
 }
 
 /// The things whose held history holds a strong to `target`, with the AK holding it.
-pub(crate) fn to(tx: &mut Tx<'_>, target: &Tid) -> Result<Vec<(Tid, Ak)>> {
-    let to = tx.txn.index(TO)?;
+pub(crate) fn to(txn: &mut osis_store::Transaction<'_>, target: &Tid) -> Result<Vec<(Tid, Ak)>> {
+    let to = txn.index(TO)?;
     let end = [target.as_bytes().as_slice(), &[0xff; 16]].concat();
     let mut out = Vec::new();
-    scan_table(&mut tx.txn, to, target.as_bytes(), Some(&end), |k, _| {
+    scan_table(txn, to, target.as_bytes(), Some(&end), |k, _| {
         let (s, kind, ak) = parse(&k)?;
         if kind == RefKind::Strong {
             out.push((s, ak));

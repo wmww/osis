@@ -605,6 +605,10 @@ indexes! {
     /// Freed links walked, while their verdict says they are freed (`retention::freed`): what
     /// sync deletes. Kept by the freed table, loaded as the rows were left.
     pub freed: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
+    /// Things outside the node closure waiting to be judged for what a held thing needs, each
+    /// with when (`retention::needed::Since`): an arrival, a lost need, a release. Kept by the
+    /// needed table and the arrivals; memory only (an open judges every held thing).
+    pub needs_wait: JMap<Tid, crate::retention::needed::Since>,
     /// The commit, parts and unopened sections each opened or sealed blob holds (`sync::bodies`).
     pub blob_parts: JMap<osis_base::BlobId, Arc<crate::sync::BlobOf>>,
     /// `blob_parts`' blobs per commit: they go with it (`sync::bodies::forget`).
@@ -920,6 +924,9 @@ pub struct Core {
     /// The re-snapshot table (`retention::resnapshots`), its subjects `Indexes::resnapshots_owed`;
     /// out only while it judges.
     pub(crate) resnapshots: Option<crate::retention::resnapshots::Table>,
+    /// The needed table (`retention::needed`), its subjects the things whose record or secrets
+    /// are held and `Indexes::needs_wait`; out only while it judges.
+    pub(crate) needed: Option<crate::retention::needed::Table>,
     /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`; out only while
     /// it judges.
     pub(crate) forgotten: Option<crate::apply::unindex::ForgottenTable>,
@@ -1187,17 +1194,6 @@ pub struct Core {
     pub list_bound: usize,
     /// Gone lists changed in this transaction, written at its end (`retention::persist_gone`).
     pub gone_dirty: BTreeSet<(Tid, Ak)>,
-    /// Things judged at the end of the transaction for whether a held thing still needs them
-    /// (`retention::needed`): a release, `pass_due` at a pass end.
-    pub needs_due: BTreeSet<Tid>,
-    /// Things judged once the pass in flight ends (`Engine::settle_needs`, `retention::needed`):
-    /// one arrived (a record learned or awaited). `None` after an open: every held record and
-    /// awaited record is judged then.
-    pub pass_due: Option<BTreeSet<Tid>>,
-    /// Things that lost a need (a reference to it gone, a commit it signed left pending,
-    /// a holder unnamed): judged once the pass in flight ends,
-    /// or at once with none in flight (`Engine::settle_lost`).
-    pub lost_due: BTreeSet<Tid>,
     /// Things a minting of arrived while the node held none since the pass in flight began
     /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
     /// nothing anew (`sync::units::refetch`). Emptied at a pass end (`Engine::settle_needs`); a
@@ -1239,9 +1235,6 @@ pub struct Core {
     /// Commits named by some thing or by none since the last `Core::judge_names` (`Core::name`,
     /// `Core::unname`): judged again by the keep rule there.
     pub names_moved: BTreeSet<CommitId>,
-    /// Namings taken since the last `Core::judge_names` (`Core::unname`): where one is not noted
-    /// again by then, the things its commit is on lost a need there (`needed::Need::Named`).
-    pub names_left: BTreeSet<(Tid, CommitId)>,
     /// Per thing, the epochs whose secret its record came to hold this transaction (for reading,
     /// or checked), till the pending commits awaiting them are read (`apply::keys::reread_pending`).
     pub learned_due: BTreeMap<Tid, BTreeSet<(osis_base::Role, osis_keys::Epoch)>>,
@@ -1326,6 +1319,16 @@ impl Core {
 }
 
 impl crate::engine::State {
+    /// The held commits with a delta on `t`, by author.
+    pub fn on_thing(&self, t: &Tid) -> impl Iterator<Item = CommitId> + '_ {
+        run_of(&self.ix.by_thing, *t).flat_map(|(_, s)| s.iter().copied())
+    }
+
+    /// The held commits acting for `thing` by another author (a range of `by_acting`).
+    pub fn acting_for(&self, thing: &Tid) -> impl Iterator<Item = CommitId> + '_ {
+        run_of(&self.ix.by_acting, *thing).flat_map(|(_, s)| s.iter().copied())
+    }
+
     /// Whether `t` exists here: its record is held and it has not been destroyed. What may read a thing
     /// asks this; what judges commits on it asks `created`, a record being identity.
     pub fn exists(&self, t: &Tid) -> bool {
@@ -1547,11 +1550,6 @@ impl Core {
         self.ix.by_aspect.get(k).into_iter().flatten().map(|x| x.1)
     }
 
-    /// The held commits with a delta on `t`, by author.
-    pub fn on_thing(&self, t: &Tid) -> impl Iterator<Item = CommitId> + '_ {
-        run_of(&self.ix.by_thing, *t).flat_map(|(_, s)| s.iter().copied())
-    }
-
     /// Sets whether the held commits `ids`, and what they read through, are kept beside what
     /// their other parts give (`Meta::gives`): some pass of the walk applies a grant write of one
     /// (a dropped lowering's drops stand, and a verdict reached in a pass stands past it), one is the
@@ -1612,14 +1610,12 @@ impl Core {
     }
 
     /// Forgets every commit thing `a` names (`apply::keys::rebuild_keysets` notes them again);
-    /// one no thing names any more is judged again at `judge_names`, and the things one `a` no
-    /// longer names is on are judged as having lost a need.
+    /// one no thing names any more is judged again at `judge_names`.
     pub(crate) fn unname(&mut self, a: &Tid) {
         let cs: Vec<CommitId> = self.ix.names_on.get(a).into_iter().flatten().copied().collect();
         for c in cs {
             self.ix.names_on.remove(a, &c);
             self.ix.named_on.remove(&c, a);
-            self.names_left.insert((*a, c));
             if !self.ix.named_on.contains_key(&c) {
                 self.names_moved.insert(c);
             }
@@ -1629,16 +1625,6 @@ impl Core {
     /// Judges again by the keep rule the commits whose naming moved (`judge_gives`).
     pub(crate) fn judge_names(&mut self) {
         let moved = std::mem::take(&mut self.names_moved);
-        // the things a naming taken is on lost a need by its namer (`needed::Need::Named`), though
-        // another thing may still name it
-        for (a, c) in std::mem::take(&mut self.names_left) {
-            if !self.ix.names_on.contains(&a, &c) {
-                let on: Vec<Tid> = self.ix.commits.get(&c).map(|m| m.view.aspects.iter().map(|x| x.tid).collect()).unwrap_or_default();
-                for t in on {
-                    self.note_lost(t);
-                }
-            }
-        }
         self.judge_gives(moved);
     }
 
@@ -1686,11 +1672,6 @@ impl Core {
     /// The commits on `under` by `authors` (`rejudge_once`), and those acting for one of `under`.
     pub(crate) fn authored_under<'a>(&'a self, under: &'a BTreeSet<Tid>, authors: &'a BTreeSet<Tid>) -> impl Iterator<Item = CommitId> + 'a {
         Self::by_authors(&self.ix.by_thing, under, authors)
-    }
-
-    /// The held commits acting for `thing` by another author (a range of `by_acting`).
-    pub fn acting_for(&self, thing: &Tid) -> impl Iterator<Item = CommitId> + '_ {
-        run_of(&self.ix.by_acting, *thing).flat_map(|(_, s)| s.iter().copied())
     }
 
     /// Every keyset of thing `m` an invalid `keys.0` body writes (`Indexes::keysets_invalid`).
@@ -1982,7 +1963,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers, flights },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2038,6 +2019,7 @@ impl Core {
             reach_table: _,
             freed: _,
             resnapshots: _,
+            needed: _,
             forgotten: _,
             names: _,
             may_write: _,
@@ -2105,16 +2087,12 @@ impl Core {
             // costs a weighing at most
             compaction: _,
             names_moved: _,
-            names_left: _,
             learned_due: _,
             refold: _,
             settings_due: _,
             asks_due: _,
             asks_new: _,
             gone_dirty: _,
-            needs_due: _,
-            pass_due: _,
-            lost_due: _,
             brought: _,
             entered: _,
             pulled_anew: _,
@@ -2184,7 +2162,7 @@ impl Core {
             "{:?}",
             (
                 (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
-                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains()),
+                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains(), flights.state()),
                 (things(&mut link_keys.keys()), things(&mut held_link_keys.keys()), followed_links.all()),
             )
         )
@@ -2281,6 +2259,7 @@ impl Core {
                 reach: Default::default(),
                 thing_syncs: memo::Cutoff::new("sync: thing sync"),
                 kept_at_readers: memo::StampedSet::default(),
+                flights: Default::default(),
                 link_keys: Default::default(),
                 epochs_of: memo::Memo::new("epochs"),
                 seal_caps: memo::Memo::new("seal caps"),
@@ -2425,10 +2404,7 @@ impl Core {
             keep_bodies: false,
             list_bound: osis_commit::MAX_LIST_BYTES,
             gone_dirty: BTreeSet::new(),
-            needs_due: BTreeSet::new(),
             // what arrived before the open but was not judged yet: all judged at the first settle
-            pass_due: None,
-            lost_due: BTreeSet::new(),
             brought: BTreeSet::new(),
             entered: None,
             batched: None,
@@ -2441,7 +2417,6 @@ impl Core {
             asks_due: BTreeSet::new(),
             asks_new: BTreeSet::new(),
             names_moved: BTreeSet::new(),
-            names_left: BTreeSet::new(),
             learned_due: BTreeMap::new(),
             refold: BTreeSet::new(),
             pulled_anew: None,
@@ -2474,6 +2449,7 @@ impl Core {
             reach_table: None,
             freed: None,
             resnapshots: None,
+            needed: None,
             forgotten: None,
             names: None,
             may_write: None,
@@ -2489,6 +2465,7 @@ impl Core {
         core.reach_table = Some(tree_refs::table(&core.ix.freed_on));
         core.freed = Some(crate::retention::freed::table(&core.ix.freed_rows));
         core.resnapshots = Some(crate::retention::resnapshots::table(&core.ix.resnapshots_owed));
+        core.needed = Some(crate::retention::needed::table(&core.st));
         core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
         core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
         core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
@@ -2608,11 +2585,6 @@ impl Core {
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
         let now = missing_of(&m);
-        // the things it is on may be needed by nothing more once a part stops waiting
-        // (`retention::needed`)
-        if had.difference(&now).next().is_some() {
-            self.note_on(&m);
-        }
         self.index_missing(&id, &had, &now);
         self.index_own(&id, &m, true);
         // a setting gone (purged) is no setting (`validity::settings`)
@@ -2641,17 +2613,11 @@ impl Core {
         self.update_timelines();
     }
 
-    /// `t` arrived: judged at the next `Engine::settle_needs`. A deposit is taken outside any
-    /// pass, and none is wanted for it.
-    pub(crate) fn note_pass_due(&mut self, t: Tid) {
-        if let Some(a) = &mut self.pass_due {
-            a.insert(t);
-        }
-    }
-
-    /// `t` lost a need: judged at the next `Engine::settle_needs` or `Engine::settle_lost`.
-    pub(crate) fn note_lost(&mut self, t: Tid) {
-        self.lost_due.insert(t);
+    /// `t` arrived (its record learned or awaited, its minting held while content waits on it):
+    /// judged once the pass that brought it ends (`retention::needed::Since`).
+    pub(crate) fn note_arrived(&mut self, t: Tid) {
+        let s = self.st.flights.since_arrival(self.place);
+        self.st.ix.needs_wait.insert(t, s);
     }
 
     pub(crate) fn take_meta(&mut self, id: &CommitId) -> Option<Meta> {
@@ -2664,21 +2630,11 @@ impl Core {
         crate::sides::forget_commit(self, id);
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = missing_of(&m);
-        if !had.is_empty() {
-            self.note_on(&m);
-        }
         self.index_missing(id, &had, &BTreeSet::new());
         self.index_own(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.touches.note(id, &m);
         Some(m)
-    }
-
-    /// Notes every thing `m` is on for the pass's need judgement (`retention::needed`).
-    fn note_on(&mut self, m: &Meta) {
-        for a in &m.view.aspects {
-            self.note_lost(a.tid);
-        }
     }
 
     /// Moves commit `id` in `Indexes::missing` from aspects `was` to `now` (`missing_of`).
@@ -3064,22 +3020,25 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     r = then(r, || crate::retention::resnapshots::settle(tx));
     // destructions and what nothing held needs any more, each letting more go
     // (`retention::needed`), judged on the node closure as it stands
+    let mut guard = osis_base::loop_guard::LoopGuard::new("retention::needed (what nothing held needs)");
     while r.is_ok() && !tx.txn.is_memory() {
         r = then(r, || crate::retention::destroy::apply_destructions(tx));
-        if r.is_err() || tx.core.needs_due.is_empty() {
+        if r.is_err() || !crate::retention::needed::may_be_due(tx.core) {
             break;
         }
         r = then(r, || crate::sync::units::settle(tx));
-        let mut went = false;
+        let mut acted = Vec::new();
         r = r.and_then(|v| crate::retention::needed::settle(tx).map(|w| {
-            went = w;
+            acted = w;
             v
         }));
-        if !went {
+        if acted.is_empty() {
             break;
         }
+        // each thing acts at most thrice (a wait noted, then gone or stripped, then its wait dropped)
+        let n = tx.core.needed.as_ref().map_or(0, |t| t.len() as u64);
+        guard.round(acted, || (3 * n + 4, format!("{n} things")));
     }
-    tx.core.needs_due.clear();
     // what the held changes above moved in the walk is judged here: a transaction leaves the
     // next nothing of its own to judge, a split path the steps above let open included
     // (`apply::paths::refresh`: a commit whose path opens turns stale)
@@ -3734,6 +3693,8 @@ impl Engine {
             fresh.kept_scopes.fx.want(t);
         }
         fresh.found = std::mem::take(&mut self.core.found);
+        // the passes in flight are sync's, stated between transactions
+        fresh.flights = std::mem::take(&mut self.core.flights);
         fresh.node_root = self.core.node_root;
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]

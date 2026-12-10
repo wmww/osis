@@ -1657,7 +1657,7 @@ impl LocalPeer {
         let Some(p) = self.peers.get_mut(to) else { return Ok(BTreeSet::new()) };
         let mut out = BTreeSet::new();
         for t in on {
-            if p.engine.memo(&self.memo.needed, &t, |e| e.read(|tx| Ok(!crate::retention::needed::needs(tx, &t)?.is_empty())))? {
+            if p.engine.memo(&self.memo.needed, &t, |e| e.read(|tx| Ok(!crate::retention::needed::needs(&mut crate::engine::judge::Judge::of(tx), &t)?.is_empty())))? {
                 out.insert(t);
             }
         }

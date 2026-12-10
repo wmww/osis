@@ -145,10 +145,6 @@ impl Engine {
     /// found no more): `t` is synced in the stub class and the chain's things followed as stubs
     /// until its record arrives and the walk holds it by its role. Between transactions.
     pub fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
-        // a chain left is kept no more for a locator (`retention::needed::Root::Located`)
-        for x in self.core.found.chains().get(&t).cloned().unwrap_or_default() {
-            self.core.note_lost(x);
-        }
         self.core.found.set(t, chain);
     }
 

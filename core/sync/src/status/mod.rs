@@ -249,8 +249,8 @@ pub trait Ground: Net {
     /// A complete pass of S begun at place `began` ended (the engine drops S from
     /// `pass_wanted` once `began` is above its place).
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()>;
-    /// No pass is in flight: what lost a need goes now (`Engine::settle_lost`).
-    fn settle_lost(&mut self) -> Result<()> {
+    /// The passes in flight now, by the place each began (`begin_pass`; `Engine::passes_in_flight`).
+    fn passes_in_flight(&mut self, _at: &BTreeSet<u64>) -> Result<()> {
         Ok(())
     }
     /// Whether this node holds no current read secret of read S's thing though one is known
@@ -582,10 +582,9 @@ impl Status {
         acted |= self.held_elsewhere(g)?;
         self.leaving.clear();
         acted |= self.passes(g, pulls)?;
-        // a lost need waits for no pass (spec/history.md §12 What a held thing needs)
-        if self.passes.is_empty() {
-            g.settle_lost()?;
-        }
+        // what arrived or lost a need is judged as passes end (spec/history.md §12 What a held
+        // thing needs)
+        g.passes_in_flight(&self.passes.values().map(|p| p.noted).collect())?;
         self.judge_strandings(g)?;
         Ok(acted)
     }

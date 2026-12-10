@@ -33,7 +33,7 @@ mod tests_faults;
 
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
 pub use pend::Await;
-pub(crate) use waits::{awaited, awaits_record, pending_left, set_pending};
+pub(crate) use waits::{awaited, awaits_record, set_pending};
 pub(crate) use waits::Waits;
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
@@ -1408,10 +1408,6 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
 /// (read from it: first). Whether it was pending.
 fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     crate::retention::forget_waiting_leftovers(tx, id)?;
-    // nothing of it held: no copy of it is needed again, nor its authors' chains for it
-    if !tx.core.ix.commits.contains_key(id) {
-        pending_left(tx.core, id);
-    }
     let was = unpend(tx, id)?;
     if !tx.core.ix.commits.contains_key(id) {
         tx.core.redeliver.remove(id);

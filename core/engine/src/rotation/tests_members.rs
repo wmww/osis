@@ -2920,7 +2920,7 @@ fn a_named_things_certificates_go_with_the_name() {
     e.released(&left).unwrap();
     // a pass end drops O; A, losing its need there, at the next settle
     lp.settle_needs().unwrap();
-    lp.peers[4].engine.settle_lost().unwrap();
+    lp.peers[4].engine.passes_in_flight(&Default::default()).unwrap();
     let core = &lp.peers[4].engine.core;
     assert!(core.on_thing(&o).next().is_none(), "O went");
     assert!(core.on_thing(&a).next().is_none(), "A went with O's names");
