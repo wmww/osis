@@ -839,8 +839,15 @@ fn late_bodies_no_snapshot_covers_owe_one_at_the_pass_end() {
     // the bodies, not the grant's snapshots
     let mut held: Vec<_> = logged.held.iter().filter(|pk| lp.peers[0].engine.header(&pk.id).is_some_and(|h| !h.kind.is_compaction())).cloned().collect();
     held.sort_by_key(|pk| lp.peers[0].engine.header(&pk.id).map(|h| (!matches!(h.kind, osis_commit::Kind::Role), h.ts)));
+    // a pass begun before the bodies arrived may not bring what covers them
+    let early = lp.peers[2].engine.begin_pass();
     lp.deliver_sealed(2, &held).unwrap();
     assert_eq!(own_snapshots(&lp, 2), 0, "nothing written before a pass ends");
+    let crate::sync::ThingSync::Read(units) = lp.peers[2].engine.thing_sync(&g).unwrap() else { panic!("g is read") };
+    for u in &units {
+        lp.peers[2].engine.note_complete_pass(u, early).unwrap();
+    }
+    assert_eq!(own_snapshots(&lp, 2), 0, "nothing written at the end of a pass begun before they arrived");
     lp.peers[2].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(own_snapshots(&lp, 2), 4, "a snapshot per aspect at the pass end");
 }

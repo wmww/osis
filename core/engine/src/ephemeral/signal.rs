@@ -249,6 +249,30 @@ mod tests {
         assert!(!lp.peers[1].engine.ingest_relay_blob(old).unwrap(), "at the end of its window");
     }
 
+    // spec/permissions.md §1.4 Path, notes/engine.md (The time inside a judgement): a fire acting
+    // for a thing is judged at the `ts` it is stamped with, not at the last step's time: a timed
+    // grant on the thing that ended since the last step refuses it.
+    #[test]
+    fn a_fire_acts_for_a_thing_at_its_stamp() {
+        let (mut lp, t) = world();
+        let [a, b] = [0, 1].map(|i| lp.peers[i].engine.tid());
+        let (x, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
+        lp.hold(x);
+        let until = Time(lp.peers[0].engine.wall().0 + 1_000);
+        lp.peers[0].engine.grant(&x, &b, &ct::Grant { role: Role::Write, until: Some(until), may_grant: false, retain: false, floor: None }).unwrap();
+        lp.sync_all().unwrap();
+        let ring = |lp: &mut LocalPeer| {
+            let mut m = Mutation::new();
+            m.set(t, &Ak::new("x:ring+~0").unwrap(), &Value::Int(1)).unwrap();
+            m.act_as(x);
+            lp.peers[1].engine.write(m)
+        };
+        assert!(ring(&mut lp).is_ok(), "acting for x while its grant holds");
+        // past the grant's end with no step since
+        lp.advance(2_000);
+        assert!(matches!(ring(&mut lp), Err(Error::Permission { .. })), "refused at its stamp");
+    }
+
     // spec/sync-compaction.md §2 (Delivered once), notes/ephemeral.md Bounds: past `MAX_DELIVERED` remembered the
     // oldest is forgotten and its `ts` becomes its author's floor.
     #[test]

@@ -111,6 +111,10 @@ impl Engine {
             if let Some((t, k, _)) = eph_ops.iter().find(|(_, k, _)| !k.signal()) {
                 return Err(Error::Clash(format!("an ephemeral signal is a commit of its own, and this write also writes {t} {k}. Write them as separate commits")));
             }
+            // at its stamp, as `commit_in` judges a commit: the check above read the last step's time
+            if !m.unchecked {
+                crate::engine::write::check_acts(&self.core, node, &|_| None, &acts_for, ts)?;
+            }
             return self.fire(signals, ts, acts_for).map(Some);
         }
         // one memory commit (spec/sync-compaction.md §2; spec/crdt.md §2.1: plain writes under this open's
