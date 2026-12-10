@@ -221,7 +221,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     let s = S::dir(&d);
     let ok = |args: &[&str]| s.ok(args).out;
     // a relay's grant on a link's K, which any node may hold, with no peer: it runs to the
-    // timeout (notes/cli.md Delivering commands), a bound that also covers reaching the daemon
+    // timeout (notes/cli.md Delivering commands); reaching the daemon is outside that bound
     let waits = |args: &[&str]| {
         let o = s.call(&[&["--timeout", "1s"][..], args].concat(), "");
         assert_eq!(o.code, 6, "{args:?}: {}", o.err);
@@ -237,6 +237,8 @@ fn commands_run_through_the_daemon_plan_cli() {
     held.listen_socket().unwrap();
     assert_eq!(s.code(&["inspect", "thing", "me"]), 8, "inspect holds the store itself");
     assert_eq!(s.node(), held.node().to_uri(), "the node itself");
+    // reaching the daemon is reaching this node: no `--timeout`, however short, bounds it
+    assert_eq!(s.code(&["--timeout", "1ms", "whoami"]), 0);
     ok(&["status"]);
     let t = ok(&["create", "--admin", "me", "t:made.0", "true"]).trim().to_string();
     assert_eq!(ok(&["get", &t, "t:made.0"]).trim(), "true");
