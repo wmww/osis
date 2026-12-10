@@ -36,7 +36,7 @@ Each input, and what carries it once bodies drop.
 
 **Established's box clause: the rotation commit's part, kept while its epoch is unsuperseded.**
 - e waits for the keysets its rotation commit's boxes at e name (spec/keys.md §9). Read from the state, that input is lost the same way: a later rotation whose epoch waits here removes those boxes, e stops waiting and is established without the lowerings its keysets carry, and a re-seal at e at an older keyset hands e to a removed party (`tests_left_out::an_invalid_write_waits_with_its_epoch` fails so). Failing closed has no answer here (a tombstone keeps the box key, not the keysets it named; e waiting on the remover's epoch deadlocks with that epoch listing e).
-- So `Indexes::sealed` stays fed by held valid bodies, read for the rotation commit alone (`members::waiting`, `epoch_forks`), and piece 4's drop table keeps a rotation commit's `secrets.0` part while its epoch is not superseded here (current or waiting): one part per unsuperseded epoch, bounded by current state. Once e is superseded, the clause no longer moves anything a node uses.
+- So `Indexes::sealed` stays fed by held valid bodies, read for the rotation commit alone (`members::waiting`, `epoch_forks`), and piece 4's drop table keeps a rotation commit's `secrets.0` part while its epoch is not superseded here (current or waiting): one part per unsuperseded epoch, so bounded by current state (notes/growth.md row 58). Once e is superseded, the clause no longer moves anything a node uses.
 
 **Taken in for keys: the grant's part, kept while the wait lasts.**
 - `write_taken` reads the boxes the grant commit puts, from its held part or as the `secrets.0` state holds them by their dots.
