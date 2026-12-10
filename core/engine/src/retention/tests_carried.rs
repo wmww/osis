@@ -589,3 +589,23 @@ fn a_fallen_purge_brings_back_a_write_its_snapshot_left_out() {
         assert_eq!(lp.peers[i].engine.get(&t, &reg()).unwrap(), Some(Value::Str("SECRET".into())), "peer {i}");
     }
 }
+
+// spec/validity.md §2.6 Copies, spec/history.md §1 (live writes): a snapshot holding only the
+// tombstone of a removed entry, keyed by its dot, carries no copy of the commit that created it:
+// a list naming the snapshot does not name that commit.
+#[test]
+fn a_tombstone_carries_no_copy_of_its_creator() {
+    let (mut lp, t) = world();
+    let ak = Ak::new("x:m.0").unwrap();
+    let map = |v: Option<i64>| Value::Map(osis_base::ValueMap::from_iter(v.map(|v| (Value::Str("k".into()), Value::Int(v)))));
+    let mut ids = Vec::new();
+    for v in [Some(1), None] {
+        let mut m = Mutation::new();
+        m.set(t, &ak, &map(v)).unwrap();
+        ids.push(lp.peers[1].commit(m).unwrap().unwrap());
+        lp.advance(1_000);
+    }
+    let s = lp.peers[1].engine.snapshot(&t, &ak).unwrap().unwrap();
+    let carried = crate::retention::snapshot::carried(&lp.peers[1].engine.core, &s, &t, &ak);
+    assert_eq!(carried, vec![ids[1]], "the remover's commit alone");
+}

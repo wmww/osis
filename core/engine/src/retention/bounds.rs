@@ -973,7 +973,7 @@ pub(super) fn live<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Re
 }
 
 /// Whether a compaction snapshot carries a write still live in this node's state (`delta_live`;
-/// live writes as for deltas, `Fragment::live_writes`: no element or entry tombstone): held, a
+/// live writes as for deltas, `Fragment::writes`: no element or entry tombstone): held, a
 /// write it carries (by dot) is there, judged a piece of it at a time against the state's part
 /// it meets. Not held (dropped or never received), which writes it carried are not known here: it
 /// is live while the state holds a write stamped at or before its `ts` (the header's `ts` bounds
@@ -986,13 +986,13 @@ pub(super) fn snapshot_live<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &Commi
     let by = super::snapshot::outlived(tx, &a.tid, &a.ak, h.expires)?;
     let mut live = false;
     let held = crate::apply::each_held_piece(tx, c, ai, &mut |tx, f| {
-        let carried: BTreeSet<osis_crdt::Dot> = f.live_writes().into_iter().map(|(d, _)| d).collect();
+        let carried: BTreeSet<osis_crdt::Dot> = f.writes().into_iter().map(|(d, _)| d).collect();
         if !live && !carried.is_empty() {
             // a valid snapshot is joined in the state, so a dot it shares with the state sits
             // at a position it holds; an invalid one's may sit elsewhere (one delta stamp
             // covers many positions)
             let st = super::snapshot::judged_state(tx, &a.tid, &a.ak, &f, by.as_ref(), valid)?;
-            live = st.is_some_and(|st| st.live_writes().into_iter().any(|(d, _)| carried.contains(&d)));
+            live = st.is_some_and(|st| st.writes().into_iter().any(|(d, _)| carried.contains(&d)));
         }
         Ok(())
     })?;
@@ -1003,7 +1003,7 @@ pub(super) fn snapshot_live<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &Commi
     if let Some(o) = &by {
         o.at(&mut st);
     }
-    Ok(st.live_writes().iter().any(|(_, t)| t.is_none_or(|t| t <= h.ts)))
+    Ok(st.writes().iter().any(|(_, t)| t.is_none_or(|t| t <= h.ts)))
 }
 
 impl Engine {

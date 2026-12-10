@@ -85,8 +85,8 @@ fn replaced_judged(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak)
             return Ok(());
         }
         let Some(mut st) = super::snapshot::judged_state(tx, tid, ak, &f, by.as_ref(), false)? else { return Ok(()) };
-        let mine: BTreeSet<osis_crdt::Dot> = f.live_writes().into_iter().map(|(d, _)| d).collect();
-        let there: BTreeSet<osis_crdt::Dot> = st.live_writes().into_iter().map(|(d, _)| d).collect();
+        let mine: BTreeSet<osis_crdt::Dot> = f.writes().into_iter().map(|(d, _)| d).collect();
+        let there: BTreeSet<osis_crdt::Dot> = st.writes().into_iter().map(|(d, _)| d).collect();
         let before = crate::engine::state::encode(&st)?;
         let own = f.winners();
         st.join(f);

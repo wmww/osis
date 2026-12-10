@@ -61,7 +61,7 @@ impl Writer {
     }
     /// Notes that the undo writes back the content of `f`'s writes.
     pub(crate) fn copy_from(&mut self, f: &Fragment) {
-        f.origin_dots(&mut self.copied);
+        f.shown_writes(&mut self.copied);
     }
     /// Notes that the undo writes back the content of the write dotted `d`.
     pub(crate) fn copy_dot(&mut self, d: &Dot) {

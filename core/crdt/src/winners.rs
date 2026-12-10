@@ -174,7 +174,7 @@ impl Sink for Elems<'_> {
         false
     }
     fn rec(&mut self, path: &[Place], r: Rec<'_>) -> Next {
-        if let Rec::Elem(d, e) = r {
+        if let Rec::Elem(d, e, _) = r {
             (self.0)(path, d, e);
         }
         Next::On

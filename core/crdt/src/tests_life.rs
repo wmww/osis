@@ -794,10 +794,14 @@ fn entry_tombstone_is_no_live_write() {
     let owned = |s: &Source, lo: u64, _: u64| *s == node(1) && lo <= 1;
     assert!(st.holds_owned_write(&owned));
     st.join(crate::testutil::build(&st, Writer::new(ts(2), node(2), 1), &[PathOp { path: vec![], op: Op::Remove(s("k")) }], &AnyView).unwrap().0);
-    assert!(st.holds_owned(&owned), "the tombstone is keyed by the entry's dot");
-    assert!(!st.holds_owned_write(&owned), "but holds no write of its creator");
+    assert!(!st.holds_owned_write(&owned), "the tombstone, keyed by the entry's dot, holds no write of its creator");
     let ours = |w: Vec<(crate::Dot, Option<osis_base::Ts>)>| w.iter().any(|(d, _)| owned(&d.src, d.ctr, d.ctr + 1));
-    assert!(ours(st.writes()) && !ours(st.live_writes()), "live_writes agrees");
+    assert!(!ours(st.writes()), "writes agrees");
+    // a snapshot holding the tombstone carries no copy of the creator's commit (spec/validity.md
+    // §2.6 Copies: `Carried` is built from `write_ranges`)
+    let mut ranges = Vec::new();
+    st.write_ranges(&mut |s, lo, hi| ranges.push((s.clone(), lo, hi)));
+    assert!(!ranges.iter().any(|(s, lo, hi)| owned(s, *lo, *hi)), "write_ranges agrees: {ranges:?}");
 }
 
 /// §4.3, §4.7: a list whose commit expired reads absent.

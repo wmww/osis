@@ -546,16 +546,16 @@ fn check_case(mut r: crate::testutil::SeedRng, c: &Case) -> BTreeSet<&'static st
     seen
 }
 
-/// `Fragment::writes`, `live_writes`, `holds_owned_write` and `write_ranges` against the
-/// model's writes (`crdt_model::writes`, spec/crdt.md §4.1): every stamp by its origin dot and
-/// `ts`, every element or entry identity, a tombstone's left out of the live ones (spec/history.md
-/// §1), an identity's `ts` its creation's where the record carries it.
+/// `Fragment::writes`, `holds_owned_write` and `write_ranges` against the model's writes
+/// (`crdt_model::writes`, spec/crdt.md §4.1): every stamp by its origin dot and `ts`, and every
+/// element or entry identity whose record holds its creation (spec/history.md §1, live writes),
+/// with its creation's `ts` where the record carries it.
 fn writes_are_the_models(ours: &Fragment, model: &MFrag) {
     use crdt_model::state::{Content, Elem, Frag as F};
     use crdt_model::writes::Step;
     type Ts = osis_base::Ts;
     let o = |d: &MDot| crate::testutil::dot(d).origin().clone();
-    // identities, with whether each is a live write and its creation's `ts` where carried
+    // identities, with whether the record holds the creation and its `ts` where carried
     fn ids(f: &F, o: &dyn Fn(&MDot) -> Dot, out: &mut Vec<(Dot, bool, Option<Ts>)>) {
         let ts = |s: &crdt_model::stamp::Stamp| crate::testutil::ts(s.ts);
         let elems = |es: &BTreeMap<MDot, Elem>, out: &mut Vec<(Dot, bool, Option<Ts>)>| {
@@ -597,16 +597,14 @@ fn writes_are_the_models(ours: &Fragment, model: &MFrag) {
     }
     let mut id = Vec::new();
     ids(model, &o, &mut id);
-    let all: BTreeSet<(Dot, Option<Ts>)> = stamps.iter().cloned().chain(id.iter().map(|(d, _, t)| (d.clone(), *t))).collect();
     let live: BTreeSet<(Dot, Option<Ts>)> = stamps.iter().cloned().chain(id.iter().filter(|x| x.1).map(|(d, _, t)| (d.clone(), *t))).collect();
     let set = |w: Vec<(Dot, Option<Ts>)>| w.into_iter().collect::<BTreeSet<_>>();
-    assert_eq!(set(ours.writes()), all, "writes");
-    assert_eq!(set(ours.live_writes()), live, "live writes");
+    assert_eq!(set(ours.writes()), live, "writes");
     let mut ranges = BTreeSet::new();
     ours.write_ranges(&mut |s, lo, hi| ranges.extend((lo..hi).map(|c| Dot::new(s.clone(), c))));
-    assert_eq!(ranges, all.iter().map(|x| x.0.clone()).collect(), "write ranges");
     let live_dots: BTreeSet<Dot> = live.iter().map(|x| x.0.clone()).collect();
-    for d in all.iter().map(|x| &x.0) {
+    assert_eq!(ranges, live_dots, "write ranges");
+    for d in stamps.iter().map(|x| &x.0).chain(id.iter().map(|x| &x.0)) {
         let held = ours.holds_owned_write(&|s, lo, hi| *s == d.src && lo <= d.ctr && d.ctr < hi);
         assert_eq!(held, live_dots.contains(d), "holds_owned_write of {d:?}");
     }
@@ -676,7 +674,7 @@ fn every_write_slot_is_a_write() {
 }
 
 /// A sink answering `Next::NoContent` sees a record's own writes but nothing in its content
-/// (`walk`): what `Fragment::origin_dots` skips under a deleted list element, whose content an
+/// (`walk`): what `Fragment::shown_writes` skips under a deleted list element, whose content an
 /// undo does not write back.
 #[test]
 fn no_content_skips_a_records_content() {
@@ -708,8 +706,62 @@ fn no_content_skips_a_records_content() {
     }
     // a deleted list element's content: none of its dots
     let mut out = BTreeSet::new();
-    frag(&MFrag::Seq { text: false, c: Composite::default(), elems: [(st(4).dot, SeqElem { created: Some((st(4), Anchor::Head)), content: Content::Frag(inner(5)), pos: vec![], deleted: Some((st(6), true)), undel: None })].into() }).origin_dots(&mut out);
+    frag(&MFrag::Seq { text: false, c: Composite::default(), elems: [(st(4).dot, SeqElem { created: Some((st(4), Anchor::Head)), content: Content::Frag(inner(5)), pos: vec![], deleted: Some((st(6), true)), undel: None })].into() }).shown_writes(&mut out);
     assert!(!out.contains(&crate::testutil::dot(&st(5).dot)), "{out:?}");
+}
+
+/// spec/history.md §14 Undo expiry, spec/crdt.md §4.7: the writes an undo writing back a read
+/// copies (`Fragment::shown_writes`) are the value-carrying writes of what the read shows, and
+/// every write in a live map record (each carries its key): no reset, no unchosen case's or
+/// slot's payload, no element a value removal hides, nothing in a record not live.
+#[test]
+fn shown_writes_are_what_the_read_shows() {
+    use crdt_model::state::{Anchor, Composite, Content, Elem, Entry, Removal, SeqElem};
+    use crdt_model::stamp::Stamp as MStamp;
+    use crdt_model::value::Value as MValue;
+    let st = |n: u8| MStamp { ts: u64::from(n) << 16, dot: MDot { source: MSource::session(n, 0), ctr: 1 } };
+    let reg = |n: u8, v: MValue| MFrag::Register { reset: None, write: Some((st(n), v)) };
+    let tid = MValue::Strong([7; 15]);
+    let set = MFrag::Set {
+        c: Composite::default(),
+        elems: [
+            (st(7).dot, Elem { frag: Some(Box::new(reg(7, tid.clone()))), ..Elem::default() }),
+            (st(8).dot, Elem { gone: Some(Removal { stamp: st(8), value: tid, seen: vec![(st(7).dot, 2)] }), ..Elem::default() }),
+            (st(9).dot, Elem { frag: Some(Box::new(reg(9, MValue::Int(1)))), ..Elem::default() }),
+        ]
+        .into(),
+    };
+    // a live record: its list's deleted element and its delete flag carry the key; a record
+    // whose creation is gone shows nothing
+    let list = MFrag::Seq {
+        text: false,
+        c: Composite::default(),
+        elems: [(st(12).dot, SeqElem { created: Some((st(12), Anchor::Head)), content: Content::Frag(Box::new(reg(13, MValue::Int(1)))), pos: vec![], deleted: Some((st(14), true)), undel: None })].into(),
+    };
+    let map = MFrag::Map {
+        c: Composite::default(),
+        entries: [
+            ((st(10).dot, Some(MValue::Int(1))), Entry { reset: None, frag: Some(Box::new(MFrag::Struct { c: Composite::default(), fields: [(0, reg(11, MValue::Int(1))), (1, list)].into() })), created: Some(st(10)) }),
+            ((st(15).dot, Some(MValue::Int(2))), Entry { reset: None, frag: Some(Box::new(reg(16, MValue::Int(1)))), created: None }),
+        ]
+        .into(),
+    };
+    let f = MFrag::Struct {
+        c: Composite::default(),
+        fields: [
+            (0, MFrag::Register { reset: Some(st(2)), write: Some((st(3), MValue::Int(1))) }),
+            (1, MFrag::Enum { c: Composite::default(), case: Some((st(4), 1)), payloads: [(1, reg(5, MValue::Int(1))), (2, reg(6, MValue::Int(1)))].into() }),
+            (2, set),
+            (3, map),
+            // the struct slot, newer, is chosen: the register's write shows only as its reset (§7)
+            (4, MFrag::Slots { reg: Some(Box::new(reg(17, MValue::Int(1)))), slots: [(4, MFrag::Struct { c: Composite { reset: Some(st(17)), w: None }, fields: [(0, reg(18, MValue::Int(1)))].into() })].into() }),
+        ]
+        .into(),
+    };
+    let mut out = BTreeSet::new();
+    frag(&f).shown_writes(&mut out);
+    let want: BTreeSet<Dot> = [3, 4, 5, 9, 10, 11, 12, 13, 14, 18].iter().map(|n| crate::testutil::dot(&st(*n).dot)).collect();
+    assert_eq!(out, want);
 }
 
 /// `has_any_reset` sees every reset, an element's or entry's tombstone and a set's value removal

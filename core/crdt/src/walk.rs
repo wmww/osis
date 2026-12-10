@@ -1,7 +1,7 @@
 //! The one walk over the writes a fragment holds (`walk`): each as its position (a `Place` path),
 //! its kind and its stamp (spec/crdt.md §4.8 Which write), with the records holding them. What
-//! a caller asks of a fragment's writes (winners, copies, origin dots, value-carrying writes,
-//! dot ranges) is a `Sink` over it.
+//! a caller asks of a fragment's writes (winners, copies, the writes held, the writes a read
+//! shows, value-carrying writes) is a `Sink` over it.
 
 use crate::fragment::{Bag, Eid, Elem, Entry, Enum, Fragment, Map, Meta, Register, Set, Slots, Struct};
 use crate::seq::{Seq, SeqContent, SeqElem};
@@ -12,7 +12,8 @@ use std::collections::BTreeMap;
 /// A record the walk meets, before its writes and content.
 #[derive(Clone, Copy)]
 pub(crate) enum Rec<'a> {
-    Elem(&'a Dot, &'a Elem),
+    /// A set or bag element, and whether a value removal hides it (§5.5).
+    Elem(&'a Dot, &'a Elem, bool),
     Entry(&'a Eid, &'a Entry),
     /// A sequence record (whole, a range record too, unless the sink expands them) and whether
     /// the sequence is text.
@@ -20,14 +21,17 @@ pub(crate) enum Rec<'a> {
 }
 
 impl Rec<'_> {
-    /// A set or bag element or map entry tombstone: it holds the remover's reset, not the
-    /// creation, so it is no live write (spec/history.md §1). A sequence record is none: its
-    /// creation counts while held (an anchor, spec/crdt.md §5.7), its other writes always.
-    fn tomb(self) -> bool {
+    /// Whether the record holds its creation, so its identity is a write of its creator
+    /// (spec/history.md §1, live writes). A tombstone holds only the remover's reset; a record
+    /// holding others' writes into it, or a sequence record whose creation a reset pruned, only
+    /// those writes, each by its own stamp.
+    fn created(self) -> bool {
         match self {
-            Rec::Elem(_, x) => x.frag.is_none() && x.gone.is_none(),
-            Rec::Entry(_, e) => e.created.is_none(),
-            Rec::Seq(..) => false,
+            // a set or bag element's creation is its value register; a value removal's record
+            // is the removal's own
+            Rec::Elem(_, x, _) => x.frag.is_some() || x.gone.is_some(),
+            Rec::Entry(_, e) => e.created.is_some(),
+            Rec::Seq(_, e, _) => e.created.is_some(),
         }
     }
 }
@@ -58,6 +62,11 @@ pub(crate) trait Sink {
     /// A record of the collection at `path`.
     fn rec(&mut self, _path: &[Place], _r: Rec<'_>) -> Next {
         Next::On
+    }
+    /// A slot of a `Slots` position or an enum payload at `path`; `read()`: the position reads
+    /// it (the chosen slot, §7; the current case's payload, §5.4). `false` skips it.
+    fn part(&mut self, _path: &[Place], _read: &dyn Fn() -> bool) -> bool {
+        true
     }
     /// After a record's writes and content, unless the walk stopped.
     fn left(&mut self, _r: Rec<'_>) {}
@@ -96,6 +105,11 @@ impl<S: Sink> Walk<'_, S> {
         }
     }
 
+    /// Whether to walk a slot or payload (`Sink::part`).
+    fn part(&mut self, read: &dyn Fn() -> bool) -> bool {
+        S::WINNING || self.out.part(&self.path, read)
+    }
+
     fn meta(&mut self, m: &Meta) -> bool {
         self.put(Kind::Reset, m.reset.as_ref()) || self.put(Kind::W, m.w.as_ref())
     }
@@ -112,11 +126,17 @@ impl<S: Sink> Walk<'_, S> {
     fn frag(&mut self, f: &Fragment) -> bool {
         match f {
             Fragment::Register(r) => self.reg(r),
-            Fragment::Slots(Slots { reg, slots }) => reg.as_ref().is_some_and(|r| self.reg(r)) || slots.values().any(|x| self.frag(x)),
+            Fragment::Slots(Slots { reg, slots }) => {
+                let chosen = || f.chosen_slot();
+                let reg_read = |r: &Register| matches!(chosen(), crate::state::SlotRef::Reg(x) if std::ptr::eq(x, r));
+                let slot_read = |s: &Fragment| matches!(chosen(), crate::state::SlotRef::Frag(x) if std::ptr::eq(x, s));
+                reg.as_ref().is_some_and(|r| self.part(&|| reg_read(r)) && self.reg(r)) || slots.values().any(|x| self.part(&|| slot_read(x)) && self.frag(x))
+            }
             Fragment::Bag(Bag { meta: m, elems: es, .. }) | Fragment::Set(Set { meta: m, elems: es }) => self.meta(m) || self.elems(es),
             Fragment::Struct(Struct { meta: m, fields }) => self.meta(m) || fields.iter().any(|(k, x)| self.under(Place::Field(*k), |w| w.frag(x))),
             Fragment::Enum(Enum { meta: m, case, payloads }) => {
-                self.meta(m) || self.put(Kind::Case, case.as_ref().map(|c| &c.stamp)) || payloads.iter().any(|(k, x)| self.under(Place::Case(*k), |w| w.frag(x)))
+                let current = |k: u64| case.as_ref().is_some_and(|c| c.case == k);
+                self.meta(m) || self.put(Kind::Case, case.as_ref().map(|c| &c.stamp)) || payloads.iter().any(|(k, x)| self.under(Place::Case(*k), |w| w.part(&|| current(*k)) && w.frag(x)))
             }
             Fragment::Map(m) => self.meta(&m.meta) || if S::WINNING { self.joined_entries(m) } else { self.entries(m) },
             Fragment::Seq(s) => self.meta(&s.meta) || self.seq(s),
@@ -126,19 +146,20 @@ impl<S: Sink> Walk<'_, S> {
     /// A set's or bag's elements; a value removal is a write of its own, beside its record's
     /// element (§5.5).
     fn elems(&mut self, es: &BTreeMap<Dot, Elem>) -> bool {
-        // an element a value removal hides does not win: it stays hidden (§5.5)
-        let gone = if S::WINNING { crate::fragment::removed(es) } else { BTreeMap::new() };
+        let gone = crate::fragment::removed(es);
         for (d, e) in es {
-            let next = self.rec(Rec::Elem(d, e));
+            let hidden = crate::fragment::hidden(d, e, &gone);
+            let next = self.rec(Rec::Elem(d, e, hidden));
+            // an element a value removal hides does not win: it stays hidden (§5.5)
             let stop = next == Next::Stop
                 || e.gone.as_ref().is_some_and(|g| self.under(Place::Gone(d.clone()), |w| w.put(Kind::Reset, Some(&g.stamp))))
                 || self.under(Place::Elem(d.clone()), |w| {
-                    w.put(Kind::Reset, e.reset.as_ref()) || (next == Next::On && !crate::fragment::hidden(d, e, &gone) && e.frag.as_deref().is_some_and(|f| w.inside(f)))
+                    w.put(Kind::Reset, e.reset.as_ref()) || (next == Next::On && !(S::WINNING && hidden) && e.frag.as_deref().is_some_and(|f| w.inside(f)))
                 });
             if stop {
                 return true;
             }
-            self.left(Rec::Elem(d, e));
+            self.left(Rec::Elem(d, e, hidden));
         }
         false
     }
@@ -235,10 +256,10 @@ impl<S: Sink> Walk<'_, S> {
     }
 }
 
-/// The writes of a fragment by origin dot: stamps with their `ts`, every element identity
-/// (creation) with its creation's `ts` where the record carries it; `live`: tombstones
-/// (`Rec::tomb`) and a sequence record's identity without its creation left out.
-struct Writes(Vec<(Dot, Option<osis_base::Ts>)>, bool);
+/// `Fragment::writes`: the writes held by origin dot, stamps with their `ts`, and each record
+/// identity whose creation is held (`Rec::created`) with its creation's `ts` where the record
+/// carries it.
+struct Writes(Vec<(Dot, Option<osis_base::Ts>)>);
 
 impl Sink for Writes {
     const EXPAND: bool = true;
@@ -247,30 +268,28 @@ impl Sink for Writes {
         false
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
-        match r {
-            _ if self.1 && r.tomb() => {}
-            Rec::Elem(d, x) => {
+        let ts = match r {
+            _ if !r.created() => return Next::On,
+            Rec::Elem(d, x, _) => match x.frag.as_deref() {
                 // the value register is written only by the element's creation (spec/crdt.md §5.5)
-                let ts = match x.frag.as_deref() {
-                    Some(Fragment::Register(r)) => r.write.as_ref().filter(|w| w.stamp.dot.src == d.src).map(|w| w.stamp.ts),
-                    _ => x.gone.as_ref().filter(|g| g.stamp.dot.src == d.src).map(|g| g.stamp.ts),
-                };
-                self.0.push((d.origin().clone(), ts));
-            }
-            Rec::Entry(id, e) => self.0.push((id.dot.origin().clone(), e.created.as_ref().map(|c| c.ts))),
-            Rec::Seq(d, e, _) => {
-                if !self.1 || e.created.is_some() {
-                    self.0.push((d.origin().clone(), e.created.as_ref().map(|(st, _)| st.ts)));
-                }
-            }
-        }
+                Some(Fragment::Register(r)) => r.write.as_ref().filter(|w| w.stamp.dot.src == d.src).map(|w| w.stamp.ts),
+                _ => x.gone.as_ref().filter(|g| g.stamp.dot.src == d.src).map(|g| g.stamp.ts),
+            },
+            Rec::Entry(_, e) => e.created.as_ref().map(|c| c.ts),
+            Rec::Seq(_, e, _) => e.created.as_ref().map(|(st, _)| st.ts),
+        };
+        let d = match r {
+            Rec::Elem(d, ..) | Rec::Entry(Eid { dot: d, .. }, _) | Rec::Seq(d, ..) => d,
+        };
+        self.0.push((d.origin().clone(), ts));
         Next::On
     }
 }
 
-/// Origin dot ranges against a predicate, stopping at the first hit; a range record's creations
-/// as one range. `live`: tombstones (`Rec::tomb`) are left out.
-struct Any<'a>(&'a dyn Fn(&Source, u64, u64) -> bool, bool);
+/// `Fragment::holds_owned_write` and `write_ranges`: the writes held (as `Writes`) as origin dot
+/// ranges, against a predicate, stopping at the first hit; a range record's creations as one
+/// range.
+struct Any<'a>(&'a dyn Fn(&Source, u64, u64) -> bool);
 
 impl Any<'_> {
     /// Origin dots of elements `d..d + n` (a `Derived` range has one origin).
@@ -288,36 +307,85 @@ impl Sink for Any<'_> {
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         let hit = match r {
-            _ if self.1 && r.tomb() => false,
-            Rec::Elem(d, _) | Rec::Entry(Eid { dot: d, .. }, _) => self.range(d, 1),
-            Rec::Seq(d, e, _) => (!self.1 || e.created.is_some()) && self.range(d, e.span),
+            _ if !r.created() => false,
+            Rec::Elem(d, ..) | Rec::Entry(Eid { dot: d, .. }, _) => self.range(d, 1),
+            Rec::Seq(d, e, _) => self.range(d, e.span),
         };
         if hit { Next::Stop } else { Next::On }
     }
 }
 
-/// `Fragment::origin_dots`: a write's content an undo copies, so a tombstone's or deleted
-/// element's content is not walked and a sequence element's own writes, which carry none, not
-/// taken; a text element's shown char is its creation's or an undelete's (§4.7).
-struct OriginDots<'a>(&'a mut std::collections::BTreeSet<Dot>);
+/// `Fragment::holds_uncreated`.
+struct Uncreated;
 
-impl Sink for OriginDots<'_> {
-    fn put(&mut self, _: &[Place], kind: Kind, s: &Stamp) -> bool {
-        if !matches!(kind, Kind::Created | Kind::Pos | Kind::Delete | Kind::Undelete | Kind::ElemReset) {
-            self.0.insert(s.dot.origin().clone());
-        }
+impl Sink for Uncreated {
+    fn put(&mut self, _: &[Place], _: Kind, _: &Stamp) -> bool {
         false
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
-        let d = match r {
-            Rec::Elem(d, x) => x.frag.is_some().then_some(d),
-            Rec::Entry(id, e) => (e.created.is_some() || e.frag.is_some()).then_some(&id.dot),
+        if r.created() { Next::On } else { Next::Stop }
+    }
+}
+
+/// `Fragment::shown_writes`: the value-carrying writes (§4.7) of what the read shows. Only the
+/// chosen slot, the current case's payload and live records are walked; of a position, its
+/// `W`, register value and case write; of a live set or bag element its creation; of a list
+/// element its creation; of a text element the write its char is the value of (`char_by`).
+/// Inside a live map record every write held counts (`keyed` deep): each carries the record's
+/// key, which the read shows (§4.7, §5.6).
+struct Shown<'a> {
+    out: &'a mut std::collections::BTreeSet<Dot>,
+    keyed: usize,
+}
+
+impl Sink for Shown<'_> {
+    const EXPAND: bool = true;
+    fn put(&mut self, _: &[Place], kind: Kind, s: &Stamp) -> bool {
+        if self.keyed > 0 || matches!(kind, Kind::W | Kind::Value | Kind::Case) {
+            self.out.insert(s.dot.origin().clone());
+        }
+        false
+    }
+    fn part(&mut self, _: &[Place], read: &dyn Fn() -> bool) -> bool {
+        self.keyed > 0 || read()
+    }
+    fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
+        let taken = match r {
+            _ if self.keyed > 0 => {
+                match r {
+                    Rec::Entry(..) => self.keyed += 1,
+                    Rec::Elem(d, ..) if r.created() => _ = self.out.insert(d.origin().clone()),
+                    _ => {}
+                }
+                return Next::On;
+            }
+            Rec::Entry(id, e) => {
+                let live = id.key.is_some() && e.created.is_some() && e.frag.as_deref().is_some_and(Fragment::present);
+                if live {
+                    self.keyed += 1;
+                }
+                // its creation is taken as a write inside it
+                return if live { Next::On } else { Next::NoContent };
+            }
+            Rec::Elem(d, x, hidden) => (!hidden && x.frag.as_deref().is_some_and(Fragment::present)).then_some(d),
             Rec::Seq(d, el, true) => el.char_by().map(|(_, by)| by.map_or(d, |f| &f.dot)),
-            Rec::Seq(d, el, false) => (!el.deletes()).then_some(d),
+            Rec::Seq(d, el, false) => crate::seq::is_visible(el, false).then_some(d),
         };
-        let Some(d) = d else { return Next::NoContent };
-        self.0.insert(d.origin().clone());
-        Next::On
+        match taken {
+            Some(d) => {
+                self.out.insert(d.origin().clone());
+                Next::On
+            }
+            None => Next::NoContent,
+        }
+    }
+    fn left(&mut self, r: Rec<'_>) {
+        // an entry not live left `keyed` at 0 and walked nothing inside
+        if let Rec::Entry(..) = r
+            && self.keyed > 0
+        {
+            self.keyed -= 1;
+        }
     }
 }
 
@@ -353,7 +421,7 @@ impl Sink for Valued<'_> {
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         match r {
             Rec::Entry(id, _) if id.key.is_some() => self.keyed += 1,
-            Rec::Elem(d, _) if self.keyed > 0 && !r.tomb() => (self.f)(d.origin()),
+            Rec::Elem(d, ..) if self.keyed > 0 && r.created() => (self.f)(d.origin()),
             Rec::Seq(d, el, text) => {
                 // an undelete's char is its flag write's own value
                 if el.undel.is_some()
@@ -415,59 +483,48 @@ impl Sink for HoldsWrite<'_> {
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         match r {
-            Rec::Elem(d, x) if x.frag.is_some() && d.origin() == self.0 => Next::Stop,
+            Rec::Elem(d, x, _) if x.frag.is_some() && d.origin() == self.0 => Next::Stop,
             _ => Next::On,
         }
     }
 }
 
 impl Fragment {
-    /// Whether some write's origin dot (as `writes` lists them) lies in a range `owned(src, lo,
-    /// hi)` accepts (any counter in `lo..hi` owned); stops at the first, and never expands range
-    /// records.
-    #[cfg(test)]
-    pub fn holds_owned(&self, owned: &dyn Fn(&Source, u64, u64) -> bool) -> bool {
-        walk(self, &mut Any(owned, false))
-    }
-
-    /// `holds_owned` of the writes the fragment holds (spec/history.md §1, live writes): an
-    /// element or entry tombstone, whose creation is gone, counts for its reset only; a
-    /// sequence element's record counts for its creator while it holds the creation (an anchor,
-    /// spec/crdt.md §5.7), for its other writes always.
+    /// Whether some write held (as `writes` lists them) has its origin dot in a range
+    /// `owned(src, lo, hi)` accepts (any counter in `lo..hi` owned); stops at the first, and
+    /// never expands range records.
     pub fn holds_owned_write(&self, owned: &dyn Fn(&Source, u64, u64) -> bool) -> bool {
-        walk(self, &mut Any(owned, true))
+        walk(self, &mut Any(owned))
     }
 
-    /// Calls `f` with every write's origin dot (as `writes` lists them), as counters `lo..hi` of
-    /// a source: a range record's creations come as one range, never expanded.
+    /// Calls `f` with the origin dot of every write held (as `writes` lists them), as counters
+    /// `lo..hi` of a source: a range record's creations come as one range, never expanded.
     pub fn write_ranges(&self, f: &mut dyn FnMut(&Source, u64, u64)) {
         let f = std::cell::RefCell::new(f);
         let each = |s: &Source, lo: u64, hi: u64| {
             (f.borrow_mut())(s, lo, hi);
             false
         };
-        walk(self, &mut Any(&each, false));
+        walk(self, &mut Any(&each));
     }
 
-    /// Every write in this fragment by its origin dot: stamps with their `ts`, element
-    /// creations (map entries, set and bag elements, sequence elements) with their creation's
-    /// `ts` where the record carries it (a map entry's creation, a set or bag element's value
-    /// register, a sequence element's creation stamp), else without (tombstones, a sequence record
-    /// whose creation is gone). For judging a snapshot's writes as their
-    /// authors' (spec/validity.md §2.6).
+    /// The writes the fragment holds (spec/history.md §1, live writes), by origin dot: every
+    /// stamp with its `ts`, and each element or entry identity whose creation the record holds,
+    /// with the creation's `ts` where the record carries it (a map entry's creation, a set or
+    /// bag element's value register, a sequence element's creation stamp). A tombstone, a
+    /// record holding only others' writes into it, and a sequence record whose creation a
+    /// reset pruned add only those writes: their identity is no write held of its creator
+    /// (spec/crdt.md §2.3 Attribution).
     pub fn writes(&self) -> Vec<(Dot, Option<osis_base::Ts>)> {
-        let mut w = Writes(Vec::new(), false);
+        let mut w = Writes(Vec::new());
         walk(self, &mut w);
         w.0
     }
 
-    /// `writes` less element and entry tombstones and the identity of a sequence record whose
-    /// creation is gone (spec/history.md §1, live writes; as `holds_owned_write` judges them):
-    /// each holds others' writes, listed as their own stamps, not the creation.
-    pub fn live_writes(&self) -> Vec<(Dot, Option<osis_base::Ts>)> {
-        let mut w = Writes(Vec::new(), true);
-        walk(self, &mut w);
-        w.0
+    /// Whether some element or entry record here does not hold its creation (`writes`): a
+    /// tombstone, or writes into a record this fragment did not create.
+    pub fn holds_uncreated(&self) -> bool {
+        walk(self, &mut Uncreated)
     }
 
     /// Whether a keyed map entry record carries a reset: a removal or tombstone naming its key,
@@ -476,11 +533,11 @@ impl Fragment {
         walk(self, &mut KeyedResets)
     }
 
-    /// Adds the origin dot of every write and live record here to `out` (a range record's
-    /// first), but none inside a tombstone or deleted element, nor a sequence element's own
-    /// writes: what an undo writing back this content copies.
-    pub fn origin_dots(&self, out: &mut std::collections::BTreeSet<Dot>) {
-        walk(self, &mut OriginDots(out));
+    /// Adds to `out` the origin dot of every write whose content the read of this fragment
+    /// shows (`Shown`): what an undo writing back that read copies (spec/history.md §14 Undo
+    /// expiry).
+    pub fn shown_writes(&self, out: &mut std::collections::BTreeSet<Dot>) {
+        walk(self, &mut Shown { out, keyed: 0 });
     }
 
     /// Calls `f` with the origin dot of every value-carrying write held here with its value

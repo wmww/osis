@@ -2078,7 +2078,7 @@ fn undo_copies_an_undeletes_char() {
     let text = |el: SeqElem| Fragment::Seq(Seq::new(true, Default::default(), [(d.clone(), el)].into_iter().collect()));
     let before = text(el);
     let mut out = std::collections::BTreeSet::new();
-    before.origin_dots(&mut out);
+    before.shown_writes(&mut out);
     assert_eq!(out, [st(2).dot].into(), "the content read");
     // node 3 deletes it; its undo writes the char back
     let del = text(SeqElem { deleted: Some((st(3), true)), ..SeqElem::bare() });

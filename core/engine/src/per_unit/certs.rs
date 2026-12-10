@@ -526,7 +526,7 @@ pub(crate) fn current_keys_in(tx: &mut crate::engine::Tx<'_>, t: &Tid) -> Result
 /// The held commits whose body of `ak` on `t` has a write live in `t`'s state.
 fn current_in(tx: &mut crate::engine::Tx<'_>, t: &Tid, ak: &str) -> Result<BTreeSet<CommitId>> {
     let ak = Ak::new(ak).map_err(|_| crate::Error::Misuse("ak"))?;
-    let Some(dots) = tx.state(t, &ak)?.map(|f| f.live_writes().into_iter().map(|(d, _)| d).collect::<BTreeSet<_>>()) else { return Ok(BTreeSet::new()) };
+    let Some(dots) = tx.state(t, &ak)?.map(|f| f.writes().into_iter().map(|(d, _)| d).collect::<BTreeSet<_>>()) else { return Ok(BTreeSet::new()) };
     let live: BTreeSet<CommitId> = dots.iter().filter_map(|d| match d.src.kind() {
         osis_crdt::SourceKind::Commit(c) => Some(*c),
         _ => None,
@@ -541,7 +541,7 @@ fn current_in(tx: &mut crate::engine::Tx<'_>, t: &Tid, ak: &str) -> Result<BTree
         }
         let Some(ai) = m.view.aspect(t, ak.as_str()) else { continue };
         let Some(f) = crate::apply::held_fragment(tx, &c, ai)? else { continue };
-        if f.live_writes().into_iter().any(|(d, _)| dots.contains(&d)) {
+        if f.writes().into_iter().any(|(d, _)| dots.contains(&d)) {
             out.insert(c);
         }
     }

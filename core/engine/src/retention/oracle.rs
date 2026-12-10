@@ -86,12 +86,12 @@ fn snapshot_live(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize) -> Result
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
     let part = crate::apply::held_fragment(tx, c, ai)?;
     let Some(st) = judged(tx, &a.tid, &a.ak, h.expires)? else { return Ok(false) };
-    let writes = st.live_writes();
+    let writes = st.writes();
     let Some(f) = part else {
         return Ok(writes.iter().any(|(_, t)| t.is_none_or(|t| t <= h.ts)));
     };
     let live: BTreeSet<osis_crdt::Dot> = writes.into_iter().map(|(d, _)| d).collect();
-    Ok(f.live_writes().into_iter().any(|(d, _)| live.contains(&d)))
+    Ok(f.writes().into_iter().any(|(d, _)| live.contains(&d)))
 }
 
 /// The writes `bounds::deaths` finds: the held part whole joined into the whole state.

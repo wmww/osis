@@ -294,7 +294,7 @@ pub(crate) fn supersedes(q: &Fragment, q_exp: Option<u64>, p: &Fragment, p_exp: 
     // by a cover that does not supersede `p`, and a node getting only the cover would hold `p`;
     // a reset in either part would make the relation intransitive or drop a tombstone, and the
     // drop order-dependent
-    if q_exp.is_none_or(|t| t < tp) || !may_supersede(q) || p.has_any_reset() {
+    if q_exp.is_none_or(|t| t < tp) || !may_supersede(q) || p.has_any_reset() || q.holds_uncreated() {
         return false;
     }
     let Some(newest_p) = p.writes().into_iter().filter_map(|(_, ts)| ts).max() else { return false };

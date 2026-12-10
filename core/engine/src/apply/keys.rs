@@ -174,7 +174,7 @@ pub(crate) fn refresh_intro(tx: &mut Tx<'_>, things: &std::collections::BTreeSet
 
 /// The commits whose writes `f` holds live (commit-form sources).
 fn commits_of(f: &Fragment) -> std::collections::BTreeSet<CommitId> {
-    f.live_writes()
+    f.writes()
         .into_iter()
         .filter_map(|(d, _)| match d.src.kind() {
             osis_crdt::SourceKind::Commit(c) => Some(*c),

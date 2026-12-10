@@ -61,7 +61,7 @@ proptest! {
     }
 
     /// §6: range records place, read and encode like their elements, and own the writes their
-    /// elements own (`holds_owned` answers as `writes`, spec/history.md §1), `Derived` dots
+    /// elements own (`holds_owned_write` answers as `writes`, spec/history.md §1), `Derived` dots
     /// included (random histories, every uniform stretch coalesced).
     #[test]
     fn ranges_act_like_their_elements(seed in any::<u64>()) {
@@ -94,7 +94,7 @@ proptest! {
                 for lo in [1u64, 2, 5, 9, 20] {
                     for len in [1u64, 3, 50] {
                         let want = ws.iter().any(|d| d.src == src && lo <= d.ctr && d.ctr < lo + len);
-                        let got = g.holds_owned(&|s, a, b| *s == src && a < lo + len && lo < b);
+                        let got = g.holds_owned_write(&|s, a, b| *s == src && a < lo + len && lo < b);
                         prop_assert_eq!(got, want, "src {} lo {} len {}", n, lo, len);
                     }
                 }
@@ -1066,13 +1066,12 @@ fn long_runs_match_model() {
 }
 
 /// §4.6, §4.7: an undelete's char is its own writer's value: un-merging the element's creator
-/// keeps it with the undelete (`holds_owned` still sees the record).
+/// keeps it with the undelete.
 #[test]
 fn unmerge_keeps_undelete_char() {
     let flag = Stamp { ts: ts(9), dot: Dot { src: node(2), ctr: 1 } };
     let el = SeqElem { deleted: Some((flag.clone(), false)), undel: Some('x'), ..SeqElem::bare() };
     let mut f = one(Dot { src: node(1), ctr: 5 }, el);
-    assert!(f.holds_owned(&|s, _, _| *s == node(1)));
     f.remove_writes(&|d| d.src == node(1));
     let Fragment::Seq(s) = &f else { panic!("a sequence") };
     let left: Vec<_> = s.elems().values().map(|e| (e.deleted.clone(), e.undel)).collect();
@@ -1126,7 +1125,7 @@ mod valid_order {
         let mut valid = Fragment::default();
         for b in bodies {
             let f = frag(b);
-            if !f.holds_owned(&|s, _, _| *s == bad) {
+            if !f.holds_owned_write(&|s, _, _| *s == bad) {
                 valid.join(f);
             }
         }
@@ -1289,7 +1288,10 @@ fn a_record_without_its_creation_holds_no_live_write_of_its_creator() {
     assert!(f.holds_owned_write(&of(2)), "the delete is node 2's live write");
     assert!(!f.holds_owned_write(&of(1)), "the creation is gone: no live write of node 1");
     let ours = |w: Vec<(Dot, Option<osis_base::Ts>)>| w.iter().any(|(x, _)| x.src == node(1));
-    assert!(ours(f.writes()) && !ours(f.live_writes()), "live_writes agrees");
+    assert!(!ours(f.writes()), "writes agrees");
+    let mut ranges = Vec::new();
+    f.write_ranges(&mut |s, _, _| ranges.push(s.clone()));
+    assert!(!ranges.contains(&node(1)), "write_ranges agrees");
 }
 
 /// spec/crdt.md §4.8: a join that splits a range record (a delete of one of its elements, older

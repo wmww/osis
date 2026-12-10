@@ -1156,7 +1156,7 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
     if !tx.core.ix.forgotten.contains_key(&k) && tx.core.ix.snapshots.get(&k).is_none() {
         return Ok(false);
     }
-    let live = tx.state(tid, ak)?.map(|st| st.live_writes()).unwrap_or_default();
+    let live = tx.state(tid, ak)?.map(|st| st.writes()).unwrap_or_default();
     Ok(live.iter().filter(|(_, ts)| since.is_none_or(|s| ts.is_none_or(|ts| ts >= s))).any(|(d, ts)| match d.src.kind() {
         // a session write's own commit is the held one of its stamp (spec/crdt.md §2.1)
         osis_crdt::SourceKind::Session(s) => of(&s.node) && ts.is_none_or(|ts| held_by_stamp(tx.core, tid, ak, ts, &osis_crdt::fact_source(&d.src)).is_empty()),
