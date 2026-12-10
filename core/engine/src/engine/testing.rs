@@ -341,7 +341,13 @@ impl Engine {
     /// How many bodies of `(tid, ak)` are held.
     #[doc(hidden)]
     pub fn held_bodies(&self, tid: &Tid, ak: &Ak) -> usize {
-        self.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().filter(|(_, c)| crate::retention::held_part(&self.core, c, tid, ak).is_some()).count()
+        self.held_body_ids(tid, ak).len()
+    }
+
+    /// The commits whose body of `(tid, ak)` is held.
+    #[doc(hidden)]
+    pub fn held_body_ids(&self, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
+        self.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().map(|(_, c)| *c).filter(|c| crate::retention::held_part(&self.core, c, tid, ak).is_some()).collect()
     }
 
     /// A page of `n` held bodies of `(tid, ak)` by `(ts, ID)`, read as a history read would:

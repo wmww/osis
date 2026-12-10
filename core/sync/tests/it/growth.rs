@@ -130,9 +130,11 @@ fn several_writers_grow_nothing() {
 }
 
 /// `n` rotations of every role of thing 0 by node 0, its admin, a second apart, node 1 keeping
-/// each sync secret as it comes; then `ROLE_KEEP`
-/// passes (a replaced role-class body's keep bound): the `keys.0` bodies of thing 0 each node
-/// holds then, and what reading S's head costs there (`head_reads`).
+/// each sync secret as it comes; then the admin snapshots `keys.0` and `secrets.0` and `ROLE_KEEP`
+/// passes (a role-class body's keep bound): the `keys.0` and `secrets.0` bodies of thing 0 each
+/// node holds then, and what reading S's head costs there (`head_reads`). Each node then holds
+/// no rotation's `keys.0` part, and of `secrets.0` that of the current epochs' rotation alone
+/// (spec/history.md §3 Kept while live, §4 Kept for keys).
 fn keysets_after_rotations(w: &mut World, n: usize) -> ([Vec<usize>; 2], Vec<u64>) {
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
@@ -143,13 +145,20 @@ fn keysets_after_rotations(w: &mut World, n: usize) -> ([Vec<usize>; 2], Vec<u64
         w.advance(1_000);
         assert_eq!(w.engine(1).kept_sync_secrets(&s).len(), kept + i, "node 1 keeps each new sync secret of thing 0");
     }
+    let (keys, secrets) = (Ak::new("keys.0").unwrap(), Ak::new("secrets.0").unwrap());
+    w.write(0, |e| [&keys, &secrets].map(|ak| e.snapshot(&t, ak).unwrap()));
+    w.run();
     w.advance(osis_base::format::ROLE_KEEP_MS);
     w.run();
-    let held = |w: &mut World, ak: &str| -> Vec<usize> {
-        let ak = Ak::new(ak).unwrap();
-        (0..3).map(|i| w.engine(i).held_bodies(&t, &ak)).collect()
-    };
-    let bodies = [held(w, "keys.0"), held(w, "secrets.0")];
+    for i in 0..3 {
+        for (ak, most) in [(&keys, 0), (&secrets, 1)] {
+            let e = w.engine(i);
+            let parts: Vec<CommitId> = e.held_body_ids(&t, ak).into_iter().filter(|c| e.header(c).is_some_and(|h| !h.kind.is_compaction())).collect();
+            assert!(parts.len() <= most, "node {i} holds {ak:?} parts of rotations past ROLE_KEEP under a cover: {parts:?}");
+        }
+    }
+    let held = |w: &mut World, ak: &Ak| -> Vec<usize> { (0..3).map(|i| w.engine(i).held_bodies(&t, ak)).collect() };
+    let bodies = [held(w, &keys), held(w, &secrets)];
     (bodies, head_reads(w, &s))
 }
 
@@ -175,8 +184,10 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
 // Established, spec/sync-compaction.md §1 (trigger): thing 0 rotated 1 and 10 more times by its
 // admin, synced by node 1 (kept unread) and read by node 2. Each rotation replaces the keysets
 // and boxes before it; the admin's snapshots cover them, live or replaced, and past `ROLE_KEEP`
-// every node drops them but the current epochs' rotation commit's `secrets.0` part, so each holds
-// as many `keys.0` and `secrets.0` bodies at 10n as at n. A head read again costs as much at 10n
+// every node drops them but the current epochs' rotation commit's `secrets.0` part (failed with
+// live role-class bodies kept for good: the newest rotation's `keys.0` part stayed), so each
+// holds as many `keys.0` and `secrets.0` bodies at 10n as at n (failed with every rotation
+// commit's `secrets.0` part kept). A head read again costs as much at 10n
 // as at n: the store keeps S's head parsed and the engine its head, each changed where what it
 // reads moves.
 #[test]

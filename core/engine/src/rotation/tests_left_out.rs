@@ -340,6 +340,33 @@ fn a_waiting_epochs_rotation_outlasts_its_cover() {
     assert!(!openable(lp, DAVE, &[y], q, w.q_keys.clone()).contains(&(y, Role::Read, w4)), "Q opens w4 from Dave's state");
 }
 
+/// spec/history.md §4 Kept for keys (the rotation commit's part while its epoch is unsuperseded),
+/// notes/growth.md: Bob rotates Y, every keyset its boxes name held, and snapshots Y's
+/// `secrets.0`; past `ROLE_KEEP` the rotation's part stays while its epoch is current, and goes
+/// once a second rotation supersedes it, the second's staying instead: one part per
+/// unsuperseded epoch (failed without the keep: the first part dropped under the first snapshot).
+#[test]
+fn a_rotations_part_is_kept_while_its_epoch_is_unsuperseded() {
+    let mut w = world(false);
+    let (lp, y) = (&mut w.lp, w.y);
+    let secrets = osis_base::Ak::new("secrets.0").unwrap();
+    let rot = BTreeSet::from([Role::Sync, Role::Read]);
+    let rotate = |lp: &mut LocalPeer| -> CommitId {
+        let before = lp.commit_ids(BOB);
+        super::tests::rotate_as(lp, BOB, y, &rot, &[]).unwrap();
+        let c = *lp.commit_ids(BOB).difference(&before).next().unwrap();
+        lp.peers[BOB].engine.snapshot(&y, &secrets).unwrap().unwrap();
+        lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
+        super::tests::drop_covered(lp, BOB, y);
+        c
+    };
+    let held = |lp: &LocalPeer, c: &CommitId| crate::retention::held_part(&lp.peers[BOB].engine.core, c, &y, &secrets).is_some();
+    let r1 = rotate(lp);
+    assert!(held(lp, &r1), "the rotation of the current epochs keeps its part");
+    let r2 = rotate(lp);
+    assert!(!held(lp, &r1) && held(lp, &r2), "the superseded rotation's part goes, the current one's stays");
+}
+
 /// As above: Bob's write names the epoch it is under (spec/wire.md §4 `WriteEpoch`), and its part
 /// waits at Dave while that epoch does (spec/commits.md §4 Apply: a write is taken in only with
 /// the epoch it names), joining once the keyset comes (failed: it applied at once, read under an
