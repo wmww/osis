@@ -1859,7 +1859,7 @@ mod tests {
         (before, lp.peers[0].engine.body_not_dropped(&body, &t, &x), woken)
     }
 
-    // spec/history.md §4 (Purge on replace, A request's commit), notes/verdicts-design.md (the
+    // spec/history.md §4 (A request's commit), notes/verdicts-design.md (the
     // none table): a replaced purge-on-replace body its commit's purge floor keeps goes as the
     // clock passes the floor, by its aspect's verdict alone (no timer), across a restart alike.
     #[test]
