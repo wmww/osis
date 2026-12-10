@@ -19,7 +19,7 @@ Check git and `wt list`; each worker reports at milestones.
 - Verdicts (pass end as a stamped fact, re-snapshots, needed, then the rest above).
 - Snapshot reads piece 6 onward (read-side expiry rebuild must be the same function the writer uses).
 - One step time is built (notes/engine.md, The time inside a judgement). Left: a failing sync step still closes every connection, peers and clients alike (issues/step-failure-closes-every-connection.md, with the direction).
-- Test architecture: a cheap per-module test layer for osis-sync (14 of 18 planted faults in its own modules failed no test), then cutting the order harness, then the sim sweep measurement.
+- Test architecture (notes/test-design.md, target and every miss): osis-sync already has a cheap layer per module behind its traits; 72 fresh plants caught 36 (opens and deposits weakest, 2 of 8). Next: fill the layers weakest first, one test per decision its spec section states, re-plant, delete the world tests each layer makes redundant; then cut the order harness (caught nothing alone in about 100 plants); then measure the sim sweep.
 - Queued, not started: three untraced bugs the old differential found, now minimal hand worlds disabled on issues/differential-classes.md.
 
 ## Waiting on Tess
