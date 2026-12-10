@@ -1,5 +1,5 @@
 # Store sides
-> Summary: A node keeping a unit unread judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for reading only (opens and fetches, never writes). The cliff left, the rules outside the fork subsystem, and the question for Tess.
+> Summary: A node keeping a unit unread judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for reading only (opens and fetches, never writes). The cliff left (issues/store-sides-found.md) and the rules outside the fork subsystem.
 
 Principle: notes/forks-principle.md (The store).
 
@@ -67,7 +67,7 @@ Left as it is: the deposit budget is one per unit, so one side's deposits can fi
 ## `SIDES_MAX`
 A bound is needed in any design that serves more than one reading: each side costs a walk and a trial, and a party of a fight can make fights freely. Sides are the trust assignments of the fights reaching a thing (`State::fights_reaching`), so fights on unrelated things add, never multiply; past `SIDES_MAX` (64) assignments of one group, those trusting fewest fights are tried. The cliff that remains: seven or more fights reaching one thing kept unread. Then the sides trusting most of them go unserved at that store, and a removed admin's backdated lowerings each add a fight, so the side of an admin that made all of its own lowerings is the 128th assignment of 64. Its readers find the store refusing their stamps and their head.
 
-Sides found instead of enumerated move the cliff rather than remove it (Questions for Tess).
+Rotations stating their side move the cliff rather than remove it; judging by each epoch's own side removes it (issues/store-sides-found.md).
 
 ## Rules outside the fork subsystem
 The same five as notes/forks-principle.md lists. "Every judgement of a unit made over its readings" is the one store rule, covering holding and entries. What a box gives is a keys rule with no fork words. The subsystem's store question is one: the readings of a thing.
@@ -76,6 +76,3 @@ The same five as notes/forks-principle.md lists. "Every judgement of a unit made
 - What a box gives: spec/keys.md §9 Reading-only secrets; `rotation_holds` counts only secrets held for a role; nothing is signed with a secret held for reading only.
 - Entries of their epoch: a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `Readings::deletes`.
 - The view: `sides::Readings`, the layering rule, `role_here` through layer 1 (osis-sync `disputes::a_store_serves_every_side_of_a_fight_plain`); walks and trials per group of fights reaching a thing.
-
-## Question for Tess
-Which sides a store serves: keep enumerating, or let rotations state their side (modelled, `ForkSides`): issues/store-sides-found.md, recommending enumeration.

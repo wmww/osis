@@ -1,7 +1,7 @@
 # A rotation through a grant across sides gives its rotator keys
-> Summary: Where a grant gives its holder X the role and no keys (made on the other side), X's members may still rotate through the role; that side takes the epoch in, writes under it and adds the earlier epochs to its history, so the rotator reads everything. Fix: such an epoch waits. Tess's call: keep "No gain by a fight" (recommended) or drop it with the rule.
+> Summary: Where a grant gives its holder X the role and no keys (made on the other side), X's members may still rotate through the role; that side takes the epoch in, writes under it and adds the earlier epochs to its history, so the rotator reads everything. Fix: such an epoch waits. "No gain by a fight" stays, so this is built.
 > Priority: normal
-> Tags: engine, keys, security, tess-call
+> Tags: engine, keys, security
 
 notes/forks-principle.md (property 7; Roles and keys). Reproducer, disabled: engine `rotation::tests_forks::a_rotation_through_a_grant_across_sides_gives_no_keys` (`cargo test -p osis-engine --lib -- --ignored --exact rotation::tests_forks::a_rotation_through_a_grant_across_sides_gives_no_keys`). Bob (b's side) raises t to admin on y; at a's side t holds y's keys at read alone, yet a, t's member there, may rotate y's write role (`departures::may_rotate` counts every grant but keyless ones), and Carol takes a's write epoch in as her newest.
 
@@ -18,11 +18,5 @@ An epoch is established only where each grant its rotation commit's stated path 
 - Tests: the reproducer, and one with the rotator holding no secret of the thing (no history add into its epoch).
 - Cost: the one-side stall already stated (notes/forks-principle.md, Roles and keys). No new pending reason: the commit applies, its epoch waits.
 
-## The other direction
-Drop property 7: a grant across sides gives keys on both, each side sealing its own keyset of X. It would delete:
-- spec/keys.md §12 Taken in for keys: the path bullet; its box and record bullets read what has arrived (Held keyset, a record's causes held), and spec/validity.md §5.4 no longer lists it among the rules a defeated lowering counts as not held to.
-- Engine: `write_keyed`'s path loop, `hops_of`, `tenure_keys`'s `before`, `Judged`; `write_taken` reads arrival, not `named_held`'s defeat. Tests `a_grant_made_on_one_side_gives_no_keys_on_the_other`, `a_grant_through_a_grant_across_sides_gives_no_keys`, `a_grant_after_its_granter_rewrote_its_own_grant_gives_keys`, the reproducer, and the fork-story differential's check that a grant gives keys on no other side.
-- ForkGrant: `Seal`, `ZRule`, `RotRule`, `NoTake`, `NoGain`, `ZNoTake`, `ZLive`, `RotLive`, and the `FG_path*`, `FG_reseal*`, `FG_rot*` instances.
-- notes/forks-principle.md: property 7, most of Roles and keys, the stall cost.
-
-It is the better design only if nodes stop reading by a side their user never chose (notes/forks-principle.md, Rejected alternatives).
+## Why the rule stays
+A removed party reading a thing granted after the fight is a bug (Tess). The rule cannot be traded for better defaults: held first can be gamed (a removed party gets its counter-removal, stamped after the honest removal and not listing it, to third nodes first; withholding stretches the window: notes/disputes.md), so honest nodes side with it unknowingly whatever a node with no order does, and making held-first nodes wait too would let any removed party pause the thing at every honest node for good. Model: `ForkUndecided` `U_reseal_gain` fails `NoGain` through such a node exactly as `FG_reseal` does. A grant waiting whole on the other side (role and keys together) is no way out: keys would feed the walk, and `FW_self_fix` has no fixpoint (`FW_two_strat` fails `Agree`).

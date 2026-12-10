@@ -111,3 +111,9 @@ issues/store-sides-found.md. Two fights reach a thing a store keeps unread: four
 | `FX_stated_bound` | `stated`, each author's newest, `B` the authors (4), H rotating | pass | 1,555 |
 
 Not modelled: fights made by the hostile party (under `enum` each doubles the sides), several nodes per side, validity (a rotation is taken in on its side alone), the walk.
+
+## A node with no side (`ForkUndecided.tla`)
+issues/no-order-takes-the-backdaters-side.md. Dan holds both lowerings with no order and takes no side; Bob (side p) and Carol (side z) grant, write and rotate as in `ForkGrant`. Not in `../run.sh` yet: run each cfg with TLC by hand (`java -cp ~/.cache/tla/tla2tools.jar tlc2.TLC -config <cfg> ForkUndecided.tla`); each cfg's first line says what it checks. `U_rule` (the rule) and `U_ign` (Carol learning of the fight late) pass, 6.1M and 11.6M states; `U_reseal` passes with "No gain by a fight" dropped (Dan stays safe); `U_free` fails `Quiet` (a node making `keys.0` parts it excludes rotates for good); `U_reseal_gain` fails `NoGain` through a node that took a side; `U_probe` fails as a probe should (Dan writes once it chooses); `U_rule_bw` was not run.
+
+## A store judging by an epoch's own side (`ForkNamed.tla`)
+issues/store-sides-found.md. Not in `../run.sh` yet: run by hand as above. It checks the rules given the claim that an epoch naming no side of a fight on a holder it boxes is blocked on every side; it does not check the claim. `Served`, `NoExtra` and `DelExact` compare the store with the exact every-side reading. `FN_named` (two fights, every side rotating) and `FN_named_flood` (the removed party adds a fight and rotates naming anything; 293,548 states) pass; `FN_enum_cliff` and `FN_enum_flood` (enumeration) fail `Served`; `FN_namesonly` (path sides dropped) fails `DelExact`; `FN_nolemma` (a rotation depending on a fight that blocks nothing) fails `Served`.

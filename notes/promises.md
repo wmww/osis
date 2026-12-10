@@ -54,7 +54,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - **Who holds roles; A never depends on who they are** (Who holds roles): holds. The record names the mint admin for good, which readers may learn (notes/representation.md, The requirement).
 - **Same thing, other cost** (Same thing, other cost): holds except a grant without history through a holder reads a thing's whole history where its epochs are random, its state alone where they derive (history-less-grant).
 - **No combining** (No combining): holds (rotation JointRule.tla; addenda by writers only, notes/addenda.md).
-- **No taking back: a removed holder stops reading new content once a knowing rotator rotated and a writer wrote** (No taking back): holds (rotation and deep-departure properties) except two shapes where it reads on until something else rotates (keys-strict-model-leaks, "accepted" while the property is unchanged).
+- **No taking back: a removed holder stops reading new content once a knowing rotator rotated and a writer wrote** (No taking back): holds (rotation and deep-departure properties) except two shapes where it reads on until something else rotates (keys-strict-model-leaks: bugs that block nothing).
 - **Who sees the roster** (Who sees the roster): holds except (broken at the root) roster-shown-past-promise, which lists each case.
 
 ## CRDT (spec/crdt.md)

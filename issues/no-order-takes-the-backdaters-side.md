@@ -1,0 +1,29 @@
+# A node with no order between two lowerings takes the backdater's side
+> Summary: A node that first holds both lowerings of a fight together records no side and reads by the plain walk, the backdater's: it writes there and seals new keys to the removed party. Direction (Tess): such a node takes no side until its user chooses, writes nothing in the fight's reach, and shows only what every side agrees on. Modelled (`ForkUndecided`); three rule changes; needs a vision update.
+> Priority: normal
+> Tags: engine, perm, keys, security, api
+
+spec/validity.md §5.2 No order, no side; notes/disputes.md (Detection and sides). Model: core/test/tla/forks/README.md (A node with no side).
+
+## The direction
+It applies only where "no order, no side" applies today; a node's own lowerings, held first and a chosen side stay as they are.
+1. The dispute stays told with no side.
+2. Every fork lowering (spec/validity.md §5.4) of such a dispute is defeated, so every key and content part naming either side waits by the existing exclusion rule. The walk is unchanged: applying neither lowering would leave nobody removed and the node writing under the epochs from before the fight, which both parties read.
+3. A node makes no `keys.0` or `secrets.0` part it would itself exclude. Without this each rotation the node makes records the forked holder left out with the walk's lowering as cause, excludes itself, stays due and is made again (`U_free` fails `Quiet`); Withdraws (spec/keys.md §13) adds to it.
+4. Choosing R also decides every lowering that cannot stand beside R (§5.2): else a chosen R that cannot stand beside a lowering of another dispute with no side is defeated though chosen. Reasoned, not modelled.
+5. It shows only content valid on every side of its disputes with no side that names no fork lowering: one walk per side, which stores already compute (`side_walks`). The walk alone would show the backdater's side's roles and that side's writes under shared epochs.
+
+No new kind of blocked: the epoch from before the fight does not cover the departure the walk knows, any epoch that would cover it names a fork lowering and is excluded here, and the other side's keysets are not held, so the node writes, seals, re-seals, rotates and adds history to nothing that boxes the forked holder. Its reach is what names a fork lowering, and the epochs blocked through the forked holder. Certificates still go out under shared sync epochs. `U_rule` and `U_ign` pass `NoLeak`, `UNoBox`, `UNoWrite`, `Quiet`, `LiveW`, `Kept` and `Readable`; `U_probe` shows the node writing again once it chooses.
+
+## What it does not do
+It does not let "No gain by a fight" go (issues/forks-rotation-through-cross-side-grant.md, Why the rule stays). It closes another leak: nodes with no order sealing new keys and writes to the removed party (`U_reseal`).
+
+## Costs
+- The reach stops taking writes at such a node until its user chooses; for a fight on a thing many others run their roles through, that is all of them.
+- A node with nobody to ask stays so. A node keeping the thing unread has no side and is not affected.
+- A removed admin can stop new and long-offline nodes writing the thing, never take it.
+- "No rule waits for a dispute to settle" (notes/principles.md, Forks are permanent) holds between nodes; a node may wait for its own user.
+- The API and apps gain a state: a thing disputed here and not writable.
+
+## Before building
+One model with issues/store-sides-found.md; nested and several fights under rule 4; rule 5's reading.
