@@ -14,13 +14,13 @@ The goal is an alpha: a core that works, is simple, and has every big design dec
 - **Carve-outs** (issues/spec-rewrite.md §3, the list of spec rules suspected of being special cases): 8 built, about 14 kept because each turned out load-bearing, 3 with Tess. The spec's prose rewrite was already done; its remaining density is in the rules themselves.
 - **Tests**: held-model, 13 TLA models, the random sync differential, the crdt properties, the exhaustive order property and many duplicate tests are gone (tens of thousands of lines); failing tests are disabled on issues, never excused (the known-failures machinery is gone). The gate is about 10 minutes (stages side by side; GUI/Android only for GUI changes). Code lands only after the gate passes.
 
-## In flight when this was written
-Check git and `wt list`; each worker reports at milestones.
-- Verdicts: next is any pass's end as a stamped fact, then needed (notes/verdicts-design.md, Build order 3), then the rest above. No worker running.
+## Pending work (nothing in flight at handoff)
+No agent is running and no worktree is claimed. Each line of work below is at a landed, reviewed point; its design note says what is left.
+- Verdicts: next is any pass's end as a stamped fact, then needed (notes/verdicts-design.md, Build order 3), then the rest above.
 - Snapshot reads, left: `role_on` on views (its rotation memos and cutoff must move to shared state), read-side expiry (port `apply::atomic::rebuilt` once so the writer uses it too, with a test comparing a read before and after the writer's expiry step), the other osis reads on `View`, then piece 7 (osis and kit read from views).
 - One step time is built and reviewed (notes/engine.md, The time inside a judgement). Left: a failing sync step still closes every connection, peers and clients alike (issues/step-failure-closes-every-connection.md, with the direction).
 - Test architecture (notes/test-design.md, target and every miss): osis-sync already has a cheap layer per module behind its traits; 72 fresh plants caught 36 (opens and deposits weakest, 2 of 8). Next: fill the layers weakest first, one test per decision its spec section states, re-plant, delete the world tests each layer makes redundant; then cut the order harness (caught nothing alone in about 100 plants); then measure the sim sweep.
-- Queued, not started: three untraced bugs the old differential found, now minimal hand worlds disabled on issues/differential-classes.md.
+- Not started: issues/keep-alive-rewrite-after-drop.md (a rewrite checking the keep-alive flag before a drop can commit after it); three untraced bugs the old differential found, now minimal hand worlds disabled on issues/differential-classes.md.
 
 ## Waiting on Tess
 Each is written up in its issue with a recommendation.
