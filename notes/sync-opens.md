@@ -1,7 +1,7 @@
 # Sync: opens
 > Summary: osis-sync's `opens` module: opens per sharing point, statements and listing rounds, judging opens and outdated opens, credentials, one record per pair, record memory and eviction, the one peers-to-wait-for rule, the policy seam.
 
-Spec: spec/sync-opens.md §1-§6. Models: the NetOpen TLA model (removed; git history) (the open rule, outdated at a head move, claims, answers; hostile cases in core/sync/tests/it/opens.rs), NetMember.tla (membership and outdated service as functions). Why the shapes: notes/opens-design.md. The core runs over `opens::Ctx { holds, wire, store, now }`, so its rules run against scripted peers (`harness/scripted.rs`).
+Spec: spec/sync-opens.md §1-§6. Models (retired): NetOpen (the open rule, outdated at a head move, claims, answers; hostile cases in core/sync/tests/it/opens.rs), NetMember.tla (membership and outdated service as functions). Why the shapes: notes/opens-design.md. The core runs over `opens::Ctx { holds, wire, store, now }`, so its rules run against scripted peers (`harness/scripted.rs`).
 
 **Principle:** each side opens S toward a peer only on its own proof, judged on what it holds now (spec/sync-opens.md §4 One open rule); the shared set is a function of this side's naming and the peer's latest statements, never negotiated; what a source showed of S lives exactly as long as S is a member of that source's record.
 

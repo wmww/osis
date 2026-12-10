@@ -1,5 +1,5 @@
 # Timed ends and finalizes
-> Summary: Why a grant past its `until` is no key departure until a writer finalizes it, how a finalize is judged, the Finalize.tla model.
+> Summary: Why a grant past its `until` is no key departure until a writer finalizes it, how a finalize is judged, the retired Finalize.tla model's findings.
 
 Principle: **keys read no clock**: a timed end becomes a departure only through a signed finalize, which every node judges alike.
 

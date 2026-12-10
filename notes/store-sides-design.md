@@ -1,5 +1,5 @@
-# Store sides: design
-> Summary: Built through piece 4. A node keeping a unit unread judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for reading only (opens and fetches, never writes). The cliff left, the rules outside the fork subsystem, and the question for Tess.
+# Store sides
+> Summary: A node keeping a unit unread judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for reading only (opens and fetches, never writes). The cliff left, the rules outside the fork subsystem, and the question for Tess.
 
 Principle: notes/forks-principle.md (The store).
 
@@ -50,7 +50,7 @@ What it costs: an honest node that lost a role holds, for reading only, a secret
 
 **At a store** nearly every use of a key is opening: a store shows no values and encrypts nothing. So:
 - It opens every side's role entries with whatever sync secrets its boxes give. A side's reader any number of rotations behind is served each in turn.
-- A role commit gives where it gives on some side. With the peer budget gone every role commit brought is held, so this needs no rule today; a later bound (issues/resource-limits.md) must charge only what gives on no side.
+- A role commit gives where it gives on some side. Every role commit brought is held, so this needs no rule today; a later bound (issues/resource-limits.md) must charge only what gives on no side.
 - It keeps a unit, and its sync secrets, while some side gives its things sync there (`role_here`), and serves only the sides that do: a side that removed the store's holder is not served there, and the other side's readers keep their store.
 - The reading-only caps count a store's other-side secrets like any secret for reading only (spec/keys.md §9: `MAX_READING` per role, `MAX_READING_PER_AUTHOR` per author, and the things held through such secrets alone). Each goes with its source commit, so a side's rotator whose rotations the store holds unapplied past the per-author cap leaves that side's head behind there: a cliff, written in notes/forks-principle.md (What leaks). Exempting secrets of epochs some side takes in would need the trials inside ingest, which runs in a transaction.
 
@@ -69,19 +69,13 @@ A bound is needed in any design that serves more than one reading: each side cos
 
 Sides found instead of enumerated move the cliff rather than remove it (Questions for Tess).
 
-## What it deleted
-The per-path pattern "own reading, then every side" in sync's opens and the engine's sync calls (the old per-path accessors); the list of paths in spec/sync-store.md §3, now one rule (Readings); the issue that named the paths left on the own reading.
-
 ## Rules outside the fork subsystem
 The same five as notes/forks-principle.md lists. "Every judgement of a unit made over its readings" is the one store rule, covering holding and entries. What a box gives is a keys rule with no fork words. The subsystem's store question is one: the readings of a thing.
 
-## Build pieces
-Each lands alone. Model first only for piece 5.
-1. **What a box gives**: built (spec/keys.md §9 Reading-only secrets; the class by secrets held for a role; `rotation_holds` counts only secrets held for a role; nothing signed with a secret for reading only).
-2. **Entries of their epoch**: built (a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `Readings::deletes`).
-3. **The view**: built (`sides::Readings`, the layering rule, `role_here` through layer 1; osis-sync `disputes::a_store_serves_every_side_of_a_fight_plain` gains a side's reader three rotations behind and a store whose holder one side removed).
-4. **Sides per group of fights**: built (walks and trials per fights reaching a thing).
-5. **Sides found, not enumerated**: only if Tess takes it (Questions).
+## Where it is built
+- What a box gives: spec/keys.md §9 Reading-only secrets; `rotation_holds` counts only secrets held for a role; nothing is signed with a secret held for reading only.
+- Entries of their epoch: a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `Readings::deletes`.
+- The view: `sides::Readings`, the layering rule, `role_here` through layer 1 (osis-sync `disputes::a_store_serves_every_side_of_a_fight_plain`); walks and trials per group of fights reaching a thing.
 
-## Questions for Tess
-**Sides a store serves**: keep enumerating, or let rotations state their side. Modelled (`ForkSides`); the choice, its costs and the recommendation to keep enumerating: issues/store-sides-found.md.
+## Question for Tess
+Which sides a store serves: keep enumerating, or let rotations state their side (modelled, `ForkSides`): issues/store-sides-found.md, recommending enumeration.

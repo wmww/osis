@@ -1,11 +1,11 @@
 # A node start judges everything it holds
-> Summary: Opening a store re-judges every held body (2 × bodies + ~18 judgements per open) and loads O(held) in the engine, because read's memo dependencies live only in memory. A start doing work in proportion to what changed needs a durable memo across osis-base, store, engine index and sync read: a question for the cost goals (notes/test-scale.md) first.
+> Summary: Opening a store re-judges every held body and loads O(held) in the engine, because read's memo dependencies live only in memory. A start doing work in proportion to what changed needs a durable memo across osis-base, store, engine index and sync read: a question for the cost goals (notes/test-scale.md) first.
 > Priority: low
 > Tags: tess-call, sync, engine, performance
 
 A face of issues/work-grows-past-change.md.
 
-Measured (probe: k CLI `create` calls on a directory store, then one `get`): 62, 122, 362 judgements at 22, 52, 172 bodies; 160 creates took 274 s in a debug build. A store whose writes are superseded stays flat; only a growing store shows the O(k²) a test of k calls pays. Profile of osis-cli `named_keys_with_schema_plan_cli_1`: `Node::settle` 47% (`Read::settle` 28%, mostly `may_log` deriving keys afresh per process), engine `apply::load` 18% (O(held): index rows, timelines, step signatures), the debug `checked_index` 15%, redb's close saving allocator state 14%.
+Probe: k CLI `create` calls on a directory store re-judge about two judgements per body at each start, so a test of k calls pays O(k²); a store whose writes are superseded stays flat. Most of a start is `Node::settle` (`Read::settle`, mostly `may_log` deriving keys afresh per process) and the engine's `apply::load` (O(held): index rows, timelines, step signatures).
 
 Why: each judgement is an `Effects` key whose reads are recorded only in this process (container ids, seeded hashes, stamps from 0). Persisting verdicts alone gains nothing: a key loaded from disk with no recorded reads would never come due again, and acts toward peers would never form.
 

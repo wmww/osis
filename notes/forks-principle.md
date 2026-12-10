@@ -110,9 +110,7 @@ core/test/tla/forks (README there: settings, results and controls), `../run.sh f
 Not modelled: the walk and its sides, switching, several nodes per side, depth past one holder, tip adds and reader boxes as boxes put later, caps and floods at a store.
 
 ## Build plan
-The store after piece 5 (one view, holding blind to sides, entries of their epoch, the bound): notes/store-sides-design.md.
-
-Left: a rotation through a grant not taken in for keys waits (Roles and keys, Through the role; issues/forks-rotation-through-cross-side-grant.md).
+Built: the store (notes/store-sides-design.md). Left: a rotation through a grant not taken in for keys waits (Roles and keys, Through the role; issues/forks-rotation-through-cross-side-grant.md).
 
 **Tip adds** need no rule of their own (checked against the code): Stale reads every box put by a commit other than the epoch's rotation commit, and every reader box counting there (`members::late_keysets`), so a tip add's box is judged wherever its epoch is current. A tip add boxes a dropped epoch, current at the adder only where its superseding rotation is excluded there; on the other side, where it may be current, a box naming the adder's side's keyset is stale, so that side rotates once and writes no more under it. What the box hands is the epoch's history, a shared epoch's being the leak already stated (What leaks, Shared epochs). Cost: one rotation on the other side per such tip add.
 

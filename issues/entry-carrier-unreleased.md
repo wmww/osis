@@ -3,6 +3,6 @@
 > Priority: low
 > Tags: engine, sync
 
-Found by reading (verdicts-3 review). Since 0b2b93af0e an entry carrier is a fact from the take until sync lets the entry go, for pending and applied commits alike (spec/commits.md §4 Pending storage), and `Carriers::settle` hears of the last entry going only through the store's unnamed feed, mapped blob to commit. An entry reopened bad leaves the store (`open_held` unlogs it) after its blob row went, so `blob_commit` finds no commit and `release` is never called for it while the node runs.
+Found by reading. An entry carrier is a fact from the take until sync lets the entry go, for pending and applied commits alike (spec/commits.md §4 Pending storage), and `Carriers::settle` hears of the last entry going only through the store's unnamed feed, mapped blob to commit. An entry reopened bad leaves the store (`open_held` unlogs it) after its blob row went, so `blob_commit` finds no commit and `release` is never called for it while the node runs.
 
 Direction: release by what the store names, not by the blob row: on a blob leaving, also judge the commits whose carrier rows no longer have a named blob, or keep the commit with the unnamed event. Test: a pending commit whose one entry reopens bad (a part checked once its record came) loses its pending copy in that step.

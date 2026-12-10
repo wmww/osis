@@ -8,5 +8,5 @@
 - Seen in `rotation::tests_derived::a_derived_thing_freezes_as_a_random_one_plain`, which exempts grantees granted after a junk freeze.
 - A store cannot check a frozen keyset (notes/epoch-derivation.md, What cannot be had), so removing the difference needs either no reader-written freeze or a frozen keyset checkable outside M.
 
-## Decision (Binnacle)
+## Why low
 A cost, not a behaviour difference: the rule is that representation changes cost, never behaviour (spec/permissions.md, Properties), and a hostile reader making a writer rotate once per junk grant is bounded by its grants, which are already its power. Kept low. Related bound still owed: junk `steps` entries are unbounded per epoch, so a reader can add claim-check cost: issues/resource-limits.md.

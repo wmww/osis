@@ -1,7 +1,7 @@
 # Sync: streams
 > Summary: osis-sync's `streams` module beyond its module doc: why reports, cursors and sends counted are shaped as they are, full and room marks, pulls from the start, outdated and closed members, what a hostile source can grow.
 
-Spec: spec/sync-streams.md §3-§5, spec/wire.md §11.2, spec/sync-judgement.md §4 `known`. Principle, shape, state and durability: the module doc of core/sync/src/streams/mod.rs. Model: core/test/tla/net/NetStream.tla (each `SN_*` rule names its function), NetMember for outdated members. Relay-only entries: notes/ephemeral.md.
+Spec: spec/sync-streams.md §3-§5, spec/wire.md §11.2, spec/sync-judgement.md §4 `known`. Principle, shape, state and durability: the module doc of core/sync/src/streams/mod.rs. Model: core/test/tla/net/NetStream.tla (each `SN_*` rule names its function), the retired NetMember for outdated members. Relay-only entries: notes/ephemeral.md.
 
 ## State: one rule
 What the connection is doing (a Pull out, a reply in hand, the follow, what it owes) is the connection's and goes with it. What the peer has and where this node stands in its log (its `Place`, what it showed, the class it keeps S as) is the record's, kept in its rows and in memory while opens holds the record (`record_left`), so a reconnect touches nothing per member. Every buffer is bounded by `REPORT_WINDOW`, `FETCHES_OUT`, members, entries held here, or the rows a source's budget admits; the bounds and their flood tests are on the fields.

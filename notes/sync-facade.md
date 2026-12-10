@@ -35,7 +35,7 @@ Outside the table:
 
 ## Certificate blobs (`sync::certblobs`, its module doc)
 Record and list blobs (spec/sync-judgement.md §1). `certificate_records(s)` names the records S's certificates need that no body delivers, and every record the evidence of S's role entries names (a stub holder is shown role entries alone). Read logs one fresh blob of what S needs when no own blob carries exactly that, and deletes at stores, once S is heard out, each shown there that loses to another shown there (notes/sync-read.md, Certificate blobs). Rows `cb/` last while held or shown; all go with S at `forget_read`.
-- Nothing relogs one a store shows deleted: a store also drops entries for room or budget, which the stream does not tell from a Delete, and relogging on each deletion storms (issues/cert-blob-hostile-delete.md). Views of S's certificates must agree once heard out, else two writers delete and relog each other's blob each exchange.
+- Nothing relogs one a store shows deleted: a store also drops entries for room, which the stream does not tell from a Delete, and relogging on each deletion storms (issues/cert-blob-hostile-delete.md). Views of S's certificates must agree once heard out, else two writers delete and relog each other's blob each exchange.
 
 ## Engine tables kept for sync
 - **Passes** (`cp/`): the last complete pass per unit read here. `pass_wanted(s)`: a want at 0, after the newest role commit from elsewhere on S's thing, after a loss of that thing was first judged; causes are rows `jc/` kept while the cause holds, so a role writer faster than a pass never holds a wait off. Met by a pass begun after it (`Core::place`, durable `ra/` per thing).

@@ -1,5 +1,5 @@
 # Grants without history (from now)
-> Summary: A grant that hands no earlier history (`GrantOpts::reads`, `grant --reads`): what a newcomer gets, why each rule, how the engine builds it, the NoHistory.tla model.
+> Summary: A grant that hands no earlier history (`GrantOpts::reads`, `grant --reads`): what a newcomer gets, why each rule, how the engine builds it, the retired NoHistory.tla model's findings.
 
 ## What a newcomer gets
 - **The current state, never a commit from before**: no earlier version and no past signal fire. A document shows its finished text; a chat no past message but its settings and name. Hiding existing content while showing new additions is not a mode.
@@ -35,8 +35,8 @@ Principle: a box or history entry hands a secret only to a party entitled to it;
 ## Costs
 One integer per history entry and a roles secret per earlier epoch in it; nothing placed again per grant without history. A grant with history writes one box per dropped epoch; a re-add one per epoch its removal listed. Granted without history: one snapshot per aspect holding state (about 0.5 KB plus the state), flat in history, linear in aspects.
 
-## Model (NoHistory.tla)
-One thing, one key role, honest admins and hostile parties rotating with any listing and floor; properties NoPast, HonestPast, PriorKeep, NoAbsence, NewReads, Unlocked, `Alike`, `Roster`, ReaddFresh. Every negative control named above fails; details and sizes: the rotation TLA model's README.md (removed; git history) (Grants without history). Probes failing on accepted cases: X_hostile2_all (a writer's floor-0 epoch after the grant never reaches the newcomer), X_two_strict (two concurrent adds).
+## Model (NoHistory.tla, retired)
+One thing, one key role, honest admins and hostile parties rotating with any listing and floor; properties NoPast, HonestPast, PriorKeep, NoAbsence, NewReads, Unlocked, `Alike`, `Roster`, ReaddFresh. Every negative control named above fails; details and sizes: core/test/tla/rotation/README.md at `c4f50a4a23^` (Grants without history). Probes failing on accepted cases: X_hostile2_all (a writer's floor-0 epoch after the grant never reaches the newcomer), X_two_strict (two concurrent adds).
 
 Gaps the model leaves (argued, not modelled):
 - **Holders**: a party's floor is the least over its paths; the model has single-node parties.

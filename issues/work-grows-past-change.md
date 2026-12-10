@@ -13,7 +13,7 @@ Three kinds, mostly separate causes:
 With history:
 - issues/perm-eval-cost.md: the path walk replays role history from the earliest key touched, over components that never split.
 - issues/cert-epoch-walks-per-change.md: every giver's evidence again each change, O(givers²) over a life.
-- A removal's state page loads grow with the thing's earlier rotations (unconfirmed: 218 with none, 391 after 8, 606 after 20, probing engine `scale::removing_a_node` at 21 nodes; first a counting test at 0, k and 10k rotations, then a cpuprof).
+- A removal's state page loads grow with the thing's earlier rotations (unconfirmed, seen probing engine `scale::removing_a_node`; first a counting test at 0, k and 10k rotations).
 - issues/rotation-names-grow.md: every rotation names every lowering ever (rule).
 - issues/long-aspect-cost.md: removal list, validity flips and open on a long aspect.
 - issues/start-cost-grows-with-held.md: a start re-judges every held body.
@@ -30,7 +30,7 @@ With units and things:
 - issues/many-things-cost.md: making one thing follows the account's whole certificate; a 2000-thing test runs by hand.
 - issues/plain-class-per-thing.md: a removal from A re-judges the class of every thing minted with A that has no grants of its own (all unchanged): the closure follow pushes a re-judgement per thing where it could pull the class through A's row.
 - issues/record-chain-depth-cost.md: a chain of d actors costs d³ to sync.
-- A cascade over holders d deep walks O(d²) keysets: `rotation::walk_from` walks each thing's whole sub-lattice of holders instead of taking each holder's own verdict, so `ensure_rotated` on the top of a lattice 2 wide counts `rotation: keysets walked` 114, 334, 1110 at depth 2, 4, 8 (cause guessed from the code, unprofiled).
+- A cascade over holders d deep walks O(d²) keysets: `rotation::walk_from` walks each thing's whole sub-lattice of holders instead of taking each holder's own verdict, so `ensure_rotated` on the top of a lattice counts `rotation: keysets walked` growing about d² (cause guessed from the code).
 
 Whole loads:
 - issues/paged-state-loaded-whole.md, issues/crdt-seq-linearization-cost.md (O(n) fallbacks).

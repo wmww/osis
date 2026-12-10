@@ -34,7 +34,7 @@ An epoch covers exactly the departures its rotator named, or made in the rotatio
   - names read only from the rotation commit's own delta (opening them when a secret arrives later needs the stored bodies, and a snapshot has none);
   - every node rotating for each departure it learns (two writers each see the other's merge as foreign and rotate forever).
 - Known leak: issues/keys-strict-model-leaks.md (a concurrently lowered admin's void re-grant).
-- Tests: osis-keys `covers::pins_hold_the_tail`, `names::names_establish_by_the_held_set` (differential); the engine's `regrant_invalid_here_*`, `raise_*`. Models: Tail.tla (the pin over every small grant history), Cover.tla (dynamic).
+- Tests: osis-keys `covers::pins_hold_the_tail`, `names::names_establish_by_the_held_set` (differential); the engine's `regrant_invalid_here_*`, `raise_*`. Models (retired): Tail.tla (the pin over every small grant history), Cover.tla (dynamic).
 
 ## What a `secrets.0` snapshot vouches for
 A snapshot keying an epoch bases it at every receiver, so it carries only records at epochs established at its writer (names aside: those are each holder's own judgement). A record left out (a box at an epoch no valid rotation made, or a genuine grant's box that arrived before its rotation) stays beside the snapshot in its own commit, which the snapshot does not cover and does not count absorbed (a commit writing a carried and a left-out record would else read covered where the body is not held, and never be fetched: `mixed_commit_not_absorbed`). So compaction never waits on what the node cannot attribute, never loses a record, and never bases an epoch nothing vouched for; a plant costs its own commit, for good, as a reader's junk entry does. Model: Planted.tla.

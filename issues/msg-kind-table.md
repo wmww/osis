@@ -3,4 +3,4 @@
 > Priority: low
 > Tags: proto, sync
 
-The same gap shows in retired kinds: 38, 45 and 46 (retired with Members and Lost) are still routed in osis-sync `Incoming::to` and named in `To::Opens`' doc (Lost, Digest, Members), and proto's `top_bit_kind` still lists 38 and 55.
+The same gap shows in retired kinds: proto's `top_bit_kind` still lists 38 and 55, which no message has.
