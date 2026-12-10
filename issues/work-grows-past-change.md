@@ -30,6 +30,7 @@ With units and things:
 - issues/many-things-cost.md: making one thing follows the account's whole certificate; a 2000-thing test runs by hand.
 - issues/plain-class-per-thing.md: a removal from A re-judges the class of every thing minted with A that has no grants of its own (all unchanged): the closure follow pushes a re-judgement per thing where it could pull the class through A's row.
 - issues/record-chain-depth-cost.md: a chain of d actors costs d³ to sync.
+- Keys taken in by tenure: `members::tenure_keys` scans every grant write held on a hop's thing, once per holder of a thing (`seal_caps`) and once per hop of every epoch's rotation path in each epochs-view recompute (`path_waits`), and the view reruns on every grant write of a hop's thing. Counted (Carol granting then removing a fresh holder of y n times, writes scanned in the n-th step): `path_waits` adds 1.2k at n=5, 65k at n=50 (about 54x for 10x, E epochs times G writes); `seal_caps` and the rest 1.2k to 31k. Direction: index each holder's writes per thing, and judge an epoch's path once (its rotation commit and the writes before it fix the answer until a write before it arrives).
 - A cascade over holders d deep walks O(d²) keysets: `rotation::walk_from` walks each thing's whole sub-lattice of holders instead of taking each holder's own verdict, so `ensure_rotated` on the top of a lattice counts `rotation: keysets walked` growing about d² (cause guessed from the code).
 
 Whole loads:

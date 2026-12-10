@@ -279,7 +279,7 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
             };
             // and one listing an epoch that waits here: its history hands that epoch on
             let lists = core.ix.keysets.get(&(*a, r, e)).is_some_and(|v| v.lists.iter().any(|j| found.contains(j)));
-            if lists || waiting(core, a, r, &e) || path_waits(core, &mut judged, a, &intro.commit) {
+            if lists || waiting(core, a, r, &e) || path_waits(core, &mut judged, a, r, &intro.commit) {
                 found.insert(e);
             }
         }
@@ -615,17 +615,17 @@ fn write_keyed(core: &State, judged: &mut Judged, mc: &osis_perm::RoleCommit, h:
     if let Some(v) = judged.get(&(mc.id, *h, *t)) {
         return *v;
     }
-    let ok = write_taken(core, &mc.id, t, h) && path_keyed(core, judged, &hops(mc.author, mc.path_to(t), t), mc.point());
+    let ok = write_taken(core, &mc.id, t, h) && path_keyed(core, judged, &hops(mc.author, mc.path_to(t), t), mc.point(), None);
     judged.insert((mc.id, *h, *t), ok);
     ok
 }
 
 /// Whether each grant a commit at `at` rests on along `hops` is taken in for keys as it stood
 /// when the commit applied (spec/keys.md §12 Taken in for keys): per hop (x, u), x's tenure on u
-/// just before `at` sealed at its full role (`tenure_keys`). A hop's writes all come before
-/// `at`, so the judgement ends.
-fn path_keyed(core: &State, judged: &mut Judged, hops: &[Tid], at: osis_perm::Point) -> bool {
-    hops.iter().zip(hops.iter().skip(1)).all(|(x, u)| tenure_keys(core, judged, x, u, Some(at)).is_none_or(|k| k.taken >= k.role))
+/// just before `at` sealed at `need` (`None`: its full role, `tenure_keys`). A hop's writes all
+/// come before `at`, so the judgement ends.
+fn path_keyed(core: &State, judged: &mut Judged, hops: &[Tid], at: osis_perm::Point, need: Option<Role>) -> bool {
+    hops.iter().zip(hops.iter().skip(1)).all(|(x, u)| tenure_keys(core, judged, x, u, Some(at)).is_none_or(|k| k.taken >= need.or(k.role)))
 }
 
 /// The members of the path `listed` a commit by `author` states to `t`, its author first and `t`
@@ -647,10 +647,13 @@ fn write_taken(core: &State, c: &CommitId, a: &Tid, m: &Tid) -> bool {
     boxes && core.ix.out_causes.get(&(*a, *c, *m)).is_none_or(|cs| cs.iter().all(|x| core.cause_held(x)))
 }
 
-/// Whether an epoch of `a` whose rotation commit is `c` waits for the grants `c` rests on
-/// (spec/keys.md §9 Established): `c`'s stated path to `a` is not taken in for keys as it stood
-/// when `c` applied (`path_keyed`). A rotation commit whose header is not held is judged by the
-/// writer of the compaction snapshot keying its epoch, which keys only epochs established there.
+/// Whether an epoch of `a`'s role `r` whose rotation commit is `c` waits for the grants `c` rests
+/// on (spec/keys.md §9 Established): `c`'s stated path to `a` is not taken in for keys, as it
+/// stood when `c` applied, at the role rotating `r` needs (`path_keyed`; spec/keys.md §2 Who
+/// rotates), the role "may rotate" counts each grant at, so an honest rotator's epoch does not
+/// wait at its own node. A rotation commit whose header is not held is judged by the writer of
+/// the compaction snapshot keying its epoch, which keys only epochs established there unless
+/// hostile (issues/forks-snapshot-keys-across-sides.md).
 ///
 /// Invariant (security, notes/forks-principle.md, Roles and keys, Through the role): rotating
 /// needs only the role, never a secret, so a rotation through a grant made on the other side of
@@ -658,11 +661,12 @@ fn write_taken(core: &State, c: &CommitId, a: &Tid, m: &Tid) -> bool {
 /// add the earlier epochs to its history. A grant not taken in for keys gives its holder nothing
 /// to read, so neither does a rotation through it. Who writes the inputs: each hop's grant, by
 /// its granter, and the path, by the rotator, whose own epoch alone waits on it.
-fn path_waits(core: &State, judged: &mut Judged, a: &Tid, c: &CommitId) -> bool {
+fn path_waits(core: &State, judged: &mut Judged, a: &Tid, r: Role, c: &CommitId) -> bool {
     let Some(m) = core.ix.commits.get(c) else { return false };
     let h = &m.header;
     let osis_commit::Paths::One(p) = &h.path else { return false };
-    !path_keyed(core, judged, &hops(h.author, p.to(a), a), osis_perm::Point { ts: h.ts, node: h.author, commit: *c })
+    let need = if r == Role::Admin { Role::Admin } else { Role::Write };
+    !path_keyed(core, judged, &hops(h.author, p.to(a), a), osis_perm::Point { ts: h.ts, node: h.author, commit: *c }, Some(need))
 }
 
 /// `sealed` for a grant of `role` to `m` with key access (`grant_keyless` judged it): up to

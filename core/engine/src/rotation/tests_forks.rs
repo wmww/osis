@@ -469,7 +469,11 @@ fn story(seed: u64) -> Tally {
 /// a's removal of b after it where `both`; Carol holds a's first (a's side), then b's. Returns
 /// also the fight: (b's removal, a's).
 fn sided(both: bool) -> (LocalPeer, Tid, Tid, Tid, Vec<Tid>, (CommitId, CommitId)) {
-    let (mut lp, t, y, y2, ps) = world();
+    let (lp, t, y, y2, ps) = world();
+    sided_from(lp, t, y, y2, ps, both)
+}
+
+fn sided_from(mut lp: LocalPeer, t: Tid, y: Tid, y2: Tid, ps: Vec<Tid>, both: bool) -> (LocalPeer, Tid, Tid, Tid, Vec<Tid>, (CommitId, CommitId)) {
     lp.peers[B].clock.advance(5_000);
     let mut fight = Vec::new();
     for (p, other) in [(B, A), (A, B)] {
@@ -842,4 +846,37 @@ fn a_grant_across_sides_counts_for_rotating_at_its_keys() {
     let before = keysets(&lp);
     lp.peers[A].engine.run_upkeep(&y).unwrap();
     assert_eq!(keysets(&lp), before, "a's upkeep rotates nothing of y");
+}
+
+// spec/keys.md §2 Who rotates, §9 Established: a rotation rests on its path at the role rotating
+// needs. t writes y from before the fight; Bob (b's side) raises it to admin. At a's side t is
+// sealed at write, so a may rotate y's write role through t, and its epoch is established at a
+// and Carol. Fails with the path read at each grant's full role: a's own epoch waits, and every
+// upkeep of y at a rotates again.
+#[test]
+fn a_grant_raised_across_sides_rotates_at_its_keys() {
+    let (mut lp, t, y, y2, ps) = world();
+    lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    lp.advance(1_000);
+    let (mut lp, t, y, _, ps, _) = sided_from(lp, t, y, y2, ps, true);
+    lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap();
+    lp.sync_all().unwrap();
+    assert_eq!(removed_at(&lp, A, t, &ps), Some(B), "a on its own side");
+    let before = held_by(&lp, A, &[y]);
+    let c = lp.peers[A].engine.rotate_leaving_out(&y, &[Role::Write], &[]).unwrap().unwrap();
+    let h = lp.peers[A].engine.header(&c).unwrap();
+    assert!(matches!(&h.path, osis_commit::Paths::One(p) if p.things.contains(&t)), "a rotates through t: {:?}", h.path);
+    send(&mut lp, A, CAROL, &[c]);
+    let made: Vec<_> = held_by(&lp, A, &[y]).difference(&before).filter(|k| k.1 == Role::Write).copied().collect();
+    assert!(!made.is_empty());
+    for i in [A, CAROL] {
+        let v = lp.peers[i].engine.epochs(&y).unwrap();
+        assert!(made.iter().all(|k| v.write.is_established(&k.2)), "its epoch is established at {i}");
+    }
+    let keysets = |lp: &LocalPeer| lp.peers[A].engine.core.keysets_noted(&y).count();
+    lp.peers[A].engine.run_upkeep(&y).unwrap();
+    let settled = keysets(&lp);
+    lp.peers[A].engine.run_upkeep(&y).unwrap();
+    assert_eq!(keysets(&lp), settled, "a's upkeep of y settles");
 }
