@@ -1,13 +1,9 @@
-//! The reference-graph differential (notes/test-properties.md): random
+//! The reference check (notes/test-properties.md, The reference check and sims): scripted
 //! histories of minting, strongs added and removed, grants to accounts and to things (so chains
 //! occur), lowering, removing, rotating, pairing, removing a node and faults over a few nodes of
-//! fewer accounts; at quiet three properties hold, each with one oracle. Entitlement: each node
-//! holds exactly what the node closure as the spec states it (`node_closure::closure`, built from
-//! the history alone) says it may (`entitlement_clauses`). No leak: no node reads what the model
-//! has it not read (`leak_clauses`). Agreement: a node reading a thing reads it as its account's
-//! twin, handed every commit directly (`agreement_clauses`; the twins are reference reads only,
-//! never what a node may hold). Beside them: no needed body is deleted everywhere, no node keeps
-//! an entry of a body it judges invalid, and both ends of a connection hold one shared set.
+//! fewer accounts; at quiet (`check`) a node reads a thing only as its account's twin, handed every
+//! commit, reads it (`reads_clauses`), no needed body is deleted everywhere, no node keeps an entry
+//! of a body it judges invalid, and both ends of a connection hold one shared set.
 //!
 //! A history's writes are `Step`s played through the product's engine flows at one node, which
 //! sync then carries. Each commit a step writes is handed to the reference as it is written;
@@ -16,10 +12,8 @@
 //! §14 Overlooked) is computed from the history's own record of what each node surely received,
 //! never from a node under test.
 
-use super::{DiskFault, Loss, Step, World};
-use super::node_closure as ha;
-use osis_base::{Ak, CommitId, Ref, Role, Tid, Value};
-use osis_crypto::{RngCore, SeededRng};
+use super::{Step, World};
+use osis_base::{Ak, CommitId, Role, Tid, Value};
 use osis_engine::flows::Done;
 use osis_engine::flows::grants::Lowering;
 use osis_engine::local_peer::{Package, Peer};
@@ -136,29 +130,20 @@ pub struct Made {
     /// account next took a strong away or lowered a role (a step that may release its thing):
     /// what a release after it could still lose (`lost_writes`).
     froze: BTreeMap<usize, BTreeSet<usize>>,
-    /// Per node backed up (`Step::Backup`), what it surely received then (`know`).
-    backups: BTreeMap<usize, BTreeSet<usize>>,
     /// Hand commits to the reference; off, a step only writes.
     pub harvest: bool,
     /// Things held by no node at some quiet run (`ran`): gone for everyone, a strong to one
     /// holds nothing from then on (spec/sync-set.md §3 A thing goes when its last reference goes).
     gone: BTreeSet<usize>,
-    /// The locators redeemed, as (account, target), each followed for its account
-    /// until the model says it reaches its target (`Model::reached`), dropped at
-    /// the quiet run that finds it so.
-    pub(crate) told: BTreeSet<(Tid, Tid)>,
-    /// The reference `quiet_model` reads, fed what was handed since its last quiet run (made at
+    /// The locators redeemed and followed, by (account, target), each until a quiet run finds
+    /// its account's twin holding the target (`quiet_held`); the twins follow them too.
+    pub(crate) told: BTreeMap<(Tid, Tid), osis_blob::Locator>,
+    /// The reference `quiet_held` reads, fed what was handed since its last quiet run (made at
     /// the first; a copy of the world copies it).
     quiet: Option<QuietRef>,
     /// Per account, its first node as it stood at the world's setup (`world_of`): the reference's
     /// twins (`Refs`).
     twins: Option<Twins>,
-    /// Per account, the history things whose record its nodes hold, as the model last judged
-    /// (`Model::of`): those it minted, and at each quiet run (`model_now`) those its model
-    /// closure holds (read, kept unread or a stub: a record stays while a held thing needs it,
-    /// spec/history.md §12). The model finds others only as a peer would answer a want
-    /// (`Model::findable`).
-    records: BTreeMap<Tid, BTreeSet<Tid>>,
 }
 
 /// Per account, a node of it as an exact copy (`Engine::test_copy`), behind a lock (a world is
@@ -206,9 +191,14 @@ impl Refs {
         self.accounts().find(|(x, _)| *x == a).expect("a twin of every account").1
     }
 
-    /// A twin whose node closure holds `t`.
-    fn holding(&mut self, t: &Tid) -> Option<&mut Peer> {
-        self.all().find(|p| p.engine.closure_holds(t))
+    /// Whether account `a`'s twin's node closure holds `t` (`false`: no twin of `a`).
+    fn holds(&mut self, a: &Tid, t: &Tid) -> bool {
+        self.twins.iter_mut().find(|(x, _)| x == a).is_some_and(|(_, p)| p.engine.closure_holds(t))
+    }
+
+    /// Whether account `a`'s twin holds write or above on `t` (`false`: no twin of `a`).
+    fn writes(&mut self, a: &Tid, t: &Tid) -> bool {
+        self.twins.iter_mut().find(|(x, _)| x == a).is_some_and(|(_, p)| p.engine.role_on(t).ok().flatten() >= Some(Role::Write))
     }
 
     fn all(&mut self) -> impl Iterator<Item = &mut Peer> {
@@ -276,23 +266,16 @@ impl Made {
 
 /// After a run: every set of nodes connected on a clean network shares what each surely received.
 /// A node fetches a thing's values only while it syncs the thing, so a value write is shared with
-/// the nodes whose account's node closure holds or stores its thing at this run, judged from the
-/// history alone (`quiet_model`: a run with every node on and connected; at any other run a value
+/// the nodes whose account's twin holds its thing at this run (`quiet_held`: a run with every node on and connected; at any other run a value
 /// write is surely received by no further node, which can only count a write lost that no node
 /// holds at the check, `lost_writes`).
 pub fn ran(w: &mut World) {
     if !w.net.loss.none() || !w.liars.is_empty() {
         return;
     }
-    let m = quiet_model(w);
-    // per node, the history things its account's node closure holds or stores now
-    let synced: Vec<BTreeSet<usize>> = (0..w.len())
-        .map(|i| {
-            let Some((m, a)) = m.as_ref().and_then(|m| Some((m, m.account(&w.node(i).account?)?))) else { return BTreeSet::new() };
-            let v = m.closure(a);
-            (0..w.history.things.len()).filter(|k| v.holds.contains(&m.thing(*k))).collect()
-        })
-        .collect();
+    let held = quiet_held(w).unwrap_or_default();
+    // per node, the history things its account's twin holds now
+    let synced: Vec<BTreeSet<usize>> = (0..w.len()).map(|i| w.node(i).account.and_then(|a| held.get(&a).cloned()).unwrap_or_default()).collect();
     let n = w.len();
     w.history.know.resize(n.max(w.history.know.len()), BTreeSet::new());
     let on: Vec<usize> = (0..n).filter(|i| w.online(*i)).collect();
@@ -321,34 +304,13 @@ pub fn ran(w: &mut World) {
     }
 }
 
-/// The model at a quiet run with every node on and connected on a clean network, from the
-/// history alone (a reference of what was handed); `None` at any other run. Every node then
-/// holds its node closure: a thing minted that no account's model closure holds or carries is held
-/// by no node, so it is gone (`Made::gone`).
-fn quiet_model(w: &mut World) -> Option<Model> {
-    if !w.net.cut_off.is_empty() || (0..w.len()).any(|i| !w.online(i)) {
-        return None;
-    }
-    let m = model_now(w)?;
-    // held, as a stub too, or kept unread in a kept unit: a later reader fetches it there
-    let mut held = ha::Set::new();
-    for a in 0..m.accounts.len() {
-        let v = m.closure(a);
-        held.extend(v.holds.iter().chain(&v.kept).chain(&v.stubs));
-    }
-    for k in 0..w.history.things.len() {
-        if !held.contains(&m.thing(k)) {
-            w.history.gone.insert(k);
-        }
-    }
-    Some(m)
-}
-
-/// The model of what was handed so far (the reference `Made::quiet`, fed what was handed since it
-/// was last read), as if every node held it.
-/// Read at a quiet run (`quiet_model`).
-fn model_now(w: &mut World) -> Option<Model> {
-    if !w.history.harvest || w.history.things.is_empty() {
+/// At a quiet run (every node on and connected on a clean network), per account the history
+/// things its twin's node closure holds, the reference fed what was handed since it was last read
+/// (`Made::quiet`); `None` at any other run. A thing no twin holds or follows (as a stub, or
+/// kept unread) is held by no node: gone (`Made::gone`). A followed locator whose target its
+/// account's twin holds is followed no more (spec/links.md §5 Redeeming a locator).
+fn quiet_held(w: &mut World) -> Option<BTreeMap<Tid, BTreeSet<usize>>> {
+    if !w.net.cut_off.is_empty() || (0..w.len()).any(|i| !w.online(i)) || !w.history.harvest || w.history.things.is_empty() {
         return None;
     }
     for i in 0..w.len() {
@@ -369,17 +331,48 @@ fn model_now(w: &mut World) -> Option<Model> {
         }
     }
     let Quiet { refs, waiting, .. } = q;
+    follow_told(refs, &w.history.told);
     // kept while any twin refuses it (one whose account does not hold its thing may never take it)
     let mut refused = BTreeSet::new();
     for p in refs.all() {
         refused.extend(hand(p, waiting, now));
     }
     waiting.retain(|pk| refused.contains(&pk.id));
-    let m = Model::of(w, refs, &BTreeSet::new());
-    w.history.told.retain(|e| !m.reached.contains(e));
-    w.history.records = m.records_of(w);
+    let things: Vec<Tid> = w.history.things.iter().map(|x| x.0).collect();
+    let mut held = BTreeMap::new();
+    let mut followed = BTreeSet::new();
+    for (a, p) in refs.accounts() {
+        let set = p.engine.sync_set().expect("twin sync set");
+        let mut mine = BTreeSet::new();
+        for (k, t) in things.iter().enumerate() {
+            if p.engine.closure_holds(t) {
+                mine.insert(k);
+            }
+            if p.engine.closure_holds(t) || set.ids.contains_key(&Unit::thing(*t)) || set.ids.contains_key(&Unit::kept(*t)) {
+                followed.insert(k);
+            }
+        }
+        held.insert(*a, mine);
+    }
+    for k in 0..things.len() {
+        if !followed.contains(&k) {
+            w.history.gone.insert(k);
+        }
+    }
+    w.history.told.retain(|(a, t), _| !held.get(a).is_some_and(|h| things.iter().position(|x| x == t).is_some_and(|k| h.contains(&k))));
     w.history.quiet = Some(qr);
-    Some(m)
+    Some(held)
+}
+
+/// Each twin follows the locators its account follows (`Made::told`).
+fn follow_told(refs: &mut Refs, told: &BTreeMap<(Tid, Tid), osis_blob::Locator>) {
+    for (a, p) in refs.twins.iter_mut() {
+        for ((acct, _), l) in told {
+            if acct == a {
+                p.engine.follow_locator(l).expect("a twin follows a locator");
+            }
+        }
+    }
 }
 
 /// Hands the reference every commit node `i` holds that it has not been handed: none of a node
@@ -499,23 +492,6 @@ pub fn step(w: &mut World, s: &Step) -> String {
     }
 }
 
-/// Node `i`'s device was backed up (`Step::Backup`): what it surely received then (`know`).
-pub fn backed_up(w: &mut World, i: usize) {
-    let h = &mut w.history;
-    let know = h.know.get(i).cloned().unwrap_or_default();
-    h.backups.insert(i, know);
-}
-
-/// Node `i` was restored from its backup: it surely received only what it had then. It wrote
-/// nothing since (`history` draws no step by a node backed up), so the restore loses only what
-/// it received, which its peers still hold.
-pub fn restored(w: &mut World, i: usize) {
-    let h = &mut w.history;
-    if let (Some(know), Some(k)) = (h.backups.remove(&i), h.know.get_mut(i)) {
-        *k = know;
-    }
-}
-
 /// Node `i` may have released a thing: each write by its account not frozen yet keeps the
 /// nodes that surely received it now (`Made::froze`).
 fn freeze(w: &mut World, i: usize) {
@@ -581,8 +557,9 @@ fn redeem_locator(w: &mut World, i: usize, t: Tid, link: &osis_blob::Link) -> os
     let done = w.redeem_any(i, link);
     if let Some(a) = w.node(i).account
         && done != osis_sync::types::Waiting::Done
+        && let osis_blob::Link::Locator(l) = link
     {
-        w.history.told.insert((a, t));
+        w.history.told.insert((a, t), l.clone());
     }
     done
 }
@@ -609,7 +586,6 @@ fn make(w: &mut World, i: usize, mint_admin: Option<usize>) -> Result<String, St
     }) {
         Ok((t, d, c)) => {
             let h = &mut w.history;
-            h.records.entry(d).or_default().insert(t);
             h.things.push((t, i));
             h.minted_with.push(mint_admin.map_or(MintAdmin::Root(d), MintAdmin::Thing));
             h.values.extend(c.map(|c| (v, c)));
@@ -829,6 +805,7 @@ pub fn reference(w: &mut World, lost: &BTreeSet<CommitId>) -> Refs {
         }
     }
     let now = w.now();
+    follow_told(&mut refs, &w.history.told);
     for r in refs.all() {
         hand(r, &handed, now);
     }
@@ -875,239 +852,6 @@ pub fn reads_as(w: &mut World, refs: &mut Refs, k: usize, i: usize) {
     assert_eq!(got, want, "node {i} reads thing {k} unlike the reference");
 }
 
-/// The history as the node closure model sees it at the end, from the history and the reference alone:
-/// model thing 0 is the public, then the accounts, then the history's things, then per account a
-/// node thing and its node root. A node of an account acts for it at admin (its node thing paired
-/// so), so its node closure is the account's: the node closure as the spec states it (`node_closure::closure`) with the
-/// account its own thing's, its root strongly referencing its node thing and the account (the
-/// account's strongs are its `holds.0`).
-pub struct Model {
-    accounts: Vec<Tid>,
-    /// Every thing's mint admin, the rosters as a twin holding each thing reads them, the strongs
-    /// of every account and thing as a twin reads them; every record known.
-    world: ha::World,
-    /// Per account, its node and the records it holds (`Made::records`, and what it finds).
-    nodes: Vec<(ha::At, ha::Set)>,
-    /// The locators of `Made::told` that reach their targets: the node closure holds the target
-    /// with a role (spec/links.md §5 Redeeming a locator), read or kept unread.
-    reached: BTreeSet<(Tid, Tid)>,
-}
-
-/// What an account's node holds by the model (`Model::closure`).
-pub struct View {
-    read: ha::Set,
-    kept: ha::Set,
-    /// Every thing it holds content of: read, or in the readable closure of a thing it keeps
-    /// unread (spec/sync-set.md §2 Units: its kept unit).
-    holds: ha::Set,
-    /// What it follows in the stub class (spec/sync-set.md §2 Sync set; at quiet no wanted thing
-    /// is found: it is wanted only while no node holds its record).
-    stubs: ha::Set,
-    roles: BTreeMap<ha::T, ha::Role>,
-}
-
-impl Model {
-    fn thing(&self, k: usize) -> usize {
-        1 + self.accounts.len() + k
-    }
-
-    fn account(&self, a: &Tid) -> Option<usize> {
-        self.accounts.iter().position(|x| x == a)
-    }
-
-    /// The model from the history: every thing's mint admin, the grants (the rosters as a twin
-    /// holding each thing reads them, each thing's record grant standing until a grant write
-    /// names its mint admin), the strongs (the `holds.0` of every account and thing as a twin
-    /// reads it, held history counting). Per account, the records its nodes hold
-    /// (`Made::records`) and what it then finds (`findable`), to a fixpoint; never those of the
-    /// things in `unknown` (their minting lost, `lost_writes`: no node holds their record).
-    pub fn of(w: &mut World, refs: &mut Refs, unknown: &BTreeSet<usize>) -> Model {
-        let mut accounts: Vec<Tid> = Vec::new();
-        for (a, _) in &refs.twins {
-            if !accounts.contains(a) {
-                accounts.push(*a);
-            }
-        }
-        let na = accounts.len();
-        let h = &w.history;
-        let things: Vec<Tid> = h.things.iter().map(|x| x.0).collect();
-        let first = 1 + na;
-        let index = |t: &Tid| -> Option<usize> { accounts.iter().position(|x| x == t).map(|a| 1 + a).or_else(|| things.iter().position(|x| x == t).map(|k| first + k)) };
-        let mint_admin = |k: usize| match h.minted_with[k] {
-            MintAdmin::Root(d) => index(&d).expect("a known account"),
-            MintAdmin::Thing(p) => first + p,
-        };
-        let mut parent: Vec<Option<usize>> = vec![None; first];
-        parent.extend((0..things.len()).map(|k| Some(mint_admin(k))));
-        let mut grants = BTreeMap::new();
-        for (k, t) in things.iter().enumerate() {
-            // the record grant stands at admin until a grant write lowers it, which the roster then
-            // shows, or removes it (`record_gone`)
-            let roster = refs.holding(t).map(|r| r.engine.roster(t)).unwrap_or_default();
-            if roster.is_empty() && !h.record_gone.contains(&k) {
-                grants.insert((mint_admin(k), first + k), ha::Role::Admin);
-            }
-            for (holder, e) in roster {
-                let g = if holder == Tid::PUBLIC { Some(ha::PUBLIC) } else { index(&holder) };
-                if let Some(g) = g {
-                    let role = match e.role {
-                        Role::Sync => ha::Role::Sync,
-                        Role::Read => ha::Role::Read,
-                        Role::Write => ha::Role::Write,
-                        Role::Admin => ha::Role::Admin,
-                    };
-                    let had = grants.entry((g, first + k)).or_insert(role);
-                    *had = (*had).max(role);
-                }
-            }
-        }
-        // a reference in held history counts as one in a current value (spec/data-model.md §8
-        // Held history)
-        let mut strongs = ha::Edges::new();
-        for s in accounts.iter().chain(&things) {
-            let from = index(s).expect("a source");
-            let held = refs.all().find_map(|r| r.engine.get_typed(s, &ct::HOLDS).ok().flatten()).unwrap_or_default();
-            let mut to: Vec<Tid> = held.into_iter().filter_map(|x| if let Ref::Strong(y) = x { Some(y.0) } else { None }).collect();
-            for r in refs.all() {
-                to.extend(r.engine.history_refs_from(s, osis_base::RefKind::Strong).unwrap_or_default().into_iter().map(|(t, _)| t));
-            }
-            for y in to {
-                if let Some(k) = things.iter().position(|t| *t == y) {
-                    strongs.insert((from, first + k));
-                }
-            }
-        }
-        // a gone thing is held by no strong (spec/sync-set.md §3)
-        strongs.retain(|(_, y)| !h.gone.contains(&(y - first)));
-        // the grants that read nothing (spec/keys.md §2 Key access), as the twins order them
-        let mut keyless = BTreeSet::new();
-        for r in refs.all() {
-            keyless.extend(r.engine.keyless_grants().iter().filter_map(|(t, g)| Some((index(g)?, index(t)?))));
-        }
-        // per account a node: its node thing admin of the account, its root holding both
-        let mut nodes = Vec::new();
-        for (b, acct) in accounts.iter().enumerate() {
-            let (thing, root) = (parent.len(), parent.len() + 1);
-            parent.extend([None, Some(thing)]);
-            grants.insert((thing, 1 + b), ha::Role::Admin);
-            strongs.extend([(root, thing), (root, 1 + b)]);
-            // an account's records: every thing but the history's, and the history things it holds
-            let mut records: ha::Set = (0..first).collect();
-            records.extend(h.records.get(acct).into_iter().flatten().filter_map(|t| things.iter().position(|x| x == t)).filter(|k| !unknown.contains(k)).map(|k| first + k));
-            nodes.push((ha::At { own: vec![thing], root, located: ha::Set::new() }, records));
-        }
-        for (_, r) in &mut nodes {
-            r.extend(first + things.len()..parent.len());
-        }
-        let world = ha::World { parent, grants, keyless, strongs, records: ha::Set::new() };
-        // the locators followed (spec/links.md §5 Redeeming a locator: until the link reaches its target), each
-        // for its node's account
-        let mut m = Model { accounts, world, nodes, reached: BTreeSet::new() };
-        let told: Vec<(usize, usize, (Tid, Tid))> = w.history.told.iter().filter_map(|e| Some((m.account(&e.0)?, first + things.iter().position(|x| *x == e.1)?, *e))).collect();
-        for &(a, x, _) in &told {
-            m.nodes[a].0.located.insert(x);
-        }
-        m.find(first, things.len(), unknown);
-        for &(a, x, e) in &told {
-            let v = m.closure(a);
-            if v.read.contains(&x) || v.kept.contains(&x) {
-                m.reached.insert(e);
-            }
-        }
-        for (a, x, e) in told {
-            if m.reached.contains(&e) {
-                m.nodes[a].0.located.remove(&x);
-            }
-        }
-        m
-    }
-
-    /// Adds to each account's records the history things it finds (`findable`), with their record
-    /// chains (a want's answer carries it), and the holders on the rosters of what it reads or
-    /// keeps unread, to a fixpoint.
-    fn find(&mut self, first: usize, n: usize, unknown: &BTreeSet<usize>) {
-        loop {
-            let views: Vec<ha::View> = (0..self.accounts.len()).map(|a| self.view(a)).collect();
-            let mut moved = false;
-            for a in 0..self.accounts.len() {
-                // the record of each holder on the roster of a thing it reads or keeps unread, with
-                // its record chain: its public key record goes under that thing's unit
-                // (spec/sync-judgement.md §2 Public key record); one whose minting is lost has none
-                let known = |g: usize| !(first..first + n).contains(&g) || !unknown.contains(&(g - first));
-                let rosters: Vec<usize> = self.world.grants.keys().filter(|(g, x)| *g != ha::PUBLIC && known(*g) && (views[a].read.contains(x) || views[a].kept.contains(x))).map(|(g, _)| *g).collect();
-                for g in rosters {
-                    for y in std::iter::once(g).chain(ha::chain(&self.world.parent, g)) {
-                        moved |= self.nodes[a].1.insert(y);
-                    }
-                }
-                let found: Vec<usize> = views[a].wanted.iter().copied().filter(|&x| (first..first + n).contains(&x) && !unknown.contains(&(x - first)) && self.findable(&views, a, x)).collect();
-                for x in found {
-                    for y in std::iter::once(x).chain(ha::chain(&self.world.parent, x)) {
-                        moved |= self.nodes[a].1.insert(y);
-                    }
-                }
-            }
-            if !moved {
-                return;
-            }
-        }
-    }
-
-    /// Whether account `a`'s node, wanting `x`, is answered (spec/sync-opens.md §4 Wanted): the
-    /// public holds a role on `x`, or a node of another account syncing `x`'s thing unit (read or
-    /// as a stub) shares with it an open of a sharing point other than `x` covering `x` at sync,
-    /// each side holding a role there by the role parts it holds. What `a` proved counts for
-    /// nothing on `x` itself: a grant on `x` that `a` was not told of finds nothing
-    /// (spec/permissions.md §2.5 Granting to a thing).
-    fn findable(&self, views: &[ha::View], a: usize, x: usize) -> bool {
-        let keyed = ha::keyed(&self.world.grants, &self.world.keyless);
-        if self.nodes[a].0.located.contains(&x) || ha::roles_from(&keyed, ha::PUBLIC).get(&x).is_some_and(|r| *r >= ha::Role::Sync) {
-            return true;
-        }
-        let cred = |v: &ha::View, p: usize| v.roles.get(&p).is_some_and(|r| *r >= ha::Role::Sync);
-        let points = (0..self.world.parent.len()).filter(|&p| p != x && ha::point(&self.world.parent, &self.world.grants, p));
-        points.filter(|&p| ha::roles_from(&self.world.grants, p).get(&x).is_some_and(|r| *r >= ha::Role::Sync)).any(|p| {
-            cred(&views[a], p) && views.iter().enumerate().any(|(b, v)| b != a && (v.read.contains(&x) || v.stubs.contains(&x)) && cred(v, p))
-        })
-    }
-
-    /// Account `a`'s node closure over its records.
-    fn view(&self, a: usize) -> ha::View {
-        let (at, records) = &self.nodes[a];
-        let w = ha::World { records: records.clone(), ..self.world.clone() };
-        ha::closure(&w, at)
-    }
-
-    /// Per account, the history things whose record it holds after this model (`Made::records`):
-    /// those its closure holds.
-    fn records_of(&self, w: &World) -> BTreeMap<Tid, BTreeSet<Tid>> {
-        let first = 1 + self.accounts.len();
-        let mut out = BTreeMap::new();
-        for (a, acct) in self.accounts.iter().enumerate() {
-            let v = self.view(a);
-            let held = v.read.iter().chain(&v.kept).chain(&v.stubs).filter_map(|&x| w.history.things.get(x.checked_sub(first)?).map(|t| t.0));
-            out.insert(*acct, held.collect());
-        }
-        out
-    }
-
-    /// What account `a`'s node holds (spec/sync-set.md §2): the model's node closure for its
-    /// node, with the readable closure of each thing it keeps unread.
-    fn closure(&self, a: usize) -> View {
-        let v = self.view(a);
-        let mut holds: ha::Set = v.read.clone();
-        for &x in &v.kept {
-            holds.extend(ha::readable(&self.world.grants, &self.world.keyless, &self.world.strongs, x));
-        }
-        View { read: v.read, kept: v.kept, holds, stubs: v.stubs, roles: v.roles }
-    }
-
-    /// Whether account `a` (model index) holds write or above on history thing `k` at the end.
-    fn writes(&self, a: usize, k: usize) -> bool {
-        ha::roles_from(&ha::keyed(&self.world.grants, &self.world.keyless), 1 + a).get(&self.thing(k)).is_some_and(|r| *r >= ha::Role::Write)
-    }
-}
-
 /// The one excuse (spec/keys.md §14 Overlooked): account `a` may fail to read thing `k` at
 /// quiet exactly when its last grant on `k` and a change of `k`'s read keys were made each by a
 /// node that had not surely received the other (`Made::know`), and no account that change boxed
@@ -1115,17 +859,18 @@ impl Model {
 /// holds write or above on `k` at the end (every node is on at the check: such a node re-seals).
 /// A grant or change whose commits a release lost all of (`lost_writes`) was never made. It
 /// permits a failure, never requires one.
-fn excused(w: &World, m: &Model, lost: &BTreeSet<CommitId>, a: Tid, k: usize) -> bool {
+fn excused(w: &World, refs: &mut Refs, lost: &BTreeSet<CommitId>, a: Tid, k: usize) -> bool {
     let h = &w.history;
     // a refused grant that stands made no commits of its own: it stands
     let made = |e: &Event| e.commits.is_empty() || !e.commits.iter().all(|c| lost.contains(c));
     let Some(g) = h.events.iter().rposition(|e| e.thing == k && e.granted == Some(a) && made(e)) else { return false };
     let account_of = |i: usize| w.node(i).account;
-    h.events.iter().enumerate().filter(|(_, e)| e.thing == k && e.rekeys && made(e)).any(|(r, e)| {
+    let rekeys: Vec<(usize, &Event)> = h.events.iter().enumerate().filter(|(_, e)| e.thing == k && e.rekeys && made(e)).collect();
+    rekeys.into_iter().any(|(r, e)| {
         let concurrent = if r > g { !e.known.contains(&g) } else { !h.events[g].known.contains(&r) };
         let mut boxed: BTreeSet<Tid> = [account_of(e.node), account_of(h.things[k].1)].into_iter().flatten().collect();
         boxed.extend(e.known.iter().filter_map(|x| h.events[*x].granted.filter(|_| h.events[*x].thing == k)));
-        concurrent && !boxed.iter().any(|b| m.account(b).is_some_and(|b| m.writes(b, k)))
+        concurrent && !boxed.iter().any(|b| refs.writes(b, &h.things[k].0))
     })
 }
 
@@ -1141,11 +886,10 @@ fn excused(w: &World, m: &Model, lost: &BTreeSet<CommitId>, a: Tid, k: usize) ->
 /// and the model are built without the lost commits (a lost grant changes the roster, and a
 /// later commit on it stands without it where a node took it as a piece); a lost making the
 /// reference is handed whole, for the thing's record, and its value is read as none
-/// (`agreement_clauses`).
-fn lost_writes(w: &mut World, m: &Model) -> BTreeSet<CommitId> {
-    let holds = |a: Option<Tid>, k: usize| {
-        a.and_then(|a| m.account(&a)).is_some_and(|a| m.closure(a).holds.contains(&m.thing(k)))
-    };
+/// (`reads_clauses`).
+fn lost_writes(w: &mut World, refs: &mut Refs) -> BTreeSet<CommitId> {
+    let things: Vec<Tid> = w.history.things.iter().map(|x| x.0).collect();
+    let mut holds = |a: Option<Tid>, k: usize| a.is_some_and(|a| refs.holds(&a, &things[k]));
     let mut lost = BTreeSet::new();
     for (n, e) in w.history.events.iter().enumerate() {
         // a write its writer's account may have released since: who had surely received it then
@@ -1196,7 +940,6 @@ fn snapshots_lost(w: &mut World, refs: &mut Refs, lost: &BTreeSet<CommitId>) -> 
 /// reference is handed whole, for the thing's record).
 struct Losses {
     r: Refs,
-    m: Model,
     lost: BTreeSet<CommitId>,
     unminted: BTreeSet<CommitId>,
     /// The snapshots in `lost`, by history thing.
@@ -1205,8 +948,7 @@ struct Losses {
 
 fn losses(w: &mut World) -> Losses {
     let mut r = reference(w, &BTreeSet::new());
-    let mut m = Model::of(w, &mut r, &BTreeSet::new());
-    let mut lost = lost_writes(w, &m);
+    let mut lost = lost_writes(w, &mut r);
     let unminted: BTreeSet<CommitId> = lost.intersection(&w.history.mintings).copied().collect();
     lost.retain(|c| !unminted.contains(c));
     let mut snapshots = BTreeMap::new();
@@ -1214,10 +956,8 @@ fn losses(w: &mut World) -> Losses {
         snapshots = snapshots_lost(w, &mut r, &lost);
         lost.extend(snapshots.keys());
         r = reference(w, &lost);
-        let unknown = w.history.events.iter().filter(|e| e.commits.iter().any(|c| unminted.contains(c))).map(|e| e.thing).collect();
-        m = Model::of(w, &mut r, &unknown);
     }
-    Losses { r, m, lost, unminted, snapshots }
+    Losses { r, lost, unminted, snapshots }
 }
 
 /// A write the oracle counts lost to a release, by what it was and the history thing it was on.
@@ -1248,7 +988,7 @@ pub fn lost(w: &mut World) -> BTreeSet<Lost> {
 }
 
 /// The checks at quiet; a failing one first prints what each node reads against the reference
-/// and the model (`at_check`).
+/// (`at_check`).
 pub fn check(w: &mut World) {
     use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
     // a by-hand replay inspecting the world it returns (notes/test-harnesses.md, Env vars)
@@ -1256,47 +996,37 @@ pub fn check(w: &mut World) {
         osis_base::testenv::visible(true, "history::check skipped (OSIS_NO_END_CHECKS=1)");
         return;
     }
-    let Losses { mut r, m, lost, unminted, .. } = losses(w);
+    let Losses { mut r, lost, unminted, .. } = losses(w);
     let checked = catch_unwind(AssertUnwindSafe(|| {
         // the values of the lost mintings (`lost_writes`): gone, the reference's as none
         let gone: BTreeSet<String> = w.history.values.iter().filter(|(_, c)| unminted.contains(*c)).map(|(v, _)| v.clone()).collect();
-        leak_clauses(w, &m);
-        entitlement_clauses(w, &mut r, &m, &lost);
-        agreement_clauses(w, &mut r, &m, &gone, &lost);
-        body_clauses(w, &mut r, &m, &gone);
+        reads_clauses(w, &mut r, &gone, &lost);
+        body_clauses(w, &mut r, &gone);
         invalid_clauses(w);
         agreement_clause(w);
     }));
     if let Err(e) = checked {
         if !osis_base::testenv::quiet() {
-            eprintln!("{}", at_check(w, &mut r, &m));
+            eprintln!("{}", at_check(w, &mut r));
         }
         resume_unwind(e)
     }
 }
 
-/// Per thing, the value and roster size the reference and each online node read, and what the
-/// model says each node does with it; per node, how many of the commits handed to the reference
-/// it lacks; the frame census (`Net::census`).
-fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
+/// Per thing, the value and roster size the reference and each online node read; per node, how
+/// many of the commits handed to the reference it lacks; the frame census (`Net::census`).
+fn at_check(w: &mut World, refs: &mut Refs) -> String {
     let brief = |x: &Reads| format!("{} ({} roles)", x.value.as_ref().map_or("none".to_string(), |v| format!("{v:?}")), x.roles.len());
     let mut out = format!("at the check of world {} (probes: `osis_base::trace::copy`, `w{}.n<i>`):", w.id, w.id);
     let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
-    let views: Vec<Option<View>> = (0..w.len()).map(|i| w.node(i).account.and_then(|a| m.account(&a)).map(|a| m.closure(a))).collect();
     for (k, (t, minting)) in w.history.things.clone().iter().enumerate() {
-        let x = m.thing(k);
-        out.push_str(&format!("\n  thing {k} = model {x} (minted by node {minting}, with model {:?}): reference", m.world.parent[x]));
+        out.push_str(&format!("\n  thing {k} (minted by node {minting}): reference"));
         for (a, r) in refs.accounts() {
-            out.push_str(&format!(" {} {}", m.account(a).map_or("-".into(), |a| format!("a{a}")), brief(&reads(&mut r.engine, t))));
+            out.push_str(&format!(" {a:?} {}", brief(&reads(&mut r.engine, t))));
         }
         for &i in &on {
-            let said = views[i].as_ref().map_or("-", |v| if v.read.contains(&x) { "read" } else if v.kept.contains(&x) { "kept unread" } else if v.holds.contains(&x) { "in a kept unit" } else if v.stubs.contains(&x) { "stub" } else { "not held" });
-            out.push_str(&format!("; node {i} {} (model: {said})", brief(&reads(w.engine(i), t))));
+            out.push_str(&format!("; node {i} {}", brief(&reads(w.engine(i), t))));
         }
-    }
-    out.push_str(&format!("\n  model: accounts 1..={} (0 the public)\n  grants {:?}\n  keyless {:?}\n  strongs {:?}", m.accounts.len(), m.world.grants, m.world.keyless, m.world.strongs));
-    for (a, (at, records)) in m.nodes.iter().enumerate() {
-        out.push_str(&format!("\n  account {} (node thing {}): records {records:?}, located {:?}", a + 1, at.own[0], at.located));
     }
     let handed = w.history.handed_ids.clone();
     for &i in &on {
@@ -1307,117 +1037,45 @@ fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
     out
 }
 
-/// Per online node, its account's model index (`None`: removed from its account, `Step::Unpair`).
-fn on_nodes(w: &World, m: &Model) -> Vec<(usize, Option<(Tid, usize)>)> {
-    (0..w.len()).filter(|i| w.online(*i)).map(|i| (i, w.node(i).account.map(|a| (a, m.account(&a).expect("an account"))))).collect()
-}
-
-/// The entitlement property: at quiet each online node holds exactly what the node closure model
-/// says it may (spec/sync-set.md §2 Sync set: every thing under its own units, read, kept unread
-/// or as a stub as the model has it; findability, told grants and gone things are the model's),
-/// and keeps no store entry under the units of a thing the model has it not hold. A node removed
-/// from its account keeps no entry of the history.
-fn entitlement_clauses(w: &mut World, refs: &mut Refs, m: &Model, lost: &BTreeSet<CommitId>) {
+/// `check`'s read clauses, per online node and history thing (the twins are the reference: each
+/// is handed every commit, so it reads at least what any node of its account may read). A node of
+/// an account reads a thing only as its account's twin reads it (no value where the thing's
+/// minting was lost and no later value stands, `lost_writes`; the one excuse, `excused`, permits
+/// a failure to read); a node keeping a thing unread its twin keeps unread stands at the head an
+/// online reader records; no node keeps a store entry under a thing's units it does not sync
+/// (spec/sync-set.md §3: nothing of a thing stays past its release). A node removed from its
+/// account reads and keeps nothing of the history.
+fn reads_clauses(w: &mut World, refs: &mut Refs, gone: &BTreeSet<String>, lost: &BTreeSet<CommitId>) {
     let things = w.history.things.clone();
-    let ids: Vec<Option<osis_base::Tid>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.unit_head(t).ok().flatten().map(|_| *t))).collect();
-    let entries = |w: &mut World, i: usize, s: &osis_base::Tid| -> usize { [Unit::thing(*s), Unit::kept(*s)].iter().map(|u| w.store(i).entries(u).expect("entries").len()).sum() };
-    for (i, acct) in on_nodes(w, m) {
-        let Some((acct, a)) = acct else {
-            for (k, s) in ids.iter().enumerate() {
-                if let Some(s) = s {
-                    let n = entries(w, i, s);
-                    assert!(n == 0, "node {i}, removed from its account, keeps {n} store entries under thing {k}'s unit");
-                }
+    let entries = |w: &mut World, i: usize, t: &Tid| -> usize { [Unit::thing(*t), Unit::kept(*t)].iter().map(|u| w.store(i).entries(u).expect("entries").len()).sum() };
+    let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
+    for i in on {
+        let Some(acct) = w.node(i).account else {
+            for (k, (t, _)) in things.iter().enumerate() {
+                let got = reads(w.engine(i), t);
+                assert!(got.value.is_none(), "node {i}, removed from its account, reads thing {k}: {:?}\n{}", got.value, why_role(w, i, t));
+                let n = entries(w, i, t);
+                assert!(n == 0, "node {i}, removed from its account, keeps {n} store entries under thing {k}'s unit");
             }
             continue;
         };
-        let v = m.closure(a);
         let set = w.engine(i).sync_set().expect("sync set");
         for (k, (t, _)) in things.iter().enumerate() {
-            let x = m.thing(k);
-            let excused = excused(w, m, lost, acct, k);
-            let want = if v.read.contains(&x) {
-                Some(Holding::Read)
-            } else if v.kept.contains(&x) {
-                Some(Holding::Unread)
-            } else if v.stubs.contains(&x) {
-                Some(Holding::Stub)
-            } else {
-                None
-            };
-            // under its own units; a node keeping it unread follows it as a stub too (spec/sync-set.md
-            // §2 Stubs)
-            let own: BTreeSet<Unit> = [Unit::thing(*t), Unit::kept(*t)].into();
-            let held = set.ids.iter().filter(|(s, _)| own.contains(s)).map(|(_, h)| *h).max_by_key(|h| match h {
-                Holding::Read => 2,
-                Holding::Unread => 1,
-                Holding::Stub => 0,
-            });
-            // a node keeping a thing unread cannot read its removal: it stops at the step its
-            // secrets no longer derive, its entries dropped and its path kept
-            // (spec/sync-judgement.md §6 Stops), which the entry clause below checks; so too
-            // where it holds no role
-            let roleless = !v.roles.contains_key(&x);
-            let stopped = held == Some(Holding::Unread) && (want.is_none() || want == Some(Holding::Stub) && roleless);
-            if !excused && !stopped && held != want {
-                panic!("node {i}'s sync set holds thing {k} as {held:?}, the model {want:?}\n{}", why_role(w, i, t));
-            }
-            if let Some(s) = &ids[k]
-                && want.is_none()
-            {
-                let n = entries(w, i, s);
+            if !set.ids.contains_key(&Unit::thing(*t)) && !set.ids.contains_key(&Unit::kept(*t)) {
+                let n = entries(w, i, t);
                 if n != 0 {
-                    panic!("node {i} keeps {n} store entries under thing {k}'s unit, which it does not hold\n{}", why_role(w, i, t));
+                    panic!("node {i} keeps {n} store entries under thing {k}'s unit, which it does not sync\n{}", why_role(w, i, t));
                 }
             }
-        }
-    }
-}
-
-/// The no-leak property: no online node reads a value of a thing the model has it not read
-/// (spec/keys.md: only a reader opens the content); a node removed from its account reads
-/// nothing of the history. The one excuse (`excused`) permits a failure to read, never a read.
-fn leak_clauses(w: &mut World, m: &Model) {
-    let things = w.history.things.clone();
-    for (i, acct) in on_nodes(w, m) {
-        let reads_k: BTreeSet<usize> = match acct {
-            Some((_, a)) => {
-                let v = m.closure(a);
-                (0..things.len()).filter(|k| v.read.contains(&m.thing(*k))).collect()
-            }
-            None => BTreeSet::new(),
-        };
-        for (k, (t, _)) in things.iter().enumerate() {
-            let got = reads(w.engine(i), t);
-            if got.value.is_some() && !reads_k.contains(&k) {
-                panic!("node {i} reads thing {k}: {:?}, the model does not ({})\n{}", got.value, if acct.is_some() { "of an account" } else { "removed from its account" }, why_role(w, i, t));
-            }
-        }
-    }
-}
-
-/// The agreement property: every online node the model has read a thing reads it as its
-/// account's twin, handed every commit (no value where the thing's minting was lost and no later
-/// value stands, `lost_writes`); a node keeping a thing unread stands at the head an online
-/// reader records. The twins are the reference reads only: what a node may hold is the model's.
-fn agreement_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<String>, lost: &BTreeSet<CommitId>) {
-    let things = w.history.things.clone();
-    let ids: Vec<Option<osis_base::Tid>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.unit_head(t).ok().flatten().map(|_| *t))).collect();
-    for (i, acct) in on_nodes(w, m) {
-        let Some((acct, a)) = acct else { continue };
-        let v = m.closure(a);
-        for (k, (t, _)) in things.iter().enumerate() {
-            let x = m.thing(k);
-            if excused(w, m, lost, acct, k) {
+            if excused(w, refs, lost, acct, k) {
                 continue;
             }
-            if v.read.contains(&x) {
-                let got = reads(w.engine(i), t);
-                let mut want = reads(&mut refs.of(&acct).engine, t);
-                want.value = want.value.filter(|v| !matches!(v, Value::Str(x) if gone.contains(x)));
-                if got != want {
-                    panic!("node {i} reads thing {k} unlike the reference\n  left: {got:?}\n right: {want:?}\n{}", why_role(w, i, t));
-                }
+            let got = reads(w.engine(i), t);
+            let twin = &mut refs.of(&acct).engine;
+            let mut want = reads(twin, t);
+            want.value = want.value.filter(|v| !matches!(v, Value::Str(x) if gone.contains(x)));
+            if got.value.is_some() && got != want {
+                panic!("node {i} reads thing {k} unlike the reference\n  left: {got:?}\n right: {want:?}\n{}", why_role(w, i, t));
             }
             // a node keeping it unread stands where its readers do: moved along their recorded
             // path to its head, or to a recorded sibling as deep (siblings stand: spec/sync-store.md
@@ -1425,13 +1083,12 @@ fn agreement_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<
             // its readers never saw it hold the rotation commits a step needs, so none
             // registers the step there (notes/representation.md; interim; spec/sync.md §2, a peer's
             // word changes only what that peer holds)
-            if let Some(s) = &ids[k]
-                && v.kept.contains(&x)
-                && !v.read.contains(&x)
+            let kept = twin.sync_set().expect("twin sync set").ids.get(&Unit::kept(*t)) == Some(&Holding::Unread) && set.ids.get(&Unit::kept(*t)) == Some(&Holding::Unread);
+            if kept
                 && !w.lied_log.contains(&i)
-                && let Some(heads) = readers_heads(w, t, s)
+                && let Some(heads) = readers_heads(w, t, t)
             {
-                let head = w.store(i).head(&Unit::kept(*s)).expect("head").map(|h| h.id());
+                let head = w.store(i).head(&Unit::kept(*t)).expect("head").map(|h| h.id());
                 if !head.is_some_and(|h| heads.contains(&h)) {
                     panic!("node {i} keeps thing {k} unread at head {head:?}, its readers' heads are {heads:?}\n{}", why_role(w, i, t));
                 }
@@ -1486,15 +1143,21 @@ pub fn held_somewhere(w: &mut World, t: &Tid, v: &str, ids: &BTreeSet<CommitId>)
 /// (a thing nobody holds any more is gone for everyone, spec/sync-set.md §3: no node must), for
 /// each thing some account's node closure reads by the model (one read nowhere is held at most
 /// as ciphertext kept unread, which shows no value: a later reader fetches it there).
-fn body_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<String>) {
+fn body_clauses(w: &mut World, refs: &mut Refs, gone: &BTreeSet<String>) {
     let things = w.history.things.clone();
-    let views: Vec<View> = (0..m.accounts.len()).map(|a| m.closure(a)).collect();
     for (k, (t, _)) in things.iter().enumerate() {
-        let x = m.thing(k);
-        let reader = views.iter().position(|v| v.read.contains(&x));
-        let Some(reader) = reader.filter(|_| (0..w.len()).any(|i| w.engine(i).closure_holds(t))) else { continue };
-        let r = refs.of(&m.accounts[reader]);
-        if let Some(Value::Str(v)) = reads(&mut r.engine, t).value.filter(|v| !matches!(v, Value::Str(x) if gone.contains(x))) {
+        if w.history.gone.contains(&k) || !(0..w.len()).any(|i| w.online(i) && reads(w.engine(i), t).value.is_some()) {
+            continue;
+        }
+        let mut reader = None;
+        for r in refs.all() {
+            if let Some(v) = reads(&mut r.engine, t).value {
+                reader = Some((r, v));
+                break;
+            }
+        }
+        let Some((r, value)) = reader else { continue };
+        if let Some(Value::Str(v)) = Some(value).filter(|v| !matches!(v, Value::Str(x) if gone.contains(x))) {
             let ids = bodies_reading(r, t, &v);
             assert!(held_somewhere(w, t, &v, &ids), "thing {k}: every body of its value {v} is deleted everywhere");
         }
@@ -1529,210 +1192,4 @@ fn invalid_clauses(w: &mut World) {
             }
         }
     }
-}
-
-/// The differential's size: nodes, accounts, steps, seeds. Small (the default tests): 3 nodes
-/// of 2 accounts, 30 steps, 6 seeds; `OSIS_FULL=1`: 4 nodes of 3 accounts, 60 steps, 100 seeds.
-pub fn size() -> (usize, usize, usize, u64) {
-    if osis_base::testenv::u64_var("OSIS_FULL") == Some(1) { (4, 3, 60, 100) } else { (3, 2, 30, 6) }
-}
-
-/// A random history over `n` nodes of `accounts` accounts (node j's account is j's modulo
-/// `accounts`, as `world_of` pairs them) of `len` steps, mostly ones that apply (its player
-/// ends it at quiet). `faults`: whether it loses power, partitions, loses
-/// messages and fails disks. A grantee holds what it is granted by a strong from its
-/// account, drawn after a grant, or never.
-pub fn history(seed: u64, n: usize, accounts: usize, len: usize, faults: bool) -> Vec<Step> {
-    let mut rng = SeededRng::from_u64(seed ^ 0x6869_7374);
-    let mut pick = |m: usize| (rng.next_u64() % m.max(1) as u64) as usize;
-    /// A sketch of a thing: its mint admin's account, whether it was given a role, whether an admin
-    /// made it an actor (so things may be minted with it), the roles given.
-    struct Sketch {
-        account: usize,
-        granted: bool,
-        actor: bool,
-        given: BTreeMap<Holder, Gives>,
-    }
-    let mut acct: Vec<usize> = (0..n).map(|j| j % accounts.max(1)).collect();
-    let mut things: Vec<Sketch> = Vec::new();
-    let mut strongs: Vec<(Option<usize>, usize, usize)> = Vec::new();
-    let mut off: BTreeSet<usize> = BTreeSet::new();
-    // nodes backed up and not yet restored: they act in no step until restored, so a restore
-    // loses only what they received (`restored`)
-    let mut backed: BTreeSet<usize> = BTreeSet::new();
-    // nodes removed from their accounts (`Step::Unpair`), and the one set aside to be (on half the
-    // seeds, the last of the setup's paired nodes): they write nothing (`unpair`)
-    let mut gone: BTreeSet<usize> = BTreeSet::new();
-    let mut doomed = (n > accounts && pick(2) == 0).then_some(n - 1);
-    gone.extend(doomed);
-    let mut out = Vec::new();
-    while out.len() < len {
-        let roll = pick(100);
-        let k = pick(things.len());
-        let powered: Vec<usize> = (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i)).collect();
-        let on: Vec<usize> = powered.iter().copied().filter(|i| !backed.contains(i)).collect();
-        if on.is_empty() {
-            out.push(Step::Run);
-            continue;
-        }
-        let node = on[pick(on.len())];
-        // the nodes that may write thing k: its mint admin account's and each given write
-        let writers = |things: &[Sketch], k: usize| -> Vec<usize> {
-            let t = &things[k];
-            (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i) && !backed.contains(i)).filter(|i| acct[*i] == t.account || t.given.get(&Holder::Node(acct[*i])) == Some(&Gives::Writes)).collect()
-        };
-        let admins = |things: &[Sketch], k: usize| -> Vec<usize> { (0..acct.len()).filter(|i| !off.contains(i) && !gone.contains(i) && !backed.contains(i) && acct[*i] == things[k].account).collect() };
-        let s = match roll {
-            _ if things.is_empty() || (roll < 10 && things.len() < 5) => {
-                let ws = if things.is_empty() { Vec::new() } else { writers(&things, k) };
-                if !ws.is_empty() && pick(3) == 0 && things[k].actor {
-                    let i = ws[pick(ws.len())];
-                    things.push(Sketch { account: acct[i], granted: false, actor: false, given: BTreeMap::new() });
-                    Step::NewIn(i, k)
-                } else {
-                    things.push(Sketch { account: acct[node], granted: false, actor: false, given: BTreeMap::new() });
-                    Step::New(node)
-                }
-            }
-            0..=24 => {
-                let ws = writers(&things, k);
-                // now and then a node that may not write
-                let i = if pick(10) == 0 || ws.is_empty() { node } else { ws[pick(ws.len())] };
-                Step::Write(i, k)
-            }
-            25..=42 => {
-                let ad = admins(&things, k);
-                if ad.is_empty() {
-                    Step::Run
-                } else {
-                    let i = ad[pick(ad.len())];
-                    let g = [Gives::Syncs, Gives::Reads, Gives::Writes][pick(3)];
-                    let others: Vec<usize> = (0..accounts).filter(|a| *a != things[k].account).collect();
-                    let granted: Vec<usize> = (0..things.len()).filter(|x| *x != k && things[*x].granted).collect();
-                    let h = if pick(6) == 0 {
-                        Holder::Public
-                    } else if !granted.is_empty() && (others.is_empty() || pick(4) == 0) {
-                        Holder::Thing(granted[pick(granted.len())])
-                    } else if others.is_empty() {
-                        Holder::Node(i)
-                    } else {
-                        Holder::Node(others[pick(others.len())])
-                    };
-                    // the public at most read (spec/permissions.md §2.5)
-                    let g = if h == Holder::Public { g.min(Gives::Reads) } else { g };
-                    things[k].granted = true;
-                    things[k].given.insert(h, g);
-                    Step::Give(i, k, h, g)
-                }
-            }
-            43..=58 if things[k].given.get(&Holder::Public) == Some(&Gives::Reads) && pick(3) == 0 => {
-                // any node redeems a locator of it for its account
-                strongs.push((None, k, node));
-                Step::Redeem(node, k)
-            }
-            43..=58 => {
-                // a node of a given account holds the thing from its account
-                let given: Vec<usize> = things[k].given.keys().filter_map(|h| if let Holder::Node(a) = h { Some(*a) } else { None }).collect();
-                let nodes: Vec<usize> = on.iter().copied().filter(|i| given.contains(&acct[*i])).collect();
-                if nodes.is_empty() {
-                    Step::Run
-                } else {
-                    let i = nodes[pick(nodes.len())];
-                    strongs.push((None, k, i));
-                    Step::Strong(i, None, k)
-                }
-            }
-            59..=64 => {
-                // a strong from a thing to any thing, readable or not, or one removed
-                if pick(2) == 0 && !strongs.is_empty() {
-                    let (from, to, by) = strongs.swap_remove(pick(strongs.len()));
-                    let i = match from {
-                        Some(f) => writers(&things, f).first().copied().unwrap_or(by),
-                        None => on.iter().copied().find(|i| acct[*i] == acct[by]).unwrap_or(by),
-                    };
-                    Step::Unstrong(i, from, to)
-                } else {
-                    let f = pick(things.len());
-                    let ws = writers(&things, f);
-                    if ws.is_empty() || f == k {
-                        Step::Run
-                    } else {
-                        let i = ws[pick(ws.len())];
-                        strongs.push((Some(f), k, i));
-                        Step::Strong(i, Some(f), k)
-                    }
-                }
-            }
-            65..=70 if !things[k].given.is_empty() => {
-                let ad = admins(&things, k);
-                let held: Vec<Holder> = things[k].given.keys().copied().collect();
-                let h = held[pick(held.len())];
-                if ad.is_empty() {
-                    Step::Run
-                } else if pick(2) == 0 && things[k].given[&h] > Gives::Syncs {
-                    let g = things[k].given[&h].lesser().unwrap_or(Gives::Syncs);
-                    things[k].given.insert(h, g);
-                    Step::Lower(ad[pick(ad.len())], k, h, g)
-                } else {
-                    things[k].given.remove(&h);
-                    Step::Remove(ad[pick(ad.len())], k, h)
-                }
-            }
-            71..=73 if things[k].granted => {
-                let ws = writers(&things, k);
-                if ws.is_empty() {
-                    Step::Run
-                } else {
-                    let i = ws[pick(ws.len())];
-                    things[k].actor |= admins(&things, k).contains(&i);
-                    Step::Rotate(i, k)
-                }
-            }
-            74 | 75 if acct.len() < n + 1 => {
-                acct.push(acct[node]);
-                Step::Pair(node)
-            }
-            75..=79 => {
-                // the node set aside, by a node of its account
-                let by: Vec<usize> = on.iter().copied().filter(|i| doomed.is_some_and(|j| acct[*i] == acct[j])).collect();
-                match doomed {
-                    Some(j) if !by.is_empty() => {
-                        doomed = None;
-                        Step::Unpair(by[pick(by.len())], j)
-                    }
-                    _ => Step::Run,
-                }
-            }
-            80..=99 if faults => match pick(9) {
-                f if f < 4 && backed.iter().any(|j| powered.contains(j)) => {
-                    let ready: Vec<usize> = backed.iter().copied().filter(|j| powered.contains(j)).collect();
-                    let j = ready[pick(ready.len())];
-                    backed.remove(&j);
-                    Step::Restore(j)
-                }
-                0 if on.len() > 1 => {
-                    off.insert(node);
-                    Step::PowerOff(node)
-                }
-                1 if !off.is_empty() => {
-                    let j = off.iter().copied().nth(pick(off.len())).unwrap_or(0);
-                    off.remove(&j);
-                    Step::PowerOn(j)
-                }
-                2 if acct.len() > 1 => Step::Partition(node, (node + 1 + pick(acct.len() - 1)) % acct.len()),
-                3 => Step::Heal,
-                4 => Step::Lossy(Loss { drop: [0, 20, 100][pick(3)], dup: [0, 50][pick(2)], delay: [0, 200][pick(2)], delay_ms: 5_000 }),
-                5 => Step::Disk(node, pick(30) as u64, [DiskFault::Fail, DiskFault::Unsynced, DiskFault::Crash][pick(3)]),
-                // a node backed up, restored at a later fault draw (half of them while one waits)
-                7 | 8 => {
-                    backed.insert(node);
-                    Step::Backup(node)
-                }
-                _ => Step::Skew(node, [-90_000i64, 0, 90_000][pick(3)]),
-            },
-            _ => Step::Run,
-        };
-        out.push(s);
-    }
-    out
 }

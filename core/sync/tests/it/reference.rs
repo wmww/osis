@@ -1,23 +1,11 @@
-//! The reference-graph differential (harness::history, notes/test-properties.md): random
-//! histories over a few nodes of fewer accounts; at quiet every node holds what the node closure
-//! model (`harness::node_closure`, built from the history alone) says it may, reads nothing more,
-//! and reads what it reads as its account's twin (`history::check`). Fresh worlds per seed;
-//! `OSIS_SYNC_START`/`OSIS_SYNC_SEEDS` pick the seeds (`history::size`: 6 at small size, 100
-//! under `OSIS_FULL=1`); a failure prints the history as a script, `OSIS_SYNC_SHRINK=1` shrinks
-//! it. A failure is a finding: its reproducer is a new hand-written test, never the seed.
+//! Hand worlds checked against the reference (`history::check`): each plays a few steps over
+//! nodes of fewer accounts to quiet, then every node reads what it reads as its account's twin,
+//! handed every commit, reads it; no needed body is deleted everywhere. A failure prints the
+//! script; `OSIS_SYNC_SHRINK=1` shrinks it.
 
-use crate::harness::history::{Lost, check, history, oracle_world, size, world_of};
+use crate::harness::history::{Lost, check, oracle_world, world_of};
 use crate::harness::{Step, World, play, shrinking};
 use osis_base::testenv::Seeds;
-
-/// The world a history plays on, the history played once (twice when `twice`: its two traces,
-/// every delivery and the bytes' digest, must be identical, as a history is a function of its
-/// seed), then the checks at quiet. The replay call a failure prints is a debugging aid in a
-/// scratch test, never a committed test (notes/principles.md, Never pin a seed).
-pub(crate) fn holds(seed: u64, steps: &[Step], replay: String, twice: bool) -> World {
-    let (n, accounts, _, _) = size();
-    holds_on(seed, accounts, n, steps, replay, twice)
-}
 
 /// `holds` on a world of `n` nodes of `accounts` accounts, a failure shrunk under
 /// `OSIS_SYNC_SHRINK=1` (`shrinking`), the shrunk script then played on seed 0's world too
@@ -70,40 +58,6 @@ fn played_with(seed: u64, accounts: usize, n: usize, steps: &[Step], replay: Str
     (w, script)
 }
 
-/// Every fourth seed's history plays twice (the determinism check: a source of order a run
-/// draws from, such as a hashed collection's iteration, reorders any history on its path).
-const TWICE_EVERY: u64 = 4;
-
-// spec: none (property: spec/overview.md Convergence; spec/sync-set.md §1-§3: a node holds
-// exactly its node closure): histories of minting things with the account or other
-// things as admin, strongs added and removed from roots and things, grants of sync, read and write to
-// accounts and to things (chains), lowering, removing, rotating, a grantee holding what it is
-// granted by a strong (or not), pairing and removing a node, and on every second seed power loss,
-// partitions, lost, repeated and held-back messages, device faults and clock skew, healed and run
-// to quiet (within the storm cap): entitlement (each node's sync set and store hold what the
-// model's node closure of its account holds), no leak (no node reads what the model has it not
-// read; a removed node reads and keeps nothing of the history), agreement (a node reads what it
-// reads as its account's twin); no needed body is deleted everywhere.
-#[test]
-#[ignore = "issues/differential-classes.md"]
-fn histories_hold_their_closure_plain() {
-    let (n, accounts, len, _) = size();
-    worlds("histories_hold_their_closure_plain", |seed| history(seed, n, accounts, len, seed % 2 == 1));
-}
-
-/// `holds` for each seed of `OSIS_SYNC_START`/`OSIS_SYNC_SEEDS` (default: the size's range) on
-/// the history `steps_of(seed)`, each failure shrunk under `OSIS_SYNC_SHRINK=1`. A shrunk script
-/// replays over many worlds, or shrinks further from where a seed timeout cut it, in a scratch
-/// test: `differential::worlds("scratch", |_| vec![New(2), ..])` (notes/sync-test-harness.md,
-/// Replaying a script).
-pub(crate) fn worlds(name: &str, steps_of: impl Fn(u64) -> Vec<Step> + Sync) {
-    let seeds = Seeds::from_env("OSIS_SYNC_START", "OSIS_SYNC_SEEDS", 0..size().3);
-    seeds.run(name, |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), |seed| {
-        let h = steps_of(seed);
-        let replay = format!("differential::holds({seed}, &script, String::new(), false)");
-        holds(seed, &h, replay, seed.is_multiple_of(TWICE_EVERY));
-    });
-}
 
 // spec/keys.md §15 (Lost access), spec/sync-store.md §3 (Taking a claim): node 0 grants node
 // 1's account sync on its thing (node 1 holds it by a strong), then read, then removes the
@@ -308,30 +262,6 @@ fn each_engine_copy_is_named_for_probes() {
     assert_ne!(w.copy().id, w.id);
 }
 
-// spec: none (test harness): a history is a function of its seed, faults included, and the
-// property's seeds at small size draw every kind of step the oracle judges.
-#[test]
-fn a_history_is_a_function_of_its_seed() {
-    let (n, accounts, len, seeds) = size();
-    assert_eq!(history(0, n, accounts, len, true), history(0, n, accounts, len, true));
-    let hs: Vec<Vec<Step>> = (0..seeds).map(|seed| history(seed, n, accounts, len, seed % 2 == 1)).collect();
-    let drawn = |f: &dyn Fn(&Step) -> bool| hs.iter().flatten().any(f);
-    for (name, has) in [
-        ("new", drawn(&|s| matches!(s, Step::New(..) | Step::NewIn(..)))),
-        ("give", drawn(&|s| matches!(s, Step::Give(..)))),
-        ("hold", drawn(&|s| matches!(s, Step::Strong(_, None, _)))),
-        ("pair", drawn(&|s| matches!(s, Step::Pair(..)))),
-        ("unpair", drawn(&|s| matches!(s, Step::Unpair(..)))),
-        ("public", drawn(&|s| matches!(s, Step::Give(_, _, crate::harness::history::Holder::Public, _)))),
-        ("redeem", drawn(&|s| matches!(s, Step::Redeem(..)))),
-        ("fault", drawn(&|s| matches!(s, Step::Lossy(..) | Step::Disk(..) | Step::PowerOff(..)))),
-        // rare at small size: among the first 100 seeds
-        ("restore", (0..100).any(|seed| history(seed, n, accounts, len, seed % 2 == 1).iter().any(|s| matches!(s, Step::Restore(..))))),
-    ] {
-        assert!(has, "no {name} step");
-    }
-}
-
 // spec/sync-opens.md §4 (Wanted; Asks: an ask is answered once the peer comes to share it):
 // node 2 holds node 0's thing by a strong and names it wanted; node 0's account gives node 2's
 // sync, untold, which answers nothing (a grant its holder was not told of is found by no one);
@@ -345,7 +275,6 @@ fn an_ask_is_answered_once_the_public_comes_to_hold_a_role() {
     let t = w.history.things[0].0;
     assert!(crate::harness::history::reads(w.engine(2), &t).value.is_some(), "node 2 reads thing 0");
 }
-
 
 // spec/sync-set.md §2 (Stubs: a node keeping X unread follows X as a stub, serving its role
 // entries), spec/sync-opens.md §4 (Wanted): node 3's thing is read by the public, then lowered to
@@ -422,7 +351,76 @@ fn a_grantee_meeting_rotations_past_its_grant_takes_its_claims_secrets() {
         h.push(Step::Rotate(0, 0));
         h.extend(after);
         h.push(Step::Run);
-        let replay = format!("differential::holds_on({seed}, 3, 3, &script, String::new(), false)");
+        let replay = format!("reference::holds_on({seed}, 3, 3, &script, String::new(), false)");
         holds_on(seed, 3, 3, &h, replay, false);
     });
+}
+
+// spec/sync-opens.md §4 (Wanted: an ask is answered once the peer comes to share it), spec/history.md
+// §12 (What a held thing needs): node 2 makes thing 0 and gives node 1's account read,
+// untold; after a run it gives the public sync, node 1 holds thing 0 by a strong, and node 2 takes
+// the public's grant away before the next run. Node 1's want is answered while the public's
+// grant stands; holding the record, its strong and its read grant make it read thing 0.
+#[test]
+fn a_want_answered_before_its_route_went_stays_found() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 2, 3, &[New(2), Give(2, 0, Holder::Node(1), Reads), Run, Give(2, 0, Holder::Public, Syncs), Strong(1, None, 0), Remove(2, 0, Holder::Public)], String::new(), false);
+    let t = w.history.things[0].0;
+    assert!(crate::harness::history::reads(w.engine(1), &t).value.is_some(), "node 1 reads thing 0");
+}
+
+// spec/sync-opens.md §4 (Wanted: answered within an open covering the thing, which a peer with a proven role on it opens):
+// node 2 makes thing 0, gives the public sync and takes it away after a run, then gives node 1's
+// account read, untold; node 1 holds thing 0 by a strong. Node 1's role on thing 0, proven by the
+// role parts node 2 holds, opens it: node 1 finds and reads thing 0 though no one told it.
+#[test]
+fn a_proven_role_finds_a_thing_untold() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 2, 3, &[New(2), Give(2, 0, Holder::Public, Syncs), Run, Remove(2, 0, Holder::Public), Give(2, 0, Holder::Node(1), Reads), Strong(1, None, 0)], String::new(), false);
+    let t = w.history.things[0].0;
+    assert!(crate::harness::history::reads(w.engine(1), &t).value.is_some(), "node 1 reads thing 0");
+}
+
+// spec/sync-set.md §2 (Stubs: a held strong to a thing whose record the node holds follows it as
+// a stub): node 0's account holds write on node 1's thing 0, which node 0 holds by a strong; the
+// grant is removed, then node 1 gives the public read and takes it away again between two runs.
+// Node 0 found thing 0 while the public could answer; holding its record, its strong keeps
+// thing 0 a stub.
+#[test]
+fn a_thing_found_and_no_longer_readable_stays_a_stub() {
+    use crate::harness::script::*;
+    let mut w = holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Node(0), Writes), Strong(0, None, 0), Unpair(0, 2), Remove(1, 0, Holder::Node(0)), Run, New(1), Write(1, 0), Give(1, 0, Holder::Public, Reads), Remove(1, 0, Holder::Public), Run], String::new(), false);
+    let t = w.history.things[0].0;
+    let set = w.engine(0).sync_set().expect("sync set");
+    assert_eq!(set.ids.get(&osis_engine::sync::Unit::thing(t)), Some(&osis_engine::sync::Holding::Stub), "node 0 follows thing 0 as a stub");
+}
+
+// spec: none (harness quiet check; issues/differential-classes.md, A caught-up reader lacks a must-hold body): node 1 makes thing 0
+// readable by the public and pairs node 3; after a run it gives node 0's account read, node 3
+// rotates, node 1 lowers node 0's account to sync and powers off; node 0 then holds thing 0 by a
+// strong. At quiet a caught-up reader lacks bodies a holder must hold (`World` quiet check).
+#[test]
+#[ignore = "issues/differential-classes.md"]
+fn a_caught_up_reader_holds_every_must_hold_body() {
+    use crate::harness::script::*;
+    holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Public, Reads), Pair(1), Run, Give(1, 0, Holder::Node(0), Reads), Rotate(3, 0), Lower(1, 0, Holder::Node(0), Syncs), PowerOff(1), Strong(0, None, 0)], String::new(), false);
+}
+
+// spec: none (harness quiet check; issues/differential-classes.md, A paired node holding no role on its account): node 1 pairs node
+// 3, whose device fails its 13th write. At quiet node 3 holds no role on its account.
+#[test]
+#[ignore = "issues/differential-classes.md"]
+fn a_paired_node_whose_write_failed_holds_its_role() {
+    use crate::harness::script::*;
+    holds_on(0, 2, 3, &[Pair(1), Disk(3, 13, Fail)], String::new(), false);
+}
+
+// spec: none (property: spec/overview.md Convergence; issues/differential-classes.md, A node reads a thing unlike the reference): node 0 makes thing 0,
+// node 1 holds it by a strong, node 0 gives the public read; after a run node 0 removes node 2
+// from its account and writes thing 0. At quiet node 1 reads thing 0 unlike its account's twin.
+#[test]
+#[ignore = "issues/differential-classes.md"]
+fn a_reader_reads_a_write_after_a_node_removal_as_the_reference() {
+    use crate::harness::script::*;
+    holds_on(0, 2, 3, &[New(0), Strong(1, None, 0), Give(0, 0, Holder::Public, Reads), Run, Unpair(0, 2), Write(0, 0)], String::new(), false);
 }

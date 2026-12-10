@@ -202,7 +202,7 @@ fn rotations_keep_keysets_flat() {
     assert_eq!(reads, reads10, "store rows and derivations of a path read again per node at n and 10n rotations");
 }
 
-// spec/sync-opens.md §1 (One connection per pair): the differential's nodes dial each other at
+// spec/sync-opens.md §1 (One connection per pair): the history worlds' nodes dial each other at
 // once at first contact, yet each pair keeps one connection, so each write crosses each pair on one
 // stream: deliveries per write are the same at n and 10n writes, all on one connection per pair.
 #[test]

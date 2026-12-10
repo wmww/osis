@@ -1,8 +1,7 @@
 //! The harness's faults (notes/sync-test-harness.md, The seam): content-blind network faults
 //! (lost, arrived-then-reset, held-back sends), clock skew per node, device faults with restart in place,
 //! hostile peers as lies over an honest node's frames, all replayable from the seed and the
-//! script. What a fault does to sync is the simulations' (sims) and the differential's
-//! (convergence); these check the faults themselves on what runs today: connections, Hello,
+//! script. What a fault does to sync is the simulations' (sims, convergence); these check the faults themselves on what runs today: connections, Hello,
 //! proofs and pings between world nodes.
 
 use crate::harness::history::Gives;

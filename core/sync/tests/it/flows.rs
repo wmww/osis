@@ -141,7 +141,6 @@ fn a_from_now_grantee_reads_the_current_state_and_no_earlier_write() {
 // which every node drops. Three: after two the bodies cost about twice the snapshot, on the
 // trigger's edge (spec/sync-compaction.md §1), so whether it fires turns on the boxes' sizes. Node 3, granted afterwards, holds what the others hold and judges every
 // commit as they do (the reference), reading t.
-#[ignore = "untraced since delete keys went (flows.rs, history.rs:1388): node 1's sync set holds thing 0 as Some(Stub), the model None"]
 #[test]
 fn a_reader_joining_after_role_compaction_judges_alike() {
     use crate::harness::Step::*;

@@ -77,7 +77,7 @@ Retired (`git show a3678cccca:core/test/held-model/README.md`; src/evidence.rs a
 42, 43. A write's key hop brings the grant writes on it; a key hop no held write puts pends, never judges invalid.
 
 ## held-model strong_tree
-Retired (`git show a3678cccca:core/test/held-model/README.md`; src/strong_tree.rs): a spanning tree of one node's held set for removing a strong (spec/sync-set.md §2 Cost); with re-attaching it equals from-scratch reachability after every edit. The node closure itself is modelled by osis-sync's `harness::node_closure`.
+Retired (`git show a3678cccca:core/test/held-model/README.md`; src/strong_tree.rs): a spanning tree of one node's held set for removing a strong (spec/sync-set.md §2 Cost); with re-attaching it equals from-scratch reachability after every edit. The engine's node closure is checked against its own walk afresh (engine `closure::`).
 
 ### P5 counts
 The ancestor step (try the target's other referrers first) grows with the alternative's depth, subtree marking with the subtree kept; each grows with the wrong thing in one shape, and running both in lockstep, stopping at the first answer, costs at most twice the smaller (not modelled). Nothing simpler meets the counts: a reference count releases no cycle, and a from-scratch walk per pass costs the held set.

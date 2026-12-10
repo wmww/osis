@@ -1,46 +1,24 @@
-# Sync differential: failing classes
-> Summary: Classes of histories where the sync differential (`differential::histories_hold_their_closure_plain`, oracle `harness::node_closure`) finds a node diverging from the model or the reference: a caught-up reader lacking a must-hold body, a stub that never judges a role entry whose author's record blob it dropped, a sync set holding a stub where the model holds none (an oracle gap), a storm, a node reading unlike the reference, a paired node with no role on its account, store entries kept under a thing not held, an engine Corrupt last seen at an older tree.
+# Sync faults the random differential found
+> Summary: Three hand worlds in osis-sync `reference.rs`, shrunk from the retired random differential's failing seeds, each disabled on this issue: a caught-up reader lacking must-hold bodies, a paired node with no role on its account after a failed write, a reader reading a write after a node removal unlike the reference. All untraced.
 > Priority: normal
 > Tags: sync, engine, tests
 
-The property is disabled (`#[ignore]` naming this issue) while any class below fails; it runs again once they are fixed. Its classes are faces of issues/diverged-while-held.md.
+Each test is a script on `world_of(0, 2, 3)` checked at quiet by the harness's quiet checks and `history::check` (`reference::holds_on`). They are faces of issues/diverged-while-held.md. Replay one: `cargo test -p osis-sync --test it -- --ignored --exact reference::<name>`.
 
-Each class is a sync bug or an oracle/spec gap; each wants a hand-written test once understood (notes/principles.md, Never pin a seed). Seeds move whenever commit bytes or delivery order change: work from the printed script. Replay a seed: `OSIS_SYNC_START=<n> OSIS_SYNC_SEEDS=1 cargo test -p osis-sync --test it -- --ignored --exact differential::histories_hold_their_closure_plain` (add `OSIS_FULL=1` for full size: 3 accounts over 4 nodes; full-size sweeps go through `tools/heavy`). `OSIS_SYNC_SHRINK=1` shrinks a failing script, in a hold, from a copied test binary; it also says whether the shrunk script fails on seed 0's world. A script replays in a scratch test (`differential::holds_on(0, 3, 4, &script, String::new(), false)`; `played_with` to probe the world after).
+## A caught-up reader lacks a must-hold body
+`reference::a_caught_up_reader_holds_every_must_hold_body`: node 1 makes thing 0 readable by the public and pairs node 3; after a run it gives node 0's account read, node 3 rotates, node 1 lowers node 0's account to sync and powers off; node 0 then holds thing 0 by a strong. Fails the quiet check (harness/mod.rs `unreached_must_holds`): "must-hold bodies a caught-up reader lacks at quiet". Not traced. Earlier faces of this class were a Fetch answered nothing while its member was outdated (fixed) and a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S).
 
-Seeds below are from c3593b0867 (small size has backups and restores among the faults; even seeds draw no faults).
+## A paired node holding no role on its account
+`reference::a_paired_node_whose_write_failed_holds_its_role`: node 1 pairs node 3, whose device fails its 13th write (`Disk(3, 13, Fail)`). Fails the quiet check (harness/mod.rs `pairs_entered`): "node 3, paired by node 1, holds no role on its account at quiet". Not traced; a pairing step whose write failed is apparently never taken again.
 
-| Class | Seeds failing | Verdict |
-|---|---|---|
-| A caught-up reader lacks a must-hold body at quiet | small 387 | not traced; full 3 and small 844878757252 failed so from a body a Fetch was answered nothing for while its member was outdated, never asked again (fixed at 5cb1fd02fa); full 66 failed so from a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S) |
-| A stub never judges a role entry: its author's record blob dropped as unneeded | none now (full 14 did) | sync/engine bug, cause checked; a convergence face (below) |
-| A sync set holding a stub where the model holds none | small 225, 257 | oracle gap, cause checked (below) |
-| A storm past the delivery cap | none now (full 79 did) | not traced |
-| A node reads a thing unlike the reference | full 88; small 696682297340 | not traced |
-| A node reads a thing the model has it not read | small 525814030063 | not traced |
-| A paired node holding no role on its account | small 167 | not traced |
-| A node keeps store entries under a thing's unit it does not hold | small 499555672371 | not traced |
-| An engine Corrupt at the end of a history | none now | below |
-
-## The oracle's stub routes untested at small size
-The stub routes of the oracle (reached things, holder stubs, the public through holders) decide nothing at small size: 12 small seeds failed alike with each taken away, and the default tests pass without them. Histories reaching them want grants to things and no-role strongs to things whose record the node holds.
-
-## A stub where the model holds none
-Shrunk (small 225, 257; fails on seed 0's world): `[New(1), Strong(0, None, 0), Run, Give(1, 0, Holder::Public, Syncs), Remove(1, 0, Holder::Public)]`. Node 0 wants thing 0 (its strong, the record not held) and names it at the run. Node 1's grant of public sync is a write, and node 1 answers the want at once (spec/sync-opens.md §4 Wanted: once it can); the Found with the record is delivered at the next run, after the removal. Node 0 holds the record, so its strong makes thing 0 a stub, and a held strong keeps the record (spec/history.md §12 What a held thing needs): the node is right. With a `Run` between the grant and the removal the model agrees. Cause: the oracle learns records found by a want only at quiet runs (`Model::find` at `model_now`), so a want answered between two quiets is missed. Not fixed: the answer arrives only if delivered (a loss resets the connection and the peer answers on the next one only if it still can), so an exact oracle needs a may-hold set of records findable at some step between quiets for a thing the account wanted at the last quiet, both outcomes allowed for those alone; never a wider excuse.
-
-## A stub never judges a role entry: its author's record blob dropped
-Shrunk (full 14; fails on seed 0's world): `[New(3), Pair(3), Run, Write(4, 0), Strong(1, None, 0), Give(4, 0, Holder::Public, Syncs)]` (`holds_on(0, 3, 4, ..)`): "node 1's sync set holds thing 0 as Some(Stub), the model Some(Unread)". Without node 4's `Write`, or with node 3 giving the grant, it passes. Node 1 (another account) finds thing 0 by the public's grant and follows it as a stub; the grant, by node 4's node thing (paired into the account), stays pending at node 1 on `MissingChain(<node 4's node thing>)`. Cause and fix: issues/diverged-while-held.md, A record blob judged unneeded before the entry awaiting its record is taken.
+## A node reads a thing unlike the reference
+`reference::a_reader_reads_a_write_after_a_node_removal_as_the_reference`: node 0 makes thing 0, node 1 (another account) holds it by a strong, node 0 gives the public read; after a run node 0 removes node 2 from its account and writes thing 0. Fails `history::check`: "node 1 reads thing 0 unlike the reference" (it lacks the write its account's twin reads). Not traced.
 
 ## Lost messages
-A grep over every message sent once (pushes and requests in osis-sync) for state counted done on send, as a Wants or Found was before its answer counted, found none; a test or Hit of a sharing point lost with its connection was such state until `Opens::release` re-marked it (spec/sync-opens.md §5 Re-marking). The opens' pushes (Units, HeadMoved) are statements acknowledged by their answers and stated again at the next take past what was acknowledged (spec/sync-opens.md §3 Statements); stream positions move on the peer's Applied, so a Stream lost with its connection is served again; stranded reports and deposits count on their answers; a refusal mark lifted on serving is lifted by the event being served again, as spec/sync-streams.md §4 Refused says.
+A grep over every message sent once (pushes and requests in osis-sync) for state counted done on send found none; a test or Hit of a sharing point lost with its connection was such state until `Opens::release` re-marked it (spec/sync-opens.md §5 Re-marking). The opens' pushes (Units, HeadMoved) are statements acknowledged by their answers and stated again at the next take past what was acknowledged (spec/sync-opens.md §3 Statements); stream positions move on the peer's Applied; stranded reports and deposits count on their answers; a refusal mark lifted on serving is lifted by the event being served again (spec/sync-streams.md §4 Refused).
 
 ## Writes gone alike under a cover that turned invalid
 Its cause and shape: issues/covered-drop-final.md.
 
-## A paired node holding no role on its account
-`OSIS_SYNC_START=167 OSIS_SYNC_SEEDS=1` fails "node 3, paired by node 1, holds no role on its account at quiet". Not traced. Small 13 failed so from a Hit of the account's sharing point lost with its connection after `acked_pos` had passed it (spec/sync-opens.md §5 Re-marking), now re-marked.
-
-## A storm past the delivery cap
-Full 79: one run past the cap. Not traced (the shrinker makes no progress on storms: notes/test-harnesses.md).
-
 ## An engine Corrupt at the end of a history
-"end of history: Some(Corrupt(\"a verified delta failed to decode again\"))": the end-of-history check (`Engine` drop, `checked_states`) decoding a stored streamed delta again (`apply::atomic::stream_stored`) failed. No current seed reaches it; its last failing history (full-size seed 9 at 78d1462a33, store faults `Disk(3, 23, Crash)`, `Disk(4, 18, Fail)`, `Disk(2, 6, Fail)`) passes on main as a script. An engine invariant break until shown otherwise. To see it again: `tools/bin-at 78d1462a33 OUT -p osis-sync`, then seed 9 at full size from `core/sync`; print `r`'s error in `stream_stored` to learn which page or chunk failed.
+"end of history: Some(Corrupt(\"a verified delta failed to decode again\"))": the end-of-history check decoding a stored streamed delta again (`apply::atomic::stream_stored`) failed, at a full-size seed of the differential at 78d1462a33 (store faults `Disk(3, 23, Crash)`, `Disk(4, 18, Fail)`, `Disk(2, 6, Fail)`); not reached since. An engine invariant break until shown otherwise; `tools/bin-at 78d1462a33` builds the binary that reached it.

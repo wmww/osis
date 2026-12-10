@@ -1,5 +1,5 @@
 //! Holding across nodes (spec/sync-set.md §1-§3): what a strong and a role each do once sync carries them. Each on a
-//! fixture copy; the closure's own rules are engine `closure::`, the whole by the differential.
+//! fixture copy; the closure's own rules are engine `closure::`.
 
 use crate::harness::{World, contacts, grant, fixture_with, siblings};
 use osis_base::{Ak, Role, Tid, Value};

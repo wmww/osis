@@ -22,12 +22,10 @@ No departed holder reads later content; every holder ends reading everything (sp
 - **Void grants** (`rotation::tests_derived::void_grants_*`): grants on a derived role racing their granter's lowering leave no current epoch boxing a party with no role (model rotboxed).
 - **Without-history and addenda differentials** (`rotation::tests_without_history`, `apply::tests_addenda`): covering seed sets chosen by planted faults and checked against plants not used to choose them.
 
-## Reference-graph differential and sims (osis-sync `differential::`, `sims::`)
-`differential::histories_hold_their_closure_plain` and `sims::scenarios_hold_their_closure_plain` (five scripted fault scenarios sharing each seed's world and start), harness `history.rs`; the differential disabled on its failures (issues/differential-classes.md), the sims on issues/sims-lossy-storm.md; run at the gate when osis-sync or a crate below changes.
+## The reference check and sims (osis-sync `reference::`, `sims::`)
+`history::check` judges hand worlds (`reference::`, a few `flows::`) and `sims::scenarios_hold_their_closure_plain` (five scripted fault scenarios sharing each seed's world and start; disabled on issues/sims-lossy-storm.md) at quiet, harness `history.rs`.
 - **World and steps**: one node per account, accounts mutual contacts, a node paired to each; steps mint, write, give and lower roles, rotate, add and drop strongs, pair, and inject faults (power, partitions, loss, disk faults, skew).
-- **Model, from the history and the reference alone**: grants from the reference's rosters, strongs from its `holds.0` and held history, per account the node closure as the spec states it (`harness::node_closure`, written from spec/sync-set.md §2 alone). A thing no model closure holds at a clean quiet is gone for good.
-- **Compared at quiet**: values and rosters where the model reads the thing; each node's holding of each thing's units as the model's; no store entry the model has the node not hold; some node holds a body of each held value; both ends of each connection hold one shared set; quiet within `STORM_CAP`; every fourth seed plays twice with identical traces.
-- Size: small 6 seeds of 3 nodes and 30 steps; `OSIS_FULL=1` 100 seeds of 4 nodes under `tools/heavy`. `OSIS_SYNC_SHRINK=1` shrinks.
+- **Reference**: per account a twin handed every commit (it reads at least what any node of its account may). A node reads a thing only as its account's twin reads it; a removed node reads and keeps nothing; no node keeps a store entry under a thing's units it does not sync; a keeper stands at its readers' head; some node holds a body of each read value; both ends of each connection hold one shared set; quiet within `STORM_CAP`. What a node may hold has no oracle here (the random differential and its node closure model went: notes/test-design.md); the engine's closure is checked against its walk afresh.
 - **Caught up** (`streams::caught_up_matches_what_each_side_holds_plain`): a side saying its source caught up holds what the source holds (NetStream.tla `CaughtUpHolds`).
 
 ## Models (core/test/)

@@ -502,7 +502,7 @@ fn delete_needs_a_store_credential() {
 }
 
 // spec/sync-store.md §6 (an item whose entry is not held): a Delete of an entry not held changes
-// nothing: 0 where a tombstone of the blob exists (a repeat), else 1. So a peer adds no row for a
+// nothing: 0 where a tombstone of the blob exists (a repeat, an ephemeral entry's too), else 1. So a peer adds no row for a
 // blob this node does not hold.
 #[test]
 fn delete_of_an_entry_not_held_changes_nothing() {
@@ -516,6 +516,11 @@ fn delete_of_an_entry_not_held_changes_nothing() {
     assert!(st.tombstone(&s.id, &never).unwrap().is_none(), "no tombstone for a blob never held");
     assert_eq!(st.usage(&s.id).unwrap().0, before);
     assert_eq!(st.take_delete(&s.id, &[del(b), del(b)], OPEN, &mut |_, _| true).unwrap(), [Code::OK, Code::OK], "a repeat is idempotent");
+    // an ephemeral entry's tombstone is in memory (§5): a repeat finds it there
+    let (e, ex) = blob(102, Class::Ephemeral, Some(10 * MAX_DRIFT_MS));
+    st.take_stamped(&s.id, &stamped(&s, e, false), ex, &[]).unwrap();
+    assert_eq!(st.take_delete(&s.id, &[del(e)], OPEN, &mut |_, _| true).unwrap(), [Code::OK]);
+    assert_eq!(st.take_delete(&s.id, &[del(e)], OPEN, &mut |_, _| true).unwrap(), [Code::OK], "a repeat of an ephemeral entry's Delete is idempotent");
 }
 
 // spec/sync-store.md §6 Delete (one side has the signing key at its head and takes the entry):

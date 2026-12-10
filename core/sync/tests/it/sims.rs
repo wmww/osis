@@ -30,7 +30,7 @@ const SCENARIOS: [Scenario; 5] = [
 
 // spec/overview.md Convergence ( under duplicates and partial receipt), spec/sync.md §3 (kept
 // unread), spec/sync-store.md §5 (the store is the truth for ciphertext): every scenario, at quiet
-// with faults and lies off, leaves every node holding its node closure (the differential's oracle,
+// with faults and lies off, leaves every node reading as its account's twin (the reference check,
 // `history::check`) and meets its stated outcome. Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default
 // 0..4, each scenario at as many of them as it has variants; 0..40 under OSIS_FULL=1, every
 // scenario at each).
