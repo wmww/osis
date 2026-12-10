@@ -3,7 +3,7 @@
 
 Principle: **one conflict rule: every state element is a write carrying a stamp and its author's dot, later wins, and removal is a reset**. The state is the join of the writes held, so every read is a function of the valid writes held, in any arrival order and whatever is copied, stripped or un-merged.
 
-Property (notes/testing.md): what osis-crdt computes (join, read, wire, strip, un-merge) equals the reference model's, whose join is lawful (`tests_model::crdt_equals_model_plain`, `_large`).
+Property (notes/testing.md): what osis-crdt computes (join, read, wire, strip, un-merge) equals the reference model's, whose join is lawful (osis-crdt's default tests against crdt-model; the random properties went, notes/test-design.md).
 
 The spec states the rules; this note gives their reasons. Each file's module doc (`//!`) describes that file and is not repeated here.
 
@@ -111,7 +111,7 @@ All convergent.
 - **Placement cache** (`seq_lin::Lin`, its module doc gives the design): ordinary edits must never fall back to a whole pass, which costs a paged text a whole load; the work cap makes hostile deltas cost about a whole pass.
 - **Held in part** (`seq_place.rs`; notes/engine-paged.md, Paged state): a read returns whole once its misses load, never short. What remains: issues/crdt-seq-linearization-cost.md.
 - **Undo** (`undo.rs`): spec/history.md §14 states only constraints; receivers never re-derive an undo, so this is one writer's choice. A position absent before the commit is reset when it reads now what the undone delta joined into `before` reads; that also drops later concurrent writes into it, as the register rule overwrites a later equal edit. A key removed with several entries returns as one entry of their joined value (separate re-adds would tie on the undo stamp).
-- **Tests**: the history generators (`crdt_model::gen::history`, hostile `gen::hostile`) live in crdt-model, shared with osis-engine's forged-copies property. `tests_model::crdt_equals_model_plain` (its module doc lists modes) and `_large` (`OSIS_FULL=1`); `OSIS_CRDT_START`/`OSIS_CRDT_SEEDS` replay one seed. Beside it: every rule 7 rejection, the worked examples as `*_spec_example` tests, `testutil::check_lin` after every join. Fuzz: `seq_follow`, `seq_ops`.
+- **Tests**: the history generators (`crdt_model::gen::history`, hostile `gen::hostile`) live in crdt-model, shared with osis-engine's forged-copies property; osis-crdt's default tests compare with crdt-model. Beside them: every rule 7 rejection, the worked examples as `*_spec_example` tests, `testutil::check_lin` after every join. Fuzz: `seq_follow`, `seq_ops`.
 
 ## Implementation (`osis-commit`)
 Each module's doc names its spec sections; only what they do not say is here.

@@ -46,9 +46,9 @@ mod wire;
 #[cfg_attr(fuzzing, allow(dead_code))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod testutil;
-#[cfg(any(test, fuzzing))]
-#[cfg_attr(fuzzing, allow(dead_code))]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
+// the `seq_ops` fuzz target's script and replay
+#[cfg(fuzzing)]
+#[allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 mod fuzz_seq;
 #[cfg(test)]
 mod tests_join;

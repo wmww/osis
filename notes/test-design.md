@@ -10,7 +10,6 @@ Gate cost: CPU-s per gate that selects it (properties, `~/.cache/osis/prop-costs
 |---|---|---|---|
 | default tests per crate (hand worlds, one rule each) | each spec rule has a test that fails without it | engine lib 835 G, engine `it` 1,103 G, osis-sync `it` 1,662 G, osis 227 G, others under 100 G each | everything below |
 | debug end checks (rebuild, index, verdicts, rows: notes/test-harnesses.md, Debug checks) | incremental state equals state from scratch, in every debug test | about 15% of engine and sync instructions | every engine test is also one of these |
-| crdt properties against crdt-model (`tests_model`, `tests_decoder`, stream/walk/paged against whole) | the join equals the model's lawful join; paged and streamed forms equal the whole | about 150 CPU-s (osis-crdt or below) | osis-crdt lib examples (66 G) |
 | crdt-model's own tests | the reference CRDT obeys its laws | 21 G | nothing in production |
 | perm `paths_*_agree` against roles-model | the incremental walk equals roles-model's walk | about 200 CPU-s (osis-perm or below) | perm hand worlds (`paths/hand*.rs`, a copy of roles-model's), engine index check |
 | roles-model's own searches | the role rules meet their liveness and safety laws | 2,300-4,800 CPU-s, only when roles-model changes | nothing in production |
@@ -43,7 +42,7 @@ The oracle's cost is the reference twins, not the model (under 1% of a profile):
 11 sites in perm paths and graph. Every catch by a perm test was by one judging through roles-model (hand worlds `paths::hand*`, `paths::single`, `paths::close`, the `paths_*_agree` properties); 2 also by perm's model-free tests (counts, timeline, shapes: path.rs member check) or by the incremental-equals-afresh tests, whose generator is roles-model but whose oracle is the walk afresh (content.rs `sd.on`, the addendum flip); 5 of the 7 others were caught by engine and osis tests too. Unique: walk.rs `sh.well` as `true` (a stated path's soundness flag) fails only `paths::hand` and `paths_close_agree`: by reading, no engine test states a path whose soundness the flag alone decides (not yet shown). 2 nothing catches (`it.live`, graph.rs's sorted-override search). roles-model stays as perm's oracle; its story search also found a walk rule fault model and walk shared (a void trusted write taking another down: spec/validity.md §5.1 Seeds, roles-model `a_void_trusted_write_takes_no_other_trusted_write_with_it`).
 
 ### crdt (crdt-model)
-10 sites: 7 caught, every one by osis-crdt's default tests (many of which compare with crdt-model), 5 of them also by the crdt properties; 3 nothing catches (held.rs `*lo <= *st`, seq_span `ob == 0`, seq_lin's range end check). The properties caught nothing alone.
+50 sites (10, then 40 more over osis-crdt's non-test files): 36 caught, every one by osis-crdt's default tests (many compare with crdt-model); 20 of those also by the random properties (the model, decoder, stream, paged, placement and forged-copy properties), none by a property alone; 17 nothing catches (issues/untested-rules.md, osis-crdt). Why: the default tests state each rule on a constructed case, and the properties' random histories reach the same rules again with no case of their own. The 14 properties went (about 1,200 lines, about 170 CPU-s per selecting gate); crdt-model stays as the default tests' oracle.
 
 ### osis API
 8 sites against osis, chat, account and cli: 5 caught, by osis `it` (4) and cli (3), overlapping on 2; cli alone caught `commits.rs`'s in-effect filter, osis `it` alone the retention setting's `after`. 3 nothing catches (issues/untested-rules.md, osis).
@@ -54,7 +53,7 @@ keys and rotation, engine apply and retention, osis-sync's own modules, the sim.
 ## Target
 - **One oracle per property, at its layer.** The node closure is the engine's (spec/sync-set.md §2): hand worlds plus the walk-afresh property; sync's property is delivery (every node holds and reads what its account's twin, handed every commit, holds and reads). The differential is rewritten so: the model goes, its expected sync set and reads come from the twins, its excuses from the history; then it is fixed or deleted with issues/differential-classes.md, never kept disabled.
 - **Models stay where they catch alone:** roles-model (perm), crdt-model (inside osis-crdt's default tests). A model's own searches run only when it changes and settle its design questions.
-- **No duplicate properties:** a property that caught nothing its crate's default tests missed over its subsystem's plants (the crdt properties so far) is cut once a larger sample agrees; slow properties are measured first (rotation, order).
+- **No duplicate properties:** a property that catches nothing its crate's default tests miss over its subsystem's plants is cut (the crdt properties went so); slow properties are measured first (rotation, order).
 - **A rule nothing catches** gets a focused test or is shown cost-only and listed (issues/untested-rules.md).
 
 ## Duplicated test code

@@ -371,62 +371,6 @@ fn bootstrapped_undelete_of_embedded_char() {
     assert_eq!(via_snapshot(&boot).read(), whole.read());
 }
 
-/// §7 (embedding), `seq_lin`: joins at a `Slots` position that leave its register and effective
-/// reset as they are (text edits of a text upgraded from a string) follow the text slot's cached
-/// placement and read like the model (the join itself is checked against a whole pass); nearly all
-/// follow. Every seed joins on slots.
-#[test]
-#[ignore = "property"]
-fn slots_join_follows_cache_plain() {
-    use crdt_model::value::Value as MValue;
-    // whether the join followed the cached placement: no whole pass, still cached
-    let put = |d: MFrag, m: &mut Option<MFrag>, ours: &mut Fragment| {
-        mapply(m, d.clone());
-        let _ = ours.read();
-        let _ = crate::seq_lin::probe();
-        ours.join(frag(&d));
-        let text = match &*ours {
-            Fragment::Slots(x) => x.slots.get(&crate::fragment::Encoding::Text),
-            f => Some(f),
-        };
-        let followed = crate::seq_lin::probe().1 == 0 && matches!(text, Some(Fragment::Seq(x)) if x.lin_check().is_some());
-        crate::testutil::check_lin(ours);
-        assert_eq!(ours.read(), m.as_ref().and_then(|x| x.read()).map(|v| crate::testutil::value(&v)));
-        followed
-    };
-    let out = crate::testutil::crdt_seeds("tests_seq::slots_join_follows_cache_plain", 0..6, |seed| {
-        let (mut joins, mut kept) = (0, 0);
-        let mut r = crate::testutil::fixed(2 * seed + 1);
-        let (mut m, mut ours) = (None, Fragment::default());
-        put(mops::create(&mut mw(1, 50), &Ty::Text, &MValue::Str("xy".into())), &mut m, &mut ours);
-        let string = MValue::Str("abcdefghij".repeat(4));
-        put(mops::create(&mut mw(2, 100), &Ty::Register, &string), &mut m, &mut ours);
-        let mut w = mw(3, 101);
-        for k in 0..24 {
-            w.next_commit((102 + k) << 16);
-            // text ops write against the register's embedding, the first upgrading the position to
-            // `Slots`; a text reset ends the upgrade, and the register written again restarts it
-            let st = m.as_ref().expect("written");
-            let d = if matches!(st, MFrag::Register { .. } | MFrag::Slots { .. }) {
-                crdt_model::r#gen::random_op(&mut r, &mut w, &Ty::Text, Some(&text_slot(st)))
-            } else {
-                Some(mops::create(&mut w, &Ty::Register, &string))
-            };
-            let Some(d) = d else { continue };
-            let was = matches!(ours, Fragment::Slots(_));
-            let followed = put(d, &mut m, &mut ours);
-            if was && matches!(ours, Fragment::Slots(_)) {
-                joins += 1;
-                kept += usize::from(followed);
-            }
-        }
-        (joins, kept)
-    });
-    let (joins, kept) = out.iter().fold((0, 0), |a, b| (a.0 + b.0, a.1 + b.1));
-    osis_base::testenv::reach_floor("joins on slots", out.iter().map(|x| x.0), 1, 1);
-    assert!(kept * 10 >= joins * 9, "{kept} of {joins} followed");
-}
-
 // ---- §3.3 rule 7 for runs (writer of node 1, range [3, 6), ts 5·2^16)
 
 fn text_with(runs: Vec<Value>) -> Value {

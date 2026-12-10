@@ -39,7 +39,7 @@ pub(crate) struct Placed<'a> {
     pub cyc: Vec<usize>,
     /// Nodes whose `cur` was demoted (§6.2 step 2): undoing a move of one is not checked for
     /// restoring the read (`fuzz_seq`).
-    #[cfg(any(test, fuzzing))]
+    #[cfg(fuzzing)]
     pub demoted: Vec<usize>,
 }
 
@@ -212,7 +212,7 @@ pub(crate) fn place_idx(elems: &Elems) -> Placed<'_> {
     let (order, parent) = traverse(&g);
     let head = g.edge.iter().take(real).map(|e| *e == Edge::Head).collect();
     // a node with a position write off candidate 0 (one with none starts on END)
-    #[cfg(any(test, fuzzing))]
+    #[cfg(fuzzing)]
     let demoted = (0..real).filter(|i| g.cand.get(*i).is_some_and(|c| *c != 0)).collect();
     drop(g);
     Placed {
@@ -222,7 +222,7 @@ pub(crate) fn place_idx(elems: &Elems) -> Placed<'_> {
         waiting: virt.into_iter().collect(),
         head,
         cyc,
-        #[cfg(any(test, fuzzing))]
+        #[cfg(fuzzing)]
         demoted,
     }
 }
@@ -234,7 +234,7 @@ pub(crate) fn place(elems: &Elems, text: bool) -> crate::seq_lin::Placement {
 }
 
 /// The dots of the nodes whose `cur` the cycle breaking demoted (§6.2 step 2).
-#[cfg(any(test, fuzzing))]
+#[cfg(fuzzing)]
 pub(crate) fn demoted(elems: &Elems) -> Vec<Dot> {
     let p = place_idx(elems);
     p.demoted.iter().filter_map(|i| p.nodes.get(*i)).map(|n| n.dot.clone().into_owned()).collect()

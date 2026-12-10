@@ -6,13 +6,12 @@ use crate::codec::{encode_delta, encode_snapshot, oracle};
 use crate::page::{PageError, PageParams, PageSink, PageSource};
 use crate::stamp::Interner;
 use crate::stream::Piece;
-use crate::tests_decoder::{mutate, mutate_tree};
 use crate::testutil::{MCommit, frag, hex, history_bulk, history_with, mapply, node, snapshot};
-use crate::testutil::{joined, snap_cx, writer_cx};
+use crate::testutil::{snap_cx, writer_cx};
 use crate::wire::{Delta, DeltaCtx, Frontiers, Snapshot};
-use crate::{Checked, Fragment, decode_checked, decode_delta, decode_snapshot, stream_checked, stream_delta, stream_snapshot};
+use crate::{Fragment, decode_delta, decode_snapshot, stream_delta, stream_snapshot};
 use crdt_model::ops::Ty;
-use crdt_model::r#gen::{Rng, kitchen_sink};
+use crdt_model::r#gen::kitchen_sink;
 use crdt_model::stamp::Source as MSource;
 use osis_base::{BlobId, ChunkParams, Link};
 
@@ -56,7 +55,6 @@ const TINY: PageParams = PageParams { target: 600, cut: ChunkParams { min: 48, m
 /// Larger pages: one level, pages of several sequence runs.
 const SMALL: PageParams = PageParams { target: 2000, cut: ChunkParams { min: 128, max: 1024, mask_bits: 6 }, fanout: 8, ..PageParams::FORMAT };
 
-
 /// One input: a delta or snapshot root and its pages.
 struct Input {
     root: Vec<u8>,
@@ -75,49 +73,6 @@ impl Input {
         let mut p = self.pages.clone();
         let src = p.as_mut().map(|p| p as &mut dyn PageSource);
         if self.snapshot { decode_snapshot(&self.root, &self.cx, &mut Interner::new(), src).map(|s| s.fragment) } else { decode_delta(&self.root, &self.cx, &mut Interner::new(), src).map(|d| d.fragment) }
-    }
-    /// The pieces `stream_*` hands over, or its error.
-    fn pieces(&self) -> Result<Vec<Piece>, crate::Error> {
-        let mut p = self.pages.clone();
-        let src = p.as_mut().map(|p| p as &mut dyn PageSource);
-        let mut out = Vec::new();
-        let mut each = |x: Piece| {
-            out.push(x);
-            Ok(())
-        };
-        if self.snapshot {
-            stream_snapshot(&self.root, &self.cx, &mut Interner::new(), src, &mut each)?;
-        } else {
-            stream_delta(&self.root, &self.cx, &mut Interner::new(), src, &mut each)?;
-        }
-        Ok(out)
-    }
-    /// Accepted bytes read decode-only (`Checked`) give the pieces the check gives, in its
-    /// order, and the whole fragment and tables `decode_*` gives.
-    fn checked_agrees(&self) -> Result<(), String> {
-        let mut p = self.pages.clone();
-        let src = p.as_mut().map(|p| p as &mut dyn PageSource);
-        let mut got = Vec::new();
-        let head = stream_checked(Checked::verified(&self.root), &self.cx, &mut Interner::new(), src, &mut |x| {
-            got.push(x);
-            Ok(())
-        });
-        let mut p = self.pages.clone();
-        let src = p.as_mut().map(|p| p as &mut dyn PageSource);
-        let whole = decode_checked(Checked::verified(&self.root), &self.cx, &mut Interner::new(), src).map_err(|e| e.to_string())?;
-        let want = self.pieces().map_err(|e| e.to_string())?;
-        let mut p = self.pages.clone();
-        let src = p.as_mut().map(|p| p as &mut dyn PageSource);
-        let (frag, tables) = if self.snapshot {
-            let s = decode_snapshot(&self.root, &self.cx, &mut Interner::new(), src).map_err(|e| e.to_string())?;
-            (s.fragment, (s.nonce, s.frontiers, s.absorbed))
-        } else {
-            let d = decode_delta(&self.root, &self.cx, &mut Interner::new(), src).map_err(|e| e.to_string())?;
-            (d.fragment, (d.nonce, Default::default(), Default::default()))
-        };
-        let head = head.map_err(|e| e.to_string())?;
-        let ok = got == want && whole.1 == frag && [&head, &whole.0].iter().all(|h| (h.nonce, &h.frontiers, &h.absorbed) == (tables.0, &tables.1, &tables.2));
-        if ok { Ok(()) } else { Err(format!("decode-only read differs from the check for root {}", hex(&self.root))) }
     }
     /// Old and new decoders agree: both reject, or both accept the same fragment.
     fn agree(&self) -> Result<bool, String> {
@@ -160,181 +115,6 @@ fn inputs(seed: u64, types: &[Ty], params: Option<PageParams>) -> (Vec<Input>, V
     (out, commits)
 }
 
-/// A mutant of `i`: two adjacent leaf pages re-cut (a third of the time, where it has two),
-/// or its root or one of its pages changed bytewise or by one value node. The flag says re-cut.
-fn mutant(r: &mut Rng, i: &Input) -> (Input, bool) {
-    if i.pages.as_ref().is_some_and(|p| p.pages.len() >= 2) && r.chance(1, 3)
-        && let Some(m) = recut(r, i)
-    {
-        return (m, true);
-    }
-    let mut root = i.root.clone();
-    let mut pages = i.pages.clone();
-    let page = pages.as_mut().filter(|p| !p.pages.is_empty() && r.chance(2, 3));
-    let target = match page {
-        Some(p) => {
-            let k = r.below(p.pages.len());
-            &mut p.pages[k]
-        }
-        None => &mut root,
-    };
-    if r.chance(1, 2) {
-        mutate(r, target);
-    } else if let Some(b) = mutate_tree(r, target) {
-        *target = b;
-    }
-    (Input { root, pages, cx: i.cx.clone(), snapshot: i.snapshot }, false)
-}
-
-/// §8 seams: two adjacent leaf pages re-cut (items moved across the seam either way, copied
-/// across it, a page emptied, the two pages' contents swapped, a leaf turned into a link page);
-/// `None` where either page is no leaf.
-fn recut(r: &mut Rng, i: &Input) -> Option<Input> {
-    use osis_base::Value as V;
-    let mut q = i.pages.clone()?;
-    let k = 1 + r.below(q.pages.len() - 1);
-    let ((ma, mut a), (mb, mut b)) = (page_items(&q.pages[k - 1])?, page_items(&q.pages[k])?);
-    match r.below(6) {
-        0 if !b.is_empty() => {
-            let t = 1 + r.below(b.len());
-            a.extend(b.drain(..t));
-        }
-        1 if !a.is_empty() => {
-            let t = 1 + r.below(a.len());
-            let tail = a.split_off(a.len() - t);
-            b.splice(0..0, tail);
-        }
-        2 if !a.is_empty() => b.insert(0, a[a.len() - 1].clone()),
-        3 => b.clear(),
-        4 => std::mem::swap(&mut a, &mut b),
-        _ => {
-            let l = Link { hash: osis_base::hash::hash(&q.pages[k]), blob: BlobId([0; 32]), suite: 1, key: [0; 32], salt: [0; 16] };
-            q.pages[k - 1] = osis_base::encode(&V::List(vec![V::link(l)]));
-            return Some(Input { root: i.root.clone(), pages: Some(q), cx: i.cx.clone(), snapshot: i.snapshot });
-        }
-    }
-    q.pages[k - 1] = page_bytes(ma, a);
-    q.pages[k] = page_bytes(mb, b);
-    Some(Input { root: i.root.clone(), pages: Some(q), cx: i.cx.clone(), snapshot: i.snapshot })
-}
-
-/// What a case reached: mutants accepted and rejected, inputs that paged, inputs streamed in
-/// pieces, re-cut mutants rejected.
-#[derive(Clone, Copy, Debug, Default)]
-struct Tally {
-    accepted: usize,
-    rejected: usize,
-    paged: usize,
-    pieces: usize,
-    recut_rejected: usize,
-}
-
-/// Every input and `per` mutants of each: old and new agree (where `paging`, only inputs that
-/// paged: the others repeat the unpaged case).
-fn differential(seed: u64, ins: &[Input], paging: bool, per: usize) -> Result<Tally, String> {
-    let mut r = crate::testutil::fixed(seed ^ 0x5eed);
-    let mut n = Tally::default();
-    for i in ins {
-        let paged = i.pages.as_ref().is_some_and(|p| !p.pages.is_empty());
-        if paging && !paged {
-            continue;
-        }
-        if !i.agree()? {
-            return Err(format!("unmutated input rejected: {:?}", i.streamed()));
-        }
-        i.checked_agrees()?;
-        n.paged += usize::from(paged);
-        for _ in 0..per {
-            let (m, recut) = mutant(&mut r, i);
-            if m.agree()? {
-                m.checked_agrees()?;
-                n.accepted += 1
-            } else {
-                n.rejected += 1;
-                n.recut_rejected += usize::from(recut);
-            }
-        }
-    }
-    Ok(n)
-}
-
-/// Joining `pieces` into `base` in order (or reversed).
-fn join_pieces(base: &Fragment, pieces: &[Piece], rev: bool) -> Fragment {
-    let mut st = base.clone();
-    let mut fs: Vec<&Fragment> = pieces
-        .iter()
-        .map(|p| match p {
-            Piece::Skeleton(f) => f,
-            Piece::Page { fragment, .. } => fragment,
-        })
-        .collect();
-    if rev {
-        fs.reverse();
-    }
-    for f in fs {
-        st.join(f.clone());
-    }
-    st
-}
-
-/// §8: each input's pieces, joined into the history's states before each commit (and an empty
-/// state), equal the whole fragment joined there, in wire order and reversed; a page piece is
-/// the skeleton's position holding that page's elements only.
-fn joins_equal(seed: u64, ins: &[Input], commits: &[MCommit]) -> Result<usize, String> {
-    let mut bases = vec![Fragment::default()];
-    let mut state = None;
-    for c in commits {
-        mapply(&mut state, c.delta.clone());
-        bases.extend(state.as_ref().map(frag));
-    }
-    let mut paged = 0;
-    for i in ins.iter().filter(|i| i.pages.as_ref().is_some_and(|p| !p.pages.is_empty())) {
-        let whole = i.streamed().map_err(|e| e.to_string())?;
-        let pieces = i.pieces().map_err(|e| e.to_string())?;
-        paged += usize::from(pieces.len() > 1);
-        for p in &pieces {
-            if let Piece::Page { path, fragment, .. } = p
-                && fragment.at_steps(path).is_none()
-            {
-                return Err(format!("piece without its path {path:?}"));
-            }
-        }
-        // read at a commit's positions, the pages the index names give what every page gives
-        let mut index = crate::PageIndex::default();
-        pieces.iter().for_each(|p| index.add(p));
-        for c in commits.iter().step_by(3) {
-            let at = frag(&c.delta);
-            let part = |ps: &[Piece]| ps.iter().fold(Fragment::default(), |mut f, p| {
-                f.join(match p {
-                    Piece::Skeleton(x) | Piece::Page { fragment: x, .. } => x.part_at(&at),
-                });
-                f
-            });
-            let wanted = index.wanted(&at);
-            let mut some = Vec::new();
-            let mut p = i.pages.clone();
-            let src = p.as_mut().map(|p| p as &mut dyn PageSource);
-            crate::stream_checked_some(Checked::verified(&i.root), &i.cx, &mut Interner::new(), src, &|path, x| wanted.wants(path, x), &mut |x| {
-                some.push(x);
-                Ok(())
-            })
-            .map_err(|e| e.to_string())?;
-            if part(&some) != part(&pieces) {
-                return Err(format!("seed {seed}: the pages the index names give another part for root {}", hex(&i.root)));
-            }
-        }
-        for b in bases.iter().step_by(8).chain(bases.last()) {
-            let want = joined(b, &whole);
-            for rev in [false, true] {
-                if join_pieces(b, &pieces, rev) != want {
-                    return Err(format!("seed {seed}: pieces joined differ (reversed {rev}) for root {}", hex(&i.root)));
-                }
-            }
-        }
-    }
-    Ok(paged)
-}
-
 /// Per case: one text, one list of structs (all writers on one type, so the root is no
 /// `Slots` and its sequence streams), or every encoding nested next to a register and a text.
 fn types(k: u64) -> Vec<Ty> {
@@ -345,42 +125,6 @@ fn types(k: u64) -> Vec<Ty> {
         // the kitchen sink writer last: a root register write before it would reset it
         _ => vec![Ty::Register, Ty::Text, kitchen_sink()],
     }
-}
-
-/// Mutants per input: 6 in the default tests, 30 with `OSIS_SLOW`.
-fn per() -> usize {
-    if std::env::var_os("OSIS_SLOW").is_some() { 30 } else { 6 }
-}
-
-/// One case: the seed picks the types and the page parameters (one set per case keeps a case
-/// well under a second).
-fn case(seed: u64) -> Result<Tally, String> {
-    let types = types(seed);
-    let params = [None, Some(TINY), Some(SMALL)][(seed / 3 % 3) as usize];
-    let (ins, commits) = inputs(seed, &types, params);
-    let mut n = differential(seed, &ins, params.is_some(), per())?;
-    if params.is_some() {
-        n.pieces = joins_equal(seed, &ins, &commits)?;
-    }
-    Ok(n)
-}
-
-/// §3.3, §8: text, list and kitchen-sink deltas and snapshots, unpaged and paged, mutated in the
-/// root or a page or re-cut at a leaf seam: the streaming check decides as the whole re-encode;
-/// where they accept, joining the pieces equals joining the whole, into every kind of prior
-/// state. The seeds page and both reject and accept mutants, re-cuts among them (else it tests
-/// nothing: `reach_floor`).
-#[test]
-#[ignore = "property"]
-fn stream_check_matches_whole_large() {
-    let out = crate::testutil::crdt_seeds("tests_stream::stream_check_matches_whole_large", osis_base::testenv::large(0..600), |seed| case(seed).unwrap_or_else(|e| panic!("seed {seed}: {e}")));
-    use osis_base::testenv::reach_floor as f;
-    // a seed may reach none of any: an unpaged one (seed / 3 % 3 == 0) pages nothing
-    f("accepted", out.iter().map(|x| x.accepted), 1, 2);
-    f("rejected", out.iter().map(|x| x.rejected), 1, 2);
-    f("paged", out.iter().map(|x| x.paged), 1, 4);
-    f("pieces", out.iter().map(|x| x.pieces), 1, 4);
-    f("re-cuts rejected", out.iter().map(|x| x.recut_rejected), 1, 2);
 }
 
 /// §8: leaf links swapped, a leaf dropped or repeated, a page's run split at a seam: rejected
@@ -435,7 +179,6 @@ fn stream_seams() {
     }
     assert!(cases > 40, "{cases} runs moved across a seam");
 }
-
 
 /// A page's items: an array's elements, or a field map's entries as pairs.
 fn page_items(b: &[u8]) -> Option<(bool, Vec<osis_base::Value>)> {

@@ -249,52 +249,6 @@ fn states(seed: u64) -> Vec<Fragment> {
     [state, hostile].iter().flatten().map(frag).collect()
 }
 
-/// §8: a state encoded a page at a time without the writes gone writes the bytes and pages of the
-/// whole state with those writes removed (or both refuse), whatever collections are kept as pages
-/// and where they are cut, nested or not. A seed runner, so a property.
-#[test]
-#[ignore = "property"]
-fn paged_snapshot_encodes_as_whole_plain() {
-    paged_cases("tests_walk::paged_snapshot_encodes_as_whole_plain", 0..24);
-}
-
-/// `paged_snapshot_encodes_as_whole_plain` over more seeds.
-#[test]
-#[ignore = "property"]
-fn paged_snapshot_encodes_as_whole_large() {
-    paged_cases("tests_walk::paged_snapshot_encodes_as_whole_large", osis_base::testenv::large(0..600));
-}
-
-fn paged_cases(name: &str, seeds: std::ops::Range<u64>) {
-    let out = crate::testutil::crdt_seeds(name, seeds, |seed| {
-        let mut r = crate::testutil::fixed(seed ^ 0x5eed);
-        let mut n = [0usize; 4];
-        for st in states(seed) {
-            let gones = gones(&mut r, &st);
-            for (j, (chance, cut, params)) in [(2, 2, TINY), (4, 4, TINY), (3, 1, PageParams::FORMAT)].into_iter().enumerate() {
-                let mut k = Kept::new(&mut r, st.clone(), chance, cut);
-                if let Err(e) = sweeps_agree(&mut k) {
-                    panic!("seed {seed}, case {j}: {e}");
-                }
-                n[3] += usize::from(st.sweep(&crate::Stamp::new(crate::testutil::ts(1 << 40), crate::testutil::node(250), 1), &|_| true).is_some());
-                for g in &gones {
-                    match agree(&mut k, &|d| g.contains(d), params) {
-                        Ok(true) => n[0] += 1,
-                        Ok(false) => n[1] += 1,
-                        Err(e) => panic!("seed {seed}, case {j}, {} gone: {e}", g.len()),
-                    }
-                }
-                n[2] += usize::from(k.served > 0);
-            }
-        }
-        n
-    });
-    use osis_base::testenv::reach_floor as f;
-    f("encoded", out.iter().map(|x| x[0]), 1, 2);
-    f("walked pages", out.iter().map(|x| x[2]), 1, 2);
-    f("swept something", out.iter().map(|x| x[3]), 1, 2);
-}
-
 /// §8: kept as pages of one element each, every collection nested in every other: the walk
 /// writes the whole state's bytes (the hardest seams: a sequence's runs and every record on a
 /// page of its own).

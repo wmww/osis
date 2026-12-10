@@ -124,7 +124,6 @@ proptest! {
 mod entry_copies {
     use crate::fragment::Fragment;
     use crate::testutil::{frag, joined, ostate, snapshot, source};
-    use crdt_model::r#gen::Rng;
     use crdt_model::stamp::{Dot, Source, Stamp};
     use crdt_model::state::{Anchor, BagKind, Content, Elem, Entry, Frag, SeqElem};
     use crdt_model::value::Value;
@@ -143,95 +142,8 @@ mod entry_copies {
         Value::Str(s.into())
     }
 
-    /// A write at a leaf, by writer 1 or 2: `kind` 0 a register (written at stamp 5), 1 a text
-    /// element, 2 an enum case, 3 a counter contribution, 4 a list element, 5 an inner map entry;
-    /// beside a register only (§7: copies of what its embedding writes, or its own reset): 6 a
-    /// text delete or undelete of an embedded char, 7 a counter contribution copying the
-    /// register write with another value (or under a later stamp of its dot), 8 an enum reset at
-    /// the register write's stamp, 9 a register reset, 10 an embedded char's creation copying
-    /// the register write with another char (or under a later stamp).
-    fn leaf(r: &mut Rng, kind: usize) -> Frag {
-        let src = 1 + r.below(2) as u8;
-        let int = |r: &mut Rng| Value::Int(r.below(2) as i64);
-        let dot = |src: u8, ctr: u64| Dot { source: Source::session(src, 0), ctr };
-        let bag = |d: Dot, w: (Stamp, Value)| Frag::Bag { kind: BagKind::Counter, c: Default::default(), elems: BTreeMap::from([(d, Elem { reset: None, frag: Some(Box::new(Frag::Register { reset: None, write: Some(w) })), gone: None })]) };
-        match kind {
-            0 => Frag::Register { reset: None, write: Some((st(src, 5), [str("x"), str("y"), Value::Int(1)][r.below(3)].clone())) },
-            1 => {
-                let anchor = if r.chance(1, 2) { Anchor::Head } else { Anchor::Dot(dot(2, 9)) };
-                let mut el = SeqElem::new(st(src, 15), anchor, [Content::None, Content::Char('x'), Content::Char('y')][r.below(3)].clone());
-                if r.chance(1, 3) {
-                    let del = r.chance(1, 2);
-                    el.deleted = Some((st(2, 17), del));
-                    el.undel = [None, Some('p'), Some('q')][r.below(3)].filter(|_| !del);
-                }
-                Frag::Seq { text: true, c: Default::default(), elems: BTreeMap::from([(dot(src, 15), el)]) }
-            }
-            2 => {
-                let payload = Frag::Register { reset: None, write: Some((st(2, 26), int(r))) };
-                Frag::Enum { c: Default::default(), case: Some((st(src, 25), [1, 2][r.below(2)])), payloads: BTreeMap::from([(1, payload)]) }
-            }
-            3 => bag(dot(src, 35), (st(src, 35), int(r))),
-            4 => {
-                let el = SeqElem::new(st(src, 45), Anchor::Head, Content::Frag(Box::new(Frag::Register { reset: None, write: Some((st(src, 46), int(r))) })));
-                Frag::Seq { text: false, c: Default::default(), elems: BTreeMap::from([(dot(src, 45), el)]) }
-            }
-            5 => {
-                let e = Entry { reset: None, frag: Some(Box::new(Frag::Register { reset: None, write: Some((st(2, 31), int(r))) })), created: Some(st(2, 30)) };
-                Frag::Map { c: Default::default(), entries: BTreeMap::from([((dot(2, 30), Some(str("m"))), e)]) }
-            }
-            6 => {
-                let d = Dot { source: Source::Derived(Box::new(dot(src, 5))), ctr: 1 };
-                let el = SeqElem::write(Content::None, vec![], Some((st(2, 17), r.chance(1, 2))));
-                Frag::Seq { text: true, c: Default::default(), elems: BTreeMap::from([(d, el)]) }
-            }
-            7 => bag(dot(src, 5), (st_at([0, 0, 4][r.below(3)], src, 5), [Value::Int(0), Value::Int(7)][r.below(2)].clone())),
-            8 => Frag::Enum { c: crdt_model::state::Composite { reset: Some(st(src, 5)), ..Default::default() }, case: None, payloads: BTreeMap::new() },
-            9 => Frag::Register { reset: Some(st(2, [3, 7][r.below(2)])), write: r.chance(1, 2).then(|| (st(src, 5), str("x"))) },
-            _ => {
-                let d = Dot { source: Source::Derived(Box::new(dot(src, 5))), ctr: 1 };
-                let el = SeqElem::new(Stamp { ts: (1 << 16) + [0, 0, 4][r.below(3)], dot: d.clone() }, Anchor::Head, [Content::Char('x'), Content::Char('z')][r.below(2)].clone());
-                Frag::Seq { text: true, c: Default::default(), elems: BTreeMap::from([(d, el)]) }
-            }
-        }
-    }
-
-    /// One state: records of dot `ctr` of writer 1 under keys from `keys`.
-    fn copy(r: &mut Rng, ctr: u64, keys: &[&str], depth: u32, kind: usize, slots: bool) -> Frag {
-        let mut entries = BTreeMap::new();
-        for _ in 0..1 + r.below(2) {
-            let k = r.below(keys.len() + 1);
-            let key = (k > 0).then(|| str(keys[k - 1]));
-            let created = r.chance(2, 3).then(|| st(1, ctr));
-            let reset = r.chance(1, 6).then(|| st(2, 4));
-            let inner = if depth > 0 && (!slots || r.chance(2, 3)) {
-                copy(r, ctr + 1, &["q", "z"], depth - 1, kind, slots)
-            } else {
-                // a register (twice as likely) beside every other kind
-                let k = if slots { [0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10][r.below(12)] } else { kind };
-                leaf(r, k)
-            };
-            // the key-erased record holds a removal alone (§5.6)
-            let e = if key.is_some() { Entry { reset, frag: Some(Box::new(inner)), created } } else { Entry { reset: Some(st(2, 4)), frag: None, created: None } };
-            entries.insert((Dot { source: Source::session(1, 0), ctr }, key), e);
-        }
-        let mut x = Frag::empty(7);
-        x.join(Frag::Map { c: Default::default(), entries });
-        x
-    }
-
     /// Which dots expire, for the crdt and for the model.
     type Expiry<'a> = (&'a dyn Fn(&crate::stamp::Dot) -> bool, &'a dyn Fn(&Dot) -> bool);
-
-    /// The join laws, the model's join, and expiry (§4.7) of each part of the copies (outer
-    /// creation, inner creation, the leaf write, each writer) before, after and between joins.
-    fn check(seed: u64, depth: u32, slots: bool) {
-        let mut r = crate::testutil::fixed(seed);
-        let n = 2 + r.below(2);
-        let kind = r.below(6);
-        let ms: Vec<Frag> = (0..n).map(|_| copy(&mut r, 1, &["a", "b", "c"], depth, kind, slots)).collect();
-        laws(&ms);
-    }
 
     /// `check` of copies `ms` (two or three).
     fn laws(ms: &[Frag]) {
@@ -298,15 +210,6 @@ mod entry_copies {
         let want = osis_base::Value::Map(osis_base::ValueMap::from([(osis_base::Value::Str("b".into()), osis_base::Value::Map(osis_base::ValueMap::from([(osis_base::Value::Str("z".into()), osis_base::Value::Str("x".into()))])))]));
         assert_eq!(joined(&a, &b).read(), Some(want));
         assert_eq!(joined(&a, &b), joined(&b, &a));
-    }
-
-    /// §5.6 with §4.1, §4.7 and §7: forged copies of one entry under several keys, flat and
-    /// nested, one encoding per position or several (a register beside an enum or a text); the
-    /// seed picks which (every shape in any four seeds).
-    #[test]
-    #[ignore = "property"]
-    fn forged_entry_copies_join_and_expire_alike_plain() {
-        crate::testutil::crdt_seeds("tests_laws::entry_copies::forged_entry_copies_join_and_expire_alike_plain", 0..400, |seed| check(seed, (seed % 4 / 2) as u32, seed % 2 == 1));
     }
 
     /// §5.7 with §4.7: no creation prunes a flag. A forged embedded char's creation `a` above a

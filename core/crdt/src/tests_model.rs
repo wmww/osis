@@ -19,30 +19,6 @@ use crdt_model::state::Frag as MFrag;
 use crdt_model::wire::Ctx;
 use std::collections::{BTreeMap, BTreeSet};
 
-/// How much the differential runs (notes/testing.md, Sizes): `Plain` the quick check,
-/// `Small` at the gate, `Large` in release checks. Only the seed count differs, so any seed replays alone at
-/// any size.
-#[derive(Clone, Copy, Debug)]
-enum Size {
-    Plain,
-    Small,
-    Large,
-}
-
-impl Size {
-    /// `Large` under `OSIS_FULL=1`, else `Small`.
-    fn from_env() -> Size {
-        if osis_base::testenv::u64_var("OSIS_FULL") == Some(1) { Size::Large } else { Size::Small }
-    }
-    fn seeds(self) -> std::ops::Range<u64> {
-        match self {
-            Size::Plain => 0..100,
-            Size::Small => 0..1000,
-            Size::Large => 0..10_000,
-        }
-    }
-}
-
 /// What a seed's history stresses, by seed index (every mode at every size).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Mode {
@@ -552,27 +528,6 @@ fn tally(f: &Fragment, seen: &mut BTreeSet<&'static str>) {
     }
 }
 
-/// One seed: the encodings its final state held. With `OSIS_CRDT_SHRINK=1` a failing seed's deltas
-/// are shrunk (`osis_base::testenv::shrinking`) while the differential still fails.
-fn check(k: u64) -> BTreeSet<&'static str> {
-    const SHRINK: &str = "OSIS_CRDT_SHRINK";
-    let mut seen = BTreeSet::new();
-    let run = || {
-        let (r, c) = case(k);
-        let mut script = osis_base::testenv::Script::new("crdt_model", SHRINK, format!("OSIS_CRDT_START={k} OSIS_CRDT_SEEDS=1"));
-        for d in &c.deltas {
-            script.push(d.clone(), String::new());
-        }
-        seen = check_case(r, &c);
-    };
-    let replay = |deltas: &[(MFrag, Option<MWriter>)], _: bool| {
-        let (r, c) = case(k);
-        check_case(r, &Case { deltas: deltas.to_vec(), ..c });
-    };
-    osis_base::testenv::shrinking(SHRINK, run, replay, |_| vec![], &[]);
-    seen
-}
-
 /// The differential over case `c`: the encodings its final state held.
 fn check_case(mut r: crate::testutil::SeedRng, c: &Case) -> BTreeSet<&'static str> {
     let c = c.clone();
@@ -589,44 +544,6 @@ fn check_case(mut r: crate::testutil::SeedRng, c: &Case) -> BTreeSet<&'static st
         tally(&frag(st), &mut seen);
     }
     seen
-}
-
-fn differential(size: Size) {
-    let replay = |k: u64| {
-        let env = std::env::var("OSIS_CRDT_SEED").map(|v| format!(" OSIS_CRDT_SEED={v}")).unwrap_or_default();
-        format!("OSIS_CRDT_START={k} OSIS_CRDT_SEEDS=1{env} cargo test -p osis-crdt --lib -- --ignored --exact tests_model::crdt_equals_model_large")
-    };
-    let name = format!("crdt_equals_model ({size:?})");
-    // only the property sizes read a range from the environment
-    let out = match size {
-        Size::Plain => {
-            let seeds: Vec<u64> = size.seeds().collect();
-            osis_base::testenv::run_seeds(&name, &seeds, false, replay, check)
-        }
-        Size::Small | Size::Large => {
-            let seeds = osis_base::testenv::Seeds::from_env("OSIS_CRDT_START", "OSIS_CRDT_SEEDS", size.seeds());
-            seeds.run(&name, replay, check)
-        }
-    };
-    // every encoding reached (the mode is the seed's place mod 5, by construction)
-    for w in ["register", "counter", "max", "min", "set", "struct", "enum", "map", "text", "list", "slots"] {
-        osis_base::testenv::reach_floor(&format!("{w} encodings"), out.iter().map(|x| usize::from(x.contains(w))), 1, 20);
-    }
-}
-
-/// G3: the crdt equals the model, `Plain`.
-#[test]
-#[ignore = "property"]
-fn crdt_equals_model_plain() {
-    differential(Size::Plain);
-}
-
-/// `Small`, or `Large` with `OSIS_FULL=1`; `OSIS_CRDT_START`/`OSIS_CRDT_SEEDS` pick the
-/// seeds (one seed replays a failure at any size).
-#[test]
-#[ignore = "property"]
-fn crdt_equals_model_large() {
-    differential(Size::from_env());
 }
 
 /// `Fragment::writes`, `live_writes`, `holds_owned_write` and `write_ranges` against the

@@ -697,15 +697,6 @@ fn struct_field_paging_rejections() {
     }
 }
 
-#[test]
-#[ignore = "property"]
-fn paging_large() {
-    let st = big_set(100_000, 7);
-    let mut pages = MemoryPages::new();
-    let bytes = encode_snapshot(&snapshot(&st), &snap_cx(), Some(&mut pages)).unwrap();
-    assert_eq!(unpage(&bytes, &mut pages).unwrap(), st);
-}
-
 /// Model writer 1's list of `n` strings of 128 KiB less `pad` bytes and a 3-digit index, made at
 /// t = 5: the model delta, its context, and our delta.
 fn big_list(n: usize, pad: usize) -> (crdt_model::state::Frag, DeltaCtx, Delta) {
