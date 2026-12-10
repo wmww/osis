@@ -622,10 +622,10 @@ fn write_keyed(core: &State, judged: &mut Judged, mc: &osis_perm::RoleCommit, h:
 
 /// Whether each grant a commit at `at` rests on along `hops` is taken in for keys as it stood
 /// when the commit applied (spec/keys.md §12 Taken in for keys): per hop (x, u), x's tenure on u
-/// just before `at` sealed at `need` (`None`: its full role, `tenure_keys`). A hop's writes all
-/// come before `at`, so the judgement ends.
+/// just before `at` sealed at its full role, or at `need` where its role is above it
+/// (`tenure_keys`). A hop's writes all come before `at`, so the judgement ends.
 fn path_keyed(core: &State, judged: &mut Judged, hops: &[Tid], at: osis_perm::Point, need: Option<Role>) -> bool {
-    hops.iter().zip(hops.iter().skip(1)).all(|(x, u)| tenure_keys(core, judged, x, u, Some(at)).is_none_or(|k| k.taken >= need.or(k.role)))
+    hops.iter().zip(hops.iter().skip(1)).all(|(x, u)| tenure_keys(core, judged, x, u, Some(at)).is_none_or(|k| k.taken >= need.min(k.role).or(k.role)))
 }
 
 /// The members of the path `listed` a commit by `author` states to `t`, its author first and `t`
@@ -649,9 +649,9 @@ fn write_taken(core: &State, c: &CommitId, a: &Tid, m: &Tid) -> bool {
 
 /// Whether an epoch of `a`'s role `r` whose rotation commit is `c` waits for the grants `c` rests
 /// on (spec/keys.md §9 Established): `c`'s stated path to `a` is not taken in for keys, as it
-/// stood when `c` applied, at the role rotating `r` needs (`path_keyed`; spec/keys.md §2 Who
-/// rotates), the role "may rotate" counts each grant at, so an honest rotator's epoch does not
-/// wait at its own node. A rotation commit whose header is not held is judged by the writer of
+/// stood when `c` applied, up to the role rotating `r` needs (`path_keyed`; spec/keys.md §2 Who
+/// rotates): "may rotate" counts each grant so, so an honest rotator's epoch does not wait at its
+/// own node. A freezing grant by a reader (spec/keys.md §3) rests on its read hops whole. A rotation commit whose header is not held is judged by the writer of
 /// the compaction snapshot keying its epoch, which keys only epochs established there unless
 /// hostile (issues/forks-snapshot-keys-across-sides.md).
 ///
