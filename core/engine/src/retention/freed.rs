@@ -1,15 +1,19 @@
-//! Freed sets (spec/sync-compaction.md §1 freed links): a dropped body's links (its values' tree roots and
-//! its pages) join a per-thing set, local only, before the body goes. Each link is judged when
-//! its delete is sent, against the sources of its thing held then (bodies and live states,
-//! `tree_refs`): one a held source reaches leaves the set, kept; one no held source reaches is
-//! freed: an interior node's links join the set (a node is immutable, so a linked node's whole
-//! subtree stays linked and the walk stops at shared nodes), node-sync drops its bytes here and
-//! a writer of the thing deletes it at every peer holding an entry of it, then it leaves the set
-//! (`Engine::freed_done`). A judgment needing a node blob not held waits for it (`wants`).
+//! Freed sets (spec/sync-compaction.md §1 freed links): a dropped body's links (its values' tree
+//! roots and its pages) join a per-thing set, local only, before the body goes. Each link is a
+//! verdict (`judge`, a table of stratum 5 over the rows, `Indexes::freed_rows`), judged again as
+//! what it reads moves, against the sources of its thing held now (bodies and live states, their
+//! counted reach `tree_refs::Reaches`, counted first at the transaction's end): one a held source
+//! reaches leaves the set, kept; one no held source reaches is freed: an interior node's links
+//! join the set (a node is immutable, so a linked node's whole subtree stays linked and the walk
+//! stops at shared nodes), its bytes go here, and a writer of the thing deletes it at every peer
+//! holding an entry of it (`Indexes::freed`, what sync reads), until it leaves the set
+//! (`Engine::freed_done`). A judgement needing a node blob not held (one of a held source's tree,
+//! or a freed node's own) waits until it is: its hold is a read of the verdict.
 //!
-//! A judged link keeps no key here: what it needs to delete (its blob ID) stays, so a dropped body's pieces are unopenable from the store at the end of the
-//! drop's transaction (spec/sync-compaction.md §1 freed links), where every freed set that took links is
-//! judged (`settle_due`). A link waiting for a node blob keeps its key until it is walked.
+//! A link judged freed keeps no key here: what it needs to delete (its blob ID) stays, so a
+//! dropped body's pieces are unopenable from the store at the end of the drop's transaction
+//! (spec/sync-compaction.md §1 freed links), where the table acts. A link waiting for a node
+//! blob keeps its key until it is walked.
 //!
 //! A held blob is checked against its link first: one that does not open under the link's key, or
 //! whose prefix salt is not the piece salt of this thing's dedup secret and that key, is no piece
@@ -22,9 +26,11 @@
 //! Rows: `fl/` + blob ID + tid, in the class of the body that freed them (a memory commit's are
 //! memory rows, gone at a restart as the pieces are).
 
+use crate::engine::judge::Judge;
 use crate::engine::records::{self, Rd, Wr};
-use crate::engine::{Engine, Tx};
+use crate::engine::{Engine, State, Tx};
 use crate::error::{Error, Result};
+use osis_base::memo::Verdicts;
 use osis_base::{Ak, BlobId, CommitId, Link, Tid, Value};
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
@@ -50,7 +56,7 @@ pub struct Freed {
     pub link: Link,
     /// Known to be a chunk (a level-1 node's child): judged without its bytes.
     leaf: bool,
-    /// Judged freed at least once: walked, its bytes gone here, kept out of the store.
+    /// Judged freed: walked, its bytes gone here, its key gone.
     judged: bool,
     memory: bool,
 }
@@ -60,8 +66,8 @@ impl Freed {
         Freed { tid, link, leaf, judged: false, memory }
     }
 
-    fn key(&self) -> Vec<u8> {
-        key(&self.link.blob, &self.tid)
+    fn row(&self) -> (BlobId, Tid) {
+        (self.link.blob, self.tid)
     }
 
     fn encode(&self) -> Vec<u8> {
@@ -85,50 +91,37 @@ fn key(b: &BlobId, t: &Tid) -> Vec<u8> {
     [records::FREED, &b.0, t.as_bytes()].concat()
 }
 
-/// The `FREED_OF` row of `key(b, t)`.
-fn key_of(b: &BlobId, t: &Tid) -> Vec<u8> {
-    [records::FREED_OF, t.as_bytes(), &b.0].concat()
-}
-
 /// Removes row `(b, t)`, shredded, with its index entries.
 fn remove_row(tx: &mut Tx<'_>, b: &BlobId, t: &Tid) -> Result<()> {
-    tx.txn.remove_local(&key(b, t), Shred::Yes)?;
-    tx.txn.remove_local(&key_of(b, t), Shred::Yes)?;
+    let Some(f) = tx.core.ix.freed_rows.remove(&(*b, *t)) else { return Ok(()) };
+    tx.in_class(f.memory, |tx| Ok(tx.txn.remove_local(&key(b, t), Shred::Yes)?))?;
+    tx.core.ix.freed_on.remove(t, b);
     tx.core.ix.freed.remove(&(*b, *t));
     Ok(())
 }
 
-/// A row a link's blob key may have been committed in (one waiting for a node blob) is
-/// overwritten and removed shredded (spec/history.md §8: a dropped body's keys go).
-/// A judged row is indexed (`Indexes::freed`): sync deletes it wherever an entry of it is.
-fn put(tx: &mut Tx<'_>, f: &Freed) -> Result<()> {
-    tx.in_class(f.memory, |tx| {
-        tx.txn.put_local(&f.key(), &f.encode(), Shred::Yes)?;
-        Ok(tx.txn.put_local(&key_of(&f.link.blob, &f.tid), &[], Shred::Yes)?)
-    })?;
-    if f.judged {
-        tx.core.ix.freed.insert((f.link.blob, f.tid), Arc::new(f.clone()));
-    }
+/// Writes row `f`: a row a link's blob key may have been committed in (one waiting for a node
+/// blob) is overwritten and removed shredded (spec/history.md §8: a dropped body's keys go).
+fn put(tx: &mut Tx<'_>, f: Freed) -> Result<()> {
+    tx.in_class(f.memory, |tx| Ok(tx.txn.put_local(&key(&f.link.blob, &f.tid), &f.encode(), Shred::Yes)?))?;
+    tx.core.ix.freed_on.insert(f.tid, f.link.blob);
+    tx.core.ix.freed_rows.insert(f.row(), Arc::new(f));
     Ok(())
 }
 
-fn remove(tx: &mut Tx<'_>, f: &Freed) -> Result<()> {
-    remove_row(tx, &f.link.blob, &f.tid)
-}
-
-/// Loads the judged rows into `Indexes::freed` (an open or reload).
+/// Loads the rows into `Indexes::freed_rows` (an open or reload), each walked one into
+/// `Indexes::freed` as it was left: the table judges each again.
 pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
-    for f in rows(tx, records::FREED)? {
+    let rows = tx.scan_rows(records::FREED, |k, v| Freed::decode(k, &v))?;
+    for f in rows {
+        let f = Arc::new(f);
         if f.judged {
-            tx.core.ix.freed.insert((f.link.blob, f.tid), Arc::new(f));
+            tx.core.ix.freed.insert(f.row(), f.clone());
         }
+        tx.core.ix.freed_on.insert(f.tid, f.link.blob);
+        tx.core.ix.freed_rows.insert(f.row(), f);
     }
     Ok(())
-}
-
-fn rows(tx: &mut Tx<'_>, prefix: &[u8]) -> Result<Vec<Freed>> {
-    let out = tx.scan_rows(prefix, |k, v| Freed::decode(&[prefix.get(records::FREED.len()..).unwrap_or_default(), k].concat(), &v))?;
-    Ok(out)
 }
 
 /// The links part `ai` of held commit `c` holds: its delta's tree roots and pages, or, held as its
@@ -152,169 +145,167 @@ pub(crate) fn part_links(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Vec
 }
 
 /// Part `ai` of `c` drops (or its delta goes, held on as its leftover): the links it holds join
-/// its thing's freed set first, to be judged at the transaction's end. A link already in the set
-/// stays as it is, judged again then too (the source dropping may be what it waited for).
+/// its thing's freed set first, judged at the transaction's end. A link already in the set stays
+/// as it is.
 pub(crate) fn free_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
     let Some(m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     let Some(a) = m.header.aspects.get(ai) else { return Ok(()) };
     let (tid, memory) = (a.tid, m.view.memory);
     for link in part_links(tx, c, ai)? {
-        let blob = link.blob;
         add(tx, Freed::new(tid, link, false, memory))?;
-        tx.core.freed_due.insert((tid, blob));
     }
     Ok(())
 }
 
-/// Adds `f` unless its piece is in the set already. Whether it was added.
-fn add(tx: &mut Tx<'_>, f: Freed) -> Result<bool> {
-    if tx.txn.get_local(&f.key())?.is_some() {
-        return Ok(false);
+/// Adds `f` unless its piece is in the set already.
+fn add(tx: &mut Tx<'_>, f: Freed) -> Result<()> {
+    if tx.core.ix.freed_rows.contains_key(&f.row()) {
+        return Ok(());
     }
-    put(tx, &f)?;
-    Ok(true)
+    put(tx, f)
 }
 
-/// What a judgment of some freed rows found (`Engine::judge_freed`).
-#[derive(Clone, Debug, Default)]
-pub struct Judgment {
-    /// Freed: to delete wherever an entry of it is.
-    pub freed: Vec<Freed>,
-    /// Those of `freed` judged freed for the first time (walked, their keys gone) or judged again
-    /// as their wait ended: their bytes go here and their entries are judged again (a row judged
-    /// outside its unit's pass is deleted by that unit's next pass).
-    pub fresh: BTreeSet<BlobId>,
+/// What a freed link's verdict says of it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fate {
+    /// A held source of its thing reaches it, or it is no piece of its thing by its link: it
+    /// leaves the set.
+    Leaves,
+    /// Its judgement needs a node blob not held: a held source's tree is not whole here (or not
+    /// counted yet), or it is a node not held. Not deleted meanwhile.
+    Waits,
+    /// Freed and not walked yet: walked now.
+    Walk,
+    /// Freed, walked: deleted wherever an entry of it is.
+    Freed,
 }
 
-/// The rows added this transaction, and the waiting rows of their things (a source dropped may
-/// be what they waited for), judged at its end: a judged one keeps no key. What it freed is
-/// handed to node-sync (`Engine::freed_feed`), waiting rows judged freed again included: no pass
-/// may have them in scope.
-pub(crate) fn settle_due(tx: &mut Tx<'_>) -> Result<()> {
-    let mut due = std::mem::take(&mut tx.core.freed_due);
-    let things: BTreeSet<Tid> = due.iter().map(|x| x.0).collect();
-    due.extend(tx.core.freed_waits.values().flatten().filter(|(t, _)| things.contains(t)));
-    let mut fs = Vec::new();
-    for (t, b) in due {
-        fs.extend(rows(tx, &key(&b, &t))?);
+/// The table's place in the fixed order (`memo::Verdicts`): after the reach table, whose counts
+/// it reads (`tree_refs::STRATUM`).
+pub(crate) const STRATUM: u8 = 5;
+
+/// The freed table (`Core::freed`): each freed link's fate.
+pub(crate) type Table = Verdicts<(BlobId, Tid), Fate>;
+
+/// A new table, its subjects the keys of `Indexes::freed_rows`.
+pub(crate) fn table(rows: &crate::engine::maps::JMap<(BlobId, Tid), Arc<Freed>>) -> Table {
+    Verdicts::new("freed", STRATUM, rows.feed(), rows.removals())
+}
+
+/// The fate of freed link `k` (the module doc), from its row, its thing's counted reach
+/// (`tree_refs::Reaches`, counted at the transaction's end before this table judges) and the
+/// held blob it names.
+fn judge(j: &mut Judge<'_, '_>, k: &(BlobId, Tid)) -> Fate {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("freed: judged", 1);
+    let st = j.st();
+    let (b, t) = k;
+    let Some(f) = st.ix.freed_rows.get(k).cloned() else { return Fate::Leaves };
+    // no dedup secret: nothing is a piece of the thing by any link
+    let Some(d) = st.dedup(t) else { return Fate::Leaves };
+    // what a held source links below a node not held is unknown: every link of the thing waits
+    if st.reach.missing(t).is_none_or(|m| !m.is_empty()) {
+        return Fate::Waits;
     }
-    judge(tx, fs)?;
+    if st.reach.links(t, b) {
+        return Fate::Leaves;
+    }
+    if f.judged {
+        return Fate::Freed;
+    }
+    match j.blob(b) {
+        Ok(Some(bytes)) if piece_of(Some(&d), &bytes, &f.link) => Fate::Walk,
+        Ok(Some(_)) => Fate::Leaves,
+        // a chunk not held is judged without its bytes: what deletes it names this thing's piece
+        // salt, which another thing's blob does not bear
+        Ok(None) if f.leaf => Fate::Walk,
+        Ok(None) | Err(_) => Fate::Waits,
+    }
+}
+
+/// Whether the held state agrees with fate `v` of row `k`: it is in the set as sync deletes it
+/// (`Indexes::freed`) exactly while freed and walked.
+fn agrees(st: &State, k: &(BlobId, Tid), v: &Fate) -> bool {
+    let row = st.ix.freed_rows.get(k);
+    let deleted = st.ix.freed.contains_key(k);
+    match v {
+        Fate::Leaves => row.is_none(),
+        Fate::Waits => !deleted,
+        Fate::Walk => false,
+        Fate::Freed => row.is_some_and(|f| f.judged) && deleted,
+    }
+}
+
+/// Acts on every freed link whose fate the held state disagrees with: the counts first
+/// (`tree_refs::settle`), then the rows, until no fate is due (a walk's links join the set and
+/// are judged in turn). Costs the rows judged and the walk of the nodes they free, plus the
+/// counts' moves.
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+    crate::engine::tree_refs::settle(tx)?;
+    let mut guard = osis_base::loop_guard::LoopGuard::new("retention::freed::settle (the links a walk adds)");
+    loop {
+        let Some(mut t) = tx.core.freed.take() else { return Ok(()) };
+        if !t.may_be_due() {
+            tx.core.freed = Some(t);
+            return Ok(());
+        }
+        let keys = t.due(tx, |tx, k| tx.core.ix.freed_rows.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k), |tx, k, v| agrees(&tx.core.st, k, v));
+        let memory_only = tx.txn.is_memory();
+        let out: Vec<((BlobId, Tid), Fate)> = keys.into_iter().filter(|k| !memory_only || tx.core.ix.freed_rows.get(k).is_some_and(|f| f.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+        tx.core.freed = Some(t);
+        if out.is_empty() {
+            return Ok(());
+        }
+        let rows = tx.core.ix.freed_rows.len() as u64;
+        guard.round(out.len() as u64, || (rows + 2, format!("{rows} freed links")));
+        for (k, v) in out {
+            act(tx, &k, v)?;
+        }
+    }
+}
+
+/// Makes row `k` agree with fate `v`.
+fn act(tx: &mut Tx<'_>, k: &(BlobId, Tid), v: Fate) -> Result<()> {
+    let Some(f) = tx.core.ix.freed_rows.get(k).cloned() else { return Ok(()) };
+    match v {
+        Fate::Leaves => remove_row(tx, &k.0, &k.1),
+        Fate::Waits => {
+            tx.core.ix.freed.remove(k);
+            Ok(())
+        }
+        Fate::Freed => {
+            tx.core.ix.freed.insert(*k, f);
+            Ok(())
+        }
+        Fate::Walk => walk(tx, (*f).clone()),
+    }
+}
+
+/// Walks freed link `f`: a node's links join the set, its bytes go here, and it keeps no key,
+/// only its thing's piece salt (spec/sync-compaction.md §1: freed, the node keeps its blob ID).
+fn walk(tx: &mut Tx<'_>, mut f: Freed) -> Result<()> {
+    // counted: tests read how much a deletion walks in all
+    osis_base::costs::count("freed: walked", 1);
+    let t = f.tid;
+    let Some(d) = tx.core.dedup(&t) else { return Ok(()) };
+    if let Some(bytes) = tx.blobs.get(&f.link.blob)? {
+        if !f.leaf
+            && let Some((leaf, links)) = crate::engine::large::kids_of(Some(&d), &crate::engine::large::opens(&f.link), &bytes)
+        {
+            for link in links {
+                add(tx, Freed::new(t, link, leaf, f.memory))?;
+            }
+        }
+        tx.blobs.release(&f.link.blob, f.memory)?;
+    }
+    f.judged = true;
+    f.link.salt = osis_crypto::piece_salt(&d, &f.link.key);
+    f.link.key = [0; 32];
+    let k = f.row();
+    let f = Arc::new(f);
+    put(tx, (*f).clone())?;
+    tx.core.ix.freed.insert(k, f);
     Ok(())
-}
-
-/// Judges freed rows `fs` (the module doc): those a held source of their thing reaches leave
-/// the set; the rest are freed, a node's links joining the set and judged in turn; one needing a
-/// node blob not held waits for it (`Core::freed_waits`). Costs the rows given and the walk of
-/// the nodes they free, plus a memo hit per source of each thing.
-fn judge(tx: &mut Tx<'_>, fs: Vec<Freed>) -> Result<Judgment> {
-    // counted: tests read how much a deletion judges in all
-    osis_base::costs::count("freed: rows judged", fs.len() as u64);
-    let mut by_thing: BTreeMap<Tid, Vec<Freed>> = BTreeMap::new();
-    for f in fs {
-        by_thing.entry(f.tid).or_default().push(f);
-    }
-    let mut out = Judgment::default();
-    for (t, mut fs) in by_thing {
-        // no dedup secret: nothing is a piece of the thing by any link
-        let Some(d) = tx.core.dedup(&t) else {
-            for f in &fs {
-                remove(tx, f)?;
-            }
-            continue;
-        };
-        loop {
-            let blobs: BTreeSet<BlobId> = fs.iter().map(|f| f.link.blob).collect();
-            let refs = crate::engine::tree_refs::tree_refs_in(tx, &t, &blobs)?;
-            // what a held source links below a node not held is unknown: every link waits
-            if !refs.missing.is_empty() {
-                for m in refs.missing {
-                    tx.core.freed_waits.entry(m).or_default().extend(blobs.iter().map(|b| (t, *b)));
-                }
-                break;
-            }
-            let mut kids = Vec::new();
-            for mut f in std::mem::take(&mut fs) {
-                if refs.blobs.contains(&f.link.blob) {
-                    remove(tx, &f)?;
-                    continue;
-                }
-                if !f.judged {
-                    match tx.blobs.get(&f.link.blob)? {
-                        Some(bytes) => {
-                            if !piece_of(Some(&d), &bytes, &f.link) {
-                                remove(tx, &f)?;
-                                continue;
-                            }
-                            if !f.leaf
-                                && let Some((leaf, links)) = crate::engine::large::kids_of(Some(&d), &crate::engine::large::opens(&f.link), &bytes)
-                            {
-                                kids.extend(links.into_iter().map(|link| Freed::new(t, link, leaf, f.memory)));
-                            }
-                            // its bytes go here (spec/sync-compaction.md §1: freed, the node keeps
-                            // its blob ID, no key)
-                            if tx.blobs.held(&f.link.blob)? {
-                                tx.blobs.release(&f.link.blob, f.memory)?;
-                            }
-                        }
-                        // a chunk not held is judged without its bytes: what deletes it names
-                        // this thing's piece salt (below), which another thing's blob does not bear
-                        None if f.leaf => {}
-                        None => {
-                            tx.core.freed_waits.entry(f.link.blob).or_default().insert((t, f.link.blob));
-                            continue;
-                        }
-                    }
-                    f.judged = true;
-                    f.link.salt = osis_crypto::piece_salt(&d, &f.link.key);
-                    f.link.key = [0; 32];
-                    put(tx, &f)?;
-                    out.fresh.insert(f.link.blob);
-                }
-                out.freed.push(f);
-            }
-            for k in kids {
-                if add(tx, k.clone())? {
-                    fs.push(k);
-                }
-            }
-            if fs.is_empty() {
-                break;
-            }
-        }
-    }
-    Ok(out)
-}
-
-/// The rows of `blobs`, and those waiting for a node blob held now (judged again as it came),
-/// judged (`judge`). The waits it woke.
-fn judge_blobs(tx: &mut Tx<'_>, blobs: &BTreeSet<BlobId>) -> Result<(Judgment, Vec<BlobId>)> {
-    let mut fs = Vec::new();
-    let mut seen = BTreeSet::new();
-    for b in blobs {
-        for f in rows(tx, &[records::FREED, &b.0].concat())? {
-            seen.insert((f.tid, f.link.blob));
-            fs.push(f);
-        }
-    }
-    let waits: Vec<BlobId> = tx.core.freed_waits.keys().copied().collect();
-    let (mut woke, mut woken) = (Vec::new(), BTreeSet::new());
-    for w in waits {
-        if !tx.blobs.held(&w)? {
-            continue;
-        }
-        woke.push(w);
-        for (t, b) in tx.core.freed_waits.get(&w).cloned().unwrap_or_default() {
-            if seen.insert((t, b)) {
-                woken.insert(b);
-                fs.extend(rows(tx, &key(&b, &t))?);
-            }
-        }
-    }
-    let mut j = judge(tx, fs)?;
-    // a woken row may be another unit's: its entries are judged again (`Judgment::fresh`)
-    let again: Vec<BlobId> = j.freed.iter().map(|f| f.link.blob).filter(|b| woken.contains(b)).collect();
-    j.fresh.extend(again);
-    Ok((j, woke))
 }
 
 /// The forgotten parts of things this node lost read access to (`retention::forget`): their
@@ -323,18 +314,12 @@ fn judge_blobs(tx: &mut Tx<'_>, blobs: &BTreeSet<BlobId>) -> Result<(Judgment, V
 /// link (`piece_of`) are this node's to drop. The blobs to release.
 /// `aspects`, `parts`: those forgotten, sources no more though still indexed meanwhile.
 pub(crate) fn lost(tx: &mut Tx<'_>, things: &BTreeSet<Tid>, roots: BTreeMap<Tid, Vec<Link>>, aspects: &BTreeSet<(Tid, Ak)>, parts: &BTreeMap<CommitId, BTreeSet<usize>>) -> Result<BTreeSet<BlobId>> {
-    // the rows of `things` alone, found by thing
     for t in things {
-        let blobs = tx.scan_rows(&[records::FREED_OF, t.as_bytes()].concat(), |k, _| Ok(BlobId(Rd::new(k).arr()?)))?;
+        let blobs: Vec<BlobId> = tx.core.ix.freed_on.of(t).into_iter().copied().collect();
         for b in blobs {
             remove_row(tx, &b, t)?;
         }
     }
-    // their waits go too: nothing is fetched for a thing lost
-    tx.core.freed_waits.retain(|_, s| {
-        s.retain(|(t, _)| !things.contains(t));
-        !s.is_empty()
-    });
     let mut out = BTreeSet::new();
     for (t, mut todo) in roots {
         let dedup = tx.core.dedup(&t);
@@ -383,21 +368,6 @@ pub(crate) fn kept_refs(tx: &mut Tx<'_>, t: &Tid, blobs: &BTreeSet<BlobId>, aspe
 }
 
 impl Engine {
-    /// Judges the freed rows of `blobs` now, and those waiting for a node blob held now
-    /// (`retention::freed`): what to delete, and which of it to release here.
-    pub fn judge_freed(&mut self, blobs: &BTreeSet<BlobId>) -> Result<Judgment> {
-        let (j, woke) = self.run(|tx| judge_blobs(tx, blobs))?;
-        for w in woke {
-            self.core.freed_waits.remove(&w);
-        }
-        Ok(j)
-    }
-
-    /// The node blobs freed-set judgments wait for (`Core::freed_waits`): to fetch.
-    pub fn freed_wants(&self) -> impl Iterator<Item = &BlobId> + '_ {
-        self.core.freed_waits.keys()
-    }
-
     /// Freed links gone from every unit entry known here: they leave the set.
     pub fn freed_done(&mut self, done: &[(Tid, BlobId)]) -> Result<()> {
         if done.is_empty() {
@@ -411,19 +381,17 @@ impl Engine {
         })
     }
 
-    /// Tests: whether blob `b` was judged freed here, under any thing.
+    /// Every freed link held (tests).
     #[cfg(test)]
-    pub(crate) fn is_freed(&mut self, b: &BlobId) -> Result<bool> {
-        let prefix = [records::FREED, &b.0].concat();
-        self.read(|tx| Ok(rows(tx, &prefix)?.iter().any(|f| f.judged)))
+    pub(crate) fn freed_links(&self) -> Vec<Freed> {
+        self.core.ix.freed_rows.values().map(|f| (**f).clone()).collect()
     }
 
-    /// Every freed link held.
+    /// The freed links sync deletes (tests: `Indexes::freed`).
     #[cfg(test)]
-    pub(crate) fn freed_links(&mut self) -> Result<Vec<Freed>> {
-        self.read(|tx| rows(tx, records::FREED))
+    pub(crate) fn freed_now(&self) -> BTreeSet<BlobId> {
+        self.core.ix.freed.keys().map(|k| k.0).collect()
     }
-
 }
 
 #[cfg(test)]
@@ -462,10 +430,9 @@ mod tests {
         (lp, t, a, cs)
     }
 
-    /// Judges every freed row (`Engine::judge_freed` of every blob in the set).
-    fn judge_all(e: &mut Engine) -> Judgment {
-        let all: BTreeSet<BlobId> = e.freed_links().unwrap().iter().map(|f| f.link.blob).collect();
-        e.judge_freed(&all).unwrap()
+    /// A transaction that changes nothing: its end settles what moved outside one.
+    fn settle(e: &mut Engine) {
+        e.run(|_| Ok(())).unwrap();
     }
 
     /// The blobs part 0 of `c` reaches (its value's tree).
@@ -491,23 +458,15 @@ mod tests {
         let e = &mut lp.peers[0].engine;
         let trees: Vec<BTreeSet<BlobId>> = cs.iter().map(|c| tree(e, &t, c)).collect();
         e.drop_body(&cs[0], &t, &a).unwrap();
-        let j = judge_all(e);
         let want: BTreeSet<BlobId> = trees[0].iter().filter(|b| !trees[1].contains(b) && !trees[2].contains(b)).copied().collect();
         assert!(!want.is_empty() && want.len() < trees[0].len(), "an edit leaves some pieces, shares the rest");
-        assert_eq!(j.freed.iter().map(|f| f.link.blob).collect::<BTreeSet<_>>(), want, "freed: the dropped body's pieces nothing held links");
+        assert_eq!(e.freed_now(), want, "freed: the dropped body's pieces nothing held links");
         // judged in the drop's transaction: no key of a freed piece stays (spec/history.md §8 Dropping a body)
-        assert!(e.freed_links().unwrap().iter().all(|f| f.judged && f.link.key == [0; 32]), "freed links keep no key");
-        assert_eq!(e.freed_wants().count(), 0);
-        assert!(want.iter().all(|b| e.is_freed(b).unwrap()), "freed as judged (`Engine::freed`)");
-        assert!(j.freed.iter().all(|f| f.tid == t), "freed on its thing");
-        // judged again: the same set
-        assert_eq!(judge_all(e).freed.len(), want.len());
-        for b in &want {
-            assert!(e.is_freed(b).unwrap());
-        }
+        assert!(e.freed_links().iter().all(|f| f.judged && f.link.key == [0; 32] && f.tid == t), "freed links on their thing keep no key");
+        assert!(want.iter().all(|b| !e.has_blob(b)), "their bytes went");
         let done: Vec<(Tid, BlobId)> = want.iter().map(|b| (t, *b)).collect();
         e.freed_done(&done).unwrap();
-        assert!(e.freed_links().unwrap().is_empty());
+        assert!(e.freed_links().is_empty());
         // a snapshot is a source by its links too (its frontiers are no values)
         let s1 = e.snapshot(&t, &a).unwrap().unwrap();
         assert_eq!(e.run(|tx| part_links(tx, &s1, 0)).unwrap().len(), 1, "a snapshot links its value's root");
@@ -522,10 +481,10 @@ mod tests {
         let per_chunk = |n: usize| {
             let (mut lp, t, _, cs) = replaces_of(n);
             let e = &mut lp.peers[0].engine;
-            e.core.tree_reach.clear();
+            e.core.reach.forget_all();
             let chunks = tree(e, &t, &cs[2]).len();
             e.tree_refs(&t, &BTreeSet::new()).unwrap();
-            let (links, bytes) = e.core.tree_reach[&t].approx_bytes();
+            let (links, bytes) = e.core.reach.of(&t).unwrap().approx_bytes();
             assert!(links >= chunks, "every chunk counted");
             bytes / links
         };
@@ -536,8 +495,8 @@ mod tests {
     }
 
     // spec/sync-compaction.md §1 freed links (a judgment needs every node blob of the held sources'
-    // trees): a held body's tree node not held blocks its thing's judgments, which ask for it;
-    // once it is held, the next judgment of anything judges them.
+    // trees): a held body's tree node not held blocks its thing's judgments; the transaction
+    // that holds it judges them.
     #[test]
     fn a_held_sources_missing_node_waits() {
         let (mut lp, t, a, cs) = three_replaces();
@@ -545,15 +504,14 @@ mod tests {
         let root = e.run(|tx| part_links(tx, &cs[1], 0)).unwrap()[0];
         let bytes = e.blob(&root.blob).unwrap().unwrap();
         e.run(|tx| tx.blobs.release(&root.blob, false)).unwrap();
+        // a held source's node released (only a test does so): its counted trees are read anew
+        e.core.reach.forget_all();
         e.drop_body(&cs[0], &t, &a).unwrap();
-        let j = judge_all(e);
-        assert!(j.freed.is_empty(), "nothing judged while a held tree is unknown");
-        assert!(e.freed_wants().any(|b| *b == root.blob), "the node is asked for");
-        assert!(e.freed_links().unwrap().iter().all(|f| !f.judged && f.link.key != [0; 32]), "a waiting link keeps its key");
+        assert!(e.freed_now().is_empty(), "nothing freed while a held tree is unknown");
+        assert!(e.core.reach.missing(&t).unwrap().contains(&root.blob), "the node is missing");
+        assert!(e.freed_links().iter().all(|f| !f.judged && f.link.key != [0; 32]), "a waiting link keeps its key");
         e.put_blobs(vec![(root.blob, bytes)]).unwrap();
-        let j = e.judge_freed(&BTreeSet::new()).unwrap();
-        assert!(!j.freed.is_empty() && j.fresh.len() == j.freed.len(), "judged once the node came");
-        assert_eq!(e.freed_wants().count(), 0);
+        assert!(!e.freed_now().is_empty() && e.freed_links().iter().all(|f| f.judged), "judged once the node came");
     }
 
     // spec/sync-compaction.md §1 freed links (a held source's node not held blocks judgments until held): a
@@ -567,7 +525,7 @@ mod tests {
         let bytes = e.blob(&root.blob).unwrap().unwrap();
         e.run(|tx| tx.blobs.release(&root.blob, false)).unwrap();
         // a held source's node released (only a test does so): its counted trees are read anew
-        e.core.tree_reach.clear();
+        e.core.reach.forget_all();
         let ask = BTreeSet::from([root.blob]);
         assert!(e.tree_refs(&t, &ask).unwrap().missing.contains(&root.blob), "not held: missing");
         let held_and_asked = |tx: &mut crate::engine::Tx<'_>| -> Result<()> {
@@ -585,28 +543,76 @@ mod tests {
         assert!(e.tree_refs(&t, &ask).unwrap().missing.contains(&root.blob), "a failed transaction's read went");
     }
 
-    // spec/sync-compaction.md §1 freed links: a link judged freed whose next judgment waits for a held
-    // source's node (a co-writer's new tree not fetched yet) is handed on again once the node
-    // comes, as one judged anew: its entries are judged again under their own unit, whichever
-    // pass woke it, so its delete at peers is not stranded.
+    // spec/sync-compaction.md §1 freed links: a link judged freed whose judgment waits for a held
+    // source's node (a co-writer's new tree not fetched yet) is not deleted meanwhile, and is
+    // handed on again once the node comes (`Engine::freed_feed`), so its delete at peers is not
+    // stranded.
     #[test]
-    fn a_judged_link_woken_from_a_wait_is_handed_on() {
+    fn a_judged_link_waits_and_is_handed_on_again() {
         let (mut lp, t, a, cs) = three_replaces();
         let e = &mut lp.peers[0].engine;
         e.drop_body(&cs[0], &t, &a).unwrap();
-        let freed: BTreeSet<BlobId> = judge_all(e).freed.iter().map(|f| f.link.blob).collect();
+        let freed = e.freed_now();
         assert!(!freed.is_empty());
         let root = e.run(|tx| part_links(tx, &cs[1], 0)).unwrap()[0];
         let bytes = e.blob(&root.blob).unwrap().unwrap();
         e.run(|tx| tx.blobs.release(&root.blob, false)).unwrap();
         // a held source's node released (only a test does so): its counted trees are read anew
-        e.core.tree_reach.clear();
-        assert!(judge_all(e).freed.is_empty(), "judged links wait while a held tree is unknown");
+        e.core.reach.forget_all();
+        settle(e);
+        assert!(e.freed_now().is_empty(), "judged links wait while a held tree is unknown");
+        let mut feed = e.freed_feed();
         e.put_blobs(vec![(root.blob, bytes)]).unwrap();
-        let j = e.judge_freed(&BTreeSet::new()).unwrap();
-        let got: BTreeSet<BlobId> = j.freed.iter().map(|f| f.link.blob).collect();
-        assert_eq!(got, freed, "judged again once the node came");
-        assert_eq!(j.fresh, freed, "handed on so their units judge them again");
+        assert_eq!(e.freed_now(), freed, "judged again once the node came");
+        let fed: BTreeSet<BlobId> = feed.added().into_iter().map(|k| k.0).collect();
+        assert_eq!(fed, freed, "handed on so their units judge them again");
+    }
+
+    // spec/sync-compaction.md §1 freed links (one a held source's tree reaches leaves the set,
+    // kept): a link judged freed that a body held later links again leaves the set, not deleted
+    // at peers.
+    #[test]
+    fn a_freed_link_a_held_body_links_again_leaves() {
+        let (mut lp, t, a, cs) = three_replaces();
+        let e = &mut lp.peers[0].engine;
+        let root = e.run(|tx| part_links(tx, &cs[0], 0)).unwrap()[0];
+        let bytes: Vec<(BlobId, Vec<u8>)> = tree(e, &t, &cs[0]).into_iter().map(|b| (b, e.blob(&b).unwrap().unwrap())).collect();
+        e.drop_body(&cs[0], &t, &a).unwrap();
+        assert!(!e.freed_now().is_empty());
+        // the dropped body's root linked again by a value of another aspect, its tree fetched again
+        lp.advance(1000);
+        let mut m = Mutation::new();
+        m.set(t, &Ak::new("x:c.0").unwrap(), &Value::Link(Box::new(root))).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        let e = &mut lp.peers[0].engine;
+        assert!(e.freed_now().is_empty(), "nothing deleted while the linked tree is not held");
+        e.put_blobs(bytes).unwrap();
+        assert!(e.freed_now().is_empty() && e.freed_links().is_empty(), "every freed link left the set");
+    }
+
+    // notes/principles.md (check scaling), notes/verdicts-design.md (a verdict judged only as
+    // what it reads moves): with n freed links held, an edit of their thing on another aspect
+    // judges the thing's count once and no freed link, at n and 10n.
+    #[test]
+    fn an_edit_beside_freed_links_judges_none() {
+        let work = |n: usize| {
+            let (mut lp, t, a, cs) = replaces_of(n);
+            let e = &mut lp.peers[0].engine;
+            e.drop_body(&cs[0], &t, &a).unwrap();
+            assert!(!e.freed_now().is_empty());
+            lp.advance(1000);
+            osis_base::costs::take();
+            let mut m = Mutation::new();
+            m.set(t, &Ak::new("x:c.0").unwrap(), &Value::Int(1)).unwrap();
+            lp.peers[0].commit(m).unwrap();
+            let costs = osis_base::costs::take();
+            let c = |k: &str| costs.iter().filter(|x| x.0 == k).map(|x| x.2).sum::<u64>();
+            (lp.peers[0].engine.freed_links().len(), c("tree refs: things judged"), c("freed: judged"))
+        };
+        let ((rows, things, judged), (rows10, things10, judged10)) = (work(256 << 10), work(2560 << 10));
+        assert!(rows > 0 && rows10 > 0, "freed links held");
+        assert_eq!((things, judged), (1, 0), "at n");
+        assert_eq!((things10, judged10), (1, 0), "at 10n");
     }
 
     /// A writer of t1 who reads t2 sets a t1 value to `forge(t2's value link, t1's dedup secret,
@@ -635,9 +641,8 @@ mod tests {
         let e = &mut lp.peers[0].engine;
         assert_eq!(e.run(|tx| part_links(tx, &cs[0], 0)).unwrap(), vec![l], "t1's body links t2's root");
         e.drop_body(&cs[0], &t1, &a).unwrap();
-        let j = judge_all(e);
-        assert!(j.freed.is_empty(), "nothing of t2 freed under t1");
-        assert!(e.freed_links().unwrap().is_empty(), "the link leaves the set");
+        assert!(e.freed_now().is_empty(), "nothing of t2 freed under t1");
+        assert!(e.freed_links().is_empty(), "the link leaves the set");
         assert!(live.iter().all(|b| e.has_blob(b)), "t2's tree held");
     }
 
@@ -707,8 +712,7 @@ mod tests {
         })
         .unwrap();
         e.drop_body(&cs[0], &t1, &a).unwrap();
-        let j = judge_all(e);
-        assert!(j.freed.iter().any(|f| f.link.blob == id), "t1's node freed");
+        assert!(e.freed_now().contains(&id), "t1's node freed");
         (lp, t1, chunks)
     }
 
@@ -757,7 +761,7 @@ mod tests {
         m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Link(Box::new(wrong))).unwrap();
         lp.peers[0].commit(m).unwrap();
         let e = &mut lp.peers[0].engine;
-        e.core.tree_reach.clear();
+        e.core.reach.forget_all();
         assert_eq!(e.tree_refs(&t, &tree).unwrap().blobs, tree, "the live tree stays linked");
     }
 
@@ -770,7 +774,7 @@ mod tests {
             let (mut lp, t, a, cs) = replaces_of(n);
             let e = &mut lp.peers[0].engine;
             e.drop_body(&cs[0], &t, &a).unwrap();
-            e.freed_links().unwrap().len()
+            e.freed_links().len()
         };
         let (small, big) = (freed(256 << 10), freed(2560 << 10));
         assert!(small > 0, "an edit frees some pieces");

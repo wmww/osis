@@ -444,7 +444,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<bool> {
             tx.txn.remove_local(&[crate::engine::records::CREATED, t.as_bytes()].concat(), Shred::Yes)?;
             tx.core.ix.held.forget_record(t);
             tx.core.note_record(*t);
-            tx.core.tree_reach.remove(t);
+            tx.core.reach.forget(t);
         }
     }
     tx.core.update_timelines();

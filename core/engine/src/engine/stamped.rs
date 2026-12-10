@@ -65,6 +65,9 @@ pub struct State {
     /// (spec/sync-set.md §2). In memory only: sync holds the link durably and follows it again
     /// at a start.
     pub(crate) followed_links: crate::per_unit::heads::FollowedLinks,
+    /// The trees of each thing's sources, counted as their roots moved (`tree_refs`), read by
+    /// (thing, blob): stamped, so a verdict reads them.
+    pub(crate) reach: super::tree_refs::Reaches,
 }
 
 impl std::ops::Deref for super::Core {

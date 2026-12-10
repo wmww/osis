@@ -47,12 +47,9 @@ pub const FORGOTTEN_NAMES: &[u8] = b"fn/";
 /// A forgotten coverer's covers while something names it (`retention::handed`): `cv/` + commit ID,
 /// per aspect the covers its part dropped under; a memory coverer's in memory.
 pub const HANDED: &[u8] = b"cv/";
-/// Freed links (`retention::freed`): `fl/` + blob ID + tid, flags, the author's tid and the link,
-/// in the class of the body that freed them.
+/// Freed links (`retention::freed`): `fl/` + blob ID + tid, flags and the link, in the class of
+/// the body that freed them.
 pub const FREED: &[u8] = b"fl/";
-/// Each freed link again by its thing: `ft/` + tid + blob ID, empty, in its row's class (a
-/// forgetting finds its things' rows by prefix).
-pub const FREED_OF: &[u8] = b"ft/";
 /// Timers: `x/` + T (8 bytes, big endian) + commit ID + part index (4 bytes), the kind.
 pub const TIMER: &[u8] = b"x/";
 /// Each timer again by its part: `xc/` + commit ID + part index + T, empty (a forgetting finds

@@ -4,7 +4,7 @@
 Tess's goals: no size cap from lists, small snapshots, one mechanism; a node that cannot read learns no tree shape (which pieces belong to which commit, which pieces edits share).
 
 ## Principle
-A link is what reads its blob. A piece goes once no held body or live state of its thing links it (`Core::tree_reach`); a writer of a unit carrying the thing deletes it at stores by the head write key (spec/sync-store.md §6), the Delete naming the piece salt its thing gives it, the one thing a store checks about the piece.
+A link is what reads its blob. A piece goes once no held body or live state of its thing links it (`State::reach`, `engine::tree_refs`); a writer of a unit carrying the thing deletes it at stores by the head write key (spec/sync-store.md §6), the Delete naming the piece salt its thing gives it, the one thing a store checks about the piece.
 
 ## The link
 - `LINK := [content hash, blob ID, suite || key, salt]` (spec/data-model.md §5, §6) everywhere a LINK stands: value roots, tree-node children, page links, link pages, header lists, a linked frontier.

@@ -24,7 +24,7 @@ Counted with a per-thread count of stamped reads and writes by container in `osi
 ## The engine's state
 `Core` splits in two (piece 4):
 - **`State`**: every fact a read or judgement reads: `Indexes`, the held set, `held::Timelines` with `osis_perm::Timeline` inside, `sides`, `schemas`, identity, `sourced_elsewhere` and the other index-like fields. Every map in it is a persistent ordered map, so `State: Clone + Send + Sync` and a clone costs one pointer copy per field.
-- **`Work`**: what only the writer touches: the transaction's scratch (`states`, `pages`, `written`, `listed_before`, the stale lists, `waits`), events, sessions, the compaction trigger, every `Effects` and `Feed`, the clock's wakes, followers' state, `tree_reach`, test faults.
+- **`Work`**: what only the writer touches: the transaction's scratch (`states`, `pages`, `written`, `listed_before`, the stale lists, `waits`), events, sessions, the compaction trigger, every `Effects` and `Feed`, the clock's wakes, followers' state, `reach_log`, test faults.
 - Memos, cutoff rows and stamp-keyed caches are shared by the writer and every view, behind locks.
 
 **Map values are small or persistent.** A path copy clones a node's sibling entries, so every map value is small and bounded, an `Arc` of a value replaced whole, or itself persistent. A set or list per key is one flattened persistent map keyed by (key, member): `osis_base::flat`'s `SetMap` and `NestMap`, under the engine's `JSetMap` and `JNested` and in `osis_perm::Timeline`. A per-key count is read from a count map beside it, not by counting.
@@ -51,7 +51,7 @@ Stamps come from one process-wide sequence, so stamps of different containers co
 - **`Memo::amend` patches only the entry it held** (by generation), leaving an entry a reader kept in between.
 - **A cache keyed by a live stamp** (`DecodedCommits`' record stamp, any keyed by `Stamps::stamp`) follows the same rule: a reader uses or fills an entry only at a live stamp at most `h`, else decodes without keeping. The pager's caches are keyed by version (The store view).
 - **A prefix first registered** (`Stamps::read_prefix`) takes the container's whole stamp, newer than every write, so such a read is view-only until the next view.
-- **Hand-kept caches** become memos first (piece 4): `Now`'s `ways` and `roles` inside `Timelines` (issues/derived-state-recomputed.md). `tree_reach`/`reach_log` go in `Work` and their callers (`live_trees`, `relink`) become writer calls.
+- **Hand-kept caches** become memos first (piece 4): `Now`'s `ways` and `roles` inside `Timelines` (issues/derived-state-recomputed.md). The counted tree reaches are a stamped container in `State` (`tree_refs::Reaches`, persistent per thing) that only the writer counts: their callers (`live_trees`, `relink`) become writer calls.
 
 **Concurrency.** Memo and row tables lock per access, never across a computation: two threads may compute one key (the later keep replaces the earlier). The cycle check is per thread, and another thread's hold is waited for, not taken as a cycle; a cutoff cycle panics, so the cutoffs form a DAG and waits cannot deadlock.
 

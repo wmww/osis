@@ -596,7 +596,13 @@ indexes! {
     /// `pend_awaits`' entries per pending commit.
     pub pend_awaited: JMap<CommitId, Arc<Vec<osis_keys::Need>>>,
     pub void: JSet<CommitId>,
-    /// Freed links judged freed, by (blob, thing) (`retention::freed`): what sync deletes.
+    /// Freed links, by (blob, thing) (`retention::freed`, rows `records::FREED`): the freed
+    /// table's subjects.
+    pub freed_rows: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
+    /// `freed_rows` by thing: the reach table's subjects (`tree_refs::settle`).
+    pub freed_on: JSetMap<Tid, osis_base::BlobId>,
+    /// Freed links walked, while their verdict says they are freed (`retention::freed`): what
+    /// sync deletes. Kept by the freed table, loaded as the rows were left.
     pub freed: JMap<(osis_base::BlobId, Tid), Arc<crate::retention::freed::Freed>>,
     /// The commit, parts and unopened sections each opened or sealed blob holds (`sync::bodies`).
     pub blob_parts: JMap<osis_base::BlobId, Arc<crate::sync::BlobOf>>,
@@ -900,6 +906,12 @@ pub struct Core {
     /// The handed table (`retention::handed`), its subjects `Indexes::handed`; out only while it
     /// judges.
     pub(crate) handed: Option<crate::retention::handed::Table>,
+    /// The reach table (`tree_refs::settle`), its subjects `Indexes::freed_on`; out only while it
+    /// judges.
+    pub(crate) reach_table: Option<tree_refs::Table>,
+    /// The freed table (`retention::freed`), its subjects `Indexes::freed_rows`; out only while it
+    /// judges.
+    pub(crate) freed: Option<crate::retention::freed::Table>,
     /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`; out only while
     /// it judges.
     pub(crate) forgotten: Option<crate::apply::unindex::ForgottenTable>,
@@ -1207,10 +1219,8 @@ pub struct Core {
     pub(crate) part_bounds: memo::Memo<CommitId, Arc<Vec<(u64, u64)>>>,
     /// The roots each source of a thing links (`Engine::tree_refs`, `memo`).
     pub(crate) tree_roots: memo::Memo<(Tid, tree_refs::Source), Arc<Vec<osis_base::Link>>>,
-    /// The trees of each thing's sources, counted as their roots moved (`tree_refs::Reach`).
-    pub(crate) tree_reach: HashMap<Tid, tree_refs::ThingReach>,
-    /// The things whose `tree_reach` a question took since the transaction began: a failed step
-    /// or transaction drops theirs (`forget_reach_since`), as it may have read blobs it held.
+    /// The things whose count (`State::reach`) was taken since the transaction began: a failed
+    /// step or transaction drops theirs (`forget_reach_since`), as it may have read blobs it held.
     pub(crate) reach_log: Vec<Tid>,
     /// At or before the earliest retention timer held (wall ms; `u64::MAX`: none): set by
     /// `tick` and at open, lowered by every timer put (`Engine::timers_due`).
@@ -1229,15 +1239,9 @@ pub struct Core {
     /// Namings taken since the last `Core::judge_names` (`Core::unname`): where one is not noted
     /// again by then, the things its commit is on lost a need there (`needed::Need::Named`).
     pub names_left: BTreeSet<(Tid, CommitId)>,
-    /// Freed rows (thing, blob) added this transaction: judged at its end, once their states are
-    /// rebuilt (`retention::freed::settle_due`).
-    pub freed_due: BTreeSet<(Tid, osis_base::BlobId)>,
     /// Per thing, the epochs whose secret its record came to hold this transaction (for reading,
     /// or checked), till the pending commits awaiting them are read (`apply::keys::reread_pending`).
     pub learned_due: BTreeMap<Tid, BTreeSet<(osis_base::Role, osis_keys::Epoch)>>,
-    /// Freed rows (thing, blob) whose judgment waits for a node blob not held, by that blob:
-    /// judged again once it is (`retention::freed`). Memory only: a start judges every row.
-    pub freed_waits: BTreeMap<osis_base::BlobId, BTreeSet<(Tid, osis_base::BlobId)>>,
     /// The commits on durable signal aspects `edits::settle` refolds besides those the changed commits
     /// names: a keep bound passed with no meta changing (`edits::time_passed`).
     pub refold: BTreeSet<(Tid, Ak, CommitId)>,
@@ -1845,11 +1849,11 @@ impl Core {
         self.dirty = false;
     }
 
-    /// Drops the `tree_reach` of every thing a question took since `n` (`reach_log`): what it
-    /// read of a blob a failed step or transaction held is read anew.
+    /// Drops the count of every thing counted since `n` (`reach_log`): what it read of a blob a
+    /// failed step or transaction held is read anew.
     pub(crate) fn forget_reach_since(&mut self, n: usize) {
         for t in self.reach_log.split_off(n.min(self.reach_log.len())) {
-            self.tree_reach.remove(&t);
+            self.st.reach.forget(&t);
         }
     }
 
@@ -1978,7 +1982,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _ },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _ },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2003,9 +2007,7 @@ impl Core {
             dirty: _,
             // drops what a failed step or transaction touched (`walks::rolled_back`)
             walks: _,
-            // brought up to date from the roots at each question; a failed step or transaction
-            // drops what it may have read of blobs it held (`forget_reach_since`)
-            tree_reach: _,
+            // a failed step or transaction drops the counts it took (`forget_reach_since`)
             reach_log: _,
             // memos: each answer holds while what it read does (`memo`); the stamps of what a
             // rollback restores move
@@ -2033,6 +2035,8 @@ impl Core {
             pend: _,
             drops: _,
             handed: _,
+            reach_table: _,
+            freed: _,
             forgotten: _,
             names: _,
             may_write: _,
@@ -2103,9 +2107,7 @@ impl Core {
             compaction: _,
             names_moved: _,
             names_left: _,
-            freed_due: _,
             learned_due: _,
-            freed_waits: _,
             refold: _,
             settings_due: _,
             asks_due: _,
@@ -2277,6 +2279,7 @@ impl Core {
                 side_walks: memo::Memo::new("side walks"),
                 side_roles: memo::Memo::new("side roles"),
                 covers: memo::Memo::new("covered"),
+                reach: Default::default(),
                 link_keys: Default::default(),
                 epochs_of: memo::Memo::new("epochs"),
                 setting_timelines: memo::Memo::new("setting timeline"),
@@ -2430,7 +2433,6 @@ impl Core {
             touches: Default::default(),
             part_bounds: memo::Memo::new("part bounds"),
             tree_roots: memo::Memo::new("tree roots"),
-            tree_reach: HashMap::new(),
             reach_log: Vec::new(),
             timer_floor: 0,
             settings_due: BTreeSet::new(),
@@ -2438,9 +2440,7 @@ impl Core {
             asks_new: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             names_left: BTreeSet::new(),
-            freed_due: BTreeSet::new(),
             learned_due: BTreeMap::new(),
-            freed_waits: BTreeMap::new(),
             refold: BTreeSet::new(),
             pulled_anew: None,
             resnapshots_due: BTreeSet::new(),
@@ -2471,6 +2471,8 @@ impl Core {
             pend: None,
             drops: None,
             handed: None,
+            reach_table: None,
+            freed: None,
             forgotten: None,
             names: None,
             may_write: None,
@@ -2483,6 +2485,8 @@ impl Core {
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
         core.drops = Some(crate::retention::drops::table(&core.ix.drops));
         core.handed = Some(crate::retention::handed::table(&core.ix.handed));
+        core.reach_table = Some(tree_refs::table(&core.ix.freed_on));
+        core.freed = Some(crate::retention::freed::table(&core.ix.freed_rows));
         core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
         core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
         core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
@@ -3077,11 +3081,8 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     tx.core.gone_dirty.clear();
     r = then(r, || edits::settle(tx));
     tx.core.refold.clear();
-    // freed links judged once every rebuild ran: a judged one keeps no key here
-    if !tx.core.freed_due.is_empty() {
-        r = then(r, || crate::retention::freed::settle_due(tx));
-    }
-    tx.core.freed_due.clear();
+    // freed links judged once every rebuild ran: a walked one keeps no key here
+    r = then(r, || crate::retention::freed::settle(tx));
     r = then(r, || crate::retention::names::settle(tx));
     r = then(r, || crate::apply::settle_forgotten(tx));
     r = then(r, || crate::retention::handed::settle(tx));

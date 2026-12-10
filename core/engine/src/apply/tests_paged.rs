@@ -1592,7 +1592,7 @@ fn internal_reads_hold_a_piece_at_a_time() {
         e.core.states.clear();
         e.core.pages.clear();
         e.core.tree_roots = osis_base::memo::Memo::new("tree roots");
-        e.core.tree_reach.clear();
+        e.core.reach.forget_all();
         e.core.covers = osis_base::memo::Memo::new("covered");
         osis_base::costs::take();
         e.tree_refs(&t, &std::collections::BTreeSet::new()).unwrap();

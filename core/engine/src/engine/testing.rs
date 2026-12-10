@@ -787,7 +787,8 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("dated", &*ix.dated),
         ("leave_from", &*ix.leave_from),
         ("resnapshots_owed", ix.resnapshots_owed.entries()),
-        ("freed", &*ix.freed),
+        ("freed_rows", &*ix.freed_rows),
+        ("freed_on", ix.freed_on.entries()),
         ("kept", ix.kept.entries()),
         ("kept_parts", ix.kept_parts.entries()),
         ("timed_lost", &*ix.timed_lost),
@@ -1081,8 +1082,9 @@ mod tests {
         // (`forgotten`); events, not the held set (`falls`, `passes`, `role_arrivals`,
         // `cause_at`, `reseal_asks`, `carriers`, `carrying`); the node closure, built again after an open (`closure`);
         // the removals to judge for addenda, all of them again at an open (`addenda_due`,
-        // `addenda_gathered`, `addenda_candidates`, `addenda_wake`).
-        const LEFT_OUT: &[&str] = &["forgotten", "pending", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "asks", "reseal_asks", "carriers", "carrying", "cover_waiting", "closure", "addenda_due", "addenda_gathered", "addenda_candidates", "addenda_wake"];
+        // `addenda_gathered`, `addenda_candidates`, `addenda_wake`); a verdict table's output,
+        // judged again at an open (`freed`).
+        const LEFT_OUT: &[&str] = &["forgotten", "pending", "pend_found", "awaits", "pend_by", "pend_needs", "pend_awaits", "pend_awaited", "falls", "passes", "role_arrivals", "cause_at", "asks", "reseal_asks", "carriers", "carrying", "cover_waiting", "closure", "addenda_due", "addenda_gathered", "addenda_candidates", "addenda_wake", "freed"];
         let ix = super::super::Indexes::default();
         let compared: BTreeSet<&str> = tables(&ix).into_iter().map(|(n, _)| n).collect();
         for n in super::super::INDEX_NAMES {
