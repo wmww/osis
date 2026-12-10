@@ -24,7 +24,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - [least-role] **A role through a chain is the least role of the chain** (Permissions): holds (roles-model `paths`, osis-perm differentials).
 - [common-synced] **Connected nodes sync what they have in common; a thing comes with the part of its closure it reads** (Sync): holds (every thing synced under its own thing unit by all its readers, spec/sync-set.md §2).
 - [edits-merge] **Edits merge with no user intervention, recursively** (Data merging; spec/crdt.md §1): holds (crdt-model differential).
-- [commit-any-parts] **A commit has any number of parts on any number of things** (Concepts; spec/overview.md Commits): holds except a rotation past about 6,000 holders (account-evidence-per-unit) and a removal over about 1.9 million commits (rule: spec/validity.md §1.7 Frontier, Bound: such a removal "cannot be written"; long-aspect-cost).
+- [commit-any-parts] **A commit has any number of parts on any number of things** (Concepts; spec/overview.md Commits): holds except a rotation past about 6,000 holders (account-evidence-per-unit) and a removal over about 1.9 million commits (rule: spec/validity.md §1.7 Frontier, Bound: such a removal "cannot be written"; removal-list-cost).
 
 ## Cross-cutting (spec/overview.md, Properties)
 - [hostile-admins] **Hostile admins are not defended against** (Threat model): holds (no defence promised; forks stay inside it).
@@ -91,7 +91,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - [no-designated-node] **No designated node** (Shape of the design): holds except waits-on-a-designated-node: deposits waiting on a writer to clear or promote them (rules: spec/sync-deposits.md Junk sections, Deposit budget), a Stranded report not relayed by nodes that do not re-seal, an ended link every source refuses.
 - [history-verified] **History is verified or absent; exposed only where retention keeps it** (Users and options): holds except the API calls every commit page complete (sync-unbuilt); a grant without history through a holder reads all of a thing's history where its epochs are random (history-less-grant).
 - [close-leaks] **Close leaks; no markers kept "to know"; repeated writes and making and releasing things grow nothing without bound** (Shape of the design; notes/test-scale.md Scale): holds except zero-growth (set tombstones, sequence dead records, a removal's list), rotation-names-grow, told-grantee-storage.
-- [forks-permanent] **Forks are permanent; no rule waits for a dispute to settle** (Users and options): holds (open questions: walk-open-readings; one side per party: forks).
+- [forks-permanent] **Forks are permanent; no rule waits for a dispute to settle** (Users and options): holds (open questions: walk-open-readings; one side per party: notes/forks-principle.md).
 - [options-keep-property] **Options keep their property** (Users and options): holds except a late purge of a replacer, where purge on replace's erasure meets "purging brings back what it replaced" (covered-drop-final, tess-call).
 - [app-engages-any-state] **An app engages with any state osis allows; it never crashes on or refuses it** (Core permits): holds except the app refuses to start on a removed node's store (app-removed-node).
 - [spec-defines] **The spec defines the implementation** (Rewriting an area): holds except spec-code-gaps (schema limits among them), and stated-path-certificates.

@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, perm, performance, spec
 
-spec/validity.md §1.7 Frontier, Bound; issues/spec-rewrite.md item 7; issues/long-aspect-cost.md. Counted from code and read from spec; nothing run.
+spec/validity.md §1.7 Frontier, Bound; issues/spec-rewrite.md item 7. Counted from code and read from spec; nothing run.
 
 ## Today
 - **Writer**: `frontier_and_requests` walks every held commit by any author, on every aspect of every thing the target reaches, once per author in scope: the whole reach's history times its authors. Removing a key lists every commit that key signed on everything the thing reaches.
@@ -12,7 +12,7 @@ spec/validity.md §1.7 Frontier, Bound; issues/spec-rewrite.md item 7; issues/lo
 
 ## The direction
 - A frontier has no byte bound. Above `CHUNK_THRESHOLD` it is already a chunk tree recording lengths, and IDs are a fixed size: a reader checks it is sorted once, streaming, on arrival (the removal stays pending until then, as today), keeps its blobs while it holds the removal, and looks a commit up by seeking (spec/wire.md §6). No wire change.
-- Deletes §1.7 Bound, `receipt::fit`, `list_bound` for frontiers, the remover's addenda for left-out content (§2.4's last clause), the purge-request leave-out, issues/long-aspect-cost.md item 1. Adds a streaming check and a store-backed lookup; `Facts::named` goes.
+- Deletes §1.7 Bound, `receipt::fit`, `list_bound` for frontiers, the remover's addenda for left-out content (§2.4's last clause), the purge-request leave-out. Adds a streaming check and a store-backed lookup; `Facts::named` goes.
 - The writer looks up by thing and author.
 - Every copy still carries the list whole: validity is a function of held commits, and a node passes on only pages it holds.
 
