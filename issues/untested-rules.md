@@ -11,6 +11,7 @@ Plants that fail no osis-crdt lib test, properties included (`_large` at full si
 - `fragment.rs` `is_live`'s presence clause; `part_at`/`reach_with`'s encoding matches (a delta of another encoding writes its `W`, which reaches whole first).
 - `stream.rs`: the stream's page cut (`d.top.len() > params.target` as `>=` or `false`), `!derived_ok(&f)`, the record grouping (`rid == id`, `g.dot != id.dot`, `!found.is_empty()`), `a < b`.
 - `delta.rs`: the key and dot clauses of a removal's match (`!a.keys.contains_key(k)`, `a.of_dot(..).next().is_none()`); `page_join.rs` `x < c`; `page_view.rs` `*c >= r`.
+- `walk.rs` (a sample of 17 plants, the rest of walk and winners unswept): the winning walk's map dot as one entry (`x.dot == id.dot` as `false`, `joined_entries` replaced by `entries`; a prune already drops a copy beaten in another record of the dot, so maybe only non-canonical input tells them apart), an embedded char's creation winning under a delete (`|| c.dot.src.is_derived()` dropped), `OriginDots`' live entry (`e.created.is_some() || e.frag.is_some()` as `true`); reached by no osis-crdt test: `KeyedResets`' key clause, `Valued`'s keyed records (`self.keyed > 0 ||` dropped).
 Not yet swept: held, lifecycle, linearize, ops, seq, seq_diff, seq_lin, seq_ops, seq_place, seq_span, stamp, state, touch, undo, view, walk, winners (about 1,000 plants at about 10 s each).
 
 ## osis-transport
