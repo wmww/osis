@@ -1690,7 +1690,7 @@ impl Store {
             .into_iter()
             .flatten()
             .flatten();
-        m.into_iter().chain(d).chain(g.clock.next().map(Time)).min()
+        m.into_iter().chain(d).chain(g.clock.next_wake().map(Time)).min()
     }
 
     /// Tests only: this store's copy inside a world copy (`osis_base::copying`), the one the

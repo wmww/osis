@@ -417,10 +417,21 @@ fn ensure_dot(txn: &mut Transaction<'_>, t: Table, set: &mut PageSet, bound: &mu
     join_row(f, set, bound, k, &v)
 }
 
-/// The last row of `t` below `key`.
+/// The last row of `t` below `key`, the read recorded as that row's alone: a set's pages
+/// partition its dots and each row holds its range up to the next page's first dot
+/// (`page_row`), so a page split, merge or one added past it rewrites or removes the row found
+/// whenever the row holding `key`'s dot changes; a write of another page moves no reader here.
 fn row_below(txn: &mut Transaction<'_>, t: Table, key: &[u8]) -> Result<(Vec<u8>, Vec<u8>)> {
-    let below = txn.table_rank(t, key)?;
-    txn.table_nth(t, below.checked_sub(1).ok_or(Error::Corrupt("state page missing"))?)?.ok_or(Error::Corrupt("state page missing"))
+    let found = osis_base::memo::unrecorded(|| -> Result<Option<osis_store::KeyValue>> {
+        let below = txn.table_rank(t, key)?;
+        match below.checked_sub(1) {
+            Some(i) => Ok(txn.table_nth(t, i)?),
+            None => Ok(None),
+        }
+    })?;
+    let (k, _) = found.ok_or(Error::Corrupt("state page missing"))?;
+    let v = txn.table_get(t, &k)?.ok_or(Error::Corrupt("state page missing"))?;
+    Ok((k, v))
 }
 
 /// Loads the pages of `set` holding the elements from `a` to `b` (dot order).

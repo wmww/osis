@@ -1424,10 +1424,10 @@ mod tests {
     fn a_key_is_due_when_the_time_leaves_its_interval() {
         let mut c = Clock::default();
         c.set(10);
-        assert_eq!(c.next(), None);
+        assert_eq!(c.next_wake(), None);
         let mut e: Effects<u8, bool> = Effects::new("test timed");
         settle_once(&mut e, || c.until(Some(30)) >= 30);
-        assert_eq!(c.next(), Some(30), "its interval's end, ahead");
+        assert_eq!(c.next_wake(), Some(30), "its interval's end, ahead");
         c.set(29);
         assert!(e.idle());
         assert_eq!(e.due(), Vec::<u8>::new());
@@ -1435,7 +1435,7 @@ mod tests {
         assert!(!e.idle(), "its end passed: work owed with nothing written");
         assert_eq!(e.due(), [1], "its horizon reached");
         assert_eq!(e.settle(&1, || c.until(None) >= 30), Some((Some(false), true)));
-        assert_eq!(c.next(), None);
+        assert_eq!(c.next_wake(), None);
         c.set(60);
         assert_eq!(e.due(), Vec::<u8>::new());
         c.set(20);
@@ -1450,7 +1450,7 @@ mod tests {
         assert_eq!(l.due(), [1], "settled at a later time: due at the writer's");
         let mut w: Effects<u8, u64> = Effects::new("test whole");
         settle_once(&mut w, || c.now());
-        assert_eq!(c.next(), Some(50), "a time read whole wakes nothing");
+        assert_eq!(c.next_wake(), Some(50), "a time read whole wakes nothing");
         c.set(21);
         assert_eq!(w.due(), [1], "yet any move makes it due");
     }

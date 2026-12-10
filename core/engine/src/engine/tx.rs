@@ -188,18 +188,19 @@ impl Tx<'_> {
     }
 
     /// Before parts `ais` of commit `id` leave its record: each state stored as one of them
-    /// (`state::Stored::Body`) is read into the cache and noted written, so this transaction reads
-    /// it as it was and `settle_states` stores it again (by then it is rewritten: a valid body's
-    /// drop rebuilds its state, shredded).
+    /// (`state::Stored::Body`) is stored whole at once, so its row never names a part no record
+    /// holds: a reader of the rows (`Reads::state_part_at`) reads the state mid-transaction as
+    /// this transaction does, and `settle_states` names a body equal to it again at the end (by
+    /// then it is rewritten: a valid body's drop rebuilds its state, shredded).
     pub(crate) fn pin_states(&mut self, id: &CommitId, ais: &[usize]) -> Result<()> {
         let Some(h) = self.core.ix.commits.get(id).map(|m| m.view.clone()) else { return Ok(()) };
         for ai in ais {
             let Some(a) = h.aspects.get(*ai) else { continue };
-            let k = (a.tid, a.ak.clone());
             let b = self.stored_state(&a.tid, &a.ak)?;
             if matches!(state::stored(&b)?, state::Stored::Body(c) if c == *id) {
                 self.load_lazy(&a.tid, &a.ak)?;
-                self.core.wrote(k);
+                let st = self.cached(&a.tid, &a.ak).cloned();
+                self.write_state(&a.tid, &a.ak, st, Shred::No)?;
             }
         }
         Ok(())

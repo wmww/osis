@@ -1094,9 +1094,9 @@ impl Engine {
     // Timers and config
 
     /// When the writer's time next leaves the interval of a value a follower settled
-    /// (`memo::Clock::next`): the driver folds it into the node's wake.
-    pub fn clock_next(&self) -> Option<Time> {
-        self.core.time.next().map(Time)
+    /// (`memo::Clock::next_wake`): the driver folds it into the node's wake.
+    pub fn clock_next(&mut self) -> Option<Time> {
+        self.core.time.next_wake().map(Time)
     }
 
     /// Whether the memo clock reached `t`: a value judged by it holds on that side of `t`, and a

@@ -1074,8 +1074,8 @@ impl Status {
     }
 
     /// When the earliest pass waiting on a recorded peer gives up (`PASS_WAIT_MS`).
-    pub fn next_wake(&self) -> Option<Mono> {
-        self.clock.next().map(Mono)
+    pub fn next_wake(&mut self) -> Option<Mono> {
+        self.clock.next_wake().map(Mono)
     }
 
     /// Tests only: the work counted so far.

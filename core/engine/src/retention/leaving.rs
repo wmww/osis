@@ -365,6 +365,10 @@ impl ToDate {
     pub(crate) fn len(&self) -> usize {
         self.list.len()
     }
+    /// The aspects pushed in the running transaction.
+    pub(crate) fn pushed_aspects(&self) -> impl Iterator<Item = &(Tid, Ak)> {
+        self.pushed.iter()
+    }
     /// Cuts the list back to its first `n` (a rollback to a mark).
     pub(crate) fn truncate(&mut self, n: usize) {
         for (t, a, _) in self.list.drain(n.min(self.list.len())..) {

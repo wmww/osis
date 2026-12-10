@@ -633,10 +633,10 @@ fn purge_on_replace_pays_its_state() {
 /// pending commits read again, perm commits walked) added as spans.
 fn measured_at<T>(lp: &mut LocalPeer, i: usize, f: impl FnOnce(&mut LocalPeer) -> T) -> (T, Work) {
     let b = lp.peers[i].backend.clone();
-    let c = |lp: &LocalPeer| [lp.peers[i].engine.death_walks(), lp.peers[i].engine.replaced_reads(), lp.peers[i].engine.examined(), osis_perm::commits_walked()];
+    let c = |lp: &LocalPeer| [lp.peers[i].engine.replaced_reads(), lp.peers[i].engine.examined(), osis_perm::commits_walked()];
     let c0 = c(lp);
     let (r, mut w) = measured(&b, || f(&mut *lp));
-    for (k, (x, y)) in ["death walks", "replaced reads", "examined", "perm commits walked"].into_iter().zip(c0.into_iter().zip(c(lp))) {
+    for (k, (x, y)) in ["replaced reads", "examined", "perm commits walked"].into_iter().zip(c0.into_iter().zip(c(lp))) {
         // a restart counts from 0 again
         w.spans.insert(k, if y >= x { y - x } else { y });
     }

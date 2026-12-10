@@ -764,8 +764,8 @@ impl Read {
     }
 
     /// When a judgement read up to a time (an expiry) moves next.
-    pub fn next_wake(&self) -> Option<Time> {
-        self.clock.next().map(Time)
+    pub fn next_wake(&mut self) -> Option<Time> {
+        self.clock.next_wake().map(Time)
     }
 
 

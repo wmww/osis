@@ -424,6 +424,10 @@ impl Commits {
         osis_base::costs::count("commits log entries read", self.changes.len().saturating_sub(from) as u64);
         tail.filter(|(_, (_, v))| v.aspects.iter().any(|a| a.tid == *tid && a.ak == *ak)).map(|(_, x)| x.0).collect()
     }
+    /// The aspects the running transaction's changed commits have parts on.
+    pub fn changed_aspects(&self) -> impl Iterator<Item = &(Tid, Ak)> {
+        self.on.keys()
+    }
     /// Whether a commit the running transaction changed has a part on `(tid, ak)`: one lookup.
     /// Debug builds check it against the changed commits (a missed aspect reads a stale history
     /// row).

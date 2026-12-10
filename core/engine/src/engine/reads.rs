@@ -9,7 +9,8 @@ use super::decoded::DecodedCommits;
 use super::{State, Tx};
 use super::judge::Judge;
 use crate::error::Result;
-use osis_base::{BlobId, CommitId};
+use osis_base::{Ak, BlobId, CommitId, Tid};
+use osis_crdt::{Fragment, HeldWrite, Won};
 use osis_commit::CommitBlob;
 use std::sync::Arc;
 
@@ -30,6 +31,16 @@ pub(crate) trait Reads {
 
     /// The stamp of commit `id`'s record, the read recorded: a cache key that is also an input.
     fn commit_stamp(&self, id: &CommitId) -> u64;
+
+    /// The state of `(tid, ak)` at `f`'s positions (`Fragment::part_at`: what a join of `f`
+    /// meets), reading only the rows holding them: O(f) whatever the state's size. `None`: the
+    /// state is empty.
+    fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>>;
+    /// Whether the held writes of `(tid, ak)` are kept (`retention::bounds::followed`).
+    fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> Result<bool>;
+    /// When held write `w` of `(tid, ak)` died for a holder ending at `ends`
+    /// (`retention::bounds::held_write`).
+    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>>;
 }
 
 impl Reads for Tx<'_> {
@@ -51,6 +62,18 @@ impl Reads for Tx<'_> {
     fn get_commit(&mut self, id: &CommitId) -> Result<Option<Arc<CommitBlob>>> {
         Tx::get_commit(self, id)
     }
+    fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
+        Tx::state_part_at(self, tid, ak, f)
+    }
+    // the writer settles what it reads first (`bounds::settle_index`)
+    fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> Result<bool> {
+        crate::retention::bounds::settle_index(self, tid, ak)?;
+        crate::retention::bounds::followed(self, tid, ak)
+    }
+    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>> {
+        crate::retention::bounds::settle_index(self, tid, ak)?;
+        crate::retention::bounds::held_write(self, tid, ak, w, ends)
+    }
 }
 
 impl Reads for Judge<'_, '_> {
@@ -71,6 +94,15 @@ impl Reads for Judge<'_, '_> {
     }
     fn get_commit(&mut self, id: &CommitId) -> Result<Option<Arc<CommitBlob>>> {
         Judge::get_commit(self, id)
+    }
+    fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &Fragment) -> Result<Option<Fragment>> {
+        Judge::state_part_at(self, tid, ak, f)
+    }
+    fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> Result<bool> {
+        Judge::held_kept(self, tid, ak)
+    }
+    fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>> {
+        Judge::held_write(self, tid, ak, w, ends)
     }
 }
 

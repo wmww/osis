@@ -52,6 +52,9 @@ pub(super) fn replaced(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: 
     {
         let whole = super::bounds::unseen(tx, |tx| replaced_judged(tx, c, ai, tid, ak))?;
         assert_eq!(out, whole, "replaced by the held writes vs the whole judging state");
+        // a verdict reads it from the rows, mid-transaction too
+        let rows = super::bounds::unseen(tx, |tx| super::bounds::dead(&mut crate::engine::judge::Judge::of(tx), c, ai))?;
+        assert_eq!(out, rows, "replaced as the writer reads it vs from the rows");
     }
     #[cfg(not(debug_assertions))]
     let _ = (tid, ak);

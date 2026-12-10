@@ -990,8 +990,6 @@ pub struct Core {
     pub detect: bool,
     /// The running transaction called `touch` (`rollback` drops the caches).
     pub dirty: bool,
-    /// The paged maps' key index hash key, derived from the node's seed.
-    pub key_salt: [u8; 32],
     /// Pending commits waiting for a record or for deltas, with what their examination read
     /// (`apply::waits`): `reexamine` leaves out those whose inputs did not change. A cache:
     /// dropped by a rollback that changed anything.
@@ -1268,9 +1266,6 @@ pub struct Core {
     /// Keep-bound judgments (`retention::bounds::part_keep`, `commit_bounds`: a commit's parts at once), for cost
     /// tests (`Engine::replaced_reads`).
     pub replaced_reads: u64,
-    /// Held parts walked for their winners judging deaths (`retention::bounds::winners_of`), for
-    /// cost tests: a few per part judged, never per death.
-    pub death_walks: u64,
     /// Aspect rebuilds run (`apply::rebuild`). Tests: what a validity change costs.
     pub rebuilds: u64,
     /// Stored commit records and their parts, decoded once per write of the record
@@ -1983,7 +1978,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _ },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _ },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2135,12 +2130,10 @@ impl Core {
             expiring: _,
             later_sessions: _,
             replaced_reads: _,
-            death_walks: _,
             rebuilds: _,
             // set outside transactions: identity, configuration, node-sync's settings; checked
             // unchanged by every transaction (the value below, `Engine::run`)
             detect,
-            key_salt,
             addenda_on,
             skip_writer_rules,
             leave_adminless,
@@ -2310,6 +2303,7 @@ impl Core {
                 .named(),
                 schemas: JMap::default(),
                 time: Default::default(),
+                key_salt,
             },
             hlc: Hlc::new(clock, Ts::default()),
             states: HashMap::new(),
@@ -2359,7 +2353,6 @@ impl Core {
             stale_commits: BTreeSet::new(),
             stale_all: true,
             dirty: false,
-            key_salt,
             waits: crate::apply::Waits::default(),
             events: Events::default(),
             written: Vec::new(),
@@ -2460,7 +2453,6 @@ impl Core {
             pieces_below: memo::Memo::new("pieces: below"),
             piece_roots: memo::Memo::new("pieces: roots"),
             replaced_reads: 0,
-            death_walks: 0,
             rebuilds: 0,
             decoded: Default::default(),
             memory_tx: false,
@@ -3082,6 +3074,8 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     }
     tx.core.asks_due.clear();
     if !tx.txn.is_memory() {
+        // the tables below read the held writes from the rows
+        r = then(r, || crate::retention::bounds::settle_changed(tx));
         r = then(r, || crate::retention::replace::wake_covers(tx));
     }
     if !tx.core.none_due.is_empty() {
@@ -3144,7 +3138,9 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     tx.core.learned_due.clear();
     // the blob waits of what pends no more go (`apply::walks::settle`)
     crate::apply::walks::settle(tx.core);
-    // the history rows follow every change of what is held above
+    // the held writes follow every change of what is held above, so a verdict reads them from
+    // the rows (`bounds::settle_changed`); then the history rows
+    r = then(r, || crate::retention::bounds::settle_changed(tx));
     r = then(r, || crate::retention::leaving::date_due(tx));
     tx.core.to_date.clear();
     tx.core.dates_moved.clear();

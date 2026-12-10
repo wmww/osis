@@ -8,7 +8,7 @@
 use super::blobs::Cipher;
 use super::{Meta, State, Tx};
 use crate::apply::Reason;
-use osis_base::{BlobId, CommitId, CreationRecord, Tid};
+use osis_base::{Ak, BlobId, CommitId, CreationRecord, Tid};
 use osis_commit::{CommitBlob, Header};
 use osis_store::Transaction;
 
@@ -56,6 +56,53 @@ impl<'j, 'a> Judge<'j, 'a> {
         let b = std::sync::Arc::new(super::decode_commit_record(&v)?.1);
         self.decoded.keep_record(*id, at, b.clone(), &v);
         Ok(Some(b))
+    }
+
+    /// The state of `(tid, ak)` at `f`'s positions (`Reads::state_part_at`), from the rows: its
+    /// unit, and of a paged state the pages `f` touches (`pages::touch_of`; all of them where `f`
+    /// may reset a paged collection), each row read stamped by the store. The rows are the state
+    /// mid-transaction too: every writer stores what it changes as it goes, a state named as a
+    /// body before that part leaves (`Tx::pin_states`), and a paged sequence's placement, laid out
+    /// at the end (`Tx::settle_placements`), is not read.
+    pub(crate) fn state_part_at(&mut self, tid: &Tid, ak: &Ak, f: &osis_crdt::Fragment) -> crate::error::Result<Option<osis_crdt::Fragment>> {
+        use super::{pages, state};
+        let Some(u) = self.rows.get_aspect(tid, ak)? else { return Ok(None) };
+        let st = match state::stored(&u.state)? {
+            state::Stored::Empty => return Ok(None),
+            state::Stored::Whole(b) => state::decode(b)?,
+            state::Stored::Body(c) => {
+                let ai = self.st.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak)).ok_or(crate::error::Error::Corrupt("state body"))?;
+                crate::apply::stored_fragment(self, &c, ai)?.ok_or(crate::error::Error::Corrupt("state body"))?
+            }
+            state::Stored::Paged(b) => {
+                let (mut st, mut idx) = pages::open(b, &self.st.key_salt)?;
+                let touched = match pages::touch_of(f, Some(&idx)) {
+                    Some(mut t) => {
+                        // what a join's placement follow needs: no read
+                        t.seqs.clear();
+                        pages::ensure_touch(self.rows, tid, ak, &mut idx, &mut st, &t)?
+                    }
+                    None => false,
+                };
+                if !touched {
+                    pages::load_all(self.rows, tid, ak, &mut idx, &mut st)?;
+                }
+                st
+            }
+        };
+        Ok(Some(st.part_at(f)))
+    }
+
+    /// Whether the held writes of `(tid, ak)` are kept, from the rows as the writer last settled
+    /// them (`bounds::settle_changed`).
+    pub(crate) fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> crate::error::Result<bool> {
+        crate::retention::bounds::held_kept_in(self.rows, tid, ak)
+    }
+
+    /// When held write `w` of `(tid, ak)` died for a holder ending at `ends`, from the rows as the
+    /// writer last settled them (`bounds::settle_changed`).
+    pub(crate) fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &osis_crdt::Won, ends: Option<u64>) -> crate::error::Result<Option<osis_crdt::HeldWrite>> {
+        crate::retention::bounds::held_write_in(self.rows, tid, ak, w, ends)
     }
 
     /// The stamped state.

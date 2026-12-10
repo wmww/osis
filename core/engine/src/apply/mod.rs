@@ -2621,21 +2621,21 @@ pub(crate) fn perm_parts_of(tx: &mut Tx<'_>, id: &CommitId, h: &Header, blob: &C
 }
 
 /// The decoded part of a held commit on aspect `ai`.
-pub(crate) fn held_part(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Option<Decoded>> {
+pub(crate) fn held_part<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize) -> Result<Option<Decoded>> {
     Ok(held_parts_at(tx, id, &|x| x == ai)?.pop().map(|x| x.1))
 }
 
 /// The fragment of a held commit's part on aspect `ai`.
-pub(crate) fn held_fragment(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::Fragment>> {
+pub(crate) fn held_fragment<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::Fragment>> {
     Ok(held_part(tx, id, ai)?.map(Decoded::into_fragment))
 }
 
 /// The fragment of the part of commit `id` on aspect `ai` its record holds (never a leftover):
 /// what a state stored as that body reads (`engine::state::Stored::Body`).
-pub(crate) fn stored_fragment(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::Fragment>> {
+pub(crate) fn stored_fragment<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, ai: usize) -> Result<Option<osis_crdt::Fragment>> {
     let Some(stored) = tx.get_commit(id)? else { return Ok(None) };
     let Some(p) = stored.part(ai) else { return Ok(None) };
-    let Some(header) = tx.core.ix.commits.get(id).map(|m| m.header.clone()) else { return Ok(None) };
+    let Some(header) = tx.st().ix.commits.get(id).map(|m| m.header.clone()) else { return Ok(None) };
     let at = tx.commit_stamp(id);
     Ok(Some((*decoded_part(tx, &header, id, at, p)?).clone().into_fragment()))
 }
@@ -2774,9 +2774,9 @@ pub(crate) fn stores_part(tx: &mut Tx<'_>, id: &CommitId, ai: usize) -> Result<b
 
 /// Decoded parts of a held commit on the aspects `keep` selects, with their part indexes (a
 /// stripped part as its leftover).
-pub(crate) fn held_parts_at(tx: &mut Tx<'_>, id: &CommitId, keep: &dyn Fn(usize) -> bool) -> Result<Vec<(usize, Decoded)>> {
-    let Some(stored) = tx.commit_for_parts(id, keep)? else { return Ok(Vec::new()) };
-    let Some((header, stripped)) = tx.core.ix.commits.get(id).map(|m| (m.header.clone(), (0..m.parts()).filter(|ai| keep(*ai) && m.stripped(*ai)).collect::<Vec<_>>())) else { return Ok(Vec::new()) };
+pub(crate) fn held_parts_at<R: Reads + ?Sized>(tx: &mut R, id: &CommitId, keep: &dyn Fn(usize) -> bool) -> Result<Vec<(usize, Decoded)>> {
+    let Some(stored) = tx.get_commit(id)? else { return Ok(Vec::new()) };
+    let Some((header, stripped)) = tx.st().ix.commits.get(id).map(|m| (m.header.clone(), (0..m.parts()).filter(|ai| keep(*ai) && m.stripped(*ai)).collect::<Vec<_>>())) else { return Ok(Vec::new()) };
     // each stored part decoded once per write of the record (`Core::decoded`)
     let at = tx.commit_stamp(id);
     let mut out = Vec::new();

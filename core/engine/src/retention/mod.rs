@@ -163,7 +163,7 @@ fn known_part(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<(usize, s
 
 /// Whether the bodies of `(tid, ak)` have a relative keep bound (spec/history.md §3 Keeps): only then is
 /// when a body was replaced asked (`bounds::part_replaced_at`).
-pub(crate) fn bounded(core: &Core, tid: &Tid, ak: &Ak) -> bool {
+pub(crate) fn bounded(core: &State, tid: &Tid, ak: &Ak) -> bool {
     history::of(core, tid, ak).dated()
 }
 
@@ -1677,6 +1677,52 @@ mod tests {
         assert_eq!(lp.peers[1].engine.get(&t, &x).unwrap(), None);
     }
 
+    /// `n` writes, each of one key of a dated map on its own, then one replacing the first key:
+    /// how many of the first `n` writes' "replaced" verdicts (`bounds::dead`, read through
+    /// `Judge` at row grain) the last write moved, and whether the first is replaced.
+    fn deaths_moved(n: usize) -> (usize, bool) {
+        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+        let (t, x) = kept_on(&mut lp);
+        let mut m = Mutation::new();
+        m.set(t, &x, &Value::Map(Default::default())).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        let put = |lp: &mut LocalPeer, k: usize, v: &str| {
+            let mut m = Mutation::new();
+            m.op(t, &x, PathOp { path: vec![PathSeg::Key(Value::Int(k as i64))], op: Op::Set(Value::Str(v.repeat(200))) }).unwrap();
+            lp.advance(1);
+            lp.peers[0].commit(m).unwrap().unwrap()
+        };
+        let writes: Vec<CommitId> = (0..n).map(|k| put(&mut lp, k, "a")).collect();
+        let e = &mut lp.peers[0].engine;
+        let judge = |e: &mut crate::Engine, c: &CommitId| e.read(|tx| {
+            let ai = super::aspect_index(tx.core, c, &t, &x).unwrap();
+            super::bounds::dead(&mut crate::engine::judge::Judge::of(tx), c, ai)
+        }).unwrap();
+        let mut fx: osis_base::memo::Effects<CommitId, bool> = osis_base::memo::Effects::new("test: replaced");
+        for c in &writes {
+            fx.want(*c);
+        }
+        for c in fx.due() {
+            fx.settle(&c, || judge(e, &c));
+        }
+        put(&mut lp, 0, "b");
+        let e = &mut lp.peers[0].engine;
+        let moved = fx.due();
+        (moved.len(), judge(e, &writes[0]))
+    }
+
+    // spec/history.md §1 (Bodies and deaths), notes/verdicts-design.md (Build order 3): a verdict
+    // reading whether a body is replaced reads the state and the held writes at its positions,
+    // a row at a time: a write at one key of a large paged map moves the verdicts of the bodies on
+    // the pages it touched, never every body's.
+    #[test]
+    fn a_replaced_verdict_moves_with_its_own_pages() {
+        let (small, first) = deaths_moved(40);
+        assert!(first, "the replaced write is dead");
+        let (big, _) = deaths_moved(400);
+        assert!(small > 0 && big <= small + 2, "verdicts moved by one write: {small} of 40, {big} of 400");
+    }
+
     // spec/history.md §12 Forgetting, §14: a forgotten commit's mark (`f/`) stays while the aspect
     // holds a body an undo could revert (an undo of it may have replaced what was forgotten) and
     // goes with the last of them: storage as a node's that never held the forgotten commit
@@ -1727,12 +1773,12 @@ mod tests {
             lp.advance(10);
             let mut m = Mutation::new();
             m.set(t, &x, &Value::Int(0)).unwrap();
-            let w0 = lp.peers[0].engine.death_walks();
+            osis_base::costs::take();
             let reset = lp.peers[0].commit(m).unwrap().unwrap();
             let e = &mut lp.peers[0].engine;
             let at = Some(e.header(&reset).unwrap().ts);
             assert_eq!([e.replaced_at(&fill, &t, &x).unwrap(), e.replaced_at(&snap, &t, &x).unwrap()], [at, at]);
-            e.death_walks() - w0
+            osis_base::costs::take().iter().filter(|c| c.0 == "death walks").map(|c| c.2).sum::<u64>()
         };
         let w = walks(20);
         assert!(w > 0);
@@ -2752,7 +2798,7 @@ mod tests {
         fx.want(1);
         fx.due();
         assert_eq!(fx.settle(&1, || e.kept_purged(&w)), Some((None, true)), "kept only for its purged part");
-        assert_eq!(e.core.time.next(), Some(expires), "a wake at its expiry");
+        assert_eq!(e.core.time.next_wake(), Some(expires), "a wake at its expiry");
     }
 
     // spec/history.md §12 (Forgetting: only where forgetting changes no read), spec/crdt.md §4.7:

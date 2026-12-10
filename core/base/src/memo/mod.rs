@@ -2013,8 +2013,9 @@ impl Clock {
     /// The earliest interval end of a followed key ahead of the writer's time (`Effects`
     /// registers them as it settles; a memo registers none): when a driver next sets the
     /// clock to move something. A key re-settled or unfollowed since leaves a wake that moves
-    /// nothing.
-    pub fn next(&self) -> Option<u64> {
+    /// nothing. The writer's, as `set` is (`&mut`): a reader holding the clock shared cannot
+    /// read the wake list, which no span records.
+    pub fn next_wake(&mut self) -> Option<u64> {
         let now = self.0.now.load(Ordering::Acquire);
         lock(&self.0.wakes).range(now.saturating_add(1)..).next().copied()
     }
@@ -2416,7 +2417,7 @@ mod tests {
         clock.set(150);
         assert_eq!(ask(&clock), (150, 0, 1), "a move back moves the readers it leaves out");
         assert_eq!(ran(), [1, 1, 0]);
-        assert_eq!(clock.next(), None, "memos register no wake");
+        assert_eq!(clock.next_wake(), None, "memos register no wake");
     }
 
     // spec: none (internal: notes/snapshot-reads-design.md, Time is an input). A read judges at
@@ -2440,7 +2441,7 @@ mod tests {
         }
         assert_eq!(costs_of(["test scoped until"]), [2]);
         assert!(!ask(&clock), "the writer's time, still 100, judges before it");
-        assert_eq!((clock.0.now.load(Ordering::Acquire), clock.next()), (100, None), "nothing written");
+        assert_eq!((clock.0.now.load(Ordering::Acquire), clock.next_wake()), (100, None), "nothing written");
         let _j = clock.judging(50);
         assert!(!ask(&clock), "an earlier time");
     }

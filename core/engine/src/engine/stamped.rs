@@ -16,6 +16,9 @@ pub struct State {
     /// The indexes: a failed transaction puts them back.
     pub ix: Indexes,
     pub id: Identity,
+    /// The paged maps' key index hash key, derived from the node's seed (`engine::pages`): fixed
+    /// for the node, so a reader opening a paged state reads it as the writer laid it out.
+    pub key_salt: [u8; 32],
     pub(crate) timelines: held::Timelines,
     /// The sides taken in admin disputes (`crate::sides`), the walk's trust set; `detect`:
     /// dispute detection is on (after open: a held set loaded again has no arrivals).

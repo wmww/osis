@@ -3,6 +3,7 @@
 use super::{aspect_index, bounded, held_part, known_part, writes_of};
 #[cfg(test)]
 use super::oracle;
+use crate::engine::reads::Reads;
 use crate::engine::{Core, Dating, Engine, Tx};
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid, Ts};
@@ -227,10 +228,10 @@ fn commit_bounds(tx: &mut Tx<'_>, c: &CommitId) -> Result<Arc<Vec<(u64, u64)>>> 
     Ok(Arc::new(out))
 }
 
-/// The writes that win in part `f` (`Fragment::winners`): one walk, counted
-/// (`Core::death_walks`).
-pub(super) fn winners_of(tx: &mut Tx<'_>, f: &Fragment) -> Winners {
-    tx.core.death_walks += 1;
+/// The writes that win in part `f` (`Fragment::winners`): one walk, counted (`death walks`: a
+/// judgment walks each part it reads a fixed number of times).
+pub(super) fn winners_of(f: &Fragment) -> Winners {
+    osis_base::costs::count("death walks", 1);
     f.winners()
 }
 
@@ -298,17 +299,14 @@ pub(super) fn held_date(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Re
 /// When held write `w` of `(tid, ak)` died for a holder ending at `ends` and the snapshots
 /// holding it winning (`osis_crdt::Held::held`), by the aspect's held writes as last settled
 /// (`settle_index`).
-fn held_write(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<osis_crdt::HeldWrite>> {
+pub(crate) fn held_write(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<osis_crdt::HeldWrite>> {
     index(tx, tid, ak, Shred::No)?.held(w, ends)
 }
 
-/// Runs debug check `f` unseen: its reads record nothing, its costs and death walks count none.
+/// Runs debug check `f` unseen: its reads record nothing, its costs count none.
 #[cfg(debug_assertions)]
 pub(super) fn unseen<R>(tx: &mut Tx<'_>, f: impl FnOnce(&mut Tx<'_>) -> R) -> R {
-    let walks = tx.core.death_walks;
-    let r = osis_base::costs::paused(|| osis_base::memo::unrecorded(|| f(tx)));
-    tx.core.death_walks = walks;
-    r
+    osis_base::costs::paused(|| osis_base::memo::unrecorded(|| f(tx)))
 }
 
 /// `held_date` by the state, for each of `parts` (commit, part index) of `(tid, ak)`: the part's
@@ -341,9 +339,9 @@ fn whole_date(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize, tid: &Tid, a
     if let Some(o) = by {
         o.at(&mut st);
     }
-    let mine = winners_of(tx, &f);
+    let mine = winners_of(&f);
     st.join(f);
-    let dead = mine.minus(&winners_of(tx, &st));
+    let dead = mine.minus(&winners_of(&st));
     let dead = not_carried_later(tx, h, c, tid, ak, dead)?;
     let mut out: Option<Ts> = None;
     for w in &dead {
@@ -365,20 +363,18 @@ fn dating_deaths(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize, tid: &Tid
 /// (spec/crdt.md §4.8): those the state supersedes (`deaths`, O(part)) that the held writes,
 /// where kept, date dead for the part's end: one only a write ending sooner supersedes is dead
 /// in the state alone. None kept: no write with an end is held (`follow`), so the state's are
-/// the part's.
-fn lasting_deaths(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<BTreeSet<Won>> {
+/// the part's; on a dated aspect they are kept from its first death, so none is dead.
+fn lasting_deaths<R: Reads + ?Sized>(tx: &mut R, h: &Header, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<BTreeSet<Won>> {
     let dead = deaths(tx, c, ai, tid, ak)?;
-    if dead.is_empty() || !(bounded(tx.core, tid, ak) || followed(tx, tid, ak)?) {
+    if dead.is_empty() {
         return Ok(dead);
     }
-    settle_index(tx, tid, ak)?;
-    if tx.txn.table(tid, ak, HELD_TABLE)?.is_none() {
-        // kept from the first death: none dead
-        return Ok(BTreeSet::new());
+    if !tx.held_kept(tid, ak)? {
+        return Ok(if bounded(tx.st(), tid, ak) { BTreeSet::new() } else { dead });
     }
     let mut kept = BTreeSet::new();
     for w in dead {
-        if held_write(tx, tid, ak, &w, h.expires)?.is_some_and(|x| x.0.is_some()) {
+        if tx.held_write(tid, ak, &w, h.expires)?.is_some_and(|x| x.0.is_some()) {
             kept.insert(w);
         }
     }
@@ -386,9 +382,9 @@ fn lasting_deaths(tx: &mut Tx<'_>, h: &Header, c: &CommitId, ai: usize, tid: &Ti
 }
 
 /// Whether a write of held valid part `ai` of `c` is dead (spec/crdt.md §4.8, `lasting_deaths`),
-/// O(part).
-pub(super) fn dead(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
-    let Some(h) = tx.core.ix.commits.get(c).filter(|m| m.valid_at(ai)).map(|m| m.header.clone()) else { return Ok(false) };
+/// O(part): the state at its positions and the held writes there, read at row grain.
+pub(super) fn dead<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize) -> Result<bool> {
+    let Some(h) = tx.st().ix.commits.get(c).filter(|m| m.valid_at(ai)).map(|m| m.header.clone()) else { return Ok(false) };
     let Some(a) = h.aspects.get(ai) else { return Ok(false) };
     let (tid, ak) = (a.tid, a.ak.clone());
     Ok(!lasting_deaths(tx, &h, c, ai, &tid, &ak)?.is_empty())
@@ -484,6 +480,20 @@ impl Rows for IndexRows<'_, '_> {
     }
 }
 
+/// When held write `w` of `(tid, ak)` died for a holder ending at `ends` (`held_write`), read
+/// from the rows alone, as the writer last settled them (`settle_changed`): a reader's
+/// (`Reads::held_write`), each page read stamped by the store.
+pub(crate) fn held_write_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<osis_crdt::HeldWrite>> {
+    let Some(table) = txn.table(tid, ak, HELD_TABLE)? else { return Ok(None) };
+    let rows = IndexRows { txn, tid: *tid, ak: ak.clone(), table: Some(table), shred: Shred::No };
+    Held::new(osis_crdt::PagedRows::with_cache(rows, PAGE_KEY, osis_crdt::PageCache::default())).held(w, ends)
+}
+
+/// Whether the held writes of `(tid, ak)` are kept (`followed`), read from the rows alone.
+pub(crate) fn held_kept_in(txn: &mut osis_store::Transaction<'_>, tid: &Tid, ak: &Ak) -> Result<bool> {
+    Ok(txn.table(tid, ak, HELD_TABLE)?.is_some())
+}
+
 /// The held writes of `(tid, ak)` (`osis_crdt::Held`) over the transaction's store.
 /// Pages read stay for the rest of the transaction (`Tx::held_pages`), forgotten where the
 /// table is not the one they were read from (dropped, or made since).
@@ -507,13 +517,13 @@ fn tag(f: Form) -> [u8; 2] {
 }
 
 /// What held valid body `x` of `(tid, ak)` gives the held writes in form `f`: its part read
-/// whole (a judgment walks it a fixed number of times, `Core::death_walks`).
+/// whole (a judgment walks it a fixed number of times, `winners_of`).
 fn body_writes(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, x: &CommitId, f: Form) -> Result<Option<(osis_crdt::Body, osis_crdt::BodyWrites)>> {
     let Some(xai) = held_part(tx.core, x, tid, ak) else { return Ok(None) };
     let Some((ts, snap)) = tx.core.ix.commits.get(x).map(|m| (m.view.ts, m.header.kind.is_compaction())) else { return Ok(None) };
     let Some(frag) = crate::apply::held_fragment(tx, x, xai)? else { return Ok(None) };
     drop(osis_base::costs::span("deaths: a body"));
-    tx.core.death_walks += 1;
+    osis_base::costs::count("death walks", 1);
     let ends = tx.core.ix.commits.get(x).and_then(|m| m.header.expires);
     Ok(Some((osis_crdt::Body { c: *x, ts, snap, ends }, osis_crdt::BodyWrites::of(&frag, !f.1))))
 }
@@ -614,6 +624,20 @@ pub(crate) fn settle_index(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
         return drop_index(tx, tid, ak);
     }
     tx.core.index_settled.insert(k, now);
+    Ok(())
+}
+
+/// Brings the held writes of every aspect the running transaction changed up to date
+/// (`settle_index`): what the writer does before a table judges, so a verdict reads them from
+/// the rows (`held_write_in`), never settling them itself.
+pub(crate) fn settle_changed(tx: &mut Tx<'_>) -> Result<()> {
+    let mut on: BTreeSet<(Tid, Ak)> = tx.core.ix.commits.changed_aspects().cloned().collect();
+    on.extend(tx.core.bodies_rewritten.iter().map(|x| (x.0, x.1.clone())));
+    on.extend(tx.core.died.iter().cloned());
+    on.extend(tx.core.to_date.pushed_aspects().cloned());
+    for (tid, ak) in on {
+        settle_index(tx, &tid, &ak)?;
+    }
     Ok(())
 }
 
@@ -808,12 +832,12 @@ pub(super) fn index_exact(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, when: &str) -> Re
 /// The writes of held part `ai` of `c` the state supersedes (spec/crdt.md §4.8, by every held
 /// write whatever its end): the part's winners that do not win once it joins, whole, a copy of
 /// the state at its positions (`Tx::state_part_at`: O(part), whatever the state's size).
-fn deaths(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<BTreeSet<Won>> {
+fn deaths<R: Reads + ?Sized>(tx: &mut R, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<BTreeSet<Won>> {
     let Some(f) = crate::apply::held_fragment(tx, c, ai)? else { return Ok(Default::default()) };
     let Some(mut st) = tx.state_part_at(tid, ak, &f)? else { return Ok(Default::default()) };
-    let mine = winners_of(tx, &f);
+    let mine = winners_of(&f);
     st.join(f);
-    let joined = winners_of(tx, &st);
+    let joined = winners_of(&st);
     Ok(mine.minus(&joined))
 }
 
@@ -822,7 +846,9 @@ fn deaths(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Resul
 #[cfg(test)]
 pub(crate) fn deaths_and_whole(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<(BTreeSet<Won>, BTreeSet<Won>)>> {
     let Some(ai) = held_part(tx.core, c, tid, ak) else { return Ok(None) };
-    Ok(Some((deaths(tx, c, ai, tid, ak)?, oracle::deaths(tx, c, ai, tid, ak)?)))
+    let at = deaths(tx, c, ai, tid, ak)?;
+    assert_eq!(at, deaths(&mut crate::engine::judge::Judge::of(tx), c, ai, tid, ak)?, "deaths as the writer reads them vs from the rows");
+    Ok(Some((at, oracle::deaths(tx, c, ai, tid, ak)?)))
 }
 
 /// The writes joins on an aspect superseded (spec/crdt.md §4.8), by dot, for listing
