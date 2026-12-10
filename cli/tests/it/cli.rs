@@ -215,7 +215,6 @@ fn store_dir_init_lock_plan_cli_2() {
 // (a row that waits), sync, diag, sharing (grant, set-role, chat add, kick, link, relay (a wait
 // timing out) and join, link ls), clients, pairing and nodes.
 #[test]
-#[ignore = "issues/daemon-startup-client-lost.md"]
 fn commands_run_through_the_daemon_plan_cli() {
     let d = tmp("daemon");
     let s = S::dir(&d);
