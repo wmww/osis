@@ -425,6 +425,49 @@ fn a_purged_write_waits_for_nothing() {
     }
 }
 
+/// As above, the write P's, purged by Dave while its whole commit pends there (P's grant on Y not
+/// held yet: unjudgeable): its part pends with the commit, stripped to nothing. Once the grant
+/// comes the commit applies and the part would wait on Bob's epoch: with nothing left it goes,
+/// as where it was stripped already waiting (spec/history.md §8 Waiting parts).
+#[test]
+fn a_write_purged_while_its_commit_pends_waits_for_nothing() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    let y = w.y;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    lp.role_duties(BOB).unwrap();
+    let p = lp.peers[P].engine.tid();
+    let g = lp.peers[BOB].engine.grant(&y, &p, &grant(Role::Write)).unwrap().commits[0];
+    send_skipping(lp, BOB, P, &BTreeSet::new());
+    let written = newest_read(lp, BOB, y).unwrap();
+    assert_eq!(newest_read(lp, P, y), Some(written), "P writes under Bob's newest epoch");
+    let before = lp.commit_ids(P);
+    put_on(lp, P, y, "k", 1);
+    let write = *lp.commit_ids(P).difference(&before).next().unwrap();
+    let skip = BTreeSet::from([w.rm, g]);
+    send_skipping(lp, BOB, DAVE, &skip);
+    send_skipping(lp, P, DAVE, &skip);
+    let pends = |lp: &LocalPeer| lp.peers[DAVE].engine.pending().iter().any(|(c, _)| *c == write);
+    assert!(pends(lp) && !lp.peers[DAVE].engine.core.ix.commits.contains_key(&write), "the write's commit pends at Dave");
+    let item = lp.peers[P].engine.purge_item(&write, y, osis_base::Ak::new("x:m.0").unwrap()).unwrap();
+    // stamped after the write: Dave's clock has not taken in a stamp of a commit that pends
+    lp.advance(7);
+    let mut m = crate::Mutation::new();
+    m.set(y, &ct::PURGE, &lp.peers[DAVE].engine.now()).unwrap();
+    m.purge(item);
+    lp.peers[DAVE].engine.commit_hostile(m).unwrap().unwrap();
+    // a copy coming again is a look at the pending commit: the request strips it there
+    send_skipping(lp, P, DAVE, &skip);
+    assert_eq!(lp.peers[DAVE].engine.stripped_count(&write).unwrap(), 1, "stripped while its commit pends");
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let e = &lp.peers[DAVE].engine;
+    assert!(e.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting), "Bob's epoch waits at Dave");
+    assert!(e.core.ix.commits.contains_key(&write), "the write's commit applies with the grant");
+    assert!(!pends(lp), "the purged write pends: {:?}", lp.peers[DAVE].engine.pending());
+    let m = lp.peers[DAVE].engine.core.ix.commits.get(&write).unwrap();
+    assert!(matches!(m.hold(0), Some(crate::engine::Hold::Dropped(_))), "the write is gone: {:?}", m.hold(0));
+}
+
 /// As above, the write dropped as covered first: Bob compacts it under a later epoch Dave does
 /// not know. Once the write's epoch waits, the write waits too, its body fetched again, as at a
 /// node given the rotation first, where a waiting part keeps its body (spec/commits.md §4 Apply,
