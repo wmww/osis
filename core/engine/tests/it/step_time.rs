@@ -25,7 +25,7 @@ fn tick_all(lp: &mut LocalPeer) {
     }
 }
 
-// notes/engine.md (The time inside a judgement): every rule in a step judges and stamps at the
+// spec: none (internal: notes/engine.md, The time inside a judgement): every rule in a step judges and stamps at the
 // time the step began (`Core::now`), never the wall clock as it moves on, so no flow refuses its
 // own act or disagrees with the verdict judging it, however far the clock moves between two
 // readings. Every peer's clock moves 1 ms at each reading (a busy box), through writes and

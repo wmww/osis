@@ -86,7 +86,7 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 ## Harness footguns
 **Engine and `LocalPeer`**
 - `Engine::local_census` keys keep the family's trailing `/` (`"pc/"`): a bare prefix reads no rows and a zero assert passes vacuously. Probe every row-count assert with its mechanism off.
-- `Hlc::peek` jumps to every received `ts`: a wait "until R's `ts`" ends when R arrives. A rule on wall clock reads `Hlc::wall`.
+- `Hlc::peek` jumps to every received `ts`: a wait "until R's `ts`" ends when R arrives. A rule judging by the time reads `Core::now`, the step's time (notes/engine.md, The time inside a judgement).
 - `local_peer::Peer::receive` wakes and re-examines after every ingest, hiding a skipped wake: probe through `Engine::ingest`. The order harness's `fetch_missing` never delivers what a node pulls anew.
 - A `local_peer::Peer` alone fetches nothing the engine counts missing but at a restart (`fetch_discarded`); within a `LocalPeer` `fetch` does. Units pulled anew are read from `Engine::take_pulled_anew` (`Peer::pulled_anew`).
 - `LocalPeer::sync` carries no ephemeral commit (`memory_blob`, `ingest_memory`). A mutation changing nothing makes no commit.
