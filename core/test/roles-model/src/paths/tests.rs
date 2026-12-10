@@ -864,7 +864,7 @@ fn each_fix_is_needed_plain() {
 /// CPU-s), a thread per core, each from its own index (a larger sample is split across holds by
 /// the start, as `-- N paths --from K` splits a search).
 #[test]
-#[ignore = "property"]
+#[ignore = "issues/roles-model-dispute-world.md"]
 fn random_worlds_hold_large() {
     let start = crate::env_u64("OSIS_ROLES_START").unwrap_or(0);
     let n = crate::env_u64("OSIS_ROLES_SEEDS").unwrap_or(13_000);
