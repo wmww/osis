@@ -230,7 +230,6 @@ pub(crate) fn found(tx: &mut Tx<'_>, id: &CommitId) {
         tx.core.ix.awaits.insert(*w, *id);
         match w {
             Await::Record(t) => {
-                tx.core.waits.loose.want(t);
                 // judged once the pass ends: a record nothing needs is not awaited (`retention::needed`)
                 tx.core.note_arrived(*t);
             }

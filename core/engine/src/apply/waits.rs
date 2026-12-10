@@ -74,60 +74,48 @@ pub(crate) fn awaited(core: &crate::engine::State, t: &Tid) -> bool {
 /// verdict names it (`pend::Await`), a held strong to it (`Closure::awaits_record`), or a
 /// locator being redeemed naming it as its target (`Engine::follow_locator`): what names a loose
 /// record, so it is learned.
-pub(crate) fn awaits_record(core: &Core, t: &Tid) -> bool {
+pub(crate) fn awaits_record(core: &crate::engine::State, t: &Tid) -> bool {
     pend::awaited(core, &Await::Record(*t)) || core.ix.closure.awaits_record(t) || core.followed_links.is_locator_target(t)
 }
 
 /// Records known here only from record blobs no awaiting commit named yet (spec/commits.md §4
 /// Pending storage): each kept only while a store entry of a blob carrying it is (its carrier),
-/// learned for good once something here awaits it
-/// (`Engine::promote_loose`). In memory: a start opens the carriers again (store `Follow`).
+/// learned for good once something here awaits it (`awaits_record`: the loose records table,
+/// `Engine::promote_loose`). In memory: a start opens the carriers again (store `Follow`).
+/// Stamped: the table's subjects.
 #[derive(Clone, Default)]
 pub(crate) struct Loose {
-    recs: BTreeMap<Tid, (CreationRecord, BTreeSet<BlobId>)>,
-    by_blob: BTreeMap<BlobId, BTreeSet<Tid>>,
-    /// Records an awaiting commit or slot named while loose: learned at the next `reexamine`.
-    due: BTreeSet<Tid>,
+    recs: osis_base::memo::Stamped<Tid, (CreationRecord, BTreeSet<BlobId>)>,
+    by_blob: osis_base::memo::Stamped<BlobId, BTreeSet<Tid>>,
 }
 
 impl Loose {
     /// `r`, carried by `b`, awaited by nothing here yet.
     pub fn keep(&mut self, b: BlobId, r: CreationRecord) {
         let t = r.tid();
-        self.recs.entry(t).or_insert_with(|| (r, BTreeSet::new())).1.insert(b);
-        self.by_blob.entry(b).or_default().insert(t);
-    }
-
-    /// Something here awaits `t`: learned if loose.
-    pub fn want(&mut self, t: &Tid) {
-        if self.recs.contains_key(t) {
-            self.due.insert(*t);
-        }
+        self.recs.update_fed(t, |x| {
+            let mut x = x.unwrap_or_else(|| (r, BTreeSet::new()));
+            x.1.insert(b);
+            Some(x)
+        });
+        self.by_blob.update(b, |s| {
+            let mut s = s.unwrap_or_default();
+            s.insert(t);
+            Some(s)
+        });
     }
 
     pub fn get(&self, t: &Tid) -> Option<&CreationRecord> {
         self.recs.get(t).map(|x| &x.0)
     }
 
-    /// Whether a loose record was named awaited since `take_due`.
-    pub fn has_due(&self) -> bool {
-        !self.due.is_empty()
-    }
-
-    /// The loose records named awaited since the last call.
-    pub fn take_due(&mut self) -> BTreeSet<Tid> {
-        std::mem::take(&mut self.due)
-    }
-
-    /// `t` is learned (or known): loose no more.
+    /// `t` is learned (or known, or its learning faulted): loose no more.
     pub fn learned(&mut self, t: &Tid) {
-        for b in self.recs.remove(t).map(|x| x.1).unwrap_or_default() {
-            if let Some(s) = self.by_blob.get_mut(&b) {
+        for b in self.recs.remove_fed(t).map(|x| x.1).unwrap_or_default() {
+            self.by_blob.update(b, |s| s.map(|mut s| {
                 s.remove(t);
-                if s.is_empty() {
-                    self.by_blob.remove(&b);
-                }
-            }
+                s
+            }).filter(|s| !s.is_empty()));
         }
     }
 
@@ -139,12 +127,11 @@ impl Loose {
     /// No entry carries `b` any more: the records only it carried go.
     pub fn forget(&mut self, b: &BlobId) {
         for t in self.by_blob.remove(b).unwrap_or_default() {
-            if let Some(x) = self.recs.get_mut(&t) {
-                x.1.remove(b);
-                if x.1.is_empty() {
-                    self.recs.remove(&t);
-                    self.due.remove(&t);
-                }
+            let Some(mut x) = self.recs.get(&t).cloned() else { continue };
+            x.1.remove(b);
+            match x.1.is_empty() {
+                true => drop(self.recs.remove_fed(&t)),
+                false => drop(self.recs.replace(t, x)),
             }
         }
     }
@@ -153,6 +140,20 @@ impl Loose {
     pub fn len(&self) -> usize {
         self.recs.len()
     }
+}
+
+/// The loose records table (`Core::loose_records`): per loose record, whether something here
+/// awaits it (`awaits_record`); one that is is learned (`Engine::promote_loose`).
+pub(crate) type LooseTable = osis_base::memo::Verdicts<Tid, bool>;
+
+/// A new table, its subjects the loose records.
+pub(crate) fn loose_table(l: &Loose) -> LooseTable {
+    osis_base::memo::Verdicts::new("loose records", 7, l.recs.feed(), l.recs.removals())
+}
+
+/// Whether the loose records table may give a record to learn now.
+pub(crate) fn loose_may_be_due(core: &Core) -> bool {
+    core.loose_records.as_ref().is_some_and(|t| t.may_be_due())
 }
 
 /// Pending commits whose boxes a reading-only cap refused (spec/keys.md §9 Established and current), each under the caps
@@ -269,8 +270,6 @@ pub(crate) struct Waits {
     /// Epochs `named_due` stopped following in the transaction running: a rollback, which
     /// brings back the commits naming them, follows them again (`retake_rolled_back`).
     unnamed: Vec<(Tid, osis_crypto::Epoch)>,
-    /// Records from record blobs nothing awaits yet (`Loose`).
-    pub loose: Loose,
     /// Things whose applied boxes gave secrets the node's roles did not give then
     /// (`rotation::may_take_role`), with the roles kept out: taken again once they do
     /// (`flows::retake`). In memory: the open's `reopen_all` refuses and lists
@@ -449,7 +448,7 @@ impl Waits {
 pub(crate) fn arrivals(core: &mut Core) {
     let records = core.ix.held.take_records();
     for t in &records {
-        core.waits.loose.learned(t);
+        core.st.loose.learned(t);
     }
     let reread = refused_with_room(core, &records);
     core.waits.reread_due.extend(reread);

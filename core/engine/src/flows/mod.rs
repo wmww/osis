@@ -537,8 +537,7 @@ impl Engine {
         self.refollow([link.followed()].into_iter().chain(was))?;
         self.run(|tx| retake(tx).map(drop))?;
         // its target's record, kept loose, is awaited now (`apply::awaits_record`): learned
-        self.core.waits.loose.want(&link.target);
-        if self.core.waits.loose.has_due() {
+        if crate::apply::loose_may_be_due(&self.core) {
             self.reexamine()?;
         }
         Ok(())

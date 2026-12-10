@@ -26,7 +26,7 @@ Outside the table:
 
 **Blob waits** (`apply/walks.rs`, whose doc states the principle and the O(P) invariant): each waiting slot keeps only its walk's frontier, indexed blob → slot, so W commits over one held tree cost W frontiers, and P pages cost O(P) walk steps and one decode and signature check per commit whatever the server's order. A part whose walk lacks a blob is set aside undecoded. Walks are re-derived, never journaled (an undo copy costs O(walk) per arrival). A blob a waiting commit comes to want that sync's store already holds is handed over (`Engine::take_wanted`), e.g. a header list's chunk fetched before the node above it.
 
-**Loose records**: a record from a record blob nothing awaits is held in memory, carried by its blob's store entry (bounded by nothing per peer: issues/resource-limits.md), learned when a park names it (`promote_loose`), forgotten with its last carrier; nothing durable is kept for a record nobody named.
+**Loose records**: a record from a record blob nothing awaits is held in memory, carried by its blob's store entry (bounded by nothing per peer: issues/resource-limits.md), learned once something here awaits it (`apply::awaits_record`, a verdict table judged by `Engine::promote_loose` at each `reexamine`; a record whose learning faults is loose no more), forgotten with its last carrier; nothing durable is kept for a record nobody named.
 
 ## Certificate bodies
 `sync_bodies` adds, per read S, the held parts its certificates name less what the unit body carries, as copies per thing outside the unit, one per excerpt (`sync::BodyId`, spec/sync-judgement.md §1; notes/whole-commits.md Per-unit copies). Only a commit with a grant, keys or `created.0` part asks, so content never reads the certificates.

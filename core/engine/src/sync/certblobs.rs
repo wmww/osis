@@ -398,7 +398,7 @@ impl Engine {
         let learned: BTreeSet<Tid> = learn.iter().map(|r| r.tid()).collect();
         for (t, r) in batch {
             if !learned.contains(&t) {
-                self.core.waits.loose.keep(*b, r);
+                self.core.st.loose.keep(*b, r);
             }
         }
         self.learn_records(learn)?;
@@ -408,18 +408,18 @@ impl Engine {
     /// Whether blob `b` carries a record or thing lists kept loose here (its entry is kept as
     /// its carrier).
     pub fn carries_loose(&self, b: &BlobId) -> bool {
-        self.core.waits.loose.carries(b)
+        self.core.st.loose.carries(b)
     }
 
     /// No entry in the store carries blob `b` any more: the loose records and lists only it
     /// carried go.
     pub fn forget_carrier(&mut self, b: &BlobId) {
-        self.core.waits.loose.forget(b);
+        self.core.st.loose.forget(b);
     }
 
     /// Loose records kept (scale checks).
     pub fn loose_records(&self) -> usize {
-        self.core.waits.loose.len()
+        self.core.st.loose.len()
     }
 }
 
@@ -432,7 +432,7 @@ pub(crate) fn with_chains(core: &crate::engine::Core, seeds: Vec<Tid>, batch: &B
         if out.contains_key(&t) || core.created(&t).is_some() {
             continue;
         }
-        let Some(r) = batch.get(&t).or_else(|| core.waits.loose.get(&t)) else { continue };
+        let Some(r) = batch.get(&t).or_else(|| core.loose.get(&t)) else { continue };
         if let Some(admin) = r.mint_admin() {
             stack.push(admin);
         }

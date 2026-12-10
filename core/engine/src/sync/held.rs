@@ -221,9 +221,7 @@ impl Engine {
             tx.txn.put_local(&[PASSES, &s.to_bytes()[..]].concat(), &began.to_be_bytes(), Shred::No)?;
             tx.core.ix.passes.insert(s, began);
             Ok(())
-        })?;
-        // an ask on what `s` carries may end with it (`sync::missing`)
-        self.rejudge_asks(true)
+        })
     }
 
     /// This node opens `s` by a read secret (its sync set holds it read or as a stub): a complete

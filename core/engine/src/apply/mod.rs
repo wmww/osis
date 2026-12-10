@@ -33,7 +33,7 @@ mod tests_faults;
 
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
 pub use pend::Await;
-pub(crate) use waits::{awaited, awaits_record, set_pending};
+pub(crate) use waits::{awaited, awaits_record, loose_may_be_due, loose_table, set_pending, Loose, LooseTable};
 pub(crate) use waits::Waits;
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
@@ -1864,15 +1864,17 @@ impl Engine {
     /// Learns the loose records something here came to await, with the loose records on their
     /// record chains (spec/commits.md §4 Pending storage). Whether one was learned.
     fn promote_loose(&mut self) -> Result<bool> {
-        let due = self.core.waits.loose.take_due();
-        let seeds: Vec<Tid> = due.into_iter().filter(|t| self.core.waits.loose.get(t).is_some() && waits::awaits_record(&self.core, t)).collect();
+        let Some(mut t) = self.core.loose_records.take() else { return Ok(false) };
+        let seeds = t.due(&mut self.core.st, |st, k| st.loose.get(k).is_some(), |st, k| waits::awaits_record(st, k), |_, _, awaited| !*awaited);
+        self.core.loose_records = Some(t);
         if seeds.is_empty() {
             return Ok(false);
         }
         let recs = crate::sync::with_chains(&self.core, seeds, &BTreeMap::new());
-        // the due records were taken outside its transaction; one whose learning faults stays
-        // loose until the next open
+        // the due records were taken outside its transaction; one whose learning faults is loose
+        // no more (an open loses it as well)
         let n = self.take_units(recs, true, learn_records_in, |e, r, err| {
+            e.core.st.loose.learned(&r.tid());
             tell_fault(&mut e.core, None, vec![r.tid()], &err);
             Ok(())
         })?;
@@ -2011,7 +2013,7 @@ impl Engine {
             Ok(Ingested::Applied(_)) => self.reexamine()?,
             // it awaits a record kept loose: learned now (`promote_loose`); blobs it brought end
             // other commits' waits (`walks::Walks`)
-            _ if self.core.waits.loose.has_due() || self.core.walks.due() => self.reexamine()?,
+            _ if waits::loose_may_be_due(&self.core) || self.core.walks.due() => self.reexamine()?,
             _ => {}
         }
         r
@@ -2127,7 +2129,7 @@ impl Engine {
             .any(|p| p);
             // a commit examined again may now await a record kept loose (`set_pending` named it
             // due): learned at the next round's `promote_loose`, though nothing applied
-            if !progressed && !self.core.waits.loose.has_due() {
+            if !progressed && !waits::loose_may_be_due(&self.core) {
                 return Ok(());
             }
         }

@@ -12,13 +12,14 @@
 //! the setting) is the same wait: it waits while a valid `retention^.0` part of a held header is
 //! missing and asked under a read unit (`waiting`; none read: it waits for nothing).
 //!
-//! Placed and dropped at the end of the transaction that moved a commit in `Indexes::missing`
-//! (`judge_due`), placed anew when a part it did not ask for comes to count missing; whether each
-//! has ended is judged after a transaction that placed one and at each complete pass noted
-//! (`Engine::rejudge_asks`), once ended for good. Rows `mw/` keep each ask across a restart, so
-//! a quiet start asks nothing again.
+//! Each held commit's ask is a verdict (`judge`, the asks table, stratum 4), acted on at the end
+//! of each transaction (`settle`): placed while a part counts missing, anew when a part it did not
+//! ask for comes to count missing, ended once the passes it waits for are noted (for good), gone
+//! with its last missing part. Rows `mw/` keep each ask across a restart, so a quiet start asks
+//! nothing again.
 
-use crate::engine::{Core, Engine, Missing, Tx};
+use crate::engine::{Core, Missing, State, Tx};
+use osis_base::memo::Verdicts;
 use crate::error::{Error, Result};
 use osis_base::{CommitId, Tid};
 use osis_store::Shred;
@@ -63,7 +64,7 @@ pub(crate) fn unanswered(core: &Core, c: &CommitId) -> bool {
 
 /// The things `c` has parts on: a unit of any carries its body (a missing part on a thing not
 /// read here is asked for under the units its other parts are).
-fn things(core: &Core, c: &CommitId) -> BTreeSet<Tid> {
+fn things(core: &State, c: &CommitId) -> BTreeSet<Tid> {
     core.ix.commits.get(c).map(|m| m.view.aspects.iter().map(|a| a.tid).collect()).unwrap_or_default()
 }
 
@@ -88,27 +89,96 @@ pub(crate) fn wanted_since(core: &Core, t: &Tid) -> Option<u64> {
     aks.into_iter().flat_map(|ak| core.ix.missing.get(&(ak, *t)).into_iter().flatten().copied().collect::<Vec<_>>()).filter_map(|c| core.ix.asks.get(&c).filter(|a| !a.ended).map(|a| a.at)).max()
 }
 
-/// At a transaction's end: each commit that moved in `Indexes::missing` (`Core::asks_due`) is
-/// asked for from the place now while it has a missing part, an ask already placed kept unless a
-/// part it does not name came to count missing (asked for anew); one holding every part (or
-/// forgotten) leaves its ask.
-pub(crate) fn judge_due(tx: &mut Tx<'_>) -> Result<()> {
-    for c in std::mem::take(&mut tx.core.asks_due) {
-        let parts: BTreeSet<u32> = tx.core.ix.commits.get(&c).map(|m| m.missing_parts().filter_map(|p| u32::try_from(p).ok()).collect()).unwrap_or_default();
-        match tx.core.ix.asks.get(&c).map(|a| parts.is_subset(&a.parts)) {
-            None if parts.is_empty() => {}
-            Some(_) if parts.is_empty() => {
-                tx.txn.remove_local(&key(&c), Shred::No)?;
-                tx.core.ix.asks.remove(&c);
+/// What a held commit's ask is to be (`judge`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Asked {
+    /// No part missing (or the commit forgotten): no ask.
+    None,
+    /// Parts missing that no ask names: asked for anew from the place now.
+    Place(BTreeSet<u32>),
+    /// The ask stands, ended or carried by no read unit as judged now (once ended, for good).
+    Stands { ended: bool, unread: bool },
+}
+
+/// The table's place in the fixed order (`memo::Verdicts`): the may-write table's setting wait
+/// reads the asks (`waiting`).
+pub(crate) const STRATUM: u8 = 4;
+
+/// The asks table (`Core::asks`).
+pub(crate) type Table = Verdicts<CommitId, Asked>;
+
+/// A new table, its subjects the held commits and those asked for.
+pub(crate) fn table(ix: &crate::engine::Indexes) -> Table {
+    Verdicts::new("asks", STRATUM, ix.commits.feed(), ix.commits.removals()).also(ix.asks.feed(), ix.asks.removals())
+}
+
+/// Commit `c`'s ask as what is held says (the module doc): placed while a part counts missing,
+/// anew when one it does not name comes to; ended once a complete pass of every read unit
+/// carrying a thing it has a part on, begun after it, is noted (none read: `Ask::unread`).
+fn judge(st: &State, c: &CommitId) -> Asked {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("asks: judged", 1);
+    let parts: BTreeSet<u32> = st.ix.commits.get(c).map(|m| m.missing_parts().filter_map(|p| u32::try_from(p).ok()).collect()).unwrap_or_default();
+    match st.ix.asks.get(c) {
+        _ if parts.is_empty() => Asked::None,
+        Some(a) if parts.is_subset(&a.parts) => {
+            if a.ended {
+                return Asked::Stands { ended: true, unread: a.unread };
             }
-            Some(true) => {}
-            _ => {
-                put(tx, c, Ask { at: tx.core.place, ended: false, unread: false, parts })?;
-                tx.core.asks_new.insert(c);
+            let mut ids = BTreeSet::new();
+            for t in things(st, c) {
+                if let crate::sync::ThingSync::Read(v) = st.thing_sync(&t) {
+                    ids.extend(v);
+                }
+            }
+            Asked::Stands { ended: !ids.is_empty() && st.passed_after(ids.iter(), a.at), unread: ids.is_empty() }
+        }
+        _ => Asked::Place(parts),
+    }
+}
+
+/// Whether the asks held agree with verdict `v` of `c`.
+fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Asked) -> bool {
+    let a = tx.core.ix.asks.get(c);
+    match v {
+        Asked::None => a.is_none(),
+        Asked::Place(_) => false,
+        Asked::Stands { ended, unread } => a.is_some_and(|a| a.ended == *ended && a.unread == *unread),
+    }
+}
+
+/// At a transaction's end: every ask brought into line with its verdict (`judge`), to a
+/// fixpoint (an ask placed is judged again from its place).
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+    let mut guard = osis_base::loop_guard::LoopGuard::new("sync::missing::settle");
+    loop {
+        let Some(mut t) = tx.core.asks.take() else { return Ok(()) };
+        if !t.may_be_due() {
+            tx.core.asks = Some(t);
+            return Ok(());
+        }
+        let due = t.due(tx, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.asks.contains_key(c), |tx, c| judge(tx.core, c), agrees);
+        let out: Vec<(CommitId, Asked)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
+        tx.core.asks = Some(t);
+        if out.is_empty() {
+            return Ok(());
+        }
+        let n = out.len() as u64;
+        guard.round(n, || (n + 2, format!("{n} asks")));
+        for (c, v) in out {
+            match v {
+                Asked::None => {
+                    tx.txn.remove_local(&key(&c), Shred::No)?;
+                    tx.core.ix.asks.remove(&c);
+                }
+                Asked::Place(parts) => put(tx, c, Ask { at: tx.core.place, ended: false, unread: false, parts })?,
+                Asked::Stands { ended, unread } => {
+                    let Some(a) = tx.core.ix.asks.get(&c).cloned() else { continue };
+                    put(tx, c, Ask { ended, unread, ..a })?;
+                }
             }
         }
     }
-    Ok(())
 }
 
 /// Loads the asks (an open or reload); the pass place goes on from the highest stored.
@@ -124,48 +194,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     })?;
     tx.core.place = tx.core.place.max(rows.iter().map(|(_, a)| a.at).max().unwrap_or(0));
     for (c, a) in rows {
-        if !a.ended {
-            tx.core.asks_new.insert(c);
-        }
         tx.core.ix.asks.insert(c, a);
     }
     Ok(())
-}
-
-impl Engine {
-    /// Judges whether the asks placed since the last call, or every open one where `all`, have
-    /// ended (`Ask::ended`): a complete pass of every read unit carrying a thing the commit has
-    /// a part on, begun after it, is noted (none: `Ask::unread`, judged again). After a
-    /// transaction that placed one, at an open, and at each complete pass noted: O(the asks
-    /// judged).
-    pub(crate) fn rejudge_asks(&mut self, all: bool) -> Result<()> {
-        let mut due: BTreeSet<CommitId> = std::mem::take(&mut self.core.asks_new);
-        if all {
-            due.extend(self.core.ix.asks.iter().filter(|(_, a)| !a.ended).map(|(c, _)| *c));
-        }
-        let mut moved = Vec::new();
-        for c in due {
-            let Some(a) = self.core.ix.asks.get(&c).cloned().filter(|a| !a.ended) else { continue };
-            let mut ids = BTreeSet::new();
-            // read anew, following no row: the commit may be on a thing released here
-            for t in things(&self.core, &c) {
-                if let crate::sync::ThingSync::Read(v) = self.thing_sync_now(&t)? {
-                    ids.extend(v);
-                }
-            }
-            let now = Ask { ended: !ids.is_empty() && self.passed_after(ids.iter(), a.at), unread: ids.is_empty(), ..a.clone() };
-            if now != a {
-                moved.push((c, now));
-            }
-        }
-        if moved.is_empty() {
-            return Ok(());
-        }
-        self.run(|tx| {
-            for (c, a) in moved {
-                put(tx, c, a)?;
-            }
-            Ok(())
-        })
-    }
 }

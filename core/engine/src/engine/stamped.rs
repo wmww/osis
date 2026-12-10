@@ -80,6 +80,8 @@ pub struct State {
     /// The sync passes in flight and how many ended (`retention::needed::Flights`): when a thing
     /// outside the node closure is judged. Set between transactions (`Engine::passes_in_flight`).
     pub(crate) flights: crate::retention::needed::Flights,
+    /// Records from record blobs nothing awaits yet (`apply::waits::Loose`).
+    pub(crate) loose: crate::apply::Loose,
 }
 
 impl State {
@@ -87,7 +89,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, seal_caps, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers, flights } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, seal_caps, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -113,6 +115,7 @@ impl State {
             thing_syncs: thing_syncs.share(),
             kept_at_readers: kept_at_readers.clone(),
             flights: flights.clone(),
+            loose: loose.clone(),
         }
     }
 

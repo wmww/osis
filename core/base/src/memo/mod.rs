@@ -1826,6 +1826,18 @@ impl<K: Ord + Hash + Clone + Send + Sync + 'static, V> Stamped<K, V> {
     pub fn feed(&self) -> Feed<K> {
         self.stamps.feed()
     }
+    /// `remove`, giving the key removed to the `removals`.
+    pub fn remove_fed(&mut self, k: &K) -> Option<V> {
+        let v = self.map.remove(k);
+        if v.is_some() {
+            self.stamps.wrote_removed(k);
+        }
+        v
+    }
+    /// A reader's cursor over the keys `remove_fed` removes from now on (`Removals`).
+    pub fn removals(&self) -> Removals<K> {
+        self.stamps.removals()
+    }
 }
 
 /// A time base (the engine's wall time, sync's monotonic clock) whose readers say how long their

@@ -924,6 +924,12 @@ pub struct Core {
     /// The re-snapshot table (`retention::resnapshots`), its subjects `Indexes::resnapshots_owed`;
     /// out only while it judges.
     pub(crate) resnapshots: Option<crate::retention::resnapshots::Table>,
+    /// The asks table (`sync::missing`), its subjects the held commits and `Indexes::asks`; out
+    /// only while it judges.
+    pub(crate) asks: Option<crate::sync::missing::Table>,
+    /// The loose records table (`apply::waits::LooseTable`), judged by `Engine::promote_loose`;
+    /// out only while it judges.
+    pub(crate) loose_records: Option<crate::apply::LooseTable>,
     /// The needed table (`retention::needed`), its subjects the things whose record or secrets
     /// are held and `Indexes::needs_wait`; out only while it judges.
     pub(crate) needed: Option<crate::retention::needed::Table>,
@@ -1231,11 +1237,6 @@ pub struct Core {
     /// Things whose `retention^.0` deltas arrived, flipped or dropped this transaction: what their
     /// settings judge is judged again at its end (`retention::settings_changed`).
     pub settings_due: BTreeSet<Tid>,
-    /// Commits that moved in `Indexes::missing` this transaction: their asks are judged at its
-    /// end (`sync::missing::judge_due`).
-    pub asks_due: BTreeSet<CommitId>,
-    /// Asks placed since `Engine::rejudge_asks` last ran.
-    pub asks_new: BTreeSet<CommitId>,
     /// Commits named by some thing or by none since the last `Core::judge_names` (`Core::name`,
     /// `Core::unname`): judged again by the keep rule there.
     pub names_moved: BTreeSet<CommitId>,
@@ -1967,7 +1968,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers, flights },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers, flights, loose: _ },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2023,6 +2024,8 @@ impl Core {
             reach_table: _,
             freed: _,
             resnapshots: _,
+            asks: _,
+            loose_records: _,
             needed: _,
             forgotten: _,
             names: _,
@@ -2094,8 +2097,6 @@ impl Core {
             learned_due: _,
             refold: _,
             settings_due: _,
-            asks_due: _,
-            asks_new: _,
             gone_dirty: _,
             brought: _,
             entered: _,
@@ -2266,6 +2267,7 @@ impl Core {
                 thing_syncs: memo::Cutoff::new("sync: thing sync"),
                 kept_at_readers: memo::StampedSet::default(),
                 flights: Default::default(),
+                loose: Default::default(),
                 link_keys: Default::default(),
                 epochs_of: memo::Memo::new("epochs"),
                 seal_caps: memo::Memo::new("seal caps"),
@@ -2422,8 +2424,6 @@ impl Core {
             reach_log: Vec::new(),
             timer_floor: 0,
             settings_due: BTreeSet::new(),
-            asks_due: BTreeSet::new(),
-            asks_new: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             learned_due: BTreeMap::new(),
             refold: BTreeSet::new(),
@@ -2457,6 +2457,8 @@ impl Core {
             reach_table: None,
             freed: None,
             resnapshots: None,
+            asks: None,
+            loose_records: None,
             needed: None,
             forgotten: None,
             names: None,
@@ -2474,6 +2476,8 @@ impl Core {
         core.freed = Some(crate::retention::freed::table(&core.ix.freed_rows));
         core.resnapshots = Some(crate::retention::resnapshots::table(&core.ix.resnapshots_owed));
         core.needed = Some(crate::retention::needed::table(&core.st));
+        core.asks = Some(crate::sync::missing::table(&core.ix));
+        core.loose_records = Some(crate::apply::loose_table(&core.st.loose));
         core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
         core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
         core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
@@ -2647,10 +2651,6 @@ impl Core {
 
     /// Moves commit `id` in `Indexes::missing` from aspects `was` to `now` (`missing_of`).
     fn index_missing(&mut self, id: &CommitId, was: &BTreeSet<(Ak, Tid)>, now: &BTreeSet<(Ak, Tid)>) {
-        // its ask is placed or dropped at the transaction's end (`sync::missing`)
-        if was != now {
-            self.asks_due.insert(*id);
-        }
         for k in was.difference(now) {
             self.ix.missing.remove(k, id);
             if !self.ix.missing.contains_key(k) {
@@ -3014,10 +3014,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // what the steps above marked stale is judged, and the drops it moved acted on, in this
     // transaction
     r = then(r, || crate::retention::drops::settle(tx));
-    if !tx.core.asks_due.is_empty() {
-        r = then(r, || crate::sync::missing::judge_due(tx));
-    }
-    tx.core.asks_due.clear();
+    r = then(r, || crate::sync::missing::settle(tx));
     if !tx.txn.is_memory() {
         // the tables below read the held writes from the rows
         r = then(r, || crate::retention::bounds::settle_changed(tx));
@@ -3286,7 +3283,6 @@ impl Engine {
         self.run(crate::flows::reopen_all)?;
         self.reexamine()?;
         self.forget_gone_causes()?;
-        self.rejudge_asks(true)?;
         // what this node may not write could not be compacted: weighed once it may
         self.owe_unwritable_held()?;
         self.core.timer_floor = self.next_timer()?.unwrap_or(u64::MAX);
@@ -3616,10 +3612,6 @@ impl Engine {
                 }
                 self.core.memory_tx = false;
                 self.core.events.flush();
-                // an ask placed in the transaction may have ended already (`sync::missing`)
-                if !self.core.asks_new.is_empty() {
-                    memo::unrecorded(|| self.rejudge_asks(false))?;
-                }
                 #[cfg(debug_assertions)]
                 {
                     self.index_unchecked |= changed;
@@ -3703,6 +3695,9 @@ impl Engine {
         fresh.found = std::mem::take(&mut self.core.found);
         // the passes in flight are sync's, stated between transactions
         fresh.flights = std::mem::take(&mut self.core.flights);
+        // loose records are carried by sync's entries, with the table judging them
+        fresh.loose = std::mem::take(&mut self.core.loose);
+        fresh.loose_records = self.core.loose_records.take();
         fresh.node_root = self.core.node_root;
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]

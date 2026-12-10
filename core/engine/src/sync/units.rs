@@ -1181,9 +1181,6 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
         // kept loose, is learned (spec/commits.md §4 Records)
         let unknown = strong && !tx.core.exists(&y);
         tx.core.ix.closure.set_unknown(y, v, unknown);
-        if unknown {
-            tx.core.waits.loose.want(&y);
-        }
         strong
     };
     let new = y != v.1 && f.known && !f.before.as_ref().unwrap_or(&f.fx).wants(&(v, y));
@@ -1204,9 +1201,6 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
             true => roster_holders(&*tx.core, &y).into_iter().filter(|h| !tx.core.exists(h)).collect(),
             false => BTreeSet::new(),
         };
-        for h in &wanted {
-            tx.core.waits.loose.want(h);
-        }
         tx.core.ix.closure.set_wanted_holders(v, &wanted);
     }
     Ok(got)
