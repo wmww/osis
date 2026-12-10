@@ -20,7 +20,7 @@ fn read_all(v: &osis_store::StoreView) -> Read {
 
 // A view keeps what its commit held while later transactions overwrite, delete and shred rows
 // (the old rows and blobs gone from the backend, the root rotated), in both layers, and its
-// writes fail without moving any stamp the store's readers follow.
+// writes fail without moving any stamp the store's readers follow. spec: none (a local store).
 #[test]
 fn a_view_reads_its_commit_whatever_commits_after() {
     for dev in devices("view") {

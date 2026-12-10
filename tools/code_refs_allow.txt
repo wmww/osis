@@ -72,5 +72,4 @@ Osis::open_link  planned: issues/api-deferred.md (bearer read)
 Tx::header  planned: issues/long-aspect-cost.md
 Try  rejected: notes/api.md (a timeout in the API)
 Value::Large  rejected: notes/api.md
-Backend::view  planned: notes/snapshot-reads-design.md
-StoreRead  planned: notes/snapshot-reads-design.md
+Engine::view  planned: notes/snapshot-reads-design.md
