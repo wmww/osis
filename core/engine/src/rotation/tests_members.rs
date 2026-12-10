@@ -713,8 +713,8 @@ fn forged_keyset_invalid_where_removal_arrived() {
 }
 
 // spec/keys.md §12 (Carried), §9 (Established and current), model `Carry`: a node learning an epoch
-// learns the keysets its boxes name with it: peer 0 seals A's holder M at m1's knowing keyset kk
-// and places kk's commit under A's unit with its rotation. W (peer 4, A's other admin) gets peer
+// learns the keysets its boxes name with it: peer 0 seals A's holder M at m1's knowing keyset kk.
+// W (peer 4, A's other admin) gets peer
 // 0's commits but not kk's (a peer withholding the carried commit): peer 0's epoch waits at W,
 // which keeps writing under the epoch before it and rotates beside it, sealing M at k0 as a node
 // not told of the removal does (failed: W took peer 0's epoch in, its rotation carried it, and D
@@ -727,12 +727,9 @@ fn lacking_carried_keyset() {
     let (mut lp, a, m, c_m, k0, kk, start) = member_world(Role::Read);
     let d = lp.peers[2].engine.tid();
     send_skipping(&mut lp, 1, 0, &BTreeSet::new());
-    let (done, _) = lp.peers[0].engine.ensure_rotated(&a).unwrap();
+    lp.peers[0].engine.ensure_rotated(&a).unwrap();
     assert_eq!(sealed_at(&mut lp, 0, a, m), Some(kk));
     let e0 = newest_read(&lp, 0, a).unwrap();
-    let rot = *done.commits.last().unwrap();
-    let with = lp.peers[0].engine.logged_with(&rot).unwrap();
-    assert!(with.iter().any(|c| c_m.contains(c)), "kk's commit logged with the rotation: {with:?}");
     send_skipping(&mut lp, 0, 4, &c_m);
     assert!(!lp.peers[4].engine.core.ix.keysets.contains_key(&(m, Role::Read, kk)), "W lacks kk");
     assert!(lp.peers[4].engine.epochs(&a).unwrap().read.get(&e0).is_some_and(|i| i.waiting), "peer 0's epoch waits at W");
@@ -2280,9 +2277,8 @@ fn boxing_at(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, k: Epoch) -> Vec<Epoc
 
 // spec/keys.md §5 (Held keyset: a keyset of A is held only with the causes it records; Left
 // out: a keyset M is left out at is blocked by a box), model `names` (`LO_voidunheld` fails): m0
-// removes D from M alone; g0 alone gets the removal and leaves M out of G recording k0, the
-// cause logged with its rotation. W, G's other admin, reading no secret of M and lacking the
-// removal, rotates G beside it, sealing M at k0, which D opens (spec/keys.md §12 Holders: until
+// removes D from M alone; g0 alone gets the removal and leaves M out of G recording k0. W, G's
+// other admin, reading no secret of M and lacking the removal, rotates G beside it, sealing M at k0, which D opens (spec/keys.md §12 Holders: until
 // a keyset of M made knowing the removal reaches W, W seals M at the keyset it holds). W then
 // gets g0's rotation without the removal: it waits there, its record judged by nobody lacking
 // its cause, so D opens nothing of it from W's state (failed: taken in, the record read void, W
@@ -2296,12 +2292,7 @@ fn left_out_waits_for_a_withheld_cause() {
     let (mut lp, m, g, k0) = left_out_world();
     let d = lp.peers[2].engine.tid();
     let start = held_by(&lp, 2, &[m, g]);
-    let before = commit_ids(&mut lp, 0);
     let rm = g0_leaves_m_out(&mut lp, 1, m, g, k0);
-    let g0 = lp.peers[0].engine.tid();
-    let rot = *commit_ids(&mut lp, 0).difference(&before).find(|c| lp.peers[0].engine.header(c).is_some_and(|h| h.author == g0)).unwrap();
-    let with = lp.peers[0].engine.logged_with(&rot).unwrap();
-    assert!(rm.iter().all(|c| with.contains(c)), "the cause is logged with the rotation: {with:?}");
     rotate_skipping(&mut lp, 3, g, &read, &[]);
     assert_eq!(sealed_at(&mut lp, 3, g, m), Some(k0), "W, knowing nothing of the removal, seals M at k0");
     let e_g0 = newest_read(&lp, 0, g).unwrap();

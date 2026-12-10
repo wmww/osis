@@ -386,23 +386,6 @@ fn history_completes_with_a_pass() {
     assert!(e.history_complete(&d).unwrap() && !e.passes_wanted().unwrap().contains_key(&ds));
 }
 
-// spec/keys.md §6 (names): a rotation names the grant writes its rotator held that pin a holder
-// below a role, and what it names travels with it: a removal's rotation logs with it the earlier
-// removal it names.
-#[test]
-fn a_rotation_logs_with_it_the_commits_it_names() {
-    let (mut lp, ps) = people(3);
-    let t = thing_of(&mut lp, 0, ps[0]);
-    let e = &mut lp.peers[0].engine;
-    e.set_actor(&t, true).unwrap();
-    e.grant(&t, &ps[1], &grant_of(Role::Read)).unwrap();
-    e.grant(&t, &ps[2], &grant_of(Role::Read)).unwrap();
-    let first = *e.lower(&t, &Lowering { holder: ps[1], new: None, retain: None }).unwrap().commits.last().unwrap();
-    let second = *e.lower(&t, &Lowering { holder: ps[2], new: None, retain: None }).unwrap().commits.last().unwrap();
-    let with = e.logged_with(&second).unwrap();
-    assert!(with.contains(&first), "the earlier removal it names: {with:?}");
-}
-
 /// A record blob of `records` under `t`'s current read epoch at peer `i` (spec/wire.md §3), as
 /// any reader of the unit could frame one: its ID, bytes and wrap.
 pub(crate) fn record_blob_by_hand(lp: &mut LocalPeer, i: usize, t: &Tid, records: &[osis_base::CreationRecord]) -> (osis_base::BlobId, Vec<u8>, osis_engine::sync::Wrap) {

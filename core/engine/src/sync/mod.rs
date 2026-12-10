@@ -1012,53 +1012,6 @@ impl Engine {
         Ok(Arc::new(self.core.ix.commit_blobs.get(c).into_iter().flatten().copied().collect()))
     }
 
-    /// The commits logged with role commit `c` wherever it is logged (spec/keys.md §12 Carried).
-    pub fn logged_with(&mut self, c: &CommitId) -> Result<Arc<Vec<CommitId>>> {
-        Ok(Arc::new(self.logged_with_now(c)?))
-    }
-
-    /// The commits logged with role commit `c` under the units it goes under (spec/keys.md
-    /// §12 Carried, names): the held rotation commits of the keysets its boxes to holders
-    /// name, and of those its keysets record holders were left out at; and, for a rotation,
-    /// the held commits its names point to (each epoch it introduces, as its history entries
-    /// opened here name them).
-    pub(crate) fn logged_with_now(&mut self, c: &CommitId) -> Result<Vec<CommitId>> {
-        let Some(h) = self.header(c) else { return Ok(Vec::new()) };
-        let id = *c;
-        let mut out = Vec::new();
-        for a in h.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect::<BTreeSet<Tid>>() {
-            let Some(ep) = self.epochs(&a) else { continue };
-            for r in osis_keys::ROLES {
-                for (e, info) in ep.role(r).epochs() {
-                    if self.core.ix.epoch_intro.get(&(a, r, *e)).is_some_and(|x| x.commit == id) {
-                        out.extend(info.names.iter().flat_map(|n| n.list.iter().map(|x| x.key.commit)).filter(|x| self.core.ix.commits.contains_key(x)));
-                    }
-                }
-            }
-        }
-        let things: BTreeSet<Tid> = h.aspects.iter().filter(|a| matches!(a.ak.as_str(), "secrets.0" | "keys.0")).map(|a| a.tid).collect();
-        for a in things {
-            let (si, ki) = (h.aspect_index(&a, "secrets.0"), h.aspect_index(&a, "keys.0"));
-            let (w, k) = self.read(|tx| {
-                let w = match si {
-                    Some(si) => crate::apply::held_fragment(tx, &id, si)?.map(|f| crate::apply::keys::secrets_write(&f)),
-                    None => None,
-                };
-                let k = match ki {
-                    Some(ki) => crate::apply::held_fragment(tx, &id, ki)?.map(|f| crate::apply::keys::keys_write(&f)),
-                    None => None,
-                };
-                Ok((w, k))
-            })?;
-            out.extend(crate::rotation::members::carried(&self.core, w.as_ref(), k.as_ref()));
-        }
-        out.sort();
-        out.dedup();
-        out.retain(|x| x != c);
-        Ok(out)
-    }
-
-
     /// Begins a complete pass: the next pass place, one count with the role commits' arrivals
     /// from elsewhere, so a pass begun at place `p` counts for a want at `since` only when
     /// `p > since`.

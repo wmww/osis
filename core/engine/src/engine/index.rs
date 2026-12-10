@@ -1062,7 +1062,7 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch)>(tx, KEYSETS)? {
         tx.core.ix.keysets.insert(k, dec(&v)?);
     }
-    for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch, CommitId)>(tx, SEALED)? {
+    for (k, v) in scan::<(Tid, CommitId, Role, osis_crypto::Epoch)>(tx, SEALED)? {
         tx.core.ix.sealed.insert(k, dec(&v)?);
     }
     for (k, v) in scan::<(Tid, Role, osis_crypto::Epoch, CommitId)>(tx, BOXED)? {

@@ -166,7 +166,7 @@ fn epoch_forks(core: &Core, a: &Tid, r: Role, e: &Epoch) -> BTreeSet<CommitId> {
         osis_base::costs::count("rotation: epochs named", 1);
         out.extend(keyset_forks(core, a, r, &e));
         let Some(v) = core.ix.keysets.get(&(*a, r, e)) else { continue };
-        for (_, s) in core.sealed_at(a, r, &e).filter(|(c, _)| v.by.contains(c)) {
+        for s in v.by.iter().filter_map(|c| core.ix.sealed.get(&(*a, *c, r, e))) {
             for (m, ks) in &s.keysets {
                 for k in ks {
                     out.extend(keyset_forks(core, m, r, k));
@@ -295,7 +295,7 @@ fn waiting(core: &crate::engine::State, a: &Tid, r: Role, e: &Epoch) -> bool {
     }
     let Some(k) = core.keyset(a, r, e) else { return true };
     // the keysets its rotation commit's boxes name (a snapshot's copies by their stamps)
-    k.by.iter().filter_map(|c| core.ix.sealed.get(&(*a, r, *e, *c))).any(|s| s.keysets.iter().any(|(m, ks)| ks.iter().any(|k| !core.named_held(m, r, k))))
+    k.by.iter().filter_map(|c| core.ix.sealed.get(&(*a, *c, r, *e))).any(|s| s.keysets.iter().any(|(m, ks)| ks.iter().any(|k| !core.named_held(m, r, k))))
 }
 
 /// The holders of `a` for keys a box of role `r` to which goes past their key access: those
@@ -1004,31 +1004,5 @@ fn keyless_causes(core: &Core, a: &Tid) -> BTreeSet<CommitId> {
             out.extend(p.map(|p| p.commit));
         }
     }
-    out
-}
-
-/// The held rotation commits of the keysets the boxes `w` writes to holders name, and those
-/// the keysets `keys` writes record holders were left out at (spec/keys.md §12, Carried),
-/// with the lowerings each of those carries (Carried lowerings), and the held causes those
-/// keysets record (Left out): logged under `a`'s units with the commit carrying `w`.
-pub(crate) fn carried(core: &Core, w: Option<&osis_keys::SecretsWrite>, keys: Option<&osis_keys::KeysWrite>) -> Vec<osis_base::CommitId> {
-    let boxed = w.into_iter().flat_map(|w| w.boxes.iter()).flat_map(|(k, b)| osis_keys::box_keysets(b).into_iter().map(|e| (k.holder, k.role, e)));
-    let out = keys.into_iter().flat_map(|k| k.keysets.iter()).flat_map(|(r, ks)| ks.left_out.iter().flat_map(move |(m, xs)| xs.keys().filter_map(move |x| Some((*m, *r, osis_keys::aspects::from_schema(x).ok()?)))));
-    // and those a grant's left-out records name
-    let granted = keys.into_iter().flat_map(|k| k.out.iter()).flat_map(|(b, xs)| xs.keys().map(move |x| (b.holder, b.role, *x)));
-    // the causes the keysets and records record (Left out), each held
-    let recs = keys.into_iter().flat_map(|k| k.keysets.values()).flat_map(|ks| ks.left_out.values().flat_map(|xs| xs.values().flatten().copied()));
-    let causes: Vec<CommitId> = recs.chain(keys.into_iter().flat_map(|k| k.out.values()).flat_map(|xs| xs.values().flatten().copied())).filter(|c| core.cause_held(c)).collect();
-    let mut out: Vec<osis_base::CommitId> = boxed
-        .chain(out)
-        .chain(granted)
-        .flat_map(|(m, r, e)| {
-            let carries = core.keyset(&m.0, r, &e).into_iter().flat_map(|x| x.lowerings.iter().copied());
-            core.ix.epoch_intro.get(&(m.0, r, e)).map(|x| x.commit).into_iter().chain(carries).collect::<Vec<_>>()
-        })
-        .chain(causes)
-        .collect();
-    out.sort();
-    out.dedup();
     out
 }

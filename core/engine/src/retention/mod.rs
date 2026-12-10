@@ -208,8 +208,8 @@ pub(crate) fn cover_waits(st: &State, m: &crate::engine::Meta, ai: usize) -> boo
 /// - or are its rotation's, the epoch not superseded here (`Indexes::epoch_intro`): Established
 ///   reads the keysets they name (`members::waiting`); one part per unsuperseded epoch.
 ///
-/// Read from the held body's boxes (`Indexes::sealed`): a dropped part names nothing, as
-/// `write_taken` reads it. O(the boxes held bodies of its thing put).
+/// Read from the held bodies' boxes by `c` (`Indexes::sealed`): a dropped part names nothing, as
+/// `write_taken` reads it. O(the epochs `c` boxes at, and the keysets they name).
 pub(crate) fn role_keeps(st: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return false };
     if m.header.kind != Kind::Role || a.ak.as_str() != "secrets.0" || !m.valid_at(ai) {
@@ -217,7 +217,7 @@ pub(crate) fn role_keeps(st: &State, c: &CommitId, m: &crate::engine::Meta, ai: 
     }
     let t = a.tid;
     let unsuperseded = |r: osis_base::Role, e: &osis_crypto::Epoch| st.ix.epoch_intro.get(&(t, r, *e)).is_some_and(|i| i.commit == *c) && st.epochs(&t).is_none_or(|x| !x.role(r).superseded(e));
-    st.sealed_noted(&t).filter(|((_, _, x), _)| x == c).any(|((r, e, _), s)| s.keysets.iter().any(|(h, ks)| ks.iter().any(|k| !st.named_held(h, r, k))) || unsuperseded(r, &e))
+    st.sealed_by(&t, c).any(|((r, e), s)| s.keysets.iter().any(|(h, ks)| ks.iter().any(|k| !st.named_held(h, r, k))) || unsuperseded(r, &e))
 }
 
 /// Whether this node keeps held part `(tid, ak)` of `c` under cover `s` though `s` covers it:

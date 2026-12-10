@@ -737,11 +737,12 @@ indexes! {
     /// `rotation::members::late_stale`).
     pub forks: JSet<CommitId>,
     /// The boxes each commit wrote at each epoch (spec/keys.md §9 Established: an epoch waits
-    /// for the keysets its rotation commit's boxes name): (thing, role, epoch, commit) for each
+    /// for the keysets its rotation commit's boxes name): (thing, commit, role, epoch) for each
     /// box a held valid `secrets.0` body (a role commit's piece or a compaction snapshot) puts,
     /// by the commits its write names, whatever later writes do at its key (a rotation whose
-    /// epoch waits here may remove it from the state).
-    pub sealed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch, CommitId), SealedAt>,
+    /// epoch waits here may remove it from the state). By commit, so one commit's boxes are a
+    /// range (`retention::role_keeps`).
+    pub sealed: JMap<(Tid, CommitId, osis_base::Role, osis_crypto::Epoch), SealedAt>,
     /// The boxes of the `secrets.0` state (spec/keys.md §5 Stale): (thing, role, epoch, commit)
     /// for each live box record, by the commits its dot and writes name, per holder the
     /// keysets it names (none for the open form; `apply::keys::note_boxed`).
@@ -1367,7 +1368,14 @@ impl crate::engine::State {
     /// The boxes held valid `secrets.0` bodies of thing `a` put, by epoch and writing commit
     /// (`Indexes::sealed`).
     pub(crate) fn sealed_noted(&self, a: &Tid) -> impl Iterator<Item = ((osis_base::Role, osis_crypto::Epoch, CommitId), &SealedAt)> {
-        self.ix.sealed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| ((k.1, k.2, k.3), v))
+        self.ix.sealed.run(thing_run(a), (*a, CommitId([0; 32]), osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| ((k.2, k.3, k.1), v))
+    }
+
+    /// The boxes held valid `secrets.0` bodies of thing `a` put by commit `c`'s write, by role
+    /// and epoch (`Indexes::sealed`).
+    pub(crate) fn sealed_by(&self, a: &Tid, c: &CommitId) -> impl Iterator<Item = ((osis_base::Role, osis_crypto::Epoch), &SealedAt)> {
+        let (a, c) = (*a, *c);
+        self.ix.sealed.run(thing_run(&a), (a, c, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == a && k.1 == c).map(|(k, v)| ((k.2, k.3), v))
     }
 
     /// Whether thing `a`'s `secrets.0` state holds a box at an epoch of `r` (`Indexes::boxed`).
@@ -1685,13 +1693,6 @@ impl Core {
         self.ix.keysets_invalid.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
-
-    /// The boxes held valid `secrets.0` bodies put at epoch `e` of role `r` of thing `a`, by
-    /// writing commit (`Indexes::sealed`).
-    pub(crate) fn sealed_at(&self, a: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> impl Iterator<Item = (CommitId, &SealedAt)> {
-        let (a, e) = (*a, *e);
-        self.ix.sealed.run(thing_run(&a), (a, r, e, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == a && k.1 == r && k.2 == e).map(|(k, v)| (k.3, v))
-    }
 
     /// The boxes of thing `a`'s `secrets.0` state, by epoch and writing commit (`Indexes::boxed`).
     pub(crate) fn boxed_noted(&self, a: &Tid) -> impl Iterator<Item = ((osis_base::Role, osis_crypto::Epoch, CommitId), &SealedAt)> {

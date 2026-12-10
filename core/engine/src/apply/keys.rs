@@ -386,7 +386,7 @@ fn note_sealed(core: &mut Core, thing: &Tid, body: &Fragment) {
             by.insert(*c);
         }
         for c in by {
-            let key = (*thing, k.role, epoch, c);
+            let key = (*thing, c, k.role, epoch);
             let had = core.ix.sealed.get(&key).cloned();
             let mut at = had.clone().unwrap_or_default();
             at.keysets.entry(k.holder.0).or_default().extend(ks.iter().copied());
@@ -428,7 +428,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
     for a in things {
         let sealed: Vec<(Role, osis_crypto::Epoch, CommitId)> = tx.core.sealed_noted(a).map(|x| x.0).collect();
         for (r, e, c) in sealed {
-            tx.core.ix.sealed.remove(&(*a, r, e, c));
+            tx.core.ix.sealed.remove(&(*a, c, r, e));
         }
         let held: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in held {
