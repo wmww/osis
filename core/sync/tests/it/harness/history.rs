@@ -1,12 +1,13 @@
 //! The reference-graph differential (notes/test-properties.md): random
 //! histories of minting, strongs added and removed, grants to accounts and to things (so chains
 //! occur), lowering, removing, rotating, pairing, removing a node and faults over a few nodes of
-//! fewer accounts; at quiet each node holds what the node closure as the spec states it (`node_closure::closure`)
-//! says its node closure is, built from the history alone: it reads a thing exactly when the model
-//! reads it, then as the reference (a twin of a node of its account handed every commit
-//! directly: sync's property is perfect delivery to whoever holds the thing), its sync set holds the model's read and stored things and no store entry sits
-//! under a history thing's unit it does not hold. No needed body is deleted everywhere and no
-//! node keeps an entry of a body it judges invalid.
+//! fewer accounts; at quiet three properties hold, each with one oracle. Entitlement: each node
+//! holds exactly what the node closure as the spec states it (`node_closure::closure`, built from
+//! the history alone) says it may (`entitlement_clauses`). No leak: no node reads what the model
+//! has it not read (`leak_clauses`). Agreement: a node reading a thing reads it as its account's
+//! twin, handed every commit directly (`agreement_clauses`; the twins are reference reads only,
+//! never what a node may hold). Beside them: no needed body is deleted everywhere, no node keeps
+//! an entry of a body it judges invalid, and both ends of a connection hold one shared set.
 //!
 //! A history's writes are `Step`s played through the product's engine flows at one node, which
 //! sync then carries. Each commit a step writes is handed to the reference as it is written;
@@ -1140,7 +1141,7 @@ fn excused(w: &World, m: &Model, lost: &BTreeSet<CommitId>, a: Tid, k: usize) ->
 /// and the model are built without the lost commits (a lost grant changes the roster, and a
 /// later commit on it stands without it where a node took it as a piece); a lost making the
 /// reference is handed whole, for the thing's record, and its value is read as none
-/// (`closure_clauses`).
+/// (`agreement_clauses`).
 fn lost_writes(w: &mut World, m: &Model) -> BTreeSet<CommitId> {
     let holds = |a: Option<Tid>, k: usize| {
         a.and_then(|a| m.account(&a)).is_some_and(|a| m.closure(a).holds.contains(&m.thing(k)))
@@ -1259,7 +1260,9 @@ pub fn check(w: &mut World) {
     let checked = catch_unwind(AssertUnwindSafe(|| {
         // the values of the lost mintings (`lost_writes`): gone, the reference's as none
         let gone: BTreeSet<String> = w.history.values.iter().filter(|(_, c)| unminted.contains(*c)).map(|(v, _)| v.clone()).collect();
-        closure_clauses(w, &mut r, &m, &gone, &lost);
+        leak_clauses(w, &m);
+        entitlement_clauses(w, &mut r, &m, &lost);
+        agreement_clauses(w, &mut r, &m, &gone, &lost);
         body_clauses(w, &mut r, &m, &gone);
         invalid_clauses(w);
         agreement_clause(w);
@@ -1304,50 +1307,35 @@ fn at_check(w: &mut World, refs: &mut Refs, m: &Model) -> String {
     out
 }
 
-/// `check`'s closure clauses, per online node of an account and history thing: it reads a
-/// value of the thing only where the model reads it, and there reads as the reference (no value
-/// where the thing's minting was lost and no later value stands, `lost_writes`); its sync set holds
-/// the thing under its own units read, kept unread or as a stub exactly as the model does
-/// (spec/sync-set.md §2 Sync set: every thing under its own address); it keeps no store entry
-/// under the units of a thing the model has it not hold; its store of one it keeps unread stands
-/// at the head an online reader records.
-fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<String>, lost: &BTreeSet<CommitId>) {
+/// Per online node, its account's model index (`None`: removed from its account, `Step::Unpair`).
+fn on_nodes(w: &World, m: &Model) -> Vec<(usize, Option<(Tid, usize)>)> {
+    (0..w.len()).filter(|i| w.online(*i)).map(|i| (i, w.node(i).account.map(|a| (a, m.account(&a).expect("an account"))))).collect()
+}
+
+/// The entitlement property: at quiet each online node holds exactly what the node closure model
+/// says it may (spec/sync-set.md §2 Sync set: every thing under its own units, read, kept unread
+/// or as a stub as the model has it; findability, told grants and gone things are the model's),
+/// and keeps no store entry under the units of a thing the model has it not hold. A node removed
+/// from its account keeps no entry of the history.
+fn entitlement_clauses(w: &mut World, refs: &mut Refs, m: &Model, lost: &BTreeSet<CommitId>) {
     let things = w.history.things.clone();
     let ids: Vec<Option<osis_base::Tid>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.unit_head(t).ok().flatten().map(|_| *t))).collect();
-    let on: Vec<usize> = (0..w.len()).filter(|i| w.online(*i)).collect();
-    for i in on {
-        let Some(acct) = w.node(i).account else {
-            // a node removed from its account (`Step::Unpair`) holds nothing of the history
-            for (k, (t, _)) in things.iter().enumerate() {
-                let got = reads(w.engine(i), t);
-                assert!(got.value.is_none(), "node {i}, removed from its account, reads thing {k}: {:?}\n{}", got.value, why_role(w, i, t));
-                if let Some(s) = &ids[k] {
-                    let n: usize = [Unit::thing(*s), Unit::kept(*s)].iter().map(|u| w.store(i).entries(u).expect("entries").len()).sum();
+    let entries = |w: &mut World, i: usize, s: &osis_base::Tid| -> usize { [Unit::thing(*s), Unit::kept(*s)].iter().map(|u| w.store(i).entries(u).expect("entries").len()).sum() };
+    for (i, acct) in on_nodes(w, m) {
+        let Some((acct, a)) = acct else {
+            for (k, s) in ids.iter().enumerate() {
+                if let Some(s) = s {
+                    let n = entries(w, i, s);
                     assert!(n == 0, "node {i}, removed from its account, keeps {n} store entries under thing {k}'s unit");
                 }
             }
             continue;
         };
-        let a = m.account(&acct).expect("an account");
         let v = m.closure(a);
         let set = w.engine(i).sync_set().expect("sync set");
         for (k, (t, _)) in things.iter().enumerate() {
             let x = m.thing(k);
             let excused = excused(w, m, lost, acct, k);
-            let read = v.read.contains(&x);
-            let got = reads(w.engine(i), t);
-            if !excused {
-                if got.value.is_some() && !read {
-                    panic!("node {i} reads thing {k}: {:?}, the model does not\n{}", got.value, why_role(w, i, t));
-                }
-                if read {
-                    let mut want = reads(&mut refs.of(&acct).engine, t);
-                    want.value = want.value.filter(|v| !matches!(v, Value::Str(x) if gone.contains(x)));
-                    if got != want {
-                        panic!("node {i} reads thing {k} unlike the reference\n  left: {got:?}\n right: {want:?}\n{}", why_role(w, i, t));
-                    }
-                }
-            }
             let want = if v.read.contains(&x) {
                 Some(Holding::Read)
             } else if v.kept.contains(&x) {
@@ -1357,23 +1345,79 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
             } else {
                 None
             };
-            // under its own units
+            // under its own units; a node keeping it unread follows it as a stub too (spec/sync-set.md
+            // §2 Stubs)
             let own: BTreeSet<Unit> = [Unit::thing(*t), Unit::kept(*t)].into();
-            let held: Vec<Holding> = set.ids.iter().filter(|(s, _)| own.contains(s)).map(|(_, h)| *h).collect();
-            // a node keeping it unread follows it as a stub too (spec/sync-set.md §2 Stubs)
-            let held = held.iter().copied().max_by_key(|h| match h {
+            let held = set.ids.iter().filter(|(s, _)| own.contains(s)).map(|(_, h)| *h).max_by_key(|h| match h {
                 Holding::Read => 2,
                 Holding::Unread => 1,
                 Holding::Stub => 0,
             });
             // a node keeping a thing unread cannot read its removal: it stops at the step its
             // secrets no longer derive, its entries dropped and its path kept
-            // (spec/sync-judgement.md §6 Stops), which the store clause below checks; so too
+            // (spec/sync-judgement.md §6 Stops), which the entry clause below checks; so too
             // where it holds no role
             let roleless = !v.roles.contains_key(&x);
             let stopped = held == Some(Holding::Unread) && (want.is_none() || want == Some(Holding::Stub) && roleless);
             if !excused && !stopped && held != want {
                 panic!("node {i}'s sync set holds thing {k} as {held:?}, the model {want:?}\n{}", why_role(w, i, t));
+            }
+            if let Some(s) = &ids[k]
+                && want.is_none()
+            {
+                let n = entries(w, i, s);
+                if n != 0 {
+                    panic!("node {i} keeps {n} store entries under thing {k}'s unit, which it does not hold\n{}", why_role(w, i, t));
+                }
+            }
+        }
+    }
+}
+
+/// The no-leak property: no online node reads a value of a thing the model has it not read
+/// (spec/keys.md: only a reader opens the content); a node removed from its account reads
+/// nothing of the history. The one excuse (`excused`) permits a failure to read, never a read.
+fn leak_clauses(w: &mut World, m: &Model) {
+    let things = w.history.things.clone();
+    for (i, acct) in on_nodes(w, m) {
+        let reads_k: BTreeSet<usize> = match acct {
+            Some((_, a)) => {
+                let v = m.closure(a);
+                (0..things.len()).filter(|k| v.read.contains(&m.thing(*k))).collect()
+            }
+            None => BTreeSet::new(),
+        };
+        for (k, (t, _)) in things.iter().enumerate() {
+            let got = reads(w.engine(i), t);
+            if got.value.is_some() && !reads_k.contains(&k) {
+                panic!("node {i} reads thing {k}: {:?}, the model does not ({})\n{}", got.value, if acct.is_some() { "of an account" } else { "removed from its account" }, why_role(w, i, t));
+            }
+        }
+    }
+}
+
+/// The agreement property: every online node the model has read a thing reads it as its
+/// account's twin, handed every commit (no value where the thing's minting was lost and no later
+/// value stands, `lost_writes`); a node keeping a thing unread stands at the head an online
+/// reader records. The twins are the reference reads only: what a node may hold is the model's.
+fn agreement_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<String>, lost: &BTreeSet<CommitId>) {
+    let things = w.history.things.clone();
+    let ids: Vec<Option<osis_base::Tid>> = things.iter().map(|(t, _)| refs.all().find_map(|r| r.engine.unit_head(t).ok().flatten().map(|_| *t))).collect();
+    for (i, acct) in on_nodes(w, m) {
+        let Some((acct, a)) = acct else { continue };
+        let v = m.closure(a);
+        for (k, (t, _)) in things.iter().enumerate() {
+            let x = m.thing(k);
+            if excused(w, m, lost, acct, k) {
+                continue;
+            }
+            if v.read.contains(&x) {
+                let got = reads(w.engine(i), t);
+                let mut want = reads(&mut refs.of(&acct).engine, t);
+                want.value = want.value.filter(|v| !matches!(v, Value::Str(x) if gone.contains(x)));
+                if got != want {
+                    panic!("node {i} reads thing {k} unlike the reference\n  left: {got:?}\n right: {want:?}\n{}", why_role(w, i, t));
+                }
             }
             // a node keeping it unread stands where its readers do: moved along their recorded
             // path to its head, or to a recorded sibling as deep (siblings stand: spec/sync-store.md
@@ -1381,24 +1425,15 @@ fn closure_clauses(w: &mut World, refs: &mut Refs, m: &Model, gone: &BTreeSet<St
             // its readers never saw it hold the rotation commits a step needs, so none
             // registers the step there (notes/representation.md; interim; spec/sync.md §2, a peer's
             // word changes only what that peer holds)
-            let hides_log = w.lied_log.contains(&i);
             if let Some(s) = &ids[k]
-                && !excused
-                && !hides_log
-                && want == Some(Holding::Unread)
+                && v.kept.contains(&x)
+                && !v.read.contains(&x)
+                && !w.lied_log.contains(&i)
                 && let Some(heads) = readers_heads(w, t, s)
             {
                 let head = w.store(i).head(&Unit::kept(*s)).expect("head").map(|h| h.id());
                 if !head.is_some_and(|h| heads.contains(&h)) {
                     panic!("node {i} keeps thing {k} unread at head {head:?}, its readers' heads are {heads:?}\n{}", why_role(w, i, t));
-                }
-            }
-            if let Some(s) = &ids[k]
-                && want.is_none()
-            {
-                let n: usize = [Unit::thing(*s), Unit::kept(*s)].iter().map(|u| w.store(i).entries(u).expect("entries").len()).sum();
-                if n != 0 {
-                    panic!("node {i} keeps {n} store entries under thing {k}'s unit, which it does not hold\n{}", why_role(w, i, t));
                 }
             }
         }
