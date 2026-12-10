@@ -786,7 +786,7 @@ fn stripped_entry_keeps_others_creation() {
     assert!(alone.read().is_none_or(|v| v == Value::Map(osis_base::ValueMap::new())), "a creation alone joins nothing: {alone:?}");
 }
 
-/// spec/history.md §1 (an element's or entry's tombstone is not one of its creator's): a removed
+/// spec/history.md §1 (a record is one of its creator's only while the state holds its creation): a removed
 /// map entry's tombstone, keyed by its dot, holds the remover's reset, not the creator's write.
 #[test]
 fn entry_tombstone_is_no_live_write() {
