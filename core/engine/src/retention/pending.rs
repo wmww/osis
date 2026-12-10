@@ -189,9 +189,10 @@ pub(crate) fn verify_waiting(j: &mut Judge<'_, '_>, id: &CommitId, part: &osis_c
 /// `apply::examine` would, its writes removed (spec/crdt.md §4.7) and the result joined into the
 /// part's leftover (`records::LEFTOVER`); its slot in `blob` and the stored copy holds an empty
 /// delta (`emptied`). `examine` joins the leftover in its place, and `stripped_joined` holds the
-/// part as it once joined, as a purge holds an applied part. One with a page away, or parked
-/// (this build cannot read it), cannot be decoded: it goes, as a part missing when purged, which
-/// reads as one held and removed (its writes have no effect). One with its thing's record away cannot occur: no right can stand without
+/// part as it once joined, as a purge holds an applied part. One left with no write is nothing,
+/// as a held one is (`make_leftover`), so nothing of it waits; one with a page away, or parked
+/// (this build cannot read it), cannot be decoded. Either goes, as a part missing when purged,
+/// which reads as one held and removed (its writes have no effect). One with its thing's record away cannot occur: no right can stand without
 /// it (`holds_right`), spec/history.md §8 states the limit. A bad one is `examine`'s. A snapshot
 /// has no writes of its own: kept whole, dropped once applied (`purge_one`).
 fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBlob, h: &Header, ai: usize) -> Result<()> {
@@ -208,9 +209,13 @@ fn strip_purged(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_commit::CommitBl
             d.fragment.remove_gone(&|x| o.iter().any(|y| y.owns(x)));
             let mut kept = leftover::get(tx, &a.tid, &a.ak, id, ai)?.map(|l| l.fragment).unwrap_or_default();
             kept.join(d.fragment);
-            p.delta = emptied();
-            leftover::put(tx, &a.tid, &a.ak, id, ai, &leftover::Leftover { fragment: kept, gives: None, taken: Vec::new() })?;
-            true
+            if kept.is_empty() {
+                false
+            } else {
+                p.delta = emptied();
+                leftover::put(tx, &a.tid, &a.ak, id, ai, &leftover::Leftover { fragment: kept, gives: None, taken: Vec::new() })?;
+                true
+            }
         }
         Err(()) => false,
         Ok(_) => return Ok(()),

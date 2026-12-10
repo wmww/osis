@@ -388,6 +388,43 @@ fn a_joined_write_waits_once_its_epoch_does() {
     assert!(reads_key(lp, DAVE, y, "k"), "the write joins again with its epoch");
 }
 
+/// As above, the write purged by Dave: a purged write is nothing, waiting or joined. Given the
+/// rotation first, the write waits on its epoch when the request strips it; given the write
+/// first, it joins and drops before its epoch waits. Either way nothing of it is pending
+/// (spec/history.md §8 Waiting parts; failed: the waiting copy stayed pending on its epoch with
+/// nothing left to join, so arrival order decided what pends).
+#[test]
+fn a_purged_write_waits_for_nothing() {
+    for write_first in [false, true] {
+        let mut w = world(true);
+        let lp = &mut w.lp;
+        send_skipping(lp, P, BOB, &BTreeSet::new());
+        let before = lp.commit_ids(BOB);
+        lp.role_duties(BOB).unwrap();
+        let rotations: BTreeSet<CommitId> = lp.commit_ids(BOB).difference(&before).copied().collect();
+        let before = lp.commit_ids(BOB);
+        put_on(lp, BOB, w.y, "k", 1);
+        let write = *lp.commit_ids(BOB).difference(&before).next().unwrap();
+        let written = newest_read(lp, BOB, w.y).unwrap();
+        let y = w.y;
+        let skip = if write_first { rotations.iter().copied().chain([w.rm]).collect() } else { BTreeSet::from([w.rm]) };
+        send_skipping(lp, BOB, DAVE, &skip);
+        let pends = |lp: &LocalPeer| lp.peers[DAVE].engine.pending().iter().any(|(c, _)| *c == write);
+        assert_eq!(pends(lp), !write_first, "the write waits on its epoch where Dave knows it");
+        let item = lp.peers[DAVE].engine.purge_item(&write, y, osis_base::Ak::new("x:m.0").unwrap()).unwrap();
+        let mut m = crate::Mutation::new();
+        m.set(y, &ct::PURGE, &lp.peers[DAVE].engine.now()).unwrap();
+        m.purge(item);
+        lp.peers[DAVE].engine.commit_hostile(m).unwrap().unwrap();
+        send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+        let e = &lp.peers[DAVE].engine;
+        assert!(e.epochs(&y).unwrap().read.get(&written).is_some_and(|i| i.waiting), "{write_first}: Bob's epoch waits at Dave");
+        let m = e.core.ix.commits.get(&write).unwrap();
+        assert!(matches!(m.hold(0), Some(crate::engine::Hold::Dropped(_))), "{write_first}: the write is gone: {:?}", m.hold(0));
+        assert!(!pends(lp), "{write_first}: the purged write pends: {:?}", lp.peers[DAVE].engine.pending());
+    }
+}
+
 /// As above, the write dropped as covered first: Bob compacts it under a later epoch Dave does
 /// not know. Once the write's epoch waits, the write waits too, its body fetched again, as at a
 /// node given the rotation first, where a waiting part keeps its body (spec/commits.md §4 Apply,
