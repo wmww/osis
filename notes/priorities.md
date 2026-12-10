@@ -33,9 +33,6 @@ Standing beside it:
 ## Waiting on Tess
 Questions for Tess are issues tagged `tess-call` (`grep -l tess-call issues/*.md`), brought one at a time with the trade-off; the open ones from the studies are in notes/handoff.md, Still with Tess. The privacy session before alpha: issues/keeper-learns-past-promise.md, issues/roster-shown-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md; and issues/p2p-own.md (relay behind NAT). Others: the vision edits (issues/vision-inconsistencies.md), recovery, connection-lived data, client auth, schema discovery and templates, sync defaults, picked numbers, settings, the app and workflow items.
 
-## Pending
-- `ForkUndecided` and `ForkNamed` are not in core/test/tla/run.sh: list their instances there when item 3's model work starts (core/test/tla/forks/README.md has each expected result).
-
 ## Later
 Grants without history through holders (issues/history-less-grant.md); the leaks that block nothing (issues/keys-strict-model-leaks.md), each fixed where a practical way appears; slimmer things (notes/slim-design.md, notes/thing-cost.md); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, netstream, netshared
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, netstream, netshared
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -77,6 +77,14 @@ instances=(
   "forksides forks ForkSides FX_stated_noduty.cfg fail:ServedAlways" # until the duty is done, a side whose shared epoch another side superseded is unserved
   "forksides forks ForkSides FX_stated_flood.cfg fail:Served"   # every statement counted: a hostile party's statements push an honest side out
   "forksides forks ForkSides FX_stated_bound.cfg pass"          # each author's newest statement alone, the bound at the authors
+  "forkundecided forks ForkUndecided U_free.cfg fail:Quiet"          # issues/no-order-takes-the-backdaters-side.md: a node with no order under today's duties rotates for good on its own excluded parts (U_rule, U_ign pass at 6-12M states: by hand)
+  "forkundecided forks ForkUndecided U_probe.cfg fail:UChosenNever"  # probe: the node writes once its user chooses
+  "forkundecided forks ForkUndecided U_reseal_gain.cfg fail:NoGain"  # negative control: the other side sealing its own keyset for a grant gains the removed party a read through a sided node
+  "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store judging each epoch by its own side, two fights, every side rotating (FN_named_flood passes by hand, about 4 min)
+  "forknamed forks ForkNamed FN_enum_cliff.cfg fail:Served"           # enumeration at its bound: a side unserved
+  "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's fights push an honest side out
+  "forknamed forks ForkNamed FN_namesonly.cfg fail:DelExact"          # negative control: an epoch's side by its names alone, path sides dropped
+  "forknamed forks ForkNamed FN_nolemma.cfg fail:Served"              # negative control: a rotation depending on a fight that blocks nothing
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
@@ -164,7 +172,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|netstream|netshared [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|netstream|netshared [cfg...]" >&2
   exit 2
 fi
 
