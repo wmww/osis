@@ -6,7 +6,7 @@
 \* taken in and every epoch naming one is excluded. Dan seals X at no keyset.
 \* URot: "free" (today's rotation duties: Dan rotates while a current epoch is
 \* blocked, recording X left out with cause r2, which it then excludes itself)
-\* or "own" (an undecided node makes no key part it would exclude).
+\* or "own" (an undecided node makes no `keys.0` part it would exclude).
 \* notes/forks-principle.md (Roles and keys; A box put later): grants of the
 \* forked holder made on each side, and what a box put at an epoch after its
 \* rotation commit does. Account X = {P, Q, O}: P removes Q (rp), Q's side
