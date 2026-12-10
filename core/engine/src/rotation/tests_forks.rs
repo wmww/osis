@@ -977,3 +977,45 @@ fn a_snapshot_states_a_path_taken_in_for_keys() {
     send(&mut lp, A, o, &[s]);
     assert!(snapshot_keys_any(&lp, o, y, &s), "a's snapshot keys y's epochs");
 }
+
+// spec/keys.md §9 Established (the path condition, its rotation commit's header not held): as
+// a_snapshot_through_a_grant_across_sides_keys_nothing, but a re-writes its epoch's keyset and
+// history box in a second rotation commit through the same raise. Observer 4 holds a `keys.0`
+// snapshot carrying the first's record (so the epoch's rotation commit is the first) and the
+// second, not the first, and takes no such epoch in. Fails with the path judged only on the
+// epoch's rotation commit and its snapshots: 4 establishes the epoch by the re-write unjudged.
+#[test]
+fn a_rewritten_epoch_through_a_grant_across_sides_keys_nothing() {
+    let (mut lp, t, y, _, _, (w, r)) = sided(true);
+    let o = OBSERVERS[0];
+    let raise = lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap().commits;
+    send(&mut lp, BOB, A, &raise);
+    let c = lp.peers[A].engine.rotate_leaving_out(&y, &[Role::Write], &[]).unwrap().unwrap();
+    let made: Vec<_> = held_by(&lp, A, &[y]).into_iter().filter(|k| k.1 == Role::Write).map(|k| k.2).collect();
+    let ks = lp.peers[A].engine.snapshot(&y, &Ak::new("keys.0").unwrap()).unwrap().unwrap();
+    let h = lp.peers[A].engine.header(&c).unwrap();
+    let ai = |ak: &str| h.aspects.iter().position(|a| a.tid == y && a.ak.as_str() == ak).unwrap();
+    let (kai, sai) = (ai("keys.0"), ai("secrets.0"));
+    let (kw, sw) = lp.peers[A].engine.run(|tx| {
+        let mut d = |x| match crate::apply::held_part(tx, &c, x).unwrap() {
+            Some(osis_commit::Decoded::Delta(d)) => d.fragment,
+            _ => unreachable!("a holds its rotation's parts"),
+        };
+        Ok((crate::apply::keys::keys_write(&d(kai)), crate::apply::keys::secrets_write(&d(sai))))
+    }).unwrap();
+    lp.advance(10);
+    let mut mu = Mutation::new();
+    crate::flows::put_keysets(&mut mu, y, &kw).unwrap();
+    crate::flows::put_secrets(&mut mu, y, &sw, false).unwrap();
+    let again = lp.peers[A].engine.commit_hostile(mu).unwrap().unwrap();
+    send(&mut lp, A, o, &[r]);
+    send(&mut lp, B, o, &[w]);
+    send(&mut lp, BOB, o, &raise);
+    send(&mut lp, A, o, &[ks, again]);
+    let e = &lp.peers[o].engine;
+    assert!(!e.core.ix.commits.contains_key(&c) && e.core.ix.commits.contains_key(&again), "4 holds the re-write alone");
+    assert_eq!(e.core.ix.epoch_intro.get(&(y, Role::Write, made[0])).map(|i| i.commit), Some(c), "the epoch's rotation commit is the first");
+    let v = e.epochs(&y).unwrap();
+    assert!(v.write.get(&made[0]).is_some_and(|i| i.rotations.contains_key(&again)), "the re-write counts as a rotation commit of it");
+    assert!(made.iter().all(|e| !v.write.is_established(e)), "4 takes in no write epoch a made through Bob's raise");
+}
