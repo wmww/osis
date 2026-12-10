@@ -91,6 +91,21 @@ with tempfile.TemporaryDirectory(prefix="mutate-test-") as d:
     check("no target selected: --tests", json.load(open(env["FAKE_ARGS"])), ["test", "--message-format=json", "--tests", "-p", "x", "--", "--exact", "t"])
     check("copies removed", [x for x in os.listdir(d) if x.startswith(("mutate-bins-", "osis-heavy-"))], [])
 
+    # a hold of several mutations ends at the first one done while a gate waits (here mutation 0
+    # queues one): the rest run in a later hold, so a different `--run-bins` process runs them
+    runs = os.path.join(d, "runs.log")
+    with open(exe, "w") as f:
+        f.write(f'#!/bin/sh\n[ -n "$OSIS_MUTANT" ] && echo "$OSIS_MUTANT $PPID" >> {runs}\n'
+                'if [ "$OSIS_MUTANT" = 0 ] && [ -n "$FAKE_GATE" ]; then flock -s "$XDG_RUNTIME_DIR/osis-gate-queue.lock" sleep 2 & sleep 0.5; fi\n'
+                'echo "running 1 test"\necho "test t ... ok"\n')
+    for gate in ["", "1"]:
+        if os.path.exists(runs):
+            os.remove(runs)
+        p = mutate(src, "a < b", "a <= b", src, "c", "!c", "--", "-p", "x", MUTATE_HEAVY="1", MUTATE_PER_HOLD="2", FAKE_GATE=gate)
+        p.communicate()
+        holds = [l.split()[1] for l in open(runs).read().splitlines()]
+        check(f"gate waiting {gate!r}: holds of the two mutations", (p.returncode, len(holds), len(set(holds))), (0, 2, 2 if gate else 1))
+
     # `+` joins two sites into one mutation: one row, both planted under one OSIS_MUTANT value
     with open(src, "w") as f:
         f.write("fn f() -> bool { a < b && c || d }\n")

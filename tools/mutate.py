@@ -45,8 +45,8 @@ TMPDIR), its path printed on stderr for every row (with each failing test's pani
 failure under a plant is read without rebuilding it. After a mutation that does not build, the
 others are built and numbered again (`mutant-<k>.log` is the k-th of those, not of the mutations
 given): read a row's log by the path printed with it, and recheck a "none" by hand. MUTATE_HEAVY=1 runs the tests in holds of tools/heavy,
-MUTATE_PER_HOLD mutations per hold (never run mutate.py itself under it: a batch would hold the
-lock for its whole length). A second run in one worktree while one runs is refused.
+MUTATE_PER_HOLD mutations per hold, a hold ending early between mutations when a gate waits for
+the lock (never run mutate.py itself under it: a batch would hold the lock for its whole length). A second run in one worktree while one runs is refused.
 
 Each mutation runs only the tests that reach its sites: a batch's unmutated run (a hold of its own)
 records, per test, every site its threads reach (a planted site prints a marker once per thread,
@@ -105,7 +105,8 @@ def run_bins(bins, mutants, timeouts):
     cores to the others), each killed (its process tree) past its cap in `timeouts`; None: the
     unmutated run first, its result first, the caps from it (`caps`). MUTATE_HEAVY: MUTATE_PER_HOLD
     mutations (default 1) in each hold of the heavy lock, the build unlocked, run by this script
-    again."""
+    again; a hold ends early, after any mutation, when a gate waits for the lock (fewer results:
+    `main` queues the rest)."""
     if os.environ.get("MUTATE_HEAVY") and not os.environ.get("HEAVY_HELD"):
         with tempfile.TemporaryDirectory(prefix="mutate-run-") as d:
             with open(os.path.join(d, "in.json"), "w") as f:
@@ -117,7 +118,12 @@ def run_bins(bins, mutants, timeouts):
     if timeouts is None:
         out.append(run_one(bins, None, caps(bins, None)))
         timeouts = caps(bins, out[0])
-    return out + [run_one(bins, i, timeouts) for i in mutants]
+    for k, i in enumerate(mutants):
+        # a gate waiting for this hold goes first: the rest run in a later hold (`main`)
+        if k and os.environ.get("HEAVY_HELD") and heavy.gate_waits():
+            break
+        out.append(run_one(bins, i, timeouts))
+    return out
 
 
 def scoped(b, tests):

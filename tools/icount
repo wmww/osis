@@ -8,6 +8,8 @@ src="$(cd "$(dirname "$0")" && pwd)/icount.c"
 bin="${XDG_CACHE_HOME:-$HOME/.cache}/osis/icount"
 if [ ! -x "$bin" ] || [ "$src" -nt "$bin" ]; then
     mkdir -p "$(dirname "$bin")"
-    cc -O2 -Wall -o "$bin" "$src"
+    # built aside and renamed into place: another run may be exec'ing the old one ("Text file busy")
+    cc -O2 -Wall -o "$bin.$$" "$src"
+    mv -f "$bin.$$" "$bin"
 fi
 exec "$bin" "$@"

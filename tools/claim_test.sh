@@ -2,7 +2,7 @@
 # Tests tools/claim against a temp repo with a bare origin and a fake `wt` (claim: a git worktree
 # of BRANCH, made from BASE when new; list: path and branch): a new branch starts at origin/main, a
 # stale local branch is reset to its pushed copy (naming the refs still holding what it dropped), an ancestor fast-forwards, a local
-# branch without a pushed copy that origin/main contains (landed earlier) fast-forwards to origin/main, a branch a worktree holds is handed back, a dirty worktree moves
+# branch without a pushed copy that origin/main contains (landed earlier) fast-forwards to origin/main, a branch a worktree holds is handed back, a worktree's name is refused, a dirty worktree moves
 # nothing, a leftover bisect is ended, and the fuzz target loses
 # its release profiles, or everything when its build key changed. Exit 1 on a mismatch.
 set -eu
@@ -49,6 +49,9 @@ w2=$("$claim" fresh 2> /dev/null)
 check "new branch at origin/main" "$(git -C "$w2" rev-parse HEAD)" "$(git rev-parse origin/main)"
 w2b=$("$claim" fresh 2> "$d/err")
 check "held branch: its worktree handed back" "$w2b $(grep -c 'is held by' "$d/err")" "$w2 1"
+# a worktree's name is refused, naming the branch it holds; no branch is made
+"$claim" "$(basename "$w2")" > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "worktree name: refused with its branch" "$rc $(grep -c 'tools/claim fresh' "$d/err") $(git branch --list "$(basename "$w2")" | wc -l)" "1 1 0"
 # an ancestor of the pushed copy (here pushed under its own name) fast-forwards; a dirty worktree moves nothing
 git branch behind origin/main~1
 git push -q origin "$(git rev-parse origin/main)":refs/heads/behind

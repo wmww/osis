@@ -49,7 +49,8 @@ and the rerun repeats it. Every hold prints whether it would have fit the lane.
 Gates first (--gate, tools/gate.sh's hold): a gate waiting for the lock goes ahead of every
 by-hand hold that has not started; a running hold is never pre-empted. A gate holds GATE_QUEUE
 shared while it waits; a by-hand run that takes the lock while any gate holds it hands the lock
-back and waits for GATE_QUEUE to empty, then queues again. Among gates, and among by-hand runs, the
+back and waits for GATE_QUEUE to empty, then queues again; a by-hand hold made of several runs
+ends at the first boundary a gate waits at (`gate_waits`). Among gates, and among by-hand runs, the
 kernel's flock wake order (about first come, first served). A steady stream of gates waits out
 every by-hand run: intended, as a gate is what lands work.
 
@@ -305,6 +306,20 @@ def quiet(samples):
     t, c = samples[-1]
     old = [s for s in samples if t - s[0] >= YIELD_WINDOW_S]
     return bool(old) and c - old[-1][1] < YIELD_CORES * (t - old[-1][0])
+
+
+def gate_waits():
+    """Whether a gate waits for the heavy lock (it holds GATE_QUEUE shared while it waits): a hold
+    running several runs one after another checks it between them and ends early, the rest queued
+    again (tools/mutate.py between plants)."""
+    q = os.open(GATE_QUEUE, os.O_RDWR | os.O_CREAT, 0o666)
+    try:
+        fcntl.flock(q, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except BlockingIOError:
+        return True
+    finally:
+        os.close(q)
 
 
 def take(fd, gate, waiting):
