@@ -70,6 +70,9 @@ pub(crate) enum Step {
     Undo { by: usize, back: u8 },
     /// A permanent delta (spec/history.md §8) of `by` on `t`'s register.
     Message { by: usize, t: usize, v: u8 },
+    /// A write of the signal `t:sig~0` (spec/history.md §7 Signals): kept for good, or half an
+    /// hour after it is written, by `v`.
+    Signal { by: usize, t: usize, v: u8 },
     /// `Purge`, by name only: none when `of` has no such commit.
     PurgeNamed { by: usize, t: usize, of: usize, back: u8, v: u8 },
     /// `by` purges `t`'s register, with a write there: one of `of`'s last commits by name, or (no
@@ -232,16 +235,18 @@ fn msg() -> Ak {
     ak("t:msg.0")
 }
 
-/// A signal aspect the base setting names (spec/history.md §7 Signals).
+/// The signal `Step::Signal` writes.
 fn sig() -> Ak {
     ak("t:sig~0")
 }
 
-/// The aspect a purge of `commit` on `t` names: its message write if it has one on `t`, else
-/// `t:reg.0` (a register write).
+/// The aspect a purge of `commit` on `t` names: its signal or message write if it has one on
+/// `t`, else `t:reg.0` (a register write).
 fn purged_ak(e: &osis_engine::Engine, commit: &CommitId, t: Tid) -> Ak {
     let on = |x: &Ak| e.header(commit).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t && a.ak == *x));
-    if on(&msg()) {
+    if on(&sig()) {
+        sig()
+    } else if on(&msg()) {
         msg()
     } else {
         ak("t:reg.0")
@@ -419,6 +424,7 @@ fn aim(st: &Step, lp: &mut LocalPeer, things: &[Tid], ids: &[Tid], own: &[Vec<Co
         Nested { by, other, t, k, text, compact, also } => pick(lp, by, t, &|lp, b, x| write(lp, b, x) && write(lp, other, x)).filter(|x| x.0 != other).map(|(by, t)| Nested { by, other, t, k, text, compact, also }),
         NestedItem { by, other, t, k, compact, also } => pick(lp, by, t, &|lp, b, x| write(lp, b, x) && write(lp, other, x)).filter(|x| x.0 != other).map(|(by, t)| NestedItem { by, other, t, k, compact, also }),
         Message { by, t, v } => pick(lp, by, t, &write).map(|(by, t)| Message { by, t, v }),
+        Signal { by, t, v } => pick(lp, by, t, &write).map(|(by, t)| Signal { by, t, v }),
         PurgeNamed { by, t, of, back, v } => pick(lp, by, t, &write).filter(|x| x.0 == by).map(|(by, t)| PurgeNamed { by, t, of, back, v }),
         Purge { by, t, of, back, v } => pick(lp, by, t, &write).filter(|x| x.0 == by).map(|(by, t)| Purge { by, t, of, back, v }),
         PurgeAuthor { by, t, of } => pick(lp, by, t, &write).filter(|x| x.0 == by).map(|(by, t)| PurgeAuthor { by, t, of }),
@@ -986,6 +992,12 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
             Step::Message { by, t, v } => {
                 let mut m = Mutation::new();
                 m.set(th(t), &msg(), &s(&format!("m{v}"))).unwrap();
+                no = why(&lp.peers[by].commit(m));
+                Some(by)
+            }
+            Step::Signal { by, t, v } => {
+                let mut m = Mutation::new();
+                m.set(th(t), &sig(), &s(&format!("s{v}"))).unwrap();
                 no = why(&lp.peers[by].commit(m));
                 Some(by)
             }
@@ -3968,3 +3980,25 @@ fn a_bad_part_is_bad_while_its_epoch_waits() {
     }
 }
 
+// spec/commits.md §4 Apply (a write is taken in only with the epoch it names), spec/overview.md
+// Determinism: peer 2 removes peer 1 from G, rotating it (epoch 3); peer 2 writes a signal under
+// epoch 3; peer 0 sets G's history setting, which keeps no signal. A node holding all but the
+// removal holds the rotation's epoch waiting. Rotation first, the signal waits for it; setting and
+// signal first, the signal joins, the setting drops it as out of history, and once the rotation
+// comes the dropped part waits nowhere: the node pends a commit by arrival order.
+#[test]
+#[ignore = "issues/rotations-first-or-last-pends.md"]
+fn a_signal_dropped_out_of_history_waits_with_its_epoch() {
+    use Step::*;
+    let h = vec![Aim(Box::new(SetGrant { by: 2, t: 1, holder: 1, role: None })), Aim(Box::new(Signal { by: 2, t: 0, v: 0 })), Aim(Box::new(Setting { by: 0, t: 0, op: 13, rule: 3 }))];
+    let played = play(157231206432, &h);
+    let b = played.base;
+    assert_eq!(played.packs.len(), b + 4, "the removal, its rotation, the signal, the setting");
+    let signal = played.packs[b + 2].id;
+    let held: Vec<usize> = (0..b).chain(b + 1..b + 4).collect();
+    for (name, order) in [("rotation first", held.clone()), ("rotation last", (0..b).chain([b + 3, b + 2, b + 1]).collect::<Vec<_>>())] {
+        let mut p = deliver(&played, &order);
+        fetch_missing(&mut p, &played, &held);
+        assert!(p.engine.pending().iter().any(|x| x.0 == signal), "{name}: the signal waits for its epoch: {:?}", p.engine.pending());
+    }
+}
