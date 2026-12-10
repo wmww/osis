@@ -3,6 +3,6 @@
 > Priority: low
 > Tags: cli, osis
 
-Seen once: B's daemon unit started at .631, its dial up at .697, the post at about .66. Look at what `serve` does between taking the store lock and `listen_socket` being stable, and whether a client accepted then is ever closed. A retry of the socket connect in `cli/src/lib.rs` `daemon` would hide it, not explain it.
+Also seen in a gate under load: osis-cli `cli::commands_run_through_the_daemon_plan_cli` (cli/tests/it/cli.rs:52, `["whoami"]`, the same message, exit 8); it passed 3 reruns by name. In the rehearsal: B's daemon unit started at .631, its dial up at .697, the post at about .66. Look at what `serve` does between taking the store lock and `listen_socket` being stable, and whether a client accepted then is ever closed. A retry of the socket connect in `cli/src/lib.rs` `daemon` would hide it, not explain it.
 
 The other start race is the caller's: a command run before `serve` takes the store lock opens the store directly and the daemon's start fails `InUse` (exit 8). `serve` prints the socket's path once it takes clients (notes/cli.md `serve`), and tools/dogfood-member.sh waits for that line before returning. A `serve` that waits for a lock held by a direct command would remove it for every caller.
