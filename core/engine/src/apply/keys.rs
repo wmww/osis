@@ -287,12 +287,18 @@ pub(crate) fn keyset_kem(tx: &mut Tx<'_>, m: &Tid, r: Role, e: &osis_crypto::Epo
     Ok(super::held_part(tx, &id, ai)?.and_then(|d| pick(&KeysBody::of(d.fragment()).recs)))
 }
 
-/// Notes the causes the left-out records of a held valid `keys.0` part of `thing` record (a
-/// grant's, spec/keys.md §12 Left out): kept while it is held (`Core::judge_gives`), as a part
-/// not held names nothing (`rotation::members::write_taken`).
-fn note_out_names(core: &mut Core, thing: &Tid, w: &KeysWrite) {
-    for c in w.out.values().flat_map(|xs| xs.values()).flatten() {
-        core.name(*thing, *c);
+/// Notes the causes the left-out records of commit `id`'s held valid `keys.0` part of `thing`
+/// record (a grant's, spec/keys.md §12 Left out), per holder (`Indexes::out_causes`): kept while
+/// it is held (`Core::judge_gives`), as a part not held names nothing
+/// (`rotation::members::write_taken`).
+fn note_out_names(core: &mut Core, id: &CommitId, thing: &Tid, w: &KeysWrite) {
+    for (k, xs) in &w.out {
+        for c in xs.values().flatten() {
+            core.name(*thing, *c);
+            if core.ix.out_causes.insert((*thing, *id, k.holder.0), *c) {
+                core.touch();
+            }
+        }
     }
 }
 
@@ -443,6 +449,10 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
             tx.core.ix.keysets_invalid.set(&(*a, r, e), &Default::default());
             tx.core.ix.keysets_invalid_names.set(&(*a, r, e), &Default::default());
         }
+        let outs: Vec<(CommitId, Tid)> = tx.core.out_noted(a).collect();
+        for (c, m) in outs {
+            tx.core.ix.out_causes.set(&(*a, c, m), &Default::default());
+        }
         tx.core.unname(a);
     }
     let ak = osis_base::Ak::new("keys.0").map_err(|_| crate::Error::Misuse("ak"))?;
@@ -466,7 +476,7 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
             if let Some(d) = super::held_part(tx, &id, ai)? {
                 let body = KeysBody::of(d.fragment());
                 note_keysets(tx.core, &m.header, &id, a, &body.recs);
-                note_out_names(tx.core, a, &body.write);
+                note_out_names(tx.core, &id, a, &body.write);
                 note_steps(tx.core, a, &body.steps);
             }
         }
@@ -771,7 +781,7 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
         let (Some(a), Some(k)) = (h.aspects.get(*ai), parts.keys(i)) else { continue };
         if valid.get(*ai).copied().unwrap_or(false) {
             note_keysets(tx.core, h, id, &a.tid, &k.recs);
-            note_out_names(tx.core, &a.tid, &k.write);
+            note_out_names(tx.core, id, &a.tid, &k.write);
             note_steps(tx.core, &a.tid, &k.steps);
         } else {
             note_invalid(tx.core, id, &a.tid, &k.recs);

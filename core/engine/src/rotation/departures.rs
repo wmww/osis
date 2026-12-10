@@ -251,10 +251,13 @@ pub(crate) fn grant_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure
 
 /// The roles of `a` that `who` (its node thing, a link key it signs as, or a holder) may
 /// rotate now (spec/keys.md §2, Who rotates): write and above rotates its role and below,
-/// over grants with key access only (`members::key_skip`). A role through a keyless grant or a
+/// over grants with key access only (`members::key_skip`), each counted at most at the role it
+/// is taken in for keys at (`members::caps_into`). A role through a keyless grant or a
 /// destroyed thing is a role (a write by it is valid), but its holder never gets the secrets
 /// of `a` it reaches through them, so holds none of `a`'s epochs to judge a rotation due by: it
-/// leaves rotating to those that do (spec/keys.md §2, Key access, Closed).
+/// leaves rotating to those that do (spec/keys.md §2, Key access, Closed). A rotation through a
+/// grant beyond what is taken in for keys of it waits (spec/keys.md §9 Established), so its
+/// holder rotates nothing through it.
 ///
 /// The time is read up to the next `until` the answer turns at (`Clock::at`): a memo reading it
 /// (a thing's epochs, `Core::record_grant_leaving`) holds until then, not moving at every tick.
@@ -262,12 +265,14 @@ pub fn may_rotate(core: &State, who: &Tid, a: &Tid) -> BTreeSet<Role> {
     let skip = super::members::key_skip(core, core.timelines());
     let role = core.time.at(|now| {
         let ts = crate::flows::ts_at(now);
+        let mut caps = super::members::caps_into(core, a, ts);
+        caps.extend(skip.iter().map(|k| (*k, None)));
         // the role read back from `a` (`Timelines::role_now`): moved by the grants on what reaches it
-        let (role, until) = match skip.is_empty() {
+        let (role, until) = match caps.is_empty() {
             true => core.timelines().role_now(who, a, ts),
             false => match core.timelines().get(a) {
                 Some(tl) => {
-                    let (roles, until) = tl.roles_without(who, At::now(ts), &skip);
+                    let (roles, until) = tl.roles_capped(who, At::now(ts), &caps);
                     (roles.get(a).copied(), until)
                 }
                 None => (None, None),

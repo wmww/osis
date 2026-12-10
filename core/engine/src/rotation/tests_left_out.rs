@@ -765,7 +765,7 @@ fn an_epoch_leaving_out_a_holder_whose_grant_is_not_taken_in_is_blocked() {
     send_skipping(&mut lp, P, BOB, &BTreeSet::new());
     lp.peers[DAVE].engine.grant(&y, &x, &grant(Role::Read)).unwrap();
     send_skipping(&mut lp, DAVE, BOB, &BTreeSet::from([rot]));
-    let cap = lp.peers[BOB].engine.run(|tx| super::members::seal_role(tx, &y, &x, Role::Read)).unwrap();
+    let cap = lp.peers[BOB].engine.run(|tx| Ok(super::members::seal_role(tx.core, &y, &x, Role::Read))).unwrap();
     assert!(cap < Some(Role::Read), "Bob seals X at nothing: {cap:?}");
     super::tests::rotate_as(&mut lp, BOB, y, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
     lp.role_duties(BOB).unwrap();

@@ -38,6 +38,9 @@ pub struct State {
     pub(crate) waiting_carried: memo::Memo<(CommitId, usize), Option<crate::retention::snapshot::Carried>>,
     /// `Core::epochs` per thing (`memo`).
     pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ThingEpochs>>>,
+    /// The holders of each thing sealed below their role for keys, with the cap
+    /// (`rotation::members::seal_caps`, `memo`).
+    pub(crate) seal_caps: memo::Memo<Tid, Arc<std::collections::BTreeMap<Tid, Option<osis_base::Role>>>>,
     /// Link keys whose seed this node holds for now: they sign commits (`Mutation::sign_as`) and
     /// open their boxes by their seed's secrets. Derived: each is held exactly while
     /// `held_link_keys` or a followed link names it (`Engine::settle_link_key`). In memory only.
@@ -81,7 +84,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, seal_caps, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -92,6 +95,7 @@ impl State {
             time: time.share(),
             waiting_carried: waiting_carried.share(),
             epochs_of: epochs_of.share(),
+            seal_caps: seal_caps.share(),
             link_keys: link_keys.clone(),
             setting_timelines: setting_timelines.share(),
             kept_on: kept_on.share(),

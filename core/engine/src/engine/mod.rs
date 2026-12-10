@@ -735,6 +735,10 @@ indexes! {
     /// carry and the causes they record. One naming a defeated lowering is not taken in
     /// (`Core::named_held`, spec/validity.md §5.4).
     pub keysets_invalid_names: JSetMap<(Tid, osis_base::Role, osis_crypto::Epoch), CommitId>,
+    /// The causes of the left-out records each held valid `keys.0` part of a thing puts (a
+    /// grant's, spec/keys.md §12 Left out): (thing, commit, holder) -> causes. A part not held
+    /// names nothing (`rotation::members::write_taken`).
+    pub out_causes: JSetMap<(Tid, CommitId, Tid), CommitId>,
     /// The commits holding a lowering this node's reading defeats (spec/validity.md §5.4,
     /// `sides::defeat`): a keyset carrying one, or a record naming one as a cause, is not held
     /// (`Core::keyset`, `cause_held`), so all that names it waits.
@@ -970,9 +974,6 @@ pub struct Core {
     /// The holders lacking a box of each thing (`rotation::reseal_candidates`, `memo`): O(roster)
     /// a pass otherwise.
     pub(crate) reseal_scans: memo::Memo<Tid, Vec<(Tid, BTreeSet<osis_base::Role>)>>,
-    /// The holders of each thing sealed below their role for keys, with the cap
-    /// (`rotation::members::seal_role`, `memo`).
-    pub(crate) seal_caps: memo::Memo<Tid, BTreeMap<Tid, Option<osis_base::Role>>>,
     /// The store's row change count (`Store::row_changes`): what `rollback_to` drops the caches
     /// over the store for.
     pub(crate) store_rows: memo::Changes,
@@ -1693,6 +1694,11 @@ impl Core {
     }
 
     /// Every keyset of thing `m` an invalid `keys.0` body writes (`Indexes::keysets_invalid`).
+    /// Every (commit, holder) of thing `a` a left-out record is noted for (`Indexes::out_causes`).
+    pub(crate) fn out_noted(&self, a: &Tid) -> impl Iterator<Item = (CommitId, Tid)> {
+        self.ix.out_causes.run(thing_run(a), (*a, CommitId([0; 32]), Tid::from_bytes([0; osis_base::format::TID_LEN]))..).take_while(move |(k, _)| k.0 == *a).map(|(k, _)| (k.1, k.2))
+    }
+
     pub(crate) fn keysets_invalid_noted(&self, m: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, maps::Members<'_, (Tid, osis_base::Role, osis_crypto::Epoch), CommitId>)> {
         self.ix.keysets_invalid.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
@@ -1976,7 +1982,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2082,7 +2088,6 @@ impl Core {
             blocked_roles: _,
             rotations_due: _,
             reseal_scans: _,
-            seal_caps: _,
             // decodes of commit records kept at each record's stamp (`decoded`): an undo
             // stamps the rows it restores
             decoded: _,
@@ -2278,6 +2283,7 @@ impl Core {
                 kept_at_readers: memo::StampedSet::default(),
                 link_keys: Default::default(),
                 epochs_of: memo::Memo::new("epochs"),
+                seal_caps: memo::Memo::new("seal caps"),
                 setting_timelines: memo::Memo::new("setting timeline"),
                 kept_on: memo::Cutoff::new("history holds targets"),
                 found: Default::default(),
@@ -2290,6 +2296,7 @@ impl Core {
                     keysets: JMap::by_run(|k| thing_run(&k.0)),
                     keysets_invalid: JSetMap::by_run(|k| thing_run(&k.0)),
                     keysets_invalid_names: JSetMap::by_run(|k| thing_run(&k.0)),
+                    out_causes: JSetMap::by_run(|k| thing_run(&k.0)),
                     sealed: JMap::by_run(|k| thing_run(&k.0)),
                     boxed: JMap::by_run(|k| thing_run(&k.0)),
                     steps: JSetMap::by_run(|k| thing_run(&k.0)),
@@ -2332,7 +2339,6 @@ impl Core {
             blocked_roles: memo::Memo::new("blocked roles"),
             rotations_due: memo::Memo::new("rotation due"),
             reseal_scans: memo::Memo::new("reseal: scan"),
-            seal_caps: memo::Memo::new("seal caps"),
             place: 0,
             wrap_blocks: memo::Cutoff::new("wrap blocked"),
             read_facts: memo::Cutoff::new("sync: read facts"),
@@ -2843,7 +2849,7 @@ pub(crate) type Places<'a> = maps::Members<'a, (Tid, Ak), (Ts, CommitId)>;
 /// The entries of `index` (keyed by thing, then another) on `t`, each with that other: a read
 /// of `t`'s run alone (`thing_run`).
 fn run_of(index: &JSetMap<(Tid, Tid), CommitId>, t: Tid) -> impl Iterator<Item = (Tid, maps::Members<'_, (Tid, Tid), CommitId>)> {
-    index.run(thing_run(&t), (t, Tid::from_bytes([0; 15]))..).take_while(move |((x, _), _)| *x == t).map(|((_, a), s)| (*a, s))
+    index.run(thing_run(&t), (t, Tid::from_bytes([0; osis_base::format::TID_LEN]))..).take_while(move |((x, _), _)| *x == t).map(|((_, a), s)| (*a, s))
 }
 
 /// The run of a thing's entries in a map keyed by thing first (`JMap::by_run`).

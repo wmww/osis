@@ -40,6 +40,7 @@ const STEPS: &[u8] = b"node/steps";
 const KEYSETS_INVALID: &[u8] = b"node/invalid-keysets";
 const KEYSETS_INVALID_NAMES: &[u8] = b"node/invalid-keyset-names";
 const NAMES: &[u8] = b"node/names";
+const OUT_CAUSES: &[u8] = b"node/out-causes";
 const RETENTION: &[u8] = b"node/retention";
 const ORIGINALS: &[u8] = b"node/originals";
 const SNAPSHOTS: &[u8] = b"node/snapshots";
@@ -901,6 +902,7 @@ fn write(tx: &mut Tx<'_>, all: bool) -> Result<()> {
     put_setmap(txn, STEPS, &c.ix.steps, all)?;
     put_setmap(txn, KEYSETS_INVALID, &c.ix.keysets_invalid, all)?;
     put_setmap(txn, KEYSETS_INVALID_NAMES, &c.ix.keysets_invalid_names, all)?;
+    put_setmap(txn, OUT_CAUSES, &c.ix.out_causes, all)?;
     put_setmap(txn, NAMES, &c.ix.names_on, all)?;
     put_nested(txn, RETENTION, &c.ix.retention, all)?;
     put_setmap(txn, ORIGINALS, &c.ix.originals, all)?;
@@ -1076,6 +1078,9 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     }
     for ((k, c), _) in scan::<((Tid, Role, osis_crypto::Epoch), CommitId)>(tx, KEYSETS_INVALID_NAMES)? {
         tx.core.ix.keysets_invalid_names.insert(k, c);
+    }
+    for ((k, c), _) in scan::<((Tid, CommitId, Tid), CommitId)>(tx, OUT_CAUSES)? {
+        tx.core.ix.out_causes.insert(k, c);
     }
     for ((a, c), _) in scan::<(Tid, CommitId)>(tx, NAMES)? {
         tx.core.name(a, c);

@@ -249,8 +249,8 @@ fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<Commit
 /// Marks the epochs of thing `a` in `view` that wait here (`RoleEpochs::set_waiting`,
 /// spec/keys.md §9 Established and current): those whose keyset is not taken in: a body of it is
 /// noted, but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its
-/// rotation commit's boxes name is not taken in (`Core::named_held`), or an epoch it lists
-/// waits. A random one with no keyset record in `a`'s `keys.0` state (`Indexes::epoch_intro`) is
+/// rotation commit's boxes name is not taken in (`Core::named_held`), a grant its rotation
+/// commit rests on is not (`path_waits`), or an epoch it lists waits. A random one with no keyset record in `a`'s `keys.0` state (`Indexes::epoch_intro`) is
 /// marked unrecorded (`RoleEpochs::set_unrecorded`): so every established one has a known
 /// rotation commit.
 ///
@@ -264,6 +264,7 @@ fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<Commit
 /// never comes stalls only that epoch and those listing it, which its holders' rotations pass by
 /// (a writer re-writing an honest keyset with such a name forces a rotation).
 pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpochs) {
+    let mut judged = Judged::new();
     for r in ROLES {
         // ascending n: a keyset lists only epochs below its own, so each is judged after those
         let mut epochs: Vec<Epoch> = view.role(r).epochs().filter(|(_, i)| i.derived.is_none() && !i.established.is_some_and(osis_keys::Provenance::sticky)).map(|(e, _)| *e).collect();
@@ -272,13 +273,13 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
         for e in epochs {
             // with no record, as with no rotation commit held: not established, and nothing
             // waits on it
-            if !core.ix.epoch_intro.contains_key(&(*a, r, e)) {
+            let Some(intro) = core.ix.epoch_intro.get(&(*a, r, e)) else {
                 view.role_mut(r).set_unrecorded(&e);
                 continue;
-            }
+            };
             // and one listing an epoch that waits here: its history hands that epoch on
             let lists = core.ix.keysets.get(&(*a, r, e)).is_some_and(|v| v.lists.iter().any(|j| found.contains(j)));
-            if lists || waiting(core, a, r, &e) {
+            if lists || waiting(core, a, r, &e) || path_waits(core, &mut judged, a, &intro.commit) {
                 found.insert(e);
             }
         }
@@ -486,7 +487,7 @@ pub(crate) fn sealed(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: Role) -
     if !keyed(tx.core, a, m) {
         return Ok(Sealed::Out);
     }
-    let Some(role) = seal_role(tx, a, m, role)? else { return Ok(Sealed::Out) };
+    let Some(role) = seal_role(tx.core, a, m, role) else { return Ok(Sealed::Out) };
     sealed_granted(tx, who, a, m, role)
 }
 
@@ -502,8 +503,8 @@ pub(crate) fn sealed_later(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: R
 
 /// The role up to which this node seals holder `m` of `a`, holding `role` (spec/keys.md §2 Key
 /// access, Taken in for keys): `role`, but where `m`'s tenure on `a` began with a grant write,
-/// at most what the newest write of it taken in gives (`write_taken`: the boxes and left-out
-/// records for `m` in its commit name only what is held here), none while no write of it is.
+/// at most what the newest write of it taken in gives (`write_keyed`), none while no write of it
+/// is.
 ///
 /// Invariant: nobody seals a holder on the strength of a grant write whose boxes name a keyset
 /// it lacks, or whose record it cannot judge: a node holding such a grant seals no older keyset
@@ -513,31 +514,39 @@ pub(crate) fn sealed_later(tx: &mut Tx<'_>, who: &Tid, a: &Tid, m: &Tid, role: R
 /// inputs: the grant's writer, its boxes and records; a write naming what never comes caps the
 /// holder at what the writes before it give, so a hostile writer's write takes away nothing an
 /// earlier honest one gave.
-pub(crate) fn seal_role(tx: &mut Tx<'_>, a: &Tid, m: &Tid, role: Role) -> Result<Option<Role>> {
-    let caps = osis_base::memo::Memo::get_in(tx, |tx| &tx.core.seal_caps, a, |tx| seal_caps(tx, a))?;
-    Ok(match caps.get(m) {
+pub(crate) fn seal_role(core: &State, a: &Tid, m: &Tid, role: Role) -> Option<Role> {
+    match seal_caps(core, a).get(m) {
         Some(cap) => (*cap).min(Some(role)),
         None => Some(role),
-    })
+    }
 }
 
 /// The holders of `a` this node seals below their role for keys (`seal_role`), each with what
-/// the newest write of its tenure taken in gives. A memo (`Core::seal_caps`).
-fn seal_caps(tx: &mut Tx<'_>, a: &Tid) -> Result<BTreeMap<Tid, Option<Role>>> {
-    let mut out = BTreeMap::new();
-    let holders: BTreeSet<Tid> = match tx.core.timelines().on(a) {
-        Some(on) => on.held().filter_map(|(_, _, op)| op.holder.thing()).collect(),
-        None => return Ok(out),
-    };
-    let mut judged = Judged::new();
-    for h in holders {
-        if let Some(k) = tenure_keys(tx, &mut judged, &h, a, None)?
-            && (k.capped || k.taken.is_none())
-        {
-            out.insert(h, k.taken);
+/// the newest write of its tenure taken in gives. A memo (`State::seal_caps`).
+pub(crate) fn seal_caps(core: &State, a: &Tid) -> Arc<BTreeMap<Tid, Option<Role>>> {
+    core.seal_caps.get(a, || {
+        let mut out = BTreeMap::new();
+        let holders: BTreeSet<Tid> = match core.timelines().on(a) {
+            Some(on) => on.held().filter_map(|(_, _, op)| op.holder.thing()).collect(),
+            None => return Arc::new(out),
+        };
+        let mut judged = Judged::new();
+        for h in holders {
+            if let Some(k) = tenure_keys(core, &mut judged, &h, a, None)
+                && (k.capped || k.taken.is_none())
+            {
+                out.insert(h, k.taken);
+            }
         }
-    }
-    Ok(out)
+        Arc::new(out)
+    })
+}
+
+/// The caps for keys of the grants into `a` at `ts`, each named (target, holder): `seal_caps` of
+/// `a` and of each thing reaching it. Empty where nothing reaching `a` is sealed below its role.
+pub(crate) fn caps_into(core: &State, a: &Tid, ts: osis_base::Ts) -> BTreeMap<(Tid, Tid), Option<Role>> {
+    let (reach, _) = core.timelines().roles_now(a, ts);
+    reach.keys().chain([a]).flat_map(|t| seal_caps(core, t).iter().map(|(h, c)| ((*t, *h), *c)).collect::<Vec<_>>()).collect()
 }
 
 /// What a holder's tenure on a thing gives for keys (`tenure_keys`).
@@ -551,16 +560,16 @@ struct TenureKeys {
 }
 
 /// Grant writes already judged taken in for keys, by (commit, holder, thing): one judgement per
-/// write per `seal_caps`, however many paths rest on it.
+/// write per caller, however many paths rest on it.
 type Judged = BTreeMap<(CommitId, Tid, Tid), bool>;
 
 /// What `h`'s tenure on `t` just before `before` (`None`: now) gives for keys (spec/keys.md §12
 /// Taken in for keys): its applied grant writes since the last that ended a tenure, each judged
 /// by `write_keyed`. `None` where the tenure counts whole (it began with `t`'s creation) or no
 /// write holds it.
-fn tenure_keys(tx: &mut Tx<'_>, judged: &mut Judged, h: &Tid, t: &Tid, before: Option<osis_perm::Point>) -> Result<Option<TenureKeys>> {
+fn tenure_keys(core: &State, judged: &mut Judged, h: &Tid, t: &Tid, before: Option<osis_perm::Point>) -> Option<TenureKeys> {
     let (whole, mut ws) = {
-        let Some(on) = tx.core.timelines().on(t) else { return Ok(None) };
+        let on = core.timelines().on(t)?;
         let whole = on.grants().records().mint_admin(t) == Some(*h);
         let ws: Vec<(osis_perm::Point, osis_perm::RoleCommit, Option<osis_perm::Grant>)> = on
             .held()
@@ -573,30 +582,28 @@ fn tenure_keys(tx: &mut Tx<'_>, judged: &mut Judged, h: &Tid, t: &Tid, before: O
     // the tenure: the writes after the last that ended one (spec/permissions.md §2.2)
     let from = ws.iter().rposition(|(_, _, g)| g.is_none_or(|g| g.says_retain()));
     if from.is_none() && whole {
-        return Ok(None);
+        return None;
     }
     let tenure = ws.get(from.map_or(0, |i| i + 1)..).unwrap_or_default();
     if tenure.is_empty() {
-        return Ok(None);
+        return None;
     }
     let mut out = TenureKeys { taken: None, capped: false, role: None };
     for (_, mc, g) in tenure {
         let role = super::departures::key_role(g.as_ref());
         out.role = role;
-        if write_keyed(tx, judged, mc, h, t)? {
+        if write_keyed(core, judged, mc, h, t) {
             (out.taken, out.capped) = (role, false);
         } else {
             out.capped = true;
         }
     }
-    Ok(Some(out))
+    Some(out)
 }
 
 /// Whether `mc`'s grant write on holder `h` of `t` is taken in for keys here (spec/keys.md §12
 /// Taken in for keys): its boxes and records are (`write_taken`), and so is each grant its path
-/// rests on, as it stood when `mc` applied: per hop (x, u), x's tenure on u just before `mc`
-/// sealed at its full role (`tenure_keys`). A hop's writes all come before `mc`, so the judgement
-/// ends.
+/// rests on (`path_keyed`).
 ///
 /// Invariant (security, notes/forks-principle.md, Roles and keys): no key reaches a holder
 /// through a grant the node takes in for its role alone, however many grants removed: a grant
@@ -604,52 +611,58 @@ fn tenure_keys(tx: &mut Tx<'_>, judged: &mut Judged, h: &Tid, t: &Tid, before: O
 /// role gives keys either. Who writes the inputs: each hop's grant, by its granter. A write after
 /// `mc` changes nothing `mc` rests on, so no later write, hostile or across sides, takes keys from
 /// a grant made through an earlier holder.
-fn write_keyed(tx: &mut Tx<'_>, judged: &mut Judged, mc: &osis_perm::RoleCommit, h: &Tid, t: &Tid) -> Result<bool> {
+fn write_keyed(core: &State, judged: &mut Judged, mc: &osis_perm::RoleCommit, h: &Tid, t: &Tid) -> bool {
     if let Some(v) = judged.get(&(mc.id, *h, *t)) {
-        return Ok(*v);
+        return *v;
     }
-    let mut ok = write_taken(tx, &mc.id, t, h)?;
-    let hops = hops_of(mc, t);
-    for (x, u) in hops.iter().zip(hops.iter().skip(1)) {
-        if !ok {
-            break;
-        }
-        ok = tenure_keys(tx, judged, x, u, Some(mc.point()))?.is_none_or(|k| k.taken >= k.role);
-    }
+    let ok = write_taken(core, &mc.id, t, h) && path_keyed(core, judged, &hops(mc.author, mc.path_to(t), t), mc.point());
     judged.insert((mc.id, *h, *t), ok);
-    Ok(ok)
+    ok
 }
 
-/// The members of `mc`'s stated path to `t`, its author first and `t` last: each consecutive
-/// pair a hop, a grant of the first on the second (spec/permissions.md §1.4 Path). A
-/// self-removal's last hop is the grant it lowers, which it rests on as any write on a grant
-/// does.
-fn hops_of(mc: &osis_perm::RoleCommit, t: &Tid) -> Vec<Tid> {
-    std::iter::once(mc.author).chain(mc.path_to(t).iter().copied()).chain(std::iter::once(*t)).collect()
+/// Whether each grant a commit at `at` rests on along `hops` is taken in for keys as it stood
+/// when the commit applied (spec/keys.md §12 Taken in for keys): per hop (x, u), x's tenure on u
+/// just before `at` sealed at its full role (`tenure_keys`). A hop's writes all come before
+/// `at`, so the judgement ends.
+fn path_keyed(core: &State, judged: &mut Judged, hops: &[Tid], at: osis_perm::Point) -> bool {
+    hops.iter().zip(hops.iter().skip(1)).all(|(x, u)| tenure_keys(core, judged, x, u, Some(at)).is_none_or(|k| k.taken >= k.role))
+}
+
+/// The members of the path `listed` a commit by `author` states to `t`, its author first and `t`
+/// last: each consecutive pair a hop, a grant of the first on the second (spec/permissions.md
+/// §1.4 Path). A self-removal's last hop is the grant it lowers, which it rests on as any write
+/// on a grant does.
+fn hops(author: Tid, listed: &[Tid], t: &Tid) -> Vec<Tid> {
+    std::iter::once(author).chain(listed.iter().copied()).chain(std::iter::once(*t)).collect()
 }
 
 /// Whether commit `c`'s grant write on holder `m` of `a` is taken in for keys here
-/// (`seal_role`): each box to `m` its valid `secrets.0` part on `a` puts names keysets of `m`
-/// taken in (`Core::named_held`), and each left-out record for `m` its valid `keys.0` part puts
-/// is taken in (`record_taken`). A part not held names nothing here: one with a box naming a
-/// keyset not taken in is kept (`retention::role_keeps`).
-fn write_taken(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, m: &Tid) -> Result<bool> {
-    let Some(meta) = tx.core.ix.commits.get(c).cloned() else { return Ok(true) };
-    let held = |tx: &mut Tx<'_>, name: &str| -> Result<Option<osis_crdt::Fragment>> {
-        let Some(ai) = meta.aspect(a, &crate::flows::ak(name)?).filter(|ai| meta.valid_at(*ai)) else { return Ok(None) };
-        crate::apply::held_fragment(tx, c, ai)
-    };
-    if let Some(f) = held(tx, "secrets.0")?
-        && !crate::apply::keys::secrets_write(&f).boxes.iter().filter(|(k, _)| k.holder.0 == *m).all(|(k, b)| osis_keys::box_keysets(b).iter().all(|e| tx.core.named_held(m, k.role, e)))
-    {
-        return Ok(false);
-    }
-    if let Some(f) = held(tx, "keys.0")?
-        && !crate::apply::keys::out_records(&f).iter().filter(|(k, _)| k.holder.0 == *m).all(|(_, xs)| xs.values().all(|cz| record_taken(tx.core, cz)))
-    {
-        return Ok(false);
-    }
-    Ok(true)
+/// (`seal_role`): each box to `m` it wrote on `a` (`Indexes::sealed`: its held valid `secrets.0`
+/// part, or a compaction snapshot's copy) names keysets of `m` taken in (`Core::named_held`), and
+/// each left-out record for `m` its held valid `keys.0` part puts is taken in
+/// (`Indexes::out_causes`, `record_taken`). A part not held names nothing here: one with a box
+/// naming a keyset not taken in is kept (`retention::role_keeps`).
+fn write_taken(core: &State, c: &CommitId, a: &Tid, m: &Tid) -> bool {
+    let boxes = core.sealed_by(a, c).all(|((r, _), s)| s.keysets.get(m).is_none_or(|ks| ks.iter().all(|k| core.named_held(m, r, k))));
+    boxes && core.ix.out_causes.get(&(*a, *c, *m)).is_none_or(|cs| cs.iter().all(|x| core.cause_held(x)))
+}
+
+/// Whether an epoch of `a` whose rotation commit is `c` waits for the grants `c` rests on
+/// (spec/keys.md §9 Established): `c`'s stated path to `a` is not taken in for keys as it stood
+/// when `c` applied (`path_keyed`). A rotation commit whose header is not held is judged by the
+/// writer of the compaction snapshot keying its epoch, which keys only epochs established there.
+///
+/// Invariant (security, notes/forks-principle.md, Roles and keys, Through the role): rotating
+/// needs only the role, never a secret, so a rotation through a grant made on the other side of
+/// a fight would give its rotator keys: that side would take the epoch in, write under it and
+/// add the earlier epochs to its history. A grant not taken in for keys gives its holder nothing
+/// to read, so neither does a rotation through it. Who writes the inputs: each hop's grant, by
+/// its granter, and the path, by the rotator, whose own epoch alone waits on it.
+fn path_waits(core: &State, judged: &mut Judged, a: &Tid, c: &CommitId) -> bool {
+    let Some(m) = core.ix.commits.get(c) else { return false };
+    let h = &m.header;
+    let osis_commit::Paths::One(p) = &h.path else { return false };
+    !path_keyed(core, judged, &hops(h.author, p.to(a), a), osis_perm::Point { ts: h.ts, node: h.author, commit: *c })
 }
 
 /// `sealed` for a grant of `role` to `m` with key access (`grant_keyless` judged it): up to

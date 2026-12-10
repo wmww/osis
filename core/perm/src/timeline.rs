@@ -818,4 +818,28 @@ impl<S: Store> Timeline<S> {
         let grants = self.edges_at(at.point);
         View::at(&grants, at.ts).roles_from_without(node, skip)
     }
+
+    /// `roles_without` with each grant in `caps` (target, holder) counted at most at its cap
+    /// (`None`: not at all).
+    pub fn roles_capped(&self, node: &Tid, at: At, caps: &BTreeMap<(Tid, Tid), Option<Role>>) -> (BTreeMap<Tid, Role>, Option<Time>) {
+        let grants = self.capped(at.point, caps);
+        View::at(&grants, at.ts).roles_from_without(node, &BTreeSet::new())
+    }
+
+    /// `ways_now` with the grants in `caps` capped as `roles_capped` caps them.
+    pub fn ways_capped(&self, thing: &Tid, need: Need, ts: Ts, caps: &BTreeMap<(Tid, Tid), Option<Role>>) -> (crate::graph::Ways, Option<Time>) {
+        let grants = self.capped(None, caps);
+        View::at(&grants, Some(ts)).ways_to(thing, need)
+    }
+
+    /// `edges_at(point)` with each grant in `caps` lowered to its cap, or gone at `None`.
+    fn capped(&self, point: Option<Point>, caps: &BTreeMap<(Tid, Tid), Option<Role>>) -> EdgesAt<'_> {
+        let mut grants = self.edges_at(point);
+        for ((t, h), cap) in caps {
+            if let Some(g) = grants.get(h, t).copied() {
+                grants.set(*h, *t, cap.map(|r| Grant { role: g.role.min(r), ..g }));
+            }
+        }
+        grants
+    }
 }

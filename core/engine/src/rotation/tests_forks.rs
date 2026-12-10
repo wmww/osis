@@ -503,7 +503,7 @@ fn a_grant_made_on_one_side_gives_no_keys_on_the_other() {
     let k = lp.peers[BOB].engine.core.keysets_of(&t).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).unwrap().1;
     assert!(lp.peers[CAROL].engine.core.keyset_invalid(&t, Role::Read, &k), "the keyset Bob boxes t at is held invalid at Carol");
     assert!(lp.peers[CAROL].engine.roster(&y2).contains_key(&t), "the role stands at Carol");
-    let cap = lp.peers[CAROL].engine.run(|tx| super::members::seal_role(tx, &y2, &t, Role::Read)).unwrap();
+    let cap = lp.peers[CAROL].engine.run(|tx| Ok(super::members::seal_role(tx.core, &y2, &t, Role::Read))).unwrap();
     assert_eq!(cap, None, "Carol seals t nothing on the strength of Bob's grant");
 }
 
@@ -522,7 +522,7 @@ fn a_grant_through_a_grant_across_sides_gives_no_keys() {
     // every peer holds all of it: each keeps its side (a its own removal of b)
     lp.sync_all().unwrap();
     assert_eq!(removed_at(&lp, CAROL, t, &ps), Some(B), "Carol still on a's side");
-    assert_eq!(lp.peers[CAROL].engine.run(|tx| super::members::seal_role(tx, &y, &t, Role::Admin)).unwrap(), Some(Role::Read), "t sealed at its read alone at Carol");
+    assert_eq!(lp.peers[CAROL].engine.run(|tx| Ok(super::members::seal_role(tx.core, &y, &t, Role::Admin))).unwrap(), Some(Role::Read), "t sealed at its read alone at Carol");
     let z = {
         let e = &mut lp.peers[A].engine;
         let mut m = Mutation::new();
@@ -536,7 +536,7 @@ fn a_grant_through_a_grant_across_sides_gives_no_keys() {
     assert!(matches!(&h.path, osis_commit::Paths::One(p) if p.things.contains(&t)), "a grants through t: {:?}", h.path);
     send(&mut lp, A, CAROL, &zg);
     assert!(lp.peers[CAROL].engine.roster(&y).contains_key(&z), "the role stands at Carol");
-    let cap = lp.peers[CAROL].engine.run(|tx| super::members::seal_role(tx, &y, &z, Role::Read)).unwrap();
+    let cap = lp.peers[CAROL].engine.run(|tx| Ok(super::members::seal_role(tx.core, &y, &z, Role::Read))).unwrap();
     assert_eq!(cap, None, "Carol seals z nothing: its path runs through a grant across sides");
 }
 
@@ -560,7 +560,7 @@ fn a_grant_after_its_granter_rewrote_its_own_grant_gives_keys() {
     lp.peers[CAROL].engine.grant(&y, &z, &grant(Role::Read)).unwrap();
     lp.sync_all().unwrap();
     assert!(lp.peers[BOB].engine.roster(&y).contains_key(&z), "the role stands at Bob");
-    let cap = lp.peers[BOB].engine.run(|tx| super::members::seal_role(tx, &y, &z, Role::Read)).unwrap();
+    let cap = lp.peers[BOB].engine.run(|tx| Ok(super::members::seal_role(tx.core, &y, &z, Role::Read))).unwrap();
     assert_eq!(cap, Some(Role::Read), "Bob seals z read");
 }
 
@@ -778,14 +778,14 @@ fn a_trial_switch_reads_the_other_side_and_leaves_nothing() {
     e.check_index();
 }
 
-// spec/keys.md §12 Taken in for keys; notes/forks-principle.md, Roles and keys: a grant across
-// sides gives its role and no keys, so nothing done through that role gives keys either. Bob
-// (b's side) raises t to admin on y. At a's side t holds y's keys at read alone, yet a, t's
-// member there, may rotate y's write role through the raise, holds the new epoch's secret as its
-// rotator, and Carol takes the epoch in and writes under it: write keys by a grant made on the
-// other side. Disabled: nothing makes such a rotation wait.
+// spec/keys.md §9 Established; notes/forks-principle.md, Roles and keys, Through the role: a
+// grant across sides gives its role and no keys, so nothing done through that role gives keys
+// either. Bob (b's side) raises t to admin on y. At a's side t holds y's keys at read alone; a,
+// t's member there, rotates y's write role through the raise (a hand-made rotation: a's own node
+// counts the role at read alone), holding the new epoch's secret as its rotator. Carol takes no
+// such epoch in. Fails with the path not read for Established: Carol takes it in and writes
+// under it, write keys by a grant made on the other side.
 #[test]
-#[ignore = "issues/forks-rotation-through-cross-side-grant.md"]
 fn a_rotation_through_a_grant_across_sides_gives_no_keys() {
     let (mut lp, t, y, _, ps, _) = sided(true);
     lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap();
@@ -797,4 +797,49 @@ fn a_rotation_through_a_grant_across_sides_gives_no_keys() {
     assert!(!made.is_empty(), "a holds the write epoch it made");
     let v = lp.peers[CAROL].engine.epochs(&y).unwrap();
     assert!(made.iter().all(|k| !v.write.is_established(&k.2)), "Carol takes in no write epoch a made through Bob's raise");
+    // a held no write secret of y: Carol adds none to the epoch's history
+    let adds = lp.peers[CAROL].engine.run_upkeep(&y).unwrap().commits;
+    send(&mut lp, CAROL, A, &adds);
+    let now: Vec<_> = held_by(&lp, A, &[y]).into_iter().filter(|k| k.1 == Role::Write).collect();
+    assert_eq!(now, made, "a gains no earlier write epoch of y");
+}
+
+// spec/keys.md §2 Who rotates, §9 Established: a rotation states a path over the grants as taken
+// in for keys. Bob (b's side) raises t to admin on y; Carol (a's side) grants a write on y. a
+// reaches y at admin through t (taken in at read alone at a's side) and at write by its own
+// grant, and rotates y's write role by its own grant: its epoch is established at its own node.
+// Fails with the path stated for a's full role: it runs through Bob's raise, and the epoch waits
+// at a itself.
+#[test]
+fn a_rotation_states_a_path_taken_in_for_keys() {
+    let (mut lp, t, y, _, ps, _) = sided(true);
+    lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap();
+    lp.peers[CAROL].engine.grant(&y, &ps[A], &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    assert_eq!(removed_at(&lp, A, t, &ps), Some(B), "a on its own side");
+    let before = held_by(&lp, A, &[y]);
+    let c = lp.peers[A].engine.rotate_leaving_out(&y, &[Role::Write], &[]).unwrap().unwrap();
+    let h = lp.peers[A].engine.header(&c).unwrap();
+    assert!(matches!(&h.path, osis_commit::Paths::One(p) if !p.things.contains(&t)), "a rotates by its own grant: {:?}", h.path);
+    let made: Vec<_> = held_by(&lp, A, &[y]).difference(&before).filter(|k| k.1 == Role::Write).copied().collect();
+    let v = lp.peers[A].engine.epochs(&y).unwrap();
+    assert!(!made.is_empty() && made.iter().all(|k| v.write.is_established(&k.2)), "its epoch is established at a");
+}
+
+// spec/keys.md §2 Who rotates; notes/forks-principle.md, Roles and keys, Through the role: a
+// counts a grant for rotating at most at what it is taken in for keys at. Bob (b's side) raises
+// t to admin on y; at a's side t holds y's keys at read alone, so a's node may rotate nothing of
+// y, and its upkeep of y rotates nothing. Fails with the role counted whole: a may rotate all
+// four roles, and each rotation it makes waits.
+#[test]
+fn a_grant_across_sides_counts_for_rotating_at_its_keys() {
+    let (mut lp, t, y, _, _, _) = sided(true);
+    lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap();
+    lp.sync_all().unwrap();
+    let me = lp.peers[A].engine.core.tid();
+    assert!(super::departures::may_rotate(&lp.peers[A].engine.core, &me, &y).is_empty(), "a may rotate nothing of y");
+    let keysets = |lp: &LocalPeer| lp.peers[A].engine.core.keysets_noted(&y).count();
+    let before = keysets(&lp);
+    lp.peers[A].engine.run_upkeep(&y).unwrap();
+    assert_eq!(keysets(&lp), before, "a's upkeep rotates nothing of y");
 }
