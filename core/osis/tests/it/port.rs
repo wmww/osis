@@ -377,6 +377,21 @@ fn subscriptions_per_connection_are_bounded() {
     assert_eq!(error_code(&r[4098]), Some(4), "past the cap");
 }
 
+// spec/wire.md §11.2 (A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`): a Sub's initial reply exactly as long as its `max_reply` is sent; one
+// byte shorter a bound, it is too large.
+#[test]
+fn a_subs_initial_reply_at_its_bound_is_sent() {
+    let w = world(None);
+    crate::common::commit_with(&w.a, |x| x.at(w.t, v()).set(&Value::Str("x".repeat(20_000))));
+    let filter = Value::List(vec![Value::uint(0), Value::bytes(w.t.as_bytes()), Value::Str("x:v.0".into()), Value::List(vec![])]);
+    let sub = |max_reply: u64| osis::internals::port_answers(&w.a, 1, true, vec![auth_as(None, 1), Msg::Sub { id: 1, max_reply, filter: filter.clone() }]);
+    let first = sub(1 << 16);
+    assert!(matches!(outcome(&first[1]), Outcome::Ok { .. }));
+    let n = first[1].encode().len() as u64;
+    assert!(matches!(outcome(&sub(n)[1]), Outcome::Ok { .. }), "a reply of exactly max_reply bytes is sent");
+    assert!(matches!(outcome(&sub(n - 1)[1]), Outcome::Err { code, .. } if *code == ApiCode::TOO_LARGE), "one byte past it is too large");
+}
+
 // spec/sync-transport.md §6 (Client session): a client's secret goes over a keyed
 // transport only: `connect` refuses a socket address.
 #[test]
