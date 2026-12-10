@@ -538,7 +538,7 @@ impl Osis {
             let at = self.locked(|l| l.remotes.first().map(|r| r.addr.clone())).ok_or_else(|| Error::Network("not connected".into()))?;
             return self.forward(&at, crate::port::method::NOW, ());
         }
-        Ok(self.engine(|e| e.now()))
+        Ok(self.engine(|e| e.wall()))
     }
 
     /// Registers a callback built by `make` under the engine lock (so whatever `make` reads is

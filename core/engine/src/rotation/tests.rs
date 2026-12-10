@@ -1243,7 +1243,7 @@ fn a_later_default_changes_no_timed_ending() {
     for p in 0..2 {
         lp.peers[p].clock.advance(1_000);
     }
-    let ts = crate::flows::now_ts(&lp.peers[1].engine.core);
+    let ts = osis_base::Ts::make(lp.peers[1].engine.wall(), 0).unwrap();
     let ended = lp.peers[1].engine.core.timelines().get(&g).unwrap().ended(&g, ts);
     assert!(ended[&tids[1]].0, "the ending says retain, as written");
     let me = tids[0];
@@ -2130,7 +2130,7 @@ fn withdrawn_epoch_compacts_judged_alike() {
 /// many dropped.
 pub(super) fn drop_covered(lp: &mut LocalPeer, i: usize, t: Tid) -> usize {
     let e = &mut lp.peers[i].engine;
-    let now = e.now().0;
+    let now = e.wall().0;
     let mut n = 0;
     for ak in ["keys.0", "secrets.0"].map(|k| osis_base::Ak::new(k).unwrap()) {
         let k = (t, ak.clone());

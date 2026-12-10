@@ -43,7 +43,7 @@ fn nested_write_under_invalid_entry() {
     lp.peers[2].commit(m).unwrap().unwrap();
     let scope = LoweringScope { roles: [(b, [t].into())].into(), content: [(b, [t].into())].into() };
     lp.advance(10);
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let f = lp.peers[0].engine.frontier(&scope, now).unwrap();
     set_grant(&mut lp.peers[0].engine, t, b, None, Some(f.clone()));
     // node 0: c's write first, then the removal is held, then b's commit
@@ -70,7 +70,7 @@ fn expiring_commit_applies_without_missing_delta() {
     sync(&mut lp, 0, 1);
     let before = lp.peers[1].engine.get(&t, &ak("t:reg.0")).unwrap();
     assert_ne!(before, Some(s("held")));
-    let at = osis_base::Time(lp.peers[0].engine.now().0 + 3_600_000);
+    let at = osis_base::Time(lp.peers[0].engine.wall().0 + 3_600_000);
     let mut m = Mutation::new();
     m.set(t, &BRIEF, &s("gone soon")).unwrap();
     m.set(t, &REG, &s("held")).unwrap();
@@ -240,7 +240,7 @@ fn snapshot_frontier_valid_only() {
     set_grant(&mut lp.peers[0].engine, t, b, Some(grant(Role::Write)), None);
     sync(&mut lp, 0, 1);
     let scope = LoweringScope { roles: [(b, [t].into())].into(), content: [(b, [t].into())].into() };
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let f = lp.peers[0].engine.frontier(&scope, now).unwrap();
     lp.advance(10);
     set(&mut lp, 1, t, &REG, "b's");
@@ -248,7 +248,7 @@ fn snapshot_frontier_valid_only() {
     set_grant(&mut lp.peers[0].engine, t, b, None, Some(f.clone()));
     sync(&mut lp, 1, 0);
     let bs = lp.peers[0].engine.commit_ids().into_iter().find(|c| lp.peers[0].engine.header(c).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:reg.0"))).unwrap();
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     assert!(lp.peers[0].engine.frontier(&scope, now).unwrap().commits.contains(&bs), "received, though invalid");
     let snap = lp.peers[0].engine.snapshot(&t, &ak("t:reg.0")).unwrap().unwrap();
     let mut lp2 = fresh_net(&mut lp, 0, t, 1000); // a reader apart from lp's (its own seeds)
@@ -257,7 +257,7 @@ fn snapshot_frontier_valid_only() {
     give_carried(&mut lp, 0, &mut lp2, 0, |p| theirs.contains(&p.id));
     assert!(lp2.peers[0].engine.commit_ids().contains(&snap));
     // a snapshot's frontier is no receipt (spec/crdt.md §8)
-    let now = lp2.peers[0].engine.now();
+    let now = lp2.peers[0].engine.wall();
     assert!(!lp2.peers[0].engine.frontier(&scope, now).unwrap().commits.contains(&bs));
 }
 

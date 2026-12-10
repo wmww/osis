@@ -694,7 +694,7 @@ impl Load {
 /// (`Core::timelines_changed`).
 fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
     use crate::engine::write::MayWrite;
-    let may = super::snapshot::may_snapshot(tx, &k.0, &k.1, k.1.ephemeral(), tx.core.hlc.peek())?;
+    let may = super::snapshot::may_snapshot(tx, &k.0, &k.1, k.1.ephemeral(), tx.core.peek_ts())?;
     if may == MayWrite::Later {
         super::replace::await_cover(tx.core, &k.0, &k.1);
     }
@@ -737,7 +737,7 @@ impl Engine {
                     osis_base::costs::count("compact: snapshots failed", 1);
                     self.core.compaction.failed(&k);
                     let d = crate::events::Diagnostic { kind: crate::events::DiagnosticKind::OwnWriteFailed, tids: vec![k.0], commit: None, peer: None, detail: format!("compaction snapshot of {}: {e}", k.1.as_str()) };
-                    self.core.events.diagnostic(d, self.core.hlc.mono());
+                    self.core.events.diagnostic(d, self.core.mono);
                 }
             }
         }

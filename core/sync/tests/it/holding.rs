@@ -558,7 +558,7 @@ fn a_section_of_a_thing_not_held_stays_sealed() {
     w.advance(10);
     w.write(1, |e| {
         let mut m = Mutation::new();
-        let now = e.now();
+        let now = e.wall();
         m.set(y, &ct::PURGE, &now).unwrap();
         m.purge_commit(c, y, ak());
         e.commit(m).unwrap().unwrap();

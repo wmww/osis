@@ -125,7 +125,7 @@ fn a_reader_box_to_a_removed_holder_forces_no_rotation() {
 #[test]
 fn a_backdated_reader_box_forces_no_rotation() {
     let (mut lp, g, tids) = world();
-    let before = lp.peers[R].engine.core.hlc.next();
+    let before = lp.peers[R].engine.core.next_ts();
     lp.peers[W].engine.lower(&g, &Lowering { holder: tids[H], new: None, retain: None }).unwrap();
     lp.sync_all().unwrap();
     reader_box(&mut lp, R, g, tids[H], Some(before), false);

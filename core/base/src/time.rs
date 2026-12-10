@@ -65,16 +65,26 @@ pub trait Clock: Send + Sync {
 }
 
 /// Test clock: its wall clock reads what it was set to; its monotonic clock starts at the same
-/// reading and moves with every move forward (`set` back leaves it).
+/// reading and moves with every move forward (`set` back leaves it). `ticking` makes each wall
+/// reading move it on too, as a busy box's clock moves between any two readings.
 #[derive(Debug, Default)]
 pub struct ManualClock {
     wall: AtomicU64,
     mono: AtomicU64,
+    tick: AtomicU64,
 }
 
 impl ManualClock {
     pub fn new(start: Time) -> ManualClock {
-        ManualClock { wall: AtomicU64::new(start.0), mono: AtomicU64::new(start.0) }
+        ManualClock { wall: AtomicU64::new(start.0), mono: AtomicU64::new(start.0), tick: AtomicU64::new(0) }
+    }
+    /// From now on each wall reading moves both clocks on by `ms` after it.
+    pub fn ticking(&self, ms: u64) {
+        self.tick.store(ms, Ordering::SeqCst);
+    }
+    /// The `ticking` step.
+    pub fn tick(&self) -> u64 {
+        self.tick.load(Ordering::SeqCst)
     }
     pub fn set(&self, t: Time) {
         let was = self.wall.swap(t.0, Ordering::SeqCst);
@@ -96,7 +106,12 @@ fn add(x: &AtomicU64, ms: u64) {
 
 impl Clock for ManualClock {
     fn now_wall_ms(&self) -> Time {
-        Time(self.wall.load(Ordering::SeqCst))
+        let tick = self.tick();
+        let t = Time(self.wall.load(Ordering::SeqCst));
+        if tick > 0 {
+            self.advance(tick);
+        }
+        t
     }
     fn mono(&self) -> Mono {
         Mono(self.mono.load(Ordering::SeqCst))

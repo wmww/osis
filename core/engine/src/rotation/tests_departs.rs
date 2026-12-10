@@ -77,8 +77,8 @@ pub(super) fn leave(lp: &mut LocalPeer, i: usize, g: Tid, how: Forge) -> crate::
         let me = tx.core.tid();
         let held = tx.core.epochs(&g).unwrap_or_default();
         let mut out: BTreeSet<(Role, Epoch)> = osis_keys::ROLES.into_iter().flat_map(|r| held.role(r).epochs().filter(|(_, x)| x.secret.is_some()).map(move |(e, _)| (r, *e)).collect::<Vec<_>>()).collect();
-        let t1 = tx.core.hlc.next();
-        let ts = tx.core.hlc.next();
+        let t1 = tx.core.next_ts();
+        let ts = tx.core.next_ts();
         let mut m = Mutation::new();
         m.ts = Some(ts);
         crate::flows::grants::removal(tx, &mut m, g, me)?;
@@ -308,7 +308,7 @@ fn holder_lowered_by_its_own_admin() {
             let held = tx.core.epochs(&a).unwrap();
             let me = tx.core.tid();
             let mut m_ = Mutation::new();
-            m_.ts = Some(tx.core.hlc.next());
+            m_.ts = Some(tx.core.next_ts());
             crate::flows::put_grant(&mut m_, a, m, &grant(Role::Write))?;
             m_.frontier(osis_perm::Frontier::default());
             let holders = super::recipients(tx, &me, &a, &[(m, Some(Role::Write))])?;
@@ -447,7 +447,7 @@ fn who_may_rotate_moves_at_a_grants_until_alone() {
             lp.peers[A].engine.grant(&g, &h, &grant(Role::Read)).unwrap();
             assert!(!super::members::key_skip(&lp.peers[A].engine.core, lp.peers[A].engine.core.timelines()).is_empty(), "a keyless grant held");
         }
-        let until = lp.peers[A].engine.now().0 + 1_000;
+        let until = lp.peers[A].engine.wall().0 + 1_000;
         lp.peers[A].engine.grant(&g, &w, &ct::Grant { until: Some(osis_base::Time(until)), ..grant(Role::Write) }).unwrap();
         let mut fx: osis_base::memo::Effects<(), BTreeSet<Role>> = osis_base::memo::Effects::new("may rotate");
         fx.want(());
@@ -457,7 +457,7 @@ fn who_may_rotate_moves_at_a_grants_until_alone() {
         for (step, due) in [(500, false), (1_000, true)] {
             lp.peers[A].clock.advance(step);
             let e = &mut lp.peers[A].engine;
-            let now = e.now();
+            let now = e.wall();
             e.set_now(now);
             e.follow().unwrap();
             assert_eq!(!fx.due().is_empty(), due, "keyless {keyless}: due {due} {step} ms on");

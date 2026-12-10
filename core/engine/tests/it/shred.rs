@@ -197,7 +197,7 @@ fn expired_entry_paged_unrecoverable() {
     lp.advance(5);
     let mut m = Mutation::new();
     m.op(t, &BIG, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("k999"))], op: osis_crdt::Op::Set(s(&big(marker))) }).unwrap();
-    m.expires(t, &BIG, osis_base::Time(lp.peers[0].engine.now().0 + 60_000)).unwrap();
+    m.expires(t, &BIG, osis_base::Time(lp.peers[0].engine.wall().0 + 60_000)).unwrap();
     lp.peers[0].commit(m).unwrap().unwrap();
     filler(&mut lp, 0, 6);
     assert!(recoverable(&mut lp.peers[0], marker.as_bytes()), "the attack finds live content");
@@ -232,7 +232,7 @@ fn expired_element_paged_set_unrecoverable() {
         lp.peers[0].commit(m).unwrap()
     };
     lp.advance(5);
-    let exp = lp.peers[0].engine.now().0 + 60_000;
+    let exp = lp.peers[0].engine.wall().0 + 60_000;
     add(&mut lp, &marker, Some(exp)).unwrap();
     filler(&mut lp, 0, 6);
     assert!(recoverable(&mut lp.peers[0], marker.as_bytes()), "the attack finds live content");
@@ -350,7 +350,7 @@ fn expired_late_part_unrecoverable() {
     let t = new_shared(&mut lp, 0);
     lp.sync(0, 1).unwrap();
     let marker = "LATEEXP-MARK-3e9f";
-    let at = osis_base::Time(lp.peers[0].engine.now().0 + 3_600_000);
+    let at = osis_base::Time(lp.peers[0].engine.wall().0 + 3_600_000);
     let mut m = Mutation::new();
     m.set(t, &BRIEF, &s(&big(marker))).unwrap();
     m.set(t, &REG, &s("plain")).unwrap();
@@ -384,7 +384,7 @@ fn partless_commit_applies_as_its_header() {
     let t = new_thing(&mut lp, 0);
     let mut m = Mutation::new();
     m.set(t, &BRIEF, &s("brief")).unwrap();
-    m.expires(t, &BRIEF, osis_base::Time(lp.peers[0].engine.now().0 + 60_000)).unwrap();
+    m.expires(t, &BRIEF, osis_base::Time(lp.peers[0].engine.wall().0 + 60_000)).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     lp.advance(120_000);
@@ -545,7 +545,7 @@ fn stripped_delta_goes_with_its_part_past_expiry() {
     let (t, y, q) = (new_shared(&mut lp, 0), new_shared(&mut lp, 0), new_shared(&mut lp, 0));
     lp.sync(0, 1).unwrap();
     lp.advance(5);
-    let exp = osis_base::Time(lp.peers[0].engine.now().0 + 60_000);
+    let exp = osis_base::Time(lp.peers[0].engine.wall().0 + 60_000);
     let mut m = Mutation::new();
     m.set(t, &REG, &s("SECRET-R5b")).unwrap();
     m.expires(t, &REG, exp).unwrap();
@@ -585,7 +585,7 @@ fn junk_beside_a_part_past_expiry_raises_no_flag() {
     put(&mut lp, 0, t, &REG, &s("old"));
     lp.sync(0, 1).unwrap();
     lp.advance(5);
-    let exp = osis_base::Time(lp.peers[0].engine.now().0 + 60_000);
+    let exp = osis_base::Time(lp.peers[0].engine.wall().0 + 60_000);
     let mut m = Mutation::new();
     m.set(t, &REG, &s("a")).unwrap();
     m.set(t, &BRIEF, &s("b")).unwrap();
@@ -660,7 +660,7 @@ fn past_expiry_and_purge_alike(which: Cases) {
     let rec: Vec<_> = lp.packages_to_peer(0, &mut node).unwrap().into_iter().filter(|p| !setup.iter().any(|k| k.id == p.id)).collect();
     assert_eq!(rec.len(), 1);
     lp.advance(5);
-    let start = lp.peers[0].engine.now().0;
+    let start = lp.peers[0].engine.wall().0;
     let exp = osis_base::Time(start + 60_000);
     let mut m = Mutation::new();
     m.set(t, &REG, &s("SECRET-R5c")).unwrap();
@@ -720,7 +720,7 @@ fn past_expiry_and_purge_alike(which: Cases) {
         let mut p = base.lock().unwrap().copy().unwrap();
         let late = exp.0 + 5_000;
         let to = |p: &mut Peer, when: u64| {
-            let now = p.engine.now().0;
+            let now = p.engine.wall().0;
             p.clock.advance(when.saturating_sub(now));
         };
         to(&mut p, if k > 0 { start + 20 } else { late });
@@ -737,7 +737,7 @@ fn past_expiry_and_purge_alike(which: Cases) {
             unless_refused(p.receive(&items[*x].0, items[*x].1.clone()));
             p.reexamine().unwrap();
             // never shown past its expiry (a value held before T goes at the tick), nor after the request
-            if (k == 0 || tick) && p.engine.now().0 >= exp.0 {
+            if (k == 0 || tick) && p.engine.wall().0 >= exp.0 {
                 assert_eq!(p.engine.get(&t2, &brief).unwrap(), None, "order {order:?}");
             }
             if order[..=i].contains(&0) {
@@ -1150,7 +1150,7 @@ fn edit_into_expiring_entry_keeps_its_expiry() {
     let mut lp = net2_one();
     let t = new_thing(&mut lp, 0);
     let marker = "EXPIRING-KEY-MARK-91c4";
-    let t_end = lp.peers[0].engine.now().0 + 60_000;
+    let t_end = lp.peers[0].engine.wall().0 + 60_000;
     let made = put_entry(&mut lp, t, marker, Some(t_end));
     put_entry(&mut lp, t, "kept", None);
     lp.advance(5);
@@ -1306,7 +1306,7 @@ fn reaction_goes_with_its_expiring_message() {
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
     let k = ak("t:map.0");
-    let t_end = lp.peers[0].engine.now().0 + 60_000;
+    let t_end = lp.peers[0].engine.wall().0 + 60_000;
     let mut m = Mutation::new();
     m.op(t, &MAP, PathOp { path: vec![PathSeg::Key(s("e"))], op: Op::Set(item("E-MARK", 1)) }).unwrap();
     m.expires(t, &MAP, osis_base::Time(t_end)).unwrap();
@@ -1334,7 +1334,7 @@ fn undo_copying_two_expiries_waits() {
     let mut lp = net(1, 0);
     let t = new_thing_keeping(&mut lp, 0, &[("t:map.0", DAY)]);
     let k = ak("t:map.0");
-    let t_end = lp.peers[0].engine.now().0 + 60_000;
+    let t_end = lp.peers[0].engine.wall().0 + 60_000;
     for (key, end) in [("e", Some(t_end)), ("kept", None)] {
         let mut m = Mutation::new();
         m.op(t, &MAP, PathOp { path: vec![PathSeg::Key(s(key))], op: Op::Set(item("v", 1)) }).unwrap();
@@ -1541,7 +1541,7 @@ fn part_pending_for_its_ts_goes_at_its_expiry_ticked_or_not() {
     lp.peers[0].clock.advance(ahead);
     let mut m = Mutation::new();
     m.set(t, &REG, &s("SECRET-D4c7")).unwrap();
-    m.expires(t, &REG, osis_base::Time(lp.peers[0].engine.now().0 + 60_000)).unwrap();
+    m.expires(t, &REG, osis_base::Time(lp.peers[0].engine.wall().0 + 60_000)).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let pc = lp.peers[0].engine.package(&c).unwrap().unwrap();
     assert!(matches!(lp.deliver(1, &pc).unwrap(), osis_engine::Ingested::Pending(_, osis_engine::Reason::Drift)));
@@ -1641,7 +1641,7 @@ fn waiting_snapshots_decoded(n: usize) -> [u64; 4] {
     let expiring = decoded(|| {
         let mut m = Mutation::new();
         m.set(t, &REG, &s("brief")).unwrap();
-        m.expires(t, &REG, osis_base::Time(lp.peers[1].engine.now().0 + 1_000)).unwrap();
+        m.expires(t, &REG, osis_base::Time(lp.peers[1].engine.wall().0 + 1_000)).unwrap();
         lp.peers[1].commit(m).unwrap().unwrap();
         lp.peers[1].reexamine().unwrap();
     });

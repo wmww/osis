@@ -17,7 +17,7 @@ use std::collections::BTreeSet;
 fn removal_alone(lp: &mut LocalPeer, i: usize, g: Tid, h: Tid) -> crate::Result<()> {
     lp.peers[i].engine.run(|tx| {
         let mut m = Mutation::new();
-        m.ts = Some(tx.core.hlc.next());
+        m.ts = Some(tx.core.next_ts());
         crate::flows::grants::removal(tx, &mut m, g, h)?;
         m.frontier(osis_perm::Frontier::default());
         crate::engine::Engine::commit_tx(tx, m).map(|_| ())

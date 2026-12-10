@@ -297,7 +297,7 @@ fn frontier_entries_are_the_tables_sessions() {
     set(&mut lp, 0, t, &REG, "real");
     sync(&mut lp, 0, 1);
     lp.advance(1_000);
-    let now = osis_base::Ts::make(lp.peers[0].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[0].engine.wall(), 0).unwrap();
     let author = lp.peers[0].engine.tid();
     let f = lp.peers[0].engine.state(&t, &reg).unwrap().unwrap().clone();
     let cx = osis_commit::writer_ctx(osis_commit::Form::Commit, osis_commit::Kind::ContentSnapshot, now, author, 0, 0);

@@ -185,7 +185,7 @@ fn snapshot_writer_memory_is_flat() {
 fn expiring_snapshot_peak(n: usize) -> [u64; 4] {
     let (mut lp, t) = big_map(n, false);
     let b = lp.peers[0].backend.clone();
-    let at = osis_base::Time(lp.peers[0].engine.now().0 + 3_600_000);
+    let at = osis_base::Time(lp.peers[0].engine.wall().0 + 3_600_000);
     for (k, op) in [(n / 2, Op::Set(s("x"))), (n / 3, Op::Remove(s(&format!("k{:06}", n / 3)))), (n + 1, Op::Set(s("y")))] {
         let mut m = Mutation::new();
         let path = if matches!(op, Op::Remove(_)) { vec![] } else { entry(k, false) };
@@ -785,7 +785,7 @@ fn validity_flip(n: usize) -> [Work; 2] {
     let pk = lp.packages_for(1, 0).unwrap().into_iter().find(|p| p.id == bs).unwrap();
     lp.deliver(0, &pk).unwrap();
     let scope = osis_engine::LoweringScope { roles: BTreeMap::from([(b, BTreeSet::from([t]))]), content: BTreeMap::from([(b, BTreeSet::from([t]))]) };
-    let now = lp.peers[2].engine.now();
+    let now = lp.peers[2].engine.wall();
     let f = lp.peers[2].engine.frontier(&scope, now).unwrap();
     let mut m = Mutation::new();
     m.op(t, &ct::ROLES, PathOp { path: Vec::new(), op: Op::Remove(Value::Weak(b)) }).unwrap();
@@ -1076,7 +1076,7 @@ fn kept_snapshots(edits: usize) -> (usize, Work) {
             }
         });
         last = Some(w);
-        let now = lp.peers[0].engine.now().0;
+        let now = lp.peers[0].engine.wall().0;
         let e = &mut lp.peers[0].engine;
         let newest = *snaps.last().unwrap();
         snaps.retain(|s| {
@@ -1229,7 +1229,7 @@ fn dropped_frontier(k: usize) -> (usize, usize) {
     }
     let e = &mut lp.peers[1].engine;
     let scope = osis_engine::LoweringScope { roles: BTreeMap::new(), content: BTreeMap::from([(me, BTreeSet::from([t]))]) };
-    let now = e.now();
+    let now = e.wall();
     let f = e.frontier(&scope, now).unwrap();
     (f.commits.len(), osis_base::encode(&f.to_value()).len())
 }
@@ -1387,7 +1387,7 @@ fn history_moves(n: usize) -> [Work; 3] {
     let (kept, log) = (ak("t:kept.0"), ak("t:log~0"));
     let rx = lp.peers[0].engine.subscribe();
     lp.peers[0].engine.listen_commits(std::sync::Arc::new(|_| true));
-    let start = lp.peers[0].engine.now().0;
+    let start = lp.peers[0].engine.wall().0;
     let mut vals = Vec::new();
     let mut fires = Vec::new();
     for i in 0..n {
@@ -1413,7 +1413,7 @@ fn history_moves(n: usize) -> [Work; 3] {
         assert!(lp.peers[0].engine.listed_at(c, &[(t, k.clone())]).unwrap(), "in history before the window passes");
     }
     // the first value was replaced by the second, written a minute after it with the second fire
-    let now = lp.peers[0].engine.now().0;
+    let now = lp.peers[0].engine.wall().0;
     lp.advance(start + 2 * 60_000 + 2 * DAY_MS + 1 - now);
     let pass = step(&mut lp, &|lp| lp.peers[0].tick().unwrap());
     let listed = |lp: &mut LocalPeer, c: &osis_base::CommitId, k: &Ak| lp.peers[0].engine.listed_at(c, &[(t, k.clone())]).unwrap();
@@ -1481,7 +1481,7 @@ fn expiries(n: usize) -> ([Work; 2], Vec<usize>) {
     const HOUR: u64 = 3_600_000;
     let (mut lp, t) = shared_thing(2, &[Role::Write]);
     let k = ak(BIG.ak());
-    let now0 = lp.peers[0].engine.now().0;
+    let now0 = lp.peers[0].engine.wall().0;
     let mut ids = Vec::new();
     for i in 0..n {
         let mut m = Mutation::new();
@@ -1609,7 +1609,7 @@ fn lost_forget(n: usize) -> (u64, u64) {
     let mut m = Mutation::new();
     m.set(mine, &ct::RETENTION, &ct::RetentionSetting { default: Some(ct::RetentionEntry { history: Some(osis_schema::History::FOREVER), ..Default::default() }), ..Default::default() }).unwrap();
     e.commit(m).unwrap().unwrap();
-    let tomorrow = osis_base::Time(e.now().0 + 86_400_000);
+    let tomorrow = osis_base::Time(e.wall().0 + 86_400_000);
     for v in 0..n {
         let e = &mut lp.peers[1].engine;
         let mut m = Mutation::new();
@@ -1622,7 +1622,7 @@ fn lost_forget(n: usize) -> (u64, u64) {
         let c = e.commit(m).unwrap().unwrap();
         let mut m = Mutation::new();
         m.purge(e.purge_item(&c, mine, big.clone()).unwrap());
-        m.set(mine, &ct::PURGE, &e.now()).unwrap();
+        m.set(mine, &ct::PURGE, &e.wall()).unwrap();
         e.commit(m).unwrap().unwrap();
         lp.advance(1);
     }
@@ -1898,7 +1898,7 @@ fn expired_held(n: usize, map: bool) -> [u64; 2] {
         let mut m = Mutation::new();
         let op = if map { PathOp { path: vec![PathSeg::Key(s(&format!("k{c}")))], op: Op::Put(s(&c.to_string())) } } else { PathOp { path: vec![], op: Op::Insert { at: c + 1, items: vec![s(&c.to_string())] } } };
         m.op(t, &log, op).unwrap();
-        m.expires(t, &log, osis_base::Time(lp.peers[0].engine.now().0 + 60_000)).unwrap();
+        m.expires(t, &log, osis_base::Time(lp.peers[0].engine.wall().0 + 60_000)).unwrap();
         lp.peers[0].engine.write(m).unwrap();
     }
     for bl in fresh(&mut lp) {
@@ -1991,7 +1991,7 @@ struct Pairing {
 fn pairing(n: usize) -> Pairing {
     let (mut lp, acc) = account_nodes(n);
     let a = acc.thing;
-    let mut p = osis_engine::local_peer::Peer::new(9_000, lp.peers[0].engine.now()).unwrap();
+    let mut p = osis_engine::local_peer::Peer::new(9_000, lp.peers[0].engine.wall()).unwrap();
     let (node, keys) = (p.engine.tid(), p.engine.node_keys().unwrap());
     let (done, pairer) = measured_at(&mut lp, 0, |lp| lp.peers[0].engine.pair(&a, &node, &keys, Role::Admin).unwrap());
     let (pks, bytes) = bytes_of(&mut lp, 0, &done.commits);
@@ -2289,7 +2289,7 @@ fn judging_beside_an_expiring_write_is_flat() {
         let (mut lp, t) = shared_thing(2, &[Role::Write]);
         let k = ak(KEPTSET.ak());
         let mut m = Mutation::new();
-        let end = lp.peers[0].engine.now().0 + 3_600_000;
+        let end = lp.peers[0].engine.wall().0 + 3_600_000;
         m.expires(t, &k, osis_base::Time(end)).unwrap();
         m.op(t, &KEPTSET, PathOp { path: Vec::new(), op: Op::Add(Value::Str("brief".into())) }).unwrap();
         lp.peers[0].commit(m).unwrap().unwrap();

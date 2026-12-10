@@ -45,7 +45,7 @@ fn written(lp: &mut LocalPeer, t: Tid, by: PurgeBy) -> (CommitId, CommitId) {
 /// Peer `by`'s request carrying `item` (past its own refusal: receivers judge it).
 fn request(lp: &mut LocalPeer, by: usize, t: Tid, item: PurgeItem) -> CommitId {
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[by].engine.now()).unwrap();
+    m.set(t, &ct::PURGE, &lp.peers[by].engine.wall()).unwrap();
     m.purge(item);
     let p = lp.peers[by].engine.commit_hostile(m).unwrap().unwrap();
     lp.advance(1_000);
@@ -162,7 +162,7 @@ fn compact_maybe_forget(lp: &mut LocalPeer, i: usize, t: Tid, ak: &Ak, forget: b
 /// Admin `by`'s request purging commit `c` on `(t, ak)` by ID, through the writer's own check.
 fn purge_by_id(lp: &mut LocalPeer, by: usize, t: Tid, ak: &Ak, c: CommitId) -> crate::error::Result<Option<CommitId>> {
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[by].engine.now()).unwrap();
+    m.set(t, &ct::PURGE, &lp.peers[by].engine.wall()).unwrap();
     m.purge_commit(c, t, ak.clone());
     let r = lp.peers[by].commit(m);
     lp.advance(1_000);
@@ -660,7 +660,7 @@ fn a_fallen_purge_brings_back_a_write_its_snapshot_left_out() {
     let secret = lp.peers[1].engine.package(&made[1]).unwrap().unwrap();
     let item = lp.peers[1].engine.purge_item(&made[1], t, reg()).unwrap();
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[1].engine.now()).unwrap();
+    m.set(t, &ct::PURGE, &lp.peers[1].engine.wall()).unwrap();
     m.purge(item);
     made.push(lp.peers[1].commit(m).unwrap().unwrap());
     lp.advance(1_000);

@@ -49,7 +49,7 @@ fn write(w: &mut World, i: usize, t: Tid, ak: &Ak, by: PurgeBy) -> CommitId {
 fn purge_of(w: &mut World, i: usize, t: Tid, c: CommitId, aks: &[Ak]) {
     w.write(i, |e| {
         let mut m = Mutation::new();
-        let now = e.now();
+        let now = e.wall();
         m.set(t, &ct::PURGE, &now).unwrap();
         for ak in aks {
             m.purge_commit(c, t, ak.clone());

@@ -496,14 +496,14 @@ impl<'d> Write<'d> {
                     // an ephemeral aspect's removal would be an ephemeral write: the request
                     // alone makes its writes gone
                     if k.signal() || k.ephemeral() {
-                        m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.now().to_value()) })?;
+                        m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) })?;
                     } else {
                         m.op(tid, k, PathOp { path: Vec::new(), op: Op::RemoveAspect })?;
                     }
                     m.purge(PurgeItem::Aspect { tid, ak: k.ak.clone() });
                 }
                 WriteOp::PurgeCommit { tid, key: k, commit } => {
-                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.now().to_value()) })?;
+                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) })?;
                     let ak = key(k)?.ak.clone();
                     // a fire's replacements held here go with it: a purge of a message purges
                     // every version of it
@@ -513,11 +513,11 @@ impl<'d> Write<'d> {
                     m.purge_commit(commit, tid, ak);
                 }
                 WriteOp::PurgeAuthor { tid, key: k, author } => {
-                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.now().to_value()) })?;
+                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) })?;
                     m.purge(PurgeItem::Author { tid, ak: key(k)?.ak.clone(), author });
                 }
                 WriteOp::PurgeThing(tid) => {
-                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.now().to_value()) })?;
+                    m.op(tid, &osis_schema::core_types::PURGE, PathOp { path: Vec::new(), op: Op::Replace(r.e.wall().to_value()) })?;
                     m.purge(PurgeItem::Aspect { tid, ak: osis_schema::core_types::CREATED.name() });
                 }
             }

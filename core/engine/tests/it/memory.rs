@@ -118,7 +118,7 @@ fn eph_leftover_memory() {
     for c in 0..n {
         let mut m = Mutation::new();
         m.op(t, &log, PathOp { path: vec![], op: Op::Insert { at: c + 1, items: vec![Value::Str(c.to_string())] } }).unwrap();
-        m.expires(t, &log, osis_base::Time(lp.peers[x].engine.now().0 + 60_000)).unwrap();
+        m.expires(t, &log, osis_base::Time(lp.peers[x].engine.wall().0 + 60_000)).unwrap();
         lp.peers[x].engine.write(m).unwrap();
         blobs.extend(take_memory(&mut lp, x));
     }

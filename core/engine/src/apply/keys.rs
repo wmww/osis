@@ -1449,7 +1449,7 @@ fn refused_boxes_read_when_a_grant_applies() {
         let ak = osis_base::Ak::new("secrets.0").unwrap();
         let author = lp.peers[by].engine.tid();
         lp.peers[by].clock.advance(1);
-        let ts = osis_base::Ts::make(lp.peers[by].engine.now(), 0).unwrap();
+        let ts = osis_base::Ts::make(lp.peers[by].engine.wall(), 0).unwrap();
         let view = osis_schema::core_schema().view(ak.as_str()).unwrap();
         let mut w = Writer::new(ts, Source::commit(CommitId([0; 32])), 1);
         let f = create(&mut w, &view, v).unwrap();

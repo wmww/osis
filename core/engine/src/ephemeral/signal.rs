@@ -69,7 +69,7 @@ impl Engine {
         if synced {
             self.eph.signals.push(c);
         }
-        let (node, received) = (self.core.tid(), self.now());
+        let (node, received) = (self.core.tid(), self.core.now());
         let fired = fired(signals, id, node, acts_for, ts, received);
         self.core.commits_fired(fired);
         Ok(Written { id, ts })
@@ -118,7 +118,8 @@ impl Engine {
         if h.ephemeral != Some(EphClass::Relay) {
             return Err(Error::BadInput("not a relay-only commit"));
         }
-        let now = self.now().0;
+        // a step of its own: its window and its fires' receipt judged at one time
+        let now = self.step_to_now()?;
         let at = h.ts.wall_ms().0;
         let ended = |t: u64| osis_commit::relay_end(t) <= now;
         let r = &self.eph.relays;
@@ -177,7 +178,7 @@ impl Engine {
             }
         }
         r.floor.retain(|_, f| !ended(*f));
-        let received = self.now();
+        let received = self.core.now();
         let fired = fired(signals, id, h.author, h.purge_author(), h.ts, received);
         self.core.commits_fired(fired);
         Ok(true)
@@ -244,7 +245,7 @@ mod tests {
         // at its blob's expiry, `ts + MAX_DRIFT`, as a store drops it (spec/sync-store.md §6)
         let old = fire(&mut lp, t, 3);
         let end = osis_commit::blob_expiry(&old.header).unwrap();
-        lp.advance(end - lp.peers[1].engine.now().0);
+        lp.advance(end - lp.peers[1].engine.wall().0);
         assert!(!lp.peers[1].engine.ingest_relay_blob(old).unwrap(), "at the end of its window");
     }
 
@@ -255,7 +256,7 @@ mod tests {
         let (mut lp, t) = world();
         let blob = fire(&mut lp, t, 1);
         let e = &mut lp.peers[1].engine;
-        let now = e.now().0;
+        let now = e.wall().0;
         let x = Tid::from_bytes([9; 15]);
         for i in 0..MAX_DELIVERED as u64 {
             let mut c = [0; 32];

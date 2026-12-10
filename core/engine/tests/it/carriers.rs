@@ -135,12 +135,12 @@ fn a_commit_let_go_and_brought_again_pends_by_its_carriers() {
 fn a_commit_that_waited_for_its_record_was_received_when_it_came() {
     let (mut lp, x) = base();
     let (w, c, b, d) = minted(&mut lp, x, "d");
-    let before = lp.peers[1].engine.now();
+    let before = lp.peers[1].engine.wall();
     lp.advance(1_000);
     lp.peers[1].receive(&b, Vec::new()).unwrap();
     assert!(lp.peers[1].engine.pends(&d));
     lp.advance(10_000);
-    let between = lp.peers[1].engine.now();
+    let between = lp.peers[1].engine.wall();
     lp.advance(10_000);
     brings(&mut lp, c);
     upkeep(&mut lp.peers[1].engine);
@@ -180,12 +180,12 @@ fn a_pending_commit_handed_again_costs_a_lookup_unless_it_brings_something() {
     let (w, c, b, d) = minted_with(&mut lp, x, &[(&REG, "d"), (&crate::common::GONE, "g")]);
     let first = osis_commit::CommitBlob::decode(&b).unwrap().parts[0].ai;
     let half = parts_of(&b, |ai| ai == first);
-    let before = lp.peers[1].engine.now();
+    let before = lp.peers[1].engine.wall();
     lp.advance(1_000);
     assert!(lp.peers[1].engine.ingest_valid(&half, Some(Carrier::Entry)).unwrap().is_some());
     assert!(lp.peers[1].engine.pends(&d));
     lp.advance(10_000);
-    let between = lp.peers[1].engine.now();
+    let between = lp.peers[1].engine.wall();
     lp.advance(10_000);
     let again = |lp: &mut LocalPeer, bytes: &[u8], n: usize| {
         work(|| {

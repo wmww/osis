@@ -295,7 +295,7 @@ fn waiting_on_w(expiring: bool, aside: bool) -> (LocalPeer, Tid, Tid, CommitId, 
         m.set(x, &tags, &Value::Set([Value::Str("x".into())].into_iter().collect())).unwrap();
         parts.push((x, &tags));
     }
-    let exp = lp.peers[0].engine.now().0 + 3_600_000;
+    let exp = lp.peers[0].engine.wall().0 + 3_600_000;
     if expiring {
         // one expiry per commit (spec/history.md §9)
         for (t, k) in parts {
@@ -389,7 +389,7 @@ fn a_waiting_part_goes_at_its_expiry_ticked_or_not() {
         let mut seen = Vec::new();
         for tick in [true, false] {
             let mut lp = base.copy().unwrap();
-            let now = lp.peers[1].engine.now().0;
+            let now = lp.peers[1].engine.wall().0;
             lp.peers[1].clock.advance(exp + 5_000 - now);
             if tick {
                 lp.peers[1].tick().unwrap();

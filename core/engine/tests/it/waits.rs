@@ -424,7 +424,7 @@ fn list_element_overwritten_goes_past_expiry() {
     assert_eq!(lp.peers[1].engine.get(&t, &k).unwrap(), edited, "rebuilt");
     // past T, a snapshot carries the edit alone to a node without the expired commit
     lp.peers[1].engine.snapshot(&t, &k).unwrap().unwrap();
-    let mut late = fresh_copy(&mut obs, lp.peers[1].engine.now());
+    let mut late = fresh_copy(&mut obs, lp.peers[1].engine.wall());
     for pk in &packages_for_peer(&mut lp, 1, &mut late) {
         late.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }
@@ -914,7 +914,7 @@ fn drift_work(n: usize) -> (u64, u64, usize) {
     let e1 = lp.peers[1].engine.examined();
     // its timer: the first `ts` within reach
     let at = lp.peers[1].engine.next_timer().unwrap().expect("a wake for the drift");
-    assert!(at <= lp.peers[2].engine.now().0, "{at}");
+    assert!(at <= lp.peers[2].engine.wall().0, "{at}");
     lp.peers[1].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
     lp.peers[1].tick().unwrap();
     (e1 - e0, lp.peers[1].engine.examined() - e1, lp.peers[1].engine.pending().len())
@@ -950,7 +950,7 @@ fn the_next_timer_is_the_earliest_of_every_kind() {
     let pk = lp.peers[2].engine.package(&c).unwrap().unwrap();
     assert!(matches!(lp.deliver(1, &pk).unwrap(), Ingested::Pending(_, Reason::Drift)));
     let drift = lp.peers[1].engine.next_timer().unwrap().expect("a wake for the drift");
-    let now = lp.peers[1].engine.now().0;
+    let now = lp.peers[1].engine.wall().0;
     let mut expire = |at: u64| {
         let mut m = Mutation::new();
         m.set(mine, &REG, &s(&at.to_string())).unwrap();
@@ -1089,7 +1089,7 @@ fn an_expiry_passed_while_pending_sets_no_timer() {
     let t = new_shared(&mut lp, 0);
     let mut m = Mutation::new();
     m.set(t, &REG, &s("brief")).unwrap();
-    let at = lp.peers[0].engine.now().0 + 3_600_000;
+    let at = lp.peers[0].engine.wall().0 + 3_600_000;
     m.expires(t, &REG, Time(at)).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     let pk = packages_to(&mut lp, 0, 1).into_iter().find(|p| p.id == c).unwrap();
@@ -1099,7 +1099,7 @@ fn an_expiry_passed_while_pending_sets_no_timer() {
     assert!(lp.peers[1].engine.next_timer().unwrap().is_some_and(|x| x <= at), "a wake at its expiry");
     lp.peers[1].clock.advance(2 * 3_600_000);
     lp.peers[1].tick().unwrap();
-    let now = lp.peers[1].engine.now().0;
+    let now = lp.peers[1].engine.wall().0;
     assert!(lp.peers[1].engine.next_timer().unwrap().is_none_or(|x| x > now), "nothing due once it passed");
 }
 

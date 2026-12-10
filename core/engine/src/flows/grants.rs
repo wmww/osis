@@ -635,7 +635,7 @@ impl Engine {
     /// `needs_frontier` of a thing's grant or a key's.
     fn needs_frontier_of(&self, target: &Tid, holder: &Holder, grant: Option<&Grant>) -> bool {
         let new = grant.map(perm_grant);
-        new.is_none() || self.core.timelines().get(target).is_some_and(|tl| tl.audits(holder, target, new, self.core.hlc.peek()))
+        new.is_none() || self.core.timelines().get(target).is_some_and(|tl| tl.audits(holder, target, new, self.core.peek_ts()))
     }
 
     /// The role for keys of `holder`'s grant on `target` in the state (one past its `until`
@@ -659,7 +659,7 @@ impl Engine {
     /// (`own_cover`). Returns the frontier and the own covers, which the caller's `Done` carries
     /// before the lowering. `None`: an unknown target.
     fn lowering_frontier(&mut self, target: Tid, ops: Vec<osis_perm::GrantOp>) -> Result<(Option<osis_perm::Frontier>, Vec<CommitId>)> {
-        let as_of = self.now();
+        let as_of = self.core.now();
         if self.core.timelines().get(&target).is_none() {
             return Ok((None, Vec::new()));
         }

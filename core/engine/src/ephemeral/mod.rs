@@ -55,7 +55,7 @@ impl Engine {
             self.check_confined(&m, &acts_for)?;
         }
         if !m.unchecked {
-            let ts = Ts::make(self.now(), 0).unwrap_or_default();
+            let ts = Ts::make(self.core.now(), 0).unwrap_or_default();
             crate::engine::write::check_acts(&self.core, node, &|t| m.creates.get(t), &acts_for, ts)?;
         }
         let mut eph_ops: Vec<(Tid, Ak, AspectMut)> = Vec::new();
@@ -82,8 +82,8 @@ impl Engine {
         // it is stamped (spec/keys.md §11 Writing)
         let things: std::collections::BTreeSet<Tid> = eph_ops.iter().map(|x| x.0).filter(|t| self.core.writable(t)).collect();
         self.run(|tx| crate::engine::write::ready_to_write(tx, node, &crate::engine::write::Creates::new(), &things))?;
-        let ts = self.core.hlc.next();
-        let now = self.now();
+        let ts = self.core.next_ts();
+        let now = self.core.now();
         let mut signals = Vec::new();
         for (tid, ak, am) in &eph_ops {
             if !self.core.writable(tid) {

@@ -182,7 +182,7 @@ mod tests {
             .run(|tx| {
                 let st = before;
                 let absorbed = [(gb, a), (gc, a)].into_iter().collect();
-                let (ts, node) = (tx.core.hlc.next(), tx.core.tid());
+                let (ts, node) = (tx.core.next_ts(), tx.core.tid());
                 crate::retention::snapshot::build_snapshot(tx, t, k.clone(), st.into(), ts, node, Default::default(), absorbed, None, false)
             })
             .unwrap();
@@ -650,7 +650,7 @@ mod keys_tests {
         forged.key = None;
         assert!(!before.admin.values().any(|x| *x == forged));
         let st = lp.peers[1].engine.state(&t, &keys_ak).unwrap().unwrap();
-        let ts = lp.peers[1].engine.core.hlc.next();
+        let ts = lp.peers[1].engine.core.next_ts();
         let view = osis_schema::core_schema().view("keys.0").unwrap();
         let mut builder = DeltaBuilder::new(&st, Writer::new(ts, Source::commit(osis_base::CommitId([7; 32])), 1));
         builder.apply(&PathOp { path: vec![PathSeg::Field(2), PathSeg::Key(forged.epoch.to_value())], op: Op::Put(forged.to_value()) }, &view).unwrap();
@@ -939,7 +939,7 @@ mod close_tests {
         let (mut lp, x, g, [before, _, after]) = writes_around_close(false, |lp, g| {
             let e = &mut lp.peers[0].engine;
             let mut m = Mutation::new();
-            let now = e.now();
+            let now = e.wall();
             m.set(g, &ct::PURGE, &now).unwrap();
             m.purge(osis_commit::PurgeItem::Aspect { tid: g, ak: ct::CREATED.name() });
             e.commit(m).unwrap().unwrap()

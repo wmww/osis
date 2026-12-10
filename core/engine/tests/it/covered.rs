@@ -45,7 +45,7 @@ impl CoverPass<'_> {
     /// bound has passed (only those `only` names, when given).
     fn drop_covered(&mut self, t: &Tid, ak: &Ak, s: &CommitId, only: Option<&[CommitId]>) -> Result<()> {
         let s = *s;
-        let now = self.engine.now();
+        let now = self.engine.wall();
         let held: Vec<CommitId> = match only {
             Some(o) => o.to_vec(),
             None => self.engine.core.durable_on(&(*t, ak.clone())).collect(),

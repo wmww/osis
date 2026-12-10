@@ -232,7 +232,7 @@ fn versions_return_folded_with_their_original() {
 
 fn purge_commit(lp: &mut LocalPeer, i: usize, d: Tid, items: Vec<PurgeItem>) -> CommitId {
     let mut m = Mutation::new();
-    m.set(d, &ct::PURGE, &lp.peers[i].engine.now()).unwrap();
+    m.set(d, &ct::PURGE, &lp.peers[i].engine.wall()).unwrap();
     for p in items {
         m.purge(p);
     }
@@ -305,7 +305,7 @@ fn a_purge_takes_only_what_it_names() {
 fn expiry_shows_the_previous_or_stands_alone() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
-    let t = lp.peers[0].engine.now().0;
+    let t = lp.peers[0].engine.wall().0;
     let timed = |lp: &mut LocalPeer, v: &str, at: u64, of: Option<CommitId>| {
         let mut m = Mutation::new();
         m.purge_by(d, &log(), r).unwrap();
@@ -332,7 +332,7 @@ fn expiry_shows_the_previous_or_stands_alone() {
 fn an_edit_takes_its_originals_expiry() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
-    let t = lp.peers[0].engine.now().0;
+    let t = lp.peers[0].engine.wall().0;
     let mut m = Mutation::new();
     m.purge_by(d, &log(), r).unwrap();
     m.set(d, &log(), &s("one")).unwrap();
@@ -393,7 +393,7 @@ fn final_is_a_writer_default() {
 fn an_expiring_request_reaches_only_earlier_expiries() {
     let (mut lp, d, _) = setup();
     let r = purgeable();
-    let t = lp.peers[0].engine.now().0;
+    let t = lp.peers[0].engine.wall().0;
     let write = |lp: &mut LocalPeer, v: &str, at: Option<u64>| {
         let mut m = Mutation::new();
         m.purge_by(d, &log(), r).unwrap();
@@ -465,7 +465,7 @@ fn a_folded_version_ending_with_its_fire_is_not_told() {
     purge_commit(&mut lp, 0, d, items);
     assert_eq!(told(&rx, d), vec![o], "a delete: one change of the fire");
     let (mut lp, d, _) = setup();
-    let t = lp.peers[0].engine.now().0;
+    let t = lp.peers[0].engine.wall().0;
     let mut m = Mutation::new();
     m.purge_by(d, &log(), r).unwrap();
     m.set(d, &log(), &s("one")).unwrap();
@@ -481,7 +481,7 @@ fn a_folded_version_ending_with_its_fire_is_not_told() {
     // the newest version ending first: the fire reads the previous, told as its change
     let (mut lp, d, _) = setup();
     let o = fire(&mut lp, 0, d, r, "one");
-    let t = lp.peers[0].engine.now().0;
+    let t = lp.peers[0].engine.wall().0;
     let mut m = Mutation::new();
     m.purge_by(d, &log(), r).unwrap();
     m.set(d, &log(), &s("two")).unwrap();
@@ -591,7 +591,7 @@ fn incremental_equals_rebuilt_and_every_order_reads_alike_plain() {
         let mut fires: Vec<CommitId> = Vec::new();
         let mut bob_in = true;
         for step in 0..14 {
-            let now = lp.peers[alice].engine.now().0;
+            let now = lp.peers[alice].engine.wall().0;
             let who = if g.below(2) == 1 { bob } else { alice };
             // now and then alice moves the window: kept for good, or two hours from each fire
             let h = [History::FOREVER, History::Keep { until: None, after: Some(2 * HOUR) }][g.below(2)];
@@ -618,7 +618,7 @@ fn incremental_equals_rebuilt_and_every_order_reads_alike_plain() {
                 }
                 4 if !fires.is_empty() => {
                     m = Mutation::new();
-                    m.set(d, &ct::PURGE, &lp.peers[who].engine.now()).unwrap();
+                    m.set(d, &ct::PURGE, &lp.peers[who].engine.wall()).unwrap();
                     m.purge(named(&lp, d, fires[g.below(fires.len())]));
                 }
                 5 => {

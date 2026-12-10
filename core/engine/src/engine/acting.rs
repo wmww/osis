@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 
 impl Engine {
     fn acting_ts(&self) -> Ts {
-        Ts::make(self.now(), 0).unwrap_or_default()
+        Ts::make(self.core.now(), 0).unwrap_or_default()
     }
 
     /// The role `thing` holds on `t` now as this node acts by it: its effective role

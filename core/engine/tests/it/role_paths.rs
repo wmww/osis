@@ -82,7 +82,7 @@ fn built() -> LocalPeer {
     grant(&mut lp, 0, t4, pc, may_grant(Role::Write));
     grant(&mut lp, 2, t4, pb, grant_of(Role::Read));
     // a finalize of an ended grant
-    let until = osis_base::Time(lp.peers[0].engine.now().0 + 500);
+    let until = osis_base::Time(lp.peers[0].engine.wall().0 + 500);
     grant(&mut lp, 0, t1, pd, ct::Grant { until: Some(until), ..grant_of(Role::Read) });
     lp.advance(2000);
     lp.peers[1].engine.ensure_rotated(&t1).unwrap();

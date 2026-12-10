@@ -951,7 +951,7 @@ fn late_joiner_after_compaction_agrees() {
     let all = lp.peers[0].engine.commit_ids();
     for reversed in [false, true] {
         let i = lp.peers.len();
-        { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+        { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
         let mut v = all.clone();
         if reversed {
             v.reverse();
@@ -1234,7 +1234,7 @@ fn link_bearer_and_until() {
     let (mut lp, ps) = people(2);
     let (pa, ps1) = (ps[0], ps[1]);
     let d = thing_of(&mut lp, 0, pa);
-    let until = osis_base::Time(lp.peers[0].engine.now().0 + 3_600_000);
+    let until = osis_base::Time(lp.peers[0].engine.wall().0 + 3_600_000);
     let (link, _, _) = lp.peers[0].engine.create_link(&pa, &link_spec(d, Role::Read, Some(until))).unwrap();
     follow(&mut lp, &link);
     sync(&mut lp, 0, 1);
@@ -1289,7 +1289,7 @@ fn until_link_backdated_grant_void() {
     let (joiner, forger) = (ps[0], ps[1]);
     spread(&mut lp);
     let d = thing_of(&mut lp, 0, p);
-    let until = osis_base::Time(lp.peers[0].engine.now().0 + 3_600_000);
+    let until = osis_base::Time(lp.peers[0].engine.wall().0 + 3_600_000);
     let (link, keep, _) = lp.peers[0].engine.create_link(&p, &link_spec(d, Role::Read, Some(until))).unwrap();
     follow(&mut lp, &link);
     let l = osis_engine::identity::link_key_tid(&link.seed, link.k);
@@ -1356,7 +1356,7 @@ fn an_ended_grant_departs_by_its_finalize() {
     let (mut lp, ps) = people(2);
     let (pa, pb) = (ps[0], ps[1]);
     let t = thing_of(&mut lp, 0, pa);
-    let until = osis_base::Time(lp.peers[0].engine.now().0 + 5_000);
+    let until = osis_base::Time(lp.peers[0].engine.wall().0 + 5_000);
     lp.peers[0].engine.grant(&t, &pb, &ct::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None }).unwrap();
     let e0 = newest_read(&lp, 0, t);
     lp.advance(10_000);
@@ -1674,7 +1674,7 @@ fn raced_grant_read_box_after_until() {
     lp.peers[0].engine.grant(&t, &pc, &grant_of(Role::Write)).unwrap();
     spread(&mut lp);
     lp.advance(1000);
-    let until = osis_base::Time(lp.peers[0].engine.now().0 + 3_600_000);
+    let until = osis_base::Time(lp.peers[0].engine.wall().0 + 3_600_000);
     lp.peers[0].engine.grant(&t, &n3, &ct::Grant { role: Role::Write, until: Some(until), may_grant: false, retain: false, floor: None }).unwrap();
     lp.peers[1].engine.lower(&t, &Lowering { holder: pc, new: Some(grant_of(Role::Read)), retain: None }).unwrap();
     spread(&mut lp);
@@ -1760,7 +1760,7 @@ fn stranger_secrets(lp: &mut LocalPeer, t: Tid, secrets: &ct::Secrets) -> Vec<u8
     use osis_schema::Codec;
     let key = osis_crypto::signing_key(&osis_crypto::Secret32::from_bytes([0x55; 32]));
     let author = Tid::from_bytes([0x77; 15]);
-    let ts = osis_base::Ts::make(lp.peers[0].engine.now(), 0).unwrap();
+    let ts = osis_base::Ts::make(lp.peers[0].engine.wall(), 0).unwrap();
     let a = ak("secrets.0");
     let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Role, ts, author, osis_commit::Path::default(), osis_commit::Form::Commit);
     let mut aw = crate::common::forged_write(&cb, t, &a, 1, &secrets.to_value());
@@ -1823,7 +1823,7 @@ fn frontier_lists_commit_ids() {
     spread(&mut lp);
     let nc = lp.peers[2].engine.tid();
     let scope = osis_engine::LoweringScope { roles: [(nc, [t].into())].into(), content: [(nc, [t].into())].into() };
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let f = lp.peers[0].engine.frontier(&scope, now).unwrap();
     assert!(!e.is_empty() && e.iter().all(|c| f.commits.contains(c)), "by ID: {f:?}");
 }
@@ -1864,7 +1864,7 @@ fn rotation_within_role_keep_listed() {
     let x = lp.peers[1].engine.tid();
     let things = BTreeSet::from([t]);
     let scope = osis_engine::LoweringScope { roles: [(x, things.clone())].into(), content: [(x, things)].into() };
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let f = lp.peers[0].engine.frontier(&scope, now).unwrap();
     assert!(f.commits.contains(&rotations[0]), "a rotation replaced inside ROLE_KEEP is listed");
     assert!(f.commits.contains(&rotations[1]), "the live covered rotation is listed too");
@@ -2355,7 +2355,7 @@ fn frontier_lists_covered_deltas_of_every_purge_by() {
         let x = lp.peers[1].engine.tid();
         let things = BTreeSet::from([t]);
         let scope = osis_engine::LoweringScope { roles: [(x, things.clone())].into(), content: [(x, things)].into() };
-        let now = lp.peers[0].engine.now();
+        let now = lp.peers[0].engine.wall();
         let f = lp.peers[0].engine.frontier(&scope, now).unwrap();
         assert_eq!(f.commits.contains(&c), listed, "{by:?}");
         if listed {
@@ -2507,7 +2507,7 @@ fn lower(holder: Tid, e: ct::Grant) -> Lowering {
 
 /// An admin grant ending well after now at peer `i`.
 fn timed_admin(lp: &LocalPeer, i: usize) -> ct::Grant {
-    ct::Grant { until: Some(osis_base::Time(lp.peers[i].engine.now().0 + 1_000_000_000)), ..grant_of(Role::Admin) }
+    ct::Grant { until: Some(osis_base::Time(lp.peers[i].engine.wall().0 + 1_000_000_000)), ..grant_of(Role::Admin) }
 }
 
 // spec: none; notes/api.md (The last admin): every write taking the last untimed admin's grant to
@@ -2576,7 +2576,7 @@ fn leaving_adminless_lets_a_thing_go_adminless() {
     assert!(matches!(r, Err(osis_engine::Error::Permission { .. })), "nobody grants: {r:?}");
     let e = &mut lp.peers[1].engine;
     let mut m = Mutation::new();
-    let now = e.now();
+    let now = e.wall();
     m.set(t, &ct::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
     assert!(e.commit(m).is_err(), "nobody destroys it by request");

@@ -1027,7 +1027,7 @@ fn page_not_framed_for_its_delta_is_bad() {
     for (name, reframe, resalt, want) in cases {
         let mut w = world(false);
         let (t, by) = (w.t, 0);
-        let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
         let sec = hand(&mut w);
         let mut framed = osis_blob::Framing { dedup: osis_commit::Secrets::dedup(&sec, &t).unwrap(), expiry: None, class: osis_blob::Class::Durable };
         reframe(&mut framed);
@@ -1110,7 +1110,7 @@ fn ephemeral_page_past_items_refused() {
     let ak = Ak::new("t:big+.0").unwrap();
     // after the writer's grant: a snapshot stamped at its ms is ordered before it and waits
     w.lp.advance(1_000);
-    let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
     let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);
     let v = Value::Map(osis_base::ValueMap::from([(Value::Int(1), Value::Str("t".repeat(osis_base::format::MAX_PAGE_ITEMS + 1)))]));
     let f = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &v).unwrap();
@@ -1132,7 +1132,7 @@ fn ephemeral_page_past_items_refused() {
 fn memory_commit_waits_only_signed() {
     let mut w = world(false);
     let ak = Ak::new("t:big+.0").unwrap();
-    let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
     let pk = forge_snapshot_in(&mut w, 1, &ak, now, forged_map(now, ENTRIES, 0x80), &|_, _| {}, true, None);
     assert!(pk.blobs.len() >= 2, "paged");
     let mut forged = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
@@ -1180,8 +1180,8 @@ fn hostile_paged_snapshots_match_whole() {
     ];
     for (name, late, keyed, mutate, bare, want) in cases {
         let (_, outs) = both(|w| {
-            let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
-            let later = osis_base::Ts::make(Time(w.lp.peers[0].engine.now().0 + 1_000), 0).unwrap();
+            let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
+            let later = osis_base::Ts::make(Time(w.lp.peers[0].engine.wall().0 + 1_000), 0).unwrap();
             let mut f = forged_map(now, ENTRIES, 0x80);
             if let Some(src) = late {
                 f.join(one_entry(later, src, 7));
@@ -1224,10 +1224,10 @@ fn paged_snapshot_differing_copies_match_whole() {
             for _ in 0..3 {
                 w.lp.advance(1_000);
             }
-            let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+            let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
             f.join(one_entry(now, 0xfe, 5000));
             if late {
-                f.join(one_entry(osis_base::Ts::make(Time(w.lp.peers[0].engine.now().0 + 1_000), 0).unwrap(), 1, 5001));
+                f.join(one_entry(osis_base::Ts::make(Time(w.lp.peers[0].engine.wall().0 + 1_000), 0).unwrap(), 1, 5001));
             }
             let pk = forge_snapshot(w, 0, &a, now, f, &|_, _| {});
             assert!(pk.blobs.len() >= 2, "{name}: no later page");
@@ -1647,7 +1647,7 @@ fn forged_copies_in_a_paged_nested_set_apply_as_whole() {
         let mut out = Vec::new();
         for (x, v) in [(&lo, weak(n + 1)), (&hi, weak(n + 1))] {
             w.lp.advance(1_000);
-            let now = osis_base::Ts::make(w.lp.peers[1].engine.now(), 0).unwrap();
+            let now = osis_base::Ts::make(w.lp.peers[1].engine.wall(), 0).unwrap();
             out.push(forge_snapshot(w, 1, &a, now, copy(x, v), &|_, _| {}));
         }
         assert!(out[0].blobs.is_empty(), "a copy is one element: unpaged");
@@ -1728,7 +1728,7 @@ fn hostile_link_trees_cost_rounds_by_pages() {
     let forge = |w: &mut World, n: u64, reroot: Option<Reroot<'_>>| {
         // stamped after the write recording the step whose keys it lists (spec/crypto.md §6)
         w.lp.advance(1);
-        let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
         let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);
         let f = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &map(n)).unwrap();
         forge_snapshot_in(w, 0, &a, now, f, &|_, _| {}, false, reroot)
@@ -2088,7 +2088,7 @@ fn commits_sharing_pages_are_each_woken_once_per_page() {
     let map = |n: u64| Value::Map((0..n).map(|i| (Value::Int(i as i64), s(i, 0))).collect());
     let forge = |w: &mut World, reroot: Option<Reroot<'_>>, ms: u64| {
         w.lp.advance(ms);
-        let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
         let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);
         let f = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &map(60)).unwrap();
         forge_snapshot_in(w, 0, &a, now, f, &|_, _| {}, false, reroot)
@@ -2143,7 +2143,7 @@ fn commits_over_one_held_tree_keep_only_what_they_lack() {
     let map = |n: u64| Value::Map((0..n).map(|i| (Value::Int(i as i64), s(i, 0))).collect());
     let forge = |w: &mut World, reroot: Option<Reroot<'_>>| {
         w.lp.advance(1_000);
-        let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
         let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);
         let f = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &map(200)).unwrap();
         forge_snapshot_in(w, 0, &a, now, f, &|_, _| {}, false, reroot)
@@ -2205,7 +2205,7 @@ fn a_refusing_page_refuses_as_it_is_held() {
     for order in ["first", "trickled", "sibling missing"] {
         let mut w = world_under(roomy);
         let t = w.t;
-        let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
         let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);
         let f = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &map(300)).unwrap();
         let pk = forge_snapshot_in(&mut w, 0, &a, now, f, &|_, _| {}, false, Some(level2));
@@ -2360,7 +2360,7 @@ fn an_own_write_holding_a_wanted_page_ends_the_wait() {
     .unwrap();
     assert!(!top.is_empty(), "paged");
     let mut w = world_under(params);
-    let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
     let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);
     let f = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &map(60)).unwrap();
     let same: Reroot<'_> = &|_, _| top.clone();
@@ -2445,7 +2445,7 @@ fn a_refusal_beside_a_leaf_of_nested_positions_ends_alike_in_every_order() {
     for order in orders {
         for reload in [false, true] {
             let mut w = world_under(roomy);
-            let now = osis_base::Ts::make(w.lp.peers[0].engine.now(), 0).unwrap();
+            let now = osis_base::Ts::make(w.lp.peers[0].engine.wall(), 0).unwrap();
             let mut wr = osis_crdt::Writer::new(now, made_up(0x80), 1 << 40);
             let f = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &map(3)).unwrap();
             let pk = forge_snapshot_in(&mut w, 0, &a, now, f, &|_, _| {}, false, Some(level2));

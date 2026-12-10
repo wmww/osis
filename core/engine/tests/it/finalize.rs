@@ -29,7 +29,7 @@ fn shared_built(role: Role) -> (LocalPeer, Tid, Vec<Tid>, Time) {
     for w in [1, 3] {
         lp.peers[0].engine.grant(&t, &ps[w], &grant_of(Role::Write)).unwrap();
     }
-    let until = Time(lp.peers[0].engine.now().0 + 5_000);
+    let until = Time(lp.peers[0].engine.wall().0 + 5_000);
     lp.peers[0].engine.grant(&t, &ps[2], &ct::Grant { until: Some(until), ..grant_of(role) }).unwrap();
     spread(&mut lp);
     assert_eq!(sealed_write(&mut lp, 1, t, "before"), BTreeSet::from([0, 2, 3]));

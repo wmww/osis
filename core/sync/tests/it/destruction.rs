@@ -29,7 +29,7 @@ fn three() -> (World, Tid, osis_engine::sync::Unit) {
 fn purge_thing(w: &mut World, by: usize, t: Tid) -> CommitId {
     w.write(by, |e| {
         let mut m = Mutation::new();
-        let now = e.now();
+        let now = e.wall();
         m.set(t, &ct::PURGE, &now).unwrap();
         m.purge(PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
         e.commit(m).unwrap().unwrap()

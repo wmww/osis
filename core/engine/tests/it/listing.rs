@@ -58,7 +58,7 @@ fn write(lp: &mut LocalPeer, i: usize, d: Tid, r: PurgeBy, v: &str) -> CommitId 
 
 fn purge(lp: &mut LocalPeer, i: usize, item: PurgeItem) -> CommitId {
     let mut m = Mutation::new();
-    let now = lp.peers[i].engine.now();
+    let now = lp.peers[i].engine.wall();
     m.set(*item.tid(), &ct::PURGE, &now).unwrap();
     m.purge(item);
     // past the writer's own refusal of a request without the right: the receivers judge it
@@ -85,7 +85,7 @@ fn fresh_account() -> Peer {
 
 /// A new node of `fresh_account`, holding D (`d`), at `lp`'s time, holding `base`.
 fn fresh(lp: &mut LocalPeer, d: Tid, base: &[Package]) -> Peer {
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let mut p = fresh_account();
     p.engine.hold(osis_base::Strong(d)).unwrap();
     p.clock.set(now);
@@ -229,7 +229,7 @@ fn purged_and_dropped_parts_read_as_such() {
     let expiring = {
         let mut m = Mutation::new();
         m.set(d, &reg(), &s("gone soon")).unwrap();
-        m.expires(d, &reg(), osis_base::Time(lp.peers[0].engine.now().0 + 10)).unwrap();
+        m.expires(d, &reg(), osis_base::Time(lp.peers[0].engine.wall().0 + 10)).unwrap();
         lp.peers[0].commit(m).unwrap().unwrap()
     };
     lp.sync_all().unwrap();
@@ -255,7 +255,7 @@ fn expired_then_purged_tells_the_watch() {
     let (mut lp, d, _) = setup();
     let mut m = Mutation::new();
     m.set(d, &reg(), &s("gone soon")).unwrap();
-    m.expires(d, &reg(), osis_base::Time(lp.peers[0].engine.now().0 + 10)).unwrap();
+    m.expires(d, &reg(), osis_base::Time(lp.peers[0].engine.wall().0 + 10)).unwrap();
     let c = lp.peers[0].commit(m).unwrap().unwrap();
     lp.sync_all().unwrap();
     lp.advance(20);
@@ -412,7 +412,7 @@ fn author_items_are_bounded() {
     let max = osis_base::format::MAX_AUTHOR_ITEMS;
     for (n, ok) in [(max, true), (max + 1, false)] {
         let mut m = Mutation::new();
-        let now = lp.peers[0].engine.now();
+        let now = lp.peers[0].engine.wall();
         m.set(d, &ct::PURGE, &now).unwrap();
         items(n, &mut m);
         assert_eq!(lp.peers[0].commit(m).is_ok(), ok, "{n} items");
@@ -624,7 +624,7 @@ fn purge_floor_part_told_at_its_floor() {
     let other = write(&mut lp, 0, d, PurgeBy::AuthorOrAdmin, "other");
     let mut m = Mutation::new();
     m.set(d, &reg(), &s("x")).unwrap();
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     m.set(d, &ct::PURGE, &now).unwrap();
     m.purge_commit(other, d, reg());
     let c = lp.peers[0].commit(m).unwrap().unwrap();

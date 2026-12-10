@@ -306,7 +306,7 @@ fn a_link_takes_its_targets_retain_default() {
             m.set(target, &ct::RETENTION, &ct::RetentionSetting { retain: true, ..Default::default() }).unwrap();
             e.commit(m).unwrap();
         }
-        let until = until.then(|| osis_base::Time(e.now().0 + 3_600_000));
+        let until = until.then(|| osis_base::Time(e.wall().0 + 3_600_000));
         let spec = osis_engine::flows::LinkSpec { target, role: Role::Read, until, peers: Vec::new(), single_use: false };
         let a = e.create_link(&ps[0], &spec).unwrap().0;
         let l = osis_engine::identity::link_key_tid(&a.seed, a.k);
@@ -559,7 +559,7 @@ fn junk_records_go_with_their_carrier() {
 fn a_loose_author_record_is_learned_when_its_commit_comes() {
     let mut lp = crate::common::net(1, 5);
     // the author: a node peer 0 never met
-    let mut p = osis_engine::local_peer::Peer::new(77, lp.peers[0].engine.now()).unwrap();
+    let mut p = osis_engine::local_peer::Peer::new(77, lp.peers[0].engine.wall()).unwrap();
     let a = lp.peers[0].engine.tid();
     let b = p.engine.tid();
     let t = thing_of(&mut lp, 0, a);
@@ -639,11 +639,11 @@ fn random_secrets_come_with_their_keysets() {
 fn a_destroyed_thing_owes_no_role_commit() {
     let (mut lp, ps) = people(2);
     let t = thing_of(&mut lp, 0, ps[0]);
-    let until = osis_base::Time(lp.peers[0].engine.now().0 + 100);
+    let until = osis_base::Time(lp.peers[0].engine.wall().0 + 100);
     lp.peers[0].engine.grant(&t, &ps[1], &ct::Grant { until: Some(until), ..grant_of(Role::Read) }).unwrap();
     let e = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let now = e.now();
+    let now = e.wall();
     m.set(t, &ct::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
     e.commit(m).unwrap().unwrap();

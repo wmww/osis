@@ -96,7 +96,7 @@ impl Engine {
     /// wrapped under the epoch it supersedes and so fetched last: L listed says nothing of it.
     pub fn redeemable(&mut self, link: &ShareLink) -> bool {
         let l = crate::identity::link_key_tid(&link.seed, link.k);
-        let ts = osis_base::Ts::make(self.now(), 0).unwrap_or_default();
+        let ts = osis_base::Ts::make(self.core.now(), 0).unwrap_or_default();
         // the target is the link text's word: K's grant on it held first (step 3)
         let on_target = self.roster(&link.target).get(&link.k).is_some_and(|e| e.alive_at(Some(ts)));
         on_target && self.roster(&link.k).get(&l).is_some_and(|e| e.alive_at(Some(ts)))
@@ -105,10 +105,10 @@ impl Engine {
     fn redeem_in(&mut self, l: Tid, link: &ShareLink, grantee: Tid, single_use: bool) -> Result<Done> {
         let k = link.k;
         let cur = self.roster(&k).get(&l).copied().ok_or(Error::Misuse("the link is no holder of K (finalized or unknown)"))?;
-        if !cur.alive_at(Some(osis_base::Ts::make(self.now(), 0).unwrap_or_default())) {
+        if !cur.alive_at(Some(osis_base::Ts::make(self.core.now(), 0).unwrap_or_default())) {
             return Err(Error::Misuse("the link expired"));
         }
-        if !self.roster(&link.target).get(&k).is_some_and(|e| e.alive_at(Some(osis_base::Ts::make(self.now(), 0).unwrap_or_default()))) {
+        if !self.roster(&link.target).get(&k).is_some_and(|e| e.alive_at(Some(osis_base::Ts::make(self.core.now(), 0).unwrap_or_default()))) {
             return Err(Error::Misuse("K's grant on the link's target is not held here"));
         }
         let grant = Grant { role: cur.role, until: None, may_grant: false, retain: false, floor: None };

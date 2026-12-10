@@ -1837,7 +1837,7 @@ fn a_sources_class_follows_what_the_peer_holds() {
     w.power_off(0);
     w.write(2, |e| {
         let mut m = Mutation::new();
-        let now = e.now();
+        let now = e.wall();
         m.set(t, &osis_schema::core_types::PURGE, &now).unwrap();
         m.purge_commit(c, t, value_ak());
         e.commit(m).unwrap().unwrap();

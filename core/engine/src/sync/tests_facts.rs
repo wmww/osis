@@ -50,7 +50,7 @@ fn a_blob_under_another_expiry_is_refused() {
     let mut m = Mutation::new();
     let t = e.new_thing(&mut m, d);
     e.commit(m).unwrap().unwrap();
-    let expires = osis_base::Time(e.now().0 + 60_000);
+    let expires = osis_base::Time(e.wall().0 + 60_000);
     let mut m = Mutation::new();
     m.set(t, &ak("x:a.0"), &Value::Int(1)).unwrap();
     m.expires(t, &ak("x:a.0"), expires).unwrap();

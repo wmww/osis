@@ -206,7 +206,7 @@ fn applied(r: Ingested) -> osis_base::CommitId {
 
 /// Peer `i`'s frontier over `scope` as of now.
 fn frontier_now(lp: &mut LocalPeer, i: usize, scope: &LoweringScope) -> osis_schema::core_types::Frontier {
-    let now = lp.peers[i].engine.now();
+    let now = lp.peers[i].engine.wall();
     lp.peers[i].engine.frontier(scope, now).unwrap()
 }
 
@@ -244,12 +244,12 @@ fn removed_writer_forging_into_covered_counters() {
     let snap = lp.peers[0].engine.snapshot(&d, &reg).unwrap().unwrap();
     assert_eq!(lp.peers[0].engine.covered(&snap, &first, &d, &reg).unwrap(), Some(true));
     lp.advance(DAY);
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let f = lp.peers[0].engine.frontier(&of(b, d), now).unwrap();
     assert!(f.commits.contains(&first), "listed, compacted or not");
     set_grant(&mut lp.peers[0].engine, d, b, None, Some(f.clone()));
     lp.advance(1_000);
-    let ts = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
+    let ts = osis_base::Ts::make(lp.peers[1].engine.wall(), 0).unwrap();
     let forged = forge_reg(&mut lp, d, &reg, lo, ts, "forged");
     let mut fresh = LocalPeer::of(vec![obs], 1).unwrap();
     fresh.advance(3 * DAY);
@@ -279,13 +279,13 @@ fn equivocation_under_snapshot_dot_reads_snapshot_copy() {
         lp.peers[0].engine.snapshot(&d, &reg).unwrap().unwrap();
         lp.advance(DAY);
         if remove {
-            let now = lp.peers[0].engine.now();
+            let now = lp.peers[0].engine.wall();
             let f = lp.peers[0].engine.frontier(&of(b, d), now).unwrap();
             assert!(f.commits.contains(&first), "listed, compacted or not");
             set_grant(&mut lp.peers[0].engine, d, b, None, Some(f.clone()));
             lp.advance(1_000);
         }
-        let ts = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
+        let ts = osis_base::Ts::make(lp.peers[1].engine.wall(), 0).unwrap();
         let forged = forge_reg(&mut lp, d, &reg, lo, ts, "forged");
         lp.peers[0].receive(&forged, Vec::new()).unwrap();
         assert_eq!(lp.peers[0].engine.get(&d, &reg).unwrap(), Some(s("bob")), "remove {remove}");
@@ -334,7 +334,7 @@ fn backdated_frontier_lists_by_cutoff() {
     let one = put(&mut lp, 1, d, &REG, &s("1"));
     sync(&mut lp, 1, 0);
     lp.advance(1_000);
-    let cut = lp.peers[0].engine.now();
+    let cut = lp.peers[0].engine.wall();
     lp.advance(1_000);
     let two = put(&mut lp, 1, d, &REG, &s("2"));
     let snap = lp.peers[1].engine.snapshot(&d, &reg).unwrap().unwrap();
@@ -538,7 +538,7 @@ fn forge_commit(lp: &mut LocalPeer, by: usize, t: Tid, ak: &osis_base::Ak, v: &V
 /// whatever its roles there.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn forge_by(lp: &mut LocalPeer, by: usize, t: Tid, ak: &osis_base::Ak, v: &Value, lo: u64, kind: osis_commit::Kind, path: osis_commit::Path) -> Vec<u8> {
-    let ts = osis_base::Ts::make(lp.peers[by].engine.now(), 0).unwrap();
+    let ts = osis_base::Ts::make(lp.peers[by].engine.wall(), 0).unwrap();
     // commit form (spec/commits.md §3): own dots name the commit, a placeholder until built
     let mut cb = osis_commit::CommitBuilder::new(kind, ts, lp.peers[by].engine.tid(), path, osis_commit::Form::Commit);
     let mut aw = crate::common::forged_write(&cb, t, ak, lo, v);
@@ -624,7 +624,7 @@ fn admin_only_snapshot_by_writer_invalid() {
             assert!(matches!(lp.peers[2].engine.snapshot(&d, &key), Err(osis_engine::Error::Permission { .. })), "the writer's node refuses it");
         }
         let st = lp.peers[2].engine.state(&d, &key).unwrap().unwrap();
-        let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
         let snap = forge_snapshot(&mut lp, 2, d, &key, now, st);
         lp.peers[1].receive(&snap, Vec::new()).unwrap();
         assert_eq!(lp.peers[1].engine.get(&d, &key).unwrap(), valid.then(|| s("alice")), "{k}");
@@ -713,7 +713,7 @@ fn writer_snapshot_vouches() {
     assert_eq!(entries(&mut lp), BTreeSet::from([s("k")]));
     lp.advance(1_000);
     let old = osis_base::Ts::make(Time(T0.0 - DAY), 0).unwrap();
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
     // a carried ts for a dot of a held commit other than its own, under another key: its own
     // record, its older creation beaten by the held delta's
     let clash = forge_snapshot(&mut lp, 2, d, &m_ak, now, entry_by(bs.clone(), old, lo, "f0", "x"));
@@ -739,8 +739,8 @@ fn snapshot_future_stamp_refused() {
     let (mut lp, d, _, _) = setup();
     let m_ak = ak("x:m.0");
     lp.advance(1_000);
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
-    let later = osis_base::Ts::make(Time(lp.peers[2].engine.now().0 + 1_000), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
+    let later = osis_base::Ts::make(Time(lp.peers[2].engine.wall().0 + 1_000), 0).unwrap();
     let a = lp.peers[0].engine.tid();
     let asrc = crate::common::session_of(&lp, 0).own_source(a, osis_base::CommitId([0; 32]));
     let bad = forge_snapshot(&mut lp, 2, d, &m_ak, now, entry_by(asrc.clone(), later, 1 << 42, "c", "x"));
@@ -807,7 +807,7 @@ fn lowered_compactor_fresh_node() {
     lp.sync_all().unwrap();
     lp.advance(DAY);
     let st = lp.peers[0].engine.state(&d, &ak("t:tags.0")).unwrap().unwrap();
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
     let snap = forge_snapshot(&mut lp, 2, d, &ak("t:tags.0"), now, st);
     lp.peers[2].receive(&snap, Vec::new()).unwrap();
     lp.sync_all().unwrap();
@@ -880,7 +880,7 @@ fn entry_created_after_lowering(snapshot_first: bool) {
     let st = lp.peers[2].engine.state(&d, &ak("x:m.0")).unwrap().unwrap();
     // after every stamp it carries (spec/crdt.md §8)
     lp.advance(1);
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
     assert!(st.max_ts().unwrap() < now);
     let snap = forge_snapshot(&mut lp, 2, d, &ak("x:m.0"), now, st);
     let snap_id = applied(lp.peers[2].receive(&snap, Vec::new()).unwrap());
@@ -926,7 +926,7 @@ fn differing_key_copy_shows_only_its_key() {
     sync(&mut lp, 1, 2);
     put_at(&mut lp, 2, d, &["late", "b"], s("2"));
     lp.advance(1);
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
     let snap = forge_snapshot(&mut lp, 2, d, &ak("x:m.0"), now, entry_by(h.form.own_source(b, osis_base::CommitId([0; 32])), h.ts, lo, "evil", "x"));
     lp.peers[2].receive(&snap, Vec::new()).unwrap();
     let keys = |lp: &mut LocalPeer, i: usize| keys_of(lp, i, d);
@@ -953,7 +953,7 @@ fn commit_form_carried_writes_vouched() {
     let m_ak = ak("x:m.0");
     lp.advance(1_000);
     let old = osis_base::Ts::make(Time(T0.0 - DAY), 0).unwrap();
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
     let (x, y) = (osis_base::CommitId([0xA1; 32]), osis_base::CommitId([0xB2; 32]));
     let by = |c: osis_base::CommitId, ts, k: &str| {
         let mut w = osis_crdt::Writer::new(ts, osis_crdt::Source::commit(c), 1);
@@ -1397,7 +1397,7 @@ fn differing_copies_join_by_copy_order_alike() {
         let mut w = Writer::new(h.ts, h.form.own_source(b, osis_base::CommitId([0; 32])), lo);
         let f = create(&mut w, &osis_crdt::AnyView, &s(forged_value)).unwrap();
         lp.advance(1_000);
-        let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
         let forged = forge_snapshot(&mut lp, 2, d, &reg, now, f);
         let with_c = if wins { s(forged_value) } else { s("real") };
         // C then the snapshot, the other way round, the snapshot alone
@@ -1405,7 +1405,7 @@ fn differing_copies_join_by_copy_order_alike() {
         let first = lp.peers.len();
         let peers: Vec<(usize, Option<bool>)> = [Some(true), Some(false), None].into_iter().enumerate().map(|(k, x)| (first + k, x)).collect();
         for &(i, real_first) in &peers {
-            let at = lp.peers[0].engine.now();
+            let at = lp.peers[0].engine.wall();
             lp.peers.push(fresh_copy(&mut obs, at));
             for p in &base {
                 lp.deliver(i, p).unwrap();
@@ -1448,7 +1448,7 @@ fn differing_copies_join_by_copy_order_alike() {
         assert_eq!(lp.peers[p0].engine.get(&d, &reg).unwrap(), Some(with_c.clone()), "after a restart");
         // Carol removed, the snapshot not in the frontier: it gives nothing
         let scope = of(c, d);
-        let at = lp.peers[0].engine.now();
+        let at = lp.peers[0].engine.wall();
         let mut fr = lp.peers[0].engine.frontier(&scope, at).unwrap();
         fr.commits.remove(&fid.unwrap());
         let rv = set_grant(&mut lp.peers[0].engine, d, c, None, Some(fr.clone()));
@@ -1497,11 +1497,11 @@ fn snapshot_copy_of_a_delta_never_held_counts() {
     let partial = partial.encode();
     let lo = h.aspects.iter().find(|x| x.tid == t && x.ak == m_ak).unwrap().lo;
     let hi = h.aspects.iter().find(|x| x.tid == t && x.ak == m_ak).unwrap().hi;
-    let now = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[1].engine.wall(), 0).unwrap();
     let asrc = h.form.own_source(a, osis_base::CommitId([0; 32]));
     let forged = forge_snapshot_with(&mut lp, 1, t, &m_ak, now, entry_by(asrc.clone(), h.ts, lo, "k", "zzz forged"), frontier_of(&asrc, hi - 1));
     let mut feed = |lp: &mut LocalPeer, seq: &[&[u8]]| {
-        let now = lp.peers[0].engine.now();
+        let now = lp.peers[0].engine.wall();
         { let at = now; lp.peers.push(fresh_copy(&mut obs, at)); }
         let i = lp.peers.len() - 1;
         for p in &base {
@@ -1551,7 +1551,7 @@ fn snapshot_differing_copy_never_covers_body() {
         let h = lp.peers[0].engine.header(&c).unwrap();
         let x = h.aspects.iter().find(|x| x.tid == t && x.ak == m_ak).unwrap();
         lp.advance(1_000);
-        let now = osis_base::Ts::make(lp.peers[0].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(lp.peers[0].engine.wall(), 0).unwrap();
         sync(&mut lp, 0, 1);
         let asrc = h.form.own_source(a, osis_base::CommitId([0; 32]));
         let forged = forge_snapshot_with(&mut lp, 1, t, &m_ak, now, entry_by(asrc.clone(), h.ts, x.lo, "k", forged_value), frontier_of(&asrc, x.hi - 1));
@@ -1582,7 +1582,7 @@ fn greater_forged_copy_keeps_original_body() {
     let xsrc = h.form.own_source(x, c);
     let mut wr = osis_crdt::Writer::new(h.ts, xsrc.clone(), a.lo);
     let copy = osis_crdt::create(&mut wr, &osis_crdt::AnyView, &s("zzz forged")).unwrap();
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
     let forged = forge_snapshot_with(&mut lp, 2, d, &kept, now, copy, frontier_of(&xsrc, a.hi - 1));
     let f = applied(lp.peers[0].receive(&forged, Vec::new()).unwrap());
     let e = &mut lp.peers[0].engine;
@@ -1590,7 +1590,7 @@ fn greater_forged_copy_keeps_original_body() {
     // the greater copy covers nothing (judged by the join with the copies under X's dots
     // stripped); X's live write is kept history anyway (spec/history.md §3 Kept while live)
     assert_eq!(e.covered(&f, &c, &d, &kept).unwrap(), Some(false), "the forged copy does not cover X's body");
-    assert!(e.drop_from(&c, &d, &kept).unwrap() > e.now().0, "kept while live");
+    assert!(e.drop_from(&c, &d, &kept).unwrap() > e.wall().0, "kept while live");
     assert!(e.body_not_dropped(&c, &d, &kept), "X's body kept");
     let fr = osis_schema::core_types::Frontier { commits: BTreeSet::new() };
     set_grant(&mut lp.peers[0].engine, d, w, None, Some(fr.clone()));
@@ -1609,7 +1609,7 @@ fn extra_dot_snapshot(lp: &mut LocalPeer, t: Tid, c: osis_base::CommitId) -> Vec
     builder.apply(&PathOp { path: Vec::new(), op: Op::Add(s("evil")) }, &osis_crdt::AnyView).unwrap();
     f.join(builder.finish().unwrap().0);
     lp.advance(1_000);
-    let now = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[1].engine.wall(), 0).unwrap();
     forge_snapshot_with(lp, 1, t, &tags, now, f, osis_crdt::Frontiers::default())
 }
 
@@ -1719,7 +1719,7 @@ fn a_readers_snapshot_changes_nothing() {
     let unused = crate::common::session_of(&lp, 0).own_source(a, osis_base::CommitId([0; 32]));
     let before = states(&mut lp.peers[2].engine, &[t]);
     lp.advance(1_000);
-    let now = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[1].engine.wall(), 0).unwrap();
     let mut with_entry = lp.peers[1].engine.state(&t, &m_ak).unwrap().unwrap().clone();
     with_entry.join(entry_by(unused.clone(), now, 1 << 40, "evil", "x"));
     let reg_at = |ts, src, lo| create(&mut Writer::new(ts, src, lo), &osis_crdt::AnyView, &s("zzz forged")).unwrap();
@@ -1813,10 +1813,10 @@ fn reader_copy_voids_no_valid_carrier() {
         let bob: BTreeSet<_> = lp.peers[1].engine.commit_ids().into_iter().filter(|x| lp.peers[1].engine.header(x).is_some_and(|h| h.author == b && h.aspects.iter().any(|a| a.ak.as_str() == "t:tags.0"))).collect();
         lp.advance(1_000);
         let snap = lp.peers[0].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
-        let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+        let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
         let f = lp.peers[2].engine.state(&d, &ak("t:tags.0")).unwrap().unwrap().clone();
         let forged = forge_snapshot(&mut lp, 2, d, &ak("t:tags.0"), now, f);
-        { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+        { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
         if forged_first {
             unless_refused(lp.peers[3].receive(&forged, Vec::new()));
         }
@@ -1853,13 +1853,13 @@ fn valid_carrier_dropped_alike_either_order() {
     let snap = lp.peers[0].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
     lp.advance(1_000);
     lp.peers[0].engine.snapshot(&d, &ak("t:tags.0")).unwrap().unwrap();
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
     let f = lp.peers[2].engine.state(&d, &ak("t:tags.0")).unwrap().unwrap().clone();
     let forged = forge_snapshot(&mut lp, 2, d, &ak("t:tags.0"), now, f);
     let pks: Vec<_> = packages_for_peer(&mut lp, 0, &mut obs).into_iter().filter(|p| !bob.contains(&p.id)).collect();
     let mut got = Vec::new();
     for (i, forged_first) in [(3, true), (4, false)] {
-        { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+        { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
         for pk in &pks {
             lp.deliver(i, pk).unwrap();
         }
@@ -1933,7 +1933,7 @@ fn snapshot_extra_dot_of_dropped_delta_joins_alike() {
         assert_eq!(lp.peers[2].engine.get(&t, &tags).unwrap(), before, "forged first: {forged_first}, restarted");
         // a node that never held C, only the snapshots
         let pks: Vec<_> = packages_for(&mut lp, 0, 3).into_iter().filter(|p| p.id != c).collect();
-        { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+        { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
         for p in &pks {
             unless_refused(lp.deliver(3, p));
         }
@@ -2053,7 +2053,7 @@ fn coverer_lowered_after_cover_drop_alike() {
         let mut got = Vec::new();
         for (n, lower_first) in [false, true].into_iter().enumerate() {
             let i = lp.peers.len();
-            { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+            { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
             for p in &base {
                 lp.deliver(i, p).unwrap();
             }
@@ -2108,7 +2108,7 @@ fn invalidated_copy_of_shared_dot_goes_alike() {
     builder.apply(&PathOp { path: Vec::new(), op: Op::Add(s("evil")) }, &osis_crdt::AnyView).unwrap();
     let (evil, _) = builder.finish().unwrap();
     lp.advance(1_000);
-    let now = osis_base::Ts::make(lp.peers[2].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[2].engine.wall(), 0).unwrap();
     let forged = forge_snapshot(&mut lp, 2, d, &tags_ak, now, evil);
     lp.advance(1_000);
     let honest = lp.peers[0].engine.snapshot(&d, &tags_ak).unwrap().unwrap();
@@ -2121,7 +2121,7 @@ fn invalidated_copy_of_shared_dot_goes_alike() {
     let mut got = Vec::new();
     for (n, removal_first) in [false, true].into_iter().enumerate() {
         let i = lp.peers.len();
-        { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+        { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
         for p in &base {
             lp.deliver(i, p).unwrap();
         }
@@ -2167,7 +2167,7 @@ fn removal_then_role_removals(lp: &mut LocalPeer, obs: &mut osis_engine::local_p
 
 /// A fresh copy of `obs` pushed, holding `before`: its index.
 fn push_holding(lp: &mut LocalPeer, obs: &mut osis_engine::local_peer::Peer, before: &[osis_engine::local_peer::Package]) -> usize {
-    let at = lp.peers[0].engine.now();
+    let at = lp.peers[0].engine.wall();
     lp.peers.push(fresh_copy(obs, at));
     let i = lp.peers.len() - 1;
     for pk in before {
@@ -2383,7 +2383,7 @@ fn cover_drop_coverer_flips_back_alike() {
     // (drop S1, Bob's removal first)
     for (n, (drop, bob_first)) in [(true, true), (false, true), (false, false), (true, false)].into_iter().enumerate() {
         let i = lp.peers.len();
-        { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+        { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
         for x in &base {
             lp.deliver(i, &all[x]).unwrap();
         }
@@ -2451,7 +2451,7 @@ fn missing_snapshot_not_covered_by_older() {
     let pks: Vec<_> = packages_for_peer(&mut lp, 2, &mut obs).into_iter().filter(|p| !bob.contains(&p.id)).collect();
     let pk = |id| pks.iter().find(|p| p.id == id).unwrap().clone();
     let i = lp.peers.len();
-    { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+    { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
     for p in pks.iter().filter(|p| p.id != rv) {
         lp.deliver(i, p).unwrap();
     }
@@ -2516,7 +2516,7 @@ fn flipped_snapshot_leaves_frontier_alike() {
         }
         lp.peers[i].reexamine().unwrap();
         assert!(tags(&mut lp, i, d).is_empty(), "order {order:?}");
-        let now = lp.peers[i].engine.now();
+        let now = lp.peers[i].engine.wall();
         let f = lp.peers[i].engine.frontier(&of_bob, now).unwrap();
         lp.peers[i].restart(0x5fc3 + n as u64).unwrap();
         assert_eq!(lp.peers[i].engine.frontier(&of_bob, now).unwrap(), f, "order {order:?}, restarted");
@@ -2646,7 +2646,7 @@ fn late_snapshot_part_received_when_it_came() {
     lp.advance(1_000);
     assert!(!tags(&mut lp, i, d).contains("bob"));
     lp.advance(DAY);
-    let before = lp.peers[i].engine.now();
+    let before = lp.peers[i].engine.wall();
     lp.advance(DAY);
     lp.deliver(i, pk).unwrap();
     assert!(tags(&mut lp, i, d).contains("bob"));
@@ -2655,7 +2655,7 @@ fn late_snapshot_part_received_when_it_came() {
     assert!(got.iter().all(|g| matches!(g, Ingested::Applied(_))), "{got:?}");
     let of_bob = of(b, d);
     assert_eq!(lp.peers[i].engine.frontier(&of_bob, before).unwrap(), osis_schema::core_types::Frontier::default(), "backdated before the part");
-    let now = lp.peers[i].engine.now();
+    let now = lp.peers[i].engine.wall();
     assert_ne!(lp.peers[i].engine.frontier(&of_bob, now).unwrap(), osis_schema::core_types::Frontier::default(), "now");
 }
 
@@ -2673,7 +2673,7 @@ fn inflated_snapshot_claims_count_nothing() {
         let (mut lp, d, b, _) = setup();
         add_tag(&mut lp, 1, d, "mon");
         lp.advance(1_000);
-        let ts = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
+        let ts = osis_base::Ts::make(lp.peers[1].engine.wall(), 0).unwrap();
         let f = lp.peers[1].engine.state(&d, &tags_ak).unwrap().unwrap();
         let ghost = osis_base::CommitId([9; 32]);
         let bs = crate::common::session_of(&lp, 1).own_source(b, osis_base::CommitId([0; 32]));
@@ -2761,7 +2761,7 @@ fn forge_minting(lp: &mut LocalPeer, by: usize, rec: &osis_base::CreationRecord,
 /// purgeable by `by`, in a commit expiring at `expires`.
 fn reminting(lp: &mut LocalPeer, rec: &osis_base::CreationRecord, k: u64, lo: u64, by: osis_base::PurgeBy, expires: Option<u64>) -> Vec<u8> {
     use osis_crdt::{Op, PathOp};
-    let ts = osis_base::Ts::make(Time(lp.peers[1].engine.now().0 + k), 0).unwrap();
+    let ts = osis_base::Ts::make(Time(lp.peers[1].engine.wall().0 + k), 0).unwrap();
     forge_minting(lp, 1, rec, ts, lo, &[PathOp { path: Vec::new(), op: Op::Set(rec.to_value()) }], true, by, expires).unwrap()
 }
 
@@ -2769,7 +2769,7 @@ fn reminting(lp: &mut LocalPeer, rec: &osis_base::CreationRecord, k: u64, lo: u6
 fn destroy(lp: &mut LocalPeer, x: Tid) -> osis_base::CommitId {
     let e = &mut lp.peers[0].engine;
     let mut m = Mutation::new();
-    let now = e.now();
+    let now = e.wall();
     m.set(x, &osis_schema::core_types::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: x, ak: osis_schema::core_types::CREATED.name() });
     e.commit(m).unwrap().unwrap()
@@ -2785,7 +2785,7 @@ fn destroy(lp: &mut LocalPeer, x: Tid) -> osis_base::CommitId {
 fn a_minting_never_extends_an_expiring_thing() {
     use osis_base::PurgeBy::Admin;
     let (mut lp, d, _, _) = setup();
-    let t = lp.peers[0].engine.now().0 + 10_000;
+    let t = lp.peers[0].engine.wall().0 + 10_000;
     let mut m = Mutation::new();
     let x = m.create(lp.peers[0].engine.thing_record(d, Some(Time(t))));
     lp.peers[0].engine.hold_where_it_lives(&mut m, x, d);
@@ -2866,7 +2866,7 @@ fn a_destruction_falls_with_a_later_removal_on_its_thing_in_either_order() {
         let q = {
             let e = &mut lp.peers[1].engine;
             let mut m = Mutation::new();
-            let now = e.now();
+            let now = e.wall();
             m.set(d, &osis_schema::core_types::PURGE, &now).unwrap();
             m.purge(osis_commit::PurgeItem::Aspect { tid: d, ak: osis_schema::core_types::CREATED.name() });
             e.commit(m).unwrap().unwrap()
@@ -2911,7 +2911,7 @@ fn padded_durable_created_refused() {
     let rec = lp.peers[1].engine.get_typed(&x, &osis_schema::core_types::CREATED).unwrap().unwrap();
     let r = rec.to_value();
     let created = |lp: &mut LocalPeer| lp.peers[0].engine.get_typed(&x, &osis_schema::core_types::CREATED).unwrap();
-    let ts = |lp: &mut LocalPeer, k: u64| osis_base::Ts::make(Time(lp.peers[1].engine.now().0 + k), 0).unwrap();
+    let ts = |lp: &mut LocalPeer, k: u64| osis_base::Ts::make(Time(lp.peers[1].engine.wall().0 + k), 0).unwrap();
     let padded = [(vec![PathOp { path: Vec::new(), op: Op::Replace(r.clone()) }], true), (vec![PathOp { path: Vec::new(), op: Op::Set(r.clone()) }], false)];
     for (k, (ops, typed)) in padded.into_iter().enumerate() {
         let t = ts(&mut lp, k as u64 + 1);
@@ -2965,7 +2965,7 @@ fn late_joiner_after_compaction_keeps_writes() {
     assert_eq!(tags(&mut lp, 3, d), want);
     lp.advance(DAY);
     let scope = of(b, d);
-    let now = lp.peers[3].engine.now();
+    let now = lp.peers[3].engine.wall();
     assert!(lp.peers[3].engine.frontier(&scope, now).unwrap().commits.is_disjoint(&bob), "no held header of Bob's");
     remove(&mut lp, 3, d, b);
     lp.advance(1000);
@@ -2974,7 +2974,7 @@ fn late_joiner_after_compaction_keeps_writes() {
     let all = packages_for_peer(&mut lp, 0, &mut obs);
     for reversed in [false, true] {
         let i = lp.peers.len();
-        { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+        { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
         let mut v = all.clone();
         if reversed {
             v.reverse();
@@ -3070,7 +3070,7 @@ type ForgedPart<'a> = (Tid, &'a str, Option<Value>);
 fn forge_parts(lp: &mut LocalPeer, by: usize, holder: usize, parts: &[ForgedPart<'_>], undoes: Option<osis_base::CommitId>, expires: Option<u64>, memory: bool) -> osis_commit::CommitBlob {
     let b = lp.peers[by].engine.tid();
     let form = forged_session(b);
-    let ts = osis_base::Ts::make(lp.peers[by].engine.now(), 0).unwrap();
+    let ts = osis_base::Ts::make(lp.peers[by].engine.wall(), 0).unwrap();
     let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, b, osis_commit::Path::default(), form);
     cb.undoes = undoes;
     cb.expires = expires;
@@ -3187,7 +3187,7 @@ fn invalid_reuse_lends_relink_no_expiry() {
     let link = lp.peers[0].engine.state(&t, &blob_ak).unwrap().unwrap().read().unwrap();
     assert!(matches!(link, Value::Link(_)));
     lp.advance(1_000);
-    let soon = lp.peers[1].engine.now().0 + DAY;
+    let soon = lp.peers[1].engine.wall().0 + DAY;
     let blob = forge_parts(&mut lp, 1, 0, &[(t, "t:blob.0", Some(link))], None, Some(soon), false);
     let id = blob.id();
     assert_eq!(lp.peers[0].receive(&blob.encode(), Vec::new()).unwrap(), Ingested::Applied(id));
@@ -3244,7 +3244,7 @@ fn frontier_iff_the_write_audits() {
     let r = write(e, read.clone(), false);
     assert!(matches!(&r, Err(osis_engine::Error::BadInput(m)) if m.contains("audits with no frontier")), "{r:?}");
     write(e, read.clone(), true).unwrap().unwrap();
-    let timed = ct::Grant { until: Some(Time(e.now().0 + DAY)), ..read };
+    let timed = ct::Grant { until: Some(Time(e.wall().0 + DAY)), ..read };
     assert!(!e.needs_frontier(&d, &b, Some(&timed)));
     let r = write(e, timed.clone(), true);
     assert!(matches!(&r, Err(osis_engine::Error::BadInput(m)) if m.contains("audits nothing")), "{r:?}");
@@ -3486,7 +3486,7 @@ fn a_removed_writers_write_at_the_removals_ts_reads_alike_whatever_the_tids() {
             let mut pks: Vec<_> = (0..3).flat_map(|i| packages_for_peer(&mut lp, i, &mut obs)).collect();
             pks.sort_by_key(|p| p.id);
             pks.dedup_by_key(|p| p.id);
-            { let at = lp.peers[0].engine.now(); lp.peers.push(fresh_copy(&mut obs, at)); }
+            { let at = lp.peers[0].engine.wall(); lp.peers.push(fresh_copy(&mut obs, at)); }
             for _ in 0..2 {
                 for p in &pks {
                     unless_refused(lp.deliver(3, p));
@@ -4299,7 +4299,7 @@ fn a_split_commits_path_outlives_its_parts() {
     let (id, _) = bob_writes_both(&mut lp, d, p);
     lp.sync_all().unwrap();
     let mut m = Mutation::new();
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     m.set(p, &osis_schema::core_types::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: p, ak: ak("t:reg.0") });
     lp.peers[0].commit(m).unwrap().unwrap();
@@ -4363,7 +4363,7 @@ fn a_purge_request_is_judged_alike_in_both_path_forms() {
         let hers = put(&mut lp, 0, p, &REG, &s("hers"));
         lp.sync_all().unwrap();
         let mut m = Mutation::new();
-        let now = lp.peers[1].engine.now();
+        let now = lp.peers[1].engine.wall();
         m.set(d, &osis_schema::core_types::PURGE, &now).unwrap();
         m.purge_commit(his, d, ak("t:reg.0"));
         if beside {
@@ -4573,7 +4573,7 @@ fn a_destruction_beside_a_write_through_another_thing_reaches_a_dependents_holde
     assert_eq!(lp.peers[2].engine.get(&q, &ak("t:reg.0")).unwrap(), Some(s("new")), "Carol reads Q");
     assert!(lp.peers[2].engine.epochs(&o).is_none_or(|e| e.read.held_roles().is_empty()), "Carol holds no roles secret of O");
     let mut m = Mutation::new();
-    let now = lp.peers[1].engine.now();
+    let now = lp.peers[1].engine.wall();
     m.set(o, &osis_schema::core_types::PURGE, &now).unwrap();
     m.purge(osis_commit::PurgeItem::Aspect { tid: o, ak: osis_schema::core_types::CREATED.name() });
     m.set(d, &REG, &s("beside")).unwrap();
@@ -4740,7 +4740,7 @@ fn finding_a_path_does_not_grow_with_history() {
 fn a_writes_path_follows_its_grants_and_their_ends() {
     let (mut lp, chain, t, _) = holders_world(1);
     let b = lp.peers[1].engine.tid();
-    let until = Time(lp.peers[0].engine.now().0 + 5_000);
+    let until = Time(lp.peers[0].engine.wall().0 + 5_000);
     set_grant(&mut lp.peers[0].engine, t, b, Some(osis_schema::core_types::Grant { until: Some(until), ..grant(Role::Write) }), None);
     lp.sync_all().unwrap();
     let write = |lp: &mut LocalPeer, v: &str| {

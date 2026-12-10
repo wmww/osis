@@ -341,7 +341,7 @@ pub fn told(lp: &mut LocalPeer, from: usize, to: usize, t: Tid) {
 /// what it is given of `t`. Kept outside `lp`, a template: each copy (`fresh_copy`) is one fresh
 /// node, given what the test gives it.
 pub fn reader(lp: &mut LocalPeer, admin: usize, t: Tid, seed: u64) -> osis_engine::local_peer::Peer {
-    let mut p = osis_engine::local_peer::Peer::new(seed, lp.peers[admin].engine.now()).unwrap();
+    let mut p = osis_engine::local_peer::Peer::new(seed, lp.peers[admin].engine.wall()).unwrap();
     lp.peers[admin].know(&[p.engine.tid()]).unwrap();
     lp.take_from(&mut p, admin).unwrap();
     p.engine.hold(osis_base::Strong(t)).unwrap();

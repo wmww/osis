@@ -52,10 +52,10 @@ impl Checker {
                     return Err(format!("node {i}: own ts {ts:?} more than MAX_DRIFT ahead of its wall clock {received:?}"));
                 }
             }
-            // judged at the node's clock as it applies (drained right after): a commit parked
+            // judged at the time of the step that applied it (drained right after): a commit parked
             // for drift keeps its first arrival as its receipt (spec/commits.md §4)
             Origin::Remote => {
-                let now = e.now();
+                let now = e.core.now();
                 if ts.wall_ms().0 > now.0.saturating_add(MAX_DRIFT_MS) {
                     return Err(format!("node {i}: applied {id:?} at {now:?} (received {received:?}) with ts {ts:?} beyond MAX_DRIFT (must park)"));
                 }

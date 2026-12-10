@@ -155,7 +155,7 @@ fn until_granted() -> (LocalPeer, Tid, Vec<Tid>) {
         let mut lp = synced(2);
         let tids: Vec<Tid> = (0..2).map(|i| lp.peers[i].engine.tid()).collect();
         let g = sealable_actor(&mut lp, 0);
-        let until = lp.peers[0].engine.now().0 + 1_000;
+        let until = lp.peers[0].engine.wall().0 + 1_000;
         lp.peers[0].engine.grant(&g, &tids[1], &osis_schema::core_types::Grant { until: Some(osis_base::Time(until)), ..grant(Role::Read) }).unwrap();
         lp.sync_all().unwrap();
         (lp, (g, tids))
@@ -181,7 +181,7 @@ fn whether_a_body_wraps_moves_at_a_grants_until() {
     assert!(fx.due().is_empty());
     lp.peers[0].clock.advance(2_000);
     let e = &mut lp.peers[0].engine;
-    let now = e.now();
+    let now = e.wall();
     e.set_now(now);
     // as sync's driver does before each module's `due` (`Engine::follow`)
     e.follow().unwrap();

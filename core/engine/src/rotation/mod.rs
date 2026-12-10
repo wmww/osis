@@ -508,7 +508,7 @@ pub(crate) fn rotation_into(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &B
 pub(crate) fn rotation_into_with(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, roles: &BTreeSet<Role>, held: &ThingEpochs, boxing: &Boxing, departs: Departs, without_history: bool, seed: Option<&osis_crypto::Secret32>) -> Result<Rotation> {
     let secrets = secrets_in(tx, &a)?;
     let own = if departs != Departs::No {
-        let ts = *m.ts.get_or_insert_with(|| tx.core.hlc.next());
+        let ts = *m.ts.get_or_insert_with(|| tx.core.next_ts());
         let blind = *m.blind.get_or_insert_with(|| crate::engine::write::draw_blind(&mut *tx.rng));
         let author = match m.author {
             Some(s) => s,
@@ -855,7 +855,7 @@ pub(crate) fn mint_actor(tx: &mut Tx<'_>, rec: osis_base::CreationRecord, seed: 
     // it is minted with as it, else by this node
     let creates = BTreeMap::from([(t, rec.clone())]);
     let author = if rec.key().is_some() { t } else { tx.core.tid() };
-    crate::engine::write::check_authority(tx.core, author, &|x| creates.get(x), &t, osis_commit::retention::CREATED, tx.core.hlc.peek())?;
+    crate::engine::write::check_authority(tx.core, author, &|x| creates.get(x), &t, osis_commit::retention::CREATED, tx.core.peek_ts())?;
     crate::engine::write::check_mint_admin(tx.core, &rec)?;
     let (c, rot) = actor_rot(tx, t, Some(rec), seed, done)?;
     recorded(tx, t, c, &rot, done)?;

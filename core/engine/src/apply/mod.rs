@@ -570,7 +570,7 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
             keys::forget_unchecked(tx, &id)?;
             // secrets read from its boxes go unless something else reads them
             crate::rotation::touch_held(tx, things);
-            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(id), peer: None, detail: e.to_string() }, tx.core.hlc.mono());
+            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(id), peer: None, detail: e.to_string() }, tx.core.mono);
             Ok(None)
         }
         Err(e) => Err(e),
@@ -742,7 +742,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         blob.parts.retain(|p| !junk.contains(&p.ai));
         unjudged.retain(|ai, _| !junk.contains(ai));
         named.retain(|ai, _| !junk.contains(ai));
-        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.author), detail: "delta hash".into() }, tx.core.hlc.mono());
+        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.author), detail: "delta hash".into() }, tx.core.mono);
     }
     if only_junk {
         return Err(Error::BadInput("delta hash"));
@@ -781,7 +781,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         if let Some(held) = tx.core.created(t)
             && held != rec
         {
-            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::CollidingRecord, tids: vec![*t], commit: Some(*id), peer: Some(h.author), detail: String::new() }, tx.core.hlc.mono());
+            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::CollidingRecord, tids: vec![*t], commit: Some(*id), peer: Some(h.author), detail: String::new() }, tx.core.mono);
         }
     }
     let mut out = Parts { signed, whole: Vec::new(), streamed: Vec::new(), waiting: None, bad: fault, stripped: Vec::new() };
@@ -851,7 +851,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         }
         blob.parts.retain(|p| !bad.contains(&p.ai));
         let detail = out.bad.as_ref().map(|e| e.to_string()).unwrap_or_default();
-        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.author), detail }, tx.core.hlc.mono());
+        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.author), detail }, tx.core.mono);
     }
     // nothing else held and a part cannot be judged: unjudgeable
     if out.ais().is_empty() && aside.keys.is_empty() && let Some(r) = unjudged.values().next().cloned() {
@@ -1163,7 +1163,7 @@ fn arrive(tx: &mut Tx<'_>, id: &CommitId, blob: CommitBlob, blobs: bool) -> Resu
 /// Tells the app that work on received commit `id` (on `things`; neither: a transaction whose
 /// units each took alone) failed for fault `e` of this node (`set_aside`, `Engine::take_units`).
 pub(crate) fn tell_fault(core: &mut crate::engine::Core, id: Option<CommitId>, things: Vec<Tid>, e: &Error) {
-    core.events.diagnostic(Diagnostic { kind: DiagnosticKind::Fault, tids: things, commit: id, peer: None, detail: e.to_string() }, core.hlc.mono());
+    core.events.diagnostic(Diagnostic { kind: DiagnosticKind::Fault, tids: things, commit: id, peer: None, detail: e.to_string() }, core.mono);
 }
 
 /// Received commit `id` failed to apply for a fault of this node (`e`), never a judgment of it
@@ -1365,7 +1365,7 @@ fn tell_parked(tx: &mut Tx<'_>, id: &CommitId, things: Vec<Tid>, peer: Option<Ti
     if tx.core.ix.pending.get(id) == Some(&Reason::Parked) {
         return;
     }
-    tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::Parked, tids: things, commit: Some(*id), peer, detail: "from a newer format".into() }, tx.core.hlc.mono());
+    tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::Parked, tids: things, commit: Some(*id), peer, detail: "from a newer format".into() }, tx.core.mono);
 }
 
 /// Keeps the parts of applied commit `id` that wait alone pending under its ID, its verdict
@@ -2009,7 +2009,7 @@ impl Engine {
         }
         match &r {
             Err(e) if e.class() == ErrorClass::BadInput => {
-                self.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: raw_id(bytes).ok(), peer, detail: e.to_string() }, self.core.hlc.mono());
+                self.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: raw_id(bytes).ok(), peer, detail: e.to_string() }, self.core.mono);
             }
             Ok(_) if learned > 0 => self.reexamine()?,
             Ok(Ingested::Applied(_)) => self.reexamine()?,

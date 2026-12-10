@@ -600,7 +600,7 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         tx.core.update_timelines();
         tx.core.events.diagnostic(
             crate::events::Diagnostic { kind: crate::events::DiagnosticKind::OverlappingCounters, tids: vec![h.author], commit: Some(id), peer: Some(h.author), detail: String::new() },
-            tx.core.hlc.mono(),
+            tx.core.mono,
         );
     }
     index_commit(tx.core, &id, &view, &h);

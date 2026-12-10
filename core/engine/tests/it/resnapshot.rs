@@ -71,7 +71,7 @@ fn purged(lp: &mut LocalPeer, t: Tid, secret: Secret) {
         }
     }
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[0].engine.now()).unwrap();
+    m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
     m.purge(lp.peers[0].engine.purge_item(&c.unwrap(), t, reg()).unwrap());
     let p = lp.peers[0].commit(m).unwrap().unwrap();
     send(lp, p);
@@ -166,7 +166,7 @@ fn a_compacted_node_reads_what_a_purge_brought_back_from_a_holder() {
         e.drop_body(c, &t, &reg()).unwrap();
     }
     let mut m = Mutation::new();
-    m.set(t, &ct::PURGE, &lp.peers[0].engine.now()).unwrap();
+    m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
     m.purge(lp.peers[0].engine.purge_item(&ids[1], t, reg()).unwrap());
     let p = lp.peers[0].commit(m).unwrap().unwrap();
     let pk = lp.peers[0].engine.package(&p).unwrap().unwrap();

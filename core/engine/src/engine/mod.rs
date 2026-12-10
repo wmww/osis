@@ -863,6 +863,9 @@ pub struct Core {
     /// The stamped state verdicts read (`State`): every field below is the writer's alone.
     pub st: State,
     pub hlc: Hlc,
+    /// The monotonic clock as the step began (`Engine::step_to_now`): what the step's
+    /// diagnostics are rate-limited by (`Events::diagnostic`).
+    pub(crate) mono: osis_base::Mono,
     pub states: HashMap<(Tid, Ak), Option<Fragment>>,
     /// `flows::secrets_in` per thing (`memo`): `secrets.0` decoded once and patched by each
     /// join (`apply::atomic`, `Memo::amend`). A pass reads it many times and it grows with the
@@ -1315,12 +1318,11 @@ pub struct Core {
 }
 
 impl Core {
-    /// Tests only (`Engine::test_copy`): this state for a copy of the node on `clock`, inside a
+    /// Tests only (`Engine::test_copy`): this state for a copy of the node, inside a
     /// world copy (`osis_base::copying`). Commit listeners are not copied (their owner listens
     /// again); event subscribers neither (`Events`).
-    pub(crate) fn test_copy(&self, clock: Arc<dyn Clock>) -> Core {
+    pub(crate) fn test_copy(&self) -> Core {
         let mut c = self.clone();
-        c.hlc = Hlc::new(clock, self.hlc.last());
         c.commit_listeners = None;
         #[cfg(debug_assertions)]
         c.unchecked_states.clear();
@@ -2128,6 +2130,7 @@ impl Core {
             ticks_aside: _,
             alone: _,
             hlc: _,
+            mono: _,
             session: _,
             expiring: _,
             later_sessions: _,
@@ -2269,7 +2272,8 @@ impl Core {
         granted
     }
 
-    fn new(id: Identity, clock: Arc<dyn Clock>, session: osis_crdt::Session, expiring: osis_crdt::Session, store_rows: memo::Changes) -> Core {
+    /// An empty `Core`, its step begun at wall time `now` and monotonic time `mono`.
+    fn new(id: Identity, (now, mono): (u64, osis_base::Mono), session: osis_crdt::Session, expiring: osis_crdt::Session, store_rows: memo::Changes) -> Core {
         let key_salt = osis_base::hash::derive_key("osis node key index", id.seed().expose());
         let mut core = Core {
             st: State {
@@ -2308,7 +2312,8 @@ impl Core {
                 time: Default::default(),
                 key_salt,
             },
-            hlc: Hlc::new(clock, Ts::default()),
+            hlc: Hlc::new(Ts::default()),
+            mono,
             states: HashMap::new(),
             secrets_read: memo::Memo::new("secrets: decode"),
             readers_counted: memo::Memo::new("secrets: reader boxes"),
@@ -2494,21 +2499,30 @@ impl Core {
         core.leaving = Some(crate::retention::leaving::table(&core.ix.leave_from));
         core.kept_refs = Some(refs::kept::table(&core.ix.commits, &core.ix.kept_parts));
         core.carriers = Some(crate::apply::carriers::table(&core.ix.pending, &core.ix.carriers));
-        // the memo clock starts at the wall clock: a load judges at the time it runs
-        let now = core.hlc.wall().0;
+        // a load judges at the time it runs
         core.time.set(now);
         core
     }
 
-    /// The time. Inside a memo or `Effects` settle computing, the memo clock's judging time
-    /// (`Clock::now`: bounded by the `until` the judgement read, else that time alone), so a
-    /// judgement holds only over the times it judged for; elsewhere the wall clock, which each
-    /// writer step sets the memo clock to and each read judges at.
+    /// The time, the one every rule judges by: the memo clock's judging time (`Clock::now`), the
+    /// wall clock as the step began (`Engine::step_to_now`), or a read's own time
+    /// (`Engine::judging`). Inside a memo or `Effects` settle computing it is recorded (bounded
+    /// by the `until` the judgement read, else that time alone), so a judgement holds only over
+    /// the times it judged for. A step never reads the wall clock again: everything it decides
+    /// and stamps agrees on one time.
     pub fn now(&self) -> Time {
-        if osis_base::memo::computing() {
-            return Time(self.time.now());
-        }
-        self.hlc.wall()
+        Time(self.time.now())
+    }
+
+    /// A fresh `ts` for a local commit at the step's time (`Hlc::next`).
+    pub(crate) fn next_ts(&mut self) -> Ts {
+        let now = self.now();
+        self.hlc.next(now)
+    }
+
+    /// The `ts` `next_ts` would give.
+    pub(crate) fn peek_ts(&self) -> Ts {
+        self.hlc.peek(self.now())
     }
 
 
@@ -2888,7 +2902,9 @@ pub struct Engine {
     /// The local ephemeral write path's own state (`crate::ephemeral`): the undo log,
     /// unsent ephemeral signals, delivered relay-only commits.
     pub(crate) eph: crate::ephemeral::Eph,
-    pub(crate) clock: Arc<dyn Clock>,
+    /// The raw clock, private to where a step or read begins (`wall`, `step_to_now`,
+    /// `judging`) and to a driver's waits (`mono`): nothing inside a step reads it (`Core::now`).
+    clock: Arc<dyn Clock>,
     pub(crate) cfg: Config,
     /// Debug builds: a durable transaction changed a state or a commit's parts, or a transaction
     /// rolled back, since the end checks last ran (`end_checks`: at the drop or before a reload).
@@ -3194,23 +3210,27 @@ impl Engine {
 
     /// A writer step begins (a transaction, a follow, a timer): the blobs settled if a commit
     /// of unknown outcome left them so, and the writer's time set to the wall clock, at which
-    /// everything the step judges is judged. The time.
+    /// everything the step judges and stamps is (`Core::now`). The time.
     pub(crate) fn step_to_now(&mut self) -> Result<u64> {
         if self.blobs_unsettled {
             memo::unrecorded(|| self.settle_blobs())?;
         }
-        let now = self.core.hlc.wall().0;
+        let now = self.wall().0;
         self.core.time.set(now);
+        self.core.mono = self.clock.mono();
         Ok(now)
     }
 
-    /// `f` judged at the wall clock (`memo::Clock::judging`), as a read is: the writer's time and
-    /// wakes stay as they are.
+    /// While the guard lives, this thread judges at the wall clock (`memo::Clock::judging`), as
+    /// a read does: the writer's time and wakes stay as they are. None inside a computation,
+    /// which judges at its own time.
+    pub(crate) fn judging(&self) -> Option<memo::Judging> {
+        (!memo::computing()).then(|| self.core.time.judging(self.wall().0))
+    }
+
+    /// `f` judged as a read is (`judging`).
     pub(crate) fn judging_now<T>(&mut self, f: impl FnOnce(&mut Engine) -> T) -> T {
-        if memo::computing() {
-            return f(self);
-        }
-        let _j = self.core.time.judging(self.core.hlc.wall().0);
+        let _j = self.judging();
         f(self)
     }
 
@@ -3233,7 +3253,7 @@ impl Engine {
         let rows = store.row_changes();
         // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
         let store = store.undoable();
-        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, loads: 0, rng, core: Core::new(id, clock.clone(), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
+        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, loads: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
     }
 
     /// A new node over an empty backend: a fresh signing key, its node thing and node root
@@ -3370,13 +3390,13 @@ impl Engine {
 
     /// Reports a diagnostic of the API layer (deduped and rate-limited like the engine's).
     pub fn report(&mut self, d: crate::events::Diagnostic) {
-        self.core.events.diagnostic(d, self.core.hlc.mono());
+        self.core.events.diagnostic(d, self.clock.mono());
     }
 
     /// `report`, rate-limited per `remote` it is about (a connection's address, or the kind of
     /// remote where none is known): one remote's flood leaves other remotes' reports.
     pub fn report_from(&mut self, d: crate::events::Diagnostic, remote: Vec<u8>) {
-        self.core.events.diagnostic_from(d, remote, self.core.hlc.mono());
+        self.core.events.diagnostic_from(d, remote, self.clock.mono());
     }
 
     /// The mint admin of `tid` (`None`: a thing minted with a key or an unknown thing).
@@ -3399,9 +3419,11 @@ impl Engine {
         &self.core.id
     }
 
-    /// The wall clock.
-    pub fn now(&self) -> Time {
-        self.core.now()
+    /// The wall clock: the time a step begun now would judge at. The one read of it in the
+    /// engine is where a step or a read begins (`step_to_now`, `judging`); inside, every rule
+    /// reads `Core::now`. For drivers deciding when to step, and callers outside the engine.
+    pub fn wall(&self) -> Time {
+        self.clock.now_wall_ms()
     }
 
     /// The monotonic clock (`osis_base::Mono`): what a driver's waits run on.
@@ -3683,7 +3705,7 @@ impl Engine {
     /// it was rebuilt from the commit records.
     fn load_fresh(&mut self, rebuild: bool) -> Result<Option<Vec<(Tid, Ak)>>> {
         self.loads = self.loads.wrapping_add(1);
-        let mut fresh = self.blank_core(self.clock.clone());
+        let mut fresh = self.blank_core((self.wall().0, self.clock.mono()));
         fresh.events = std::mem::take(&mut self.core.events);
         fresh.link_keys = std::mem::take(&mut self.core.link_keys);
         fresh.held_link_keys = std::mem::take(&mut self.core.held_link_keys);
@@ -3728,11 +3750,11 @@ impl Engine {
         r
     }
 
-    /// An empty `Core` on `clock` with this one's identity, sessions and settings.
-    fn blank_core(&self, clock: Arc<dyn Clock>) -> Core {
-        let mut fresh = Core::new(self.core.id.clone(), clock.clone(), self.core.session, self.core.expiring, self.store.row_changes());
+    /// An empty `Core` begun at `at` (`Core::new`) with this one's identity, sessions and settings.
+    fn blank_core(&self, at: (u64, osis_base::Mono)) -> Core {
+        let mut fresh = Core::new(self.core.id.clone(), at, self.core.session, self.core.expiring, self.store.row_changes());
         fresh.later_sessions = self.core.later_sessions;
-        fresh.hlc = Hlc::new(clock, self.core.hlc.last());
+        fresh.hlc = Hlc::new(self.core.hlc.last());
         fresh.commits_watched = self.core.commits_watched;
         fresh.refs_watched = self.core.refs_watched;
         fresh.commit_listeners = self.core.commit_listeners.clone();
@@ -3800,7 +3822,7 @@ impl Engine {
         // the node closure is as of the last transaction: a role ending at an `until` since moves
         // it at the next one (`Engine::tick`), and a walk afresh now reads the clock past it
         #[cfg(debug_assertions)]
-        let settled = self.last_tx_wall.is_none_or(|w| w == self.core.hlc.wall().0);
+        let settled = self.last_tx_wall.is_none_or(|w| w == self.wall().0);
         #[cfg(not(debug_assertions))]
         let settled = true;
         match if settled { self.checked_closure() } else { Ok(()) } {
@@ -3809,11 +3831,11 @@ impl Engine {
         }
         // the index is as of the last transaction: a timer due since has not run
         #[cfg(debug_assertions)]
-        let clock: Arc<dyn Clock> = Arc::new(osis_base::ManualClock::new(Time(self.last_tx_wall.unwrap_or(self.now().0))));
+        let at = self.last_tx_wall.unwrap_or(self.core.time.now());
         #[cfg(not(debug_assertions))]
-        let clock = self.clock.clone();
+        let at = self.core.time.now();
         for rebuild in [false, true] {
-            let mut fresh = self.blank_core(clock.clone());
+            let mut fresh = self.blank_core((at, self.core.mono));
             // the store's records decoded as this node keeps them: a decode is a function of
             // the record's bytes, compared at each hit (`decoded`), so judging is all redone
             fresh.decoded = std::mem::take(&mut self.core.decoded);
@@ -4334,7 +4356,7 @@ mod tests {
         let v = lp.peers[1].commit(m).unwrap().unwrap();
         lp.advance(10);
         let keep0 = PurgeBy::Writer;
-        let now = lp.peers[0].engine.now();
+        let now = lp.peers[0].engine.wall();
         let two = failing(&mut lp.peers[0], &mut failed, |e| {
             // two aspects: received a part at a time below; both expire (one expiry per commit)
             let mut m = Mutation::new();

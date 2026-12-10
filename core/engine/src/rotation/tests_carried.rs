@@ -405,7 +405,7 @@ fn keyset_carrying_nothing_leaks() {
 /// (its record blobs and commits, nothing of the Xs) but the commits in `skip`: it follows X1, a
 /// holder on G's roster, as a stub, so a peer syncing it sends X1's role parts. Its index.
 fn follower(lp: &mut LocalPeer, g: Tid, seed: u64, skip: &BTreeSet<CommitId>) -> usize {
-    let now = lp.peers[A].engine.now();
+    let now = lp.peers[A].engine.wall();
     lp.peers.push(crate::local_peer::Peer::new(seed, now).unwrap());
     let c = lp.peers.len() - 1;
     lp.meet_keys(c, A).unwrap();
@@ -575,7 +575,7 @@ fn w_removed_from_x1() -> (Shape, CommitId) {
 /// index and what `from` holds for it, shuffled by `order` when given.
 fn newcomer(s: &mut Shape, from: usize, t: Tid, seed: u64, order: Option<&mut super::tests::Rng>) -> (usize, Vec<crate::local_peer::Package>) {
     let x = s.lp.peers.len();
-    let now = s.lp.peers[from].engine.now();
+    let now = s.lp.peers[from].engine.wall();
     s.lp.peers.push(crate::local_peer::Peer::new(seed, now).unwrap());
     s.lp.sync(x, from).unwrap();
     let xt = s.lp.peers[x].engine.tid();

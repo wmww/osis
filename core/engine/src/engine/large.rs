@@ -634,7 +634,7 @@ impl Engine {
             }
             cands.extend(self.aspects(t)?.into_iter().map(|ak| (*t, ak)));
         }
-        let now = self.now().0;
+        let now = self.core.now().0;
         let mut m = super::Mutation::new();
         m.fresh.clone_from(&held);
         for (tid, ak) in cands {

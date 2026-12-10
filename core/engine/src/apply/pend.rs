@@ -310,7 +310,7 @@ mod tests {
         let mut copy = (*blob).clone();
         copy.parts.retain(|p| p.ai == ai);
         let mut m = Mutation::new();
-        m.set(t, &ct::PURGE, &lp.peers[0].engine.now()).unwrap();
+        m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
         m.purge_commit(c, t, log.clone());
         lp.peers[0].commit(m).unwrap();
         let e = &mut lp.peers[0].engine;

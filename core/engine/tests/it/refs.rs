@@ -434,7 +434,7 @@ fn known_references_are_a_scan_of_held_values_plain() {
             if (10..16).contains(&kind) {
                 by = 0;
             }
-            let now = lp.peers[by].engine.now();
+            let now = lp.peers[by].engine.wall();
             let mut m = Mutation::new();
             let a = ak(HELD[rng.below(2) as usize]);
             let mut expiring = false;
@@ -486,7 +486,7 @@ fn known_references_are_a_scan_of_held_values_plain() {
                     if let Some(item) = held.get(rng.below(held.len() as u64) as usize).and_then(|(c, a)| lp.peers[0].engine.purge_item(c, t, a.clone())) {
                         // a purge request writes the purge time, new each time
                         lp.advance(1);
-                        m.set(t, &ct::PURGE, &lp.peers[0].engine.now()).unwrap();
+                        m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
                         m.purge(item);
                     }
                 }
@@ -663,7 +663,7 @@ fn an_expired_fires_references_go() {
     let mut lp = net(1, 0);
     let t = new_thing(&mut lp, 0);
     set_setting(&mut lp, 0, t, &r2_setting(false));
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let mut m = Mutation::new();
     m.set(t, &ak(SIG), &Value::Weak(t)).unwrap();
     m.expires(t, &ak(SIG), Time(now.0 + 1_000)).unwrap();

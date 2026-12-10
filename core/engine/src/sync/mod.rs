@@ -1058,9 +1058,10 @@ impl Engine {
         self.core.time.reached(t.0)
     }
 
-    /// The writer's time is `now` (`memo::Clock::set`).
+    /// A step of the driver's begins at `now` (`memo::Clock::set`; `Engine::step_to_now`).
     pub fn set_now(&mut self, now: Time) {
         self.core.time.set(now.0);
+        self.core.mono = self.mono();
     }
 
 }
@@ -1076,7 +1077,7 @@ mod tests_clock {
     fn reached_wakes_at_its_time() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
         let e = &mut lp.peers[0].engine;
-        let now = e.now();
+        let now = e.wall();
         e.set_now(now);
         let t = Time(now.0 + 10_000);
         let mut fx: osis_base::memo::Effects<u8, bool> = osis_base::memo::Effects::new("test follower");

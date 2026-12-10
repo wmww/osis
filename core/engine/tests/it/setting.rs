@@ -253,7 +253,7 @@ fn a_setting_is_kept_for_bodies_not_held() {
     set(&mut lp, 0, d, &setting(&[(A, keep(3 * DAY))]));
     lp.peers[0].engine.snapshot(&d, &ak("retention^.0")).unwrap().unwrap();
     lp.advance(DAY);
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     lp.peers[0].engine.set_now(now);
     assert!(lp.peers[0].engine.covered_drops(&s0).unwrap().is_empty(), "kept: a body replaced under it may still be in history");
     for c in [v1, v2] {
@@ -263,7 +263,7 @@ fn a_setting_is_kept_for_bodies_not_held() {
     assert!(listed(&mut lp.peers[1], &v1, d));
     assert!(listed(&mut lp.peers[0], &v1, d), "judged under S0, as at Bob");
     lp.advance(3 * DAY);
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     lp.peers[0].engine.set_now(now);
     assert!(!listed(&mut lp.peers[0], &v1, d));
     assert_eq!(lp.peers[0].engine.covered_drops(&s0).unwrap(), vec![(d, ak("retention^.0"))], "nothing replaced under it is in history any more");
@@ -281,7 +281,7 @@ fn settings_go_oldest_first() {
     set(&mut lp, 2, d, &setting(&[(A, History::FOREVER)]));
     lp.sync_all().unwrap();
     lp.advance(DAY);
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     lp.peers[0].engine.set_now(now);
     assert!(lp.peers[0].engine.part_keeps(&s1).unwrap().iter().all(|k| *k > now.0), "kept while S0 is held");
 }
@@ -305,7 +305,7 @@ fn heard_late() -> (LocalPeer, Tid, CommitId, Package) {
     let px = pack(&mut lp, 2, &x);
     lp.deliver(1, &px).unwrap();
     lp.advance(2 * DAY);
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     lp.peers[0].engine.set_now(now);
     assert_eq!(lp.peers[0].engine.covered_drops(&v1).unwrap(), vec![(d, ak(A))], "out of history at Alice");
     lp.peers[0].engine.drop_body(&v1, &d, &ak(A)).unwrap();
@@ -335,7 +335,7 @@ fn a_body_fetched_back_does_not_drop_before_it_arrives() {
     let ai = lp.peers[0].engine.header(&v1).unwrap().aspects.iter().position(|a| a.ak == ak(A)).unwrap();
     assert!(lp.peers[0].engine.core.ix.commits.get(&v1).unwrap().missing(ai));
     for _ in 0..2 {
-        let now = lp.peers[0].engine.now();
+        let now = lp.peers[0].engine.wall();
         lp.peers[0].engine.set_now(now);
         assert!(lp.peers[0].engine.covered_drops(&v1).unwrap().is_empty(), "no cover drops it while missing");
         lp.advance(DAY);
@@ -376,7 +376,7 @@ fn value_beaten_only_by_an_expiring_one_lives() {
     let v1 = put(&mut lp, 1, d, "one");
     lp.sync_all().unwrap();
     let mut m = Mutation::new();
-    let end = lp.peers[1].engine.now().0 + HOUR;
+    let end = lp.peers[1].engine.wall().0 + HOUR;
     m.expires(d, &ak(A), Time(end)).unwrap();
     m.set(d, &ak(A), &s("brief")).unwrap();
     lp.peers[1].commit(m).unwrap().unwrap();
@@ -418,7 +418,7 @@ fn an_outlasted_expiring_write_drops_under_a_cover_ending_with_it() {
     let snaps = |p: &mut Peer| p.engine.commit_ids().iter().filter(|c| p.engine.header(c).is_some_and(|h| h.kind == osis_commit::Kind::ContentSnapshot && h.aspects.iter().any(|x| x.ak == ak(A)))).count();
     let brief = |lp: &mut LocalPeer, v: &str, hours: u64| {
         let mut m = Mutation::new();
-        let end = lp.peers[1].engine.now().0 + hours * HOUR;
+        let end = lp.peers[1].engine.wall().0 + hours * HOUR;
         m.expires(d, &ak(A), Time(end)).unwrap();
         m.set(d, &ak(A), &s(v)).unwrap();
         lp.peers[1].commit(m).unwrap().unwrap()
@@ -487,7 +487,7 @@ fn covers_settle_over_mixed_lifetimes_and_skewed_clocks() {
     let write = |lp: &mut LocalPeer, writes: &mut Vec<(CommitId, Vec<u64>)>, i: usize, fs: &[(u64, Value)], mins: Option<u64>| {
         let mut m = Mutation::new();
         if let Some(x) = mins {
-            let end = lp.peers[i].engine.now().0 + x * 60_000;
+            let end = lp.peers[i].engine.wall().0 + x * 60_000;
             m.expires(d, &k, Time(end)).unwrap();
         }
         for (f, v) in fs {
@@ -517,7 +517,7 @@ fn covers_settle_over_mixed_lifetimes_and_skewed_clocks() {
         let lasts = |e: Option<u64>| e.unwrap_or(u64::MAX);
         let live: usize = meta.iter().filter_map(|x| x.3).collect::<BTreeSet<_>>().len();
         for i in 0..3 {
-            let now = lp.peers[i].engine.now().0;
+            let now = lp.peers[i].engine.wall().0;
             let alive = |e: Option<u64>| e.is_none_or(|e| e > now);
             let field = |f: u64| meta.iter().filter(|x| x.1.contains(&f) && alive(x.3)).max_by_key(|x| x.2).map(|x| x.0);
             let mut want = std::collections::BTreeMap::new();
@@ -633,7 +633,7 @@ fn concurrent_admins_keep_purge_on_replace() {
     let v3 = put(&mut lp, 1, d, "three");
     let pk: Vec<Package> = [(0, &p), (1, &v0), (1, &v1), (2, &k), (1, &v2), (1, &v3)].into_iter().map(|(i, c)| pack(&mut lp, i, c)).collect();
     let rest = [&pk[1], &pk[2], &pk[4], &pk[5]];
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let mut alone = fresh(d, &base, &[&pk[3], rest[0], rest[1], rest[2], rest[3]], now);
     assert!(!listed(&mut alone, &v0, d), "replaced before every setting it holds: under none");
     assert!(listed(&mut alone, &v1, d), "replaced after the keep: that node never heard of the purge");
@@ -658,7 +658,7 @@ fn purge_on_replace_never_listed_ahead_of_the_clock() {
     let v2 = put(&mut lp, 1, d, "two");
     let pks = [pack(&mut lp, 0, &k), pack(&mut lp, 0, &x), pack(&mut lp, 1, &v1), pack(&mut lp, 1, &v2)];
     // half an hour behind the writer
-    let at = Time(lp.peers[0].engine.now().0 - HOUR / 2);
+    let at = Time(lp.peers[0].engine.wall().0 - HOUR / 2);
     let mut p = fresh(d, &base, &[&pks[0], &pks[1], &pks[2], &pks[3]], at);
     assert!(p.engine.body_not_dropped(&v1, &d, &ak(A)), "a reader holds it until a writer covers it");
     assert!(!listed(&mut p, &v1, d), "never history");
@@ -680,7 +680,7 @@ fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
     lp.advance(1_000);
     let v2 = put(&mut lp, 1, d, "two");
     let pks = [pack(&mut lp, 0, &x), pack(&mut lp, 1, &v1), pack(&mut lp, 0, &k), pack(&mut lp, 1, &v2)];
-    let at = Time(lp.peers[0].engine.now().0 - HOUR / 2);
+    let at = Time(lp.peers[0].engine.wall().0 - HOUR / 2);
     let mut p = fresh(d, &base, &[&pks[0], &pks[1], &pks[2], &pks[3]], at);
     let r = p.engine.header(&v2).unwrap().ts.wall_ms().0;
     let mut fx: osis_base::memo::Effects<(), Vec<u64>> = osis_base::memo::Effects::new("test keeps");
@@ -688,7 +688,7 @@ fn a_replacement_ahead_of_the_clock_bounds_until_reached() {
     let (_, first) = fx.settle(&(), || p.engine.part_keeps(&v1).unwrap()).unwrap();
     assert_eq!(first, vec![r], "bounded by its replacement ahead of the clock");
     p.clock.advance(HOUR);
-    let now = p.engine.now();
+    let now = p.engine.wall();
     p.engine.set_now(now);
     assert_eq!(fx.due(), vec![()], "the clock passing the replacement moves it");
     let (_, after) = fx.settle(&(), || p.engine.part_keeps(&v1).unwrap()).unwrap();
@@ -729,7 +729,7 @@ fn a_part_keeps_by_its_own_aspect() {
         let mut m = Mutation::new();
         m.set(d, &ak(kept), &s("l")).unwrap();
         lp.peers[1].commit(m).unwrap().unwrap();
-        let r = lp.peers[1].engine.now().0;
+        let r = lp.peers[1].engine.wall().0;
         lp.advance(1_000);
         let e = &mut lp.peers[1].engine;
         assert_eq!((part_keep(e, &c, &d, &ak(kept)), part_keep(e, &c, &d, &ak(other))), (r + HOUR, 0), "{kept}: kept by its own replacement alone");
@@ -758,7 +758,7 @@ fn purge_on_replace_part_goes_whatever_its_commit_keeps() {
     let c = both(&mut lp, "one");
     lp.sync_all().unwrap();
     both(&mut lp, "two");
-    let r = lp.peers[1].engine.now().0 - 1_000;
+    let r = lp.peers[1].engine.wall().0 - 1_000;
     lp.sync_all().unwrap();
     // at the writer, and at the admins that held the whole body before the replacement came
     for (i, p) in lp.peers.iter_mut().enumerate() {
@@ -788,7 +788,7 @@ fn two_admins_at_one_stamp_ordered_by_key() {
         let v1 = put(&mut lp, 1, d, "one");
         let v2 = put(&mut lp, 1, d, "two");
         let pks = [pack(&mut lp, keeper, &k), pack(&mut lp, other, &n), pack(&mut lp, 1, &v1), pack(&mut lp, 1, &v2)];
-        let now = lp.peers[1].engine.now();
+        let now = lp.peers[1].engine.wall();
         for order in [[0, 1, 2, 3], [1, 0, 2, 3], [2, 3, 1, 0], [3, 0, 2, 1]] {
             let mut p = fresh(d, &base, &order.map(|i| &pks[i]), now);
             assert_eq!(listed(&mut p, &v1, d), keeps, "keeper {keeper}, {order:?}: the later by key is in force");
@@ -855,13 +855,13 @@ fn a_body_leaving_redates_what_it_replaced() {
 fn drop_allowed(p: &mut Peer, d: Tid, a: &str, s: CommitId, order: &[CommitId], watch: &[CommitId]) -> Vec<CommitId> {
     let k = ak(a);
     let listed = |p: &mut Peer| -> Vec<Option<(bool, bool)>> {
-        let now = p.engine.now().0;
+        let now = p.engine.wall().0;
         watch.iter().map(|c| p.engine.body_not_dropped(c, &d, &k).then(|| (p.engine.listed_at(c, &[(d, k.clone())]).unwrap(), p.engine.part_keeps(c).unwrap().iter().any(|x| *x > now)))).collect()
     };
     let before = listed(p);
     let mut dropped = Vec::new();
     for c in order {
-        let now = p.engine.now().0;
+        let now = p.engine.wall().0;
         if !p.engine.body_not_dropped(c, &d, &k) || p.engine.drop_from(c, &d, &k).unwrap() > now || p.engine.covered(&s, c, &d, &k).unwrap() != Some(true) {
             continue;
         }
@@ -965,7 +965,7 @@ fn vouched_copy_dates_at_its_write() {
     assert!(lp.peers[0].engine.body_not_dropped(&w, &d, &ak(A)) && !listed(&mut lp.peers[0], &w, d), "W held, out of history");
     let e = &mut lp.peers[0].engine;
     let s2 = e.snapshot(&d, &ak(A)).unwrap().unwrap();
-    assert!(e.covered(&s2, &b, &d, &ak(A)).unwrap() == Some(true) && e.drop_from(&b, &d, &ak(A)).unwrap() <= e.now().0);
+    assert!(e.covered(&s2, &b, &d, &ak(A)).unwrap() == Some(true) && e.drop_from(&b, &d, &ak(A)).unwrap() <= e.wall().0);
     e.drop_body(&b, &d, &ak(A)).unwrap();
     assert_eq!(e.replaced_at(&w, &d, &ak(A)).unwrap(), Some(e.header(&x).unwrap().ts), "W still dies at X");
     assert!(!listed(&mut lp.peers[0], &w, d), "a covered drop moved W back into history");
@@ -981,7 +981,7 @@ type Standing = (bool, bool, Option<(Vec<u64>, Option<osis_base::Ts>)>);
 
 /// `Standing` of `c` on `a` (`None`: dropped).
 fn standing(p: &mut Peer, c: &CommitId, d: Tid, a: &str) -> Option<Standing> {
-    let now = p.engine.now().0;
+    let now = p.engine.wall().0;
     if !p.engine.body_not_dropped(c, &d, &ak(a)) {
         return None;
     }
@@ -1051,7 +1051,7 @@ fn covered_drops_history(seed: u64) -> usize {
     ids.sort();
     let packs: Vec<Package> = ids.iter().filter_map(|(_, c)| lp.peers[0].engine.package(c).unwrap()).collect();
     let packs = Base { packs, told: told_fresh(&mut lp) };
-    let mut p = fresh(d, &packs, &[], lp.peers[0].engine.now());
+    let mut p = fresh(d, &packs, &[], lp.peers[0].engine.wall());
     let p = &mut p;
     let on: Vec<(CommitId, &str)> =
         p.engine.commit_ids().into_iter().flat_map(|c| [A, B].map(|a| (c, a))).filter(|(c, a)| p.engine.header(c).is_some_and(|h| h.aspects.iter().any(|x| x.ak == ak(a)))).collect();
@@ -1064,7 +1064,7 @@ fn covered_drops_history(seed: u64) -> usize {
     let mut dropped = 0;
     for (c, a) in &order {
         let k = ak(a);
-        let now = p.engine.now().0;
+        let now = p.engine.wall().0;
         if !p.engine.body_not_dropped(c, &d, &k) || p.engine.drop_from(c, &d, &k).unwrap() > now {
             continue;
         }
@@ -1126,7 +1126,7 @@ fn an_unkept_part_dates_no_other_part() {
     let e = &mut lp.peers[0].engine;
     e.keep_bodies(true);
     let snap = e.snapshot(&d, &ak(other)).unwrap().unwrap();
-    assert!(e.covered(&snap, &b, &d, &ak(other)).unwrap() == Some(true) && e.drop_from(&b, &d, &ak(other)).unwrap() <= e.now().0);
+    assert!(e.covered(&snap, &b, &d, &ak(other)).unwrap() == Some(true) && e.drop_from(&b, &d, &ak(other)).unwrap() <= e.wall().0);
     let before = (e.part_keeps(&w).unwrap(), e.replaced_at(&w, &d, &ak(kept)).unwrap(), e.replaced_at(&w, &d, &ak(other)).unwrap());
     let live: Vec<u64> = e.header(&w).unwrap().aspects.iter().map(|a| if a.ak == ak(kept) { u64::MAX } else { 0 }).collect();
     assert_eq!(before, (live, None, None), "W's kept part current (kept while live), its other part undated");
@@ -1163,7 +1163,7 @@ fn history_follows_the_setting_and_leaving_is_told_in_any_order() {
     let v1 = put(&mut lp, 1, d, "one");
     let v2 = put(&mut lp, 1, d, "two");
     let pks = [pack(&mut lp, 0, &x), pack(&mut lp, 1, &v1), pack(&mut lp, 1, &v2)];
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     let orders = [[0, 1, 2], [1, 0, 2], [1, 2, 0], [2, 1, 0], [0, 2, 1], [2, 0, 1]].map(|o| (o, false));
     for (order, restart) in orders.into_iter().chain([([1, 2, 0], true)]) {
         let mut p = fresh(d, &base, &order.map(|i| &pks[i]), now);
@@ -1271,7 +1271,7 @@ fn a_snapshot_is_told_leaving_history() {
 fn a_late_row_leaves_no_earlier_than_replaced() {
     let (mut lp, d) = setup();
     let base = base(&mut lp);
-    let early = lp.peers[0].engine.now();
+    let early = lp.peers[0].engine.wall();
     let keep = set(&mut lp, 0, d, &setting(&[(A, keep(10 * 60_000))]));
     let v = put(&mut lp, 0, d, "alice");
     lp.sync_all().unwrap();
@@ -1283,7 +1283,7 @@ fn a_late_row_leaves_no_earlier_than_replaced() {
     p.engine.listen_commits(std::sync::Arc::new(|_: &Tid| true));
     p.drain_events();
     let told = |p: &mut Peer| -> Vec<CommitId> { p.drain_events().into_iter().filter_map(|e| if let osis_engine::Event::Commits(ch) = e { Some(ch.iter().filter(|x| x.tid == d).map(|x| x.id).collect::<Vec<_>>()) } else { None }).flatten().collect() };
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     p.clock.set(now);
     p.tick().unwrap();
     assert!(listed(&mut p, &v, d) && !told(&mut p).contains(&v), "in history, not told");
@@ -1302,7 +1302,7 @@ fn value_beaten_only_by_an_expiring_one_reads_again_kept() {
     set(&mut lp, 2, d, &setting(&[(A, keep(10 * HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
     let mut m = Mutation::new();
-    let end = lp.peers[1].engine.now().0 + HOUR;
+    let end = lp.peers[1].engine.wall().0 + HOUR;
     m.expires(d, &ak(A), Time(end)).unwrap();
     m.set(d, &ak(A), &s("brief")).unwrap();
     lp.peers[1].commit(m).unwrap().unwrap();
@@ -1332,7 +1332,7 @@ fn judging_beside_an_expiring_write_reads_no_judging_state() {
     let add = |lp: &mut LocalPeer, v: &str, brief: bool| {
         let mut m = Mutation::new();
         if brief {
-            let end = lp.peers[1].engine.now().0 + HOUR;
+            let end = lp.peers[1].engine.wall().0 + HOUR;
             m.expires(d, &ak(L), Time(end)).unwrap();
         }
         m.op(d, &LIST, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Insert { at: 0, items: vec![s(v)] } }).unwrap();
@@ -1358,7 +1358,7 @@ fn a_value_overwritten_only_by_an_expiring_one_is_not_replaced() {
     set(&mut lp, 2, d, &setting(&[(A, keep(10 * HOUR))]));
     let v1 = put(&mut lp, 1, d, "one");
     let mut m = Mutation::new();
-    let end = lp.peers[1].engine.now().0 + HOUR;
+    let end = lp.peers[1].engine.wall().0 + HOUR;
     m.expires(d, &ak(A), Time(end)).unwrap();
     m.set(d, &ak(A), &s("brief")).unwrap();
     let x = lp.peers[1].commit(m).unwrap().unwrap();
@@ -1389,7 +1389,7 @@ fn an_own_value_overwritten_only_by_an_expiring_one_is_kept_under_others_covers(
     let (mut lp, d) = setup();
     let v1 = put(&mut lp, 0, d, "one");
     let mut m = Mutation::new();
-    let end = lp.peers[1].engine.now().0 + HOUR;
+    let end = lp.peers[1].engine.wall().0 + HOUR;
     m.expires(d, &ak(A), Time(end)).unwrap();
     m.set(d, &ak(A), &s("brief")).unwrap();
     let x = lp.peers[1].commit(m).unwrap().unwrap();
@@ -1417,7 +1417,7 @@ fn an_own_root_reset_is_kept_under_others_covers_while_only_an_expiring_write_fo
     let r = lp.peers[0].commit(m).unwrap().unwrap();
     lp.advance(1_000);
     let mut m = Mutation::new();
-    let end = lp.peers[1].engine.now().0 + HOUR;
+    let end = lp.peers[1].engine.wall().0 + HOUR;
     m.expires(d, &ak(A), Time(end)).unwrap();
     m.set(d, &ak(A), &s("brief")).unwrap();
     let x = lp.peers[1].commit(m).unwrap().unwrap();
@@ -1469,7 +1469,7 @@ fn heard_in_any_order(seed: u64) -> usize {
     }
     lp.sync_all().unwrap();
     lp.advance(below(30 * 60_000));
-    let at = lp.peers[0].engine.now();
+    let at = lp.peers[0].engine.wall();
     let mut new: Vec<(osis_base::Ts, CommitId)> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !known.contains(c)).map(|c| (lp.peers[0].engine.header(&c).unwrap().ts, c)).collect();
     new.sort();
     let packs: Vec<(CommitId, Package)> = new.iter().filter_map(|(_, c)| Some((*c, lp.peers[0].engine.package(c).unwrap()?))).collect();
@@ -1526,7 +1526,7 @@ fn a_drop_made_before_any_setting_is_fetched_back_by_one_stamped_earlier() {
     let b2 = put(&mut lp, 1, d, "v2");
     lp.sync_all().unwrap();
     let s2 = lp.peers[0].engine.snapshot(&d, &ak(A)).unwrap().unwrap();
-    let at = lp.peers[0].engine.now();
+    let at = lp.peers[0].engine.wall();
     let [px, p1, ps1, p2, ps2] = [x, b1, s1, b2, s2].map(|c| pack(&mut lp, 0, &c));
     let mut p = fresh(d, &base, &[&p1, &ps1, &p2, &ps2], at);
     assert!(p.engine.covered_drops(&s1).unwrap().contains(&(d, ak(A))), "no setting held: covered, nothing keeps it");
@@ -1555,7 +1555,7 @@ fn of_two_snapshots_at_one_stamp_the_lower_keeps_the_history() {
     assert_eq!(ts(&mut lp, &s0), ts(&mut lp, &s2), "one stamp");
     let b2 = put(&mut lp, 1, d, "v2");
     lp.sync_all().unwrap();
-    let at = lp.peers[0].engine.now();
+    let at = lp.peers[0].engine.wall();
     let packs: Vec<Package> = [x, b1, s0, s2, b2].iter().map(|c| pack(&mut lp, 0, c)).collect();
     let mut p = fresh(d, &base, &packs.iter().collect::<Vec<_>>(), at);
     let (lo, hi) = (s0.min(s2), s0.max(s2));

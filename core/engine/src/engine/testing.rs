@@ -88,7 +88,7 @@ impl Engine {
                 loads: self.loads,
                 store_rng: self.store_rng.test_copy(),
                 rng: self.rng.test_copy(),
-                core: self.core.test_copy(clock.clone()),
+                core: self.core.test_copy(),
                 eph: self.eph.clone(),
                 clock,
                 cfg: self.cfg.clone(),

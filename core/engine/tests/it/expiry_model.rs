@@ -122,7 +122,7 @@ fn drop_covered_by(e: &mut osis_engine::Engine, s: &CommitId, t: &Tid, a: &Ak) {
 fn run(h: &Holder, e1: Option<u64>, c2: Option<Option<u64>>) {
     let (mut lp, t) = six();
     let k = ak(h.ak);
-    let now0 = lp.peers[0].engine.now().0;
+    let now0 = lp.peers[0].engine.wall().0;
     let at = |x: Option<u64>| x.map(|x| now0 + x);
     let mut m = Mutation::new();
     if let Some(x) = at(e1) {
@@ -171,7 +171,7 @@ fn run(h: &Holder, e1: Option<u64>, c2: Option<Option<u64>>) {
     let read = |lp: &mut LocalPeer, i: usize| (h.entry)(lp.peers[i].engine.get(&t, &k).unwrap());
     // every holder reads the entry by the model, and the whole aspect alike
     let check = |lp: &mut LocalPeer, when: &str| {
-        let now = lp.peers[0].engine.now().0;
+        let now = lp.peers[0].engine.wall().0;
         let want = (h.expect)(live(e1, now), c2.map(|e| live(e, now)));
         let whole = lp.peers[0].engine.get(&t, &k).unwrap();
         for i in 0..6 {
@@ -212,7 +212,7 @@ fn run(h: &Holder, e1: Option<u64>, c2: Option<Option<u64>>) {
             } else {
                 assert_eq!(lp.peers[1].engine.state(&t, &k).unwrap(), None, "{}: no snapshot of a held state", h.name);
             }
-            let now = lp.peers[0].engine.now().0;
+            let now = lp.peers[0].engine.wall().0;
             // the expiring commits still live, which no snapshot covers, and lasting commit 1 where
             // the snapshot does not cover it
             for (p, e) in pks.iter().zip([Some(e1), c2]) {
@@ -262,7 +262,7 @@ fn forged_copies(lp: &mut LocalPeer, t: Tid, copy: &Value) -> Vec<Value> {
     }
     lp.sync_all().unwrap();
     lp.advance(1_000);
-    let now0 = lp.peers[0].engine.now().0;
+    let now0 = lp.peers[0].engine.wall().0;
     let mut m = Mutation::new();
     m.expires(t, &k, Time(now0 + HOUR)).unwrap();
     m.op(t, &k, PathOp { path: vec![PathSeg::Key(s("m0399"))], op: Op::Set(s("secret")) }).unwrap();
@@ -281,7 +281,7 @@ fn forged_copies(lp: &mut LocalPeer, t: Tid, copy: &Value) -> Vec<Value> {
     let mut w = osis_crdt::Writer::new(h.ts, asrc, x.lo);
     let f = osis_crdt::diff(&mut w, Some(&st), &osis_crdt::AnyView, &v).unwrap().unwrap();
     lp.advance(1_000);
-    let now = osis_base::Ts::make(lp.peers[1].engine.now(), 0).unwrap();
+    let now = osis_base::Ts::make(lp.peers[1].engine.wall(), 0).unwrap();
     let forged = forge_snapshot(lp, 1, t, &k, now, f);
     for i in 0..3 {
         assert!(matches!(lp.peers[i].receive(&forged, Vec::new()), Ok(osis_engine::Ingested::Applied(_))), "peer {i}: the snapshot applies");

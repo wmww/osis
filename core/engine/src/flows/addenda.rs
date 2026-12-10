@@ -342,7 +342,7 @@ fn decide_due(tx: &mut Tx<'_>, ds: &mut Decides) -> Result<()> {
 
 /// Reports a judgement or write of removal `r`'s addenda failing.
 fn report(tx: &mut Tx<'_>, r: CommitId, e: &crate::Error) {
-    tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::OwnWriteFailed, tids: Vec::new(), commit: Some(r), peer: None, detail: e.to_string() }, tx.core.hlc.mono());
+    tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::OwnWriteFailed, tids: Vec::new(), commit: Some(r), peer: None, detail: e.to_string() }, tx.core.mono);
 }
 
 /// What removal `r` owes at this node and may write now (`Owes`; `Core::addenda_owed` follows
@@ -519,8 +519,9 @@ fn unvouched(core: &Core, r: &CommitId, g: &Gathered, me: Tid) -> BTreeMap<Tid, 
     if !g.applies {
         return out;
     }
-    // an addendum is positioned after R: applying R moved the clock past its `ts` (`Hlc::observe`)
-    debug_assert!(core.ix.commits.get(r).is_none_or(|m| core.hlc.peek() > m.view.ts), "the clock is past an applied removal's ts");
+    // an addendum is positioned after R: applying R moved the HLC to its `ts` (`Hlc::observe`),
+    // so every `ts` this node stamps from then on is past it
+    debug_assert!(core.ix.commits.get(r).is_none_or(|m| core.hlc.last() >= m.view.ts), "the HLC is at or past an applied removal's ts");
     for (n, cs) in &g.addenda {
         let held: Vec<(&CommitId, &BTreeSet<Role>)> = cs.iter().filter(|(c, _)| core.ix.commits.contains_key(c)).collect();
         // a valid addendum of this node's on N against R listing the commit, read by R

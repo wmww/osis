@@ -393,6 +393,7 @@ impl Peer {
     /// a clock of its own: one setup, then several paths from it.
     pub fn fork(&self, seed: u64) -> Result<Peer> {
         let clock = Arc::new(ManualClock::new(self.clock.now_wall_ms()));
+        clock.ticking(self.clock.tick());
         let (backend, root) = (self.backend.copy(), self.root.copy());
         let blob_disk = (self.blob_disk.0.copy(), self.blob_disk.1.copy());
         let c: Arc<dyn Clock> = clock.clone();
@@ -412,6 +413,7 @@ impl Peer {
     pub fn copy(&mut self) -> Result<Peer> {
         osis_base::copying::copying(|| {
             let clock = Arc::new(ManualClock::new(self.clock.now_wall_ms()));
+            clock.ticking(self.clock.tick());
             let c: Arc<dyn Clock> = clock.clone();
             let mut engine = self.engine.test_copy(c)?;
             let pending: Vec<Event> = self.events.try_iter().collect();
@@ -873,7 +875,7 @@ impl LocalPeer {
     /// Its index and account.
     #[allow(clippy::indexing_slicing)] // indices of the net
     pub fn add_account(&mut self, seed: u64) -> Result<(usize, Account)> {
-        let t = self.peers.first().map_or(Time(0), |p| p.engine.now());
+        let t = self.peers.first().map_or(Time(0), |p| p.engine.wall());
         let mut p = Peer::new(seed, t)?;
         let acc = make_account(&mut p.engine)?;
         self.peers.push(p);
@@ -1084,7 +1086,7 @@ impl LocalPeer {
     /// tells it of the grant (`tell_apart`).
     #[allow(clippy::panic, clippy::indexing_slicing)] // test harness: a setup that fails fails the test (and a peer index past the net)
     pub fn fresh_reader(&mut self, admin: usize, t: Tid, seed: u64) -> Peer {
-        let mut p = Peer::new(seed, self.peers[admin].engine.now()).unwrap_or_else(|e| panic!("fresh node: {e}"));
+        let mut p = Peer::new(seed, self.peers[admin].engine.wall()).unwrap_or_else(|e| panic!("fresh node: {e}"));
         let acc = make_account(&mut p.engine).unwrap_or_else(|e| panic!("account: {e}"));
         self.take_from(&mut p, admin).unwrap_or_else(|e| panic!("deliver: {e}"));
         show_thing(&mut p.engine, &acc.thing, &mut self.peers[admin]).unwrap_or_else(|e| panic!("show: {e}"));
@@ -1739,6 +1741,13 @@ impl LocalPeer {
     pub fn advance(&mut self, ms: u64) {
         for p in &self.peers {
             p.clock.advance(ms);
+        }
+    }
+
+    /// Every clock moves on by `ms` at each wall reading from now on (`ManualClock::ticking`).
+    pub fn ticking(&mut self, ms: u64) {
+        for p in &self.peers {
+            p.clock.ticking(ms);
         }
     }
 }

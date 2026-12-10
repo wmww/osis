@@ -322,7 +322,7 @@ pub(crate) fn copy_expiry(copies: &Copies) -> Result<Option<u64>> {
 /// ephemeral commit's undo is a memory commit). `confined`: every write it makes is held to `acts_for`'s roles (`Engine::revert_as`).
 /// `Misuse("nothing to undo")` when it writes nothing (`undo_writes`).
 pub(crate) fn undo_in(tx: &mut Tx<'_>, target: CommitId, acts_for: Tid, ts: Option<Ts>, confined: bool) -> Result<CommitId> {
-    let ts = ts.unwrap_or_else(|| tx.core.hlc.next());
+    let ts = ts.unwrap_or_else(|| tx.core.next_ts());
     let Some((deltas, nonce)) = undo_writes(tx, target, ts)? else { return Err(Error::Misuse("nothing to undo")) };
     let node = tx.core.tid();
     // roles: its own commit applies only if valid here, as at every receiver (`apply_local`)
@@ -541,7 +541,7 @@ impl Engine {
     pub(crate) fn check_revert(&mut self, c: CommitId) -> Result<bool> {
         let memory = self.core.ix.commits.get(&c).is_some_and(|m| m.view.memory);
         // a read stamps nothing: the clock is not stepped
-        let ts = self.core.hlc.peek();
+        let ts = self.core.peek_ts();
         self.read(|tx| tx.in_class(memory, |tx| undo_writes(tx, c, ts)).map(|w| w.is_some()))
     }
 
@@ -555,7 +555,7 @@ impl Engine {
     /// (`Engine::revert_as`), before anything applies.
     pub(crate) fn revert_inner(&mut self, c: CommitId, acts_for: Tid, confined: bool) -> Result<Reverted> {
         let memory = self.core.ix.commits.get(&c).is_some_and(|m| m.view.memory);
-        let ts = self.core.hlc.next();
+        let ts = self.core.next_ts();
         let done = self.run(|tx| {
             let mut m = Mutation::new();
             m.act_as(acts_for).undo(c);
@@ -844,7 +844,7 @@ mod tests {
     fn pre_state_at_a_reset_gone_or_invalid() {
         for case in ["expired", "purged", "invalid"] {
             let (mut lp, t, x, keep) = two();
-            let expires = (case == "expired").then(|| Time(lp.peers[0].engine.now().0 + 100));
+            let expires = (case == "expired").then(|| Time(lp.peers[0].engine.wall().0 + 100));
             replace(&mut lp, 0, t, &x, map_of(&[("j", 1)]), keep, None);
             lp.sync_all().unwrap();
             let r = replace(&mut lp, 1, t, &x, map_of(&[("r", 1)]), keep, expires);

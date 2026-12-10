@@ -564,7 +564,7 @@ pub(crate) fn write_expiring(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, owed: &BTreeSe
         // stamped at or past its expiry (this node's clock ahead of its wall clock: a peer's
         // fast clock read), a snapshot ending then is invalid (spec/history.md §9) and its value
         // has ended by the writer's clock: none is written, so its copy never outlives the value
-        let ts = tx.core.hlc.next();
+        let ts = tx.core.next_ts();
         if t <= ts.wall_ms().0 {
             continue;
         }
@@ -1273,7 +1273,7 @@ fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: 
         m.sweep(tid, ak.clone(), tx.core.schemas.get(ak.as_str()).cloned());
         crate::engine::write::commit_in(tx, m)?;
     }
-    let ts = tx.core.hlc.next();
+    let ts = tx.core.next_ts();
     if may_snapshot(tx, &tid, &ak, memory, ts)? != MayWrite::Yes {
         return Err(Error::Permission { tid, needs: osis_base::Role::Write });
     }
@@ -1370,7 +1370,7 @@ pub(crate) fn compacted(ak: &Ak) -> bool {
 fn owed_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<Option<Error>> {
     let Some(held) = tx.core.ix.resnapshots_owed.get(tid).and_then(|m| m.get(ak)).cloned() else { return Ok(None) };
     let memory = ak.ephemeral();
-    let ts = tx.core.hlc.peek();
+    let ts = tx.core.peek_ts();
     let may = may_snapshot(tx, tid, ak, memory, ts)?;
     if may == MayWrite::Later {
         super::replace::await_cover(tx.core, tid, ak);

@@ -1569,7 +1569,7 @@ fn removal_alone(lp: &mut LocalPeer, i: usize, t: Tid, d: Tid) {
         .engine
         .run(|tx| {
             let mut m = Mutation::new();
-            m.ts = Some(tx.core.hlc.next());
+            m.ts = Some(tx.core.next_ts());
             crate::flows::grants::removal(tx, &mut m, t, d)?;
             m.frontier(osis_perm::Frontier::default());
             crate::engine::Engine::commit_tx(tx, m).map(|_| ())
@@ -1862,7 +1862,7 @@ fn a_destruction_that_falls_gives_access_through_it_back() {
     {
         let e = &mut lp.peers[1].engine;
         let mut m = Mutation::new();
-        let now = e.now();
+        let now = e.wall();
         m.set(t, &ct::PURGE, &now).unwrap();
         m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
         e.commit(m).unwrap().unwrap();
@@ -2146,7 +2146,7 @@ fn lower_q_concurrently(lp: &mut LocalPeer, m: Tid) {
         .engine
         .run(|tx| {
             let mut mu = Mutation::new();
-            mu.ts = Some(tx.core.hlc.next());
+            mu.ts = Some(tx.core.next_ts());
             crate::flows::grants::removal(tx, &mut mu, m, q)?;
             crate::flows::put_grant(&mut mu, m, q, &grant(Role::Read))?;
             mu.frontier(osis_perm::Frontier::default());
@@ -2248,7 +2248,7 @@ fn left_out_ends_with_a_regrant() {
         .engine
         .run(|tx| {
             let mut mu = Mutation::new();
-            mu.ts = Some(tx.core.hlc.next());
+            mu.ts = Some(tx.core.next_ts());
             crate::flows::put_grant(&mut mu, m, d, &grant(Role::Read))?;
             crate::engine::Engine::commit_tx(tx, mu).map(|_| ())
         })

@@ -1386,7 +1386,7 @@ impl Engine {
     /// clock: in memory, no store read (a timer removed without running may leave a false
     /// `true`, which the next `tick` clears); or a failed write's reload (`Engine::reload_owed`).
     pub fn timers_due(&self) -> bool {
-        self.core.timer_floor.min(self.verdicts_next().unwrap_or(u64::MAX)) <= self.now().0 || self.reload_owed()
+        self.core.timer_floor.min(self.verdicts_next().unwrap_or(u64::MAX)) <= self.wall().0 || self.reload_owed()
     }
 
     /// When a stored copy's pend verdict, a part's drop verdict or an aspect's purge-on-replace
@@ -1408,15 +1408,15 @@ impl Engine {
         let core = &self.core;
         let part = first.iter().filter_map(|(k, v)| Some((records::parse_timer(k.get(records::TIMER.len()..)?).ok()?, v.first().copied().unwrap_or(0)))).find(|((t, c, ai), kind)| !core.ticks_aside.contains(&TickUnit::Timer((*t, *c, *ai, *kind)))).map(|((t, _, _), _)| t);
         let live = Some(core.compaction.next_at()).filter(|t| found && *t != u64::MAX);
-        let fallen = (!core.fallen.is_empty()).then(|| self.now().0);
+        let fallen = (!core.fallen.is_empty()).then(|| self.wall().0);
         // a stored copy whose pend verdict turns at a time (a `ts` ahead, an expiry, a signal's
         // keep bound: `apply::pend`), a part's drop verdict, an aspect's purge-on-replace
         // verdict or its history cursor's (`leaving`)
         let drift = self.verdicts_next();
         // a failed write's reload (`Engine::reload_owed`): the tick's transaction runs it
-        let reload = self.reload_owed().then(|| self.now().0);
+        let reload = self.reload_owed().then(|| self.wall().0);
         // blob waits a round takes on (`apply::walks::Walks::due`)
-        let walks = core.walks.due().then(|| self.now().0);
+        let walks = core.walks.due().then(|| self.wall().0);
         Ok(part.into_iter().chain(live).chain(fallen).chain(drift).chain(reload).chain(walks).min())
     }
 
@@ -1845,7 +1845,7 @@ mod tests {
         m.set(t, &x, &Value::Int(2)).unwrap();
         lp.peers[0].commit(m).unwrap();
         let floor = lp.peers[0].engine.header(&body).unwrap().ts.wall_ms().0 + osis_base::format::ROLE_KEEP_MS;
-        let now = lp.peers[0].engine.now().0;
+        let now = lp.peers[0].engine.wall().0;
         lp.advance(floor - now - 1);
         lp.peers[0].tick().unwrap();
         let before = lp.peers[0].engine.body_not_dropped(&body, &t, &x);
@@ -1900,46 +1900,6 @@ mod tests {
         }
         assert_eq!(e.core.ix.forgotten.get(&k), None, "no body left to revert");
         assert!(!e.local_census().unwrap().contains_key("f/"), "no row");
-    }
-
-    // spec/history.md §5 Covered (`bounds::drop_date`): a drop as covered on an aspect no setting
-    // keeps history for is dated at the writer's time, so it stands though the wall clock moved
-    // on during the step (a busy box). Failed: dated at the wall clock, ahead of the time the
-    // drop verdict judges by, `drop_body` refused its own drop (`Misuse`), failing node-sync's
-    // step, which closed every connection.
-    #[test]
-    fn a_drop_as_covered_stands_while_the_wall_clock_moves() {
-        struct Ticking(std::sync::atomic::AtomicU64);
-        impl osis_base::Clock for Ticking {
-            fn now_wall_ms(&self) -> Time {
-                Time(self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
-            }
-            fn mono(&self) -> osis_base::Mono {
-                osis_base::Mono(self.0.load(std::sync::atomic::Ordering::SeqCst))
-            }
-        }
-        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
-        let me = lp.peers[0].engine.tid();
-        let x = Ak::new("x:a.0").unwrap();
-        let mut m = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut m, me);
-        lp.peers[0].commit(m).unwrap();
-        let cs: Vec<CommitId> = (0..3)
-            .map(|v| {
-                lp.advance(1000);
-                let mut m = Mutation::new();
-                m.set(t, &x, &Value::Int(v)).unwrap();
-                lp.peers[0].commit(m).unwrap().unwrap()
-            })
-            .collect();
-        // the same store opened again on a clock that moves at every read
-        let p = lp.peers.remove(0);
-        let now = osis_base::Clock::now_wall_ms(&*p.clock).0;
-        drop(p.engine);
-        let blobs = crate::local_peer::blob_area(&p.blob_disk, 1).unwrap();
-        let mut e = crate::Engine::open(Box::new(p.backend), Box::new(p.root), blobs, crate::engine::Config::default(), std::sync::Arc::new(Ticking(std::sync::atomic::AtomicU64::new(now))), Box::new(osis_crypto::SeededRng::from_u64(1))).unwrap();
-        // under its two later own replaces
-        e.drop_body(&cs[0], &t, &x).unwrap();
     }
 
     // spec/history.md §1 (replaced), scale: a reset killing every write of a filled map dates
@@ -2347,7 +2307,7 @@ mod tests {
         lp.peers[0].commit(m).unwrap();
         lp.hold(t);
         lp.advance(10);
-        let now = lp.peers[0].engine.now();
+        let now = lp.peers[0].engine.wall();
         let mut m = Mutation::new();
         m.set(t, &reg, &Value::Str("brief".into())).unwrap();
         m.expires(t, &reg, Time(now.0 + 1000)).unwrap();
@@ -2504,7 +2464,7 @@ mod tests {
             let p = lp.peers[0].engine.package(&p).unwrap().unwrap();
             lp.advance(10);
             let mut m = Mutation::new();
-            let now = lp.peers[1].engine.now();
+            let now = lp.peers[1].engine.wall();
             m.set(t, &ct::PURGE, &now).unwrap();
             m.purge(osis_commit::PurgeItem::Aspect { tid: t, ak: ct::CREATED.name() });
             let k = lp.peers[1].commit(m).unwrap().unwrap();
@@ -2572,7 +2532,7 @@ mod tests {
     #[test]
     fn a_stripped_cover_gives_back_nothing_expired() {
         let (mut lp, t, _, _, reg, other) = purger_and_writer();
-        let exp = lp.peers[2].engine.now().0 + 1_000;
+        let exp = lp.peers[2].engine.wall().0 + 1_000;
         let set = |lp: &mut LocalPeer, v: &str, expires: bool| {
             lp.advance(10);
             let mut m = Mutation::new();
@@ -3007,7 +2967,7 @@ mod tests {
         lp.peers[0].commit(m).unwrap();
         lp.hold(t);
         lp.advance(10);
-        let expires = lp.peers[0].engine.now().0 + 100_000;
+        let expires = lp.peers[0].engine.wall().0 + 100_000;
         let mut m = Mutation::new();
         m.set(t, &x, &Value::Int(1)).unwrap();
         m.expires_all(Time(expires));

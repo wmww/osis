@@ -230,7 +230,7 @@ impl Node {
     /// A node over `engine`, whose ciphertext door is `store` (`Store::cipher`). Its first
     /// `handle` settles every module.
     pub fn open(engine: Engine, store: Store, cfg: SyncConfig, rng: Box<dyn NodeRng>) -> Node {
-        let (now, mono) = (engine.now(), engine.mono());
+        let (now, mono) = (engine.wall(), engine.mono());
         let store_handle = store.clone();
         let mut driver = Driver { engine_loads: engine.loads(), ..Driver::default() };
         driver.dials.set_node(cfg.key.map(|k| k.0), &cfg.policy);
@@ -990,14 +990,14 @@ impl Node {
         let engine = self.engine.next_timer().ok().flatten().map(Time);
         let clock = self.engine.clock_next();
         let wall = [self.store.next_wake(), self.read.next_wake(), engine, clock].into_iter().flatten().min();
-        let (wall_now, mono) = (self.engine.now(), self.engine.mono());
+        let (wall_now, mono) = (self.engine.wall(), self.engine.mono());
         let wall = wall.map(|t| mono.after(t.0.saturating_sub(wall_now.0)));
         [self.driver.sessions.next_wake(), self.driver.dials.next_wake(), self.opens.next_wake(), self.streams.next_wake(), self.deposits.next_wake(), self.status.next_wake(), wall].into_iter().flatten().min()
     }
 
     /// Reads the clocks into the node's step (`now` and `mono` never go back).
     fn read_clocks(&mut self) {
-        self.now = self.now.max(self.engine.now());
+        self.now = self.now.max(self.engine.wall());
         self.mono = self.mono.max(self.engine.mono());
         self.driver.sessions.set_now(self.now, self.mono);
     }

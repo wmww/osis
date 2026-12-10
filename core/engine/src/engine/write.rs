@@ -343,7 +343,7 @@ pub(crate) struct Writable<V> {
 }
 
 pub(crate) fn writable_split<V>(tx: &mut Tx<'_>, node: Tid, by_thing: BTreeMap<Tid, V>, need: Option<Role>) -> Result<Writable<V>> {
-    let ts = tx.core.hlc.peek();
+    let ts = tx.core.peek_ts();
     let mut w = Writable { now: BTreeMap::new(), unheld: BTreeMap::new(), later: false };
     for (t, v) in by_thing {
         match may_write(tx, node, &t, need, ts)? {
@@ -1416,7 +1416,7 @@ pub(crate) fn commit_mutation(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option
         ready_to_write(tx, node, &m.creates, &things)?;
     }
     // stamped after the rotations it waits for, whose epochs it names
-    let ts = m.ts.unwrap_or_else(|| tx.core.hlc.next());
+    let ts = m.ts.unwrap_or_else(|| tx.core.next_ts());
     // every minting's commit expires with its record (spec/history.md §11 Destruction)
     for (&t, rec) in &m.creates {
         if rec.expires().is_some_and(|x| x <= ts.wall_ms().0) && !tx.core.skip_writer_rules {

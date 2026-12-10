@@ -917,12 +917,12 @@ fn forged_expiring_snapshot_ends_no_lasting_value() {
     put(&mut lp, 0, g, "x");
     lp.sync_all().unwrap();
     let ak = osis_base::Ak::new("x:m.0").unwrap();
-    let t = lp.peers[1].engine.now().0 + 10_000;
+    let t = lp.peers[1].engine.wall().0 + 10_000;
     let forged = lp.peers[1]
         .engine
         .run(|tx| {
             let st = tx.state(&g, &ak)?.cloned().unwrap();
-            let (ts, node) = (tx.core.hlc.next(), tx.core.tid());
+            let (ts, node) = (tx.core.next_ts(), tx.core.tid());
             crate::retention::snapshot::build_snapshot(tx, g, ak.clone(), st.into(), ts, node, Default::default(), Default::default(), Some(t), false)
         })
         .unwrap();
@@ -949,7 +949,7 @@ fn forged_expiring_snapshot_ends_no_lasting_value() {
 fn each_cut_replaces_the_last_cuts_expiring_snapshots() {
     let (mut lp, g, tids) = granted(3, &[]);
     let ak = osis_base::Ak::new("x:m.0").unwrap();
-    let t = lp.peers[0].engine.now().0 + 100_000;
+    let t = lp.peers[0].engine.wall().0 + 100_000;
     put_expiring(&mut lp, 0, g, "e", t);
     let delta = *edits_on(&lp, 0, g).iter().next().unwrap();
     let ending = |lp: &LocalPeer| -> Vec<osis_base::CommitId> {
@@ -998,7 +998,7 @@ fn holder_without_history_reads_what_expiring_writes_superseded_once_they_end() 
     use osis_base::Value as V;
     use osis_crdt::Op;
     let (mut lp, g, tids) = granted(3, &[(1, Role::Read)]);
-    let now = lp.peers[0].engine.now().0;
+    let now = lp.peers[0].engine.wall().0;
     let (t1, t2) = (now + 100_000, now + 200_000);
     write_at(&mut lp, 0, g, Some("k"), Op::Set(V::Int(0)), None);
     write_at(&mut lp, 0, g, Some("v"), Op::Set(V::Int(1)), None);
@@ -1022,7 +1022,7 @@ fn holder_without_history_reads_what_expiring_writes_superseded_once_they_end() 
     }
     let map = |kv: &[(&str, i64)]| Some(V::Map(kv.iter().map(|(k, v)| (V::Str(k.to_string()), V::Int(*v))).collect()));
     for (at, want) in [(now, map(&[("v", 3)])), (t1, map(&[("k", 0), ("v", 2)])), (t2, map(&[("k", 0), ("v", 1)]))] {
-        lp.advance(at.saturating_sub(lp.peers[0].engine.now().0) + 1_000);
+        lp.advance(at.saturating_sub(lp.peers[0].engine.wall().0) + 1_000);
         assert_eq!(read_now(&mut lp, 1, g), want, "P, holding the history, past {at}");
         assert_eq!(read_now(&mut lp, 2, g), want, "N, holding the grant's snapshots, past {at}");
     }
@@ -1057,7 +1057,7 @@ fn expiring_snapshots_read_alike_whatever_arrives_and_is_covered_plain() {
         let mut lasting_forged = false;
         for step in 0..14 {
             lp.advance(1 + rng.next(3_000));
-            let now = lp.peers[0].engine.now().0;
+            let now = lp.peers[0].engine.wall().0;
             // on a 10 s grid, so several deltas and snapshots share an expiry
             let t = (now / 10_000 + 1 + rng.next(4)) * 10_000;
             match rng.next(9) {
@@ -1098,7 +1098,7 @@ fn expiring_snapshots_read_alike_whatever_arrives_and_is_covered_plain() {
                         .engine
                         .run(|tx| {
                             let Some(st) = tx.state(&g, ak)?.cloned() else { return Ok(None) };
-                            let (ts, node) = (tx.core.hlc.next(), tx.core.tid());
+                            let (ts, node) = (tx.core.next_ts(), tx.core.tid());
                             let ends = ends.filter(|e| *e > ts.wall_ms().0);
                             crate::retention::snapshot::build_snapshot(tx, g, ak.clone(), st.into(), ts, node, Default::default(), Default::default(), ends, false).map(Some)
                         })
@@ -1135,7 +1135,7 @@ fn expiring_snapshots_read_alike_whatever_arrives_and_is_covered_plain() {
                 lp.peers[i].tick().unwrap();
             }
             assert_eq!(read(lp, 2), read(lp, 3), "seed {seed}: R1 and R2 read apart {what}");
-            let now = lp.peers[2].engine.now().0;
+            let now = lp.peers[2].engine.wall().0;
             let keys = content(lp, 2, g);
             for (k, c, t) in &expiring_keys {
                 let held = lp.peers[2].engine.header(c).is_some();

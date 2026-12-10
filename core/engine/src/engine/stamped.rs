@@ -28,9 +28,9 @@ pub struct State {
     /// none). Never from the wire. Indexed: a failed transaction's registration goes with its
     /// record.
     pub schemas: JMap<String, Arc<osis_schema::Schema>>,
-    /// The wall clock as memos read it (`memo::Clock`, wall ms): set at each transaction and by
-    /// node-sync before it asks its memos; a memo reads it whole (`get`) or up to the next time
-    /// that moves its answer (`until`).
+    /// The step's time (`memo::Clock`, wall ms): the wall clock as each step began (a
+    /// transaction, node-sync's step), the one time every rule reads (`Core::now`); a memo reads
+    /// it whole or up to the next time that moves its answer (`until`).
     pub time: memo::Clock,
     /// What a waiting snapshot part carries, per (commit, part index), as a held snapshot's
     /// bound (`retention::snapshot::Carried`; `None`: no snapshot it can join): decoded once while

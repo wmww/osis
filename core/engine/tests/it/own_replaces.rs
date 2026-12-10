@@ -95,7 +95,7 @@ fn every_later_own_replace_covers() {
 fn expiring_writes_are_no_own_replaces() {
     let (mut lp, t) = thing();
     let a = ak("x:a.0");
-    let end = osis_base::Time(lp.peers[0].engine.now().0 + 60_000);
+    let end = osis_base::Time(lp.peers[0].engine.wall().0 + 60_000);
     let cs: Vec<CommitId> = (0..3)
         .map(|v| {
             lp.advance(1000);
@@ -118,7 +118,7 @@ fn expiring_writes_hide_no_own_replace() {
     let (mut lp, t) = thing();
     let a = ak("x:a.0");
     let qs = replaces(&mut lp, t, &a, 0..3);
-    let end = osis_base::Time(lp.peers[0].engine.now().0 + 60_000);
+    let end = osis_base::Time(lp.peers[0].engine.wall().0 + 60_000);
     for v in 3..5 {
         lp.advance(1000);
         let mut m = Mutation::new();

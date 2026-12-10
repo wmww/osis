@@ -289,7 +289,7 @@ fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed) -> Result<()> {
     if let Some(ends) = v.cover
         && let Err(e) = tx.step(Step::Cover, |tx| tx.in_class(memory, |tx| super::snapshot::write_cover(tx, tid, ak, memory, ends)))
     {
-        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::OwnWriteFailed, tids: vec![*tid], commit: None, peer: None, detail: e.to_string() }, tx.core.hlc.mono());
+        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::OwnWriteFailed, tids: vec![*tid], commit: None, peer: None, detail: e.to_string() }, tx.core.mono);
     }
     for (c, ai) in &v.drops {
         if super::held_part(tx.core, c, tid, ak) != Some(*ai) {

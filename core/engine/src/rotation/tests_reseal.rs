@@ -850,7 +850,7 @@ fn roles_at_now_move_at_an_until() {
     lp.peers[0].clock.advance(2_000);
     lp.peers[1].clock.advance(2_000);
     for p in &mut lp.peers {
-        let now = p.engine.now();
+        let now = p.engine.wall();
         p.engine.set_now(now);
     }
     assert_eq!(fx.due(), vec![0, 1], "both due at the until");
@@ -883,7 +883,7 @@ fn a_duty_down_a_holder_chain_is_due_at_its_until() {
     assert!(fx.due().is_empty());
     lp.peers[0].clock.advance(2_000);
     let e0 = &mut lp.peers[0].engine;
-    let now = e0.now();
+    let now = e0.wall();
     e0.set_now(now);
     assert_eq!(fx.due(), vec![()], "due at the until");
     assert_eq!(fx.settle(&(), || e0.role_duty_due(&g).unwrap()), Some((Some(false), true)));
@@ -912,7 +912,7 @@ fn access_down_a_holder_chain_is_lost_at_its_until() {
     assert!(fx.due().is_empty());
     lp.peers[1].clock.advance(2_000);
     let e1 = &mut lp.peers[1].engine;
-    let now = e1.now();
+    let now = e1.wall();
     e1.set_now(now);
     assert_eq!(fx.due(), vec![()], "due at the until");
     assert!(!e1.lost_due(&g).unwrap() && e1.lost_timed(&g).unwrap().is_some(), "lost by the until alone");

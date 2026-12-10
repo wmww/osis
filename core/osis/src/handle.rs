@@ -732,7 +732,7 @@ impl ReadOnly {
         *lock(holder) = Some(std::thread::current().id());
         g.stepped = false;
         // a writer step: what it follows (`Dispatch::moved`) is judged at now
-        let now = g.engine().now();
+        let now = g.engine().wall();
         g.engine().set_now(now);
         // with no network nothing else ticks the node: a wake due runs now
         if g.wake.is_some_and(|at| at <= self.inner.clock.mono()) {

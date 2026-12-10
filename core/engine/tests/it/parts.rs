@@ -200,7 +200,7 @@ fn parked_part_waits_alone() {
     }
     lp.peers[0].clock.advance(10);
     let author = lp.peers[0].engine.tid();
-    let ts = osis_base::Ts::make(lp.peers[0].engine.now(), 0).unwrap();
+    let ts = osis_base::Ts::make(lp.peers[0].engine.wall(), 0).unwrap();
     let parked = osis_base::encode(&Value::List(vec![Value::Bytes(vec![0; 16]), Value::List(vec![]), Value::List(vec![]), Value::List(vec![Value::Int(99)])]));
     let mut cb = CommitBuilder::new(Kind::Content, ts, author, osis_commit::Path::default(), forged_session(author));
     cb.aspects.push(forged_write(&cb, g, &ak("t:reg.0"), 1000, &s("ok")));
@@ -250,7 +250,7 @@ fn waiting_parts_boxes_are_read_in_either_order() {
     let secrets = osis_base::Ak::new("secrets.0").unwrap();
     let author = e.tid();
     // after the steps whose keys it lists
-    let ts = osis_base::Ts::make(osis_base::Time(e.now().0 + 1), 0).unwrap();
+    let ts = osis_base::Ts::make(osis_base::Time(e.wall().0 + 1), 0).unwrap();
     let view = osis_schema::core_schema().view(secrets.as_str()).unwrap();
     let mut w = Writer::new(ts, Source::commit(osis_base::CommitId([0; 32])), 1);
     let f = create(&mut w, &view, &boxed).unwrap();
@@ -331,7 +331,7 @@ fn bad_part_beside_good_ones_holds_nothing_back() {
     let setup = packages_to(&mut lp, 0, 1);
     lp.peers[0].clock.advance(10);
     let author = lp.peers[0].engine.tid();
-    let ts = osis_base::Ts::make(lp.peers[0].engine.now(), 0).unwrap();
+    let ts = osis_base::Ts::make(lp.peers[0].engine.wall(), 0).unwrap();
     let bad = osis_base::encode(&Value::List(vec![Value::Int(1)]));
     let mut cb = CommitBuilder::new(Kind::Content, ts, author, osis_commit::Path::default(), forged_session(author));
     cb.aspects.push(forged_write(&cb, g, &ak("t:one.0"), 1000, &s("one")));
@@ -797,8 +797,8 @@ fn forge_with(f: &mut Forge, parts: &[(Tid, &str, Made, Option<u64>)], purge: Ve
     f.lp.peers[0].clock.advance(10);
     let e = &f.lp.peers[0].engine;
     let author = e.tid();
-    let ts = osis_base::Ts::make(e.now(), 0).unwrap();
-    let now = e.now().0;
+    let ts = osis_base::Ts::make(e.wall(), 0).unwrap();
+    let now = e.wall().0;
     let mut cb = osis_commit::CommitBuilder::new(osis_commit::Kind::Content, ts, author, osis_commit::Path::default(), forged_session(author));
     cb.purge = purge;
     for (n, (t, k, how, exp)) in parts.iter().enumerate() {
@@ -834,7 +834,7 @@ fn parked_part_goes_at_its_expiry() {
     let mut f = forge_setup();
     let (x, y, z) = (f.x, f.y, f.z);
     let b = forge(&mut f, &[(x, "t:future.0", Made::Parked, Some(1000)), (y, "t:reg.0", Made::Good, Some(1000)), (z, "t:reg.0", Made::Good, None)]);
-    let live = f.lp.peers[0].engine.now();
+    let live = f.lp.peers[0].engine.wall();
     let late = osis_base::Time(live.0 + 5000);
     let copy_held = |p: &mut Peer| p.engine.commit_bytes(&b.id()).unwrap().is_some_and(|c| !CommitBlob::decode(&c).unwrap().parts.is_empty());
     let mut new = |now| {
@@ -917,7 +917,7 @@ fn parked_part_goes_at_its_purge() {
         let b = forge(&mut f, &[(x, "t:future.0", Made::Parked, None)]);
         f.lp.peers[0].clock.advance(10);
         let mut m = Mutation::new();
-        let now = f.lp.peers[0].engine.now();
+        let now = f.lp.peers[0].engine.wall();
         m.set(x, &osis_schema::core_types::PURGE, &now).unwrap();
         m.purge(crate::common::stamp_item(&b.header, b.id(), x, ak("t:future.0")));
         let rq = f.lp.peers[0].commit(m).unwrap().unwrap();
@@ -971,7 +971,7 @@ fn forged_parts_beside_a_part_past_expiry(stride: usize) {
         let mut f = forge_setup();
         let (x, y, z) = (f.x, f.y, f.z);
         let b = forge(&mut f, &[(x, "t:brief.0", Made::Good, Some(1000)), (y, "t:reg.0", how, None), (z, "t:reg.0", Made::Good, None)]);
-        let now = osis_base::Time(f.lp.peers[0].engine.now().0 + 5000);
+        let now = osis_base::Time(f.lp.peers[0].engine.wall().0 + 5000);
         let junk = |t: Tid, fill: u8| {
             let mut c = b.clone();
             let h = c.header.clone();

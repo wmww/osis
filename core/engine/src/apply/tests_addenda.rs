@@ -1075,7 +1075,7 @@ fn undo_across_a_removal_on_kept_history() {
         };
         lp.sync_all().unwrap();
         for p in [0, 2] {
-            assert!(lp.peers[p].engine.drop_from(&mine, &t, &a).unwrap() > lp.peers[p].engine.now().0, "forgot {forgot}: peer {p}: the kept write stays to its bound");
+            assert!(lp.peers[p].engine.drop_from(&mine, &t, &a).unwrap() > lp.peers[p].engine.wall().0, "forgot {forgot}: peer {p}: the kept write stays to its bound");
         }
         lp.peers[undoer].engine.revert(&mine).unwrap().unwrap();
         lp.sync_all().unwrap();
@@ -1689,7 +1689,7 @@ fn a_write_behind_an_expiring_one_lives_through_a_fall_and_rise() {
     write(&mut lp, 1, t, "x:e.0", 1);
     let mut m = Mutation::new();
     m.set(t, &ak("x:e.0"), &Value::Int(2)).unwrap();
-    m.expires(t, &ak("x:e.0"), osis_base::Time(lp.peers[1].engine.now().0 + 60_000)).unwrap();
+    m.expires(t, &ak("x:e.0"), osis_base::Time(lp.peers[1].engine.wall().0 + 60_000)).unwrap();
     lp.peers[1].commit(m).unwrap().unwrap();
     remove(&mut lp, 0, t, 1);
     let bob = lp.peers[1].engine.tid();

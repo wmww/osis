@@ -286,7 +286,7 @@ mod tests {
         for i in 0..3 {
             let mut m = Mutation::new();
             m.op(g, &ak("t:m+.0"), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(key.clone())], op: osis_crdt::Op::Put(Value::Str(format!("v{i}"))) }).unwrap();
-            m.expires(g, &ak("t:m+.0"), Time(e.now().0 + 1000)).unwrap();
+            m.expires(g, &ak("t:m+.0"), Time(e.wall().0 + 1000)).unwrap();
             e.commit_in_memory(m).unwrap().unwrap();
         }
         assert_eq!(e.core.ix.commits.values().filter(|m| m.view.memory).count(), 1, "superseded moves are forgotten");
@@ -352,7 +352,7 @@ mod tests {
         let e = &mut lp.peers[0].engine;
         let mut m = Mutation::new();
         m.set(g, &ak("t:m.0"), &Value::Str("typing".into())).unwrap();
-        m.expires(g, &ak("t:m.0"), Time(e.now().0 + 5_000)).unwrap();
+        m.expires(g, &ak("t:m.0"), Time(e.wall().0 + 5_000)).unwrap();
         let c = e.commit(m).unwrap().unwrap();
         let h = e.header(&c).unwrap();
         assert_eq!(h.expires, Some(h.ts.wall_ms().0 + 1));
@@ -377,7 +377,7 @@ mod tests {
         m.set(g, &ak("t:reg.0"), &Value::Str("g".into())).unwrap();
         m.set(g, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(ak("t:r+.0"), osis_schema::History::PurgeOnReplace)).unwrap();
         e.commit(m).unwrap();
-        let t = Time(e.now().0 + 2 * 3_600_000);
+        let t = Time(e.wall().0 + 2 * 3_600_000);
         let mut m = Mutation::new();
         for (k, v) in [("t:r+.0", "v"), ("t:s+.0", "live")] {
             m.set(g, &ak(k), &Value::Str(v.into())).unwrap();
@@ -412,7 +412,7 @@ mod tests {
         let g = e.new_thing(&mut m, me);
         m.set(g, &ak("t:reg.0"), &Value::Str("g".into())).unwrap();
         e.commit(m).unwrap();
-        let t = Time(e.now().0 + 3_600_000);
+        let t = Time(e.wall().0 + 3_600_000);
         let mut m = Mutation::new();
         m.set(g, &ak("t:d.0"), &Value::Int(1)).unwrap();
         m.expires(g, &ak("t:d.0"), t).unwrap();

@@ -828,7 +828,7 @@ fn a_strong_in_held_history_holds_its_target_while_the_body_is_held() {
                 }
                 End::Purged => {
                     let mut m = Mutation::new();
-                    m.set(t, &ct::PURGE, &e.now()).unwrap();
+                    m.set(t, &ct::PURGE, &e.wall()).unwrap();
                     m.purge_commit(body, t, on.clone());
                     e.commit(m).unwrap();
                     assert!(!e.body_not_dropped(&body, &t, &on), "{at}: the body purged");
@@ -955,7 +955,7 @@ fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held() {
     let (mut lp, _) = people(1);
     let d = lp.peers[0].engine.node_root().unwrap();
     let (x, t) = (make_own(&mut lp.peers[0].engine, d), make_own(&mut lp.peers[0].engine, d));
-    let now = lp.peers[0].engine.now().0;
+    let now = lp.peers[0].engine.wall().0;
     let mut m = Mutation::new();
     m.set(x, &crate::common::REG, &Value::Str("v".into())).unwrap();
     m.set(t, &crate::common::LIST, &Value::List(vec![Value::Str("e".into())])).unwrap();

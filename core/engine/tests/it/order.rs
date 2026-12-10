@@ -532,7 +532,7 @@ fn write_op(m: &mut Mutation, e: &mut osis_engine::Engine, t: Tid, op: u8, k: u8
         m.purge_by(t, &a, r).unwrap();
     }
     if let Some(ms) = expiry_of(op, v) {
-        let at = Time(e.now().0 + ms);
+        let at = Time(e.wall().0 + ms);
         m.expires(t, &a, at).unwrap();
         if k == 2 {
             // one expiry per commit (spec/history.md §9): the second aspect shares it
@@ -775,7 +775,7 @@ fn setup(seed: u64, addenda: bool) -> (LocalPeer, (Vec<Tid>, Tid)) {
     let mut m = Mutation::new();
     let g = m.create(lp.peers[0].engine.held_record(ids[0]).unwrap());
     m.set(g, &REG, &s("g")).unwrap();
-    m.set(g, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[0].engine.now(), false)).unwrap();
+    m.set(g, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[0].engine.wall(), false)).unwrap();
     lp.peers[0].commit(m).unwrap();
     lp.hold(g);
     lp.peers[0].engine.set_actor(&g, true).unwrap();
@@ -969,7 +969,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 let r = lp.peers[by].commit(m);
                 no = why(&r);
                 if r.is_ok_and(|x| x.is_some()) {
-                    marks[by].push(lp.peers[by].engine.now());
+                    marks[by].push(lp.peers[by].engine.wall());
                 }
                 Some(by)
             }
@@ -982,7 +982,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 }
                 let _ = m.op(th(t), &a2, po2);
                 if m.op(th(t), &a, po).is_ok() && lp.peers[by].commit(m).is_ok_and(|x| x.is_some()) {
-                    marks[by].push(lp.peers[by].engine.now());
+                    marks[by].push(lp.peers[by].engine.wall());
                 }
                 Some(by)
             }
@@ -992,7 +992,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 Some(by)
             }
             Step::Grant { by, t, holder, role, until, may_grant, flow } => {
-                let e = osis_schema::core_types::Grant { until: until.map(|ms| Time(lp.peers[by].engine.now().0 + ms)), may_grant, ..grant(role) };
+                let e = osis_schema::core_types::Grant { until: until.map(|ms| Time(lp.peers[by].engine.wall().0 + ms)), may_grant, ..grant(role) };
                 if flow {
                     lp.peers[by].engine.grant(&th(t), &ids[holder], &e).unwrap();
                 } else {
@@ -1014,7 +1014,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 let ms = &marks[holder];
                 let as_of = match (at as usize).checked_sub(1) {
                     None => Time(ms.first().map_or(T0.0, |x| x.0 - 1)),
-                    Some(i) => ms.get(i).copied().unwrap_or_else(|| lp.peers[by].engine.now()),
+                    Some(i) => ms.get(i).copied().unwrap_or_else(|| lp.peers[by].engine.wall()),
                 };
                 let scope = LoweringScope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], below)]) };
                 let f = lp.peers[by].engine.frontier(&scope, as_of);
@@ -1071,7 +1071,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 let r = lp.peers[by].commit(m);
                 no = why(&r);
                 if let Ok(Some(id)) = r {
-                    marks[by].push(lp.peers[by].engine.now());
+                    marks[by].push(lp.peers[by].engine.wall());
                     if let Some(pk) = lp.package_carried(by, other, &id).unwrap() {
                         lp.deliver(other, &pk).unwrap();
                     }
@@ -1079,7 +1079,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                     let mut m = Mutation::new();
                     op_on(&mut m, &mut lp.peers[other].engine, th(t), inner, content_op(inner, k, 7).1, typed);
                     if lp.peers[other].commit(m).is_ok_and(|x| x.is_some()) {
-                        marks[other].push(lp.peers[other].engine.now());
+                        marks[other].push(lp.peers[other].engine.wall());
                     }
                     if compact {
                         lp.peers[other].clock.advance(1);
@@ -1153,7 +1153,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             Step::PurgeAuthor { by, t, of } => {
                 let (t, author) = (th(t), lp.peers[of].engine.tid());
                 let mut m = Mutation::new();
-                let now = lp.peers[by].engine.now();
+                let now = lp.peers[by].engine.wall();
                 m.set(t, &osis_schema::core_types::PURGE, &now).unwrap();
                 let item = osis_commit::PurgeItem::Author { tid: t, ak: msg(), author };
                 m.purge(item);
@@ -1215,7 +1215,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                         write_op(&mut m, &mut lp.peers[by].engine, b, op / 2, k, v, true);
                         // one expiry per commit (spec/history.md §9): `b`'s write shares `a`'s
                         if let Some(ms) = expiry_of(op, v) {
-                            let at = Time(lp.peers[by].engine.now().0 + ms);
+                            let at = Time(lp.peers[by].engine.wall().0 + ms);
                             m.expires(b, &aspect_of(op / 2), at).unwrap();
                         }
                     }
@@ -1264,7 +1264,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             }
             Step::BigLower { by, t, holder } => {
                 let t = th(t);
-                let now = lp.peers[by].engine.now();
+                let now = lp.peers[by].engine.wall();
                 let scope = LoweringScope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]) };
                 let f = lp.peers[by].engine.frontier(&scope, now);
                 no = why(&f);
@@ -1322,7 +1322,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                     no = why(&lp.peers[by].commit(m));
                     things.push(t);
                     firsts.insert(t, first);
-                    marks[by].push(lp.peers[by].engine.now());
+                    marks[by].push(lp.peers[by].engine.wall());
                 }
                 Some(by)
             }
@@ -1346,7 +1346,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 let mut m = Mutation::new();
                 let t = m.create(held_record(&mut lp, by, &mut seen));
                 m.set(t, &REG, &s("top")).unwrap();
-                m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[by].engine.now(), things.len() % 2 == 1)).unwrap();
+                m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[by].engine.wall(), things.len() % 2 == 1)).unwrap();
                 let id = lp.peers[by].commit(m).unwrap().expect("a creation writes");
                 things.push(t);
                 made_by.insert(t, (by, id));
@@ -1408,7 +1408,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                     write_op(&mut m, &mut lp.peers[by].engine, th(t), 0, 1, v, true);
                     m.purge_by(th(t), &o, if v % 4 == 1 { if fits { PurgeBy::default() } else { writer } } else { PurgeBy::Admin }).unwrap();
                     if let Some(ms) = expiry_of(op, v) {
-                        m.expires(th(t), &o, Time(lp.peers[by].engine.now().0 + ms)).unwrap();
+                        m.expires(th(t), &o, Time(lp.peers[by].engine.wall().0 + ms)).unwrap();
                     }
                 }
                 no = why(&noting(lp.peers[by].engine.commit_hostile(m), &mut unchecked));
@@ -1480,7 +1480,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 let mut sent = vec![made];
                 // history kept on the list and text: only kept writes are undone (spec/history.md §14)
                 let mut m = Mutation::new();
-                m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[by].engine.now(), false)).unwrap();
+                m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[by].engine.wall(), false)).unwrap();
                 sent.push(lp.peers[by].commit(m).unwrap().expect("a setting writes"));
                 sent.push(one(&mut lp, by, &TAGS, po(vec![], Op::Add(tag.clone()))));
                 sent.push(one(&mut lp, by, &LIST, po(vec![], Op::Insert { at: 0, items: vec![s(&format!("a{v}")), s("b")] })));
@@ -1501,7 +1501,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 let dels = [one(&mut lp, by, &LIST, po(vec![], Op::Delete { at: 0, len: 1 })), one(&mut lp, by, &TEXT, po(vec![], Op::Delete { at: 1, len: 2 }))];
                 // later than the deletes' stamps, which a seen future commit may hold above `by`'s clock
                 let deleted = dels.iter().map(|d| lp.peers[by].engine.header(d).unwrap().ts.wall_ms().0).max().unwrap();
-                lp.peers[other].clock.set(Time(deleted.max(lp.peers[other].engine.now().0) + 1));
+                lp.peers[other].clock.set(Time(deleted.max(lp.peers[other].engine.wall().0) + 1));
                 one(&mut lp, other, &LIST, po(vec![PathSeg::Index(0)], Op::Set(s(&format!("x{v}")))));
                 one(&mut lp, other, &TAGS, po(vec![], Op::Remove(tag)));
                 lp.peers[by].clock.advance(1);
@@ -1509,7 +1509,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                     lp.peers[by].engine.revert(&d).unwrap();
                 }
                 for p in [by, other] {
-                    marks[p].push(lp.peers[p].engine.now());
+                    marks[p].push(lp.peers[p].engine.wall());
                 }
                 collect(&mut lp, by, &mut seen, &mut packs, &mut authors, &mut own);
                 Some(other)
@@ -1538,7 +1538,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
             Step::LinkedLower { by, t, holder } => {
                 let t = th(t);
                 let scope = LoweringScope { roles: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]), content: BTreeMap::from([(ids[holder], BTreeSet::from([t]))]) };
-                let as_of = lp.peers[by].engine.now();
+                let as_of = lp.peers[by].engine.wall();
                 let mut f = lp.peers[by].engine.frontier(&scope, as_of).unwrap();
                 // padded with IDs no commit has, just past the threshold: these go in the vectors
                 let mut i = 0u32;
@@ -1596,7 +1596,7 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
     tally.commits = (packs.len() - base) as u64;
     let mut settled_last: BTreeSet<(String, String)> = compacted_last.into_iter().filter(|x| x.1).map(|x| x.0).collect();
     // the fresh nodes' clock: the latest of the writers' (nothing parks for drift)
-    let now = lp.peers.iter().map(|p| p.engine.now()).max().unwrap();
+    let now = lp.peers.iter().map(|p| p.engine.wall()).max().unwrap();
     for pk in &mut packs {
         if let Some(b) = forged.get(&pk.id) {
             pk.bytes = b.clone();
@@ -1857,7 +1857,7 @@ fn give(played: &Played, p: &mut Peer, bytes: &[u8], blobs: Vec<(osis_base::Blob
         before = now;
         if !std::mem::take(&mut p.pulled_anew).is_empty() | joined {
             // a source keeps no commit past its expiry (spec/history.md §9)
-            let now = p.engine.now().0;
+            let now = p.engine.wall().0;
             let again: Vec<&Package> = played.packs.iter().zip(&played.expires).filter(|(pk, e)| p.given.contains(&pk.id) && e.is_none_or(|t| t > now)).map(|x| x.0).collect();
             for pk in again {
                 received(p, &pk.bytes, pk.blobs.clone());
@@ -1928,7 +1928,7 @@ fn value_past_end(p: &mut Peer, played: &Played, now: Time) -> Option<String> {
 /// Leaves `p` past `later_than`, having fetched.
 fn node_checks(p: &mut Peer, played: &Played, o: &Oracle) -> Result<(), String> {
     let at = |p: &mut Peer, want: &Shown, when: &str| -> Result<(), String> {
-        let at = p.engine.now();
+        let at = p.engine.wall();
         value_past_end(p, played, at).map_or(Ok(()), |d| Err(format!("{when}: {d}")))?;
         if p.engine.perm_digest(false) != p.engine.perm_digest(true) {
             return Err(format!("{when}: the permission index differs from its walk from scratch"));
@@ -2548,12 +2548,12 @@ fn explain(played: &Played, held: &[usize], p: &mut Peer, what: &str) {
         let pk = &played.packs[i];
         let _ = o.receive(&pk.bytes, pk.blobs.clone());
     }
-    o.clock.set(p.engine.now());
+    o.clock.set(p.engine.wall());
     o.tick().unwrap();
     crate::disputes::walk_sides(&mut o);
     fetch_missing(&mut o, played, held);
     let (a, b) = (p.engine.index_digest(), o.engine.index_digest());
-    let mut out = format!("index differences ({what}), node at {:?}:\n", p.engine.now());
+    let mut out = format!("index differences ({what}), node at {:?}:\n", p.engine.wall());
     let pack = |c: &CommitId| played.packs.iter().position(|q| q.id == *c);
     for (i, pk) in played.packs.iter().enumerate() {
         let (x, y) = (commit_state(played, &p.engine, &a, &pk.id), commit_state(played, &o.engine, &b, &pk.id));
@@ -3634,7 +3634,7 @@ fn node_state(played: &Played, p: &mut Peer) -> Vec<(&'static str, String)> {
         ("shown", format!("{:?}", shown(p, &played.things))),
         ("pending", format!("{:?}", p.engine.pending())),
         ("thrown out", format!("{:?}", (discarded, p.discards, p.redelivered))),
-        ("clock", format!("{:?}", p.engine.now())),
+        ("clock", format!("{:?}", p.engine.wall())),
     ]
 }
 
@@ -3649,7 +3649,7 @@ fn node_key(played: &Played, p: &mut Peer) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
     p.engine.store_dump().unwrap().hash(&mut h);
-    format!("{:?}", (p.engine.pending(), p.engine.now())).hash(&mut h);
+    format!("{:?}", (p.engine.pending(), p.engine.wall())).hash(&mut h);
     shown(p, &played.things).hash(&mut h);
     (p.discarded.iter().map(|d| d.commit).collect::<Vec<_>>(), p.discards, p.redelivered).hash(&mut h);
     h.finish()
@@ -4025,7 +4025,7 @@ fn register_death_skips_a_purged_killer() {
     let mut m = Mutation::new();
     let t = lp.peers[0].engine.new_thing(&mut m, me);
     m.set(t, &REG, &s("g")).unwrap();
-    m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[0].engine.now(), false)).unwrap();
+    m.set(t, &osis_schema::core_types::RETENTION, &base_setting(lp.peers[0].engine.wall(), false)).unwrap();
     lp.peers[0].commit(m).unwrap();
     lp.hold(t);
     grant_fresh(&mut lp, 0, t);
@@ -4046,7 +4046,7 @@ fn register_death_skips_a_purged_killer() {
     let w2 = put("2", None);
     let w3 = put("3", Some(w2));
     let told = told_of(&mut lp, t);
-    let mut p = fresh_holding(lp.peers[0].engine.now(), t, &told);
+    let mut p = fresh_holding(lp.peers[0].engine.wall(), t, &told);
     p.engine.keep_bodies(true);
     for pk in &packs {
         p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
@@ -4160,7 +4160,7 @@ fn purged_covered_write_reads_alike_through_unmerge() {
     lp.sync_all().unwrap();
     // the setup as made, so the fresh nodes are granted G before they take what it holds
     let mut packs: Vec<Package> = {
-        let at = lp.peers[0].engine.now();
+        let at = lp.peers[0].engine.wall();
         {
             let told = told_of(&mut lp, g);
             lp.packages_to_peer(0, &mut fresh_holding(at, g, &told)).unwrap()
@@ -4209,7 +4209,7 @@ fn purged_covered_write_reads_alike_through_unmerge() {
     m.purge_commit(c, g, ak("t:reg.0"));
     lp.peers[0].commit(m).unwrap().unwrap();
     let purge = take(&mut lp, 0);
-    let now = lp.peers.iter().map(|p| p.engine.now()).max().unwrap();
+    let now = lp.peers.iter().map(|p| p.engine.wall()).max().unwrap();
     let base: Vec<&Package> = packs.iter().filter(|p| ![c0, c, snap, w, lower, purge].contains(&p.id)).collect();
     let by = |id: CommitId| packs.iter().find(|p| p.id == id).unwrap();
     let mut got = Vec::new();
@@ -4275,7 +4275,7 @@ fn purged_covered_write_stays_gone_when_its_cover_falls() {
     let mut m = grant_write(&lp.peers[0].engine, g, ids[2], None);
     m.frontier(osis_perm::Frontier::new(f.commits));
     let lower = lp.peers[0].commit(m).unwrap().unwrap();
-    let now = lp.peers.iter().map(|p| p.engine.now()).max().unwrap();
+    let now = lp.peers.iter().map(|p| p.engine.wall()).max().unwrap();
     // the history from peer 1, which holds the write whole (peer 0 purged it), then the
     // snapshot, then peer 0's purge and lowering
     // a fresh node told of its grant (peer 0's locator)
@@ -4325,7 +4325,7 @@ fn expired_late_part_reads_alike() {
     lp.sync_all().unwrap();
     lp.advance(10);
     let mut m = Mutation::new();
-    let now = lp.peers[0].engine.now();
+    let now = lp.peers[0].engine.wall();
     m.set(g, &REG, &s("brief")).unwrap();
     m.expires(g, &REG, Time(now.0 + 1000)).unwrap();
     m.set(g, &KEPT, &s("k")).unwrap();
@@ -4334,7 +4334,7 @@ fn expired_late_part_reads_alike() {
     lp.sync_all().unwrap();
     lp.advance(2000);
     let packs: Vec<Package> = lp.peers[0].engine.commit_ids().iter().map(|id| lp.peers[0].engine.package(id).unwrap().unwrap()).collect();
-    let now = lp.peers.iter().map(|p| p.engine.now()).max().unwrap();
+    let now = lp.peers.iter().map(|p| p.engine.wall()).max().unwrap();
     let mut got = Vec::new();
     for split in [false, true] {
         let mut p = fresh_holding(now, g, &told_of(&mut lp, g));

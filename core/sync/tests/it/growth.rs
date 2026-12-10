@@ -692,7 +692,7 @@ fn expiry_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
     let d = w.node(0).account.unwrap();
     let t = w.write(0, |e| {
-        let at = osis_base::Time(e.now().0 + 1_000);
+        let at = osis_base::Time(e.wall().0 + 1_000);
         let mut m = Mutation::new();
         let t = m.create(e.thing_record(d, Some(at)));
         m.op(d, &HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
@@ -1099,7 +1099,7 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     let _ = play(&mut w, &[Run, Write(0, 0), Run], String::new());
     w.write(0, |e| {
         let mut m = Mutation::new();
-        let now = e.now();
+        let now = e.wall();
         m.set(t, &ct::PURGE, &now).unwrap();
         m.purge_commit(c, t, value_ak());
         e.commit(m).unwrap().unwrap();

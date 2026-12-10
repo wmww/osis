@@ -114,7 +114,7 @@ fn a_timer_faulting_at_a_tick_is_set_aside_alone() {
     let mut m = Mutation::new();
     let t = lp.peers[0].engine.new_thing(&mut m, me);
     lp.peers[0].commit(m).unwrap().unwrap();
-    let at = osis_base::Time(lp.peers[0].engine.now().0 + 60_000);
+    let at = osis_base::Time(lp.peers[0].engine.wall().0 + 60_000);
     let mut expiring = |k: &str| {
         let mut m = Mutation::new();
         m.set(t, &ak(k), &Value::Int(1)).unwrap();
@@ -131,7 +131,7 @@ fn a_timer_faulting_at_a_tick_is_set_aside_alone() {
     assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), None, "the other timer ran");
     assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(1)), "its timer set aside");
     assert_eq!(faults_told(&rx), vec![Some(ca)]);
-    let now = e.now().0;
+    let now = e.wall().0;
     assert!(e.next_timer().unwrap().is_none_or(|x| x > now) && !e.timers_due(), "nothing due now");
     lp.peers[0].restart(1).unwrap();
     lp.peers[0].tick().unwrap();
@@ -150,14 +150,14 @@ fn a_tick_whose_finding_faults_sets_it_aside() {
     lp.peers[0].commit(m).unwrap().unwrap();
     let mut m = Mutation::new();
     m.set(t, &ak("x:a.0"), &Value::Int(1)).unwrap();
-    m.expires(t, &ak("x:a.0"), osis_base::Time(lp.peers[0].engine.now().0 + 60_000)).unwrap();
+    m.expires(t, &ak("x:a.0"), osis_base::Time(lp.peers[0].engine.wall().0 + 60_000)).unwrap();
     lp.peers[0].commit(m).unwrap().unwrap();
     let rx = lp.peers[0].engine.subscribe();
     lp.peers[0].engine.core.end_fault = Some(EndFault::Find);
     lp.peers[0].clock.advance(120_000);
     lp.peers[0].tick().unwrap();
     let e = &mut lp.peers[0].engine;
-    let now = e.now().0;
+    let now = e.wall().0;
     assert!(e.next_timer().unwrap().is_none_or(|x| x > now) && !e.timers_due(), "nothing due now");
     assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(1)), "its timer not found");
     lp.peers[0].tick().unwrap();

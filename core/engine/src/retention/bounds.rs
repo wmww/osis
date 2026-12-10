@@ -99,14 +99,12 @@ pub(crate) fn body_history_keep(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &A
 
 /// When held part `ai` of `c` was replaced and its oldest dead write's `ts` (`part_replaced_at`),
 /// what a drop as covered keeps of it (`Dropped::dated`): undated, at the clock, where no setting
-/// keeps history for its aspect (a date there reads the held writes for nothing). Undated at the
-/// writer's time, which the drop verdict (`drops`) judges by: the wall clock has moved on since
-/// the step began, and a date ahead of the judging time would undo the drop it dates.
+/// keeps history for its aspect (a date there reads the held writes for nothing).
 pub(crate) fn drop_date(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Dating> {
     let h = tx.core.ix.commits.get(c).ok_or(Error::UnknownCommit(*c))?.header.clone();
     let Some(a) = h.aspects.get(ai) else { return Ok(Dating::Live) };
     if !a.ak.signal() && !bounded(tx.core, &a.tid, &a.ak) {
-        return Ok(Dating::Undated(Ts::make(osis_base::Time(tx.core.time.now()), 0).unwrap_or(h.ts)));
+        return Ok(Dating::Undated(Ts::make(tx.now(), 0).unwrap_or(h.ts)));
     }
     let Some(r) = part_replaced_at(tx, &h, c, ai)? else { return Ok(Dating::Live) };
     Ok(Dating::Replaced(r, written_of(tx, &h, c, ai)?))
@@ -1092,7 +1090,7 @@ impl Engine {
     /// `retention::drops_as_covered`).
     pub fn droppable_if_covered(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
         let Some(m) = self.core.ix.commits.get(c) else { return false };
-        m.aspect(tid, ak).is_some_and(|ai| super::drops_as_covered(&self.core, c, m, ai, self.now().0))
+        m.aspect(tid, ak).is_some_and(|ai| super::drops_as_covered(&self.core, c, m, ai, self.core.now().0))
     }
 
     /// The snapshots that covered `c`'s part on `(tid, ak)` when it dropped, and those that
