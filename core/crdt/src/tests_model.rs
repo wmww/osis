@@ -675,22 +675,24 @@ fn every_write_slot_is_a_write() {
     writes_are_the_models(&frag(&whole), &whole);
 }
 
-/// A visitor answering `Next::NoContent` sees a record's reset but nothing in its content
+/// A sink answering `Next::NoContent` sees a record's own writes but nothing in its content
 /// (`walk`): what `Fragment::origin_dots` skips under a deleted list element, whose content an
 /// undo does not write back.
 #[test]
 fn no_content_skips_a_records_content() {
-    use crate::walk::{Next, Rec, Visit, walk};
+    use crate::walk::{Next, Rec, Sink, walk};
+    use crate::winners::{Kind, Place};
     use crdt_model::state::{Anchor, Composite, Content, Entry, SeqElem};
     use crdt_model::stamp::Stamp as MStamp;
     use crdt_model::value::Value as MValue;
     struct Shallow(Vec<crate::Stamp>);
-    impl Visit for Shallow {
-        fn stamp(&mut self, s: &crate::Stamp) -> bool {
+    impl Sink for Shallow {
+        fn put(&mut self, path: &[Place], _: Kind, s: &crate::Stamp) -> bool {
+            assert!(!path.contains(&Place::In), "{path:?}");
             self.0.push(s.clone());
             false
         }
-        fn rec(&mut self, _: Rec<'_>) -> Next {
+        fn rec(&mut self, _: &[Place], _: Rec<'_>) -> Next {
             Next::NoContent
         }
     }
@@ -698,9 +700,10 @@ fn no_content_skips_a_records_content() {
     let inner = |n: u8| Box::new(MFrag::Register { reset: None, write: Some((st(n), MValue::Int(1))) });
     let map = MFrag::Map { c: Composite::default(), entries: [((st(1).dot, Some(MValue::Int(1))), Entry { reset: Some(st(2)), frag: Some(inner(3)), created: Some(st(1)) })].into() };
     let list = MFrag::Seq { text: false, c: Composite::default(), elems: [(st(4).dot, SeqElem { created: Some((st(4), Anchor::Head)), content: Content::Frag(inner(5)), pos: vec![], deleted: Some((st(6), true)) , undel: None })].into() };
-    for (f, seen) in [(map, vec![crate::testutil::stamp(&st(2))]), (list, vec![])] {
+    for (f, seen) in [(map, vec![st(2), st(1)]), (list, vec![st(4), st(6)])] {
+        let seen: Vec<crate::Stamp> = seen.iter().map(crate::testutil::stamp).collect();
         let mut v = Shallow(Vec::new());
-        walk(&mut v, &frag(&f));
+        walk(&frag(&f), &mut v);
         assert_eq!(v.0, seen, "{f:?}");
     }
     // a deleted list element's content: none of its dots

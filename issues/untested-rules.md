@@ -5,13 +5,13 @@
 
 ## osis-crdt
 From the test-design sample (notes/test-design.md): `held.rs` `*lo <= *st` as `<`, `h.wins` as `true`; `seq_span.rs` `ob == 0` as `true`; `seq_lin.rs` the range end check (`e.last().is_none_or(..)` as `true`), `b.shown != x.shown` as `false`, the work and arena bounds (`*work > ..`, `arena > 4 * n + 64` as `>=`: likely cost-only); `seq_ops.rs` `cs.is_empty()` as `false`; `state.rs` `en.created.is_some()` as `true`, `a >= b` as `>`, `has_link(x)` as `false`; `row_pages.rs` `to <= prefix` as `<`, `from < to` as `<=`, `named != id` as `==`; `page_view.rs` the reset's `max()` as `min()`; `view.rs` `slots.values().any(on)` as `false`; `codec.rs` `ok(e.deleted..)` as `true`.
-Plants that fail no osis-crdt lib test, properties included (`_large` at full size for stream and walk; osis-engine's tests not tried). walk, shape, seq_wire, wire and fragment are read through; what is left there is cost-only (`walk` `e.span > 1`, `st.dot != *d`; `wire` `q.is_empty()`, the collecting and checking short cuts, `src_order`'s early return; `fragment` `index_id`'s membership check), equivalent (`walk` `|| r.created()`: the creation stamp lists the same dot and `ts`; `check_tables` `a < b`: a repeated source is refused on reading), or unreachable for every input as read:
+Plants that fail no osis-crdt lib test, properties included (`_large` at full size for stream; osis-engine's tests not tried). shape, seq_wire, wire and fragment are read through; what is left there is cost-only (`wire` `q.is_empty()`, the collecting and checking short cuts, `src_order`'s early return; `fragment` `index_id`'s membership check), equivalent (`check_tables` `a < b`: a repeated source is refused on reading), or unreachable for every input as read:
 - `wire.rs` `is_own`'s source clause and `add_commit`'s own-source clause (a foreign stamp at the delta's `ts` cannot occur: sibling keys lie below it), `has_source`'s own clause.
 - `wire.rs` a counter below its commit's base, a repeated source: the full check refuses both (`check_tables`), a decode-only read reads them, bounded; untested there.
 - `fragment.rs` `is_live`'s presence clause; `part_at`/`reach_with`'s encoding matches (a delta of another encoding writes its `W`, which reaches whole first).
 - `stream.rs`: the stream's page cut (`d.top.len() > params.target` as `>=` or `false`), `!derived_ok(&f)`, the record grouping (`rid == id`, `g.dot != id.dot`, `!found.is_empty()`), `a < b`.
 - `delta.rs`: the key and dot clauses of a removal's match (`!a.keys.contains_key(k)`, `a.of_dot(..).next().is_none()`); `page_join.rs` `x < c`; `page_view.rs` `*c >= r`.
-Not yet swept: held, lifecycle, linearize, ops, seq, seq_diff, seq_lin, seq_ops, seq_place, seq_span, stamp, state, touch, undo, view, winners (about 1,000 plants at about 10 s each).
+Not yet swept: held, lifecycle, linearize, ops, seq, seq_diff, seq_lin, seq_ops, seq_place, seq_span, stamp, state, touch, undo, view, walk, winners (about 1,000 plants at about 10 s each).
 
 ## osis-transport
 Every file swept; plants that fail no osis-transport default test:

@@ -2,10 +2,9 @@
 //! dot, and whether that may be done in place.
 
 use crate::changes::Changes;
-use crate::fragment::{Bag, Eid, Elem, Entry, Enum, Fragment, Map, Meta, Register, Set, Slots, Struct};
+use crate::fragment::{Bag, Eid, Elem, Entry, Enum, Fragment, Map, Meta, Register, Slots, Struct};
 use crate::error::Error;
 use crate::paging::Step;
-use crate::walk::{Next, Rec, Visit, walk};
 use crate::seq::{self, Seq, SeqContent, SeqElem};
 use crate::stamp::{Dot, Stamp};
 use std::collections::BTreeMap;
@@ -52,74 +51,6 @@ impl Fragment {
         }
         m.reindex();
         Fragment::Map(Map::new(m.meta.clone(), out)).writes().into_iter().map(|(d, _)| d).collect()
-    }
-
-    /// Calls `f` with the origin dot of every value-carrying write held here with its value
-    /// (§4.7), and every write of a keyed map record (each carries the record's key). A dot may
-    /// come more than once; once `remove_gone` took a dot's writes, a fragment names it no more.
-    pub fn each_valued(&self, f: &mut dyn FnMut(&Dot)) {
-        let reg = |r: &Register, f: &mut dyn FnMut(&Dot)| {
-            if let Some(w) = &r.write {
-                f(w.stamp.dot.origin());
-            }
-        };
-        if let Some(w) = self.meta().and_then(|m| m.w.as_ref()) {
-            f(w.dot.origin());
-        }
-        match self {
-            Fragment::Slots(Slots { reg: r, slots }) => {
-                if let Some(r) = r {
-                    reg(r, f);
-                }
-                slots.values().for_each(|s| s.each_valued(f));
-            }
-            Fragment::Register(r) => reg(r, f),
-            Fragment::Bag(Bag { elems, .. }) | Fragment::Set(Set { elems, .. }) => elems.values().filter_map(|e| e.frag.as_deref()).for_each(|s| s.each_valued(f)),
-            Fragment::Struct(s) => s.fields.values().for_each(|s| s.each_valued(f)),
-            Fragment::Enum(e) => {
-                if let Some(c) = &e.case {
-                    f(c.stamp.dot.origin());
-                }
-                e.payloads.values().for_each(|s| s.each_valued(f));
-            }
-            Fragment::Map(m) => {
-                for (id, en) in &m.entries {
-                    // each write of a keyed record carries its key
-                    if id.key.is_some() {
-                        if let Some(r) = &en.reset {
-                            f(r.dot.origin());
-                        }
-                        if en.created.is_some() {
-                            f(id.dot.origin());
-                        }
-                        if let Some(x) = en.frag.as_deref() {
-                            x.live_writes().iter().for_each(|(d, _)| f(d));
-                        }
-                    }
-                    if let Some(s) = en.frag.as_deref() {
-                        s.each_valued(f);
-                    }
-                }
-            }
-            Fragment::Seq(s) => {
-                for (d, el) in s.elems() {
-                    // an undelete's char is its flag write's own value
-                    if el.undel.is_some()
-                        && let Some((st, _)) = &el.deleted
-                    {
-                        f(st.dot.origin());
-                    }
-                    // a range record's creations (list) or chars (text), each its own
-                    let each = !s.text && el.created.is_some() || matches!(el.content, SeqContent::Char(_));
-                    if each {
-                        (0..el.span).for_each(|k| f(crate::seq_span::nth(d, k).origin()));
-                    }
-                    if let SeqContent::Frag(x) = &el.content {
-                        x.each_valued(f);
-                    }
-                }
-            }
-        }
     }
 
     /// Keeps only the writes `j` holds a copy of, at the same position and stamp: the join of a
@@ -482,115 +413,6 @@ impl Fragment {
             _ => None,
         };
         self.reset().iter().chain(reg.and_then(|r| r.write.as_ref()).map(|w| &w.stamp)).any(|x| x.ts > ts)
-    }
-
-    /// Whether the fragment holds a write stamped exactly `s`: a register, case, reset or `W`
-    /// write, a map entry's creation, a sequence element's creation (in a range record too),
-    /// position or flag write. A record keyed by `s`'s dot whose creation is gone (a removed
-    /// entry kept for its reset) does not count, nor another write sharing the dot.
-    #[cfg(test)]
-    pub fn holds_stamp(&self, s: &Stamp) -> bool {
-        walk(&mut HoldsStamp(s), self)
-    }
-
-    /// Whether a keyed map entry record carries a reset: a removal or tombstone naming its key,
-    /// allowed only in role-class aspects (spec/crdt.md §5.6).
-    pub fn keyed_resets(&self) -> bool {
-        walk(&mut KeyedResets, self)
-    }
-
-    /// Adds the origin dot of every write and live record here to `out` (a range record's first).
-    pub fn origin_dots(&self, out: &mut std::collections::BTreeSet<Dot>) {
-        walk(&mut OriginDots(out), self);
-    }
-
-    /// Whether a write of the delta carrying dot `d` is here: a write stamped with its dot or a
-    /// record's creation; a tombstone keyed by `d` (the remover's) is not.
-    #[cfg(test)]
-    pub fn holds_write(&self, d: &Dot) -> bool {
-        walk(&mut HoldsWrite(d), self)
-    }
-
-}
-
-/// `Fragment::origin_dots`.
-struct OriginDots<'a>(&'a mut std::collections::BTreeSet<Dot>);
-
-impl Visit for OriginDots<'_> {
-    fn stamp(&mut self, s: &Stamp) -> bool {
-        self.0.insert(s.dot.origin().clone());
-        false
-    }
-    fn rec(&mut self, r: Rec<'_>) -> Next {
-        // a tombstone or deleted element is not read: its creation's content is not copied
-        let (d, live) = match r {
-            Rec::Elem(d, x) => (d, x.frag.is_some()),
-            Rec::Entry(id, e) => (&id.dot, e.created.is_some() || e.frag.is_some()),
-            Rec::Seq(d, el) => (d, !el.deletes()),
-        };
-        if !live {
-            return Next::NoContent;
-        }
-        self.0.insert(d.origin().clone());
-        Next::On
-    }
-}
-
-/// `Fragment::holds_write`.
-#[cfg(test)]
-struct HoldsWrite<'a>(&'a Dot);
-
-#[cfg(test)]
-impl Visit for HoldsWrite<'_> {
-    fn stamp(&mut self, s: &Stamp) -> bool {
-        s.dot.origin() == self.0
-    }
-    fn rec(&mut self, r: Rec<'_>) -> Next {
-        let hit = match r {
-            Rec::Elem(d, x) => x.frag.is_some() && d.origin() == self.0,
-            Rec::Entry(id, e) => e.created.is_some() && id.dot.origin() == self.0,
-            Rec::Seq(d, el) => el.created.is_some() && d.origin() == self.0,
-        };
-        if hit { Next::Stop } else { Next::On }
-    }
-}
-
-/// `Fragment::keyed_resets`.
-struct KeyedResets;
-
-impl Visit for KeyedResets {
-    fn stamp(&mut self, _: &Stamp) -> bool {
-        false
-    }
-    fn rec(&mut self, r: Rec<'_>) -> Next {
-        match r {
-            Rec::Entry(id, e) if id.key.is_some() && e.reset.is_some() => Next::Stop,
-            _ => Next::On,
-        }
-    }
-}
-
-/// `Fragment::holds_stamp`.
-#[cfg(test)]
-struct HoldsStamp<'a>(&'a Stamp);
-
-#[cfg(test)]
-impl Visit for HoldsStamp<'_> {
-    fn stamp(&mut self, x: &Stamp) -> bool {
-        x == self.0
-    }
-    fn rec(&mut self, r: Rec<'_>) -> Next {
-        let s = self.0;
-        let hit = match r {
-            Rec::Elem(..) => false,
-            Rec::Entry(_, e) => e.created.as_ref() == Some(s),
-            Rec::Seq(d, el) => {
-                // a range record's creations are its elements' dots at their `ts`
-                let created = el.created.is_some() && crate::seq_span::holds(d, el.span, &s.dot) && el.creation_at(d, s.dot.ctr - d.ctr).as_ref() == Some(s);
-                created || el.pos.iter().any(|p| p.0 == *s) || el.deleted.as_ref().is_some_and(|x| x.0 == *s)
-            }
-        };
-        if hit { Next::Stop } else { Next::On }
     }
 }
 

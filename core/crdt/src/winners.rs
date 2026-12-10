@@ -2,9 +2,10 @@
 //! write of `a` is dead in `a ⊔ b` iff it wins in `a` and not in `a ⊔ b`; retention dates bodies
 //! from that set (spec/history.md §1).
 
-use crate::fragment::{Bag, Elem, Enum, Fragment, Map, Meta, Register, Set, Slots, Struct};
-use crate::seq::{Seq, SeqContent, SeqElem};
+use crate::fragment::{Elem, Fragment};
+use crate::seq::SeqContent;
 use crate::stamp::{Dot, Stamp};
+use crate::walk::{Next, Rec, Sink, walk};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A step from a position into one inside it. A `Slots` position adds none: its slots are one
@@ -125,32 +126,43 @@ pub(crate) fn supersedes(depth: usize, kind: Kind, s: &Stamp, w: &Won) -> bool {
         }
 }
 
-/// Where the walk puts the writes it finds: the winners (`Winners`), or a count of every copy
-/// carried (`Copies`, `ALL`: no write left out).
-trait Sink {
-    const ALL: bool;
-    fn put(&mut self, path: &[Place], kind: Kind, s: &Stamp);
-    /// A set or bag element record at dot `d` of the set at `path`.
-    fn elem(&mut self, _path: &[Place], _d: &Dot, _e: &Elem) {}
+/// Puts a write as §4.8 identifies it: an embedded char's creation (stamped `(s.ts,
+/// Derived(s.dot), i)`) is register write `s` at the text's position (§7 The embedding is the
+/// register's), whichever copies hold it.
+fn identify<'p>(path: &'p [Place], kind: Kind, s: &Stamp) -> (&'p [Place], Kind, Stamp) {
+    if kind == Kind::Created && s.dot.src.is_derived() {
+        return (path.split_last().map_or(&[][..], |x| x.1), Kind::Value, Stamp { ts: s.ts, dot: s.dot.origin().clone() });
+    }
+    (path, kind, s.clone())
 }
 
-impl Sink for Winners {
-    const ALL: bool = false;
-    fn put(&mut self, path: &[Place], kind: Kind, s: &Stamp) {
-        let w = (kind, s.clone());
+impl Winners {
+    fn insert(&mut self, path: &[Place], kind: Kind, s: &Stamp) {
+        let (path, kind, s) = identify(path, kind, s);
         match self.0.get_mut(path) {
-            Some(at) => at.insert(w),
-            None => self.0.entry(path.to_vec()).or_default().insert(w),
+            Some(at) => at.insert((kind, s)),
+            None => self.0.entry(path.to_vec()).or_default().insert((kind, s)),
         };
     }
 }
 
+impl Sink for Winners {
+    const WINNING: bool = true;
+    const EXPAND: bool = true;
+    fn put(&mut self, path: &[Place], kind: Kind, s: &Stamp) -> bool {
+        self.insert(path, kind, s);
+        false
+    }
+}
+
+/// Every write held (`Fragment::held_writes`).
 struct Held(Winners);
 
 impl Sink for Held {
-    const ALL: bool = true;
-    fn put(&mut self, path: &[Place], kind: Kind, s: &Stamp) {
-        self.0.put(path, kind, s);
+    const EXPAND: bool = true;
+    fn put(&mut self, path: &[Place], kind: Kind, s: &Stamp) -> bool {
+        self.0.insert(path, kind, s);
+        false
     }
 }
 
@@ -158,19 +170,25 @@ impl Sink for Held {
 struct Elems<'a>(&'a mut dyn FnMut(&[Place], &Dot, &Elem));
 
 impl Sink for Elems<'_> {
-    const ALL: bool = true;
-    fn put(&mut self, _: &[Place], _: Kind, _: &Stamp) {}
-    fn elem(&mut self, path: &[Place], d: &Dot, e: &Elem) {
-        (self.0)(path, d, e)
+    fn put(&mut self, _: &[Place], _: Kind, _: &Stamp) -> bool {
+        false
+    }
+    fn rec(&mut self, path: &[Place], r: Rec<'_>) -> Next {
+        if let Rec::Elem(d, e) = r {
+            (self.0)(path, d, e);
+        }
+        Next::On
     }
 }
 
-struct Copies(usize);
+/// How many write copies are carried.
+struct Count(usize);
 
-impl Sink for Copies {
-    const ALL: bool = true;
-    fn put(&mut self, _: &[Place], _: Kind, _: &Stamp) {
+impl Sink for Count {
+    const EXPAND: bool = true;
+    fn put(&mut self, _: &[Place], _: Kind, _: &Stamp) -> bool {
         self.0 += 1;
+        false
     }
 }
 
@@ -189,7 +207,7 @@ impl Fragment {
     /// Range records count per element. For a fragment in canonical form (a state or delta).
     pub fn winners(&self) -> Winners {
         let mut out = Winners::default();
-        collect(self, &mut Vec::new(), &mut out);
+        walk(self, &mut out);
         out
     }
 
@@ -198,7 +216,7 @@ impl Fragment {
     /// position write but as the creation.
     pub fn held_writes(&self) -> Winners {
         let mut out = Held(Winners::default());
-        collect(self, &mut Vec::new(), &mut out);
+        walk(self, &mut out);
         out.0
     }
 
@@ -222,7 +240,7 @@ impl Fragment {
     /// Calls `f` with every set or bag element record the fragment holds, hidden or not: its
     /// set's position, its dot and the record.
     pub(crate) fn each_set_elem(&self, f: &mut dyn FnMut(&[Place], &Dot, &Elem)) {
-        collect(self, &mut Vec::new(), &mut Elems(f));
+        walk(self, &mut Elems(f));
     }
 
     /// How many write copies the fragment carries, winning or not: a sequence element's `prev`
@@ -230,149 +248,8 @@ impl Fragment {
     /// of one map dot once per record. Prune only drops, so a fragment is prune-stable (§3.3
     /// rule 7) iff prune leaves this count as it is.
     pub(crate) fn carried(&self) -> usize {
-        let mut out = Copies(0);
-        collect(self, &mut Vec::new(), &mut out);
+        let mut out = Count(0);
+        walk(self, &mut out);
         out.0
     }
-}
-
-fn opt<S: Sink>(out: &mut S, path: &[Place], kind: Kind, s: &Option<Stamp>) {
-    if let Some(s) = s {
-        out.put(path, kind, s);
-    }
-}
-
-fn meta<S: Sink>(out: &mut S, path: &[Place], m: &Meta) {
-    opt(out, path, Kind::Reset, &m.reset);
-    opt(out, path, Kind::W, &m.w);
-}
-
-fn reg<S: Sink>(out: &mut S, path: &[Place], r: &Register) {
-    opt(out, path, Kind::Reset, &r.reset);
-    if let Some(w) = &r.write {
-        out.put(path, Kind::Value, &w.stamp);
-    }
-}
-
-fn elems<S: Sink>(out: &mut S, path: &mut Vec<Place>, m: &Meta, es: &BTreeMap<Dot, Elem>) {
-    meta(out, path, m);
-    // a value removal wins while held; an element it hides does not: it stays hidden (§5.5)
-    let gone = if S::ALL { BTreeMap::new() } else { crate::fragment::removed(es) };
-    for (d, e) in es {
-        out.elem(path, d, e);
-        if let Some(g) = &e.gone {
-            under(path, Place::Gone(d.clone()), out, |path, out| out.put(path, Kind::Reset, &g.stamp));
-        }
-        under(path, Place::Elem(d.clone()), out, |path, out| {
-            opt(out, path, Kind::Reset, &e.reset);
-            if let Some(f) = e.frag.as_deref()
-                && !crate::fragment::hidden(d, e, &gone)
-            {
-                inside(f, path, out);
-            }
-        });
-    }
-}
-
-fn collect<S: Sink>(f: &Fragment, path: &mut Vec<Place>, out: &mut S) {
-    match f {
-        Fragment::Register(r) => reg(out, path, r),
-        Fragment::Slots(Slots { reg: r, slots }) => {
-            if let Some(r) = r {
-                reg(out, path, r);
-            }
-            slots.values().for_each(|x| collect(x, path, out));
-        }
-        Fragment::Bag(Bag { meta: m, elems: es, .. }) | Fragment::Set(Set { meta: m, elems: es, .. }) => elems(out, path, m, es),
-        Fragment::Struct(Struct { meta: m, fields }) => {
-            meta(out, path, m);
-            fields.iter().for_each(|(k, x)| under(path, Place::Field(*k), out, |path, out| collect(x, path, out)));
-        }
-        Fragment::Enum(Enum { meta: m, case, payloads }) => {
-            meta(out, path, m);
-            if let Some(c) = case {
-                out.put(path, Kind::Case, &c.stamp);
-            }
-            payloads.iter().for_each(|(k, x)| under(path, Place::Case(*k), out, |path, out| collect(x, path, out)));
-        }
-        Fragment::Map(m) => map(out, path, m),
-        Fragment::Seq(s) => seq(out, path, s),
-    }
-}
-
-fn map<S: Sink>(out: &mut S, path: &mut Vec<Place>, m: &Map) {
-    meta(out, path, &m.meta);
-    let mut it = m.entries.iter().peekable();
-    while let Some((id, first)) = it.next() {
-        // winners: a map dot's records as one, their join; every copy: each record alone
-        let mut recs = vec![first];
-        while !S::ALL
-            && let Some((x, e)) = it.peek()
-            && x.dot == id.dot
-        {
-            recs.push(e);
-            it.next();
-        }
-        under(path, Place::Entry(id.dot.clone()), out, |path, out| {
-            opt(out, path, Kind::Reset, &recs.iter().filter_map(|e| e.reset.clone()).max());
-            opt(out, path, Kind::Created, &recs.iter().filter_map(|e| e.created.clone()).max());
-            let mut frags = recs.iter().filter_map(|e| e.frag.as_deref());
-            if let Some(x) = frags.next() {
-                let mut j = std::borrow::Cow::Borrowed(x);
-                frags.for_each(|z| _ = j.to_mut().join(z.clone()));
-                inside(&j, path, out);
-            }
-        });
-    }
-}
-
-fn seq<S: Sink>(out: &mut S, path: &mut Vec<Place>, s: &Seq) {
-    meta(out, path, &s.meta);
-    for (d, e) in s.elems() {
-        for k in 0..e.span {
-            let piece = (e.span > 1).then(|| crate::seq_span::piece(d, e, k, 1));
-            let (d, e) = piece.as_ref().map_or((d, e), |(d, e)| (d, e));
-            under(path, Place::Item(d.clone()), out, |path, out| item(out, path, s.text, d, e));
-        }
-    }
-}
-
-fn item<S: Sink>(out: &mut S, path: &mut Vec<Place>, text: bool, d: &Dot, e: &SeqElem) {
-    match &e.created {
-        // a copy of register write `s` (§7 The embedding is the register's)
-        Some((c, _)) if text && d.src.is_derived() && c.dot == *d => out.put(path.split_last().map_or(&[][..], |x| x.1), Kind::Value, &Stamp { ts: c.ts, dot: d.origin().clone() }),
-        Some((c, _)) if S::ALL || !(text && e.deletes()) => out.put(path, Kind::Created, c),
-        _ => {}
-    }
-    // the position write stamped with the element's dot is the creation's own (a dot is one
-    // write, §2.1): no other is ever held, as the wire has no `PosW` for one (§3.3 rule 5)
-    for p in e.pos.iter().take(if S::ALL { e.pos.len() } else { 1 }).filter(|p| p.0.dot != *d) {
-        out.put(path, Kind::Pos, &p.0);
-    }
-    // a text flag write below the creation is held, beaten (§5.7), as `prev` is
-    if let Some((f, del)) = &e.deleted
-        && (S::ALL || !text || e.win_flag().is_some())
-    {
-        let kind = match (text, del) {
-            (false, _) => Kind::ElemReset,
-            (true, true) => Kind::Delete,
-            (true, false) => Kind::Undelete,
-        };
-        out.put(path, kind, f);
-    }
-    if let SeqContent::Frag(x) = &e.content {
-        inside(x, path, out);
-    }
-}
-
-/// A record's content, at `Place::In` below it.
-fn inside<S: Sink>(f: &Fragment, path: &mut Vec<Place>, out: &mut S) {
-    under(path, Place::In, out, |path, out| collect(f, path, out));
-}
-
-/// `f` at the position `p` below `path`.
-fn under<S: Sink>(path: &mut Vec<Place>, p: Place, out: &mut S, f: impl FnOnce(&mut Vec<Place>, &mut S)) {
-    path.push(p);
-    f(path, out);
-    path.pop();
 }
