@@ -152,6 +152,8 @@ pub struct Timeline<S: Store = MemStore> {
     roles: Map<CommitId, (Arc<RoleCommit>, Arc<Vec<paths::Part>>)>,
     /// Per target, the held commits with a grant write on it.
     on: SetMap<Tid, CommitId>,
+    /// Per (target, holder thing), the held commits with a grant write of it.
+    on_by: SetMap<(Tid, Tid), CommitId>,
     /// The trust set as given (`set_trust`): grant writes (commit, op), held or not yet.
     trusted: Set<WriteId>,
     /// The things a grant write held at some point named as its holder (never taken out: a
@@ -174,7 +176,7 @@ impl Timeline<MemStore> {
 
 impl<S: Store> Timeline<S> {
     pub fn with_store(trust: BTreeSet<WriteId>, store: S) -> Timeline<S> {
-        Timeline { paths: Paths::with_store(&BTreeMap::new(), BTreeSet::new(), store), records: Records::default(), now: Edges::default(), log: Map::new(), into: SetMap::default(), keys_into: SetMap::default(), waiting: SetMap::default(), roles: Map::new(), on: SetMap::default(), trusted: trust.iter().copied().collect(), holders: Set::new() }
+        Timeline { paths: Paths::with_store(&BTreeMap::new(), BTreeSet::new(), store), records: Records::default(), now: Edges::default(), log: Map::new(), into: SetMap::default(), keys_into: SetMap::default(), waiting: SetMap::default(), roles: Map::new(), on: SetMap::default(), on_by: SetMap::default(), trusted: trust.iter().copied().collect(), holders: Set::new() }
     }
 
     /// The walk.
@@ -246,6 +248,9 @@ impl<S: Store> Timeline<S> {
                 for o in &role.ops {
                     out.held.insert(o.target);
                     self.on.remove(&o.target, id);
+                    if let Holder::Thing(h) = o.holder {
+                        self.on_by.remove(&(o.target, h), id);
+                    }
                 }
             }
             match now {
@@ -274,6 +279,7 @@ impl<S: Store> Timeline<S> {
                             match o.holder {
                                 Holder::Thing(holder) => {
                                     self.into.insert(o.target, holder);
+                                    self.on_by.insert((o.target, holder), h.id);
                                     self.holders.insert(holder);
                                 }
                                 Holder::Key(k) => {
@@ -437,6 +443,16 @@ impl<S: Store> Timeline<S> {
     /// `held_on` of `t` by value.
     pub fn held_on_owned(&self, t: Tid) -> impl Iterator<Item = (WriteId, &RoleCommit, &GrantOp)> + '_ {
         self.on.get(&t).into_iter().flatten().filter_map(|id| self.roles.get(id)).flat_map(move |(c, _)| (0u32..).zip(&c.ops).filter(move |(_, o)| o.target == t).map(move |(k, o)| (WriteId(c.id, k), &**c, o)))
+    }
+
+    /// The grant writes held on `t` of holder `h`, applied or not: `held_on` of them alone.
+    pub fn held_on_by(&self, t: Tid, h: Tid) -> impl Iterator<Item = (WriteId, &RoleCommit, &GrantOp)> + '_ {
+        self.on_by.get(&(t, h)).into_iter().flatten().filter_map(|id| self.roles.get(id)).flat_map(move |(c, _)| (0u32..).zip(&c.ops).filter(move |(_, o)| o.target == t && o.holder == Holder::Thing(h)).map(move |(k, o)| (WriteId(c.id, k), &**c, o)))
+    }
+
+    /// The things a held grant write on `t` ever named as holder (a superset of those held now).
+    pub fn holders_into(&self, t: &Tid) -> impl Iterator<Item = &Tid> + '_ {
+        self.into.get(t).into_iter().flatten()
     }
 
     /// The grant writes applied on `t`, each with its commit and op.

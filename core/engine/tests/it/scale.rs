@@ -2548,3 +2548,34 @@ fn the_drop_table_judges_what_moved() {
     flat("a write elsewhere: verdicts judged", small[1], big[1]);
     flat("a write on their aspect: verdicts judged", small[2], big[2]);
 }
+
+/// Alice makes carol admin of her thing; carol grants bob read and removes him `n` times (each
+/// removal a rotation resting on carol's grant), then once more: the grant writes read judging
+/// the epochs' rotation paths (`keys: path writes read`).
+fn tenure_reads(n: usize) -> u64 {
+    use crate::flows::{grant_of, people, thing_of};
+    let (mut lp, ps) = people(3);
+    let d = thing_of(&mut lp, 0, ps[0]);
+    lp.peers[0].engine.grant(&d, &ps[1], &grant_of(Role::Admin)).unwrap();
+    crate::flows::spread(&mut lp);
+    let cycle = |lp: &mut LocalPeer| {
+        lp.peers[1].engine.grant(&d, &ps[2], &grant_of(Role::Read)).unwrap();
+        lp.advance(10);
+        lp.peers[1].engine.lower(&d, &osis_engine::flows::Lowering { holder: ps[2], new: None, retain: None }).unwrap();
+        lp.advance(10);
+    };
+    for _ in 0..n {
+        cycle(&mut lp);
+    }
+    let (_, w) = measured_at(&mut lp, 1, cycle);
+    w.n("keys: path writes read")
+}
+
+// spec/keys.md §12 Taken in for keys, §9 Established (the path condition): judging a hop reads
+// the hop holder's own grant writes on its thing, never every write held there. Each of a
+// thing's epochs rests on its rotator's grant, so a step reads in proportion to the epochs (the
+// epochs view reruns whole), not to them times the writes on the thing.
+#[test]
+fn tenure_judgements_read_the_holders_writes() {
+    linear("keys: path writes read", tenure_reads(3), tenure_reads(30));
+}

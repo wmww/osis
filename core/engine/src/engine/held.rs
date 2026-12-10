@@ -777,6 +777,16 @@ impl<'a> On<'a> {
         let (tl, thing) = (self.tl, self.thing);
         tl.held_on_owned(thing)
     }
+    /// Those of holder `h` (`Timeline::held_on_by`).
+    pub fn held_by(&self, h: Tid) -> impl Iterator<Item = (osis_perm::WriteId, &'a RoleCommit, &'a osis_perm::GrantOp)> + 'a {
+        self.stamps.read(&Read::Held(self.thing));
+        self.tl.held_on_by(self.thing, h)
+    }
+    /// The things one of them ever named as holder (`Timeline::holders_into`).
+    pub fn holders_held(&self) -> impl Iterator<Item = &'a Tid> + 'a {
+        self.stamps.read(&Read::Held(self.thing));
+        self.tl.holders_into(&self.thing)
+    }
     /// Whether one of them applies (`Timeline::is_applied`).
     pub fn is_applied(&self, w: &osis_perm::WriteId) -> bool {
         self.stamps.read(&Read::Held(self.thing));

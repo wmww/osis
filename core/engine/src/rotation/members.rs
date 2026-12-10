@@ -264,7 +264,7 @@ fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<Commit
 /// never comes stalls only that epoch and those listing it, which its holders' rotations pass by
 /// (a writer re-writing an honest keyset with such a name forces a rotation).
 pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpochs) {
-    let mut judged = Judged::new();
+    let mut judged = Judged::default();
     for r in ROLES {
         // ascending n: a keyset lists only epochs below its own, so each is judged after those
         let mut epochs: Vec<Epoch> = view.role(r).epochs().filter(|(_, i)| i.derived.is_none() && !i.established.is_some_and(osis_keys::Provenance::sticky)).map(|(e, _)| *e).collect();
@@ -288,6 +288,8 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
             view.role_mut(r).set_waiting(&e);
         }
     }
+    // counted: scale tests read how many grant writes judging the epochs' paths reads
+    osis_base::costs::count("keys: path writes read", judged.read);
 }
 
 /// Whether epoch `e` of role `r` of `a` waits for what its own keyset names (`set_waiting`).
@@ -528,10 +530,10 @@ pub(crate) fn seal_caps(core: &State, a: &Tid) -> Arc<BTreeMap<Tid, Option<Role>
     core.seal_caps.get(a, || {
         let mut out = BTreeMap::new();
         let holders: BTreeSet<Tid> = match core.timelines().on(a) {
-            Some(on) => on.held().filter_map(|(_, _, op)| op.holder.thing()).collect(),
+            Some(on) => on.holders_held().copied().collect(),
             None => return Arc::new(out),
         };
-        let mut judged = Judged::new();
+        let mut judged = Judged::default();
         for h in holders {
             if let Some(k) = tenure_keys(core, &mut judged, &h, a, None)
                 && (k.capped || k.taken.is_none())
@@ -561,8 +563,12 @@ struct TenureKeys {
 }
 
 /// Grant writes already judged taken in for keys, by (commit, holder, thing): one judgement per
-/// write per caller, however many paths rest on it.
-pub(crate) type Judged = BTreeMap<(CommitId, Tid, Tid), bool>;
+/// write per caller, however many paths rest on it; and the grant writes read judging them.
+#[derive(Default)]
+pub(crate) struct Judged {
+    by: BTreeMap<(CommitId, Tid, Tid), bool>,
+    read: u64,
+}
 
 /// What `h`'s tenure on `t` just before `before` (`None`: now) gives for keys (spec/keys.md §12
 /// Taken in for keys): its applied grant writes since the last that ended a tenure, each judged
@@ -572,11 +578,14 @@ fn tenure_keys(core: &State, judged: &mut Judged, h: &Tid, t: &Tid, before: Opti
     let (whole, mut ws) = {
         let on = core.timelines().on(t)?;
         let whole = on.grants().records().mint_admin(t) == Some(*h);
+        let mut read = 0;
         let ws: Vec<(osis_perm::Point, osis_perm::RoleCommit, Option<osis_perm::Grant>)> = on
-            .held()
-            .filter(|(w, mc, op)| op.holder.thing() == Some(*h) && before.is_none_or(|b| mc.point() < b) && on.is_applied(w))
+            .held_by(*h)
+            .inspect(|_| read += 1)
+            .filter(|(w, mc, _)| before.is_none_or(|b| mc.point() < b) && on.is_applied(w))
             .map(|(_, mc, op)| (mc.point(), mc.clone(), op.grant))
             .collect();
+        judged.read += read;
         (whole, ws)
     };
     ws.sort_by_key(|(p, _, _)| *p);
@@ -613,11 +622,11 @@ fn tenure_keys(core: &State, judged: &mut Judged, h: &Tid, t: &Tid, before: Opti
 /// `mc` changes nothing `mc` rests on, so no later write, hostile or across sides, takes keys from
 /// a grant made through an earlier holder.
 fn write_keyed(core: &State, judged: &mut Judged, mc: &osis_perm::RoleCommit, h: &Tid, t: &Tid) -> bool {
-    if let Some(v) = judged.get(&(mc.id, *h, *t)) {
+    if let Some(v) = judged.by.get(&(mc.id, *h, *t)) {
         return *v;
     }
     let ok = write_taken(core, &mc.id, t, h) && path_keyed(core, judged, &hops(mc.author, mc.path_to(t), t), mc.point(), None);
-    judged.insert((mc.id, *h, *t), ok);
+    judged.by.insert((mc.id, *h, *t), ok);
     ok
 }
 

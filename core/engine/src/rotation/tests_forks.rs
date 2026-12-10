@@ -919,10 +919,9 @@ fn snapshot_keys_any(lp: &LocalPeer, i: usize, x: Tid, s: &CommitId) -> bool {
 }
 
 // spec/keys.md §9 Established and current: a `secrets.0` snapshot keys only what a node keying
-// from it takes in. Bob
-// (b's side) raises t to admin on y; a, admin on y only through t, snapshots y's `secrets.0`.
-// Its path rests on the raise, taken in for keys at read alone, so the snapshot keys no epoch,
-// and the rotation commits it would absorb stay beside it. Fails with the writer vouching by its
+// from it takes in. Bob (b's side) raises t to admin on y; a, admin on y only through t,
+// snapshots y's `secrets.0`. Its path rests on the raise, taken in for keys at read alone, so the
+// snapshot keys no epoch, and the rotation commits it would absorb stay beside it. Fails with the writer vouching by its
 // own epochs alone: observer 4 counts the snapshot as keying y's epochs, so a node holding it but
 // not those commits would judge them covered, never fetch them, and its epochs wait for good.
 #[test]
