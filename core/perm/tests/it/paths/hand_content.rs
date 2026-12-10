@@ -173,6 +173,24 @@ fn a_re_grant_counts_from_the_latest_hops_first_point() {
     assert_eq!(verdict(&w, &all(&w, &[]), late), Some(Content::Valid(By::Held)));
 }
 
+// spec/validity.md §2.5 Re-grant: each hop's first point is its own, not the first moment the
+// whole path gave the role: N5 joins A2 while A2's share of T1 is cut, and its write in that gap
+// counts once the share is re-granted, as an older member's does.
+#[test]
+fn a_hops_first_point_is_its_own() {
+    let mut w = account();
+    w.grant(K, 1, &[], A2, X, Write, &[]);
+    w.grant(H, 1, &[A], T1, A2, Write, &[]);
+    w.grant(H, 2, &[A], T1, A2, Gone, &[]);
+    w.grant(K, 3, &[], A2, N5, Write, &[]);
+    let old = w.content(X, 4, &[A2], T1);
+    let new = w.content(N5, 4, &[A2], T1);
+    w.grant(H, 5, &[A], T1, A2, Write, &[]);
+    agree_all(&w, &[]);
+    let p = all(&w, &[]);
+    assert_eq!([verdict(&w, &p, old), verdict(&w, &p, new)], [Some(Content::Valid(By::Regranted)); 2]);
+}
+
 // spec/validity.md §2.5 Re-grant: an applied may-grant grant is its grant's first point: GU holds write on T1 with the flag, X (K's writer on A2 with the flag, GU's mint) grants N5 write
 // through it; N5's write, cut by H's removal of N5, counts again once H grants N5 write back.
 #[test]

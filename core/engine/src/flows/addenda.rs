@@ -513,7 +513,7 @@ fn gather(core: &Core, r: &CommitId, me: Tid, count: bool) -> Option<Gathered> {
 ///
 /// Who writes each input: R and the candidates are their authors' word, judged by the walk and
 /// layer 2; every addendum on N (any writer's, a removed party's forged ones included) is judged
-/// by the walk's least fixpoint, and only this node's own valid ones stop it owing.
+/// by the walk, and only this node's own valid ones stop it owing.
 fn unvouched(core: &Core, r: &CommitId, g: &Gathered, me: Tid) -> BTreeMap<Tid, (BTreeSet<CommitId>, BTreeSet<Role>)> {
     let mut out = BTreeMap::new();
     if !g.applies {

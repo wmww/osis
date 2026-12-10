@@ -763,7 +763,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// It is upheld against every cut of its path, each answered by its own list or by a valid
-    /// addendum vouching against it, an addendum among them.
+    /// addendum vouching against it.
     fn vouched(&self, tl: &Walk, d: &Fact, counts: &mut Counts) -> bool {
         if !self.vouchable(d) {
             return false;
