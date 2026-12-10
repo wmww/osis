@@ -56,3 +56,11 @@ keys and rotation, engine apply and retention, osis-sync's own modules, the sim.
 - **Models stay where they catch alone:** roles-model (perm), crdt-model (inside osis-crdt's default tests). A model's own searches run only when it changes and settle its design questions.
 - **No duplicate properties:** a property that caught nothing its crate's default tests missed over its subsystem's plants (the crdt properties so far) is cut once a larger sample agrees; slow properties are measured first (rotation, order).
 - **A rule nothing catches** gets a focused test or is shown cost-only and listed (issues/untested-rules.md).
+
+## Duplicated test code
+Every test under core/ has been read for duplicates and vacuous checks; a merged test takes the deleted one's `§` citations with it (`tools/spec_map.py`). What could still go or merge:
+- **One forger** of a commit "as received" along a path whose grants are held, for the engine's and sync's hostile commits along paths nobody granted.
+- **osis-sync streams `Pair` helpers** (sync `tests/it/streams.rs`): restart b and rejoin (restart, close, join each), release and retake of a side's record, the count of Pulls joining S from the start; 8, 7 and 14 hand-written sites.
+- **roles-model hand worlds as pub builders**: perm's `paths/hand*.rs` rebuild 43 of roles-model's 70 named worlds line for line (about 270 lines) and 27 differently; a builder per world costs about 3 lines, so about 140 lines go.
+
+Kept on purpose: keys `props.rs departures_and_current_holders` (the keys crate's only default random check of rotation, and the only one of `snapshot_keyed` / `unvouched` agreeing on the newest epoch); engine `rotation/tests_departs.rs self_removal_uncovered` (its `Forge::None` baseline is one iteration of the forgery loop). `Engine::hand_secrets` is not for the remaining `osis_commit::Secrets` impls: they sit where no engine exists (commit's unit tests, the vectors' fixed bytes, bench's engine-free byte count).
