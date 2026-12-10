@@ -393,6 +393,33 @@ mod tests {
         assert!(!e.roster(&t).contains_key(&h), "the engine's read");
     }
 
+    // notes/snapshot-reads-design.md, Who may keep what: a read at a view decoding a commit
+    // record written since keeps nothing under the record's live stamp, so the writer never takes
+    // the bytes the view read (debug builds check a kept decode against the stored record at its
+    // first hit). spec: none (internal).
+    #[test]
+    fn a_view_keeps_no_decode_of_a_record_written_since() {
+        let (mut lp, t) = world();
+        let (a, _) = aks();
+        let e = &mut lp.peers[0].engine;
+        let mut m = Mutation::new();
+        m.set(t, &a, &Value::Int(1)).unwrap();
+        let c1 = e.commit(m).unwrap().unwrap();
+        let v = e.view().unwrap();
+        // the record written again with another head (its received time)
+        e.run(|tx| {
+            let b = tx.get_commit(&c1)?.unwrap();
+            let mut meta = tx.core.ix.commits.get(&c1).unwrap().clone();
+            meta.received = osis_base::Time(meta.received.0 + 1);
+            tx.core.st.ix.commits.insert(c1, meta.clone());
+            tx.put_commit(&c1, &b, &meta, osis_store::Shred::No, None)
+        })
+        .unwrap();
+        e.core.decoded.clear();
+        assert!(v.read(|j| j.get_commit(&c1)).unwrap().is_some());
+        assert!(e.read(|tx| tx.get_commit(&c1)).unwrap().is_some());
+    }
+
     // notes/principles.md, Check scaling: a value read on a view does the same work whatever
     // the node holds besides (n and 10n other commits). spec: none (cost).
     #[test]
