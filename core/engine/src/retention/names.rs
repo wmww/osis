@@ -84,7 +84,7 @@ fn key(tid: &Tid, ak: &Ak, c: &CommitId) -> Vec<u8> {
 }
 
 /// Commit `id`, being forgotten: a name on each aspect it has writes of its own on where a
-/// snapshot is held (one may carry them; `settle_due` keeps it only if one does).
+/// snapshot is held (one may carry them; the names table keeps it only if one does, `judge`).
 pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
     let Some((h, purge_author)) = tx.core.ix.commits.get(id).map(|m| (m.header.clone(), m.view.purge_author)) else { return Ok(()) };
     // past its expiry a write has no value for a purge to act on
