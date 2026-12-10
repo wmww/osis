@@ -23,7 +23,7 @@ pub(crate) trait Reads {
     /// Held blob `id`'s bytes, opened, if held.
     fn blob(&mut self, id: &BlobId) -> Result<Option<Vec<u8>>>;
     /// The decode cache (`Core::decoded`).
-    fn decoded(&mut self) -> &mut DecodedCommits;
+    fn decoded(&self) -> &DecodedCommits;
 
     /// The blob of the stored record of commit `id`, decoded once per write of the record (the
     /// read noted either way).
@@ -72,8 +72,8 @@ impl Reads for Tx<'_> {
     fn blob(&mut self, id: &BlobId) -> Result<Option<Vec<u8>>> {
         self.blobs.get(id)
     }
-    fn decoded(&mut self) -> &mut DecodedCommits {
-        &mut self.core.decoded
+    fn decoded(&self) -> &DecodedCommits {
+        &self.core.decoded
     }
     fn get_commit(&mut self, id: &CommitId) -> Result<Option<Arc<CommitBlob>>> {
         Tx::get_commit(self, id)
@@ -128,8 +128,8 @@ impl Reads for Judge<'_, '_> {
     fn blob(&mut self, id: &BlobId) -> Result<Option<Vec<u8>>> {
         self.blob(id)
     }
-    fn decoded(&mut self) -> &mut DecodedCommits {
-        self.decoded()
+    fn decoded(&self) -> &DecodedCommits {
+        Judge::decoded(self)
     }
     fn get_commit(&mut self, id: &CommitId) -> Result<Option<Arc<CommitBlob>>> {
         Judge::get_commit(self, id)

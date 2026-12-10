@@ -14,6 +14,14 @@ use osis_base::{Ak, CommitId, Role, Tid, Ts};
 use osis_perm::At;
 use std::collections::BTreeSet;
 
+impl crate::engine::State {
+    /// Whether a client of this node, `thing`, reads `t` here by its roles: `entitled`, or a kept
+    /// copy it reads (`copy_readable_by`).
+    pub(crate) fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
+        self.keys_open(thing, t) || crate::rotation::lost::copy_readable_by(self, thing, t)
+    }
+}
+
 impl Engine {
     fn acting_ts(&self) -> Ts {
         Ts::make(self.core.now(), 0).unwrap_or_default()
@@ -25,16 +33,12 @@ impl Engine {
         self.core.role_now(thing, t)
     }
 
-    /// Whether a client of this node, `thing`, reads `t` here now: `entitled` and this node's copy
-    /// is current, or a kept copy it reads (`copy_readable_by`).
+    /// Whether a client of this node, `thing`, reads `t` here now (`State::readable_by`), and this
+    /// node's copy is current: not in a sync unit read at another node, or still catching up as it
+    /// moves back, where it is stale here and this node would serve it to a client as if current
+    /// (notes/client-port.md §6).
     pub fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        // in a sync unit read at another node, or still catching up as it moves back: stale here,
-        // and this node would serve it to a client as if current (notes/client-port.md §6)
-        let away = &self.core.sourced_elsewhere;
-        if away.contains(t) {
-            return false;
-        }
-        self.entitled(thing, t) || self.copy_readable_by(thing, t)
+        !self.core.sourced_elsewhere.contains(t) && self.core.readable_by(thing, t)
     }
 
     /// The permission model's entitlement (spec/sync-judgement.md §1). False for what this node does not

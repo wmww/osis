@@ -3788,7 +3788,7 @@ fn seq_stripped_copies_leave_no_records() {
     // without 1's put: the entry's creation is held only through 2's snapshot
     let held: Vec<usize> = (0..played.packs.len()).filter(|i| *i != played.base).collect();
     let state = |order: &[usize]| {
-        let mut p = deliver(&played, order);
+        let p = deliver(&played, order);
         format!("{:?}", p.engine.state(&played.things[0], &ak("t:docs.0")).unwrap())
     };
     let as_made = state(&held);
@@ -4437,7 +4437,7 @@ fn kill_and_purge_in_one_commit_drops_the_body() {
     let made: Vec<usize> = (0..n).collect();
     let request_first: Vec<usize> = (0..r).filter(|i| *i != w).chain([r, w]).chain(r + 1..n).collect();
     for order in [made, request_first] {
-        let mut p = deliver(&played, &order);
+        let p = deliver(&played, &order);
         assert_eq!(p.engine.get(&t, &a).unwrap(), Some(s("p2")), "the request's write killed it");
         assert!(p.engine.purge_stands(&purge, &write, &t, &a), "the request names the write and stands");
         let m = p.engine.core.ix.commits.get(&write).unwrap();

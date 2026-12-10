@@ -119,7 +119,7 @@ fn crash_every_write_of_a_purging_commit() {
             }
         }
         drop(e);
-        let mut e = dev.open().unwrap();
+        let e = dev.open().unwrap();
         assert_eq!(e.get(&t, &reg).unwrap(), Some(Value::Str("later".into())));
     }
 }
@@ -146,7 +146,7 @@ fn a_failed_write_at_any_write_of_a_purging_commit_needs_no_restart() {
         assert_eq!(e.get(&t, &reg).unwrap(), Some(s(if landed { "public" } else { "secret" })), "write {n}: as answered");
         assert_eq!(e.commit_ids().len(), before + usize::from(landed), "write {n}");
         e.check_index();
-        let mut fresh = dev.open_copy();
+        let fresh = dev.open_copy();
         let ids = |e: &Engine| {
             let mut v = e.commit_ids();
             v.sort();
@@ -184,7 +184,7 @@ fn a_failed_sync_at_any_write_of_a_purging_commit_needs_no_restart() {
         set(&mut e, t, "later");
         assert_eq!(e.get(&t, &reg).unwrap(), Some(s("later")), "write {n}: the next write works");
         e.check_index();
-        let mut fresh = dev.open_copy();
+        let fresh = dev.open_copy();
         let ids = |e: &Engine| {
             let mut v = e.commit_ids();
             v.sort();
@@ -200,7 +200,7 @@ fn a_failed_sync_at_any_write_of_a_purging_commit_needs_no_restart() {
             b.power_cut();
             root.power_cut();
         }
-        let mut e = dev.open().unwrap();
+        let e = dev.open().unwrap();
         assert_eq!(e.get(&t, &reg).unwrap(), Some(s("later")), "write {n}: survives a power cut");
         assert!(r.is_err() || !e.body_not_dropped(&secret, &t, &reg), "write {n}: the purge answered Ok survives a power cut");
     }

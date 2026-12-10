@@ -420,7 +420,7 @@ impl Store {
     /// versions and its node's session, so two live copies reuse them.
     #[doc(hidden)]
     pub fn test_copy(&self) -> Result<Store, Error> {
-        osis_base::copying::copying(|| Ok(Store { pager: self.pager.test_copy()?, mem: self.mem.clone(), stamping: self.stamping.clone(), views: Default::default() }))
+        osis_base::copying::copying(|| Ok(Store { pager: self.pager.test_copy()?, mem: self.mem.clone(), stamping: self.stamping.clone(), views: std::sync::Arc::new(self.views.copy()) }))
     }
 
     /// Bytes the memory overlay holds (its rows and blobs, at an estimate of their cost held:

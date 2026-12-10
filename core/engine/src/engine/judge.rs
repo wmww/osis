@@ -5,7 +5,7 @@
 //! `Judge` and reaches nothing else: the writer's fields (`Core` beside its `State`), the raw
 //! time and every store or blob write are out of its reach, so a read of them does not compile.
 
-use super::blobs::Cipher;
+use super::blobs::BlobRead;
 use super::{Meta, State, Tx};
 use crate::apply::Reason;
 use osis_base::{Ak, BlobId, CommitId, CreationRecord, Tid};
@@ -16,13 +16,19 @@ use osis_store::Transaction;
 pub(crate) struct Judge<'j, 'a> {
     st: &'j State,
     rows: &'j mut Transaction<'a>,
-    blobs: &'j mut Cipher<'a>,
-    decoded: &'j mut super::decoded::DecodedCommits,
+    blobs: &'j mut dyn BlobRead,
+    decoded: &'j super::decoded::DecodedCommits,
 }
 
 impl<'j, 'a> Judge<'j, 'a> {
     pub(crate) fn of(tx: &'j mut Tx<'a>) -> Self {
-        Judge { st: &tx.core.st, rows: &mut tx.txn, blobs: &mut tx.blobs, decoded: &mut tx.core.decoded }
+        Judge { st: &tx.core.st, rows: &mut tx.txn, blobs: &mut tx.blobs, decoded: &tx.core.decoded }
+    }
+
+    /// A judge over `st`, the store's rows `rows` and the held blobs `blobs` (a committed
+    /// view's, `engine::view`), sharing the decode cache `decoded`.
+    pub(crate) fn over(st: &'j State, rows: &'j mut Transaction<'a>, blobs: &'j mut dyn BlobRead, decoded: &'j super::decoded::DecodedCommits) -> Self {
+        Judge { st, rows, blobs, decoded }
     }
 
     /// The stamp of commit `id`'s record, the read recorded (a cache key that is also an input).
@@ -32,13 +38,18 @@ impl<'j, 'a> Judge<'j, 'a> {
         self.rows.local_stamp(&key)
     }
 
+    /// Whether the engine holds blob `id` (stamped).
+    pub(crate) fn held_blob(&mut self, id: &BlobId) -> crate::error::Result<bool> {
+        self.blobs.held(id)
+    }
+
     /// Held blob `id`'s bytes, opened, if held (stamped by `Cipher`).
     pub(crate) fn blob(&mut self, id: &BlobId) -> crate::error::Result<Option<Vec<u8>>> {
         self.blobs.get(id)
     }
 
     /// The decode cache (`Core::decoded`): keyed by each record's stamp.
-    pub(crate) fn decoded(&mut self) -> &mut super::decoded::DecodedCommits {
+    pub(crate) fn decoded(&self) -> &super::decoded::DecodedCommits {
         self.decoded
     }
 
@@ -90,6 +101,110 @@ impl<'j, 'a> Judge<'j, 'a> {
                 st
             }
         }))
+    }
+
+    /// The state of `(tid, ak)` as stored, holding at most what `bound` leaves as it loads
+    /// (`pages::charge`): whole, or a paged state's skeleton with its page index, its pages
+    /// loaded as a read asks (`Opened`). `None`: empty.
+    pub(crate) fn open(&mut self, tid: &Tid, ak: &Ak, bound: &mut super::pages::Bound) -> crate::error::Result<Option<Opened>> {
+        use super::{pages, state};
+        let Some(u) = self.rows.get_aspect(tid, ak)? else { return Ok(None) };
+        Ok(Some(match state::stored(&u.state)? {
+            state::Stored::Empty => return Ok(None),
+            state::Stored::Whole(b) => Opened { f: pages::charge(bound, b.len(), || state::decode(b))?, pages: None },
+            state::Stored::Paged(b) => {
+                let mut idx = None;
+                let f = pages::charge(bound, b.len(), || {
+                    let (f, i) = pages::open(b, &self.st.key_salt)?;
+                    idx = Some(i);
+                    Ok(f)
+                })?;
+                Opened { f, pages: idx }
+            }
+            state::Stored::Body(c) => {
+                let ai = self.st.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak)).ok_or(crate::error::Error::Corrupt("state body"))?;
+                let len = self.get_commit(&c)?.and_then(|r| r.part(ai).map(|p| p.delta.len())).unwrap_or(0);
+                Opened { f: pages::charge(bound, len, || crate::apply::stored_fragment(self, &c, ai)?.ok_or(crate::error::Error::Corrupt("state body")))?, pages: None }
+            }
+        }))
+    }
+
+    /// `o` with every page loaded (`pages::load_all`), within `bound`.
+    pub(crate) fn whole(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, bound: &mut super::pages::Bound) -> crate::error::Result<()> {
+        if let Some(idx) = o.pages.as_mut().filter(|i| !i.whole()) {
+            drop(osis_base::costs::span("paged state loaded whole"));
+            idx.bound = bound.take();
+            let r = super::pages::load_all(self.rows, tid, ak, idx, &mut o.f);
+            *bound = idx.bound.take();
+            r?;
+        }
+        Ok(())
+    }
+
+    /// `o` with what reads at `path` (op path segments) read loaded: the position and all below
+    /// it (`pages::ensure_path`), else every page.
+    pub(crate) fn ensure_path(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, path: &[osis_crdt::PathSeg], bound: &mut super::pages::Bound) -> crate::error::Result<()> {
+        let Some(idx) = o.pages.as_mut().filter(|i| !i.whole()) else { return Ok(()) };
+        idx.bound = bound.take();
+        let r = super::pages::ensure_path(self.rows, tid, ak, idx, &mut o.f, path, true);
+        *bound = idx.bound.take();
+        if !r? {
+            self.whole(tid, ak, o, bound)?;
+        }
+        Ok(())
+    }
+
+    /// The visible elements `r` (by index, clamped) of the sequence at `path` in `o`, as
+    /// `Tx::read_range` reads them: a paged one through its placement, else from the whole
+    /// sequence. `None` if absent or not a sequence.
+    pub(crate) fn read_range(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, path: &[osis_crdt::PathSeg], r: std::ops::Range<usize>) -> crate::error::Result<Option<osis_base::Value>> {
+        use super::pages;
+        if let Some(idx) = o.pages.as_mut().filter(|i| !i.whole())
+            && let pages::Ranged::Read(p, dots, total) = pages::seq_range(self.rows, tid, ak, idx, &mut o.f, path, r.clone())?
+            && total > 0
+            && let Some(v) = o.f.at_steps(&p).and_then(|s| s.read_elems(&dots))
+        {
+            return Ok(Some(v));
+        }
+        let mut bound = None;
+        self.ensure_path(tid, ak, o, path, &mut bound)?;
+        Ok(o.f.at(path).filter(osis_crdt::Fragment::present).and_then(|s| s.read_elems(&s.visible_range(r)?)))
+    }
+
+    /// Whether `o` is present (`Fragment::present`), within `bound`: its pieces up to the first
+    /// present one, as `Tx::present_within` reads them.
+    pub(crate) fn present(&mut self, tid: &Tid, ak: &Ak, o: &Opened, bound: super::pages::Bound) -> crate::error::Result<bool> {
+        if let Some(idx) = o.pages.as_ref().filter(|i| !i.whole()) {
+            let skeleton = o.f.reduced(idx.paths());
+            let mut present = false;
+            let mut w = super::pages::StoredPages::new(self.rows, tid, ak, idx, bound)?;
+            let r = osis_crdt::each_piece(osis_crdt::Paged { skeleton: &skeleton, paths: idx.paths(), pages: &mut w, gone: &|_| false }, false, &mut |f| {
+                present = f.present();
+                present
+            });
+            if let Some(e) = w.take_err() {
+                return Err(e);
+            }
+            if r?.is_some() {
+                return Ok(present);
+            }
+            let mut o = Opened { f: o.f.clone(), pages: o.pages.clone() };
+            let mut bound = bound;
+            self.whole(tid, ak, &mut o, &mut bound)?;
+            return Ok(o.f.present());
+        }
+        Ok(o.f.present())
+    }
+
+    /// The AKs of `t` with a state stored (an aspect unit), in key order.
+    pub(crate) fn state_aks(&mut self, t: &Tid) -> crate::error::Result<Vec<Ak>> {
+        Ok(self.rows.aspects_of(t)?)
+    }
+
+    /// The store's rows, for the readers that take a transaction and only read it (the reference
+    /// index, `refs`). Never written: a view's fails its writes (`osis_store::StoreView`).
+    pub(crate) fn rows(&mut self) -> &mut Transaction<'a> {
+        self.rows
     }
 
     /// The state of `(tid, ak)` at `f`'s positions (`Reads::state_part_at`), from the rows.
@@ -147,7 +262,7 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 
     /// The held blobs, read only (`BlobReads`).
-    pub(crate) fn blobs(&mut self) -> BlobReads<'_, 'a> {
+    pub(crate) fn blobs(&mut self) -> BlobReads<'_> {
         BlobReads(self.blobs)
     }
 
@@ -236,17 +351,23 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 }
 
-/// The held blobs, read only: a verdict's blob reads (each stamped by `Cipher`), and no hold or
-/// release.
-pub(crate) struct BlobReads<'k, 'a>(&'k mut Cipher<'a>);
+/// A state opened for a read (`Judge::open`): whole, or a paged state's skeleton with its page
+/// index, pages loaded as the read asks.
+pub(crate) struct Opened {
+    pub f: osis_crdt::Fragment,
+    pub pages: Option<super::pages::StatePages>,
+}
 
-impl osis_blob::BlobFetch for BlobReads<'_, '_> {
+/// The held blobs, read only: a verdict's blob reads (each stamped), and no hold or release.
+pub(crate) struct BlobReads<'k>(&'k mut dyn BlobRead);
+
+impl osis_blob::BlobFetch for BlobReads<'_> {
     fn fetch(&mut self, id: &BlobId) -> Result<Vec<u8>, osis_blob::Error> {
         self.0.get(id).ok().flatten().ok_or(osis_blob::Error::Missing)
     }
 }
 
-impl osis_commit::BlobSource for BlobReads<'_, '_> {
+impl osis_commit::BlobSource for BlobReads<'_> {
     fn get(&mut self, link: &osis_base::Link) -> Result<Vec<u8>, osis_commit::Error> {
         super::blobs::source_get(self.0, link)
     }

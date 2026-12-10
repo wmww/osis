@@ -548,7 +548,7 @@ pub(crate) struct Pager {
 #[derive(Default)]
 pub(crate) struct ViewCache(Mutex<ViewCached>);
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct ViewCached {
     epoch: u64,
     nodes: HashMap<(u32, u64, u64), Arc<Node>>,
@@ -557,6 +557,11 @@ struct ViewCached {
 }
 
 impl ViewCache {
+    /// A cache of its own holding what this one holds (a test copy of the store).
+    pub fn copy(&self) -> ViewCache {
+        ViewCache(Mutex::new(lock(&self.0).clone()))
+    }
+
     /// The cache for a view at `epoch`: emptied first for a newer one; `None` for an older one,
     /// which keeps and takes nothing.
     fn at(&self, epoch: u64) -> Option<MutexGuard<'_, ViewCached>> {

@@ -33,7 +33,7 @@ mod effects;
 mod verdicts;
 #[cfg(test)]
 mod view_sim;
-pub use cutoff::Cutoff;
+pub use cutoff::{Cutoff, Tables as CutoffTables};
 pub use effects::{Effects, Feed, HeldReads, Removals};
 pub use verdicts::Verdicts;
 
@@ -962,6 +962,13 @@ impl Horizon {
     }
 }
 
+/// Whether this thread may use or keep a value checked by a live stamp `s` (a cache keyed by
+/// `Stamps::stamp`): the writer always; a read at a view only at `s` at most the view's horizon,
+/// as the view's state is what wrote it then.
+pub fn stamp_holds_here(s: u64) -> bool {
+    READING.with(|r| r.borrow().as_ref().is_none_or(|v| s <= v.h))
+}
+
 /// The view this thread reads at, if any (`Horizon::read`).
 fn reading() -> Option<Arc<Horizon>> {
     READING.with(|r| r.borrow().clone())
@@ -1471,7 +1478,13 @@ fn moves(deps: &[Dep], groups: &[Group]) -> u128 {
 ///
 /// An answer no longer asked for stays until the memo has doubled since entries were last
 /// checked (`SWEEP`), so a memo holds at most twice what is current plus what was asked since.
-pub struct Memo<K, V> {
+///
+/// Its tables are shared by every handle `share` gives: a committed view's copy of the state
+/// holds the writer's memos.
+pub struct Memo<K, V>(Arc<MemoTables<K, V>>);
+
+/// A memo's tables (`Memo`).
+pub struct MemoTables<K, V> {
     /// Names the memo in costs (`costs::span`, one per computation) and failures.
     name: &'static str,
     /// The answers the writer and every view may take.
@@ -1519,9 +1532,23 @@ const SWEEP: usize = 2;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Generation(u64);
 
+impl<K, V> std::ops::Deref for Memo<K, V> {
+    type Target = MemoTables<K, V>;
+    fn deref(&self) -> &MemoTables<K, V> {
+        &self.0
+    }
+}
+
+impl<K, V> Memo<K, V> {
+    /// The same memo: its tables shared (a committed view's, `Horizon`).
+    pub fn share(&self) -> Self {
+        Memo(self.0.clone())
+    }
+}
+
 impl<K: Hash + Eq + Clone, V: Clone + PartialEq + std::fmt::Debug> Memo<K, V> {
     pub fn new(name: &'static str) -> Self {
-        Memo { name, entries: Mutex::default(), checking: Mutex::default(), slot: Mutex::new(None) }
+        Memo(Arc::new(MemoTables { name, entries: Mutex::default(), checking: Mutex::default(), slot: Mutex::new(None) }))
     }
 
     /// The value of `f` for `k`: the one kept while nothing it read has changed.
@@ -1671,7 +1698,7 @@ impl<K: Hash + Eq + Clone, V: Clone> Clone for Memo<K, V> {
             }
             false => Entries::default(),
         };
-        Memo { name: self.name, entries: Mutex::new(entries), checking: Mutex::default(), slot: Mutex::new(None) }
+        Memo(Arc::new(MemoTables { name: self.name, entries: Mutex::new(entries), checking: Mutex::default(), slot: Mutex::new(None) }))
     }
 }
 
@@ -1951,6 +1978,17 @@ impl std::fmt::Debug for Clock {
 }
 
 impl Clock {
+    /// The same clock (a committed view's): what reads it shares its spans and the writer's time.
+    pub fn share(&self) -> Clock {
+        Clock(self.0.clone())
+    }
+
+    /// The writer's time (what `set` last set), read by no derivation: a committed view's floor
+    /// for the time its reads judge at.
+    pub fn writer(&self) -> u64 {
+        self.0.now.load(Ordering::Acquire)
+    }
+
     /// Judges this clock at `t` on this thread while the guard lives: a read's own time, which
     /// nothing it does moves.
     pub fn judging(&self, t: u64) -> Judging {

@@ -74,7 +74,7 @@ fn in_order(played: &Played, hidden: &[usize]) -> Vec<Tok> {
 
 /// `played`'s last commit's value on a thing, delivered with the packs `hidden` held back.
 fn reads(played: &Played, hidden: &[usize]) -> (Vec<Option<Value>>, usize) {
-    let mut p = deliver(played, &in_order(played, hidden));
+    let p = deliver(played, &in_order(played, hidden));
     let r = played.things.iter().map(|t| p.engine.get(t, &reg()).unwrap()).collect();
     (r, p.engine.pending().len())
 }

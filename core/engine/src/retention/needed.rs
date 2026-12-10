@@ -309,7 +309,7 @@ pub(crate) fn needs(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<(Tid, Need)>> {
     let mut out: Vec<(Tid, Need)> = core.ix.held.named_on(t).map(|x| (*x, Need::Holder)).chain(pending).chain(acting).chain(waiting).chain(named).collect();
     // a strong from a thing the node closure holds (a weak only points; one kept only
     // as a certificate needs nothing by what its state names)
-    let refs = crate::engine::refs::to(tx, t)?;
+    let refs = crate::engine::refs::to(&mut tx.txn, t)?;
     // a strong in a held body of a thing whose history holds its targets (`refs::kept`)
     let kept = crate::engine::refs::kept::to(tx, t)?;
     let core = &*tx.core;

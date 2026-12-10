@@ -70,6 +70,41 @@ pub struct State {
     pub(crate) reach: super::tree_refs::Reaches,
 }
 
+impl State {
+    /// A committed view's copy (notes/snapshot-reads-design.md, The engine's state): the facts as
+    /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
+    /// with this state's, so a read at the view takes and keeps derived values by the view rule.
+    pub(crate) fn view_copy(&self) -> State {
+        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links } = self;
+        State {
+            ix: ix.clone(),
+            id: id.clone(),
+            key_salt: *key_salt,
+            timelines: timelines.clone(),
+            sides: sides.clone(),
+            schemas: schemas.clone(),
+            time: time.share(),
+            waiting_carried: waiting_carried.share(),
+            epochs_of: epochs_of.share(),
+            link_keys: link_keys.clone(),
+            setting_timelines: setting_timelines.share(),
+            kept_on: kept_on.share(),
+            found: found.clone(),
+            fights: fights.share(),
+            fights_of: fights_of.share(),
+            side_walks: side_walks.share(),
+            side_roles: side_roles.share(),
+            covers: covers.share(),
+            followed_links: followed_links.clone(),
+        }
+    }
+
+    /// Every cutoff's keys due now, for a view published now (`memo::Cutoff::freeze`).
+    pub(crate) fn freeze(&self, due: &mut memo::Due) {
+        self.kept_on.freeze(due);
+    }
+}
+
 impl std::ops::Deref for super::Core {
     type Target = State;
     fn deref(&self) -> &State {

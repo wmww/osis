@@ -321,8 +321,47 @@ impl osis_commit::BlobSource for TxBlobs<'_, '_> {
     }
 }
 
+/// What reads the blobs the engine holds, read only, each read stamped: a transaction's
+/// (`Cipher`) or a committed view's (`ViewBlobs`).
+pub(crate) trait BlobRead {
+    /// Whether the engine holds blob `id`.
+    fn held(&mut self, id: &BlobId) -> crate::error::Result<bool>;
+    /// Bytes `offset..offset+len` of blob `id`, held by the engine or not.
+    fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> crate::error::Result<Option<Vec<u8>>>;
+    /// Blob `id`'s bytes.
+    fn get(&mut self, id: &BlobId) -> crate::error::Result<Option<Vec<u8>>> {
+        self.read(id, 0, usize::MAX)
+    }
+}
+
+impl BlobRead for Cipher<'_> {
+    fn held(&mut self, id: &BlobId) -> crate::error::Result<bool> {
+        Cipher::held(self, id)
+    }
+    fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> crate::error::Result<Option<Vec<u8>>> {
+        Cipher::read(self, id, offset, len)
+    }
+}
+
+/// A committed view's blobs (`osis_store::BlobView`), each read stamped as `Cipher` stamps it.
+pub(crate) struct ViewBlobs<'v> {
+    pub view: &'v dyn osis_store::BlobView,
+    pub stamps: &'v Stamps,
+}
+
+impl BlobRead for ViewBlobs<'_> {
+    fn held(&mut self, id: &BlobId) -> crate::error::Result<bool> {
+        self.stamps.read(id);
+        Ok(self.view.held(id)?)
+    }
+    fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> crate::error::Result<Option<Vec<u8>>> {
+        self.stamps.read(id);
+        Ok(self.view.read(id, offset, len)?)
+    }
+}
+
 /// The plaintext `link` names, from the blobs `blobs` holds (`osis_commit::BlobSource`).
-pub(crate) fn source_get(blobs: &mut Cipher<'_>, link: &Link) -> Result<Vec<u8>, osis_commit::Error> {
+pub(crate) fn source_get(blobs: &mut dyn BlobRead, link: &Link) -> Result<Vec<u8>, osis_commit::Error> {
     let blob = blobs.get(&link.blob).map_err(|_| osis_commit::Error::Storage("blob"))?.ok_or(osis_commit::Error::Missing)?;
     if osis_blob::blob_id(&blob) != link.blob {
         return Err(osis_commit::Error::Corrupt);
@@ -371,9 +410,8 @@ impl crate::engine::Engine {
         self.core.missed.insert((tid, ak, entry));
     }
 
-    pub fn has_blob(&mut self, id: &BlobId) -> bool {
-        let id = *id;
-        self.read(|tx| tx.blobs.held(&id)).unwrap_or(false)
+    pub fn has_blob(&self, id: &BlobId) -> bool {
+        self.view().is_ok_and(|v| v.has_blob(id))
     }
 }
 

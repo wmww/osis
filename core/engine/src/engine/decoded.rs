@@ -21,12 +21,17 @@
 //! fetches only the pages holding them.
 //!
 //! Bounded by bytes, which a memo (`osis_base::memo`) is not: its values are whole bodies.
+//!
+//! Shared by the writer and reads at committed views (`DecodedCommits::share`), locked per
+//! access. A read at a view uses or keeps an entry only at a live stamp at most its view's
+//! horizon (`memo::stamp_holds_here`): a record written since has a newer stamp than the bytes
+//! the view reads, so it decodes them without keeping.
 
 use osis_base::CommitId;
 use osis_commit::{CommitBlob, Decoded, Part};
 use std::collections::{BTreeMap, HashMap};
 use osis_crdt::PageIndex;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Bytes `DecodedCommits` may hold: records by their stored bytes, decoded parts by
 /// `Fragment::approx_bytes`, each with the bytes debug builds keep beside it. Performance switch: past it everything kept is forgotten. 0: every
@@ -80,76 +85,123 @@ struct Kept {
     indexes: BTreeMap<usize, KeptIndex>,
 }
 
+/// The cache (the module doc); a clone is a copy of its own, `share` the same cache.
+#[derive(Default)]
+pub(crate) struct DecodedCommits(Arc<Mutex<Tables>>);
+
 #[derive(Clone, Default)]
-pub(crate) struct DecodedCommits {
+struct Tables {
     commits: HashMap<CommitId, Kept>,
     bytes: usize,
 }
 
+impl Clone for DecodedCommits {
+    fn clone(&self) -> Self {
+        DecodedCommits(Arc::new(Mutex::new(self.lock().clone())))
+    }
+}
+
 impl DecodedCommits {
-    /// What is kept of `id` decoded at the record's stamp `at`, if any.
-    fn at(&self, id: &CommitId, at: u64) -> Option<&Kept> {
-        self.commits.get(id).filter(|k| k.at == at)
+    /// The same cache (a committed view's).
+    pub(crate) fn share(&self) -> Self {
+        DecodedCommits(self.0.clone())
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Tables> {
+        self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// `f` on what is kept of `id` decoded at the record's stamp `at`, if any, as this thread
+    /// may use it (the module doc).
+    fn at<T>(&self, id: &CommitId, at: u64, f: impl FnOnce(&Kept) -> Option<T>) -> Option<T> {
+        if !osis_base::memo::stamp_holds_here(at) {
+            return None;
+        }
+        self.lock().commits.get(id).filter(|k| k.at == at).and_then(f)
     }
 
     /// The kept blob of `id`, its record at stamp `at`. Debug builds, sampled (the module doc):
     /// `_stored` reads the record's stored bytes now, which must be those it was decoded from.
     pub(crate) fn record<E>(&self, id: &CommitId, at: u64, _stored: impl FnOnce() -> Result<Option<Vec<u8>>, E>) -> Result<Option<Arc<CommitBlob>>, E> {
-        let Some(k) = self.at(id, at).and_then(|k| k.record.as_ref()) else { return Ok(None) };
         #[cfg(debug_assertions)]
-        if (k.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1).is_power_of_two() {
-            assert!(_stored()?.as_ref() == Some(&k.stored), "decoded record of {id:?} went stale");
+        let Some((blob, check)) = self.at(id, at, |k| k.record.as_ref().map(|r| (r.blob.clone(), (r.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1).is_power_of_two().then(|| r.stored.clone())))) else { return Ok(None) };
+        #[cfg(not(debug_assertions))]
+        let Some(blob) = self.at(id, at, |k| k.record.as_ref().map(|r| r.blob.clone())) else { return Ok(None) };
+        #[cfg(debug_assertions)]
+        if let Some(stored) = check {
+            assert!(_stored()?.as_ref() == Some(&stored), "decoded record of {id:?} went stale");
         }
-        Ok(Some(k.blob.clone()))
+        Ok(Some(blob))
     }
 
     /// `record`, the record's stored bytes `stored` in hand (a scan of the records): debug builds
     /// compare them at every hit.
     pub(crate) fn record_read(&self, id: &CommitId, at: u64, _stored: &[u8]) -> Option<Arc<CommitBlob>> {
-        let k = self.at(id, at).and_then(|k| k.record.as_ref())?;
-        #[cfg(debug_assertions)]
-        assert!(k.stored == _stored, "decoded record of {id:?} went stale");
-        Some(k.blob.clone())
+        self.at(id, at, |k| {
+            let r = k.record.as_ref()?;
+            #[cfg(debug_assertions)]
+            assert!(r.stored == _stored, "decoded record of {id:?} went stale");
+            Some(r.blob.clone())
+        })
     }
 
     /// The kept decode of `p`, a part of the record of `id` as read now (at stamp `at`). Debug
     /// builds: it must have been decoded from `p`.
     pub(crate) fn part(&self, id: &CommitId, at: u64, p: &Part) -> Option<Arc<Decoded>> {
-        let k = self.at(id, at)?.parts.get(&p.ai)?;
-        #[cfg(debug_assertions)]
-        assert!(k.from == *p, "decoded part {} of {id:?} went stale", p.ai);
-        Some(k.decoded.clone())
+        self.at(id, at, |k| {
+            let k = k.parts.get(&p.ai)?;
+            #[cfg(debug_assertions)]
+            assert!(k.from == *p, "decoded part {} of {id:?} went stale", p.ai);
+            Some(k.decoded.clone())
+        })
     }
 
     /// The kept page index of `p`, a part of the record of `id` as read now (at stamp `at`).
     pub(crate) fn page_index(&self, id: &CommitId, at: u64, p: &Part) -> Option<Arc<PageIndex>> {
-        let k = self.at(id, at)?.indexes.get(&p.ai)?;
-        #[cfg(debug_assertions)]
-        assert!(k.from == *p, "page index of part {} of {id:?} went stale", p.ai);
-        Some(k.index.clone())
+        self.at(id, at, |k| {
+            let k = k.indexes.get(&p.ai)?;
+            #[cfg(debug_assertions)]
+            assert!(k.from == *p, "page index of part {} of {id:?} went stale", p.ai);
+            Some(k.index.clone())
+        })
     }
 
     /// Keeps `blob`, decoded from the record's stored bytes `stored` at stamp `at`.
-    pub(crate) fn keep_record(&mut self, id: CommitId, at: u64, blob: Arc<CommitBlob>, stored: &[u8]) {
-        if self.room(stored.len().saturating_add(Self::debug_copy(stored.len()))) {
-            self.kept(id, at).record = Some(KeptRecord { blob, #[cfg(debug_assertions)] stored: stored.to_vec(), #[cfg(debug_assertions)] hits: Default::default() });
+    pub(crate) fn keep_record(&self, id: CommitId, at: u64, blob: Arc<CommitBlob>, stored: &[u8]) {
+        let mut t = self.lock();
+        if osis_base::memo::stamp_holds_here(at) && t.room(stored.len().saturating_add(Self::debug_copy(stored.len()))) {
+            t.kept(id, at).record = Some(KeptRecord { blob, #[cfg(debug_assertions)] stored: stored.to_vec(), #[cfg(debug_assertions)] hits: Default::default() });
         }
     }
 
     /// Keeps `decoded`, decoded from `p` (the record at stamp `at`).
-    pub(crate) fn keep_part(&mut self, id: CommitId, at: u64, p: &Part, decoded: Arc<Decoded>) {
-        if self.room(decoded.fragment().approx_bytes().saturating_add(Self::debug_copy(p.delta.len()))) {
-            self.kept(id, at).parts.insert(p.ai, KeptPart { decoded, #[cfg(debug_assertions)] from: p.clone() });
+    pub(crate) fn keep_part(&self, id: CommitId, at: u64, p: &Part, decoded: Arc<Decoded>) {
+        let mut t = self.lock();
+        if osis_base::memo::stamp_holds_here(at) && t.room(decoded.fragment().approx_bytes().saturating_add(Self::debug_copy(p.delta.len()))) {
+            t.kept(id, at).parts.insert(p.ai, KeptPart { decoded, #[cfg(debug_assertions)] from: p.clone() });
         }
     }
 
     /// Keeps `index`, streamed from `p` (the record at stamp `at`).
-    pub(crate) fn keep_page_index(&mut self, id: CommitId, at: u64, p: &Part, index: Arc<PageIndex>) {
-        if self.room(index.approx_bytes().saturating_add(Self::debug_copy(p.delta.len()))) {
-            self.kept(id, at).indexes.insert(p.ai, KeptIndex { index, #[cfg(debug_assertions)] from: p.clone() });
+    pub(crate) fn keep_page_index(&self, id: CommitId, at: u64, p: &Part, index: Arc<PageIndex>) {
+        let mut t = self.lock();
+        if osis_base::memo::stamp_holds_here(at) && t.room(index.approx_bytes().saturating_add(Self::debug_copy(p.delta.len()))) {
+            t.kept(id, at).indexes.insert(p.ai, KeptIndex { index, #[cfg(debug_assertions)] from: p.clone() });
         }
     }
 
+    /// The bytes debug builds keep beside an entry decoded from `n` bytes (none in release).
+    fn debug_copy(n: usize) -> usize {
+        if cfg!(debug_assertions) { n } else { 0 }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn clear(&self) {
+        *self.lock() = Tables::default();
+    }
+}
+
+impl Tables {
     /// The entry of `id` at stamp `at`: one kept at another stamp is forgotten. The bytes it
     /// held stay counted until the next `clear`: the count only decides when to forget, so it
     /// may run ahead.
@@ -161,11 +213,6 @@ impl DecodedCommits {
         k
     }
 
-    /// The bytes debug builds keep beside an entry decoded from `n` bytes (none in release).
-    fn debug_copy(n: usize) -> usize {
-        if cfg!(debug_assertions) { n } else { 0 }
-    }
-
     /// Whether `n` more bytes are kept, forgetting everything first when they do not fit beside
     /// what is.
     fn room(&mut self, n: usize) -> bool {
@@ -173,14 +220,10 @@ impl DecodedCommits {
             return false;
         }
         if self.bytes.saturating_add(n) > DECODED_MAX {
-            self.clear();
+            *self = Tables::default();
         }
         self.bytes = self.bytes.saturating_add(n);
         true
-    }
-
-    pub(crate) fn clear(&mut self) {
-        *self = DecodedCommits::default();
     }
 }
 

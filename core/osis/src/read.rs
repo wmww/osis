@@ -384,7 +384,7 @@ impl Reader<'_> {
             None => self.e.role_on(&tid)?,
         };
         // the engine's one rule for every route to a role (spec/crypto.md §6)
-        Ok(self.e.usable_role(&tid, role)?)
+        Ok(self.e.usable_role(&tid, role))
     }
 
     /// Whether the thing is here with content: its creation is held and some aspect a `Write`

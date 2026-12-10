@@ -2189,14 +2189,26 @@ impl Engine {
         self.core.ix.commits.get(id).map(|m| m.header.clone())
     }
 
+    /// The commit that created `tid` (`State::creation`).
+    pub fn creation(&self, tid: &Tid) -> Option<Creation> {
+        self.core.creation(tid)
+    }
+
+    /// The thing's last content change (`State::changed`).
+    pub fn changed(&self, tid: &Tid) -> Option<Creation> {
+        self.core.changed(tid)
+    }
+}
+
+impl crate::engine::State {
     /// The commit that created `tid`: the oldest held commit carrying its `created.0` that is
     /// valid here (no durable snapshot carries `created.0`, spec/commits.md §2).
     /// `created.0` is kept forever, so every node reading the thing gets that commit; until it
     /// is here (only a snapshot held) `None`.
     pub fn creation(&self, tid: &Tid) -> Option<Creation> {
         let ak = osis_base::Ak::new("created.0").ok()?;
-        self.core.ix.by_aspect.get(&(*tid, ak.clone()))?.iter().find_map(|(_, id)| {
-            let m = self.core.ix.commits.get(id)?;
+        self.ix.by_aspect.get(&(*tid, ak.clone()))?.iter().find_map(|(_, id)| {
+            let m = self.ix.commits.get(id)?;
             let ai = m.aspect(tid, &ak)?;
             let purge_author = m.valid_at(ai).then_some(m.view.purge_author)?;
             Some(Creation { commit: *id, ts: m.header.ts, node: m.header.author, purge_author, received: m.received })
@@ -2210,7 +2222,7 @@ impl Engine {
     pub fn changed(&self, tid: &Tid) -> Option<Creation> {
         let shown = |c: &Creation| c.ts.wall_ms().min(c.received);
         let mut best = self.creation(tid);
-        let aspects = self.core.aspects_of(tid);
+        let aspects = self.aspects_of(tid);
         for ((_, ak), ids) in aspects {
             let a = ak.as_str();
             if !osis_schema::core_types::is_content(a) {
@@ -2221,7 +2233,7 @@ impl Engine {
                 if best.as_ref().is_some_and(|b| ts.wall_ms() <= shown(b)) {
                     break;
                 }
-                let Some(m) = self.core.ix.commits.get(id) else { continue };
+                let Some(m) = self.ix.commits.get(id) else { continue };
                 let valid = m.aspect(tid, ak).is_some_and(|ai| m.valid_at(ai));
                 if m.header.kind != Kind::Content || !valid {
                     continue;

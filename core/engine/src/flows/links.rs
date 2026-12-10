@@ -373,7 +373,7 @@ fn let_seeds_go(tx: &mut Tx<'_>, keeps: &[Tid]) -> Result<()> {
 
 fn create_link_in(tx: &mut Tx<'_>, sharer: Tid, spec: &LinkSpec, krec: osis_base::CreationRecord, l: Tid, seed: &Secret32) -> Result<(Tid, Tid, Done)> {
     let me = tx.core.tid();
-    if crate::engine::secrets::usable_role_now(tx, &me, &sharer)? != Some(Role::Admin) {
+    if crate::engine::secrets::usable_role_now(tx.core, &me, &sharer) != Some(Role::Admin) {
         return Err(Error::Permission { tid: sharer, needs: Role::Admin });
     }
     let mut done = Done::default();

@@ -29,6 +29,7 @@ pub(crate) mod secrets;
 pub(crate) mod stamped;
 pub(crate) mod state;
 pub(crate) mod tree_refs;
+pub(crate) mod view;
 mod tx;
 mod testing;
 #[cfg(debug_assertions)]
@@ -1333,6 +1334,12 @@ impl Core {
 }
 
 impl crate::engine::State {
+    /// Whether `t` exists here: its record is held and it has not been destroyed. What may read a thing
+    /// asks this; what judges commits on it asks `created`, a record being identity.
+    pub fn exists(&self, t: &Tid) -> bool {
+        self.created(t).is_some() && !self.destroyed(t)
+    }
+
     /// The walk over the held set (`held::Timelines`), the one way to read it. Every change of
     /// the held set is given to it before the change returns (`update_timelines`; a batch
     /// operation gives its changes at its end and reads no walk before): no read sees it behind.
@@ -1756,12 +1763,6 @@ impl Core {
             }
         }
         out
-    }
-
-    /// Whether `t` exists here: its record is held and it has not been destroyed. What may read a thing
-    /// asks this; what judges commits on it asks `created`, a record being identity.
-    pub fn exists(&self, t: &Tid) -> bool {
-        self.created(t).is_some() && !self.destroyed(t)
     }
 
     /// Whether `t` takes writes here: it exists and a minting of it is held. A node that learned
@@ -3221,11 +3222,11 @@ impl Engine {
         Ok(now)
     }
 
-    /// While the guard lives, this thread judges at the wall clock (`memo::Clock::judging`), as
-    /// a read does: the writer's time and wakes stay as they are. None inside a computation,
-    /// which judges at its own time.
+    /// While the guard lives, this thread judges at the later of the wall clock and the writer's
+    /// time (`memo::Clock::judging`), as a read on a view does (`View`): the writer's time and
+    /// wakes stay as they are. None inside a computation, which judges at its own time.
     pub(crate) fn judging(&self) -> Option<memo::Judging> {
-        (!memo::computing()).then(|| self.core.time.judging(self.wall().0))
+        (!memo::computing()).then(|| self.core.time.judging(self.wall().0.max(self.core.time.writer())))
     }
 
     /// `f` judged as a read is (`judging`).

@@ -756,7 +756,7 @@ impl Closure {
     }
 }
 
-impl Core {
+impl crate::engine::State {
     /// Whether `t`'s keys open `x` (spec/sync-set.md §2 Readable closure): `t`'s effective role on
     /// `x` is read or above, through record grants and grants with key access (`reads_now`), or
     /// the public's is (`public_reads`). A thing reads as itself.
@@ -909,7 +909,7 @@ pub(crate) fn plain_admin(core: &Core, x: &Tid) -> Option<Tid> {
 /// (`refs::kept`).
 fn refs_from(tx: &mut Tx<'_>, x: &Tid) -> Result<std::collections::BTreeMap<Tid, bool>> {
     let mut out = std::collections::BTreeMap::new();
-    for r in crate::engine::refs::from(tx, x)? {
+    for r in crate::engine::refs::from(&mut tx.txn, x)? {
         if crate::engine::refs::holds_target(r.kind, &r.ak) {
             out.insert(r.target, true);
         } else if crate::engine::refs::holds_stub(r.kind, &r.ak) {

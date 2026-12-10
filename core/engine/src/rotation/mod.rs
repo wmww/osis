@@ -13,7 +13,7 @@ pub(crate) mod claimed;
 pub(crate) mod departures;
 pub(crate) mod floors;
 pub(crate) mod kem;
-mod lost;
+pub(crate) mod lost;
 pub(crate) mod members;
 pub(crate) mod readers;
 

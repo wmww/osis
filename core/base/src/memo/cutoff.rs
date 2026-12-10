@@ -28,7 +28,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 /// the view's, not due at the view's publish (`freeze`), holding at the read's time. Else it
 /// derives the key itself and asks the writer to follow it (its next refresh). It never
 /// refreshes, follows or touches the followers.
-pub struct Cutoff<K, V> {
+///
+/// Its rows and followers are shared by every handle `share` gives (a committed view's copy of the
+/// state).
+pub struct Cutoff<K, V>(Arc<Tables<K, V>>);
+
+/// A cutoff's rows and followers (`Cutoff`).
+pub struct Tables<K, V> {
     fx: Arc<Shared<K, V>>,
     rows: Mutex<Stamped<K, V>>,
     /// The refresh's fixed point.
@@ -151,7 +157,12 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
         let fx = Arc::new(Shared { inner: Mutex::new(Inner { fx, stale: None }), spans: Mutex::new(spans) });
         let link: Arc<dyn Lazy> = fx.clone();
         lock(&rows.stamps.0).lazy = Some(Arc::downgrade(&link));
-        Cutoff { fx, rows: Mutex::new(rows), quiet: Mutex::default(), asked: Mutex::default() }
+        Cutoff(Arc::new(Tables { fx, rows: Mutex::new(rows), quiet: Mutex::default(), asked: Mutex::default() }))
+    }
+
+    /// The same cutoff: its rows and followers shared (a committed view's, `Horizon`).
+    pub fn share(&self) -> Self {
+        Cutoff(self.0.clone())
     }
 
     /// Its followers, for a use that may change which keys are due.
@@ -337,6 +348,13 @@ impl<K: Hash + Eq + Ord + Clone + std::fmt::Debug + Send + 'static, V: Clone + P
         me(ctx).fx().want(k.clone());
         let failed = Self::refresh_in(ctx, &me, &f).err();
         Self::row(ctx, &me, k, failed)
+    }
+}
+
+impl<K, V> std::ops::Deref for Cutoff<K, V> {
+    type Target = Tables<K, V>;
+    fn deref(&self) -> &Tables<K, V> {
+        &self.0
     }
 }
 

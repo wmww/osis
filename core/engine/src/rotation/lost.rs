@@ -977,25 +977,7 @@ impl Engine {
     /// Invariant: a copy is the account's: a role on a holder alone, as one of the holders
     /// the account holds a role through, reads nothing of it, nor does any other client; no write role follows.
     pub fn copy_readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        let core = &self.core;
-        if !crate::retention::forget::is_copy(core, t) {
-            return false;
-        }
-        let a = *t;
-        let app = core.mint_admin(thing).is_some_and(|p| core.role_now(thing, &p).is_some());
-        let mut seen = BTreeSet::from([a]);
-        let mut todo = vec![a];
-        while let Some(x) = todo.pop() {
-            for h in core.ix.kept.get(&x).into_iter().flatten() {
-                if h == thing || (app && core.role_now(thing, h) >= Some(Role::Read)) {
-                    return true;
-                }
-                if seen.insert(*h) {
-                    todo.push(*h);
-                }
-            }
-        }
-        false
+        copy_readable_by(&self.core, thing, t)
     }
 
     /// Drops lost things (`scope`): the things dropped.
@@ -1047,4 +1029,26 @@ pub(crate) fn explain_due(tx: &mut Tx<'_>, a: &Tid) -> Result<String> {
         (false, false) => "; not due: an own self-removal behind it waits for sync (`removal_done`)".to_string(),
     });
     Ok(out)
+}
+
+/// `Engine::copy_readable_by` over the stamped state.
+pub(crate) fn copy_readable_by(core: &crate::engine::State, thing: &Tid, t: &Tid) -> bool {
+    if !crate::retention::forget::is_copy(core, t) {
+        return false;
+    }
+    let a = *t;
+    let app = core.mint_admin(thing).is_some_and(|p| core.role_now(thing, &p).is_some());
+    let mut seen = BTreeSet::from([a]);
+    let mut todo = vec![a];
+    while let Some(x) = todo.pop() {
+        for h in core.ix.kept.get(&x).into_iter().flatten() {
+            if h == thing || (app && core.role_now(thing, h) >= Some(Role::Read)) {
+                return true;
+            }
+            if seen.insert(*h) {
+                todo.push(*h);
+            }
+        }
+    }
+    false
 }

@@ -71,7 +71,7 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, h
         return Err(Error::Misuse("the public is granted at most read, without may-grant"));
     }
     let role = tx.core.role_now(&who, &target);
-    let admin = crate::engine::secrets::usable_role(tx, &target, role)? == Some(Role::Admin);
+    let admin = crate::engine::secrets::usable_role(tx.core, &target, role) == Some(Role::Admin);
     // a non-writer of the target's unit deposits its may-grant grant (spec/sync-judgement.md §1)
     let ts = now_ts(tx.core);
     let old = tx.core.timelines().get(&target).and_then(|tl| tl.roster(&target, At::now(ts)).get(&holder).copied());
@@ -343,7 +343,7 @@ pub(crate) fn lower_in(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, d: &Lo
         gone.push((*o, e));
     }
     let selfr = old.is_some() && crate::apply::validity::self_removal(tx.core, &who, &target, &holder, ts);
-    let admin = crate::engine::secrets::usable_role_now(tx, &who, &target)? == Some(Role::Admin);
+    let admin = crate::engine::secrets::usable_role_now(tx.core, &who, &target) == Some(Role::Admin);
     if !selfr && !admin || selfr && !gone.is_empty() {
         return Err(Error::Permission { tid: target, needs: Role::Admin });
     }
@@ -560,7 +560,7 @@ impl Engine {
         };
         let grant = grant.cloned();
         let mut done = self.run(|tx| {
-            let admin = crate::engine::secrets::usable_role_now(tx, &me, &t)? == Some(Role::Admin);
+            let admin = crate::engine::secrets::usable_role_now(tx.core, &me, &t) == Some(Role::Admin);
             // a may-grant grant: a new grant, up to the role the path gives may-grant at (§2.3)
             if !admin {
                 let ts = now_ts(tx.core);
@@ -749,6 +749,6 @@ impl Engine {
         if crate::apply::validity::self_removal(&self.core, &me, target, holder, now_ts(&self.core)) {
             return Ok(Some(Removal::SelfRemoval));
         }
-        Ok((self.usable_role(target, self.core.role_now(&me, target))? == Some(Role::Admin)).then_some(Removal::Explicit))
+        Ok((self.usable_role(target, self.core.role_now(&me, target)) == Some(Role::Admin)).then_some(Removal::Explicit))
     }
 }

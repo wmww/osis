@@ -575,24 +575,22 @@ pub(crate) fn awaits_setting(core: &crate::engine::State, t: &Tid) -> bool {
 /// writes nothing on `t` before. The one rule for every local call
 /// that needs a role (a content write, a grant, a removal, a link, `Osis::role_on`), so each
 /// fails `Permission` alike meanwhile; never for judging a received commit.
-pub(crate) fn usable_role(tx: &mut crate::engine::Tx<'_>, t: &Tid, role: Option<Role>) -> Result<Option<Role>> {
-    Ok(match role {
-        Some(r) if r >= Role::Write && awaits_setting(tx.core, t) => Some(Role::Read),
+pub(crate) fn usable_role(st: &crate::engine::State, t: &Tid, role: Option<Role>) -> Option<Role> {
+    match role {
+        Some(r) if r >= Role::Write && awaits_setting(st, t) => Some(Role::Read),
         r => r,
-    })
+    }
 }
 
 /// `who`'s role on `t` now (`Core::role_now`) as this node can use it ([`usable_role`]).
-pub(crate) fn usable_role_now(tx: &mut crate::engine::Tx<'_>, who: &Tid, t: &Tid) -> Result<Option<Role>> {
-    let role = tx.core.role_now(who, t);
-    usable_role(tx, t, role)
+pub(crate) fn usable_role_now(st: &crate::engine::State, who: &Tid, t: &Tid) -> Option<Role> {
+    usable_role(st, t, st.role_now(who, t))
 }
 
 impl crate::Engine {
     /// [`usable_role`]: `role` on `t` as this node can use it now.
-    pub fn usable_role(&mut self, t: &Tid, role: Option<Role>) -> Result<Option<Role>> {
-        let t = *t;
-        self.run(|tx| usable_role(tx, &t, role))
+    pub fn usable_role(&self, t: &Tid, role: Option<Role>) -> Option<Role> {
+        usable_role(&self.core, t, role)
     }
 }
 

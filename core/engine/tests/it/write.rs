@@ -23,7 +23,7 @@ fn peer(seed: u64) -> Peer {
 // role and a unit; its node root, minted with admin N, holds a strong to N.
 #[test]
 fn node_identity() {
-    let mut p = peer(0);
+    let p = peer(0);
     let me = p.engine.tid();
     let rec = p.engine.get_typed(&me, &ct::CREATED).unwrap().unwrap();
     assert_eq!(rec.tid(), me);

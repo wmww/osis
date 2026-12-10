@@ -484,12 +484,12 @@ pub(crate) fn clear(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<()> {
 }
 
 /// The rows naming `target`.
-pub(crate) fn to(tx: &mut Tx<'_>, target: &Tid) -> Result<Vec<Reference>> {
-    let (to, from) = (tx.txn.index(TO)?, tx.txn.index(FROM)?);
+pub(crate) fn to(txn: &mut osis_store::Transaction<'_>, target: &Tid) -> Result<Vec<Reference>> {
+    let (to, from) = (txn.index(TO)?, txn.index(FROM)?);
     let pre = target.as_bytes().to_vec();
     let end = [pre.as_slice(), &[0xff; 16]].concat();
     let mut keys = Vec::new();
-    scan_table(&mut tx.txn, to, &pre, Some(&end), |k, _| {
+    scan_table(txn, to, &pre, Some(&end), |k, _| {
         keys.push(k);
         Ok(())
     })?;
@@ -498,7 +498,7 @@ pub(crate) fn to(tx: &mut Tx<'_>, target: &Tid) -> Result<Vec<Reference>> {
         let bad = || Error::Corrupt("reference row");
         let (source, ak, kind) = parse_to(k.get(pre.len()..).ok_or_else(bad)?)?;
         let fk = [from_prefix(&source, &ak).as_slice(), target.as_bytes(), &[kind.id()]].concat();
-        let count = tx.txn.table_get(from, &fk)?.map(|v| count_of(&v)).transpose()?.ok_or_else(bad)?;
+        let count = txn.table_get(from, &fk)?.map(|v| count_of(&v)).transpose()?.ok_or_else(bad)?;
         out.push(Reference { target: *target, source, ak, kind, count });
     }
     Ok(out)
@@ -506,8 +506,8 @@ pub(crate) fn to(tx: &mut Tx<'_>, target: &Tid) -> Result<Vec<Reference>> {
 
 /// Up to `n` rows naming `target`, on `on` alone where given, after `after` (exclusive; `None`:
 /// from the first), in (AK, source, kind) order: `n` rows read.
-pub(crate) fn to_page(tx: &mut Tx<'_>, target: &Tid, on: Option<&Ak>, after: Option<(&Tid, &Ak, RefKind)>, n: usize) -> Result<Vec<(Tid, Ak, RefKind)>> {
-    let to = tx.txn.index(TO)?;
+pub(crate) fn to_page(txn: &mut osis_store::Transaction<'_>, target: &Tid, on: Option<&Ak>, after: Option<(&Tid, &Ak, RefKind)>, n: usize) -> Result<Vec<(Tid, Ak, RefKind)>> {
+    let to = txn.index(TO)?;
     let pre = target.as_bytes().to_vec();
     let first = to_prefix(target, on);
     let start = match after {
@@ -521,7 +521,7 @@ pub(crate) fn to_page(tx: &mut Tx<'_>, target: &Tid, on: Option<&Ak>, after: Opt
         None => [pre.as_slice(), &[0xff; 16]].concat(),
     };
     let mut out = Vec::new();
-    for (k, _) in tx.txn.table_range(to, &start, Some(&end), n)? {
+    for (k, _) in txn.table_range(to, &start, Some(&end), n)? {
         drop(osis_base::costs::span("refs: row read"));
         out.push(parse_to(k.get(pre.len()..).ok_or(Error::Corrupt("reference row"))?)?);
     }
@@ -529,10 +529,10 @@ pub(crate) fn to_page(tx: &mut Tx<'_>, target: &Tid, on: Option<&Ak>, after: Opt
 }
 
 /// Whether `source`'s value on `ak` references `target` by `kind`: one row probed.
-pub(crate) fn has(tx: &mut Tx<'_>, target: &Tid, source: &Tid, ak: &Ak, kind: RefKind) -> Result<bool> {
-    let to = tx.txn.index(TO)?;
+pub(crate) fn has(txn: &mut osis_store::Transaction<'_>, target: &Tid, source: &Tid, ak: &Ak, kind: RefKind) -> Result<bool> {
+    let to = txn.index(TO)?;
     drop(osis_base::costs::span("refs: row read"));
-    Ok(tx.txn.table_get(to, &to_key(target, source, ak, kind))?.is_some())
+    Ok(txn.table_get(to, &to_key(target, source, ak, kind))?.is_some())
 }
 
 /// Whether `source` holds a strong to `target` in a current value (`holds_target`): one probe
@@ -572,12 +572,12 @@ pub(crate) fn weak_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid) -> Result<b
 }
 
 /// The rows of `source`, every aspect.
-pub(crate) fn from(tx: &mut Tx<'_>, source: &Tid) -> Result<Vec<Reference>> {
-    let from = tx.txn.index(FROM)?;
+pub(crate) fn from(txn: &mut osis_store::Transaction<'_>, source: &Tid) -> Result<Vec<Reference>> {
+    let from = txn.index(FROM)?;
     let pre = source.as_bytes().to_vec();
     let end = [pre.as_slice(), &[0xff; 16]].concat();
     let mut out = Vec::new();
-    scan_table(&mut tx.txn, from, &pre, Some(&end), |k, v| {
+    scan_table(txn, from, &pre, Some(&end), |k, v| {
         let mut r = records::Rd::new(&k);
         let (source, ak, target) = (r.tid()?, r.ak()?, r.tid()?);
         let kind = RefKind::from_id(u64::from(r.u8()?)).ok_or(Error::Corrupt("reference row"))?;
