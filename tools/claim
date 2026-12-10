@@ -7,17 +7,16 @@ path claimed; then brings the branch to its pushed copy: REF, or else the one re
 a local branch that is no ancestor of it (`wt claim` checks out a local branch as it is, ignoring the
 base: a reviewer got a stale pre-rebase copy twice). With no pushed copy, a local branch origin/main
 contains (one landed and released earlier: landing keeps the branch) fast-forwards to origin/main,
-and one lacking origin/main is reported (a claim of an old local branch). Ends a `git bisect` an
-earlier task left in the worktree, and bounds the fuzz target (`fuzz_target`). Prints the worktree's path, last, on stdout:
+and one lacking origin/main is reported (a claim of an old local branch). Drops the fuzz target's
+release profiles (`fuzz_target`). Prints the worktree's path, last, on stdout:
 `W=$(tools/claim BRANCH)`. Before it, on stderr, the task's scratch directory name, BRANCH plus a random
 suffix: throwaway files go in that directory under the session's scratchpad, never its root (several
 agents share one scratchpad; notes/agents/common.md).
 
 BRANCH naming a task worktree (`wt1`) is refused, naming the branch it holds.
 
-Exit 1 when the claim failed (a release still holding BRANCH says so: retry once `wt list` shows
-its worktree free) or the worktree is not clean (nothing moved)."""
-import glob, hashlib, os, secrets, shutil, subprocess, sys, time
+Exit 1 when the claim failed or the worktree is not clean (nothing moved)."""
+import glob, os, secrets, shutil, subprocess, sys
 
 
 def run(*a, cwd=None, check=True):
@@ -46,33 +45,9 @@ FUZZ = "core/test/fuzz"
 
 
 def fuzz_target(path):
-    """core/test/fuzz/target, which `wt release` never prunes (nightly cargo's build-dir layout has
-    no `.fingerprint/`, so wt sees no profile): drops cargo-fuzz's release profile (by-hand fuzz
-    runs; the gate checks in dev), and empties the target when its build key (the fuzz lock, every
-    tracked manifest, .cargo/config.toml, nightly `rustc -vV`) changed since the last claim, as
-    units of an old key are never read again. A wipe costs the next fuzz check a cold build (about
-    140 CPU-s): a few manifest or lock changes a week."""
-    if not os.path.isdir(os.path.join(path, FUZZ)):
-        return
+    """Drops cargo-fuzz's release profiles from core/test/fuzz/target (by-hand fuzz runs; the gate
+    checks in dev), which `wt release` would keep while used since the last release."""
     tgt = os.path.join(path, FUZZ, "target")
-    h = hashlib.sha256()
-    manifests = [m for m in git("ls-files", "-z", "--", "Cargo.toml", "**/Cargo.toml", cwd=path).split("\0") if m]
-    for f in sorted([f"{FUZZ}/Cargo.lock", ".cargo/config.toml", *manifests]):
-        if os.path.isfile(os.path.join(path, f)):
-            h.update(f.encode() + b"\0" + open(os.path.join(path, f), "rb").read() + b"\0")
-    h.update(run("rustc", "+nightly", "-vV", cwd=path, check=False).stdout.encode())
-    key, stamp = h.hexdigest(), os.path.join(tgt, ".claim-key")
-    old = open(stamp).read().strip() if os.path.exists(stamp) else None
-    if old != key:
-        os.makedirs(tgt, exist_ok=True)  # cargo keeps a target it finds, so the stamp can wait in it
-        for e in os.scandir(tgt):
-            if e.name != "CACHEDIR.TAG":
-                shutil.rmtree(e.path) if e.is_dir(follow_symlinks=False) else os.unlink(e.path)
-        with open(stamp, "w") as f:
-            f.write(key + "\n")
-        if old is not None:
-            print(f"claim: emptied {FUZZ}/target: its build key changed", file=sys.stderr)
-        return
     for prof in glob.glob(os.path.join(tgt, "release")) + glob.glob(os.path.join(tgt, "*", "release")):
         shutil.rmtree(prof)
         print(f"claim: removed {os.path.relpath(prof, path)} (cargo-fuzz's release profile, from a by-hand run)", file=sys.stderr)
@@ -98,8 +73,9 @@ def task_trees():
 
 
 def holder(branch):
-    """The claimed task worktree that has BRANCH checked out (a worker landed and left it for its
-    reviewer), or None. `wt claim` refuses a branch checked out elsewhere."""
+    """The task worktree that has BRANCH checked out, or None: a released one has none checked out,
+    so this is a worker's, still claimed and left for its reviewer (`wt claim` refuses a branch
+    checked out elsewhere)."""
     return next((p for p, b in task_trees() if b == branch), None)
 
 
@@ -128,22 +104,10 @@ def main(argv):
     path = holder(branch)
     if path:
         print(f"claim: {branch} is held by {path} (a worker left it for its reviewer): taking it", file=sys.stderr)
-        # a worker's `wt release` frees the worktree with the branch still checked out: claim it
-        # again, or `merge-branch` finds no holder and the next `wt claim` may hand it out
-        marker = os.path.join(git("rev-parse", "--path-format=absolute", "--git-common-dir"), "wt-claims", os.path.basename(path))
-        os.makedirs(os.path.dirname(marker), exist_ok=True)
-        try:
-            fd = os.open(marker, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-            os.write(fd, f"{branch} (claimed {time.strftime('%Y-%m-%d %H:%M')})\n".encode())
-            os.close(fd)
-        except FileExistsError:
-            pass
     else:
         r = run(wt(), "claim", branch, "origin/main", check=False)
         if r.returncode:
-            hint = ("\nclaim: a `wt release` of that worktree is still pruning (notes/build.md, Worktrees): "
-                    "retry once `wt list` shows it free") if "already used by worktree" in r.stderr else ""
-            sys.exit(f"claim: wt claim failed: {r.stderr.strip()}{hint}")
+            sys.exit(f"claim: wt claim failed: {r.stderr.strip()}")
         sys.stderr.write(r.stderr)
         path = r.stdout.strip().splitlines()[-1]
         listed = run(wt(), "list").stdout.splitlines()
@@ -151,10 +115,6 @@ def main(argv):
             sys.exit(f"claim: `wt list` does not show {branch} on {path}:\n" + "\n".join(listed))
     if git("status", "--porcelain", cwd=path):
         sys.exit(f"claim: {path} is not clean: nothing moved")
-    # an earlier task's bisect survives `wt release` and misleads later git commands
-    if os.path.exists(os.path.join(path, git("rev-parse", "--git-path", "BISECT_LOG", cwd=path))):
-        git("bisect", "reset", "HEAD", cwd=path)
-        print("claim: ended an earlier task's `git bisect` left in the worktree", file=sys.stderr)
     head = git("rev-parse", "HEAD", cwd=path)
     if ref:
         to = git("rev-parse", ref)

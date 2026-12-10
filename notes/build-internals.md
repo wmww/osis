@@ -25,11 +25,10 @@ A package's features are the union of what everything in the build asks for, so 
 `system76-scheduler` (Pop!_OS, `com.system76.Scheduler.service`) must stay off (`sudo systemctl disable --now` and `mask`; an OS upgrade can re-enable it): it puts `cargo`, `rustc`, `ld` and their children in SCHED_IDLE, and a cargo run then crawls beside any other (10-30x the wall at normal CPU-s; `nice`/`chrt` don't help). Check: `ps -eo pid,cls,ni,comm | grep -E 'cargo|rustc'` shows `IDL`; the gate warns while the service runs.
 
 ## Disk
-- `wt release` runs `.claude/wt-mark`, then deletes every unit not used since the last release and all incremental sessions but the newest. The hook keeps a build key (a hash of `Cargo.lock`, the manifests, `.cargo/config.toml` and `rustc -vV`) in `target/.wt-mark-key`: unchanged, it only marks every unit read; changed or missing, it runs every standard build (1-4 min; add a new standard command there too) so the next job starts warm.
+- `wt release` prunes each target dir, the fuzz crate's and app/android's included (its help: `wt` with no args). When the build key changed and the target was used, it first runs `.claude/wt-mark` there: every standard build (1-4 min; add a new standard command there too), so units a task skipped stay and the next job starts warm. tools/claim also drops the fuzz target's release profiles (by-hand fuzz runs).
 - Pruning needs access times: on `noatime` wt prints `targets not pruned` and targets only grow (`findmnt -T .`; `relatime` works).
 - A warm target settles at 11-15 GB; 4-6 GB after a gate and a release. A worktree over 15 GB where no cargo runs: keep only the newest incremental session per crate dir (no rebuild): `python3 -c 'import glob,os,shutil,sys; [shutil.rmtree(s) for d in glob.glob(sys.argv[1]+"/target/*/incremental/*/") for s in sorted((x for x in glob.glob(d+"s-*") if os.path.isdir(x)),key=os.path.getmtime)[:-1]]' .worktrees/wtN`. Past 20 GB delete the target. Not `wt trim`: the next claim builds cold.
 - A `libs/kit/target` in a worktree is dead (wt never prunes it): delete it.
-- `core/test/fuzz/target` (nightly) is never pruned by wt: tools/claim drops its release profiles (by-hand fuzz runs) and empties it when its build key changes (`fuzz_target`).
 - A full disk reads as a compile error (`failed to write query cache`, `failed to parse process output`): `df` before believing a build failure. A `du` of `/home/ai/*` takes over 10 minutes: use `df` and the worktrees only.
 
 ## Scripted renames

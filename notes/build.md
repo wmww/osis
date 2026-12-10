@@ -10,7 +10,7 @@ notes/agents/common.md (Building and testing) holds the rules every agent follow
 
 ## Worktrees
 - **Claim**: `W=$(tools/claim <name>)` from /home/ai/osis starts every job (fetch, base on origin/main, merge driver: its docstring). Never a bare `wt claim`: for a branch that exists locally it checks out the local copy and ignores the base.
-- **Release**: `wt release` inside the worktree, last, in the background: it prunes the target (notes/build-internals.md, Disk). A claim whose name is still being released fails with "already used by worktree": wait for `wt list` to show it `free`.
+- **Release**: `wt release` inside the worktree, last, in the background: it prunes the target (notes/build-internals.md, Disk).
 - A new worktree builds cold once (about 80 s). Two checkouts sharing a `target/` break: cargo judges freshness by mtime, so one tree reads as fresh with the other's code inside.
 
 ## Profile and command forms

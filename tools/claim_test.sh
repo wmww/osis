@@ -3,8 +3,7 @@
 # of BRANCH, made from BASE when new; list: path and branch): a new branch starts at origin/main, a
 # stale local branch is reset to its pushed copy (naming the refs still holding what it dropped), an ancestor fast-forwards, a local
 # branch without a pushed copy that origin/main contains (landed earlier) fast-forwards to origin/main, a branch a worktree holds is handed back, a worktree's name is refused, a dirty worktree moves
-# nothing, a leftover bisect is ended, and the fuzz target loses
-# its release profiles, or everything when its build key changed. Exit 1 on a mismatch.
+# nothing, and the fuzz target loses its release profiles. Exit 1 on a mismatch.
 set -eu
 claim=$(cd "$(dirname "$0")" && pwd)/claim
 d=$(mktemp -d)
@@ -21,7 +20,6 @@ claim)
     n=$(ls "$top/.wts" 2> /dev/null | wc -l); p="$top/.wts/w$n"
     if git rev-parse -q --verify "refs/heads/$2" > /dev/null; then git worktree add -q "$p" "$2"; else git worktree add -q -b "$2" "$p" "$3"; fi
     [ -z "${FAKE_DIRTY:-}" ] || echo x > "$p/junk"
-    [ -z "${FAKE_BISECT:-}" ] || git -C "$p" bisect start -q HEAD HEAD~1 > /dev/null
     echo "$2" > "$top/.wtclaim$n"; echo "$p" ;;
 list) for c in "$top"/.wtclaim*; do n=${c##*.wtclaim}; echo "$top/.wts/w$n $(cat "$c") (claimed)"; done ;;
 esac
@@ -65,21 +63,11 @@ check "dirty: refused, nothing moved" "$rc $(git -C "$d/a/.wts/w3" rev-parse HEA
 git branch landed origin/main~1
 w4=$("$claim" landed 2> "$d/err")
 check "landed branch fast-forwarded to origin/main" "$(git -C "$w4" rev-parse HEAD) $(grep -c 'fast-forwarded landed to origin/main' "$d/err")" "$(git rev-parse origin/main) 1"
-# an earlier task's bisect left in the worktree is ended
-w5=$(FAKE_BISECT=1 "$claim" bisected 2> /dev/null)
-check "bisect ended" "$(git -C "$w5" bisect log > /dev/null 2>&1 && echo bisecting || echo none) $(git -C "$w5" rev-parse HEAD)" "none $(git rev-parse origin/main)"
-# the fuzz target: stamped when first seen; release profiles dropped; emptied on a new build key
-mkdir -p core/test/fuzz && echo lock1 > core/test/fuzz/Cargo.lock && echo target/ > core/test/fuzz/.gitignore
-git add core && git commit -qm fuzz && git push -q origin HEAD:main
-w6=$("$claim" fuzzed 2> /dev/null)
-t=$w6/core/test/fuzz/target
-check "fuzz target stamped" "$(ls -A "$t")" ".claim-key"
+# the fuzz target: release profiles dropped
+w5=$("$claim" fuzzed 2> /dev/null)
+t=$w5/core/test/fuzz/target
 mkdir -p "$t/release/build" "$t/x86_64-unknown-linux-gnu/release" "$t/x86_64-unknown-linux-gnu/debug" "$t/debug"
-fuzz() { python3 -c 'import importlib.machinery as m, sys; m.SourceFileLoader("claim", sys.argv[1]).load_module().fuzz_target(sys.argv[2])' "$claim" "$w6" 2> /dev/null; }
-fuzz
-check "release profiles dropped" "$(cd "$t" && find . -mindepth 1 | sort | tr '\n' ' ')" "./.claim-key ./debug ./x86_64-unknown-linux-gnu ./x86_64-unknown-linux-gnu/debug "
-echo lock2 > "$w6/core/test/fuzz/Cargo.lock"
-fuzz
-check "new key: emptied" "$(ls -A "$t")" ".claim-key"
+python3 -c 'import importlib.machinery as m, sys; m.SourceFileLoader("claim", sys.argv[1]).load_module().fuzz_target(sys.argv[2])' "$claim" "$w5" 2> /dev/null
+check "release profiles dropped" "$(cd "$t" && find . -mindepth 1 | sort | tr '\n' ' ')" "./debug ./x86_64-unknown-linux-gnu ./x86_64-unknown-linux-gnu/debug "
 check "no branch: usage" "$("$claim" > /dev/null 2>&1 && echo 0 || echo $?)" "1"
 exit $fail
