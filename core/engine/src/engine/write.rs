@@ -537,12 +537,14 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Holder, Opt
 /// (which would make it a self-removal): the path to the thing's mint admin, then the mint admin
 /// (its record grant the last hop). One `Path` serves every thing a role commit writes
 /// (`Path::one_of`). `None` where no path gives what a thing needs.
-/// For a role commit writing keys alone on `t` (a rotation, re-seal or history add), where a grant
-/// reaching `t` is taken in for keys below its role here (`members::caps_into`): the path giving
-/// `node`'s role on `t` over the grants as taken in for keys (spec/keys.md §2 Who rotates), so
-/// the epoch it makes does not wait for its own path (spec/keys.md §9 Established). `None`
-/// where nothing is capped or no such path gives a role: the plain path is stated.
-fn keys_path(core: &Core, node: Tid, t: &Tid, ts: Ts) -> Option<Found> {
+/// For a role commit writing keys alone on `t` (a rotation, re-seal or history add; `need`
+/// `None`), where a grant reaching `t` is taken in for keys below its role here
+/// (`members::caps_into`): the path giving `node`'s role on `t` over the grants as taken in for
+/// keys (spec/keys.md §2 Who rotates), so the epoch it makes does not wait for its own path
+/// (spec/keys.md §9 Established); for a compaction snapshot of `t`'s keys (`snapshot_path`), the
+/// path so giving `need`. `None` where nothing is capped or no such path gives it: the plain path
+/// is stated.
+fn keys_path(core: &Core, node: Tid, t: &Tid, ts: Ts, need: Option<Role>) -> Option<Found> {
     if *t == node {
         return None;
     }
@@ -551,8 +553,18 @@ fn keys_path(core: &Core, node: Tid, t: &Tid, ts: Ts) -> Option<Found> {
     if caps.is_empty() {
         return None;
     }
-    let role = *tl.roles_capped(&node, osis_perm::At::now(ts), &caps).0.get(t)?;
+    let role = match need {
+        Some(r) => r,
+        None => *tl.roles_capped(&node, osis_perm::At::now(ts), &caps).0.get(t)?,
+    };
     tl.ways_capped(t, Need::Role(role), ts, &caps).0.path(tl.records(), &node)
+}
+
+/// The path `node`'s compaction snapshot of `t`'s `keys.0` or `secrets.0` at `ts` states: one
+/// giving admin over the grants as taken in for keys where one does (`keys_path`), so the epochs
+/// it keys rest on it at a node keying from it (spec/keys.md §9 Established), else the plain one.
+pub(crate) fn snapshot_path(core: &Core, node: Tid, t: &Tid, ts: Ts) -> Option<Found> {
+    keys_path(core, node, t, ts, Some(Role::Admin)).or_else(|| path_with(core, node, &|_| None, t, Need::Role(Role::Admin), ts))
 }
 
 fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Option<osis_commit::Path>> {
@@ -576,9 +588,13 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
             },
             None if frozen && mint.is_some() => role_with(core, node, records, &t, plan.ts).and_then(|r| through(core, node, records, mint?, Need::Role(r), plan.ts)),
             None => {
-                let need = if plan.kind.is_compaction() { writes.iter().filter(|w| w.tid == t).map(|w| snapshot_role(w.ak.as_str())).max() } else { role_with(core, node, records, &t, plan.ts) };
-                let keys_only = !plan.kind.is_compaction() && !grants.iter().any(|(x, _, _)| *x == t);
-                let found = keys_only.then(|| keys_path(core, node, &t, plan.ts)).flatten().or_else(|| need.and_then(|r| path_with(core, node, records, &t, Need::Role(r), plan.ts)));
+                // a role snapshot is of `keys.0` or `secrets.0`, needing admin (`snapshot_role`)
+                let found = if plan.kind.is_compaction() {
+                    snapshot_path(core, node, &t, plan.ts)
+                } else {
+                    let keys_only = !grants.iter().any(|(x, _, _)| *x == t);
+                    keys_only.then(|| keys_path(core, node, &t, plan.ts, None)).flatten().or_else(|| role_with(core, node, records, &t, plan.ts).and_then(|r| path_with(core, node, records, &t, Need::Role(r), plan.ts)))
+                };
                 let own = grants.iter().any(|(x, h, _)| *x == t && *h == Holder::Thing(node));
                 match (found, plan.creates.get(&t).or_else(|| core.created(&t)).and_then(CreationRecord::mint_admin)) {
                     (Some((listed, _, _)), Some(m)) if own && listed.is_empty() && m != node => path_with(core, node, records, &m, Need::Role(Role::Admin), plan.ts).map(|(mut l, marks, _)| {

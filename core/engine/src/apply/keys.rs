@@ -969,17 +969,30 @@ fn read_for_reading(tx: &mut Tx<'_>, thing: &Tid, s: &ct::Secrets, from: osis_ke
     false
 }
 
-/// What a `secrets.0` compaction snapshot carries (spec/keys.md §9 Established and current): `state` less every entry
-/// at an epoch not established here, names aside (`osis_keys::unvouched`), so the snapshot bases
-/// only what this node verified; the commits writing those stay beside it, uncovered. Those
-/// commits, which the snapshot must not list in `Absorbed` (spec/crdt.md §8: else a node holding
-/// the snapshot but not such a body judges it covered and never fetches what was left out).
-/// A state that does not read as `secrets.0` is refused, never carried whole.
-pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment) -> Result<std::collections::BTreeSet<CommitId>> {
+/// What `thing`'s `secrets.0` compaction snapshot stamped `ts` carries (spec/keys.md §9
+/// Established and current): `state` less every entry at an epoch not established here, names
+/// aside (`osis_keys::unvouched`), and at a role the path it states does not rest on for keys
+/// (`members::rests`, at `write::snapshot_path`: a node keying from it would not take those in),
+/// so the snapshot bases only what this node verified; the commits writing those stay beside it,
+/// uncovered. Those commits, which the snapshot must not list in `Absorbed` (spec/crdt.md §8:
+/// else a node holding the snapshot but not such a body judges it covered and never fetches what
+/// was left out). A state that does not read as `secrets.0` is refused, never carried whole.
+pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment, ts: osis_base::Ts) -> Result<std::collections::BTreeSet<CommitId>> {
     const UNREAD: crate::Error = crate::Error::Misuse("secrets.0 state does not read (spec/keys.md §4 Boxes)");
     let s = state.read().and_then(|v| crate::engine::secrets::secrets_value(&v)).ok_or(UNREAD)?;
+    #[cfg(test)]
+    if core.vouch_all {
+        return Ok(Default::default());
+    }
     let e = core.epochs(thing).unwrap_or_default();
-    let out = osis_keys::unvouched(&s, &e).map_err(|_| UNREAD)?;
+    let mut out = osis_keys::unvouched(&s, &e).map_err(|_| UNREAD)?;
+    let node = core.tid();
+    let listed = crate::engine::write::snapshot_path(core, node, thing, ts).map(|f| f.0).unwrap_or_default();
+    let at = osis_perm::Point { ts, node, commit: CommitId([0; 32]) };
+    let mut judged = Default::default();
+    let unrested: Vec<Role> = ROLES.into_iter().filter(|r| !crate::rotation::members::rests(core, &mut judged, thing, *r, node, &listed, at)).collect();
+    out.boxes.extend(s.boxes.keys().chain(s.readers.keys()).filter(|k| unrested.contains(&k.role)).cloned());
+    out.history.extend(s.history.keys().filter(|k| unrested.contains(&k.role)).cloned());
     let boxes: Vec<osis_base::Value> = out.boxes.iter().map(|k| k.to_value()).collect();
     let mut dots = state.leave_out(0, &boxes);
     dots.extend(state.leave_out(1, &out.history.iter().map(|k| k.to_value()).collect::<Vec<_>>()));

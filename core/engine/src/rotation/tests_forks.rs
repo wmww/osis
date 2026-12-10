@@ -880,3 +880,101 @@ fn a_grant_raised_across_sides_rotates_at_its_keys() {
     lp.peers[A].engine.run_upkeep(&y).unwrap();
     assert_eq!(keysets(&lp), settled, "a's upkeep of y settles");
 }
+
+// spec/keys.md §9 Established (an epoch keyed by a snapshot alone, judged by the snapshot's own
+// path); notes/forks-principle.md, Roles and keys, Through the role: Bob (b's side) raises t to
+// admin on y; a, t's member at a's side, rotates y's write role through the raise (its epoch
+// waits at a and Carol), then, hostile, snapshots y's `keys.0` and `secrets.0` keying it.
+// Observer 4, on a's side, keys y from the snapshots without the rotation commit and takes no such
+// epoch in: the snapshot rests on the same raise. Fails with the snapshot's writer trusted: 4
+// establishes the epoch a made through a grant across sides.
+#[test]
+fn a_snapshot_through_a_grant_across_sides_keys_nothing() {
+    let (mut lp, t, y, _, ps, (w, r)) = sided(true);
+    let o = OBSERVERS[0];
+    let raise = lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap().commits;
+    for p in [A, CAROL] {
+        send(&mut lp, BOB, p, &raise);
+    }
+    let c = lp.peers[A].engine.rotate_leaving_out(&y, &[Role::Write], &[]).unwrap().unwrap();
+    let made: Vec<_> = held_by(&lp, A, &[y]).into_iter().filter(|k| k.1 == Role::Write).map(|k| k.2).collect();
+    assert!(!made.is_empty(), "a holds the write epoch it made");
+    lp.peers[A].engine.core.vouch_all = true;
+    let snaps: Vec<CommitId> = ["keys.0", "secrets.0"].iter().map(|ak| lp.peers[A].engine.snapshot(&y, &Ak::new(*ak).unwrap()).unwrap().unwrap()).collect();
+    send(&mut lp, A, o, &[r]);
+    send(&mut lp, B, o, &[w]);
+    send(&mut lp, BOB, o, &raise);
+    send(&mut lp, A, o, &snaps);
+    assert_eq!(removed_at(&lp, o, t, &ps), Some(B), "4 on a's side");
+    assert!(!lp.peers[o].engine.core.ix.commits.contains_key(&c), "4 lacks a's rotation");
+    assert!(lp.peers[o].engine.core.ix.epoch_intro.get(&(y, Role::Write, made[0])).is_some(), "4 holds the epoch's record, from the snapshot");
+    let v = lp.peers[o].engine.epochs(&y).unwrap();
+    assert!(made.iter().all(|e| !v.write.is_established(e)), "4 takes in no write epoch a made through Bob's raise");
+}
+
+/// Whether some epoch of `x` at peer `i` counts `secrets.0` snapshot `s` as keying it.
+fn snapshot_keys_any(lp: &LocalPeer, i: usize, x: Tid, s: &CommitId) -> bool {
+    let v = lp.peers[i].engine.core.epochs(&x).unwrap();
+    osis_keys::ROLES.iter().any(|r| v.role(*r).epochs().any(|(_, info)| info.snapshots.contains(s)))
+}
+
+// spec/keys.md §9 Established and current: a `secrets.0` snapshot keys only what a node keying
+// from it takes in. Bob
+// (b's side) raises t to admin on y; a, admin on y only through t, snapshots y's `secrets.0`.
+// Its path rests on the raise, taken in for keys at read alone, so the snapshot keys no epoch,
+// and the rotation commits it would absorb stay beside it. Fails with the writer vouching by its
+// own epochs alone: observer 4 counts the snapshot as keying y's epochs, so a node holding it but
+// not those commits would judge them covered, never fetch them, and its epochs wait for good.
+#[test]
+fn a_snapshot_keys_nothing_its_path_does_not_rest_on() {
+    let (mut lp, t, y, _, _, (w, r)) = sided(true);
+    let o = OBSERVERS[0];
+    let raise = lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap().commits;
+    for p in [A, o] {
+        send(&mut lp, BOB, p, &raise);
+    }
+    let s = lp.peers[A].engine.snapshot(&y, &Ak::new("secrets.0").unwrap()).unwrap().unwrap();
+    let h = lp.peers[A].engine.header(&s).unwrap();
+    assert!(matches!(&h.path, osis_commit::Paths::One(p) if p.things.contains(&t)), "a snapshots through t: {:?}", h.path);
+    send(&mut lp, A, o, &[r]);
+    send(&mut lp, B, o, &[w]);
+    send(&mut lp, A, o, &[s]);
+    assert!(lp.peers[o].engine.core.ix.commits.contains_key(&s), "4 holds the snapshot");
+    assert!(!snapshot_keys_any(&lp, o, y, &s), "a's snapshot keys no epoch of y");
+}
+
+// spec/keys.md §9 Established and current: a snapshot states a path over the grants as taken in
+// for keys where one gives admin. As above, and a also administers y through u and v (actors),
+// from before the fight. a's snapshot states the longer path through u and v and keys y's epochs. Fails with the
+// plain path stated (`write::snapshot_path` without `keys_path`): the shortest, through t,
+// keying nothing.
+#[test]
+fn a_snapshot_states_a_path_taken_in_for_keys() {
+    let (mut lp, t, y, y2, ps) = world();
+    let [u, v] = [(); 2].map(|_| {
+        let e = &mut lp.peers[BOB].engine;
+        let mut m = Mutation::new();
+        let u = e.new_actor_in(&mut m, ps[BOB]);
+        e.commit(m).unwrap().unwrap();
+        lp.hold(u);
+        u
+    });
+    lp.peers[BOB].engine.grant(&u, &ps[A], &grant(Role::Admin)).unwrap();
+    lp.peers[BOB].engine.grant(&v, &u, &grant(Role::Admin)).unwrap();
+    lp.peers[BOB].engine.grant(&y, &v, &grant(Role::Admin)).unwrap();
+    lp.sync_all().unwrap();
+    lp.advance(1_000);
+    let (mut lp, t, y, _, _, (w, r)) = sided_from(lp, t, y, y2, ps, true);
+    let o = OBSERVERS[0];
+    let raise = lp.peers[BOB].engine.grant(&y, &t, &grant(Role::Admin)).unwrap().commits;
+    for p in [A, o] {
+        send(&mut lp, BOB, p, &raise);
+    }
+    let s = lp.peers[A].engine.snapshot(&y, &Ak::new("secrets.0").unwrap()).unwrap().unwrap();
+    let h = lp.peers[A].engine.header(&s).unwrap();
+    assert!(matches!(&h.path, osis_commit::Paths::One(p) if !p.things.contains(&t)), "a snapshots through u and v: {:?}", h.path);
+    send(&mut lp, A, o, &[r]);
+    send(&mut lp, B, o, &[w]);
+    send(&mut lp, A, o, &[s]);
+    assert!(snapshot_keys_any(&lp, o, y, &s), "a's snapshot keys y's epochs");
+}

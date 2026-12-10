@@ -1174,6 +1174,10 @@ pub struct Core {
     /// hostile granter's junk.
     #[cfg(test)]
     pub(crate) junk_boxes: Option<osis_keys::SecretsWrite>,
+    /// Tests: this node's `secrets.0` snapshots key every epoch, verified or not
+    /// (`apply::keys::vouched_only`): a hostile snapshot writer.
+    #[cfg(test)]
+    pub(crate) vouch_all: bool,
     /// Per unit, the heads Head answers gave, one per source that answered on a connection up
     /// now (spec/sync-store.md §6 Head: each answerer's word on its own head): step keys claims
     /// are computed at and found by beside this node's own. In memory only.
@@ -2156,6 +2160,8 @@ impl Core {
             lie_floor: _,
             #[cfg(test)]
             junk_boxes: _,
+            #[cfg(test)]
+            vouch_all: _,
         } = c;
         let things = |m: &mut dyn Iterator<Item = &Tid>| m.copied().collect::<Vec<_>>();
         format!(
@@ -2393,6 +2399,8 @@ impl Core {
             lie_floor: None,
             #[cfg(test)]
             junk_boxes: None,
+            #[cfg(test)]
+            vouch_all: false,
             heard: Default::default(),
             claim_keys: Default::default(),
             claim_page: osis_blob::CLAIM_PAGE,
