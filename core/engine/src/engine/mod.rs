@@ -162,8 +162,8 @@ pub struct Dropped {
     /// memory commits are not.
     pub superseded_by: BTreeSet<CommitId>,
     /// A part dropped as covered that its blobs drop too (spec/sync-judgement.md §3 Per blob,
-    /// `sync::bodies::strips`): set, for good, by the purge-on-replace re-judge of its aspect
-    /// (`retention::replace::settle_none`) once a held valid snapshot reaches it by its tables
+    /// `sync::bodies::strips`): set, for good, by the purge-on-replace verdict of its aspect
+    /// (`retention::replace`) once a held valid snapshot reaches it by its tables
     /// while a setting purges on replace, or by a purge request standing on it
     /// (`retention::purge::purge_one`), so a strip is an event of the transaction making it true.
     pub strips: bool,
@@ -784,7 +784,7 @@ pub(crate) enum Step {
     Part,
     /// The addenda one removal owes written (`flows::addenda::write_owed`).
     Addenda,
-    /// One purge-on-replace cover written (`retention::settle_none`).
+    /// One purge-on-replace cover written (`retention::replace`).
     Cover,
     /// One re-snapshot owed after a purge written (`Engine::purge_resnapshots`).
     Resnapshot,
@@ -907,6 +907,9 @@ pub struct Core {
     /// The may-write table (`retention::replace`), its subjects `Indexes::cover_waiting`; out
     /// only while it judges.
     pub(crate) may_write: Option<crate::retention::replace::Table>,
+    /// The purge-on-replace table (`retention::replace`), its subjects the aspects of
+    /// `Indexes::by_aspect`; out only while it judges.
+    pub(crate) none: Option<crate::retention::replace::NoneTable>,
     /// The carriers table (`apply::carriers`), its subjects the pending set and the commits with
     /// carrier rows; out only while it judges.
     pub(crate) carriers: Option<crate::apply::carriers::Table>,
@@ -1204,9 +1207,6 @@ pub struct Core {
     /// At or before the earliest retention timer held (wall ms; `u64::MAX`: none): set by
     /// `tick` and at open, lowered by every timer put (`Engine::timers_due`).
     pub timer_floor: u64,
-    /// Aspects whose purge-on-replace bodies `retention::settle_none` judges at the end of the
-    /// transaction.
-    pub none_due: BTreeSet<(Tid, Ak)>,
     /// Things whose `retention^.0` deltas arrived, flipped or dropped this transaction: what their
     /// settings judge is judged again at its end (`retention::settings_changed`).
     pub settings_due: BTreeSet<Tid>,
@@ -1263,9 +1263,6 @@ pub struct Core {
     pub(crate) pieces_below: memo::Memo<crate::sync::PieceLink, Option<Arc<Vec<crate::sync::PieceLink>>>>,
     /// `Engine::piece_roots` per (commit, parts) (`memo`): a body's links, decoded once while held.
     pub(crate) piece_roots: memo::Memo<(CommitId, crate::sync::PartSet), Arc<Vec<crate::sync::PieceLink>>>,
-    /// Keep-bound judgments (`retention::bounds::part_keep`, `commit_bounds`: a commit's parts at once), for cost
-    /// tests (`Engine::replaced_reads`).
-    pub replaced_reads: u64,
     /// Aspect rebuilds run (`apply::rebuild`). Tests: what a validity change costs.
     pub rebuilds: u64,
     /// Stored commit records and their parts, decoded once per write of the record
@@ -1648,17 +1645,10 @@ impl Core {
         let targets: BTreeSet<Tid> = c.grants().map(|p| p.1).chain(c.created.iter().copied()).collect();
         let moved = self.ix.held.upstream(&holders);
         let under = self.ix.held.reach(&targets);
-        // a role moved there, this node's maybe: a held purge-on-replace body may now be owed a
-        // cover (`retention::settle_none`), an aspect weighed while this node could not write it
-        // a weighing (`compact::Trigger::wake`)
+        // a role moved there, this node's maybe: an aspect weighed while this node could not
+        // write it a weighing (`compact::Trigger::wake`)
         for t in &under {
             self.compaction.wake(t);
-            let on: Vec<(Tid, Ak)> = self.aspects_of(t).map(|(k, _)| k.clone()).collect();
-            for (x, ak) in on {
-                if crate::retention::history::of(self, &x, &ak).purges() {
-                    self.none_due.insert((x, ak));
-                }
-            }
         }
         // what rests on a thing's roles besides validity (`rejudge_once` reads it for purges)
         self.stale_authors.extend(moved);
@@ -2044,6 +2034,7 @@ impl Core {
             forgotten: _,
             names: _,
             may_write: _,
+            none: _,
             carriers: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
@@ -2114,7 +2105,6 @@ impl Core {
             learned_due: _,
             freed_waits: _,
             refold: _,
-            none_due: _,
             settings_due: _,
             asks_due: _,
             asks_new: _,
@@ -2137,7 +2127,6 @@ impl Core {
             session: _,
             expiring: _,
             later_sessions: _,
-            replaced_reads: _,
             rebuilds: _,
             // set outside transactions: identity, configuration, node-sync's settings; checked
             // unchanged by every transaction (the value below, `Engine::run`)
@@ -2441,7 +2430,6 @@ impl Core {
             tree_reach: HashMap::new(),
             reach_log: Vec::new(),
             timer_floor: 0,
-            none_due: BTreeSet::new(),
             settings_due: BTreeSet::new(),
             asks_due: BTreeSet::new(),
             asks_new: BTreeSet::new(),
@@ -2460,7 +2448,6 @@ impl Core {
             live_bodies: memo::Memo::new("delta live"),
             pieces_below: memo::Memo::new("pieces: below"),
             piece_roots: memo::Memo::new("pieces: roots"),
-            replaced_reads: 0,
             rebuilds: 0,
             decoded: Default::default(),
             memory_tx: false,
@@ -2486,6 +2473,7 @@ impl Core {
             forgotten: None,
             names: None,
             may_write: None,
+            none: None,
             carriers: None,
             pend_seen: BTreeMap::new(),
         };
@@ -2495,6 +2483,7 @@ impl Core {
         core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
         core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
         core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
+        core.none = Some(crate::retention::replace::none_table(&core.ix.by_aspect));
         core.carriers = Some(crate::apply::carriers::table(&core.ix.pending, &core.ix.carriers));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
@@ -2611,7 +2600,6 @@ impl Core {
         let gone_settings: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| a.ak.as_str() == osis_commit::retention::RETENTION && self.ix.commits.get(&id).is_some_and(|o| o.own_gone(*ai) != m.own_gone(*ai))).map(|(_, a)| a.tid).collect();
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
-        self.note_none(&m);
         self.touches.note(&id, &m);
         let addenda: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| osis_schema::core_types::is_addenda(a.ak.as_str()) && self.ix.commits.get(&id).is_some_and(|o| o.valid_at(*ai)) != m.valid_at(*ai)).map(|(_, a)| a.tid).collect();
         self.ix.held.touch_commit(id);
@@ -2682,7 +2670,6 @@ impl Core {
         self.index_missing(id, &had, &BTreeSet::new());
         self.index_own(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
-        self.note_none(&m);
         self.touches.note(id, &m);
         Some(m)
     }
@@ -2719,18 +2706,6 @@ impl Core {
         }
         for s in now.difference(was) {
             self.ix.covered_under.insert(*s, *id);
-        }
-    }
-
-    /// The aspects of meta `m` (put: it applied, joined, flipped or dropped; or forgotten) whose
-    /// purge-on-replace bodies `retention::settle_none` judges at the transaction's end: those
-    /// some setting of their thing purges on replace.
-    fn note_none(&mut self, m: &Meta) {
-        for a in &m.view.aspects {
-            let k = (a.tid, a.ak.clone());
-            if !self.none_due.contains(&k) && crate::retention::history::of(self, &a.tid, &a.ak).purges() {
-                self.none_due.insert(k);
-            }
         }
     }
 
@@ -2791,10 +2766,6 @@ impl Core {
             // a flip of a setting may move its thing's current setting (`validity::setting_moved`)
             if a.ak.as_str() == osis_commit::retention::RETENTION {
                 settings.push(a.tid);
-            }
-            // a flip may make a held purge-on-replace body replaced or covered
-            if !self.none_due.contains(&k) && crate::retention::history::of(self, &a.tid, &a.ak).purges() {
-                self.none_due.insert(k);
             }
         }
         for t in settings {
@@ -3086,10 +3057,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::bounds::settle_changed(tx));
         r = then(r, || crate::retention::replace::wake_covers(tx));
     }
-    if !tx.core.none_due.is_empty() {
-        r = then(r, || crate::retention::settle_none(tx));
-    }
-    tx.core.none_due.clear();
+    r = then(r, || crate::retention::settle_none(tx));
     // destructions and what nothing held needs any more, each letting more go
     // (`retention::needed`), judged on the node closure as it stands
     while r.is_ok() && !tx.txn.is_memory() {
@@ -4088,7 +4056,7 @@ impl Drop for Engine {
             // every held blob with a seal is made again byte for byte (notes/slim-design.md B)
             let (_, failed) = self.check_seals();
             assert!(failed.is_empty(), "held blobs not made again from their seals at the end of history:\n{}", failed.join("\n"));
-            // every strip due is written, but on an aspect whose re-judge waits (`Core::none_due`)
+            // every strip due is written in the transaction that makes it due
             let unwritten = self.unwritten_strips();
             assert!(unwritten.is_empty(), "strips due and not written at the end of history: {unwritten:?}");
         }

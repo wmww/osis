@@ -83,24 +83,28 @@ fn names(p: &Header, a: &AspectEntry, ch: &Header, c: &CommitId) -> bool {
     names_t(p, &Target::of(ch, a, c))
 }
 
-/// Whether a snapshot this node would write as `who` stamped `ts` (author and purge author `who`) holds
-/// the right over held body `(tid, ak)` of `c` (`holds_right` for a snapshot not written yet: judged
-/// at the start of `ts`, its ID never counts). A purge-on-replace cover asks it
-/// (`replace::settle_none`).
-pub(super) fn would_hold_right(core: &Core, who: &Tid, ts: Ts, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
-    let Some(m) = core.ix.commits.get(c) else { return false };
+/// Whether a snapshot `who` would write now (author and purge author `who`) holds the right over
+/// held body `(tid, ak)` of `c` (`holds_right` for a snapshot not written yet): `who`'s effective
+/// role on the current grants at the judging time (`State::role_now`), which a stamp above every
+/// held commit's is judged by, the write's own check keeping the last word. A purge-on-replace
+/// cover asks it (`replace::judge`).
+pub(super) fn would_hold_right(st: &State, who: &Tid, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+    let Some(m) = st.ix.commits.get(c) else { return false };
     let Some(a) = m.aspect(tid, ak).and_then(|ai| m.header.aspects.get(ai)) else { return false };
-    let author = m.view.purge_author;
-    let point = Point { ts, node: *who, commit: CommitId([0xff; 32]) };
-    role_right(core, who, &a.tid, a.purge_by, &author, point)
+    gives_right(st.role_now(who, &a.tid), who, a.purge_by, &m.view.purge_author)
 }
 
 /// Whether `who`'s effective role on `tid` just before `point` gives the right over a delta of
-/// purge-by `by` and purge author `author` (spec/history.md §2): what a commit not written
-/// yet would hold (`would_hold_right`) and what a snapshot standing for a body holds
-/// (`right_holds`).
+/// purge-by `by` and purge author `author` (spec/history.md §2): what a snapshot standing for a
+/// body holds (`right_holds`).
 fn role_right(core: &State, who: &Tid, tid: &Tid, by: osis_base::PurgeBy, author: &Tid, point: Point) -> bool {
-    match core.timelines().role(who, tid, osis_perm::At::before(point)) {
+    gives_right(core.timelines().role(who, tid, osis_perm::At::before(point)), who, by, author)
+}
+
+/// Whether effective role `role` of `who` gives the right over a delta of purge-by `by` and purge
+/// author `author` (spec/history.md §2).
+fn gives_right(role: Option<osis_base::Role>, who: &Tid, by: osis_base::PurgeBy, author: &Tid) -> bool {
+    match role {
         Some(osis_base::Role::Admin) => true,
         Some(osis_base::Role::Write) => by.writer() || by.author() && author == who,
         _ => false,
@@ -244,7 +248,7 @@ fn could_stand(core: &crate::engine::State, p: &Header, a: &AspectEntry, ch: &He
 /// (`holds_right`; spec/history.md §2). Without it the snapshot still carries the body's live
 /// writes and leaves it may-hold, but no node drops it for this snapshot. Either class (a memory
 /// delta's purge-by is `writer`).
-pub(crate) fn snapshot_right(core: &Core, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+pub(crate) fn snapshot_right(core: &State, s: &CommitId, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let (Some(sm), Some(m)) = (core.ix.commits.get(s), core.ix.commits.get(c)) else { return false };
     let Some(a) = m.aspect(tid, ak).and_then(|ai| m.header.aspects.get(ai)) else { return false };
     holds_right(core, &sm.header, s, a, &m.header)

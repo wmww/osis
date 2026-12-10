@@ -64,8 +64,6 @@ pub(crate) use snapshot::covered;
 pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
 
 const T_EXPIRY: u8 = 1;
-/// A purge-on-replace body kept to its commit's purge floor: judged again then (`replace`).
-const T_FLOOR: u8 = 2;
 /// A part kept by a purge request's header (its commit's purge floor, the end of a purged fire's listing):
 /// a signal's body goes then (`signal_bound`); a value part is told at its floor, armed when it
 /// arrives (`listing::kept_passed`). Leaving history by the setting alone is `leaving`'s one
@@ -156,7 +154,7 @@ fn aspect_index(core: &crate::engine::State, c: &CommitId, tid: &Tid, ak: &Ak) -
 
 /// The part index of `(tid, ak)` in known commit `c` and its header (`UnknownCommit`: not
 /// known with that aspect).
-fn known_part(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<(usize, std::sync::Arc<osis_commit::Header>)> {
+fn known_part(core: &State, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<(usize, std::sync::Arc<osis_commit::Header>)> {
     let m = core.ix.commits.get(c).ok_or(Error::UnknownCommit(*c))?;
     Ok((m.aspect(tid, ak).ok_or(Error::UnknownCommit(*c))?, m.header.clone()))
 }
@@ -169,7 +167,7 @@ pub(crate) fn bounded(core: &State, tid: &Tid, ak: &Ak) -> bool {
 
 /// The part of `(tid, ak)` in held commit `c` that stands for its body there (`Meta::aspect`),
 /// if held (`Meta::holds`: a late part still to arrive is not).
-pub(crate) fn held_part(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> Option<usize> {
+pub(crate) fn held_part(core: &State, c: &CommitId, tid: &Tid, ak: &Ak) -> Option<usize> {
     let m = core.ix.commits.get(c)?;
     m.aspect(tid, ak).filter(|ai| m.holds(*ai))
 }
@@ -229,7 +227,7 @@ pub(crate) fn own_kept_under(tx: &mut Tx<'_>, s: &CommitId, c: &CommitId, tid: &
 /// author removed by an admin that never received it), so only the node that wrote it drops a
 /// body under it (spec/history.md §5 Covered), whether or not the removal is held yet: every other
 /// holder keeps what it held as before.
-pub(crate) fn others_own_cover(core: &Core, s: &CommitId) -> bool {
+pub(crate) fn others_own_cover(core: &State, s: &CommitId) -> bool {
     core.ix.commits.get(s).is_some_and(|m| m.view.own_cover && m.origin != crate::events::Origin::Local)
 }
 
@@ -474,8 +472,7 @@ fn purge_unlisted(core: &Core, c: &CommitId, ai: usize) -> bool {
 /// (`Core::settings_due`): what their settings judge is judged again (spec/history.md §3
 /// In history), from what is held, per aspect of the thing: the bodies that leave history or come
 /// back by the new timeline are told and marked (`leaving::settings_changed`: O(those bodies), no
-/// body read), and purge on replace is settled where some setting asks for it (`settle_none`: a setting arriving
-/// can make a writer owe a cover).
+/// body read).
 pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
     while let Some(t) = tx.core.settings_due.pop_first() {
         let aspects: Vec<Ak> = tx.core.aspects_of(&t).map(|((_, a), _)| a.clone()).collect();
@@ -484,9 +481,6 @@ pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
                 continue;
             }
             let kept = history::of(tx.core, &t, &ak);
-            if kept.purges() {
-                tx.core.none_due.insert((t, ak.clone()));
-            }
             // a live body kept for good may not be now (spec/history.md §3 Kept while live): the
             // trigger weighs the aspect again
             let live = kept.live_until(Ts::MAX);
@@ -1180,7 +1174,7 @@ fn purged_changed(tx: &mut Tx<'_>, purged: BTreeSet<(Tid, Ak)>, changed: &mut BT
     }
 }
 
-/// A due timer: its time, commit, part index and kind (`T_EXPIRY`, `T_FLOOR`, `T_KEPT`).
+/// A due timer: its time, commit, part index and kind (`T_EXPIRY`, `T_KEPT`).
 pub(crate) type Due = (u64, CommitId, usize, u8);
 
 /// A unit of a tick's work (`Engine::tick`), set aside alone at a fault (`Engine::take_units`,
@@ -1284,9 +1278,7 @@ fn run_timer(tx: &mut Tx<'_>, t: u64, c: &CommitId, ai: usize, kind: u8, changed
     }
     // judged again by node-sync whatever the timer did
     let mut ch = BTreeSet::new();
-    if kind == T_FLOOR {
-        replace::floor_passed(tx, c, ai);
-    } else if kind == T_KEPT {
+    if kind == T_KEPT {
         // a setting since may have moved the bound: judged by the setting now
         let now = tx.now().0;
         let bound = tx.core.ix.commits.get(c).map(|m| m.header.clone()).and_then(|h| Some(signal_bound(tx.core, &h, h.aspects.get(ai)?)));
@@ -1337,7 +1329,7 @@ pub(crate) fn expire_waiting(tx: &mut Tx<'_>, id: &CommitId, pending: &osis_comm
 }
 
 impl Engine {
-    /// Runs what is due by the wall clock: expiries, purge floors (`T_FLOOR`, `T_KEPT`), bodies
+    /// Runs what is due by the wall clock: expiries, purge floors (`T_KEPT`), bodies
     /// leaving history (`leaving`), live bounds the compaction trigger waits for
     /// (`compact::Trigger::passed`), and commits parked for drift.
     pub fn tick(&mut self) -> Result<()> {
@@ -1386,10 +1378,10 @@ impl Engine {
         self.core.timer_floor.min(self.verdicts_next().unwrap_or(u64::MAX)) <= self.now().0 || self.reload_owed()
     }
 
-    /// When a stored copy's pend verdict or a part's drop verdict next turns by the time alone
-    /// (`memo::Verdicts::next`).
+    /// When a stored copy's pend verdict, a part's drop verdict or an aspect's purge-on-replace
+    /// verdict next turns by the time alone (`memo::Verdicts::next`).
     fn verdicts_next(&self) -> Option<u64> {
-        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.drops.as_ref().and_then(|t| t.next())).min()
+        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.drops.as_ref().and_then(|t| t.next())).chain(replace::none_next(&self.core)).min()
     }
 
     /// When the next retention timer is due (wall ms).
@@ -1721,6 +1713,49 @@ mod tests {
         assert!(first, "the replaced write is dead");
         let (big, _) = deaths_moved(400);
         assert!(small > 0 && big <= small + 2, "verdicts moved by one write: {small} of 40, {big} of 400");
+    }
+
+    /// One writer's thing with `n` purge-on-replace aspects, each written twice, a commit each; how many
+    /// purge-on-replace verdicts one more edit of the first judges, and whether that aspect's
+    /// replaced body went under its cover.
+    fn none_judged(n: usize) -> (u64, bool) {
+        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+        let me = lp.peers[0].engine.tid();
+        let aks: Vec<Ak> = (0..n).map(|i| Ak::new(format!("x:a{i}.0")).unwrap()).collect();
+        let purge = ct::RetentionEntry { history: Some(osis_schema::History::PurgeOnReplace), ..Default::default() };
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        let setting: ct::RetentionSetting = aks.iter().map(|a| (a.clone(), purge)).collect();
+        m.set(t, &ct::RETENTION, &setting).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        // a commit per aspect: a commit with parts on many moves each of their verdicts
+        let mut last = None;
+        for v in 0..2 {
+            lp.advance(1000);
+            for a in aks.iter().rev() {
+                let mut m = Mutation::new();
+                m.set(t, a, &Value::Int(v)).unwrap();
+                last = lp.peers[0].commit(m).unwrap();
+            }
+        }
+        lp.advance(1000);
+        osis_base::costs::take();
+        let mut m = Mutation::new();
+        m.set(t, &aks[0], &Value::Int(9)).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        let judged = osis_base::costs::take().iter().filter(|c| c.0 == "purge on replace: judged").map(|c| c.2).sum();
+        (judged, !lp.peers[0].engine.body_not_dropped(&last.unwrap(), &t, &aks[0]))
+    }
+
+    // spec/history.md §4 (Purge on replace), notes/verdicts-design.md (the none table): an edit
+    // of one purge-on-replace aspect judges that aspect's verdict alone, whatever the other
+    // aspects held: its cover written and the body it replaced dropped, at 4 and 40 aspects.
+    #[test]
+    fn an_edit_judges_its_own_aspects_purge_on_replace_verdict() {
+        let (small, went) = none_judged(4);
+        assert!(went, "the replaced body went under the cover");
+        let (big, _) = none_judged(40);
+        assert!(small > 0 && big == small, "verdicts judged by one edit: {small} of 4 aspects, {big} of 40");
     }
 
     // spec/history.md §12 Forgetting, §14: a forgotten commit's mark (`f/`) stays while the aspect

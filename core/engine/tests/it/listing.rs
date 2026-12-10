@@ -531,7 +531,7 @@ fn purge_by_author_of_a_snapshot_keeps_anothers_value() {
 
 // spec/history.md §4: a purge request's blob is kept until its floor whatever its deltas'
 // retention: under purge on replace the writer's cover does not drop it early; past the floor it
-// goes (`T_FLOOR`).
+// goes, its verdict turning as the clock passes it (`retention::replace`).
 #[test]
 fn purge_request_floor_holds_purge_on_replace() {
     let (mut lp, d, _) = setup();

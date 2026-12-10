@@ -1246,10 +1246,6 @@ pub(crate) fn rebuild(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     }
     tx.core.rebuilds += 1;
     let k = (*tid, ak.clone());
-    // the state changes: held purge-on-replace bodies are judged again (`retention::settle_none`)
-    if crate::retention::history::of(tx.core, tid, ak).purges() {
-        tx.core.none_due.insert(k.clone());
-    }
     let memory = tx.core.memory_tx;
     if let Some(b) = &mut tx.core.batched {
         let e = b.entry(k).or_default();
@@ -1281,10 +1277,6 @@ pub(crate) fn remove_in_place(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: &Fragment
         return Ok(());
     }
     let _s = osis_base::costs::span("gone: in place");
-    // the state changes: held purge-on-replace bodies are judged again (`retention::settle_none`)
-    if crate::retention::history::of(tx.core, tid, ak).purges() {
-        tx.core.none_due.insert(k.clone());
-    }
     tx.load_lazy(tid, ak)?;
     let touch = crate::engine::pages::touch_of(at, tx.core.pages.get(&k));
     tx.ensure_touch(tid, ak, &touch)?;

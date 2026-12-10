@@ -118,6 +118,12 @@ impl<'j, 'a> Judge<'j, 'a> {
         crate::retention::bounds::held_alive_in(self.rows, tid, ak, c)
     }
 
+    /// When held valid part `(tid, ak)` of `c` was replaced, by the held writes' rows as the
+    /// writer last settled them (`bounds::settle_changed`).
+    pub(crate) fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> crate::error::Result<Option<osis_base::Ts>> {
+        crate::retention::bounds::held_date_in(self.rows, tid, ak, c)
+    }
+
     /// Whether the held writes of `(tid, ak)` are kept, from the rows as the writer last settled
     /// them (`bounds::settle_changed`).
     pub(crate) fn held_kept(&mut self, tid: &Tid, ak: &Ak) -> crate::error::Result<bool> {

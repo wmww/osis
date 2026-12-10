@@ -502,13 +502,6 @@ impl Engine {
         out
     }
 
-    /// Bodies judged so far for when they were replaced (keep bounds). Tests: a judgment's cost
-    /// grows with the parts judged, not their square.
-    #[doc(hidden)]
-    pub fn replaced_reads(&self) -> u64 {
-        self.core.replaced_reads
-    }
-
 
 
     /// Aspect rebuilds run so far. Tests: a validity change on a signal rebuilds nothing.

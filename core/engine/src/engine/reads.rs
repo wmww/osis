@@ -41,6 +41,9 @@ pub(crate) trait Reads {
     /// When held write `w` of `(tid, ak)` died for a holder ending at `ends`
     /// (`retention::bounds::held_write`).
     fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>>;
+    /// When held valid part `(tid, ak)` of `c` was replaced, on a dated aspect
+    /// (`retention::bounds::held_date`).
+    fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<osis_base::Ts>>;
     /// The live writes of body `c` in the held writes of `(tid, ak)` (`osis_crdt::Held::alive`).
     fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64>;
     /// The part of the state of `(tid, ak)` a join of `f` meets: its skeleton and the pages
@@ -87,6 +90,13 @@ impl Reads for Tx<'_> {
         crate::retention::bounds::settle_index(self, tid, ak)?;
         crate::retention::bounds::held_write(self, tid, ak, w, ends)
     }
+    // the part's history row, or the held writes where the rows may lag (`leaving::dating_due`)
+    fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<osis_base::Ts>> {
+        if crate::retention::leaving::dating_due(self.core, tid, ak) {
+            return crate::retention::bounds::held_date(self, c, tid, ak);
+        }
+        Ok(self.core.ix.dated.get(&(*c, *tid, ak.clone())).copied())
+    }
     fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
         crate::retention::bounds::settle_index(self, tid, ak)?;
         crate::retention::bounds::held_alive(self, tid, ak, c)
@@ -132,6 +142,9 @@ impl Reads for Judge<'_, '_> {
     }
     fn held_write(&mut self, tid: &Tid, ak: &Ak, w: &Won, ends: Option<u64>) -> Result<Option<HeldWrite>> {
         Judge::held_write(self, tid, ak, w, ends)
+    }
+    fn replaced_at(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<osis_base::Ts>> {
+        Judge::replaced_at(self, c, tid, ak)
     }
     fn held_alive(&mut self, tid: &Tid, ak: &Ak, c: &CommitId) -> Result<u64> {
         Judge::held_alive(self, tid, ak, c)

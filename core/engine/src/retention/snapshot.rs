@@ -6,7 +6,7 @@ use super::aspect_index;
 #[cfg(test)]
 use super::oracle;
 use crate::engine::write::{CommitPlan, MayWrite, Resolved, build_and_apply};
-use crate::engine::{Engine, Owned, Tx, Core};
+use crate::engine::{Core, Engine, Owned, State, Tx};
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_commit::{Form, Header, Kind};
@@ -1171,19 +1171,36 @@ pub(crate) fn carried_only(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, of: &dyn Fn(&Tid
 /// may write one a receiver judges invalid). `write_snapshot`'s check, so what a
 /// purge-on-replace cover, the compaction trigger and an owed re-snapshot ask.
 pub(crate) fn may_snapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ts: Ts) -> Result<MayWrite> {
-    let held = snapshot_waits(tx, tid, ak)?;
-    if held == MayWrite::Later {
-        return Ok(MayWrite::Later);
-    }
-    let skip = tx.core.skip_writer_rules;
-    let need = match (skip, memory) {
+    let (me, skip) = (tx.core.tid(), tx.core.skip_writer_rules);
+    may_snapshot_by(tx, tid, ak, need_to_snapshot(ak, memory, skip), |st| crate::engine::write::role_of(st, &me, tid, ts))
+}
+
+/// `may_snapshot` as a verdict reads it (`replace::judge`): the role on the current grants at the
+/// judging time (`State::role_now`), which a stamp above every held commit's is judged by; the
+/// write's own check at its stamp keeps the last word.
+pub(crate) fn may_snapshot_now<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> Result<MayWrite> {
+    let me = r.st().tid();
+    may_snapshot_by(r, tid, ak, need_to_snapshot(ak, memory, skip), |st| st.role_now(&me, tid))
+}
+
+/// The role a snapshot of `ak` needs (`None`: none). `skip`: tests let local commits break the
+/// writer-side role rules (`Core::skip_writer_rules`).
+fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<osis_base::Role> {
+    match (skip, memory) {
         (true, true) => None,
         (true, false) => Some(crate::engine::write::required_role(ak.as_str())),
         (false, _) => Some(crate::engine::write::snapshot_role(ak.as_str())),
-    };
-    if let Some(need) = need
-        && crate::engine::write::check_role(tx.core, tx.core.tid(), &|_| None, tid, need, ts).is_err()
-    {
+    }
+}
+
+/// The one rule of `may_snapshot`: what it waits for (`snapshot_waits`), then the role `need`
+/// against this node's, as `role` reads it.
+fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, need: Option<osis_base::Role>, role: impl FnOnce(&State) -> Option<osis_base::Role>) -> Result<MayWrite> {
+    let held = snapshot_waits(r, tid, ak)?;
+    if held == MayWrite::Later {
+        return Ok(MayWrite::Later);
+    }
+    if need.is_some_and(|need| role(r.st()) < Some(need)) {
         return Ok(MayWrite::No);
     }
     Ok(held)

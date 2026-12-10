@@ -2,63 +2,71 @@
 //! held body out of history (a purge-on-replace body once replaced) that a held valid snapshot
 //! covers goes as covered at every node, the snapshot's writer holding the purge right over it or
 //! not; a writer holding a replaced purge-on-replace body that no snapshot holding the right
-//! covers writes one in the transaction it comes to hold one (the replacing write or the body
-//! applied, a validity flip, a role change making it a writer, a setting arriving), unless its own
-//! would hold no right either and another held cover already drops it, so the body
-//! goes there at once and everywhere else when that snapshot arrives: the right holders' covers
-//! keep the promise. A node without write writes none and drops only under a writer's snapshot. Judged at the end of each transaction over the aspects whose
-//! purge-on-replace bodies, snapshots or roles changed (`Core::none_due`), from what is held then: a
-//! function of the held set, whatever the order things arrived in. "May write" is the snapshot's
-//! own check (`snapshot::may_snapshot`: role, the thing's minting, the epochs the writes it
-//! carries were read under); a writer that may only later waits (`Indexes::cover_waiting`) and is
-//! judged again when what it waits for arrives (`wake_covers`), so the last to arrive of body,
-//! replacement, role, minting and keys triggers the cover. A cover that fails leaves the body and never fails the transaction.
+//! covers writes one, unless its own would hold no right either and another held cover already
+//! drops it, so the body goes there at once and everywhere else when that snapshot arrives: the
+//! right holders' covers keep the promise. A node without write writes none and drops only under
+//! a writer's snapshot.
+//!
+//! One verdict per aspect (`judge`, a table of stratum 5 over the aspects with held commits,
+//! `Indexes::by_aspect`): what the node owes its purge-on-replace bodies now, from what is held
+//! (bodies, snapshots, roles, settings, the epochs and minting a snapshot waits for, the time
+//! through the memo clock), so whatever arrives last of body, replacement, role, minting and keys
+//! triggers the cover, and a body kept to its purge floor goes when the clock passes it. "May
+//! write" is the snapshot's own rule judged now (`snapshot::may_snapshot_now`); a writer that may
+//! only later waits (`Indexes::cover_waiting`, the may-write table below). Acted on at the end of
+//! each transaction (`settle_none`); a cover that fails leaves the body and never fails the
+//! transaction.
 
+use crate::engine::judge::Judge;
+use crate::engine::reads::Reads;
 use crate::engine::write::MayWrite;
-use crate::engine::{Core, DropFor, Step, Tx};
+use crate::engine::{Core, DropFor, State, Step, Tx};
 use crate::error::Result;
 use crate::events::{Diagnostic, DiagnosticKind};
 use osis_base::{Ak, CommitId, Tid, Ts};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// A part: its commit and index.
+type Part = (CommitId, usize);
 
 /// The held valid snapshot of `(tid, ak)` that covers held body `c`, holding the right over it
 /// when `right`, latest first (spec/history.md §5 Covered; of two covered-equal snapshots only the
 /// lower ID covers, spec/sync-compaction.md §1), never another node's own cover at a removal
 /// (`others_own_cover`: only its writer drops under it).
-fn coverer(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, right: bool) -> Result<Option<CommitId>> {
-    let mut snaps: Vec<(Ts, CommitId)> = tx.core.held_snapshots(&(*tid, ak.clone())).map(|x| (x.0, x.1)).filter(|x| x.1 != *c).collect();
+fn coverer<R: Reads>(r: &mut R, c: &CommitId, tid: &Tid, ak: &Ak, right: bool) -> Result<Option<CommitId>> {
+    let mut snaps: Vec<(Ts, CommitId)> = r.st().held_snapshots(&(*tid, ak.clone())).map(|x| (x.0, x.1)).filter(|x| x.1 != *c).collect();
     snaps.sort();
     for (_, s) in snaps.into_iter().rev() {
-        if super::others_own_cover(tx.core, &s) {
+        if super::others_own_cover(r.st(), &s) {
             continue;
         }
-        if (!right || super::purge::snapshot_right(tx.core, &s, c, tid, ak)) && super::snapshot::drops_under(tx, &s, c, tid, ak)? {
+        if (!right || super::purge::snapshot_right(r.st(), &s, c, tid, ak)) && super::snapshot::drops_under(r, &s, c, tid, ak)? {
             return Ok(Some(s));
         }
     }
     Ok(None)
 }
 
-/// Whether held valid body `c` on `(tid, ak)` (part `ai`) is replaced (spec/history.md §1
-/// Bodies and deaths): a write of it is dead, superseded by a write lasting at least as long
-/// (`bounds::dead`: the held writes at its positions, O(part)). Joined into the state it changes
-/// nothing whenever it is held valid: the state is the join of every held valid body, as held
-/// (its gone writes stripped, spec/crdt.md §4.6, §4.7), so the join is idempotent and needs no
-/// read of the state. Checked against the whole judging state rebuilt from the held bodies in
-/// debug builds (`replaced_judged`).
-pub(super) fn replaced(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak) -> Result<bool> {
-    let out = tx.core.ix.commits.get(c).is_some_and(|m| m.valid_at(ai)) && super::bounds::dead(tx, c, ai)?;
-    #[cfg(debug_assertions)]
-    {
-        let whole = super::bounds::unseen(tx, |tx| replaced_judged(tx, c, ai, tid, ak))?;
-        assert_eq!(out, whole, "replaced by the held writes vs the whole judging state");
-        // a verdict reads it from the rows, mid-transaction too
-        let rows = super::bounds::unseen(tx, |tx| super::bounds::dead(&mut crate::engine::judge::Judge::of(tx), c, ai))?;
-        assert_eq!(out, rows, "replaced as the writer reads it vs from the rows");
-    }
-    #[cfg(not(debug_assertions))]
-    let _ = (tid, ak);
-    Ok(out)
+/// Whether held valid body `c` (part `ai`) is replaced (spec/history.md §1 Bodies and deaths): a
+/// write of it is dead, superseded by a write lasting at least as long (`bounds::dead`: the held
+/// writes at its positions, O(part)). Joined into the state it changes nothing whenever it is held
+/// valid: the state is the join of every held valid body, as held (its gone writes stripped,
+/// spec/crdt.md §4.6, §4.7), so the join is idempotent and needs no read of the state. Checked
+/// against the whole judging state rebuilt from the held bodies, and against the writer's
+/// reading, before each drop it decides (`check_replaced`).
+fn replaced<R: Reads + ?Sized>(r: &mut R, c: &CommitId, ai: usize) -> Result<bool> {
+    Ok(r.st().ix.commits.get(c).is_some_and(|m| m.valid_at(ai)) && super::bounds::dead(r, c, ai)?)
+}
+
+/// Debug builds: `replaced` as the verdict read it (`judged`) agrees with the writer's reading
+/// and with the spec's wording (`replaced_judged`).
+#[cfg(debug_assertions)]
+fn check_replaced(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, judged: bool) -> Result<()> {
+    let writer = super::bounds::unseen(tx, |tx| replaced(tx, c, ai))?;
+    assert_eq!(judged, writer, "replaced from the rows vs as the writer reads it");
+    let whole = super::bounds::unseen(tx, |tx| replaced_judged(tx, c, ai, tid, ak))?;
+    assert_eq!(judged, whole, "replaced by the held writes vs the whole judging state");
+    Ok(())
 }
 
 /// `replaced` by the spec's wording: judged against the state without the writes ending sooner
@@ -89,141 +97,226 @@ fn replaced_judged(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak)
     Ok(out)
 }
 
+/// Whether held body `c` (part `ai`) is under purge on replace (spec/history.md
+/// §3): replaced, and a setting purging on replace was in force at or after its oldest dead
+/// write (`bounds::written_of`).
+fn under_purge<R: Reads + ?Sized>(r: &mut R, c: &CommitId, ai: usize, kept: &super::history::Kept) -> Result<bool> {
+    if !replaced(r, c, ai)? {
+        return Ok(false);
+    }
+    let Some(h) = r.st().ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(false) };
+    let w = super::bounds::written_of(r, &h, c, ai)?;
+    Ok(kept.purge_on_replace(w))
+}
 
-/// Judges the purge-on-replace bodies of the aspects marked this transaction (`Core::none_due`):
-/// a writer covers what is replaced and uncovered (one snapshot per aspect), then every covered
-/// one drops (spec/history.md §4). Either class: an ephemeral aspect's cover is a memory snapshot,
-/// and its replaced bodies drop under any writer's cover, their author's own included (no
-/// promise keeps them; notes/ephemeral.md (Own bodies under own covers) is for bodies nothing
-/// purges), a commit so spent forgotten (`memory::forget_if_spent`).
+/// What this node owes the purge-on-replace bodies of one aspect now (`judge`); nothing where
+/// its setting never purges on replace.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Owed {
+    /// Its parts dropped as covered that strip now and are not marked so
+    /// (`sync::bodies::strip_due`): their blobs drop them, and what this node keeps of them for
+    /// those goes, in the transaction that makes it so.
+    strips: Vec<Part>,
+    /// A body it owes a cover for waits for what its snapshot waits for (`MayWrite::Later`): the
+    /// aspect is in `Indexes::cover_waiting` until that turns.
+    waits: bool,
+    /// The cover it writes next, by its end: a cover lasts as long as what it covers
+    /// (spec/history.md §5 Covered), so it is one per end among the owed bodies, from the state a
+    /// write ending then dies in (`snapshot::write_cover`), the latest first, one at a time: a
+    /// later one covers an earlier body no write ending between keeps alive.
+    cover: Option<Option<u64>>,
+    /// Its held bodies that go as covered now.
+    drops: Vec<Part>,
+}
+
+/// The table's place in the fixed order (`memo::Verdicts`).
+const NONE_STRATUM: u8 = STRATUM;
+
+/// The purge-on-replace table (`Core::none`): what each aspect with held commits owes.
+pub(crate) type NoneTable = osis_base::memo::Verdicts<(Tid, Ak), Owed>;
+
+/// A new table, its subjects the aspects of `Indexes::by_aspect`.
+pub(crate) fn none_table(by_aspect: &crate::engine::maps::JSetMap<(Tid, Ak), (Ts, CommitId)>) -> NoneTable {
+    osis_base::memo::Verdicts::new("purge on replace", NONE_STRATUM, by_aspect.feed(), by_aspect.removals())
+}
+
+/// The purge-on-replace verdict of aspect `k` (`Owed`), `skip` the writer-rule test switch
+/// (`Core::skip_writer_rules`). A read failing owes nothing: judged again when what it read moves.
+fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Owed {
+    owed(j, k, skip).unwrap_or_default()
+}
+
+/// `judge`'s verdict:
+/// - Strips: its parts dropped as covered that strip now (`strip_due`).
+/// - Covers: of its held bodies no snapshot holding the right covers, those replaced under purge
+///   on replace (`under_purge`), where this node may write a snapshot now (every writer holds the
+///   right over a `writer` body, spec/history.md §2) and its own would hold the right over the
+///   body or no other held cover drops it (one holding no right over a body another held cover
+///   already drops adds nothing); a cover ending by now covers nothing (spec/history.md §9).
+/// - Drops: each held body a held cover drops (`coverer`), out of history and past its keep
+///   bounds (`bounds::cover_due`: a commit carrying a purge request keeps its blobs to the floor,
+///   spec/history.md §4). A live delta is no purge-on-replace body: it drops as any covered body
+///   does, by node-sync (its author's own covers only there, spec/sync-compaction.md §1 own
+///   bodies); a memory body only under purge on replace: any other (a snapshot carrying live
+///   writes, one replaced under another setting) is node-sync's too, where its author keeps its
+///   own (notes/ephemeral.md Own bodies under own covers).
+///
+/// Either class: an ephemeral aspect's cover is a memory snapshot, and its replaced bodies drop
+/// under any writer's cover, their author's own included (no promise keeps them).
+fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
+    let (tid, ak) = (&k.0, &k.1);
+    let kept = super::history::of(j.st(), tid, ak);
+    if !kept.purges() {
+        return Ok(Owed::default());
+    }
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("purge on replace: judged", 1);
+    let memory = ak.ephemeral();
+    let st: &State = j.st();
+    let mut out = Owed::default();
+    let mut held = Vec::new();
+    for (_, c) in st.ix.by_aspect.get(k).into_iter().flatten() {
+        let Some(m) = st.ix.commits.get(c) else { continue };
+        let on = (0..m.view.aspects.len()).filter(|ai| m.view.aspects.get(*ai).is_some_and(|a| a.tid == *tid && a.ak == *ak));
+        out.strips.extend(on.filter(|ai| crate::sync::bodies::strip_due(st, c, m, *ai)).map(|ai| (*c, ai)));
+        if let Some(ai) = super::held_part(st, c, tid, ak).filter(|ai| !m.own_gone(*ai)) {
+            held.push((*c, ai));
+        }
+    }
+    let mut uncovered = Vec::new();
+    for (c, ai) in &held {
+        if coverer(j, c, tid, ak, true)?.is_none() {
+            uncovered.push((*c, *ai));
+        }
+    }
+    let may = if uncovered.is_empty() { MayWrite::No } else { super::snapshot::may_snapshot_now(j, tid, ak, memory, skip)? };
+    out.waits = may == MayWrite::Later;
+    if may == MayWrite::Yes {
+        let me = j.st().tid();
+        for (c, ai) in &uncovered {
+            if !under_purge(j, c, *ai, &kept)? {
+                continue;
+            }
+            if !super::purge::would_hold_right(j.st(), &me, c, tid, ak) && coverer(j, c, tid, ak, false)?.is_some() {
+                continue;
+            }
+            let ends = j.st().ix.commits.get(c).and_then(|m| m.header.expires);
+            if ends.is_some_and(|t| j.reached(t)) {
+                continue;
+            }
+            if out.cover.is_none_or(|x| x.unwrap_or(u64::MAX) < ends.unwrap_or(u64::MAX)) {
+                out.cover = Some(ends);
+            }
+        }
+    }
+    for (c, ai) in held {
+        if coverer(j, &c, tid, ak, false)?.is_none() {
+            continue;
+        }
+        let gone = match memory {
+            true => under_purge(j, &c, ai, &kept)?,
+            false => j.st().ix.commits.get(&c).is_some_and(|m| m.view.kind.is_compaction()) || replaced(j, &c, ai)?,
+        };
+        if !gone {
+            continue;
+        }
+        let floor = super::bounds::part_keep(j, &c, tid, ak)?;
+        if j.st().ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(j.st(), m, ai, floor)) {
+            out.drops.push((c, ai));
+        }
+    }
+    Ok(out)
+}
+
+/// Whether the held state agrees with verdict `v` of aspect `k`: nothing to strip, cover or drop,
+/// and waiting where it waits.
+fn agrees(core: &Core, k: &(Tid, Ak), v: &Owed) -> bool {
+    v.strips.is_empty() && v.cover.is_none() && v.drops.is_empty() && (!v.waits || core.ix.cover_waiting.contains(k))
+}
+
+/// The aspects whose held state differs from their verdict (`memo::Verdicts::due`), with it. A
+/// memory transaction acts on ephemeral aspects only (it writes no durable commit): the rest are
+/// given again at the next.
+fn due(tx: &mut Tx<'_>) -> Vec<((Tid, Ak), Owed)> {
+    let Some(mut t) = tx.core.none.take() else { return Vec::new() };
+    let skip = tx.core.skip_writer_rules;
+    let keys = t.due(tx, |tx, k| tx.core.ix.by_aspect.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |tx, k, v| agrees(tx.core, k, v));
+    let memory_only = tx.txn.is_memory();
+    let out = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+    tx.core.none = Some(t);
+    out
+}
+
+/// Brings every aspect whose purge-on-replace verdict moved into line (`due`, `act`), the held
+/// writes settled before each round (the verdict reads them from the rows), until none differs.
+/// A verdict acted on that is given again unchanged in the same transaction (a cover that failed)
+/// waits for the next.
 pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
     if tx.core.keep_bodies {
         return Ok(());
     }
-    // the covers written this transaction, by aspect and end: at most one each
-    let mut written: BTreeSet<(Tid, Ak, Option<u64>)> = BTreeSet::new();
-    while let Some(k) = tx.core.none_due.pop_first() {
-        let (tid, ak) = k.clone();
-        // a memory transaction writes no durable commit
-        let memory = ak.ephemeral();
-        if tx.txn.is_memory() && !memory {
+    let mut acted: BTreeMap<(Tid, Ak), Owed> = BTreeMap::new();
+    let mut guard = osis_base::loop_guard::LoopGuard::new("retention::replace::settle_none (covers and drops moving the verdicts)");
+    loop {
+        super::bounds::settle_changed(tx)?;
+        let due: Vec<((Tid, Ak), Owed)> = due(tx).into_iter().filter(|(k, v)| acted.get(k) != Some(v)).collect();
+        if due.is_empty() {
+            return Ok(());
+        }
+        guard.round(due.len() as u64, || {
+            let n = acted.len() as u64;
+            (2 * n + 4, format!("{n} aspects acted on"))
+        });
+        for (k, v) in due {
+            act(tx, &k, &v)?;
+            acted.insert(k, v);
+        }
+    }
+}
+
+/// The act on aspect `k` for verdict `v`: its strips marked, its wait entered, its cover written
+/// (one that fails is reported, never failing the transaction: the write's own check at its stamp
+/// has the last word), its covered bodies dropped, a memory commit so spent forgotten
+/// (`memory::forget_if_spent`). Each checks what it changes first: an act of another aspect in
+/// the same round may have moved it.
+fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: &Owed) -> Result<()> {
+    let (tid, ak) = (&k.0, &k.1);
+    let memory = ak.ephemeral();
+    mark_strips(tx, &v.strips)?;
+    if v.waits {
+        await_cover(tx.core, tid, ak);
+    }
+    if let Some(ends) = v.cover
+        && let Err(e) = tx.step(Step::Cover, |tx| tx.in_class(memory, |tx| super::snapshot::write_cover(tx, tid, ak, memory, ends)))
+    {
+        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::OwnWriteFailed, tids: vec![*tid], commit: None, peer: None, detail: e.to_string() }, tx.core.hlc.mono());
+    }
+    for (c, ai) in &v.drops {
+        if super::held_part(tx.core, c, tid, ak) != Some(*ai) {
             continue;
         }
-        let kept = super::history::of(tx.core, &tid, &ak);
-        if !kept.purges() {
-            continue;
+        #[cfg(debug_assertions)]
+        if !memory && !tx.core.ix.commits.get(c).is_some_and(|m| m.view.kind.is_compaction()) {
+            check_replaced(tx, c, *ai, tid, ak, true)?;
         }
-        let bodies: Vec<CommitId> = tx.core.ix.by_aspect.get(&k).into_iter().flatten().map(|x| x.1).collect();
-        mark_strips(tx, &bodies)?;
-        let mut held = Vec::new();
-        for c in bodies {
-            if let Some(ai) = super::held_part(tx.core, &c, &tid, &ak).filter(|ai| tx.core.ix.commits.get(&c).is_some_and(|m| !m.own_gone(*ai))) {
-                held.push((c, ai));
-            }
-        }
-        if held.is_empty() {
-            continue;
-        }
-        let mut uncovered = Vec::new();
-        for (c, ai) in &held {
-            if coverer(tx, c, &tid, &ak, true)?.is_none() {
-                uncovered.push((*c, *ai));
-            }
-        }
-        // a node that may write a snapshot (every writer holds the right over a `writer` body,
-        // spec/history.md §2), judged at the stamp it would carry; one that may later waits
-        // for what moves that (`wake_covers`). One whose snapshot would hold no right over a body
-        // another held cover already drops here owes none for it: its own would add nothing
-        // (spec/history.md §4 Purge on replace)
-        let ts = tx.core.hlc.peek();
-        let may = if !uncovered.is_empty() { super::snapshot::may_snapshot(tx, &tid, &ak, memory, ts)? } else { MayWrite::No };
-        match may {
-            MayWrite::Later => await_cover(tx.core, &tid, &ak),
-            MayWrite::Yes if tx.core.ix.cover_waiting.contains(&k) => {
-                end_wait(tx.core, &tid, &ak);
-                tx.core.compaction.wake(&tid);
-            }
-            _ => {}
-        }
-        // a cover lasts as long as what it covers (spec/history.md §5 Covered): one per end among
-        // the owed bodies, from the state a write ending then dies in (`snapshot::write_cover`),
-        // so it covers every owed body ending then. Latest first, each only while a body ending
-        // then is still uncovered: a later one covers an earlier body no write ending between
-        // keeps alive
-        let mut owed: Vec<(Option<u64>, CommitId)> = Vec::new();
-        if may == MayWrite::Yes {
-            let me = tx.core.tid();
-            for (c, ai) in &uncovered {
-                if !under_purge(tx, c, *ai, &tid, &ak, &kept)? {
-                    continue;
-                }
-                if !super::purge::would_hold_right(tx.core, &me, ts, c, &tid, &ak) && coverer(tx, c, &tid, &ak, false)?.is_some() {
-                    continue;
-                }
-                let ends = tx.core.ix.commits.get(c).and_then(|m| m.header.expires);
-                if !written.contains(&(tid, ak.clone(), ends)) {
-                    owed.push((ends, *c));
-                }
-            }
-        }
-        owed.sort_by_key(|x| std::cmp::Reverse(x.0.unwrap_or(u64::MAX)));
-        for (ends, c) in owed {
-            if written.contains(&(tid, ak.clone(), ends)) || coverer(tx, &c, &tid, &ak, true)?.is_some() {
-                continue;
-            }
-            written.insert((tid, ak.clone(), ends));
-            // the write's own check has the last word (a removal sweep before it moves its stamp
-            // on): a cover that fails leaves nothing and the body to the writers that may, and is
-            // reported, never failing the transaction
-            if let Err(e) = tx.step(Step::Cover, |tx| tx.in_class(memory, |tx| super::snapshot::write_cover(tx, &tid, &ak, memory, ends))) {
-                tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::OwnWriteFailed, tids: vec![tid], commit: None, peer: None, detail: e.to_string() }, tx.core.hlc.mono());
-            }
-        }
-        for (c, ai) in held {
-            if super::held_part(tx.core, &c, &tid, &ak) != Some(ai) || coverer(tx, &c, &tid, &ak, false)?.is_none() {
-                continue;
-            }
-            // a live delta is no purge-on-replace body: it drops as any covered body does, by
-            // node-sync (its author's own covers only there, spec/sync-compaction.md §1 own bodies). A memory
-            // body only under purge on replace: any other (a snapshot carrying live writes, one
-            // replaced under another setting) is node-sync's too, where its author keeps its own
-            // (notes/ephemeral.md Own bodies under own covers)
-            let gone = if memory {
-                under_purge(tx, &c, ai, &tid, &ak, &kept)?
-            } else {
-                tx.core.ix.commits.get(&c).is_some_and(|m| m.view.kind.is_compaction()) || replaced(tx, &c, ai, &tid, &ak)?
-            };
-            if !gone {
-                continue;
-            }
-            // kept while in history (a dated replacement ahead of the clock too), and a commit
-            // carrying a purge request keeps its blobs to the floor (spec/history.md §4): judged
-            // again then; out of history any writer's cover drops it (as `Engine::drop_from`)
-            let now = tx.now().0;
-            let floor = super::bounds::part_keep(tx, &c, &tid, &ak)?;
-            if !tx.core.ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(tx.core, m, ai, floor)) {
-                if floor > now && floor < osis_commit::FOREVER {
-                    tx.put_timer(floor, &c, ai, super::T_FLOOR)?;
-                }
-                continue;
-            }
-            tx.in_class(memory, |tx| {
-                super::drop_part_for(tx, &c, ai, DropFor::Cover)?;
-                super::memory::forget_if_spent(tx, &c)
-            })?;
-        }
+        tx.in_class(memory, |tx| {
+            super::drop_part_for(tx, c, *ai, DropFor::Cover)?;
+            super::memory::forget_if_spent(tx, c)
+        })?;
     }
     Ok(())
 }
 
-/// Of `bodies` (the commits with a part on an aspect `settle_none` judges), each part dropped as
-/// covered that strips now is marked so in its record (`sync::bodies::strip_due`,
-/// `Dropped::strips`): its blobs drop it, and what this node keeps of it for them goes, in this
-/// transaction. A drop as covered below puts its meta, so its aspect is judged again here.
-fn mark_strips(tx: &mut Tx<'_>, bodies: &[CommitId]) -> Result<()> {
-    for c in bodies {
-        let Some(m) = tx.core.ix.commits.get(c) else { continue };
-        let due: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| crate::sync::bodies::strip_due(tx.core, c, m, *ai)).collect();
+/// Each of `parts` dropped as covered that still strips now is marked so in its record
+/// (`sync::bodies::strip_due`, `Dropped::strips`).
+fn mark_strips(tx: &mut Tx<'_>, parts: &[Part]) -> Result<()> {
+    let mut by: BTreeMap<CommitId, Vec<usize>> = BTreeMap::new();
+    for (c, ai) in parts {
+        by.entry(*c).or_default().push(*ai);
+    }
+    for (c, ais) in by {
+        let Some(m) = tx.core.ix.commits.get(&c) else { continue };
+        let due: Vec<usize> = ais.into_iter().filter(|ai| crate::sync::bodies::strip_due(tx.core, &c, m, *ai)).collect();
         if due.is_empty() {
             continue;
         }
@@ -234,21 +327,14 @@ fn mark_strips(tx: &mut Tx<'_>, bodies: &[CommitId]) -> Result<()> {
             }
         }
         tx.core.touch();
-        tx.in_class(m.view.memory, |tx| tx.put_meta_record(c, m))?;
+        tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m))?;
     }
     Ok(())
 }
 
-/// Whether held body `c` (part `ai`) of `(tid, ak)` is under purge on replace (spec/history.md
-/// §3): replaced, and a setting purging on replace was in force at or after its oldest dead
-/// write (`bounds::written_of`).
-fn under_purge(tx: &mut Tx<'_>, c: &CommitId, ai: usize, tid: &Tid, ak: &Ak, kept: &super::history::Kept) -> Result<bool> {
-    if !replaced(tx, c, ai, tid, ak)? {
-        return Ok(false);
-    }
-    let Some(h) = tx.core.ix.commits.get(c).map(|m| m.header.clone()) else { return Ok(false) };
-    let w = super::bounds::written_of(tx, &h, c, ai)?;
-    Ok(kept.purge_on_replace(w))
+/// When an aspect's purge-on-replace verdict next turns by the time alone (`memo::Verdicts::next`).
+pub(crate) fn none_next(core: &Core) -> Option<u64> {
+    core.none.as_ref().and_then(|t| t.next())
 }
 
 /// Aspect `(t, ak)` waits to be snapshotted before this node covers its bodies, weighs it for
@@ -263,7 +349,7 @@ fn end_wait(core: &mut Core, t: &Tid, ak: &Ak) {
     core.ix.cover_waiting.remove(&(*t, ak.clone()));
 }
 
-/// The table's place in the fixed order (`memo::Verdicts`).
+/// The may-write table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 5;
 
 /// The may-write table (`Core::may_write`): whether a snapshot of each waiting aspect may be
@@ -278,25 +364,24 @@ pub(crate) fn table(waiting: &crate::engine::maps::JSet<(Tid, Ak)>) -> Table {
 /// The may-write verdict of waiting aspect `k` (`snapshot::snapshot_waits`), the rule it entered
 /// the waits by: the epochs its held writes were read under, its thing's minting, record chain,
 /// setting and destruction.
-fn judge(j: &mut crate::engine::judge::Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
+fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("may write: judged", 1);
     // a read failing judges it waiting still: judged again when what it read moves
     super::snapshot::snapshot_waits(j, &k.0, &k.1).unwrap_or(MayWrite::Later)
 }
 
-/// The waiting aspects whose verdict turned (`judge`): each leaves the waits with its owed
+/// The waiting aspects whose verdict turned (`judge_wait`): each leaves the waits with its owed
 /// re-snapshot due (`Engine::purge_resnapshots`) and, where it may be written now, the trigger's
-/// owed weighings woken (`compact::Trigger::wake`) and, purged on replace, its bodies judged
-/// (`settle_none`), so whether a writer covers is a function of the held set, whatever came last
-/// (spec/history.md §4 Purge on replace).
+/// owed weighings woken (`compact::Trigger::wake`). The purge-on-replace verdict reads the same
+/// rule (`snapshot::may_snapshot_now`), so it turns with it.
 pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut table) = tx.core.may_write.take() else { return Ok(()) };
     if !table.may_be_due() {
         tx.core.may_write = Some(table);
         return Ok(());
     }
-    let due = table.due(tx, |tx, k| tx.core.ix.cover_waiting.contains(k), |tx, k| judge(&mut crate::engine::judge::Judge::of(tx), k), |_, _, may| *may == MayWrite::Later);
+    let due = table.due(tx, |tx, k| tx.core.ix.cover_waiting.contains(k), |tx, k| judge_wait(&mut Judge::of(tx), k), |_, _, may| *may == MayWrite::Later);
     let out: Vec<((Tid, Ak), MayWrite)> = due.into_iter().filter_map(|k| table.verdict(&k).map(|v| (k, v))).collect();
     tx.core.may_write = Some(table);
     for ((t, ak), may) in out {
@@ -306,18 +391,7 @@ pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
         }
         if may == MayWrite::Yes {
             tx.core.compaction.wake(&t);
-            if super::history::of(tx.core, &t, &ak).purges() {
-                tx.core.none_due.insert((t, ak));
-            }
         }
     }
     Ok(())
-}
-
-/// Part `ai` of `c` reached its purge floor (`T_FLOOR`): its aspect is judged again at the end of
-/// the transaction.
-pub(super) fn floor_passed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) {
-    if let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai)) {
-        tx.core.none_due.insert((a.tid, a.ak.clone()));
-    }
 }

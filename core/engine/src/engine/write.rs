@@ -264,7 +264,7 @@ pub(crate) fn snapshot_role(ak: &str) -> Role {
     }
 }
 
-pub fn role_of(core: &Core, node: &Tid, tid: &Tid, ts: Ts) -> Option<Role> {
+pub fn role_of(core: &crate::engine::State, node: &Tid, tid: &Tid, ts: Ts) -> Option<Role> {
     core.timelines().role(node, tid, At::now(ts))
 }
 

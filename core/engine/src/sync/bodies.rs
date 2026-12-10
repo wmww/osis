@@ -387,21 +387,21 @@ pub(crate) fn strips(m: &crate::engine::Meta, ai: usize) -> bool {
 }
 
 /// Whether part `ai` of `c` (meta `m`), dropped as covered and not marked to strip, strips now
-/// (`retention::replace::settle_none` marks it, `Dropped::strips`): its aspect is under purge on
+/// (the purge-on-replace verdict marks it, `retention::replace`, `Dropped::strips`): its aspect is under purge on
 /// replace by a held setting (`Kept::purges`) and a held valid snapshot of it reaches the part by
 /// its tables (`reachers`): a node that never held it then counts it covered too, not missing
 /// (spec/history.md §5 Covered). Elsewhere its blobs keep it: a new reader joins it and judges the
 /// cover itself, as a snapshot covering the reacher may name no session left without a write
 /// (spec/crdt.md §8 Absence), so tables prove nothing for good. One dropped under own replaces
 /// alone goes only with its whole commit.
-pub(crate) fn strip_due(core: &crate::engine::Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
+pub(crate) fn strip_due(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     m.dropped(ai).is_some_and(|d| d.as_cover() && !d.strips) && m.view.aspects.get(ai).is_some_and(|a| crate::retention::history::of(core, &a.tid, &a.ak).purges()) && !reachers(core, c, m, ai).is_empty()
 }
 
 /// The held valid snapshots of part `ai`'s aspect whose tables reach it (`snapshot::reaches`):
 /// what a node lacking the part counts it covered by. One must be shown at a source before a
 /// blob stripped of it is deleted there.
-pub(crate) fn reachers(core: &crate::engine::Core, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> BTreeSet<CommitId> {
+pub(crate) fn reachers(core: &crate::engine::State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> BTreeSet<CommitId> {
     let Some(a) = m.view.aspects.get(ai) else { return BTreeSet::new() };
     let carries = |s: &CommitId| core.ix.commits.get(s).is_some_and(|sm| sm.view.kind.is_compaction() && sm.aspect(&a.tid, &a.ak).is_some_and(|sai| sm.valid_at(sai) && !sm.body_gone(sai) && !sm.missing(sai)));
     core.held_snapshots(&(a.tid, a.ak.clone())).filter(|x| x.1 != *c && carries(&x.1) && crate::retention::snapshot::reaches((&x.2, &x.3), &m.header, c, a.hi)).map(|x| x.1).collect()
@@ -1435,14 +1435,13 @@ impl Engine {
         self.read(|tx| regenerate_in(tx, b, &row))
     }
 
-    /// The parts that strip now (`strip_due`) but are not marked so (`Dropped::strips`), on an
-    /// aspect whose purge-on-replace re-judge is not pending (`Core::none_due`): none, as every
-    /// strip is written in the transaction that makes it true. Debug builds check it at the end of
-    /// every engine's history.
+    /// The parts that strip now (`strip_due`) but are not marked so (`Dropped::strips`): none, as
+    /// every strip is written in the transaction that makes it true (`retention::replace`). Debug
+    /// builds check it at the end of every engine's history.
     #[doc(hidden)]
     pub fn unwritten_strips(&self) -> Vec<(CommitId, usize)> {
         let core = &self.core;
-        core.ix.commits.iter().flat_map(|(c, m)| (0..m.view.aspects.len()).filter(move |ai| strip_due(core, c, m, *ai) && m.view.aspects.get(*ai).is_some_and(|a| !core.none_due.contains(&(a.tid, a.ak.clone())))).map(move |ai| (*c, ai))).collect()
+        core.ix.commits.iter().flat_map(|(c, m)| (0..m.view.aspects.len()).filter(move |ai| strip_due(core, c, m, *ai)).map(move |ai| (*c, ai))).collect()
     }
 
     /// Every blob with a seal is made again (`regenerate`), to the bytes the store keeps where
