@@ -49,11 +49,11 @@
 //! - **Content.** A commit on T with path P is valid iff every grant of P gave write just before
 //!   its position (the start of its `ts`) and no applied lowering of a grant of P below write is
 //!   ordered after it; else iff such a lowering's list names it, a valid addendum by a writer
-//!   of T against such a lowering ordered between them lists it (least fixpoint), or P is
-//!   re-granted (every grant gives write in the final state, every `until` counted removed) and
-//!   the commit is ordered after P's first point: per grant, the first held write giving it write
-//!   whose grantor held the right at its key in this reading, applied or dropped (`Regrant`,
-//!   `first_by_right`).
+//!   of T against such a lowering ordered between them lists it (plain content only: addenda are
+//!   judged first, as content no addendum vouches for), or P is re-granted (every grant gives
+//!   write in the final state, every `until` counted removed) and the commit is ordered after P's
+//!   first point: the latest over its grants of the first write the settled walk applies giving
+//!   it write (`first_applied`).
 //! - **Trust sets.** A trusted lowering R of grant h seeds D with the held grant-class commits
 //!   ordered before R whose path holds h, R's list does not name and whose need at h R's value
 //!   does not meet (`Rules::seeds_by_need`); of the trusted writes the settled walk does not
@@ -219,17 +219,6 @@ pub struct Commit {
     pub direct: Vec<usize>,
 }
 
-/// Where a re-granted path's writes count from.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Regrant {
-    /// spec/validity.md §2.5 Re-grant: the first point the settled walk gave the role.
-    FirstApplied,
-    /// notes/accounts.md (the collateral grantee): the first grant of each
-    /// grant giving the role whose grantor held the right at its key in the reading, dropped or not
-    /// (notes/write-path.md §1, Judging content, C2: `first_by_right`).
-    FirstByRight,
-}
-
 /// How a node records its sides (notes/write-path.md §1, First received).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sides {
@@ -269,7 +258,6 @@ pub enum Sides {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Rules {
-    pub regrant: Regrant,
     /// Control (notes/write-path.md §1, Rejected): a lowering never puts in question the
     /// grants its own path rests on, read from the held writes, closed (`chain`).
     pub exempt_chain: bool,
@@ -483,7 +471,6 @@ impl Rules {
     /// failures.
     pub fn design() -> Rules {
         Rules {
-            regrant: Regrant::FirstApplied,
             no_own_addendum: false,
             rewrite: false,
             leave_in_question: false,
@@ -504,7 +491,6 @@ impl Rules {
     /// (notes/write-path.md §1) included.
     pub fn fixed() -> Rules {
         Rules {
-            regrant: Regrant::FirstByRight,
             exempt_chain: false,
             no_own_addendum: true,
             rewrite: true,
@@ -1615,48 +1601,24 @@ fn role_at_ts(w: &World, p: &Pass, e: Grant, pos: Key, ts: u32) -> Role {
     alive(last.map_or(rec, |x| x.1), ts)
 }
 
-/// The first key after which every grant gives write in the settled walk (KEY0: from the start).
-fn first_applied(w: &World, p: &Pass, grants: &[Grant]) -> Option<Key> {
-    let mut keys: Vec<Key> = vec![(0, 0, 0)];
-    keys.extend(grants.iter().filter_map(|e| p.hist.get(e)).flatten().map(|x| x.0));
-    keys.sort();
-    keys.into_iter().find(|k| grants.iter().all(|&e| role_at(w, p, e, (k.0, k.1, k.2 + 1)) >= Role::Write))
+/// The first point of a path along `grants` for role `r` (spec/validity.md §2.5 Re-grant): the
+/// latest over its grants of the key of the first write the settled walk applies giving it `r` or
+/// above, its `until` disregarded; a record grant's is the start (KEY0).
+fn first_applied(p: &Pass, grants: &[Grant], r: Role) -> Option<Key> {
+    let first = |e: &Grant| {
+        if p.records.contains(e) {
+            return Some((0, 0, 0));
+        }
+        p.hist.get(e)?.iter().find(|(_, v)| v.0 >= r).map(|x| x.0)
+    };
+    grants.iter().map(first).collect::<Option<Vec<Key>>>().map(|k| k.into_iter().max().unwrap_or((0, 0, 0)))
 }
 
-/// Per grant, the key of the first held write giving it `at` or above that its grantor made by
-/// right (notes/write-path.md §1, Judging content, C2): no self-removal or finalize, every
-/// hop it rests on giving what it needs just before its key in this reading (`p`, each `until`
-/// read at its `ts`): admin, or for a write that may apply as a may-grant grant, may-grant at its
-/// role by its path (G1). Applied or dropped alike.
-fn first_by_right(w: &World, p: &Pass, held: &Set, at: Role) -> BTreeMap<Grant, Key> {
-    let records = &p.records;
-    let mut first: BTreeMap<Grant, Key> = records.iter().map(|&e| (e, (0, 0, 0))).collect();
-    for i in order(w, held) {
-        let (Some(e), Kind::Grant { role, finalize, .. }) = (w.sets(i), &w.commits[i].kind) else { continue };
-        if !w.well(i) || w.leave(i) || *finalize || *role < at || first.contains_key(&e) {
-            continue;
-        }
-        let key = w.key(i);
-        let admin = w.rests(i).iter().all(|&h| role_at(w, p, h, key) == Role::Admin);
-        let flagged = flag_grant(w, i).is_some_and(|r| !w.rests(i).is_empty() && w.rests(i).iter().all(|&h| grantable_at(w, p, h, key) >= r));
-        if admin || flagged {
-            first.insert(e, key);
-        }
-    }
-    first
-}
-
-/// What grant `e` lets its holder grant just before `pos` in pass `p`, its `until` read at `pos`'s
-/// `ts` (`grantable`).
-fn grantable_at(w: &World, p: &Pass, e: Grant, pos: Key) -> Role {
-    let rec = if w.is_record(e) { Role::Admin } else { Role::None };
-    if p.shut(e, pos.0, p.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < pos)).map(|x| x.0)) {
-        return Role::None;
-    }
-    p.hist.get(&e).and_then(|h| h.iter().rev().find(|(k, _)| *k < pos)).map_or(rec, |&(k, v)| {
-        let flag = matches!(w.commits[k.2].kind, Kind::Grant { may_grant: true, .. });
-        grantable(alive(v, pos.0), flag)
-    })
+/// Whether a delta along `hops` at `pos` is valid by re-grant for `r`: every grant gives `r` in the
+/// final state and the delta is ordered after the path's first point.
+fn regranted(p: &Pass, hops: &[Grant], pos: Key, r: Role) -> bool {
+    let fin = finals(p);
+    hops.iter().all(|e| fin.get(e).is_some_and(|x| *x >= r)) && first_applied(p, hops, r).is_some_and(|k| k == (0, 0, 0) || pos > k)
 }
 
 /// The final role of each grant, every `until` counted removed.
@@ -1678,14 +1640,21 @@ fn known(w: &World, rules: &Rules, v: &View) -> Set {
     k
 }
 
-/// Valid content-class commits, and the addenda among them that vouch.
+/// Valid content-class commits, and the addenda among them that vouch. Addenda are judged first
+/// as content no addendum vouches for (spec/validity.md §2.3: an addendum vouches for plain content
+/// alone), then every commit with the addenda found valid.
 fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
-    // each grant's first point giving write (every content-class part here needs write)
-    let first: BTreeMap<Role, BTreeMap<Grant, Key>> = BTreeMap::from([(Role::Write, first_by_right(w, p, &v.held, Role::Write))]);
-    let fin = finals(p);
-    let gives = |a: Id, r: Role| rest_of(w, rules, a).iter().all(|&e| role_at(w, p, e, w.pos(a)) >= r);
-    let vouches = |a: Id| gives(a, Role::Write);
+    let first = judged(w, rules, v, p, &Set::new());
+    let gives = |a: Id| rest_of(w, rules, a).iter().all(|&e| role_at(w, p, e, w.pos(a)) >= Role::Write);
+    let vouching: Set = first.iter().copied().filter(|&a| matches!(w.commits[a].kind, Kind::Addendum { .. }) && gives(a)).collect();
+    (judged(w, rules, v, p, &vouching), vouching)
+}
+
+/// The valid content-class commits where the addenda in `vouching` (valid, their path giving
+/// write) vouch.
+fn judged(w: &World, rules: &Rules, v: &View, p: &Pass, vouching: &Set) -> Set {
     let mut valid = Set::new();
+    // a fixpoint only under `cover_facts`, where a carried write is judged where a valid cover states it
     loop {
         let mut next = Set::new();
         let known = known(w, rules, v);
@@ -1712,38 +1681,30 @@ fn content(w: &World, rules: &Rules, v: &View, p: &Pass) -> (Set, Set) {
                 continue;
             }
             let cuts: Vec<&Low> = p.lows.iter().filter(|l| l.explicit && hops.contains(&l.grant) && l.before >= r && l.after < r).collect();
-            // a cut is answered by its own list, or by a valid addendum against it whose path gives
-            // the role the delta needs (an addendum vouches for no purge request: spec/validity.md §2.3, plain content)
+            // a cut is answered by its own list, or by a vouching addendum against it, for plain
+            // content alone (spec/validity.md §2.3)
+            let plain = matches!(w.commits[i].kind, Kind::Content);
             let answers = |l: &Low| {
                 w.in_frontier(l.id, i)
-                    || valid.iter().any(|&a| match &w.commits[a].kind {
-                        Kind::Addendum { removal, list } if !matches!(w.commits[i].kind, Kind::Purge { .. }) => {
-                            w.commits[a].on == w.commits[i].on
-                                && list.iter().any(|&c| w.names(c, i))
-                                && !(rules.no_own_addendum && w.commits[a].author == w.commits[i].author)
-                                && w.cid(l.id) == w.cid(*removal)
-                                && w.key(l.id) > pos
-                                && w.key(l.id) < w.pos(a)
-                                && gives(a, r)
-                        }
-                        _ => false,
-                    })
+                    || (plain
+                        && vouching.iter().any(|&a| match &w.commits[a].kind {
+                            Kind::Addendum { removal, list } => {
+                                w.commits[a].on == w.commits[i].on
+                                    && list.iter().any(|&c| w.names(c, i))
+                                    && !(rules.no_own_addendum && w.commits[a].author == w.commits[i].author)
+                                    && w.cid(l.id) == w.cid(*removal)
+                                    && w.key(l.id) > pos
+                                    && w.key(l.id) < w.pos(a)
+                            }
+                            _ => false,
+                        }))
             };
-            let ok = stands(w, rules, p, &hops, pos, w.commits[i].ts, r, &cuts, &answers)
-                || (hops.iter().all(|e| fin.get(e).is_some_and(|x| *x >= r)) && {
-                    let from = match rules.regrant {
-                        Regrant::FirstApplied => first_applied(w, p, &hops),
-                        Regrant::FirstByRight => hops.iter().map(|e| first[&r].get(e).copied()).collect::<Option<Vec<Key>>>().and_then(|k| k.into_iter().max()),
-                    };
-                    from.is_some_and(|k| k == (0, 0, 0) || pos > k)
-                });
-            if ok {
+            if stands(w, rules, p, &hops, pos, w.commits[i].ts, r, &cuts, &answers) || regranted(p, &hops, pos, r) {
                 next.insert(i);
             }
         }
         if next == valid {
-            let vouching = valid.iter().copied().filter(|&a| matches!(w.commits[a].kind, Kind::Addendum { .. }) && vouches(a)).collect();
-            return (valid, vouching);
+            return valid;
         }
         valid = next;
     }
@@ -1781,7 +1742,7 @@ fn purges(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, copied: &Se
             out.extend(cands.iter().copied().filter(|&d| named(d)));
             continue;
         }
-        let right = right_of(w, rules, v, p, valid, q);
+        let right = right_of(w, rules, p, valid, q);
         out.extend(cands.iter().copied().filter(|&d| named(d) && right.over(w, rules, q, d)));
     }
     out
@@ -1813,11 +1774,11 @@ impl Right {
 
 /// `Right` of part `q`: a destruction holds the `admin` right alone (`created.0` is purgeable by
 /// admin), where the walk applies it as a closing part (spec/history.md §11 Destruction).
-fn right_of(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id) -> Right {
+fn right_of(w: &World, rules: &Rules, p: &Pass, valid: &Set, q: Id) -> Right {
     if w.closes(q).is_some() {
         return Right { admin: p.applied.contains(&q), write: false };
     }
-    Right { admin: holds(w, rules, v, p, valid, q, Role::Admin), write: holds(w, rules, v, p, valid, q, Role::Write) }
+    Right { admin: holds(w, rules, p, valid, q, Role::Admin), write: holds(w, rules, p, valid, q, Role::Write) }
 }
 
 /// Whether request `q` holds role `r` on its thing (spec/history.md §2: exactly when a
@@ -1825,7 +1786,7 @@ fn right_of(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id) ->
 /// against each cut of its path below `r` (`stands`), a cut answered by its list or by a valid
 /// addendum by a holder of `r` against it (`purge_addenda`), or the path is re-granted for `r`.
 /// Under `purge_at_key` the first clause's role alone.
-fn holds(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id, r: Role) -> bool {
+fn holds(w: &World, rules: &Rules, p: &Pass, valid: &Set, q: Id, r: Role) -> bool {
     let hops = rest_of(w, rules, q);
     if !w.well(q) {
         return false;
@@ -1853,13 +1814,7 @@ fn holds(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, q: Id, r: Ro
                     _ => false,
                 }))
     };
-    stands(w, rules, p, &hops, pos, w.commits[q].ts, r, &cuts, &answers)
-        || {
-            let fin = finals(p);
-            let first = first_by_right(w, p, &v.held, r);
-            hops.iter().all(|e| fin.get(e).is_some_and(|x| *x >= r))
-                && hops.iter().map(|e| first.get(e).copied()).collect::<Option<Vec<Key>>>().and_then(|k| k.into_iter().max()).is_some_and(|k| k == (0, 0, 0) || pos > k)
-        }
+    stands(w, rules, p, &hops, pos, w.commits[q].ts, r, &cuts, &answers) || regranted(p, &hops, pos, r)
 }
 
 /// Readings kept by `judging_once`: the world it fixes, and per rule set each view's reading.
@@ -2008,13 +1963,16 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
 /// one: trusted, its seeds drop its holder's earlier writes, so an honest re-grant would be shown.
 /// What a node forgetting every held commit that gives nothing reads otherwise than one
 /// keeping all (spec/validity.md §4 What gives): a commit gives nothing where each part
-/// of it is grant-class, untrusted and applied by no pass (`Reading::ever`; `settled_only`, the
-/// weaker control: by no settled walk, `Reading::applied`). Compared: what users observe, which
+/// of it is grant-class, untrusted, no dispute (another side's contested write, §5.2) and applied
+/// by no pass (`Reading::ever`; `settled_only`, the weaker control: by no settled walk,
+/// `Reading::applied`). A dispute applying in no pass of the reading can still be what voided a
+/// trusted write, so forgetting it would move the reading. Compared: what users observe, which
 /// held writes the settled walk applies and which some pass applies, so a node forgetting
 /// judges what it keeps as one keeping all does.
 pub fn forget_moves(w: &World, rules: &Rules, v: &View, settled_only: bool) -> Option<String> {
     let rd = judge(w, rules, v);
-    let gives = if settled_only { &rd.applied } else { &rd.ever };
+    let mut gives = if settled_only { rd.applied.clone() } else { rd.ever.clone() };
+    gives.extend(disputes(w, rules, v));
     let cids: BTreeSet<Id> = v.held.iter().map(|&i| w.cid(i)).collect();
     let gone: Vec<Id> = cids.into_iter().filter(|&c| w.part_ids(c).filter(|j| v.held.contains(j)).all(|j| w.grant_class(j) && !gives.contains(&j) && !v.trust.contains(&j))).flat_map(|c| w.part_ids(c)).collect();
     if gone.is_empty() {

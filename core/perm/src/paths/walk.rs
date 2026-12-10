@@ -100,7 +100,7 @@ pub struct Counts {
     pub scratch: u64,
     /// Content (spec/validity.md §2): grant reads, namers, addenda and snapshots looked at by delta queries.
     pub content: u64,
-    /// Addenda judged and entries read by the addenda fixpoint.
+    /// Addenda judged by `addenda_update`.
     pub addenda: u64,
     /// Parts and events moved by component merges.
     pub merged: u64,
@@ -226,15 +226,13 @@ struct Item {
     /// The events whose pass applied it as it ended (`Event::ran`): with `how`, whether some pass
     /// of the walk applies it (`Walk::gives`).
     ran: u32,
-    /// Made by right in the walk as it stands before its key (spec/validity.md §2.5 Re-grant).
-    by_right: bool,
 }
 
 impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, ran: 0, by_right: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, ran: 0 }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -564,7 +562,6 @@ impl Walk {
                 seeded: false,
                 how: None,
                 ran: 0,
-                by_right: false,
             });
         }
         out
@@ -675,13 +672,14 @@ impl Walk {
     }
 
     fn note_grant(&mut self, e: E, k: Key) {
+        self.note_first(e);
         let fin = self.final_pair(e).0;
         self.journal.finals.entry(e).or_insert(fin);
         let old = self.ed(e).hist.get(&k).copied();
         self.journal.hist.entry((e, k)).or_insert(old);
     }
 
-    /// Before a part setting `e` is made by right otherwise, or goes.
+    /// Before `e`'s applied history or record changes.
     fn note_first(&mut self, e: E) {
         if !self.journal.firsts.contains_key(&e) {
             let was = self.firsts(e);
@@ -1147,11 +1145,6 @@ impl Walk {
         self.counts.steps += 1;
         crate::count::walked(1);
         let it = self.it(s).clone();
-        let by_right = it.well && !it.leave && !it.finalize && !it.close && (self.admin(&it) || self.may_grant(&it));
-        if by_right != it.by_right {
-            self.note_first(it.e);
-            self.items[s].by_right = by_right;
-        }
         if it.dropped.is_some() || it.seeded {
             return;
         }
@@ -1497,16 +1490,16 @@ impl Walk {
         self.grant_ids.get(&(*holder, *target)).and_then(|&e| self.final_pair(e).0)
     }
 
-    /// The grant `e`'s first points for write and admin (spec/validity.md §2.5 Re-grant): the key of the first held part
-    /// setting it at the role or above (`until` disregarded) made by right; a record grant's is
-    /// the start.
+    /// The grant `e`'s first points for write and admin (spec/validity.md §2.5 Re-grant): the key
+    /// of the first part the settled walk applies setting it at the role or above (`until`
+    /// disregarded); a record grant's is the start.
     fn firsts(&self, e: E) -> [Option<Key>; 2] {
         let ed = self.ed(e);
-        LEVELS.map(|r| if ed.record { Some(FIRST) } else { ed.setters.iter().map(|&(_, s)| self.it(s)).find(|it| it.by_right && it.value.is_some_and(|v| v.role >= r)).map(|it| it.key) })
+        LEVELS.map(|r| if ed.record { Some(FIRST) } else { ed.hist.iter().find(|(_, en)| en.a.value.is_some_and(|v| v.role >= r)).map(|(k, _)| *k) })
     }
 
     /// The grant's first point for `r` (write or admin).
-    pub(super) fn first_by_right(&self, holder: &Holder, target: &Tid, r: Role) -> Option<Key> {
+    pub(super) fn first_point(&self, holder: &Holder, target: &Tid, r: Role) -> Option<Key> {
         let e = *self.grant_ids.get(&(*holder, *target))?;
         self.firsts(e).into_iter().zip(LEVELS).find(|x| x.1 == r)?.0
     }

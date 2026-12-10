@@ -1,5 +1,5 @@
 # Write path: what a write states and how it is judged
-> Summary: Why a write is judged by the path it states alone: signing keys as grants, may-grant, the purge author, re-grant by right, evidence, the last admin; rejected alternatives.
+> Summary: Why a write is judged by the path it states alone: signing keys as grants, may-grant, the purge author, re-grant, evidence, the last admin; rejected alternatives.
 
 **Principle: a write states how it holds its role, and is judged by that statement alone; what a reader needs to check the statement is in the unit it reads, as a function of the writes that unit holds.** Core knows signing keys, things, roles, a write's stated path and its named purge author; it has no concept of an account, a profile or a home.
 
@@ -42,8 +42,7 @@ Who may purge an edit is fixed when it is written (spec/history.md §2), so the 
 ### Judging content
 A delta with path P needing role r is valid iff every hop gives r just before its key and no applied lowering of a hop of P, taking P below r, is ordered after it; or each such lowering's own list names it, an addendum vouches for it, or P is re-granted.
 - **A cut answers for itself alone.** Read as "a list of any cut of P names it", any later remover of a writer of A revives what A wrote through a thing it had lost.
-- **C1. Re-granted**: every hop of P gives r in the final state; the delta counts where ordered after P's first point, the latest over P's hops of each hop's first held write giving r **by right**.
-- **C2. By right**: the grantor held the role at its key in this reading (every hop it rests on gave admin, or, for a grant adding a holder, its path gave may-grant at its role; each `until` read at its `ts`), applied or later dropped alike. A party without the role decides nothing. Rejected: counting each hop's first write whatever its grantor held: a grant by a party whose own grant had ended or been removed moves a re-granted holder's first point back.
+- **Re-granted**: every hop of P gives r in the final state; the delta counts where ordered after P's first point, the latest over P's hops of each hop's first write giving r that the settled walk applies. A removed party's backdated grant never applies, so it moves no first point back. The cost: a grant a removal drops counts for nothing, so a collateral grantee (granted by the removed party, dropped with it, granted again) loses its writes from before the re-grant; nothing in the held commits tells that grant from the removed party's backdated one. Rejected: counting each hop's first write whatever its grantor held (an idle grant by a party without the role moves a first point back), and counting a dropped grant whose grantor held the role at its key (a removed party's backdated grant then moves a current holder's first point back).
 
 ### Grant writes
 A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-removal whose path gives admin on the holder, a finalize (spec/permissions.md §2.3), or a closing part whose path gives admin on its thing (Closes, below). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.

@@ -101,30 +101,28 @@ A delta is valid where every hop of its stated path gave the role it needs at it
 ### 2.3 Addenda
 An addendum vouches, against a cut, for plain content its writer had received.
 - An **addendum** is an entry of `addenda.0` on N (spec/data-model.md §9) that its delta creates (each entry of a delta creating several is one, spec/crdt.md §5.6 `put_new`; a write into an entry it did not create says nothing), keyed by a removal's commit ID and holding a `frontier` of commit IDs. An addendum written by a role commit is no addendum.
-- **Plain content**: a delta of a commit that is no compaction snapshot and carries no purge request, on an aspect that is not role-class.
+- **Plain content**: a delta of a commit that is no compaction snapshot and carries no purge request, on an aspect that is neither role-class nor `addenda.0`.
 - An addendum A, its commit signed as W, keyed by commit R, **vouches for** a delta on N stated along path P **against** R when all hold:
   - R (any of its parts) is a cut of P below the role the delta needs, ordered after the delta's commit and before A, and A lists the delta's commit;
   - every hop of the path A states for N gives write just before A's key, and admin where the delta needs admin;
   - the delta's commit is not signed as W;
   - the delta is plain content;
-  - A is valid, judged as a plain delta on N along its own path by §2.1-§2.2, vouched for by other addenda or not.
-- Validity with addenda is the least fixpoint over every commit at once: the addenda valid without any addendum count first, then those they vouch for, until nothing changes.
-- An addendum's list counts while its body is held. Without its body (dropped, purged) it is still a write at its key, listing nothing: a later addendum may vouch for it, and its body is fetched again once it is valid.
+  - A is valid by §2.1-§2.2 (it is no plain content, so no addendum vouches for it).
+- An addendum's list counts while its body is held. Without its body (dropped, purged) it is still a write at its key, listing nothing; its body is fetched again once it is valid.
 - A cut answers for every commit its list names, and an addendum answers its removal for the commits ordered before that removal, however many removals and re-grants follow; a later cut of the path needs its own answer.
 - Nothing checks when W received what it lists.
 - Addenda are kept as role commits are (fixed retention, spec/history.md §2) and never compacted.
 
 ### 2.4 Writing addenda
 A node writes addenda unasked, for what it had received before a cut that the cut's list left out.
-- For each cut R of a hop h applied in its view, taking h below write or below admin, and each thing N in its node closure (spec/sync-set.md §2 Writing), a **candidate** is a commit, no compaction snapshot and not made by the node, with a delta on N stated along a path with hop h, ordered before R, received in R's **window** (by R's `ts`, and at an earlier millisecond than the node received R, both by its wall clock; Received, §1.7), and not named by R's list.
+- For each cut R of a hop h applied in its view, taking h below write or below admin, and each thing N in its node closure (spec/sync-set.md §2 Writing), a **candidate** is a commit not made by the node with a plain-content delta on N (§2.3) stated along a path with hop h, ordered before R, received in R's **window** (by R's `ts`, and at an earlier millisecond than the node received R, both by its wall clock; Received, §1.7), and not named by R's list.
 - Whenever its current view shows a candidate that an addendum it wrote now would vouch for and that no counting addendum of its own vouches for, the node writes one addendum on N keyed by R's commit, listing every candidate, whether or not it would vouch for it now.
 - It writes them whatever brought the candidate into view: applying R, holding the role again, a switched side. A node that cannot write on N yet writes once it can.
 - One addendum per thing. R's writer writes them too, for what its frontier left out (§1.7 Bound).
 
 ### 2.5 Re-grant
 - A path P is **re-granted** for r when every hop of P gives at least r in the timeline's final state, every grant with an `until` counted as removed, and every hop has a first point. Each delta stated along P needing r and ordered after P's **first point** is then valid again, those in the gap and those a cut's list left out included. Grant-class parts in the gap stay dropped.
-- P's first point is the latest of its hops' first points. A hop's first point is the key of the first held grant-class part setting it at r or above (its role read with its `until` disregarded) that is made by right; a record grant's and a record's key's is the start.
-- A held grant-class part is **made by right** iff its members name no thing twice, it is no self-removal and no finalize, and, each hop read just before its key in the settled walk and each `until` at its `ts`, either every grant of its path, the key hop included, gives admin, or it is a grant write adding a grant (its value giving a role at its `ts`) whose path gives may-grant at its role (spec/permissions.md §2.3). Applied or dropped alike: a grant a later removal drops still counts.
+- P's first point is the latest of its hops' first points. A hop's first point is the key of the first part the settled walk applies setting it at r or above (its role read with its `until` disregarded); a record grant's and a record's key's is the start.
 
 ### 2.6 Compaction snapshots
 - A compaction snapshot S's delta of an aspect is judged as a delta of that aspect along S's stated path (§2.1), at S's key, needing the strictest role a write it could carry needs: admin for `keys.0`, `secrets.0` and admin-only aspects, else write. `created.0` is always valid.

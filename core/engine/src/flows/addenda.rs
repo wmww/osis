@@ -550,8 +550,8 @@ pub(crate) fn admin_listable_ak(ak: &osis_base::Ak) -> bool {
 }
 
 /// Whether a part on `ak` is plain content an addendum may list (spec/validity.md §2.3,
-/// Addenda): no role-class or admin-only aspect, no creation record; another addendum is one.
+/// Addenda): no role-class or admin-only aspect, no creation record, no addendum.
 pub(crate) fn plain_ak(ak: &osis_base::Ak) -> bool {
     let s = ak.as_str();
-    !ct::is_role_class(s) && !ak.admin_only() && s != "created.0"
+    !ct::is_role_class(s) && !ak.admin_only() && s != "created.0" && !ct::is_addenda(s)
 }

@@ -46,6 +46,27 @@ fn a_write_the_remover_or_a_writer_received_shows_a_later_one_does_not() {
     assert!(!rd.valid.contains(&witnessed) && rd.valid.contains(&listed));
 }
 
+/// An addendum vouches for plain content alone (spec/validity.md §2.3): N5 vouches for X's write
+/// and covers it; H removes N5 without having received either; B received both before that
+/// removal and lists them. N5's addendum and cover fall, and X's write with them.
+#[test]
+fn an_addendum_vouches_for_no_addendum_or_cover() {
+    let (mut w, ..) = paired();
+    w.grant(H, 1, &[], A, N5, Admin, &[]);
+    let xc = w.content(X, 3, &[A], T1);
+    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
+    let a1 = w.addendum(N5, 7, &[A], T1, r, &[xc]);
+    let cv = w.push(N5, 7, &[A], T1, Kind::Cover { carries: Set::from([xc]) });
+    let r2 = w.grant(H, 9, &[], A, N5, Gone, &[]);
+    let a2 = w.addendum(B, 10, &[A], T1, r2, &[a1, cv]);
+    let rd = fixed(&w, &[r, r2]);
+    assert!(rd.valid.contains(&a2) && !rd.valid.contains(&a1) && !rd.valid.contains(&cv), "{rd:?}");
+    assert!(!rd.shows(xc), "{rd:?}");
+    // before N5's removal its addendum vouches
+    let rd = judge(&w, &Rules::fixed(), &View::all(&w).trusting(&[r]).without(&[r2, a2]));
+    assert!(rd.valid.contains(&a1) && rd.valid.contains(&xc), "{rd:?}");
+}
+
 /// notes/write-path.md §1: a write is judged along its stated path alone.
 #[test]
 fn a_write_on_a_cut_path_never_shows_by_another_path_its_author_holds() {
@@ -165,49 +186,29 @@ fn collateral() -> (World, Id, Id, Id) {
     (w, week, r, after)
 }
 
+/// The cost of re-grant from the first applied grant (spec/validity.md §2.5): N5's writes before
+/// its re-grant stay invalid, as the held commits cannot tell them from a removed party's
+/// backdated grant (`a_backdated_grant_moves_no_first_point_back`).
 #[test]
-#[ignore = "notes/reference-models.md (roles-model paths): the collateral grantee's writes before its re-grant stay invalid"]
-fn repro_a_collateral_grantees_writes_count_after_its_re_grant() {
+fn a_collateral_grantees_writes_count_only_from_its_re_grant() {
     let (w, week, r, after) = collateral();
-    let rd = design(&w, &[r]);
+    let rd = fixed(&w, &[r]);
     assert!(rd.valid.contains(&after));
-    assert!(rd.valid.contains(&week), "counted from the re-grant, the first point the settled walk gave N5 the role");
+    assert!(!rd.valid.contains(&week));
 }
 
+/// A grant the removed party backdates never applies, so it moves no first point back: a holder
+/// granted later may not stamp content back to it.
 #[test]
-fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
-    let (w, week, r, after) = collateral();
-    let rd = with(&w, &[r], |x| x.regrant = Regrant::FirstByRight);
-    assert!(rd.valid.contains(&week) && rd.valid.contains(&after));
-}
-
-/// The fix's cost: a grant the hostile party backdates is made by right (C2), so a holder granted later may
-/// stamp content back to it.
-#[test]
-fn a_backdated_grant_moves_a_current_holders_first_point_back() {
+fn a_backdated_grant_moves_no_first_point_back() {
     let (mut w, ..) = paired();
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.grant(X, 2, &[A], T1, A2, Write, &[]);
     w.grant(B, 7, &[A], T1, A2, Write, &[]);
     let early = w.content(K, 4, &[A2], T1);
-    assert!(!design(&w, &[r]).shows(early));
-    assert!(with(&w, &[r], |x| x.regrant = Regrant::FirstByRight).valid.contains(&early));
-}
-
-/// X's write only N5 received: N5's addendum is valid once N5 is re-granted, but N5 held
-/// nothing at its key.
-#[test]
-#[ignore = "notes/reference-models.md (roles-model paths): a re-granted writer's addendum vouches for nothing"]
-fn repro_a_re_granted_writers_addendum_vouches() {
-    let (mut w, ..) = paired();
-    w.grant(X, 2, &[], A, N5, Admin, &[]);
-    let xc = w.content(X, 3, &[A], T1);
-    let r = w.grant(H, 6, &[], A, X, Gone, &[]);
-    let ad = w.addendum(N5, 7, &[A], T1, r, &[xc]);
-    w.grant(H, 8, &[], A, N5, Admin, &[]);
-    let rd = with(&w, &[r], |x| x.regrant = Regrant::FirstByRight);
-    assert!(rd.valid.contains(&ad));
-    assert!(rd.valid.contains(&xc), "N5 received X's write before the removal");
+    let late = w.content(K, 8, &[A2], T1);
+    let rd = fixed(&w, &[r]);
+    assert!(!rd.shows(early) && rd.shows(late));
 }
 
 // ---- Alike: a reader outside A ----
@@ -887,12 +888,12 @@ fn small_family_holds_large() {
     assert_holds(&st, "family");
 }
 
-/// A dead grant moves no first point back (notes/write-path.md §1, Judging content, C2): A2
+/// A dead grant moves no first point back (spec/validity.md §2.5 Re-grant): A2
 /// administers T1 and X writes A2, a path H's removal of X from A does not touch. After the
-/// removal X grants Z write through [A2] at 7 by may-grant, by right, and Z writes T1 at 7, before its
+/// removal X grants Z write through [A2] at 7 by may-grant, and Z writes T1 at 7, before its
 /// grant in key order. X's grant of write to Z through [A], stamped at the removal's `ts` and
-/// ordered after it, applies nowhere and is made with no right in this reading, so Z's write
-/// counts from its grant through [A2] with or without the dead grant: it shows in neither.
+/// ordered after it, applies nowhere, so Z's write counts from its grant through [A2] with or
+/// without the dead grant: it shows in neither.
 #[test]
 fn a_dead_grant_moves_no_may_grant_grantees_first_point_back() {
     let (mut w, ..) = paired();
@@ -1784,10 +1785,9 @@ fn a_may_grant_grant_needs_its_role_on_every_hop() {
     assert_eq!(rd.role(N6, T1), Write);
 }
 
-/// A grant through a hop carrying no flag is made with no right (G1): X grants N5 write through
+/// A grant through a hop carrying no flag applies nowhere (G1): X grants N5 write through
 /// [A2], whose share carries no flag, at 2; N5 writes T1 at 3; H grants N5 write at 5. N5's path
-/// is re-granted from H's grant, its first by right, so the write at 3 stays invalid; were X's
-/// grant by right it would count from 2.
+/// is re-granted from H's grant, the first applied, so the write at 3 stays invalid.
 #[test]
 fn a_grant_by_a_flagless_hop_moves_no_first_point_back() {
     let mut w = guests();
@@ -3798,77 +3798,10 @@ fn a_key_removal_dropping_its_own_keys_add_is_void() {
     assert!(rd.applied.contains(&r) && rd.key_role(RK, A) == Gone && rd.key_role(TK, A) == Admin, "{rd:?}");
 }
 
-/// Finding 56: a write counts toward a first point only where its grantor held the role at its key
-/// in the reading (notes/write-path.md §1, Judging content, C2), so a grant by a party whose own grant had ended moves no re-granted
-/// holder's first point back: H gives B admin until 3; B gives N6 admin until 8 at 6 (no right,
-/// applying nowhere); H gives B admin at 7; B gives N6 admin at 10; N6 writes at 9 (also with B's
-/// grant ending at 6, the idle grant's own `ts`). N6's content
-/// shows neither with B's idle grant held nor without it.
-#[test]
-fn an_idle_grant_with_no_right_moves_no_first_point_back() {
-    // B's grant ending at 3, and ending at 6, the idle grant's own `ts` (ended there, as in the walk)
-    for end in [3, 6] {
-        let mut w = account();
-        w.push(H, 1, &[], A, Kind::set(B, Admin).until(end));
-        let idle = w.push(B, 6, &[], A, Kind::set(N6, Admin).until(8));
-        w.push(H, 7, &[], A, Kind::set(B, Admin));
-        w.push(B, 10, &[], A, Kind::set(N6, Admin));
-        let c = w.content(N6, 9, &[], A);
-        let rd = fixed(&w, &[]);
-        assert!(!rd.applied.contains(&idle), "{end}");
-        let without = judge(&w, &Rules::fixed(), &View::all(&w).without(&[idle]));
-        assert!(!rd.valid.contains(&c) && !without.valid.contains(&c), "{end}: {rd:?}");
-    }
-}
-
-/// As above where the grantor's role was taken by a lowering applying in the reading (C2 reads the
-/// walk): H gives B admin at 1 and removes it at 2;
-/// B gives N6 admin at 3; H gives N6 admin at 6; N6 writes at 4. And a key that removed itself:
-/// H adds RK to A at 1, RK (as A) removes itself at 1; RK, as A, gives N5 admin at 2; H gives N5
-/// admin at 5; N5 writes at 3. Neither content shows.
-#[test]
-fn an_idle_grant_after_its_grantors_removal_moves_no_first_point_back() {
-    let mut w = account();
-    w.push(H, 1, &[], A, Kind::set(B, Admin));
-    w.push(H, 2, &[], A, Kind::set(B, Gone));
-    w.push(B, 3, &[], A, Kind::set(N6, Admin));
-    w.push(H, 6, &[], A, Kind::set(N6, Admin));
-    let c = w.content(N6, 4, &[], A);
-    let mut k = account();
-    k.push(H, 1, &[], A, Kind::set(RK, Admin));
-    k.push_signed(RK, A, 1, &[], A, Kind::set(RK, Gone));
-    k.push_signed(RK, A, 2, &[], A, Kind::set(N5, Admin));
-    k.push(H, 5, &[], A, Kind::set(N5, Admin));
-    let ck = k.content(N5, 3, &[], A);
-    for (w, c) in [(&w, c), (&k, ck)] {
-        assert!(!fixed(w, &[]).valid.contains(&c), "{:?}", fixed(w, &[]));
-    }
-}
-
-/// As above for a may-grant grant (C2 by G1): a grant whose path gave may-grant only by a value
-/// ended at its key counts for nothing: B holds write with the flag on A until 3, granting on A, or
-/// on T1 through [A] (whose record grant gives admin).
-#[test]
-fn an_idle_may_grant_grant_with_no_right_moves_no_first_point_back() {
-    for two in [false, true] {
-        let mut w = account();
-        let (path, on): (&[Thing], Thing) = if two { (&[A], T1) } else { (&[], A) };
-        let g = Kind::set(B, Write).may_grant();
-        w.push(H, 1, &[], A, g.clone().until(3));
-        let idle = w.push(B, 6, path, on, Kind::set(N6, Write).until(8));
-        w.push(H, 7, &[], A, g);
-        let grant = w.push(B, 10, path, on, Kind::set(N6, Write));
-        let c = w.content(N6, 9, &[], on);
-        let rd = fixed(&w, &[]);
-        assert!(!rd.applied.contains(&idle) && rd.by_flag.contains(&grant) && !rd.valid.contains(&c), "{two}: {rd:?}");
-    }
-}
-
-
 /// A key that removed itself makes no may-grant grant (G1: every hop gives the role, the key hop
 /// first): B, holding write with the
-/// flag on A, removes its own key, then grants N6 write on A by may-grant. It applies nowhere and,
-/// made with no right (C2), moves no first point back: N6's content before its later grant shows not.
+/// flag on A, removes its own key, then grants N6 write on A by may-grant. It applies nowhere, so
+/// it moves no first point back: N6's content before its later grant shows not.
 #[test]
 fn a_removed_key_makes_no_may_grant_grant() {
     let mut w = account();

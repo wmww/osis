@@ -6,7 +6,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 ## Usage
 - **Thing**: say "thing" wherever any thing will do. A role is **on a thing**.
 - **Holder** is relative to what the role is on: no thing is "a holder" by nature.
-- **Right**: only the purge right (and its right holder) and a grant-class part made by right. Where a role is meant, name the role ("holds write", "the role to rotate"), never "rights" or "the right to" an act.
+- **Right**: only the purge right (and its right holder). Where a role is meant, name the role ("holds write", "the role to rotate"), never "rights" or "the right to" an act.
 - **Mint admin**: a thing is **minted with admin X**; say that. Never *made under X*, *created under X*, *under X*, "parent" or "child": the positional picture holds nowhere else, and what holds a thing (strong references) is another matter. Nothing *makes* a thing; an account **admins** a thing. The mint admin is an ordinary admin: nothing an app can observe treats it specially.
 - **Who did it**, each by its own word, never one word for all: an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer**.
 - **Derived epoch**, **random epoch**: internal, never in the `osis` API or its docs: which one a thing has changes cost, never behaviour. Never "dependent" or "independent" thing, or "promotion".

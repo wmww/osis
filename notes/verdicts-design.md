@@ -87,7 +87,7 @@ Each piece lands alone, deletes what it replaces, and names the tests it deletes
 
 **Left**, in order:
 - Piece 3: needed (`settle_needs`/`settle_lost`, `pass_due`, `lost_due`, `note_lost`, `needs_due`): the stamped pass-end map and arrival places (above); then the sync facade's tables (7: asks `asks_due`, loose records, redelivery) and compaction's `owe`/`wake`/`at` and `settings_due`. Its plants in issues/untested-rules.md (osis-engine) get a focused test or go as their code is replaced.
-- Piece 4: timeline grain, then validity (stale sets, `misjudged_on`) and addenda (waits on Tess: issues/spec-rewrite.md §3 item 9).
+- Piece 4: timeline grain, then validity (stale sets, `misjudged_on`) and addenda.
 - Piece 5: sync's remnants (parks and `lost_parks`, `moved_naming`, the `touched` sets), the record-blob face (issues/diverged-while-held.md), convergence piece 3 (inputs first, notes/convergence-design.md).
 - Piece 6: timers, as above.
 - Small: issues/entry-carrier-unreleased.md; an n/10n test for may-write.
@@ -96,7 +96,7 @@ Each piece lands alone, deletes what it replaces, and names the tests it deletes
 ## Fit with the work in flight
 - **No peer budget** (every role commit brought is held; no charges or marks): the one verdict that was no function of the held set (forgetting past a budget) is gone, so every role verdict fits a table; the marks and their input digest went with it, leaving nothing to port.
 - **History redesign** (a body is in history at t only while every setting in force since its replacement, by setting `ts`, kept it): a verdict over the per-AK setting timeline read as a range from the body's replaced-at, which only shrinks as settings arrive, and grows back only when a setting's validity or purge flips, which the table re-judges on its own. The fetch-back of a body a late setting with an earlier `ts` reaches is a want per row reading the same range. Build the redesign's judgements as pure functions of stamped reads with no new `_due` list, so piece 3 wraps them unchanged.
-- **Addenda's fate** is with Tess (issues/spec-rewrite.md, 9): table 6's addenda part waits on it; the smaller option drops their fixpoint.
+- **Addenda** are judged by the lists alone (no addendum vouches for an addendum: spec/validity.md §2.3), so table 6's addenda part has no fixpoint.
 
 ## Risks
 - **Cost**: coarse reads become re-judgement storms where a hand index was fine-grained (validity, addenda); hence piece 4's grain work first, and counted-work guards.

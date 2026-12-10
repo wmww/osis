@@ -167,11 +167,12 @@ fn received_after_the_removal_is_not_vouched_for() {
     }
 }
 
-// spec/validity.md §2.3 (addenda; vouched for by other addenda or not): Carol vouched for Bob's edit; Alice then removes Carol without having received
-// Carol's addendum, so it falls and the edit with it; Dave, a writer who received Carol's addendum
-// before her removal, vouches for the addendum in turn, and the edit is back everywhere.
+// spec/validity.md §2.3 (addenda; plain content), §2.4 (candidate): Carol vouched for Bob's edit;
+// Alice then removes Carol without having received Carol's addendum. Dave received the addendum
+// before Carol's removal, but no addendum vouches for an addendum: Dave writes none for it, and
+// the addendum falls everywhere, the edit with it.
 #[test]
-fn a_fallen_addendum_is_vouched_for_in_turn() {
+fn a_witness_addendum_falls_with_the_witness() {
     let (mut lp, t) = world(4, &[Role::Write, Role::Write, Role::Write]);
     let e = write(&mut lp, 1, t, "x:e.0", 7);
     lp.sync(1, 2).unwrap();
@@ -181,15 +182,15 @@ fn a_fallen_addendum_is_vouched_for_in_turn() {
     let (_, a) = addenda(&lp, 2, t).into_iter().find(|(x, _)| *x == carol).unwrap();
     // Dave receives Carol's addendum (and the edit), Alice does not
     lp.sync(2, 3).unwrap();
+    assert!(valid(&lp, 3, &e, t, "x:e.0"), "vouched for while Carol writes");
     lp.advance(1000);
-    remove(&mut lp, 0, t, 2);
+    let rc = remove(&mut lp, 0, t, 2);
     lp.sync_all().unwrap();
     let dave = lp.peers[3].engine.tid();
-    assert!(addenda(&lp, 0, t).iter().any(|(x, _)| *x == dave), "Dave vouches for Carol's addendum");
+    assert!(!addenda(&lp, 3, t).iter().any(|(x, c)| *x == dave && lp.peers[3].engine.core.ix.addenda.get(&(t, *c)).is_some_and(|l| l.entries.iter().any(|(rm, _)| *rm == rc))), "Dave answers Carol's removal with nothing");
     for p in holding(&lp, t) {
-        assert!(valid(&lp, p, &a, t, ct::ADDENDA_AK), "peer {p}: Carol's addendum counts again");
-        assert!(valid(&lp, p, &e, t, "x:e.0"), "peer {p}: the edit is back");
-        assert_eq!(reads(&mut lp, p, t, "x:e.0"), Some(Value::Int(7)), "peer {p}");
+        assert!(!valid(&lp, p, &a, t, ct::ADDENDA_AK), "peer {p}: Carol's addendum falls");
+        assert!(!valid(&lp, p, &e, t, "x:e.0"), "peer {p}: the edit with it");
     }
 }
 
@@ -815,51 +816,6 @@ fn a_write_at_its_authors_grants_ts_is_before_the_grant() {
         lp.sync_all().unwrap();
         for p in 0..2 {
             assert!(valid(&lp, p, &later, t, "x:v.0"), "{at}: peer {p}: the write after the grant");
-        }
-    }
-}
-
-// spec/validity.md §2.1 (Position: addenda rules 1 and 5): Carol answers Bob's removal, and in
-// that very `ts` Alice, not having her addendum, removes Carol too. Carol held write at the start
-// of her addendum's `ts`, and Dave, who received it in time, vouches for it: it counts, and Bob's
-// edit with it, at every peer whatever the tids.
-#[test]
-fn an_addendum_at_its_authors_removals_ts_counts_when_vouched_for() {
-    for [a, b, c, d] in [[0, 1, 2, 3], [2, 1, 0, 3]] {
-        let mut lp = LocalPeer::fresh(4, T0);
-        lp.sync_all().unwrap();
-        let alice = lp.peers[a].engine.tid();
-        let mut m = Mutation::new();
-        let t = lp.peers[a].engine.new_thing(&mut m, alice);
-        m.set(t, &ak("x:a.0"), &Value::Int(0)).unwrap();
-        lp.peers[a].commit(m).unwrap();
-        lp.hold(t);
-        let (bob, carol) = (lp.peers[b].engine.tid(), lp.peers[c].engine.tid());
-        for i in [b, c, d] {
-            let who = lp.peers[i].engine.tid();
-            lp.peers[a].engine.grant(&t, &who, &grant(Role::Write)).unwrap();
-        }
-        lp.sync_all().unwrap();
-        lp.advance(1000);
-        let e = write(&mut lp, b, t, "x:e.0", 7);
-        lp.sync(b, c).unwrap();
-        lp.advance(1000);
-        lp.peers[a].engine.lower(&t, &Lowering { holder: bob, new: None, retain: None }).unwrap();
-        lp.advance(1000);
-        lp.sync(a, c).unwrap();
-        let (_, ad) = addenda(&lp, c, t).into_iter().find(|(x, _)| *x == carol).unwrap();
-        lp.sync(c, d).unwrap();
-        let rc = *lp.peers[a].engine.lower(&t, &Lowering { holder: carol, new: None, retain: None }).unwrap().commits.last().unwrap();
-        let at = format!("Alice {a}, Carol {c}");
-        assert_eq!(lp.peers[c].engine.header(&ad).unwrap().ts, lp.peers[a].engine.header(&rc).unwrap().ts, "{at}: the tie");
-        lp.advance(1000);
-        for _ in 0..3 {
-            lp.sync_all().unwrap();
-        }
-        for p in holding(&lp, t) {
-            assert!(valid(&lp, p, &ad, t, ct::ADDENDA_AK), "{at}: peer {p}: Carol's addendum");
-            assert!(valid(&lp, p, &e, t, "x:e.0"), "{at}: peer {p}: Bob's edit");
-            assert_eq!(reads(&mut lp, p, t, "x:e.0"), Some(Value::Int(7)), "{at}: peer {p}");
         }
     }
 }

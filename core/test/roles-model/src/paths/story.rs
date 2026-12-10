@@ -1644,10 +1644,12 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     let x_removed_a2 = s.x_role == 2 && m.xrole.is_some();
     // B grants again only while it is an admin: X's lowering of it may stand
     let b_admin = !(s.x_role == 1 && m.xrole.is_some_and(in_r));
+    // an honest writer's content stands where its grant was never cut, or was listed: a re-grant
+    // counts from the first grant applied (spec/validity.md §2.5), after all honest content
     let stands = |n: Thing| match n {
         H | B => true,
-        N5 => m.g5.is_some_and(in_r) || regrant_n5,
-        K => !x_removed_a2 && (!s.sharer_x || in_r(m.gs) || (s.regrant && b_admin)),
+        N5 => m.g5.is_some_and(in_r),
+        K => !x_removed_a2 && (!s.sharer_x || in_r(m.gs)),
         _ => false,
     };
     // whose addendum vouches: a writer holding write at its addendum's key, which a node
@@ -1785,7 +1787,8 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
                 // through A2 on T1 where B removed A2 from T1 (K's, or X's as a member of A2)
                 Kind::Content | Kind::Purge { .. } | Kind::Cover { .. } if m.r3.is_some() && w.hops(i).contains(&(A2, T1)) => {
                     let r3 = m.r3.unwrap();
-                    !(c.author == K && x_removed_a2) && (s.regrant && b_admin && c.author == K)
+                    // re-granted from the share's first applied grant: none where the share fell
+                    !(c.author == K && x_removed_a2) && (s.regrant && b_admin && c.author == K && (!s.sharer_x || in_r(m.gs)))
                         || (c.ts < REMOVAL
                             && (!s.sharer_x || in_r(m.gs))
                             && !(c.author == K && x_removed_a2)
@@ -2069,8 +2072,7 @@ pub fn family_run(rules: &Rules, stride: usize) -> Stats {
 /// The rules a mode runs: `paths` the design's (`Rules::fixed`); `paths-design` the first round's
 /// reading; controls, each the design with one rule undone: `-no-void` (a lowering whose own
 /// drops take its authority applies), `-listed` (the remover names all it received), `-exempt` (the held chain
-/// exempt from a lowering's drops), `-first-applied` (a re-granted path counts from the first point the settled
-/// walk gave it), `-once` (a node answers a removal only the first time its walk applies it),
+/// exempt from a lowering's drops), `-once` (a node answers a removal only the first time its walk applies it),
 /// `-leave` (a self-removal is never put in question), `-key-order` (the remover keeps
 /// the role writes in key order), `-audit-applied` (the audit puts in question the applied
 /// writes before it, not the held ones), `-no-flag` (a may-grant grant needs only a role on its
@@ -2110,7 +2112,6 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-lowered" => Rules { sides: Sides::Lowered, ..f },
         "-both" => Rules { sides: Sides::Both, ..f },
         "-exempt" => Rules { exempt_chain: true, ..f },
-        "-first-applied" => Rules { regrant: Regrant::FirstApplied, ..f },
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },
         "-audit-applied" => Rules { audit_held: false, ..f },

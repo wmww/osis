@@ -2,7 +2,7 @@
 //! its first points and what names the delta (notes/perm-paths.md, Step 3b design).
 //! Delta facts are read through the `Store` seam the engine backs with its store index
 //! (notes/perm-paths.md, The delta-facts seam); in memory stay only role commits' facts and the
-//! frontiers naming commits. Addenda validity (a least fixpoint) and purge requests' rights are
+//! frontiers naming commits. Addenda validity and purge requests' rights are
 //! the stored verdicts, judged again for those an update reached (notes/perm-paths.md, Addenda,
 //! by reach; Purges).
 
@@ -674,10 +674,10 @@ impl<S: Store> Facts<S> {
         !answered.is_empty() && Self::upheld(tl, d, r, &answered, counts)
     }
 
-    /// Whether the delta is content an addendum may vouch for: a plain delta or an addendum of a
-    /// content commit carrying no purge request.
+    /// Whether the delta is plain content, which alone an addendum may vouch for (spec/validity.md
+    /// §2.3): a plain delta of a content commit carrying no purge request; no addendum.
     fn vouchable(&self, d: &Fact) -> bool {
-        matches!(d.class, FactClass::Plain | FactClass::Addendum(..))
+        matches!(d.class, FactClass::Plain)
             && !self.commits.contains_key(&d.commit())
             && !self.store.of_commit(&d.commit(), None).iter().any(|id| self.store.get(id).is_some_and(|f| matches!(f.class, FactClass::Purge(_))))
     }
@@ -705,7 +705,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// (d): its path is re-granted for `r` and it is positioned after the latest of each grant's
-    /// first write giving `r` made by right (a record grant: from the start).
+    /// first applied write giving `r` (a record grant: from the start).
     fn regranted(&self, tl: &Walk, d: &Fact, r: Role, counts: &mut Counts) -> bool {
         let mut bound: Option<Key> = None;
         for &(h, t) in &d.hops {
@@ -714,7 +714,7 @@ impl<S: Store> Facts<S> {
                 return false;
             }
             if !self.record((h, t)) {
-                let Some(k) = tl.first_by_right(&h, &t, r) else { return false };
+                let Some(k) = tl.first_point(&h, &t, r) else { return false };
                 bound = Some(bound.map_or(k, |b| b.max(k)));
             }
         }
@@ -1003,14 +1003,13 @@ impl<S: Store> Facts<S> {
         Some(self.could_give(id, Role::Admin)? || (writer && self.could_give(id, Role::Write)?))
     }
 
-    // ---- addenda: the least fixpoint, by reach ----
+    // ---- addenda, by reach ----
 
-    /// Judges again the addenda an update reached (notes/perm-paths.md, Addenda, by
-    /// reach): those `ch` reaches as it reaches any delta (a grant of its path in
-    /// `grants` before its position, in `cuts` at or after it, in `regrant`; its commit in
-    /// `named`), those `fresh`, and every addendum their lists name, in turn (F). F leaves the
-    /// valid set; its members valid by (a), (b), (d) or by a valid namer outside F join it again
-    /// and vouch in turn. Outside F no read changed. The addenda whose validity changed.
+    /// Judges again the addenda an update reached (notes/perm-paths.md, Addenda, by reach): those
+    /// `ch` reaches as it reaches any delta (a grant of its path in `grants` before its position,
+    /// in `cuts` at or after it, in `regrant`; its commit in `named`) and those `fresh`. No
+    /// addendum vouches for an addendum (spec/validity.md §2.3), so each is judged by (a), (b), (d)
+    /// or as an own cover alone. The addenda whose validity changed.
     pub(super) fn addenda_update(&mut self, tl: &Walk, ch: &Changed, fresh: &[WriteId]) -> BTreeSet<WriteId> {
         let mut counts = Counts::default();
         let mut f: BTreeSet<WriteId> = fresh.iter().copied().collect();
@@ -1026,69 +1025,18 @@ impl<S: Store> Facts<S> {
         for c in &ch.named {
             f.extend(self.store.of_commit(c, None).into_iter().filter(|id| self.store.get(id).is_some_and(|x| self.is_addendum(&x))));
         }
-        f.retain(|a| !self.commits.contains_key(&a.0));
-        let mut todo: Vec<WriteId> = f.iter().copied().collect();
-        while let Some(a) = todo.pop() {
-            let Some(ad) = self.store.get(&a) else { continue };
-            if !matches!(ad.class, FactClass::Addendum(_)) {
-                continue;
-            }
-            for c in ad.class.listed() {
-                counts.addenda += 1;
-                for t in self.targets(c, ad.on) {
-                    if self.store.get(&t).is_some_and(|x| self.is_addendum(&x)) && f.insert(t) {
-                        todo.push(t);
-                    }
-                }
-            }
-        }
-        let was: BTreeSet<WriteId> = f.iter().filter(|a| self.store.valid_addendum(a)).copied().collect();
-        for a in &f {
-            self.store.set_valid_addendum(a, false);
-        }
-        let mut queue: Vec<WriteId> = vec![];
-        for a in &f {
+        let mut out = BTreeSet::new();
+        for a in f {
             counts.addenda += 1;
-            if let Some(d) = self.store.get(a)
-                && self.is_addendum(&d)
-                && (self.base(tl, &d, &mut counts).is_some() || self.vouched(tl, &d, &mut counts))
-            {
-                queue.push(*a);
+            let Some(d) = self.store.get(&a).filter(|d| self.is_addendum(d)) else { continue };
+            let now = self.base(tl, &d, &mut counts).is_some();
+            if now != self.store.valid_addendum(&a) {
+                self.store.set_valid_addendum(&a, now);
+                out.insert(a);
             }
         }
-        self.spread(tl, queue, &mut counts);
         self.counts.add(&counts);
-        f.into_iter().filter(|a| was.contains(a) != self.store.valid_addendum(a)).collect()
-    }
-
-    /// The worklist: each addendum popped turns valid and the addenda its list names that it
-    /// vouches against a cut for, and that now stand against every cut, are pushed.
-    fn spread(&mut self, tl: &Walk, mut queue: Vec<WriteId>, counts: &mut Counts) {
-        while let Some(a) = queue.pop() {
-            if self.store.valid_addendum(&a) {
-                continue;
-            }
-            self.store.set_valid_addendum(&a, true);
-            let Some(ad) = self.store.get(&a) else { continue };
-            if !matches!(ad.class, FactClass::Addendum(_)) {
-                continue;
-            }
-            for c in ad.class.listed() {
-                counts.addenda += 1;
-                for t in self.targets(c, ad.on) {
-                    if self.store.valid_addendum(&t) {
-                        continue;
-                    }
-                    if let Some(td) = self.store.get(&t)
-                        && self.is_addendum(&td)
-                        && !self.vouches(tl, &ad, &td, counts).is_empty()
-                        && self.vouched(tl, &td, counts)
-                    {
-                        queue.push(t);
-                    }
-                }
-            }
-        }
+        out
     }
 
     /// The deltas `ch` reaches whose validity may have moved (a hop in `grants` before its

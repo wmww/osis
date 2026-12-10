@@ -12,17 +12,16 @@
 
 ## The work
 Keys and forks keep their promises and their shape (notes/handoff.md, How the project stands): the work is to build what the studies settled, finish the lines under way, and make the tests say what works.
-1. **Removal rules** (issues/spec-rewrite.md items 9, 10): addenda in the smaller form, applied only in place of made by right, roles-model brought to the spec on snapshots (issues/roles-model-disagrees.md). Spec, osis-perm, roles-model and engine together. First, because the verdicts validity table waits on it.
-2. **Fork key intake** (issues/forks-rotation-through-cross-side-grant.md): an epoch whose rotation runs through a grant not taken in for keys waits. Its reproducer is disabled on the issue.
-3. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking; the writer looks up by thing and author.
-4. **Secret status** (notes/secret-status-design.md, issues/void-grant-secret-status.md): sources recorded, status derived, a void grant keeps nothing. It replaces four rounds of patches and re-enables four tests.
-5. **No side, and stores by an epoch's own side** (issues/no-order-takes-the-backdaters-side.md, issues/store-sides-found.md): one model of both first (`ForkUndecided` and `ForkNamed` are each alone), then the engine test the store design rests on, then the builds. The first changes the API (a thing disputed here and not writable) and needs Tess's vision edit.
-6. **Verdicts** (notes/verdicts-design.md): next is any pass's end as a stamped fact, then needed (Build order 3), timeline grain, validity once item 1 lands, the sync remnants, the record-blob face, convergence piece 3, the timer feed (one runner exists, `Node::next_wake`; only what feeds it changes).
-7. **Reads never wait on sync** (notes/snapshot-reads-design.md): left are `role_on` on views, read-side expiry, the other osis reads on `View`, then osis and kit on views.
-8. **Open bugs**: the three hand worlds disabled on issues/differential-classes.md; issues/history-settings-dropped-early.md; issues/keep-alive-rewrite-after-drop.md; issues/step-failure-closes-every-connection.md; issues/carried-logging-unbuilt.md; the lossy storm (issues/sims-lossy-storm.md), unless the world harness below replaces the sims first; minting cost growing with what the node holds (issues/many-things-cost.md).
-9. **Work in proportion to change**: the worst of issues/work-grows-past-change.md.
-10. **No designated node**: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
-11. **Before alpha**: an adversarial review across keys, forks and convergence; the privacy session with Tess (below).
+1. **Fork key intake** (issues/forks-rotation-through-cross-side-grant.md): an epoch whose rotation runs through a grant not taken in for keys waits. Its reproducer is disabled on the issue.
+2. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking; the writer looks up by thing and author.
+3. **Secret status** (notes/secret-status-design.md, issues/void-grant-secret-status.md): sources recorded, status derived, a void grant keeps nothing. It replaces four rounds of patches and re-enables four tests.
+4. **No side, and stores by an epoch's own side** (issues/no-order-takes-the-backdaters-side.md, issues/store-sides-found.md): one model of both first (`ForkUndecided` and `ForkNamed` are each alone), then the engine test the store design rests on, then the builds. The first changes the API (a thing disputed here and not writable) and needs Tess's vision edit.
+5. **Verdicts** (notes/verdicts-design.md): next is any pass's end as a stamped fact, then needed (Build order 3), timeline grain, validity, the sync remnants, the record-blob face, convergence piece 3, the timer feed (one runner exists, `Node::next_wake`; only what feeds it changes).
+6. **Reads never wait on sync** (notes/snapshot-reads-design.md): left are `role_on` on views, read-side expiry, the other osis reads on `View`, then osis and kit on views.
+7. **Open bugs**: the three hand worlds disabled on issues/differential-classes.md; issues/history-settings-dropped-early.md; issues/keep-alive-rewrite-after-drop.md; issues/step-failure-closes-every-connection.md; issues/carried-logging-unbuilt.md; the lossy storm (issues/sims-lossy-storm.md), unless the world harness below replaces the sims first; minting cost growing with what the node holds (issues/many-things-cost.md).
+8. **Work in proportion to change**: the worst of issues/work-grows-past-change.md.
+9. **No designated node**: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
+10. **Before alpha**: an adversarial review across keys, forks and convergence; the privacy session with Tess (below).
 
 ## Tests
 One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): delete the order harness and the properties shown redundant; design the generated promise board and the one world harness, then build them; fill osis-sync's module layers and delete the world tests they cover; planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is about 555 s and CPU-bound, about half of its hold in properties (issues/test-time.md).
@@ -36,7 +35,7 @@ Standing beside it:
 Questions for Tess are issues tagged `tess-call` (`grep -l tess-call issues/*.md`), brought one at a time with the trade-off; the open ones from the studies are in notes/handoff.md, Still with Tess. The privacy session before alpha: issues/keeper-learns-past-promise.md, issues/roster-shown-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md; and issues/p2p-own.md (relay behind NAT). Others: the vision edits (issues/vision-inconsistencies.md), recovery, connection-lived data, client auth, schema discovery and templates, sync defaults, picked numbers, settings, the app and workflow items.
 
 ## Pending
-- `ForkUndecided` and `ForkNamed` are not in core/test/tla/run.sh: list their instances there when item 5's model work starts (core/test/tla/forks/README.md has each expected result).
+- `ForkUndecided` and `ForkNamed` are not in core/test/tla/run.sh: list their instances there when item 4's model work starts (core/test/tla/forks/README.md has each expected result).
 
 ## Later
 Grants without history through holders (issues/history-less-grant.md); the leaks that block nothing (issues/keys-strict-model-leaks.md), each fixed where a practical way appears; slimmer things (notes/slim-design.md, notes/thing-cost.md); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).

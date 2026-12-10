@@ -128,33 +128,34 @@ fn a_removal_the_removed_party_made_stands_only_where_listed() {
     assert_eq!(p.status(&inp.ids[&out]), Some(Status::Applied));
 }
 
-// ---- The collateral grantee: re-grant from the first write made by right ----
+// ---- Re-grant from the first applied write ----
 
 // spec/validity.md §2.5 Re-grant: a re-granted path's writes count from each hop's first point,
-// its first write made by right.
+// its first applied write: the collateral grantee's write before its re-grant stays invalid.
 #[test]
-fn a_collateral_grantees_writes_count_from_its_first_grant_by_right() {
+fn a_collateral_grantees_writes_count_only_from_its_re_grant() {
     let (mut w, ..) = paired();
     w.grant(X, 2, &[], A, N5, Admin, &[]);
     let week = w.content(N5, 3, &[A], T1);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.grant(H, 8, &[], A, N5, Admin, &[]);
-    w.content(N5, 9, &[A], T1);
+    let after = w.content(N5, 9, &[A], T1);
     agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), week), Some(Content::Valid(By::Regranted)));
+    assert_eq!(verdict(&w, &all(&w, &[r]), week), Some(Content::Invalid));
+    assert_eq!(verdict(&w, &all(&w, &[r]), after), Some(Content::Valid(By::Held)));
 }
 
-// spec/validity.md §2.5 Re-grant: a grant the hostile party backdates is made by right, so a holder
-// granted later may stamp content back to it.
+// spec/validity.md §2.5 Re-grant: a grant the hostile party backdates never applies, so a holder
+// granted later may not stamp content back to it.
 #[test]
-fn a_backdated_grant_moves_a_current_holders_first_point_back() {
+fn a_backdated_grant_moves_no_first_point_back() {
     let (mut w, ..) = paired();
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.grant(X, 2, &[A], T1, A2, Write, &[]);
     w.grant(B, 7, &[A], T1, A2, Write, &[]);
     let early = w.content(K, 4, &[A2], T1);
     agree_all(&w, &[r]);
-    assert_eq!(verdict(&w, &all(&w, &[r]), early), Some(Content::Valid(By::Regranted)));
+    assert_eq!(verdict(&w, &all(&w, &[r]), early), Some(Content::Invalid));
 }
 
 // spec/validity.md §2.5 Re-grant: a re-granted path counts from the latest of its hops' first
@@ -172,11 +173,10 @@ fn a_re_grant_counts_from_the_latest_hops_first_point() {
     assert_eq!(verdict(&w, &all(&w, &[]), late), Some(Content::Valid(By::Held)));
 }
 
-// spec/validity.md §2.5 Re-grant: a may-grant grant is made by right, so it is its grant's first
-// point: GU holds write on T1 with the flag, X (K's writer on A2 with the flag, GU's mint) grants N5 write
+// spec/validity.md §2.5 Re-grant: an applied may-grant grant is its grant's first point: GU holds write on T1 with the flag, X (K's writer on A2 with the flag, GU's mint) grants N5 write
 // through it; N5's write, cut by H's removal of N5, counts again once H grants N5 write back.
 #[test]
-fn a_may_grant_grant_is_made_by_right_for_the_re_grant() {
+fn an_applied_may_grant_grant_is_a_first_point() {
     let mut w = account();
     w.push(H, 1, &[A], T1, Kind::set(GU, Write).may_grant());
     w.grant_flagged(K, 1, &[], A2, X, Write, &[]);
@@ -188,7 +188,7 @@ fn a_may_grant_grant_is_made_by_right_for_the_re_grant() {
     assert_eq!(verdict(&w, &all(&w, &[]), early), Some(Content::Valid(By::Regranted)));
 }
 
-// spec/validity.md §2.5 Re-grant: a stranger's grant is not made by right, so it moves no first
+// spec/validity.md §2.5 Re-grant: a stranger's grant applies nowhere, so it moves no first
 // point back (the walk's own world, read by the model too).
 #[test]
 fn a_strangers_grant_moves_no_first_point_back() {
@@ -643,49 +643,27 @@ fn an_addendum_vouches_for_no_snapshot() {
     assert_eq!(verdicts(&w).content(&WriteId(cid(4), 0)), Some(Content::Invalid));
 }
 
-// spec/validity.md §2.3 Addenda (A is valid: the least fixpoint): validity passes along a chain
-// of addenda. X's write is cut by H's removal at 5; Y's addendum at 6 vouches for it, Y is removed
-// at 7; Z's addendum at 8 vouches for Y's, Z is removed at 9; B's at 10 vouches for Z's. Each
-// holds by the next; without B's none does.
+// spec/validity.md §2.3 Addenda (no addendum vouches for an addendum): a witness's addendum falls
+// with the witness. X's write is cut by H's removal at 5; Y's addendum at 6 vouches for it until
+// H removes Y at 7 without listing it; B's addendum at 8 listing Y's keeps neither.
 #[test]
-fn validity_passes_along_a_chain_of_addenda() {
+fn a_witness_addendum_falls_with_the_witness() {
     let base = [
-        admins(&[KX, KB, KY, KZ]),
+        admins(&[KX, KB, KY]),
         vec![
             commit(10, ms(2), KX, vec![plain(KT)]),
             commit(11, ms(5), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
             commit(12, ms(6), KY, vec![addendum(KT, 11, &[10])]),
-            commit(13, ms(7), KH, vec![grant(KA, &[], KY, None, Some(&[]))]),
-            commit(14, ms(8), KZ, vec![addendum(KT, 13, &[12])]),
-            commit(15, ms(9), KH, vec![grant(KA, &[], KZ, None, Some(&[]))]),
         ],
     ]
     .concat();
-    let ids = [10, 12, 14].map(|i| WriteId(cid(i), 0));
+    let ids = [10, 12].map(|i| WriteId(cid(i), 0));
     let p = verdicts(&base);
-    assert!(ids.iter().all(|id| p.content(id) == Some(Content::Invalid)));
-    let p = verdicts(&[base, vec![commit(16, ms(10), KB, vec![addendum(KT, 15, &[14])])]].concat());
-    assert!(ids.iter().all(|id| p.content(id) == Some(Content::Valid(By::Vouched))), "{:?}", ids.map(|id| p.content(&id)));
-}
-
-// spec/validity.md §2.3 Addenda: an addendum vouches only for a delta ordered before its
-// removal, which is ordered before the addendum, so support only runs back in position and no set
-// of addenda supports itself: Y's and Z's addenda, each cut, each naming the other against the
-// other's removal, stay invalid.
-#[test]
-fn addenda_naming_each_other_support_nothing() {
-    let w = [
-        admins(&[KB, KY, KZ]),
-        vec![
-            commit(12, ms(5), KY, vec![addendum(KT, 15, &[14])]),
-            commit(14, ms(5), KZ, vec![addendum(KT, 13, &[12])]),
-            commit(13, ms(6), KH, vec![grant(KA, &[], KY, None, Some(&[]))]),
-            commit(15, ms(6), KH, vec![grant(KA, &[], KZ, None, Some(&[]))]),
-        ],
-    ]
-    .concat();
-    let p = verdicts(&w);
-    assert_eq!((p.content(&WriteId(cid(12), 0)), p.content(&WriteId(cid(14), 0))), (Some(Content::Invalid), Some(Content::Invalid)));
+    assert_eq!(ids.map(|id| p.content(&id)), [Some(Content::Valid(By::Vouched)), Some(Content::Valid(By::Held))]);
+    let removed = [base, vec![commit(13, ms(7), KH, vec![grant(KA, &[], KY, None, Some(&[]))]), commit(14, ms(8), KB, vec![addendum(KT, 13, &[12])])]].concat();
+    let p = verdicts(&removed);
+    assert!(ids.iter().all(|id| p.content(id) == Some(Content::Invalid)), "{:?}", ids.map(|id| p.content(&id)));
+    assert_eq!(p.content(&WriteId(cid(14), 0)), Some(Content::Valid(By::Held)));
 }
 
 // spec/validity.md §2.6 Copies: no snapshot carries a role commit, so no list names one through

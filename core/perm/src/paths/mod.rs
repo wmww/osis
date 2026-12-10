@@ -656,7 +656,7 @@ impl<S: Store> Paths<S> {
     }
 
     /// Per grant with one, its first points for write and for admin (spec/validity.md §2.5
-    /// Re-grant): the key of its first held write giving the role made by right.
+    /// Re-grant): the key of its first applied write giving the role.
     pub fn first_points(&self) -> BTreeMap<(Holder, Tid), [Option<Key>; 2]> {
         self.timeline.first_points()
     }

@@ -11,7 +11,6 @@ Read notes/agents/coordinator.md, notes/principles.md and notes/priorities.md fi
 
 ## To build from the studies
 Each is a design to build, in its issue with the model or measurement behind it. None is built.
-- **A removal keeps what the remover had received and what a remaining writer whose own edits still count had received before it.** Addenda stay, in the smaller form (no addendum vouches for an addendum: no fixpoint), and "made by right" goes for applied only (issues/spec-rewrite.md items 9, 10). Measured in roles-model. This unblocks the verdicts validity table.
 - **"No gain by a fight" stays**, so its open hole is fixed as designed (issues/forks-rotation-through-cross-side-grant.md).
 - **A removal's list has no cap** and is looked up by seeking; its writer's scan is far too wide (issues/removal-list-cost.md).
 - **A void grant keeps nothing** (issues/void-grant-secret-status.md; notes/secret-status-design.md).
@@ -43,7 +42,7 @@ Each is a design to build, in its issue with the model or measurement behind it.
 1. **Keys stays the least trusted subsystem**, and the studies added to it (the fork key-intake fix, secret status, no side). The leaks in issues/keys-strict-model-leaks.md are bugs with no practical fix known. An adversarial review of keys, forks and convergence together is still owed before alpha.
 2. **Three designs touch the same rules.** No side, the store's own-side judging and the fork key-intake fix all read what an epoch names, blocked and left-out records. Model the first two together before building either.
 3. **Hand-kept derived state was the dominant bug source**: two copies of a rule that drifted, a stale cache, an action replayed differently at load, the wall clock against the step's time. Verdicts, one step time and deleting caches remove these classes; when a new bug shows one of these shapes, fix the structure, not the case.
-4. **A green gate says little.** Planted faults: osis-sync 4 of 18 caught, engine apply and retention 6 of 14, keys 8 of 10, crdt 36 of 50. No property caught a fault the default tests missed. Disabled: the three differential hand worlds, the sims, the void-grant tests, two scale tests. roles-model disagrees with the spec in one place and fails one honest world (issues/roles-model-disagrees.md).
+4. **A green gate says little.** Planted faults: osis-sync 4 of 18 caught, engine apply and retention 6 of 14, keys 8 of 10, crdt 36 of 50. No property caught a fault the default tests missed. Disabled: the three differential hand worlds, the sims, the void-grant tests, two scale tests.
 5. **Work still grows past change** (issues/work-grows-past-change.md): minting, node removal per plain thing, rotation cascades, keyset tombstones, and now the remover's scan.
 6. **Open correctness bugs**: purged content shown as history once the last purge-on-replace setting drops (issues/history-settings-dropped-early.md); carried logging unbuilt (issues/carried-logging-unbuilt.md); a rewrite checking the keep-alive flag before a drop can commit after it (issues/keep-alive-rewrite-after-drop.md); a failing sync step closes every connection (issues/step-failure-closes-every-connection.md).
 
