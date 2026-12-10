@@ -18,7 +18,8 @@ notes/, issues/ or spec/ names an existing file and section (tools/doc_refs.py),
 notes/ and issues/ cite in backticks exists (tools/code_refs.py), and every test cites the spec and every
 anchor names a rule (`spec_anchors`: tools/spec_map.py --uncited --gaps), no text uses a removed
 concept's word (`dead_words`), and notes, issues and spec keep their bookkeeping lines, issue tags from
-a fixed list, no decision headings and no brief/plan/state note names (`bookkeeping`).
+a fixed list, no decision headings and no brief/plan/state note names (`bookkeeping`), and every
+`// promise: <id>` names a promise of notes/promises.md (tools/promises.py).
 Usage: python3 tools/policy.py [--baseline [REF]]   (every workspace member, the GUI's included;
 vendored crates under libs/kit/patches/ are not ours and are skipped; exit 1 on any violation).
 --baseline prints and fails on only the violations REF (default origin/main) does not have, matched
@@ -27,7 +28,7 @@ output cached per commit under policy-baseline/ in the common git dir."""
 import collections, functools, glob, multiprocessing, os, re, shutil, stat, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import code_refs, doc_refs, gate_failures, spec_map
+import code_refs, doc_refs, gate_failures, promises, spec_map
 from rustsrc import ROOT, has, members as workspace_members, read, rs_files, toml as load
 
 errs = []
@@ -716,7 +717,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, signer_idents, dead_words, bookkeeping]
+CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, signer_idents, dead_words, bookkeeping, promises.check]
 
 
 def run(check):

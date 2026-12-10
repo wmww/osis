@@ -7,7 +7,7 @@
 - **Per-iteration seeds**: `testenv::seed_at(&[seed, round, i])`, a hash of coordinates; never `seed * k + i` (collides once `i` reaches `k`).
 - **`_plain` and `_large`**: a seed runner's `_plain` runs the gate-sized sample (a fixed covering set chosen by planted faults, or an offset range); its `_large` the full range.
 - Engine lib harnesses: `cargo test -p osis-engine --lib <path> -- --ignored --exact`.
-- Crate-wide seeds: osis-crdt `OSIS_CRDT_SEED`; osis-perm `OSIS_PERM_SEED` (16 shards, the panic names the shard's seed); the order harness `OSIS_ORDER_DUMP=1`; a shrink's `OSIS_SHRINK_MATCH`/`_ANY` (`testenv::shrink`) choose what counts as the same failure; seq cold edits `OSIS_SEQ_COLD_SHRINK=1`; osis-sync `OSIS_SYNC_SALT=<n>` (XORs every world's seed); the sim: notes/test-sim.md.
+- Crate-wide seeds: osis-crdt `OSIS_CRDT_SEED`; osis-perm `OSIS_PERM_SEED` (16 shards, the panic names the shard's seed); the order harness `OSIS_ORDER_DUMP=1`; a shrink's `OSIS_SHRINK_MATCH`/`_ANY` (`testenv::shrink`) choose what counts as the same failure; seq cold edits `OSIS_SEQ_COLD_SHRINK=1`; osis-sync `OSIS_SYNC_SALT=<n>` (XORs every world's seed); the world driver `OSIS_WORLD_SHRINK=1` (notes/test-design.md, The world); the sim: notes/test-sim.md.
 - For a node-holds-or-drops difference, a dump of the shrunk history usually names the cause; probe the drop decision rather than shrinking further.
 
 ## One test on origin/main
@@ -81,7 +81,6 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 
 ## Mutation probes
 `tools/mutate.py` plants a fault, builds once, runs the given tests that reach the plant (recorded by an unmutated run) and prints which failed; a plant no test fails is a test gap (add a focused test, or an issue). A hung test is killed past a cap and read as a catch ("timed out"). To sweep a file or crate, `tools/plant_sites.py FILE... > SITES.json` lists the mechanical plants (boundaries, flips, dead `if`s, dropped clauses, `± 1`, `min`/`max`), then `tools/mutate.py --sites SITES.json -- <cargo test args>`; both headers have the details. Reference-graph rules are caught by focused tests, never a differential alone. Open gaps: issues/untested-rules.md.
-- `per_unit::READABLE_EXCERPTS_OFF` (engine lib tests, thread-local): `Engine::readable_excerpt` gives none, for the readable-excerpts differential's control (`rotation::tests_readable`).
 
 ## Harness footguns
 **Engine and `LocalPeer`**
@@ -99,6 +98,10 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 - A hand-again-until-quiet loop stops once a round applies nothing (a pending commit returns `Pending` every round).
 - `PageParams::set_test` shrinks wire and commit pages only (stored states page past 3 KiB whatever is set); a world built under it must not be cached. `Engine::set_claim_page(n)` is memory only: set it after the node's last `power_off`.
 - `Core::timer_floor = 0` does not wake a sync daemon (`Node::next_wake`).
+
+**The world (osis `it`, `world/`)**
+- `internals::ManualNet` routes a dial by the key a node listens under; a node opened again on its store takes its key over from its closed self (`ManualNet::listen`). A dial entry lists only global addresses, so world nodes listen at `203.0.113.x`.
+- A write by a node removed before it heard is undone unless another writer held it in time (spec/validity.md §2.3 Addenda): the log counts a write as superseding only once a quiet passed with its writer still a writer.
 
 **Sync `World`**
 - `run` moves the world clock by dial ticks (about an hour on `contacts`) and jumps to every wake within `HORIZON_MS`, so a short `until` or a `MAX_DRIFT` wait passes inside one run: `skew` a node or lower `w.horizon_ms`. `RULE_CAP` is per world: a hand world sets `w.cap`.

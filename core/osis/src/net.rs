@@ -513,8 +513,16 @@ impl ManualNet {
         }
     }
 
+    /// Node `i` listens under `key`, which no other place on the network does any longer (a node
+    /// opened again on its store takes its key over from its closed self).
     fn listen(&self, i: usize, key: [u8; 32]) {
-        if let Some(n) = lock(&self.0).nodes.get_mut(i) {
+        let mut f = lock(&self.0);
+        for n in f.nodes.iter_mut() {
+            if n.1 == Some(key) {
+                n.1 = None;
+            }
+        }
+        if let Some(n) = f.nodes.get_mut(i) {
             n.1 = Some(key);
         }
     }

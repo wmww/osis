@@ -1,0 +1,99 @@
+//! Promise tests (notes/test-design.md, The world): each names the promise it shows in a
+//! `// promise: <id>` line (notes/promises.md); `tools/promises.py` lists them by promise.
+
+use crate::world::{World, driver};
+use osis::Role;
+
+// promise: convergence
+// Nodes apart write the same aspect and others; once they exchange what they hold, every
+// holder reads alike, also one that restarted meanwhile.
+#[test]
+fn writes_made_apart_read_alike_once_exchanged() {
+    let mut w = World::new(0, 3);
+    let t = w.mint(0);
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.quiet();
+    w.online(1, false);
+    let (a, b) = (w.write(0, t, 0).unwrap(), w.write(1, t, 0).unwrap());
+    w.write(1, t, 1).unwrap();
+    w.restart(2);
+    w.quiet();
+    w.check();
+    let read = w.read(2, t, 0);
+    assert!(read == Some(a) || read == Some(b), "one of the two writes wins: {read:?}");
+    assert!(w.read(2, t, 1).is_some(), "the write apart arrives");
+}
+
+// promise: no-taking-back
+// A removed reader reads nothing written after its removal by a writer that received it,
+// though the reader was offline when it was removed.
+#[test]
+fn a_removed_reader_reads_nothing_written_after() {
+    let mut w = World::new(1, 3);
+    let t = w.mint(0);
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    let before = w.write(0, t, 0).unwrap();
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), Some(before));
+    w.online(2, false);
+    w.remove(0, t, 2).unwrap();
+    w.run();
+    w.write(0, t, 0).unwrap();
+    w.write(1, t, 1).unwrap();
+    w.quiet();
+    w.check();
+    assert!(!w.log.after_removal.is_empty(), "the check judges both writes");
+}
+
+// promise: crdt-ops
+// A value written over by a node that read it never comes back, though a node holding it
+// was away for the overwrite and returns.
+#[test]
+fn a_value_written_over_stays_gone() {
+    let mut w = World::new(2, 2);
+    let t = w.mint(0);
+    w.share(0, t, 1, Role::Write).unwrap();
+    let old = w.write(1, t, 0).unwrap();
+    w.quiet();
+    w.online(1, false);
+    w.write(0, t, 0).unwrap();
+    w.clear(0, t, 1).unwrap();
+    w.restart(1);
+    w.quiet();
+    w.check();
+    assert!(w.log.superseded.contains(&(t, 0, old)));
+}
+
+// promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops
+// The random driver over any history (notes/test-design.md, The world): every quiet checks the
+// promises `World::check` names, and every node's end checks run at its close (debug builds).
+// Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..20; 0..200 under OSIS_FULL=1).
+#[test]
+#[ignore = "property"]
+fn promises_hold_of_any_history_plain() {
+    let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..200));
+    let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, 3, 120));
+    osis::internals::base::testenv::reach_floor("values written after a removal", reached.iter().map(|r| r.0), 2, 1);
+    osis::internals::base::testenv::reach_floor("values superseded", reached.iter().map(|r| r.1), 5, 1);
+}
+
+
+// promise: common-synced
+// A reader removed and granted again, told by a locator as the first time, reads the thing's
+// current value again.
+#[test]
+#[ignore = "issues/regranted-locator-unanswered.md"]
+fn a_reader_granted_again_reads_by_a_locator() {
+    let mut w = World::new(9, 2);
+    let t = w.mint(1);
+    let v = w.write(1, t, 0).unwrap();
+    w.share(1, t, 0, Role::Read).unwrap();
+    w.remove(1, t, 0).unwrap();
+    w.run();
+    assert_eq!(w.read(0, t, 0), None, "removed");
+    w.share(1, t, 0, Role::Read).unwrap();
+    w.quiet();
+    assert_eq!(w.read(0, t, 0), Some(v));
+}
