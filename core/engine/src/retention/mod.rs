@@ -1902,6 +1902,42 @@ mod tests {
         assert!(!e.local_census().unwrap().contains_key("f/"), "no row");
     }
 
+    // spec/history.md §5 Covered (`bounds::drop_date`): a drop as covered on an aspect no setting
+    // keeps history for is dated at the writer's time, so it stands though the wall clock moved
+    // on during the step (a busy box). Failed: dated at the wall clock, ahead of the time the
+    // drop verdict judges by, `drop_body` refused its own drop (`Misuse`), failing node-sync's
+    // step, which closed every connection.
+    #[test]
+    fn a_drop_as_covered_stands_while_the_wall_clock_moves() {
+        struct Ticking(std::sync::atomic::AtomicU64);
+        impl osis_base::Clock for Ticking {
+            fn now_wall_ms(&self) -> Time {
+                Time(self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst))
+            }
+            fn mono(&self) -> osis_base::Mono {
+                osis_base::Mono(self.0.load(std::sync::atomic::Ordering::SeqCst))
+            }
+        }
+        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+        let me = lp.peers[0].engine.tid();
+        let x = Ak::new("x:a.0").unwrap();
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        lp.peers[0].commit(m).unwrap();
+        let cs: Vec<CommitId> = (0..3)
+            .map(|v| {
+                lp.advance(1000);
+                let mut m = Mutation::new();
+                m.set(t, &x, &Value::Int(v)).unwrap();
+                lp.peers[0].commit(m).unwrap().unwrap()
+            })
+            .collect();
+        let now = osis_base::Clock::now_wall_ms(&*lp.peers[0].clock).0;
+        let mut e = lp.peers[0].engine.test_copy(std::sync::Arc::new(Ticking(std::sync::atomic::AtomicU64::new(now)))).unwrap();
+        // under its two later own replaces
+        e.drop_body(&cs[0], &t, &x).unwrap();
+    }
+
     // spec/history.md §1 (replaced), scale: a reset killing every write of a filled map dates
     // the fill and a snapshot of it walking each held part a few times for its winners, never
     // once per death: the same count for 10 times the writes.
