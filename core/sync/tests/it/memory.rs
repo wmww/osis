@@ -7,10 +7,7 @@ use osis_engine::Mutation;
 
 /// A two-node world (node 1 its account's second node) and a thing minted with A by node 0.
 fn world() -> (World, Tid) {
-    let mut w = World::new(0);
-    w.add_node();
-    w.pair(0);
-    w.run();
+    let mut w = World::paired();
     let a = w.node(0).account.unwrap();
     let t = w.write(0, |e| {
         let mut m = Mutation::new();
@@ -33,11 +30,7 @@ fn memory_per_commit_probe() {
     let n: u64 = std::env::var("MEM_N").ok().and_then(|v| v.parse().ok()).unwrap_or(50);
     let (mut w, t) = world();
     for i in 0..n {
-        w.write(0, |e| {
-            let mut m = Mutation::new();
-            m.set(t, &value_ak(), &Value::Str(format!("v{i}"))).unwrap();
-            e.commit(m).unwrap();
-        });
+        w.set_value(0, t, &format!("v{i}"));
         w.run();
         w.advance(1_000);
     }
@@ -102,11 +95,7 @@ fn reads_held(w: &mut World) -> usize {
 /// Node 0 writes `n` small values on `t`, each synced to node 1 a second apart.
 fn write_values(w: &mut World, t: Tid, from: u64, n: u64) {
     for i in from..from + n {
-        w.write(0, |e| {
-            let mut m = Mutation::new();
-            m.set(t, &value_ak(), &Value::Str(format!("v{i}"))).unwrap();
-            e.commit(m).unwrap();
-        });
+        w.set_value(0, t, &format!("v{i}"));
         w.run();
         w.advance(1_000);
     }

@@ -7,7 +7,7 @@ use crate::harness::Step::*;
 use crate::harness::history::{Gives, value_ak, world_of};
 use crate::harness::{World, fixture_with, play};
 use osis_base::format::MAX_DRIFT_MS;
-use osis_base::{BlobId, CommitId, Tid, Value};
+use osis_base::{BlobId, CommitId, Tid};
 use osis_engine::Mutation;
 use osis_schema::core_types as ct;
 
@@ -25,13 +25,7 @@ fn covered_in_history() -> (World, Tid, osis_engine::sync::Unit, CommitId) {
         let t = w.history.things[0].0;
         let s = osis_engine::sync::Unit::kept(t);
         let keep: ct::RetentionSetting = [(value_ak(), ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR_MS) }), ..Default::default() })].into_iter().collect();
-        let set = |w: &mut World, v: &str| {
-            w.write(0, |e| {
-                let mut m = Mutation::new();
-                m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
-                e.commit(m).unwrap().unwrap()
-            })
-        };
+        let set = |w: &mut World, v: &str| w.set_value(0, t, v).unwrap();
         w.write(0, |e| {
             let mut m = Mutation::new();
             m.set(t, &ct::RETENTION, &keep).unwrap();

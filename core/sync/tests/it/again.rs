@@ -5,7 +5,7 @@
 //! write itself (its store deleting them, as a deleter holding a cover node 0 lacks would).
 
 use crate::harness::Step::*;
-use crate::harness::history::{Gives, value_ak, world_of};
+use crate::harness::history::{Gives, world_of};
 use crate::harness::lies::Lie;
 use crate::harness::{World, grant, fixture_with, play};
 use osis_base::{Ak, BlobId, CommitId, Role, Tid, Value};
@@ -20,11 +20,7 @@ fn setup() -> (World, Tid, Unit, CommitId) {
         let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Run], String::new());
         let t = w.history.things[0].0;
         let s = Unit::kept(t);
-        let c = w.write(0, |e| {
-            let mut m = Mutation::new();
-            m.set(t, &value_ak(), &Value::Str("v".into())).unwrap();
-            e.commit(m).unwrap().unwrap()
-        });
+        let c = w.set_value(0, t, "v").unwrap();
         w.run();
         (w, (t, s, c))
     });

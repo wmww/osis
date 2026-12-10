@@ -316,6 +316,18 @@ impl Side {
     fn src(&self) -> Source {
         self.open.record.map_or(Source::Conn(C), Source::Record)
     }
+
+    /// A copy of its device, for `restore`.
+    fn backup(&self) -> (MemoryBackend, MemoryRoot) {
+        osis_base::copying::copying(|| (self.backend.test_copy(), self.root.test_copy()))
+    }
+
+    /// Its device replaced by `backup`, restarted whole.
+    fn restore(&mut self, (backend, root): (MemoryBackend, MemoryRoot)) {
+        self.backend = backend;
+        self.root = root;
+        self.restart_all(9);
+    }
 }
 
 /// Two sides over one connection; `a` is the dialer only by name: both serve and pull.
@@ -360,6 +372,26 @@ impl Pair {
             p.shared_read(*s);
         }
         p
+    }
+
+    /// `b` keeping what it takes (`Table::held`) and holding an entry of S of its own, S shared
+    /// read; not run.
+    fn b_keeping(s: Unit) -> Pair {
+        let mut p = Pair::new();
+        p.b.table.held = true;
+        p.b.log(s, 50);
+        p.shared_read(s);
+        p
+    }
+
+    /// S and T, `sid(1)` and `sid(2)`, shared (`sharing`), and an entry `a` logged of S taken;
+    /// run: the pair, S and T.
+    fn s_and_t() -> (Pair, Unit, Unit) {
+        let (s, t) = (sid(1), sid(2));
+        let mut p = Pair::sharing(&[s, t]);
+        p.a.log(s, 100);
+        p.run();
+        (p, s, t)
     }
 
     /// S read at both, a member both ways.
@@ -1911,10 +1943,7 @@ fn an_outdated_member_is_served_its_superseding_entries_alone() {
 // followed the stream: the entries passed over were skipped for good).
 #[test]
 fn an_outdated_member_stands_and_goes_on_from_there() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s, t]);
-    p.a.log(s, 100);
-    p.run();
+    let (mut p, s, t) = Pair::s_and_t();
     set_outdated(&mut p, s, true);
     let late = p.a.log(s, 101);
     let rotation = p.a.log(s, 103);
@@ -1995,10 +2024,7 @@ fn a_member_told_outdated_before_its_join_is_joined() {
 // standing still (failed while a told outdated again was taken as nothing new).
 #[test]
 fn an_outdated_member_served_more_joins_again() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s, t]);
-    p.a.log(s, 100);
-    p.run();
+    let (mut p, s, t) = Pair::s_and_t();
     set_outdated(&mut p, s, true);
     let boxing = p.a.log(s, 101);
     let late = p.a.log(s, 102);
@@ -2577,10 +2603,7 @@ fn an_ephemeral_write_not_listed_keeps_s_busy() {
 // reply asks a report though it carries no event, and its Applied reports the position b stored.
 #[test]
 fn a_later_report_covers_what_was_served() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s, t]);
-    p.a.log(s, 100);
-    p.run();
+    let (p, s, _) = Pair::s_and_t();
     let replies = p.sent_by_a(42);
     assert!(matches!(replies.first(), Some(Msg::PullReply(r)) if r.report && !r.events.is_empty()));
     assert!(matches!(replies.last(), Some(Msg::PullReply(r)) if r.report && r.events.is_empty()), "the join's reply asks a report: a stored one is owed");
@@ -2595,10 +2618,7 @@ fn a_later_report_covers_what_was_served() {
 // busy before they are, though the log was read past them while it was outdated.
 #[test]
 fn whole_again_makes_s_busy() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s, t]);
-    p.a.log(s, 100);
-    p.run();
+    let (mut p, s, t) = Pair::s_and_t();
     set_outdated(&mut p, s, true);
     p.run();
     // an entry S is not served, and a push of T finding no room: the follow cursor stays before both
@@ -2643,10 +2663,7 @@ fn a_member_joined_after_the_pull_waits_for_its_join() {
 // logged meanwhile, and a counts it caught up.
 #[test]
 fn a_member_at_the_stream_opened_after_the_first_pull_joins() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s, t]);
-    p.a.log(s, 100);
-    p.run();
+    let (mut p, s, t) = Pair::s_and_t();
     let rec = p.b.open.record.unwrap();
     p.b.open.members.remove(&C);
     p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Released(C, rec)));
@@ -2779,10 +2796,7 @@ fn an_applied_of_an_earlier_connection_reports_nothing() {
 // a never says b caught up on S while b lacks what the push carried, and does once quiet.
 #[test]
 fn a_member_left_and_rejoined_with_a_push_unreported() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s, t]);
-    p.a.log(s, 100);
-    p.run();
+    let (mut p, s, _) = Pair::s_and_t();
     let x = p.a.log(s, 40_000);
     // b's Applieds and a's answers to Fetches held back: the push of x waits in b's hand
     p.run_with(|ab, m| (!ab && m.kind() == 44) || (ab && m.kind() == 20));
@@ -3109,19 +3123,14 @@ fn an_entry_taken_is_counted_held_and_never_streamed_back() {
 // no more. a's replies to b are lost meanwhile, so b does not take x again.
 #[test]
 fn a_restored_store_is_not_counted_holding_what_it_took_after_the_backup() {
-    let mut p = Pair::new();
-    p.b.table.held = true;
     let s = sid(1);
-    p.b.log(s, 50);
-    p.shared_read(s);
+    let mut p = Pair::b_keeping(s);
     p.run();
-    let (backend, root) = osis_base::copying::copying(|| (p.b.backend.test_copy(), p.b.root.test_copy()));
+    let backup = p.b.backup();
     let x = p.a.log(s, 100);
     p.run();
     assert!(p.b.store.entry(&s, &x).unwrap().is_some() && knows(&p.a, p.a.src(), s, x), "b took x and a counts it");
-    p.b.backend = backend;
-    p.b.root = root;
-    p.b.restart_all(9);
+    p.b.restore(backup);
     p.a.streams.closed(C);
     assert!(p.b.store.entry(&s, &x).unwrap().is_none(), "the restored store lacks x");
     p.take_again();
@@ -3148,13 +3157,11 @@ fn a_member_that_left_keeps_nothing_past_a_reply_from_the_start() {
     p.shared_read(s);
     p.shared_read(l);
     p.run();
-    let (backend, root) = osis_base::copying::copying(|| (p.b.backend.test_copy(), p.b.root.test_copy()));
+    let backup = p.b.backup();
     let y = p.a.log(l, 100);
     p.run();
     assert!(p.b.store.entry(&l, &y).unwrap().is_some() && knows(&p.a, p.a.src(), l, y), "b took y and a counts it");
-    p.b.backend = backend;
-    p.b.root = root;
-    p.b.restart_all(9);
+    p.b.restore(backup);
     p.a.streams.closed(C);
     p.take_again();
     p.a.leave(p.now, l);
@@ -3176,13 +3183,10 @@ fn a_member_that_left_keeps_nothing_past_a_reply_from_the_start() {
 // start, and y is counted held there no more.
 #[test]
 fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
-    let mut p = Pair::new();
-    p.b.table.held = true;
     let s = sid(1);
-    p.b.log(s, 50);
-    p.shared_read(s);
+    let mut p = Pair::b_keeping(s);
     p.run();
-    let (backend, root) = osis_base::copying::copying(|| (p.b.backend.test_copy(), p.b.root.test_copy()));
+    let backup = p.b.backup();
     let x = p.a.log(s, 100);
     let y = p.a.log(s, 101);
     p.run();
@@ -3190,9 +3194,7 @@ fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
     p.a.store.drop_entry(&s, &y, Vec::new()).unwrap();
     p.run();
     assert!(knows(&p.a, p.a.src(), s, y), "a's drop leaves what b holds");
-    p.b.backend = backend;
-    p.b.root = root;
-    p.b.restart_all(9);
+    p.b.restore(backup);
     p.a.streams.closed(C);
     p.a.log(s, 102);
     // b's connection first: it pulls a and takes x again before a pulls
@@ -3224,15 +3226,12 @@ fn a_newer_anchor_waits_for_the_held_one_to_be_checked() {
 // holding x and not y, which it lacks (failed: the waiting anchor was kept and promoted there).
 #[test]
 fn a_count_waiting_on_an_unchecked_anchor_ends_with_its_connection() {
-    let mut p = Pair::new();
-    p.b.table.held = true;
     let s = sid(1);
-    p.b.log(s, 50);
-    p.shared_read(s);
+    let mut p = Pair::b_keeping(s);
     let x = p.a.log(s, 100);
     p.run();
     assert!(knows(&p.a, p.a.src(), s, x), "a counts b holding x");
-    let (backend, root) = osis_base::copying::copying(|| (p.b.backend.test_copy(), p.b.root.test_copy()));
+    let backup = p.b.backup();
     p.a.streams.closed(C);
     p.b.streams.closed(C);
     let y = p.a.log(s, 101);
@@ -3241,9 +3240,7 @@ fn a_count_waiting_on_an_unchecked_anchor_ends_with_its_connection() {
     p.held.clear();
     assert!(p.b.store.entry(&s, &y).unwrap().is_some(), "b took y");
     p.a.streams.closed(C);
-    p.b.backend = backend;
-    p.b.root = root;
-    p.b.restart_all(9);
+    p.b.restore(backup);
     assert!(p.b.store.entry(&s, &y).unwrap().is_none(), "the restored store lacks y");
     p.take_again();
     p.seen.clear();
@@ -3295,11 +3292,8 @@ fn an_applied_counting_an_entry_held_otherwise_carries_the_anchor() {
 // no position of b's log, so a restore of b went unseen).
 #[test]
 fn an_applied_with_no_anchor_counts_nothing() {
-    let mut p = Pair::new();
-    p.b.table.held = true;
     let s = sid(1);
-    p.b.log(s, 50);
-    p.shared_read(s);
+    let mut p = Pair::b_keeping(s);
     p.run();
     let x = p.a.log(s, 100);
     p.run_with(|ab, m| !ab && m.kind() == 44);
@@ -3754,10 +3748,7 @@ fn a_member_left_at_the_stream_rejoins_from_there_after_the_cursor_moved() {
 // what was logged meanwhile.
 #[test]
 fn only_a_member_stopped_at_the_cursor_rejoins_with_no_join() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s, t]);
-    p.a.log(s, 100);
-    p.run();
+    let (mut p, s, t) = Pair::s_and_t();
     p.a.leave(p.now, s);
     p.b.leave(p.now, s);
     let away = p.a.log(s, 101);
@@ -4056,10 +4047,7 @@ fn a_join_in_pages_when_told_outdated_goes_on() {
 // the join moved S's stored place: b joined from where the join had read to, skipping them).
 #[test]
 fn a_standing_members_join_moves_not_its_place() {
-    let (s, t) = (sid(1), sid(2));
-    let mut p = Pair::sharing(&[s, t]);
-    p.a.log(s, 100);
-    p.run();
+    let (mut p, s, t) = Pair::s_and_t();
     p.b.leave(p.now, s);
     p.a.leave(p.now, s);
     p.run();

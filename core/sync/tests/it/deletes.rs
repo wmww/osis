@@ -453,15 +453,6 @@ fn a_new_reader_of_a_cover_stripped_commit_misses_nothing() {
     assert_eq!(w.engine(n).get(&t, &Ak::new("u:n.0").unwrap()).unwrap(), Some(Value::Str("kept".into())));
 }
 
-/// Node `i` sets thing `t`'s value to `v`.
-fn set_value(w: &mut World, i: usize, t: Tid, v: &str) {
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
-        e.commit(m).unwrap()
-    });
-}
-
 // spec/sync-judgement.md §3 (Per blob: a delta dropped as covered strips only where its aspect
 // may be under purge on replace), spec/history.md §5 (Covered): node 1 makes a thing with a value
 // (the minting commit also holds its record and the strong from its account), replaces the
@@ -504,11 +495,11 @@ fn covers_cover(purge_on_replace: bool) {
         m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
         (t, e.commit(m).unwrap().unwrap())
     });
-    set_value(&mut w, 1, t, "v1");
+    w.set_value(1, t, "v1");
     w.run();
     w.told(2, t, a0, &grant(Role::Read)).unwrap();
-    set_value(&mut w, 2, t, "v2");
-    set_value(&mut w, 1, t, "v3");
+    w.set_value(2, t, "v2");
+    w.set_value(1, t, "v3");
     let d = w.node(0).account.unwrap();
     w.write(0, |e| {
         let mut m = Mutation::new();
@@ -713,7 +704,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
         m.op(d, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
         (t, e.commit(m).unwrap().unwrap())
     });
-    set_value(&mut w, 1, t, "v1");
+    w.set_value(1, t, "v1");
     w.run();
     // t's epochs derive from the account's: its unit is the account's
     let s = Unit::thing(d);

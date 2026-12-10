@@ -6,7 +6,6 @@
 
 use crate::harness::World;
 use osis_base::{Role, Value};
-use osis_engine::Mutation;
 use osis_engine::sync::Holding;
 
 // spec/sync-store.md §6 (A store moves), spec/sync-judgement.md §6 (Stops): node 1 keeps t's sync
@@ -274,17 +273,13 @@ fn a_head_blocked_whole_is_served() {
 #[test]
 fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, three, value_ak};
+    use crate::harness::history::{Gives, Holder, three};
     let (mut w, t, s) = three(Gives::Reads, 2);
     let s = osis_blob::Unit::kept(s);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).iter().map(|(e, _)| *e).collect();
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
-    let c = w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("after".into())).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
+    let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let blobs = w.engine(0).commit_blobs(&c).unwrap();
     assert!(!blobs.is_empty(), "the write is logged");
@@ -304,11 +299,7 @@ fn a_reader_behind_catches_up_by_its_older_proof_then_opens_whole() {
     w.partition(0, 2);
     w.partition(1, 2);
     w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("rotated".into())).unwrap();
-        e.commit(m).unwrap();
-    });
+    w.set_value(0, t, "rotated");
     w.run();
     w.rejoin(0, 2);
     w.rejoin(1, 2);
@@ -425,7 +416,7 @@ fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers() {
 #[test]
 fn a_keeper_serves_a_removed_holder_what_ends_its_epoch_alone() {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, value_ak, world_of};
+    use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
@@ -438,11 +429,7 @@ fn a_keeper_serves_a_removed_holder_what_ends_its_epoch_alone() {
     w.partition(1, 2);
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run], String::new());
     let moved = w.store(1).head(&s).unwrap();
-    let c = w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("after".into())).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
+    let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
     assert!(!after.is_empty(), "node 1 logs the write");
@@ -480,7 +467,7 @@ fn served_outdated(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, afte
 #[test]
 fn an_end_logged_late_lets_nothing_else_through() {
     use crate::harness::Step::*;
-    use crate::harness::history::{Gives, Holder, value_ak, world_of};
+    use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
@@ -490,11 +477,7 @@ fn an_end_logged_late_lets_nothing_else_through() {
     w.partition(0, 2);
     w.partition(1, 2);
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(2)), Run], String::new());
-    let c = w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("after".into())).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
+    let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let after: Vec<_> = w.engine(0).commit_blobs(&c).unwrap().iter().copied().filter(|b| w.store(1).first_logged(&s, b).unwrap().is_some()).collect();
     assert!(!after.is_empty(), "node 1 logs the write");

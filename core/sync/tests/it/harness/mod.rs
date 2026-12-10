@@ -693,6 +693,15 @@ impl World {
         i
     }
 
+    /// A world (seed 0) of one account's two nodes: node 0 and node 1 paired to it (`pair`), run.
+    pub fn paired() -> World {
+        let mut w = World::new(0);
+        w.add_node();
+        w.pair(0);
+        w.run();
+        w
+    }
+
     /// A new node paired at admin as a node of node `i`'s account (notes/accounts.md
     /// Pairing, as osis-account's `Account::offer_pairing`/`Offering::accept`): it shows its node
     /// thing's public key record, node `i` grants it and hands back A's locator, which it
@@ -1033,6 +1042,16 @@ impl World {
     /// keeps the blob's seal).
     pub fn bytes(&mut self, i: usize, b: &osis_base::BlobId) -> Option<Vec<u8>> {
         self.node_mut(i).node.blob_bytes(b).expect("bytes")
+    }
+
+    /// Node `i` sets thing `t`'s value (`history::value_ak`) to the string `v` (`write`): its
+    /// commit, if it made one.
+    pub fn set_value(&mut self, i: usize, t: Tid, v: &str) -> Option<osis_base::CommitId> {
+        self.write(i, |e| {
+            let mut m = osis_engine::Mutation::new();
+            m.set(t, &history::value_ak(), &osis_base::Value::Str(v.into())).unwrap();
+            e.commit(m).unwrap()
+        })
     }
 
     /// Runs `f` on node `i`'s engine, then tells the node it wrote (or, when the write crashed

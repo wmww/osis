@@ -37,14 +37,6 @@ fn strong(m: &mut Mutation, from: Tid, to: Tid) {
     m.op(from, &ct::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(to)) }).unwrap();
 }
 
-fn set(w: &mut World, i: usize, t: Tid, v: &str) {
-    w.write(i, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
-        e.commit(m).unwrap();
-    });
-}
-
 fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
     w.engine(i).get(t, &value_ak()).ok().flatten()
 }
@@ -84,7 +76,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
 fn removing_the_public_ends_what_a_reader_of_the_referrer_reads() {
     let (mut w, t, p, _) = reaching_public();
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { holder: Tid::PUBLIC, new: None, retain: None })).unwrap();
-    set(&mut w, 0, p, "p2");
+    w.set_value(0, p, "p2");
     w.run();
     assert!(!w.engine(0).sync_unit(&t).unwrap().contains(&p), "P left T's unit at its logger");
     assert_ne!(reads(&mut w, 2, &p), Some(Value::Str("p2".into())), "nothing written since the removal");
@@ -159,11 +151,11 @@ fn a_stranger_redeems_a_locator_naming_the_sharing_point_and_follows_it() {
     w.run();
     assert_eq!(reads(&mut w, 1, &d), Some(Value::Str("d1".into())), "read by the locator");
     assert!(!w.node(1).node.redeeming(&d), "redeemed: the strong holds it");
-    set(&mut w, 0, d, "d2");
+    w.set_value(0, d, "d2");
     w.run();
     assert_eq!(reads(&mut w, 1, &d), Some(Value::Str("d2".into())), "D's later writes reach it");
     w.write(0, |e| e.lower(&x, &osis_engine::flows::Lowering { holder: Tid::PUBLIC, new: None, retain: None })).unwrap();
-    set(&mut w, 0, d, "d3");
+    w.set_value(0, d, "d3");
     w.run();
     assert_ne!(reads(&mut w, 1, &d), Some(Value::Str("d3".into())), "nothing written since the removal");
 }
@@ -306,7 +298,7 @@ fn the_public_granted_again_is_read_again() {
     remove(&mut w, p, Tid::PUBLIC);
     w.run();
     assert_eq!(reads(&mut w, 1, &p), None, "control: P lost with the public");
-    set(&mut w, 0, p, "p2");
+    w.set_value(0, p, "p2");
     w.write(0, |e| e.grant(&p, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();
     assert_eq!(reads(&mut w, 1, &p), Some(Value::Str("p2".into())), "P read again, its write since");

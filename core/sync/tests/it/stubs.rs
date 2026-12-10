@@ -56,14 +56,6 @@ fn tell(w: &mut World, t: Tid, to: Tid, r: Role) {
     w.told(0, t, to, &grant(r)).unwrap();
 }
 
-fn set(w: &mut World, t: Tid, v: &str) {
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str(v.into())).unwrap();
-        e.commit(m).unwrap();
-    });
-}
-
 /// Node 0 sets `from`'s reference aspect to `r` (a strong or a weak).
 fn refer(w: &mut World, from: Tid, r: Value) {
     w.write(0, |e| {
@@ -142,7 +134,7 @@ fn a_holder_named_only_by_the_roster_not_held_opens_it() {
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x1".into())), "node 1 reads X through R");
     set_role(&mut w, r, b, None);
     set_role(&mut w, r, u, None);
-    set(&mut w, x, "x2");
+    w.set_value(0, x, "x2");
     w.run();
     assert_ne!(reads(&mut w, 1, &x), Some(Value::Str("x2".into())), "nothing of X written since");
 }
@@ -485,7 +477,7 @@ fn a_holder_removed_from_a_shared_holder_settles() {
     assert_eq!(reads(&mut w, 1, &x), Some(Value::Str("x1".into())), "node 1 reads X through R");
     set_role(&mut w, r, b, None);
     set_role(&mut w, r, u, None);
-    set(&mut w, x, "x2");
+    w.set_value(0, x, "x2");
     w.run();
     assert_ne!(reads(&mut w, 1, &x), Some(Value::Str("x2".into())), "nothing of X written since");
 }

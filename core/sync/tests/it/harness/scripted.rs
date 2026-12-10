@@ -309,6 +309,12 @@ impl Side {
         Side { opens: Opens::default(), store, device: (backend, root), table: Table::new(seed), pipe: Pipe::default(), moved: Vec::new(), mono: osis_base::Mono(1_000) }
     }
 
+    /// S's credentials are now `c` (`Table::set`), settled.
+    pub fn set(&mut self, s: Unit, c: Option<Creds>) {
+        self.table.set(s, c);
+        self.settle();
+    }
+
     /// Settles (the driver's settle round for opens): the store syncs what the table holds.
     pub fn settle(&mut self) {
         let want = self.table.holdings();

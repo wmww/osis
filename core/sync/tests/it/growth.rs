@@ -56,11 +56,7 @@ fn held(w: &mut World, i: usize) -> Held {
 fn at(w: &mut World, t: Tid, by: &[usize], from: usize, to: usize) -> Vec<Held> {
     for i in from..to {
         let n = by[i % by.len()];
-        w.write(n, |e| {
-            let mut m = Mutation::new();
-            m.set(t, &value_ak(), &Value::Str(format!("v{i:08}"))).unwrap();
-            e.commit(m).unwrap();
-        });
+        w.set_value(n, t, &format!("v{i:08}"));
         w.run();
         w.advance(1_000);
     }
@@ -1091,11 +1087,7 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
-    let c = w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("purged".into())).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
+    let c = w.set_value(0, t, "purged").unwrap();
     let _ = play(&mut w, &[Run, Write(0, 0), Run], String::new());
     w.write(0, |e| {
         let mut m = Mutation::new();
@@ -1379,10 +1371,7 @@ const FALSE_POSITIVE_KINDS: [&str; 4] = ["Head", "HeadReply", "Offer", "Shared"]
 // a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
 #[test]
 fn a_thing_another_node_makes_pulls_nothing_anew() {
-    let mut w = World::new(0);
-    w.add_node();
-    w.pair(0);
-    w.run();
+    let mut w = World::paired();
     makes(&mut w, 3, a_thing);
     let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, a_thing), makes_counting(&mut w, 30, a_thing));
     assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");
@@ -1415,10 +1404,7 @@ fn same_frames_per_make((n, fp): (&Frames, u64), (n10, fp10): (&Frames, u64)) {
 // stream to its end); the anchor's own case: streams::a_restored_store_is_not_counted_*.
 #[test]
 fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks() {
-    let mut w = World::new(0);
-    w.add_node();
-    w.pair(0);
-    w.run();
+    let mut w = World::paired();
     makes(&mut w, 1, a_thing);
     let backup = w.backup(1);
     makes(&mut w, 3, a_thing);
@@ -1451,10 +1437,7 @@ fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks() {
 // left out.
 #[test]
 fn a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered() {
-    let mut w = World::new(0);
-    w.add_node();
-    w.pair(0);
-    w.run();
+    let mut w = World::paired();
     makes(&mut w, 3, a_thing);
     let before = [w.disk_use(0), w.disk_use(1)];
     makes(&mut w, 10, a_thing);
@@ -1501,10 +1484,7 @@ fn an_actor(e: &mut osis_engine::Engine, a: Tid) {
 /// rows or states) plus sync store rows (`scan_local`), with the families moving most, and blob
 /// bytes on each node's disks.
 fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut osis_engine::Engine, Tid)>) {
-    let mut w = World::new(0);
-    w.add_node();
-    w.pair(0);
-    w.run();
+    let mut w = World::paired();
     let mut m = make(&mut w);
     makes(&mut w, 3, &mut m);
     let before = [held(&mut w, 0), held(&mut w, 1)];
@@ -1575,10 +1555,7 @@ fn today_table() {
 #[ignore = "step 3 piece 4 (notes/representation.md Build order): untraced since randomize went (growth.rs:1549, frames per make differ)"]
 #[test]
 fn an_actor_another_node_makes_pulls_nothing_anew() {
-    let mut w = World::new(0);
-    w.add_node();
-    w.pair(0);
-    w.run();
+    let mut w = World::paired();
     makes(&mut w, 3, an_actor);
     let ((n, a, fp), (n10, a10, fp10)) = (makes_counting(&mut w, 3, an_actor), makes_counting(&mut w, 30, an_actor));
     assert_eq!((a, a10), (0, 0), "units pulled anew at n and 10n");

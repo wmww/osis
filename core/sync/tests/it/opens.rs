@@ -28,10 +28,8 @@ fn reader_pair(pa: Proven, pb: Proven) -> Pair {
     let st = StepKeys::new(1, 0);
     let mut a = Side::new(1);
     let mut b = Side::new(2);
-    a.table.set(S, Some(reader(&st, &[])));
-    b.table.set(S, Some(reader(&st, &[])));
-    a.settle();
-    b.settle();
+    a.set(S, Some(reader(&st, &[])));
+    b.set(S, Some(reader(&st, &[])));
     Pair::new(a, b, pa, pb)
 }
 
@@ -90,8 +88,7 @@ fn a_unit_just_joined_waits_for_a_peer_the_rosters_name() {
     let may = |_: &osis_store::Named| Peer::MayHold;
     let wait = |p: &Pair, f: &dyn Fn(&osis_store::Named) -> Peer| p.a.opens.wait_for(&p.a.store, &sid(7), |_, n| f(n)).unwrap();
     let st = StepKeys::new(2, 0);
-    p.a.table.set(s2, Some(reader(&st, &[])));
-    p.a.settle();
+    p.a.set(s2, Some(reader(&st, &[])));
     assert!(wait(&p, &may), "b away, its record not told of S");
     assert!(!wait(&p, &|_| Peer::Unlisted), "a peer the rosters do not name");
     assert!(!wait(&p, &|_| Peer::Skipped));
@@ -113,11 +110,9 @@ fn a_unit_just_joined_waits_for_a_peer_the_rosters_name() {
     p.a.restart();
     assert!(wait(&p, &may) && !wait(&p, &|a| if a.things().contains(&tid(3)) { Peer::Unlisted } else { Peer::MayHold }), "another peer, never told");
     let st3 = StepKeys::new(3, 0);
-    p.a.table.set(s2, Some(reader(&st3, &[])));
-    p.a.settle();
+    p.a.set(s2, Some(reader(&st3, &[])));
     assert!(wait(&p, &may), "S's credentials moved: b not told of them");
-    p.b.table.set(s2, Some(reader(&st3, &[])));
-    p.b.settle();
+    p.b.set(s2, Some(reader(&st3, &[])));
     p.connect(3, account(1), account(2));
     p.run();
     assert!(p.a.open(p.ca, &s2) && wait(&p, &|_| Peer::Unlisted), "open: a member");
@@ -132,8 +127,7 @@ fn an_evicted_record_ends_its_wait() {
     let mut p = readers();
     p.close();
     let st = StepKeys::new(2, 0);
-    p.a.table.set(s2, Some(reader(&st, &[])));
-    p.a.settle();
+    p.a.set(s2, Some(reader(&st, &[])));
     let wait = |p: &Pair| p.a.opens.wait_for(&p.a.store, &s2, |_, _| Peer::MayHold).unwrap();
     assert!(wait(&p) && wait_s(&p), "b's record: not told of s2, holding S");
     p.a.opens.set_record_budget(0);
@@ -184,14 +178,12 @@ fn a_store_granted_later_opens_with_no_head() {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
     let k = Side::new(2);
-    r.table.set(K, Some(reader(&st, &[])));
-    r.settle();
+    r.set(K, Some(reader(&st, &[])));
     let mut p = Pair::new(r, k, account(1), account(2));
     p.run();
     assert!(!p.a.open(p.ca, &K));
     let tested = p.a.opens.work().tested;
-    p.b.table.set(K, Some(store_no_head(&[&st])));
-    p.b.settle();
+    p.b.set(K, Some(store_no_head(&[&st])));
     p.run();
     assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "open both ways");
     assert_eq!(p.a.opens.members(p.ca)[&K].class, SourceClass::Store);
@@ -215,11 +207,9 @@ fn a_class_moving_and_back_settles_on_one_member() {
         p.run();
         assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S));
         // a's statements and its Offer declaring keys go out; a reads again before b takes them
-        p.a.table.set(S, Some(creds(Holding::Stub)));
-        p.a.settle();
+        p.a.set(S, Some(creds(Holding::Stub)));
         if back {
-            p.a.table.set(S, Some(creds(Holding::Read)));
-            p.a.settle();
+            p.a.set(S, Some(creds(Holding::Read)));
         }
         p.run();
         let class = if back { SourceClass::Reader } else { SourceClass::Stub };
@@ -245,8 +235,7 @@ fn no_shared_set_yet_answers_14() {
 fn every_beacon_goes_to_every_peer() {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
-    r.table.set(S, Some(reader(&st, &[])));
-    r.settle();
+    r.set(S, Some(reader(&st, &[])));
     let (_adv, sent) = Adv::dials(&mut r, Proven::default(), [2; 32]);
     assert_eq!(filter_values(&sent).0.len(), 2, "the sync proof and the read proof");
 }
@@ -307,14 +296,12 @@ fn answer_lost(stored: bool) -> Pair {
     let mut b = Side::new(2);
     for i in 1..=4 {
         for x in [&mut a, &mut b] {
-            x.table.set(sid(i), Some(reader(&st, &[])));
-            x.settle();
+            x.set(sid(i), Some(reader(&st, &[])));
         }
     }
     let mut p = Pair::new(a, b, account(1), account(2));
     p.run();
-    p.a.table.set(sid(5), Some(reader(&st, &[])));
-    p.a.settle();
+    p.a.set(sid(5), Some(reader(&st, &[])));
     let sent = p.a.sent();
     assert!(!of_kind(&sent, 36).is_empty(), "a sent additions");
     if stored {
@@ -373,8 +360,7 @@ fn additions_after_a_lost_answer_keep_both_counts_alike() {
     // counted apart, the additions of unit 8 fill `a`'s room but pass `b`'s on every
     // connection: never taken
     for i in 6..=12 {
-        p.a.table.set(sid(i), Some(reader(&st, &[])));
-        p.a.settle();
+        p.a.set(sid(i), Some(reader(&st, &[])));
         p.run();
         if i == 8 {
             p.close();
@@ -388,33 +374,43 @@ fn additions_after_a_lost_answer_keep_both_counts_alike() {
     assert!(p.log.iter().any(|(from_a, m)| *from_a && matches!(m, Msg::Beacons { base: None, .. })), "a whole one once the additions pass its entries");
 }
 
-// spec/sync-opens.md §5 (testing): a Hit that opened nothing is tried again on that connection
-// only once something re-marks S or moves `changed_at(S)` (here a credential of S moving).
-#[test]
-fn a_refused_hit_is_tried_again_only_when_remarked() {
+/// A reader `r` of S at step (1, 0) that Adv dials proving account 9; r's additions acknowledged,
+/// then Adv's filter shows `shown(step)` of S.
+fn adv_reading(shown: fn(&StepKeys) -> Vec<[u8; 32]>) -> (StepKeys, Side, Adv) {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
-    r.table.set(S, Some(reader(&st, &[])));
-    r.settle();
+    r.set(S, Some(reader(&st, &[])));
     let (mut adv, sent) = Adv::dials(&mut r, account(9), [2; 32]);
-    // Adv acknowledges r's filter and shows r's sync proof: r Hits, Adv refuses.
     for m in of_kind(&sent, 36) {
         let id = m.id();
         adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::OK)] });
     }
-    adv.filter(&mut r, &[st.proof], &S);
+    adv.filter(&mut r, &shown(&st), &S);
+    (st, r, adv)
+}
+
+/// `adv_reading` showing S's sync proof: r Hits once, Adv refuses.
+fn refused_hit() -> (StepKeys, Side, Adv) {
+    let (st, mut r, mut adv) = adv_reading(|st| vec![st.proof]);
     let sent = r.sent();
     assert_eq!(offered_hits(&sent), 1);
     let oid = of_kind(&sent, 37)[0].id();
     adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED)] });
     r.sent();
+    (st, r, adv)
+}
+
+// spec/sync-opens.md §5 (testing): a Hit that opened nothing is tried again on that connection
+// only once something re-marks S or moves `changed_at(S)` (here a credential of S moving).
+#[test]
+fn a_refused_hit_is_tried_again_only_when_remarked() {
+    let (st, mut r, mut adv) = refused_hit();
     // A later filter arrival tests nothing new.
     let id = adv.id();
     adv.send(&mut r, Msg::Beacons { id, generation: 2, base: Some(1), f: 8, lo: 0, hi: 256, gcs: Vec::new(), more: false });
     assert_eq!(offered_hits(&r.sent()), 0, "not tried again without a re-mark");
     // `changed_at(S)` moving tries it again
-    r.table.set(S, Some(reader(&StepKeys::new(1, 1), std::slice::from_ref(&st))));
-    r.settle();
+    r.set(S, Some(reader(&StepKeys::new(1, 1), std::slice::from_ref(&st))));
     assert_eq!(offered_hits(&r.sent()), 1, "tried again once changed_at(S) moved");
 }
 
@@ -425,21 +421,7 @@ fn a_refused_hit_is_tried_again_only_when_remarked() {
 // filter lacks counting as new).
 #[test]
 fn an_addition_at_a_value_held_tests_again() {
-    let st = StepKeys::new(1, 0);
-    let mut r = Side::new(1);
-    r.table.set(S, Some(reader(&st, &[])));
-    r.settle();
-    let (mut adv, sent) = Adv::dials(&mut r, account(9), [2; 32]);
-    for m in of_kind(&sent, 36) {
-        let id = m.id();
-        adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::OK)] });
-    }
-    adv.filter(&mut r, &[st.proof], &S);
-    let sent = r.sent();
-    assert_eq!(offered_hits(&sent), 1);
-    let oid = of_kind(&sent, 37)[0].id();
-    adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED)] });
-    r.sent();
+    let (st, mut r, mut adv) = refused_hit();
     // additions holding that value again
     let (f, b) = (osis_proto::filter::filter_width(1), osis_crypto::kdf::beacon(&st.proof, S.tid.as_bytes(), &adv.r()));
     let gcs = osis_proto::filter::encode_gcs(&[osis_proto::filter::beacon_value(&b, f)], 0);
@@ -455,16 +437,7 @@ fn an_addition_at_a_value_held_tests_again() {
 // point).
 #[test]
 fn a_hit_refused_beside_another_of_its_point_leaves_the_other_to_open_it() {
-    let st = StepKeys::new(1, 0);
-    let mut r = Side::new(1);
-    r.table.set(S, Some(reader(&st, &[])));
-    r.settle();
-    let (mut adv, sent) = Adv::dials(&mut r, account(9), [2; 32]);
-    for m in of_kind(&sent, 36) {
-        let id = m.id();
-        adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::OK)] });
-    }
-    adv.filter(&mut r, &[st.read, st.proof], &S);
+    let (st, mut r, mut adv) = adv_reading(|st| vec![st.read, st.proof]);
     let sent = r.sent();
     assert_eq!(offered_hits(&sent), 2, "each shown credential offered");
     let oid = of_kind(&sent, 37)[0].id();
@@ -479,8 +452,7 @@ fn a_hit_refused_beside_another_of_its_point_leaves_the_other_to_open_it() {
 /// A store K at `head` that Adv dials keeping no record, then Hits once (`hit_once`).
 fn store_dialed_by_adv(head: &StepKeys, ch_adv: [u8; 32]) -> (Side, Adv) {
     let mut k = Side::new(3);
-    k.table.set(K, Some(store(head)));
-    k.settle();
+    k.set(K, Some(store(head)));
     let (mut adv, _) = Adv::dials(&mut k, Proven::default(), ch_adv);
     hit_once(&mut k, &mut adv);
     (k, adv)
@@ -566,8 +538,7 @@ fn a_round_sized_before_this_side_opens_is_begun_anew_once_it_opens() {
 fn an_older_steps_proof_proves_nothing() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
-    k.table.set(K, Some(store(&s1)));
-    k.settle();
+    k.set(K, Some(store(&s1)));
     let a = adv.offer(&mut k, vec![OfferItem::Hit { hit: adv.hit_on(&s0.proof, &K), sig: None, level: osis_proto::Level::Sync }]);
     assert_eq!(a[0].code, Code::DECLINED);
     assert!(!k.open(adv.peer, &K));
@@ -580,8 +551,7 @@ fn a_proof_open_ends_at_a_rotation() {
     let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
     assert_eq!(adv.offer(&mut k, vec![OfferItem::Hit { hit: adv.hit_on(&s0.proof, &K), sig: None, level: osis_proto::Level::Sync }])[0].code, Code::OK);
     adv.find(&mut k, K.tid, SourceClass::Store);
-    k.table.set(K, Some(store_with(&s1, &[&s0])));
-    k.settle();
+    k.set(K, Some(store_with(&s1, &[&s0])));
     assert!(k.opens.members(adv.peer)[&K].outdated.is_some(), "outdated");
 }
 
@@ -658,8 +628,7 @@ fn an_outdated_open_served_out_closes_and_its_proof_opens_nothing() {
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::DECLINED, "its proof opens nothing more");
         // a fork's rotation superseding s0 comes to be held with a new head
         k.table.marks.insert(K.tid, [1; 32]);
-        k.table.set(K, Some(store_with(&s2, &[&s1, &s0])));
-        k.settle();
+        k.set(K, Some(store_with(&s2, &[&s1, &s0])));
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK, "what it serves may have grown: it opens again");
 
         adv.find(&mut k, K.tid, SourceClass::Store);
@@ -691,8 +660,7 @@ fn an_outdated_member_whose_superseding_entries_grow_is_told_outdated_again() {
     k.table.marks.insert(K.tid, [1; 32]);
     let mut c = store_with(&s1, &[&s0]);
     c.superseding = [1; 32];
-    k.table.set(K, Some(c));
-    k.settle();
+    k.set(K, Some(c));
     let now = k.opens.members(adv.peer)[&K].outdated;
     assert!(now.is_some_and(|e| e.at == was.unwrap().at) && now != was, "same epoch, what it serves grew: {now:?}");
     assert!(k.moved.iter().any(|m| matches!(m, Moved::Outdated(c, s) if *c == adv.peer && *s == K)), "told outdated again: {:?}", k.moved);
@@ -733,8 +701,7 @@ fn an_outdated_members_service_follows_its_superseding_entries() {
             }
             let mut c = store_with(&keys[head], &keys[..head].iter().collect::<Vec<_>>());
             c.superseding = [k.table.marks.get(&K.tid).map_or(0, |m| m[0]); 32];
-            k.table.set(K, Some(c));
-            k.settle();
+            k.set(K, Some(c));
             let Some(m) = k.opens.members(adv.peer).get(&K).map(|m| m.outdated) else { break };
             let want = osis_sync::opens::holds::Holds::outdated(&mut k.table, &K.tid, &Credential::SyncProof(keys[0].pk()), None);
             assert_eq!(m, Some(want), "seed {seed} step {step}: served as held now");
@@ -770,8 +737,7 @@ fn a_spent_proof_of_an_epoch_not_held_opens_again_once_held() {
     let s2 = StepKeys::new(1, 2);
     k.table.epochs.insert(s0.pk(), 0);
     k.table.epochs.insert(s2.pk(), 2);
-    k.table.set(K, Some(store_with(&s2, &[&s1, &s0])));
-    k.settle();
+    k.set(K, Some(store_with(&s2, &[&s1, &s0])));
     assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK, "its epoch held: it opens again");
 }
 
@@ -999,8 +965,7 @@ fn change_with_conns(n: u8, c: u64) -> u64 {
     }
     r.sent();
     let before = r.opens.work().beacons;
-    r.table.set(sid(0), Some(reader(&st, &[])));
-    r.settle();
+    r.set(sid(0), Some(reader(&st, &[])));
     r.opens.work().beacons - before
 }
 
@@ -1018,8 +983,7 @@ fn a_credential_change_costs_per_connection_not_per_unit() {
 fn no_open_of_s_without_a_valid_tag() {
     let st = StepKeys::new(1, 0);
     let mut r = Side::new(1);
-    r.table.set(S, Some(reader(&st, &[])));
-    r.settle();
+    r.set(S, Some(reader(&st, &[])));
     let (mut adv, _) = Adv::dials(&mut r, account(9), [2; 32]);
     adv.filter(&mut r, &[st.proof], &S);
     let sent = r.sent();
@@ -1356,8 +1320,7 @@ fn a_crash_settling_crossed_dials_leaves_one_record() {
             assert_eq!(records_held(x).into_iter().map(Some).collect::<Vec<_>>(), [x.opens.record(conn)], "{crash:?}: one record of the peer, the connection's");
         }
         p.b.reported(p.cb, S, 5);
-        p.b.table.set(S, None);
-        p.b.settle();
+        p.b.set(S, None);
         p.run();
         assert!(!p.a.open(p.ca, &S), "{crash:?}: b's statement ended S");
         assert!(!wait_s(&p), "{crash:?}: a waits on b for S no more");
@@ -1493,8 +1456,7 @@ fn random_restores_leave_both_sides_agreeing() {
                 0 | 1 => {
                     let k = pick(UNITS as u64) as usize;
                     named[side][k] = !named[side][k];
-                    y.table.set(sid(k as u8 + 1), named[side][k].then(|| reader(&st, &[])));
-                    y.settle();
+                    y.set(sid(k as u8 + 1), named[side][k].then(|| reader(&st, &[])));
                     p.run();
                 }
                 2 => backups[side] = Some(y.backup()),
@@ -1510,8 +1472,7 @@ fn random_restores_leave_both_sides_agreeing() {
                     // answers lost on the way to the other side, then a reconnect
                     let k = pick(UNITS as u64) as usize;
                     named[side][k] = !named[side][k];
-                    y.table.set(sid(k as u8 + 1), named[side][k].then(|| reader(&st, &[])));
-                    y.settle();
+                    y.set(sid(k as u8 + 1), named[side][k].then(|| reader(&st, &[])));
                     loop {
                         let (fa, fb) = (p.a.sent(), p.b.sent());
                         if fa.is_empty() && fb.is_empty() {
@@ -1693,8 +1654,7 @@ fn crash_before_flush(k: usize, leave: bool) -> bool {
             // a stored up to position 5 of b's log; b stops reading S
             left = true;
             p.b.reported(p.cb, S, 5);
-            p.b.table.set(S, None);
-            p.b.settle();
+            p.b.set(S, None);
             continue;
         }
         for (c, m) in fa {
@@ -1721,8 +1681,7 @@ fn crash_before_flush(k: usize, leave: bool) -> bool {
     p.b.sent();
     p.a.closed(p.ca);
     if leave {
-        p.b.table.set(S, Some(reader(&st, &[])));
-        p.b.settle();
+        p.b.set(S, Some(reader(&st, &[])));
     }
     for c in [2, 3] {
         p.a.moved.clear();
@@ -1783,8 +1742,7 @@ fn a_sources_class_is_its_declaration_whichever_hit_opens() {
         assert_eq!((ma.own, mb.own), (want.1, want.0));
         // the side keeping S unread comes to read it
         if want.0 == Store {
-            p.b.table.set(K, Some(rd()));
-            p.b.settle();
+            p.b.set(K, Some(rd()));
             p.run();
             let (ma, mb) = (&p.a.opens.members(p.ca)[&K], &p.b.opens.members(p.cb)[&K]);
             assert_eq!((ma.class, mb.own), (Reader, Reader), "reopened at its new class");
@@ -1859,8 +1817,7 @@ fn an_answer_after_the_testers_class_moved_opens_nothing_at_the_old_class() {
         let Some(Msg::Offer { id, items }) = of_kind(&sent, 37).pop() else { panic!("K Hits the sync proof Adv shows") };
         assert!(matches!(items[..], [OfferItem::Hit { .. }]), "{items:?}");
         if moved {
-            k.table.set(K, Some(reader(&s0, &[])));
-            k.settle();
+            k.set(K, Some(reader(&s0, &[])));
             k.sent();
         }
         let tag = adv.tag_on(&s0.proof, &K);
@@ -2099,8 +2056,7 @@ fn a_record_with_no_member_leaves_memory_with_its_connection() {
     p.a.settle();
     assert_eq!(p.a.opens.records_in_memory(), 1, "the reader's record, with its member");
     // the dialer holds nothing of S from here
-    p.b.table.set(S, None);
-    p.b.settle();
+    p.b.set(S, None);
     for n in 0..10u8 {
         p.connect(2 + u64::from(n), account(1), account(100 + n));
         p.run();
@@ -2111,6 +2067,24 @@ fn a_record_with_no_member_leaves_memory_with_its_connection() {
     assert_eq!(p.a.opens.records_in_memory(), 1, "the strangers' records left memory");
 }
 
+
+/// The claim key the claim tests use.
+fn claim_key() -> osis_crypto::SigningSecret {
+    osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]))
+}
+
+/// A grantee testing `claim_key()` at `at` (`claimant`) and a store at `head` showing it as a head
+/// claim key (`store_claiming`), run.
+fn claim_pair(at: &StepKeys, head: &StepKeys) -> (Pair, osis_crypto::SigningSecret) {
+    let claim = claim_key();
+    let mut g = Side::new(1);
+    let mut k = Side::new(2);
+    g.table.set(K, Some(claimant(at, &claim)));
+    k.table.set(K, Some(store_claiming(head, &[claim.verifying_key().to_bytes()])));
+    let mut p = Pair::new(g, k, Proven::default(), Proven::default());
+    p.run();
+    (p, claim)
+}
 
 /// A store of S at head `head` showing `claims` as its head claim keys (spec/sync-store.md §3 Bound).
 fn store_claiming(head: &StepKeys, claims: &[[u8; 32]]) -> osis_sync::opens::holds::Creds {
@@ -2133,19 +2107,12 @@ fn claimant(head: &StepKeys, claim: &osis_crypto::SigningSecret) -> osis_sync::o
 #[test]
 fn a_claim_key_opens_whole_and_ends_at_a_head_move() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
-    let mut g = Side::new(1);
-    let mut k = Side::new(2);
-    g.table.set(K, Some(claimant(&s0, &claim)));
-    k.table.set(K, Some(store_claiming(&s0, &[claim.verifying_key().to_bytes()])));
-    let mut p = Pair::new(g, k, Proven::default(), Proven::default());
-    p.run();
+    let (mut p, claim) = claim_pair(&s0, &s0);
     assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "opened by the claim both ways");
     let at_store = p.b.opens.members(p.cb)[&K].clone();
     assert_eq!((at_store.by, at_store.outdated), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
     // the head moves: the claim is bound to an older step now
-    p.b.table.set(K, Some(store_with(&s1, &[&s0])));
-    p.b.settle();
+    p.b.set(K, Some(store_with(&s1, &[&s0])));
     assert!(p.b.opens.members(p.cb).get(&K).is_some_and(|m| m.outdated.is_some()), "outdated at its step's end");
 }
 
@@ -2156,16 +2123,9 @@ fn a_claim_key_opens_whole_and_ends_at_a_head_move() {
 #[test]
 fn a_claim_open_stays_whole_once_its_holder_holds_proofs() {
     let s0 = StepKeys::new(1, 0);
-    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
-    let mut g = Side::new(1);
-    let mut k = Side::new(2);
-    g.table.set(K, Some(claimant(&s0, &claim)));
-    k.table.set(K, Some(store_claiming(&s0, &[claim.verifying_key().to_bytes()])));
-    let mut p = Pair::new(g, k, Proven::default(), Proven::default());
-    p.run();
+    let (mut p, claim) = claim_pair(&s0, &s0);
     assert!(p.a.open(p.ca, &K), "opened by the claim");
-    p.a.table.set(K, Some(reader(&s0, &[])));
-    p.a.settle();
+    p.a.set(K, Some(reader(&s0, &[])));
     let m = p.a.opens.members(p.ca)[&K].clone();
     assert_eq!((m.by, m.outdated), (Credential::ClaimKey(claim.verifying_key().to_bytes()), None), "whole");
 }
@@ -2176,13 +2136,7 @@ fn a_claim_open_stays_whole_once_its_holder_holds_proofs() {
 #[test]
 fn a_claims_answer_signed_by_another_head_opens_nothing() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
-    let mut g = Side::new(1);
-    let mut k = Side::new(2);
-    g.table.set(K, Some(claimant(&s0, &claim)));
-    k.table.set(K, Some(store_claiming(&s1, &[claim.verifying_key().to_bytes()])));
-    let mut p = Pair::new(g, k, Proven::default(), Proven::default());
-    p.run();
+    let (p, _) = claim_pair(&s0, &s1);
     assert!(!p.a.open(p.ca, &K), "the tester opens nothing on an answer by another head's key");
 }
 
@@ -2191,7 +2145,7 @@ fn a_claims_answer_signed_by_another_head_opens_nothing() {
 #[test]
 fn a_node_with_no_path_asks_head() {
     let st = StepKeys::new(1, 0);
-    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
+    let claim = claim_key();
     let mut g = Side::new(1);
     let k = Side::new(2);
     g.table.set(S, Some(claimant(&st, &claim)));
@@ -2212,7 +2166,7 @@ fn a_node_with_no_path_asks_head() {
 fn a_head_unanswered_on_a_released_connection_is_asked_again() {
     use osis_sync::types::ConnId;
     let st = StepKeys::new(1, 0);
-    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
+    let claim = claim_key();
     let mut g = Side::new(1);
     let mut k = Side::new(2);
     g.table.set(S, Some(claimant(&st, &claim)));
@@ -2251,7 +2205,7 @@ fn a_head_unanswered_on_a_released_connection_is_asked_again() {
 fn heard_claim_lost(blocked: bool) -> bool {
     use osis_sync::types::ConnId;
     let s0 = StepKeys::new(1, 0);
-    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
+    let claim = claim_key();
     let mut g = Side::new(1);
     let mut k = Side::new(2);
     g.table.set(K, Some(osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), ..Default::default() }));
@@ -2272,15 +2226,12 @@ fn heard_claim_lost(blocked: bool) -> bool {
     };
     if blocked {
         let (st, x) = (StepKeys::new(2, 0), Unit::thing(Tid::from_bytes([0xa0; 15])));
-        p.a.table.set(x, Some(reader(&st, &[])));
-        p.b.table.set(x, Some(reader(&st, &[])));
-        p.a.settle();
-        p.b.settle();
+        p.a.set(x, Some(reader(&st, &[])));
+        p.b.set(x, Some(reader(&st, &[])));
         drop_offer(&mut p);
     }
     // a head heard: its claim key tested for this connection's life alone
-    p.a.table.set(K, Some(osis_sync::opens::holds::Creds { heard: 1, ..claimant(&s0, &claim) }));
-    p.a.settle();
+    p.a.set(K, Some(osis_sync::opens::holds::Creds { heard: 1, ..claimant(&s0, &claim) }));
     if blocked {
         route_with(&mut p, |_, _, m| Some(m));
     } else {
@@ -2320,7 +2271,7 @@ fn a_test_due_on_a_released_connection_is_made_again() {
 /// tested for the move, and the HeadMoveds the reader sent.
 fn waiting_claimant(n: u8, answered: bool) -> (usize, usize, u64, usize) {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
-    let claim = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([3; 32]));
+    let claim = claim_key();
     let mut g = Side::new(1);
     let mut k = Side::new(2);
     g.table.set(S, Some(claimant(&s0, &claim)));

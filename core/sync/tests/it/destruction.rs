@@ -77,11 +77,7 @@ fn a_write_after_the_destruction_counts_nowhere() {
     purge_thing(&mut w, 0, t);
     w.run();
     w.advance(10);
-    let late = w.write(2, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Str("late".into())).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
+    let late = w.set_value(2, t, "late").unwrap();
     w.heal();
     w.run();
     for i in [0, 2] {
