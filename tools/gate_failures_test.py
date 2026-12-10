@@ -23,8 +23,8 @@ panicked at x.rs:1:1:
 known_plain: 2 of 8 seeds failed or hung:
 seed 41 (replay: OSIS_ORDERS_START=41 cargo test x): order #3 reads Some
 
-seed 42, Lists (replay: OSIS_ORDERS_START=42 cargo test x; as made; for check(42, Cfg { a: 1 })): h = vec![]
-seed 42, Lists (replay: OSIS_ORDERS_START=42 cargo test x; as made; for check(42, Cfg { a: 1 })): h = vec![]
+seed 42 (replay: OSIS_ORDERS_START=42 cargo test x): h = vec![]
+seed 42 (replay: OSIS_ORDERS_START=42 cargo test x): h = vec![]
 
 ---- other_large stdout ----
 assertion failed: floor
@@ -147,7 +147,7 @@ def names(text):
 
 got = gate_failures.cargo_failures(FAILING + COUNT1)
 check("cargo names", [n for n, _ in got], ["order::known_plain", "other_large"])
-check("cargo seeds shown", got[0][1], ["seed 41 (replay: OSIS_ORDERS_START=41 cargo test x)", "seed 42, Lists (replay: OSIS_ORDERS_START=42 cargo test x)"])
+check("cargo seeds shown", got[0][1], ["seed 41 (replay: OSIS_ORDERS_START=41 cargo test x)", "seed 42 (replay: OSIS_ORDERS_START=42 cargo test x)"])
 check("a panic without seeds", got[1][1], [])
 check("hung-seed exit", names(EXITED + COUNT1), [None])
 check("SIGKILL", names(KILLED + COUNT1), [None])
@@ -183,7 +183,7 @@ def summary(stages, expected=None):
 rc, out = summary([("default-tests", "101", FAILING + COUNT1), ("gate.sim", "1", SIM)])
 check("failures listed", (rc, out.split("\n")[-2]), (1, "== gate FAILED: 4 failures"))
 check("a failure named", "FAILED gate.sim  sim-sweep:three_random\n" in out, True)
-check("seed lines shown", "seed 42, Lists (replay: OSIS_ORDERS_START=42 cargo test x)\n" in out, True)
+check("seed lines shown", "seed 42 (replay: OSIS_ORDERS_START=42 cargo test x)\n" in out, True)
 for what, text in [("hung-seed exit", EXITED), ("SIGKILL", KILLED), ("crash after summary", LATE), ("doctest", DOCTEST)]:
     rc, out = summary([("default-tests", "101", FAILING + text + "error: 2 targets failed:\n")])
     check(f"{what}: counted", (rc, out.split("\n")[-2]), (1, "== gate FAILED: 3 failures"))
@@ -203,23 +203,23 @@ rc, out = summary([], ["default-tests"])
 check("no results at all (the hold never ran)", (rc, "FAILED default-tests  did not run" in out), (1, True))
 rc, out = summary([("default-tests", "0", ""), ("gate.sim", "0", "")])
 check("pass", (rc, out), (0, "== test stages: 2 run of 2, 0 failed\n"))
-# the property and sim stages' runs by CPU-s: runner summary lines (not progress lines), the order
-# harness's `NAME (SIZE)` line naming test NAME_SIZE, then tests with no line
+# the property and sim stages' runs by CPU-s: runner summary lines (not progress lines), then tests
+# with no line
 PROPS = """a::p_large: 3 seeds from 0 (OSIS_CLAIMED_START=0)
 a::p_large: 1 of 3 run, 0 failing, 0 hung, 16 threads, 60.0 s, 900.0 CPU-s (running)
 a::p_large: 3 of 3 run, 0 failing, 0 hung, 16 threads, 70.5 s, 1000.5 CPU-s
 test a::p_large ... ok
-order::held_set_decides (plain): 8 seeds from 0, 6 steps, 1 failing, 9.0 s, 120.0 CPU-s; held-model compared 3 aspects over 2 nodes
-test order::held_set_decides_plain ... ok
+c::s_plain: 8 of 8 run, 1 failing, 0 hung, 16 threads, 9.0 s, 120.0 CPU-s
+test c::s_plain ... ok
 test b::q_exhaustive ... ok
 """
-check("costs", gate_failures.costs(PROPS), ([(1000.5, 70.5, "a::p_large"), (120.0, 9.0, "order::held_set_decides (plain)")], ["b::q_exhaustive"]))
+check("costs", gate_failures.costs(PROPS), ([(1000.5, 70.5, "a::p_large"), (120.0, 9.0, "c::s_plain")], ["b::q_exhaustive"]))
 rc, out = summary([("default-tests", "0", "a::x: 1 of 1 run, 0 failing, 0 hung, 1 threads, 1.0 s, 5.0 CPU-s\n"), ("gate.properties", "0", PROPS), ("gate.sim", "0", "sim-sweep: 75 of 75 run, 0 failing, 0 hung, 16 threads, 10.9 s, 150.0 CPU-s\n")])
 check("cost table", (rc, out.split("== test stages")[0]), (0, "== property and sim CPU-s, costliest first (1270 CPU-s measured)\n"
-      "     1000.5 CPU-s    70.5 s  a::p_large\n      150.0 CPU-s    10.9 s  sim-sweep\n      120.0 CPU-s     9.0 s  order::held_set_decides (plain)\n          (no CPU line)  b::q_exhaustive\n"))
+      "     1000.5 CPU-s    70.5 s  a::p_large\n      150.0 CPU-s    10.9 s  sim-sweep\n      120.0 CPU-s     9.0 s  c::s_plain\n          (no CPU line)  b::q_exhaustive\n"))
 # tools/prop_run.py's per-process lines replace the tests' own in that log; a test with none is listed
-PROCESS = PROPS + "gate: cost a::p_large: 71.0 s, 1010.0 CPU-s\ngate: cost order::held_set_decides_plain: 9.5 s, 125.0 CPU-s\ngate: cost c::r_plain: 2.0 s, 30.0 CPU-s\ntest c::r_plain ... ok\n"
-check("process costs", gate_failures.costs(PROCESS), ([(1010.0, 71.0, "a::p_large"), (125.0, 9.5, "order::held_set_decides_plain"), (30.0, 2.0, "c::r_plain")], ["b::q_exhaustive"]))
+PROCESS = PROPS + "gate: cost a::p_large: 71.0 s, 1010.0 CPU-s\ngate: cost c::s_plain: 9.5 s, 125.0 CPU-s\ngate: cost c::r_plain: 2.0 s, 30.0 CPU-s\ntest c::r_plain ... ok\n"
+check("process costs", gate_failures.costs(PROCESS), ([(1010.0, 71.0, "a::p_large"), (125.0, 9.5, "c::s_plain"), (30.0, 2.0, "c::r_plain")], ["b::q_exhaustive"]))
 
 # each default-test binary's instructions (tools/test_count.sh's lines) against tools/test_cost.txt
 COUNTED = """     Running unittests src/lib.rs (target/debug/deps/c-1)

@@ -516,12 +516,6 @@ impl Engine {
         self.core.rebuilds
     }
 
-    /// How many held `retention^.0` parts are invalid.
-    #[doc(hidden)]
-    pub fn fallen_settings(&self) -> usize {
-        self.core.ix.commits.values().map(|m| m.header.aspects.iter().enumerate().filter(|(ai, a)| a.ak.as_str() == osis_commit::retention::RETENTION && !m.valid_at(*ai)).count()).sum()
-    }
-
     /// Every applied durable commit with its parts not received here (`commit_ids` with
     /// `Hold::Missing`): two nodes holding one commit may hold different parts of it.
     #[doc(hidden)]

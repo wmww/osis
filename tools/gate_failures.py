@@ -23,8 +23,8 @@ perf counters are off (`INSTR unavailable`).
 
 First it lists the property and sim stages' runs by CPU-seconds, costliest first: each test's own
 process (tools/prop_run.py's `gate: cost NAME: W s, C CPU-s`), or in a log without those each summary
-line ending `..., W s, C CPU-s` (osis_base::testenv::run_jobs, sim-sweep, the order harness's
-`NAME (SIZE): ...` line, which names test NAME_SIZE), then each test the stage ran with neither.
+line ending `..., W s, C CPU-s` (osis_base::testenv::run_jobs, sim-sweep), then each test the
+stage ran with neither.
 """
 import collections, math, os, re, sys
 
@@ -35,15 +35,15 @@ FAILED = re.compile(r"^test (.+?) \.\.\. FAILED$")
 PASSED = re.compile(r"^test (.+?) \.\.\. ok$")
 HINT = re.compile(r"^error: (?:doc)?test failed, to rerun pass `(.*)`$")
 TARGETS = re.compile(r"^error: (\d+) targets? failed:$")
-# `seed N (replay: CMD): why` (osis_base::testenv) or `seed N, EMPHASIS (replay: CMD; ...` (order)
-SEED = re.compile(r"\b(seed \d+[^()\n]*?) \(replay: ([^;)\n]*)")
+# `seed N (replay: CMD): why` (osis_base::testenv)
+SEED = re.compile(r"\b(seed \d+) \(replay: ([^)\n]*)")
 SIM_FAILING = re.compile(r'^failing: osis_sim::replay\("(\w+)", (\d+)\)')
 SIM_TALLY = re.compile(r"^(\w+) (\d+) (\d+)$")
 # tools/test_watch.py stopping a target: why, then each test still running
 HUNG = re.compile(r"^gate: hung: (no test finished .*)$")
 HUNG_TEST = re.compile(r"^gate: hung test: (.+)$")
-# a runner's summary line (not its `(running)` progress line): `NAME[ (SIZE)]: ..., W s, C CPU-s`
-CPU = re.compile(r"^(\S+?)(?: \(([^()]*)\))?: .*, ([\d.]+) s, ([\d.]+) CPU-s(?:;.*)?$")
+# a runner's summary line (not its `(running)` progress line): `NAME: ..., W s, C CPU-s`
+CPU = re.compile(r"^(\S+?): .*, ([\d.]+) s, ([\d.]+) CPU-s$")
 # tools/prop_run.py's line: one test's own process
 PROCESS_CPU = re.compile(r"^gate: cost (\S+): ([\d.]+) s, ([\d.]+) CPU-s$")
 COST_STAGES = ("gate.properties", "gate.sim")
@@ -177,11 +177,10 @@ def costs(text):
             continue
         m = CPU.match(l)
         if m:
-            name = m.group(1) + (f" ({m.group(2)})" if m.group(2) else "")
-            own.append(((float(m.group(4)), float(m.group(3)), name), m.group(1) + ("_" + re.sub(r"\W+", "_", m.group(2)) if m.group(2) else "")))
+            own.append((float(m.group(3)), float(m.group(2)), m.group(1)))
     if not rows:
-        rows = [r for r, _ in own]
-        named = {n for _, n in own}
+        rows = own
+        named = {n for _, _, n in own}
     ran = [m.group(1) for l in text.split("\n") if (m := PASSED.match(l) or FAILED.match(l))]
     return sorted(rows, reverse=True), [t for t in dict.fromkeys(ran) if t not in named]
 

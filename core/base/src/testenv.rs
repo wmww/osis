@@ -212,11 +212,6 @@ impl Cpu {
     pub fn ns_since(self) -> u64 {
         Cpu::now().0.saturating_sub(self.0)
     }
-
-    /// CPU-seconds spent since `self`.
-    pub fn secs_since(self) -> f64 {
-        self.ns_since() as f64 / 1e9
-    }
 }
 
 /// Adds `ns` of an ended helper thread to the calling thread's `Cpu`.

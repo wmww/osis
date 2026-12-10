@@ -4,7 +4,7 @@
 > Tags: tests, tools
 
 1. **Failure messages and dumps that name the cause.** Each cost one or more probe builds:
-   - sync's quiet-check dumps and the rotation property's failing-history log name things by tid while the script names them by index: print both;
+   - sync's quiet-check dumps name things by tid while the script names them by index: print both;
    - the order harness: name the failing check beside its text (`applied differs` was read as a walk disagreement for an hour), and a step-to-pack map (finding a step's pack means decoding headers);
    - `Engine::why_role` could say why `units::class_of` gave its class; a blob-to-units dump beside `why_kept` (the storage-as-fresh tests name a leaked row, not who holds it);
    - the missed-wake panic: whether the wait is due (drain missing, not dependency missing);

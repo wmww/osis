@@ -89,5 +89,5 @@ Principle: **no key cycles.** Role cycles are allowed (tags become members of ea
 - Rejected (every box-judging cycle rule failed in Depth0.tla): leaving the other out and re-sealing once its keyset boxes back (ping-pong; concurrent departures leave each out for good); re-sealing when unreachable from superseded keysets (cannot see a later ignorant re-seal); **Fresh** (seal Y at k only when every box of k names a current keyset of X: fails with a second admin of Y, chases round a 3-cycle); a rotation trigger for "dirty" keysets.
 - Not modelled: the agreed order itself (assumed total and causal; a non-causal order, e.g. by claimed time, would need implicit mint-admin grants marked always keyed); write and admin roles.
 
-## The rotation property's checker
+## The rotation oracle
 The rotation oracle (`rotation::tests_property`, over scripted histories) checks that no departed peer opens an epoch whose rotator held its departure, reading access through holders over grants with key access only, and counting only secrets a peer held for a role (spec/keys.md §9 Reading-only secrets: one held for reading only shows no value and is encrypted under by nothing). It excuses only hand-ons (what a grant's author held when writing it) and the leaks in issues/keys-strict-model-leaks.md; a re-seal hands on nothing (excusing it would hide exactly the leak it could make).

@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, tests
 
-Reproducer: `order::a_signal_dropped_out_of_history_waits_with_its_epoch` (disabled on this issue): `cargo test -p osis-engine --test it -- --ignored --exact order::a_signal_dropped_out_of_history_waits_with_its_epoch` fails at order.rs `rotation last: the signal waits for its epoch: []`. Found by the deleted order harness property (seed 157231206432), shrunk to three steps.
+Reproducer: `order::a_signal_dropped_out_of_history_pends_alike_in_either_order` (disabled on this issue): `cargo test -p osis-engine --test it -- --ignored --exact order::a_signal_dropped_out_of_history_pends_alike_in_either_order` fails at order.rs `rotation first, then last`: the signal pends in the first order alone.
 
 Peer 2 removes peer 1 from G (a rotation to epoch 3), writes a signal under epoch 3; peer 0 writes G's setting keeping no signal history. The node holds all but the removal, so epoch 3 waits (its keyset names the removal). Rotation first: the signal pends for epoch 3. Setting and signal first: the signal joins (epoch 3 unknown), the setting drops it (`DropFor::Other`, out of history), and when the rotation comes `apply::atomic::wait_again` takes back only held parts; the dropped one is neither held nor made missing, so nothing pends.
 
