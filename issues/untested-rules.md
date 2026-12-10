@@ -56,7 +56,7 @@ Plants (timeline.rs, graph.rs, types.rs, paths/walk.rs) that fail no osis-perm, 
   - `retention/purge.rs`: `!crate::apply::copies::snapshot_valid(tx.core, &s, tid, ak)` as `false`; `self.wide.is_empty()` as `false`; `on(tx.core, &a.tid)` as `true`; `writes_of(&m.header, &c, ai).is_empty()` as `false`.
   - `retention/compact.rs`: `s != c` as `s == c`; `level - 1` as `level`.
   - `retention/freed.rs`: `refs.blobs.contains(&l.blob)` as `false`; `done.is_empty()` as `false`.
-  - `retention/bounds.rs`: `last > k` as `true`; `m.aspect(tid, ak).is_some_and(|ai| !m.body_gone(ai) && !m.missing(ai) && m.valid_at(ai))` as `true`; `super::leaving::dating_due(tx.core, &tid, &ak)` as `false`.
+  - `retention/bounds.rs`: `last > k` as `true`; `m.aspect(tid, ak).is_some_and(|ai| !m.body_gone(ai) && !m.missing(ai) && m.valid_at(ai))` as `true`; in `engine/reads.rs` (`Reads::replaced_at` for `Tx`) `crate::retention::leaving::dating_due(self.core, tid, ak)` as `false`.
   - `retention/leaving.rs`: `crate::engine::listing::listened(tx.core, &tid, &ak)` as `true`.
   - `retention/needed.rs`: `gone.is_empty()` as `false`; `minted_here(core, t)` as `true`.
   - `undo/mod.rs`: `x.0.has_position_reset()` as `true`; `b.seen.contains(&p.1)` as `false`.

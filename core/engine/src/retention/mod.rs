@@ -2721,6 +2721,45 @@ mod tests {
         e.check_index();
     }
 
+    // spec/history.md §12 (Forgetting), notes/verdicts-design.md (names, forgotten marks): with n
+    // aspects each holding a forgotten commit's name and mark, an edit and a snapshot of one aspect
+    // judge that aspect's verdicts alone, at 4 and 40 aspects.
+    #[test]
+    fn forgotten_names_and_marks_are_judged_per_aspect() {
+        let work = |n: usize| {
+            let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+            let me = lp.peers[0].engine.tid();
+            let aks: Vec<Ak> = (0..n).map(|i| Ak::new(format!("x:a{i}.0")).unwrap()).collect();
+            let mut m = Mutation::new();
+            let t = lp.peers[0].engine.new_thing(&mut m, me);
+            lp.peers[0].commit(m).unwrap();
+            for a in &aks {
+                lp.advance(10);
+                let e = &mut lp.peers[0].engine;
+                let mut m = Mutation::new();
+                m.set(t, a, &Value::Int(1)).unwrap();
+                let c = e.commit(m).unwrap().unwrap();
+                e.snapshot(&t, a).unwrap().unwrap();
+                e.drop_body(&c, &t, a).unwrap();
+                e.forget_commits(&[c]).unwrap();
+            }
+            assert_eq!(lp.peers[0].engine.core.ix.forgotten_names.entries().len(), n, "a name per aspect");
+            lp.advance(10);
+            osis_base::costs::take();
+            let e = &mut lp.peers[0].engine;
+            let mut m = Mutation::new();
+            m.set(t, &aks[0], &Value::Int(2)).unwrap();
+            e.commit(m).unwrap();
+            e.snapshot(&t, &aks[0]).unwrap().unwrap();
+            let costs = osis_base::costs::take();
+            let n = |k: &str| costs.iter().filter(|x| x.0 == k).map(|x| x.2).sum::<u64>();
+            (n("names: judged"), n("forgotten: judged"))
+        };
+        let ((n4, f4), (n40, f40)) = (work(4), work(40));
+        assert!(n4 > 0 && n40 == n4, "names judged: {n4} of 4 aspects, {n40} of 40");
+        assert!(f40 == f4, "forgotten marks judged: {f4} of 4 aspects, {f40} of 40");
+    }
+
     // spec/validity.md §2.6, scale: a body dropped under a snapshot that drops under the next
     // and is forgotten, n times over, is carried by the newest alone: each forget writes one row of
     // kept covers (`retention::handed`: the first S's, then that row spliced past each next),
