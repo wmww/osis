@@ -676,11 +676,9 @@ indexes! {
     pub leaving: JSetMap<(Tid, Ak), (Ts, CommitId)>,
     /// `leaving` by part: (commit, thing, aspect) to its row's replaced-at (derived).
     pub dated: JMap<(CommitId, Tid, Ak), Ts>,
-    /// Per aspect whose bodies leave history in order: (its timer's due wall ms, `u64::MAX`:
-    /// none; the last place out of history). Persisted (`records::LEAVE_FROM`).
+    /// Per aspect whose bodies leave history in order, the last place out of history (its
+    /// cursor, moved by `retention::leaving`'s verdict). Persisted (`records::LEAVE_FROM`).
     pub leave_from: JMap<(Tid, Ak), crate::retention::leaving::From>,
-    /// `leave_from`'s timers by due wall ms (derived).
-    pub leave_due: JSetMap<u64, (Tid, Ak)>,
     /// What each held `retention^.0` delta of a thing reading as a setting says, in key order,
     /// valid or not (spec/history.md §3 The setting; `validity::setting_now` reads the current one).
     pub retention: JNested<Tid, Point, Arc<osis_schema::core_types::RetentionSetting>>,
@@ -910,6 +908,9 @@ pub struct Core {
     /// The purge-on-replace table (`retention::replace`), its subjects the aspects of
     /// `Indexes::by_aspect`; out only while it judges.
     pub(crate) none: Option<crate::retention::replace::NoneTable>,
+    /// The leaving table (`retention::leaving`), its subjects `Indexes::leave_from`; out only
+    /// while it judges.
+    pub(crate) leaving: Option<crate::retention::leaving::Table>,
     /// The carriers table (`apply::carriers`), its subjects the pending set and the commits with
     /// carrier rows; out only while it judges.
     pub(crate) carriers: Option<crate::apply::carriers::Table>,
@@ -2035,6 +2036,7 @@ impl Core {
             names: _,
             may_write: _,
             none: _,
+            leaving: _,
             carriers: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
@@ -2474,6 +2476,7 @@ impl Core {
             names: None,
             may_write: None,
             none: None,
+            leaving: None,
             carriers: None,
             pend_seen: BTreeMap::new(),
         };
@@ -2484,6 +2487,7 @@ impl Core {
         core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
         core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
         core.none = Some(crate::retention::replace::none_table(&core.ix.by_aspect));
+        core.leaving = Some(crate::retention::leaving::table(&core.ix.leave_from));
         core.carriers = Some(crate::apply::carriers::table(&core.ix.pending, &core.ix.carriers));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
@@ -3045,6 +3049,8 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::settings_changed(tx));
     }
     tx.core.settings_due.clear();
+    // each history cursor where its verdict stands (`retention::leaving`)
+    r = then(r, || crate::retention::leaving::settle(tx));
     // what the steps above marked stale is judged, and the drops it moved acted on, in this
     // transaction
     r = then(r, || crate::retention::drops::settle(tx));
@@ -3118,6 +3124,8 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // the rows (`bounds::settle_changed`); then the history rows
     r = then(r, || crate::retention::bounds::settle_changed(tx));
     r = then(r, || crate::retention::leaving::date_due(tx));
+    // the cursors follow the rows dated last
+    r = then(r, || crate::retention::leaving::settle(tx));
     tx.core.to_date.clear();
     tx.core.dates_moved.clear();
     tx.core.bodies_rewritten.clear();

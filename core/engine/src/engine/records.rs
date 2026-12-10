@@ -61,8 +61,8 @@ pub const TIMER_OF: &[u8] = b"xc/";
 /// History rows (`Indexes::leaving`): `hr/` + aspect key + replaced-at (`Ts`, 8 bytes) +
 /// commit ID, empty.
 pub const LEAVING: &[u8] = b"hr/";
-/// History cursors (`Indexes::leave_from`): `hf/` + aspect key, the due wall ms (8 bytes), then
-/// 0, or 1 + the last place out (`Ts`, commit ID).
+/// History cursors (`Indexes::leave_from`): `hf/` + aspect key, then 0, or 1 + the last place
+/// out (`Ts`, commit ID).
 pub const LEAVE_FROM: &[u8] = b"hf/";
 /// A paged part's page index (`osis_crdt::PageIndex::to_bytes`, `apply::held_part_at`): `pi/` +
 /// commit ID + part index (4 bytes), in its commit's class; written when the part is applied,

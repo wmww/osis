@@ -364,9 +364,11 @@ fn a_removal_dates_a_write_a_later_reset_prunes() {
 
 // spec/history.md §1, spec/crdt.md §4.8 When: a node holding a set element's write (W) gets one
 // body holding a value removal hiding it (an hour after W) and a reset of the element (three
-// hours after W) that prunes it in the join: the kill's row (when leaving is told) is due a day
-// (the kept period) after the removal, never after the reset. Fails with the hiders of the
-// apply not noted from the state before the join (the pruned write's value not read).
+// hours after W) that prunes it in the join: W's body is replaced at the removal, never at the
+// reset. Both are stamped before the setting, so none was in force when it was replaced and it
+// leaves history at once (spec/history.md §3 In history): told in the transaction that replaced
+// it. Fails with the hiders of the apply not noted from the state before the join (the pruned
+// write's value not read).
 #[test]
 fn a_kill_by_a_removal_and_a_reset_in_one_body_is_told_at_the_removal() {
     use crdt_model::state::{Composite, Elem as MElem, Removal};
@@ -384,13 +386,10 @@ fn a_kill_by_a_removal_and_a_reset_in_one_body_is_told_at_the_removal() {
     let crx = forge(&mut lp, t, carried(&rx).expect("a wire form")).expect("the forger makes it");
     deliver(&mut lp, 2, &cw);
     lp.peers[2].engine.listen_commits(std::sync::Arc::new(move |x: &Tid| *x == t));
-    deliver(&mut lp, 2, &crx);
     lp.peers[2].drain_events();
+    deliver(&mut lp, 2, &crx);
     assert_eq!(lp.peers[2].engine.replaced_at(&cw, &t, &ak()).unwrap(), Some(Ts::from_u64(mstamp(base + HOUR, 0).ts).unwrap()));
-    // a minute past a day after the removal
-    lp.advance(base + HOUR + 86_400_000 + 60_000 - osis_base::Clock::now_wall_ms(&*lp.peers[0].clock).0);
-    lp.peers[2].tick().unwrap();
     let told = lp.peers[2].drain_events().into_iter().any(|e| matches!(e, crate::Event::Commits(ch) if ch.iter().any(|x| x.id == cw)));
-    assert!(told, "W's body is told leaving a day after the removal");
+    assert!(told, "W's body is told leaving history when replaced");
 }
 

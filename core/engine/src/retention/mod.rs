@@ -1197,17 +1197,15 @@ fn purged_changed(tx: &mut Tx<'_>, purged: BTreeSet<(Tid, Ak)>, changed: &mut BT
 pub(crate) type Due = (u64, CommitId, usize, u8);
 
 /// A unit of a tick's work (`Engine::tick`), set aside alone at a fault (`Engine::take_units`,
-/// `Core::ticks_aside`): finding what is due (`find_due`), a due timer row (its time, commit, part
-/// and kind), or an aspect whose history moved past a bound (`leaving::passed`).
+/// `Core::ticks_aside`): finding what is due (`find_due`), or a due timer row (its time, commit,
+/// part and kind).
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) enum TickUnit {
     Find,
     Timer(Due),
-    Leave(Tid, Ak),
 }
 
-/// What a tick has due (`TickUnit::Find`, a unit of its own): the timers and leaving aspects not
-/// set aside, the live bounds passed weighed by the trigger, the timer floor moved past them all.
+/// What a tick has due (`TickUnit::Find`, a unit of its own): the timers not set aside, the live bounds passed weighed by the trigger, the timer floor moved past them all.
 /// Set aside, it finds nothing until the next open, and the floor waits on drift alone.
 fn find_due(tx: &mut Tx<'_>) -> Result<Vec<TickUnit>> {
     if tx.core.ticks_aside.contains(&TickUnit::Find) {
@@ -1219,13 +1217,12 @@ fn find_due(tx: &mut Tx<'_>) -> Result<Vec<TickUnit>> {
         return Err(crate::error::Error::Corrupt("a find fault (tests)"));
     }
     let (due, next) = due_timers(tx)?;
-    let (leave, next_leave) = leaving::due(tx.core, tx.now().0);
     // live bounds passed: the trigger weighs those aspects
     let now = tx.now().0;
     tx.core.compaction.passed(now);
     // the timers these put lower it again
-    tx.core.timer_floor = next.min(next_leave).min(tx.core.compaction.next_at());
-    Ok(due.into_iter().map(TickUnit::Timer).chain(leave.into_iter().map(|(t, a)| TickUnit::Leave(t, a))).collect())
+    tx.core.timer_floor = next.min(tx.core.compaction.next_at());
+    Ok(due.into_iter().map(TickUnit::Timer).collect())
 }
 
 /// The timers due by the wall clock, and when the first of the others is (`u64::MAX`: none).
@@ -1269,10 +1266,6 @@ fn tick_units(tx: &mut Tx<'_>, units: Vec<TickUnit>) -> Result<()> {
                     // a memory commit's timer is memory work: what it writes stays in memory
                     let memory = tx.is_memory_commit(&c);
                     tx.in_class(memory, |tx| run_timer(tx, t, &c, ai, kind, &mut changed))?;
-                }
-                TickUnit::Leave(tid, ak) => {
-                    let memory = ak.ephemeral();
-                    tx.in_class(memory, |tx| leaving::passed(tx, &tid, &ak))?;
                 }
             }
         }
@@ -1369,7 +1362,6 @@ impl Engine {
                 let (commit, things) = match &u {
                     TickUnit::Find => (None, Vec::new()),
                     TickUnit::Timer((_, c, _, _)) => (Some(*c), Vec::new()),
-                    TickUnit::Leave(t, _) => (None, vec![*t]),
                 };
                 crate::apply::tell_fault(&mut e.core, commit, things, &err);
                 e.core.ticks_aside.insert(u);
@@ -1400,7 +1392,7 @@ impl Engine {
     /// When a stored copy's pend verdict, a part's drop verdict or an aspect's purge-on-replace
     /// verdict next turns by the time alone (`memo::Verdicts::next`).
     fn verdicts_next(&self) -> Option<u64> {
-        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.drops.as_ref().and_then(|t| t.next())).chain(replace::none_next(&self.core)).min()
+        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.drops.as_ref().and_then(|t| t.next())).chain(replace::none_next(&self.core)).chain(leaving::next(&self.core)).min()
     }
 
     /// When the next retention timer is due (wall ms).
@@ -1415,17 +1407,17 @@ impl Engine {
         let first = if found { self.scan_local(records::TIMER, aside + 1)? } else { Vec::new() };
         let core = &self.core;
         let part = first.iter().filter_map(|(k, v)| Some((records::parse_timer(k.get(records::TIMER.len()..)?).ok()?, v.first().copied().unwrap_or(0)))).find(|((t, c, ai), kind)| !core.ticks_aside.contains(&TickUnit::Timer((*t, *c, *ai, *kind)))).map(|((t, _, _), _)| t);
-        let aspect = leaving::next_due(core).filter(|_| found);
         let live = Some(core.compaction.next_at()).filter(|t| found && *t != u64::MAX);
         let fallen = (!core.fallen.is_empty()).then(|| self.now().0);
         // a stored copy whose pend verdict turns at a time (a `ts` ahead, an expiry, a signal's
-        // keep bound: `apply::pend`), or a part whose drop verdict does (`drops`)
+        // keep bound: `apply::pend`), a part's drop verdict, an aspect's purge-on-replace
+        // verdict or its history cursor's (`leaving`)
         let drift = self.verdicts_next();
         // a failed write's reload (`Engine::reload_owed`): the tick's transaction runs it
         let reload = self.reload_owed().then(|| self.now().0);
         // blob waits a round takes on (`apply::walks::Walks::due`)
         let walks = core.walks.due().then(|| self.now().0);
-        Ok(part.into_iter().chain(aspect).chain(live).chain(fallen).chain(drift).chain(reload).chain(walks).min())
+        Ok(part.into_iter().chain(live).chain(fallen).chain(drift).chain(reload).chain(walks).min())
     }
 
     /// Whether held commit `c` is an own replace of `(tid, ak)` (`snapshot::covered`).
@@ -1764,6 +1756,43 @@ mod tests {
         lp.peers[0].commit(m).unwrap();
         let judged = osis_base::costs::take().iter().filter(|c| c.0 == "purge on replace: judged").map(|c| c.2).sum();
         (judged, !lp.peers[0].engine.body_not_dropped(&last.unwrap(), &t, &aks[0]))
+    }
+
+    // spec/history.md §3 (In history), notes/verdicts-design.md (history cursors): a replaced body
+    // kept a second is told leaving when the clock passes that, by its cursor's verdict alone (no
+    // timer), and a write on another thing judges no cursor.
+    #[test]
+    fn a_body_leaves_history_as_the_clock_passes_its_bound() {
+        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+        let me = lp.peers[0].engine.tid();
+        let x = Ak::new("x:a.0").unwrap();
+        let keep = ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(1_000) }), ..Default::default() };
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        m.set(t, &ct::RETENTION, &[(x.clone(), keep)].into_iter().collect::<ct::RetentionSetting>()).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        let ids: Vec<CommitId> = (0..2)
+            .map(|v| {
+                lp.advance(100);
+                let mut m = Mutation::new();
+                m.set(t, &x, &Value::Int(v)).unwrap();
+                lp.peers[0].commit(m).unwrap().unwrap()
+            })
+            .collect();
+        lp.peers[0].engine.listen_commits(std::sync::Arc::new(move |y: &osis_base::Tid| *y == t));
+        lp.peers[0].drain_events();
+        let told = |lp: &mut LocalPeer| lp.peers[0].drain_events().into_iter().any(|e| matches!(e, crate::Event::Commits(ch) if ch.iter().any(|c| c.id == ids[0])));
+        osis_base::costs::take();
+        let mut m = Mutation::new();
+        let u = lp.peers[0].engine.new_thing(&mut m, me);
+        m.set(u, &x, &Value::Int(1)).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        let judged: u64 = osis_base::costs::take().iter().filter(|c| c.0 == "leaving: judged").map(|c| c.2).sum();
+        assert_eq!(judged, 0, "a write elsewhere judges no cursor");
+        assert!(!told(&mut lp), "in history for a second");
+        lp.advance(1_000);
+        lp.peers[0].tick().unwrap();
+        assert!(told(&mut lp), "told leaving once the clock passed its bound");
     }
 
     // spec/history.md §4 (Purge on replace), notes/verdicts-design.md (the none table): an edit

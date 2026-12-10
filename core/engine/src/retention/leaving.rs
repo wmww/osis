@@ -1,8 +1,11 @@
 //! When bodies leave history, as events (spec/history.md §3 The setting; notes/engine-retention-history.md
 //! Leaving history). Bodies of one aspect of a thing leave in the order they were replaced, so each such
-//! aspect keeps the bodies in replaced order, a cursor (every place at or before it is out of
-//! history) and one timer, at the leaving of the first place past the cursor
-//! (`Indexes::leave_from`, `leave_due`). The places: a signal's fires by `ts` (`by_aspect`: a fire
+//! aspect keeps the bodies in replaced order and a cursor: every place at or before it is out of
+//! history (`Indexes::leave_from`). Where the cursor stands is a verdict (`judge`, a table of
+//! stratum 5 over the aspects with a cursor): the last place that left by the setting now and the
+//! memo clock, so a setting arriving, a row placed, a fire held and the clock passing a place's
+//! leaving all move it, with no timer; the act (`settle`) moves the cursor there, telling each
+//! place it passes. The places: a signal's fires by `ts` (`by_aspect`: a fire
 //! is replaced when written); a value aspect's rows (`Indexes::leaving`), one per held valid
 //! part replaced on a dated aspect (`history::Kept::dated`), at its replaced-at (a purged part
 //! at its own `ts`), kept for parts out of history too (a setting heard late, stamped before they
@@ -22,20 +25,19 @@
 
 use super::{T_KEPT, history};
 use crate::engine::records::{self, Rd, Wr};
-use crate::engine::{Core, Tx};
+use crate::engine::{Core, State, Tx};
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_commit::FOREVER;
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
-use std::ops::Bound::{Excluded, Unbounded};
+use std::ops::Bound::{Excluded, Included, Unbounded};
 
 /// A place among an aspect's bodies in replaced order: replaced-at, commit.
 pub(crate) type Place = (Ts, CommitId);
 
-/// An aspect's cursor (`Indexes::leave_from`): when its timer is due (`u64::MAX`: none), and the
-/// last place known out of history (`None`: none).
-pub(crate) type From = (u64, Option<Place>);
+/// An aspect's cursor (`Indexes::leave_from`): the last place out of history (`None`: none).
+pub(crate) type From = Option<Place>;
 
 fn row_key(tid: &Tid, ak: &Ak, p: &Place) -> Vec<u8> {
     [records::aspect_key(records::LEAVING, tid, ak).as_slice(), &p.0.to_u64().to_be_bytes(), &p.1.0].concat()
@@ -83,24 +85,14 @@ fn remove_row(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) -> Result<()> {
 /// Sets `(tid, ak)`'s cursor (`None`: the aspect has none: nothing of it leaves in order).
 fn set_from(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: Option<From>) -> Result<()> {
     let k = (*tid, ak.clone());
-    let old = tx.core.ix.leave_from.get(&k).copied();
-    if old == f {
+    if tx.core.ix.leave_from.get(&k).copied() == f {
         return Ok(());
-    }
-    if let Some((due, _)) = old
-        && due != u64::MAX
-    {
-        tx.core.ix.leave_due.remove(&due, &k);
     }
     let key = records::aspect_key(records::LEAVE_FROM, tid, ak);
     match f {
-        Some((due, out)) => {
-            tx.core.ix.leave_from.insert(k.clone(), (due, out));
-            if due != u64::MAX {
-                tx.core.ix.leave_due.insert(due, k);
-                tx.core.timer_floor = tx.core.timer_floor.min(due);
-            }
-            let mut w = Wr::new().u64(due).u8(u8::from(out.is_some()));
+        Some(out) => {
+            tx.core.ix.leave_from.insert(k, out);
+            let mut w = Wr::new().u8(u8::from(out.is_some()));
             if let Some(p) = out {
                 w = w.u64(p.0.to_u64()).raw(&p.1.0);
             }
@@ -114,7 +106,7 @@ fn set_from(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, f: Option<From>) -> Result<()> 
 }
 
 /// The places of `(tid, ak)` in replaced order (`range`), a signal's fires or a value aspect's rows.
-fn places<'a>(core: &'a Core, tid: &Tid, ak: &Ak) -> Option<crate::engine::maps::Members<'a, (Tid, Ak), Place>> {
+fn places<'a>(core: &'a State, tid: &Tid, ak: &Ak) -> Option<crate::engine::maps::Members<'a, (Tid, Ak), Place>> {
     let k = (*tid, ak.clone());
     if ak.signal() { core.ix.by_aspect.get(&k) } else { core.ix.leaving.get(&k) }
 }
@@ -122,24 +114,16 @@ fn places<'a>(core: &'a Core, tid: &Tid, ak: &Ak) -> Option<crate::engine::maps:
 /// Whether value part `(tid, ak)` of `c` is out of history: its row at or before the cursor.
 pub(crate) fn out_of_history(core: &Core, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
     let Some(ts) = core.ix.dated.get(&(*c, *tid, ak.clone())) else { return false };
-    core.ix.leave_from.get(&(*tid, ak.clone())).and_then(|f| f.1).is_some_and(|last| (*ts, *c) <= last)
+    core.ix.leave_from.get(&(*tid, ak.clone())).copied().flatten().is_some_and(|last| (*ts, *c) <= last)
 }
 
 /// The first place of `(tid, ak)` past `out`.
-fn first_after(core: &Core, tid: &Tid, ak: &Ak, out: Option<Place>) -> Option<Place> {
+fn first_after(core: &State, tid: &Tid, ak: &Ak, out: Option<Place>) -> Option<Place> {
     let s = places(core, tid, ak)?;
     match out {
         Some(p) => s.range((Excluded(p), Unbounded)).next().copied(),
         None => s.iter().next().copied(),
     }
-}
-
-/// Arms `(tid, ak)`'s timer at the leaving of its first place past the cursor (none when it never
-/// leaves): O(log places).
-fn rearm(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, k: &history::Kept) -> Result<()> {
-    let Some((_, out)) = tx.core.ix.leave_from.get(&(*tid, ak.clone())).copied() else { return Ok(()) };
-    let due = first_after(tx.core, tid, ak, out).map(|p| leaves(k, p.0)).filter(|t| *t < FOREVER).unwrap_or(u64::MAX);
-    set_from(tx, tid, ak, Some((due, out)))
 }
 
 /// Tells that part `(tid, ak)` of `c` left or came back into history: listeners, and node-sync
@@ -186,29 +170,6 @@ fn left(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place, now: u64) -> Result<()> {
     }
 }
 
-/// Walks `(tid, ak)` from its cursor while places leave by `now` (each `left`), moving the cursor
-/// past them; then rearms. O(places that leave).
-fn walk(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, k: &history::Kept, now: u64) -> Result<()> {
-    let Some((_, mut out)) = tx.core.ix.leave_from.get(&(*tid, ak.clone())).copied() else { return Ok(()) };
-    while let Some(p) = first_after(tx.core, tid, ak, out) {
-        if leaves(k, p.0) > now {
-            break;
-        }
-        out = Some(p);
-        left(tx, tid, ak, p, now)?;
-    }
-    let due = tx.core.ix.leave_from.get(&(*tid, ak.clone())).map_or(u64::MAX, |f| f.0);
-    set_from(tx, tid, ak, Some((due, out)))?;
-    rearm(tx, tid, ak, k)
-}
-
-/// `(tid, ak)`'s timer is due: its places leaving by now leave (`walk`).
-pub(crate) fn passed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
-    let k = history::of(tx.core, tid, ak);
-    let now = tx.now().0;
-    walk(tx, tid, ak, &k, now)
-}
-
 /// Signal `(tid, ak)` lost a fire: with none left held its cursor goes (every fire held later is
 /// placed afresh, `fire_held`), so a signal leaves no row once its fires are gone.
 pub(crate) fn unplaced(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
@@ -218,73 +179,37 @@ pub(crate) fn unplaced(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     set_from(tx, tid, ak, None)
 }
 
-/// The aspects whose timers are due by `now`, and when the first of the others is (`u64::MAX`:
-/// none).
-pub(crate) fn due(core: &Core, now: u64) -> (Vec<(Tid, Ak)>, u64) {
-    let due = core.ix.leave_due.range(..=now).flat_map(|(_, s)| s.iter().cloned()).filter(|(t, a)| !aside(core, t, a)).collect();
-    let next = core.ix.leave_due.range((Excluded(now), Unbounded)).next().map_or(u64::MAX, |x| *x.0);
-    (due, next)
-}
-
-/// When the first aspect not set aside (`Core::ticks_aside`) leaves history.
-pub(crate) fn next_due(core: &Core) -> Option<u64> {
-    core.ix.leave_due.iter().find(|(_, s)| s.iter().any(|(t, a)| !aside(core, t, a))).map(|(at, _)| *at)
-}
-
-/// Whether `(tid, ak)`'s leaving was set aside for a fault (`Engine::tick`).
-fn aside(core: &Core, tid: &Tid, ak: &Ak) -> bool {
-    !core.ticks_aside.is_empty() && core.ticks_aside.contains(&super::TickUnit::Leave(*tid, ak.clone()))
-}
-
-/// A fire `p` of signal `(tid, ak)` held, kept past `now` by its setting: its place joins the
-/// walk (before the cursor, the cursor moves back to it).
+/// A fire `p` of signal `(tid, ak)` held, kept past `now` by its setting: with no cursor yet
+/// every earlier fire is out (each held one kept would have made one), so the cursor starts at
+/// the fire before it; with one, the leaving verdict moves it (`judge`).
 pub(crate) fn fire_held(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) -> Result<()> {
     let k = history::of(tx.core, tid, ak);
     let now = tx.now().0;
-    if leaves(&k, p.0) <= now {
+    if leaves(&k, p.0) <= now || tx.core.ix.leave_from.contains_key(&(*tid, ak.clone())) {
         return Ok(());
     }
-    // with no cursor yet every earlier fire is out (each held one kept would have made one)
-    let f = match tx.core.ix.leave_from.get(&(*tid, ak.clone())).copied() {
-        Some(f) => f,
-        None => (u64::MAX, places(tx.core, tid, ak).and_then(|s| s.range(..p).next_back().copied())),
-    };
-    let out = before(tx.core, tid, ak, f.1, p);
-    set_from(tx, tid, ak, Some((f.0, out)))?;
-    rearm(tx, tid, ak, &k)
+    let out = places(tx.core, tid, ak).and_then(|s| s.range(..p).next_back().copied());
+    set_from(tx, tid, ak, Some(out))
 }
 
-/// Cursor `out` with place `p` (in history) past it: the place before `p` when `p` is at or
-/// before `out`.
-fn before(core: &Core, tid: &Tid, ak: &Ak, out: Option<Place>, p: Place) -> Option<Place> {
-    if out.is_none_or(|o| o < p) {
-        return out;
-    }
-    places(core, tid, ak).and_then(|s| s.range(..p).next_back().copied())
-}
-
-/// The settings of `tid` changed (`retention::settings_changed`): for aspect `ak`, the places
-/// that leave by the new setting leave, and on a value aspect those it brings back come back
-/// (a late setting; walked back from the cursor while in history); the timer rearms. An aspect
-/// turning dated has every held part dated (`date_due`, a rare path: O(the aspect's history));
-/// one turning undated loses its rows (those in history told, as they leave).
+/// The settings of `tid` changed (`retention::settings_changed`): an aspect turning dated has
+/// every held part dated (`date_due`, a rare path: O(the aspect's history)) and a cursor; one
+/// turning undated loses its rows (those in history told, as they leave) and its cursor. Where
+/// the cursor stands by the new setting is its verdict's (`judge`).
 pub(crate) fn settings_changed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     #[cfg(debug_assertions)]
     tx.core.unchecked_rows.insert((*tid, ak.clone()));
-    let k = history::of(tx.core, tid, ak);
-    let now = tx.now().0;
+    if ak.signal() {
+        return Ok(());
+    }
     let key = (*tid, ak.clone());
     let from = tx.core.ix.leave_from.get(&key).copied();
-    if ak.signal() {
-        return if from.is_some() { walk(tx, tid, ak, &k, now) } else { Ok(()) };
-    }
-    match (from, k.dated()) {
-        (None, false) => Ok(()),
+    match (from, history::of(tx.core, tid, ak).dated()) {
         (None, true) => {
             tx.core.to_date.push(*tid, ak.clone(), true);
-            set_from(tx, tid, ak, Some((u64::MAX, None)))
+            set_from(tx, tid, ak, Some(None))
         }
-        (Some((_, out)), false) => {
+        (Some(out), false) => {
             let rows: Vec<Place> = tx.core.ix.leaving.get(&key).into_iter().flatten().copied().collect();
             for p in rows {
                 if out.is_none_or(|o| p > o) {
@@ -294,19 +219,7 @@ pub(crate) fn settings_changed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()
             }
             set_from(tx, tid, ak, None)
         }
-        (Some((due, mut out)), true) => {
-            // back from the cursor while in history by the new setting
-            while let Some(p) = out {
-                if leaves(&k, p.0) <= now {
-                    break;
-                }
-                drop(osis_base::costs::span("leaving: place back"));
-                moved(tx, tid, ak, &p.1);
-                out = tx.core.ix.leaving.get(&key).and_then(|s| s.range(..p).next_back().copied());
-            }
-            set_from(tx, tid, ak, Some((due, out)))?;
-            walk(tx, tid, ak, &k, now)
-        }
+        _ => Ok(()),
     }
 }
 
@@ -416,8 +329,7 @@ impl ToDate {
 /// validity flip, an un-merge) or turned dated (`true`, also on a dated aspect with no cursor
 /// yet: a row landing in history is told), every part is rowed again: O(the aspect's parts) row
 /// reads, no body read but to build held writes it has none of. A row that moves is marked for
-/// node-sync, and told where it crosses the clock; the cursor moves back past a row that lands
-/// in history before it; each aspect touched rearms. A transaction's end dates twice: the held
+/// node-sync, and told where it crosses the clock; the cursor follows by its verdict (`judge`). A transaction's end dates twice: the held
 /// writes say which bodies they hold, so a later pass follows what changed since the earlier.
 /// Debug builds check the rows written against the state (`check_rows`).
 pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
@@ -491,9 +403,10 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
             }
             if let Some(t) = new {
                 put_row(tx, &tid, &ak, (t, c))?;
-                let f = tx.core.ix.leave_from.get(&key).copied().unwrap_or((u64::MAX, None));
-                let out = if leaves(&k, t) > now { before(tx.core, &tid, &ak, f.1, (t, c)) } else { f.1 };
-                set_from(tx, &tid, &ak, Some((f.0, out)))?;
+                // an aspect with a row has a cursor, its verdict placing it (`judge`)
+                if !tx.core.ix.leave_from.contains_key(&key) {
+                    set_from(tx, &tid, &ak, Some(None))?;
+                }
             }
             if crossed && crate::engine::listing::listened(tx.core, &tid, &ak) {
                 tx.core.commits_named(tid, ak.clone(), c);
@@ -502,9 +415,8 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
         #[cfg(debug_assertions)]
         check_rows(tx, &tid, &ak, &checks)?;
         if fresh && !tx.core.ix.leave_from.contains_key(&key) {
-            set_from(tx, &tid, &ak, Some((u64::MAX, None)))?;
+            set_from(tx, &tid, &ak, Some(None))?;
         }
-        rearm(tx, &tid, &ak, &k)?;
     }
     Ok(())
 }
@@ -596,15 +508,11 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
         let mut r = Rd::new(k);
         let (tid, ak) = (r.tid()?, r.ak()?);
         let mut r = Rd::new(&v);
-        let due = r.u64()?;
         let out = if r.u8()? == 1 { Some((Ts::from_u64(r.u64()?).ok_or(Error::Corrupt("leaving cursor"))?, CommitId(r.arr()?))) } else { None };
         r.end()?;
-        Ok(((tid, ak), (due, out)))
+        Ok(((tid, ak), out))
     })?;
     for (k, f) in froms {
-        if f.0 != u64::MAX {
-            tx.core.ix.leave_due.insert(f.0, k.clone());
-        }
         tx.core.ix.leave_from.insert(k, f);
     }
     tx.core.timer_floor = 0;
@@ -632,4 +540,82 @@ pub(crate) fn forget_aspects(tx: &mut Tx<'_>, keys: impl IntoIterator<Item = (Ti
         tx.core.to_date.push(tid, ak, false);
     }
     Ok(())
+}
+
+/// The leaving table's place in the fixed order (`memo::Verdicts`).
+const STRATUM: u8 = 5;
+
+/// The leaving table (`Core::leaving`): where each aspect's cursor stands now.
+pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), From>;
+
+/// A new table, its subjects the aspects with a cursor (`Indexes::leave_from`).
+pub(crate) fn table(from: &crate::engine::maps::JMap<(Tid, Ak), From>) -> Table {
+    osis_base::memo::Verdicts::new("leaving", STRATUM, from.feed(), from.removals())
+}
+
+/// Where aspect `k`'s cursor stands now: the last of its places in replaced order that left
+/// history by the setting now, the time read through the memo clock (`leaves` is monotone in
+/// replaced-at, so the places out are a prefix, whichever place the walk starts from). Read from
+/// the cursor held, back while it is in history, then on while the next place left: O(the
+/// places it passes), and one confirming judgement after each act moves it.
+fn judge(st: &State, k: &(Tid, Ak)) -> From {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("leaving: judged", 1);
+    let (tid, ak) = (&k.0, &k.1);
+    let mut out = st.ix.leave_from.get(k).copied()?;
+    let kept = history::of(st, tid, ak);
+    // a place never leaving reads no time
+    let left = |p: &Place| {
+        let t = leaves(&kept, p.0);
+        t < FOREVER && st.time.reached(t)
+    };
+    while let Some(p) = out.filter(|p| !left(p)) {
+        out = places(st, tid, ak).and_then(|s| s.range(..p).next_back().copied());
+    }
+    while let Some(p) = first_after(st, tid, ak, out).filter(|p| left(p)) {
+        out = Some(p);
+    }
+    out
+}
+
+/// Moves every cursor whose verdict moved there (`judge`): each place it passes forward left
+/// history (`left`), each it passes back came back (`moved`, told). A memory transaction moves
+/// an ephemeral aspect's alone (it writes no durable row): the rest are given again at the next.
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+    let Some(mut t) = tx.core.leaving.take() else { return Ok(()) };
+    if !t.may_be_due() {
+        tx.core.leaving = Some(t);
+        return Ok(());
+    }
+    let keys = t.due(tx, |tx, k| tx.core.ix.leave_from.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.leave_from.get(k).is_none_or(|f| f == v));
+    let memory_only = tx.txn.is_memory();
+    let due: Vec<((Tid, Ak), From)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+    tx.core.leaving = Some(t);
+    let now = tx.now().0;
+    for ((tid, ak), to) in due {
+        let Some(from) = tx.core.ix.leave_from.get(&(tid, ak.clone())).copied() else { continue };
+        if to > from {
+            let mut out = from;
+            while let Some(p) = first_after(tx.core, &tid, &ak, out).filter(|p| Some(*p) <= to) {
+                left(tx, &tid, &ak, p, now)?;
+                out = Some(p);
+            }
+        } else {
+            let lo = to.map_or(Unbounded, Excluded);
+            let back: Vec<Place> = match (places(tx.core, &tid, &ak), from) {
+                (Some(s), Some(f)) => s.range((lo, Included(f))).copied().collect(),
+                _ => Vec::new(),
+            };
+            for p in back.into_iter().rev() {
+                moved(tx, &tid, &ak, &p.1);
+            }
+        }
+        set_from(tx, &tid, &ak, Some(to))?;
+    }
+    Ok(())
+}
+
+/// When a cursor's verdict next turns by the time alone (`memo::Verdicts::next`).
+pub(crate) fn next(core: &Core) -> Option<u64> {
+    core.leaving.as_ref().and_then(|t| t.next())
 }
