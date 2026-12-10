@@ -75,7 +75,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links, reach } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -96,6 +96,7 @@ impl State {
             side_roles: side_roles.share(),
             covers: covers.share(),
             followed_links: followed_links.clone(),
+            reach: reach.clone(),
         }
     }
 
