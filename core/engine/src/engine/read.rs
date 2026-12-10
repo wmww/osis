@@ -45,6 +45,11 @@ pub(crate) fn lookup_path(st: &State, tid: &Tid, path: &[osis_crdt::PathSeg]) ->
 }
 
 impl State {
+    /// The role timeline's roster of `thing` as a read gives it: none for a thing not here.
+    pub(crate) fn roster(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
+        if self.exists(thing) { self.roster_of(thing) } else { BTreeMap::new() }
+    }
+
     /// `thing`'s roster now, read on the memo clock up to the earliest `until` ahead in it, so a
     /// memo or follower reading it moves when the clock alone ends a role there, with a wake then
     /// (`Engine::clock_next`).
@@ -140,7 +145,7 @@ impl Engine {
         self.aspects_within(tid, None)
     }
 
-    /// `aspects`, each state read within `max` (`Tx::present_within`).
+    /// `aspects`, each state read within `max` (`Judge::present`).
     pub fn aspects_within(&self, tid: &Tid, max: Option<usize>) -> Result<Vec<Ak>> {
         self.view()?.aspects_within(tid, max)
     }
@@ -153,10 +158,7 @@ impl Engine {
 
     /// The role timeline's roster of `thing` (spec/permissions.md §1.1).
     pub fn roster(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
-        if !self.core.exists(thing) {
-            return BTreeMap::new();
-        }
-        self.core.roster_of(thing)
+        self.judged(|st| st.roster(thing))
     }
 
     /// This node's role on `tid` now (`rotation::node_role`, spec/sync-set.md §2 The node's role),
@@ -185,7 +187,7 @@ impl Engine {
     /// The epochs this node holds for `tid` (its own, opened ones with their
     /// establishment, or derived from its mint admin's).
     pub fn epochs(&self, tid: &Tid) -> Option<Arc<osis_keys::ThingEpochs>> {
-        self.core.held_epochs(tid)
+        self.judged(|st| st.held_epochs(tid))
     }
 
     /// Whether the creation record of `tid` is held here, durable or memory class.

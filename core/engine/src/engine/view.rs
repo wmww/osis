@@ -34,7 +34,7 @@ struct Inner {
     /// The wall clock reads judge at.
     clock: Arc<dyn osis_base::Clock>,
     /// `Core::sourced_elsewhere` as published.
-    away: BTreeSet<Tid>,
+    away: Arc<BTreeSet<Tid>>,
 }
 
 impl Engine {
@@ -104,7 +104,7 @@ impl View {
 
     /// The role timeline's roster of `thing` (spec/permissions.md §1.1).
     pub fn roster(&self, thing: &Tid) -> BTreeMap<Tid, Grant> {
-        self.judged(|st| if st.exists(thing) { st.roster_of(thing) } else { BTreeMap::new() })
+        self.judged(|st| st.roster(thing))
     }
 
     /// The role `thing` holds on `t` now as this node acts by it (`Engine::acting_role`).
@@ -365,6 +365,30 @@ mod tests {
         done.store(true, std::sync::atomic::Ordering::Release);
         let (last, reads) = reader.join().unwrap();
         assert!(reads > 0 && last <= 40);
+    }
+
+    // notes/engine.md, The time inside a judgement: a read judges at the later of the wall clock
+    // and the writer's time of the state it reads: a role past its `until` reads as ended before
+    // the writer steps, and one the writer saw end is not read back once the wall clock goes
+    // back, on a view or through the engine. spec: none (internal).
+    #[test]
+    fn a_read_judges_no_earlier_than_the_writer_of_its_state() {
+        let (mut lp, t) = world();
+        let h = Tid::PUBLIC;
+        let start = lp.peers[0].engine.wall();
+        let until = Time(start.0 + 1_000);
+        let grant = osis_schema::core_types::Grant { role: osis_base::Role::Read, until: Some(until), may_grant: false, retain: false, floor: None };
+        lp.peers[0].engine.grant(&t, &h, &grant).unwrap();
+        assert!(lp.peers[0].engine.roster(&t).contains_key(&h));
+        lp.peers[0].clock.set(Time(until.0 + 1));
+        let e = &lp.peers[0].engine;
+        assert!(!e.view().unwrap().roster(&t).contains_key(&h), "a view past the writer's time");
+        assert!(!e.roster(&t).contains_key(&h), "the engine's read past the writer's time");
+        both(&mut lp.peers[0].engine, t, 1);
+        lp.peers[0].clock.set(start);
+        let e = &lp.peers[0].engine;
+        assert!(!e.view().unwrap().roster(&t).contains_key(&h), "a view");
+        assert!(!e.roster(&t).contains_key(&h), "the engine's read");
     }
 
     // notes/principles.md, Check scaling: a value read on a view does the same work whatever

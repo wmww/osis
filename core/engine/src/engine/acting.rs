@@ -30,7 +30,7 @@ impl Engine {
     /// The role `thing` holds on `t` now as this node acts by it: its effective role
     /// (spec/permissions.md §1.7 Effective role) over the held grant writes.
     pub fn acting_role(&self, thing: &Tid, t: &Tid) -> Option<Role> {
-        self.core.role_now(thing, t)
+        self.judged(|st| st.role_now(thing, t))
     }
 
     /// Whether a client of this node, `thing`, reads `t` here now (`State::readable_by`), and this
@@ -38,7 +38,7 @@ impl Engine {
     /// moves back, where it is stale here and this node would serve it to a client as if current
     /// (notes/client-port.md §6).
     pub fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        !self.core.sourced_elsewhere.contains(t) && self.core.readable_by(thing, t)
+        !self.core.sourced_elsewhere.contains(t) && self.judged(|st| st.readable_by(thing, t))
     }
 
     /// The permission model's entitlement (spec/sync-judgement.md §1). False for what this node does not
@@ -97,12 +97,14 @@ impl Engine {
 
     /// The things `holder` holds a current grant on.
     pub fn grants_of(&self, holder: &Tid) -> Vec<Tid> {
-        let Some(tl) = self.core.timelines().get(holder) else { return Vec::new() };
-        let ts = self.acting_ts();
-        let grants = tl.edges_at(At::now(ts).point);
-        let mut out: Vec<Tid> = grants.targets(holder).copied().collect();
-        out.retain(|t| self.roster(t).contains_key(holder));
-        out
+        self.judged(|st| {
+            let Some(tl) = st.timelines().get(holder) else { return Vec::new() };
+            let ts = crate::flows::ts_at(st.time.now());
+            let grants = tl.edges_at(At::now(ts).point);
+            let mut out: Vec<Tid> = grants.targets(holder).copied().collect();
+            out.retain(|t| st.roster(t).contains_key(holder));
+            out
+        })
     }
 
     /// Whether this node holds `holder`'s current keys to seal a grant to it (spec/permissions.md

@@ -1675,14 +1675,6 @@ fn step_index(txn: &mut Transaction<'_>, tid: &Tid, ak: &Ak, t: Table, set: &mut
     Ok(true)
 }
 
-/// Notes the placement of the paged sequence at `p` damaged: missing, laid out anew by the next
-/// transaction writing the state.
-pub fn damaged(idx: &mut StatePages, p: &[Step]) {
-    if let Some(set) = idx.sets.get_mut(p) {
-        set.lose_place();
-    }
-}
-
 /// The paged sequences whose placement is to be laid out anew (`PageSet::relay`).
 pub fn unplaced(idx: &StatePages) -> Vec<Vec<Step>> {
     idx.sets.iter().filter(|(_, s)| s.relay).map(|(p, _)| p.clone()).collect()

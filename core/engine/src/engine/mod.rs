@@ -1304,7 +1304,7 @@ pub struct Core {
     pub(crate) wrote_on: Vec<Written>,
     /// Sync units the handle reads and writes at another node (`osis` sources): what is here of them
     /// may be behind, syncing or not (`readable_by`). `Engine::set_sourced` sets it.
-    pub(crate) sourced_elsewhere: BTreeSet<Tid>,
+    pub(crate) sourced_elsewhere: Arc<BTreeSet<Tid>>,
     /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
     pub(crate) kept_scopes: crate::sync::KeptScopes,
 }
@@ -2460,7 +2460,7 @@ impl Core {
             unit_of: memo::Memo::new("sync: unit of"),
             node_root: None,
             wrote_on: Vec::new(),
-            sourced_elsewhere: BTreeSet::new(),
+            sourced_elsewhere: Arc::default(),
             kept_scopes: Default::default(),
             pend: None,
             drops: None,
@@ -3219,6 +3219,13 @@ impl Engine {
     /// wakes stay as they are. None inside a computation, which judges at its own time.
     pub(crate) fn judging(&self) -> Option<memo::Judging> {
         (!memo::computing()).then(|| self.core.time.judging(self.wall().0.max(self.core.time.writer())))
+    }
+
+    /// `f` over the stamped state, judged as a read is (`judging`): `View`'s reads of the state
+    /// alone, on the live state.
+    pub(crate) fn judged<T>(&self, f: impl FnOnce(&State) -> T) -> T {
+        let _j = self.judging();
+        f(&self.core.st)
     }
 
     /// `f` judged as a read is (`judging`).

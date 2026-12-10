@@ -154,9 +154,10 @@ impl<'j, 'a> Judge<'j, 'a> {
         Ok(())
     }
 
-    /// The visible elements `r` (by index, clamped) of the sequence at `path` in `o`, as
-    /// `Tx::read_range` reads them: a paged one through its placement, else from the whole
-    /// sequence. `None` if absent or not a sequence.
+    /// The visible elements `r` (by index, clamped) of the sequence at `path` in `o`: a paged one
+    /// through its placement (`pages::seq_range`), loading only the pages holding them; else, or
+    /// where the placement is missing or names what its pages lack, from the whole sequence.
+    /// `None` if absent or not a sequence.
     pub(crate) fn read_range(&mut self, tid: &Tid, ak: &Ak, o: &mut Opened, path: &[osis_crdt::PathSeg], r: std::ops::Range<usize>) -> crate::error::Result<Option<osis_base::Value>> {
         use super::pages;
         if let Some(idx) = o.pages.as_mut().filter(|i| !i.whole())
@@ -172,7 +173,8 @@ impl<'j, 'a> Judge<'j, 'a> {
     }
 
     /// Whether `o` is present (`Fragment::present`), within `bound`: its pieces up to the first
-    /// present one, as `Tx::present_within` reads them.
+    /// present one (`osis_crdt::each_piece`; a state is present iff a write in it survives, and
+    /// each piece holds what prunes its writes).
     pub(crate) fn present(&mut self, tid: &Tid, ak: &Ak, o: &Opened, bound: super::pages::Bound) -> crate::error::Result<bool> {
         if let Some(idx) = o.pages.as_ref().filter(|i| !i.whole()) {
             let skeleton = o.f.reduced(idx.paths());

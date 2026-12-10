@@ -376,32 +376,6 @@ impl Tx<'_> {
         Ok(out)
     }
 
-    /// The visible elements `r` (by index, clamped) of the sequence at `path` (op path segments):
-    /// a paged one through its placement (`pages::seq_range`), loading only the pages holding
-    /// them; else, or where the placement is missing or damaged (laid out anew by the next
-    /// transaction writing the state, `settle_placements`), from the whole sequence. `None` if
-    /// absent or not a sequence.
-    pub fn read_range(&mut self, tid: &Tid, ak: &Ak, path: &[osis_crdt::PathSeg], r: std::ops::Range<usize>) -> Result<Option<osis_base::Value>> {
-        self.load_lazy(tid, ak)?;
-        if self.held_in_part(tid, ak)
-            // an empty sequence reads whole (its presence)
-            && let Some(pages::Ranged::Read(p, dots, total)) = self.with_pages(tid, ak, |txn, idx, f| pages::seq_range(txn, tid, ak, idx, f, path, r.clone()))?
-            && total > 0
-        {
-            match self.cached(tid, ak).and_then(|f| f.at_steps(&p)).and_then(|s| s.read_elems(&dots)) {
-                Some(v) => return Ok(Some(v)),
-                // a placement naming what its pages lack
-                None => {
-                    if let Some(idx) = self.core.pages.get_mut(&(*tid, ak.clone())) {
-                        pages::damaged(idx, &p);
-                    }
-                }
-            }
-        }
-        self.ensure_paths(tid, ak, &[path.to_vec()])?;
-        Ok(self.cached(tid, ak).and_then(|f| f.at(path)).filter(Fragment::present).and_then(|s| s.read_elems(&s.visible_range(r)?)))
-    }
-
     /// Loads what joining a delta with this touch reads and rewrites (`pages::ensure_touch`;
     /// `None`: everything).
     pub fn ensure_touch(&mut self, tid: &Tid, ak: &Ak, touch: &pages::Touch) -> Result<()> {
@@ -546,20 +520,6 @@ impl Tx<'_> {
             each(f)?;
         }
         Ok(())
-    }
-
-    /// Whether the state of `(tid, ak)` is present (`Fragment::present`), holding at most `max`
-    /// of it (`reading`): its pieces up to the first present one (`each_piece`; a state is
-    /// present iff a write in it survives, and each piece holds what prunes its writes).
-    pub fn present_within(&mut self, tid: &Tid, ak: &Ak, max: Option<usize>) -> Result<bool> {
-        self.reading(tid, ak, max, |tx| {
-            let mut present = false;
-            tx.each_piece(tid, ak, false, &mut |f| {
-                present = f.present();
-                Ok(present)
-            })?;
-            Ok(present)
-        })
     }
 
     /// The whole state of `(tid, ak)`.

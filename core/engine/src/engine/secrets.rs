@@ -590,7 +590,7 @@ pub(crate) fn usable_role_now(st: &crate::engine::State, who: &Tid, t: &Tid) -> 
 impl crate::Engine {
     /// [`usable_role`]: `role` on `t` as this node can use it now.
     pub fn usable_role(&self, t: &Tid, role: Option<Role>) -> Option<Role> {
-        usable_role(&self.core, t, role)
+        self.judged(|st| usable_role(st, t, role))
     }
 }
 
