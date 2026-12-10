@@ -2579,3 +2579,29 @@ fn tenure_reads(n: usize) -> u64 {
 fn tenure_judgements_read_the_holders_writes() {
     linear("keys: path writes read", tenure_reads(3), tenure_reads(30));
 }
+
+/// One more write on a thing at a node holding `n` commits on it: the held commits' asks judged
+/// (`sync::missing`, each held commit a subject).
+fn asks_judged(n: usize) -> u64 {
+    let (mut lp, t) = one_thing();
+    let set = |lp: &mut LocalPeer, i: usize| {
+        let mut m = Mutation::new();
+        m.set(t, &ak(&format!("u:a{i:04}.0")), &s("v")).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+    };
+    for i in 0..n {
+        set(&mut lp, i);
+    }
+    osis_base::costs::take();
+    set(&mut lp, n);
+    osis_base::costs::take().into_iter().filter(|x| x.0 == "asks: judged").map(|x| x.2).sum()
+}
+
+// spec/sync-judgement.md §4 (Asked by ID); notes/test-scale.md, Scale: a write judges the asks of
+// the commits it moved, not every held commit's.
+#[test]
+fn a_write_judges_the_asks_it_moves() {
+    let (small, big) = (asks_judged(5), asks_judged(50));
+    assert!(small > 0, "the new commit's ask judged");
+    flat("asks judged", small, big);
+}

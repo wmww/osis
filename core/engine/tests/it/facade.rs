@@ -504,6 +504,23 @@ fn a_locators_target_awaits_its_record() {
     }
 }
 
+// spec/commits.md §4 (Records: learned once something awaits it): a record kept loose across a
+// reload is learned once a commit comes to await it, as without one
+// (`a_forged_record_in_a_record_blob_names_no_other_thing`). Fails with the loose records table
+// built anew at the reload: its subjects are the records kept from then on.
+#[test]
+fn a_record_kept_loose_over_a_reload_is_learned_once_awaited() {
+    let (mut lp, d) = crate::flows::account_two_nodes();
+    let ds = Unit::thing(d);
+    let u = unshared_thing(&mut lp, d);
+    let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
+    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
+    lp.peers[1].engine.reload().unwrap();
+    assert!(lp.peers[1].engine.carries_loose(&id), "nothing awaits u yet: loose");
+    later_write_on(&mut lp, u);
+    assert!(lp.peers[1].engine.core.created(&u).is_some(), "learned once awaited");
+}
+
 /// Peer 0 writes on `u` and peer 1 ingests that commit alone (`u`'s record not with it): it
 /// awaits `u`'s record there.
 fn later_write_on(lp: &mut LocalPeer, u: Tid) {
