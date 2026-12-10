@@ -10,7 +10,7 @@
 | replaying a seed, harness env vars, seed runners, copied worlds, debug checks | notes/test-harnesses.md |
 | counting instructions, profiling, the default-test cost | notes/test-harnesses.md, Measuring |
 | footguns | notes/build.md, Footguns; notes/test-harnesses.md, Harness footguns |
-| held-set and rotation properties, crdt/roles/held models, TLA+, vectors, fuzz | notes/test-properties.md |
+| held-set and rotation properties, crdt and roles models, TLA+, vectors, fuzz | notes/test-properties.md |
 | the simulator | notes/test-sim.md |
 | scale checks, budgets, benches, memory checks, performance targets | notes/test-scale.md |
 | forensic, metadata and negative tests, security reviews | notes/test-security.md |
