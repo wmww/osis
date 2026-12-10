@@ -56,9 +56,9 @@
 //!   `first_by_right`).
 //! - **Trust sets.** A trusted lowering R of grant h seeds D with the held grant-class commits
 //!   ordered before R whose path holds h, R's list does not name and whose need at h R's value
-//!   does not meet (`Rules::seeds_by_need`); a trusted write the
-//!   settled walk does not apply is void and loses its seeds, all void ones at once, and the
-//!   walk is redone.
+//!   does not meet (`Rules::seeds_by_need`); of the trusted writes the settled walk does not
+//!   apply, those it does not apply with the others untrusted either are void (all of them where
+//!   none is: `Rules::void_alone`), lose their seeds, and the walk is redone.
 //! - **Disputes** (`disputes`): a held explicit lowering of another holder's grant (no
 //!   self-removal or may-grant grant: `Candidates`), not trusted, whose trust changes the reading.
 //! - **May-grant and finalizes** (notes/write-path.md §1 G1 to G5). A grant carries a

@@ -3067,7 +3067,7 @@ fn an_end_judged_at_its_key_lets_an_idle_write_lengthen_a_grant() {
     assert!(rd.void == Set::from([r]) && rd.applied.contains(&end) && !rd.applied.contains(&g) && rd.state[&(B, A)] == (Admin, Some(7)), "{rd:?}");
     let without = judge(&w, &at_key, &v.clone().without(&[g]));
     assert!(!without.applied.contains(&end) && without.state[&(B, A)] == (Admin, Some(5)), "{without:?}");
-    let fx: Vec<Id> = effects(&w, &at_key, &v, &rd).into_iter().filter(|e| e.observed).map(|e| e.id).collect();
+    let fx: Vec<Id> = effects(&w, &at_key, &v, &rd).into_iter().filter(|e| e.observed && e.shown).map(|e| e.id).collect();
     assert_eq!(fx, vec![g]);
     assert_eq!(fight_among(&w, &at_key, &v, &rd, &[g]).gains, Set::from([g]));
     let rd = judge(&w, &Rules::fixed(), &v);
