@@ -889,10 +889,6 @@ impl Engine {
     /// (E's header and parts, the givers' boxes and evidence); a removed node forges none of them,
     /// and the copy is checked against E's header as any copy (spec/sync-judgement.md §2 Copies).
     pub(crate) fn readable_excerpt(&mut self, g: &Tid, c: &CommitId) -> Result<Option<crate::per_unit::Parts>> {
-        #[cfg(test)]
-        if READABLE_EXCERPTS_OFF.with(std::cell::Cell::get) {
-            return Ok(None);
-        }
         let Some(h) = self.header(c) else { return Ok(None) };
         if !h.kind.is_role() {
             return Ok(None);
@@ -1162,13 +1158,6 @@ pub enum Cert<'a> {
 pub struct CertEpochs {
     pub commits: BTreeMap<CommitId, Epoch>,
     pub records: BTreeMap<Tid, Epoch>,
-}
-
-#[cfg(test)]
-thread_local! {
-    /// Tests: readable excerpts disabled on this thread (`Engine::readable_excerpt` gives none), so a
-    /// differential shows what the rule decides.
-    pub(crate) static READABLE_EXCERPTS_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
 /// The order certificate epochs are least by (spec/crypto.md §4): n, ties by lowest nonce.

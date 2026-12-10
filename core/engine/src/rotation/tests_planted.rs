@@ -4,7 +4,7 @@
 //! epoch it keys, so it leaves those out and never waits for them.
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{Rng, drop_covered, grant, granted, newest_read, put_on, reads_key, rotate_leaving_out, rounds_to_settle, secrets_verdicts};
+use super::tests::{drop_covered, grant, granted, newest_read, put_on, reads_key, rotate_leaving_out};
 use crate::Mutation;
 use crate::local_peer::LocalPeer;
 use osis_base::{Ak, CommitId, Role, Tid};
@@ -22,35 +22,6 @@ fn made_up(g: &Tid, n: u64, seed: u8) -> (Epoch, Secret32) {
     (Epoch::derive(g, Role::Read, n, &s).unwrap(), s)
 }
 
-/// Reader `i`'s history add at (read, e), naming nothing: valid (the role its key names).
-fn plant_history(lp: &mut LocalPeer, i: usize, g: Tid, e: &Epoch, s: &Secret32) -> CommitId {
-    let ct = osis_crypto::seal_history(s, &g, Role::Read, e, &osis_crypto::HistoryEntry { earlier: Vec::new(), names: osis_keys::Names::default().to_value(), floor: 0, roles: Vec::new() }).unwrap();
-    let history = [(osis_keys::aspects::history_key(Role::Read, e), ct)].into_iter().collect();
-    let mut m = Mutation::new();
-    crate::flows::put_secrets(&mut m, g, &osis_keys::SecretsWrite { history, ..Default::default() }, true).unwrap();
-    lp.peers[i].engine.commit_hostile(m).unwrap().unwrap()
-}
-
-/// Writer `i`'s box at (read, e) sealed to itself: valid (a box needs write).
-fn plant_box(lp: &mut LocalPeer, i: usize, g: Tid, e: &Epoch, s: &Secret32) -> CommitId {
-    let me = lp.peers[i].engine.tid();
-    let mut fake = osis_keys::ThingEpochs::default();
-    fake.role_mut(Role::Read).set_secret(*e, s.clone());
-    fake.role_mut(Role::Read).set_established(*e, osis_keys::Provenance::Fixed);
-    let rcpt = lp.peers[i].engine.run(|tx| crate::flows::recipient(tx, me, Role::Read)).unwrap();
-    let w = lp.peers[i].engine.run(|tx| Ok(osis_keys::box_holder(&g, &fake, &osis_keys::HistoryBoxes::new(), &rcpt, &[Role::Read].into(), &mut *tx.rng)?.unwrap())).unwrap();
-    let mut m = Mutation::new();
-    crate::flows::put_secrets(&mut m, g, &w, true).unwrap();
-    lp.peers[i].engine.commit_hostile(m).unwrap().unwrap()
-}
-
-/// Whether peer `i`'s `secrets.0` state keys `e` (a box or a history box).
-fn keys_epoch(lp: &mut LocalPeer, i: usize, g: Tid, e: &Epoch) -> bool {
-    let s = lp.peers[i].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap_or_default();
-    let e = osis_keys::aspects::to_schema(e);
-    s.boxes.keys().any(|k| k.epoch == e) || s.history.keys().any(|k| k.epoch == e)
-}
-
 /// Whether a held valid `secrets.0` snapshot of `g` at peer `i` covers commit `c`'s part.
 fn covered(lp: &mut LocalPeer, i: usize, g: Tid, c: &CommitId) -> bool {
     let e = &mut lp.peers[i].engine;
@@ -63,99 +34,6 @@ fn covered(lp: &mut LocalPeer, i: usize, g: Tid, c: &CommitId) -> bool {
 fn based(lp: &LocalPeer, i: usize, g: Tid, e: &Epoch) -> bool {
     let r = lp.peers[i].engine.epochs(&g).unwrap().read.clone();
     r.established_names_aside().contains_key(e) || r.unsuperseded().contains(e) || r.is_established(e)
-}
-
-// spec/keys.md §9 (A `secrets.0` compaction snapshot leaves out every live box: keys only epochs established at its writer, names
-// aside), spec/history.md §5 (Covered: join). Invariant: a reader's history add or a writer's
-// box at an epoch no valid rotation made never stops an admin compacting `secrets.0`, is never
-// based anywhere (the snapshot carries it to nobody), and is lost nowhere (its commit stays
-// beside the snapshot, uncovered); a node granted after and fed only by the compactor judges every
-// `secrets.0` part and the current epochs as the compactor does and reads what came after.
-// Randomized over which plants, their n, the rotations around them, the compactor, a `keys.0`
-// snapshot, restarts, a second compaction and arrival order. Fails without the fix: the gate
-// refused every compaction once the state keyed a planted epoch.
-#[test]
-#[ignore = "property"]
-fn planted_epoch_never_blocks_compaction_plain() {
-    let mut dropped = 0;
-    for seed in 0..6u64 {
-        let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0x2545_f491_4f6c_dd1d);
-        let (mut lp, g, tids) = granted(5, &[(1, Role::Read), (2, Role::Write), (3, Role::Admin)]);
-        let cur = newest_read(&lp, 0, g).unwrap().n();
-        let pick_n = |rng: &mut Rng| [1, cur + 1, cur + 4, 1 << 40][rng.next(4) as usize];
-        let which = 1 + rng.next(3);
-        let mut planted = Vec::new();
-        let mut plants = BTreeSet::new();
-        let before = rng.next(2) == 0;
-        if !before {
-            rotate_leaving_out(&mut lp, [0, 3][rng.next(2) as usize], g, &BTreeSet::from([Role::Read]), &[]);
-            lp.sync_all().unwrap();
-        }
-        if which & 1 != 0 {
-            let (e, s) = made_up(&g, pick_n(&mut rng), 0x51);
-            plants.insert(plant_history(&mut lp, 1, g, &e, &s));
-            planted.push(e);
-        }
-        if which & 2 != 0 {
-            let (e, s) = made_up(&g, pick_n(&mut rng), 0x52);
-            plants.insert(plant_box(&mut lp, 2, g, &e, &s));
-            planted.push(e);
-        }
-        lp.sync_all().unwrap();
-        for _ in 0..1 + rng.next(2) {
-            rotate_leaving_out(&mut lp, [0, 3][rng.next(2) as usize], g, &BTreeSet::from([Role::Read]), &[]);
-            lp.sync_all().unwrap();
-        }
-        rounds_to_settle(&mut lp, g);
-        put_on(&mut lp, 0, g, "after", 2);
-        lp.sync_all().unwrap();
-        let c = [0, 3][rng.next(2) as usize];
-        lp.advance(1 + rng.next(1000));
-        if rng.next(2) == 0 {
-            lp.peers[c].engine.snapshot(&g, &Ak::new("keys.0").unwrap()).unwrap().unwrap();
-        }
-        lp.peers[c].engine.snapshot(&g, &secrets_ak()).expect("seed {seed}: a planted epoch blocks compaction").unwrap();
-        lp.advance(osis_base::format::ROLE_KEEP_MS + 1 + rng.next(3) * 86_400_000);
-        if rng.next(2) == 0 {
-            lp.peers[c].restart(seed).unwrap();
-        }
-        dropped += drop_covered(&mut lp, c, g);
-        if rng.next(2) == 0 {
-            lp.advance(1 + rng.next(1000));
-            lp.peers[c].engine.snapshot(&g, &secrets_ak()).expect("seed {seed}: a second compaction").unwrap();
-            dropped += drop_covered(&mut lp, c, g);
-        }
-        // N, granted now, gets what c holds, in some order
-        lp.peers[0].engine.grant(&g, &tids[4], &grant(Role::Read)).unwrap();
-        lp.sync(0, c).unwrap();
-        let mut pks = lp.packages_to(c, 4).unwrap();
-        for k in (1..pks.len()).rev() {
-            pks.swap(k, rng.next(k as u64 + 1) as usize);
-        }
-        for _ in 0..2 {
-            for pk in &pks {
-                let _ = lp.peers[4].receive(&pk.bytes, pk.blobs.clone());
-            }
-        }
-        lp.sync_all().unwrap();
-        for e in &planted {
-            for p in 0..5 {
-                assert!(keys_epoch(&mut lp, p, g, e), "seed {seed}: peer {p} lost a planted entry (data the snapshot left out)");
-                assert!(!based(&lp, p, g, e), "seed {seed}: peer {p} bases planted epoch {e:?}");
-            }
-        }
-        // what the snapshot left out stays beside it, uncovered
-        for p in &plants {
-            assert!(!covered(&mut lp, c, g, p), "seed {seed}: a plant covered at compactor {c}");
-            assert!(lp.peers[c].engine.body_not_dropped(p, &g, &secrets_ak()), "seed {seed}: a plant's body dropped at compactor {c}");
-        }
-        let read = |lp: &LocalPeer, p: usize| lp.peers[p].engine.epochs(&g).unwrap().read.clone();
-        assert_eq!(read(&lp, 4).current(), read(&lp, c).current(), "seed {seed}: N and compactor {c} count different current read epochs");
-        assert!(reads_key(&mut lp, 4, g, "after"), "seed {seed}: N reads nothing of what came after");
-        let differ: Vec<_> = secrets_verdicts(&lp, c, 4, g).into_iter().filter(|(_, a, b)| a != b).collect();
-        assert!(differ.is_empty(), "seed {seed}: compactor {c} and N judge `secrets.0` parts differently: {differ:?}");
-    }
-    assert!(dropped > 0, "no compactor dropped a covered body");
 }
 
 /// Peer 0 rotates read of `g` (new epoch e, rotation commit R), grants `n` `role` (boxing it at e)

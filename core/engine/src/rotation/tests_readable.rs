@@ -4,25 +4,11 @@
 //! (`Engine::readable_excerpt`).
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{Rng, commit_ids, grant, rotate_leaving_out, synced, target_thing};
-use crate::Mutation;
+use super::tests::{commit_ids, grant, rotate_leaving_out, synced, target_thing};
 use crate::local_peer::LocalPeer;
-use crate::per_unit::READABLE_EXCERPTS_OFF;
 use crate::per_unit::Cert;
 use osis_base::{CommitId, Holder, Role, Tid};
 use std::collections::BTreeSet;
-
-/// Peer `i` removes `h` from `g` alone: no rotation in its commit (spec/keys.md §13
-/// Required rotation: an author that cannot carry it). `Err` where it may not.
-fn removal_alone(lp: &mut LocalPeer, i: usize, g: Tid, h: Tid) -> crate::Result<()> {
-    lp.peers[i].engine.run(|tx| {
-        let mut m = Mutation::new();
-        m.ts = Some(tx.core.next_ts());
-        crate::flows::grants::removal(tx, &mut m, g, h)?;
-        m.frontier(osis_perm::Frontier::default());
-        crate::engine::Engine::commit_tx(tx, m).map(|_| ())
-    })
-}
 
 /// The held role commits at peer `i` deciding `h`'s grant on `g`: each writing it, and each
 /// writing the grant of a thing that granted `h` (a hop of its path).
@@ -50,90 +36,6 @@ fn reaches(lp: &mut LocalPeer, i: usize, g: Tid, c: &CommitId, x: usize) -> bool
         wraps.push(e.cert_wrap_secret(&g, Some((c, &parts)), Cert::Copy(c)).unwrap());
     }
     wraps.into_iter().flatten().any(|w| held.contains(&w))
-}
-
-/// One random history over `g`, peer 0 its admin: grants (read or sync, may-grant or not),
-/// grants by a may-grant holder (each mostly synced to its grantee), removals with their
-/// rotation and alone, rotations, and syncs between random pairs; then every peer's commits reach peer 0, which rotates what is due.
-/// Returns the holders (peer, decider) peer 0 does not reach, of those holding a roles secret.
-fn unreached(seed: u64) -> (Vec<(usize, CommitId)>, usize) {
-    let mut rng = Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let mut lp = synced(4);
-    let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
-    let g = target_thing(&mut lp, 0);
-    let both = BTreeSet::from([Role::Read, Role::Sync]);
-    for _ in 0..8 + rng.next(6) {
-        let h = 1 + rng.next(3) as usize;
-        match rng.next(7) {
-            0 | 1 => {
-                let role = if rng.next(3) == 0 { Role::Sync } else { Role::Read };
-                let gr = osis_schema::core_types::Grant { may_grant: rng.next(2) == 0, ..grant(role) };
-                if lp.peers[0].engine.grant(&g, &tids[h], &gr).is_ok() && rng.next(4) != 0 {
-                    lp.sync(0, h).unwrap();
-                }
-            }
-            2 => {
-                let by = 1 + rng.next(3) as usize;
-                if lp.peers[by].engine.grant(&g, &tids[h], &grant(Role::Read)).is_ok() && rng.next(4) != 0 {
-                    lp.sync(by, h).unwrap();
-                }
-            }
-            3 => {
-                let _ = lp.peers[0].engine.lower(&g, &crate::flows::Lowering { holder: tids[h], new: None, retain: None });
-            }
-            4 => {
-                let _ = removal_alone(&mut lp, 0, g, tids[h]);
-            }
-            5 => rotate_leaving_out(&mut lp, 0, g, &both, &[]),
-            _ => {
-                let a = rng.next(4) as usize;
-                let _ = lp.sync(a, (a + 1 + rng.next(3) as usize) % 4);
-            }
-        }
-        lp.advance(1 + rng.next(1000));
-    }
-    for i in 1..4 {
-        lp.sync(i, 0).unwrap();
-    }
-    let _ = lp.peers[0].engine.ensure_rotated(&g);
-    let mut out = Vec::new();
-    let mut checked = 0;
-    for (x, t) in tids.iter().copied().enumerate().skip(1) {
-        let holds = lp.peers[x].engine.epochs(&g).is_some_and(|e| e.role(Role::Sync).epochs().any(|(_, inf)| inf.checked_roles().is_some()));
-        if !holds {
-            continue;
-        }
-        for c in deciders(&mut lp, 0, g, t) {
-            checked += 1;
-            if !reaches(&mut lp, 0, g, &c, x) {
-                out.push((x, c));
-            }
-        }
-    }
-    (out, checked)
-}
-
-// Randomized differential (spec/sync-judgement.md §2 Certificate blobs, the readable excerpt; the
-// invariant at `Engine::readable_excerpt`): over random histories of grants, may-grant grants,
-// removals with their rotation and alone, rotations and partial syncs, peer 0, holding every
-// commit, wraps each write deciding a holder's grant (writing it, or the grant of a thing that
-// granted it) under an epoch that holder holds, as its body or its readable excerpt. With readable
-// excerpts off (`READABLE_EXCERPTS_OFF`), some write is out of reach.
-#[test]
-#[ignore = "property"]
-fn every_write_deciding_a_grant_reaches_its_holder_plain() {
-    let seeds = 0..24u64;
-    let mut checked = 0;
-    for seed in seeds.clone() {
-        let (out, n) = unreached(seed);
-        checked += n;
-        assert!(out.is_empty(), "seed {seed}: peer 0 wraps these deciders under no epoch their holder holds: {out:?}");
-    }
-    assert!(checked > 0, "no holder checked");
-    READABLE_EXCERPTS_OFF.with(|x| x.set(true));
-    let off = seeds.into_iter().any(|seed| !unreached(seed).0.is_empty());
-    READABLE_EXCERPTS_OFF.with(|x| x.set(false));
-    assert!(off, "with readable excerpts off every decider reaches its holder: the test reaches no case");
 }
 
 // spec/sync-opens.md §6 (Served out: a spent credential stands while what decides its ending

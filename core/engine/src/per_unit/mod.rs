@@ -14,5 +14,4 @@ pub(crate) mod unread;
 pub use blobs::{Body, Cert, CertEpochs, HeadKeys, OpenedBlob, Sealed, fetch_order, frame_envelope};
 pub use blobs::BodyCtx;
 #[cfg(test)]
-pub(crate) use blobs::READABLE_EXCERPTS_OFF;
 pub use certs::{Certs, Parts, Walk};
