@@ -249,7 +249,7 @@ pub(crate) fn op<V: View>(w: &mut Writer, text: bool, s: Option<&dyn SeqRead>, v
             *out.elems_mut() = move_writes(w, p, i0..i1 + 1, pred, dest, &|d| s.holding(d).is_some_and(|e| !e.pos.is_empty()));
             let d = w.delta_stamp();
             for dot in dots {
-                let c = s.rec(dot).and_then(SeqElem::held_char);
+                let c = s.rec(dot).and_then(|e| e.held_char().map(|x| x.0));
                 let el = out.elems_mut().entry(dot.clone()).or_insert_with(SeqElem::bare);
                 el.deleted = Some((d.clone(), false));
                 el.undel = c;
@@ -381,9 +381,10 @@ pub(crate) fn undo<V: View>(w: &mut Writer, undone: &Seq, cur: Option<&Seq>, bef
                 if text {
                     // undelete carrying the content
                     let c = [pre, now].into_iter().flatten().find_map(SeqElem::held_char);
-                    if c.is_some() {
-                        w.copy_dot(dot);
+                    if let Some((_, by)) = c {
+                        w.copy_dot(by.map_or(dot, |f| &f.dot));
                     }
+                    let c = c.map(|x| x.0);
                     out.elems_mut().insert(dot.clone(), SeqElem { deleted: Some((r.clone(), false)), undel: c, ..SeqElem::bare() });
                 } else if let Some(SeqContent::Frag(f)) = pre.map(|e| &e.content)
                     && let Some(v) = f.read()

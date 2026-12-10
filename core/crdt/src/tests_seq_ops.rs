@@ -2064,3 +2064,28 @@ fn compact_never_ranges_falling_creations() {
     let created: Vec<Dot> = crate::seq_span::expand(s.elems().clone()).into_iter().filter(|(_, e)| e.created.is_some()).map(|(d, _)| d).collect();
     assert_eq!(created, vec![Dot::new(node(1), 2)], "the element created above the reset alone keeps its creation");
 }
+
+/// spec/history.md §14 Undo expiry, spec/crdt.md §4.7: a text char shown by an undelete is that
+/// undelete's value, so an undo writing it back copies the undelete's write, not the creation's.
+#[test]
+fn undo_copies_an_undeletes_char() {
+    use crate::seq::{Anchor, Seq, SeqElem};
+    use crate::stamp::{Dot, Stamp};
+    let st = |n: u8| Stamp { ts: ts(u64::from(n) << 16), dot: Dot::new(node(n), 1) };
+    let d = st(1).dot;
+    // node 1's creation, its char dropped under node 2's undelete carrying it
+    let el = SeqElem { created: Some((st(1), Anchor::Head)), pos: vec![(st(1), Anchor::Head, None)], deleted: Some((st(2), false)), undel: Some('a'), ..SeqElem::bare() };
+    let text = |el: SeqElem| Fragment::Seq(Seq::new(true, Default::default(), [(d.clone(), el)].into_iter().collect()));
+    let before = text(el);
+    let mut out = std::collections::BTreeSet::new();
+    before.origin_dots(&mut out);
+    assert_eq!(out, [st(2).dot].into(), "the content read");
+    // node 3 deletes it; its undo writes the char back
+    let del = text(SeqElem { deleted: Some((st(3), true)), ..SeqElem::bare() });
+    let state = joined(&before, &del);
+    let src = node(3);
+    let u = Undone { delta: &del, source: &src, range: CounterRange { lo: 1, hi: 2 } };
+    let mut w = Writer::new(ts(4 << 16), node(4), 1);
+    assert!(undo(&mut w, &u, &state, &before, &text_view()).unwrap().is_some());
+    assert_eq!(*w.copied(), [st(2).dot].into(), "the undo's copies");
+}

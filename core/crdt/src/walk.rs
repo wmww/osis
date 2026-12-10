@@ -298,7 +298,7 @@ impl Sink for Any<'_> {
 
 /// `Fragment::origin_dots`: a write's content an undo copies, so a tombstone's or deleted
 /// element's content is not walked and a sequence element's own writes, which carry none, not
-/// taken.
+/// taken; a text element's shown char is its creation's or an undelete's (§4.7).
 struct OriginDots<'a>(&'a mut std::collections::BTreeSet<Dot>);
 
 impl Sink for OriginDots<'_> {
@@ -309,14 +309,13 @@ impl Sink for OriginDots<'_> {
         false
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
-        let (d, live) = match r {
-            Rec::Elem(d, x) => (d, x.frag.is_some()),
-            Rec::Entry(id, e) => (&id.dot, e.created.is_some() || e.frag.is_some()),
-            Rec::Seq(d, el, _) => (d, !el.deletes()),
+        let d = match r {
+            Rec::Elem(d, x) => x.frag.is_some().then_some(d),
+            Rec::Entry(id, e) => (e.created.is_some() || e.frag.is_some()).then_some(&id.dot),
+            Rec::Seq(d, el, true) => el.char_by().map(|(_, by)| by.map_or(d, |f| &f.dot)),
+            Rec::Seq(d, el, false) => (!el.deletes()).then_some(d),
         };
-        if !live {
-            return Next::NoContent;
-        }
+        let Some(d) = d else { return Next::NoContent };
         self.0.insert(d.origin().clone());
         Next::On
     }
@@ -381,17 +380,14 @@ impl Sink for Valued<'_> {
     }
 }
 
-/// `Fragment::copy_index`: the dots of the writes held. `Derived` writes, an embedded char's
-/// creation and its position write, are copies of the register's write (§7), whose dot the
-/// register gives; others' writes on embedded chars are not.
+/// `Fragment::copy_index`: the origin dots of the writes held (an embedded char's creation is
+/// its register write's, §7).
 pub(crate) struct Copies(pub(crate) std::collections::BTreeSet<Dot>);
 
 impl Sink for Copies {
     const EXPAND: bool = true;
     fn put(&mut self, _: &[Place], _: Kind, s: &Stamp) -> bool {
-        if !s.dot.src.is_derived() {
-            self.0.insert(s.dot.clone());
-        }
+        self.0.insert(s.dot.origin().clone());
         false
     }
 }

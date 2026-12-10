@@ -239,19 +239,26 @@ impl SeqElem {
     /// it). An undelete whose char is gone (expired, purged, never carried) hides the element:
     /// it has no char to read.
     pub(crate) fn char(&self) -> Option<char> {
+        self.char_by().map(|x| x.0)
+    }
+    /// `char` with the write it is the value of (§4.7): an undelete's flag write, or `None` for
+    /// the creation.
+    pub(crate) fn char_by(&self) -> Option<(char, Option<&Stamp>)> {
         let (c, _) = self.created.as_ref()?;
         match &self.deleted {
-            Some((f, false)) if f >= c => self.undel,
+            Some((f, false)) if f >= c => self.undel.map(|u| (u, Some(f))),
             Some((f, true)) if f >= c => None,
-            _ => if let SeqContent::Char(c) = self.content { Some(c) } else { None },
+            _ => if let SeqContent::Char(c) = self.content { Some((c, None)) } else { None },
         }
     }
     /// A char the record holds for the element, shown or not (paste, undo): the winning write's
-    /// first (an undelete's under a winning flag, else the creation's), else the other.
-    pub(crate) fn held_char(&self) -> Option<char> {
+    /// first (an undelete's under a winning flag, else the creation's), else the other; with
+    /// the write it is the value of, as `char_by`.
+    pub(crate) fn held_char(&self) -> Option<(char, Option<&Stamp>)> {
         self.created.as_ref()?;
-        let c = if let SeqContent::Char(c) = self.content { Some(c) } else { None };
-        if self.win_flag().is_some() { self.undel.or(c) } else { c.or(self.undel) }
+        let c = if let SeqContent::Char(c) = self.content { Some((c, None)) } else { None };
+        let u = self.undel.zip(self.deleted.as_ref()).map(|(u, f)| (u, Some(&f.0)));
+        if self.win_flag().is_some() { u.or(c) } else { c.or(u) }
     }
     /// Text: the flag write winning the char register (§5.7): one at or above the creation, or
     /// any without a creation held. One below the creation is held, beaten.
