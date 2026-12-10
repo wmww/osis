@@ -1961,7 +1961,12 @@ fn a_writer_left_unboxed_rotates_first_then_writes_through_different_holders_in_
     lp.refer(0, h, d);
     spread(&mut lp);
     lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
-    spread_sealed(&mut lp);
+    // to account 2 alone: the admin, finding the epoch leaves holders out with nothing recorded,
+    // would re-key first (spec/keys.md §11)
+    lp.know_all().unwrap();
+    let ids = lp.peers[1].engine.commit_ids();
+    let pks = lp.sealed(1, &ids).unwrap();
+    lp.deliver_sealed(2, &pks).unwrap();
     assert_eq!(newest_read(&lp, 2, d), None, "account 2 is left unboxed at D's current epoch");
     let old = newest_read(&lp, 1, d).unwrap();
     let mut m = Mutation::new();

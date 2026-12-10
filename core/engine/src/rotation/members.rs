@@ -817,10 +817,8 @@ pub(crate) fn unrecorded_out(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Re
     if super::role_boxed(tx.core, a, r).is_none() {
         return Ok(Vec::new());
     }
-    // every box a held valid body put at `e`, as Stale reads them, and the open-form boxes of
-    // the state
-    let mut boxed: BTreeSet<Tid> = boxed_keysets(tx, a, r, e)?.into_iter().map(|x| x.0).collect();
-    boxed.extend(tx.core.ix.boxed.get(&(*a, r, *e)).into_iter().flat_map(|x| x.keysets.keys().copied()));
+    // the boxes of the state, as Stale reads them
+    let boxed: BTreeSet<Tid> = boxed_keysets(tx, a, r, e)?.into_iter().map(|x| x.0).collect();
     let out: Vec<Tid> = tx.core.key_holders(a).into_iter().filter(|(m, role)| *role >= r && !m.is_public() && !boxed.contains(m)).map(|x| x.0).collect();
     if out.is_empty() {
         return Ok(out);
@@ -877,21 +875,20 @@ fn reader_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Vec<(T
     Ok(readers.iter().filter(|(k, _)| at(k)).flat_map(|(k, bs)| bs.iter().map(move |b| (k.holder.0, osis_keys::box_keysets(b)))).collect())
 }
 
-/// The keysets the boxes put later at `a`'s epoch `e` of role `r` name (spec/keys.md §5 Stale): by
-/// a held valid `secrets.0` body of a commit other than `e`'s rotation commit (`Indexes::sealed`,
-/// by writing commit), and every reader box counting there.
+/// The keysets the boxes put later at `a`'s epoch `e` of role `r` name (spec/keys.md §5 Stale): the
+/// state's boxes written by a commit other than `e`'s rotation commit (`Indexes::boxed`, by
+/// writing commit), and every reader box counting there.
 fn late_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<BTreeSet<(Tid, Epoch)>> {
     let core = &*tx.core;
     let rot = core.ix.keysets.get(&(*a, r, *e)).map(|v| v.by.clone()).unwrap_or_default();
-    let mut out: BTreeSet<(Tid, Epoch)> = core.sealed_at(a, r, e).filter(|(c, _)| !rot.contains(c)).flat_map(|(_, s)| s.keysets.iter().flat_map(|(m, ks)| ks.iter().map(move |k| (*m, *k)))).collect();
+    let mut out: BTreeSet<(Tid, Epoch)> = core.boxed_at(a, r, e).filter(|(c, _)| !rot.contains(c)).flat_map(|(_, s)| s.keysets.iter().flat_map(|(m, ks)| ks.iter().map(move |k| (*m, *k)))).collect();
     out.extend(reader_keysets(tx, a, r, e)?.into_iter().flat_map(|(m, ks)| ks.into_iter().map(move |k| (m, k))));
     Ok(out)
 }
 
 /// The box clauses of `a`'s epoch `e` of role `r` (spec/keys.md §11, Encrypting under), with
-/// their causes (Left out), `None` when none holds: a stale box (rule 2), a box to a holder
-/// that a held valid `secrets.0` body of `a` puts at `e` (`Indexes::boxed`: whatever later
-/// bodies write at its key) or, for a frozen epoch, the box to the mint admin at its epoch of
+/// their causes (Left out), `None` when none holds: a stale box (rule 2), a box of `a`'s
+/// `secrets.0` state to a holder at `e` or, for a frozen epoch, the box to the mint admin at its epoch of
 /// it (`EpochInfo::frozen_base`), naming a keyset of it held invalid, tainted, or listed by a
 /// held valid keyset of it, or, for a box put later (`late_keysets`), one not arrived
 /// (`unarrived`) or naming a fork lowering `e` does not (`late_stale`); or a box so naming a
@@ -901,7 +898,6 @@ fn late_keysets(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<BTreeSet
 /// taint, each left-out record's causes.
 pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Result<Option<BTreeSet<CommitId>>> {
     let mut named: Vec<(Tid, Epoch)> = boxed_keysets(tx, a, r, e)?.into_iter().flat_map(|(m, ks)| ks.into_iter().map(move |k| (m, k))).collect();
-    named.extend(tx.core.ix.boxed.get(&(*a, r, *e)).into_iter().flat_map(|x| x.keysets.iter().flat_map(|(m, ks)| ks.iter().map(move |k| (*m, *k)))));
     // a frozen epoch is boxed to the mint admin at its epoch of it, whatever its box there names
     // (spec/keys.md §3 Derived epochs, Freezing): an unkeyed one has no box at all
     if let Some(m) = tx.core.mint_admin(a)
@@ -913,43 +909,50 @@ pub(crate) fn box_blocked(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch) -> Resul
     named.dedup();
     let late = late_keysets(tx, a, r, e)?;
     let (mut hit, mut causes) = (false, BTreeSet::new());
-    let mut outs: BTreeMap<Tid, BTreeMap<Epoch, BTreeSet<CommitId>>> = BTreeMap::new();
     for (m, k) in named {
-        let held = keysets_of(tx, &m, r, Some(&k))?;
-        let tainted = tainted(tx, &m, r)?;
-        if let Some(c) = stale_unwritten(tx.core, &m, r, &k, &held) {
+        if let Some(c) = box_stale(tx, a, r, e, &m, &k, late.contains(&(m, k)))? {
             hit = true;
             causes.extend(c);
-        } else if osis_keys::stale(&k, &held, &tainted) {
+        }
+    }
+    Ok(hit.then_some(causes))
+}
+
+/// Whether a box at `a`'s epoch `e` of role `r` to `m` naming `m`'s epoch `k` blocks `e`
+/// (`box_blocked`), put later (`late`) or not, with its causes.
+pub(crate) fn box_stale(tx: &mut Tx<'_>, a: &Tid, r: Role, e: &Epoch, m: &Tid, k: &Epoch, late: bool) -> Result<Option<BTreeSet<CommitId>>> {
+    let (mut hit, mut causes) = (false, BTreeSet::new());
+    let held = keysets_of(tx, m, r, Some(k))?;
+    let tainted = tainted(tx, m, r)?;
+    if let Some(c) = stale_unwritten(tx.core, m, r, k, &held) {
+        hit = true;
+        causes.extend(c);
+    } else if osis_keys::stale(k, &held, &tainted) {
+        hit = true;
+        for (j, _) in held.valid.iter().filter(|(_, l)| l.contains(k)) {
+            causes.extend(keyset_commit(tx.core, m, r, j));
+        }
+        if held.invalid.contains(k) {
+            causes.extend(invalid_writers(tx.core, m, r, k));
+        }
+        if tainted.contains(k) {
+            causes.extend(keyless_causes(tx.core, m));
+        }
+    }
+    if late {
+        if let Some(c) = unarrived(tx.core, m, r, k) {
             hit = true;
-            for (j, _) in held.valid.iter().filter(|(_, l)| l.contains(&k)) {
-                causes.extend(keyset_commit(tx.core, &m, r, j));
-            }
-            if held.invalid.contains(&k) {
-                causes.extend(invalid_writers(tx.core, &m, r, &k));
-            }
-            if tainted.contains(&k) {
-                causes.extend(keyless_causes(tx.core, &m));
-            }
+            causes.extend(c);
         }
-        if late.contains(&(m, k)) {
-            if let Some(c) = unarrived(tx.core, &m, r, &k) {
-                hit = true;
-                causes.extend(c);
-            }
-            let c = late_stale(tx.core, a, r, e, &m, &k);
-            if !c.is_empty() {
-                hit = true;
-                causes.extend(c);
-            }
-        }
-        if let std::collections::btree_map::Entry::Vacant(v) = outs.entry(m) {
-            v.insert(left_out_at(tx, a, &m, r)?);
-        }
-        if let Some(c) = outs.get(&m).and_then(|o| o.get(&k)) {
+        let c = late_stale(tx.core, a, r, e, m, k);
+        if !c.is_empty() {
             hit = true;
-            causes.extend(c.iter().copied());
+            causes.extend(c);
         }
+    }
+    if let Some(c) = left_out_at(tx, a, m, r)?.get(k) {
+        hit = true;
+        causes.extend(c.iter().copied());
     }
     Ok(hit.then_some(causes))
 }

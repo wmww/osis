@@ -251,8 +251,8 @@ pub struct HeldKeyset {
     pub key: Option<[u8; 32]>,
 }
 
-/// Boxes to holders at one epoch of a thing (`Indexes::boxed`, `Indexes::sealed`): per holder
-/// the keysets they name, joined.
+/// Boxes to holders at one epoch of a thing by one commit (`Indexes::sealed`, `Indexes::boxed`):
+/// per holder the keysets they name, joined.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SealedAt {
     pub keysets: BTreeMap<Tid, BTreeSet<osis_crypto::Epoch>>,
@@ -738,16 +738,16 @@ indexes! {
     /// `defeated` among them: the names a box put later is judged by (spec/keys.md §5 Stale,
     /// `rotation::members::late_stale`).
     pub forks: JSet<CommitId>,
-    /// The boxes to holders each commit wrote at each epoch (spec/keys.md §9 Established: an
-    /// epoch waits for the keysets its rotation commit's boxes name): (thing, role, epoch,
-    /// commit) for each box a held valid `secrets.0` body (a role commit's piece or a
-    /// compaction snapshot) puts, by the commit its write names.
+    /// The boxes each commit wrote at each epoch (spec/keys.md §9 Established: an epoch waits
+    /// for the keysets its rotation commit's boxes name): (thing, role, epoch, commit) for each
+    /// box a held valid `secrets.0` body (a role commit's piece or a compaction snapshot) puts,
+    /// by the commits its write names, whatever later writes do at its key (a rotation whose
+    /// epoch waits here may remove it from the state).
     pub sealed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch, CommitId), SealedAt>,
-    /// The boxes of each epoch to holders (spec/keys.md §5 Stale): (thing, role, epoch)
-    /// for each epoch a held valid `secrets.0` body (a role commit's piece or a compaction
-    /// snapshot) puts a box at (the open form's included), per holder the keysets they name,
-    /// whatever later bodies write at its key.
-    pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch), SealedAt>,
+    /// The boxes of the `secrets.0` state (spec/keys.md §5 Stale): (thing, role, epoch, commit)
+    /// for each live box record, by the commits its dot and writes name, per holder the
+    /// keysets it names (none for the open form; `apply::keys::note_boxed`).
+    pub boxed: JMap<(Tid, osis_base::Role, osis_crypto::Epoch, CommitId), SealedAt>,
     /// The step entries of each sync epoch (spec/sync-store.md §3 Step key): (thing, epoch) for
     /// each sync epoch a held valid `keys.0` body puts one at, each step key with its claim epoch.
     pub steps: JSetMap<(Tid, osis_crypto::Epoch), StepEntry>,
@@ -1366,9 +1366,9 @@ impl crate::engine::State {
         self.keyset(m, r, k).is_some() || (self.keyset_invalid(m, r, k) && !self.invalid_names_defeated(m, r, k)) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
     }
 
-    /// Whether a valid `secrets.0` body of thing `a` puts a box at an epoch of `r` (`Indexes::boxed`).
+    /// Whether thing `a`'s `secrets.0` state holds a box at an epoch of `r` (`Indexes::boxed`).
     pub(crate) fn boxes_role(&self, a: &Tid, r: osis_base::Role) -> bool {
-        self.ix.boxed.run(thing_run(a), (*a, r, osis_crypto::Epoch::ZERO)..).next().is_some_and(|(k, _)| k.0 == *a && k.1 == r)
+        self.ix.boxed.run(thing_run(a), (*a, r, osis_crypto::Epoch::ZERO, CommitId([0; 32]))..).next().is_some_and(|(k, _)| k.0 == *a && k.1 == r)
     }
 
     /// Whether this node holds what keyset `v` names (spec/keys.md §5, Held keyset): the grant
@@ -1702,10 +1702,18 @@ impl Core {
         self.ix.sealed.run(thing_run(&a), (a, r, e, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == a && k.1 == r && k.2 == e).map(|(k, v)| (k.3, v))
     }
 
-    /// Every epoch of thing `a` a valid `secrets.0` body puts a box at (`Indexes::boxed`).
-    pub(crate) fn boxed_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_base::Role, osis_crypto::Epoch, &SealedAt)> {
-        self.ix.boxed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| (k.1, k.2, v))
+    /// The boxes of thing `a`'s `secrets.0` state, by epoch and writing commit (`Indexes::boxed`).
+    pub(crate) fn boxed_noted(&self, a: &Tid) -> impl Iterator<Item = ((osis_base::Role, osis_crypto::Epoch, CommitId), &SealedAt)> {
+        self.ix.boxed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| ((k.1, k.2, k.3), v))
     }
+
+    /// The boxes of thing `a`'s `secrets.0` state at epoch `e` of role `r`, by writing commit
+    /// (`Indexes::boxed`).
+    pub(crate) fn boxed_at(&self, a: &Tid, r: osis_base::Role, e: &osis_crypto::Epoch) -> impl Iterator<Item = (CommitId, &SealedAt)> {
+        let (a, e) = (*a, *e);
+        self.ix.boxed.run(thing_run(&a), (a, r, e, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == a && k.1 == r && k.2 == e).map(|(k, v)| (k.3, v))
+    }
+
 
     /// Every sync epoch of thing `a` a valid `keys.0` body puts a step entry at (`Indexes::steps`).
     pub(crate) fn steps_noted(&self, a: &Tid) -> impl Iterator<Item = (osis_crypto::Epoch, maps::Members<'_, (Tid, osis_crypto::Epoch), StepEntry>)> {

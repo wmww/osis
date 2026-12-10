@@ -1014,8 +1014,12 @@ pub(crate) fn ingest_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value],
     tx.ensure_paths(thing, &ak, &paths)?;
     let k = (*thing, ak);
     // taken out of the cache while the core learns from it, then put back
-    let Some(st) = tx.core.states.get_mut(&k).and_then(Option::take) else { return Ok(false) };
+    let Some(st) = tx.core.states.get_mut(&k).and_then(Option::take) else {
+        crate::apply::keys::note_boxed(tx.core, thing, None, Some(boxes));
+        return Ok(false);
+    };
     tx.core.touch();
+    crate::apply::keys::note_boxed(tx.core, thing, Some(&st), Some(boxes));
     let learned = tx.core.ingest_keyed(thing, &st, boxes, history);
     tx.core.states.insert(k, Some(st));
     Ok(learned)
@@ -1051,7 +1055,10 @@ fn observe_secrets_keys(tx: &mut Tx<'_>, thing: &Tid, boxes: &[Value], history: 
 pub(crate) fn observe_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
     match ak.as_str() {
         // no state (every delta stripped) holds no live entry
-        "secrets.0" => crate::flows::observe_secrets(tx, tid).map(drop),
+        "secrets.0" => {
+            super::keys::refresh_boxed(tx, tid)?;
+            crate::flows::observe_secrets(tx, tid).map(drop)
+        }
         // the step keys and the actor mark are the states' (spec/crypto.md §3)
         "keys.0" => {
             let t = std::iter::once(*tid).collect();

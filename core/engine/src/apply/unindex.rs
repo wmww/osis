@@ -172,7 +172,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
         }
     }
     // what its `keys.0` parts gave (held or dropped: `Dropped::keysets`) and its `secrets.0`
-    // parts' boxes (`Indexes::boxed`), re-derived from the parts still held, as a drop
+    // parts' boxes (`Indexes::sealed`), re-derived from the parts still held, as a drop
     // re-derives them (`keys::forget_dropped`)
     let keys: BTreeSet<Tid> = v.aspects.iter().filter(|a| a.ak.as_str() == "keys.0").map(|a| a.tid).collect();
     let boxed: BTreeSet<Tid> = v.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid).collect();

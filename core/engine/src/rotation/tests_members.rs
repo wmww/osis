@@ -754,6 +754,43 @@ fn lacking_carried_keyset() {
     assert_eq!(leaked(&mut lp, 4, &[m, a], d, start), Vec::<Tid>::new());
 }
 
+// spec/keys.md §5 (Stale reads the state's boxes), §11 Blocked (left out with nothing recorded),
+// notes/role-inputs-design.md §3 Arrival order: a rotation applied while its epoch waits strips
+// boxes at an epoch still current. a0 rotates A onto M's knowing keyset kk (e1); Z re-keys M (k2)
+// and a0 rotates A onto it (e2), removing e1's boxes. W gets a0's rotation without k2's commit,
+// so e2 waits there and e1 stays current with no box to M in W's state. W reads M as left out at
+// e1 with nothing recorded, so boxed at k0 too, which kk lists: e1 is stale and W rotates before
+// writing (failed with Stale reading every box a held body put: W found M's box at kk there).
+#[test]
+fn a_box_a_waiting_rotation_strips_counts_as_none() {
+    let read = BTreeSet::from([Role::Read]);
+    let (mut lp, a, m, _, k0, kk, _) = member_world(Role::Read);
+    lp.sync_all().unwrap();
+    lp.peers[0].engine.ensure_rotated(&a).unwrap();
+    assert_eq!(sealed_at(&mut lp, 0, a, m), Some(kk));
+    let e1 = newest_read(&lp, 0, a).unwrap();
+    lp.sync_all().unwrap();
+    assert!(blocked_at(&mut lp, 4, a).is_empty(), "e1 boxes M at kk");
+    let before = commit_ids(&mut lp, 3);
+    lp.peers[3].clock.advance(60_000);
+    rotate_leaving_out(&mut lp, 3, m, &read, &[]);
+    let c_k2: BTreeSet<_> = commit_ids(&mut lp, 3).difference(&before).copied().collect();
+    let k2 = newest_read(&lp, 3, m).unwrap();
+    send_skipping(&mut lp, 3, 0, &BTreeSet::new());
+    lp.peers[0].engine.ensure_rotated(&a).unwrap();
+    assert_eq!(sealed_at(&mut lp, 0, a, m), Some(k2));
+    let e2 = newest_read(&lp, 0, a).unwrap();
+    send_skipping(&mut lp, 0, 4, &c_k2);
+    let at_w = lp.peers[4].engine.epochs(&a).unwrap();
+    assert!(at_w.read.get(&e2).is_some_and(|i| i.waiting) && at_w.read.is_current(&e1), "e2 waits at W, e1 stays current");
+    let s: ct::Secrets = lp.peers[4].engine.get_typed(&a, &ct::SECRETS).unwrap().unwrap();
+    assert!(!s.boxes.keys().any(|k| k.holder == osis_base::Weak(m) && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == e1)), "M's box at e1 is gone from W's state");
+    assert!(lp.peers[4].engine.core.ix.keysets.contains_key(&(m, Role::Read, k0)));
+    assert!(blocked_at(&mut lp, 4, a).contains(&Role::Read), "e1 leaves M out with nothing recorded, so boxes it at k0, which kk lists");
+    let (done, _) = lp.peers[4].engine.ensure_rotated(&a).unwrap();
+    assert!(!done.commits.is_empty(), "W rotates before writing");
+}
+
 // spec/keys.md §12 (holders), spec/permissions.md (No taking back: a removed holder stops
 // reading new content once keys change knowing of the removal), spec/keys.md §12 (sealing: sealing M at a keyset is encrypting under it): a
 // departure inside M is M's to rotate for. D leaves M by itself (nothing rotates M). A grant of M

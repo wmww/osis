@@ -384,25 +384,21 @@ fn removed_member_reads_nothing_after_the_knowing_keyset() {
 
 // The planted fault (the model's `Travel = FALSE`): B's rotation of X1 carries nothing, so A
 // holds the knowing keyset without the removal and counts W a writer of G. Then each way W acts
-// makes A write under an epoch W opens: the test above sees each leak. Not W's re-seal: the box
-// it replaces stays read (spec/keys.md §5 Stale reads every box a held valid body puts at the
-// epoch), so A finds the epoch stale whether or not it knows W left. Nor W's box at a made-up
+// makes A write under an epoch W opens: the test above sees each leak. Not W's box at a made-up
 // keyset: W's epoch boxes X1 at a keyset A does not take in, above those it holds, so it waits
 // there (spec/keys.md §9 Established and current; failed with the box records' keysets unread).
 #[test]
 fn keyset_carrying_nothing_leaks() {
-    for how in ATTACKS.into_iter().filter(|x| ![Attack::Reseal, Attack::MadeUp].contains(x)) {
+    for how in ATTACKS.into_iter().filter(|x| *x != Attack::MadeUp) {
         let (mut s, rm) = shape_removed(2, W, Carry::Nothing);
         let w = s.node(W);
         assert_eq!(s.lp.peers[A].engine.core.role_now(&w, &s.g), Some(Role::Write), "A does not know W left");
         let known = attack(&mut s, how, &rm);
         assert!(a_writes_opened(&mut s, known), "{how:?}: the planted fault is seen");
     }
-    for how in [Attack::Reseal, Attack::MadeUp] {
-        let (mut s, rm) = shape_removed(2, W, Carry::Nothing);
-        let known = attack(&mut s, how, &rm);
-        assert!(!a_writes_opened(&mut s, known), "{how:?}: W opens what A writes");
-    }
+    let (mut s, rm) = shape_removed(2, W, Carry::Nothing);
+    let known = attack(&mut s, Attack::MadeUp, &rm);
+    assert!(!a_writes_opened(&mut s, known), "MadeUp: W opens what A writes");
 }
 
 /// A fresh node (seeded `seed`) added to `lp`, granted read on G by A and given G's unit from A
@@ -798,4 +794,3 @@ fn own_lowering_keyset_held_by_a_node_joining_after_compaction_plain() {
     },
     );
 }
-

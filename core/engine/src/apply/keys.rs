@@ -208,7 +208,7 @@ pub(crate) fn forget_dropped(tx: &mut Tx<'_>, h: &Header, ai: usize, bodies: &[F
         return Ok(());
     }
     if h.kind != Kind::Role {
-        // the boxes Stale reads go with the body (`Indexes::boxed`)
+        // the boxes Established reads go with the body (`Indexes::sealed`)
         return rebuild_keysets(tx, &std::collections::BTreeSet::from([a.tid]));
     }
     let mut gone: std::collections::BTreeSet<(Tid, Value)> = bodies.iter().flat_map(written_boxes).map(|(bk, k)| (bk.holder.0, k.clone())).collect();
@@ -231,7 +231,7 @@ pub(crate) fn forget_dropped(tx: &mut Tx<'_>, h: &Header, ai: usize, bodies: &[F
             tx.core.note_boxes(m);
         }
     }
-    // the boxes Stale reads go with the body (`Indexes::boxed`)
+    // the boxes Established reads go with the body (`Indexes::sealed`)
     rebuild_keysets(tx, &std::collections::BTreeSet::from([a.tid]))
 }
 
@@ -305,26 +305,75 @@ pub(crate) fn note_steps(core: &mut Core, thing: &Tid, recs: &[(osis_crypto::Epo
     }
 }
 
-/// Notes the boxes to holders a valid `secrets.0` body of `thing` puts: what Stale reads at
-/// the epochs they key, and `rotation::role_boxed`, kept whatever later bodies write at their
-/// keys (spec/keys.md §5 Stale); and each `boxes` entry by the commits its write names
-/// (`Indexes::sealed`: an epoch waits for what its rotation commit's boxes name).
-fn note_boxed(core: &mut Core, thing: &Tid, body: &Fragment) {
-    for (k, b) in secrets_write(body).boxes {
-        let Ok(epoch) = osis_keys::aspects::from_schema(&k.epoch) else { continue };
-        // a box naming no keyset (the open form) is noted too: any box makes a derived role boxed
-        let ks = osis_keys::box_keysets(&b);
-        let key = (*thing, k.role, epoch);
-        let had = core.ix.boxed.get(&key).cloned();
-        let mut at = had.clone().unwrap_or_default();
-        if !ks.is_empty() {
-            at.keysets.entry(k.holder.0).or_default().extend(ks);
+/// `note_boxed` of `thing`'s whole `secrets.0` state.
+pub(crate) fn refresh_boxed(tx: &mut Tx<'_>, thing: &Tid) -> Result<()> {
+    let st = tx.state(thing, &crate::flows::ak("secrets.0")?)?.cloned();
+    note_boxed(tx.core, thing, st.as_ref(), None);
+    Ok(())
+}
+
+/// Notes the boxes to holders `thing`'s `secrets.0` state `st` holds (`Indexes::boxed`): each
+/// live record of its `boxes` map by the commits its dot and writes name, with the keysets it
+/// names (none for the open form). What Stale (spec/keys.md §5) and `rotation::role_boxed` read. `keys`: only the box keys a join touched (each loaded in
+/// `st`, `atomic::ingest_secrets_keys`); `None`: the whole state.
+pub(crate) fn note_boxed(core: &mut Core, thing: &Tid, st: Option<&Fragment>, keys: Option<&[Value]>) {
+    let boxes = map(st.and_then(|s| field(s, 0)));
+    let keys: std::collections::BTreeSet<Value> = match keys {
+        Some(ks) => ks.iter().cloned().collect(),
+        None => {
+            let had: Vec<(Role, osis_crypto::Epoch, CommitId)> = core.boxed_noted(thing).map(|x| x.0).collect();
+            for (r, e, c) in had {
+                core.touch();
+                core.ix.boxed.remove(&(*thing, r, e, c));
+            }
+            boxes.into_iter().flat_map(|m| m.entries()).filter_map(|(_, _, k, _)| k.cloned()).collect()
         }
-        if had.as_ref() != Some(&at) {
-            core.ix.boxed.insert(key, at);
+    };
+    for k in &keys {
+        let Some(bk) = typed(k, "box_key").and_then(|k| BoxKey::from_value(&k).ok()) else { continue };
+        let Ok(e) = osis_keys::aspects::from_schema(&bk.epoch) else { continue };
+        let (m, r) = (bk.holder.0, bk.role);
+        let mut fresh: std::collections::BTreeMap<CommitId, std::collections::BTreeSet<osis_crypto::Epoch>> = std::collections::BTreeMap::new();
+        for (id, f) in boxes.map(|b| b.live(k)).unwrap_or_default() {
+            let Some(b) = f.read().and_then(|v| typed(&v, "box")).and_then(|b| SecretBox::from_value(&b).ok()) else { continue };
+            let mut by = commits_of(f);
+            if let osis_crdt::SourceKind::Commit(c) = id.dot.src.kind() {
+                by.insert(*c);
+            }
+            let ks = osis_keys::box_keysets(&b);
+            for c in by {
+                fresh.entry(c).or_default().extend(ks.iter().copied());
+            }
+        }
+        let gone: Vec<CommitId> = core.boxed_at(thing, r, &e).filter(|(c, s)| s.keysets.contains_key(&m) && !fresh.contains_key(c)).map(|x| x.0).collect();
+        for c in gone {
+            let key = (*thing, r, e, c);
+            let mut at = core.ix.boxed.get(&key).cloned().unwrap_or_default();
+            at.keysets.remove(&m);
             core.touch();
+            if at.keysets.is_empty() {
+                core.ix.boxed.remove(&key);
+            } else {
+                core.ix.boxed.insert(key, at);
+            }
+        }
+        for (c, ks) in fresh {
+            let key = (*thing, r, e, c);
+            let mut at = core.ix.boxed.get(&key).cloned().unwrap_or_default();
+            if at.keysets.get(&m) != Some(&ks) {
+                at.keysets.insert(m, ks);
+                core.touch();
+                core.ix.boxed.insert(key, at);
+            }
         }
     }
+}
+
+/// Notes each box a valid `secrets.0` body of `thing` puts by the commits its write names
+/// (`Indexes::sealed`: an epoch waits for what its rotation commit's boxes name, spec/keys.md §9
+/// Established), whatever later bodies write at its key: a rotation whose epoch waits here may
+/// remove the rotation commit's boxes from the state.
+fn note_sealed(core: &mut Core, thing: &Tid, body: &Fragment) {
     for (dot, _, k, f) in map(field(body, 0)).into_iter().flat_map(|m| m.entries()) {
         let (Some(k), Some(f)) = (k.and_then(|k| typed(k, "box_key")).and_then(|k| BoxKey::from_value(&k).ok()), f) else { continue };
         let (Ok(epoch), Some(b)) = (osis_keys::aspects::from_schema(&k.epoch), f.read().and_then(|v| typed(&v, "box")).and_then(|b| SecretBox::from_value(&b).ok())) else { continue };
@@ -365,10 +414,11 @@ fn note_invalid(core: &mut Core, id: &CommitId, thing: &Tid, keysets: &[KeysetRe
     }
 }
 
-/// Re-derives `epoch_intro` of `things` from their `keys.0` states, and `keysets`, `names_on`,
-/// `sealed` and `boxed` from their valid `keys.0` and `secrets.0` parts (after validity flips,
-/// drops, and at load once validity is judged): an invalid write (a removed admin's backdated
-/// rotation) never makes an epoch's record or a held keyset, or puts a box Stale reads.
+/// Re-derives `epoch_intro` and `boxed` of `things` from their `keys.0` and `secrets.0` states,
+/// and `keysets`, `names_on` and `sealed` from their valid `keys.0` and `secrets.0` parts (after
+/// validity flips, drops, and at load once validity is judged): an invalid write (a removed
+/// admin's backdated rotation) never makes an epoch's record or a held keyset, or puts a box
+/// Established reads.
 pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     if things.is_empty() {
         return Ok(());
@@ -376,21 +426,17 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
     tx.core.touch();
     refresh_intro(tx, things)?;
     for a in things {
-        let held: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_noted(a).map(|x| (x.0, x.1)).collect();
-        for (r, e) in held {
-            tx.core.ix.keysets.remove(&(*a, r, e));
-        }
         let sealed: Vec<(Role, osis_crypto::Epoch, CommitId)> = tx.core.sealed_noted(a).map(|x| x.0).collect();
         for (r, e, c) in sealed {
             tx.core.ix.sealed.remove(&(*a, r, e, c));
         }
+        let held: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_noted(a).map(|x| (x.0, x.1)).collect();
+        for (r, e) in held {
+            tx.core.ix.keysets.remove(&(*a, r, e));
+        }
         let steps: Vec<osis_crypto::Epoch> = tx.core.steps_noted(a).map(|x| x.0).collect();
         for e in steps {
             tx.core.ix.steps.set(&(*a, e), &Default::default());
-        }
-        let boxed: Vec<(Role, osis_crypto::Epoch)> = tx.core.boxed_noted(a).map(|x| (x.0, x.1)).collect();
-        for (r, e) in boxed {
-            tx.core.ix.boxed.remove(&(*a, r, e));
         }
         let invalid: Vec<(Role, osis_crypto::Epoch)> = tx.core.keysets_invalid_noted(a).map(|x| (x.0, x.1)).collect();
         for (r, e) in invalid {
@@ -424,15 +470,16 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
                 note_steps(tx.core, a, &body.steps);
             }
         }
+        refresh_boxed(tx, a)?;
         // the boxes of every valid `secrets.0` part held (a delta or a snapshot)
-        let sk = osis_base::Ak::new("secrets.0").map_err(|_| crate::Error::Misuse("ak"))?;
+        let sk = crate::flows::ak("secrets.0")?;
         let ids: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*a, sk.clone())).into_iter().flatten().map(|x| x.1).collect();
         for id in ids {
             let Some(m) = tx.core.ix.commits.get(&id).cloned().filter(|m| m.header.kind.is_role()) else { continue };
             if let Some(ai) = m.aspect(a, &sk).filter(|ai| m.valid_at(*ai))
                 && let Some(d) = super::held_part(tx, &id, ai)?
             {
-                note_boxed(tx.core, a, d.fragment());
+                note_sealed(tx.core, a, d.fragment());
             }
         }
     }
@@ -731,13 +778,13 @@ pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &su
         }
     }
     tx.core.judge_names();
-    // the boxes every valid `secrets.0` part puts, a snapshot's included (`Indexes::boxed`)
+    // the boxes every valid `secrets.0` part puts, a snapshot's included (`Indexes::sealed`)
     for (ai, d) in parts.all() {
         if let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == "secrets.0")
             && h.kind.is_role()
             && valid.get(*ai).copied().unwrap_or(false)
         {
-            note_boxed(tx.core, &a.tid, d.fragment());
+            note_sealed(tx.core, &a.tid, d.fragment());
         }
     }
     if h.kind != Kind::Role {

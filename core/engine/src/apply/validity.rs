@@ -1272,7 +1272,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                 }
                 if x.ak.as_str() == "secrets.0" {
                     secrets_flips.push((id, ai, *b));
-                    // the boxes Stale reads (`Indexes::boxed`), rebuilt with the keysets
+                    // the boxes Established reads (`Indexes::sealed`), rebuilt with the keysets
                     keyset_flips.insert(x.tid);
                 }
                 if x.ak.as_str() == "keys.0" {

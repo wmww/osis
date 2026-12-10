@@ -197,14 +197,13 @@ fn walk_from(tx: &mut Tx<'_>, who: &Tid, a: &Tid, r: Role, root: (Tid, osis_cryp
         if !rotator && walk == Walk::Log {
             continue;
         }
-        // a holder left out with nothing recorded counts as boxed at each of its held keysets,
-        // by boxes put later (`members::late_stale`)
+        // a holder left out with nothing recorded counts as boxed at each of its held valid
+        // keysets, by boxes put later (spec/keys.md §11): one superseded makes `k` stale
         if walk == Walk::Encrypt {
             for m in members::unrecorded_out(tx, &x, r, &k)? {
                 for j in members::keysets_of(tx, &m, r, None)?.valid.into_keys() {
-                    let late = members::late_stale(tx.core, &x, r, &k, &m, &j);
-                    if !late.is_empty() {
-                        causes.extend(late);
+                    if let Some(c) = members::box_stale(tx, &x, r, &k, &m, &j, true)? {
+                        causes.extend(c);
                         if !full {
                             return Ok(Some(Block::Box));
                         }
@@ -564,8 +563,8 @@ pub(crate) fn role_boxed(core: &State, a: &Tid, r: Role) -> Option<BTreeSet<osis
 }
 
 /// Whether a box at an epoch of `r` of `a`, or a rotation of `r`, applies at this node
-/// (spec/keys.md §3 Derived and boxed roles): a held valid `secrets.0` body putting a box
-/// (`Indexes::boxed`, the open form's included), or a held valid
+/// (spec/keys.md §3 Derived and boxed roles): a box of the `secrets.0` state (`Indexes::boxed`,
+/// the open form's included), or a held valid
 /// rotation commit writing `r`'s keyset (a frozen keyset is none) or compaction snapshot keying
 /// an epoch of `r`.
 fn given(core: &crate::engine::State, a: &Tid, r: Role) -> bool {
