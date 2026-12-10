@@ -307,11 +307,6 @@ impl std::fmt::Display for Address {
 }
 
 impl Address {
-    /// From a transport URL and the node's 32-byte key.
-    pub fn new(url: &Url, key: [u8; 32]) -> Address {
-        Address(osis_blob::Address { url: url.0.clone(), key })
-    }
-
     /// Where to dial.
     pub fn url(&self) -> Url {
         Url(self.0.url.clone())

@@ -136,7 +136,7 @@ fn connections_and_failed_dials_are_diagnostics() {
     let net = ManualNet::new(c.clone());
     let b = on(&net, 6, &c);
     let addr = b.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
-    let gone = osis::Address::new(&"peer://127.0.0.1:2".parse().unwrap(), [9; 32]);
+    let gone: osis::Address = format!("peer://127.0.0.1:2#{}", osis_key()).parse().unwrap();
     let mut o = cfg(7, MemStore::new(), &c);
     o.app.internals.net = Some(net.clone());
     o.cfg.dial = vec![addr.clone(), gone.clone()];
@@ -174,8 +174,10 @@ fn dial_without_a_network_is_invalid_notes_api() {
     assert!(matches!(osis::internals::create(o), Err(Error::Invalid(_))));
 }
 
+/// A well-formed node key in the address text form, of no node.
 fn osis_key() -> String {
-    osis::Address::new(&"peer://127.0.0.1:1".parse().unwrap(), [9; 32]).to_string().rsplit('#').next().unwrap().to_string()
+    let a = osis::internals::blob::address_to_text(&osis::internals::blob::Address { url: String::new(), key: [9; 32] });
+    a.rsplit('#').next().unwrap().to_string()
 }
 
 // spec/wire.md §10 (the target tid): a link names its target, K and the sharer node's dialable key; it

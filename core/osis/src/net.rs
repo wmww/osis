@@ -539,24 +539,9 @@ impl ManualNet {
         lock(&self.0).lose = Some(i);
     }
 
-    /// The node at place `i` of this network, while it is open.
-    pub fn node(&self, i: usize) -> Option<crate::Osis> {
-        lock(&self.0).nodes.get(i).and_then(|n| n.0.as_ref()).and_then(WeakOsis::upgrade)
-    }
-
     /// Connections that came up at node `i` so far.
     pub fn ups(&self, i: usize) -> usize {
         lock(&self.0).ups.get(&i).copied().unwrap_or(0)
-    }
-
-    /// The places of this network's nodes, open or not.
-    pub fn len(&self) -> usize {
-        lock(&self.0).nodes.len()
-    }
-
-    /// No node joined.
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
     }
 
     fn queue(&self, from: usize, out: Vec<Out>) {
