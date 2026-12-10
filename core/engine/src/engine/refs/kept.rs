@@ -6,19 +6,20 @@
 //! rebuildable, in three store index tables:
 //! - `PARTS`: source ‖ AK ‖ 0 ‖ commit ‖ part (u32): the references that held body holds, by
 //!   target and kind with counts, and the large values it holds, by content hash with counts
-//!   (`Part`); the source alone: its marker, its rows are kept. A large value counts as its
+//!   (`Part`), each commit's parts with a row in `Indexes::kept_parts`. A large value counts as its
 //!   references, read once per aspect into its row of the reference index (`refs::move_link`, the
 //!   row's `kept` count), counted once its chunks are held (`credit`).
 //! - `FROM`: source ‖ target ‖ kind ‖ AK, the count over its parts and their large values (u64);
 //!   `TO`: target ‖ source ‖ kind ‖ AK.
 //!
-//! Kept by `settle` (at each closure settle, `units::settle`) over the parts whose hold, validity
-//! or body moved (`Core::kept_due`, noted where the meta or a leftover is written): O(those
-//! bodies). A thing whose setting turns it on or off (`Core::kept_things_due`) has every body
-//! read once, or its rows dropped.
+//! What a commit's rows should be is a verdict (`judge`, a table over the held commits and those
+//! with rows): per counted part, what its held valid body holds where its thing's setting holds
+//! targets. Its inputs are recorded reads (the meta, the body's pieces and leftover, the
+//! setting), so a hold, validity, body or setting moving judges it again; `settle` (at each
+//! closure settle, `units::settle`) brings the rows to it.
 
 use super::super::{Tx, scan_table};
-use crate::engine::Core;
+use crate::engine::reads::Reads;
 use crate::error::{Error, Result};
 use osis_base::{Ak, CommitId, Link, RefKind, Tid, Value};
 use osis_store::Shred;
@@ -37,7 +38,7 @@ pub(crate) fn counted(ak: &Ak) -> bool {
 }
 
 /// Whether `tid`'s newest held valid setting says its history holds its references' targets.
-pub(crate) fn holds_history(core: &Core, tid: &Tid) -> bool {
+pub(crate) fn holds_history(core: &crate::engine::State, tid: &Tid) -> bool {
     core.ix.retention.get(tid).is_some() && crate::apply::validity::setting_now(core, tid).is_some_and(|s| s.history_holds_targets)
 }
 
@@ -49,7 +50,7 @@ fn part_key(source: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Vec<u8> {
 /// hash, with counts. A `PARTS` row: the number of references (u32), each target ‖ kind ‖ count
 /// (u64), each hash ‖ count (u64).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-struct Part {
+pub(crate) struct Part {
     refs: BTreeMap<(Tid, RefKind), u64>,
     links: BTreeMap<[u8; 32], u64>,
 }
@@ -87,9 +88,9 @@ impl Part {
 
 /// What held body `ai` of `c` holds while held and valid (as written), with a link to each large
 /// value it holds.
-fn held_part(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Result<(Part, BTreeMap<[u8; 32], Link>)> {
+fn held_part<R: Reads + ?Sized>(tx: &mut R, source: &Tid, ak: &Ak, c: &CommitId, ai: usize) -> Result<(Part, BTreeMap<[u8; 32], Link>)> {
     let (mut out, mut links) = (Part::default(), BTreeMap::new());
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok((out, links)) };
+    let Some(m) = tx.st().ix.commits.get(c) else { return Ok((out, links)) };
     if !m.holds(ai) || !m.valid_at(ai) || m.view.aspects.get(ai).is_none_or(|a| a.tid != *source || a.ak != *ak) {
         return Ok((out, links));
     }
@@ -132,12 +133,6 @@ pub(super) fn credit(tx: &mut Tx<'_>, source: &Tid, ak: &Ak, refs: &[Value], n: 
     Ok(())
 }
 
-/// Whether `source`'s rows are kept (its marker).
-fn marked(tx: &mut Tx<'_>, source: &Tid) -> Result<bool> {
-    let p = tx.txn.index(PARTS)?;
-    Ok(tx.txn.table_get(p, source.as_bytes())?.is_some())
-}
-
 /// Adds `n` (signed) to the count of `source`'s `kind` references to `target` on `ak`, telling
 /// the node closure of a row appearing or going and noting a lost need.
 fn bump(tx: &mut Tx<'_>, source: &Tid, target: &Tid, kind: RefKind, ak: &Ak, n: i64) -> Result<()> {
@@ -164,83 +159,117 @@ fn bump(tx: &mut Tx<'_>, source: &Tid, target: &Tid, kind: RefKind, ak: &Ak, n: 
     Ok(())
 }
 
-/// Brings the rows of every due part and thing to what is held (module doc).
-pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    for t in std::mem::take(&mut tx.core.kept_things_due) {
-        let (now, was) = (holds_history(tx.core, &t), marked(tx, &t)?);
-        if now == was {
-            continue;
-        }
-        let p = tx.txn.index(PARTS)?;
-        if now {
-            tx.txn.table_put(p, t.as_bytes(), Vec::new(), Shred::No)?;
-            let on: Vec<(Ak, CommitId)> = tx.core.aspects_of(&t).filter(|((_, a), _)| counted(a)).flat_map(|((_, a), s)| s.iter().map(move |x| (a.clone(), x.1))).collect();
-            for (ak, c) in on {
-                if let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(&t, &ak)) {
-                    tx.core.kept_due.insert((t, ak, c, ai));
-                }
-            }
-            continue;
-        }
-        // off: every row of it goes, its large values' reads with them
-        tx.txn.table_remove(p, t.as_bytes(), Shred::Yes)?;
-        let end = [t.as_bytes().as_slice(), &[0xff; 16]].concat();
-        let mut parts = Vec::new();
-        scan_table(&mut tx.txn, p, t.as_bytes(), Some(&end), |k, v| {
-            parts.push((k, Part::decode(&v)?));
-            Ok(())
-        })?;
-        for (k, part) in parts {
-            tx.txn.table_remove(p, &k, Shred::Yes)?;
-            let ak = part_ak(&k)?;
-            for (h, n) in part.links {
-                super::move_link(tx, &t, &ak, &h, None, -(n as i64), true)?;
-            }
-        }
-        let from = tx.txn.index(FROM)?;
-        let mut rows = Vec::new();
-        scan_table(&mut tx.txn, from, t.as_bytes(), Some(&end), |k, v| {
-            rows.push((k, v));
-            Ok(())
-        })?;
-        for (k, v) in rows {
-            let (target, kind, ak) = parse(&k)?;
-            let n = u64::from_be_bytes(v.try_into().map_err(|_| Error::Corrupt("kept references count"))?);
-            bump(tx, &t, &target, kind, &ak, -(n as i64))?;
+/// What commit `c`'s rows should be, by part: the source, AK and `Part` of each counted part on a
+/// thing whose setting holds targets, whose held valid body holds something (`held_part`).
+pub(crate) type Rows = BTreeMap<usize, (Tid, Ak, Part)>;
+
+/// The table's place in the fixed order (`memo::Verdicts`).
+const STRATUM: u8 = 5;
+
+/// The kept references table (`Core::kept_refs`): each commit's rows.
+pub(crate) type Table = osis_base::memo::Verdicts<CommitId, Rows>;
+
+/// A new table, its subjects the held commits and those with rows (`Indexes::kept_parts`).
+pub(crate) fn table(commits: &crate::engine::commits::Commits, rows: &crate::engine::maps::JSetMap<CommitId, (Tid, Ak, usize)>) -> Table {
+    osis_base::memo::Verdicts::new("kept references", STRATUM, commits.feed(), commits.removals()).also(rows.feed(), rows.removals())
+}
+
+/// Commit `c`'s rows as what is held says (`Rows`). A read failing keeps none: judged again
+/// when what it read moves.
+fn judge<R: Reads + ?Sized>(r: &mut R, c: &CommitId) -> Rows {
+    let Some(m) = r.st().ix.commits.get(c) else { return Rows::new() };
+    let on: Vec<(usize, Tid, Ak)> = m.view.aspects.iter().enumerate().filter(|(_, a)| counted(&a.ak) && holds_row(r.st(), &a.tid)).map(|(ai, a)| (ai, a.tid, a.ak.clone())).collect();
+    if on.is_empty() {
+        return Rows::new();
+    }
+    // scale checks: bodies read only as what they read moves
+    osis_base::costs::count("kept references: judged", 1);
+    let mut out = Rows::new();
+    for (ai, t, ak) in on {
+        let Ok((p, _)) = held_part(r, &t, &ak, c, ai) else { return Rows::new() };
+        if !p.is_empty() {
+            out.insert(ai, (t, ak, p));
         }
     }
-    let due = std::mem::take(&mut tx.core.kept_due);
-    let mut on: BTreeMap<Tid, bool> = BTreeMap::new();
-    for (t, ak, c, ai) in due {
-        let marked = match on.get(&t) {
-            Some(x) => *x,
-            None => {
-                let x = marked(tx, &t)?;
-                on.insert(t, x);
-                x
-            }
-        };
-        if !marked {
-            continue;
+    out
+}
+
+/// `holds_history` read as its row (`State::kept_on`).
+fn holds_row(st: &crate::engine::State, t: &Tid) -> bool {
+    let mut s = st;
+    osis_base::memo::Cutoff::get_in(&mut s, |s| &s.kept_on, t, |s, t| Ok::<_, std::convert::Infallible>(holds_history(s, t))).unwrap_or(false)
+}
+
+/// Whether commit `c`'s stored rows are `v`'s: the parts with rows are those it names
+/// (`Indexes::kept_parts`), each row as it says.
+fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Rows) -> Result<bool> {
+    let have: Vec<(Tid, Ak, usize)> = tx.core.ix.kept_parts.get(c).into_iter().flatten().cloned().collect();
+    if have.len() != v.len() || have.iter().any(|(t, ak, ai)| v.get(ai).is_none_or(|x| x.0 != *t || x.1 != *ak)) {
+        return Ok(false);
+    }
+    let p = tx.txn.index(PARTS)?;
+    for (ai, (t, ak, part)) in v {
+        let row = tx.txn.table_get(p, &part_key(t, ak, c, *ai))?.map(|x| Part::decode(&x)).transpose()?;
+        if row.as_ref() != Some(part) {
+            return Ok(false);
         }
-        let (want, links) = held_part(tx, &t, &ak, &c, ai)?;
+    }
+    Ok(true)
+}
+
+/// Brings the rows of every commit whose verdict differs to it (`judge`, `agrees`).
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+    // the rows of things whose setting moved, so only a flip moves a commit's verdict
+    let mut s = &tx.core.st;
+    let Ok(_) = osis_base::memo::Cutoff::refresh_in(&mut s, |s| &s.kept_on, |s, t| Ok::<_, std::convert::Infallible>(holds_history(s, t)));
+    let Some(mut t) = tx.core.kept_refs.take() else { return Ok(()) };
+    if !t.may_be_due() {
+        tx.core.kept_refs = Some(t);
+        return Ok(());
+    }
+    // a store failure reading a row reads as disagreeing: the act reads it again and fails
+    let keys = t.due(tx, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.kept_parts.contains_key(c), |tx, c| judge(&mut crate::engine::judge::Judge::of(tx), c), |tx, c, v| agrees(tx, c, v).unwrap_or(false));
+    tx.core.kept_refs = Some(t);
+    for c in keys {
+        act(tx, &c)?;
+    }
+    Ok(())
+}
+
+/// Commit `c`'s rows brought to what its held bodies hold now: each part's row written or
+/// removed, its counts moved by the difference (`bump`, each large value's by `move_link`).
+fn act(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
+    let want = judge(tx, c);
+    let have: Vec<(Tid, Ak, usize)> = tx.core.ix.kept_parts.get(c).into_iter().flatten().cloned().collect();
+    let mut parts: BTreeMap<usize, (Tid, Ak)> = have.into_iter().map(|(t, ak, ai)| (ai, (t, ak))).collect();
+    parts.extend(want.iter().map(|(ai, (t, ak, _))| (*ai, (*t, ak.clone()))));
+    for (ai, (t, ak)) in parts {
         let p = tx.txn.index(PARTS)?;
-        let key = part_key(&t, &ak, &c, ai);
+        let key = part_key(&t, &ak, c, ai);
         let have = tx.txn.table_get(p, &key)?.map(|v| Part::decode(&v)).transpose()?.unwrap_or_default();
-        if want == have {
+        let (now, links) = match want.get(&ai) {
+            Some((wt, wak, _)) if *wt == t && *wak == ak => held_part(tx, &t, &ak, c, ai)?,
+            _ => (Part::default(), BTreeMap::new()),
+        };
+        if now.is_empty() {
+            tx.core.ix.kept_parts.remove(c, &(t, ak.clone(), ai));
+        } else {
+            tx.core.ix.kept_parts.insert(*c, (t, ak.clone(), ai));
+        }
+        if now == have {
             continue;
         }
-        if want.is_empty() {
+        if now.is_empty() {
             tx.txn.table_remove(p, &key, Shred::Yes)?;
         } else {
-            tx.txn.table_put(p, &key, want.encode(), Shred::No)?;
+            tx.txn.table_put(p, &key, now.encode(), Shred::No)?;
         }
-        let mut d: BTreeMap<(Tid, RefKind), i64> = want.refs.iter().map(|(t, n)| (*t, *n as i64)).collect();
+        let mut d: BTreeMap<(Tid, RefKind), i64> = now.refs.iter().map(|(t, n)| (*t, *n as i64)).collect();
         for (x, n) in &have.refs {
             *d.entry(*x).or_default() -= *n as i64;
         }
         // each large value counts as its references, from its row (read on its first read)
-        let mut moved: BTreeMap<[u8; 32], i64> = want.links.iter().map(|(h, n)| (*h, *n as i64)).collect();
+        let mut moved: BTreeMap<[u8; 32], i64> = now.links.iter().map(|(h, n)| (*h, *n as i64)).collect();
         for (h, n) in &have.links {
             *moved.entry(*h).or_default() -= *n as i64;
         }
@@ -251,6 +280,26 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         for ((target, kind), n) in d {
             bump(tx, &t, &target, kind, &ak, n)?;
         }
+    }
+    Ok(())
+}
+
+/// The parts with rows at the last stop (`Indexes::kept_parts`), from the `PARTS` rows.
+pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
+    let p = tx.txn.index(PARTS)?;
+    let mut rows = Vec::new();
+    scan_table(&mut tx.txn, p, &[], None, |k, _| {
+        rows.push(k);
+        Ok(())
+    })?;
+    for k in rows {
+        let bad = || Error::Corrupt("kept references row");
+        let source = Tid::from_bytes(k.get(..TID).and_then(|x| x.try_into().ok()).ok_or_else(bad)?);
+        let ak = part_ak(&k)?;
+        let rest = k.get(TID + ak.as_str().len() + 1..).ok_or_else(bad)?;
+        let (c, ai) = rest.split_first_chunk::<32>().ok_or_else(bad)?;
+        let ai = u32::from_be_bytes(ai.try_into().map_err(|_| bad())?) as usize;
+        tx.core.ix.kept_parts.insert(CommitId(*c), (source, ak, ai));
     }
     Ok(())
 }
@@ -309,22 +358,29 @@ pub(crate) fn holds_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid, kind: RefK
     Ok(!tx.txn.table_range(from, &pre, Some(&end), 1)?.is_empty())
 }
 
-/// Fills the rows afresh (after `index::write_all` dropped them).
+/// Fills the rows afresh (after `index::write_all` dropped them): every held commit's.
 pub(crate) fn write_all(tx: &mut Tx<'_>) -> Result<()> {
     for name in [PARTS, FROM, TO] {
         tx.txn.index(name)?;
     }
-    let things: Vec<Tid> = tx.core.ix.retention.iter().map(|(t, _)| *t).collect();
-    tx.core.kept_things_due.extend(things);
-    settle(tx)
+    let keys: Vec<CommitId> = tx.core.ix.kept_parts.keys_held().copied().collect();
+    for c in keys {
+        for x in tx.core.ix.kept_parts.get(&c).into_iter().flatten().cloned().collect::<Vec<_>>() {
+            tx.core.ix.kept_parts.remove(&c, &x);
+        }
+    }
+    let all: Vec<CommitId> = tx.core.ix.commits.keys().copied().collect();
+    for c in all {
+        act(tx, &c)?;
+    }
+    Ok(())
 }
 
 /// Debug: the rows of `(source, ak)` are what its held valid bodies hold, kept iff its setting
 /// says so.
 #[cfg(debug_assertions)]
 pub(crate) fn check(tx: &mut Tx<'_>, source: &Tid, ak: &Ak) -> Result<()> {
-    let on = marked(tx, source)?;
-    debug_assert_eq!(on, holds_history(tx.core, source), "kept references marker of {source:?} differs from its setting");
+    let on = holds_history(tx.core, source);
     let p = tx.txn.index(PARTS)?;
     let pre = [source.as_bytes().as_slice(), ak.as_str().as_bytes(), &[0]].concat();
     let end = [pre.as_slice(), &[0xff; 40]].concat();

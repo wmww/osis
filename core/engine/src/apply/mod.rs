@@ -2340,6 +2340,8 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     }
     crate::retention::names::load(tx)?;
     crate::retention::handed::load(tx)?;
+    // a rebuild's `index::write_all` drops the rows and fills them again
+    crate::engine::refs::kept::load(tx)?;
     let fast = !rebuild && crate::engine::index::current(tx)?;
     let old = if fast { None } else { crate::engine::index::old_judgments(tx) };
     if fast {

@@ -843,7 +843,6 @@ pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
 /// again (`retention::settings_changed`).
 pub(crate) fn setting_moved(core: &mut Core, t: &Tid) {
     core.settings_due.insert(*t);
-    core.kept_things_due.insert(*t);
 }
 
 /// Re-derives the grant writes of commits whose removed keys were unknown.
@@ -903,7 +902,7 @@ pub(crate) fn setting_body_held(core: &crate::engine::State, tid: &Tid, c: &Comm
 /// The current setting of `tid`: the newest held valid one (spec/history.md §3 Timeline), what
 /// history keeps and what this node writes under (the writer fills expiry and refuses a replace
 /// by it).
-pub(crate) fn setting_now(core: &Core, tid: &Tid) -> Option<Arc<ct::RetentionSetting>> {
+pub(crate) fn setting_now(core: &crate::engine::State, tid: &Tid) -> Option<Arc<ct::RetentionSetting>> {
     settings(core, tid).last().map(|x| x.1.clone())
 }
 

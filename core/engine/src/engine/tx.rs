@@ -630,7 +630,6 @@ impl Tx<'_> {
     /// read of `blob` with `perm_parts_of`, else decoded here).
     pub(crate) fn put_commit(&mut self, id: &CommitId, blob: &CommitBlob, meta: &Meta, shred: Shred, grants: Option<&crate::apply::validity::PermParts>) -> Result<()> {
         // the bodies leaving the record: held whole as the index has it, absent from `blob`
-        self.core.note_kept(id, meta);
         let leaving: Vec<usize> = self.core.ix.commits.get(id).map(|m| (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && !m.stripped(*ai) && blob.part(*ai).is_none()).collect()).unwrap_or_default();
         self.pin_states(id, &leaving)?;
         for ai in &leaving {

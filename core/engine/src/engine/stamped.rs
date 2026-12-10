@@ -44,6 +44,9 @@ pub struct State {
     pub link_keys: memo::Stamped<Tid, Arc<Identity>>,
     /// `retention::history::of` per aspect: its setting timeline (`memo`).
     pub(crate) setting_timelines: memo::Memo<(Tid, Ak), crate::retention::history::Kept>,
+    /// `refs::kept::holds_history` per thing (`memo::Cutoff`): a commit's kept references verdict
+    /// reads its row, so a setting change leaving it as it was moves none of them.
+    pub(crate) kept_on: memo::Cutoff<Tid, bool>,
     /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
     /// `Engine::set_found` sets it.
     pub(crate) found: crate::sync::Found,

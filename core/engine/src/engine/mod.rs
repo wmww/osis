@@ -757,6 +757,9 @@ indexes! {
     pub claimed: JSetMap<Tid, (osis_base::Role, osis_crypto::Epoch)>,
     /// Kept copies (`rotation::lost`): each lost thing kept and the holders it hangs on.
     pub kept: JSetMap<Tid, Tid>,
+    /// Per commit, the parts with a kept references row (`refs::kept`, its `PARTS` rows): source,
+    /// AK, part index. Loaded from the rows.
+    pub kept_parts: JSetMap<CommitId, (Tid, Ak, usize)>,
     /// Aspects holding a purge-on-replace body this node would cover, the trigger owes a weighing
     /// (`compact::Trigger::owe`) or with an owed re-snapshot (`resnapshots_owed`), that this node
     /// may not snapshot yet (`snapshot::snapshot_waits`): the subjects of the may-write table
@@ -911,6 +914,9 @@ pub struct Core {
     /// The leaving table (`retention::leaving`), its subjects `Indexes::leave_from`; out only
     /// while it judges.
     pub(crate) leaving: Option<crate::retention::leaving::Table>,
+    /// The kept references table (`refs::kept`), its subjects the held commits and those with
+    /// rows; out only while it judges.
+    pub(crate) kept_refs: Option<refs::kept::Table>,
     /// The carriers table (`apply::carriers`), its subjects the pending set and the commits with
     /// carrier rows; out only while it judges.
     pub(crate) carriers: Option<crate::apply::carriers::Table>,
@@ -1222,12 +1228,6 @@ pub struct Core {
     /// Namings taken since the last `Core::judge_names` (`Core::unname`): where one is not noted
     /// again by then, the things its commit is on lost a need there (`needed::Need::Named`).
     pub names_left: BTreeSet<(Tid, CommitId)>,
-    /// Parts on counted aspects whose hold, validity or body moved (`Core::note_kept`): their
-    /// history's strongs judged at the next closure settle (`refs::kept::settle`).
-    pub kept_due: BTreeSet<(Tid, Ak, CommitId, usize)>,
-    /// Things whose settings moved: whether their history holds targets is judged at the next
-    /// closure settle (`refs::kept::settle`).
-    pub kept_things_due: BTreeSet<Tid>,
     /// Freed rows (thing, blob) added this transaction: judged at its end, once their states are
     /// rebuilt (`retention::freed::settle_due`).
     pub freed_due: BTreeSet<(Tid, osis_base::BlobId)>,
@@ -1977,7 +1977,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _ },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _ },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2037,6 +2037,7 @@ impl Core {
             may_write: _,
             none: _,
             leaving: _,
+            kept_refs: _,
             carriers: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
@@ -2101,8 +2102,6 @@ impl Core {
             compaction: _,
             names_moved: _,
             names_left: _,
-            kept_due: _,
-            kept_things_due: _,
             freed_due: _,
             learned_due: _,
             freed_waits: _,
@@ -2280,6 +2279,7 @@ impl Core {
                 link_keys: Default::default(),
                 epochs_of: memo::Memo::new("epochs"),
                 setting_timelines: memo::Memo::new("setting timeline"),
+                kept_on: memo::Cutoff::new("history holds targets"),
                 found: Default::default(),
                 waiting_carried: memo::Memo::new("waiting snapshot: bound"),
                 id,
@@ -2437,8 +2437,6 @@ impl Core {
             asks_new: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             names_left: BTreeSet::new(),
-            kept_due: BTreeSet::new(),
-            kept_things_due: BTreeSet::new(),
             freed_due: BTreeSet::new(),
             learned_due: BTreeMap::new(),
             freed_waits: BTreeMap::new(),
@@ -2477,6 +2475,7 @@ impl Core {
             may_write: None,
             none: None,
             leaving: None,
+            kept_refs: None,
             carriers: None,
             pend_seen: BTreeMap::new(),
         };
@@ -2488,6 +2487,7 @@ impl Core {
         core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
         core.none = Some(crate::retention::replace::none_table(&core.ix.by_aspect));
         core.leaving = Some(crate::retention::leaving::table(&core.ix.leave_from));
+        core.kept_refs = Some(refs::kept::table(&core.ix.commits, &core.ix.kept_parts));
         core.carriers = Some(crate::apply::carriers::table(&core.ix.pending, &core.ix.carriers));
         // the memo clock starts at the wall clock: a load judges at the time it runs
         let now = core.hlc.wall().0;
@@ -2588,7 +2588,6 @@ impl Core {
             }
             None => true,
         };
-        self.note_kept(&id, &m);
         // scale checks: each call walks every part of the commit
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = self.ix.commits.get(&id).map(missing_of).unwrap_or_default();
@@ -2634,24 +2633,6 @@ impl Core {
         }
     }
 
-    /// The parts of `id` (meta `m`) whose history may hold its strongs' targets: judged at the
-    /// next closure settle (`refs::kept`).
-    pub(crate) fn note_kept(&mut self, id: &CommitId, m: &Meta) {
-        let due = self.kept_parts(id, m);
-        self.kept_due.extend(due);
-    }
-
-    /// `note_kept` of part `ai` of `c` alone, on `(tid, ak)` (its leftover written).
-    pub(crate) fn note_kept_part(&mut self, tid: &Tid, ak: &Ak, c: &CommitId, ai: usize) {
-        if refs::kept::counted(ak) && refs::kept::holds_history(self, tid) {
-            self.kept_due.insert((*tid, ak.clone(), *c, ai));
-        }
-    }
-
-    fn kept_parts(&self, id: &CommitId, m: &Meta) -> Vec<(Tid, Ak, CommitId, usize)> {
-        m.view.aspects.iter().enumerate().filter(|(_, a)| refs::kept::counted(&a.ak) && refs::kept::holds_history(self, &a.tid)).map(|(ai, a)| (a.tid, a.ak.clone(), *id, ai)).collect()
-    }
-
     /// `t` lost a need: judged at the next `Engine::settle_needs` or `Engine::settle_lost`.
     pub(crate) fn note_lost(&mut self, t: Tid) {
         self.lost_due.insert(t);
@@ -2666,7 +2647,6 @@ impl Core {
         // the sides taken in its disputes go with it
         crate::sides::forget_commit(self, id);
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
-        self.note_kept(id, &m);
         let had = missing_of(&m);
         if !had.is_empty() {
             self.note_on(&m);
@@ -2754,8 +2734,6 @@ impl Core {
 
     /// Re-indexes which parts of commit `id` are invalid here (call after setting `Meta::valid`).
     pub fn index_validity(&mut self, id: &CommitId) {
-        let due = self.st.ix.commits.get(id).map(|m| self.kept_parts(id, m)).unwrap_or_default();
-        self.kept_due.extend(due);
         let Some(m) = self.st.ix.commits.get(id) else { return };
         let mut settings = Vec::new();
         let mut addenda = Vec::new();
