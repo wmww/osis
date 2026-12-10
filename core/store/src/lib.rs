@@ -19,9 +19,9 @@ mod pager;
 mod root;
 mod store;
 
-pub use backend::{Backend, BackendError, KeyValue, Op, WriteBatch, prefix_end, restrict_to_owner};
+pub use backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, prefix_end, restrict_to_owner};
 pub use file::RedbBackend;
-pub use cipher::{BlobArea, CipherStore, CipherTx, Ciphertext, Note, test_copy_shared};
+pub use cipher::{BlobArea, BlobView, CipherStore, CipherTx, Ciphertext, Note, test_copy_shared};
 pub use error::Error;
 pub use nodelog::{CURSOR_LEN, INCARNATIONS_KEPT, LogRead, LoggedEvent, NodeEvent};
 pub use memory::{Fault, Faults, Io, MemoryBackend, Synced};
@@ -30,4 +30,4 @@ pub use overlay::ROW_COST as MEM_ROW_COST;
 pub use pager::StoreConfig;
 pub use record::{Claim, Named, RECORD_BUDGET, Record, RecordId, RecordRow};
 pub use root::{FileRoot, MemoryRoot, RootRecord, RootStorage};
-pub use store::{AspectUnit, Pending, PendingKind, Shred, Store, Suspended, Table, Transaction, Writes, bytes_handed};
+pub use store::{AspectUnit, Pending, PendingKind, Shred, Store, StoreView, Suspended, Table, Transaction, Writes, bytes_handed};

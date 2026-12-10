@@ -18,7 +18,7 @@
 //! Large transactions spill unit rows early under journal rows; their keys stay in memory.
 
 use crate::btree::Page;
-use crate::backend::{Backend, BackendError, WriteBatch};
+use crate::backend::{Backend, BackendError, BackendView, KeyValue, WriteBatch, lock};
 use crate::codec::{R, W};
 use crate::root::{RootRecord, RootStorage};
 use crate::Error;
@@ -26,7 +26,7 @@ use osis_base::BlobId;
 use osis_crypto::aead::{self, NONCE_LEN, TAG_LEN};
 use osis_crypto::{CryptoRngCore, Secret32, Zeroizing, padme};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 /// Shape and budgets. `arity` and `page_max` are fixed when the store is created (stored in the
@@ -516,9 +516,9 @@ pub(crate) struct Pager {
     /// Versions of transactions that spilled and have not committed (aborted unless running).
     open_spills: BTreeSet<u64>,
     meta: Meta,
-    top: Node,
+    top: Arc<Node>,
     /// Committed tree nodes below the top by (level, index); `None`: absent.
-    nodes: HashMap<(u32, u64), Option<Node>>,
+    nodes: HashMap<(u32, u64), Option<Arc<Node>>>,
     /// Committed units read or written: their plain bytes and, for one read as a table page,
     /// the page decoded (`page`). Bounded by `unit_cache_bytes` (`cached_bytes`).
     units: HashMap<u64, CachedUnit>,
@@ -534,6 +534,99 @@ pub(crate) struct Pager {
     lost: Option<Retry>,
     /// `Store::writes`.
     writes: crate::Writes,
+    /// A view's pager (`Pager::view`): what it decrypts is kept in the views' cache, and it
+    /// writes nothing.
+    view: Option<Arc<ViewCache>>,
+}
+
+/// What reads at views (`Store::view`) keep of what they decrypt, shared by every view of one
+/// store and never touched by its writer: tree nodes and units by version, which a version never
+/// changes, so an entry serves every view reading that version. Emptied when first read at a newer
+/// epoch (a shredding commit rotated keys): plaintext a shred made unrecoverable outlives the
+/// reads open at it only until the next read. Within the writer's bounds (`node_cache`,
+/// `unit_cache_bytes`), emptied when full.
+#[derive(Default)]
+pub(crate) struct ViewCache(Mutex<ViewCached>);
+
+#[derive(Default)]
+struct ViewCached {
+    epoch: u64,
+    nodes: HashMap<(u32, u64, u64), Arc<Node>>,
+    units: HashMap<(u64, u64), CachedUnit>,
+    unit_bytes: usize,
+}
+
+impl ViewCache {
+    /// The cache for a view at `epoch`: emptied first for a newer one; `None` for an older one,
+    /// which keeps and takes nothing.
+    fn at(&self, epoch: u64) -> Option<MutexGuard<'_, ViewCached>> {
+        let mut c = lock(&self.0);
+        if c.epoch < epoch {
+            *c = ViewCached { epoch, ..ViewCached::default() };
+        }
+        (c.epoch == epoch).then_some(c)
+    }
+}
+
+/// The rows of a view's pager: a backend view, which takes no write.
+struct ViewRows(Arc<dyn BackendView>);
+
+impl Backend for ViewRows {
+    fn view(&self) -> Result<Arc<dyn BackendView>, BackendError> {
+        Ok(self.0.clone())
+    }
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
+        self.0.get(key)
+    }
+    fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
+        self.0.scan(start, end, limit)
+    }
+    fn commit(&mut self, _: WriteBatch) -> Result<(), BackendError> {
+        Err(BackendError::Io("a store view is read only".into()))
+    }
+    fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
+        self.0.read_blob(id, offset, len)
+    }
+    fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
+        self.0.blob_len(id)
+    }
+}
+
+/// A view's pager holds no root: it reads under the root key the view began with.
+struct NoRoot;
+
+impl RootStorage for NoRoot {
+    fn load(&self) -> Result<Option<RootRecord>, BackendError> {
+        Ok(None)
+    }
+    fn store(&mut self, _: &RootRecord) -> Result<(), BackendError> {
+        Err(BackendError::Io("a store view is read only".into()))
+    }
+    fn erase(&mut self) -> Result<(), BackendError> {
+        Err(BackendError::Io("a store view is read only".into()))
+    }
+}
+
+/// The committed store as one commit left it (`Pager::committed`): what a view's pagers read.
+#[derive(Clone)]
+pub(crate) struct Committed {
+    rows: Arc<dyn BackendView>,
+    cfg: StoreConfig,
+    epoch: u64,
+    root_key: Secret32,
+    top_ver: u64,
+    meta: Meta,
+    top: Arc<Node>,
+    cache: Arc<ViewCache>,
+}
+
+impl Committed {
+    /// A pager reading it, its own caches empty (the views' cache shared).
+    pub fn pager(&self) -> Pager {
+        let mut p = Pager::new(Box::new(ViewRows(self.rows.clone())), Box::new(NoRoot), self.cfg, self.epoch, self.root_key.clone(), self.top_ver, self.meta, self.top.clone());
+        p.view = Some(self.cache.clone());
+        p
+    }
 }
 
 /// The wait after a store whose write's outcome is unknown first fails to recover, doubling up
@@ -570,7 +663,7 @@ impl Pager {
         let root_key = Secret32::random(rng);
         let page_max = u32::try_from(cfg.page_max).map_err(|_| Error::Misuse("config"))?;
         let meta = Meta { arity: cfg.arity, page_max, next_slot: 0, next_ver: 1, catalog: u64::MAX, log_drawn: false };
-        let mut p = Pager::new(backend, root, cfg, 1, root_key, 0, meta, Node::default());
+        let mut p = Pager::new(backend, root, cfg, 1, root_key, 0, meta, Arc::default());
         let mut d = p.begin()?;
         let slot = p.alloc(&mut d)?;
         p.txn_write(&mut d, slot, catalog, false, rng)?;
@@ -582,15 +675,23 @@ impl Pager {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn new(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, epoch: u64, root_key: Secret32, top_ver: u64, meta: Meta, top: Node) -> Pager {
-        Pager { backend, root, cfg, epoch, root_key, top_ver, next_ver: meta.next_ver, open_spills: BTreeSet::new(), meta, top, nodes: HashMap::new(), units: HashMap::new(), unit_bytes: 0, decoded: 0, failed: false, lost: None, writes: crate::Writes::default() }
+    fn new(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, epoch: u64, root_key: Secret32, top_ver: u64, meta: Meta, top: Arc<Node>) -> Pager {
+        Pager { backend, root, cfg, epoch, root_key, top_ver, next_ver: meta.next_ver, open_spills: BTreeSet::new(), meta, top, nodes: HashMap::new(), units: HashMap::new(), unit_bytes: 0, decoded: 0, failed: false, lost: None, writes: crate::Writes::default(), view: None }
+    }
+
+    /// The committed store as it stands, for views (`Committed`), the views' cache `cache`: its
+    /// backend's view, the root key and top. Between transactions only (`begin` rolls back
+    /// spills, which a view never reads anyway).
+    pub fn committed(&self, cache: &Arc<ViewCache>) -> Result<Committed, Error> {
+        self.check()?;
+        Ok(Committed { rows: self.backend.view()?, cfg: self.cfg, epoch: self.epoch, root_key: self.root_key.clone(), top_ver: self.top_ver, meta: self.meta, top: self.top.clone(), cache: cache.clone() })
     }
 
     /// Opens a store, finishing or rolling back an interrupted commit. The stored shape wins
     /// over `cfg.arity` and `cfg.page_max`.
     pub fn open(mut backend: Box<dyn Backend>, mut root: Box<dyn RootStorage>, mut cfg: StoreConfig) -> Result<Pager, Error> {
         let (epoch, key, ver, meta, top) = recover(&mut *backend, &mut *root, &mut cfg)?;
-        Ok(Pager::new(backend, root, cfg, epoch, key, ver, meta, top))
+        Ok(Pager::new(backend, root, cfg, epoch, key, ver, meta, Arc::new(top)))
     }
 
     /// Recovers in place as `open` would, after a failed write: caches emptied, versions not
@@ -609,7 +710,7 @@ impl Pager {
             }
         };
         self.next_ver = self.next_ver.max(meta.next_ver);
-        (self.cfg, self.epoch, self.root_key, self.top_ver, self.meta, self.top) = (cfg, epoch, key, ver, meta, top);
+        (self.cfg, self.epoch, self.root_key, self.top_ver, self.meta, self.top) = (cfg, epoch, key, ver, meta, Arc::new(top));
         self.open_spills.clear();
         self.nodes.clear();
         self.units.clear();
@@ -647,7 +748,7 @@ impl Pager {
         let none = || Error::Misuse("test copy: the backend or root has none");
         let backend = self.backend.test_copy_boxed().ok_or_else(none)?;
         let root = self.root.test_copy_boxed().ok_or_else(none)?;
-        Ok(Pager { backend, root, root_key: self.root_key.clone(), open_spills: self.open_spills.clone(), top: self.top.clone(), nodes: self.nodes.clone(), units: self.units.clone(), ..*self })
+        Ok(Pager { backend, root, root_key: self.root_key.clone(), open_spills: self.open_spills.clone(), top: self.top.clone(), nodes: self.nodes.clone(), units: self.units.clone(), view: self.view.clone(), ..*self })
     }
 
     pub fn cfg(&self) -> &StoreConfig {
@@ -686,15 +787,25 @@ impl Pager {
         let entry = self.child_entry(level + 1, idx / self.arity(), (idx % self.arity()) as u32)?;
         let node = match entry {
             None => None,
-            Some(e) => {
-                let row = node_row(level, idx, e.ver);
-                let v = self.backend.get(&row)?.ok_or(Error::Corrupt("tree node missing"))?;
-                let plain = Zeroizing::new(open(&e.key, &row, &v)?);
-                let mut r = R::new(&plain);
-                let n = Node::decode(&mut r, self.meta.arity)?;
-                r.end()?;
-                Some(n)
-            }
+            Some(e) => match self.view_cache().and_then(|c| c.nodes.get(&(level, idx, e.ver)).cloned()) {
+                Some(n) => Some(n),
+                None => {
+                    let row = node_row(level, idx, e.ver);
+                    let v = self.backend.get(&row)?.ok_or(Error::Corrupt("tree node missing"))?;
+                    let plain = Zeroizing::new(open(&e.key, &row, &v)?);
+                    let mut r = R::new(&plain);
+                    let n = Arc::new(Node::decode(&mut r, self.meta.arity)?);
+                    r.end()?;
+                    let max = self.cfg.node_cache;
+                    if let Some(mut c) = self.view_cache() {
+                        if c.nodes.len() >= max {
+                            c.nodes.clear();
+                        }
+                        c.nodes.insert((level, idx, e.ver), n.clone());
+                    }
+                    Some(n)
+                }
+            },
         };
         if self.nodes.len() >= self.cfg.node_cache {
             self.nodes.clear();
@@ -705,7 +816,12 @@ impl Pager {
     }
 
     fn node(&self, level: u32, idx: u64) -> Option<&Node> {
-        if level >= self.top_level() { (level == self.top_level() && idx == 0).then_some(&self.top) } else { self.nodes.get(&(level, idx)).and_then(Option::as_ref) }
+        if level >= self.top_level() { (level == self.top_level() && idx == 0).then_some(&*self.top) } else { self.nodes.get(&(level, idx)).and_then(|n| n.as_deref()) }
+    }
+
+    /// The views' cache, for a view's pager at its epoch (`ViewCache::at`).
+    fn view_cache(&self) -> Option<MutexGuard<'_, ViewCached>> {
+        self.view.as_ref().and_then(|c| c.at(self.epoch))
     }
 
     /// The committed entry for child `child` of node (level, idx).
@@ -723,6 +839,9 @@ impl Pager {
     /// Committed bytes of unit `slot`.
     pub fn read(&mut self, slot: u64) -> Result<Option<Vec<u8>>, Error> {
         self.check()?;
+        if self.view.is_some() {
+            return Ok(self.view_unit(slot, false)?.map(|u| u.0));
+        }
         if let Some(u) = self.units.get(&slot) {
             return Ok(Some(u.0.clone()));
         }
@@ -732,6 +851,39 @@ impl Pager {
         let plain = open(&e.key, &row, &v)?;
         self.cache_unit(slot, plain.clone());
         Ok(Some(plain))
+    }
+
+    /// A view's pager's read of committed unit `slot`, decoded as a table page where `page`,
+    /// through the views' cache (`ViewCache`).
+    fn view_unit(&mut self, slot: u64, page: bool) -> Result<Option<CachedUnit>, Error> {
+        let Some(e) = self.unit_entry(slot)? else { return Ok(None) };
+        let k = (slot, e.ver);
+        if let Some(u) = self.view_cache().and_then(|c| c.units.get(&k).cloned()).filter(|u| !page || u.1.is_some()) {
+            return Ok(Some(u));
+        }
+        let row = unit_row(slot, e.ver);
+        let v = self.backend.get(&row)?.ok_or(Error::Corrupt("unit missing"))?;
+        let plain = open(&e.key, &row, &v)?;
+        let p = match page {
+            true => Some(Arc::new(self.decode(&plain)?)),
+            false => None,
+        };
+        let u: CachedUnit = (plain, p);
+        let max = self.cfg.unit_cache_bytes;
+        let n = Self::cached_bytes(&u);
+        if let Some(mut c) = self.view_cache()
+            && n <= max / 4
+        {
+            if c.unit_bytes.saturating_add(n) > max {
+                c.units.clear();
+                c.unit_bytes = 0;
+            }
+            c.unit_bytes = c.unit_bytes.saturating_add(n);
+            if let Some(old) = c.units.insert(k, u.clone()) {
+                c.unit_bytes = c.unit_bytes.saturating_sub(Self::cached_bytes(&old));
+            }
+        }
+        Ok(Some(u))
     }
 
     fn cache_unit(&mut self, slot: u64, data: Vec<u8>) {
@@ -758,6 +910,9 @@ impl Pager {
     /// The table page committed unit `slot` holds, decoded once while the unit stays cached.
     fn page(&mut self, slot: u64) -> Result<Arc<Page>, Error> {
         self.check()?;
+        if self.view.is_some() {
+            return self.view_unit(slot, true)?.and_then(|u| u.1).ok_or(Error::Corrupt("table page missing"));
+        }
         if let Some((_, Some(p))) = self.units.get(&slot) {
             return Ok(p.clone());
         }
@@ -826,6 +981,9 @@ impl Pager {
     /// is unknown once its retry is due: `Broken` before), or rolling back the spills of aborted
     /// transactions.
     pub fn begin(&mut self) -> Result<Dirty, Error> {
+        if self.view.is_some() {
+            return Ok(self.view_dirty());
+        }
         if self.lost.is_some_and(|r| Instant::now() < r.at) {
             return Err(Error::Broken);
         }
@@ -837,6 +995,17 @@ impl Pager {
             rollback(&mut *self.backend, &W::new().u8(JOURNAL).u64(ver).take()).inspect_err(|e| self.write_failed(e))?;
         }
         Ok(Dirty { meta: self.meta, ..Dirty::default() })
+    }
+
+    /// A view's pager's transaction: never committed (`ViewRows`), and no begin's recovery or
+    /// rollback of spills.
+    pub fn view_dirty(&self) -> Dirty {
+        Dirty { meta: self.meta, ..Dirty::default() }
+    }
+
+    /// Whether this is a view's pager, which writes nothing.
+    pub fn is_view(&self) -> bool {
+        self.view.is_some()
     }
 
     /// `d`'s version, taken now if it has none (`Dirty::ver`).
@@ -1065,7 +1234,7 @@ impl Pager {
             for (idx, ch) in changes {
                 let old = if level < old_top { self.child_entry(level + 1, idx / arity, (idx % arity) as u32)? } else { None };
                 let mut node = if level == old_top && idx == 0 {
-                    self.top.clone()
+                    (*self.top).clone()
                 } else if old.is_some() && self.ensure(level, idx)? {
                     self.node(level, idx).cloned().unwrap_or_default()
                 } else {
@@ -1112,7 +1281,7 @@ impl Pager {
             changes = next;
             rotate = next_rotate;
         }
-        let mut top = if grows { Node::default() } else { self.top.clone() };
+        let mut top = if grows { Node::default() } else { (*self.top).clone() };
         for (i, e) in changes.into_values().flatten() {
             match e {
                 Some(e) => top.entries.insert(i, e),
@@ -1168,12 +1337,12 @@ impl Pager {
         }
         self.root_key = top_key;
         self.epoch = epoch;
-        self.top = top;
+        self.top = Arc::new(top);
         self.top_ver = ver;
         self.meta = meta;
         self.open_spills.remove(&ver);
         for (k, n) in new_nodes {
-            self.nodes.insert(k, n);
+            self.nodes.insert(k, n.map(Arc::new));
         }
         for (slot, data) in cached {
             match data {

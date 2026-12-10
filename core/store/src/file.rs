@@ -1,6 +1,6 @@
 //! File backend over redb (choice recorded in notes/local-store.md).
 
-use crate::backend::{Backend, BackendError, KeyValue, Op, WriteBatch, blob_slice};
+use crate::backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, blob_slice};
 use osis_base::BlobId;
 use redb::backends::FileBackend;
 use redb::{Builder, Database, StorageBackend, TableDefinition};
@@ -152,27 +152,64 @@ impl RedbBackend {
     }
 }
 
-impl Backend for RedbBackend {
+type Table = redb::ReadOnlyTable<&'static [u8], &'static [u8]>;
+
+fn get(t: &Table, key: &[u8]) -> Result<Option<Vec<u8>>, redb::StorageError> {
+    Ok(t.get(key)?.map(|v| v.value().to_vec()))
+}
+
+fn scan(t: &Table, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, redb::StorageError> {
+    if end.is_some_and(|e| e <= start) {
+        return Ok(Vec::new());
+    }
+    let mut out = Vec::new();
+    let iter = match end {
+        Some(e) => t.range::<&[u8]>(start..e)?,
+        None => t.range::<&[u8]>(start..)?,
+    };
+    for item in iter.take(limit) {
+        let (k, v) = item?;
+        out.push((k.value().to_vec(), v.value().to_vec()));
+    }
+    Ok(out)
+}
+
+/// A redb read transaction's tables (`Backend::view`): redb keeps the pages it reads until it
+/// drops, whatever commits after.
+struct RedbView {
+    kv: Table,
+    blobs: Table,
+}
+
+impl BackendView for RedbView {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
-        self.read(KV, |t| Ok(t.get(key)?.map(|v| v.value().to_vec())))
+        get(&self.kv, key).map_err(io)
+    }
+    fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
+        scan(&self.kv, start, end, limit).map_err(io)
+    }
+    fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
+        Ok(self.blobs.get(id.0.as_slice()).map_err(io)?.map(|v| blob_slice(v.value(), offset, len)))
+    }
+    fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
+        Ok(self.blobs.get(id.0.as_slice()).map_err(io)?.map(|v| v.value().len() as u64))
+    }
+}
+
+impl Backend for RedbBackend {
+    fn view(&self) -> Result<std::sync::Arc<dyn BackendView>, BackendError> {
+        self.call(|db| {
+            let r = db.begin_read().map_err(io)?;
+            Ok(std::sync::Arc::new(RedbView { kv: r.open_table(KV).map_err(io)?, blobs: r.open_table(BLOBS).map_err(io)? }) as std::sync::Arc<dyn BackendView>)
+        })
+    }
+
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
+        self.read(KV, |t| get(t, key))
     }
 
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
-        if end.is_some_and(|e| e <= start) {
-            return Ok(Vec::new());
-        }
-        self.read(KV, |t| {
-            let mut out = Vec::new();
-            let iter = match end {
-                Some(e) => t.range::<&[u8]>(start..e)?,
-                None => t.range::<&[u8]>(start..)?,
-            };
-            for item in iter.take(limit) {
-                let (k, v) = item?;
-                out.push((k.value().to_vec(), v.value().to_vec()));
-            }
-            Ok(out)
-        })
+        self.read(KV, |t| scan(t, start, end, limit))
     }
 
     fn commit(&mut self, batch: WriteBatch) -> Result<(), BackendError> {

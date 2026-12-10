@@ -194,6 +194,9 @@ struct FaultyRedb {
 }
 
 impl Backend for FaultyRedb {
+    fn view(&self) -> Result<Arc<dyn osis_store::BackendView>, BackendError> {
+        self.inner.view()
+    }
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
         self.inner.get(key)
     }

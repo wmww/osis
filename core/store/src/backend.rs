@@ -70,9 +70,22 @@ impl WriteBatch {
     }
 }
 
+/// What a backend held at one commit, read only (`Backend::view`): later commits leave it as it
+/// was, the rows and blobs they delete included, until it is dropped. Shared by readers on any
+/// thread, with no lock the backend's writer takes.
+pub trait BackendView: Send + Sync {
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError>;
+    /// As `Backend::scan`.
+    fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError>;
+    fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError>;
+    fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError>;
+}
+
 /// Transactional ordered KV with a blob area. Reads see the last committed batch (one handle,
 /// one writer: `&mut self` commits exclude reads, so every read is a snapshot).
 pub trait Backend: Send {
+    /// What it holds now, as of its last commit (`BackendView`).
+    fn view(&self) -> Result<std::sync::Arc<dyn BackendView>, BackendError>;
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError>;
     /// Up to `limit` pairs with `start <= key < end` (`None`: unbounded), ascending.
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError>;

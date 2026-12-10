@@ -1,9 +1,10 @@
 //! `MemoryBackend` (tests, simulator) and the shared fault plan that also drives `MemoryRoot`.
 
-use crate::backend::{Backend, BackendError, KeyValue, Op, WriteBatch, blob_slice, lock};
+use crate::backend::{Backend, BackendError, BackendView, KeyValue, Op, WriteBatch, blob_slice, lock};
 use osis_base::BlobId;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::ops::Bound;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// What happens at the planned write.
@@ -119,24 +120,25 @@ impl Faults {
     }
 }
 
-/// Rows and blobs.
+/// Rows and blobs, in persistent maps: a view (`Backend::view`) is a clone, a pointer copy, and a
+/// commit under a live view copies only the paths it writes.
 #[derive(Clone, Debug, Default)]
 struct Image {
-    kv: BTreeMap<Vec<u8>, Vec<u8>>,
-    blobs: HashMap<BlobId, Vec<u8>>,
+    kv: imbl::OrdMap<Vec<u8>, Arc<Vec<u8>>>,
+    blobs: imbl::OrdMap<BlobId, Arc<Vec<u8>>>,
 }
 
 impl Image {
     fn apply(&mut self, op: Op) {
         match op {
             Op::Put(k, v) => {
-                self.kv.insert(k, v);
+                self.kv.insert(k, Arc::new(v));
             }
             Op::Delete(k) => {
                 self.kv.remove(&k);
             }
             Op::PutBlob(id, b) => {
-                self.blobs.insert(id, b);
+                self.blobs.insert(id, Arc::new(b));
             }
             Op::DeleteBlob(id) => {
                 self.blobs.remove(&id);
@@ -162,7 +164,40 @@ struct Data {
     sealed: HashMap<[u8; 16], [u8; 32]>,
     /// Commits so far (what a file backend fsyncs).
     syncs: u64,
-    io: Io,
+    /// Shared with its views, whose reads count too.
+    io: Arc<IoCount>,
+}
+
+/// `Io`'s counts, counted by the backend and its views alike.
+#[derive(Debug, Default)]
+struct IoCount {
+    reads: AtomicU64,
+    read_bytes: AtomicU64,
+    writes: AtomicU64,
+    written_bytes: AtomicU64,
+}
+
+impl IoCount {
+    fn get(&self) -> Io {
+        let l = |a: &AtomicU64| a.load(Ordering::Relaxed);
+        Io { reads: l(&self.reads), read_bytes: l(&self.read_bytes), writes: l(&self.writes), written_bytes: l(&self.written_bytes) }
+    }
+    /// A read that found `found` bytes (`None`: nothing).
+    fn read(&self, found: Option<usize>) {
+        if let Some(n) = found {
+            self.reads.fetch_add(1, Ordering::Relaxed);
+            self.read_bytes.fetch_add(n as u64, Ordering::Relaxed);
+        }
+    }
+    fn wrote(&self, n: usize) {
+        self.writes.fetch_add(1, Ordering::Relaxed);
+        self.written_bytes.fetch_add(n as u64, Ordering::Relaxed);
+    }
+    /// A count of its own at the same numbers (a copy of the backend).
+    fn copy(&self) -> Arc<IoCount> {
+        let io = self.get();
+        Arc::new(IoCount { reads: io.reads.into(), read_bytes: io.read_bytes.into(), writes: io.writes.into(), written_bytes: io.written_bytes.into() })
+    }
 }
 
 /// Rows and blobs read and written through a `MemoryBackend`, with their bytes: the store work
@@ -230,12 +265,12 @@ impl MemoryBackend {
     pub fn held_split(&self) -> (u64, u64, u64) {
         let d = self.lock();
         let rows: usize = d.live.kv.iter().map(|(k, v)| k.len() + v.len()).sum();
-        (rows as u64, d.live.blobs.values().map(Vec::len).sum::<usize>() as u64, d.live.blobs.len() as u64)
+        (rows as u64, d.live.blobs.values().map(|b| b.len()).sum::<usize>() as u64, d.live.blobs.len() as u64)
     }
     /// An independent copy of the durable state, recorded history and counters, sharing the
     /// faults: a backup, or one device set up once and run down several paths.
     pub fn copy(&self) -> MemoryBackend {
-        MemoryBackend { data: Arc::new(Mutex::new(self.lock().clone())), faults: self.faults.clone() }
+        MemoryBackend { data: Arc::new(Mutex::new(self.lock().copy())), faults: self.faults.clone() }
     }
     /// Tests only (world copies, `osis_base::copying`): an exact copy of the data, recorded
     /// history, counters and fault plan (`Faults::test_copy`), sharing none of them; two handles
@@ -243,7 +278,7 @@ impl MemoryBackend {
     /// product: a node and its copy would reuse one identity, session and rng stream.
     #[doc(hidden)]
     pub fn test_copy(&self) -> MemoryBackend {
-        MemoryBackend { data: osis_base::copying::remap(&self.data, |m| Mutex::new(lock(m).clone())), faults: self.faults.test_copy() }
+        MemoryBackend { data: osis_base::copying::remap(&self.data, |m| Mutex::new(lock(m).copy())), faults: self.faults.test_copy() }
     }
     /// Power loss: what reads see falls back to what reached the disk, dropping writes whose
     /// sync failed (`Fault::Unsynced`).
@@ -255,7 +290,7 @@ impl MemoryBackend {
     }
     /// The live key-value pairs.
     pub fn dump(&self) -> Vec<KeyValue> {
-        self.lock().live.kv.iter().map(|(k, v)| (k.clone(), v.clone())).collect()
+        self.lock().live.kv.iter().map(|(k, v)| (k.clone(), (**v).clone())).collect()
     }
     pub fn faults(&self) -> &Faults {
         &self.faults
@@ -266,7 +301,7 @@ impl MemoryBackend {
     }
     /// Store work so far (all clones share it).
     pub fn io(&self) -> Io {
-        self.lock().io
+        self.lock().io.get()
     }
     fn lock(&self) -> MutexGuard<'_, Data> {
         lock(&self.data)
@@ -283,28 +318,79 @@ impl MemoryBackend {
     }
 }
 
-impl Backend for MemoryBackend {
+impl Data {
+    /// A copy sharing nothing, its counts included.
+    fn copy(&self) -> Data {
+        Data { io: self.io.copy(), ..self.clone() }
+    }
+}
+
+impl Image {
+    fn get(&self, io: &IoCount, key: &[u8]) -> Option<Vec<u8>> {
+        let v = self.kv.get(key).map(|v| (**v).clone());
+        io.read(v.as_ref().map(|v| key.len() + v.len()));
+        v
+    }
+    fn scan(&self, io: &IoCount, start: &[u8], end: Option<&[u8]>, limit: usize) -> Vec<KeyValue> {
+        if end.is_some_and(|e| e <= start) {
+            return Vec::new();
+        }
+        let hi = match end {
+            Some(e) => Bound::Excluded(e.to_vec()),
+            None => Bound::Unbounded,
+        };
+        let rows: Vec<KeyValue> = self.kv.range((Bound::Included(start.to_vec()), hi)).take(limit).map(|(k, v)| (k.clone(), (**v).clone())).collect();
+        for (k, v) in &rows {
+            io.read(Some(k.len() + v.len()));
+        }
+        rows
+    }
+    fn read_blob(&self, io: &IoCount, id: &BlobId, offset: u64, len: usize) -> Option<Vec<u8>> {
+        let b = self.blobs.get(id).map(|b| blob_slice(b, offset, len));
+        io.read(b.as_ref().map(Vec::len));
+        b
+    }
+    fn blob_len(&self, id: &BlobId) -> Option<u64> {
+        self.blobs.get(id).map(|b| b.len() as u64)
+    }
+}
+
+/// A `MemoryBackend`'s rows and blobs as of one commit (`Backend::view`): its own copy, so no
+/// read takes the backend's lock.
+struct MemoryView {
+    image: Image,
+    io: Arc<IoCount>,
+}
+
+impl BackendView for MemoryView {
     fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
-        let mut d = self.open();
-        let v = d.live.kv.get(key).cloned();
-        d.io.read(v.as_ref().map(|v| key.len() + v.len()));
-        Ok(v)
+        Ok(self.image.get(&self.io, key))
+    }
+    fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
+        Ok(self.image.scan(&self.io, start, end, limit))
+    }
+    fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
+        Ok(self.image.read_blob(&self.io, id, offset, len))
+    }
+    fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
+        Ok(self.image.blob_len(id))
+    }
+}
+
+impl Backend for MemoryBackend {
+    fn view(&self) -> Result<Arc<dyn BackendView>, BackendError> {
+        let d = self.open();
+        Ok(Arc::new(MemoryView { image: d.live.clone(), io: d.io.clone() }))
+    }
+
+    fn get(&self, key: &[u8]) -> Result<Option<Vec<u8>>, BackendError> {
+        let d = self.open();
+        Ok(d.live.get(&d.io, key))
     }
 
     fn scan(&self, start: &[u8], end: Option<&[u8]>, limit: usize) -> Result<Vec<KeyValue>, BackendError> {
-        let mut d = self.open();
-        let hi = match end {
-            Some(e) => Bound::Excluded(e),
-            None => Bound::Unbounded,
-        };
-        if end.is_some_and(|e| e <= start) {
-            return Ok(Vec::new());
-        }
-        let rows: Vec<KeyValue> = d.live.kv.range::<[u8], _>((Bound::Included(start), hi)).take(limit).map(|(k, v)| (k.clone(), v.clone())).collect();
-        for (k, v) in &rows {
-            d.io.read(Some(k.len() + v.len()));
-        }
-        Ok(rows)
+        let d = self.open();
+        Ok(d.live.scan(&d.io, start, end, limit))
     }
 
     fn commit(&mut self, batch: WriteBatch) -> Result<(), BackendError> {
@@ -323,13 +409,12 @@ impl Backend for MemoryBackend {
             }
         }
         for op in batch.ops {
-            d.io.writes += 1;
-            d.io.written_bytes += match &op {
+            d.io.wrote(match &op {
                 Op::Put(k, v) => k.len() + v.len(),
                 Op::Delete(k) => k.len(),
                 Op::PutBlob(_, b) => b.len(),
                 Op::DeleteBlob(_) => 0,
-            } as u64;
+            });
             if let Some(h) = d.history.as_mut() {
                 match &op {
                     Op::Put(k, v) => h.push((k.clone(), v.clone())),
@@ -357,14 +442,12 @@ impl Backend for MemoryBackend {
     }
 
     fn read_blob(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, BackendError> {
-        let mut d = self.open();
-        let b = d.live.blobs.get(id).map(|b| blob_slice(b, offset, len));
-        d.io.read(b.as_ref().map(Vec::len));
-        Ok(b)
+        let d = self.open();
+        Ok(d.live.read_blob(&d.io, id, offset, len))
     }
 
     fn blob_len(&self, id: &BlobId) -> Result<Option<u64>, BackendError> {
-        Ok(self.open().live.blobs.get(id).map(|b| b.len() as u64))
+        Ok(self.open().live.blob_len(id))
     }
 
     fn test_copy_boxed(&self) -> Option<Box<dyn Backend>> {
@@ -372,11 +455,4 @@ impl Backend for MemoryBackend {
     }
 }
 
-impl Io {
-    fn read(&mut self, found: Option<usize>) {
-        if let Some(n) = found {
-            self.reads += 1;
-            self.read_bytes += n as u64;
-        }
-    }
-}
+

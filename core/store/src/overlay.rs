@@ -1,12 +1,12 @@
 //! The memory overlay (notes/local-store.md, Memory overlay): rows of the memory class (what
-//! ephemeral data derives, notes/ephemeral.md) kept in plain maps beside the encrypted store,
-//! never written to the backend. A store opens with an empty overlay. A transaction changes it in
-//! place and keeps an undo journal, replayed when the transaction is dropped uncommitted or
-//! rolls back to a savepoint.
+//! ephemeral data derives, notes/ephemeral.md) kept in persistent maps beside the encrypted
+//! store, never written to the backend: a store view's copy is a pointer copy (`Store::view`). A
+//! store opens with an empty overlay. A transaction changes it in place and keeps an undo
+//! journal, replayed when the transaction is dropped uncommitted or rolls back to a savepoint.
 
 use osis_base::BlobId;
-use std::collections::{BTreeMap, HashMap};
 use std::ops::Bound;
+use std::sync::Arc;
 
 /// Table IDs of tables created in memory (never a durable root slot).
 pub(crate) const MEM_TABLE: u64 = 1 << 63;
@@ -17,7 +17,9 @@ pub(crate) const MEM_TABLE: u64 = 1 << 63;
 /// a few dozen bytes a row (0: only the bytes count; infinity: nothing seems to fit).
 pub const ROW_COST: u64 = 160;
 
-type Rows = BTreeMap<Vec<u8>, Vec<u8>>;
+/// A row's value: shared, so a write under a live copy copies its path's entries, not their bytes.
+pub(crate) type Val = Arc<Vec<u8>>;
+pub(crate) type Rows = imbl::OrdMap<Vec<u8>, Val>;
 
 #[derive(Clone, Default)]
 pub(crate) struct Overlay {
@@ -25,24 +27,24 @@ pub(crate) struct Overlay {
     pub cat: Rows,
     /// Table rows held in memory, by table ID: a memory table's whole content, or the memory rows
     /// of a durable table (an index naming memory commits).
-    pub tables: BTreeMap<u64, Rows>,
-    pub blobs: HashMap<BlobId, Vec<u8>>,
+    pub tables: imbl::OrdMap<u64, Rows>,
+    pub blobs: imbl::OrdMap<BlobId, Val>,
     pub next_table: u64,
 }
 
 impl Overlay {
     /// Bytes held: each row's and blob's, and `ROW_COST` each. O(rows).
     pub fn held(&self) -> u64 {
-        let rows = self.cat.iter().chain(self.tables.values().flatten()).map(|(k, v)| k.len() + v.len());
-        rows.chain(self.blobs.values().map(Vec::len)).map(|n| n as u64 + ROW_COST).sum()
+        let rows = self.cat.iter().chain(self.tables.values().flat_map(|t| t.iter())).map(|(k, v)| k.len() + v.len());
+        rows.chain(self.blobs.values().map(|b| b.len())).map(|n| n as u64 + ROW_COST).sum()
     }
 }
 
 pub(crate) enum Undo {
-    Cat(Vec<u8>, Option<Vec<u8>>),
-    Row(u64, Vec<u8>, Option<Vec<u8>>),
+    Cat(Vec<u8>, Option<Val>),
+    Row(u64, Vec<u8>, Option<Val>),
     Table(u64, Option<Rows>),
-    Blob(BlobId, Option<Vec<u8>>),
+    Blob(BlobId, Option<Val>),
     NextTable(u64),
 }
 
@@ -61,7 +63,7 @@ impl Drop for MemTxn<'_> {
     }
 }
 
-fn restore(m: &mut Rows, k: Vec<u8>, v: Option<Vec<u8>>) {
+fn restore(m: &mut Rows, k: Vec<u8>, v: Option<Val>) {
     match v {
         Some(v) => m.insert(k, v),
         None => m.remove(&k),
@@ -91,11 +93,14 @@ impl MemTxn<'_> {
                 Undo::NextTable(n) => self.o.next_table = n,
             }
         }
-        self.o.tables.retain(|_, r| !r.is_empty());
+        let empty: Vec<u64> = self.o.tables.iter().filter(|(_, r)| r.is_empty()).map(|(t, _)| *t).collect();
+        for t in empty {
+            self.o.tables.remove(&t);
+        }
     }
 
     pub fn cat_put(&mut self, key: &[u8], val: Vec<u8>) {
-        let old = self.o.cat.insert(key.to_vec(), val);
+        let old = self.o.cat.insert(key.to_vec(), Arc::new(val));
         self.undo.push(Undo::Cat(key.to_vec(), old));
     }
     pub fn cat_remove(&mut self, key: &[u8]) -> bool {
@@ -107,10 +112,10 @@ impl MemTxn<'_> {
         was
     }
     pub fn row_get(&self, t: u64, key: &[u8]) -> Option<&Vec<u8>> {
-        self.o.tables.get(&t)?.get(key)
+        self.o.tables.get(&t)?.get(key).map(|v| &**v)
     }
     pub fn row_put(&mut self, t: u64, key: &[u8], val: Vec<u8>) -> bool {
-        let old = self.o.tables.entry(t).or_default().insert(key.to_vec(), val);
+        let old = self.o.tables.entry(t).or_default().insert(key.to_vec(), Arc::new(val));
         let new = old.is_none();
         self.undo.push(Undo::Row(t, key.to_vec(), old));
         new
@@ -139,7 +144,7 @@ impl MemTxn<'_> {
         MEM_TABLE | self.o.next_table
     }
     pub fn blob_put(&mut self, id: BlobId, b: Vec<u8>) {
-        let old = self.o.blobs.insert(id, b);
+        let old = self.o.blobs.insert(id, Arc::new(b));
         self.undo.push(Undo::Blob(id, old));
     }
     /// Removes a memory blob; false when it was not one.
@@ -184,8 +189,8 @@ pub(crate) fn range(m: Option<&Rows>, start: &[u8], end: Option<&[u8]>, limit: u
     if end.is_some_and(|e| start >= e) {
         return Vec::new();
     }
-    let rows = m.range::<[u8], _>((Bound::Included(start), end.map_or(Bound::Unbounded, Bound::Excluded)));
-    let pair = |(k, v): (&Vec<u8>, &Vec<u8>)| (k.clone(), v.clone());
+    let rows = m.range((Bound::Included(start.to_vec()), end.map_or(Bound::Unbounded, |e| Bound::Excluded(e.to_vec()))));
+    let pair = |(k, v): (&Vec<u8>, &Val)| (k.clone(), (**v).clone());
     if rev { rows.rev().take(limit).map(pair).collect() } else { rows.take(limit).map(pair).collect() }
 }
 

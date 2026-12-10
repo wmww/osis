@@ -9,3 +9,4 @@ mod paged;
 mod record;
 mod shred;
 mod store;
+mod view;

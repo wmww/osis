@@ -33,7 +33,41 @@ impl Inner {
     }
 }
 
+/// The node's store as its last commit left it (`osis_store::Ciphertext::view`): the memory
+/// part's and the durable store's views, read as `held`, `read` and `len` read them.
+struct View {
+    ram: osis_store::StoreView,
+    store: osis_store::StoreView,
+}
+
+impl View {
+    /// `f` on the memory part, then on the durable store where it found nothing.
+    fn either<T>(&self, f: impl Fn(&mut Transaction<'_>) -> Res<Option<T>>) -> Res<Option<T>> {
+        match self.ram.read(&f)? {
+            Some(x) => Ok(Some(x)),
+            None => self.store.read(&f),
+        }
+    }
+}
+
+impl osis_store::BlobView for View {
+    fn held(&self, id: &BlobId) -> Res<bool> {
+        let key = rows::engine_key(id);
+        Ok(self.either(|t| Ok(t.get_local(&key)?.map(drop)))?.is_some())
+    }
+    fn read(&self, id: &BlobId, offset: u64, len: usize) -> Res<Option<Vec<u8>>> {
+        self.either(|t| t.read_blob(id, offset, len))
+    }
+    fn len(&self, id: &BlobId) -> Res<Option<u64>> {
+        self.either(|t| t.blob_len(id))
+    }
+}
+
 impl osis_store::CipherStore for Inner {
+    fn view(&mut self) -> Res<Arc<dyn osis_store::BlobView>> {
+        Ok(Arc::new(View { ram: self.ram.view()?, store: self.store.view()? }))
+    }
+
     fn held(&mut self, id: &BlobId) -> Res<bool> {
         let key = rows::engine_key(id);
         if self.read_in(true, |t, _| Ok(t.get_local(&key)?.is_some())).map_err(to_store)? {

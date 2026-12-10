@@ -12,7 +12,6 @@ use crate::store::tail;
 use crate::{Error, Store, Suspended};
 use osis_base::BlobId;
 use std::any::Any;
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// A store of blob ciphertexts an engine shares (`Engine::open`): a `Mutex` of a `CipherStore`.
@@ -22,10 +21,25 @@ pub trait Ciphertext: Send + Sync + Any {
     /// writes.
     fn begin(&self) -> CipherTx<'_>;
 
+    /// The blobs as the last commit left them (`BlobView`), for reads that take no lock the
+    /// engine's transactions hold. Taken between engine transactions.
+    fn view(&self) -> Result<Arc<dyn BlobView>, Error>;
+
     /// Tests only: a copy of this store inside a world copy (`osis_base::copying::remap`: every
     /// holder of this handle gets the same copy), on `clock` where the store keeps time.
     #[doc(hidden)]
     fn test_copy(self: Arc<Self>, clock: Arc<dyn osis_base::Clock>) -> Result<Arc<dyn Ciphertext>, Error>;
+}
+
+/// A store of blob ciphertexts as one commit left it, read only (`Ciphertext::view`): later
+/// transactions leave it as it was. Its reads take no lock the store's transactions hold.
+pub trait BlobView: Send + Sync {
+    /// Whether the engine held blob `id`.
+    fn held(&self, id: &BlobId) -> Result<bool, Error>;
+    /// Bytes `offset..offset+len` of blob `id`, held by the engine or not.
+    fn read(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, Error>;
+    /// Blob `id`'s byte length, held by the engine or not.
+    fn len(&self, id: &BlobId) -> Result<Option<u64>, Error>;
 }
 
 /// An engine transaction's note (`CipherTx::note`).
@@ -56,6 +70,8 @@ pub trait CipherStore: Send + Any {
     fn begin(&mut self) {}
     /// Whether the engine holds blob `id`.
     fn held(&mut self, id: &BlobId) -> Result<bool, Error>;
+    /// The store as its last commit left it (`Ciphertext::view`), no transaction open.
+    fn view(&mut self) -> Result<Arc<dyn BlobView>, Error>;
     /// Bytes `offset..offset+len` of blob `id`, held by the engine or not.
     fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, Error>;
     /// Blob `id`'s byte length, held by the engine or not, without reading it.
@@ -169,6 +185,10 @@ impl<T: CipherStore> Ciphertext for Mutex<T> {
         CipherTx { g, done: false }
     }
 
+    fn view(&self) -> Result<Arc<dyn BlobView>, Error> {
+        lock(self).view()
+    }
+
     fn test_copy(self: Arc<Self>, clock: Arc<dyn osis_base::Clock>) -> Result<Arc<dyn Ciphertext>, Error> {
         let copy: Arc<Mutex<T>> = test_copy_shared(&self, clock)?;
         Ok(copy)
@@ -236,12 +256,36 @@ pub struct BlobArea {
     store: Store,
     rng: Box<dyn osis_crypto::NodeRng>,
     open: Option<Suspended>,
-    mem: HashMap<BlobId, Vec<u8>>,
+    mem: imbl::OrdMap<BlobId, Arc<Vec<u8>>>,
+}
+
+/// A `BlobArea` as one commit left it (`Ciphertext::view`).
+struct AreaView {
+    store: crate::StoreView,
+    mem: imbl::OrdMap<BlobId, Arc<Vec<u8>>>,
+}
+
+impl BlobView for AreaView {
+    fn held(&self, id: &BlobId) -> Result<bool, Error> {
+        Ok(self.read(id, 0, 0)?.is_some())
+    }
+    fn read(&self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, Error> {
+        if let Some(b) = self.mem.get(id) {
+            return Ok(Some(crate::backend::blob_slice(b, offset, len)));
+        }
+        self.store.read(|t| t.read_blob(id, offset, len))
+    }
+    fn len(&self, id: &BlobId) -> Result<Option<u64>, Error> {
+        if let Some(b) = self.mem.get(id) {
+            return Ok(Some(b.len() as u64));
+        }
+        self.store.read(|t| t.blob_len(id))
+    }
 }
 
 impl BlobArea {
     pub fn new(store: Store, rng: Box<dyn osis_crypto::NodeRng>) -> Arc<Mutex<BlobArea>> {
-        Arc::new(Mutex::new(BlobArea { store, rng, open: None, mem: HashMap::new() }))
+        Arc::new(Mutex::new(BlobArea { store, rng, open: None, mem: imbl::OrdMap::new() }))
     }
 
     /// The one over `backend` and `root`, created there if none is.
@@ -278,6 +322,10 @@ impl CipherStore for BlobArea {
         Ok(self.read(id, 0, 0)?.is_some())
     }
 
+    fn view(&mut self) -> Result<Arc<dyn BlobView>, Error> {
+        Ok(Arc::new(AreaView { store: self.store.view()?, mem: self.mem.clone() }))
+    }
+
     fn read(&mut self, id: &BlobId, offset: u64, len: usize) -> Result<Option<Vec<u8>>, Error> {
         if let Some(b) = self.mem.get(id) {
             return Ok(Some(crate::backend::blob_slice(b, offset, len)));
@@ -297,7 +345,7 @@ impl CipherStore for BlobArea {
             return Ok(false);
         }
         if memory {
-            self.mem.insert(*id, blob);
+            self.mem.insert(*id, Arc::new(blob));
         } else {
             self.run(|t| t.put_blob(id, blob))?;
         }
@@ -338,6 +386,32 @@ impl CipherStore for BlobArea {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// notes/snapshot-reads-design.md, The store view: a blob read on a view takes no lock an
+    /// engine transaction holds, and reads the blobs as the commit before the view left them.
+    /// spec: none (a local store).
+    #[test]
+    fn a_view_reads_while_a_transaction_holds_the_store() {
+        let area = BlobArea::memory().unwrap();
+        let (a, b) = (BlobId([1; 32]), BlobId([2; 32]));
+        {
+            let mut t = area.begin();
+            t.hold(&a, b"a".to_vec(), false).unwrap();
+            t.commit().unwrap();
+        }
+        let v = area.view().unwrap();
+        let mut t = area.begin();
+        t.hold(&b, b"b".to_vec(), false).unwrap();
+        t.release(&a, false).unwrap();
+        // the transaction holds the store's lock: a read through it would wait forever
+        assert_eq!(v.read(&a, 0, usize::MAX).unwrap(), Some(b"a".to_vec()));
+        assert!(v.held(&a).unwrap() && !v.held(&b).unwrap());
+        t.commit().unwrap();
+        drop(t);
+        assert!(v.held(&a).unwrap(), "a view keeps what its commit held");
+        let now = area.view().unwrap();
+        assert!(!now.held(&a).unwrap() && now.held(&b).unwrap());
+    }
 
     /// A note's row is the bytes the hand-written encoder gave (counts, held, released,
     /// forgotten IDs, made and unmade IDs with lengths), and decodes back. spec: none (a local

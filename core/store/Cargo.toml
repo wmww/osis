@@ -17,6 +17,7 @@ workspace = true
 osis-base.workspace = true
 osis-crypto.workspace = true
 osis-blob.workspace = true
+imbl.workspace = true
 redb.workspace = true
 
 # dropping the redb file's cached pages before an open (`file.rs`)

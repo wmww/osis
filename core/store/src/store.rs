@@ -8,7 +8,7 @@ use crate::backend::Backend;
 use crate::btree::{self, Units};
 use crate::codec::{R, W};
 use crate::overlay::{MEM_TABLE, MemTxn, Overlay};
-use crate::pager::{Dirty, DirtyMark, Pager, StoreConfig};
+use crate::pager::{Committed, Dirty, DirtyMark, Pager, StoreConfig, ViewCache};
 use crate::root::RootStorage;
 use crate::{Error, KeyValue};
 use osis_base::memo::{StampKey, Stamps};
@@ -150,6 +150,33 @@ pub struct Store {
     pager: Pager,
     mem: Overlay,
     stamping: Stamping,
+    /// What reads at views keep (`ViewCache`).
+    views: std::sync::Arc<ViewCache>,
+}
+
+/// The store as one commit left it, read only (`Store::view`): later transactions leave it as it
+/// was, the rows and blobs they delete included, until it is dropped. Shared by readers on any
+/// thread: none takes a lock the store's writer takes, but the views' own cache's (`ViewCache`).
+#[derive(Clone)]
+pub struct StoreView {
+    committed: Committed,
+    mem: Overlay,
+    stamping: Stamping,
+}
+
+impl StoreView {
+    /// `f` in a transaction reading the view: its reads are stamped as the store's are, and a
+    /// write fails (`Error::Misuse`).
+    pub fn read<T>(&self, f: impl FnOnce(&mut Transaction<'_>) -> T) -> T {
+        let mut pager = self.committed.pager();
+        let mut mem = self.mem.clone();
+        let mut stamping = self.stamping.clone();
+        // nothing is sealed: writes fail
+        let mut rng = osis_crypto::SeededRng::from_seed([0; 32]);
+        let d = pager.view_dirty();
+        let mut t = Transaction { pager: &mut pager, d, rng: &mut rng, mem: MemTxn { o: &mut mem, undo: Vec::new(), done: false }, memory: false, st: StampTxn { s: &mut stamping, done: false } };
+        f(&mut t)
+    }
 }
 
 /// The store's change stamps (`osis_base::memo`): what a memo reading the store depends on.
@@ -160,13 +187,25 @@ pub struct Store {
 /// row by its key's next byte as well): a memo's debug comparison runs again when a table it read changed
 /// (`osis_base::memo`, Checks), so one table for the whole store would compare every memo reading
 /// it at nearly every transaction.
-#[derive(Clone)]
 struct Stamping {
-    families: Vec<Stamps>,
+    families: std::sync::Arc<[Stamps]>,
     /// Moved by every change of a row: counts them (`Store::row_changes`). Read by no memo.
     all: Stamps,
     /// What the open or suspended transaction wrote, in order: stamped again if it is undone.
     log: Vec<Logged>,
+    /// A view's (`Store::view`): it stamps no write.
+    view: bool,
+}
+
+/// The same stamps; inside a world copy (`osis_base::copying`), each family the copy's.
+impl Clone for Stamping {
+    fn clone(&self) -> Stamping {
+        let families = match osis_base::copying::in_copy() {
+            true => self.families.iter().cloned().collect(),
+            false => self.families.clone(),
+        };
+        Stamping { families, all: self.all.clone(), log: self.log.clone(), view: self.view }
+    }
 }
 
 /// Stamp tables: one per catalog kind (kinds are below `KINDS`), then one per byte after the kind
@@ -197,7 +236,7 @@ impl Default for Stamping {
             };
             (0..KINDS + 512).map(|i| &*Box::leak(name(i).into_boxed_str())).collect()
         });
-        Stamping { families: names.iter().map(|n| Stamps::named(n)).collect(), all: Stamps::named("store: catalog"), log: Vec::new() }
+        Stamping { families: names.iter().map(|n| Stamps::named(n)).collect(), all: Stamps::named("store: catalog"), log: Vec::new(), view: false }
     }
 }
 
@@ -274,12 +313,20 @@ impl Stamping {
         }
     }
     fn stamp_row(&self, key: &[u8], present: bool) {
+        debug_assert!(!self.view, "a write stamped on a store view");
+        if self.view {
+            return;
+        }
         if let Some(t) = family(key).and_then(|f| self.table(f)) {
             t.wrote_bytes(key, present);
         }
         self.all.moved();
     }
     fn stamp_owner(&self, o: Owner, present: bool) {
+        debug_assert!(!self.view, "a write stamped on a store view");
+        if self.view {
+            return;
+        }
         if let Some(t) = self.table(o.0) {
             t.wrote_key(o.1, present);
         }
@@ -295,6 +342,9 @@ impl Stamping {
         self.log.push(Logged::TableRow(o, key.to_vec()));
     }
     fn stamp_table_row(&self, o: Owner, key: &[u8], present: bool) {
+        if self.view {
+            return self.stamp_owner(o, present);
+        }
         if let Some(t) = self.table(o.0) {
             t.wrote_bytes(&o.row_key(key), present);
         }
@@ -344,7 +394,7 @@ fn owner(key: &[u8]) -> Owner {
 impl Store {
     /// Creates an empty store over an empty backend and an empty root storage.
     pub fn create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, rng: &mut dyn CryptoRngCore) -> Result<Store, Error> {
-        Ok(Store { pager: Pager::create(backend, root, cfg, btree::empty_page(), rng)?, mem: Overlay::default(), stamping: Stamping::default() })
+        Ok(Store { pager: Pager::create(backend, root, cfg, btree::empty_page(), rng)?, mem: Overlay::default(), stamping: Stamping::default(), views: Default::default() })
     }
 
     /// Opens a store, finishing or rolling back a commit a crash interrupted.
@@ -353,7 +403,7 @@ impl Store {
         if pager.meta().catalog == u64::MAX {
             return Err(Error::NoStore);
         }
-        Ok(Store { pager, mem: Overlay::default(), stamping: Stamping::default() })
+        Ok(Store { pager, mem: Overlay::default(), stamping: Stamping::default(), views: Default::default() })
     }
 
     /// Opens the store held by `root`, or creates one when `root` holds none.
@@ -370,7 +420,7 @@ impl Store {
     /// versions and its node's session, so two live copies reuse them.
     #[doc(hidden)]
     pub fn test_copy(&self) -> Result<Store, Error> {
-        osis_base::copying::copying(|| Ok(Store { pager: self.pager.test_copy()?, mem: self.mem.clone(), stamping: self.stamping.clone() }))
+        osis_base::copying::copying(|| Ok(Store { pager: self.pager.test_copy()?, mem: self.mem.clone(), stamping: self.stamping.clone(), views: Default::default() }))
     }
 
     /// Bytes the memory overlay holds (its rows and blobs, at an estimate of their cost held:
@@ -384,8 +434,14 @@ impl Store {
     /// stretch is undone (the engine's own store, `Engine::run`). Not the sync store: the
     /// engine's memory holds commit to its memory part at once.
     pub fn undoable(mut self) -> Store {
-        self.stamping.families = std::mem::take(&mut self.stamping.families).into_iter().map(Stamps::undoable).collect();
+        self.stamping.families = self.stamping.families.iter().cloned().map(Stamps::undoable).collect();
         self
+    }
+
+    /// The store as its last commit left it (`StoreView`), its memory overlay included. A
+    /// transaction suspended meanwhile is not in it.
+    pub fn view(&self) -> Result<StoreView, Error> {
+        Ok(StoreView { committed: self.pager.committed(&self.views)?, mem: self.mem.clone(), stamping: Stamping { log: Vec::new(), view: true, ..self.stamping.clone() } })
     }
 
     /// Counts the changes of the store's rows, each write and each undo (`Stamping`): equal at
@@ -445,11 +501,11 @@ impl Store {
                 out.push((format!("unit {slot}"), u));
             }
         }
-        out.extend(self.mem.cat.iter().map(|(k, v)| (format!("memory catalog {k:02x?}"), v.clone())));
+        out.extend(self.mem.cat.iter().map(|(k, v)| (format!("memory catalog {k:02x?}"), (**v).clone())));
         for (t, rows) in &self.mem.tables {
-            out.extend(rows.iter().map(|(k, v)| (format!("memory table {t} {k:02x?}"), v.clone())));
+            out.extend(rows.iter().map(|(k, v)| (format!("memory table {t} {k:02x?}"), (**v).clone())));
         }
-        let mut blobs: Vec<_> = self.mem.blobs.iter().map(|(id, b)| (format!("memory blob {:02x?}", id.0), b.clone())).collect();
+        let mut blobs: Vec<_> = self.mem.blobs.iter().map(|(id, b)| (format!("memory blob {:02x?}", id.0), (**b).clone())).collect();
         blobs.sort();
         out.extend(blobs);
         Ok(out)
@@ -521,6 +577,7 @@ impl Units for Transaction<'_> {
         self.pager.txn_read(&self.d, slot)
     }
     fn write(&mut self, slot: u64, data: Vec<u8>, shred: bool) -> Result<(), Error> {
+        self.writable()?;
         self.pager.txn_write(&mut self.d, slot, data, shred, &mut *self.rng)
     }
     fn page(&mut self, slot: u64) -> Result<std::sync::Arc<crate::btree::Page>, Error> {
@@ -530,12 +587,14 @@ impl Units for Transaction<'_> {
         self.pager.txn_take_page(&mut self.d, slot)
     }
     fn put_page(&mut self, slot: u64, page: crate::btree::Page, shred: bool) -> Result<(), Error> {
+        self.writable()?;
         self.pager.txn_put_page(&mut self.d, slot, page, shred, &mut *self.rng)
     }
     fn delete(&mut self, slot: u64, shred: bool) {
         self.pager.txn_delete(&mut self.d, slot, shred);
     }
     fn alloc(&mut self) -> Result<u64, Error> {
+        self.writable()?;
         self.pager.alloc(&mut self.d)
     }
     fn page_max(&self) -> usize {
@@ -554,6 +613,7 @@ impl Transaction<'_> {
     /// too, is the outcome unknown (`Writes::unknown`), and every call fails `Error::Broken`
     /// until the store recovers in place on its own (`Store::transaction`).
     pub fn commit(self) -> Result<(), Error> {
+        self.writable()?;
         if self.d.open_savepoints() > 0 {
             return Err(Error::Misuse("commit with a savepoint open"));
         }
@@ -564,6 +624,14 @@ impl Transaction<'_> {
         st.done = true;
         st.s.log.clear();
         Ok(())
+    }
+
+    /// `Misuse` on a view's transaction (`StoreView::read`), which writes nothing.
+    fn writable(&self) -> Result<(), Error> {
+        match self.pager.is_view() {
+            true => Err(Error::Misuse("a write on a store view")),
+            false => Ok(()),
+        }
     }
 
     /// Whether this open of the store has drawn its node log incarnation (`pager::Meta`).
@@ -664,15 +732,16 @@ impl Transaction<'_> {
         osis_base::costs::count_scoped("store rows read", 1);
         self.st.s.read(key);
         if let Some(v) = self.mem.o.cat.get(key) {
-            return Ok(Some(v.clone()));
+            return Ok(Some((**v).clone()));
         }
         self.durable_get(key)
     }
     /// A catalog row to memory when `mem` or already there, else to the durable store.
     pub(crate) fn cat_put_to(&mut self, key: &[u8], val: Vec<u8>, shred: Shred, mem: bool) -> Result<(), Error> {
+        self.writable()?;
         // the same bytes again change nothing: no reader moves
         let same = match self.mem.o.cat.get(key) {
-            Some(v) => *v == val,
+            Some(v) => **v == val,
             None => self.durable_get(key)?.is_some_and(|v| v == val),
         };
         if same {
@@ -694,6 +763,7 @@ impl Transaction<'_> {
         btree::get(self, c, key)
     }
     pub(crate) fn cat_remove(&mut self, key: &[u8], shred: Shred) -> Result<bool, Error> {
+        self.writable()?;
         let removed = self.mem.cat_remove(key);
         let c = self.catalog();
         let durable = btree::remove(self, c, key, shred.on())?;
@@ -900,6 +970,7 @@ impl Transaction<'_> {
     /// Inserts or replaces; true if the key was new. Keys are at most a quarter page. A row goes
     /// to memory in a memory table, in memory mode or when held there already.
     pub fn table_put(&mut self, t: Table, key: &[u8], val: Vec<u8>, shred: Shred) -> Result<bool, Error> {
+        self.writable()?;
         self.st.s.table_row(t.1, key, true);
         if t.0 & MEM_TABLE != 0 || self.memory || self.mem.row_get(t.0, key).is_some() {
             debug_assert!(t.0 & MEM_TABLE != 0 || btree::get(self, t.0, key)?.is_none(), "a memory row over a durable one");
@@ -910,6 +981,7 @@ impl Transaction<'_> {
     }
     /// Removes; true if the key was present.
     pub fn table_remove(&mut self, t: Table, key: &[u8], shred: Shred) -> Result<bool, Error> {
+        self.writable()?;
         self.st.s.table_row(t.1, key, false);
         let removed = self.mem.row_remove(t.0, key);
         if t.0 & MEM_TABLE != 0 {
@@ -967,7 +1039,7 @@ impl Transaction<'_> {
     pub fn table_nth(&mut self, t: Table, i: u64) -> Result<Option<KeyValue>, Error> {
         self.st.s.read_owner(t.1);
         match self.pure(t) {
-            Some(true) => Ok(self.mem.o.tables.get(&t.0).and_then(|r| r.iter().nth(i as usize)).map(|(k, v)| (k.clone(), v.clone()))),
+            Some(true) => Ok(self.mem.o.tables.get(&t.0).and_then(|r| r.iter().nth(i as usize)).map(|(k, v)| (k.clone(), (**v).clone()))),
             Some(false) => btree::nth(self, t.0, i),
             None => Ok(self.table_range(t, b"", None, usize::MAX)?.into_iter().nth(i as usize)),
         }
@@ -1004,10 +1076,11 @@ impl Transaction<'_> {
     pub fn counter(&mut self, tid: &Tid, ak: &Ak, nonce: &[u8]) -> Result<u64, Error> {
         let key = counter_key(tid, ak, nonce);
         self.st.s.read(&key[..]);
-        Ok(u64_value(self.mem.o.cat.get(&key).cloned())?.unwrap_or(1))
+        Ok(u64_value(self.mem.o.cat.get(&key).map(|v| (**v).clone()))?.unwrap_or(1))
     }
     /// Reserves `n` counters of session `nonce`; returns the first.
     pub fn reserve_counters(&mut self, tid: &Tid, ak: &Ak, nonce: &[u8], n: u64) -> Result<u64, Error> {
+        self.writable()?;
         let first = self.counter(tid, ak, nonce)?;
         let next = first.checked_add(n).ok_or(Error::Misuse("counter overflow"))?;
         let key = counter_key(tid, ak, nonce);
@@ -1082,7 +1155,7 @@ impl Transaction<'_> {
                 k => add(&mut out, format!("kind {k:?}"), size),
             }
         }
-        let blobs: Vec<usize> = self.mem.o.blobs.values().map(Vec::len).collect();
+        let blobs: Vec<usize> = self.mem.o.blobs.values().map(|b| b.len()).collect();
         for n in blobs {
             add(&mut out, "memory blob".into(), n);
         }
@@ -1119,6 +1192,7 @@ impl Transaction<'_> {
 
     /// Stores a blob: in memory in memory mode.
     pub fn put_blob(&mut self, id: &BlobId, ciphertext: Vec<u8>) -> Result<(), Error> {
+        self.writable()?;
         self.st.s.row(&blob_key(id), true);
         if self.memory {
             self.mem.blob_put(*id, ciphertext);
@@ -1130,6 +1204,9 @@ impl Transaction<'_> {
     /// Deletes a blob. A memory blob never had a durable copy, and memory-mode work touches no
     /// durable blob: neither writes anything durable.
     pub fn delete_blob(&mut self, id: &BlobId) {
+        if self.writable().is_err() {
+            return;
+        }
         self.st.s.row(&blob_key(id), false);
         if self.mem.blob_remove(id) {
             return;
