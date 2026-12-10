@@ -1932,8 +1932,12 @@ mod tests {
                 lp.peers[0].commit(m).unwrap().unwrap()
             })
             .collect();
-        let now = osis_base::Clock::now_wall_ms(&*lp.peers[0].clock).0;
-        let mut e = lp.peers[0].engine.test_copy(std::sync::Arc::new(Ticking(std::sync::atomic::AtomicU64::new(now)))).unwrap();
+        // the same store opened again on a clock that moves at every read
+        let p = lp.peers.remove(0);
+        let now = osis_base::Clock::now_wall_ms(&*p.clock).0;
+        drop(p.engine);
+        let blobs = crate::local_peer::blob_area(&p.blob_disk, 1).unwrap();
+        let mut e = crate::Engine::open(Box::new(p.backend), Box::new(p.root), blobs, crate::engine::Config::default(), std::sync::Arc::new(Ticking(std::sync::atomic::AtomicU64::new(now))), Box::new(osis_crypto::SeededRng::from_u64(1))).unwrap();
         // under its two later own replaces
         e.drop_body(&cs[0], &t, &x).unwrap();
     }
