@@ -91,13 +91,6 @@ pub struct Meta {
     pub(crate) w: Option<Stamp>,
 }
 
-impl Meta {
-    /// The `W`: what counts toward presence (§4.3).
-    pub(crate) fn w_valued(&self) -> Option<&Stamp> {
-        self.w.as_ref()
-    }
-}
-
 /// A register write.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RegWrite {

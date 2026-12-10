@@ -93,7 +93,7 @@ impl Fragment {
                             f(id.dot.origin());
                         }
                         if let Some(x) = en.frag.as_deref() {
-                            walk(&mut EachWrite(&mut *f), x);
+                            x.live_writes().iter().for_each(|(d, _)| f(d));
                         }
                     }
                     if let Some(s) = en.frag.as_deref() {
@@ -591,32 +591,6 @@ impl Visit for HoldsStamp<'_> {
             }
         };
         if hit { Next::Stop } else { Next::On }
-    }
-}
-
-/// `Fragment::each_valued` in a keyed map record: the origin dot of every write.
-struct EachWrite<'a>(&'a mut dyn FnMut(&Dot));
-
-impl Visit for EachWrite<'_> {
-    fn stamp(&mut self, s: &Stamp) -> bool {
-        (self.0)(s.dot.origin());
-        false
-    }
-    fn rec(&mut self, r: Rec<'_>) -> Next {
-        match r {
-            Rec::Entry(id, e) if e.created.is_some() => (self.0)(id.dot.origin()),
-            Rec::Seq(d, el) => {
-                if el.created.is_some() {
-                    (0..el.span).for_each(|k| (self.0)(crate::seq_span::nth(d, k).origin()));
-                }
-                el.pos.iter().for_each(|p| (self.0)(p.0.dot.origin()));
-                if let Some((st, _)) = &el.deleted {
-                    (self.0)(st.dot.origin());
-                }
-            }
-            _ => {}
-        }
-        Next::On
     }
 }
 

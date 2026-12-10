@@ -8,21 +8,16 @@ use crate::seq::SeqContent;
 use crate::stamp::{Dot, Stamp};
 use std::collections::BTreeSet;
 
-/// Collects the origin dots of the writes walked. `Derived` writes and the copies of a
-/// register's write inside its embeddings (spec/crdt.md §7) are skipped: they repeat the
-/// register's.
-struct Copies {
-    out: BTreeSet<Dot>,
-    /// A `Slots` register's stamps while its slots are walked.
-    embedded: Vec<Stamp>,
-}
+/// Collects the dots of the writes walked. `Derived` writes, an embedded char's creation and its
+/// position write, are skipped: they are copies of the register's write (spec/crdt.md §7), whose
+/// dot the register gives; others' writes on embedded chars are not.
+struct Copies(BTreeSet<Dot>);
 
 impl Copies {
     fn put(&mut self, s: &Stamp) {
-        if s.dot.src.is_derived() || self.embedded.contains(s) {
-            return;
+        if !s.dot.src.is_derived() {
+            self.0.insert(s.dot.clone());
         }
-        self.out.insert(s.dot.clone());
     }
     fn opt(&mut self, s: &Option<Stamp>) {
         if let Some(s) = s {
@@ -44,7 +39,7 @@ impl Copies {
             Fragment::Register(r) => self.reg(r),
             Fragment::Bag(Bag { meta: m, elems: e, .. }) | Fragment::Set(Set { meta: m, elems: e, .. }) => {
                 self.meta(m);
-                for x in e.iter().filter(|(d, _)| !d.src.is_derived()).map(|(_, x)| x) {
+                for x in e.values() {
                     self.opt(&x.reset);
                     if let Some(g) = &x.gone {
                         self.put(&g.stamp);
@@ -78,9 +73,6 @@ impl Copies {
             Fragment::Seq(s) => {
                 self.meta(&s.meta);
                 for (d, e) in crate::seq_span::expand(s.elems().clone()) {
-                    if d.src.is_derived() {
-                        continue;
-                    }
                     if let Some((st, _)) = &e.created {
                         self.put(st);
                     }
@@ -96,15 +88,12 @@ impl Copies {
                 }
             }
             Fragment::Slots(Slots { reg, slots }) => {
-                let n = self.embedded.len();
                 if let Some(r) = reg {
                     self.reg(r);
-                    self.embedded.extend(r.reset.iter().cloned().chain(r.write.iter().map(|w| w.stamp.clone())));
                 }
                 for x in slots.values() {
                     self.frag(x);
                 }
-                self.embedded.truncate(n);
             }
         }
     }
@@ -113,9 +102,9 @@ impl Copies {
 impl Fragment {
     /// Its writes by origin dot (`CopyIndex`).
     pub fn copy_index(&self) -> CopyIndex {
-        let mut c = Copies { out: BTreeSet::new(), embedded: Vec::new() };
+        let mut c = Copies(BTreeSet::new());
         c.frag(self);
-        CopyIndex(c.out)
+        CopyIndex(c.0)
     }
 }
 

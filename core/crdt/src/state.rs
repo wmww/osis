@@ -133,7 +133,7 @@ fn join_meta(s: &mut Meta, d: Meta, e_parent: Option<&Stamp>, ch: &mut Changes) 
             ch.touch();
         }
     }
-    prune_w(s, e.as_ref(), ch);
+    prune_write(&mut s.w, e.as_ref(), ch);
     (e, raised)
 }
 
@@ -142,13 +142,8 @@ fn join_meta(s: &mut Meta, d: Meta, e_parent: Option<&Stamp>, ch: &mut Changes) 
 fn prune_meta(m: &mut Meta, e_parent: Option<&Stamp>, ch: &mut Changes) -> Option<Stamp> {
     prune_write(&mut m.reset, e_parent, ch);
     let e = max_opt(e_parent.cloned(), m.reset.clone());
-    prune_w(m, e.as_ref(), ch);
+    prune_write(&mut m.w, e.as_ref(), ch);
     e
-}
-
-/// Prunes a composite's `W` under `e`.
-fn prune_w(m: &mut Meta, e: Option<&Stamp>, ch: &mut Changes) {
-    prune_write(&mut m.w, e, ch);
 }
 
 /// Prunes a keyed child map (struct fields, enum payloads), dropping empty children.
@@ -778,7 +773,7 @@ impl Fragment {
         match self {
             Fragment::Register(r) => reg_written(r),
             Fragment::Slots(_) => self.chosen_slot().written(),
-            f => max_opt(f.meta().and_then(|m| m.w_valued().cloned()), f.inner_max(true)),
+            f => max_opt(f.meta().and_then(|m| m.w.clone()), f.inner_max(true)),
         }
     }
 
@@ -788,7 +783,7 @@ impl Fragment {
         match self {
             Fragment::Register(r) => reg_written(r).is_some(),
             Fragment::Slots(_) => self.chosen_slot().present(),
-            f => f.meta().is_some_and(|m| m.w_valued().is_some()) || f.inner_any(),
+            f => f.meta().is_some_and(|m| m.w.is_some()) || f.inner_any(),
         }
     }
 
@@ -1202,7 +1197,7 @@ pub(crate) fn prune_slots(reg: Option<Register>, slots: BTreeMap<Encoding, Fragm
     // one presence write per position (§7): a slot's `W` below another slot's goes
     let w = slots.values().filter_map(|f| f.meta()?.w.clone()).max();
     for m in slots.values_mut().filter_map(Fragment::meta_mut) {
-        prune_w(m, w.as_ref(), ch);
+        prune_write(&mut m.w, w.as_ref(), ch);
     }
     assemble(reg, slots)
 }

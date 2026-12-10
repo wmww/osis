@@ -1043,3 +1043,15 @@ fn one_dot_under_two_keys_by_join() {
     let Fragment::Map(m) = &both else { panic!("a map") };
     assert_eq!(m.entries.keys().filter(|id| id.dot == d && id.key.is_some()).count(), 2, "two keyed records of one dot");
 }
+
+/// A body's copy index names another writer's flag write on an embedded char: only the char's
+/// creation, a copy of the register's write, is left to the register (spec/crdt.md §7).
+#[test]
+fn copy_index_holds_a_flag_write_on_an_embedded_char() {
+    let reg = Dot::new(node(1), 1);
+    let ch = Dot::new(Source::derived(reg).unwrap(), 1);
+    let flag = crate::stamp::Stamp { ts: ts(2), dot: Dot::new(node(2), 1) };
+    let el = SeqElem { deleted: Some((flag.clone(), false)), undel: Some('a'), ..SeqElem::bare() };
+    let body = Fragment::Seq(Seq::new(true, Default::default(), [(ch, el)].into_iter().collect()));
+    assert!(body.copy_index().holds(&flag.dot));
+}
