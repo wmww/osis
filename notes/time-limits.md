@@ -24,7 +24,7 @@ Limits are multiples of the box's base unit `u` (the CPU-s of one fixed work qua
 | `gate.checks` | 41 | 7.6 | `gate` | the instant checks with the tools' tests |
 | `gate.clippy` | 54 | 14 | `gate` | core clippy, warm |
 | `gate.gui-lint` | 8 | 10 |  | the GUI's clippy after core's (too small for a share) |
-| `gate.gui-check` | 18 | 20 |  | `cargo check` of the GUI packages a core change reaches, beside the lints (too small for a share): an osis-base edit, warm, about 21 CPU-s and 15 s alone; a target's first, cold (about 870 CPU-s), is judged as `build` |
+| `gate.gui-check` | 40 | 40 |  | `cargo check` of the GUI packages a core change reaches, beside the lints (too small for a share): over a target last checked 62 commits of main earlier (about 6 hours), 64 CPU-s and 39 s at load 14; one edit on a fresh check 5-21 CPU-s; a target's first, cold (about 870 CPU-s), is judged as `build` |
 | `gate.android` | 8 | 10 |  | osis-android's clippy for Android after the GUI's, as `gate.gui-lint` (an osis-base edit about 12 CPU-s; a worktree's first, cold, is over) |
 | `gate.unify` | 218 | 2.9 | `gate` | the unification check after its workspace build (counted as `build`) |
 | `gate.deny` | 4 | 5 |  | deny, core bans (too small for a share) |
