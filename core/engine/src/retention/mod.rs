@@ -38,6 +38,7 @@ mod pending;
 pub(crate) mod purge;
 pub(crate) mod release;
 pub(crate) mod replace;
+pub(crate) mod resnapshots;
 pub(crate) mod snapshot;
 #[cfg(test)]
 mod oracle;
@@ -59,7 +60,7 @@ pub(crate) use snapshot::write_snapshot;
 pub(crate) use replace::settle_none;
 pub(crate) use pending::{carries_gone, verify_waiting, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, pending_expired, stripped_joined, take_parts, waiting_stripped};
 use pending::strip_pending;
-pub(crate) use purge::{check_request, known_purged, lasting, load_owed, note_requests, purged_aspects, purged_by, rejudge_purges, requests_resting_on};
+pub(crate) use purge::{check_request, known_purged, lasting, note_requests, purged_aspects, purged_by, rejudge_purges, requests_resting_on};
 pub(crate) use snapshot::covered;
 pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
 

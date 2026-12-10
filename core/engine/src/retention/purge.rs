@@ -585,7 +585,7 @@ struct Carried {
 /// delta's writes go on by its own range). Judged whole again on each call, so one no request
 /// takes any more leaves the list, its carriers kept as their leftovers as on any fall
 /// (`rejudge_purges`). Where it lists copies the state held (`state_holds_any`), a writer owes a
-/// re-snapshot (`owe_resnapshot`). Cost: the aspect's requests and its held snapshots, read
+/// re-snapshot (`resnapshots::owe`). Cost: the aspect's requests and its held snapshots, read
 /// whole, and where it lists more the state, piece by piece up to the first copy held; a lookup
 /// alone where it holds no snapshot and lists no such copy, or has no request.
 pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
@@ -656,7 +656,7 @@ pub(crate) fn rejudge_carried(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, changed: &mut
     let brings = crate::apply::state_holds_any(tx, tid, ak, None, &new)?;
     off_gone(tx, tid, ak, &gone);
     if list_gone(tx, tid, ak, &new) && brings {
-        owe_resnapshot(tx, tid, ak, BTreeSet::new(), true)?;
+        super::resnapshots::owe(tx, tid, ak, BTreeSet::new(), false)?;
     }
     crate::apply::rebuild(tx, tid, ak)?;
     changed.insert(k);
@@ -699,7 +699,7 @@ pub(super) fn purge_one(tx: &mut Tx<'_>, pc: &CommitId, c: &CommitId, ai: usize,
 /// Request `id` (header `h`) just applied: against the held deltas it names, then on the lists later
 /// ones find it by. Each named aspect where it may bring something back here (it stood on a named
 /// delta that `may_bring_back`) goes to node-sync with the named bodies it dropped that were
-/// applied here before (`owe_resnapshot`): a writer re-snapshots unless a snapshot the purge left
+/// applied here before (`resnapshots::owe`): a writer re-snapshots unless a snapshot the purge left
 /// whole covers them all (spec/history.md §8 Purge). A refused or no-op request (one standing
 /// only on deltas no write of which the state holds) changes nothing, so it asks for no snapshot.
 pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, purged: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
@@ -726,7 +726,7 @@ pub(super) fn apply_request(tx: &mut Tx<'_>, id: &CommitId, h: &Header, purged: 
             }
         }
         if stood {
-            owe_resnapshot(tx, item.tid(), item.ak(), held, true)?;
+            super::resnapshots::owe(tx, item.tid(), item.ak(), held, false)?;
         }
     }
     // the copies of commits not held here (`rejudge_carried`), once per named aspect
@@ -756,60 +756,6 @@ fn may_bring_back(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
         return Ok(false);
     }
     crate::apply::state_holds_any(tx, &tid, &ak, body.as_ref(), &own)
-}
-
-/// Notes in this transaction that this node, a writer of `(tid, ak)`, owes a re-snapshot, with
-/// the bodies it holds that the snapshot must cover (`held`, joined to any owed already): after a
-/// purge request dropped something there, the named bodies it had applied (spec/history.md §8
-/// Purge); after a grant without history, those written below the floor its newest epoch reads
-/// (spec/keys.md §17, Granted without history). Either way a node that never held those bodies reads as this one once it
-/// holds the snapshot. Durable (`records::RESNAPSHOTS_OWED`), so a stop before
-/// `Engine::purge_resnapshots` writes it, or a snapshot that may come only later, keeps the duty;
-/// an ephemeral aspect's in memory, as its data. Nothing on an aspect never compacted, or where
-/// this node does not write. `due`: tried at the next `Engine::purge_resnapshots`; else only once
-/// something marks it due (a body arriving late below a grant's floor waits for the end of a complete
-/// pass, `rotation::floors::owe_state`, when the node holds the snapshots that may cover it).
-pub(crate) fn owe_resnapshot(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, held: BTreeSet<CommitId>, due: bool) -> Result<()> {
-    if !super::snapshot::compacted(ak) || !writes_on(tx.core, tid) {
-        return Ok(());
-    }
-    let had = tx.core.ix.resnapshots_owed.get(tid).and_then(|m| m.get(ak)).cloned();
-    if due {
-        tx.core.resnapshots_due.insert((*tid, ak.clone()));
-    }
-    let mut all = had.as_deref().cloned().unwrap_or_default();
-    all.extend(held);
-    if had.as_deref() == Some(&all) {
-        return Ok(());
-    }
-    let v: Vec<u8> = all.iter().flat_map(|c| c.0).collect();
-    // of the aspect's class whatever the transaction's: an ephemeral aspect's duty goes with its
-    // data at a stop
-    let mode = tx.txn.is_memory();
-    tx.txn.set_memory(ak.ephemeral());
-    let put = tx.txn.put_local(&records::aspect_key(records::RESNAPSHOTS_OWED, tid, ak), &v, Shred::No);
-    tx.txn.set_memory(mode);
-    put?;
-    tx.core.ix.resnapshots_owed.insert(*tid, ak.clone(), Arc::new(all));
-    Ok(())
-}
-
-/// Whether this node holds write on `tid` now.
-fn writes_on(core: &Core, tid: &Tid) -> bool {
-    core.role_now(&core.tid(), tid) >= Some(osis_base::Role::Write)
-}
-
-/// The re-snapshots owed at the last stop (`Indexes::resnapshots_owed`), each due again.
-pub(crate) fn load_owed(tx: &mut Tx<'_>) -> Result<()> {
-    let rows = tx.scan_rows(records::RESNAPSHOTS_OWED, |k, v| Ok((k.to_vec(), v)))?;
-    for (k, v) in rows {
-        let mut r = records::Rd::new(&k);
-        let (tid, ak) = (r.tid()?, r.ak()?);
-        let held = v.chunks(32).map(|c| c.try_into().map(CommitId).map_err(|_| Error::Corrupt("owed re-snapshot"))).collect::<Result<BTreeSet<_>>>()?;
-        tx.core.resnapshots_due.insert((tid, ak.clone()));
-        tx.core.ix.resnapshots_owed.insert(tid, ak, Arc::new(held));
-    }
-    Ok(())
 }
 
 /// The list a request item is noted on (`note_requests`): by the stamp it names, else by aspect.
@@ -846,7 +792,7 @@ pub(super) fn purge_arrived(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ai: usiz
         stood |= purge_one(tx, &pc, id, ai, purged)? && brings;
     }
     if stood {
-        owe_resnapshot(tx, &a.tid, &a.ak, BTreeSet::new(), true)?;
+        super::resnapshots::owe(tx, &a.tid, &a.ak, BTreeSet::new(), false)?;
     }
     Ok(())
 }

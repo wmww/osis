@@ -290,7 +290,7 @@ fn destroy_thing(tx: &mut Tx<'_>, t: &Tid, changed: &mut BTreeSet<(Tid, Ak)>) ->
         // as a node that never held it (spec/history.md §12 Forgetting); no write on it is owed
         super::names::forget_aspect(tx, t, ak)?;
         tx.core.ix.forgotten.remove(&k);
-        tx.core.ix.resnapshots_owed.remove(t, ak);
+        tx.core.ix.resnapshots_owed.remove(&k);
         if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
             tx.core.touch();
         }
@@ -307,7 +307,7 @@ pub(super) fn forget_aspect_rows(tx: &mut Tx<'_>, t: &Tid, ak: &Ak) -> Result<()
     super::names::forget_aspect(tx, t, ak)?;
     let k = (*t, ak.clone());
     tx.core.ix.forgotten.remove(&k);
-    tx.core.ix.resnapshots_owed.remove(t, ak);
+    tx.core.ix.resnapshots_owed.remove(&k);
     if tx.core.ix.gone.set(&k, &BTreeSet::new()) {
         tx.core.touch();
     }

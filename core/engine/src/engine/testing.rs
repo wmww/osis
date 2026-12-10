@@ -786,7 +786,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("leaving", ix.leaving.entries()),
         ("dated", &*ix.dated),
         ("leave_from", &*ix.leave_from),
-        ("resnapshots_owed", ix.resnapshots_owed.entries()),
+        ("resnapshots_owed", &*ix.resnapshots_owed),
         ("freed_rows", &*ix.freed_rows),
         ("freed_on", ix.freed_on.entries()),
         ("kept", ix.kept.entries()),

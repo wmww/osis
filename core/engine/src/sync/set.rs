@@ -258,15 +258,7 @@ impl Engine {
     /// into until then (spec/sync-set.md §3 Release, Stopping), so an own write on it made as it
     /// left is served first. Reads `t`'s place in the node closure.
     pub(crate) fn thing_sync_now(&mut self, t: &Tid) -> Result<ThingSync> {
-        use crate::sync::units::Class;
-        let cl = &self.core.ix.closure;
-        Ok(match cl.left_at(t).or_else(|| cl.class(t)) {
-            Some(Class::Read) if self.core.kept_at_readers.contains(t) => ThingSync::Read(vec![Unit::thing(*t), Unit::kept(*t)]),
-            Some(Class::Read | Class::Stub) => ThingSync::Read(vec![Unit::thing(*t)]),
-            Some(Class::Kept) => ThingSync::Unread(vec![Unit::kept(*t), Unit::thing(*t)]),
-            None if crate::per_unit::heads::followable(&self.core, t) => ThingSync::Read(vec![Unit::thing(*t)]),
-            None => ThingSync::Unsyncable,
-        })
+        Ok(thing_sync_of(&self.core.st, t))
     }
 
     /// The units thing `t` of `sync_things` is synced under, each with how it is held
@@ -641,5 +633,27 @@ impl Engine {
             None => ct::Caps::default(),
         };
         Ok(Arc::new(Caps { policy: c.policy, things: c.things.into_iter().map(|(t, x)| (t.0, ThingCaps { entries: x.entries, bytes: x.bytes })).collect() }))
+    }
+}
+
+/// `Engine::thing_sync_now` over the stamped state.
+pub(crate) fn thing_sync_of(st: &crate::engine::State, t: &Tid) -> ThingSync {
+    use crate::sync::units::Class;
+    let cl = &st.ix.closure;
+    match cl.left_at(t).or_else(|| cl.class(t)) {
+        Some(Class::Read) if st.kept_at_readers.contains(t) => ThingSync::Read(vec![Unit::thing(*t), Unit::kept(*t)]),
+        Some(Class::Read | Class::Stub) => ThingSync::Read(vec![Unit::thing(*t)]),
+        Some(Class::Kept) => ThingSync::Unread(vec![Unit::kept(*t), Unit::thing(*t)]),
+        None if crate::per_unit::heads::followable(st, t) => ThingSync::Read(vec![Unit::thing(*t)]),
+        None => ThingSync::Unsyncable,
+    }
+}
+
+impl crate::engine::State {
+    /// How this node syncs thing `t` (`Engine::thing_sync`): a read of its row
+    /// (`State::thing_syncs`).
+    pub(crate) fn thing_sync(&self, t: &Tid) -> ThingSync {
+        let mut s = self;
+        osis_base::memo::Cutoff::get_in(&mut s, |s| &s.thing_syncs, t, |s, t| Ok::<_, std::convert::Infallible>(thing_sync_of(s, t))).unwrap_or(ThingSync::Unsyncable)
     }
 }

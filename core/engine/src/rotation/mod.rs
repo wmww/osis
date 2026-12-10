@@ -1327,7 +1327,7 @@ impl Engine {
     /// otherwise: its rotations (`upkeep_rotations`), the re-seals of the holders the trigger
     /// names, history adds, the tip add and the snapshots a grant without history owes.
     pub fn upkeep(&mut self, thing: &Tid) -> Result<Done> {
-        if !self.complete_pass(thing)? {
+        if !self.core.complete_pass(thing) {
             return Ok(Done::default());
         }
         self.run_upkeep(thing)
@@ -1373,12 +1373,9 @@ impl Engine {
             }
             done.extend(add_history(tx, a)?);
             done.extend(tip_add(tx, a)?);
+            // the snapshots a grant without history owes, written at its end
+            // (`retention::resnapshots`, spec/keys.md §17, Granted without history)
             floors::owe_state(tx, &a)?;
-            Ok(done)
-        })
-        .and_then(|done| {
-            // the snapshots a grant without history owes (spec/keys.md §17, Granted without history)
-            self.purge_resnapshots()?;
             Ok(done)
         })
     }

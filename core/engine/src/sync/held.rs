@@ -317,7 +317,7 @@ impl Engine {
     /// here from elsewhere arrived at (spec/keys.md §14 Re-seal: a Pull sent before it ends no pass
     /// after it).
     pub(crate) fn role_arrival(&self, thing: &Tid) -> Option<u64> {
-        self.core.ix.role_arrivals.get(thing).copied()
+        self.core.role_arrival(thing)
     }
 
     /// The place this node first judged `c` at, while it holds.
@@ -363,10 +363,9 @@ impl Engine {
         Ok(())
     }
 
-    /// Whether a complete pass of each of `ids` noted here began after pass place `since` (one
-    /// begun at it is not after it): the one comparison every rule waiting on a pass makes.
-    pub(crate) fn passed_after<'a>(&self, mut ids: impl Iterator<Item = &'a Unit>, since: u64) -> bool {
-        ids.all(|s| self.core.ix.passes.get(s).is_some_and(|b| *b > since))
+    /// `State::passed_after`.
+    pub(crate) fn passed_after<'a>(&self, ids: impl Iterator<Item = &'a Unit>, since: u64) -> bool {
+        self.core.passed_after(ids, since)
     }
 
     /// Begins a complete pass: the next pass place, which the pass is noted with
@@ -376,19 +375,8 @@ impl Engine {
         self.core.place
     }
 
-    /// The pass place the newest re-seal ask on `thing` from a stranded report was taken at
-    /// (`sync::stranded`).
     fn asked_at(&self, thing: &Tid) -> Option<u64> {
-        self.core.ix.reseal_asks.iter().filter(|((a, _), k)| a == thing && !k.met).map(|(_, k)| k.at).max()
-    }
-
-    /// Whether each unit of `thing` read here had a complete pass begun after the newest role
-    /// commit on it applied from elsewhere (spec/keys.md §14 Complete pass: the re-seal
-    /// trigger waits for one). False for a thing with no unit read here.
-    pub(crate) fn complete_pass(&mut self, thing: &Tid) -> Result<bool> {
-        let ThingSync::Read(ids) = self.thing_sync(thing)? else { return Ok(false) };
-        let since = self.role_arrival(thing).max(self.asked_at(thing)).unwrap_or(0);
-        Ok(!ids.is_empty() && self.passed_after(ids.iter(), since))
+        self.core.asked_at(thing)
     }
 
     /// spec/sync-status.md §3 History complete for `thing`: a complete pass of every unit
@@ -406,5 +394,39 @@ impl Engine {
             ThingSync::Unread(v) if !read => v.into_iter().collect(),
             _ => BTreeSet::new(),
         })
+    }
+}
+
+impl crate::engine::State {
+    /// The place the newest role commit on `thing` applied here from elsewhere arrived at
+    /// (`Engine::role_arrival`).
+    pub(crate) fn role_arrival(&self, thing: &Tid) -> Option<u64> {
+        self.ix.role_arrivals.get(thing).copied()
+    }
+
+    /// The pass place the newest re-seal ask on `thing` from a stranded report was taken at
+    /// (`sync::stranded`).
+    pub(crate) fn asked_at(&self, thing: &Tid) -> Option<u64> {
+        self.ix.reseal_asks.iter().filter(|((a, _), k)| a == thing && !k.met).map(|(_, k)| k.at).max()
+    }
+
+    /// Whether a complete pass of each of `ids` noted here began after pass place `since` (one
+    /// begun at it is not after it): the one comparison every rule waiting on a pass makes.
+    pub(crate) fn passed_after<'a>(&self, mut ids: impl Iterator<Item = &'a Unit>, since: u64) -> bool {
+        ids.all(|s| self.ix.passes.get(s).is_some_and(|b| *b > since))
+    }
+
+    /// Whether each unit of `thing` read here had a complete pass begun after place `since`;
+    /// false for a thing with no unit read here.
+    pub(crate) fn thing_passed_after(&self, thing: &Tid, since: u64) -> bool {
+        let ThingSync::Read(ids) = self.thing_sync(thing) else { return false };
+        !ids.is_empty() && self.passed_after(ids.iter(), since)
+    }
+
+    /// Whether each unit of `thing` read here had a complete pass begun after the newest role
+    /// commit on it applied from elsewhere (spec/keys.md §14 Complete pass: the re-seal
+    /// trigger waits for one). False for a thing with no unit read here.
+    pub(crate) fn complete_pass(&self, thing: &Tid) -> bool {
+        self.thing_passed_after(thing, self.role_arrival(thing).max(self.asked_at(thing)).unwrap_or(0))
     }
 }

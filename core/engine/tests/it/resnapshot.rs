@@ -94,19 +94,15 @@ fn own_snapshots(lp: &LocalPeer, t: Tid) -> usize {
     e.core.held_snapshots(&(t, reg())).filter(|x| e.header(&x.1).is_some_and(|h| h.author == me)).count()
 }
 
-// spec/history.md §8 Purge: a writer that stops after applying a purge request, before writing the
-// re-snapshot it owes, writes it once open again, once only
+// spec/history.md §8 Purge: a writer applying a purge request writes the re-snapshot it owes in
+// that transaction, once only, a stop included
 #[test]
-fn owed_resnapshot_survives_a_stop() {
+fn owed_resnapshot_written_once() {
     let (mut lp, t) = world();
     purged(&mut lp, t, Secret::First);
-    assert_eq!(own_snapshots(&lp, t), 0, "not written yet");
+    assert_eq!(own_snapshots(&lp, t), 1, "written with the purge");
     lp.peers[1].restart(1).unwrap();
-    lp.peers[1].engine.purge_resnapshots().unwrap();
-    assert_eq!(own_snapshots(&lp, t), 1, "written after the stop");
-    lp.peers[1].engine.purge_resnapshots().unwrap();
-    lp.peers[1].restart(2).unwrap();
-    lp.peers[1].engine.purge_resnapshots().unwrap();
+    lp.peers[1].engine.run(|_| Ok(())).unwrap();
     assert_eq!(own_snapshots(&lp, t), 1, "owed no more");
 }
 
@@ -117,7 +113,6 @@ fn owed_resnapshot_whichever_comes_first() {
     for secret in [Secret::First, Secret::LateBody, Secret::LateHeader] {
         let (mut lp, t) = world();
         purged(&mut lp, t, secret);
-        lp.peers[1].engine.purge_resnapshots().unwrap();
         assert_eq!(own_snapshots(&lp, t), 1, "{secret:?}");
     }
 }
@@ -131,9 +126,6 @@ fn purged_secret_reads_what_it_replaced_whatever_reaches_first() {
     for secret in [Secret::First, Secret::LateBody, Secret::LateHeader] {
         let (mut lp, t) = world();
         purged(&mut lp, t, secret);
-        for i in [0, 1] {
-            lp.peers[i].engine.purge_resnapshots().unwrap();
-        }
         lp.sync(1, 0).unwrap();
         lp.sync(0, 1).unwrap();
         for i in [0, 1] {
@@ -174,7 +166,7 @@ fn a_compacted_node_reads_what_a_purge_brought_back_from_a_holder() {
     let old = Some(Value::Str("old".into()));
     assert_eq!(lp.peers[1].engine.get(&t, &reg()).unwrap(), old, "the writer holding the old body reads it");
     assert_eq!(lp.peers[0].engine.get(&t, &reg()).unwrap(), None, "the compacted node does not yet");
-    assert_eq!(own_snapshots(&lp, t), 0);
+    assert_eq!(own_snapshots(&lp, t), 1, "the writer re-snapshots with the purge");
     lp.sync(1, 0).unwrap();
     assert_eq!(lp.peers[0].engine.get(&t, &reg()).unwrap(), old, "fetched back from the writer");
 }

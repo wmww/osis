@@ -800,16 +800,49 @@ fn late_bodies_a_grant_without_history_covers_owe_no_snapshot() {
     held.sort_by_key(|pk| lp.peers[0].engine.header(&pk.id).map(|h| (!matches!(h.kind, osis_commit::Kind::Role), h.ts)));
     for pk in &held {
         lp.deliver_sealed(2, std::slice::from_ref(pk)).unwrap();
-        lp.peers[2].engine.purge_resnapshots().unwrap();
     }
     lp.deliver_sealed(2, &held).unwrap();
-    lp.peers[2].engine.purge_resnapshots().unwrap();
     lp.peers[2].engine.upkeep_after_pass(&g).unwrap();
     for a in 0..4 {
         let ak = osis_base::Ak::new(format!("x:a{a}.0")).unwrap();
         assert_eq!(lp.peers[2].engine.get(&g, &ak).unwrap(), Some(osis_base::Value::Str("value 2".into())), "W reads another state");
     }
     assert_eq!(own_snapshots(&lp, 2), 0, "W snapshots state the grant's snapshots carry");
+}
+
+// spec/keys.md §17 (Granted without history): bodies below the floor that arrive late with no
+// snapshot covering them owe one, written at the end of the next complete pass of their thing's
+// units begun after they arrived, not before (the pass may still bring the snapshots).
+#[test]
+fn late_bodies_no_snapshot_covers_owe_one_at_the_pass_end() {
+    let (mut lp, g, tids) = granted(3, &[]);
+    let mut logged = Logged::default();
+    let mut m = crate::Mutation::new();
+    for a in 0..4 {
+        m.op(g, &osis_base::Ak::new(format!("x:a{a}.0")).unwrap(), osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Set(osis_base::Value::Str("value".into())) }).unwrap();
+    }
+    lp.peers[0].commit(m).unwrap();
+    logged.log(&mut lp, g, &[0]);
+    grant_without_history(&mut lp, 0, g, tids[1], Role::Read);
+    logged.log(&mut lp, g, &[0]);
+    let done = lp.peers[0].engine.grant(&g, &tids[2], &grant(Role::Write)).unwrap();
+    logged.log(&mut lp, g, &[0]);
+    for c in &done.commits {
+        let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
+        let _ = lp.peers[2].receive(&pk.bytes, pk.blobs.clone());
+    }
+    for pk in lp.packages_for(0, 2).unwrap() {
+        if !on_g(&pk, g) {
+            let _ = lp.peers[2].receive(&pk.bytes, pk.blobs.clone());
+        }
+    }
+    // the bodies, not the grant's snapshots
+    let mut held: Vec<_> = logged.held.iter().filter(|pk| lp.peers[0].engine.header(&pk.id).is_some_and(|h| !h.kind.is_compaction())).cloned().collect();
+    held.sort_by_key(|pk| lp.peers[0].engine.header(&pk.id).map(|h| (!matches!(h.kind, osis_commit::Kind::Role), h.ts)));
+    lp.deliver_sealed(2, &held).unwrap();
+    assert_eq!(own_snapshots(&lp, 2), 0, "nothing written before a pass ends");
+    lp.peers[2].engine.upkeep_after_pass(&g).unwrap();
+    assert_eq!(own_snapshots(&lp, 2), 4, "a snapshot per aspect at the pass end");
 }
 
 // spec/keys.md §17 (Granted without history), spec/sync-store.md §1 (Chunk reuse): a large value written

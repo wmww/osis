@@ -68,6 +68,12 @@ pub struct State {
     /// The trees of each thing's sources, counted as their roots moved (`tree_refs`), read by
     /// (thing, blob): stamped, so a verdict reads them.
     pub(crate) reach: super::tree_refs::Reaches,
+    /// How each thing syncs (`State::thing_sync`, the one copy of it, `memo::Cutoff`, refreshed
+    /// first by `Engine::follow_thing_rows`).
+    pub(crate) thing_syncs: memo::Cutoff<Tid, crate::sync::ThingSync>,
+    /// The things whose kept unit this node holds while it reads them, as sync's records found
+    /// it (spec/sync-set.md §2 Kept units at readers). `Engine::set_kept_at_readers` sets it.
+    pub(crate) kept_at_readers: memo::StampedSet<Tid>,
 }
 
 impl State {

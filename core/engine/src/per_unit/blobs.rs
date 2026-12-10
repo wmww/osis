@@ -664,7 +664,7 @@ impl Engine {
         r.unwrap_or_else(|e| match e {})
     }
 
-    /// Brings the per-thing rows (`Core::thing_syncs`, `keys_opens`,
+    /// Brings the per-thing rows (`State::thing_syncs`, `keys_opens`,
     /// `read_floors`) up to date, before the rows reading them are, so those move only when a
     /// per-thing value did (notes/engine.md, Per-key rows).
     pub(crate) fn follow_thing_rows(&mut self) -> Result<bool> {

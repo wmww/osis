@@ -768,18 +768,15 @@ indexes! {
     /// Per commit, the parts with a kept references row (`refs::kept`, its `PARTS` rows): source,
     /// AK, part index. Loaded from the rows.
     pub kept_parts: JSetMap<CommitId, (Tid, Ak, usize)>,
-    /// Aspects holding a purge-on-replace body this node would cover, the trigger owes a weighing
-    /// (`compact::Trigger::owe`) or with an owed re-snapshot (`resnapshots_owed`), that this node
-    /// may not snapshot yet (`snapshot::snapshot_waits`): the subjects of the may-write table
+    /// Aspects holding a purge-on-replace body this node would cover or the trigger owes a weighing
+    /// (`compact::Trigger::owe`), that this node may not snapshot yet (`snapshot::snapshot_waits`): the subjects of the may-write table
     /// (`retention::replace::wake_covers`). Not persisted: an open judges every held
     /// purge-on-replace aspect again, owes the trigger's weighings again
-    /// (`Engine::owe_unwritable_held`) and makes every owed re-snapshot due (`purge::load_owed`).
+    /// (`Engine::owe_unwritable_held`).
     pub cover_waiting: JSet<(Tid, Ak)>,
-    /// Aspects this node owes a re-snapshot after purge requests dropped something here, with the
-    /// named bodies it had applied (spec/history.md §8 Purge, `purge::owe_resnapshot`): written in
-    /// the purge's transaction (`records::RESNAPSHOTS_OWED`), gone once the snapshot is written or
-    /// no longer owed (`Engine::purge_resnapshots`).
-    pub resnapshots_owed: JNested<Tid, Ak, Arc<BTreeSet<CommitId>>>,
+    /// Aspects this node owes a re-snapshot, with the bodies it must cover (`retention::resnapshots`,
+    /// rows `records::RESNAPSHOTS_OWED`): the re-snapshot table's subjects.
+    pub resnapshots_owed: JMap<(Tid, Ak), Arc<crate::retention::resnapshots::Owed>>,
     /// The node closure (`sync::units`): derived, built again by an open.
     pub closure: crate::sync::units::Closure,
 }
@@ -795,7 +792,7 @@ pub(crate) enum Step {
     Addenda,
     /// One purge-on-replace cover written (`retention::replace`).
     Cover,
-    /// One re-snapshot owed after a purge written (`Engine::purge_resnapshots`).
+    /// One owed re-snapshot written (`retention::resnapshots`).
     Resnapshot,
 }
 
@@ -916,6 +913,9 @@ pub struct Core {
     /// The freed table (`retention::freed`), its subjects `Indexes::freed_rows`; out only while it
     /// judges.
     pub(crate) freed: Option<crate::retention::freed::Table>,
+    /// The re-snapshot table (`retention::resnapshots`), its subjects `Indexes::resnapshots_owed`;
+    /// out only while it judges.
+    pub(crate) resnapshots: Option<crate::retention::resnapshots::Table>,
     /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`; out only while
     /// it judges.
     pub(crate) forgotten: Option<crate::apply::unindex::ForgottenTable>,
@@ -999,11 +999,9 @@ pub struct Core {
     /// copied under each unit).
     pub(crate) sync_body_rows: memo::Cutoff<(CommitId, crate::sync::Unit, Option<crate::sync::CopyOf>), Option<crate::sync::BodyMeta>>,
     /// The per-thing facts every commit's bodies and their facts read (`memo::Cutoff`, refreshed
-    /// first by `Engine::follow_thing_rows`): how a thing syncs (`Engine::thing_sync`, the one
-    /// copy of it), whether a thing's keys open it
-    /// (`opens_row`) and a thing's read floor (`read_floor_row`). Each body reads one row per
-    /// thing, not the derivation's reads copied into every commit's.
-    pub(crate) thing_syncs: memo::Cutoff<Tid, crate::sync::ThingSync>,
+    /// first by `Engine::follow_thing_rows`), beside `State::thing_syncs`: whether a thing's keys
+    /// open it (`opens_row`) and a thing's read floor (`read_floor_row`). Each body reads one row
+    /// per thing, not the derivation's reads copied into every commit's.
     /// Each row goes with its thing (`unfollow_thing_rows`: the thing whose keys or floor it reads, or a thing its keys open).
     pub(crate) keys_opens: memo::Cutoff<(Tid, Tid), bool>,
     pub(crate) read_floors: memo::Cutoff<Tid, Option<crate::rotation::floors::ReadFloor>>,
@@ -1252,10 +1250,6 @@ pub struct Core {
     /// The units pulled anew (`flows::pull_anew`) since a test peer last took them
     /// (`Engine::take_pulled_anew`; `None`: nothing kept).
     pub pulled_anew: Option<BTreeSet<crate::sync::Unit>>,
-    /// Owed re-snapshots to try at the next `Engine::purge_resnapshots`
-    /// (`Indexes::resnapshots_owed`): newly owed, every one at open, and those on a thing that
-    /// may be written on now (`replace::wake_covers`).
-    pub resnapshots_due: BTreeSet<(Tid, Ak)>,
     /// Openings of sections not yet written beside their commit (`per_unit::opened`): `ou/` rows
     /// by commit, written with its record (`Tx::put_commit`), read as rows until then; a commit
     /// never held (a relay-only one) is judged on them alone.
@@ -1311,9 +1305,6 @@ pub struct Core {
     /// Sync units the handle reads and writes at another node (`osis` sources): what is here of them
     /// may be behind, syncing or not (`readable_by`). `Engine::set_sourced` sets it.
     pub(crate) sourced_elsewhere: BTreeSet<Tid>,
-    /// The things whose kept unit this node holds while it reads them, as sync's records found
-    /// it (spec/sync-set.md §2 Kept units at readers). `Engine::set_kept_at_readers` sets it.
-    pub(crate) kept_at_readers: memo::StampedSet<Tid>,
     /// The scopes of those kept units, per thing the ones holding it (`Engine::follow_kept_scopes`).
     pub(crate) kept_scopes: crate::sync::KeptScopes,
 }
@@ -1985,7 +1976,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _ },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2040,6 +2031,7 @@ impl Core {
             handed: _,
             reach_table: _,
             freed: _,
+            resnapshots: _,
             forgotten: _,
             names: _,
             may_write: _,
@@ -2063,7 +2055,6 @@ impl Core {
             read_facts: _,
             sync_bodies: _,
             sync_body_rows: _,
-            thing_syncs: _,
             keys_opens: _,
             read_floors: _,
             // which `keys_opens` rows there are, true of them whatever a rollback undoes
@@ -2122,7 +2113,6 @@ impl Core {
             brought: _,
             entered: _,
             pulled_anew: _,
-            resnapshots_due: _,
             openings: _,
             redeliver: _,
             missed: _,
@@ -2150,7 +2140,6 @@ impl Core {
             keep_bodies,
             list_bound,
             sourced_elsewhere,
-            kept_at_readers,
             kept_scopes: _,
             // test hooks and debug bookkeeping, set and taken anywhere
             forged: _,
@@ -2285,6 +2274,8 @@ impl Core {
                 side_roles: memo::Memo::new("side roles"),
                 covers: memo::Memo::new("covered"),
                 reach: Default::default(),
+                thing_syncs: memo::Cutoff::new("sync: thing sync"),
+                kept_at_readers: memo::StampedSet::default(),
                 link_keys: Default::default(),
                 epochs_of: memo::Memo::new("epochs"),
                 setting_timelines: memo::Memo::new("setting timeline"),
@@ -2347,7 +2338,6 @@ impl Core {
             read_facts: memo::Cutoff::new("sync: read facts"),
             sync_bodies: memo::Cutoff::new("sync: bodies"),
             sync_body_rows: memo::Cutoff::new("sync: body"),
-            thing_syncs: memo::Cutoff::new("sync: thing sync"),
             keys_opens: memo::Cutoff::new("sync: keys open"),
             read_floors: memo::Cutoff::new("sync: read floor"),
             opens_on: BTreeSet::new(),
@@ -2449,7 +2439,6 @@ impl Core {
             learned_due: BTreeMap::new(),
             refold: BTreeSet::new(),
             pulled_anew: None,
-            resnapshots_due: BTreeSet::new(),
             openings: BTreeMap::new(),
             missed: BTreeSet::new(),
             live_bodies: memo::Memo::new("delta live"),
@@ -2472,13 +2461,13 @@ impl Core {
             node_root: None,
             wrote_on: Vec::new(),
             sourced_elsewhere: BTreeSet::new(),
-            kept_at_readers: memo::StampedSet::default(),
             kept_scopes: Default::default(),
             pend: None,
             drops: None,
             handed: None,
             reach_table: None,
             freed: None,
+            resnapshots: None,
             forgotten: None,
             names: None,
             may_write: None,
@@ -2493,6 +2482,7 @@ impl Core {
         core.handed = Some(crate::retention::handed::table(&core.ix.handed));
         core.reach_table = Some(tree_refs::table(&core.ix.freed_on));
         core.freed = Some(crate::retention::freed::table(&core.ix.freed_rows));
+        core.resnapshots = Some(crate::retention::resnapshots::table(&core.ix.resnapshots_owed));
         core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
         core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
         core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
@@ -3064,6 +3054,8 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::replace::wake_covers(tx));
     }
     r = then(r, || crate::retention::settle_none(tx));
+    // the re-snapshots owed and due, each written in a step (`retention::resnapshots`)
+    r = then(r, || crate::retention::resnapshots::settle(tx));
     // destructions and what nothing held needs any more, each letting more go
     // (`retention::needed`), judged on the node closure as it stands
     while r.is_ok() && !tx.txn.is_memory() {
@@ -3725,8 +3717,8 @@ impl Engine {
         // the sync units' sources are the handle's, set between transactions (`set_sourced`)
         fresh.sourced_elsewhere = std::mem::take(&mut self.core.sourced_elsewhere);
         fresh.kept_at_readers = std::mem::take(&mut self.core.kept_at_readers);
-        for t in fresh.kept_at_readers.iter() {
-            fresh.kept_scopes.fx.want(*t);
+        for t in fresh.kept_at_readers.iter().copied().collect::<Vec<_>>() {
+            fresh.kept_scopes.fx.want(t);
         }
         fresh.found = std::mem::take(&mut self.core.found);
         fresh.node_root = self.core.node_root;

@@ -2290,7 +2290,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     carriers::load(tx)?;
     crate::sync::certblobs::load(tx)?;
     crate::per_unit::opened::load(tx)?;
-    crate::retention::load_owed(tx)?;
+    crate::retention::resnapshots::load(tx)?;
     let vl = tx.scan_rows(records::GONE, |k, v| Ok((k.to_vec(), v)))?;
     for (k, v) in vl {
         let mut r = records::Rd::new(&k);

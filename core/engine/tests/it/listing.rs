@@ -246,7 +246,9 @@ fn purged_and_dropped_parts_read_as_such() {
     assert_eq!(held(p, d, &a).body, PartBody::Held(Some(s("a"))));
     let _ = second;
     let (rows, _) = page(p, d, CommitFrom::Oldest, 9);
-    assert_eq!(rows.iter().map(|r| r.id).collect::<Vec<_>>(), vec![a, b, expiring], "gone bodies keep their place");
+    // the writers' re-snapshots after the purges aside
+    let ids: Vec<_> = rows.iter().map(|r| r.id).filter(|c| p.engine.header(c).is_some_and(|h| !h.kind.is_compaction())).collect();
+    assert_eq!(ids, vec![a, b, expiring], "gone bodies keep their place");
 }
 
 // spec/history.md §8, notes/api.md Commits: a dropped body that a request then names reads purged.

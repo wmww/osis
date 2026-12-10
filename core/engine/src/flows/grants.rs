@@ -616,10 +616,6 @@ impl Engine {
             Ok(done)
         })?;
         done.commits.splice(0..0, covers);
-        // a grant without history's owed snapshots (the state it carries to the holder) go right after it
-        if history == History::None {
-            self.purge_resnapshots()?;
-        }
         Ok(done)
     }
 

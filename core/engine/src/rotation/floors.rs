@@ -222,22 +222,19 @@ fn stateful(ak: &osis_base::Ak) -> bool {
 
 /// Granted without history (spec/keys.md §17 Passing on): where the floor of the epoch this node seals `a`'s
 /// content under (`Core::seal_epoch`) rose past what it last owed for, it owes a snapshot
-/// (`retention::purge::owe_resnapshot`) of every content aspect of a thing whose read secrets are
+/// (`retention::resnapshots::owe`) of every content aspect of a thing whose read secrets are
 /// `a`'s or derived from them (`sealed_as`) holding a body written below its floor (or of unknown floor): the snapshot, sealed under
 /// that epoch, carries the current state to a holder granted without history, which never opens
 /// those bodies (spec/keys.md §17 Passing on). Signals hold no state, so nothing of them goes.
 /// Run by a grant without history's author in the grant and by every node at the end of a complete pass: a scan of
 /// the aspects held here once per floor the thing's content is sealed under (a grant without
-/// history is rare), nothing for a thing never granted without history. The snapshots owed for bodies that arrived late
-/// (`late_part`) fall due here too: the pass brought whatever snapshots cover them (a first
-/// sync fetches the bodies before the grant's snapshots, spec/crypto.md §4 Order), so a node
-/// fetching history writes none of what those carry.
+/// history is rare), nothing for a thing never granted without history. The snapshots owed for
+/// bodies that arrived late (`late_part`) wait for a complete pass of their thing begun after
+/// them (`retention::resnapshots`).
 pub(crate) fn owe_state(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     if !any_floor(tx.core, a) {
         return Ok(());
     }
-    let late: Vec<(Tid, osis_base::Ak)> = tx.core.ix.resnapshots_owed.iter().filter(|(t, _)| sealed_as(tx.core, t, a)).flat_map(|(t, m)| m.keys().map(|ak| (*t, ak.clone()))).collect();
-    tx.core.resnapshots_due.extend(late);
     let Some((_, f)) = tx.core.seal_epoch(a) else { return Ok(()) };
     let key = [crate::engine::records::CUT_SETTLED, a.as_bytes().as_slice()].concat();
     let settled = tx.txn.get_local(&key)?.and_then(|v| v.try_into().ok()).map_or(0, u64::from_le_bytes);
@@ -260,7 +257,7 @@ pub(crate) fn owe_state(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
     for (t, ak, f) in aspects {
         let held = below(tx, &t, &ak, f, true)?;
         if !held.is_empty() {
-            crate::retention::purge::owe_resnapshot(tx, &t, &ak, held, true)?;
+            crate::retention::resnapshots::owe(tx, &t, &ak, held, false)?;
         }
     }
     tx.txn.put_local(&key, &f.to_le_bytes(), osis_store::Shred::No)?;
@@ -283,8 +280,8 @@ fn sealed_as(core: &Core, t: &Tid, a: &Tid) -> bool {
 
 /// Granted without history, for part `ai` of commit `c` (header `h`) applied here: one opened under an
 /// epoch whose floor is below the one this node seals its thing under (written beside the grant,
-/// or arriving late) owes a snapshot of its aspect, due at the end of the next complete pass
-/// (`owe_state`). A part of unknown floor (read
+/// or arriving late) owes a snapshot of its aspect, due at the end of the next complete pass of
+/// its thing begun after it (`retention::resnapshots`). A part of unknown floor (read
 /// in no section) owes nothing here, nor does this node's own (`owe_state` judges it).
 pub(crate) fn late_part(tx: &mut Tx<'_>, c: &osis_base::CommitId, h: &osis_commit::Header, ai: usize) -> Result<()> {
     let Some(x) = h.aspects.get(ai) else { return Ok(()) };
@@ -296,5 +293,5 @@ pub(crate) fn late_part(tx: &mut Tx<'_>, c: &osis_base::CommitId, h: &osis_commi
     if f == 0 || !crate::per_unit::opened::part_floor(tx, c, ai, &x.tid)?.is_some_and(|p| p < f) {
         return Ok(());
     }
-    crate::retention::purge::owe_resnapshot(tx, &x.tid, &x.ak, BTreeSet::from([*c]), false)
+    crate::retention::resnapshots::owe(tx, &x.tid, &x.ak, BTreeSet::from([*c]), true)
 }

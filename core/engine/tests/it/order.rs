@@ -1585,11 +1585,10 @@ fn play_in(seed: u64, steps: &[Step], addenda: bool, written: bool) -> Played {
                 *tally.refused.entry((kind, no.unwrap_or("no change".into()))).or_default() += 1;
             }
         }
-        // every writer that applied a purge re-snapshots as node-sync does: a node that never
+        // every writer that applied a purge re-snapshots in that transaction: a node that never
         // held a purged write (one missing when purged counts as never received and is not
         // fetched again) reads as its holders once it holds the snapshot (spec/history.md §8 Purge)
         for i in 0..3 {
-            lp.peers[i].engine.purge_resnapshots().unwrap();
             collect(&mut lp, i, &mut seen, &mut packs, &mut authors, &mut own);
         }
     }

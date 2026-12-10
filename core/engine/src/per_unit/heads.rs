@@ -345,7 +345,7 @@ impl FollowedLinks {
 /// any thing; a link's K, a thing this node holds only as a link's K (its creation record has the
 /// `link` field), or one it knows nothing of yet (no record). A link text naming any other thing
 /// as K changes nothing of it.
-pub(crate) fn followable(core: &Core, k: &Tid) -> bool {
+pub(crate) fn followable(core: &crate::engine::State, k: &Tid) -> bool {
     if core.followed_links.target_of(k).is_some() || core.found.by.contains_key(k) {
         return true;
     }

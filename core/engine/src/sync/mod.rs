@@ -896,9 +896,9 @@ impl Engine {
     }
 
     /// How this node syncs thing `t` (read, kept unread, unsyncable, plain); reads only `t`'s keys:
-    /// a read of its row (`Core::thing_syncs`).
+    /// a read of its row (`State::thing_syncs`).
     pub fn thing_sync(&mut self, t: &Tid) -> Result<ThingSync> {
-        osis_base::memo::Cutoff::get_in(self, |e| &e.core.thing_syncs, t, |e, t| e.thing_sync_now(t))
+        Ok(self.core.st.thing_sync(t))
     }
 
     /// The units held here carrying thing `t` (spec/sync-status.md §3: a wait on a thing):

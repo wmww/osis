@@ -291,8 +291,12 @@ fn a_dead_write_keeps_no_name() {
     assert_eq!(names_on(&lp, 1, t, &reg()), 1, "only the live write's");
 }
 
-fn owes_resnapshot(lp: &LocalPeer, i: usize, t: Tid, ak: &Ak) -> bool {
-    lp.peers[i].engine.core.ix.resnapshots_owed.get(&t).is_some_and(|m| m.get(ak).is_some())
+/// The snapshots of `(t, ak)` node `i` wrote, held or not (a re-snapshot owed is written at the
+/// end of the transaction owing it, `retention::resnapshots`).
+fn own_snapshots(lp: &LocalPeer, i: usize, t: Tid, ak: &Ak) -> usize {
+    let e = &lp.peers[i].engine;
+    let me = e.tid();
+    e.commit_ids().iter().filter_map(|c| e.header(c)).filter(|h| h.author == me && h.kind.is_compaction() && h.aspects.iter().any(|a| a.tid == t && a.ak == *ak)).count()
 }
 
 // spec/history.md §8 Purge (the re-snapshot duty), Own replaces: a purge of a write its node
@@ -318,18 +322,16 @@ fn purging_a_write_its_own_replaces_dropped_owes_no_snapshot() {
         }
     };
     settle(&mut lp);
+    let before: Vec<usize> = (0..2).map(|i| own_snapshots(&lp, i, t, &reg())).collect();
     purge_by_id(&mut lp, 0, t, &reg(), ids[0]).unwrap().unwrap();
     lp.sync_all().unwrap();
-    for i in 0..2 {
-        assert!(!owes_resnapshot(&lp, i, t, &reg()), "node {i} owes a snapshot for a purge changing nothing");
-        lp.peers[i].engine.purge_resnapshots().unwrap();
+    for (i, n) in before.into_iter().enumerate() {
+        assert_eq!(own_snapshots(&lp, i, t, &reg()), n, "node {i} wrote a snapshot for a purge changing nothing");
     }
     settle(&mut lp);
     purge_by_id(&mut lp, 0, t, &reg(), ids[2]).unwrap().unwrap();
-    for i in 0..2 {
-        lp.sync_all().unwrap();
-        lp.peers[i].engine.purge_resnapshots().unwrap();
-    }
+    lp.sync_all().unwrap();
+    lp.sync_all().unwrap();
     settle(&mut lp);
     for i in 0..3 {
         assert_eq!(lp.peers[i].engine.get(&t, &reg()).unwrap(), Some(Value::Int(5)), "node {i}");
@@ -354,10 +356,11 @@ fn purging_a_dead_carried_write_owes_no_snapshot() {
         lp.peers[1].commit(m).unwrap();
         lp.advance(1_000);
         lp.sync_all().unwrap();
+        let before: Vec<usize> = (0..2).map(|i| own_snapshots(&lp, i, t, &reg())).collect();
         purge_by_id(&mut lp, 0, t, &reg(), c).unwrap().unwrap();
         lp.sync_all().unwrap();
-        for i in 0..2 {
-            assert!(!owes_resnapshot(&lp, i, t, &reg()), "forget {forget}: node {i} owes a snapshot");
+        for (i, n) in before.into_iter().enumerate() {
+            assert_eq!(own_snapshots(&lp, i, t, &reg()), n, "forget {forget}: node {i} wrote a snapshot");
             assert_eq!(lp.peers[i].engine.get(&t, &reg()).unwrap(), Some(Value::Str("v2".into())), "forget {forget}: node {i}");
         }
     }
@@ -383,7 +386,7 @@ fn a_dead_write_arriving_after_its_purge_owes_no_snapshot() {
         lp.deliver(3, &pk).unwrap();
     }
     assert!(lp.peers[3].engine.commit_ids().contains(&ids[0]), "the purged write arrived");
-    assert!(!owes_resnapshot(&lp, 3, t, &reg()), "the late dead write owes a snapshot");
+    assert_eq!(own_snapshots(&lp, 3, t, &reg()), 0, "the late dead write owes a snapshot");
     assert_eq!(lp.peers[3].engine.get(&t, &reg()).unwrap(), Some(Value::Int(2)));
 }
 
@@ -457,8 +460,6 @@ fn purge_by_id_reads_alike_forgotten_or_not_plain() {
                 }
                 lp.advance(1_000);
                 lp.sync_all().unwrap();
-                lp.peers[0].engine.purge_resnapshots().unwrap();
-                lp.peers[1].engine.purge_resnapshots().unwrap();
                 lp.sync_all().unwrap();
                 for i in 0..3 {
                     for ak in &aks {
