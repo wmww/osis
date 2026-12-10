@@ -16,7 +16,8 @@ orphan the tests citing it.
 A test's citations: `spec/<file>.md §N[.M]` in the comment or attribute lines right above it
 (a bare `§N` refers to the last file named there, else to the file header's); without any, the
 citations of the file's `//!` header (marked inherited). Vector cases cite through `spec:`.
-Exempt from `--uncited`: the models in core/test/ (oracles, not the implementation) and tests whose comment says
+Exempt from `--uncited`: the models in core/test/ (oracles, not the implementation), promise tests
+(a `promise: <id>` line naming a promise of notes/promises.md, which points into the spec; tools/promises.py), tests whose comment says
 `spec: none` (test infrastructure itself), or that cite nothing in a file whose `//!` header says
 `spec: none` (client surfaces specified in notes/, not spec/).
 
@@ -107,7 +108,7 @@ def rust_tests():
                     j -= 1
                 comment = " ".join(l.strip().lstrip("/!") for l in reversed(above))
                 own = citations(comment, header_file)
-                exempt = "spec: none" in comment or rel.startswith(MODELS) or (not own and "spec: none" in header)
+                exempt = "spec: none" in comment or re.search(r"\bpromise: [a-z]", comment) is not None or rel.startswith(MODELS) or (not own and "spec: none" in header)
                 tests.append({"id": f"{rel}::{name}", "cites": own or header_cites, "inherited": not own, "exempt": exempt})
     return tests
 

@@ -15,9 +15,9 @@ impl World {
     /// gives a role on a thing reads each aspect as every other such node does.
     pub fn readers_read_alike(&self) {
         for (t, roles) in &self.log.roles {
-            for k in 0..ASPECTS.len() {
+            for (k, name) in ASPECTS.iter().enumerate() {
                 let reads: Vec<(usize, Option<i64>)> = roles.keys().map(|&i| (i, self.read(i, *t, k))).collect();
-                assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "convergence: holders of {t} read {} unlike: {reads:?}", ASPECTS[k]);
+                assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "convergence: holders of {t} read {name} unlike: {reads:?}");
             }
         }
     }
@@ -32,8 +32,8 @@ impl World {
                 if roles.contains_key(&i) || ever.is_some_and(|r| r.contains(&i)) {
                     continue;
                 }
-                for k in 0..ASPECTS.len() {
-                    assert_eq!(self.read(i, *t, k), None, "reader-learns-only-what-it-may: node {i}, never granted {t}, reads {}", ASPECTS[k]);
+                for (k, name) in ASPECTS.iter().enumerate() {
+                    assert_eq!(self.read(i, *t, k), None, "reader-learns-only-what-it-may: node {i}, never granted {t}, reads {name}");
                 }
             }
         }
