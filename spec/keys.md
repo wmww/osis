@@ -25,7 +25,7 @@ Each role of a thing has its secrets in epochs; a rotation gives a role a new ep
 - `keys.0` vouches for no secret: a node holding an epoch's secret derives its keyset itself.
 - The **rotation commit of** an epoch e is the commit that wrote e's record in the `keys.0` state, live or removed: a removal keeps the record (spec/crdt.md §5.6), so its dot names that commit even once a rotation removed it, here or in a compaction snapshot. Several records of e: the earliest. Its **rotator** is that commit's author, as its header gives it, else as the `Absorbed` of a held compaction snapshot of `keys.0` names it (spec/crdt.md §8).
 - **Supersedes**: what a rotation of r to epoch e supersedes is read from its rotation commit alone, whatever else the node held when it arrived:
-  - each epoch below e's n its list names;
+  - each epoch below e's n its keyset lists (a compaction snapshot's copy of that keyset says the same);
   - every derived epoch of r, frozen ones included, whether the node derives it or not;
   - at a node holding e's secret, each epoch below e's n whose secret e's history box carries.
 - **Forks stand**: concurrent rotations of one role make several epochs at one n. Nodes keep them all, holders are boxed at each current one, and the next rotation lists every current one, superseding them all. No rule rotates a role for having more than one current epoch.
@@ -192,7 +192,7 @@ A node uses an epoch only once it holds what establishes it, and seals new conte
     - the `keys.0` state holds e's record (§1), and the node holds a rotation commit of e (its own included; a frozen epoch's freezing grant is one) with its `keys.0` delta and the `secrets.0` delta holding e's history box, both valid (§4 Validity of key writes), or a compaction snapshot of `secrets.0` that keys a box or history box with e;
     - e's n is at most 2^62, or the node holds another established epoch of r with n at least e's n − 1;
     - if the node holds e's secret other than for reading only, some live entry of e's history box that opens under it has its names met (§6);
-    - where the node holds a body of e's keyset: that keyset is held (§5), each holder's keyset that a box of e's rotation commit at e names is taken in (in a compaction snapshot, a box written by that commit), and no epoch it lists waits. Until then e **waits**: it is not established and supersedes nothing.
+    - where the node holds a body of e's keyset: that keyset is held (§5), each holder's keyset that a box of e's rotation commit at e names is taken in (in a compaction snapshot, a box written by that commit; the commit's `secrets.0` delta is kept meanwhile, spec/history.md §4 Kept for keys), and no epoch it lists waits. Until then e **waits**: it is not established and supersedes nothing.
 - A `secrets.0` compaction snapshot leaves out every live box and history record at an epoch that would not be established at its writer were the names condition dropped (spec/crdt.md §8): it keys only epochs its writer verified. A body writing such a record is not covered by it (spec/history.md §5) nor listed in its `Absorbed`, and stays beside it.
 - **Current**: a role's current epochs are its established epochs no established rotation superseded whose floor is at least the node's own floor on the thing (§8). A derived epoch of a derived role is current only while D's record grant stands at the role or above and its epoch of M is current; a derived epoch of a boxed role only where frozen (§3), and then as a random epoch: M's departure from it is a box departure, as any holder's.
 - **Unsuperseded**: the epochs that would be current were the names condition of Established dropped (as a node holding none of their secrets counts them). One unsuperseded and not current has names the node does not meet; it is current wherever its secret is not held.
@@ -271,7 +271,7 @@ Every current holder of a role is boxed at each of its current epochs, at the ne
   - each box to its holder that its commit's valid `secrets.0` part on A puts names keysets taken in (§5);
   - each left-out record of its holder that its commit's valid `keys.0` part on A puts is taken in;
   - each grant its commit's stated path to A runs through is, as it stood when the commit applied: for each hop, the cap below (the role of the newest write taken in of the holder's tenure on the hop's thing) read over the writes applied before the commit is the role the tenure then gave. A grant gives keys only where the grants it rests on did.
-  - A part the node does not hold names nothing.
+  - A part the node does not hold names nothing; one naming a keyset not taken in is kept (spec/history.md §4 Kept for keys).
 - A rotation, grant or re-seal of A boxes H at most at the role given by the newest write of H's present tenure on A that is taken in, and not at all while none is. A tenure since A's creation counts whole.
   - Meanwhile H keeps its role, its key access and its boxes, and its departures are judged as ever.
 - **Seal**: a rotation, grant or re-seal of A boxes holder M with key access, for role r, at keysets chosen among M's **candidates**.

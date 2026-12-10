@@ -396,6 +396,10 @@ impl crate::engine::State {
         }
         let boxed: BTreeMap<Role, BTreeSet<CommitId>> = ROLES.into_iter().filter_map(|r| Some((r, crate::rotation::role_boxed(self, tid, r)?))).collect();
         e.settle_boxed(|r| boxed.contains_key(&r), |r, c| boxed.get(&r).is_some_and(|by| by.contains(c)));
+        // what each held keyset lists, its commit's parts held or not
+        for (r, k, v) in self.keysets_noted(tid) {
+            e.role_mut(r).set_listed(&k, v.lists.clone());
+        }
         // an epoch whose keyset is not taken in here establishes nothing yet
         crate::rotation::members::set_waiting(self, tid, &mut e);
         e.establish(&self.names_held(tid));

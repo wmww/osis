@@ -221,7 +221,7 @@ fn owed(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> Result<Owed> {
             continue;
         }
         let floor = super::bounds::part_keep(j, &c, tid, ak)?;
-        if j.st().ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(j.st(), m, ai, floor)) {
+        if j.st().ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(j.st(), &c, m, ai, floor)) {
             out.drops.push((c, ai));
         }
     }

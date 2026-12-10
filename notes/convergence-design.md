@@ -52,7 +52,7 @@ How each known divergence falls under the principle.
 | A stamp fixed while its refused entry is in hand (issues/diverged-while-held.md) | a row is an entry under a stamp, so a new stamp is a new row judged afresh. Built |
 | Stale copies not reopened on new secrets; fill order | each row keyed by what it awaits |
 | Ephemeral refused for the cap | Full marks, no rows; building the marks for readers is issues/sync-unbuilt.md |
-| An ended holder never served what ends it | routes (`RT_*` against `RTC_*`). Built. Left: a link every source refuses (issues/role-inputs-in-bodies.md) |
+| An ended holder never served what ends it | routes (`RT_*` against `RTC_*`). Built. Left: a link every source refuses (issues/waits-on-a-designated-node.md) |
 | A left-out holder (issues/waits-on-a-designated-node.md) | any holder relays its Stranded report, any reader re-seals it |
 | Differential: a stub dropping a record blob a role entry then awaits | rows and re-judgement, the blob's verdict reading what awaits its records (issues/differential-classes.md) |
 | Retention state of an aspect dropped with its last valid body | what retention derives from an aspect is a function of the commits held there, valid or not; today `bounds::expiring_held` keeps it while a commit with an end is held; piece 2 keys it by held commits |

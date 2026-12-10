@@ -589,6 +589,51 @@ fn a_box_at_the_other_sides_keyset_makes_its_epoch_stale() {
     assert!(super::tests::blocked_at(&mut lp, CAROL, y).contains(&Role::Read), "the box at Bob's keyset makes Carol's epoch stale");
 }
 
+// spec/keys.md §1 (the rotation commit of an epoch: its record, live or removed), §10 (rotator
+// departure); notes/forks-principle.md: a keyset another side's rotation removed still names its
+// rotator at a node keying from snapshots. Bob (valid on both sides) makes peer 4 an admin of t;
+// 4, holding neither removal, rotates t's read (kP); Bob, holding b's removal first, rotates t, his keyset listing kP: at a's
+// side that keyset waits, so kP stays current there though its record is removed. a snapshots
+// t's `keys.0` and `secrets.0`; observer 5, on a's side, keys from them without 4's rotation and
+// finds kP's rotation commit and rotator; once Bob removes 4, it sees 4's rotator departure.
+#[test]
+fn a_rotator_seen_from_a_snapshot_past_another_sides_removal() {
+    let (mut lp, t, _, _, ps, (w, r)) = sided(true);
+    let (p, o) = (OBSERVERS[0], OBSERVERS[1]);
+    let pg = lp.peers[BOB].engine.grant(&t, &ps[p], &grant(Role::Admin)).unwrap().commits;
+    send(&mut lp, BOB, p, &pg);
+    lp.advance(1_000);
+    let p_rot = lp.peers[p].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap().unwrap();
+    let kp = lp.peers[p].engine.epochs(&t).unwrap().read.newest_held().unwrap().0;
+    send(&mut lp, p, BOB, &[p_rot]);
+    lp.advance(1_000);
+    let bobs = lp.peers[BOB].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap().unwrap();
+    send(&mut lp, BOB, A, &pg);
+    send(&mut lp, p, A, &[p_rot]);
+    send(&mut lp, BOB, A, &[bobs]);
+    let k: ct::Keys = lp.peers[A].engine.get_typed(&t, &ct::KEYS).unwrap().unwrap();
+    assert!(!k.read.contains_key(&osis_keys::aspects::to_schema(&kp)), "Bob's rotation removed kP's entry at a");
+    assert!(lp.peers[A].engine.epochs(&t).unwrap().read.is_current(&kp), "kP current at a, Bob's keyset waiting there");
+    let snaps: Vec<CommitId> = ["keys.0", "secrets.0"].iter().map(|ak| lp.peers[A].engine.snapshot(&t, &Ak::new(*ak).unwrap()).unwrap().unwrap()).collect();
+    send(&mut lp, A, o, &[r]);
+    send(&mut lp, B, o, &[w]);
+    send(&mut lp, BOB, o, &pg);
+    send(&mut lp, BOB, o, &[bobs]);
+    send(&mut lp, A, o, &snaps);
+    let e = &lp.peers[o].engine;
+    assert!(!e.core.ix.commits.contains_key(&p_rot), "5 lacks 4's rotation");
+    assert_eq!(removed_at(&lp, o, t, &ps), Some(B), "5 on a's side");
+    let e = &lp.peers[o].engine;
+    assert_eq!(e.core.ix.epoch_intro.get(&(t, Role::Read, kp)).map(|i| i.commit).zip(e.core.rotator(&t, Role::Read, &kp)), Some((p_rot, ps[p])), "kP's rotation commit and rotator, from its removed record");
+    assert!(e.epochs(&t).unwrap().read.is_current(&kp), "kP current at 5");
+    let before = lp.commit_ids(BOB);
+    lp.peers[BOB].engine.lower(&t, &Lowering { holder: ps[p], new: None, retain: None }).unwrap();
+    let rm: Vec<CommitId> = lp.commit_ids(BOB).difference(&before).copied().collect();
+    send(&mut lp, BOB, o, &rm);
+    let deps = lp.peers[o].engine.departures(&t).unwrap();
+    assert!(deps.iter().any(|d| d.holder == ps[p] && d.grant.is_none()), "5 sees 4's rotator departure: {deps:?}");
+}
+
 /// The read keysets of `x` peer `i` holds a valid body of.
 fn read_keysets(lp: &LocalPeer, i: usize, x: Tid) -> BTreeSet<osis_crypto::Epoch> {
     lp.peers[i].engine.core.keysets_noted(&x).filter(|k| k.0 == Role::Read).map(|k| k.1).collect()

@@ -7,6 +7,6 @@ Shape: tag G holds write on T by a grant made keyless by T's earlier grant on G;
 
 Why not closed by a rule:
 - Write implying key access makes validity read key access, which reads the walk (the loop notes/forks-principle.md rejects).
-- Letting a keyless writer rotate leans on the rotator departure to cover its later removal (issues/role-inputs-in-bodies.md, The rotator).
+- Letting a keyless writer rotate leans on the rotator departure to cover its later removal (spec/keys.md §1, the rotation commit of an epoch; §10).
 
 Option if it matters: hold such a write local, unsigned, and build it (stamp, counters, CRDT order behind any later write on the same aspect) once an unblocked epoch is held; persisted across restart, dropped with a status if the role goes first.

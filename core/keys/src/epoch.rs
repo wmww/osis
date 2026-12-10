@@ -106,6 +106,10 @@ pub struct EpochInfo {
     /// The derived and frozen epochs it supersedes as a rotation (spec/keys.md §1 Supersedes:
     /// every rotation supersedes every one). Set on the view, never stored.
     pub supersedes_derived: BTreeSet<Epoch>,
+    /// What its held keyset lists (spec/keys.md §1 Supersedes: read from its rotation commit's
+    /// keyset, a compaction snapshot's copy of it included), so what it supersedes outlasts its
+    /// commit's parts. Set on the view (`RoleEpochs::set_listed`), never stored.
+    pub listed: BTreeSet<Epoch>,
     /// A derived epoch that is not current for want of the record grant at its role, or one of a
     /// boxed role not frozen whose secret is held (spec/keys.md §9 Established and current): a node that may rotate the role rotates it. Set on the view,
     /// never stored.
@@ -162,7 +166,7 @@ impl EpochInfo {
 
     /// `superseded_epochs`, unsorted and possibly repeated.
     fn superseded_iter(&self) -> impl Iterator<Item = &Epoch> {
-        self.supersedes.iter().chain(self.rotations.values().flat_map(|l| &l.epochs)).chain(&self.supersedes_derived)
+        self.supersedes.iter().chain(self.rotations.values().flat_map(|l| &l.epochs)).chain(&self.supersedes_derived).chain(&self.listed)
     }
 
     /// What it supersedes (spec/keys.md §1, Supersedes): `superseded_epochs`.
@@ -172,7 +176,7 @@ impl EpochInfo {
 
     /// `superseding` names `e`.
     fn supersedes(&self, e: &Epoch) -> bool {
-        self.supersedes.contains(e) || self.supersedes_derived.contains(e) || self.rotations.values().any(|r| r.epochs.contains(e))
+        self.supersedes.contains(e) || self.supersedes_derived.contains(e) || self.listed.contains(e) || self.rotations.values().any(|r| r.epochs.contains(e))
     }
 
     /// Its secret, or its roles secret, is known only from pending commits.
@@ -518,6 +522,15 @@ impl RoleEpochs {
         let mut listed = listed.into();
         listed.epochs.retain(|s| s.n() < e.n());
         self.observe(e).rotations.insert(commit, listed.clone()) != Some(listed)
+    }
+
+    /// Sets what `e`'s held keyset lists (`EpochInfo::listed`), only epochs below its n, on an
+    /// epoch the view knows.
+    pub fn set_listed(&mut self, e: &Epoch, mut listed: BTreeSet<Epoch>) {
+        if let Some(i) = self.map.get_mut(e) {
+            listed.retain(|s| s.n() < e.n());
+            i.listed = listed;
+        }
     }
 
     /// Rotation commit or compaction snapshot `commit` was found invalid: it no longer counts for
@@ -1116,6 +1129,7 @@ impl ThingEpochs {
                 i.established = i.established.filter(|p| *p == Provenance::Fixed);
                 i.derived = None;
                 i.supersedes_derived.clear();
+                i.listed.clear();
                 i.lapsed = false;
                 i.unfrozen = false;
                 i.unkeyed = false;

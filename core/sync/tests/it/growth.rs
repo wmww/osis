@@ -133,7 +133,7 @@ fn several_writers_grow_nothing() {
 /// each sync secret as it comes; then `ROLE_KEEP`
 /// passes (a replaced role-class body's keep bound): the `keys.0` bodies of thing 0 each node
 /// holds then, and what reading S's head costs there (`head_reads`).
-fn keysets_after_rotations(w: &mut World, n: usize) -> (Vec<usize>, Vec<u64>) {
+fn keysets_after_rotations(w: &mut World, n: usize) -> ([Vec<usize>; 2], Vec<u64>) {
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
     let kept = w.engine(1).kept_sync_secrets(&s).len();
@@ -145,8 +145,12 @@ fn keysets_after_rotations(w: &mut World, n: usize) -> (Vec<usize>, Vec<u64>) {
     }
     w.advance(osis_base::format::ROLE_KEEP_MS);
     w.run();
-    let keys = Ak::new("keys.0").unwrap();
-    ((0..3).map(|i| w.engine(i).held_bodies(&t, &keys)).collect(), head_reads(w, &s))
+    let held = |w: &mut World, ak: &str| -> Vec<usize> {
+        let ak = Ak::new(ak).unwrap();
+        (0..3).map(|i| w.engine(i).held_bodies(&t, &ak)).collect()
+    };
+    let bodies = [held(w, "keys.0"), held(w, "secrets.0")];
+    (bodies, head_reads(w, &s))
 }
 
 /// Per node, the store rows and derivations that reading S's head a second time costs: its head
@@ -167,20 +171,23 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
     out
 }
 
-// spec/history.md §2 Fixed retention and Covered, spec/sync-compaction.md §1 (trigger): thing 0
-// rotated 1 and 10 more times by its admin, synced by node 1 (kept unread) and read by node 2.
-// Each rotation replaces the keysets before it; the admin's `keys.0` snapshots cover them, and
-// past `ROLE_KEEP` every node drops them, so each holds as many `keys.0` bodies at 10n as at n.
-// (Each rotation's boxes stay live in `secrets.0`, kept for good.) A head read again costs as
-// much at 10n as at n: the store keeps S's head parsed and the engine its head, each changed
-// where what it reads moves.
+// spec/history.md §2 Fixed retention and Covered, §3 Kept while live, spec/keys.md §9
+// Established, spec/sync-compaction.md §1 (trigger): thing 0 rotated 1 and 10 more times by its
+// admin, synced by node 1 (kept unread) and read by node 2. Each rotation replaces the keysets
+// and boxes before it; the admin's snapshots cover them, live or replaced, and past `ROLE_KEEP`
+// every node drops them but the current epochs' rotation commit's `secrets.0` part, so each holds
+// as many `keys.0` and `secrets.0` bodies at 10n as at n. A head read again costs as much at 10n
+// as at n: the store keeps S's head parsed and the engine its head, each changed where what it
+// reads moves.
 #[test]
 fn rotations_keep_keysets_flat() {
     let (mut w, _) = setup(Gives::Reads);
     keysets_after_rotations(&mut w, 1);
     let (n, reads) = keysets_after_rotations(&mut w, 1);
     let (n10, reads10) = keysets_after_rotations(&mut w, 10);
-    assert!(n10.iter().zip(&n).all(|(a, b)| a <= b), "keys.0 bodies held per node at n and 10n rotations: {n:?} {n10:?}");
+    for (ak, (a, b)) in ["keys.0", "secrets.0"].iter().zip(n10.iter().zip(&n)) {
+        assert!(a.iter().zip(b).all(|(a, b)| a <= b), "{ak} bodies held per node at n and 10n rotations: {b:?} {a:?}");
+    }
     assert_eq!(reads, reads10, "store rows and derivations of a path read again per node at n and 10n rotations");
 }
 

@@ -170,10 +170,11 @@ impl Kept {
 
     /// Until when a live body of the aspect written at `ts` `written` is kept (spec/history.md
     /// §3 Kept while live; 0: not kept, so a cover drops it at once): while a body of it replaced
-    /// now would be, by the setting in force now. For good for role-class bodies.
+    /// now would be, by the setting in force now. A role-class body: `ROLE_KEEP` from `written`
+    /// (the keys' own keeps are `retention::role_keeps`).
     pub(crate) fn live_until(&self, written: Ts) -> u64 {
         if self.role {
-            return NEVER;
+            return written.wall_ms().0.saturating_add(ROLE_KEEP_MS);
         }
         if self.purge_on_replace(written) {
             return 0;
@@ -257,7 +258,7 @@ mod tests {
         assert!(role.dated() && !role.keeps() && !role.purges());
         assert_eq!(role.leaves_at(Some(ts(20, 0)), Ts::ZERO), 20 + ROLE_KEEP_MS);
         assert_eq!(role.leaves_at(None, Ts::ZERO), 0);
-        assert_eq!(role.live_until(Ts::ZERO), NEVER);
+        assert_eq!(role.live_until(ts(20, 0)), 20 + ROLE_KEEP_MS);
     }
 
     // spec/history.md §3 In history: one setting keeps a body replaced at r while t < max(r + D, T)

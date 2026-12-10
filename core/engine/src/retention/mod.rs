@@ -182,15 +182,15 @@ pub(crate) fn drop_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> 
     drop_part_for(tx, c, ai, DropFor::Other)
 }
 
-/// Whether a cover may drop part `ai` of `m` (spec/history.md §8): not dropped, not waiting for
-/// its write epoch (`cover_waits`), and a body, a leftover whose own writes live
+/// Whether a cover may drop part `ai` of commit `c` (`m`; spec/history.md §8): not dropped, not
+/// waiting for its write epoch (`cover_waits`), not kept by the keys (`role_keeps`), and a body, a leftover whose own writes live
 /// (`Hold::Leftover::own_live`) or an own-gone leftover past its expiry (gone for good, its writes
 /// in the coverer). A purge's bare leftover stays: the purge may fall and its writes come back.
 /// The one judgment of which parts a cover drops: the drop (`drop_part_for`,
 /// `Engine::droppable_if_covered`) and the compaction trigger's count (`compact::candidates`)
 /// both ask it, so the trigger never counts a body its own snapshot leaves.
-pub(crate) fn drops_as_covered(st: &State, m: &crate::engine::Meta, ai: usize, now: u64) -> bool {
-    !m.is_dropped(ai) && !cover_waits(st, m, ai) && (!m.own_gone(ai) || m.header.expires.is_some_and(|t| t <= now))
+pub(crate) fn drops_as_covered(st: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize, now: u64) -> bool {
+    !m.is_dropped(ai) && !cover_waits(st, m, ai) && !role_keeps(st, c, m, ai) && (!m.own_gone(ai) || m.header.expires.is_some_and(|t| t <= now))
 }
 
 /// Whether part `ai` of `m` waits for its write epoch: no cover drops it while it does
@@ -199,6 +199,25 @@ pub(crate) fn drops_as_covered(st: &State, m: &crate::engine::Meta, ai: usize, n
 /// drop the table fetches back.
 pub(crate) fn cover_waits(st: &State, m: &crate::engine::Meta, ai: usize) -> bool {
     m.header.aspects.get(ai).is_some_and(|a| crate::apply::epoch_waits(st, &m.header, a).is_some())
+}
+
+/// Whether the keys keep part `ai` of role commit `c` (`m`) however it is covered (spec/history.md
+/// §4 Kept for keys), each bounded by current state: a `secrets.0` part whose boxes at an epoch
+/// - name a keyset not taken in (`Core::named_held`): a grant write of its commit is not taken in
+///   for keys meanwhile (`members::write_taken`); a wait, ending as the keyset arrives;
+/// - or are its rotation's, the epoch not superseded here (`Indexes::epoch_intro`): Established
+///   reads the keysets they name (`members::waiting`); one part per unsuperseded epoch.
+///
+/// Read from the held body's boxes (`Indexes::sealed`): a dropped part names nothing, as
+/// `write_taken` reads it. O(the boxes held bodies of its thing put).
+pub(crate) fn role_keeps(st: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
+    let Some(a) = m.header.aspects.get(ai) else { return false };
+    if m.header.kind != Kind::Role || a.ak.as_str() != "secrets.0" || !m.valid_at(ai) {
+        return false;
+    }
+    let t = a.tid;
+    let unsuperseded = |r: osis_base::Role, e: &osis_crypto::Epoch| st.ix.epoch_intro.get(&(t, r, *e)).is_some_and(|i| i.commit == *c) && st.epochs(&t).is_none_or(|x| !x.role(r).superseded(e));
+    st.sealed_noted(&t).filter(|((_, _, x), _)| x == c).any(|((r, e, _), s)| s.keysets.iter().any(|(h, ks)| ks.iter().any(|k| !st.named_held(h, r, k))) || unsuperseded(r, &e))
 }
 
 /// Whether this node keeps held part `(tid, ak)` of `c` under cover `s` though `s` covers it:
@@ -253,7 +272,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     let invalid = why == DropFor::Invalid;
     // a bare leftover stays but past its expiry under a cover, or while invalid: then it gives
     // nothing; a signal's gives nothing ever, and goes at its keep bound
-    let leftover = invalid || why == DropFor::Destroyed || why == DropFor::Cover && drops_as_covered(tx.core, &m, ai, tx.now().0) || a.ak.signal();
+    let leftover = invalid || why == DropFor::Destroyed || why == DropFor::Cover && drops_as_covered(tx.core, c, &m, ai, tx.now().0) || a.ak.signal();
     if m.is_dropped(ai) || (m.own_gone(ai) && !leftover) {
         return Ok(false);
     }
@@ -1562,7 +1581,7 @@ impl Engine {
             held += usize::from(!missing);
             let leftover_due = !m.own_gone(ai) || m.header.expires.is_some_and(|t| reached(self, t));
             let keep = keeps.get(ai).copied().unwrap_or(osis_commit::FOREVER);
-            if compact::compactable(&a.ak) && leftover_due && bounds::cover_due(&self.core, &m, ai, keep) {
+            if compact::compactable(&a.ak) && leftover_due && bounds::cover_due(&self.core, c, &m, ai, keep) {
                 parts.push((a.tid, a.ak.clone(), missing));
             }
         }
@@ -1613,7 +1632,7 @@ impl Engine {
         self.run(|tx| {
             let ai = aspect_index(tx.core, &c, &tid, &ak).ok_or(Error::UnknownCommit(c))?;
             let keep = bounds::part_keep(tx, &c, &tid, &ak)?;
-            if !tx.core.ix.commits.get(&c).is_some_and(|m| bounds::cover_due(tx.core, m, ai, keep)) {
+            if !tx.core.ix.commits.get(&c).is_some_and(|m| bounds::cover_due(tx.core, &c, m, ai, keep)) {
                 return Err(Error::Misuse("the body is kept: its drop would not stand"));
             }
             drop_part_for(tx, &c, ai, DropFor::Cover)?;

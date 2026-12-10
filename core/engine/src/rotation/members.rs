@@ -631,8 +631,8 @@ fn hops_of(mc: &osis_perm::RoleCommit, t: &Tid) -> Vec<Tid> {
 /// Whether commit `c`'s grant write on holder `m` of `a` is taken in for keys here
 /// (`seal_role`): each box to `m` its valid `secrets.0` part on `a` puts names keysets of `m`
 /// taken in (`Core::named_held`), and each left-out record for `m` its valid `keys.0` part puts
-/// is taken in (`record_taken`). A part not held names nothing here: a part with a box still in
-/// the state is kept (its write is live), so one dropped boxes nobody any more.
+/// is taken in (`record_taken`). A part not held names nothing here: one with a box naming a
+/// keyset not taken in is kept (`retention::role_keeps`).
 fn write_taken(tx: &mut Tx<'_>, c: &CommitId, a: &Tid, m: &Tid) -> Result<bool> {
     let Some(meta) = tx.core.ix.commits.get(c).cloned() else { return Ok(true) };
     let held = |tx: &mut Tx<'_>, name: &str| -> Result<Option<osis_crdt::Fragment>> {

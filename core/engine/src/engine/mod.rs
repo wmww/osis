@@ -1363,6 +1363,12 @@ impl crate::engine::State {
         self.keyset(m, r, k).is_some() || (self.keyset_invalid(m, r, k) && !self.invalid_names_defeated(m, r, k)) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
     }
 
+    /// The boxes held valid `secrets.0` bodies of thing `a` put, by epoch and writing commit
+    /// (`Indexes::sealed`).
+    pub(crate) fn sealed_noted(&self, a: &Tid) -> impl Iterator<Item = ((osis_base::Role, osis_crypto::Epoch, CommitId), &SealedAt)> {
+        self.ix.sealed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| ((k.1, k.2, k.3), v))
+    }
+
     /// Whether thing `a`'s `secrets.0` state holds a box at an epoch of `r` (`Indexes::boxed`).
     pub(crate) fn boxes_role(&self, a: &Tid, r: osis_base::Role) -> bool {
         self.ix.boxed.run(thing_run(a), (*a, r, osis_crypto::Epoch::ZERO, CommitId([0; 32]))..).next().is_some_and(|(k, _)| k.0 == *a && k.1 == r)
@@ -1678,12 +1684,6 @@ impl Core {
         self.ix.keysets_invalid.run(thing_run(m), (*m, osis_base::Role::Sync, osis_crypto::Epoch::ZERO)..).take_while(move |(k, _)| k.0 == *m).map(|(k, v)| (k.1, k.2, v))
     }
 
-
-    /// The boxes held valid `secrets.0` bodies of thing `a` put, by epoch and writing commit
-    /// (`Indexes::sealed`).
-    pub(crate) fn sealed_noted(&self, a: &Tid) -> impl Iterator<Item = ((osis_base::Role, osis_crypto::Epoch, CommitId), &SealedAt)> {
-        self.ix.sealed.run(thing_run(a), (*a, osis_base::Role::Sync, osis_crypto::Epoch::ZERO, CommitId([0; 32]))..).take_while(move |(k, _)| k.0 == *a).map(|(k, v)| ((k.1, k.2, k.3), v))
-    }
 
     /// The boxes held valid `secrets.0` bodies put at epoch `e` of role `r` of thing `a`, by
     /// writing commit (`Indexes::sealed`).

@@ -199,7 +199,7 @@ impl Trigger {
     /// nothing.
     pub(crate) fn counts(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak, blob: &CommitBlob, ai: usize) -> Result<()> {
         let now = tx.now().0;
-        if !compactable(ak) || tx.core.ix.commits.get(c).is_some_and(|m| !super::drops_as_covered(tx.core, m, ai, now)) {
+        if !compactable(ak) || tx.core.ix.commits.get(c).is_some_and(|m| !super::drops_as_covered(tx.core, c, m, ai, now)) {
             return Ok(());
         }
         let k = (*tid, ak.clone());
@@ -471,7 +471,7 @@ fn candidates(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, me: Tid) -> Result<(Vec<Candi
         .into_iter()
         .filter_map(|c| {
             let m = tx.core.ix.commits.get(&c)?;
-            let ai = m.aspect(tid, ak).filter(|ai| m.holds(*ai) && m.valid_at(*ai) && super::drops_as_covered(tx.core, m, *ai, now))?;
+            let ai = m.aspect(tid, ak).filter(|ai| m.holds(*ai) && m.valid_at(*ai) && super::drops_as_covered(tx.core, &c, m, *ai, now))?;
             m.header.aspects.get(ai).filter(|_| m.header.expires.is_none())?;
             Some((c, ai, super::snapshot::by_id(m.header.kind, m.header.form), m.view.kind.is_compaction()))
         })
@@ -568,12 +568,14 @@ struct Candidate {
 
 /// The held bodies of `(tid, ak)` a snapshot may drop now. Where its setting keeps live bodies
 /// (spec/history.md §3 Kept while live), a body is kept while live or in history, so only the
-/// replaced ones out of history (`leaving` rows up to the cursor) may go; elsewhere every held body (history then keeps only
-/// under a setting that changed, or a purge floor: `Load::of` reads the keep bounds).
+/// replaced ones out of history (`leaving` rows up to the cursor) may go; elsewhere, and on a
+/// role-class aspect (each body kept `ROLE_KEEP` from its own `ts`), every held body (history
+/// then keeps only under a setting that changed, or a purge floor: `Load::of` reads the keep
+/// bounds).
 fn droppable(tx: &Tx<'_>, tid: &Tid, ak: &Ak) -> BTreeSet<CommitId> {
     let key = (*tid, ak.clone());
     let ix = &tx.core.ix;
-    if super::history::of(tx.core, tid, ak).live_until(Ts::MAX) <= tx.now().0 {
+    if osis_commit::retention::role_kept(ak.as_str()) || super::history::of(tx.core, tid, ak).live_until(Ts::MAX) <= tx.now().0 {
         return ix.by_aspect.get(&key).into_iter().flatten().map(|(_, c)| *c).collect();
     }
     let mut out = BTreeSet::new();
@@ -665,7 +667,7 @@ impl Load {
         let (mut held, mut largest, mut bodies) = (0usize, 0usize, 0usize);
         for Candidate { c, ai, cost, body } in cands {
             let keep = e.part_keeps(&c)?.get(ai).copied().unwrap_or(0);
-            if !e.core.ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(&e.core, m, ai, keep)) {
+            if !e.core.ix.commits.get(&c).is_some_and(|m| super::bounds::cover_due(&e.core, &c, m, ai, keep)) {
                 continue;
             }
             held = held.saturating_add(cost);

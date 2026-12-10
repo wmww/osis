@@ -72,7 +72,7 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
 fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return true };
     match d.why {
-        DropFor::Cover => super::bounds::cover_due(st, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && (super::cover_carries(st, c, &a.tid, &a.ak) || snapshot::own_covers(st, c, &a.tid, &a.ak).len() >= 2),
+        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && (super::cover_carries(st, c, &a.tid, &a.ak) || snapshot::own_covers(st, c, &a.tid, &a.ak).len() >= 2),
         DropFor::Invalid => !super::cover_waits(st, m, ai) && (!m.valid_at(ai) || past_signal_bound(st, &m.header, ai)),
         why => other_stands(st, c, m, ai, why),
     }

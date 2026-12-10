@@ -255,6 +255,32 @@ fn a_grant_boxing_a_keyset_not_held_seals_its_holder_nowhere() {
     assert!(!openable(lp, DAVE, &[y], q, w.q_keys.clone()).contains(&(y, Role::Read, written)), "Q opens what Bob wrote knowing its removal");
 }
 
+/// spec/keys.md §12 Taken in for keys, spec/history.md §3 Kept while live: as above, but Dave
+/// first rotates Y while the grant waits (leaving X out: the grant's box leaves Y's state), then
+/// snapshots Y's `secrets.0` and passes `ROLE_KEEP`. The grant's part stays, naming a keyset Dave
+/// lacks, so his next rotation still boxes X nowhere (failed: the part dropped under the
+/// snapshot, the grant counted taken in, and Dave sealed X at its old keyset, Q's).
+#[test]
+fn a_waiting_grants_part_outlasts_its_cover() {
+    let mut w = world(false);
+    let lp = &mut w.lp;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    let g = lp.peers[BOB].engine.grant(&w.y, &w.x, &grant(Role::Read)).unwrap().commits[0];
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let (x, y) = (w.x, w.y);
+    let rot = BTreeSet::from([Role::Sync, Role::Read]);
+    super::tests::rotate_as(lp, DAVE, y, &rot, &[]).unwrap();
+    let secrets = osis_base::Ak::new("secrets.0").unwrap();
+    lp.peers[DAVE].engine.snapshot(&y, &secrets).unwrap().unwrap();
+    lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
+    assert!(super::tests::drop_covered(lp, DAVE, y) > 0, "Dave drops a body his snapshot covers");
+    assert!(crate::retention::held_part(&lp.peers[DAVE].engine.core, &g, &y, &secrets).is_some(), "the grant's part, naming a keyset Dave lacks, stays");
+    lp.advance(1_000);
+    let made = super::tests::rotate_as(lp, DAVE, y, &rot, &[]).unwrap();
+    let boxed = lp.peers[DAVE].engine.run(|tx| made.iter().map(|e| super::members::boxed_keysets(tx, &y, Role::Read, e)).collect::<crate::Result<Vec<_>>>()).unwrap();
+    assert!(boxed.iter().flatten().all(|(m, _)| *m != x), "Dave seals X: {boxed:?}");
+}
+
 /// X holds read on Y; Bob takes X's keyset made knowing the removal, rotates Y (boxing X there)
 /// and writes; Dave holds that rotation and the write but not the keyset. Bob's epoch waits at
 /// Dave (spec/keys.md §9 Established and current: the keysets its box records name), so Dave's
@@ -277,6 +303,41 @@ fn a_rotation_boxing_a_keyset_not_held_waits() {
     // once the keyset comes, Bob's epoch is taken in
     send_skipping(lp, P, DAVE, &BTreeSet::new());
     assert!(lp.peers[DAVE].engine.epochs(&y).unwrap().read.is_established(&written), "taken in with the keyset");
+}
+
+/// spec/keys.md §9 Established, spec/history.md §4 Kept for keys: as above, but Bob rotates Y twice
+/// (w4 boxing X at the keyset Dave lacks, then w5 removing w4's boxes) and snapshots Y's
+/// `secrets.0`; Dave holds it all but the removal, and passes `ROLE_KEEP`. w4's rotation commit
+/// keeps its `secrets.0` part while w4 is unsuperseded at Dave, so w4 still waits and Dave's
+/// upkeep hands Q nothing (failed: the part dropped under Bob's snapshot, which holds w4's boxes
+/// removed, so w4 named no keyset, was established, and Dave re-sealed X there at Q's keyset).
+#[test]
+fn a_waiting_epochs_rotation_outlasts_its_cover() {
+    let mut w = world(true);
+    let lp = &mut w.lp;
+    let y = w.y;
+    send_skipping(lp, P, BOB, &BTreeSet::new());
+    lp.role_duties(BOB).unwrap();
+    let rot = BTreeSet::from([Role::Sync, Role::Read]);
+    let before = lp.commit_ids(BOB);
+    super::tests::rotate_as(lp, BOB, y, &rot, &[]).unwrap();
+    let r4 = *lp.commit_ids(BOB).difference(&before).next().unwrap();
+    let w4 = newest_read(lp, BOB, y).unwrap();
+    lp.advance(1_000);
+    super::tests::rotate_as(lp, BOB, y, &rot, &[]).unwrap();
+    let secrets = osis_base::Ak::new("secrets.0").unwrap();
+    lp.peers[BOB].engine.snapshot(&y, &secrets).unwrap().unwrap();
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let waits = |lp: &LocalPeer| lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&w4).is_some_and(|i| i.waiting && i.established.is_none());
+    assert!(waits(lp), "w4 waits at Dave");
+    lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
+    assert!(super::tests::drop_covered(lp, DAVE, y) > 0, "Dave drops a body Bob's snapshot covers");
+    assert!(crate::retention::held_part(&lp.peers[DAVE].engine.core, &r4, &y, &secrets).is_some(), "w4's rotation commit keeps its part");
+    assert!(waits(lp), "w4 still waits at Dave");
+    lp.role_duties(DAVE).unwrap();
+    lp.peers[DAVE].engine.upkeep_after_pass(&y).unwrap();
+    let q = lp.peers[Q].engine.tid();
+    assert!(!openable(lp, DAVE, &[y], q, w.q_keys.clone()).contains(&(y, Role::Read, w4)), "Q opens w4 from Dave's state");
 }
 
 /// As above: Bob's write names the epoch it is under (spec/wire.md §4 `WriteEpoch`), and its part
