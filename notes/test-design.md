@@ -56,6 +56,20 @@ Both went (the random differential, its node closure model and its random histor
 ### osis-sync's own modules
 18 sites (streams, opens, read and judgement, store, deposits, status, driver, session): 4 caught (opens' filter width by sync `it` and the disputes property; judge.rs `holds_body` by `deletes::`; opens' named-things check by `grants::`; session's request check by hanging osis and sync binaries); 14 nothing catches (issues/untested-rules.md, osis-sync). Most of osis-sync's own decisions are checked by no test that fails without them: the largest gap measured. Cost: 100-900 CPU-s a plant scoped (osis-sync's and osis's tests).
 
+### osis-sync's module layers
+Each module already has a cheap layer: tests over its trait boundary with fake neighbours (`read::`, `status::`, `streams::`, `opens::` scripted, `deposits::`, `driver::` dials, `leave::`; `store::` and `session::` on the real type), together about 1,000 of osis-sync `it`'s 1,662 G less than the world tests in the same files. 72 fresh sites (8 per module, seed 20261211; 2 do not build) run against those layers alone (the module filters, world tests over 3 G skipped; seconds a plant): 36 caught, 31 not, 3 reached by no layer test. By module, caught of built: status 6/8, judge 5/8, leave 5/8, streams 4/8, store 4/7, driver 4/7, session 4/8, opens 2/8, deposits 2/8. The 14 earlier misses: the store layer catches `mem_tomb`; `stamp_under` and status's `h.noted` are reached by no layer test; the rest are missed. Missed (by the layers; the full suite not run on these):
+- streams: serve.rs `mem_mark != mark` as `true`, `joins_left.iter().any(shared)` as `false`; pull.rs `p.out..is_none_or(..)` as `false`, `p.listing.is_none()` as `true`.
+- opens/mod.rs: `acked_reach.min(tested)` as `max`, `claims(k) != claims(c)` as `false`, `r.kept` as `true`, `!s.is_kept()` as `false`, `*x != pos` as `==`, `to.max(Some(reached))` as `min`.
+- judge.rs: `!e.deposited` as `false`, `deleted.is_empty()` as `false`, `(writer && !role)` as `false`.
+- status/mod.rs: `!own.remove(&c)` as `false`, `self.passes.is_empty()` as `false`.
+- store: mod.rs `moved` as `false`, follow.rs `!woken.is_empty()` as `false` (entries.rs `!names.is_empty()` reached by none).
+- deposits: offers.rs `on.is_empty()`, `!self.conns.contains_key(&conn)`, `!matches!(target, Target::On(_))` as `false`, `c.src == src` as `false`; held.rs `promotion(..) == Promotion::Yes` as `!=`, `matches!(act, Some(Act::Promote))` as `false`.
+- driver/dials.rs: `c.wait == Some(wait)` as `false`, `at <= now` as `<`, `c.state == State::Idle` as `!=`.
+- session.rs: `next_low >= TOP_BIT - 1` as `>`, `id == oldest` as `!=`, `taken >= written` as `>` (`TOP_BIT + 1` reached by none).
+- leave.rs: `!left.contains_key(&t)` as `false`, `!g.removal_waits(s)?` as `true` (`entries > 0` reached by none).
+
+Rows and logs: `<scratchpad>/davit-test-arch-3-ee037a/` (table-all.md, out-all/), while it lasts.
+
 ### Not yet measured
 The sim (osis-sim sweep).
 
@@ -64,6 +78,8 @@ The sim (osis-sim sweep).
 - **Models stay where they catch alone:** roles-model (perm), crdt-model (inside osis-crdt's default tests). A model's own searches run only when it changes and settle its design questions.
 - **No duplicate properties:** a property that catches nothing its crate's default tests miss over its subsystem's plants is cut (the crdt properties went so); slow properties are measured first (rotation, order).
 - **A rule nothing catches** gets a focused test or is shown cost-only and listed (issues/untested-rules.md).
+- **osis-sync: one layer per module, at its boundary.** Each module is a state machine over a trait of the neighbours it reads and acts through (read `read::Ground`; status `status::Ground`/`Net`; streams `streams::Ground`/`Wire`/`Shared`; opens `opens::Wire`/`Holds`; deposits `Net`/`Judge`; dials `Peers`; leave `leave::Ground`); store and session are tested on the real type over the in-memory store. Each decision its spec section states gets one test there, on a fake neighbour of stamped values (milliseconds), named for the rule and citing its §. A planted fault in a module's decision fails its layer; a fresh-plant sweep of the layer alone (cheap) is how a layer is judged done. The product's implementations of each trait (`read::live`, `status::live`, `EngineGround`, `NodeHolds`, ...) are thin adapters, checked with the cross-module flows by a small set of world tests; a world test whose rule a layer now checks goes. Order of work, weakest layer first: opens, deposits, streams (serve, pull), then session, driver, store, judge, leave, status; per module: list its spec decisions, fill the layer, re-plant (the module's misses above plus fresh sites), delete the world tests the layer makes redundant (each named in the commit with its cover).
+- **The order harness** (`held_set_decides_plain`, `rotations_first_or_last_read_alike_plain`, 600-700 CPU-s a selecting gate) caught none of 18 engine plants: cut to what it alone checks, or delete it, with the reasoning here (arrival-order independence is made structural by verdicts; two-order hand tests cover the cases).
 
 ## Duplicated test code
 Every test under core/ has been read for duplicates and vacuous checks; a merged test takes the deleted one's `§` citations with it (`tools/spec_map.py`). What could still go or merge:
