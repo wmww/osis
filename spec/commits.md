@@ -17,7 +17,7 @@ A commit is a signed header listing one delta per aspect it touches. Encoding: s
   - kind, content or role (§2), and the compaction-snapshot marker;
   - `ts` (spec/crdt.md §2.2) and the dot form, commit or session (§3);
   - optional `expires` (spec/history.md §9);
-  - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7); per thing written, the write epoch its section there is sealed under (spec/wire.md §4 field 7);
+  - the aspect list: per touched `(tid, ak)`, its counter range `[lo, hi)`, purge-by (spec/history.md §2), the delta hash of its one delta and, for a durable signal's delta, optionally the fire it `replaces` (spec/history.md §7); per thing written (by a role commit: whose `keys.0` or `secrets.0` it writes), the write epoch its section there is sealed under (spec/wire.md §4 field 7);
   - optional purge request (spec/history.md §8) and optional `undoes: commit ID` (spec/history.md §14);
   - a 16-byte random blind (spec/keys.md §6 Names, spec/crypto.md §4 Path entry);
   - for a role commit lowering by an explicit write, the frontier (spec/validity.md §1.7 Frontier);

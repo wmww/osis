@@ -147,7 +147,7 @@ impl CommitBuilder {
         let mut things: Vec<Tid> = entries.iter().map(|e| e.tid).collect();
         things.dedup();
         // each group names the epoch its section is sealed under (spec/wire.md §4 `Group`): a
-        // content commit's write epoch, a role commit's sync epoch for its role-class parts
+        // content commit's write epoch, a role commit's sync epoch where it writes `keys.0` or `secrets.0`
         let mut epochs = Vec::new();
         for g in entries.chunk_by(|a, b| a.tid == b.tid) {
             let Some(t) = g.first().map(|a| a.tid) else { continue };

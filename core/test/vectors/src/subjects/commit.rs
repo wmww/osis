@@ -169,11 +169,11 @@ fn reject(name: &str, spec: &str, h: &Header, rule: &str) -> Record {
 }
 
 /// `h` with the write epochs its groups call for: one per thing a content commit writes, one per
-/// thing a role commit writes a role-class part on.
+/// thing a role commit writes `keys.0` or `secrets.0` on.
 fn fitted(h: &Header) -> Header {
     let mut h = h.clone();
     let role = h.kind.is_role();
-    let named: Vec<Tid> = h.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| !role || g.iter().any(|a| osis_schema::core_types::is_role_class(a.ak.as_str()))).filter_map(|g| g.first().map(|a| a.tid)).collect();
+    let named: Vec<Tid> = h.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| !role || g.iter().any(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0"))).filter_map(|g| g.first().map(|a| a.tid)).collect();
     h.epochs = named.into_iter().map(|t| (t, if role { VSecrets.role_epoch(&t) } else { VSecrets.write_epoch(&t) }.unwrap())).collect();
     h
 }
@@ -204,15 +204,21 @@ pub fn headers() -> VecFile {
     x.kind = Kind::Role;
     cases.push(reject("content aspect in a role commit", "spec/commits.md §2", &x, "aspect-class"));
     // write epochs (spec/wire.md §4 field 7): one in each content group and each role group of a
-    // role-class part, a role commit's named as itself; the derivation list bounded, distinct and
+    // `keys.0` or `secrets.0` part, a role commit's named as itself; the derivation list bounded, distinct and
     // without the group's own thing
     let mut x = h.clone();
     x.epochs.clear();
     cases.push(reject("content group without its write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
     let mut x = role_commit().header;
+    x.epochs = x.things().into_iter().map(|t| (t, VSecrets.role_epoch(&t).unwrap())).collect();
+    cases.push(reject("role group of a roles.0 part alone with a write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
+    let mut keys = role_commit().header;
+    keys.aspects.iter_mut().for_each(|a| a.ak = Ak::new("keys.0").unwrap());
+    let keys = fitted(&keys);
+    let mut x = keys.clone();
     x.epochs.clear();
-    cases.push(reject("role group without its write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
-    let mut x = role_commit().header;
+    cases.push(reject("role group of a keys.0 part without its write epoch", "spec/wire.md §4 field 7", &x, "write-epoch"));
+    let mut x = keys;
     x.epochs.iter_mut().for_each(|(_, e)| e.chain = vec![Tid::from_bytes([0x5a; 15])]);
     cases.push(reject("role group naming a derivation list", "spec/wire.md §4 field 7", &x, "write-epoch"));
     let t0 = h.epochs[0].0;
@@ -451,6 +457,7 @@ fn more_rejected(content: &Header) -> Vec<Record> {
     x.aspects[0].ak = Ak::new("secrets.0").unwrap();
     x.aspects[0].lo = 0;
     x.aspects[0].hi = 0;
+    let mut x = fitted(&x);
     x.validate().unwrap();
     x.frontier = frontier;
     out.push(reject("frontier on a role compaction snapshot", "spec/wire.md §4", &x, "frontier"));

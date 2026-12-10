@@ -134,8 +134,9 @@ pub struct AspectEntry {
 }
 
 /// The epoch a commit's section of its parts on a thing is sealed under (spec/wire.md §4
-/// `WriteEpoch`, in the thing's aspect group): a content commit's read write epoch, a role
-/// commit's sync epoch for its role-class parts. Named as the random epoch it derives from, of the
+/// `WriteEpoch`, in the thing's aspect group): a content commit's read write epoch, the sync
+/// epoch of a role commit writing the thing's `keys.0` or `secrets.0`, which its role-class parts
+/// there go under at every node. Named as the random epoch it derives from, of the
 /// last thing of `chain` (the thing itself where `chain` is empty), and its derivation list, per
 /// hop up the record chain the mint admin, nearest first.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -649,8 +650,8 @@ const ASPECT_ITEMS: usize = 6;
 
 /// A thing's group of wire aspects `[tid, WriteEpoch?, (ak, lo, hi, by, hash, replaces)+]`: their
 /// entries, the aspects strictly ascending by `ak` (`aspect_order`). The write epoch is there
-/// exactly where the group holds a part sealed under an epoch of the thing it names: every group
-/// of a content commit, a role commit's holding a role-class part (spec/wire.md §4 `Group`).
+/// exactly where every node seals the group's section under the epoch it names: every group of a
+/// content commit, a role commit's holding a `keys.0` or `secrets.0` part (spec/wire.md §4 `Group`).
 fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<WriteEpoch>, Vec<AspectEntry>), Error> {
     let n = r.array()?;
     // a content group always names one; a role group's arity tells
@@ -683,7 +684,7 @@ fn read_group(r: &mut Reader<'_>, role: bool) -> Result<(Tid, Option<WriteEpoch>
 
 /// Whether a group of these aspects names a write epoch (`read_group`).
 pub(crate) fn names_epoch(role: bool, aspects: &[AspectEntry]) -> bool {
-    !role || aspects.iter().any(|a| osis_schema::core_types::is_role_class(a.ak.as_str()))
+    !role || aspects.iter().any(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0"))
 }
 
 /// The groups of an aspect list, by tid strictly ascending (as `read_items` holds other lists'

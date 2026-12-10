@@ -37,7 +37,7 @@ impl Header {
 
         let kind = self.kind;
         // a group names the epoch its section is sealed under: every thing a content commit
-        // writes, each thing a role commit writes a role-class part on (spec/wire.md §4 `Group`)
+        // writes, each thing a role commit writes `keys.0` or `secrets.0` on (spec/wire.md §4 `Group`)
         let named: Vec<osis_base::Tid> = self.aspects.chunk_by(|a, b| a.tid == b.tid).filter(|g| crate::header::names_epoch(kind.is_role(), g)).filter_map(|g| g.first().map(|a| a.tid)).collect();
         ord(self.epochs.iter().map(|(t, _)| *t).eq(named), "write epochs other than one per group sealed under one")?;
         for (t, e) in &self.epochs {
