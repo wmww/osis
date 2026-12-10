@@ -18,7 +18,7 @@ The goal is an alpha: a core that works, is simple, and has every big design dec
 Check git and `wt list`; each worker reports at milestones.
 - Verdicts (pass end as a stamped fact, re-snapshots, needed, then the rest above).
 - Snapshot reads piece 6 onward (read-side expiry rebuild must be the same function the writer uses).
-- One step time (issues/step-time-vs-wall-clock.md): about 40 engine sites read the wall clock while their checks use the step's time; it caused a node to refuse its own drop under load and restart, dropping every connection (fixed for that site). Also a recommendation on whether one failing step should drop every client connection.
+- One step time is built (notes/engine.md, The time inside a judgement). Left: a failing sync step still closes every connection, peers and clients alike (issues/step-failure-closes-every-connection.md, with the direction).
 - Test architecture: a cheap per-module test layer for osis-sync (14 of 18 planted faults in its own modules failed no test), then cutting the order harness, then the sim sweep measurement.
 - Queued, not started: three untraced bugs the old differential found, now minimal hand worlds disabled on issues/differential-classes.md.
 
