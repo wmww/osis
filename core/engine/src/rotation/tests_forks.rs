@@ -747,18 +747,21 @@ fn the_other_sides_epoch_naming_nothing_defeated_waits() {
     assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol");
 }
 
-// spec/keys.md §9 Taken in for writes (a history entry names an epoch as earlier), §4 Validity of
+// spec/keys.md §9 Taken in for writes (one door: a history entry takes nothing in), §4 Validity of
 // key writes (a reader's history add is valid): as `the_other_sides_epoch_naming_nothing_defeated_waits`,
 // Carol rotates y2's read twice on a's side (n past b's epoch), and observer 4, a reader valid on
 // both sides, adds to her newest epoch's history box an entry carrying b's epoch's secret. Carol
-// holds b's rotation commit, invalid there. Fails with an epoch whose keyset is held invalid alone
-// taken in through a history entry (model `ForkIntake` `FI_hadd_inv_ctl`): Bob's write, b's
-// side's, is taken in at Carol.
+// holds b's rotation commit, invalid there, or not yet. Fails with a history entry taking an epoch
+// in (model `ForkIntake` `FI_rc_hadd*` pass where the rule before failed): Bob's write, b's side's,
+// is taken in at Carol.
 #[test]
 fn a_reader_naming_the_other_sides_epoch_in_a_history_box_takes_nothing_in() {
+    for held in [true, false] {
     let (mut lp, y2, _, rot, e) = b_rotates_y2(true);
     let (c, _) = write(&mut lp, BOB, y2, 7);
-    send(&mut lp, B, CAROL, &[rot]);
+    if held {
+        send(&mut lp, B, CAROL, &[rot]);
+    }
     send(&mut lp, BOB, CAROL, &[c]);
     for _ in 0..2 {
         lp.peers[CAROL].engine.rotate_leaving_out(&y2, &[Role::Read], &[]).unwrap().unwrap();
@@ -778,7 +781,8 @@ fn a_reader_naming_the_other_sides_epoch_in_a_history_box_takes_nothing_in() {
     send(&mut lp, o, CAROL, &[add]);
     assert_eq!(lp.peers[CAROL].engine.body_valid(&add, &y2, &Ak::new("secrets.0").unwrap()), Some(true), "4's history add is valid at Carol");
     assert!(lp.peers[CAROL].engine.epochs(&y2).unwrap().read.get(&f).is_some_and(|i| i.taken && i.supersedes.contains(&e)), "Carol's epoch, taken in, carries b's");
-    assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol");
+    assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol (b's rotation commit held: {held})");
+    }
 }
 
 // spec/keys.md §1 (The rotation commit of: a snapshot's record names only what to fetch), §9 Established;
@@ -800,15 +804,13 @@ fn the_other_sides_epoch_in_a_valid_snapshot_waits() {
     assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol");
 }
 
-// spec/keys.md §9 Taken in for writes (an epoch listed by one taken in), spec/history.md §4 Kept
-// for keys (a superseded epoch's rotation commit is not): no fork. Bob writes y under Carol's
-// epoch e0; Carol rotates again (e1, listing e0). Observers 4 and 6 hold e1's rotation commit and
-// Bob's write, never e0's (as a reader granted once e0's is gone): 4 takes the rotation first, 6
-// the write. e0 is not established at either, yet e1 lists it: the write is taken in at both.
-// Fails with writes taken in under established epochs alone (model `ForkIntake` `FI_taken_est`):
-// the write waits for good.
+// spec/keys.md §9 Taken in for writes (one door): no fork. Bob writes y under Carol's epoch e0;
+// Carol rotates again (e1, listing e0). Observers 4 and 6 hold e1's rotation commit and Bob's
+// write, not e0's: 4 takes the rotation first, 6 the write. e1 lists e0, which takes nothing in:
+// the write waits at both until e0's rotation commit arrives. Fails with a list taking an epoch
+// in.
 #[test]
-fn a_write_under_an_epoch_listed_by_one_taken_in_is_taken_in() {
+fn a_write_waits_for_its_epochs_rotation_commit() {
     let (mut lp, _, y, _, _) = world();
     let (first, then) = (OBSERVERS[0], OBSERVERS[2]);
     let c0 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
@@ -823,9 +825,10 @@ fn a_write_under_an_epoch_listed_by_one_taken_in_is_taken_in() {
     send(&mut lp, BOB, then, &[c]);
     send(&mut lp, CAROL, then, &[c1]);
     for o in [first, then] {
-        let v = lp.peers[o].engine.epochs(&y).unwrap();
-        assert!(!lp.peers[o].engine.core.ix.commits.contains_key(&c0) && !v.read.is_established(&e0), "e0 not established at {o}");
-        assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at {o}");
+        assert!(!lp.peers[o].engine.core.ix.commits.contains_key(&c0), "e0's rotation commit not held at {o}");
+        assert!(waits_for_epoch(&mut lp, o, &c, y, 7), "Bob's write waits at {o}");
+        send(&mut lp, CAROL, o, &[c0]);
+        assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at {o} once e0's rotation commit arrives");
     }
 }
 
@@ -878,52 +881,32 @@ fn a_made_up_derived_epoch_lets_no_write_in() {
     assert!(crate::apply::epoch_waits(&lp.peers[o].engine.core, &h, &a).is_some(), "a write named through a made-up derived epoch waits");
 }
 
-// spec/keys.md §9 Taken in for writes (an epoch a history box of one taken in carries): Bob
-// writes y under Carol's e0; Carol rotates to e1, then e2, and compacts `keys.0`. Observer 4 holds
-// e2's rotation commit, the snapshot and Bob's write, never e0's or e1's rotation commit
-// (superseded, covered: dropped at every peer, spec/history.md §4 Kept for keys). e2 lists e1
-// alone and the snapshot holds e2's keyset alone, but e2's history box carries e0. Fails with
-// the history closure off (model `ForkIntake` `FI_two_list`): the write waits for good.
+// spec/history.md §4 Kept for keys (a read epoch a held write names), spec/keys.md §9 Taken in
+// for writes: Bob writes y under Carol's e0; Carol rotates twice (e1, e2) and compacts `keys.0` and
+// `secrets.0`, covering e0's rotation commit, superseded. She keeps it while she holds Bob's
+// write, so observer 4, handed what she holds and the write, takes the write in. Does not yet fail
+// with the write clause of `retention::rotation_keeps` off: no superseded rotation commit drops
+// here, e1's included (issues/superseded-rotation-commits-never-drop.md).
 #[test]
-fn a_write_two_rotations_back_is_taken_in() {
+fn a_write_two_rotations_back_keeps_its_epochs_rotation_commit() {
     let (mut lp, _, y, _, _) = world();
     let o = OBSERVERS[0];
     let c0 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
     send(&mut lp, CAROL, BOB, &[c0]);
     let (c, _) = write(&mut lp, BOB, y, 7);
     send(&mut lp, BOB, CAROL, &[c]);
+    let c1 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
     lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
-    let c2 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
-    let ks = lp.peers[CAROL].engine.snapshot(&y, &Ak::new("keys.0").unwrap()).unwrap().unwrap();
-    send(&mut lp, CAROL, o, &[c2, ks]);
-    send(&mut lp, BOB, o, &[c]);
-    assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at 4");
-}
-
-// spec/keys.md §9 Taken in for writes (an epoch whose roles secret a history box of one taken in
-// carries), §7 History box (without history it carries the earlier roles secrets): as
-// `a_write_two_rotations_back_is_taken_in`, Carol's two rotations each a grant without history
-// (to a, then b), so no history box carries e0's secret. Fails with the roles secrets left out
-// of the closure (model `ForkIntake` `FI_two_nohist`): the write waits for good.
-#[test]
-fn a_write_two_grants_without_history_back_is_taken_in() {
-    let (mut lp, _, y, _, ps) = world();
-    let o = OBSERVERS[0];
-    let c0 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
-    send(&mut lp, CAROL, BOB, &[c0]);
-    let (c, named) = write(&mut lp, BOB, y, 7);
-    assert_eq!(named, lp.peers[CAROL].engine.epochs(&y).unwrap().read.newest_held().unwrap().0, "Bob writes under e0");
-    send(&mut lp, BOB, CAROL, &[c]);
-    let mut last = Vec::new();
-    for p in [A, B] {
-        let before = lp.peers[CAROL].engine.commit_ids();
-        lp.peers[CAROL].engine.grant_with(&y, &ps[p], &grant(Role::Read), crate::flows::grants::History::None).unwrap();
-        last = lp.peers[CAROL].engine.commit_ids().into_iter().filter(|x| !before.contains(x)).collect();
+    let keys = Ak::new("keys.0").unwrap();
+    for ak in [keys.clone(), Ak::new("secrets.0").unwrap()] {
+        lp.peers[CAROL].engine.snapshot(&y, &ak).unwrap().unwrap();
     }
-    let ks = lp.peers[CAROL].engine.snapshot(&y, &Ak::new("keys.0").unwrap()).unwrap().unwrap();
-    last.push(ks);
-    send(&mut lp, CAROL, o, &last);
-    send(&mut lp, BOB, o, &[c]);
-    // the grants' snapshots carry the value too: the write itself is what is judged
-    assert!(lp.peers[o].engine.core.ix.commits.contains_key(&c) && !lp.peers[o].engine.pending().iter().any(|(id, _)| *id == c), "Bob's write taken in at 4");
+    lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
+    for c in [c0, c1] {
+        lp.peers[CAROL].engine.covered_drops(&c).unwrap();
+    }
+    assert!(lp.peers[CAROL].engine.held_body_ids(&y, &keys).contains(&c0), "Carol keeps e0's rotation commit");
+    let held = lp.peers[CAROL].engine.commit_ids();
+    send(&mut lp, CAROL, o, &held);
+    assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at 4");
 }

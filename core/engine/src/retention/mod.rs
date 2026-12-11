@@ -224,10 +224,12 @@ pub(crate) fn role_keeps(st: &State, c: &CommitId, m: &crate::engine::Meta, ai: 
 }
 
 /// Whether part `ai` of role commit `c` (`m`), its `keys.0` or `secrets.0` part, is kept as the
-/// rotation commit of an epoch not superseded here (`Indexes::epoch_intro`; spec/history.md §4
-/// Kept for keys): Established reads its record and boxes (spec/keys.md §9), and nothing stands
-/// in for it, so it is kept and must-hold under the units carrying it (spec/sync-judgement.md §3)
-/// however covered: a node granted later fetches it. O(the epochs of the thing).
+/// rotation commit of an epoch not superseded here, or of a read epoch a held write names, its
+/// own or one derived from it (`Indexes::epoch_intro`, `Indexes::writes_at`; spec/history.md §4
+/// Kept for keys): Established reads its record and boxes, only it takes an epoch in for writes
+/// (spec/keys.md §9), and nothing stands in for it, so it is kept and must-hold under the units
+/// carrying it (spec/sync-judgement.md §3) however covered: a node granted later fetches it, at
+/// any depth back. O(the epochs of the thing).
 pub(crate) fn rotation_keeps(st: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return false };
     if m.header.kind != Kind::Role || !matches!(a.ak.as_str(), "keys.0" | "secrets.0") || !m.valid_at(ai) {
@@ -239,7 +241,7 @@ pub(crate) fn rotation_keeps(st: &State, c: &CommitId, m: &crate::engine::Meta, 
         return false;
     }
     let v = st.epochs(&t);
-    rotated.any(|(r, e)| v.as_ref().is_none_or(|x| !x.role(r).superseded(&e)))
+    rotated.any(|(r, e)| v.as_ref().is_none_or(|x| !x.role(r).superseded(&e)) || r == osis_base::Role::Read && st.ix.writes_at.contains_key(&(t, e)))
 }
 
 /// Whether this node keeps held part `(tid, ak)` of `c` under cover `s` though `s` covers it:

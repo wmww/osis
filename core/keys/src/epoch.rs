@@ -60,10 +60,6 @@ pub struct EpochInfo {
     /// `names` (`RoleEpochs::set_history`): a function of the entries live now, so an entry that
     /// leaves the state (stripped as invalid, overwritten) leaves nothing behind.
     pub supersedes: BTreeSet<Epoch>,
-    /// The earlier epochs a live entry of its history box carries the roles secret of and no entry
-    /// the secret of (a grant without history's, spec/keys.md §7), set with `supersedes`: they
-    /// supersede nothing, but are taken in for writes through it (`RoleEpochs::settle_taken`).
-    pub roled: BTreeSet<Epoch>,
     /// The held valid rotation commits of it (writing its keyset and history box), each with what
     /// its keyset lists: a holder may re-write an epoch's keyset in a later
     /// commit, and one found invalid leaves the others.
@@ -141,8 +137,8 @@ pub struct EpochInfo {
     /// Set on the view (`RoleEpochs::set_waiting`) before `establish`, never stored.
     pub waiting: bool,
     /// A random epoch with no valid rotation commit held (spec/keys.md §1, §9 Established and
-    /// current): it establishes nothing, and no epoch listing it waits for it; a write naming it
-    /// waits unless it is taken in by a list (`taken`). Set on the view
+    /// current): it establishes nothing, no epoch listing it waits for it, and a write naming it
+    /// waits (`taken`). Set on the view
     /// (`RoleEpochs::set_unrecorded`) before `establish`, never stored.
     pub unrecorded: bool,
     /// Taken in for writes (spec/keys.md §9 Taken in, `RoleEpochs::settle_taken`). A content
@@ -338,14 +334,7 @@ impl RoleEpochs {
         let info = self.observe(e);
         info.names = names;
         info.supersedes = listed.into_iter().filter(|s| s.n() < e.n()).collect();
-        info.roled.clear();
         info.floor = floor;
-    }
-
-    /// After `set_history`, the epochs whose roles secrets its live entries carry (`EpochInfo::roled`).
-    pub fn set_history_roles(&mut self, e: Epoch, roled: impl IntoIterator<Item = Epoch>) {
-        let info = self.observe(e);
-        info.roled = roled.into_iter().filter(|s| s.n() < e.n() && !info.supersedes.contains(s)).collect();
     }
 
     /// `e`'s history box says nothing (no live entry opened under its secret held): it names and
@@ -354,7 +343,6 @@ impl RoleEpochs {
         if let Some(i) = self.map.get_mut(e) {
             i.names.clear();
             i.supersedes.clear();
-            i.roled.clear();
             i.floor = None;
         }
     }
@@ -796,44 +784,19 @@ impl RoleEpochs {
         }
     }
 
-    /// Sets `EpochInfo::taken` (spec/keys.md §9 Taken in for writes): the epochs established, the
-    /// random ones with a valid rotation commit held (not `unrecorded`) that do not wait, and the
-    /// derived ones whose epoch of the mint admin is taken in there (`root_taken`); then, from
-    /// each so taken in, the epochs it names as earlier (its held keysets' lists,
-    /// `EpochInfo::listed` and its rotation commits', and the epochs whose secret or roles secret
-    /// its history box carries, read where its secret is held) that do not wait. So an epoch whose
-    /// rotation commit a node never fetched (superseded, and covered: spec/history.md §4), however
-    /// far back, is taken in through the epochs after it, the history box closing the gap a
-    /// compaction snapshot of `keys.0` leaves (it keeps current keysets alone) and a history add
-    /// closing one a rotator left (model `ForkIntake`, `FI_two*`). A node that cannot open that
-    /// history box holds the content under those epochs only by a box of its own.
+    /// Sets `EpochInfo::taken` (spec/keys.md §9 Taken in for writes): an epoch made by a valid
+    /// rotation commit held here (established, or random with one held, `unrecorded` not set,
+    /// and not waiting), or derived from an epoch of the mint admin so taken in (`root_taken`).
     ///
-    /// Invariant (security): no write is taken in under an epoch that no held valid rotation
-    /// commit makes, that derives from no epoch of the mint admin taken in, and that no epoch taken
-    /// in lists or carries: a box or a snapshot's record never takes one in, and an epoch not known
-    /// is not taken in. Who writes the inputs: a list, a writer of a held valid keyset body, one
-    /// that may rotate the role; a history entry, any holder of the epoch it is at (a reader's
-    /// history add), carrying only a secret it holds, naming that secret's own epoch
-    /// (spec/keys.md §1). Such a writer may hold the secret of another side's epoch, or a removed
-    /// rotator's, and naming it would take in that side's honest writes here: so an epoch whose
-    /// held rotation commits are all invalid waits (`rotation::members::set_waiting`) and is
-    /// never so taken in (model `ForkIntake` `FI_hadd_inv`). One whose rotation commit has not
-    /// arrived is taken in on such a writer's word until it does (`FI_hadd`,
-    /// issues/vouched-epoch-taken-in-before-its-rotation-commit.md).
+    /// Invariant (security): nothing but a held valid rotation commit takes an epoch in. A list,
+    /// a history box, a box or a snapshot's record names epochs anyone holding a secret may name
+    /// (a reader's history add, another side's rotator), so each only says what to fetch. A write
+    /// under an epoch whose rotation commit this node has not fetched waits until it arrives; that
+    /// commit is kept while a held write names its epoch (spec/history.md §4 Kept for keys), so it
+    /// can be fetched at any depth (model `ForkIntake` `FI_rc*`, `FD_rc*`).
     pub fn settle_taken(&mut self) {
-        let mut taken: BTreeSet<Epoch> =
-            self.map.iter().filter(|(_, i)| i.established.is_some() || (i.derived.is_none() && !i.unrecorded && !i.waiting) || (i.is_derived() && i.root_taken)).map(|(e, _)| *e).collect();
-        let mut todo: Vec<Epoch> = taken.iter().copied().collect();
-        while let Some(f) = todo.pop() {
-            let Some(i) = self.map.get(&f) else { continue };
-            for e in i.listed.iter().chain(i.rotations.values().flat_map(|l| &l.epochs)).chain(&i.supersedes).chain(&i.roled) {
-                if self.map.get(e).is_some_and(|j| !j.waiting) && taken.insert(*e) {
-                    todo.push(*e);
-                }
-            }
-        }
-        for (e, i) in self.map.iter_mut() {
-            i.taken = taken.contains(e);
+        for i in self.map.values_mut() {
+            i.taken = i.established.is_some() || (i.derived.is_none() && !i.unrecorded && !i.waiting) || (i.is_derived() && i.root_taken);
         }
     }
 

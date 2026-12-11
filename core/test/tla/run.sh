@@ -93,20 +93,15 @@ instances=(
   "forknamed forks ForkNamed FN_namesonly.cfg fail:DelExact"          # negative control: an epoch's side by its names alone, path sides dropped
   "forknamed forks ForkNamed FN_nolemma.cfg fail:Served"              # negative control: a rotation depending on a fork that blocks nothing
   "forkintake forks ForkIntake FI_built.cfg fail:Live"            # notes/forks-principle.md, The rotation path: the rule before (snapshots judged in the rotation commit's stead): a reader on a side its snapshot's writer never held waits for good
-  "forkintake forks ForkIntake FI_built_safe.cfg pass"            # ... safe and live at a reader on Q's side, dots true
   "forkintake forks ForkIntake FI_built_forge.cfg fail:Safe"      # ... the rotation commit read off the earliest record's dot: Q's admin epoch taken in
   "forkintake forks ForkIntake FI_built_forge_dos.cfg fail:NoStall" # ... an honest epoch made to wait at its own rotator
-  "forkintake forks ForkIntake FI_canonhdr.cfg fail:Safe"         # negative control: the epoch's own rotation commit, the record's dot trusted (FI_canon*, the rule as built, pass by hand)
-  "forkintake forks ForkIntake FI_taken.cfg pass"                 # spec/keys.md §9 Taken in for writes: a write taken in under an epoch established, or listed or named by the history box of one taken in: safe, and live at a reader skipping covered rotation commits
-  "forkintake forks ForkIntake FI_taken_est.cfg fail:TakenLive"   # negative control: established epochs alone: a write under a superseded epoch whose rotation commit the reader skipped waits for good
-  "forkintake forks ForkIntake FI_two_list.cfg fail:TakenLive"    # negative control: lists alone: the epoch between dropped, a write two rotations back waits for good
-  "forkintake forks ForkIntake FI_hadd_inv.cfg pass"              # spec/keys.md §9 Taken in for writes: a reader's history add naming the other side's epoch, its rotation commit invalid here, takes it in nowhere
-  "forkintake forks ForkIntake FI_hadd_inv_ctl.cfg fail:TakenHeld" # negative control: such an epoch read as one whose rotation commit is not held: that side's writes taken in here for good
-  "forkintake forks ForkIntake FI_hadd.cfg fail:TakenSafe"        # open finding (issues/vouched-epoch-taken-in-before-its-rotation-commit.md): such an add takes the epoch in at a reader until its rotation commit arrives
+  "forkintake forks ForkIntake FI_canonhdr.cfg fail:Safe"         # negative control: the epoch's own rotation commit, the record's dot trusted
+  "forkintake forks ForkIntake FI_rc_hadd.cfg pass"               # spec/keys.md §9 Taken in for writes, one door: a reader's history add naming the other side's epoch takes nothing in, before its rotation commit arrives or after
+  "forkintake forks ForkIntake FI_rc_hadd_inv.cfg pass"           # ... its rotation commit invalid here
+  "forkintake forks ForkIntake FI_rc_drop.cfg fail:TakenLive"     # negative control: one door, rotation commits dropped once superseded and covered: a write two rotations back waits for good
+  "forkintake forks ForkIntake FD_own.cfg fail:TakenLive"        # negative control: a write naming its own derived epoch: a reader outside M cannot tell which epoch of M it derives from (its nonce comes from its secret), so takes none from before the freeze in
   "forkintake forks ForkIntake FD_skip.cfg fail:TakenSafe"        # negative control: a write named by an epoch of the mint admin not known let in unjudged: a made-up one passes
-  "forkintake forks ForkIntake FD_root.cfg fail:TakenLive"        # negative control: a write named by its epoch of the mint admin, one not known waiting: a reader granted at a freeze never takes in a write from before it
-  "forkintake forks ForkIntake FD_list.cfg fail:TakenLive"        # negative control: lists alone: no derived epoch is taken in at that reader
-  "forkintake forks ForkIntake FD_probe_before.cfg fail:NeverBefore" # probe: that reader takes in a write under a derived epoch from before the freeze (FD_rule, FD_nohist pass by hand)
+  "forkintake forks ForkIntake FD_probe_before.cfg fail:NeverBefore" # probe: a reader granted at a freeze takes in a write under a derived epoch from before it (FD_rc, the rule, passes by hand)
   "forkintake forks ForkIntake FD_probe_after.cfg fail:NeverAfter"   # probe: ... and from after it
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder

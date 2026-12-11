@@ -732,9 +732,10 @@ fn write_under(core: &Core, creates: &Creates, t: &Tid) -> Option<(osis_commit::
     for v in views.iter().skip(1).rev() {
         ep = v.read.get(&ep)?.derived?;
     }
-    let (up, _) = core.derivation(&top, Role::Read, &ep, true);
+    // named as the epoch atop the list (spec/wire.md §4 field 7): the one its rotation commit made
+    let (up, root) = core.derivation(&top, Role::Read, &ep, true);
     let chain: Vec<Tid> = below.iter().skip(1).copied().chain((top != *t).then_some(top)).chain(up).collect();
-    (chain.len() <= osis_base::format::MAX_CHAIN_DEPTH).then_some((osis_commit::WriteEpoch { epoch, chain }, roles))
+    (chain.len() <= osis_base::format::MAX_CHAIN_DEPTH).then_some((osis_commit::WriteEpoch { epoch: root, chain }, roles))
 }
 
 /// What a role commit gives of a thing's sync epochs (spec/crypto.md §4 Who wraps under what):

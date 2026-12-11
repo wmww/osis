@@ -938,10 +938,14 @@ fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, 
 /// by its hash (a record blob brings it under no epoch).
 ///
 /// Invariant (security, convergence): a part waits exactly while the epoch its header names for
-/// its thing, an epoch of that thing derived or not (spec/wire.md §4 field 7), is not taken in
-/// (`RoleEpochs::settle_taken`), a function of held data: the header is the writer's, signed. An
-/// epoch this node does not know is not taken in, a made-up one included, so no box or snapshot
-/// record lets in a write under an epoch nothing taken in makes, derives or names. A part joined
+/// its thing (spec/wire.md §4 field 7: the random or frozen epoch atop its derivation list, of the
+/// list's last thing, the list each hop's mint admin) is not taken in (`RoleEpochs::settle_taken`)
+/// or the list is not the record chain's, a function of held data: the header is the writer's,
+/// signed. An epoch this node does not know is not taken in, a made-up one included, so no box,
+/// list, history entry or snapshot record lets in a write under an epoch no held valid rotation
+/// commit makes. A reader outside the mint admin judges the epoch by the mint admin's rotation
+/// commit, held as a certificate: a derived epoch of the thing itself would name nothing it can
+/// tie to one (its nonce comes from its secret, spec/crypto.md §3). A part joined
 /// so waits again once its epoch is not taken in (`atomic::wait_again`). No part counts toward
 /// letting itself in: what takes an epoch in reads role parts and records, which wait for no
 /// epoch, and validity reads grant writes alone. Who writes the inputs: any writer names any
@@ -958,9 +962,13 @@ fn epoch_waits_minting(core: &crate::engine::State, h: &Header, a: &osis_commit:
     if h.kind.is_role() || a.ak.as_str() == osis_commit::retention::CREATED {
         return None;
     }
-    let k = (a.tid, h.epoch_of(&a.tid)?.epoch);
+    // named as the epoch atop its derivation list, of the list's last thing (`write::write_epoch`),
+    // the list each hop's mint admin up the record chain
+    let w = h.epoch_of(&a.tid)?;
+    let k = (*w.chain.last().unwrap_or(&a.tid), w.epoch);
+    let chained = w.chain.iter().try_fold(a.tid, |t, m| (record(&t).and_then(|r| r.mint_admin()) == Some(*m)).then_some(*m)).is_some();
     let view = |t: &Tid| core.epochs(t).or_else(|| minted_epochs(core, record, t, osis_base::format::MAX_CHAIN_DEPTH).map(std::sync::Arc::new));
-    (!view(&k.0).is_some_and(|x| x.read.get(&k.1).is_some_and(|i| i.taken))).then_some(k)
+    (!chained || !view(&k.0).is_some_and(|x| x.read.get(&k.1).is_some_and(|i| i.taken))).then_some(k)
 }
 
 /// The epochs of thing `t` whose record `record` carries and this node has not applied: derived

@@ -555,6 +555,10 @@ indexes! {
     /// Per (thing, aspect, author) the held parts of plain commits of a coverable aspect (`retention::snapshot::own_aspect`): what an own replace may cover, without
     /// walking the aspect (derived, as `Core::put_meta` keeps it).
     pub own_held: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
+    /// Per read epoch, the content commits with a held part naming it as its write epoch (spec/wire.md
+    /// §4 field 7: of the thing atop the part's derivation list, else the part's own): what keeps
+    /// its rotation commit (`retention::rotation_keeps`; derived, as `Core::put_meta` keeps it).
+    pub writes_at: JSetMap<(Tid, osis_crypto::Epoch), CommitId>,
     /// `own_held`'s subset of whole replaces (spec/history.md §6 Own replaces), any validity:
     /// the candidates that may cover an older commit of the author.
     pub own_replaces: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
@@ -2522,6 +2526,7 @@ impl Core {
         let now = missing_of(&m);
         self.index_missing(&id, &had, &now);
         self.index_own(&id, &m, true);
+        self.index_writes(&id, &m, true);
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
         self.touches.note(&id, &m);
@@ -2563,6 +2568,7 @@ impl Core {
         let had = missing_of(&m);
         self.index_missing(id, &had, &BTreeSet::new());
         self.index_own(id, &m, false);
+        self.index_writes(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.touches.note(id, &m);
         Some(m)
@@ -2589,6 +2595,27 @@ impl Core {
         }
         for s in now.difference(was) {
             self.ix.covered_under.insert(*s, *id);
+        }
+    }
+
+    /// `ix.writes_at` for commit `id` as `m` now stands: a content commit is under each
+    /// epoch a part it holds names (`add`: false, gone with its commit).
+    fn index_writes(&mut self, id: &CommitId, m: &Meta, add: bool) {
+        if m.view.kind != osis_commit::Kind::Content {
+            return;
+        }
+        let named = |ai: usize| {
+            let t = m.header.aspects.get(ai)?.tid;
+            let w = m.header.epoch_of(&t)?;
+            Some((*w.chain.last().unwrap_or(&t), w.epoch))
+        };
+        let now: BTreeSet<(Tid, osis_crypto::Epoch)> = (0..m.parts()).filter(|ai| add && m.holds(*ai)).filter_map(named).collect();
+        for k in (0..m.parts()).filter_map(named) {
+            if now.contains(&k) {
+                self.ix.writes_at.insert(k, *id);
+            } else {
+                self.ix.writes_at.remove(&k, id);
+            }
         }
     }
 

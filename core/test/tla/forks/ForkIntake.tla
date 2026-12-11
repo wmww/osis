@@ -55,22 +55,22 @@
 \* Forge: a k0 record's dot may name any commit (a snapshot copy's dot is its
 \*   writer's word: apply::keys::refresh_intro reads dots from the state,
 \*   snapshot copies included; read, not probed).
-\* Take (spec/keys.md §9 Taken in for writes): "est" (established alone),
-\*   "list" (established, or listed by the held keyset, a k0 copy included, of
-\*   an epoch taken in, and not waiting), "hist" (the rule: "list", or named
-\*   by the history box, an s0 copy included, of an epoch taken in whose secret
-\*   the node holds, and not waiting, nor held with invalid rotation commits
-\*   alone), "hist_inv" ("hist" reading such an epoch as one whose rotation
-\*   commit is not held), "own" ("hist", the history box its rotation commit
-\*   wrote alone: no history add counts).
+\* Take (spec/keys.md §9 Taken in for writes): "rc" (the rule, one door: a
+\*   valid rotation commit of the epoch held, and not waiting; a derived epoch
+\*   where a valid rotation commit of its epoch of M is held, a reader of Y
+\*   following M as a stub (its role commits); lists, history boxes and
+\*   snapshots take nothing in; liveness by retention, spec/history.md §4 Kept
+\*   for keys: a rotation commit is never covered nor dropped while a write
+\*   names its epoch, here every epoch), "rc_drop" ("rc" with rotation commits
+\*   covered and dropped once superseded, as before that retention).
 \* Named (spec/wire.md §4 field 7: what a write under a derived epoch names):
-\*   "skip" (its epoch of M; one the node does not know is not judged: as
-\*   built), "root" (its epoch of M; one not known waits), "own" (the rule: the
-\*   epoch of its own thing, a derived one taken in where its epoch of M is).
+\*   "skip" (its epoch of M; one the node does not know is not judged),
+\*   "root" (the rule: its epoch of M; one not known waits), "own" (the epoch
+\*   of its own thing).
 \* Adder: fork, a hostile history add (spec/keys.md §4: it needs only the role
 \*   its key names): H, a reader of Y valid on every side and holding every
 \*   secret (as every node does here), puts an entry at any epoch carrying any
-\*   earlier ones (MaxQ bounds it with Q's acts).
+\*   earlier ones, the other side's included (MaxQ bounds it with Q's acts).
 \* NoHist: an honest rotation or freeze may carry no secret in its history box
 \*   (a grant without history, spec/keys.md §8); it still names the earlier
 \*   epochs by their roles secrets.
@@ -168,14 +168,12 @@ Cur(n) == LET E == {e \in YE : ep[e].kind # "der" /\ Est(n, e)} IN
           ELSE {e \in YE : ep[e].kind = "der" /\ ep[e].root \in CurM}
 \* the entries of f's history box held: its own commit's, history adds, s0
 \* copies; what they name, and the secrets they carry
-\* (own: those its rotation commit wrote alone, as `Take` "own" reads them)
-HistRecs(n, f, own) == LET V == VH(HeldBy(n), ViewOf(n)) IN
+HistRecs(n, f) == LET V == VH(HeldBy(n), ViewOf(n)) IN
                     {[names |-> ep[f].hist, carry |-> ep[f].carry] : c \in {c \in V : Writes(c, f)}}
-                    \cup {[names |-> cm[c].keys, carry |-> cm[c].keys] : c \in {c \in V : cm[c].k = "add" /\ cm[c].e = f /\ ~own}}
-                    \cup {IF own THEN r.own ELSE r.box : r \in {r \in UNION {cm[c].hists : c \in {c \in V : cm[c].k = "s0"}} : r.e = f}}
-HNamed(n, f) == UNION {r.names : r \in HistRecs(n, f, Take = "own")}
-AllNamed(n, f) == UNION {r.names : r \in HistRecs(n, f, FALSE)}
-Carried(n, f) == UNION {r.carry : r \in HistRecs(n, f, FALSE)}
+                    \cup {[names |-> cm[c].keys, carry |-> cm[c].keys] : c \in {c \in V : cm[c].k = "add" /\ cm[c].e = f}}
+                    \cup {r.box : r \in {r \in UNION {cm[c].hists : c \in {c \in V : cm[c].k = "s0"}} : r.e = f}}
+AllNamed(n, f) == UNION {r.names : r \in HistRecs(n, f)}
+Carried(n, f) == UNION {r.carry : r \in HistRecs(n, f)}
 BoxHeld(n, e) == \E c \in VH(HeldBy(n), ViewOf(n)) : (cm[c].k = "rot" /\ cm[c].e = e) \/ (cm[c].k = "s0" /\ e \in cm[c].keys)
 \* n holds e's secret: through M, by a box (Carol and RF hold one at every
 \* epoch from the freeze on), or by a history box an epoch it holds opens
@@ -183,17 +181,17 @@ RECURSIVE Sec(_, _)
 Sec(n, e) == \/ Fork \/ KnowsM(n)
              \/ (ep[e].kind # "der" /\ BoxHeld(n, e))
              \/ \E g \in YE : g > e /\ e \in Carried(n, g) /\ Sec(n, g)
-\* what epoch f takes in once taken in (lists and history boxes name earlier
-\* epochs only, so the recursion ends)
-Sup(n, f) == (IF Rec(HeldBy(n), ViewOf(n), f) THEN ep[f].lists ELSE {})
-             \cup (IF Take \in {"hist", "hist_inv", "own"} /\ Sec(n, f) THEN HNamed(n, f) ELSE {})
-\* every rotation commit of e held is invalid in n's view (`Take` "hist")
-HeldInvalid(n, e) == Take = "hist" /\ \E c \in HeldBy(n) : Writes(c, e)
-                     /\ Own(HeldBy(n), ViewOf(n), e) = {}
-RECURSIVE Taken(_, _)
-Taken(n, e) == \/ Est(n, e)
-               \/ Take # "est" /\ ~Wait(HeldBy(n), ViewOf(n), e) /\ ~HeldInvalid(n, e)
-                  /\ \E f \in YE : f > e /\ e \in Sup(n, f) /\ Taken(n, f)
+\* taken in for writes: by a valid rotation commit held alone. An epoch of M
+\* is known where M's epochs are held, or its rotation commit is (a reader of
+\* Y follows M as a stub, its role commits among it). A derived epoch of Y names no
+\* epoch of M a node can tell without M's secret (its nonce comes from its
+\* secret, spec/crypto.md §3), so where a write names it (`Named` "own") it is
+\* taken in only through M; a write naming its epoch of M is taken in where
+\* that one is.
+MKnown(n, m) == KnowsM(n) \/ ep[m].rc \in HeldBy(n)
+MTaken(n, m) == MKnown(n, m) /\ ~TWait(ViewOf(n), m)
+Taken(n, e) == IF ep[e].kind = "der" THEN KnowsM(n) /\ ~TWait(ViewOf(n), ep[e].root)
+                 ELSE Own(HeldBy(n), ViewOf(n), e) # {} /\ ~Wait(HeldBy(n), ViewOf(n), e)
 
 \* ---- a write: the epoch of Y it is sealed under, named as itself, or (r) by
 \* its epoch of M (a derived one, or a frozen one written before the freeze);
@@ -203,19 +201,23 @@ Forms == {[e |-> e, r |-> FALSE] : e \in {e \in YE : Named = "own" \/ ep[e].kind
          \cup (IF Named = "own" THEN {} ELSE {[e |-> e, r |-> TRUE] : e \in {e \in YE : ep[e].root # 0}})
          \cup (IF Fork THEN {} ELSE {X})
 TakenW(n, w) == IF w = X THEN Named = "skip"
-                ELSE IF w.r THEN IF KnowsM(n) THEN ~TWait(ViewOf(n), ep[w.e].root) ELSE Named = "skip"
+                ELSE IF w.r THEN IF MKnown(n, ep[w.e].root) THEN MTaken(n, ep[w.e].root) ELSE Named = "skip"
                 ELSE Taken(n, w.e)
 LegitW(v, w) == w # X /\ ~TWait(v, IF w.r THEN ep[w.e].root ELSE w.e)
 
 \* a rotation commit a node never fetches: a k0 and an s0 valid in its view
 \* absorb it; canon: only once an epoch established here supersedes its epoch
 Absorbed(H, v, c) == \E a, b \in VH(H, v) : cm[a].k = "k0" /\ cm[b].k = "s0" /\ c \in cm[a].abs /\ c \in cm[b].abs
-Covered(n, c) == /\ Absorbed(h[n], ViewOf(n), c)
+\* an epoch's rotation commit is kept while a write names it (every epoch)
+Kept(c) == Take = "rc" /\ cm[c].k = "rot"
+Covered(n, c) == /\ ~Kept(c)
+                 /\ Absorbed(h[n], ViewOf(n), c)
                  /\ Canon /\ cm[c].k \in {"rot", "rew"} => \E f \in YE : cm[c].e \in ep[f].lists /\ Est(n, f)
 \* dropped by every writer of side v: absorbed, and superseded by a legit epoch
-Gone(v, c) == /\ cm[c].k \in {"rot", "rew"} /\ Absorbed(All, v, c)
+Gone(v, c) == /\ ~Kept(c) /\ cm[c].k \in {"rot", "rew"} /\ Absorbed(All, v, c)
               /\ \E f \in YE : cm[c].e \in ep[f].lists /\ ~TWait(v, f)
-YC == {c \in DOMAIN cm : cm[c].k \in {"k0", "s0"} \/ ep[cm[c].e].th = "Y"}
+\* every commit, M's too (a derived epoch is taken in by its epoch of M's)
+YC == DOMAIN cm
 
 \* an honest history box: every established epoch of Y its writer holds, by its
 \* secret (or, without history, its roles secret)
@@ -253,8 +255,7 @@ HSnap(n) ==
          rot == {c \in VH(All, v) : cm[c].k \in {"rot", "rew"} /\ ep[cm[c].e].th = "Y"}
      IN \/ cm' = Ext(cm, [Commit("k0", n, 0) EXCEPT !.recs = {[e |-> e, dot |-> ep[e].rc] : e \in Cur(n)}, !.abs = rot])
         \/ cm' = Ext(cm, [Commit("s0", n, 0) EXCEPT !.keys = Cur(n),
-                          !.hists = {[e |-> e, box |-> [names |-> AllNamed(n, e), carry |-> Carried(n, e)],
-                                      own |-> [names |-> ep[e].hist, carry |-> ep[e].carry]] :
+                          !.hists = {[e |-> e, box |-> [names |-> AllNamed(n, e), carry |-> Carried(n, e)]] :
                                      e \in {e \in YE : ep[e].kind # "der" /\ Est(n, e)}},
                           !.abs = {c \in rot : Est(n, cm[c].e)}])
   /\ ~made /\ nh' = nh + 1 /\ UNCHANGED <<ep, h, nq, nmr, made>>
@@ -333,18 +334,13 @@ NoStall == \A n \in Writers : \A e \in YE : ~TWait(ViewOf(n), e) => Est(n, e)
 \* epoch by its own rotation commit (a derived one by its epoch of M) with
 \* every commit held, makes wait, nor under one made up
 TakenSafe == \A n \in Nodes : \A w \in Forms : TakenW(n, w) => LegitW(ViewOf(n), w)
-\* TakenHeld: TakenSafe at the nodes holding every commit they can fetch (a
-\* reader lacking a rotation commit takes in what the epochs it holds vouch for
-\* until it arrives)
-TakenHeld == \A n \in Nodes : n \in Writers \/ Settled(n) =>
-               \A w \in Forms : TakenW(n, w) => LegitW(ViewOf(n), w)
 \* probes (each must fail): a settled reader takes in a write under a
 \* derived epoch from before the freeze, or from after it
 Frozen == CHOOSE e \in YE : ep[e].kind = "froz"
 NeverBefore == \A n \in Readers : Settled(n) /\ Boxed =>
-                 ~\E e \in YE : e < Frozen /\ ep[e].kind = "der" /\ ~KnowsM(n) /\ TakenW(n, [e |-> e, r |-> FALSE])
+                 ~\E e \in YE : e < Frozen /\ ep[e].kind = "der" /\ ~KnowsM(n) /\ TakenW(n, [e |-> e, r |-> Named # "own"])
 NeverAfter == \A n \in Readers : Settled(n) /\ Boxed =>
-                 ~\E e \in YE : e > Frozen /\ ep[e].kind = "der" /\ ~KnowsM(n) /\ TakenW(n, [e |-> e, r |-> FALSE])
+                 ~\E e \in YE : e > Frozen /\ ep[e].kind = "der" /\ ~KnowsM(n) /\ TakenW(n, [e |-> e, r |-> Named # "own"])
 \* TakenLive: a settled reader takes in every write it can open under an epoch
 \* its side does not make wait, however far back
 TakenLive == \A n \in Readers : Settled(n) => \A w \in Forms : LegitW(ViewOf(n), w) /\ Sec(n, w.e) => TakenW(n, w)

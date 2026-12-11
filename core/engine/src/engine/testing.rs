@@ -758,6 +758,7 @@ fn tables(ix: &super::Indexes) -> Vec<(&'static str, &dyn Table)> {
         ("handed_under", ix.handed_under.entries()),
         ("forgotten_names", ix.forgotten_names.entries()),
         ("own_held", ix.own_held.entries()),
+        ("writes_at", ix.writes_at.entries()),
         ("own_replaces", ix.own_replaces.entries()),
         ("sealed", &*ix.sealed),
         ("boxed", &*ix.boxed),
