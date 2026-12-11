@@ -15,7 +15,7 @@ A body with a dead write stamped below the end of the last setting purging on re
 ## Settings kept
 A replaced setting is kept (`history::setting_kept_until`, read by `bounds::kept_until`) for good while an older valid setting is held, so settings go oldest first and the timeline never has a gap (a dropped middle setting would read as its predecessor in force over its interval). The oldest is kept until a body replaced just before the next setting's `ts` would leave history (`Kept::end_kept`, the latest any body replaced in its interval leaves), under each AK a held setting names and the default; and for good while it is the last purging setting of an AK with a known commit there stamped below the end.
 - The bound reads settings and the clock, never which bodies are held: a node holding none replaced in an interval keeps the setting as long as a holder does, so a body arriving later is judged alike. Under keep-for-good entries every setting is kept, as the history it dates is.
-- Gap left: the purge-on-replace clause reads the headers held (issues/history-settings-dropped-early.md).
+- Gap left: the purge-on-replace clause reads the headers held (issues/diverged-while-held.md, A purging setting dropped before a body written under it arrives).
 - An older setting arriving after a younger one dropped makes the younger's drop stand no more (`retention::drops`): missing, fetched back.
 - An older setting that is never covered keeps every younger one.
 
