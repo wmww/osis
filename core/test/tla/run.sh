@@ -99,6 +99,8 @@ instances=(
   "forkintake forks ForkIntake FI_trust.cfg fail:Safe"            # negative control: no path read without the header
   "forkintake forks ForkIntake FI_norew.cfg fail:Safe"            # negative control: re-writes unjudged
   "forkintake forks ForkIntake FI_canonhdr.cfg fail:Safe"         # negative control: the epoch's own rotation commit, the record's dot trusted (FI_canon*, the rule as built, pass by hand)
+  "forkintake forks ForkIntake FI_taken.cfg pass"                 # spec/keys.md §9 Taken in: a write taken in under an epoch established or listed by one taken in: safe, and live at a reader skipping covered rotation commits
+  "forkintake forks ForkIntake FI_taken_est.cfg fail:TakenLive"   # negative control: established epochs alone: a write under a superseded epoch whose rotation commit the reader skipped waits for good
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid

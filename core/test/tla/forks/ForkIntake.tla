@@ -40,9 +40,14 @@
 \* Forge: a k0 record's dot may name any commit (a snapshot copy's dot is its
 \*   writer's word: apply::keys::refresh_intro reads dots from the state,
 \*   snapshot copies included; read, not probed).
+\* Take (spec/keys.md §9 Taken in, spec/commits.md §4 Apply: which epochs a write
+\* may name and be taken in): "est" (established alone), "list" (the rule as
+\* built: established, or listed by the keyset of an epoch taken in, a k0 copy
+\* of it included, and not waiting). A reader skips a rotation commit an
+\* established epoch supersedes (Covered), so "est" leaves writes under it out.
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Rule, Forge, L0, Role, Readers, Rotators, Snappers, Hostile, MaxH, MaxQ
+CONSTANTS Rule, Forge, Take, L0, Role, Readers, Rotators, Snappers, Hostile, MaxH, MaxQ
 
 Writers == {"Bob", "Carol", "Olga", "P"}
 ViewOf(n) == CASE n \in {"Bob", "P", "Rp"} -> "p"
@@ -110,6 +115,13 @@ Wait(H, v, e) == Rec(H, v, e) /\ (~NamesOK(v, e) \/ ~PathOK(H, v, e) \/ \E j \in
 Est(H, v, e) == Rec(H, v, e) /\ Carrier(H, v, e) /\ ~Wait(H, v, e)
                 /\ (Canon => Cands(H, v, e) # {} /\ Intro(H, v, e) \in H)
 Cur(H, v) == LET E == {e \in DOMAIN ep : Est(H, v, e)} IN {e \in E : ~\E f \in E : e \in ep[f].lists}
+\* a write naming e is taken in: e established, or listed by an epoch taken in
+\* whose keyset is held (its own commit or a k0 copy), e not waiting (lists name
+\* lower epochs only, so the recursion ends)
+RECURSIVE Taken(_, _, _)
+Taken(H, v, e) == \/ Est(H, v, e)
+                  \/ Take = "list" /\ ~Wait(H, v, e)
+                     /\ \E f \in DOMAIN ep : e \in ep[f].lists /\ Rec(H, v, f) /\ Taken(H, v, f)
 
 All == DOMAIN cm
 HeldBy(n) == IF n \in Writers THEN All ELSE h[n]
@@ -190,4 +202,10 @@ WLive == \A n \in Writers : TCur(ViewOf(n)) = Cur(All, ViewOf(n))
 \* NoStall: a writer establishes every epoch its side establishes judged by the
 \* epoch's own rotation commit
 NoStall == \A n \in Writers : \A e \in DOMAIN ep : ~TWait(ViewOf(n), e) => Est(All, ViewOf(n), e)
+\* TakenSafe: no node takes in a write under an epoch its side, judging each
+\* epoch by its own rotation commit with every commit held, makes wait
+TakenSafe == \A n \in Nodes : \A e \in DOMAIN ep : Taken(HeldBy(n), ViewOf(n), e) => ~TWait(ViewOf(n), e)
+\* TakenLive: a settled reader takes in a write under every epoch its side does
+\* not make wait, its rotation commit covered or not
+TakenLive == \A n \in Readers : Settled(n) => \A e \in DOMAIN ep : ~TWait(ViewOf(n), e) => Taken(h[n], ViewOf(n), e)
 ====
