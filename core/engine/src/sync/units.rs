@@ -1352,6 +1352,11 @@ pub(crate) fn held_by_strong(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
     if !tx.core.ix.closure.holds(t) {
         return Ok(false);
     }
+    strong_in_closure(tx, t)
+}
+
+/// Whether a thing of the node closure holds a written strong to `t`, held or not.
+fn strong_in_closure(tx: &mut Tx<'_>, t: &Tid) -> Result<bool> {
     let vs: Vec<Vx> = tx.core.ix.closure.targeted.get(t).into_iter().flatten().copied().collect();
     for v in vs {
         if written_ref_to(tx, &v.1, t)? == Some(true) {
@@ -1504,6 +1509,13 @@ impl Engine {
     pub fn holds_by_strong(&mut self, t: &Tid) -> bool {
         let t = *t;
         self.read(|tx| held_by_strong(tx, &t)).unwrap_or(false)
+    }
+
+    /// Whether a thing of the node closure holds a written strong to `t`, whether or not the
+    /// node closure holds `t` (one it was removed from stays wanted by it).
+    pub fn strong_in_closure(&mut self, t: &Tid) -> bool {
+        let t = *t;
+        self.read(|tx| strong_in_closure(tx, &t)).unwrap_or(false)
     }
 
     /// Whether the node reads `t` (`reads`), not kept in a blind store.

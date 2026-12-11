@@ -88,8 +88,8 @@ struct Driver {
     store: crate::store::Follow,
     /// The memo effects the dial peers follow.
     fx: dials::PeersFx,
-    /// Opens' `changed_end` the dials last followed.
-    changed: u64,
+    /// Opens' `changed_end` and redeem's `follows` the dials last followed.
+    changed: (u64, u64),
     /// The things this node proves for, each with the key it proves with, as of the last
     /// owner's write.
     proving: Vec<osis_store::Claim>,
@@ -604,7 +604,8 @@ impl Node {
         if let Some(hints) = d.fx.hints_moved(all) {
             d.dials.hint(&hints, now);
         }
-        let changed = self.opens.changed_end();
+        // a link or locator followed anew asks its peers for what they may now share
+        let changed = (self.opens.changed_end(), redeem.follows());
         if changed != d.changed {
             d.changed = changed;
             d.dials.changed(now);
@@ -966,7 +967,7 @@ impl Node {
         self.status = Status::default();
         self.leave = Leave::default();
         self.life = Life::default();
-        self.driver.changed = 0;
+        self.driver.changed = (0, 0);
         self.driver.store = crate::store::Follow::default();
         // the dial peers and hints follow the modules' and the engine's stamps afresh
         self.driver.fx = dials::PeersFx::default();

@@ -790,3 +790,44 @@ fn a_reader_removed_and_granted_again_keeps_dialing_by_its_locator() {
     w.check();
     assert_eq!(w.read(2, t, 0), Some(v));
 }
+
+// promise: common-synced
+// A node lowered to sync is removed and granted write again; it hears the removal, but the
+// granter goes away before the grant reaches it: it keeps dialing by the locator its own strong
+// still wants, and reads once the granter is back.
+#[test]
+fn a_node_hearing_only_its_removal_dials_on_for_the_grant_behind_it() {
+    let mut w = World::strangers(4, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.online(0, false);
+    let v = w.write(0, t, 0).unwrap();
+    w.lower(0, t, 1, Some(Role::Sync)).unwrap();
+    w.quiet();
+    w.remove(0, t, 1).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.online(0, false);
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(1, t, 0), Some(v));
+}
+
+// promise: common-synced
+// A removed node keeps its locator's peers while its own strong wants the thing; once it closed
+// its connection to them as sharing nothing, a locator handed to it again dials them at once.
+#[test]
+fn a_locator_handed_again_dials_a_peer_gone_quiet() {
+    let mut w = World::strangers(6, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.quiet();
+    w.remove(0, t, 2).unwrap();
+    w.quiet();
+    w.net.advance(3_600_000);
+    w.run();
+    let v = w.write(0, t, 0).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(2, t, 0), Some(v));
+}

@@ -13,7 +13,8 @@
 //!
 //! One retry rule: a candidate not connected is due again `REDIAL_MS` after its last dial; one
 //! whose connection closed sharing nothing (keep or close) is **quiet**: due only after a change
-//! this node knows of that could make a peer share something (opens' `changed_at` moved), and
+//! this node knows of that could make a peer share something (opens' `changed_at` moved, or a link or locator
+//! followed anew: `Redemptions::follows`), and
 //! still no sooner than `REDIAL_MS` after its last dial, so a stream of changes dials each peer at
 //! most once per `REDIAL_MS`. A new address, or acting for a thing a connection did not prove,
 //! dials at once. Dials go out while fewer than `max_peers` connections share something or are
