@@ -162,6 +162,21 @@ fn a_dropped_copy_is_fetched_anew_after_a_restart() {
     assert_eq!(anew.added().into_iter().collect::<std::collections::BTreeSet<_>>(), [s.id].into(), "fetched anew");
 }
 
+// spec/sync-streams.md §4 (Refused: a refusal stands until the head the refusing node's stream
+// names moves): S's served head moving tells streams to fetch S anew, so what it refused is shown
+// again; served again unmoved, nothing.
+#[test]
+fn a_head_move_fetches_s_anew() {
+    let mut s = Sid::new(12);
+    let mut st = reader(&s);
+    let mut anew = st.anew_feed().0;
+    st.serve_head(&s.id, &s.head().head).unwrap();
+    assert!(anew.added().is_empty(), "the same head");
+    s.rotate(1);
+    st.serve_head(&s.id, &s.head().head).unwrap();
+    assert_eq!(anew.added(), vec![s.id], "moved");
+}
+
 // spec/sync-opens.md §6 (Incarnations: of the class): what S's sources showed counts only under
 // the class it was shown under, so S whose class moves while held (raised to read: an entry it
 // refused keeping S in a blind store they show no more; or lowered) is fetched anew (`anew_feed`); a first

@@ -193,6 +193,9 @@ struct Fake {
     gone: Stamped<BlobId, Strip>,
     /// (b, o): blob b loses as spare to blob o (`Ground::loses`).
     spare: Stamped<(BlobId, BlobId), ()>,
+    /// Per blob compared (`Ground::loses`), whether read held it as one that may stand as the
+    /// body's log.
+    stood: BTreeMap<BlobId, bool>,
     /// Blobs carrying a part counting missing here (`Ground::gives_missing`).
     gives: Stamped<BlobId, ()>,
     /// Whether each logging was a fresh encryption.
@@ -433,7 +436,9 @@ impl Ground for Fake {
     }
     // every entry of a commit carries its whole body here: none loses to another but as `spare`
     // says (the engine's own judgement: core/engine/src/sync/tests_facts.rs)
-    fn loses(&mut self, _s: &Unit, b: &BlobId, o: &BlobId, _stands: (bool, bool)) -> Result<Option<Loss>> {
+    fn loses(&mut self, _s: &Unit, b: &BlobId, o: &BlobId, stands: (bool, bool)) -> Result<Option<Loss>> {
+        self.stood.insert(*b, stands.0);
+        self.stood.insert(*o, stands.1);
         Ok(self.spare.get(&(*b, *o)).map(|_| Loss::Spare))
     }
     fn gives_missing(&mut self, b: &BlobId) -> bool {
@@ -1532,6 +1537,20 @@ fn a_peers_entry_stands_as_the_log() {
     }
 }
 
+// spec/sync-judgement.md §3 (Per blob, as spare: B may stand as the body's log, an entry holding
+// the body, no deposit awaiting promotion): an own entry and a pulled one may stand; a peer's
+// deposit may not.
+#[test]
+fn a_deposit_awaiting_promotion_does_not_stand_as_the_log() {
+    let e = |b: u8, own: bool, deposited: bool| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: Some(stamp_at(0)), deposited, own, role: false, class: Class::Durable, expires: None };
+    let mut w = W::new();
+    w.g.own.insert((S, cid(1)), vec![e(65, true, false), e(66, false, false), e(67, false, true)]);
+    w.g.promotions.insert(BlobId([67; 32]), Promotion::Wait);
+    w.hold(cid(1), &[S], uncovered());
+    let stood: Vec<(u8, bool)> = w.g.stood.iter().map(|(b, x)| (b.0[0], *x)).collect();
+    assert_eq!(stood, [(65, true), (66, true), (67, false)]);
+}
+
 // spec/sync-deposits.md §2 (promotion: a writer stamps a deposit in its own store, one stamped copy
 // per delta), spec/sync-judgement.md §4 (Own store): a peer's deposit of a must-hold body is
 // stamped in place only as `promotion` says: promoted beside an entry that stands (it adds a
@@ -1773,6 +1792,23 @@ fn a_non_writer_deposits_nothing_at_a_source_behind_its_head() {
     w.edit_source(K, |x| x.head = Some(src(1)));
     let b = w.own_blobs(S, cid(1))[0];
     assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
+}
+
+// spec/sync-judgement.md §4 (Own store: a writer's own entries stand at a source where it writes
+// the source's head; Giving a body), notes/growth.md: a writer's must-hold body that K, at its
+// head, shows nothing of is not followed toward K (K pulls it); a non-writer's, or a role
+// commit, is (it gives them).
+#[test]
+fn a_writers_body_k_pulls_is_not_followed_toward_k() {
+    for (writer, role, followed) in [(true, false, false), (false, false, true), (true, true, true)] {
+        let mut w = W::new();
+        w.pulls = false;
+        w.g.creds.insert(S, creds(0, writer));
+        let mut f = uncovered();
+        f.role = role;
+        w.hold(cid(1), &[S], f);
+        assert_eq!(w.read.follows_toward(&S, &osis_engine::sync::BodyId::unit(cid(1)), &K), followed, "writer {writer}, role {role}");
+    }
 }
 
 // spec/sync-judgement.md §4 (Giving a body: at a source behind its head, the role commits first),
