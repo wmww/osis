@@ -1286,7 +1286,7 @@ fn snapshot_from_state(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, memory: bool, ends: 
     // what a `secrets.0` snapshot leaves out reads its value whole: a roster's keys, not a large state
     let left_out = if ak.as_str() == "secrets.0" {
         st = SnapState::from(st.whole(tx, &tid, &ak)?);
-        crate::apply::keys::vouched_only(tx.core, &tid, &mut st.skeleton, ts)?
+        crate::apply::keys::vouched_only(tx.core, &tid, &mut st.skeleton)?
     } else {
         Default::default()
     };

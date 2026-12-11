@@ -250,9 +250,10 @@ fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<Commit
 /// spec/keys.md §9 Established and current): those whose keyset is not taken in: a body of it is
 /// noted, but it is not held (`Core::keyset`: its lowerings and causes), a keyset of a holder its
 /// rotation commit's boxes name is not taken in (`Core::named_held`), a grant its rotation
-/// commit rests on is not (`path_waits`), or an epoch it lists waits. A random one with no keyset record in `a`'s `keys.0` state (`Indexes::epoch_intro`) is
-/// marked unrecorded (`RoleEpochs::set_unrecorded`): so every established one has a known
-/// rotation commit.
+/// commit rests on is not (`commit_rests`), or an epoch it lists waits. A random one with no
+/// rotation commit held (`Indexes::epoch_intro` not `own`: no record, or only a snapshot's copy
+/// naming one) is marked unrecorded (`RoleEpochs::set_unrecorded`): so every established one has
+/// its rotation commit held.
 ///
 /// Invariant: an epoch is established only with what its keyset names, so a node never takes in
 /// a rotation that left a holder out or boxed it at a keyset it lacks while sealing that holder
@@ -271,16 +272,15 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
         epochs.sort_by_key(|e| (e.n(), *e));
         let mut found: BTreeSet<Epoch> = BTreeSet::new();
         for e in epochs {
-            // with no record, as with no rotation commit held: not established, and nothing
-            // waits on it
-            let Some(intro) = core.ix.epoch_intro.get(&(*a, r, e)) else {
+            // with no record, or no rotation commit held (its own body writing the record): not
+            // established, and nothing waits on it
+            let Some(intro) = core.ix.epoch_intro.get(&(*a, r, e)).filter(|i| i.own) else {
                 view.role_mut(r).set_unrecorded(&e);
                 continue;
             };
             // and one listing an epoch that waits here: its history hands that epoch on
             let lists = core.ix.keysets.get(&(*a, r, e)).is_some_and(|v| v.lists.iter().any(|j| found.contains(j)));
-            let others: BTreeSet<CommitId> = view.role(r).get(&e).map(|i| i.rotations.keys().chain(&i.snapshots).copied().collect()).unwrap_or_default();
-            if lists || waiting(core, a, r, &e) || path_waits(core, &mut judged, a, r, &intro.commit, &others) {
+            if lists || waiting(core, a, r, &e) || !commit_rests(core, &mut judged, a, r, &intro.commit) {
                 found.insert(e);
             }
         }
@@ -657,32 +657,21 @@ fn write_taken(core: &State, c: &CommitId, a: &Tid, m: &Tid) -> bool {
     boxes && core.ix.out_causes.get(&(*a, *c, *m)).is_none_or(|cs| cs.iter().all(|x| core.cause_held(x)))
 }
 
-/// Whether an epoch of `a`'s role `r` whose rotation commit is `c` waits for the grants that
-/// establish it rest on (spec/keys.md §9 Established): `c`'s stated path to `a`, where its
-/// header is held, else that of each other held commit in `others` making the epoch count (a
-/// rotation commit of it, a `secrets.0` compaction snapshot keying it), is not taken in for keys
-/// as it stood when that commit applied (`rests`). A freezing grant
-/// by a reader (spec/keys.md §3) rests on its read hops whole.
+/// Whether held commit `c`, the rotation commit of an epoch of `a`'s role `r`, rests on the grants
+/// its stated path runs through, taken in for keys as they stood when it applied at what rotating
+/// `r` needs (spec/keys.md §9 Established, the path condition; `rests`): else the epoch waits. A
+/// role commit never states the split form (spec/wire.md §4). A freezing grant by a reader
+/// (spec/keys.md §3) rests on its read hops whole.
 ///
 /// Invariant (security, notes/forks-principle.md, Roles and keys, Through the role): rotating
 /// needs only the role, never a secret, so a rotation through a grant made on the other side of
 /// a fight would give its rotator keys: that side would take the epoch in, write under it and
 /// add the earlier epochs to its history. A grant not taken in for keys gives its holder nothing
-/// to read, so neither does a rotation through it, nor a later commit re-writing the epoch or a
-/// snapshot keying it in its stead: a node lacking the rotation commit's header judges their
-/// writers as it would the rotator, since a writer through such a grant may key any epoch, its
-/// own forged ones too. Who
-/// writes the inputs: each hop's grant, by its granter, and each path, by its commit's author,
-/// whose own epochs and snapshots alone wait on it.
-fn path_waits(core: &State, judged: &mut Judged, a: &Tid, r: Role, c: &CommitId, others: &BTreeSet<CommitId>) -> bool {
-    if core.ix.commits.contains_key(c) {
-        return !commit_rests(core, judged, a, r, c);
-    }
-    !others.is_empty() && !others.iter().any(|s| commit_rests(core, judged, a, r, s))
-}
-
-/// Whether held commit `c`'s stated path to `a` rests on grants taken in for keys at what rotating
-/// `a`'s role `r` needs (`rests`). A role commit never states the split form (spec/wire.md §4).
+/// to read, so neither does a rotation through it. The epoch is judged by its rotation commit
+/// alone, whose own body wrote its record (`refresh_intro`): a re-write or a snapshot of it never
+/// stands in, since a writer through such a grant may key any epoch, and a snapshot's dot may
+/// name any commit. Who writes the inputs: each hop's grant, by its granter, and the path, by
+/// the rotator, whose own epochs alone wait on it.
 fn commit_rests(core: &State, judged: &mut Judged, a: &Tid, r: Role, c: &CommitId) -> bool {
     let Some(m) = core.ix.commits.get(c) else { return false };
     let h = &m.header;

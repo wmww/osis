@@ -541,10 +541,9 @@ fn role_way(core: &Core, plan: &CommitPlan, t: &Tid, grants: &[(Tid, Holder, Opt
 /// `None`), where a grant reaching `t` is taken in for keys below its role here
 /// (`members::caps_into`): the path giving `node`'s role on `t` over the grants as taken in for
 /// keys (spec/keys.md §2 Who rotates), so the epoch it makes does not wait for its own path
-/// (spec/keys.md §9 Established); for a compaction snapshot of `t`'s keys (`snapshot_path`), the
-/// path so giving `need`. `None` where nothing is capped or no such path gives it: the plain path
-/// is stated.
-fn keys_path(core: &Core, node: Tid, t: &Tid, ts: Ts, need: Option<Role>) -> Option<Found> {
+/// (spec/keys.md §9 Established). `None` where nothing is capped or no such path gives it: the
+/// plain path is stated.
+fn keys_path(core: &Core, node: Tid, t: &Tid, ts: Ts) -> Option<Found> {
     if *t == node {
         return None;
     }
@@ -553,18 +552,8 @@ fn keys_path(core: &Core, node: Tid, t: &Tid, ts: Ts, need: Option<Role>) -> Opt
     if caps.is_empty() {
         return None;
     }
-    let role = match need {
-        Some(r) => r,
-        None => *tl.roles_capped(&node, osis_perm::At::now(ts), &caps).0.get(t)?,
-    };
+    let role = *tl.roles_capped(&node, osis_perm::At::now(ts), &caps).0.get(t)?;
     tl.ways_capped(t, Need::Role(role), ts, &caps).0.path(tl.records(), &node)
-}
-
-/// The path `node`'s compaction snapshot of `t`'s `keys.0` or `secrets.0` at `ts` states: one
-/// giving admin over the grants as taken in for keys where one does (`keys_path`), so the epochs
-/// it keys rest on it at a node keying from it (spec/keys.md §9 Established), else the plain one.
-pub(crate) fn snapshot_path(core: &Core, node: Tid, t: &Tid, ts: Ts) -> Option<Found> {
-    keys_path(core, node, t, ts, Some(Role::Admin)).or_else(|| path_with(core, node, &|_| None, t, Need::Role(Role::Admin), ts))
 }
 
 fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(Tid, Holder, Option<osis_perm::Grant>)]) -> Result<Option<osis_commit::Path>> {
@@ -590,10 +579,10 @@ fn role_path(core: &Core, plan: &CommitPlan, writes: &[AspectWrite], grants: &[(
             None => {
                 // a role snapshot is of `keys.0` or `secrets.0`, needing admin (`snapshot_role`)
                 let found = if plan.kind.is_compaction() {
-                    snapshot_path(core, node, &t, plan.ts)
+                    path_with(core, node, records, &t, Need::Role(Role::Admin), plan.ts)
                 } else {
                     let keys_only = !grants.iter().any(|(x, _, _)| *x == t);
-                    keys_only.then(|| keys_path(core, node, &t, plan.ts, None)).flatten().or_else(|| role_with(core, node, records, &t, plan.ts).and_then(|r| path_with(core, node, records, &t, Need::Role(r), plan.ts)))
+                    keys_only.then(|| keys_path(core, node, &t, plan.ts)).flatten().or_else(|| role_with(core, node, records, &t, plan.ts).and_then(|r| path_with(core, node, records, &t, Need::Role(r), plan.ts)))
                 };
                 let own = grants.iter().any(|(x, h, _)| *x == t && *h == Holder::Thing(node));
                 match (found, plan.creates.get(&t).or_else(|| core.created(&t)).and_then(CreationRecord::mint_admin)) {
@@ -1172,6 +1161,22 @@ pub(crate) fn build_and_apply(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Res
     Ok(id)
 }
 
+/// `b` with every `from` replaced by `to` (tests: `Core::snap_swap`).
+#[cfg(test)]
+fn swap_bytes(b: Vec<u8>, from: &[u8], to: &[u8]) -> Vec<u8> {
+    let (mut out, mut i) = (Vec::with_capacity(b.len()), 0);
+    while i < b.len() {
+        if b[i..].starts_with(from) {
+            out.extend_from_slice(to);
+            i += from.len();
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    out
+}
+
 /// Encodes, pages, reserves counters, builds and signs.
 fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osis_commit::Built> {
     let node = plan.author;
@@ -1193,6 +1198,8 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         if let Some(s) = &d.snapshot {
             osis_base::costs::paused(|| s.state.check_whole(tx, &d.tid, &d.ak, s, &cx))?;
         }
+        #[cfg(test)]
+        let snapshot = d.snapshot.is_some();
         let bytes = {
             let mut blobs = TxBlobs::new(&mut tx.blobs, tx.txn.is_memory());
             let mut nonce = [0u8; osis_crdt::NONCE_LEN];
@@ -1220,6 +1227,8 @@ fn build(tx: &mut Tx<'_>, plan: CommitPlan, deltas: Vec<Resolved>) -> Result<osi
         // hostile test authors only (`Engine::commit_forged`): the header hashes what is sent, one
         // undecodable delta
         let bytes = if tx.core.forge_bad.contains(&(d.tid, d.ak.clone())) { osis_base::encode(&osis_base::Value::List(vec![osis_base::Value::Int(1)])) } else { bytes };
+        #[cfg(test)]
+        let bytes = if snapshot { tx.core.snap_swap.iter().fold(bytes, |b, (from, to)| swap_bytes(b, from, to)) } else { bytes };
         writes.push(AspectWrite { tid: d.tid, ak: d.ak, lo: d.lo, hi: d.hi, delta: bytes, purge_by, replaces: d.replaces, original_floor: d.original_floor });
     }
     let stated = stated_paths(tx.core, &plan, &writes, &grants)?;

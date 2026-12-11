@@ -248,6 +248,9 @@ pub struct HeldKeyset {
     /// The commits whose writes of it its bodies hold (its rotation commit; a snapshot's copy
     /// by its stamps): whose boxes at its epoch it waits for (`rotation::members::set_waiting`).
     pub by: BTreeSet<CommitId>,
+    /// The role commits whose own valid body wrote it (no snapshot's copy): its rotation commit
+    /// is the earliest (spec/keys.md §1, `apply::keys::refresh_intro`).
+    pub rotations: BTreeSet<CommitId>,
     /// Its public key (a write keyset's write key), as its earliest valid body names it
     /// (`since`): every node reads the same one.
     pub key: Option<[u8; 32]>,
@@ -1145,6 +1148,10 @@ pub struct Core {
     /// (`apply::keys::vouched_only`): a hostile snapshot writer.
     #[cfg(test)]
     pub(crate) vouch_all: bool,
+    /// Tests: byte strings this node's snapshot deltas have swapped, each `(from, to)`, before
+    /// hashing: a hostile snapshot writer forging what its copies name.
+    #[cfg(test)]
+    pub(crate) snap_swap: Vec<(Vec<u8>, Vec<u8>)>,
     /// Per unit, the heads Head answers gave, one per source that answered on a connection up
     /// now (spec/sync-store.md §6 Head: each answerer's word on its own head): step keys claims
     /// are computed at and found by beside this node's own. In memory only.
@@ -1470,20 +1477,23 @@ impl crate::engine::State {
 /// (thing, role, epoch) -> the commit that introduced it: (ts, commit ID).
 pub(crate) type EpochIntro = JMap<(Tid, osis_base::Role, osis_crypto::Epoch), Intro>;
 
-/// An epoch's rotation commit as its record in the `keys.0` state names it
-/// (`apply::keys::refresh_intro`, spec/keys.md §1 Epochs and keysets): the commit and, where the
-/// record carries its creation stamp (a snapshot's copy), its `ts`. A function of the state
-/// alone; its author, the epoch's rotator, is read apart (`State::rotator`), and its `ts` from
-/// its header where held. Ordered earliest first, a known `ts` first.
+/// An epoch's rotation commit (`apply::keys::refresh_intro`, spec/keys.md §1 Epochs and
+/// keysets): the earliest held role commit whose own valid body wrote its record (`own`), else,
+/// none held, the commit the earliest record in the `keys.0` state names by its dot (a snapshot's
+/// copy: its writer's word, naming only what to fetch). The commit and, where the record carries
+/// its creation stamp, its `ts`. Its author, the epoch's rotator, is read apart
+/// (`State::rotator`), and its `ts` from its header where held. Ordered earliest first, a known
+/// `ts` first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Intro {
     pub ts: Option<Ts>,
     pub commit: CommitId,
+    pub own: bool,
 }
 
 impl Intro {
-    fn order(&self) -> (bool, Option<Ts>, CommitId) {
-        (self.ts.is_none(), self.ts, self.commit)
+    fn order(&self) -> (bool, bool, Option<Ts>, CommitId) {
+        (!self.own, self.ts.is_none(), self.ts, self.commit)
     }
 }
 
@@ -2111,6 +2121,8 @@ impl Core {
             junk_boxes: _,
             #[cfg(test)]
             vouch_all: _,
+            #[cfg(test)]
+            snap_swap: _,
         } = c;
         let things = |m: &mut dyn Iterator<Item = &Tid>| m.copied().collect::<Vec<_>>();
         format!(
@@ -2351,6 +2363,8 @@ impl Core {
             junk_boxes: None,
             #[cfg(test)]
             vouch_all: false,
+            #[cfg(test)]
+            snap_swap: Vec::new(),
             heard: Default::default(),
             claim_keys: Default::default(),
             claim_page: osis_blob::CLAIM_PAGE,

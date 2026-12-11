@@ -2723,10 +2723,13 @@ fn a_rotator_departure_alone_is_recorded_with_its_rotation() {
 }
 
 // spec/keys.md §1 (rotator: the author of the commit its record in `keys.0` names, by a
-// snapshot's `Absorbed`), §9 (Established: the record in the state), §10 (rotator departure): M {m0, N write}, N {n0, P write}. P rotates M through N (kP); m0 then grants W read
-// on M and compacts M's `keys.0` and `secrets.0`. W never holds P's rotation commit, nor N's
+// snapshot's `Absorbed`), §9 (Established: the record in the state, the rotation commit held):
+// M {m0, N write}, N {n0, P write}. P rotates M through N (kP); m0 then grants W read on M and
+// compacts M's `keys.0` and `secrets.0`. W first holds neither P's rotation commit nor N's
 // roles: with the `secrets.0` snapshot alone kP has no record and is not established; with the
-// `keys.0` snapshot too it is, and once n0 removes P from N, W finds kP's rotator P departed.
+// `keys.0` snapshot too W reads kP's rotation commit and rotator from it, and takes kP in once it
+// holds that commit (§9: an epoch is judged by its rotation commit alone), and only while that
+// commit is valid.
 #[test]
 fn a_rotator_seen_from_a_snapshot() {
     let read = BTreeSet::from([Role::Read]);
@@ -2759,12 +2762,16 @@ fn a_rotator_seen_from_a_snapshot() {
         lp.deliver_any(3, pk).unwrap();
     }
     assert_eq!(lp.peers[3].engine.core.ix.epoch_intro.get(&(m, Role::Read, kp)).map(|i| i.commit).zip(lp.peers[3].engine.core.rotator(&m, Role::Read, &kp)), Some((p_rot, p)), "kP's rotation commit and rotator, from the snapshot");
+    assert!(!lp.peers[3].engine.epochs(&m).unwrap().read.is_established(&kp), "kP not established at W without its rotation commit");
+    for pk in lp.packages_for(0, 3).unwrap().into_iter().filter(|pk| pk.id == p_rot) {
+        lp.deliver_any(3, &pk).unwrap();
+    }
     assert!(lp.peers[3].engine.epochs(&m).unwrap().read.is_current(&kp), "kP current at W");
+    // n0, not holding P's rotation, removes P from N, its list naming nothing of P's: the
+    // rotation is cut, and kP with it, whatever the snapshot's copy of its record keeps
     removal(&mut lp, 2, n, p);
     lp.sync(2, 3).unwrap();
-    assert!(!lp.peers[3].engine.core.ix.commits.contains_key(&p_rot), "W still lacks P's rotation");
-    let deps = lp.peers[3].engine.departures(&m).unwrap();
-    assert!(deps.iter().any(|d| d.holder == p && d.grant.is_none()), "W sees P's rotator departure: {deps:?}");
+    assert!(!lp.peers[3].engine.epochs(&m).unwrap().read.is_established(&kp), "kP not established at W once its rotation commit is cut");
 }
 
 // spec/keys.md §1 (rotator: from its record, live or removed): P rotates M

@@ -46,4 +46,4 @@ It does not let "No gain by a fight" go (notes/forks-principle.md, Roles and key
 - The API and apps gain a state: a thing disputed here and not writable.
 
 ## Before building
-One model with issues/store-sides-found.md; nested and several fights under rule 4; rule 5's reading. Epoch intake at a node with every fork lowering defeated: modelled in `ForkIntake` (reader `Du`), neither stuck nor taking in Q's epochs, as built or judged by the rotation commit alone.
+One model with issues/store-sides-found.md; nested and several fights under rule 4; rule 5's reading. Epoch intake at a node with every fork lowering defeated: modelled in `ForkIntake` (reader `Du`), neither stuck nor taking in the removed party's epochs.

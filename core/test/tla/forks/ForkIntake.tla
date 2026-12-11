@@ -26,14 +26,14 @@
 \* covering a commit never fetches it (spec/history.md §5), so lacks its header.
 \* Writers (Bob p, Carol z, Olga o, P p) hold every commit; Readers fetch.
 \* Rule (the path condition):
-\*   "built" (spec/keys.md §9 as built: the header of the epoch's rotation
+\*   "built" (spec/keys.md §9 before the rotation-commit rule: the header of the epoch's rotation
 \*     commit, the earliest record's dot, where held; else waits unless some
 \*     other held rotation commit of it or s0 keying it rests),
 \*   "trust" (no header: no path read; before c34e63b347),
 \*   "norew" (no header: snapshots alone read; before 7853b5aa26),
-\*   "canon" (the epoch's own rotation commit alone: the earliest held commit
-\*     whose own body writes its record, judged by its path; a k0 record's dot
-\*     only names a commit to fetch; snapshots and re-writes carry records and
+\*   "canon" (spec/keys.md §1, §9 as built: the epoch's own rotation commit
+\*     alone, the earliest held commit whose own body writes its record, judged
+\*     by its path; with none held, a k0 record's dot names a commit to fetch; snapshots and re-writes carry records and
 \*     secrets, never authority; a snapshot covers a rotation commit only where
 \*     an epoch established there supersedes its epoch),
 \*   "canonhdr" (canon, the record's dot trusted).
@@ -90,8 +90,9 @@ Rec(H, v, e) == RecDots(H, v, e) # {}
 \* canon: a k0 record's dot only points; the commit it names counts once held
 \* and writing e by its own body
 KDots(H, v, e) == {r.dot : r \in {r \in UNION {cm[c].recs : c \in {c \in VH(H, v) : cm[c].k = "k0"}} : r.e = e}}
+Own(H, v, e) == {c \in VH(H, v) : Writes(c, e)}
 Cands(H, v, e) == IF Rule = "canonhdr" THEN RecDots(H, v, e)
-                  ELSE {c \in VH(H, v) : Writes(c, e)} \cup {d \in KDots(H, v, e) : d \notin H}
+                  ELSE IF Own(H, v, e) # {} THEN Own(H, v, e) ELSE {d \in KDots(H, v, e) : d \notin H}
 Canon == Rule \in {"canon", "canonhdr"}
 Intro(H, v, e) == IF Canon THEN Min(Cands(H, v, e)) ELSE Min(RecDots(H, v, e))
 S0s(H, v, e) == {c \in VH(H, v) : cm[c].k = "s0" /\ e \in cm[c].keys}

@@ -138,9 +138,15 @@ pub(crate) fn keyset_puts(f: &Fragment) -> Vec<KeysetPut<'_>> {
 }
 
 /// Re-derives the rotation commits of `things`' epochs (`Indexes::epoch_intro`, spec/keys.md §1
-/// Epochs and keysets) from their `keys.0` states: per keyset record, live or removed, the
-/// commit its dot names, with its creation stamp's `ts` (a removed record has none). Several
-/// records of one epoch: the earliest.
+/// Epochs and keysets) from their `keys.0` states and held keysets: per keyset record, live or
+/// removed, the commit its dot names, with its creation stamp's `ts` (a removed record has none),
+/// `own` where that commit's own valid body wrote it (`HeldKeyset::rotations`). Several records
+/// of one epoch: the earliest own one, else the earliest.
+///
+/// Invariant (security): only a commit's own signed body says it wrote an epoch's record; a dot
+/// is its writer's word (a snapshot's copy may name any commit), so a record naming a commit
+/// whose body did not write it never makes that commit the epoch's rotation commit where an own
+/// one is held, and an epoch with none held is not established (`rotation::members::set_waiting`).
 pub(crate) fn refresh_intro(tx: &mut Tx<'_>, things: &std::collections::BTreeSet<Tid>) -> Result<()> {
     let ak = crate::flows::ak("keys.0")?;
     for t in things {
@@ -150,7 +156,8 @@ pub(crate) fn refresh_intro(tx: &mut Tx<'_>, things: &std::collections::BTreeSet
                 for (dot, created, k, _) in map(field(&st, osis_keys::aspects::keyset_field(r))).into_iter().flat_map(|m| m.entries_created()) {
                     let osis_crdt::SourceKind::Commit(c) = dot.src.kind() else { continue };
                     let Some(e) = key_epoch(k).and_then(|e| osis_keys::aspects::from_schema(&e).ok()) else { continue };
-                    let v = crate::engine::Intro { ts: created.map(|s| s.ts), commit: *c };
+                    let own = tx.core.ix.keysets.get(&(*t, r, e)).is_some_and(|k| k.rotations.contains(c));
+                    let v = crate::engine::Intro { ts: created.map(|s| s.ts), commit: *c, own };
                     found.entry((r, e)).and_modify(|x| *x = (*x).min(v)).or_insert(v);
                 }
             }
@@ -262,6 +269,9 @@ pub(crate) fn note_keysets(core: &mut Core, h: &Header, id: &CommitId, thing: &T
         }
         held.lowerings.extend(k.lowerings.iter().copied());
         held.by.extend(k.by.iter().copied());
+        if h.kind == Kind::Role {
+            held.rotations.insert(*id);
+        }
         // what it names is kept while it is noted (`Core::judge_gives`)
         for c in k.left_out.iter().flat_map(|x| x.2.iter()).chain(&k.lowerings) {
             core.name(*thing, *c);
@@ -430,7 +440,6 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
         return Ok(());
     }
     tx.core.touch();
-    refresh_intro(tx, things)?;
     for a in things {
         let sealed: Vec<(Role, osis_crypto::Epoch, CommitId)> = tx.core.sealed_noted(a).map(|x| x.0).collect();
         for (r, e, c) in sealed {
@@ -481,6 +490,8 @@ pub(crate) fn rebuild_keysets(tx: &mut Tx<'_>, things: &std::collections::BTreeS
             }
         }
         refresh_boxed(tx, a)?;
+        // its records' own writers are noted above
+        refresh_intro(tx, &std::collections::BTreeSet::from([*a]))?;
         // the boxes of every valid `secrets.0` part held (a delta or a snapshot)
         let sk = crate::flows::ak("secrets.0")?;
         let ids: Vec<CommitId> = tx.core.ix.by_aspect.get(&(*a, sk.clone())).into_iter().flatten().map(|x| x.1).collect();
@@ -777,16 +788,23 @@ pub(crate) struct Pending {
 pub(crate) fn before_join(tx: &mut Tx<'_>, h: &Header, id: &CommitId, parts: &super::PartsRead<'_>, valid: &[bool]) -> Result<Vec<Pending>> {
     note_keyset_parts(tx, h, id, parts)?;
     let mut out = Vec::new();
+    let mut own = std::collections::BTreeSet::new();
     for (i, (ai, _)) in parts.all().iter().enumerate() {
         let (Some(a), Some(k)) = (h.aspects.get(*ai), parts.keys(i)) else { continue };
         if valid.get(*ai).copied().unwrap_or(false) {
             note_keysets(tx.core, h, id, &a.tid, &k.recs);
             note_out_names(tx.core, id, &a.tid, &k.write);
             note_steps(tx.core, &a.tid, &k.steps);
+            if h.kind == Kind::Role && !k.recs.is_empty() {
+                own.insert(a.tid);
+            }
         } else {
             note_invalid(tx.core, id, &a.tid, &k.recs);
         }
     }
+    // a rotation commit arriving after a snapshot's copy of its records leaves the state as it
+    // was: its records' rotation commit is read again here
+    refresh_intro(tx, &own)?;
     tx.core.judge_names();
     // the boxes every valid `secrets.0` part puts, a snapshot's included (`Indexes::sealed`)
     for (ai, d) in parts.all() {
@@ -969,15 +987,13 @@ fn read_for_reading(tx: &mut Tx<'_>, thing: &Tid, s: &ct::Secrets, from: osis_ke
     false
 }
 
-/// What `thing`'s `secrets.0` compaction snapshot stamped `ts` carries (spec/keys.md §9
-/// Established and current): `state` less every entry at an epoch not established here, names
-/// aside (`osis_keys::unvouched`), and at a role the path it states does not rest on for keys
-/// (`members::rests`, at `write::snapshot_path`: a node keying from it would not take those in),
-/// so the snapshot bases only what this node verified; the commits writing those stay beside it,
-/// uncovered. Those commits, which the snapshot must not list in `Absorbed` (spec/crdt.md §8:
+/// What `thing`'s `secrets.0` compaction snapshot carries (spec/keys.md §9 Established and
+/// current): `state` less every entry at an epoch not established here, names aside
+/// (`osis_keys::unvouched`), so the snapshot bases only what this node verified; the commits
+/// writing those stay beside it, uncovered. Those commits, which the snapshot must not list in `Absorbed` (spec/crdt.md §8:
 /// else a node holding the snapshot but not such a body judges it covered and never fetches what
 /// was left out). A state that does not read as `secrets.0` is refused, never carried whole.
-pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment, ts: osis_base::Ts) -> Result<std::collections::BTreeSet<CommitId>> {
+pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment) -> Result<std::collections::BTreeSet<CommitId>> {
     const UNREAD: crate::Error = crate::Error::Misuse("secrets.0 state does not read (spec/keys.md §4 Boxes)");
     let s = state.read().and_then(|v| crate::engine::secrets::secrets_value(&v)).ok_or(UNREAD)?;
     #[cfg(test)]
@@ -985,14 +1001,7 @@ pub(crate) fn vouched_only(core: &Core, thing: &Tid, state: &mut Fragment, ts: o
         return Ok(Default::default());
     }
     let e = core.epochs(thing).unwrap_or_default();
-    let mut out = osis_keys::unvouched(&s, &e).map_err(|_| UNREAD)?;
-    let node = core.tid();
-    let listed = crate::engine::write::snapshot_path(core, node, thing, ts).map(|f| f.0).unwrap_or_default();
-    let at = osis_perm::Point { ts, node, commit: CommitId([0; 32]) };
-    let mut judged = Default::default();
-    let unrested: Vec<Role> = ROLES.into_iter().filter(|r| !crate::rotation::members::rests(core, &mut judged, thing, *r, node, &listed, at)).collect();
-    out.boxes.extend(s.boxes.keys().chain(s.readers.keys()).filter(|k| unrested.contains(&k.role)).cloned());
-    out.history.extend(s.history.keys().filter(|k| unrested.contains(&k.role)).cloned());
+    let out = osis_keys::unvouched(&s, &e).map_err(|_| UNREAD)?;
     let boxes: Vec<osis_base::Value> = out.boxes.iter().map(|k| k.to_value()).collect();
     let mut dots = state.leave_out(0, &boxes);
     dots.extend(state.leave_out(1, &out.history.iter().map(|k| k.to_value()).collect::<Vec<_>>()));

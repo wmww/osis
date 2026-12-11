@@ -126,18 +126,18 @@ impl Rec for Role {
 impl Rec for super::HeldKeyset {
     fn to(&self) -> Value {
         let left_out: Vec<(Tid, osis_crypto::Epoch, BTreeSet<CommitId>)> = self.left_out.iter().flat_map(|(m, xs)| xs.iter().map(|(x, c)| (*m, *x, c.clone()))).collect();
-        Value::List(vec![self.lists.to(), self.kem_in.to(), self.since.to(), self.names.to(), left_out.to(), self.lowerings.to(), self.by.to(), self.key.to()])
+        Value::List(vec![self.lists.to(), self.kem_in.to(), self.since.to(), self.names.to(), left_out.to(), self.lowerings.to(), self.by.to(), self.rotations.to(), self.key.to()])
     }
     fn from(v: &Value) -> Option<Self> {
         let Value::List(f) = v else { return None };
-        let [lists, kem_in, since, names, left_out, lowerings, by, key] = f.as_slice() else { return None };
-        let key = Rec::from(key)?;
+        let [lists, kem_in, since, names, left_out, lowerings, by, rotations, key] = f.as_slice() else { return None };
+        let (key, rotations) = (Rec::from(key)?, Rec::from(rotations)?);
         let (lists, kem_in, since, names, lowerings, by) = (Rec::from(lists)?, Rec::from(kem_in)?, Rec::from(since)?, Rec::from(names)?, Rec::from(lowerings)?, Rec::from(by)?);
         let mut out: BTreeMap<Tid, BTreeMap<osis_crypto::Epoch, BTreeSet<CommitId>>> = BTreeMap::new();
         for (m, x, c) in <Vec<(Tid, osis_crypto::Epoch, BTreeSet<CommitId>)> as Rec>::from(left_out)? {
             out.entry(m).or_default().insert(x, c);
         }
-        Some(super::HeldKeyset { lists, kem_in, since, names, left_out: out, lowerings, by, key })
+        Some(super::HeldKeyset { lists, kem_in, since, names, left_out: out, lowerings, by, rotations, key })
     }
 }
 impl Rec for super::SealedAt {
@@ -346,11 +346,11 @@ impl<A: Rec, B: Rec, C: Rec, D: Rec, E: Rec> Rec for (A, B, C, D, E) {
 
 impl Rec for super::Intro {
     fn to(&self) -> Value {
-        (self.ts, self.commit).to()
+        (self.ts, self.commit, if self.own { 1u64 } else { 0 }).to()
     }
     fn from(v: &Value) -> Option<Self> {
-        let (ts, commit) = <(Option<Ts>, CommitId) as Rec>::from(v)?;
-        Some(super::Intro { ts, commit })
+        let (ts, commit, own) = <(Option<Ts>, CommitId, u64) as Rec>::from(v)?;
+        Some(super::Intro { ts, commit, own: own == 1 })
     }
 }
 
