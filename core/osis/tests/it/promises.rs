@@ -748,4 +748,25 @@ fn a_fork_party_redeems_the_other_partys_locator() {
     w.share(0, t0, 2, Role::Read).unwrap();
     w.quiet();
     w.check();
+
+// promise: offline-returns
+// A writer lowered to sync while away writes before it hears of it; once it hears, it drops what
+// it no longer reads, but not its own write: granted write again, that write is valid (spec/validity.md
+// §2.5) and reaches the admin.
+#[test]
+fn a_writer_lowered_while_away_and_granted_again_keeps_its_write() {
+    let mut w = World::strangers(73, 3);
+    let t = w.mint(0).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.quiet();
+    w.online(2, false);
+    w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+    let v = w.write(2, t, 0).unwrap();
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), None, "lowered to sync");
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!((w.read(0, t, 0), w.read(2, t, 0)), (Some(v), Some(v)));
 }
