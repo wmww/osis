@@ -198,6 +198,45 @@ fn a_thing_is_released_after_the_pass_in_flight() {
     assert!(l.passes_wanted().is_empty());
 }
 
+// spec/sync-set.md §3 (Release: R back in the node closure before then is kept as it was): a
+// thing back before its release waits for nothing more; leaving again, it waits for a complete
+// pass begun after it left again, not the first time.
+#[test]
+fn a_thing_leaving_again_waits_for_a_pass_after_it_left_again() {
+    let (mut g, mut l) = settled();
+    g.passing.insert(sid(1));
+    g.clock = 10;
+    g.left.insert(tid(9), [sid(1)].into());
+    l.settle(&mut g).unwrap();
+    g.left.remove(&tid(9));
+    l.settle(&mut g).unwrap();
+    assert!(l.passes_wanted().is_empty(), "back: no pass wanted");
+    g.passes.insert(sid(1), 15);
+    g.clock = 20;
+    g.left.insert(tid(9), [sid(1)].into());
+    l.settle(&mut g).unwrap();
+    assert!(g.forgot.is_empty(), "a pass begun before it left again");
+    g.passes.insert(sid(1), 21);
+    l.settle(&mut g).unwrap();
+    assert_eq!(g.forgot, vec![tid(9)]);
+}
+
+// spec/sync-set.md §3 (Release; Stopping), spec/keys.md §15 (Own self-removal): a thing that
+// left is not released while an own self-removal waits under a unit that carried it, even with
+// no source there.
+#[test]
+fn a_thing_is_released_only_once_no_own_self_removal_waits() {
+    let (mut g, mut l) = settled();
+    g.unsourced.insert(sid(1));
+    g.removals.insert(sid(1));
+    g.left.insert(tid(9), [sid(1)].into());
+    l.settle(&mut g).unwrap();
+    assert!(g.forgot.is_empty(), "the removal waits");
+    g.removals.remove(&sid(1));
+    l.settle(&mut g).unwrap();
+    assert_eq!(g.forgot, vec![tid(9)]);
+}
+
 // spec/sync-set.md §3 (Release: R back in the node closure before then is kept as it was): a leaving unit listed
 // again is neither forgotten nor shredded.
 #[test]

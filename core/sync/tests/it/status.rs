@@ -443,6 +443,20 @@ fn a_report_counts_when_its_source_leaves_in_the_same_step() {
     assert!(!t.st.held(&cid(2)), "a leave of no source counts for nothing");
 }
 
+// spec/sync-status.md §3 (wait_synced: each of this node's own commits under S held elsewhere):
+// an own commit that came under S and left it between two settles counts nothing.
+#[test]
+fn an_own_commit_come_and_gone_between_settles_counts_nothing() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.join(S, A, reader(RA, 1));
+    t.caught(A, S, 0);
+    t.own(S, cid(1), blob(1), 5);
+    t.g.own.insert((S, cid(2)));
+    t.g.own.remove(&(S, cid(2)));
+    t.settle();
+    assert_eq!(t.st.of(&S, &t.g).unwrap().unheld, Some(1));
+}
+
 // spec/sync-status.md §2 (held elsewhere): an own commit is held elsewhere once a source's stream
 // showed its entry or a source reported a position at or past where this node's log first held
 // it (shown: `store_source_counts_by_its_stream`); the report is recorded on the entry and

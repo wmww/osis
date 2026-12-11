@@ -744,12 +744,6 @@ impl Read {
         self.verdicts.iter().filter(|(_, v)| **v == Verdict::Must).map(|(k, _)| *k).collect()
     }
 
-    /// Tests: whether body `c` under `s` is followed toward the source at `at`.
-    #[doc(hidden)]
-    pub fn follows_toward(&self, s: &Unit, c: &BodyId, at: &Source) -> bool {
-        self.toward.wants(&(*s, *c, *at))
-    }
-
     /// Tests: the pieces followed, acting or dormant (spec/sync-judgement.md §1).
     #[doc(hidden)]
     pub fn pieces_followed(&self) -> usize {

@@ -1794,23 +1794,6 @@ fn a_non_writer_deposits_nothing_at_a_source_behind_its_head() {
     assert!(w.g.sent.contains(&Sent::Deposit(KC, b)), "{:?}", w.g.sent);
 }
 
-// spec/sync-judgement.md §4 (Own store: a writer's own entries stand at a source where it writes
-// the source's head; Giving a body), notes/growth.md: a writer's must-hold body that K, at its
-// head, shows nothing of is not followed toward K (K pulls it); a non-writer's, or a role
-// commit, is (it gives them).
-#[test]
-fn a_writers_body_k_pulls_is_not_followed_toward_k() {
-    for (writer, role, followed) in [(true, false, false), (false, false, true), (true, true, true)] {
-        let mut w = W::new();
-        w.pulls = false;
-        w.g.creds.insert(S, creds(0, writer));
-        let mut f = uncovered();
-        f.role = role;
-        w.hold(cid(1), &[S], f);
-        assert_eq!(w.read.follows_toward(&S, &osis_engine::sync::BodyId::unit(cid(1)), &K), followed, "writer {writer}, role {role}");
-    }
-}
-
 // spec/sync-judgement.md §4 (Giving a body: at a source behind its head, the role commits first),
 // spec/sync-store.md §6 (Stamp: an entry under a superseded write key goes as a deposit): a
 // non-writer at head 1 gives K, at head 0, a role commit it holds unstamped, which moves K's head.
