@@ -394,11 +394,16 @@ pub struct Rules {
 /// (spec/validity.md §2.1 Content).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Answers {
-    /// The rule (`fixed`): it answers that cut alone, as a lowering's list exempts from its own
-    /// drops alone (spec/validity.md §1.4): the delta is valid as if the cuts answering it had not cut it. Per grant
-    /// of its path the grant gives the role just before the delta, or its last write before the
-    /// delta is a cut answering it with the grant before that cut giving the role at the delta's
-    /// `ts`; and every cut of the grant ordered after the delta answers it.
+    /// The rule (`fixed`): it answers that cut and every earlier cut of the same grant: the delta
+    /// is valid as if the cuts answering it had not cut it. Per grant of its path the grant gives
+    /// the role just before the delta, or its last write before the delta is a cut answering it
+    /// with the grant before that cut giving the role at the delta's `ts`; and every cut of the
+    /// grant ordered after the delta answers it. A later cut takes the grant down from the role
+    /// again, so a write raised it back between the two: the later remover read the delta as
+    /// re-granted, and its answer keeps it so (`a_second_cut_answers_the_first_cut_of_its_grant`).
+    PerGrant,
+    /// Control (`-list-own-cut`): it answers that cut alone: a write the first cut refused,
+    /// re-granted and named by the second cut, is lost to the second cut.
     PerCut,
     /// Control (`-list-any-cut`): one answering cut of the path makes the delta valid, whatever
     /// the path's other cuts took (a later remover of a writer of A lists a write A made through a
@@ -524,7 +529,7 @@ impl Rules {
             own_cover: false,
             drops: Drops::Commit,
             close: Close::Rule,
-            answers: Answers::PerCut,
+            answers: Answers::PerGrant,
         }
     }
     /// `fixed` with the purge readings the draft takes (spec/validity.md §2.6 Own
@@ -1584,6 +1589,9 @@ fn stands(w: &World, rules: &Rules, p: &Pass, hops: &[Grant], pos: Key, ts: u32,
     }
     hops.iter().all(|&e| {
         let on = cuts.iter().filter(|l| l.grant == e);
+        // under `PerGrant` a cut answered by a later cut of its grant is answered
+        let latest = on.clone().filter(|l| answers(l)).map(|l| w.key(l.id)).max();
+        let answers = |l: &Low| answers(l) || rules.answers == Answers::PerGrant && latest.is_some_and(|k| w.key(l.id) < k);
         on.clone().filter(after).all(|l| answers(l))
             && (role_at(w, p, e, pos) >= r || {
                 // the grant's last write before the delta, a cut answering it: read as before it

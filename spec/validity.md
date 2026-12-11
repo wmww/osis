@@ -90,8 +90,8 @@ A delta is valid where every hop of its stated path gave the role it needs at it
 - A delta whose members name a thing twice, or whose marks are invalid (spec/permissions.md §1.4 Direct mark), is invalid. Any other is valid iff it is upheld, or P is re-granted for r (§2.5).
 - A **cut** of P below r is a lowering the timeline applies as an explicit write on a hop e of P, whose value gives below r at its `ts` and which takes e from r or above as restored (§1.1).
 - The delta is **upheld** where, for each hop e of P, every cut of e below r ordered after the delta answers it, and either e gives at least r just before the delta's key (each `until` judged at the delta's `ts`), or the last part the timeline applies on e before that key is a cut answering the delta and e's value just before that cut gives at least r at the delta's `ts`.
-- A cut **answers** a delta where its list names the delta's commit, whatever their order, or a counting addendum vouches for the delta against the cut (§2.3).
-- An answer speaks for its own cut alone: a delta is valid as if the cuts answering it had not cut it, every other cut of its path still refusing it. No list gives a role the path never gave.
+- A cut **answers** a delta where its list names the delta's commit, whatever their order, a counting addendum vouches for the delta against the cut (§2.3), or a later cut of the same hop answers it.
+- A delta is valid as if the cuts answering it had not cut it, every other cut of its path still refusing it. No list gives a role the path never gave.
 
 ### 2.2 Admin-only aspects
 - A delta of an **admin-only** aspect (AK marker `^`, spec/data-model.md §2) is judged by §2.1 with admin in place of write: its path giving admin on N, cuts below admin, addenda whose path gives admin (§2.3). Every node judges it so from the AK alone, on an ephemeral part and a snapshot's delta too.

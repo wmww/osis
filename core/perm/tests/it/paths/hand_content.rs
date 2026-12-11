@@ -739,7 +739,7 @@ fn a_role_class_delta_in_its_removals_millisecond_is_ordered_before_it() {
     assert_eq!(verdicts(&w).content(&WriteId(cid(4), 0)), Some(Content::Valid(By::Listed)));
 }
 
-// ---- A cut's list answers that cut alone (notes/reference-models.md, evidence 26) ----
+// ---- A cut's list answers that cut and its grant's earlier cuts (notes/reference-models.md, evidence 26) ----
 
 const CT: Thing = 43;
 
@@ -787,8 +787,9 @@ fn a_write_after_two_cuts_stands_where_each_lists_it() {
 }
 
 // spec/validity.md §2.1 (content): two cuts of one grant after the write, the first listing it
-// or not: it stands only where each cut is answered, an addendum answering the cut it is against
-// alone. Mutations: an addendum answering any cut, a list answering every cut, fail it.
+// or not: it stands only where each cut after it is answered, an addendum against the first cut
+// answering it alone, one against the second answering the first too. Mutations: an addendum
+// answering any cut, a later cut answering none before it, fail it.
 #[test]
 fn a_write_stands_only_where_every_later_cut_of_its_grant_answers_it() {
     for listed in [true, false] {
@@ -807,9 +808,6 @@ fn a_write_stands_only_where_every_later_cut_of_its_grant_answers_it() {
         agree_all(&w1, &[]);
         assert_eq!(verdict(&w1, &all(&w1, &[]), c), Some(Content::Invalid), "listed {listed}");
         w.addendum(B, 7, &[], A, r2, &[c]);
-        agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(if listed { Content::Valid(By::Vouched) } else { Content::Invalid }), "listed {listed}");
-        w.addendum(B, 7, &[], A, r1, &[c]);
         agree_all(&w, &[]);
         assert_eq!(verdict(&w, &all(&w, &[]), c), Some(Content::Valid(By::Vouched)), "listed {listed}");
     }
@@ -842,19 +840,22 @@ fn an_answered_cut_gives_back_only_what_the_grant_gave_at_the_write() {
 }
 
 // spec/validity.md §2.1 (content): a grant cut, re-granted and cut again, the second cut listing
-// both of Z's writes: the one after the re-grant stands by it, the one the first cut refused stays
-// refused.
+// both of Z's writes: the one after the re-grant stands by it; the one the first cut refused,
+// valid by the re-grant when H cut again, stands too, the second cut answering the first.
+// Mutation: a cut answering itself alone fails it.
 #[test]
-fn a_second_cut_of_an_grant_answers_only_what_the_first_left_standing() {
+fn a_second_cut_answers_the_first_cut_of_its_grant() {
     let mut w = World::new(&[(H, A)]);
     w.grant(H, 1, &[], A, Z, Write, &[]);
     let c0 = w.content(Z, 2, &[], A);
     w.grant(H, 3, &[], A, Z, Gone, &[]);
     w.grant(H, 4, &[], A, Z, Write, &[]);
     let c1 = w.content(Z, 5, &[], A);
+    agree_all(&w, &[]);
+    assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(Content::Valid(By::Regranted)));
     w.grant(H, 6, &[], A, Z, Gone, &[c0, c1]);
     agree_all(&w, &[]);
-    assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(Content::Invalid));
+    assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(Content::Valid(By::Listed)));
     assert_eq!(verdict(&w, &all(&w, &[]), c1), Some(Content::Valid(By::Listed)));
 }
 

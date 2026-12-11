@@ -3286,7 +3286,7 @@ fn masking_lowerings_removals_are_shown_together() {
     }
 }
 
-// ---- A cut's list answers that cut alone (notes/reference-models.md, evidence 26) ----
+// ---- A cut's list answers that cut and its grant's earlier cuts (notes/reference-models.md, evidence 26) ----
 
 const CT: Thing = 43;
 
@@ -3300,6 +3300,10 @@ fn cut_twice() -> World {
 
 fn any_cut(w: &World) -> Reading {
     fixed_but(w, &[], |r| r.answers = Answers::AnyCut)
+}
+
+fn own_cut(w: &World) -> Reading {
+    fixed_but(w, &[], |r| r.answers = Answers::PerCut)
 }
 
 /// M removes A from CT at 4, listing nothing; Z then writes CT through [A] at 5; H removes Z from
@@ -3340,8 +3344,8 @@ fn a_write_after_two_cuts_stands_where_each_lists_it() {
 }
 
 /// One grant cut twice after the write: H's first removal lists it or not, the second (after a
-/// re-grant) does not. It stands only where each cut is answered: an addendum answers the cut it
-/// is against, not the other.
+/// re-grant) does not. It stands only where each cut after it is answered: an addendum against
+/// the first cut answers it alone, one against the second answers the first too (`Answers`).
 #[test]
 fn a_write_stands_only_where_every_later_cut_of_its_grant_answers_it() {
     for listed in [true, false] {
@@ -3359,11 +3363,10 @@ fn a_write_stands_only_where_every_later_cut_of_its_grant_answers_it() {
         let mut w1 = w.clone();
         w1.addendum(B, 7, &[], A, r1, &[c]);
         assert!(!fixed(&w1, &[]).shows(c), "listed {listed}");
-        // against the second: valid where the first is answered too
+        // against the second
         w.addendum(B, 7, &[], A, r2, &[c]);
-        assert_eq!(fixed(&w, &[]).valid.contains(&c), listed, "listed {listed}");
-        w.addendum(B, 7, &[], A, r1, &[c]);
         assert!(fixed(&w, &[]).valid.contains(&c), "listed {listed}");
+        assert_eq!(own_cut(&w).valid.contains(&c), listed, "listed {listed}");
     }
 }
 
@@ -3395,19 +3398,24 @@ fn an_answered_cut_gives_back_only_what_the_grant_gave_at_the_write() {
 }
 
 /// H cuts (Z, A) listing nothing, grants it again and cuts it again listing both of Z's writes:
-/// the one made after the re-grant needs only the second cut's answer; the one the first cut
-/// refused stays refused (the final state gives nothing, so no re-grant).
+/// the one made after the re-grant stands by the second cut's list; the one the first cut refused,
+/// which H read as re-granted when it cut again, stands too: the second cut answers the first.
+/// Control `-list-own-cut`: the second cut takes back what the re-grant gave.
 #[test]
-fn a_second_cut_of_an_grant_answers_only_what_the_first_left_standing() {
+fn a_second_cut_answers_the_first_cut_of_its_grant() {
     let mut w = World::new(&[(H, A)]);
     w.grant(H, 1, &[], A, Z, Write, &[]);
     let c0 = w.content(Z, 2, &[], A);
     w.grant(H, 3, &[], A, Z, Gone, &[]);
     w.grant(H, 4, &[], A, Z, Write, &[]);
     let c1 = w.content(Z, 5, &[], A);
+    let before = fixed(&w, &[]);
+    assert!(before.valid.contains(&c0) && before.valid.contains(&c1), "{before:?}");
     w.grant(H, 6, &[], A, Z, Gone, &[c0, c1]);
     let rd = fixed(&w, &[]);
-    assert!(rd.valid.contains(&c1) && !rd.shows(c0), "{rd:?}");
+    assert!(rd.valid.contains(&c1) && rd.valid.contains(&c0), "{rd:?}");
+    let own = own_cut(&w);
+    assert!(own.valid.contains(&c1) && !own.shows(c0), "{own:?}");
     assert!(any_cut(&w).valid.contains(&c0));
 }
 

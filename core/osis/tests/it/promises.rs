@@ -69,6 +69,33 @@ fn a_value_written_over_stays_gone() {
     assert!(w.log.superseded.contains(&(t, 0, old)));
 }
 
+// promise: crdt-ops
+// The admin removes a writer, away, and grants it write again; the writer, its clock a minute
+// behind, writes over a value, stamped before the removal, which the re-grant brings back. The
+// admin then lowers it to sync, listing the write: the value it replaced stays gone
+// (spec/validity.md §2.1: a cut answers its grant's earlier cuts).
+#[test]
+fn a_write_granted_again_stays_once_its_writer_is_lowered() {
+    let mut w = World::new(3, 2);
+    let t = w.mint(1).unwrap();
+    let old = w.write(1, t, 0).unwrap();
+    w.share(1, t, 0, Role::Write).unwrap();
+    w.quiet();
+    w.online(0, false);
+    w.skew(0, -60_000);
+    w.remove(1, t, 0).unwrap();
+    w.grant(1, t, 0, Role::Write, GrantOpts::default()).unwrap();
+    let v = w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(1, t, 0), Some(v), "granted again: the write stands");
+    w.lower(1, t, 0, Some(Role::Sync)).unwrap();
+    w.quiet();
+    w.check();
+    assert!(w.log.superseded.contains(&(t, 0, old)));
+    assert_eq!(w.read(1, t, 0), Some(v), "lowered: the write its list names stands");
+}
+
 // promise: wrong-clock
 // A node whose clock runs six hours ahead (past `MAX_DRIFT_MS`, and past what a quiet's runs move
 // the clock) writes: the others wait for that
@@ -226,7 +253,7 @@ fn a_device_failing_mid_exchange_closes_its_node_and_converges() {
 // coverage floor is at most half the least any 16-seed window reached over 160 seeds
 // (notes/test-design.md, The world).
 #[test]
-#[ignore = "issues/replaced-write-still-read.md"]
+#[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
     let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..160));
     let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, driver::nodes(s), 120));
@@ -1365,3 +1392,4 @@ fn a_commit_past_the_blob_bound_is_refused_whole() {
         assert!(keys.iter().all(|k| w.db(i).at(t, k.clone()).get().unwrap().is_none()), "node {i} reads none of it");
     }
 }
+

@@ -618,6 +618,7 @@ pub fn purge_rules(mode: &str) -> Option<Rules> {
         "-no-copies" => Rules { purge_copies: false, ..p },
         "-no-own-cover" => Rules { own_cover: false, ..p },
         "-list-any-cut" => Rules { answers: Answers::AnyCut, ..p },
+        "-list-own-cut" => Rules { answers: Answers::PerCut, ..p },
         _ => return None,
     })
 }

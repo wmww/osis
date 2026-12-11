@@ -2083,7 +2083,8 @@ pub fn family_run(rules: &Rules, stride: usize) -> Stats {
 /// (a carried write judged by its own facts, not shown by a cover's copy: not the design),
 /// `-until-at-key` (an end date on admin as a lowering: `Until`, failing a required gate); what a
 /// drop takes of a commit (`Drops`): the control `-part-drops` (each part by its own need);
-/// `-list-any-cut` (one answering cut of a delta's path makes it valid: `Answers`); `-no-end` (the
+/// `-list-any-cut` (one answering cut of a delta's path makes it valid: `Answers`), `-list-own-cut`
+/// (a cut answers itself alone); `-no-end` (the
 /// remover keeps a role write wherever its removal applies with it, L3's end clause off); how a
 /// node records its sides (`Sides`): `-no-own`, `-no-receipt`, `-unapplied`, `-tie`, `-lowered`, `-both`,
 /// `-choice-adds`, `-choice-seeds`, `-key-own`, `-untold`, `-told-all`; keys: `-no-key-hop`
@@ -2133,6 +2134,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-until-at-key" => Rules { until: Until::AtKey, ..f },
         "-part-drops" => Rules { drops: Drops::Part, ..f },
         "-list-any-cut" => Rules { answers: Answers::AnyCut, ..f },
+        "-list-own-cut" => Rules { answers: Answers::PerCut, ..f },
         "-no-key-hop" => Rules { key_hop: false, ..f },
         _ => return None,
     })

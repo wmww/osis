@@ -419,8 +419,7 @@ fn a_second_writer_answers_beside_the_first_once() {
 // spec/validity.md §2.3 (Addenda): an addendum without its body is still its writer's write,
 // listing nothing. Carol answers Alice's removal of Bob with an addendum; Alice, not holding it,
 // removes Carol; Dave receives the addendum then, invalid, and drops its body. Alice re-grants
-// Carol (§2.5 Re-grant: a later removal listing it would answer that cut alone, the first still
-// refusing it): at Dave it turns valid with its body gone, and reopened and rebuilt indexes judge
+// Carol (§2.5 Re-grant): at Dave it turns valid with its body gone, and reopened and rebuilt indexes judge
 // it alike. Its body, fetched again, then
 // lists Bob's edit, which turns valid.
 #[test]
