@@ -27,6 +27,7 @@ pub(crate) mod signing;
 pub use relay::{Relay, RelayOpened};
 pub(crate) mod set;
 pub(crate) mod missing;
+pub(crate) mod redeliver;
 pub(crate) mod stranded;
 pub(crate) mod units;
 pub use stranded::Stranding;
@@ -101,6 +102,9 @@ pub struct BlobOf {
     /// (`Engine::blob_awaits_secrets`).
     pub salt: [u8; 16],
     pub ais: PartSet,
+    /// The things of the parts it opened (`parts`), from the header as opened: what its
+    /// redelivery reads once the commit is neither held nor pending (`sync::redeliver`).
+    pub things: BTreeSet<Tid>,
     /// What makes the blob again from the commit as held (`Engine::regenerate`): `None` for a blob
     /// that cannot be made again so.
     pub seal: Option<Arc<BlobSeal>>,

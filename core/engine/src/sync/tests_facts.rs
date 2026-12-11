@@ -19,7 +19,7 @@ fn ak(s: &str) -> Ak {
 /// Peer `i` notes blob `b` of `c` holding `parts` as opened (a shared blob unless `copy`).
 fn opened(lp: &mut LocalPeer, i: usize, b: u8, c: &CommitId, parts: &[usize], copy: bool) -> BlobId {
     let (id, c, ps) = (BlobId([b; 32]), *c, parts.iter().copied().collect::<PartSet>());
-    lp.peers[i].engine.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps, sealed: Default::default(), copy, unchecked: false, salt: [0; 16], ais: Default::default(), seal: None })).unwrap();
+    lp.peers[i].engine.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps, sealed: Default::default(), copy, unchecked: false, salt: [0; 16], ais: Default::default(), things: Default::default(), seal: None })).unwrap();
     id
 }
 
@@ -219,7 +219,7 @@ fn a_blob_loses_to_another_by_what_each_carries() {
     let mut noted = |b: u8, parts: &[usize], sealed: &[u8]| {
         let (id, ps) = (BlobId([b; 32]), parts.iter().copied().collect::<PartSet>());
         let sealed = sealed.iter().map(|k| [*k; 32]).collect();
-        e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed, copy, unchecked: false, salt: [0; 16], ais: ps, seal: None })).unwrap();
+        e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed, copy, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
         id
     };
     let (b1, b2, b3, b4, b5, b6, b7, b8) = (noted(1, &[p0], &[]), noted(2, &[p0], &[]), noted(3, &[p0], &[9]), noted(4, &[p0], &[]), noted(5, &[p0, p1], &[9]), noted(6, &[p0], &[]), noted(7, &[p0], &[]), noted(8, &[p0, p1], &[]));
@@ -256,7 +256,7 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate() {
     assert!(body.copy, "a grant's body is a per-unit copy");
     let mut noted = |b: u8, copy: bool| {
         let id = BlobId([b; 32]);
-        e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: body.parts.clone(), sealed: Default::default(), copy, unchecked: false, salt: [0; 16], ais: body.parts.clone(), seal: None })).unwrap();
+        e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: body.parts.clone(), sealed: Default::default(), copy, unchecked: false, salt: [0; 16], ais: body.parts.clone(), things: Default::default(), seal: None })).unwrap();
         id
     };
     let (shared, copy) = (noted(1, false), noted(2, true));
@@ -298,7 +298,7 @@ fn a_strip_names_its_live_parts_and_covers() {
     let noted = |e: &mut crate::Engine, b: u8, c: CommitId, t: Tid| {
         let ps: PartSet = e.header(&c).unwrap().aspects.iter().enumerate().filter(|(_, a)| a.tid == t).map(|(i, _)| i).collect();
         let id = BlobId([b; 32]);
-        e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, seal: None })).unwrap();
+        e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
         id
     };
     let part = |e: &crate::Engine, c: &CommitId, t: Tid, k: &str| e.header(c).unwrap().aspects.iter().position(|a| a.tid == t && a.ak.as_str() == k).unwrap();
@@ -343,7 +343,7 @@ fn a_covered_part_kept_in_history_does_not_strip() {
     let c = e.commit(m).unwrap().unwrap();
     let ps: PartSet = e.header(&c).unwrap().aspects.iter().enumerate().filter(|(_, a)| a.tid == u && a.ak.as_str() == "x:v.0").map(|(i, _)| i).collect();
     let id = BlobId([1; 32]);
-    e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, seal: None })).unwrap();
+    e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
     let mut m = Mutation::new();
     m.set(u, &ak("x:v.0"), &Value::Int(2)).unwrap();
     e.commit(m).unwrap();
@@ -369,7 +369,7 @@ fn a_stripping_blob_carrying_a_missing_part_gives_it() {
     let (p0, p1) = (on("x:a0.0"), on("x:a1.0"));
     let noted = |e: &mut crate::Engine, b: u8, parts: &[usize]| {
         let (id, ps) = (BlobId([b; 32]), parts.iter().copied().collect::<PartSet>());
-        e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, seal: None })).unwrap();
+        e.run(|tx| note_blob(tx, &id, super::BlobOf { commit: c, parts: ps.clone(), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: ps, things: Default::default(), seal: None })).unwrap();
         id
     };
     let (both, purged) = (noted(e, 1, &[p0, p1]), noted(e, 2, &[p1]));

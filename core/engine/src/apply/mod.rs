@@ -363,10 +363,6 @@ pub(crate) fn kept_verdict(p: &osis_store::Pending) -> Option<osis_commit::Signe
 fn check_signature(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, vk: &VerifyingKey, known: Option<osis_commit::Signed>) -> Result<osis_commit::Signed> {
     let _s = osis_base::costs::span("examine: signature");
     let Some(s) = signature(tx.core, id, &blob.sigs, vk, known) else {
-        // the first copy's signature, kept while the author was away: a true copy may be held
-        if tx.core.ix.pending.contains_key(id) {
-            tx.core.name_redeliver(*id);
-        }
         return Err(osis_commit::Error::BadSignature.into());
     };
     Ok(s)
@@ -392,28 +388,12 @@ pub(crate) fn decode_pending(p: &osis_store::Pending) -> Option<CommitBlob> {
     decode(&p.bytes).ok()
 }
 
-/// Each held commit on a thing the node closure came to read whole since the last call, missing a
-/// part on it that a blob of it opened here (taken out as outside the node closure, its pass since
-/// ended: `unreceive_outside`), is wanted redelivered (`Engine::redeliver_feed`): its entries open
-/// again (spec/sync-streams.md §4), as no pull brings a blob held. The first call reads every
-/// held commit. O(what entered and the commits on it).
-fn redeliver_entered(tx: &mut Tx<'_>) {
-    let mut opened: Vec<CommitId> = Vec::new();
-    let came: BTreeSet<Tid> = match tx.core.entered.as_mut() {
-        Some(f) => f.added().into_iter().collect(),
-        None => {
-            tx.core.entered = Some(tx.core.ix.closure.read_feed());
-            // what entered before a restart and was not opened again since
-            let core = &*tx.core;
-            opened.extend(core.ix.commits.keys().filter(|c| core.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().any(|a| crate::retention::needed::whole(core, &a.tid) && missing_opened(core, c, &a.tid)))).copied());
-            BTreeSet::new()
-        }
-    };
-    for t in came.iter().filter(|t| crate::retention::needed::whole(tx.core, t)) {
-        opened.extend(tx.core.on_thing(t).filter(|c| missing_opened(tx.core, c, t)));
-    }
-    for c in opened {
-        tx.core.name_redeliver(c);
+/// Notes what entered the node closure as seen (`entering`): the pend table judges what it
+/// moved.
+fn take_entered(tx: &mut Tx<'_>) {
+    match tx.core.entered.as_mut() {
+        Some(f) => drop(f.added()),
+        None => tx.core.entered = Some(tx.core.ix.closure.read_feed()),
     }
 }
 
@@ -424,7 +404,7 @@ fn redeliver_entered(tx: &mut Tx<'_>) {
 /// moved it. How many were examined. None in a transaction taking one unit alone
 /// (`Core::alone`): they stay given for the next.
 pub(crate) fn take_due(tx: &mut Tx<'_>) -> Result<usize> {
-    redeliver_entered(tx);
+    take_entered(tx);
     if tx.core.alone {
         return Ok(0);
     }
@@ -436,14 +416,7 @@ pub(crate) fn take_due(tx: &mut Tx<'_>) -> Result<usize> {
     Ok(ids.len())
 }
 
-/// Whether held commit `c` counts missing a part on `t` that a blob of it opened here.
-fn missing_opened(core: &crate::engine::Core, c: &CommitId, t: &Tid) -> bool {
-    let Some(m) = core.ix.commits.get(c) else { return false };
-    let blobs: Vec<_> = core.ix.commit_blobs.get(c).into_iter().flatten().filter_map(|b| core.ix.blob_parts.get(b)).collect();
-    m.view.aspects.iter().enumerate().any(|(ai, a)| a.tid == *t && m.missing(ai) && blobs.iter().any(|x| x.parts.contains(&ai)))
-}
-
-/// Whether a member entered the node closure since `redeliver_entered` last looked (its feed, read
+/// Whether a member entered the node closure since `take_entered` last looked (its feed, read
 /// without moving it) and is a member still: one a failed step's rollback took out again is not,
 /// so a write that fails and stays due brings no other round. O(what was logged since).
 pub(crate) fn entering(tx: &Tx<'_>) -> bool {
@@ -558,15 +531,7 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
         // one bad commit never rolls back the round beside it (`set_aside`)
         Err(e) if e.is_fault() => Ok(Some(set_aside(tx, &id, None, &e)?)),
         Err(e) if e.class() == ErrorClass::BadInput => {
-            // a kept first copy proved junk (named in `examine`): a true copy may be held, so the
-            // name and what was opened of the commit stay for its carriers to bring it again
-            // (`Engine::redelivered` lets them go after)
-            if tx.core.redeliver.contains_key(&id) {
-                crate::retention::forget_waiting_leftovers(tx, &id)?;
-                unpend(tx, &id)?;
-            } else {
-                drop_pending(tx, &id)?;
-            }
+            drop_pending(tx, &id)?;
             keys::forget_unchecked(tx, &id)?;
             // secrets read from its boxes go unless something else reads them
             crate::rotation::touch_held(tx, things);
@@ -735,10 +700,6 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
     if !junk.is_empty() {
         // a slot's stored first copy, kept while it could not be checked: a true copy may be held. Not a
         // copy just come (it kept nothing out), nor a part of the wrong class (it has no true copy)
-        let kept_out = |p: &osis_commit::Part| junk.contains(&p.ai) && h.aspects.get(p.ai).is_none_or(fits);
-        if tx.core.ix.pending.contains_key(id) && tx.txn.get_pending(id)?.and_then(|p| CommitBlob::decode_stored(&p.bytes).ok()).is_some_and(|b| b.parts.iter().any(kept_out)) {
-            tx.core.name_redeliver(*id);
-        }
         blob.parts.retain(|p| !junk.contains(&p.ai));
         unjudged.retain(|ai, _| !junk.contains(ai));
         named.retain(|ai, _| !junk.contains(ai));
@@ -1390,11 +1351,6 @@ fn pend_aside(tx: &mut Tx<'_>, id: &CommitId, applied: &CommitBlob, w: Waiting) 
 /// Commit `id` pends no more: its stored bytes go. Whether it was pending.
 fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     let was = tx.core.ix.pending.contains_key(id);
-    // a blob of it opened with a part not checked against the header (its record not held then)
-    // opens again, now checked (`sync::BlobOf::unchecked`)
-    if was && tx.core.ix.commit_blobs.get(id).into_iter().flatten().any(|b| tx.core.ix.blob_parts.get(b).is_some_and(|x| x.unchecked)) {
-        tx.core.name_redeliver(*id);
-    }
     if was {
         set_pending(tx, id, None);
         tx.core.touch();
@@ -1409,8 +1365,9 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
 fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     crate::retention::forget_waiting_leftovers(tx, id)?;
     let was = unpend(tx, id)?;
-    if !tx.core.ix.commits.contains_key(id) {
-        tx.core.redeliver.remove(id);
+    // what was opened of it stays while its entries are owed opening again (`sync::redeliver`:
+    // a kept copy proved bad, a true copy may be held)
+    if !tx.core.ix.commits.contains_key(id) && crate::sync::redeliver::judge(tx.core, id).is_empty() {
         crate::per_unit::opened::forget(tx, id)?;
     }
     Ok(was)
@@ -1656,11 +1613,8 @@ impl Engine {
         Some(h)
     }
 
-    /// A cursor over the commits newly wanted redelivered: their held entries opened again, as
-    /// a part or signature of a pending copy proved junk, when a true copy the first one kept out
-    /// may be held (`with_pending`); a commit forgotten to pend again (`atomic::pend_again`) or
-    /// unpended with a blob opened unchecked (`unpend`); a held commit missing a part a blob of it
-    /// opened on a thing come to be held whole (`redeliver_entered`). A follower starting reads
+    /// A cursor over the commits newly wanted redelivered: their held entries opened again while
+    /// they may bring what the node lacks (`sync::redeliver`). A follower starting reads
     /// `redeliver_wanted` once, then the feed; each commit stays wanted until `redelivered`.
     pub fn redeliver_feed(&self) -> osis_base::memo::Feed<CommitId> {
         self.core.redeliver.feed()

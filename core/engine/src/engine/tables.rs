@@ -55,6 +55,9 @@ tables! {
     resnapshots: crate::retention::resnapshots::Table = |st: &State| crate::retention::resnapshots::table(&st.ix.resnapshots_owed);
     /// The asks table (`sync::missing`), its subjects the held commits and `Indexes::asks`.
     asks: crate::sync::missing::Table = |st: &State| crate::sync::missing::table(&st.ix);
+    /// The redelivery table (`sync::redeliver`), its subjects the commits with blob rows and
+    /// those named.
+    redeliver: crate::sync::redeliver::Table = |st: &State| crate::sync::redeliver::table(&st.ix);
     /// The needed table (`retention::needed`), its subjects the things whose record or secrets
     /// are held and `Indexes::needs_wait`.
     needed: crate::retention::needed::Table = crate::retention::needed::table;

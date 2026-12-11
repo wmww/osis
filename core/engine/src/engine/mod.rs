@@ -649,6 +649,9 @@ indexes! {
     /// Per held commit with a missing part, its ask (`sync::missing`): memory only, an event,
     /// as `passes`.
     pub asks: JMap<CommitId, crate::sync::missing::Ask>,
+    /// Per commit owed redelivery, what it was owed for when last named (`sync::redeliver`):
+    /// memory only, an open names every owed commit again.
+    pub redeliver_found: JMap<CommitId, Arc<crate::sync::redeliver::Owed>>,
     /// Per (thing, holder), a re-seal a stranded report asked for (`sync::stranded`, rows `rs/`):
     /// an event, so no rebuild compares it.
     pub reseal_asks: JMap<(Tid, Tid), crate::sync::stranded::Ask>,
@@ -1059,10 +1062,10 @@ pub struct Core {
     /// a caller compares it before and after a change (an expiry stripping the state in place).
     pub(crate) revivals: u64,
     /// The commits whose held entries are wanted opened again (`Engine::redeliver_feed`), each
-    /// with how many times it was named: sync follows them and lets each go once its entries
-    /// opened (`Engine::redelivered`). Not put back by a rollback: naming one a rollback undid
-    /// costs a look. A name goes with its commit (forgotten, or dropped from pending while not
-    /// applied), so it holds at most one per commit held.
+    /// with how many times it was named: named by the redelivery table (`sync::redeliver`), sync
+    /// follows them and lets each go once its entries opened (`Engine::redelivered`). Not put
+    /// back by a rollback: naming one a rollback undid costs a look. At most one per commit with
+    /// blob rows.
     pub(crate) redeliver: memo::Stamped<CommitId, u64>,
     /// Aspects whose deltas `Engine::commit_forged` replaces by bytes that do not decode.
     pub(crate) forge_bad: BTreeSet<(Tid, Ak)>,
@@ -1184,10 +1187,8 @@ pub struct Core {
     /// waiting part's last carrier gone). In memory only: an open starts it empty, so a strong then pulls
     /// anew.
     pub brought: BTreeMap<Tid, u64>,
-    /// The (context, thing) members entering the node closure since the last transaction's end
-    /// (`apply::redeliver_entered`): a held commit missing a part on one that a blob of it opened is
-    /// wanted redelivered (a thing kept in a blind store read again enters a read context). `None` until
-    /// the first such end, which reads every held commit.
+    /// The (context, thing) members entering the node closure since the pend table's acts last
+    /// ran (`apply::take_entered`): while one did, the flows run again (`apply::entering`).
     pub(crate) entered: Option<memo::Feed<Tid>>,
     /// While `Some` (a tick round's expiries): the rebuilds asked, one per aspect, run once
     /// when it ends (`apply::run_batched`).
@@ -2956,6 +2957,8 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // transaction
     r = then(r, || crate::retention::drops::settle(tx));
     r = then(r, || crate::sync::missing::settle(tx));
+    // the entries owed opening again, named for sync (`sync::redeliver`)
+    r = then(r, || crate::sync::redeliver::settle(tx));
     if !tx.txn.is_memory() {
         // the tables below read the held writes from the rows
         r = then(r, || crate::retention::bounds::settle_changed(tx));

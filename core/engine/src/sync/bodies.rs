@@ -19,7 +19,7 @@ use std::sync::Arc;
 /// `bp/` + commit ID + blob ID: flags (one byte: 1 a per-unit copy, 2 unchecked), its prefix
 /// salt (16 bytes), the aspects its sections list and the parts it holds (each a count, u32, then
 /// u32 each), the digests of the sections it holds that this node did not open (a count, then 32
-/// bytes each; `BlobOf`), then its seal (`BlobSeal`): absent, or the blob's length (u64), key (32
+/// bytes each; `BlobOf`), the things of its parts (a count, then 15 bytes each), then its seal (`BlobSeal`): absent, or the blob's length (u64), key (32
 /// bytes) and each section (`seal_bytes`).
 pub(crate) const BLOB_PARTS: &[u8] = b"bp/";
 
@@ -48,6 +48,8 @@ fn encode_row(row: &BlobOf) -> Vec<u8> {
     put_indices(&mut v, row.parts.iter().copied());
     v.extend((row.sealed.len() as u32).to_be_bytes());
     v.extend(row.sealed.iter().flatten());
+    v.extend((row.things.len() as u32).to_be_bytes());
+    row.things.iter().for_each(|t| v.extend(t.as_bytes()));
     if let Some(seal) = &row.seal {
         v.extend(seal.len.to_be_bytes());
         v.extend(seal.key.expose());
@@ -90,8 +92,11 @@ fn decode_row(commit: CommitId, v: &[u8]) -> Option<BlobOf> {
     let (ais, rest) = indices(rest)?;
     let (parts, rest) = indices(rest)?;
     let (n, rest) = rest.split_first_chunk::<4>()?;
-    let (sealed, mut rest) = rest.split_at_checked(u32::from_be_bytes(*n) as usize * 32)?;
+    let (sealed, rest) = rest.split_at_checked(u32::from_be_bytes(*n) as usize * 32)?;
     let sealed: SealedSet = sealed.as_chunks::<32>().0.iter().copied().collect();
+    let (n, rest) = rest.split_first_chunk::<4>()?;
+    let (things, mut rest) = rest.split_at_checked(u32::from_be_bytes(*n) as usize * 15)?;
+    let things: BTreeSet<Tid> = things.as_chunks::<15>().0.iter().map(|t| Tid::from_bytes(*t)).collect();
     let seal = match rest.split_first_chunk::<8>() {
         None if rest.is_empty() => None,
         None => return None,
@@ -130,7 +135,7 @@ fn decode_row(commit: CommitId, v: &[u8]) -> Option<BlobOf> {
             Some(Arc::new(super::BlobSeal { len: u64::from_be_bytes(*len), key: osis_crypto::Secret32::from_bytes(*key), sections, blocks }))
         }
     };
-    Some(BlobOf { commit, parts, sealed, copy: flags & 1 != 0, unchecked: flags & 2 != 0, salt: *salt, ais, seal })
+    Some(BlobOf { commit, parts, sealed, copy: flags & 1 != 0, unchecked: flags & 2 != 0, salt: *salt, ais, things, seal })
 }
 
 /// A count (u32) then each index (u32).
@@ -752,6 +757,12 @@ impl Engine {
         Ok(this)
     }
 
+    /// The things of held commit `c`'s parts `parts` (`BlobOf::things`).
+    fn parts_things(&self, c: &CommitId, parts: &PartSet) -> BTreeSet<Tid> {
+        let Some(m) = self.core.ix.commits.get(c) else { return BTreeSet::new() };
+        parts.iter().filter_map(|ai| m.view.aspects.get(*ai).map(|a| a.tid)).collect()
+    }
+
     /// Blob `b` as this node opened or sealed it.
     pub fn blob_of(&self, b: &BlobId) -> Option<Arc<BlobOf>> {
         self.core.ix.blob_parts.get(b).cloned()
@@ -945,7 +956,7 @@ impl Engine {
         let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, b.order)?;
         // a section copied verbatim that this node never opened counts by its bytes, whatever of
         // its parts it holds from another blob (spec/sync-compaction.md §1 Only what the node checked)
-        let mut row = BlobOf { commit: *c, parts: sealed.parts.iter().copied().collect(), sealed: sealed.unopened.clone(), copy: b.to_unit, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), seal: sealed.seal.clone() };
+        let mut row = BlobOf { commit: *c, parts: sealed.parts.iter().copied().collect(), sealed: sealed.unopened.clone(), copy: b.to_unit, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), things: BTreeSet::new(), seal: sealed.seal.clone() };
         if !unopened.is_empty() {
             let env = osis_commit::Envelope::decode(&osis_blob::open_commit(&sealed.blob, &sealed.key)?.1)?;
             for sec in env.sections.iter().filter(|sec| unopened.contains(&sec.digest())) {
@@ -953,6 +964,7 @@ impl Engine {
                 row.parts.retain(|ai| !sec.ais.contains(ai));
             }
         }
+        row.things = self.parts_things(c, &row.parts);
         let bid = sealed.id;
         self.run(|tx| note_blob(tx, &bid, row))?;
         Ok(Some((sealed, wrap)))
@@ -1159,7 +1171,8 @@ impl Engine {
         }
         let Some(w) = self.cert_wrap_secret(t, Some((c, &parts)), Cert::Copy(c))? else { return Ok(None) };
         let wrap = osis_crypto::wrap(&w, &sealed.id, &sealed.key, meta.order)?;
-        let row = BlobOf { commit: *c, parts: meta.parts.clone(), sealed: SealedSet::new(), copy: true, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), seal: sealed.seal.clone() };
+        let things = self.parts_things(c, &meta.parts);
+        let row = BlobOf { commit: *c, parts: meta.parts.clone(), sealed: SealedSet::new(), copy: true, unchecked: false, salt: sealed.salt, ais: sealed.ais.iter().copied().collect(), things, seal: sealed.seal.clone() };
         let bid = sealed.id;
         self.run(|tx| note_blob(tx, &bid, row))?;
         Ok(Some((sealed, wrap)))
@@ -1370,7 +1383,8 @@ impl Engine {
         // a blob opened before its header lists resolve here checked no commitment of its prefix
         // and opened no section (spec/commits.md §4): it opens again, checked, once they do
         let seal = Some(Arc::new(super::BlobSeal { len: bytes.len() as u64, key: key.clone(), sections: opened.seals.clone(), blocks: opened.blocks.clone() }));
-        let row = BlobOf { commit: id, parts, sealed, copy: opened.copy, unchecked: !unchecked.is_empty() || h.is_none(), salt: opened.salt, ais: opened.ais.iter().copied().collect(), seal };
+        let things = parts.iter().filter_map(|ai| h.as_ref()?.aspects.get(*ai).map(|a| a.tid)).collect();
+        let row = BlobOf { commit: id, parts, sealed, copy: opened.copy, unchecked: !unchecked.is_empty() || h.is_none(), salt: opened.salt, ais: opened.ais.iter().copied().collect(), things, seal };
         let b = *blob;
         self.run(|tx| note_blob(tx, &b, row))?;
         Ok(Opened::Commit(id, ingested))

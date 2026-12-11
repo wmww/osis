@@ -1,0 +1,203 @@
+//! Redelivery (spec/commits.md §4 Copies; spec/sync-streams.md §4 Fill order): the entries of a
+//! commit that a blob of it opened here are opened again, by sync (`Engine::redeliver_feed`),
+//! while the node lacks something they may bring:
+//! - a part a blob of it opened, missing from the held commit, on a thing held whole now (taken
+//!   out as outside the node closure, its thing entered since);
+//! - a thing a blob of it opened a part on, held whole now, the commit neither held nor pending
+//!   (forgotten to pend again, `apply::atomic::pend_again`; thrown out as bad);
+//! - a blob of it opened short of a check (`BlobOf::unchecked`), the commit no longer pending:
+//!   it opens again checked, and a kept copy that proved bad is judged again from the copies the
+//!   store holds.
+//!
+//! Each commit with blob rows has its verdict (`judge`, the redelivery table); the act names it
+//! for sync where the verdict owes something it was not named for (`Indexes::redeliver_found`,
+//! what it was owed when last named), so a reopening that brings nothing names it no more, and
+//! an input moving again (a thing leaving and entering) names it again. A commit owed nothing is
+//! named no more, its openings kept for the reopening gone where it is neither held nor pending.
+//! Names and what they were owed for are memory only: an open names every owed commit once.
+
+use crate::engine::{State, Tx};
+use crate::error::Result;
+use osis_base::memo::Verdicts;
+use osis_base::{BlobId, CommitId, Tid};
+use std::collections::BTreeSet;
+use std::sync::Arc;
+
+/// One thing a commit's entries may bring (`judge`).
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Ground {
+    /// A part of the held commit, missing, that a blob opened, its thing held whole.
+    Part(usize),
+    /// A thing held whole that a blob opened a part on, the commit neither held nor pending.
+    Thing(Tid),
+    /// A blob opened short of a check, the commit not pending.
+    Unchecked(BlobId),
+}
+
+/// What a commit's entries may bring: empty when nothing.
+pub type Owed = BTreeSet<Ground>;
+
+/// The table's place in the fixed order (`memo::Verdicts`): no table reads its names.
+pub(crate) const STRATUM: u8 = 7;
+
+/// The redelivery table (`Tables::redeliver`).
+pub(crate) type Table = Verdicts<CommitId, Owed>;
+
+/// A new table, its subjects the commits with blob rows and those named.
+pub(crate) fn table(ix: &crate::engine::Indexes) -> Table {
+    Verdicts::new("redeliver", STRATUM, ix.commit_blobs.feed(), ix.commit_blobs.removals()).also(ix.redeliver_found.feed(), ix.redeliver_found.removals())
+}
+
+/// What commit `c`'s entries may bring (the module doc).
+pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("redeliver: judged", 1);
+    let rows: Vec<(BlobId, Arc<super::BlobOf>)> = st.ix.commit_blobs.get(c).into_iter().flatten().filter_map(|b| Some((*b, st.ix.blob_parts.get(b)?.clone()))).collect();
+    let pending = st.ix.pending.contains_key(c);
+    let whole = |t: &Tid| crate::retention::needed::whole(st, t);
+    let mut owed = Owed::new();
+    if !pending {
+        owed.extend(rows.iter().filter(|(_, r)| r.unchecked).map(|(b, _)| Ground::Unchecked(*b)));
+    }
+    match st.ix.commits.get(c) {
+        Some(m) => {
+            let opened = rows.iter().flat_map(|(_, r)| r.parts.iter().copied());
+            owed.extend(opened.filter(|ai| m.missing(*ai) && m.view.aspects.get(*ai).is_some_and(|a| whole(&a.tid))).map(Ground::Part));
+        }
+        None if !pending => owed.extend(rows.iter().flat_map(|(_, r)| r.things.iter()).filter(|t| whole(t)).map(|t| Ground::Thing(*t))),
+        None => {}
+    }
+    owed
+}
+
+/// Whether what `c` was last named for is verdict `v`.
+fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Owed) -> bool {
+    tx.core.ix.redeliver_found.get(c).map_or(v.is_empty(), |f| **f == *v)
+}
+
+/// At a transaction's end: each commit whose entries may bring what they were not named for is
+/// named (`Core::name_redeliver`), and one owed nothing is named no more.
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+    let Some(mut t) = tx.core.tables.redeliver.take() else { return Ok(()) };
+    if !t.may_be_due() {
+        tx.core.tables.redeliver = Some(t);
+        return Ok(());
+    }
+    let due = t.due(tx, |tx, c| tx.core.ix.commit_blobs.contains_key(c) || tx.core.ix.redeliver_found.contains_key(c), |tx, c| judge(tx.core, c), agrees);
+    let out: Vec<(CommitId, Owed)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
+    tx.core.tables.redeliver = Some(t);
+    for (c, v) in out {
+        if v.is_empty() {
+            tx.core.ix.redeliver_found.remove(&c);
+            tx.core.redeliver.remove(&c);
+            if !tx.core.ix.commits.contains_key(&c) && !tx.core.ix.pending.contains_key(&c) {
+                crate::per_unit::opened::forget(tx, &c)?;
+            }
+            continue;
+        }
+        if !tx.core.ix.redeliver_found.get(&c).is_some_and(|f| v.is_subset(f)) {
+            tx.core.name_redeliver(c);
+        }
+        tx.core.ix.redeliver_found.insert(c, Arc::new(v));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::super::bodies::note_blob;
+    use super::super::BlobOf;
+    use crate::Mutation;
+    use crate::local_peer::LocalPeer;
+    use osis_base::{BlobId, CommitId, Tid};
+    use std::collections::BTreeSet;
+
+    const T0: osis_base::Time = osis_base::Time(1_700_000_000_000);
+
+    /// One node with a thing of its own, held whole (`lp`, the thing).
+    fn node() -> (LocalPeer, Tid) {
+        let mut lp = LocalPeer::new(1, 0, T0).unwrap();
+        let e = &mut lp.peers[0].engine;
+        let mut m = Mutation::new();
+        let t = e.new_thing(&mut m, e.tid());
+        e.commit(m).unwrap().unwrap();
+        (lp, t)
+    }
+
+    /// Peer 0 notes blob `b` of `c` as opened, a part on each of `things`, `unchecked` or not.
+    fn opened(lp: &mut LocalPeer, b: BlobId, c: CommitId, things: &[Tid], unchecked: bool) {
+        let row = BlobOf { commit: c, parts: BTreeSet::from([0]), sealed: Default::default(), copy: false, unchecked, salt: [0; 16], ais: BTreeSet::from([0]), things: things.iter().copied().collect(), seal: None };
+        lp.peers[0].engine.run(|tx| note_blob(tx, &b, row)).unwrap();
+    }
+
+    // spec/sync-streams.md §4 Fill order (an entry of a commit neither held nor pending opens again
+    // as its thing comes to be held whole): a blob of such a commit with a part on a thing held
+    // whole names it, once; a reopening that brings nothing names it no more; owed nothing (its
+    // thing not held whole) it is named no more, and owed again it is named again. Fails if the
+    // verdict is acted on as an edge (never named again) or every end names it (named again after
+    // its reopening).
+    #[test]
+    fn a_commit_neither_held_nor_pending_is_named_while_a_thing_it_opened_on_is_held_whole() {
+        let (mut lp, t) = node();
+        let (b, c) = (BlobId([9; 32]), CommitId([7; 32]));
+        opened(&mut lp, b, c, &[t], false);
+        let e = &mut lp.peers[0].engine;
+        let n = e.redeliver_naming(&c).expect("named");
+        e.redelivered(&c, n).unwrap();
+        e.run(|_| Ok(())).unwrap();
+        assert_eq!(e.redeliver_naming(&c), None, "reopened, owed nothing new");
+        let away = Tid::from_bytes([3; 15]);
+        opened(&mut lp, b, c, &[away], false);
+        assert_eq!(lp.peers[0].engine.redeliver_naming(&c), None, "a thing not held whole: owed nothing");
+        opened(&mut lp, b, c, &[t], false);
+        assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "owed again: named again");
+    }
+
+    // spec/commits.md §4 Copies (a copy that proves not to match goes, and the node judges again the
+    // copies it holds as blobs), BlobOf::unchecked: a blob opened short of a check names its commit
+    // once it is not pending, held or not, and checked it is named no more. Fails without the
+    // unchecked clause.
+    #[test]
+    fn a_blob_opened_unchecked_names_its_commit_not_pending() {
+        let (mut lp, _) = node();
+        let e = &mut lp.peers[0].engine;
+        let mut m = Mutation::new();
+        e.new_thing(&mut m, e.tid());
+        let held = e.commit(m).unwrap().unwrap();
+        for c in [held, CommitId([7; 32])] {
+            let b = BlobId([c.0[0]; 32]);
+            opened(&mut lp, b, c, &[], true);
+            assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "{c:?} named");
+            opened(&mut lp, b, c, &[], false);
+            assert_eq!(lp.peers[0].engine.redeliver_naming(&c), None, "checked: named no more");
+        }
+    }
+
+    // notes/principles.md, Check scaling: an edit on a thing judges no commit's redelivery, however
+    // many commits with blob rows read whether it is held whole (n and 10n). Fails if the verdict
+    // reads wider than its rows, the held commit and the things' holding.
+    #[test]
+    fn an_edit_judges_no_redelivery() {
+        let work = |n: u8| {
+            let (mut lp, t) = node();
+            let e = &mut lp.peers[0].engine;
+            e.run(|tx| {
+                for i in 0..n {
+                    let (b, c) = (BlobId([i; 32]), CommitId([i; 32]));
+                    let row = BlobOf { commit: c, parts: BTreeSet::from([0]), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], ais: BTreeSet::from([0]), things: BTreeSet::from([t]), seal: None };
+                    note_blob(tx, &b, row)?;
+                }
+                Ok(())
+            })
+            .unwrap();
+            assert_eq!(e.redeliver_wanted().len(), usize::from(n), "each named");
+            osis_base::costs::take();
+            let mut m = Mutation::new();
+            m.set(t, &osis_base::Ak::new("x:a.0").unwrap(), &osis_base::Value::Int(1)).unwrap();
+            lp.peers[0].commit(m).unwrap();
+            osis_base::costs::take().iter().filter(|x| x.0 == "redeliver: judged").map(|x| x.2).sum::<u64>()
+        };
+        assert_eq!((work(20), work(200)), (0, 0));
+    }
+}

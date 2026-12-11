@@ -67,7 +67,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     if marks {
         crate::sync::bodies::forget(tx, id)?;
     }
-    tx.core.redeliver.remove(id);
     // its blob waits (an applied memory commit's trees)
     tx.core.walks.drop_all(id);
     // a memory commit's held parts go with it: what they link joins the freed sets
