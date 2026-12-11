@@ -1641,11 +1641,13 @@ impl Engine {
             }
             _ => {}
         }
-        if self.core.ix.commits.contains_key(id) || self.core.ix.pending.contains_key(id) {
-            return Ok(());
-        }
+        // a transaction's end lets go what it was named for, where it is owed nothing now
+        // (`sync::redeliver::settle`)
         let id = *id;
-        self.run(|tx| crate::per_unit::opened::forget(tx, &id))
+        self.run(|tx| match tx.core.ix.commits.contains_key(&id) || tx.core.ix.pending.contains_key(&id) {
+            true => Ok(()),
+            false => crate::per_unit::opened::forget(tx, &id),
+        })
     }
 
     /// Whether copy `copy` of commit `id` holds a part that went from the node (spec/history.md §8:

@@ -10,13 +10,15 @@
 //!   store holds.
 //!
 //! Each commit with blob rows has its verdict (`judge`, the redelivery table); the act names it
-//! for sync where the verdict owes something it was not named for (`Indexes::redeliver_found`,
-//! what it was owed when last named), so a reopening that brings nothing names it no more, and
-//! an input moving again (a thing leaving and entering) names it again. A commit owed nothing
-//! loses what it was named for, and its openings where it is neither held nor pending; its name
-//! stays until sync opens it (`Engine::redelivered`), so the names are a superset of the owed
-//! whatever a rollback puts back (`redeliver_found` is, the names are not). Names and what they
-//! were named for are memory only: an open names every owed commit once.
+//! for sync where the verdict owes something it was not named for (`Indexes::redeliver_found`),
+//! so a reopening that brings nothing names it no more, and an input moving again (a thing
+//! leaving and entering) names it again once its name went. While named, what it was named for
+//! stays named for: the reopening to come covers it, so a ground the reopening itself takes away
+//! and brings back names it no more. A name never goes in a transaction (sync lets it go,
+//! `Engine::redelivered`), so the names cover the owed whatever a rollback puts back; a commit
+//! owed nothing and no longer named loses what it was named for, and its openings where it is
+//! neither held nor pending. Names and what they were named for are memory only: an open names
+//! every owed commit once.
 
 use crate::engine::{State, Tx};
 use crate::error::Result;
@@ -78,7 +80,7 @@ fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Owed) -> bool {
 }
 
 /// At a transaction's end: each commit whose entries may bring what they were not named for is
-/// named (`Core::name_redeliver`), and one owed nothing loses what it was named for.
+/// named (`Core::name_redeliver`); what each is named for follows (the module doc).
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut t) = tx.core.tables.redeliver.take() else { return Ok(()) };
     if !t.may_be_due() {
@@ -89,17 +91,24 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let out: Vec<(CommitId, Owed)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
     tx.core.tables.redeliver = Some(t);
     for (c, v) in out {
-        if v.is_empty() {
-            tx.core.ix.redeliver_found.remove(&c);
-            if !tx.core.ix.commits.contains_key(&c) && !tx.core.ix.pending.contains_key(&c) {
-                crate::per_unit::opened::forget(tx, &c)?;
-            }
-            continue;
-        }
-        if !tx.core.ix.redeliver_found.get(&c).is_some_and(|f| v.is_subset(f)) {
+        let found = tx.core.ix.redeliver_found.get(&c).cloned().unwrap_or_default();
+        if !v.is_subset(&found) {
             tx.core.name_redeliver(c);
         }
-        tx.core.ix.redeliver_found.insert(c, Arc::new(v));
+        // while named, what it was named for stays covered by the reopening to come: a ground
+        // gone and back meanwhile (as that reopening itself may move it) names it no more
+        let covered: Owed = match tx.core.redeliver.contains_key(&c) {
+            true => found.union(&v).cloned().collect(),
+            false => v,
+        };
+        if !covered.is_empty() {
+            tx.core.ix.redeliver_found.insert(c, Arc::new(covered));
+            continue;
+        }
+        tx.core.ix.redeliver_found.remove(&c);
+        if !tx.core.ix.commits.contains_key(&c) && !tx.core.ix.pending.contains_key(&c) {
+            crate::per_unit::opened::forget(tx, &c)?;
+        }
     }
     Ok(())
 }
@@ -209,6 +218,28 @@ mod tests {
             e.redeliver_naming(&c).is_some()
         };
         assert_eq!((named(true), named(false)), (true, false));
+    }
+
+    // The module doc (while named, what it was named for stays named for): a ground going and
+    // coming back while the commit is named, as its reopening may move it, leaves the naming as
+    // it was, so sync's `redelivered` lets it go; once the name went, the ground coming back
+    // names it again. Fails if the act names it anew while named (each reopening that flips its
+    // own ground names it again, without end).
+    #[test]
+    fn a_ground_back_while_named_names_it_no_more() {
+        let (mut lp, _) = node();
+        let (b, c) = (BlobId([9; 32]), CommitId([7; 32]));
+        opened(&mut lp, b, c, &[], true);
+        let n = lp.peers[0].engine.redeliver_naming(&c).expect("named");
+        opened(&mut lp, b, c, &[], false);
+        opened(&mut lp, b, c, &[], true);
+        let e = &mut lp.peers[0].engine;
+        assert_eq!(e.redeliver_naming(&c), Some(n), "back while named: as it was");
+        e.redelivered(&c, n).unwrap();
+        assert_eq!(e.redeliver_naming(&c), None);
+        opened(&mut lp, b, c, &[], false);
+        opened(&mut lp, b, c, &[], true);
+        assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "back once the name went: named again");
     }
 
     // Core::redeliver (never removed in a transaction): a transaction that finds a named commit
