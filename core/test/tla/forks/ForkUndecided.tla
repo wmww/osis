@@ -45,7 +45,7 @@
 \*   epoch (TRUE, an earlier draft) or the epoch's own (FALSE, the rule).
 \* Ign: nodes that do not hold the fork at first (they hold their own side's
 \*   keyset and take nothing naming the other's until they learn).
-\* ZRule (a grant through X's grant, notes/forks-principle.md, Build plan): a
+\* ZRule (a grant through X's grant, notes/forks-principle.md, The path rules): a
 \*   member of X on a side grants Z read on Y through a held grant of X
 \*   (valid only on its own side: P on p, Q on z); it carries no box (the member
 \*   holds no keys of Y by X's grant there), and Bob or Carol, holding Y, seals Z

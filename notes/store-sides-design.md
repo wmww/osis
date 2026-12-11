@@ -1,12 +1,7 @@
 # Store sides
-> Summary: A node keeping a unit in a blind store judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for reading only (opens and fetches, never writes). The cliff left (issues/store-sides-found.md) and the rules outside the fork subsystem.
+> Summary: A node keeping a unit in a blind store judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for reading only (opens and fetches, never writes). The cliffs left (`SIDES_MAX`, the per-author reading cap).
 
-Principle: notes/forks-principle.md (The store).
-
-## The rule
-**A node keeping a unit in a blind store has no side there. It holds and opens for every side, and judges each operation by the sides of the unit, taking it where one side takes it whole.**
-
-Three parts, each one mechanism:
+The rule and what each operation takes: notes/forks-principle.md (The store). A node keeping a unit in a blind store has no side there; this note is how it is built, in three parts, each one mechanism:
 1. **Judging is by sides**, through one view.
 2. **Holding and opening are blind to sides.**
 3. **Every entry is of what admitted it.**
@@ -52,7 +47,7 @@ What it costs: an honest node that lost a role holds, for reading only, a secret
 - It opens every side's role entries with whatever sync secrets its boxes give. A side's reader any number of rotations behind is served each in turn.
 - A role commit gives where it gives on some side. Every role commit brought is held, so this needs no rule today; a later bound (issues/resource-limits.md) must charge only what gives on no side.
 - It keeps a unit, and its sync secrets, while some side gives its things sync there (`role_here`), and serves only the sides that do: a side that removed the store's holder is not served there, and the other side's readers keep their store.
-- The reading-only caps count a store's other-side secrets like any secret for reading only (spec/keys.md §9: `MAX_READING` per role, `MAX_READING_PER_AUTHOR` per author, and the things held through such secrets alone). Each goes with its source commit, so a side's rotator whose rotations the store holds unapplied past the per-author cap leaves that side's head behind there: a cliff, written in notes/forks-principle.md (What leaks). Exempting secrets of epochs some side takes in would need the trials inside ingest, which runs in a transaction.
+- The reading-only caps count a store's other-side secrets like any secret for reading only (spec/keys.md §9: `MAX_READING` per role, `MAX_READING_PER_AUTHOR` per author, and the things held through such secrets alone). Each goes with its source commit, so a side's rotator whose rotations the store holds unapplied past the per-author cap leaves that side's head behind there: a cliff. Exempting secrets of epochs some side takes in would need the trials inside ingest, which runs in a transaction.
 
 ## 3. Every entry is of what admitted it
 A store keeps, per entry, the verdict that admitted it:
@@ -65,14 +60,12 @@ An entry is taken by the sides that take its epoch in, or on which its commit gi
 Left as it is: the deposit budget is one per unit, so one side's deposits can fill it, as either side can fill the unit's cap.
 
 ## `SIDES_MAX`
-A bound is needed in any design that serves more than one reading: each side costs a walk and a trial, and a party of a fork can make forks freely. Sides are the trust assignments of the forks reaching a thing (`State::forks_reaching`), so forks on unrelated things add, never multiply; past `SIDES_MAX` (64) assignments of one group, those trusting fewest forks are tried. The cliff that remains: seven or more forks reaching one thing kept in a blind store. Then the sides trusting most of them go unserved at that store, and a removed admin's backdated lowerings each add a fork, so the side of an admin that made all of its own lowerings is the 128th assignment of 64. Its readers find the store refusing their stamps and their head.
+Enumerating sides needs a bound: each side costs a walk and a trial, and a party of a fork can make forks freely. Sides are the trust assignments of the forks reaching a thing (`State::forks_reaching`), so forks on unrelated things add, never multiply; past `SIDES_MAX` (64) assignments of one group, those trusting fewest forks are tried. The cliff that remains: seven or more forks reaching one thing kept in a blind store. Then the sides trusting most of them go unserved at that store, and a removed admin's backdated lowerings each add a fork, so the side of an admin that made all of its own lowerings is the 128th assignment of 64. Its readers find the store refusing their stamps and their head.
 
-Rotations stating their side move the cliff rather than remove it; judging by each epoch's own side removes it (issues/store-sides-found.md).
-
-## Rules outside the fork subsystem
-The same five as notes/forks-principle.md lists. "Every judgement of a unit made over its readings" is the one store rule, covering holding and entries. What a box gives is a keys rule with no fork words. The subsystem's store question is one: the readings of a thing.
+An arbitrary cap a hostile party pushes toward is a bug (notes/principles.md). Rotations stating their side move the cliff rather than remove it; judging by each epoch's own side removes it, and the bound with it (issues/store-sides-found.md).
 
 ## Where it is built
 - What a box gives: spec/keys.md §9 Reading-only secrets; the rotation oracle (`rotation::tests_property`) counts only secrets held for a role; nothing is signed with a secret held for reading only.
 - Entries of their epoch: a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `Readings::deletes`.
-- The view: `sides::Readings`, the layering rule, `role_here` through layer 1 (osis-sync `forks::a_store_serves_every_side_of_a_fork_plain`); walks and trials per group of forks reaching a thing.
+- The view: `sides::Readings`, the layering rule, `role_here` through layer 1; walks and trials per group of forks reaching a thing.
+- Test: osis-sync `forks::a_store_serves_every_side_of_a_fork_plain` (each side's readers served through the store, one of them caught up from three rotations behind, no cross-side key, a removed party's Delete of the other side's entries refused, and a store whose holder one side removed serving the other; fails with the store on its own reading, with any head key deleting, with one head sync key of the head, with a reader behind its side's head left unserved, or with the store's role read on its own reading alone).

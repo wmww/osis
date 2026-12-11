@@ -1,5 +1,5 @@
 # Secret status
-> Summary: Design, not built. A node records only which commits gave it each secret; whether the secret is held for its role, for opening, or dropped is read from those commits' verdicts now and the node's roles now, never fixed when it is taken. A judged-void grant keeps nothing. What each action needs, the rule, what it deletes, the tests it changes, and the call for Tess.
+> Summary: Design, not built. A node records only which commits gave it each secret; whether the secret is held for its role, for opening, or dropped is read from those commits' verdicts now and the node's roles now, never fixed when it is taken. A judged-void grant keeps nothing. What each action needs, the rule, what it deletes, the tests it changes.
 
 To build: issues/void-grant-secret-status.md. Spec today: spec/keys.md §9 Reading-only secrets, §15.
 
