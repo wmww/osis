@@ -45,6 +45,9 @@ Every debug-build test runs these, so every test is also an incremental-equals-f
 ## Probes of state in the world
 `osis::internals::held_entries(db, unit)`: the entries a node's sync store holds under a unit, with their wraps; the world's `read_secrets` and `opened_by` try a node's read secrets on them (notes/test-design.md, The world). `internals::record_history` and `forensic` (the world's `record`, `forensic`): the forensic attack on a node's `MemStore`.
 
+## Module layer hooks
+`#[doc(hidden)] pub` on osis-sync's module types, for their layer tests (notes/test-design.md, Target): `Session::last_ids` (the last request ids given, so a wrap is reachable), `Leave::judged`, `Read::pieces_followed`, `Dials::why`/`work`.
+
 ## Why kept and row dumps
 Debug builds, for a count, retention, role or read failure (`engine/explain.rs`); osis-sync's `World` has each per node.
 - `Engine::why_kept(t)` (rooted, or the chain of needs), `Engine::rows(prefix, tid)` (decoded rows; `World::rows` adds the sync store's), `Engine::why_role(t)` (roles, paths, secrets, `lost_due`'s clauses, the retain decision), `Engine::describe_commit(c)`, `World::unit_tids_of(t)`, `World::members_of(t)`.
