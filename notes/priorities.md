@@ -12,19 +12,22 @@
 
 ## The work
 Toward an alpha candidate: every big design decision made, built in roughly its final form, working. The bar for a candidate: dogfood runs on current main and is used; every promise on the board is tested or disabled on a named issue; the adversarial review is done.
-1. **Decisions open**: the privacy session with Tess (Waiting on Tess; three of the four promises broken at the root); what a pass is (issues/diverged-while-held.md, the arrival rule under trace; convergence, the fourth); stores by an epoch's own side (issues/store-sides-found.md).
-2. **Forks** (vision/forks.md): the pending state (issues/no-order-takes-the-backdaters-side.md), then a default side by own admin (issues/default-side-by-own-admin.md). Network-wide resolution waits on its gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
-3. **Verdicts** (notes/verdicts-design.md, Left): every arrival inside a pass, redelivery, compaction's dues, timeline grain, validity, the sync remnants, convergence piece 3, the timer feed.
-4. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking.
-5. **Secret status** (notes/secret-status-design.md, issues/void-grant-secret-status.md): a void grant keeps nothing; re-enables four tests.
-6. **Reads never wait on sync** (notes/snapshot-reads-design.md): `role_on` on views, read-side expiry, the other osis reads on `View`, osis and kit on views.
-7. **No designated node** (issues/waits-on-a-designated-node.md).
-8. **Work in proportion to change**: the worst of issues/work-grows-past-change.md (minting cost growing with what is held, issues/many-things-cost.md).
-9. **Open bugs**: issues/stranger-pends-removed-readers-commit.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/carried-logging-unbuilt.md, the hand worlds on issues/differential-classes.md.
-10. **Dogfood on main** (notes/dogfood.md), then **the adversarial review** across keys, forks and convergence.
+1. **Decisions open**: the privacy session with Tess (Waiting on Tess; three of the four promises broken at the root); stores by an epoch's own side (issues/store-sides-found.md); whether a node opens a thing it wants on its own proof (issues/granted-strong-target-unfound.md).
+2. **Epochs and opens**: one rule for which epochs take a write in, the vouched and backdated faces (issues/vouched-epoch-taken-in-before-its-rotation-commit.md, issues/backdated-rewrite-takes-an-epoch.md, issues/writer-rotation-picks-readers.md); opens judged from the credentials proven (notes/opens-verdict-design.md, issues/opens-as-a-verdict.md), which the re-grant faces wait on (issues/claimants-moved-while-away.md, issues/older-proofs-served-out-one-by-one.md).
+3. **Forks** (vision/forks.md): the pending state (issues/no-order-takes-the-backdaters-side.md), then a default side by own admin (issues/default-side-by-own-admin.md). Network-wide resolution waits on its gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
+4. **Verdicts** (notes/verdicts-design.md, Build order, Left): timeline grain, then validity and addenda; sync's remnants and the record-blob face; timers.
+5. **The peer-fault boundary's rest**: a local sync write's transaction end sets a faulting table key aside (issues/local-engine-calls-without-set-aside.md); large values' chunk reads (issues/store-failures-swallowed.md).
+6. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking.
+7. **Secret status** (notes/secret-status-design.md, issues/void-grant-secret-status.md): a void grant keeps nothing; re-enables four tests.
+8. **Reads never wait on sync** (notes/snapshot-reads-design.md): engine views finished, then osis and kit on views.
+9. **No designated node** (issues/waits-on-a-designated-node.md).
+10. **Work in proportion to change**: the worst of issues/work-grows-past-change.md (minting cost growing with what is held, issues/many-things-cost.md).
+11. **Open bugs**: issues/world-pends-on-an-epoch-at-quiet.md (a full-breadth seed failing on main), issues/stranger-pends-removed-readers-commit.md (re-enable its passing first shape; the mirror shape fails), the hand worlds on issues/differential-classes.md (one now passes), issues/redeemable-reads-no-keyset.md, issues/rotations-first-or-last-pends.md, issues/live-bound-passed-while-down.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/carried-logging-unbuilt.md.
+12. **Notifications** (notes/notifications-design.md, issues/notifications-unbuilt.md) once Tess answers its questions.
+13. **Dogfood on main** (notes/dogfood.md), then **the adversarial review** across keys, forks and convergence.
 
 ## Tests
-One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): measure the properties step 1 left; grow the promise board (14 of 70 passing) and move LocalPeer and the sync World onto the world harness; fill osis-sync's module layers and delete the world tests they cover; planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is about 555 s and CPU-bound, about half of its hold in properties (issues/test-time.md).
+One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): measure the properties step 1 left; grow the promise board (45 of 74 passing, 3 disabled on issues, 26 untested: `tools/promises.py`) and move what the sync `World` and `LocalPeer` still hold onto the world harness (notes/test-design.md, The world); planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is CPU-bound, 300-530 s for a change reaching the engine (issues/test-time.md).
 
 Standing beside it:
 - **Debug checks proportional to change**: per transaction the whole index check is not yet (issues/index-check-not-per-transaction.md).
