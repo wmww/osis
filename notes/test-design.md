@@ -63,7 +63,7 @@ Each module already has a cheap layer: tests over its trait boundary with fake n
 - judge.rs: `!e.deposited` as `false`, `deleted.is_empty()` as `false`, `(writer && !role)` as `false`.
 - status/mod.rs: `!own.remove(&c)` as `false`, `self.passes.is_empty()` as `false`.
 - store: mod.rs `moved` as `false`, follow.rs `!woken.is_empty()` as `false` (entries.rs `!names.is_empty()` reached by none).
-- deposits: offers.rs `on.is_empty()`, `!self.conns.contains_key(&conn)`, `!matches!(target, Target::On(_))` as `false`, `c.src == src` as `false`; held.rs `promotion(..) == Promotion::Yes` as `!=`, `matches!(act, Some(Act::Promote))` as `false`.
+- deposits: offers.rs `!self.conns.contains_key(&conn)` as `false` (by reading, the node tells `proved` before any join), `c.src == src` as `false` (cost only); held.rs `promotion(..) == Promotion::Yes` as `!=`, `matches!(act, Some(Act::Promote))` as `false` (held.rs reads the engine: no layer reaches it). Now caught by the layer: `on.is_empty()` and the moot removal (`Offers::offered`), may_take's outdated filter (`an_outdated_store_takes_no_offer`).
 - driver/dials.rs: `c.wait == Some(wait)` as `false`, `at <= now` as `<`, `c.state == State::Idle` as `!=`.
 - session.rs: `next_low >= TOP_BIT - 1` as `>`, `id == oldest` as `!=`, `taken >= written` as `>` (`TOP_BIT + 1` reached by none).
 - leave.rs: `!left.contains_key(&t)` as `false`, `!g.removal_waits(s)?` as `true` (`entries > 0` reached by none).

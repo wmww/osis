@@ -370,6 +370,41 @@ fn an_entry_offered_on_a_connection_goes_there_alone() {
     t.offers.closed(conn(1));
     t.store_peer(conn(1), s);
     assert_eq!(t.deposits_sent().len(), 3, "not again on a new connection: read offers it again there");
+    assert_eq!(t.offers.offered(), 0, "taken on its one connection, or that connection ended: nothing kept");
+}
+
+// spec/sync-deposits.md §1 (Sending: to each source of S keeping S in a blind store),
+// spec/sync-opens.md §6 (Outdated member: served only the superseding entries of its epoch):
+// a store whose member of S is outdated (its role ended while away, say) takes no deposit of S;
+// whole again, it does.
+#[test]
+fn an_outdated_store_takes_no_offer() {
+    let mut t = T::new();
+    let s = unit_tid(1);
+    t.hold(&[(s, Holding::Read)]);
+    let b = t.deposit(s, 1, Target::Stores);
+    t.connect(conn(2));
+    let m = Member { class: SourceClass::Store, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), outdated: Some(osis_sync::opens::Outdated::NONE), via: Default::default() };
+    t.net.members.insert((conn(2), s), m);
+    t.offers.joined(conn(2), &s, &t.net);
+    t.settle();
+    assert!(t.deposits_sent().is_empty(), "outdated: nothing goes");
+    t.join(conn(2), s, SourceClass::Store);
+    assert_eq!(t.deposits_sent().iter().map(|x| (x.0, x.3)).collect::<Vec<_>>(), vec![(conn(2), b)], "whole again: it goes");
+}
+
+// spec/sync-deposits.md §1 (sending: signed by S's deposit key): an own deposit of a unit whose
+// deposit key is not held here is moot: nothing goes, and nothing of it is kept.
+#[test]
+fn an_offer_with_no_deposit_key_held_is_let_go() {
+    let mut t = T::new();
+    let s = unit_tid(1);
+    t.hold(&[(s, Holding::Read)]);
+    t.deposit(s, 1, Target::Stores);
+    t.keys.remove(&s);
+    t.store_peer(conn(2), s);
+    assert!(t.deposits_sent().is_empty(), "never sent");
+    assert_eq!(t.offers.offered(), 0);
 }
 
 /// A blob as a promoter judges it: the parts it opened and checked, its other sections by
@@ -487,69 +522,6 @@ fn a_writer_promotes_a_deposit() {
     }
     assert_eq!(promotion(&mut w), Promotion::Yes, "the evidence under S again"
 );
-}
-
-/// Node 1 (keeping S in a blind store) goes away from both others, back once, and away again. With
-/// `removed`, node 0 removes node 1 from the thing, and node 2 hears of it. Then node 2 (a writer
-/// left out of S's next rotation, standing at its head) writes with node 0 off: its entry is
-/// deposited, owed to the sources keeping S in a blind store. The Deposit items node 2 sends as node 1 is
-/// back (node 2 withholds its entries from every stream, so nothing promotes the deposit). The
-/// setup up to node 1 away again is built once per process (`fixture_with`).
-fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
-    use crate::harness::history::{Gives, three, value_ak};
-    use osis_base::{Role, Value};
-    use osis_engine::Mutation;
-    let (mut w, (t, s)) = crate::harness::fixture_with("deposits away and back", || {
-        let (mut w, t, s) = three(Gives::Writes, 1);
-        // node 1 keeps the thing in a blind store: the nodes share its kept unit
-        let s = Unit::kept(s);
-        w.cap = crate::harness::WIDE_CAP;
-        w.partition(0, 1);
-        w.partition(1, 2);
-        w.advance(1000);
-        w.rejoin(0, 1);
-        w.rejoin(1, 2);
-        w.advance(30_000);
-        w.partition(0, 1);
-        w.partition(1, 2);
-        (w, (t, s))
-    });
-    if removed {
-        let _ = crate::harness::play(&mut w, &[crate::harness::Step::Remove(0, 0, crate::harness::history::Holder::Node(1))], String::new());
-        w.run();
-    }
-    let a2 = w.node(2).account.unwrap();
-    w.power_off(2);
-    w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Write], &[a2])).unwrap().expect("a rotation");
-    w.run();
-    w.power_on(2);
-    w.run();
-    assert_eq!(w.store(2).head(&s).unwrap().map(|h| h.id()), w.store(0).head(&s).unwrap().map(|h| h.id()), "node 2 stands at the new head");
-    w.lie(2, Some(crate::harness::lies::Lie::Withhold));
-    w.power_off(0);
-    let c = w.write(2, |e| {
-        let mut m = Mutation::new();
-        m.set(t, &value_ak(), &Value::Int(7)).unwrap();
-        e.commit(m).unwrap().unwrap()
-    });
-    w.run();
-    let blobs: Vec<BlobId> = w.engine(2).commit_blobs(&c).unwrap().iter().copied().collect();
-    assert!(blobs.iter().any(|b| w.store(2).entry(&s, b).unwrap().is_some_and(|e| e.deposited)), "deposited");
-    osis_base::costs::take();
-    w.rejoin(1, 2);
-    w.advance(30_000);
-    assert!(w.links_of(2).iter().any(|(_, j)| *j == 1), "they met again");
-    osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "deposits: deposit item sent").map(|(.., n)| n).sum()
-}
-
-// spec/sync-deposits.md §1 (Sending: to each source of S keeping S in a blind store), spec/sync-opens.md §6
-// (outdated: judged in the step that applies the change, whether connected or not): a deposit owed to a
-// node keeping S in a blind store goes there as it is back; written after that node's role ended while it
-// was away, it goes nowhere.
-#[test]
-fn a_deposit_after_a_removal_while_away_goes_nowhere() {
-    assert!(deposit_items_to_a_peer_back(false) >= 1, "owed: it goes as the peer is back");
-    assert_eq!(deposit_items_to_a_peer_back(true), 0, "removed while away: nothing goes");
 }
 
 // spec/sync-deposits.md §2 Clearing deposits: a reader flooding a store with deposits nobody can

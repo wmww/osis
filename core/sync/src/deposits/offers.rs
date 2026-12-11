@@ -401,6 +401,12 @@ impl Offers {
         self.wakes.first().map(|(t, _, _)| *t)
     }
 
+    /// Tests only: the offers kept.
+    #[doc(hidden)]
+    pub fn offered(&self) -> usize {
+        self.items.len()
+    }
+
     /// Tests only: the connections with state kept.
     #[doc(hidden)]
     pub fn held(&self) -> usize {
