@@ -157,6 +157,30 @@ fn chained(st: &State, k: &Part) -> bool {
     false
 }
 
+/// The first drop subject whose chain flag (`Indexes::chained`) differs from a walk of its whole
+/// chain of covers afresh, reading no flag (`check_index`). The links are acyclic: a drop's covers
+/// were held as it dropped, so each one dropped since dropped later, and a flag holds only where
+/// a carrier is reached.
+pub(crate) fn chained_wrong(st: &State) -> Option<Part> {
+    let walk = |k: &Part| {
+        let Some(a) = st.ix.commits.get(&k.0).and_then(|m| m.header.aspects.get(k.1)) else { return false };
+        let (tid, ak) = (&a.tid, &a.ak);
+        let mut seen = BTreeSet::new();
+        let mut todo = super::covers_named(st, &k.0, tid, ak);
+        while let Some(y) = todo.pop() {
+            if !seen.insert(y) {
+                continue;
+            }
+            if super::carries(st, &y, tid, ak) {
+                return true;
+            }
+            todo.extend(super::covers_named(st, &y, tid, ak));
+        }
+        false
+    };
+    st.ix.drops.iter().find(|k| st.ix.chained.contains(*k) != walk(k)).copied()
+}
+
 /// Brings every chain flag into line with its verdict (`Chains`), to a fixpoint (each flag is
 /// read by the links below it): flags turning on first, so a link judged while a cover's flag is
 /// still to turn on is not cleared and set again with all those below it.

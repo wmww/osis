@@ -294,12 +294,10 @@ impl Engine {
         })
     }
 
-    /// Keeps every body: no purge-on-replace cover or drop (tests: an oracle for the earliest
-    /// superseder of each write, spec/crdt.md §4.8).
+    /// Keeps every body: no purge-on-replace cover or drop, its table gone until a reload
+    /// (tests: an oracle for the earliest superseder of each write, spec/crdt.md §4.8).
     #[doc(hidden)]
     pub fn keep_bodies(&mut self) {
-        self.core.keep_bodies = true;
-        // the purge-on-replace table judges nothing here
         self.core.tables.none = None;
     }
 

@@ -1169,8 +1169,6 @@ pub struct Core {
     /// Link keys held by `Engine::hold_link_key` until `drop_link_key` (making a link, a redeem,
     /// bearer use).
     pub(crate) held_link_keys: BTreeMap<Tid, Arc<Identity>>,
-    /// No purge-on-replace cover or drop (tests: an oracle holding every body, `Engine::keep_bodies`).
-    pub keep_bodies: bool,
     /// The list bound, `MAX_LIST_BYTES` (tests: `Engine::list_bound`): what `receipt::fit` fits a
     /// frontier to and each listing is cut to; a thing list, written inline only, fits the smaller
     /// of it and `CHUNK_THRESHOLD`.
@@ -2084,7 +2082,6 @@ impl Core {
             commit_listeners,
             forge_bad,
             held_link_keys,
-            keep_bodies,
             list_bound,
             sourced_elsewhere,
             kept_scopes: _,
@@ -2130,7 +2127,7 @@ impl Core {
             "{:?}",
             (
                 (id.tid(), detect, key_salt, addenda_on, skip_writer_rules, leave_adminless),
-                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, keep_bodies, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains(), flights.state()),
+                (commits_watched, refs_watched, commit_listeners.is_some(), forge_bad, list_bound, sourced_elsewhere, kept_at_readers.iter().collect::<Vec<_>>(), found.chains(), flights.state()),
                 (things(&mut link_keys.keys()), things(&mut held_link_keys.keys()), followed_links.all()),
             )
         )
@@ -2374,7 +2371,6 @@ impl Core {
             unread_of: memo::Memo::new("unread"),
             store_rows,
             // judged once after an open: a commit applied before a restart left it owed
-            keep_bodies: false,
             list_bound: osis_commit::MAX_LIST_BYTES,
             gone_dirty: BTreeSet::new(),
             // what arrived before the open but was not judged yet: all judged at the first settle
@@ -3553,10 +3549,14 @@ impl Engine {
                     if r.is_err() || tx.txn.is_memory() || (moved.is_empty() && !crate::apply::entering(&tx)) {
                         break;
                     }
-                    // each round past the first follows a later step moving what an earlier
-                    // table read; a chain longer than the tables repeats one, as acts undoing
-                    // each other would
-                    ends.round(moved, || (tables::Tables::COUNT + 2, format!("{} tables", tables::Tables::COUNT)));
+                    // it ends (notes/engine.md, The transaction's end): each round past the
+                    // first follows an act of a later step, and with no bytes arriving each act
+                    // loses held data, takes a pending copy in, or writes an owed own commit:
+                    // rounds by the commits held and pending, which the own writes grow
+                    ends.round(moved, || {
+                        let n = (tx.core.ix.commits.len() + tx.core.ix.pending.len()) as u64;
+                        (n + 2, format!("{n} commits held and pending"))
+                    });
                 }
                 #[cfg(debug_assertions)]
                 {
@@ -3811,6 +3811,9 @@ impl Engine {
         // link keys are derived: held exactly while `hold_link_key` or a followed link names them
         let named: BTreeSet<Tid> = self.core.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|l| l.as_ref())).copied().collect();
         assert_eq!(self.core.link_keys.keys().copied().collect::<BTreeSet<_>>(), named, "link keys: held or named by a followed link");
+        // each chain flag as a walk of its whole chain afresh finds it (`retention::drops::Chains`)
+        let wrong = memo::unrecorded(|| crate::retention::drops::chained_wrong(&self.core.st));
+        assert!(wrong.is_none(), "check_index: chain flag of {wrong:?} differs from its walk");
         // the node closure is as of the last transaction: a role ending at an `until` since moves
         // it at the next one (`Engine::tick`), and a walk afresh now reads the clock past it
         #[cfg(debug_assertions)]

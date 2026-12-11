@@ -252,9 +252,6 @@ fn due(tx: &mut Tx<'_>) -> Vec<((Tid, Ak), Owed)> {
 /// A verdict acted on that is given again unchanged in the same transaction (a cover that failed)
 /// waits for the next.
 pub(crate) fn settle_none(tx: &mut Tx<'_>) -> Result<()> {
-    if tx.core.keep_bodies {
-        return Ok(());
-    }
     let mut acted: BTreeMap<(Tid, Ak), Owed> = BTreeMap::new();
     let mut guard = osis_base::loop_guard::LoopGuard::new("retention::replace::settle_none (covers and drops moving the verdicts)");
     loop {

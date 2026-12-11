@@ -36,9 +36,6 @@ macro_rules! tables {
                 })*
                 out
             }
-
-            /// How many tables there are.
-            pub(crate) const COUNT: u64 = [$(stringify!($f)),*].len() as u64;
         }
     };
 }
