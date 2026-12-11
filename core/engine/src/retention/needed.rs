@@ -668,6 +668,27 @@ mod tests {
         assert!(!held(&lp, &t), "judged as it arrived");
     }
 
+    // spec/sync-judgement.md §4 (Dropped bodies), spec/commits.md §4 (Outside the node closure):
+    // a minting that arrived counts as brought (a strong reaching its thing pulls nothing anew)
+    // until every pass in flight as it came ended; a pass begun after it ending lets nothing go
+    // (failed: any pass's end emptied what was brought, so a delivery per read made a strong
+    // pull anew what had just come).
+    #[test]
+    fn what_a_pass_brought_stays_brought_until_the_passes_in_flight_as_it_came_end() {
+        let (mut lp, t, pk) = world();
+        let e = &mut lp.peers[1].engine;
+        e.passes_in_flight(&Default::default()).unwrap();
+        let a = e.open_pass();
+        lp.deliver_any(1, &pk).unwrap();
+        assert!(lp.peers[1].engine.core.brought.contains_key(&t), "control: brought");
+        let e = &mut lp.peers[1].engine;
+        let b = e.open_pass();
+        e.close_pass(b).unwrap();
+        assert!(e.core.brought.contains_key(&t), "a pass begun after it ended: still brought");
+        e.close_pass(a).unwrap();
+        assert!(!e.core.brought.contains_key(&t), "the pass it came in ended");
+    }
+
     // spec/history.md §12 (Judged at the end of the pass): a pass opened by hand (a stream's
     // delivery, a call taking something by hand) is in flight until it is closed, whatever sync
     // states of its own passes.
