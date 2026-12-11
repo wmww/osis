@@ -359,7 +359,6 @@ fn a_locator_naming_no_sharing_point_finds_its_target_by_wanting_it() {
 // strongs D. Node 1 redeems D's locator, which names X: it opens X by its account's claim and
 // reads D. No open covers D before that, so nothing finds the wanted D (fails with the locator
 // naming no sharing point).
-#[ignore = "issues/locator-by-untold-role.md"]
 #[test]
 fn a_locator_opens_the_sharing_point_it_names_by_the_redeemers_role() {
     let mut w = contacts();

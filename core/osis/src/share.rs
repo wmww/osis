@@ -769,7 +769,13 @@ impl Osis {
         let link = link.parse()?;
         let target = link.target();
         let mut started = false;
+        // a share link to a thing this node reaches joins nothing; a locator is redeemed whatever
+        // this node reaches, since its redeem writes the joiner's strong (spec/links.md §5)
+        let locator = matches!(link, osis_blob::Link::Locator(_));
         Ok(self.waiting(move |db| {
+            if locator && let Some(e) = redeem_started(db, &link, joiner, &mut started, "link") {
+                return Some(e);
+            }
             if db.engine(|e| e.core.exists(&target) && osis_engine::rotation::node_role(&e.core, &target).is_some()) {
                 return Some(Ok(target));
             }

@@ -144,7 +144,6 @@ fn promises_hold_of_any_history_plain() {
 // A reader removed and granted again, told by a locator as the first time, reads the thing's
 // current value again.
 #[test]
-#[ignore = "issues/regranted-locator-unanswered.md"]
 fn a_reader_granted_again_reads_by_a_locator() {
     let mut w = World::new(9, 2);
     let t = w.mint(1).unwrap();

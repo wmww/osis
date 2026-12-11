@@ -78,9 +78,6 @@ pub struct Log {
     pub stood: BTreeSet<(Tid, usize)>,
     /// Aspects any node cleared, its clear standing or not.
     pub cleared: BTreeSet<(Tid, usize)>,
-    /// Interim (issues/regranted-locator-unanswered.md): nodes granted a thing again after their
-    /// removal, whose locator goes unanswered: what they read of it is not judged.
-    pub regranted: BTreeSet<(Tid, usize)>,
     /// Values written after a removal from the thing by a node holding it then: the removed never read them.
     pub after_removal: BTreeMap<(Tid, usize, i64), BTreeSet<usize>>,
     /// Removals each node has received (by a quiet with it online, or its own).
@@ -256,10 +253,8 @@ impl World {
     pub fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
         let keys = self.db(j).keys(self.party(j))?;
         self.db(i).grant_keys(t, &keys, role, o)?;
-        let had = self.log.roles.entry(t).or_default().insert(j, role).is_some();
-        if self.log.removed.entry(t).or_default().remove(&j) && !had {
-            self.log.regranted.insert((t, j));
-        }
+        self.log.roles.entry(t).or_default().insert(j, role);
+        self.log.removed.entry(t).or_default().remove(&j);
         // granted again: what came between is its to read (`Reads::Kept`)
         for (x, gone) in self.log.after_removal.iter_mut() {
             if x.0 == t {
@@ -343,8 +338,7 @@ impl World {
     /// stand or not.
     fn replaced(&mut self, i: usize, t: Tid, k: usize, before: Option<i64>, set: bool) {
         let writer = self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write);
-        // Interim (issues/regranted-locator-unanswered.md): a node granted again may sync nothing
-        if writer && !self.log.regranted.contains(&(t, i)) {
+        if writer {
             self.log.pending.push((t, k, before, set, i));
         }
     }

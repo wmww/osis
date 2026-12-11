@@ -197,7 +197,6 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
 // by `relay` and told of both by locators, keeps both unread by holding them from its node root; a member joins
 // by the link and syncs both ways with the admin through that node alone, the two never meeting.
 #[test]
-#[ignore = "issues/locator-by-untold-role.md"]
 fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let c0 = clock();
     let net = ManualNet::new(c0.clone());

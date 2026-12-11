@@ -187,10 +187,12 @@ pub(crate) fn grants_count(core: &State, a: &Tid) -> bool {
 }
 
 /// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 The node's role):
-/// an own thing, a thing it holds (read, kept unread or as a stub), or a link it redeems (its
-/// unit is in the sync set from the link's text, spec/sync-set.md §4).
+/// an own thing, a thing it holds (read, kept unread or as a stub), or a thing a link or locator
+/// it redeems follows (its unit is in the sync set from the link's text, spec/sync-set.md §4): a
+/// locator's target among them, else its role there, which the locator waits on, would count
+/// none of its grants (spec/links.md §5 Redeeming a locator).
 fn syncs(core: &crate::engine::State, t: &Tid) -> bool {
-    core.is_own(t) || core.ix.closure.holds_any(t) || core.followed_links.contains(t)
+    core.is_own(t) || core.ix.closure.holds_any(t) || core.followed_links.contains(t) || core.followed_links.is_locator_target(t)
 }
 
 /// The node's own things: its node thing, each held link key.

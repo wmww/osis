@@ -391,6 +391,38 @@ fn the_publics_grant_round_trip() {
     assert_eq!(client.at(t, osis::core::NAME).get().unwrap(), None, "private again");
 }
 
+// spec/links.md §5 Redeeming a locator: the joiner's strong is written once this node reaches the
+// target, also where it reached it before the redeem. B reads S by a locator; H, a holder on S's
+// roster, is followed there as a stub, and B learns its own read on H with it; redeeming H's
+// locator then makes B's node root hold H.
+#[test]
+fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
+    use osis::GrantOpts;
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 52, &c);
+    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    let b = on(&net, 53, &c);
+    let mut w = a.write();
+    let s = w.create_held().unwrap();
+    let h = w.create_actor(a.node()).unwrap();
+    w.hold(a.node(), h).unwrap();
+    w.commit().unwrap();
+    let keys = b.keys(b.node()).unwrap();
+    for t in [s, h] {
+        a.grant_keys(t, &keys, Role::Read, GrantOpts::default()).unwrap();
+    }
+    a.grant(s, h, Role::Read, GrantOpts::default()).unwrap();
+    let root = b.node_root().unwrap();
+    assert_eq!(drive(&net, b.redeem(&a.locator(s).unwrap(), root)).unwrap(), s);
+    net.run();
+    assert_eq!(b.role_on(h).unwrap(), Some(Role::Read), "B reaches H before redeeming its locator");
+    assert!(!b.holds(root, h).unwrap());
+    assert_eq!(drive(&net, b.redeem(&a.locator(h).unwrap(), root)).unwrap(), h);
+    net.run();
+    assert!(b.holds(root, h).unwrap(), "the joiner holds H");
+}
+
 // spec/permissions.md §2, spec/sync-judgement.md §2 Public key record, spec/links.md §2 Redeem: a holder's keys travel under the unit of each thing it holds
 // a role on, and a joiner holds a role on K. A stranger is no grantee (`UnknownKeys`); B redeeming A's link makes B's node a holder of K,
 // which A administers, so A grants it; once B leaves K and the target, A reads nothing B holds a
