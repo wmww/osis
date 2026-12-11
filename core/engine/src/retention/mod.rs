@@ -1637,6 +1637,8 @@ impl Engine {
             if !tx.core.ix.commits.get(&c).is_some_and(|m| !m.holds(ai) || m.own_gone(ai)) {
                 return Err(Error::Misuse("no held valid snapshot covers the body"));
             }
+            // the chain the verdict reads, its new link included
+            drops::settle_chains(tx);
             if drops::judge(&crate::engine::judge::Judge::of(tx), &(c, ai)) != Some(DropFor::Cover) {
                 return Err(Error::Misuse("the body is kept: its drop would not stand"));
             }

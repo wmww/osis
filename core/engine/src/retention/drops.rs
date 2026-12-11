@@ -160,7 +160,7 @@ fn chained(st: &State, k: &Part) -> bool {
 /// Brings every chain flag into line with its verdict (`Chains`), to a fixpoint (each flag is
 /// read by the links below it): flags turning on first, so a link judged while a cover's flag is
 /// still to turn on is not cleared and set again with all those below it.
-fn settle_chains(tx: &mut Tx<'_>) {
+pub(crate) fn settle_chains(tx: &mut Tx<'_>) {
     let mut guard = osis_base::loop_guard::LoopGuard::new("retention::drops::settle_chains");
     loop {
         let Some(mut t) = tx.core.tables.chains.take() else { return };
