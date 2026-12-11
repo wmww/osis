@@ -1,5 +1,5 @@
 # Priorities
-> Summary: The coordinator's one plan for core: how to use it, the work in order (the builds the design studies settled, then the lines already under way), the test work, what waits for Tess, pending tool cleanups, and what not to build. In-flight agents are not listed here; the coordinator tracks them and git shows what landed.
+> Summary: The coordinator's one plan for core: how to use it, the work in order (the builds the design studies settled, then the lines already under way), the test work, what waits for Tess, and what not to build. In-flight agents are not listed here; the coordinator tracks them and git shows what landed.
 
 ## How to use and maintain
 - **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model, so a target one invites shortcuts.
@@ -33,9 +33,6 @@ Standing beside it:
 
 ## Waiting on Tess
 Questions for Tess are issues tagged `tess-call` (`grep -l tess-call issues/*.md`), brought one at a time with the trade-off. Not yet tagged as one: a void grant keeping nothing (issues/void-grant-secret-status.md), to mention when its build starts. The privacy session before alpha: issues/blind-store-learns-past-promise.md, issues/roster-shown-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md; and issues/p2p-own.md (relay behind NAT). Others: the vision edits (issues/vision-inconsistencies.md), recovery, connection-lived data, client auth, schema discovery and templates, sync defaults, picked numbers, settings, the app and workflow items.
-
-## Pending
-- Workflow tools (from complaints): `tools/land` shows the code files a push changes and refuses a commit restoring an older blob of a file main changed after the commit's base (the reset-squash signature that silently reverted 4c250044f5 in 085d67362d); `tools/merge-branch gate` refuses when the worktree's HEAD is detached with commits not on NAME.
 
 ## Later
 Grants without history through holders (issues/history-less-grant.md); the leaks that block nothing (issues/keys-strict-model-leaks.md), each fixed where a practical way appears; slimmer things (notes/slim-design.md, notes/thing-cost.md); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).
