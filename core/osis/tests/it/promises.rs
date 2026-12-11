@@ -200,7 +200,9 @@ fn a_write_outlives_a_power_loss_and_converges() {
 // promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops, common-synced, forks-permanent
 // The random driver over any history (notes/test-design.md, The world): every quiet checks the
 // promises `World::check` names, and every node's end checks run at its close (debug builds).
-// Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1).
+// Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1). Each
+// coverage floor is at most half the least any 16-seed window reached over 160 seeds, so a gate
+// at any offset meets it (notes/test-design.md, The world).
 #[test]
 #[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
@@ -208,7 +210,7 @@ fn promises_hold_of_any_history_plain() {
     let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, 3, 120));
     osis::internals::base::testenv::reach_floor("values written after a removal", reached.iter().map(|r| r.0), 2, 1);
     osis::internals::base::testenv::reach_floor("values superseded", reached.iter().map(|r| r.1), 5, 1);
-    osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 2);
+    osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 4);
     osis::internals::base::testenv::reach_floor("readers reached only by a locator", reached.iter().map(|r| r.3), 1, 8);
     if driver::FORKS {
         osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 4);
@@ -1248,4 +1250,32 @@ fn a_second_locator_of_a_held_thing_is_dialed() {
     let v = w.write(2, t, 0).unwrap();
     w.run();
     assert_eq!(w.read(1, t, 0), Some(v));
+}
+
+// promise: too-large-refused
+// One commit setting 72 aspects of 120 KiB each (inline, each under the chunking threshold) is
+// past `MAX_BLOB`: it is refused whole, and no node reads any of it (spec/overview.md, Commits).
+#[test]
+fn a_commit_past_the_blob_bound_is_refused_whole() {
+    let mut w = World::new(41, 2);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    let keys: Vec<_> = (0..72).map(|i| crate::common::untyped(&format!("w:big{i}.0"))).collect();
+    let r = crate::common::TestWrites::commit_with(w.db(0), |x| keys.iter().enumerate().try_for_each(|(i, k)| x.at(t, k.clone()).set(&Value::Bytes(vec![i as u8; 120 * 1024]))));
+    assert!(r.is_err(), "the commit is refused");
+    w.quiet();
+    for i in 0..2 {
+        assert!(keys.iter().all(|k| w.db(i).at(t, k.clone()).get().unwrap().is_none()), "node {i} reads none of it");
+    }
+}
+
+// promise: convergence
+// Node 0 keeps a forked thing in a blind store; a run fails one of its durable writes, so its
+// next transaction reloads from the store. A trial of the fork's other side, run inside a
+// derivation, must not be that transaction: the reload would replace the memos being settled
+// around it (`Engine::run_in_derivation`). The driver's seed 459769334477, shrunk.
+#[test]
+fn a_failed_durable_write_reloads_outside_any_derivation() {
+    use crate::world::driver::{Step::*, replay};
+    replay(459769334477, 3, &[Mint(2), Mint(1), Mint(1), Restart(1), Fork(1, 1, 2, 0), Quiet, Mint(2), Share(2, 3, 0, Role::Sync), Fork(3, 2, 1, 0), Quiet, Write(2, 1, 0), FailWrite(0, 1)]);
 }

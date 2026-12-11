@@ -726,7 +726,7 @@ impl crate::engine::Engine {
         let drops = self.core.tables.drops.clone();
         let queues = self.core.ix.held.queues();
         let mut out = None;
-        let r = self.run(|tx| {
+        let r = self.run_in_derivation(|tx| {
             choose_in(tx, sides)?;
             out = Some(f(tx));
             // rolled back

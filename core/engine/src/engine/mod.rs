@@ -3364,7 +3364,17 @@ impl Engine {
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn run<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         self.depth += 1;
-        let r = self.run_tx(f);
+        let r = self.run_tx(true, f);
+        self.depth -= 1;
+        then(r, || self.step_end())
+    }
+
+    /// `run` for a transaction a derivation runs and rolls back (`sides::trial_sides`): it never
+    /// reloads, since a reload replaces the `Core` whose memos the derivation's callers are
+    /// settling; the next `run` reloads.
+    pub(crate) fn run_in_derivation<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
+        self.depth += 1;
+        let r = self.run_tx(false, f);
         self.depth -= 1;
         then(r, || self.step_end())
     }
@@ -3412,7 +3422,7 @@ impl Engine {
 
     /// `run`'s transaction.
     #[cfg_attr(debug_assertions, track_caller)]
-    fn run_tx<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
+    fn run_tx<T>(&mut self, reload: bool, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         let _s = osis_base::costs::span("tx");
         // debug builds: what the transaction notes (`osis_base::trace`) is tagged if it rolls back
         #[cfg(debug_assertions)]
@@ -3423,7 +3433,10 @@ impl Engine {
         // wakes, due lists) differs from what a restart derives. One
         // whose outcome was unknown (its sync failed) may have landed after all: read once the
         // store works again, under a fresh session (that commit's counters may be taken)
-        if self.reload_owed() {
+        if reload && self.reload_owed() {
+            // invariant: a reload replaces the `Core`, so no derivation is settling its memos
+            // (one running a transaction runs it with `run_in_derivation`)
+            debug_assert!(!memo::computing(), "a reload inside a memo's derivation");
             let w = self.store.writes();
             let seen = std::mem::replace(&mut self.failed_seen, (w.failed, w.unknown));
             let taken = std::mem::take(&mut self.taken_failed);
