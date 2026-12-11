@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensverdict
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -185,6 +185,12 @@ instances=(
   "netshared net MCShared TN_stmtkept.cfg fail:RuleHolds" # negative control: a close lost with a drop is never stated again
   "netshared net MCShared TN_fresh.cfg fail:RuleHolds"    # negative control: a filter arrival's new entries untested
   "netshared net MCShared TN_naming.cfg fail:RuleHolds"   # finding (issues/record-own-statements.md): an acknowledgement lost with a drop, the open stated again, the spec as written
+  "opensverdict opens OpensVerdict OV_rule.cfg pass"              # notes/opens-verdict-design.md: an open as a verdict over the credentials proven and what each side holds: at rest a granted holder reads the head and a removed one knows it
+  "opensverdict opens OpensVerdict OV_live.cfg pass"              # ... and the protocol always comes to rest (one grant again)
+  "opensverdict opens OpensVerdict OVC_notopen.cfg fail:Good"     # negative control: a head move told only where no open is held: a holder granted again behind an outdated open never asks Head
+  "opensverdict opens OpensVerdict OVC_noretell.cfg fail:Good"    # negative control: a HeadMoved lost with its connection is not owed again
+  "opensverdict opens OpensVerdict OVC_norestate.cfg fail:Good"   # negative control: a statement lost with its connection is not stated again
+  "opensverdict opens OpensVerdict OVC_peercloses.cfg fail:Good"  # negative control: a peer's close closes this side's open and re-marks it (the event rule): both ends closed for good
 )
 
 module=${1:-}
@@ -195,7 +201,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensverdict [cfg...]" >&2
   exit 2
 fi
 
