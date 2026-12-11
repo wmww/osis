@@ -179,7 +179,7 @@ rc, out = summary([("default-tests", "0", ""), ("gate.properties", "0", "")])
 check("pass", (rc, out), (0, "== test stages: 2 run of 2, 0 failed\n"))
 # the property stage's runs by CPU-s: runner summary lines (not progress lines), then tests
 # with no line
-PROPS = """a::p_large: 3 seeds from 0 (OSIS_CLAIMED_START=0)
+PROPS = """a::p_large: 3 seeds from 0 (OSIS_ORDERS_START=0)
 a::p_large: 1 of 3 run, 0 failing, 0 hung, 16 threads, 60.0 s, 900.0 CPU-s (running)
 a::p_large: 3 of 3 run, 0 failing, 0 hung, 16 threads, 70.5 s, 1000.5 CPU-s
 test a::p_large ... ok

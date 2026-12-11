@@ -9,8 +9,8 @@ What a node shows is a function of the commits it holds (spec/overview.md Determ
 ## Rotation oracle (osis-engine `rotation::tests_property`)
 No departed holder reads later content; every holder ends reading everything (spec/keys.md §11 Blocked, spec/permissions.md §2), judged by `check` over scripted histories (`Run`); `OSIS_ROTATION_DUMP=1` on a leak explains how the epoch was made and how the peer opens it.
 - **Oracle**: nothing blocked, every holder with key access boxed and holding what its role's holders hold. Leaks: a peer without access at the end opens neither the epoch a remaining writer encrypts under nor any epoch whose rotator held its departure. The one excuse is spec/keys.md §4 Boxes (an invalid delta's box still opens for its holder until the role's next rotation).
-- **Void grants** (`rotation::tests_derived::void_grants_*`): grants on a derived role racing their granter's lowering leave no current epoch boxing a party with no role (model rotboxed).
-- **Without-history and addenda differentials** (`rotation::tests_without_history`, `apply::tests_addenda`): covering seed sets chosen by planted faults and checked against plants not used to choose them.
+- **Void grants** (`rotation::tests_derived::a_void_grants_grantee_is_rotated_out` and beside it): grants on a derived role racing their granter's lowering leave no current epoch boxing a party with no role (model rotboxed).
+- **Without-history differential** (`rotation::tests_without_history::nothing_before_a_grant_without_history_reaches_its_holder_*`): a covering seed set chosen by planted faults and checked against plants not used to choose them.
 
 ## The reference check (osis-sync `reference::`)
 `history::check` judges hand worlds (`reference::`, a few `flows::`) at quiet, harness `history.rs`. Fault schedules over many histories are the world driver's (notes/test-design.md, The world).
