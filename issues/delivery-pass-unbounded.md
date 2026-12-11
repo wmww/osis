@@ -1,8 +1,0 @@
-# A connection's delivery pass ends only when its streams go quiet
-> Summary: osis-sync's delivery pass (`Driver::delivering`, spec/history.md §12 The passes) runs from a message's arrival until the connection holds nothing in hand. A peer that keeps sending (a busy writer, or a hostile one announcing an entry as each fetch completes) keeps it open for good, and every arrival at the node after it began, on any connection, then waits unjudged: what nothing needs outside the node closure is never dropped. Direction: a pass bounded by the messages it covers, so later traffic opens later passes.
-> Priority: normal
-> Tags: sync, engine, security, spec
-
-An arrival at pass place p waits until no pass begun at or before p is in flight (`retention::needed::Since::At`). A delivery pass begins at the first message on a connection with none open and ends at a settle's fixpoint where `Streams::delivering` is false there: no message in hand, no body queued, no fetch out. Each new announcement queues a fetch, so a peer whose next message lands before the last fetch's reply is applied keeps the pass open. The stall timeout (`session::STALL_TIMEOUT_MS`) closes only a peer that answers nothing; a trickling peer answers.
-
-Direction: a pass per message (or per batch read at once), ending once those messages are applied and the bodies they announced are in or failed. Each is bounded by its message's size and the stall bound, and arrivals wait only for passes begun at or before them, so continuous traffic delays nothing past its own messages. spec/history.md §12 states the per-connection rule and changes with it.

@@ -277,6 +277,9 @@ pub struct Streams {
     /// Sources whose connection ended keeping stops of members closed on it, which go at the
     /// next tick (spec/sync-opens.md §6 Positions).
     unkept: Vec<(Source, Vec<Unit>)>,
+    /// The delivery this step takes, by its pass place (`set_delivery`): the messages it holds
+    /// and what this side asks while taking it are that delivery's (`deliveries`).
+    delivery: Option<u64>,
 }
 
 impl Streams {
@@ -288,7 +291,7 @@ impl Streams {
         let known = Known::new(store.clone());
         let announced = known.announced_all();
         let wants = want::Wants::new(known.feed(), announced.as_ref().cloned().unwrap_or_default());
-        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), caught: StampedSet::default(), busy: StampedSet::default(), busy_of: BTreeMap::new(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new() };
+        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), caught: StampedSet::default(), busy: StampedSet::default(), busy_of: BTreeMap::new(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new(), delivery: None };
         st.failed(owed);
         st.failed(unkept);
         st.failed(announced.map(drop));
@@ -386,10 +389,18 @@ impl Streams {
         self.pulls_sent
     }
 
-    /// Whether `conn`'s delivery is under way: a message in hand, or a body queued or being
-    /// fetched there (`Driver::delivering`).
-    pub fn delivering(&self, conn: ConnId) -> bool {
-        self.pull.get(&conn).is_some_and(pull::Pulling::delivering)
+    /// The step takes delivery `p` (a read of a connection, `Node::bytes`), or none (spec/history.md
+    /// §12 The passes).
+    pub fn set_delivery(&mut self, p: Option<u64>) {
+        self.delivery = p;
+    }
+
+    /// The deliveries under way: each with a message it brought in hand, or a Fetch or Want its
+    /// step asked not answered (`Driver::delivering`). What later steps ask is theirs, so no
+    /// peer extends a delivery: one ends within an answer to what it asked, which the stall rule
+    /// bounds. O(messages in hand + asks out).
+    pub fn deliveries(&self) -> BTreeSet<u64> {
+        self.pull.values().flat_map(pull::Pulling::deliveries).collect()
     }
 
     /// Tests only: what a connection holds for its peer (messages in hand, queued and failed

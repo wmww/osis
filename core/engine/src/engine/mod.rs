@@ -1172,15 +1172,15 @@ pub struct Core {
     pub list_bound: usize,
     /// Gone lists changed in this transaction, written at its end (`retention::persist_gone`).
     pub gone_dirty: BTreeSet<(Tid, Ak)>,
-    /// Things a minting of arrived while the node held none since the pass in flight began
+    /// Things a minting of arrived while the node held none, by the pass place it arrived at
     /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
-    /// nothing anew (`sync::units::refetch`). Emptied at a pass end (`Engine::settle_needs`); a
-    /// thing goes from it once anything of it is forgotten sooner (`retention::forget`: a
+    /// nothing anew (`sync::units::refetch`). One goes once every pass in flight as it arrived
+    /// ended (`retention::needed::Since`), or once anything of it is forgotten sooner (`retention::forget`: a
     /// release, lost access; `apply::unindex_unreceived`: a commit forgotten whole, its parts
     /// waiting on other things with it; `apply::unreceive_outside`; `apply::carriers::forget`: a
     /// waiting part's last carrier gone). In memory only: an open starts it empty, so a strong then pulls
     /// anew.
-    pub brought: BTreeSet<Tid>,
+    pub brought: BTreeMap<Tid, u64>,
     /// The (context, thing) members entering the node closure since the last transaction's end
     /// (`apply::redeliver_entered`): a held commit missing a part on one that a blob of it opened is
     /// wanted redelivered (a thing kept in a blind store read again enters a read context). `None` until
@@ -1729,14 +1729,14 @@ impl Core {
     /// A minting of `t` arriving, not indexed yet: where the node holds none, nothing of `t` was
     /// forgotten (content on a thing counts as never received only while a minting of it is
     /// held, and forgetting keeps that commit known while a part of it may still bring the thing
-    /// in), nor is before the pass in flight ends (content waiting on it counts as never received
-    /// once that pass ends, spec/commits.md §4 Outside the node closure) unless it is forgotten
+    /// in), nor is before every pass in flight as it arrives ends (content waiting on it counts as
+    /// never received once they end, spec/commits.md §4 Outside the node closure) unless it is forgotten
     /// sooner (a release, lost access), so `t` is `brought` until then (spec/sync-judgement.md §4
     /// Dropped bodies). Not judged on the arriving commit: a minting needs no authority, and any
     /// writer may mint a held thing again; one held already brings nothing.
     pub(crate) fn note_brought(&mut self, t: Tid) {
         if self.mintings(&t).next().is_none() {
-            self.brought.insert(t);
+            self.brought.insert(t, self.place);
         }
     }
 
@@ -2377,7 +2377,7 @@ impl Core {
             list_bound: osis_commit::MAX_LIST_BYTES,
             gone_dirty: BTreeSet::new(),
             // what arrived before the open but was not judged yet: all judged at the first settle
-            brought: BTreeSet::new(),
+            brought: BTreeMap::new(),
             entered: None,
             batched: None,
             touches: Default::default(),

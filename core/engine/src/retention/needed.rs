@@ -39,7 +39,7 @@
 //! content waits on it) waits for every pass in flight as it came, so a parent's record arriving
 //! before what needs it in one pass stays. Every arrival comes inside a pass: sync's complete
 //! passes (`Engine::passes_in_flight`) and the passes its callers open and close themselves
-//! (`Engine::open_pass`: a stream's delivery, a call taking something by hand), so one with none
+//! (`Engine::open_pass`: a read of a connection, a call taking something by hand), so one with none
 //! in flight is judged at once, as is a lost need (the verdict turning to excess with no wait
 //! noted) with none in flight. A release judges what it released, and what each was named holder
 //! on, in its own transaction (`Engine::released`, `Since::Now`). Acted on at the end of a transaction
@@ -72,7 +72,7 @@ impl Engine {
 
     /// Opens a pass no sync status follows: its place. A caller bringing what belongs together
     /// in more than one step opens one first and closes it once all of it is in (`close_pass`):
-    /// a stream's delivery, a call taking something by hand. What arrives meanwhile is judged
+    /// a read of a connection, a call taking something by hand. What arrives meanwhile is judged
     /// once it and every pass in flight as it came end (spec/history.md §12 Judged at the end of
     /// the pass).
     pub fn open_pass(&mut self) -> u64 {
@@ -103,8 +103,11 @@ impl Engine {
     fn pass_ended(&mut self) -> Result<()> {
         // this node's dial entry goes on the things it names that the pass brought
         self.refresh_dial()?;
-        // what waits on a thing it brought counts as never received from now (`Core::brought`)
-        self.core.brought.clear();
+        // what waits on a thing brought in no pass in flight now counts as never received from
+        // now (`Core::brought`)
+        let core = &mut self.core;
+        let flights = &core.st.flights;
+        memo::unrecorded(|| core.brought.retain(|_, p| !flights.over(&Since::At(*p))));
         Ok(())
     }
 }

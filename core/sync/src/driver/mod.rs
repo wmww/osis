@@ -39,7 +39,7 @@ use osis_base::{Mono, Time};
 use osis_crypto::NodeRng;
 use osis_engine::Engine;
 use osis_blob::Address;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 /// Where a node's outputs go: a transport, or a test's network. Synchronous; what comes of each
@@ -110,10 +110,10 @@ struct Driver {
     /// Connections whose peer owed this side something beside replies at the last step's end
     /// (`owe`).
     owing: std::collections::BTreeSet<ConnId>,
-    /// Per connection a message came in on, the pass its delivery is inside (`Engine::open_pass`,
-    /// spec/history.md §12 Judged at the end of the pass): closed once its streams hold nothing
-    /// in hand there (`Streams::delivering`) at a settle's end.
-    delivering: BTreeMap<ConnId, u64>,
+    /// The deliveries under way, each a read of a connection (`bytes`) by the pass it is
+    /// (`Engine::open_pass`, spec/history.md §12 The passes): closed at a settle's end once
+    /// streams has none of it under way (`Streams::deliveries`).
+    delivering: BTreeSet<u64>,
 }
 
 /// The client port as the node's owner sees it (spec/wire.md §11.2 kinds 24-29): sync carries
@@ -273,6 +273,8 @@ impl Node {
         let mut out = std::mem::take(&mut self.driver.pending);
         self.read_clocks();
         self.rounds = 0;
+        // a step takes a delivery only where its input is a read (`bytes`)
+        self.streams.set_delivery(None);
         self.engine_reloaded(&mut out);
         // the compaction trigger runs at each step (spec/sync-compaction.md §1): what its snapshots
         // cover is judged by the settle after it
@@ -669,9 +671,11 @@ impl Node {
 
     fn bytes(&mut self, conn: ConnId, bytes: &[u8], out: &mut Vec<Out>) {
         let Some(s) = self.driver.sessions.get_mut(conn) else { return };
-        if !self.driver.delivering.contains_key(&conn) {
-            self.driver.delivering.insert(conn, self.engine.open_pass());
-        }
+        // each read is a delivery of its own: what the peer sends later is another, so it
+        // cannot keep this one under way
+        let p = self.engine.open_pass();
+        self.driver.delivering.insert(p);
+        self.streams.set_delivery(Some(p));
         let r = s.receive(bytes, &mut cx!(self, out));
         self.dispatch(conn, r, out);
     }
@@ -883,15 +887,16 @@ impl Node {
             if self.engine.loads() != self.driver.engine_loads {
                 return Ok(());
             }
-            // a delivery ends once what its messages brought is applied: at a round that moved
-            // nothing, its connection's streams holding nothing in hand
+            // a delivery ends at a round that moved nothing, with no message it brought in hand
+            // and nothing its step asked unanswered
             if !acted {
-                let ended: Vec<(ConnId, u64)> = self.driver.delivering.iter().filter(|(c, _)| !self.streams.delivering(**c)).map(|(c, p)| (*c, *p)).collect();
+                let under_way = self.streams.deliveries();
+                let ended: Vec<u64> = self.driver.delivering.difference(&under_way).copied().collect();
                 if ended.is_empty() {
                     return Ok(());
                 }
-                for (c, p) in ended {
-                    self.driver.delivering.remove(&c);
+                for p in ended {
+                    self.driver.delivering.remove(&p);
                     self.engine.close_pass(p)?;
                 }
             }

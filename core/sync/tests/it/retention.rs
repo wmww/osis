@@ -112,3 +112,58 @@ fn a_released_things_unit_write_stays_off_its_mint_admins_unit() {
         assert!(!w.engine(1).sync_bodies(c).unwrap().keys().any(|k| k.0 == s), "t's unit carries u's keys.0 write {c:?}");
     }
 }
+
+// spec/history.md §12 (Judged at the end of the pass, The passes): a peer that never stops
+// sending holds no judgement back. Node 0 writes thing 0's value, too large to come inline,
+// twice per two world steps, so node 1 is never without a body of it to fetch; meanwhile node 1
+// takes T, a thing nothing there needs, by hand. T goes while node 0 still sends: each read of
+// the connection is a delivery of its own, ending once what it brought is applied and what its
+// step asked answered. Failed with one delivery per connection, under way while anything was
+// in hand there: T stayed until node 0 stopped.
+#[test]
+fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
+    let mut w = world_of(0, 2, 2);
+    let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Run], String::new());
+    let thing = w.history.things[0].0;
+    let mut n = 0u64;
+    let mut chat = |w: &mut World| {
+        for _ in 0..2 {
+            n += 1;
+            // incompressible: it never comes inline
+            let mut x = n;
+            let v: String = (0..20_000).map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                char::from(b'a' + (x % 26) as u8)
+            }).collect();
+            w.set_value(0, thing, &v).unwrap();
+        }
+        w.step_or_wake();
+        w.step_or_wake();
+    };
+    let (t, pk) = w.write(0, |e| {
+        let mut m = Mutation::new();
+        let me = e.tid();
+        let t = e.new_thing(&mut m, me);
+        let c = e.commit(m).unwrap().unwrap();
+        (t, e.package(&c).unwrap().unwrap())
+    });
+    for _ in 0..30 {
+        chat(&mut w);
+    }
+    assert!(!w.node(1).node.streams().deliveries().is_empty(), "control: node 1 takes a delivery");
+    w.write(1, |e| {
+        let p = e.open_pass();
+        e.ingest(&pk.bytes, pk.blobs).unwrap();
+        e.close_pass(p).unwrap();
+    });
+    assert!(w.engine(1).core.created(&t).is_some(), "control: T arrived inside a delivery");
+    let mut gone = false;
+    for _ in 0..20 {
+        chat(&mut w);
+        gone |= w.engine(1).core.created(&t).is_none();
+    }
+    assert!(w.step_or_wake(), "control: node 0 still sends");
+    assert!(gone, "T, which nothing at node 1 needs, goes while node 0 still sends");
+}

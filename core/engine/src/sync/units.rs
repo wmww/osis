@@ -1215,7 +1215,7 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
 /// bodies). Once per new grant, durable before the transaction adding it commits.
 fn refetch(tx: &mut Tx<'_>, y: Tid, was_held: bool) -> Result<()> {
     let cl = &tx.core.ix.closure;
-    if was_held || cl.holds(&y) || cl.left().contains_key(&y) || tx.core.brought.contains(&y) {
+    if was_held || cl.holds(&y) || cl.left().contains_key(&y) || tx.core.brought.contains_key(&y) {
         return Ok(());
     }
     // a held commit minting `y` whose part on it was never taken: nothing keeps its blobs out

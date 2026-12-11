@@ -177,6 +177,8 @@ struct Batch {
     /// The source's Applieds that came while this message was in hand, last: counted once it is
     /// applied (a listing it ends would otherwise replace what they count).
     after: Vec<(Vec<Sent>, Option<Cursor>)>,
+    /// The delivery that brought it (`Streams::delivery`).
+    delivery: Option<u64>,
 }
 
 #[derive(Clone, Debug)]
@@ -195,6 +197,12 @@ struct ReplyInfo {
 fn covered(members: &BTreeMap<Unit, crate::opens::Member>, p: &Pulling, asked: &[(Unit, u64)]) -> BTreeSet<Unit> {
     members.keys().filter(|s| p.joins.get(s).is_none_or(|j| asked.contains(&(**s, j.generation)))).copied().collect()
 }
+
+/// A Fetch out: the pairs it asked, their fill class, the delivery whose step asked it.
+type FetchOut = (Vec<(Unit, BlobId)>, u8, Option<u64>);
+
+/// A Want out: what it asked, the delivery whose step asked it.
+type WantOut = (Vec<(Unit, osis_base::CommitId)>, Option<u64>);
 
 /// A body queued for fetching: its unit, blob and the announcement's wrap and stamp.
 type Queued = (Unit, BlobId, Option<(Wrap, Option<Stamp>)>);
@@ -232,8 +240,9 @@ pub(super) struct Pulling {
     /// (spec/sync-status.md §1); a reply in hand keeps the whole connection so (`replies`).
     in_hand: BTreeMap<Unit, usize>,
     replies: usize,
-    /// Fetches out: the (unit, blob) pairs each asked, and their fill class.
-    fetches: BTreeMap<Id, (Vec<(Unit, BlobId)>, u8)>,
+    /// Fetches out: the (unit, blob) pairs each asked, their fill class, and the delivery whose
+    /// step asked it (`Streams::delivery`).
+    fetches: BTreeMap<Id, FetchOut>,
     /// Bodies to fetch, by fill order: each with the wrap and stamp it was announced under, when
     /// one was (`refetch`'s come with the reply), so one whose bytes arrive meanwhile under another
     /// unit is taken with them at its turn, not fetched again.
@@ -269,8 +278,9 @@ pub(super) struct Pulling {
     pub(super) answered_at: u64,
     /// A Pull is wanted though nothing else is due (a complete pass, `Streams::pull_again`).
     pub(super) again: bool,
-    /// Wants out (spec/sync-judgement.md §4 Asked by ID): what each asked, in order.
-    wants: BTreeMap<Id, Vec<(Unit, osis_base::CommitId)>>,
+    /// Wants out (spec/sync-judgement.md §4 Asked by ID): what each asked, in order, and the
+    /// delivery whose step asked it (`Streams::delivery`).
+    wants: BTreeMap<Id, WantOut>,
     /// A reply on this connection checked the source's anchor (`Place::anchor`).
     checked: bool,
     /// SN_echowait: a newer anchor an Applied of the source gave before that check, with the
@@ -386,9 +396,11 @@ impl Pulling {
         Some(b)
     }
 
-    /// A message in hand, or a body queued or being fetched (`Streams::delivering`).
-    pub(super) fn delivering(&self) -> bool {
-        !self.pending.is_empty() || !self.queue.is_empty() || !self.fetches.is_empty()
+    /// The deliveries under way here (`Streams::deliveries`): each with a message in hand, or a
+    /// Fetch or Want out that its step asked. O(messages in hand + asks out).
+    pub(super) fn deliveries(&self) -> impl Iterator<Item = u64> + '_ {
+        let held = self.pending.iter().map(|b| b.delivery);
+        held.chain(self.fetches.values().map(|f| f.2)).chain(self.wants.values().map(|w| w.1)).flatten()
     }
 
     pub(super) fn holding(&self) -> usize {
@@ -403,12 +415,12 @@ impl Pulling {
 
     /// Whether entry `b` of S is queued or asked on this connection.
     pub(super) fn has(&self, s: &Unit, b: &BlobId) -> bool {
-        self.queue.values().any(|x| (x.0, x.1) == (*s, *b)) || self.fetches.values().any(|(v, _)| v.contains(&(*s, *b)))
+        self.queue.values().any(|x| (x.0, x.1) == (*s, *b)) || self.fetches.values().any(|(v, ..)| v.contains(&(*s, *b)))
     }
 
     /// Whether S has a body queued or asked on this connection.
     fn fetching(&self, s: &Unit) -> bool {
-        self.queue.values().any(|x| x.0 == *s) || self.fetches.values().any(|(v, _)| v.iter().any(|x| x.0 == *s))
+        self.queue.values().any(|x| x.0 == *s) || self.fetches.values().any(|(v, ..)| v.iter().any(|x| x.0 == *s))
     }
 
     /// Whether this source answered entry `b` of S none since it last showed it.
@@ -428,7 +440,7 @@ impl Pulling {
 
     /// The entries queued or asked on this connection.
     pub(super) fn under_way(&self) -> Vec<(Unit, BlobId)> {
-        self.queue.values().map(|x| (x.0, x.1)).chain(self.fetches.values().flat_map(|(v, _)| v.iter().copied())).collect()
+        self.queue.values().map(|x| (x.0, x.1)).chain(self.fetches.values().flat_map(|(v, ..)| v.iter().copied())).collect()
     }
 
     /// Queues body `b` of S for fetching in fill-order class `c` (`class`), after those of its
@@ -887,7 +899,7 @@ impl Streams {
     /// FetchReply.
     pub(super) fn on_reply(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, m: Msg) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
-        if let Some(asked) = p.wants.remove(&id) {
+        if let Some((asked, _)) = p.wants.remove(&id) {
             let items = match m {
                 Msg::Wanted { items, .. } => items,
                 _ => Vec::new(),
@@ -954,7 +966,7 @@ impl Streams {
             }
         }
         let info = ReplyInfo { whole: r.whole, covered, more: r.more, joins, asked };
-        let batch = Batch { events: crate::streams::unit_events(ctx.store, r.events), cursor: r.cursor.map(osis_proto::Cursor::into_bytes), report: r.report, reply: Some(info), after: Vec::new() };
+        let batch = Batch { events: crate::streams::unit_events(ctx.store, r.events), cursor: r.cursor.map(osis_proto::Cursor::into_bytes), report: r.report, reply: Some(info), after: Vec::new(), delivery: self.delivery };
         self.stage(ctx, conn, batch);
     }
 
@@ -1031,7 +1043,7 @@ impl Streams {
         // a Stream that came after the Pull out went (the server sent it before that Pull came)
         // reports nothing: the reply reads it again (`Serve::pulled_at`)
         let report = st.report && p.out.is_none();
-        let batch = Batch { events: crate::streams::unit_events(ctx.store, st.events), cursor: Some(cursor.into_bytes()), report, reply: None, after: Vec::new() };
+        let batch = Batch { events: crate::streams::unit_events(ctx.store, st.events), cursor: Some(cursor.into_bytes()), report, reply: None, after: Vec::new(), delivery: self.delivery };
         self.stage(ctx, conn, batch);
     }
 
@@ -1147,7 +1159,7 @@ impl Streams {
         let ids = ids.into_iter().map(|(s, cs)| (s.name(), cs)).collect();
         let Some(id) = ctx.wire.request(conn, Msg::Want { id: 0, max_reply: REPLY_BUDGET as u64, ids }) else { return };
         if let Some(p) = self.pull.get_mut(&conn) {
-            p.wants.insert(id, asked);
+            p.wants.insert(id, (asked, self.delivery));
         }
     }
 
@@ -1428,7 +1440,7 @@ impl Streams {
             if p.fetches.len() >= FETCHES_OUT {
                 return;
             }
-            let order0_out = p.fetches.values().any(|(_, c)| *c == 0);
+            let order0_out = p.fetches.values().any(|(_, c, _)| *c == 0);
             let mut pick: Option<u8> = None;
             let mut blobs = BTreeSet::new();
             let mut ids = Vec::new();
@@ -1494,7 +1506,7 @@ impl Streams {
                 p.queue.remove(k);
                 self.asked.insert(*b, (conn, ctx.mono));
             }
-            p.fetches.insert(id, (pairs, c));
+            p.fetches.insert(id, (pairs, c, self.delivery));
         }
     }
 
@@ -1504,7 +1516,7 @@ impl Streams {
     /// for an ID not asked is ignored.
     fn fetched(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, items: Vec<Fetched>) {
         let Some(p) = self.pull.get_mut(&conn) else { return };
-        let Some((ids, c)) = p.fetches.remove(&id) else { return };
+        let Some((ids, c, _)) = p.fetches.remove(&id) else { return };
         // each blob is asked once per Fetch: an item names its pair by its blob
         let of: BTreeMap<BlobId, Unit> = ids.iter().map(|(s, b)| (*b, *s)).collect();
         let mut items = items;
@@ -1517,7 +1529,7 @@ impl Streams {
             for (_, b) in &rest {
                 self.asked.insert(*b, (conn, ctx.mono));
             }
-            p.fetches.insert(again, (rest, c));
+            p.fetches.insert(again, (rest, c, self.delivery));
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
         if items.is_empty() {
