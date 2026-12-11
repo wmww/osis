@@ -13,6 +13,11 @@
 # whole round again, so policy always judges the rebased tree (a rebase picking up a deleted file
 # leaves dangling links in the branch's text). Policy runs whole, even after a rebase touching none of
 # the branch's files: its costly checks (doc_refs, code_refs, spec_map) are cross-file.
+# Before each policy run it refuses a commit that sets a file to content the file had before a later
+# commit on main changed it, or deletes a file main changed since then: the signature of a commit
+# made on a reset onto a moved main, whose index held the older tree (undoing a commit the message
+# names by hash is let through: a revert). Before the push it prints the code files the push changes,
+# TLA models left out.
 # One command, so no `;` or `echo $?` between the check and the push drops the check's exit.
 # `--delete BRANCH` then deletes origin's BRANCH (the landed branch's pushed copy), only after the
 # push succeeded. Exit 1 refused, else git push's.
@@ -29,6 +34,42 @@ cd "$(git rev-parse --show-toplevel)"
     echo "land: uncommitted changes: commit or drop them (others' edits here: land from your own claimed worktree, tools/claim); not pushed" >&2; exit 1; }
 # files outside notes/, spec/, issues/, docs/ and tools/*.txt in a `git diff --name-only` list
 code() { sed '/^\(notes\|spec\|issues\|docs\)\//d; /^tools\/[^/]*\.txt$/d'; }
+# refuse a commit of origin/main..HEAD restoring a file's content from before a later change on main
+reverts() {
+    bad=
+    for c in $(git rev-list --reverse --no-merges origin/main..HEAD); do
+        p=$(git rev-parse -q --verify "$c^") || continue
+        raw=$(git diff-tree -r --no-renames --no-commit-id "$p" "$c")
+        paths=$(printf '%s\n' "$raw" | awk -F'\t' '$1 ~ / [AM]$/ && $1 !~ / e69de29bb2d1d6434b8b29ae775ad8c2e48c5391 / {print $2}')
+        [ -n "$paths" ] || continue
+        # "PATH AWAY" for each path set to a blob it had before commit AWAY changed it
+        hits=$({ printf '%s\n' "$raw" | sed 's/^/W /'
+            printf '%s\n' "$paths" | tr '\n' '\0' | xargs -0 git log --raw --no-abbrev --no-renames --format=%H "$p" --; } | awk '
+            /^W / { split($0, t, "\t"); split(t[1], f, " "); if (f[6] ~ /^[AM]$/) want[t[2]] = f[5]; next }
+            /^:/ { split($0, t, "\t"); split(t[1], f, " "); q = t[2]
+                if ((q in want) && !(q in done) && f[4] == want[q]) { done[q] = 1; print q, prev[q] }
+                prev[q] = cur; next }
+            NF { cur = $0 }')
+        # undoing a commit the message names (its hash, 7 digits or more) is meant
+        body=$(git log -1 --format=%B "$c")
+        hits=$(printf '%s\n' "$hits" | while read -r q a; do
+            [ -z "$a" ] || case $body in *$(echo "$a" | cut -c1-7)*) ;; *) echo "$q $a" ;; esac; done)
+        [ -n "$hits" ] || continue
+        msg=$(printf '%s\n' "$hits" | while read -r q a; do echo "  restores $q as before $(git log -1 --format='%h %s' "$a")"; done)
+        aways=$(printf '%s\n' "$hits" | cut -d' ' -f2 | sort -u)
+        for q in $(printf '%s\n' "$raw" | awk -F'\t' '$1 ~ / D$/ {print $2}'); do
+            for a in $aways; do
+                [ -z "$(git rev-list -1 "$p" "^$a^" -- "$q")" ] || { msg="$msg
+  deletes $q, changed since $(git log -1 --format=%h "$a")"; break; }
+            done
+        done
+        bad="$bad$(git log -1 --format='%h %s' "$c")
+$msg
+"
+    done
+    [ -z "$bad" ] || { printf 'land: commits undo changes main made after their base (a commit on an older tree after a reset onto a moved main?):\n%s' "$bad" >&2
+        echo "land: rebuild each from its own changes (a squash resets onto the rebase base by hash); a commit meant to undo another names it (its hash) in its message; not pushed" >&2; exit 1; }
+}
 # fetch; if HEAD lacks origin/main, rebase onto it, and stop when the rebase owes builds
 current() {
     git fetch -q origin main
@@ -56,6 +97,7 @@ while :; do
     if git diff --name-only origin/main HEAD | grep -qE '(^|/)Cargo\.(toml|lock)$|^\.cargo/'; then
         sh tools/locks || { echo "land: a stale lock (above): tools/locks --fix, then land again; not pushed" >&2; exit 1; }
     fi
+    reverts
     python3 tools/policy.py --baseline || { echo "land: policy failed (above); not pushed" >&2; exit 1; }
     head=$(git rev-parse HEAD)
     current ", landed while policy ran"
@@ -63,6 +105,9 @@ while :; do
 done
 echo "land: pushing $(git rev-list --count origin/main..HEAD) commits:" >&2
 git log --oneline origin/main..HEAD >&2
+changed=$(git diff --name-only origin/main HEAD | code | sed '/^core\/test\/tla\//d')
+echo "land: code files changed: ${changed:+
+}${changed:-none}" >&2
 git push -q origin HEAD:main
 echo "land: main is $(git rev-parse --short HEAD)" >&2
 [ -z "$del" ] || { git push -q origin --delete "$del" && echo "land: deleted origin/$del" >&2; }
