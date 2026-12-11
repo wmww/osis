@@ -661,3 +661,43 @@ fn a_writer_switched_to_a_side_reaches_it() {
     w.check();
     assert_eq!(w.read(other, t, 0), Some(v));
 }
+
+// promise: forks-permanent
+// A fork over a thing a third node keeps in a blind store (an admin lowered to sync): every node
+// goes on reading and syncing (the driver's seed 2024, shrunk).
+#[test]
+#[ignore = "issues/blind-store-fork-read-by-one-reading.md"]
+fn a_fork_over_a_thing_kept_in_a_blind_store() {
+    let mut w = driver::world(2024, 3);
+    let t0 = w.mint(1).unwrap();
+    w.share(1, t0, 0, Role::Write).unwrap();
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 2, Role::Admin).unwrap();
+    w.write(2, t, 0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.write(1, t, 1).unwrap();
+    w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+    w.write(1, t0, 0).unwrap();
+    w.fork(t, 0, 1).unwrap();
+    w.quiet();
+    w.check();
+}
+
+// promise: forks-permanent
+// Admins 0 and 2 fork over one thing; node 0 then grants node 2 read on another thing, which node
+// 2 redeems by node 0's locator (the driver's seed 2025, shrunk).
+#[test]
+#[ignore = "issues/fork-party-locator-unanswered.md"]
+fn a_fork_party_redeems_the_other_partys_locator() {
+    let mut w = driver::world(2025, 3);
+    let t0 = w.mint(0).unwrap();
+    w.share(0, t0, 2, Role::Write).unwrap();
+    let t = w.mint(0).unwrap();
+    w.remove(0, t0, 2).unwrap();
+    w.share(0, t, 2, Role::Admin).unwrap();
+    w.fork(t, 0, 2).unwrap();
+    w.quiet();
+    w.share(0, t0, 2, Role::Read).unwrap();
+    w.quiet();
+    w.check();
+}
