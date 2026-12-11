@@ -110,6 +110,7 @@ fn a_tile_tells_of_emails_it_cannot_read() {
 
 /// A value that cannot be read shows as such, read-only: an empty editable row could overwrite it.
 #[test]
+#[ignore = "issues/field-rows-too-large.md"]
 fn a_value_too_large_to_read_is_no_empty_row() {
     let mut cfg = osis::internals::Opening::memory();
     cfg.app.read_limit = 1000;

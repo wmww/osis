@@ -3347,7 +3347,7 @@ mod tests {
     // size), 160 steps a seed. `OSIS_SEQ_COLD_SHRINK=1` on a failing seed's replay shrinks it to the
     // fewest steps failing with its failure's own check (`seq_cold_seed`).
     #[test]
-    #[ignore = "property"]
+    #[ignore = "issues/seq-cold-written-in-place.md"]
     fn seq_cold_edits_keep_placement_plain() {
         use osis_base::testenv::{Seeds, large, reach_floor};
         let name = "engine::pages::tests::seq_cold_edits_keep_placement_plain";
