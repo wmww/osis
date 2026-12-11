@@ -14,6 +14,8 @@ pub enum Step {
     Offline(usize),
     Restart(usize),
     Lose(usize),
+    /// Node `i` loses power.
+    PowerLoss(usize),
     Advance(u64),
     Run,
     Quiet,
@@ -36,13 +38,14 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     let writer = if pick(5) == 0 || writers.is_empty() { i } else { writers[pick(writers.len())] };
     match pick(100) {
         0..3 => Step::Mint(i),
-        3..18 => Step::Share(admin, ti, pick(n), [Role::Read, Role::Write][pick(2)]),
+        3..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write][pick(4)]),
         18..28 if !held.is_empty() => Step::Remove(admin, ti, held[pick(held.len())]),
         18..28 => Step::Share(admin, ti, pick(n), Role::Write),
         28..58 => Step::Write(writer, ti, k),
         58..64 => Step::Clear(writer, ti, k),
         64..70 => Step::Offline(i),
-        70..74 => Step::Restart(i),
+        70..72 => Step::Restart(i),
+        72..74 => Step::PowerLoss(i),
         74..78 => Step::Lose(i),
         78..82 => Step::Advance(1 + pick(3_600_000) as u64),
         82..94 => Step::Run,
@@ -97,6 +100,7 @@ pub fn play(w: &mut World, s: &Step) {
         Step::Offline(i) => w.online(i, false),
         Step::Restart(i) => w.restart(i),
         Step::Lose(i) => w.net.lose_next_bytes_to(w.nodes[i].fab_index()),
+        Step::PowerLoss(i) => w.power_loss(i),
         Step::Advance(ms) => w.net.advance(ms),
         Step::Run => w.run(),
         Step::Quiet => {
@@ -109,16 +113,29 @@ pub fn play(w: &mut World, s: &Step) {
 /// Simpler forms of a step, for shrinking.
 fn simpler(s: &Step) -> Vec<Step> {
     match *s {
-        Step::Restart(i) | Step::Offline(i) | Step::Lose(i) => vec![Step::Run, Step::Quiet, Step::Offline(i)].into_iter().filter(|x| format!("{x:?}") != format!("{s:?}")).collect(),
+        Step::Restart(i) | Step::Offline(i) | Step::Lose(i) | Step::PowerLoss(i) => vec![Step::Run, Step::Quiet, Step::Offline(i)].into_iter().filter(|x| format!("{x:?}") != format!("{s:?}")).collect(),
         Step::Advance(ms) if ms > 1 => vec![Step::Run, Step::Advance(ms / 2)],
         Step::Clear(i, t, k) => vec![Step::Write(i, t, k)],
         _ => Vec::new(),
     }
 }
 
+/// A driver's world: `nodes` nodes from `seed`, each clock up to half `MAX_DRIFT_MS` off the
+/// world's either way (within it, no node's writes wait on a clock: a clock past it is
+/// `promises::a_clock_far_ahead_delays_only_its_own_writes`).
+fn world(seed: u64, nodes: usize) -> World {
+    let mut w = World::new(seed, nodes);
+    let mut pick = osis::internals::base::testenv::picker(seed);
+    let half = osis::internals::base::format::MAX_DRIFT_MS / 2;
+    for i in 0..nodes {
+        w.skew(i, pick(2 * half as usize + 1) as i64 - half as i64);
+    }
+    w
+}
+
 /// `steps` played on a fresh world of `nodes` nodes from `seed`, then quiet and checked.
 pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
-    let mut w = World::new(seed, nodes);
+    let mut w = world(seed, nodes);
     for s in steps {
         play(&mut w, s);
     }
@@ -131,8 +148,8 @@ pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
 /// steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them first and prints the shrunk script.
 pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize) {
     use osis::internals::base::testenv;
-    let mut w = World::new(seed, nodes);
-    let mut pick = testenv::picker(seed);
+    let mut w = world(seed, nodes);
+    let mut pick = testenv::picker(testenv::seed_at(&[seed, 1]));
     let mut played = Vec::new();
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         for _ in 0..steps {

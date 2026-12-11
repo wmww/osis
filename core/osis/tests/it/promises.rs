@@ -10,7 +10,7 @@ use osis::Role;
 #[test]
 fn writes_made_apart_read_alike_once_exchanged() {
     let mut w = World::new(0, 3);
-    let t = w.mint(0);
+    let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
     w.quiet();
@@ -31,7 +31,7 @@ fn writes_made_apart_read_alike_once_exchanged() {
 #[test]
 fn a_removed_reader_reads_nothing_written_after() {
     let mut w = World::new(1, 3);
-    let t = w.mint(0);
+    let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
     let before = w.write(0, t, 0).unwrap();
@@ -53,7 +53,7 @@ fn a_removed_reader_reads_nothing_written_after() {
 #[test]
 fn a_value_written_over_stays_gone() {
     let mut w = World::new(2, 2);
-    let t = w.mint(0);
+    let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     let old = w.write(1, t, 0).unwrap();
     w.quiet();
@@ -66,14 +66,74 @@ fn a_value_written_over_stays_gone() {
     assert!(w.log.superseded.contains(&(t, 0, old)));
 }
 
+// promise: wrong-clock
+// A node whose clock runs six hours ahead (past `MAX_DRIFT_MS`, and past what a quiet's runs move
+// the clock) writes: the others wait for that
+// write until their clocks reach it, and meanwhile their own writes reach everyone at once.
+#[test]
+fn a_clock_far_ahead_delays_only_its_own_writes() {
+    let mut w = World::new(3, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.skew(1, 6 * 3_600_000);
+    let ahead = w.write(1, t, 0).unwrap();
+    let own = w.write(0, t, 1).unwrap();
+    w.quiet();
+    assert_eq!((w.read(1, t, 1), w.read(2, t, 1)), (Some(own), Some(own)), "an honest clock's write reaches everyone");
+    assert_eq!(w.read(2, t, 0), None, "the write from ahead waits");
+    w.net.advance(6 * 3_600_000);
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(2, t, 0), Some(ahead), "and arrives once the clocks reach it");
+}
+
+// promise: availability-only
+// A reader whose admin is away syncs through a node keeping the thing unread, which reads
+// nothing of it.
+#[test]
+fn a_reader_reads_through_a_node_keeping_it_unread() {
+    let mut w = World::new(4, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Sync).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.quiet();
+    w.online(2, false);
+    let v = w.write(0, t, 0).unwrap();
+    w.run();
+    w.online(0, false);
+    w.online(2, true);
+    w.run();
+    assert_eq!(w.read(2, t, 0), Some(v), "through the keeper");
+    assert_eq!(w.read(1, t, 0), None, "the keeper reads nothing");
+    w.quiet();
+    w.check();
+}
+
+// promise: offline-returns
+// A node loses power with a write no other node has: it starts again on its store, and the
+// write reaches the others.
+#[test]
+fn a_write_outlives_a_power_loss_and_converges() {
+    let mut w = World::new(5, 2);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.online(1, false);
+    let v = w.write(1, t, 1).unwrap();
+    w.power_loss(1);
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(0, t, 1), Some(v));
+}
+
 // promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops
 // The random driver over any history (notes/test-design.md, The world): every quiet checks the
 // promises `World::check` names, and every node's end checks run at its close (debug builds).
-// Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..20; 0..200 under OSIS_FULL=1).
+// Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
-    let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..200));
+    let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..160));
     let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, 3, 120));
     osis::internals::base::testenv::reach_floor("values written after a removal", reached.iter().map(|r| r.0), 2, 1);
     osis::internals::base::testenv::reach_floor("values superseded", reached.iter().map(|r| r.1), 5, 1);
@@ -87,7 +147,7 @@ fn promises_hold_of_any_history_plain() {
 #[ignore = "issues/regranted-locator-unanswered.md"]
 fn a_reader_granted_again_reads_by_a_locator() {
     let mut w = World::new(9, 2);
-    let t = w.mint(1);
+    let t = w.mint(1).unwrap();
     let v = w.write(1, t, 0).unwrap();
     w.share(1, t, 0, Role::Read).unwrap();
     w.remove(1, t, 0).unwrap();

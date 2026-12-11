@@ -1,0 +1,8 @@
+# A node whose device fails keeps syncing, and a failed call may have taken effect
+> Summary: In the world driver with a power loss planted at a node's n-th durable write (`Fault::Crash`), the node keeps stepping inside a network run with every write failing: 10 of 32 histories passed 20,000 deliveries (a storm), and 5 broke a promise check, a node reading a thing the log never gave it (the `share` that granted it returned `Err` after its grant was durable). Untraced. The driver now loses power only between steps (`World::power_loss`).
+> Priority: low
+> Tags: sync, osis, tests
+
+Two questions, found together (notes/test-design.md, The world):
+- **A failing store**: a node whose every durable write fails goes on answering peers and dialing. A storm means some exchange retries without bound against a node that cannot take anything in; spec/sync-streams.md bounds work per message, not a node that never progresses. Direction: a step whose store write fails stops the node's sync (issues/step-failure-closes-every-connection.md is about one failed step) and backs off, or the node goes down. Untraced: reproduce in a world test that plants `Fault::Crash` on a node's device (`World` keeps each node's `Faults`) at its write 2 and runs the net; the driver drew such a step at its own frequency of power losses.
+- **A call that fails after its effect**: `Osis::grant_keys` (and any call writing more than one durable batch) can return `Err(Storage)` after its commit reached the store, so the caller believes nothing changed. Whether a failed call promises "nothing happened" is not stated (notes/api-design.md); a power loss mid-call cannot promise it, so the API should say what a failed call may have done, or each call should write one batch.

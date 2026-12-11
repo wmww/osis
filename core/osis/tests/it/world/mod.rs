@@ -6,10 +6,11 @@
 pub mod check;
 pub mod driver;
 
-use osis::internals::{ManualClock, ManualNet};
+use osis::internals::{Clock, Fault, Faults, ManualClock, ManualNet};
 use osis::{GrantOpts, MemStore, Osis, Role, SetRoleOpts, Tid, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicI64, Ordering};
 
 /// The aspects the world writes: untyped, a register each.
 pub const ASPECTS: [&str; 2] = ["w:a.0", "w:b.0"];
@@ -18,10 +19,28 @@ pub fn key(k: usize) -> osis::DynamicAspectKey {
     crate::common::untyped(ASPECTS[k])
 }
 
+/// A node's wall clock: the world's, `skew` ms off (its monotonic clock is the world's).
+struct Skewed {
+    base: Arc<ManualClock>,
+    skew: Arc<AtomicI64>,
+}
+
+impl Clock for Skewed {
+    fn now_wall_ms(&self) -> osis::Time {
+        osis::Time(self.base.now_wall_ms().0.saturating_add_signed(self.skew.load(Ordering::Relaxed)))
+    }
+    fn mono(&self) -> osis::internals::base::Mono {
+        self.base.mono()
+    }
+}
+
 /// One node: its store outlives the handle, so a restart opens it again.
 pub struct Node {
     pub db: Option<Osis>,
     store: MemStore,
+    /// The store's device: a power loss fails its durable writes from then on.
+    faults: Faults,
+    skew: Arc<AtomicI64>,
     seed: u64,
     /// Its place on the network now (a restart joins again).
     fab: usize,
@@ -67,27 +86,50 @@ pub struct World {
     pub net: ManualNet,
     pub nodes: Vec<Node>,
     pub log: Log,
+    /// Each node's home, which every other node reads (`new`): outside the log.
+    pub homes: Vec<Tid>,
     joined: usize,
 }
 
 impl World {
-    /// `n` nodes, each listening, none sharing anything yet.
+    /// `n` nodes, each listening, and each a contact of every other: it mints a home, publishes
+    /// where it is dialed there, and shares read on it with every other node, so any two nodes
+    /// can dial each other (as an account's contacts do).
     pub fn new(seed: u64, n: usize) -> World {
         let clock = crate::common::clock();
         let net = ManualNet::new(clock.clone());
-        let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), joined: 0 };
+        let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0 };
         for i in 0..n {
             let s = osis::internals::base::testenv::seed_at(&[seed, i as u64]);
-            let store = MemStore::new();
-            let db = w.start(s, &store, true);
+            let faults = Faults::new();
+            let store = osis::internals::faulty_store(faults.clone());
+            let skew = Arc::new(AtomicI64::new(0));
+            let db = w.start(s, &store, &skew, true);
             let party = db.node();
-            w.nodes.push(Node { db: Some(db), store, seed: s, fab: w.joined - 1, party, online: true });
+            w.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: w.joined - 1, party, online: true });
         }
+        for i in 0..n {
+            let home = crate::common::TestWrites::commit_with(w.db(i), |x| {
+                let t = x.create(w.party(i), None)?;
+                x.hold(w.party(i), t)?;
+                Ok(t)
+            })
+            .unwrap();
+            w.db(i).publish_dial_on(&[home]).unwrap();
+            w.homes.push(home);
+        }
+        for i in 0..n {
+            for j in (0..n).filter(|j| *j != i) {
+                w.tell(i, w.homes[i], j, Role::Read).unwrap();
+            }
+        }
+        w.run();
         w
     }
 
-    fn start(&mut self, seed: u64, store: &MemStore, create: bool) -> Osis {
+    fn start(&mut self, seed: u64, store: &MemStore, skew: &Arc<AtomicI64>, create: bool) -> Osis {
         let mut c = crate::common::cfg(seed, store.clone(), &self.clock);
+        c.app.internals.clock = Some(Arc::new(Skewed { base: self.clock.clone(), skew: skew.clone() }));
         c.app.internals.net = Some(self.net.clone());
         let db = if create { osis::internals::create(c) } else { osis::internals::open(c) }.unwrap();
         self.joined += 1;
@@ -140,11 +182,27 @@ impl World {
 
     /// Node `i` stops (its connections cut, both ends told) and opens its store again.
     pub fn restart(&mut self, i: usize) {
+        self.reopen(i, false);
+    }
+
+    /// Node `i` loses power: its connections end, no durable write reaches its device from then
+    /// on, and it starts again on what its store held (memory gone, nothing closed cleanly).
+    pub fn power_loss(&mut self, i: usize) {
+        self.reopen(i, true);
+    }
+
+    fn reopen(&mut self, i: usize, power_lost: bool) {
         self.net.set_online(self.nodes[i].fab, false);
         let db = self.nodes[i].db.take().expect("node is up");
-        assert!(matches!(db.close().unwrap(), osis::Close::Closed), "node {i} still open elsewhere");
-        let (seed, store) = (self.nodes[i].seed, self.nodes[i].store.clone());
-        let db = self.start(seed ^ self.joined as u64, &store, false);
+        if power_lost {
+            self.nodes[i].faults.at(0, Fault::Crash);
+            drop(db);
+            self.nodes[i].faults.revive();
+        } else {
+            assert!(matches!(db.close().unwrap(), osis::Close::Closed), "node {i} still open elsewhere");
+        }
+        let (seed, store, skew) = (self.nodes[i].seed, self.nodes[i].store.clone(), self.nodes[i].skew.clone());
+        let db = self.start(seed ^ self.joined as u64, &store, &skew, false);
         self.nodes[i].db = Some(db);
         self.nodes[i].fab = self.joined - 1;
         if !self.nodes[i].online {
@@ -152,25 +210,27 @@ impl World {
         }
     }
 
-    /// Node `i` mints a thing it holds and administers, and publishes where it is dialed there.
-    pub fn mint(&mut self, i: usize) -> Tid {
-        let db = self.db(i);
-        let mut w = db.write();
-        let t = w.create(db.node(), None).unwrap();
-        w.hold(db.node(), t).unwrap();
-        w.commit().unwrap();
-        self.log.things.push((t, i));
-        self.log.roles.entry(t).or_default().insert(i, Role::Admin);
-        let mine: Vec<Tid> = self.log.things.iter().filter(|(_, m)| *m == i).map(|(t, _)| *t).collect();
-        self.db(i).publish_dial_on(&mine).unwrap();
-        t
+    /// Node `i`'s wall clock `ms` off the world's from now on (a restart keeps it).
+    pub fn skew(&mut self, i: usize, ms: i64) {
+        self.nodes[i].skew.store(ms, Ordering::Relaxed);
     }
 
-    /// Admin node `i` grants node `j` `role` on `t` (sealing to `j`'s keys as `j` shows them),
-    /// and hands `j` a locator, which `j` redeems: `j` then holds `t`.
+    /// Node `i` mints a thing it holds and administers.
+    pub fn mint(&mut self, i: usize) -> osis::Result<Tid> {
+        let me = self.party(i);
+        let t = crate::common::TestWrites::commit_with(self.db(i), |w| {
+            let t = w.create(me, None)?;
+            w.hold(me, t)?;
+            Ok(t)
+        })?;
+        self.log.things.push((t, i));
+        self.log.roles.entry(t).or_default().insert(i, Role::Admin);
+        Ok(t)
+    }
+
+    /// Admin node `i` grants node `j` `role` on `t` and tells it (`tell`).
     pub fn share(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
-        let keys = self.db(j).keys(self.party(j))?;
-        self.db(i).grant_keys(t, &keys, role, GrantOpts::default())?;
+        self.tell(i, t, j, role)?;
         self.log.roles.entry(t).or_default().insert(j, role);
         self.log.removed.entry(t).or_default().remove(&j);
         // granted again: what came between is its to read (`Reads::Kept`)
@@ -182,9 +242,18 @@ impl World {
         for known in self.log.known.values_mut() {
             known.remove(&(t, j));
         }
+        Ok(())
+    }
+
+    /// Node `i` grants node `j` `role` on `t`, sealing to `j`'s keys as `j` shows them, and hands
+    /// `j` a locator, which `j` redeems: `j` then holds `t`.
+    fn tell(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
+        let keys = self.db(j).keys(self.party(j))?;
+        self.db(i).grant_keys(t, &keys, role, GrantOpts::default())?;
         let link = self.db(i).locator(t)?;
         let joiner = self.party(j);
-        let mut f = std::pin::pin!(self.db(j).redeem(&link, joiner));
+        let db = self.db(j).clone();
+        let mut f = std::pin::pin!(db.redeem(&link, joiner));
         for _ in 0..20 {
             if let std::task::Poll::Ready(r) = f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
                 return r.map(drop);

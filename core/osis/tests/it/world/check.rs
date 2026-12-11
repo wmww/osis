@@ -2,6 +2,7 @@
 //! what a node answers about itself (notes/test-design.md, The world).
 
 use super::{ASPECTS, World};
+use osis::{Role, Tid};
 
 impl World {
     /// Every check below, after `quiet`.
@@ -11,29 +12,35 @@ impl World {
         self.superseded_stays_gone();
     }
 
+    /// The nodes the log gives read or above on `t`.
+    pub fn readers(&self, t: &Tid) -> Vec<usize> {
+        self.log.roles.get(t).into_iter().flatten().filter(|(_, r)| **r >= Role::Read).map(|(i, _)| *i).collect()
+    }
+
     /// Promise `convergence`: nodes that exchanged what they hold read alike. Every node the log
-    /// gives a role on a thing reads each aspect as every other such node does.
+    /// gives read on a thing reads each aspect as every other such node does.
     pub fn readers_read_alike(&self) {
-        for (t, roles) in &self.log.roles {
+        for t in self.log.roles.keys() {
+            let readers = self.readers(t);
             for (k, name) in ASPECTS.iter().enumerate() {
-                let reads: Vec<(usize, Option<i64>)> = roles.keys().map(|&i| (i, self.read(i, *t, k))).collect();
+                let reads: Vec<(usize, Option<i64>)> = readers.iter().map(|&i| (i, self.read(i, *t, k))).collect();
                 assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "convergence: holders of {t} read {name} unlike: {reads:?}");
             }
         }
     }
 
-    /// Promises `reader-learns-only-what-it-may` and `no-taking-back`: a node never given a role
-    /// on a thing reads nothing of it; a removed node reads no value a node holding its removal
-    /// wrote after it.
+    /// Promises `reader-learns-only-what-it-may` and `no-taking-back`: a node never given read on
+    /// a thing (none, or sync only: keeping it unread) reads nothing of it; a removed node reads
+    /// no value a node holding its removal wrote after it.
     pub fn reads_only_what_it_may(&self) {
-        for (t, roles) in &self.log.roles {
-            let ever = self.log.removed.get(t);
+        for t in self.log.roles.keys() {
+            let (readers, ever) = (self.readers(t), self.log.removed.get(t));
             for i in 0..self.nodes.len() {
-                if roles.contains_key(&i) || ever.is_some_and(|r| r.contains(&i)) {
+                if readers.contains(&i) || ever.is_some_and(|r| r.contains(&i)) {
                     continue;
                 }
                 for (k, name) in ASPECTS.iter().enumerate() {
-                    assert_eq!(self.read(i, *t, k), None, "reader-learns-only-what-it-may: node {i}, never granted {t}, reads {name}");
+                    assert_eq!(self.read(i, *t, k), None, "reader-learns-only-what-it-may: node {i}, never given read on {t}, reads {name}");
                 }
             }
         }
@@ -48,7 +55,7 @@ impl World {
     /// wrote over or removed after reading it is read by no holder once synced.
     pub fn superseded_stays_gone(&self) {
         for (t, k, v) in &self.log.superseded {
-            for &i in self.log.roles.get(t).into_iter().flat_map(|r| r.keys()) {
+            for i in self.readers(t) {
                 assert_ne!(self.read(i, *t, *k), Some(*v), "crdt-ops: node {i} reads {} = {v} of {t}, which a later write replaced", ASPECTS[*k]);
             }
         }
