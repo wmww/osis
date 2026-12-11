@@ -250,7 +250,7 @@ impl Refused {
 /// an index, and rebuilt at load (`load_reading`).
 #[derive(Clone, Default)]
 pub(crate) struct Waits {
-    /// Commits read again by `reexamine` so far (scale checks).
+    /// Commits read again by `settle_outside` so far (scale checks).
     pub examined: u64,
     /// Commits whose boxes a reading-only cap refused (`box_refused`, `cap_refused`).
     refused: Refused,

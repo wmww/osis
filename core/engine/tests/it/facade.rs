@@ -465,18 +465,28 @@ fn unshared_thing(lp: &mut LocalPeer, admin: Tid) -> Tid {
 // spec/commits.md §4 (Records: a strong to a thing from the node closure awaits its record), spec/sync-set.md
 // §2 (a strong to a thing whose record the node does not hold makes nothing held): peer 1 holds
 // a strong to u, whose record reaches it only in a record blob, never in u's minting: it learns
-// the record as the blob opens, and so holds u.
+// the record as the blob opens, and so holds u; the blob opened first, as the hold commits.
+// Failed with the blob first while only some entry points settled the loose records
+// (`Engine::step_end`): the hold left u's record loose.
 #[test]
 fn a_held_strong_awaits_its_things_record() {
-    let (mut lp, d) = crate::flows::account_two_nodes();
-    let ds = Unit::thing(d);
-    let u = unshared_thing(&mut lp, d);
-    lp.peers[1].engine.hold(osis_base::Strong(u)).unwrap();
-    assert!(lp.peers[1].engine.core.created(&u).is_none() && !lp.peers[1].engine.closure_holds(&u), "u unknown at peer 1");
-    let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
-    assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
-    assert!(lp.peers[1].engine.core.created(&u).is_some(), "learned for the strong");
-    assert!(lp.peers[1].engine.closure_holds(&u), "the strong brings u in");
+    for before in [false, true] {
+        let (mut lp, d) = crate::flows::account_two_nodes();
+        let ds = Unit::thing(d);
+        let u = unshared_thing(&mut lp, d);
+        if !before {
+            lp.peers[1].engine.hold(osis_base::Strong(u)).unwrap();
+            assert!(lp.peers[1].engine.core.created(&u).is_none() && !lp.peers[1].engine.closure_holds(&u), "u unknown at peer 1");
+        }
+        let (id, bytes, wrap) = lp.peers[0].engine.seal_records(&ds, &[u].into(), &mut SeededRng::from_u64(3)).unwrap().expect("sealed");
+        assert!(matches!(lp.peers[1].engine.open_entry(&ds, &id, &wrap, &bytes, &[]).unwrap(), osis_engine::sync::Opened::Records(_)));
+        if before {
+            assert!(lp.peers[1].engine.carries_loose(&id), "nothing awaits u yet: loose");
+            lp.peers[1].engine.hold(osis_base::Strong(u)).unwrap();
+        }
+        assert!(lp.peers[1].engine.core.created(&u).is_some(), "before {before}: learned for the strong");
+        assert!(lp.peers[1].engine.closure_holds(&u), "before {before}: the strong brings u in");
+    }
 }
 
 // spec/commits.md §4 (Records: a locator's target being redeemed awaits its record), spec/sync-set.md

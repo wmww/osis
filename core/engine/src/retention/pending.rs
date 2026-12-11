@@ -53,7 +53,7 @@ pub(crate) fn pending_drops(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_comm
 /// copies of gone writes stripped, as an applied carrier is (spec/crdt.md §4.7 Gone writes, `strip_carried`), its
 /// slot emptied (`emptied`); it joins as that leftover, frontiers, `Absorbed` and facts kept. One
 /// that cannot be read yet (a page away, parked) is stripped once it can, at the latest when it
-/// joins (`drop_gone`). Called at every look at the stored copy (`reexamine`), so a request
+/// joins (`drop_gone`). Called at every look at the stored copy (`settle_outside`), so a request
 /// applied while it waits reaches it. Judged as a held snapshot is (`snapshot::Carried::meets`):
 /// the part's bound is decoded once while its commit waits (a memo, `Core::waiting_carried`,
 /// reading the commit's pending entry, which is noted after the first judgment: the first look

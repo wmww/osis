@@ -33,7 +33,7 @@ mod tests_faults;
 
 pub(crate) use unindex::{settle_forgotten, unindex_commit, unindex_unreceived, unjudge_part};
 pub use pend::Await;
-pub(crate) use waits::{awaited, awaits_record, loose_may_be_due, loose_table, set_pending, Loose, LooseTable};
+pub(crate) use waits::{awaited, awaits_record, loose_table, set_pending, Loose, LooseTable};
 pub(crate) use waits::Waits;
 #[cfg(debug_assertions)]
 pub(crate) use atomic::{check_rebuilt, check_states};
@@ -376,7 +376,7 @@ fn check_signature(tx: &mut Tx<'_>, blob: &CommitBlob, id: &CommitId, vk: &Verif
 /// more) or still unreadable by this build. A parked row may hold the bytes as received
 /// (`park`): decoded as a peer's, checked canonical, before anything applies from them.
 fn read_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<Option<CommitBlob>> {
-    let _s = osis_base::costs::span("reexamine: read pending");
+    let _s = osis_base::costs::span("settle outside: read pending");
     expire_stored(tx, id)?;
     let Some(p) = tx.txn.get_pending(id)? else {
         set_pending(tx, id, None);
@@ -495,14 +495,14 @@ fn learn_records_in(tx: &mut Tx<'_>, records: Vec<CreationRecord>) -> Result<usi
     Ok(n)
 }
 
-/// A round of `Engine::reexamine`: the blob waits `arrived` and `lost` reach taken on
+/// A round of `Engine::settle_outside`: the blob waits `arrived` and `lost` reach taken on
 /// (`walks::round`), then the pending commits they and `woken` name examined, role commits first.
 /// Whether one applied.
 /// Re-judges, inside the running transaction, every judgement letting a part in that an input moved by it
 /// reads (spec/commits.md §4 Judged again), until none moves: validity and the joined
 /// parts whose epoch now waits (`atomic::rejudged`, run at least once: an input moving no
 /// validity may move an epoch's wait), then the stored copies whose pend verdict moved
-/// (`pend::due`, as `reexamine` takes them), each examined again as one step. A side chosen is such an input
+/// (`pend::due`, as `settle_outside` takes them), each examined again as one step. A side chosen is such an input
 /// (`sides::choose_in`), so one transaction leaves the node reading the side it chose.
 pub(crate) fn take_in(tx: &mut Tx<'_>) -> Result<()> {
     rejudged(tx, true)?;
@@ -1289,7 +1289,7 @@ fn ingest_class(tx: &mut Tx<'_>, mut blob: CommitBlob, origin: Origin) -> Result
             // received: examined again without them. One that awaits stays pending as any commit
             // that waits, its signature's verdict with it, while a carrier holds it
             // (spec/commits.md §4 Unjudgeable, Pending storage): every arrival that applies
-            // examines it again (`reexamine`)
+            // examines it again (`settle_outside`)
             let (h, n) = (blob.header.clone(), blob.parts.len());
             crate::retention::pending_drops(tx, &id, &mut blob, &h)?;
             if blob.parts.len() != n {
@@ -1844,9 +1844,6 @@ impl Engine {
         if refused {
             return Ok(None);
         }
-        if matches!(&r, Ok(Ingested::Applied(_))) {
-            self.reexamine()?;
-        }
         r.map(Some)
     }
 
@@ -1854,11 +1851,7 @@ impl Engine {
     /// a record proves itself by its hash, so it needs no commit. Returns how many were new; what
     /// awaited them is judged again.
     pub fn learn_records(&mut self, records: Vec<CreationRecord>) -> Result<usize> {
-        let n = self.run(|tx| learn_records_in(tx, records))?;
-        if n > 0 {
-            self.reexamine()?;
-        }
-        Ok(n)
+        self.run(|tx| learn_records_in(tx, records))
     }
 
     /// Learns the loose records something here came to await, with the loose records on their
@@ -1938,10 +1931,10 @@ impl Engine {
     /// `memory`: a memory commit's (`ingest_memory`). `records`: `ingest_carrying`'s.
     fn ingest_class(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>, peer: Option<Tid>, memory: bool) -> Result<Ingested> {
         let _s = osis_base::costs::span("ingest");
-        // (blobs new here, the commit's ID once decoded, records learned)
-        let mut st: (bool, Option<CommitId>, usize) = (false, None, 0);
-        let attempt = |e: &mut Engine, st: &mut (bool, Option<CommitId>, usize)| {
-            let (fresh, seen, learned) = (&mut st.0, &mut st.1, &mut st.2);
+        // (blobs new here, the commit's ID once decoded)
+        let mut st: (bool, Option<CommitId>) = (false, None);
+        let attempt = |e: &mut Engine, st: &mut (bool, Option<CommitId>)| {
+            let (fresh, seen) = (&mut st.0, &mut st.1);
             e.run(|tx| {
             let decoded = CommitBlob::decode(bytes);
             *seen = decoded.as_ref().ok().map(CommitBlob::id);
@@ -1959,7 +1952,7 @@ impl Engine {
             for r in &records {
                 tx.core.note_brought(r.tid());
             }
-            *learned = learn_records_in(tx, records.clone())?;
+            learn_records_in(tx, records.clone())?;
             match decoded {
                 Ok(blob) => {
                     let id = blob.id();
@@ -1992,7 +1985,7 @@ impl Engine {
         if st.1.is_some() && matches!(&r, Err(e) if e.is_fault()) {
             r = self.alone(|e| attempt(e, &mut st));
         }
-        let (fresh, seen, learned) = st;
+        let (fresh, seen) = st;
         if fresh && r.is_ok() {
             self.blobs_stored();
         }
@@ -2009,11 +2002,6 @@ impl Engine {
             Err(e) if e.class() == ErrorClass::BadInput => {
                 self.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: raw_id(bytes).ok(), peer, detail: e.to_string() }, self.core.mono);
             }
-            Ok(_) if learned > 0 => self.reexamine()?,
-            Ok(Ingested::Applied(_)) => self.reexamine()?,
-            // it awaits a record kept loose: learned now (`promote_loose`); blobs it brought end
-            // other commits' waits (`walks::Walks`)
-            _ if waits::loose_may_be_due(&self.core) || self.core.walks.due() => self.reexamine()?,
             _ => {}
         }
         r
@@ -2029,8 +2017,6 @@ impl Engine {
         }
         let id = *id;
         self.run(|tx| carriers::entry_gone(tx, &id))?;
-        // what its reading-only secrets held of a cap reads what the cap refused (`waits::wake`)
-        self.reexamine()?;
         Ok(!self.core.ix.pending.contains_key(&id))
     }
 
@@ -2050,23 +2036,30 @@ impl Engine {
         self.core.ix.carriers.get(id).into_iter().flatten().copied().collect()
     }
 
-    /// Pending commits `reexamine` read again so far (scale checks).
+    /// Pending commits `settle_outside` read again so far (scale checks).
     pub fn examined(&self) -> u64 {
         self.core.waits.examined
     }
 
-    /// Takes what moved outside the transactions that moved it: loose records something now
-    /// awaits are learned (`promote_loose`), refused boxes read again where the reading-only caps
-    /// have room, and the stored copies whose pend verdict moved since the last transaction's
-    /// end (`pend::due`: an end's drops, the clock, a follow) or a blob a slot of theirs lacked
-    /// last reached, once it lacks nothing (`walks::round`), examined again, role commits first,
-    /// until none applies. What moved inside a transaction is examined at its end (`take_due`).
+    /// A writer step with no work of its own (`Engine::moved_between`), for a harness that moved
+    /// the clock between steps: every step ends so.
     pub fn reexamine(&mut self) -> Result<()> {
-        let _s = osis_base::costs::span("reexamine");
+        self.moved_between()
+    }
+
+    /// The acts that run outside a transaction, at each writer step's end (`Engine::step_end`):
+    /// loose records something now awaits are learned (`promote_loose`), refused boxes read again
+    /// where the reading-only caps have room, and the stored copies whose pend verdict moved
+    /// since the last transaction's end (`pend::due`: an end's drops, the clock, a follow) or a
+    /// blob a slot of theirs lacked last reached, once it lacks nothing (`walks::round`),
+    /// examined again, role commits first, until none applies. What moved inside a transaction
+    /// is examined at its end (`take_due`).
+    pub(crate) fn settle_outside(&mut self) -> Result<()> {
+        let _s = osis_base::costs::span("settle outside");
         // the refused read again by the last pass that did nothing else
         let mut idle = BTreeSet::new();
         // each round applies a stored copy or learns a loose record it awaits, else it is the last
-        let mut guard = osis_base::loop_guard::LoopGuard::new("Engine::reexamine (stored copies applying)");
+        let mut guard = osis_base::loop_guard::LoopGuard::new("Engine::settle_outside (stored copies applying)");
         let pending = self.core.ix.pending.len() as u64;
         loop {
             self.promote_loose()?;
@@ -2099,7 +2092,7 @@ impl Engine {
                 }
                 return Ok(());
             }
-            let _s = osis_base::costs::span("reexamine: round");
+            let _s = osis_base::costs::span("settle outside: round");
             // each commit the round takes is a unit: one whose taking faults, its examination
             // or the transaction's work it brings, is set aside alone
             let units: Vec<CommitId> = ids.iter().chain(arrived.keys()).chain(&lost).copied().collect::<BTreeSet<_>>().into_iter().collect();
@@ -2516,7 +2509,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     for (id, k) in pend {
         set_pending(tx, &id, Some((if k == PendingKind::Parked { Reason::Parked } else { Reason::Unexamined }, None)));
     }
-    // each examined once by the open's `reexamine`
+    // each examined once by the open's `settle_outside`
     crate::retention::destroy::load(tx, fast)?;
     // derived indexes from states (secrets: persisted, read again on a rebuild once its
     // re-judge settled the node's roles they are judged by, below)

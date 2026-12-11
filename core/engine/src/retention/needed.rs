@@ -64,7 +64,7 @@ impl Engine {
         if self.core.flights.set(now) > 0 {
             self.pass_ended()?;
         }
-        self.judge_needs()
+        self.moved_between()
     }
 
     /// A pass no sync status follows ended (a hand-delivering harness: a delivery batch): what
@@ -74,7 +74,7 @@ impl Engine {
             self.core.flights.end(1);
         }
         self.pass_ended()?;
-        self.judge_needs()
+        self.moved_between()
     }
 
     fn pass_ended(&mut self) -> Result<()> {
@@ -83,14 +83,6 @@ impl Engine {
         // what waits on a thing it brought counts as never received from now (`Core::brought`)
         self.core.brought.clear();
         Ok(())
-    }
-
-    /// The needed table judged where a move outside a transaction may have made a key due.
-    fn judge_needs(&mut self) -> Result<()> {
-        match may_be_due(&self.core) {
-            true => self.run(|_| Ok(())),
-            false => Ok(()),
-        }
     }
 }
 

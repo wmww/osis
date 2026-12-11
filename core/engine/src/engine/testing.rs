@@ -83,6 +83,7 @@ impl Engine {
                 blob_stamps: self.blob_stamps.clone(),
                 blob_seq: self.blob_seq,
                 blobs_unsettled: self.blobs_unsettled,
+                depth: 0,
                 failed_seen: self.failed_seen,
                 taken_failed: self.taken_failed,
                 loads: self.loads,

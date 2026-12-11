@@ -115,7 +115,7 @@ impl Engine {
         let away: BTreeSet<Tid> = elsewhere.difference(moving_back).filter(|g| Some(**g) != self.core.node_root).copied().collect();
         self.core.st.ix.closure.set_away(self.core.node_root, away)?;
         self.core.sourced_elsewhere = std::sync::Arc::new(elsewhere);
-        Ok(())
+        self.moved_between()
     }
 
     /// The things that may have come to be wanted since each feed's last read (spec/sync-set.md
@@ -144,8 +144,9 @@ impl Engine {
     /// Sets wanted thing `t` found by a peer naming `chain` (spec/sync-opens.md §4 Wanted; none:
     /// found no more): `t` is synced in the stub class and the chain's things followed as stubs
     /// until its record arrives and the walk holds it by its role. Between transactions.
-    pub fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
+    pub fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) -> Result<()> {
         self.core.found.set(t, chain);
+        self.moved_between()
     }
 
     /// `t`'s record chain up to its first sharing point, its mint admin first (none where `t` is
@@ -172,7 +173,7 @@ impl Engine {
     /// Sets whether this node holds `t`'s kept unit while it reads `t` (spec/sync-set.md §2 Kept
     /// units at readers: while some peer record holds it shared with a store source). Between
     /// transactions.
-    pub fn set_kept_at_readers(&mut self, t: Tid, on: bool) {
+    pub fn set_kept_at_readers(&mut self, t: Tid, on: bool) -> Result<()> {
         if on {
             self.core.kept_at_readers.insert(t);
             self.core.kept_scopes.fx.want(t);
@@ -183,6 +184,7 @@ impl Engine {
                 self.core.kept_scopes.set(*x, t, false);
             }
         }
+        self.moved_between()
     }
 
     /// Brings `KeptScopes::over` up to date: each kept unit at readers whose scope moved

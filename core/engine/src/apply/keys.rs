@@ -1971,7 +1971,7 @@ fn refused_boxes_read_when_a_grant_applies() {
     // at A's read epoch, reaches N before A's record (pending); only then does N learn H's read
     // secret by a grant on H. The pending box opens then, for reading, as it would had the grant on
     // H come first; its store opened afresh says the same (`check_index`). Fails when a pending
-    // commit's boxes are read only at its arrival and at each reexamine.
+    // commit's boxes are read only at its arrival and at each step end (`Engine::settle_outside`).
     #[test]
     fn a_pending_box_opens_once_its_opener_is_held() {
         let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));

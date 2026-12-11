@@ -77,7 +77,7 @@ fn pending_setup() -> (LocalPeer, (CommitId, CommitId)) {
     (lp, (c1, c2))
 }
 
-// A pending commit whose re-examination fails (`Engine::reexamine`) is dropped as bad input with
+// A pending commit whose re-examination fails (`Engine::settle_outside`) is dropped as bad input with
 // nothing of its examination or apply kept.
 #[test]
 fn reexamined_commit_failing_keeps_nothing() {

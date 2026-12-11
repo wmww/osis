@@ -378,8 +378,6 @@ impl crate::engine::Engine {
         }
         if !self.run(|tx| tx.store_blobs(blobs))?.is_empty() {
             self.blobs_stored();
-            // what waited for them (`apply::walks::Walks`)
-            self.reexamine()?;
         }
         Ok(())
     }

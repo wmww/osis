@@ -473,7 +473,8 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
-        self.cx.engine.set_found(t, chain);
+        // a failed step end is acted again at the next (`Engine::step_end`)
+        let _ = self.cx.engine.set_found(t, chain);
     }
 
     fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>) {

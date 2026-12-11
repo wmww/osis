@@ -535,12 +535,7 @@ impl Engine {
     pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
         let was = self.core.followed_links.insert_locator(link.target, link.followed());
         self.refollow([link.followed()].into_iter().chain(was))?;
-        self.run(|tx| retake(tx).map(drop))?;
-        // its target's record, kept loose, is awaited now (`apply::awaits_record`): learned
-        if crate::apply::loose_may_be_due(&self.core) {
-            self.reexamine()?;
-        }
-        Ok(())
+        self.run(|tx| retake(tx).map(drop))
     }
 
     /// Stops following link K (its join is held elsewhere); a share link's key goes with the

@@ -2010,7 +2010,7 @@ fn pairing(n: usize) -> Pairing {
 /// The counts that judge a role commit against its whole component: per role commit O(the
 /// component's grants), so a first sync of k role commits on one component costs O(k²)
 /// (issues/perm-eval-cost.md: `tenure_since_all` per update; held writes rewritten per death).
-const PER_COMPONENT: [&str; 6] = ["keys: grants judged for key access", "perm: roles walked", "held writes: pages written", "state page load", "state page write", "reexamine"];
+const PER_COMPONENT: [&str; 6] = ["keys: grants judged for key access", "perm: roles walked", "held writes: pages written", "state page load", "state page write", "settle outside"];
 
 // notes/accounts.md Pairing, spec/permissions.md §2; notes/test-scale.md Scale: pairing a node into an account of n
 // and 10n other nodes. What the pairer writes (the grant's commit) and what the new node does

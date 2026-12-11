@@ -43,7 +43,7 @@ A part of an applied commit arriving later: one that waits is kept pending under
 - **One parking place** (notes/sync.md Arriving early): what cannot be judged yet, a whole commit or a part of an applied one, is kept in the commit's pending copy while a carrier holds it (spec/commits.md §4 Pending storage) and examined again when what it awaits arrives. A waiting part is never thrown out to be fetched again.
 - **Pending again** (`atomic::pend_again`): an applied commit, not this node's own, with no valid part and every held part unjudgeable is forgotten as never received and named for redelivery, so it pends with sync's entries as carriers, as if it arrived then. Who triggers it: whoever can make a held write fall; each costs one redelivery per commit.
 - **Carriers** (rows `pc/`; the module doc has who supplies each): an entry in the sync store, or the newest stranded report on a unit whose holder keys carry it. At every durable transaction's end a commit pends only while it has a carrier; with the last gone its parts count as never received.
-- `reexamine` skips a commit whose awaited record is still unknown, so a first sync examines each once more only when its record comes.
+- `settle_outside` skips a commit whose awaited record is still unknown, so a first sync examines each once more only when its record comes.
 - Reading-only secrets a pending commit's boxes gave are sourced from it and go with it.
 - Tests with no sync layer keep carriers and fetch through `local_peer::Peer` (`receive`, `tick`, `reexamine`), never the engine's own `tick()`/`reexamine()` (`tools/policy.py`).
 

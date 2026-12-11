@@ -821,7 +821,7 @@ impl Node {
             acted |= started;
             self.opens.start(cx.store)?;
             for (t, on) in self.opens.founding(cx.store) {
-                cx.engine.set_kept_at_readers(t, on);
+                cx.engine.set_kept_at_readers(t, on)?;
                 acted |= acts.by(Act::Opens, true);
             }
             if started {

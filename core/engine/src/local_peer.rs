@@ -151,7 +151,7 @@ pub fn answer_wants(from: &mut Engine, to: &mut Engine) -> Result<()> {
     let found: Vec<Tid> = to.core.found.by.keys().copied().collect();
     for t in found {
         if !to.wants(&t) {
-            to.set_found(t, None);
+            to.set_found(t, None)?;
         }
     }
     for t in wanted {
@@ -177,7 +177,7 @@ pub fn answer_wants(from: &mut Engine, to: &mut Engine) -> Result<()> {
             chain.push(p);
         }
         chain.retain(|x| *x != t);
-        to.set_found(t, Some(chain));
+        to.set_found(t, Some(chain))?;
     }
     Ok(())
 }
@@ -262,7 +262,7 @@ impl Peer {
         self.wake()
     }
 
-    /// `Engine::reexamine`, then fetches again what it woke (`tick`).
+    /// A step with no work of its own (`Engine::reexamine`), then fetches again what it woke (`tick`).
     pub fn reexamine(&mut self) -> Result<()> {
         self.wake()
     }

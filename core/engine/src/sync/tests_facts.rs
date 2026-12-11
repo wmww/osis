@@ -247,7 +247,7 @@ fn a_shared_blob_beside_a_copy_is_its_duplicate() {
     let (t, _) = wide_commit(&mut lp, d, 1);
     let other = lp.peers[1].engine.tid();
     let e = &mut lp.peers[0].engine;
-    e.set_kept_at_readers(d, true);
+    e.set_kept_at_readers(d, true).unwrap();
     let done = e.grant(&t, &other, &ct::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None }).unwrap();
     let c = *done.commits.iter().find(|c| e.header(c).unwrap().aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "roles.0")).expect("the grant");
     let s = crate::sync::Unit::kept(d);

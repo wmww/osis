@@ -1380,7 +1380,7 @@ impl Engine {
             true => u64::MAX,
             false => self.core.timer_floor.min(self.core.compaction.next_at()),
         };
-        self.reexamine()
+        Ok(())
     }
 
     /// Whether a retention timer, durable or memory, is due by the wall

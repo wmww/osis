@@ -792,7 +792,7 @@ indexes! {
 /// The steps run inside a transaction, each applied fully or not at all (`Tx::step`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Step {
-    /// One pending commit examined and applied again (`Engine::reexamine`).
+    /// One pending commit examined and applied again (`Engine::settle_outside`).
     Commit,
     /// One part judged alone (`apply::examine`).
     Part,
@@ -1030,7 +1030,7 @@ pub struct Core {
     /// The running transaction called `touch` (`rollback` drops the caches).
     pub dirty: bool,
     /// Pending commits waiting for a record or for deltas, with what their examination read
-    /// (`apply::waits`): `reexamine` leaves out those whose inputs did not change. A cache:
+    /// (`apply::waits`): `settle_outside` leaves out those whose inputs did not change. A cache:
     /// dropped by a rollback that changed anything.
     pub(crate) waits: crate::apply::Waits,
     /// What validity may have changed for since the last `rejudge_all`: things whose timeline
@@ -1309,6 +1309,29 @@ pub struct Core {
 }
 
 impl Core {
+    /// Whether a table acting at a transaction's end may give a key now (`Verdicts::may_be_due`):
+    /// a move between transactions (`Engine::moved_between`) then owes a transaction. The pend
+    /// and loose records tables act outside one (`Engine::settle_outside`).
+    pub(crate) fn tables_may_be_due(&self) -> bool {
+        fn due<T>(t: &Option<T>, f: impl Fn(&T) -> bool) -> bool {
+            t.as_ref().is_some_and(f)
+        }
+        due(&self.drops, |t| t.may_be_due())
+            || due(&self.handed, |t| t.may_be_due())
+            || due(&self.reach_table, |t| t.may_be_due())
+            || due(&self.freed, |t| t.may_be_due())
+            || due(&self.resnapshots, |t| t.may_be_due())
+            || due(&self.asks, |t| t.may_be_due())
+            || due(&self.needed, |t| t.may_be_due())
+            || due(&self.forgotten, |t| t.may_be_due())
+            || due(&self.names, |t| t.may_be_due())
+            || due(&self.may_write, |t| t.may_be_due())
+            || due(&self.none, |t| t.may_be_due())
+            || due(&self.leaving, |t| t.may_be_due())
+            || due(&self.kept_refs, |t| t.may_be_due())
+            || due(&self.carriers, |t| t.may_be_due())
+    }
+
     /// Tests only (`Engine::test_copy`): this state for a copy of the node, inside a
     /// world copy (`osis_base::copying`). Commit listeners are not copied (their owner listens
     /// again); event subscribers neither (`Events`).
@@ -2854,6 +2877,8 @@ pub struct Engine {
     /// A transaction acting on in-memory work taken outside it failed (`take_units`): the next
     /// transaction reads the store again (`reload_owed`).
     taken_failed: bool,
+    /// Writer steps under way (`run`, `step_end`): the outermost ends the step.
+    depth: u32,
     /// How many times the in-memory indexes were read from the store again (`load_fresh`): each
     /// replaces every memo stamp and feed a follower read (`Engine::loads`).
     loads: u64,
@@ -3223,7 +3248,7 @@ impl Engine {
         let rows = store.row_changes();
         // its one writer is `run`, each transaction undone whole (`memo::Undoable`)
         let store = store.undoable();
-        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, loads: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
+        Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, depth: 0, loads: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
     }
 
     /// A new node over an empty backend: a fresh signing key, its node thing and node root
@@ -3281,7 +3306,8 @@ impl Engine {
         self.settle_blobs()?;
         self.reload()?;
         self.run(crate::flows::reopen_all)?;
-        self.reexamine()?;
+        // a reload inside a transaction is no step's end
+        self.settle_outside()?;
         self.forget_gone_causes()?;
         // what this node may not write could not be compacted: weighed once it may
         self.owe_unwritable_held()?;
@@ -3458,9 +3484,45 @@ impl Engine {
         r
     }
 
-    /// Runs `f` in one store transaction; events go out once it is durable.
+    /// Runs `f` in one store transaction; events go out once it is durable. The outermost
+    /// transaction of a writer step, once committed, ends the step (`step_end`).
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn run<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
+        self.depth += 1;
+        let r = self.run_tx(f);
+        self.depth -= 1;
+        then(r, || self.step_end())
+    }
+
+    /// The end of a writer step (the outermost `run`, or a move between transactions,
+    /// `moved_between`): the tables whose acts run outside a transaction act while any is due
+    /// (`settle_outside`), whichever entry point began the step. In a transaction taking one unit
+    /// alone (`Core::alone`), the step's end is no part of that unit.
+    fn step_end(&mut self) -> Result<()> {
+        if self.depth > 0 {
+            return Ok(());
+        }
+        self.depth += 1;
+        let was = std::mem::replace(&mut self.core.alone, false);
+        let r = self.settle_outside();
+        self.core.alone = was;
+        self.depth -= 1;
+        r
+    }
+
+    /// What sync states between transactions moved (`Engine::passes_in_flight`, `set_sourced`,
+    /// ...): a transaction runs where a table acting at a transaction's end may be due, and the
+    /// step ends (`step_end`).
+    pub(crate) fn moved_between(&mut self) -> Result<()> {
+        match self.core.tables_may_be_due() {
+            true => self.run(|_| Ok(())),
+            false => self.step_end(),
+        }
+    }
+
+    /// `run`'s transaction.
+    #[cfg_attr(debug_assertions, track_caller)]
+    fn run_tx<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         let _s = osis_base::costs::span("tx");
         // debug builds: what the transaction notes (`osis_base::trace`) is tagged if it rolls back
         #[cfg(debug_assertions)]

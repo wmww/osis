@@ -644,7 +644,7 @@ pub(crate) fn rolled_back(core: &mut crate::engine::Core, n: usize) {
     core.walks.trees_due.retain(known);
 }
 
-/// The start of a `reexamine` round: the walks the arrivals reached taken on, the lost commits'
+/// The start of a `settle_outside` round: the walks the arrivals reached taken on, the lost commits'
 /// trees walked again. The pending commits to examine: a slot of theirs lacks nothing, or their
 /// walks were lost (examining derives them).
 pub(crate) fn round(tx: &mut Tx<'_>, arrived: &Arrived, lost: &BTreeSet<CommitId>) -> Result<BTreeSet<CommitId>> {

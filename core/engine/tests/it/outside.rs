@@ -421,7 +421,7 @@ fn a_locators_found_chain_stays_while_it_is_redeemed() {
     let d = lp.peers[0].engine.new_actor(x).unwrap();
     let e1 = &mut lp.peers[1].engine;
     e1.follow_locator(&osis_blob::Locator { target: d, peers: Vec::new(), point: None }).unwrap();
-    e1.set_found(d, Some(vec![x]));
+    e1.set_found(d, Some(vec![x])).unwrap();
     for c in lp.peers[0].engine.commit_ids() {
         give(&mut lp, &c);
     }
