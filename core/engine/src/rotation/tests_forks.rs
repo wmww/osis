@@ -916,8 +916,8 @@ fn a_snapshot_through_a_grant_across_sides_keys_nothing() {
     assert!(made.iter().all(|e| !v.write.is_established(e)), "4 takes in no write epoch a made through Bob's raise");
 }
 
-// spec/keys.md §1 (an epoch's rotation commit: the earliest held commit whose own body writes its
-// record) and §9 Established: as a_snapshot_through_a_grant_across_sides_keys_nothing, but a's
+// spec/keys.md §1 (rotation commit of: the earliest held commit whose own body writes its record)
+// and §9 Established: as a_snapshot_through_a_grant_across_sides_keys_nothing, but a's
 // `keys.0` snapshot names a write of Bob's on y, which 4 holds and whose path rests, as the
 // commit writing its epoch's record. 4 takes no such epoch in. Fails with the rotation commit read
 // off the earliest record's dot: 4 judges Bob's write and takes a's epoch in.
