@@ -2,15 +2,15 @@
 //! its first points and what names the delta (notes/perm-paths.md, Step 3b design).
 //! Delta facts are read through the `Store` seam the engine backs with its store index
 //! (notes/perm-paths.md, The delta-facts seam); in memory stay only role commits' facts and the
-//! frontiers naming commits. Addenda validity and purge requests' rights are
-//! the stored verdicts, judged again for those an update reached (notes/perm-paths.md, Addenda,
-//! by reach; Purges).
+//! frontiers naming commits. Addenda validity is the one stored verdict, judged again for those
+//! an update reached (notes/perm-paths.md, Addenda, by reach); a purge request's right is a point
+//! query, as a delta's validity.
 
 use super::path::shape;
 use super::walk::{Counts, Key, Walk};
-use super::{By, Changed, Commit, Content, DeltaClass, Names, PartKind, Right, Scope, Stated, Status};
+use super::{By, Changed, Commit, Content, DeltaClass, PartKind, Right, Status};
 use crate::types::{Frontier, WriteId};
-use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, Tid, Ts};
+use osis_base::{Ak, CommitId, Holder, Role, Tid, Ts};
 use osis_base::flat::{Map, Set, SetMap};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Bound;
@@ -35,10 +35,6 @@ pub struct Fact {
     pub hops: Vec<Pair>,
     /// Its members name no thing twice and its purge author index is within its path.
     pub well: bool,
-    pub purge_author: Option<Tid>,
-    pub purge_by: PurgeBy,
-    /// [author, A1..Ak].
-    pub chain: Vec<Tid>,
 }
 
 impl Fact {
@@ -51,13 +47,13 @@ impl Fact {
 pub enum FactClass {
     Plain,
     Role,
-    /// What it states of each commit it carries, and whether it is its author's own cover. The
-    /// commits it carries are the store's (`Store::carried`).
-    Snapshot { stated: BTreeMap<CommitId, Stated>, own: bool },
+    /// Whether it is its author's own cover. The commits it carries are the store's
+    /// (`Store::carried`).
+    Snapshot { own: bool },
     /// Its entries: per removal, the list.
     Addendum(BTreeMap<CommitId, Frontier>),
-    /// A purge request.
-    Purge(Names),
+    /// A purge request; a destruction where true.
+    Purge(bool),
 }
 
 impl FactClass {
@@ -69,46 +65,6 @@ impl FactClass {
         };
         entries.into_iter().flatten().flat_map(|l| l.commits())
     }
-}
-
-impl Fact {
-    /// A purge request's scope.
-    pub fn scope(&self) -> Option<Scope> {
-        let FactClass::Purge(names) = self.class else { return None };
-        Some(Scope { on: self.on, aspect: self.aspect.clone(), names, ts: self.ts })
-    }
-}
-
-/// The key a request is indexed by: its thing, its aspect (none for a destruction), what it
-/// names.
-pub type NameKey = (Tid, Option<Ak>, Names);
-
-fn name_key(f: &Fact) -> Option<NameKey> {
-    let FactClass::Purge(names) = f.class else { return None };
-    Some((f.on, (names != Names::Destroy).then(|| f.aspect.clone()), names))
-}
-
-/// What a delta's purge asks of the requests naming it (spec/history.md §2 The right): one holding admin
-/// (any purge-by); one holding write (`writer`); one holding write whose chain holds this purge
-/// author (`author_or_admin`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Holding {
-    Admin,
-    Write,
-    WriteFor(Tid),
-}
-
-/// The holdings a request with right `r` and fact `f` is indexed under.
-fn holdings(f: &Fact, r: Right) -> BTreeSet<Holding> {
-    let mut out = BTreeSet::new();
-    if r.admin {
-        out.insert(Holding::Admin);
-    }
-    if r.write {
-        out.insert(Holding::Write);
-        out.extend(f.chain.iter().map(|t| Holding::WriteFor(*t)));
-    }
-    out
 }
 
 /// The delta facts content reads, by point lookups (notes/perm-paths.md, The delta-facts seam):
@@ -129,16 +85,6 @@ pub trait Store {
     fn carried(&self, s: &WriteId) -> Vec<CommitId>;
     /// Sets whether snapshot `s` carries `c`.
     fn carry(&mut self, s: &WriteId, c: CommitId, on: bool);
-    /// The greatest stamp of the requests indexed by `key` (thing, aspect, what they name) whose
-    /// stored right (`set_right`) gives `holding`: a delta's purge is a point lookup, whatever
-    /// the number of requests naming it.
-    fn latest(&self, key: &NameKey, holding: Holding) -> Option<Ts>;
-    /// The requests with grant `e` on their path, positioned within (`from`, `to`).
-    fn requests_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId>;
-    /// A request's stored right (none until set).
-    fn right(&self, id: &WriteId) -> Right;
-    /// Sets a request's stored right: it is in `requests` while it holds one.
-    fn set_right(&mut self, id: &WriteId, right: Right);
     /// The own covers signed by `author`.
     fn own_covers(&self, author: &Tid) -> Vec<WriteId>;
     /// The addenda with grant `e` on their path, positioned within (`from`, `to`).
@@ -161,9 +107,6 @@ pub struct MemStore {
     carrying: SetMap<CommitId, WriteId>,
     /// `carrying` by snapshot: one entry each way per (snapshot, commit it carries).
     carried: SetMap<WriteId, CommitId>,
-    requests: SetMap<(NameKey, Holding), (Ts, WriteId)>,
-    requests_on: SetMap<Pair, (Key, WriteId)>,
-    rights: Map<WriteId, Right>,
     own: SetMap<Tid, WriteId>,
     addenda_on: SetMap<Pair, (Key, WriteId)>,
     through: SetMap<Pair, (Key, WriteId)>,
@@ -188,9 +131,8 @@ fn in_range(m: &SetMap<Pair, (Key, WriteId)>, e: &Pair, from: Bound<Key>, to: Bo
 }
 
 impl MemStore {
-    /// Every index entry `f` has: (commit, thing), what it lists, its request grants, its addenda
-    /// grants, an own cover's author (a request's named key follows its right; what a snapshot
-    /// carries follows `carry`).
+    /// Every index entry `f` has: (commit, thing), what it lists, its addenda grants, an own
+    /// cover's author (what a snapshot carries follows `carry`).
     fn index(&mut self, f: &Fact, add: bool) {
         set(&mut self.by_commit_on, (f.commit(), f.on), f.id, add);
         for e in &f.hops {
@@ -205,17 +147,12 @@ impl MemStore {
                     set(&mut self.addenda_on, *e, (f.pos, f.id), add);
                 }
             }
-            FactClass::Snapshot { own, .. } => {
+            FactClass::Snapshot { own } => {
                 if *own {
                     set(&mut self.own, f.author, f.id, add);
                 }
             }
-            FactClass::Purge(_) => {
-                for e in &f.hops {
-                    set(&mut self.requests_on, *e, (f.pos, f.id), add);
-                }
-            }
-            FactClass::Plain | FactClass::Role => {}
+            FactClass::Plain | FactClass::Role | FactClass::Purge(_) => {}
         }
     }
 }
@@ -234,7 +171,6 @@ impl Store for MemStore {
         self.facts.insert(f.id, Arc::new(f));
     }
     fn remove(&mut self, id: &WriteId) -> Option<Fact> {
-        self.set_right(id, Right::default());
         let f = self.facts.remove(id)?;
         self.index(&f, false);
         for c in self.carried.remove_key(id) {
@@ -265,32 +201,6 @@ impl Store for MemStore {
         set(&mut self.carrying, c, *s, on);
         set(&mut self.carried, *s, c, on);
     }
-    fn latest(&self, key: &NameKey, holding: Holding) -> Option<Ts> {
-        self.requests.get(&(key.clone(), holding)).and_then(|s| s.last()).map(|x| x.0)
-    }
-    fn requests_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
-        in_range(&self.requests_on, e, from, to)
-    }
-    fn right(&self, id: &WriteId) -> Right {
-        self.rights.get(id).copied().unwrap_or_default()
-    }
-    fn set_right(&mut self, id: &WriteId, right: Right) {
-        let was = self.right(id);
-        if was == right {
-            return;
-        }
-        let Some(f) = self.facts.get(id) else { return };
-        let Some(key) = name_key(f) else { return };
-        let (old, new) = (holdings(f, was), holdings(f, right));
-        for h in old.symmetric_difference(&new) {
-            set(&mut self.requests, (key.clone(), *h), (f.ts, *id), new.contains(h));
-        }
-        if right.any() {
-            self.rights.insert(*id, right);
-        } else {
-            self.rights.remove(id);
-        }
-    }
     fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
         self.own.get(author).into_iter().flatten().copied().collect()
     }
@@ -315,16 +225,13 @@ impl Store for MemStore {
     }
 }
 
-/// What a held role commit is, for the addenda rule, own covers and could hold (content commits
-/// are the store's alone).
+/// What a held role commit is, for the addenda rule and own covers (content commits are the
+/// store's alone).
 #[derive(Clone)]
 pub(super) struct CommitFacts {
     author: Tid,
     /// Its grant writes' frontiers.
     lists: Vec<(WriteId, Frontier)>,
-    /// The grants its grant writes set, each with the role it sets (spec/history.md §2
-    /// Could hold the right).
-    sets: Vec<(Pair, Role)>,
 }
 
 #[derive(Clone)]
@@ -334,16 +241,13 @@ pub(super) struct Facts<S> {
     commits: Map<CommitId, Arc<CommitFacts>>,
     /// Per commit, the frontiers (grant writes) naming it.
     named: SetMap<CommitId, WriteId>,
-    /// Per grant, how many held grant writes set it at each role (`Role::ALL`'s order), whatever
-    /// their validity: what a node that cannot judge reads (Could hold the right).
-    ever: Map<Pair, [u32; 4]>,
     pub store: S,
     pub counts: Counts,
 }
 
 impl<S: Store> Facts<S> {
     pub(super) fn new(records: &BTreeMap<Tid, Holder>, store: S) -> Facts<S> {
-        Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: Map::new(), named: SetMap::default(), ever: Map::new(), store, counts: Counts::default() }
+        Facts { mint: records.iter().map(|(t, h)| (*t, *h)).collect(), commits: Map::new(), named: SetMap::default(), store, counts: Counts::default() }
     }
 
     /// The grant writes whose list names commit `c`.
@@ -370,25 +274,24 @@ impl<S: Store> Facts<S> {
         self.commits.contains_key(c) || !self.store.of_commit(c, None).is_empty()
     }
 
-    /// Entries kept in memory: role commits, the frontiers' names, the grants role writes set.
+    /// Entries kept in memory: role commits, the frontiers' names.
     pub(super) fn footprint(&self) -> u64 {
-        (self.commits.len() + self.named.len() + self.ever.len()) as u64
+        (self.commits.len() + self.named.len()) as u64
     }
 
     /// The facts of delta `d`, part `p` of commit `c`, under ID `id`.
     fn fact(&self, c: &Commit, id: WriteId, p: &crate::paths::Part, d: &crate::paths::Delta) -> Fact {
         let sh = shape(&self.mint, c.key, c.author, &p.path, p.direct, p.on, None, false);
-        let chain: Vec<Tid> = std::iter::once(c.author).chain(p.path.iter().copied()).collect();
-        // a member of its path: the author, a listed thing, or the thing written (spec/history.md §2 Purge author)
-        let purge_author = usize::try_from(d.purge_author).ok().and_then(|i| chain.get(i).copied().or((i == chain.len()).then_some(p.on)));
+        // a member of its path [author, A1..Ak, the thing written] (spec/history.md §2 Purge author)
+        let purge_author = usize::try_from(d.purge_author).is_ok_and(|i| i <= p.path.len() + 1);
         let class = match &d.class {
             DeltaClass::Plain => FactClass::Plain,
             DeltaClass::RoleClass => FactClass::Role,
-            DeltaClass::Snapshot { stated, own, .. } => FactClass::Snapshot { stated: stated.clone(), own: *own },
+            DeltaClass::Snapshot { own, .. } => FactClass::Snapshot { own: *own },
             DeltaClass::Addendum { entries } => FactClass::Addendum(entries.clone()),
-            DeltaClass::Purge { names } => FactClass::Purge(*names),
+            DeltaClass::Purge { destroy } => FactClass::Purge(*destroy),
         };
-        Fact { id, ts: c.ts, author: c.author, pos: Key::start(c.ts), on: p.on, aspect: d.aspect.clone(), needs: d.needs, class, hops: sh.hops, well: sh.well && purge_author.is_some(), purge_author, purge_by: d.purge_by, chain }
+        Fact { id, ts: c.ts, author: c.author, pos: Key::start(c.ts), on: p.on, aspect: d.aspect.clone(), needs: d.needs, class, hops: sh.hops, well: sh.well && purge_author }
     }
 
     /// The right part `ix` of `c`, a purge request, holds over the held set, held or not (`None`
@@ -419,7 +322,7 @@ impl<S: Store> Facts<S> {
     pub(super) fn take(&mut self, commits: &[&Commit]) -> Taken {
         let mut out = Taken::default();
         for c in commits {
-            let mut cf = CommitFacts { author: c.author, lists: vec![], sets: vec![] };
+            let mut cf = CommitFacts { author: c.author, lists: vec![] };
             let mut role = false;
             let mut facts = vec![];
             for (ix, p) in (0u32..).zip(c.parts.iter()) {
@@ -429,9 +332,6 @@ impl<S: Store> Facts<S> {
                         role = true;
                         if let Some(f) = &ew.frontier {
                             cf.lists.push((id, f.clone()));
-                        }
-                        if let Some(v) = &ew.value {
-                            cf.sets.push(((ew.holder, p.on), v.role));
                         }
                     }
                     PartKind::Delta(d) => {
@@ -464,11 +364,6 @@ impl<S: Store> Facts<S> {
                         self.named.insert(*x, *id);
                     }
                 }
-                for (e, r) in &cf.sets {
-                    if let Some(n) = self.ever.entry(*e).or_default().get_mut(level(*r)) {
-                        *n += 1;
-                    }
-                }
                 self.commits.insert(c.id, Arc::new(cf));
             }
         }
@@ -483,16 +378,6 @@ impl<S: Store> Facts<S> {
         let mut out = Taken::default();
         for c in commits {
             if let Some(cf) = self.commits.remove(c) {
-                for (e, r) in &cf.sets {
-                    if let Some(n) = self.ever.get_mut(e) {
-                        if let Some(x) = n.get_mut(level(*r)) {
-                            *x = x.saturating_sub(1);
-                        }
-                        if *n == [0; 4] {
-                            self.ever.remove(e);
-                        }
-                    }
-                }
                 for (id, f) in &cf.lists {
                     for x in f.commits() {
                         self.named.remove(x, id);
@@ -501,14 +386,11 @@ impl<S: Store> Facts<S> {
                 }
             }
             for id in self.store.of_commit(c, None) {
-                // a request holding a right takes it with it
-                let right = self.store.right(&id);
                 let carried = self.store.carried(&id);
                 let Some(f) = self.store.remove(&id) else { continue };
                 match &f.class {
                     FactClass::Addendum(_) => out.listed.extend(f.class.listed()),
                     FactClass::Snapshot { .. } => out.snapshots.push((*c, carried)),
-                    FactClass::Purge(_) if right.any() => out.scopes.extend(f.scope()),
                     _ => {}
                 }
             }
@@ -838,7 +720,7 @@ impl<S: Store> Facts<S> {
         out
     }
 
-    // ---- purges (spec/history.md §2): a reading, by point query over the requests holding a right ----
+    // ---- a purge request's right (spec/history.md §2 Holding a role), by point query ----
 
     /// Whether request `q` holds role `r` (spec/history.md §2 Holding a role): exactly where a delta of it
     /// needing `r` would be valid by (a), (b) or (d), no addendum vouching; a destruction alike.
@@ -849,8 +731,8 @@ impl<S: Store> Facts<S> {
     /// The right request `q` holds: admin, and write; a destruction, a closing part, holds the
     /// `admin` right alone, where the walk applies it (spec/history.md §11 Destruction).
     fn right_fact(&self, tl: &Walk, q: &Fact, counts: &mut Counts) -> Right {
-        let FactClass::Purge(names) = q.class else { return Right::default() };
-        if names == Names::Destroy {
+        let FactClass::Purge(destroy) = q.class else { return Right::default() };
+        if destroy {
             // one the walk does not hold (a writer's check of its own): its path gives admin before it
             let admin = match tl.status(&q.id) {
                 Some(s) => s == Status::Applied,
@@ -867,106 +749,6 @@ impl<S: Store> Facts<S> {
         Some(self.right_fact(tl, &q, counts))
     }
 
-    /// Whether a request holding a right names the delta (or copy) of `commit` on `on`'s `aspect`
-    /// stamped `ts`, of purge author `author` and `purge_by`, and holds a right over it: `admin`
-    /// over any; `writer` (write) over a `writer` delta; `author` (write, its path holding the
-    /// delta's purge author) over an `author_or_admin` one (spec/history.md §2). Per selector naming it (by
-    /// that author, by the aspect, by that commit, a destruction of the thing) a point lookup of
-    /// the latest request holding what its purge-by asks: one stamped after it names it (a
-    /// destruction: whatever its stamp).
-    #[allow(clippy::too_many_arguments)]
-    fn purged_by(&self, on: Tid, aspect: &Ak, commit: CommitId, ts: Ts, author: Option<Tid>, purge_by: PurgeBy, counts: &mut Counts) -> bool {
-        let mut keys: Vec<(NameKey, Option<Ts>)> = vec![((on, None, Names::Destroy), None)];
-        for names in [Names::Aspect, Names::Commit(commit)].into_iter().chain(author.map(Names::Author)) {
-            keys.push(((on, Some(aspect.clone()), names), Some(ts)));
-        }
-        let asks: Vec<Holding> = [Some(Holding::Admin)]
-            .into_iter()
-            .chain([match purge_by {
-                PurgeBy::Admin => None,
-                PurgeBy::Writer => Some(Holding::Write),
-                PurgeBy::AuthorOrAdmin => author.map(Holding::WriteFor),
-            }])
-            .flatten()
-            .collect();
-        keys.iter().any(|(k, after)| {
-            asks.iter().any(|h| {
-                counts.content += 1;
-                self.store.latest(k, *h).is_some_and(|t| after.is_none_or(|a| t > a))
-            })
-        })
-    }
-
-    /// Whether a request holds a right over held plain delta `id`, by its own facts.
-    pub(super) fn purged(&self, id: &WriteId, counts: &mut Counts) -> bool {
-        let Some(d) = self.store.get(id) else { return false };
-        matches!(d.class, FactClass::Plain) && self.purged_by(d.on, &d.aspect, d.commit(), d.ts, d.purge_author, d.purge_by, counts)
-    }
-
-    /// Whether copy `c` on (`on`, `aspect`) is purged, its valid carriers' statements read: by every fact stated (one
-    /// stating none states nothing; with none stated, only a destruction names it), `c` held there
-    /// by no delta.
-    fn copy_purged_by(&self, c: &CommitId, on: &Tid, aspect: &Ak, stated: &[Stated], counts: &mut Counts) -> bool {
-        if self.store.of_commit(c, Some(on)).iter().any(|id| self.store.get(id).is_some_and(|d| d.aspect == *aspect)) {
-            return false;
-        }
-        if stated.is_empty() {
-            return self.store.latest(&(*on, None, Names::Destroy), Holding::Admin).is_some();
-        }
-        stated.iter().all(|f| self.purged_by(*on, aspect, *c, f.ts, Some(f.purge_author), f.purge_by, counts))
-    }
-
-    /// Every copy of a commit held by no delta on its snapshot's thing and aspect that a request
-    /// holds a right over (each snapshot judged once).
-    pub(super) fn purged_copies(&self, tl: &Walk, counts: &mut Counts) -> BTreeSet<CommitId> {
-        let mut shown: BTreeMap<(CommitId, Tid, Ak), Vec<Stated>> = BTreeMap::new();
-        for id in self.store.all() {
-            let Some(s) = self.store.get(&id) else { continue };
-            let FactClass::Snapshot { stated, .. } = &s.class else { continue };
-            if self.valid(tl, &s, counts).is_none() {
-                continue;
-            }
-            for c in self.store.carried(&id).iter().filter(|c| !self.commits.contains_key(*c) && **c != s.commit()) {
-                shown.entry((*c, s.on, s.aspect.clone())).or_default().extend(stated.get(c));
-            }
-        }
-        shown.into_iter().filter(|((c, on, aspect), st)| self.copy_purged_by(c, on, aspect, st, counts)).map(|((c, ..), _)| c).collect()
-    }
-
-    /// Judges again the rights of the requests an update reached, as it reaches any delta (an
-    /// grant of its path in `grants` before its position, in `cuts` at or after it, in `regrant`;
-    /// its commit in `named`), and of those `fresh`; stores each right that changed. The scopes
-    /// of the requests whose right changed (a fresh one: that holds one).
-    pub(super) fn rights_update(&mut self, tl: &Walk, ch: &Changed, fresh: &[WriteId]) -> BTreeSet<Scope> {
-        let mut counts = Counts::default();
-        let mut f: BTreeSet<WriteId> = fresh.iter().copied().collect();
-        for (e, k) in &ch.grants {
-            f.extend(self.store.requests_through(e, Bound::Excluded(*k), Bound::Unbounded));
-        }
-        for (e, k) in &ch.cuts {
-            f.extend(self.store.requests_through(e, Bound::Unbounded, Bound::Included(*k)));
-        }
-        for e in &ch.regrant {
-            f.extend(self.store.requests_through(e, Bound::Unbounded, Bound::Unbounded));
-        }
-        for c in &ch.named {
-            f.extend(self.store.of_commit(c, None));
-        }
-        // a destruction's right is its walk status
-        f.extend(ch.parts.iter().copied());
-        let mut out = BTreeSet::new();
-        for q in f {
-            let Some(qf) = self.store.get(&q).filter(|x| matches!(x.class, FactClass::Purge(_))) else { continue };
-            let now = self.right_fact(tl, &qf, &mut counts);
-            if now != self.store.right(&q) {
-                self.store.set_right(&q, now);
-                out.extend(qf.scope());
-            }
-        }
-        self.counts.add(&counts);
-        out
-    }
-
     /// The own covers that a lowering among `parts` (whose status changed) lists, by its author:
     /// such a cover's validity reads that lowering (spec/validity.md §2.6 Own cover).
     pub(super) fn own_listed(&self, parts: &BTreeSet<WriteId>) -> BTreeSet<CommitId> {
@@ -980,27 +762,6 @@ impl<S: Store> Facts<S> {
             }
         }
         out
-    }
-
-    /// Whether held request `id` could hold role `r`: each grant of its path a record grant or
-    /// set at `r` or above by some held grant write (spec/history.md §2 Could hold the right).
-    pub(super) fn could_give(&self, id: &WriteId, r: Role) -> Option<bool> {
-        let q = self.store.get(id).filter(|q| matches!(q.class, FactClass::Purge(_)))?;
-        let from = level(r);
-        Some(q.well && q.hops.iter().all(|e| self.record(*e) || self.ever.get(e).is_some_and(|n| n.iter().skip(from).any(|x| *x > 0))))
-    }
-
-    /// Whether held request `id` could hold the right over a delta of `purge_by` and purge
-    /// author `author`: admin, or write where the class allows a writer (a destruction: admin).
-    pub(super) fn could_hold(&self, id: &WriteId, purge_by: PurgeBy, author: Option<&Tid>) -> Option<bool> {
-        let q = self.store.get(id).filter(|q| matches!(q.class, FactClass::Purge(_)))?;
-        let writer = !matches!(q.class, FactClass::Purge(Names::Destroy))
-            && match purge_by {
-                PurgeBy::Admin => false,
-                PurgeBy::Writer => true,
-                PurgeBy::AuthorOrAdmin => author.is_some_and(|a| q.chain.contains(a)),
-            };
-        Some(self.could_give(id, Role::Admin)? || (writer && self.could_give(id, Role::Write)?))
     }
 
     // ---- addenda, by reach ----
@@ -1042,7 +803,7 @@ impl<S: Store> Facts<S> {
     /// The deltas `ch` reaches whose validity may have moved (a hop in `grants` before its
     /// position, in `cuts` at or after it, in `regrant`; its commit in `named`; reported in
     /// `parts`), and those an addendum reported names: an addendum is the one namer validity
-    /// reads (snapshots and requests move copies and purges alone).
+    /// reads (a snapshot moves copies alone).
     pub(super) fn reached(&self, ch: &Changed) -> BTreeSet<WriteId> {
         let mut out: BTreeSet<WriteId> = BTreeSet::new();
         for (e, k) in &ch.grants {
@@ -1102,11 +863,4 @@ pub(super) struct Taken {
     pub snapshots: Vec<(CommitId, Vec<CommitId>)>,
     /// The new addenda.
     pub addenda: Vec<WriteId>,
-    /// The scopes of the requests forgotten holding a right.
-    pub scopes: BTreeSet<Scope>,
-}
-
-/// A role's place in `Role::ALL`.
-fn level(r: Role) -> usize {
-    Role::ALL.iter().position(|&x| x == r).unwrap_or(0)
 }

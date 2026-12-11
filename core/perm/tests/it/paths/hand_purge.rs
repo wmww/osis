@@ -1,21 +1,17 @@
-//! Hand worlds of step 4 (purges): one counterpart per rule-naming hand test of roles-model
-//! `paths::purge` (src/paths/purge/tests.rs, same names; not the two of `purge_addenda`,
-//! brief 4d), read by the walk and the model at the model test's views (`agree`, under
-//! `Rules::purging`), with the walk's reading asserted as the model test asserts it; then the
-//! walk's own worlds for spec sentences no model world reaches (selectors and stamps, a
-//! destruction by a writer and of every aspect, the author class through a listed thing, a copy
-//! judged by every snapshot's statement, an own cover by another author's lowering, could hold).
-//! spec/history.md §2, spec/validity.md §2.6 Own cover;
-//! spec/history.md §2 Could hold the right, §8 Purge.
+//! Hand worlds of purge requests' rights and own covers: counterparts of the rule-naming hand
+//! tests of roles-model `paths::purge` (src/paths/purge/tests.rs, same names; not the two of
+//! `purge_addenda`) that read a request's right or an own cover, read by the walk and the model
+//! at the model test's views (`agree`, under `Rules::purging`: every request's right compared),
+//! with the walk's reading asserted; then the walk's own worlds (a destruction by a writer, a
+//! backdated cut giving a right back, an own cover by another author's lowering). What a request
+//! names, and so what is purged, is the engine's (`retention::purge`).
+//! spec/history.md §2 Holding a role, §11 Destruction; spec/validity.md §2.6 Own cover.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
-use super::{agree, all, as_known, model_cid, tid, walk};
-use osis_base::{Ak, Role as R};
-use osis_perm::paths::{Content, DeltaClass, PartKind, Paths, Stated};
-use osis_perm::WriteId;
+use super::{agree, all, as_known, model_cid, walk};
+use osis_perm::paths::{Content, Right};
 use roles_model::paths::*;
 use roles_model::Role::{Admin, None as Gone, Write};
-use std::collections::{BTreeMap, BTreeSet};
 
 /// A minted by H, T1 minted with A, A2 by K; H pairs X and B (admin on A) and grants W write on T1.
 fn base() -> World {
@@ -26,25 +22,18 @@ fn base() -> World {
     w
 }
 
-fn content(w: &mut World, n: Thing, t: u32, path: &[Thing], by: PurgeBy) -> Id {
-    let i = w.content(n, t, path, T1);
-    w.set_purge_by(i, by);
-    i
-}
-
-/// The walk's purged deltas and purged copies at view `v` (model ids), once it agrees with the
-/// model there.
+/// The walk's right of request `q` at view `v`, once it agrees with the model there.
 #[track_caller]
-fn purged(w: &World, v: &View) -> Set {
+fn right(w: &World, v: &View, q: Id) -> Right {
     agree(w, v);
     let w = as_known(w, v);
     let (inp, p) = walk(&w, v);
-    let back: BTreeMap<WriteId, Id> = inp.ids.iter().map(|(&i, &id)| (id, i)).collect();
-    let mut out: Set = p.purged().iter().map(|id| back[id]).collect();
-    let copies = p.purged_copies();
-    out.extend((0..w.commits.len()).filter(|&j| matches!(w.commits[j].kind, Kind::Content) && copies.contains(&model_cid(&w, j))));
-    out
+    p.right(&inp.ids[&q]).unwrap()
 }
+
+const NONE: Right = Right { admin: false, write: false };
+const ADMIN: Right = Right { admin: true, write: false };
+const BOTH: Right = Right { admin: true, write: true };
 
 /// Whether model content `i` shows in the walk at view `v` (valid, or a copy), once it agrees.
 #[track_caller]
@@ -57,38 +46,30 @@ fn shows(w: &World, v: &View, i: Id) -> bool {
 
 // ---- the model's hand worlds ----
 
-// spec/history.md §2: The right: each named delta is judged alone by the members of its
-// purge-by set the request holds: a writer's request by whole aspect takes the `writer` deltas and
-// its own `author_or_admin` one, never an `admin` delta or another author's; an admin's takes them
-// all.
+// spec/history.md §2 Holding a role: a writer's request holds write alone, an admin's both.
 #[test]
 fn a_request_holds_each_class_of_its_named_deltas_alone() {
     let mut w = base();
-    let adm = content(&mut w, B, 2, &[A], PurgeBy::Admin);
-    let other = content(&mut w, B, 2, &[A], PurgeBy::AuthorOrAdmin);
-    let own = content(&mut w, W, 2, &[], PurgeBy::AuthorOrAdmin);
-    let any = content(&mut w, B, 2, &[A], PurgeBy::Writer);
-    w.request(W, 3, &[], T1, Names::Aspect);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([own, any]));
-    w.request(B, 4, &[A], T1, Names::Aspect);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([adm, other, own, any]));
+    w.content(B, 2, &[A], T1);
+    let by_w = w.request(W, 3, &[], T1, Names::Aspect);
+    let by_b = w.request(B, 4, &[A], T1, Names::Aspect);
+    assert_eq!((right(&w, &all(&w, &[]), by_w), right(&w, &all(&w, &[]), by_b)), (Right { admin: false, write: true }, BOTH));
 }
 
-// spec/history.md §2: Holding a role: a removed author's backdated request by whole
-// aspect, and its backdated destruction, take nothing, trusted or not; listed by the removal they
-// stand.
+// spec/history.md §2 Holding a role: a removed author's backdated request by whole aspect, and its
+// backdated destruction, hold nothing, trusted or not; listed by the removal they hold admin.
 #[test]
 fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
     for names in [Names::Aspect, Names::Destroy] {
         let mut w = base();
-        let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
+        w.content(H, 2, &[A], T1);
         let q = w.request(X, 5, &[A], T1, names);
         let r = w.grant(H, 6, &[], A, X, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert!(purged(&w, &all(&w, &trust)).is_empty(), "{names:?} {trust:?}");
+            assert_eq!(right(&w, &all(&w, &trust), q), NONE, "{names:?} {trust:?}");
         }
         w.edit(r, |k| k.listing(Set::from([q])));
-        assert!(purged(&w, &all(&w, &[r])).contains(&h), "{names:?}");
+        assert!(right(&w, &all(&w, &[r]), q).admin, "{names:?}");
     }
 }
 
@@ -100,33 +81,18 @@ fn a_removed_authors_backdated_request_or_destruction_takes_nothing() {
 fn a_destruction_falls_with_a_later_cut_as_any_request() {
     for on_thing in [true, false] {
         let mut w = base();
-        let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
+        w.content(H, 2, &[A], T1);
         let (path, grant): (&[Thing], Thing) = if on_thing { (&[], T1) } else { (&[A], A) };
         let at: &[Thing] = if on_thing { &[A] } else { &[] };
         w.grant(H, 1, at, grant, Z, Admin, &[]);
         let q = w.request(Z, 4, path, T1, Names::Destroy);
         let r = w.grant(H, 6, at, grant, Z, Gone, &[]);
         for trust in [vec![], vec![r]] {
-            assert!(!purged(&w, &all(&w, &trust)).contains(&h), "{on_thing} {trust:?}");
+            assert_eq!(right(&w, &all(&w, &trust), q), NONE, "{on_thing} {trust:?}");
         }
         w.edit(r, |k| k.listing(Set::from([q])));
-        assert!(purged(&w, &all(&w, &[r])).contains(&h), "{on_thing}");
+        assert_eq!(right(&w, &all(&w, &[r]), q), ADMIN, "{on_thing}");
     }
-}
-
-// spec/history.md §8 Purge, Without the header (spec/history.md §8 Without the header): a request reaches
-// a write a node holds only as a valid cover's copy: K compacts T1 carrying B's write; a node
-// holding the cover and B's later request, not the write, reads the copy purged.
-#[test]
-fn a_request_reaches_the_copy_of_a_write_the_node_does_not_hold() {
-    let mut w = base();
-    w.grant(B, 1, &[A], T1, A2, Write, &[]);
-    let d = w.content(B, 2, &[A], T1);
-    w.push(K, 3, &[A2], T1, Kind::Cover { carries: Set::from([d]) });
-    w.purge(B, 4, &[A], T1, B);
-    assert!(purged(&w, &all(&w, &[])).contains(&d));
-    let late = View::all(&w).without(&[d]);
-    assert!(shows(&w, &late, d) && purged(&w, &late).contains(&d));
 }
 
 // spec/validity.md §2.6: Own cover: an own cover stands while the removal naming it
@@ -185,106 +151,45 @@ fn an_own_cover_whose_path_gave_no_role_stands_by_nothing() {
 #[test]
 fn a_request_made_after_the_removal_is_kept_by_no_witness() {
     let mut w = base();
-    let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
-    w.request(X, 4, &[A], T1, Names::Aspect);
+    w.content(H, 2, &[A], T1);
+    let q = w.request(X, 4, &[A], T1, Names::Aspect);
     let r = w.grant(H, 6, &[], A, X, Gone, &[]);
     w.addendum(B, 7, &[A], T1, r, &[]);
-    assert!(!purged(&w, &all(&w, &[r])).contains(&h));
+    assert_eq!(right(&w, &all(&w, &[r]), q), NONE);
 }
 
 // ---- the walk's own ----
 
-// spec/history.md §8 Purge: What it names: a request names only deltas stamped before it:
-// by aspect and by author every earlier one of its selector, by commit that one alone.
-#[test]
-fn a_request_names_only_deltas_stamped_before_it() {
-    let mut w = base();
-    let early = content(&mut w, B, 2, &[A], PurgeBy::AuthorOrAdmin);
-    let by_h = content(&mut w, H, 2, &[A], PurgeBy::AuthorOrAdmin);
-    let late = content(&mut w, B, 5, &[A], PurgeBy::AuthorOrAdmin);
-    for (names, want) in [(Names::Aspect, vec![early, by_h]), (Names::Author(B), vec![early]), (Names::Commit(early), vec![early]), (Names::Commit(late), vec![])] {
-        let mut v = w.clone();
-        v.request(B, 3, &[A], T1, names);
-        assert_eq!(purged(&v, &all(&v, &[])), want.into_iter().collect(), "{names:?}");
-    }
-}
-
 // spec/history.md §11 Destruction (spec/history.md §2): a destruction holds the `admin` right
-// alone: a writer's takes nothing, even a `writer` delta; an admin's takes every delta of the
-// thing, one stamped after it included.
+// alone: a writer's holds nothing; an admin's holds admin.
 #[test]
 fn a_destruction_by_a_writer_takes_nothing() {
     let mut w = base();
-    let any = content(&mut w, W, 2, &[], PurgeBy::Writer);
-    let later = content(&mut w, B, 5, &[A], PurgeBy::Admin);
-    let mut by_w = w.clone();
-    by_w.request(W, 3, &[], T1, Names::Destroy);
-    assert!(purged(&by_w, &all(&by_w, &[])).is_empty());
-    w.request(B, 3, &[A], T1, Names::Destroy);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([any, later]));
+    w.content(W, 2, &[], T1);
+    let by_w = w.request(W, 3, &[], T1, Names::Destroy);
+    assert_eq!(right(&w, &all(&w, &[]), by_w), NONE);
+    let mut w = base();
+    w.content(W, 2, &[], T1);
+    let by_b = w.request(B, 3, &[A], T1, Names::Destroy);
+    assert_eq!(right(&w, &all(&w, &[]), by_b), ADMIN);
 }
 
-// spec/history.md §2: The right, `author`: a writer's request holds the author right
-// over a delta whose purge author its path lists: K, writer of T1 through A2 (B's share), takes
-// what A2 authored there, not what H authored.
+// spec/history.md §2: Holding a role, "a cut's list names it, whatever their order":
+// X's request, cut by H's removal of X at 9 listing nothing, holds no right; H's backdated
+// removal at 5 listing it gives the right back (the removal at 9 then takes nothing: no cut).
+// In every arrival order `Changed` reaches the request where its right moves (here only a cut
+// changes: no final role nor first point moves, and X's own roles are unchanged after 5).
 #[test]
-fn a_writers_request_takes_the_author_deltas_its_path_holds() {
-    let mut w = base();
-    w.grant(B, 1, &[A], T1, A2, Write, &[]);
-    let as_a2 = w.content_as(K, 2, &[A2], T1, 1);
-    w.set_purge_by(as_a2, PurgeBy::AuthorOrAdmin);
-    content(&mut w, H, 2, &[A], PurgeBy::AuthorOrAdmin);
-    w.request(K, 3, &[A2], T1, Names::Aspect);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([as_a2]));
-}
-
-// spec/history.md §8 Purge, Without the header: a copy is purged only where the request holds the
-// right by what every valid held snapshot carrying it states: W's request (write) takes B's
-// `writer` copy that two covers state alike; where one of them states `admin`, it does not.
-#[test]
-fn a_copy_is_purged_only_by_what_every_snapshot_states() {
-    let mut w = base();
-    w.grant(B, 1, &[A], T1, A2, Write, &[]);
-    let d = content(&mut w, B, 2, &[A], PurgeBy::Writer);
-    let c1 = w.push(K, 3, &[A2], T1, Kind::Cover { carries: Set::from([d]) });
-    w.push(K, 4, &[A2], T1, Kind::Cover { carries: Set::from([d]) });
-    w.request(W, 5, &[], T1, Names::Aspect);
-    let late = View::all(&w).without(&[d]);
-    assert!(purged(&w, &late).contains(&d));
-    let mut inp = super::input(&w, &late);
-    let c = model_cid(&w, c1);
-    let snap = inp.commits.iter_mut().find(|x| x.id == c).unwrap();
-    let PartKind::Delta(delta) = &mut snap.parts[0].kind else { panic!() };
-    let DeltaClass::Snapshot { stated, .. } = &mut delta.class else { panic!() };
-    stated.insert(model_cid(&w, d), Stated { ts: osis_base::Ts::make(osis_base::Time(2), 0).unwrap(), purge_author: tid(B), purge_by: osis_base::PurgeBy::Admin });
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
-    assert!(p.copies().contains(&model_cid(&w, d)) && p.purged_copies().is_empty());
-}
-
-// spec/history.md §11 Destruction: a destruction names every delta of its thing, of every aspect;
-// a request by aspect names its own aspect alone.
-#[test]
-fn a_destruction_names_every_aspect() {
-    let mut w = base();
-    let doc = content(&mut w, H, 2, &[A], PurgeBy::Admin);
-    let note = content(&mut w, H, 2, &[A], PurgeBy::Admin);
-    let by_aspect = w.request(B, 3, &[A], T1, Names::Aspect);
-    let mut inp = super::input(&w, &all(&w, &[]));
-    let note_id = inp.ids[&note];
-    for c in inp.commits.iter_mut().filter(|c| c.id == note_id.0) {
-        let PartKind::Delta(d) = &mut c.parts[0].kind else { panic!() };
-        d.aspect = Ak::new("note.0").unwrap();
-    }
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
-    assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc]]));
-    let q = inp.ids[&by_aspect];
-    for c in inp.commits.iter_mut().filter(|c| c.id == q.0) {
-        let PartKind::Delta(d) = &mut c.parts[0].kind else { panic!() };
-        d.aspect = Ak::new("created.0").unwrap();
-        d.class = DeltaClass::Purge { names: osis_perm::paths::Names::Destroy };
-    }
-    let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
-    assert_eq!(p.purged(), BTreeSet::from([inp.ids[&doc], note_id]));
+fn a_backdated_cut_listing_a_request_gives_its_right_back() {
+    let mut w = World::new(&[(H, A), (A, T1)]);
+    w.grant(H, 1, &[], A, X, Admin, &[]);
+    w.content(H, 2, &[A], T1);
+    let q = w.request(X, 3, &[A], T1, Names::Aspect);
+    w.grant(H, 9, &[], A, X, Gone, &[]);
+    assert_eq!(right(&w, &all(&w, &[]), q), NONE);
+    w.grant(H, 5, &[], A, X, Gone, &[q]);
+    assert_eq!(right(&w, &all(&w, &[]), q), BOTH);
+    super::incremental::every_order(&w);
 }
 
 // spec/validity.md §2.6: Own cover, "signed as the thing S is signed as": an own cover stands only by
@@ -302,75 +207,4 @@ fn an_own_cover_stands_only_by_its_writers_lowering() {
     let rh = w.grant(B, 9, &[], A, H, Gone, &got);
     let v = View::all(&w).without(&[x]).trusting(&[r, rh]);
     assert!(!shows(&w, &v, s) && !shows(&w, &v, x));
-}
-
-// spec/history.md §2: Could hold the right: a node that cannot judge acts on a request
-// whose path could give the right by any held grant write, whatever its validity: X's request made
-// after its removal holds no right but could hold admin; a stranger's could hold nothing; W's
-// (write) could hold the `writer` right and its own `author_or_admin` one, never `admin`.
-#[test]
-fn a_removed_partys_request_could_still_hold_a_strangers_could_not() {
-    let mut w = base();
-    w.grant(H, 6, &[], A, X, Gone, &[]);
-    let qx = w.request(X, 7, &[A], T1, Names::Aspect);
-    let qz = w.request(Z, 7, &[A], T1, Names::Aspect);
-    let qw = w.request(W, 7, &[], T1, Names::Aspect);
-    let v = all(&w, &[]);
-    agree(&w, &v);
-    let (inp, p) = walk(&w, &v);
-    let (qx, qz, qw) = (inp.ids[&qx], inp.ids[&qz], inp.ids[&qw]);
-    assert_eq!(p.right(&qx), Some(Default::default()));
-    assert_eq!((p.could_give(&qx, R::Admin), p.could_give(&qz, R::Write), p.could_give(&qw, R::Admin), p.could_give(&qw, R::Write)), (Some(true), Some(false), Some(false), Some(true)));
-    let (wt, ht) = (tid(W), tid(H));
-    assert_eq!(
-        [p.could_hold(&qw, osis_base::PurgeBy::Admin, Some(&wt)), p.could_hold(&qw, osis_base::PurgeBy::Writer, Some(&ht)), p.could_hold(&qw, osis_base::PurgeBy::AuthorOrAdmin, Some(&wt)), p.could_hold(&qw, osis_base::PurgeBy::AuthorOrAdmin, Some(&ht))],
-        [Some(false), Some(true), Some(true), Some(false)]
-    );
-}
-
-// spec/history.md §2: Holding a role, "a cut's list names it, whatever their order":
-// X's request by aspect, cut by H's removal of X at 9 listing nothing, holds no right; H's
-// backdated removal at 5 listing it gives the right back (the removal at 9 then takes nothing:
-// no cut). In every arrival order, `Changed` reports the request's scope where its right moves
-// (here only a cut changes: no final role nor first point moves).
-#[test]
-fn a_backdated_cut_listing_a_request_gives_its_right_back() {
-    let mut w = World::new(&[(H, A), (A, T1)]);
-    w.grant(H, 1, &[], A, X, Admin, &[]);
-    let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
-    let q = w.request(X, 3, &[A], T1, Names::Aspect);
-    w.grant(H, 9, &[], A, X, Gone, &[]);
-    assert!(purged(&w, &all(&w, &[])).is_empty());
-    w.grant(H, 5, &[], A, X, Gone, &[q]);
-    assert_eq!(purged(&w, &all(&w, &[])), Set::from([h]));
-    super::incremental::every_order(&w);
-}
-
-// spec/history.md §8 Purge, Without the header: a snapshot's stated facts are its author's word
-// (issues/forged-copy-undetected.md): W's cover of T1 states itself purge author and `writer` of
-// H's `admin` write, and W purges by author itself. A node holding the cover and the request but
-// not the write reads the copy purged (the hole, by construction); holding the write too, its own
-// facts decide and nothing is purged, as the engine reads the header (`retention::tests_carried`).
-#[test]
-fn a_misstated_fact_steers_a_purge_only_where_the_original_is_not_held() {
-    let mut w = base();
-    let h = content(&mut w, H, 2, &[A], PurgeBy::Admin);
-    let s = w.push(W, 3, &[], T1, Kind::Cover { carries: Set::from([h]) });
-    w.purge(W, 4, &[], T1, W);
-    let forge = |v: &View| {
-        let mut inp = super::input(&w, v);
-        let c = model_cid(&w, s);
-        let snap = inp.commits.iter_mut().find(|x| x.id == c).unwrap();
-        let PartKind::Delta(delta) = &mut snap.parts[0].kind else { panic!() };
-        let DeltaClass::Snapshot { stated, .. } = &mut delta.class else { panic!() };
-        stated.insert(model_cid(&w, h), Stated { ts: osis_base::Ts::make(osis_base::Time(2), 0).unwrap(), purge_author: tid(W), purge_by: osis_base::PurgeBy::Writer });
-        let p = Paths::evaluate(&inp.records, BTreeSet::new(), &inp.commits);
-        (inp, p)
-    };
-    // honest statements: nothing purged, held or not
-    assert!(purged(&w, &all(&w, &[])).is_empty() && purged(&w, &View::all(&w).without(&[h])).is_empty());
-    let (_, p) = forge(&View::all(&w).without(&[h]));
-    assert!(p.copies().contains(&model_cid(&w, h)) && p.purged_copies() == BTreeSet::from([model_cid(&w, h)]));
-    let (inp, p) = forge(&all(&w, &[]));
-    assert!(p.purged().is_empty() && p.purged_copies().is_empty() && matches!(p.content(&inp.ids[&h]), Some(Content::Valid(_))));
 }

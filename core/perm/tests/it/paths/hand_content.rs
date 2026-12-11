@@ -7,7 +7,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{agree, agree_all, all, cid, commit, may_grant_world, model_cid, ms, paired, t, verdict, walk};
-use osis_base::{Ak, Holder, PurgeBy, Role as R, SignKey, Tid};
+use osis_base::{Ak, Holder, Role as R, SignKey, Tid};
 use osis_perm::paths::{By, Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::*;
@@ -282,20 +282,6 @@ fn a_re_granted_writers_later_addendum_vouches() {
 
 // ---- Purge authors ----
 
-// spec/history.md §8 Purge: a request by author takes exactly the deltas naming that purge author.
-#[test]
-fn a_purge_by_author_takes_exactly_that_authors_deltas() {
-    let (mut w, ..) = paired();
-    let b_as_a = w.content_as(B, 2, &[A], T1, 1);
-    w.content_as(H, 2, &[A], T1, 1);
-    w.content(B, 2, &[A], T1);
-    w.content_as(H, 4, &[A], T1, 1);
-    w.purge(B, 3, &[A], T1, A);
-    agree_all(&w, &[]);
-    let (inp, p) = walk(&w, &all(&w, &[]));
-    assert!(p.purged().contains(&inp.ids[&b_as_a]));
-}
-
 // spec/history.md §2: the author right is held only through the request's own chain.
 #[test]
 fn a_purge_holds_the_right_only_through_its_own_chain() {
@@ -407,7 +393,7 @@ fn a_reader_holding_its_evidence_reads_as_a_member() {
 // ---- The walk's own: spec sentences no model test reaches ----
 
 fn role_class(on: u32, path: &[u32]) -> Part {
-    let d = Delta { aspect: Ak::new("keys.0").unwrap(), needs: R::Admin, purge_author: 0, purge_by: PurgeBy::Admin, class: DeltaClass::RoleClass };
+    let d = Delta { aspect: Ak::new("keys.0").unwrap(), needs: R::Admin, purge_author: 0, class: DeltaClass::RoleClass };
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
@@ -538,7 +524,7 @@ fn a_retain_removal_restores_read_as_the_spec_reads_it() {
 
 fn admin_only(on: u32, path: &[u32], class: DeltaClass) -> Part {
     let aspect = Ak::new(if matches!(class, DeltaClass::Addendum { .. }) { "addenda.0" } else { "doc^.0" }).unwrap();
-    let d = Delta { aspect, needs: R::Admin, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class };
+    let d = Delta { aspect, needs: R::Admin, purge_author: 0, class };
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
@@ -555,7 +541,7 @@ fn an_addendum_vouches_for_admin_only_content_only_by_admin() {
         commit(3, ms(1), KH, vec![grant(KA, &[], KN, Some(Grant::new(R::Write)), Some(&[]))]),
         commit(4, ms(2), KX, vec![admin_only(KT, &[KA], DeltaClass::Plain)]),
         commit(5, ms(2), KX, vec![role_class(KT, &[KA])]),
-        commit(6, ms(2), KX, vec![Part { direct: 0, kind: PartKind::Delta(Delta { aspect: Ak::new("doc.0").unwrap(), needs: R::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class: DeltaClass::Plain }), ..role_class(KT, &[KA]) }]),
+        commit(6, ms(2), KX, vec![Part { direct: 0, kind: PartKind::Delta(Delta { aspect: Ak::new("doc.0").unwrap(), needs: R::Write, purge_author: 0, class: DeltaClass::Plain }), ..role_class(KT, &[KA]) }]),
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, Some(Grant::new(R::Write)), Some(&[]))]),
     ];
     let by = |author, id| commit(id, ms(6), author, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]);
@@ -575,7 +561,7 @@ fn an_addendum_vouches_for_no_commit_carrying_a_purge_request() {
     let base = vec![
         commit(1, ms(1), KH, vec![grant(KA, &[], KX, admin(), Some(&[]))]),
         commit(2, ms(1), KH, vec![grant(KA, &[], KB, admin(), Some(&[]))]),
-        commit(4, ms(2), KX, vec![admin_only(KT, &[KA], DeltaClass::Plain), Part { direct: 0, kind: PartKind::Delta(Delta { aspect: Ak::new("doc^.0").unwrap(), needs: R::Write, purge_author: 1, purge_by: PurgeBy::AuthorOrAdmin, class: DeltaClass::Purge { names: osis_perm::paths::Names::Author(t(KA)) } }), ..role_class(KT, &[KA]) }]),
+        commit(4, ms(2), KX, vec![admin_only(KT, &[KA], DeltaClass::Plain), Part { direct: 0, kind: PartKind::Delta(Delta { aspect: Ak::new("doc^.0").unwrap(), needs: R::Write, purge_author: 1, class: DeltaClass::Purge { destroy: false } }), ..role_class(KT, &[KA]) }]),
         commit(5, ms(2), KX, vec![admin_only(KT, &[KA], DeltaClass::Plain)]),
         commit(7, ms(5), KH, vec![grant(KA, &[], KX, None, Some(&[]))]),
         commit(8, ms(6), KB, vec![admin_only(KT, &[KA], DeltaClass::Addendum { entries: BTreeMap::from([(cid(7), Frontier::new([cid(4), cid(5)]))]) })]),
@@ -591,7 +577,7 @@ const KZ: u32 = 4;
 const KY: u32 = 6;
 
 fn doc(on: u32, path: &[u32], aspect: &str, class: DeltaClass) -> Part {
-    let d = Delta { aspect: Ak::new(aspect).unwrap(), needs: R::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class };
+    let d = Delta { aspect: Ak::new(aspect).unwrap(), needs: R::Write, purge_author: 0, class };
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
@@ -604,7 +590,7 @@ fn addendum(on: u32, removal: u64, list: &[u64]) -> Part {
 }
 
 fn snapshot(on: u32, aspect: &str, carries: &[u64]) -> Part {
-    doc(on, &[KA], aspect, DeltaClass::Snapshot { carries: Frontier::new(carries.iter().map(|&i| cid(i))), stated: BTreeMap::new(), own: false })
+    doc(on, &[KA], aspect, DeltaClass::Snapshot { carries: Frontier::new(carries.iter().map(|&i| cid(i))), own: false })
 }
 
 /// H grants each of `who` admin on A at 1 (commit IDs 100 on).
@@ -689,7 +675,7 @@ fn a_witness_addendum_falls_with_the_witness() {
 // X's key rotation, which stays cut.
 #[test]
 fn no_snapshot_carries_a_role_commit() {
-    let snap = doc(KT, &[KA], "keys.0", DeltaClass::Snapshot { carries: Frontier::new([cid(4)]), stated: BTreeMap::new(), own: false });
+    let snap = doc(KT, &[KA], "keys.0", DeltaClass::Snapshot { carries: Frontier::new([cid(4)]), own: false });
     let snap = Part { kind: PartKind::Delta(Delta { needs: R::Admin, ..match snap.kind { PartKind::Delta(d) => d, _ => unreachable!() } }), ..snap };
     let w = [admins(&[KX, KB]), vec![commit(4, ms(2), KX, vec![role_class(KT, &[KA])]), commit(5, ms(3), KB, vec![snap]), commit(7, ms(6), KH, vec![grant(KA, &[], KX, None, Some(&[5]))])]].concat();
     let p = verdicts(&w);

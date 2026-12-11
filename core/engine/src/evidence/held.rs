@@ -109,10 +109,10 @@ pub(crate) fn copy_parts(tx: &mut Tx<'_>, id: &CommitId) -> Result<CopyParts> {
             }
         }
         for item in &h.purge {
-            let (t, _, names) = crate::retention::purge::item_names(item);
-            match names {
-                osis_perm::paths::Names::Destroy => parts.entry(*t).or_default().push(Part::new(Kind::Close, hops(t, true))),
-                _ => parts.entry(*t).or_default().push(Part::new(Kind::Content, hops(t, false))),
+            let t = item.tid();
+            match crate::retention::purge::destroys(item) {
+                true => parts.entry(*t).or_default().push(Part::new(Kind::Close, hops(t, true))),
+                false => parts.entry(*t).or_default().push(Part::new(Kind::Content, hops(t, false))),
             }
         }
     }

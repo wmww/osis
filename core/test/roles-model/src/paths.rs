@@ -942,6 +942,8 @@ pub struct Reading {
     pub valid: Set,
     /// Held content a valid purge request holding the right over it names.
     pub purged: Set,
+    /// Each held purge request's right (`right_of`).
+    pub rights: BTreeMap<Id, Right>,
     /// Writes shown only by a valid cover's copy (none under `Rules::cover_facts`).
     pub copied: Set,
     /// Final roles, every `until` counted removed, and the highest role each grant lets its
@@ -1715,7 +1717,7 @@ fn judged(w: &World, rules: &Rules, v: &View, p: &Pass, vouching: &Set) -> Set {
 /// holds (`holds`); else by the `author` class alone (a request by author P, valid, holds the right
 /// over the earlier deltas on its thing whose purge author is exactly P, P on its chain). Under
 /// `purge_copies` the writes a valid cover shows of a commit not held (`copied`) are named too.
-fn purges(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, copied: &Set) -> Set {
+fn purges(w: &World, rules: &Rules, v: &View, rights: &BTreeMap<Id, Right>, valid: &Set, copied: &Set) -> Set {
     let mut out = Set::new();
     let mut cands: Set = v.held.iter().copied().filter(|&d| matches!(w.commits[d].kind, Kind::Content)).collect();
     if rules.purge_copies {
@@ -1742,7 +1744,7 @@ fn purges(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, copied: &Se
             out.extend(cands.iter().copied().filter(|&d| named(d)));
             continue;
         }
-        let right = right_of(w, rules, p, valid, q);
+        let right = rights.get(&q).copied().unwrap_or_default();
         out.extend(cands.iter().copied().filter(|&d| named(d) && right.over(w, rules, q, d)));
     }
     out
@@ -1751,9 +1753,9 @@ fn purges(w: &World, rules: &Rules, v: &View, p: &Pass, valid: &Set, copied: &Se
 /// The roles a content-class part holds as a purge request (spec/history.md §2 Holding a
 /// role), each judged at its key along its path (`holds`).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Right {
-    admin: bool,
-    write: bool,
+pub struct Right {
+    pub admin: bool,
+    pub write: bool,
 }
 
 impl Right {
@@ -1898,7 +1900,8 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
         } else {
             Set::new()
         };
-        let purged = purges(w, rules, v, &wk.pass, &valid, &copied);
+        let rights: BTreeMap<Id, Right> = v.held.iter().filter(|&&q| matches!(w.commits[q].kind, Kind::Purge { .. })).map(|&q| (q, right_of(w, rules, &wk.pass, &valid, q))).collect();
+        let purged = purges(w, rules, v, &rights, &valid, &copied);
         let mut dropper = wk.dropper;
         dropper.extend(d0);
         let (keys, fin): (BTreeMap<Grant, Role>, BTreeMap<Grant, Role>) = finals(&wk.pass).into_iter().partition(|(e, _)| is_key(e.0));
@@ -1908,6 +1911,7 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
             by_flag: wk.pass.by_flag.clone(),
             valid,
             purged,
+            rights,
             copied,
             grantable: fin.iter().map(|(&e, &r)| (e, grantable(r, wk.pass.flag.get(&e).copied().unwrap_or(false)))).collect(),
             roles: fin,

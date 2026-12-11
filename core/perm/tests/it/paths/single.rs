@@ -9,8 +9,8 @@ use super::incremental::{in_every_order, reading, Tracked};
 use super::{cid, commit, input, ms, rules, t, MODES};
 use crate::common::{seeded, sharded};
 use osis_base::Tid;
-use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, Ts};
-use osis_perm::paths::{Commit, Delta, DeltaClass, GrantWrite, Fact, Holding, Key, MemStore, NameKey, Names, Pair, Part, PartKind, Paths, Right, Status, Store};
+use osis_base::{Ak, CommitId, Holder, Role};
+use osis_perm::paths::{Commit, Delta, DeltaClass, GrantWrite, Fact, Key, MemStore, Pair, Part, PartKind, Paths, Status, Store};
 use std::ops::Bound;
 use osis_perm::{Frontier, Grant, WriteId};
 use roles_model::paths as m;
@@ -178,18 +178,6 @@ impl Store for Reversed {
     fn carry(&mut self, s: &WriteId, c: CommitId, on: bool) {
         self.0.carry(s, c, on)
     }
-    fn latest(&self, key: &NameKey, holding: Holding) -> Option<Ts> {
-        self.0.latest(key, holding)
-    }
-    fn requests_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
-        rev(self.0.requests_through(e, from, to))
-    }
-    fn right(&self, id: &WriteId) -> Right {
-        self.0.right(id)
-    }
-    fn set_right(&mut self, id: &WriteId, right: Right) {
-        self.0.set_right(id, right)
-    }
     fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
         rev(self.0.own_covers(author))
     }
@@ -243,7 +231,7 @@ fn ew(on: u32, path: &[u32], holder: u32, role: Option<Role>, list: &[u64]) -> P
 }
 
 fn role_delta(on: u32, path: &[u32]) -> Part {
-    let d = Delta { aspect: Ak::new("keys.0").unwrap(), needs: Role::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class: DeltaClass::RoleClass };
+    let d = Delta { aspect: Ak::new("keys.0").unwrap(), needs: Role::Write, purge_author: 0, class: DeltaClass::RoleClass };
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
@@ -319,44 +307,49 @@ fn every_forget_of_a_world_of_every_case_reads_as_from_scratch() {
     }
 }
 
-/// A `doc.0` delta on `on` along `path` of `purge_by`, its author its purge author.
-fn doc(on: u32, path: &[u32], purge_by: PurgeBy) -> Part {
-    let d = Delta { aspect: Ak::new("doc.0").unwrap(), needs: Role::Write, purge_author: 0, purge_by, class: DeltaClass::Plain };
+/// A `doc.0` delta on `on` along `path`.
+fn doc(on: u32, path: &[u32]) -> Part {
+    let d = Delta { aspect: Ak::new("doc.0").unwrap(), needs: Role::Write, purge_author: 0, class: DeltaClass::Plain };
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
-/// A purge request on `on` along `path` naming `names` on `doc.0` (a destruction: on `created.0`).
-fn req(on: u32, path: &[u32], names: Names) -> Part {
-    let aspect = Ak::new(if names == Names::Destroy { "created.0" } else { "doc.0" }).unwrap();
-    let d = Delta { aspect, needs: Role::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class: DeltaClass::Purge { names } };
+/// A purge request on `on` along `path` on `doc.0` (a destruction: on `created.0`).
+fn req(on: u32, path: &[u32], destroy: bool) -> Part {
+    let aspect = Ak::new(if destroy { "created.0" } else { "doc.0" }).unwrap();
+    let d = Delta { aspect, needs: Role::Write, purge_author: 0, class: DeltaClass::Purge { destroy } };
     Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }
 }
 
-/// A world of every purge case (spec/history.md §2): H grants X admin on A (1); H's `writer` delta on A
-/// (2); X's request by aspect (3) and destruction of A (4); H removes X listing nothing (5: it takes
-/// both rights, dropping the destruction, a closing part); H grants X admin again (6: the request
-/// re-granted, as edits made before the cut would be; the dropped destruction stays dropped).
+/// A world of every case of a request's right (spec/history.md §2 Holding a role): H grants X admin
+/// on A (1); H's delta on A (2); X's request (3) and destruction of A (4); H removes X listing
+/// nothing (5: it takes both rights, dropping the destruction, a closing part); H grants X admin
+/// again (6: the request re-granted, as edits made before the cut would be; the dropped
+/// destruction stays dropped).
 fn purge_world() -> Vec<Commit> {
     let admin = Some(Role::Admin);
     vec![
         commit(1, ms(1), H, vec![ew(A, &[], X, admin, &[])]),
-        commit(2, ms(2), H, vec![doc(A, &[], PurgeBy::Writer)]),
-        commit(3, ms(3), X, vec![req(A, &[], Names::Aspect)]),
-        commit(4, ms(4), X, vec![req(A, &[], Names::Destroy)]),
+        commit(2, ms(2), H, vec![doc(A, &[])]),
+        commit(3, ms(3), X, vec![req(A, &[], false)]),
+        commit(4, ms(4), X, vec![req(A, &[], true)]),
         commit(5, ms(5), H, vec![ew(A, &[], X, None, &[])]),
         commit(6, ms(6), H, vec![ew(A, &[], X, admin, &[])]),
     ]
 }
 
-// spec/history.md §2: purges a reading, restore: in every arrival order and under every
-// subset of the purge world forgotten, purges read as from scratch, `Changed` exact (each request
-// whose right moved reported by its scope), the single walk alike; the removal takes both
-// requests' rights and the re-grant gives the request's back.
+/// Whether a request of `ids` among `cs` holds a right.
+fn holds(cs: &[Commit], ids: &[u64]) -> bool {
+    let p = Paths::evaluate(&recs(), BTreeSet::new(), cs);
+    ids.iter().any(|&i| p.right(&WriteId(cid(i), 0)).is_some_and(|r| r.admin || r.write))
+}
+
+// spec/history.md §2 Holding a role: in every arrival order and under every subset of the purge
+// world forgotten, rights read as from scratch, `Changed` exact, the single walk alike; the
+// removal takes both requests' rights and the re-grant gives the request's back.
 #[test]
 fn every_order_and_forget_of_a_purge_world_reads_as_from_scratch() {
     let c = purge_world();
-    let d = WriteId(cid(2), 0);
-    let read = |cs: &[Commit]| Paths::evaluate(&recs(), BTreeSet::new(), cs).purged().contains(&d);
+    let read = |cs: &[Commit]| holds(cs, &[3, 4]);
     let without = |gone: &[u64]| c.iter().filter(|x| !gone.iter().any(|g| x.id == cid(*g))).cloned().collect::<Vec<_>>();
     assert!(read(&c) && !read(&without(&[6])) && !read(&without(&[3, 6])) && read(&without(&[3, 5, 6])));
     assert!(!read(&without(&[4, 6])) && read(&without(&[4])) && read(&without(&[4, 5])) && !read(&without(&[3])));
@@ -377,8 +370,8 @@ fn destruction_race() -> Vec<Commit> {
     vec![
         commit(1, ms(1), M, vec![ew(N, &[], A, admin, &[])]),
         commit(2, ms(1), H, vec![ew(A, &[], X, admin, &[])]),
-        commit(3, ms(2), M, vec![doc(N, &[], PurgeBy::Writer)]),
-        commit(4, ms(5), X, vec![req(N, &[A], Names::Destroy)]),
+        commit(3, ms(2), M, vec![doc(N, &[])]),
+        commit(4, ms(5), X, vec![req(N, &[A], true)]),
         commit(5, ms(4), H, vec![ew(A, &[], X, None, &[])]),
         commit(6, ms(6), H, vec![ew(A, &[], X, None, &[4])]),
     ]
@@ -391,8 +384,7 @@ fn destruction_race() -> Vec<Commit> {
 #[test]
 fn every_order_and_forget_of_a_destruction_racing_a_cut_reads_as_from_scratch() {
     let c = destruction_race();
-    let d = WriteId(cid(3), 0);
-    let read = |cs: &[Commit]| Paths::evaluate(&recs(), BTreeSet::new(), cs).purged().contains(&d);
+    let read = |cs: &[Commit]| holds(cs, &[4]);
     let without = |gone: &[u64]| c.iter().filter(|x| !gone.iter().any(|g| x.id == cid(*g))).cloned().collect::<Vec<_>>();
     assert!(!read(&c) && read(&without(&[5])) && read(&without(&[5, 6])) && !read(&without(&[4])));
     let mut unlisted = without(&[5]);

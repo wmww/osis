@@ -15,14 +15,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Finals = BTreeMap<(Holder, Tid), (Option<Role>, Option<Role>)>;
 /// Statuses each with whether the part gives (`Paths::gives`), histories, finals, verdicts,
-/// copies, purged deltas, first points and purges.
-pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Holder, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeSet<WriteId>, BTreeMap<(Holder, Tid), [Option<Key>; 2]>, Purges);
-/// The purged copies, each request's right.
-type Purges = (BTreeSet<CommitId>, BTreeMap<WriteId, Right>);
+/// copies, first points and each request's right.
+pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Holder, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Holder, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>);
 
 pub(super) fn reading<S: Store>(p: &Paths<S>) -> Reading {
     let rights = p.store().all().into_iter().filter_map(|id| Some((id, p.right(&id)?))).collect();
-    (p.statuses().into_iter().map(|(id, st)| (id, (st, p.gives(&id)))).collect(), p.histories(), p.finals(), p.contents(), p.copies(), p.purged(), p.first_points(), (p.purged_copies(), rights))
+    (p.statuses().into_iter().map(|(id, st)| (id, (st, p.gives(&id)))).collect(), p.histories(), p.finals(), p.contents(), p.copies(), p.first_points(), rights)
 }
 
 fn valid(c: Option<&Content>) -> bool {
@@ -66,11 +64,11 @@ impl Tracked {
 /// Whether `ch`, reported by the update from `a` to `b`, is what the two readings differ by:
 /// exact for grant-class statuses, history, cuts and re-grant points; every new part reported;
 /// any other delta reported is one whose validity changed (an addendum's); and every delta whose
-/// verdict or purge changed is reachable from `ch` by `Changed`'s rule. A part of a commit in
+/// verdict, or request whose right, changed is reachable from `ch` by `Changed`'s rule. A part of a commit in
 /// `renewed` may be reported as new.
 fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<CommitId>) -> Option<String> {
-    let ((sa, ha, fa, ca, _, pa, xa, (_, ra)), a) = (&ta.r, &ta.p);
-    let ((sb, hb, fb, cb, _, pb, xb, (_, rb)), b) = (&tb.r, &tb.p);
+    let ((sa, ha, fa, ca, _, xa, _), a) = (&ta.r, &ta.p);
+    let ((sb, hb, fb, cb, _, xb, _), b) = (&tb.r, &tb.p);
     let mut want = Changed::default();
     for (id, s) in sb {
         if sa.get(id) != Some(s) {
@@ -107,35 +105,16 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
     if (&ch.grants, &ch.cuts, &ch.regrant) != (&want.grants, &want.cuts, &want.regrant) {
         return Some(format!("reported {ch:?}, readings differ by {want:?}"));
     }
-    // purges: exactly the scopes of the requests whose right changed (arrived or went holding
-    // one), each request's stored right its right judged now
-    if let Some((id, r)) = rb.iter().find(|(id, r)| b.store().right(id) != **r) {
-        return Some(format!("request {id:?}: stored right {:?}, judged {r:?}", b.store().right(id)));
-    }
-    let scope = |id: &WriteId| a.store().get(id).or_else(|| b.store().get(id)).and_then(|f| f.scope()).unwrap();
-    let mut renewed_scopes = BTreeSet::new();
-    for id in ra.keys().chain(rb.keys()) {
-        let (x, y) = (ra.get(id).copied().unwrap_or_default(), rb.get(id).copied().unwrap_or_default());
-        if x != y {
-            want.purges.insert(scope(id));
-        }
-        if renewed.contains(&id.0) && (x.any() || y.any()) {
-            renewed_scopes.insert(scope(id));
-        }
-    }
-    if !want.purges.is_subset(&ch.purges) || ch.purges.iter().any(|s| !want.purges.contains(s) && !renewed_scopes.contains(s)) {
-        return Some(format!("reported purges {:?}, rights changed for {:?}", ch.purges, want.purges));
-    }
     let (judged, moved) = rejudged(ta, tb, ch);
-    // a delta `carried` alone reaches moved between a copy and invalid, its purge unmoved: an
-    // engine holding copies invalid skips it
+    // a delta `carried` alone reaches moved between a copy and invalid: an engine holding copies
+    // invalid skips it
     let copy = |c: Option<&Content>| matches!(c, Some(Content::Copied | Content::Invalid));
-    let skipped = |id: &WriteId| ch.carried.contains(&id.0) && copy(ca.get(id)) && copy(cb.get(id)) && pa.contains(id) == pb.contains(id);
+    let skipped = |id: &WriteId| ch.carried.contains(&id.0) && copy(ca.get(id)) && copy(cb.get(id));
     if let Some(id) = ch.carried.iter().find(|c| ch.named.contains(c)) {
         return Some(format!("{id:?} both named and carried: {ch:?}"));
     }
     if let Some(id) = moved.difference(&judged).find(|id| !skipped(id)) {
-        return Some(format!("delta {id:?} moved from {:?} to {:?} (purged {} to {}) unreached by {ch:?}", ca.get(id), cb.get(id), pa.contains(id), pb.contains(id)));
+        return Some(format!("delta {id:?} moved from {:?} to {:?} (right {:?} to {:?}) unreached by {ch:?}", ca.get(id), cb.get(id), ta.r.6.get(id), tb.r.6.get(id)));
     }
     None
 }
@@ -143,17 +122,16 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
 /// The deltas an engine holding only `ch` and the indexes (`Paths::rests`, `Paths::naming`, its
 /// deltas' facts) judges again after the update from `a` to `b`: those `ch` reaches (new or in
 /// `parts`, its commit in `named`, a hop in `grants` before its position, in `cuts` at or after
-/// it, in `regrant`, a scope in `purges` covering it), then, while one judged again moved, every
-/// delta it names; and the deltas whose verdict or purge moved.
+/// it, in `regrant`), then, while one judged again moved, every delta it names; and the deltas
+/// whose verdict, or right as a request, moved.
 pub(super) fn rejudged(ta: &Tracked, tb: &Tracked, ch: &Changed) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
-    let ((ca, pa, a), (cb, pb, b)) = ((&ta.r.3, &ta.r.5, &ta.p), (&tb.r.3, &tb.r.5, &tb.p));
+    let ((ca, ra, a), (cb, rb, b)) = ((&ta.r.3, &ta.r.6, &ta.p), (&tb.r.3, &tb.r.6, &tb.p));
     let direct = |id: &WriteId| -> bool {
         ch.parts.contains(id)
             || ch.named.contains(&id.0)
             || b.rests(id).is_some_and(|(hops, pos)| hops.iter().any(|e| ch.grants.get(e).is_some_and(|k| *k < pos) || ch.cuts.get(e).is_some_and(|k| *k >= pos) || ch.regrant.contains(e)))
-            || b.store().get(id).is_some_and(|f| ch.purges.iter().any(|s| s.covers(&f.on, &f.aspect, f.ts, &f.commit(), f.purge_author.as_ref())))
     };
-    let moved: BTreeSet<WriteId> = cb.keys().filter(|id| ca.get(id) != cb.get(id) || pa.contains(id) != pb.contains(id)).copied().collect();
+    let moved: BTreeSet<WriteId> = cb.keys().filter(|id| ca.get(id) != cb.get(id) || ra.get(id) != rb.get(id)).copied().collect();
     let names: Vec<(WriteId, Vec<WriteId>)> = cb.keys().map(|id| (*id, b.naming(id))).collect();
     // a forgotten delta counts as moved: what it named is judged again (the engine knows it)
     let gone: BTreeSet<WriteId> = ca.keys().filter(|id| !cb.contains_key(id)).copied().collect();
@@ -352,7 +330,7 @@ fn a_trust_switch_equals_evaluating_under_it() {
             }
         }
     }
-    // content worlds: verdicts, copies, purges and counting entries follow the trust set too
+    // content worlds: verdicts, copies, rights and counting entries follow the trust set too
     for i in 0..60 {
         let (w, mut v) = super::content::world(i);
         v.trust.clear();

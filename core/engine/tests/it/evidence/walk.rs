@@ -2,7 +2,7 @@
 //! unit's bodies plus exactly the copies `Evidence` says it requires judges each body as the node
 //! holding everything (spec/sync-judgement.md §2 Evidence of a unit; spec/sync-judgement.md §1). Commits
 //! are built by hand with real stated paths, the walk's plain input, with a minimal adapter (`Node`) from it to the derivation's `Part`s.
-use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, SignKey, Tid, Ts, Time};
+use osis_base::{Ak, CommitId, Holder, Role, SignKey, Tid, Ts, Time};
 use osis_engine::evidence::{CopyId, Evidence, Kind, Part, Write};
 use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Part as PPart, PartKind, Paths};
 use osis_perm::{Frontier, Grant, WriteId};
@@ -78,7 +78,7 @@ fn grant_part(path: &[u8], on: u8, holder: u8, value: Option<Grant>, frontier: O
     PPart { on: tid(on), path: path.iter().map(|&t| tid(t)).collect(), direct: 0, kind: PartKind::Grant(GrantWrite { holder: Holder::Thing(tid(holder)), value, frontier }) }
 }
 fn content_part(path: &[u8], on: u8) -> PPart {
-    let delta = Delta { aspect: Ak::new("doc.0").unwrap(), needs: Role::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class: DeltaClass::Plain };
+    let delta = Delta { aspect: Ak::new("doc.0").unwrap(), needs: Role::Write, purge_author: 0, class: DeltaClass::Plain };
     PPart { on: tid(on), path: path.iter().map(|&t| tid(t)).collect(), direct: 0, kind: PartKind::Delta(delta) }
 }
 

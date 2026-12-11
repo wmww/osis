@@ -111,18 +111,9 @@ fn gives_right(role: Option<osis_base::Role>, who: &Tid, by: osis_base::PurgeBy,
     }
 }
 
-/// What a purge item names (`osis_perm::paths::Names`) and the aspect it is a request on: a
-/// request on `created.0` is a destruction (spec/history.md §11). A by-commit item is read by the
-/// walk as naming nothing held (the engine names its targets itself, `names_t`; the walk gives
-/// the request's right).
-pub(crate) fn item_names(item: &PurgeItem) -> (&Tid, &Ak, osis_perm::paths::Names) {
-    use osis_perm::paths::Names;
-    let whole = |ak: &Ak| if ak.as_str() == osis_commit::retention::CREATED { Names::Destroy } else { Names::Aspect };
-    match item {
-        PurgeItem::Aspect { tid, ak } => (tid, ak, whole(ak)),
-        PurgeItem::Author { tid, ak, author } => (tid, ak, Names::Author(*author)),
-        PurgeItem::Commit { tid, ak, .. } => (tid, ak, Names::Commit(CommitId([0; 32]))),
-    }
+/// Whether a purge item is a destruction: a request on `created.0` by aspect (spec/history.md §11).
+pub(crate) fn destroys(item: &PurgeItem) -> bool {
+    matches!(item, PurgeItem::Aspect { ak, .. } if ak.as_str() == osis_commit::retention::CREATED)
 }
 
 /// Whether commit `pc` (header `p`: a purge request or a compaction snapshot) holds the right over
@@ -160,7 +151,7 @@ fn right_holds(core: &State, p: &Header, pc: &CommitId, a: &Right) -> bool {
         return valid && role_right(core, &p.author, &a.tid, a.by, &a.purge_author, Point { ts: p.ts, node: p.author, commit: *pc });
     }
     // its items on one (thing, aspect) are one request there: one path, one right
-    let Some(j) = p.purge.iter().position(|it| item_names(it).0 == &a.tid && item_names(it).1 == &a.ak) else { return false };
+    let Some(j) = p.purge.iter().position(|it| it.tid() == &a.tid && it.ak() == &a.ak) else { return false };
     // a point query over what is held, the request held yet or not (a writer checks its own
     // before it applies, its split paths opened by the roles secrets it holds)
     let view = match core.ix.commits.get(pc) {

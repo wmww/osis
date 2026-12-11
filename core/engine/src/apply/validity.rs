@@ -918,7 +918,7 @@ pub(crate) fn stated(h: &Header, view: &View, t: &Tid) -> Option<(Vec<Tid>, osis
 /// role its aspect does, a closing part where it is an un-making (`Indexes::unmakings`), or
 /// nothing where the walk reads none of it (a grant write's aspect,
 /// `created.0`, a listing, a part whose path is not known, a void commit's, one that does not
-/// pass the epoch rule); then one part per purge item (`retention::purge::item_names`); its grant
+/// pass the epoch rule); then one part per purge item (a destruction: `retention::purge::destroys`); its grant
 /// writes are its `RoleCommit`'s where it counts.
 pub(crate) fn reading(core: &Core, id: &CommitId) -> Option<osis_perm::Held> {
     let m = core.ix.commits.get(id)?;
@@ -956,10 +956,9 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
             continue;
         }
         let class = if h.kind.is_compaction() {
-            // a list naming it names the held commits it carries (spec/validity.md §2.6
-            // Copies); what it states of them is not read here
+            // a list naming it names the held commits it carries (spec/validity.md §2.6 Copies)
             let carries = if carries { Frontier::new(crate::retention::snapshot::carried(core, id, &a.tid, &a.ak)) } else { Frontier::default() };
-            DeltaClass::Snapshot { carries, stated: BTreeMap::new(), own: h.own_cover }
+            DeltaClass::Snapshot { carries, own: h.own_cover }
         } else if ct::is_addenda(ak) && h.kind == Kind::Content {
             // every entry it creates is an addendum, two keyed by one removal listing both
             // lists; without its body it lists nothing
@@ -974,13 +973,13 @@ fn read(core: &crate::engine::State, id: &CommitId, h: &Header, view: &View, car
             DeltaClass::Plain
         };
         let needs = if h.kind.is_compaction() { crate::engine::write::snapshot_role(ak) } else { core.ix.rotation_role.get(&(*id, ai)).copied().unwrap_or_else(|| required_role(ak)) };
-        parts.push(Part { on: a.tid, path, direct, kind: PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author, purge_by: a.purge_by, class }) });
+        parts.push(Part { on: a.tid, path, direct, kind: PartKind::Delta(Delta { aspect: a.ak.clone(), needs, purge_author, class }) });
     }
     if !void {
         for item in &h.purge {
-            let (t, ak, names) = crate::retention::purge::item_names(item);
+            let (t, ak, destroy) = (item.tid(), item.ak(), crate::retention::purge::destroys(item));
             let kind = match stated(h, view, t) {
-                Some((_, _, purge_author)) => PartKind::Delta(Delta { aspect: ak.clone(), needs: Role::Write, purge_author, purge_by: osis_base::PurgeBy::Admin, class: DeltaClass::Purge { names } }),
+                Some((_, _, purge_author)) => PartKind::Delta(Delta { aspect: ak.clone(), needs: Role::Write, purge_author, class: DeltaClass::Purge { destroy } }),
                 None => PartKind::None,
             };
             let (path, direct) = stated(h, view, t).map(|x| (x.0, x.1)).unwrap_or_default();

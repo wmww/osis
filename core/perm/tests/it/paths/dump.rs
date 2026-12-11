@@ -2,7 +2,7 @@
 //! over the differential worlds and soups (arrival in a shuffled order, half forgotten one at a
 //! time, a grant write trusted and put aside, forks), written one line per world to
 //! `OSIS_DUMP`, so a build before a rewrite of the walk and the build after it can be diffed; the
-//! purged deltas, and the other purge readings, hash in columns of their own.
+//! requests' rights hash in a column of their own.
 //! spec: none (test infrastructure: a comparison of two builds).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -17,25 +17,24 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::hash::{DefaultHasher, Hash, Hasher};
 
-/// A reading, as three strings: every reading but the purged deltas and the purge readings; the
-/// purged deltas; the purge readings (purged copies, requests' rights).
-fn full(p: &mut Paths, forks: bool) -> [String; 3] {
-    let (st, h, f, c, cp, pu, ch, more) = reading(p);
+/// A reading, as two strings: every reading but the requests' rights; the rights.
+fn full(p: &mut Paths, forks: bool) -> [String; 2] {
+    let (st, h, f, c, cp, ch, rights) = reading(p);
     let mut s = format!("{st:?}|{h:?}|{f:?}|{c:?}|{cp:?}|{ch:?}|{:?}", p.void_trusted());
     if forks {
         let _ = write!(s, "|{:?}", p.forks());
     }
-    [s, format!("{pu:?}"), format!("{more:?}")]
+    [s, format!("{rights:?}")]
 }
 
-/// What an update reported: of the readings `full` hashes first, and of purges.
-fn changed(c: &Changed) -> [String; 3] {
-    [format!("{:?}{:?}{:?}{:?}{:?}", c.parts, c.grants, c.cuts, c.regrant, c.named.union(&c.carried).collect::<Vec<_>>()), String::new(), format!("{:?}", c.purges)]
+/// What an update reported.
+fn changed(c: &Changed) -> [String; 2] {
+    [format!("{:?}{:?}{:?}{:?}{:?}", c.parts, c.grants, c.cuts, c.regrant, c.named.union(&c.carried).collect::<Vec<_>>()), String::new()]
 }
 
-fn trace(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, forks: bool) -> [String; 3] {
-    let mut out: [String; 3] = Default::default();
-    let mut take = |x: [String; 3]| {
+fn trace(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, forks: bool) -> [String; 2] {
+    let mut out: [String; 2] = Default::default();
+    let mut take = |x: [String; 2]| {
         for (o, x) in out.iter_mut().zip(x) {
             *o += &x;
         }
@@ -64,16 +63,15 @@ fn trace(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[
     out
 }
 
-/// One world's line: its name, the hash of every reading and `Changed` but the purge readings,
-/// the hash of the purged deltas, the hash of the other purge readings (and what `Changed` says
-/// of them).
-fn line(out: &mut String, what: String, t: [String; 3]) {
+/// One world's line: its name, the hash of every reading and `Changed` but the requests' rights,
+/// the hash of the rights.
+fn line(out: &mut String, what: String, t: [String; 2]) {
     let hash = |x: &str| {
         let mut h = DefaultHasher::new();
         x.hash(&mut h);
         h.finish()
     };
-    let _ = writeln!(out, "{what} {:016x} {:016x} {:016x}", hash(&t[0]), hash(&t[1]), hash(&t[2]));
+    let _ = writeln!(out, "{what} {:016x} {:016x}", hash(&t[0]), hash(&t[1]));
 }
 
 // Writes the dump (OSIS_DUMP: the file; OSIS_DUMP_N: worlds per kind, default 300).

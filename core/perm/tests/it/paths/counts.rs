@@ -8,8 +8,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{cid, own, t};
-use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, Tid, Ts, Time};
-use osis_perm::paths::{By, Commit, Content, Counts, Delta, DeltaClass, GrantWrite, Fact, Holding, Key, MemStore, NameKey, Names, Pair, Part, PartKind, Paths, Right, Status, Store};
+use osis_base::{Ak, CommitId, Holder, Role, Tid, Ts, Time};
+use osis_perm::paths::{By, Commit, Content, Counts, Delta, DeltaClass, GrantWrite, Fact, Key, MemStore, Pair, Part, PartKind, Paths, Status, Store};
 use std::cell::Cell;
 use std::ops::Bound;
 use std::rc::Rc;
@@ -351,7 +351,7 @@ fn content(id: u64, author: u32, ts: u64, path: &[u32], on: u32, against: Option
         None => DeltaClass::Plain,
     };
     let aspect = Ak::new(if against.is_some() { "addenda.0" } else { "doc.0" }).unwrap();
-    let d = Delta { aspect, needs: Role::Write, purge_author: 0, purge_by: PurgeBy::AuthorOrAdmin, class };
+    let d = Delta { aspect, needs: Role::Write, purge_author: 0, class };
     Commit { id: cid(id), ts: Ts::make(Time(ts), 0).unwrap(), author: t(author), key: own(t(author)), parts: vec![Part { on: t(on), path: path.iter().map(|&x| t(x)).collect(), direct: 0, kind: PartKind::Delta(d) }] }
 }
 
@@ -404,43 +404,6 @@ fn a_removal_cutting_n_deltas_costs_nothing_per_delta() {
         assert_eq!(p.content_counted(&WriteId(cid(200_000), 0), &mut q), Some(Content::Valid(By::Listed)));
         assert_eq!(p.content_counted(&WriteId(cid(200_001), 0), &mut q), Some(Content::Invalid));
         per.push(q.content);
-    }
-    assert_eq!(per[0], per[1], "{per:?}");
-}
-
-/// X's request by whole aspect on C along [A], stamped `ts`.
-fn request(id: u64, ts: u64) -> Commit {
-    let mut c = content(id, X, ts, &[A], C, None);
-    if let PartKind::Delta(d) = &mut c.parts[0].kind {
-        d.class = DeltaClass::Purge { names: Names::Aspect };
-    }
-    c
-}
-
-// spec/history.md §8 Purge: a request is an edit; purges a reading: a request by whole
-// aspect over n deltas costs the same at n = 100 and 1000: its arrival judges its own right and
-// reports one scope (`Changed::purges`), never a list of deltas; a removal of its author cutting
-// its right (restore) reports its scope again, as does the re-grant giving the right back; each
-// delta's purge is a point query reading the same at both sizes.
-#[test]
-fn a_request_over_n_deltas_reports_one_scope() {
-    let mut per = vec![];
-    for n in [100u32, 1000] {
-        let end = 10 + n as u64 + 5;
-        let mut p = Paths::evaluate(&records(), BTreeSet::new(), &writes(n));
-        let before = p.counts();
-        let ch = p.add(&[request(3, end)]);
-        let arrive = delta(before, p.counts());
-        assert_eq!((ch.purges.len(), arrive.steps), (1, 0), "{ch:?}");
-        let mut q = Counts::default();
-        assert!(p.is_purged_counted(&WriteId(cid(200_000), 0), &mut q));
-        let before = p.counts();
-        let ch = p.add(&[write(2, H, end + 1, &[], A, X, None)]);
-        let cut = delta(before, p.counts());
-        assert!(ch.purges.len() == 1 && !p.is_purged(&WriteId(cid(200_000), 0)));
-        let ch = p.add(&[write(4, H, end + 2, &[], A, X, Some(Role::Admin))]);
-        assert!(ch.purges.len() == 1 && p.is_purged(&WriteId(cid(200_000), 0)));
-        per.push((arrive.content, cut.content, q.content));
     }
     assert_eq!(per[0], per[1], "{per:?}");
 }
@@ -587,21 +550,6 @@ impl Store for Counting {
     }
     fn carry(&mut self, s: &WriteId, c: CommitId, on: bool) {
         self.inner.carry(s, c, on)
-    }
-    fn latest(&self, key: &NameKey, holding: Holding) -> Option<Ts> {
-        self.tick();
-        self.inner.latest(key, holding)
-    }
-    fn requests_through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId> {
-        self.tick();
-        self.inner.requests_through(e, from, to)
-    }
-    fn right(&self, id: &WriteId) -> Right {
-        self.tick();
-        self.inner.right(id)
-    }
-    fn set_right(&mut self, id: &WriteId, right: Right) {
-        self.inner.set_right(id, right)
     }
     fn own_covers(&self, author: &Tid) -> Vec<WriteId> {
         self.tick();

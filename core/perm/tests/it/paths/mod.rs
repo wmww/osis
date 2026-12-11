@@ -4,7 +4,7 @@
 //! spec/validity.md §1, §2, spec/history.md §2). For each node's view of a world (what it holds, the frontier leaves it sees,
 //! its trust set) both read: every grant-class part's status, every grant's history, the final
 //! roles and may-grants, the trusted writes left void, every delta's validity, the copies valid
-//! snapshots show, the purged deltas and copies, what a request could hold, and the fork set.
+//! snapshots show, each purge request's right, and the fork set.
 //! spec/validity.md §1, §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -21,8 +21,8 @@ mod shapes;
 mod single;
 
 use crate::common::{seeded, sharded};
-use osis_base::{Ak, CommitId, Holder, PurgeBy, Role, SignKey, Tid, Ts, Time};
-use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Names, Part, PartKind, Paths, Stated, Status};
+use osis_base::{Ak, CommitId, Holder, Role, SignKey, Tid, Ts, Time};
+use osis_perm::paths::{Commit, Content, Delta, DeltaClass, GrantWrite, Part, PartKind, Paths, Right, Status};
 use osis_perm::{Grant, Frontier, WriteId};
 use roles_model::paths::{self as m, Honesty, Id, Kind, Reading, Rules, Thing, TinyMode, View, World};
 use std::collections::{BTreeMap, BTreeSet};
@@ -102,39 +102,22 @@ fn role(r: roles_model::Role) -> Option<Role> {
     }
 }
 
-pub fn purge_by(r: m::PurgeBy) -> PurgeBy {
-    match r {
-        m::PurgeBy::Admin => PurgeBy::Admin,
-        m::PurgeBy::AuthorOrAdmin => PurgeBy::AuthorOrAdmin,
-        m::PurgeBy::Writer => PurgeBy::Writer,
-    }
-}
-
 /// A delta of the model's content-class kinds: content and purge requests on `doc.0` (a
-/// destruction on `created.0`), covers its snapshots (stating each carried commit's own stamp,
-/// purge author and purge-by, as an honest snapshot does), addenda on `addenda.0`.
+/// destruction on `created.0`), covers its snapshots, addenda on `addenda.0`.
 fn delta(w: &World, i: Id) -> Delta {
     let k = &w.commits[i];
     let ids = |s: &m::Set| Frontier::new(s.iter().map(|&j| model_cid(w, j)));
     let (aspect, class) = match &k.kind {
         Kind::Content => ("doc.0", DeltaClass::Plain),
         Kind::Purge { names } => {
-            let names = match *names {
-                m::Names::Author(a) => Names::Author(tid(a)),
-                m::Names::Aspect => Names::Aspect,
-                m::Names::Commit(j) => Names::Commit(model_cid(w, j)),
-                m::Names::Destroy => Names::Destroy,
-            };
-            (if names == Names::Destroy { "created.0" } else { "doc.0" }, DeltaClass::Purge { names })
+            let destroy = *names == m::Names::Destroy;
+            (if destroy { "created.0" } else { "doc.0" }, DeltaClass::Purge { destroy })
         }
-        Kind::Cover { carries } => {
-            let stated = carries.iter().map(|&j| (model_cid(w, j), Stated { ts: ms(w.commits[j].ts as u64), purge_author: tid(w.purge_author(j)), purge_by: purge_by(w.commits[j].purge_by) })).collect();
-            ("doc.0", DeltaClass::Snapshot { carries: ids(carries), stated, own: k.own })
-        }
+        Kind::Cover { carries } => ("doc.0", DeltaClass::Snapshot { carries: ids(carries), own: k.own }),
         Kind::Addendum { removal, list } => ("addenda.0", DeltaClass::Addendum { entries: BTreeMap::from([(model_cid(w, *removal), ids(list))]) }),
         _ => unreachable!("content-class kinds only"),
     };
-    Delta { aspect: Ak::new(aspect).unwrap(), needs: Role::Write, purge_author: w.chain(i).iter().position(|&t| t == w.purge_author(i)).unwrap() as u32, purge_by: purge_by(k.purge_by), class }
+    Delta { aspect: Ak::new(aspect).unwrap(), needs: Role::Write, purge_author: w.chain(i).iter().position(|&t| t == w.purge_author(i)).unwrap() as u32, class }
 }
 
 /// A world as one node's input: its held parts, commits grouped by the model's commit ID, each
@@ -249,23 +232,12 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
     if copied != p.copies() {
         return Some(format!("copies: model {copied:?}, walk {:?}", p.copies()));
     }
-    let purged: BTreeSet<WriteId> = rd.purged.iter().filter_map(|i| inp.ids.get(i).copied()).collect();
-    if purged != p.purged() {
-        return Some(format!("purged: model {purged:?}, walk {:?}", p.purged()));
-    }
-    let copies: BTreeSet<CommitId> = rd.purged.iter().filter(|i| !v.held.contains(i)).map(|&i| model_cid(w, i)).collect();
-    if copies != p.purged_copies() {
-        return Some(format!("purged copies: model {copies:?}, walk {:?}", p.purged_copies()));
-    }
-    // what a node that cannot judge acts on: each request's path as could give admin and write
+    // each request's right (spec/history.md §2 Holding a role); which deltas it names is the engine's
     for (&i, id) in &inp.ids {
-        if !matches!(w.commits[i].kind, Kind::Purge { .. }) {
-            continue;
-        }
-        for (r, mr) in [(Role::Admin, roles_model::Role::Admin), (Role::Write, roles_model::Role::Write)] {
-            let (a, b) = (m::could_hold(w, &v.held, i, mr), p.could_give(id, r));
+        if let Some(r) = rd.rights.get(&i) {
+            let (a, b) = (Right { admin: r.admin, write: r.write }, p.right(id));
             if Some(a) != b {
-                return Some(format!("request {i} could give {r:?}: model {a}, walk {b:?}"));
+                return Some(format!("request {i}: model right {a:?}, walk {b:?}"));
             }
         }
     }

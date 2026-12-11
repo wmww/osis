@@ -406,7 +406,7 @@ impl Engine {
         let mut seeds = BTreeSet::new();
         for c in std::iter::once(w.commit).chain(requests) {
             let Some(h) = self.header(&c) else { continue };
-            let things = h.aspects.iter().map(|a| a.tid).chain(h.purge.iter().map(|i| *crate::retention::purge::item_names(i).0));
+            let things = h.aspects.iter().map(|a| a.tid).chain(h.purge.iter().map(|i| *i.tid()));
             seeds.extend(things.map(|x| (c, x)));
         }
         self.add_closure(ev, &seeds, out);
