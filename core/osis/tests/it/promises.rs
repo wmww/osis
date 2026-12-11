@@ -825,6 +825,35 @@ fn a_fork_over_a_thing_kept_in_a_blind_store() {
     w.check();
 }
 
+// promise: fork-blind-store, forks-permanent
+// Node 2 keeps t in a blind store holding both parties' locators; reader 3, a contact of the
+// store's alone, lacks node 1's locator. With node 0 away it hears node 1's removal of node 0
+// through the store first, so takes node 1's side, which it reaches through the store alone: node
+// 1's later write reaches it.
+#[test]
+fn a_reader_reaches_its_side_through_a_blind_store_alone() {
+    let mut w = World::strangers(28, 4);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 2, Role::Sync).unwrap();
+    w.hand(1, t, 2).unwrap();
+    w.share(0, t, 3, Role::Read).unwrap();
+    w.contact(2, 3).unwrap();
+    w.fork(t, 0, 1).unwrap();
+    for i in 1..4 {
+        w.online(i, true);
+    }
+    w.run();
+    w.quiet();
+    w.check();
+    assert_eq!(w.log.sides[&t].get(&3), Some(&1), "on the side it heard first");
+    assert!(w.reached_on(&t, 3, 1) && !w.reached_on_sided(&t, 3, 1), "reached through the store alone");
+    let v = w.write(1, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(3, t, 0), Some(v));
+}
+
 // promise: forks-permanent
 // Admins 0 and 2 fork over one thing; node 0 then grants node 2 read on another thing, which node
 // 2 redeems by node 0's locator (the driver's seed 2025, shrunk).
