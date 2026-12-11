@@ -26,10 +26,13 @@ impl<T: Debug> LoopGuard<T> {
     /// One more round, which did `progress`. `bound` gives the most rounds a loop of its size
     /// can take, and that size described: derived after the first round and again whenever
     /// passed (the size may grow while the loop runs), panicking when the loop is past it still.
+    /// Each round is a `testenv::checkpoint` at the caller.
+    #[track_caller]
     pub fn round(&mut self, progress: T, bound: impl Fn() -> (u64, String)) {
         if !cfg!(debug_assertions) {
             return;
         }
+        crate::testenv::checkpoint();
         self.rounds += 1;
         if self.recent.len() == SHOWN {
             self.recent.pop_front();

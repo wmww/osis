@@ -237,6 +237,7 @@ pub fn world(seed: u64, nodes: usize) -> World {
 pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
     let mut w = world(seed, nodes);
     for s in steps {
+        osis::internals::base::testenv::checkpoint();
         play(&mut w, s);
     }
     w.quiet();
@@ -257,6 +258,7 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, u
         for _ in 0..steps {
             let s = draw(&w, &mut pick);
             played.push(s.clone());
+            testenv::checkpoint();
             play(&mut w, &s);
         }
         w.quiet();

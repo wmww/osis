@@ -364,6 +364,8 @@ struct JobCtx {
     label: String,
     hung: std::sync::atomic::AtomicBool,
     traced: std::sync::atomic::AtomicBool,
+    /// `hung` answered true once
+    ended: std::sync::atomic::AtomicBool,
     last: std::sync::Mutex<Option<(&'static std::panic::Location<'static>, std::time::Instant)>>,
     /// where the job's latest run began (`new_run`), for `Run::judge` to count from: its thread's
     /// CPU clock (`None` without one) and the instant
@@ -397,6 +399,14 @@ pub fn checkpoint() {
             visible(true, &format!("{} (hung) at {at}:\n{}", ctx.label, std::backtrace::Backtrace::force_capture()));
         }
     });
+}
+
+/// Whether the calling `run_jobs` job is marked hung, the first time it is asked after the mark
+/// (later calls, a shrink's candidates among them, run on unbounded). A harness loop with no bound
+/// of its own (a network delivering at one instant) ends there as a failure naming itself, so a
+/// storm fails as a storm. Outside a job, false.
+pub fn hung() -> bool {
+    CURRENT.with(|c| c.borrow().as_ref().is_some_and(|ctx| ctx.hung.load(std::sync::atomic::Ordering::Relaxed) && !ctx.ended.swap(true, std::sync::atomic::Ordering::Relaxed)))
 }
 
 /// The calling `run_jobs` job begins another run of its seed (a shrink's candidate, a replay of
@@ -514,7 +524,7 @@ pub fn run_jobs<J: Sync, T: Send>(name: &str, jobs: &[J], threads: usize, visibl
                     return;
                 };
                 g.next += 1;
-                let ctx = Arc::new(JobCtx { label: label(job), hung: false.into(), traced: false.into(), last: Mutex::new(None), began: Mutex::new(None) });
+                let ctx = Arc::new(JobCtx { label: label(job), hung: false.into(), traced: false.into(), ended: false.into(), last: Mutex::new(None), began: Mutex::new(None) });
                 let clock = clock.as_ref().and_then(|c| Some((c.clone(), cpu_ns(c)?)));
                 let now = Instant::now();
                 g.running.insert(i, Run { start: now, ctx: ctx.clone(), run_start: now, cpu: clock.as_ref().map_or(0, |c| c.1), clock, moved: now });
@@ -589,7 +599,7 @@ pub fn run_jobs<J: Sync, T: Send>(name: &str, jobs: &[J], threads: usize, visibl
             }
             for (i, ctx, why) in late {
                 ctx.hung.store(true, Relaxed);
-                visible(true, &format!("{name}: {} {why} (OSIS_SEED_TIMEOUT_SECS): hung, moving on ({}; its backtrace prints at its next checkpoint)\n", ctx.label, ctx.last()));
+                visible(true, &format!("{name}: {} {why} (OSIS_SEED_TIMEOUT_SECS): hung, moving on ({}; its backtrace prints at its next checkpoint; rerun it alone with --nocapture and its harness's trace, OSIS_NODE_TRACE or OSIS_SYNC_TRACE, to see what it does)\n", ctx.label, ctx.last()));
                 g.hung.insert(i, why);
                 g.live -= 1;
                 let stuck = g.running.keys().filter(|i| g.hung.contains_key(i)).count();
@@ -635,12 +645,26 @@ mod tests {
     use std::time::{Duration, Instant};
 
     fn run_on(clock: Option<std::path::PathBuf>, start: Instant) -> Run {
-        let ctx = std::sync::Arc::new(JobCtx { label: String::new(), hung: false.into(), traced: false.into(), last: std::sync::Mutex::new(None), began: std::sync::Mutex::new(None) });
+        let ctx = std::sync::Arc::new(JobCtx { label: String::new(), hung: false.into(), traced: false.into(), ended: false.into(), last: std::sync::Mutex::new(None), began: std::sync::Mutex::new(None) });
         let clock = clock.map(|c| {
             let n = cpu_ns(&c).unwrap();
             (c, n)
         });
         Run { start, ctx, run_start: start, cpu: clock.as_ref().map_or(0, |c| c.1), clock, moved: start }
+    }
+
+    // `hung` answers true once after the job's mark, so a shrink's later candidates are not all
+    // ended at their first delivery (spec: none, test infrastructure)
+    #[test]
+    fn hung_answers_once_after_the_mark() {
+        let ctx = std::sync::Arc::new(JobCtx { label: String::new(), hung: false.into(), traced: false.into(), ended: false.into(), last: std::sync::Mutex::new(None), began: std::sync::Mutex::new(None) });
+        assert!(!hung(), "outside a job");
+        CURRENT.with(|c| *c.borrow_mut() = Some(ctx.clone()));
+        let before = hung();
+        ctx.hung.store(true, std::sync::atomic::Ordering::Relaxed);
+        let (first, then) = (hung(), hung());
+        CURRENT.with(|c| *c.borrow_mut() = None);
+        assert_eq!((before, first, then), (false, true, false));
     }
 
     // a seed is hung by the CPU its thread used, not by the wall time it took (a starved seed

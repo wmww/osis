@@ -487,7 +487,8 @@ struct Fabric {
 }
 
 /// Deliveries one `run` may make before it panics as a storm. At 0 nothing runs; at infinity a
-/// storm hangs the test instead of failing it.
+/// storm of cheap deliveries hangs the test instead of failing it. A storm of costly ones (a
+/// second each) ends where its seed runner marks it hung (`testenv::hung`).
 const MANUAL_CAP: u64 = 20_000;
 
 /// How far ahead `run` looks for a wake before it calls the network quiet: an hour of simulated
@@ -558,7 +559,8 @@ impl ManualNet {
     }
 
     /// Delivers until nothing is queued and no wake is due within an hour of simulated time,
-    /// moving the clock to each wake. Panics past `MANUAL_CAP` deliveries (a storm).
+    /// moving the clock to each wake. Panics past `MANUAL_CAP` deliveries, or once its seed is
+    /// marked hung while it delivers (a storm).
     pub fn run(&self) {
         let horizon = Time(lock(&self.0).clock.now_wall_ms().0.saturating_add(MANUAL_HORIZON_MS));
         self.until(horizon, false, false);
@@ -587,7 +589,10 @@ impl ManualNet {
     fn until(&self, to: Time, set: bool, once: bool) -> bool {
         let mut any = false;
         lock(&self.0).deliveries = 0;
+        // deliveries since the clock last moved, and where it stood
+        let (mut still, mut at) = (0u64, lock(&self.0).clock.now_wall_ms());
         loop {
+            osis_base::testenv::checkpoint();
             let next = {
                 let mut f = lock(&self.0);
                 if let Some(x) = f.queue.pop_front() {
@@ -609,7 +614,10 @@ impl ManualNet {
             let (db, main) = {
                 let mut f = lock(&self.0);
                 f.deliveries += 1;
-                assert!(f.deliveries <= f.cap, "manual net: past {} deliveries (a storm); queued {}", f.cap, f.queue.len());
+                let now = f.clock.now_wall_ms();
+                (still, at) = if now == at { (still + 1, at) } else { (1, now) };
+                let hung = osis_base::testenv::hung();
+                assert!(f.deliveries <= f.cap && !hung, "manual net: a storm: {} deliveries this run, {still} with the clock standing, queued {}{}", f.deliveries, f.queue.len(), if hung { "; its seed hung" } else { "" });
                 let main = matches!(input, Input::Up { conn, .. } if f.main.remove(&(i, conn)));
                 if let (Some(l), Input::Bytes { conn, .. }) = (f.lose, &input)
                     && l == i

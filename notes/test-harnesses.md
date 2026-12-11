@@ -16,7 +16,7 @@
 
 ## Seed runners
 - `testenv::run_seeds`/`Seeds::run`/`run_jobs` run a seed per thread per core. Multi-seed runs go through them, never hand-rolled workers: a panic ends a worker, so every case after its first failure never runs.
-- **Hung seeds**: `OSIS_SEED_TIMEOUT_SECS` (default 600) is CPU time per run; a hung thread prints its backtrace at its next `testenv::checkpoint()`.
+- **Hung seeds**: `OSIS_SEED_TIMEOUT_SECS` (default 600) is CPU time per run; a hung thread prints its backtrace at its next `testenv::checkpoint()` (each world step, `ManualNet` delivery and `LoopGuard` round is one). A `ManualNet` delivering when its seed is marked hung fails as a storm (`testenv::hung`). A hung seed's trace is captured: rerun it alone with `--nocapture`.
 - **Coverage floors** (`testenv::reach_floor`): a property over a range checks what its seeds reached at every size and offset. Rate at most what one seed reaches and about a quarter of the mean where seeds vary, set from runs at offsets. A case drawn on purpose is asserted per seed; a fixed covering set asserts its cases exactly. A case too rare for a rate gets more seeds or a draw on purpose, never a floor of 0.
 - **Converting a fixed-seed loop to a range**: the seed may index nothing but an RNG or a modulus (a value sized by the raw seed aborts the binary); a thread-local setting is set inside the per-seed closure. Run it once at an offset before committing.
 
