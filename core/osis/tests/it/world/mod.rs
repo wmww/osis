@@ -435,12 +435,27 @@ impl World {
         Ok(())
     }
 
+    /// Admin node `i` grants node `j` `role` on `t` by a share link `j` redeems (spec/links.md §2):
+    /// `j`'s node thing joins the link's thing, which holds `role` on `t`.
+    pub fn link(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
+        let link = self.db(i).make_link(t, role, self.party(i), osis::LinkOpts::default())?;
+        self.redeem(&link, t, i, j)?;
+        self.log.roles.entry(t).or_default().insert(j, role);
+        self.log.removed.entry(t).or_default().remove(&j);
+        Ok(())
+    }
+
     /// Node `i` hands node `j` a locator of `t`, which `j` redeems: `j` then holds `t`.
     pub fn hand(&mut self, i: usize, t: Tid, j: usize) -> osis::Result<()> {
         let link = self.db(i).locator(t)?;
+        self.redeem(&link, t, i, j)
+    }
+
+    /// Node `j` redeems `link`, from node `i`, of `t`.
+    fn redeem(&mut self, link: &osis::Link, t: Tid, i: usize, j: usize) -> osis::Result<()> {
         let joiner = self.party(j);
         let db = self.db(j).clone();
-        let mut f = std::pin::pin!(db.redeem(&link, joiner));
+        let mut f = std::pin::pin!(db.redeem(link, joiner));
         for _ in 0..20 {
             if let std::task::Poll::Ready(r) = f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
                 match r {

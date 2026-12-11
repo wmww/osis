@@ -293,12 +293,12 @@ fn a_held_join_forgets_the_link_and_k_stays_synced() {
     assert_eq!(w.engine(1).get(&link.k, &ak).unwrap(), Some(osis_base::Value::Int(7)), "K synced after the link");
 }
 
-// spec/links.md §2 (First contact: once its join is held a redeemer keeps the link's peers,
-// not the seed, as addresses to dial while its account holds a role on the target): node 1's
-// link forgotten, node 0 stays a dial hint there, across a restart, until node 1's account
-// leaves K (K taken off the target), when it goes.
+// spec/links.md §2 (Kept peers: once its join is held a redeemer keeps the link's peers, not the
+// seed, as addresses to dial while it follows the thing they serve): node 1's link forgotten,
+// node 0 stays a dial hint there, across a restart, and after node 1's account leaves K (K taken
+// off the target) while its strongs name K and the target; once they go, the hint goes.
 #[test]
-fn a_joined_links_peers_stay_dial_hints_while_it_holds_k() {
+fn a_joined_links_peers_stay_dial_hints_while_it_follows_k() {
     use osis_sync::driver::dials::Why;
     let (mut w, link) = redeemed();
     let sharer = w.node(0).key.0;
@@ -312,7 +312,19 @@ fn a_joined_links_peers_stay_dial_hints_while_it_holds_k() {
     w.write(0, |e| e.lower(&link.target, &osis_engine::flows::Lowering { holder: link.k, new: None, retain: None })).unwrap();
     w.run();
     assert!(!w.engine(1).roster(&link.k).contains_key(&w.node(1).account.unwrap()), "node 1's account left K");
-    assert!(!hinted(&w), "the peer dropped with the join");
+    assert!(hinted(&w), "kept while its strong names the target");
+    // the redeem's strongs, in the account's `holds.0`, go
+    let account = w.node(1).account.unwrap();
+    w.write(1, |e| {
+        let mut m = osis_engine::Mutation::new();
+        for t in [link.target, link.k] {
+            m.op(account, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Remove(osis_base::Value::Strong(t)) })?;
+        }
+        e.commit(m)
+    })
+    .unwrap();
+    w.run();
+    assert!(!hinted(&w), "the peer dropped once nothing follows the thing");
 }
 
 // notes/accounts.md (Pairing), spec/links.md §5 (Redeeming: a locator is kept until

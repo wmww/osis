@@ -517,6 +517,56 @@ fn a_lost_read_drops_after_a_pass_begun_after_the_loss() {
     }
 }
 
+// spec/keys.md §15 (When it learns it): a reader lowered to sync keeps the thing in a blind
+// store at once, its thing unit followed as a stub; the drop of its read secrets still waits for
+// a complete pass of that unit begun after the loss, where the role commits behind the lowering
+// (a grant again, a removal) come. Fails where the wait counts read units alone (the drop was at
+// once).
+#[test]
+#[ignore = "issues/lowered-to-sync-drops-at-once.md"]
+fn a_reader_lowered_to_sync_drops_after_a_pass() {
+    let mut lp = LocalPeer::of(vec![forensic_peer(0, &osis_store::Faults::new()), forensic_peer(1, &osis_store::Faults::new())], 0).unwrap();
+    let pa = lp.peers[0].engine.tid();
+    let pb = lp.peers[1].engine.tid();
+    spread(&mut lp);
+    let d = thing_of(&mut lp, 0, pa);
+    lp.peers[0].engine.grant(&d, &pb, &grant_of(Role::Read)).unwrap();
+    lp.hold_at(1, d);
+    spread(&mut lp);
+    lp.peers[0].engine.lower(&d, &Lowering { holder: pb, new: Some(grant_of(Role::Sync)), retain: None }).unwrap();
+    spread(&mut lp);
+    let e = &mut lp.peers[1].engine;
+    let osis_engine::sync::ThingSync::Unread(ids) = e.thing_sync(&d).unwrap() else { panic!("kept in a blind store") };
+    assert!(e.lost_due(&d).unwrap(), "lost");
+    assert!(!e.lost_passed(&d).unwrap(), "no pass since the loss: kept");
+    let began = e.begin_pass();
+    for s in ids.iter().filter(|s| !s.is_kept()) {
+        e.note_complete_pass(s, began).unwrap();
+    }
+    assert!(e.lost_passed(&d).unwrap(), "a pass of its stub unit begun after the loss ended");
+}
+
+// spec/keys.md §15 (Lost access: an invalid part of the node's own content commit stays): bob
+// writes on d while alice lowers him to sync; once he applies the lowering his write is invalid,
+// and the drop keeps it. What it keeps never makes d lost again: one drop, then nothing due. Fails where
+// the verdict counts the kept part as content still read (a drop at every settle, for good).
+#[test]
+fn an_own_invalid_part_kept_by_the_drop_leaves_nothing_due() {
+    let (mut lp, ps, d) = granted(2, &[(1, Role::Write)]);
+    let mut m = Mutation::new();
+    m.op(d, &ak("t:emap+.0"), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("k"))], op: osis_crdt::Op::Set(s("v")) }).unwrap();
+    let w = lp.peers[1].engine.write(m).unwrap().unwrap();
+    lp.peers[0].engine.lower(&d, &Lowering { holder: ps[1], new: Some(grant_of(Role::Sync)), retain: None }).unwrap();
+    lp.sync(0, 1).unwrap();
+
+    let e = &mut lp.peers[1].engine;
+    assert!(e.lost_due(&d).unwrap(), "lost");
+    assert_eq!(e.role_duties().unwrap(), vec![d], "dropped");
+    assert!(e.header(&w.id).is_some(), "its own invalid write kept");
+    assert!(!e.lost_due(&d).unwrap() && e.lost_timed(&d).unwrap().is_none(), "{}", e.why_role(&d));
+    assert!(e.role_duties().unwrap().is_empty(), "nothing dropped again");
+}
+
 // spec/keys.md §15 (drop lost secrets): the drop is derived from what is held, so a
 // restart between the removal's apply and the drop still forgets.
 #[test]

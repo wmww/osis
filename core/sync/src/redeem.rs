@@ -53,10 +53,9 @@ use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
 
 const ROWS: &[u8] = b"r/";
-/// A joined link's peers, kept once the link is forgotten.
+/// A link's or locator's peers kept once it is no longer redeemed (`peers_kept`), by the thing
+/// they serve: a link's K, a locator's target.
 const PEERS: &[u8] = b"p/";
-/// A redeemed locator's peers, kept once the node closure holds its target.
-const LOCATOR_PEERS: &[u8] = b"lp/";
 
 #[derive(Clone, Debug)]
 struct Pending {
@@ -113,8 +112,15 @@ fn peers_key(k: &Tid) -> Vec<u8> {
     [PEERS, k.as_bytes()].concat()
 }
 
-fn locator_peers_key(t: &Tid) -> Vec<u8> {
-    [LOCATOR_PEERS, t.as_bytes()].concat()
+/// Whether a link's or locator's peers stay dial hints once it is no longer redeemed (spec/links.md
+/// §2 Kept peers): while the node follows the thing they serve, `k` (a link's K, a locator's
+/// target): a joiner this node acts as holds it by a grant (`Engine::joiner_of`), a join of it may
+/// still come to stand (`Engine::join_unsettled`), or a strong of the node closure names it or a
+/// link's target (`Engine::strong_in_closure`). One lifetime for every kept peer row, whatever
+/// ended the role.
+fn peers_kept(engine: &mut Engine, k: &Tid) -> bool {
+    let target = engine.link_target(k);
+    engine.joiner_of(k).is_some() || engine.join_unsettled(k) || engine.strong_in_closure(k) || target.is_some_and(|t| engine.strong_in_closure(&t))
 }
 
 fn encode_peers(hints: &[DialHint]) -> Vec<u8> {
@@ -174,17 +180,9 @@ pub struct Redemptions {
     hints: Stamped<Tid, Vec<DialHint>>,
     ready: Effects<Tid, Stage>,
     held: Effects<Tid, bool>,
-    /// Links forgotten while the account holds K by a grant, locators whose target is held, and
-    /// offers taken: their peers stay
-    /// dial hints (rows `p/`) while a joiner this node acts as holds the thing by a grant
-    /// (`Engine::joiner_of`, spec/links.md §2 First contact), or its join may still come
-    /// to stand (`Engine::join_unsettled`); a locator's (rows `lp/`, `kept_locators`) also while
-    /// a strong of the node closure names its target (`Engine::strong_in_closure`): a node that
-    /// heard its removal and not the grant again behind it dials them to hear it (spec/links.md
-    /// §5).
+    /// Links and locators no longer redeemed whose peers stay dial hints (rows `p/`, by the
+    /// thing they serve) while `peers_kept` holds.
     kept: Effects<Tid, bool>,
-    /// The locator targets among `kept`.
-    kept_locators: BTreeSet<Tid>,
     /// Links and locators followed so far: each a change that could make a peer share
     /// something (the dials' quiet candidates are due again).
     follows: u64,
@@ -192,7 +190,7 @@ pub struct Redemptions {
 
 impl Default for Redemptions {
     fn default() -> Self {
-        Redemptions { started: false, pending: BTreeMap::new(), locators: BTreeMap::new(), locators_ready: Effects::new("redeem: locator ready"), hints: Stamped::default(), ready: Effects::new("redeem: link ready"), held: Effects::new("redeem: join held"), kept: Effects::new("redeem: joined link's peers"), kept_locators: BTreeSet::new(), follows: 0 }
+        Redemptions { started: false, pending: BTreeMap::new(), locators: BTreeMap::new(), locators_ready: Effects::new("redeem: locator ready"), hints: Stamped::default(), ready: Effects::new("redeem: link ready"), held: Effects::new("redeem: join held"), kept: Effects::new("redeem: kept peers"), follows: 0 }
     }
 }
 
@@ -249,17 +247,12 @@ impl Redemptions {
                 _ => {}
             }
         }
-        for (prefix, locator) in [(PEERS, false), (LOCATOR_PEERS, true)] {
-            for (k, v) in h.store.with_tx(|t| t.scan_local(prefix, b"", usize::MAX))? {
-                let Some(hints) = decode_peers(&v) else { continue };
-                let Some(k) = k.get(prefix.len()..).and_then(|x| <[u8; 15]>::try_from(x).ok()).map(Tid::from_bytes) else { continue };
-                if locator {
-                    self.kept_locators.insert(k);
-                }
-                if !self.pending.contains_key(&k) {
-                    self.hints.insert(k, hints);
-                    self.kept.want(k);
-                }
+        for (k, v) in h.store.with_tx(|t| t.scan_local(PEERS, b"", usize::MAX))? {
+            let Some(hints) = decode_peers(&v) else { continue };
+            let Some(k) = k.get(PEERS.len()..).and_then(|x| <[u8; 15]>::try_from(x).ok()).map(Tid::from_bytes) else { continue };
+            if !self.pending.contains_key(&k) {
+                self.hints.insert(k, hints);
+                self.kept.want(k);
             }
         }
         Ok(())
@@ -307,8 +300,8 @@ impl Redemptions {
     fn redeem_locator(&mut self, h: &mut Here<'_>, link: &Locator, joiner: Tid) -> Result<Waiting> {
         let t = link.target;
         if h.engine.holds_by_strong(&t) {
-            if !link.peers.is_empty() && h.engine.joiner_of(&t).is_some() {
-                self.keep_locator(h, t, &link.peers)?;
+            if !link.peers.is_empty() && peers_kept(h.engine, &t) {
+                self.keep_peers(h, t, &link.peers)?;
             }
             return Ok(Waiting::Done);
         }
@@ -364,11 +357,11 @@ impl Redemptions {
             // held, its peers stay dial hints as a joined link's do (`kept`): the node may hold
             // the target before the `dial.0` entries naming where to reach it (a paired node, its
             // account before the account's nodes' entries)
-            let keep = stage == LocatorStage::Held && !p.link.peers.is_empty() && h.engine.joiner_of(&t).is_some();
+            let keep = stage == LocatorStage::Held && !p.link.peers.is_empty() && peers_kept(h.engine, &t);
             h.store.with_tx(|x| x.remove_local(&row_key(&t), Shred::No))?;
             self.hints.remove(&t);
             if keep {
-                self.keep_locator(h, t, &p.link.peers)?;
+                self.keep_peers(h, t, &p.link.peers)?;
             }
             acted = true;
         }
@@ -415,42 +408,39 @@ impl Redemptions {
         }
         for k in self.kept.due() {
             let engine = &mut *h.engine;
-            let locator = self.kept_locators.contains(&k);
-            let Some((_, false)) = self.kept.settle(&k, || engine.joiner_of(&k).is_some() || engine.join_unsettled(&k) || locator && engine.strong_in_closure(&k)) else { continue };
+            let Some((_, false)) = self.kept.settle(&k, || peers_kept(engine, &k)) else { continue };
             self.kept.unwant(&k);
-            self.kept_locators.remove(&k);
             self.hints.remove(&k);
-            let key = if locator { locator_peers_key(&k) } else { peers_key(&k) };
-            h.store.with_tx(|t| t.remove_local(&key, Shred::No))?;
+            h.store.with_tx(|t| t.remove_local(&peers_key(&k), Shred::No))?;
             acted = true;
         }
         Ok(acted)
     }
 
     /// `peers` of a locator of held target `t` kept as dial hints beside those kept already (row
-    /// `lp/`).
-    fn keep_locator(&mut self, h: &mut Here<'_>, t: Tid, peers: &[DialHint]) -> Result<()> {
-        let key = locator_peers_key(&t);
+    /// `p/`).
+    fn keep_peers(&mut self, h: &mut Here<'_>, t: Tid, peers: &[DialHint]) -> Result<()> {
+        let key = peers_key(&t);
         let mut all = h.store.with_tx(|x| x.get_local(&key))?.as_deref().and_then(decode_peers).unwrap_or_default();
         let old = all.len();
         all.extend(peers.iter().filter(|p| !all.contains(p)).cloned().collect::<Vec<_>>());
-        if all.len() == old && self.kept_locators.contains(&t) {
+        if all.len() == old && self.kept.wants(&t) {
             return Ok(());
         }
         h.store.with_tx(|x| x.put_local(&key, &encode_peers(&all), Shred::No))?;
         self.hints.insert(t, all);
-        self.kept_locators.insert(t);
-        self.kept.want(t);
+        if !self.kept.wants(&t) {
+            self.kept.want(t);
+        }
         Ok(())
     }
 
     /// Stops redeeming link K: unfollowed, L and the kept link forgotten (spec/links.md §2 Redeem).
-    /// Its peers stay dial hints while the account holds K by a grant or its join may still come
-    /// to stand (`kept`), else go.
+    /// Its peers stay dial hints while `peers_kept` holds (`kept`), else go.
     fn forget(&mut self, h: &mut Here<'_>, k: &Tid) -> Result<()> {
         let peers = self.pending.remove(k).map(|p| link_hints(&p.link)).unwrap_or_default();
         h.engine.unfollow_link(k);
-        let keep = !peers.is_empty() && (h.engine.joined_link(k) || h.engine.join_unsettled(k));
+        let keep = !peers.is_empty() && peers_kept(h.engine, k);
         let row = encode_peers(&peers);
         h.store.with_tx(|t| {
             t.remove_local(&row_key(k), Shred::Yes)?;

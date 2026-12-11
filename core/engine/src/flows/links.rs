@@ -208,6 +208,11 @@ impl Engine {
         self.joined_link(k) && self.grant_gone(&target, k)
     }
 
+    /// The target link's thing `k`'s record names (spec/links.md §1); none for any other thing.
+    pub fn link_target(&self, k: &Tid) -> Option<Tid> {
+        self.core.created(k).and_then(|r| r.link_target())
+    }
+
     /// Whether a joiner this node acts as holds link's thing `k` by a live grant (`joiner_of`): a
     /// redeem of its link writes no other (spec/links.md §2 Redeem). Reads the clock up to that
     /// grant's `until`.

@@ -317,6 +317,12 @@ pub(crate) fn holds_content(core: &State, t: &Tid) -> bool {
     held_part_on(core, t, super::forget::content)
 }
 
+/// Whether the node holds a content part on `t` lost access forgets (`holds_content` but those
+/// it keeps, `forget::kept_at_loss`). O(the commits on `t`).
+pub(crate) fn holds_lost_content(core: &State, t: &Tid) -> bool {
+    core.on_thing(t).any(|c| core.ix.commits.get(&c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(ai, a)| a.tid == *t && super::forget::content(&a.ak) && m.holds(ai) && !super::forget::kept_at_loss(core, m, ai))))
+}
+
 /// Whether a held commit holds a part on `t` whose AK `which` takes (read by thing, so a commit
 /// on another thing moves nothing).
 fn held_part_on(core: &State, t: &Tid, which: impl Fn(&osis_base::Ak) -> bool) -> bool {

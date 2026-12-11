@@ -887,6 +887,29 @@ fn a_node_hearing_only_its_removal_dials_on_for_the_grant_behind_it() {
 }
 
 // promise: common-synced
+// A link's joiner removed keeps the link's peers as dial hints while its node closure names the
+// link's thing or target (spec/links.md §2 First contact, one lifetime for every kept peer row):
+// granted again with no link or locator handed, at its next start it dials the granter and reads
+// what it wrote. Fails where a link's peers end with the joiner's grant (nowhere to dial).
+#[test]
+fn a_link_joiner_removed_and_granted_again_dials_the_links_peers() {
+    let mut w = World::strangers(4, 2);
+    let t = w.mint(0).unwrap();
+    w.link(0, t, 1, Role::Write).unwrap();
+    w.quiet();
+    w.remove(0, t, 1).unwrap();
+    w.quiet();
+    w.net.advance(3_600_000);
+    w.run();
+    w.grant(0, t, 1, Role::Read, osis::GrantOpts::default()).unwrap();
+    let v = w.write(0, t, 0).unwrap();
+    w.restart(1);
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(1, t, 0), Some(v));
+}
+
+// promise: common-synced
 // A removed node keeps its locator's peers while its own strong wants the thing; once it closed
 // its connection to them as sharing nothing, a locator handed to it again dials them at once.
 #[test]
@@ -911,7 +934,6 @@ fn a_locator_handed_again_dials_a_peer_gone_quiet() {
 // A node that held admin, lowered to sync and removed, is granted write again: it redeems the
 // granter's locator (gate seed 417567612320, shrunk).
 #[test]
-#[ignore = "issues/regranted-admin-locator-unanswered.md"]
 fn a_former_admin_granted_again_redeems_the_locator() {
     use crate::world::driver::{Step::*, replay};
     replay(417567612320, 3, &[Mint(2), Share(2, 0, 0, Role::Write), Lower(2, 0, 0), Quiet, Share(2, 0, 0, Role::Admin), Lower(2, 0, 0), Remove(2, 0, 0), Mint(2), Share(2, 1, 1, Role::Admin), Share(2, 0, 0, Role::Write)]);
@@ -940,7 +962,6 @@ fn a_writer_lowered_removed_and_granted_read_again_reads() {
 // the writer writes once more: once quiet, the writer and the admin read alike (seed 91000283,
 // shrunk; seed-dependent).
 #[test]
-#[ignore = "issues/lowering-beside-writes-diverges.md"]
 fn a_writer_and_the_admin_read_alike_across_a_readers_lowering() {
     use crate::world::driver::{Step::*, replay};
     replay(91000283, 3, &[Mint(0), Share(0, 0, 1, Role::Write), Write(1, 0, 0), Share(0, 0, 2, Role::Read), Share(0, 0, 1, Role::Write), Write(1, 0, 0), Lower(0, 0, 2), Write(1, 0, 1)]);
