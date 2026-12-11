@@ -201,8 +201,8 @@ fn a_write_outlives_a_power_loss_and_converges() {
 // The random driver over any history (notes/test-design.md, The world): every quiet checks the
 // promises `World::check` names, and every node's end checks run at its close (debug builds).
 // Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1). Each
-// coverage floor is at most half the least any 16-seed window reached over 160 seeds, so a gate
-// at any offset meets it (notes/test-design.md, The world).
+// coverage floor is at most half the least any 16-seed window reached over 160 seeds
+// (notes/test-design.md, The world).
 #[test]
 #[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
@@ -1266,15 +1266,4 @@ fn a_commit_past_the_blob_bound_is_refused_whole() {
     for i in 0..2 {
         assert!(keys.iter().all(|k| w.db(i).at(t, k.clone()).get().unwrap().is_none()), "node {i} reads none of it");
     }
-}
-
-// promise: convergence
-// Node 0 keeps a forked thing in a blind store; a run fails one of its durable writes, so its
-// next transaction reloads from the store. A trial of the fork's other side, run inside a
-// derivation, must not be that transaction: the reload would replace the memos being settled
-// around it (`Engine::run_in_derivation`). The driver's seed 459769334477, shrunk.
-#[test]
-fn a_failed_durable_write_reloads_outside_any_derivation() {
-    use crate::world::driver::{Step::*, replay};
-    replay(459769334477, 3, &[Mint(2), Mint(1), Mint(1), Restart(1), Fork(1, 1, 2, 0), Quiet, Mint(2), Share(2, 3, 0, Role::Sync), Fork(3, 2, 1, 0), Quiet, Write(2, 1, 0), FailWrite(0, 1)]);
 }

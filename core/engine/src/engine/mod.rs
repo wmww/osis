@@ -3369,9 +3369,9 @@ impl Engine {
         then(r, || self.step_end())
     }
 
-    /// `run` for a transaction a derivation runs and rolls back (`sides::trial_sides`): it never
-    /// reloads, since a reload replaces the `Core` whose memos the derivation's callers are
-    /// settling; the next `run` reloads.
+    /// `run` for a trial (`sides::trial_sides`): it never reloads, since a reload replaces the
+    /// `Core` whose memos the derivation around the trial is settling, and the trial puts back
+    /// copies taken from the `Core` before it; the next `run` reloads.
     pub(crate) fn run_in_derivation<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         self.depth += 1;
         let r = self.run_tx(false, f);
