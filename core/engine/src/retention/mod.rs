@@ -2706,21 +2706,28 @@ mod tests {
     }
 
     // spec/history.md §3 (The setting: only held valid settings make the timeline), notes/verdicts-design.md
-    // (history cursors): reader R holds two bodies of a register and admin W's setting keeping
-    // its history, so the register is dated (a cursor, a row in history); A's removal of W,
-    // written before the setting, reaches R last: the setting turns invalid, the register
-    // undated, its row and cursor go and the body in history is told leaving.
+    // (history cursors): reader R holds admin W's setting keeping a register's history and A's
+    // body C1 replaced by writer V's under it, so the register is dated (a cursor, C1's row in
+    // history); A's removal of W, written before the setting, reaches R last: the setting turns
+    // invalid, the register undated, its row and cursor go and C1 is told leaving history.
     #[test]
     fn an_aspect_turning_undated_loses_its_rows_and_cursor() {
         let reg = Ak::new("x:a.0").unwrap();
-        let mut lp = LocalPeer::fresh(3, Time(1_700_000_000_000));
+        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
-        let [a, w, r] = [0, 1, 2].map(|i| lp.peers[i].engine.tid());
+        let [a, w, v, r] = [0, 1, 2, 3].map(|i| lp.peers[i].engine.tid());
         let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
         lp.hold(t);
-        for (who, role) in [(w, Role::Admin), (r, Role::Read)] {
+        for (who, role) in [(w, Role::Admin), (v, Role::Write), (r, Role::Read)] {
             lp.peers[0].engine.grant(&t, &who, &ct::Grant { role, until: None, may_grant: false, retain: false, floor: None }).unwrap();
         }
+        let set = |lp: &mut LocalPeer, p: usize, val: i64| {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.set(t, &reg, &Value::Int(val)).unwrap();
+            lp.peers[p].commit(m).unwrap().unwrap()
+        };
+        let c1 = set(&mut lp, 0, 1);
         lp.sync_all().unwrap();
         lp.advance(10);
         let d = lp.peers[0].engine.lower(&t, &Lowering { holder: w, new: None, retain: None }).unwrap();
@@ -2730,30 +2737,22 @@ mod tests {
         m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(reg.clone(), osis_schema::History::Keep { until: None, after: Some(3_600_000) })).unwrap();
         let s = lp.peers[1].commit(m).unwrap().unwrap();
         let sp = lp.peers[1].engine.package(&s).unwrap().unwrap();
+        lp.deliver(3, &sp).unwrap();
         lp.deliver(2, &sp).unwrap();
-        let cs: Vec<CommitId> = (1..3)
-            .map(|v| {
-                lp.advance(10);
-                let mut m = Mutation::new();
-                m.set(t, &reg, &Value::Int(v)).unwrap();
-                let c = lp.peers[0].commit(m).unwrap().unwrap();
-                let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
-                lp.deliver(2, &pk).unwrap();
-                c
-            })
-            .collect();
-        let c1 = cs[0];
+        let c2 = set(&mut lp, 2, 2);
+        let c2p = lp.peers[2].engine.package(&c2).unwrap().unwrap();
+        lp.deliver(3, &c2p).unwrap();
         let k = (t, reg.clone());
-        let e = &mut lp.peers[2].engine;
+        let e = &mut lp.peers[3].engine;
         assert_eq!(e.core.ix.leave_from.get(&k), Some(&None), "dated: a cursor, nothing out");
         assert!(e.core.ix.dated.contains_key(&(c1, t, reg.clone())), "C1 replaced: its row");
         e.listen_commits(std::sync::Arc::new(move |y: &osis_base::Tid| *y == t));
-        lp.peers[2].drain_events();
+        lp.peers[3].drain_events();
         for d in &ds {
-            lp.deliver(2, d).unwrap();
+            lp.deliver(3, d).unwrap();
         }
-        let told = lp.peers[2].drain_events().into_iter().any(|e| matches!(e, crate::Event::Commits(ch) if ch.iter().any(|c| c.id == c1)));
-        let e = &mut lp.peers[2].engine;
+        let told = lp.peers[3].drain_events().into_iter().any(|e| matches!(e, crate::Event::Commits(ch) if ch.iter().any(|c| c.id == c1)));
+        let e = &mut lp.peers[3].engine;
         assert!(!e.core.ix.commits.get(&s).unwrap().valid_at(0), "the setting fell with W's removal");
         assert_eq!(e.core.ix.leave_from.get(&k), None, "undated: no cursor");
         assert!(e.core.ix.leaving.get(&k).is_none_or(|s| s.is_empty()) && !e.core.ix.dated.contains_key(&(c1, t, reg.clone())), "no row");
