@@ -20,7 +20,8 @@ impl World {
         self.log.roles.get(t).into_iter().flatten().filter(|(_, r)| **r >= Role::Read).map(|(i, _)| *i).collect()
     }
 
-    /// The readers of `t` the checks of reaching judge: those reached from its admin (`reached`).
+    /// The readers of `t` the checks of reaching judge: those holding it reached from its admin
+    /// (`reached`).
     fn judged(&self, t: &Tid) -> Vec<usize> {
         self.readers(t).into_iter().filter(|i| self.reached(t, *i)).collect()
     }

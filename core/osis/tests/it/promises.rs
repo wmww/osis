@@ -959,10 +959,9 @@ fn mint_unlogged(w: &World, i: usize, actor: bool) -> Tid {
     .unwrap()
 }
 
-// promise: least-role, no-combining, any-holders, who-holds-roles
+// promise: least-role, any-holders, who-holds-roles
 // Node 1 holds write on g, which holds read on t, and read on h, which holds write on t: each
-// chain gives read, so node 1 reads t and may not write it, and its two chains give no write
-// together. With g's grant gone it reads through h alone; with h's gone too, nothing written
+// chain gives read, so node 1 reads t and may not write it. With g's grant gone it reads through h alone; with h's gone too, nothing written
 // after. Then t is made public: node 1 reads on as the public does, and so does node 2, which
 // holds nothing but the public's read.
 #[test]
@@ -971,6 +970,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     let t = mint_unlogged(&w, 0, false);
     let (g, h) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
     w.log.things.extend([(g, 0), (h, 0)]);
+    w.log.held.extend([(g, 0), (h, 0)]);
     for (x, r) in [(g, Role::Write), (h, Role::Read)] {
         w.log.roles.entry(x).or_default().insert(0, Role::Admin);
         w.share(0, x, 1, r).unwrap();
@@ -1008,9 +1008,11 @@ fn a_role_through_things_is_the_least_of_each_chain() {
 }
 
 // promise: roster, blind-store-learns, one-kind-of-node
-// Node 1 keeps t in a blind store and reads u; node 2 reads t alone. Node 2 sees t's roster, node 1
-// neither its roster nor its content, holding none of t's read secrets, which open entries it
-// holds; node 2, holding no role on u, sees nothing of u's roster.
+// Node 1 keeps t in a blind store and reads u; node 2 reads t alone. Node 2 sees t's roster; node 1
+// reads nothing of t, holding none of t's read secrets, which open entries it holds, and `holders`
+// shows it no roster of t (it shows none behind a thing not read, though a blind store learns the
+// roster: spec/sync-store.md §2 What a sync holder learns); node 2, holding no role on u, sees
+// nothing of u's roster.
 #[test]
 fn a_blind_store_learns_neither_roster_nor_content() {
     let mut w = World::new(31, 3);
@@ -1044,19 +1046,19 @@ fn a_strong_decides_what_syncs_and_a_role_only_how() {
     w.grant(0, t, 1, Role::Read, GrantOpts::default()).unwrap();
     let a = w.write(0, t, 0).unwrap();
     w.quiet();
-    assert!(!w.db(1).has_content(t).unwrap_or(false), "granted is not held");
+    w.check();
+    assert!(!w.db(1).has_content(t).unwrap(), "granted is not held");
     w.hand(0, t, 1).unwrap();
     w.quiet();
     assert_eq!(w.read(1, t, 0), Some(a));
     let b = w.write(0, t, 0).unwrap();
     w.quiet();
     assert_eq!(w.read(1, t, 0), Some(b), "and syncs it");
-    let me = w.party(1);
-    w.check();
-    crate::common::TestWrites::commit_with(w.db(1), |x| x.unhold(me, t)).unwrap();
+    w.unhold(1, t).unwrap();
     w.write(0, t, 1).unwrap();
     w.quiet();
-    assert!(!w.db(1).has_content(t).unwrap_or(false), "out of the closure, though granted");
+    w.check();
+    assert!(!w.db(1).has_content(t).unwrap(), "out of the closure, though granted");
     let them = w.party(2);
     crate::common::TestWrites::commit_with(w.db(2), |x| x.hold(them, t)).unwrap();
     w.quiet();

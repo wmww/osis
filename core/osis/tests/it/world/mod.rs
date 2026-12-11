@@ -87,6 +87,10 @@ pub struct Log {
     /// Locators redeemed (t, i, j): node `j` holds node `i`'s locator of `t` as an address of `i`
     /// while it holds a role on `t` (spec/links.md §5).
     pub handed: BTreeSet<(Tid, usize, usize)>,
+    /// (t, i): node `i` holds `t` by a strong of its node thing (minted, or a locator redeemed,
+    /// until `unhold`): only these sync `t` (promise `closure-decides-sync`). A thing held through
+    /// another thing's strong is not modeled.
+    pub held: BTreeSet<(Tid, usize)>,
     /// Durable writes failed in a run (`run_failing`).
     pub failed_writes: usize,
     /// Forks (`fork`): per thing, the two admins that removed each other, neither having seen
@@ -168,7 +172,7 @@ impl World {
     }
 
     /// Whether node `j` holding `t` is reached from `t`'s minting admin at quiet: a chain of
-    /// holders of `t` from the admin to `j`, each pair linked: a contact one way or the other, or
+    /// nodes holding `t` (`held`) with a role on it from the admin to `j`, each pair linked: a contact one way or the other, or
     /// one holding the other's locator of a thing it still holds a role on (spec/sync-opens.md §1
     /// Where to dial).
     pub fn reached(&self, t: &Tid, j: usize) -> bool {
@@ -195,7 +199,7 @@ impl World {
     fn reach(&self, t: &Tid, admin: usize, j: usize, locators: bool, through: impl Fn(usize) -> bool) -> bool {
         // a fork's parties hold the thing still, each on its own side
         let parties = self.log.forks.get(t).map(|(a, b)| [*a, *b]).into_iter().flatten();
-        let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).chain(parties).filter(|i| through(*i)).collect();
+        let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).chain(parties).filter(|i| self.log.held.contains(&(*t, *i)) && through(*i)).collect();
         let holds = |u: &Tid, g: usize| self.log.roles.get(u).is_some_and(|r| r.contains_key(&g));
         let told = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || locators && self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
         let linked = |a: usize, b: usize| told(a, b) || told(b, a);
@@ -401,6 +405,7 @@ impl World {
         })?;
         self.log.things.push((t, i));
         self.log.roles.entry(t).or_default().insert(i, Role::Admin);
+        self.log.held.insert((t, i));
         Ok(t)
     }
 
@@ -439,7 +444,7 @@ impl World {
         for _ in 0..20 {
             if let std::task::Poll::Ready(r) = f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
                 match r {
-                    Ok(_) => self.log.handed.insert((t, i, j)),
+                    Ok(_) => self.log.handed.insert((t, i, j)) | self.log.held.insert((t, j)),
                     Err(_) => self.log.handed.remove(&(t, i, j)),
                 };
                 return r.map(drop);
@@ -447,6 +452,14 @@ impl World {
             self.run();
         }
         panic!("redeem by node {j} of {t} did not resolve");
+    }
+
+    /// Node `i` drops its node thing's strong to `t`: it holds `t` no more, whatever its role.
+    pub fn unhold(&mut self, i: usize, t: Tid) -> osis::Result<()> {
+        let me = self.party(i);
+        crate::common::TestWrites::commit_with(self.db(i), |x| x.unhold(me, t))?;
+        self.log.held.remove(&(t, i));
+        Ok(())
     }
 
     /// Admin node `i` removes node `j` from `t`.
