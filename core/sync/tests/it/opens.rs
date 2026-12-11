@@ -1081,6 +1081,31 @@ fn a_read_proof_of_the_head_answered_serves_an_open_below_its_level_whole() {
     assert_eq!(ended(&k, &adv), Some(None), "the head's read proof: whole");
 }
 
+// spec/sync-opens.md §4 (One open rule: a credential per level), §6 (Serving): a peer holding S
+// as a stub Hits an older read proof, then an older sync proof: S, needing sync, is served what
+// supersedes the sync proof's epoch, the rotation boxing the peer's next sync key (failed while an
+// open held one credential and an outdated read proof kept an outdated sync proof out: a reader
+// lowered to sync and its sync epoch rotated was never served its next sync key).
+#[test]
+fn a_stub_is_served_by_the_sync_credential_beside_an_outdated_read_proof() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
+    k.table.epochs.insert(s0.read, 0);
+    k.table.epochs.insert(s0.pk(), 0);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    let read = OfferItem::Hit { hit: adv.hit_on(&s0.read, &S), sig: None, level: osis_proto::Level::Read };
+    assert_eq!(adv.offer(&mut k, vec![read])[0].code, Code::OK);
+    adv.find(&mut k, S.tid, SourceClass::Stub);
+    let ended = |k: &Side, adv: &Adv| k.opens.members(adv.peer).get(&S).map(|m| m.outdated.map(|e| e.at.map(|(r, x)| (r, x.n()))));
+    assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))), "an older read proof alone");
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    k.settle();
+    assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Sync, 0)))), "served by the older sync proof");
+}
+
 // spec/sync-opens.md §3 (`changed_at`: a node that stops holding S drops S from every record in
 // the step that stops it), spec/sync-set.md §3 (Stopping): S leaving while no connection holds the
 // record drops the member there, and what the other modules keep of it for that record goes

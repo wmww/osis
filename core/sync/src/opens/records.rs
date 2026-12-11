@@ -219,7 +219,7 @@ fn decode_member(v: &[u8]) -> Res<Member> {
     while !r.0.is_empty() {
         via.insert(Tid::from_bytes(r.take(15)?.try_into().map_err(|_| corrupt())?));
     }
-    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), outdated: None, via })
+    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), outdated: None, claim: None, via })
 }
 
 fn level_byte(l: Level) -> u8 {
@@ -300,41 +300,46 @@ fn decode_spent(v: &[u8]) -> Res<Vec<Spent>> {
     Ok(out)
 }
 
+/// An open: its credential at sync and its read proof, each 0 absent or 1 then the credential,
+/// its outdated epoch, beacon and bound key; its found position; relist.
 fn encode_open(o: &Open) -> Vec<u8> {
-    let mut w = vec![u8::from(o.level == Level::Read)];
-    put_credential(&mut w, o.by);
-    put_outdated(&mut w, o.outdated);
-    match o.above {
-        None => w.push(0),
-        Some(a) => {
-            w.push(1);
-            put_credential(&mut w, a.by);
-            put_outdated(&mut w, a.at);
+    let mut w = Vec::new();
+    for h in [o.sync, o.read] {
+        match h {
+            None => w.push(0),
+            Some(h) => {
+                w.push(1);
+                put_credential(&mut w, h.by);
+                put_outdated(&mut w, h.outdated);
+                w.extend_from_slice(&h.beacon);
+                put_key(&mut w, h.bound);
+            }
         }
     }
-    w.extend_from_slice(&o.beacon);
     put_opt(&mut w, o.found);
-    put_key(&mut w, o.bound);
     w.push(u8::from(o.relist));
     w
 }
 
+fn get_held(r: &mut Rd<'_>) -> Res<Option<super::Held>> {
+    match r.u8()? {
+        0 => Ok(None),
+        1 => Ok(Some(super::Held { by: get_credential(r)?, outdated: get_outdated(r)?, beacon: r.a32()?, bound: get_key(r)? })),
+        _ => Err(corrupt()),
+    }
+}
+
 fn decode_open(v: &[u8]) -> Res<Open> {
     let mut r = Rd(v);
-    let level = if r.u8()? == 1 { Level::Read } else { Level::Sync };
-    let by = get_credential(&mut r)?;
-    let outdated = get_outdated(&mut r)?;
-    let above = match r.u8()? {
-        0 => None,
-        1 => Some(super::Above { by: get_credential(&mut r)?, at: get_outdated(&mut r)? }),
-        _ => return Err(corrupt()),
-    };
-    let beacon = r.a32()?;
+    let sync = get_held(&mut r)?;
+    let read = get_held(&mut r)?;
+    if sync.is_none() && read.is_none() {
+        return Err(corrupt());
+    }
     let found = get_opt(&mut r)?;
-    let bound = get_key(&mut r)?;
     let relist = r.u8()? == 1;
     r.end()?;
-    Ok(Open { level, by, beacon, bound, outdated, above, found, relist })
+    Ok(Open { sync, read, found, relist })
 }
 
 /// Record `id` as its rows hold it: none once it is gone. O(its members, and with `filter` its
@@ -390,8 +395,8 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     }
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
         let mut m = decode_member(&v)?;
-        if let Some((by, outdated)) = super::derive(&r.opens, &m.via, &s, (m.class, m.own)) {
-            (m.by, m.outdated) = (by, outdated);
+        if let Some((by, outdated, claim)) = super::derive(&r.opens, &m.via, &s, (m.class, m.own)) {
+            (m.by, m.outdated, m.claim) = (by, outdated, claim);
         }
         r.members.insert(s, m);
     }

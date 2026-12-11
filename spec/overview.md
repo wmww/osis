@@ -165,7 +165,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Node log**, **cursor**: a store's one sequence of entry events, and a sealed position in it (spec/sync-streams.md §3).
 - **Open fork**, **side**, **trust set**: a lowering whose trust would change a node's reading, the lowerings a node sides with (spec/validity.md §5).
 - **Open**: a sharing point opened on a connection, at sync or read (spec/sync-opens.md §4).
-- **Outdated** open or member: one served only the superseding entries of its credential's epoch (spec/sync-opens.md §6).
+- **Outdated** open or member: one served only the superseding entries of the epoch of the credential serving it (spec/sync-opens.md §6).
 - **Order** of a blob: the number a first sync fetches by (spec/crypto.md §4 Order).
 - **Overlooked**, **orphaned**: a holder neither an epoch's rotation nor its grant boxed there; an epoch the node lacks with no box to a holder that may rotate (spec/keys.md §14 Overlooked, §13 Before encrypting).
 - **Own cover**: a snapshot a lowering's writer makes so its list can name commits it forgot (spec/validity.md §1.7 Own cover).

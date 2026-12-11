@@ -948,7 +948,12 @@ fn a_node_hearing_only_its_removal_dials_on_for_the_grant_behind_it() {
 // A link's joiner removed keeps the link's peers as dial hints while its node closure names the
 // link's thing or target (spec/links.md §2 First contact, one lifetime for every kept peer row):
 // granted again with no link or locator handed, at its next start it dials the granter and reads
-// what it wrote. Fails where a link's peers end with the joiner's grant (nowhere to dial).
+// what it wrote. Fails where a link's peers end with the joiner's grant (nowhere to dial). The
+// grant lands before the granter served out its open outdated by the removal, so the open stays
+// (spec/sync-opens.md §6 Served out) while the joiner, holding no head, judges it whole: it reads
+// only once the granter tells it HeadMoved toward the outdated open (§5 HeadMoved), it asks Head
+// with the open held (§5 Testing), the heard head makes its older proof outdated there (§4 One
+// open rule) and it Hits its claim key there (each failed alone, planted off).
 #[test]
 fn a_link_joiner_removed_and_granted_again_dials_the_links_peers() {
     let mut w = World::strangers(4, 2);
@@ -1017,9 +1022,10 @@ fn a_writer_removed_and_granted_write_twice_keeps_syncing() {
 
 // promise: convergence
 // An admin lowered to sync is granted admin again while it still waits out its lost-access
-// pass: it reads what the admin wrote meanwhile (seed 44, shrunk).
+// pass, the sync epoch rotated by a writer's removal meanwhile: its source serves it the next
+// sync key by its older sync proof beside its outdated read proof, so it reads what the admin
+// wrote meanwhile (seed 44, shrunk).
 #[test]
-#[ignore = "issues/regranted-within-the-pass-wait-reads-nothing.md"]
 fn a_node_lowered_to_sync_and_granted_again_within_its_wait_reads() {
     let mut w = crate::world::driver::world(44, 3);
     let t = w.mint(0).unwrap();

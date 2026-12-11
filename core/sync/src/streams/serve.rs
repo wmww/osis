@@ -8,7 +8,7 @@ use crate::types::Unit;
 use super::{Ctx, Streams};
 use crate::opens::Reported;
 use crate::store::Members;
-use crate::types::{ConnId, Credential, Cursor, Entry, Holding, Position, Result, SourceClass};
+use crate::types::{ConnId, Cursor, Entry, Holding, Position, Result, SourceClass};
 use osis_base::BlobId;
 use osis_proto::limits::{REPLY_BUDGET, REPORT_WINDOW};
 use osis_proto::msg::stream_event_len;
@@ -302,15 +302,15 @@ fn outdated(ctx: &Ctx, conn: ConnId, s: &Unit) -> bool {
 /// entry is, never where it sits in the log; to one held as a stub, a role entry alone
 /// (`role_entry`).
 fn shown(ctx: &mut Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
-    match ctx.shared.members(conn).get(s).map(|m| (m.outdated, m.by, m.class)) {
+    match ctx.shared.members(conn).get(s).map(|m| (m.outdated, m.claim, m.class)) {
         // Invariant: an outdated member is served nothing but the superseding entries of its epoch, each
         // wrapped under an epoch it holds, and those boxing the holder whose claim key it proved
         // (a claim key at the head here: nothing written after a holder's removal boxes it):
         // what it is served depends on no position, so neither this node's arrival order nor
         // when it judged the open lets later writes through
-        Some((Some(crate::opens::Outdated { at, .. }), by, _)) => {
+        Some((Some(crate::opens::Outdated { at, .. }), claim, _)) => {
             at.is_some_and(|(role, epoch)| ctx.ground.supersedes_epoch(s, role, &epoch, &e.blob))
-                || matches!(by, Credential::ClaimKey(k) if ctx.or_fail(ctx.store.carries_claim(s, &e.blob, &k)).unwrap_or(false))
+                || claim.is_some_and(|k| ctx.or_fail(ctx.store.carries_claim(s, &e.blob, &k)).unwrap_or(false))
         }
         Some((None, _, SourceClass::Stub)) => role_entry(ctx, s, e),
         _ => true,
