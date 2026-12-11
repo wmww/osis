@@ -45,7 +45,9 @@ use crate::engine::reads::Reads;
 use crate::engine::blobs::TxBlobs;
 use crate::engine::{Engine, Meta, Step, Tx, decode_commit_record, records};
 use crate::error::{Error, Result};
-use crate::events::{Diagnostic, DiagnosticKind, Origin};
+use crate::events::Origin;
+use crate::events::notices::Note;
+use osis_schema::core_types::Refusal;
 use osis_commit::{CommitBlob, Decoded, Header, Kind, delta_ctx, verify_part};
 use osis_base::format::MAX_DRIFT_MS;
 use osis_base::{BlobId, ChainStep, Classified, CommitId, CreationRecord, ErrorClass, Tid, Value, Time};
@@ -530,7 +532,7 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
             keys::forget_unchecked(tx, &id)?;
             // secrets read from its boxes go unless something else reads them
             crate::rotation::touch_held(tx, things);
-            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(id), peer: None, detail: e.to_string() }, tx.core.mono);
+            tx.core.events.notify(Note::refused(Refusal::Malformed, None, Vec::new(), Some(id), e.to_string()), tx.core.mono);
             Ok(None)
         }
         // a fault, or what this build cannot read: one commit never rolls back the round beside
@@ -700,7 +702,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         blob.parts.retain(|p| !junk.contains(&p.ai));
         unjudged.retain(|ai, _| !junk.contains(ai));
         named.retain(|ai, _| !junk.contains(ai));
-        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.author), detail: "delta hash".into() }, tx.core.mono);
+        tx.core.events.notify(Note::refused(Refusal::Malformed, Some(h.author), Vec::new(), Some(*id), "delta hash"), tx.core.mono);
     }
     if only_junk {
         return Err(Error::BadInput("delta hash"));
@@ -739,7 +741,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         if let Some(held) = tx.core.created(t)
             && held != rec
         {
-            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::CollidingRecord, tids: vec![*t], commit: Some(*id), peer: Some(h.author), detail: String::new() }, tx.core.mono);
+            tx.core.events.notify(Note::refused(Refusal::CollidingRecord, Some(h.author), vec![*t], Some(*id), ""), tx.core.mono);
         }
     }
     let mut out = Parts { signed, whole: Vec::new(), streamed: Vec::new(), waiting: None, bad: fault, stripped: Vec::new() };
@@ -809,7 +811,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         }
         blob.parts.retain(|p| !bad.contains(&p.ai));
         let detail = out.bad.as_ref().map(|e| e.to_string()).unwrap_or_default();
-        tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(*id), peer: Some(h.author), detail }, tx.core.mono);
+        tx.core.events.notify(Note::refused(Refusal::Malformed, Some(h.author), Vec::new(), Some(*id), detail), tx.core.mono);
     }
     // nothing else held and a part cannot be judged: unjudgeable
     if out.ais().is_empty() && aside.keys.is_empty() && let Some(r) = unjudged.values().next().cloned() {
@@ -1200,7 +1202,7 @@ fn arrive(tx: &mut Tx<'_>, id: &CommitId, blob: CommitBlob, blobs: bool) -> Resu
 /// Tells the app that work on received commit `id` (on `things`; neither: a transaction whose
 /// units each took alone) failed for fault `e` of this node (`set_aside`, `Engine::take_units`).
 pub(crate) fn tell_fault(core: &mut crate::engine::Core, id: Option<CommitId>, things: Vec<Tid>, e: &Error) {
-    core.events.diagnostic(Diagnostic { kind: DiagnosticKind::Fault, tids: things, commit: id, peer: None, detail: e.to_string() }, core.mono);
+    core.events.notify(Note::fault(things, id, e.to_string()), core.mono);
 }
 
 /// Received commit `id` failed to apply for a fault of this node (`e`), never a judgment of it
@@ -1402,7 +1404,7 @@ fn tell_parked(tx: &mut Tx<'_>, id: &CommitId, things: Vec<Tid>, peer: Option<Ti
     if tx.core.ix.pending.get(id) == Some(&Reason::Parked) {
         return;
     }
-    tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::Parked, tids: things, commit: Some(*id), peer, detail: "from a newer format".into() }, tx.core.mono);
+    tx.core.events.notify(Note::parked(things, *id, peer), tx.core.mono);
 }
 
 /// Keeps the parts of applied commit `id` that wait alone pending under its ID, its verdict
@@ -1775,7 +1777,7 @@ impl Engine {
 
     /// Receives a commit blob's plaintext (`CommitBlobPlaintext`, spec/wire.md §4) with the page,
     /// chunk and header-list blobs it references (ciphertexts by ID). Bad input is reported as
-    /// a diagnostic and returned as an error; nothing of it is stored.
+    /// a notification and returned as an error; nothing of it is stored.
     pub fn ingest(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>) -> Result<Ingested> {
         self.ingest_class(bytes, blobs, Vec::new(), None, false)
     }
@@ -2044,7 +2046,7 @@ impl Engine {
         }
         match &r {
             Err(e) if e.class() == ErrorClass::BadInput => {
-                self.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: raw_id(bytes).ok(), peer, detail: e.to_string() }, self.core.mono);
+                self.core.events.notify(Note::refused(Refusal::Malformed, peer, Vec::new(), raw_id(bytes).ok(), e.to_string()), self.core.mono);
             }
             _ => {}
         }

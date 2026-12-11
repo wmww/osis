@@ -110,8 +110,8 @@ pub enum CommitEvent {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Body<T> {
     /// Its value, as the commit wrote it (`None`: the write holds no whole value of the key's
-    /// type, a removal or a path write, or it does not read as that type: a `Mismatch`
-    /// diagnostic).
+    /// type, a removal or a path write, or it does not read as that type: a `mismatch`
+    /// notification).
     Held(Option<T>),
     /// Held, and above `AppConfig::read_limit`.
     TooLarge {
@@ -192,7 +192,7 @@ impl Commit {
             Body::Held(v) => Body::Held(v.as_ref().and_then(|v| {
                 lenient(t, &ak, k.decode(v), |d| {
                     if let Some(i) = self.report.0.as_ref().and_then(Weak::upgrade) {
-                        Osis::internal(i, None).engine(|e| e.report(d));
+                        Osis::internal(i, None).engine(|e| e.notify(d));
                     }
                 })
             })),

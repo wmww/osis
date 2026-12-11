@@ -142,6 +142,19 @@ pub(crate) struct Locked {
     /// Of `unit_sources`, the sync units moving back (`unit_source`): they sync here while they
     /// catch up, still read at their node.
     pub moving_back: std::collections::BTreeSet<Tid>,
+    /// When the armed timer writes the next notification edit due (`ReadOnly::locked`).
+    pub notify_at: Option<osis_base::Mono>,
+}
+
+/// A clean close ends the session (`SESSION`); the store's own failure leaves it open.
+impl Drop for Locked {
+    fn drop(&mut self) {
+        let e = self.engine();
+        if !e.closed() {
+            let _ = e.write_notifications();
+            let _ = e.remove_app_record(SESSION);
+        }
+    }
 }
 
 impl Locked {
@@ -522,12 +535,25 @@ pub(crate) fn fresh_engine(store: &Store, cfg: &Config) -> Result<Fresh> {
     let (b, r) = parts(store, false)?;
     let clock = clock(cfg);
     let sync = sync_store(store, cfg, 0)?;
-    let engine = Engine::create(b, r, sync.cipher(), engine_cfg(), clock.clone(), rng(cfg, 0))?;
+    let mut engine = Engine::create(b, r, sync.cipher(), engine_cfg(), clock.clone(), rng(cfg, 0))?;
+    // the node thing keeps its notifications (spec/sync-set.md §1): an app may change it
+    let node = engine.tid();
+    let keep = osis_schema::History::Keep { until: None, after: Some(NOTIFICATION_KEEP_MS) };
+    let mut m = osis_engine::Mutation::new();
+    m.set(node, &osis_schema::core_types::RETENTION, &osis_schema::core_types::RetentionSetting::of(osis_schema::core_types::NOTIFICATION.name(), keep))?;
+    engine.write(m)?;
     Ok(Fresh { engine, clock, sync })
 }
 
 /// The app record holding this node's dialable secret.
 const NODE_KEY: &str = "sync/node-key";
+/// The app record present while a session is open: written at open, removed by a clean close
+/// (notes/notifications-design.md, Failed store).
+const SESSION: &str = "session";
+/// How long the node thing keeps a notification, written at first start (`fresh_engine`): long
+/// enough to read what happened while no app ran. At 0 none is kept (notifications off), at
+/// infinity they grow with the node's life.
+const NOTIFICATION_KEEP_MS: u64 = 30 * 24 * 3_600_000;
 
 /// This node's dialable secret, made on first use.
 fn node_secret(e: &mut Engine, cfg: &Config, salt: u64) -> Result<osis_transport::StaticSecret> {
@@ -576,10 +602,15 @@ impl Osis {
         if let Store::Dir(p) = &store {
             for f in [p.clone(), p.join("db.redb"), p.join("root"), p.join("blobs.redb"), p.join("blobs.root")] {
                 if let Some(why) = osis_store::restrict_to_owner(&f) {
-                    engine.report(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::Storage, tids: Vec::new(), commit: None, peer: None, detail: why });
+                    engine.notify(osis_engine::Note::store(osis_schema::core_types::StoreReport::Readable, why));
                 }
             }
         }
+        // a session left open: the last one ended without closing
+        if engine.app_record(SESSION)?.is_some() {
+            engine.notify(osis_engine::Note::store(osis_schema::core_types::StoreReport::Unclosed, ""));
+        }
+        engine.set_app_record(SESSION, &[])?;
         let node = engine.tid();
         let events = engine.subscribe();
         let secret = node_secret(&mut engine, cfg, salt)?;
@@ -595,7 +626,7 @@ impl Osis {
         if let crate::net::Net::Manual { net: m, index } = &mut net {
             *index = m.join();
         }
-        let locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, secret, port: Default::default(), remotes: Vec::new(), unit_sources: Default::default(), moving_back: Default::default() };
+        let locked = Locked { node: sync, events, seq: 0, out: Vec::new(), wake: None, stepped: false, secret, port: Default::default(), remotes: Vec::new(), unit_sources: Default::default(), moving_back: Default::default(), notify_at: None };
         let store_dir = match &store {
             Store::Dir(p) => Some(p.clone()),
             Store::Memory(_) => None,
@@ -742,6 +773,10 @@ impl ReadOnly {
         expire_due(g.engine());
         let stepped = g.stepped;
         let r = f(&mut g);
+        // what the call noted, after its own work (notes/notifications-design.md, Writing)
+        if let Some(at) = g.engine().write_notifications() {
+            self.arm_notifications(&mut g, at);
+        }
         if g.stepped == stepped && g.engine().committed() != before {
             g.handle(osis_sync::Input::Wrote);
         }
@@ -766,6 +801,24 @@ impl ReadOnly {
             }
         }
         r
+    }
+
+    /// Arms a timer to write the notification edit due at `at` (none without a runtime: the next
+    /// call writes it), unless one is armed for no later.
+    fn arm_notifications(&self, l: &mut Locked, at: osis_base::Mono) {
+        if l.notify_at.is_some_and(|a| a <= at) {
+            return;
+        }
+        let w = WeakOsis(Arc::downgrade(&self.inner));
+        let d = Duration::from_millis(at.0.saturating_sub(self.inner.clock.mono().0));
+        let armed = self.inner.after(d, Box::new(move || {
+            if let Some(db) = w.hold() {
+                db.locked(|l| l.notify_at = None);
+            }
+        }));
+        if armed {
+            l.notify_at = Some(at);
+        }
     }
 
     /// One sync step on `input` from the node's links (`main`: a connection over the unix
@@ -808,12 +861,12 @@ impl ReadOnly {
 }
 
 /// Runs the engine's due expiry timers (spec/history.md §9), so nothing past its expiry is seen. A
-/// failure is a diagnostic; the timers stay due.
+/// failure goes to the log (a store failure closes the node); the timers stay due.
 fn expire_due(e: &mut Engine) {
     if e.timers_due()
         && let Err(x) = e.tick()
     {
-        e.report(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::Storage, tids: Vec::new(), commit: None, peer: None, detail: format!("expiry timers: {x}") });
+        tracing::warn!("expiry timers: {x}");
     }
 }
 

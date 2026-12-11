@@ -36,7 +36,7 @@ pub struct Global {
     /// Only errors
     #[arg(short, long, global = true)]
     pub quiet: bool,
-    /// Diagnostics on stderr while a command that syncs runs (as `diag --follow`)
+    /// Notifications on stderr while a command that syncs runs (as `diag --follow`)
     #[arg(short, long, global = true, action = clap::ArgAction::Count)]
     pub verbose: u8,
     /// Do not announce this node on the local network or look for others there
@@ -160,7 +160,7 @@ pub enum Cmd {
     /// Thin clients of this node, each with a thing of its own
     #[command(subcommand)]
     Clients(ClientsCmd),
-    /// Keep the store open: sync, print diagnostics
+    /// Keep the store open: sync, print notifications
     Serve {
         /// Listen at this transport URL under the node's key (repeatable): other nodes sync, and
         /// clients connect, there. A line `URL#KEY` per address prints first
@@ -374,7 +374,7 @@ pub enum Cmd {
     /// Engine internals (format not stable)
     #[command(subcommand)]
     Inspect(InspectCmd),
-    /// Diagnostics
+    /// The node's notifications: errors and warnings it tells its user
     Diag {
         #[arg(long)]
         follow: bool,

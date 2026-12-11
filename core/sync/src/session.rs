@@ -420,7 +420,7 @@ impl Session {
     }
 
     /// The peer's clock minus this node's (ms), once enough Pongs came back (spec/sync-streams.md
-    /// §1): a diagnostic, never applied.
+    /// §1): reported as a notification, never applied.
     pub fn clock_offset(&self) -> Option<i64> {
         self.offset
     }
@@ -774,7 +774,7 @@ impl Session {
                     if let Some(o) = self.offset.filter(|_| far(self.offset) && !was) {
                         let key: String = self.peer.0[..8].iter().map(|b| format!("{b:02x}")).collect();
                         let detail = format!("the peer at key {key}.. runs {o:+} ms from this node's clock");
-                        cx.engine.report(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::ClockSkew, tids: Vec::new(), commit: None, peer: None, detail });
+                        cx.engine.notify(osis_engine::Note::clock_skew(detail));
                     }
                 }
                 self.next_ping();

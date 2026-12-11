@@ -7,7 +7,7 @@
 //! value misses nothing and sees nothing twice. A call reads the aspect's latest state
 //! (coalescing: later queued events for that aspect are folded in, and the call carries the
 //! origin of the newest of them); a value equal to the last one delivered is skipped, an error
-//! never is. A panicking callback becomes a diagnostic; the dispatcher lives on.
+//! never is. A panicking callback becomes a `callback` notification; the dispatcher lives on.
 
 use crate::error::{Error, Result};
 use crate::handle::{Inner, Osis};
@@ -15,7 +15,7 @@ use crate::read::Stamp;
 use osis_base::memo::Effects;
 use osis_base::{Ak, Tid, Ts, Value, Time};
 use crate::commit_id::CommitId;
-use osis_engine::{Cause, Diagnostic, DiagnosticKind, Event, Origin as EventOrigin};
+use osis_engine::{Cause, Event, Origin as EventOrigin};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -78,7 +78,7 @@ pub struct Change<T> {
     /// The aspect.
     pub ak: Ak,
     /// The value now, at the listener's path if it has one (`None`: absent, or not matching the
-    /// type: a `Mismatch` diagnostic), or why it cannot be read (`TooLarge`, `Storage`).
+    /// type: a `mismatch` notification), or why it cannot be read (`TooLarge`, `Storage`).
     pub value: Result<Option<T>>,
     /// Why it changed.
     pub origin: Origin,
@@ -93,8 +93,6 @@ pub(crate) enum Filter {
     Grants(Tid),
     /// Per commit: the commits listed at an address (`on_write`, `on_fire`).
     Commits(crate::commits::Address),
-    Diagnostics,
-    Forks,
     /// How sync stands (`on_status_change`): `Delivery::Due` after each sync step.
     Status,
     /// A text session's `on_merge`: called by the session, no message reaches it.
@@ -131,8 +129,6 @@ enum Slot {
     Grants(Tid),
     Commits(Tid, Ak),
     CommitsThing(Tid),
-    Diagnostics,
-    Forks,
     Status,
     CommitsOf(Tid),
     Roles,
@@ -155,8 +151,6 @@ impl Filter {
                 crate::commits::Scope::Thing(t) => vec![Slot::CommitsThing(*t)],
                 crate::commits::Scope::Aspects(v) => v.iter().map(|(t, ak)| Slot::Commits(*t, ak.clone())).collect(),
             },
-            Filter::Diagnostics => vec![Slot::Diagnostics],
-            Filter::Forks => vec![Slot::Forks],
             Filter::Status => vec![Slot::Status],
             Filter::Text | Filter::Remote => Vec::new(),
             Filter::Due(Watch::CommitsOf(t)) => vec![Slot::CommitsOf(*t)],
@@ -248,8 +242,6 @@ pub(crate) enum Delivery {
     /// commit, which nobody holds, as it arrived.
     /// `tids`: the things of its parts at the address.
     Commit { id: CommitId, tids: Vec<Tid>, fired: Option<osis_engine::engine::listing::CommitRow> },
-    Diagnostic(Diagnostic),
-    Fork(crate::Fork),
     /// A text session's merged text.
     Text { text: String, edits: Vec<crate::text::Splice> },
     /// A `Filter::Due` read may answer otherwise.
@@ -732,15 +724,7 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
         }
         // a row names its target on one aspect: the watches of every aspect and of that one
         Msg::Event(Event::References(rows)) => due(&rows.iter().flat_map(|(t, ak)| [Slot::Backlinks(*t, None), Slot::Backlinks(*t, Some(ak.clone()))]).collect::<Vec<_>>(), Delivery::Due),
-        Msg::Event(Event::Diagnostic(d)) => due(&[Slot::Diagnostics], Delivery::Diagnostic(d.clone())),
         Msg::Status => due(&[Slot::Status], Delivery::Due),
-        Msg::Event(Event::ForkDetected { commit, op, holder, target, author, trust }) => {
-            let side = osis_engine::sides::Side { trust: *trust, chosen: false };
-            match crate::Fork::of(&osis_engine::sides::ForkInfo { commit: *commit, op: *op, holder: *holder, target: *target, author: *author, side: Some(side) }) {
-                Some(d) => due(&[Slot::Forks], Delivery::Fork(d)),
-                None => Vec::new(),
-            }
-        }
         _ => Vec::new(),
     }
 }
@@ -816,7 +800,9 @@ impl Pump {
     }
 }
 
-/// Runs one callback; a panic is caught and reported as a diagnostic, and dispatch goes on.
+/// Runs one callback; a panic is caught and reported as a notification, and dispatch goes on. A
+/// notification listener that panics on each is told again at each edit of the report: bounded
+/// by the notifications' own coalescing.
 fn call(db: &Osis, s: &Sub, d: Delivery) {
     if s.removed.load(Ordering::Acquire) {
         return;
@@ -827,12 +813,8 @@ fn call(db: &Osis, s: &Sub, d: Delivery) {
     }
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| cb(db, d)));
     drop(cb);
-    if r.is_err() && s.filter != Filter::Diagnostics {
-        let d = Diagnostic { kind: DiagnosticKind::Callback, tids: Vec::new(), commit: None, peer: None, detail: format!("callback panicked ({:?})", s.filter) };
-        db.locked(|l| {
-            l.seq += 1;
-            db.inner.dispatch.send(l.seq, Msg::Event(Event::Diagnostic(d)));
-        });
+    if r.is_err() {
+        db.engine(|e| e.notify(osis_engine::Note::callback(format!("callback panicked ({:?})", s.filter))));
     }
 }
 
@@ -841,7 +823,7 @@ fn call(db: &Osis, s: &Sub, d: Delivery) {
 /// ```compile_fail
 /// #![deny(unused_must_use)]
 /// let db = osis::Osis::create(osis::Store::Memory(osis::MemStore::new()), osis::Config::default()).unwrap();
-/// db.on_diagnostic(|_, _| {}).unwrap();
+/// db.on_status_change(|_, _| {}).unwrap();
 /// ```
 // The exception: a thread holding the engine lock (inside `Internals::engine`) cannot wait, so a
 // call may still be running then.

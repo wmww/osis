@@ -726,7 +726,7 @@ impl Osis {
         if let Err(x) = self.engine(|e| e.close_pass(p))
             && x.is_fault()
         {
-            self.engine(|e| e.report(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::Fault, tids: vec![t], commit: None, peer: None, detail: format!("a grant's pass end: {x}") }));
+            self.engine(|e| e.notify(osis_engine::Note::fault(vec![t], None, format!("a grant's pass end: {x}"))));
         }
         r.map(|()| t)
     }

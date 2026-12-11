@@ -23,8 +23,7 @@ Toward an alpha candidate: every big design decision made, built in roughly its 
 9. **No designated node** (issues/waits-on-a-designated-node.md).
 10. **Work in proportion to change**: the worst of issues/work-grows-past-change.md (minting cost growing with what is held, issues/many-things-cost.md).
 11. **Open bugs**: issues/regranted-on-a-fork.md (full-breadth seeds, the driver's Interim keeping them out), issues/stranger-pends-removed-readers-commit.md (the mirror shape), the hand worlds on issues/differential-classes.md, issues/redeemable-reads-no-keyset.md, issues/rotations-first-or-last-pends.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/carried-logging-unbuilt.md.
-12. **Notifications** (notes/notifications-design.md, issues/notifications-unbuilt.md) once Tess answers its questions.
-13. **Dogfood on main** (notes/dogfood.md), then **the adversarial review** across keys, forks and convergence.
+12. **Dogfood on main** (notes/dogfood.md), then **the adversarial review** across keys, forks and convergence.
 
 ## Tests
 One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): measure the properties step 1 left; grow the promise board (45 of 74 passing, 3 disabled on issues, 26 untested: `tools/promises.py`) and move what the sync `World` and `LocalPeer` still hold onto the world harness (notes/test-design.md, The world); planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is CPU-bound, 300-530 s for a change reaching the engine (issues/test-time.md).

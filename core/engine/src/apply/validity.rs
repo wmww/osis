@@ -1280,7 +1280,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         tx.core.fresh_session();
     }
     for (id, tids) in own_fell {
-        tx.core.events.diagnostic(crate::events::Diagnostic { kind: crate::events::DiagnosticKind::OwnWriteInvalid, tids, commit: Some(id), peer: None, detail: "a write of this node turned invalid".into() }, tx.core.mono);
+        tx.core.events.notify(crate::Note::own_write_invalid(id, tids), tx.core.mono);
     }
     // on the things whose inputs moved, what was not re-judged has not changed (the whole held
     // set: at the end of the history)

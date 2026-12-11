@@ -35,7 +35,6 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 - A `Write` is one commit (notes/api.md Writes), so durable beside ephemeral writes is `Clash` (a peer could see one without the other), and so is a `+` write on a thing created in the same `Write`. `purge` on an ephemeral aspect writes a durable request, so beside an ephemeral write it is `Clash`.
 - Undo: ephemeral commits are reverted by their ids like any. An ephemeral aspect is in an undo scope only when named by `Scope::Aspects`, so document undo never steps through cursor moves.
 - No node targeting (a value can name a node); a signal for everyone holding a thing goes on that thing.
-- Diagnostics: `EphemeralRefused { things }` (a cap was hit).
 
 ## Local engine
 - `osis-engine` `ephemeral/`: ephemeral writes are memory commits in Core; `Eph` keeps only unsent and delivered relay-only commits. Memory commits are chunked and paged as durable ones; one still past a blob is `Misuse` (nothing of the batch applies). `purge_by(..)` asking other than `writer` is `Misuse`.
@@ -62,7 +61,7 @@ Ephemeral data is Core's memory class end to end.
 
 ## Caps and full peers
 - **Decode rule** (spec/sync-compaction.md §2 Holding): nothing of a memory commit from others is decoded before every page and value root it links is held (`apply::memory::memory_gate`). Only a commit whose author signed it waits so. A waiting one is examined again by the engine's own wakes, as a durable one.
-- **Caps**: only a node keeping S in a blind store caps S's ephemeral entries (notes/sync-store.md Caps); no cap bounds what a reader holds (it forgets as Holders and expiry say). A peer's refusal: the writer reports `EphemeralRefused` and retries.
+- **Caps**: only a node keeping S in a blind store caps S's ephemeral entries (notes/sync-store.md Caps); no cap bounds what a reader holds (it forgets as Holders and expiry say). A peer's refusal: the writer retries.
 - **Full peer** (spec/sync-compaction.md §2; spec/sync-judgement.md §4 Deletes): at a peer full for the unit, a writer deletes a forgotten commit's entries without waiting for its carrier there, which waits for the room they hold; else the peer keeps entries every holder forgot, and one with room for one refresh of a cursor and not two keeps the old one to its expiry. At most once per peer: a holder lacking the carrier logs it again, and deleting again would loop. Rejected: the full peer giving room that grew to what it refused before anything new (a carrier larger than the room freed is refused again and the loop goes on).
 
 ### Bounds
@@ -71,7 +70,7 @@ Ephemeral data is Core's memory class end to end.
 | value | class | at 0 / at infinity |
 |---|---|---|
 | delivered relay-only IDs (`MAX_DELIVERED` 2^16) and received relay blobs (`MAX_RELAY_SEEN` 2^16 node-wide) | resource bound: past the count the earliest is forgotten and its `ts` becomes a floor (per author for delivered IDs, per unit for blobs) at or below which relays are dropped: never delivered twice, a flood drops late signals | no dedup / unbounded memory from a hostile writer |
-| `MAX_RELAY_BLOB` 64 KiB (spec/wire.md §2) | resource bound: larger relay-only blobs refused, not sent (`EphemeralRefused`) | no signals / 8 MiB pushed per entry per subscriber |
+| `MAX_RELAY_BLOB` 64 KiB (spec/wire.md §2) | resource bound: larger relay-only blobs refused, not sent | no signals / 8 MiB pushed per entry per subscriber |
 | relay rate per unit: `RelayLimits` 6000 and 32 MiB per minute | resource bound: code 4 | no signals / traffic at line rate times subscribers |
 | ephemeral tombstone lifetime: `MAX_DRIFT` (spec/wire.md §2) | minor consequence: past it a holder that missed the deletion may log the entry again; the next writer finding it covered deletes it again | logs again at once / memory per delete for 30 days |
 | memory commits known with no body, for a part dropped while invalid (`retention::kept_invalid`): no number of their own | kept until node-sync knows no entry of it or a restart; bounded by what peers list (issues/resource-limits.md) | - |

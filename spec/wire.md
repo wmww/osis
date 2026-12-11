@@ -353,11 +353,9 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | `[1, tid]` | `[[ak, read result]*]`, the aspects present | `[ak, read result, origin]`; `[2, [ak, max_reply]]` above it |
     | `[2, tid]` | as row 6 | as row 6 |
     | `[3]` | as row 21 | as row 21 |
-    | `[4]` | `[]` | `[kind, [tid*], Opt(commit id), Opt(peer), detail]`, one per diagnostic of the node, kind 0 bad input, 1 colliding record, 2 parked, 3 pending, 4 overlapping counters, 5 removed, 6 callback, 7 not held (spec/sync-set.md §2 Not held), 8 stranded, 9 uncommitted, 10 ephemeral refused, 11 mismatch, 12 storage, 13 own write invalid, 14 unreadable, 15 own write failed, 16 sync stopped, 17 clock skew, 18 connection, 19 fault (an unknown kind reads as 0); main only |
     | `[5, method, [arg*]]` | `[]` | `[0, value]` or `[1, code, detail*]`: the row's outcome, once, whatever the room; an Unsub or the connection's end cancels it; main only |
     | `[6, address]` | `[]` | `[0, commit id, Opt(commit)]` a commit reading otherwise at the address (as row 17 reads it then), `[1]` read the address again, `[2, code, detail*]` ended |
     | `[7, tid, query]` | as row 5 | as row 5 |
-    | `[8]` | `[]` | a fork as row 41, one per fork the node finds over a thing it reads; main only |
 
     Filters 0-3 and 7 are value filters (spec/sync-transport.md §6 Notifies). A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
   - **Outcome error codes**: an unknown method is `[1, 11, text]`.

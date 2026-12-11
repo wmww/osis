@@ -32,7 +32,8 @@ fn bad_signature_rejected() {
     lp.peers[1].drain_events();
     let r = lp.peers[1].receive(&blob.encode(), Vec::new());
     assert_eq!(r.unwrap_err().class(), osis_base::ErrorClass::BadInput);
-    assert!(lp.peers[1].drain_events().iter().any(|e| matches!(e, Event::Diagnostic(d) if d.kind == osis_engine::DiagnosticKind::BadInput)));
+    use osis_schema::core_types::{NotificationKind, Refusal};
+    assert!(lp.peers[1].engine.noted().iter().any(|(n, _)| matches!(&n.kind, NotificationKind::Refused(x) if x.reason == Refusal::Malformed)));
     assert!(lp.peers[1].engine.pending().is_empty());
     assert_eq!(lp.peers[1].engine.commit_ids().len(), held);
 }

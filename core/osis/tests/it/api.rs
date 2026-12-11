@@ -329,12 +329,9 @@ fn an_unreadable_link_fails_only_its_position() {
     for pk in pks {
         b.engine(|e| e.ingest(&pk.bytes, Vec::new()).unwrap());
     }
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _d = b.on_diagnostic(move |_, d| tx.send(d).unwrap()).unwrap();
     assert_eq!(b.at(t, k.clone()).get().unwrap(), Some(Value::Map(osis_base::ValueMap::from([(Value::Int(1), s("small"))]))));
     assert_eq!(b.at(t, k.clone()).path(p![osis::FieldId(1)]).get::<String>().unwrap().as_deref(), Some("small"));
-    b.settle();
-    assert!(rx.try_iter().any(|d| matches!(d, osis::Diagnostic::Unreadable { thing, .. } if thing == t)), "an unreadable link told");
+    assert!(crate::common::notified(&b).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Unreadable(x) if x.thing.0 == t)), "an unreadable link told");
 }
 
 // spec/permissions.md §1, notes/api.md Writes: roles are checked locally before signing:

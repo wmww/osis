@@ -18,6 +18,7 @@ pub mod listing;
 pub(crate) mod index;
 pub(crate) mod judge;
 pub(crate) mod maps;
+mod notify;
 use osis_base::memo;
 pub(crate) mod pages;
 pub(crate) mod large;
@@ -886,7 +887,7 @@ pub struct Core {
     pub st: State,
     pub hlc: Hlc,
     /// The monotonic clock as the step began (`Engine::step_to_now`): what the step's
-    /// diagnostics are rate-limited by (`Events::diagnostic`).
+    /// notifications are noted at (`Events::notify`).
     pub(crate) mono: osis_base::Mono,
     pub states: HashMap<(Tid, Ak), Option<Fragment>>,
     /// `flows::secrets_in` per thing (`memo`): `secrets.0` decoded once and patched by each
@@ -3301,15 +3302,10 @@ impl Engine {
         self.run(|tx| Ok(tx.txn.put_local(&k, value, Shred::No)?))
     }
 
-    /// Reports a diagnostic of the API layer (deduped and rate-limited like the engine's).
-    pub fn report(&mut self, d: crate::events::Diagnostic) {
-        self.core.events.diagnostic(d, self.clock.mono());
-    }
-
-    /// `report`, rate-limited per `remote` it is about (a connection's address, or the kind of
-    /// remote where none is known): one remote's flood leaves other remotes' reports.
-    pub fn report_from(&mut self, d: crate::events::Diagnostic, remote: Vec<u8>) {
-        self.core.events.diagnostic_from(d, remote, self.clock.mono());
+    /// Drops a local record of the API layer.
+    pub fn remove_app_record(&mut self, name: &str) -> Result<()> {
+        let k = [records::APP, name.as_bytes()].concat();
+        self.run(|tx| Ok(tx.txn.remove_local(&k, Shred::No).map(drop)?))
     }
 
     /// The mint admin of `tid` (`None`: a thing minted with a key or an unknown thing).

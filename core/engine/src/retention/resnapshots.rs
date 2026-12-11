@@ -14,7 +14,6 @@ use crate::engine::records::{self, Rd};
 use crate::engine::write::MayWrite;
 use crate::engine::Tx;
 use crate::error::{Error, Result};
-use crate::events::{Diagnostic, DiagnosticKind};
 use osis_base::memo::Verdicts;
 use osis_base::{Ak, CommitId, Tid};
 use osis_store::Shred;
@@ -147,7 +146,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let memory_only = tx.txn.is_memory();
     for (tid, ak) in keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()) {
         if let Some(e) = write_owed(tx, &tid, &ak)? {
-            tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::OwnWriteFailed, tids: vec![tid], commit: None, peer: None, detail: e.to_string() }, tx.core.mono);
+            tx.core.events.notify(crate::Note::uncommitted(vec![tid], format!("snapshot: {e}")), tx.core.mono);
         }
     }
     Ok(())

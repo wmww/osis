@@ -5,7 +5,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use crate::engine::{Step, StepFault};
-use crate::events::{DiagnosticKind, Event};
 use crate::flows::Lowering;
 use crate::local_peer::LocalPeer;
 use crate::{Engine, Mutation};
@@ -203,7 +202,6 @@ fn answer_failing_keeps_nothing() {
 #[test]
 fn failing_answer_never_blocks_ingest() {
     let (mut lp, t, r) = removal_to_answer();
-    let rx = lp.peers[2].engine.subscribe();
     lp.peers[2].engine.core.step_fault = fault(Step::Addenda, true, 0);
     lp.sync(0, 2).unwrap();
     assert!(lp.peers[2].engine.core.ix.commits.contains_key(&r), "the removal applies");
@@ -216,9 +214,9 @@ fn failing_answer_never_blocks_ingest() {
     assert!(e.core.ix.commits.contains_key(&c), "ingest goes on");
     assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(9)));
     assert!(crate::flows::addenda::owing(&e.core, &r), "still due");
-    let reported: Vec<_> = rx.try_iter().filter_map(|e| if let Event::Diagnostic(d) = e { Some(d) } else { None }).filter(|d| d.kind == DiagnosticKind::OwnWriteFailed).collect();
-    assert_eq!(reported.len(), 1, "reported once: {reported:?}");
-    assert_eq!(reported[0].commit, Some(r));
+    let reported: Vec<_> = e.noted().into_iter().filter(|(n, _)| matches!(n.kind, osis_schema::core_types::NotificationKind::Uncommitted(_))).collect();
+    assert_eq!(reported.len(), 1, "one report: {reported:?}");
+    assert!(reported[0].0.details.contains(&osis_base::hex::encode(&r.0)), "{reported:?}");
     e.core.step_fault = None;
     e.run(|_| Ok(())).unwrap();
     assert!(!crate::flows::addenda::owing(&lp.peers[2].engine.core, &r), "answered");

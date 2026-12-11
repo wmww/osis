@@ -387,3 +387,132 @@ pub const BODY: Aspect<String> = Aspect::new("body.0", &CORE);
 pub const TAG: Aspect<Tag> = Aspect::new("tag.0", &CORE);
 /// `holds.0`: a plain set of strongs and weaks (spec/data-model.md §8).
 pub const HOLDS: Aspect<BTreeSet<Ref>> = Aspect::new("holds.0", &CORE);
+
+// ---- Notifications (`notification~0` on a node thing, spec/sync-set.md §1) ----
+
+codec_enum! {
+    /// The side of a fork a node takes: the removal's author's, or the removed holder's.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ForkSide { 0 Author, 1 Holder }
+}
+codec_enum! {
+    /// Why data from another node was refused.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Refusal { 0 Malformed, 1 DoubleSigned, 2 CollidingRecord }
+}
+codec_enum! {
+    /// What about the local store: a file others can read, a commit set aside for a fault (tried
+    /// again at the next open), the last session ended without closing.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum StoreReport { 0 Readable, 1 Fault, 2 Unclosed }
+}
+codec_struct! {
+    /// A fork found: `author` removed `holder` on `target` in write `op` of `commit`; `side`: the
+    /// side this node took.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct ForkFound { 0 target: Weak, 1 author: Weak, 2 holder: osis_base::Holder, 3 commit: CommitId, 4 op: u64, 5 side: Option<ForkSide> }
+}
+codec_struct! {
+    /// A thing (`stranded`, `lost_access`, `mismatch`, `unreadable`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct About { 0 thing: Weak }
+}
+codec_struct! {
+    /// Data from another node refused; `author` where the commit names one.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Refused { 0 reason: Refusal, 1 author: Option<Weak>, 2 things: BTreeSet<Weak>, 3 commit: Option<CommitId> }
+}
+codec_struct! {
+    /// About the local store.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct StoreNote { 0 reason: StoreReport, 1 things: BTreeSet<Weak>, 2 commit: Option<CommitId> }
+}
+codec_struct! {
+    /// A commit of this node turned invalid after it was written.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct OwnWriteInvalid { 0 commit: CommitId, 1 things: BTreeSet<Weak> }
+}
+codec_struct! {
+    /// Things a note names.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Things { 0 things: BTreeSet<Weak> }
+}
+codec_struct! {
+    /// `thing` holds a strong to `target`, which this node does not hold.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct NotHeld { 0 thing: Weak, 1 target: Weak }
+}
+codec_struct! {
+    /// A commit of a newer format, waiting.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Parked { 0 things: BTreeSet<Weak>, 1 commit: Option<CommitId>, 2 author: Option<Weak> }
+}
+codec_enum! {
+    /// What a notification reports, with what it names (schema/core.osis `notification_kind`).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub enum NotificationKind {
+        0 Fork(x: ForkFound),
+        1 Stranded(x: About),
+        2 Refused(x: Refused),
+        3 Store(x: StoreNote),
+        4 LostAccess(x: About),
+        5 OwnWriteInvalid(x: OwnWriteInvalid),
+        6 Uncommitted(x: Things),
+        7 NotHeld(x: NotHeld),
+        8 Mismatch(x: About),
+        9 Unreadable(x: About),
+        10 Parked(x: Parked),
+        11 ClockSkew,
+        12 Callback,
+    }
+}
+
+impl NotificationKind {
+    /// Its case ID.
+    pub fn case(&self) -> u64 {
+        match self.to_value() {
+            Value::Enum(c, _) => c,
+            _ => 0,
+        }
+    }
+}
+
+/// One notification: the first occurrence, how many it covers (`count`, from `first` to `last`),
+/// `message` for a person, `details` for a developer. `kind` is `None` for a kind this build does
+/// not know (a newer one): the rest still reads (spec/versioning.md §5: that path reads as absent).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Notification {
+    pub kind: Option<NotificationKind>,
+    pub message: String,
+    pub details: String,
+    pub count: u64,
+    pub first: Time,
+    pub last: Time,
+}
+
+#[doc(hidden)]
+impl Codec for Notification {
+    // `kind` reads leniently, which the schema's typed read would refuse whole
+    const CHECKS_ITSELF: bool = true;
+    fn to_value(&self) -> Value {
+        // a kind this build does not know is never written: written, it would be a fire of none
+        let kind = self.kind.as_ref().map_or(Value::Enum(u64::MAX, None), Codec::to_value);
+        rt::struct_value(vec![(0, kind), (1, self.message.to_value()), (2, self.details.to_value()), (3, self.count.to_value()), (4, self.first.to_value()), (5, self.last.to_value())])
+    }
+    fn from_value(v: &Value) -> Result<Notification, PathError> {
+        let m = rt::struct_map(v)?;
+        let kind = match m.get(&Value::Int(0)) {
+            Some(k @ Value::Enum(c, _)) => match NotificationKind::from_value(k) {
+                Ok(k) => Some(k),
+                Err(e) if e.kind == PathErrorKind::UnknownCase(*c) && e.path == Path::root() => None,
+                Err(e) => return Err(e.within(crate::Step::Field(0))),
+            },
+            Some(_) => return Err(mismatch("enum").within(crate::Step::Field(0))),
+            None => return Err(PathError::new(Path::root(), PathErrorKind::MissingField(0))),
+        };
+        Ok(Notification { kind, message: rt::field(m, 1)?, details: rt::field(m, 2)?, count: rt::field(m, 3)?, first: rt::field(m, 4)?, last: rt::field(m, 5)? })
+    }
+}
+
+/// `notification~0` on a node thing: what the node tells its user (spec/sync-set.md §1).
+pub const NOTIFICATION: crate::Signal<Notification> = crate::Signal::new("notification~0", &CORE);

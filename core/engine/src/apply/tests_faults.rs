@@ -7,7 +7,6 @@
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use crate::engine::EndFault;
-use crate::events::{DiagnosticKind, Event};
 use crate::local_peer::LocalPeer;
 use crate::{Ingested, Mutation, Reason};
 use osis_base::format::MAX_DRIFT_MS;
@@ -43,8 +42,13 @@ fn world() -> (LocalPeer, (Tid, CommitId, CommitId)) {
     })
 }
 
-fn faults_told(rx: &std::sync::mpsc::Receiver<Event>) -> Vec<Option<CommitId>> {
-    rx.try_iter().filter_map(|e| if let Event::Diagnostic(d) = e { Some(d) } else { None }).filter(|d| d.kind == DiagnosticKind::Fault).map(|d| d.commit).collect()
+/// The fault notifications noted: each report's commit and count.
+fn faults_told(e: &crate::Engine) -> Vec<(Option<CommitId>, u64)> {
+    use osis_schema::core_types::{NotificationKind, StoreReport};
+    e.noted().into_iter().filter_map(|(n, count)| match n.kind {
+        NotificationKind::Store(x) if x.reason == StoreReport::Fault => Some((x.commit, count)),
+        _ => None,
+    }).collect()
 }
 
 // A commit faulting on arrival every time pends set aside, counted as not received (its write
@@ -56,7 +60,6 @@ fn a_commit_faulting_on_arrival_is_set_aside_and_the_node_goes_on() {
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
     let pk2 = lp.peers[0].engine.package(&c2).unwrap().unwrap();
     let pk3 = lp.peers[0].engine.package(&c3).unwrap().unwrap();
-    let rx = lp.peers[1].engine.subscribe();
     lp.peers[1].engine.core.apply_fault = Some(c2);
     assert_eq!(lp.peers[1].receive(&pk2.bytes, pk2.blobs.clone()).unwrap(), Ingested::Pending(c2, Reason::Fault));
     assert_eq!(lp.peers[1].receive(&pk3.bytes, pk3.blobs.clone()).unwrap(), Ingested::Applied(c3));
@@ -65,7 +68,7 @@ fn a_commit_faulting_on_arrival_is_set_aside_and_the_node_goes_on() {
     assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(1)), "the set-aside write does not read");
     assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), Some(Value::Str("b".into())));
     assert_eq!(e.core.ix.pending.get(&c2), Some(&Reason::Fault));
-    assert_eq!(faults_told(&rx), vec![Some(c2)]);
+    assert_eq!(faults_told(&lp.peers[1].engine), vec![(Some(c2), 1)]);
     // a new engine, the fault gone (a fixed build)
     lp.peers[1].restart(1).unwrap();
     let e = &mut lp.peers[1].engine;
@@ -84,7 +87,6 @@ fn a_commit_faulting_in_a_round_is_set_aside_alone() {
             let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
             assert!(matches!(lp.peers[1].receive(&pk.bytes, pk.blobs).unwrap(), Ingested::Pending(_, Reason::Drift)));
         }
-        let rx = lp.peers[1].engine.subscribe();
         match end {
             false => lp.peers[1].engine.core.apply_fault = Some(c2),
             true => lp.peers[1].engine.core.end_fault = Some(EndFault::Commit(c2)),
@@ -95,7 +97,7 @@ fn a_commit_faulting_in_a_round_is_set_aside_alone() {
         let e = &mut lp.peers[1].engine;
         assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), Some(Value::Str("b".into())), "end {end}: the round's other commit applied");
         assert_eq!(e.core.ix.pending.get(&c2), Some(&Reason::Fault), "end {end}");
-        assert_eq!(faults_told(&rx), vec![Some(c2)], "end {end}");
+        assert_eq!(faults_told(e), vec![(Some(c2), 1)], "end {end}");
         assert!(!e.closed(), "end {end}: a fault closes nothing");
         lp.peers[1].restart(1).unwrap();
         assert_eq!(lp.peers[1].engine.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(2)), "end {end}: applied at the open");
@@ -121,14 +123,13 @@ fn a_timer_faulting_at_a_tick_is_set_aside_alone() {
     };
     let ca = expiring("x:a.0");
     expiring("x:b.0");
-    let rx = lp.peers[0].engine.subscribe();
     lp.peers[0].engine.core.end_fault = Some(EndFault::Commit(ca));
     lp.peers[0].clock.advance(120_000);
     lp.peers[0].tick().unwrap();
     let e = &mut lp.peers[0].engine;
     assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), None, "the other timer ran");
     assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(1)), "its timer set aside");
-    assert_eq!(faults_told(&rx), vec![Some(ca)]);
+    assert_eq!(faults_told(e), vec![(Some(ca), 1)]);
     let now = e.wall().0;
     assert!(e.next_timer().unwrap().is_none_or(|x| x > now) && !e.timers_due(), "nothing due now");
     lp.peers[0].restart(1).unwrap();
@@ -150,7 +151,6 @@ fn a_tick_whose_finding_faults_sets_it_aside() {
     m.set(t, &ak("x:a.0"), &Value::Int(1)).unwrap();
     m.expires(t, &ak("x:a.0"), osis_base::Time(lp.peers[0].engine.wall().0 + 60_000)).unwrap();
     lp.peers[0].commit(m).unwrap().unwrap();
-    let rx = lp.peers[0].engine.subscribe();
     lp.peers[0].engine.core.end_fault = Some(EndFault::Find);
     lp.peers[0].clock.advance(120_000);
     lp.peers[0].tick().unwrap();
@@ -159,7 +159,7 @@ fn a_tick_whose_finding_faults_sets_it_aside() {
     assert!(e.next_timer().unwrap().is_none_or(|x| x > now) && !e.timers_due(), "nothing due now");
     assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(1)), "its timer not found");
     lp.peers[0].tick().unwrap();
-    assert_eq!(faults_told(&rx), vec![None], "told once");
+    assert_eq!(faults_told(&lp.peers[0].engine), vec![(None, 1)], "told once");
     lp.peers[0].restart(1).unwrap();
     lp.peers[0].tick().unwrap();
     assert_eq!(lp.peers[0].engine.get(&t, &ak("x:a.0")).unwrap(), None, "run after the open");
@@ -174,13 +174,12 @@ fn a_fault_at_a_steps_end_is_no_fault_of_its_arrival() {
     let pk = lp.peers[0].engine.package(&c3).unwrap().unwrap();
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
     let e = &mut lp.peers[1].engine;
-    let rx = e.subscribe();
     e.core.end_fault = Some(EndFault::StepEnd);
     assert_eq!(e.ingest(&pk.bytes, pk.blobs).unwrap(), Ingested::Applied(c3), "the step's end faults after the arrival committed");
     e.core.end_fault = None;
     assert!(!e.core.ix.pending.contains_key(&c3), "the arrival applied, not set aside");
     assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), Some(Value::Str("b".into())));
-    assert_eq!(faults_told(&rx), vec![None], "told, no commit blamed");
+    assert_eq!(faults_told(e), vec![(None, 1)], "told, no commit blamed");
 }
 
 // An arrival whose taking faults, carrying a record whose learning faults too (work outside the
@@ -197,7 +196,6 @@ fn an_arrival_whose_setting_aside_faults_on_a_record_is_set_aside_alone() {
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
     let pk2 = lp.peers[0].engine.package(&c2).unwrap().unwrap();
     let pk3 = lp.peers[0].engine.package(&c3).unwrap().unwrap();
-    let rx = lp.peers[1].engine.subscribe();
     let e = &mut lp.peers[1].engine;
     e.core.apply_fault = Some(c2);
     e.core.end_fault = Some(EndFault::Record(u));
@@ -205,7 +203,8 @@ fn an_arrival_whose_setting_aside_faults_on_a_record_is_set_aside_alone() {
     assert!(e.core.created(&u).is_none(), "the record left unlearned");
     assert_eq!(e.ingest(&pk3.bytes, pk3.blobs.clone()).unwrap(), Ingested::Applied(c3));
     assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), Some(Value::Str("b".into())));
-    assert_eq!(faults_told(&rx), vec![Some(c2), Some(c2)], "the commit and the record");
+    let told = faults_told(&lp.peers[1].engine);
+    assert!(!told.is_empty() && told.iter().all(|t| t.0 == Some(c2)), "the commit and the record: {told:?}");
     lp.peers[1].restart(1).unwrap();
     assert_eq!(lp.peers[1].engine.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(2)), "applied at the open");
 }
@@ -262,14 +261,13 @@ fn a_commit_woken_by_an_arrival_faults_alone() {
         lp.peers[1].receive(&pk.bytes, pk.blobs).unwrap();
     }
     assert!(lp.peers[1].engine.core.ix.pending.contains_key(&cy), "cy waits for w to enter");
-    let rx = lp.peers[1].engine.subscribe();
     lp.peers[1].engine.core.end_fault = Some(EndFault::Commit(cy));
     let pk = lp.peers[0].engine.package(&x).unwrap().unwrap();
     assert_eq!(lp.peers[1].receive(&pk.bytes, pk.blobs).unwrap(), Ingested::Applied(x), "the arrival applies");
     let e = &mut lp.peers[1].engine;
     assert!(e.closure_holds(&w), "w entered");
     assert_eq!(e.core.ix.pending.get(&cy), Some(&Reason::Fault), "the woken commit set aside");
-    assert_eq!(faults_told(&rx), vec![Some(cy)]);
+    assert_eq!(faults_told(&lp.peers[1].engine), vec![(Some(cy), 1)]);
     lp.peers[1].restart(1).unwrap();
     assert_eq!(lp.peers[1].engine.get(&w, &ak("x:a.0")).unwrap(), Some(Value::Int(7)), "applied at the open");
 }

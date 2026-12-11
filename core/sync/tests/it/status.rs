@@ -107,6 +107,8 @@ struct Fake {
     stamped_reads: u64,
     /// The engine's `stranded` per read S.
     strandings: Stamped<Unit, Arc<Stranding>>,
+    /// Each S this node became stranded on (`stranded_now`: a notification).
+    stranded_told: Vec<Unit>,
 }
 
 impl Net for Fake {
@@ -229,6 +231,9 @@ impl Ground for Fake {
     }
     fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<Stranding>>> {
         Ok(self.strandings.get(s).cloned())
+    }
+    fn stranded_now(&mut self, s: &Unit) {
+        self.stranded_told.push(*s);
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
         self.passes.push((*s, began));
@@ -1033,7 +1038,8 @@ fn stranding() -> Arc<Stranding> {
 // there it cannot open the current epoch, and reports itself stranded. A read S whose engine
 // holds no current read secret is stranded only once heard out (the reading of a complete pass
 // there), and a wait on it fails so; a secret arriving ends it, and an S in a blind store is never
-// judged so, nor is a stub (it holds no read secret by design), heard out.
+// judged so, nor is a stub (it holds no read secret by design), heard out. Becoming stranded is
+// told once (a `stranded` notification), and again after it ended.
 #[test]
 fn a_read_unit_is_stranded_once_heard_out() {
     let (u, stub) = (kid(2), sid(3));
@@ -1050,9 +1056,14 @@ fn a_read_unit_is_stranded_once_heard_out() {
     assert!(t.st.of(&S, &t.g).unwrap().stranded);
     assert_eq!(t.st.strandings().keys().copied().collect::<Vec<_>>(), vec![S], "only the read S");
     assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
+    t.settle();
+    assert_eq!(t.g.stranded_told, vec![S], "told once");
     t.g.strandings.remove(&S);
     t.settle();
     assert!(!t.st.of(&S, &t.g).unwrap().stranded && t.st.strandings().is_empty(), "a current secret held");
+    t.g.strandings.insert(S, stranding());
+    t.settle();
+    assert_eq!(t.g.stranded_told, vec![S, S], "stranded again: told again");
 }
 
 /// What one reconnect of a record holding `n` units moves in status: members moved (the

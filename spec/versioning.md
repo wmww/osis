@@ -43,5 +43,5 @@ Enum cases are never removed. An aspect's wire type never changes: a different t
 - **Open structs**: state may hold field IDs a schema does not know; they are kept, joined and ignored by typed reads.
 - Writes are checked against the writer's schema: every field it declares is required at write time.
 - **Reader defaults**: a field with a declared constant default reads as the default when absent. A default is never materialized: the structural diff writes nothing for an absent field whose new value equals its default (spec/crdt.md §9).
-- A typed read of stored data with an unknown enum case, a type mismatch or a missing field without default MUST NOT be taken as a value of the type: that path reads as absent and is reported as a diagnostic. Typed reads are also available per path, so one bad element leaves the others readable. Untyped reads always succeed.
+- A typed read of stored data with an unknown enum case, a type mismatch or a missing field without default MUST NOT be taken as a value of the type: that path reads as absent and is reported as a notification (spec/sync-set.md §1 Notifications). Typed reads are also available per path, so one bad element leaves the others readable. Untyped reads always succeed.
 - A writer never removes or rewrites data its schema cannot read, but by an explicit replace (spec/crdt.md §9).

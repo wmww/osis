@@ -136,8 +136,6 @@ pub mod filter {
     pub const GRANTS: u64 = 2;
     /// `[3]`: the status, as `STATUS` answers; a Notify when it reads otherwise.
     pub const STATUS: u64 = 3;
-    /// `[4]`: each diagnostic of the node (`on_diagnostic`); the Reply `[]`. Main only.
-    pub const DIAGNOSTICS: u64 = 4;
     /// `[5, method, [arg*]]`: a row that waits, run at the node; the Reply `[]`, then one Notify
     /// with its outcome (`[0, value]` or `[1, code, detail*]`). An Unsub or the connection's end
     /// drops it, as dropping the future does locally. Main only.
@@ -149,8 +147,6 @@ pub mod filter {
     /// `[7, tid, query]`: a page of its backlinks, as `BACKLINKS` answers; a Notify when it reads
     /// otherwise.
     pub const BACKLINKS: u64 = 7;
-    /// `[8]`: each fork as the node finds one (`on_fork`); the Reply `[]`. Main only.
-    pub const FORKS: u64 = 8;
 }
 
 /// Ops of one write through another node (notes/client-port.md §2 Decoder limits): a write's

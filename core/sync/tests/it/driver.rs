@@ -277,9 +277,9 @@ fn a_failed_write_closes_the_node() {
 fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     use crate::harness::history::{Gives, three, value_ak};
     use osis_base::{Ak, Value};
-    use osis_engine::{DiagnosticKind, Event, Mutation, Reason};
+    use osis_engine::{Mutation, Reason};
+    use osis_schema::core_types::{NotificationKind, StoreReport};
     let (mut w, t, _) = three(Gives::Reads, 1);
-    let rx = w.engine(2).subscribe();
     let write = |w: &mut World, ak: Ak, v: &str| w.write(0, |e| {
         let mut m = Mutation::new();
         m.set(t, &ak, &Value::Str(v.into())).unwrap();
@@ -294,7 +294,7 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     assert_eq!(e.get(&t, &Ak::new("u:w.0").unwrap()).unwrap(), Some(Value::Str("after".into())));
     assert_ne!(e.get(&t, &value_ak()).unwrap(), Some(Value::Str("set aside".into())));
     assert_eq!(e.pending().into_iter().find(|(x, _)| *x == c).map(|(_, r)| r), Some(Reason::Fault));
-    let told = rx.try_iter().any(|e| matches!(e, Event::Diagnostic(d) if d.kind == DiagnosticKind::Fault && d.commit == Some(c)));
+    let told = e.noted().iter().any(|(n, _)| matches!(&n.kind, NotificationKind::Store(x) if x.reason == StoreReport::Fault && x.commit == Some(c)));
     assert!(told, "reported");
 }
 
@@ -826,29 +826,4 @@ fn dead_addresses_take_turns_at_the_redial_pace() {
     all.sort();
     assert_eq!(seen, all, "each distinct address once a turn");
     assert_eq!(turns[1], turns[0], "then again in the same order");
-}
-
-// spec/sync-status.md diagnostics (local policy: rate-limited, never dropping another source's):
-// a remote opening and dropping connections floods only its own reports; this node's own dial
-// failing past them is still reported.
-#[test]
-fn a_connection_flood_leaves_a_dial_failure_reported() {
-    let mut w = two_nodes();
-    w.power_off(1);
-    let rx = w.engine(0).subscribe();
-    let me = w.node(0).key;
-    for n in 0..200u64 {
-        let conn = ConnId(ConnId::ACCEPTED | (1_000 + n));
-        w.deliver(0, osis_sync::Input::Up { conn, peer: osis_sync::NodeKey([n as u8; 32]), rank: 0, dialed: false, listener: me });
-        w.deliver(0, osis_sync::Input::Closed { conn });
-    }
-    let mut w = configured(w);
-    w.flush();
-    let reports: Vec<String> = rx.try_iter().filter_map(|e| match e {
-        osis_engine::Event::Diagnostic(d) if d.kind == osis_engine::DiagnosticKind::Connection => Some(d.detail),
-        _ => None,
-    }).collect();
-    let flood = reports.iter().filter(|d| d.starts_with("connection a")).count();
-    assert!(flood > 0 && flood < 400, "the flood is reported, rate-limited: {flood} of 400");
-    assert!(reports.iter().any(|d| d.contains("dial to") && d.contains("failed")), "the dial failure is reported: {:?}", reports.last());
 }

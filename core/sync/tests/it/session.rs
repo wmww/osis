@@ -489,12 +489,11 @@ fn hello_and_dial_deadlines() {
 
 // spec/sync-streams.md §1 (clock): the dialer pings, one at a time, `PINGS` times, and estimates the
 // peer's clock offset from the round trips; the listener pings nothing. An offset past
-// `OFFSET_DIAGNOSTIC_MS` is reported once, as a clock skew diagnostic; one within it is not.
+// `OFFSET_DIAGNOSTIC_MS` is reported once, as a clock skew notification; one within it is not.
 #[test]
 fn clock_offset_from_pings() {
     for (ahead, reported) in [(7_000u64, 1), (OFFSET_DIAGNOSTIC_MS, 0)] {
         let mut p = Pair::new();
-        let events = p.d.engine.subscribe();
         p.l.now = Time(T0.0 + ahead);
         let mut pings = 0;
         loop {
@@ -513,7 +512,7 @@ fn clock_offset_from_pings() {
         assert_eq!(pings, PINGS as usize);
         assert_eq!(p.ds.clock_offset(), Some(ahead as i64));
         assert_eq!(p.ls.clock_offset(), None);
-        let skews = events.try_iter().filter(|e| matches!(e, osis_engine::Event::Diagnostic(d) if d.kind == osis_engine::DiagnosticKind::ClockSkew)).count();
+        let skews: u64 = p.d.engine.noted().iter().filter(|(n, _)| n.kind == osis_schema::core_types::NotificationKind::ClockSkew).map(|(_, c)| c).sum();
         assert_eq!(skews, reported, "offset {ahead}");
     }
 }

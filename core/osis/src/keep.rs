@@ -37,7 +37,7 @@ fn renew<K: ValueKey + Clone + Send + Sync + 'static>(db: WeakOsis, alive: Arc<A
             let Some(h) = db.hold() else { return };
             let mut w = h.write();
             // an overwrite: a `set` of the value it reads writes nothing, and the value would
-            // expire; a failed rewrite is told as any write's (diagnostics), the next one tries again
+            // expire; a failed rewrite is told as any write's (notifications), the next one tries again
             let _ = w.at(tid, key.clone()).path(path.clone()).overwrite(&v).and_then(|()| w.commit().map(drop));
             drop(h);
             renew(db, alive, tid, key, path, v, every);

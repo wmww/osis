@@ -314,3 +314,114 @@ admin aspect retention^.0: retention_setting;
 /// Written by a request to purge by name or by author; the time is all it says.
 aspect purge.0: timestamp;
 
+
+// ---- Notifications ----
+// What a node tells its user (spec/sync-set.md §1): fires on its own node thing, by the node.
+// They name things, actors and commits, never a value of another thing.
+
+/// The side of a fork a node takes (`fork`): the removal's author's, or the removed holder's.
+type fork_side = enum {
+    author 0,
+    holder 1,
+};
+
+/// Why data from another node was refused.
+type refusal = enum {
+    /// Not a well-formed commit, or failing its own checks.
+    malformed 0,
+    /// One session's counters used twice.
+    double_signed 1,
+    /// A creation record colliding with a held one for the same tid.
+    colliding_record 2,
+};
+
+/// What about the local store.
+type store_report = enum {
+    /// A store file others can read.
+    readable 0,
+    /// A commit set aside for a fault of this build or of damaged storage, tried again at the
+    /// next open.
+    fault 1,
+    /// The last session ended without closing.
+    unclosed 2,
+};
+
+/// What happened, with what it names.
+type notification_kind = enum {
+    /// A fork found (spec/validity.md §5.1): `author` removed `holder` on `target` in `op` of
+    /// `commit`; `side`: the side this node took.
+    fork 0 (struct {
+        target 0: weak,
+        author 1: weak,
+        holder 2: any,
+        commit 3: blob,
+        op 4: int,
+        side 5: option<fork_side>,
+    }),
+    /// This node can read nothing new of `thing` until a holder gives it the keys.
+    stranded 1 (struct {
+        thing 0: weak,
+    }),
+    /// Data from another node refused; `author` where the commit names one.
+    refused 2 (struct {
+        reason 0: refusal,
+        author 1: option<weak>,
+        things 2: set<weak>,
+        commit 3: option<blob>,
+    }),
+    store 3 (struct {
+        reason 0: store_report,
+        things 1: set<weak>,
+        commit 2: option<blob>,
+    }),
+    /// This node lost read access to `thing`.
+    lost_access 4 (struct {
+        thing 0: weak,
+    }),
+    /// A commit of this node turned invalid after it was written: it no longer reads.
+    own_write_invalid 5 (struct {
+        commit 0: blob,
+        things 1: set<weak>,
+    }),
+    /// A write made in the background could not commit, and waits.
+    uncommitted 6 (struct {
+        things 0: set<weak>,
+    }),
+    /// `thing` holds a strong to `target`, which this node does not hold.
+    not_held 7 (struct {
+        thing 0: weak,
+        target 1: weak,
+    }),
+    /// A stored value of `thing` did not match the reader's type, and read as absent.
+    mismatch 8 (struct {
+        thing 0: weak,
+    }),
+    /// A large value of `thing` could not be read, and read as absent.
+    unreadable 9 (struct {
+        thing 0: weak,
+    }),
+    /// A commit of a newer format than this build reads: it waits, and an update may read it.
+    parked 10 (struct {
+        things 0: set<weak>,
+        commit 1: option<blob>,
+        author 2: option<weak>,
+    }),
+    /// This node's clock and a peer's differ by more than a few seconds.
+    clock_skew 11,
+    /// An app callback panicked.
+    callback 12,
+};
+
+/// One report: the first occurrence, and how many it covers (`count`, from `first` to `last`).
+/// `message` is for a person, `details` for a developer.
+type notification = struct {
+    kind 0: notification_kind,
+    message 1: string,
+    details 2: string,
+    count 3: int,
+    first 4: timestamp,
+    last 5: timestamp,
+};
+
+/// On a node thing: what the node tells its user, fired by the node alone.
+signal notification~0: notification;

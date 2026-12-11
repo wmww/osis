@@ -7,7 +7,6 @@ use crate::flows::{grant_of, people, reopen, send_carried, spread, thing_of};
 use osis_base::{CommitId, Role, Tid};
 use osis_engine::flows::Lowering;
 use osis_engine::local_peer::LocalPeer;
-use osis_engine::Event;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
@@ -93,7 +92,8 @@ fn the_fork(f: &Fork, i: usize) -> osis_engine::sides::ForkInfo {
 }
 
 fn detected(lp: &LocalPeer, i: usize) -> Vec<(Tid, Tid, bool)> {
-    lp.peers[i].drain_events().into_iter().filter_map(|e| if let Event::ForkDetected { holder, author, trust, .. } = e { Some((holder.thing().unwrap(), author, trust)) } else { None }).collect()
+    use osis_schema::core_types::{ForkSide, NotificationKind};
+    lp.peers[i].engine.noted().into_iter().filter_map(|(n, _)| if let NotificationKind::Fork(x) = n.kind { Some((x.holder.thing().unwrap(), x.author.0, x.side == Some(ForkSide::Author))) } else { None }).collect()
 }
 
 // spec/validity.md §5.1 Trust set; notes/forks.md, Detection and sides (first received): a

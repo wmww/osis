@@ -394,3 +394,21 @@ impl Held for Write<'_> {
         Ok(t)
     }
 }
+
+/// The notifications on `db`'s node thing (notes/notifications-design.md), each as its newest
+/// edit reads, oldest first; what is due is written first.
+pub fn notifications(db: &Osis) -> Vec<osis::core::Notification> {
+    db.engine(|_| ());
+    let node = db.node();
+    let q = osis::CommitQuery { from: osis::CommitFrom::Oldest, ..Default::default() };
+    let page = db.at(node, osis::core::NOTIFICATION).fired(&q).unwrap();
+    page.commits.iter().filter_map(|c| match c.at(node, osis::core::NOTIFICATION)?.body {
+        osis::Body::Held(n) => n,
+        _ => None,
+    }).collect()
+}
+
+/// The kinds of `db`'s notifications, with their counts.
+pub fn notified(db: &Osis) -> Vec<(osis::core::NotificationKind, u64)> {
+    notifications(db).into_iter().filter_map(|n| Some((n.kind?, n.count))).collect()
+}

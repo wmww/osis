@@ -95,16 +95,13 @@ fn a_strong_nothing_carries_is_reported() {
         w.commit().unwrap();
         (x, held)
     };
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _d = db.on_diagnostic(move |_, d| tx.send(d).unwrap()).unwrap();
     let never = osis::Tid::from_bytes([7; 15]);
     let mut w = db.write();
     w.hold(x, never).unwrap();
     w.hold(x, held).unwrap();
     w.commit().unwrap().unwrap();
-    db.settle();
-    let told: Vec<_> = rx.try_iter().filter_map(|d| match d {
-        osis::Diagnostic::NotHeld { thing, target, .. } => Some((thing, target)),
+    let told: Vec<_> = crate::common::notified(&db).into_iter().filter_map(|(k, _)| match k {
+        osis::core::NotificationKind::NotHeld(x) => Some((x.thing.0, x.target.0)),
         _ => None,
     }).collect();
     assert_eq!(told, vec![(x, never)]);
@@ -125,44 +122,6 @@ fn a_wait_on_a_thing_never_arrived_runs_on_unlisted() {
         c.advance(60_000);
     }
     assert!(!a.status().unwrap().units.contains_key(&never));
-}
-
-// notes/sync-driver.md, Connection diagnostics (for a log, `osis serve`, `diag --follow`): a node
-// reports each connection up and closed, at both ends, and each failed dial
-// with its address and why.
-#[test]
-fn connections_and_failed_dials_are_diagnostics() {
-    let c = clock();
-    let net = ManualNet::new(c.clone());
-    let b = on(&net, 6, &c);
-    let addr = b.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
-    let gone: osis::Address = format!("peer://127.0.0.1:2#{}", osis_key()).parse().unwrap();
-    let mut o = cfg(7, MemStore::new(), &c);
-    o.app.internals.net = Some(net.clone());
-    o.cfg.dial = vec![addr.clone(), gone.clone()];
-    let a = osis::internals::create(o).unwrap();
-    let lines = |db: &Osis| {
-        let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
-        let s = seen.clone();
-        let sub = db
-            .on_diagnostic(move |_, d| {
-                if let osis::Diagnostic::Connection { detail } = d {
-                    s.lock().unwrap().push(detail);
-                }
-            })
-            .unwrap();
-        (seen, sub)
-    };
-    let ((at_a, _sa), (at_b, _sb)) = (lines(&a), lines(&b));
-    net.run();
-    a.settle();
-    b.settle();
-    let (at_a, at_b) = (at_a.lock().unwrap().clone(), at_b.lock().unwrap().clone());
-    let has = |v: &[String], parts: &[&str]| v.iter().any(|l| parts.iter().all(|p| l.contains(p)));
-    assert!(has(&at_a, &["up: dialed", &addr.to_string()]), "{at_a:?}");
-    assert!(has(&at_a, &["closed: shares nothing"]), "{at_a:?}");
-    assert!(has(&at_a, &["dial to", &gone.to_string(), "failed: unreachable"]), "{at_a:?}");
-    assert!(has(&at_b, &["up: accepted"]) && has(&at_b, &["closed: ended"]), "{at_b:?}");
 }
 
 // spec/sync-opens.md §1 (where to dial), notes/api-design.md (explicit where a wrong default is

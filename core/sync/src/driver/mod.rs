@@ -511,7 +511,7 @@ impl Node {
                     (false, _) => "accepted".into(),
                 };
                 let detail = format!("{} up: {how}", conn_name(conn));
-                self.report_conn(conn, detail);
+                log_conn(&detail);
                 if dialed {
                     self.driver.dials.up(conn);
                 }
@@ -742,7 +742,7 @@ impl Node {
             (None, None) => String::new(),
         };
         if !detail.is_empty() {
-            self.report_conn(conn, detail);
+            log_conn(&detail);
         }
         let s = self.driver.sessions.remove(conn);
         self.driver.dials.ended(conn, lost, self.mono);
@@ -765,21 +765,6 @@ impl Node {
         // a store failure closes the node, whose next start drops the same entries
         let r = self.store.gone(crate::store::Source::Conn(conn));
         r.or_fail(&mut self.engine, &self.store);
-    }
-
-    /// A connection came up or ended, or a dial failed (`DiagnosticKind::Connection`): for a log
-    /// (`osis serve`, `diag --follow`), never read back. Rate-limited per remote: a dial per
-    /// address dialed (this node's own dials, as many as its dial set), every accepted
-    /// connection together and every client one together (unproven when they come up: a remote
-    /// opening and dropping them floods only their bucket, never a dial failure).
-    fn report_conn(&mut self, conn: ConnId, detail: String) {
-        let remote = match self.driver.dials.dialed_to(conn) {
-            Some(to) => osis_blob::address_to_text(&to).into_bytes(),
-            None if conn.accepted() => b"accepted".to_vec(),
-            None if conn.0 & ConnId::CLIENT != 0 => b"client".to_vec(),
-            None => b"dialed".to_vec(),
-        };
-        self.engine.report_from(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::Connection, tids: Vec::new(), commit: None, peer: None, detail }, remote);
     }
 
     /// Every module settled, again while one acted or the engine's per-entry values moved:
@@ -974,7 +959,13 @@ impl Node {
     }
 }
 
-/// How a connection is named in a diagnostic: `d` dialed, `a` accepted, `c` the owner's client
+/// A connection came up or ended, or a dial failed: for a log (`tracing`), never read back and
+/// never a notification (notes/notifications-design.md, Kinds).
+fn log_conn(detail: &str) {
+    tracing::info!(target: "osis::sync", "{detail}");
+}
+
+/// How a connection is named in the log: `d` dialed, `a` accepted, `c` the owner's client
 /// connection, then its number.
 fn conn_name(c: ConnId) -> String {
     let (tag, n) = if c.accepted() {

@@ -107,6 +107,15 @@ pub mod core {
     /// (`settings_thing()`).
     pub use osis_schema::core_types::SETTINGS;
     pub use osis_schema::core_types::{Caps, ThingCaps};
+    /// On a node thing (`node()`): what the node tells its user, fired by the node alone and
+    /// read by it alone: errors and warnings about its data, its peers and its store, each a
+    /// `Notification` naming what it is about. Listen with `at(db.node(), NOTIFICATION).on_fire`,
+    /// list with `fired`; a report's later occurrences raise its `count`, an edit of the same
+    /// fire (`versions`). Kept as the node thing's `RETENTION` says (written at first start; a
+    /// setting keeping none turns them off). A kind this build does not know reads as `kind:
+    /// None`, its `message` and `details` still there.
+    pub use osis_schema::core_types::NOTIFICATION;
+    pub use osis_schema::core_types::{About, ForkFound, ForkSide, NotHeld, Notification, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Things};
 }
 
 /// Which calls each key kind takes, checked at compile time: value operations do not compile on

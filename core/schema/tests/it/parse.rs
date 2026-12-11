@@ -19,11 +19,11 @@ fn core_schema_parses() {
     for ak in [
         "aspects.0", "created.0", "roles.0", "keys.0", "actor.0", "secrets.0", "dial.0", "settings^.0", "dial_on^.0", "caps^.0",
         "clients^.0", "name.0", "body.0", "tag.0", "holds.0", "addenda.0", "retention^.0",
-        "purge.0",
+        "purge.0", "notification~0",
     ] {
         assert!(aks.contains(&ak), "{ak}");
     }
-    assert_eq!(aks.len(), 18);
+    assert_eq!(aks.len(), 19);
     let holders = &s.aspects["roles.0"];
     assert_eq!(holders.purge_by, PurgeBy::Admin);
     assert_eq!(s.aspects["created.0"].purge_by, PurgeBy::Admin);

@@ -7,7 +7,7 @@ use std::borrow::Borrow;
 use crate::watch::{Callback, Change, Delivery, Filter, Msg, Origin, ReadAt, Subscription, Watch, digest};
 use crate::commit_id::{CommitId, CommitPos};
 use osis_base::{Ak, Role, Tid, Ts, Value, Time};
-use osis_engine::{Diagnostic, Engine};
+use osis_engine::{Engine, Note};
 use osis_schema::{AspectKey, ValueKey};
 use crate::track::{thing, thing_key};
 use osis_schema::{Codec, Path, PathError, PathErrorKind, Schema, Step, Type, misplaced_link, type_at, typed_read, value_at};
@@ -149,15 +149,15 @@ fn read_depth(path: &Path) -> usize {
     path.0.iter().map(|s| if matches!(s, Step::Case(_) | Step::Elem(_)) { 2 } else { 1 }).sum()
 }
 
-/// The diagnostic for a stored value of `tid`'s `ak` that a typed read could not decode.
-pub(crate) fn mismatch(tid: Tid, ak: &Ak, e: &PathError) -> Diagnostic {
-    Diagnostic { kind: osis_engine::DiagnosticKind::Mismatch, tids: vec![tid], commit: None, peer: None, detail: format!("{ak}: type error at {}: {}", e.path, e.kind) }
+/// The notification for a stored value of `tid`'s `ak` that a typed read could not decode.
+pub(crate) fn mismatch(tid: Tid, ak: &Ak, e: &PathError) -> Note {
+    Note::mismatch(tid, format!("{ak}: type error at {}: {}", e.path, e.kind))
 }
 
 /// A typed decode of stored data (notes/api.md Typed reads): a value that does not match the
-/// reader's type reads as absent and reports a `Mismatch` diagnostic. Stored data is others'
+/// reader's type reads as absent and reports a `mismatch` notification. Stored data is others'
 /// input; a caller cannot act on an error (the untyped read shows the value).
-pub(crate) fn lenient<T>(tid: Tid, ak: &Ak, r: std::result::Result<T, PathError>, report: impl FnOnce(Diagnostic)) -> Option<T> {
+pub(crate) fn lenient<T>(tid: Tid, ak: &Ak, r: std::result::Result<T, PathError>, report: impl FnOnce(Note)) -> Option<T> {
     r.map_err(|e| report(mismatch(tid, ak, &e))).ok()
 }
 
@@ -218,7 +218,7 @@ impl Reader<'_> {
     }
 
     /// `v` (of `tid`'s `ak`) materialized up to the bound; an unreadable link reads as absent at
-    /// its position with an `Unreadable` diagnostic (spec/data-model.md §6), `None` when it is
+    /// its position with an `unreadable` notification (spec/data-model.md §6), `None` when it is
     /// `v` itself or the enum `v` is. A blob not held is noted: its arrival re-delivers the aspect
     /// to watches (`Engine::missed_blob`).
     fn materialize(&mut self, tid: &Tid, ak: &Ak, v: Value, path: &Path) -> Result<Option<Value>> {
@@ -230,7 +230,7 @@ impl Reader<'_> {
         if !bad.is_empty() {
             // each kind of failure once: the detail stays small however many links fail
             let why = bad.iter().map(|e| e.to_string()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join("; ");
-            self.e.report(Diagnostic { kind: osis_engine::DiagnosticKind::Unreadable, tids: vec![*tid], commit: None, peer: None, detail: format!("{ak}: {} link(s) read as absent: {why}", bad.len()) });
+            self.e.notify(Note::unreadable(*tid, format!("{ak}: {} link(s) read as absent: {why}", bad.len())));
         }
         Ok(v)
     }
@@ -260,7 +260,7 @@ impl Reader<'_> {
     }
 
     /// A typed read: `None` when absent, and when the stored value
-    /// does not match the key's type (a `Mismatch` diagnostic).
+    /// does not match the key's type (a `mismatch` notification).
     pub fn get<K: AspectKey>(&mut self, tid: Tid, key: &K) -> Result<Option<K::T>> {
         let ak = ak_of(key)?;
         let (t, Some(raw)) = self.raw(tid, &ak)? else { return Ok(None) };
@@ -274,17 +274,17 @@ impl Reader<'_> {
                 None => return Ok(None),
             },
         };
-        Ok(lenient(t, &ak, key.decode(&v), |d| self.e.report(d)))
+        Ok(lenient(t, &ak, key.decode(&v), |d| self.e.notify(d)))
     }
 
     /// `v`, of `tid`'s `ak` at `path` (type `ty`, `atomic` inside a set element or map key),
-    /// materialized; `None` with a `Mismatch` diagnostic when it holds a link where the type takes
+    /// materialized; `None` with a `mismatch` notification when it holds a link where the type takes
     /// none (spec/data-model.md §6): a mismatch like any other, never fetched. An unreadable link
     /// where the type takes one reads as absent at its position (`materialize`).
     #[allow(clippy::too_many_arguments)]
     fn materialize_typed(&mut self, tid: Tid, ak: &Ak, s: &Schema, v: Value, ty: &Type, atomic: bool, path: &Path) -> Result<Option<Value>> {
         if misplaced_link(s, &v, ty, atomic) {
-            self.e.report(mismatch(tid, ak, &PathError::new(path.clone(), PathErrorKind::Mismatch { expected: "no link here" })));
+            self.e.notify(mismatch(tid, ak, &PathError::new(path.clone(), PathErrorKind::Mismatch { expected: "no link here" })));
             return Ok(None);
         }
         self.materialize(&tid, ak, v, path)
@@ -309,7 +309,7 @@ impl Reader<'_> {
 
     /// The value at `path` inside an aspect (typed projection through the key's schema when it
     /// has one); `None` when the path leads nowhere or the value there does not match the
-    /// schema (a `Mismatch` diagnostic). A path the schema does not have fails `Type`. Only
+    /// schema (a `mismatch` notification). A path the schema does not have fails `Type`. Only
     /// that position is read and materialized.
     pub fn get_path<K: AspectKey>(&mut self, tid: Tid, key: &K, path: &Path) -> Result<Option<Value>> {
         let ak = ak_of(key)?;
@@ -320,7 +320,7 @@ impl Reader<'_> {
         let (t, atomic) = type_at(s, ty, path)?;
         if let Some(sub) = self.raw_at(tid, &ak, path)? {
             let Some(sub) = self.materialize_typed(tid, &ak, s, sub, &t, atomic, path)? else { return Ok(None) };
-            return Ok(lenient(tid, &ak, typed_read(s, &sub, &t), |d| self.e.report(d)));
+            return Ok(lenient(tid, &ak, typed_read(s, &sub, &t), |d| self.e.notify(d)));
         }
         // an absent struct field reads as its default (spec/versioning.md §5): project the parent
         let Some((Step::Field(id), parent)) = path.0.split_last() else { return Ok(None) };
@@ -328,7 +328,7 @@ impl Reader<'_> {
         let Some(sub) = self.raw_at(tid, &ak, &parent)? else { return Ok(None) };
         let (pt, atomic) = type_at(s, ty, &parent)?;
         let Some(sub) = self.materialize_typed(tid, &ak, s, sub, &pt, atomic, &parent)? else { return Ok(None) };
-        let Some(projected) = lenient(tid, &ak, typed_read(s, &sub, &pt), |d| self.e.report(d)) else { return Ok(None) };
+        let Some(projected) = lenient(tid, &ak, typed_read(s, &sub, &pt), |d| self.e.notify(d)) else { return Ok(None) };
         Ok(value_at(&projected, &Path(vec![Step::Field(*id)])).cloned())
     }
 
@@ -606,22 +606,6 @@ impl Osis {
             })
         }))
     }
-
-    /// Calls `f` with every diagnostic (deduped and rate-limited). On a thin client, those
-    /// of its node: while it cannot be reached none come, and
-    /// `status` says so; a session the node has ended fails as its calls do.
-    pub fn on_diagnostic(&self, mut f: impl FnMut(&Osis, crate::Diagnostic) + Send + 'static) -> Result<Subscription> {
-        if let Some(at) = self.process_at("on_diagnostic")? {
-            return self.remote_diagnostics(&at, f);
-        }
-        Ok(self.subscribe(Filter::Diagnostics, false, |_| {
-            Box::new(move |db, d| {
-                if let Delivery::Diagnostic(x) = d {
-                    f(db, x.into())
-                }
-            })
-        }))
-    }
 }
 
 /// Where a typed path read at another node reads: the path, or for a struct field its struct
@@ -634,7 +618,7 @@ fn remote_path_parts(s: &Schema, ty: &Type, path: &Path) -> (Path, Option<u64>) 
 }
 
 /// `v`, read untyped at `from` (`remote_path_parts`), projected through the schema, then its
-/// `field`; `None` when it does not match (no diagnostic here: the node holds the data).
+/// `field`; `None` when it does not match (no notification here: the node holds the data).
 fn project(s: &Schema, ty: &Type, from: &Path, field: Option<u64>, tid: Tid, ak: &Ak, v: &Value) -> Option<Value> {
     let (t, _) = type_at(s, ty, from).ok()?;
     let p = lenient(tid, ak, typed_read(s, v, &t), |_| {})?;
@@ -680,7 +664,7 @@ impl<'d, K: ValueKey, H: Borrow<ReadOnly>> AspectRef<'d, K, H> {
         let ak2 = ak.clone();
         let v = self.ro().read_value(tid, &ak, value_key(tid, &ak, &Path::root()), ReadAt::new(move |r| r.value(tid, &ak2)))?;
         let db = self.ro();
-        Ok(v.and_then(|x| lenient(tid, &ak, self.key.decode(&x), |d| db.engine(|e| e.report(d)))))
+        Ok(v.and_then(|x| lenient(tid, &ak, self.key.decode(&x), |d| db.engine(|e| e.notify(d)))))
     }
 
     /// A position inside the value.
@@ -734,9 +718,9 @@ impl Osis {
         }))
     }
 
-    /// Reports a diagnostic at this node.
-    fn report(&self, d: Diagnostic) {
-        self.engine(|e| e.report(d))
+    /// Notes a notification at this node.
+    fn report(&self, n: Note) {
+        self.engine(|e| e.notify(n))
     }
 }
 
@@ -774,12 +758,12 @@ impl<'d, K: ValueKey + Clone + Send + 'static, H: Borrow<ReadOnly>> PathRef<'_, 
     }
 
     /// The value at the path as `U`; one bad element of a large collection reads as absent
-    /// alone (a `Mismatch` diagnostic).
+    /// alone (a `mismatch` notification).
     pub fn get<U: Codec>(&self) -> Result<Option<U>> {
         let Some(v) = self.value()? else { return Ok(None) };
         let db = self.a.ro();
         let ak = ak_of(&self.a.key)?;
-        Ok(lenient(self.a.tid, &ak, U::from_value(&v), |d| db.engine(|e| e.report(d))))
+        Ok(lenient(self.a.tid, &ak, U::from_value(&v), |d| db.engine(|e| e.notify(d))))
     }
 }
 

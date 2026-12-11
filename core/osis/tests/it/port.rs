@@ -224,7 +224,8 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     u(cl.add_client(cl.node(), None).map(drop));
     u(cl.clients().map(drop));
     u(cl.grant(t, w.client, Role::Read, osis::GrantOpts::default()));
-    u(cl.on_diagnostic(|_, _| {}).map(drop));
+    // the node thing is the node's alone (notes/notifications-design.md, Who reads them)
+    assert!(cl.at(cl.node(), osis::core::NOTIFICATION).fired(&Default::default()).unwrap().commits.is_empty());
     u(cl.make_link(t, Role::Read, cl.author(), Default::default()).map(drop));
     u(cl.publish_dial_on(&[t]));
     u(cl.links().map(drop));
@@ -927,22 +928,30 @@ fn a_dropped_wait_ends_at_the_node_notes_client_port() {
     assert_eq!(osis::internals::port_waits(&a), 0);
 }
 
-// notes/client-port.md §2: `on_diagnostic` through a socket client hears the node's
-// diagnostics (here: a callback of the node's that panicked).
+// notes/client-port.md §2, notes/notifications-design.md (Who reads them): a main session listening
+// on the node thing's notifications through a socket hears the node's (here: a callback of the
+// node's that panicked), by the commit listener filter like any fire.
 #[test]
-fn diagnostics_through_a_socket_notes_client_port() {
+fn notifications_through_a_socket_notes_client_port() {
     let c = clock();
     let net = ManualNet::new(c.clone());
     let (_dir, a, cl) = daemon(&net, &c, 1, "port-diag");
     let (tx, rx) = channel();
-    let _d = cl.on_diagnostic(move |_, d| tx.send(d).unwrap()).unwrap();
+    let node = cl.node();
+    let _d = cl.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| tx.send(e).unwrap()).unwrap();
     let t = a.commit_with(|w| w.create_held()).unwrap();
     let _p = a.at(t, v()).on_change(|_, ch| assert!(ch.value != Ok(Some(Value::Int(9))), "a callback that panics")).unwrap();
     crate::common::commit_with(&a, |w| w.at(t, v()).set(&Value::Int(9)));
     a.settle();
     cl.settle();
-    let got: Vec<_> = rx.try_iter().collect();
-    assert!(got.iter().any(|d| matches!(d, osis::Diagnostic::Callback { .. })), "{got:?}");
+    let got: Vec<_> = rx.try_iter().filter_map(|e| match e {
+        osis::CommitEvent::Commit { commit: Some(c), .. } => match c.at(node, osis::core::NOTIFICATION)?.body {
+            osis::Body::Held(n) => n?.kind,
+            _ => None,
+        },
+        _ => None,
+    }).collect();
+    assert!(got.contains(&osis::core::NotificationKind::Callback), "{got:?}");
 }
 
 // spec/sync-set.md §1 (Node thing): a main session acts as its node, so it holds and lets go of
@@ -1002,7 +1011,6 @@ fn a_main_session_makes_the_nodes_calls() {
     assert!(a.links().unwrap().is_empty());
     assert_eq!(cl.retained_copies().unwrap(), a.retained_copies().unwrap());
     assert_eq!(cl.forks().unwrap(), a.forks().unwrap());
-    let _d = cl.on_fork(|_, _| {}).unwrap();
     cl.publish_dial_on(&[t]).unwrap();
     assert!(cl.remove_client(x).unwrap());
     assert!(a.clients().unwrap().is_empty());

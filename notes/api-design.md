@@ -47,13 +47,13 @@ The right shape drifts as an area grows, and adding to what exists is always eas
 
 ## Standing rules
 Collected from notes/api.md and notes/client-port.md.
-- **Plain values and listeners**, no CRDT concepts, no conflict UI. A lost concurrent write looks like any last-writer-wins loss. No correctness depends on surfacing something to a user; diagnostics are informational.
+- **Plain values and listeners**, no CRDT concepts, no conflict UI. A lost concurrent write looks like any last-writer-wins loss. No correctness depends on surfacing something to a user; notifications are informational.
 - **Atomic, not isolated.** A write is one commit or is refused. Concurrent commits merge, so an app's invariants must hold under merge.
 - **Storage is invisible.** Nothing an app can observe depends on how osis stores or keys a thing; the docs may say where a cost differs.
 - **Untyped access works** on any stored data. Large values are usable both materialized and streamed; there must be tools to read, edit and listen to one without materializing it.
 - **Local and synchronous.** Every data operation completes against the local store with nobody online, so it is a plain synchronous call. Only what waits for another node is `async`, and those futures are runtime-agnostic. They take no timeout: a wait lasts until it is done or dropped, a caller wraps it in its own runtime's timeout, and dropping one leaves nothing half done. A wait that is sure never to finish fails instead; one on `Stranded` fails too, though it is not sure never to finish.
 - **Explicit where a wrong default is silent.** Where a default is safe, default it.
-- **One `Error` enum** with stable categories. What is absent reads as `None`. Stored data never fails a read on typed grounds: another writer's odd value reads as `None` with a `Mismatch` diagnostic. Peer-caused problems are diagnostics, never errors.
+- **One `Error` enum** with stable categories. What is absent reads as `None`. Stored data never fails a read on typed grounds: another writer's odd value reads as `None` with a `mismatch` notification. Peer-caused problems are notifications (fires on the node thing), never errors.
 - **Never faked.** A call that cannot be answered says so. A connection failure is `Network`, never another source's answer and never a default value. A call that may fail returns `Result`.
 - **Listeners fire for local changes too**, in commit order, after the commit is durable. No callback runs under a lock, and any API call is allowed inside a callback.
 - **Roles are checked locally** before signing: a write is never emitted to be un-merged elsewhere.

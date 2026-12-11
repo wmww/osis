@@ -39,7 +39,6 @@
 use crate::engine::write::{MayWrite, may_write_on, writable_split};
 use crate::engine::{Core, Engine, Step, Tx};
 use crate::error::Result;
-use crate::events::{Diagnostic, DiagnosticKind};
 use osis_base::{CommitId, Role, Tid, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
 use osis_schema::Codec;
@@ -216,7 +215,7 @@ impl Decides {
 /// Writes every addendum owed: gathers the removals due (`Indexes::addenda_due`), then decides
 /// every followed removal whose reads moved (`Core::addenda_owed`) and writes what one owes, each
 /// removal's addenda in a step of its own (`Tx::step`): one that fails leaves nothing, is
-/// reported (`DiagnosticKind::OwnWriteFailed`) and is decided again at the next call. An addendum
+/// reported (an `uncommitted` notification) and is decided again at the next call. An addendum
 /// owed on a thing outside the node closure, or one this node may write on only once its minting
 /// or keys arrive, is decided again when that moves, as any other read of the decide.
 pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
@@ -342,7 +341,7 @@ fn decide_due(tx: &mut Tx<'_>, ds: &mut Decides) -> Result<()> {
 
 /// Reports a judgement or write of removal `r`'s addenda failing.
 fn report(tx: &mut Tx<'_>, r: CommitId, e: &crate::Error) {
-    tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::OwnWriteFailed, tids: Vec::new(), commit: Some(r), peer: None, detail: e.to_string() }, tx.core.mono);
+    tx.core.events.notify(crate::Note::uncommitted(Vec::new(), format!("addenda answering removal {}: {e}", osis_base::hex::encode(&r.0))), tx.core.mono);
 }
 
 /// What removal `r` owes at this node and may write now (`Owes`; `Core::addenda_owed` follows

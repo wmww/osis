@@ -215,8 +215,6 @@ fn forks_listed_told_and_chosen() {
     crate::common::told(&a, &c, g);
     b.set_role(g, a.author(), None, SetRoleOpts::default()).unwrap();
     a.set_role(g, b.author(), None, SetRoleOpts::default()).unwrap();
-    let (tx, rx) = std::sync::mpsc::channel();
-    let _sub = c.on_fork(move |_, d| drop(tx.send(d))).unwrap();
     deliver(&b, &c);
     deliver(&a, &c);
     deliver(&a, &b);
@@ -224,13 +222,23 @@ fn forks_listed_told_and_chosen() {
     c.settle();
     let holds = |db: &osis::Osis, x: osis::Tid| db.grants(g).unwrap().contains_key(&x);
     assert!(!holds(&c, a.author()) && holds(&c, b.author()), "b's removal was here first");
-    let told = rx.try_iter().last().expect("told");
-    let osis::Fork::Removal { author, holder, side, chosen, .. } = told.clone();
+    let (listed, _) = c.forks().unwrap();
+    assert_eq!(listed.len(), 1, "{listed:?}");
+    let told = listed[0].clone();
+    let osis::Fork::Removal { author, holder, side, chosen, commit, .. } = told.clone();
+    // told as a `fork` notification naming it, with the side taken
+    let forks: Vec<_> = crate::common::notified(&c).into_iter().filter_map(|(k, n)| match k {
+        osis::core::NotificationKind::Fork(x) => Some((x, n)),
+        _ => None,
+    }).collect();
+    assert_eq!(forks.len(), 1, "{forks:?}");
+    let (x, _) = &forks[0];
+    let side_told = if x.side == Some(osis::core::ForkSide::Author) { osis::Side::Author } else { osis::Side::Holder };
+    assert_eq!((x.target.0, x.author.0, x.holder.thing(), osis::CommitId::from(x.commit), side_told), (g, author, Some(holder), commit, side));
     assert!((author, holder) == (a.author(), b.author()) || (author, holder) == (b.author(), a.author()), "one of the two removals: {told:?}");
     // the side a stands on: the author's of a's removal, the holder's of b's
     let (a_side, b_side) = if author == a.author() { (osis::Side::Author, osis::Side::Holder) } else { (osis::Side::Holder, osis::Side::Author) };
     assert_eq!((side, chosen), (b_side, false), "b's side, by the removal held first");
-    assert_eq!(c.forks().unwrap(), (vec![told.clone()], 0));
     let id: osis::ForkId = told.id().to_string().parse().unwrap();
     assert_eq!(id, told.id());
     c.choose_side(id, a_side).unwrap();

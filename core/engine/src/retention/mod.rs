@@ -427,7 +427,7 @@ pub(super) fn carries(core: &State, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
 /// role commit's (the role timeline and the possible holders read every held grant write, of any
 /// validity, spec/validity.md §1, spec/commits.md §4; a unit holds and promotes the commit
 /// whole, spec/sync-deposits.md §2) and a part of this node's own commit (its user is told the write was
-/// refused and may write it again from it, `DiagnosticKind::OwnWriteInvalid`). A memory part
+/// refused and may write it again from it, an `own_write_invalid` notification). A memory part
 /// goes as a durable one: its commit stays known while an entry of it is (`forgettable`).
 fn goes_invalid(core: &State, c: &CommitId, m: &crate::engine::Meta, ai: usize) -> bool {
     m.holds(ai) && drops_invalid(core, c, m, ai)

@@ -13,7 +13,7 @@
 - A **thing** holds aspects and nothing else.
 - A thing's **creation record** names either its mint admin (spec/permissions.md §1.3 Mint admin) or a signing key that is admin in its place (spec/permissions.md §1.3 Record's key), a 32-byte random nonce, and optionally a link target (spec/links.md §1 Link) and an `expires` (spec/history.md §11 Destruction). Layout: spec/wire.md §3; a link key's nonce: spec/crypto.md §3.
 - A **tid** is the first 120 bits of BLAKE3 over the canonical encoding of the creation record. Text form: 20 characters of unpadded base64url, prefixed `osis://` where ambiguous or user-visible.
-- A node checks a record by hashing it when it receives the thing's data. A received record hashing to a tid whose different record the node holds is bad input: the node keeps the held one, ignores the new one and reports a diagnostic, never panicking.
+- A node checks a record by hashing it when it receives the thing's data. A received record hashing to a tid whose different record the node holds is bad input: the node keeps the held one, ignores the new one and reports a notification (spec/sync-set.md §1 Notifications), never panicking.
 - A thing never changes its record; its admins change by grants. It exists while minted (spec/history.md §11 Destruction).
 - A tid is never a value: a value names a thing only by a reference (§8), which may dangle.
 
@@ -86,7 +86,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 - Each chunk and interior node is a blob encrypted under a fresh random key (spec/sync-store.md §1). A **link** is (keyed content hash of the subtree, blob ID, suite byte || 32-byte blob key, the blob's 16-byte prefix salt) (spec/crypto.md §5); a decoder rejects any other shape. The root's content hash is a function of the value's canonical bytes alone (spec/wire.md §6); a link's salt is its writer's claim, unchecked when reading.
 - Two large values are equal iff their keyed content hashes are, whatever their link bytes.
 - A link stands only where the type takes one: a blob, string or `any` position, or a set element or map key (or a position inside one) whose type is not **small**. Small types cannot exceed `CHUNK_THRESHOLD`: `bool`, `int`, `float`, `strong`, `weak`, `ref`, counter, max, min, and an enum none of whose cases has a payload. A link anywhere else is a type mismatch (spec/versioning.md §5), reported by a typed read without fetching it; in a core aspect it is bad input (spec/crdt.md §3.3 rule 7).
-- A read that materializes a link it cannot read (a blob of its tree not held, a blob ID nothing holds, a blob failing to decrypt or verify under the thing's dedup secret, spec/crypto.md §5, or a value nesting deeper than its position leaves room for, §5) MUST fail only that position, reporting a diagnostic:
+- A read that materializes a link it cannot read (a blob of its tree not held, a blob ID nothing holds, a blob failing to decrypt or verify under the thing's dedup secret, spec/crypto.md §5, or a value nesting deeper than its position leaves room for, §5) MUST fail only that position, reporting a notification (spec/sync-set.md §1 Notifications):
   - the link reads as absent, and so do its list or set element, its map entry or struct field, and an enum whose payload it is; at the aspect root the aspect reads absent; the rest of the value reads;
   - every read applies this alike: typed, untyped, per path and watches;
   - a read of one commit's body (a listed part) holding such a link reads that body whole as not fetched;
@@ -108,7 +108,7 @@ Values are CBOR (RFC 8949) in this profile. A decoder MUST reject anything outsi
 - `holds.0` (`set<ref>`) is a plain container of references. A **tag** is a thing with `holds.0` and `tag.0`: it tags what its `holds.0` references; `tag.0` marks it as one users see.
 
 ## 9. Core schema
-The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types, flags and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable and none is a signal.
+The core aspects form the core schema, evolving under spec/versioning.md. `schema/core.osis` (normative, in the DSL of notes/data-model.md) gives their exact types, flags and default purge-by; `creation`, `signing_key`, `signature`, `kem_key` and `sealed` are laid out in spec/wire.md §3. Core aspects are durable; `notification~0` is the one signal among them.
 - Every thing a core aspect's value names is named by a weak, but `holds.0` holds refs. The zero tid in `roles.0` names the public (spec/permissions.md §1).
 - `creation` holds exactly one of fields 0 and 1 (spec/wire.md §3): `created.0` is typed by that rule, not by the missing-field rule of spec/versioning.md §5.
 - **Role-class aspects** are `roles.0`, `keys.0`, `secrets.0` and `actor.0`: their writes go in role commits (spec/commits.md §2). Role-class aspects, `addenda.0` and `purge.0` have fixed retention (spec/history.md §2 Fixed retention).
@@ -126,6 +126,7 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `settings^.0`, `dial_on^.0` | on the node thing (spec/sync-set.md §1) |
 | `clients^.0` | on the node thing: the clients it serves, by client thing, each an actor (spec/keys.md §1 Actors) acting by its roles (spec/sync-transport.md §6) |
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread, absent the defaults (spec/sync-store.md §5) |
+| `notification~0` | on the node thing: what the node reports to its user, fired by the node alone (spec/sync-set.md §1 Notifications) |
 | `retention^.0` | the thing's setting (spec/history.md §3 The setting), with ordinary retention |
 | `purge.0` | what a purge request resetting nothing writes (spec/history.md §8 Purge) |
 

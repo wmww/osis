@@ -893,12 +893,12 @@ impl Engine {
                 // its compaction alone: it is weighed again once its estimate grows `FACTOR`-fold
                 // (`Trigger::failed`), and the step goes on to the others. Failing the step would
                 // fail every step (the driver closes its connections) for as long as the aspect
-                // stays so. Reported (deduped: once per aspect and error).
+                // stays so. Reported.
                 Err(e) => {
                     osis_base::costs::count("compact: snapshots failed", 1);
                     self.core.compaction.failed(&k);
-                    let d = crate::events::Diagnostic { kind: crate::events::DiagnosticKind::OwnWriteFailed, tids: vec![k.0], commit: None, peer: None, detail: format!("compaction snapshot of {}: {e}", k.1.as_str()) };
-                    self.core.events.diagnostic(d, self.core.mono);
+                    let n = crate::Note::uncommitted(vec![k.0], format!("compaction snapshot of {}: {e}", k.1.as_str()));
+                    self.core.events.notify(n, self.core.mono);
                 }
             }
         }
@@ -1146,15 +1146,17 @@ mod tests {
         }
         // x is weighed first
         p.engine.core.snapshot_fault = Some((t, x.clone()));
-        let rx = p.engine.subscribe();
         osis_base::costs::take();
         // T's (the peer's node thing may be due too)
         let done = p.engine.compactions().unwrap().into_iter().filter(|c| c.0 == t).map(|c| c.1).collect::<Vec<_>>();
         let failed = osis_base::costs::take().iter().find(|c| c.0 == "compact: snapshots failed").map_or(0, |c| c.2);
         assert_eq!(done, std::slice::from_ref(&y), "y compacted, the step not failed");
         assert_eq!(failed, 1);
-        let reported: Vec<_> = rx.try_iter().filter_map(|e| if let crate::events::Event::Diagnostic(d) = e { Some(d) } else { None }).filter(|d| d.kind == crate::events::DiagnosticKind::OwnWriteFailed).collect();
-        assert!(reported.len() == 1 && reported[0].tids == [t] && reported[0].detail.contains("x:m.0"), "reported to the app: {reported:?}");
+        let reported: Vec<_> = p.engine.noted().into_iter().filter_map(|(n, _)| match n.kind {
+            osis_schema::core_types::NotificationKind::Uncommitted(x) => Some((x.things, n.details)),
+            _ => None,
+        }).collect();
+        assert!(reported.len() == 1 && reported[0].0 == crate::events::notices::weaks([t]) && reported[0].1.contains("x:m.0"), "reported to the app: {reported:?}");
         assert!(p.engine.compactions().unwrap().is_empty(), "nothing due until x's next body");
         let weighed = |p: &mut crate::local_peer::Peer, bodies: usize| {
             osis_base::costs::take();

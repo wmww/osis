@@ -13,8 +13,9 @@
 use crate::engine::maps::{JMap, Indexed};
 use crate::engine::{records, Core, Tx};
 use crate::error::{Error, Result};
-use crate::events::{Event, Origin};
-use osis_base::{CommitId, Holder, Tid, Value};
+use crate::events::Origin;
+use osis_schema::core_types::{ForkFound, ForkSide};
+use osis_base::{CommitId, Holder, Tid, Value, Weak};
 use crate::engine::index::Rec;
 use osis_perm::WriteId;
 use std::collections::{BTreeMap, BTreeSet};
@@ -30,7 +31,7 @@ pub struct Side {
     pub chosen: bool,
 }
 
-/// An open fork as the engine reports it (`Engine::forks`, `Event::ForkDetected`):
+/// An open fork as the engine reports it (`Engine::forks`, the `fork` notification):
 /// `author`'s grant write `op` of `commit`, lowering `holder` on `target`, which held writes
 /// `author` had not received void; trusting it turns that around.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -128,7 +129,7 @@ impl Indexed for Sides {
 
 /// Records the default side of every fork held after the timeline update that reported `c`
 /// that has no side recorded (spec/validity.md §5.2 Sides), feeds the trust set to the walk
-/// when one trusts, and reports each fork once (`Event::ForkDetected`). R is trusted when
+/// when one trusts, and notes each fork once (a `fork` notification). R is trusted when
 /// this node made it (Its own: decided at the first update where trusting it matters, which
 /// reads as recording it when made), or when the update brought another party's seed of R and
 /// the reading before applied R, other than as a may-grant grant (Held first); else nothing is
@@ -161,8 +162,11 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
             core.judge_gives([op.0]);
         }
         trusts |= trust;
-        if !told {
-            core.events.queue(Event::ForkDetected { commit: op.0, op: op.1, holder, target, author, trust });
+        // over a thing this node reads: another's roster is not its to show
+        if !told && crate::rotation::node_role(core, &target) >= Some(osis_base::Role::Read) {
+            let side = Some(if trust { ForkSide::Author } else { ForkSide::Holder });
+            let n = crate::Note::fork(ForkFound { target: Weak(target), author: Weak(author), holder, commit: op.0, op: op.1 as u64, side });
+            core.events.notify(n, core.mono);
         }
     }
     if trusts {

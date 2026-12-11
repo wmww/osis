@@ -341,13 +341,20 @@ fn text_edit_random_against_reference() {
     }
 }
 
-/// The `Uncommitted` diagnostics of `db`, as they arrive.
+/// The things of `db`'s `uncommitted` notifications, as they are fired.
 fn uncommitted(db: &Osis) -> (osis::Subscription, Receiver<Tid>) {
     let (tx, rx) = channel();
+    let node = db.node();
     let sub = db
-        .on_diagnostic(move |_, d| {
-            if let osis::Diagnostic::Uncommitted { thing, .. } = d {
-                let _ = tx.send(thing);
+        .at(node, osis::core::NOTIFICATION)
+        .on_fire(move |_, e| {
+            if let osis::CommitEvent::Commit { commit: Some(c), .. } = e
+                && let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body)
+                && let Some(osis::core::NotificationKind::Uncommitted(x)) = n.kind
+            {
+                for t in x.things {
+                    let _ = tx.send(t.0);
+                }
             }
         })
         .unwrap();

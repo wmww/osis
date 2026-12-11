@@ -56,7 +56,7 @@ The wire and blob crates are bytes only: every layout and limit of spec/wire.md 
 ## Policy defaults (non-normative, tune freely)
 - Compaction: every writer runs the trigger each step (notes/engine-retention.md, The compaction trigger); a thing whose admins want its current parts kept says so in its setting (spec/history.md §3 Kept while live).
 - Deposit budget and order: notes/sync-deposits.md. Recommended constants (`TOMBSTONE_LIFETIME`, the deposit budget, `PASS_WAIT_MS`): spec/wire.md §2.
-- Diagnostics: a clock offset of more than a few seconds against a peer (`ClockSkew`, the only use of the estimate: nothing a peer sends moves a node's clock); ephemeral data not synced or not applied for a cap.
+- Notifications: a clock offset of more than a few seconds against a peer (`clock_skew`, the only use of the estimate: nothing a peer sends moves a node's clock); ephemeral data not synced or not applied for a cap.
 
 ## Open
 - **Abuse limits** (deferred until a real problem, Tess): stamps (only writers add content), a deposit budget, caps and rate limits per unit bound a stranger, but any writer can fill a unit's cap with junk a node keeping it in a blind store cannot tell from data. Per-holder limits would need pseudonymous holder keys (linkable, forbidden) or anonymous credentials (zkgroup-class crypto). If paying accounts come, the credential goes to one node bound to (node, unit), never into what is relayed. Relaying: issues/p2p-own.md.

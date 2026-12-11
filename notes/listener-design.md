@@ -20,7 +20,7 @@ Judged against notes/api-design.md and notes/principles.md.
 | `db.at(t, k).writes(&q)` (value key) | `db.at(t, k).on_write(f)` | commits |
 | `db.writes(&scope, &q)` (`Scope::{Thing, Aspects}`) | `db.on_write(&scope, f)` | commits |
 | `db.at(t, s).fired(&q)` (signal key) | `db.at(t, s).on_fire(f)` | commits |
-| diagnostics / `db.forks()` | `db.on_diagnostic(f)` / `db.on_fork(f)` | entries |
+| `db.forks()` | its `fork` notification: `db.at(db.node(), core::NOTIFICATION).on_fire(f)` | commits |
 | a `TextSession`'s text | `session.on_merge(f)` | value (as splices) |
 
 Every listing returns a `CommitPage` and every commit listener gets `CommitEvent`s of the one `Commit`. A listing and its listener share a word, as the act does: `write`/`writes`/`on_write`, `fire`/`fired`/`on_fire`, `get`/`on_change`.
@@ -44,7 +44,7 @@ impl Commit {
 pub struct Part<T> { pub valid: bool, pub body: Body<T>, pub edited: Option<CommitPos> }
 pub enum Body<T> { Held(Option<T>), TooLarge { limit: u64 }, Purged { by: CommitId, author: Option<Tid> }, NotFetched }
 ```
-- **Parts**: every listed part of the commit the caller may read, on any thing, value or signal, with its value from the commit's own body (a superseded one reads as written). `Held(None)`: a removal, or not a whole value of `K::T` (a `Mismatch` diagnostic, as for any typed read; the untyped key shows it). Decoding happens in `at`, so unread parts cost no typed read. `AspectKey` covers both key kinds: reading a part is neither writing nor firing.
+- **Parts**: every listed part of the commit the caller may read, on any thing, value or signal, with its value from the commit's own body (a superseded one reads as written). `Held(None)`: a removal, or not a whole value of `K::T` (a `mismatch` notification, as for any typed read; the untyped key shows it). Decoding happens in `at`, so unread parts cost no typed read. `AspectKey` covers both key kinds: reading a part is neither writing nor firing.
 - **Which parts are listed**, one rule at every address: a part is listed while it is in its aspect's read, or in history (the thing's `retention^.0` setting, until the body leaves it), or purged (`Body::Purged`) where it would otherwise be listed (so never past its expiry), or this node's own invalid write (kept, marked, so its user may write it again). Replaced with no history kept, expired, compacted, another node's invalid body: not listed anywhere, whatever this node still happens to hold. **A commit is listed at an address while it has a listed part there.** An aspect keeping history lists every write until its bound; one keeping none lists only commits still in its read; listing an aspect whose writes keep no history is no error. Every synced node lists the same commits. Ephemeral commits list by the same rule; their kept history is in memory, as their values are. "Replaced" is revert's skip rule (spec/history.md §14): everything the part wrote is overwritten since.
 - Listings, `CommitQuery`, `CommitPage` and `CommitEvent`: notes/api.md Commits. An ephemeral signal is the one commit nobody holds: its `on_fire` event carries it as it arrived, no page shows it.
 - Cost (stated): a listed commit reads all its readable parts; commits touch about 1.1 things. Each changed commit looks up the listeners at its aspects and thing: O(log S + matched) per commit.

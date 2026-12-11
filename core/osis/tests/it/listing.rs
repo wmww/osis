@@ -219,15 +219,12 @@ fn a_commit_shows_every_part_api_commits() {
     assert_eq!(c.at(a, n.clone()), None, "no part there");
     assert_eq!(db.writes(&Scope::Thing(b), &CommitQuery::default()).unwrap().commits.first(), Some(&made), "listed at the other thing too");
     // a mismatching body
-    let (tx, rx) = channel();
-    let _d = db.on_diagnostic(move |_, d| tx.send(d).unwrap()).unwrap();
     let odd = commit_with(&db, |w| w.at(b, key(ak("t:n.0"))).set(&s("not an int")));
     let got = db.at(b, n.clone()).writes(&page(CommitFrom::Newest, 1)).unwrap().commits;
     assert_eq!(got[0].stamp.id, odd.stamp.id);
     assert_eq!(got[0].at(b, n.clone()).unwrap().body, Body::Held(None));
     assert_eq!(part(&got[0], b, &ak("t:n.0")).body, Body::Held(Some(s("not an int"))), "the untyped key shows it");
-    db.settle();
-    assert!(rx.try_iter().any(|d| matches!(d, osis::Diagnostic::Mismatch { .. })), "a mismatch told");
+    assert!(crate::common::notified(&db).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Mismatch(_))), "a mismatch told");
 }
 
 // spec/history.md §3, spec/history.md §13 Listed parts, notes/api.md Commits: delete for everyone: one commit's body

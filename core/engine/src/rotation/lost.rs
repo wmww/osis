@@ -554,7 +554,7 @@ pub(crate) fn without_frozen(core: &Core, blob: osis_commit::CommitBlob) -> osis
     osis_commit::rewrite(&blob, |ai| frozen.contains(&ai))
 }
 
-/// Drops the secrets of `lost` things (diagnostic each) and forgets what only they read; keeps
+/// Drops the secrets of `lost` things (a notification each) and forgets what only they read; keeps
 /// what the rules keep, and erases the held copies (minus `dropped`, the user's) nothing keeps
 /// now. `rejudge`: a role commit may have changed what the held copies hang on.
 fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) -> Result<Vec<Tid>> {
@@ -633,7 +633,7 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
         }
         crate::sync::stranded::drop_asks(tx, a, |_| false)?;
         crate::sync::held::forget_thing(tx, a)?;
-        tx.core.events.diagnostic(crate::Diagnostic { kind: crate::DiagnosticKind::Removed, tids: vec![*a], commit: None, peer: None, detail: if kept.contains_key(a) { "lost read access: secrets dropped, a read-only copy kept" } else { "lost read access: secrets and what only they read dropped" }.into() }, tx.core.mono);
+        tx.core.events.notify(crate::Note::lost_access(*a, if kept.contains_key(a) { "lost read access: secrets dropped, a read-only copy kept" } else { "lost read access: secrets and what only they read dropped" }), tx.core.mono);
     }
     let set: BTreeSet<Tid> = lost.iter().copied().collect();
     crate::retention::forget::forget(tx, crate::retention::forget::Scope::Lost(&set), &held)?;
@@ -815,7 +815,7 @@ pub struct TimedLoss {
 impl Engine {
     /// Drops the secrets of things this node lost read access to, and of what it reached only
     /// through them, and forgets every thing it no longer reads by another path
-    /// (spec/keys.md §15 Lost access), with a diagnostic per thing. Returns them.
+    /// (spec/keys.md §15 Lost access), with a notification per thing. Returns them.
     pub fn drop_lost_secrets(&mut self) -> Result<Vec<Tid>> {
         self.forget_lost(LostScope::All)
     }

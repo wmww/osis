@@ -1,6 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Watches, subscriptions, the dispatcher, diagnostics, two nodes (notes/api.md Watching,
-//! Diagnostics, Footguns closed).
+//! Watches, subscriptions, the dispatcher, notifications, two nodes (notes/api.md Watching,
+//! Notifications, Footguns closed).
 
 use osis::internals::Internals as _;
 use crate::common;
@@ -183,16 +183,20 @@ fn derived_change_on_expiry() {
     assert_eq!((ch.origin, ch.value), (Origin::Derived(DerivedFrom::Expired), Ok(None)));
 }
 
-// notes/api.md Diagnostics: bad input from a peer is a diagnostic, never an error the app
-// must handle beyond the ingest call.
+// notes/notifications-design.md, Who reads them: malformed data from a peer is a `refused`
+// notification, heard by an ordinary `on_fire` on the node thing, never an error the app must
+// handle beyond the ingest call.
 #[test]
-fn diagnostics_reach_subscribers() {
+fn a_malformed_commit_is_a_refused_notification() {
     let db = db(0);
     let (tx, rx) = channel();
-    let _s = db.on_diagnostic(move |_, d| tx.send(d).unwrap()).unwrap();
+    let node = db.node();
+    let _s = db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| tx.send(e).unwrap()).unwrap();
     let _ = db.engine(|e| e.ingest(&[0xff, 0x00, 0x01], Vec::new()));
-    let d = recv(&rx);
-    assert!(matches!(&d, osis::Diagnostic::Handled { detail, .. } if detail.starts_with("BadInput")), "{d:?}");
+    let osis::CommitEvent::Commit { commit: Some(c), .. } = recv(&rx) else { panic!("a fire") };
+    let osis::Body::Held(Some(n)) = c.at(node, osis::core::NOTIFICATION).unwrap().body else { panic!("held") };
+    assert!(matches!(&n.kind, Some(osis::core::NotificationKind::Refused(x)) if x.reason == osis::core::Refusal::Malformed), "{n:?}");
+    assert_eq!((n.count, c.stamp.author), (1, node), "fired by the node");
 }
 
 // notes/api.md Watching, Fixed directions: watches fire on remote writes: a commit made on
@@ -352,21 +356,19 @@ fn errors_not_coalesced() {
     assert!(matches!(w.current(), Err(osis::Error::TooLarge { limit: 1000 })));
 }
 
-// notes/api.md Watching: a panicking callback becomes a diagnostic; the dispatcher lives on.
+// notes/api.md Watching: a panicking callback becomes a notification; the dispatcher lives on.
 #[test]
-fn panicking_callback_is_a_diagnostic() {
+fn panicking_callback_is_a_notification() {
     let db = db(0);
     let k = ak("t:x.0");
     let t = thing(&db);
-    let (dtx, drx) = channel();
-    let _d = db.on_diagnostic(move |_, d| dtx.send(d).unwrap()).unwrap();
     let _p = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(|_, c| assert_eq!(c.origin, Origin::Initial)).unwrap();
     let (tx, rx) = channel();
     let _s = db.at(t, osis::DynamicAspectKey::untyped(k.clone())).on_change(move |_, c| tx.send(c.value).unwrap()).unwrap();
     db.commit_set(t, osis::DynamicAspectKey::untyped(k.clone()), &Value::Int(1)).unwrap();
-    assert!(matches!(recv(&drx), osis::Diagnostic::Callback { .. }));
     db.settle();
     assert_eq!(rx.try_iter().last(), Some(Ok(Some(Value::Int(1)))));
+    assert_eq!(notified(&db), vec![(osis::core::NotificationKind::Callback, 1)]);
 }
 
 // notes/api.md Watching: dropping a Subscription off the dispatcher waits for a call in
@@ -481,7 +483,7 @@ fn pump_dispatcher_runs_callbacks_in_settle() {
 }
 
 // spec/versioning.md §2: a commit from a newer format version waits here as parked, and the app
-// hears so once (`Diagnostic::Parked`, naming the commit): an update may read it. Receiving it again
+// hears so once (a `parked` notification, naming the commit): an update may read it. Receiving it again
 // tells nothing new.
 #[test]
 fn a_parked_commit_is_told_once() {
@@ -500,19 +502,15 @@ fn a_parked_commit_is_told_once() {
         h[0] = V::Int(2);
     }
     let bytes = base::encode(&v);
-    let (tx, diags) = channel();
-    let _d = b.on_diagnostic(move |_, d| {
-        if matches!(d, osis::Diagnostic::Parked { .. }) {
-            tx.send(d).unwrap();
-        }
-    }).unwrap();
     let r = b.engine(|e| e.ingest(&bytes, pk.blobs.clone()).unwrap());
     let osis::internals::engine::Ingested::Parked(id) = r else { panic!("{r:?}") };
-    assert!(matches!(recv(&diags), osis::Diagnostic::Parked { commit: Some(c), .. } if c == osis::CommitId::from(id)));
     b.engine(|e| e.ingest(&bytes, pk.blobs.clone()).unwrap());
     b.engine(|e| e.reexamine().unwrap());
-    b.settle();
-    assert!(diags.try_recv().is_err(), "told once");
+    let parked: Vec<_> = notified(&b).into_iter().filter_map(|(k, n)| match k {
+        osis::core::NotificationKind::Parked(x) => Some((x.commit, n)),
+        _ => None,
+    }).collect();
+    assert_eq!(parked, vec![(Some(id), 1)], "told once");
 }
 
 // Path listeners (notes/listener-design.md, step 5): a path listener is called exactly when the
@@ -539,15 +537,13 @@ fn heard(db: &Osis, rx: &Heard) -> Vec<osis::Result<Option<Value>>> {
 }
 
 // notes/listener-design.md (step 5), notes/api.md Typed reads: a value that does not read as the
-// listener's type reads `None` (a `Mismatch` diagnostic), as `get` reads it; a path the schema
+// listener's type reads `None` (a `mismatch` notification), as `get` reads it; a path the schema
 // does not have fails `Type` at registration.
 #[test]
 fn path_listener_mismatch_reads_none() {
     let db = db(0);
     let t = thing(&db);
     db.commit_set(t, untyped("t:m.0"), &map(&[("a", 1)])).unwrap();
-    let (diag, dx) = channel();
-    let _d = db.on_diagnostic(move |_, d| { let _ = diag.send(d); }).unwrap();
     let (tx, rx) = channel();
     let _s = db.at(t, untyped("t:m.0")).path(osis::p!["a"]).on_change::<i64>(move |_, c| tx.send(c.value).unwrap()).unwrap();
     assert_eq!(recv(&rx), Ok(Some(1)));
@@ -555,7 +551,7 @@ fn path_listener_mismatch_reads_none() {
     assert_eq!(recv(&rx), Ok(None));
     assert_eq!(db.at(t, untyped("t:m.0")).path(osis::p!["a"]).get::<i64>().unwrap(), None, "as get reads it");
     db.settle();
-    assert!(dx.try_iter().any(|d| matches!(d, osis::Diagnostic::Mismatch { .. })));
+    assert!(notified(&db).iter().any(|(k, _)| matches!(k, osis::core::NotificationKind::Mismatch(_))));
     // `note:title.0` is a string: no position inside it
     assert!(matches!(db.at(t, example::TITLE).path(osis::Path(vec![osis::Step::Index(0)])).on_change::<Value>(|_, _| {}), Err(osis::Error::Type { .. })));
 }

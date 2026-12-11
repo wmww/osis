@@ -230,8 +230,8 @@ impl Schema {
             if def.expires == Some(0) {
                 bad(&item, "expires must be positive".into());
             }
-            if core && (markers.ephemeral || markers.signal) {
-                bad(&item, "core aspects are durable and hold a value".into());
+            if core && markers.ephemeral {
+                bad(&item, "core aspects are durable".into());
             }
             // an ephemeral write is purgeable by its writer (spec/commits.md §2)
             if markers.ephemeral && def.purge_by != PurgeBy::default() {

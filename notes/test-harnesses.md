@@ -44,6 +44,7 @@ Every debug-build test runs these, so every test is also an incremental-equals-f
 
 ## Probes of state in the world
 `osis::internals::held_entries(db, unit)`: the entries a node's sync store holds under a unit, with their wraps; the world's `read_secrets` and `opened_by` try a node's read secrets on them (notes/test-design.md, The world). `internals::record_history` and `forensic` (the world's `record`, `forensic`): the forensic attack on a node's `MemStore`.
+`Engine::noted`: the notifications an engine noted and has not closed, each with its count, written or not (engine and sync layer tests, where nothing writes them); an `osis` test reads the node thing's fires instead (tests/it `common::notified`).
 
 ## Module layer hooks
 `#[doc(hidden)] pub` on osis-sync's module types, for their layer tests (notes/test-design.md, Target): `Session::last_ids` (the last request ids given, so a wrap is reachable), `Leave::judged`, `Read::pieces_followed`, `Dials::why`/`work`.

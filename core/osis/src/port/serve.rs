@@ -560,10 +560,8 @@ enum Watched {
     Thing(Tid),
     Grants(Tid),
     Status,
-    Diagnostics,
     Commits(Address),
     Backlinks(Tid, crate::BacklinkQuery),
-    Forks,
     /// A row that waits: its method and arguments.
     Wait(u64, Value),
 }
@@ -578,10 +576,8 @@ fn watched(f: Value) -> Result<Watched> {
         Some(filter::THING) => Form::from_wire(rest).map(|(t,)| Watched::Thing(t)),
         Some(filter::GRANTS) => Form::from_wire(rest).map(|(t,)| Watched::Grants(t)),
         Some(filter::STATUS) => no_args(Watched::Status),
-        Some(filter::DIAGNOSTICS) => no_args(Watched::Diagnostics),
         Some(filter::COMMITS) => Form::from_wire(rest).map(|(a,)| Watched::Commits(a)),
         Some(filter::BACKLINKS) => Form::from_wire(rest).map(|(t, q)| Watched::Backlinks(t, q)),
-        Some(filter::FORKS) => no_args(Watched::Forks),
         Some(filter::WAIT) => {
             let [m, args] = fixed(rest, "filter")?;
             Ok(Watched::Wait(codec::uint(&m, "method")?, args))
@@ -667,13 +663,6 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
             let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.locked(|l| crate::syncing::status_in(l, db.acting)).ok().map(|s| s.to_wire()));
             (first, Filter::Status, tell)
         }
-        Watched::Diagnostics => {
-            let tell: Tell = Box::new(move |_, d| match d {
-                Delivery::Diagnostic(x) => vec![(x.to_wire(), Value::List(Vec::new()))],
-                _ => Vec::new(),
-            });
-            (Value::List(Vec::new()), Filter::Diagnostics, tell)
-        }
         Watched::Commits(a) => {
             let at = a.clone();
             let tell: Tell = Box::new(move |db, d| crate::commits::commit_event(db, &at, d).map(|e| (e.to_wire(), Value::List(Vec::new()))).into_iter().collect());
@@ -686,13 +675,6 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
             // a page that fails to read (storage) tells nothing: the next change reads it again
             let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.read_as().read(db, |r| r.backlinks(t, &q)).ok().map(|p| p.to_wire()));
             (first, filter, tell)
-        }
-        Watched::Forks => {
-            let tell: Tell = Box::new(move |db, d| match d {
-                Delivery::Fork(x) if crate::forks::shown(db, &x) => vec![(x.to_wire(), Value::List(Vec::new()))],
-                _ => Vec::new(),
-            });
-            (Value::List(Vec::new()), Filter::Forks, tell)
         }
         // started by `sub` itself: no dispatcher filter
         Watched::Wait(..) => return Err(Error::Unsupported("a row that waits".into())),
@@ -752,8 +734,8 @@ fn sub(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, max_reply
         Watched::Commits(a) => here_all(&h, &a.things()),
         Watched::Status => Ok(()),
         // the node's own state (spec/wire.md §11.2: main only)
-        Watched::Diagnostics | Watched::Forks | Watched::Wait(..) if who != Who::Main => Err(main_only()),
-        Watched::Diagnostics | Watched::Forks | Watched::Wait(..) => Ok(()),
+        Watched::Wait(..) if who != Who::Main => Err(main_only()),
+        Watched::Wait(..) => Ok(()),
     };
     if let Err(e) = checked {
         return refuse(reply(outcome_of(&e)));

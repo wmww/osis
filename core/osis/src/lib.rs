@@ -327,7 +327,7 @@
 //!
 //! Two admins who remove each other without having seen the other's removal start a fork that
 //! every node settles for itself: `forks` lists them with the side this node took (by default,
-//! whichever removal it held first), `on_fork` tells when one is found, `choose_side` switches.
+//! whichever removal it held first), a `fork` notification (`core::NOTIFICATION`) tells when one is found, `choose_side` switches.
 //!
 //! Lowering or removing a role writes at once. It keeps what this node and every other writer had
 //! received of the holder's work by then (the writers vouch for it); what reached no writer is undone
@@ -447,7 +447,7 @@
 //!
 //! # Errors
 //! One `Error`, with stable categories. Roles are checked before a write is signed, so a write that
-//! fails here was never sent. What another node does wrong is a `Diagnostic`, never an error.
+//! fails here was never sent. What another node does wrong is a notification (`core::NOTIFICATION`), never an error.
 //! ```
 //! # use osis::{Config, MemStore, Osis, Error, Store};
 //! let a = Osis::create(Store::Memory(MemStore::new()), Config::default())?;
@@ -463,7 +463,6 @@
 mod backlinks;
 mod commit_id;
 mod clients;
-mod diagnostic;
 mod error;
 mod handle;
 #[doc(hidden)]
@@ -490,7 +489,6 @@ pub use backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 pub use commit_id::{CommitFrom, CommitId, CommitPos};
 pub use clients::{Client, ClientSecret};
 pub use error::{Error, Result};
-pub use diagnostic::Diagnostic;
 pub use forks::{Fork, ForkId, Side};
 pub use handle::{Close, Config, AppConfig, MemStore, Osis, ReadOnly, Store, WeakOsis};
 pub use net::{Lan, Runtime};

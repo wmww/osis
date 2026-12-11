@@ -70,7 +70,7 @@ pub fn category(e: &Error) -> (i32, &'static str) {
 pub struct Io<'a> {
     pub stdin: &'a mut dyn BufRead,
     pub stdout: &'a mut dyn Write,
-    /// Sent to the thread that prints `-v` diagnostics.
+    /// Sent to the thread that prints `-v` notifications.
     pub stderr: &'a mut (dyn Write + Send),
     /// stdin is a terminal (`edit` opens `$EDITOR`).
     pub tty: bool,

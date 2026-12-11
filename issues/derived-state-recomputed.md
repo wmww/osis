@@ -47,7 +47,7 @@ The count is display only (`SourceStatus::lacking`); waits and held elsewhere ne
 They listen on every role change because `grants(thing)` shows a roster only to a reader of the thing (`Reader::shows_roster`), and a role change on another thing may give or take this reader's read. Fast by construction (notes/principles.md) wants a grants watch woken only by what can change its answer: a role change on the thing, or one changing whether the subscriber reads it (as `role_on` follows the subscriber's role).
 
 ## A failed addendum decided again every transaction
-`addenda::decide_due` wants every removal whose judgement or addendum write failed (`OwnWriteFailed`) again at the next call, so `write_owed` re-decides it in full at the end of every durable transaction until it succeeds. Per-transaction cost grows with the failing removals, not with what changed.
+`addenda::decide_due` wants every removal whose judgement or addendum write failed (an `uncommitted` notification) again at the next call, so `write_owed` re-decides it in full at the end of every durable transaction until it succeeds. Per-transaction cost grows with the failing removals, not with what changed.
 
 A decide that waits (a thing outside the node closure, minting or keys not arrived) is stamped by its reads and decided again only when one moves (`decide`); a failure has no read to wait on. Fix: a failed decide waits for the next change to what it read, as a waiting one does. Not persisted: an open decides each followed removal once.
 

@@ -6,7 +6,7 @@ use crate::commit_id::CommitId;
 use osis_schema::{Path, PathError};
 
 /// What a call can fail with. What is absent reads as `None`, and what another node does wrong is a
-/// `Diagnostic`: neither is an error.
+/// notification (`core::NOTIFICATION`): neither is an error.
 #[derive(Clone, Debug, PartialEq, Eq)]
 // each variant's doc says what its fields are
 #[allow(missing_docs)]
@@ -21,7 +21,7 @@ pub enum Error {
     Permission { tid: Tid, needs: Role },
     /// A typed write's value failed validation at `path` (unknown case, mismatch, missing
     /// field), or a typed path read named a path the key's schema does not have. Stored data
-    /// never fails a read on typed grounds: it reads as absent (`Diagnostic::Mismatch`).
+    /// never fails a read on typed grounds: it reads as absent (a `mismatch` notification).
     Type { path: Path, reason: String },
     /// The value is above `AppConfig::read_limit`; read it by path or stream.
     TooLarge { limit: usize },

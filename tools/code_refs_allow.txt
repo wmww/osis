@@ -71,9 +71,4 @@ Osis::open_link  planned: issues/api-deferred.md (bearer read)
 Tx::header  planned: issues/long-aspect-cost.md
 Try  rejected: notes/api.md (a timeout in the API)
 Value::Large  rejected: notes/api.md
-notification_kind  planned: notes/notifications-design.md
-NOTIFICATION  planned: notes/notifications-design.md
-lost_access  planned: notes/notifications-design.md
-own_write_invalid  planned: notes/notifications-design.md
-clock_skew  planned: notes/notifications-design.md
 sync_stopped  planned: notes/notifications-design.md

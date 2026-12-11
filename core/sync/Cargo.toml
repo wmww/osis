@@ -21,6 +21,8 @@ osis-blob.workspace = true
 osis-proto.workspace = true
 osis-store.workspace = true
 osis-transport.workspace = true
+osis-schema.workspace = true
+tracing.workspace = true
 tokio = { workspace = true, optional = true }
 
 [features]
@@ -31,5 +33,4 @@ driver = ["dep:tokio"]
 [dev-dependencies]
 osis-commit.workspace = true
 osis-crdt.workspace = true
-osis-schema.workspace = true
 osis-transport.workspace = true

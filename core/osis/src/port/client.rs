@@ -747,18 +747,6 @@ impl crate::Osis {
         })
     }
 
-    /// `on_fork` at the node at `at`: each fork it finds while connected.
-    pub(crate) fn remote_forks(&self, at: &Address, mut f: impl FnMut(&crate::Osis, crate::Fork) + Send + 'static) -> Result<Subscription> {
-        let filter = Value::List(vec![Value::uint(super::filter::FORKS)]);
-        self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
-            if let Pushed::Delivery(v) = got
-                && let Ok(d) = crate::Fork::from_wire(v)
-            {
-                f(db, d)
-            }
-        })
-    }
-
     /// `on_status_change` at this thin client's nodes: their statuses merged, once and on each
     /// change. A node that cannot be reached shows as not connected, its things each
     /// `NotConnected`; nothing fails.
@@ -869,19 +857,6 @@ impl crate::Osis {
                 Pushed::Failed(e) => crate::CommitEvent::Ended(e),
             };
             f(db, e);
-        })
-    }
-
-    /// `on_diagnostic` at the node at `at`: each of its diagnostics; none while it cannot be
-    /// reached.
-    pub(crate) fn remote_diagnostics(&self, at: &Address, mut f: impl FnMut(&crate::Osis, crate::Diagnostic) + Send + 'static) -> Result<Subscription> {
-        let filter = Value::List(vec![Value::uint(super::filter::DIAGNOSTICS)]);
-        self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
-            if let Pushed::Delivery(v) = got
-                && let Ok(d) = osis_engine::Diagnostic::from_wire(v)
-            {
-                f(db, d.into());
-            }
         })
     }
 }

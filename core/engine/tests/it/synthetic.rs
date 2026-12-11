@@ -3,11 +3,11 @@
 
 use crate::common;
 use common::*;
-use osis_engine::Event;
 
-// notes/architecture.md §3: diagnostics are deduped.
+// notes/notifications-design.md, Coalescing: one report per (kind, subject), counting each
+// occurrence.
 #[test]
-fn diagnostics_deduped() {
+fn notifications_coalesce() {
     let mut lp = net(2, 0);
     new_thing(&mut lp, 0);
     let pk = lp.packages_for(0, 1).unwrap().pop().unwrap();
@@ -17,6 +17,6 @@ fn diagnostics_deduped() {
     for _ in 0..3 {
         let _ = lp.peers[1].receive(&bad, Vec::new());
     }
-    let d = lp.peers[1].drain_events().into_iter().filter(|e| matches!(e, Event::Diagnostic(_))).count();
-    assert_eq!(d, 1);
+    let d = lp.peers[1].engine.noted();
+    assert_eq!(d.iter().map(|(_, n)| n).collect::<Vec<_>>(), [&3], "one report counting the three: {d:?}");
 }

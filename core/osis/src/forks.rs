@@ -4,7 +4,6 @@
 use crate::commit_id::CommitId;
 use crate::error::{Error, Result};
 use crate::handle::Osis;
-use crate::watch::{Delivery, Filter, Subscription};
 use osis_base::Tid;
 use osis_engine::sides::ForkInfo;
 
@@ -61,11 +60,6 @@ pub enum Fork {
     Removal { id: ForkId, target: Tid, author: Tid, holder: Tid, commit: CommitId, side: Side, chosen: bool },
 }
 
-/// Whether `on_fork` tells of `d`: as `forks` lists them, over a thing this node reads.
-pub(crate) fn shown(db: &Osis, d: &Fork) -> bool {
-    !matches!(d, Fork::Removal { target, .. } if db.role_on(*target).ok().flatten() < Some(osis_base::Role::Read))
-}
-
 /// Open removal forks `forks` lists at most beside those with a recorded side (a removed
 /// admin can sign any number); the rest are counted. A resource bound: at 0 only recorded sides
 /// are listed and the rest counted, at infinity a hostile flood of k removals lists k per call.
@@ -120,23 +114,6 @@ impl Osis {
             let out: Vec<Fork> = ds.iter().filter(|d| osis_engine::rotation::node_role(&l.engine().core, &d.target) >= Some(osis_base::Role::Read)).filter_map(Fork::of).collect();
             Ok((out, left))
         })
-    }
-
-    /// Calls `f` with every fork as this node finds one, with the side it took by default.
-    /// `Unsupported` on a client with a thing of its own.
-    pub fn on_fork(&self, mut f: impl FnMut(&Osis, Fork) + Send + 'static) -> Result<Subscription> {
-        if let Some(at) = self.process_at("on_fork")? {
-            return self.remote_forks(&at, f);
-        }
-        Ok(self.subscribe(Filter::Forks, false, |_| {
-            Box::new(move |db, d| {
-                if let Delivery::Fork(x) = d
-                    && shown(db, &x)
-                {
-                    f(db, x)
-                }
-            })
-        }))
     }
 
     /// Takes a side in a fork, for this node, until chosen again: `Author` or `Holder` of a

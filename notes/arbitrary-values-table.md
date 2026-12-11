@@ -41,7 +41,7 @@ Each only made a bug unlikely (class X); the code ends by a fixpoint, a window o
 | value | class | 0 / ∞ |
 |---|---|---|
 | `MIN_PONGS` 3, `MAX_SAMPLES` 9; sync `PINGS` 3 per dialed connection | M | no offset / slow start, memory; `PINGS` ∞: a connection never idle |
-| `OFFSET_DIAGNOSTIC_MS` 5 s | M (diagnostic only) | always reported / never |
+| `OFFSET_DIAGNOSTIC_MS` 5 s | M (a notification only) | always reported / never |
 | `MAX_SAMPLE_RTT_MS` 10 s | M (spec: ignore long round trips) | no samples / suspend-length errors |
 | `STALL_TIMEOUT_MS` 2 min (sync `session`; also the wait for a peer's Hello, and `DIAL_TIMEOUT_MS`) | M (liveness: the oldest answer the peer owes, a reply, statement answer, report or Pull, did not move, either side; past it a slow honest peer is redialed and read on from its record) | every connection with an answer owed closes, every stream body is asked of a second source at once / a peer answering nothing holds its fetches and every wait on it; a link moving under one `WRITE_CHUNK` per timeout counts as stalled |
 | `WINDOW` 16 MiB (spec) | R/P (per-peer buffer vs throughput, `WINDOW` per round trip; one request always goes) | one request at a time / queues overflow the caps |
@@ -158,7 +158,8 @@ Each only made a bug unlikely (class X); the code ends by a fixpoint, a window o
 | `MAX_READ` 1 GiB (`engine/large.rs`) | R (sign-off; larger values stream only; bounds canonical bytes and as much again decoded, notes/decode-bounds.md) | |
 | `ENTRY_CHARGE` 1024, `FACTOR` 2 (`retention/compact.rs`, the trigger for durable and ephemeral aspects), `MAX_DELIVERED` 2^16 (`ephemeral/signal.rs`) | P/R (commented) | |
 | `PART_OVERHEAD` 2048 (`apply/memory.rs`, the compaction trigger's weight per held part) | P, measured estimate (commented; `memory::eph_decoded_memory`) | a holder of many small parts waits for a snapshot as if they cost their bytes / every part triggers one |
-| events `PER_PEER` 64 per `WINDOW_MS` 60 s, `DEDUP` 1024 | M (diagnostics) | |
+| notifications `SUBJECTS` 8 per kind, `FIRST_EDIT_MS` 1 s, `QUIET_MS` 1 h (`events/notices.rs`) | R (commits per kind bounded by a rate whatever a flood's volume) | every report the overflow's, every occurrence an edit, every occurrence a report / a flood from k sources k commits, a count never written, a report never closes |
+| osis `NOTIFICATION_KEEP_MS` 30 days (`handle.rs`, the node thing's first-start setting) | M (long enough to read what happened while no app ran) | notifications off / they grow with the node's life |
 
 | engine `SIDES_MAX` 64 (`sides.rs`, assignments of trust to the forks reaching one thing kept in a blind store, tried per change: six forks in full) | R (past it the sides trusting fewest forks are tried, the rest not served at that store: notes/forks-principle.md, What leaks) | a store serves its own reading alone / work exponential in the forks a removed admin can sign |
 | osis `LIST_MAX` 64 (per `forks()` call) | R (the list counts what it skipped) | the listing shows only recorded sides / one call builds every open fork's line |

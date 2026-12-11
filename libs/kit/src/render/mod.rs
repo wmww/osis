@@ -63,8 +63,9 @@ pub fn rail_needs(look: &Look) -> f64 {
 pub enum Msg {
     /// An editor's session merged a write its widget does not show yet.
     Merged(Key),
-    /// An osis diagnostic (a thing that will not sync, a callback that panicked, ...).
-    Diagnostic(String),
+    /// A notification of the node's (a thing that will not sync, a callback that panicked, ...):
+    /// its message.
+    Notification(String),
     /// A redemption of a pasted link ended: the thing, or why not.
     Redeemed(Result<Tid, String>),
     /// A minute passed.
@@ -319,8 +320,13 @@ impl Ui {
         let (theme, mode) = data.look().unwrap_or((None, Mode::Auto));
         let theme = Theme::named(theme.as_deref());
         let m = tx.clone();
-        let diag_sub = data.db.on_diagnostic(move |_, d| {
-            let _ = m.send(Msg::Diagnostic(d.to_string()));
+        let node = data.db.node();
+        let diag_sub = data.db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
+            if let osis::CommitEvent::Commit { commit: Some(c), .. } = e
+                && let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body)
+            {
+                let _ = m.send(Msg::Notification(n.message));
+            }
         })?;
         let look = Arc::new(Look::new(&theme, mode == Mode::Dark, None));
         let state = WindowState::default();
@@ -511,7 +517,7 @@ impl Ui {
         })
     }
 
-    /// The node line, and the last diagnostic if any.
+    /// The node line, and the last notification if any.
     fn show_status(&mut self, rr: &mut RenderRoot) {
         let s = format!("node {}{}", short(self.data.db.node()), self.diag.as_deref().map(|d| format!(" · {d}")).unwrap_or_default());
         self.status(rr, s);
@@ -974,7 +980,7 @@ impl Ui {
         self.data.db.settle();
         for m in self.rx.try_iter().collect::<Vec<_>>() {
             match m {
-                Msg::Diagnostic(d) => {
+                Msg::Notification(d) => {
                     self.diag = Some(d);
                     self.show_status(rr);
                 }

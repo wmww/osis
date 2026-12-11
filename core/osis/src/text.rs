@@ -161,8 +161,8 @@ struct Session {
 
 /// Reports edits a session could not commit.
 fn uncommitted(db: &Osis, tid: Tid, e: &Error) {
-    let d = osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::Uncommitted, tids: vec![tid], commit: None, peer: None, detail: format!("text session edits not committed: {e}") };
-    db.engine(|en| en.report(d));
+    let d = osis_engine::Note::uncommitted(vec![tid], format!("text session edits not committed: {e}"));
+    db.engine(|en| en.notify(d));
 }
 
 /// Arms the idle-commit timer: when it fires, the edits are committed if the session has been

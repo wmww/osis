@@ -247,7 +247,7 @@ pub fn dispatch(cli: Cli, store: Option<Store>, stdin: &mut dyn BufRead, out: &m
         }
         c => open(&sel, &g, network(c), !matches!(c, Cmd::Inspect(_) | Cmd::Serve { .. }))?,
     };
-    // -v on a command that syncs: diagnostics to stderr while it runs, best effort (not for
+    // -v on a command that syncs: notifications to stderr while it runs, best effort (not for
     // those that already print them on stdout)
     let streams = matches!(cli.cmd, Cmd::Serve { .. } | Cmd::Diag { follow: true });
     let verbose = (g.verbose > 0 && needs_net(&cli.cmd) && !streams).then(|| Verbose::start(&db, g.json)).transpose()?;
@@ -758,7 +758,7 @@ fn show(ctx: &mut Ctx<'_>, t: &str, width: usize) -> anyhow::Result<()> {
         let key = ctx.aspect_key(ak.as_str())?;
         let (s, j) = match db.at(t, key.clone()).get() {
             Ok(Some(v)) => show_value(ctx, &v, key.value_type().map(|t| t.get()).as_ref()),
-            // a value its schema does not read (a `Mismatch` diagnostic): shown untyped
+            // a value its schema does not read (a `mismatch` notification): shown untyped
             Ok(None) => match db.at(t, DynamicAspectKey::untyped(ak.clone())).get() {
                 Ok(Some(v)) => show_value(ctx, &v, None),
                 _ => ("(absent)".to_string(), J::Null),
@@ -849,7 +849,7 @@ fn watch_pages<T>(
 /// are gone. `line` prints an item and says whether it counts toward `count` (an initial value
 /// does not). `--timeout` counts from once the callbacks due at the call (the initial values)
 /// have run, so it bounds only the wait for changes. `best_effort`: write errors are ignored
-/// (the lines are diagnostics, not what the command is run for).
+/// (the lines are notifications, not what the command is run for).
 pub(crate) fn stream<T>(ctx: &mut Ctx<'_>, rx: &mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> (String, bool)) -> anyhow::Result<()> {
     let limit = crate::timeout_of(&ctx.g, None)?;
     ctx.db.settle();
@@ -1034,84 +1034,102 @@ fn status_out(s: &osis::Status) -> (Vec<String>, J) {
     (std::iter::once(format!("connected {}", s.connected)).chain(units).collect(), J::obj([("units", J::Arr(j.collect())), ("connected", J::int(s.connected as u64))]))
 }
 
-/// One diagnostic as `diag` prints it (text or a JSON line): its kind, what it names, its detail.
-fn diag_line(d: &osis::Diagnostic, json: bool) -> String {
-    use osis::Diagnostic as D;
-    let shown;
-    let (kind, tids, commit, peer, detail): (&str, Vec<Tid>, Option<osis::CommitId>, Option<Tid>, &str) = match d {
-        D::Uncommitted { thing, detail } => ("Uncommitted", vec![*thing], None, None, detail),
-        D::OwnWriteInvalid { commit, things, detail } => ("OwnWriteInvalid", things.clone(), Some(*commit), None, detail),
-        D::Mismatch { thing, detail } => ("Mismatch", vec![*thing], None, None, detail),
-        D::Unreadable { thing, detail } => ("Unreadable", vec![*thing], None, None, detail),
-        D::LostAccess { thing, detail } => ("LostAccess", vec![*thing], None, None, detail),
-        D::NotHeld { thing, target, detail } => ("NotHeld", vec![*thing, *target], None, None, detail),
-        D::Stranded { thing, detail } => ("Stranded", vec![*thing], None, None, detail),
-        D::EphemeralRefused { things, detail } => ("EphemeralRefused", things.clone(), None, None, detail),
-        D::Storage { detail } => ("Storage", vec![], None, None, detail),
-        D::Callback { detail } => ("Callback", vec![], None, None, detail),
-        D::SyncStopped { detail } => ("SyncStopped", vec![], None, None, detail),
-        D::ClockSkew { detail } => ("ClockSkew", vec![], None, None, detail),
-        D::Connection { detail } => ("Connection", vec![], None, None, detail),
-        D::Fault { things, commit, detail } => ("Fault", things.clone(), *commit, None, detail),
-        D::Parked { things, commit, peer, detail } => ("Parked", things.clone(), *commit, *peer, detail),
-        D::Handled { things, commit, peer, detail } => ("Handled", things.clone(), *commit, *peer, detail),
-        other => {
-            shown = other.to_string();
-            ("Other", vec![], None, None, &shown)
-        }
-    };
+/// A notification kind's name, as `diag` prints it.
+fn kind_name(k: Option<&osis::core::NotificationKind>) -> &'static str {
+    use osis::core::NotificationKind as K;
+    match k {
+        Some(K::Fork(_)) => "fork",
+        Some(K::Stranded(_)) => "stranded",
+        Some(K::Refused(_)) => "refused",
+        Some(K::Store(_)) => "store",
+        Some(K::LostAccess(_)) => "lost_access",
+        Some(K::OwnWriteInvalid(_)) => "own_write_invalid",
+        Some(K::Uncommitted(_)) => "uncommitted",
+        Some(K::NotHeld(_)) => "not_held",
+        Some(K::Mismatch(_)) => "mismatch",
+        Some(K::Unreadable(_)) => "unreadable",
+        Some(K::Parked(_)) => "parked",
+        Some(K::ClockSkew) => "clock_skew",
+        Some(K::Callback) => "callback",
+        None => "unknown",
+    }
+}
+
+/// One notification as `diag` prints it (text or a JSON line): its kind, count, message and
+/// details.
+fn diag_line(n: &osis::core::Notification, json: bool) -> String {
+    let kind = kind_name(n.kind.as_ref());
     if json {
         J::obj([
             ("kind", J::str(kind)),
-            ("tids", J::tids(&tids)),
-            ("commit", J::opt(commit.as_ref().map(|c| J::str(c.to_string())))),
-            ("peer", J::opt(peer.map(J::tid))),
-            ("detail", J::str(detail)),
+            ("count", J::int(n.count)),
+            ("first", J::int(n.first.0)),
+            ("last", J::int(n.last.0)),
+            ("message", J::str(&n.message)),
+            ("details", J::str(&n.details)),
         ])
         .text()
     } else {
-        let tids: Vec<String> = tids.iter().map(Tid::to_uri).collect();
-        // a detail may quote what a peer wrote (a close reason, a dialed address): its control
-        // characters printed escaped, so it cannot fake a line or drive the terminal
-        let detail: String = detail.chars().flat_map(|c| if c.is_control() { c.escape_default().collect::<Vec<_>>() } else { vec![c] }).collect();
-        format!("{kind} {} {detail}", tids.join(","))
+        // details may quote what a peer wrote: its control characters printed escaped, so it
+        // cannot fake a line or drive the terminal
+        let plain = |s: &str| -> String { s.chars().flat_map(|c| if c.is_control() { c.escape_default().collect::<Vec<_>>() } else { vec![c] }).collect() };
+        let count = if n.count > 1 { format!(" (x{})", n.count) } else { String::new() };
+        let details = if n.details.is_empty() { String::new() } else { format!(" [{}]", plain(&n.details)) };
+        format!("{kind}{count}: {}{details}", plain(&n.message))
     }
 }
 
-/// Prints diagnostics so far, or with `follow` until `--timeout`. `best_effort` (`serve`): a
-/// failed write (a closed stdout) is ignored, the command goes on.
+/// The notification a commit event on the node thing carries, as it reads now.
+fn notification_of(node: Tid, e: &osis::CommitEvent) -> Option<osis::core::Notification> {
+    let osis::CommitEvent::Commit { commit: Some(c), .. } = e else { return None };
+    match c.at(node, osis::core::NOTIFICATION)?.body {
+        osis::Body::Held(n) => n,
+        _ => None,
+    }
+}
+
+/// Prints the node's notifications kept so far, oldest first, or with `follow` then each one
+/// fired or edited until `--timeout`. `best_effort` (`serve`): a failed write (a closed stdout)
+/// is ignored, the command goes on.
 fn diag(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::Result<()> {
     let db = ctx.db.clone();
     let json_out = ctx.g.json;
+    let node = db.node();
     let (tx, rx) = mpsc::channel::<String>();
-    // a dead sync driver ends the stream (after its line) and the command fails
-    let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
-    let st = stopped.clone();
-    let mut tx = Some(tx);
-    let _sub = db.on_diagnostic(move |_, d| {
-        if let Some(t) = &tx {
-            let _ = t.send(diag_line(&d, json_out));
+    // first, so nothing fired meanwhile is missed (one may show twice)
+    let _sub = if follow {
+        Some(db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
+            if let Some(n) = notification_of(node, &e) {
+                let _ = tx.send(diag_line(&n, json_out));
+            }
+        })?)
+    } else {
+        None
+    };
+    let mut q = osis::CommitQuery { from: osis::CommitFrom::Oldest, ..Default::default() };
+    loop {
+        let page = db.at(node, osis::core::NOTIFICATION).fired(&q)?;
+        for c in &page.commits {
+            if let Some(osis::Body::Held(Some(n))) = c.at(node, osis::core::NOTIFICATION).map(|p| p.body) {
+                let l = diag_line(&n, json_out);
+                match ctx.line(&l) {
+                    Err(_) if best_effort => {}
+                    r => r?,
+                }
+            }
         }
-        if matches!(d, osis::Diagnostic::SyncStopped { .. }) {
-            st.store(true, std::sync::atomic::Ordering::Release);
-            tx = None;
+        match page.commits.last() {
+            Some(c) if page.more => q.from = osis::CommitFrom::After(c.pos()),
+            _ => break,
         }
-    })?;
-    db.settle();
+    }
     if !follow {
-        while let Ok(l) = rx.try_recv() {
-            ctx.line(&l)?;
-        }
         return Ok(());
     }
-    stream(ctx, &rx, None, "line", best_effort, |_, l| (l, true))?;
-    if stopped.load(std::sync::atomic::Ordering::Acquire) {
-        return Err(exit(6, "sync stopped"));
-    }
-    Ok(())
+    stream(ctx, &rx, None, "line", best_effort, |_, l| (l, true))
 }
 
-/// Copies diagnostics to `err` while it lives (`-v` on a command that syncs): best effort.
+/// Copies notifications to `err` while it lives (`-v` on a command that syncs): best effort.
 struct Verbose {
     tx: Arc<std::sync::Mutex<Option<mpsc::Sender<String>>>>,
     _sub: osis::Subscription,
@@ -1123,9 +1141,12 @@ impl Verbose {
         let (tx, rx) = mpsc::channel();
         let tx = Arc::new(std::sync::Mutex::new(Some(tx)));
         let t = tx.clone();
-        let sub = db.on_diagnostic(move |_, d| {
-            if let Some(tx) = t.lock().ok().as_ref().and_then(|g| g.as_ref()) {
-                let _ = tx.send(diag_line(&d, json));
+        let node = db.node();
+        let sub = db.at(node, osis::core::NOTIFICATION).on_fire(move |_, e| {
+            if let Some(n) = notification_of(node, &e)
+                && let Some(tx) = t.lock().ok().as_ref().and_then(|g| g.as_ref())
+            {
+                let _ = tx.send(diag_line(&n, json));
             }
         })?;
         Ok((Verbose { tx, _sub: sub }, rx))
@@ -1198,7 +1219,7 @@ fn serve(ctx: &mut Ctx<'_>, listen: &[String]) -> anyhow::Result<()> {
         ctx.one("socket", p.display())?;
     }
     ctx.out.flush()?;
-    // the address lines above are a hard failure; the diagnostics after them are best effort (a
+    // the address lines above are a hard failure; the notifications after them are best effort (a
     // caller that read only the addresses and closed the pipe does not end it)
     diag(ctx, true, true)
 }
@@ -1291,12 +1312,12 @@ fn schema_reg(sel: &Store, file: &std::path::Path, add: bool) -> anyhow::Result<
 
 #[cfg(test)]
 mod tests {
-    // A diagnostic's detail may quote peer-written text: printed as text it is one line with no
-    // control character (no faked line, no terminal escape).
+    // A notification's details may quote peer-written text: printed as text it is one line with
+    // no control character (no faked line, no terminal escape).
     #[test]
-    fn a_diagnostic_prints_peer_text_as_one_plain_line() {
-        let d = osis::Diagnostic::Connection { detail: "dial to x failed: \x1b[2J\nFAKE line".into() };
-        let line = super::diag_line(&d, false);
+    fn a_notification_prints_peer_text_as_one_plain_line() {
+        let n = osis::core::Notification { kind: None, message: "m".into(), details: "x: \x1b[2J\nFAKE line".into(), count: 1, first: osis::Time(0), last: osis::Time(0) };
+        let line = super::diag_line(&n, false);
         assert!(!line.chars().any(char::is_control), "{line:?}");
         assert!(line.contains("FAKE line"), "{line:?}");
     }

@@ -10,7 +10,7 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 - Code only: a role commit's `Path` may name no purge author but the author (`path_allowed`); tracked in issues/stated-path-certificates.md. [Large.]
 
 ## spec/data-model.md
-- §1 record collision: "keep the held record ... report a diagnostic". `learn_record` (record blobs) keeps it silently; the commit path reports `CollidingRecord`. No test. [Low value: needs a 120-bit collision; consider deleting the diagnostic clause.]
+- §1 record collision: "keep the held record ... report a notification". `learn_record` (record blobs) keeps it silently; the commit path reports a `refused` (colliding record) notification. No test. [Low value: needs a 120-bit collision; consider deleting the clause.]
 
 ## spec/data-model.md: schemas
 - Code only: osis-schema refuses schemas past `MAX_EXPAND` 64, `MAX_TYPE_DEPTH` 256, `MAX_INSTANCES` 10 000, `MAX_CHECK_WORK` 100 000, `MAX_NEST` 64 and `MAX_CHECK_DEPTH` (core/schema/src/schema.rs); no spec states them, so another implementation could accept a schema osis refuses. [Normal: whether a schema is valid must be the same everywhere; state the limits, or one work bound replacing them, checked against notes/arbitrary-values.md.]

@@ -2702,6 +2702,7 @@ dependencies = [
  "osis-sync",
  "osis-transport",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -2857,6 +2858,7 @@ dependencies = [
  "osis-schema",
  "osis-store",
  "osis-vectors",
+ "tracing",
 ]
 
 [[package]]
@@ -2940,6 +2942,7 @@ dependencies = [
  "osis-store",
  "osis-transport",
  "tokio",
+ "tracing",
 ]
 
 [[package]]

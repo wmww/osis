@@ -16,7 +16,6 @@ use crate::watch::{DerivedFrom, Origin};
 use crate::write::{Expiry, WriteOp};
 use osis_base::{Ak, CommitId as RawCommitId, CreationRecord, RefKind, Role, Tid, Time, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
-use osis_engine::DiagnosticKind;
 use osis_proto::api::{ApiCode, Outcome};
 use osis_schema::{Path, PurgeBy, Step};
 
@@ -246,28 +245,6 @@ form_place!(CommitKind, "commit kind", [CommitKind::Content, CommitKind::Revert,
 form_place!(HolderKind, "holder kind", [HolderKind::Thing, HolderKind::Link, HolderKind::Key, HolderKind::Public]);
 form_place!(SyncState, "sync state", [SyncState::Synced, SyncState::Syncing, SyncState::NotConnected, SyncState::Stranded]);
 form_place!(NotUndoableReason, "reason", [NotUndoableReason::NotKept, NotUndoableReason::Superseded]);
-form_place!(DiagnosticKind, "diagnostic", [
-    DiagnosticKind::BadInput,
-    DiagnosticKind::CollidingRecord,
-    DiagnosticKind::Parked,
-    DiagnosticKind::Pending,
-    DiagnosticKind::OverlappingCounters,
-    DiagnosticKind::Removed,
-    DiagnosticKind::Callback,
-    DiagnosticKind::NotHeld,
-    DiagnosticKind::Stranded,
-    DiagnosticKind::Uncommitted,
-    DiagnosticKind::EphemeralRefused,
-    DiagnosticKind::Mismatch,
-    DiagnosticKind::Storage,
-    DiagnosticKind::OwnWriteInvalid,
-    DiagnosticKind::Unreadable,
-    DiagnosticKind::OwnWriteFailed,
-    DiagnosticKind::SyncStopped,
-    DiagnosticKind::ClockSkew,
-    DiagnosticKind::Connection,
-    DiagnosticKind::Fault,
-]);
 
 /// A type with a text form (`Display`, `FromStr`) as its text.
 macro_rules! form_text {
@@ -908,24 +885,6 @@ impl Form for Expiry {
     }
 }
 
-/// A diagnostic: `[kind, [tid*], Opt(commit id), Opt(peer), detail]`; one of a kind this side
-/// does not know reads as `BadInput` (told as handled).
-impl Form for osis_engine::Diagnostic {
-    fn to_wire(&self) -> Value {
-        Value::List(vec![self.kind.to_wire(), self.tids.to_wire(), self.commit.to_wire(), self.peer.to_wire(), Value::Str(self.detail.clone())])
-    }
-    fn from_wire(v: Value) -> Result<osis_engine::Diagnostic> {
-        let [kind, tids, commit, peer, detail] = fixed(v, "diagnostic")?;
-        let Value::Str(detail) = detail else { return Err(bad("diagnostic")) };
-        Ok(osis_engine::Diagnostic {
-            kind: Form::from_wire(kind).unwrap_or(DiagnosticKind::BadInput),
-            tids: Form::from_wire(tids)?,
-            commit: Form::from_wire(commit)?,
-            peer: Form::from_wire(peer)?,
-            detail,
-        })
-    }
-}
 
 /// An API error as a Reply's outcome (spec/wire.md §11.2 Outcome error codes).
 pub(crate) fn outcome_of(e: &Error) -> Outcome {

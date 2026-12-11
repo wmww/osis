@@ -3,6 +3,6 @@
 > Priority: normal
 > Tags: security, store
 
-Today deletion is unrecoverable through the filesystem API and against an attacker reading only current file contents, not against block-level recovery. Nothing reports which root storage a node uses (a diagnostic of a best-effort root could come with the tiers).
+Today deletion is unrecoverable through the filesystem API and against an attacker reading only current file contents, not against block-level recovery. Nothing reports which root storage a node uses (a `store` notification of a best-effort root could come with the tiers).
 
 To build behind the existing `RootStorage` trait, each a platform dependency behind a feature: TPM 2.0 NV index (Linux, Windows), Secure Enclave keychain item (Apple), Android Keystore / StrongBox-wrapped root. Browsers are out of scope (Tess: forward secrecy only where the platform has erasable key storage).
