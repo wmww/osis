@@ -388,7 +388,7 @@ fn a_removal_from_one_thing_takes_only_that_part() {
     }
 }
 
-/// The aspect `refers_*` writes a reference at.
+/// Node `i` writes `to` (none: removes it) at an aspect of `t`.
 fn refer(w: &World, i: usize, t: Tid, to: Option<Value>) {
     let k = crate::common::untyped("w:r.0");
     crate::common::TestWrites::commit_with(w.db(i), |x| match &to {
@@ -442,7 +442,7 @@ fn a_strong_holds_its_target_and_a_weak_nothing() {
     assert_eq!(read(&w), None, "out of the closure: collected");
 }
 
-/// The aspects `a_nested_edit_*` and `ephemeral_*` write.
+/// The typed aspects `nested_edits_merge_and_a_removed_entry_stays_gone` and `ephemeral_writes_converge` write.
 const MERGES: &str = "revision 1;
 aspect w:m.0: map<string, map<string, int>>;
 ephemeral aspect w:e+.0: int;
@@ -558,7 +558,7 @@ fn delivery_order_decides_no_read() {
 
 // promise: tids
 // Three nodes, all offline at one instant of one clock, each mint things: every tid is new, and
-// each thing, shared once they meet, reads as its own minter wrote it.
+// each thing, shared once they meet, reads as the node that minted it wrote it.
 #[test]
 fn things_minted_apart_at_once_are_distinct() {
     let mut w = World::new(26, 3);
