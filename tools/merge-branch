@@ -315,8 +315,9 @@ def land(name, fixed):
     elif head != rec["head"]:
         if ancestor(rec["head"], head):
             say(f"commits after the checked HEAD:\n{git('log', '--oneline', rec['head'] + '..' + head, cwd=w)}")
-        # a rewrite keeping the checked tree on the checked base (a reworded message) changes nothing checked
-        elif tree(head) == tree(rec["head"]) and ancestor(rec["base"], head):
+        # a rewrite keeping the checked tree on the checked base (a reworded message) changes nothing
+        # checked; on a later main the same tree would undo what main changed since
+        elif tree(head) == tree(rec["head"]) and git("merge-base", head, main, cwd=w) == rec["base"]:
             say(f"HEAD {head[:9]} is the checked {rec['head'][:9]} rewritten to the same tree: landing it")
         else:
             stop(f"HEAD is no descendant of the checked {rec['head'][:9]} and differs from its tree: rewritten since; gate it again "

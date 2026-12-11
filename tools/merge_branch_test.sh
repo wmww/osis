@@ -11,7 +11,7 @@
 # only (again while main moves during them), a failure stopping the landing; the summary's
 # STALE-COST lines are applied in a commit landed with it. gate refuses while the cwd's tree or
 # the branch's has HEAD detached with commits not on the branch. land refuses a gated commit
-# rewritten to another tree, and lands one reworded. Exit 1 on a mismatch.
+# rewritten to another tree or onto a later main, and lands one reworded. Exit 1 on a mismatch.
 set -eu
 tools=$(cd "$(dirname "$0")" && pwd)
 d=$(mktemp -d)
@@ -269,6 +269,10 @@ echo more >> "$w/core/x/f" && git -C "$w" commit -qa --amend -m t23
 before=$(tip)
 "$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "rewritten, other tree: refused" "$rc $(tip) $(grep -c 'gate it again' "$d/err")" "1 $before 1"
+main core/y/g
+git -C "$w" fetch -q && git -C "$w" reset -q --hard "$(git -C "$w" commit-tree "$gated^{tree}" -p origin/main -m t23)"
+"$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "the gated tree on a later main: refused" "$rc $(tip) $(grep -c 'gate it again' "$d/err")" "1 $(tip) 1"
 git -C "$w" reset -q --hard "$gated" && git -C "$w" commit -q --amend -m reworded
 "$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "reworded: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 reworded"

@@ -1382,7 +1382,7 @@ impl Walk {
         self.entries(holder, target).map(|en| en.a).collect()
     }
 
-    /// Every grant with an applied write, and every record grant, with its history.
+    /// The keys of the applied closing parts, per thing they close.
     pub(super) fn closings(&self) -> BTreeMap<Tid, BTreeSet<Key>> {
         let mut out: BTreeMap<Tid, BTreeSet<Key>> = BTreeMap::new();
         for &(k, g) in &self.closes {
@@ -1391,6 +1391,7 @@ impl Walk {
         out
     }
 
+    /// Every grant with an applied write, and every record grant, with its history.
     pub(super) fn histories(&self) -> BTreeMap<(Holder, Tid), History> {
         self.grants.iter().filter(|e| !e.close && (e.record || !e.hist.is_empty())).map(|e| (e.name, e.hist.values().map(|en| (en.a.key, en.a.value)).collect())).collect()
     }
