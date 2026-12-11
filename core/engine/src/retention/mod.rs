@@ -22,7 +22,7 @@ use crate::engine::{Core, State, DropFor, Dropped, Engine, Hold, Missing, Owned,
 use crate::error::{Error, Result};
 use crate::events::{Cause, Event};
 use osis_commit::{Header, Kind};
-use osis_base::{Ak, CommitId, Tid, Ts};
+use osis_base::{Ak, CommitId, Tid};
 use osis_crdt::Fragment;
 use osis_schema::core_types::is_role_class;
 use osis_store::Shred;
@@ -496,16 +496,6 @@ pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
         for ak in aspects {
             if osis_commit::retention::fixed_purge_by(ak.as_str()).is_some() {
                 continue;
-            }
-            let kept = history::of(tx.core, &t, &ak);
-            // a live body kept for good may not be now (spec/history.md §3 Kept while live): the
-            // trigger weighs the aspect again
-            let live = kept.live_until(Ts::MAX);
-            if live > tx.now().0 {
-                crate::retention::compact::Trigger::live_until(tx, (t, ak.clone()), live);
-            }
-            if live != history::NEVER {
-                tx.core.compaction.weigh((t, ak.clone()));
             }
             leaving::settings_changed(tx, &t, &ak)?;
         }
@@ -1203,7 +1193,7 @@ pub(crate) enum TickUnit {
     Timer(Due),
 }
 
-/// What a tick has due (`TickUnit::Find`, a unit of its own): the timers not set aside, the live bounds passed weighed by the trigger, the timer floor moved past them all.
+/// What a tick has due (`TickUnit::Find`, a unit of its own): the timers not set aside, the timer floor moved past them all.
 /// Set aside, it finds nothing until the next open, and the floor waits on drift alone.
 fn find_due(tx: &mut Tx<'_>) -> Result<Vec<TickUnit>> {
     if tx.core.ticks_aside.contains(&TickUnit::Find) {
@@ -1215,11 +1205,8 @@ fn find_due(tx: &mut Tx<'_>) -> Result<Vec<TickUnit>> {
         return Err(crate::error::Error::Corrupt("a find fault (tests)"));
     }
     let (due, next) = due_timers(tx)?;
-    // live bounds passed: the trigger weighs those aspects
-    let now = tx.now().0;
-    tx.core.compaction.passed(now);
     // the timers these put lower it again
-    tx.core.timer_floor = next.min(tx.core.compaction.next_at());
+    tx.core.timer_floor = next;
     Ok(due.into_iter().map(TickUnit::Timer).collect())
 }
 
@@ -1339,9 +1326,9 @@ pub(crate) fn expire_waiting(tx: &mut Tx<'_>, id: &CommitId, pending: &osis_comm
 }
 
 impl Engine {
-    /// Runs what is due by the wall clock: expiries, purge floors (`T_KEPT`), bodies
-    /// leaving history (`leaving`), live bounds the compaction trigger waits for
-    /// (`compact::Trigger::passed`), and commits parked for drift.
+    /// Runs what is due by the wall clock: expiries, purge floors (`T_KEPT`), and a transaction
+    /// whose end acts on the verdicts the clock turned (bodies leaving history, `leaving`; live
+    /// bounds the compaction trigger waits for, `compact::settle`; commits parked for drift).
     pub fn tick(&mut self) -> Result<()> {
         // one step: a fault of its end is no timer's (`Engine::in_step`)
         self.in_step(Engine::tick_in)
@@ -1380,7 +1367,7 @@ impl Engine {
         self.core.timer_floor = match self.core.ticks_aside.contains(&TickUnit::Find) {
             // as `find_due` set aside leaves it, whatever the faulting finding did not get to
             true => u64::MAX,
-            false => self.core.timer_floor.min(self.core.compaction.next_at()),
+            false => self.core.timer_floor,
         };
         Ok(())
     }
@@ -1392,10 +1379,10 @@ impl Engine {
         self.core.timer_floor.min(self.verdicts_next().unwrap_or(u64::MAX)) <= self.wall().0 || self.reload_owed()
     }
 
-    /// When a stored copy's pend verdict, a part's drop verdict or an aspect's purge-on-replace
-    /// verdict next turns by the time alone (`memo::Verdicts::next`).
+    /// When a stored copy's pend verdict, a part's drop verdict or an aspect's purge-on-replace,
+    /// history cursor or trigger verdict next turns by the time alone (`memo::Verdicts::next`).
     fn verdicts_next(&self) -> Option<u64> {
-        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.tables.drops.as_ref().and_then(|t| t.next())).chain(replace::none_next(&self.core)).chain(leaving::next(&self.core)).min()
+        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.tables.drops.as_ref().and_then(|t| t.next())).chain(replace::none_next(&self.core)).chain(leaving::next(&self.core)).chain(compact::next(&self.core)).min()
     }
 
     /// When the next retention timer is due (wall ms).
@@ -1410,7 +1397,6 @@ impl Engine {
         let first = if found { self.scan_local(records::TIMER, aside + 1)? } else { Vec::new() };
         let core = &self.core;
         let part = first.iter().filter_map(|(k, v)| Some((records::parse_timer(k.get(records::TIMER.len()..)?).ok()?, v.first().copied().unwrap_or(0)))).find(|((t, c, ai), kind)| !core.ticks_aside.contains(&TickUnit::Timer((*t, *c, *ai, *kind)))).map(|((t, _, _), _)| t);
-        let live = Some(core.compaction.next_at()).filter(|t| found && *t != u64::MAX);
         let fallen = (!core.fallen.is_empty()).then(|| self.wall().0);
         // a stored copy whose pend verdict turns at a time (a `ts` ahead, an expiry, a signal's
         // keep bound: `apply::pend`), a part's drop verdict, an aspect's purge-on-replace
@@ -1420,7 +1406,7 @@ impl Engine {
         let reload = self.reload_owed().then(|| self.wall().0);
         // blob waits a round takes on (`apply::walks::Walks::due`)
         let walks = core.walks.due().then(|| self.wall().0);
-        Ok(part.into_iter().chain(live).chain(fallen).chain(drift).chain(reload).chain(walks).min())
+        Ok(part.into_iter().chain(fallen).chain(drift).chain(reload).chain(walks).min())
     }
 
     /// Whether held commit `c` is an own replace of `(tid, ak)` (`snapshot::covered`).
@@ -2013,7 +1999,8 @@ mod tests {
         header_only.bytes = blob.encode();
         lp.deliver_any(1, &header_only).unwrap();
         let e = &mut lp.peers[1].engine;
-        e.owe_unwritable_held().unwrap();
+        e.core.compaction.weigh((t, reg.clone()));
+        e.compactions().unwrap();
         assert!(e.core.ix.cover_waiting.contains(&(t, reg.clone())), "t waits for its setting");
         lp.deliver_any(1, &whole).unwrap();
         assert!(!lp.peers[1].engine.core.ix.cover_waiting.contains(&(t, reg)), "the setting's arrival ends the wait");

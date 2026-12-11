@@ -43,8 +43,10 @@ pub(crate) fn compactable(ak: &Ak) -> bool {
 /// what it may hold (`Est::held`: the cost found when last weighed plus every body counted
 /// since) passes `FACTOR` times the snapshot cost last found, so the work of weighing is O(1)
 /// per byte written, amortized; a change that may let bodies count without a write (a validity
-/// flip, an expiry, a setting) asks for a weighing (`weigh`). Bodies held behind a gap in their
+/// flip, an expiry) asks for a weighing (`weigh`). Bodies held behind a gap in their
 /// session count once a held body or snapshot passes it (`Est::stops`, `Trigger::gap_passed`).
+/// What turns without a write (this node coming to may write it, a live bound passing) is the
+/// trigger table's (`judge`, `settle`).
 #[derive(Clone, Debug, Default)]
 pub struct Trigger {
     est: BTreeMap<(Tid, Ak), Est>,
@@ -52,9 +54,8 @@ pub struct Trigger {
     due: BTreeSet<(Tid, Ak)>,
     /// Aspects weighed at the next step whatever their `est`.
     forced: BTreeSet<(Tid, Ak)>,
-    /// By wall ms, aspects whose live bodies a setting keeps until then (a `keep` until T
-    /// alone): uncounted when applied, weighed once the bound passes (`Engine::tick`).
-    at: BTreeMap<u64, BTreeSet<(Tid, Ak)>>,
+    /// Each aspect's trigger verdict as last acted on (`settle`).
+    found: BTreeMap<(Tid, Ak), Judged>,
 }
 
 /// What the trigger knows of an aspect (`Trigger::est`).
@@ -72,9 +73,6 @@ struct Est {
     /// then passes: O(the bodies that start to count), so a gap that stays costs writes nothing
     /// and one closed bit by bit costs each body once.
     stops: Stops,
-    /// Weighed while this node could not write the aspect: weighed again whatever the estimate
-    /// once it may (`Trigger::wake`).
-    owed: bool,
 }
 
 impl Trigger {
@@ -179,12 +177,11 @@ impl Trigger {
     /// `counts` for a held part, unless its setting keeps it while live (spec/history.md §3 Kept
     /// while live) and it is in history, as the weighing looks at it (`droppable`): no
     /// snapshot's to drop, it counts once it leaves history (`leaving::left`) or the live bound
-    /// passes. One passed by a gap may have left already, uncounted then (`Est::stops`).
+    /// passes (the trigger table, `settle`). A role-class body whose bound passed since the table
+    /// last acted on its aspect is the table's to count. One passed by a gap may have left
+    /// already, uncounted then (`Est::stops`).
     fn held_counts(tx: &mut Tx<'_>, c: &CommitId, k: &(Tid, Ak), blob: &CommitBlob, ai: usize) -> Result<()> {
-        let written = tx.core.ix.commits.get(c).map_or(Ts::ZERO, |m| m.view.ts);
-        let live = super::history::of(tx.core, &k.0, &k.1).live_until(written);
-        if live > tx.now().0 && !super::leaving::out_of_history(tx.core, c, &k.0, &k.1) && !super::is_gone(tx.core, c, ai) {
-            Trigger::live_until(tx, k.clone(), live);
+        if uncounted(tx, c, k, ai) {
             return Ok(());
         }
         Trigger::counts(tx, c, &k.0, &k.1, blob, ai)
@@ -239,42 +236,11 @@ impl Trigger {
         Ok(())
     }
 
-    /// `k` keeps its live bodies until wall ms `live` (past the clock): weighed then, unless
-    /// that is never.
-    pub(crate) fn live_until(tx: &mut Tx<'_>, k: (Tid, Ak), live: u64) {
-        if live < super::history::NEVER && compactable(&k.1) {
-            tx.core.compaction.at.entry(live).or_default().insert(k);
-            tx.core.timer_floor = tx.core.timer_floor.min(live);
-        }
-    }
-
-    /// Asks a weighing of every aspect whose live bound passed by `now` (`at`).
-    pub(crate) fn passed(&mut self, now: u64) {
-        let later = self.at.split_off(&now.saturating_add(1));
-        for k in std::mem::replace(&mut self.at, later).into_values().flatten() {
-            self.weigh(k);
-        }
-    }
-
-    /// When the first live bound in `at` passes (`u64::MAX`: none).
-    pub(crate) fn next_at(&self) -> u64 {
-        self.at.keys().next().copied().unwrap_or(u64::MAX)
-    }
-
-    /// `k` was due at a node that may not write it: owed a weighing once it may (`wake`), its
-    /// estimate kept.
-    pub(crate) fn owe(&mut self, k: (Tid, Ak)) {
-        self.est.entry(k).or_default().owed = true;
-    }
-
-    /// This node may now write on `t` (a role or its minting arrived): each aspect
-    /// of `t` owed a weighing (`owe`) is weighed at the next step. O(log aspects) plus `t`'s
-    /// estimates; nothing for an aspect not owed one.
-    pub(crate) fn wake(&mut self, t: &Tid) {
-        let owed: Vec<(Tid, Ak)> = self.est.range((*t, Ak::MIN)..).take_while(|(k, _)| k.0 == *t).filter(|(_, e)| e.owed).map(|(k, _)| k.clone()).collect();
-        for k in owed {
-            self.weigh(k);
-        }
+    /// `k` was due at a node that may not write it: its estimate stays at least due, so it is
+    /// weighed once a step finds it due again (`settle`: once this node may write it).
+    fn owe(&mut self, k: (Tid, Ak)) {
+        let e = self.est.entry(k).or_default();
+        e.held = e.held.max(FACTOR.saturating_mul(e.snapshot).saturating_add(1));
     }
 
     /// Aspect `k`'s weighing or snapshot failed (its own data, `Engine::compactions`): it is
@@ -688,10 +654,9 @@ impl Load {
 }
 
 /// Whether this node may write a snapshot of `k` now (`snapshot::may_snapshot`). Where it may not,
-/// `k` is owed a weighing (`Trigger::owe`) that what lets it write
-/// wakes (`Trigger::wake`): what it waits for arriving (`Later`: the thing waits in
-/// `Indexes::cover_waiting`, `replace::wake_covers`) or a role moving above it
-/// (`Core::timelines_changed`).
+/// `k` is owed a weighing (`Trigger::owe`), which the trigger table gives once it may (`settle`):
+/// what it waits for arriving (`Later`: it waits in `Indexes::cover_waiting`,
+/// `replace::wake_covers`) or a role rising.
 fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
     use crate::engine::write::MayWrite;
     let may = super::snapshot::may_snapshot(tx, &k.0, &k.1, k.1.ephemeral(), tx.core.peek_ts())?;
@@ -702,6 +667,168 @@ fn owe_unwritable(tx: &mut Tx<'_>, k: &(Tid, Ak)) -> Result<bool> {
         tx.core.compaction.owe(k.clone());
     }
     Ok(may == MayWrite::Yes)
+}
+
+/// What the trigger table judges of a compactable aspect (`judge`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Judged {
+    /// This node may write a snapshot of it now, as far as its role, its thing
+    /// (`snapshot::may_snapshot_held`) and `Indexes::cover_waiting` tell.
+    may: bool,
+    /// The next live bound of its bodies to pass (wall ms; spec/history.md §3 Kept while live):
+    /// the setting's `keep` until T alone, or a role-class body's `ROLE_KEEP` from its own `ts`,
+    /// the earliest not passed; `NEVER` kept for good, 0 none.
+    live: u64,
+}
+
+/// The trigger table's place in the fixed order (`memo::Verdicts`): it reads
+/// `Indexes::cover_waiting`, which the may-write table (5) writes; no table reads its acts.
+const STRATUM: u8 = super::replace::STRATUM;
+
+/// The trigger table (`Tables::trigger`): what turns an aspect due without a write.
+pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), Option<Judged>>;
+
+/// A new table, its subjects the aspects of `Indexes::by_aspect`.
+pub(crate) fn table(by_aspect: &crate::engine::maps::JSetMap<(Tid, Ak), (Ts, CommitId)>) -> Table {
+    osis_base::memo::Verdicts::new("trigger", STRATUM, by_aspect.feed(), by_aspect.removals())
+}
+
+/// The trigger verdict of aspect `k` (`Judged`; `None`: not compactable), `skip` the writer-rule
+/// test switch (`Core::skip_writer_rules`). Reads no body: the role and the thing's state, the
+/// setting timeline and, for a role-class aspect, where the clock stands among its bodies by
+/// `ts` (`Indexes::by_aspect`, read per aspect).
+fn judge(st: &crate::engine::State, k: &(Tid, Ak), skip: bool) -> Option<Judged> {
+    let (tid, ak) = (&k.0, &k.1);
+    if !compactable(ak) {
+        return None;
+    }
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("trigger: judged", 1);
+    let may = !st.ix.cover_waiting.contains(k) && super::snapshot::may_snapshot_held(st, tid, ak, ak.ephemeral(), skip);
+    let live = match osis_commit::retention::role_kept(ak.as_str()) {
+        true => st.time.at(|now| {
+            let b = st.ix.by_aspect.get(k).and_then(|s| s.range((first_live(now), CommitId([0; 32]))..).next().map(|x| role_bound(x.0)));
+            (b.unwrap_or(0), b)
+        }),
+        false => match super::history::of(st, tid, ak).live_until(Ts::MAX) {
+            t if t == super::history::NEVER || t == 0 => t,
+            t if st.time.reached(t) => 0,
+            t => t,
+        },
+    };
+    Some(Judged { may, live })
+}
+
+/// A role-class body's live bound: `ROLE_KEEP` from its `ts` (`history::Kept::live_until`).
+fn role_bound(ts: Ts) -> u64 {
+    ts.wall_ms().0.saturating_add(osis_base::format::ROLE_KEEP_MS)
+}
+
+/// The least `ts` whose role bound (`role_bound`) is past wall ms `now`.
+fn first_live(now: u64) -> Ts {
+    now.saturating_add(1).checked_sub(osis_base::format::ROLE_KEEP_MS).and_then(|w| Ts::make(osis_base::Time(w), 0)).unwrap_or(Ts::ZERO)
+}
+
+/// Whether part `ai` of `c` on `k` is not the trigger's to count now (`Trigger::held_counts`):
+/// kept while live and in history (not out of it, not gone), its live bound ahead, or a
+/// role-class body whose bound the trigger table passes when it next acts (`settle` counts it).
+fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
+    if super::leaving::out_of_history(tx.core, c, &k.0, &k.1) || super::is_gone(tx.core, c, ai) {
+        return false;
+    }
+    let written = tx.core.ix.commits.get(c).map_or(Ts::ZERO, |m| m.view.ts);
+    let live = super::history::of(tx.core, &k.0, &k.1).live_until(written);
+    let passing = osis_commit::retention::role_kept(k.1.as_str()) && tx.core.compaction.found.get(k).is_some_and(|f| f.live != 0 && f.live <= live);
+    live > tx.now().0 || passing
+}
+
+/// Acts on every aspect whose trigger verdict moved since acted on (`act`). A memory transaction
+/// acts on ephemeral aspects only: the rest are given again at the next.
+///
+/// What was acted on (`Trigger::found`) is memory, kept by a rollback as the estimates are
+/// (`Core::rollback_classes`), not restored: an act only asks for work (a weighing, a body
+/// counted, an estimate made due), so an act a rollback undid the inputs of leaves extra work,
+/// never lost work, and the verdict judged again afterwards is acted on from what was found.
+pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
+    let Some(mut t) = tx.core.tables.trigger.take() else { return Ok(()) };
+    if !t.may_be_due() {
+        tx.core.tables.trigger = Some(t);
+        return Ok(());
+    }
+    let skip = tx.core.skip_writer_rules;
+    // an aspect no longer held is no subject: what the trigger keeps of it goes
+    let present = |tx: &mut Tx<'_>, k: &(Tid, Ak)| {
+        let held = tx.core.ix.by_aspect.contains_key(k);
+        if !held {
+            tx.core.compaction.found.remove(k);
+            tx.core.compaction.est.remove(k);
+        }
+        held
+    };
+    let keys = t.due(tx, present, |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k, skip), |tx, k, v| tx.core.compaction.found.get(k) == v.as_ref());
+    let memory_only = tx.txn.is_memory();
+    let due: Vec<((Tid, Ak), Option<Judged>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+    tx.core.tables.trigger = Some(t);
+    for (k, v) in due {
+        act(tx, &k, v)?;
+    }
+    Ok(())
+}
+
+/// The act on aspect `k` for verdict `v`, from what was last acted on: first judged (an open, an
+/// aspect new here), an aspect of two bodies or more this node may not write and holds no
+/// estimate of is owed a weighing (`Trigger::owe`: the estimates went with the last process,
+/// and what it may not write it could not keep within `FACTOR`); come to may write, it is due
+/// (through its estimate: weighed only if owed one or grown past it); a live bound passed, what
+/// it kept counts: a setting's (one bound for every body) by a weighing, a role-class aspect's
+/// (one per body) by each body whose bound passed (`counts`, O(those bodies)).
+fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: Option<Judged>) -> Result<()> {
+    let Some(v) = v else {
+        tx.core.compaction.found.remove(k);
+        return Ok(());
+    };
+    let Some(f) = tx.core.compaction.found.insert(k.clone(), v) else {
+        let two = tx.core.ix.by_aspect.get(k).is_some_and(|s| s.iter().nth(1).is_some());
+        if !v.may && two && !tx.core.compaction.est.contains_key(k) {
+            tx.core.compaction.owe(k.clone());
+        }
+        return Ok(());
+    };
+    if v.may && !f.may {
+        tx.core.compaction.due.insert(k.clone());
+    }
+    if f.live == v.live || f.live == 0 {
+        return Ok(());
+    }
+    if !osis_commit::retention::role_kept(k.1.as_str()) {
+        if v.live < f.live {
+            tx.core.compaction.weigh(k.clone());
+        }
+        return Ok(());
+    }
+    let now = tx.now().0;
+    if f.live > now {
+        return Ok(());
+    }
+    let (tid, ak) = (&k.0, &k.1);
+    let passed: Vec<CommitId> = tx.core.ix.by_aspect.get(k).into_iter().flat_map(|s| s.range((first_live(f.live - 1), CommitId([0; 32]))..(first_live(now), CommitId([0; 32])))).map(|x| x.1).collect();
+    tx.in_class(ak.ephemeral(), |tx| {
+        for c in passed {
+            let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak)) else { continue };
+            if super::leaving::out_of_history(tx.core, &c, tid, ak) || super::is_gone(tx.core, &c, ai) {
+                continue;
+            }
+            if let Some(b) = tx.get_commit(&c)? {
+                Trigger::counts(tx, &c, tid, ak, &b, ai)?;
+            }
+        }
+        Ok(())
+    })
+}
+
+/// When an aspect's trigger verdict next turns by the time alone (`memo::Verdicts::next`).
+pub(crate) fn next(core: &crate::engine::Core) -> Option<u64> {
+    core.tables.trigger.as_ref().and_then(|t| t.next())
 }
 
 impl Engine {
@@ -785,25 +912,9 @@ impl Engine {
         if self.core.ix.by_aspect.get(k).is_none_or(|s| s.iter().nth(1).is_none()) {
             self.core.compaction.est.remove(k);
         } else {
-            self.core.compaction.est.insert(k.clone(), Est { held, snapshot: l.snapshot, stops, owed: false });
+            self.core.compaction.est.insert(k.clone(), Est { held, snapshot: l.snapshot, stops });
         }
         Ok(())
-    }
-
-    /// At open: every compactable aspect of more than one body that this node may not write
-    /// now is owed a weighing for when it may (`owe_unwritable`). The trigger kept every aspect
-    /// it may write within `FACTOR` before; those it may not it could not, and what woke them
-    /// went with the estimates. O(the aspects), no body read.
-    pub(crate) fn owe_unwritable_held(&mut self) -> Result<()> {
-        let aspects: Vec<(Tid, Ak)> = self.core.ix.by_aspect.iter().filter(|(k, s)| compactable(&k.1) && s.iter().nth(1).is_some()).map(|(k, _)| k.clone()).collect();
-        self.run(|tx| {
-            for k in &aspects {
-                if tx.core.created(&k.0).is_some() {
-                    owe_unwritable(tx, k)?;
-                }
-            }
-            Ok(())
-        })
     }
 
     /// Tests: snapshots every ephemeral aspect held here with a body a snapshot may cover, now.
@@ -1234,6 +1345,71 @@ mod tests {
             at.push((cost(&mut lp, t, "x:big.0"), cost(&mut lp, t, "x:cur+.0")));
         }
         assert_eq!(at[0], at[1], "the same at 3 and 30 chunks");
+    }
+
+    // spec/history.md §3 (Kept while live), spec/sync-compaction.md §1 (trigger): live bodies a
+    // setting keeps until T count for nothing before then, and once the clock passes T the
+    // aspect is weighed with no write between (the trigger table's live bound, `settle`), once
+    #[test]
+    fn live_bodies_kept_until_a_time_count_once_it_passes() {
+        use osis_schema::core_types as ct;
+        let x = Ak::new("x:m.0").unwrap();
+        let start = 1_700_000_000_000;
+        let mut lp = LocalPeer::fresh(1, osis_base::Time(start));
+        let me = lp.peers[0].engine.tid();
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Keep { until: Some(start + 3_600_000), after: None })).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        for i in 0..8 {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.op(t, &x, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str(format!("k{i}")))], op: osis_crdt::Op::Set(Value::Int(1)) }).unwrap();
+            lp.peers[0].commit(m).unwrap();
+        }
+        let of_t = |cs: Vec<(Tid, Ak, CommitId)>| cs.into_iter().filter(|c| c.0 == t && c.1 == x).count();
+        assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 0, "kept while live");
+        lp.advance(3_600_000);
+        lp.peers[0].tick().unwrap();
+        assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 1, "weighed once the bound passed");
+        assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 0);
+    }
+
+    // spec/history.md §3 (Kept while live: a live role-class delta is kept `ROLE_KEEP` from its own `ts`),
+    // spec/sync-compaction.md §1 (trigger): a body counts once its own bound passes, with no
+    // write between (the trigger table's earliest bound, `settle`), and once (the first, the
+    // minting's, the keys keep: it counts for nothing)
+    #[test]
+    fn role_class_bodies_count_as_each_bound_passes() {
+        use osis_base::format::ROLE_KEEP_MS;
+        let mut lp = LocalPeer::fresh(4, osis_base::Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let ids: Vec<Tid> = lp.peers.iter().map(|p| p.engine.tid()).collect();
+        let (t, _) = lp.peers[0].engine.create_with_admin(&ids[0]).unwrap();
+        lp.hold(t);
+        let grant = osis_schema::core_types::Grant { role: osis_base::Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        for b in &ids[1..] {
+            lp.advance(ROLE_KEEP_MS / 4);
+            lp.peers[0].engine.grant(&t, b, &grant).unwrap();
+        }
+        let e = &mut lp.peers[0].engine;
+        let role: Vec<(Ak, Vec<Ts>)> = e.core.ix.by_aspect.iter().filter(|(k, _)| k.0 == t && compactable(&k.1) && osis_commit::retention::role_kept(k.1.as_str())).map(|(k, s)| (k.1.clone(), s.iter().map(|x| x.0).collect())).collect();
+        let (ak, ts) = role.iter().max_by_key(|(_, ts)| ts.len()).cloned().unwrap();
+        assert!(ts.len() >= 3, "{role:?}");
+        let k = (t, ak.clone());
+        let held = |e: &Engine| e.core.compaction.est.get(&k).map_or(0, |x| x.held);
+        assert_eq!(held(e), 0, "none counted while live");
+        let mut was = Vec::new();
+        for w in &ts {
+            let at = w.wall_ms().0 + ROLE_KEEP_MS;
+            let now = lp.peers[0].engine.wall().0;
+            lp.advance(at.saturating_sub(now));
+            lp.peers[0].tick().unwrap();
+            was.push(held(&lp.peers[0].engine));
+        }
+        lp.peers[0].tick().unwrap();
+        assert!(was.windows(2).skip(1).all(|w| w[1] > w[0]) && was[1] > 0, "each granted body counts at its own bound: {was:?}");
+        assert_eq!(held(&lp.peers[0].engine), *was.last().unwrap(), "and once");
     }
 
     // spec/sync-compaction.md §1 (trigger): a writer whose held bodies of an aspect passed the trigger while

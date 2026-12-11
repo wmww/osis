@@ -368,9 +368,9 @@ fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
     super::snapshot::snapshot_waits(j, &k.0, &k.1).unwrap_or(MayWrite::Later)
 }
 
-/// The waiting aspects whose verdict turned (`judge_wait`): each leaves the waits and, where it
-/// may be written now, the trigger's owed weighings woken (`compact::Trigger::wake`). The purge-on-replace verdict reads the same
-/// rule (`snapshot::may_snapshot_now`), so it turns with it.
+/// The waiting aspects whose verdict turned (`judge_wait`): each leaves the waits. The
+/// purge-on-replace verdict reads the same rule (`snapshot::may_snapshot_now`), and the trigger's
+/// the waits (`compact::judge`), so each turns with it.
 pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut table) = tx.core.tables.may_write.take() else { return Ok(()) };
     if !table.may_be_due() {
@@ -380,11 +380,8 @@ pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
     let due = table.due(tx, |tx, k| tx.core.ix.cover_waiting.contains(k), |tx, k| judge_wait(&mut Judge::of(tx), k), |_, _, may| *may == MayWrite::Later);
     let out: Vec<((Tid, Ak), MayWrite)> = due.into_iter().filter_map(|k| table.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.may_write = Some(table);
-    for ((t, ak), may) in out {
+    for ((t, ak), _) in out {
         end_wait(tx.core, &t, &ak);
-        if may == MayWrite::Yes {
-            tx.core.compaction.wake(&t);
-        }
     }
     Ok(())
 }

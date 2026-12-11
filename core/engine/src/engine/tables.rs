@@ -71,6 +71,8 @@ tables! {
     /// The purge-on-replace table (`retention::replace`), its subjects the aspects of
     /// `Indexes::by_aspect`.
     none: crate::retention::replace::NoneTable = |st: &State| crate::retention::replace::none_table(&st.ix.by_aspect);
+    /// The trigger table (`retention::compact`), its subjects the aspects of `Indexes::by_aspect`.
+    trigger: crate::retention::compact::Table = |st: &State| crate::retention::compact::table(&st.ix.by_aspect);
     /// The leaving table (`retention::leaving`), its subjects `Indexes::leave_from`.
     leaving: crate::retention::leaving::Table = |st: &State| crate::retention::leaving::table(&st.ix.leave_from);
     /// The kept references table (`refs::kept`), its subjects the held commits and those with

@@ -787,11 +787,12 @@ indexes! {
     /// Per commit, the parts with a kept references row (`refs::kept`, its `PARTS` rows): source,
     /// AK, part index. Loaded from the rows.
     pub kept_parts: JSetMap<CommitId, (Tid, Ak, usize)>,
-    /// Aspects holding a purge-on-replace body this node would cover or the trigger owes a weighing
-    /// (`compact::Trigger::owe`), that this node may not snapshot yet (`snapshot::snapshot_waits`): the subjects of the may-write table
-    /// (`retention::replace::wake_covers`). Not persisted: an open judges every held
-    /// purge-on-replace aspect again, owes the trigger's weighings again
-    /// (`Engine::owe_unwritable_held`).
+    /// Aspects holding a purge-on-replace body this node would cover, a re-snapshot owed or a
+    /// weighing the trigger owes (`compact::owe_unwritable`), that this node may not snapshot yet
+    /// (`snapshot::snapshot_waits`): the subjects of the may-write table
+    /// (`retention::replace::wake_covers`), read by the trigger table (`compact::judge`). Not
+    /// persisted: an open judges every held purge-on-replace aspect again, and the trigger owes
+    /// a weighing of every aspect it may not write (`compact::act`).
     pub cover_waiting: JSet<(Tid, Ak)>,
     /// Aspects this node owes a re-snapshot, with the bodies it must cover (`retention::resnapshots`,
     /// rows `records::RESNAPSHOTS_OWED`): the re-snapshot table's subjects.
@@ -1622,11 +1623,6 @@ impl Core {
         let targets: BTreeSet<Tid> = c.grants().map(|p| p.1).chain(c.created.iter().copied()).collect();
         let moved = self.ix.held.upstream(&holders);
         let under = self.ix.held.reach(&targets);
-        // a role moved there, this node's maybe: an aspect weighed while this node could not
-        // write it a weighing (`compact::Trigger::wake`)
-        for t in &under {
-            self.compaction.wake(t);
-        }
         // what rests on a thing's roles besides validity (`rejudge_once` reads it for purges)
         self.stale_authors.extend(moved);
         self.stale_under.extend(under);
@@ -2949,6 +2945,8 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
         r = then(r, || crate::retention::replace::wake_covers(tx));
     }
     r = then(r, || crate::retention::settle_none(tx));
+    // what turns an aspect due for the compaction trigger without a write (`retention::compact`)
+    r = then(r, || crate::retention::compact::settle(tx));
     // the re-snapshots owed and due, each written in a step (`retention::resnapshots`)
     r = then(r, || crate::retention::resnapshots::settle(tx));
     // destructions and what nothing held needs any more, each letting more go
@@ -3213,8 +3211,6 @@ impl Engine {
         // a reload inside a transaction is no step's end
         self.settle_outside()?;
         self.forget_gone_causes()?;
-        // what this node may not write could not be compacted: weighed once it may
-        self.owe_unwritable_held()?;
         self.core.timer_floor = self.next_timer()?.unwrap_or(u64::MAX);
         #[cfg(debug_assertions)]
         {

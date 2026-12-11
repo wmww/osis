@@ -1183,6 +1183,14 @@ pub(crate) fn may_snapshot_now<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak,
     may_snapshot_by(r, tid, ak, need_to_snapshot(ak, memory, skip), |st| st.role_now(&me, tid))
 }
 
+/// `may_snapshot_now` but for its writes' epochs (`carried_passes_on`, a wait the may-write table
+/// keeps, `Indexes::cover_waiting`): whether the role and the thing let this node write a
+/// snapshot of `(tid, ak)` now. Reads no body (the trigger table, `compact::judge`).
+pub(crate) fn may_snapshot_held(st: &State, tid: &Tid, ak: &Ak, memory: bool, skip: bool) -> bool {
+    let me = st.tid();
+    need_to_snapshot(ak, memory, skip).is_none_or(|need| st.role_now(&me, tid) >= Some(need)) && crate::engine::write::may_write_held(st, tid) == MayWrite::Yes
+}
+
 /// The role a snapshot of `ak` needs (`None`: none). `skip`: tests let local commits break the
 /// writer-side role rules (`Core::skip_writer_rules`).
 fn need_to_snapshot(ak: &Ak, memory: bool, skip: bool) -> Option<osis_base::Role> {

@@ -172,7 +172,8 @@ fn a_wait_to_snapshot_for_an_epoch_ends_with_the_epoch() {
     let (mut lp, g, w_commits, e_r, _, entry) = shape_at_v();
     lp.deliver_sealed(V, &entry).unwrap();
     put(&mut lp, V, g, "v");
-    lp.peers[V].engine.owe_unwritable_held().unwrap();
+    lp.peers[V].engine.core.compaction.weigh((g, x()));
+    lp.peers[V].engine.compactions().unwrap();
     let waiting = |lp: &LocalPeer| lp.peers[V].engine.core.ix.cover_waiting.contains(&(g, x()));
     assert!(waiting(&lp), "V waits to snapshot g's x for e_R");
     let me = lp.peers[V].engine.tid();
