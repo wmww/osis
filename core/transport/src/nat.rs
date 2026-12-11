@@ -61,7 +61,7 @@ impl Nat {
 /// only sources the mapping sent to needs the target's punch to leave on that same port
 /// (mapping independent of the remote), and, filtering by port too, the dialer's packet to show
 /// the port the target punched to. The one rule of the punch; the packet machine below enforces
-/// it (`punch_rule_matches_the_packet_machine`) and `osis_sim::reach` applies it.
+/// it (`punch_rule_matches_the_packet_machine`) and the sync test net's routes apply it (osis-sync `harness/netmap.rs`).
 pub fn punch_opens(dialer: Option<Nat>, target: Option<Nat>) -> bool {
     let Some(t) = target else { return true };
     match t.filtering {

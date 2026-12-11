@@ -220,7 +220,7 @@ fn punch_by_nat_type() {
         (Some(Nat::ADDRESS), Some(restricted), true),
     ];
     for (i, (na, nb, want)) in cases.iter().enumerate() {
-        assert_eq!(nat::punch_opens(*na, *nb), *want, "case {i}: the rule the sims use (osis_sim::reach)");
+        assert_eq!(nat::punch_opens(*na, *nb), *want, "case {i}: the rule the sync test net uses");
         for seed in 0..3u64 {
             let (_, direct) = punch(seed, *na, *nb);
             assert_eq!(direct, *want, "case {i} {na:?} -> {nb:?} seed {seed}");
@@ -302,7 +302,7 @@ fn punch_rule_matches_the_packet_machine() {
 
 // spec/sync-transport.md §3: a relay on the pair's own LAN (here behind their one NAT) sees each one's LAN
 // address, so the punch stays on the LAN and goes direct whatever the NAT does (what
-// `osis_sim::reach` models as `Route::Punch` for a relay on a segment).
+// the sync test net routes as a punch for a relay on a segment).
 #[test]
 fn punch_over_a_relay_on_the_pairs_lan_is_direct() {
     let deps = [Dep::Endpoint, Dep::Address, Dep::AddressPort];

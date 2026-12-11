@@ -843,15 +843,6 @@ fn twins(w: &World) -> Refs {
     Refs { world: w.id, twins: w.history.twins.as_ref().expect("a history world's twins").copies() }
 }
 
-/// Node `i` reads thing `k` as its account's twin.
-pub fn reads_as(w: &mut World, refs: &mut Refs, k: usize, i: usize) {
-    let Some((t, _)) = w.history.things.get(k).copied() else { panic!("no thing {k}") };
-    let a = w.node(i).account.expect("an account");
-    let want = reads(&mut refs.of(&a).engine, &t);
-    let got = reads(w.engine(i), &t);
-    assert_eq!(got, want, "node {i} reads thing {k} unlike the reference");
-}
-
 /// The one excuse (spec/keys.md §14 Overlooked): account `a` may fail to read thing `k` at
 /// quiet exactly when its last grant on `k` and a change of `k`'s read keys were made each by a
 /// node that had not surely received the other (`Made::know`), and no account that change boxed

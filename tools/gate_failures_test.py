@@ -108,29 +108,6 @@ test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 0 filtered out; 
 
 error: doctest failed, to rerun pass `--doc`
 """
-SIM = """sim-sweep: 3 scenarios, seeds 7..22, 16 jobs
-FAIL sim failure in scenario `three_random`, seed 9, step 4: agreement lost
-replay: osis_sim::replay("three_random", 9)
-FAIL sim failure in scenario `crash_restart`, seed 8, step 2: agreement lost
-replay: osis_sim::replay("crash_restart", 8)
-scenario seeds failed
-drift_parks 15 0
-three_random 15 1
-crash_restart 15 1
-failing: osis_sim::replay("crash_restart", 8)  (sim-sweep --seeds 1 --from 8 --only crash_restart)
-failing: osis_sim::replay("three_random", 9)  (sim-sweep --seeds 1 --from 9 --only three_random)
-elapsed 3 s
-"""
-# a hung seed: the runner prints its failures and exits before the sweep's tally
-SIM_HUNG = """sim-sweep: 2 scenarios, seeds 7..22, 16 jobs
-FAIL sim failure in scenario `three_random`, seed 9, step 4: agreement lost
-replay: osis_sim::replay("three_random", 9)
-sim-sweep: osis_sim::replay("drift_parks", 7) used 600 CPU-s (OSIS_SEED_TIMEOUT_SECS): hung, moving on
-sim-sweep: 30 of 30 run, 1 failing, 1 hung
-failures:
-osis_sim::replay("three_random", 9): agreement lost
-"""
-
 fails = 0
 
 
@@ -160,9 +137,6 @@ check("no count: cargo killed", names(FAILING), ["order::known_plain", "other_la
 check("truncated mid-target", names(FAILING + "     Running tests/b.rs (b-5)\n\nrunning 3 tests\ntest x ... ok\n"), ["order::known_plain", "other_large", None, None])
 check("cargo error outside a target", names(FAILING + "error: could not compile `osis-engine`\n" + COUNT1), ["order::known_plain", "other_large", None])
 check("passing log", gate_failures.cargo_failures(FAILING.split("     Running")[0] + "   Doc-tests probe\n\nrunning 0 tests\n\ntest result: ok. 0 passed\n"), [])
-check("sim", gate_failures.sim_failures(SIM), [("sim-sweep:crash_restart", ['seed 8 (replay: osis_sim::replay("crash_restart", 8))']), ("sim-sweep:three_random", ['seed 9 (replay: osis_sim::replay("three_random", 9))'])])
-check("sim hung exit", [n for n, _ in gate_failures.sim_failures(SIM_HUNG)], [None])
-check("sim tally off", [n for n, _ in gate_failures.sim_failures(SIM.replace("drift_parks 15 0", "drift_parks 15 1"))], [None, "sim-sweep:crash_restart", "sim-sweep:three_random"])
 
 d = tempfile.mkdtemp()
 os.makedirs(f"{d}/tools")
@@ -180,9 +154,9 @@ def summary(stages, expected=None):
     return r.returncode, r.stdout
 
 
-rc, out = summary([("default-tests", "101", FAILING + COUNT1), ("gate.sim", "1", SIM)])
-check("failures listed", (rc, out.split("\n")[-2]), (1, "== gate FAILED: 4 failures"))
-check("a failure named", "FAILED gate.sim  sim-sweep:three_random\n" in out, True)
+rc, out = summary([("default-tests", "101", FAILING + COUNT1), ("gate.properties", "101", FAILING)])
+check("failures listed", (rc, out.split("\n")[-2]), (1, "== gate FAILED: 5 failures"))
+check("a failure named", "FAILED gate.properties  " in out, True)
 check("seed lines shown", "seed 42 (replay: OSIS_ORDERS_START=42 cargo test x)\n" in out, True)
 for what, text in [("hung-seed exit", EXITED), ("SIGKILL", KILLED), ("crash after summary", LATE), ("doctest", DOCTEST)]:
     rc, out = summary([("default-tests", "101", FAILING + text + "error: 2 targets failed:\n")])
@@ -195,15 +169,15 @@ rc, out = summary([("default-tests", "101", "error[E0425]: cannot find value\n")
 check("build error", (rc, "FAILED default-tests  cargo outside a test target: error[E0425]" in out), (1, True))
 rc, out = summary([("default-tests", "101", "")])
 check("empty log", (rc, "exited 101 without naming" in out), (1, True))
-rc, out = summary([("default-tests", "0", "")], ["default-tests", "gate.sim"])
-check("a stage that did not run", (rc, "FAILED gate.sim  did not run" in out), (1, True))
+rc, out = summary([("default-tests", "0", "")], ["default-tests", "gate.properties"])
+check("a stage that did not run", (rc, "FAILED gate.properties  did not run" in out), (1, True))
 rc, out = summary([("gate.properties", "0", "")], ["gate.properties", "gate.properties"])
 check("a repeated stage counted", (rc, "did not run" in out), (1, True))
 rc, out = summary([], ["default-tests"])
 check("no results at all (the hold never ran)", (rc, "FAILED default-tests  did not run" in out), (1, True))
-rc, out = summary([("default-tests", "0", ""), ("gate.sim", "0", "")])
+rc, out = summary([("default-tests", "0", ""), ("gate.properties", "0", "")])
 check("pass", (rc, out), (0, "== test stages: 2 run of 2, 0 failed\n"))
-# the property and sim stages' runs by CPU-s: runner summary lines (not progress lines), then tests
+# the property stage's runs by CPU-s: runner summary lines (not progress lines), then tests
 # with no line
 PROPS = """a::p_large: 3 seeds from 0 (OSIS_CLAIMED_START=0)
 a::p_large: 1 of 3 run, 0 failing, 0 hung, 16 threads, 60.0 s, 900.0 CPU-s (running)
@@ -214,9 +188,9 @@ test c::s_plain ... ok
 test b::q_exhaustive ... ok
 """
 check("costs", gate_failures.costs(PROPS), ([(1000.5, 70.5, "a::p_large"), (120.0, 9.0, "c::s_plain")], ["b::q_exhaustive"]))
-rc, out = summary([("default-tests", "0", "a::x: 1 of 1 run, 0 failing, 0 hung, 1 threads, 1.0 s, 5.0 CPU-s\n"), ("gate.properties", "0", PROPS), ("gate.sim", "0", "sim-sweep: 75 of 75 run, 0 failing, 0 hung, 16 threads, 10.9 s, 150.0 CPU-s\n")])
-check("cost table", (rc, out.split("== test stages")[0]), (0, "== property and sim CPU-s, costliest first (1270 CPU-s measured)\n"
-      "     1000.5 CPU-s    70.5 s  a::p_large\n      150.0 CPU-s    10.9 s  sim-sweep\n      120.0 CPU-s     9.0 s  c::s_plain\n          (no CPU line)  b::q_exhaustive\n"))
+rc, out = summary([("default-tests", "0", "a::x: 1 of 1 run, 0 failing, 0 hung, 1 threads, 1.0 s, 5.0 CPU-s\n"), ("gate.properties", "0", PROPS)])
+check("cost table", (rc, out.split("== test stages")[0]), (0, "== property CPU-s, costliest first (1120 CPU-s measured)\n"
+      "     1000.5 CPU-s    70.5 s  a::p_large\n      120.0 CPU-s     9.0 s  c::s_plain\n          (no CPU line)  b::q_exhaustive\n"))
 # tools/prop_run.py's per-process lines replace the tests' own in that log; a test with none is listed
 PROCESS = PROPS + "gate: cost a::p_large: 71.0 s, 1010.0 CPU-s\ngate: cost c::s_plain: 9.5 s, 125.0 CPU-s\ngate: cost c::r_plain: 2.0 s, 30.0 CPU-s\ntest c::r_plain ... ok\n"
 check("process costs", gate_failures.costs(PROCESS), ([(1010.0, 71.0, "a::p_large"), (125.0, 9.5, "c::s_plain"), (30.0, 2.0, "c::r_plain")], ["b::q_exhaustive"]))

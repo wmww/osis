@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The gate's selection (notes/gate.md, The selection): a branch's default tests, GUI tests, properties
-and sim scenarios at small size, computed from what it touched. tools/gate.sh runs them in its one
+"""The gate's selection (notes/gate.md, The selection): a branch's default tests, GUI tests and properties
+at small size, computed from what it touched. tools/gate.sh runs them in its one
 hold of the heavy lock (the GUI tests before it).
 
   tools/test_select.py [--base REV | --all] [--offset N]          print the selection and its commands
@@ -14,7 +14,7 @@ The properties run under tools/prop_run.py (cargo's runner): each test in its ow
 measured by the gate.
 
 The set: the crates the paths touch and their dependents (the Cargo graph): each one's default tests
-and its property tests at small size, and every sim scenario if osis-sim is one of those; `--all`
+and its property tests at small size; `--all`
 selects every crate. GUI packages selected run their tests (`gui PKGS`, before the hold) only with
 `--all` or a path under libs/kit/ or app/ (gate_paths.GUI); else they are only checked (`guicheck
 PKGS`: `cargo check`, so a core API change that breaks them still fails). The fuzz targets
@@ -40,8 +40,7 @@ A name the scan finds can still be in no built target (a file no target compiles
 filters would then run nothing and pass. So the gate lists each selection's tests with the built
 binaries before its hold (`check`, `--listed`) and stops on a selected name nothing lists.
 
-Offsets: one random value per run (--offset to repeat one) starts every harness seed range and
-sim sweep, so a gate samples seeds no earlier gate ran.
+Offsets: one random value per run (--offset to repeat one) starts every harness seed range, so a gate samples seeds no earlier gate ran.
 """
 import json, os, random, re, shlex, subprocess, sys
 
@@ -55,9 +54,6 @@ DISABLED = re.compile(r'#\[ignore\s*=\s*"[^"]*\bissues/')
 FN = re.compile(r"^(?!\s*//).*?\bfn\s+(\$?\w+)")
 # How far past `#[ignore]` the test's `fn` can be: only other attributes and comments sit between.
 FN_WITHIN = 10
-# Sim seeds at small size: a tenth of the 150 of a release-check sim run, as for every harness
-# (osis_base::testenv::large).
-SIM_SEEDS = 15
 # Variables that shift a harness's seeds without choosing one: every `_START`, and the two
 # xor'ed into each run's seed. A `_SEEDS` and the like narrow the range: never set.
 XOR_SEEDS = ("OSIS_CRDT_SEED", "OSIS_PERM_SEED")
@@ -441,7 +437,6 @@ def main():
         selected[c] = None
     local = {} if whole else {c: t for c, t in local.items() if selected.get(c, 0) is not None}
     props, others, unread = properties(selected, dirs, local)
-    sim = "osis-sim" in selected
     chosen = set(selected) | set(local)
     # default tests: every target of each chosen crate (a crate reached by a dev edge or test-only
     # edits too: its tests are its default targets, whatever file they sit in); bare `cargo test`
@@ -465,9 +460,6 @@ def main():
         wanted = sorted({t for v in props.values() for t in v})
         checks.append(["python3", "tools/test_select.py", "--listed", *wanted, "--", "cargo", "test", "--locked", "--quiet", *pkgs, "--tests", "--", "--list", *filters])
         cmds.append(("gate.properties", ["env", *envs(offset), f"{runner_var()}={RUNNER}", "python3", "tools/targets.py", "cargo", "test", "--locked", "--no-fail-fast", *pkgs, "--tests", "--", *filters]))
-    if sim:
-        build.append(["cargo", "build", "--locked", "--bin", "sim-sweep"])
-        cmds.append(("gate.sim", ["cargo", "run", "--locked", "--bin", "sim-sweep", "--", "--seeds", str(SIM_SEEDS), "--from", str(offset)]))
     if emit:
         with open(emit, "a") as f:
             f.writelines([f"build {shlex.join(b)}\n" for b in build] + [f"check {shlex.join(c)}\n" for c in checks] + [f"run {n} {shlex.join(c)}\n" for n, c in cmds]
@@ -500,7 +492,6 @@ def main():
         print(f"  {c}: {' '.join(names)}")
     for u in unread:
         print(f"  not read: {u} (an #[ignore] with no named fn, so not selected: check it by hand)")
-    print(f"sim: {'every scenario, ' + str(SIM_SEEDS) + ' seeds from ' + str(offset) if sim else 'none'}")
     if cmds:
         # --paths takes the rest of the line, so it goes last
         how = ["--all"] if every else ["--paths", *paths] if given else ["--base", base] if base else []

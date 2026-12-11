@@ -7,7 +7,7 @@
 - **Per-iteration seeds**: `testenv::seed_at(&[seed, round, i])`, a hash of coordinates; never `seed * k + i` (collides once `i` reaches `k`).
 - **`_plain` and `_large`**: a seed runner's `_plain` runs the gate-sized sample (a fixed covering set chosen by planted faults, or an offset range); its `_large` the full range.
 - Engine lib harnesses: `cargo test -p osis-engine --lib <path> -- --ignored --exact`.
-- Crate-wide seeds: osis-crdt `OSIS_CRDT_SEED`; osis-perm `OSIS_PERM_SEED` (16 shards, the panic names the shard's seed); the order harness `OSIS_ORDER_DUMP=1`; a shrink's `OSIS_SHRINK_MATCH`/`_ANY` (`testenv::shrink`) choose what counts as the same failure; seq cold edits `OSIS_SEQ_COLD_SHRINK=1`; osis-sync `OSIS_SYNC_SALT=<n>` (XORs every world's seed); the world driver `OSIS_WORLD_SHRINK=1` (notes/test-design.md, The world); the sim: notes/test-sim.md.
+- Crate-wide seeds: osis-crdt `OSIS_CRDT_SEED`; osis-perm `OSIS_PERM_SEED` (16 shards, the panic names the shard's seed); the order harness `OSIS_ORDER_DUMP=1`; a shrink's `OSIS_SHRINK_MATCH`/`_ANY` (`testenv::shrink`) choose what counts as the same failure; seq cold edits `OSIS_SEQ_COLD_SHRINK=1`; osis-sync `OSIS_SYNC_SALT=<n>` (XORs every world's seed); the world driver `OSIS_WORLD_SHRINK=1` (notes/test-design.md, The world).
 - For a node-holds-or-drops difference, a dump of the shrunk history usually names the cause; probe the drop decision rather than shrinking further.
 
 ## One test on origin/main
@@ -101,6 +101,7 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 
 **The world (osis `it`, `world/`)**
 - `internals::ManualNet` routes a dial by the key a node listens under; a node opened again on its store takes its key over from its closed self (`ManualNet::listen`). A dial entry lists only global addresses, so world nodes listen at `203.0.113.x`.
+- A power loss (`World::power_loss`) happens between steps: a call failing on a dead device may have taken effect, which the log cannot know (issues/failing-device-keeps-syncing.md).
 - A write by a node removed before it heard is undone unless another writer held it in time (spec/validity.md §2.3 Addenda): the log counts a write as superseding only once a quiet passed with its writer still a writer.
 
 **Sync `World`**

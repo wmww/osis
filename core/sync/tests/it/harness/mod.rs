@@ -44,10 +44,9 @@ pub const RULE_CAP: u64 = 2_000;
 /// storm in one hangs the test instead of failing it in seconds.
 pub const WIDE_CAP: u64 = 10_000;
 
-/// Deliveries one `run` of a differential history, simulation or flow world may make before it
-/// panics as a storm: over 3x the most one run makes in any default seed, full-size seed or
-/// simulation (4,455, a full-size seed of the sims' `lost_and_repeated_messages` scenario; a history's median
-/// run 10). A run is bounded in time by its horizon, so what is paced by time (redials toward an
+/// Deliveries one `run` of a wide hand world may make before it panics as a storm: over 3x the
+/// most one run made in any history it was set from (4,455, a lossy three-account history; a
+/// history's median run 10). A run is bounded in time by its horizon, so what is paced by time (redials toward an
 /// unreachable peer) stays under it, however many runs a history has. At 0 every history storms;
 /// at infinity a livelock runs until the seed timeout (600 CPU-s) instead of failing in seconds.
 pub const STORM_CAP: u64 = 15_000;
@@ -1845,10 +1844,6 @@ pub enum Step {
     Skew(usize, i64),
     /// A node's device does this at its n-th durable write from now.
     Disk(usize, u64, DiskFault),
-    /// A node's frames pass through this lie from now on.
-    Lies(usize, Lie),
-    /// A node tells the truth again.
-    Truth(usize),
     /// The differential's writes (`history`), each by node i: mints a thing with its account as admin
     /// (`New`) or with thing k as admin (`NewIn`), a value written, held by a strong from where it
     /// was made; writes thing k; gives a holder a role on thing k (`Give`: nothing more);
@@ -1939,7 +1934,7 @@ fn step_of(w: &mut World, s: &Step) -> String {
     // a node a shrunk script no longer makes (its `Pair` dropped) is skipped, as history steps are
     let named = match s {
         Step::Partition(a, b) | Step::Cut(a, b) => vec![*a, *b],
-        Step::PowerOff(i) | Step::PowerOn(i) | Step::Skew(i, _) | Step::Disk(i, ..) | Step::Lies(i, _) | Step::Truth(i) => vec![*i],
+        Step::PowerOff(i) | Step::PowerOn(i) | Step::Skew(i, _) | Step::Disk(i, ..) => vec![*i],
         _ => Vec::new(),
     };
     if named.iter().any(|i| *i >= w.len()) {
@@ -1959,8 +1954,6 @@ fn step_of(w: &mut World, s: &Step) -> String {
         Step::Lossy(l) => w.net.loss = *l,
         Step::Skew(i, ms) => w.skew(*i, *ms),
         Step::Disk(i, n, f) => w.disk_fault(*i, *n, *f),
-        Step::Lies(i, l) => w.lie(*i, Some(*l)),
-        Step::Truth(i) => w.lie(*i, None),
         Step::New(..) | Step::NewIn(..) | Step::Write(..) | Step::Give(..) | Step::Grant(..) | Step::Lower(..) | Step::Remove(..) | Step::Rotate(..) | Step::Strong(..) | Step::Unstrong(..) | Step::Pair(..) | Step::Unpair(..) | Step::Redeem(..) => return history::step(w, s),
     }
     String::new()

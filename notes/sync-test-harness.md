@@ -20,7 +20,7 @@ The sync core is sans-IO (`Node::handle(Input) -> Vec<Out>`); `trait Links { dia
 - Nodes: `add_node`, `pair(i)` (a node of node i's account, by the product's offer), `add_bare_node`. Fixtures (`fixture`, `fixture_with`): `two_nodes`, `contacts`, `siblings`. Reads `engine(i)`, `status(i)`, `store(i)`; writes `write(i, f)`.
 - Network: `partition`, `cut`, `heal`, `power_off`/`power_on` (nothing in memory survives), `net.deaf`/`net.mute` (silent peers), `net.loss` (drop and dup each reset their connection, the one way a message repeats over an ordered stream; delay reorders across connections, never within one).
 - Devices: `disk_fault(i, n, DiskFault::{Fail, Unsynced, Crash})` at the n-th durable write (a crash restarts the node in place); `World::backup`/`restore`; `w.record = true` keeps every row for `forensic(i)` (by hand: hundreds of G instructions) and `disk_use(i)`.
-- Caps: one `run`'s deliveries against `RULE_CAP` (2,000), `WIDE_CAP` (10,000) or `STORM_CAP` (15,000, differential and simulations), and own commits the nodes write with the clock standing against `WRITE_CAP` (`World::write_cap`), panicking with what still flows; settle rounds per step against `ROUND_CAP`, read as `costs` (notes/test-harnesses.md, Measuring).
+- Caps: one `run`'s deliveries against `RULE_CAP` (2,000), `WIDE_CAP` (10,000) or `STORM_CAP` (15,000, the widest hand worlds), and own commits the nodes write with the clock standing against `WRITE_CAP` (`World::write_cap`), panicking with what still flows; settle rounds per step against `ROUND_CAP`, read as `costs` (notes/test-harnesses.md, Measuring).
 - Quiet checks at each `run`'s end: sources are members; every must-hold body is logged and reaches each caught-up reader; no commit waits for a blob in its reach (`wanted_blobs_in_reach`). `World::parks` (differential worlds, per script step): every entry of a known commit is parked under what it awaits (`Node::lost_parks`; gaps: issues/workflow-tools-owed.md, Quiet checks).
 
 ## Scripts, shrinking, replay
@@ -29,7 +29,7 @@ The sync core is sans-IO (`Node::handle(Input) -> Vec<Out>`); `trait Links { dia
 - The shrunk script is a debugging aid, never the test: the reproducer is a hand-written test of only the trigger on a fixture, checked to fail with the fix undone (notes/principles.md, Never pin a seed).
 - Whether a seed fails moves with any byte change (worlds and IDs come from commit bytes), so the unit of work is the shrunk script, kept in its issue. Replay it in an uncommitted scratch test over several `world_of` seeds: a reproduction rate over 50-80 worlds says whether a class is still open (a heavy hold).
 
-## The reference check (`history.rs`; notes/test-properties.md, The reference check and sims)
+## The reference check (`history.rs`; notes/test-properties.md, The reference check)
 - Worlds: `world_of(seed, accounts, nodes)`, contacts by redeemed contact links, then pairs; built once per (seed, shape) and copied. Only `oracle_world` (the same world) hands each step's commits to the reference twins: a test calling `check`, `reference` or `lost` builds its world so, others pay nothing for the reference. Nodes find each other only by `Engine::dial_peers`. Steps go through the engine's own flows: `Give`, `Redeem`, `Pair`, `Unpair`, writes, faults.
 - Reference, from the history only: per account a twin of its first node (`Engine::test_copy` at setup's end) takes every handed commit and follows the account's locators; a node reads a thing only as its twin reads it, and a removed node reads and keeps nothing. Excuses: `Made::know` (what each node surely received), writes lost by a release (spec/sync-set.md §3; `lost_writes`, `snapshots_lost`), mintings so lost (`unminted`). The commit of each read value is held somewhere; no node keeps an entry of a body it judges invalid.
 - A failing `check` prints, per thing, the value and roster size each node and the reference read, and per node how many handed commits it lacks.
@@ -54,8 +54,6 @@ A real node (debug builds): `OSIS_NODE_TRACE=all|<only>` on a CLI command holdin
 | layer | what | budget |
 |---|---|---|
 | spec rules | one `#[test]` per rule on a fixture copy, cited `// spec/... §N (anchor):` | 300 G; median under 0.15 G, cap 1 G |
-| differential | random histories on fresh worlds per seed, heal, run to quiet, oracle above | 400 G small size |
-| simulations | named scenarios with fault schedules, checked by the oracle plus the scenario's outcome | 350 G |
 | scale | work counted at n and 10n from fabric and `costs` counters, never time | 100 G |
 | driver | `TransportLinks` over loopback | 50 G |
 

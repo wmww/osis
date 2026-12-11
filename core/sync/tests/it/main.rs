@@ -17,7 +17,6 @@ mod leave;
 mod links;
 mod grants;
 mod session;
-mod sims;
 mod silent;
 mod read;
 mod removal_cost;

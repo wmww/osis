@@ -36,11 +36,11 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 - `Live::fresh` (held blobs handed to `Engine::seal_body`): no World test; a mutation passing none fails no osis-sync test (the engine's `rotation::tests_reseal::facade_*` cover the contract). Cheapest found: a purge of one thing's part of a commit spanning two things, the other thing's section then logged again verbatim.
 
 - The facade's waits (notes/sync-facade.md, Pending): a world for a refused box freed by room.
-- The differential's "a fresh reader that syncs only through a node keeping S unread reads alike" as an oracle clause (notes/sync-test-harness.md): today only the sims' `a_reader_through_a_node_keeping_it_unread` scenario.
 - Whether a node keeping the target unread needs its own grant's grant write for the lost-access rule.
 - A new node syncing a unit catching up from the stub it carries.
 - Provisional verdicts (spec/commits.md §4): no world or differential where a delete or promotion on partial evidence (a lowering not yet arrived) would lose a write; `read::a_delete_resting_on_a_verdict_waits_*` and `read::a_deposit_is_promoted_only_past_a_complete_pass` test the wait on a fake ground.
 
+- **A keeper that misbehaves**: node 2 keeping thing 0 unread refuses every role entry (`Lie::RefuseRoles`), says it is full, or lies in its own log (shows what it adds as deleted, or hides it); through a removal, a rotation and a grant again, node 1 still reads every write and holds its closure (spec/sync-judgement.md §4 Role entries first, spec/sync.md §2). A sync `World` hand test per lie.
 - **Syncing a thing again after its release**: `growth::` checks that releasing everything returns a node's storage to a fresh node's (notes/node-closure.md, Storage owners), not that a node reached again by a strong after its release reads (values, roles, disputes and their sides) what a node of the same account syncing the thing for the first time reads, per arm (`two_as_fresh` worlds). A side recorded before the release goes with its removal (spec/validity.md §5.2 Sides), so the re-synced node judges it afresh.
 
 ## Paths no test runs

@@ -1,5 +1,4 @@
-//! `LocalPeer`: engines exchanging commits directly, with no units or peers (the simulator's
-//! seed, notes/test-sim.md). Each engine has its own `MemoryBackend`, `ManualClock` and
+//! `LocalPeer`: engines exchanging commits directly, with no units or peers. Each engine has its own `MemoryBackend`, `ManualClock` and
 //! seeded rng; delivery is explicit and order is the caller's. `Package` is plaintext (a test of
 //! what arrives regardless of keys), its parts noted opened under the receiver's newest current
 //! read epoch of their thing as if sealed so (`Engine::note_delivered`); `SealedPackage` is what a

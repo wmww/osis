@@ -11,7 +11,7 @@ A failing test is listed with each failing seed's replay line under it. A target
 stopped as hung fails each test it names. Anything the parser cannot account for is a failure too:
 a stage that did not run, a target that ended before its summary (a crash, a signal, a hung-seed
 exit, a hang naming no test) or exited non-zero after it, an `error` cargo printed outside a
-target, a failed-target count that does not add up, a sim sweep without its closing tally.
+target, a failed-target count that does not add up.
 
 Each test binary the default-test stages ran (tools/test_count.sh: `gate: binary CRATE/NAME`, then
 tools/icount's `INSTR <n>`; doctests aside) is held to its line in tools/test_cost.txt, `CRATE/NAME
@@ -21,9 +21,9 @@ is stale (STALE-COST: tools/merge-branch land lowers it), as is a line naming a 
 run lacked. A binary that reached its summary without a count fails: the runner did not apply, or
 perf counters are off (`INSTR unavailable`).
 
-First it lists the property and sim stages' runs by CPU-seconds, costliest first: each test's own
+First it lists the property stage's runs by CPU-seconds, costliest first: each test's own
 process (tools/prop_run.py's `gate: cost NAME: W s, C CPU-s`), or in a log without those each summary
-line ending `..., W s, C CPU-s` (osis_base::testenv::run_jobs, sim-sweep), then each test the
+line ending `..., W s, C CPU-s` (osis_base::testenv::run_jobs), then each test the
 stage ran with neither.
 """
 import collections, math, os, re, sys
@@ -37,8 +37,6 @@ HINT = re.compile(r"^error: (?:doc)?test failed, to rerun pass `(.*)`$")
 TARGETS = re.compile(r"^error: (\d+) targets? failed:$")
 # `seed N (replay: CMD): why` (osis_base::testenv)
 SEED = re.compile(r"\b(seed \d+) \(replay: ([^)\n]*)")
-SIM_FAILING = re.compile(r'^failing: osis_sim::replay\("(\w+)", (\d+)\)')
-SIM_TALLY = re.compile(r"^(\w+) (\d+) (\d+)$")
 # tools/test_watch.py stopping a target: why, then each test still running
 HUNG = re.compile(r"^gate: hung: (no test finished .*)$")
 HUNG_TEST = re.compile(r"^gate: hung test: (.+)$")
@@ -46,7 +44,7 @@ HUNG_TEST = re.compile(r"^gate: hung test: (.+)$")
 CPU = re.compile(r"^(\S+?): .*, ([\d.]+) s, ([\d.]+) CPU-s$")
 # tools/prop_run.py's line: one test's own process
 PROCESS_CPU = re.compile(r"^gate: cost (\S+): ([\d.]+) s, ([\d.]+) CPU-s$")
-COST_STAGES = ("gate.properties", "gate.sim")
+COST_STAGES = ("gate.properties",)
 # The default-test stages, each binary counted (tools/test_watch.py) and held to tools/test_cost.txt
 COUNTED_STAGES = ("default-tests", "gate.gui-tests")
 COST = "tools/test_cost.txt"
@@ -145,25 +143,6 @@ def seeds(lines, name, names):
     return list(dict.fromkeys(f"{a} (replay: {b})" for l in sec for a, b in SEED.findall(l)))
 
 
-def sim_failures(text):
-    """[(name, shown)] of a sim-sweep log: each failing scenario with its seeds' replays, or (None, why)
-    when the sweep did not end with its tally or the tally and the failing list disagree."""
-    lines = text.split("\n")
-    if "scenario seeds failed" not in lines or not any(l.startswith("elapsed ") for l in lines):
-        return [(None, "sim-sweep ended without its tally (a build error, a crash, a hung-seed exit): read its output")]
-    t = lines.index("scenario seeds failed")
-    tally = sum(int(m.group(3)) for l in lines[t + 1:] if (m := SIM_TALLY.match(l)))
-    seeds = sorted({(m.group(1), int(m.group(2))) for l in lines if (m := SIM_FAILING.match(l))})
-    out = []
-    if tally != len(seeds):
-        out.append((None, f"sim-sweep's tally counts {tally} failing seeds, its failing list {len(seeds)}: read its output"))
-    by = collections.defaultdict(list)
-    for n, s in seeds:
-        by[n].append(f'seed {s} (replay: osis_sim::replay("{n}", {s}))')
-    out += [(f"sim-sweep:{n}", ss) for n, ss in by.items()]
-    return out
-
-
 def costs(text):
     """([(cpu, wall, name)], [test]) of a stage log: each test's own process as tools/prop_run.py
     measured it (`gate: cost NAME: W s, C CPU-s`) when the log has those, else each runner
@@ -258,7 +237,7 @@ def main():
         if rc == "0":
             continue
         text = open(log, errors="replace").read() if os.path.exists(log) else ""
-        fails = sim_failures(text) if stage == "gate.sim" else cargo_failures(text)
+        fails = cargo_failures(text)
         if not fails:
             fails = [(None, f"exited {rc or '?'} without naming a failing test (a build error, a crash): read its output")]
         for name, shown in fails:
@@ -274,7 +253,7 @@ def main():
             cost += c
             bare += b
     if cost or bare:
-        print(f"== property and sim CPU-s, costliest first ({sum(c for c, _, _ in cost):.0f} CPU-s measured)")
+        print(f"== property CPU-s, costliest first ({sum(c for c, _, _ in cost):.0f} CPU-s measured)")
         for c, w, name in sorted(cost, reverse=True):
             print(f"   {c:8.1f} CPU-s {w:7.1f} s  {name}")
         for name in bare:

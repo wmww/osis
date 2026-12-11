@@ -9,14 +9,14 @@ import test_select
 TOOL = os.path.join(os.path.dirname(os.path.abspath(__file__)), "test_select.py")
 
 # base <- mid <- top; model is only a dev-dependency of mid and pathy, and a fuzzing-only one of fz
-# (base <- fz <- fzuser); osis-sim depends on mid; leaf depends on nothing; app (not a default member,
+# (base <- fz <- fzuser); osis-side depends on mid; leaf depends on nothing; app (not a default member,
 # as the GUI) depends on top.
 CRATES = {
     "core/base": ("osis-base", ""),
     "core/mid": ("osis-mid", 'osis-base = { path = "../base" }\n[dev-dependencies]\nheld-model = { path = "../test/model" }\n'),
     "core/top": ("osis-top", 'osis-mid = { path = "../mid" }\n'),
     "core/test/model": ("held-model", ""),
-    "core/test/sim": ("osis-sim", 'osis-mid = { path = "../../mid" }\n'),
+    "core/test/side": ("osis-side", 'osis-mid = { path = "../../mid" }\n'),
     "core/leaf": ("osis-leaf", ""),
     "core/fz": ("osis-fz", "osis-base = { path = \"../base\" }\n[target.'cfg(fuzzing)'.dependencies]\nheld-model = { path = \"../test/model\" }\n"),
     "core/fzuser": ("osis-fzuser", 'osis-fz = { path = "../fz" }\n'),
@@ -112,7 +112,7 @@ write("core/fz/src/a.rs", PROP.format("fz_large"))
 write("core/fzuser/src/lib.rs", PROP.format("fzuser_large"))
 write("core/top/src/lib.rs", PROP.format("top_exhaustive"))
 write("core/test/model/src/lib.rs", PROP.format("model_large"))
-write("core/test/sim/src/lib.rs", "")
+write("core/test/side/src/lib.rs", "")
 write("app/src/lib.rs", "")
 write("core/leaf/src/lib.rs", PROP.format("leaf_large") + "macro_rules! t { ($n:ident) => { #[test]\n#[ignore]\nfn $n() {} } }\n")
 for f in ("notes/a.md", "tools/x.sh", "tools/heavy_test.py", "schema/core.osis", "schema/README.md", "schema/orphan.osis"):
@@ -134,36 +134,36 @@ t = out("--paths", "notes/a.md")
 check("notes only", t, "selects nothing: notes/a.md", "crates selected: 0 of 10", "default tests: none", "GUI tests: none", "nothing to run", absent=["cargo test"])
 
 t = out("--paths", "core/mid/src/lib.rs")
-check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-sim, osis-top\n", "GUI checked only (no libs/kit/ or app/ path): osis-app\n", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "every scenario, 15 seeds from 7", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
+check("dependents", t, "crates selected: 4 of 10", "default tests: osis-mid, osis-side, osis-top\n", "GUI checked only (no libs/kit/ or app/ path): osis-app\n", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "osis-top: top_exhaustive", "cargo test --locked --no-fail-fast", absent=["osis-base:", "quic_large_transfer ", "held-model:", "repro_big_large ", "mid_by_hand"])
 check("replay line", t, "offset: 7 (replay this selection: tools/test_select.py --offset 7 --paths core/mid/src/lib.rs)")
 check("substring filter", t, "--skip mid_it_plain_over_quic")
 check("env", t, "OSIS_ORDERS_START=7", "OSIS_CRDT_SEED=7", absent=["OSIS_ORDERS_SEEDS="])
 
 t = out("--paths", "core/test/model/src/lib.rs")
 check("dev edge selects and stops", t, "crates selected: 4 of 10", "default tests: held-model, osis-fz, osis-mid, osis-pathy\n", "GUI tests: none", "held-model: model_large", "osis-mid: mid_child_large mid_dup_large mid_helper_large mid_macro_large mid_renamed_large mid_single_large mid_via_helper_large\n", "osis-pathy: pathy_large",
-      "osis-mid through dev dependencies only", "osis-fz: fz_large", absent=["osis-top:", "every scenario", "fzuser_large", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "--skip model_large", "--skip mid_dup_large"])
+      "osis-mid through dev dependencies only", "osis-fz: fz_large", absent=["osis-top:", "fzuser_large", "mid_it_plain ", "mid_prop_plain", "mid_std_large", "mid_other_target_large", "--skip model_large", "--skip mid_dup_large"])
 
 # test-only edits select their own crate's properties in the same place (tests/ or src/), no dependent
 t = out("--paths", "core/mid/tests/it/via.rs")
 check("tests/ edit", t, "crates selected: 1 of 10: osis-mid", "default tests: osis-mid\n", "test-only edits: the properties under its tests/", "mid_it_plain ", "mid_helper_large", "mid_single_large",
-      absent=["mid_prop_plain", "mid_cfg_test_large", "top_exhaustive", "every scenario"])
+      absent=["mid_prop_plain", "mid_cfg_test_large", "top_exhaustive"])
 for f in ("core/mid/src/t.rs", "core/mid/src/t/inner.rs", "core/mid/src/t2.rs"):
     t = out("--paths", f)
-    check(f"cfg(test) edit {f}", t, "crates selected: 1 of 10: osis-mid", "under its src/", "mid_cfg_test_large", "mid_prop_plain", "mid_other_target_large", absent=["mid_it_plain ", "top_exhaustive", "every scenario"])
+    check(f"cfg(test) edit {f}", t, "crates selected: 1 of 10: osis-mid", "under its src/", "mid_cfg_test_large", "mid_prop_plain", "mid_other_target_large", absent=["mid_it_plain ", "top_exhaustive"])
 t = out("--paths", "core/mid/src/t.rs", "core/mid/tests/it/via.rs")
 check("both targets", t, "under its src/ and tests/", "mid_cfg_test_large", "mid_it_plain ", absent=["top_exhaustive"])
 for f, why in (("core/mid/src/t3.rs", "cfg(any(test, ..))"), ("core/mid/tests/it/read.rs", "read as text by a dependent"), ("core/mid/src/gone.rs", "not in the tree"),
                ("core/mid/build.rs", "outside tests/ and src/"), ("core/pathy/src/b.rs", "a #[path] crate")):
     t = out("--paths", f)
     check(f"not test-only: {why}", t, absent=["test-only"])
-check("not test-only: carries on", out("--paths", "core/mid/src/t3.rs"), "top_exhaustive", "every scenario")
+check("not test-only: carries on", out("--paths", "core/mid/src/t3.rs"), "top_exhaustive")
 t = out("--paths", "core/mid/tests/it/via.rs", "core/mid/src/lib.rs")
 check("test-only beside code: the code's selection", t, "crates selected: 4 of 10", "top_exhaustive", "mid_it_plain ", absent=["test-only"])
 t = out("--paths", "core/mid/tests/it/via.rs", "core/test/model/src/lib.rs")
 check("test-only beside a dev-reach of the same crate", t, "mid_it_plain ", "mid_helper_large", "model_large", absent=["top_exhaustive", "mid_cfg_test_large"])
 
 t = out("--paths", "core/base/src/lib.rs")
-check("low crate", t, "crates selected: 7 of 10", "(nearly everything", "base_prop_large", "fzuser_large", "base_inline_large", "base_after_comment_large", "top_exhaustive", "every scenario", absent=["leaf_large", "held-model:", "decoy_large", "base_disabled_large"])
+check("low crate", t, "crates selected: 7 of 10", "(nearly everything", "base_prop_large", "fzuser_large", "base_inline_large", "base_after_comment_large", "top_exhaustive", absent=["leaf_large", "held-model:", "decoy_large", "base_disabled_large"])
 
 t = out("--paths", "core/base/testenv-known.txt")
 check("pinned by policy.py", t, "selects nothing: core/base/testenv-known.txt (tools/policy.py", "crates touched: none", "nothing to run", absent=["base_prop_large"])
@@ -233,14 +233,14 @@ write(test_select.FUZZ, '[dependencies]\nosis-mid = { path = "../../mid" }\n')
 check("--emit report", out("--emit", emitted, "--paths", "core/mid/src/lib.rs"), "crates selected")
 lines = open(emitted).read().splitlines()
 kinds = [l.split(" ", 1)[0] for l in lines]
-if kinds != ["kept", "build", "build", "build", "check", "run", "run", "run", "guicheck", "fuzz"]:
+if kinds != ["kept", "build", "build", "check", "run", "run", "guicheck", "fuzz"]:
     print(f"FAIL --emit: line kinds {kinds}\n" + "\n".join(lines))
     fails = 1
-check("--emit", "\n".join(lines), "build cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top --no-run\n",
-      "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast -p osis-mid -p osis-sim -p osis-top\n", "guicheck -p osis-app\n", "\nfuzz",
-      "build cargo test --locked -p osis-mid -p osis-top --tests --no-run", "build cargo build --locked --bin sim-sweep",
+check("--emit", "\n".join(lines), "build cargo test --locked --no-fail-fast -p osis-mid -p osis-side -p osis-top --no-run\n",
+      "run default-tests python3 tools/targets.py --watch cargo test --locked --no-fail-fast -p osis-mid -p osis-side -p osis-top\n", "guicheck -p osis-app\n", "\nfuzz",
+      "build cargo test --locked -p osis-mid -p osis-top --tests --no-run",
       "check python3 tools/test_select.py --listed mid_cfg_test_large mid_child_large ", "_RUNNER=" + test_select.RUNNER + " python3 tools/targets.py cargo test --locked --no-fail-fast ", " model_large top_exhaustive -- cargo", "cargo test --locked --quiet -p osis-mid -p osis-top --tests -- --list --ignored ",
-      "run gate.properties env ", "OSIS_ORDERS_START=7 ", "run gate.sim cargo run --locked --bin sim-sweep -- --seeds 15 --from 7",
+      "run gate.properties env ", "OSIS_ORDERS_START=7 ",
       absent=["paths:", "crates selected", "osis-leaf", "gui -p"])
 # a GUI path runs the GUI tests it reaches, not a check; a crate the fuzz targets do not use, no fuzz check
 for paths, want, absent in ((["app/src/main.rs", "core/mid/src/lib.rs"], ["gui -p osis-app\n", "fuzz\n"], ["guicheck"]),

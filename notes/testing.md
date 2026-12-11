@@ -4,14 +4,14 @@
 ## Where to look
 | question | where |
 |---|---|
-| command forms: default tests, one crate, a property, sim-sweep, old vs new | notes/build.md, Profile and command forms |
+| command forms: default tests, one crate, a property, old vs new | notes/build.md, Profile and command forms |
 | what a job runs before landing | When tests run, below |
 | the gate: steps, selection, failures, policy and spec-map checks | notes/gate.md |
 | replaying a seed, harness env vars, seed runners, copied worlds, debug checks | notes/test-harnesses.md |
 | counting instructions, profiling, the default-test cost | notes/test-harnesses.md, Measuring |
 | footguns | notes/build.md, Footguns; notes/test-harnesses.md, Harness footguns |
 | held-set and rotation properties, crdt and roles models, TLA+, vectors, fuzz | notes/test-properties.md |
-| the simulator | notes/test-sim.md |
+| the world harness and promise tests | notes/test-design.md, The world |
 | scale checks, budgets, benches, memory checks, performance targets | notes/test-scale.md |
 | forensic, metadata and negative tests, security reviews | notes/test-security.md |
 | build costs; time limits | notes/build.md, What things should cost; notes/time-limits.md |
@@ -28,7 +28,7 @@ Everything runs locally; there is no CI.
 
 | when | what | how |
 |---|---|---|
-| the gate, once per reviewed change | the default tests (every test not `#[ignore]`), properties and sim scenarios of the crates the change reaches (properties at small size) | `tools/gate.sh` (notes/gate.md) |
+| the gate, once per reviewed change | the default tests (every test not `#[ignore]`), properties of the crates the change reaches (properties at small size) | `tools/gate.sh` (notes/gate.md) |
 | release checks | the same at large size on fresh seeds | Release checks, below |
 | by hand | fuzz, TLA+, model searches beyond the gate's samples, benches, memory checks, coverage, real-network tests, `#[ignore]` tests without a size word | By hand, below |
 
@@ -48,7 +48,7 @@ A seed runner's sample is a property, never a default test: a test running a har
 - TLA+ when a model or its spec sections change: `core/test/tla/run.sh <module>` (notes/test-properties.md, Models).
 - Networking, for a sync, link or transport change: notes/build.md, Profile and command forms. Real sockets, not seeded: any failure is a bug.
 - osis-crdt's lib test `stream_memory_big_map` (alone, `--exact`).
-- Fuzz (notes/test-properties.md, Fuzzing); roles-model searches (notes/test-properties.md, Models); sim seeds beyond the gate's (notes/test-sim.md); `cargo bench` and memory checks (notes/test-scale.md); coverage with `cargo llvm-cov --lcov --output-path lcov.info` if installed (never gated).
+- Fuzz (notes/test-properties.md, Fuzzing); roles-model searches (notes/test-properties.md, Models); world driver seeds beyond the gate's (`OSIS_FULL=1`); `cargo bench` and memory checks (notes/test-scale.md); coverage with `cargo llvm-cov --lcov --output-path lcov.info` if installed (never gated).
 
 ## Release checks
 Seed-breadth runs reach what per-change sizes never do. They detect design smells, not a safety net: a bug only they find names a subtle property (notes/principles.md, Testing), fixed by a simpler rule plus a small default test.
@@ -58,7 +58,6 @@ Seed-breadth runs reach what per-change sizes never do. They detect design smell
 - After a run: update the counts in What finds bugs, below; an issue per new failure, naming the property behind it and whether the gate's selection fails it at small size (if so the selection missed it, usually a property without a size word). Check each harness's printed seed range, not only `1 passed`; judge a slow item by its CPU-s. The full set takes about 120,000 CPU-s.
 
 Commands (the full set; an area run takes its own items), under `nice -n 19`:
-- `cargo run --bin sim-sweep -- --seeds 150 --from <F> --budget-secs 3600` (every scenario). A sweep cut by its budget says so only in its per-scenario seed counts: log the seeds that ran.
 - Every property not named below: `OSIS_FULL=1 PROPTEST_CASES=256 cargo test -- --include-ignored --skip sweep --skip repro_ --skip _probe --skip memory:: --skip multi_gb_value_streams` (memory checks run alone, notes/test-scale.md).
 - `OSIS_CRDT_SEED=<C> cargo test -p osis-crdt -- --include-ignored --skip repro_ --skip hostile_moves`.
 
@@ -83,7 +82,7 @@ Each component states its few properties (crdt: the join equals the model's lawf
 | example | one spec rule or one minimal reproducer; steps in the body, no generator seed | under 1 s | every gate |
 | property | one generator, one oracle, one function with a size knob | small in the gate, large in release checks | gate (selected); release |
 | model | crdt-model, roles-model, TLA, with their own self-checks | small | when the model or its spec sections change |
-| system | the sim: what no single engine can show (sync liveness, what peers keep, state bound) | small in the gate; large before a release | gate; release |
+| system | the world driver: promises of any history over real nodes through the API (notes/test-design.md, The world) | small in the gate; large before a release | gate; release |
 | timing, fuzz | release timing, libFuzzer | by hand | by hand |
 
 Rules for every test change:
@@ -108,7 +107,7 @@ osis-sync's module reviews (about 50 product bugs) split the same way. Reading a
 Where the default tests' time goes and the product levers: issues/test-time.md. Test-writing levers that worked: one arm where another's rounds already include it (osis-sync growth's grant arm, the redeem arm's later rounds); a size just past the threshold the test is about (a stored state pages past `PAGE_BYTES`, 3 KiB: notes/test-harnesses.md, Harness footguns), or small test pages (`PageParams::set_test`) where wire pages are the point; n of 1 and 10 where the check is exact equality; fewer, larger elements where a size threshold is the point; a config knob for a batch size; one clock jump past a lifetime; cpuprof before guessing; a shared starting world copied per test (notes/test-harnesses.md, Copied worlds); rules tested at the engine or perm layer or through a sync module's plain-value functions, a full world only where crossing modules is the point (notes/sync-test-harness.md). A test over about 1 s (about 4 G on ostrich) is shrunk, merged, moved or deleted.
 
 ## Open work
-- **Ephemeral property**, inside the ephemeral redesign, not before: one node-level property (holders sharing peers that are not lossy read alike, caps respected); the sim scenarios for liveness only; rates as a counted-work check, never timed.
+- **Ephemeral property**, inside the ephemeral redesign, not before: one node-level property (holders sharing peers that are not lossy read alike, caps respected); world tests for liveness only; rates as a counted-work check, never timed.
 - Judgment vectors still missing: linked header lists (an aspect list past `CHUNK_THRESHOLD`) and the secrets-side rotation scenarios (core/test/vectors/README.md).
 - Tool fixes owed: issues/workflow-tools-owed.md.
 

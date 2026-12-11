@@ -4,7 +4,7 @@
 notes/agents/common.md (Building and testing) holds the rules every agent follows; this note adds the mechanics and traps behind them. A cost far past What things should cost means something is broken.
 
 ## Layout
-- `core/`: the library crates, in unprefixed directories with prefixed package names (`core/engine` is osis-engine); `core/test/`: test infrastructure (sim, vectors, fuzz, crdt-model, roles-model, tla). `libs/`: what some but not all users of osis want (`libs/chat` osis-chat and `libs/account` osis-account, core; `libs/kit` osis-kit, GUI). `app/`: the GUI app (osis-app; `app/android` osis-android). `schema/`: the first-party schema files. `cli/`: the CLI. Further projects are top-level directories depending only on the `osis` crate.
+- `core/`: the library crates, in unprefixed directories with prefixed package names (`core/engine` is osis-engine); `core/test/`: test infrastructure (vectors, fuzz, crdt-model, roles-model, tla). `libs/`: what some but not all users of osis want (`libs/chat` osis-chat and `libs/account` osis-account, core; `libs/kit` osis-kit, GUI). `app/`: the GUI app (osis-app; `app/android` osis-android). `schema/`: the first-party schema files. `cli/`: the CLI. Further projects are top-level directories depending only on the `osis` crate.
 - One workspace (one `Cargo.lock`, one `target/`). Core depends on nothing in the GUI.
 - The fuzz crate (core/test/fuzz) is a workspace of its own with its own `Cargo.lock`, which no workspace build refreshes: any dependency change can leave it stale. `tools/locks` checks both lockfiles, `--fix` refreshes the stale ones and commits them. `tools/land` refuses a stale one when the push changes a manifest or lock; `tools/merge-branch gate` fixes it before gating; run it yourself after a dependency change.
 
@@ -21,7 +21,6 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 - **A property or by-hand test**: `cargo test -p <crate> --test it -- --ignored <name>`. osis-perm's `--ignored paths::` also runs the by-hand `paths::dump::paths_dump_readings`, which panics without `OSIS_DUMP`: add `--skip paths::dump`. Seeds and env vars: notes/test-harnesses.md.
 - **Ignored by cause** (`#[ignore = "<cause>: ..."]`): `tools/ignores.py [--run LOGDIR] PREFIX` lists and runs them by name.
 - **Binaries**: `cargo test -p X` does not build X's `[[bin]]`, so `target/debug/<bin>` may be stale: `cargo run -p X --`. The app: `cargo run -p osis-app -- DIR`.
-- **Sim**: `cargo run --bin sim-sweep -- --seeds N --budget-secs T` (notes/test-sim.md).
 - **Networking** (by hand): `tools/heavy --short cargo test --no-fail-fast --tests -- --ignored quic relay lan --skip repro_`. Always filtered: unfiltered it runs every ignored test, and a `repro_` fails by design.
 - **Release builds**: never inside a task (`cargo run --bin roles-model` is the dev profile too). `tools/heavy` refuses `--release`/`--profile` unless `HEAVY_RELEASE=1` (the coordinator's benches), and any build in the main checkout. Memory checks and `cargo bench` are the coordinator's, run alone.
 - **Old vs new**: `tools/bin-at REV OUT ...` (its header) builds REV's test binary (or several, into a directory) in your worktree and copies it to OUT (one test on origin/main: notes/test-harnesses.md, One test on origin/main). It needs a clean tree (wip-commit first); while it builds the tree is REV's, so edit nothing and read your work with `git show`. A new test against an old REV: `--take PATH` or `--patch FILE` (a self-contained probe module applies more often). The branch's tests against a library's old sources: `tools/src-at REV CRATE OUT ...` (REV the merge base), never `git checkout REV -- <crate>/src` by hand (it has dropped uncommitted edits and pulled in sources needing newer siblings). Compare under `tools/icount` (notes/test-harnesses.md, Measuring).
@@ -34,7 +33,7 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 - **Waits are long** (often 10+ min): build first, take the lock only for the run. Batch several runs into one `tools/heavy sh -c '...'` hold, with no `| head` inside. Use `--log FILE`, not a redirect. Options go before the command: `tools/heavy --no-fail-fast cargo test` prints usage and runs nothing.
 - **Not beside your own hold**: your crate tests beside your own search push the hold past its wall limit. Give an exhaustive model search its own hold.
 - **Past its limit** (`heavy`, about 10 min) a hold says so on its stderr and `--log`; a run waiting for the lock prints the holder (command, branch, minutes held, past its limit or not). A hold past its limit without a design reason (notes/time-limits.md, Patterns) is stopped by its owner: every other hold waits on it.
-- **Short lane** (`--short`): judge by CPU-s, not wall (a roles-model search a README times at 15 s is about 230 CPU-s; a 15-seed sim sweep about 130: both take a hold). Past its caps (limit `heavy.short`, 4 GB resident) a run is stopped and rerun at once in a hold, so a slightly wrong guess costs little. Not for a command that edits the tree (`tools/mutate.py`), nor a loop of `--short` calls doing one big job.
+- **Short lane** (`--short`): judge by CPU-s, not wall (a roles-model search a README times at 15 s is about 230 CPU-s; a property's gate-size run often about 100: both take a hold). Past its caps (limit `heavy.short`, 4 GB resident) a run is stopped and rerun at once in a hold, so a slightly wrong guess costs little. Not for a command that edits the tree (`tools/mutate.py`), nor a loop of `--short` calls doing one big job.
 - **A quiet hold yields** its lock to a waiting run and is SIGSTOPped if it then grows: wall-clock timeouts inside a stopped run see the stop.
 
 ## Footguns
@@ -44,7 +43,7 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 - Never nest heredocs: a `python3 - <<'EOF'` whose text holds its own `EOF` line ends there and bash runs the rest. Write longer scripts to a file and run it.
 
 **Runs that test nothing and say ok**
-- A misspelled seed env var, `--ignored --exact` on a test that is not ignored, `OSIS_SIM_ONLY=` set empty: check for `1 passed` and the printed seed range.
+- A misspelled seed env var, `--ignored --exact` on a test that is not ignored: check for `1 passed` and the printed seed range.
 - libtest captures a passing test's output: an `eprintln!` probe needs `-- --nocapture`.
 - **Proptest**: `.cargo/config.toml`'s `PROPTEST_CASES=32` overrides a test's own `cases:`. A test binary run outside cargo has neither that nor `PROPTEST_DISABLE_FAILURE_PERSISTENCE` and runs 256 cases (`tools/icount`, `tools/cpuprof`, `tools/mutate.py` and `tools/heavy cargo test` set them). Counts move 5-10% between runs: compare with `PROPTEST_RNG_SEED=1` on both sides.
 

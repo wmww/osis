@@ -1,5 +1,5 @@
 # Properties and models
-> Summary: The engine arrival-order and rotation oracles, osis-sync's reference check and sims, the independent models (crdt-model, roles-model, TLA+), conformance vectors and fuzzing. Running and replaying: notes/test-harnesses.md.
+> Summary: The engine arrival-order and rotation oracles, osis-sync's reference check, the independent models (crdt-model, roles-model, TLA+), conformance vectors and fuzzing. Running and replaying: notes/test-harnesses.md.
 
 ## Arrival-order examples (osis-engine `tests/it/order.rs`)
 What a node shows is a function of the commits it holds (spec/overview.md Determinism). Each test plays a minimal history on three `LocalPeer`s (`order::Step`, `play`) and gives its held sets to fresh nodes in named orders (`NAMED`: as made, reversed, as a first sync fetches it; `Cfg` adds shuffles, late parts, an earlier clock, reopening after every ingest, parts left out as covered). Each node is judged against the node holding the same commits and keeping every body, so orders agree because each node equals it.
@@ -12,8 +12,8 @@ No departed holder reads later content; every holder ends reading everything (sp
 - **Void grants** (`rotation::tests_derived::void_grants_*`): grants on a derived role racing their granter's lowering leave no current epoch boxing a party with no role (model rotboxed).
 - **Without-history and addenda differentials** (`rotation::tests_without_history`, `apply::tests_addenda`): covering seed sets chosen by planted faults and checked against plants not used to choose them.
 
-## The reference check and sims (osis-sync `reference::`, `sims::`)
-`history::check` judges hand worlds (`reference::`, a few `flows::`) and `sims::scenarios_hold_their_closure_plain` (five scripted fault scenarios sharing each seed's world and start; disabled on issues/sims-lossy-storm.md) at quiet, harness `history.rs`.
+## The reference check (osis-sync `reference::`)
+`history::check` judges hand worlds (`reference::`, a few `flows::`) at quiet, harness `history.rs`. Fault schedules over many histories are the world driver's (notes/test-design.md, The world).
 - **World and steps**: one node per account, accounts mutual contacts, a node paired to each; steps mint, write, give and lower roles, rotate, add and drop strongs, pair, and inject faults (power, partitions, loss, disk faults, skew).
 - **Reference**: per account a twin handed every commit (it reads at least what any node of its account may). A node reads a thing only as its account's twin reads it; a removed node reads and keeps nothing; no node keeps a store entry under a thing's units it does not sync; a keeper stands at its readers' head; some node holds a body of each read value; both ends of each connection hold one shared set; quiet within `STORM_CAP`. What a node may hold has no oracle here (the random differential and its node closure model went: notes/test-design.md); the engine's closure is checked against its walk afresh.
 

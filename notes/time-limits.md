@@ -29,7 +29,6 @@ Limits are multiples of the box's base unit `u` (the CPU-s of one fixed work qua
 | `gate.unify` | 218 | 2.9 | `gate` | the unification check after its workspace build (counted as `build`) |
 | `gate.deny` | 4 | 5 |  | deny, core bans (too small for a share) |
 | `gate.properties` | 1614 | 92 | `gate.hold` | the selected properties |
-| `gate.sim` | 80 | 6.9 | `gate.hold` | every sim scenario at 15 seeds |
 | `gate.doctests` | 55 | 10 |  | the comments path's doctests (notes/gate.md, Components pay for themselves), as `build` |
 | `gate.gui-tests` | 82 | 11 | `gate` | GUI tests |
 | `gate.hold` | 3145 | 200 | `gate` | the gate's one heavy-lock hold |
@@ -44,11 +43,10 @@ Known causes of overruns. A report of a hit names the one that fits, or the caus
 - **ostrich's CPU per u.** Ostrich spends about 1.6x fastbox-0's CPU-s per u on the same work (the quantum's mix misreads this CPU's cost of compiled Rust tests), so every ostrich gate is over `gate` wall (its CPU fits). A hold's test stages run their targets side by side (`tools/targets.py`), so each is CPU-bound at the cores other work leaves. Selections reaching roles-model run `gate.properties` over its share. Levers: issues/test-time.md.
 - **fastbox-0: CPU at its shares, wall over by load.** A warm gate at load under 15 fits; CPU over 1.2x is worth a look.
 - **Builds after a low-crate change.** Any change below osis-engine since the target's last build (the branch's or main's) recompiles every dependent's test binaries: 330-1700 CPU-s, the top of which `build` is set at; clippy and, when the GUI is reached, `gate.gui-lint` pay too. Only a gate with nothing below its own top crates changed fits.
-- **An engine change.** osis-engine compiles twice (library and its `#[cfg(test)]` lib tests), then sync, sim, osis, chat and cli: near the `build` limit in every engine gate. Lever: issues/test-time.md, Properties and builds.
+- **An engine change.** osis-engine compiles twice (library and its `#[cfg(test)]` lib tests), then sync, osis, chat and cli: near the `build` limit in every engine gate. Lever: issues/test-time.md, Properties and builds.
 - **A manifest or lock change selects everything** and runs the unification check, which rebuilds the GUI (`gate.unify` up to thousands of CPU-s). By design (notes/gate.md, The selection).
 - **Other builds in the gating worktree.** A `tools/bin-at` or by-hand variant build leaves the target at another revision: the gate rebuilds every dependent.
 - **Small wall shares trip on load**: `gate.checks`, `gate.clippy`.
-- **A storm seed or a slow tail in the sim.** `gate.sim` wall 3-5x with CPU 1.3-1.7x: a seed running to its storm cutoff. Read the stage's slow seeds before blaming load; the seed offset alone moves its CPU around the share.
 - **By-hand holds over `heavy`**: sweeps, A/B and plant batches, roles-model exhaustive families, TLC configs, full-size differentials. Sized by design; log what ran. Back-to-back holds starve the unlocked runs beside them.
 - **A one-core tail in a hold.** A search shrinking on one core after its result held the lock for up to an hour; such a hold yields after 5 quiet minutes (notes/build.md, Heavy lock).
 - **Mutation runs pay a whole run of every selected binary once per batch** (the unmutated run recording what each test reaches; each plant then runs only those tests), and a low plant relinks every dependent: batch plants into one call, several per hold (`MUTATE_PER_HOLD`).

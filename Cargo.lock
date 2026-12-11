@@ -2913,20 +2913,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "osis-sim"
-version = "0.1.0"
-dependencies = [
- "osis-base",
- "osis-blob",
- "osis-commit",
- "osis-crdt",
- "osis-crypto",
- "osis-engine",
- "osis-schema",
- "osis-store",
-]
-
-[[package]]
 name = "osis-store"
 version = "0.1.0"
 dependencies = [

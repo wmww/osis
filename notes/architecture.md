@@ -23,7 +23,6 @@ One workspace, root `Cargo.toml`: members `core/*` (library crates in unprefixed
 | 10 | `osis-cli` | binary `osis` |
 | 10 | `osis-vectors` (`core/test/vectors/`) | conformance vector format, checkers, in-memory generators, fuzz seeds |
 | 10 | `osis-bench` | bench harness (no deps) and benches; size budgets (by hand) |
-| 10 | `osis-sim` (`core/test/sim/`) | deterministic simulator: engine-to-engine runs (notes/test-sim.md) |
 | - | `crdt-model` (`core/test/crdt-model`) | reference model of spec/crdt.md (notes/crdt.md) |
 | - | `roles-model` (`core/test/roles-model`) | model of the role rules (notes/permissions.md) |
 
@@ -33,7 +32,7 @@ One workspace, root `Cargo.toml`: members `core/*` (library crates in unprefixed
 
 **Over the API**: `osis-chat` (`libs/chat`, osis only): chat's shared rules (creation, the edit model) for the CLI and apps; `osis-account` (`libs/account`; osis, base, crypto): accounts and realms as ordinary things (notes/realms.md). `osis-cli` depends on both.
 
-**Per-crate notes** (module map, decisions): core and schema notes/base-schema.md (schema evolution notes/versioning.md); crypto notes/crypto.md (Implementation), keys notes/keys.md; crdt and commit notes/crdt.md (Implementation); perm notes/perm-paths.md; store notes/local-store.md (Implementation); blob and proto notes/sync-reasons.md (Wire); transport notes/networking.md (Implementation); engine notes/engine.md (and the engine-* notes it lists); sync notes/sync.md (and one note per module); osis notes/api-implementation.md; cli notes/cli.md; kit and app notes/app.md (Prototype); sim notes/test-sim.md; vectors, bench and test tooling notes/testing.md.
+**Per-crate notes** (module map, decisions): core and schema notes/base-schema.md (schema evolution notes/versioning.md); crypto notes/crypto.md (Implementation), keys notes/keys.md; crdt and commit notes/crdt.md (Implementation); perm notes/perm-paths.md; store notes/local-store.md (Implementation); blob and proto notes/sync-reasons.md (Wire); transport notes/networking.md (Implementation); engine notes/engine.md (and the engine-* notes it lists); sync notes/sync.md (and one note per module); osis notes/api-implementation.md; cli notes/cli.md; kit and app notes/app.md (Prototype); vectors, bench and test tooling notes/testing.md.
 
 ## 2. Fixed abstractions
 Each is a trait (or small trait family) in the named crate with an in-memory or no-op implementation in the same crate for tests. Layers above never reach around them.
@@ -63,7 +62,7 @@ Compile and test time are the bottleneck of agent-driven work.
 - **When tests run** (notes/testing.md): the gate runs the default tests (unit and small property tests, `PROPTEST_CASES=32` by default via `.cargo/config.toml`, an explicit env value wins; a crate's under ~10 s) and the properties (`#[ignore = "property"]`, named with a size word) of the crates its changes reach, properties at small size; release checks take the same properties at large size; fuzz, TLA+, benches, size budgets and real-socket tests run by hand (`#[ignore = "by hand: ..."]`). The default tests never sleep or touch the network; disk only through a temp directory in osis-store's own backend tests (everything else uses `MemoryBackend`).
 - **One artifact set per build kind** (notes/build.md): bare (core), `--workspace` (GUI too) or `-p <crate>` (same artifacts: the gate checks it), narrowed with `--test` and name filters; no per-command env or `--features`; each checkout its own in-tree `target/`; tasks work in reusable worktrees (`wt`, notes/build.md).
 - `cargo nextest` when installed; plain `cargo test` must work. Nothing may require nextest, deny or fuzz.
-- First-party schemas are files in `schema/` (notes/std.md), no crate; core/osis's build.rs generates their keys for its scenario tests (osis-schema build-dependency, osis-sim dev-dependency).
+- First-party schemas are files in `schema/` (notes/std.md), no crate; core/osis's build.rs generates their keys for its scenario tests (osis-schema build-dependency).
 - Integration crates (sim, cli) sit at the top so no library build pulls them.
 
 ## 5. Dependency allowlist

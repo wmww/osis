@@ -72,7 +72,7 @@ A signature check is a function of immutable bytes (key, digest, signature), so 
 - It answers only for exactly the bytes and key it hashes; whether that key may sign is validity's question. A kept verdict is trusted as the store is (notes/local-store.md).
 
 ## Where things live
-`core/engine/src`; each file's doc comment says what it holds. `engine/` (`Engine`, `Core`, `Tx`, writing, reads, index maps, held set, local records, blobs, large values, `refs.rs`); `apply/` (ingest, examine, late parts, load, waits, joins, validity); `retention/`; `undo/`; `identity/`, `events/`; `ephemeral/`; `per_unit/` (a thing's units, bodies and wraps, certificates, unread holding); `sync/` (the facade); `flows/`; `rotation/` (including lost access); `local_peer.rs` (`LocalPeer`, notes/test-sim.md); `sides.rs` (notes/disputes.md); `error.rs` (the three error classes, notes/architecture.md).
+`core/engine/src`; each file's doc comment says what it holds. `engine/` (`Engine`, `Core`, `Tx`, writing, reads, index maps, held set, local records, blobs, large values, `refs.rs`); `apply/` (ingest, examine, late parts, load, waits, joins, validity); `retention/`; `undo/`; `identity/`, `events/`; `ephemeral/`; `per_unit/` (a thing's units, bodies and wraps, certificates, unread holding); `sync/` (the facade); `flows/`; `rotation/` (including lost access); `local_peer.rs` (`LocalPeer`, notes/test-harnesses.md); `sides.rs` (notes/disputes.md); `error.rs` (the three error classes, notes/architecture.md).
 - Schemas: one per app AK, never from the wire (`register_schema` replaces one of a lower or equal version); they serve undo's typed views and large write-back after a restart.
 
 ## The engine-* notes
