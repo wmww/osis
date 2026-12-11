@@ -207,6 +207,7 @@ fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let account = osis_account::Account::make(&alice).unwrap();
     drive(&net, account.realm().add_contact(&alice, &contact)).unwrap();
     let c = create(&alice, &Options { name: "room".into(), ..Options::default() }, account.thing()).unwrap();
+    assert!(alice.holds(account.thing(), c).unwrap(), "held by its holder, so it reaches the account's other nodes");
     let link = alice.make_link(c, Role::Write, account.thing(), LinkOpts::default()).unwrap();
     let k = alice.links().unwrap().into_iter().find(|l| l.target == c).unwrap().id.thing();
     assert_eq!(relay(&alice, c, host_acc.thing()).unwrap(), [c, k]);

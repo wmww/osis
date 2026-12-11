@@ -110,8 +110,10 @@ impl Engine {
                 cfg: self.cfg.clone(),
                 #[cfg(debug_assertions)]
                 index_unchecked: inherits && self.index_unchecked,
+                // the verdict checks run inside the whole check alone: a copy owes them as its
+                // original does, whichever way it owes that
                 #[cfg(debug_assertions)]
-                verdicts_unchecked: false,
+                verdicts_unchecked: self.verdicts_unchecked,
                 #[cfg(debug_assertions)]
                 changed_since_whole: if inherits { self.changed_since_whole } else { 0 },
                 #[cfg(debug_assertions)]
