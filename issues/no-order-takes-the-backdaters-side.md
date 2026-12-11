@@ -5,6 +5,8 @@
 
 spec/validity.md §5.2 No order, no side; notes/forks.md (Detection and sides). Model: core/test/tla/forks/README.md (A node with no side).
 
+Reproducer: osis `it` `promises::a_node_holding_both_lowerings_at_once_holds_the_thing_pending` (ignored on this issue): a node away during the fork reads the thing after both lowerings arrive together (promises.rs, "a pending thing's read fails").
+
 ## The direction
 It applies only where "no order, no side" applies today; a node's own lowerings, held first and a chosen side stay as they are.
 1. The fork stays told with no side, and the node holds its **reach** pending: the forked thing and every thing it holds a role on, closed under that (so every thing whose epochs box it, directly or through holders). The reach grows as a grant to a thing in it arrives.

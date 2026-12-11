@@ -946,3 +946,266 @@ fn a_writer_and_the_admin_read_alike_across_a_readers_lowering() {
     replay(91000283, 3, &[Mint(0), Share(0, 0, 1, Role::Write), Write(1, 0, 0), Share(0, 0, 2, Role::Read), Share(0, 0, 1, Role::Write), Write(1, 0, 0), Lower(0, 0, 2), Write(1, 0, 1)]);
 }
 
+
+/// Node `i` mints a thing it holds and administers, outside the log (the log has no model of
+/// roles through things or the public): `actor` mints one that may hold roles.
+fn mint_unlogged(w: &World, i: usize, actor: bool) -> Tid {
+    let me = w.party(i);
+    crate::common::TestWrites::commit_with(w.db(i), |x| {
+        let t = if actor { x.create_actor(me)? } else { x.create(me, None)? };
+        x.hold(me, t)?;
+        Ok(t)
+    })
+    .unwrap()
+}
+
+// promise: least-role, no-combining, any-holders, who-holds-roles
+// Node 1 holds write on g, which holds read on t, and read on h, which holds write on t: each
+// chain gives read, so node 1 reads t and may not write it, and its two chains give no write
+// together. With g's grant gone it reads through h alone; with h's gone too, nothing written
+// after. Then t is made public: node 1 reads on as the public does, and so does node 2, which
+// holds nothing but the public's read.
+#[test]
+fn a_role_through_things_is_the_least_of_each_chain() {
+    let mut w = World::new(30, 3);
+    let t = mint_unlogged(&w, 0, false);
+    let (g, h) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
+    w.log.things.extend([(g, 0), (h, 0)]);
+    for (x, r) in [(g, Role::Write), (h, Role::Read)] {
+        w.log.roles.entry(x).or_default().insert(0, Role::Admin);
+        w.share(0, x, 1, r).unwrap();
+    }
+    w.db(0).grant(t, g, Role::Read, GrantOpts::default()).unwrap();
+    w.db(0).grant(t, h, Role::Write, GrantOpts::default()).unwrap();
+    w.hand(0, t, 1).unwrap();
+    let k = crate::world::key(0);
+    let set = |w: &World, i: usize, v: i64| crate::common::TestWrites::commit_with(w.db(i), |x| x.at(t, k.clone()).set(&Value::Int(v)));
+    let read = |w: &World, i: usize| w.db(i).at(t, k.clone()).get().ok().flatten();
+    set(&w, 0, 1).unwrap();
+    w.quiet();
+    assert_eq!(read(&w, 1), Some(Value::Int(1)));
+    assert_eq!(w.db(1).role_on(t).unwrap(), Some(Role::Read));
+    assert!(matches!(set(&w, 1, 2), Err(osis::Error::Permission { .. })), "no chain gives write");
+    w.db(0).set_role(t, g, None, osis::SetRoleOpts::default()).unwrap();
+    set(&w, 0, 3).unwrap();
+    w.quiet();
+    assert_eq!(read(&w, 1), Some(Value::Int(3)), "through h alone");
+    w.db(0).set_role(t, h, None, osis::SetRoleOpts::default()).unwrap();
+    set(&w, 0, 4).unwrap();
+    w.quiet();
+    assert_ne!(read(&w, 1), Some(Value::Int(4)), "no chain left");
+    w.check();
+    // not checked after: node 2 pends the key commits of g and h, removed before it joined
+    // (issues/stranger-pends-removed-readers-commit.md)
+    w.db(0).grant(t, Tid::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
+    w.hand(0, t, 2).unwrap();
+    set(&w, 0, 5).unwrap();
+    w.quiet();
+    for i in [1, 2] {
+        assert_eq!(read(&w, i), Some(Value::Int(5)), "node {i} reads as the public");
+        assert!(matches!(set(&w, i, 6), Err(osis::Error::Permission { .. })), "node {i}");
+    }
+}
+
+// promise: roster, blind-store-learns, one-kind-of-node
+// Node 1 keeps t in a blind store and reads u; node 2 reads t alone. Node 2 sees t's roster, node 1
+// neither its roster nor its content, holding none of t's read secrets, which open entries it
+// holds; node 2, holding no role on u, sees nothing of u's roster.
+#[test]
+fn a_blind_store_learns_neither_roster_nor_content() {
+    let mut w = World::new(31, 3);
+    let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
+    w.share(0, t, 1, Role::Sync).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.share(0, u, 1, Role::Read).unwrap();
+    let (vt, vu) = (w.write(0, t, 0).unwrap(), w.write(0, u, 0).unwrap());
+    w.quiet();
+    w.check();
+    let roster = |i: usize, x: Tid| w.db(i).holders(x).map(|hs| hs.iter().map(|h| (h.thing, h.role)).collect::<BTreeSet<_>>());
+    let want: BTreeSet<_> = [(w.party(0), Role::Admin), (w.party(1), Role::Sync), (w.party(2), Role::Read)].into();
+    assert_eq!(roster(2, t).unwrap(), want, "a reader sees the roster");
+    assert_eq!((w.read(2, t, 0), w.read(1, u, 0)), (Some(vt), Some(vu)));
+    assert_eq!(w.read(1, t, 0), None, "the blind store reads nothing");
+    assert!(roster(1, t).is_ok_and(|r| r.is_empty()), "nor the roster: {:?}", roster(1, t));
+    assert!(roster(2, u).is_ok_and(|r| r.is_empty()), "nor does a stranger to u: {:?}", roster(2, u));
+    assert!(w.read_secrets(1, t).is_empty());
+    let (held, opened) = w.opened_by(1, t, &w.read_secrets(0, t));
+    assert!(!opened.is_empty(), "node 1 holds t's entries, which t's read secrets open: {} of {}", opened.len(), held.len());
+}
+
+// promise: closure-decides-sync
+// Node 1 is granted read on t and told nothing: it holds nothing of t. Redeeming a locator, its
+// strong holds t, which it then reads and syncs; dropping that strong, still granted, it holds
+// nothing of t again. Node 2 holds a strong to t with no role: it holds t as a stub, reading nothing.
+#[test]
+fn a_strong_decides_what_syncs_and_a_role_only_how() {
+    let mut w = World::new(32, 3);
+    let t = w.mint(0).unwrap();
+    w.grant(0, t, 1, Role::Read, GrantOpts::default()).unwrap();
+    let a = w.write(0, t, 0).unwrap();
+    w.quiet();
+    assert!(!w.db(1).has_content(t).unwrap_or(false), "granted is not held");
+    w.hand(0, t, 1).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, t, 0), Some(a));
+    let b = w.write(0, t, 0).unwrap();
+    w.quiet();
+    assert_eq!(w.read(1, t, 0), Some(b), "and syncs it");
+    let me = w.party(1);
+    w.check();
+    crate::common::TestWrites::commit_with(w.db(1), |x| x.unhold(me, t)).unwrap();
+    w.write(0, t, 1).unwrap();
+    w.quiet();
+    assert!(!w.db(1).has_content(t).unwrap_or(false), "out of the closure, though granted");
+    let them = w.party(2);
+    crate::common::TestWrites::commit_with(w.db(2), |x| x.hold(them, t)).unwrap();
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), None, "a strong without a role reads nothing");
+}
+
+// promise: unknown-schemas
+// Node 0 writes a typed map under a schema node 1 never registers; node 2 reaches node 0 only
+// through node 1. Node 1 takes and passes the map on: node 2, registering the schema, reads it.
+// A value of another type at one of node 2's typed aspects arrives too: node 2's typed read of it
+// reads absent, its untyped read the value (spec/versioning.md §5).
+#[test]
+fn data_of_a_schema_a_node_lacks_syncs_through_it() {
+    let mut w = World::strangers(33, 3);
+    w.contact(1, 0).unwrap();
+    w.contact(1, 2).unwrap();
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.grant(0, t, 2, Role::Read, GrantOpts::default()).unwrap();
+    w.hand(1, t, 2).unwrap();
+    let m = typed(&w, 0, "w:m.0");
+    let n = crate::common::untyped("w:n.0");
+    crate::common::TestWrites::commit_with(w.db(0), |x| {
+        x.at(t, m.clone()).path(osis::p!["x", "a"]).set(&Value::Int(1))?;
+        x.at(t, n.clone()).set(&Value::Str("not an int".into()))
+    })
+    .unwrap();
+    w.quiet();
+    w.check();
+    let m2 = typed(&w, 2, "w:m.0");
+    let want = Value::Map([(Value::Str("x".into()), Value::Map([(Value::Str("a".into()), Value::Int(1))].into()))].into());
+    assert_eq!(w.db(2).at(t, m2).get().unwrap(), Some(want), "through a node without the schema");
+    w.db(2).register_schema("other.osis", "revision 1;\naspect w:n.0: int;\n").unwrap();
+    let n2 = w.db(2).aspect_key("w:n.0").unwrap();
+    assert_eq!(w.db(2).at(t, n2).get().unwrap(), None, "a typed read of the wrong type reads absent");
+    assert_eq!(w.db(2).at(t, n).get().unwrap(), Some(Value::Str("not an int".into())), "the value is held");
+}
+
+// promise: status-true-now
+// A thing two nodes hold reads synced at both once exchanged; with the other node gone, unconnected
+// at once, also after a write that stays here; written with the other node connected, not synced
+// until it holds the write; synced again once it does.
+#[test]
+fn status_says_what_is_true_now() {
+    let mut w = World::new(34, 2);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.quiet();
+    let state = |w: &World, i: usize| w.db(i).status().unwrap().units.get(&t).map(|u| u.state);
+    use osis::SyncState::*;
+    assert_eq!((state(&w, 0), state(&w, 1)), (Some(Synced), Some(Synced)));
+    w.online(1, false);
+    w.run();
+    assert_eq!(state(&w, 0), Some(NotConnected), "nothing is synced with nobody connected");
+    w.write(0, t, 0).unwrap();
+    w.run();
+    assert_eq!(state(&w, 0), Some(NotConnected));
+    w.online(1, true);
+    w.run();
+    assert_eq!(state(&w, 0), Some(Synced), "the write is held at node 1");
+    w.write(0, t, 0).unwrap();
+    assert_ne!(state(&w, 0), Some(Synced), "a write not yet held elsewhere");
+    w.quiet();
+    w.check();
+    assert_eq!((state(&w, 0), state(&w, 1)), (Some(Synced), Some(Synced)));
+}
+
+// promise: history-verified
+// t keeps the history of one aspect for good and none of the other. Two writers write each twice:
+// a reader lists every write at the first, each valid (its author verified) and by the author that
+// made it, and at the second
+// none of the writes replaced, though they reached it.
+#[test]
+fn history_is_listed_only_where_retention_keeps_it() {
+    let mut w = World::new(35, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    let keep = crate::common::setting(&[(crate::world::ASPECTS[0], osis::History::FOREVER)]);
+    crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, osis::core::RETENTION).set(&keep)).unwrap();
+    w.quiet();
+    let mut by = Vec::new();
+    for i in [0, 1, 0, 1] {
+        let v = w.write_all(i, &[(t, 0), (t, 1)]).unwrap();
+        by.push((w.party(i), v));
+        w.quiet();
+    }
+    w.check();
+    let listed = |k: usize| {
+        let scope = osis::Scope::Aspects(vec![(t, crate::world::key(k).name())]);
+        let page = w.db(2).writes(&scope, &osis::CommitQuery::default()).unwrap();
+        let mut l: Vec<(Tid, i64)> = page.commits.iter().map(|c| match c.at(t, crate::world::key(k)).map(|p| (p.valid, p.body)) {
+            Some((true, osis::Body::Held(Some(Value::Int(v))))) => (c.stamp.author, v),
+            other => panic!("{other:?}"),
+        }).collect();
+        l.sort_by_key(|x| x.1);
+        l
+    };
+    assert_eq!(listed(0), by.iter().map(|(a, v)| (*a, v[0])).collect::<Vec<_>>(), "every write, by its author");
+    assert_eq!(listed(1), by[3..].iter().map(|(a, v)| (*a, v[1])).collect::<Vec<_>>(), "the current write alone");
+}
+
+// promise: fork-side-or-pending
+// Node 3, away while two admins of t fork, holds both lowerings first together: with no order it
+// has no side, so its reads of t fail until it chooses one (or the fork ends).
+#[test]
+#[ignore = "issues/no-order-takes-the-backdaters-side.md"]
+fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
+    let mut w = World::new(36, 4);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.share(0, t, 3, Role::Read).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.online(3, false);
+    w.fork(t, 0, 1).unwrap();
+    for i in 0..3 {
+        w.online(i, true);
+    }
+    w.run();
+    w.online(3, true);
+    w.run();
+    let (forks, _) = w.db(3).forks().unwrap();
+    assert!(forks.iter().any(|f| matches!(f, osis::Fork::Removal { target, .. } if *target == t)), "node 3 lists the fork");
+    assert!(w.db(3).at(t, crate::world::key(0)).get().is_err(), "a pending thing's read fails");
+}
+
+// promise: fork-resolves
+// Admins 0 and 1 of t fork; admin 2, on both sides, removes node 1: the fork ends at every node,
+// listed nowhere, and every reader reads node 0's side.
+#[test]
+#[ignore = "issues/fork-ends-when-a-party-is-removed-everywhere.md"]
+fn a_fork_ends_once_a_party_is_removed_on_every_side() {
+    let mut w = World::new(37, 4);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 2, Role::Admin).unwrap();
+    w.share(0, t, 3, Role::Read).unwrap();
+    w.quiet();
+    w.fork(t, 0, 1).unwrap();
+    let (a, b) = (w.write(0, t, 0).unwrap(), w.write(1, t, 1).unwrap());
+    w.quiet();
+    w.db(2).set_role(t, w.party(1), None, osis::SetRoleOpts::default()).unwrap();
+    w.quiet();
+    for j in [0, 2, 3] {
+        let (forks, _) = w.db(j).forks().unwrap();
+        assert!(!forks.iter().any(|f| matches!(f, osis::Fork::Removal { target, .. } if *target == t)), "node {j} lists the fork");
+        assert_eq!((w.read(j, t, 0), w.read(j, t, 1)), (Some(a), None), "node {j}");
+    }
+    let _ = b;
+}

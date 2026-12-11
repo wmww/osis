@@ -5,6 +5,8 @@
 
 The rule: when one party of a fork is removed on every side, its lowering is defeated at every node whatever its trust set; local choices on that fork drop and pending nodes (issues/no-order-takes-the-backdaters-side.md) decide. An admin standing on every side, or a party of the fork itself, ends it by an ordinary removal: no wire or API change. A fork nobody ends stays. Models: core/test/tla/forks/README.md (When a fork ends; A node with no side).
 
+Reproducer: osis `it` `promises::a_fork_ends_once_a_party_is_removed_on_every_side` (ignored on this issue): node 0 still lists the fork after admin 2 removes party 1 (promises.rs, "node 0 lists the fork").
+
 ## Findings
 - Well defined and order independent for a held set: ending a fork only drops sides, so "removed on every side" only grows, and ended forks are a least fixpoint whatever order they end in (`FE_all`: `Mono`). Nested forks end together: B removing itself ends both the fork it is in and the one its earlier removal of C made (`FE_probe`). Nothing ends without a removal beyond the forks' own (`Today`).
 - **Gap: two winners.** Both parties of a fork can be removed on every side (C removes A and B, or one removes itself and C the other) (`FE_one` fails `One`). The rule must say what then: apply neither lowering (both sides' named parts excluded everywhere), or the fork stays.
