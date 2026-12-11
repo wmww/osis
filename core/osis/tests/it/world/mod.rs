@@ -89,6 +89,14 @@ pub struct Log {
     pub handed: BTreeSet<(Tid, usize, usize)>,
     /// Durable writes failed in a run (`run_failing`).
     pub failed_writes: usize,
+    /// Forks (`fork`): per thing, the two admins that removed each other, neither having seen
+    /// the other's removal. A forked thing's roles change no more.
+    pub forks: BTreeMap<Tid, (usize, usize)>,
+    /// Per forked thing, each node's side as the world chose it (`quiet`): the fork party whose
+    /// removal of the other counts there. Each party stands with itself.
+    pub sides: BTreeMap<Tid, BTreeMap<usize, usize>>,
+    /// Values a fork party wrote on its thing after the fork: read by no node on the other side.
+    pub fork_writes: BTreeMap<(Tid, usize, i64), usize>,
     next: i64,
 }
 
@@ -165,7 +173,9 @@ impl World {
     /// `reached`, by contacts alone unless `locators`.
     pub fn reached_by(&self, t: &Tid, j: usize, locators: bool) -> bool {
         let Some(&(_, admin)) = self.log.things.iter().find(|x| x.0 == *t) else { return false };
-        let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).collect();
+        // a fork's parties hold the thing still, each on its own side
+        let parties = self.log.forks.get(t).map(|(a, b)| [*a, *b]).into_iter().flatten();
+        let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).chain(parties).collect();
         let holds = |u: &Tid, g: usize| self.log.roles.get(u).is_some_and(|r| r.contains_key(&g));
         let told = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || locators && self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
         let linked = |a: usize, b: usize| told(a, b) || told(b, a);
@@ -234,12 +244,69 @@ impl World {
             }
         }
         self.log.pending = waiting;
+        self.choose_sides();
         // each node reached on a thing then holds its removals
         let all: Vec<(Tid, usize)> = self.log.removed.iter().flat_map(|(t, s)| s.iter().map(|j| (*t, *j))).collect();
         for i in 0..self.nodes.len() {
             let got: Vec<(Tid, usize)> = all.iter().copied().filter(|(t, _)| self.reached(t, i)).collect();
             self.log.known.entry(i).or_default().extend(got);
         }
+    }
+
+    /// Admins `a` and `b` of `t`, cut off, remove each other: neither has seen the other's
+    /// removal, so `t` forks (spec/validity.md §5).
+    pub fn fork(&mut self, t: Tid, a: usize, b: usize) -> osis::Result<()> {
+        self.online(a, false);
+        self.online(b, false);
+        self.remove(a, t, b)?;
+        self.remove(b, t, a)?;
+        self.log.forks.insert(t, (a, b));
+        self.log.sides.insert(t, BTreeMap::from([(a, a), (b, b)]));
+        Ok(())
+    }
+
+    /// Each reader of a forked thing that holds its fork and has no side yet is put on one.
+    // Interim (issues/switched-side-writes-reach-no-one.md): on the side it took by default; a
+    // node switched by `choose_side` writes what no peer takes.
+    fn choose_sides(&mut self) {
+        let forks: Vec<(Tid, (usize, usize))> = self.log.forks.iter().map(|(t, x)| (*t, *x)).collect();
+        for (t, (a, b)) in forks {
+            for j in self.readers(&t) {
+                if self.log.sides[&t].contains_key(&j) || self.nodes[j].db.is_none() {
+                    continue;
+                }
+                if let Some(side) = self.side_of(j, t, a, b) {
+                    self.log.sides.get_mut(&t).unwrap().insert(j, side);
+                }
+            }
+        }
+    }
+
+    /// The fork party of `t` (`a` or `b`) whose removal counts at node `j`, as `j` lists the fork
+    /// (none: it holds no such fork).
+    fn side_of(&self, j: usize, t: Tid, a: usize, b: usize) -> Option<usize> {
+        let (pa, pb) = (self.party(a), self.party(b));
+        let (forks, _) = self.db(j).forks().ok()?;
+        forks.into_iter().find_map(|f| {
+            let osis::Fork::Removal { target, author, holder, side, .. } = f;
+            (target == t && [(pa, pb), (pb, pa)].contains(&(author, holder))).then(|| if (side == osis::Side::Author) == (author == pa) { a } else { b })
+        })
+    }
+
+    /// Node `j` takes fork party `side`'s side of `t`'s fork (`choose_side`) and re-reads.
+    pub fn choose_side(&mut self, j: usize, t: Tid, side: usize) {
+        let (a, b) = self.log.forks[&t];
+        let (forks, _) = self.db(j).forks().unwrap();
+        for f in forks {
+            let osis::Fork::Removal { target, author, .. } = f.clone();
+            if target == t {
+                let by = if author == self.party(side) { osis::Side::Author } else { osis::Side::Holder };
+                self.db(j).choose_side(f.id(), by).unwrap();
+            }
+        }
+        assert_eq!(self.side_of(j, t, a, b), Some(side));
+        self.log.sides.get_mut(&t).unwrap().insert(j, side);
+        self.run();
     }
 
     pub fn online(&mut self, i: usize, on: bool) {
@@ -426,7 +493,20 @@ impl World {
 
     fn wrote(&mut self, i: usize, t: Tid, k: usize, v: i64, before: Option<i64>) {
         self.replaced(i, t, k, before, true);
-        let gone: BTreeSet<usize> = self.log.known.get(&i).into_iter().flatten().filter(|(x, _)| *x == t).map(|(_, j)| *j).collect();
+        let fork = self.log.forks.get(&t).copied();
+        if let Some((a, b)) = fork
+            && (i == a || i == b)
+        {
+            self.log.fork_writes.insert((t, k, v), i);
+        }
+        // a fork party reads a third node's write as that node's side has it: judged by side
+        let party = |j: usize| fork.is_some_and(|(a, b)| (j == a || j == b) && j != i);
+        let mut gone: BTreeSet<usize> = self.log.known.get(&i).into_iter().flatten().filter(|(x, _)| *x == t).map(|(_, j)| *j).collect();
+        if fork.is_some_and(|(a, b)| i != a && i != b) {
+            gone.retain(|j| !party(*j));
+        }
+        // a fork party knows the other's removal of it, and reads its own writes on its side
+        gone.remove(&i);
         if !gone.is_empty() {
             self.log.after_removal.insert((t, k, v), gone);
         }

@@ -12,6 +12,7 @@ impl World {
         self.superseded_stays_gone();
         self.standing_writes_arrive();
         self.nothing_pends();
+        self.sides_read_alike();
     }
 
     /// The nodes the log gives read or above on `t`.
@@ -27,7 +28,8 @@ impl World {
     /// Promise `convergence`: nodes that exchanged what they hold read alike. Every node the log
     /// gives read on a thing reads each aspect as every other such node does.
     pub fn readers_read_alike(&self) {
-        for t in self.log.roles.keys() {
+        // a forked thing's readers read alike by side (`sides_read_alike`)
+        for t in self.log.roles.keys().filter(|t| !self.log.forks.contains_key(t)) {
             let readers = self.judged(t);
             for (k, name) in ASPECTS.iter().enumerate() {
                 let reads: Vec<(usize, Option<i64>)> = readers.iter().map(|&i| (i, self.read(i, *t, k))).collect();
@@ -64,8 +66,10 @@ impl World {
 
     /// Promise `crdt-ops` (a register's set replaces what its writer read): a value some node
     /// wrote over or removed after reading it is read by no holder once synced.
+    // Of a forked thing neither this nor `standing_writes_arrive` holds: a side drops what the other
+    // party wrote that its author had not seen (spec/validity.md §5), a write that stood among them.
     pub fn superseded_stays_gone(&self) {
-        for (t, k, v) in &self.log.superseded {
+        for (t, k, v) in self.log.superseded.iter().filter(|x| !self.log.forks.contains_key(&x.0)) {
             for i in self.judged(t) {
                 assert_ne!(self.read(i, *t, *k), Some(*v), "crdt-ops: node {i} reads {} = {v} of {t}, which a later write replaced", ASPECTS[*k]);
             }
@@ -75,9 +79,32 @@ impl World {
     /// Promise `common-synced`: an aspect a standing write set and no node cleared is read as some
     /// value by every reader (a write lost everywhere, its writer included, reads alike).
     pub fn standing_writes_arrive(&self) {
-        for (t, k) in self.log.stood.difference(&self.log.cleared) {
+        for (t, k) in self.log.stood.difference(&self.log.cleared).filter(|x| !self.log.forks.contains_key(&x.0)) {
             for i in self.judged(t) {
                 assert!(self.read(i, *t, *k).is_some(), "common-synced: node {i} reads nothing at {} of {t}, set by a standing write", ASPECTS[*k]);
+            }
+        }
+    }
+
+    /// Promise `forks-permanent` (notes/forks-principle.md, Properties 3 and 4): of a forked
+    /// thing, the nodes reached on one side read alike, and none reads what the other side's fork
+    /// party wrote after the fork.
+    pub fn sides_read_alike(&self) {
+        for (t, sides) in &self.log.sides {
+            let (a, b) = self.log.forks[t];
+            for side in [a, b] {
+                let on: Vec<usize> = sides.iter().filter(|(j, s)| **s == side && self.reached(t, **j)).map(|(j, _)| *j).collect();
+                for (k, name) in ASPECTS.iter().enumerate() {
+                    let reads: Vec<(usize, Option<i64>)> = on.iter().map(|&i| (i, self.read(i, *t, k))).collect();
+                    assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "forks: side of node {side} on {t} reads {name} unlike: {reads:?}");
+                    for (i, v) in reads {
+                        if let Some(v) = v
+                            && let Some(&w) = self.log.fork_writes.get(&(*t, k, v))
+                        {
+                            assert_eq!(w, side, "forks: node {i}, on node {side}'s side of {t}, reads {name} = {v}, written by node {w} after the fork");
+                        }
+                    }
+                }
             }
         }
     }

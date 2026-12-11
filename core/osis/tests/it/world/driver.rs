@@ -11,6 +11,8 @@ pub enum Step {
     Mint(usize),
     Share(usize, usize, usize, Role),
     Remove(usize, usize, usize),
+    /// Admins `.1` and `.2` of thing `.0`, cut off, remove each other (`World::fork`).
+    Fork(usize, usize, usize),
     /// Admin `.0` lowers reader `.2` of thing `.1` to sync.
     Lower(usize, usize, usize),
     Write(usize, usize, usize),
@@ -42,11 +44,13 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     let writers: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().filter(|(_, r)| **r >= Role::Write).map(|(j, _)| *j).collect();
     let held: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().map(|(j, _)| *j).filter(|j| *j != admin).collect();
     let readers: Vec<usize> = w.readers(&t).into_iter().filter(|j| *j != admin).collect();
+    let admins: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().filter(|(j, r)| **r == Role::Admin && **j != admin).map(|(j, _)| *j).collect();
     let writer = if pick(5) == 0 || writers.is_empty() { i } else { writers[pick(writers.len())] };
     match pick(100) {
         0..3 => Step::Mint(i),
         3..4 => Step::Contact(i, pick(n)),
-        4..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write][pick(4)]),
+        4..6 if !admins.is_empty() => Step::Fork(ti, admin, admins[pick(admins.len())]),
+        4..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write, Role::Admin][pick(5)]),
         18..23 if !readers.is_empty() => Step::Lower(admin, ti, readers[pick(readers.len())]),
         18..28 if !held.is_empty() => Step::Remove(admin, ti, held[pick(held.len())]),
         18..28 => Step::Share(admin, ti, pick(n), Role::Write),
@@ -70,6 +74,8 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
 pub fn play(w: &mut World, s: &Step) {
     let up = |w: &World, i: usize| w.nodes[i].db.is_some();
     let thing = |w: &World, t: usize| w.log.things.get(t).map(|x| x.0);
+    // a forked thing's roles change no more
+    let roles = |w: &World, t: usize| thing(w, t).filter(|t| !w.log.forks.contains_key(t));
     let writer = |w: &World, i: usize, t| up(w, i) && w.db(i).role_on(t).ok().flatten().is_some_and(|r| r >= Role::Write);
     match *s {
         Step::Mint(i) => drop(w.mint(i)),
@@ -79,7 +85,7 @@ pub fn play(w: &mut World, s: &Step) {
             }
         }
         Step::Share(i, t, j, role) => {
-            if let Some(t) = thing(w, t)
+            if let Some(t) = roles(w, t)
                 && i != j
                 && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
                 && w.nodes[i].online
@@ -91,7 +97,7 @@ pub fn play(w: &mut World, s: &Step) {
             }
         }
         Step::Remove(i, t, j) => {
-            if let Some(t) = thing(w, t)
+            if let Some(t) = roles(w, t)
                 && i != j
                 && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
                 && w.log.roles.get(&t).is_some_and(|r| r.contains_key(&j))
@@ -99,8 +105,16 @@ pub fn play(w: &mut World, s: &Step) {
                 let _ = w.remove(i, t, j);
             }
         }
+        Step::Fork(t, a, b) => {
+            if let Some(t) = roles(w, t)
+                && a != b
+                && [a, b].iter().all(|i| w.log.roles.get(&t).and_then(|r| r.get(i)) == Some(&Role::Admin) && up(w, *i))
+            {
+                let _ = w.fork(t, a, b);
+            }
+        }
         Step::Lower(i, t, j) => {
-            if let Some(t) = thing(w, t)
+            if let Some(t) = roles(w, t)
                 && i != j
                 && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
                 && w.log.roles.get(&t).and_then(|r| r.get(&j)).is_some_and(|r| *r >= Role::Read)
@@ -180,9 +194,10 @@ pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
 
 /// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked: how many
 /// values written after a removal and values superseded the checks judged, durable writes
-/// failed, and readers reached at the end only by a locator's route. A failure prints the
+/// failed, readers reached at the end only by a locator's route, and nodes put on a fork's side
+/// beside its parties. A failure prints the
 /// steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them first and prints the shrunk script.
-pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, usize) {
+pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, usize, usize) {
     use osis::internals::base::testenv;
     let mut w = world(seed, nodes);
     let mut pick = testenv::picker(testenv::seed_at(&[seed, 1]));
@@ -198,7 +213,9 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, u
     }));
     let Err(p) = r else {
         let by_locator = w.log.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| w.reached(t, *i) && !w.reached_by(t, *i, false)).count()).sum();
-        return (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes, by_locator);
+        // nodes put on a side of a fork beside its parties
+        let sided = w.log.sides.values().map(|s| s.len() - 2).sum();
+        return (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes, by_locator, sided);
     };
     let msg = testenv::panic_message(&*p).to_string();
     let class = testenv::failure_class(&msg);

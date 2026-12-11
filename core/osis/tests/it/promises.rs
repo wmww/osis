@@ -129,7 +129,7 @@ fn a_write_outlives_a_power_loss_and_converges() {
     assert_eq!(w.read(0, t, 1), Some(v));
 }
 
-// promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops, common-synced
+// promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops, common-synced, forks-permanent
 // The random driver over any history (notes/test-design.md, The world): every quiet checks the
 // promises `World::check` names, and every node's end checks run at its close (debug builds).
 // Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1).
@@ -142,6 +142,7 @@ fn promises_hold_of_any_history_plain() {
     osis::internals::base::testenv::reach_floor("values superseded", reached.iter().map(|r| r.1), 5, 1);
     osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 2);
     osis::internals::base::testenv::reach_floor("readers reached only by a locator", reached.iter().map(|r| r.3), 1, 8);
+    osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 8);
 }
 
 
@@ -610,4 +611,53 @@ fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
     w.quiet();
     w.check();
     assert!(!w.log.after_removal.is_empty());
+}
+
+// promise: forks-permanent
+// Two admins, cut off, remove each other; each writes after. Readers on either side read as their
+// side's party does, never the other party's later writes, and a writer's later writes reach its
+// side.
+#[test]
+fn a_fork_keeps_each_side_apart_and_syncing() {
+    let mut w = World::new(28, 4);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.share(0, t, 3, Role::Write).unwrap();
+    w.write(3, t, 0).unwrap();
+    w.quiet();
+    w.fork(t, 0, 1).unwrap();
+    let (a, b) = (w.write(0, t, 1).unwrap(), w.write(1, t, 1).unwrap());
+    w.quiet();
+    w.check();
+    let sides = w.log.sides[&t].clone();
+    assert_eq!(sides.len(), 4, "both readers on a side: {sides:?}");
+    for j in [2, 3] {
+        assert_eq!(w.read(j, t, 1), Some(if sides[&j] == 0 { a } else { b }), "node {j}");
+    }
+    let v = w.write(3, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(sides[&3], t, 0), Some(v), "the writer's side reads its write");
+}
+
+// promise: forks-permanent
+// As `a_fork_keeps_each_side_apart_and_syncing`, the writer switched to the side it did not take
+// by default before it writes: its side's admin reads the write.
+#[test]
+#[ignore = "issues/switched-side-writes-reach-no-one.md"]
+fn a_writer_switched_to_a_side_reaches_it() {
+    let mut w = World::new(28, 4);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 3, Role::Write).unwrap();
+    w.quiet();
+    w.fork(t, 0, 1).unwrap();
+    w.quiet();
+    let other = 1 - w.log.sides[&t][&3];
+    w.choose_side(3, t, other);
+    let v = w.write(3, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(other, t, 0), Some(v));
 }
