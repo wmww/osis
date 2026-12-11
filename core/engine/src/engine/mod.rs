@@ -853,7 +853,7 @@ pub(crate) struct CoreMark {
     died: usize,
     /// `wrote_on`'s length: a write undone owes no holding.
     wrote_on: usize,
-    stale: (BTreeSet<Tid>, BTreeSet<Tid>, BTreeSet<Tid>, BTreeSet<CommitId>, bool),
+    stale: (BTreeSet<Tid>, BTreeSet<Tid>, BTreeSet<Tid>, BTreeSet<CommitId>),
     batched: Option<BTreeMap<(Tid, Ak), Batched>>,
     /// `fallen`: a snapshot a rolled-back flip owed is owed no more.
     fallen: BTreeSet<(Tid, Ak)>,
@@ -1009,18 +1009,18 @@ pub struct Core {
     /// The reading-only budget's refusals, and the followed waits of held parts' write epochs and
     /// of untaken secrets (`apply::Waits`).
     pub(crate) waits: crate::apply::Waits,
-    /// What validity may have changed for since the last `rejudge_all`: things whose timeline
-    /// changed, commits whose other inputs changed (void, required roles), or
-    /// everything (a rebuild at open).
+    /// What purge requests' rights may have changed for since the last `rejudge_all`
+    /// (`retention::purged_aspects`), by hand: things whose timeline or addenda changed, commits
+    /// whose walk verdicts or other inputs moved, and the commits on `stale_under` by
+    /// `stale_authors`. Validity is a table (`apply::validity::Table`), these are not
+    /// (notes/verdicts-design.md, Left).
     pub stale_things: BTreeSet<Tid>,
-    /// Parts on `stale_under` by `stale_authors` wait for `rejudge_all` too.
     pub stale_authors: BTreeSet<Tid>,
     /// Whether this node answers removals with addenda (tests: an oracle checking that reads
     /// are a function of the received commits turns it off, `Engine::write_addenda`).
     pub addenda_on: bool,
     pub stale_under: BTreeSet<Tid>,
     pub stale_commits: BTreeSet<CommitId>,
-    pub stale_all: bool,
     pub events: Events,
     /// States the running transaction wrote (dropped from the cache on rollback).
     pub written: Vec<(Tid, Ak)>,
@@ -1614,19 +1614,20 @@ impl Core {
     /// only for those upstream of a changed grant's holder or a new record, and only down from
     /// its target or that record; what is below a new record has a new record chain.
     pub(crate) fn timelines_changed(&mut self, c: osis_perm::Changed) {
-        // the removals whose gathering it may move are due again for addenda; a grant write that
-        // is new or whose status moved is judged again with its commit's other parts: a
-        // may-grant grant's boxes rest on how it applies (`validity::Judge::by_path`)
+        // the removals whose gathering it may move are due again for addenda
         crate::flows::addenda::note_changed(self, &c);
-        let commits: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
-        self.judge_gives(commits.iter().copied());
-        self.stale_commits.extend(commits);
-        // an un-making whose status moved: its body joins `actor.0` where the walk applies it
-        // (`validity::Judge::by_path`)
-        let unmakings: Vec<CommitId> = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).and_then(|m| m.header.aspects.get(w.1 as usize)).is_some_and(|a| crate::apply::validity::unmaking(self, &w.0, a))).map(|w| w.0).collect();
-        self.stale_commits.extend(unmakings);
-        // the deltas the walk's change reaches (`osis_perm::paths::Changed`)
-        self.stale_commits.extend(c.reached.iter().map(|w| w.0));
+        // the commits whose walk verdicts may have moved (`held::Timelines::verdicts`): a grant
+        // write that is new or whose status moved, with its commit's other parts (a may-grant
+        // grant's boxes rest on how it applies, `validity::Judge::by_path`); an un-making whose
+        // status moved (its body joins `actor.0` where the walk applies it); the deltas the walk's
+        // change reaches (`osis_perm::paths::Changed`)
+        let ops: BTreeSet<CommitId> = c.ops.iter().map(|w| w.0).collect();
+        self.judge_gives(ops.iter().copied());
+        let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).and_then(|m| m.header.aspects.get(w.1 as usize)).is_some_and(|a| crate::apply::validity::unmaking(self, &w.0, a))).map(|w| w.0);
+        let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).collect();
+        self.timelines.verdicts_moved(moved.iter().copied());
+        // a request among them is judged again for its purges (`rejudge_once`)
+        self.stale_commits.extend(moved);
         let below = self.ix.held.below(&c.created);
         self.stale_things.extend(below);
         let holders: BTreeSet<Tid> = c.grants().map(|p| p.0).chain(c.created.iter().copied()).collect();
@@ -1781,9 +1782,10 @@ impl Core {
         }
     }
 
-    /// Whether some validity waits for `rejudge_all`.
+    /// Whether some validity or purge right waits for `rejudge_all`: a validity verdict may be
+    /// due (`apply::validity::Table`), or a purge set is not empty.
     pub fn stale(&self) -> bool {
-        self.stale_all || !self.stale_things.is_empty() || !self.stale_commits.is_empty() || !self.stale_authors.is_empty()
+        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || !self.stale_things.is_empty() || !self.stale_commits.is_empty() || !self.stale_authors.is_empty()
     }
 
     /// Notes that the running transaction writes the state of `k` (evicted on rollback).
@@ -1837,7 +1839,7 @@ impl Core {
             bodies_rewritten: self.bodies_rewritten.len(),
             died: self.died.len(),
             wrote_on: self.wrote_on.len(),
-            stale: (self.stale_things.clone(), self.stale_authors.clone(), self.stale_under.clone(), self.stale_commits.clone(), self.stale_all),
+            stale: (self.stale_things.clone(), self.stale_authors.clone(), self.stale_under.clone(), self.stale_commits.clone()),
             batched: self.batched.clone(),
             fallen: self.fallen.clone(),
             memory_tx: self.memory_tx,
@@ -1858,7 +1860,7 @@ impl Core {
     /// What `rollback_to` would restore that moved since `m`, by name (`Engine::read`'s check).
     #[cfg(debug_assertions)]
     fn moved_since(&mut self, m: &CoreMark) -> Vec<&'static str> {
-        let stale = (&self.stale_things, &self.stale_authors, &self.stale_under, &self.stale_commits, self.stale_all);
+        let stale = (&self.stale_things, &self.stale_authors, &self.stale_under, &self.stale_commits);
         [
             ("indexes", self.ix.writes() != m.ix.writes()),
             ("sides", self.sides.writes() != m.sides.writes()),
@@ -1873,7 +1875,7 @@ impl Core {
             ("bodies_rewritten", self.bodies_rewritten.len() != m.bodies_rewritten),
             ("died", self.died.len() != m.died),
             ("wrote_on", self.wrote_on.len() != m.wrote_on),
-            ("stale", stale != (&m.stale.0, &m.stale.1, &m.stale.2, &m.stale.3, m.stale.4)),
+            ("stale", stale != (&m.stale.0, &m.stale.1, &m.stale.2, &m.stale.3)),
             ("batched", self.batched != m.batched),
             ("memory_tx", self.memory_tx != m.memory_tx),
             ("dirty", self.dirty != m.dirty),
@@ -1917,7 +1919,7 @@ impl Core {
         self.ix.held.restore(old_held);
         self.timelines.restore(m.timelines);
         self.schemas = m.schemas;
-        (self.stale_things, self.stale_authors, self.stale_under, self.stale_commits, self.stale_all) = m.stale;
+        (self.stale_things, self.stale_authors, self.stale_under, self.stale_commits) = m.stale;
         self.events.truncate(m.events);
         self.commits_named.truncate(m.commits_named);
         self.listed_before.truncate(m.listed_before);
@@ -1959,7 +1961,6 @@ impl Core {
             stale_authors: _,
             stale_under: _,
             stale_commits: _,
-            stale_all: _,
             batched: _,
             fallen: _,
             memory_tx: _,
@@ -2303,7 +2304,6 @@ impl Core {
             addenda_on: true,
             stale_under: BTreeSet::new(),
             stale_commits: BTreeSet::new(),
-            stale_all: true,
             dirty: false,
             waits: crate::apply::Waits::default(),
             events: Events::default(),

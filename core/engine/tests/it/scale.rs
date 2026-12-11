@@ -2535,6 +2535,40 @@ fn carriers_work(n: usize) -> [u64; 2] {
     [other.n("carriers: judged"), same.n("carriers: judged")]
 }
 
+/// After `n` own writes on `t`: the validity table's judgements (`apply::validity`) for a write
+/// on another thing, a write on `t`, and a grant on another thing.
+fn validity_work(n: usize) -> [u64; 3] {
+    let mut lp = crate::common::net_one(1);
+    let (t, u) = (new_thing(&mut lp, 0), new_thing(&mut lp, 0));
+    let holder = new_thing(&mut lp, 0);
+    let reg = crate::common::REG;
+    let write = |lp: &mut LocalPeer, on: Tid, v: &str| {
+        let mut m = Mutation::new();
+        m.set(on, &reg, &s(v)).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+    };
+    for i in 0..n {
+        write(&mut lp, t, &format!("v{i}"));
+    }
+    let (_, other) = measured_at(&mut lp, 0, |lp| write(lp, u, "other"));
+    let (_, same) = measured_at(&mut lp, 0, |lp| write(lp, t, "same"));
+    let (_, granted) = measured_at(&mut lp, 0, |lp| {
+        set_grant(&mut lp.peers[0].engine, u, holder, Some(grant(Role::Write)), None);
+    });
+    [other.n("validity: judged"), same.n("validity: judged"), granted.n("validity: judged")]
+}
+
+// spec/validity.md §1, notes/verdicts-design.md (Cost model): with n commits held on a thing,
+// a commit's validity is judged as the walk's verdicts on it move (`held::Timelines::verdicts`):
+// a write, on that thing or another, and a grant elsewhere judge none of the n.
+#[test]
+fn the_validity_table_judges_what_moved() {
+    let (small, big) = (validity_work(20), validity_work(200));
+    flat("a write elsewhere: validity judged", small[0], big[0]);
+    flat("a write on their thing: validity judged", small[1], big[1]);
+    flat("a grant elsewhere: validity judged", small[2], big[2]);
+}
+
 // spec/commits.md §4 Pending storage, notes/verdicts-design.md (Cost model): with n own commits
 // carried, a write judges its own carriers alone, never every carried commit.
 #[test]

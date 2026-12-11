@@ -857,7 +857,7 @@ pub(crate) fn part_valid(core: &Core, h: &Header, view: &crate::engine::View, id
 
 /// `part_valid` of every aspect of commit `id`, judged by one `Judge` (the commit's reading
 /// found once, not once per part).
-pub(crate) fn parts_valid(core: &Core, h: &Header, view: &crate::engine::View, id: &CommitId) -> Vec<bool> {
+pub(crate) fn parts_valid(core: &State, h: &Header, view: &crate::engine::View, id: &CommitId) -> Vec<bool> {
     let mut judge = Judge::new(core);
     (0..h.aspects.len()).map(|ai| judge.part(h, view, id, ai)).collect()
 }
@@ -1016,7 +1016,7 @@ impl osis_perm::HeldSet for Core {
 
 /// `part_valid` over many parts: what is per commit or thing looked up once.
 pub(crate) struct Judge<'a> {
-    core: &'a Core,
+    core: &'a State,
     /// Per commit, its deltas as the walk reads them (`reading_of`), found once.
     readings: BTreeMap<CommitId, osis_perm::paths::Commit>,
 }
@@ -1025,7 +1025,7 @@ pub(crate) struct Judge<'a> {
 pub(crate) type Settings = Vec<(Point, Arc<ct::RetentionSetting>)>;
 
 impl<'a> Judge<'a> {
-    pub(crate) fn new(core: &'a Core) -> Judge<'a> {
+    pub(crate) fn new(core: &'a State) -> Judge<'a> {
         Judge { core, readings: BTreeMap::new() }
     }
 
@@ -1061,37 +1061,50 @@ impl<'a> Judge<'a> {
         // a closing part holds where the walk applies it (spec/permissions.md §1.5 Close): its
         // body joins `actor.0` then alone
         if unmaking(core, id, a) {
-            return core.timelines().paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);
+            return core.timelines().verdicts(id).paths().status(&WriteId(*id, ai as u32)) == Some(osis_perm::paths::Status::Applied);
         }
         // a point query over what is held, the commit itself held yet or not: a commit is judged
         // as it applies, before the walk takes it
         let c = self.readings.entry(*id).or_insert_with(|| read(core, id, h, view, false).deltas());
-        matches!(core.timelines().judge(c, ai as u32), Some(Content::Valid(_)))
+        matches!(core.timelines().verdicts(id).judge(c, ai as u32), Some(Content::Valid(_)))
     }
 }
 
-/// Re-judges the held deltas whose validity may have changed since the last call: those on the
-/// things whose timeline changed (`Core::stale_things`, filled by `update_timelines`: the things
-/// of components evaluated anew, and below what a continued walk touched), the commits whose
-/// other inputs changed (`stale_commits`: void, required roles), every one after a
-/// rebuild at open (`stale_all`); so the cost follows the change, not the held set. Rebuilds
-/// aspects whose validity flipped; returns them. Again while a rebuild left some stale.
-/// `judged`: every commit judged again is added (`atomic::pend_again` reads them).
+/// The validity table's place in the fixed order (`memo::Verdicts`): after pend, before drops.
+pub(crate) const STRATUM: u8 = 3;
+
+/// The validity table (`Tables::validity`): each held commit's parts' validity.
+pub(crate) type Table = osis_base::memo::Verdicts<CommitId, Vec<bool>>;
+
+/// A new table, its subjects the held commits.
+pub(crate) fn table(commits: &crate::engine::Commits) -> Table {
+    osis_base::memo::Verdicts::new("validity", STRATUM, commits.feed(), commits.removals())
+}
+
+/// Held commit `id`'s parts' validity (`parts_valid`): its header and view, the indexes its
+/// reading reads, and the walk's verdicts on it (`held::Timelines::verdicts`), each stamped.
+fn judge(st: &State, id: &CommitId) -> Vec<bool> {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("validity: judged", 1);
+    st.ix.commits.get(id).map(|m| parts_valid(st, &m.header, &m.view, id)).unwrap_or_default()
+}
+
+/// Brings the held commits' validity flags into line with the validity table, rebuilding the
+/// aspects whose validity flipped; returns them. Again while what an act changed leaves a verdict
+/// or a purge set due. `judged`: every commit whose flags were set is added
+/// (`atomic::pend_again` reads them).
 pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>) -> Result<Vec<(Tid, Ak)>> {
     let _s = osis_base::costs::span("rejudge");
     let mut out: BTreeSet<(Tid, Ak)> = BTreeSet::new();
-    // each pass after the first follows a verdict the one before moved, and every verdict reads
-    // only what it rests on, never back through itself: the passes are bounded by the held commits (debug builds)
-    #[cfg(debug_assertions)]
-    let (mut passes, bound) = (0usize, 2 * tx.core.ix.commits.len() + 4);
+    let mut guard = osis_base::loop_guard::LoopGuard::new("validity::rejudge_all");
     loop {
-        #[cfg(debug_assertions)]
-        {
-            passes += 1;
-            debug_assert!(passes <= bound, "re-judging did not settle in {bound} passes: {:?}", tx.core.stale_commits);
-        }
         super::paths::refresh(tx);
-        out.extend(rejudge_once(tx, rebuild, judged)?);
+        let flipped = rejudge_once(tx, rebuild, judged)?;
+        // each pass after the first follows a verdict an act moved, and no verdict reads back
+        // through itself: bounded by the held commits
+        let n = tx.core.ix.commits.len() as u64;
+        guard.round(flipped.len() as u64, || (2 * n + 4, format!("{n} held commits")));
+        out.extend(flipped);
         if !tx.core.stale() {
             return Ok(out.into_iter().collect());
         }
@@ -1099,22 +1112,11 @@ pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<
 }
 
 /// The first held commit whose flags differ from what judging it now gives (decodes every
-/// header): what was not re-judged has not changed. Debug builds check it at the end of an
-/// engine's history (`Engine::checked_verdicts`) and after an open from the persisted index
-/// (every input of a judgment that comes from a body is persisted with the flag,
-/// `index::meta_row`).
+/// header). Debug builds check it at the end of an engine's history (`Engine::checked_verdicts`)
+/// and after an open from the persisted index (every input of a judgment that comes from a body
+/// is persisted with the flag, `index::meta_row`).
 pub(crate) fn misjudged(core: &Core) -> Option<String> {
     core.ix.commits.iter().find_map(|(id, m)| misjudged_one(core, id, m))
-}
-
-/// `misjudged` of the commits with a part on `things` alone (debug builds, after each re-judge:
-/// those on the things whose inputs it took, so a verdict wrong only for a while is caught at the
-/// transaction it went wrong in, at the cost of the re-judge itself).
-#[cfg(debug_assertions)]
-fn misjudged_on<'a>(core: &Core, things: impl Iterator<Item = &'a Tid>) -> Option<String> {
-    // a commit marked stale since is judged by the next pass
-    let ids: BTreeSet<CommitId> = things.flat_map(|t| core.on_thing(t)).filter(|c| !core.stale_commits.contains(c)).collect();
-    ids.iter().find_map(|id| core.ix.commits.get(id).and_then(|m| misjudged_one(core, id, m)))
 }
 
 fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
@@ -1137,10 +1139,10 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     let mut secrets_flips: Vec<(CommitId, usize, bool)> = Vec::new();
     let mut keyset_flips: BTreeSet<Tid> = BTreeSet::new();
     let mut rotation_flips: Vec<(CommitId, Tid, bool)> = Vec::new();
-    let mut things = std::mem::take(&mut tx.core.stale_things);
+    let things = std::mem::take(&mut tx.core.stale_things);
     let authors = std::mem::take(&mut tx.core.stale_authors);
     let under = std::mem::take(&mut tx.core.stale_under);
-    // every commit whose judged inputs moved is read by the walk as now: each input of `reading`
+    // every commit whose walk verdicts moved is read by the walk as now: each input of `reading`
     // touches where it moves (debug builds; once per pass, so the check costs what moved)
     #[cfg(debug_assertions)]
     {
@@ -1148,80 +1150,15 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         debug_assert!(behind.is_none(), "the walk reads behind an input of {behind:?}");
     }
     let explicit = std::mem::take(&mut tx.core.stale_commits);
-    let all = std::mem::take(&mut tx.core.stale_all);
-    // an addendum's validity may change with its author's role or its commit's void flag, and
-    // with it every part it vouches for: such a thing is judged whole
-    let has_addenda = |t: &Tid| tx.core.ix.addenda.range((*t, CommitId([0; 32]))..=(*t, CommitId([0xff; 32]))).next().is_some();
-    things.extend(under.iter().filter(|t| has_addenda(t)).copied());
-    things.extend(explicit.iter().filter_map(|c| tx.core.ix.commits.get(c)).flat_map(|m| m.view.aspects.iter().filter(|a| ct::is_addenda(a.ak.as_str())).map(|a| a.tid)));
-    // the commits whose author's role may have moved on a thing they write
+    // the commits whose author's role may have moved on a thing they write: their requests'
+    // rights with it
     let authored: BTreeSet<CommitId> = tx.core.authored_under(&under, &authors).collect();
-    // re-judged whole: those named
-    let whole = explicit;
-    let judge = osis_base::costs::span("rejudge: judge");
-    // verdicts first (the core read only), each held commit once: by thing, a commit under the
-    // first re-judged thing among its aspects; then the commits re-judged whole
-    let mut news: Vec<(CommitId, Vec<bool>)> = Vec::new();
-    // the things of `keys.0` parts judged again and invalid: where such a body stood may have
-    // moved with its path's cuts (`Indexes::stood`), so their keysets are noted again
-    let mut stood_due: BTreeSet<Tid> = BTreeSet::new();
-    {
-        let core: &Core = tx.core;
-        let mut judge = Judge::new(core);
-        let mut one = |id: &CommitId, m: &Meta, whole: bool| {
-            drop(osis_base::costs::span("rejudge: a commit"));
-            judged.insert(*id);
-            let mut now: Option<Vec<bool>> = None;
-            for (ai, a) in m.header.aspects.iter().enumerate() {
-                // parts on things not re-judged keep their flag
-                if !(whole || things.contains(&a.tid) || under.contains(&a.tid) && authors.contains(&m.view.author)) {
-                    continue;
-                }
-                let v = judge.part(&m.header, &m.view, id, ai);
-                let old = m.valid_at(ai);
-                if !v && a.ak.as_str() == "keys.0" {
-                    stood_due.insert(a.tid);
-                }
-                if v != old {
-                    let n = now.get_or_insert_with(|| m.valid().to_vec());
-                    if let Some(x) = n.get_mut(ai) {
-                        *x = v;
-                    }
-                }
-            }
-            if let Some(n) = now {
-                news.push((*id, n));
-            }
-        };
-        if all {
-            // after a rebuild only (its headers are decoded)
-            for (id, m) in core.ix.commits.iter() {
-                one(id, m, true);
-            }
-        } else {
-            // things in order: a commit is met first under the first re-judged thing it writes
-            let mut met: BTreeSet<CommitId> = BTreeSet::new();
-            for t in &things {
-                for id in core.on_thing(t) {
-                    let Some(m) = core.ix.commits.get(&id) else { continue };
-                    if !whole.contains(&id) && met.insert(id) {
-                        one(&id, m, false);
-                    }
-                }
-            }
-            for id in &authored {
-                let Some(m) = core.ix.commits.get(id) else { continue };
-                if !whole.contains(id) && met.insert(*id) {
-                    one(id, m, false);
-                }
-            }
-            for id in whole.iter() {
-                if let Some(m) = core.ix.commits.get(id) {
-                    one(id, m, true);
-                }
-            }
-        }
-    }
+    let judge_span = osis_base::costs::span("rejudge: judge");
+    let Some(mut t) = tx.core.tables.validity.take() else { return Ok(Vec::new()) };
+    let due = t.due(tx, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.valid() == v.as_slice()));
+    let news: Vec<(CommitId, Vec<bool>)> = due.into_iter().filter_map(|id| Some((id, t.verdict(&id)?))).collect();
+    tx.core.tables.validity = Some(t);
+    judged.extend(news.iter().map(|x| x.0));
     let me = tx.core.tid();
     let mut own_fell: Vec<(CommitId, Vec<Tid>)> = Vec::new();
     // parts dropped while invalid that turn valid: missing again, fetched
@@ -1269,8 +1206,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         tx.core.ix.commits.update(&id, |m| m.set_valid(now));
         tx.core.index_validity(&id);
     }
-    drop(judge);
-    keyset_flips.extend(stood_due);
+    drop(judge_span);
     for (t, ak) in falls {
         crate::sync::falls::fell(tx, &t, &ak)?;
     }
@@ -1281,13 +1217,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     }
     for (id, tids) in own_fell {
         tx.core.events.notify(crate::Note::own_write_invalid(id, tids), tx.core.mono);
-    }
-    // on the things whose inputs moved, what was not re-judged has not changed (the whole held
-    // set: at the end of the history)
-    #[cfg(debug_assertions)]
-    {
-        let d = misjudged_on(tx.core, things.iter().chain(&under));
-        debug_assert!(d.is_none(), "{} changed outside the re-judged set", d.unwrap_or_default());
     }
     // each aspect rebuilt once, after its flips and every purge request's verdict on it (a
     // requester's flip moves all its requests: one rebuild per request read the aspect's bodies
@@ -1306,7 +1235,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
             }
             // a request's right rests on its authors' roles as a write's validity does
             // (spec/history.md §2): the requests among the commits re-judged
-            for (tid, ak) in crate::retention::purged_aspects(tx, &things, authored.iter().chain(&whole))? {
+            for (tid, ak) in crate::retention::purged_aspects(tx, &things, authored.iter().chain(&explicit))? {
                 crate::retention::rejudge_purges(tx, &tid, &ak, &mut flipped)?;
             }
         }

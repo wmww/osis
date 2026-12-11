@@ -674,6 +674,7 @@ struct TlStamps {
     known: Stamps,
     keyless: Stamps,
     closed: Stamps,
+    verdicts: Stamps,
 }
 
 impl Default for TlStamps {
@@ -686,6 +687,7 @@ impl Default for TlStamps {
             known: Stamps::named("timelines: known").restored(),
             keyless: Stamps::named("timelines: keyless").restored(),
             closed: Stamps::named("timelines: closed").restored(),
+            verdicts: Stamps::named("timelines: verdicts").restored(),
         }
     }
 }
@@ -700,10 +702,11 @@ impl TlStamps {
             Read::Known(_) => &self.known,
             Read::Keyless => &self.keyless,
             Read::Closed(_) => &self.closed,
+            Read::Verdicts(_) => &self.verdicts,
         }
     }
-    fn all(&self) -> [&Stamps; 7] {
-        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.keyless, &self.closed]
+    fn all(&self) -> [&Stamps; 8] {
+        [&self.whole, &self.into, &self.held, &self.things, &self.known, &self.keyless, &self.closed, &self.verdicts]
     }
     fn read(&self, r: &Read) {
         self.of(r).read(r);
@@ -738,6 +741,9 @@ enum Read {
     Keyless,
     /// Whether a closing part closes a thing (`osis_perm::paths::Changed::closes`).
     Closed(Tid),
+    /// The walk's verdicts on a held commit's parts: moved by what `Core::timelines_changed`
+    /// names for it (`verdicts_moved`).
+    Verdicts(CommitId),
 }
 
 impl std::ops::Deref for Timelines {
@@ -849,6 +855,24 @@ impl Timelines {
     pub fn closed(&self, thing: &Tid) -> bool {
         self.stamps.read(&Read::Closed(*thing));
         self.of.paths().closed(thing, None)
+    }
+
+    /// The timeline for the walk's verdicts on commit `id`'s parts (its deltas' `judge`, its
+    /// closing parts' `status`), read alone (`Read::Verdicts`) where the walk holds the commit;
+    /// one it does not hold yet is read whole too, as nothing names it before it comes.
+    pub fn verdicts(&self, id: &CommitId) -> &osis_perm::Timeline {
+        self.stamps.read(&Read::Verdicts(*id));
+        if !self.of.paths().holds(id) {
+            self.stamps.read(&Read::Whole);
+        }
+        &self.of
+    }
+
+    /// The walk's verdicts on `ids`' parts moved (`verdicts`).
+    pub(crate) fn verdicts_moved(&self, ids: impl Iterator<Item = CommitId>) {
+        for id in ids {
+            self.stamps.wrote(&Read::Verdicts(id), true);
+        }
     }
 
     /// The timeline where it knows `thing` (a record or a grant write on it held), read whole.

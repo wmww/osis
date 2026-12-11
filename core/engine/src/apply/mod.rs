@@ -2576,15 +2576,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             _ => atomic::observe_state(tx, &tid, &ak)?,
         }
     }
-    if fast {
-        // every delta's validity is persisted: nothing to re-judge
-        tx.core.stale_things.clear();
-        tx.core.stale_authors.clear();
-        tx.core.stale_under.clear();
-        tx.core.stale_commits.clear();
-        tx.core.stale_all = false;
-    } else {
-        tx.core.stale_all = true;
+    if !fast {
         // the held keysets as the stored verdicts give them, which the re-judge reads (heads)
         let things: BTreeSet<Tid> = tx.core.ix.commits.values().flat_map(|m| m.view.aspects.iter().filter(|a| matches!(a.ak.as_str(), "keys.0" | "secrets.0")).map(|a| a.tid)).collect();
         keys::rebuild_keysets(tx, &things)?;

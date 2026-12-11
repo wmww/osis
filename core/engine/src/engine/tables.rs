@@ -41,6 +41,8 @@ macro_rules! tables {
 }
 
 tables! {
+    /// The validity table (`apply::validity`), its subjects the held commits.
+    validity: crate::apply::validity::Table = |st: &State| crate::apply::validity::table(&st.ix.commits);
     /// The drop table (`retention::drops`), its subjects `Indexes::drops`.
     drops: crate::retention::drops::Table = |st: &State| crate::retention::drops::table(&st.ix.drops);
     /// The chains table (`retention::drops::Chains`), its subjects `Indexes::drops`.
