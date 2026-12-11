@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, strand, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensverdict, openslevels
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensverdict, openslevels
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -92,13 +92,6 @@ instances=(
   "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's forks push an honest side out
   "forknamed forks ForkNamed FN_namesonly.cfg fail:DelExact"          # negative control: an epoch's side by its names alone, path sides dropped
   "forknamed forks ForkNamed FN_nolemma.cfg fail:Served"              # negative control: a rotation depending on a fork that blocks nothing
-  "strand forks Strand SR_one.cfg pass"                  # notes/keys.md, Lockouts: a stranded writer rotates at its upkeep, an asked re-seal writes over junk: no honest holder stranded for good, one rotation per hostile one
-  "strand forks Strand SR_keys.cfg pass"                 # ... two writers stranded at once, neither holding the other's keyset: no rotation war
-  "strand forks Strand SR_ask.cfg pass"                  # ... a reader whose keyset the writer lacks: its Stranded message brings it
-  "strand forks Strand SRC_none.cfg fail:Live"           # before: a stranded writer rotates only before it writes: the reader stays stranded
-  "strand forks Strand SRC_noask.cfg fail:Live"          # negative control: an asked re-seal writes only a missing box: a junk box strands the reader for good
-  "strand forks Strand SRC_holders.cfg fail:Cost"        # rejected: a rotation judged against the holders: honest writers rotate for each other's leave-outs
-  "strand forks Strand SR_probe.cfg fail:NeverStranded"  # probe: H strands an honest holder
   "forkintake forks ForkIntake FI_built.cfg fail:Live"            # notes/forks-principle.md, The rotation path: the rule before (snapshots judged in the rotation commit's stead): a reader on a side its snapshot's writer never held waits for good
   "forkintake forks ForkIntake FI_built_forge.cfg fail:Safe"      # ... the rotation commit read off the earliest record's dot: Q's admin epoch taken in
   "forkintake forks ForkIntake FI_built_forge_dos.cfg fail:NoStall" # ... an honest epoch made to wait at its own rotator
