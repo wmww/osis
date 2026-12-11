@@ -301,10 +301,15 @@ impl Redemptions {
         Ok(Waiting::Pending)
     }
 
-    /// Redeems a locator (module doc): `Done` once the node closure holds its target.
+    /// Redeems a locator (module doc): `Done` once the node closure holds its target. A
+    /// locator of a target held already adds its peers to the kept ones (spec/links.md §5): it
+    /// may name a holder no other address reaches.
     fn redeem_locator(&mut self, h: &mut Here<'_>, link: &Locator, joiner: Tid) -> Result<Waiting> {
         let t = link.target;
         if h.engine.holds_by_strong(&t) {
+            if !link.peers.is_empty() && h.engine.joiner_of(&t).is_some() {
+                self.keep_locator(h, t, &link.peers)?;
+            }
             return Ok(Waiting::Done);
         }
         if !self.locators.contains_key(&t) {
@@ -360,16 +365,10 @@ impl Redemptions {
             // the target before the `dial.0` entries naming where to reach it (a paired node, its
             // account before the account's nodes' entries)
             let keep = stage == LocatorStage::Held && !p.link.peers.is_empty() && h.engine.joiner_of(&t).is_some();
-            let row = encode_peers(&p.link.peers);
-            h.store.with_tx(|x| {
-                x.remove_local(&row_key(&t), Shred::No)?;
-                if keep { x.put_local(&locator_peers_key(&t), &row, Shred::No) } else { Ok(()) }
-            })?;
+            h.store.with_tx(|x| x.remove_local(&row_key(&t), Shred::No))?;
+            self.hints.remove(&t);
             if keep {
-                self.kept_locators.insert(t);
-                self.kept.want(t);
-            } else {
-                self.hints.remove(&t);
+                self.keep_locator(h, t, &p.link.peers)?;
             }
             acted = true;
         }
@@ -426,6 +425,23 @@ impl Redemptions {
             acted = true;
         }
         Ok(acted)
+    }
+
+    /// `peers` of a locator of held target `t` kept as dial hints beside those kept already (row
+    /// `lp/`).
+    fn keep_locator(&mut self, h: &mut Here<'_>, t: Tid, peers: &[DialHint]) -> Result<()> {
+        let key = locator_peers_key(&t);
+        let mut all = h.store.with_tx(|x| x.get_local(&key))?.as_deref().and_then(decode_peers).unwrap_or_default();
+        let old = all.len();
+        all.extend(peers.iter().filter(|p| !all.contains(p)).cloned().collect::<Vec<_>>());
+        if all.len() == old && self.kept_locators.contains(&t) {
+            return Ok(());
+        }
+        h.store.with_tx(|x| x.put_local(&key, &encode_peers(&all), Shred::No))?;
+        self.hints.insert(t, all);
+        self.kept_locators.insert(t);
+        self.kept.want(t);
+        Ok(())
     }
 
     /// Stops redeeming link K: unfollowed, L and the kept link forgotten (spec/links.md §2 Redeem).

@@ -11,8 +11,10 @@ pub enum Step {
     Mint(usize),
     Share(usize, usize, usize, Role),
     Remove(usize, usize, usize),
-    /// Admins `.1` and `.2` of thing `.0`, cut off, remove each other (`World::fork`).
-    Fork(usize, usize, usize),
+    /// Admin `.1` of thing `.0` and node `.2`, made an admin, cut off, remove each other
+    /// (`World::fork`); every other node is a reader of `.0` first, holding both parties'
+    /// locators, and hears party `.3` (0 or 1) first, so it takes a side.
+    Fork(usize, usize, usize, usize),
     /// Node `.0`, on a side of thing `.1`'s fork and no party to it, switches to the other side.
     Switch(usize, usize),
     /// Admin `.0` lowers reader `.2` of thing `.1` to sync.
@@ -50,14 +52,12 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     let writers: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().filter(|(_, r)| **r >= Role::Write).map(|(j, _)| *j).collect();
     let held: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().map(|(j, _)| *j).filter(|j| *j != admin).collect();
     let readers: Vec<usize> = w.readers(&t).into_iter().filter(|j| *j != admin).collect();
-    let admins: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().filter(|(j, r)| **r == Role::Admin && **j != admin).map(|(j, _)| *j).collect();
     let writer = if pick(5) == 0 || writers.is_empty() { i } else { writers[pick(writers.len())] };
-    // a fork of a thing a third node reads, so a node beside the parties takes a side
-    let forkable = FORKS && !admins.is_empty() && readers.len() >= 2;
+    let forkable = FORKS && !w.log.forks.contains_key(&t);
     match pick(100) {
         0..3 => Step::Mint(i),
         3..4 => Step::Contact(i, pick(n)),
-        4..10 if forkable => Step::Fork(ti, admin, admins[pick(admins.len())]),
+        4..6 if forkable => Step::Fork(ti, admin, (admin + 1 + pick(n - 1)) % n, pick(2)),
         4..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write, Role::Admin, Role::Admin][pick(6)].min(if FORKS { Role::Admin } else { Role::Write })),
         18..23 if !readers.is_empty() => Step::Lower(admin, ti, readers[pick(readers.len())]),
         18..28 if !held.is_empty() => Step::Remove(admin, ti, held[pick(held.len())]),
@@ -72,7 +72,6 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
         82..88 => Step::FailWrite(i, pick(3) as u64),
         88..92 if FORKS && w.log.forks.contains_key(&t) => Step::Switch(i, ti),
         88..94 => Step::Run,
-        94..97 if forkable => Step::Fork(ti, admin, admins[pick(admins.len())]),
         _ => Step::Quiet,
     }
 }
@@ -95,20 +94,8 @@ pub fn play(w: &mut World, s: &Step) {
             }
         }
         Step::Share(i, t, j, role) => {
-            // Interim (issues/regranted-admin-locator-unanswered.md,
-            // issues/regranted-after-removal-reads-nothing.md): no grant to a node removed or
-            // lowered on the thing
-            let regrant = |w: &World, t| w.log.removed.get(&t).is_some_and(|r| r.contains(&j));
-            if let Some(t) = roles(w, t)
-                && !regrant(w, t)
-                && i != j
-                && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
-                && w.nodes[i].online
-                && w.nodes[j].online
-                && w.grant(i, t, j, role, osis::GrantOpts::default()).is_ok()
-            {
-                let r = w.hand(i, t, j);
-                assert!(r.is_ok(), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
+            if let Some(t) = roles(w, t) {
+                share(w, i, t, j, role);
             }
         }
         Step::Remove(i, t, j) => {
@@ -120,12 +107,33 @@ pub fn play(w: &mut World, s: &Step) {
                 let _ = w.remove(i, t, j);
             }
         }
-        Step::Fork(t, a, b) => {
+        Step::Fork(t, a, b, first) => {
+            let others = |w: &World| (0..w.nodes.len()).filter(|i| ![a, b].contains(i)).collect::<Vec<_>>();
             if let Some(t) = roles(w, t)
                 && a != b
-                && [a, b].iter().all(|i| w.log.roles.get(&t).and_then(|r| r.get(i)) == Some(&Role::Admin) && up(w, *i))
+                && (0..w.nodes.len()).all(|i| up(w, i))
+                && w.log.roles.get(&t).and_then(|r| r.get(&a)) == Some(&Role::Admin)
             {
-                let _ = w.fork(t, a, b);
+                for i in 0..w.nodes.len() {
+                    w.online(i, true);
+                }
+                if w.log.roles.get(&t).and_then(|r| r.get(&b)) != Some(&Role::Admin) {
+                    share(w, a, t, b, Role::Admin);
+                }
+                // every other node a reader linked to both parties: each takes a side
+                for c in others(w) {
+                    if !w.log.roles.get(&t).is_some_and(|r| r.contains_key(&c)) {
+                        share(w, a, t, c, Role::Read);
+                    }
+                    if w.log.held.contains(&(t, c)) {
+                        let _ = w.hand(b, t, c);
+                    }
+                }
+                if w.log.roles.get(&t).and_then(|r| r.get(&b)) == Some(&Role::Admin) && w.fork(t, a, b).is_ok() {
+                    // the others hear one party's removal first, so take its side
+                    w.online([a, b][first], true);
+                    w.run();
+                }
             }
         }
         Step::Switch(i, t) => {
@@ -172,6 +180,25 @@ pub fn play(w: &mut World, s: &Step) {
             w.quiet();
             w.check();
         }
+    }
+}
+
+/// Admin `i` grants node `j` `role` on `t` and hands it a locator, both online. A grantee fails
+/// to redeem its granter's locator only as a failure.
+fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
+    // Interim (issues/regranted-admin-locator-unanswered.md,
+    // issues/regranted-after-removal-reads-nothing.md): no grant to a node removed or lowered on
+    // the thing
+    let regrant = w.log.removed.get(&t).is_some_and(|r| r.contains(&j));
+    if !regrant
+        && i != j
+        && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
+        && w.nodes[i].online
+        && w.nodes[j].online
+        && w.grant(i, t, j, role, osis::GrantOpts::default()).is_ok()
+    {
+        let r = w.hand(i, t, j);
+        assert!(r.is_ok(), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
     }
 }
 

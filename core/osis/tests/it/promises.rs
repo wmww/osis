@@ -211,7 +211,7 @@ fn promises_hold_of_any_history_plain() {
     osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 2);
     osis::internals::base::testenv::reach_floor("readers reached only by a locator", reached.iter().map(|r| r.3), 1, 8);
     if driver::FORKS {
-        osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 20);
+        osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 4);
     }
 }
 
@@ -1210,4 +1210,21 @@ fn a_fork_ends_once_a_party_is_removed_on_every_side() {
         assert_eq!((w.read(j, t, 0), w.read(j, t, 1)), (Some(a), None), "node {j}");
     }
     let _ = b;
+}
+
+// promise: convergence
+// A reader holding t by its admin's locator redeems a writer's locator of t too: with the admin
+// away, it reaches the writer by that locator alone and reads its write (spec/links.md §5).
+#[test]
+fn a_second_locator_of_a_held_thing_is_dialed() {
+    let mut w = World::strangers(28, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.hand(2, t, 1).unwrap();
+    w.quiet();
+    w.online(0, false);
+    let v = w.write(2, t, 0).unwrap();
+    w.run();
+    assert_eq!(w.read(1, t, 0), Some(v));
 }
