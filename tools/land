@@ -13,11 +13,11 @@
 # whole round again, so policy always judges the rebased tree (a rebase picking up a deleted file
 # leaves dangling links in the branch's text). Policy runs whole, even after a rebase touching none of
 # the branch's files: its costly checks (doc_refs, code_refs, spec_map) are cross-file.
-# Before each policy run it refuses a commit that sets a file to content the file had before a later
-# commit on main changed it, or deletes a file main changed since then: the signature of a commit
-# made on a reset onto a moved main, whose index held the older tree (undoing a commit the message
-# names by hash is let through: a revert). Before the push it prints the code files the push changes,
-# TLA models left out.
+# Before each policy run it refuses a commit that sets a code file to content it had before a later
+# commit on main changed it: the signature of a commit made on a reset onto a moved main, whose index
+# held the older tree (undoing a commit the message names by hash is let through: a revert). The
+# refusal also lists the other files it restores and those it deletes that main changed since.
+# Before the push it prints the code files the push changes, TLA models left out.
 # One command, so no `;` or `echo $?` between the check and the push drops the check's exit.
 # `--delete BRANCH` then deletes origin's BRANCH (the landed branch's pushed copy), only after the
 # push succeeded. Exit 1 refused, else git push's.
@@ -54,7 +54,10 @@ reverts() {
         body=$(git log -1 --format=%B "$c")
         hits=$(printf '%s\n' "$hits" | while read -r q a; do
             [ -z "$a" ] || case $body in *$(echo "$a" | cut -c1-7)*) ;; *) echo "$q $a" ;; esac; done)
-        [ -n "$hits" ] || continue
+        # only a restored code file refuses: a reset onto a moved main carries every file main changed
+        # since, so it restores code whenever main's change had code; a notes, spec or issues line
+        # put back is a common edit, and policy reads that text
+        [ -n "$(printf '%s\n' "$hits" | cut -d' ' -f1 | code)" ] || continue
         msg=$(printf '%s\n' "$hits" | while read -r q a; do echo "  restores $q as before $(git log -1 --format='%h %s' "$a")"; done)
         aways=$(printf '%s\n' "$hits" | cut -d' ' -f2 | sort -u)
         for q in $(printf '%s\n' "$raw" | awk -F'\t' '$1 ~ / D$/ {print $2}'); do

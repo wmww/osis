@@ -5,8 +5,8 @@
 # moved) or brought code under the branch's code (stops, naming the files both sides changed); main
 # moving while policy runs rebases and reruns policy; a push changing a manifest is refused while
 # tools/locks (a stub exiting $LOCKS_RC) fails; `--delete BRANCH` deletes only after a push; a
-# commit undoing main's later change (a reset onto a moved main) is refused, unless its message
-# names the commit it undoes.
+# commit undoing main's later change to a code file (a reset onto a moved main) is refused, unless
+# its message names the commit it undoes; one putting back a notes line is pushed.
 # Exit 1 on a mismatch.
 set -eu
 land=$(cd "$(dirname "$0")" && pwd)/land
@@ -94,4 +94,9 @@ git reset -q --hard origin/main && git revert --no-edit HEAD > /dev/null
 "$land" 2> "$d/err" && rc=0 || rc=$?
 check "a revert: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
 check "a revert: its code files printed" "$(sed -n '/^land: code files changed:/,/^land: main/p' "$d/err" | sed '1d;$d' | tr '\n' ' ')" "c m "
+# a commit putting back a notes line main changed, naming no hash: not a code file, pushed
+other "sed -i 1s/.*/later/ notes/n.md"
+git pull -q --rebase origin main && sed -i 1s/.*/one/ notes/n.md && git commit -qam "notes line back"
+"$land" 2> "$d/err" && rc=0 || rc=$?
+check "a notes line put back: pushed" "$rc $(tip)" "0 $(git rev-parse HEAD)"
 exit $fail

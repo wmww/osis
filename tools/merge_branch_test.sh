@@ -10,7 +10,8 @@
 # when main moved by notes alone) runs clippy and the tests of the packages both sides changed
 # only (again while main moves during them), a failure stopping the landing; the summary's
 # STALE-COST lines are applied in a commit landed with it. gate refuses while the cwd's tree or
-# the branch's has HEAD detached with commits not on the branch. Exit 1 on a mismatch.
+# the branch's has HEAD detached with commits not on the branch. land refuses a gated commit
+# rewritten to another tree, and lands one reworded. Exit 1 on a mismatch.
 set -eu
 tools=$(cd "$(dirname "$0")" && pwd)
 d=$(mktemp -d)
@@ -258,6 +259,19 @@ check "detached commit in the held tree: refused, named" "$rc $(grep -c 'detache
 git -C "$w" branch -f t22 HEAD && git -C "$w" checkout -q t22
 "$mb" gate t22 > /dev/null 2>&1 && rc=0 || rc=$?
 check "the commit put on the branch: gated" "$rc $(ls .git/gate-logs/t22 | grep -c log)" "0 2"
+# the gated commit rewritten: a changed tree refused, a reworded message (same tree) landed
+git fetch -q
+branch t23 core/x/f
+"$mb" gate t23 > /dev/null 2>&1
+w=$(git worktree list | awk '$3 == "[t23]" { print $1 }')
+gated=$(git -C "$w" rev-parse HEAD)
+echo more >> "$w/core/x/f" && git -C "$w" commit -qa --amend -m t23
+before=$(tip)
+"$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "rewritten, other tree: refused" "$rc $(tip) $(grep -c 'gate it again' "$d/err")" "1 $before 1"
+git -C "$w" reset -q --hard "$gated" && git -C "$w" commit -q --amend -m reworded
+"$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "reworded: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 reworded"
 # gate without a branch (or a flag in its place): merge-branch's own usage, pointing at gate.sh --plan
 for a in "" --plan; do
     "$mb" gate $a > /dev/null 2> "$d/err" && rc=0 || rc=$?
