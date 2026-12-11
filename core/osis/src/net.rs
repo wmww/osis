@@ -482,15 +482,24 @@ struct Fabric {
     lose: Option<usize>,
     /// Connections that came up at each node so far (tests: what dialed).
     ups: BTreeMap<usize, usize>,
-    /// Deliveries so far, against `cap`.
+    /// Deliveries this run, against `MANUAL_CAP`.
     deliveries: u64,
-    cap: u64,
+    /// Deliveries since the clock last moved, over every run, against `MANUAL_STANDING_CAP`, and
+    /// where it stood.
+    standing: (u64, Time),
 }
 
 /// Deliveries one `run` may make before it panics as a storm. At 0 nothing runs; at infinity a
-/// storm of cheap deliveries hangs the test instead of failing it. A storm of costly ones (a
-/// second each) ends where its seed runner marks it hung (`testenv::hung`).
+/// storm whose clock moves (wakes) hangs the test instead of failing it. A storm of costly ones
+/// (a second each) ends where its seed runner marks it hung (`testenv::hung`).
 const MANUAL_CAP: u64 = 20_000;
+
+/// Deliveries the network may make with the clock standing, over every run, before it panics as
+/// a storm: what a storm at one instant reaches first, in a fixed count of deliveries, so it fails
+/// alike however costly each is (a shrink's candidates included). About 4x the most any test or
+/// driver seed delivers so (506). At 0 nothing runs; at infinity such a storm runs to `MANUAL_CAP`
+/// or the seed timeout.
+const MANUAL_STANDING_CAP: u64 = 2_000;
 
 /// How far ahead `run` looks for a wake before it calls the network quiet: an hour of simulated
 /// time. At 0 timers never run; at infinity a node with a periodic timer never lets `run` end.
@@ -499,7 +508,7 @@ const MANUAL_HORIZON_MS: u64 = 3_600_000;
 impl ManualNet {
     /// A network whose nodes run on `clock` (give each node the same clock, `Knobs::clock`).
     pub fn new(clock: Arc<ManualClock>) -> ManualNet {
-        ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, cap: MANUAL_CAP })))
+        ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, standing: (0, Time(0)) })))
     }
 
     /// A new node's place (`Osis::start`).
@@ -560,8 +569,9 @@ impl ManualNet {
     }
 
     /// Delivers until nothing is queued and no wake is due within an hour of simulated time,
-    /// moving the clock to each wake. Panics past `MANUAL_CAP` deliveries, or once its seed is
-    /// marked hung while it delivers (a storm).
+    /// moving the clock to each wake. Panics as a storm past `MANUAL_CAP` deliveries, past
+    /// `MANUAL_STANDING_CAP` with the clock standing, or once its seed is marked hung while it
+    /// delivers.
     pub fn run(&self) {
         let horizon = Time(lock(&self.0).clock.now_wall_ms().0.saturating_add(MANUAL_HORIZON_MS));
         self.until(horizon, false, false);
@@ -590,8 +600,6 @@ impl ManualNet {
     fn until(&self, to: Time, set: bool, once: bool) -> bool {
         let mut any = false;
         lock(&self.0).deliveries = 0;
-        // deliveries since the clock last moved, and where it stood
-        let (mut still, mut at) = (0u64, lock(&self.0).clock.now_wall_ms());
         loop {
             osis_base::testenv::checkpoint();
             let next = {
@@ -616,9 +624,10 @@ impl ManualNet {
                 let mut f = lock(&self.0);
                 f.deliveries += 1;
                 let now = f.clock.now_wall_ms();
-                (still, at) = if now == at { (still + 1, at) } else { (1, now) };
+                f.standing = if now == f.standing.1 { (f.standing.0 + 1, now) } else { (1, now) };
+                let still = f.standing.0;
                 let hung = osis_base::testenv::hung();
-                assert!(f.deliveries <= f.cap && !hung, "manual net: a storm: {} deliveries this run, {still} with the clock standing, queued {}{}", f.deliveries, f.queue.len(), if hung { "; its seed hung" } else { "" });
+                assert!(f.deliveries <= MANUAL_CAP && still <= MANUAL_STANDING_CAP && !hung, "manual net: a storm: {} deliveries this run, {still} with the clock standing, queued {}{}", f.deliveries, f.queue.len(), if hung { "; its seed hung" } else { "" });
                 let main = matches!(input, Input::Up { conn, .. } if f.main.remove(&(i, conn)));
                 if let (Some(l), Input::Bytes { conn, .. }) = (f.lose, &input)
                     && l == i
