@@ -19,11 +19,16 @@ impl World {
         self.log.roles.get(t).into_iter().flatten().filter(|(_, r)| **r >= Role::Read).map(|(i, _)| *i).collect()
     }
 
+    /// The readers of `t` the checks of reaching judge: those reached from its admin (`reached`).
+    fn judged(&self, t: &Tid) -> Vec<usize> {
+        self.readers(t).into_iter().filter(|i| self.reached(t, *i)).collect()
+    }
+
     /// Promise `convergence`: nodes that exchanged what they hold read alike. Every node the log
     /// gives read on a thing reads each aspect as every other such node does.
     pub fn readers_read_alike(&self) {
         for t in self.log.roles.keys() {
-            let readers = self.readers(t);
+            let readers = self.judged(t);
             for (k, name) in ASPECTS.iter().enumerate() {
                 let reads: Vec<(usize, Option<i64>)> = readers.iter().map(|&i| (i, self.read(i, *t, k))).collect();
                 assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "convergence: holders of {t} read {name} unlike: {reads:?}");
@@ -61,7 +66,7 @@ impl World {
     /// wrote over or removed after reading it is read by no holder once synced.
     pub fn superseded_stays_gone(&self) {
         for (t, k, v) in &self.log.superseded {
-            for i in self.readers(t) {
+            for i in self.judged(t) {
                 assert_ne!(self.read(i, *t, *k), Some(*v), "crdt-ops: node {i} reads {} = {v} of {t}, which a later write replaced", ASPECTS[*k]);
             }
         }
@@ -71,7 +76,7 @@ impl World {
     /// value by every reader (a write lost everywhere, its writer included, reads alike).
     pub fn standing_writes_arrive(&self) {
         for (t, k) in self.log.stood.difference(&self.log.cleared) {
-            for i in self.readers(t) {
+            for i in self.judged(t) {
                 assert!(self.read(i, *t, *k).is_some(), "common-synced: node {i} reads nothing at {} of {t}, set by a standing write", ASPECTS[*k]);
             }
         }

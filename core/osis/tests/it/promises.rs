@@ -138,6 +138,7 @@ fn promises_hold_of_any_history_plain() {
     osis::internals::base::testenv::reach_floor("values written after a removal", reached.iter().map(|r| r.0), 2, 1);
     osis::internals::base::testenv::reach_floor("values superseded", reached.iter().map(|r| r.1), 5, 1);
     osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 2);
+    osis::internals::base::testenv::reach_floor("readers unreached at the end", reached.iter().map(|r| r.3), 1, 4);
 }
 
 

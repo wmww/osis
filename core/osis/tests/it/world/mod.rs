@@ -82,6 +82,8 @@ pub struct Log {
     pub after_removal: BTreeMap<(Tid, usize, i64), BTreeSet<usize>>,
     /// Removals each node has received (by a quiet with it online, or its own).
     pub known: BTreeMap<usize, BTreeSet<(Tid, usize)>>,
+    /// Contacts (i, j): node `j` can dial node `i` (`contact`).
+    pub contacts: BTreeSet<(usize, usize)>,
     /// Durable writes failed in a run (`run_failing`).
     pub failed_writes: usize,
     next: i64,
@@ -98,10 +100,22 @@ pub struct World {
 }
 
 impl World {
-    /// `n` nodes, each listening, and each a contact of every other: it mints a home, publishes
-    /// where it is dialed there, and shares read on it with every other node, so any two nodes
-    /// can dial each other (as an account's contacts do).
+    /// `n` nodes, each a contact of every other (`strangers`, then `contact` both ways for each
+    /// pair).
     pub fn new(seed: u64, n: usize) -> World {
+        let mut w = World::strangers(seed, n);
+        for i in 0..n {
+            for j in (0..n).filter(|j| *j != i) {
+                w.contact(i, j).unwrap();
+            }
+        }
+        w.run();
+        w
+    }
+
+    /// `n` nodes, each listening, each with a home it publishes where it is dialed on; no node a
+    /// contact of another.
+    pub fn strangers(seed: u64, n: usize) -> World {
         let clock = crate::common::clock();
         let net = ManualNet::new(clock.clone());
         let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0 };
@@ -124,15 +138,37 @@ impl World {
             w.db(i).publish_dial_on(&[home]).unwrap();
             w.homes.push(home);
         }
-        for i in 0..n {
-            for j in (0..n).filter(|j| *j != i) {
-                let keys = w.db(j).keys(w.party(j)).unwrap();
-                w.db(i).grant_keys(w.homes[i], &keys, Role::Read, GrantOpts::default()).unwrap();
-                w.hand(i, w.homes[i], j).unwrap();
+        w
+    }
+
+    /// Node `j` becomes a contact of node `i`: `i` shares read on its home with `j`, so `j` can
+    /// dial `i` (the home names where `i` is dialed). Outside the log's roles.
+    pub fn contact(&mut self, i: usize, j: usize) -> osis::Result<()> {
+        let keys = self.db(j).keys(self.party(j))?;
+        self.db(i).grant_keys(self.homes[i], &keys, Role::Read, GrantOpts::default())?;
+        self.hand(i, self.homes[i], j)?;
+        self.log.contacts.insert((i, j));
+        Ok(())
+    }
+
+    /// Whether node `j` holding `t` is reached from `t`'s minting admin at quiet: a chain of
+    /// holders of `t` from the admin to `j`, each pair contacts one way or the other.
+    // A locator's route alone counts for nothing: whether a node told of a thing by a locator
+    // keeps reaching its granter is untested.
+    pub fn reached(&self, t: &Tid, j: usize) -> bool {
+        let Some(&(_, admin)) = self.log.things.iter().find(|x| x.0 == *t) else { return false };
+        let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).collect();
+        let linked = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || self.log.contacts.contains(&(b, a));
+        let (mut seen, mut todo) = (BTreeSet::from([admin]), vec![admin]);
+        while let Some(a) = todo.pop() {
+            for &b in &holders {
+                if !seen.contains(&b) && linked(a, b) {
+                    seen.insert(b);
+                    todo.push(b);
+                }
             }
         }
-        w.run();
-        w
+        seen.contains(&j)
     }
 
     fn start(&mut self, seed: u64, store: &MemStore, skew: &Arc<AtomicI64>, create: bool) -> Osis {
@@ -164,7 +200,8 @@ impl World {
         }
     }
 
-    /// Every node back online and delivered until quiet: each node then holds every removal.
+    /// Every node back online and delivered until quiet: each node reached on a thing (`reached`)
+    /// then holds its removals.
     pub fn quiet(&mut self) {
         for i in 0..self.nodes.len() {
             self.online(i, true);
@@ -172,8 +209,12 @@ impl World {
         self.run();
         // a second round: what one node's settle wrote reaches the others
         self.run();
+        let mut waiting = Vec::new();
         for (t, k, before, set, i) in std::mem::take(&mut self.log.pending) {
-            if self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write) {
+            if !self.reached(&t, i) {
+                // the admin may not hold it yet
+                waiting.push((t, k, before, set, i));
+            } else if self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write) {
                 if let Some(b) = before {
                     self.log.superseded.insert((t, k, b));
                 }
@@ -182,9 +223,12 @@ impl World {
                 }
             }
         }
-        let all: BTreeSet<(Tid, usize)> = self.log.removed.iter().flat_map(|(t, s)| s.iter().map(|j| (*t, *j))).collect();
+        self.log.pending = waiting;
+        // each node reached on a thing then holds its removals
+        let all: Vec<(Tid, usize)> = self.log.removed.iter().flat_map(|(t, s)| s.iter().map(|j| (*t, *j))).collect();
         for i in 0..self.nodes.len() {
-            self.log.known.insert(i, all.clone());
+            let got: Vec<(Tid, usize)> = all.iter().copied().filter(|(t, _)| self.reached(t, i)).collect();
+            self.log.known.entry(i).or_default().extend(got);
         }
     }
 

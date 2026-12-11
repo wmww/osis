@@ -6,6 +6,8 @@ use osis::Role;
 
 #[derive(Clone, Debug)]
 pub enum Step {
+    /// Node `.1` becomes a contact of node `.0` (it can dial it).
+    Contact(usize, usize),
     Mint(usize),
     Share(usize, usize, usize, Role),
     Remove(usize, usize, usize),
@@ -43,7 +45,8 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     let writer = if pick(5) == 0 || writers.is_empty() { i } else { writers[pick(writers.len())] };
     match pick(100) {
         0..3 => Step::Mint(i),
-        3..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write][pick(4)]),
+        3..4 => Step::Contact(i, pick(n)),
+        4..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write][pick(4)]),
         18..23 if !readers.is_empty() => Step::Lower(admin, ti, readers[pick(readers.len())]),
         18..28 if !held.is_empty() => Step::Remove(admin, ti, held[pick(held.len())]),
         18..28 => Step::Share(admin, ti, pick(n), Role::Write),
@@ -69,6 +72,11 @@ pub fn play(w: &mut World, s: &Step) {
     let writer = |w: &World, i: usize, t| up(w, i) && w.db(i).role_on(t).ok().flatten().is_some_and(|r| r >= Role::Write);
     match *s {
         Step::Mint(i) => drop(w.mint(i)),
+        Step::Contact(i, j) => {
+            if i != j && !w.log.contacts.contains(&(i, j)) && up(w, i) && up(w, j) && w.nodes[i].online && w.nodes[j].online {
+                let _ = w.contact(i, j);
+            }
+        }
         Step::Share(i, t, j, role) => {
             if let Some(t) = thing(w, t)
                 && i != j
@@ -135,12 +143,21 @@ fn simpler(s: &Step) -> Vec<Step> {
     }
 }
 
-/// A driver's world: `nodes` nodes from `seed`, each clock up to half `MAX_DRIFT_MS` off the
+/// A driver's world: `nodes` nodes from `seed`, contacts drawn, each clock up to half `MAX_DRIFT_MS` off the
 /// world's either way (within it, no node's writes wait on a clock: a clock past it is
 /// `promises::a_clock_far_ahead_delays_only_its_own_writes`).
 fn world(seed: u64, nodes: usize) -> World {
-    let mut w = World::new(seed, nodes);
+    let mut w = World::strangers(seed, nodes);
     let mut pick = osis::internals::base::testenv::picker(seed);
+    // each node a contact of each other at one in four: mostly strangers to begin with
+    for i in 0..nodes {
+        for j in (0..nodes).filter(|j| *j != i) {
+            if pick(4) == 0 {
+                w.contact(i, j).unwrap();
+            }
+        }
+    }
+    w.run();
     let half = osis::internals::base::format::MAX_DRIFT_MS / 2;
     for i in 0..nodes {
         w.skew(i, pick(2 * half as usize + 1) as i64 - half as i64);
@@ -159,10 +176,10 @@ pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
 }
 
 /// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked: how many
-/// values written after a removal and values superseded the checks judged, and durable writes
-/// failed. A failure prints the
+/// values written after a removal and values superseded the checks judged, durable writes
+/// failed, and readers left unreached at the end. A failure prints the
 /// steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them first and prints the shrunk script.
-pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize) {
+pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, usize) {
     use osis::internals::base::testenv;
     let mut w = world(seed, nodes);
     let mut pick = testenv::picker(testenv::seed_at(&[seed, 1]));
@@ -176,7 +193,10 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize) {
         w.quiet();
         w.check();
     }));
-    let Err(p) = r else { return (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes) };
+    let Err(p) = r else {
+        let unreached = w.log.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| !w.reached(t, *i)).count()).sum();
+        return (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes, unreached);
+    };
     let msg = testenv::panic_message(&*p).to_string();
     let class = testenv::failure_class(&msg);
     eprintln!("seed {seed}: failed after {} steps: {played:?}", played.len());
