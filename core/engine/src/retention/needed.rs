@@ -101,8 +101,13 @@ impl Engine {
     }
 
     fn pass_ended(&mut self) -> Result<()> {
-        // this node's dial entry goes on the things it names that the pass brought
-        self.refresh_dial()?;
+        // this node's dial entry goes on the things it names that the pass brought. A write
+        // refused there (a thing whose keys have not all arrived, an epoch blocked) waits for a
+        // later pass's end: only a store failure fails this one
+        match self.refresh_dial() {
+            Err(e) if e.is_store() => return Err(e),
+            _ => {}
+        }
         // what waits on a thing brought in no pass in flight now counts as never received from
         // now (`Core::brought`)
         let core = &mut self.core;

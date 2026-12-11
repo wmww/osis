@@ -244,6 +244,29 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     assert_eq!(w.engine(2).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T, got in at Carol's store");
 }
 
+// spec/sync-store.md §3 (Taking a claim), notes/sync-driver.md (Failures: only a local fault
+// fails a step): Carol's node keeps T in a blind store and takes a rotation's role entry as it
+// comes on the stream. Each blob of the rotation refused as it is taken (planted, as a
+// refusal of a peer's bytes: `Core::open_fault`) is that entry's alone: her node stays open.
+#[test]
+fn a_refused_role_entry_at_a_blind_store_leaves_the_node_open() {
+    let mut w = crate::harness::history::world_of(0, 2, 2);
+    let t = make(&mut w, 0, "hi");
+    let carol = w.node(1).account.unwrap();
+    w.told(0, t, carol, &grant(Role::Sync)).unwrap();
+    w.run();
+    root_strong(&mut w, 1, t, true);
+    let s = Unit::kept(t);
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T in a blind store");
+    let c = w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
+    w.engine(1).core.open_fault = w.engine(0).commit_blobs(&c).unwrap().iter().copied().collect();
+    assert!(!w.engine(1).core.open_fault.is_empty(), "the rotation's blobs");
+    while w.step_or_wake() {}
+    assert_eq!(w.closes, 0, "no step failed");
+    assert!(!w.engine(1).closed(), "Carol's node open");
+    assert!(w.store(1).entries(&s).unwrap().iter().any(|e| w.engine(1).core.open_fault.contains(&e.blob)), "the refused entry came");
+}
+
 // spec/wire.md §5 (Claim pages), spec/sync-store.md §3 (Claim block; Bound; Taking a claim),
 // spec/sync-opens.md §4: a rotation boxing more holders than one claim page holds goes with its
 // claims in pages, and the store holding them lets every holder in. Alice's node writes pages of
