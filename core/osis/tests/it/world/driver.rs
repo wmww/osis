@@ -87,7 +87,7 @@ pub fn play(w: &mut World, s: &Step) {
                 && w.grant(i, t, j, role, osis::GrantOpts::default()).is_ok()
             {
                 let r = w.hand(i, t, j);
-                assert!(r.is_ok() || w.log.regranted.contains(&(t, j)), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
+                assert!(r.is_ok(), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
             }
         }
         Step::Remove(i, t, j) => {

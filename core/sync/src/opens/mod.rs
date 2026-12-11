@@ -2330,6 +2330,9 @@ impl Opens {
         }
         if kept {
             self.drop_others(ctx, conn, id);
+            if let Some(acked) = self.records.get(&id).map(|r| r.acked_pos) {
+                self.tell_moved_since(conn, ctx, acked);
+            }
         }
         self.find_all(ctx, conn);
     }
@@ -2473,11 +2476,27 @@ impl Opens {
     fn tell_moved(&mut self, ctx: &mut Ctx, p: Tid) {
         let conns: Vec<ConnId> = self.conns.iter().filter(|(_, c)| c.phase == Phase::Running).map(|(k, _)| *k).collect();
         for conn in conns {
-            if self.is_open(conn, &p) || !self.answers_head(ctx, conn, &p) {
-                continue;
+            self.tell_moved_on(ctx, conn, p);
+        }
+    }
+
+    fn tell_moved_on(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
+        if self.is_open(conn, &p) || !self.answers_head(ctx, conn, &p) {
+            return;
+        }
+        osis_base::costs::count("opens: HeadMoved sent", 1);
+        ctx.wire.push(conn, Msg::HeadMoved { unit_tid: p });
+    }
+
+    /// A connection taking a record is told by a HeadMoved of each P whose credentials here moved
+    /// past the record's `acked_pos` (spec/sync-opens.md §5 HeadMoved): a head or claim key that
+    /// moved while no connection held the record reaches a peer refused before (a holder removed
+    /// and granted again), which has nothing of its own moving to ask Head again by.
+    fn tell_moved_since(&mut self, conn: ConnId, ctx: &mut Ctx, acked: u64) {
+        for p in self.changed.after(acked) {
+            if self.changed.at.get(&p).is_some_and(|(_, _, c)| c.head.is_some()) {
+                self.tell_moved_on(ctx, conn, p);
             }
-            osis_base::costs::count("opens: HeadMoved sent", 1);
-            ctx.wire.push(conn, Msg::HeadMoved { unit_tid: p });
         }
     }
 
@@ -4065,6 +4084,9 @@ impl Opens {
             self.compute(ctx, rid, s, moved);
         }
         self.unack_point(rid, &p);
+        if let Some(c) = conn {
+            self.remark(c, &p);
+        }
     }
 
     /// Streams says outdated member S on `conn` was served everything it is served now: each

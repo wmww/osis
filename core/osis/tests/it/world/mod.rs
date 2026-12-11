@@ -87,10 +87,6 @@ pub struct Log {
     /// Locators redeemed (t, i, j): node `j` holds node `i`'s locator of `t` as an address of `i`
     /// while it holds a role on `t` (spec/links.md §5).
     pub handed: BTreeSet<(Tid, usize, usize)>,
-    /// Nodes granted a role on a thing again after a removal from it.
-    // Interim (issues/regranted-locator-unanswered.md): such a node may fail to redeem a locator,
-    // or redeem it and still not reach its granter.
-    pub regranted: BTreeSet<(Tid, usize)>,
     /// Durable writes failed in a run (`run_failing`).
     pub failed_writes: usize,
     next: i64,
@@ -171,13 +167,8 @@ impl World {
         let Some(&(_, admin)) = self.log.things.iter().find(|x| x.0 == *t) else { return false };
         let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).collect();
         let holds = |u: &Tid, g: usize| self.log.roles.get(u).is_some_and(|r| r.contains_key(&g));
-        let told = |a: usize, b: usize, locators: bool| self.log.contacts.contains(&(a, b)) || locators && self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
-        // Interim (issues/regranted-locator-unanswered.md): a node granted `t` again after a
-        // removal may reach no holder of it by a locator
-        let linked = |a: usize, b: usize| {
-            let locators = locators && ![a, b].iter().any(|x| self.log.regranted.contains(&(*t, *x)));
-            told(a, b, locators) || told(b, a, locators)
-        };
+        let told = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || locators && self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
+        let linked = |a: usize, b: usize| told(a, b) || told(b, a);
         let (mut seen, mut todo) = (BTreeSet::from([admin]), vec![admin]);
         while let Some(a) = todo.pop() {
             for &b in &holders {
@@ -330,9 +321,7 @@ impl World {
         let keys = self.db(j).keys(self.party(j))?;
         self.db(i).grant_keys(t, &keys, role, o)?;
         self.log.roles.entry(t).or_default().insert(j, role);
-        if self.log.removed.entry(t).or_default().remove(&j) {
-            self.log.regranted.insert((t, j));
-        }
+        self.log.removed.entry(t).or_default().remove(&j);
         // granted again: what came between is its to read (`Reads::Kept`)
         for (x, gone) in self.log.after_removal.iter_mut() {
             if x.0 == t {
