@@ -3277,8 +3277,12 @@ impl Opens {
             }
             // P is open only while both sides hold it (spec/sync-opens.md §6): this side's goes
             // too, so it tests P again (one kept would stop it opening P anew: a store whose outdated
-            // open the peer closed served out, granted again)
-            if self.records.get(&rid).is_some_and(|r| r.opens.contains_key(&p)) {
+            // open the peer closed served out, granted again). Not where this side's statement
+            // opening P is unanswered: the peer closed before reading it, so its close is of the
+            // open this side held before (each reopen echoing the other's stale close leaves both
+            // closed for good otherwise)
+            let crossed = self.conn_on(rid).and_then(|c| self.conns.get(&c)).and_then(|c| c.pages.get(&p)).is_some_and(|q| q.iter().any(|o| matches!(o.open, Some(Some(_)))));
+            if !crossed && self.records.get(&rid).is_some_and(|r| r.opens.contains_key(&p)) {
                 self.close_open(ctx, rid, p, moved);
                 return;
             }
@@ -4084,9 +4088,6 @@ impl Opens {
             self.compute(ctx, rid, s, moved);
         }
         self.unack_point(rid, &p);
-        if let Some(c) = conn {
-            self.remark(c, &p);
-        }
     }
 
     /// Streams says outdated member S on `conn` was served everything it is served now: each

@@ -447,12 +447,13 @@ fn a_hit_refused_beside_another_of_its_point_leaves_the_other_to_open_it() {
     assert!(r.sent().iter().any(|(_, m)| matches!(m, Msg::Units { tid, .. } if *tid == S.tid)), "S open by the sync proof");
 }
 
-// spec/sync-opens.md §5 (Re-marking: the close of P's open here re-marks P): r opens S with Adv
-// by its sync proof; Adv then states S closed, which closes r's open too, and r tests S again on
-// that connection and Hits anew. A peer's close crossing its own Hit of a reopen closes both ends
-// for good otherwise (fails with the close re-marking only the record, for its next take).
+// spec/sync-opens.md §6 (Closing: the peer states it closed): r opens S with Adv by its sync
+// proof and states it open. A close Adv states before answering that statement crossed it, a
+// close of an open r held before: r keeps S open. One stated after closes r's open too. (Fails
+// with every peer close closing this side's open: a close and a reopen crossing at a take echo
+// each other until both ends are closed for good.)
 #[test]
-fn an_open_the_peer_closes_is_tested_again_on_the_connection() {
+fn a_peer_close_crossing_this_sides_open_statement_closes_nothing() {
     let (st, mut r, mut adv) = adv_reading(|st| vec![st.proof]);
     let sent = r.sent();
     assert_eq!(offered_hits(&sent), 1);
@@ -461,13 +462,15 @@ fn an_open_the_peer_closes_is_tested_again_on_the_connection() {
     adv.send(&mut r, Msg::Shared { id: oid, items: vec![ok] });
     let stated = |sent: &[(osis_sync::types::ConnId, Msg)], level| sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n, .. } if *tid == S.tid && *n == level));
     assert!(stated(&r.sent(), 1), "opened by the sync proof");
-    let open = |n| Msg::Units { tid: S.tid, kind: osis_proto::UnitsKind::Open, n, round: 0, units: Vec::new(), more: false, at: None };
-    adv.send(&mut r, open(1));
+    let units = |kind, n| Msg::Units { tid: S.tid, kind, n, round: 0, units: Vec::new(), more: false, at: None };
+    adv.send(&mut r, units(osis_proto::UnitsKind::Open, 1));
+    adv.send(&mut r, units(osis_proto::UnitsKind::Open, 0));
+    assert!(!stated(&r.sent(), 0), "a crossing close closes nothing");
+    adv.send(&mut r, units(osis_proto::UnitsKind::Open, 1));
+    adv.send(&mut r, units(osis_proto::UnitsKind::Answer, 0));
     r.sent();
-    adv.send(&mut r, open(0));
-    let sent = r.sent();
-    assert!(stated(&sent, 0), "closed with the peer's");
-    assert_eq!(offered_hits(&sent), 1, "S tested again on the connection");
+    adv.send(&mut r, units(osis_proto::UnitsKind::Open, 0));
+    assert!(stated(&r.sent(), 0), "a close after the statement closes r's open");
 }
 
 // ---- NetOpen controls (the NetOpen TLA model (removed; git history), ON_*): the hostile cases ----

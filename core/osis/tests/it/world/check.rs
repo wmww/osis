@@ -88,9 +88,14 @@ impl World {
         use osis::internals::engine::Reason;
         for (i, n) in self.nodes.iter().enumerate() {
             let Some(db) = &n.db else { continue };
-            // Interim (issues/stranger-pends-removed-readers-commit.md): a commit by a node removed
-            // from a thing may pend for good at a node not reading its home
-            let removed: Vec<Tid> = self.log.removed.values().flatten().filter(|j| !self.log.contacts.contains(&(**j, i))).map(|j| self.party(*j)).collect();
+            // Interim (issues/stranger-pends-removed-readers-commit.md): of a thing one of the two
+            // was removed from and the other holds, a commit by one may pend for good at the other
+            // where it does not read the author's home
+            let removed: Vec<Tid> = (0..self.nodes.len())
+                .filter(|j| *j != i && !self.log.contacts.contains(&(*j, i)))
+                .filter(|j| self.log.removed.iter().any(|(t, gone)| gone.contains(j) || gone.contains(&i) && self.log.roles.get(t).is_some_and(|r| r.contains_key(j))))
+                .map(|j| self.party(j))
+                .collect();
             let stuck: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter(|(_, r)| !matches!(r, Reason::Drift | Reason::Outside(_)) && !matches!(r, Reason::MissingChain(x) if removed.contains(x))).collect();
             assert!(stuck.is_empty(), "node {i} pends at quiet: {stuck:?}");
         }
