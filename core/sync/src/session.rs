@@ -543,6 +543,12 @@ impl Session {
         id
     }
 
+    /// Tests only: the last ids given in each range, so the next wrap is reachable.
+    #[doc(hidden)]
+    pub fn last_ids(&mut self, low: RequestId, top: RequestId) {
+        (self.next_low, self.next_top) = (low, top);
+    }
+
     /// An id not in use: NoRecord's one id, else the next of its range (spec/wire.md §11.1-§11.2).
     fn fresh_id(&mut self, kind: u64) -> RequestId {
         if kind == 40 {

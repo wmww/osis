@@ -316,6 +316,18 @@ fn request_ids() {
     assert_eq!(ms.iter().map(Msg::id).collect::<Vec<_>>(), [a, b, c, d, w], "sent in the order made, each with its id");
 }
 
+// spec/wire.md §11.1-§11.2 (ids): each range wraps within itself: a low id never reaches the
+// top bit, a top-bit id never 2^31 (NoRecord's) nor 0.
+#[test]
+fn request_ids_wrap_within_their_range() {
+    let mut p = quiet_pair();
+    p.ds.last_ids(TOP_BIT - 2, osis_proto::limits::MAX_ID as u32 - 1);
+    let low: Vec<u32> = (0..2).map(|_| p.ds.request(To::Deposits, Msg::Ping { id: 0, wall_ms: 0 })).collect();
+    let top: Vec<u32> = (0..2).map(|_| p.ds.request(To::Streams, pull(SMALL_REPLY as u64))).collect();
+    assert_eq!(low, [TOP_BIT - 1, 1]);
+    assert_eq!(top, [osis_proto::limits::MAX_ID as u32, TOP_BIT + 1]);
+}
+
 // spec/sync-streams.md §1 (flow control): at most `WINDOW` in flight, a request counting its frame and
 // its reply allowance; the next goes once one is answered, in the order made; one always goes.
 #[test]
@@ -565,7 +577,8 @@ fn peer_that_reads_nothing_closes() {
 
 // spec/sync-streams.md §1 (Stall): other bytes received (pushes, the peer's requests, replies to
 // other requests; partial frames too) or taken by the transport move the stall clock too, within
-// their bound; past it they stop moving it, until it moves by its own events again. An honest
+// their bound; past it they stop moving it, until it moves by its own events again (a partial
+// reply to the oldest request among them). An honest
 // peer's answer may come behind as much (fails with partial frames, replies to other requests or
 // bytes taken moving nothing: a slow link closes with the answer on its way).
 #[test]
@@ -608,8 +621,11 @@ fn trickled_and_other_bytes() {
         }
     }
     assert_eq!(moves, 8, "eight 8 MB pushes move it, the ninth passes the bound");
+    let reply = frame(&pull_reply(a));
+    let moved = trickle(&mut p, &reply[..reply.len() - 1]);
+    assert_eq!(p.ds.deadline(), stall(moved), "the oldest request's reply arriving, past the bound");
     p.d.now = Time(T0.0 + 2000);
-    p.ds.receive(&frame(&pull_reply(a)), &mut p.d.cx()).expect("kept");
+    p.ds.receive(&reply[reply.len() - 1..], &mut p.d.cx()).expect("kept");
     assert_eq!(p.ds.deadline(), None, "answered: nothing out");
 }
 
@@ -659,7 +675,8 @@ fn a_quiet_peer_answers_the_probe_first() {
 // spec/sync-streams.md §1 (Stall: what the peer owes): an answer a module waits on the peer for
 // takes its place in the stall clock's order: owed while a request is out, it moves the clock
 // when that request is answered; the same progress moves nothing, a new one (its oldest
-// answered) moves it; nothing owed, no deadline.
+// answered) moves it; nothing owed, no deadline; owed once every byte written was taken, a later
+// take moves nothing.
 #[test]
 fn owed_answers_join_the_stall_clock() {
     let mut p = quiet_pair();
@@ -684,4 +701,12 @@ fn owed_answers_join_the_stall_clock() {
     p.d.now = Time(T0.0 + 30);
     p.ds.receive(&frame(&pull_reply(b))[..6], &mut p.d.cx()).expect("kept");
     assert_eq!(p.ds.deadline(), stall(30), "a later request's reply arriving");
+    // owed once all written was taken: a later take, of nothing new, moves nothing
+    p.ds.receive(&frame(&pull_reply(b))[6..], &mut p.d.cx()).expect("kept");
+    p.ds.owe(Owes::Statements, None);
+    p.ds.take_bytes();
+    p.ds.taken(u64::MAX, Mono(T0.0 + 30));
+    p.ds.owe(Owes::Reports, Some(0));
+    p.ds.taken(u64::MAX, Mono(T0.0 + 40));
+    assert_eq!(p.ds.deadline(), stall(30), "owed after its bytes were taken");
 }
