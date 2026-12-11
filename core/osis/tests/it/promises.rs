@@ -131,7 +131,7 @@ fn a_write_outlives_a_power_loss_and_converges() {
 // promises `World::check` names, and every node's end checks run at its close (debug builds).
 // Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1).
 #[test]
-#[ignore = "issues/world-wide-seeds-fail.md"]
+#[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
     let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..160));
     let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, 3, 120));
