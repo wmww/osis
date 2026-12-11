@@ -13,6 +13,8 @@ pub enum Step {
     Remove(usize, usize, usize),
     /// Admins `.1` and `.2` of thing `.0`, cut off, remove each other (`World::fork`).
     Fork(usize, usize, usize),
+    /// Node `.0`, on a side of thing `.1`'s fork and no party to it, switches to the other side.
+    Switch(usize, usize),
     /// Admin `.0` lowers reader `.2` of thing `.1` to sync.
     Lower(usize, usize, usize),
     Write(usize, usize, usize),
@@ -29,10 +31,9 @@ pub enum Step {
     Quiet,
 }
 
-/// Whether the driver gives admin beside the minting one and forks things (`Step::Fork`).
-// Interim (issues/world-forks-seeds-fail.md): off until the seeds it fails pass; the named fork
-// tests run meanwhile.
-pub const FORKS: bool = false;
+/// Whether the driver gives admin beside the minting one, forks things (`Step::Fork`) and
+/// switches sides (`Step::Switch`).
+pub const FORKS: bool = true;
 
 /// Draws the next step for `w` (thing indices into `w.log.things`). Writes go mostly to a node the
 /// log makes a writer, a fifth to any node (one removed meanwhile among them).
@@ -51,10 +52,12 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     let readers: Vec<usize> = w.readers(&t).into_iter().filter(|j| *j != admin).collect();
     let admins: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().filter(|(j, r)| **r == Role::Admin && **j != admin).map(|(j, _)| *j).collect();
     let writer = if pick(5) == 0 || writers.is_empty() { i } else { writers[pick(writers.len())] };
+    // a fork of a thing a third node reads, so a node beside the parties takes a side
+    let forkable = FORKS && !admins.is_empty() && readers.len() >= 2;
     match pick(100) {
         0..3 => Step::Mint(i),
         3..4 => Step::Contact(i, pick(n)),
-        4..10 if FORKS && !admins.is_empty() => Step::Fork(ti, admin, admins[pick(admins.len())]),
+        4..10 if forkable => Step::Fork(ti, admin, admins[pick(admins.len())]),
         4..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write, Role::Admin, Role::Admin][pick(6)].min(if FORKS { Role::Admin } else { Role::Write })),
         18..23 if !readers.is_empty() => Step::Lower(admin, ti, readers[pick(readers.len())]),
         18..28 if !held.is_empty() => Step::Remove(admin, ti, held[pick(held.len())]),
@@ -67,7 +70,9 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
         74..78 => Step::Lose(i),
         78..82 => Step::Advance(1 + pick(3_600_000) as u64),
         82..88 => Step::FailWrite(i, pick(3) as u64),
+        88..92 if FORKS && w.log.forks.contains_key(&t) => Step::Switch(i, ti),
         88..94 => Step::Run,
+        94..97 if forkable => Step::Fork(ti, admin, admins[pick(admins.len())]),
         _ => Step::Quiet,
     }
 }
@@ -103,9 +108,7 @@ pub fn play(w: &mut World, s: &Step) {
                 && w.grant(i, t, j, role, osis::GrantOpts::default()).is_ok()
             {
                 let r = w.hand(i, t, j);
-                // Interim (issues/fork-party-locator-unanswered.md): between the parties of a fork
-                let parties = w.log.forks.values().any(|&(a, b)| [(a, b), (b, a)].contains(&(i, j)));
-                assert!(r.is_ok() || parties, "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
+                assert!(r.is_ok(), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
             }
         }
         Step::Remove(i, t, j) => {
@@ -118,15 +121,21 @@ pub fn play(w: &mut World, s: &Step) {
             }
         }
         Step::Fork(t, a, b) => {
-            // Interim (issues/blind-store-fork-read-by-one-reading.md): no fork over a thing a node
-            // keeps in a blind store
-            let blind = |w: &World, t| w.log.roles.get(&t).is_some_and(|r| r.values().any(|r| *r == Role::Sync));
             if let Some(t) = roles(w, t)
-                && !blind(w, t)
                 && a != b
                 && [a, b].iter().all(|i| w.log.roles.get(&t).and_then(|r| r.get(i)) == Some(&Role::Admin) && up(w, *i))
             {
                 let _ = w.fork(t, a, b);
+            }
+        }
+        Step::Switch(i, t) => {
+            if let Some(t) = thing(w, t)
+                && up(w, i)
+                && let Some(&(a, b)) = w.log.forks.get(&t)
+                && ![a, b].contains(&i)
+                && let Some(&side) = w.log.sides[&t].get(&i)
+            {
+                w.choose_side(i, t, if side == a { b } else { a });
             }
         }
         Step::Lower(i, t, j) => {

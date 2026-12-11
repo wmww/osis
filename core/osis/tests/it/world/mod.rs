@@ -98,6 +98,10 @@ pub struct Log {
     /// Values written on a forked thing by a node on a side (a party, or a node put on one), and
     /// that side: read by no node on the other side.
     pub fork_writes: BTreeMap<(Tid, usize, i64), usize>,
+    /// Per (forked thing, party), the nodes removed from it whose removal that party had not
+    /// received when it removed the other: dropped on its side (spec/validity.md §5.1 Seeds),
+    /// so they hold their roles there.
+    pub void: BTreeMap<(Tid, usize), BTreeSet<usize>>,
     next: i64,
 }
 
@@ -174,9 +178,22 @@ impl World {
     /// `reached`, by contacts alone unless `locators`.
     pub fn reached_by(&self, t: &Tid, j: usize, locators: bool) -> bool {
         let Some(&(_, admin)) = self.log.things.iter().find(|x| x.0 == *t) else { return false };
+        self.reach(t, admin, j, locators, |_| true)
+    }
+
+    /// Whether node `j`, on fork party `side`'s side of `t`, is reached from that party through
+    /// nodes on that side alone (`reached`): the other side's nodes carry none of this side's
+    /// writes (notes/forks-principle.md, The store: readers stay on their side).
+    pub fn reached_on(&self, t: &Tid, j: usize, side: usize) -> bool {
+        let on = |i: usize| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side);
+        self.reach(t, side, j, true, on)
+    }
+
+    /// Whether `j` is reached on `t` from node `admin` through the holders `through` takes.
+    fn reach(&self, t: &Tid, admin: usize, j: usize, locators: bool, through: impl Fn(usize) -> bool) -> bool {
         // a fork's parties hold the thing still, each on its own side
         let parties = self.log.forks.get(t).map(|(a, b)| [*a, *b]).into_iter().flatten();
-        let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).chain(parties).collect();
+        let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).chain(parties).filter(|i| through(*i)).collect();
         let holds = |u: &Tid, g: usize| self.log.roles.get(u).is_some_and(|r| r.contains_key(&g));
         let told = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || locators && self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
         let linked = |a: usize, b: usize| told(a, b) || told(b, a);
@@ -259,6 +276,13 @@ impl World {
     pub fn fork(&mut self, t: Tid, a: usize, b: usize) -> osis::Result<()> {
         self.online(a, false);
         self.online(b, false);
+        // a removal (or lowering) of the other party's that a party still reads as a reader: its
+        // own removal of that party does not list it, so its side drops it
+        for p in [a, b] {
+            let holders: BTreeSet<Tid> = self.db(p).holders(t)?.into_iter().filter(|h| h.role >= Role::Read).map(|h| h.thing).collect();
+            let unheard: BTreeSet<usize> = self.log.removed.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
+            self.log.void.insert((t, p), unheard);
+        }
         self.remove(a, t, b)?;
         self.remove(b, t, a)?;
         self.log.forks.insert(t, (a, b));
@@ -266,9 +290,8 @@ impl World {
         Ok(())
     }
 
-    /// Each reader of a forked thing that holds its fork and has no side yet is put on one.
-    // Interim (issues/switched-side-writes-reach-no-one.md): on the side it took by default; a
-    // node switched by `choose_side` writes what no peer takes.
+    /// Each reader of a forked thing that holds its fork and has no side yet is logged on the
+    /// side it took by default (a switch is the driver's `Step::Switch`).
     fn choose_sides(&mut self) {
         let forks: Vec<(Tid, (usize, usize))> = self.log.forks.iter().map(|(t, x)| (*t, *x)).collect();
         for (t, (a, b)) in forks {
@@ -536,6 +559,10 @@ impl World {
         }
         // a fork party knows the other's removal of it, and reads its own writes on its side
         gone.remove(&i);
+        // a removal the writer's side dropped
+        if let Some(side) = self.log.sides.get(&t).and_then(|s| s.get(&i)) {
+            gone.retain(|j| !self.log.void.get(&(t, *side)).is_some_and(|v| v.contains(j)));
+        }
         if !gone.is_empty() {
             self.log.after_removal.insert((t, k, v), gone);
         }

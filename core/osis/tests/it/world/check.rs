@@ -87,13 +87,13 @@ impl World {
     }
 
     /// Promise `forks-permanent` (notes/forks-principle.md, Properties 3 and 4): of a forked
-    /// thing, the nodes reached on one side read alike, and none reads what a node on the other
-    /// side wrote there.
+    /// thing, the nodes of one side reached through that side's nodes (`reached_on`) read alike,
+    /// and none reads what a node on the other side wrote there.
     pub fn sides_read_alike(&self) {
         for (t, sides) in &self.log.sides {
             let (a, b) = self.log.forks[t];
             for side in [a, b] {
-                let on: Vec<usize> = sides.iter().filter(|(j, s)| **s == side && self.reached(t, **j)).map(|(j, _)| *j).collect();
+                let on: Vec<usize> = sides.iter().filter(|(j, s)| **s == side && self.reached_on(t, **j, side)).map(|(j, _)| *j).collect();
                 for (k, name) in ASPECTS.iter().enumerate() {
                     let reads: Vec<(usize, Option<i64>)> = on.iter().map(|&i| (i, self.read(i, *t, k))).collect();
                     assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "forks: side of node {side} on {t} reads {name} unlike: {reads:?}");
@@ -110,7 +110,8 @@ impl World {
     }
 
     /// spec/commits.md §4: at quiet no node holds a commit pending but one whose `ts` is ahead of
-    /// its clock or with a part outside its node closure.
+    /// its clock, with a part outside its node closure, or naming an epoch of a forked thing
+    /// (excluded, spec/validity.md §5.4).
     pub fn nothing_pends(&self) {
         use osis::internals::engine::Reason;
         for (i, n) in self.nodes.iter().enumerate() {
@@ -123,7 +124,7 @@ impl World {
                 .filter(|j| self.log.removed.iter().any(|(t, gone)| gone.contains(j) || gone.contains(&i) && self.log.roles.get(t).is_some_and(|r| r.contains_key(j))))
                 .map(|j| self.party(j))
                 .collect();
-            let stuck: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter(|(_, r)| !matches!(r, Reason::Drift | Reason::Outside(_)) && !matches!(r, Reason::MissingChain(x) if removed.contains(x))).collect();
+            let stuck: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter(|(_, r)| !matches!(r, Reason::Drift | Reason::Outside(_)) && !matches!(r, Reason::Epoch(t, _) if self.log.forks.contains_key(t)) && !matches!(r, Reason::MissingChain(x) if removed.contains(x))).collect();
             assert!(stuck.is_empty(), "node {i} pends at quiet: {stuck:?}");
         }
     }

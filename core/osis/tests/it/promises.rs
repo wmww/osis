@@ -211,7 +211,7 @@ fn promises_hold_of_any_history_plain() {
     osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 2);
     osis::internals::base::testenv::reach_floor("readers reached only by a locator", reached.iter().map(|r| r.3), 1, 8);
     if driver::FORKS {
-        osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 8);
+        osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 10);
     }
 }
 
@@ -733,7 +733,6 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
 // writer 3 of node 1's, so each takes that side: the writer's later write, under its side's
 // epoch, reaches its side alone (notes/forks-principle.md, Properties 3 and 4).
 #[test]
-#[ignore = "issues/fork-side-write-read-across.md"]
 fn a_write_on_one_side_reaches_that_side_alone() {
     let mut w = World::new(28, 4);
     let t = w.mint(0).unwrap();
@@ -761,7 +760,6 @@ fn a_write_on_one_side_reaches_that_side_alone() {
 // As `a_fork_keeps_each_side_apart_and_syncing`, the writer switched to the side it did not take
 // by default before it writes: its side's admin reads the write.
 #[test]
-#[ignore = "issues/switched-side-writes-reach-no-one.md"]
 fn a_writer_switched_to_a_side_reaches_it() {
     let mut w = World::new(28, 4);
     let t = w.mint(0).unwrap();
@@ -782,7 +780,6 @@ fn a_writer_switched_to_a_side_reaches_it() {
 // A fork over a thing a third node keeps in a blind store (an admin lowered to sync): every node
 // goes on reading and syncing (the driver's seed 2024, shrunk).
 #[test]
-#[ignore = "issues/blind-store-fork-read-by-one-reading.md"]
 fn a_fork_over_a_thing_kept_in_a_blind_store() {
     let mut w = driver::world(2024, 3);
     let t0 = w.mint(1).unwrap();
@@ -803,7 +800,6 @@ fn a_fork_over_a_thing_kept_in_a_blind_store() {
 // Admins 0 and 2 fork over one thing; node 0 then grants node 2 read on another thing, which node
 // 2 redeems by node 0's locator (the driver's seed 2025, shrunk).
 #[test]
-#[ignore = "issues/fork-party-locator-unanswered.md"]
 fn a_fork_party_redeems_the_other_partys_locator() {
     let mut w = driver::world(2025, 3);
     let t0 = w.mint(0).unwrap();
