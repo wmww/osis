@@ -242,7 +242,7 @@ fn fork_store(seed: u64) {
     let items: Vec<osis_blob::DeleteItem> = entries.iter().map(|e| osis_blob::DeleteItem::sign(&key, &s.name(), e.blob, None)).collect();
     let mut st = w.store(2).clone();
     let e = w.engine(2);
-    st.take_delete(&s, &items, crate::store::OPEN, &mut |k, a| e.store_deletes(&t, k, a).unwrap()).unwrap();
+    st.take_delete(&s, &items, crate::store::OPEN, &mut |k, a| Ok(e.store_deletes(&t, k, a).unwrap())).unwrap();
     // a's side removed the store's holder: not served there, its entries protected by no side
     if cut == Some(0) {
         return;

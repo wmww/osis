@@ -1604,16 +1604,17 @@ impl Opens {
     /// reads (leave, a self-removal's drop, a pass with no source). `own`: a
     /// peer proving this node's own thing counts, and one the rosters say may not hold S is
     /// waited for while it shares S (a self-removal skips both here: neither counts for it,
-    /// spec/sync-status.md §2; it waits for the second by `leavers_waited`). A failed read counts
-    /// the peer.
+    /// spec/sync-status.md §2; it waits for the second by `leavers_waited`). A refused judgement
+    /// of a peer's proofs counts the peer; a store failure fails the call.
     pub fn waited(&self, engine: &mut osis_engine::Engine, store: &Store, s: &Unit, own: bool) -> Result<bool> {
         let me = engine.tid();
         let none = osis_blob::Certificates::default();
-        self.wait_for(store, s, |_, named| {
+        let mut failed = None;
+        let r = self.wait_for(store, s, |_, named| {
             if !own && named.things().contains(&me) {
                 return Peer::Skipped;
             }
-            let may = engine.proven(&named.claims, &none).and_then(|p| engine.may_hold(s, &p)).unwrap_or(true);
+            let may = may_hold(engine, &named.claims, &none, s, &mut failed);
             match (may, own) {
                 (true, _) => Peer::MayHold,
                 (false, true) => Peer::Unlisted,
@@ -1621,27 +1622,30 @@ impl Opens {
                 // (spec/sync-status.md §2): `leavers_waited` waits for it
                 (false, false) => Peer::Skipped,
             }
-        })
+        })?;
+        failed.map_or(Ok(r), Err)
     }
 
     /// Whether a peer leaving by a self-removal under S is to be waited for there (spec/sync-set.md
     /// §3 To be waited for): one the rosters held here give no role on S's thing (`Engine::may_hold`
     /// of what its record names: it leaves by the removal, or held none) that has S open on a
     /// connection not in `holding` (the sources shown holding the removal), or whose kept record
-    /// holds S as a member. One proving this node's own thing is none. A failed read counts the
-    /// peer as one that may hold S (`waited`'s, not this).
+    /// holds S as a member. One proving this node's own thing is none. A refused judgement counts
+    /// the peer as one that may hold S (`waited`'s, not this); a store failure fails the call.
     pub fn leavers_waited(&self, engine: &mut osis_engine::Engine, store: &Store, s: &Unit, holding: &BTreeSet<ConnId>) -> Result<bool> {
         let me = engine.tid();
         let none = osis_blob::Certificates::default();
-        self.wait_for(store, s, |conn, named| {
+        let mut failed = None;
+        let r = self.wait_for(store, s, |conn, named| {
             if named.things().contains(&me) || conn.is_some_and(|c| holding.contains(&c)) {
                 return Peer::Skipped;
             }
-            match engine.proven(&named.claims, &none).and_then(|p| engine.may_hold(s, &p)).unwrap_or(true) {
+            match may_hold(engine, &named.claims, &none, s, &mut failed) {
                 true => Peer::Skipped,
                 false => Peer::Unlisted,
             }
-        })
+        })?;
+        failed.map_or(Ok(r), Err)
     }
 
     /// Member S's reported position on `conn` (spec/sync-status.md §2): none for a unit that is
@@ -4520,6 +4524,20 @@ impl Wire for Sessions {
     fn close(&mut self, c: ConnId, why: &'static str) {
         if let Some(s) = self.get_mut(c) {
             s.close(why);
+        }
+    }
+}
+
+/// Whether a peer whose proofs name `claims` may hold `s` (`Engine::may_hold`), judged on its
+/// proofs: a refusal says it may; a store failure says so too and goes to `failed`, which fails
+/// the caller (no `Result` crosses `Opens::wait_for`'s judge).
+fn may_hold(engine: &mut osis_engine::Engine, claims: &[osis_store::Claim], copies: &osis_blob::Certificates, s: &Unit, failed: &mut Option<crate::types::Error>) -> bool {
+    use crate::types::FromEngine;
+    match engine.proven(claims, copies).and_then(|p| engine.may_hold(s, &p)).isolate() {
+        Ok(v) => v.unwrap_or(true),
+        Err(e) => {
+            failed.get_or_insert(e);
+            true
         }
     }
 }

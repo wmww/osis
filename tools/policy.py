@@ -286,10 +286,11 @@ def product_lines(pat, skip):
                     if pat.search(line):
                         yield rel, n
 
-# notes/sync-driver.md (Failures): in osis-sync an engine or store call's error is returned, taken
+# notes/sync-driver.md (Failures): in osis-sync an engine, store or ground call's error is returned, taken
 # by `FromEngine`, or failed where no `Result` can carry it (`types::OrFail`), never read as an answer
 # (a default, a `false`, a skip): a failed read is no answer, and a store failure closes the node.
-SWALLOWED = re.compile(r"\b(?:engine|store)\.\w+\((?:[^()]|\([^()]*\))*\)\s*\.(?:ok\(\)|unwrap_or\w*\(|is_ok\(\)|is_err\(\))"
+CALL = r"\b(?:engine|store|ground)\.\w+\((?:[^()]|\([^()]*\))*\)"
+SWALLOWED = re.compile(CALL + r"(?:\s*\.and_then\((?:[^()]|\([^()]*(?:\([^()]*\))*[^()]*\))*\))*\s*\.(?:ok\(\)|unwrap_or\w*\(|is_ok\(\)|is_err\(\))"
                        r"|\blet _ = [^;]*\b(?:engine|store)\.\w+\(|\bOk\((?:[^()]|\([^()]*\))*\)[^=]*= [^;]*\b(?:engine|store)\.\w+\(")
 
 def swallowed_failures():

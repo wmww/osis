@@ -1002,7 +1002,10 @@ impl Streams {
             let s = ctx.store.unit_named(&n);
             let entry = match s.filter(|s| ctx.shared.members(conn).contains_key(s)) {
                 None => None,
-                Some(s) => self.fetchable(ctx, conn, &s, &b).ok().flatten(),
+                Some(s) => {
+                    let r = self.fetchable(ctx, conn, &s, &b);
+                    ctx.or_fail(r).flatten()
+                }
             };
             let n = entry.as_ref().map_or(40, |(v, ..)| v.len() + 200);
             if n > left && !items.is_empty() {
@@ -1028,7 +1031,10 @@ impl Streams {
         for (n, c) in ids.into_iter().flat_map(|(s, cs)| cs.into_iter().map(move |c| (s, c))) {
             let s = ctx.store.unit_named(&n).filter(|s| ctx.shared.members(conn).contains_key(s) && ctx.store.holding(s) == Some(Holding::Read) && !as_stub(ctx, conn, s) && !outdated(ctx, conn, s));
             let entry = match s {
-                Some(s) => ctx.ground.want(ctx.store, &s, &c).ok().flatten(),
+                Some(s) => {
+                    let r = ctx.ground.want(ctx.store, &s, &c);
+                    ctx.or_fail(r).flatten()
+                }
                 None => None,
             };
             let n = entry.as_ref().map_or(40, |(v, ..)| v.len() + 200);

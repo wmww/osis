@@ -20,7 +20,7 @@ fn head_keys(w: &mut World, by: usize, t: Tid, s: &Unit) -> osis_engine::per_uni
 fn take(w: &mut World, s: &Unit, item: DeleteItem) -> Code {
     let mut st = w.store(1).clone();
     let e = w.engine(1);
-    st.take_delete(s, &[item], crate::store::OPEN, &mut |k, a| e.store_deletes(&s.tid, k, a).unwrap()).unwrap()[0]
+    st.take_delete(s, &[item], crate::store::OPEN, &mut |k, a| Ok(e.store_deletes(&s.tid, k, a).unwrap())).unwrap()[0]
 }
 
 /// Node `i` writes `ak` of thing `t`, purgeable by `by`.
@@ -68,4 +68,22 @@ fn a_lowered_writers_delete_is_refused_where_its_lowering_is_held() {
     let admin = head_keys(&mut w, 0, t, &s).write.expect("node 0 writes thing 0");
     assert_eq!(take(&mut w, &s, DeleteItem::sign(&admin, &s.name(), b, None)), Code::OK);
     assert!(!held(&w, &s, &b));
+}
+
+// Store::take_delete: a judgement failing (`Engine::store_deletes` erring, run under the store's
+// lock) fails the take, and the entry it judged stays. Fails with a judge that reads a failure as
+// an answer.
+#[test]
+fn a_failed_judgement_deletes_nothing() {
+    let (mut w, t, s) = three(Gives::Writes, 2);
+    let s = Unit::kept(s);
+    let c = write(&mut w, 2, t, "u:a.0", PurgeBy::AuthorOrAdmin);
+    w.run();
+    let b = entry(&mut w, 2, &s, &c);
+    let admin = head_keys(&mut w, 0, t, &s).write.expect("node 0 writes thing 0");
+    let mut st = w.store(1).clone();
+    let item = DeleteItem::sign(&admin, &s.name(), b, None);
+    let failed = || Err(osis_sync::Error::Engine(osis_engine::Error::Store(osis_store::Error::Broken)));
+    assert!(st.take_delete(&s, &[item], crate::store::OPEN, &mut |_, _| failed()).is_err());
+    assert!(held(&w, &s, &b), "the entry stays");
 }

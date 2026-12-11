@@ -188,7 +188,8 @@ impl Streams {
         let (wrap, stamp) = shown?;
         match v {
             Want::Take => {
-                if let Some(bytes) = ctx.ground.bytes(ctx.store, &b).ok().flatten() {
+                let r = ctx.ground.bytes(ctx.store, &b);
+                if let Some(bytes) = ctx.or_fail(r).flatten() {
                     self.take_body(ctx, conn, s, b, wrap, stamp, &bytes);
                 }
                 None

@@ -17,9 +17,10 @@ pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: Re
             // open by a credential of this node's head: a member not outdated (spec/sync-store.md §6
             // Delete); the store refuses the public's claim key
             let by = net.member(conn, &unit_tid).filter(|m| m.outdated.is_none()).map(|m| m.by);
+            // a failed judgement fails the take (nothing of it commits), then the step: the
+            // judge runs under the store's lock, where no `OrFail` may close it
             let engine = &mut *h.engine;
-            let store = h.store.clone();
-            let mut deletes = |k: &osis_crypto::VerifyingKey, a| engine.store_deletes(&unit_tid.tid, k, a).local().or_fail(engine, &store).unwrap_or(false);
+            let mut deletes = |k: &osis_crypto::VerifyingKey, a| engine.store_deletes(&unit_tid.tid, k, a).local();
             let codes = h.store.take_delete(&unit_tid, &items, by.as_ref(), &mut deletes).or_fail(h.engine, h.store).unwrap_or_else(|| vec![Code::REFUSED; items.len()]);
             Msg::Status { id, codes }
         }

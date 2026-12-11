@@ -875,10 +875,11 @@ impl Status {
                 continue;
             };
             let (members, up, passes, clock, work) = (&self.members, &self.up, &self.passes, &self.clock, &mut self.work);
-            let Some((_, now)) = self.pass_fx.settle(&s, || match passes.get(&s) {
+            let Some((_, now)) = self.pass_fx.try_settle(&s, || match passes.get(&s) {
                 Some(p) => pass_now(&mut *g, clock, work, &s, p, &sources_of(members, up, &s)),
-                None => PassNow::default(),
-            }) else {
+                None => Ok(PassNow::default()),
+            })?
+            else {
                 continue;
             };
             if now.done {
@@ -1187,7 +1188,7 @@ fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item =
 /// began, each recorded peer read at a connection since, or `PASS_WAIT_MS` past. With no source,
 /// not while some peer is to be waited for on S (`Opens::waited`: a unit just joined waits for
 /// its other holders as a leave does).
-fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &Pass, sources: &BTreeMap<ConnId, Src>) -> PassNow {
+fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &Pass, sources: &BTreeMap<ConnId, Src>) -> Result<PassNow> {
     let mut read = BTreeSet::new();
     for (conn, src) in sources {
         if g.caught_since(*conn, s).is_some_and(|t| t > p.pulled)
@@ -1200,10 +1201,10 @@ fn pass_now(g: &mut impl Ground, clock: &Clock, work: &mut Work, s: &Unit, p: &P
     let deadline = p.deadline.0;
     let timed_out = clock.reached(deadline);
     // a record that no longer holds S has nothing of S left to read
-    let holding = g.records_holding(s).unwrap_or_default();
+    let holding = g.records_holding(s)?;
     let records = p.waits.iter().all(|r| read.contains(r) || !holding.contains(r));
-    let done = timed_out || (fresh_all && records && !(sources.is_empty() && g.waited(s, true).unwrap_or(true)));
-    PassNow { read, done }
+    let done = timed_out || (fresh_all && records && !(sources.is_empty() && g.waited(s, true)?));
+    Ok(PassNow { read, done })
 }
 
 /// Every source of S but those full or refusing caught up from a Pull sent after `pulled`

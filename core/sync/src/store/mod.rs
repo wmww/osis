@@ -1203,8 +1203,8 @@ impl Store {
     /// leaving a tombstone (0); for an entry not held it changes nothing: 0 where a tombstone of
     /// the blob exists (a repeat), else 1, so no peer adds a row for a blob this node does not
     /// hold. One verifying under the keys of the head served before only is 9, any other 1. 13: S
-    /// not held; 14: S read.
-    pub fn take_delete(&mut self, s: &Unit, items: &[DeleteItem], by: Option<&Credential>, deletes: &mut dyn FnMut(&osis_crypto::VerifyingKey, Admitted) -> bool) -> Result<Vec<Code>> {
+    /// not held; 14: S read. A judgement failing fails the take: nothing of it commits.
+    pub fn take_delete(&mut self, s: &Unit, items: &[DeleteItem], by: Option<&Credential>, deletes: &mut dyn FnMut(&osis_crypto::VerifyingKey, Admitted) -> Result<bool>) -> Result<Vec<Code>> {
         let mut g = self.lock();
         let all = |c: Code| Ok(vec![c; items.len()]);
         match g.holding(s) {
@@ -1248,7 +1248,11 @@ impl Store {
                 let code = if let Ok(k) = d.signing_key(&s.name(), &head) {
                     // an entry whose blob does not bear the item's salt is no entry of the piece
                     // it deletes: nothing goes (spec/sync-store.md §6 Delete)
-                    if held.is_some_and(|(_, v)| !deletes(k, v.map_or(Admitted::Blob(b), |v| Admitted::Key(v.0)))) {
+                    let taken = match held {
+                        Some((_, v)) => deletes(k, v.map_or(Admitted::Blob(b), |v| Admitted::Key(v.0)))?,
+                        None => true,
+                    };
+                    if !taken {
                         Code::REFUSED
                     } else if held.is_some_and(|(mem, _)| mem) {
                         if mem_bears {

@@ -1095,7 +1095,7 @@ impl Streams {
             };
             if let Some(bytes) = blob {
                 self.take_body(ctx, conn, *s, *b, *wrap, *stamp, bytes);
-            } else if take_held && let Some(bytes) = ctx.or_fail(ctx.store.blob_len(b)).flatten().and_then(|_| ctx.ground.bytes(ctx.store, b).ok().flatten()) {
+            } else if take_held && ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() && let r = ctx.ground.bytes(ctx.store, b) && let Some(bytes) = ctx.or_fail(r).flatten() {
                 self.take_body(ctx, conn, *s, *b, *wrap, *stamp, &bytes);
             } else if holding == Some(Holding::Unread) && entry.is_none() {
                 let code = match stamp {
@@ -1479,7 +1479,8 @@ impl Streams {
                     continue;
                 }
                 if let Some((wrap, stamp)) = *announced
-                    && let Some(bytes) = ctx.ground.bytes(ctx.store, b).ok().flatten()
+                    && let r = ctx.ground.bytes(ctx.store, b)
+                    && let Some(bytes) = ctx.or_fail(r).flatten()
                 {
                     held.push((*k, *s, *b, wrap, stamp, bytes));
                     continue;
