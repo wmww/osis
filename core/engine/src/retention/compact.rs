@@ -1486,7 +1486,7 @@ mod tests {
         lp.sync_all().unwrap();
         let mut m = Mutation::new();
         for i in 0..n {
-            m.set(t, &Ak::new(&format!("x:n{i}.0")).unwrap(), &Value::Int(1)).unwrap();
+            m.set(t, &Ak::new(format!("x:n{i}.0")).unwrap(), &Value::Int(1)).unwrap();
         }
         lp.peers[1].commit(m).unwrap().unwrap();
         for i in 0..8 {
