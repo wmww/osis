@@ -18,7 +18,7 @@ use osis_proto::limits::{MAX_ID, MAX_MESSAGE, MAX_PROOF_COPIES, MAX_PROOFS, NO_R
 use osis_proto::msg::{Flow, answers, peek_head};
 use osis_proto::prove::verified;
 use osis_blob::Certificates;
-use osis_proto::{ClockSamples, Code, FrameDecoder, Hello, Msg, OFFSET_DIAGNOSTIC_MS, OffsetSample, PROTOCOL_VERSION, Proof, Prover, encode_frame, negotiate};
+use osis_proto::{ClockSamples, Code, FrameDecoder, Hello, Msg, OFFSET_REPORT_MS, OffsetSample, PROTOCOL_VERSION, Proof, Prover, encode_frame, negotiate};
 use osis_store::{Claim, Named};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -767,7 +767,7 @@ impl Session {
             (2, Msg::Pong { wall_ms, .. }) => {
                 if let Some((_, sent)) = self.ping.take() {
                     self.pings += 1;
-                    let far = |o: Option<i64>| o.is_some_and(|o| o.unsigned_abs() > OFFSET_DIAGNOSTIC_MS);
+                    let far = |o: Option<i64>| o.is_some_and(|o| o.unsigned_abs() > OFFSET_REPORT_MS);
                     let was = far(self.offset);
                     self.offset = self.clock.pong(OffsetSample { sent: sent.0, peer: wall_ms, received: self.now.0 }).or(self.offset);
                     // reported once a connection, when the estimate first goes past it

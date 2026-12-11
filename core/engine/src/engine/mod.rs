@@ -843,7 +843,7 @@ pub(crate) struct CoreMark {
     sides: crate::sides::Sides,
     schemas: JMap<String, Arc<osis_schema::Schema>>,
     written: usize,
-    events: usize,
+    events: (usize, usize),
     commits_named: usize,
     listed_before: usize,
     killed: usize,

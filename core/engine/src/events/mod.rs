@@ -84,7 +84,10 @@ pub enum Event {
 pub struct Events {
     subs: Vec<Sender<Event>>,
     queued: Vec<Event>,
-    /// Notifications noted and not yet written.
+    /// Notifications noted since the last `settle`, in order: a failed transaction or step drops
+    /// its own (`truncate`), so a report tells only what stood.
+    noted: Vec<(notices::Note, Mono)>,
+    /// Notifications settled and not yet written.
     pub notices: notices::Notices,
 }
 
@@ -92,7 +95,7 @@ pub struct Events {
 /// they are, no subscriber (a copy's owner subscribes again).
 impl Clone for Events {
     fn clone(&self) -> Events {
-        Events { subs: Vec::new(), queued: self.queued.clone(), notices: self.notices.clone() }
+        Events { subs: Vec::new(), queued: self.queued.clone(), noted: self.noted.clone(), notices: self.notices.clone() }
     }
 }
 
@@ -120,27 +123,66 @@ impl Events {
         self.queued.push(e);
     }
 
-    /// The number of events queued (`truncate`).
-    pub(crate) fn queued(&self) -> usize {
-        self.queued.len()
+    /// The events queued and the notifications noted (`truncate`).
+    pub(crate) fn queued(&self) -> (usize, usize) {
+        (self.queued.len(), self.noted.len())
     }
 
-    /// Drops the events queued after the first `n` (the transaction or step that queued them
-    /// failed).
-    pub(crate) fn truncate(&mut self, n: usize) {
-        self.queued.truncate(n);
+    /// Drops the events queued and the notifications noted after `n` (`queued`): the
+    /// transaction or step that made them failed.
+    pub(crate) fn truncate(&mut self, n: (usize, usize)) {
+        self.queued.truncate(n.0);
+        self.noted.truncate(n.1);
     }
 
-    /// Sends every queued event, in order; drops subscribers that hung up.
+    /// Sends every queued event, in order; drops subscribers that hung up. Settles what was noted.
     pub fn flush(&mut self) {
         for e in std::mem::take(&mut self.queued) {
             self.subs.retain(|s| s.send(e.clone()).is_ok());
         }
+        self.settle();
     }
 
     /// Notes a notification at `now` (the monotonic clock), written later
-    /// (`Engine::write_notifications`), never inside the step that found it.
+    /// (`Engine::write_notifications`), never inside the step that found it; dropped if that
+    /// step fails (`truncate`).
     pub fn notify(&mut self, n: notices::Note, now: Mono) {
-        self.notices.note(n, now);
+        self.noted.push((n, now));
+    }
+
+    /// The open reports with what was noted counted in (tests).
+    pub(crate) fn settled(&self) -> notices::Notices {
+        let mut n = self.notices.clone();
+        for (x, at) in &self.noted {
+            n.note(x.clone(), *at);
+        }
+        n
+    }
+
+    /// Counts what was noted into the open reports: it stood (its transaction committed, or it
+    /// was noted outside one).
+    pub(crate) fn settle(&mut self) {
+        for (n, at) in std::mem::take(&mut self.noted) {
+            self.notices.note(n, at);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // notes/notifications-design.md, Writing: what a failed transaction or step noted goes with
+    // it (`truncate`); what stood is counted
+    #[test]
+    fn a_failed_steps_notes_go_with_it() {
+        let mut ev = Events::default();
+        let n = || notices::Note::callback("");
+        ev.notify(n(), Mono(0));
+        let m = ev.queued();
+        ev.notify(n(), Mono(0));
+        ev.truncate(m);
+        ev.settle();
+        assert_eq!(ev.notices.reports().map(|r| r.count).sum::<u64>(), 1);
     }
 }

@@ -3,7 +3,7 @@
 /// How the node reacts to an error, mechanically.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ErrorClass {
-    /// Peer or stored data violates the format or a rule: reject, diagnostic, never store.
+    /// Peer or stored data violates the format or a rule: reject, notification, never store.
     BadInput,
     /// Data this build cannot interpret: store and relay as bytes, re-examine after upgrade.
     Parked,

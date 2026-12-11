@@ -165,9 +165,10 @@ impl Report {
         Report { note, count: 1, written: 0, first: now, last: now, id: None, next: now, gap: FIRST_EDIT_MS, overflow }
     }
 
-    /// Whether it is to be written at `now`: its fire, or an edit due.
-    fn due(&self, now: Mono) -> bool {
-        self.id.is_none() || (self.count > self.written && self.next <= now)
+    /// Whether it is to be written at `now`: its fire, or an edit due (any count not written,
+    /// `closing`).
+    fn due(&self, now: Mono, closing: bool) -> bool {
+        self.id.is_none() || (self.count > self.written && (closing || self.next <= now))
     }
 }
 
@@ -208,10 +209,10 @@ impl Notices {
         self.open.retain(|_, r| r.count > r.written || r.id.is_none() || now.0.saturating_sub(r.last.0) < QUIET_MS);
     }
 
-    /// The reports to write at `now`, by key.
-    pub fn due(&mut self, now: Mono) -> Vec<(Key, Report)> {
+    /// The reports to write at `now`, by key; `closing`: every count not yet written.
+    pub fn due(&mut self, now: Mono, closing: bool) -> Vec<(Key, Report)> {
         self.close_quiet(now);
-        self.open.iter().filter(|(_, r)| r.due(now)).map(|(k, r)| (*k, r.clone())).collect()
+        self.open.iter().filter(|(_, r)| r.due(now, closing)).map(|(k, r)| (*k, r.clone())).collect()
     }
 
     /// Report `k` was written at `now` as `id` (its fire, or an edit of it) covering `count`.
@@ -259,7 +260,7 @@ mod tests {
             }
         }
         n.note(Note::new(NotificationKind::Callback, "c", ""), Mono(1));
-        let due = n.due(Mono(1));
+        let due = n.due(Mono(1), false);
         assert_eq!(due.len(), SUBJECTS + 2, "SUBJECTS reports, an overflow, the callback");
         let total: u64 = due.iter().filter(|(k, _)| k.0 == 8).map(|(_, r)| r.count).sum();
         assert_eq!(total, 3 * (SUBJECTS as u64 + 5));
@@ -270,21 +271,21 @@ mod tests {
     fn edits_double_apart_and_quiet_closes() {
         let mut n = Notices::default();
         n.note(mismatch(1), Mono(0));
-        let (k, r) = n.due(Mono(0)).remove(0);
+        let (k, r) = n.due(Mono(0), false).remove(0);
         n.written(&k, CommitId([1; 32]), r.count, Mono(0));
         n.note(mismatch(1), Mono(10));
-        assert!(n.due(Mono(10)).is_empty(), "not before its interval");
+        assert!(n.due(Mono(10), false).is_empty(), "not before its interval");
         assert_eq!(n.next_due(), Some(Mono(FIRST_EDIT_MS)));
-        let (k, r) = n.due(Mono(FIRST_EDIT_MS)).remove(0);
+        let (k, r) = n.due(Mono(FIRST_EDIT_MS), false).remove(0);
         assert_eq!(r.count, 2);
         n.written(&k, CommitId([1; 32]), r.count, Mono(FIRST_EDIT_MS));
         n.note(mismatch(1), Mono(FIRST_EDIT_MS + 1));
         assert_eq!(n.next_due(), Some(Mono(3 * FIRST_EDIT_MS)), "the interval doubled");
-        let (k, r) = n.due(Mono(3 * FIRST_EDIT_MS)).remove(0);
+        let (k, r) = n.due(Mono(3 * FIRST_EDIT_MS), false).remove(0);
         n.written(&k, CommitId([1; 32]), r.count, Mono(3 * FIRST_EDIT_MS));
         assert_eq!(n.next_due(), None);
         n.note(mismatch(1), Mono(FIRST_EDIT_MS + 1 + QUIET_MS));
-        let due = n.due(Mono(FIRST_EDIT_MS + 1 + QUIET_MS));
+        let due = n.due(Mono(FIRST_EDIT_MS + 1 + QUIET_MS), false);
         assert_eq!((due.len(), due[0].1.id), (1, None), "a quiet report closed: a new one opens");
     }
 }

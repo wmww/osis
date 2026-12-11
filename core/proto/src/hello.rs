@@ -7,8 +7,8 @@ use osis_base::{Limits, Value, cbor};
 
 /// The protocol version this build speaks (spec/wire.md §11; separate from the format version).
 pub const PROTOCOL_VERSION: u64 = 1;
-/// Clock offsets beyond this are reported as a diagnostic (spec/sync-streams.md §1: "a few seconds").
-pub const OFFSET_DIAGNOSTIC_MS: u64 = 5_000;
+/// Clock offsets beyond this are reported as a `clock_skew` notification (spec/sync-streams.md §1: "a few seconds").
+pub const OFFSET_REPORT_MS: u64 = 5_000;
 /// Clock samples kept (`ClockSamples`).
 const MAX_SAMPLES: usize = 9;
 /// Pongs before a clock offset is reported (one outlier among three moves nothing).

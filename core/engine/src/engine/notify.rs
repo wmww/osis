@@ -15,17 +15,19 @@ impl Engine {
     }
 
     /// Writes every notification due: a report's fire, or an edit raising its count once its
-    /// interval passed (`events::notices`). A write refused (N's setting keeps none, or the node
-    /// closed) drops the report and is never itself reported. Returns when the next edit is due.
-    pub fn write_notifications(&mut self) -> Option<Mono> {
+    /// interval passed (`events::notices`), or with `closing` every count not yet written. A
+    /// write refused (N's setting keeps none, or the node closed) drops the report and is never
+    /// itself reported. Returns when the next edit is due.
+    pub fn write_notifications(&mut self, closing: bool) -> Option<Mono> {
         if self.closed() {
             return None;
         }
+        self.core.events.settle();
         let (now, wall) = (self.clock.mono(), self.clock.now_wall_ms());
         let node = self.tid();
         // a time noted on the monotonic clock, as wall time now reads it
         let at = |m: Mono| Time(wall.0.saturating_sub(now.0.saturating_sub(m.0)));
-        for (k, r) in self.core.events.notices.due(now) {
+        for (k, r) in self.core.events.notices.due(now, closing) {
             let message = match r.overflow {
                 true => format!("{} (and more like it, from other sources)", r.note.message),
                 false => r.note.message.clone(),
@@ -59,6 +61,6 @@ impl Engine {
     /// The notifications noted and not yet closed (tests: what was noted).
     #[doc(hidden)]
     pub fn noted(&self) -> Vec<(Note, u64)> {
-        self.core.events.notices.reports().map(|r| (r.note.clone(), r.count)).collect()
+        self.core.events.settled().reports().map(|r| (r.note.clone(), r.count)).collect()
     }
 }

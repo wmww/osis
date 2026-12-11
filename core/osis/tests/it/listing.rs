@@ -197,8 +197,8 @@ fn a_purge_lists_no_part_that_had_left_the_listing() {
 }
 
 // notes/api.md Commits (the commit): a commit writing two things lists at an aspect of one with
-// both parts; `at` decodes a part typed, a mismatching body reading `Held(None)` with a `Mismatch`
-// diagnostic; and `w.commit()` returns the commit as a listing then shows it.
+// both parts; `at` decodes a part typed, a mismatching body reading `Held(None)` with a `mismatch`
+// notification; and `w.commit()` returns the commit as a listing then shows it.
 #[test]
 fn a_commit_shows_every_part_api_commits() {
     let db = db(0);

@@ -130,7 +130,7 @@ pub(crate) fn owner_only() -> std::fs::OpenOptions {
 /// Best effort: makes an existing store file (0600) or directory (0700) readable by its owner
 /// only when group or other bits are set.
 /// Never follows a symlink; the system lets only the file's owner (or a privileged user) change
-/// its mode. Returns why it could not, for a diagnostic; never fails the open. No-op off unix.
+/// its mode. Returns why it could not, for a notification; never fails the open. No-op off unix.
 pub fn restrict_to_owner(path: &std::path::Path) -> Option<String> {
     #[cfg(unix)]
     {

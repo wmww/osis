@@ -8,7 +8,7 @@ use osis_base::{Clock, ManualClock, Mono, Tid, Time};
 use osis_crypto::{SeededRng, Secret32, SigningSecret};
 use osis_engine::Engine;
 use osis_proto::limits::{MAX_MESSAGE, NO_RECORD_ID, REPLY_BUDGET, SMALL_REPLY, TOP_BIT};
-use osis_proto::{Code, FrameDecoder, Hello, Msg, OFFSET_DIAGNOSTIC_MS, Prover, Pull, PullReply, encode_frame};
+use osis_proto::{Code, FrameDecoder, Hello, Msg, OFFSET_REPORT_MS, Prover, Pull, PullReply, encode_frame};
 use osis_store::{MemoryBackend, MemoryRoot};
 use osis_sync::session::{Close, Incoming, PINGS, STALL_TIMEOUT_MS, DIAL_TIMEOUT_MS, Owes, Session, Sessions, To};
 use osis_sync::types::Cx;
@@ -489,10 +489,10 @@ fn hello_and_dial_deadlines() {
 
 // spec/sync-streams.md §1 (clock): the dialer pings, one at a time, `PINGS` times, and estimates the
 // peer's clock offset from the round trips; the listener pings nothing. An offset past
-// `OFFSET_DIAGNOSTIC_MS` is reported once, as a clock skew notification; one within it is not.
+// `OFFSET_REPORT_MS` is reported once, as a clock skew notification; one within it is not.
 #[test]
 fn clock_offset_from_pings() {
-    for (ahead, reported) in [(7_000u64, 1), (OFFSET_DIAGNOSTIC_MS, 0)] {
+    for (ahead, reported) in [(7_000u64, 1), (OFFSET_REPORT_MS, 0)] {
         let mut p = Pair::new();
         p.l.now = Time(T0.0 + ahead);
         let mut pings = 0;

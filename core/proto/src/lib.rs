@@ -19,7 +19,7 @@ pub mod relay;
 pub use api::{ApiCode, Outcome, Payload};
 pub use error::Error;
 pub use frame::{FrameDecoder, encode_frame};
-pub use hello::{ClockSamples, Hello, OFFSET_DIAGNOSTIC_MS, OffsetSample, PROTOCOL_VERSION, estimate_offset, negotiate};
+pub use hello::{ClockSamples, Hello, OFFSET_REPORT_MS, OffsetSample, PROTOCOL_VERSION, estimate_offset, negotiate};
 pub use msg::{Code, Cursor, DepositItem, Event, Fetched, Flow, Id, Join, Level, Msg, OfferItem, Pull, PullReply, RecordAt, Rejected, SharedItem, SourceClass, Stamp, Stream, UnitsKind, WantedItem, Wrap};
 pub use prove::{Proof, Prover};
 pub use relay::{RelayGate, RelayLimits, RelaySource, RelayVerdict};

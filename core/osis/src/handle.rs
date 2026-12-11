@@ -151,7 +151,7 @@ impl Drop for Locked {
     fn drop(&mut self) {
         let e = self.engine();
         if !e.closed() {
-            let _ = e.write_notifications();
+            let _ = e.write_notifications(true);
             let _ = e.remove_app_record(SESSION);
         }
     }
@@ -774,7 +774,7 @@ impl ReadOnly {
         let stepped = g.stepped;
         let r = f(&mut g);
         // what the call noted, after its own work (notes/notifications-design.md, Writing)
-        if let Some(at) = g.engine().write_notifications() {
+        if let Some(at) = g.engine().write_notifications(false) {
             self.arm_notifications(&mut g, at);
         }
         if g.stepped == stepped && g.engine().committed() != before {

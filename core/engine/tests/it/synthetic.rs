@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Synthetic aspects, diagnostics.
+//! Synthetic aspects, notifications.
 
 use crate::common;
 use common::*;

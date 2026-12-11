@@ -60,6 +60,27 @@ fn a_flood_is_bounded_commits_with_exact_counts() {
     assert_eq!(commits(&db), (SUBJECTS + 1, SUBJECTS + 1));
 }
 
+// notes/notifications-design.md, Writing: a clean close writes every count not yet written,
+// though its edit was not due yet
+#[test]
+fn a_clean_close_writes_the_last_counts() {
+    let c = clock();
+    let store = osis::MemStore::new();
+    let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
+    let t = db.commit_with(|w| {
+        let t = w.create_held()?;
+        w.at(t, untyped("t:x.0")).set(&Value::Str("x".into()))?;
+        Ok(t)
+    }).unwrap();
+    for _ in 0..3 {
+        mistyped_read(&db, t);
+    }
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    let db = osis::internals::open(cfg(1, store, &c)).unwrap();
+    let n: Vec<u64> = notified(&db).into_iter().filter(|(k, _)| matches!(k, K::Mismatch(_))).map(|(_, n)| n).collect();
+    assert_eq!(n, vec![3]);
+}
+
 // notes/notifications-design.md, Failed store: a failed durable write closes the node and
 // writes nothing; the next open tells that the last session ended without closing. A clean
 // close leaves nothing to tell.

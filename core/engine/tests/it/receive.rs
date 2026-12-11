@@ -14,7 +14,7 @@ fn creation_of(lp: &mut osis_engine::local_peer::LocalPeer, pks: &[osis_engine::
     pks.iter().position(|p| lp.peers[0].engine.header(&p.id).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "created.0"))).unwrap()
 }
 
-// spec/commits.md §4: a commit whose signature does not verify is bad input: a diagnostic,
+// spec/commits.md §4: a commit whose signature does not verify is bad input: a notification,
 // nothing stored.
 // spec/commits.md §4 (signature)
 #[test]
