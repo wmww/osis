@@ -35,5 +35,5 @@ osis-sync/osis_sync 0.0014
 osis-transport/it 5.7
 osis-transport/osis_transport 0.035
 osis-vectors/vectors 11
-osis/it 430
+osis/it 660
 roles-model/roles_model 1.7
