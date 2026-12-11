@@ -379,6 +379,31 @@ fn candidates_dial_by_priority() {
     assert_eq!(d.state(&addr(3).key), None, "no reason left: forgotten");
 }
 
+// spec/sync-opens.md §1 (where to dial: addresses are priorities): a waiting candidate's best
+// reason withdrawn, it waits at the priority of the reasons left.
+#[test]
+fn a_withdrawn_reason_moves_a_waiting_candidate() {
+    let mut d = Dials::default();
+    d.hint(&[addr(1)], T0);
+    d.offer(Why::Discovered, addr(1), T0);
+    d.configure(&[addr(2)], T0);
+    d.hint(&[], T0);
+    let first: Vec<[u8; 32]> = d.dial(T0, 1).into_iter().map(|(_, a)| a.key).collect();
+    assert_eq!(first, [addr(2).key], "configured before discovered");
+}
+
+// spec/sync-opens.md §1 (Redial: it dials it again `REDIAL_MS` after its last dial): a dial
+// ending exactly `REDIAL_MS` after it is due at once.
+#[test]
+fn a_dial_ending_a_pause_after_it_is_due_at_once() {
+    let mut d = Dials::default();
+    d.configure(&[addr(1)], T0);
+    let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
+    let at = Mono(T0.0 + REDIAL_MS);
+    d.ended(c, None, at);
+    assert_eq!(d.dial(at, MAX_PEERS).len(), 1);
+}
+
 // spec/sync-opens.md §1 (whom to dial): `max_peers` counts connections sharing something and dials
 // in flight; a connection up and sharing nothing frees its slot, one sharing holds it.
 #[test]
