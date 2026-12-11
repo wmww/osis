@@ -6,6 +6,8 @@
 //! `a_box_at_the_other_sides_keyset_makes_its_epoch_stale`; a box put later read as fresh
 //! (`members::late_stale` finding nothing) fails the tests of a box put later and of switching
 //! sides; junk making or joining forks is `sides::tests::junk_signed_with_no_authority_joins_no_fork`'s.
+//! The rule exclusion rests on, an epoch taken in for writes only by its own valid rotation
+//! commit or a list (spec/keys.md §9), is tested here on the same world, with and without a fork.
 
 #![allow(clippy::unwrap_used)]
 use super::tests::{held_by, synced};
@@ -681,4 +683,135 @@ fn a_rewritten_epoch_through_a_grant_across_sides_keys_nothing() {
     let v = e.epochs(&y).unwrap();
     assert!(v.write.get(&made[0]).is_some_and(|i| i.rotations.contains_key(&again)), "the re-write counts as a rotation commit of it");
     assert!(made.iter().all(|e| !v.write.is_established(e)), "4 takes in no write epoch a made through Bob's raise");
+}
+
+/// Whether peer `i` holds commit `c`'s part on `x` waiting for its write epoch, unread.
+fn waits_for_epoch(lp: &mut LocalPeer, i: usize, c: &CommitId, x: Tid, v: i64) -> bool {
+    let read = lp.peers[i].engine.get(&x, &Ak::new(REG).unwrap()).unwrap() == Some(Value::Int(v));
+    !read && lp.peers[i].engine.pending().iter().any(|(id, why)| id == c && matches!(why, crate::apply::Reason::Epoch(..)))
+}
+
+/// Peer `i` writes `v` to `x`'s register; the commit and the epoch it names.
+fn write(lp: &mut LocalPeer, i: usize, x: Tid, v: i64) -> (CommitId, osis_crypto::Epoch) {
+    let mut m = Mutation::new();
+    m.set(x, &Ak::new(REG).unwrap(), &Value::Int(v)).unwrap();
+    let c = lp.peers[i].commit(m).unwrap().unwrap();
+    let e = lp.peers[i].engine.header(&c).unwrap().epoch_of(&x).unwrap().epoch;
+    (c, e)
+}
+
+// spec/keys.md §4 Validity of key writes (a box needs the role its key names), §9 Established;
+// spec/commits.md §4 Apply: a writer's own epoch. Observer 5, granted write on y, makes up a read
+// epoch no rotation made, boxes it to observer 4 alone and writes under it. 4 opens the box but
+// holds no rotation commit of the epoch: the write waits there as at every reader. Fails with an
+// epoch no rotation made taken in: 4 reads what the readers 5 did not pick never open.
+#[test]
+fn a_writers_own_epoch_establishes_nothing() {
+    let (mut lp, _, y, _, ps) = world();
+    let (o, w) = (OBSERVERS[0], OBSERVERS[1]);
+    lp.peers[BOB].engine.grant(&y, &ps[w], &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    // 5 holds a made-up epoch above y's newest, as its own
+    let e = lp.peers[w].engine.run(|tx| {
+        let mut held = tx.core.ix.secrets.get(&y).cloned().unwrap();
+        let n = tx.core.epochs(&y).unwrap().read.newest().unwrap().n() + 1;
+        let s = osis_crypto::Secret32::from_bytes([7; 32]);
+        let e = osis_crypto::Epoch::derive(&y, Role::Read, n, &s).unwrap();
+        held.read.set_secret(e, s);
+        held.read.set_established(e, osis_keys::Provenance::Fixed);
+        tx.core.ix.secrets.insert(y, held);
+        Ok(e)
+    }).unwrap();
+    let k = lp.peers[w].engine.core.keysets_of(&ps[o]).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).unwrap().1;
+    let kem = lp.peers[w].engine.keyset_kem(&ps[o], Role::Read, &k).unwrap().unwrap();
+    let boxed = force_box(&mut lp, w, y, ps[o], &e, (k, kem)).unwrap().0;
+    let (c, named) = write(&mut lp, w, y, 7);
+    assert_eq!(named, e, "5 writes under its own epoch");
+    send(&mut lp, w, o, &[boxed, c]);
+    assert!(lp.peers[o].engine.epochs(&y).unwrap().read.get(&e).is_some_and(|i| i.secret.is_some()), "4 opens the box");
+    assert!(waits_for_epoch(&mut lp, o, &c, y, 7), "5's write waits at 4");
+}
+
+/// The world with t admin of y2, and a admin of y2 directly where `a_direct`, past the fork
+/// (`sided(true)`); then b rotates y2's read through t, and Bob, on b's side, takes it in. Returns
+/// the peers, y2, the fork, b's rotation and its epoch.
+fn b_rotates_y2(a_direct: bool) -> (LocalPeer, Tid, (CommitId, CommitId), CommitId, osis_crypto::Epoch) {
+    let (mut lp, t, y, y2, ps) = world();
+    lp.peers[BOB].engine.grant(&y2, &t, &grant(Role::Admin)).unwrap();
+    if a_direct {
+        lp.peers[BOB].engine.grant(&y2, &ps[A], &grant(Role::Admin)).unwrap();
+    }
+    lp.sync_all().unwrap();
+    lp.advance(1_000);
+    let (mut lp, _, _, y2, _, fork) = sided_from(lp, t, y, y2, ps, true);
+    let rot = lp.peers[B].engine.rotate_leaving_out(&y2, &[Role::Read], &[]).unwrap().unwrap();
+    let e = lp.peers[B].engine.epochs(&y2).unwrap().read.newest_held().unwrap().0;
+    send(&mut lp, B, BOB, &[rot]);
+    assert!(lp.peers[BOB].engine.epochs(&y2).unwrap().read.is_current(&e), "Bob takes b's epoch in");
+    (lp, y2, fork, rot, e)
+}
+
+// spec/keys.md §9 Established; spec/validity.md §5.4 Exclusion; notes/forks-principle.md: the
+// other side's epoch, naming nothing this side defeats. t administers y2, and a administers y2
+// directly too, so b's removal of a takes nothing from a on y2 and b's rotation of y2 (through t)
+// carries no lowering. Bob, on b's side, writes y2 under b's epoch. At Carol, on a's side, b's
+// rotation is invalid (b removed there): its epoch is never established, and Bob's write waits.
+// Fails with an epoch lacking a valid rotation commit taken in: Carol reads b's side's write.
+#[test]
+fn the_other_sides_epoch_naming_nothing_defeated_waits() {
+    let (mut lp, y2, _, rot, e) = b_rotates_y2(true);
+    let (c, named) = write(&mut lp, BOB, y2, 7);
+    assert_eq!(named, e, "Bob writes under b's epoch");
+    send(&mut lp, B, CAROL, &[rot]);
+    send(&mut lp, BOB, CAROL, &[c]);
+    assert!(lp.peers[CAROL].engine.core.ix.keysets_invalid_names.get(&(y2, Role::Read, e)).is_none_or(|n| n.is_empty()), "b's keyset names nothing");
+    assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol");
+}
+
+// spec/keys.md §1 (The rotation commit of: a snapshot's record names only what to fetch), §9 Established;
+// spec/validity.md §5.4 Exclusion: the other side's epoch, its keyset carried by a valid
+// snapshot. b rotates y2 through t, its keyset carrying b's removal of a; Bob, on b's side,
+// snapshots y2's `keys.0` and writes under b's epoch. At Carol, on a's side, Bob's snapshot makes
+// b's keyset held valid, so it is no longer held only invalid, yet she holds no valid rotation
+// commit of the epoch: Bob's write waits. Fails with an epoch lacking a valid rotation commit
+// taken in: Carol reads b's side's write.
+#[test]
+fn the_other_sides_epoch_in_a_valid_snapshot_waits() {
+    let (mut lp, y2, _, rot, e) = b_rotates_y2(false);
+    let ks = lp.peers[BOB].engine.snapshot(&y2, &Ak::new("keys.0").unwrap()).unwrap().unwrap();
+    let (c, named) = write(&mut lp, BOB, y2, 7);
+    assert_eq!(named, e, "Bob writes under b's epoch");
+    send(&mut lp, B, CAROL, &[rot]);
+    send(&mut lp, BOB, CAROL, &[ks, c]);
+    assert!(lp.peers[CAROL].engine.core.ix.keysets.contains_key(&(y2, Role::Read, e)), "b's keyset held valid at Carol, by Bob's snapshot");
+    assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol");
+}
+
+// spec/keys.md §9 Taken in for writes (an epoch listed by one taken in), spec/history.md §4 Kept
+// for keys (a superseded epoch's rotation commit is not): no fork. Bob writes y under Carol's
+// epoch e0; Carol rotates again (e1, listing e0). Observers 4 and 6 hold e1's rotation commit and
+// Bob's write, never e0's (as a reader granted once e0's is gone): 4 takes the rotation first, 6
+// the write. e0 is not established at either, yet e1 lists it: the write is taken in at both.
+// Fails with writes taken in under established epochs alone (model `ForkIntake` `FI_taken_est`):
+// the write waits for good.
+#[test]
+fn a_write_under_an_epoch_listed_by_one_taken_in_is_taken_in() {
+    let (mut lp, _, y, _, _) = world();
+    let (first, then) = (OBSERVERS[0], OBSERVERS[2]);
+    let c0 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    let e0 = lp.peers[CAROL].engine.epochs(&y).unwrap().read.newest_held().unwrap().0;
+    send(&mut lp, CAROL, BOB, &[c0]);
+    let (c, named) = write(&mut lp, BOB, y, 7);
+    assert_eq!(named, e0, "Bob writes under e0");
+    send(&mut lp, BOB, CAROL, &[c]);
+    let c1 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    send(&mut lp, CAROL, first, &[c1]);
+    send(&mut lp, BOB, first, &[c]);
+    send(&mut lp, BOB, then, &[c]);
+    send(&mut lp, CAROL, then, &[c1]);
+    for o in [first, then] {
+        let v = lp.peers[o].engine.epochs(&y).unwrap();
+        assert!(!lp.peers[o].engine.core.ix.commits.contains_key(&c0) && !v.read.is_established(&e0), "e0 not established at {o}");
+        assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at {o}");
+    }
 }

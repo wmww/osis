@@ -1384,9 +1384,10 @@ impl crate::engine::State {
 
     /// Whether keyset `k` of role `r` of `m` is held invalid and names a lowering this node's
     /// reading defeats (`Indexes::keysets_invalid_names`): the other side's keyset, invalid here
-    /// as its rotator was removed on this side. Not taken in (spec/validity.md §5.4): a grant
-    /// boxing there is not taken in for keys, and an epoch boxing there, or this keyset's own
-    /// epoch, waits with every part naming it.
+    /// as its rotator was removed on this side. Not taken in (spec/keys.md §5 Taken in,
+    /// spec/validity.md §5.4): a grant boxing there is not taken in for keys, and an epoch boxing
+    /// there waits (`named_held`). Its own epoch, no valid rotation commit making it, takes in no
+    /// write (`osis_keys::RoleEpochs::settle_taken`).
     pub(crate) fn keyset_excluded(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
         self.keyset_invalid(m, r, k) && self.ix.keysets_invalid_names.get(&(*m, r, *k)).is_some_and(|cs| cs.iter().any(|c| self.ix.defeated.contains(c)))
     }

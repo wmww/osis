@@ -736,7 +736,9 @@ fn share_top(lp: &mut LocalPeer, by: usize, t: Tid, reader: Tid, write: Option<u
         seen.extend(lp.peers[j].engine.commit_ids().into_iter().filter(|c| !before.contains(c)));
     }
     let mut grants = Vec::new();
-    for (h, role) in (0..3).filter(|j| *j != by).map(|j| (ids[j], if write == Some(j) { Role::Write } else { Role::Read })).chain([(reader, Role::Read)]) {
+    // the node under test first: its grant freezes the read epochs it is boxed at (spec/keys.md
+    // §3 Freezing), which a write names, so it holds their freezing grant as a reader fetches it
+    for (h, role) in [(reader, Role::Read)].into_iter().chain((0..3).filter(|j| *j != by).map(|j| (ids[j], if write == Some(j) { Role::Write } else { Role::Read }))) {
         let made = lp.peers[by].engine.grant(&t, &h, &grant(role)).unwrap().commits;
         access.grants.extend(made.iter().map(|id| (h, lp.peers[by].engine.package(id).unwrap().unwrap())));
         grants.extend(made);

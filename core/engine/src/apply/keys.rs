@@ -1941,40 +1941,71 @@ fn refused_boxes_read_when_a_grant_applies() {
         assert!(lp.peers[0].engine.core.ix.secrets.get(&x).is_none_or(|e| !e.read.holds_any()));
     }
 
-    // spec/keys.md §9 (Reading-only secrets): a box opens whether or not its commit counts. Admin
-    // A of T, lowered by T's mint admin O, rotates T's read role; writer W holds the rotation
-    // before the lowering and writes under A's epoch. Reader R and O hold the lowering first, so
-    // A's rotation is invalid on arrival there, yet W's write, sealed as a unit carries it,
-    // opens and reads by value at both.
+    // spec/keys.md §9 (Reading-only secrets; Taken in for writes), spec/commits.md §4 Apply: a box
+    // opens whether or not its commit counts, and a write is taken in only under an epoch a valid
+    // rotation commit made. Admin A of T, lowered by T's mint admin O, rotates T's read role;
+    // writer W holds the rotation before the lowering and writes under A's epoch. Reader R and O
+    // hold the lowering first, so A's rotation is invalid on arrival there: W's write, sealed as a
+    // unit carries it, opens, and waits unread. Reader S holds the rotation and the write first and
+    // reads it; W writes again and compacts, and S drops the first write as covered. The lowering
+    // then makes A's rotation invalid at S: both writes wait, the covered one missing (its cover
+    // waits) and, fetched again, waiting (spec/history.md §1). Fails with an epoch lacking a valid
+    // rotation commit taken in: R and O read W's write by the secret A's box gave, and S keeps it.
     #[test]
-    fn a_write_under_an_invalid_rotations_epoch_reads() {
-        let mut lp = LocalPeer::fresh(4, Time(1_700_000_000_000));
+    fn a_write_under_an_invalid_rotations_epoch_opens_and_waits() {
+        let mut lp = LocalPeer::fresh(5, Time(1_700_000_000_000));
         lp.sync_all().unwrap();
-        let (o, a, w, r) = (0, 1, 2, 3);
-        let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
+        let (o, a, w, r, s) = (0, 1, 2, 3, 4);
+        let tids: Vec<Tid> = (0..5).map(|i| lp.peers[i].engine.tid()).collect();
         let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
         let t = thing_of(&mut lp, o, tids[o]);
         lp.peers[o].engine.grant(&t, &tids[a], &grant(Role::Admin)).unwrap();
         lp.peers[o].engine.grant(&t, &tids[w], &grant(Role::Write)).unwrap();
-        lp.peers[o].engine.grant(&t, &tids[r], &grant(Role::Read)).unwrap();
+        for x in [r, s] {
+            lp.peers[o].engine.grant(&t, &tids[x], &grant(Role::Read)).unwrap();
+        }
         lp.sync_all().unwrap();
+        let before: std::collections::BTreeSet<CommitId> = lp.peers[o].engine.commit_ids().into_iter().collect();
         lp.peers[o].engine.lower(&t, &Lowering { holder: tids[a], new: None, retain: None }).unwrap();
+        let lowering: Vec<CommitId> = lp.peers[o].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
         lp.sync(o, r).unwrap();
         // A's clock runs ahead: its rotation is stamped after its lowering
         lp.peers[a].clock.advance(120_000);
         let rot = lp.peers[a].engine.rotate_leaving_out(&t, &[Role::Read], &[]).unwrap().unwrap();
         send(&mut lp, a, w, &[rot]);
         let ak = osis_base::Ak::new("x:a.0").unwrap();
-        let mut m = Mutation::new();
-        m.set(t, &ak, &Value::Int(7)).unwrap();
-        let wc = lp.peers[w].engine.commit(m).unwrap().unwrap();
+        let put = |lp: &mut LocalPeer, v: i64| {
+            let mut m = Mutation::new();
+            m.set(t, &ak, &Value::Int(v)).unwrap();
+            lp.peers[w].engine.commit(m).unwrap().unwrap()
+        };
+        let wc = put(&mut lp, 7);
         let sealed = lp.sealed(w, &[wc]).unwrap();
+        let waits = |lp: &LocalPeer, i: usize, c: &CommitId| lp.peers[i].engine.pending().iter().any(|(x, why)| x == c && matches!(why, crate::Reason::Epoch(..)));
         for i in [r, o] {
             send(&mut lp, a, i, &[rot]);
             assert!(lp.peers[i].engine.core.ix.commits.get(&rot).is_some_and(|m| !m.valid().iter().any(|v| *v)), "peer {i}: A's rotation is invalid");
             assert!(lp.deliver_sealed(i, &sealed).unwrap().is_empty(), "peer {i}: W's write opens");
-            assert_eq!(lp.peers[i].engine.get(&t, &ak).unwrap(), Some(Value::Int(7)), "peer {i} reads W's write");
+            assert!(lp.peers[i].engine.get(&t, &ak).unwrap().is_none() && waits(&lp, i, &wc), "peer {i}: W's write waits unread");
         }
+        send(&mut lp, a, s, &[rot]);
+        send(&mut lp, w, s, &[wc]);
+        assert_eq!(lp.peers[s].engine.get(&t, &ak).unwrap(), Some(Value::Int(7)), "S reads W's write");
+        let w2 = put(&mut lp, 8);
+        let cover = lp.peers[w].engine.snapshot(&t, &ak).unwrap().unwrap();
+        send(&mut lp, w, s, &[w2, cover]);
+        lp.peers[s].engine.drop_body(&wc, &t, &ak).unwrap();
+        let part = |lp: &LocalPeer| {
+            let m = lp.peers[s].engine.core.ix.commits.get(&wc).unwrap();
+            m.hold(m.aspect(&t, &ak).unwrap()).cloned()
+        };
+        assert!(matches!(part(&lp), Some(crate::engine::Hold::Dropped(d)) if d.as_cover()), "S drops W's first write as covered: {:?}", part(&lp));
+        send(&mut lp, o, s, &lowering);
+        assert!(lp.peers[s].engine.get(&t, &ak).unwrap().is_none() && waits(&lp, s, &w2), "S: W's later write waits unread");
+        assert!(matches!(part(&lp), Some(crate::engine::Hold::Missing(_))), "S: the covered write is missing, its cover waiting: {:?}", part(&lp));
+        assert!(lp.peers[s].engine.covered_drops(&wc).unwrap().is_empty() && !lp.peers[s].engine.droppable_if_covered(&wc, &t, &ak), "S: a waiting part is dropped as covered again");
+        send(&mut lp, w, s, &[wc]);
+        assert!(waits(&lp, s, &wc), "S: fetched again, the write waits");
     }
 
     // spec/keys.md §9 (Reading-only secrets: a pending commit's boxes are read for reading

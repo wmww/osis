@@ -239,7 +239,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Valid**, **applied**: a delta a node's judgement counts, and a grant-class part the timeline takes (spec/validity.md §1.3, §2.1).
 - **Value removal**: a set write hiding elements of a reference value, including ones held only as headers (spec/crdt.md §5.5).
 - **Virtual anchor**: an anchor naming a dot with no record held (spec/crdt.md §6.1).
-- **Waits**: a held part lacking a page, parked or under a waiting write epoch, joining alone when it can (spec/commits.md §4 Apply); an epoch whose keyset's inputs have not all arrived (spec/keys.md §9 Established).
+- **Waits**: a held part lacking a page, parked or, valid, under a write epoch not taken in, joining alone when it can (spec/commits.md §4 Apply); an epoch whose keyset's inputs have not all arrived (spec/keys.md §9 Established).
 - **Wanted**: a thing a node needs whose record it does not hold, named to peers (spec/sync-set.md §2, spec/sync-opens.md §4 Wanted).
 - **Whole replace**: a commit resetting an aspect at its root (spec/history.md §6 Own replaces).
 - **Without history**: a grant whose commit rotates read with no earlier secret, so its holder reads only the current state (spec/keys.md §8 Without history, §17 Granted without history).

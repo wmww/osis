@@ -133,11 +133,16 @@ pub struct EpochInfo {
     /// commit and snapshots then establish nothing: it waits as a part does, superseding nothing.
     /// Set on the view (`RoleEpochs::set_waiting`) before `establish`, never stored.
     pub waiting: bool,
-    /// A random epoch with no keyset record in the thing's `keys.0` state (spec/keys.md §9
-    /// Established and current): it has no known rotation commit, so it establishes nothing, as
-    /// with no rotation commit held; nothing waits on it. Set on the view
+    /// A random epoch with no valid rotation commit held (spec/keys.md §1, §9 Established and
+    /// current): it establishes nothing, and no epoch listing it waits for it; a write naming it
+    /// waits unless it is taken in by a list (`taken`). Set on the view
     /// (`RoleEpochs::set_unrecorded`) before `establish`, never stored.
     pub unrecorded: bool,
+    /// Taken in for writes (spec/keys.md §9 Taken in): established with the names condition
+    /// dropped, or listed by the held keyset of an epoch taken in, and not waiting. A content
+    /// part naming it as its write epoch is taken in only while it is (spec/commits.md §4
+    /// Apply). Set on the view (`RoleEpochs::settle_taken`) after `establish`, never stored.
+    pub taken: bool,
 }
 
 /// What a rotation commit's keyset of an epoch lists (spec/keys.md §1 Lists): the epochs (only
@@ -777,8 +782,38 @@ impl RoleEpochs {
         }
     }
 
-    /// Marks `e` as having no keyset record (`EpochInfo::unrecorded`; on the view, before
-    /// `establish`).
+    /// Sets `EpochInfo::taken` (spec/keys.md §9 Taken in for writes): the epochs established, and
+    /// the random ones with a valid rotation commit held (not `unrecorded`) that do not wait (a
+    /// function of the held commits, not of the secrets held: an epoch whose secret a lost role
+    /// took stays taken in), and down the lists of their held keysets (`EpochInfo::listed`, its
+    /// rotation commits' lists) those not waiting. An epoch whose rotation commit a node never
+    /// fetched (superseded, and covered: spec/history.md §4) is so taken in by the epoch
+    /// superseding it.
+    ///
+    /// Invariant (security): no write is taken in under an epoch no held valid rotation commit
+    /// makes unless an epoch taken in lists it: a box, a history entry or a snapshot's record
+    /// never takes one in, so a removed admin's rotation, another side's or a writer's own epoch
+    /// takes in nothing. Who writes the inputs: the lists, the writers of held valid keyset bodies
+    /// (admins); a list naming an epoch no honest rotator would takes in only what its writer, an
+    /// admin here, could rotate to itself.
+    pub fn settle_taken(&mut self) {
+        let mut taken: BTreeSet<Epoch> = self.map.iter().filter(|(_, i)| i.established.is_some() || (i.derived.is_none() && !i.unrecorded && !i.waiting)).map(|(e, _)| *e).collect();
+        let mut todo: Vec<Epoch> = taken.iter().copied().collect();
+        while let Some(f) = todo.pop() {
+            let Some(i) = self.map.get(&f) else { continue };
+            for e in i.listed.iter().chain(i.rotations.values().flat_map(|l| &l.epochs)) {
+                if self.map.get(e).is_some_and(|j| !j.waiting) && taken.insert(*e) {
+                    todo.push(*e);
+                }
+            }
+        }
+        for (e, i) in self.map.iter_mut() {
+            i.taken = taken.contains(e);
+        }
+    }
+
+    /// Marks `e` as having no valid rotation commit held (`EpochInfo::unrecorded`; on the view,
+    /// before `establish`).
     pub fn set_unrecorded(&mut self, e: &Epoch) {
         if let Some(i) = self.map.get_mut(e) {
             i.unrecorded = true;
@@ -1108,6 +1143,13 @@ impl ThingEpochs {
         }
     }
 
+    /// `RoleEpochs::settle_taken` for every role, after `establish`.
+    pub fn settle_taken(&mut self) {
+        for r in ROLES {
+            self.role_mut(r).settle_taken();
+        }
+    }
+
     /// `RoleEpochs::establish` for every role. Returns whether anything changed.
     pub fn establish(&mut self, held: &dyn Held) -> bool {
         let mut changed = false;
@@ -1136,6 +1178,7 @@ impl ThingEpochs {
                 i.junk = false;
                 i.waiting = false;
                 i.unrecorded = false;
+                i.taken = false;
             }
         }
         self

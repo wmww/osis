@@ -932,36 +932,42 @@ fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, 
 }
 
 /// Whether the write epoch commit `h` names for the thing of its part `a` waits here
-/// (spec/commits.md §4 Apply, spec/keys.md §9 Established and current): a content part is taken in
-/// only with the epoch it names, as an epoch is only with what its keyset names. A `created.0`
-/// part never waits: a record proves itself by its hash (a record blob brings it under no epoch).
+/// (spec/commits.md §4 Apply, spec/keys.md §9 Taken in for writes): a content part is taken in
+/// only with the epoch it names. Its wait never holds back its verdict: a part judged invalid is
+/// dropped whatever epoch it names (`retention::drops_invalid`), roles being read before keys
+/// (notes/forks-principle.md, The idea). A `created.0` part never waits: a record proves itself
+/// by its hash (a record blob brings it under no epoch).
 ///
-/// Invariant: a part waits exactly while its named epoch does, a function of held data: the
-/// header is the writer's, signed, and the epoch's wait is its keyset's (`members::set_waiting`).
-/// An epoch this node does not know names nothing it lacks, so nothing waits for it; a part
-/// joined so waits again once the epoch does (`atomic::wait_again`). No part counts toward letting
-/// itself in: an epoch's wait reads role parts and records, and neither waits for an epoch. Who
-/// writes the inputs: any writer names any epoch (the header is its claim); a `created.0` part is
-/// exactly one minting or bad by itself, so nothing but a record passes the wait so. A role
-/// commit's parts wait on no epoch: rotating needs no secret (spec/commits.md §4 Apply).
-/// The named epoch, keyed by the thing whose random epoch it is, where it waits.
+/// Invariant (security, convergence): a part waits exactly while its named epoch is not taken
+/// in, a function of held data: the header is the writer's, signed, and what takes an
+/// epoch in is its own rotation commit or an epoch taken in listing it (`RoleEpochs::settle_taken`).
+/// An epoch of the thing itself this node does not know is not taken in, so no box, history
+/// entry or snapshot record lets in a write under an epoch no valid rotation commit made. A part joined so waits
+/// again once its epoch is not taken in (`atomic::wait_again`). No part counts toward letting
+/// itself in: what takes an epoch in reads role parts and records, which wait for no epoch, and
+/// validity reads grant writes alone. Who writes the inputs: any writer names any epoch (the
+/// header is its claim); a `created.0` part is exactly one minting or bad by itself, so nothing
+/// but a record passes the wait so. A role commit's parts wait on no epoch: rotating needs no
+/// secret (spec/commits.md §4 Apply). The named epoch, keyed by the thing whose random epoch it
+/// is, where it waits.
 pub(crate) fn epoch_waits(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry) -> Option<(Tid, osis_crypto::Epoch)> {
     if h.kind.is_role() || a.ak.as_str() == osis_commit::retention::CREATED {
         return None;
     }
     let w = h.epoch_of(&a.tid)?;
     let k = (w.root(&a.tid), w.epoch);
+    // a write named through a derivation list whose root epoch this node knows nothing of (it
+    // holds none of the mint admin's epochs) is not judged: issues/derived-write-epoch-unjudged.md
+    if !w.chain.is_empty() && core.epochs(&k.0).is_none_or(|v| v.read.get(&k.1).is_none()) {
+        return None;
+    }
     named_waits(core, &k.0, &k.1).then_some(k)
 }
 
-/// Whether read epoch `e` of `t` waits here (`epoch_waits`): its keyset is not taken in
-/// (`members::set_waiting`), or it is held only invalid and names a lowering this node's reading
-/// defeats (`Core::keyset_excluded`): the other side's epoch, its rotator removed on this side, so
-/// no valid body states its names, excluded whether this node holds its secret or not
-/// (spec/validity.md §5.4). Who writes the inputs: the invalid body's writer names the lowering
-/// its keyset carries; the defeated set is this node's reading alone.
+/// Whether read epoch `e` of `t` is not taken in for writes here (`EpochInfo::taken`, spec/keys.md
+/// §9), so a write naming it waits (`epoch_waits`).
 pub(crate) fn named_waits(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
-    core.epochs(t).and_then(|x| x.read.get(e).map(|i| i.waiting)).unwrap_or(false) || core.keyset_excluded(t, osis_base::Role::Read, e)
+    !core.epochs(t).is_some_and(|x| x.read.get(e).is_some_and(|i| i.taken))
 }
 
 /// What part `a` of commit `h` (ID `id`) waits for, judged from held data alone: what it cannot be

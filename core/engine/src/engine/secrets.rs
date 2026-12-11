@@ -405,6 +405,7 @@ impl crate::engine::State {
         e.establish(&self.names_held(tid));
         // with no epoch of the mint admin held, frozen epochs are superseded alike
         e.settle_derived();
+        e.settle_taken();
         crate::rotation::floors::set(self, tid, &mut e);
         Some(e)
     }

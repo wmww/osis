@@ -111,8 +111,8 @@ impl World {
     }
 
     /// spec/commits.md §4: at quiet no node holds a commit pending but one whose `ts` is ahead of
-    /// its clock, with a part outside its node closure, or naming an epoch of a forked thing
-    /// (excluded, spec/validity.md §5.4).
+    /// its clock, with a part outside its node closure, or naming an epoch made on the other side
+    /// of a forked thing (`other_sides`; excluded, spec/validity.md §5.4).
     pub fn nothing_pends(&self) {
         use osis::internals::engine::Reason;
         for (i, n) in self.nodes.iter().enumerate() {
@@ -125,8 +125,23 @@ impl World {
                 .filter(|j| self.log.removed.iter().any(|(t, gone)| gone.contains(j) || gone.contains(&i) && self.log.roles.get(t).is_some_and(|r| r.contains_key(j))))
                 .map(|j| self.party(j))
                 .collect();
-            let stuck: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter(|(_, r)| !matches!(r, Reason::Drift | Reason::Outside(_)) && !matches!(r, Reason::Epoch(t, _) if self.log.forks.contains_key(t)) && !matches!(r, Reason::MissingChain(x) if removed.contains(x))).collect();
+            let stuck: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter(|(_, r)| !matches!(r, Reason::Drift | Reason::Outside(_)) && !matches!(r, Reason::Epoch(t, e) if self.other_sides(i, t, e)) && !matches!(r, Reason::MissingChain(x) if removed.contains(x))).collect();
             assert!(stuck.is_empty(), "node {i} pends at quiet: {stuck:?}");
         }
+    }
+
+    /// Whether read epoch `e` of forked thing `t` was made on the other side from node `i`'s:
+    /// a rotator of it, as any node holding it valid records, stands on the other side. The one
+    /// epoch a write may wait on at quiet (spec/keys.md §9 Taken in for writes): its side takes
+    /// in nothing made knowing the lowering it defeats, nor a rotation by the party it removed.
+    fn other_sides(&self, i: usize, t: &Tid, e: &osis::internals::crypto::Epoch) -> bool {
+        let Some(mine) = self.log.sides.get(t).and_then(|s| s.get(&i)) else { return false };
+        let authors: std::collections::BTreeSet<Tid> = self
+            .nodes
+            .iter()
+            .filter_map(|n| n.db.as_ref())
+            .flat_map(|db| osis::internals::with_engine(db, |x| x.epochs(t).and_then(|v| v.read.get(e).map(|info| info.rotations.keys().filter_map(|c| x.header(c).map(|h| h.author)).collect::<Vec<_>>())).unwrap_or_default()))
+            .collect();
+        (0..self.nodes.len()).any(|j| authors.contains(&self.party(j)) && self.log.sides[t].get(&j).is_some_and(|s| s != mine))
     }
 }

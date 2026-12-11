@@ -798,7 +798,9 @@ fn wait_again(tx: &mut Tx<'_>) -> Result<()> {
     for id in ids {
         let Some(m) = tx.core.ix.commits.get(&id).cloned() else { continue };
         let core = &*tx.core;
-        let waits = |ai: &usize| m.header.aspects.get(*ai).is_some_and(|a| super::epoch_waits(core, &m.header, a).is_some());
+        // content of a kept copy takes nothing and keeps what it holds (`retention::forget::frozen`):
+        // its epochs, gone with the role, hold back none of it
+        let waits = |ai: &usize| m.header.aspects.get(*ai).is_some_and(|a| !crate::retention::forget::frozen(core, &a.tid, &a.ak) && super::epoch_waits(core, &m.header, a).is_some());
         let waiting: Vec<usize> = (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && waits(ai)).collect();
         if waiting.is_empty() {
             continue;
