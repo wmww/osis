@@ -211,7 +211,7 @@ fn promises_hold_of_any_history_plain() {
     osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 2);
     osis::internals::base::testenv::reach_floor("readers reached only by a locator", reached.iter().map(|r| r.3), 1, 8);
     if driver::FORKS {
-        osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 10);
+        osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 20);
     }
 }
 

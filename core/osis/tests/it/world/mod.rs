@@ -182,10 +182,12 @@ impl World {
     }
 
     /// Whether node `j`, on fork party `side`'s side of `t`, is reached from that party through
-    /// nodes on that side alone (`reached`): the other side's nodes carry none of this side's
-    /// writes (notes/forks-principle.md, The store: readers stay on their side).
+    /// nodes on that side and nodes keeping `t` in a blind store (`reached`): the other side's
+    /// readers carry none of this side's writes, a store every side's (notes/forks-principle.md,
+    /// The store).
     pub fn reached_on(&self, t: &Tid, j: usize, side: usize) -> bool {
-        let on = |i: usize| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side);
+        let store = |i: usize| self.log.roles.get(t).and_then(|r| r.get(&i)).is_some_and(|r| *r < Role::Read);
+        let on = |i: usize| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side) || store(i);
         self.reach(t, side, j, true, on)
     }
 
@@ -281,6 +283,9 @@ impl World {
         for p in [a, b] {
             let holders: BTreeSet<Tid> = self.db(p).holders(t)?.into_iter().filter(|h| h.role >= Role::Read).map(|h| h.thing).collect();
             let unheard: BTreeSet<usize> = self.log.removed.get(&t).into_iter().flatten().copied().filter(|j| holders.contains(&self.party(*j))).collect();
+            // read off the party's own roster: one the log has it holding cannot be void
+            let known = self.log.known.get(&p);
+            assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");
             self.log.void.insert((t, p), unheard);
         }
         self.remove(a, t, b)?;
