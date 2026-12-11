@@ -197,6 +197,28 @@ fn a_write_outlives_a_power_loss_and_converges() {
     assert_eq!(w.read(0, t, 1), Some(v));
 }
 
+// promise: offline-returns
+// A node's device fails in the middle of an exchange, at one of its first durable writes there
+// (spec/sync-store.md §5; notes/local-store.md, Failed writes): its power goes, a write fails, or a
+// sync fails. The node closes, the others go on, it starts again on its store, and all converge.
+// The driver's `Device` steps draw the rest.
+#[test]
+fn a_device_failing_mid_exchange_closes_its_node_and_converges() {
+    use osis::internals::Fault;
+    for (n, fault) in [(0, Fault::Crash), (1, Fault::Fail), (2, Fault::Unsynced)] {
+        let mut w = World::new(5, 2);
+        let t = w.mint(0).unwrap();
+        w.share(0, t, 1, Role::Write).unwrap();
+        let v = w.write(0, t, 0).unwrap();
+        w.run_failing(1, n, fault);
+        assert_eq!(w.log.failed_writes, 1, "{fault:?} at write {n}: the run reached it");
+        let u = w.write(1, t, 1).unwrap();
+        w.quiet();
+        w.check();
+        assert_eq!((w.read(1, t, 0), w.read(0, t, 1)), (Some(v), Some(u)), "{fault:?} at write {n}");
+    }
+}
+
 // promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops, common-synced, forks-permanent
 // The random driver over any history (notes/test-design.md, The world): every quiet checks the
 // promises `World::check` names, and every node's end checks run at its close (debug builds).

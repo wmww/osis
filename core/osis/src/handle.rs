@@ -739,11 +739,11 @@ impl ReadOnly {
             g.handle(osis_sync::Input::Tick);
         }
         // an expiry's commit is a write sync hears of, as any other
-        let before = g.engine().store_writes().committed;
+        let before = g.engine().committed();
         expire_due(g.engine());
         let stepped = g.stepped;
         let r = f(&mut g);
-        if g.stepped == stepped && g.engine().store_writes().committed != before {
+        if g.stepped == stepped && g.engine().committed() != before {
             g.handle(osis_sync::Input::Wrote);
         }
         // read before `carry` takes the node's wake: it holds the next `until` they read

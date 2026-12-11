@@ -722,7 +722,12 @@ impl Osis {
             true => self.grant_checked(target, t, role, opts, false),
             false => Err(Error::Invalid(format!("the keys shown are no keys of {t}"))),
         });
-        self.engine(|e| e.close_pass(p))?;
+        // the pass's end is the node's work, never the call's: a store failure there closed the node
+        if let Err(x) = self.engine(|e| e.close_pass(p))
+            && x.is_fault()
+        {
+            self.engine(|e| e.report(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::Fault, tids: vec![t], commit: None, peer: None, detail: format!("a grant's pass end: {x}") }));
+        }
         r.map(|()| t)
     }
 

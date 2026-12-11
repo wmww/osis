@@ -491,9 +491,14 @@ impl Store {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Durable writes committed since the open (a store failure's stretch ends at the next).
+    /// Whether a durable write failed (`osis_store::Store::closed`): the node is closed.
+    pub fn closed(&self) -> bool {
+        self.lock().store.closed()
+    }
+
+    /// Durable commits since the open.
     pub fn committed(&self) -> u64 {
-        self.lock().store.writes().committed
+        self.lock().store.committed()
     }
 
     /// The engine's ciphertext door (its `Engine::create`/`open` argument).

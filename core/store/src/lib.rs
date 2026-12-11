@@ -30,4 +30,4 @@ pub use overlay::ROW_COST as MEM_ROW_COST;
 pub use pager::StoreConfig;
 pub use record::{Claim, Named, RECORD_BUDGET, Record, RecordId, RecordRow};
 pub use root::{FileRoot, MemoryRoot, RootRecord, RootStorage};
-pub use store::{AspectUnit, Pending, PendingKind, Shred, Store, StoreView, Suspended, Table, Transaction, Writes, bytes_handed};
+pub use store::{AspectUnit, Pending, PendingKind, Shred, Store, StoreView, Suspended, Table, Transaction, bytes_handed};

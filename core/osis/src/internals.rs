@@ -116,9 +116,20 @@ pub fn stream_work(s: &crate::ValueStream) -> (u64, usize) {
     s.work()
 }
 
-/// A store in memory whose engine store (rows and key root) fails as `faults` plans.
+/// A store in memory on one device whose every durable write (the engine's store and sync's,
+/// rows and key roots) fails as `faults` plans.
 pub fn faulty_store(faults: Faults) -> crate::MemStore {
-    crate::MemStore { backend: osis_store::MemoryBackend::with_faults(faults.clone()), root: osis_store::MemoryRoot::with_faults(faults), ..Default::default() }
+    use osis_store::{MemoryBackend as B, MemoryRoot as R};
+    crate::MemStore { backend: B::with_faults(faults.clone()), root: R::with_faults(faults.clone()), blobs: B::with_faults(faults.clone()), blobs_root: R::with_faults(faults), ..Default::default() }
+}
+
+/// The power goes off under `store`, no node open on it: writes whose sync failed are lost
+/// (`Fault::Unsynced`).
+pub fn power_cut(store: &crate::MemStore) {
+    store.backend.power_cut();
+    store.root.power_cut();
+    store.blobs.power_cut();
+    store.blobs_root.power_cut();
 }
 
 /// What tests measure of a `MemStore`.

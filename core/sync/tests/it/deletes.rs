@@ -750,7 +750,7 @@ fn a_crash_at_any_write_leaves_each_blob_kept_or_made_again() {
                 0 => write(&mut w, "w"),
                 _ => lower(&mut w),
             }
-            if w.crashes == 0 {
+            if w.closes == 0 {
                 break;
             }
             *n += 1;

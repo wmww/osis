@@ -8,11 +8,10 @@
 //! the product's transports (`links`) or a test's network. Sync never knows how a peer is reached.
 //!
 //! State: connections and their sessions; dial candidates, redial times and the pair rule's held
-//! dials (`dials`); whether a store failure's stretch is under way. A step that fails closes
-//! every connection and restarts the modules from the store (once per stretch, until a durable
-//! commit of either store lands): what they keep in memory goes, the store's memory part stays.
-//! A connection this node dialed closes once it shares nothing and nothing is under way on it
-//! (`keep_or_close`).
+//! dials (`dials`). A closed node (`Engine::closed`: a failed durable write, or a step that
+//! failed) closes every connection and does nothing more (`shut`); the next open starts again
+//! from what is durable. A connection this node dialed closes once it shares nothing and nothing
+//! is under way on it (`keep_or_close`).
 
 pub mod dials;
 #[cfg(feature = "driver")]
@@ -93,12 +92,6 @@ struct Driver {
     /// The things this node proves for, each with the key it proves with, as of the last
     /// owner's write.
     proving: Vec<osis_store::Claim>,
-    /// A store failure's stretch, while no commit of the store has landed since it began.
-    failing: Option<Stretch>,
-    /// Restarts in place so far (tests).
-    restarts: u64,
-    /// `Engine::loads` as of the last look (`engine_reloaded`).
-    engine_loads: u64,
     /// What the client port's owner has to answer or forget (`Node::port`).
     port: Vec<PortEvent>,
     /// Outputs made outside a step (`Node::redeem`), carried out with the next step's.
@@ -133,26 +126,6 @@ pub enum PortEvent {
     /// A connection ended, or a client connection's dial failed: its port session goes, and
     /// every request of the owner's on it is unanswered.
     Closed(ConnId),
-}
-
-/// The wait after a step fails before the node's next wake, doubling while steps go on failing
-/// up to `RETRY_MAX_MS` (the store's own recovery pace). Minor consequence: at 0 a failing store
-/// is tried again at the speed of the loop (a wake due now fails and wakes again at once); at
-/// infinity a failed node waits for an input from outside.
-pub const RETRY_FIRST_MS: u64 = 1_000;
-/// The longest wait between tries (minor consequence: the node comes back up to this late after
-/// the device works again; at 0 as `RETRY_FIRST_MS`'s, at infinity it stops trying by itself).
-pub const RETRY_MAX_MS: u64 = 60_000;
-
-/// A store failure's stretch.
-#[derive(Clone, Copy, Debug)]
-struct Stretch {
-    /// The durable commits (`Node::committed`) when the modules restarted: one since ends the
-    /// stretch.
-    committed: u64,
-    /// No wake before this; and the wait after the next failure.
-    retry_at: Mono,
-    wait: u64,
 }
 
 /// One node's sync: its engine, its store and every module.
@@ -236,7 +209,7 @@ impl Node {
     pub fn open(engine: Engine, store: Store, cfg: SyncConfig, rng: Box<dyn NodeRng>) -> Node {
         let (now, mono) = (engine.wall(), engine.mono());
         let store_handle = store.clone();
-        let mut driver = Driver { engine_loads: engine.loads(), ..Driver::default() };
+        let mut driver = Driver::default();
         driver.dials.set_node(cfg.key.map(|k| k.0), &cfg.policy);
         Node { engine, store, rng, cfg, now, mono, rounds: 0, driver, opens: Opens::default(), read: Read::default(), unread: Unread::default(), streams: Streams::new(store_handle), deposits: Deposits::default(), redeem: Redemptions::default(), stranded: Reports::default(), status: Status::default(), leave: Leave::default(), life: Life::default(), #[cfg(debug_assertions)] trace: None }
     }
@@ -246,7 +219,7 @@ impl Node {
     /// `osis_base::trace`'s sink on for each thread that steps the node.
     #[cfg(debug_assertions)]
     pub fn trace(&mut self, only: crate::trace::Only, sink: Box<dyn FnMut(&str) + Send>) {
-        let own = crate::trace::Own { trace: Default::default(), only, peers: Default::default(), steps: 0, since: self.mono, restarts: self.driver.restarts, sink };
+        let own = crate::trace::Own { trace: Default::default(), only, peers: Default::default(), steps: 0, since: self.mono, sink };
         self.trace = Some(Box::new(own));
     }
 
@@ -262,7 +235,7 @@ impl Node {
             let entries = store.held_ids().unwrap_or_default().into_iter().flat_map(|s| store.entries(&s).unwrap_or_default().into_iter().map(move |e| (s, e.blob))).collect();
             (entries, engine.commit_ids().into_iter().collect())
         };
-        t.stepped(input, out, held, (self.mono, engine.mono()), self.driver.restarts);
+        t.stepped(input, out, held, (self.mono, engine.mono()));
     }
 
     /// One step: `input` taken, every module settled. The outputs must all reach `apply`.
@@ -271,23 +244,33 @@ impl Node {
         #[cfg(debug_assertions)]
         let traced = self.trace.is_some().then(|| input.clone());
         let mut out = std::mem::take(&mut self.driver.pending);
+        if self.store.closed() {
+            self.engine.close();
+        }
+        if self.engine.closed() {
+            self.shut(Some(&input), &mut out);
+            #[cfg(debug_assertions)]
+            self.traced(traced.as_ref(), &out);
+            return out;
+        }
         self.read_clocks();
         self.rounds = 0;
         // a step takes a delivery only where its input is a read (`bytes`)
         self.streams.set_delivery(None);
-        self.engine_reloaded(&mut out);
         // the compaction trigger runs at each step (spec/sync-compaction.md §1): what its snapshots
         // cover is judged by the settle after it
         let r = self.step(input, &mut out).and_then(|()| self.engine.compactions().map(drop).map_err(Error::from)).and_then(|()| self.settle(&mut out)).and_then(|()| self.flush());
-        // a durable commit since the restart ends the stretch, whatever this step did
-        if self.driver.failing.is_some_and(|f| self.committed() > f.committed) {
-            self.driver.failing = None;
+        // a failed step leaves what the modules hold in memory unknown beside the store
+        // (issues/step-failure-closes-every-connection.md)
+        if r.is_err() || self.store.closed() {
+            self.engine.close();
         }
-        if let Err(e) = r {
-            self.failed(e, &mut out);
+        if self.engine.closed() {
+            self.shut(None, &mut out);
+            #[cfg(debug_assertions)]
+            self.traced(traced.as_ref(), &out);
+            return out;
         }
-        // a write of this step whose outcome was unknown: the engine reads its store again
-        self.engine_reloaded(&mut out);
         self.owe();
         self.dial(&mut out);
         self.keep_or_close(&mut out);
@@ -296,9 +279,7 @@ impl Node {
             self.closed(c, "closed here", &mut out);
         }
         self.driver.sessions.take_sends(&mut out);
-        // a failing stretch wakes no sooner than its retry (a wake due now would fail again)
-        let floor = self.driver.failing.map(|f| f.retry_at);
-        let at = osis_base::costs::scoped("next wake", || self.next_wake()).map(|at| floor.map_or(at, |f| at.max(f)));
+        let at = osis_base::costs::scoped("next wake", || self.next_wake());
         out.push(Out::Wake(at));
         #[cfg(debug_assertions)]
         self.traced(traced.as_ref(), &out);
@@ -351,12 +332,6 @@ impl Node {
     #[doc(hidden)]
     pub fn read(&self) -> &crate::read::Read {
         &self.read
-    }
-
-    /// Tests only: restarts in place after a store failure so far.
-    #[doc(hidden)]
-    pub fn restarts(&self) -> u64 {
-        self.driver.restarts
     }
 
     /// Tests only: entries of a read S that wait for a read secret yet are not parked
@@ -615,12 +590,6 @@ impl Node {
             d.sessions.dialing(conn);
             out.push(Out::Dial(conn, to));
         }
-    }
-
-    /// Durable commits of the node's two stores (the sync store and the engine's) since they
-    /// opened: any one landing ends a store failure's stretch.
-    fn committed(&self) -> u64 {
-        self.store.committed().saturating_add(self.engine.store_writes().committed)
     }
 
     /// What each peer owes beside replies, told to its session's stall clock (spec/sync-streams.md
@@ -883,11 +852,6 @@ impl Node {
             // a unit no peer is to be waited for on is heard out at once (the rule a leave's
             // wait reads)
             acted |= acts.by(Act::Life, self.life.settle(&mut self.engine, &mut LifeHears { status, opens, store })?);
-            // the engine read its store again (a write of unknown outcome): every feed followed is
-            // stale, so the settle ends and the step restarts the modules (`engine_reloaded`)
-            if self.engine.loads() != self.driver.engine_loads {
-                return Ok(());
-            }
             // a delivery ends at a round that moved nothing, with no message it brought in hand
             // and nothing its step asked unanswered
             if !acted {
@@ -927,84 +891,27 @@ impl Node {
         Ok(())
     }
 
-    /// A step failed (a store failure): every connection closes, and the modules restart from
-    /// the store, once per stretch until a commit of the store lands (scenario store-reopen).
-    /// The store's memory part (ephemeral entries) stays as it is: a failure judges none of it.
-    /// Nothing the failed step queued goes (every step sends all it queued, so that is all a
-    /// session holds): a frame may tell of what the failure undid (an Applied of a cursor not
-    /// stored, a record answered but not written, opens' rows of the step); the peers see a
-    /// dropped connection, which every rule already survives.
-    fn failed(&mut self, e: Error, out: &mut Vec<Out>) {
-        let _ = e;
+    /// The node is closed (`Engine::closed`): nothing queued goes (a frame may tell of what a
+    /// failure undid: an Applied of a cursor not stored, a record answered but not written),
+    /// every connection closes, a connection coming up (`input`) included, and nothing wakes the
+    /// node. Peers see dropped connections, which every rule survives; the next open starts again
+    /// from what is durable (spec/sync-store.md §5).
+    fn shut(&mut self, input: Option<&Input>, out: &mut Vec<Out>) {
+        out.clear();
+        if let Some(Input::Up { conn, .. }) = input {
+            out.push(Out::Close(*conn));
+        }
         let conns: Vec<ConnId> = self.driver.sessions.conns().collect();
         for c in conns {
-            if let Some(s) = self.driver.sessions.get_mut(c) {
-                drop(s.take_bytes());
-            }
-        }
-        self.close_all(out);
-        if let Some(f) = &mut self.driver.failing {
-            f.wait = f.wait.saturating_mul(2).min(RETRY_MAX_MS);
-            f.retry_at = self.mono.after(f.wait);
-            return;
-        }
-        self.driver.failing = Some(Stretch { committed: self.committed(), retry_at: self.mono.after(RETRY_FIRST_MS), wait: RETRY_FIRST_MS });
-        self.driver.restarts += 1;
-        self.restart_modules(out);
-    }
-
-    /// Every module starts again from the store, then settles (a store failure, or the engine
-    /// having read its store again).
-    fn restart_modules(&mut self, out: &mut Vec<Out>) {
-        self.opens = Opens::default();
-        self.opens.founded_before(self.engine.kept_at_readers());
-        self.read = Read::default();
-        self.unread = Unread::default();
-        self.streams = Streams::new(self.store.clone());
-        self.deposits = Deposits::default();
-        self.redeem = Redemptions::default();
-        self.stranded = Reports::default();
-        self.status = Status::default();
-        self.leave = Leave::default();
-        self.life = Life::default();
-        self.driver.changed = (0, 0);
-        self.driver.store = crate::store::Follow::default();
-        // the dial peers and hints follow the modules' and the engine's stamps afresh
-        self.driver.fx = dials::PeersFx::default();
-        self.driver.dials.forget_peers();
-        if self.settle(out).and_then(|()| self.flush()).is_err() {
-            self.close_all(out);
-        }
-    }
-
-    /// The engine read its store again since the last look (`Engine::loads`), or owes it (a
-    /// failed write, `Engine::reload_owed`): that replaces every index the modules follow (memo feeds,
-    /// stamps): every connection closes and the modules start again from the store, as at an open
-    /// (spec/sync-store.md §5: the store is the truth after a failure). One rule for every reload:
-    /// the settle ends at the round it happened in (`settle`), and the step restarts here. Whether
-    /// it restarted.
-    fn engine_reloaded(&mut self, out: &mut Vec<Out>) -> bool {
-        if !self.engine.reload_owed() && self.engine.loads() == self.driver.engine_loads {
-            return false;
-        }
-        // a failed write: the engine reads its store at its next transaction
-        let r = self.engine.run(|_| Ok(()));
-        self.driver.engine_loads = self.engine.loads();
-        if let Err(e) = r {
-            self.failed(e.into(), out);
-            return true;
-        }
-        self.close_all(out);
-        self.restart_modules(out);
-        true
-    }
-
-    fn close_all(&mut self, out: &mut Vec<Out>) {
-        let conns: Vec<ConnId> = self.driver.sessions.conns().collect();
-        for c in conns {
+            self.driver.sessions.remove(c);
             out.push(Out::Close(c));
-            self.closed(c, "the node restarted", out);
+            self.driver.port.push(PortEvent::Closed(c));
         }
+        for c in std::mem::take(&mut self.driver.clients) {
+            out.push(Out::Close(c));
+            self.driver.port.push(PortEvent::Closed(c));
+        }
+        out.push(Out::Wake(None));
     }
 
     /// The earliest wake any module, the store or the engine needs.

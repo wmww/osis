@@ -32,7 +32,7 @@ One wait, for a unit leaving the sync set and a thing leaving the node closure a
 
 ## State
 Per unit out of the sync set with rows or an entry, one key; per leaving S its entry and place; per thing released its place and units. Nothing durable: a restart begins each wait afresh.
-- A restart of the modules must not see things leave that did not: the engine keeps its followed links across a reload (`load_fresh`), else the units of links being redeemed would leave and wait a pass at every reload. A start follows the sync set whole before anything is judged left (`Redemptions::start`, then `Engine::forget_unread`, then leave).
+- A start must not see things leave that did not: it follows the sync set whole before anything is judged left (`Redemptions::start`, then `Engine::forget_unread`, then leave).
 
 ## Reasons
 - One value every module follows, written by the module that owns leaving: a per-module "also synced while waiting" would be a carve-out in each.

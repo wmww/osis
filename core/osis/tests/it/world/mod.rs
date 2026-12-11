@@ -38,7 +38,8 @@ impl Clock for Skewed {
 pub struct Node {
     pub db: Option<Osis>,
     store: MemStore,
-    /// The store's device: a power loss fails its durable writes from then on.
+    /// The store's device, every durable write of the node's: a power loss fails them from then
+    /// on (`run_failing`).
     faults: Faults,
     skew: Arc<AtomicI64>,
     seed: u64,
@@ -91,7 +92,7 @@ pub struct Log {
     /// until `unhold`): only these sync `t` (promise `closure-decides-sync`). A thing held through
     /// another thing's strong is not modeled.
     pub held: BTreeSet<(Tid, usize)>,
-    /// Durable writes failed in a run (`run_failing`).
+    /// Durable writes failed in a run, each closing its node (`run_failing`).
     pub failed_writes: usize,
     /// Forks (`fork`): per thing, the two admins that removed each other, neither having seen
     /// the other's removal. A forked thing's roles change no more.
@@ -352,10 +353,8 @@ impl World {
         self.reopen(i, false);
     }
 
-    /// Node `i` loses power: its connections end, no durable write reaches its device from then
-    /// on, and it starts again on what its store held (memory gone, nothing closed cleanly).
-    // Interim (issues/failing-device-keeps-syncing.md): only between calls and network runs, so no
-    // call fails after its effect and no node runs on a dead device.
+    /// Node `i` loses power now: its connections end, no durable write reaches its device from
+    /// then on, and it starts again on what its store held (memory gone, nothing closed cleanly).
     pub fn power_loss(&mut self, i: usize) {
         self.reopen(i, true);
     }
@@ -367,6 +366,7 @@ impl World {
             self.nodes[i].faults.at(0, Fault::Crash);
             drop(db);
             self.nodes[i].faults.revive();
+            osis::internals::power_cut(&self.nodes[i].store);
         } else {
             assert!(matches!(db.close().unwrap(), osis::Close::Closed), "node {i} still open elsewhere");
         }
@@ -379,15 +379,30 @@ impl World {
         }
     }
 
-    /// Delivers until quiet with node `i`'s `n`-th durable write from now failing without
-    /// effect, the device up (later writes work); the plan goes after the run, used or not.
-    // Interim (issues/failing-device-keeps-syncing.md): only within a network run, so no call
-    // fails after its effect.
-    pub fn run_failing(&mut self, i: usize, n: u64) {
-        self.nodes[i].faults.at(n, Fault::Fail);
+    /// Delivers until quiet with node `i`'s device failing at its `n`-th durable write from now
+    /// (`fault`), in the middle of whatever exchange it is in. The failed write closes the node
+    /// (its connections drop, it does nothing more) and the run goes on without it; after the run
+    /// it starts again on what its store holds: after a power cut where the device lost power
+    /// (`Crash`) or a sync failed (`Unsynced`: the write is lost with the power), as a restart
+    /// where a write failed with the device up (`Fail`). A crash the run did not reach comes
+    /// after it, between steps; another plan goes. Calls fail on a device only in focused tests
+    /// (osis `api::a_write_failing_in_storage_answers_its_outcome_and_closes_the_node`): the log
+    /// cannot judge a call whose outcome is unknown.
+    pub fn run_failing(&mut self, i: usize, n: u64, fault: Fault) {
+        self.nodes[i].faults.at(n, fault);
         self.run();
-        self.log.failed_writes += usize::from(self.nodes[i].faults.take_failed());
+        let fired = self.nodes[i].faults.writes() > n;
         self.nodes[i].faults.revive();
+        if fired {
+            self.log.failed_writes += 1;
+            let r = self.db(i).at(self.homes[i], key(0)).get();
+            assert_eq!(r, Err(osis::Error::Closed), "node {i}: a failed durable write ({fault:?}) closes the node");
+        }
+        match fault {
+            Fault::Fail if fired => self.restart(i),
+            Fault::Fail | Fault::Unsynced if !fired => {}
+            _ => self.power_loss(i),
+        }
     }
 
     /// Node `i`'s wall clock `ms` off the world's from now on (a restart keeps it).

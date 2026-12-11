@@ -653,13 +653,6 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
             }
             let tell: Tell = Box::new(move |db, d| match d {
                 Delivery::Aspect { ak, origin, .. } => aspect_told(db, &mut last, t, ak, &origin, source.clone()).into_iter().collect(),
-                // every aspect it told or holds now, read again
-                Delivery::Reread => {
-                    let mut aks: std::collections::BTreeSet<Ak> = last.keys().cloned().collect();
-                    aks.extend(db.read_as().read(db, |r| r.aspects(t)).unwrap_or_default());
-                    let origin = crate::Origin::Derived(crate::DerivedFrom::Recovered);
-                    aks.into_iter().filter_map(|ak| aspect_told(db, &mut last, t, ak, &origin, source.clone())).collect()
-                }
                 _ => Vec::new(),
             });
             (Value::List(first), Filter::Thing(t), tell)

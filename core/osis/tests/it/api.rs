@@ -962,3 +962,48 @@ fn from_now_grant_is_kept_until_a_grant_shows_everything() {
     assert!(matches!(db.grant(g, n, Role::Admin, opts(osis::Reads::FromNow)), Err(Error::Invalid(_))), "a holder reading what came before");
 }
 
+// spec: none (notes/api.md Errors; notes/local-store.md, Failed writes): a write whose storage fails at any
+// durable write (a failed write or a failed sync) answers its outcome: `Ok` only if it landed,
+// `Storage` only if it did not, `OutcomeUnknown` only where a sync failed. The node is closed from
+// then on (`Closed`); opened again, after a power cut, it reads as answered and writes on.
+#[test]
+fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
+    use osis::internals::{Fault, Faults};
+    let k = "t:reg.0";
+    let s = |x: &str| Value::Str(x.into());
+    for fault in [Fault::Fail, Fault::Unsynced] {
+        let mut unknown = false;
+        for n in 0.. {
+            let faults = Faults::new();
+            let store = osis::internals::faulty_store(faults.clone());
+            let c = clock();
+            let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
+            let mut w = db.write();
+            let t = w.create_held().unwrap();
+            w.at(t, untyped(k)).set(&s("one")).unwrap();
+            w.commit().unwrap();
+            faults.at(n, fault);
+            let r = db.commit_set(t, untyped(k), &s("two"));
+            if faults.writes() <= n {
+                assert!(r.is_ok(), "{fault:?}: no fault: {r:?}");
+                break;
+            }
+            faults.revive();
+            unknown |= r == Err(Error::OutcomeUnknown);
+            assert!(matches!(r, Ok(()) | Err(Error::Storage(_))) || (r == Err(Error::OutcomeUnknown) && fault == Fault::Unsynced), "{fault:?} write {n}: {r:?}");
+            assert_eq!(db.at(t, untyped(k)).get(), Err(Error::Closed), "{fault:?} write {n}: closed");
+            assert_eq!(db.commit_set(t, untyped(k), &s("three")), Err(Error::Closed), "{fault:?} write {n}: closed");
+            assert_eq!(db.close().unwrap(), osis::Close::Closed);
+            osis::internals::power_cut(&store);
+            let db = osis::internals::open(cfg(1, store, &c)).unwrap();
+            let now = db.at(t, untyped(k)).get().unwrap();
+            match r {
+                Ok(()) => assert_eq!(now, Some(s("two")), "{fault:?} write {n}: Ok, landed"),
+                Err(Error::Storage(_)) => assert_eq!(now, Some(s("one")), "{fault:?} write {n}: Storage, not landed"),
+                _ => assert!(now == Some(s("one")) || now == Some(s("two")), "{fault:?} write {n}: {now:?}"),
+            }
+            db.commit_set(t, untyped(k), &s("three")).unwrap();
+        }
+        assert!(unknown || fault == Fault::Fail, "a failed sync leaves some write's outcome unknown");
+    }
+}

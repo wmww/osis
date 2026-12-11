@@ -846,15 +846,8 @@ impl Engine {
             match self.weigh_due(&k, forced.contains(&k), &mut out) {
                 Ok(()) => {}
                 // a failed store, however the error came back (a store or blob write that failed
-                // owes a reload, `reload_owed`, or a settle, `blobs_unsettled`): the step fails,
-                // and what was not weighed is due again, as it was
-                Err(e) if matches!(e, Error::Store(_)) || self.reload_owed() || self.blobs_unsettled => {
-                    due.insert(k);
-                    let c = &mut self.core.compaction;
-                    c.forced.extend(due.iter().filter(|k| forced.contains(*k)).cloned());
-                    c.due.extend(due);
-                    return Err(e);
-                }
+                // closed the node, `Engine::closed`): the step fails, which closes the node
+                Err(e) if matches!(e, Error::Store(_)) || self.closed() => return Err(e),
                 // a snapshot this node cannot write (its own data, not its store) costs that aspect
                 // its compaction alone: it is weighed again once its estimate grows `FACTOR`-fold
                 // (`Trigger::failed`), and the step goes on to the others. Failing the step would
@@ -1081,40 +1074,6 @@ mod tests {
             let l = gap_load(e);
             assert!(l.held <= FACTOR * l.snapshot + l.largest, "n={n}: {l:?}");
             assert!(written >= 1 && weighed <= n as u64 / 2, "n={n}: {weighed} weighings, {written} snapshots over {n} fills");
-        }
-    }
-
-    // spec/sync-compaction.md §1 (trigger): one failed write (the device stays up) at any write of
-    // a step leaves what it had to weigh due: the aspect is compacted once, at that step or the next
-    #[test]
-    fn a_failed_write_in_a_step_leaves_its_aspects_due() {
-        let x = Ak::new("x:m.0").unwrap();
-        for n in 0.. {
-            let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
-            let p = &mut lp.peers[0];
-            let me = p.engine.tid();
-            let mut m = Mutation::new();
-            let t = p.engine.new_thing(&mut m, me);
-            m.set(t, &x, &Value::Map(Default::default())).unwrap();
-            p.commit(m).unwrap();
-            for i in 0..2 * FACTOR + 2 {
-                let mut m = Mutation::new();
-                m.op(t, &x, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str("k".into()))], op: osis_crdt::Op::Set(Value::Str(format!("v{i}"))) }).unwrap();
-                p.commit(m).unwrap();
-            }
-            p.backend.faults().at(n, osis_store::Fault::Fail);
-            // T's compactions (the peer's node thing may be due too)
-            let of_t = |cs: Vec<(Tid, Ak, osis_base::CommitId)>| cs.into_iter().filter(|c| c.0 == t).count();
-            let r = p.engine.compactions();
-            if p.backend.faults().writes() <= n {
-                assert_eq!(of_t(r.unwrap()), 1, "compacted");
-                assert!(n >= 1, "a snapshot is a write: {n}");
-                break;
-            }
-            p.backend.faults().revive();
-            let first = r.map_or(0, of_t);
-            let next = of_t(p.engine.compactions().unwrap());
-            assert_eq!(first + next, 1, "write {n}: compacted once, at the failed step or the next");
         }
     }
 

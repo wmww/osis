@@ -11,7 +11,7 @@ use osis_engine::{Diagnostic, Engine};
 use osis_schema::{AspectKey, ValueKey};
 use crate::track::{thing, thing_key};
 use osis_schema::{Codec, Path, PathError, PathErrorKind, Schema, Step, Type, misplaced_link, type_at, typed_read, value_at};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// A role granted to one holder (`Osis::grants`).
@@ -583,17 +583,6 @@ impl Osis {
                     }
                 }
                 Delivery::Aspect { tid, ak, origin, value } => tell_changed(&mut last, db, Change { tid, ak, value, origin }, &mut f),
-                // every aspect it showed or holds now, read again
-                Delivery::Reread => {
-                    let reads: Vec<(Ak, Result<Option<Value>>)> = db.read_local(|r| {
-                        let mut aks: BTreeSet<Ak> = last.keys().cloned().collect();
-                        aks.extend(r.aspects(tid).unwrap_or_default());
-                        aks.into_iter().map(|ak| (ak.clone(), r.value(tid, &ak))).collect()
-                    });
-                    for (ak, value) in reads {
-                        tell_changed(&mut last, db, Change { tid, ak, value, origin: Origin::Derived(crate::DerivedFrom::Recovered) }, &mut f);
-                    }
-                }
                 _ => {}
             })
         });

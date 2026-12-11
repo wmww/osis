@@ -631,7 +631,7 @@ mod tests {
         let nonce = p.engine.core.session.nonce;
         let seen = |e: &mut crate::Engine| {
             let ctr = e.run(|tx| Ok((tx.txn.counter(&t, &x, &nonce)?, tx.txn.counter(&n, &x, &nonce)?))).unwrap();
-            (e.get(&t, &x).unwrap(), e.get(&n, &x).unwrap(), e.core.hlc.last(), e.store_writes().committed, e.index_digest(), ctr, e.commit_ids().len())
+            (e.get(&t, &x).unwrap(), e.get(&n, &x).unwrap(), e.core.hlc.last(), e.committed(), e.index_digest(), ctr, e.commit_ids().len())
         };
         let before = seen(&mut p.engine);
         assert!(!p.engine.check_revertible(&made).unwrap(), "nothing but the minted thing");

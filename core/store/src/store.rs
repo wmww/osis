@@ -450,9 +450,15 @@ impl Store {
         self.stamping.all.counter()
     }
 
-    /// Durable writes since the open (`Writes`).
-    pub fn writes(&self) -> Writes {
-        self.pager.writes()
+    /// Commits landed since the open.
+    pub fn committed(&self) -> u64 {
+        self.pager.committed_count()
+    }
+
+    /// Whether a durable write failed since the open: the store is closed, and every call fails
+    /// `Error::Broken` until it is opened again (notes/local-store.md, Failed writes).
+    pub fn closed(&self) -> bool {
+        self.pager.closed()
     }
 
     /// Table pages decoded since the open (tests count work): a page is decoded once per write
@@ -461,9 +467,8 @@ impl Store {
         self.pager.pages_decoded()
     }
 
-    /// Starts a transaction; reads see its own writes. Drop it to abort. After a failed write the
-    /// store first recovers in place as `open` would; after one whose outcome is unknown, at once
-    /// and then after waits of 1 s doubling to 60 s while that fails (`Error::Broken` between).
+    /// Starts a transaction; reads see its own writes. Drop it to abort. `Error::Broken` once
+    /// the store is closed (`closed`).
     pub fn transaction<'a>(&'a mut self, rng: &'a mut dyn CryptoRngCore) -> Result<Transaction<'a>, Error> {
         #[cfg(debug_assertions)]
         osis_base::trace::caller(|| "tx begun".to_string());
@@ -533,19 +538,6 @@ impl Suspended {
     }
 }
 
-/// Durable writes of one open of a store: commits that landed, and failed writes (a commit, a
-/// spill, a rollback), each of which the store recovered from, so an owner holding state beside
-/// it in memory knows to read it again; a store taking commits again after one is working.
-/// `unknown` counts the failures whose outcome was unknown (a sync failed): a commit answered
-/// `Err` may then have landed after all, as the store reads it once it works again, so an owner
-/// reads everything again, as an open does.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Writes {
-    pub committed: u64,
-    pub failed: u64,
-    pub unknown: u64,
-}
-
 /// A point in a transaction to undo back to (`Transaction::rollback_to`) or keep
 /// (`Transaction::release`). Savepoints nest: the innermost open one goes first.
 #[must_use = "a savepoint is released or rolled back"]
@@ -557,7 +549,7 @@ pub struct Savepoint {
 }
 
 /// A set of writes committed atomically. After one of its writes failed every method fails
-/// `Error::Broken`; the next transaction recovers the store in place.
+/// `Error::Broken`: the store is closed.
 ///
 /// Rows go to the memory overlay or the durable store by class (notes/local-store.md, Memory
 /// overlay): in memory mode (`set_memory`) every new row is memory; a row already held in memory
@@ -606,12 +598,10 @@ impl Transaction<'_> {
     /// Commits durably. With any `Shred::Yes` in it, returns only after the new root record is
     /// durable: from then on the shredded bytes are unrecoverable.
     ///
-    /// The result is the outcome: a failed commit recovers the store in place as `open` would
-    /// (finishing or rolling back) and reads whether it landed (a shredding commit whose root
-    /// record was stored did: `Ok`); `Ok` is always durable. `Err` leaves the store as before the
-    /// transaction and takes the next one; only if a backend sync failed, or recovering fails
-    /// too, is the outcome unknown (`Writes::unknown`), and every call fails `Error::Broken`
-    /// until the store recovers in place on its own (`Store::transaction`).
+    /// The result is the outcome: `Ok` is always durable. A failed commit closes the store
+    /// (`Store::closed`) and reads whether it landed as `open` would (a shredding commit whose
+    /// root record was stored did: `Ok`); `Err` means it did not, except `Error::Unknown`: a
+    /// backend sync failed, or reading the outcome did, and opening the store again shows it.
     pub fn commit(self) -> Result<(), Error> {
         self.writable()?;
         if self.d.open_savepoints() > 0 {

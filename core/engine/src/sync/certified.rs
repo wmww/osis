@@ -171,7 +171,7 @@ impl Engine {
     pub(crate) fn follow_certificates(&mut self) -> Result<bool> {
         // a writer step, judged at now
         if !osis_base::memo::computing() {
-            self.step_to_now()?;
+            self.step_to_now();
         }
         if self.certificates_quiet()? {
             return Ok(false);

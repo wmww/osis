@@ -422,29 +422,6 @@ fn a_trial_switch_reads_the_other_side_and_leaves_nothing() {
     e.check_index();
 }
 
-// spec: none (engine internals). A trial never reloads (`Engine::run_in_derivation`): it runs
-// inside the sides readings' derivation, and it puts back copies of what it took from the `Core`
-// it started on. After a failed durable write the reload stays owed through a trial and the next
-// `run` takes it. Fails with the trial on `Engine::run`: the trial takes the reload.
-#[test]
-fn a_trial_leaves_a_reload_owed_to_the_next_run() {
-    let (mut lp, _, _, y2, _, (w, _)) = sided(true);
-    let p = &mut lp.peers[BOB];
-    p.backend.faults().at(0, osis_store::Fault::Fail);
-    let mut m = Mutation::new();
-    m.set(y2, &Ak::new(REG).unwrap(), &Value::Int(7)).unwrap();
-    assert!(p.commit(m).is_err(), "the commit's write fails");
-    p.backend.faults().revive();
-    let e = &mut p.engine;
-    assert!(e.reload_owed());
-    let (op, holder) = e.fork_of(w).unwrap();
-    e.trial_sides(&[(osis_perm::WriteId(w, op), holder, false)], |_| ()).unwrap();
-    assert!(e.reload_owed(), "the trial took no reload");
-    e.run(|_| Ok(())).unwrap();
-    assert!(!e.reload_owed(), "the next run did");
-    e.check_index();
-}
-
 // spec/keys.md §9 Established; notes/forks-principle.md, Roles and keys, Through the role: a
 // grant across sides gives its role and no keys, so nothing done through that role gives keys
 // either. Bob (b's side) raises t to admin on y. At a's side t holds y's keys at read alone; a,

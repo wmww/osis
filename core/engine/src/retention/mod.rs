@@ -1353,9 +1353,9 @@ impl Engine {
 
     /// Whether a retention timer, durable or memory, is due by the wall
     /// clock: in memory, no store read (a timer removed without running may leave a false
-    /// `true`, which the next `tick` clears); or a failed write's reload (`Engine::reload_owed`).
+    /// `true`, which the next `tick` clears). None on a closed node (`Engine::closed`).
     pub fn timers_due(&self) -> bool {
-        self.core.timer_floor.min(self.verdicts_next().unwrap_or(u64::MAX)) <= self.wall().0 || self.reload_owed()
+        !self.closed() && self.core.timer_floor.min(self.verdicts_next().unwrap_or(u64::MAX)) <= self.wall().0
     }
 
     /// When a stored copy's pend verdict, a part's drop verdict or an aspect's purge-on-replace,
@@ -1381,11 +1381,9 @@ impl Engine {
         // keep bound: `apply::pend`), a part's drop verdict, an aspect's purge-on-replace
         // verdict or its history cursor's (`leaving`)
         let drift = self.verdicts_next();
-        // a failed write's reload (`Engine::reload_owed`): the tick's transaction runs it
-        let reload = self.reload_owed().then(|| self.wall().0);
         // blob waits a round takes on (`apply::walks::Walks::due`)
         let walks = core.walks.due().then(|| self.wall().0);
-        Ok(part.into_iter().chain(fallen).chain(drift).chain(reload).chain(walks).min())
+        Ok(part.into_iter().chain(fallen).chain(drift).chain(walks).min())
     }
 
     /// Whether held commit `c` is an own replace of `(tid, ak)` (`snapshot::covered`).

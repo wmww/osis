@@ -75,8 +75,7 @@ fn a_commit_faulting_on_arrival_is_set_aside_and_the_node_goes_on() {
 
 // A commit faulting in a round of examinations is set aside alone, whether its own examination
 // faults or the transaction's work its taking brings (the round's end work, outside any step):
-// the round's other commit applies, the app is told, nothing owes a reload (each tick reloading,
-// the round failing again: a loop), and an open applies it.
+// the round's other commit applies, the app is told, the node stays open, and an open applies it.
 #[test]
 fn a_commit_faulting_in_a_round_is_set_aside_alone() {
     for end in [false, true] {
@@ -92,13 +91,12 @@ fn a_commit_faulting_in_a_round_is_set_aside_alone() {
         }
         lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
         lp.peers[1].reexamine().unwrap();
-        let loads = lp.peers[1].engine.loads();
         lp.peers[1].tick().unwrap();
         let e = &mut lp.peers[1].engine;
         assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), Some(Value::Str("b".into())), "end {end}: the round's other commit applied");
         assert_eq!(e.core.ix.pending.get(&c2), Some(&Reason::Fault), "end {end}");
         assert_eq!(faults_told(&rx), vec![Some(c2)], "end {end}");
-        assert!(!e.reload_owed() && e.loads() == loads, "end {end}: no reload");
+        assert!(!e.closed(), "end {end}: a fault closes nothing");
         lp.peers[1].restart(1).unwrap();
         assert_eq!(lp.peers[1].engine.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(2)), "end {end}: applied at the open");
     }
@@ -168,8 +166,8 @@ fn a_tick_whose_finding_faults_sets_it_aside() {
 }
 
 // A fault at a step's end (`Engine::step_end`, work of no unit) is no fault of the step's
-// transactions: an arrival that applied before it is neither taken again nor set aside, and no
-// commit is blamed.
+// transactions: an arrival that applied before it is neither taken again nor set aside, no commit
+// is blamed, and the call answers its arrival's outcome (work after a commit is the node's).
 #[test]
 fn a_fault_at_a_steps_end_is_no_fault_of_its_arrival() {
     let (mut lp, (t, _, c3)) = world();
@@ -178,11 +176,11 @@ fn a_fault_at_a_steps_end_is_no_fault_of_its_arrival() {
     let e = &mut lp.peers[1].engine;
     let rx = e.subscribe();
     e.core.end_fault = Some(EndFault::StepEnd);
-    assert!(e.ingest(&pk.bytes, pk.blobs).is_err_and(|x| x.is_fault()), "the step's end faults");
+    assert_eq!(e.ingest(&pk.bytes, pk.blobs).unwrap(), Ingested::Applied(c3), "the step's end faults after the arrival committed");
     e.core.end_fault = None;
     assert!(!e.core.ix.pending.contains_key(&c3), "the arrival applied, not set aside");
     assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), Some(Value::Str("b".into())));
-    assert_eq!(faults_told(&rx), Vec::<Option<CommitId>>::new(), "no commit blamed");
+    assert_eq!(faults_told(&rx), vec![None], "told, no commit blamed");
 }
 
 // An arrival whose taking faults, carrying a record whose learning faults too (work outside the

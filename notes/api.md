@@ -39,7 +39,7 @@ The rulebook: notes/api-design.md. How it is built: notes/api-implementation.md.
 - A callback's `&Osis` reads as the subscribing handle does, and so does every read made for it. No listener captures a reader of its own.
 - `AppConfig::dispatch` picks who runs callbacks, one at a time in commit order: `Dispatcher::Thread` (default), or `Dispatcher::Pump(wake)` where the thread calling `settle()` runs them, so a UI applies changes on its own thread. `wake` is called off the node lock and should only schedule a `settle`. One implementation, two drivers.
 - **Tracked reads** (notes/listener-design.md Every read can subscribe itself): `db.tracking(&set)` returns a `ReadOnly` whose every read is one answer plus a listener at its own address under one lock; `set.sweep()` drops those not read since. Subscribing is a handle the caller makes, never ambient.
-- A slow callback delays later callbacks, never writes or sync; a callback that falls behind sees every commit's effect, coalesced. A commit answered `Err` that landed after all makes every subscription re-read (notes/local-store.md Failed writes).
+- A slow callback delays later callbacks, never writes or sync; a callback that falls behind sees every commit's effect, coalesced.
 
 ## Writes
 ```
@@ -120,6 +120,8 @@ Where problems that are not the caller's error go: bad data from a peer, rejecte
 
 ## Errors
 `error.rs`. Peer-caused problems are diagnostics, never errors. Engine errors map to API errors in one place, never at a call site. `InUse` (a store another process holds) is apart from `Storage` because nothing is wrong with the store: an app must not offer to replace it.
+- **A write's `Err` means it did not apply**, but for `OutcomeUnknown`: a write through another node whose reply was lost, or one whose local storage failed to confirm it (a failed sync). One meaning: it may have applied, read before repeating it. Work after a write's commit (the step's end, a report of the commit) never fails the call.
+- **A failed durable write closes the node** (notes/local-store.md, Failed writes): the write whose commit failed answers `Storage` (or `OutcomeUnknown`), and every call after fails `Closed`, as after `close`; the app opens the store again, which reads what committed.
 
 ## Typed reads
 Stored data never fails a read on typed grounds (spec/versioning.md §5): an unknown enum case, a type mismatch or a missing field reads `None` with a `Mismatch` diagnostic. `Error::Type` is only for what the caller passes. Synced data is other writers' input and an app cannot act on an error, so one odd thing must not fail a screen read; one read call, no lenient variant. Path reads get the good elements of a collection with one bad one; untyped `Value` reads always show what is stored. Codegen warns on `list<struct>` aspects: concurrent record edits belong in a `map` or path ops (notes/versioning.md).

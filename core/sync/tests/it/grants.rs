@@ -137,7 +137,7 @@ fn a_crash_while_redeeming_still_enters_the_thing() {
         let mut w = base.copy();
         w.disk_fault(1, n, crate::harness::DiskFault::Crash);
         w.run();
-        assert_eq!(w.crashes, 1, "crashed at write {n}");
+        assert_eq!(w.closes, 1, "crashed at write {n}");
         assert_eq!(w.engine(1).get(&t, &ak()).unwrap(), Some(Value::Str("hi".into())), "Bob reads T (crash at write {n})");
     }
 }

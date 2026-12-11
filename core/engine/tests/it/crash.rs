@@ -1,7 +1,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Crashes, and one-off failed writes, at every durable write of a node transaction: a local
 //! commit that also purges (a shredding transaction: counters, commit record, state, death
-//! records, deletion log), then reopen, or (a failed write) go on in place. spec/commits.md §4: a node applies all the parts it may read at once, or none of
+//! records, deletion log), then reopen. spec/commits.md §4: a node applies all the parts it may read at once, or none of
 //! them; spec/crdt.md §2.3: counters are never reused by anything signed that left the node.
 
 use crate::common;
@@ -33,13 +33,6 @@ impl Dev {
     fn open(&self) -> osis_engine::Result<Engine> {
         let c: Arc<dyn Clock> = self.clock.clone();
         Engine::open(Box::new(self.backend.clone()), Box::new(self.root.clone()), osis_engine::local_peer::blob_area(&self.blob_disk, 1)?, Config::default(), c, Box::new(SeededRng::from_u64(1)))
-    }
-    /// A fresh open of a copy of the device as it stands (what a restart would read), leaving
-    /// the device alone.
-    fn open_copy(&self) -> Engine {
-        let c: Arc<dyn Clock> = self.clock.clone();
-        let blobs = (self.blob_disk.0.copy(), self.blob_disk.1.copy());
-        Engine::open(Box::new(self.backend.copy()), Box::new(self.root.copy()), osis_engine::local_peer::blob_area(&blobs, 2).unwrap(), Config::default(), c, Box::new(SeededRng::from_u64(2))).unwrap()
     }
 }
 
@@ -124,85 +117,49 @@ fn crash_every_write_of_a_purging_commit() {
     }
 }
 
-// spec/commits.md §4 (applies in one storage transaction): all or none: one failed write (`Fault::Fail`: the device stays up) at any
-// write of a purging commit fails it or lands it, as its answer says; the node reads as a fresh
-// open of its store would (`check_index`, and reads against a restart's), and its next write
-// works with no restart
+// spec/commits.md §4 (applies in one storage transaction): all or none; notes/local-store.md,
+// Failed writes: one failed write (`Fault::Fail`) or failed sync (`Fault::Unsynced`) at any
+// write of a purging commit closes the node (every call fails `Broken`), and the answer is the
+// outcome a restart reads, even after a power cut: `Ok` landed, `Unknown` only where a sync
+// failed, any other `Err` did not land. Opened again, the node writes on.
 #[test]
-fn a_failed_write_at_any_write_of_a_purging_commit_needs_no_restart() {
+fn a_failed_write_at_any_write_of_a_purging_commit_closes_the_node() {
+    use osis_engine::Error as E;
+    use osis_store::Error as S;
     let reg = ak("t:reg.0");
-    for n in 0.. {
-        let dev = Dev::new();
-        let (mut e, t, secret) = setup(&dev);
-        let before = e.commit_ids().len();
-        dev.faults.at(n, Fault::Fail);
-        let r = e.commit(purge(t, secret));
-        if dev.faults.writes() <= n {
-            assert!(r.is_ok());
-            assert!(n >= 3, "a shredding commit is at least batch, root, cleanup: {n}");
-            return;
+    for fault in [Fault::Fail, Fault::Unsynced] {
+        for n in 0.. {
+            let dev = Dev::new();
+            let (mut e, t, secret) = setup(&dev);
+            let before = e.commit_ids().len();
+            dev.faults.at(n, fault);
+            let r = e.commit(purge(t, secret));
+            if dev.faults.writes() <= n {
+                assert!(r.is_ok());
+                assert!(n >= 3, "a shredding commit is at least batch, root, cleanup: {n}");
+                break;
+            }
+            dev.faults.revive();
+            let unknown = matches!(r, Err(E::Store(S::Unknown)));
+            assert!(!unknown || fault == Fault::Unsynced, "{fault:?} write {n}: unknown only where a sync failed");
+            assert!(e.closed(), "{fault:?} write {n}: closed");
+            assert!(matches!(e.get(&t, &reg), Err(E::Store(S::Broken))), "{fault:?} write {n}: every call fails");
+            drop(e);
+            for (b, root) in [(&dev.backend, &dev.root), (&dev.blob_disk.0, &dev.blob_disk.1)] {
+                b.power_cut();
+                root.power_cut();
+            }
+            let mut e = dev.open().unwrap();
+            let landed = !e.body_not_dropped(&secret, &t, &reg);
+            assert_eq!(e.get(&t, &reg).unwrap(), Some(s(if landed { "public" } else { "secret" })), "{fault:?} write {n}: torn");
+            assert_eq!(e.commit_ids().len(), before + usize::from(landed), "{fault:?} write {n}");
+            assert!(unknown || r.is_ok() == landed, "{fault:?} write {n}: answered {r:?}, landed {landed}");
+            e.check_index();
+            dev.clock.advance(5);
+            set(&mut e, t, "later");
+            drop(e);
+            assert_eq!(dev.open().unwrap().get(&t, &reg).unwrap(), Some(s("later")), "{fault:?} write {n}: writes on");
         }
-        let landed = r.is_ok();
-        assert_eq!(e.get(&t, &reg).unwrap(), Some(s(if landed { "public" } else { "secret" })), "write {n}: as answered");
-        assert_eq!(e.commit_ids().len(), before + usize::from(landed), "write {n}");
-        e.check_index();
-        let fresh = dev.open_copy();
-        let ids = |e: &Engine| {
-            let mut v = e.commit_ids();
-            v.sort();
-            v
-        };
-        assert_eq!(ids(&e), ids(&fresh), "write {n}: commits as a restart reads them");
-        assert_eq!(e.get(&t, &reg).unwrap(), fresh.get(&t, &reg).unwrap(), "write {n}");
-        assert_eq!(e.body_not_dropped(&secret, &t, &reg), fresh.body_not_dropped(&secret, &t, &reg), "write {n}");
-        dev.clock.advance(5);
-        set(&mut e, t, "later");
-        assert_eq!(e.get(&t, &reg).unwrap(), Some(s("later")), "write {n}: the next write works");
-        drop(e);
-        assert_eq!(dev.open().unwrap().get(&t, &reg).unwrap(), Some(s("later")), "write {n}: and is durable");
-    }
-}
-
-// spec/commits.md §4 (applies in one storage transaction): all or none, notes/local-store.md Failed writes: a failed sync
-// (`Fault::Unsynced`: the device stays up) at any write of a purging commit leaves its outcome
-// unknown; with no restart the node reads as a fresh open of its store would and its next write
-// works, and every write answered `Ok` survives a later power cut
-#[test]
-fn a_failed_sync_at_any_write_of_a_purging_commit_needs_no_restart() {
-    let reg = ak("t:reg.0");
-    for n in 0.. {
-        let dev = Dev::new();
-        let (mut e, t, secret) = setup(&dev);
-        dev.faults.at(n, Fault::Unsynced);
-        let r = e.commit(purge(t, secret));
-        if dev.faults.writes() <= n {
-            assert!(r.is_ok());
-            assert!(n >= 3, "a shredding commit is at least batch, root, cleanup: {n}");
-            return;
-        }
-        dev.clock.advance(5);
-        set(&mut e, t, "later");
-        assert_eq!(e.get(&t, &reg).unwrap(), Some(s("later")), "write {n}: the next write works");
-        e.check_index();
-        let fresh = dev.open_copy();
-        let ids = |e: &Engine| {
-            let mut v = e.commit_ids();
-            v.sort();
-            v
-        };
-        assert_eq!(ids(&e), ids(&fresh), "write {n}: commits as a restart reads them");
-        assert_eq!(e.body_not_dropped(&secret, &t, &reg), fresh.body_not_dropped(&secret, &t, &reg), "write {n}");
-        assert_eq!(fresh.get(&t, &reg).unwrap(), Some(s("later")), "write {n}");
-        let landed = !e.body_not_dropped(&secret, &t, &reg);
-        assert!(landed || r.is_err(), "write {n}: Ok, yet not landed");
-        drop((e, fresh));
-        for (b, root) in [(&dev.backend, &dev.root), (&dev.blob_disk.0, &dev.blob_disk.1)] {
-            b.power_cut();
-            root.power_cut();
-        }
-        let e = dev.open().unwrap();
-        assert_eq!(e.get(&t, &reg).unwrap(), Some(s("later")), "write {n}: survives a power cut");
-        assert!(r.is_err() || !e.body_not_dropped(&secret, &t, &reg), "write {n}: the purge answered Ok survives a power cut");
     }
 }
 
@@ -322,36 +279,4 @@ fn crash_every_write_of_a_hold_and_release() {
             return;
         }
     }
-}
-
-// notes/node-closure.md (a rollback past the settle resets the follower), spec/sync-set.md §2:
-// a write removing D -> X fails at its store commit, after the node closure settled it (X and
-// Y, X -> Y, dropped and their grants no longer followed). The rollback holds them again, and Y
-// given random epochs then enters its own unit at X's strong: the node closure equals one walked
-// afresh.
-#[test]
-fn a_write_failing_past_the_closures_settle_leaves_it_followed() {
-    use osis_crdt::{Op, PathOp};
-    use osis_schema::core_types as ct;
-    let dev = Dev::new();
-    let mut e = dev.create();
-    let d = osis_engine::local_peer::make_account(&mut e).unwrap().thing;
-    let holds = |from: Tid, to: Tid, on: bool| {
-        let mut m = Mutation::new();
-        let v = Value::Strong(to);
-        m.op(from, &ct::HOLDS, PathOp { path: vec![], op: if on { Op::Add(v) } else { Op::Remove(v) } }).unwrap();
-        m
-    };
-    let mut m = Mutation::new();
-    let rec = e.thing_record(d, None);
-    let x = m.create(rec.clone());
-    let y = m.create(rec);
-    m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
-    m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(y)) }).unwrap();
-    e.commit(m).unwrap();
-    dev.faults.at(0, Fault::Fail);
-    assert!(e.commit(holds(d, x, false)).is_err());
-    dev.faults.revive();
-    assert!(e.closure_holds(&x) && e.closure_holds(&y));
-    e.check_closure();
 }

@@ -107,7 +107,7 @@ impl Life {
                 Ok(Some(_)) => return Ok(true),
                 Ok(None) => {}
                 Err(e) => {
-                    // due again at the next settle (the failing step restarts anyway)
+                    // due again at the next settle (the failing step closes the node anyway)
                     self.copies.unwant(&());
                     self.copies.want(());
                     return Err(e);
@@ -169,7 +169,7 @@ impl Life {
                 Some((_, true)) => match isolate(engine.ensure_rotated(&a)) {
                     Ok(done) => ran |= done.is_some(),
                     Err(e) => {
-                        // due again at the next settle (the failing step restarts anyway)
+                        // due again at the next settle (the failing step closes the node anyway)
                         self.owed.unwant(&a);
                         self.owed.want(a);
                         return Err(e);
@@ -259,7 +259,7 @@ fn lost_now(engine: &mut Engine, hears: &mut impl Hears, a: &Tid) -> Result<bool
     Ok(true)
 }
 
-/// One duty's engine result, isolated: a store failure goes up (the step fails and restarts);
+/// One duty's engine result, isolated: a store failure goes up (the step fails and the node closes);
 /// any other error is that duty's alone, `None` (its key parked until what it read moves).
 fn isolate<T>(r: std::result::Result<T, osis_engine::Error>) -> Result<Option<T>> {
     match r {
@@ -285,7 +285,7 @@ mod tests {
     use super::isolate;
 
     // spec: none (failure isolation, notes/sync-driver.md Failures): one duty's engine error is
-    // its own: a store failure goes up (the step fails and restarts), any other parks that duty
+    // its own: a store failure goes up (the step fails and the node closes), any other parks that duty
     // alone (`None`) so the others run.
     #[test]
     fn a_duty_error_is_its_own_unless_the_store_failed() {

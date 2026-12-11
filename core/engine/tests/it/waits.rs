@@ -1239,8 +1239,8 @@ fn an_applied_commits_waiting_part_goes_with_its_carrier() {
 
 // spec/commits.md §4 (Unjudgeable: every arrival that applies examines again what waits for
 // it; a node applies in one storage transaction): one failed write (the device stays up) at any
-// write of the arrival letting a pending commit be judged leaves that commit to be judged, as an
-// open of the store judges every pending commit: at the next tick, or when a copy comes again
+// write of the arrival letting a pending commit be judged closes the node; opened again, that
+// commit is judged as an open judges every pending commit: at the next tick, or when a copy comes again
 #[test]
 fn a_failed_write_in_a_waking_arrival_leaves_the_wait_due() {
     for again in [true, false] {
@@ -1269,6 +1269,9 @@ fn a_failed_write_in_a_waking_arrival_leaves_the_wait_due() {
                 break;
             }
             p.backend.faults().revive();
+            // the failed write closed the node: it opens again
+            assert!(p.engine.closed(), "write {n}");
+            p.restart(n).unwrap();
             let e = &mut p.engine;
             // the grant again, as a peer gives what failed (a duplicate where it landed)
             e.ingest(&gp.bytes, gp.blobs.clone()).unwrap();

@@ -119,7 +119,7 @@ impl Engine {
             return Err(Error::BadInput("not a relay-only commit"));
         }
         // a step of its own: its window and its fires' receipt judged at one time
-        let now = self.step_to_now()?;
+        let now = self.step_to_now();
         let at = h.ts.wall_ms().0;
         let ended = |t: u64| osis_commit::relay_end(t) <= now;
         let r = &self.eph.relays;

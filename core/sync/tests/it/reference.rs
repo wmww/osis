@@ -238,7 +238,7 @@ fn a_store_granted_again_two_steps_past_its_head_reenters() {
 fn a_unit_whose_stop_a_crash_cut_stops_after_the_restart() {
     use crate::harness::script::*;
     let w = holds_on(0, 2, 2, &[New(0), Strong(1, None, 0), Give(0, 0, Holder::Public, Syncs), Run, Unstrong(1, None, 0), Disk(1, 0, Crash)], String::new(), false);
-    assert_eq!(w.crashes, 1, "node 1 crashed");
+    assert_eq!(w.closes, 1, "node 1 crashed");
     let t = w.history.things[0].0;
     let n: usize = [osis_engine::sync::Unit::thing(t), osis_engine::sync::Unit::kept(t)].iter().map(|u| w.store(1).entries(u).expect("entries").len()).sum();
     assert_eq!(n, 0, "node 1 keeps entries under the thing it let go of");

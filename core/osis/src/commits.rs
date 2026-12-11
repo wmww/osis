@@ -99,9 +99,8 @@ pub enum CommitEvent {
         /// It as it reads now.
         commit: Option<Commit>,
     },
-    /// Events may have been missed: a connection to the node dropped or came back, a commit
-    /// did not fit, or the store found a write reported failed had landed after all. Read the
-    /// pages shown again; the subscription goes on.
+    /// Events may have been missed: a connection to the node dropped or came back, or a commit
+    /// did not fit. Read the pages shown again; the subscription goes on.
     Reread,
     /// The subscription is over (its sync unit's source moved, or the node ended it): subscribe again.
     Ended(Error),
@@ -450,7 +449,6 @@ pub(crate) fn commit_event(db: &Osis, a: &Address, d: Delivery) -> Option<Commit
                 Err(e) => CommitEvent::Ended(e),
             })
         }
-        Delivery::Reread => Some(CommitEvent::Reread),
         _ => None,
     }
 }
@@ -545,8 +543,12 @@ fn commit_in(r: &mut Reader<'_>, id: CommitId) -> Result<Option<Commit>> {
 /// signal's) with no parts: no listing shows it.
 pub(crate) fn written_in(r: &mut Reader<'_>, w: osis_engine::Written, author: Tid) -> Result<Commit> {
     let id = CommitId(w.id);
-    if let Some(c) = commit_in(r, id)? {
-        return Ok(c);
+    match commit_in(r, id) {
+        Ok(Some(c)) => return Ok(c),
+        // the node closed after the commit landed (a failed write of the work after it): the
+        // commit as written
+        Ok(None) | Err(Error::Closed) => {}
+        Err(e) => return Err(e),
     }
     Ok(Commit { stamp: Stamp::new(id, author, w.ts, w.ts.wall_ms()), kind: CommitKind::Content, reverts: None, reverted_by: Vec::new(), in_effect: true, parts: Vec::new(), report: Reporter::default() })
 }

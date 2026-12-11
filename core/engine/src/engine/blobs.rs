@@ -67,6 +67,13 @@ impl<'a> Cipher<'a> {
         self.tx.get_or_insert_with(|| src.begin())
     }
 
+    /// Whether a durable write of the ciphertext store failed, as this transaction's hold on it
+    /// reads (no hold: it wrote nothing). Never takes the lock: sync may hold it while the engine
+    /// runs a transaction that uses no blob.
+    pub fn closed(&self) -> bool {
+        self.tx.as_ref().is_some_and(|t| t.closed())
+    }
+
     /// Whether the engine holds blob `id` (a release this transaction made counts).
     pub fn held(&mut self, id: &BlobId) -> crate::error::Result<bool> {
         self.stamps.read(id);

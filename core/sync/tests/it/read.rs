@@ -2902,7 +2902,7 @@ fn starts(n: usize) -> Vec<Start> {
         }
         out
     };
-    let commits = |w: &mut crate::harness::World, i: usize| (w.engine(i).store_writes().committed, w.store(i).committed());
+    let commits = |w: &mut crate::harness::World, i: usize| (w.engine(i).committed(), w.store(i).committed());
     // every node restarts cut off from the others, run to quiet: each node's commits
     let restart = |w: &mut crate::harness::World| {
         for i in 0..3 {

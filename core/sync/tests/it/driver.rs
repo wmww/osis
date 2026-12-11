@@ -1,5 +1,5 @@
-//! The driver: whom a node dials and when, the pair rule's held dials, restarts in place after a
-//! store failure, and the one place outputs are applied (spec/sync-opens.md §1,
+//! The driver: whom a node dials and when, the pair rule's held dials, a node closed by a store
+//! failure, and the one place outputs are applied (spec/sync-opens.md §1,
 //! spec/sync-transport.md; the old sync's scenarios dial-bound, store-reopen, eph-sim-unlisted and
 //! one-wake-last). World tests run the product's node; the dial rules alone
 //! run on `Dials` with a table of dial peers.
@@ -231,43 +231,42 @@ fn own(b: BlobId, class: Class, expiry: u64) -> Entry {
 
 const SID: Unit = Unit { tid: Tid::from_bytes([7; 15]), kind: osis_blob::UnitKind::Thing };
 
-// scenario store-reopen and eph-sim-unlisted (spec/sync-opens.md §1 redial): a failed store
-// write closes every connection and restarts the node's modules from the store, once per
-// stretch until a commit lands; the ephemeral entries it holds in memory stay (a store failure
-// judges none); its dials go on (it connects again), and its next wake still comes
-// (one-wake-last: a step's one wake, last).
+// notes/sync-driver.md, Failures: a step whose durable write fails closes the node: every
+// connection closes and nothing the step queued goes, no wake is asked, and an input after takes
+// nothing (a connection coming up closes at once). Opened again, it does what failed.
 #[test]
-fn a_store_failure_restarts_in_place_once_per_stretch() {
-    let mut w = configured(two_nodes());
-    w.run();
+fn a_failed_write_closes_the_node() {
+    use osis_sync::types::{Input, Out};
+    let mut w = two_nodes();
+    let to = w.address(1);
+    w.apply_as(0, vec![Out::Dial(ConnId(1), to)]);
+    w.flush();
+    assert!(connected(&w, 0, 1));
     let t = w.now().0;
     let mut st = w.node(0).store.clone();
     let (d, dx) = blob(80, Class::Durable, t + 60_000);
-    let (e, ex) = blob(90, Class::Ephemeral, t + 36_000_000);
-    let late = t + 7_200_000;
-    let (d2, d2x) = blob(81, Class::Durable, late);
     assert_eq!(st.log(&SID, own(d, Class::Durable, t + 60_000), Some(dx), false).unwrap(), osis_proto::Code::OK);
-    assert_eq!(st.log(&SID, own(d2, Class::Durable, late), Some(d2x), false).unwrap(), osis_proto::Code::OK);
-    assert_eq!(st.log(&SID, own(e, Class::Ephemeral, t + 36_000_000), Some(ex), false).unwrap(), osis_proto::Code::OK);
     // the test wrote the store beside the node: a step takes up its wake
     w.write(0, |_| ());
-    let faults = w.store_faults(0);
-    faults.at(0, Fault::Fail);
-    w.advance(60_000);
-    assert_eq!(w.restarts(0), 1, "the failed expiry closed every connection and restarted");
-    assert!(st.entry(&SID, &e).unwrap().is_some(), "the memory class stays");
-    assert!(st.entry(&SID, &d).unwrap().is_none(), "the retried write landed");
+    // the expiry's write fails, in a step stepped by hand
+    w.store_faults(0).at(0, Fault::Fail);
+    w.skew(0, 61_000);
+    let conns: Vec<ConnId> = w.links_of(0).iter().map(|(c, _)| *c).collect();
+    let out = w.node_mut(0).node.handle(Input::Tick);
+    assert!(w.node_mut(0).node.engine().closed(), "closed");
+    let mut want: Vec<Out> = conns.iter().map(|c| Out::Close(*c)).collect();
+    want.push(Out::Wake(None));
+    assert_eq!(out, want, "every connection closes, nothing sent, no wake");
+    let up = Input::Up { conn: ConnId(999), peer: w.node(1).key, rank: 0, dialed: false, listener: w.node(0).key };
+    assert_eq!(w.node_mut(0).node.handle(up), vec![Out::Close(ConnId(999)), Out::Wake(None)], "a connection coming up closes");
+    assert_eq!(w.node_mut(0).node.handle(Input::Tick), vec![Out::Wake(None)], "nothing more");
+    // opened again (a power loss: memory gone), it writes the expiry
+    w.power_off(0);
+    w.store_faults(0).revive();
+    w.power_on(0);
     w.run();
-    // a stretch: every write fails until writes work again; one restart
-    faults.forbid_writes(true);
-    w.advance(late - w.now().0);
-    w.advance(5 * REDIAL_MS);
-    assert_eq!(w.restarts(0), 2, "once per stretch");
-    assert!(!connected(&w, 0, 1));
-    faults.forbid_writes(false);
-    w.advance(REDIAL_MS);
-    w.run();
-    assert!(st.entry(&SID, &d2).unwrap().is_none() && st.entry(&SID, &e).unwrap().is_some());
+    let st = w.node(0).store.clone();
+    assert!(st.entry(&SID, &d).unwrap().is_none(), "expired after the open");
 }
 
 // spec/commits.md §4 (No local error from peer bytes): a received commit whose apply faults here
@@ -290,7 +289,7 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     w.engine(2).core.apply_fault = Some(c);
     write(&mut w, Ak::new("u:w.0").unwrap(), "after");
     w.run();
-    assert_eq!(w.restarts(2), 0, "no step failed");
+    assert_eq!(w.closes, 0, "no step failed");
     let e = w.engine(2);
     assert_eq!(e.get(&t, &Ak::new("u:w.0").unwrap()).unwrap(), Some(Value::Str("after".into())));
     assert_ne!(e.get(&t, &value_ak()).unwrap(), Some(Value::Str("set aside".into())));
@@ -300,8 +299,9 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
 }
 
 // a failed step sends nothing it queued (notes/sync-driver.md, Failures): here a listener's
-// Hello, queued as the connection came up in a step whose store write failed; the dialer sees
-// a dropped connection, and the next dial comes up whole.
+// Hello, queued as the connection came up in a step whose store write failed, closing the node;
+// the dialer sees a dropped connection, and its next dial, once the node opened again, comes up
+// whole.
 #[test]
 fn a_failed_step_sends_nothing_it_queued() {
     let mut w = two_nodes();
@@ -319,8 +319,10 @@ fn a_failed_step_sends_nothing_it_queued() {
     let failed: Vec<_> = w.stepped.iter().filter(|(i, f, _)| *i == 1 && *f).collect();
     assert_eq!(failed.len(), 1, "{:?}", w.stepped);
     assert_eq!(failed[0].2, 0, "the failed step sent nothing");
+    assert_eq!(w.closes, 1);
     w.run();
-    assert!(st.entry(&SID, &d).unwrap().is_none(), "the retried write landed");
+    let st = w.node(1).store.clone();
+    assert!(st.entry(&SID, &d).unwrap().is_none(), "the write landed after the open");
     assert!(ups_to(&w, 0, 1) >= 1);
 }
 

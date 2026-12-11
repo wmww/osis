@@ -161,22 +161,22 @@ fn set(w: &mut World, i: usize, v: &str) -> osis_engine::Result<()> {
     })
 }
 
-// spec: none (test harness): a device fault fails the planned durable write alone; later writes
-// work.
+// spec: none (test harness): a device fault fails the planned durable write alone; it closes the
+// node, which opens again, and later writes work.
 #[test]
 fn a_failed_write_fails_once() {
     let mut w = two_nodes();
     w.disk_fault(0, 0, DiskFault::Fail);
     assert!(set(&mut w, 0, "a").is_err(), "the planned write fails");
+    assert_eq!(w.closes, 1);
     assert!(set(&mut w, 0, "b").is_ok(), "the next one works");
-    assert_eq!(w.crashes, 0);
 }
 
-// spec: none (test harness): a crash at a durable write is a power loss there: the node restarts
-// in place over its disks (its account read again), its peers are told its connections closed,
-// and it writes again.
+// spec: none (test harness): a crash at a durable write is a power loss there: the node opens
+// again over its disks (its account read again), its peers are told its connections closed, and
+// it writes again.
 #[test]
-fn a_crash_restarts_the_node_in_place() {
+fn a_crash_reopens_the_node() {
     let mut w = two_nodes();
     let to = w.address(1);
     w.apply_as(0, vec![Out::Dial(ConnId(1), to)]);
@@ -186,7 +186,7 @@ fn a_crash_restarts_the_node_in_place() {
     w.disk_fault(1, 0, DiskFault::Crash);
     assert!(set(&mut w, 1, "a").is_err());
     w.flush();
-    assert_eq!(w.crashes, 1);
+    assert_eq!(w.closes, 1);
     assert!(w.online(1));
     assert_eq!(w.engine(1).tid(), me, "reopened over its disks");
     assert!(closed(&w.seen, 0), "its peer is told: {:?}", w.seen);
@@ -194,7 +194,7 @@ fn a_crash_restarts_the_node_in_place() {
 }
 
 // spec: none (test harness): a store failure at the old node's first write of a pairing (failed,
-// unsynced, or a power loss restarting it in place) fails its part, and the pairing tried again
+// unsynced, or a power loss), closing it, fails its part, and the pairing tried again
 // makes the new node a node of the account once it enters the account at the old node. Every
 // write of the pairing's own transaction: osis-engine `a_failed_pairing_keeps_no_seed_of_its_rotation`.
 #[test]

@@ -64,6 +64,10 @@ impl osis_store::BlobView for View {
 }
 
 impl osis_store::CipherStore for Inner {
+    fn closed(&self) -> bool {
+        self.store.closed()
+    }
+
     fn view(&mut self) -> Res<Arc<dyn osis_store::BlobView>> {
         Ok(Arc::new(View { ram: self.ram.view()?, store: self.store.view()? }))
     }

@@ -68,6 +68,9 @@ pub trait CipherStore: Send + Any {
     /// The store is locked for one engine transaction: its writes until `commit` or `abort` are
     /// that transaction's.
     fn begin(&mut self) {}
+    /// Whether a durable write of the store failed (`Store::closed`): it is closed until opened
+    /// again.
+    fn closed(&self) -> bool;
     /// Whether the engine holds blob `id`.
     fn held(&mut self, id: &BlobId) -> Result<bool, Error>;
     /// The store as its last commit left it (`Ciphertext::view`), no transaction open.
@@ -314,6 +317,10 @@ impl BlobArea {
 }
 
 impl CipherStore for BlobArea {
+    fn closed(&self) -> bool {
+        self.store.closed()
+    }
+
     fn local(&mut self, f: &mut dyn FnMut(&mut crate::Transaction<'_>) -> Result<(), Error>) -> Result<(), Error> {
         self.run(|t| f(t))
     }

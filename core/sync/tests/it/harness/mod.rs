@@ -211,7 +211,7 @@ pub enum DiskFault {
     Fail,
     /// It reads as written, but its sync fails: a power loss drops it.
     Unsynced,
-    /// Power loss at that write: the node restarts in place over what reached its disks.
+    /// Power loss at that write.
     Crash,
 }
 
@@ -558,11 +558,11 @@ pub struct World {
     pub write_cap: u64,
     pub cap: u64,
     pub horizon_ms: u64,
-    /// Records every delivery in `seen` while set, and each step's restarts and sends in
-    /// `stepped`.
+    /// Records every delivery in `seen` while set, and whether each step closed its node, and its
+    /// sends, in `stepped`.
     pub trace: bool,
     pub seen: Vec<Seen>,
-    /// Per step traced: the node, whether the step failed (a restart in place), its sends.
+    /// Per step traced: the node, whether the step closed it (`closes`), its sends.
     pub stepped: Vec<(usize, bool, usize)>,
     /// Checks after every script step that no entry whose commit the engine knows is left
     /// unparked from a read secret it awaits (`Node::lost_parks`); an entry that never opened (no
@@ -571,8 +571,9 @@ pub struct World {
     /// Nodes added from now on record every row and blob their disks are given (`forensic`,
     /// `recorded`), for what an attacker holding a device or watching a store learns.
     pub record: bool,
-    /// Restarts in place after a device crash (`DiskFault::Crash`), so far.
-    pub crashes: u64,
+    /// Nodes closed by a failed durable write (`DiskFault`), each opened again after a power
+    /// loss (`reopen_closed`), so far.
+    pub closes: u64,
     /// The differential's state: things minted, values written, commits handed to the reference.
     pub history: history::Made,
     /// The fixture this world is a copy of, live in this test.
@@ -641,7 +642,7 @@ impl World {
             stepped: Vec::new(),
             parks: false,
             record: false,
-            crashes: 0,
+            closes: 0,
             history: history::Made::default(),
             fixture: None,
             tracer: trace::Tracer::from_env().map(Box::new),
@@ -852,7 +853,7 @@ impl World {
     }
 
     /// Node `i`, named as the engine copy this thread runs (`name_copy`).
-    fn node_mut(&mut self, i: usize) -> &mut WNode {
+    pub fn node_mut(&mut self, i: usize) -> &mut WNode {
         self.name_copy(i);
         self.nodes.get_mut(i).expect("no such node")
     }
@@ -1051,11 +1052,11 @@ impl World {
     }
 
     /// Runs `f` on node `i`'s engine, then tells the node it wrote (or, when the write crashed
-    /// its device, restarts it in place).
+    /// its node, opens it again: `reopen_closed`).
     pub fn write<T>(&mut self, i: usize, f: impl FnOnce(&mut Engine) -> T) -> T {
         let t = f(self.engine(i));
         self.noted(Some(i));
-        if !self.crashed(i) {
+        if !self.reopen_closed(i) {
             self.deliver(i, Input::Wrote);
         }
         t
@@ -1126,14 +1127,13 @@ impl World {
             }
         }
         let n = self.node_mut(i);
-        let restarts = n.node.restarts();
         let own = n.node.engine().own_commit_count();
         let mut out = n.node.handle(input);
         let wrote = n.node.engine().own_commit_count().saturating_sub(own) as u64;
-        let (restarted, rounds) = (n.node.restarts() > restarts, n.node.rounds());
+        let (closed, rounds) = (n.node.engine().closed(), n.node.rounds());
         self.noted(Some(i));
         if self.trace {
-            self.stepped.push((i, restarted, out.iter().filter(|o| matches!(o, Out::Send(..))).count()));
+            self.stepped.push((i, closed, out.iter().filter(|o| matches!(o, Out::Send(..))).count()));
         }
         // round counts a test reads with `costs::take` (notes/test-harnesses.md, Measuring)
         osis_base::costs::count("settle steps", 1);
@@ -1160,7 +1160,7 @@ impl World {
         let boot = self.node(i).clock.boot();
         let store = &self.nodes[i].store;
         apply(out, &mut NodeLinks { net: &mut self.net, node: i, store, boot });
-        self.crashed(i);
+        self.reopen_closed(i);
         if traced {
             self.traced(i);
         }
@@ -1222,13 +1222,13 @@ impl World {
         self.tracer = Some(t);
     }
 
-    /// Whether node `i`'s device crashed (`DiskFault::Crash`); if so the node lost power at that
-    /// write and restarted in place.
-    fn crashed(&mut self, i: usize) -> bool {
-        if !self.node(i).disks.faults.crashed() {
+    /// Whether node `i` is closed (a failed durable write, `DiskFault`); if so it loses power and
+    /// opens again over what reached its disks, as its next open would.
+    fn reopen_closed(&mut self, i: usize) -> bool {
+        if !self.node_mut(i).node.engine().closed() {
             return false;
         }
-        self.crashes += 1;
+        self.closes += 1;
         self.power_off(i);
         self.power_on(i);
         true
@@ -1252,11 +1252,6 @@ impl World {
     /// Node `i`'s dial state.
     pub fn dials(&self, i: usize) -> &osis_sync::driver::dials::Dials {
         self.node(i).node.dials()
-    }
-
-    /// Node `i`'s restarts in place after store failures.
-    pub fn restarts(&self, i: usize) -> u64 {
-        self.node(i).node.restarts()
     }
 
     /// The fault plan of node `i`'s store device.
@@ -1717,7 +1712,7 @@ impl World {
             stepped: Vec::new(),
             parks: self.parks,
             record: self.record,
-            crashes: 0,
+            closes: 0,
             history: self.history.clone(),
             fixture: None,
             tracer: self.tracer.clone(),

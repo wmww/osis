@@ -27,7 +27,6 @@ use osis_crypto::aead::{self, NONCE_LEN, TAG_LEN};
 use osis_crypto::{CryptoRngCore, Secret32, Zeroizing, padme};
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::{Duration, Instant};
 
 /// Shape and budgets. `arity` and `page_max` are fixed when the store is created (stored in the
 /// meta); the rest are per open.
@@ -525,15 +524,11 @@ pub(crate) struct Pager {
     unit_bytes: usize,
     /// Table pages decoded since the open (`Store::pages_decoded`).
     decoded: u64,
-    /// A write failed: the transaction that made it goes no further, and the next `begin`
-    /// recovers in place first.
-    failed: bool,
-    /// A write's outcome is unknown (its sync failed, or recovering in place after a failed
-    /// commit failed too): every call fails `Broken` until a recovery in place (`begin`, at the
-    /// earliest at the retry's time) reads what the disk holds.
-    lost: Option<Retry>,
-    /// `Store::writes`.
-    writes: crate::Writes,
+    /// A durable write failed: the store is closed, and every call fails `Broken` until it is
+    /// opened again, which reads what the disk holds (notes/local-store.md, Failed writes).
+    closed: bool,
+    /// `Store::committed`.
+    committed: u64,
     /// A view's pager (`Pager::view`): what it decrypts is kept in the views' cache, and it
     /// writes nothing.
     view: Option<Arc<ViewCache>>,
@@ -634,28 +629,6 @@ impl Committed {
     }
 }
 
-/// The wait after a store whose write's outcome is unknown first fails to recover, doubling up
-/// to `RETRY_MAX` (minor consequence: each attempt reopens the backend, which may scan the file;
-/// at 0 a failing device costs that on every call, at infinity it never recovers in place).
-const RETRY_FIRST: Duration = Duration::from_secs(1);
-/// The longest wait between attempts (minor consequence: recovery comes up to this late after
-/// the device works again; at 0 as `RETRY_FIRST`'s, at infinity it stops retrying).
-const RETRY_MAX: Duration = Duration::from_secs(60);
-
-/// When a lost store next tries to recover in place, and the wait after that.
-#[derive(Clone, Copy, Debug)]
-struct Retry {
-    at: Instant,
-    wait: Duration,
-}
-
-impl Retry {
-    fn failed(&mut self) {
-        self.at = Instant::now() + self.wait;
-        self.wait = (self.wait * 2).min(RETRY_MAX);
-    }
-}
-
 impl Pager {
     /// Creates a store whose catalog root (slot 0) holds `catalog`, in one batch, then stores
     /// the root record: a crash before that leaves no root, and `create` can run again.
@@ -681,7 +654,7 @@ impl Pager {
 
     #[allow(clippy::too_many_arguments)]
     fn new(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, cfg: StoreConfig, epoch: u64, root_key: Secret32, top_ver: u64, meta: Meta, top: Arc<Node>) -> Pager {
-        Pager { backend, root, cfg, epoch, root_key, top_ver, next_ver: meta.next_ver, open_spills: BTreeSet::new(), meta, top, nodes: HashMap::new(), units: HashMap::new(), unit_bytes: 0, decoded: 0, failed: false, lost: None, writes: crate::Writes::default(), view: None }
+        Pager { backend, root, cfg, epoch, root_key, top_ver, next_ver: meta.next_ver, open_spills: BTreeSet::new(), meta, top, nodes: HashMap::new(), units: HashMap::new(), unit_bytes: 0, decoded: 0, closed: false, committed: 0, view: None }
     }
 
     /// The committed store as it stands, for views (`Committed`), the views' cache `cache`: its
@@ -699,53 +672,14 @@ impl Pager {
         Ok(Pager::new(backend, root, cfg, epoch, key, ver, meta, Arc::new(top)))
     }
 
-    /// Recovers in place as `open` would, after a failed write: caches emptied, versions not
-    /// reused. A sync failing in it loses the store.
-    fn recover_in_place(&mut self) -> Result<(), Error> {
-        let mut cfg = self.cfg;
-        let (epoch, key, ver, meta, top) = match recover(&mut *self.backend, &mut *self.root, &mut cfg) {
-            Ok(r) => r,
-            Err(e) => {
-                match &mut self.lost {
-                    Some(r) => r.failed(),
-                    None if unsynced(&e) => self.lose(),
-                    None => {}
-                }
-                return Err(e);
-            }
-        };
-        self.next_ver = self.next_ver.max(meta.next_ver);
-        (self.cfg, self.epoch, self.root_key, self.top_ver, self.meta, self.top) = (cfg, epoch, key, ver, meta, Arc::new(top));
-        self.open_spills.clear();
-        self.nodes.clear();
-        self.units.clear();
-        self.unit_bytes = 0;
-        self.failed = false;
-        self.lost = None;
-        Ok(())
+    /// Commits landed since the open.
+    pub fn committed_count(&self) -> u64 {
+        self.committed
     }
 
-    pub fn writes(&self) -> crate::Writes {
-        self.writes
-    }
-
-    /// A write failed: its transaction goes no further. One whose sync failed loses the store.
-    fn write_failed(&mut self, e: &Error) {
-        self.failed = true;
-        if unsynced(e) {
-            self.lose();
-        }
-        self.writes.failed += 1;
-    }
-
-    /// A write's outcome is unknown: every call fails `Broken`, the next `begin` recovers in
-    /// place (reading what the disk holds: a backend's open after a failed sync must, notes/local-store.md),
-    /// later ones after a wait if that fails.
-    fn lose(&mut self) {
-        if self.lost.is_none() {
-            self.lost = Some(Retry { at: Instant::now(), wait: RETRY_FIRST });
-            self.writes.unknown += 1;
-        }
+    /// Whether a durable write failed since the open (`closed`).
+    pub fn closed(&self) -> bool {
+        self.closed
     }
 
     /// Tests only (`Store::test_copy`).
@@ -769,7 +703,7 @@ impl Pager {
         &*self.backend
     }
     fn check(&self) -> Result<(), Error> {
-        if self.failed || self.lost.is_some() { Err(Error::Broken) } else { Ok(()) }
+        if self.closed { Err(Error::Broken) } else { Ok(()) }
     }
 
     fn arity(&self) -> u64 {
@@ -982,22 +916,14 @@ impl Pager {
         self.spill_if_due(d, rng)
     }
 
-    /// Starts a transaction, first recovering in place after a failed write (one whose outcome
-    /// is unknown once its retry is due: `Broken` before), or rolling back the spills of aborted
-    /// transactions.
+    /// Starts a transaction, first rolling back the spills of aborted transactions.
     pub fn begin(&mut self) -> Result<Dirty, Error> {
         if self.view.is_some() {
             return Ok(self.view_dirty());
         }
-        if self.lost.is_some_and(|r| Instant::now() < r.at) {
-            return Err(Error::Broken);
-        }
-        if self.failed || self.lost.is_some() {
-            self.recover_in_place()?;
-        }
         self.check()?;
         for ver in std::mem::take(&mut self.open_spills) {
-            rollback(&mut *self.backend, &W::new().u8(JOURNAL).u64(ver).take()).inspect_err(|e| self.write_failed(e))?;
+            rollback(&mut *self.backend, &W::new().u8(JOURNAL).u64(ver).take()).inspect_err(|_| self.closed = true)?;
         }
         Ok(Dirty { meta: self.meta, ..Dirty::default() })
     }
@@ -1134,15 +1060,14 @@ impl Pager {
         self.open_spills.insert(ver);
         d.spills += 1;
         d.plain_bytes = 0;
-        self.backend.commit(batch).map_err(Error::from).inspect_err(|e| self.write_failed(e))?;
+        self.backend.commit(batch).map_err(Error::from).inspect_err(|_| self.closed = true)?;
         Ok(())
     }
 
-    /// Commits a transaction (module doc for the protocol). The result is the outcome: a commit
-    /// that fails recovers in place as `open` would and reads its outcome there, durable (a
-    /// rotation whose root record was stored is committed: `Ok`). If a backend sync failed, or
-    /// that recovery fails too, the outcome is unknown: `Err`, and every call fails `Broken`
-    /// until the store is opened again.
+    /// Commits a transaction (module doc for the protocol). The result is the outcome. A commit
+    /// that fails closes the store (`closed`) and reads its outcome as `open` would: `Ok` if it
+    /// landed (a rotation whose root record was stored did), else its error. If a backend sync
+    /// failed, or reading the outcome fails, the outcome is unknown: `Unknown`.
     pub fn commit(&mut self, mut d: Dirty, rng: &mut dyn CryptoRngCore) -> Result<(), Error> {
         self.check()?;
         if d.is_empty() && d.meta == self.meta {
@@ -1153,24 +1078,22 @@ impl Pager {
         }
         let ver = self.ver(&mut d);
         let Err(e) = self.commit_inner(d, ver, rng) else {
-            self.writes.committed += 1;
+            self.committed += 1;
             return Ok(());
         };
-        self.writes.failed += 1;
+        self.closed = true;
         if unsynced(&e) {
-            self.lose();
-            return Err(e);
+            return Err(Error::Unknown);
         }
-        match self.recover_in_place() {
-            Ok(()) if self.top_ver == ver => {
-                self.writes.committed += 1;
+        // what the backend reads is durable (`Backend::commit`)
+        let mut cfg = self.cfg;
+        match recover(&mut *self.backend, &mut *self.root, &mut cfg) {
+            Ok((_, _, top, ..)) if top == ver => {
+                self.committed += 1;
                 Ok(())
             }
-            Ok(()) => Err(e),
-            Err(_) => {
-                self.lose();
-                Err(e)
-            }
+            Ok(_) => Err(e),
+            Err(_) => Err(Error::Unknown),
         }
     }
 
@@ -1593,23 +1516,30 @@ mod tests {
         assert_eq!(rows(&b, b'u'), 0, "a unit row left");
     }
 
-    // spec: none (internal). notes/local-store.md: a lost store's recovery waits double after
-    // each failed attempt, up to `RETRY_MAX`.
+    // spec: none (internal). notes/local-store.md, Failed writes: a failed durable write, a
+    // spill's or a commit's, closes the store: every call fails `Broken` until it is opened again,
+    // a commit whose outcome reads as not landed included.
     #[test]
-    fn recovery_waits_double_up_to_a_bound() {
-        let mut r = Retry { at: Instant::now(), wait: RETRY_FIRST };
-        let mut waits = Vec::new();
-        for _ in 0..10 {
-            r.failed();
-            waits.push(r.wait.as_secs());
+    fn a_failed_write_closes_the_store() {
+        for spill in [false, true] {
+            let faults = crate::Faults::new();
+            let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
+            let mut rng = SeededRng::from_u64(0);
+            let cfg = StoreConfig { spill_bytes: if spill { 1 } else { usize::MAX }, ..small() };
+            let mut p = Pager::create(Box::new(b), Box::new(r), cfg, b"catalog".to_vec(), &mut rng).unwrap();
+            let mut d = p.begin().unwrap();
+            faults.at(0, crate::Fault::Fail);
+            let r = p.txn_write(&mut d, 0, vec![1; 40], false, &mut rng).and_then(|()| p.commit(d, &mut rng));
+            assert!(r.is_err() && faults.take_failed(), "spill {spill}: the write failed");
+            assert!(matches!(p.read(0), Err(Error::Broken)), "spill {spill}: closed");
+            assert!(matches!(p.begin(), Err(Error::Broken)), "spill {spill}: closed");
         }
-        assert_eq!(waits, [2, 4, 8, 16, 32, 60, 60, 60, 60, 60]);
     }
 
-    // spec: none (internal). notes/local-store.md: once a write's outcome is unknown (its sync
-    // failed) every call fails `Broken` until a `begin` recovers.
+    // spec: none (internal). notes/local-store.md, Failed writes: a commit whose sync failed is
+    // `Unknown`, not the backend's error.
     #[test]
-    fn a_lost_store_reads_nothing_until_it_recovers() {
+    fn a_commit_whose_sync_failed_is_unknown() {
         let faults = crate::Faults::new();
         let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
         let mut rng = SeededRng::from_u64(0);
@@ -1617,34 +1547,8 @@ mod tests {
         let mut d = p.begin().unwrap();
         p.txn_write(&mut d, 0, b"again".to_vec(), false, &mut rng).unwrap();
         faults.at(0, crate::Fault::Unsynced);
-        assert!(p.commit(d, &mut rng).is_err());
+        assert!(matches!(p.commit(d, &mut rng), Err(Error::Unknown)));
         assert!(matches!(p.read(0), Err(Error::Broken)));
-    }
-
-    // spec: none (internal). notes/local-store.md: a transaction whose commit failed after it
-    // spilled rows leaves its version behind: the store recovers in place and the next commit
-    // writes under a version of its own, so no row name is ever written twice.
-    #[test]
-    fn a_failed_commits_version_is_not_reused() {
-        let faults = crate::Faults::new();
-        let (b, r) = (MemoryBackend::with_faults(faults.clone()), MemoryRoot::with_faults(faults.clone()));
-        let mut rng = SeededRng::from_u64(0);
-        let cfg = StoreConfig { spill_bytes: 1, ..small() };
-        let mut p = Pager::create(Box::new(b.clone()), Box::new(r.clone()), cfg, Vec::new(), &mut rng).unwrap();
-        b.record_history();
-        let mut d = p.begin().unwrap();
-        let slot = p.alloc(&mut d).unwrap();
-        p.txn_write(&mut d, slot, vec![1; 40], false, &mut rng).unwrap();
-        assert!(d.spills > 0, "spilled");
-        faults.at(0, crate::Fault::Fail);
-        assert!(p.commit(d, &mut rng).is_err());
-        let mut d = p.begin().unwrap();
-        let slot = p.alloc(&mut d).unwrap();
-        p.txn_write(&mut d, slot, vec![2; 40], false, &mut rng).unwrap();
-        p.commit(d, &mut rng).unwrap();
-        let names: Vec<Vec<u8>> = b.history().into_iter().map(|(k, _)| k).filter(|k| matches!(k.first(), Some(b'u' | b'n'))).collect();
-        let distinct: BTreeSet<&Vec<u8>> = names.iter().collect();
-        assert!(!names.is_empty() && distinct.len() == names.len(), "a row name written twice: {names:?}");
     }
 
     // spec: none (internal). notes/local-store.md, Key tree: the node cache holds at most

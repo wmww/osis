@@ -424,9 +424,10 @@ impl<'d> Write<'d> {
                 None => None,
             };
             // a strong it writes whose target is not held is no error: it is reported at once
-            // (spec/sync-set.md §2 Not held), O(the strongs written)
+            // (spec/sync-set.md §2 Not held), O(the strongs written); past the commit, nothing
+            // fails the call (a node closed since reports none)
             for (t, ys) in strongs {
-                for target in e.not_held_among(&t, &ys)? {
+                for target in e.not_held_among(&t, &ys).unwrap_or_default() {
                     let detail = format!("{t} references {target}, which this node does not hold");
                     e.report(osis_engine::Diagnostic { kind: osis_engine::DiagnosticKind::NotHeld, tids: vec![t, target], commit: None, peer: None, detail });
                 }

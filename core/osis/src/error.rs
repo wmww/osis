@@ -40,15 +40,17 @@ pub enum Error {
     /// What was asked cannot be done as asked: a malformed argument (value, link, keys, path, op,
     /// purge-by), or writes that cannot share a commit. The text says which.
     Invalid(String),
-    /// Local storage failed (or a local record is corrupt).
+    /// Local storage failed (or a local record is corrupt). A write failing so did not apply.
+    /// A failed write closes the node: every call from then on fails `Closed`.
     Storage(String),
     /// The store is open elsewhere: in another process, or in a node of this process not yet
     /// closed (`Osis::close` waits until it is free).
     InUse,
     /// Another node could not be reached, or this one has no network (`Runtime::None`).
     Network(String),
-    /// A write through another node may or may not have applied (its reply was lost and the node
-    /// cannot tell). Repeating it is a new write: read first, repeat only if it is not there.
+    /// A write may or may not have applied: its reply from another node was lost, or this node's
+    /// storage failed to confirm it (the node is then closed: open it again to read). Repeating
+    /// it is a new write: read first, repeat only if it is not there.
     OutcomeUnknown,
     /// This kind of handle does not carry this call: a handle with no store asked for what needs
     /// its process to be the node, or a client with a thing of its own for what only the node
@@ -57,7 +59,7 @@ pub enum Error {
     /// The node at the other end will not take this session: it refused the client secret or the
     /// uid, or the address serves no client port.
     Refused(String),
-    /// The node is closed.
+    /// The node is closed: by `Osis::close`, or because its storage failed (open it again).
     Closed,
     /// Sync is not built yet: every call that needs another node, or a connection to one, fails
     /// this way.
@@ -107,6 +109,8 @@ impl From<osis_engine::Error> for Error {
             N::PastBound { bound } => Error::TooLarge { limit: bound },
             N::NotKept(commit) => Error::NotUndoable { commit: CommitId(commit), reason: NotUndoableReason::NotKept },
             N::Store(osis_store::Error::Backend(osis_store::BackendError::InUse)) => Error::InUse,
+            N::Store(osis_store::Error::Broken) => Error::Closed,
+            N::Store(osis_store::Error::Unknown) => Error::OutcomeUnknown,
             e if e.is_store() => Error::Storage(e.to_string()),
             N::Corrupt(m) => Error::Storage(m.into()),
             N::Misuse(m) => Error::Invalid(m.into()),

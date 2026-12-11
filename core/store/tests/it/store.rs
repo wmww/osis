@@ -459,19 +459,18 @@ fn suspended_transaction_is_one() {
     assert_eq!(t.table(&tid(2), &ak("m.0"), 0).unwrap(), None);
 }
 
-// spec/commits.md §4: a failed commit recovers the store in place and reports its outcome: `Err`
-// leaves the store as before it (earlier commits kept) and the next transaction works, with no
-// reopen; a shredding commit failing after its root record was stored landed, so it is `Ok`. On
-// redb too, where the fault is a failed write of the file (redb refuses every call after one
-// until opened again)
+// spec/commits.md §4; notes/local-store.md, Failed writes: a failed commit closes the store and
+// reports its outcome, as the store opened again reads it: `Err` leaves the store as before it
+// (earlier commits kept); a shredding commit failing after its root record was stored landed, so
+// it is `Ok`. On redb too, where the fault is a failed write of the file
 #[test]
-fn failed_commit_recovers_in_place() {
+fn failed_commit_reports_its_outcome() {
     for dev in devices("failed-commit") {
-        failed_commit_recovers_in_place_on(&*dev);
+        failed_commit_reports_its_outcome_on(&*dev);
     }
 }
 
-fn failed_commit_recovers_in_place_on(dev: &dyn Device) {
+fn failed_commit_reports_its_outcome_on(dev: &dyn Device) {
     let name = dev.name();
     let mut rng = SeededRng::from_u64(0);
     let mut s = create(dev, &mut rng);
@@ -491,6 +490,9 @@ fn failed_commit_recovers_in_place_on(dev: &dyn Device) {
         // a shredding commit writes batch A, the root (its commit point), then batch B
         let landed = n == 2;
         assert_eq!(put(&mut s, &mut rng, b"failed", Some(shred)).is_ok(), landed, "{name}: fault at {n}");
+        assert!(s.closed() && s.transaction(&mut rng).err() == Some(Error::Broken), "{name}: fault at {n}: closed");
+        drop(s);
+        s = reopen(dev);
         let mut t = s.transaction(&mut rng).unwrap();
         let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
         assert_eq!(t.table_get(tb, b"failed").unwrap().is_some(), landed, "{name}: fault at {n}");
@@ -501,7 +503,7 @@ fn failed_commit_recovers_in_place_on(dev: &dyn Device) {
         }
         t.commit().unwrap();
     }
-    // a failed spill fails its transaction; the next one recovers
+    // a failed spill fails its transaction and closes the store; it opens at the last commit
     let mut small = cfg();
     small.spill_bytes = 64;
     drop(s);
@@ -513,6 +515,9 @@ fn failed_commit_recovers_in_place_on(dev: &dyn Device) {
     assert!(r.is_err(), "a spill fails");
     assert!(t.table_put(tb, b"y", vec![], Shred::No).is_err(), "its transaction goes no further");
     assert_eq!(t.commit(), Err(Error::Broken));
+    assert!(s.closed());
+    drop(s);
+    let mut s = reopen(dev);
     let mut t = s.transaction(&mut rng).unwrap();
     let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
     assert_eq!(t.table_get(tb, &[b'x', 0]).unwrap(), None);
@@ -523,7 +528,7 @@ fn failed_commit_recovers_in_place_on(dev: &dyn Device) {
     let mut t = s.transaction(&mut rng).unwrap();
     let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
     assert_eq!(t.table_get(tb, b"after").unwrap(), Some(b"after".to_vec()));
-    // spec/crypto.md, Deleted stays deleted: failed writes and their recovery leave ciphertext only
+    // spec/crypto.md, Deleted stays deleted: failed writes and the opens after leave ciphertext only
     if let Some(raw) = dev.file() {
         for marker in [&b"failed"[..], b"gone", b"after"] {
             assert!(!raw.windows(marker.len()).any(|w| w == marker), "{name}: plaintext in the file");
@@ -531,13 +536,13 @@ fn failed_commit_recovers_in_place_on(dev: &dyn Device) {
     }
 }
 
-/// Commits `k` and, shredding, overwrites `x`; whether `commit` answered `Ok`.
-fn put_k(s: &mut Store, rng: &mut SeededRng, k: &[u8], shred: Shred) -> bool {
+/// Commits `k` and, shredding, overwrites `x`: `commit`'s answer.
+fn put_k(s: &mut Store, rng: &mut SeededRng, k: &[u8], shred: Shred) -> Result<(), Error> {
     let mut t = s.transaction(rng).unwrap();
     let tb = t.table(&tid(1), &ak("t.0"), 0).unwrap().unwrap();
     t.table_put(tb, k, vec![1], Shred::No).unwrap();
     t.table_put(tb, b"x", k.to_vec(), shred).unwrap();
-    t.commit().is_ok()
+    t.commit()
 }
 
 fn has(s: &mut Store, rng: &mut SeededRng, k: &[u8]) -> bool {
@@ -560,12 +565,11 @@ fn put_x(dev: &dyn Device, rng: &mut SeededRng) -> Store {
     s
 }
 
-// spec/commits.md §4 (applies in one storage transaction), notes/local-store.md Failed writes: a commit reported landed is
-// durable. A write whose sync fails reads as written but a power cut drops it (as a failed fsync
-// does), at any durable write of a commit, plain or shredding: the outcome is unknown (`Err`),
-// the store recovers in place on its own at the next transaction, reading what the disk holds,
-// and works on with no reopen; every commit reported landed, those after the failure included,
-// survives a later power cut, and the store opens after it.
+// spec/commits.md §4 (applies in one storage transaction), notes/local-store.md Failed writes: a
+// commit reported landed is durable. A write whose sync fails reads as written but a power cut
+// drops it (as a failed fsync does). At any durable write of a commit, plain or shredding, the
+// answer is `Unknown` or the outcome, never `Ok` for a commit not durable, and the store closes;
+// opened again after a power cut, it holds every commit reported landed and commits on.
 #[test]
 fn a_commit_whose_sync_failed_is_never_reported_landed() {
     for dev in devices("unsynced") {
@@ -577,45 +581,50 @@ fn a_commit_whose_sync_failed_is_never_reported_landed() {
             let (mut landed, mut lost) = (false, false);
             for n in 0.. {
                 let k = format!("k-{shred:?}-{n}").into_bytes();
-                let unknown = s.writes().unknown;
                 dev.faults().at(n, Fault::Unsynced);
-                let ok = put_k(&mut s, &mut rng, &k, shred);
+                let r = put_k(&mut s, &mut rng, &k, shred);
                 let reached = dev.faults().writes() > n;
                 dev.faults().revive();
                 if !reached {
-                    assert!(ok, "{name} {shred:?}: no fault, committed");
+                    assert!(r.is_ok(), "{name} {shred:?}: no fault, committed");
                     break;
                 }
-                let unsure = s.writes().unknown > unknown;
-                assert!(!unsure || !ok, "{name} {shred:?}: an unknown outcome is Err (write {n})");
-                (landed, lost) = (landed || ok, lost || unsure);
-                if ok {
+                let unsure = r == Err(Error::Unknown);
+                assert!(s.closed(), "{name} {shred:?}: write {n}'s sync failed: closed");
+                (landed, lost) = (landed || r.is_ok(), lost || unsure);
+                if r.is_ok() {
                     kept.push(k.clone());
                 }
-                // no reopen: the store recovers on its own and works on
-                let after = format!("after-{shred:?}-{n}").into_bytes();
-                assert!(put_k(&mut s, &mut rng, &after, shred), "{name} {shred:?}: works on after write {n}'s sync failed");
-                kept.push(after);
                 drop(s);
                 dev.power_cut();
                 s = reopen(&*dev);
                 for k in &kept {
                     assert!(has(&mut s, &mut rng, k), "{name} {shred:?}: {} reported landed, lost to a power cut after write {n}'s sync failed", String::from_utf8_lossy(k));
                 }
+                assert!(unsure || r.is_ok() || !has(&mut s, &mut rng, &k), "{name} {shred:?}: write {n}: Err, yet landed");
+                let after = format!("after-{shred:?}-{n}").into_bytes();
+                put_k(&mut s, &mut rng, &after, shred).unwrap();
+                kept.push(after);
             }
             assert!(lost, "{name} {shred:?}: a failed backend sync leaves the outcome unknown");
             if shred == Shred::Yes {
                 assert!(landed, "{name}: a failed root sync is written again: the commit lands");
             }
         }
+        drop(s);
+        dev.power_cut();
+        let mut s = reopen(&*dev);
+        for k in &kept {
+            assert!(has(&mut s, &mut rng, k), "{name}: {} reported landed, lost to a power cut", String::from_utf8_lossy(k));
+        }
     }
 }
 
-// spec/commits.md §4 (applies in one storage transaction), notes/local-store.md Failed writes: a spill whose sync failed leaves
-// what the backend reads unknown as a commit's does; the next transaction recovers in place at
-// the last commit, and what it commits survives a power cut.
+// spec/commits.md §4 (applies in one storage transaction), notes/local-store.md Failed writes: a
+// spill whose sync failed fails its transaction and closes the store; opened again after a power
+// cut it is at the last commit, and what it commits survives a power cut.
 #[test]
-fn a_spill_whose_sync_failed_recovers_in_place() {
+fn a_spill_whose_sync_failed_closes_the_store() {
     for dev in devices("unsynced-spill") {
         let name = dev.name();
         let mut rng = SeededRng::from_u64(0);
@@ -629,9 +638,12 @@ fn a_spill_whose_sync_failed_recovers_in_place() {
         assert!(r.is_err() && dev.faults().writes() == 1, "{name}: the first spill's sync failed");
         drop(t);
         dev.faults().revive();
-        assert_eq!(s.writes().unknown, 1, "{name}: outcome unknown");
-        assert!(has(&mut s, &mut rng, b"x") && !has(&mut s, &mut rng, &0u32.to_be_bytes()), "{name}: recovered at the last commit");
-        assert!(put_k(&mut s, &mut rng, b"k", Shred::Yes), "{name}: works on");
+        assert!(s.closed(), "{name}: closed");
+        drop(s);
+        dev.power_cut();
+        let mut s = Store::open(dev.backend(), dev.root(), cfg).unwrap();
+        assert!(has(&mut s, &mut rng, b"x") && !has(&mut s, &mut rng, &0u32.to_be_bytes()), "{name}: at the last commit");
+        put_k(&mut s, &mut rng, b"k", Shred::Yes).unwrap();
         drop(s);
         dev.power_cut();
         let mut s = Store::open(dev.backend(), dev.root(), cfg).unwrap();
@@ -639,35 +651,13 @@ fn a_spill_whose_sync_failed_recovers_in_place() {
     }
 }
 
-// spec: none (notes/local-store.md, Failed writes): while the device still fails, a store whose write's
-// outcome is unknown fails `Broken` at once, touching nothing, until its retry is due; the
-// first retry comes at the next transaction.
-#[test]
-fn a_lost_store_retries_after_a_wait() {
-    let dev = MemDevice::new();
-    let mut rng = SeededRng::from_u64(0);
-    let mut s = put_x(&dev, &mut rng);
-    // a shredding commit's last batch: recovery finishes it from the journal, a write
-    dev.faults.at(2, Fault::Unsynced);
-    assert!(!put_k(&mut s, &mut rng, b"k", Shred::Yes));
-    assert_eq!(s.writes().unknown, 1);
-    // that write fails too: the device is still down
-    dev.faults.at(0, Fault::Crash);
-    assert!(s.transaction(&mut rng).is_err());
-    assert!(dev.faults.crashed(), "the first retry ran at once");
-    dev.faults.revive();
-    let io = dev.backend.io();
-    assert_eq!(s.transaction(&mut rng).err(), Some(Error::Broken), "the next waits");
-    assert_eq!(dev.backend.io(), io, "touching nothing");
-}
-
 // spec/commits.md §4 on redb: a write of the file can fail anywhere in redb's commit, its sync
 // included (which drops the writes since the last sync at a power cut). A failed write reports
-// the outcome it leaves; a failed sync leaves it unknown (`Err`) and the store recovers in place
-// at the next call, reading what the disk holds; with no reopen, every `Ok` commit, those after
-// a failed sync included, survives a power cut. Each fault point starts from the same store: a
-// fault that lands changes the next commit's write count (redb flushes its pages in no fixed
-// order, so a fault after its header write can land), and the sweep must reach the sync.
+// the outcome it leaves and closes the store; a failed sync leaves it unknown (`Unknown`). Opened
+// again, after a power cut too, the store holds every `Ok` commit and commits on. Each fault point
+// starts from the same store: a fault that lands changes the next commit's write count (redb
+// flushes its pages in no fixed order, so a fault after its header write can land), and the sweep
+// must reach the sync.
 #[test]
 fn a_failed_redb_write_anywhere_in_a_commit_reports_its_outcome() {
     use std::sync::atomic::Ordering::SeqCst;
@@ -680,17 +670,18 @@ fn a_failed_redb_write_anywhere_in_a_commit_reports_its_outcome() {
             let dev = start.copy(&format!("redb-any-write-{shred:?}-{n}"));
             let mut rng = SeededRng::from_u64(1);
             let mut s = reopen(&dev);
-            let unknown = s.writes().unknown;
             dev.trap.store(n, SeqCst);
-            let ok = put_k(&mut s, &mut rng, b"k", shred);
+            let r = put_k(&mut s, &mut rng, b"k", shred);
             let reached = dev.trap.swap(0, SeqCst) == 0;
-            let unsure = s.writes().unknown > unknown;
-            assert!(!unsure || !ok, "{shred:?}: fault at file write {n}: an unknown outcome is Err");
-            // the store recovers at once (the trap is off)
+            let unsure = r == Err(Error::Unknown);
+            let ok = r.is_ok();
+            assert!(!reached || s.closed(), "{shred:?}: fault at file write {n}: closed");
+            drop(s);
+            let mut s = reopen(&dev);
             let present = has(&mut s, &mut rng, b"k");
             assert!(ok || unsure || !present, "{shred:?}: fault at file write {n}: Err, yet landed");
             assert!(!ok || present, "{shred:?}: fault at file write {n}: Ok, yet absent");
-            assert!(put_k(&mut s, &mut rng, b"after", shred), "{shred:?}: works on after a fault at file write {n}");
+            put_k(&mut s, &mut rng, b"after", shred).unwrap();
             drop(s);
             dev.power_cut();
             let mut s = reopen(&dev);
@@ -944,9 +935,7 @@ fn a_memo_over_the_store_moves_with_the_rows_it_read() {
     assert_eq!(ask(&mut t, 0), b"6".to_vec());
     dev.faults.at(0, Fault::Fail);
     assert!(t.commit().is_err());
-    let mut t = s.transaction(&mut rng).unwrap();
-    assert_eq!(ask(&mut t, 0), Vec::new(), "a failed commit");
-    assert_eq!(runs(), 4);
+    assert_eq!(memo.held(&0), None, "a failed commit");
 }
 
 // spec: none (notes/local-store.md, Stamps): a memo reading whether a blob is held (its length,

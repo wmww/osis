@@ -1,8 +1,8 @@
 //! One failed write with the device up (`Fault::Fail`) at any write of an operation: the node
-//! reads its store again as an open does (`Engine::reload_owed`), so the operation given again
-//! (a peer gives again what failed, the driver steps again) and one tick end where a node that never
-//! failed ends. spec/commits.md §4 (a node applies in one storage transaction; every arrival that
-//! applies examines again what waits for it).
+//! closes (`Engine::closed`), and once opened again, the operation given again (a peer gives
+//! again what failed) and one tick end where a node that never failed ends. spec/commits.md §4 (a
+//! node applies in one storage transaction; every arrival that applies examines again what waits
+//! for it); notes/local-store.md, Failed writes.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use crate::Mutation;
@@ -53,8 +53,8 @@ fn remove(lp: &mut LocalPeer, by: usize, t: Tid, holder: usize) -> CommitId {
 }
 
 /// `op` on the world `make` builds, peer `at`'s store failing at its n-th write, for every n `op`
-/// writes; after a failure, `op` again and a tick: `seen` of the world then equals a run where
-/// nothing failed (`op` once, a tick).
+/// writes; after a failure, the node closed, opened again, `op` again and a tick: `seen` of the
+/// world then equals a run where nothing failed (`op` once, a tick).
 fn each_failed_write<D>(make: impl Fn() -> (LocalPeer, D), at: usize, op: impl Fn(&mut LocalPeer, &D) -> crate::Result<()>, seen: impl Fn(&mut LocalPeer, &D) -> String) {
     let (mut lp, d) = make();
     op(&mut lp, &d).unwrap();
@@ -71,6 +71,9 @@ fn each_failed_write<D>(make: impl Fn() -> (LocalPeer, D), at: usize, op: impl F
             return;
         }
         f.revive();
+        assert!(lp.peers[at].engine.closed(), "write {n}: a failed write closes the node");
+        assert!(matches!(lp.peers[at].engine.run(|_| Ok(())), Err(crate::Error::Store(osis_store::Error::Broken))), "write {n}: closed");
+        lp.peers[at].restart(n).unwrap();
         op(&mut lp, &d).unwrap();
         lp.peers[at].tick().unwrap();
         assert_eq!(seen(&mut lp, &d), want, "write {n} (failed: {})", r.is_err());
@@ -134,31 +137,6 @@ fn a_removal_owing_an_addendum() {
             let w = lp.peers[2].engine.tid();
             let mine = lp.peers[2].engine.core.ix.addenda.iter().filter(|((on, _), a)| on == t && a.point.node == w).count();
             format!("{:?} addenda {mine} {:?}", pending(lp, 2), lp.peers[2].engine.get(t, &Ak::new(X).unwrap()).unwrap())
-        },
-    );
-}
-
-// A compaction step with an aspect due: compacted once, its bodies covered.
-#[test]
-fn a_step_with_compactions_due() {
-    let make = || {
-        let mut lp = LocalPeer::fresh(1, osis_base::Time(1_700_000_000_000));
-        let me = lp.peers[0].engine.tid();
-        let mut m = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut m, me);
-        lp.peers[0].commit(m).unwrap();
-        for i in 0..2 * crate::retention::compact::FACTOR + 2 {
-            set(&mut lp, 0, t, &format!("v{i}"));
-        }
-        (lp, t)
-    };
-    each_failed_write(
-        make,
-        0,
-        |lp, _| lp.peers[0].engine.compactions().map(drop),
-        |lp, t| {
-            let n = lp.peers[0].engine.core.ix.by_aspect.get(&(*t, Ak::new(X).unwrap())).map_or(0, |s| s.len());
-            format!("{:?} bodies {n}", pending(lp, 0))
         },
     );
 }

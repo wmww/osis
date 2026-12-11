@@ -2041,7 +2041,7 @@ impl Engine {
             self.promote_loose()?;
             waits::arrivals(&mut self.core);
             // judged at the writer's time now (a writer step)
-            self.step_to_now()?;
+            self.step_to_now();
             // the stored copies whose pend verdict moved off what their last examination found
             // since the last transaction's end (`pend::due`), judged in a transaction of their
             // own taking no other work, each then a unit of the round

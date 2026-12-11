@@ -243,7 +243,6 @@ pub(crate) struct Own {
     pub peers: BTreeMap<ConnId, String>,
     pub steps: u64,
     pub since: osis_base::Mono,
-    pub restarts: u64,
     pub sink: Box<dyn FnMut(&str) + Send>,
 }
 
@@ -251,7 +250,7 @@ pub(crate) struct Own {
 impl Own {
     /// What a step took and gave, and what it applied; `input` none for outputs made outside a
     /// step.
-    pub fn stepped(&mut self, input: Option<&Input>, out: &[Out], held: impl FnOnce() -> (BTreeSet<(Unit, BlobId)>, BTreeSet<CommitId>), (began, ended): (osis_base::Mono, osis_base::Mono), restarts: u64) {
+    pub fn stepped(&mut self, input: Option<&Input>, out: &[Out], held: impl FnOnce() -> (BTreeSet<(Unit, BlobId)>, BTreeSet<CommitId>), (began, ended): (osis_base::Mono, osis_base::Mono)) {
         // engine and node lines noted on this thread outside a step come first
         let before = osis_base::trace::take();
         self.trace.noted(before);
@@ -270,10 +269,6 @@ impl Own {
         }
         let peers = &self.peers;
         self.trace.sent(out, |c| peers.get(&c).cloned());
-        if restarts != self.restarts {
-            self.restarts = restarts;
-            self.trace.restarted();
-        }
         // a step's change (outputs made outside one, the client port's, change nothing held)
         if input.is_some() {
             let (entries, commits) = held();

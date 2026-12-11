@@ -3,6 +3,7 @@
 
 use super::World;
 use osis::Role;
+use osis::internals::Fault;
 
 #[derive(Clone, Debug)]
 pub enum Step {
@@ -24,10 +25,9 @@ pub enum Step {
     Offline(usize),
     Restart(usize),
     Lose(usize),
-    /// Node `i` loses power.
-    PowerLoss(usize),
-    /// A run with node `i`'s `.1`-th durable write failing.
-    FailWrite(usize, u64),
+    /// A run with node `i`'s `.1`-th durable write failing so (`World::run_failing`): a power
+    /// loss there (`Crash`), a failed write, or a failed sync.
+    Device(usize, u64, Fault),
     Advance(u64),
     Run,
     Quiet,
@@ -66,10 +66,10 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
         58..64 => Step::Clear(writer, ti, k),
         64..70 => Step::Offline(i),
         70..72 => Step::Restart(i),
-        72..74 => Step::PowerLoss(i),
+        72..74 => Step::Device(i, pick(4) as u64, Fault::Crash),
         74..78 => Step::Lose(i),
         78..82 => Step::Advance(1 + pick(3_600_000) as u64),
-        82..88 => Step::FailWrite(i, pick(3) as u64),
+        82..88 => Step::Device(i, pick(3) as u64, [Fault::Fail, Fault::Unsynced][pick(2)]),
         88..92 if FORKS && w.log.forks.contains_key(&t) => Step::Switch(i, ti),
         88..94 => Step::Run,
         _ => Step::Quiet,
@@ -172,8 +172,7 @@ pub fn play(w: &mut World, s: &Step) {
         Step::Offline(i) => w.online(i, false),
         Step::Restart(i) => w.restart(i),
         Step::Lose(i) => w.net.lose_next_bytes_to(w.nodes[i].fab_index()),
-        Step::PowerLoss(i) => w.power_loss(i),
-        Step::FailWrite(i, n) => w.run_failing(i, n),
+        Step::Device(i, n, f) => w.run_failing(i, n, f),
         Step::Advance(ms) => w.net.advance(ms),
         Step::Run => w.run(),
         Step::Quiet => {
@@ -204,7 +203,7 @@ fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
 /// Simpler forms of a step, for shrinking.
 fn simpler(s: &Step) -> Vec<Step> {
     match *s {
-        Step::Restart(i) | Step::Offline(i) | Step::Lose(i) | Step::PowerLoss(i) | Step::FailWrite(i, _) => vec![Step::Run, Step::Quiet, Step::Offline(i)].into_iter().filter(|x| format!("{x:?}") != format!("{s:?}")).collect(),
+        Step::Restart(i) | Step::Offline(i) | Step::Lose(i) | Step::Device(i, _, _) => vec![Step::Run, Step::Quiet, Step::Offline(i)].into_iter().filter(|x| format!("{x:?}") != format!("{s:?}")).collect(),
         Step::Advance(ms) if ms > 1 => vec![Step::Run, Step::Advance(ms / 2)],
         Step::Clear(i, t, k) => vec![Step::Write(i, t, k)],
         _ => Vec::new(),

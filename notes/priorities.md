@@ -12,7 +12,7 @@
 
 ## The work
 Toward an alpha candidate: every big design decision made, built in roughly its final form, working. The bar for a candidate: dogfood runs on current main and is used; every promise on the board is tested or disabled on a named issue; the adversarial review is done.
-1. **Decisions open**: the privacy session with Tess (Waiting on Tess; three of the four promises broken at the root); what a pass is (issues/diverged-while-held.md, the arrival rule under trace; convergence, the fourth); stores by an epoch's own side (issues/store-sides-found.md); what a failed write call promises (issues/failing-device-keeps-syncing.md, Direction).
+1. **Decisions open**: the privacy session with Tess (Waiting on Tess; three of the four promises broken at the root); what a pass is (issues/diverged-while-held.md, the arrival rule under trace; convergence, the fourth); stores by an epoch's own side (issues/store-sides-found.md).
 2. **Forks** (vision/forks.md): the pending state (issues/no-order-takes-the-backdaters-side.md), then a default side by own admin (issues/default-side-by-own-admin.md). Network-wide resolution waits on its gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
 3. **Verdicts** (notes/verdicts-design.md, Left): every arrival inside a pass, redelivery, compaction's dues, timeline grain, validity, the sync remnants, convergence piece 3, the timer feed.
 4. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking.

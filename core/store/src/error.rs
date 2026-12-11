@@ -11,11 +11,11 @@ pub enum Error {
     Root(BackendError),
     /// Stored bytes fail decryption or their layout: damaged storage or a bug.
     Corrupt(&'static str),
-    /// A write of this transaction failed, so it goes no further (the next transaction recovers
-    /// the store in place); or a write's outcome is unknown (its sync failed, or a commit failed
-    /// and so did recovering), so nothing works until the store recovers in place, which it
-    /// retries on its own.
+    /// A durable write failed: the store is closed until it is opened again.
     Broken,
+    /// A commit failed and whether it landed is unknown (a sync failed, or reading the outcome
+    /// did): opening the store again shows it. The store is closed.
+    Unknown,
     /// No store here (open), or a store already exists (create).
     NoStore,
     Exists,
@@ -27,7 +27,8 @@ osis_base::impl_error!(Error {
     Backend(e) => ("{e}"),
     Root(e) => ("root storage: {e}"),
     Corrupt(what) => ("store corrupt: {what}"),
-    Broken => ("a store write failed (the store recovers on its own)"),
+    Broken => ("a store write failed: open the store again"),
+    Unknown => ("a commit failed and may have landed: open the store again to read it"),
     NoStore => ("no store"),
     Exists => ("store exists"),
     Misuse(what) => ("store misuse: {what}"),

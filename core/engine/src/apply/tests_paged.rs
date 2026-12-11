@@ -2046,7 +2046,8 @@ fn a_refusing_page_refuses_as_it_is_held() {
 
 /// spec/commits.md §4 (Examined again), every path
 /// a blob wait goes through: a page held in a transaction that fails at each store write in
-/// turn, and a reload midway (the walks derived again from what is held): the fill goes on, one
+/// turn (the node closes and opens again), and a reload midway (the walks derived again from
+/// what is held): the fill goes on, one
 /// page at a time as node-sync would ask, and the commit applies. Fails with a blob wait lost
 /// when its walk goes (nothing names the pages again).
 #[test]
@@ -2094,18 +2095,15 @@ fn a_fill_goes_on_past_failed_writes_and_reloads() {
             match case {
                 "failed write" | "failed write, the last page" => {
                     p.backend.faults().at(n, osis_store::Fault::Fail);
-                    let loads = p.engine.loads();
                     let r = p.engine.put_blobs(vec![(b, held[&b].clone())]);
                     if p.backend.faults().writes() <= n {
                         r.unwrap();
                         break;
                     }
                     p.backend.faults().revive();
-                    // the reload a failed write owes (an arrival's own failing, or a later
-                    // write's its round leaves to the next step, unless a later transaction of
-                    // the same call ran it), at once as node-sync's step does (`engine_reloaded`)
-                    assert!(r.is_err() || p.engine.reload_owed() || p.engine.loads() > loads, "{case} {n}");
-                    p.engine.run(|_| Ok(())).unwrap();
+                    // a failed write closes the node: it is opened again
+                    assert!(p.engine.closed(), "{case} {n}");
+                    p.restart(n).unwrap();
                 }
                 _ => {
                     osis_base::costs::take();

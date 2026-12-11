@@ -368,7 +368,7 @@ mod tests {
         assert!(!e.roster(&t).contains_key(&h), "the engine's read past the writer's time");
         // a writer step past the `until` that acts on nothing (a finalizing removal would hide
         // the time rule)
-        lp.peers[0].engine.step_to_now().unwrap();
+        lp.peers[0].engine.step_to_now();
         lp.peers[0].clock.set(start);
         let e = &lp.peers[0].engine;
         assert!(!e.view().unwrap().roster(&t).contains_key(&h), "a view");
