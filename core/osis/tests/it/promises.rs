@@ -839,6 +839,15 @@ fn a_writer_lowered_while_away_and_granted_again_keeps_its_write() {
     w.check();
     assert_eq!((w.read(0, t, 0), w.read(2, t, 0)), (Some(v), Some(v)));
 }
+// A writer that wrote a role commit is lowered to sync while away: lost access drops that commit's
+// parts too, its boxes giving the read secrets it lost (spec/keys.md §15 Lost access); the node's
+// end check finds its store giving them back otherwise (world seed 57, shrunk).
+#[test]
+fn a_writer_lowered_while_away_keeps_no_box_of_its_own() {
+    use crate::world::driver::{Step::*, replay};
+    replay(57, 3, &[Mint(2), Share(2, 0, 1, Role::Write), Share(2, 0, 0, Role::Write), Remove(2, 0, 1), Mint(1), Offline(1), Run, Offline(0), Write(1, 1, 0), Lower(2, 0, 0)]);
+}
+
 
 // promise: common-synced
 // A node told of a thing only by a locator is removed and granted read again, the removal
