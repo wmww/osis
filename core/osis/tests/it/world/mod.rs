@@ -441,6 +441,23 @@ impl World {
         Ok(())
     }
 
+    /// The read secrets of `t` node `i` holds now, current or not, which open content (not its
+    /// roles secrets, which open role entries: a test-only probe of state).
+    pub fn read_secrets(&self, i: usize, t: Tid) -> Vec<osis::internals::Secret32> {
+        let e = osis::internals::with_engine(self.db(i), |e| e.epochs(&t));
+        e.map(|e| e.role(Role::Read).held_newest_first().into_iter().map(|(_, x)| x.secret().clone()).collect()).unwrap_or_default()
+    }
+
+    /// The entries node `i` holds under `t`'s units (its own, and its blind stores' bag), and of
+    /// them those whose wrap one of `secrets` opens (a test-only probe of state, never of a
+    /// hostile reader's acts).
+    pub fn opened_by(&self, i: usize, t: Tid, secrets: &[osis::internals::Secret32]) -> (BTreeSet<osis::internals::base::BlobId>, BTreeSet<osis::internals::base::BlobId>) {
+        use osis::internals::engine::sync::Unit;
+        let held: Vec<_> = [Unit::thing(t), Unit::kept(t)].iter().flat_map(|s| osis::internals::held_entries(self.db(i), s).unwrap()).collect();
+        let opened = held.iter().filter(|(b, w)| osis::internals::blob::unwrap_any(secrets, b, w).is_some()).map(|(b, _)| *b).collect();
+        (held.into_iter().map(|(b, _)| b).collect(), opened)
+    }
+
     /// What node `i` reads at aspect `k` of `t` (an Int value the world wrote, or nothing).
     pub fn read(&self, i: usize, t: Tid, k: usize) -> Option<i64> {
         match self.db(i).at(t, key(k)).get() {

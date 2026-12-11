@@ -24,6 +24,13 @@ pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {
     db.engine(f)
 }
 
+/// The entries node `db`'s sync store holds under unit `s`, each with its wrap: a probe of what a
+/// node holds, for a test trying secrets against it (notes/test-harnesses.md).
+pub fn held_entries(db: &Osis, s: &osis_engine::sync::Unit) -> crate::Result<Vec<(osis_base::BlobId, osis_engine::sync::Wrap)>> {
+    let es = db.locked(|l| l.node.store().entries(s)).map_err(crate::handle::sync_err)?;
+    Ok(es.into_iter().map(|e| (e.blob, e.wrap)).collect())
+}
+
 /// Every commit `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
 /// spec/history.md §12 Judged at the end of the pass): what nothing at `to` needs of it goes as
 /// it returns.

@@ -42,6 +42,9 @@ Every debug-build test runs these, so every test is also an incremental-equals-f
 - Rejected: sampling by transaction counts (no small test then saw a fault that grows).
 - Planted faults no default test catches: a forgotten addendum's thing not judged again; a dropped part missing again not judged again; a rebuilt aspect not dated whole; a replay's raise ignoring the holder's own level.
 
+## Probes of state in the world
+`osis::internals::held_entries(db, unit)`: the entries a node's sync store holds under a unit, with their wraps; the world's `read_secrets` and `opened_by` try a node's read secrets on them (notes/test-design.md, The world).
+
 ## Why kept and row dumps
 Debug builds, for a count, retention, role or read failure (`engine/explain.rs`); osis-sync's `World` has each per node.
 - `Engine::why_kept(t)` (rooted, or the chain of needs), `Engine::rows(prefix, tid)` (decoded rows; `World::rows` adds the sync store's), `Engine::why_role(t)` (roles, paths, secrets, `lost_due`'s clauses, the retain decision), `Engine::describe_commit(c)`, `World::unit_tids_of(t)`, `World::members_of(t)`.

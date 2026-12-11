@@ -3,6 +3,7 @@
 
 use crate::world::{World, driver};
 use osis::{GrantOpts, Role, Tid, Value};
+use std::collections::BTreeSet;
 
 // promise: convergence, one-aspect-per-key
 // Nodes apart write the same aspect and others; once they exchange what they hold, every
@@ -111,6 +112,37 @@ fn a_reader_reads_through_a_node_keeping_it_in_a_blind_store() {
     assert!(w.write(1, t, 1).is_err() && w.write(2, t, 1).is_err(), "sync and read do not write");
     w.quiet();
     w.check();
+}
+
+// promise: no-taking-back
+// A reader lowered to sync keeps receiving the thing, in a blind store: no read secret it held as
+// a reader, or holds now, opens an entry any node holds that the admin or a writer wrote after
+// (spec/keys.md §10 Departures and covering). No read shows it: an honest node reads by its role.
+// Fails with no rotation at all (the departure's, the duty's and the refusal to encrypt where
+// blocked planted off); with the departure's alone off, the blind store receives nothing new.
+#[test]
+fn a_reader_lowered_to_sync_opens_nothing_written_after() {
+    let mut w = World::new(6, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    let mut secrets = w.read_secrets(2, t);
+    w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+    w.quiet();
+    let opened = |w: &World, secrets: &[_]| (0..3).map(|i| w.opened_by(i, t, secrets)).fold((BTreeSet::new(), BTreeSet::new()), |(h, o), (x, y)| (&h | &x, &o | &y));
+    let (held, before) = opened(&w, &secrets);
+    let kept = w.opened_by(2, t, &[]).0;
+    w.write(0, t, 0).unwrap();
+    w.write(1, t, 1).unwrap();
+    w.quiet();
+    w.check();
+    secrets.extend(w.read_secrets(2, t));
+    let (now, after) = opened(&w, &secrets);
+    assert!(now.difference(&held).count() >= 2, "both writes are held");
+    assert!(after.is_subset(&before), "node 2 opens {} entries written after its lowering", after.difference(&before).count());
+    assert!(w.opened_by(2, t, &[]).0.difference(&kept).count() >= 2, "the blind store receives both writes");
 }
 
 // promise: offline-returns
