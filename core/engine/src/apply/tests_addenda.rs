@@ -1440,8 +1440,10 @@ fn a_lowerings_scope_holds_what_a_commit_just_applied_writes() {
 // spec/validity.md §2.4 (Writing addenda: the candidates are held commits): Carol (a reader
 // of `t`, so she writes no addendum on `u` that would keep it needed) gathers Bob's write on `u`,
 // where `t` holds write, for his removal from `t`, then releases `u`: the write leaves her held
-// set, so the removal is gathered again without it (debug builds check every kept gathering
-// against a fresh one after each transaction, `flows::addenda::missed`).
+// set, so the removal is gathered again without it, in the release's own transaction (debug
+// builds check every kept gathering against a fresh one after each transaction,
+// `flows::addenda::missed`). Failed with the transaction's end run once: the removal stayed due
+// for a later transaction, which an idle node may never run.
 #[test]
 fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
     let (mut lp, t) = world(3, &[Role::Write, Role::Read]);
@@ -1467,8 +1469,7 @@ fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
     assert!(left.contains(&u), "u left Carol's node closure");
     e2.released(&left).unwrap();
     assert!(!lp.peers[2].engine.core.ix.commits.contains_key(&e), "the write left Carol's held set");
-    assert!(lp.peers[2].engine.core.ix.addenda_due.contains(&r), "the removal is due to gather again");
-    lp.sync_all().unwrap();
+    // the release's own transaction gathers it again (its end runs to a fixpoint)
     assert!(!listed(&lp), "gathered again without it");
 }
 

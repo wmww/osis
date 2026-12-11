@@ -89,6 +89,14 @@ impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + s
         !self.open.is_empty() || self.effects.may_be_due() || self.added.iter().any(|f| !f.clone().added().is_empty()) || self.removed.iter().any(|r| !r.clone().removed().is_empty())
     }
 
+    /// Whether something a verdict read moved, or a subject was added or removed, since the last
+    /// `due`: `may_be_due` but for keys left disagreeing, whose acts wait for a later
+    /// transaction, and for cutoff rows waiting for their refresh, which no transaction makes. A fixpoint over tables (`Engine::run`'s end) ends once nothing moved,
+    /// however its acts fared.
+    pub fn moved(&self) -> bool {
+        self.effects.moved() || self.added.iter().any(|f| !f.clone().added().is_empty()) || self.removed.iter().any(|r| !r.clone().removed().is_empty())
+    }
+
     /// The earliest time a key's verdict may turn by the time alone: it is due then.
     pub fn next(&self) -> Option<u64> {
         self.effects.next()

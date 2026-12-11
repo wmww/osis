@@ -25,6 +25,20 @@ macro_rules! tables {
             pub(crate) fn may_be_due(&self) -> bool {
                 false $(|| self.$f.as_ref().is_some_and(|t| t.may_be_due()))*
             }
+
+            /// The tables a verdict of which read something that moved since it was judged
+            /// (`Verdicts::moved`): the transaction's end runs again while any is
+            /// (`Engine::run`), so no step's order leaves a key due for a later transaction.
+            pub(crate) fn moved(&self) -> Vec<&'static str> {
+                let mut out = Vec::new();
+                $(if self.$f.as_ref().is_some_and(|t| t.moved()) {
+                    out.push(stringify!($f));
+                })*
+                out
+            }
+
+            /// How many tables there are.
+            pub(crate) const COUNT: u64 = [$(stringify!($f)),*].len() as u64;
         }
     };
 }

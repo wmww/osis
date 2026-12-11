@@ -268,7 +268,7 @@ fn snapshot_frontier_valid_only() {
 #[test]
 fn delta_live_per_part() {
     let mut lp = net(1, 0);
-    lp.peers[0].engine.keep_bodies(true);
+    lp.peers[0].engine.keep_bodies();
     let t = new_thing(&mut lp, 0);
     let mut m = Mutation::new();
     m.set(t, &GONE, &s("a")).unwrap();

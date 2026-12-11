@@ -277,6 +277,12 @@ impl<K: Hash + Eq + Clone + std::fmt::Debug, V: Clone + PartialEq + std::fmt::De
         !self.pending.is_empty() || self.clocks.values().any(Timed::any_left) || self.tables.values().any(|ix| lock(&ix.table).seq != ix.at || lazy_of(&ix.table).is_some_and(|l| !l.stale_keys().is_empty()))
     }
 
+    /// `may_be_due` but for cutoff rows waiting for their refresh (made between transactions,
+    /// `Cutoff::refresh_in`): whether a write, the judging time or a key known due moved a value.
+    pub fn moved(&self) -> bool {
+        !self.pending.is_empty() || self.clocks.values().any(Timed::any_left) || self.tables.values().any(|ix| lock(&ix.table).seq != ix.at)
+    }
+
     /// Whether `k` is followed.
     pub fn wants(&self, k: &K) -> bool {
         self.seq_of(k).is_some()

@@ -1627,7 +1627,7 @@ struct Oracle {
 
 fn oracle(played: &Played, held: &[usize]) -> Oracle {
     let mut p = made(played);
-    p.engine.keep_bodies(true);
+    p.engine.keep_bodies();
     // a forged package may be refused, never fail the node
     for &i in held {
         let pk = &played.packs[i];
@@ -1854,7 +1854,7 @@ fn reopens_alike(played: &Played, order: &[usize], o: &Oracle) -> Result<(), Str
 /// whole set's keep-everything node; how many parts it left out.
 fn covered_away(played: &Played, o: &Oracle) -> Result<usize, String> {
     let mut full = fresh(played);
-    full.engine.keep_bodies(true);
+    full.engine.keep_bodies();
     for pk in &played.packs {
         received(&mut full, &pk.bytes, pk.blobs.clone());
     }
@@ -2387,7 +2387,7 @@ fn explain(played: &Played, held: &[usize], p: &mut Peer, what: &str) {
         return;
     }
     let mut o = fresh(played);
-    o.engine.keep_bodies(true);
+    o.engine.keep_bodies();
     for &i in held {
         let pk = &played.packs[i];
         let _ = o.receive(&pk.bytes, pk.blobs.clone());
@@ -3105,7 +3105,7 @@ fn register_death_skips_a_purged_killer() {
     let w3 = put("3", Some(w2));
     let told = told_of(&mut lp, t);
     let mut p = fresh_holding(lp.peers[0].engine.wall(), t, &told);
-    p.engine.keep_bodies(true);
+    p.engine.keep_bodies();
     for pk in &packs {
         p.receive(&pk.bytes, pk.blobs.clone()).unwrap();
     }

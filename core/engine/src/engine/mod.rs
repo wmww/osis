@@ -3027,6 +3027,11 @@ fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     tx.core.bodies_rewritten.clear();
     tx.core.index_settled.clear();
     tx.core.died.clear();
+    r
+}
+
+/// The transaction's end, step 6 (notes/engine.md): what the steps above settled, stored.
+fn end_store<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // every state written above stored in its form (`Tx::settle_states`)
     r = then(r, || tx.settle_placements().and_then(|()| tx.settle_states()));
     r = then(r, || Core::commit_changes(tx));
@@ -3525,13 +3530,31 @@ impl Engine {
                 // a memo running `f` reads what `f` reads: the transaction's own work around it
                 // (its end's follow-ups, persisting, checks) is no part of `f`'s answer
                 _after = memo::Unrecorded::start();
-                r = end_flows(&mut tx, r);
+                // the end's steps run in a fixed order, and a later step's acts may move what an
+                // earlier table read: a durable transaction runs them again until no verdict's
+                // input moved and nothing entered the node closure, so it leaves no table a key
+                // due
+                let mut ends = osis_base::loop_guard::LoopGuard::new("Engine::run (the transaction's end, to a fixpoint over the verdict tables)");
+                loop {
+                    r = end_flows(&mut tx, r);
+                    r = end_drops(&mut tx, r);
+                    r = end_settle(&mut tx, r);
+                    let moved = tx.core.tables.moved();
+                    // a memory transaction acts on memory parts alone, leaving the rest to the
+                    // next durable one
+                    if r.is_err() || tx.txn.is_memory() || (moved.is_empty() && !crate::apply::entering(&tx)) {
+                        break;
+                    }
+                    // each round past the first follows a later step moving what an earlier
+                    // table read; a chain longer than the tables repeats one, as acts undoing
+                    // each other would
+                    ends.round(moved, || (tables::Tables::COUNT + 2, format!("{} tables", tables::Tables::COUNT)));
+                }
                 #[cfg(debug_assertions)]
                 {
                     durable = !tx.txn.is_memory();
                 }
-                r = end_drops(&mut tx, r);
-                r = end_settle(&mut tx, r);
+                r = end_store(&mut tx, r);
                 // every validity change was judged before the index is persisted
                 debug_assert!(r.is_err() || (tx.core.stale_things.is_empty() && tx.core.stale_authors.is_empty() && tx.core.stale_commits.is_empty()), "stale validity left unjudged: {:?} {:?} {:?}", tx.core.stale_things, tx.core.stale_authors, tx.core.stale_commits);
                 #[cfg(debug_assertions)]

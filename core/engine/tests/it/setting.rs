@@ -996,7 +996,7 @@ fn an_unkept_part_dates_no_other_part() {
     write(&mut lp, &[(other, "z")]);
     lp.advance(1_000);
     let e = &mut lp.peers[0].engine;
-    e.keep_bodies(true);
+    e.keep_bodies();
     let snap = e.snapshot(&d, &ak(other)).unwrap().unwrap();
     assert!(e.covered(&snap, &b, &d, &ak(other)).unwrap() == Some(true) && e.drop_from(&b, &d, &ak(other)).unwrap() <= e.wall().0);
     let before = (e.part_keeps(&w).unwrap(), e.replaced_at(&w, &d, &ak(kept)).unwrap(), e.replaced_at(&w, &d, &ak(other)).unwrap());
