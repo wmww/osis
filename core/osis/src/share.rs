@@ -481,7 +481,7 @@ impl Osis {
     /// Lowering or removing a role writes at once, keeping what this node has received of the
     /// holder's work and what any other writer had received before the removal (each vouches for
     /// it in an addendum, spec/validity.md §2.3 Addenda). What reached no writer in time (an offline
-    /// node, a reader or a node keeping it unread alone) is undone until the holder is granted the role again. To
+    /// node, a reader or a node keeping it in a blind store alone) is undone until the holder is granted the role again. To
     /// keep more, sync first: `wait_synced(SyncScope::Thing(target))` under your runtime's timeout,
     /// removing anyway when it times out or fails (crate docs, Sharing). A raise waits
     /// for nothing.

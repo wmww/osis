@@ -218,7 +218,7 @@ fn an_untold_grant_holds_nothing() {
 
 // spec/sync-store.md §3 (Claims; Taking a claim), §6 Head, spec/sync-opens.md §4 (One open rule):
 // grant and claim are one write, and a claim key among the head claim keys opens S whole. Alice grants Bob read and
-// tells him while Bob's node reaches only Carol's node, which keeps T unread; Alice's node goes
+// tells him while Bob's node reaches only Carol's node, which keeps T in a blind store; Alice's node goes
 // off. Bob asks Carol's node Head, opens T's unit there by his claim key, finds his claim in the
 // grant's blob and reads T: no reader of T online.
 #[test]
@@ -231,7 +231,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
     root_strong(&mut w, 1, t, true);
     root_strong(&mut w, 2, t, true);
     let s = Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T unread");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T in a blind store");
     // the grant reaches Carol's store; Alice's node goes off as soon as Bob's holds the locator
     let claims = w.store(1).head_claim_keys(&s).unwrap().len();
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
@@ -247,7 +247,7 @@ fn a_grantee_gets_in_at_a_store_with_no_reader_online() {
 // spec/wire.md §5 (Claim pages), spec/sync-store.md §3 (Claim block; Bound; Taking a claim),
 // spec/sync-opens.md §4: a rotation boxing more holders than one claim page holds goes with its
 // claims in pages, and the store holding them lets every holder in. Alice's node writes pages of
-// 2 claims; T has Carol's node keeping it unread, and Bob and Dave granted read but not told, so
+// 2 claims; T has Carol's node keeping it in a blind store, and Bob and Dave granted read but not told, so
 // the rotation's claims, one or more per holder padded to a power of two, go as 2 pages or more. Told after the rotation, with
 // Alice's node off, Bob's and Dave's nodes, holding nothing of T, each get in at Carol's store by
 // a claim only a page holds, take its entry from a page and read the write after the rotation.
@@ -264,7 +264,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store() {
         root_strong(&mut w, i, t, true);
     }
     let s = Unit::kept(t);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T unread");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "Carol's node keeps T in a blind store");
     // from here every entry of Bob and Dave is in a page: a grant's 2 pad to 4
     w.write(0, |e| e.set_claim_page(2));
     for h in [bob, dave] {
@@ -299,7 +299,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store() {
 
 // spec/sync-store.md §3 (Claims), spec/sync-opens.md §4-§5 (shows:
 // its head claim keys; tests: its claim keys at the source's step): one unit with n and 10n holders
-// (each granted apart, then a rotation boxing them all), what a node keeping it unread shows for
+// (each granted apart, then a rotation boxing them all), what a node keeping it in a blind store shows for
 // it (each head claim key is a filter entry) and what one new grantee getting in at that store costs
 // (claim keys indexed, claim blocks verified, beacons, decapsulations), counted: each grows at most
 // linearly with the holders, and the grantee's own work not at all.
@@ -421,15 +421,15 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
 // spec/sync-store.md §2 (Unit), spec/keys.md §15 (Lost access): Alice grants Bob read on
 // T, removes him and grants him sync, and tells him; Bob holds T by a strong. His sync secret
 // comes by the grant's claim alone, which no step his `keys.0` (of his reading) records bears: he
-// keeps T unread, and never drops the claim's secret for lost access.
+// keeps T in a blind store, and never drops the claim's secret for lost access.
 #[test]
-fn a_reader_removed_then_granted_sync_keeps_it_unread() {
+fn a_reader_removed_then_granted_sync_keeps_it_in_a_blind_store() {
     let (mut w, t) = granted();
     osis_base::costs::take();
     remove_bob(&mut w, t);
     give_bob(&mut w, t, Role::Sync);
     tell_bob(&mut w, t);
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
     let dropped = osis_base::costs::take().into_iter().filter(|(k, _, _)| *k == "lost access: sync secrets alone dropped").count();
     assert_eq!(dropped, 0, "a node holding sync secrets alone dropped them for lost access");
 }
@@ -437,7 +437,7 @@ fn a_reader_removed_then_granted_sync_keeps_it_unread() {
 // spec/keys.md §15 (Lost access: a sync secret whose epoch covers every departure of its own
 // things stays, a claim's, after a grant it cannot read): in one go, Alice grants Bob sync on T, removes him,
 // grants him read, removes him and grants him sync again; Bob holds T by a strong and is told. Losing
-// read he keeps the newest sync epoch, the last grant's claim's: he keeps T unread at its head.
+// read he keeps the newest sync epoch, the last grant's claim's: he keeps T in a blind store at its head.
 #[test]
 fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave() {
     let mut w = contacts();
@@ -450,7 +450,7 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave() {
     }
     root_strong(&mut w, 1, t, true);
     tell_bob(&mut w, t);
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
     let s = Unit::kept(t);
     let head = w.store(0).head(&s).unwrap().expect("a head");
     assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Bob holds the head's sync secret");
@@ -473,7 +473,7 @@ fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction() {
     }
     root_strong(&mut w, 1, t, true);
     tell_bob(&mut w, t);
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
 }
 
 // spec/sync-judgement.md §2 (Logging certificates: a record a role entry's evidence names goes as a
@@ -512,19 +512,19 @@ fn a_grantee_judges_a_thing_minted_in_another_by_its_record_blob() {
 
 // spec/links.md §5 (Redeeming: a locator reaches its target once the node holds a role on it
 // by its grants as held): Alice grants Bob sync on T and tells him. His redemption takes the claim's
-// sync secret, then reaches T by his sync grant: it writes his strong, and he keeps T unread.
+// sync secret, then reaches T by his sync grant: it writes his strong, and he keeps T in a blind store.
 #[test]
-fn a_told_sync_grantee_keeps_the_thing_unread() {
+fn a_told_sync_grantee_keeps_the_thing_in_a_blind_store() {
     let mut w = contacts();
     let t = make(&mut w, 0, "hi");
     give_bob(&mut w, t, Role::Sync);
     tell_bob(&mut w, t);
     let bob = w.node(1).account.unwrap();
     assert!(w.engine(1).get_typed(&bob, &ct::HOLDS).unwrap().unwrap_or_default().contains(&osis_base::Ref::Strong(osis_base::Strong(t))), "the redemption wrote the strong");
-    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T unread");
+    assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
 }
 
-/// Bob's account (nodes 1 and 3) reads Alice's T; Carol (node 2) keeps T unread and is the
+/// Bob's account (nodes 1 and 3) reads Alice's T; Carol (node 2) keeps T in a blind store and is the
 /// only node Alice (node 0) meets. Alice took Bob's and Carol's keys shown by hand, so nothing
 /// she reads carries Bob's keys but T. Built once per process: the world, T, Bob, node 3.
 fn reader_account() -> (World, (Tid, Tid, usize)) {

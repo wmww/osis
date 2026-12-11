@@ -22,7 +22,7 @@ fn big(seed: u64) -> Vec<u8> {
 }
 
 /// `history::three(gives, 1)` with room for large values.
-/// `history::three`, S the thing's kept unit (node 1 keeps it unread).
+/// `history::three`, S the thing's kept unit (node 1 keeps it in a blind store).
 fn three(gives: Gives) -> (World, Tid, Unit) {
     let (mut w, t, s) = history::three(gives, 1);
     w.cap = crate::harness::WIDE_CAP;
@@ -67,11 +67,11 @@ fn entries(w: &World, i: usize, s: &Unit) -> BTreeSet<BlobId> {
 // spec/sync-judgement.md §1 (chunk and tree-node blobs): they go under S too, as the same blobs
 // with a filler wrap. Node 0 writes a large value while node 2 reaches only node 1, which keeps the
 // thing unread; node 2 reads it whole through node 1 alone.
-// spec/sync-compaction.md §1 (freed links): deleted at each peer keeping S unread holding an entry
+// spec/sync-compaction.md §1 (freed links): deleted at each peer keeping S in a blind store holding an entry
 // of it, its bytes dropped. Healed, node 0 purges its large write; its pieces leave every store
 // and the engine's.
 #[test]
-fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_deletes_its_pieces() {
+fn a_large_value_reads_whole_through_a_node_keeping_it_in_a_blind_store_and_a_purge_deletes_its_pieces() {
     let (mut w, t, s) = three(Gives::Reads);
     w.partition(0, 2);
     let v = big(1);
@@ -79,7 +79,7 @@ fn a_large_value_reads_whole_through_a_node_keeping_it_unread_and_a_purge_delete
     w.run();
     let pieces = live(&mut w, 0, &t);
     assert!(pieces.len() > 2, "chunked: {}", pieces.len());
-    assert!(pieces.is_subset(&entries(&w, 1, &s)), "every piece kept unread at node 1");
+    assert!(pieces.is_subset(&entries(&w, 1, &s)), "every piece kept in a blind store at node 1");
     assert_eq!(read_big(&mut w, 2, &t), Some(Value::Bytes(v)), "read whole at node 2");
     assert!(pieces.is_subset(&entries(&w, 2, &s)), "node 2 logs the pieces it took");
     w.heal();
@@ -197,7 +197,7 @@ fn one_write_entries(gives: Gives) -> Vec<[usize; 4]> {
 
 // spec/sync-judgement.md §4 (Own store: a held blob of the commit goes on verbatim), spec/keys.md
 // §17 (Passing on: a fresh encryption only where required): a reader keeps the writer's blob of a
-// write as its own store's entry and makes none of its own, so a node keeping S unread stores one
+// write as its own store's entry and makes none of its own, so a node keeping S in a blind store stores one
 // blob of the write, not one per reader; a reader that writes too likewise.
 #[test]
 fn a_write_is_one_blob_however_many_read_it() {

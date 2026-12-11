@@ -19,7 +19,7 @@ fn tid(i: u8) -> Tid {
     Tid::from_bytes(b)
 }
 
-/// Thing `tid(i)`'s unit: kept for 3 and 8 (the tests keep them unread), else its thing unit.
+/// Thing `tid(i)`'s unit: kept for 3 and 8 (the tests keep them in a blind store), else its thing unit.
 fn sid(i: u8) -> Unit {
     let t = tid(i);
     if matches!(i, 3 | 8) { Unit::kept(t) } else { Unit::thing(t) }
@@ -119,7 +119,7 @@ impl Fake {
     }
 }
 
-/// A node with things 1..=3 in its closure, 1 and 2 read, 3 kept unread, each with rows in the
+/// A node with things 1..=3 in its closure, 1 and 2 read, 3 kept in a blind store, each with rows in the
 /// store.
 fn settled() -> (Fake, Leave) {
     let mut g = Fake::default();
@@ -137,7 +137,7 @@ fn settled() -> (Fake, Leave) {
 
 // spec/sync-set.md §3 (Release; Stopping): a unit whose thing left the node closure stays
 // synced until a complete pass begun after it left ends; then its thing is released and its store
-// shredded, read or kept unread (nothing to release). With no source it stops at once.
+// shredded, read or kept in a blind store (nothing to release). With no source it stops at once.
 #[test]
 fn a_left_unit_stops_after_the_pass_in_flight() {
     let (mut g, mut l) = settled();
@@ -218,7 +218,7 @@ fn synced_again_before_it_stops_keeps_it() {
 
 // spec/sync-set.md §3 (Stopping; lowering from read to sync is no release): a node removed
 // by another holds no secret of the thing: a read unit that left with no secret of its thing
-// held is shredded at once, nothing forgotten; lowered to kept unread it is not shredded.
+// held is shredded at once, nothing forgotten; lowered to kept in a blind store it is not shredded.
 #[test]
 fn removed_stops_at_once_lowered_is_no_leaving() {
     let (mut g, mut l) = settled();
@@ -232,7 +232,7 @@ fn removed_stops_at_once_lowered_is_no_leaving() {
 
 // spec/sync-set.md §3 (on stopping): at a start, a unit whose rows the store holds outside the
 // sync set, still held by this node's keys, left while the node was down: it is synced and waits
-// as any leaving one, read or kept unread; another's rows (a unit this node only deposits to: no key
+// as any leaving one, read or kept in a blind store; another's rows (a unit this node only deposits to: no key
 // of it held) are left alone.
 #[test]
 fn a_start_finds_what_left_while_down() {

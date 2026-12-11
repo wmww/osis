@@ -2,12 +2,12 @@
 \* spec/keys.md §9 Established (the path condition) and §2 Who rotates: which
 \* held commits make an epoch count, judged by whose path, at nodes reading by
 \* different sides and holding different commits.
-\* Fight 1 on account X: P removes Q (rp), Q's side removes P (r2). Bob, holding
+\* Fork 1 on account X: P removes Q (rp), Q's side removes P (r2). Bob, holding
 \* rp first, raises X to admin on doc Y: its box seals at X's keyset xo, which
-\* carries rp. X held Y at L0 (0 none, 1 write) before the fight, taken in
-\* everywhere. Fight 2 on X: K removes O (lo, carried by xo too), O removes K;
+\* carries rp. X held Y at L0 (0 none, 1 write) before the fork, taken in
+\* everywhere. Fork 2 on X: K removes O (lo, carried by xo too), O removes K;
 \* P, Bob and Carol never hold it. Views (a node's side): "p" (rp), "z" (r2),
-\* "o" (rp, and O's side of fight 2: lo defeated, so xo not taken in), "u"
+\* "o" (rp, and O's side of fork 2: lo defeated, so xo not taken in), "u"
 \* (no order, issues/no-order-takes-the-backdaters-side.md: every fork
 \* lowering defeated, the walk z's). Every rotation after the raise names its
 \* rotator's side (it boxes X at its side's keyset or records X left out,
@@ -17,7 +17,7 @@
 \* by Y's own grants, valid and taken in everywhere), P (member of X on side p,
 \* admin of Y by the raise: valid at p and o; taken in for keys at p, at o only
 \* up to L0), Q (hostile, member of X on side z: valid at z and u, taken in up
-\* to L0). Epoch 1 is Bob's, from before the fight.
+\* to L0). Epoch 1 is Bob's, from before the fork.
 \* Commits: "rot" (rotation commit of a new epoch), "rew" (a later rotation
 \* commit re-writing an epoch's keyset and history box), "k0" (a `keys.0`
 \* compaction snapshot: records with the dot each names), "s0" (a `secrets.0`

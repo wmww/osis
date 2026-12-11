@@ -1,6 +1,6 @@
 //! A first sync of many units (spec/sync-streams.md §4 Costs, Joining; spec/sync.md §2): node 0
 //! makes a root with `n` members (each minted with the root as admin, then given random
-//! epochs), node 1's account keeps the root unread; node 2's account is granted read on the root and
+//! epochs), node 1's account keeps the root in a blind store; node 2's account is granted read on the root and
 //! syncs the closure for the first time. Counted at n and 5n members, never timed.
 
 use crate::harness::Step::*;
@@ -179,7 +179,7 @@ fn a_blob_is_fetched_once_per_holding_whatever_units_carry_it() {
 // held here or at a source, and one losing to another leaves the own store), spec/sync-streams.md §4
 // (Bodies: nor one it counts is fetched): what a new reader fetches and does not keep is only
 // what it could judge by opening it alone (the minting node's record blob that the grant made lose,
-// which the store keeping the root unread still lists until that node's Delete reaches it, left
+// which the store keeping the root in a blind store still lists until that node's Delete reaches it, left
 // out of the count: `Cost::lost`), once per holding of the unit it is under
 // (spec/sync-judgement.md §6 Read and unread move: a raise pulls S anew) and as many at 5n members
 // as at n.
@@ -198,7 +198,7 @@ fn what_a_reader_fetches_and_drops_does_not_grow() {
 // spec/sync-streams.md §4 (Reading: a server reads its log after its served heads are logged;
 // Pushes: ephemeral entries go only in a message with a cursor): a node holding an entry of S has
 // S's head logged, so its log names a position whenever it serves S and no ephemeral entry is
-// held back for one: the minting node, the node keeping the closure unread and the new reader
+// held back for one: the minting node, the node keeping the closure in a blind store and the new reader
 // alike.
 #[test]
 fn a_node_holding_an_entry_of_s_has_its_head_logged() {

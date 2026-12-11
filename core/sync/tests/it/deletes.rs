@@ -1,7 +1,7 @@
-//! Deletes at a node keeping S unread (spec/sync-store.md §6 Delete):
+//! Deletes at a node keeping S in a blind store (spec/sync-store.md §6 Delete):
 //! a writer that is no admin of S deletes there what its judgement drops, under a head write key,
 //! never a write it may not purge. On `three`: node 0 (admin) makes thing
-//! 0, node 1's account keeps it unread, node 2 writes it; `four` adds a second writer, node 3.
+//! 0, node 1's account keeps it in a blind store, node 2 writes it; `four` adds a second writer, node 3.
 //! What each delete may do is judged locally (tests/it/read.rs on a fake ground; the engine's
 //! `blob_gone`, `strip_of`, `blob_loses`: osis-engine `sync::tests_facts`); these are the
 //! end-to-end arms.
@@ -16,7 +16,7 @@ use osis_engine::sync::Unit;
 use osis_sync::ConnId;
 use osis_schema::core_types as ct;
 
-/// Node 0 admin, node 1 keeping S unread, node 2 a writer (`history::three`, shared); S the kept unit.
+/// Node 0 admin, node 1 keeping S in a blind store, node 2 a writer (`history::three`, shared); S the kept unit.
 fn three() -> (World, Tid, Unit) {
     let (mut w, t, s) = three_of(Gives::Writes, 2);
     w.cap = crate::harness::WIDE_CAP;
@@ -73,10 +73,10 @@ fn gone_at_unread(w: &mut World, s: &Unit, held: &[BlobId]) -> bool {
 }
 
 // spec/sync-store.md §6 (Delete), spec/history.md §8 (At stores): a writer's purge of its own
-// write reaches a node keeping its thing's unit unread at once, with no admin connected: the
+// write reaches a node keeping its thing's unit in a blind store at once, with no admin connected: the
 // entry is deleted there by the writer's head write key, and stays deleted across restarts.
 #[test]
-fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread() {
+fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_in_a_blind_store() {
     let (mut w, t, s) = three();
     let other = Ak::new("u:n.0").unwrap();
     let c = w.write(2, |e| {
@@ -104,7 +104,7 @@ fn a_writers_purge_of_its_own_write_deletes_it_at_a_node_keeping_s_unread() {
 
 // spec/sync-judgement.md §4 (Deletes), spec/sync-store.md §6: writer 2 replaces two of writer 3's
 // values, one purgeable by any writer, one by its author or an admin only; with the admin and the
-// author away, writer 2 deletes the replaced one any writer may purge at the node keeping S unread,
+// author away, writer 2 deletes the replaced one any writer may purge at the node keeping S in a blind store,
 // and the other stays (writer 2 may not purge it, so its judgement drops nothing of it).
 #[test]
 fn a_writer_deletes_only_what_it_may_purge() {
@@ -245,16 +245,16 @@ fn a_source_coming_back_judges_only_what_is_owed_there() {
     assert_eq!(few, many, "toward judged {few} with 2 entries shown, {many} with 6");
 }
 
-// spec/sync-set.md §2 (Sync set; kept unread): node 1 keeps S unread by its sync grant; after
+// spec/sync-set.md §2 (Sync set; kept in a blind store): node 1 keeps S in a blind store by its sync grant; after
 // a restart S stays in its sync set.
 #[test]
-fn a_unit_kept_unread_by_a_grant_stays_synced_across_a_restart() {
+fn a_unit_kept_in_a_blind_store_by_a_grant_stays_synced_across_a_restart() {
     let (mut w, _, s) = three();
     let unread = Some(osis_engine::sync::Holding::Unread);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept unread before");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept in a blind store before");
     w.power_off(1);
     w.power_on(1);
-    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept unread after the restart");
+    assert_eq!(w.engine(1).sync_holder(&s).unwrap(), unread, "kept in a blind store after the restart");
 }
 
 /// Node 2 writes `value_ak` (marked) and `u:n.0` in one commit, both purgeable by any writer.
@@ -271,7 +271,7 @@ fn two_parts(w: &mut World, t: Tid, marker: &str) -> CommitId {
 // spec/sync-judgement.md §3 (per blob), spec/history.md §8 (Purge: one delta of a commit): a
 // purge of one part of a two-part commit leaves the commit's old blob in no store: every reader
 // logs the rewrite without it (one entry each, the same one), and the writer's delete takes the
-// old blob from the node keeping S unread once the rewrite is there; the other part still reads,
+// old blob from the node keeping S in a blind store once the rewrite is there; the other part still reads,
 // and the purged one reads as if never written.
 #[test]
 fn a_purge_of_one_part_rewrites_the_blob_everywhere() {
@@ -570,8 +570,8 @@ fn every_held_blob_is_made_again_from_its_seal() {
 // notes/slim-design.md B (one stored form per commit): a node keeps no bytes of a blob it makes
 // again from its seal, and serves it byte for byte; once it cannot make it (access lost, the
 // commit forgotten) the entries it keeps have their bytes again. Node 2 writes thing 0, node 1
-// keeps it unread: each commit blob node 2 holds with a seal has no bytes in its store and is made
-// to the bytes node 1 serves. Node 0 then lowers node 2 to keeping S unread: node 2 forgets the
+// keeps it in a blind store: each commit blob node 2 holds with a seal has no bytes in its store and is made
+// to the bytes node 1 serves. Node 0 then lowers node 2 to keeping S in a blind store: node 2 forgets the
 // commits and keeps their entries, each with its bytes. Fails if a sealed blob's bytes stay beside
 // its seal, if a made blob differs from the one served, or if a lost commit's entries are left
 // without bytes.
@@ -717,7 +717,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
 }
 
 // notes/slim-design.md B (one stored form per commit), spec/sync-store.md §5 (Across units): node 2 loses power at each durable write in turn, while it writes a commit (its blob's
-// bytes go once its seal is durable) and while node 0 lowers it to keeping S unread (its commits
+// bytes go once its seal is durable) and while node 0 lowers it to keeping S in a blind store (its commits
 // lost, their blobs' bytes kept again), and restarts in place. Every entry it keeps then has its
 // blob's bytes, kept or made again, and every seal makes its blob. Fails if a crash between the
 // engine's store and the sync store leaves an entry with neither bytes nor a seal. By hand: about

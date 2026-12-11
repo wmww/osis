@@ -56,7 +56,7 @@ impl Sid {
     pub fn new(b: u8) -> Sid {
         Sid::of(Unit::thing(Tid::from_bytes([b; 15])), b)
     }
-    /// A kept unit of thing `[b; 15]`: for a node keeping it unread.
+    /// A kept unit of thing `[b; 15]`: for a node keeping it in a blind store.
     pub fn kept(b: u8) -> Sid {
         Sid::of(Unit::kept(Tid::from_bytes([b; 15])), b)
     }

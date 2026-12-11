@@ -40,7 +40,7 @@ pub struct Certs {
     /// stub judges those entries and takes no other body (spec/sync-set.md §2 Stubs), so
     /// each goes as a record whatever body carries it (spec/sync-judgement.md §2 Logging certificates).
     pub role_records: BTreeSet<Tid>,
-    /// What a node keeping the read thing unread reads of these (its walk): the evidence of its
+    /// What a node keeping the read thing in a blind store reads of these (its walk): the evidence of its
     /// role entries and its holders' public key records, copies by commit with their parts (a
     /// header-only copy: none) and records. Carried by the thing unit alone, wrapped under a sync
     /// epoch's roles secret; the rest under a read epoch's (spec/crypto.md §4 Who wraps under
@@ -48,7 +48,7 @@ pub struct Certs {
     pub walk: Walk,
 }
 
-/// The certificates of a read thing a node keeping it unread reads (`Certs::walk`).
+/// The certificates of a read thing a node keeping it in a blind store reads (`Certs::walk`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Walk {
     pub commits: BTreeMap<CommitId, Parts>,
@@ -163,7 +163,7 @@ impl Engine {
     /// its evidence reads; the records and mintings `shared` adds; and, of a thing unit, its
     /// walk: the public key records of its thing's holders, with their evidence, and the
     /// records its thing's role entries' evidence names (its `role_records`,
-    /// `role_records_into`). A kept unit carries none of the walk: its keepers follow the thing
+    /// `role_records_into`). A kept unit carries none of the walk: its blind stores follow the thing
     /// unit as a stub (spec/sync-judgement.md §2 Copies).
     pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Unit) -> Certs {
         let mut out = Certs::default();

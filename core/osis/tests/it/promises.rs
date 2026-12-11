@@ -88,11 +88,11 @@ fn a_clock_far_ahead_delays_only_its_own_writes() {
     assert_eq!(w.read(2, t, 0), Some(ahead), "and arrives once the clocks reach it");
 }
 
-// promise: availability-only, keeper-only-copy
-// A reader whose admin is away syncs through a node keeping the thing unread, which reads
+// promise: availability-only, blind-store-only-copy
+// A reader whose admin is away syncs through a node keeping the thing in a blind store, which reads
 // nothing of it.
 #[test]
-fn a_reader_reads_through_a_node_keeping_it_unread() {
+fn a_reader_reads_through_a_node_keeping_it_in_a_blind_store() {
     let mut w = World::new(4, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Sync).unwrap();
@@ -104,8 +104,8 @@ fn a_reader_reads_through_a_node_keeping_it_unread() {
     w.online(0, false);
     w.online(2, true);
     w.run();
-    assert_eq!(w.read(2, t, 0), Some(v), "through the keeper");
-    assert_eq!(w.read(1, t, 0), None, "the keeper reads nothing");
+    assert_eq!(w.read(2, t, 0), Some(v), "through the blind store");
+    assert_eq!(w.read(1, t, 0), None, "the blind store reads nothing");
     w.quiet();
     w.check();
 }

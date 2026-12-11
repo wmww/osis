@@ -2,17 +2,17 @@
 \* notes/forks-principle.md (Roles and keys): does exclusion feed the walk?
 \* The walk is given per world as two functions of the grant writes it reads
 \* (G): the lowerings applied and the fork lowerings.
-\* World "two" (review finding R4): fight 1 on X (rp against r2), the node
+\* World "two" (review finding R4): fork 1 on X (rp against r2), the node
 \*   sided z then choosing p. h: W's grant of admin on T to X, boxing X at the
-\*   z keyset (it names r2). Fight 2 on V, which T administers: the node's own
+\*   z keyset (it names r2). Fork 2 on V, which T administers: the node's own
 \*   lv (through X, T) against B's backdated lb. With h read, lv applies and lb
-\*   is defeated; without h, lv has no path, lb applies and fight 2 is none.
+\*   is defeated; without h, lv has no path, lb applies and fork 2 is none.
 \*   The node also rotates V (a direct role): a rotation is due while no epoch
 \*   of V it takes in carries the V lowering it applies, and an epoch carrying
 \*   a defeated lowering is excluded.
 \* World "selfref": Q's backdated grant g makes Z an admin and boxes Z at a
 \*   keyset carrying Z's own r2 (g names r2). With g read, rp against r2 is a
-\*   fight; without g, r2 is plainly invalid and there is none.
+\*   fork; without g, r2 is plainly invalid and there is none.
 \* Mode "rule": the walk reads every held grant write; exclusion decides keys.
 \*   "strat": the proposal before this model: F and defeated over every held
 \*            part, then the reading over what is held less excluded grants;

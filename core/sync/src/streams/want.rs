@@ -101,7 +101,7 @@ fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
     }
     let fetch = |c: Option<(u8, u64)>| c.map_or(Want::No, Want::Fetch);
     match holding {
-        // a node keeping S unread takes stamped entries its head's write key verifies, and role
+        // a node keeping S in a blind store takes stamped entries its head's write key verifies, and role
         // entries it opens on their own signature (spec/sync-store.md §6)
         Holding::Unread => {
             let takes = match &stamp {

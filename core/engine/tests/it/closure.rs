@@ -449,11 +449,11 @@ fn a_released_thing_goes_with_its_writes() {
 }
 
 // spec/sync-set.md §3 (lowering from read to sync is no release): lowering a reader to sync is no release: account 1, holding X
-// read, is lowered to sync; X stays in its node closure, kept unread (its unit in the sync
+// read, is lowered to sync; X stays in its node closure, kept in a blind store (its unit in the sync
 // set, nothing noted as left), and what is written after, sealed as units carry it, opens
 // nothing there.
 #[test]
-fn lowered_to_sync_a_thing_is_kept_unread() {
+fn lowered_to_sync_a_thing_is_kept_in_a_blind_store() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
     let (d, p) = (e.node_root().unwrap(), e.tid());
@@ -520,8 +520,8 @@ fn lowered_to_sync_the_head_keeps_its_write_keys() {
     let write = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.unit_head(&x).unwrap().expect("a head").head.write.clone();
     let want = write(&mut lp, 0);
     assert!(!want.is_empty(), "the granter's head names a write key");
-    assert!(lp.peers[1].engine.in_sync_things(&x).unwrap(), "kept unread");
-    assert_eq!(write(&mut lp, 1), want, "the head kept unread names the granter's write keys");
+    assert!(lp.peers[1].engine.in_sync_things(&x).unwrap(), "kept in a blind store");
+    assert_eq!(write(&mut lp, 1), want, "the head kept in a blind store names the granter's write keys");
 }
 
 // spec/sync-set.md §2 Cost: taking up an opener (a link key, as a bearer does) and making a

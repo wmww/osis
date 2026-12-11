@@ -160,7 +160,7 @@ pub struct BodyId {
 }
 
 /// A certificate copy of a commit under a unit (spec/sync-judgement.md §2 Copies): its thing,
-/// outside the sync unit, and its excerpt. `walk`: the parts a node keeping the unit's thing unread
+/// outside the sync unit, and its excerpt. `walk`: the parts a node keeping the unit's thing in a blind store
 /// reads (`Certs::walk`), under the sync roles secret, in a thing unit alone; else S's excerpt where it
 /// holds a part the walk does not read, under a read roles secret (spec/crypto.md §4 Who wraps
 /// under what).
@@ -256,7 +256,7 @@ pub struct BodyFacts {
     /// A delta of it is kept (before its keep-at-least bound, or kept for keys as its epoch's
     /// rotation commit: `retention::rotation_keeps`).
     pub kept: bool,
-    /// Wall ms from which a right holder may delete it at peers keeping S unread once covered
+    /// Wall ms from which a right holder may delete it at peers keeping S in a blind store once covered
     /// and dropped: `MAX_DRIFT` past the latest keep-at-least bound of its parts (0: at once;
     /// spec/history.md §4 Keep at least, spec/sync-compaction.md §1).
     pub peer_delete_from: u64,
@@ -438,7 +438,7 @@ pub enum ThingSync {
     /// Its thing unit: read, or, where the thing is held as a stub, for role entries alone
     /// (`Engine::thing_holdings` tells which).
     Read(Vec<Unit>),
-    /// Kept unread: its kept unit, by a sync secret alone (spec/sync.md §3), and its thing unit
+    /// Kept in a blind store: its kept unit, by a sync secret alone (spec/sync.md §3), and its thing unit
     /// as a stub (spec/sync-set.md §2 Stubs).
     Unread(Vec<Unit>),
     /// Held, with no unit this node may hold.
@@ -447,7 +447,7 @@ pub enum ThingSync {
 
 impl ThingSync {
     /// The units this node opens and judges as a reader does: each of a thing read or followed
-    /// as a stub, and the thing unit a node keeping the thing unread follows as a stub.
+    /// as a stub, and the thing unit a node keeping the thing in a blind store follows as a stub.
     pub fn opened(&self) -> Vec<Unit> {
         match self {
             ThingSync::Read(ids) => ids.clone(),
@@ -457,7 +457,7 @@ impl ThingSync {
     }
 }
 
-/// What admitted an entry at a node keeping its unit unread (spec/sync-store.md §6 Delete): the
+/// What admitted an entry at a node keeping its unit in a blind store (spec/sync-store.md §6 Delete): the
 /// key its stamp or deposit signature verified under, or, for one taken on its own signature (a
 /// role entry it opens), the blob itself.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -488,7 +488,7 @@ impl Holding {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct UnitHead {
     pub head: Arc<Head>,
-    /// Whether the head is established: the thing's record is held and, kept unread, a secret of
+    /// Whether the head is established: the thing's record is held and, kept in a blind store, a secret of
     /// a current sync epoch of it (spec/sync-store.md §4). What signs, stamps and reads the
     /// thing's keys acts on an established head alone.
     pub established: bool,
@@ -597,7 +597,7 @@ pub(crate) struct Claimants {
     /// The things `keys` are of (a link's target for a link's key).
     pub(crate) by: BTreeSet<Tid>,
     pub(crate) public: bool,
-    /// S held without reading it (kept unread, or its thing as a stub): the public's claim at its
+    /// S held without reading it (kept in a blind store, or its thing as a stub): the public's claim at its
     /// head is its one word of the public's role (spec/sync-store.md §3 Taking a claim).
     pub(crate) public_at_head: bool,
 }
@@ -896,14 +896,14 @@ impl Engine {
         osis_base::memo::Memo::get_in(self, |e| &e.core.sync_set, &(), |e| e.sync_set_now())
     }
 
-    /// How this node syncs thing `t` (read, kept unread, unsyncable, plain); reads only `t`'s keys:
+    /// How this node syncs thing `t` (read, kept in a blind store, unsyncable, plain); reads only `t`'s keys:
     /// a read of its row (`State::thing_syncs`).
     pub fn thing_sync(&mut self, t: &Tid) -> Result<ThingSync> {
         Ok(self.core.st.thing_sync(t))
     }
 
     /// The units held here carrying thing `t` (spec/sync-status.md §3: a wait on a thing):
-    /// its own and those of the sync units holding it, read or kept unread (spec/sync-set.md §2:
+    /// its own and those of the sync units holding it, read or kept in a blind store (spec/sync-set.md §2:
     /// what a unit carries).
     pub fn carrying(&mut self, t: &Tid) -> Result<BTreeSet<Unit>> {
         self.carrying_now(t, false)

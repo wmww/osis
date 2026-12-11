@@ -201,8 +201,8 @@ fn a_strong_to_a_thing_never_fetched_holds_nothing() {
 }
 
 // spec/sync-set.md §1, §2: a key change keeps sync-only holders.
-// Bob keeps T unread by a sync grant; Alice rotates T's keys
-// and writes: Bob still keeps it unread and his store takes the write.
+// Bob keeps T in a blind store by a sync grant; Alice rotates T's keys
+// and writes: Bob still keeps it in a blind store and his store takes the write.
 #[test]
 fn a_key_change_keeps_a_sync_only_holder() {
     let mut w = contacts();
@@ -221,7 +221,7 @@ fn a_key_change_keeps_a_sync_only_holder() {
         e.commit(m).unwrap();
     });
     w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "still kept unread");
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "still kept in a blind store");
     assert!(w.store(1).entries(&s).unwrap().len() > before, "the store takes what came after");
 }
 
@@ -244,7 +244,7 @@ fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them() {
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())));
     w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new: Some(grant(Role::Sync)), retain: None })).unwrap();
     w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "kept unread");
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "kept in a blind store");
     w.engine(1).check_index();
 }
 
@@ -310,9 +310,9 @@ fn a_reader_of_a_thing_reads_what_it_is_granted() {
 // spec/keys.md §15 (Lost access), spec/sync-set.md §3 (Lowering from read to sync): Alice
 // mints T1 with admin T0 and grants Bob write on T1 (T1 given random epochs); she then lowers T0's record grant
 // on T1 to sync, her only path to a role on T1. She loses read access to T1: she reads none of
-// it and keeps it unread by the sync secret T0's sync role gives; Bob still reads it.
+// it and keeps it in a blind store by the sync secret T0's sync role gives; Bob still reads it.
 #[test]
-fn lowering_the_only_path_to_sync_keeps_the_thing_unread() {
+fn lowering_the_only_path_to_sync_keeps_the_thing_in_a_blind_store() {
     let mut w = contacts();
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
     w.told(0, t1, bob, &grant(Role::Write)).unwrap();
@@ -324,7 +324,7 @@ fn lowering_the_only_path_to_sync_keeps_the_thing_unread() {
     w.run();
     assert_eq!(value(&mut w, 1, &t1), Some(Value::Str("v2".into())), "Bob still reads T1");
     assert_eq!(value(&mut w, 0, &t1), None, "Alice lost read on T1");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps it unread at sync");
+    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps it in a blind store at sync");
 }
 
 // spec/sync-judgement.md §6 (Read and unread move), spec/sync.md §3 (Held sync secrets): Alice,
@@ -414,7 +414,7 @@ fn a_self_removal_made_cut_off_reaches_the_reader_once_back() {
 // spec/keys.md §15 (Lost access; No secret taken back): Bob mints T1 with admin T0 and grants
 // Alice read on T0, so she reads T1 through T0. Cut off from his sibling, one of Bob's nodes
 // removes her from T0 while the other grants her sync on T1, still boxing her T1's read secret;
-// Alice holds T1. Her role there shows only sync, so she keeps T1 unread and reads none of it.
+// Alice holds T1. Her role there shows only sync, so she keeps T1 in a blind store and reads none of it.
 #[test]
 fn a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync() {
     let mut w = siblings();
@@ -431,7 +431,7 @@ fn a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync() {
     w.heal();
     w.run();
     assert_eq!(value(&mut w, 0, &t1), None, "Alice reads none of T1");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 unread");
+    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 in a blind store");
 }
 
 /// Bob's node 2 mints T2 with admin T0 (`make_in`, "t2"), grants `alice` sync on it (T2 given
@@ -625,14 +625,14 @@ fn a_grant_after_its_thing_got_random_epochs_brings_the_history_its_boxes_open()
 // node whose view still holds X there logs it again), spec/sync-judgement.md §4 (Dropped bodies:
 // what is forgotten with a released thing is fetched again once a strong in the node closure
 // reaches it again): on `three`, node 0 (admin) holds X and Y in thing 0's sync unit (T -> X,
-// T -> Y), node 1 keeps it unread, node 2 writes it. Node 2, cut off, writes Y -> X and goes off
+// T -> Y), node 1 keeps it in a blind store, node 2 writes it. Node 2, cut off, writes Y -> X and goes off
 // while node 0 removes T -> X, releases X and deletes its value at node 1. Node 2 then meets node
 // 1 alone: its view still holds X, so it logs X's value there again; node 0, meeting node 1
 // alone, takes Y -> X and reads X again from the store.
 #[test]
 fn a_thing_left_by_one_view_is_logged_again_by_one_still_holding_it() {
     let (mut w, t, s) = crate::harness::history::three(crate::harness::history::Gives::Writes, 2);
-    // node 1 keeps T unread: its kept unit carries T's readable closure
+    // node 1 keeps T in a blind store: its kept unit carries T's readable closure
     let s = Unit::kept(s);
     w.write(0, |e| e.set_actor(&t, true)).unwrap();
     let x = make_in(&mut w, 0, t, "x");
@@ -747,14 +747,14 @@ fn a_mint_admins_later_reader_reads_nothing_its_record_grant_lowered_to_sync_no_
     later_reader_reads_nothing(Some(Role::Sync));
 }
 
-// spec/sync-set.md §2 (Kept units at readers: a keeper's naming founds the unit at a reader on a
+// spec/sync-set.md §2 (Kept units at readers: a blind store's naming founds the unit at a reader on a
 // connection up now): on `contacts`, Bob makes T0 and grants Alice sync on it (she keeps it
 // unread); he mints T with admin T0 (T0 strongs it), grants Alice read on T, untold, and lowers
-// T0's record grant to sync: he keeps T unread and names its kept unit within T0's open while
+// T0's record grant to sync: he keeps T in a blind store and names its kept unit within T0's open while
 // Alice holds no T. Only then does he raise Alice to read on T0: she comes to read T, and the
 // naming she kept founds T's kept unit at her, by which alone she gets T's content.
 #[test]
-fn a_keepers_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
+fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     let mut w = contacts();
     let alice = w.node(0).account.unwrap();
     let t0 = make_actor(&mut w, 1, None, "t0");
@@ -765,7 +765,7 @@ fn a_keepers_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     w.write(1, |e| e.grant(&t, &alice, &grant(Role::Read))).unwrap();
     lower_record_grant(&mut w, 1, t, t0, Some(Role::Sync));
     w.run();
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "Bob keeps T unread");
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "Bob keeps T in a blind store");
     assert_eq!(holding(&mut w, 0, &t), None, "Alice holds no T yet");
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
     w.run();
@@ -860,9 +860,9 @@ fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
     }
 }
 
-// spec/sync-set.md §3 (Lowering from read to sync is no release: S becomes kept unread with its
+// spec/sync-set.md §3 (Lowering from read to sync is no release: S becomes kept in a blind store with its
 // store), spec/keys.md §15 (Lost access): Bob reads T; lowered to sync he reads nothing and
-// keeps T unread, holding none of its content, and so across a restart.
+// keeps T in a blind store, holding none of its content, and so across a restart.
 #[test]
 fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     let (mut w, (t, bob)) = granted();
@@ -873,7 +873,7 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new: Some(grant(Role::Sync)), retain: None })).unwrap();
     w.run();
     assert_eq!(value(&mut w, 1, &t), None, "lowered: reads nothing");
-    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "kept unread");
+    assert_eq!(holding(&mut w, 1, &t), Some(Holding::Unread), "kept in a blind store");
     assert!(!holds_value(&mut w, 1, &t), "lowered: holds T's value");
     let s = Unit::thing(t);
     refile(&mut w, 0, 1, &s, false);
@@ -887,10 +887,10 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
 
 // spec/sync-set.md §2 (T's keys open), spec/keys.md §15 (Lost access): Alice reads T0;
 // Bob's T2, minted with admin T0, has random epochs and Alice granted sync on T2 directly, holding it from her root too.
-// She reads T2 through T0. Bob removes T0's record grant: she keeps T2 unread by her own sync
+// She reads T2 through T0. Bob removes T0's record grant: she keeps T2 in a blind store by her own sync
 // grant and holds none of its content.
 #[test]
-fn a_thing_read_through_one_unit_and_kept_unread_directly() {
+fn a_thing_read_through_one_unit_and_kept_in_a_blind_store_directly() {
     let (mut w, (alice, bob, t0)) = alice_reads_t0();
     let t2 = make_in(&mut w, 1, t0, "t2");
     w.told(1, t2, bob, &grant(Role::Admin)).unwrap();
@@ -904,7 +904,7 @@ fn a_thing_read_through_one_unit_and_kept_unread_directly() {
     let s0 = Unit::thing(t0);
     refile(&mut w, 1, 0, &s0, false);
     assert_eq!(value(&mut w, 0, &t2), None, "Alice reads T2 no more");
-    assert_eq!(holding(&mut w, 0, &t2), Some(Holding::Unread), "kept unread by her sync grant");
+    assert_eq!(holding(&mut w, 0, &t2), Some(Holding::Unread), "kept in a blind store by her sync grant");
     assert!(!holds_value(&mut w, 0, &t2), "Alice holds T2's value");
 }
 
@@ -1146,7 +1146,7 @@ fn an_ended_keyless_grant_keeps_no_copy() {
 
 // spec/sync-deposits.md §1 (opens a deposit it takes): Bob's node 1 reads T, which Alice let him
 // grant read on, and grants his profile read there, by deposit (he does not write T). Its sibling,
-// node 2, also reads T and declares it keeps T unread, so node 1 offers it the Deposit item; Alice
+// node 2, also reads T and declares it keeps T in a blind store, so node 1 offers it the Deposit item; Alice
 // promotes the deposit in place. Node 2 holds the blob's bytes from the deposit, so the stamp
 // fetches nothing: it reads the grant only because it opened the deposit it took.
 #[test]
@@ -1242,7 +1242,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
     w.run();
     assert!(w.engine(0).pending().is_empty(), "nothing pends at Alice: {:?}", w.engine(0).pending());
     assert_eq!(value(&mut w, 0, &t1), None, "Alice reads T1 no more");
-    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 unread");
+    assert_eq!(holding(&mut w, 0, &t1), Some(Holding::Unread), "she keeps T1 in a blind store");
 }
 
 // spec/crypto.md §4 (Who wraps under what), spec/sync-opens.md §6 (outdated: a removed holder is

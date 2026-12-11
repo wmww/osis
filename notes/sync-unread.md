@@ -1,9 +1,9 @@
-# Sync: units kept unread
-> Summary: osis-sync's `unread` module (keep S while a held sync secret derives a head sync key, else drop, and the way back in), why, and what a node keeping a unit unread learns and must not.
+# Sync: units kept in a blind store
+> Summary: osis-sync's `unread` module (keep S while a held sync secret derives a head sync key, else drop, and the way back in), why, and what a node keeping a unit in a blind store learns and must not.
 
 Spec: spec/sync-judgement.md §6, spec/sync-set.md §3, spec/sync-opens.md §4, spec/sync.md §3, spec/sync-store.md §2 What a sync holder learns. Model: the NetKeep TLA model (removed; git history).
 
-**Principle:** a node keeping S unread holds S's sync secrets, S's role entries and S's head (its engine's judgement of their role parts), nothing else of what S carries; it keeps S while a held secret derives a head sync key.
+**Principle:** a node keeping S in a blind store holds S's sync secrets, S's role entries and S's head (its engine's judgement of their role parts), nothing else of what S carries; it keeps S while a held secret derives a head sync key.
 
 ## The rule (`unread::judge`)
 - **Keep** while a held sync secret derives a head sync key. Credentials: every held secret's key and proof (the head's first), the head's deposit keys and claim keys. Every eligible secret, not the newest alone: a box at a self-made epoch would otherwise hide the grant's key.
@@ -20,7 +20,7 @@ Nothing durable of its own: secrets are the engine's (`Engine::kept_sync_secrets
 - **It takes nothing at a head it holds no key of**, else a node opened by such a secret would take what is stamped past its removal.
 
 ## What such a node learns
-- Of each thing it keeps unread: the tid, its unit and sync secrets. Overlaps between units (shared commit blobs and certificate copies), so nesting as far as overlap shows.
+- Of each thing it keeps in a blind store: the tid, its unit and sync secrets. Overlaps between units (shared commit blobs and certificate copies), so nesting as far as overlap shows.
 - Blob counts, padded sizes, each blob's class, which entries carry a filler wrap (pieces), expiry, arrival and deletion times; which entries were deposited (a grant or a non-writer's write).
 - Which units a connection opens and client addresses; which things dial it (a dialer proves the things it acts for to every key it dials, spec/sync-opens.md §2), a node key only between nodes of one account.
 - The padded roster bucket of each boxing commit's claim block and of a rotation; which claim keys open S toward it, and when.

@@ -38,7 +38,7 @@ impl World {
 
     /// Promises `reader-learns-only-what-it-may` and `no-taking-back`: every value read is one the
     /// world wrote there (values are unique in the world, so none of another thing or aspect); a
-    /// node never given read on a thing (none, or sync only: keeping it unread) reads nothing of
+    /// node never given read on a thing (none, or sync only: keeping it in a blind store) reads nothing of
     /// it; a removed node reads no value a node holding its removal wrote after it.
     pub fn reads_only_what_it_may(&self) {
         for t in self.log.roles.keys() {

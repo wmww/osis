@@ -16,7 +16,7 @@ Where rows were lost (a restore, a source that shredded the unit, a stub turning
 ## What Convergence promises
 Restating spec/overview.md Convergence by what it is meant to give:
 - **Which nodes**: honest nodes that hold a unit S (each by its own node closure and role), linked by a chain of honest nodes holding S, stores included, each link syncing now and then. No pair needs to meet; a store is a route (trusted for availability only).
-- **Which data**: of everything any node of the chain holds of S and judges wanted, each node comes to hold what its role entitles it to: a reader every body of S's scope it may open and judges must-hold or valid, a node keeping S unread every entry stamped under its head, a stub S's role entries.
+- **Which data**: of everything any node of the chain holds of S and judges wanted, each node comes to hold what its role entitles it to: a reader every body of S's scope it may open and judges must-hold or valid, a node keeping S in a blind store every entry stamped under its head, a stub S's role entries.
 - **Under which judgement**: nodes holding the same commits with the same trust set judge alike; inputs reach every holder before anything is done at a source on them (point 3), so their judgements meet. Nodes on different sides of a fork differ only in what the fork decides.
 - **When**: once no new commit is written and every link has synced since; where only a writer can make data reachable (a stamp, a snapshot for a holder granted without history, a delete at stores), once a writer has synced with them (notes/principles.md, No designated node); waits a lower role could end are issues/waits-on-a-designated-node.md.
 - **Allowed loss**: data no honest node in reach shows is gone at every node alike, whatever dropped it and whether that judgement later reverses.
@@ -35,7 +35,7 @@ A holder H whose grant or credential ended must stop and converge: drop what its
 - **No grant commit kept for it**: the commit setting the grant E writes has E in its evidence, stays applied whatever E drops, and is wrapped under an epoch no newer than J's (checked in `links::race_flipped`).
 - **Faces it reaches** (Routes model): the single-use race's loser and winner (a copy at "the newest epoch boxed to the holder" never opens for the winner: `RTC_newest`); a removal gone alone; a may-grant grant made beside a rotation that missed it and dropped by its granter's lowering. The winner keeps its older epochs while its grant is void (spec/keys.md §15 Lost access).
 - **Nothing new on the wire**: the copy is today's kind on the unit's own thing, identified with its certificate epoch, so it is no Duplicate of E's body (spec/sync-compaction.md §1). It is checked against E's header and signature as any copy.
-- **Privacy**: every holder of E's certificate epoch, holders departed since included, opens E's grant-class parts on T (whom E changes, its frontier's commit IDs), and the epoch may be old. A face of issues/roster-shown-past-promise.md (Q4, waiting on Tess). A node keeping T unread learns nothing new.
+- **Privacy**: every holder of E's certificate epoch, holders departed since included, opens E's grant-class parts on T (whom E changes, its frontier's commit IDs), and the epoch may be old. A face of issues/roster-shown-past-promise.md (Q4, waiting on Tess). A node keeping T in a blind store learns nothing new.
 
 ## Faces
 How each known divergence falls under the principle.
@@ -65,7 +65,7 @@ How each known divergence falls under the principle.
 4. **Inputs first** (not built): the two halves of point 3, in spec/sync-judgement.md §4 Role entries first and §5.
 
 ## Forks (notes/forks-principle.md)
-What convergence requires of fork exclusion: an excluded part is pending for storage, never judged invalid, so its entries stay where they are shown and their rows stay (a side switch or a fork no longer told fetches them back by re-judgement, no pull anew); an exclusion drops bytes, never rows; and a node keeping a unit unread has no side there, judging stamps, opens and deletes by every side, so point 2 holds across a fork. Readers stay on their side: the chain of honest nodes holding S runs through nodes of one side and through stores.
+What convergence requires of fork exclusion: an excluded part is pending for storage, never judged invalid, so its entries stay where they are shown and their rows stay (a side switch or a fork no longer told fetches them back by re-judgement, no pull anew); an exclusion drops bytes, never rows; and a node keeping a unit in a blind store has no side there, judging stamps, opens and deletes by every side, so point 2 holds across a fork. Readers stay on their side: the chain of honest nodes holding S runs through nodes of one side and through stores.
 
 ## Costs
 - A row per entry shown and not held: bounded by what sources show, released when the source stops showing it or its record goes. A hostile writer filling rows pays a store entry first; a hostile source listing made-up IDs is bounded by nothing yet (issues/resource-limits.md).

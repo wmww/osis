@@ -4,7 +4,7 @@
 Files: `Converge.tla`, `Incarnation.tla`, `Routes.tla`, one `.cfg` per instance (`CV_*`, `IN_*`, `RT_*` pass; `CVC_*`, `INC_*`, `RTC_*` must fail). Run: `../run.sh converge`, `../run.sh incarnation`, `../run.sh routes` (each under a minute).
 
 ## What is modelled
-- Readers r1 and r2 and a store s keeping the unit unread. The readers never meet: s is their only route. s takes what readers give it and deletes only on a covering reader's Delete, never for invalidity.
+- Readers r1 and r2 and a store s keeping the unit in a blind store. The readers never meet: s is their only route. s takes what readers give it and deletes only on a covering reader's Delete, never for invalidity.
 - One body b, written by r1. An outside writer hands each judgement input to each reader and logs it at s, once each, in any order.
 - Face `flip`: a lowering L makes b invalid unless V, voiding L, is held; V gives nothing while L is not held (`LetGo`: let go then; FALSE: held whole, as every role commit is, spec/history.md §12 Kept).
 - Face `cover`: a cover C (a replacer and its snapshot) covers b unless P (a purge of the replacer) is held. A reader judging b covered drops it and deletes it at s once C is there; a body logged again is a fresh entry every stream shows.

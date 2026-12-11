@@ -6,7 +6,7 @@
 A wait for the role an act needs is fine where that role alone can do it, stated as a property: a writerless thing's departures (spec/keys.md, Departures are covered), a write concurrent with a grant without history (spec/keys.md, No history without history), a purge at another unit's stores (spec/history.md, Prompt). What is left are waits where a node already present could act, or the act is not needed.
 
 ## Premises checked
-- A node keeping S unread sends no Stranded message and judges no roster (`core/sync/src/stranded.rs`).
+- A node keeping S in a blind store sends no Stranded message and judges no roster (`core/sync/src/stranded.rs`).
 - A left-out node opens A **ended** at any holder of A, stores included, by its old epoch's proof, and is served the rotations superseding that epoch (spec/sync-opens.md §6). It cannot deposit there: the head's deposit key moved (spec/sync-deposits.md §1 Who deposits).
 - A certificate blob (public key records of holders) is wrapped under a sync roles secret (spec/crypto.md §4 Who wraps under what), so a store can log one.
 - Stores serve their deposited entries to readers (spec/sync-streams.md §4 Fill order), and readers apply deposited commits (spec/sync-deposits.md §1): reading needs no promotion.

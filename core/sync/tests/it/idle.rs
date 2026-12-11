@@ -1,5 +1,5 @@
 //! Work per unit held at idle (spec/sync-streams.md §4 Costs; spec/sync.md §2): node 0 makes
-//! `n` things, node 1's account keeps each unread, node 2's reads each; what an idle reconnect
+//! `n` things, node 1's account keeps each in a blind store, node 2's reads each; what an idle reconnect
 //! and one small commit cost, counted at n and 10n things, never timed.
 
 use crate::harness::Step::*;
@@ -59,7 +59,7 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // spec/sync-streams.md §4 (Costs: bytes that do not grow with the number of units shared;
 // Joining: no join for a member at the stream's cursor), spec/sync-opens.md §5 (filter: additions
 // of the units whose `changed_at` is past `acked_pos`): an idle reconnect of the writer and a
-// reader, of the writer and a node keeping every thing unread, and of those two, sends the same
+// reader, of the writer and a node keeping every thing in a blind store, and of those two, sends the same
 // bytes at n and 10n shared units (but for the widths of the integers it names), whichever
 // side's dial stays. Where both dial at once, one connection closes with a filter generation
 // unanswered on it.
@@ -100,7 +100,7 @@ fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n() {
     const MEMBERS: u64 = (10 * N - N) as u64;
     // streams' rows per settle round: the log's horizon and end, read by its push and its scan
     const STREAMS_PER_ROUND: u64 = 4;
-    // with a reader, with a node keeping them unread, of those two
+    // with a reader, with a node keeping them in a blind store, of those two
     const PAIRS: [(usize, usize); 3] = [(0, 2), (0, 1), (1, 2)];
     let at = |n| {
         let mut w = shared(n);

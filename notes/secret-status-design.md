@@ -17,7 +17,7 @@ This is the integrity rule (notes/forks-principle.md) said of secrets: nothing f
 | Show a value | for its role, and the content commit applied | a user sees only what its roles give, by its reading |
 | Encrypt under, sign (wrap, stamp, Delete, deposit, claim block) | for its role; epoch established, current, not blocked | departures covered; no key crosses sides (an epoch is established on its own side only) |
 | Pass on (box, history box, history add, tip add) | for its role; epoch established; the carry, boxing and taken-in-for-keys rules | no key crosses sides; a removed party gains nothing; no history without history |
-| Count toward how the thing is held (read, kept unread) | for its role | what a user sees; what is stored |
+| Count toward how the thing is held (read, kept in a blind store) | for its role | what a user sees; what is stored |
 | Keep the bytes | for its role, or for opening | Lost is dropped |
 
 Only two answers are ever asked: "for its role" and "kept". So two statuses, and no per-action ones.

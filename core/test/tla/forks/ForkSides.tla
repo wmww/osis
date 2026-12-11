@@ -1,19 +1,19 @@
 ---- MODULE ForkSides ----
-\* issues/store-sides-found.md: which sides a store serves, under two fights
-\* reaching one thing it keeps unread. A side is a trust assignment: the
-\* subset of the two fights' lowerings (1, 2) it trusts, so four sides. The
-\* thing's epoch 1 is from before the fights and is taken in on every side.
+\* issues/store-sides-found.md: which sides a store serves, under two forks
+\* reaching one thing it keeps in a blind store. A side is a trust assignment: the
+\* subset of the two forks' lowerings (1, 2) it trusts, so four sides. The
+\* thing's epoch 1 is from before the forks and is taken in on every side.
 \* An honest rotator of side s lists its side's head and makes an epoch taken
-\* in on s alone (the worst case: it names both fights). The hostile party H,
+\* in on s alone (the worst case: it names both forks). The hostile party H,
 \* of side HSide, rotates as often as MaxE lets, stating any side.
 \* Rule (the sides the store tries; its head is the union of their heads):
-\*   "enum"   the first B assignments, those trusting fewest fights first
+\*   "enum"   the first B assignments, those trusting fewest forks first
 \*            (today: SIDES_MAX);
 \*   "stated" a rotation states its rotator's side; the store tries the sides
 \*            the newest B statements state (epoch 1 states {}, trusting
-\*            none of the fights it predates), each author's newest alone
+\*            none of the forks it predates), each author's newest alone
 \*            where PerAuthor.
-\* Duty: a rotator whose side's head is still the epoch from before the fights,
+\* Duty: a rotator whose side's head is still the epoch from before the forks,
 \* once another side's rotation lists it, rotates to state its own side.
 EXTENDS Naturals, FiniteSets
 
@@ -49,7 +49,7 @@ Init == ye = [i \in {1} |-> [by |-> <<"0">>, side |-> {}, st |-> {}, lists |-> {
 Next == Honest \/ Hostile1
 Spec == Init /\ [][Next]_ye
 
-\* every rotator whose side still reads the epoch from before the fights,
+\* every rotator whose side still reads the epoch from before the forks,
 \* superseded on some other side, has rotated
 DutyDone == \A s \in Rotators : ~(Head(s) = {1} /\ \E j \in Eps : 1 \in ye[j].lists)
 \* Served: each reader's side's head is in the store's (its stamps and opens

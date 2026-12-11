@@ -198,7 +198,7 @@ fn fits(s: &Unit, c: SourceClass) -> bool {
 }
 
 /// Whether a statement of `name` declaring `class` is kept for a unit this node does not sync
-/// (spec/sync-opens.md §3): the thing unit of a stub, or a kept unit a store keeps unread.
+/// (spec/sync-opens.md §3): the thing unit of a stub, or a kept unit a store keeps in a blind store.
 fn asked(name: &UnitName, class: SourceClass) -> bool {
     (thing_address(name).is_some() && class == SourceClass::Stub) || (kept_address(name).is_some() && class == SourceClass::Store)
 }
@@ -1201,7 +1201,7 @@ impl Opens {
     /// exactly while a record in memory holds it as a member a peer declared the store class
     /// for, or a connection's record holds the peer's statement naming it so within an open and
     /// this node reads the thing within an open there covering it (`reads_covered`). Founded by
-    /// keepers alone: a reader source founds nothing. O(the kept units touched, and the records
+    /// blind stores alone: a reader source founds nothing. O(the kept units touched, and the records
     /// whose peer names each).
     pub fn founding(&mut self, store: &Store) -> Vec<(Tid, bool)> {
         let mut out = Vec::new();

@@ -6,7 +6,7 @@
 //! the memory store (`Inner::ram`, in memory mode: `t.is_memory()`), which hold the same rows. What
 //! differs by part is written here by `t.is_memory()`, and nothing else does: the log (the node
 //! log, or the memory log's counter, spec/sync-streams.md §3), a tombstone's lifetime (`TOMBSTONE_LIFETIME`, or `MAX_DRIFT`, spec/sync-store.md §5), and the total
-//! of every unit kept unread (the durable caps' alone).
+//! of every unit kept in a blind store (the durable caps' alone).
 
 use super::rows::{self, BlobRow, EntryRow, Tombstone, Usage};
 use crate::types::Unit;

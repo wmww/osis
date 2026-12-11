@@ -250,7 +250,7 @@ struct T {
 }
 
 impl T {
-    /// A node holding `ids` (read, or kept unread).
+    /// A node holding `ids` (read, or kept in a blind store).
     fn new(ids: &[(Unit, Holding)]) -> T {
         let mut g = Fake::default();
         g.set.insert((), Arc::new(SyncSet { ids: ids.iter().copied().collect(), unsyncable: BTreeSet::new() }));
@@ -313,7 +313,7 @@ impl T {
 }
 
 // spec/sync-status.md §1 (unconnected): with no source S is unconnected, one state, never synced;
-// a kept-unread unit has its row too (§3).
+// a unit in a blind store has its row too (§3).
 #[test]
 fn unconnected_is_never_synced() {
     let u = kid(2);
@@ -371,7 +371,7 @@ fn full_or_refusing_source_named_not_waited_on() {
 }
 
 // spec/sync-status.md §1 (lacks): a source lacks an entry only for what it would pull: a source
-// keeping S unread the stamped entries here its stream did not show; a reader nothing. The count
+// keeping S in a blind store the stamped entries here its stream did not show; a reader nothing. The count
 // follows what the source shows.
 #[test]
 fn lacking_counted_by_what_a_source_pulls() {
@@ -468,7 +468,7 @@ fn own_commit_held_elsewhere_by_report() {
     assert!(t.st.held(&cid(1)), "the record outlives the source");
 }
 
-// spec/sync-status.md §2 (never one keeping S unread): a store source: a source keeping S unread holds a writer's entry once
+// spec/sync-status.md §2 (never one keeping S in a blind store): a store source: a source keeping S in a blind store holds a writer's entry once
 // its stream shows it; its reported position says nothing (it applies past what it refused for
 // room or does not pull), so a writer's wait ends on its stream alone.
 #[test]
@@ -804,7 +804,7 @@ fn wait_all_follows_every_unit() {
 }
 
 // spec/sync-status.md §3 (stranded), notes/api-design.md (a wait on Stranded fails, though it is
-// not sure never to finish): a node keeping S unread reports S like any unit, stranded
+// not sure never to finish): a node keeping S in a blind store reports S like any unit, stranded
 // included; a wait whose scope holds a stranded unit fails naming it; one on a thing carried
 // elsewhere only does not.
 #[test]
@@ -1018,7 +1018,7 @@ fn stranding() -> Arc<Stranding> {
 // spec/sync-status.md §4 (stranded): after a complete pass
 // there it cannot open the current epoch, and reports itself stranded. A read S whose engine
 // holds no current read secret is stranded only once heard out (the reading of a complete pass
-// there), and a wait on it fails so; a secret arriving ends it, and a kept-unread S is never
+// there), and a wait on it fails so; a secret arriving ends it, and an S in a blind store is never
 // judged so, nor is a stub (it holds no read secret by design), heard out.
 #[test]
 fn a_read_unit_is_stranded_once_heard_out() {

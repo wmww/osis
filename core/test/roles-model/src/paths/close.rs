@@ -4,7 +4,7 @@
 //! Random worlds: authors P1..P3 (own keys), actors G1 (P1's) and G2 (P2's), targets A1 (P3's) and
 //! A2 (minted with G1, so G1 holds a record grant). Grants at the start give P1..P3 roles on the
 //! actors (each actor may hold one on the other: a cycle) and the actors write or admin on A1. Then
-//! events at distinct `ts`: content on A1 and A2 along paths through the actors, grant writes
+//! events at distinct `ts`: content on A1 and A2 along paths through G1 and G2, grant writes
 //! (lowerings listing a random part of what came before), un-makings and destructions of an actor
 //! along a path to it, and an expiry of an actor.
 //!

@@ -1,5 +1,5 @@
 # Forks: the principle
-> Summary: How osis reads a fork (two lowerings each cutting the other off, neither author having seen the other): roles by the node's trust set (the walk, untouched); keys and content by one general integrity rule, a defeated lowering counting as not held, so what names it waits; a node keeping a unit unread has no side and judges by every side. A box put later adds no name. Built: exclusion, switching as one input move, stores by every side through a trial switch per side. Models `ForkSeed`, `ForkStore`, `ForkWalk`, `ForkGrant`, `ForkSides`, `ForkIntake`.
+> Summary: How osis reads a fork (two lowerings each cutting the other off, neither author having seen the other): roles by the node's trust set (the walk, untouched); keys and content by one general integrity rule, a defeated lowering counting as not held, so what names it waits; a node keeping a unit in a blind store has no side and judges by every side. A box put later adds no name. Built: exclusion, switching as one input move, stores by every side through a trial switch per side. Models `ForkSeed`, `ForkStore`, `ForkWalk`, `ForkGrant`, `ForkSides`, `ForkIntake`.
 
 Rules: spec/validity.md §5 (trust set, sides, forks, exclusion), spec/keys.md §5 Stale and §12 (a box put later, taken in for keys), spec/commits.md §4 (excluded parts wait). How sides are detected, defaulted and chosen: notes/forks.md.
 
@@ -7,14 +7,14 @@ Rules: spec/validity.md §5 (trust set, sides, forks, exclusion), spec/keys.md �
 A lowering spends its holder's authority: its list is its author's cut of what that holder did on the hop. Stamps are the author's to choose, so where two lowerings each cut the other off and neither author saw the other, the signed data admits two role timelines and nothing signed orders them (notes/forks.md, Why no top authority). Each node orders them by what it alone knows (its own acts, what it held first, its user's choice): that is its **side**, a reader's answer to "whose roles do I believe". It decides three things, in layers that never feed back:
 1. **Roles**: the walk with the node's trust set, over every held grant write. Nothing below changes it.
 2. **Keys and content**: a commit depends on the fork only through what it names. A part naming a lowering the side defeats, directly or through what it names, is **excluded**: it waits like a pending part. A part naming none means the same on every side: it is **shared**.
-3. **Stores**: a node keeping a unit unread reads and writes nothing in it. Everything it does there (take a stamp, admit an open, honour a delete) it does for a holder, and each holder has a side of its own. So it has no side there: it judges each operation by every side.
+3. **Stores**: a node keeping a unit in a blind store reads and writes nothing in it. Everything it does there (take a stamp, admit an open, honour a delete) it does for a holder, and each holder has a side of its own. So it has no side there: it judges each operation by every side.
 
 ## The integrity rule
 **Every commit signs what its meaning depends on, and is taken in only with what it names.** No fork words: exclusion is this rule with defeated lowerings counting as not held. Its clauses, all in the spec: a commit acts only along the path it states; a keyset is held only with the lowerings it carries and the left-out causes it records (spec/keys.md §5 Held keyset); a grant leaving its holder out records why, as a rotation does (§12 Left out); an epoch that left a holder out with nothing recorded covers no departure below that holder that the node knows of, so a node knowing one rotates (§11); an epoch is established only with what it supersedes, its history names and the keysets its rotation commit's boxes seal at; a grant gives key access only once its boxes, its records and the grants its path rests on are taken in (§12 Taken in for keys); a write names its epoch (spec/wire.md §4 field 7), the one use of an epoch that signs nothing otherwise; a box put later adds no name (below).
 
 **Names of an epoch**: the lowerings its keyset carries and the causes its records name, those of each keyset a box of its rotation commit at it seals at, and the names of each epoch it lists. An epoch naming a fork lowering is of the side that applies it; one naming none is shared.
 
-**Sides of a node's forks**: spec/validity.md §5.2 Sides of its forks. A node reads by one of them; what it keeps unread it judges by all of them.
+**Sides of a node's forks**: spec/validity.md §5.2 Sides of its forks. A node reads by one of them; what it keeps in a blind store it judges by all of them.
 
 ## Properties
 1. **No take-over at honest-first nodes**: a node that made, held first or chose a lowering reads it applied, whatever the stamps.
@@ -22,7 +22,7 @@ A lowering spends its holder's authority: its list is its author's cut of what t
 3. **No cross-side keys**: a write made on a side under an epoch that reaches the forked holder at its writer (an epoch with a box to it there, or one below it) is read by no party that side removed. A write under an epoch that does not reach the fork at its writer is shared: it counts on both sides, and each side's admins hand it to that side's holders as any content.
 4. **Convergence**: same held commits and same trust set read alike.
 5. **Locality**: a side changes nothing outside what names a defeated lowering.
-6. **Stores serve every side**: a node keeping a unit unread takes, keeps and serves for each side what that side's own head admits, and no side removes what only another takes.
+6. **Stores serve every side**: a node keeping a unit in a blind store takes, keeps and serves for each side what that side's own head admits, and no side removes what only another takes.
 7. **No gain by a fork**: a party a side removed reads nothing of a thing by a grant that side made knowing the removal, until a holder of the thing on the party's own side writes that grant again (Roles and keys). A fork keeps a removed party what it had, at the nodes siding with it, and gives it nothing new to read.
 
 ## Why it holds
@@ -64,7 +64,7 @@ Model: with the other side sealing its own keyset for the role (`Seal="reseal"`)
 Cost: a thing whose only rotators on a side reach it through a grant made on the other side is not rotated on that side until a holder there grants again. Granting again is safe: the grant rotates, and the new epoch's history holds the shared epochs and that side's own.
 
 ## The store
-A store on a side fails: in a direct fork the sides differ in validity before they differ in exclusion, so at a store on the removed party's side every rotation of the honest party is invalid and no head rule reading the store's side serves the honest side (`FT_text`). No user stands behind a store to notice and choose. So **a node keeping a unit unread judges each operation by every side of the forks it holds that keeps it a holder, and takes it where one side takes it whole**:
+A store on a side fails: in a direct fork the sides differ in validity before they differ in exclusion, so at a store on the removed party's side every rotation of the honest party is invalid and no head rule reading the store's side serves the honest side (`FT_text`). No user stands behind a store to notice and choose. So **a node keeping a unit in a blind store judges each operation by every side of the forks it holds that keeps it a holder, and takes it where one side takes it whole**:
 - **Head**: the head epochs of every side, each side's by its own reading and exclusion.
 - **Stamp, open**: taken where the key is of some side's head. Role commits give where they give on some side.
 - **Delete**: one side must have the signing key at its head and take the entry, by what admitted it: a stamp's or deposit's epoch, a role entry's commit (a record blob every side takes). An entry no side takes either may delete. A party deletes what its side stamped or inherited, never what only the other side takes. Either may delete entries stamped before the fork; the other side's readers log what they must hold again under their own stamps, so each side ends with its own copy and nothing loops.

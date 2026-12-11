@@ -9,8 +9,8 @@ Spec: spec/sync-status.md. Model: core/test/tla/net/NetStream.tla (`Synced`, `Ca
 - **Held elsewhere** is a durable row per entry beside it (`Store::set_elsewhere`), so it goes with the entry and recording it moves no reader of the entry (deposits' judgement reads the entry). A source showing or reporting an entry is recorded whatever read's verdict on the commit: status's own reading (`unheld`, `wait`) counts a may-hold or must-not-hold commit held at once, but a timed loss reads the rows alone (`life::Hears::timed_heard` through `leave::own_elsewhere`), since a node that lost access may log none of its own commits, so its verdict says nothing of them must be held (spec/sync-status.md §2 By a source's report).
 - An own commit's entries under S are the entries of S holding a blob the engine's `commit_blobs(c)` names (both stamped).
 - A source that left since the last settle still counts by where it stood as it left (`Moved::Left`'s `LeftAt`) and by what its record's stream showed: a source that reports a position and closes S in one step still counts by that report.
-- **Lacking counts** per (S, record of a source keeping S unread) are kept across its connections, by the record's rows, the connection read only for an entry they do not show.
-- `wait(Thing(t))` covers the engine's `carrying(t)`: t's own units and those of the sync units holding it, read or kept unread.
+- **Lacking counts** per (S, record of a source keeping S in a blind store) are kept across its connections, by the record's rows, the connection read only for an entry they do not show.
+- `wait(Thing(t))` covers the engine's `carrying(t)`: t's own units and those of the sync units holding it, read or kept in a blind store.
 
 ## State
 As read's (notes/sync-read.md, State): what status follows of a peer is the record's (its members of S and their class), kept across connections; caught up, full, reported positions and `until` are the connection's. Nothing durable but the elsewhere rows and pass starts (`Z/p/`), so a restart changes nothing a user sees. A hostile reader can only claim positions, counted for held elsewhere (spec/sync-status.md §2). Seams `status::Net` and `status::Ground` let core/sync/tests/it/status.rs run it on a fake.
@@ -33,13 +33,13 @@ The rule is mod.rs's (`judge_strandings`: heard out and the engine's word, the r
 - Its end is told back by `note_complete_pass` only while the engine wants a pass of S, then `upkeep` on S's thing (`unit_thing`): the engine re-seals and adds history once every unit of that thing had its pass (spec/keys.md §14 Complete pass). A pass only leave or read wanted is not told: it would run those duties with no cause of the engine's.
 
 ## Readings
-The spec's words are spec/sync-status.md §1-§2. Why a unit held by no other node holds no wait: a one-node account's home, whose sync unit carries everything it holds by strongs, would hold every wait on a thing for good; read by the engine's `others_may_hold` (S kept unread, or a holder of S's thing not held only by this node's own things: a thing with a key of its own that is not an own thing, or one some such thing holds).
+The spec's words are spec/sync-status.md §1-§2. Why a unit held by no other node holds no wait: a one-node account's home, whose sync unit carries everything it holds by strongs, would hold every wait on a thing for good; read by the engine's `others_may_hold` (S kept in a blind store, or a holder of S's thing not held only by this node's own things: a thing with a key of its own that is not an own thing, or one some such thing holds).
 - `wait` does not use `Opens::waited` (what leave and life read): a redeemer's first contact has no record before its dial completes, so the wait would end before the data came. The caller's timeout bounds a wait; a wait on a thing runs to its timeout while one unit carrying it some other node may hold is unconnected.
 
 Kept in code only:
-- Lacking applies to sources keeping S unread (a reader re-encrypts and judges what it keeps), counted as the stamped entries here its stream did not show (deposits offered are not counted).
+- Lacking applies to sources keeping S in a blind store (a reader re-encrypts and judges what it keeps), counted as the stamped entries here its stream did not show (deposits offered are not counted).
 - The heard-out half of a pass is "every waited source caught up since it began" (with none: vacuous), so a pass with no source waits only on its records and, while any, the peers to be waited for on S (`Opens::waited`, own nodes counted: a unit just joined waits for its other holders). A full or refusing source is not waited on in a pass.
-- Stranded is per S (unread's for S kept unread, `strandings` for S read).
+- Stranded is per S (unread's for S kept in a blind store, `strandings` for S read).
 - `wait(All)` is every S held; a wait whose scope holds a stranded S answers `Waiting::Stranded`, which the osis API fails `Stranded` naming the S's owners (notes/api-design.md).
 
 ## Costs

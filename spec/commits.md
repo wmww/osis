@@ -131,7 +131,7 @@ A commit or part is **unjudgeable** while its evidence (spec/validity.md §3 Evi
 
 ### Outside the node closure
 Content applies only on things the node holds whole.
-- A node holds a thing **whole** when it holds it read in the node closure, or is leaving it (spec/sync-set.md §2-§3), or holds a retained copy (spec/keys.md §16 Retain); not kept unread, nor as a stub.
+- A node holds a thing **whole** when it holds it read in the node closure, or is leaving it (spec/sync-set.md §2-§3), or holds a retained copy (spec/keys.md §16 Retain); not kept in a blind store, nor as a stub.
 - On a thing not held whole only evidence and stubs apply (spec/history.md §12 What a held thing needs). Content on a thing the node does not read applies nothing, whatever opened it.
 - A received part of any other aspect on such a thing is unjudgeable until the node holds the thing whole: it waits under Pending storage, counted as not received, and applies once it does.
 - It is carried only while a unit the node syncs may require it as the node judges that set (spec/sync-judgement.md §3 must-hold). Once the node holds the thing's minting, a thing not held whole is in the scope of no unit it reads, so the part counts as never received once the sync pass that brought it, or that minting, ends, whatever entry or report still carries it (spec/history.md §12 Judged at the end of the pass). Until then the part waits while carried.

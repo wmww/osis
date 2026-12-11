@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const T0: u64 = 1_000_000;
 
-/// A kept unit: deposits go to the sources keeping its thing unread.
+/// A kept unit: deposits go to the sources keeping its thing in a blind store.
 fn unit_tid(i: u32) -> Unit {
     let mut b = [1u8; 15];
     b[..4].copy_from_slice(&i.to_le_bytes());
@@ -318,9 +318,9 @@ fn refused_waits_for_filter_or_new_key() {
 }
 
 // spec/sync-deposits.md §1 (sending): an own deposit under a unit this node reads goes to each
-// source keeping S unread until it answers, signed by S's deposit key, never to a reader (readers
+// source keeping S in a blind store until it answers, signed by S's deposit key, never to a reader (readers
 // pull it); scenario eph-revert-reads: a body only a reader holds, deposited by it, reaches a node
-// keeping S unread.
+// keeping S in a blind store.
 #[test]
 fn own_deposit_offered_to_store_sources_only() {
     let mut t = T::new();
@@ -425,7 +425,7 @@ fn a_writer_promotes_a_deposit() {
     use osis_base::{Role, Value};
     use osis_engine::Mutation;
     let (mut w, t, s) = three(Gives::Writes, 1);
-    // node 1 keeps the thing unread: the nodes share its kept unit
+    // node 1 keeps the thing in a blind store: the nodes share its kept unit
     let s = Unit::kept(s);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     w.power_off(2);
@@ -489,10 +489,10 @@ fn a_writer_promotes_a_deposit() {
 );
 }
 
-/// Node 1 (keeping S unread) goes away from both others, back once, and away again. With
+/// Node 1 (keeping S in a blind store) goes away from both others, back once, and away again. With
 /// `removed`, node 0 removes node 1 from the thing, and node 2 hears of it. Then node 2 (a writer
 /// left out of S's next rotation, standing at its head) writes with node 0 off: its entry is
-/// deposited, owed to the sources keeping S unread. The Deposit items node 2 sends as node 1 is
+/// deposited, owed to the sources keeping S in a blind store. The Deposit items node 2 sends as node 1 is
 /// back (node 2 withholds its entries from every stream, so nothing promotes the deposit). The
 /// setup up to node 1 away again is built once per process (`fixture_with`).
 fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
@@ -501,7 +501,7 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
     use osis_engine::Mutation;
     let (mut w, (t, s)) = crate::harness::fixture_with("deposits away and back", || {
         let (mut w, t, s) = three(Gives::Writes, 1);
-        // node 1 keeps the thing unread: the nodes share its kept unit
+        // node 1 keeps the thing in a blind store: the nodes share its kept unit
         let s = Unit::kept(s);
         w.cap = crate::harness::WIDE_CAP;
         w.partition(0, 1);
@@ -542,9 +542,9 @@ fn deposit_items_to_a_peer_back(removed: bool) -> u64 {
     osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "deposits: deposit item sent").map(|(.., n)| n).sum()
 }
 
-// spec/sync-deposits.md §1 (Sending: to each source of S keeping S unread), spec/sync-opens.md §6
+// spec/sync-deposits.md §1 (Sending: to each source of S keeping S in a blind store), spec/sync-opens.md §6
 // (outdated: judged in the step that applies the change, whether connected or not): a deposit owed to a
-// node keeping S unread goes there as it is back; written after that node's role ended while it
+// node keeping S in a blind store goes there as it is back; written after that node's role ended while it
 // was away, it goes nowhere.
 #[test]
 fn a_deposit_after_a_removal_while_away_goes_nowhere() {
@@ -580,7 +580,7 @@ fn a_deposit_flood_leaves_the_bounds() {
     }
 }
 
-// spec/sync-deposits.md §1 (Sending: to each source of S keeping S unread until that source takes
+// spec/sync-deposits.md §1 (Sending: to each source of S keeping S in a blind store until that source takes
 // it there, on each connection), spec/sync-opens.md §3 (Statements: stated before anything else of
 // the shared set): an own deposit goes on a connection of the record only once it runs the
 // shared set there; unanswered as its connection ends, it goes on the next; taken (answered 0), it goes
@@ -649,7 +649,7 @@ fn a_peer_never_answering_holds_nothing_across_reconnects() {
 
 // spec/sync-store.md §3 (Head: forks, every head epoch counts), §6 (A store moves): two admin
 // nodes of one account (0 and 2), apart, each rotate T's sync secret, so node 1 (another
-// account's sync grantee keeping S unread) stands on node 0's fork, which node 2's head lacks;
+// account's sync grantee keeping S in a blind store) stands on node 0's fork, which node 2's head lacks;
 // node 2 then removes node 1 on its own fork. Healed, the readers judge one head, and node 1,
 // served the removal, holds nothing of S.
 #[test]
@@ -676,7 +676,7 @@ fn a_store_on_a_fork_is_moved_past_its_removal() {
 }
 
 /// The fork setup: node 2 has made thing t (unit S) and node 1's account holds sync
-/// on it, told, node 1 keeping S unread; then nodes 0 and 1 are apart from node 2. Built once per
+/// on it, told, node 1 keeping S in a blind store; then nodes 0 and 1 are apart from node 2. Built once per
 /// process (`fixture_with`).
 fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
     use crate::harness::history::world_of;
@@ -686,7 +686,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
         let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
         let t = w.history.things[0].0;
         let s = Unit::kept(t);
-        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S unread");
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S in a blind store");
         assert!(!w.store(1).entries(&s).unwrap().is_empty(), "and holds its entries");
         w.partition(0, 2);
         w.partition(1, 2);
@@ -715,7 +715,7 @@ fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal() {
 
 // spec/sync-store.md §3 (Head: a rotation commit moves the head at each node that applies it,
 // a rotation whose keyset part loses validity stops counting), §6: node 0 makes T and gives node
-// 2's account admin and node 1's sync (node 1 keeps S unread). Apart from node 0, node 2 rotates
+// 2's account admin and node 1's sync (node 1 keeps S in a blind store). Apart from node 0, node 2 rotates
 // sync twice, the second time after node 0 removed it. Joined to node 1 alone, which holds the
 // removal, node 2's second rotation counts there for nothing: node 1 stays on node 0's head.
 // Without the removal (the control), node 1 is moved to node 2's head.
@@ -733,7 +733,7 @@ fn a_removed_admins_rotation_moves_no_store_holding_the_removal() {
         let c = w.node(2).account.unwrap();
         w.write(0, |e| e.grant(&t, &c, &crate::harness::grant(Role::Admin))).unwrap();
         w.run();
-        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S unread");
+        assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread), "node 1 keeps S in a blind store");
         w.partition(0, 2);
         w.partition(1, 2);
         w.flush();
@@ -763,7 +763,7 @@ fn a_removed_admins_rotation_moves_no_store_holding_the_removal() {
 }
 
 // spec/sync-store.md §6 (Role entries: taken on their own
-// signature): nodes 1 and 2 hold sync on node 0's T (both keep S unread). Node 2 off, node 0 steps
+// signature): nodes 1 and 2 hold sync on node 0's T (both keep S in a blind store). Node 2 off, node 0 steps
 // S; node 1 is moved. The one reader off, node 2 back: node 1 moves it to the new step (fails where a source serves an older-step store nothing recording
 // the later steps, or a store takes role entries on a stamp alone).
 #[test]
@@ -776,7 +776,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online() {
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
     for i in [1, 2] {
-        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Unread), "node {i} keeps S unread");
+        assert_eq!(w.engine(i).sync_holder(&s).unwrap(), Some(Holding::Unread), "node {i} keeps S in a blind store");
     }
     let before = w.store(0).head(&s).unwrap().map(|h| h.id());
     assert_eq!(w.store(2).head(&s).unwrap().map(|h| h.id()), before);
@@ -850,7 +850,7 @@ fn a_flood_of_role_commits_no_side_applies_is_held_whole_and_unlogged_at_a_reade
 
 // spec/sync-judgement.md §4 Giving a body (a reader's entries go as deposits wherever a stamp it
 // holds is not under the source's head): node 0 writes an ephemeral value, read by node 2 and
-// kept unread by node 1; node 0 rotates the mint admin's write secret (S's derived one moves, S steps) and goes off, with node 2
+// kept in a blind store by node 1; node 0 rotates the mint admin's write secret (S's derived one moves, S steps) and goes off, with node 2
 // apart from node 1 or beside it (it sees the head move), and node 1 restarts, losing the entry.
 // Node 2 meets node 1 again: its copy, stamped under the superseded write key, goes there as a
 // deposit.
@@ -861,7 +861,7 @@ fn a_reader_deposits_its_copy_under_a_superseded_stamp() {
     use osis_engine::Mutation;
     for apart in [true, false] {
         let (mut w, t, s) = three(Gives::Reads, 1);
-        // node 1 keeps the thing unread: the nodes share its kept unit
+        // node 1 keeps the thing in a blind store: the nodes share its kept unit
         let s = Unit::kept(s);
         let ak = Ak::new("u:e+.0").unwrap();
         let c = w.write(0, |e| {

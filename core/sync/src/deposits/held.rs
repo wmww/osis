@@ -8,7 +8,7 @@
 //! - a deposit under a unit this node reads and writes that `promotion` says read promotes:
 //!   kept from clearing (read stamps it in place, its own-store rule: one mechanism stamps what
 //!   this node logs under S);
-//! - an own deposit: offered (`offers`, to the sources keeping S unread) until stamped or gone.
+//! - an own deposit: offered (`offers`, to the sources keeping S in a blind store) until stamped or gone.
 //!
 //! Clearing: a writer of S keeps at most `DEPOSITS_WAITING` (and
 //! `DEPOSITS_WAITING_BYTES`) of the deposits in its own store it can do nothing with, judged

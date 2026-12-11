@@ -26,6 +26,9 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - No **team**: for an example say "an organization" or "a shared space"; for the concept, a holder or a realm.
 - **Chain**: grants by which one thing reads another through holders. Never a chain of mint admins (say "record chain") nor a commit's path.
 - **Entry** is a store's alone: never for a claim; no "claim set".
+- **Fork**: two lowerings each cutting the other off (spec/validity.md §5); a node is on a **side** of it. An **open fork** is one whose side would change the node's reading. Never "dispute" or "fight". Concurrent rotations giving one role two epochs at one `n` are an epoch's **forks** (spec/keys.md §1), another sense: say which where both could be meant.
+- **Blind store**: a node holding a thing with the sync secret only keeps it **in a blind store** (spec/sync.md §3); a node doing so is, by that, a blind store of it. Never "kept unread" or "keeper". "Unread" alone keeps its plain sense (an unread unit, `Unread`).
+- **Holders** are things (an actor), keys and the public: never a "group" as a holder or "a group's members". A thing others hold roles through is a thing; say how they hold it.
 - **Locator**: it grants the public nothing. Its **reaches** is the one defined sense of "reach"; otherwise the plain verb, never a role or a relation between things (say what holds what).
 
 ## App words

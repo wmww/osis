@@ -68,7 +68,7 @@ pub(super) enum Op {
     Add(Unit, BlobId, Option<Shown>),
     Remove(Unit, BlobId),
     Head(Unit, SrcHead),
-    /// The source joined S keeping it unread (a store source, spec/sync-opens.md §4) or not.
+    /// The source joined S keeping it in a blind store (a store source, spec/sync-opens.md §4) or not.
     Kept(Unit, bool),
     /// Told on a connection (under `Source::Conn` only).
     Full(Unit, bool),
@@ -303,7 +303,7 @@ impl Known {
         self.read(home(src), |t| Ok(source::get(t, src, HEAD, s, b"")?.and_then(|v| crate::types::src_head_of(&v))))
     }
 
-    /// Whether the source keeps S unread, as it last joined S (`Op::Kept`): kept with what its
+    /// Whether the source keeps S in a blind store, as it last joined S (`Op::Kept`): kept with what its
     /// stream showed, so it reads alike while the source is away and after a restart.
     pub fn kept(&self, src: Source, s: &Unit) -> bool {
         self.read(home(src), |t| Ok(source::get(t, src, KEPT, s, b"")? == Some(vec![1])))

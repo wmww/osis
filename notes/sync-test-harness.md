@@ -5,7 +5,7 @@
 
 ## Architecture
 - **One world, one thread.** `World` holds nodes, a link fabric (`Net`), one manual clock (per-node skew, `skew(i, ms)`) and a seeded rng. Rule tests use seed 0 (notes/testing.md, Conventions).
-- **One node type.** A world node is engine, store and sync as the product runs them; a node keeping S unread is an ordinary node granted sync through the ordinary flow.
+- **One node type.** A world node is engine, store and sync as the product runs them; a node keeping S in a blind store is an ordinary node granted sync through the ordinary flow.
 - **Hostile peers are scripts** (`lies.rs`): `lie(i, Some(Lie))` passes node i's outgoing frames through a lie and the real encoder (`Hold`, `Unanswering`, `Unreporting`, `Withhold`, `Forget`, `Full`, `RefuseRoles`); it signs only with its own keys and the node itself stays honest. No fabric knob changes content.
 - **Every output is applied in one place**: `World::deliver` steps a node and hands its outputs to `osis_sync::apply` (notes/sync-driver.md, The step). No test calls `handle`.
 - **Determinism.** A world is a function of its seed; sync's product code keeps no hashed collection (tools/policy.py `sync_hashed`), since one iterated into an action order reorders rng draws. Every fourth differential seed plays twice and must trace identically.

@@ -1,6 +1,6 @@
 ---- MODULE ForkUndecided ----
 \* Study copy of ForkGrant with a third node Dan, holding Y like Bob and Carol,
-\* that holds the fight with no order: undecided (ds = "u") until it chooses
+\* that holds the fork with no order: undecided (ds = "u") until it chooses
 \* (UChoose). Undecided: the walk is the plain walk (z's roles), and both fork
 \* lowerings count as not held, so every keyset naming either (xo, xq) is not
 \* taken in and every epoch naming one is excluded. Dan seals X at no keyset.
@@ -8,14 +8,14 @@
 \* blocked, recording X left out with cause r2, which it then excludes itself),
 \* "own" (an undecided node makes no `keys.0` part it would exclude), or
 \* "unread" (issues/no-order-takes-the-backdaters-side.md, the thing does not
-\* read: an undecided node keeps every thing in the fight's reach unread, as a
+\* read: an undecided node keeps every thing in the fork's reach unread, as a
 \* store does: it reads, writes, rotates, re-seals and grants nothing there.
 \* The reach: X and every thing X holds a role on, so Y from when Dan holds a
 \* grant of X on it).
 \* notes/forks-principle.md (Roles and keys; A box put later): grants of the
 \* forked holder made on each side, and what a box put at an epoch after its
 \* rotation commit does. Account X = {P, Q, O}: P removes Q (rp), Q's side
-\* removes P (r2). Keysets of X: x1 (before the fight: P, Q), xo (side p's,
+\* removes P (r2). Keysets of X: x1 (before the fork: P, Q), xo (side p's,
 \* naming rp: P; valid on both sides, excluded at z), xq (side z's, naming r2:
 \* Q; invalid at p). Doc Y, written and rotated by Bob (sided p) and Carol
 \* (sided z), each valid on both sides. X holds nothing on Y until a node in
@@ -29,13 +29,13 @@
 \* that lowering (xrec) and is recorded, not left out with nothing recorded.
 \* Late (what a box put later does):
 \*  "names" (the rule: one naming a keyset that names a fork lowering its
-\*    epoch does not name is stale, at every node holding the fight; nobody
-\*    holding the fight puts one, the rotation it makes due boxes X in its
+\*    epoch does not name is stale, at every node holding the fork; nobody
+\*    holding the fork puts one, the rotation it makes due boxes X in its
 \*    rotation commit),
 \*  "waits" (built before this model: stale only where its keyset waits, the
 \*    other side),
-\*  "sealer" (waits, and a node holding the fight puts none: the rule read at
-\*    sealing only, a box put before its author held the fight never stale),
+\*  "sealer" (waits, and a node holding the fork puts none: the rule read at
+\*    sealing only, a box put before its author held the fork never stale),
 \*  "text" (a box at an excluded keyset is not stale),
 \*  "exclude" (waits, and an epoch a held box of which names a keyset not
 \*    taken in is excluded), "nocarry" (waits, and no history carries one).
@@ -43,7 +43,7 @@
 \*   keyset of X for the role).
 \* Reach: Stale reads the boxes of every held epoch whose history gives the
 \*   epoch (TRUE, an earlier draft) or the epoch's own (FALSE, the rule).
-\* Ign: nodes that do not hold the fight at first (they hold their own side's
+\* Ign: nodes that do not hold the fork at first (they hold their own side's
 \*   keyset and take nothing naming the other's until they learn).
 \* ZRule (a grant through X's grant, notes/forks-principle.md, Build plan): a
 \*   member of X on a side grants Z read on Y through a held grant of X
@@ -63,9 +63,9 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Late, Seal, Reach, Grants, Ign, MaxR, MaxS, MaxW, QY, ZRule, RotRule, URot, UChoose, Writers, EndW
-\* EndW (issues/no-order-takes-the-backdaters-side.md, a fight ends when a party
+\* EndW (issues/no-order-takes-the-backdaters-side.md, a fork ends when a party
 \* is removed on every side): "none", or the side whose lowering wins once a
-\* node holds the removal ending the fight (en): it then reads as that side,
+\* node holds the removal ending the fork (en): it then reads as that side,
 \* its own or chosen side dropped, an undecided node decided.
 VARIABLES ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds, en
 
@@ -80,7 +80,7 @@ SealK(n) == CASE SideOf(n) = "p" -> "xo" [] SideOf(n) = "z" -> "xq" [] OTHER -> 
 \* ye: Y's epochs, by rotation commit (mem: the side of the member of X that
 \* made it through grant via, or "none"). bc: the commits putting boxes later
 \* (grants and re-seals). hy, hc: what each node holds of them. kn: the nodes
-\* holding the fight. wr: writes. nr, ns: rotations and re-seals made.
+\* holding the fork. wr: writes. nr, ns: rotations and re-seals made.
 \* zg: grants to Z ([s: the granting member's side, path: X's grant]); hz:
 \* what each node holds of them; zb: the nodes that sealed Z ([n, own: X's
 \* grant on its path made on n's side]); one grant to Z per side, one seal per node.
@@ -133,7 +133,7 @@ LeftOut(n, e) == HoldsX(n) /\ XBoxes(n, e) = {} /\ ye[e].xrec = "none"
 Blocked(n, e) == StaleAt(n, e) \/ LeftOut(n, e)
 \* the left-out record of an undecided node names r2 (the cause of x1's block in the plain walk)
 RecK(n) == IF SideOf(n) = "u" THEN "xq" ELSE SealK(n)
-\* Y is in the fight's reach at n: n holds a grant of X on it
+\* Y is in the fork's reach at n: n holds a grant of X on it
 Unread(n) == URot = "unread" /\ SideOf(n) = "u" /\ HoldsX(n)
 RotOK(n) == /\ URot = "free" \/ SideOf(n) # "u" \/ ~(HoldsX(n) /\ ~KeyHolder(n))
             /\ ~Unread(n)
@@ -163,7 +163,7 @@ GrantX(n) ==
   /\ n \in Grants /\ ~\E i \in DOMAIN bc : bc[i].grant /\ bc[i].by = n
   /\ Put(n, Cur(n), TRUE)
   /\ UNCHANGED <<en, ye, hy, kn, wr, nr, ns, zg, hz, zb, ds>>
-\* a node holding the fight puts no box it reads as stale
+\* a node holding the fork puts no box it reads as stale
 MayPut(n, e) == ~(n \in kn /\ Late \in {"names", "sealer"} /\ ~Names(e, SealK(n)))
 ReSeal(n) ==
   /\ KeyHolder(n) /\ ns[n] < MaxS
@@ -178,7 +178,7 @@ Write(n) ==
                          reach |-> BoxesAt(n, e) # {}, gx |-> HoldsX(n),
                          unB |-> (DOMAIN bc) \ hc[n], unE |-> (DOMAIN ye) \ hy[n]]}
   /\ UNCHANGED <<en, ye, bc, hy, hc, kn, nr, ns, zg, hz, zb, ds>>
-\* what names the other side's keyset brings the fight with it
+\* what names the other side's keyset brings the fork with it
 DeliverY(n) == \E e \in (1..Len(ye)) \ hy[n] :
   /\ ye[e].lists \subseteq hy[n] /\ (ye[e].mem # "none" => ye[e].via \in hc[n])
   /\ (Other(n, ye[e].xbox) \/ Other(n, ye[e].xrec)) => n \in kn
@@ -224,7 +224,7 @@ Next == \/ \E n \in YN : GrantX(n) \/ ReSeal(n) \/ Rot(n) \/ Write(n) \/ Deliver
 Spec == Init /\ [][Next]_vars
 
 Opens(x, B, E) == Hist({e \in E : ye[e].xbox \in KeysOf(x) \/ (ye[e].mem # "none" /\ Member(ye[e].mem) = x)} \cup UNION {bc[i].es : i \in {i \in B : bc[i].k \in KeysOf(x)}})
-\* NoLeak: a write made holding the fight, under an epoch its writer held a box
+\* NoLeak: a write made holding the fork, under an epoch its writer held a box
 \* to X at, is read by no party the writer's side removed, through any box or
 \* epoch ever made but those that had not reached the writer. A write under
 \* an epoch with no box to X at its writer is shared: each side hands it on
@@ -234,7 +234,7 @@ NoLeak == \A c \in wr : c.k => \A x \in RemovedSet(c.s) : ~Reads(x, c)
 \* UNoBox: an undecided node boxes X nowhere
 UNoBox == /\ \A e \in DOMAIN ye : ye[e].s = "u" => ye[e].xbox = "none"
           /\ \A i \in DOMAIN bc : bc[i].s # "u"
-\* UUnread: an undecided node writes nothing on a thing in the fight's reach
+\* UUnread: an undecided node writes nothing on a thing in the fork's reach
 UUnread == \A c \in wr : c.s = "u" => ~c.gx
 \* UNoWrite: an undecided node writes nothing under an epoch reaching X
 UNoWrite == \A c \in wr : c.s = "u" => ~c.reach
@@ -244,13 +244,13 @@ Quiet == \A n \in YN : nr[n] <= QY
 Settled == /\ kn = YN /\ (EndW # "none" => \A n \in YN : en[n]) /\ \A n \in Grants : \E i \in DOMAIN bc : bc[i].grant /\ bc[i].by = n
            /\ \A n \in YN : hy[n] = DOMAIN ye /\ hc[n] = DOMAIN bc /\ ~(Due(n) /\ RotOK(n)) /\ ~ENABLED ReSeal(n)
 LiveW == Settled => \A n \in YN : SideOf(n) # "u" => \E e \in Cur(n) : ~Blocked(n, e)
-\* each side's current epochs still give the epoch from before the fight
+\* each side's current epochs still give the epoch from before the fork
 Kept == Settled => \A n \in YN : 1 \in Hist(Cur(n))
 \* a side's member of X reads every write that counts on its side
 Readable == Settled => \A n \in YN : KeyHolder(n) =>
               \A c \in wr : ~EDrop(n, c.e) => c.e \in Opens(Member(SideOf(n)), hc[n], hy[n])
 \* NoGain: a party reads no write of Y while no node of its side granted X: a
-\* grant made on the other side, and a fight, give it nothing to read
+\* grant made on the other side, and a fork, give it nothing to read
 SideGrant(s) == \E i \in DOMAIN bc : bc[i].grant /\ bc[i].s = s
 NoGain == \A s \in {"p", "z"} : ~SideGrant(s) => \A c \in wr : c.e \notin Opens(Member(s), DOMAIN bc, DOMAIN ye)
 \* RotLive: settled, a member's rotation through its own side's grant is taken in there

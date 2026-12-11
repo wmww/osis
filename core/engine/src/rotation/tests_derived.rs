@@ -309,7 +309,7 @@ fn a_grant_outside_the_mint_admin_freezes_the_derived_sync_epoch() {
 }
 
 // spec/keys.md §3 Derived epochs (A boxed role; Holders, Stale), spec/sync-store.md §3 (Head);
-// model depcarry `C_box`, control `E_mixed`. Peer 1's node keeps D unread at sync, outside M. M
+// model depcarry `C_box`, control `E_mixed`. Peer 1's node keeps D in a blind store at sync, outside M. M
 // rotates sync: D's frozen sync epoch's box to M goes stale, at peer 0 and peer 1 alike, and D's
 // sync follows no epoch of M: peer 1's head is unmoved, and peer 0's role duties rotate D's sync
 // random, after which both heads agree.

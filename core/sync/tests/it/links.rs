@@ -441,7 +441,7 @@ fn a_link_redeemer_and_its_sharer_hold_each_others_keys() {
 // spec/links.md §2 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
 // role: its own things' effective role, through the holders on the way): node 0 makes T and a link
 // to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
-// `chat relay` and its host's `osis hold`), so it keeps K unread; node 2 redeems while it reaches
+// `chat relay` and its host's `osis hold`), so it keeps K in a blind store; node 2 redeems while it reaches
 // node 1 only, and reads T.
 #[test]
 fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
@@ -463,7 +463,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
         e.commit(m).unwrap();
     });
     w.run();
-    assert!(w.engine(1).get(&t, &value_ak()).unwrap().is_none(), "node 1 keeps T unread");
+    assert!(w.engine(1).get(&t, &value_ak()).unwrap().is_none(), "node 1 keeps T in a blind store");
     w.partition(0, 2);
     assert_eq!(w.redeem(2, &link), Waiting::Pending);
     w.run();

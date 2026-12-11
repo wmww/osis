@@ -90,7 +90,7 @@ pub(crate) struct Certified {
     /// Per opened unit, the records its thing's role entries' evidence names
     /// (`Certs::role_records`).
     pub(crate) role_records: Stamped<Unit, Arc<BTreeSet<Tid>>>,
-    /// Per opened thing unit, what a node keeping its thing unread reads of its certificates
+    /// Per opened thing unit, what a node keeping its thing in a blind store reads of its certificates
     /// (`Certs::walk`).
     pub(crate) walk: Stamped<Unit, Arc<crate::per_unit::Walk>>,
 }

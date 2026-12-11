@@ -803,7 +803,7 @@ impl Engine {
 
     /// The secret a certificate blob (a certificate copy, a header-only copy, a record blob:
     /// `cert`; `c` its commit and parts, if any) is wrapped under at a unit of
-    /// `g` (spec/crypto.md §4 Who wraps under what). One a node keeping `g` unread reads
+    /// `g` (spec/crypto.md §4 Who wraps under what). One a node keeping `g` in a blind store reads
     /// (`Certs::walk`: the evidence of `g`'s role entries, its holders' public key records): the
     /// roles secret of its certificate epoch, the least epoch a held commit giving sync epochs whose evidence
     /// holds it is wrapped under (`cert_epochs`), else of the newest current sync epoch, so a
@@ -830,7 +830,7 @@ impl Engine {
     }
 
     /// The role whose epochs certificate `cert` of `g`'s units (carrying `parts` of its
-    /// commit) goes under (`cert_wrap_secret`): sync where a node keeping `g` unread reads it
+    /// commit) goes under (`cert_wrap_secret`): sync where a node keeping `g` in a blind store reads it
     /// (`Certs::walk`), else read. A kept unit carries no certificate the walk reads
     /// (`Engine::bodies_for`, `Engine::certificate_records`), so its are all read's.
     fn cert_role(&mut self, g: &Tid, cert: Cert<'_>, parts: &[usize]) -> Result<Role> {
@@ -838,7 +838,7 @@ impl Engine {
         let walk = self.core.certified.walk.get(&crate::sync::Unit::thing(*g)).cloned().unwrap_or_default();
         let walked = match cert {
             // the walk's excerpt on `g` itself (a readable excerpt): `g`'s role entries, which a node
-            // keeping `g` unread reads
+            // keeping `g` in a blind store reads
             Cert::Copy(id) if self.own_walk_excerpt(g, id, parts) => true,
             Cert::Copy(id) => walk.reads(id, parts),
             Cert::Records(rs) => rs.iter().all(|r| walk.records.contains(r)),
@@ -1113,7 +1113,7 @@ impl Engine {
                 k.epochs[1] = Some(ep);
             }
         }
-        // kept unread: a held sync secret whose key the head bears
+        // kept in a blind store: a held sync secret whose key the head bears
         if k.sync.is_none()
             && let Some((ep, s)) = self.core.unread(g).secrets.iter().find(|(_, s)| head.keys(RoleKey::Sync).iter().any(|pk| crate::per_unit::unread::sync_key(s) == pk.to_bytes()))
         {

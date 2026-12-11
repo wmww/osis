@@ -7,25 +7,25 @@ Test conventions: notes/sync-test-harness.md (one harness, one fast test per spe
 
 ## Reference graph properties with no sync world test
 Each needs a sync world (three nodes, contacts or siblings, deposits) unless it says otherwise.
-- Security on a recording world (`w.record`; the old metadata and shred modules are in git at e499872aa^ core/sync/tests/it): a node keeping S unread holds in clear, live or overwritten, no value, map key, content or core AK, role secret, or writer's node tid or signing key, and every blob it keeps has a Padmé length (by hand: what an attack on its whole device decrypts holds none of them but the core AKs its own things carry); a purge reaching a reader while away, and a dropped blob's wraps and key row (one unit or several), leave nothing the forensic attack recovers; a crash at every write of sync's forget (notes/test-security.md).
+- Security on a recording world (`w.record`; the old metadata and shred modules are in git at e499872aa^ core/sync/tests/it): a node keeping S in a blind store holds in clear, live or overwritten, no value, map key, content or core AK, role secret, or writer's node tid or signing key, and every blob it keeps has a Padmé length (by hand: what an attack on its whole device decrypts holds none of them but the core AKs its own things carry); a purge reaching a reader while away, and a dropped blob's wraps and key row (one unit or several), leave nothing the forensic attack recovers; a crash at every write of sync's forget (notes/test-security.md).
 - Across a node removal: a reader outside the account keeps reading its writes, and the removed node's deposit under the account's unit is refused once the removal's rotation moves the head there (engine `flows::a_removed_reader_deposits_under_no_head_past_its_removal`).
 
 ## Scenarios from the old sync's issues
 Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry-holds-label-unsettled` for the one named by unit).
 - unsettled-judgment-tests: a judgement staged while a fetch is out: a blob losing as needed whose extra delta dropped as covered is not deleted by a node fetching the cover; a body killed by a write the holder lacks stays until its cover is there; a purged delta dropped as covered leaves at once without a carrier.
 - must-carry-liveness: deleter and holder judge a part's liveness differently (a later write only one holds): no delete and log-again loop past the bounded once.
-- freed-chunk-other-thing: a hostile writer of t1 frames a t1 node over t2's chunks; an honest writer holding that node but not the chunks drops the body, and the store keeping S unread keeps t2's chunks (needs a hook delaying the writer's fetch of chosen blobs, not its Delete; tested at engine `retention::freed` and `store::a_delete_naming_a_salt_takes_only_a_blob_bearing_it`).
+- freed-chunk-other-thing: a hostile writer of t1 frames a t1 node over t2's chunks; an honest writer holding that node but not the chunks drops the body, and the store keeping S in a blind store keeps t2's chunks (needs a hook delaying the writer's fetch of chosen blobs, not its Delete; tested at engine `retention::freed` and `store::a_delete_naming_a_salt_takes_only_a_blob_bearing_it`).
 - chunk-of-forgotten-commit: a source showing a piece again after it was deleted through the freed set (a lost answer) gets it judged and deleted.
 - reader-copy-linked-blobs: a body whose only copies are at readers comes back with its linked chunk, tree-node and page blobs.
 - promote-covered-only-deposit: a deposit whose parts a held snapshot carries is not promoted (deposits' act is tested on fake facts; the engine's `promotable` answer is not).
-- host-takes-inline-before-owed: a node keeping S unread logs a removal before content announced after it, even when the content's bytes come inline first (spec/keys.md §13 Rotation duties).
+- host-takes-inline-before-owed: a node keeping S in a blind store logs a removal before content announced after it, even when the content's bytes come inline first (spec/keys.md §13 Rotation duties).
 - relink-queue-lost-at-restart, pass-sources-restart: a restart forgets no chunk repair and drops no source a removal's wait counts.
 - pulled-refusal-lost: a refusal of a pulled entry lost with its connection is learned again on reconnect.
 - stranded-holder-unread: a node holding a thing at sync only sends stranded reports and re-seals with no keyset it does not follow.
 - listing-horizon-tests-isolation: a listing past the deletion horizon is checked with an entry the reader cannot judge (a certificate copy) deleted while it is away.
 - lan-replaces-relay-flaky: a LAN route replacing a relayed connection comes up at the first announcement, not its 30 s repeat.
 - Counted at n and 10n: dropping F entries past a source's delete rate sends O(F) items in all (delete-resend-past-rate); a write killing one body under purge on replace judges O(1) entries (kill-judges-unit-entries); one step flat in things held (sync-step-cost); one connection's flood of inputs delays another source by a few reads (host-hub-stall; sources a transport cannot tell apart are one source to it).
-- forged-section-at-store (unopened-section-forgery): a reader's blob of a genuine commit with junk in a section a writer cannot open, planted at a store keeping S unread with a lower blob ID: the store keeps the genuine blob, and a reader opening that section syncing only through the store reads the commit (needs a harness hook placing a hostile node's own entry; the rule is tested at the engine rows and the pure judgement).
+- forged-section-at-store (unopened-section-forgery): a reader's blob of a genuine commit with junk in a section a writer cannot open, planted at a store keeping S in a blind store with a lower blob ID: the store keeps the genuine blob, and a reader opening that section syncing only through the store reads the commit (needs a harness hook placing a hostile node's own entry; the rule is tested at the engine rows and the pure judgement).
 - no-server-audit: its 37-row feature table again, with only nodes that sometimes reach each other (no relay, no internet, no node at a fixed address).
 - Client port: tracking reads of `role_on`, `holders`, `backlinks` and `stream` follow a thing at a connected node (tracked-read-port).
 
@@ -36,11 +36,11 @@ Each readable with `git show e1bafb8ca^:issues/<name>.md` (`refused-memory-entry
 - `Live::fresh` (held blobs handed to `Engine::seal_body`): no World test; a mutation passing none fails no osis-sync test (the engine's `rotation::tests_reseal::facade_*` cover the contract). Cheapest found: a purge of one thing's part of a commit spanning two things, the other thing's section then logged again verbatim.
 
 - The facade's waits (notes/sync-facade.md, Pending): a world for a refused box freed by room.
-- Whether a node keeping the target unread needs its own grant's grant write for the lost-access rule.
+- Whether a node keeping the target in a blind store needs its own grant's grant write for the lost-access rule.
 - A new node syncing a unit catching up from the stub it carries.
 - Provisional verdicts (spec/commits.md §4): no world or differential where a delete or promotion on partial evidence (a lowering not yet arrived) would lose a write; `read::a_delete_resting_on_a_verdict_waits_*` and `read::a_deposit_is_promoted_only_past_a_complete_pass` test the wait on a fake ground.
 
-- **A keeper that misbehaves**: node 2 keeping thing 0 unread refuses every role entry (`Lie::RefuseRoles`), says it is full, or lies in its own log (shows what it adds as deleted, or hides it); through a removal, a rotation and a grant again, node 1 still reads every write and holds its closure (spec/sync-judgement.md §4 Role entries first, spec/sync.md §2). A sync `World` hand test per lie.
+- **A blind store that misbehaves**: node 2 keeping thing 0 in a blind store refuses every role entry (`Lie::RefuseRoles`), says it is full, or lies in its own log (shows what it adds as deleted, or hides it); through a removal, a rotation and a grant again, node 1 still reads every write and holds its closure (spec/sync-judgement.md §4 Role entries first, spec/sync.md §2). A sync `World` hand test per lie.
 - **A device failing under sync**: a node whose sync fails (`Fault::Unsynced`) before a power loss, or that loses power at its n-th durable write in the middle of an exchange, still converges and holds its closure (spec/sync-store.md §5). The world fails single writes within a network run (`run_failing`) and loses power only between steps: both wait on issues/failing-device-keeps-syncing.md (a crash inside a run storms; `Unsynced` leaves a call's outcome unknown, which the log cannot judge yet). Engine `crash::` covers one node alone.
 - **Syncing a thing again after its release**: `growth::` checks that releasing everything returns a node's storage to a fresh node's (notes/node-closure.md, Storage owners), not that a node reached again by a strong after its release reads (values, roles, forks and their sides) what a node of the same account syncing the thing for the first time reads, per arm (`two_as_fresh` worlds). A side recorded before the release goes with its removal (spec/validity.md §5.2 Sides), so the re-synced node judges it afresh.
 
@@ -58,7 +58,7 @@ Names from `git show 28641727e`; each goes through the facade.
 - Cross-node rules other notes list as awaiting sync tests: retention dating (notes/engine-retention-dating.md), destruction (notes/expiry-creation-design.md), paged scale checks (notes/engine-paged.md).
 
 ## Simulations still missing
-- A rotation of the granter's account thing leaves its grant counted at a node keeping S unread (sync-only-chain).
+- A rotation of the granter's account thing leaves its grant counted at a node keeping S in a blind store (sync-only-chain).
 - Connections and shared-set work counted at 10^2 and 10^3 LAN nodes (every LAN announcer is dialed).
 - Both ends of a connection agree on each stream join (a check that would have named refused-join causes at once).
 - A refreshed ephemeral value (a cursor rewritten before its expiry) read through a node whose clock is before the old value's expiry.

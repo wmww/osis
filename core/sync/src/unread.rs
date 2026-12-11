@@ -1,6 +1,6 @@
-//! Judgement for kept-unread units (spec/sync-judgement.md §6, spec/sync-set.md §3).
+//! Judgement for units in a blind store (spec/sync-judgement.md §6, spec/sync-set.md §3).
 //!
-//! Principle: a node keeping S unread holds the sync secrets of S's thing that its boxes give and
+//! Principle: a node keeping S in a blind store holds the sync secrets of S's thing that its boxes give and
 //! those it held when it stopped reading (spec/sync.md §3), and S's head as the engine judges it
 //! from S's role parts (the store's served head). It keeps S while a head sync key is one a
 //! held secret derives; at a head whose sync keys none derives it drops its copy and keeps
@@ -9,7 +9,7 @@
 //! entry carrying its claim, which it takes (spec/sync-judgement.md §6 Stops).
 //! Leaving is `leave`'s: S is kept here while it waits there. Model: the NetKeep TLA model (removed; git history).
 //!
-//! Work follows change: the units this node syncs kept unread (`set::SyncsFollow`, O(moved)),
+//! Work follows change: the units this node syncs kept in a blind store (`set::SyncsFollow`, O(moved)),
 //! and each S's judgement through one `Effects` key that reads its secrets and head by key, so a
 //! head move or a box judges only its own S.
 //!
@@ -26,7 +26,7 @@ use osis_blob::{Head, HeadId};
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-/// What a node keeping S unread opens and acts with, from its held sync secrets and its store's head
+/// What a node keeping S in a blind store opens and acts with, from its held sync secrets and its store's head
 /// (spec/sync-opens.md §4 Admissible: the sync proof of a head sync key).
 #[derive(Clone, Debug)]
 pub struct UnreadCredentials {
@@ -53,7 +53,7 @@ impl PartialEq for UnreadCredentials {
     }
 }
 
-/// One S kept unread as of the last settle.
+/// One S kept in a blind store as of the last settle.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kept {
     /// Its head names no sync key a held secret derives (spec/sync-judgement.md §6; stranded,
@@ -107,7 +107,7 @@ pub fn judge(j: &Judged) -> Kept {
 pub struct Unread {
     /// The units this node syncs.
     syncs: crate::set::SyncsFollow,
-    /// Each S kept unread (listed, or leaving and waiting).
+    /// Each S kept in a blind store (listed, or leaving and waiting).
     followed: BTreeSet<Unit>,
     judged: Effects<Unit, Kept>,
     kept: Stamped<Unit, Kept>,
@@ -126,12 +126,12 @@ impl std::fmt::Debug for Unread {
 }
 
 impl Unread {
-    /// What S shows and tests while it is kept unread (stamped read).
+    /// What S shows and tests while it is kept in a blind store (stamped read).
     pub fn credentials(&self, s: &Unit) -> Option<Arc<UnreadCredentials>> {
         self.kept.get(s).and_then(|k| k.credentials.clone())
     }
 
-    /// Whether S is kept unread here and stranded (stamped read).
+    /// Whether S is kept in a blind store here and stranded (stamped read).
     pub fn stranded(&self, s: &Unit) -> bool {
         self.kept.get(s).is_some_and(|k| k.stranded)
     }

@@ -15,7 +15,7 @@
 //!   `record_gone`), and the connection per source (`Moved::Taken`, `Released`): S's sources are
 //!   its members whose record a connection holds, read where asked, so a reconnect moves only
 //!   what reads that record's connection;
-//! - lacking counts per (S, source keeping S unread): the stamped entries here its stream did
+//! - lacking counts per (S, source keeping S in a blind store): the stamped entries here its stream did
 //!   not show and this node did not see deleted there (spec/sync-status.md §1: a source lacks
 //!   only what it would pull, and its tombstone refuses a deleted one);
 //! - per own commit under a read S: held elsewhere (§2), recorded on the entry durably
@@ -91,7 +91,7 @@ impl Src {
 pub struct SourceStatus {
     pub src: Src,
     pub caught_up: bool,
-    /// Stamped entries here its stream did not show (sources keeping S unread; 0 for readers).
+    /// Stamped entries here its stream did not show (sources keeping S in a blind store; 0 for readers).
     pub lacking: u64,
     pub full: bool,
     pub refusing: bool,
@@ -111,7 +111,7 @@ pub struct SyncStatus {
     pub holding: Option<Holding>,
     /// Its sources, by connection: none is unconnected.
     pub sources: BTreeMap<ConnId, SourceStatus>,
-    /// Stranded here (spec/sync-status.md §4 Stranded): kept unread at a head past its keys, or read and
+    /// Stranded here (spec/sync-status.md §4 Stranded): kept in a blind store at a head past its keys, or read and
     /// heard out holding no current read secret (`Status::strandings`).
     pub stranded: bool,
     /// While a complete pass of S waits: the recorded peers it waits for.
@@ -186,7 +186,7 @@ pub trait Ground: Net {
     /// The units this node syncs (`Store::syncs`: the sync set, and each leaving one while it
     /// waits), whole.
     fn syncs(&mut self) -> Arc<SyncSet>;
-    /// The entries of S here a source keeping S unread would pull: the stamped ones.
+    /// The entries of S here a source keeping S in a blind store would pull: the stamped ones.
     fn stamped(&mut self, s: &Unit) -> Result<Vec<BlobId>>;
     /// Whether that source holds `b` present under S (streams' `knows`).
     fn knows(&self, at: Source, conn: ConnId, s: &Unit, b: &BlobId) -> bool;
@@ -589,7 +589,7 @@ impl Status {
         Ok(acted)
     }
 
-    /// The projection of the units this node syncs: a row per S held, read or kept unread (§3), and own commits
+    /// The projection of the units this node syncs: a row per S held, read or kept in a blind store (§3), and own commits
     /// followed per read S. A unit leaving the set takes its pass and its row with it, unless
     /// another module still wants that pass.
     fn sync_set(&mut self, g: &mut impl Ground) -> Result<()> {
@@ -710,7 +710,7 @@ impl Status {
         moved.insert(c);
     }
 
-    /// Lacking counts per (S, source keeping S unread): O(S's stamped entries) per change of
+    /// Lacking counts per (S, source keeping S in a blind store): O(S's stamped entries) per change of
     /// what that source showed or of S's entries here.
     fn count_lacking(&mut self, g: &mut impl Ground) -> Result<()> {
         for k in self.lacking_fx.due() {

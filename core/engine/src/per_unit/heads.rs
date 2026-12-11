@@ -86,21 +86,21 @@ fn derived_write_keys(tx: &mut Tx<'_>, t: &Tid) -> Result<Vec<osis_crypto::Verif
 }
 
 impl Core {
-    /// Whether this node holds a sync secret of `g` for its role (without one, kept unread, its
+    /// Whether this node holds a sync secret of `g` for its role (without one, kept in a blind store, its
     /// head is not established).
     pub(crate) fn holds_own_sync(&self, g: &Tid) -> bool {
         self.epochs(g).is_some_and(|e| e.sync.holds_for_role()) || self.unread(g).holds_any()
     }
 
     /// Whether the secrets of `g` held here for a role are sync secrets alone (one at least): it reads no
-    /// grant of `g`, so it keeps `g` unread, judged by its head (spec/sync.md §3, spec/sync-judgement.md
+    /// grant of `g`, so it keeps `g` in a blind store, judged by its head (spec/sync.md §3, spec/sync-judgement.md
     /// §6).
     pub(crate) fn holds_sync_alone(&self, g: &Tid) -> bool {
         let others = self.ix.secrets.get(g).is_some_and(|e| osis_keys::ROLES.iter().any(|r| *r != osis_base::Role::Sync && e.role(*r).holds_for_role()));
         self.holds_own_sync(g) && !others
     }
 
-    /// Whether `g`'s head here is established (spec/sync-store.md §4): not kept unread
+    /// Whether `g`'s head here is established (spec/sync-store.md §4): not kept in a blind store
     /// (`holds_sync_alone`) without the secret of a current sync epoch held for its role (one for
     /// reading only judges nothing of how the node holds `g`, spec/keys.md §9). `None` where its
     /// record is not held.

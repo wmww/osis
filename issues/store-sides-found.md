@@ -1,5 +1,5 @@
 # A store's sides are enumerated
-> Summary: A node keeping a thing unread tries every assignment of trust over the forks reaching it up to `SIDES_MAX`, so a side trusting seven or more of them goes unserved, and a removed admin adds forks by signing backdated lowerings. An arbitrary cap an attacker can push toward: a bug. Direction: judge each operation by the side its own epoch names (modelled, `ForkNamed`), which rests on one claim about blocked epochs not yet tested.
+> Summary: A node keeping a thing in a blind store tries every assignment of trust over the forks reaching it up to `SIDES_MAX`, so a side trusting seven or more of them goes unserved, and a removed admin adds forks by signing backdated lowerings. An arbitrary cap an attacker can push toward: a bug. Direction: judge each operation by the side its own epoch names (modelled, `ForkNamed`), which rests on one claim about blocked epochs not yet tested.
 > Priority: normal
 > Tags: engine, sync, keys, security
 
@@ -9,7 +9,7 @@ notes/store-sides-design.md (`SIDES_MAX`). Models: core/test/tla/forks/README.md
 - **An epoch's own side**: its side of each fork its names give (spec/keys.md §5), and, for each fork on its rotation commit's stated path (spec/keys.md §9 Established, the path condition: one path per epoch), the side under which that path holds, for validity and for keys (the grants it runs through taken in for keys, which reads the boxes and records of their writes, `members::commit_rests`). Every other fork is read the store's own way; any fixed choice gives the same answers.
 - **Head**: an epoch is a head at the store where it is a head on its own side.
 - **Each operation by the side of the epoch it names**: a stamp by its key's epoch; an open, and the peer's role on the thing, by its sync epoch; a Delete under key k where the entry's epoch is established on k's epoch's side, or not established even on its own; a role entry by its commit's own side.
-- **Head rule**: at a node keeping a thing unread, an epoch blocked by a fork's departure is no head, as one blocked by a departure from the thing itself already is.
+- **Head rule**: at a node keeping a thing in a blind store, an epoch blocked by a fork's departure is no head, as one blocked by a departure from the thing itself already is.
 
 No enumeration and no `SIDES_MAX`: one walk and trial per distinct own side among the held epochs and role commits, per change of the thing's grants. `sides::Readings` becomes one reading per distinct own side; spec/sync-store.md §3 Readings becomes "judged by the epoch's own side". "Stores serve every side" (notes/forks-principle.md property 6) becomes "every side whose epochs are not blocked".
 
@@ -25,6 +25,6 @@ Every side applies one lowering of each fork, so each fork is a departure on eve
 - A store keeping one side like any node: one holding both lowerings with no order takes the walk's side, the backdater's, where every rotation of the honest party is invalid (`FT_text`).
 - The peer stating its side at the open: each peer shows its trust set to every store, store-to-store pulls have none to give, and "an entry no side takes may be deleted" cannot be checked.
 - Rotations stating their side (`ForkSides` `stated`): the cliff moves to the count of rotators, with a privacy cost, a duty, and a side with no rotator unserved.
-- Enumerating only coherent sides: a removed party's own forks collapse where the honest removal is trusted, but parties it grants fighting each other give 2^k distinct sides.
+- Enumerating only coherent sides: a removed party's own forks collapse where the honest removal is trusted, but parties it grants removing each other give 2^k distinct sides.
 
 Build with issues/no-order-takes-the-backdaters-side.md: both change what an epoch's side means at a node and both walk per side, so they are modelled together first.

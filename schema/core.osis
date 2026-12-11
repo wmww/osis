@@ -243,13 +243,13 @@ admin aspect settings^.0: weak;
 /// (spec/sync-set.md §1).
 admin aspect dial_on^.0: set<weak>;
 
-/// Limits on what the node stores of one thing it keeps unread.
+/// Limits on what the node stores of one thing it keeps in a blind store.
 type thing_caps = struct {
     entries 0: int,
     bytes 1: int,
 };
 
-/// Limits on what peers may make a node store of the units it keeps unread
+/// Limits on what peers may make a node store of the units it keeps in a blind store
 /// (spec/sync-store.md §5); absent: the defaults.
 type caps = struct {
     /// Tuning settings by name.

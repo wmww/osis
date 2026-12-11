@@ -237,7 +237,7 @@ impl Engine {
         self.core.own_commits.unfollow(s);
         self.core.pass_wanted.unfollow(s);
         self.core.read_things.unfollow(s);
-        // a node keeping `s` unread holds its certificate blobs as a reader does (it opens its
+        // a node keeping `s` in a blind store holds its certificate blobs as a reader does (it opens its
         // role entries): they go once `s` is synced no more
         let certs = super::certblobs::any(&self.core, s) && self.sync_holder(s)?.is_none();
         if !self.core.ix.passes.contains_key(s) && !certs {
@@ -385,7 +385,7 @@ impl Engine {
     }
 
     /// The units carrying `thing` here: its thing unit read here (`read`), or its unit read or
-    /// kept unread.
+    /// kept in a blind store.
     pub(crate) fn carrying_now(&mut self, thing: &Tid, read: bool) -> Result<BTreeSet<Unit>> {
         Ok(match self.thing_sync(thing)? {
             ThingSync::Read(v) => v.into_iter().collect(),

@@ -107,14 +107,14 @@ pub trait Ground {
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening>;
     /// The body's place in the fill order.
     fn rank(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Rank;
-    /// An entry of S kept unread here, taken: a claim of a holder this node reaches S's thing
+    /// An entry of S kept in a blind store here, taken: a claim of a holder this node reaches S's thing
     /// through in its blob's blocks (`Engine::take_unread_entry`, spec/sync-store.md §3 Taking a
     /// claim), at a step key known here.
     fn take_unread(&mut self, store: &crate::store::Store, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
         let _ = (store, s, e, bytes);
         Ok(Opening::NotOpen)
     }
-    /// Whether an entry of S kept unread here has a wrap a held secret opens: a role entry
+    /// Whether an entry of S kept in a blind store here has a wrap a held secret opens: a role entry
     /// (`Engine::unread_wrap_opens`).
     fn unread_opens(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> bool {
         let _ = (s, b, wrap);
@@ -241,7 +241,7 @@ pub struct Streams {
     places: BTreeMap<Source, pull::Place>,
     /// Units the store shredded: dropped from every place kept in memory.
     shreds: osis_base::memo::Feed<Unit>,
-    /// Units kept unread whose dropped copy is fetched anew (`Store::set_unheld`).
+    /// Units kept in a blind store whose dropped copy is fetched anew (`Store::set_unheld`).
     anew: osis_base::memo::Feed<Unit>,
     known: Known,
     /// What this node wants of each entry a source shows that it lacks (`want`).

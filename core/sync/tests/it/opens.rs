@@ -12,7 +12,7 @@ use osis_sync::session::Proven;
 use osis_sync::types::{Credential, SourceClass};
 
 const S: Unit = Unit { tid: Tid::from_bytes([5; 15]), kind: UnitKind::Thing };
-/// S's thing's kept unit: what a side keeping it unread holds, and a reader serving it.
+/// S's thing's kept unit: what a side keeping it in a blind store holds, and a reader serving it.
 const K: Unit = Unit { tid: Tid::from_bytes([5; 15]), kind: UnitKind::Kept };
 
 /// Two readers of S at one step, met (`reader_pair`).
@@ -151,7 +151,7 @@ fn offered_hits(sent: &[(osis_sync::types::ConnId, Msg)]) -> usize {
     }).sum()
 }
 
-// spec/sync-opens.md §4 (source): a reader opens a node keeping S unread by a credential of its
+// spec/sync-opens.md §4 (source): a reader opens a node keeping S in a blind store by a credential of its
 // step; the member is a store source at that step. Neither knows the other: no record (§3).
 #[test]
 fn a_reader_opens_a_store_at_its_step() {
@@ -167,7 +167,7 @@ fn a_reader_opens_a_store_at_its_step() {
     assert_eq!(p.a.opens.members(p.ca)[&K].class, SourceClass::Store);
 }
 
-// spec/sync-opens.md §4 (Admissible: keeping S unread with no head, its step is the newest sync
+// spec/sync-opens.md §4 (Admissible: keeping S in a blind store with no head, its step is the newest sync
 // secret it holds) and spec/sync-store.md §6 (Walk): a node granted sync that starts keeping S
 // after the reader tested it there (nothing shown then) opens S by its own test when it does;
 // the reader tests S again once, for the store's filter showing a credential of S
@@ -775,7 +775,7 @@ fn an_answer_after_the_testers_open_was_served_out_opens_nothing() {
     assert!(!k.open(adv.peer, &K) && !sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, .. } if *tid == K.tid)), "the spent proof opens nothing: {sent:?}");
 }
 
-/// Store `a` at step 1 keeps `n` things unread and holds no role for `b` on any; store `b` never
+/// Store `a` at step 1 keeps `n` things in a blind store and holds no role for `b` on any; store `b` never
 /// acts on its removal: it holds step 0 alone, so every open is outdated at `a`. Once each member
 /// is served out (`Reported::Served`), the pair reconnects with nothing changed: `a`'s opens work,
 /// its members on the new connection and the Hits `b` sends.
@@ -1718,7 +1718,7 @@ fn a_crash_before_a_step_writes_its_records() {
 // ---- where a closed member stopped (spec/sync-opens.md §6 Positions) ----
 
 // spec/sync-opens.md §4 (Source: a member's class is what its peer declared, whichever side's
-// Hit opened S): two nodes keeping S unread at one step, and a reader with a node keeping S
+// Hit opened S): two nodes keeping S in a blind store at one step, and a reader with a node keeping S
 // unread, class each other alike whichever side's Offer arrives first; once the store reads S,
 // the member closes and opens again, and both class each other readers.
 #[test]
@@ -1740,7 +1740,7 @@ fn a_sources_class_is_its_declaration_whichever_hit_opens() {
         let (ma, mb) = (&p.a.opens.members(p.ca)[&K], &p.b.opens.members(p.cb)[&K]);
         assert_eq!((ma.class, mb.class), want, "each side's class of the other is the other's own");
         assert_eq!((ma.own, mb.own), (want.1, want.0));
-        // the side keeping S unread comes to read it
+        // the side keeping S in a blind store comes to read it
         if want.0 == Store {
             p.b.set(K, Some(rd()));
             p.run();
@@ -1760,7 +1760,7 @@ fn classes(w: &mut crate::harness::World, i: usize, j: usize, s: &Unit) -> Vec<S
 // spec/sync-opens.md §4 (Source: a source's class is what its peer declared, whether it keeps S
 // unread, never which side's Hit opened S; a class that moves is a change of its naming, stated
 // as any):
-// nodes 1 and 2 keep S unread and class each other a store; once node 2 writes S, node 2 classes
+// nodes 1 and 2 keep S in a blind store and class each other a store; once node 2 writes S, node 2 classes
 // node 1 a store and nodes 0 and 1 class node 2 a reader, after a reconnect and a restart too;
 // and node 2's purge of its own write deletes it at node 1.
 #[test]
@@ -1773,7 +1773,7 @@ fn a_sources_class_follows_what_the_peer_holds() {
     let s = Unit::kept(s);
     let all = |w: &mut crate::harness::World| [(0, 1), (0, 2), (1, 0), (1, 2), (2, 0), (2, 1)].map(|(i, j)| ((i, j), classes(w, i, j, &s)));
     let want = |two: SourceClass| [((0, 1), vec![Store]), ((0, 2), vec![two]), ((1, 0), vec![Reader]), ((1, 2), vec![two]), ((2, 0), vec![Reader]), ((2, 1), vec![Store])];
-    assert_eq!(all(&mut w), want(Store), "both keep S unread");
+    assert_eq!(all(&mut w), want(Store), "both keep S in a blind store");
     let _ = crate::harness::play(&mut w, &[Grant(0, 0, 2, Gives::Writes), Run], String::new());
     assert_eq!(all(&mut w), want(Reader), "node 2 reads S");
     w.cut(1, 2);
@@ -1864,7 +1864,7 @@ fn served_at_reconnect(w: &mut crate::harness::World, s: &Unit, blobs: &std::col
     served
 }
 
-/// Node 1 holds t (`one`: reads, or keeps it unread), node 2 reads it and node 0 has written it;
+/// Node 1 holds t (`one`: reads, or keeps it in a blind store), node 2 reads it and node 0 has written it;
 /// node 2 has been away from both and back once. Built once per process per `one`
 /// (`fixture_with`): the world, t and its unit S.
 fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World, (osis_base::Tid, Unit)) {
@@ -1876,7 +1876,7 @@ fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World,
         let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, one), Grant(0, 0, 2, Gives::Reads), Run], String::new());
         let t = w.history.things[0].0;
         let s = t;
-        // node 1 keeping t unread: the nodes share t's kept unit
+        // node 1 keeping t in a blind store: the nodes share t's kept unit
         let s = if matches!(one, Gives::Reads) { Unit::thing(s) } else { Unit::kept(s) };
         let before = write_value(&mut w, t, &s, 1);
         w.advance(1000);
@@ -1891,7 +1891,7 @@ fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World,
     })
 }
 
-/// Node 1 holds t (`one`: reads, or keeps it unread), node 2 reads it; node 2 goes away from
+/// Node 1 holds t (`one`: reads, or keeps it in a blind store), node 2 reads it; node 2 goes away from
 /// both, `change` ends its role at node 0, node 0 writes t and node 1 takes the write. Whether
 /// node 2 is served the write when it meets node 1 again. Node 2 is away and back once first:
 /// the first reconnect after first contact names other things than the record (issues/
@@ -1925,12 +1925,12 @@ fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
     w.run();
 }
 
-// Its removal: at a reader by J, at a node keeping S unread by the step registered there.
+// Its removal: at a reader by J, at a node keeping S in a blind store by the step registered there.
 #[test]
 fn a_removal_while_away_serves_nothing_after_it() {
     use crate::harness::history::Gives;
     assert!(!served_after_a_change_while_away(Gives::Reads, removed), "at a reader");
-    assert!(!served_after_a_change_while_away(Gives::Syncs, removed), "at a node keeping S unread");
+    assert!(!served_after_a_change_while_away(Gives::Syncs, removed), "at a node keeping S in a blind store");
 }
 
 // spec/sync-opens.md §6, spec/sync-set.md §2 Kept units: D is minted with actor M and given no
@@ -2358,7 +2358,7 @@ fn remove(w: &mut crate::harness::World, i: usize, t: osis_base::Tid, holder: os
 }
 
 // spec/sync-judgement.md §6 (Stops: a claim giving it its head's sync secret keeps S again):
-// Alice grants Bob sync on T, which he keeps unread, removes him (his store stops at a head past
+// Alice grants Bob sync on T, which he keeps in a blind store, removes him (his store stops at a head past
 // its keys), then grants him read: only the grant's claim, bound to that head, lets him in, and
 // Bob reads T.
 #[test]

@@ -22,15 +22,15 @@ workers=${TLC_WORKERS:-1}
 
 # module dir tla cfg expect
 instances=(
-  "forkseed forks ForkSeed FS_pernode.cfg fail:NoLeak"       # notes/forks-principle.md: negative control: F by main's probes (r2 no fight at side p): side p re-seals P into side z's epoch
+  "forkseed forks ForkSeed FS_pernode.cfg fail:NoLeak"       # notes/forks-principle.md: negative control: F by main's probes (r2 no fork at side p): side p re-seals P into side z's epoch
   "forkseed forks ForkSeed FS_reader.cfg fail:NoLeak"        # negative control: a left-out record stands only where its cause does: the other side re-seals Q
   "forkseed forks ForkSeed FS_post_norec.cfg fail:NoTake"    # negative control: a grant leaving X out records nothing: the other side re-seals the removed party
   "forkseed forks ForkSeed FS_post_nostale.cfg fail:NoLeak"  # negative control: Stale ignores an excluded box: a write under the shared epoch reaches the removed party
   "forkseed forks ForkSeed FS_preout_noleft.cfg fail:NoLeak" # negative control: X left out with nothing recorded does not block: a re-seal into the shared epoch, history to the other side
   "forkseed forks ForkSeed FS_store_drop.cfg fail:Served"    # negative control: a no-order store drops what it excludes
   "forkseed forks ForkSeed FS_seeds.cfg fail:NoLeak"         # negative control: only the trust set's seeds excluded
-  "forkseed forks ForkSeed FS_unapplied.cfg fail:Shared"     # negative control: every unapplied lowering, no fight: the plain race excludes pre-side writes
-  "forkstore forks ForkStore FT_rule.cfg pass"                  # notes/forks-principle.md, The store: a unit kept unread is judged by every side, a direct fight
+  "forkseed forks ForkSeed FS_unapplied.cfg fail:Shared"     # negative control: every unapplied lowering, no fork: the plain race excludes pre-side writes
+  "forkstore forks ForkStore FT_rule.cfg pass"                  # notes/forks-principle.md, The store: a unit kept in a blind store is judged by every side, a direct fork
   "forkstore forks ForkStore FT_rule_wp.cfg pass"               # ... the third party on the other side
   "forkstore forks ForkStore FT_text.cfg fail:Served"           # negative control: the head by validity at the walk's side: the other party's rotations are invalid there
   "forkstore forks ForkStore FT_text_p.cfg fail:NoCrossDelete"        # negative control: ... at a store on side p, any head key deletes: the removed party deletes under a third party's epoch
@@ -38,40 +38,40 @@ instances=(
   "forkstore forks ForkStore FT_valid_lineage.cfg fail:NoCrossDelete" # negative control: every valid epoch a head, deletes by lineage: a forged list descends from the other side's epoch
   "forkstore forks ForkStore FT_union_lineage.cfg pass"         # every side's head, deletes by lineage: safe (the side rule less sibling heads)
   "forkstore forks ForkStore FT_all.cfg fail:Compact"           # negative control: a Delete needs every side taking the stamp: no side compacts shared entries
-  "forkwalk forks ForkWalk FW_two.cfg pass"                     # notes/forks-principle.md, Roles and keys: exclusion never feeds the walk, two fights and a switch
+  "forkwalk forks ForkWalk FW_two.cfg pass"                     # notes/forks-principle.md, Roles and keys: exclusion never feeds the walk, two forks and a switch
   "forkwalk forks ForkWalk FW_self.cfg pass"                    # ... a grant naming the lowering it enables
   "forkwalk forks ForkWalk FW_two_strat.cfg fail:Agree"         # negative control: excluded grants leave the walk after F is read: a lowering applied and defeated
   "forkwalk forks ForkWalk FW_two_strat_quiet.cfg fail:Quiet"   # ... and the node's own rotations are excluded at itself for good
   "forkwalk forks ForkWalk FW_two_fix.cfg pass"                 # exclusion and the walk iterated: settles in this world
   "forkwalk forks ForkWalk FW_self_fix.cfg fail:Fix"            # negative control: ... and has no fixpoint in this one
   "forkgrant forks ForkGrant FG_rule.cfg pass"                  # notes/forks-principle.md, A box put later: both sides grant the forked holder; a box put later naming what its epoch does not is stale
-  "forkgrant forks ForkGrant FG_rule_ign.cfg pass"              # ... one side granting before it holds the fight
+  "forkgrant forks ForkGrant FG_rule_ign.cfg pass"              # ... one side granting before it holds the fork
   "forkgrant forks ForkGrant FG_rule_one.cfg pass"              # ... one side granting: no key access on the other
   "forkgrant forks ForkGrant FG_rule_probe.cfg fail:Unsettled"  # probe: the rule's world settles with both sides' writes made
   "forkgrant forks ForkGrant FG_waits_one.cfg pass"             # stale only where the keyset waits: holds while one side grants
   "forkgrant forks ForkGrant FG_waits.cfg fail:NoLeak"          # ... and leaks once both do (the leak as found)
   "forkgrant forks ForkGrant FG_waits_churn.cfg pass"           # ... re-seals: no churn, a rotation that cannot box X records it, so each side's epochs name its own lowering
-  "forkgrant forks ForkGrant FG_sealer.cfg fail:NoLeak"         # negative control: the rule read at sealing only (a box put before its author held the fight)
+  "forkgrant forks ForkGrant FG_sealer.cfg fail:NoLeak"         # negative control: the rule read at sealing only (a box put before its author held the fork)
   "forkgrant forks ForkGrant FG_text.cfg fail:NoLeak"           # negative control: a box at an excluded keyset not stale, both sides granting
   "forkgrant forks ForkGrant FG_exclude.cfg fail:Kept"          # rejected: a box at a keyset not taken in excludes its epoch (a side loses the shared epoch)
   "forkgrant forks ForkGrant FG_nocarry.cfg fail:Kept"          # rejected: no history carries such an epoch
   "forkgrant forks ForkGrant FG_reach.cfg pass"                 # Stale read through the histories that give an epoch: no churn either, for the same reason
   "forkgrant forks ForkGrant FG_reseal.cfg fail:NoGain"         # negative control: the other side seals its own keysets for the grant: the party the granter's side removed reads the thing
-  "forkgrant forks ForkGrant FG_reseal_rest.cfg pass"           # ... and nothing else fails: no write made on a side since the fight leaks
+  "forkgrant forks ForkGrant FG_reseal_rest.cfg pass"           # ... and nothing else fails: no write made on a side since the fork leaks
   "forkgrant forks ForkGrant FG_rot.cfg pass"                   # a rotation through a grant across sides waits: nothing gained, a side's own grant rotated through
   "forkgrant forks ForkGrant FG_rot_take.cfg fail:NoGain"       # negative control: such a rotation established: its rotator reads what that side writes and its history
   "forkgrant forks ForkGrant FG_rot_probe.cfg fail:RotNever"    # probe: a rotation through its own side's grant becomes current
   "forkgrant forks ForkGrant FG_path_probe.cfg fail:ZNever"    # probe: a Z grant through its own side's grant of X is sealed
   "forkgrant forks ForkGrant FG_path_vacuous.cfg fail:ZNoTake" # negative control: a grant with no box taken in for keys: the other side seals Z on a grant across sides
   "forkremoval forks ForkRemoval FR_rule.cfg pass"            # notes/role-inputs.md: Stale from the state, a rotation's removals reaching the other side: each node forced at most once per shared epoch, no ping-pong
-  "forkremoval forks ForkRemoval FR_neutral.cfg pass"         # ... a node holding neither lowering making shared epochs after the fight
+  "forkremoval forks ForkRemoval FR_neutral.cfg pass"         # ... a node holding neither lowering making shared epochs after the fork
   "forkremoval forks ForkRemoval FR_waits.cfg pass"           # ... a rotation of the node's own side arriving waiting: once per epoch, once per foreign rotation
   "forkremoval forks ForkRemoval FR_state.cfg fail:SharedBound" # negative control: a rotation lists every live keyset in the state: the sides ping-pong
   "forkremoval forks ForkRemoval FR_register.cfg fail:RotatorKnown" # negative control: one keyset per role (a register): a fork's other keyset is lost from the state
   "forkremoval forks ForkRemoval FR_probe.cfg fail:NoForced"  # probe: a forced rotation happens
   "forksides forks ForkSides FX_enum.cfg pass"                 # issues/store-sides-found.md: enumeration with room for every side
-  "forksides forks ForkSides FX_enum_cliff.cfg fail:Served"     # the cliff at two fights: the side trusting both, past the bound, unserved
-  "forksides forks ForkSides FX_enum_hostile.cfg pass"          # ... a hostile rotator adds no side while the fights are fixed
+  "forksides forks ForkSides FX_enum_cliff.cfg fail:Served"     # the cliff at two forks: the side trusting both, past the bound, unserved
+  "forksides forks ForkSides FX_enum_hostile.cfg pass"          # ... a hostile rotator adds no side while the forks are fixed
   "forksides forks ForkSides FX_stated.cfg pass"                # stated sides, every side with a rotator, the duty done
   "forksides forks ForkSides FX_stated_norot.cfg fail:Served"   # a side with readers and no rotator unserved
   "forksides forks ForkSides FX_stated_noduty.cfg fail:ServedAlways" # until the duty is done, a side whose shared epoch another side superseded is unserved
@@ -81,17 +81,17 @@ instances=(
   "forkundecided forks ForkUndecided U_probe.cfg fail:UChosenNever"  # probe: the node writes once its user chooses
   "forkundecided forks ForkUndecided U_reseal_gain.cfg fail:NoGain"  # negative control: the other side sealing its own keyset for a grant gains the removed party a read through a sided node
   "forkundecided forks ForkUndecided U_unread_probe.cfg fail:UChosenNever" # the thing does not read: the node writes once its user chooses (U_unread passes by hand)
-  "forkundecided forks ForkUndecided U_end_gain_reseal.cfg fail:NoGain" # negative control: a fight ended for z, the other side sealing its own keyset (U_end_gain passes by hand)
-  "forkend forks ForkEnd FE_all.cfg pass"                   # issues/no-order-takes-the-backdaters-side.md: ended fights a least fixpoint, any order
-  "forkend forks ForkEnd FE_probe.cfg fail:NeverEnds"       # probe: a fight ends
+  "forkundecided forks ForkUndecided U_end_gain_reseal.cfg fail:NoGain" # negative control: a fork ended for z, the other side sealing its own keyset (U_end_gain passes by hand)
+  "forkend forks ForkEnd FE_all.cfg pass"                   # issues/no-order-takes-the-backdaters-side.md: ended forks a least fixpoint, any order
+  "forkend forks ForkEnd FE_probe.cfg fail:NeverEnds"       # probe: a fork ends
   "forkend forks ForkEnd FE_one.cfg fail:One"               # finding: both parties removed on every side, two winners
-  "forkend forks ForkEnd FE_stays.cfg fail:Stays"           # finding: the loser's backdated removal of the ender reopens the fight
+  "forkend forks ForkEnd FE_stays.cfg fail:Stays"           # finding: the loser's backdated removal of the ender reopens the fork
   "forkend forks ForkEnd FE_stays_final.cfg pass"           # ... with none, an end stays
-  "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store judging each epoch by its own side, two fights, every side rotating (FN_named_flood passes by hand, about 4 min)
+  "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store judging each epoch by its own side, two forks, every side rotating (FN_named_flood passes by hand, about 4 min)
   "forknamed forks ForkNamed FN_enum_cliff.cfg fail:Served"           # enumeration at its bound: a side unserved
-  "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's fights push an honest side out
+  "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's forks push an honest side out
   "forknamed forks ForkNamed FN_namesonly.cfg fail:DelExact"          # negative control: an epoch's side by its names alone, path sides dropped
-  "forknamed forks ForkNamed FN_nolemma.cfg fail:Served"              # negative control: a rotation depending on a fight that blocks nothing
+  "forknamed forks ForkNamed FN_nolemma.cfg fail:Served"              # negative control: a rotation depending on a fork that blocks nothing
   "forkintake forks ForkIntake FI_built.cfg fail:Live"            # notes/forks-principle.md, The rotation path: the rule before (snapshots judged in the rotation commit's stead): a reader on a side its snapshot's writer never held waits for good
   "forkintake forks ForkIntake FI_built_safe.cfg pass"            # ... safe and live at a reader on Q's side, dots true (FI_built_u, FI_built_w alike: by hand)
   "forkintake forks ForkIntake FI_built_forge.cfg fail:Safe"      # ... the rotation commit read off the earliest record's dot: Q's admin epoch taken in

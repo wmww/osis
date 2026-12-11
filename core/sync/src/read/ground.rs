@@ -47,7 +47,7 @@ pub struct Facts {
 pub struct SrcView {
     /// Where its rows live: its record, else the connection.
     pub at: Source,
-    /// It keeps S unread (a store source); else it reads S.
+    /// It keeps S in a blind store (a store source); else it reads S.
     pub store: bool,
     /// Its head for S, as its stream last named it.
     pub head: Option<SrcHead>,
@@ -209,7 +209,7 @@ pub trait Ground {
     /// Commit `c` is held here (applied or judged): one that is not is not judged (spec/sync-judgement.md
     /// §1 Unjudged blobs).
     fn holds(&mut self, c: &CommitId) -> bool;
-    /// Whether source `at` keeps S unread, as it last joined S, up now or away (kept with what its
+    /// Whether source `at` keeps S in a blind store, as it last joined S, up now or away (kept with what its
     /// stream showed). Moves only when that changes, never as it comes and goes.
     fn kept_at(&mut self, s: &Unit, at: &Source) -> bool;
     /// The source's head for S, as its stream last named it, up now or away.
@@ -255,10 +255,10 @@ pub trait Ground {
     /// A Delete of `b` on `conn` (`delete_item`): the request, if one went.
     fn delete(&mut self, conn: ConnId, s: &Unit, head: &SrcHead, b: &BlobId) -> Result<Option<RequestId>>;
     /// `c`'s body given to the source on `conn`, on `head` (spec/sync-judgement.md §4 At a
-    /// source keeping S unread): entry `b` is pulled as it is where `head`'s write key verifies
+    /// source keeping S in a blind store): entry `b` is pulled as it is where `head`'s write key verifies
     /// its stamp, else offered there as a Deposit item of itself (spec/sync-store.md §6 Taking a
     /// stamped entry), signed with `head`'s deposit key. `true`: offered on `conn`. An own deposit
-    /// is offered already (to every source keeping S unread), a peer's is not given.
+    /// is offered already (to every source keeping S in a blind store), a peer's is not given.
     fn deposit(&mut self, conn: ConnId, s: &Unit, c: &BodyId, head: &SrcHead, b: &BlobId) -> Result<bool>;
     fn set_stand(&mut self, at: &Source, s: &Unit, c: &BodyId, stand: &Stand) -> Result<()>;
 
@@ -439,7 +439,7 @@ pub struct CertBlobsMissing {
     /// Blobs no counted one beats (held here or shown at a source) that the own store lacks, each
     /// at every source showing it: fetched there and kept, and then what they beat leaves.
     pub fetch: BTreeSet<(Source, osis_base::BlobId)>,
-    /// Deletes owed at sources keeping S unread, once S's sources are heard out: each blob there
+    /// Deletes owed at sources keeping S in a blind store, once S's sources are heard out: each blob there
     /// losing to another blob there (spec/sync-store.md §6 Delete).
     pub deletes: BTreeSet<(Source, SrcHead, osis_base::BlobId)>,
     /// What is missing waits for S's first sync here, or a complete pass begun after this pass

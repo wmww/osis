@@ -35,7 +35,7 @@ Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/
 - **Participation needs write**: anyone who posts under a unit stamps with its write key, so a shared space's participants are writers of the space's thing; what they write is bounded by entitlement and their grants; a writer removing a strong releases what only it held (spec/sync-set.md §3).
 
 ## Public content
-A pattern; needs no core mechanism. A public site off live osis data needs something holding the key to render: (B, the default) a rendering gateway, a node holding only the public unit's read secret, serving HTML; (A) a bearer link plus a static JS reader served by a node keeping it unread (blind, invisible to search engines); (C) publishing the read secret so anyone can run a gateway. The certificate copies under the unit (who wrote it, along which paths) become public and permanent, so a public unit may want a dedicated publisher identity that re-signs snapshots; deletion is best effort.
+A pattern; needs no core mechanism. A public site off live osis data needs something holding the key to render: (B, the default) a rendering gateway, a node holding only the public unit's read secret, serving HTML; (A) a bearer link plus a static JS reader served by a node keeping it in a blind store (blind, invisible to search engines); (C) publishing the read secret so anyone can run a gateway. The certificate copies under the unit (who wrote it, along which paths) become public and permanent, so a public unit may want a dedicated publisher identity that re-signs snapshots; deletion is best effort.
 
 ## Anonymous writing
 Not a priority; needs no machinery beyond commit-form dots. Network, timing and style leaks apply to all.

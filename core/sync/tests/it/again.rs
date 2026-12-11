@@ -1,7 +1,7 @@
-//! Logged again once (spec/sync-judgement.md §5) at a node keeping S unread, across a restart of
+//! Logged again once (spec/sync-judgement.md §5) at a node keeping S in a blind store, across a restart of
 //! the node logging: what it owes a source is judged from that source's saved rows, the deletes it
 //! saw there included, so a restart is no change of ground. Node 0 (admin) makes thing 0 and
-//! writes its value; node 1's account keeps it unread. The test removes node 1's entries of the
+//! writes its value; node 1's account keeps it in a blind store. The test removes node 1's entries of the
 //! write itself (its store deleting them, as a deleter holding a cover node 0 lacks would).
 
 use crate::harness::Step::*;
@@ -13,7 +13,7 @@ use osis_engine::Mutation;
 use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
 
-/// Thing 0 kept unread at node 1, its value written by node 0 and held at node 1.
+/// Thing 0 kept in a blind store at node 1, its value written by node 0 and held at node 1.
 fn setup() -> (World, Tid, Unit, CommitId) {
     let (mut w, (t, s, c)) = fixture_with("again setup", || {
         let mut w = world_of(0, 2, 2);

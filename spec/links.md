@@ -24,7 +24,7 @@ A link is two things, K and L, and a text naming them.
 
 ## 2. Redeem
 A redeemer opens K's unit by L's claim and, once K's grant on the target is held, grants its joiner on K as L.
-- **First contact**: the redeemer dials each of the link's peers, its first URL first, each with an ephemeral transport key. Each serves K's unit as at any peer when it holds it: the sharer's node as a peer that reads it, a configured node as one that keeps it unread. The redeemer finds K through its shared set (L's claim key at the head, spec/sync-opens.md §4) and opens K's unit there as at any peer.
+- **First contact**: the redeemer dials each of the link's peers, its first URL first, each with an ephemeral transport key. Each serves K's unit as at any peer when it holds it: the sharer's node as a peer that reads it, a configured node as one that keeps it in a blind store. The redeemer finds K through its shared set (L's claim key at the head, spec/sync-opens.md §4) and opens K's unit there as at any peer.
   - The peers are the sharer's explicit choice; a link without them reaches the redeemer only through peers it already shares K with. The sharer's node serves K's unit and the target's from its own store (spec/sync-store.md §5).
 - **Redeem**:
   1. Derive L's keys from the seed.

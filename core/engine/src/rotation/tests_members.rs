@@ -2860,7 +2860,7 @@ fn keysets_unheld(lp: &LocalPeer, i: usize) -> Vec<(Tid, Role, Epoch)> {
 }
 
 /// X (peer 1) admins A and O, A writing O, and grants writers 2 and 3 write on A, who hold A, O
-/// and T; T's admin (peer 0) grants O write on T and peer 4 sync on T, which 4 keeps unread. 4 holds
+/// and T; T's admin (peer 0) grants O write on T and peer 4 sync on T, which 4 keeps in a blind store. 4 holds
 /// O's keysets by T's certificates alone: returns A, O, T, and O's grant commits (sent to 4 by none).
 fn carried_far_world() -> (LocalPeer, (Tid, Tid, Tid, BTreeSet<CommitId>)) {
     LocalPeer::cached("rotation::tests_members::carried_far", || {

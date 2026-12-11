@@ -218,13 +218,13 @@ codec_struct! {
     pub struct Secrets { 0 boxes: BTreeMap<BoxKey, SecretBox>, 1 history: BTreeMap<HistoryKey, Vec<u8>>, 2 readers: BTreeMap<BoxKey, SecretBox> }
 }
 codec_struct! {
-    /// One thing's limits at a node keeping it unread, in place of the policy's.
+    /// One thing's limits at a node keeping it in a blind store, in place of the policy's.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct ThingCaps { 0 entries: u64, 1 bytes: u64 }
 }
 codec_struct! {
     /// A node's entry in `caps^.0` (spec/data-model.md §9): what peers may make the node store of
-    /// the units it keeps unread; per-thing limits apply to each unit the thing owns.
+    /// the units it keeps in a blind store; per-thing limits apply to each unit the thing owns.
     #[derive(Clone, Debug, Default, PartialEq, Eq)]
     pub struct Caps { 0 policy: BTreeMap<String, u64>, 1 things: BTreeMap<Weak, ThingCaps> }
 }

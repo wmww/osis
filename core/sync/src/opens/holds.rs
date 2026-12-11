@@ -72,7 +72,7 @@ pub struct Due {
 /// One sharing point's credentials at this node (spec/sync-opens.md §4 Admissible).
 #[derive(Clone, Debug, Default)]
 pub struct Creds {
-    /// How the node holds P's unit: read, as a stub, or kept unread.
+    /// How the node holds P's unit: read, as a stub, or kept in a blind store.
     pub holding: Option<Holding>,
     /// Credentials it shows.
     pub shows: Vec<Shown>,
@@ -81,7 +81,7 @@ pub struct Creds {
     /// How many of `tests`, last, are of heard heads alone (`ReadCredentials::heard_from`): held
     /// for a connection's life, so not in `digest`.
     pub heard: usize,
-    /// A head sync key of this node held (kept unread or read): what signs an answer to a Hit on
+    /// A head sync key of this node held (kept in a blind store or read): what signs an answer to a Hit on
     /// a claim key.
     pub step: Option<osis_crypto::SigningSecret>,
     /// A sync key of its head, the one `step` holds where it holds one (none: no head known
@@ -104,11 +104,11 @@ pub struct Creds {
 }
 
 impl Creds {
-    /// What a node keeping S unread holds (spec/sync-opens.md §4 Admissible): it shows and tests
+    /// What a node keeping S in a blind store holds (spec/sync-opens.md §4 Admissible): it shows and tests
     /// the sync proof of each sync secret it shows (`UnreadCredentials::keys`), and shows its
     /// head claim keys (`claims`); its head's sync key, held, answers.
     /// At a head past its keys it tests its claim keys there (`UnreadCredentials::claims`).
-    pub fn kept_unread(uc: &UnreadCredentials, claims: &[[u8; 32]]) -> Creds {
+    pub fn in_blind_store(uc: &UnreadCredentials, claims: &[[u8; 32]]) -> Creds {
         let mut c = Creds { holding: Some(Holding::Unread), ..Creds::default() };
         for (k, p) in &uc.keys {
             c.shows.push(Shown::Proof(*p.expose(), k.verifying_key().to_bytes()));
@@ -225,7 +225,7 @@ pub trait Holds {
     /// rosters here (spec/sync-opens.md §4 What a request is answered; `Engine::answers_head`).
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool;
     /// Whether a thing a peer proving `proven` proved holds a role on P's thing by the rosters
-    /// here (`Engine::holds_role`; P kept unread, it cannot tell: yes).
+    /// here (`Engine::holds_role`; P kept in a blind store, it cannot tell: yes).
     fn holds_role(&mut self, _p: &Tid, _proven: &Proven) -> bool {
         true
     }
@@ -304,7 +304,7 @@ fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     Some(Naming { holding, covering, stub_covering, public, point })
 }
 
-/// S's credentials as the engine (read) or `unread` (kept unread) gives them.
+/// S's credentials as the engine (read) or `unread` (kept in a blind store) gives them.
 fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
     let holding = cx.store.synced(s)?;
     let mut c = match holding {
@@ -318,7 +318,7 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
         // bears: S is still in the sync set, so its `changed_at` moves and the peer hears a
         // generation
         Holding::Unread => match unread.credentials(s) {
-            Some(uc) => Creds::kept_unread(&uc, &cx.store.head_claim_keys(s).ok()?),
+            Some(uc) => Creds::in_blind_store(&uc, &cx.store.head_claim_keys(s).ok()?),
             None => Creds { holding: Some(holding), ..Creds::default() },
         },
     };

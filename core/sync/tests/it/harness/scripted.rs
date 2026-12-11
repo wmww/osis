@@ -63,7 +63,7 @@ pub fn reader(step: &StepKeys, older: &[StepKeys]) -> Creds {
     c
 }
 
-/// What a node keeping S unread at head `head` holds: the product's own (`Creds::kept_unread`).
+/// What a node keeping S in a blind store at head `head` holds: the product's own (`Creds::in_blind_store`).
 pub fn store(head: &StepKeys) -> Creds {
     store_with(head, &[])
 }
@@ -71,14 +71,14 @@ pub fn store(head: &StepKeys) -> Creds {
 /// `store` holding the sync secrets of `older` steps of its path too.
 pub fn store_with(head: &StepKeys, older: &[&StepKeys]) -> Creds {
     let keys = std::iter::once(head).chain(older.iter().copied()).map(|st| (st.sync.clone(), Secret32::from_bytes(st.proof))).collect();
-    Creds::kept_unread(&osis_sync::unread::UnreadCredentials { step: Some(head.id), keys, head: vec![head.pk()], claims: Vec::new() }, &[])
+    Creds::in_blind_store(&osis_sync::unread::UnreadCredentials { step: Some(head.id), keys, head: vec![head.pk()], claims: Vec::new() }, &[])
 }
 
-/// What a node keeping S unread holds before any step is registered there, granted the sync
+/// What a node keeping S in a blind store holds before any step is registered there, granted the sync
 /// secrets of `steps` (newest first): the product's own, with no head.
 pub fn store_no_head(steps: &[&StepKeys]) -> Creds {
     let keys = steps.iter().map(|st| (st.sync.clone(), Secret32::from_bytes(st.proof))).collect();
-    Creds::kept_unread(&osis_sync::unread::UnreadCredentials { step: None, keys, head: Vec::new(), claims: Vec::new() }, &[])
+    Creds::in_blind_store(&osis_sync::unread::UnreadCredentials { step: None, keys, head: Vec::new(), claims: Vec::new() }, &[])
 }
 
 /// An honest side's view of what it holds (the `Holds` seam), set by the test.

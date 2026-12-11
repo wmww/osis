@@ -20,7 +20,7 @@ pub struct UnitName(pub [u8; UNIT_NAME_LEN]);
 pub enum UnitKind {
     /// The thing's own entries: held by its readers and its stubs.
     Thing,
-    /// The thing's readable closure as one bag: held by its keepers.
+    /// The thing's readable closure as one bag: held by its blind stores.
     Kept,
 }
 

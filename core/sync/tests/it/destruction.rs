@@ -88,7 +88,7 @@ fn a_write_after_the_destruction_counts_nowhere() {
 
 // spec/history.md §11 (Destruction: what stays is held by the ordinary rules alone; a request
 // destroying it is a commit carrying a purge request, kept and logged as any), spec/history.md §11: past the purge's
-// floor (`ROLE_KEEP`; the purge has no expiry) node 1, which keeps S unread and still holds t,
+// floor (`ROLE_KEEP`; the purge has no expiry) node 1, which keeps S in a blind store and still holds t,
 // keeps the request under S, and node 2, away for all of it, learns the destruction from S once
 // back.
 #[test]

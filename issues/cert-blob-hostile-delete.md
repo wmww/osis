@@ -1,5 +1,5 @@
 # A hostile writer's delete of a needed certificate blob stands
-> Summary: A writer of S can Delete the one record or list blob a store keeping S unread holds; nothing logs it there again until S's certificates of that kind change, so a reader pulling from that store alone lacks those records meanwhile (spec/sync-store.md §6 Certificate blobs states it).
+> Summary: A writer of S can Delete the one record or list blob a store keeping S in a blind store holds; nothing logs it there again until S's certificates of that kind change, so a reader pulling from that store alone lacks those records meanwhile (spec/sync-store.md §6 Certificate blobs states it).
 > Priority: low
 > Tags: sync, security
 

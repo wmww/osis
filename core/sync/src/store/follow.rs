@@ -316,7 +316,7 @@ impl Follow {
         let moved = self.set.settle(store);
         let mut acted = !moved.is_empty();
         for (s, was, now) in &moved {
-            // every holder serves its head, a node keeping S unread too (spec/sync-store.md §3)
+            // every holder serves its head, a node keeping S in a blind store too (spec/sync-store.md §3)
             if was.is_some() {
                 self.heads.unwant(&(*s, s.tid));
             }
@@ -337,7 +337,7 @@ impl Follow {
                 self.creds.want(Awaits::Sync(*s));
             }
         }
-        // S read from now on (a start, a grant, raised from kept unread): its entries that did not
+        // S read from now on (a start, a grant, raised from kept in a blind store): its entries that did not
         // open are parked once, and its read secrets' first settle opens them (spec/sync-judgement.md
         // §6 Read and unread move: raised to read opens what is held)
         for (s, _, now) in &moved {

@@ -1,7 +1,7 @@
 //! Retention across nodes (spec/history.md §4 Keep at least): a body in history leaves no node by
-//! compaction, and right holders delete it at a node keeping S unread only `MAX_DRIFT` after it
+//! compaction, and right holders delete it at a node keeping S in a blind store only `MAX_DRIFT` after it
 //! left history. Node 0 (admin) keeps thing 0's value an hour after replaced; node 1's account
-//! syncs it (kept unread), node 2's reads.
+//! syncs it (kept in a blind store), node 2's reads.
 
 use crate::harness::Step::*;
 use crate::harness::history::{Gives, value_ak, world_of};
@@ -15,7 +15,7 @@ const HOUR_MS: u64 = 3_600_000;
 
 /// Thing 0 with its value kept an hour after replaced, written ("one", returned), replaced and
 /// covered by node 0's snapshot, synced. Built once per process (`fixture_with`).
-/// S the thing's kept unit (node 1 keeps it unread).
+/// S the thing's kept unit (node 1 keeps it in a blind store).
 fn covered_in_history() -> (World, Tid, osis_engine::sync::Unit, CommitId) {
     let (w, (t, s, one)) = fixture_with("retention covered in history", || {
         let mut w = world_of(0, 3, 3);
@@ -50,7 +50,7 @@ fn entries_of(w: &mut World, i: usize, s: &osis_engine::sync::Unit, c: &CommitId
 
 // spec/history.md §4 (keep at least): before a body leaves history it leaves a node only by purge
 // request, expiry or as invalid: compaction does not drop it. A replaced value kept an hour, under
-// a snapshot covering it, is still held at the writer, a reader and the node keeping S unread
+// a snapshot covering it, is still held at the writer, a reader and the node keeping S in a blind store
 // half an hour on.
 #[test]
 fn a_covered_body_in_history_stays_everywhere() {
@@ -68,7 +68,7 @@ fn a_covered_body_in_history_stays_everywhere() {
 // history) and within the margin, node 1 still holds it, while the writer and the reader, whose
 // own entries follow the keep bound alone, dropped theirs.
 #[test]
-fn a_body_out_of_history_stays_at_a_node_keeping_it_unread_for_the_margin() {
+fn a_body_out_of_history_stays_at_a_node_keeping_it_in_a_blind_store_for_the_margin() {
     let (mut w, _, s, one) = covered_in_history();
     w.advance(HOUR_MS + MAX_DRIFT_MS / 2);
     w.run();

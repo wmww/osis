@@ -81,7 +81,7 @@ fn an_older_claim_gives_no_sync_secret_its_removal_left_behind() {
 
 // spec/sync-judgement.md §6 (Read and unread move): node 0 makes thing 0 and thing 1 with thing 0
 // as its admin, giving node 1's account read on thing 1 and sync on thing 0, which node 1 holds
-// kept unread by a strong; node 1 then holds thing 1 instead. Thing 1's minting is an entry under
+// kept in a blind store by a strong; node 1 then holds thing 1 instead. Thing 1's minting is an entry under
 // both things' units, both read now; opening it under one makes the commit held with a part
 // still sealed for thing 0's secrets, and the other's entry is parked under that too, as an entry
 // waits for what it awaits now (failed: parked only when its own entries moved, it still waited
@@ -190,9 +190,9 @@ fn quiet_waits_out_a_pass_begun_while_it_waits() {
 // spec/sync-judgement.md §2 (Public key record: every holder on a thing's roster goes under its
 // unit), spec/sync-set.md §2 (Node closure; Stubs): node 0 makes things 0 and 1, gives thing 1
 // sync on thing 0 and the public sync on thing 0, and node 2's account sync on thing 1, telling
-// no one; node 2 holds both by strongs. Keeping thing 0 unread, it takes thing 1's record as a
-// holder's, so its strong and grant make it keep thing 1 unread. The oracle gives an account the
-// record of each holder on the roster of what it reads or keeps unread (failed: it knew thing 1's
+// no one; node 2 holds both by strongs. Keeping thing 0 in a blind store, it takes thing 1's record as a
+// holder's, so its strong and grant make it keep thing 1 in a blind store. The oracle gives an account the
+// record of each holder on the roster of what it reads or keeps in a blind store (failed: it knew thing 1's
 // record only by a want's answer, none here, and counted node 2's entries under thing 1 as held
 // for nothing).
 #[test]
@@ -202,7 +202,7 @@ fn a_holder_on_a_kept_things_roster_is_known_by_its_record() {
     let mut w = holds_on(0, 3, 3, &script, String::new(), false);
     let t = w.history.things[1].0;
     let set = w.engine(2).sync_set().expect("sync set");
-    assert_eq!(set.ids.get(&osis_engine::sync::Unit::kept(t)), Some(&osis_engine::sync::Holding::Unread), "node 2 keeps thing 1 unread");
+    assert_eq!(set.ids.get(&osis_engine::sync::Unit::kept(t)), Some(&osis_engine::sync::Holding::Unread), "node 2 keeps thing 1 in a blind store");
 }
 
 // spec: none (test harness: a write's outcome is unknown only when its store fails): node 3,
@@ -229,7 +229,7 @@ fn a_store_granted_again_two_steps_past_its_head_reenters() {
 }
 
 // spec/sync-set.md §3 (Stopping), spec/sync-store.md §5:
-// node 1 keeps node 0's thing unread (the public syncs it) and lets go
+// node 1 keeps node 0's thing in a blind store (the public syncs it) and lets go
 // of its strong; its device crashes at the release, before S's rows go. Restarted, it finds S
 // synced still (what it syncs is durable), judges it left again and stops it (failed: what it
 // synced was in memory alone, so the restart found rows of a unit neither synced nor keyed,
@@ -276,34 +276,34 @@ fn an_ask_is_answered_once_the_public_comes_to_hold_a_role() {
     assert!(crate::harness::history::reads(w.engine(2), &t).value.is_some(), "node 2 reads thing 0");
 }
 
-// spec/sync-set.md §2 (Stubs: a node keeping X unread follows X as a stub, serving its role
+// spec/sync-set.md §2 (Stubs: a node keeping X in a blind store follows X as a stub, serving its role
 // entries), spec/sync-opens.md §4 (Wanted): node 3's thing is read by the public, then lowered to
-// sync, so node 2 keeps it unread; node 4, paired to node 2's account and reaching node 2 alone,
+// sync, so node 2 keeps it in a blind store; node 4, paired to node 2's account and reaching node 2 alone,
 // strongs it, its record not held. Node 2 finds it, and serves its thing unit in the stub class:
-// node 4 gets the record and the role entries and keeps the thing unread too (failed: node 2
+// node 4 gets the record and the role entries and keeps the thing in a blind store too (failed: node 2
 // synced no thing unit of it, so node 4 followed it as a stub that nothing served, for good).
 #[test]
-fn a_wanted_thing_is_served_as_a_stub_by_a_node_keeping_it_unread() {
+fn a_wanted_thing_is_served_as_a_stub_by_a_node_keeping_it_in_a_blind_store() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 3, 4, &[New(3), Run, Give(0, 0, Holder::Public, Reads), Run, Pair(2), Lower(3, 0, Holder::Public, Syncs), Run, Strong(4, None, 0)], String::new(), false);
     let t = w.history.things[0].0;
-    assert_eq!(w.engine(4).sync_holder(&osis_engine::sync::Unit::kept(t)).unwrap(), Some(osis_engine::sync::Holding::Unread), "node 4 keeps the thing unread");
+    assert_eq!(w.engine(4).sync_holder(&osis_engine::sync::Unit::kept(t)).unwrap(), Some(osis_engine::sync::Holding::Unread), "node 4 keeps the thing in a blind store");
 }
 
-// spec/sync-set.md §2 (Stubs: a node keeping X unread follows X's thing unit as a stub),
-// spec/sync-store.md §3 (Head): node 1 keeps thing 0 unread (the public syncs it) and node 2
+// spec/sync-set.md §2 (Stubs: a node keeping X in a blind store follows X's thing unit as a stub),
+// spec/sync-store.md §3 (Head): node 1 keeps thing 0 in a blind store (the public syncs it) and node 2
 // rotates it: node 1 takes the new sync epoch from the rotation's role entries, which reach it by thing
 // 0's thing unit, and keeps the thing at its readers' head (failed: node 1 synced the kept unit
 // alone, took the new epoch's secret and never established it, its head left one epoch behind).
 #[test]
-fn a_keeper_follows_a_rotation_to_its_readers_head() {
+fn a_blind_store_follows_a_rotation_to_its_readers_head() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 3, 4, &[New(2), Give(2, 0, Holder::Public, Reads), Strong(1, None, 0), Lower(2, 0, Holder::Public, Syncs), Rotate(2, 0)], String::new(), false);
     let t = w.history.things[0].0;
     let mut head = |i: usize| w.engine(i).unit_head(&t).unwrap().map(|h| h.head.id());
     let (h1, h2) = (head(1), head(2));
     assert!(h2.is_some(), "node 2 reads thing 0");
-    assert_eq!(h1, h2, "node 1 keeps thing 0 unread at its readers' head");
+    assert_eq!(h1, h2, "node 1 keeps thing 0 in a blind store at its readers' head");
 }
 
 // spec/keys.md §15 (No secret taken back: a box the node's own claim reached), spec/sync-store.md

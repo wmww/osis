@@ -87,7 +87,7 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
 // spec/sync-store.md §3 Head, §6 Delete: admins a (node 0) and b (node 1) of T remove each other
 // apart; node 3, another node of a's account, holds a's removal first, and node 4, of b's, b's
 // (held first). Then each side's members reach one another only through store node 2, which
-// keeps T's unit unread and comes to hold both removals in an order drawn per seed (both at once,
+// keeps T's unit in a blind store and comes to hold both removals in an order drawn per seed (both at once,
 // or either side first). Drawn per seed too: once the store holds the fork, one side removes the
 // store's holder (none, the side the store holds first, or the other), and one side's reader
 // is cut from the store while its side rotates three times. Each side writes and rotates at

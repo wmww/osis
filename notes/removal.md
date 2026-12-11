@@ -6,7 +6,7 @@ Principle: **the lowerer's view decides, as if it were a central authority**: a 
 ## Edits the remover had not received
 An admin H removes writer W of a thing. W made edit X offline, which H had not received; after the removal W makes edit Y, comes back and syncs. A second writer V, offline with W, received X from W.
 - Y is invalid. X is invalid unless V, a remaining writer, vouches that it had received X by the removal (notes/addenda.md). A re-grant brings them back only where some node still holds them. A removed writer cannot react in time: by the time it knows, the removal has happened.
-- Readers and nodes keeping the thing unread never vouch for a removed writer's edits. "Surface it to the user" is no solution; rejected writes may exist as an invisible "invalid write" for forensic tools.
+- Readers and nodes keeping the thing in a blind store never vouch for a removed writer's edits. "Surface it to the user" is no solution; rejected writes may exist as an invisible "invalid write" for forensic tools.
 - Rejected: a timestamp rule (forgeable); accepting everything causally concurrent with the removal (a hostile removed writer never "sees" it); a learn-based rule (the removed writer can race the removal, and honest offline sync looks like a hostile push); roles by claimed time only (a removed admin could mint backdated grants forever); a pre-sync inside `set_role` (slow by default, cannot close the gap).
 
 ## Frontiers
@@ -41,7 +41,7 @@ An admin H removes writer W of a thing. W made edit X offline, which H had not r
 - One dot names one write: overlapping session-form ranges void both commits (spec/commits.md §4). So a removed writer can erase its own pre-removal content by equivocating; re-grant restores it. Role commits use commit form, so a removed admin cannot void its earlier grants or rotations that way.
 
 ## Bodies
-- **Invalid bodies go** (spec/history.md §10 Invalid), except role commits (the timeline's input) and the node's own (its user may write them again). A re-grant or a late addendum makes them missing, fetched from any holder: nodes keeping S unread or the author; with none, gone at every node alike. Mechanism: notes/engine-retention.md Invalid bodies.
+- **Invalid bodies go** (spec/history.md §10 Invalid), except role commits (the timeline's input) and the node's own (its user may write them again). A re-grant or a late addendum makes them missing, fetched from any holder: nodes keeping S in a blind store or the author; with none, gone at every node alike. Mechanism: notes/engine-retention.md Invalid bodies.
 - What stays lost after addenda: an edit no writer had received by the removal's `ts`, the removed holder's purges of its own messages (no witness holds that right), a removed admin's unseen role writes. A re-grant brings them back only from a node still holding them. The API's advice (`wait_synced` first, notes/api.md Lowering and addenda) is the only protection for a thing the remover never synced.
 - A body judged invalid is dropped at once, nothing kept aside (spec/commits.md §4 Acts on a verdict), so where every holder dropped it and its writer is gone, a write turning valid is lost though the node holding everything shows it. A complete pass agrees with what S's sources held, not with every input written (notes/reference-models.md, evidence 33).
 

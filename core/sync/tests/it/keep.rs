@@ -1,5 +1,5 @@
-//! Keeping S unread end to end, in a world of product nodes: a grant of sync on a thing with own
-//! keys kept unread, a write logged there, pulled and held, then the removal's step registered and the copy
+//! Keeping S in a blind store end to end, in a world of product nodes: a grant of sync on a thing with own
+//! keys kept in a blind store, a write logged there, pulled and held, then the removal's step registered and the copy
 //! dropped, through the engine facade and the modules wherever they are built; the deposits
 //! module's deliveries in a node (re-sent only at expiry, not at a restart); and the record blobs
 //! readers keep in their own stores.
@@ -36,7 +36,7 @@ fn a_reader_moves_a_removed_store_past_its_keys() {
 }
 
 // spec/sync-opens.md §4 (Admissible: a reader shows the sync proof of each distinct sync key on
-// its path), spec/sync-store.md §6 (Test; A store moves): node 1 keeps t's unit S unread, fetched from node 0 alone, and node 2 reads
+// its path), spec/sync-store.md §6 (Test; A store moves): node 1 keeps t's unit S in a blind store, fetched from node 0 alone, and node 2 reads
 // it. Node 0 removes node 1 while cut off from it; node 2, learning the removal, has never shown
 // node 1 its step (node 1 was cut off from it while that step was the newest), so only a filter
 // showing every recorded step lets node 1's Hit on its step open S there to be moved past its
@@ -61,11 +61,11 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
 }
 
 // spec/sync-store.md §6 (Test; A store moves): node 0 lowers node 1 from write to sync and removes it at once while node 1 is still a
-// reader source there; node 1 then keeps S unread at the lowering's step and cannot read the
+// reader source there; node 1 then keeps S in a blind store at the lowering's step and cannot read the
 // removal. Its Hit on that step's sync proof, which node 0's filter shows, opens S outdated at node
 // 0, which serves it the steps past its keys, and node 1 drops its copy.
 #[test]
-fn a_reader_moves_a_store_departed_before_it_kept_s_unread() {
+fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 2, 2);
@@ -219,7 +219,7 @@ fn a_reader_keeps_a_losing_record_blob_until_it_holds_the_winner() {
 
 // spec/sync-store.md §3 (Head: any rotation moves it), §6 (A store moves), spec/sync-opens.md §6
 // (whether or not a connection holds the record): node 0, an admin, rotates t's mint admin's write secret (moving t's derived one) while
-// node 1 (keeping S unread) is apart from every reader, its record held by no connection; once
+// node 1 (keeping S in a blind store) is apart from every reader, its record held by no connection; once
 // they meet again node 1's head moves to node 0's, with nothing else moving.
 #[test]
 fn a_rotation_while_a_store_is_away_moves_its_head_when_back() {
@@ -244,7 +244,7 @@ fn a_rotation_while_a_store_is_away_moves_its_head_when_back() {
 // spec/sync-store.md §3 (Head: a current epoch covering not every departure the node knows is
 // blocked at the head, and the node takes nothing under it), §6 (Stamp): node 2, an admin, removes
 // itself while node 0 is away, so no epoch of sync, write or admin covers its departure at node 1
-// (keeping S unread): node 1's store serves a head naming no key, not the one before. Fails with
+// (keeping S in a blind store): node 1's store serves a head naming no key, not the one before. Fails with
 // a head blocked whole left as it stood (the store kept taking node 2's stamps).
 #[test]
 fn a_head_blocked_whole_is_served() {
@@ -320,19 +320,19 @@ fn held_blobs(w: &mut World, i: usize) -> std::collections::BTreeSet<(osis_blob:
     units.into_iter().flat_map(|s| w.store(i).entries(&s).unwrap().into_iter().map(move |e| (s, e.blob))).collect()
 }
 
-/// The commits of `blobs` as node `i` holds them (a keeper opens none but role entries).
+/// The commits of `blobs` as node `i` holds them (a blind store opens none but role entries).
 fn commits_of(w: &mut World, i: usize, blobs: impl IntoIterator<Item = osis_base::BlobId>) -> std::collections::BTreeSet<osis_base::CommitId> {
     blobs.into_iter().filter_map(|b| w.engine(i).blob_commit(&b)).collect()
 }
 
 // spec/sync-set.md §2 (Units: a commit goes under every unit whose scope holds a thing it touches,
 // T's kept unit's scope its readable closure): node 0 makes T and X, X written `k` times;
-// node 1 keeps T unread, node 2 (never meeting node 1, so holding no kept unit) reads T and X, and
+// node 1 keeps T in a blind store, node 2 (never meeting node 1, so holding no kept unit) reads T and X, and
 // T reads X. Node 0 attaches X to T (T's strong to X): node 2, a reader of both, takes the
 // strong's commit alone, and node 1 takes every body of X under T's kept unit, whatever `k`
 // (fails with a kept unit carrying only its own thing's commits: node 1 takes the strong alone).
 #[test]
-fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag() {
+fn an_attach_costs_its_size_only_toward_blind_stores_of_the_enclosing_bag() {
     use crate::harness::script::*;
     for k in [1, 4] {
         let mut w = crate::harness::history::world_of(0, 3, 3);
@@ -343,7 +343,7 @@ fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag() {
         let (t, x) = (w.history.things[0].0, w.history.things[1].0);
         let kept = osis_blob::Unit::kept(t);
         let x_blobs: Vec<_> = w.store(0).entries(&osis_blob::Unit::thing(x)).unwrap().into_iter().map(|e| e.blob).collect();
-        // X's bodies, not the certificates its thing unit carries: T's keepers take those of T's
+        // X's bodies, not the certificates its thing unit carries: T's blind stores take those of T's
         // walk by T's thing unit
         let xu = osis_blob::Unit::thing(x);
         let x_commits: std::collections::BTreeSet<_> = commits_of(&mut w, 0, x_blobs).into_iter().filter(|c| w.engine(0).sync_bodies(c).unwrap().get(&(xu, None)).is_some_and(|m| !m.certificate)).collect();
@@ -365,7 +365,7 @@ fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag() {
 
 // spec/sync-judgement.md §2 (Copies: a kept unit carries S's excerpt where it holds a part the walk's excerpt
 // does not, and nothing under a sync roles secret but its thing's role entries), spec/sync-set.md
-// §2 (Stubs: a keeper follows T's thing unit as a stub, whose walk's excerpt serves it): node 1 keeps
+// §2 (Stubs: a blind store follows T's thing unit as a stub, whose walk's excerpt serves it): node 1 keeps
 // T unread and node 2 reads it, reaching node 1 alone. Node 3, newly paired to T's admin account,
 // gives the public sync on T: the evidence of that role entry (the account's grant to node 3)
 // goes in T's thing unit's walk's excerpt and in no copy of T's kept unit, and both node 1 and node 2
@@ -374,7 +374,7 @@ fn an_attach_costs_its_size_only_toward_keepers_of_the_enclosing_bag() {
 // or record (fails with a kept unit carrying the walk's copies, its header-only copies or its
 // records).
 #[test]
-fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone() {
+fn a_blind_store_judges_role_entries_by_the_thing_units_walk_alone() {
     use crate::harness::script::*;
     let (mut w, t, _) = crate::harness::history::three(Reads, 2);
     w.cap = crate::harness::WIDE_CAP;
@@ -392,12 +392,12 @@ fn a_keeper_judges_role_entries_by_the_thing_units_walk_alone() {
 }
 
 // spec/sync-judgement.md §2 (Evidence of a unit: the evidence of each body under S, for each thing
-// of S's scope it has a part on): T strongs D, which grants T read; node 1 keeps T unread and
+// of S's scope it has a part on): T strongs D, which grants T read; node 1 keeps T in a blind store and
 // node 2 reads T and D, reaching node 1 alone. Node 4, newly paired to an account holding write on
 // D (on no path T's writers write along), writes D: node 2 takes it from T's kept unit with its
 // evidence (node 4's record and its account's grant to it) and reads it.
 #[test]
-fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers() {
+fn a_reader_served_by_a_blind_store_alone_judges_a_closure_things_other_writers() {
     use crate::harness::script::*;
     let mut w = crate::harness::history::world_of(0, 4, 4);
     w.cap = crate::harness::WIDE_CAP;
@@ -410,11 +410,11 @@ fn a_reader_served_by_a_keeper_alone_judges_a_closure_things_other_writers() {
 }
 
 // spec/sync-opens.md §6 (outdated: served the superseding entries of its epoch alone, at a node keeping S
-// unread too): nodes 1 and 2 keep t unread. Node 2, cut off, is removed; node 0 writes t, then
+// unread too): nodes 1 and 2 keep t in a blind store. Node 2, cut off, is removed; node 0 writes t, then
 // rotates it again, so node 1's head moves twice. Node 2 comes back with its older sync proof:
 // node 1 serves it its epoch's superseding entries and never the write.
 #[test]
-fn a_keeper_serves_a_removed_holder_what_ends_its_epoch_alone() {
+fn a_blind_store_serves_a_removed_holder_what_ends_its_epoch_alone() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);

@@ -1,4 +1,4 @@
-//! The judgement of one body at S (`body`), of what it calls for at one source keeping S unread
+//! The judgement of one body at S (`body`), of what it calls for at one source keeping S in a blind store
 //! (`toward`), from the ground's values alone. Pure reads: `Read`
 //! runs these inside its effects and acts on what a new value adds.
 
@@ -45,7 +45,7 @@ pub(crate) enum Act {
     /// The body counts missing: asked for by commit ID from a source reading S, whatever that
     /// source's stream shows (spec/sync-judgement.md §4 Asked by ID), by streams.
     Want { at: Source },
-    /// A Delete at a source keeping S unread, by its head's write key (spec/sync-judgement.md §4 Deletes); `full`: owed
+    /// A Delete at a source keeping S in a blind store, by its head's write key (spec/sync-judgement.md §4 Deletes); `full`: owed
     /// only while the source is full for S (a carrier it lacks counted as held, no role entry
     /// waited for), so it goes only on a connection the source told so.
     Delete { at: Source, head: SrcHead, blob: BlobId, full: bool },
@@ -64,7 +64,7 @@ pub(crate) enum Act {
     /// An own entry of a blob naming no commit leaves: a freed link's (spec/sync-compaction.md §1
     /// Freed links).
     DropBlob(BlobId),
-    /// A freed link deleted at a source keeping S unread whose stream shows it.
+    /// A freed link deleted at a source keeping S in a blind store whose stream shows it.
     DeleteFreed { at: Source, head: SrcHead, blob: BlobId, thing: Tid },
 }
 
@@ -748,7 +748,7 @@ pub(crate) fn freed(g: &mut impl Ground, b: &BlobId, t: &Tid) -> Result<Freed> {
     Ok((acts, known))
 }
 
-/// What a body at S calls for at the source at `at` (spec/sync-judgement.md §4 At a source keeping S unread; §5).
+/// What a body at S calls for at the source at `at` (spec/sync-judgement.md §4 At a source keeping S in a blind store; §5).
 /// Between readers nothing but streams: a source reading S calls for nothing.
 ///
 /// What it owes there is judged from what that source's stream shows (`known`, kept while it is
@@ -842,7 +842,7 @@ fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Un
     Ok(false)
 }
 
-/// Deletes at a source keeping S unread (spec/sync-judgement.md §4 Deletes, Agreement of grounds; spec/sync-compaction.md §1
+/// Deletes at a source keeping S in a blind store (spec/sync-judgement.md §4 Deletes, Agreement of grounds; spec/sync-compaction.md §1
 /// Carriers, Duplicates) of the entries this node can sign a Delete of, while no role entry of this node's is lacking there and its stream
 /// shows no role commit this node does not hold.
 #[allow(clippy::too_many_arguments)]

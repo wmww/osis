@@ -36,7 +36,7 @@ Each is a design to build, in its issue with the model or measurement behind it.
 - A removal kept whole for good at 34 B per listed commit, again at each later removal of the hop (issues/removal-list-cost.md, Left).
 - A void grant keeps nothing: she raised no objection; mention it when the build starts.
 - Where she saw test or simulation runs taking hours: the lock log shows gates holding 4-11 minutes, about a third of them failing and run again, and nothing longer.
-- The privacy session before alpha (keeper, roster, readers-see-readers, per-thing headers) and p2p relay, as before.
+- The privacy session before alpha (blind store, roster, readers-see-readers, per-thing headers) and p2p relay, as before.
 
 ## Risks
 1. **Keys stays the least trusted subsystem**, and the studies added to it (the fork key-intake fix, secret status, no side). The leaks in issues/keys-strict-model-leaks.md are bugs with no practical fix known. An adversarial review of keys, forks and convergence together is still owed before alpha.

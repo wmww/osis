@@ -561,7 +561,7 @@ impl Engine {
             return none(closure, copies);
         }
         let Some(named) = self.certified_of(c, s)? else { return none(closure, copies) };
-        // a kept unit carries nothing the walk reads: its keepers follow `t`'s thing unit as a
+        // a kept unit carries nothing the walk reads: its blind stores follow `t`'s thing unit as a
         // stub, whose walk's excerpt holds all of it (spec/sync-judgement.md §2 Copies)
         let walk = match kept {
             true => self.certified_of(c, &Unit::thing(*t))?.map(|n| (n.walk, n.walked)).unwrap_or_default(),
@@ -1243,13 +1243,13 @@ impl Engine {
         self.opened_entry(s, blob, wrap, bytes, t, &key, section.as_slice())
     }
 
-    /// Whether a held secret opens wrap `wrap` of entry `blob` of S kept unread here: a role
+    /// Whether a held secret opens wrap `wrap` of entry `blob` of S kept in a blind store here: a role
     /// entry (spec/keys.md §7 Roles secrets), fetched to be opened (`take_unread_entry`).
     pub fn unread_wrap_opens(&mut self, s: &Unit, blob: &BlobId, wrap: &Wrap) -> Result<bool> {
         Ok(self.unit_thing(s)?.iter().any(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), blob, wrap).is_some()))
     }
 
-    /// Entry `blob` of S kept unread here, its bytes `bytes`: a role entry, its wrap under a
+    /// Entry `blob` of S kept in a blind store here, its bytes `bytes`: a role entry, its wrap under a
     /// held sync roles secret, or carrying a claim of a holder this node reaches S's thing
     /// through at a step key known here, in it or its claim pages `pages` (spec/wire.md §5; spec/sync-store.md §3 Taking a claim), opened and judged as
     /// `open_entry` opens one: its role parts on S's thing applied, the boxes to this node's

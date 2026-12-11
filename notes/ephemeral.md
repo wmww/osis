@@ -25,7 +25,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 
 **New things are durable.** `create` puts the creation record in the write's durable commit. Rejected: drafts (a new thing held in memory until its first durable write): nothing needs them, while they cost a membership split, records in memory parts, a persistence fixpoint, freeing and draft undo.
 
-**Holders.** A node holds the ephemeral state of the things it writes or receives: every node syncing a unit whose closure holds the thing, and the nodes keeping its units unread, while they run.
+**Holders.** A node holds the ephemeral state of the things it writes or receives: every node syncing a unit whose closure holds the thing, and the nodes keeping its units in a blind store, while they run.
 
 **Roles and validity.** Ephemeral writes need what the durable write would need; readers cannot write ephemeral data. Synced ephemeral commits are judged like compaction snapshots (spec/validity.md §2.7) and un-merged like any commit on removal. Parts on core aspects are invalid.
 
@@ -48,7 +48,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 - A copied expiring value is written back under the expiring session; copying back values of different expiries is `Clash` (`undo::copy_expiry`). An undo copies back no expired content.
 
 ## Synced ephemeral data
-**In osis-sync**: an ephemeral commit is judged, logged, relayed and deleted exactly as a durable body, every sync row about it in the store's memory part (store/memory.rs; notes/sync-store.md), lost at a restart. The blob prefix's class (osis-blob `Class`) lets a node keeping S unread route and cap it without opening it (spec/sync-store.md §6).
+**In osis-sync**: an ephemeral commit is judged, logged, relayed and deleted exactly as a durable body, every sync row about it in the store's memory part (store/memory.rs; notes/sync-store.md), lost at a restart. The blob prefix's class (osis-blob `Class`) lets a node keeping S in a blind store route and cap it without opening it (spec/sync-store.md §6).
 - **Ephemeral commit**: header marker `ephemeral` (`EphClass::Plain` or `Relay`), a content commit or snapshot in the form a durable one would use, no records, signed, encrypted and wrapped as any commit.
 - **Forgotten headers** (spec/sync-compaction.md §2 Forgetting): a forgotten memory commit's header is kept while its entries are known, so deletes of a commit not held are judged by it. One held again is judged by the join like any held body, never by the record of what covered it when forgotten, or a holder deletes the author's every new logging.
 - Only commits the engine verified and holds are kept, served and spread. A replayed old ephemeral commit only re-adds writes its stamps already lose to, or that holders still have.
@@ -62,7 +62,7 @@ Ephemeral data is Core's memory class end to end.
 
 ## Caps and full peers
 - **Decode rule** (spec/sync-compaction.md §2 Holding): nothing of a memory commit from others is decoded before every page and value root it links is held (`apply::memory::memory_gate`). Only a commit whose author signed it waits so. A waiting one is examined again by the engine's own wakes, as a durable one.
-- **Caps**: only a node keeping S unread caps S's ephemeral entries (notes/sync-store.md Caps); no cap bounds what a reader holds (it forgets as Holders and expiry say). A peer's refusal: the writer reports `EphemeralRefused` and retries.
+- **Caps**: only a node keeping S in a blind store caps S's ephemeral entries (notes/sync-store.md Caps); no cap bounds what a reader holds (it forgets as Holders and expiry say). A peer's refusal: the writer reports `EphemeralRefused` and retries.
 - **Full peer** (spec/sync-compaction.md §2; spec/sync-judgement.md §4 Deletes): at a peer full for the unit, a writer deletes a forgotten commit's entries without waiting for its carrier there, which waits for the room they hold; else the peer keeps entries every holder forgot, and one with room for one refresh of a cursor and not two keeps the old one to its expiry. At most once per peer: a holder lacking the carrier logs it again, and deleting again would loop. Rejected: the full peer giving room that grew to what it refused before anything new (a carrier larger than the room freed is refused again and the loop goes on).
 
 ### Bounds
@@ -94,7 +94,7 @@ Ordinary (spec/sync-judgement.md §3): a holder bridging two peers carries ephem
 
 ## Expiry
 - Expiry is death by timer (spec/crdt.md §4.8): the values die at T and the body follows, whatever the deltas' keep bounds. "Keep at least until T" is a retention bound (spec/history.md §4), a different thing.
-- Core expiry is the hard upper bound every store enforces unattended (disappearing messages: read-based timers are app writes). A node keeping S unread learns which entries expire and when (notes/sync-unread.md). Not provided: minimum retention enforced at a node keeping S unread (legal hold): it deletes whatever a current writer's Delete tells it to.
+- Core expiry is the hard upper bound every store enforces unattended (disappearing messages: read-based timers are app writes). A node keeping S in a blind store learns which entries expire and when (notes/sync-unread.md). Not provided: minimum retention enforced at a node keeping S in a blind store (legal hold): it deletes whatever a current writer's Delete tells it to.
 - **Ephemeral expiry is durable expiry** (spec/crdt.md §4.7): at T every write of an ephemeral delta is gone, the body drops and its commit is forgotten; a node that missed the delta reads the same. Nothing is held per expired commit, element or entry (`scale::expired_list_elements_hold_near_nothing`).
 - **Expiry never waits for a Tick** (durable too): a Tick comes late (a throttled wake, a suspended process), so the osis handle runs `expire_due` before every call and every sync step. Pushed change events still wait for the Tick or the next call. Tests reading through the engine call `expire_due` first.
 - Nothing is kept "until every receiver has seen it": the receiver set is open and nodes die. What must survive every holder forgetting it is durable state: state the receiver owns and clears, or a list with expiry.

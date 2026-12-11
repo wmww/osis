@@ -43,7 +43,7 @@ In reading order.
 | spec/sync-set.md | a node holds exactly its node closure |
 | spec/sync-store.md | a unit is synced under its name for its thing's life; its keys are its thing's current epochs |
 | spec/sync-opens.md | a side opens a sharing point only on its own proof, judged on what it holds now |
-| spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every holder sees after one exchange (what goes under a unit, evidence and certificates, the judgement, acting on it, logging again, kept unread) |
+| spec/sync-judgement.md | a reader's store holds what its own judgement says a unit needs; a body leaves it only for a reason every holder sees after one exchange (what goes under a unit, evidence and certificates, the judgement, acting on it, logging again, kept in a blind store) |
 | spec/sync-compaction.md | how covering snapshots are made and what they drop; ephemeral commits |
 | spec/sync-deposits.md | a deposit is the one way a non-writer adds an entry |
 | spec/sync-streams.md | each open unit is pulled from each peer by one stream; a gap is repaired by reading again |
@@ -60,6 +60,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Admin-only** (`^`), **durable**, **ephemeral** (`+`), **signal** (`~`): an AK's markers (spec/data-model.md §2).
 - **Aspect**, **AK**: one datum of a thing, named by its aspect key (spec/data-model.md §2).
 - **Author** of a commit: the thing it is signed as (spec/commits.md §1).
+- **Blind store**: a node keeps a thing in a blind store when it holds it with the sync secret only, reading none of its kept unit but the role parts (spec/sync.md §3 Kept in a blind store).
 - **Blob**: an encrypted commit, chunk, tree node, page or claim page (spec/sync-store.md §1).
 - **Blob ID**: the BLAKE3 hash of a whole blob (spec/wire.md §5).
 - **Blocked**: an epoch a node may not encrypt under until it rotates (spec/keys.md §11).
@@ -134,7 +135,6 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Keep at least**: how long history keeps a body (spec/history.md §4).
 - **Kept history**: what is in history or kept while live, with the parts live in the state (spec/history.md §3).
 - **Kept unit**, **thing unit**: the two kinds of unit (spec/sync-set.md §2 Units).
-- **Kept unread**: holding a unit with the sync secret only (spec/sync.md §3).
 - **Key** (signing key): a public key that signs as a thing by a grant it holds (spec/permissions.md §1.2 Signing key). **Key grant**: a key's grant (spec/permissions.md §1.2).
 - **Key hop**: a signing key and the thing it signs as, the first hop of a path (spec/permissions.md §1.2).
 - **Keyset**: a role's public keys at an epoch, in `keys.0` (spec/keys.md §1 Keyset).

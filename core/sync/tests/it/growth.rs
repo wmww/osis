@@ -1,5 +1,5 @@
 //! Growth with the number of writes (notes/test-scale.md Scale; notes/growth.md): what a
-//! writer, a reader and a node keeping S unread store, counted at n and 10n writes, never timed. Node 0 makes thing 0; node 1's account syncs it (kept unread), node 2's
+//! writer, a reader and a node keeping S in a blind store store, counted at n and 10n writes, never timed. Node 0 makes thing 0; node 1's account syncs it (kept in a blind store), node 2's
 //! reads it (`writers`: writes it too).
 
 use crate::harness::Step::*;
@@ -111,7 +111,7 @@ fn grows_nothing(gives: Gives, by: &[usize]) {
 
 // spec/history.md §6 Own replaces and Forgetting, notes/test-scale.md Scale: one writer replacing
 // one register 3 and 30 more times stores the same rows and blobs at the writer, a reader and a node
-// keeping S unread once tombstones have aged out.
+// keeping S in a blind store once tombstones have aged out.
 #[test]
 fn single_writer_replace_grows_nothing() {
     grows_nothing(Gives::Reads, &[0]);
@@ -178,7 +178,7 @@ fn head_reads(w: &mut World, s: &Unit) -> Vec<u64> {
 
 // spec/history.md §2 Fixed retention and Covered, §3 Kept while live, spec/keys.md §9
 // Established, spec/sync-compaction.md §1 (trigger): thing 0 rotated 1 and 10 more times by its
-// admin, synced by node 1 (kept unread) and read by node 2. Each rotation replaces the keysets
+// admin, synced by node 1 (kept in a blind store) and read by node 2. Each rotation replaces the keysets
 // and boxes before it; the admin's snapshots cover them, live or replaced, and past `ROLE_KEEP`
 // every node drops them but the current epochs' rotation commit's `secrets.0` part (failed with
 // live role-class bodies kept for good: the newest rotation's `keys.0` part stayed), so each
@@ -343,7 +343,7 @@ fn a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant() {
 // spec/history.md §10 (Invalid deltas: valid again, fetched from any holder), spec/history.md
 // §12 (Forgetting: no entry of a blob of it is known): node 2 judges a lowered writer's write invalid, its
 // author never having heard of the lowering, and the re-grant reaches node 2 while the author is
-// away: node 2 reads the write from node 3, which keeps S unread and holds it. Fails if node 2
+// away: node 2 reads the write from node 3, which keeps S in a blind store and holds it. Fails if node 2
 // forgets the write while node 3 shows it and nothing brings it back.
 #[test]
 fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
@@ -428,11 +428,11 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
     }
 }
 
-// spec/sync-opens.md §6 (Positions), spec/sync-streams.md §4 (Joining): a head move at a node keeping S unread ends the
+// spec/sync-opens.md §6 (Positions), spec/sync-streams.md §4 (Joining): a head move at a node keeping S in a blind store ends the
 // readers' opens by the old sync key, and each reader opens S again by the new one: both sides
 // rejoin from where they stopped, so what a reader and the store send each other per head move
 // does not grow with the n entries of S (no listing from the start either way), at n and 10n.
-// Node 0 makes thing 0, node 1's account syncs it (kept unread), nodes 2 and 3 read it; two
+// Node 0 makes thing 0, node 1's account syncs it (kept in a blind store), nodes 2 and 3 read it; two
 // copies of that world get n and 10n entries, then node 3's account is removed (a rotation of
 // read and sync: node 1's head moves); counted between node 1 and node 2 (a reader, no writer),
 // each way. Bound: relisting sends at least each entry's ID, so 10n sends less than the IDs of
@@ -1216,7 +1216,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
 // store once it shows the winner), spec/sync-judgement.md §2 (Logging certificates): writers each
 // logging a record blob of the same records every round leave a store holding S as many
 // entries after n rounds as after 10n. On deletes.rs's `four`: nodes 0 (admin), 2 and 3 write
-// thing 0, node 1 keeps it unread and follows S, its thing unit (a kept unit carries no records:
+// thing 0, node 1 keeps it in a blind store and follows S, its thing unit (a kept unit carries no records:
 // spec/sync-judgement.md §2 Copies); each round every writer seals a record blob
 // of S's records at once, its own store holding no other (as each logs one before it holds
 // another's).
@@ -1252,7 +1252,7 @@ fn record_blobs_at_a_store_stay_flat() {
 
 // spec/sync-judgement.md §2 (Logging certificates: one record blob per certificate epoch, a blob counting for
 // none losing to any counted one), spec/sync-store.md §6 (Delete): node 0 grants node 2's account
-// read on thing 0 and removes it, round after round, node 1 keeping S unread. Each rotation by
+// read on thing 0 and removes it, round after round, node 1 keeping S in a blind store. Each rotation by
 // the same author leaves the last newest-epoch record blob counting for none; the store holds the
 // writer's own record blobs after 1 round and after 5, no more (fails with a blob losing only to
 // one of its certificate epoch: the store keeps one per rotation).

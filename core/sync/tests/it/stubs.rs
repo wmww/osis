@@ -275,32 +275,32 @@ fn a_weak_brings_nothing() {
 }
 
 // spec/sync-set.md §2 (Stubs: a reference to a thing the unit's keys do not open where the unit
-// holds sync; Node closure: kept unread): U strongs X, which grants U sync. Node 1 keeps X unread
+// holds sync; Node closure: kept in a blind store): U strongs X, which grants U sync. Node 1 keeps X in a blind store
 // (it stores X's unit) and reads none of it.
 #[test]
-fn a_reference_at_sync_keeps_the_thing_unread() {
+fn a_reference_at_sync_keeps_the_thing_in_a_blind_store() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
         set_role(w, x, u, Some(Role::Sync));
         refer(w, u, Value::Strong(x));
     });
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "X kept unread");
+    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "X kept in a blind store");
     assert_eq!(reads(&mut w, 1, &x), None);
 }
 
 // spec/sync-set.md §2 (the node's role: the public's among its own things'; Node closure: kept
 // unread): U strongs X, which grants the public sync. Node 1, reading U and holding nothing else
-// of X, keeps X unread.
+// of X, keeps X in a blind store.
 #[test]
-fn a_strong_where_the_public_syncs_keeps_the_thing_unread() {
+fn a_strong_where_the_public_syncs_keeps_the_thing_in_a_blind_store() {
     let mut x = Tid::PUBLIC;
     let (mut w, _) = redeemed(|w, u| {
         x = make(w, "x");
         set_role(w, x, Tid::PUBLIC, Some(Role::Sync));
         refer(w, u, Value::Strong(x));
     });
-    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "X kept unread");
+    assert_eq!(holding(&mut w, 1, &x), Some(Holding::Unread), "X kept in a blind store");
     assert_eq!(reads(&mut w, 1, &x), None);
 }
 
@@ -323,7 +323,7 @@ fn an_unsignalled_grant_holds_nothing() {
 // spec/sync-opens.md §4 (Admissible: every thing whose keysets the node holds is tested): node 0
 // grants node 1's account A sync on T1 and on T0 and tells it; node 1 holds both; T0 grants T1
 // sync, untold, and removes A. Node 1 holds no roster of T0 naming T1, but holds T1's sync
-// keyset: it tries T1's claim key at T0's head and keeps T0 unread through T1.
+// keyset: it tries T1's claim key at T0's head and keeps T0 in a blind store through T1.
 #[test]
 fn a_sync_chain_untold_is_kept_by_the_holders_claim() {
     let mut w = crate::harness::contacts();
@@ -337,8 +337,8 @@ fn a_sync_chain_untold_is_kept_by_the_holders_claim() {
     set_role(&mut w, t0, t1, Some(Role::Sync));
     set_role(&mut w, t0, a, None);
     w.run();
-    assert_eq!(holding(&mut w, 1, &t1), Some(Holding::Unread), "T1 kept unread");
-    assert_eq!(holding(&mut w, 1, &t0), Some(Holding::Unread), "T0 kept unread through T1");
+    assert_eq!(holding(&mut w, 1, &t1), Some(Holding::Unread), "T1 kept in a blind store");
+    assert_eq!(holding(&mut w, 1, &t0), Some(Holding::Unread), "T0 kept in a blind store through T1");
     assert_eq!(reads(&mut w, 1, &t0), None, "nothing of T0 read");
 }
 
@@ -380,10 +380,10 @@ fn a_record_weaks_its_mint_admin_where_the_public_holds_a_role() {
     assert_eq!(holding(&mut w, 1, &x), Some(Holding::Stub), "X a stub");
 }
 
-// spec/crypto.md §4 (Who wraps under what: a certificate a node keeping the unit unread reads
+// spec/crypto.md §4 (Who wraps under what: a certificate a node keeping the unit in a blind store reads
 // under a sync epoch's roles secret, any other under a read epoch's), spec/sync-set.md §2
 // (Stub): U weaks X, which grants U read and Z write; node 1's account holds sync on U alone.
-// Node 1 keeps U unread and opens U's roster, but not X's stub: it never learns X's roster.
+// Node 1 keeps U in a blind store and opens U's roster, but not X's stub: it never learns X's roster.
 // Fails where every certificate blob under U's unit is wrapped under the sync roles secret.
 #[test]
 fn a_sync_holder_opens_the_units_roster_but_no_stub() {
@@ -397,7 +397,7 @@ fn a_sync_holder_opens_the_units_roster_but_no_stub() {
     let b = w.node(1).account.expect("an account");
     tell(&mut w, u, b, Role::Sync);
     w.run();
-    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U unread");
+    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U in a blind store");
     assert!(w.engine(0).roster(&x).contains_key(&z));
     assert!(w.engine(1).roster(&u).contains_key(&b), "node 1 opens U's roster");
     assert!(!w.engine(1).roster(&x).contains_key(&z), "node 1 opens nothing of X's roster");
@@ -420,7 +420,7 @@ fn a_sync_holder_opens_its_holders_key_records_a_stub_also_carries() {
     let b = w.node(1).account.expect("an account");
     tell(&mut w, u, b, Role::Sync);
     w.run();
-    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U unread");
+    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U in a blind store");
     let keys = w.engine(0).current_keys(&x).unwrap();
     assert!(!keys.is_empty());
     assert_eq!(w.engine(1).current_keys(&x).unwrap(), keys, "node 1 holds X's key record");
@@ -440,7 +440,7 @@ fn a_sync_holder_opens_no_box_of_a_holder_whose_keys_it_reads() {
     let b = w.node(1).account.expect("an account");
     tell(&mut w, u, b, Role::Sync);
     w.run();
-    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U unread");
+    assert_eq!(holding(&mut w, 1, &u), Some(Holding::Unread), "node 1 keeps U in a blind store");
     assert_eq!(w.engine(1).current_keys(&x).unwrap(), w.engine(0).current_keys(&x).unwrap(), "node 1 holds X's key record");
     let boxes = |e: &mut osis_engine::Engine| -> usize {
         let cs = e.commit_ids();

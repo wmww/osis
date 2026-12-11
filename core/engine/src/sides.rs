@@ -271,16 +271,16 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> R
     crate::apply::take_in(tx)
 }
 
-/// Most sides a node keeping units unread tries per update (notes/forks-principle.md, The store).
+/// Most sides a node keeping units in a blind store tries per update (notes/forks-principle.md, The store).
 /// Resource bound against hostile input: a removed admin signing a backdated lowering per holder
 /// makes 2^n sides. Past it the sides trusting the fewest forks are tried and the rest are not
 /// served (`assignments`). 0: a store serves its own reading alone; infinity: work exponential in
 /// the forks held.
 const SIDES_MAX: usize = 64;
 
-/// The view every judgement of a unit kept unread reads (notes/store-sides-design.md, One view):
-/// each thing's **readings**. A thing read here, or kept unread with no fork reaching it, has
-/// one, this node's own, and is not listed. One kept unread in the reach of forks it holds is
+/// The view every judgement of a unit kept in a blind store reads (notes/store-sides-design.md, One view):
+/// each thing's **readings**. A thing read here, or kept in a blind store with no fork reaching it, has
+/// one, this node's own, and is not listed. One kept in a blind store in the reach of forks it holds is
 /// listed with each side's reading that gives this node's things sync there, distinct, or with its
 /// own alone where none does (a store that lost access on every side, judged as with no fork
 /// until its drop).
@@ -298,7 +298,7 @@ pub struct Readings {
     things: BTreeMap<Tid, Vec<Reading>>,
 }
 
-/// One side's reading of a thing kept unread: its head, what it takes of what admits an entry
+/// One side's reading of a thing kept in a blind store: its head, what it takes of what admits an entry
 /// (spec/sync-store.md §6 Delete: the keys of the epochs it takes in, `heads::taken_keys`, and the
 /// role-entry commits on the thing that give there) and its epoch lineage (spec/sync-opens.md §6
 /// Outdated), from its trial; every thing's effective role on the thing, from its walk.
@@ -325,7 +325,7 @@ impl Readings {
         self.things.get(g).map(Vec::as_slice)
     }
 
-    /// Whether `g` is listed: kept unread in the reach of a fork held here.
+    /// Whether `g` is listed: kept in a blind store in the reach of a fork held here.
     pub(crate) fn lists(&self, g: &Tid) -> bool {
         self.things.contains_key(g)
     }
@@ -482,7 +482,7 @@ impl crate::engine::State {
     }
 }
 
-/// One side's trial reading of the things kept unread `unread`, per thing (layer 2).
+/// One side's trial reading of the things in a blind store (`unread`), per thing (layer 2).
 type Trial = BTreeMap<Tid, (Head, BTreeSet<[u8; 32]>, BTreeSet<CommitId>, crate::sync::set::Lineage)>;
 
 fn trial_reading(tx: &mut Tx<'_>, unread: &[Tid]) -> Result<Trial> {
@@ -498,7 +498,7 @@ fn trial_reading(tx: &mut Tx<'_>, unread: &[Tid]) -> Result<Trial> {
 
 /// The held commits with a delta on `g` whose entries are role entries (a role commit or one
 /// carrying a purge request, `Engine::role_commit`) and that give here. O(the held commits on
-/// `g`), read only under a fork reaching a thing kept unread.
+/// `g`), read only under a fork reaching a thing kept in a blind store.
 fn role_entries_giving(core: &Core, g: &Tid) -> BTreeSet<CommitId> {
     let (lo, hi) = (Tid::from_bytes([0; osis_base::format::TID_LEN]), Tid::from_bytes([0xff; osis_base::format::TID_LEN]));
     core.ix
@@ -535,18 +535,18 @@ pub(crate) fn in_view<T>(f: impl FnOnce() -> T) -> T {
 impl Core {
     /// Debug builds: panics where `g` is listed in the view (`Readings`, as last derived and still
     /// holding) and this is no derivation of the view: an accessor of this node's own reading of
-    /// a thing kept unread under a fork, which only the view may read (notes/store-sides-design.md,
+    /// a thing kept in a blind store under a fork, which only the view may read (notes/store-sides-design.md,
     /// One view).
     pub(crate) fn refuse_one_reading(&self, g: &Tid) {
         if cfg!(debug_assertions) && !IN_VIEW.with(std::cell::Cell::get) {
             let listed = self.readings.held(&()).is_some_and(|(r, _)| r.lists(g));
-            assert!(!listed, "{g} is kept unread under a fork: judged by the view's readings, never by one (notes/store-sides-design.md, One view)");
+            assert!(!listed, "{g} is kept in a blind store under a fork: judged by the view's readings, never by one (notes/store-sides-design.md, One view)");
         }
     }
 }
 
 impl crate::engine::Engine {
-    /// Whether a Delete of entry `by` of a unit of `g` kept unread here, signed under head write
+    /// Whether a Delete of entry `by` of a unit of `g` kept in a blind store here, signed under head write
     /// key `key` (verified by the store), is taken (`Readings::deletes`): an entry taken on its
     /// own signature is admitted by its commit, where it is a held role-entry commit.
     pub fn store_deletes(&mut self, g: &Tid, key: &osis_crypto::VerifyingKey, by: crate::sync::Admitted) -> Result<bool> {
@@ -608,11 +608,11 @@ impl crate::engine::Engine {
         Ok(listed.iter().any(|rs| rs.iter().any(|r| r.gives.contains(c))))
     }
 
-    /// `readings` derived anew: per thing kept unread that forks reach, grouped by the forks
+    /// `readings` derived anew: per thing kept in a blind store that forks reach, grouped by the forks
     /// reaching it (`State::forks_reaching`), a trial per side of them that the side's walk does
     /// not skip (`State::side_walks`); per thing, the readings of the sides whose walk gives this
     /// node's things sync there (`rotation::role_here_in`), distinct, else its own reading alone.
-    /// Cost: a trial per side per group, only where a fork reaches a thing kept unread.
+    /// Cost: a trial per side per group, only where a fork reaches a thing kept in a blind store.
     fn readings_now(&mut self) -> Result<Readings> {
         if self.core.forks().is_empty() {
             return Ok(Readings::default());

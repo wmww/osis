@@ -25,7 +25,7 @@ use std::collections::{BTreeMap, BTreeSet};
 /// The role a history grants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Gives {
-    /// Sync: the holder's nodes keep the thing's unit unread.
+    /// Sync: the holder's nodes keep the thing's unit in a blind store.
     Syncs,
     Reads,
     Writes,
@@ -307,7 +307,7 @@ pub fn ran(w: &mut World) {
 /// At a quiet run (every node on and connected on a clean network), per account the history
 /// things its twin's node closure holds, the reference fed what was handed since it was last read
 /// (`Made::quiet`); `None` at any other run. A thing no twin holds or follows (as a stub, or
-/// kept unread) is held by no node: gone (`Made::gone`). A followed locator whose target its
+/// kept in a blind store) is held by no node: gone (`Made::gone`). A followed locator whose target its
 /// account's twin holds is followed no more (spec/links.md §5 Redeeming a locator).
 fn quiet_held(w: &mut World) -> Option<BTreeMap<Tid, BTreeSet<usize>>> {
     if !w.net.cut_off.is_empty() || (0..w.len()).any(|i| !w.online(i)) || !w.history.harvest || w.history.things.is_empty() {
@@ -697,7 +697,7 @@ pub fn three(gives: Gives, runs: usize) -> (World, Tid, osis_base::Tid) {
     (w, t, s)
 }
 
-/// `three(Gives::Reads, 1)` with `n` things, each kept unread by node 1 and read by node 2, quiet,
+/// `three(Gives::Reads, 1)` with `n` things, each kept in a blind store by node 1 and read by node 2, quiet,
 /// each pair reconnected once since (those past the first made on the world of one, after its
 /// reconnects); built once per process per `n` (`fixture`). The first reconnect after first contact
 /// proves other things than the record names (the contact links' keys), so it tests every credential
@@ -1036,7 +1036,7 @@ fn at_check(w: &mut World, refs: &mut Refs) -> String {
 /// is handed every commit, so it reads at least what any node of its account may read). A node of
 /// an account reads a thing only as its account's twin reads it (no value where the thing's
 /// minting was lost and no later value stands, `lost_writes`; the one excuse, `excused`, permits
-/// a failure to read); a node keeping a thing unread its twin keeps unread stands at the head an
+/// a failure to read); a node keeping a thing in a blind store its twin keeps in a blind store stands at the head an
 /// online reader records; no node keeps a store entry under a thing's units it does not sync
 /// (spec/sync-set.md §3: nothing of a thing stays past its release). A node removed from its
 /// account reads and keeps nothing of the history.
@@ -1072,7 +1072,7 @@ fn reads_clauses(w: &mut World, refs: &mut Refs, gone: &BTreeSet<String>, lost: 
             if got.value.is_some() && got != want {
                 panic!("node {i} reads thing {k} unlike the reference\n  left: {got:?}\n right: {want:?}\n{}", why_role(w, i, t));
             }
-            // a node keeping it unread stands where its readers do: moved along their recorded
+            // a node keeping it in a blind store stands where its readers do: moved along their recorded
             // path to its head, or to a recorded sibling as deep (siblings stand: spec/sync-store.md
             // §3 Steps), it takes what they log. Not a node that lied in its own log:
             // its readers never saw it hold the rotation commits a step needs, so none
@@ -1085,7 +1085,7 @@ fn reads_clauses(w: &mut World, refs: &mut Refs, gone: &BTreeSet<String>, lost: 
             {
                 let head = w.store(i).head(&Unit::kept(*t)).expect("head").map(|h| h.id());
                 if !head.is_some_and(|h| heads.contains(&h)) {
-                    panic!("node {i} keeps thing {k} unread at head {head:?}, its readers' heads are {heads:?}\n{}", why_role(w, i, t));
+                    panic!("node {i} keeps thing {k} in a blind store at head {head:?}, its readers' heads are {heads:?}\n{}", why_role(w, i, t));
                 }
             }
         }
@@ -1137,7 +1137,7 @@ pub fn held_somewhere(w: &mut World, t: &Tid, v: &str, ids: &BTreeSet<CommitId>)
 /// but a lost minting's (`gone`)
 /// (a thing nobody holds any more is gone for everyone, spec/sync-set.md §3: no node must), for
 /// each thing some account's node closure reads by the model (one read nowhere is held at most
-/// as ciphertext kept unread, which shows no value: a later reader fetches it there).
+/// as ciphertext kept in a blind store, which shows no value: a later reader fetches it there).
 fn body_clauses(w: &mut World, refs: &mut Refs, gone: &BTreeSet<String>) {
     let things = w.history.things.clone();
     for (k, (t, _)) in things.iter().enumerate() {

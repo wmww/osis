@@ -1,7 +1,7 @@
 //! Silent peers (spec/sync-streams.md §1 Stall): a peer that stays connected but never gives
 //! what it owes (a report of what it is served, an answer to a statement) holds no wait past the
 //! stall bound, and a slow honest one is not cut. World: deletes.rs's `four` (node 0 admin,
-//! node 1 keeping thing 0 unread, nodes 2 and 3 writers).
+//! node 1 keeping thing 0 in a blind store, nodes 2 and 3 writers).
 
 use crate::deletes::four;
 use crate::harness::lies::Lie;

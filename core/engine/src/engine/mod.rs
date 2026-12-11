@@ -1183,7 +1183,7 @@ pub struct Core {
     pub brought: BTreeSet<Tid>,
     /// The (context, thing) members entering the node closure since the last transaction's end
     /// (`apply::redeliver_entered`): a held commit missing a part on one that a blob of it opened is
-    /// wanted redelivered (a thing kept unread read again enters a read context). `None` until
+    /// wanted redelivered (a thing kept in a blind store read again enters a read context). `None` until
     /// the first such end, which reads every held commit.
     pub(crate) entered: Option<memo::Feed<Tid>>,
     /// While `Some` (a tick round's expiries): the rebuilds asked, one per aspect, run once

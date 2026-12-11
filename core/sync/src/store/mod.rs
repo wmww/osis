@@ -1,7 +1,7 @@
 //! The store per unit (spec/sync-store.md §5-§6, spec/sync-streams.md §3, spec/sync-deposits.md
 //! §2, spec/sync-judgement.md §5 stand state).
 //!
-//! One store of ciphertext per node for every unit it holds, read and kept unread alike:
+//! One store of ciphertext per node for every unit it holds, read and kept in a blind store alike:
 //! entries (wrap or filler, stamp, deposited flag), tombstones, blob bytes once per node, the
 //! head each unit serves, the node log with its per-unit index, usage against the caps and
 //! the deposit budget, and the rows a source's record keeps of what this node logged again
@@ -82,13 +82,13 @@ use rows::tag::{ROOM_AT, SEEN, STAND};
 /// `caps^.0`'s `policy` under its field name; per-thing caps replace `entries` and `bytes`.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Policy {
-    /// Entries of one unit kept unread (0: it takes no entry but role entries; infinity: disk).
+    /// Entries of one unit kept in a blind store (0: it takes no entry but role entries; infinity: disk).
     pub entries: u64,
-    /// Bytes of one unit kept unread: blobs, entry and tombstone overheads, head.
+    /// Bytes of one unit kept in a blind store: blobs, entry and tombstone overheads, head.
     pub bytes: u64,
-    /// Bytes of every unit kept unread; past it the one using most gives way.
+    /// Bytes of every unit kept in a blind store; past it the one using most gives way.
     pub total_bytes: u64,
-    /// Ephemeral bytes held in memory per unit kept unread, and in total.
+    /// Ephemeral bytes held in memory per unit kept in a blind store, and in total.
     pub memory_bytes: u64,
     pub memory_total: u64,
     /// The deposit budget per unit, raised to the spec's recommended minimum.
@@ -159,11 +159,11 @@ pub(crate) struct Env<'a> {
     pub policy: &'a Policy,
     pub mem: &'a mut Memory,
     pub heads: &'a mut head::Heads,
-    /// Bytes used by every unit kept unread; `None` until counted.
+    /// Bytes used by every unit kept in a blind store; `None` until counted.
     pub total: Option<Total>,
 }
 
-/// The usage of every unit kept unread (`Env::total`): its bytes, and of those the bytes no
+/// The usage of every unit kept in a blind store (`Env::total`): its bytes, and of those the bytes no
 /// give-way frees.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Total {
@@ -241,14 +241,14 @@ pub(crate) struct Inner {
     mem: Memory,
     heads: head::Heads,
     total: Option<Total>,
-    /// The units kept unread at a head whose sync key this node holds no box for
+    /// The units kept in a blind store at a head whose sync key this node holds no box for
     /// (spec/sync-judgement.md §6): they take no entry, as with no head (`unread` sets them).
     unheld: BTreeSet<Unit>,
-    /// The units kept unread that are full (spec/sync-streams.md §4 Full): per cap that
+    /// The units kept in a blind store that are full (spec/sync-streams.md §4 Full): per cap that
     /// refused, what it refused (rows `R/`, loaded at open).
     room: BTreeMap<(Unit, Cap), Refused>,
     /// Each key of `room` followed: whether the cap now has room for that least entry, every
-    /// entry it refused expired, or S is no longer kept unread; due only once what that reads
+    /// entry it refused expired, or S is no longer kept in a blind store; due only once what that reads
     /// moves (`room_fits`).
     room_fx: Effects<(Unit, Cap), bool>,
     /// The full units ended since the last `room_grew` by their last room mark going
@@ -258,7 +258,7 @@ pub(crate) struct Inner {
     clock: Clock,
 }
 
-/// What a cap refused of a unit kept unread (spec/sync-streams.md §4 Full, row `R/`): the
+/// What a cap refused of a unit kept in a blind store (spec/sync-streams.md §4 Full, row `R/`): the
 /// bytes the least entry it refused needs under it, and the latest expiry of one (`u64::MAX`:
 /// one has none).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -268,7 +268,7 @@ pub(crate) struct Refused {
 }
 
 impl Inner {
-    /// S kept unread refused an entry needing `need` bytes under `cap` for room, expiring at
+    /// S kept in a blind store refused an entry needing `need` bytes under `cap` for room, expiring at
     /// `expires`, whose place passes it at each of `from`: S is full, durably, keeping the least
     /// need and the latest expiry that cap refused (`Store::room_grew`), and each of `from` with
     /// no room mark of S gets one standing (an owed one stays owed: its pull from the start shows
@@ -538,8 +538,8 @@ impl Store {
 
     /// The units this node syncs (spec/sync-set.md §3: the sync set, and each unit that
     /// left it while it waits to stop; `leave` writes them, durably: `h/`): those whose entry moved, each with its
-    /// holding now (`None`: no longer synced): read, a stub or kept unread. A unit moving
-    /// between read and kept unread is counted again in the unread total (spec/sync-store.md §5
+    /// holding now (`None`: no longer synced): read, a stub or kept in a blind store. A unit moving
+    /// between read and kept in a blind store is counted again in the unread total (spec/sync-store.md §5
     /// Caps); only the units whose entry moved stamp. One whose class moved (`class_moved`) is
     /// fetched anew (spec/sync-opens.md §6 Incarnations), marked durably (`N/`) until
     /// streams moved every source's place of S back to the start (`reset_anew`), so a restart
@@ -583,7 +583,7 @@ impl Store {
             }
             g.mem.syncs.wrote_added(s, true, true);
             // its class moved: what its sources showed it was shown under the old one (raised,
-            // what it refused kept unread or was not shown as a stub they show no more), so S is
+            // what it refused kept in a blind store or was not shown as a stub they show no more), so S is
             // pulled anew (`anew_feed`)
             if class_moved(was.as_ref(), now.as_ref()) {
                 g.mem.anew.wrote_added(s, true, true);
@@ -689,7 +689,7 @@ impl Store {
     }
 
     /// The deposited (unstamped) entries of S, durable then ephemeral (stamped reads). O(S's
-    /// deposits), which the deposit budget bounds at a node keeping S unread.
+    /// deposits), which the deposit budget bounds at a node keeping S in a blind store.
     pub fn deposits(&self, s: &Unit) -> Result<Vec<Entry>> {
         Ok(self.all_of(&[rows::DEPOSITED, &s.to_bytes()].concat())?.into_iter().map(|(_, e)| e).collect())
     }
@@ -827,7 +827,7 @@ impl Store {
     }
 
     /// Whether entry `e`'s stamp verifies under a head write key of S (a relay-only entry at a
-    /// node keeping S unread, spec/sync-store.md §6 Relay-only).
+    /// node keeping S in a blind store, spec/sync-store.md §6 Relay-only).
     pub fn stamp_vouches(&self, s: &Unit, e: &Entry) -> Result<bool> {
         let Some(stamp) = e.stamp else { return Ok(false) };
         self.lock().read(|t, env| Ok(head_vouch(t, env, s, &e.blob, &e.wrap, &stamp, None)?.is_some()))
@@ -1056,7 +1056,7 @@ impl Store {
 
     // Writes a peer brings
 
-    /// The refusal S kept unread would give a stamped entry `b` it is shown under `wrap` and
+    /// The refusal S kept in a blind store would give a stamped entry `b` it is shown under `wrap` and
     /// `stamp` (`take_stamped`'s, but for its blob and caps), judged with no bytes: `OK` where it
     /// would take it.
     pub fn stamp_refusal(&self, s: &Unit, b: &BlobId, wrap: &osis_proto::Wrap, stamp: Option<&osis_proto::Stamp>) -> Result<Code> {
@@ -1068,8 +1068,8 @@ impl Store {
         })
     }
 
-    /// A stamped entry a node keeping S unread pulled (spec/sync-store.md §6 Taking a stamped
-    /// entry), with its bytes. Refused: S not kept unread (14); an oversized (3) or malformed (2)
+    /// A stamped entry a node keeping S in a blind store pulled (spec/sync-store.md §6 Taking a stamped
+    /// entry), with its bytes. Refused: S not kept in a blind store (14); an oversized (3) or malformed (2)
     /// blob; a relay-only one (14: relay-only rules); its prefix expiry passed (7); its blob ID
     /// tombstoned (6); no stamp or a bad one (1); a stamp under a write key of the head served
     /// before (9); past S's caps (12) unless a role entry: S full, a room mark at each of `from` (the
@@ -1176,7 +1176,7 @@ impl Store {
     }
 
     /// Delete items for S (spec/sync-store.md §6 Delete, spec/wire.md §11.2 Delete): taken only at
-    /// a node keeping S unread, on a connection where S is open (`by`, the credential it opened by:
+    /// a node keeping S in a blind store, on a connection where S is open (`by`, the credential it opened by:
     /// a member not outdated) by one other than the public's claim key at its head, which anyone
     /// computes (else every item 8); each by a head write key, taken where `deletes` (the
     /// engine's judgement by every side, `Engine::store_deletes`) takes it for what admitted the
@@ -1451,7 +1451,7 @@ impl Store {
 
     /// Each full S that a refusing cap has room for again (`room_fits`: the least entry it
     /// refused fits), or whose refused entries all expired, is full no longer and is fetched
-    /// anew at every source with a room mark of S (`end_full`). S no longer kept unread is full
+    /// anew at every source with a room mark of S (`end_full`). S no longer kept in a blind store is full
     /// no longer. O(the full keys whose reads moved since the last call: S's usage, the totals a
     /// cap counts, the caps, S's holding, the clock past a latest expiry). The units full no
     /// longer, those whose last room mark went since the last call (`unmark`) included, each not
@@ -1501,7 +1501,7 @@ impl Store {
         g.unmark(s, &[src], |_| Ok(()))
     }
 
-    /// S kept unread moved to (`true`) or off (`false`) a head whose sync key this node holds no
+    /// S kept in a blind store moved to (`true`) or off (`false`) a head whose sync key this node holds no
     /// box for (spec/sync-judgement.md §6): moving there drops its copy of S (every entry, with
     /// no deletion event: it was no delete; its path and tombstones stay), and while there it
     /// takes no entry, deposit or Delete, as with no head. Moving off it (or read), S is fetched
@@ -1733,7 +1733,7 @@ fn drop_entries(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit) -> Result<
     Ok(())
 }
 
-/// What S kept unread makes of a stamp on entry `b` under `wrap` (spec/sync-store.md §6 Taking a
+/// What S kept in a blind store makes of a stamp on entry `b` under `wrap` (spec/sync-store.md §6 Taking a
 /// stamped entry): whether it is a role entry and the verdict to keep, or the refusal: tombstoned
 /// (6), no stamp, no head or a bad stamp (1), a stamp under a write key of the head served before
 /// (9). A function of the stamp, the head and the tombstones: what reads it is moved by them.
@@ -1750,7 +1750,7 @@ fn stamp_verdict(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, b: &BlobI
     }
 }
 
-/// Room for `add` bytes of a new entry of S kept unread in `t`'s part (spec/sync-store.md §6 Caps):
+/// Room for `add` bytes of a new entry of S kept in a blind store in `t`'s part (spec/sync-store.md §6 Caps):
 /// within S's own caps, else none; past the total, the unit using most gives way (its oldest
 /// entries, no tombstone) until it fits. A unit read takes nothing from the room. The caps
 /// differ by part: S's entries and bytes (per thing) and the total of bytes durably, S's bytes and
@@ -1777,7 +1777,7 @@ fn make_room(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, add: u64) -> 
     Ok(None)
 }
 
-/// The bytes every unit kept unread uses in `t`'s part (`Env::total` durably, kept counted).
+/// The bytes every unit kept in a blind store uses in `t`'s part (`Env::total` durably, kept counted).
 fn part_total(t: &mut Transaction<'_>, env: &mut Env<'_>) -> Result<u64> {
     if !t.is_memory() {
         return env.total(t);
@@ -1791,7 +1791,7 @@ fn part_total(t: &mut Transaction<'_>, env: &mut Env<'_>) -> Result<u64> {
     Ok(n)
 }
 
-/// The units kept unread using most in `t`'s part give way, oldest entries first (by the node
+/// The units kept in a blind store using most in `t`'s part give way, oldest entries first (by the node
 /// log, or the memory log), until `need` bytes are freed or nothing gives. Whether anything went.
 fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64) -> Result<bool> {
     let goal = part_total(t, env)?.saturating_sub(need);
@@ -1830,7 +1830,7 @@ fn give_way(t: &mut Transaction<'_>, env: &mut Env<'_>, need: u64) -> Result<boo
     Ok(acted)
 }
 
-/// A cap that refused an entry of a unit kept unread for room (spec/sync-streams.md §4 Full):
+/// A cap that refused an entry of a unit kept in a blind store for room (spec/sync-streams.md §4 Full):
 /// S's own (entries and bytes), the store's durable total, S's memory part, the memory total.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) enum Cap {
@@ -1850,7 +1850,7 @@ impl Cap {
 const ROOM_JUDGED: &str = "store: room judged";
 /// The stamp key of the caps and policy (`set_caps`).
 const CAPS: &str = "caps";
-/// The stamp key of the bytes no give-way frees of every unit kept unread
+/// The stamp key of the bytes no give-way frees of every unit kept in a blind store
 /// (`entries::put_usage`, `set_holdings`): what the durable total's room reads.
 pub(crate) const UNREAD_FIXED: &str = "unread fixed";
 
@@ -1960,7 +1960,7 @@ fn judge_rooms(g: &mut Inner, fx: &mut Effects<(Unit, Cap), bool>) -> Result<BTr
 }
 
 /// Whether S is full by `cap` no longer (spec/sync-streams.md §4 Full): the cap no longer counts
-/// S (caps count it while kept unread: spec/sync-store.md §6 Caps), or the cap has room for one more entry of `need` bytes, the
+/// S (caps count it while kept in a blind store: spec/sync-store.md §6 Caps), or the cap has room for one more entry of `need` bytes, the
 /// least it refused. Stamped reads only: S's holding, the need, the caps and what the cap counts.
 fn room_fits(t: &mut Transaction<'_>, env: &mut Env<'_>, s: &Unit, cap: Cap, need: u64) -> Result<bool> {
     env.mem.syncs.read(s);

@@ -10,7 +10,7 @@ use osis_engine::flows::Lowering;
 
 // spec/sync-opens.md §4 (Admissible: tests the claim keys at the source's head), §5 (Testing: a
 // claim key's Hit refused asks that peer Head): node 0 removes node 2 from t and writes. Node 2 asks
-// both its sources Head; node 1, keeping t unread, answers its own older head, node 0 the new
+// both its sources Head; node 1, keeping t in a blind store, answers its own older head, node 0 the new
 // one. Each source's head counts for its own connection, so node 2's claim keys settle and it goes
 // quiet (fails, a storm, with one heard head per unit that each answer replaces: its claim keys
 // move at every answer, re-marking t on both connections).

@@ -1,6 +1,6 @@
 ---- MODULE ForkStore ----
-\* notes/forks-principle.md (The store): a node keeping a unit unread under a
-\* direct fight. Account X = {P, L}: P removes L (rp), L backdates the removal
+\* notes/forks-principle.md (The store): a node keeping a unit in a blind store under a
+\* direct fork. Account X = {P, L}: P removes L (rp), L backdates the removal
 \* of P (r2). One unit of a thing rotated through X; W is a third party valid
 \* on both sides, sided WSide, whose rotations box X at its side's keyset (so
 \* valid on both sides and excluded on the other). The store took both

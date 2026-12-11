@@ -45,13 +45,13 @@ osis-sync's checks (core/sync/tests/it) count module work (`Work` counters, stor
 **Checks to restore**: sync-shaped counts with no test yet (issues/sync-tests-owed.md; drop an item when its test lands):
 - a write's judgement flat in history at writer and reader, whatever the sources;
 - a role change judging only the units it touches;
-- a first sync by a node keeping S unread linear, nothing examined again;
+- a first sync by a node keeping S in a blind store linear, nothing examined again;
 - a reader behind by many rotations caught up flat in steps (served each rotation it lacks once, spec/sync-opens.md §6);
 - role entries growing with churn, not with the members each change boxes;
 - cover work per write flat;
 - many units, idle ones costing nothing; a timed wait judging its unit alone;
 - a chat post's cost flat in history and members; a joiner reading each pending commit a few times;
-- a node keeping S unread writing a 64-entry log or delete batch in a few durable writes at any size.
+- a node keeping S in a blind store writing a 64-entry log or delete batch in a few durable writes at any size.
 
 ## Size budgets and benches (core/bench)
 - Budgets: `core/bench/tests/it/budgets.rs`, each `#[test] fn budget_<name>` (`#[ignore = "by hand: ..."]` when slow) calling `assert_budget(name, actual, budget)` with its source's number plus about 10%, citing the source; public APIs only. Live: `budget_creation_record`, `budget_minimal_commit`, `budget_text_snapshot_ratio` (notes/crdt.md, Text size). Pending: role boxes about 1.2 KB per holder and role (notes/crypto.md); removal frontier after a long-held role.
@@ -65,4 +65,4 @@ By hand, release, each alone (they read the resident set): run with `GLIBC_TUNAB
 
 ## Performance budgets
 Coordinator-owned targets (Tess delegated; prefer simple, verifiable code that meets them over faster intricate code). At 10^4 commits per aspect and 10^4 things per closure, release, a quiet box: a single local write, read or received commit under 50 ms; node open under 1 s; one sync step after one new write under 100 ms; a late or out-of-order commit under 500 ms (a whole replay of one aspect is acceptable here); rare events (removal) under a few seconds. Work beyond these is not pursued without a realistic scenario missing them; issues that only chase speed below them are closed as within budget.
-- A node keeping a unit unread (its own `Store`, redb and a file root, release, a laptop disk): 1 KiB entries at least 1000/s logged and 1000/s deleted in 64-entry batches; a single-entry log batch plus a single-entry delete batch under 20 ms (about 4 fsyncs).
+- A node keeping a unit in a blind store (its own `Store`, redb and a file root, release, a laptop disk): 1 KiB entries at least 1000/s logged and 1000/s deleted in 64-entry batches; a single-entry log batch plus a single-entry delete batch under 20 ms (about 4 fsyncs).

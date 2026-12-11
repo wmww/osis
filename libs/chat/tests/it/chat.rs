@@ -194,7 +194,7 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
 // notes/dogfood.md (the shared node), spec/sync-set.md §2 The node's role, spec/links.md §2 Redeeming, spec/links.md §2
 // Redeem: a chat minted through the library is held by its mint admin's account, so it reaches
 // that account's other node. A node of its own account, granted sync on the chat and its link's K
-// by `relay` and told of both by locators, keeps both unread by holding them from its node root; a member joins
+// by `relay` and told of both by locators, keeps both in a blind store by holding them from its node root; a member joins
 // by the link and syncs both ways with the admin through that node alone, the two never meeting.
 #[test]
 fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {

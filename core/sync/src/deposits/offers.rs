@@ -79,7 +79,7 @@ impl Judge for osis_engine::Engine {
 /// Who may take an offer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Target {
-    /// Sources of S keeping S unread.
+    /// Sources of S keeping S in a blind store.
     Stores,
     /// The sources on these connections, each at the head given (signed with its deposit key):
     /// an entry of the store, deposited or not.

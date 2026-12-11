@@ -39,7 +39,7 @@ pub struct UnitSync {
     pub not_taking: usize,
 }
 
-/// How sync stands: connections and each thing this node syncs, read or kept unread.
+/// How sync stands: connections and each thing this node syncs, read or kept in a blind store.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Status {
     /// Sync connections up now, whichever side dialed.

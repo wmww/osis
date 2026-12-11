@@ -53,7 +53,7 @@ fn one_unread() -> (Dev, Sid, Store) {
     (dev, s, st)
 }
 
-/// A store holding `s` kept unread, its root registered.
+/// A store holding `s` kept in a blind store, its root registered.
 fn unread(dev: &Dev, s: &Sid) -> Store {
     let mut st = dev.open();
     st.set_sync_set(&holding(&[(s, Holding::Unread)])).unwrap();
@@ -91,7 +91,7 @@ fn events_of(st: &Store, s: &Unit) -> Vec<NodeEvent> {
     st.read_sync(s, None, usize::MAX - 1).unwrap().events.into_iter().map(|e| e.event).collect()
 }
 
-// spec/sync-store.md §6 (stamp refusals): a node keeping S unread refuses a bad stamp (1), a stamp
+// spec/sync-store.md §6 (stamp refusals): a node keeping S in a blind store refuses a bad stamp (1), a stamp
 // under a superseded write key (9), an expired blob (7), an oversized blob, and takes a good one
 // with wrap and stamp (a tombstoned blob ID, 6: `tombstones_end_after_their_lifetime`).
 #[test]
@@ -164,7 +164,7 @@ fn a_dropped_copy_is_fetched_anew_after_a_restart() {
 
 // spec/sync-opens.md §6 (Incarnations: of the class): what S's sources showed counts only under
 // the class it was shown under, so S whose class moves while held (raised to read: an entry it
-// refused keeping S unread they show no more; or lowered) is fetched anew (`anew_feed`); a first
+// refused keeping S in a blind store they show no more; or lowered) is fetched anew (`anew_feed`); a first
 // holding or a unit held as it was is not.
 #[test]
 fn a_class_move_fetches_s_anew() {
@@ -204,7 +204,7 @@ fn a_stamp_replaces_a_deposit_once() {
     assert_eq!(st.read_sync(&s.id, None, 100).unwrap().events, before, "no event");
 }
 
-// spec/sync-store.md §6 (role entries; caps at a node keeping S unread): a role entry is taken outside S's caps, stamped with
+// spec/sync-store.md §6 (role entries; caps at a node keeping S in a blind store): a role entry is taken outside S's caps, stamped with
 // no bound of its own, deposited within the deposit budget; other entries past the caps are
 // refused for room (12).
 #[test]
@@ -224,7 +224,7 @@ fn role_entries_pass_the_caps() {
 }
 
 // spec/sync-store.md §6 (role entries: a deposited one within the deposit budget), spec/sync-deposits.md
-// §1 (budget: one per unit): the store cannot check a role entry it keeps unread, so any
+// §1 (budget: one per unit): the store cannot check a role entry it keeps in a blind store, so any
 // deposit-key holder may sign any blob as one; doing so gains no room past S's caps beyond the
 // one deposit budget, which plain and role-domain deposits share.
 #[test]
@@ -275,7 +275,7 @@ fn a_total_refusal_ends_as_room_for_it_frees() {
 
 // spec/sync-streams.md §4 (Full: once a cap that refused has that room): a total's room counts
 // what give-way frees, as the take does. S refused by the durable total (tombstones filling it)
-// stays full no longer once they leave, though another unit kept unread took entries into the
+// stays full no longer once they leave, though another unit kept in a blind store took entries into the
 // freed room first: S's entry now gives way to them. Likewise the memory total: an ephemeral
 // entry larger than it ends its wait once the total rises past it, whatever other units
 // hold in memory.
@@ -482,7 +482,7 @@ fn deposit_budget() {
     assert_eq!(st.take_deposit(&deposit(&s, &x, false)).unwrap(), Code::OK, "a stamp freed one");
 }
 
-// spec/sync-store.md §6 (delete opened): a Delete is taken at a node keeping S unread only on a
+// spec/sync-store.md §6 (delete opened): a Delete is taken at a node keeping S in a blind store only on a
 // connection where S is open by a credential other than the public's claim key at its head
 // (which anyone computes), else refused whole (8).
 #[test]
@@ -835,8 +835,8 @@ fn ephemeral_entries_live_in_memory() {
     assert_eq!(st.take_stamped(&s.id, &stamped(&s, r, false), rx, &[]).unwrap(), Code::DECLINED, "relay-only is never held");
 }
 
-// spec/sync-store.md §5 (Caps), §6 (Caps at a node keeping S unread): caps count only the units
-// kept unread; an ephemeral entry past S's memory cap is refused (12); at the total cap the sync
+// spec/sync-store.md §5 (Caps), §6 (Caps at a node keeping S in a blind store): caps count only the units
+// kept in a blind store; an ephemeral entry past S's memory cap is refused (12); at the total cap the sync
 // ID using most gives way, its oldest entries deleted with no tombstone.
 #[test]
 fn caps_govern_unread_and_the_largest_gives_way() {
@@ -866,7 +866,7 @@ fn caps_govern_unread_and_the_largest_gives_way() {
     assert_eq!(st.entries(&s1.id).unwrap().len(), 3);
     let (eb, ex) = blob(1600, Class::Ephemeral, Some(MAX_DRIFT_MS));
     assert_eq!(st.take_stamped(&s1.id, &stamped(&s1, eb, false), ex, &[]).unwrap(), Code::STORAGE_CAP, "past S's memory cap");
-    // r kept unread from now: counted again, it passes the total and, using most, gives way
+    // r kept in a blind store from now: counted again, it passes the total and, using most, gives way
     st.set_sync_set(&holding(&[(&s1, Holding::Unread), (&s2, Holding::Unread), (&r, Holding::Unread)])).unwrap();
     assert!(st.settle_at(Time(0)).unwrap());
     assert!(st.entry(&r.id, &rb).unwrap().is_none(), "r gave way");

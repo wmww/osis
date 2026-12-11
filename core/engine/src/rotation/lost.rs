@@ -140,7 +140,7 @@ pub fn node_role(core: &Core, a: &Tid) -> Option<Role> {
 ///
 /// Judged by `a`'s readings (notes/store-sides-design.md, One view): where this node's own
 /// reading gives it less than sync and forks reach `a`, the sync some side's walk gives it
-/// (`State::side_role`): a node keeping `a` unread has no side, so it keeps syncing `a` while any
+/// (`State::side_role`): a node keeping `a` in a blind store has no side, so it keeps syncing `a` while any
 /// side gives it that role. Never more than sync by another side: it reads by its own.
 pub(crate) fn role_here(core: &State, a: &Tid) -> Option<Role> {
     let own = role_here_in(core, core.timelines(), a);
@@ -177,7 +177,7 @@ fn held_by(core: &State, w: &impl crate::engine::held::Walk, a: &Tid, role: impl
 }
 
 /// Whether the grants the node holds of `a` count for its role (spec/sync-set.md §2 The node's role:
-/// grants belong to the thing granted): the node holds `a` (read, kept unread or as a stub),
+/// grants belong to the thing granted): the node holds `a` (read, kept in a blind store or as a stub),
 /// redeems a link of it, or `a` is an own thing (`syncs`). A holder on the roster of a thing the
 /// node holds is followed as a stub, so its grants count by that. A grant of any other thing is
 /// held as some commit's certificate and gives the node nothing, whoever it names. The same on
@@ -187,7 +187,7 @@ pub(crate) fn grants_count(core: &State, a: &Tid) -> bool {
 }
 
 /// Whether the node holds `t`'s role entries by its own choice (spec/sync-set.md §2 The node's role):
-/// an own thing, a thing it holds (read, kept unread or as a stub), or a thing a link or locator
+/// an own thing, a thing it holds (read, kept in a blind store or as a stub), or a thing a link or locator
 /// it redeems follows (its unit is in the sync set from the link's text, spec/sync-set.md §4): a
 /// locator's target among them, else its role there, which the locator waits on, would count
 /// none of its grants (spec/links.md §5 Redeeming a locator).
@@ -245,7 +245,7 @@ pub(crate) fn may_derive(core: &State, a: &Tid, r: Role) -> bool {
 /// holds with no role giving it is judged by its roles only where its epoch does not cover every
 /// departure of the node's own things from `a` known here (spec/keys.md §10 Covers): one that
 /// covers them is what a claim made after those departures gives, beyond the roster the node
-/// read (a sync grant it cannot read), so it is kept unread, following only its own entries and
+/// read (a sync grant it cannot read), so it is kept in a blind store, following only its own entries and
 /// the steps registered with it (spec/sync.md §3 Kept units, spec/keys.md §15 Lost
 /// access), its removal the step past its keys (spec/sync-judgement.md §6 Stops). With no
 /// timeline of `a` nothing judges it. A function of what is held: which secrets the node took
@@ -590,7 +590,7 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
         if tx.core.holds_sync_alone(a) {
             osis_base::costs::count("lost access: sync secrets alone dropped", 1);
         }
-        // lowered to sync: its sync secrets stay, so it is kept unread (spec/sync-judgement.md §6
+        // lowered to sync: its sync secrets stay, so it is kept in a blind store (spec/sync-judgement.md §6
         // Read and unread move, spec/sync-set.md §1); without sync, those whose epoch covers every
         // departure of its own things stay (a claim's, after a grant it cannot read), as do all of a
         // node holding none of its grants: judged by its steps (spec/keys.md §15 Lost access)

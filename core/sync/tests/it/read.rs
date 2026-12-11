@@ -133,7 +133,7 @@ enum Sent {
     FreedDone(BlobId),
 }
 
-/// K: a node keeping S unread. It pulls what it lacks of a writer's store (a tombstoned blob ID
+/// K: a node keeping S in a blind store. It pulls what it lacks of a writer's store (a tombstoned blob ID
 /// refused as deleted), takes Deletes, and judges nothing.
 #[derive(Default)]
 struct Kstore {
@@ -1098,7 +1098,7 @@ fn a_missing_body_is_fetched_once_per_connection() {
 
 // spec/sync-judgement.md §4 (Dropped bodies: Asked by ID): a missing body is asked for by commit
 // ID from a source reading S though no stream shows an entry of it, once per connection however
-// often read settles, once more on each new one, never from a source keeping S unread (it cannot
+// often read settles, once more on each new one, never from a source keeping S in a blind store (it cannot
 // answer by ID), and no more once it stops counting missing. Fails without the ask (a holder
 // whose own judgement logged nothing is never reached) or with it sent at each settle (a loop).
 #[test]
@@ -2519,7 +2519,7 @@ fn replaced_bodies_leave_no_pieces_followed_once_released() {
 }
 
 // spec/sync-compaction.md §1 (Freed links): a freed link's own entry leaves, it is deleted at each
-// source keeping S unread that shows it (not at a reader source), and it leaves the set once no
+// source keeping S in a blind store that shows it (not at a reader source), and it leaves the set once no
 // entry of it is known here.
 #[test]
 fn a_freed_link_is_dropped_deleted_at_stores_then_done() {
@@ -2933,7 +2933,7 @@ fn starts(n: usize) -> Vec<Start> {
 // first judged (no read epoch of S's thing held yet: a contact's profile read through a redeemed
 // link) is logged in the session once it can, so a first start logs no body or certificate blob
 // the session left unlogged; it commits the same at n and 10n things shared with a reader and a
-// node keeping them unread; a start with nothing new after it commits nothing.
+// node keeping them in a blind store; a start with nothing new after it commits nothing.
 #[test]
 fn a_start_after_a_session_finds_nothing_owed_at_n_and_10n() {
     let (a, b) = (starts(1), starts(10));

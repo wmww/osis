@@ -37,7 +37,7 @@ A prune of a store table's removal stamps (`memo::Table::prune`) moves no `Effec
 Rejected: narrowing `role_now` to (node, thing) stamps written per grant change (nodes reaching the holder × things the target reaches): the stamps grow with the whole role relation and are kept for good. The shape that would hold: stamp only pairs someone read (per thing, the nodes whose `role_now` on it was read; a grant change intersects them with the nodes reaching the holder). Low priority beside its gain.
 
 ## Status: a source's lacking count taken whole
-`status` counts what a source keeping S unread lacks as S's stamped entries here its stream did not show, taken again whole (O(S's stamped entries)) whenever that source's stream or S's entries move; a trickle of single entries to a large S costs O(entries) each.
+`status` counts what a source keeping S in a blind store lacks as S's stamped entries here its stream did not show, taken again whole (O(S's stamped entries)) whenever that source's stream or S's entries move; a trickle of single entries to a large S costs O(entries) each.
 
 The count is display only (`SourceStatus::lacking`); waits and held elsewhere never read it. It is still taken at each settle whether or not anyone reads status, so a first sync of a large S at a node with a store source costs O(entries × settles). To make it O(change): follow the store's entry feed and streams' `known` per (S, blob) as `Effects` keys whose value is the set of store sources lacking that blob, and keep the per-(S, source) count from their differences (as deposits' `held` follows entries). Costs an `Effects` key per stamped entry held.
 

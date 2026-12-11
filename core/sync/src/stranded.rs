@@ -12,7 +12,7 @@
 //! its Ok answer: one closed first, or answering otherwise (a store failure there), is told again
 //! at the next proof of a connection.
 //!
-//! A node keeping S unread sends none: it judges no peer's role and holds no roster of S's
+//! A node keeping S in a blind store sends none: it judges no peer's role and holds no roster of S's
 //! thing, so it knows no recipient (spec/sync-status.md §4 Stranded "as the node judges it"); its way
 //! back is a grant's boxes (spec/sync-judgement.md §6).
 //!

@@ -6,9 +6,9 @@ Principle: **signed role commits are the certificates** and travel under the uni
 ## What each party needs
 A party judges a part along the path its commit states (spec/validity.md §3 Evidence of a commit): every grant write on the path's hops and on the grants the part's own grant writes set, the records of the path's members, closed over each such write's own path. What it already holds depends on which secrets it holds.
 - **Reader of X** (X's thing unit) judges every part on X. Its parts on X are bodies; hops on other things (an account between node and X, a chain holder) are role parts X's readers cannot open, so they come as copies, as do X's holders' public key records for those that seal to them.
-- **Keeper of T** (kept unread) judges T's role parts alone and only signatures of the rest: it needs the walk's excerpt (the evidence of T's role entries, T's holders' key records, T's record chain), which T's thing unit serves it as a stub-class peer.
+- **Blind store of T** (kept in a blind store) judges T's role parts alone and only signatures of the rest: it needs the walk's excerpt (the evidence of T's role entries, T's holders' key records, T's record chain), which T's thing unit serves it as a stub-class peer.
 - **Stub holder of X**: with a sync secret it judges X's role parts (the walk's excerpt); with none it opens nothing until a claim lets it in.
-- **Reader of T served by keepers alone**: role entries and the walk's excerpt from T's thing unit, everything else from T's kept unit.
+- **Reader of T served by blind stores alone**: role entries and the walk's excerpt from T's thing unit, everything else from T's kept unit.
 
 ## What travels
 - Leaks: a reader of L learns, for every author under L, every path it stated to the things it writes there (every grant write on those grants, applied or not, each `created.0` record and hence its dedup secret), never whole rosters. Author identity is inherent anyway. Removal reach is eventual (L's readers accept a removed node until some holder of the removing thing syncs L).
@@ -23,10 +23,10 @@ Who may see A's grant writes on hop (N, A) is the readers of every thing a body 
 - **No excerpt takes a `secrets.0` part** (a security invariant): a stub comes from its own thing unit and a claim opens the whole role section, so `secrets.0` is one delta per commit, judged whole; a junk box voids its commit's boxes, which only the author can do to its own commit. Rejected: pieces per holder (about 66 B per holder per reader, for an excerpt no unit takes).
 - A `secrets.0` part's validity reads, for a may-grant grant, its commit's `roles.0` on the thing; that one cross-part read is why the excerpt adds the commit's grant-class parts beside a box, and beside a `keys.0` part they carry the rotation's own grant writes.
 - **Outsiders judge by order**: a reader outside A holds A's keysets and none of its boxes, so judges A's epochs by keyset lists and order (notes/keys-holders.md, Judged by order).
-- **Two excerpts in thing units, one blob per distinct set of parts**: the walk's excerpt under a sync roles secret, S's excerpt where it holds more under a read one. One copy of both under sync would hand stores parts only readers read. A kept unit carries S's excerpt alone, only where it holds more than the thing unit's walk's excerpt: its keepers follow the thing unit as a stub (notes/stubs.md; if that rule ever goes, the bag needs its walk's excerpt back).
+- **Two excerpts in thing units, one blob per distinct set of parts**: the walk's excerpt under a sync roles secret, S's excerpt where it holds more under a read one. One copy of both under sync would hand stores parts only readers read. A kept unit carries S's excerpt alone, only where it holds more than the thing unit's walk's excerpt: its blind stores follow the thing unit as a stub (notes/stubs.md; if that rule ever goes, the bag needs its walk's excerpt back).
 - Rejected: a subject's role entries as its own stub unit readable by those who need them (A's admins would box to every reader below A: the transitive verify role); under a key derived from its tid (anyone knowing A's tid reads A's whole role history, and tids travel in references); one excerpt for every unit (a `keys.0` part's left-out records name A's holders, shown to units meeting A only deeper); one copy per part (a header per part, about 290 B more per grant); a transitive "verify" role (outside collaborators learn full rosters; every rotation re-wraps to everyone below); per-commit certificate chains (hundreds of bytes per commit).
 - Model: held-model `excerpt` (whole copies and the excerpt agree on 3000 worlds; control: no evidence for a `keys.0` part).
-- **Kept unread**: `Core::unread(X)` is the one derivation of what a node keeping X unread holds, from its applied role commits' sync secrets, kept only where X's head bears the sync key; X's record alone is no such word.
+- **Kept in a blind store**: `Core::unread(X)` is the one derivation of what a node keeping X in a blind store holds, from its applied role commits' sync secrets, kept only where X's head bears the sync key; X's record alone is no such word.
 
 ## Kept while needed (spec/history.md §12; `retention/needed.rs`)
 Certificates a node took (records, `keys.0` commits, rotations) stay while a held thing needs them and go whole, as never received. No count of its own.
@@ -44,6 +44,6 @@ Certificates a node took (records, `keys.0` commits, rotations) stay while a hel
 - **Record chain** (issues/record-chain-depth-cost.md): a commit on an actor at depth d needs the d records of its descent, each bringing its witness as a header-only copy: at d = 64 about 5 KB of records and 64 entries per unit, O(d²) over a chain's sync. Lever, not designed: carry each record's witness header in the record blob.
 
 ## Privacy
-- A keeper learns no structure beyond T's role-entry evidence and holders' key records; it never needs closure things' addresses, which is why the bag keeps copies of its own.
+- A blind store learns no structure beyond T's role-entry evidence and holders' key records; it never needs closure things' addresses, which is why the bag keeps copies of its own.
 - A reader meeting X only on a path sees that path's grant writes and closure, never X's roster or key record. Known faces: issues/roster-shown-past-promise.md.
 - Validity does not decide evidence: E1 takes every grant write on a stated path's grants whatever its validity (notes/evidence-derivation.md, The rule).

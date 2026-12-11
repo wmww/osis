@@ -10,7 +10,7 @@
 \* and a node that may rotate rotates first (a forced rotation).
 \* Question: is the cost bounded, or do the sides ping-pong?
 \* One thing, one role, holder H boxed at every epoch. Epoch 0 is made before
-\* the fight (shared). Nodes of side p and z rotate; N (if in Nodes) holds
+\* the fork (shared). Nodes of side p and z rotate; N (if in Nodes) holds
 \* neither lowering, so its rotations name none and are shared: established
 \* on both sides. A side's rotation is established on its own side alone.
 \* Every rotation's removal applies at every node holding it (worst case: its

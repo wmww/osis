@@ -1,6 +1,6 @@
 ---- MODULE Converge ----
 \* Re-judgement over standing offers (notes/convergence-design.md).
-\* Two readers r1, r2 meet only through a store s that keeps the unit unread:
+\* Two readers r1, r2 meet only through a store s that keeps the unit in a blind store:
 \* it takes what readers give it and deletes only on a writer's Delete, never
 \* for invalidity. One body b (r1 wrote it) and two judgement inputs, which an
 \* outside node (their writer) hands each reader, and logs at s, once each, in

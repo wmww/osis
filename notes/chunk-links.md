@@ -35,8 +35,8 @@ A link is what reads its blob. A piece goes once no held body or live state of i
 - **Across units**: a piece under G1 and G2 is one blob with one entry per unit; a delete removes one entry.
 
 ## Rejected
-- **Parent/child refcount at the storing node**: a node keeping it unread would learn tree shape.
-- **Bottom-up delete rounds**: round timing shows a node keeping it unread which blobs are interior. A durable freed set covers crashes.
+- **Parent/child refcount at the storing node**: a node keeping it in a blind store would learn tree shape.
+- **Bottom-up delete rounds**: round timing shows a node keeping it in a blind store which blobs are interior. A durable freed set covers crashes.
 - **Snapshots stop listing, deltas keep their list**: keeps a per-commit cap and two mechanisms.
 - **Re-encrypting every reused piece**: O(value) per edit, ends reuse.
 

@@ -19,7 +19,7 @@ pub struct HeadSync {
 }
 
 /// A node's head of unit `unit_tid` (spec/sync-store.md §3): per role, the keys of its head
-/// epochs, each list sorted and distinct. At a node keeping the unit unread while it holds a
+/// epochs, each list sorted and distinct. At a node keeping the unit in a blind store while it holds a
 /// fork, every side's head epochs.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Head {

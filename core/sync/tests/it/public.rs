@@ -41,9 +41,9 @@ fn reads(w: &mut World, i: usize, t: &Tid) -> Option<Value> {
     w.engine(i).get(t, &value_ak()).ok().flatten()
 }
 
-/// T (node 0's, kept unread by node 1, read by node 2) strongs P, a thing node 0 made public, and
+/// T (node 0's, kept in a blind store by node 1, read by node 2) strongs P, a thing node 0 made public, and
 /// D, minted with X, another public thing T reaches no other way. Node 2 reaches node 1 alone,
-/// which keeps T unread: whatever node 2 reads of P and D it reads from T's unit.
+/// which keeps T in a blind store: whatever node 2 reads of P and D it reads from T's unit.
 fn reaching_public() -> (World, Tid, Tid, Tid) {
     let (mut w, t, _) = history::three(Gives::Reads, 1);
     let a = w.node(0).account.unwrap();
@@ -237,7 +237,7 @@ fn holding(w: &mut World, t: &Tid) -> Option<osis_engine::sync::Holding> {
 // public's grant). Node 1's account holds sync on X and strongs it: node 1 reads X by the
 // public's claim at the new head.
 #[test]
-fn a_node_keeping_a_thing_unread_reads_it_by_the_publics_claim_past_a_rotation() {
+fn a_node_keeping_a_thing_in_a_blind_store_reads_it_by_the_publics_claim_past_a_rotation() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
@@ -305,11 +305,11 @@ fn the_public_granted_again_is_read_again() {
 
 // spec/sync-store.md §3 (Taking a claim: the public's claim held without reading S, in the blocks
 // bound to its head alone), spec/sync-opens.md §4 (Admissible): node 0 makes X public and removes
-// the public, then grants node 1's account sync, which node 1 strongs: it keeps X unread and takes
+// the public, then grants node 1's account sync, which node 1 strongs: it keeps X in a blind store and takes
 // nothing from the public's claim at the older step. Node 0 grants the public read again: node 1
 // takes the public's claim at X's head and reads X.
 #[test]
-fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head() {
+fn a_node_keeping_a_thing_in_a_blind_store_takes_the_publics_claim_at_its_head() {
     let mut w = crate::harness::contacts();
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
@@ -318,7 +318,7 @@ fn a_node_keeping_a_thing_unread_takes_the_publics_claim_at_its_head() {
     give(&mut w, x, Role::Sync);
     hold(&mut w, x);
     w.run();
-    assert_eq!(holding(&mut w, &x), Some(osis_engine::sync::Holding::Unread), "X kept unread");
+    assert_eq!(holding(&mut w, &x), Some(osis_engine::sync::Holding::Unread), "X kept in a blind store");
     assert_eq!(reads(&mut w, 1, &x), None, "X read by an older step's public claim");
     w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();
     w.run();

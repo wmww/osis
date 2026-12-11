@@ -10,7 +10,7 @@
 //! Per (S, commit) a judgement (`judge::body`) gives the body's `Verdict` (must-hold, may-hold,
 //! must-not-hold, unjudged) and what the own store calls for: it logs what S must hold and drops
 //! what is must-not-hold or covered and dropped (no write key needed). Per (S, commit, source)
-//! keeping S unread a second judgement (`judge::toward`) gives what that source calls for: deletes
+//! keeping S in a blind store a second judgement (`judge::toward`) gives what that source calls for: deletes
 //! (carriers in its `known`, role entries first), deposits (not a writer there), or logging again
 //! once past a delete, its stand durable in the source's record. Between readers nothing but
 //! streams.
@@ -514,7 +514,7 @@ impl Read {
             acted = true;
             g.repair(&c, &b)?;
         }
-        // what each body calls for at each source keeping S unread: the rows a source's stream
+        // what each body calls for at each source keeping S in a blind store: the rows a source's stream
         // wrote, and a source joining or moving (`giving_to`: a non-writer there gives every
         // must-hold body, a writer its role commits)
         for (s, at) in g.sources_added() {
@@ -550,7 +550,7 @@ impl Read {
             acted = true;
             self.react(g, &s, c, &was.map(|w| w.acts).unwrap_or_default(), &now.acts)?;
         }
-        // freed links: dropped here and deleted at the sources keeping S unread that show them,
+        // freed links: dropped here and deleted at the sources keeping S in a blind store that show them,
         // until no entry of them is known
         for k in g.freed_added() {
             self.freed.want(k);

@@ -596,7 +596,7 @@ impl Streams {
         let src = self.source(ctx.shared, conn);
         let cursor = self.place(ctx.store, src).cursor.clone();
         self.pull.entry(conn).or_insert_with(|| Pulling::new(src, cursor));
-        // whether it keeps S unread, as it opened: the record's, kept with what its stream shows
+        // whether it keeps S in a blind store, as it opened: the record's, kept with what its stream shows
         // (read judges what is owed there by it while the source is away); it moves only with an
         // open, and the same class again writes nothing
         let kept = ctx.shared.members(conn).get(&s).is_some_and(|m| m.class == SourceClass::Store);
@@ -632,7 +632,7 @@ impl Streams {
     /// connection, else no join.
     fn join_member(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, opened: bool) {
         let src = self.source(ctx.shared, conn);
-        // full for S: told on each connection S joins, by a node keeping S unread
+        // full for S: told on each connection S joins, by a node keeping S in a blind store
         if ctx.store.waits_room(&s) && ctx.store.holding(&s) == Some(Holding::Unread) {
             self.tell_full(conn, s, true);
         }
@@ -1036,7 +1036,7 @@ impl Streams {
     }
 
     /// Takes a message in hand: bodies that came inline are taken now; one announced without
-    /// bytes is fetched by its want once the message applies (`want`). A node keeping S unread
+    /// bytes is fetched by its want once the message applies (`want`). A node keeping S in a blind store
     /// tells at once the refusal it gives an entry by its tombstone or stamp
     /// (spec/sync-streams.md §4 Refused).
     fn stage(&mut self, ctx: &mut Ctx, conn: ConnId, batch: Batch) {
@@ -1212,7 +1212,7 @@ impl Streams {
     }
 
     /// `full` false on each connection told it for each of `ended`, full no longer
-    /// (`Store::room_grew`: room for what it refused, or no longer kept unread). O(`ended` times
+    /// (`Store::room_grew`: room for what it refused, or no longer kept in a blind store). O(`ended` times
     /// the connections pulling).
     pub(super) fn untell_full(&mut self, ended: &[Unit]) {
         let conns: Vec<ConnId> = self.pull.keys().copied().collect();
@@ -1223,7 +1223,7 @@ impl Streams {
         }
     }
 
-    /// A body's bytes arrived (inline or fetched): taken into the store (kept unread) or opened
+    /// A body's bytes arrived (inline or fetched): taken into the store (kept in a blind store) or opened
     /// (read), and queued nowhere any more. Wrong bytes count as this source lacking it.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn take_body(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
@@ -1331,7 +1331,7 @@ impl Streams {
         self.failed(r);
     }
 
-    /// What a node keeping S unread does with a pulled entry it did not take for anything but
+    /// What a node keeping S in a blind store does with a pulled entry it did not take for anything but
     /// room (spec/sync-streams.md §4 Refused): it tells the refusal's code.
     fn refused(&mut self, conn: ConnId, s: Unit, b: BlobId, code: Code) {
         match code {
@@ -1340,7 +1340,7 @@ impl Streams {
         }
     }
 
-    /// S kept unread whose dropped copy is fetched anew (spec/sync-judgement.md §6 Stops: a box
+    /// S kept in a blind store whose dropped copy is fetched anew (spec/sync-judgement.md §6 Stops: a box
     /// of its head's sync secret keeps S again) or raised to read (§6 Read and unread move):
     /// pulled again from the start at every source; S whose mark is owed somewhere (§4 Full, §4
     /// What a source holds): at each such source.

@@ -17,5 +17,5 @@ Make `+` mean "held in memory instead of on disk" for signals as well as values:
 
 ## Trade-offs to discuss before implementing
 - **No fire-and-forget primitive:** under spec/history.md §7, a signal under the default "no history promised" refuses fires because nothing keeps them. Without relay-only, live events (call rings, pings, rapid UI events) either need a short `keep` window and `expires` on the thing (so late joiners within that window still see them, and an admin must configure retention unless expiry alone suffices) or must be modeled as an ephemeral value aspect (which coalesces rapid back-to-back writes).
-- **Latency and keeper caps:** going through normal memory commits uses the store-log + fetch path rather than direct push, and held fires count against unread keepers' ephemeral caps until their keep bound or expiry passes.
+- **Latency and blind store caps:** going through normal memory commits uses the store-log + fetch path rather than direct push, and held fires count against blind stores' ephemeral caps until their keep bound or expiry passes.
 - **Middle ground to consider:** whether a signal under "no history promised" (or an explicit option) should ever deliver to live listeners without storing, or whether dropping fire-and-forget entirely is the cleaner model.

@@ -33,8 +33,8 @@ What a node holds and the unit each lives in:
 
 ## What "dropped" means for a blob under several units
 - Also held under another unit the node reads: keep the blob and that unit's wrap, drop only the purged unit's wrap.
-- Under a unit the node keeps unread: keep; the wrap is unopenable here.
-- A node keeping S unread, or a relay, never has plaintext; it honours Deletes signed under its head's write keys and expiry, nothing else. Its copy stays openable by anyone holding the read secret until a writer of S deletes it (spec/crypto.md, Deleted stays deleted). A node keeps entries for sync in its own `Store` (not the engine's: it holds no role secrets) and every removal there shreds: a node keeping a unit it also reads holds the read secret, so a wrap kept on disk after a delete would open the blob.
+- Under a unit the node keeps in a blind store: keep; the wrap is unopenable here.
+- A node keeping S in a blind store, or a relay, never has plaintext; it honours Deletes signed under its head's write keys and expiry, nothing else. Its copy stays openable by anyone holding the read secret until a writer of S deletes it (spec/crypto.md, Deleted stays deleted). A node keeps entries for sync in its own `Store` (not the engine's: it holds no role secrets) and every removal there shreds: a node keeping a unit it also reads holds the read secret, so a wrap kept on disk after a delete would open the blob.
 
 ## Cost
 - Reads: one unit decrypt per aspect load, cached. Writes: every unit version gets a fresh key, so a commit seals the units it changed, the tree nodes above them and the top: work in proportion to what changed, plus a path as tall as the store needs. Scale tests count bytes handed to the store, not backend bytes (a path's full nodes, about 11 KB a level, step up a level at 256 slots).

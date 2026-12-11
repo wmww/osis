@@ -25,7 +25,7 @@ A covered drop past the body's keep bound never changes whether a held body is i
 - A wall clock set back is not noticed.
 
 ## Unread delete margin
-`MAX_DRIFT` applies only to deletes at nodes keeping S unread (spec/history.md §4): a local drop happens at the keep bound, a right holder deletes at those nodes `MAX_DRIFT` later, once every clock agrees (`Dropped::peer_delete_from`, given to sync as `BodyFacts::peer_delete_from`).
+`MAX_DRIFT` applies only to deletes at nodes keeping S in a blind store (spec/history.md §4): a local drop happens at the keep bound, a right holder deletes at those nodes `MAX_DRIFT` later, once every clock agrees (`Dropped::peer_delete_from`, given to sync as `BodyFacts::peer_delete_from`).
 
 ## Rows
 - Invariant: at every transaction's end each held valid part with values on a dated aspect has its row at `held_date` (none when nothing of it is dead), and no other part has one. Debug builds check rows written against the state (`leaving::check_rows`), and at the end of history every row of the aspects changed against held writes built from nothing (`leaving::rows_exact`).

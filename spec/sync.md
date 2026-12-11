@@ -1,5 +1,5 @@
 # Sync
-> Summary: Overview of sync: its words (addresses, thing units and kept units, sharing points and opens), the one-node model and what a peer can and cannot do, how a node holds a thing (read, kept unread, stub), and how the sync files are divided.
+> Summary: Overview of sync: its words (addresses, thing units and kept units, sharing points and opens), the one-node model and what a peer can and cannot do, how a node holds a thing (read, kept in a blind store, stub), and how the sync files are divided.
 
 ## 1. Words
 - **Address** of a thing X: `kdf("address", tid)` (spec/wire.md §8), the same for X's life.
@@ -12,12 +12,12 @@
 - **Writer** of a unit S: a holder of a current write epoch of S's thing; it **stamps** the entries it logs there, under a thing unit as under a kept unit (spec/sync-store.md §6 Stamp). A non-writer **deposits** (spec/sync-deposits.md §1).
 
 ## 2. One kind of node
-- Every node runs the same protocol and the same rules. Whether a node reads data is a property of the pair (node, thing), never of the node: per thing T a node holds T **read**, **kept unread**, as a **stub**, or not at all (§3).
+- Every node runs the same protocol and the same rules. Whether a node reads data is a property of the pair (node, thing), never of the node: per thing T a node holds T **read**, **kept in a blind store**, as a **stub**, or not at all (§3).
 - Every node holding unit S keeps one store of S's ciphertext (spec/sync-store.md §5), serves it to every peer sharing S, and pulls S from every source (spec/sync-streams.md §4), whoever dialed. A peer's store changes only by its own judgement of what it pulled and by the Deposit items and Deletes it takes (spec/sync-store.md §6, spec/sync-deposits.md §1); nothing else writes into another node's store.
 - What a node syncs is decided by its node closure alone (spec/sync-set.md §2); which peer it syncs S with is decided by each side alone (the open rule, spec/sync-opens.md §4). No list of peers or of units to serve exists.
 - **Every reader of a thing syncs it with every other**: two nodes reading X share X's thing unit wherever they share an open covering X, whatever brought X to each and whatever else either holds. No unit carries X for another reader to depend on.
 - Every feature works with no server, relay or internet: on a LAN, on a mesh, through any willing node.
-- **Unread data**: a node keeping T unread may hold the only copy of T's kept unit, and never waits on T's holders being online. Holding a unit never lets a party delete its entries at a node, make it send them again, or store content there without a writer's stamp, beyond the deposit budget (spec/sync-deposits.md §1), which is best effort: it can be used up, and what needs it then waits. A node keeping T unread learns of T's readable closure only what spec/sync-store.md §2 What a sync holder learns says: no thing's tid, structure or roles beyond T's role parts and those of its record chain. A node limits the storage and rate of what it keeps unread knowing at most the accounts it keeps data for.
+- **Unread data**: a node keeping T in a blind store may hold the only copy of T's kept unit, and never waits on T's holders being online. Holding a unit never lets a party delete its entries at a node, make it send them again, or store content there without a writer's stamp, beyond the deposit budget (spec/sync-deposits.md §1), which is best effort: it can be used up, and what needs it then waits. A node keeping T in a blind store learns of T's readable closure only what spec/sync-store.md §2 What a sync holder learns says: no thing's tid, structure or roles beyond T's role parts and those of its record chain. A node limits the storage and rate of what it keeps in a blind store knowing at most the accounts it keeps data for.
 - **A peer's word** changes only what that peer holds: identity and authorization come only from proofs on the connection (spec/sync-opens.md §2) and from verified data, and nothing a peer says is taken as identity, authorization or deletion (a stream's `Deleted`, a refusal, a head it names: spec/sync-streams.md §4 Applying).
 - **Bounded input**: bad bytes are ignored, and every message costs bounded work (spec/wire.md §12).
   - What a node holds of an input is bounded by the bytes its author delivered for it, never by what they name: a header holds its lists only as linked to it (spec/wire.md §4 Inline or link), a peer's filter is held as coded (about the bytes of its Beacons).
@@ -28,12 +28,12 @@
 
 ## 3. Holdings
 A node holds thing T, at each moment, by its role on T (spec/sync-set.md §2 The node's role) and the secrets it holds:
-- **Read**: it holds a read secret of T. It holds T's thing unit, judging every entry by the full rules (spec/sync-judgement.md §3-§5), and acts on it. Where it serves a keeper of T it holds T's kept unit too, judged alike (spec/sync-set.md §2 Kept units at readers).
-- **Kept unread**: it holds a sync secret of T and no read secret. It follows T as a stub too (spec/sync-set.md §2 Stubs), and holds T's kept unit, of which it judges only T's role parts and signatures (spec/sync-judgement.md §6).
+- **Read**: it holds a read secret of T. It holds T's thing unit, judging every entry by the full rules (spec/sync-judgement.md §3-§5), and acts on it. Where it serves a blind store of T it holds T's kept unit too, judged alike (spec/sync-set.md §2 Kept units at readers).
+- **Kept in a blind store**: it holds a sync secret of T and no read secret. It follows T as a stub too (spec/sync-set.md §2 Stubs), and holds T's kept unit, of which it judges only T's role parts and signatures (spec/sync-judgement.md §6).
 - **Stub**: it follows T's role entries alone (spec/sync-set.md §2 Stubs): T's thing unit in the stub class (spec/sync-opens.md §4 Source), none of T's content.
-- One predicate decides read and kept unread: read exactly while a read secret of T is held. A change of holding never empties a store (spec/sync-judgement.md §6 Read and unread move).
+- One predicate decides read and kept in a blind store: read exactly while a read secret of T is held. A change of holding never empties a store (spec/sync-judgement.md §6 Read and unread move).
 
-**Kept units.** Principle: a node keeping T unread trusts only what it holds: only a current epoch of T whose sync secret it holds keeps the unit's entries. Nothing the granter, a roster or a chain says is needed or used.
+**Kept units.** Principle: a node keeping T in a blind store trusts only what it holds: only a current epoch of T whose sync secret it holds keeps the unit's entries. Nothing the granter, a roster or a chain says is needed or used.
 - **Held sync secrets** of T: those its boxes in T's role parts gave it (opened directly, or by a claim, spec/sync-store.md §3 Taking a claim: of its own things, of the holders it reaches T through, and the public's), those it derives (spec/crypto.md §3, spec/keys.md §3 Derived epochs), and those it held of T when it stopped reading it.
 - It syncs only the units it keeps; the node keeps this state as its own, and shares none of it with other nodes.
 

@@ -31,17 +31,17 @@ The rule is spec/keys.md §3 Derived epochs (write keys; May derive).
   - A child scalar plus the parent's public key gives the parent's scalar (a_M = a_T − t), so every sibling's. A derived write epoch must never reach a holder that lacks its parent. Symmetric secrets (read, sync, and the seed material of everything else) stay hardened kdf outputs and may be boxed anywhere.
   - **Nonces**: Ed25519's deterministic nonce comes from a secret prefix; the child needs its own (kdf of the parent's, tid, counter), else one message signed under parent and child shares r and two equations give the scalar. That stamps cover the unit tid must not be what saves it.
   - Related keys: EdDSA hashes the public key into the challenge, and additive tweaks hashed from the parent public key are the BIP32 non-hardened and Tor v3 setting, analysed as secure for Schnorr-type signatures (Das, Erwig, Faust, Loss, Riahi, "The Exact Security of BIP32 Wallets", CCS 2021). A child that is the identity or of small order has negligible probability; strict verification rejects it anyway.
-  - Linkability: anyone with A_M and the tid links A_T to M. Only T's keepers compute A_T, and they hold T's record already. Nothing new.
+  - Linkability: anyone with A_M and the tid links A_T to M. Only T's blind stores compute A_T, and they hold T's record already. Nothing new.
 
 ## 4. Purge
-Readers drop purged content at once under every option below; what differs is how long ciphertext stays at keepers and who can remove entries there.
+Readers drop purged content at once under every option below; what differs is how long ciphertext stays at blind stores and who can remove entries there.
 
-**(a), built: a bag's current writers delete at its stores, nothing else does** (§1). It is the only option where a party that loses the right loses its delete power (for old blobs too) the moment the store holds its lowering's rotation, with no window, at O(1) per removal, and stores learn nothing about structure. Its price: a purger who holds T below write cannot delete D's blobs at T's keepers itself; its purge gets there when a writer of T next syncs with that keeper, the same writer whose stamp put D's write there.
+**(a), built: a bag's current writers delete at its stores, nothing else does** (§1). It is the only option where a party that loses the right loses its delete power (for old blobs too) the moment the store holds its lowering's rotation, with no window, at O(1) per removal, and stores learn nothing about structure. Its price: a purger who holds T below write cannot delete D's blobs at T's blind stores itself; its purge gets there when a writer of T next syncs with that blind store, the same writer whose stamp put D's write there.
 
 Against per-blob delete keys (the earlier design: keys up the record chain) it is not purely weaker:
 - **D's own bag**: unchanged for every current right holder (every purge right needs write on D, spec/history.md §2, so every right holder is a writer of D). Removed parties lose all delete power.
-- **Another bag T**: with per-blob keys a purge reached T's keepers directly only from a purger holding T at sync or above and the level key, or from T's admins. Under (a) it reaches them from any writer of T. Lost: direct reach for right holders on D that hold T at sync or read, not write. Gained: T's non-admin writers.
-- **A hostile current writer of T** can delete any entry of T's bag at keepers (with per-blob keys: what its level keys covered; T's admins, anything). Availability only (spec/permissions.md §1).
+- **Another bag T**: with per-blob keys a purge reached T's blind stores directly only from a purger holding T at sync or above and the level key, or from T's admins. Under (a) it reaches them from any writer of T. Lost: direct reach for right holders on D that hold T at sync or read, not write. Gained: T's non-admin writers.
+- **A hostile current writer of T** can delete any entry of T's bag at blind stores (with per-blob keys: what its level keys covered; T's admins, anything). Availability only (spec/permissions.md §1).
 
 **Cannot work, plainly:**
 - Per-blob keys that stop working on a departure *at once* at a store of another bag, for a purger who does not write that bag, unless the store judges the carried thing's roles, which means learning which blobs are one thing's. Every per-blob option ((c) through (g)) has a window that lasts until a writer of each carrying bag acts. During it, a removed party that holds T's credential keeps deleting.
@@ -49,9 +49,9 @@ Against per-blob delete keys (the earlier design: keys up the record chain) it i
 - "Correct rotation, no structure at stores, O(1) per removal: pick two" is false as stated. (g) gets all three for direct deletes, but only after the window above, with lineage linkage revealed at delete time, O(blobs) when a thing leaves a lineage, and a custom zero-knowledge proof. It holds with "no window" in place of "correct rotation".
 
 ### The options
-Store rules for an entry of D at T's keepers:
+Store rules for an entry of D at T's blind stores:
 
-| | deletes at T's keepers | readers check keys |
+| | deletes at T's blind stores | readers check keys |
 |---|---|---|
 | per-blob keys | level keys (record-chain bases) and a credential of T (sync; write for level 3), or T's admins (head delete key) | levels 1, 3 against steps up the record chain |
 | (a) | T's current, covering write epoch (one signature, as a stamp) | nothing to check |
@@ -78,12 +78,12 @@ Store rules for an entry of D at T's keepers:
 
 | | per write | at rest | per removal | structure at stores |
 |---|---|---|---|---|
-| per-blob keys | header lists 32 B per level key; prefix 33 B per level per group; level keys in chunk links | the same, at every holder and keeper; steps (`sync.0`, ~290 B per rotation, permanent) | one rotation | purge-by class per blob (level bytes); number of key sets per commit (group count) |
+| per-blob keys | header lists 32 B per level key; prefix 33 B per level per group; level keys in chunk links | the same, at every holder and blind store; steps (`sync.0`, ~290 B per rotation, permanent) | one rotation | purge-by class per blob (level bytes); number of key sets per commit (group count) |
 | (a) | nothing | nothing | one rotation (already needed for stamps) | nothing |
 | (c) | as per-blob keys, plus the epoch named per level in the header | as per-blob keys, plus the public keys of past admin and write epochs at every reader of D, permanently (late joiners must check old commits; keysets drop after `ROLE_KEEP`) | one rotation | as per-blob keys |
 | (d) | as per-blob keys | as per-blob keys, minus steps | one rotation | as per-blob keys |
 | (e) | as (d) | as (d) | O(blobs of D at that level) per carrying bag. Under derivation a removal from the mint admin M changes every derived thing: O(every blob of M's derived things), the cost dependence exists to avoid | each rekey batch tells the store which blobs are one thing's at one level, unless whole bags are rekeyed (O(bag)) |
-| (f) | lineage id per blob | one lineage head per carried lineage per store | O(1) per lineage per store | links every blob of a lineage. To judge a rotation the store must also read the lineage's role writes: it becomes a keeper of D |
+| (f) | lineage id per blob | one lineage head per carried lineage per store | O(1) per lineage per store | links every blob of a lineage. To judge a rotation the store must also read the lineage's role writes: it becomes a blind store of D |
 | (g) | about 32 B per level plus 64 B per group; the deleter's proof about 128 B per blob | lineage points (32 B per rotation per lineage) at every store of a carrying bag and at readers, kept while any blob may name them | O(1) per lineage per carrying bag, posted by a writer of the bag. A thing leaving a lineage (its record grant lowered, an admin grant outside the mint admin) costs O(its blobs) of rekeys, or its old blobs fall back to the bag's writers | at rest none (DDH). A delete reveals the blob's lineage (and, for voids, its thing) |
 
 ### (c): the claim, the derived key, the store
@@ -107,7 +107,7 @@ An additive point shift with a proof does escape, because the store never transf
 - What it leaves: the window, delete-time linkage to a lineage, voids within a lineage (a thing leaving it) revealing t·B at delete time, O(blobs) for a thing leaving a lineage if its old blobs are to keep direct deletes, a lineage history kept at stores and readers, and a new proof system in the spec. Level 2 (the author's right on D ending while its key lives on) needs per-(author, thing) voids the same way.
 
 ### Spec rules
-- **(a)** (built): spec/sync-store.md §6 Delete (one signature by T's current covering write key); spec/history.md §2's store paragraph (a purge reaches another bag's keepers through its writers); spec/sync-store.md Writers at stores (a hostile current writer deletes any entry of its bag until its lowering's rotation). Purge-by, purge authors and purge requests are all judged by readers.
+- **(a)** (built): spec/sync-store.md §6 Delete (one signature by T's current covering write key); spec/history.md §2's store paragraph (a purge reaches another bag's blind stores through its writers); spec/sync-store.md Writers at stores (a hostile current writer deletes any entry of its bag until its lowering's rotation). Purge-by, purge authors and purge requests are all judged by readers.
 - **(c)**: per-blob keys return, rebased on D's own epochs. Without: delete bases, the record-chain search, steps (replaced by permanent past keys). Adds: additive admin delete keys, epoch names in headers, admin epochs in the store's head (for the admins' fallback).
 - **(d)**: per-blob keys with levels, header lists, commitments, blinds and signatures. Without: Checked keys, First steps, Page links, miskeyed states, steps. Adds: additive admin delete keys; the store rule becomes levels with a credential of T, or T's write key.
 - **(e)**: (d), plus re-commitment messages and their store rule.

@@ -46,7 +46,7 @@ fn a_roster_holder_whose_record_is_not_held_is_wanted() {
 
 // spec/keys.md §9 (Reading-only secrets: how a node holds a thing counts only secrets held for a
 // role); spec/sync-set.md §2 Node closure: peer 1 holds X at read, then at sync. With X's
-// secrets held for their role it holds X read, then kept unread; with the same secrets held for
+// secrets held for their role it holds X read, then kept in a blind store; with the same secrets held for
 // reading only (as a box in a commit not taken in gives them) it holds X as a stub in both.
 // Failed with the class counting any secret held, reading-only ones included.
 #[test]
@@ -71,7 +71,7 @@ fn the_class_counts_only_secrets_held_for_a_role() {
             let (head, taken) = e.run(|tx| Ok((crate::per_unit::heads::head_of(tx, &x)?, crate::per_unit::heads::taken_keys(tx, &x)?))).unwrap();
             let dk = head.sync.iter().find_map(|s| s.deposit).expect("a head deposit key");
             assert!(taken.contains(&dk.to_bytes()), "the head deposit key is taken");
-            // a read secret for opening beside them: X still kept unread by its sync secrets
+            // a read secret for opening beside them: X still kept in a blind store by its sync secrets
             e.run(|tx| {
                 let mut with = tx.core.ix.secrets.get(&x).cloned().unwrap_or_default();
                 let s = osis_crypto::Secret32::random(&mut osis_crypto::SeededRng::from_u64(5));
@@ -80,7 +80,7 @@ fn the_class_counts_only_secrets_held_for_a_role() {
                 Ok(())
             })
             .unwrap();
-            assert!(e.core.holds_sync_alone(&x), "kept unread beside a read secret for opening");
+            assert!(e.core.holds_sync_alone(&x), "kept in a blind store beside a read secret for opening");
             assert_eq!(super::units::class_of(&e.core, &x), Class::Kept);
         }
         e.run(|tx| {

@@ -1,4 +1,4 @@
-//! Relay-only entries at a node keeping a unit unread (spec/sync-store.md §6 Relay-only): admitted
+//! Relay-only entries at a node keeping a unit in a blind store (spec/sync-store.md §6 Relay-only): admitted
 //! by prefix expiry and size, counted against a per-unit rate, and taken once per blob within
 //! its expiry window (a repeat is dropped: a Stream is never answered).
 

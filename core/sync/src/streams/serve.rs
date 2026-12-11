@@ -318,7 +318,7 @@ fn shown(ctx: &mut Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
 }
 
 /// Whether entry `e` of S is a role entry: by its stamp or deposit signature where this node
-/// keeps S unread (`Entry::role`), else by its own judgement of what the blob holds.
+/// keeps S in a blind store (`Entry::role`), else by its own judgement of what the blob holds.
 fn role_entry(ctx: &mut Ctx, s: &Unit, e: &Entry) -> bool {
     e.role || (ctx.store.holding(s).is_some_and(Holding::opens) && ctx.ground.role_entry(s, &e.blob))
 }

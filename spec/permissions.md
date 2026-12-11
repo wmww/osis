@@ -15,7 +15,7 @@ A holder holds a role on a thing by a grant, and a commit acts on a thing only a
 
 ### 1.1 Roles and holders
 - **Roles**: sync < read < write < admin. A **holder** of a role on a thing holds it by a grant: a thing, a signing key or the public (§1.2).
-  - **Sync** gives the sync secret (spec/keys.md §1 Epochs and keysets) and nothing to read: its holder derives the thing's sync key (spec/sync-store.md §2), so it keeps and serves the thing's units unread (spec/sync.md §3), and opens no section, roster or content of it.
+  - **Sync** gives the sync secret (spec/keys.md §1 Epochs and keysets) and nothing to read: its holder derives the thing's sync key (spec/sync-store.md §2), so it keeps the thing's units in a blind store and serves them (spec/sync.md §3), and opens no section, roster or content of it.
   - **Admin** = write + change role grants + purge (spec/history.md §2) + write admin-only (`^`) aspects (spec/data-model.md §2; spec/validity.md §2).
   - Ephemeral writes (spec/data-model.md §2) need the role the durable write would need.
 - **Role grant** (**grant**): a record (holder, target, value), stored on the target in `roles.0`, keyed by the holder (spec/data-model.md §9). What it reaches beyond its target follows from paths (§1.4).

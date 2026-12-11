@@ -6,7 +6,7 @@ A node holds no secret of a thing it cannot read. Whether a thing is lost is a v
 
 ## When a thing is lost
 A thing is lost when the node holds a secret of it (reading-only included; epochs observed without one are not access), neither the node thing nor a link key it reads as has a role on it now (any path, `until` honoured), and no held unapplied role commit boxes secrets to the node on a thing whose role reaches it. A grant not yet applied, whose secrets may already be read, is never a loss. Each thing is judged on its own, so what was reached only through a lost one is lost with it.
-- **Sync secrets with no role**: kept unread where their epoch covers every known departure of the node's own things (what a claim made after those departures gives), dropped otherwise (the node's from before it left). Whether it also held read secrets when its removal applied never decides it. Judging sync secrets held alone by no role at all kept those of a removed reader that briefly read sync boxes.
+- **Sync secrets with no role**: kept in a blind store where their epoch covers every known departure of the node's own things (what a claim made after those departures gives), dropped otherwise (the node's from before it left). Whether it also held read secrets when its removal applied never decides it. Judging sync secrets held alone by no role at all kept those of a removed reader that briefly read sync boxes.
 - A thing whose secrets came only from a commit not yet judged is kept while that commit's entries are.
 
 ## Nothing taken back (`rotation::may_take_role`)
@@ -28,7 +28,7 @@ What this node owes before it next encrypts under a thing (finalizes, required r
 - Rejected: a work list fed by received role commits (every source of a loss needed its own feeding, and the gate a re-list on every pass).
 
 ## Lost by time alone
-A thing whose role would be there with every grant's time ahead is lost by time: it gets a `T/` record and drops once each unit read here is heard out, or `ROLE_KEEP_MS` after, so a renewal on its way and unsent writes from before the `until` come first, and no node keeping S unread holds an erasure off for good. A writer finalizes the ended grant past the `until`, which ends the node's open there. Rejected: a peer's refusal as the test (any reader could claim a dial entry and make it drop).
+A thing whose role would be there with every grant's time ahead is lost by time: it gets a `T/` record and drops once each unit read here is heard out, or `ROLE_KEEP_MS` after, so a renewal on its way and unsent writes from before the `until` come first, and no node keeping S in a blind store holds an erasure off for good. A writer finalizes the ended grant past the `until`, which ends the node's open there. Rejected: a peer's refusal as the test (any reader could claim a dial entry and make it drop).
 
 ## Forgetting (`retention/forget.rs`)
 - The drop forgets each lost thing the node no longer reads, keeping only `created.0`, `retention^.0` and the role-class aspects but `secrets.0` (certificate material perm judges others' writes by).

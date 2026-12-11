@@ -15,7 +15,7 @@ use osis_schema::core_types as ct;
 use osis_sync::{ConnId, Input, NodeKey, Out};
 
 /// A thing node 0 mints with its account as admin and holds, written twice; node 1's account
-/// granted sync on it, held there kept unread. Its unit.
+/// granted sync on it, held there kept in a blind store. Its unit.
 fn held() -> (World, Tid) {
     let mut w = world_of(0, 2, 2);
     let d = w.node(0).account.unwrap();
@@ -44,7 +44,7 @@ fn held() -> (World, Tid) {
     });
     w.run();
     let s = t;
-    assert_eq!(w.engine(1).sync_holder(&osis_blob::Unit::kept(s)).unwrap(), Some(Holding::Unread), "node 1 keeps T unread");
+    assert_eq!(w.engine(1).sync_holder(&osis_blob::Unit::kept(s)).unwrap(), Some(Holding::Unread), "node 1 keeps T in a blind store");
     (w, s)
 }
 
@@ -85,7 +85,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
     let bytes = |m: &Msg| encode_frame(&m.encode());
     let mut msgs = vec![encode_frame(&Hello::new(now, challenge).encode()), bytes(&Msg::Prove { id: 1, proofs: Vec::new(), copies: Default::default() }), bytes(&Msg::NoRecord { id: NO_RECORD_ID })];
     let (blob, commit) = (BlobId([0x51; 32]), CommitId([0x52; 32]));
-    // T's kept unit: node 1 keeps T unread, and its readers hold it to serve node 1
+    // T's kept unit: node 1 keeps T in a blind store, and its readers hold it to serve node 1
     let u = osis_blob::Unit::kept(s).name();
     let asks = [
         Msg::Head { id: 2, unit_tid: s },
@@ -116,7 +116,7 @@ fn elicit(w: &mut World, i: usize, s: Tid, n: u64) -> Vec<Msg> {
 }
 
 // spec/sync-opens.md §4 (What a request is answered), spec/sync-opens.md What a peer learns: a peer proving
-// nothing that knows T's tid asks a reader of T and a node keeping T unread for T's head, a
+// nothing that knows T's tid asks a reader of T and a node keeping T in a blind store for T's head, a
 // Delete, a Deposit, a Fetch, a Want and a Pull joining T: every answer is the one a
 // random tid gets. Once the public holds a role on T, its Head is answered, and nothing else.
 #[test]

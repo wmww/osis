@@ -29,11 +29,11 @@
 //!   `ANEW_RAISED`, the class S is synced as moved (`Store::set_holdings`) or a strong
 //!   in its sync unit reaches a thing whose record the engine lacks (`CipherStore::refetch`); `ANEW_SOME`,
 //!   pulled from the start only at the sources whose rows say so: told a refusal of S under
-//!   another head (spec/sync-streams.md §4 Refused; S's head moved kept unread over a refusal
+//!   another head (spec/sync-streams.md §4 Refused; S's head moved kept in a blind store over a refusal
 //!   told to a record's source, `head::serve`), or whose room mark is owed (`Store::room_grew`,
 //!   `Store::refused_may_be_gone`). `ANEW_SOME` is written over no other mark (those pull from
 //!   every source).
-//! - `R/ s cap` S kept unread is full (spec/sync-streams.md §4 Full): a pulled entry was refused
+//! - `R/ s cap` S kept in a blind store is full (spec/sync-streams.md §4 Full): a pulled entry was refused
 //!   for room by `cap` (`store::Cap`); value the bytes the least entry it refused needs under it
 //!   and the latest expiry of one (`u64::MAX`: one has none), 8 bytes each (`Store::room_grew`).
 //!   Stands only while some source's room mark of S does (`tag::ROOM_AT`, a connection's in
@@ -70,7 +70,7 @@ pub(crate) const DEPOSITED: &[u8] = b"D/";
 pub(crate) const ANEW: &[u8] = b"N/";
 /// `ANEW`'s value for a raise to read (empty: a dropped copy).
 pub(crate) const ANEW_RAISED: &[u8] = &[1];
-/// `ANEW`'s value for a pull from the start at some sources only (a head move kept unread, a
+/// `ANEW`'s value for a pull from the start at some sources only (a head move kept in a blind store, a
 /// room mark owed).
 pub(crate) const ANEW_SOME: &[u8] = &[2];
 /// A room mark's value (`tag::ROOM_AT`): it stands.
@@ -114,7 +114,7 @@ pub(crate) mod tag {
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it
     // joins from (joining, or stopped where it left: one row, so a member leaving one connection
     // and joining another from where it stood writes nothing); what the source showed: an entry
-    // present, its head, a refusal standing, whether it keeps S unread as it last joined, that
+    // present, its head, a refusal standing, whether it keeps S in a blind store as it last joined, that
     // it is full for S (told on a connection: a connection's row)
     pub(crate) const CURSOR: u8 = b'c';
     pub(crate) const AT_STREAM: u8 = b'a';

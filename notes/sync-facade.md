@@ -40,7 +40,7 @@ Record and list blobs (spec/sync-judgement.md §1). `certificate_records(s)` nam
 ## Engine tables kept for sync
 - **Passes** (`cp/`): the last complete pass per unit read here. `pass_wanted(s)`: a want at 0, after the newest role commit from elsewhere on S's thing, after a loss of that thing was first judged; causes are rows `jc/` kept while the cause holds, so a role writer faster than a pass never holds a wait off. Met by a pass begun after it (`Core::place`, durable `ra/` per thing).
 - Falls (`fm/`), self-removal waits (`hw/`), checked blob rows (`bp/`, notes/sync-read.md); a copy's `bp/` row goes once no entry or tombstone names its blob.
-- **Dial peers**: per S read or held as a stub, the `dial.0` entries of S's thing (spec/sync-set.md §1); kept unread, none. `publish_dial` writes this node's entry in its account's and profile's `dial.0` after each listen and at `rotate_peer_address`, only where changed.
+- **Dial peers**: per S read or held as a stub, the `dial.0` entries of S's thing (spec/sync-set.md §1); kept in a blind store, none. `publish_dial` writes this node's entry in its account's and profile's `dial.0` after each listen and at `rotate_peer_address`, only where changed.
 
 ## Not built
 issues/sync-unbuilt.md (facade).

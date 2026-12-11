@@ -549,9 +549,9 @@ fn added(r: &[(UnitName, Event)]) -> Vec<BlobId> {
     r.iter().filter_map(|(_, e)| if let Event::Added { blob_id, .. } = e { Some(*blob_id) } else { None }).collect()
 }
 
-// ---- kept unread: a unit's steps and stamps ----
+// ---- kept in a blind store: a unit's steps and stamps ----
 
-/// What a side does with a unit kept unread.
+/// What a side does with a unit kept in a blind store.
 trait OnSide {
     fn keep(&self, side: &mut Side);
     fn stamped(&self, side: &mut Side, n: usize, good: bool) -> BlobId;
@@ -559,7 +559,7 @@ trait OnSide {
 }
 
 impl OnSide for Sid {
-    /// A side keeping this unit unread, its root registered.
+    /// A side keeping this unit in a blind store, its root registered.
     fn keep(&self, side: &mut Side) {
         side.hold(self.id, Holding::Unread);
         side.store.serve(self.root());
@@ -1023,7 +1023,7 @@ fn a_start_forgets_a_stop_a_crash_left() {
 
 // spec/sync-opens.md §3 (A record keeps),
 // spec/sync-judgement.md §4 (Deletes: judged from `known` alone, connected or not): whether a
-// source keeps S unread, as it last joined S, lasts with what its stream showed: past its leaving
+// source keeps S in a blind store, as it last joined S, lasts with what its stream showed: past its leaving
 // and a restart, moved by a join in the other class, gone with what it showed.
 #[test]
 fn the_class_a_source_joined_lasts_with_what_it_showed() {
@@ -1037,7 +1037,7 @@ fn the_class_a_source_joined_lasts_with_what_it_showed() {
     assert!(!p.b.streams.known().kept(src, &s), "joined as a reader");
     p.b.leave(p.now, s);
     join(&mut p.b, p.now, SourceClass::Store);
-    assert!(p.b.streams.known().kept(src, &s), "joined keeping S unread");
+    assert!(p.b.streams.known().kept(src, &s), "joined keeping S in a blind store");
     let rec = p.b.open.record.unwrap();
     p.b.with(p.now, |st, ctx| st.member_moved(ctx, Moved::Released(C, rec)));
     assert!(p.b.streams.known().kept(src, &s), "away");
@@ -1316,7 +1316,7 @@ fn a_body_no_stream_shows_comes_when_asked_by_id() {
     assert_eq!(run(10, 10), (11, 11), "per body asked");
 }
 
-// spec/sync-streams.md §4 (Full): a node keeping S unread refusing a pulled entry for room tells
+// spec/sync-streams.md §4 (Full): a node keeping S in a blind store refusing a pulled entry for room tells
 // the peer `full` once, and once room grew says `full` false and pulls S again from the start. A
 // restart while full changes nothing: the wait is durable, `full` is told again on the new
 // connection, and room growing after it still pulls S anew.
@@ -1357,7 +1357,7 @@ fn full_told_then_room_again() {
     }
 }
 
-// spec/sync-streams.md §4 (Full: a node stops being full for S when S stops being kept unread
+// spec/sync-streams.md §4 (Full: a node stops being full for S when S stops being kept in a blind store
 // there): S shredded while told full says `full` false on each connection still sharing it (here
 // kept again at once, never leaving the connection), so no peer keeps it full.
 #[test]
@@ -1623,7 +1623,7 @@ fn a_head_move_while_dropped_keeps_the_fetch_anew() {
 }
 
 // spec/sync-judgement.md §6 (Stops: a box of its head's sync secret keeps S again, and it fetches
-// S anew): a node keeping S unread takes S, its head moves past its keys (its copy dropped), then
+// S anew): a node keeping S in a blind store takes S, its head moves past its keys (its copy dropped), then
 // back within them: it pulls S again from the start and holds what it dropped. Moving past its
 // keys alone pulls nothing.
 #[test]
@@ -1667,7 +1667,7 @@ fn a_raise_to_read_fetches_anew_after_a_restart() {
         p.run();
         p.sent_by_b(41).iter().skip(pulls).any(|m| matches!(m, Msg::Pull(q) if q.joins == vec![(k.id.name(), None)]))
     };
-    assert!(!reconnect(&mut p, 7), "kept unread: pulled from its stored place");
+    assert!(!reconnect(&mut p, 7), "kept in a blind store: pulled from its stored place");
     p.b.hold(k.id, Holding::Read);
     assert!(reconnect(&mut p, 8), "raised, restarted before the pull: pulled from the start");
     assert!(!reconnect(&mut p, 9), "pulled anew once: from its stored place again");
@@ -1778,7 +1778,7 @@ fn a_refusal_ends_when_its_entry_leaves_unannounced() {
 }
 
 // spec/sync-streams.md §4 (Refused), spec/sync-judgement.md §4 (What a source holds: a row's want
-// judged again as its inputs move): a node keeping S unread refuses an entry stamped under no key
+// judged again as its inputs move): a node keeping S in a blind store refuses an entry stamped under no key
 // of its head, keeping its row; once its head moves the row's want turns take and the entry is
 // fetched, with no pull from the start. A restart between the head move and the fetch changes
 // nothing (the row is durable).
@@ -3263,7 +3263,7 @@ fn a_long_listing_is_counted_held_whole() {
 }
 
 // spec/sync-streams.md §4 (Sends counted: a requester tells 14 only where it told no refusal
-// since its last Applied, and the server leaves uncounted what it told): b keeps S unread and
+// since its last Applied, and the server leaves uncounted what it told): b keeps S in a blind store and
 // holds a's push of y in hand awaiting its body; a sends x under a bad stamp, which b refuses
 // (code 1) as it comes. y's body comes and both pushes apply before one Applied: b tells nothing
 // more of x (failed: b forgot its refusal at y's apply, and told x not held, 14, at x's).
@@ -3416,7 +3416,7 @@ fn a_restart_pulls_from_the_stored_cursor() {
     assert!(knows(&p.b, p.b.src(), s, y));
 }
 
-/// Two sides keeping `k` unread, synced; then `a` takes two more entries (one too large to come
+/// Two sides keeping `k` in a blind store, synced; then `a` takes two more entries (one too large to come
 /// inline) and `b`'s store meets `fault` at its durable write `crash` while pulling them; `b`
 /// restarts and reconnects. Whether the fault was met before the pull ended.
 fn fault_while_pulling(fault: osis_store::Fault, crash: u64) -> bool {
@@ -3504,7 +3504,7 @@ fn a_reconnect_after_a_restart_costs_the_same_at_10n() {
 
 // ---- relay-only entries ----
 
-/// A side holding unit `x` as `h` (kept unread: its root registered) as a member on C and on
+/// A side holding unit `x` as `h` (kept in a blind store: its root registered) as a member on C and on
 /// a second connection D, quiet.
 fn relay_side(x: &Sid, h: Holding) -> (Side, ConnId) {
     let mut a = Side::new(1);
@@ -3555,11 +3555,11 @@ fn a_relay_only_entry_is_passed_on_once_to_the_other_peers() {
     assert_eq!(relayed(&a, d, late), 0, "at its expiry: dropped");
 }
 
-// spec/sync-store.md §6 (Relay-only): a node keeping S unread passes on only a relay-only entry
+// spec/sync-store.md §6 (Relay-only): a node keeping S in a blind store passes on only a relay-only entry
 // stamped under its head's write key, so only S's writers make it pass anything on: one
 // unstamped or stamped under another key goes no further; a writer's does.
 #[test]
-fn a_node_keeping_s_unread_passes_on_only_a_writers_relay() {
+fn a_node_keeping_s_in_a_blind_store_passes_on_only_a_writers_relay() {
     let x = Sid::kept(0x60);
     let other = Secret32::from_bytes([0xee; 32]);
     for (n, stamp, passed) in [(40, None, 0), (41, Some(&other), 0), (42, Some(&x.write), 1)] {
@@ -3686,7 +3686,7 @@ fn a_pull_anew_while_away_reaches_the_place_held() {
 // spec/sync-streams.md §4 (Joining: no reply applied after a member left moves where it stood,
 // nor a pull of it from the start since): the reply to b's join of S arrives after S left again
 // and was raised to read (pulled anew there); S's next join is from the start, so what b refused
-// kept unread is shown again.
+// kept in a blind store is shown again.
 #[test]
 fn a_reply_after_its_member_left_moves_nothing_of_it() {
     let (mut p, k, _) = reply_held_past_a_leave();
@@ -3849,7 +3849,7 @@ fn a_began_event_in_a_listing_from_the_start_pulls_nothing_again() {
     assert_eq!(from_start(&p), pulls, "S pulled from the start again");
 }
 
-/// b keeps S unread and joins it from where it stopped (a leave and a join), the join's reply
+/// b keeps S in a blind store and joins it from where it stopped (a leave and a join), the join's reply
 /// held back; S leaves again and is raised to read (pulled anew there). The pair, S and where the
 /// held-back join said S stopped.
 fn reply_held_past_a_leave() -> (Pair, Sid, Vec<u8>) {
@@ -3996,7 +3996,7 @@ fn what_a_peer_owes_a_stream() {
 }
 
 // spec/sync-judgement.md §4 (What a source holds: each row's want judged again when what it reads
-// moves), notes/principles.md (work in proportion to what changes): b keeps S unread and refuses n
+// moves), notes/principles.md (work in proportion to what changes): b keeps S in a blind store and refuses n
 // entries stamped under a key its head does not bear, keeping their rows. Its head moving to that
 // key judges each of the n wants once (each turns take); the same n entries held, a later head
 // move judges none (their wants are followed no more), at n and 10n.

@@ -1,18 +1,18 @@
 ---- MODULE ForkSeed ----
 \* notes/forks-principle.md: what a side excludes. Account X (P, Q, Z, O).
-\* P removes Q (rp, X's keyset xp carries it, read by P). With Fight: Q's
+\* P removes Q (rp, X's keyset xp carries it, read by P). With Fork: Q's
 \* backdated grant made Z an admin, and Z removes P stamped before rp (r2,
-\* keyset xz carries r2 and lo, read by Q): an indirect fight. lo: Q removes O
+\* keyset xz carries r2 and lo, read by Q): an indirect fork. lo: Q removes O
 \* stamped after rp, in a commit with its rotation xw (read by P and Q), on a
-\* hop no fight lowers (the ordinary race of a removed party not yet told).
+\* hop no fork lowers (the ordinary race of a removed party not yet told).
 \* Side p (rp trusted): applies rp only. Side z (r2 held first, or both at
 \* once: the walk's order): r2, lo. No side: lo. Y's writers Bob and Carol.
 \* Seed (which lowerings are defeated, F less what the side applies):
-\*  "stand" (the rule: F per node is the fight lowerings held and every held
+\*  "stand" (the rule: F per node is the fork lowerings held and every held
 \*   lowering that cannot stand beside one, main's relation; r2 is ordered
 \*   before rp and lowers the hop rp rests on, so F = {rp, r2} where both are
 \*   held, at either side), "pernode" (F by main's probes: at side p, r2 is
-\*   no dispute, rp's seeds void it, so F = {rp}), "seeds" (the trust set's
+\*   no open fork, rp's seeds void it, so F = {rp}), "seeds" (the trust set's
 \*   seeds only: none here), "contested" (side-dependent on any hop: lo too),
 \*  "unapplied" (every held lowering not applied).
 \* Carry: "cause" (the rule: a Y rotation leaving X out records its cause,
@@ -29,20 +29,20 @@
 \*   rule) or nothing. StaleEx: Stale reads boxes whose commit is
 \*   excluded (the rule) or not. LeftBlock: see Blocked (the rule) or not.
 \* Store: "none" (Y's epochs travel node to node), "pending" (only through a
-\*   store S that took both fight lowerings in one update and keeps what it
+\*   store S that took both fork lowerings in one update and keeps what it
 \*   excludes as waiting: the rule; the store's head and deletes are
 \*   ForkStore.tla's), "drop" (S refuses or drops what it excludes).
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Seed, Fight, MaxW, MaxR, QY, Carry, Open, Grant, GRec, StaleEx, LeftBlock, Store
+CONSTANTS Seed, Fork, MaxW, MaxR, QY, Carry, Open, Grant, GRec, StaleEx, LeftBlock, Store
 
 YN == {"Bob", "Carol"}
-Lows == IF Fight THEN {"rp", "r2", "lo"} ELSE {"rp", "lo"}
-FL == IF Fight THEN {"rp", "r2"} ELSE {"rp"}
+Lows == IF Fork THEN {"rp", "r2", "lo"} ELSE {"rp", "lo"}
+FL == IF Fork THEN {"rp", "r2"} ELSE {"rp"}
 KCar(k) == CASE k = "xp" -> {"rp"} [] k = "xz" -> {"r2", "lo"} [] k = "xw" -> {"lo"} [] OTHER -> {}
 KeysOf(x) == IF x = "P" THEN {"x1", "xp", "xw"} ELSE {"x1", "xz", "xw"}
 Removed(s) == IF s = "p" THEN "Q" ELSE "P"
-Ks == IF Fight THEN {"xp", "xz", "xw"} ELSE {"xp", "xw"}
+Ks == IF Fork THEN {"xp", "xz", "xw"} ELSE {"xp", "xw"}
 NoG == [by |-> "none", k |-> "none", cause |-> {}]
 
 VARIABLES ye, re, hy, hl, hk, side, wr, cp, nr, gt, hg, hs, up
@@ -57,11 +57,11 @@ App(n) == CASE side[n] = "p" -> {"rp"}
 FStand(n) == IF FL \subseteq hl[n] THEN FL ELSE {}
 Rej(n) == CASE Seed = "stand" -> FStand(n) \ App(n)
           [] Seed = "pernode" -> ((IF side[n] = "p" THEN {"rp"} ELSE FStand(n)) \cap hl[n]) \ App(n)
-          [] Seed = "contested" -> ((IF Fight THEN Lows ELSE FL) \cap hl[n]) \ App(n)
+          [] Seed = "contested" -> ((IF Fork THEN Lows ELSE FL) \cap hl[n]) \ App(n)
           [] Seed = "unapplied" -> hl[n] \ App(n)
           [] OTHER -> {}
 \* the store: no order, so the walk's side (z), holding every lowering
-RejS == IF Fight THEN {"rp"} ELSE {}
+RejS == IF Fork THEN {"rp"} ELSE {}
 
 \* excluded under defeated set R: names a defeated lowering, directly or through what it names
 KDropR(R, k) == KCar(k) \cap R # {}
@@ -123,7 +123,7 @@ Rot(n) ==
   /\ nr' = [nr EXCEPT ![n] = @ + 1]
   /\ UNCHANGED <<re, hl, hk, side, wr, cp, gt, hg, hs, up>>
 RecOut(n, e) == Rec(e) \ hl[n] # {} \/ Rec(e) \cap App(n) # {}
-\* preout re-seals only at nodes with a side (a node told of no fight re-seals at x1: the
+\* preout re-seals only at nodes with a side (a node told of no fork re-seals at x1: the
 \* accepted race of a keyset made without knowing a removal, not this model's subject)
 \* src: the side of the grant a box rests on ("none": X a holder from the start)
 GSrc == IF Grant = "post" THEN side[gt.by] ELSE "none"
@@ -165,7 +165,7 @@ DeliverK(n) == \E k \in Ks \ hk[n] :
   /\ hk' = [hk EXCEPT ![n] = @ \cup {k}]
   /\ Learn(n, KCar(k))
   /\ UNCHANGED <<ye, re, hy, wr, cp, nr, gt, hg, hs, up>>
-\* a fight lowering may arrive alone; lo comes only in its own commit, with xw
+\* a fork lowering may arrive alone; lo comes only in its own commit, with xw
 DeliverL(n) == \E l \in FL \ hl[n] :
   /\ Learn(n, {l})
   /\ UNCHANGED <<ye, re, hy, hk, wr, cp, nr, gt, hg, hs, up>>

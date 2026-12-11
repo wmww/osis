@@ -554,6 +554,13 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "malicious": r"(?i)\bmalicious\b",
     # a lowering to write with the may-grant flag, never a named example
     "kiosk": r"(?i)kiosk",
+    # a fork, an open fork (notes/terms.md, Fork); inside identifiers too
+    "dispute": r"(?i)disput",
+    "fight": r"(?i)fight",
+    # a thing in a blind store (notes/terms.md, Blind store); keeper's other senses are allowed where
+    # DEAD_WORDS_OK names them
+    "kept unread": r"(?i)\b(kept|keeps?|keeping)([ _-][\w'`.]+){0,3}?[ _-]unread\b",
+    "keeper": r"(?i)\bkeepers?\b|_keepers?\b|\bkeepers?_",
 }.items()}
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
@@ -561,7 +568,9 @@ DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/
                  "signer": ("issues/vision-inconsistencies.md", "notes/terms.md"),
                  "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
                                      "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),
-                 **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk")}}
+                 **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk", "dispute", "fight", "kept unread")},
+                 "keeper": ("notes/terms.md", "issues/connection-lived-data.md", "issues/ephemeral-signals.md", "notes/accounts.md",
+                            "notes/snapshot-reads-design.md", "core/engine/tests/it/setting.rs")}
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
 HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
 

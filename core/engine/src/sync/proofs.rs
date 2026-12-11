@@ -269,7 +269,7 @@ impl Engine {
     /// its connection, and told HeadMoved (spec/sync-opens.md §4 What a request is answered): S
     /// synced here and a proven thing, or the public (its own grant, or through holders: anyone
     /// may act for it), holding a role on S's thing by its readings (`Engine::view_role`), read
-    /// or kept unread alike. Who writes each input: the proofs, the peer, judged as `proven`
+    /// or kept in a blind store alike. Who writes each input: the proofs, the peer, judged as `proven`
     /// says; the roles, S's admins, by the role commits this node holds.
     pub fn answers_head(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
@@ -295,7 +295,7 @@ impl Engine {
     }
 
     /// Whether a peer whose proofs prove `proven` may hold `s` (spec/sync-set.md §3 To be waited
-    /// for, who it may be): S kept unread, any peer; else a proven thing other than this node's
+    /// for, who it may be): S kept in a blind store, any peer; else a proven thing other than this node's
     /// own with a proven role on S's thing.
     pub fn may_hold(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
@@ -307,7 +307,7 @@ impl Engine {
     }
 
     /// Whether a thing a peer's proofs prove holds a role on `s`'s thing by the rosters here
-    /// (spec/sync-opens.md §6 Served out: a removed holder holds none); `s` kept unread, this
+    /// (spec/sync-opens.md §6 Served out: a removed holder holds none); `s` kept in a blind store, this
     /// node cannot tell: yes.
     pub fn holds_role(&mut self, s: &Unit, proven: &[ProvenThing]) -> Result<bool> {
         self.follow_read_things()?;
@@ -319,7 +319,7 @@ impl Engine {
     }
 
     /// Whether some node other than this one may hold `s` by the rosters here (spec/sync-status.md
-    /// §3): S kept unread, yes; read, unless no thing holds a role on its thing but this node's
+    /// §3): S kept in a blind store, yes; read, unless no thing holds a role on its thing but this node's
     /// own things and things only they hold roles on.
     pub fn others_may_hold(&mut self, s: &Unit) -> Result<bool> {
         self.follow_read_things()?;

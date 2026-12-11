@@ -34,7 +34,7 @@ pub(crate) struct Memory {
     /// Every unit shredded (`Store::shred`): a `Feed<Unit>` over it tells the modules that
     /// keep S in memory per record (opens, streams) to drop it.
     pub shreds: Stamps,
-    /// Every unit kept unread whose head came back within its keys (`Store::set_unheld`
+    /// Every unit kept in a blind store whose head came back within its keys (`Store::set_unheld`
     /// false after true): a `Feed<Unit>` over it tells streams to fetch S anew.
     pub anew: Stamps,
     /// The units this node syncs (`Store::set_holdings`), each moved one fed: a

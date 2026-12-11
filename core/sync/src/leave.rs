@@ -6,7 +6,7 @@
 //! left it while it waits to stop. Every other module follows that (crate::set), so a waiting
 //! unit stays open, served, logged into, judged and counted as before until it stops.
 //!
-//! The rule, read or kept unread alike, whatever made S leave: S that left waits for a pass of
+//! The rule, read or kept in a blind store alike, whatever made S leave: S that left waits for a pass of
 //! it over the sources connected then, begun after it left (every source but those full or
 //! refusing caught up from a Pull sent after: `Status::heard_since`; no recorded peer and no
 //! clock is waited for), unless it has no source (no absent peer is waited for, but an own

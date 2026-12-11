@@ -15,7 +15,7 @@ The module notes (notes/sync-*.md) point here.
 - **Two stamps on one entry**: a reader shown an entry it holds under another stamp that also verifies under its head keeps its own (spec/sync-store.md §6 Role entries: the lower, as bytes), so two writers stamping under either domain need not settle on one.
 - **Wraps**: a peer's entry counting as lacking for its wrap (Duplicates, spec/sync-store.md §6 Wraps).
 - **Fill order again** (spec/sync-streams.md §4 Fill order, 4): a body queued as not opening keeps its place when a read secret of S arrives; it should park under S's read secrets and be ranked again, as the store's parked entries are.
-- **Deposits**: clearing at sources keeping S unread needs streams' `known` to carry each entry's deposited flag and blob size.
+- **Deposits**: clearing at sources keeping S in a blind store needs streams' `known` to carry each entry's deposited flag and blob size.
 
 - **Resting on a verdict waits on S alone**: a delete or promotion resting on a verdict waits for a complete pass of S (`judge::verdict_since`, notes/sync-read.md Resting on a verdict), where spec/commits.md §4 Acts on a verdict (a role commit or purge request under another unit). spec/sync-judgement.md §4 says S alone: settle which, then build or respec.
 

@@ -864,7 +864,7 @@ fn stand_key(c: &BodyId) -> Vec<u8> {
 
 /// A Delete of blob `b` at a source on head keys `keys` (spec/sync-store.md §6 Delete): by its
 /// head's write key, held only by a current writer of S's thing. One rule for every blob a node
-/// deletes at a source keeping S unread: commit blobs, freed links and certificate blobs alike; a
+/// deletes at a source keeping S in a blind store: commit blobs, freed links and certificate blobs alike; a
 /// freed link's names its piece salt (`salt`).
 fn delete_item(keys: &osis_engine::per_unit::HeadKeys, s: &Unit, b: BlobId, salt: Option<[u8; 16]>) -> Option<DeleteItem> {
     keys.write.as_ref().map(|w| DeleteItem::sign(w, &s.name(), b, salt))

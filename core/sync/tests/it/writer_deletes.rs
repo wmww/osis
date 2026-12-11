@@ -1,4 +1,4 @@
-//! Deletes at a node keeping S unread (spec/sync-store.md §6 Delete, spec/history.md §8 At
+//! Deletes at a node keeping S in a blind store (spec/sync-store.md §6 Delete, spec/history.md §8 At
 //! stores): such a store cannot judge validity, so it takes a Delete signed by a write key of its
 //! head and nothing else. World: deletes.rs's `three` (node 0 admin, node 1 keeping thing 0
 //! unread, node 2 a writer).

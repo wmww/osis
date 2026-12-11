@@ -1,5 +1,5 @@
 //! The node closure (spec/sync-set.md §2): what the walk from the node root by strongs reaches,
-//! each thing held as the node's role there gives it (read, kept unread, or a stub), and the
+//! each thing held as the node's role there gives it (read, kept in a blind store, or a stub), and the
 //! stubs the node follows to judge that role.
 //!
 //! One structure holds it (`Closure`): a spanning tree over vertices rooted at the node root, a
@@ -10,8 +10,8 @@
 //! sharing point and the holders at sync or above on its roster whose record is held, as stubs.
 //! A strong's target or a holder whose record is not held is wanted (`unknown`). A reached
 //! thing's class (`Class`, `class_of`) is the node's role there with the secret it gives: read,
-//! kept unread, else a stub; a thing kept unread or a stub gives no strong. So the node closure is
-//! every reached thing held read or kept unread, and every other held thing is a stub.
+//! kept in a blind store, else a stub; a thing kept in a blind store or a stub gives no strong. So the node closure is
+//! every reached thing held read or kept in a blind store, and every other held thing is a stub.
 //!
 //! Work follows change (spec/sync-set.md §2 Cost): each held vertex's grant to each target of its
 //! strongs, and each reached vertex's class, is followed by an `Effects` key, due when what its
@@ -413,7 +413,7 @@ impl Closure {
         self.tree.held.get(t).is_some_and(|ks| ks.contains(&Kind::Reach)) && self.class(t) == Some(Class::Stub)
     }
 
-    /// Whether the node closure holds `t`: read or kept unread.
+    /// Whether the node closure holds `t`: read or kept in a blind store.
     pub(crate) fn holds(&self, t: &Tid) -> bool {
         matches!(self.class(t), Some(Class::Read | Class::Kept))
     }
@@ -454,7 +454,7 @@ impl Closure {
         self.tree.held.get(t).is_some_and(|ks| !ks.is_empty())
     }
 
-    /// Whether `t` is kept unread now (spec/sync-set.md §2).
+    /// Whether `t` is kept in a blind store now (spec/sync-set.md §2).
     pub(crate) fn kept(&self, t: &Tid) -> bool {
         self.class(t) == Some(Class::Kept)
     }
@@ -868,7 +868,7 @@ pub(crate) fn reads(core: &crate::engine::State, t: &Tid) -> bool {
 
 /// How the node holds reached thing `x` (spec/sync-set.md §2 Node closure): read at its role read
 /// or above with a read secret of `x` held for its role (boxed or derived; never one held for
-/// opening only, spec/keys.md §9 Reading-only secrets); kept unread at sync with a sync secret of
+/// opening only, spec/keys.md §9 Reading-only secrets); kept in a blind store at sync with a sync secret of
 /// it so held (one a box gave, `Core::unread`, among them); else a stub. The node root is read. The
 /// role is the node's own things' and the public's over the grants that count
 /// (`rotation::role_here`).
@@ -1136,7 +1136,7 @@ fn judge_class(tx: &mut Tx<'_>, f: &mut Follow, t: Tid) {
     };
     let was = tx.core.ix.closure.class.get(&t).copied();
     tx.core.ix.closure.set_class(t, c);
-    // held as a stub alone from now on: it left the node closure (lowering read to kept unread is
+    // held as a stub alone from now on: it left the node closure (lowering read to kept in a blind store is
     // no leaving)
     if let Some(w @ (Class::Read | Class::Kept)) = was
         && c == Class::Stub
@@ -1506,14 +1506,14 @@ impl Engine {
         self.read(|tx| held_by_strong(tx, &t)).unwrap_or(false)
     }
 
-    /// Whether the node reads `t` (`reads`), not kept unread.
+    /// Whether the node reads `t` (`reads`), not kept in a blind store.
     pub fn closure_reads(&self, t: &Tid) -> bool {
         reads(&self.core, t)
     }
 
-    /// Whether `t` is kept unread: in the node closure by a sync secret alone (spec/sync-set.md
+    /// Whether `t` is kept in a blind store: in the node closure by a sync secret alone (spec/sync-set.md
     /// §2).
-    pub(crate) fn kept_unread(&self, t: &Tid) -> bool {
+    pub(crate) fn in_blind_store(&self, t: &Tid) -> bool {
         self.core.ix.closure.kept(t)
     }
 }

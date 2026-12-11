@@ -192,7 +192,7 @@ pub struct DepositItem {
 pub enum SourceClass {
     /// It reads S (0).
     Reader,
-    /// It keeps S unread (1).
+    /// It keeps S in a blind store (1).
     Store,
     /// It holds S's thing as a stub: S's role entries alone (2).
     Stub,

@@ -251,7 +251,7 @@ impl Engine {
     /// How this node syncs thing `t` of `sync_things` (spec/sync-set.md §2 Sync set): its thing
     /// unit while it is held read or followed as a stub, or followed by a link, with its kept
     /// unit while read and sync's records found it (Kept units at readers); its kept unit while
-    /// it is kept unread, with its thing unit as a stub (Stubs). A thing that left the node closure and is not released is synced as it
+    /// it is kept in a blind store, with its thing unit as a stub (Stubs). A thing that left the node closure and is not released is synced as it
     /// was when it left: its units wait to stop by the release's timing and are judged and logged
     /// into until then (spec/sync-set.md §3 Release, Stopping), so an own write on it made as it
     /// left is served first. Reads `t`'s place in the node closure.
@@ -261,7 +261,7 @@ impl Engine {
 
     /// The units thing `t` of `sync_things` is synced under, each with how it is held
     /// (spec/sync.md §3): its thing unit read, or as a stub where it is held as a stub or kept
-    /// unread (its role entries alone); its kept unit kept unread.
+    /// unread (its role entries alone); its kept unit kept in a blind store.
     pub(crate) fn thing_holdings(&mut self, t: &Tid) -> Result<Vec<(Unit, Holding)>> {
         // a thing followed outside the node closure (a link's K, a locator's target) is held
         // read only once a read secret of it is held, else as a stub; one followed for a wanted
@@ -348,7 +348,7 @@ impl Engine {
         Ok(Some(Arc::new(c)))
     }
 
-    /// The claim keys a node keeping `s` unread tests at `head`, where none of its sync secrets
+    /// The claim keys a node keeping `s` in a blind store tests at `head`, where none of its sync secrets
     /// derives a head sync key (spec/sync-opens.md §4 Admissible, tests): of each holder it
     /// reaches S's thing through (`claimants`), the public's among them, at each head step key.
     pub fn unread_claim_keys(&mut self, s: &Unit, head: &osis_blob::Head) -> Result<Vec<SigningSecret>> {
@@ -373,7 +373,7 @@ impl Engine {
         let mut public_at_head = false;
         let mut by: BTreeSet<Tid> = BTreeSet::new();
         for t in thing.iter() {
-            public_at_head |= self.kept_unread(t) || self.core.ix.closure.stub_only(t) || self.core.found.by.contains_key(t);
+            public_at_head |= self.in_blind_store(t) || self.core.ix.closure.stub_only(t) || self.core.found.by.contains_key(t);
             public |= self.core.key_holders(t).iter().any(|(m, _)| m.is_public());
             match self.core.followed_links.link_of(t) {
                 Some(None) => public = true,
@@ -460,7 +460,7 @@ impl Engine {
     pub fn credential_epoch(&mut self, s: &Unit, sync: Option<&[u8; 32]>, read: Option<&[u8; 32]>) -> Result<Option<(Role, Epoch)>> {
         let Some(t) = self.unit_thing(s)? else { return Ok(None) };
         if let Some(k) = sync {
-            // kept unread, its sync secrets are held apart (`Core::unread`)
+            // kept in a blind store, its sync secrets are held apart (`Core::unread`)
             let unread = self.core.unread(&t);
             let held = self.core.epochs(&t).map(|ep| ep.role(Role::Sync).held_newest_first().into_iter().map(|(e, x)| (e, x.secret().clone())).collect::<Vec<_>>()).unwrap_or_default();
             for (e, x) in held.iter().map(|(e, x)| (e, x)).chain(unread.secrets.iter()) {
@@ -581,7 +581,7 @@ impl Engine {
         Ok(self.thing_holdings(&t)?.into_iter().find(|(x, _)| x == s).map(|(_, h)| h))
     }
 
-    /// The held sync secrets of kept-unread `s`'s thing, by epoch: those its boxes give and
+    /// The held sync secrets of `s`, in a blind store,'s thing, by epoch: those its boxes give and
     /// those held from the node's own reading (a node lowered to sync keeps its sync secrets,
     /// `rotation::lost`) (spec/sync.md §3 Kept units, Held sync secrets).
     pub fn kept_sync_secrets(&mut self, s: &Unit) -> Vec<(osis_crypto::Epoch, osis_crypto::Secret32)> {
@@ -591,7 +591,7 @@ impl Engine {
             if let Some(e) = self.core.epochs(&t) {
                 out.extend(e.role(osis_base::Role::Sync).held_newest_first().into_iter().map(|(ep, x)| (ep, x.secret().clone())));
             }
-            // those held kept unread (`per_unit::unread`), judged by the caller against the steps
+            // those held kept in a blind store (`per_unit::unread`), judged by the caller against the steps
             // registered with this node
             out.extend(self.core.unread(&t).secrets.iter().rev().map(|(e, x)| (*e, x.clone())));
         }

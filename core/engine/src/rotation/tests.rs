@@ -387,7 +387,7 @@ fn box_applied_before_its_grant_is_taken_after_a_pending_read() {
 // spec/keys.md §15 No secret taken back: a node whose roles on a thing give only sync
 // takes the sync secret from a box, whichever came first, the box or the lowering. Peer 0 grants
 // peer 1 read on `g`, then lowers it to sync; peer 1 receives the two in order, or the lowering
-// first: either way it holds `g`'s sync secret (kept unread) and no read secret. Fails with every
+// first: either way it holds `g`'s sync secret (kept in a blind store) and no read secret. Fails with every
 // role kept out below read (the lowering first left peer 1 nothing, for good).
 #[test]
 fn a_sync_holder_takes_the_sync_secret_in_any_order() {

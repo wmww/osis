@@ -31,10 +31,10 @@ impl Streams {
     }
 
     /// A relay-only blob that came in a Stream with no cursor from `conn` (a member there): its
-    /// bytes hashing to its ID; at a node keeping S unread, stamped under S's head write key (junk
+    /// bytes hashing to its ID; at a node keeping S in a blind store, stamped under S's head write key (junk
     /// only from S's writers, as for entries); taken once, within its expiry, S's rate and
     /// `conn`'s share of it (`RelayGate`). A node reading S delivers a verified new one and passes
-    /// it on, a node keeping S unread passes on what it takes (spec/sync-store.md §6 Relay-only).
+    /// it on, a node keeping S in a blind store passes on what it takes (spec/sync-store.md §6 Relay-only).
     pub(super) fn relay_in(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, e: Entry, bytes: Vec<u8>) {
         let Some(holding) = ctx.store.holding(&s) else { return };
         if osis_blob::blob_id(&bytes) != e.blob {

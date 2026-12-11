@@ -10,7 +10,7 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Can a member edit another member's message? | no | no |
 | Can a chat admin edit another member's message? | no | no |
 | Can a chat admin hide a message from honest clients? | yes | opt |
-| Can a chat admin erase one message from nodes keeping the chat unread and honest nodes? | yes | opt³⁸ |
+| Can a chat admin erase one message from nodes keeping the chat in a blind store and honest nodes? | yes | opt³⁸ |
 | Can an admin of a member's account (their other node) edit that member's messages? | yes | yes |
 | Can an admin of an organization that is a member edit the messages of the organization's members? | no | no |
 | Can a member make a message appear as written by another member? | no | no |
@@ -28,11 +28,11 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Can they still read others' old messages? | opt | opt |
 | Can they read new messages? | no | no |
 | Can they post? | no | no |
-| Modified client: can a post reach others through a node keeping the chat unread that the kicker has not updated yet? | no | no |
+| Modified client: can a post reach others through a node keeping the chat in a blind store that the kicker has not updated yet? | no | no |
 | Modified client: can a current member relay their post so it shows as theirs? | no | no |
 | Modified client: can they edit or delete old messages so others see it? | no | no |
 | Do others still see their old messages by default? | yes | opt |
-| Can the kicker wipe their whole history from nodes keeping the chat unread and honest nodes? | yes | yes²⁶ |
+| Can the kicker wipe their whole history from nodes keeping the chat in a blind store and honest nodes? | yes | yes²⁶ |
 | Does their modified client keep what it downloaded? | accepted | yes |
 | A message they sent before the kick that the kicker had not received: does it stay for others? | yes | no! |
 | Re-added later: do posts their modified client made while kicked appear? | no | yes! |
@@ -86,10 +86,10 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 |---|---|---|
 | Delete for everyone: erased on honest online nodes? | yes | yes |
 | Erased on offline nodes when they return? | yes | yes |
-| Erased at nodes keeping the chat unread? | yes | yes |
+| Erased at nodes keeping the chat in a blind store? | yes | yes |
 | Attachments erased too? | yes | yes |
-| Edit: does the old text leave nodes keeping the chat unread promptly? | yes | yes²⁷ |
-| Disappearing message gone everywhere at its time, with the nodes keeping the chat unread unattended? | yes | yes |
+| Edit: does the old text leave nodes keeping the chat in a blind store promptly? | yes | yes²⁷ |
+| Disappearing message gone everywhere at its time, with the nodes keeping the chat in a blind store unattended? | yes | yes |
 | Offline node past the time: gone when it wakes? | yes | yes |
 | Does a hostile node keep a deleted message? | accepted | yes |
 | Can the app make messages undeletable (permanent chat)? | opt | no!³⁸ |
@@ -106,18 +106,18 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Modified client: can it tell a message existed, who sent it and when, from what osis keeps? | accepted | yes²⁸ |
 | Can a member forge another member's "deleted a message" tombstone for a message that member never sent? | no | no |
 | Can members tell an expired message from a purged one? | opt | opt²⁰ |
-| Can a node keeping the chat unread tell that a message was deleted? | accepted | yes |
-| Can a node keeping the chat unread tell who sent the deleted message, or what it said? | no | no |
-| Can a node keeping the chat unread tell an expired entry from a purged one? | accepted | yes |
-| Can a node keeping the chat unread forge a deletion that members show as a tombstone? | no | no |
+| Can a node keeping the chat in a blind store tell that a message was deleted? | accepted | yes |
+| Can a node keeping the chat in a blind store tell who sent the deleted message, or what it said? | no | no |
+| Can a node keeping the chat in a blind store tell an expired entry from a purged one? | accepted | yes |
+| Can a node keeping the chat in a blind store forge a deletion that members show as a tombstone? | no | no |
 
 ## Moderation and abuse
 
 | case | want | chat |
 |---|---|---|
-| Modified member: can it write junk nobody can ever erase from nodes keeping the chat unread and honest nodes? | no | no³¹ |
-| Can admins wipe a member's whole history from nodes keeping the chat unread and nodes? | yes | yes²⁶ |
-| Can admins get one illegal message off nodes keeping the chat unread without wiping the member? | yes | opt³⁸ |
+| Modified member: can it write junk nobody can ever erase from nodes keeping the chat in a blind store and honest nodes? | no | no³¹ |
+| Can admins wipe a member's whole history from nodes keeping the chat in a blind store and nodes? | yes | yes²⁶ |
+| Can admins get one illegal message off nodes keeping the chat in a blind store without wiping the member? | yes | opt³⁸ |
 | Can you block someone without deleting anything on either side? | yes | opt |
 | Is your evidence kept after blocking? | yes | opt |
 | Can a blocked contact you share a group with add you to a chat? | no | opt¹² |
@@ -134,16 +134,16 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | Can a writer lock everyone out by rotating keys to itself? | no | no |
 | Can the creator leave or be lowered? | yes | yes |
 
-## Nodes keeping the chat unread
+## Nodes keeping the chat in a blind store
 
 | case | want | chat |
 |---|---|---|
-| Does a node keeping the chat unread learn who is in the chat or what is said? | no | no |
-| Does a node keeping the chat unread learn message sizes, times and expiries? | accepted | yes |
-| Only node keeping the chat unread lost: can members move to a new one? | yes | opt¹⁴ |
-| Members on different nodes keeping the chat unread: do they converge? | yes | yes |
-| Can a node keeping the chat unread, colluding with a kicked member, read new messages? | no | no |
-| Can a node keeping the chat unread, colluding, deliver a kicked member's post? | no | no |
+| Does a node keeping the chat in a blind store learn who is in the chat or what is said? | no | no |
+| Does a node keeping the chat in a blind store learn message sizes, times and expiries? | accepted | yes |
+| Only node keeping the chat in a blind store lost: can members move to a new one? | yes | opt¹⁴ |
+| Members on different nodes keeping the chat in a blind store: do they converge? | yes | yes |
+| Can a node keeping the chat in a blind store, colluding with a kicked member, read new messages? | no | no |
+| Can a node keeping the chat in a blind store, colluding, deliver a kicked member's post? | no | no |
 | Can a member's own node serve the chat? | yes | opt |
 
 ## Order and display
@@ -185,7 +185,7 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | 1:1: can either side kick the other? | no | opt* |
 | Two 1:1 chats with one person created at once: shown as one? | yes | opt |
 
-## Forward secrecy (a recording of the nodes keeping the chat unread plus a copy of one node's keys and store taken today)
+## Forward secrecy (a recording of the nodes keeping the chat in a blind store plus a copy of one node's keys and store taken today)
 
 | case | want | chat |
 |---|---|---|
@@ -195,9 +195,9 @@ Cells: `yes`/`no` forced; `opt` app's clean choice; `opt*` a modified client def
 | A copy of a node's keys only: can messages sent after the copy be read? | no | yes! |
 | Can a removed member read what it already copied? | accepted | yes |
 | Does anyone gain deniability? | accepted | no |
-| A node offline for a year: can it read everything still at the nodes keeping the chat unread on return? | yes | yes |
+| A node offline for a year: can it read everything still at the nodes keeping the chat in a blind store on return? | yes | yes |
 | Can a new member read history without an existing member re-publishing it? | opt | yes |
-| Do nodes keeping the chat unread end up storing content nobody can read? | no | no |
+| Do nodes keeping the chat in a blind store end up storing content nobody can read? | no | no |
 | Is protection per message, at once, rather than after a window? | yes | no! core j |
 | Can a chat have forward secrecy at all? | yes | core m |
 
@@ -208,8 +208,8 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 |---|---|---|
 | Does removing a member from the top realm remove them from every channel at once? | yes | yes |
 | Does one commit protect all new content from the removed member (channels re-key on the next sync)? | yes | yes⁴¹ |
-| Does cutting the removed member's write and sync keys need an admin act per channel per node keeping the chat unread? | no | no⁴¹ |
-| Can the removed member keep writing junk to a channel until the channel's re-key reaches each node keeping it unread? | no | yes! |
+| Does cutting the removed member's write and sync keys need an admin act per channel per node keeping the chat in a blind store? | no | no⁴¹ |
+| Can the removed member keep writing junk to a channel until the channel's re-key reaches each node keeping it in a blind store? | no | yes! |
 | Removal under 10 MB sent at 1000 members and 100 channels? | yes | yes⁴² |
 | Removal under 10 MB sent at 100,000 members (nested rosters) and 100 channels? | yes | yes⁴² |
 | Does a member's lost node or leave cost the next poster the top realm's whole rotation? | no | yes! |
@@ -245,7 +245,7 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 ## Core changes
 
 - **h** Wake relay for background notifications (Tess: does not block).
-- **j** Per-sender key chains (Signal sender keys): per-message erasure, at the cost of a per-sender state per node and either a per-sender marker the nodes keeping the chat unread can link or trial decryption.
+- **j** Per-sender key chains (Signal sender keys): per-message erasure, at the cost of a per-sender state per node and either a per-sender marker the nodes keeping the chat in a blind store can link or trial decryption.
 - **m** Erasable per-node KEM keys with per-node boxes (MLS-sized): what real member forward secrecy would need; against spec/crypto.md §3 and notes/test-scale.md, Cost goals.
 - **o** A node that stops fetching short of old messages (issues/partial-history-fetch.md); fetch is newest first (spec/sync-streams.md §4 Fill order).
 - **r** Pure readers place nothing under big units: no certificate copies from a reader unless asked (realms past a few thousand members).
@@ -257,7 +257,7 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 7. Only if the sharer's node granted the joiner directly on join (links are admin-only).
 11. Its header, until forgotten; none of its writes stays (spec/crdt.md §4.7).
 12. The grant is the chat's own data and applies whoever wrote it; the app leaves automatically.
-14. Needs two nodes keeping the chat unread listed, or direct member-to-member contact, for the replacement to be learned.
+14. Needs two nodes keeping the chat in a blind store listed, or direct member-to-member contact, for the replacement to be learned.
 20. From held headers: an expired delta carries `expires`, a purged one is named by a purge request; after header forgetting both are residue.
 26. admins may always purge (spec/history.md §2): a modified sender's message goes like any.
 27. an edit is a replacement of the message purging its older versions in the same commit.
@@ -268,7 +268,7 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 38. admins may always purge (spec/history.md §2): no setting makes a message undeletable.
 39. the purge author is a member of every thing's stated path, so validity checks it (notes/path-form.md, Whom a write is by): a valid commit's purge author is its sender.
 40. 2.7 MB of key boxes, plus the frontier: about 34 B per message the member ever sent (3.4 MB at 10^5; past the list bound the rest go in the remover's addenda, notes/removal.md Frontier encoding). Past about 2x10^5 messages from the member, no.
-41. The removal and the top realm's rotation are one commit (2.7 KB per member); each channel re-keys on any writer's next sync pass (about 11 KB, eager, may fork). Cutting sync, write and deposit keys needs each channel's re-key at each node keeping it unread, where it moves the head; any holder giving it does (spec/sync-store.md §6 A store moves); until then the removed member reads ciphertext and can log entries.
+41. The removal and the top realm's rotation are one commit (2.7 KB per member); each channel re-keys on any writer's next sync pass (about 11 KB, eager, may fork). Cutting sync, write and deposit keys needs each channel's re-key at each node keeping it in a blind store, where it moves the head; any holder giving it does (spec/sync-store.md §6 A store moves); until then the removed member reads ciphertext and can log entries.
 42. At 1000: 2.7 MB plus about 11 KB per channel, spread over members' passes. At 100,000 with tiers of 1000: the tier (2.7 MB), the top realm (100 boxes), then channels; estimated.
 43. All three roles rotate on every realm and chat the mod administered, admins only; the ex-mod can delete at stores until each unit's head moves past its removal.
 44. Every syncing node logs its path's evidence (11.5 KB per account) and keys (1.5 KB) under each unit it reads: about 13 MB once at 1000; about 1.4 GB at 100,000.
@@ -278,7 +278,7 @@ Chat's use of realms is not designed: each answer is what today's core would giv
 48. A sibling chat the members write carries the reactions; the app shows them under the announcement.
 49. Adding a channel is a grant for the realm on the chat, needing admin on the chat and on the realm's layout; a member creates a chat and asks an admin to add it.
 50. Names and categories are a chat-app layout aspect on the realm, naming each channel by a weak, so nothing of a channel is in the realm's sync unit; a member's app syncs a channel by holding a strong to it (spec/sync-set.md §1).
-51. Grant the private channel only to a role realm. Left: the nodes keeping it unread see its unit, and a purge across channels shows their tids.
+51. Grant the private channel only to a role realm. Left: the nodes keeping it in a blind store see its unit, and a purge across channels shows their tids.
 52. Entry counts are drowned by certificates (no kind in the log); a latest-time register per channel on the realm, written by posters, is the cheap source.
 53. Threads and forum posts are reply chains inside the channel, grouped by the app.
 54. A thing the realm reads (minted with it as admin, or granted to it) is in the realm's sync unit while a strong on the realm references it; it syncs under its own unit too. Whether writers may remove one is the realm schema's choice: strongs in an admin-only aspect (`^`, spec/data-model.md §2) only admins remove; in `holds.0` any member may, and the thing leaves the realm's sync unit, going where nothing else references it (spec/sync-set.md §3).
