@@ -423,6 +423,38 @@ fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
     assert!(b.holds(root, h).unwrap(), "the joiner holds H");
 }
 
+// spec/links.md §5 Redeeming a locator: a reader removed and granted again reaches the thing by a
+// locator again. B's node thing still holds T by the strong its first redeem wrote; its role there
+// went with its removal, so T is outside its node closure until it learns its grant again.
+#[test]
+#[ignore = "issues/regranted-locator-unanswered.md"]
+fn a_reader_removed_and_granted_again_redeems_a_locator() {
+    use osis::{GrantOpts, SetRoleOpts};
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 54, &c);
+    a.listen(&["peer://203.0.113.1:4040".parse().unwrap()]).unwrap();
+    let b = on(&net, 55, &c);
+    b.listen(&["peer://203.0.113.2:4040".parse().unwrap()]).unwrap();
+    let mut w = a.write();
+    let t = w.create(a.node(), None).unwrap();
+    w.hold(a.node(), t).unwrap();
+    w.at(t, osis::core::NAME).set(&"v".to_string()).unwrap();
+    w.commit().unwrap();
+    a.publish_dial_on(&[t]).unwrap();
+    let keys = b.keys(b.node()).unwrap();
+    a.grant_keys(t, &keys, Role::Read, GrantOpts::default()).unwrap();
+    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
+    net.run();
+    a.set_role(t, b.node(), None, SetRoleOpts::default()).unwrap();
+    net.run();
+    assert_eq!(b.role_on(t).unwrap(), None, "removed");
+    a.grant_keys(t, &keys, Role::Read, GrantOpts::default()).unwrap();
+    assert_eq!(drive(&net, b.redeem(&a.locator(t).unwrap(), b.node())).unwrap(), t);
+    net.run();
+    assert_eq!(b.at(t, osis::core::NAME).get().unwrap(), Some("v".to_string()));
+}
+
 // spec/permissions.md §2, spec/sync-judgement.md §2 Public key record, spec/links.md §2 Redeem: a holder's keys travel under the unit of each thing it holds
 // a role on, and a joiner holds a role on K. A stranger is no grantee (`UnknownKeys`); B redeeming A's link makes B's node a holder of K,
 // which A administers, so A grants it; once B leaves K and the target, A reads nothing B holds a
