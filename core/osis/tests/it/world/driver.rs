@@ -90,8 +90,9 @@ pub fn play(w: &mut World, s: &Step) {
             }
         }
         Step::Share(i, t, j, role) => {
-            // Interim (issues/regranted-admin-locator-unanswered.md): no grant to a node removed
-            // or lowered on the thing
+            // Interim (issues/regranted-admin-locator-unanswered.md,
+            // issues/regranted-after-removal-reads-nothing.md): no grant to a node removed or
+            // lowered on the thing
             let regrant = |w: &World, t| w.log.removed.get(&t).is_some_and(|r| r.contains(&j));
             if let Some(t) = roles(w, t)
                 && !regrant(w, t)

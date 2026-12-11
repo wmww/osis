@@ -920,3 +920,21 @@ fn a_former_admin_granted_again_redeems_the_locator() {
     use crate::world::driver::{Step::*, replay};
     replay(417567612320, 3, &[Mint(2), Share(2, 0, 0, Role::Write), Lower(2, 0, 0), Quiet, Share(2, 0, 0, Role::Admin), Lower(2, 0, 0), Remove(2, 0, 0), Mint(2), Share(2, 1, 1, Role::Admin), Share(2, 0, 0, Role::Write)]);
 }
+
+// promise: convergence
+// A writer lowered to sync and removed, granted read again, reads what the admin reads
+// (gate seed 213656783744, shrunk).
+#[test]
+#[ignore = "issues/regranted-after-removal-reads-nothing.md"]
+fn a_writer_lowered_removed_and_granted_read_again_reads() {
+    let mut w = crate::world::driver::world(213656783744, 3);
+    let t = w.mint(0).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+    w.remove(0, t, 2).unwrap();
+    w.run();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.quiet();
+    w.check();
+}
