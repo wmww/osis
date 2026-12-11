@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensverdict
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensverdict, openslevels
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -186,6 +186,17 @@ instances=(
   "opensverdict opens OpensVerdict OVC_noretell.cfg fail:Good"    # negative control: a HeadMoved lost with its connection is not owed again
   "opensverdict opens OpensVerdict OVC_norestate.cfg fail:Good"   # negative control: a statement lost with its connection is not stated again
   "opensverdict opens OpensVerdict OVC_peercloses.cfg fail:Good"  # negative control: a peer's close closes this side's open and re-marks it (the event rule): both ends closed for good
+  "opensverdict opens OpensVerdict OV_stub.cfg pass"              # ... a holder following P without reading it: its only credential a claim key
+  "opensverdict opens OpensVerdict OV_forget.cfg pass"            # ... the source stops following P and follows it again: it adds what it shows unproven, the stub's proof goes and is Hit again
+  "opensverdict opens OpensVerdict OV_forget_holder.cfg pass"     # ... toward a holder of epochs
+  "opensverdict opens OpensVerdict OVC_forget.cfg fail:Good"      # negative control: a proof stands whatever the peer's filter adds: the stub's open one-sided for good
+  "openslevels opens OpensLevels OL_rule.cfg pass"                # notes/opens-verdict-design.md, levels: a unit served by a credential of the level it needs or above; read, lowered to sync, removed, granted again, raised
+  "openslevels opens OpensLevels OL_live.cfg pass"                # ... and the protocol always comes to rest
+  "openslevels opens OpensLevels OL_forget.cfg pass"              # ... the holder stops following P and follows it again
+  "openslevels opens OpensLevels OLC_blind.cfg fail:Safe"         # negative control: any proven credential of the head serves every unit whole: a reader lowered to sync is served the reader class whole
+  "openslevels opens OpensLevels OLC_slot.cfg fail:Good"          # negative control: a proven read proof alone decides the service: a reader lowered to sync is never served whole
+  "openslevels opens OpensLevels OLC_mark.cfg fail:Good"          # negative control: the served mark leaves out the proven set: a removed reader served out by its read proof is never served what supersedes its sync proof
+  "openslevels opens OpensLevels OLC_noclosed.cfg fail:Good"      # negative control: no head move told where the peer states P closed: whole by a read proof the holder dropped, a sync head move is never told
 )
 
 module=${1:-}
@@ -196,7 +207,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensverdict [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensverdict|openslevels [cfg...]" >&2
   exit 2
 fi
 

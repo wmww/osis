@@ -1,15 +1,34 @@
 # Opens as a verdict (TLA+)
-> Summary: TLC model of notes/opens-verdict-design.md, kept until issues/opens-as-a-verdict.md is built: one sharing point, a source and a holder removed, rotated past and granted again; an open as a function of the credentials proven and what each side holds.
+> Summary: TLC models of notes/opens-verdict-design.md, kept until issues/opens-as-a-verdict.md is built: one sharing point, a source and a holder removed, rotated past and granted again; an open as a function of the credentials proven and what each side holds. OpensVerdict: orders, loss and crossings at one level; OpensLevels: read and sync, atomic steps.
 
-`OpensVerdict.tla`; `OV_*` pass, `OVC_*` are negative controls and must fail `Good`. Abstracted: the stream is two atomic steps with their report; the source's filter is read as it stands; only the holder tests; one role, no forks, no listing.
+`OV_*`, `OL_*` pass; `OVC_*`, `OLC_*` are negative controls and must fail the property named.
 
-Run: `tools/heavy --short core/test/tla/run.sh opensverdict`.
+Run: `tools/heavy core/test/tla/run.sh opensverdict`, `... openslevels` (one after the other: one directory).
+
+## OpensVerdict
+Abstracted: the stream is two atomic steps with their report; the source's filter is read as it stands, but for the generation after it follows P again; only the holder tests; one role, no forks, no listing. Head is answered by an open only where both sides state it.
 
 | cfg | checks | result |
 |---|---|---|
 | `OV_rule` | `Safe` (whole only to a granted holder), `Good` (at rest a granted holder reads the head, a removed one holding an epoch knows it, statements held as they are); two grants again, one connection loss | pass |
 | `OV_live` | the same and `Live` (the protocol always comes to rest); one grant again | pass |
-| `OVC_notopen` | head moves told only where no open is held | fails: served out, then granted again: the outdated open is back, no head move told, Head never asked |
-| `OVC_noretell` | a HeadMoved lost with its connection not owed again | fails |
-| `OVC_norestate` | a statement lost with its connection not stated again | fails |
-| `OVC_peercloses` | a peer's close closes this side's open and re-marks it | fails: both ends closed for good |
+| `OV_stub` | `OV_rule` for a holder following P without reading it: its only credential a claim key | pass |
+| `OV_forget`, `OV_forget_holder` | the source stops following P and follows it again: its additions show what it holds unproven, the holder's proof of a shown credential goes and is Hit again; a stub, a holder of epochs | pass |
+| `OVC_forget` | a proof stands whatever the peer's filter adds | fails `Good`: the stub's open one-sided for good |
+| `OVC_notopen` | head moves told only where no open is held | fails `Good`: served out, then granted again: the outdated open is back, no head move told, Head never asked |
+| `OVC_noretell` | a HeadMoved lost with its connection not owed again | fails `Good` |
+| `OVC_norestate` | a statement lost with its connection not stated again | fails `Good` |
+| `OVC_peercloses` | a peer's close closes this side's open and re-marks it | fails `Good`: both ends closed for good |
+
+## OpensLevels
+A sync and a read keyset, each rotated on its own; the holder at read, lowered to sync, removed, granted again at either, raised; it may stop following P and follow again holding nothing. Atomic: a Hit with its answer, a Head ask with its answer, statements read as they stand. P's thing unit is in the reader class while the holder holds a read secret and the open is at read at both, in the stub class while it holds none.
+
+| cfg | checks | result |
+|---|---|---|
+| `OL_rule` | `Safe` (the reader class whole only to a reader, the stub class only to a holder), `Good` (at rest a reader holds both heads with both levels whole, a holder at sync the sync head and no read secret, a removed one nothing); two grants (three: 644k states, by hand, pass) | pass |
+| `OL_live` | the same and `Live`; one grant (two: by hand, pass) | pass |
+| `OL_forget` | `OL_rule` with the holder stopping to follow P once; two epochs per keyset (three: 5.8M states, by hand, pass) | pass |
+| `OLC_blind` | any proven credential of the head serves every unit whole | fails `Safe`: a reader lowered to sync is served the reader class whole |
+| `OLC_slot` | a proven read proof alone decides the service | fails `Good`: a reader lowered to sync is never served whole |
+| `OLC_mark` | the served mark is the heads alone | fails `Good`: served out by its read proof, a removed reader is never served what supersedes its sync proof |
+| `OLC_noclosed` | no head move told where the peer states P closed | fails `Good`: whole by a read proof the holder dropped, a sync head move is never told |
