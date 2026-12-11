@@ -7,7 +7,7 @@
 \* URot: "free" (today's rotation duties: Dan rotates while a current epoch is
 \* blocked, recording X left out with cause r2, which it then excludes itself),
 \* "own" (an undecided node makes no `keys.0` part it would exclude), or
-\* "unread" (issues/no-order-takes-the-backdaters-side.md, the thing does not
+\* "unread" (issues/no-order-takes-the-backdaters-side.md, the direction: the thing does not
 \* read: an undecided node keeps every thing in the fork's reach unread, as a
 \* store does: it reads, writes, rotates, re-seals and grants nothing there.
 \* The reach: X and every thing X holds a role on, so Y from when Dan holds a
@@ -63,8 +63,7 @@
 EXTENDS Naturals, FiniteSets
 
 CONSTANTS Late, Seal, Reach, Grants, Ign, MaxR, MaxS, MaxW, QY, ZRule, RotRule, URot, UChoose, Writers, EndW
-\* EndW (issues/no-order-takes-the-backdaters-side.md, a fork ends when a party
-\* is removed on every side): "none", or the side whose lowering wins once a
+\* EndW (issues/fork-ends-when-a-party-is-removed-everywhere.md): "none", or the side whose lowering wins once a
 \* node holds the removal ending the fork (en): it then reads as that side,
 \* its own or chosen side dropped, an undecided node decided.
 VARIABLES ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds, en

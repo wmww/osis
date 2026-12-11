@@ -2,7 +2,7 @@
 > Summary: The coordinator's one plan for core: how to use it, the work in order (the builds the design studies settled, then the lines already under way), the test work, what waits for Tess, pending tool cleanups, and what not to build. In-flight agents are not listed here; the coordinator tracks them and git shows what landed.
 
 ## How to use and maintain
-- **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it (notes/handoff.md, What Tess holds to).
+- **The target** (Tess): an alpha: a core that works, is simple, and has every big design decision made, in roughly its final design. Speed and hardening come after. No scenario stands for it: any scenario is far easier to pass without a sound build of the model, so a target one invites shortcuts.
 - **Four agents**, about half forward progress and half cleanup and workflow; a review counts as the kind of work it reviews (notes/agents/coordinator.md, Job mix). One worker owns a line of work end to end; one reviewer reads it at the end.
 - **Re-read, don't follow**: reorder as things land and findings come in. Spinning that points at a bigger problem pauses the work for Tess.
 - **Don't fix what is about to change**: where a failure sits in code an active refactor drops or rewrites, do that refactor rather than patch the old code.
@@ -13,7 +13,7 @@
 ## The work
 Toward an alpha candidate: every big design decision made, built in roughly its final form, working. The bar for a candidate: dogfood runs on current main and is used; every promise on the board is tested or disabled on a named issue; the adversarial review is done.
 1. **Decisions open**: the privacy session with Tess (Waiting on Tess; three of the four promises broken at the root); what a pass is (issues/diverged-while-held.md, the arrival rule under trace; convergence, the fourth); stores by an epoch's own side (issues/store-sides-found.md); what a failed write call promises (issues/failing-device-keeps-syncing.md, Direction).
-2. **Forks** (vision/forks.md): the rotation-commit rule (in review), then the pending state (issues/no-order-takes-the-backdaters-side.md), then a default side by own admin (issues/default-side-by-own-admin.md). Network-wide resolution waits on its gaps (issues/vision-inconsistencies.md).
+2. **Forks** (vision/forks.md): the pending state (issues/no-order-takes-the-backdaters-side.md), then a default side by own admin (issues/default-side-by-own-admin.md). Network-wide resolution waits on its gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
 3. **Verdicts** (notes/verdicts-design.md, Left): every arrival inside a pass, redelivery, compaction's dues, timeline grain, validity, the sync remnants, convergence piece 3, the timer feed.
 4. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking.
 5. **Secret status** (notes/secret-status-design.md, issues/void-grant-secret-status.md): a void grant keeps nothing; re-enables four tests.
@@ -32,7 +32,7 @@ Standing beside it:
 - **Vestigial or over-complex machinery**: derivation in one hop and the memo extension behind chain costs (issues/record-chain-depth-cost.md), the order gaps (issues/order-gaps.md).
 
 ## Waiting on Tess
-Questions for Tess are issues tagged `tess-call` (`grep -l tess-call issues/*.md`), brought one at a time with the trade-off; the open ones from the studies are in notes/handoff.md, Still with Tess. The privacy session before alpha: issues/blind-store-learns-past-promise.md, issues/roster-shown-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md; and issues/p2p-own.md (relay behind NAT). Others: the vision edits (issues/vision-inconsistencies.md), recovery, connection-lived data, client auth, schema discovery and templates, sync defaults, picked numbers, settings, the app and workflow items.
+Questions for Tess are issues tagged `tess-call` (`grep -l tess-call issues/*.md`), brought one at a time with the trade-off. Not yet tagged as one: a void grant keeping nothing (issues/void-grant-secret-status.md), to mention when its build starts. The privacy session before alpha: issues/blind-store-learns-past-promise.md, issues/roster-shown-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md; and issues/p2p-own.md (relay behind NAT). Others: the vision edits (issues/vision-inconsistencies.md), recovery, connection-lived data, client auth, schema discovery and templates, sync defaults, picked numbers, settings, the app and workflow items.
 
 ## Later
 Grants without history through holders (issues/history-less-grant.md); the leaks that block nothing (issues/keys-strict-model-leaks.md), each fixed where a practical way appears; slimmer things (notes/slim-design.md, notes/thing-cost.md); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).

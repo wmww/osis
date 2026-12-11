@@ -12,6 +12,8 @@ The job is to make spec and code say osis's abstract model (vision/abstract-mode
 
 **Plans are re-read, not followed** (Tess): review and rework the plan as information comes in; a sequence written long ago is a guess. Push major design shifts to settled and working where clear principles hold and things get simpler. If work starts spinning in a way that points to a bigger problem, pause that work (or the whole session) and wait for Tess.
 
+**Study before proposing; ask which promise, not which rule.** A recommendation from reading alone is often wrong. Study agents each told to try to break an idea, marking every finding as modelled, read or guessed, settle a design question fast. A study asking whether each rule is needed for a property as written always answers yes: state the property a user relies on, then a weaker one, and see what each needs.
+
 **Ask whether it should run before making it faster** (Tess): when a stage, test or mechanism shows up as costly, first ask what it is for and whether that still applies (GUI and Android steps ran on every core change for no current reason, and were made parallel before anyone asked); only then make what remains cheaper.
 
 **One worker owns a line of work** (Tess): a refactor or design build goes to one worker end to end, across its pieces, continued by message rather than a fresh agent per piece (each fresh agent pays for reading in again). It commits and lands as it goes (main may break while a big change is in flight); one reviewer reads the whole change at its end, or at a natural seam of a very large one. Split work only where pieces are truly independent and can run side by side.
@@ -36,13 +38,14 @@ Four agents at once, kept full, two on each kind of work below; only the coordin
 **Working with Tess**
 - Bring her only changes to the model or to promised properties, and proposals to accept a limit, each with the best fix tried and why it is worse. Fix everything else without asking. A wire or format change is never a question for her; mention only real complexity, a privacy or security trade-off, or a user-visible cost.
 - One question at a time, with the trade-off and why users care, in plain words.
+- vision/ is unfinished and Tess is extending it: much of the spec came from her, much was invented by agents and may not matter. Point out a contradiction between vision and the design as it comes up, never as a long list.
 - Don't record a recommendation as decided mid-discussion; check what she already decided before asking again.
 - Liking a design's shape is not a go: wait for an explicit decision before building.
 - Security, data loss and core correctness first. A promised property that keeps generating issues: bring her the case for relaxing it.
 
 ## The task loop
 - **A job is one agent** briefed with notes/agents/worker.md. It lands its own work on main. Spawn it with no harness worktree isolation: its tree comes from `tools/claim`, and an isolated agent's git refuses that tree (it then builds cold in the harness tree, outside the shared target layout).
-- **Every job gets its own fresh reviewer after it lands** (notes/agents/reviewer.md), which gates once. A big change: one reviewer at its end. Notes, issues and spec alone: none.
+- **Every job gets its own fresh reviewer after it lands** (notes/agents/reviewer.md), which gates once. Workers reach for local fixes (a load flag, a test hook, a second index, a cache, a narrower copy of a rule): reject them at review and ask for the structural form. A big change: one reviewer at its end. Notes, issues and spec alone: none.
 - **Stopgaps**: the smallest rule that closes the hole; every code site carries `// Interim (issues/<name>.md): <what replaces it>`, and the replacing build removes every marked site.
 - **Performance is the coordinator's**: a little slower but much simpler, more correct or more verifiable is a good trade (budgets: notes/test-scale.md). The gate's limit is 10 minutes on ostrich (issues/test-time.md), reached by fixing product, harness or test design, never by shrinking sizes that add coverage.
 - App work (libs/kit/, app/) is planned with Tess in a separate session (notes/app.md); what kit or app needs from core is an issue tagged `core-ask`.
@@ -63,6 +66,7 @@ The coordinator's context is for Tess and the calls behind her questions.
 - An agent's report is the result. Don't read its transcript, output file or whole diff; ask it with SendMessage when the report leaves a call you must make.
 - Don't poll: agents notify when done. Check git when acting on them.
 - No sub-coordinators or digest agents to save context: the lost insight costs more.
+- An agent runs out of context at about 400-600k tokens, so a long line passes through several fresh workers: keep its design note current.
 
 ## Standing jobs
 - **Watchdog** (the coordinator, at session start and whenever notes/complaints/ has files): read every complaint, then delete them all. For each, fix the tool, script or note that caused it; else, if it needs design, one issue; else nothing. A complaint becomes a rule in a note only when nothing else can fix it: every rule is read by every later agent. `tools/agent-times.py` and `tools/heavy --report` show where agents' time went, when that is in question.

@@ -1,7 +1,7 @@
 # A removal's list is capped, scanned too widely and read whole
 > Summary: A frontier is bounded at `MAX_LIST_BYTES` (about 1.97 million commits at 34 B each), past which purge requests lose their right and some removals cannot be written; its writer scans every held commit on everything the target reaches, once per author in scope; every reader loads it whole into a map kept for good. Direction: no bound, looked up by seeking in the linked list; the writer looks up by thing and author.
 > Priority: normal
-> Tags: engine, perm, performance, spec
+> Tags: engine, perm, performance, spec, tess-call
 
 spec/validity.md §1.7 Frontier, Bound; issues/spec-rewrite.md item 7. Counted from code and read from spec; nothing run.
 
@@ -17,7 +17,7 @@ spec/validity.md §1.7 Frontier, Bound; issues/spec-rewrite.md item 7. Counted f
 - Every copy still carries the list whole: validity is a function of held commits, and a node passes on only pages it holds.
 
 ## Left
-Bytes are unchanged: 34 B per listed commit for good, k times over for repeated removals; whether that counts as work in proportion to the change is not settled with Tess. A list in proportion to the change was studied and is not worth building now:
+Bytes are unchanged: 34 B per listed commit for good, k times over for repeated removals; whether that counts as work in proportion to the change is for Tess. A list in proportion to the change was studied and is not worth building now:
 - counters fail: once a commit is forgotten everywhere, its removed writer signs a new one on the old counters (`removed_writer_forging_into_covered_counters`), and role commits and snapshots have none;
 - a hash-chained tip per (author, thing) with listed gaps survives equivocation and backdating, but checking a commit needs chain headers forgotten exactly where bodies are dropped, and every commit pays a header field for good;
 - a digest of the ID set is sound, but its proofs are the pages.

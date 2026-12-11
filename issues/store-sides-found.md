@@ -1,7 +1,7 @@
 # A store's sides are enumerated
 > Summary: A node keeping a thing in a blind store tries every assignment of trust over the forks reaching it up to `SIDES_MAX`, so a side trusting seven or more of them goes unserved, and a removed admin adds forks by signing backdated lowerings. An arbitrary cap an attacker can push toward: a bug. Direction: judge each operation by the side its own epoch names (modelled, `ForkNamed`), which rests on one claim about blocked epochs not yet tested.
 > Priority: normal
-> Tags: engine, sync, keys, security
+> Tags: engine, sync, keys, security, tess-call
 
 notes/store-sides-design.md (`SIDES_MAX`). Models: core/test/tla/forks/README.md (Which sides a store serves; A store judging by an epoch's own side).
 
@@ -17,7 +17,7 @@ No enumeration and no `SIDES_MAX`: one walk and trial per distinct own side amon
 Every side applies one lowering of each fork, so each fork is a departure on every side, from a holder that every epoch of the roles it holds boxes. So an epoch naming no side of a fork on such a holder is blocked on every side, and an epoch that can be a head anywhere names its side of every fork that matters to it. Read from the spec, not tested; `FN_nolemma` shows the rules fail `Served` without it. Before building: an engine test that a fork on a holder blocks every epoch of that holder's roles from before the fork, on every side. Cases to check there: derived epochs, holders with no box (the public, link keys), and walk shapes where a fork's untrusted side applies no lowering.
 
 ## Costs
-- A side with no rotation since a fork cannot open at stores until it rotates; it still fetches the entries that catch it up, and its writers are already blocked. Tess has not been asked this as a call of its own.
+- A side with no rotation since a fork cannot open at stores until it rotates; it still fetches the entries that catch it up, and its writers are already blocked. For Tess: a call of its own, not yet put to her.
 - A writer that has not heard of a fork has its stamps under the old epoch refused, as at any departure.
 - A removed party with k rotations naming distinct sides costs k walks per change of the grants: work in proportion to what it delivers, not to the change; a shared or incremental walk is left.
 
