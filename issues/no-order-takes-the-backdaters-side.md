@@ -1,5 +1,5 @@
 # A node with no order between two lowerings takes the backdater's side
-> Summary: A node that first holds both lowerings of a fight together records no side and reads by the plain walk, the backdater's: it writes there and seals new keys to the removed party. Direction (Tess): such a node takes no side until its user chooses and writes nothing in the fight's reach; either it shows what every side agrees on, or the reach does not read (both modelled, `ForkUndecided`). A fight ending when a party is removed on every side is modelled too (`ForkEnd`): well defined, with two gaps. Needs a vision update.
+> Summary: A node that first holds both lowerings of a fight together records no side and reads by the plain walk, the backdater's. Direction (vision/forks.md): such a node holds the thing pending: reads and writes fail, it keeps the thing as a blind store does (no side, judges by every side, writes nothing), and so does everything the forked actor holds a role on (closed under that), until its user chooses or the fork resolves. Modelled (`ForkUndecided` `U_unread`); not built.
 > Priority: normal
 > Tags: engine, perm, keys, security, api
 
