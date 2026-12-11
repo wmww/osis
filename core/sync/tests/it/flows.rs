@@ -8,28 +8,6 @@ use osis_engine::sync::Unit;
 use osis_engine::flows::Lowering;
 
 
-// spec/keys.md §14 (Re-seal: a node that may rotate re-seals a current holder without a box
-// at a current epoch; Complete pass: it decides at the end of a complete pass of the thing's sync
-// IDs): node 0 grants node 2 read while node 1, an admin cut off from it, removes node 3 (a
-// rotation); once healed node 2 has no box at node 1's epoch, and an admin re-seals it at the end
-// of the complete pass a role commit from elsewhere began (by the trigger or by node 2's stranded
-// ask, either alone enough), so node 2 reads a write under it.
-#[ignore = "by hand: passes; 15 CPU-s alone, over a default test's limit (notes/time-limits.md)"]
-#[test]
-fn a_raced_grant_is_resealed_at_a_complete_passs_end() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, check, oracle_world};
-    let mut w = oracle_world(0, 4, 4);
-    w.cap = crate::harness::STORM_CAP;
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 3, Gives::Reads), Run], String::new());
-    let t = w.history.things[0].0;
-    let a1 = w.node(1).account.unwrap();
-    w.write(0, |e| e.grant(&t, &a1, &grant(Role::Admin))).unwrap();
-    w.run();
-    let _script = crate::harness::play(&mut w, &[Partition(0, 1), Partition(1, 2), Partition(1, 3), Grant(0, 0, 2, Gives::Reads), Run, Remove(1, 0, crate::harness::history::Holder::Node(3)), Run, Heal, Run, Write(0, 0), Run], String::new());
-    check(&mut w);
-}
-
 // spec/sync-opens.md §4 (Admissible: tests the claim keys at the source's head), §5 (Testing: a
 // claim key's Hit refused asks that peer Head): node 0 removes node 2 from t and writes. Node 2 asks
 // both its sources Head; node 1, keeping t unread, answers its own older head, node 0 the new

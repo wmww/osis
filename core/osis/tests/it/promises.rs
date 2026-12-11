@@ -137,6 +137,7 @@ fn promises_hold_of_any_history_plain() {
     let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, 3, 120));
     osis::internals::base::testenv::reach_floor("values written after a removal", reached.iter().map(|r| r.0), 2, 1);
     osis::internals::base::testenv::reach_floor("values superseded", reached.iter().map(|r| r.1), 5, 1);
+    osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 2);
 }
 
 
@@ -252,6 +253,27 @@ fn a_holder_may_grant_up_to_its_own_role() {
     assert!(w.grant(1, t, 2, Role::Write, GrantOpts::default()).is_err(), "write is above node 1's role");
     w.grant(1, t, 2, Role::Read, GrantOpts::default()).unwrap();
     w.hand(1, t, 2).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(2, t, 0), Some(v));
+}
+
+// promise: common-synced
+// Two admins apart: node 0 grants node 2 read while node 1 removes node 3, a rotation the grant
+// does not box node 2 at. Once they meet, an admin re-seals node 2 at node 1's epoch, and node 2
+// reads what node 1 writes under it (spec/keys.md §14 Re-seal; fails with re-seals off).
+#[test]
+fn a_grant_raced_by_a_rotation_reads_once_resealed() {
+    let mut w = World::new(16, 4);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 3, Role::Read).unwrap();
+    w.quiet();
+    w.online(1, false);
+    w.remove(1, t, 3).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.quiet();
+    let v = w.write(1, t, 0).unwrap();
     w.quiet();
     w.check();
     assert_eq!(w.read(2, t, 0), Some(v));

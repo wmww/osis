@@ -82,6 +82,8 @@ pub struct Log {
     pub after_removal: BTreeMap<(Tid, usize, i64), BTreeSet<usize>>,
     /// Removals each node has received (by a quiet with it online, or its own).
     pub known: BTreeMap<usize, BTreeSet<(Tid, usize)>>,
+    /// Durable writes failed in a run (`run_failing`).
+    pub failed_writes: usize,
     next: i64,
 }
 
@@ -221,6 +223,17 @@ impl World {
         if !self.nodes[i].online {
             self.net.set_online(self.nodes[i].fab, false);
         }
+    }
+
+    /// Delivers until quiet with node `i`'s `n`-th durable write from now failing without
+    /// effect, the device up (later writes work); the plan goes after the run, used or not.
+    // Interim (issues/failing-device-keeps-syncing.md): only within a network run, so no call
+    // fails after its effect.
+    pub fn run_failing(&mut self, i: usize, n: u64) {
+        self.nodes[i].faults.at(n, Fault::Fail);
+        self.run();
+        self.log.failed_writes += usize::from(self.nodes[i].faults.take_failed());
+        self.nodes[i].faults.revive();
     }
 
     /// Node `i`'s wall clock `ms` off the world's from now on (a restart keeps it).

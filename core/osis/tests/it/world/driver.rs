@@ -18,6 +18,8 @@ pub enum Step {
     Lose(usize),
     /// Node `i` loses power.
     PowerLoss(usize),
+    /// A run with node `i`'s `.1`-th durable write failing.
+    FailWrite(usize, u64),
     Advance(u64),
     Run,
     Quiet,
@@ -52,7 +54,8 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
         72..74 => Step::PowerLoss(i),
         74..78 => Step::Lose(i),
         78..82 => Step::Advance(1 + pick(3_600_000) as u64),
-        82..94 => Step::Run,
+        82..88 => Step::FailWrite(i, pick(3) as u64),
+        88..94 => Step::Run,
         _ => Step::Quiet,
     }
 }
@@ -112,6 +115,7 @@ pub fn play(w: &mut World, s: &Step) {
         Step::Restart(i) => w.restart(i),
         Step::Lose(i) => w.net.lose_next_bytes_to(w.nodes[i].fab_index()),
         Step::PowerLoss(i) => w.power_loss(i),
+        Step::FailWrite(i, n) => w.run_failing(i, n),
         Step::Advance(ms) => w.net.advance(ms),
         Step::Run => w.run(),
         Step::Quiet => {
@@ -124,7 +128,7 @@ pub fn play(w: &mut World, s: &Step) {
 /// Simpler forms of a step, for shrinking.
 fn simpler(s: &Step) -> Vec<Step> {
     match *s {
-        Step::Restart(i) | Step::Offline(i) | Step::Lose(i) | Step::PowerLoss(i) => vec![Step::Run, Step::Quiet, Step::Offline(i)].into_iter().filter(|x| format!("{x:?}") != format!("{s:?}")).collect(),
+        Step::Restart(i) | Step::Offline(i) | Step::Lose(i) | Step::PowerLoss(i) | Step::FailWrite(i, _) => vec![Step::Run, Step::Quiet, Step::Offline(i)].into_iter().filter(|x| format!("{x:?}") != format!("{s:?}")).collect(),
         Step::Advance(ms) if ms > 1 => vec![Step::Run, Step::Advance(ms / 2)],
         Step::Clear(i, t, k) => vec![Step::Write(i, t, k)],
         _ => Vec::new(),
@@ -155,9 +159,10 @@ pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
 }
 
 /// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked: how many
-/// values written after a removal and values superseded the checks judged. A failure prints the
+/// values written after a removal and values superseded the checks judged, and durable writes
+/// failed. A failure prints the
 /// steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them first and prints the shrunk script.
-pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize) {
+pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize) {
     use osis::internals::base::testenv;
     let mut w = world(seed, nodes);
     let mut pick = testenv::picker(testenv::seed_at(&[seed, 1]));
@@ -171,7 +176,7 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize) {
         w.quiet();
         w.check();
     }));
-    let Err(p) = r else { return (w.log.after_removal.len(), w.log.superseded.len()) };
+    let Err(p) = r else { return (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes) };
     let msg = testenv::panic_message(&*p).to_string();
     let class = testenv::failure_class(&msg);
     eprintln!("seed {seed}: failed after {} steps: {played:?}", played.len());

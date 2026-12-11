@@ -11,6 +11,7 @@ impl World {
         self.reads_only_what_it_may();
         self.superseded_stays_gone();
         self.standing_writes_arrive();
+        self.nothing_pends();
     }
 
     /// The nodes the log gives read or above on `t`.
@@ -73,6 +74,17 @@ impl World {
             for i in self.readers(t) {
                 assert!(self.read(i, *t, *k).is_some(), "common-synced: node {i} reads nothing at {} of {t}, set by a standing write", ASPECTS[*k]);
             }
+        }
+    }
+
+    /// spec/commits.md §4: at quiet no node holds a commit pending but one whose `ts` is ahead of
+    /// its clock or with a part outside its node closure.
+    pub fn nothing_pends(&self) {
+        use osis::internals::engine::Reason;
+        for (i, n) in self.nodes.iter().enumerate() {
+            let Some(db) = &n.db else { continue };
+            let stuck: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter(|(_, r)| !matches!(r, Reason::Drift | Reason::Outside(_))).collect();
+            assert!(stuck.is_empty(), "node {i} pends at quiet: {stuck:?}");
         }
     }
 }
