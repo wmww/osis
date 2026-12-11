@@ -269,7 +269,7 @@ fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
     let fresh = !w.log.roles.get(&t).is_some_and(|r| r.contains_key(&j)) && !w.log.sides[&t].contains_key(&j);
     if [a, b].contains(&p)
         && ![a, b].contains(&j)
-        // Interim (issues/regranted-writer-stops-syncing.md), as `share`
+        // Interim (issues/regranted-within-the-pass-wait-reads-nothing.md), as `share`
         && !w.log.removed.get(&t).is_some_and(|r| r.contains(&j))
         && (fresh || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_removed.contains_key(&(t, j)))
         && w.nodes[p].online
