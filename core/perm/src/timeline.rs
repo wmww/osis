@@ -492,10 +492,10 @@ impl<S: Store> Timeline<S> {
 
     /// The fork lowerings and the defeated ones (spec/validity.md §5.4), as grant writes:
     /// `Paths::fork_lowerings` over the node's forks, each recorded trusted write `trusted` with a signed
-    /// seed and each of `forks`.
-    pub fn fork_lowerings(&mut self, trusted: &BTreeSet<WriteId>, forks: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
+    /// seed and each open fork of `open`.
+    pub fn fork_lowerings(&mut self, trusted: &BTreeSet<WriteId>, open: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
         let mut forks: Vec<(WriteId, bool)> = trusted.iter().filter_map(|w| self.part_of(w)).map(|p| (p, true)).collect();
-        forks.extend(forks.iter().filter_map(|w| self.part_of(w)).map(|p| (p, false)));
+        forks.extend(open.iter().filter_map(|w| self.part_of(w)).map(|p| (p, false)));
         if forks.is_empty() {
             return Default::default();
         }

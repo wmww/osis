@@ -1555,7 +1555,7 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
                 }
             }
         } else if e.observed {
-            st.note("fork", m, format!("node {n}: the idle write {} has an effect, a fork shown", e.id));
+            st.note("fork shown", m, format!("node {n}: the idle write {} has an effect, a fork shown", e.id));
         }
         if quiet {
             st.count("honest");
@@ -2752,7 +2752,7 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
             st.hit(if f.illegit.is_empty() { "fork legit" } else { "fork illegit" }, false, true, i, w, what);
             st.hit(k("gains"), true, !f.gains.is_empty(), i, w, what);
         }
-        st.hit("fork", false, e.observed && e.shown, i, w, || format!("{x} has an effect, a fork shown"));
+        st.hit("fork shown", false, e.observed && e.shown, i, w, || format!("{x} has an effect, a fork shown"));
         st.hit("content only", false, e.observed && !e.shown && !e.roles, i, w, || format!("{x} changes which content counts, no role"));
         if honest {
             st.hit("honest", false, e.observed, i, w, || format!("{x} has an effect, every list the writers' rule's"));

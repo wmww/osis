@@ -53,7 +53,7 @@ pub struct State {
     /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
     /// `Engine::set_found` sets it.
     pub(crate) found: crate::sync::Found,
-    /// The forks held (`State::forks`, `memo`).
+    /// The forks held (`State::forks_held`, `memo`).
     pub(crate) forks: memo::Memo<(), Arc<Vec<crate::sides::Fork>>>,
     /// Per thing, the forks whose forked thing's reach holds it (`State::forks_reaching`).
     pub(crate) forks_of: memo::Memo<Tid, Arc<Vec<crate::sides::Fork>>>,

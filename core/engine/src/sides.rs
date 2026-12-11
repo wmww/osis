@@ -424,7 +424,7 @@ fn subsets(n: usize, k: usize, from: usize, chosen: &mut Vec<usize>, out: &mut V
 impl crate::engine::State {
     /// The forks held: each fork listed (`forks`: open, or with a side recorded). None
     /// where no fork was ever told (every one found is told at once, `after_update`).
-    pub(crate) fn forks(&self) -> Arc<Vec<Fork>> {
+    pub(crate) fn forks_held(&self) -> Arc<Vec<Fork>> {
         if self.sides.map.is_empty() {
             return Arc::default();
         }
@@ -435,11 +435,11 @@ impl crate::engine::State {
     /// assignments of trust to these alone, so forks on unrelated things add, never multiply
     /// (notes/store-sides-design.md, `SIDES_MAX`).
     pub(crate) fn forks_reaching(&self, a: &Tid) -> Arc<Vec<Fork>> {
-        if self.forks().is_empty() {
+        if self.forks_held().is_empty() {
             return Arc::default();
         }
         // the forks read inside, so the answer holds only while they do
-        self.forks_of.get(a, || Arc::new(self.forks().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
+        self.forks_of.get(a, || Arc::new(self.forks_held().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
     }
 
     /// A walk per side of `forks` (layer 1 of the view, `Readings`): per assignment of trust
@@ -614,7 +614,7 @@ impl crate::engine::Engine {
     /// node's things sync there (`rotation::role_here_in`), distinct, else its own reading alone.
     /// Cost: a trial per side per group, only where a fork reaches a thing kept in a blind store.
     fn readings_now(&mut self) -> Result<Readings> {
-        if self.core.forks().is_empty() {
+        if self.core.forks_held().is_empty() {
             return Ok(Readings::default());
         }
         let mut groups: BTreeMap<Arc<Vec<Fork>>, Vec<Tid>> = BTreeMap::new();
@@ -928,7 +928,7 @@ mod tests {
         let one = fork(&mut lp, 2, 1);
         assert!(one >= 1, "the first fork reaches g");
         let both = fork(&mut lp, 4, 3);
-        assert_eq!(both, lp.peers[0].engine.core.forks().len(), "every fork held reaches g");
+        assert_eq!(both, lp.peers[0].engine.core.forks_held().len(), "every fork held reaches g");
         assert!(both > one, "the second fork reaches g too");
     }
 
