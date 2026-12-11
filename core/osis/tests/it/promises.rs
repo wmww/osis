@@ -969,6 +969,15 @@ fn a_former_admin_granted_again_redeems_the_locator() {
 }
 
 // promise: convergence
+// A writer removed, granted write again, writes and is granted write a third time: it keeps
+// syncing with the admin (seed 17740497786, shrunk).
+#[test]
+fn a_writer_removed_and_granted_write_twice_keeps_syncing() {
+    use crate::world::driver::{Step::*, replay};
+    replay(17740497786, 3, &[Mint(0), Share(0, 0, 1, Role::Write), Remove(0, 0, 1), Quiet, Share(0, 0, 1, Role::Write), Write(0, 0, 1), Share(0, 0, 1, Role::Write)]);
+}
+
+// promise: convergence
 // A writer lowered to sync and removed, granted read again, reads what the admin reads
 // (gate seed 213656783744, shrunk).
 #[test]
