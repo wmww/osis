@@ -385,7 +385,23 @@ impl crate::engine::State {
         if record.is_none() && base.is_none() {
             return None;
         }
-        let mut e = record.unwrap_or_default();
+        Some(self.settle_view(tid, record.unwrap_or_default(), base))
+    }
+
+    /// The view of `tid`, a thing up a write's derivation list that this node holds no view of
+    /// (none of its secrets: its rotation commits reach it as certificates of the thing below),
+    /// over its held keysets alone, judged as any view (`settle_view`).
+    pub(crate) fn keyset_epochs(&self, tid: &Tid) -> ThingEpochs {
+        let mut e = ThingEpochs::default();
+        for (r, k, _) in self.keysets_noted(tid) {
+            e.role_mut(r).observe(k);
+        }
+        self.settle_view(tid, e, None)
+    }
+
+    /// `e`, the epochs of `tid` this node holds a record of, judged: derived from `base` (the
+    /// mint admin's), boxed, listed, waiting, established, taken in, floored.
+    fn settle_view(&self, tid: &Tid, mut e: ThingEpochs, base: Option<&ThingEpochs>) -> ThingEpochs {
         // each role derived or boxed (spec/keys.md §3 Derived and boxed roles): a derived one's
         // epochs follow the mint admin's at every node; a boxed one's are its own (its derived
         // epochs not current but where frozen, a frozen keyset counting in each commit giving a
@@ -407,7 +423,7 @@ impl crate::engine::State {
         e.settle_derived();
         e.settle_taken();
         crate::rotation::floors::set(self, tid, &mut e);
-        Some(e)
+        e
     }
 
     /// The epochs of held link key `t`, from its seed (spec/crypto.md §3).

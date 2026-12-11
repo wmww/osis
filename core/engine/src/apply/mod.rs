@@ -1013,25 +1013,14 @@ pub(crate) fn named_waits(core: &crate::engine::State, t: &Tid, e: &osis_crypto:
     !(core.epochs(t).is_some_and(|v| v.read.get(e).is_some_and(|i| i.taken)) || taken_naming_any(core, &view, &mint_admin, t, e))
 }
 
-/// Whether read epoch `e` of `t`, a thing up a write's derivation list whose epochs this node
-/// holds no view of (it holds none of its secrets: its rotation commits reach it as certificates
-/// of the thing below), is taken in for writes: judged as a view would, over the keysets held
-/// (`members::set_waiting`: a valid rotation commit held, resting, naming what is held).
+/// Whether read epoch `e` of `t`, a thing up a write's derivation list, is taken in for writes:
+/// by `t`'s view, or where this node holds none, by its held keysets judged as a view
+/// (`Core::keyset_epochs`).
 fn keyed_taken(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
-    if core.epochs(t).is_some_and(|v| v.read.get(e).is_some()) {
-        return core.epochs(t).is_some_and(|v| v.read.get(e).is_some_and(|i| i.taken));
+    match core.epochs(t) {
+        Some(v) if v.read.get(e).is_some() => v.read.get(e).is_some_and(|i| i.taken),
+        _ => core.keyset_epochs(t).read.get(e).is_some_and(|i| i.taken),
     }
-    let mut v = osis_keys::ThingEpochs::default();
-    for (r, k, x) in core.keysets_noted(t).filter(|x| x.0 == osis_base::Role::Read) {
-        v.role_mut(r).observe(k);
-        v.role_mut(r).set_listed(&k, x.lists.clone());
-    }
-    if v.read.get(e).is_none() {
-        return false;
-    }
-    crate::rotation::members::set_waiting(core, t, &mut v);
-    v.settle_taken();
-    v.read.get(e).is_some_and(|i| i.taken)
 }
 
 /// `taken_naming` for a write on `t` naming `e` atop a derivation list not at hand: any thing
