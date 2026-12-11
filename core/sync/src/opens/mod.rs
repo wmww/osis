@@ -513,13 +513,16 @@ type Page = Vec<(Unit, Option<SourceClass>)>;
 
 /// A page out, to read its answer by: a list or name page's units, the held-set log position its
 /// naming reaches (none: within a listing, or a name that reaches none), and the round whose
-/// list it ends; or an open statement (`open`: the level stated, none closed).
+/// list it ends; or an open statement (`open`: the level stated, none closed; `on_hit`: of an
+/// open made on the peer's Hit, which the peer opens by only once it reads this side's answer,
+/// after this statement).
 #[derive(Clone, Debug, Default)]
 struct Out {
     units: Page,
     upto: Option<u64>,
     ends_list: Option<u64>,
     open: Option<Option<Level>>,
+    on_hit: bool,
 }
 
 /// Finding the units of one open on a connection (spec/sync-opens.md §4 Listing): the highest
@@ -3277,11 +3280,13 @@ impl Opens {
             }
             // P is open only while both sides hold it (spec/sync-opens.md §6): this side's goes
             // too, so it tests P again (one kept would stop it opening P anew: a store whose outdated
-            // open the peer closed served out, granted again). Not where this side's statement
-            // opening P is unanswered: the peer closed before reading it, so its close is of the
-            // open this side held before (each reopen echoing the other's stale close leaves both
-            // closed for good otherwise)
-            let crossed = self.conn_on(rid).and_then(|c| self.conns.get(&c)).and_then(|c| c.pages.get(&p)).is_some_and(|q| q.iter().any(|o| matches!(o.open, Some(Some(_)))));
+            // open the peer closed served out, granted again). Not where it crosses this side's
+            // unanswered statement of an open made on the peer's Hit: the peer opens by that Hit
+            // only on reading the answer, after the statement, so its close is of an open it held
+            // before (each reopen echoing the other's stale close leaves both closed for good
+            // otherwise). An open made on the peer's answer follows the peer's: a close after it is
+            // of that open.
+            let crossed = self.conn_on(rid).and_then(|c| self.conns.get(&c)).and_then(|c| c.pages.get(&p)).is_some_and(|q| q.iter().any(|o| o.on_hit && matches!(o.open, Some(Some(_)))));
             if !crossed && self.records.get(&rid).is_some_and(|r| r.opens.contains_key(&p)) {
                 self.close_open(ctx, rid, p, moved);
                 return;
@@ -3984,6 +3989,9 @@ impl Opens {
         };
         let bound = answer_sig.is_some().then_some(adm.head).flatten();
         let opened = self.open_point(ctx, conn, p, Open { level, by, beacon, bound, outdated: None, above: None, found: None, relist: false }, moved);
+        if opened && let Some(o) = self.conns.get_mut(&conn).and_then(|c| c.pages.get_mut(&p)).and_then(|q| q.iter_mut().rev().find(|o| o.open.is_some())) {
+            o.on_hit = true;
+        }
         (SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &p, &beacon)), sig: answer_sig, level }, opened.then_some(p))
     }
 

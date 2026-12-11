@@ -201,7 +201,7 @@ An open stays whole while its credential is of the head here, serves only what s
   - of any other unit: none.
 - Each superseding entry is wrapped under an epoch a holder of e holds (spec/crypto.md §4 Who wraps under what).
 - A node does not serve an entry it cannot judge so, one it does not open.
-- **Closing**: an open closes when its credential is no longer admissible, when this node no longer follows its sharing point, or when the peer states it closed (P is open only while both sides hold it, §4).
+- **Closing**: an open closes when its credential is no longer admissible, when this node no longer follows its sharing point, or when the peer states it closed (P is open only while both sides hold it, §4). A close the peer states before answering this side's statement of an open made on the peer's Hit closes nothing.
 - **Served out**: an outdated open closes once both hold:
   - no thing the peer proved holds a role on P by the role parts this node holds, in any reading. A node keeping P in a blind store cannot tell, and keeps the open;
   - each outdated member shared within it was served out: the peer reported applied (spec/sync-streams.md §4 Reports) a message telling it outdated at what it is served now, and every entry served it since, with no join of it under way or due.

@@ -447,30 +447,48 @@ fn a_hit_refused_beside_another_of_its_point_leaves_the_other_to_open_it() {
     assert!(r.sent().iter().any(|(_, m)| matches!(m, Msg::Units { tid, .. } if *tid == S.tid)), "S open by the sync proof");
 }
 
-// spec/sync-opens.md §6 (Closing: the peer states it closed): r opens S with Adv by its sync
-// proof and states it open. A close Adv states before answering that statement crossed it, a
-// close of an open r held before: r keeps S open. One stated after closes r's open too. (Fails
-// with every peer close closing this side's open: a close and a reopen crossing at a take echo
-// each other until both ends are closed for good.)
+// spec/sync-opens.md §6 (Closing: the peer states it closed): K and Adv share K by s0's proof; K
+// moves to s1 and closes; Adv Hits by s1's proof and K opens again, stating it. Adv's close, the
+// echo of K's sent before it read that statement, crossed it: Adv opens by the Hit only on reading
+// K's answer, so the close is of the open Adv held before and K's open stands. (Fails with every
+// peer close closing this side's open: a close and a reopen crossing echo each other until both
+// ends are closed for good.)
 #[test]
 fn a_peer_close_crossing_this_sides_open_statement_closes_nothing() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let (mut k, mut adv) = store_dialed_by_adv(&s0, [2; 32]);
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK);
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    let closed = |sent: &[(osis_sync::types::ConnId, Msg)]| sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n: 0, .. } if *tid == K.tid));
+    k.set(K, Some(store(&s1)));
+    assert!(closed(&k.sent()), "s0's proof opens nothing at s1");
+    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s1)])[0].code, Code::OK);
+    adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Open, n: 0, round: 0, units: Vec::new(), more: false, at: None });
+    assert!(!closed(&k.sent()), "a crossing close closes nothing");
+    adv.find(&mut k, K.tid, SourceClass::Store);
+    assert!(k.open(adv.peer, &K), "K shared by s1's proof");
+}
+
+// spec/sync-opens.md §6 (Closing): r Hits and opens S on Adv's answer, Adv having opened on the
+// Hit. A close Adv states after that answer is of the open the Hit made, though it crosses r's
+// statement of its own: r's open closes too. (Fails with every crossing close ignored: r's open
+// would stand for good beside Adv's closed one.)
+#[test]
+fn a_peer_close_after_its_answer_closes_this_sides_open() {
     let (st, mut r, mut adv) = adv_reading(|st| vec![st.proof]);
     let sent = r.sent();
     assert_eq!(offered_hits(&sent), 1);
     let oid = of_kind(&sent, 37)[0].id();
     let ok = osis_proto::SharedItem { code: Code::OK, tag: Some(adv.tag_on(&st.proof, &S)), sig: None, level: osis_proto::Level::Sync };
+    let open = |n| Msg::Units { tid: S.tid, kind: osis_proto::UnitsKind::Open, n, round: 0, units: Vec::new(), more: false, at: None };
+    // Adv opens on the Hit and states it before its answer
+    adv.send(&mut r, open(1));
     adv.send(&mut r, Msg::Shared { id: oid, items: vec![ok] });
     let stated = |sent: &[(osis_sync::types::ConnId, Msg)], level| sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n, .. } if *tid == S.tid && *n == level));
     assert!(stated(&r.sent(), 1), "opened by the sync proof");
-    let units = |kind, n| Msg::Units { tid: S.tid, kind, n, round: 0, units: Vec::new(), more: false, at: None };
-    adv.send(&mut r, units(osis_proto::UnitsKind::Open, 1));
-    adv.send(&mut r, units(osis_proto::UnitsKind::Open, 0));
-    assert!(!stated(&r.sent(), 0), "a crossing close closes nothing");
-    adv.send(&mut r, units(osis_proto::UnitsKind::Open, 1));
-    adv.send(&mut r, units(osis_proto::UnitsKind::Answer, 0));
-    r.sent();
-    adv.send(&mut r, units(osis_proto::UnitsKind::Open, 0));
-    assert!(stated(&r.sent(), 0), "a close after the statement closes r's open");
+    adv.send(&mut r, open(0));
+    assert!(stated(&r.sent(), 0), "closed with Adv's");
 }
 
 // ---- NetOpen controls (the NetOpen TLA model (removed; git history), ON_*): the hostile cases ----
