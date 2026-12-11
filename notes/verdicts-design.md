@@ -88,7 +88,7 @@ Each piece lands alone, deletes what it replaces, and names the tests it deletes
 6. Timers: `next_timer`'s hand sources go; the clock's wake list is the timer. The one runner is osis/sync's node wake (`Node::next_wake`, folding `next_timer` and `clock_next`): this piece changes only what feeds it on the engine side, never adds a runner.
 
 **Left**, in order:
-- Piece 3: the sync facade's redelivery (7: `Core::redeliver`, named by hand where a thing kept unread is read again; its verdict: a held commit missing a part on a thing a blob of it opened that the node reads now) and compaction's `owe`/`wake`/`at` and `settings_due`. Needed's leftover: a thing holding only a commit on it (no record, secrets or wait) is no subject (issues/told-grantee-storage.md). Its plants in issues/untested-rules.md (osis-engine) get a focused test or go as their code is replaced (needed's `minted_here(core, t)` as `true` in `rooted` is still untested).
+- Piece 3: the sync facade's redelivery (7: `Core::redeliver`, named by hand where a thing kept unread is read again; its verdict: a held commit missing a part on a thing a blob of it opened that the node reads now) and compaction's `owe`/`wake`/`at` and `settings_due`. Its plants in issues/untested-rules.md (osis-engine) get a focused test or go as their code is replaced (needed's `minted_here(core, t)` as `true` in `rooted` is still untested).
 - Piece 4: timeline grain, then validity (stale sets, `misjudged_on`) and addenda.
 - Piece 5: sync's remnants (parks and `lost_parks`, `moved_naming`, the `touched` sets), the record-blob face (issues/diverged-while-held.md), convergence piece 3 (inputs first, notes/convergence-design.md).
 - Piece 6: timers, as above.
