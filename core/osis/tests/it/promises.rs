@@ -138,7 +138,7 @@ fn promises_hold_of_any_history_plain() {
     osis::internals::base::testenv::reach_floor("values written after a removal", reached.iter().map(|r| r.0), 2, 1);
     osis::internals::base::testenv::reach_floor("values superseded", reached.iter().map(|r| r.1), 5, 1);
     osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 2);
-    osis::internals::base::testenv::reach_floor("readers unreached at the end", reached.iter().map(|r| r.3), 1, 4);
+    osis::internals::base::testenv::reach_floor("readers reached only by a locator", reached.iter().map(|r| r.3), 1, 8);
 }
 
 
@@ -160,9 +160,8 @@ fn a_reader_granted_again_reads_by_a_locator() {
 }
 
 // promise: deletion-binds
-// A writer writes while away and is removed before anyone receives it; the admin clears what
-// all had read. Once exchanged, no other node reads the removed writer's write or the cleared
-// value.
+// The admin, away, removes a writer whose last write a reader already holds, and clears what all
+// had read. Once the removal arrives, no other node reads that write or the cleared value.
 #[test]
 fn a_removal_and_a_clear_bind_every_node_receiving_them() {
     let mut w = World::new(11, 3);
@@ -171,8 +170,10 @@ fn a_removal_and_a_clear_bind_every_node_receiving_them() {
     w.share(0, t, 2, Role::Read).unwrap();
     w.write(0, t, 0).unwrap();
     w.quiet();
-    w.online(1, false);
+    w.online(0, false);
     let late = w.write(1, t, 1).unwrap();
+    w.run();
+    assert_eq!(w.read(2, t, 1), Some(late), "the reader holds the write before the removal");
     w.remove(0, t, 1).unwrap();
     w.clear(0, t, 0).unwrap();
     w.quiet();

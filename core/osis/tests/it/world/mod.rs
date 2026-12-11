@@ -84,6 +84,13 @@ pub struct Log {
     pub known: BTreeMap<usize, BTreeSet<(Tid, usize)>>,
     /// Contacts (i, j): node `j` can dial node `i` (`contact`).
     pub contacts: BTreeSet<(usize, usize)>,
+    /// Locators redeemed (t, i, j): node `j` holds node `i`'s locator of `t` as an address of `i`
+    /// while it holds a role on `t` (spec/links.md §5).
+    pub handed: BTreeSet<(Tid, usize, usize)>,
+    /// Nodes granted a role on a thing again after a removal from it.
+    // Interim (issues/regranted-locator-unanswered.md): such a node may fail to redeem a locator,
+    // or redeem it and still not reach its granter.
+    pub regranted: BTreeSet<(Tid, usize)>,
     /// Durable writes failed in a run (`run_failing`).
     pub failed_writes: usize,
     next: i64,
@@ -152,13 +159,25 @@ impl World {
     }
 
     /// Whether node `j` holding `t` is reached from `t`'s minting admin at quiet: a chain of
-    /// holders of `t` from the admin to `j`, each pair contacts one way or the other.
-    // A locator's route alone counts for nothing: whether a node told of a thing by a locator
-    // keeps reaching its granter is untested.
+    /// holders of `t` from the admin to `j`, each pair linked: a contact one way or the other, or
+    /// one holding the other's locator of a thing it still holds a role on (spec/sync-opens.md §1
+    /// Where to dial).
     pub fn reached(&self, t: &Tid, j: usize) -> bool {
+        self.reached_by(t, j, true)
+    }
+
+    /// `reached`, by contacts alone unless `locators`.
+    pub fn reached_by(&self, t: &Tid, j: usize, locators: bool) -> bool {
         let Some(&(_, admin)) = self.log.things.iter().find(|x| x.0 == *t) else { return false };
         let holders: BTreeSet<usize> = self.log.roles.get(t).into_iter().flatten().map(|(i, _)| *i).collect();
-        let linked = |a: usize, b: usize| self.log.contacts.contains(&(a, b)) || self.log.contacts.contains(&(b, a));
+        let holds = |u: &Tid, g: usize| self.log.roles.get(u).is_some_and(|r| r.contains_key(&g));
+        let told = |a: usize, b: usize, locators: bool| self.log.contacts.contains(&(a, b)) || locators && self.log.handed.iter().any(|(u, i, g)| (*i, *g) == (a, b) && holds(u, b));
+        // Interim (issues/regranted-locator-unanswered.md): a node granted `t` again after a
+        // removal may reach no holder of it by a locator
+        let linked = |a: usize, b: usize| {
+            let locators = locators && ![a, b].iter().any(|x| self.log.regranted.contains(&(*t, *x)));
+            told(a, b, locators) || told(b, a, locators)
+        };
         let (mut seen, mut todo) = (BTreeSet::from([admin]), vec![admin]);
         while let Some(a) = todo.pop() {
             for &b in &holders {
@@ -311,7 +330,9 @@ impl World {
         let keys = self.db(j).keys(self.party(j))?;
         self.db(i).grant_keys(t, &keys, role, o)?;
         self.log.roles.entry(t).or_default().insert(j, role);
-        self.log.removed.entry(t).or_default().remove(&j);
+        if self.log.removed.entry(t).or_default().remove(&j) {
+            self.log.regranted.insert((t, j));
+        }
         // granted again: what came between is its to read (`Reads::Kept`)
         for (x, gone) in self.log.after_removal.iter_mut() {
             if x.0 == t {
@@ -332,6 +353,10 @@ impl World {
         let mut f = std::pin::pin!(db.redeem(&link, joiner));
         for _ in 0..20 {
             if let std::task::Poll::Ready(r) = f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+                match r {
+                    Ok(_) => self.log.handed.insert((t, i, j)),
+                    Err(_) => self.log.handed.remove(&(t, i, j)),
+                };
                 return r.map(drop);
             }
             self.run();

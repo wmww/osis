@@ -64,7 +64,8 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
 }
 
 /// Plays `s` on `w`. A step the API refuses (no role, the node down, a stranger) changes nothing:
-/// the checks judge only what was done. A step naming a thing not minted (a shrunk script) is
+/// the checks judge only what was done; but a grantee fails to redeem its granter's locator
+/// only as a failure. A step naming a thing not minted (a shrunk script) is
 /// skipped.
 pub fn play(w: &mut World, s: &Step) {
     let up = |w: &World, i: usize| w.nodes[i].db.is_some();
@@ -83,8 +84,10 @@ pub fn play(w: &mut World, s: &Step) {
                 && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
                 && w.nodes[i].online
                 && w.nodes[j].online
+                && w.grant(i, t, j, role, osis::GrantOpts::default()).is_ok()
             {
-                let _ = w.share(i, t, j, role);
+                let r = w.hand(i, t, j);
+                assert!(r.is_ok() || w.log.regranted.contains(&(t, j)), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
             }
         }
         Step::Remove(i, t, j) => {
@@ -177,7 +180,7 @@ pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
 
 /// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked: how many
 /// values written after a removal and values superseded the checks judged, durable writes
-/// failed, and readers left unreached at the end. A failure prints the
+/// failed, and readers reached at the end only by a locator's route. A failure prints the
 /// steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them first and prints the shrunk script.
 pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, usize) {
     use osis::internals::base::testenv;
@@ -194,8 +197,8 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, u
         w.check();
     }));
     let Err(p) = r else {
-        let unreached = w.log.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| !w.reached(t, *i)).count()).sum();
-        return (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes, unreached);
+        let by_locator = w.log.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| w.reached(t, *i) && !w.reached_by(t, *i, false)).count()).sum();
+        return (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes, by_locator);
     };
     let msg = testenv::panic_message(&*p).to_string();
     let class = testenv::failure_class(&msg);

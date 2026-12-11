@@ -89,8 +89,8 @@ impl World {
         for (i, n) in self.nodes.iter().enumerate() {
             let Some(db) = &n.db else { continue };
             // Interim (issues/stranger-pends-removed-readers-commit.md): a commit by a node removed
-            // from a thing may pend for good at a stranger to it
-            let removed: Vec<Tid> = self.log.removed.values().flatten().map(|j| self.party(*j)).collect();
+            // from a thing may pend for good at a node not reading its home
+            let removed: Vec<Tid> = self.log.removed.values().flatten().filter(|j| !self.log.contacts.contains(&(**j, i))).map(|j| self.party(*j)).collect();
             let stuck: Vec<_> = osis::internals::with_engine(db, |e| e.pending()).into_iter().filter(|(_, r)| !matches!(r, Reason::Drift | Reason::Outside(_)) && !matches!(r, Reason::MissingChain(x) if removed.contains(x))).collect();
             assert!(stuck.is_empty(), "node {i} pends at quiet: {stuck:?}");
         }
