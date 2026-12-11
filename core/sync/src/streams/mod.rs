@@ -395,12 +395,12 @@ impl Streams {
         self.delivery = p;
     }
 
-    /// The deliveries under way: each with a message it brought in hand, or a Fetch or Want its
-    /// step asked not answered (`Driver::delivering`). What later steps ask is theirs, so no
-    /// peer extends a delivery: one ends within an answer to what it asked, which the stall rule
-    /// bounds. O(messages in hand + asks out).
-    pub fn deliveries(&self) -> BTreeSet<u64> {
-        self.pull.values().flat_map(pull::Pulling::deliveries).collect()
+    /// The deliveries under way at `now`: each with a message it brought in hand, or a Fetch or
+    /// Want its step asked not answered and asked less than `ASKED_MS` ago (`Driver::delivering`).
+    /// What later steps ask is theirs, so no peer extends a delivery past that, however slowly
+    /// it answers. O(messages in hand + asks out).
+    pub fn deliveries(&mut self, now: Mono) -> BTreeSet<u64> {
+        self.pull.values_mut().flat_map(|p| p.deliveries(now)).collect()
     }
 
     /// Tests only: what a connection holds for its peer (messages in hand, queued and failed

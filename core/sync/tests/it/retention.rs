@@ -152,7 +152,8 @@ fn a_peer_that_never_stops_sending_holds_no_judgement_back() {
     for _ in 0..30 {
         chat(&mut w);
     }
-    assert!(!w.node(1).node.streams().deliveries().is_empty(), "control: node 1 takes a delivery");
+    let mono = w.engine(1).mono();
+    assert!(!w.node(1).node.streams().clone().deliveries(mono).is_empty(), "control: node 1 takes a delivery");
     w.write(1, |e| {
         let p = e.open_pass();
         e.ingest(&pk.bytes, pk.blobs).unwrap();

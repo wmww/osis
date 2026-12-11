@@ -198,11 +198,15 @@ fn covered(members: &BTreeMap<Unit, crate::opens::Member>, p: &Pulling, asked: &
     members.keys().filter(|s| p.joins.get(s).is_none_or(|j| asked.contains(&(**s, j.generation)))).copied().collect()
 }
 
+/// The delivery whose step asked a Fetch or Want (`Streams::delivery`), and when: it holds the
+/// delivery for `ASKED_MS` at most.
+type AskedFor = Option<(u64, Mono)>;
+
 /// A Fetch out: the pairs it asked, their fill class, the delivery whose step asked it.
-type FetchOut = (Vec<(Unit, BlobId)>, u8, Option<u64>);
+type FetchOut = (Vec<(Unit, BlobId)>, u8, AskedFor);
 
 /// A Want out: what it asked, the delivery whose step asked it.
-type WantOut = (Vec<(Unit, osis_base::CommitId)>, Option<u64>);
+type WantOut = (Vec<(Unit, osis_base::CommitId)>, AskedFor);
 
 /// A body queued for fetching: its unit, blob and the announcement's wrap and stamp.
 type Queued = (Unit, BlobId, Option<(Wrap, Option<Stamp>)>);
@@ -396,11 +400,27 @@ impl Pulling {
         Some(b)
     }
 
-    /// The deliveries under way here (`Streams::deliveries`): each with a message in hand, or a
-    /// Fetch or Want out that its step asked. O(messages in hand + asks out).
-    pub(super) fn deliveries(&self) -> impl Iterator<Item = u64> + '_ {
-        let held = self.pending.iter().map(|b| b.delivery);
-        held.chain(self.fetches.values().map(|f| f.2)).chain(self.wants.values().map(|w| w.1)).flatten()
+    /// The deliveries under way here at `now` (`Streams::deliveries`): each with a message in
+    /// hand, or a Fetch or Want out that its step asked less than `ASKED_MS` ago; an older ask
+    /// holds its delivery no more (spec/sync-streams.md §4 Bodies: past that, what waited goes
+    /// on). O(messages in hand + asks out).
+    pub(super) fn deliveries(&mut self, now: Mono) -> Vec<u64> {
+        let asks = self.fetches.values_mut().map(|f| &mut f.2).chain(self.wants.values_mut().map(|w| &mut w.1));
+        let mut out: Vec<u64> = Vec::new();
+        for a in asks {
+            match *a {
+                Some((p, at)) if at.after(ASKED_MS) > now => out.push(p),
+                _ => *a = None,
+            }
+        }
+        out.extend(self.pending.iter().filter_map(|b| b.delivery));
+        out
+    }
+
+    /// When the oldest ask holding a delivery stops holding it (`deliveries`).
+    fn asks_wake(&self) -> Option<Mono> {
+        let asks = self.fetches.values().map(|f| f.2).chain(self.wants.values().map(|w| w.1));
+        asks.flatten().map(|(_, at)| at.after(ASKED_MS)).min()
     }
 
     pub(super) fn holding(&self) -> usize {
@@ -410,7 +430,7 @@ impl Pulling {
     }
 
     pub(super) fn wake(&self) -> Option<Mono> {
-        self.retry_at
+        self.retry_at.into_iter().chain(self.asks_wake()).min()
     }
 
     /// Whether entry `b` of S is queued or asked on this connection.
@@ -1159,7 +1179,7 @@ impl Streams {
         let ids = ids.into_iter().map(|(s, cs)| (s.name(), cs)).collect();
         let Some(id) = ctx.wire.request(conn, Msg::Want { id: 0, max_reply: REPLY_BUDGET as u64, ids }) else { return };
         if let Some(p) = self.pull.get_mut(&conn) {
-            p.wants.insert(id, (asked, self.delivery));
+            p.wants.insert(id, (asked, self.delivery.map(|d| (d, ctx.mono))));
         }
     }
 
@@ -1506,7 +1526,7 @@ impl Streams {
                 p.queue.remove(k);
                 self.asked.insert(*b, (conn, ctx.mono));
             }
-            p.fetches.insert(id, (pairs, c, self.delivery));
+            p.fetches.insert(id, (pairs, c, self.delivery.map(|d| (d, ctx.mono))));
         }
     }
 
@@ -1529,7 +1549,7 @@ impl Streams {
             for (_, b) in &rest {
                 self.asked.insert(*b, (conn, ctx.mono));
             }
-            p.fetches.insert(again, (rest, c, self.delivery));
+            p.fetches.insert(again, (rest, c, self.delivery.map(|d| (d, ctx.mono))));
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
         if items.is_empty() {
@@ -1939,5 +1959,28 @@ impl Streams {
             }
         }
         self.save(ctx, src, &[], false, ops);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // spec: spec/history.md §12 The passes; spec/sync-streams.md §4 Bodies. A Fetch or Want asked
+    // while taking a delivery holds it while unanswered for `ASKED_MS` at most, so a peer
+    // answering as slowly as the stall rule lets it holds no judgement back past that; the ask's
+    // wake goes with its hold. Failed with every unanswered ask holding its delivery.
+    #[test]
+    fn an_unanswered_ask_holds_its_delivery_for_the_stall_time_at_most() {
+        let mut p = Pulling::new(Source::Conn(crate::types::ConnId(1)), None);
+        let t0 = Mono(1_000);
+        p.fetches.insert(1, (Vec::new(), 0, Some((7, t0))));
+        p.wants.insert(2, (Vec::new(), Some((8, t0.after(10)))));
+        assert_eq!(p.deliveries(t0), vec![7, 8]);
+        assert_eq!(p.wake(), Some(t0.after(ASKED_MS)));
+        assert_eq!(p.deliveries(t0.after(ASKED_MS)), vec![8], "the Fetch out past the stall time holds its delivery no more");
+        assert_eq!(p.wake(), Some(t0.after(10 + ASKED_MS)));
+        assert!(p.deliveries(t0.after(10 + ASKED_MS)).is_empty());
+        assert_eq!(p.wake(), None, "no wake left for an ask holding nothing");
     }
 }

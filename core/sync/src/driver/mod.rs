@@ -890,7 +890,7 @@ impl Node {
             // a delivery ends at a round that moved nothing, with no message it brought in hand
             // and nothing its step asked unanswered
             if !acted {
-                let under_way = self.streams.deliveries();
+                let under_way = self.streams.deliveries(self.mono);
                 let ended: Vec<u64> = self.driver.delivering.difference(&under_way).copied().collect();
                 if ended.is_empty() {
                     return Ok(());
