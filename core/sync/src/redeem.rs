@@ -144,6 +144,20 @@ struct LocatorPending {
     joiner: Tid,
 }
 
+/// What a kept row of peers (`Redemptions::kept`) gives now.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Kept {
+    /// Dial hints: a joiner this node acts as holds the thing by a grant, or its join may still
+    /// come to stand.
+    Dial,
+    /// No hints, the row kept: the node closure holds the thing, or it left and is not released
+    /// yet, so a grant it learns later (a removal heard before the re-grant behind it) makes
+    /// them hints again (spec/links.md §5).
+    Held,
+    /// The row goes.
+    Gone,
+}
+
 /// What a locator being redeemed waits on.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum LocatorStage {
@@ -169,16 +183,17 @@ pub struct Redemptions {
     ready: Effects<Tid, Stage>,
     held: Effects<Tid, bool>,
     /// Links forgotten while the account holds K by a grant, locators whose target is held, and
-    /// offers taken: their peers stay
-    /// dial hints (rows `p/`) while a joiner this node acts as holds the thing by a grant
-    /// (`Engine::joiner_of`, spec/links.md §2 First contact), or its join may still come
-    /// to stand (`Engine::join_unsettled`).
-    kept: Effects<Tid, bool>,
+    /// offers taken: their peers (rows `p/`, `kept_peers`) are dial hints while a joiner this
+    /// node acts as holds the thing by a grant (`Engine::joiner_of`, spec/links.md §2 First
+    /// contact, §5) or its join may still come to stand (`Engine::join_unsettled`), and are kept
+    /// until the thing is released (`Kept`).
+    kept: Effects<Tid, Kept>,
+    kept_peers: BTreeMap<Tid, Vec<DialHint>>,
 }
 
 impl Default for Redemptions {
     fn default() -> Self {
-        Redemptions { started: false, pending: BTreeMap::new(), locators: BTreeMap::new(), locators_ready: Effects::new("redeem: locator ready"), hints: Stamped::default(), ready: Effects::new("redeem: link ready"), held: Effects::new("redeem: join held"), kept: Effects::new("redeem: joined link's peers") }
+        Redemptions { started: false, pending: BTreeMap::new(), locators: BTreeMap::new(), locators_ready: Effects::new("redeem: locator ready"), hints: Stamped::default(), ready: Effects::new("redeem: link ready"), held: Effects::new("redeem: join held"), kept: Effects::new("redeem: joined link's peers"), kept_peers: BTreeMap::new() }
     }
 }
 
@@ -239,8 +254,7 @@ impl Redemptions {
             let Some(hints) = decode_peers(&v) else { continue };
             let Some(k) = k.get(PEERS.len()..).and_then(|x| <[u8; 15]>::try_from(x).ok()).map(Tid::from_bytes) else { continue };
             if !self.pending.contains_key(&k) {
-                self.hints.insert(k, hints);
-                self.kept.want(k);
+                self.keep(k, hints);
             }
         }
         Ok(())
@@ -345,7 +359,7 @@ impl Redemptions {
                 if keep { x.put_local(&peers_key(&t), &row, Shred::No) } else { Ok(()) }
             })?;
             if keep {
-                self.kept.want(t);
+                self.keep(t, p.link.peers.clone());
             } else {
                 self.hints.remove(&t);
             }
@@ -394,11 +408,29 @@ impl Redemptions {
         }
         for k in self.kept.due() {
             let engine = &mut *h.engine;
-            let Some((_, false)) = self.kept.settle(&k, || engine.joiner_of(&k).is_some() || engine.join_unsettled(&k)) else { continue };
-            self.kept.unwant(&k);
-            self.hints.remove(&k);
-            h.store.with_tx(|t| t.remove_local(&peers_key(&k), Shred::No))?;
-            acted = true;
+            let Some((_, now)) = self.kept.settle(&k, || match () {
+                _ if engine.joiner_of(&k).is_some() || engine.join_unsettled(&k) => Kept::Dial,
+                // leaving and not released yet: a re-grant heard after the removal keeps it
+                _ if engine.holds_by_strong(&k) || engine.left_closure().contains(&k) => Kept::Held,
+                _ => Kept::Gone,
+            }) else { continue };
+            match now {
+                Kept::Dial => {
+                    if let Some(p) = self.kept_peers.get(&k) {
+                        self.hints.insert(k, p.clone());
+                    }
+                }
+                Kept::Held => {
+                    self.hints.remove(&k);
+                }
+                Kept::Gone => {
+                    self.kept.unwant(&k);
+                    self.kept_peers.remove(&k);
+                    self.hints.remove(&k);
+                    h.store.with_tx(|t| t.remove_local(&peers_key(&k), Shred::No))?;
+                    acted = true;
+                }
+            }
         }
         Ok(acted)
     }
@@ -416,11 +448,18 @@ impl Redemptions {
             if keep { t.put_local(&peers_key(k), &row, Shred::No) } else { Ok(()) }
         })?;
         if keep {
-            self.kept.want(*k);
+            self.keep(*k, peers);
         } else {
             self.hints.remove(k);
         }
         Ok(())
+    }
+
+    /// Peers `p` of `k` kept in a row `p/` (`kept`).
+    fn keep(&mut self, k: Tid, p: Vec<DialHint>) {
+        self.hints.insert(k, p.clone());
+        self.kept_peers.insert(k, p);
+        self.kept.want(k);
     }
 
     /// Whether link K, or a locator of target `k`, is being redeemed here.

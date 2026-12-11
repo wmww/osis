@@ -770,3 +770,23 @@ fn a_writer_lowered_while_away_and_granted_again_keeps_its_write() {
     w.check();
     assert_eq!((w.read(0, t, 0), w.read(2, t, 0)), (Some(v), Some(v)));
 }
+
+// promise: common-synced
+// A node told of a thing only by a locator is removed and granted read again, the removal
+// reaching it before the grant: it keeps the locator's peers to dial and reads on.
+#[test]
+fn a_reader_removed_and_granted_again_keeps_dialing_by_its_locator() {
+    let mut w = World::strangers(2, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    // dialing again by the locator's peers alone
+    w.online(2, false);
+    w.quiet();
+    w.remove(0, t, 2).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.online(2, false);
+    let v = w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(2, t, 0), Some(v));
+}
