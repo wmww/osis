@@ -55,7 +55,7 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
 
 /// Whether dropped part `ai` of `m` (commit `c`, dropped as `d`) stays dropped for its own reason,
 /// from what is held now (notes/convergence-design.md point 5):
-/// - As covered, while a held valid snapshot on its chain of covers carries it (`cover_carries`), or two
+/// - As covered, while a held valid snapshot on its chain of covers carries it (`Chains`), or two
 ///   valid held own replaces later than it do (`snapshot::own_covers`; spec/validity.md §2.6,
 ///   spec/history.md §6), and while a cover may drop it by what keeps it (`bounds::cover_due`,
 ///   the bound read from the date its drop kept and the setting timeline now: a setting heard
@@ -72,7 +72,7 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
 fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return true };
     match d.why {
-        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && (super::cover_carries(st, c, &a.tid, &a.ak) || snapshot::own_covers(st, c, &a.tid, &a.ak).len() >= 2),
+        DropFor::Cover => super::bounds::cover_due(st, c, m, ai, super::bounds::cover_keep(st, c, m, ai, a, d.dated)) && (st.ix.chained.contains(&(*c, ai)) || snapshot::own_covers(st, c, &a.tid, &a.ak).len() >= 2),
         DropFor::Invalid => !super::cover_waits(st, m, ai) && (!m.valid_at(ai) || past_signal_bound(st, &m.header, ai)),
         why => other_stands(st, c, m, ai, why),
     }
@@ -119,6 +119,75 @@ fn due(tx: &mut Tx<'_>) -> Vec<(Part, Option<DropFor>)> {
     out
 }
 
+/// The chains table (`Tables::chains`): per subject, whether a held valid snapshot on its chain
+/// of covers carries it (spec/validity.md §2.6: one carries as the covers it dropped under do),
+/// each link judged from its direct covers alone: one that carries (`super::carries`), or a
+/// dropped one carried in turn (its flag, `Indexes::chained`), through forgotten coverers'
+/// kept covers. A new cover dropping the last one moves that link, and the links below it only
+/// where its flag turned: k covers of one key cost O(k), never a walk of the chain per drop.
+pub(crate) type Chains = Verdicts<Part, bool>;
+
+/// A new chains table, its subjects the drop table's (`Indexes::drops`).
+pub(crate) fn chains(subjects: &crate::engine::maps::JSet<Part>) -> Chains {
+    Verdicts::new("chains", STRATUM, subjects.feed(), subjects.removals())
+}
+
+/// Whether a held valid snapshot carries part `k` along its chain of covers (`Chains`).
+fn chained(st: &State, k: &Part) -> bool {
+    let Some(a) = st.ix.commits.get(&k.0).and_then(|m| m.header.aspects.get(k.1)) else { return false };
+    let (tid, ak) = (&a.tid, &a.ak);
+    let mut seen = BTreeSet::new();
+    let mut todo = super::covers_named(st, &k.0, tid, ak);
+    while let Some(y) = todo.pop() {
+        if !seen.insert(y) {
+            continue;
+        }
+        // scale checks: links read per judgement
+        osis_base::costs::count("drops: chain links read", 1);
+        match st.ix.commits.get(&y) {
+            Some(m) => {
+                if super::carries(st, &y, tid, ak) || m.aspect(tid, ak).is_some_and(|yai| st.ix.chained.contains(&(y, yai))) {
+                    return true;
+                }
+            }
+            // a forgotten coverer carries as the covers it kept do (`retention::handed`)
+            None => todo.extend(super::covers_named(st, &y, tid, ak)),
+        }
+    }
+    false
+}
+
+/// Brings every chain flag into line with its verdict (`Chains`), to a fixpoint (each flag is
+/// read by the links below it): flags turning on first, so a link judged while a cover's flag is
+/// still to turn on is not cleared and set again with all those below it.
+fn settle_chains(tx: &mut Tx<'_>) {
+    let mut guard = osis_base::loop_guard::LoopGuard::new("retention::drops::settle_chains");
+    loop {
+        let Some(mut t) = tx.core.tables.chains.take() else { return };
+        if !t.may_be_due() {
+            tx.core.tables.chains = Some(t);
+            return;
+        }
+        let due = t.due(tx, |tx, k| tx.core.ix.drops.contains(k), |tx, k| chained(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.chained.contains(k) == *v);
+        let mut out: Vec<(Part, bool)> = due.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+        tx.core.tables.chains = Some(t);
+        if out.iter().any(|(_, on)| *on) {
+            out.retain(|(_, on)| *on);
+        }
+        if out.is_empty() {
+            return;
+        }
+        let n = tx.core.ix.drops.len() as u64;
+        guard.round(out.len(), || (2 * n + 2, format!("{n} subjects")));
+        for (k, on) in out {
+            match on {
+                true => drop(tx.core.ix.chained.insert(k)),
+                false => drop(tx.core.ix.chained.remove(&k)),
+            }
+        }
+    }
+}
+
 /// Brings every part whose drop verdict moved into line (`due`), validity judged again between
 /// rounds (an act reopening a part marks its commit stale), until none differs.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
@@ -127,6 +196,8 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         if tx.core.stale() {
             crate::apply::rejudged(tx, false)?;
         }
+        // the chains each covered drop reads
+        settle_chains(tx);
         let due = due(tx);
         if due.is_empty() {
             return Ok(());

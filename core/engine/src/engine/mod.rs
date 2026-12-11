@@ -585,6 +585,10 @@ indexes! {
     /// The parts dropped or judged invalid (`retention::drops::subject`): the drop table's
     /// subjects. Derived from `commits` (`Core::index_drops`), never persisted.
     pub drops: JSet<(CommitId, usize)>,
+    /// Of `drops`, the parts a held valid snapshot on whose chain of covers carries them (the
+    /// chains table's output, `retention::drops::Chains`). Never persisted: judged again at an
+    /// open.
+    pub chained: JSet<(CommitId, usize)>,
     /// The pending commits by what their found verdicts await (`apply::pend::Await`).
     pub awaits: JSetMap<crate::apply::pend::Await, CommitId>,
     /// Pending commits per thing they need held (`retention::needed`): its author (and
@@ -2569,6 +2573,7 @@ impl Core {
         let m = self.ix.commits.remove(id)?;
         for ai in 0..m.parts() {
             self.st.ix.drops.remove(&(*id, ai));
+            self.st.ix.chained.remove(&(*id, ai));
         }
         self.ix.held.touch_commit(*id);
         // the sides taken in its forks go with it
@@ -2710,7 +2715,10 @@ impl Core {
             let on = self.st.ix.commits.get(id).is_some_and(|m| crate::retention::drops::subject(m, ai));
             match on {
                 true => drop(self.st.ix.drops.insert((*id, ai))),
-                false => drop(self.st.ix.drops.remove(&(*id, ai))),
+                false => {
+                    self.st.ix.drops.remove(&(*id, ai));
+                    self.st.ix.chained.remove(&(*id, ai));
+                }
             }
         }
     }

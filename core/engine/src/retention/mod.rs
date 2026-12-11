@@ -26,7 +26,7 @@ use osis_base::{Ak, CommitId, Tid, Ts};
 use osis_crdt::Fragment;
 use osis_schema::core_types::is_role_class;
 use osis_store::Shred;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::BTreeSet;
 use std::ops::Bound;
 
 pub(crate) mod bounds;
@@ -386,7 +386,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
 
 /// The covers dropped part `ai` of `c` (or forgotten coverer `c`) dropped under on `(tid, ak)`
 /// (`Dropped::covered_by`; a forgotten coverer's kept covers, `retention::handed`).
-fn covers_named(core: &State, x: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
+pub(super) fn covers_named(core: &State, x: &CommitId, tid: &Tid, ak: &Ak) -> Vec<CommitId> {
     match core.ix.commits.get(x) {
         Some(m) => m.aspect(tid, ak).and_then(|xai| m.dropped(xai)).map(|d| d.covered_by.iter().copied().collect()).unwrap_or_default(),
         None => core.ix.handed.get(x).map(|h| h.on(tid, ak).copied().collect()).unwrap_or_default(),
@@ -413,36 +413,12 @@ pub(crate) fn coverers(core: &Core, c: &CommitId, ai: usize) -> Vec<CommitId> {
     out
 }
 
-/// Whether a held valid snapshot carrying `c`'s part on `(tid, ak)` is on its chain of covers
-/// (`Dropped::covered_by`, through forgotten coverers), each commit on it judged once.
-pub(super) fn cover_carries(core: &State, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
-    // a held valid snapshot carrying its part
-    let carries = |s: &CommitId| {
-        let Some(m) = core.ix.commits.get(s) else { return false };
-        let Some(ai) = m.aspect(tid, ak) else { return false };
-        m.view.kind.is_compaction() && m.valid_at(ai) && !m.is_dropped(ai) && !m.missing(ai)
-    };
-    let mut reached: HashMap<CommitId, bool> = HashMap::new();
-    let mut visiting: HashSet<CommitId> = HashSet::new();
-    let mut stack = vec![(*c, false)];
-    while let Some((x, expanded)) = stack.pop() {
-        if reached.contains_key(&x) {
-            continue;
-        }
-        let ups = covers_named(core, &x, tid, ak);
-        if expanded {
-            let r = ups.iter().any(|y| carries(y) || reached.get(y).copied().unwrap_or(false));
-            reached.insert(x, r);
-            continue;
-        }
-        // a cycle (none: a cover is stamped no earlier) cannot loop
-        if !visiting.insert(x) {
-            continue;
-        }
-        stack.push((x, true));
-        stack.extend(ups.into_iter().filter(|y| !reached.contains_key(y) && !visiting.contains(y)).map(|y| (y, false)));
-    }
-    reached.get(c).copied().unwrap_or(false)
+/// Whether `s` is a held valid snapshot carrying its part on `(tid, ak)`: the end of a chain of
+/// covers (`drops::Chains`).
+pub(super) fn carries(core: &State, s: &CommitId, tid: &Tid, ak: &Ak) -> bool {
+    let Some(m) = core.ix.commits.get(s) else { return false };
+    let Some(ai) = m.aspect(tid, ak) else { return false };
+    m.view.kind.is_compaction() && m.valid_at(ai) && !m.is_dropped(ai) && !m.missing(ai)
 }
 
 /// Whether held part `ai` of `m` goes once judged invalid (spec/history.md §10): any but a

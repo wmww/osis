@@ -1210,9 +1210,11 @@ fn purge_rejudge_is_linear_in_requests() {
 
 /// B (1) gets the mint admin's writes of one purge-on-replace key only through k snapshots,
 /// each dropped at its cover once the next replaces it: B's lowering frontier for the mint
-/// admin, in listed commits and encoded bytes.
-fn dropped_frontier(k: usize) -> (usize, usize) {
+/// admin, in listed commits and encoded bytes, and the cover chain links both nodes read
+/// meanwhile.
+fn dropped_frontier(k: usize) -> (usize, usize, u64) {
     let (mut lp, t) = shared_thing(2, &[Role::Write]);
+    osis_base::costs::take();
     let me = lp.peers[0].engine.tid();
     let key = ak("t:gonemap.0");
     for i in 0..k {
@@ -1227,19 +1229,25 @@ fn dropped_frontier(k: usize) -> (usize, usize) {
         lp.advance(1_000);
         lp.peers[1].tick().unwrap();
     }
+    let links = osis_base::costs::take().into_iter().filter(|x| x.0 == "drops: chain links read").map(|x| x.2).sum();
     let e = &mut lp.peers[1].engine;
     let scope = osis_engine::LoweringScope { roles: BTreeMap::new(), content: BTreeMap::from([(me, BTreeSet::from([t]))]) };
     let now = e.wall();
     let f = e.frontier(&scope, now).unwrap();
-    (f.commits.len(), osis_base::encode(&f.to_value()).len())
+    (f.commits.len(), osis_base::encode(&f.to_value()).len(), links)
 }
 
 // spec/validity.md §1.7 Frontier (a commit is listed whether A still holds its body, dropped it
 // or compacted it): a node holding a writer's work only through k and 10k dropped snapshots lists each in its
-// lowering frontier by ID: linear, at most 40 B per snapshot.
+// lowering frontier by ID: linear, at most 40 B per snapshot. Writing them reads cover chain
+// links linearly in k (spec/validity.md §2.6: a drop as covered stands while its chain carries
+// it), each snapshot moving the link it covers alone (failed: each covered drop walked its whole
+// chain whenever a new cover moved its head, O(k³)).
 #[test]
 fn dropped_snapshot_frontier_is_linear() {
-    let ((c1, b1), (c2, b2)) = (dropped_frontier(6), dropped_frontier(60));
+    let ((c1, b1, l1), (c2, b2, l2)) = (dropped_frontier(6), dropped_frontier(60));
+    assert!(l1 > 0, "control: chain links read");
+    linear("cover chain links read", l1, l2);
     assert!(c1 >= 6 && c2 >= 60, "{c1}, {c2} commits listed");
     linear("frontier commits", c1 as u64, c2 as u64);
     assert!(b2 <= 40 * c2 + 64, "{b2} B for {c2} commits");
