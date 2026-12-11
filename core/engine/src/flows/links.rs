@@ -337,7 +337,7 @@ impl Engine {
         if due.is_empty() {
             return Ok(due);
         }
-        let ids = self.read_ids(k)?;
+        let ids = self.opened_ids(k)?;
         Ok(if self.passed_after(ids.iter(), since) { due } else { Vec::new() })
     }
 

@@ -587,6 +587,8 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     let lost: Vec<Tid> = lost.into_iter().chain(gone).collect();
     let held: BTreeMap<Tid, u64> = lost.iter().filter_map(|a| Some((*a, tx.core.ix.secrets.get(a)?.read.held().map(|(e, _)| e.n()).max()?))).collect();
     for a in &lost {
+        let sources: BTreeSet<osis_base::CommitId> = tx.core.ix.secrets.get(a).into_iter().flat_map(|e| ROLES.iter().flat_map(|r| e.role(*r).epochs().flat_map(|(_, i)| i.sources().map(|u| u.commit)).collect::<Vec<_>>())).collect();
+        crate::apply::keys::seal_invalid(tx, a, &sources)?;
         if tx.core.holds_sync_alone(a) {
             osis_base::costs::count("lost access: sync secrets alone dropped", 1);
         }
@@ -869,7 +871,7 @@ impl Engine {
 
     /// Whether held thing `a`'s drop is due once its things are released (`Engine::released`):
     /// due (`lost_due`), or lost by an `until` that passed (`lost_timed`), whose wait for its sync
-    /// IDs heard out ends there, a released thing's units being synced no more (`read_ids`). A
+    /// IDs heard out ends there, a released thing's units being synced no more (`opened_ids`). A
     /// loss waiting on own self-removals waits on: they reach peers first. A thing merely let go
     /// loses no role (`timed_now`): its release drops it. Read as `lost_due` is.
     pub fn lost_at_release(&mut self, a: &Tid) -> Result<bool> {
@@ -898,11 +900,11 @@ impl Engine {
         }
         let since = self.run(|tx| timed_since(tx, a))?;
         let place = self.judge_cause(crate::sync::held::Cause::Lost(a), true)?;
-        let ids = self.read_ids(&a)?.into_iter().map(|s| (s, self.passed_after(std::iter::once(&s), place))).collect();
+        let ids = self.opened_ids(&a)?.into_iter().map(|s| (s, self.passed_after(std::iter::once(&s), place))).collect();
         Ok(Some(TimedLoss { wait_end: osis_base::Time(since.saturating_add(LOST_HEARD_WAIT_MS)), ids }))
     }
 
-    /// Whether a complete pass of each unit of `a` read here began after the loss
+    /// Whether a complete pass of each unit of `a` opened here (`opened_ids`) began after the loss
     /// (spec/keys.md §15 Lost access: a node that loses read keeps syncing until it
     /// completes a pass after the cause, then judges again): after the place this node first
     /// judged it lost at (`Cause::Lost`, noted here when sync's `Life` asks, `lost_due` holding;
@@ -910,24 +912,22 @@ impl Engine {
     /// drop off. True with none read.
     pub fn lost_passed(&mut self, a: &Tid) -> Result<bool> {
         let since = self.judge_cause(crate::sync::held::Cause::Lost(*a), true)?;
-        let ids = self.read_ids(a)?;
+        let ids = self.opened_ids(a)?;
         Ok(self.passed_after(ids.iter(), since))
     }
 
-    /// The units of `a` this node syncs read: in the sync set, or left the node closure and
-    /// not released yet (its units wait to stop by the release's timing, spec/sync-set.md §3
-    /// Stopping, so its own writes there are served first). None once released or sourced away,
-    /// whatever secrets of it are held, as no pass of them comes (spec/keys.md §15 Lost
-    /// access: a node syncing none drops at once). Interim (issues/lowered-to-sync-drops-at-once.md):
-    /// a reader lowered to sync keeps the thing in a blind store at once, so it waits on nothing.
-    pub(crate) fn read_ids(&mut self, a: &Tid) -> Result<Vec<crate::sync::Unit>> {
+    /// The units of `a` this node syncs and opens (`ThingSync::opened`: read, or its thing unit
+    /// followed as a stub, where the role commits behind a loss come; never a kept unit, whose
+    /// pass is never noted): in the sync set, or left the node closure and not released yet
+    /// (its units wait to stop by the release's timing, spec/sync-set.md §3 Stopping, so its own
+    /// writes there are served first). None once released or sourced away, whatever secrets of
+    /// it are held, as no pass of them comes (spec/keys.md §15 Lost access: a node syncing none
+    /// drops at once).
+    pub(crate) fn opened_ids(&mut self, a: &Tid) -> Result<Vec<crate::sync::Unit>> {
         if !self.in_sync_things(a)? && !self.core.ix.closure.left().contains_key(a) {
             return Ok(Vec::new());
         }
-        Ok(match self.thing_sync(a)? {
-            crate::sync::ThingSync::Read(ids) => ids,
-            _ => Vec::new(),
-        })
+        Ok(self.thing_sync(a)?.opened())
     }
 
     /// Drops `a` if this node lost read access to it (`LostScope::Only`): sync's `Life` once

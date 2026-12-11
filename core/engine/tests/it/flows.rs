@@ -523,7 +523,6 @@ fn a_lost_read_drops_after_a_pass_begun_after_the_loss() {
 // (a grant again, a removal) come. Fails where the wait counts read units alone (the drop was at
 // once).
 #[test]
-#[ignore = "issues/lowered-to-sync-drops-at-once.md"]
 fn a_reader_lowered_to_sync_drops_after_a_pass() {
     let mut lp = LocalPeer::of(vec![forensic_peer(0, &osis_store::Faults::new()), forensic_peer(1, &osis_store::Faults::new())], 0).unwrap();
     let pa = lp.peers[0].engine.tid();
@@ -544,6 +543,29 @@ fn a_reader_lowered_to_sync_drops_after_a_pass() {
         e.note_complete_pass(s, began).unwrap();
     }
     assert!(e.lost_passed(&d).unwrap(), "a pass of its stub unit begun after the loss ended");
+}
+
+// spec/keys.md §15 (Lost access): what a drop takes comes back only by a box applied valid.
+// Peer 2, an admin lowered to reader beside bob's lowering to sync, grants bob write unaware: at
+// bob the grant is invalid and its box gives d's read secrets for reading only, so d is lost.
+// The drop takes them and forgets the grant's `secrets.0` part; bob, following d's role
+// entries, takes the part again, which gives nothing now: one drop, then nothing due. Fails
+// where the drop leaves an invalid box readable (a drop at every pass, for good: world seed 52).
+#[test]
+fn an_invalid_box_gives_nothing_back_after_a_drop() {
+    let (mut lp, ps, d) = granted(3, &[(1, Role::Read), (2, Role::Admin)]);
+    lp.peers[0].engine.lower(&d, &Lowering { holder: ps[2], new: Some(grant_of(Role::Read)), retain: None }).unwrap();
+    lp.peers[0].engine.lower(&d, &Lowering { holder: ps[1], new: Some(grant_of(Role::Sync)), retain: None }).unwrap();
+    lp.advance(1_000);
+    lp.peers[2].engine.grant(&d, &ps[1], &grant_of(Role::Write)).unwrap();
+    spread(&mut lp);
+    let e = &mut lp.peers[1].engine;
+    assert!(e.lost_due(&d).unwrap(), "lost: {}", e.why_role(&d));
+    assert_eq!(e.role_duties().unwrap(), vec![d], "dropped");
+    spread(&mut lp);
+    let e = &mut lp.peers[1].engine;
+    assert!(!e.lost_due(&d).unwrap(), "nothing given back: {}", e.why_role(&d));
+    assert!(e.role_duties().unwrap().is_empty(), "nothing dropped again");
 }
 
 // spec/keys.md §15 (Lost access: an invalid part of the node's own content commit stays): bob

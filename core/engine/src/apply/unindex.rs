@@ -177,6 +177,7 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     if tx.core.waits.read_any(id) {
         super::keys::forget_unchecked(tx, id)?;
     }
+    super::keys::unseal_invalid(tx, id)?;
     // a signal with no fire left held keeps no cursor (`retention::leaving`)
     for a in m.header.aspects.iter().filter(|a| a.ak.signal()) {
         crate::retention::leaving::unplaced(tx, &a.tid, &a.ak)?;

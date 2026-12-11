@@ -945,7 +945,7 @@ pub(crate) fn read_invalid(tx: &mut Tx<'_>, id: &CommitId, author: Tid, thing: T
 /// `read_invalid` of one delta alone; whether it gave anything.
 fn read_invalid_delta(tx: &mut Tx<'_>, id: &CommitId, author: Tid, thing: Tid, delta: &Fragment) -> Result<bool> {
     let w = secrets_write(delta);
-    if w.boxes.is_empty() && w.history.is_empty() {
+    if (w.boxes.is_empty() && w.history.is_empty()) || tx.txn.get_local(&[INVALID_SEALED, &id.0[..], thing.as_bytes()].concat())?.is_some() {
         return Ok(false);
     }
     let s = ct::Secrets { boxes: w.boxes, history: w.history.into_iter().collect(), readers: w.readers };
@@ -1080,6 +1080,41 @@ pub(crate) fn edit_epochs(tx: &mut Tx<'_>, thing: Tid, f: impl FnOnce(&mut osis_
 /// (pending commit, thing) whose boxes the lost-access forgetting kept (`rotation::boxes_kept`):
 /// never read as candidates (they would keep the lost secrets for good), only applied.
 pub(crate) const SEALED: &[u8] = b"b/";
+
+/// (held commit, thing) whose invalid `secrets.0` part's boxes gave reading-only secrets a
+/// lost-access drop of the thing took (`seal_invalid`): read for reading no more
+/// (`read_invalid`). Goes with the commit (`unseal_invalid`), never when it applies.
+const INVALID_SEALED: &[u8] = b"bs/";
+
+/// Whether held role commit `id`'s `secrets.0` part on `a` is held and invalid: its boxes give
+/// for reading only (`read_invalid`).
+fn invalid_on(core: &crate::engine::Core, id: &CommitId, a: &Tid) -> bool {
+    core.ix.commits.get(id).is_some_and(|m| m.header.kind == Kind::Role && m.header.aspect_index(a, "secrets.0").is_some_and(|ai| !m.valid_at(ai) && m.holds(ai)))
+}
+
+/// Seals the boxes to `a` of each of `ids` held with an invalid `secrets.0` part there: a
+/// lost-access drop of `a` took the reading-only secrets they gave (spec/keys.md §15 Lost
+/// access). Invariant: what a drop took comes back only by a box applied valid (as for a
+/// sealed pending box, `SEALED`). The drop forgets the part and the node, following `a`'s role
+/// entries, takes it again: read again for reading, its boxes would give the dropped secrets
+/// back, the loss would stand again, and each pass would drop them anew without end.
+pub(crate) fn seal_invalid(tx: &mut Tx<'_>, a: &Tid, ids: &std::collections::BTreeSet<CommitId>) -> Result<()> {
+    for id in ids {
+        if invalid_on(tx.core, id, a) {
+            tx.txn.put_local(&[INVALID_SEALED, &id.0[..], a.as_bytes()].concat(), &[], Shred::No)?;
+        }
+    }
+    Ok(())
+}
+
+/// Forgotten commit `id`'s seals (`seal_invalid`) go with it.
+pub(crate) fn unseal_invalid(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
+    let prefix = [INVALID_SEALED, &id.0[..]].concat();
+    for k in tx.scan_rows(&prefix, |k, _| Ok([prefix.as_slice(), k].concat()))? {
+        tx.txn.remove_local(&k, Shred::No)?;
+    }
+    Ok(())
+}
 
 pub(crate) fn sealed_key(c: &CommitId, a: &Tid) -> Vec<u8> {
     [SEALED, &c.0[..], a.as_bytes()].concat()
@@ -1254,10 +1289,7 @@ pub(crate) fn forget_unchecked(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
         tx.txn.remove_local(&k, Shred::No)?;
     }
     let things: Vec<Tid> = tx.core.ix.secrets.iter().filter(|(_, e)| ROLES.iter().any(|r| e.role(*r).epochs().any(|(_, i)| i.sources().any(|u| u.commit == *id)))).map(|(t, _)| *t).collect();
-    let invalid_on = |core: &crate::engine::Core, a: &Tid| {
-        core.ix.commits.get(id).is_some_and(|m| m.header.kind == Kind::Role && m.header.aspect_index(a, "secrets.0").is_some_and(|ai| !m.valid_at(ai) && m.holds(ai)))
-    };
-    let (kept, things): (Vec<Tid>, Vec<Tid>) = things.into_iter().partition(|a| invalid_on(tx.core, a));
+    let (kept, things): (Vec<Tid>, Vec<Tid>) = things.into_iter().partition(|a| invalid_on(tx.core, id, a));
     let mut lost = Vec::new();
     for a in things {
         let Some(mut e) = tx.core.ix.secrets.get(&a).cloned() else { continue };
