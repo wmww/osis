@@ -220,7 +220,7 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined once redeemed again");
 }
 
-// spec/links.md §2 (Redeem steps 3-4): the join is written once K's keyset is here, which K's
+// spec/links.md §2 (Redeem): the join is written once K's keyset is here, which K's
 // unit brings after L's grant. A sharer whose keyset has not come (here, its blobs refused as
 // they arrive, `Core::open_fault`) leaves the redeem waiting: the join's refusal is that redeem's
 // alone, so the node stays open (else that order of arrival closed it at every step).
