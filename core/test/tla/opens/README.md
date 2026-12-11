@@ -9,7 +9,7 @@ Run: `tools/heavy --short core/test/tla/run.sh opensverdict`.
 |---|---|---|
 | `OV_rule` | `Safe` (whole only to a granted holder), `Good` (at rest a granted holder reads the head, a removed one holding an epoch knows it, statements held as they are); two grants again, one connection loss | pass |
 | `OV_live` | the same and `Live` (the protocol always comes to rest); one grant again | pass |
-| `OVC_notopen` | head moves told only where no open is held | fails: granted again behind an outdated open, never asks Head |
+| `OVC_notopen` | head moves told only where no open is held | fails: served out, then granted again: the outdated open is back, no head move told, Head never asked |
 | `OVC_noretell` | a HeadMoved lost with its connection not owed again | fails |
 | `OVC_norestate` | a statement lost with its connection not stated again | fails |
 | `OVC_peercloses` | a peer's close closes this side's open and re-marks it | fails: both ends closed for good |

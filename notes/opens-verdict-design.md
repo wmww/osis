@@ -4,7 +4,7 @@
 Spec today: spec/sync-opens.md §4-§6. Code today: notes/sync-opens.md. Model: core/test/tla/opens/ (`OpensVerdict.tla`). Each claim below is marked **modelled** (TLC), **read** (from spec and code) or **guessed**.
 
 ## Principle
-The rule is already a verdict: P is open at a level while each side follows P and holds a credential of P at that level that the other showed (spec/sync-opens.md §4 The rule). The build is not. An open is an object made by one Hit, carrying the one credential it was made by, and every later fact reaches it as an event: replace the credential in place, close on the peer's close, close served out and remember the credential spent, re-mark and Hit again. What the peer proved is forgotten but for that one credential, so each change of which credential is best needs a fresh exchange and its own rule for what crosses it.
+The rule is already a verdict: P is open at a level while each side follows P and holds a credential of P at that level that the other showed (spec/sync-opens.md §4 The rule). The build is not. An open is an object made by one Hit, carrying one credential per level, and every later fact reaches it as an event: replace the credential in place, close on the peer's close, close served out and remember the credential spent, re-mark and Hit again. What the peer proved is forgotten but for those, so each change of which credential is best needs a fresh exchange and its own rule for what crosses it.
 
 **Keep what was proven; derive the rest.** Per record and sharing point P a side keeps the set of its credentials of P the peer proved it holds (`proven`). Its open of P, the level, whether it is whole, what an outdated member is served and whether it is served out are one function of `proven` and what the side holds now, judged again whenever an input moves, connection or none.
 
@@ -21,7 +21,7 @@ Outputs:
 - **Served out**: an open not whole, no thing the peer proved holding a role on P, and `served` equal to the service's mark now: closed. A rotation moves the mark and the role's return ends the clause, so the open is outdated again with no exchange.
 - **Statement owed**: the level, where it is not the one the peer acknowledged.
 - **Hits owed**: each tested credential the peer's filter shows that is not in `proven`, whatever is open, once per change of P here or addition of the peer's.
-- **Head told** (HeadMoved): owed where P's head or head claim keys are past the record's `acked_pos`, the peer is answered Head, and P is not served whole to it (this side's open not whole, or the peer's statement closed). Judged when any of the three moves, the take included.
+- **Head told** (HeadMoved): owed where P's head or head claim keys are past the record's `acked_pos`, the peer is answered Head, and P is not served whole to it (this side's open not whole, as built, or the peer's statement closed). Judged when any of the three moves, the take included; today it is sent at the head's move and at a take.
 - **Head asked**: where its tests of P are answered and its open of P is not whole, once per change of P here (the things whose claims it tests included) and per HeadMoved.
 
 The shared set, members and their service stay the functions they are (`derive`, `naming_of`).
@@ -35,8 +35,8 @@ What the peer told this side and it cannot derive:
 A statement is the stating side's verdict and commands nothing: P is shared while both state it open. A peer's close never closes this side's open.
 
 ## What it deletes
-- The open's stored credential, beacon, bound key, outdated epoch and `above` (`Open`, `Above`, `whole_at`): a cached verdict.
-- Replace-in-place (spec §5 Opening: four rules; `open_point`'s second half) and the tester's `newer` gate (§5 Testing: Hit only where no open, or an outdated one).
+- The open's stored credentials, each with its beacon, bound key and outdated epoch (`Open::sync`, `Open::read`, `Held`, `whole_at`): a cached verdict.
+- Replace-in-place (spec §5 Opening; `open_point`'s second half) and the tester's `newer` gate (§5 Testing: Hit only where no open, or an outdated one).
 - Spent credentials (§6 Served out; `Spent`, `judge_spent`, row `X`, `Conn::served`).
 - A peer's close closing this side's open, the crossing exemption (`Out::on_hit`), the close stated again, the tester stating its close after an answer it opens nothing by (§5 Opening, §6 Closing).
 - Re-marking at a close and at a spent credential's end (§5 Re-marking keeps: another record of the pair going, a HeadMoved, a Hit or Head unanswered at release).
@@ -62,7 +62,7 @@ Impossible under the design:
 - One spent credential per point, then a list (e021c9f1ff): no spent credential.
 - A tester whose credential went before the answer, the peer keeping its open for good (e021c9f1ff): the peer's open shares nothing and needs no rule. **Modelled** (B drops between Hit and answer).
 - A Hit accepted on an open left as is never asking Head (e021c9f1ff): Head is asked on the verdict, not on what the answers moved.
-- A store granted again staying outdated; an open kept outdated by a stale read proof beside a current sync proof (issues/regranted-within-the-pass-wait-reads-nothing.md; `regrant-3`'s credential per level is the two-slot case of the set): **read**; levels are not in the model.
+- A store granted again staying outdated; a stale read proof keeping an older sync proof out (3c405f86be: a credential per level, the two-slot case of the set): **read**; levels are not in the model.
 - The take's HeadMoved lost and restored (4c250044f5, 6107cc5c2a): owed by the cursor like any statement. **Modelled** (`OVC_noretell`).
 
 Not touched by it, each with its own cause:
@@ -78,13 +78,13 @@ Open issues:
 
 ## Findings
 - **Modelled**: with head moves told only where no open is held (today's condition), the design fails: a holder removed, served out, then granted again sits behind an outdated open that the role's return reopened, is told nothing and never asks Head (`OVC_notopen`). Told where P is not served whole, it passes.
-- **Read, not replayed**: today's code has the same shape wherever an outdated open outlives a grant again: `tell_moved_on` skips a connection with any open of P, outdated included. A node keeping P in a blind store never closes an outdated open served out (it cannot tell the peer's role), and a holder granted again before its report closes the open keeps it by `holds_role`. The holder then learns the grant only if its heard head survives (one connection) and the filter addition shows its claim. A focused test is the build's first step.
+- The build met the same shape: a holder granted again before its outdated open was served out never asked Head, since HeadMoved went only where no open was held (fixed in 3c405f86be, with tests). Under the design every grant again reopens the outdated open, so the condition carries more.
 - **Guessed**: role entries of a thing unit include every superseding entry, so the union of services is a chain and "best credential" would do as well. The union needs no such order, so the design does not rest on it.
 - **Modelled**: the protocol always comes to rest (`OV_live`), and at rest a granted holder reads the head, a removed one holding any epoch knows the head, and each side holds the other's statement as it is (`OV_rule`), over removals, rotations, two grants again, one connection loss, and the holder dropping its secrets at any point.
 - Not modelled: read and sync levels, forks (readings), filters as messages, listing, more than one sharing point, a hostile peer. The hostile cases are those of today's Hit and answer, unchanged.
 
 ## Rejected
-- **One credential per level** as the end state: still a slot with a replace rule; a third class (a claim key beside a sync proof) or a side switched back needs the next rule.
+- **One credential per level** (as built) as the end state: still a slot with a replace rule; a third class (a claim key beside a sync proof) or a side switched back needs the next rule.
 - **Proven kept past the credential** (as beacons): a secret's trace kept after the node dropped it; a credential held again is tested again at the cost of one Hit.
 - **No served-out close** (an idle outdated open for good): the member would hold a dialed connection up and count for waiting.
 - **Head pushed as state** in place of HeadMoved and Head: a head per sharing point to every peer answered Head, the public's included.
