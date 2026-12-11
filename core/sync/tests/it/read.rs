@@ -1537,7 +1537,7 @@ fn a_peers_entry_stands_as_the_log() {
     }
 }
 
-// spec/sync-judgement.md §3 (Per blob, as spare: B may stand as the body's log, an entry holding
+// spec/sync-judgement.md §3 (Per blob: as spare, B may stand as the body's log, an entry holding
 // the body, no deposit awaiting promotion): an own entry and a pulled one may stand; a peer's
 // deposit may not.
 #[test]
