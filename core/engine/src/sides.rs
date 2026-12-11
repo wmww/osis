@@ -296,6 +296,19 @@ const SIDES_MAX: usize = 64;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Readings {
     things: BTreeMap<Tid, Vec<Reading>>,
+    /// The things whose trial refused (`Engine::trial_sides`): set aside, judged by no reading
+    /// until what the trial read moves.
+    refused: BTreeSet<Tid>,
+}
+
+/// How a thing stands in `Readings`.
+enum Listed<'a> {
+    /// Not listed: judged by this node's own reading.
+    No,
+    /// Listed, a trial of it refused: set aside (`Readings::refused`).
+    Refused,
+    /// Listed with these readings.
+    Readings(&'a [Reading]),
 }
 
 /// One side's reading of a thing kept in a blind store: its head, what it takes of what admits an entry
@@ -320,20 +333,30 @@ pub(crate) enum Admits {
 }
 
 impl Readings {
-    /// `g`'s readings where it is listed (more than its own reading may judge it).
-    fn of(&self, g: &Tid) -> Option<&[Reading]> {
-        self.things.get(g).map(Vec::as_slice)
+    /// How `g` is listed (more than its own reading may judge it).
+    fn of(&self, g: &Tid) -> Listed<'_> {
+        match self.things.get(g) {
+            Some(rs) => Listed::Readings(rs),
+            None if self.refused.contains(g) => Listed::Refused,
+            None => Listed::No,
+        }
     }
 
     /// Whether `g` is listed: kept in a blind store in the reach of a fork held here.
     pub(crate) fn lists(&self, g: &Tid) -> bool {
-        self.things.contains_key(g)
+        self.things.contains_key(g) || self.refused.contains(g)
+    }
+
+    /// Whether a trial of `g` refused: nothing acts on its head (`Engine::unit_head`).
+    pub(crate) fn refuses(&self, g: &Tid) -> bool {
+        self.refused.contains(g)
     }
 
     /// `g`'s head judged by its readings (spec/sync-store.md §3 Head): every reading's head
-    /// epochs. `own`, the head of this node's own reading, where `g` is not listed.
+    /// epochs. `own`, the head of this node's own reading, where `g` is not listed or refused (a
+    /// head established by none, `Engine::unit_head`).
     pub(crate) fn head(&self, g: &Tid, own: Head) -> Head {
-        let Some(rs) = self.of(g) else { return own };
+        let Listed::Readings(rs) = self.of(g) else { return own };
         let sync = rs.iter().flat_map(|r| r.head.sync.iter().cloned()).collect();
         let write = rs.iter().flat_map(|r| r.head.write.iter().copied()).collect();
         Head::new(*g, sync, write)
@@ -344,8 +367,13 @@ impl Readings {
     /// head, or none takes it. Invariant (notes/forks-principle.md, The store): a side deletes
     /// only what it takes, so a party removed on one side deletes nothing only the other takes.
     /// With one reading, any head write key: the store verified `key` is one.
+    /// Refused, none is taken.
     pub(crate) fn deletes(&self, g: &Tid, key: &osis_crypto::VerifyingKey, by: &Admits) -> bool {
-        let Some(rs) = self.of(g) else { return true };
+        let rs = match self.of(g) {
+            Listed::No => return true,
+            Listed::Refused => return false,
+            Listed::Readings(rs) => rs,
+        };
         let takes = |r: &Reading| match by {
             Admits::Key(k) => r.keys.contains(k),
             Admits::Commit(c) => r.gives.contains(c),
@@ -560,13 +588,14 @@ impl crate::engine::Engine {
         Ok(self.readings()?.deletes(g, key, &by))
     }
 
-    /// `g`'s head here judged by its readings (`Readings::head`, spec/sync-store.md §3 Head).
-    /// Derived once per write of what it reads (`Core::unit_heads`), a destroyed thing's too.
+    /// `g`'s head here judged by its readings (`Readings::head`, spec/sync-store.md §3 Head):
+    /// established by none where a trial of it refused (`Readings::refused`). Derived once per
+    /// write of what it reads (`Core::unit_heads`), a destroyed thing's too.
     pub fn unit_head(&mut self, g: &Tid) -> Result<Option<crate::sync::UnitHead>> {
         osis_base::memo::Memo::get_in(self, |e| &e.core.unit_heads, g, |e| {
             let Some(o) = in_view(|| e.read(|tx| crate::per_unit::heads::unit_head_now(tx, g)))? else { return Ok(None) };
             let readings = e.readings()?;
-            Ok(Some(crate::sync::UnitHead { head: Arc::new(readings.head(g, (*o.head).clone())), established: o.established }))
+            Ok(Some(crate::sync::UnitHead { head: Arc::new(readings.head(g, (*o.head).clone())), established: o.established && !readings.refuses(g) }))
         })
     }
 
@@ -577,11 +606,12 @@ impl crate::engine::Engine {
     }
 
     /// `holder`'s role on `g` by `g`'s readings: the highest any gives it (spec/sync-opens.md §4
-    /// What a request is answered, §6 Served out).
+    /// What a request is answered, §6 Served out); none where a trial of it refused.
     pub(crate) fn view_role(&mut self, g: &Tid, holder: &Tid) -> Result<Option<osis_base::Role>> {
         Ok(match self.readings()?.of(g) {
-            Some(rs) => rs.iter().filter_map(|r| r.roles.get(holder).copied()).max(),
-            None => self.core.role_now(holder, g),
+            Listed::Readings(rs) => rs.iter().filter_map(|r| r.roles.get(holder).copied()).max(),
+            Listed::Refused => None,
+            Listed::No => self.core.role_now(holder, g),
         })
     }
 
@@ -589,23 +619,23 @@ impl crate::engine::Engine {
     /// served its epoch's superseding entries in every reading).
     pub(crate) fn view_lineages(&mut self, g: &Tid) -> Result<Vec<crate::sync::set::Lineage>> {
         Ok(match self.readings()?.of(g) {
-            Some(rs) => rs.iter().map(|r| r.lineage.clone()).collect(),
-            None => self.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).into_iter().collect(),
+            Listed::Readings(rs) => rs.iter().map(|r| r.lineage.clone()).collect(),
+            Listed::Refused => Vec::new(),
+            Listed::No => self.core.epochs(g).map(|ep| crate::sync::set::Lineage::of(&ep)).into_iter().collect(),
         })
     }
 
     /// Whether held commit `c` gives anything held (`Meta::gives`; spec/validity.md §4 What
     /// gives), by the readings of the things it has role entries on: where one is listed, on some
-    /// reading of it.
+    /// reading of it (one whose trial refused has none).
     pub fn gives(&mut self, c: &CommitId) -> Result<bool> {
         let Some(m) = self.core.ix.commits.get(c) else { return Ok(false) };
         let things: Vec<Tid> = m.view.aspects.iter().map(|a| a.tid).collect();
         let readings = self.readings()?;
-        let listed: Vec<&[Reading]> = things.iter().filter_map(|t| readings.of(t)).collect();
-        if listed.is_empty() {
+        if !things.iter().any(|t| readings.lists(t)) {
             return Ok(self.core.ix.commits.get(c).is_some_and(|m| m.gives()));
         }
-        Ok(listed.iter().any(|rs| rs.iter().any(|r| r.gives.contains(c))))
+        Ok(things.iter().any(|t| matches!(readings.of(t), Listed::Readings(rs) if rs.iter().any(|r| r.gives.contains(c)))))
     }
 
     /// `readings` derived anew: per thing kept in a blind store that forks reach, grouped by the forks
@@ -636,7 +666,11 @@ impl crate::engine::Engine {
                     continue;
                 }
                 let trial: Vec<(WriteId, Holder, bool)> = forks.iter().zip(&w.trust).map(|((op, h, _), t)| (*op, *h, *t)).collect();
-                let r = self.trial_sides(&trial, |tx| trial_reading(tx, &served))??;
+                // a trial refusing sets its things aside, each judged by no reading
+                let Some(r) = self.trial_sides(&trial, |tx| trial_reading(tx, &served))? else {
+                    out.refused.extend(served);
+                    continue;
+                };
                 for (g, (head, keys, gives, lineage)) in r {
                     let roles = roles_on(&self.core, w, &g);
                     let x = Reading { head, keys, gives, lineage, roles };
@@ -646,7 +680,7 @@ impl crate::engine::Engine {
                     }
                 }
             }
-            for g in &unread {
+            for g in unread.iter().filter(|g| !out.refused.contains(g)) {
                 let rs = per.remove(g).unwrap_or_default();
                 let rs = match rs.is_empty() {
                     false => rs,
@@ -720,14 +754,23 @@ impl crate::engine::Engine {
     /// store). Invariant: nothing of the trial stays (the transaction rolls back, and what
     /// `apply::take_in` took from the waits and the held set's queues is put back), so a trial
     /// changes no reading.
-    pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> T) -> Result<T> {
+    ///
+    /// A trial re-takes what peers wrote under another side, outside any unit's transaction:
+    /// its refusal (any error but the store's, in the switch or in `f`) is no fault of the
+    /// caller's but the trial's, told and `None`, so no peer's data makes a read that trials
+    /// fail (notes/sync-driver.md, Failures). Invariant (security): `Err` is a store failure.
+    pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<Option<T>> {
         let waits = self.core.waits.clone();
         let pend = self.core.pend.clone();
         let drops = self.core.tables.drops.clone();
         let queues = self.core.ix.held.queues();
         let mut out = None;
+        let planted = self.core.trial_fault;
         let r = self.run(|tx| {
             choose_in(tx, sides)?;
+            if planted {
+                return Err(Error::Corrupt("a trial's fault (planted)"));
+            }
             out = Some(f(tx));
             // rolled back
             Err::<(), _>(Error::Misuse("trial"))
@@ -736,10 +779,19 @@ impl crate::engine::Engine {
         self.core.pend = pend;
         self.core.tables.drops = drops;
         self.core.ix.held.requeue(queues);
-        match (out, r) {
-            (Some(v), _) => Ok(v),
+        let r = match (out, r) {
+            (Some(v), _) => v,
             (None, Err(e)) => Err(e),
             (None, Ok(())) => Err(Error::Misuse("trial")),
+        };
+        match r {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e.is_store() => Err(e),
+            Err(e) => {
+                let things = sides.iter().filter_map(|(w, _, _)| self.core.timelines().grant_op(w).map(|x| x.2)).collect();
+                crate::apply::tell_fault(&mut self.core, None, things, &e);
+                Ok(None)
+            }
         }
     }
 

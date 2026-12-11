@@ -414,7 +414,7 @@ fn a_trial_switch_reads_the_other_side_and_leaves_nothing() {
     let (op, holder) = e.fork_of(w).unwrap();
     let before = (e.side_of(w), e.roster(&t));
     let a = ps[A];
-    let inside = e.trial_sides(&[(osis_perm::WriteId(w, op), holder, false)], |tx| (tx.core.ix.pending.contains_key(&c), tx.core.roster_of(&t).contains_key(&a))).unwrap();
+    let inside = e.trial_sides(&[(osis_perm::WriteId(w, op), holder, false)], |tx| Ok((tx.core.ix.pending.contains_key(&c), tx.core.roster_of(&t).contains_key(&a)))).unwrap().unwrap();
     assert_eq!(inside, (true, true), "on a's side: the write waits and a stands");
     assert_eq!((e.side_of(w), e.roster(&t)), before, "the side and roster as before");
     assert!(!e.core.ix.pending.contains_key(&c));

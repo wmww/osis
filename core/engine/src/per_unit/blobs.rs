@@ -777,7 +777,7 @@ impl Engine {
         let forever = |a: &crate::engine::AspectView| !h.memory && osis_commit::retention::fixed_purge_by(a.ak.as_str()).is_none() && crate::retention::history::of(&self.core, &a.tid, &a.ak).forever(h.ts);
         if out.is_empty() && (h.purges || h.aspects.iter().any(forever)) {
             let on = |core: &crate::engine::Core, t: &Tid| ctx.holds(t) && core.keys_open(&ctx.unit.tid, t);
-            if self.run(|tx| crate::retention::lasting(tx, &id, &on))?
+            if self.read(|tx| crate::retention::lasting(tx, &id, &on))?
                 && let Some(blind) = self.core.ix.commits.get(&id).map(|m| m.header.blind)
             {
                 out.push(Body { commit: id, parts: Vec::new(), expires: None, blind, plaintext: Vec::new(), order: h.ts.to_u64().max(1), to_unit: false });

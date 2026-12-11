@@ -526,8 +526,7 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
     let things: Vec<Tid> = if b.header.kind.is_role() { b.header.aspects.iter().map(|a| a.tid).collect() } else { Vec::new() };
     match tx.step(Step::Commit, |tx| ingest_blob(tx, b, Origin::Remote)) {
         Ok(out) => Ok(Some(out)),
-        // one bad commit never rolls back the round beside it (`set_aside`)
-        Err(e) if e.is_fault() => Ok(Some(set_aside(tx, &id, None, &e)?)),
+        Err(e) if e.is_store() => Err(e),
         Err(e) if e.class() == ErrorClass::BadInput => {
             drop_pending(tx, &id)?;
             keys::forget_unchecked(tx, &id)?;
@@ -536,7 +535,9 @@ fn retry_pending(tx: &mut Tx<'_>, id: CommitId, b: CommitBlob) -> Result<Option<
             tx.core.events.diagnostic(Diagnostic { kind: DiagnosticKind::BadInput, tids: Vec::new(), commit: Some(id), peer: None, detail: e.to_string() }, tx.core.mono);
             Ok(None)
         }
-        Err(e) => Err(e),
+        // a fault, or what this build cannot read: one commit never rolls back the round beside
+        // it (`set_aside`), examined again at the next open
+        Err(e) => Ok(Some(set_aside(tx, &id, None, &e)?)),
     }
 }
 

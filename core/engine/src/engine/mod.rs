@@ -1126,6 +1126,10 @@ pub struct Core {
     /// bytes. Not carried over a reload.
     #[doc(hidden)]
     pub open_fault: BTreeSet<BlobId>,
+    /// Tests (osis-sync's too): a trial switch to another side (`Engine::trial_sides`) faults
+    /// once the switch ran, every time. Not carried over a reload.
+    #[doc(hidden)]
+    pub trial_fault: bool,
     /// Tests: a transaction doing this work (`EndFault`) faults at its end, every time, outside
     /// any step (as end work or a round's shared part erring would). Not carried over a reload.
     #[cfg(test)]
@@ -2091,6 +2095,7 @@ impl Core {
             step_fault: _,
             apply_fault: _,
             open_fault: _,
+            trial_fault: _,
             #[cfg(test)]
             end_fault: _,
             #[cfg(test)]
@@ -2331,6 +2336,7 @@ impl Core {
             step_fault: None,
             apply_fault: None,
             open_fault: BTreeSet::new(),
+            trial_fault: false,
             #[cfg(test)]
             end_fault: None,
             #[cfg(test)]

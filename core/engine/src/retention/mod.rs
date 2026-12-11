@@ -1304,6 +1304,34 @@ pub(crate) fn expire_waiting(tx: &mut Tx<'_>, id: &CommitId, pending: &osis_comm
     Ok(())
 }
 
+/// `Engine::forget_commits` in `tx`.
+fn forget_in(tx: &mut Tx<'_>, cs: &[CommitId]) -> Result<()> {
+    crate::apply::run_batched(tx, |tx| {
+        let mut aspects = BTreeSet::new();
+        for c in cs {
+            // a memory commit's is memory work (`forgettable`: one kept for an invalid part)
+            let memory = tx.is_memory_commit(c);
+            tx.in_class(memory, |tx| {
+                let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
+                aspects.extend(m.header.aspects.iter().map(|a| (memory, a.tid, a.ak.clone())));
+                let held: Vec<(usize, Tid, Ak)> = m.stripped_parts().filter_map(|ai| m.header.aspects.get(ai).map(|a| (ai, a.tid, a.ak.clone()))).collect();
+                for (ai, tid, ak) in held {
+                    drop_part_for(tx, c, ai, DropFor::Destroyed)?;
+                    crate::apply::rebuild(tx, &tid, &ak)?;
+                }
+                crate::apply::unindex_commit(tx, c)
+            })?;
+        }
+        // its copies a held snapshot carries are judged as a commit not held from now on
+        let mut changed = BTreeSet::new();
+        for (memory, tid, ak) in aspects {
+            tx.in_class(memory, |tx| purge::rejudge_carried(tx, &tid, &ak, &mut changed))?;
+        }
+        purged_changed(tx, changed, &mut BTreeSet::new());
+        Ok(())
+    })
+}
+
 impl Engine {
     /// Runs what is due by the wall clock: expiries, purge floors (`T_KEPT`), and a transaction
     /// whose end acts on the verdicts the clock turned (bodies leaving history, `leaving`; live
@@ -1482,33 +1510,20 @@ impl Engine {
     /// Forgets commits `cs`, IDs included: as if they had never applied (`apply::unindex_commit`).
     /// Their leftovers held (`kept_purged`) go first, their aspects rebuilt once at the end
     /// without their gone writes, as at a node that never received them (one rebuild per
-    /// commit made forgetting an aspect's `n` leftovers quadratic).
+    /// commit made forgetting an aspect's `n` leftovers quadratic). The rebuild re-folds what
+    /// peers wrote: each commit is a unit (`Engine::split_units`), one refusing but for the store
+    /// is told and kept, so only a store failure fails the call.
     pub fn forget_commits(&mut self, cs: &[CommitId]) -> Result<()> {
-        self.run(|tx| {
-            crate::apply::run_batched(tx, |tx| {
-                let mut aspects = BTreeSet::new();
-                for c in cs {
-                    // a memory commit's is memory work (`forgettable`: one kept for an invalid part)
-                    let memory = tx.is_memory_commit(c);
-                    tx.in_class(memory, |tx| {
-                        let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
-                        aspects.extend(m.header.aspects.iter().map(|a| (memory, a.tid, a.ak.clone())));
-                        let held: Vec<(usize, Tid, Ak)> = m.stripped_parts().filter_map(|ai| m.header.aspects.get(ai).map(|a| (ai, a.tid, a.ak.clone()))).collect();
-                        for (ai, tid, ak) in held {
-                            drop_part_for(tx, c, ai, DropFor::Destroyed)?;
-                            crate::apply::rebuild(tx, &tid, &ak)?;
-                        }
-                        crate::apply::unindex_commit(tx, c)
-                    })?;
-                }
-                // its copies a held snapshot carries are judged as a commit not held from now on
-                let mut changed = BTreeSet::new();
-                for (memory, tid, ak) in aspects {
-                    tx.in_class(memory, |tx| purge::rejudge_carried(tx, &tid, &ak, &mut changed))?;
-                }
-                purged_changed(tx, changed, &mut BTreeSet::new());
-                Ok(())
-            })
+        let refused: fn(&Error) -> bool = |e| !e.is_store();
+        self.in_step(|e| match e.run(|tx| forget_in(tx, cs)) {
+            Err(err) if refused(&err) => {
+                let aside = |e: &mut Engine, c: CommitId, err: Error| {
+                    crate::apply::tell_fault(&mut e.core, Some(c), Vec::new(), &err);
+                    Ok(())
+                };
+                e.split_units(cs.to_vec(), err, refused, |tx, cs| forget_in(tx, &cs), aside).map(drop)
+            }
+            r => r,
         })
     }
 

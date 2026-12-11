@@ -803,7 +803,19 @@ impl Engine {
             return Ok(None);
         }
         let forgettable = self.forgettable(c)?;
-        let drops = if forgettable { Vec::new() } else { self.covered_drops(c)? };
+        // the cover judged on what peers wrote: refusing but for the store, `c` drops nothing
+        // until what it read moves (told)
+        let drops = match forgettable {
+            true => Vec::new(),
+            false => match self.covered_drops(c) {
+                Ok(d) => d,
+                Err(e) if e.is_store() => return Err(e),
+                Err(e) => {
+                    crate::apply::tell_fault(&mut self.core, Some(*c), Vec::new(), &e);
+                    Vec::new()
+                }
+            },
+        };
         Ok(Some(HeldFate { forgettable, drops: Arc::new(drops) }))
     }
 

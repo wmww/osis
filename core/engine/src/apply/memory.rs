@@ -115,11 +115,13 @@ impl Engine {
                 continue;
             }
             // a node that may not write the aspect leaves it to the authors
+            // each aspect a unit: one refusing but for the store is told, and leaves `fallen`
+            // until it falls again (a held part's state is what peers wrote: no refusal of it
+            // fails the tick)
             match self.snapshot(tid, ak) {
                 Ok(_) | Err(Error::Permission { .. }) => {}
-                // told; the aspect leaves `fallen` until it falls again
-                Err(e) if e.is_fault() => crate::apply::tell_fault(&mut self.core, None, vec![*tid], &e),
-                Err(e) => return Err(e),
+                Err(e) if e.is_store() => return Err(e),
+                Err(e) => crate::apply::tell_fault(&mut self.core, None, vec![*tid], &e),
             }
         }
         self.core.fallen.retain(|x| !out.contains(x));

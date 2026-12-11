@@ -110,6 +110,22 @@ fn a_store_serves_every_side_of_a_fork_plain() {
     seeds.run("a_store_serves_every_side_of_a_fork_plain", |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), fork_store);
 }
 
+// notes/sync-driver.md, Failures (security: no peer's data closes a node): a store whose trial
+// of a side refuses (`Core::trial_fault`) sets T aside, its head established by none, and stays
+// open. Fails with the trial's refusal an error of the reads judging T's head (`Engine::unit_head`):
+// a sync step fails and closes the store.
+#[test]
+fn a_refused_trial_sets_its_thing_aside_and_the_store_stays_open() {
+    let (mut w, (t, _, _)) = crate::harness::fixture_with("forks::fork", fork);
+    w.engine(2).core.trial_fault = true;
+    for m in [0, 1] {
+        w.rejoin(m, 2);
+    }
+    w.run();
+    assert!(!w.engine(2).closed(), "the store stays open");
+    assert!(w.engine(2).unit_head(&t).unwrap().is_some_and(|o| !o.established), "T set aside");
+}
+
 /// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and removes it.
 fn rotate_once(w: &mut World, i: usize) {
     let k = w.history.things.len();

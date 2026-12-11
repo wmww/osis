@@ -1044,10 +1044,11 @@ impl Engine {
     /// hold count dead: superseded, purged or expired ones, and those of deltas invalid here or
     /// undone (stripped from the state; live again once a validity flip or a redo puts them
     /// back). Any write counts: resets (a tombstone's, for its remover) and gone writes
-    /// too. A memo (`Core::live_bodies`): a hit runs no transaction.
+    /// too. A memo (`Core::live_bodies`), read as a read (`Engine::read`): no transaction's end runs
+    /// under it.
     pub fn delta_live(&mut self, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<bool> {
         let key = (*c, *tid, ak.clone());
-        osis_base::memo::Memo::get_in(self, |e| &e.core.live_bodies, &key, |e| e.run(|tx| delta_live_read(tx, &key)))
+        osis_base::memo::Memo::get_in(self, |e| &e.core.live_bodies, &key, |e| e.read(|tx| delta_live_read(tx, &key)))
     }
 
     /// The lowest `ts` among the writes the held body of aspect `ak` of `c` carries (`None`: not
