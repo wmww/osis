@@ -3,9 +3,9 @@
 //! set (`kept`), which `sync/certified.rs` reads.
 //!
 //! A function of the copies (commit, thing) a node holds and of each unit's things: the least set
-//! the closure rules give over them. Changes come in by call (`add`, `forget`, `open_path`, `join`,
+//! the closure rules give over them. Changes come in by call (`add`, `forget`, `join`,
 //! `leave`, `add_unit`, `remove_unit`); each extends the closure from what it adds, or closes again from the unit's seeds
-//! where it can shrink it. `from_scratch` is the same closure from nothing. Generic over the thing
+//! where it can shrink it. `from_scratch_counted` is the same closure from nothing. Generic over the thing
 //! (`T`) and commit (`C`) types, a test world's as well as the engine's.
 //!
 //! The closure (E1, notes/evidence-derivation.md, The rule): a member brings every held grant write on each
@@ -289,12 +289,8 @@ where
         self.units.get(unit).map(|s| &s.atoms.edges)
     }
 
-    /// S's evidence computed from nothing over the held copies (the same closure).
-    pub fn from_scratch(&self, unit: &S) -> Option<Required<C, T, H>> {
-        self.from_scratch_counted(unit).map(|r| r.0)
-    }
 
-    /// `from_scratch` with the work it did.
+    /// S's evidence computed from nothing over the held copies (the same closure), with the work it did.
     pub fn from_scratch_counted(&self, unit: &S) -> Option<(Required<C, T, H>, Counts)> {
         let mut counts = Counts::default();
         let cl = self.closed_counted(unit, &mut counts)?;
@@ -524,27 +520,6 @@ where
         }
     }
 
-    /// Part `i` of copy `c` now knows its path (its split entry opened here).
-    pub fn open_path(&mut self, c: &CopyId<C, T>, i: usize, hops: Vec<Edge<T, H>>) {
-        let Some(p) = self.ix.copies.get_mut(c).and_then(|ps| ps.get_mut(i)) else { return };
-        if p.hops.is_some() {
-            return;
-        }
-        p.hops = Some(hops.clone());
-        self.ix.stamps.moved();
-        self.ix.wrote(Row::Copy(c));
-        let mut todo = Todo::default();
-        for unit in self.thing_units.get(&c.1).cloned().unwrap_or_default() {
-            self.counts.bodies += 1;
-            self.atoms_move(&unit, hops.iter().copied(), true, &mut todo);
-        }
-        for unit in self.member_units.get(c).cloned().unwrap_or_default() {
-            for e in &hops {
-                todo.push(&unit, Item::Edge(*e));
-            }
-        }
-        self.settle(todo);
-    }
 
     // ---- bodies ----
 

@@ -12,10 +12,10 @@ use super::judge::Judge;
 use super::{Engine, State};
 use crate::error::{Error, Result};
 use osis_base::memo;
-use osis_base::{Ak, Link, Role, Tid, Value};
+use osis_base::{Ak, Link, Tid, Value};
 use osis_crdt::{Fragment, PathSeg};
 use osis_perm::Grant;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 /// A committed view (the module doc): cheap to clone, shared by readers on any thread.
@@ -33,8 +33,6 @@ struct Inner {
     at: u64,
     /// The wall clock reads judge at.
     clock: Arc<dyn osis_base::Clock>,
-    /// `Core::sourced_elsewhere` as published.
-    away: Arc<BTreeSet<Tid>>,
 }
 
 impl Engine {
@@ -53,7 +51,6 @@ impl Engine {
             horizon: memo::Horizon::publish(due),
             at: self.core.time.writer(),
             clock: self.clock.clone(),
-            away: self.core.sourced_elsewhere.clone(),
         })))
     }
 }
@@ -107,10 +104,6 @@ impl View {
         self.judged(|st| st.roster(thing))
     }
 
-    /// The role `thing` holds on `t` now as this node acts by it (`Engine::acting_role`).
-    pub fn acting_role(&self, thing: &Tid, t: &Tid) -> Option<Role> {
-        self.judged(|st| st.role_now(thing, t))
-    }
 
     /// The commit that created `tid` (`Engine::creation`).
     pub fn creation(&self, tid: &Tid) -> Option<crate::Creation> {
@@ -127,15 +120,7 @@ impl View {
         self.judged(|st| st.held_epochs(tid))
     }
 
-    /// Whether a client of this node, `thing`, reads `t` here now (`Engine::readable_by`).
-    pub fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
-        !self.0.away.contains(t) && self.judged(|st| st.readable_by(thing, t))
-    }
 
-    /// `role` on `t` as this node can use it now (`Engine::usable_role`).
-    pub fn usable_role(&self, t: &Tid, role: Option<Role>) -> Option<Role> {
-        self.judged(|st| super::secrets::usable_role(st, t, role))
-    }
 
     /// The value of `(tid, ak)` (`Engine::get_within`): at most `max` bytes of the state loaded.
     pub fn get_within(&self, tid: &Tid, ak: &Ak, max: Option<usize>) -> Result<Option<Value>> {

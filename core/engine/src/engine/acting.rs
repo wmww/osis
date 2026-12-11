@@ -15,7 +15,7 @@ use osis_perm::At;
 use std::collections::BTreeSet;
 
 impl crate::engine::State {
-    /// Whether a client of this node, `thing`, reads `t` here by its roles: `entitled`, or a kept
+    /// Whether a client of this node, `thing`, reads `t` here by its roles: its keys open `t`, or a kept
     /// copy it reads (`copy_readable_by`).
     pub(crate) fn readable_by(&self, thing: &Tid, t: &Tid) -> bool {
         self.keys_open(thing, t) || crate::rotation::lost::copy_readable_by(self, thing, t)
@@ -41,11 +41,6 @@ impl Engine {
         !self.core.sourced_elsewhere.contains(t) && self.judged(|st| st.readable_by(thing, t))
     }
 
-    /// The permission model's entitlement (spec/sync-judgement.md §1). False for what this node does not
-    /// know.
-    pub fn entitled(&self, thing: &Tid, t: &Tid) -> bool {
-        self.core.keys_open(thing, t)
-    }
 
     /// Fails `Permission` unless `thing` itself may do all of a confined `m`: every aspect's write,
     /// every creation (write on the mint admin). A purge needs write: what it drops receivers

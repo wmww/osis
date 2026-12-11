@@ -127,14 +127,10 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
         self.map.contains_key(k)
     }
     pub fn insert(&mut self, k: K, v: V) -> Option<V> {
-        self.will_set(&k);
+        let added = !self.map.contains_key(&k);
+        self.stamps.wrote_added(&k, true, added);
+        self.wrote_also(&k, added);
         self.map.insert(k, v)
-    }
-    /// Stamps a write setting `k`, present or not.
-    fn will_set(&mut self, k: &K) {
-        let added = !self.map.contains_key(k);
-        self.stamps.wrote_added(k, true, added);
-        self.wrote_also(k, added);
     }
     pub fn remove(&mut self, k: &K) -> Option<V> {
         if self.map.contains_key(k) {
@@ -166,11 +162,6 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
         self.wrote_also(k, false);
         self.map.get_mut(k)
     }
-    /// The value of `k`, inserted from `default` if absent, to change in place.
-    pub fn entry_or(&mut self, k: K, default: impl FnOnce() -> V) -> &mut V {
-        self.will_set(&k);
-        self.map.entry(k).or_insert_with(default)
-    }
     /// Changes the value of `k` (from `default` if absent) by `f`, written only if it changed.
     pub fn upsert(&mut self, k: K, default: impl FnOnce() -> V, f: impl FnOnce(&mut V))
     where
@@ -184,19 +175,6 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
             self.stamps.wrote_added(&k, true, added);
             self.wrote_also(&k, added);
             self.map.insert(k, v);
-        }
-    }
-    pub fn entry_or_default(&mut self, k: K) -> &mut V
-    where
-        V: Default,
-    {
-        self.entry_or(k, V::default)
-    }
-    /// Keeps the entries `f` accepts.
-    pub fn retain(&mut self, mut f: impl FnMut(&K, &V) -> bool) {
-        let gone: Vec<K> = self.map.iter().filter(|(k, v)| !f(k, v)).map(|(k, _)| k.clone()).collect();
-        for k in gone {
-            self.remove(&k);
         }
     }
     pub fn extend(&mut self, it: impl IntoIterator<Item = (K, V)>) {
@@ -301,10 +279,6 @@ impl<T: Ord + Clone + Hash + Send + Sync + 'static> JSet<T> {
         for t in it {
             self.insert(t);
         }
-    }
-    /// The items the running transaction changed.
-    pub fn logged(&self) -> Vec<T> {
-        self.touched.iter().cloned().collect()
     }
 }
 
@@ -625,7 +599,7 @@ mod tests {
     }
 
     // spec: none (internal: notes/engine.md, Derived values). A map's feed gives each key added
-    // since its last read, whatever wrote it: an insert, an entry made, an upsert, a rollback
+    // since its last read, whatever wrote it: an insert, an upsert, a rollback
     // putting back a removed key; a change of a key present gives nothing.
     #[test]
     fn a_maps_feed_gives_the_keys_added() {
@@ -634,9 +608,8 @@ mod tests {
         let mut f = m.feed();
         m.insert(1, 2);
         m.insert(2, 2);
-        *m.entry_or(3, || 3) += 1;
         m.upsert(4, || 0, |v| *v = 4);
-        assert_eq!(f.added(), [2, 3, 4]);
+        assert_eq!(f.added(), [2, 4]);
         m.commit();
         let s = Undoable::start();
         let mark = m.clone();

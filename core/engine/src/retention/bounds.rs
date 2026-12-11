@@ -1014,10 +1014,6 @@ impl Engine {
         Ok(b.iter().map(|x| at_clock(&self.core, *x)).collect())
     }
 
-    /// Whether aspect `a` of `h` is a permanent delta (`history::permanent`).
-    pub fn permanent(&self, h: &Header, a: &osis_commit::AspectEntry) -> bool {
-        super::history::permanent(&self.core, h, a)
-    }
 
     /// From when any node may drop held part `(tid, ak)` of `c` under a held valid writer's
     /// cover or its author's own whole replaces (spec/history.md §4 Out of history, spec/sync-compaction.md
@@ -1072,8 +1068,7 @@ impl Engine {
     }
 
     /// Whether `c` is known with an aspect `(tid, ak)` whose body is neither dropped nor held as
-    /// its leftover (`Meta::body_gone`): true for a missing part too (`Engine::aspect_dump` shows
-    /// which).
+    /// its leftover (`Meta::body_gone`): true for a missing part too.
     pub fn body_not_dropped(&self, c: &CommitId, tid: &Tid, ak: &Ak) -> bool {
         let Some(m) = self.core.ix.commits.get(c) else { return false };
         m.aspect(tid, ak).is_some_and(|ai| !m.body_gone(ai))

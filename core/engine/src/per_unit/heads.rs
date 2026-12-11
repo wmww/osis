@@ -2,7 +2,7 @@
 //! §2): who may read a thing, a thing's head, and the things followed by links and locators.
 
 use osis_base::memo::Stamped;
-use crate::engine::{Core, Engine, Tx};
+use crate::engine::{Core, Tx};
 use crate::error::Result;
 use osis_base::{Tid, Role};
 use crate::sync::UnitHead;
@@ -135,16 +135,6 @@ impl crate::engine::State {
         }
         role.min(crate::rotation::members::role_for_keys(self, w, x, a))
     }
-}
-
-impl Engine {
-    /// The keyless grants held here, each (target, holder) (spec/keys.md §2 Key access):
-    /// for tests modelling what reads through grants.
-    #[doc(hidden)]
-    pub fn keyless_grants(&self) -> BTreeSet<(Tid, Tid)> {
-        (*self.core.timelines().keyless()).clone()
-    }
-
 }
 
 /// `g`'s head here (spec/sync-store.md §2-§3), where it has units here: where its record is

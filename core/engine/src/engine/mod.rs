@@ -1638,15 +1638,10 @@ impl Core {
         self.purges_moved.extend(c.walk.purges.iter().cloned());
     }
 
-    /// The commits of `index` (by (thing, author)) on `under` by `authors`: O(the things and their
-    /// authors), not their product.
-    fn by_authors<'a>(index: &'a JSetMap<(Tid, Tid), CommitId>, under: &'a BTreeSet<Tid>, authors: &'a BTreeSet<Tid>) -> impl Iterator<Item = CommitId> + 'a {
-        under.iter().flat_map(move |t| run_of(index, *t).filter(|(a, _)| authors.contains(a)).flat_map(|(_, s)| s.iter().copied()))
-    }
-
-    /// The commits on `under` by `authors` (`rejudge_once`), and those acting for one of `under`.
+    /// The commits on `under` by `authors` (`rejudge_once`): O(the things and their authors), not
+    /// their product.
     pub(crate) fn authored_under<'a>(&'a self, under: &'a BTreeSet<Tid>, authors: &'a BTreeSet<Tid>) -> impl Iterator<Item = CommitId> + 'a {
-        Self::by_authors(&self.ix.by_thing, under, authors)
+        under.iter().flat_map(move |t| run_of(&self.ix.by_thing, *t).filter(|(a, _)| authors.contains(a)).flat_map(|(_, s)| s.iter().copied()))
     }
 
     /// Every keyset of thing `m` an invalid `keys.0` body writes (`Indexes::keysets_invalid`).

@@ -33,18 +33,6 @@ impl Engine {
         self.core.waits.untaken_len()
     }
 
-    /// The grant writes held role commit `id` makes (none while a reset names a write not held,
-    /// `validity::grant_writes_of`, nor for a split commit): the applied ones (`ix.held`).
-    #[doc(hidden)]
-    pub fn grant_writes(&mut self, id: &CommitId) -> Result<Vec<osis_perm::GrantOp>> {
-        let id = *id;
-        self.read(|tx| {
-            let Some(v) = tx.core.ix.commits.get(&id).filter(|m| matches!(m.header.path, osis_commit::Paths::One(_))).map(|m| m.view.clone()) else { return Ok(Vec::new()) };
-            let parts = crate::apply::perm_parts(tx, &id)?;
-            let per = crate::apply::validity::grant_writes_of(tx.core, &v, &id, &parts);
-            Ok(if per.iter().all(|x| x.2) { per.into_iter().flat_map(|x| x.1).collect() } else { Vec::new() })
-        })
-    }
 
     /// Tests only: rotates `roles` of `a` boxing every holder this node would but `skip`, as a
     /// rotation that left them out (a holder left out of a rotation, spec/sync-status.md §4
@@ -646,24 +634,6 @@ impl Engine {
         self.run(current)
     }
 
-    /// Every known commit naming `(tid, ak)` with its part's status (dropped, missing, valid,
-    /// covered by), then the aspect's state. Failure detail (the sim's divergence dump).
-    #[doc(hidden)]
-    pub fn aspect_dump(&mut self, tid: &Tid, ak: &Ak) -> String {
-        use std::fmt::Write;
-        let mut out = String::new();
-        for (c, m) in self.core.ix.commits.iter() {
-            let Some(ai) = m.aspect(tid, ak) else { continue };
-            let h = &m.header;
-            let dropped = m.dropped(ai);
-            let missing = m.missing(ai);
-            let valid = m.valid().get(ai).copied().unwrap_or(true);
-            let _ = writeln!(out, "  {c:?} {:?} by {} ts {:?}: dropped {:?} missing {missing} valid {valid} covered by {:?}", h.kind, h.author, h.ts, dropped.is_some(), dropped.map(|d| &d.covered_by));
-        }
-        let state = self.state(tid, ak).map(|s| format!("{s:?}")).unwrap_or_else(|e| format!("error {e}"));
-        let _ = writeln!(out, "  state {state}");
-        out
-    }
 
     /// Rebuilds the state of `(tid, ak)` from its held bodies and current state, as a validity
     /// flip does (tests: equals the state kept incrementally).
