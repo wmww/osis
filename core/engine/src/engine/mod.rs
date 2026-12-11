@@ -1068,12 +1068,13 @@ pub struct Core {
     pub(crate) unchecked_tx: bool,
     /// Debug builds: the aspects valid whole joins or covered drops changed since the rebuild
     /// check last read them (`apply::check_rebuilt`), checked at the end of the engine's history
-    /// (`Engine::checked_states`). A copy starts empty: its original checks their shared past.
+    /// (`Engine::checked_states`). A copy keeps them, but where it owes its original's whole check
+    /// (`Engine::test_copy`).
     #[cfg(debug_assertions)]
     pub(crate) unchecked_states: BTreeSet<(Tid, Ak)>,
     /// Debug builds: the aspects whose history rows a transaction wrote or should have written
     /// since the row check last read them (`retention::leaving::rows_exact`), checked at the end
-    /// of the engine's history. A copy starts empty, as for `unchecked_states`.
+    /// of the engine's history. A copy keeps them, as for `unchecked_states`.
     #[cfg(debug_assertions)]
     pub(crate) unchecked_rows: BTreeSet<(Tid, Ak)>,
     /// Debug builds: what a load from the commit records read of each role commit's grant writes
@@ -1283,10 +1284,6 @@ impl Core {
     pub(crate) fn test_copy(&self) -> Core {
         let mut c = self.clone();
         c.commit_listeners = None;
-        #[cfg(debug_assertions)]
-        c.unchecked_states.clear();
-        #[cfg(debug_assertions)]
-        c.unchecked_rows.clear();
         c
     }
 }
@@ -3916,18 +3913,25 @@ impl Engine {
     #[cfg(debug_assertions)]
     fn whole_check_due(&self) -> bool {
         let pasts = self.pasts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        self.rolled_back || pasts.all.iter().any(|p| !p.load(std::sync::atomic::Ordering::Relaxed)) || self.changed_since_whole > 0 && self.changed_since_whole >= self.core.ix.commits.len() as u64
+        self.own_whole_due() || pasts.all.iter().any(|p| !p.load(std::sync::atomic::Ordering::Relaxed))
     }
 
-    /// Debug builds: the pasts a copy of this engine starts with: this one's and, where its
-    /// history is not wholly checked, the past up to now, shared with every copy taken since its
-    /// last transaction.
+    /// Debug builds: whether this engine's own work since the whole index check last ran owes it
+    /// (`whole_check_due`, pasts shared with copies aside).
+    #[cfg(debug_assertions)]
+    pub(crate) fn own_whole_due(&self) -> bool {
+        self.rolled_back || self.changed_since_whole > 0 && self.changed_since_whole >= self.core.ix.commits.len() as u64
+    }
+
+    /// Debug builds: the pasts a copy of this engine starts with: this one's and, where its own
+    /// work owes the whole check (`own_whole_due`), the past up to now, shared with every copy
+    /// taken since its last transaction.
     #[cfg(debug_assertions)]
     pub(crate) fn pasts_for_copy(&self) -> std::sync::Mutex<Pasts> {
         let mut mine = self.pasts.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         mine.all.retain(|p| !p.load(std::sync::atomic::Ordering::Relaxed));
         let mut all = mine.all.clone();
-        if mine.current.is_none() && (self.changed_since_whole > 0 || self.rolled_back || self.index_unchecked) {
+        if mine.current.is_none() && self.own_whole_due() {
             let p = Arc::new(std::sync::atomic::AtomicBool::new(false));
             mine.all.push(p.clone());
             mine.current = Some(p);

@@ -75,7 +75,22 @@ impl Engine {
     /// world copy (`osis_base::copying`) to copy several nodes and what they share as one.
     #[doc(hidden)]
     pub fn test_copy(&self, clock: std::sync::Arc<dyn osis_base::Clock>) -> Result<Engine> {
+        // the end checks' debt (`end_checks`): where this one's work owes the whole check, the
+        // copies share it as a past, checked once by whichever ends first (`pasts_for_copy`: a
+        // cached world's original never ends); else each copy owes what changed since, as this
+        // one does, checked in proportion to it
+        #[cfg(debug_assertions)]
+        let inherits = !self.own_whole_due();
         osis_base::copying::copying(|| {
+            #[cfg(debug_assertions)]
+            let mut core = self.core.test_copy();
+            #[cfg(not(debug_assertions))]
+            let core = self.core.test_copy();
+            #[cfg(debug_assertions)]
+            if !inherits {
+                core.unchecked_states.clear();
+                core.unchecked_rows.clear();
+            }
             Ok(Engine {
                 instance: self.instance,
                 store: self.store.test_copy()?,
@@ -89,17 +104,16 @@ impl Engine {
                 loads: self.loads,
                 store_rng: self.store_rng.test_copy(),
                 rng: self.rng.test_copy(),
-                core: self.core.test_copy(),
+                core,
                 eph: self.eph.clone(),
                 clock,
                 cfg: self.cfg.clone(),
-                // their shared past is checked once, by whichever ends first (`pasts`)
                 #[cfg(debug_assertions)]
-                index_unchecked: false,
+                index_unchecked: inherits && self.index_unchecked,
                 #[cfg(debug_assertions)]
                 verdicts_unchecked: false,
                 #[cfg(debug_assertions)]
-                changed_since_whole: 0,
+                changed_since_whole: if inherits { self.changed_since_whole } else { 0 },
                 #[cfg(debug_assertions)]
                 rolled_back: false,
                 #[cfg(debug_assertions)]
