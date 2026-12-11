@@ -411,50 +411,17 @@ fn a_sync_holder_takes_the_sync_secret_in_any_order() {
     }
 }
 
-// spec/keys.md §15 (No secret taken back: a node holds the secrets its roles give it, and
-// no others, whatever order commits arrive in): admins A (0) and B (1) and writer M (2) grant and remove reader N (3),
-// rotate, remove M and write, syncing among themselves at random, then settle; N and O (4, never
-// granted) receive nothing of `g` until the end, then every commit in a random order (each
-// again, as node-sync fetches what it threw out, until nothing applies; the lost-access trigger
-// run after each), every other order with `g`'s oldest commits (its creation among them) last,
-// so what waits for them is read as pending and released together. N holds the secrets of `g`
-// it holds receiving them in order: every current read epoch as a reader, nothing once removed;
-// O holds none. Packages travel unsealed here, so what a node can read is what it holds
-// secrets for. Fails when a pending read hides a kept-out box from `flows::retake`, without
-// `retake`, or with boxes taken past `may_take_role`. The quick size (a property): seeds 0..5.
-#[test]
-#[ignore = "property"]
-fn arrival_order_holds_alike_plain() {
-    osis_base::testenv::run_seeds("rotation::tests::arrival_order_holds_alike_plain", &(0..5).collect::<Vec<u64>>(), false, arrival_replay, arrival_order);
-}
-
-/// Small size (a tenth of large) or large under `OSIS_FULL=1`; seeds: OSIS_ARRIVAL_START,
-/// OSIS_ARRIVAL_SEEDS.
-#[test]
-#[ignore = "property"]
-fn arrival_order_holds_alike_large() {
-    let s = osis_base::testenv::Seeds::from_env("OSIS_ARRIVAL_START", "OSIS_ARRIVAL_SEEDS", osis_base::testenv::large(0..50));
-    s.run("rotation::tests::arrival_order_holds_alike_large", arrival_replay, arrival_order);
-}
-
-fn arrival_replay(s: u64) -> String {
-    format!("OSIS_ARRIVAL_START={s} OSIS_ARRIVAL_SEEDS=1 cargo test -p osis-engine --lib -- --ignored --exact rotation::tests::arrival_order_holds_alike_large")
-}
-
-/// A step of an arrival-order history (`Arrival::play`): peer `by` grants N read, removes N,
-/// rotates read and write boxing A, B, M and N, or removes M; peer `w` writes (at the step's
-/// index); a sync between two peers.
+/// A step of an arrival-order history (`Arrival::play`): peer `by` grants N read, removes N, or
+/// rotates read and write boxing A, B, M and N; a sync between two peers.
 #[derive(Clone, Copy, Debug)]
 enum Step {
     GrantN(usize),
     RemoveN(usize),
     Rotate(usize),
-    RemoveM(usize),
-    Write(usize),
     Sync(usize, usize),
 }
 
-/// The world of `arrival_order_holds_alike_plain`: admins A (0) and B (1) and
+/// An arrival-order world: admins A (0) and B (1) and
 /// writer M (2) of `g` play the steps and settle; N (3) and O (4, never granted) are to receive
 /// every commit A sends each (`lists`, by commit ID; `all`, their union in commit order,
 /// `first_g` the index of `g`'s oldest).
@@ -479,13 +446,11 @@ impl Arrival {
             lp.sync(0, b).unwrap();
         }
         let n = tids[3];
-        for (i, st) in steps.iter().enumerate() {
+        for st in steps {
             match *st {
                 Step::GrantN(by) => drop(lp.peers[by].engine.grant(&g, &n, &grant(Role::Read)).unwrap()),
                 Step::RemoveN(by) => drop(lp.peers[by].engine.lower(&g, &Lowering { holder: n, new: None, retain: None }).unwrap()),
                 Step::Rotate(by) => drop(lp.peers[by].engine.rotate_boxing_only(&[g], &[Role::Read, Role::Write], &tids[..4]).unwrap()),
-                Step::RemoveM(by) => drop(lp.peers[by].engine.lower(&g, &Lowering { holder: tids[2], new: None, retain: None }).unwrap()),
-                Step::Write(w) => put_on(&mut lp, w, g, &format!("k{i}"), i as i64),
                 Step::Sync(a, b) => lp.sync(a, b).unwrap(),
             }
         }
@@ -559,59 +524,6 @@ impl Arrival {
     /// The secrets of `g` peer `i` of `lp` holds.
     fn held(&self, lp: &LocalPeer, i: usize) -> BTreeSet<Key> {
         held_secrets(&lp.peers[i], &[self.g]).into_keys().collect()
-    }
-}
-
-/// One seed of `arrival_order_holds_alike_plain`.
-fn arrival_order(seed: u64) {
-    const ORDERS: usize = 4;
-    let mut rng = Rng(0x9e37_79b9_7f4a_7c15 ^ (seed + 1).wrapping_mul(0x2545_f491_4f6c_dd1d));
-    let (mut n_in, mut m_in) = (false, true);
-    let mut steps = Vec::new();
-    for _ in 0..7 {
-        let by = rng.next(2) as usize;
-        steps.push(match rng.next(6) {
-            0 | 1 if !n_in => {
-                n_in = true;
-                Step::GrantN(by)
-            }
-            0 => {
-                n_in = false;
-                Step::RemoveN(by)
-            }
-            1 | 2 => Step::Rotate(by),
-            3 if m_in => {
-                m_in = false;
-                Step::RemoveM(by)
-            }
-            _ => Step::Write(if m_in && rng.next(2) == 0 { 2 } else { by }),
-        });
-        let (a, b) = (rng.next(3) as usize, rng.next(3) as usize);
-        if a != b {
-            steps.push(Step::Sync(a, b));
-        }
-    }
-    let mut w = Arrival::play(&steps);
-    let base = w.deliver(&(0..w.all.len()).collect::<Vec<_>>());
-    let n_held = w.held(&base, 3);
-    assert!(w.held(&base, 4).is_empty(), "seed {seed}, in order: O holds secrets\n{steps:?}");
-    // a reader holds every current read epoch, a removed one nothing
-    let cur_read: BTreeSet<Key> = base.peers[0].engine.epochs(&w.g).unwrap().read.current().into_iter().map(|e| (w.g, Role::Read, e)).collect();
-    assert!(if w.n_in { cur_read.is_subset(&n_held) } else { n_held.is_empty() }, "seed {seed}, in order: N (a reader {}) holds otherwise than its role gives\n{steps:?}", w.n_in);
-    for k in 0..ORDERS {
-        let mut order: Vec<usize> = (0..w.all.len()).collect();
-        for x in (1..order.len()).rev() {
-            order.swap(x, rng.next(x as u64 + 1) as usize);
-        }
-        if k % 2 == 1 {
-            let cut = w.first_g + 1 + rng.next(3) as usize;
-            order.sort_by_key(|j| *j < cut);
-        }
-        let got = w.deliver(&order);
-        // the property on the seed line, which the gate's known lines match
-        let what = format!("seed {seed} order {k} {order:?}, N in {}", w.n_in);
-        assert_eq!(w.held(&got, 3), n_held, "{what}: N holds otherwise than in order\n{steps:?}");
-        assert!(w.held(&got, 4).is_empty(), "{what}: O holds secrets\n{steps:?}");
     }
 }
 

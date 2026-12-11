@@ -21,7 +21,7 @@ A link counts as the references of the value it reads as, once the node holds it
 ## Keeping it
 - A join notes the difference at the delta's reach before and after (`Fragment::reach`, all a join can change): in a map every record sharing a key with those reached, in a set every element whose value equals one the delta names. O(the reach).
 - A whole write (every rebuild) resyncs the whole state against the rows. A dropped aspect clears its rows. A fire joins or drops its own references, O(the fire). Rollback is the store's savepoint.
-- Checks: debug `refs::check` in `check_rebuilt`; the property `known_references_are_a_scan_of_held_values_plain`; crdt's law that a join changes read values only at its reach.
+- Checks: debug `refs::check` in `check_rebuilt`; crdt's law that a join changes read values only at its reach.
 
 ## History holds (`refs/kept.rs`; spec/data-model.md §8 Held history)
 On a thing whose newest held valid setting has `history_holds_targets`, every strong in a held valid body of a counted aspect (durable, governed by the setting), a held fire's included, holds its target while the body is held; a weak brings nothing. Live bodies count too: one rule, no replaced-at judgement, so the hold is a function of the held set.

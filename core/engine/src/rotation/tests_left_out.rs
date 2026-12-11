@@ -125,91 +125,6 @@ fn a_grant_leaving_its_holder_out_records_it() {
     assert!(!bob_writes_dave_reseals(&mut w), "Q opens what Bob wrote knowing its removal");
 }
 
-/// One step of `left_out_history`.
-#[derive(Clone, Copy, Debug)]
-enum Step {
-    /// Bob grants X read on Y (once, where X holds nothing on Y yet).
-    Grant,
-    /// Bob rotates Y leaving X out with nothing recorded.
-    Unrecorded,
-    /// Bob runs his role duty and writes; the epoch written under is noted.
-    Write,
-    /// Dave takes everything of Bob's but the removal, runs his role duty and re-seals.
-    Dave,
-    /// Bob takes everything of Dave's, runs his role duty and re-seals.
-    Bob,
-    /// Bob takes X's keyset made knowing the removal.
-    Keyset,
-    /// Dave takes everything of Bob's but the removal (X's keyset made knowing it) and rotates Y.
-    DaveRotates,
-}
-
-/// A random history in the world (X holding read on Y or not): no epoch Bob wrote under knowing
-/// the removal is opened by Q from Bob's or Dave's state, whatever Dave was told.
-fn left_out_history(seed: u64) {
-    let mut rng = super::tests::Rng(seed.wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1);
-    let x_on_y = rng.next(2) == 1;
-    let mut w = world(x_on_y);
-    let q = w.lp.peers[Q].engine.tid();
-    let (mut granted, mut written) = (x_on_y, BTreeSet::new());
-    let mut log = Vec::new();
-    for _ in 0..8 {
-        let step = [Step::Grant, Step::Unrecorded, Step::Write, Step::Write, Step::Dave, Step::Bob, Step::Keyset, Step::DaveRotates][rng.next(8) as usize];
-        log.push(step);
-        let lp = &mut w.lp;
-        match step {
-            Step::Grant if !granted => {
-                granted = true;
-                lp.peers[BOB].engine.grant(&w.y, &w.x, &grant(Role::Read)).unwrap();
-            }
-            Step::Grant => {}
-            Step::Unrecorded => {
-                let rot = BTreeSet::from([Role::Sync, Role::Read]);
-                super::tests::rotate_as(lp, BOB, w.y, &rot, &[(w.x, None)]).unwrap();
-            }
-            Step::Write => {
-                lp.role_duties(BOB).unwrap();
-                put_on(lp, BOB, w.y, "k", log.len() as i64);
-                written.insert(newest_read(lp, BOB, w.y).unwrap());
-            }
-            Step::Dave => {
-                send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
-                lp.role_duties(DAVE).unwrap();
-                lp.peers[DAVE].engine.upkeep_after_pass(&w.y).unwrap();
-            }
-            Step::Bob => {
-                send_skipping(lp, DAVE, BOB, &BTreeSet::new());
-                lp.role_duties(BOB).unwrap();
-                lp.peers[BOB].engine.upkeep_after_pass(&w.y).unwrap();
-            }
-            Step::Keyset => send_skipping(lp, P, BOB, &BTreeSet::new()),
-            Step::DaveRotates => {
-                send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
-                super::tests::rotate_as(lp, DAVE, w.y, &BTreeSet::from([Role::Sync, Role::Read]), &[]).unwrap();
-            }
-        }
-        for i in [BOB, DAVE] {
-            let o = openable(&mut w.lp, i, &[w.y], q, w.q_keys.clone());
-            let leak: Vec<_> = written.iter().filter(|e| o.contains(&(w.y, Role::Read, **e))).collect();
-            assert!(leak.is_empty(), "seed {seed}: after {log:?}, Q opens {leak:?} from peer {i}'s state");
-        }
-    }
-}
-
-// spec/keys.md §11 (Encrypting under), §5 (Held keyset), §9 (Established and current), §2 (Key access): the
-// randomized differential: `left_out_history` over a few seeds (a property: seeds 0..24). Fails with an unrecorded epoch
-// blocking nothing, with a record read void for want of its cause, with a grant's tenure or a
-// rotation counted while what its boxes name is not held, and with an epoch taken in while one
-// it lists waits (a grant recording nothing then only costs Bob a rotation,
-// `a_grant_leaving_its_holder_out_records_it`).
-#[test]
-#[ignore = "property"]
-fn left_out_holds_plain() {
-    let name = "rotation::tests_left_out::left_out_holds_plain";
-    let replay = |_: u64| format!("cargo test -p osis-engine --lib -- --ignored --exact {name}");
-    osis_base::testenv::run_seeds(name, &(0..24).collect::<Vec<u64>>(), false, replay, left_out_history);
-}
-
 /// A grant by a reader with may-grant, leaving its holder out, records nothing (a left-out record
 /// needs write, spec/keys.md §4 Boxes) and is written all the same: Bob, a reader of Z with
 /// may-grant, grants X read on Z while X's only keyset he holds is blocked at him (failed: the
@@ -564,6 +479,29 @@ fn a_rotation_recording_a_cause_not_held_waits() {
     assert!(at(lp).waiting && at(lp).established.is_none(), "waits at Dave without the removal");
     removal_alone(lp, DAVE, x, w.rm);
     assert!(at(lp).established.is_some(), "taken in with the removal");
+}
+
+/// X holds read on Y; Bob, knowing the removal, rotates Y recording X left out for it (e1) and
+/// writes under e1, then rotates Y again leaving X out unrecorded (e2, listing e1). Dave, lacking
+/// the removal, holds e1 waiting for its record's cause, and e2 with it: e2's history hands e1 on
+/// (spec/keys.md §9 Established and current). His rotation of Y hands Q nothing Bob wrote (failed:
+/// e2 taken in, Dave sealed X at its old keyset, Q's, under an epoch whose history gives e1).
+#[test]
+fn an_epoch_listing_a_waiting_one_waits() {
+    let mut w = world(true);
+    let (lp, y) = (&mut w.lp, w.y);
+    lp.role_duties(BOB).unwrap();
+    put_on(lp, BOB, y, "k", 1);
+    let e1 = newest_read(lp, BOB, y).unwrap();
+    let rot = BTreeSet::from([Role::Sync, Role::Read]);
+    super::tests::rotate_as(lp, BOB, y, &rot, &[(w.x, None)]).unwrap();
+    let e2 = newest_read(lp, BOB, y).unwrap();
+    send_skipping(lp, BOB, DAVE, &BTreeSet::from([w.rm]));
+    let waits = |lp: &LocalPeer, e: osis_crypto::Epoch| lp.peers[DAVE].engine.epochs(&y).unwrap().read.get(&e).is_some_and(|i| i.waiting && i.established.is_none());
+    assert!(waits(lp, e1) && waits(lp, e2), "e1 and e2 wait at Dave");
+    super::tests::rotate_as(lp, DAVE, y, &rot, &[]).unwrap();
+    let q = lp.peers[Q].engine.tid();
+    assert!(!openable(lp, DAVE, &[y], q, w.q_keys.clone()).contains(&(y, Role::Read, e1)), "Q opens what Bob wrote knowing its removal");
 }
 
 

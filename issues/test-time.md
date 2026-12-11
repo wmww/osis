@@ -18,7 +18,7 @@ Each binary's budget is its line in tools/test_cost.txt; each new default test n
 
 **Over the `test` limit alone** (about 27 G): `apply_order::validity_alike_in_every_arrival_order` 32 G (ingest of about 900 arrivals across its order trees, each a copy's).
 
-**Properties** (CPU-s, one gate, costliest first): roles-model `small_family_holds_large` 368 and `random_worlds_hold_large` 286 (only when roles-model is selected); the world driver `promises_hold_of_any_history_plain` 220-284; osis-sync `forks::a_store_serves_every_side_of_a_fork_plain` 134-139 (4 seeds on 4 threads, so the properties' wall tail at 250-300 s under load); engine `forks::orders_read_alike_large` 62-79 and `_plain` 26; perm `paths_purge_agree_large` 49; the engine rotation fix differentials about 190 together. The properties still to plant: notes/test-design.md, Target.
+**Properties** (CPU-s, one gate, costliest first): roles-model `small_family_holds_large` 368 and `random_worlds_hold_large` 286 (only when roles-model is selected); the world driver `promises_hold_of_any_history_plain` 220-284; osis-sync `forks::a_store_serves_every_side_of_a_fork_plain` 134-139 (4 seeds on 4 threads, so the properties' wall tail at 250-300 s under load); engine `forks::orders_read_alike_large` 62-79 and `_plain` 26; perm `paths_purge_agree_large` 49. The fix differentials whose controls default tests catch went (about 140 CPU-s, the incremental-against-afresh checks with them); the three left and why: notes/test-design.md, Target.
 
 ## Levers, by evidence
 1. **osis-sync per-delivery work** (issues/derived-state-recomputed.md): every step settles the node (`driver::Node::settle`, about two thirds of a delivery; `Read::settle` 28%, `Follow::settle` 9%, `Status::settle` 11%), about 10 M instructions a message in debug. osis-chat's relay test, 867 messages among four nodes, is 10 G of it. `may_log` reads roles through `held::Timelines::role_now`, which stamps every holder's read, so any holder's role change moves every `may_log` under the unit.
@@ -30,7 +30,7 @@ Each binary's budget is its line in tools/test_cost.txt; each new default test n
 7. **Allocation**: glibc's malloc family is 10-21% of self samples; ours to cut: `Value` trees for epochs and schema reads, fragment clones, `kdf_key` formatting per call.
 8. **Each CLI call opens the store** and judges every held body (issues/start-cost-grows-with-held.md), so a CLI test of k calls is O(k²).
 9. **Fixed-seed loops in default tests** (engine lib `engine::pages` `seq_placement_differential_*`, 10-20 G each): a pinned sample of a property; plant its rule's code with `tools/mutate.py`, keep a hand test for what it alone catches, delete it.
-10. **Properties whose controls default tests catch** go (notes/test-design.md, Target, step 1): plant each named control with `tools/mutate.py` against the crate's default tests, narrowest module first.
+10. **Properties whose controls default tests catch** go (notes/test-design.md, Target, step 1): plant each named control with `tools/mutate.py` against the crate's default tests, narrowest module first. Left: the three that alone catch a control, each waiting on a hand test or the world driver's forks.
 
 Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or memoized crypto in tests (debug and release differ; every forgery test must opt out).
 

@@ -5,7 +5,7 @@
 
 ## Where
 - The junk keyset's derivation (unkeyed) and its own epoch (`EpochInfo::junk`) are each due a rotation through M (spec/keys.md §11 Encrypting under). Left current instead, the junk epoch would stand at every node, a reader-made epoch a random thing never has.
-- Seen in `rotation::tests_derived::a_derived_thing_freezes_as_a_random_one_plain`, which exempts grantees granted after a junk freeze.
+- Seen in `rotation::tests_derived::a_junk_freezes_derivation_is_rotated_away` and `a_junk_freeze_after_an_honest_one_is_rotated_away`.
 - A store cannot check a frozen keyset (notes/epoch-derivation.md, What cannot be had), so removing the difference needs either no reader-written freeze or a frozen keyset checkable outside M.
 
 ## Why low
