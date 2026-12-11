@@ -23,10 +23,11 @@
 //! thing whose record what waits under Pending storage awaits (nothing on it applies before its
 //! record: what came for it pends, kept while carried, `apply::carriers`).
 //! Keys held here root nothing: the node itself is needed by its node root (its mint admin). What
-//! a link being redeemed follows (its K, its target, a locator's sharing point) is rooted while
-//! it is, as its unit is in the sync set: the needed table never lets go of a thing whose unit
-//! sync follows, so what a delivery brings toward the join stays, and the join is written once
-//! what it needs is held (`Engine::redeemable`). Nothing is rooted by whose it is: a thing minted with the node as admin
+//! the sync set follows outside the node closure (a link's K or target, a locator's sharing
+//! point, a found thing and its chain) is rooted while it is, read by the sync set's own rule
+//! (`Root::Redeemed`): the needed table never lets go of a thing whose unit sync follows, so
+//! what a delivery brings toward the join stays, and the join is written once what it needs is
+//! held (`Engine::redeemable`). Nothing is rooted by whose it is: a thing minted with the node as admin
 //! goes as any once released. Everything else goes whole, as never
 //! received, when the pass that brought it ends or its last need went (`settle`).
 //!
@@ -386,11 +387,12 @@ pub(crate) enum Root {
     Copy,
     /// An own self-removal from it waits to be sealed under its units.
     SelfRemoval(osis_base::CommitId),
-    /// Followed for a link being redeemed (`FollowedLinks::contains`: a share link's K or
-    /// target, a locator's sharing point), a locator's target, or a thing on the chain it was
-    /// found with (spec/sync-set.md §4): kept while the link is redeemed, so what a delivery
-    /// brings toward reaching the target stays for the next, and the sync set never follows a
-    /// unit whose thing the needed table lets go.
+    /// Followed by the sync set outside the node closure, by its own rule
+    /// (`per_unit::heads::followable`: a link's K or target and a locator's sharing point,
+    /// spec/sync-set.md §4; a wanted thing a peer found and its chain, spec/sync-opens.md §4
+    /// Wanted), or a locator's target being redeemed: kept while followed, so the sync set never
+    /// follows a unit whose thing the needed table lets go, and what a delivery brings toward
+    /// reaching a target stays for the next.
     Redeemed,
     /// What waits under Pending storage awaits its record or its entry into the node closure
     /// (`apply::awaited`): nothing on it applies before its record, nor content before it
@@ -426,8 +428,7 @@ pub(crate) fn rooted(core: &State, t: &Tid) -> Option<Root> {
     if super::forget::is_copy(core, t) {
         return Some(Root::Copy);
     }
-    let located = |x: &Tid| core.followed_links.is_locator_target(x);
-    if core.followed_links.contains(t) || located(t) || core.found.by.get(t).is_some_and(|ts| ts.iter().any(located)) {
+    if crate::per_unit::heads::followable(core, t) || core.followed_links.is_locator_target(t) {
         return Some(Root::Redeemed);
     }
     if core.ix.awaits.contains_key(&crate::apply::Await::Record(*t)) || (core.ix.awaits.contains_key(&crate::apply::Await::Enters(*t)) && !minted_here(core, t)) {
@@ -679,5 +680,22 @@ mod tests {
         assert!(held(&lp, &t), "sync's statement ends no pass opened by hand");
         lp.peers[1].engine.close_pass(p).unwrap();
         assert!(!held(&lp, &t), "closed: nothing needs it");
+    }
+
+    // spec/history.md §12 (Held for itself): a thing the sync set follows outside the node
+    // closure is kept while it does, here on the chain a peer found a wanted thing with (failed:
+    // only a locator's chain was kept, so each delivery's end dropped what sync pulled again).
+    #[test]
+    fn a_thing_the_sync_set_follows_is_kept_while_it_does() {
+        let (mut lp, t, pk) = world();
+        let e = &mut lp.peers[1].engine;
+        e.passes_in_flight(&Default::default()).unwrap();
+        let wanted = Tid::from_bytes([7; 15]);
+        e.set_found(wanted, Some(vec![t])).unwrap();
+        lp.deliver_any(1, &pk).unwrap();
+        assert!(lp.peers[1].engine.in_sync_things(&t).unwrap(), "control: the sync set follows it");
+        assert!(held(&lp, &t), "followed: kept");
+        lp.peers[1].engine.set_found(wanted, None).unwrap();
+        assert!(!lp.peers[1].engine.in_sync_things(&t).unwrap() && !held(&lp, &t), "followed no more: nothing needs it");
     }
 }
