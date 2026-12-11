@@ -26,7 +26,7 @@
 //! quiet ones apart; a step with nothing due touches no candidate. A change moves the quiet
 //! candidates only.
 
-use crate::types::ConnId;
+use crate::types::{ConnId, FromEngine, OrFail};
 use crate::types::Unit;
 use osis_base::memo::Effects;
 use osis_base::Mono;
@@ -210,8 +210,9 @@ pub struct NodePeers<'a> {
     pub fx: &'a mut PeersFx,
 }
 
-fn dial_peers(engine: &mut Engine, s: &Unit) -> Arc<Vec<Address>> {
-    engine.dial_peers(s).unwrap_or_default()
+fn dial_peers(engine: &mut Engine, store: &crate::store::Store, s: &Unit) -> Arc<Vec<Address>> {
+    let r = engine.dial_peers(s).local();
+    r.or_fail(engine, store).unwrap_or_default()
 }
 
 impl Peers for NodePeers<'_> {
@@ -227,8 +228,8 @@ impl Peers for NodePeers<'_> {
             }
         }
         for s in self.fx.peers.due() {
-            let engine = &mut *self.engine;
-            if self.fx.peers.settle(&s, || dial_peers(engine, &s)).is_some() {
+            let (engine, store) = (&mut *self.engine, self.store);
+            if self.fx.peers.settle(&s, || dial_peers(engine, store, &s)).is_some() {
                 out.push(s);
             }
         }
@@ -239,7 +240,7 @@ impl Peers for NodePeers<'_> {
         if !self.fx.peers.wants(s) {
             return Arc::default();
         }
-        dial_peers(self.engine, s)
+        dial_peers(self.engine, self.store, s)
     }
 }
 

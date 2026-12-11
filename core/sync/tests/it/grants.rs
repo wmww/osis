@@ -305,7 +305,7 @@ fn a_rotation_boxing_more_holders_than_a_page_lets_each_in_at_a_store() {
     assert!(paged.is_some_and(|n| n >= 2), "the rotation's claims of three holders in pages of 2: {paged:?}");
     assert!(w.store(1).head_claim_keys(&s).unwrap().len() >= 3, "the store shows the claims in the pages at the head");
     let head = w.store(1).head(&s).unwrap().expect("a head");
-    assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Carol's node took the head's sync secret from a page");
+    assert!(w.engine(1).kept_sync_secrets(&s).unwrap().iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Carol's node took the head's sync secret from a page");
     for (i, h) in [(2, bob), (3, dave)] {
         assert_eq!(w.engine(i).sync_holder(&s).unwrap(), None, "node {i} holds nothing of T yet");
         w.tell(0, t, h);
@@ -476,7 +476,7 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave() {
     assert_eq!(bobs_holding(&mut w, t), Some(Holding::Unread), "Bob keeps T in a blind store");
     let s = Unit::kept(t);
     let head = w.store(0).head(&s).unwrap().expect("a head");
-    assert!(w.engine(1).kept_sync_secrets(&s).iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Bob holds the head's sync secret");
+    assert!(w.engine(1).kept_sync_secrets(&s).unwrap().iter().any(|(_, x)| head.bears(osis_crypto::RoleKey::Sync, &osis_crypto::role_key(osis_crypto::RoleKey::Sync, x).verifying_key())), "Bob holds the head's sync secret");
 }
 
 // spec/sync-store.md §3 (Taking a claim: a sync holder, the sync secret): Bob, granted sync on T, removed, granted read, removed

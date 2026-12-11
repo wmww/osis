@@ -44,7 +44,7 @@
 //! Pairing (notes/accounts.md) hands over the account's locator: redeemed like any, so a
 //! node paired and restarted before it entered the account still dials the pairer.
 
-use crate::types::FromEngine;
+use crate::types::{FromEngine, OrFail};
 use crate::types::{Cx, Here, Result, Unit, Waiting};
 use osis_base::memo::{Effects, Stamped};
 use osis_base::{CommitId, Tid, Time};
@@ -222,13 +222,14 @@ impl Redemptions {
     /// First contact through a link (spec/links.md §2 First contact): a share link durable until the join
     /// is held elsewhere, `Done` once the join is written; a locator durable until the strong
     /// to its target is written (`Done` once the node closure holds it, spec/links.md §5 Redeeming a locator).
+    /// A store failure closes the node (`OrFail`): it can never be redeemed in this open.
     pub fn redeem(&mut self, cx: &mut Cx, link: &Link, joiner: Tid) -> Waiting {
         let h = &mut Here::of(cx, None);
-        match link {
+        let r = match link {
             Link::Share(l) => self.redeem_share(h, l, joiner),
             Link::Locator(l) => self.redeem_locator(h, l, joiner),
-        }
-        .unwrap_or(Waiting::Never("the link could not be kept"))
+        };
+        r.or_fail(h.engine, h.store).unwrap_or(Waiting::Never("the node closed: its store failed"))
     }
 
     /// Dial hints from links and locators being redeemed, and joined links' peers: dial
@@ -332,22 +333,24 @@ impl Redemptions {
                 self.locators_ready.unwant(&t);
                 continue;
             };
+            let settings = h.engine.settings_named().local()?;
             let engine = &mut *h.engine;
             let until = Time(p.since.0.saturating_add(h.policy.follow_link_ms()));
             let stage = || match () {
                 _ if engine.holds_by_strong(&t) && engine.reaches(&t) => LocatorStage::Held,
                 _ if engine.reaches(&t) => LocatorStage::Ready,
                 // the node's own settings thing (pairing) is followed until held: no time ends it
-                _ if engine.settings_named().ok().flatten() != Some(t) && engine.reached(until) => LocatorStage::GaveUp,
+                _ if settings != Some(t) && engine.reached(until) => LocatorStage::GaveUp,
                 _ => LocatorStage::Waiting,
             };
             let Some((_, stage)) = self.locators_ready.settle(&t, stage) else { continue };
             match stage {
                 LocatorStage::Waiting => continue,
                 // followed on until the strong brings the target in (`Held`), once its role
-                // entries are held here; a failed write is tried again at the next change
+                // entries are held here; a refused write (what peers wrote) is tried again at the
+                // next change
                 LocatorStage::Ready => {
-                    acted |= h.engine.redeem_locator(&p.link, &p.joiner).is_ok();
+                    acted |= h.engine.redeem_locator(&p.link, &p.joiner).isolate()?.is_some();
                     continue;
                 }
                 _ => {}

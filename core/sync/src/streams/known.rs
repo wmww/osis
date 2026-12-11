@@ -166,9 +166,17 @@ impl Known {
         self.store = store;
     }
 
-    /// `f` over a read of `memory`'s part; a store failure answers the default.
+    /// `f` over a read of `memory`'s part. A store failure fails the step (`Store::fail`: the
+    /// node closes at its end, `Node::handle`): the default stands in, and nothing commits after.
     fn read<T: Default>(&self, memory: bool, f: impl FnOnce(&mut Transaction<'_>) -> Result<T, osis_store::Error>) -> T {
-        self.store.with_read_in(memory, f).unwrap_or_default()
+        match self.store.with_read_in(memory, f) {
+            Ok(v) => v,
+            Err(e) => {
+                debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
+                self.store.fail();
+                T::default()
+            }
+        }
     }
 
     /// `op` of `src` was applied: a presence row goes to the feed.

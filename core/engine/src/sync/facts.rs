@@ -48,20 +48,33 @@ impl Engine {
     /// entry of the gone list its strips took left the list (its purge fell), so it counts as never
     /// received whole, its leftover read meanwhile (spec/history.md §8 Falling), until a copy replaces
     /// it (`retention::takes_late`).
-    pub fn part_short(&mut self, c: &CommitId, ai: usize) -> bool {
-        let Some(a) = self.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) else { return false };
+    pub fn part_short(&mut self, c: &CommitId, ai: usize) -> Result<bool> {
+        let Some(a) = self.core.ix.commits.get(c).and_then(|m| m.header.aspects.get(ai).cloned()) else { return Ok(false) };
         let list = self.core.ix.gone.copy_of(&(a.tid, a.ak.clone()));
-        self.read(|tx| Ok(crate::retention::leftover::get(tx, &a.tid, &a.ak, c, ai)?.is_some_and(|l| l.short(list.members())))).unwrap_or(false)
+        self.read(|tx| Ok(crate::retention::leftover::get(tx, &a.tid, &a.ak, c, ai)?.is_some_and(|l| l.short(list.members()))))
     }
 
     /// Whether blob `b`, as opened here, carries a part of its commit that counts as never
     /// received here (`body_missing`, a short leftover among them): fetched, it gives that part,
     /// whether or not it would then leave (spec/sync-judgement.md §4 Dropped bodies).
-    pub fn blob_gives_missing(&mut self, b: &BlobId) -> bool {
-        let Some(x) = self.blob_of(b) else { return false };
+    pub fn blob_gives_missing(&mut self, b: &BlobId) -> Result<bool> {
+        let Some(x) = self.blob_of(b) else { return Ok(false) };
         let parts: Vec<usize> = x.parts.iter().copied().collect();
         let (missing, leftovers) = self.body_missing(&x.commit, &parts);
-        missing || leftovers.into_iter().any(|ai| self.part_short(&x.commit, ai))
+        self.any_short(missing, &x.commit, leftovers)
+    }
+
+    /// `missing`, or a part of `c` among `leftovers` short (`part_short`).
+    fn any_short(&mut self, missing: bool, c: &CommitId, leftovers: impl IntoIterator<Item = usize>) -> Result<bool> {
+        if missing {
+            return Ok(true);
+        }
+        for ai in leftovers {
+            if self.part_short(c, ai)? {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     /// The things whose read secrets may open what opened blob `b` holds sealed here: the thing
@@ -112,7 +125,7 @@ impl Engine {
         let (missing, leftovers) = self.body_missing(c, &parts);
         // a snapshot held as its leftover lacking a write no longer gone counts so too, its
         // leftover read meanwhile
-        f.missing = missing || leftovers.into_iter().any(|ai| self.part_short(c, ai));
+        f.missing = self.any_short(missing, c, leftovers)?;
         f.asked = f.missing && !crate::sync::missing::unanswered(&self.core, c);
         let (id, parts) = (*c, b.parts.clone());
         // every part purged: one purged beside a live part strips (`strips`), the rest logged

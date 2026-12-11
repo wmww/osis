@@ -2,7 +2,7 @@
 
 use super::Net;
 use crate::session::RequestId;
-use crate::types::{ConnId, Here};
+use crate::types::{ConnId, FromEngine, Here, OrFail};
 use osis_proto::{Code, Msg};
 
 pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: RequestId, m: Msg) {
@@ -18,8 +18,9 @@ pub(super) fn request(h: &mut Here<'_>, net: &mut impl Net, conn: ConnId, id: Re
             // Delete); the store refuses the public's claim key
             let by = net.member(conn, &unit_tid).filter(|m| m.outdated.is_none()).map(|m| m.by);
             let engine = &mut *h.engine;
-            let mut deletes = |k: &osis_crypto::VerifyingKey, a| engine.store_deletes(&unit_tid.tid, k, a).unwrap_or(false);
-            let codes = h.store.take_delete(&unit_tid, &items, by.as_ref(), &mut deletes).unwrap_or_else(|_| vec![Code::REFUSED; items.len()]);
+            let store = h.store.clone();
+            let mut deletes = |k: &osis_crypto::VerifyingKey, a| engine.store_deletes(&unit_tid.tid, k, a).local().or_fail(engine, &store).unwrap_or(false);
+            let codes = h.store.take_delete(&unit_tid, &items, by.as_ref(), &mut deletes).or_fail(h.engine, h.store).unwrap_or_else(|| vec![Code::REFUSED; items.len()]);
             Msg::Status { id, codes }
         }
         _ => Msg::Error { id, code: Code::UNSUPPORTED },

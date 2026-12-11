@@ -29,7 +29,7 @@ use crate::session::{Incoming, Owes, Session, Sessions, To};
 use crate::status::{NetView, Status, SyncStatus};
 use crate::store::Store;
 use crate::streams::Streams;
-use crate::types::{ConnId, Cx, FromEngine, Input, Out, Result, Scope, SyncConfig, Waiting};
+use crate::types::{ConnId, Cx, FromEngine, Input, OrFail, Out, Result, Scope, SyncConfig, Waiting};
 use dials::{Dials, NodePeers, Why};
 use crate::unread::Unread;
 use crate::leave::Leave;
@@ -232,7 +232,7 @@ impl Node {
         }
         let (store, engine) = (&self.store, &self.engine);
         let held = || {
-            let entries = store.held_ids().unwrap_or_default().into_iter().flat_map(|s| store.entries(&s).unwrap_or_default().into_iter().map(move |e| (s, e.blob))).collect();
+            let entries = store.held_ids().unwrap_or_default().into_iter().flat_map(|s| store.entries(&s).unwrap_or_default().into_iter().map(move |e| (s, e.blob))).collect(); // not an answer: a debug trace
             (entries, engine.commit_ids().into_iter().collect())
         };
         t.stepped(input, out, held, (self.mono, engine.mono()));
@@ -486,9 +486,9 @@ impl Node {
             Scope::Thing(t) => engine.carrying(&t).map(|x| x.into_iter().collect()).local(),
             Scope::All => Ok(Vec::new()),
         };
-        // by the rosters, not by who has S open: a unit just joined is open at no peer yet;
-        // a failed read keeps the wait waiting
-        self.status.wait(&net, scope, |_| carrying, |s| engine.others_may_hold(s).unwrap_or(true))
+        // by the rosters, not by who has S open: a unit just joined is open at no peer yet
+        let store = &self.store;
+        self.status.wait(&net, scope, |_| carrying, |s| engine.others_may_hold(s).local().or_fail(engine, store).unwrap_or(true))
     }
 
     fn net(&self) -> NetView<'_> {
@@ -762,8 +762,9 @@ impl Node {
         self.stranded.closed(conn);
         self.read.closed(conn);
         self.driver.port.push(PortEvent::Closed(conn));
-        // a store failure here reopens the node, whose start drops the same entries
-        let _ = self.store.gone(crate::store::Source::Conn(conn));
+        // a store failure closes the node, whose next start drops the same entries
+        let r = self.store.gone(crate::store::Source::Conn(conn));
+        r.or_fail(&mut self.engine, &self.store);
     }
 
     /// A connection came up or ended, or a dial failed (`DiagnosticKind::Connection`): for a log
@@ -923,7 +924,7 @@ impl Node {
     /// every time a stamped value is judged by (on the wall clock, as far ahead of the wall
     /// clock's reading now: a wall clock moved before it comes is followed at the next step).
     fn next_wake(&mut self) -> Option<Mono> {
-        let engine = self.engine.next_timer().ok().flatten().map(Time);
+        let engine = self.engine.next_timer().local().or_fail(&mut self.engine, &self.store).flatten().map(Time);
         let clock = self.engine.clock_next();
         let wall = [self.store.next_wake(), self.read.next_wake(), engine, clock].into_iter().flatten().min();
         let (wall_now, mono) = (self.engine.wall(), self.engine.mono());

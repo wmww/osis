@@ -1669,7 +1669,7 @@ fn fetch_missing(p: &mut Peer, played: &Played, held: &[usize]) {
         for &i in held {
             let id = played.packs[i].id;
             let n = p.engine.header(&id).map_or(0, |h| h.aspects.len());
-            if (0..n).any(|ai| p.engine.part_short(&id, ai)) {
+            if (0..n).any(|ai| p.engine.part_short(&id, ai).unwrap()) {
                 out.insert(id);
             }
         }

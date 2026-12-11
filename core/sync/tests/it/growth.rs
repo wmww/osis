@@ -134,12 +134,12 @@ fn several_writers_grow_nothing() {
 fn keysets_after_rotations(w: &mut World, n: usize) -> ([Vec<usize>; 2], Vec<u64>) {
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
-    let kept = w.engine(1).kept_sync_secrets(&s).len();
+    let kept = w.engine(1).kept_sync_secrets(&s).unwrap().len();
     for i in 1..=n {
         w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync, Role::Read, Role::Write, Role::Admin], &[])).unwrap().expect("a rotation");
         w.run();
         w.advance(1_000);
-        assert_eq!(w.engine(1).kept_sync_secrets(&s).len(), kept + i, "node 1 keeps each new sync secret of thing 0");
+        assert_eq!(w.engine(1).kept_sync_secrets(&s).unwrap().len(), kept + i, "node 1 keeps each new sync secret of thing 0");
     }
     let (keys, secrets) = (Ak::new("keys.0").unwrap(), Ak::new("secrets.0").unwrap());
     w.write(0, |e| [&keys, &secrets].map(|ak| e.snapshot(&t, ak).unwrap()));

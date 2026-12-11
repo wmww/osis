@@ -52,7 +52,7 @@ use crate::types::Unit;
 use crate::read::Ask;
 use crate::session::{Incoming, Sessions, To};
 use crate::store::{Source, Store};
-use crate::types::{ConnId, Cx, Entry, Error, FromEngine, Position, RecordId, Result};
+use crate::types::{ConnId, Cx, Entry, Error, FromEngine, OrFail, Position, RecordId, Result};
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, Mono, Time};
 use osis_engine::Engine;
@@ -103,6 +103,9 @@ pub enum Rank {
 
 /// The engine's part of a pull at a node reading S.
 pub trait Ground {
+    /// The step failed where its caller could not return the failure (`Ctx::or_fail`): the
+    /// node closes (`Engine::close`).
+    fn fail(&mut self) {}
     /// Opens the entry's wrap and takes what the blob holds (`Engine::open_entry`).
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening>;
     /// The body's place in the fill order.
@@ -220,6 +223,21 @@ pub struct Ctx<'a> {
     pub mono: Mono,
     /// Reported positions for opens (`Opens::reported`).
     pub reported: &'a mut Vec<Reported>,
+}
+
+impl Ctx<'_> {
+    /// `r`'s value; its error fails the step (`types::OrFail`): the ground and the store close.
+    pub(crate) fn or_fail<T>(&mut self, r: Result<T>) -> Option<T> {
+        match r {
+            Ok(v) => Some(v),
+            Err(e) => {
+                debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
+                self.ground.fail();
+                self.store.fail();
+                None
+            }
+        }
+    }
 }
 
 /// Work done, counted (tests: scaling by counting work, notes/principles.md).
@@ -675,12 +693,18 @@ struct EngineGround<'a> {
 }
 
 impl Ground for EngineGround<'_> {
+    fn fail(&mut self) {
+        self.engine.close();
+    }
+
     fn open(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
         opening(self.engine, &self.store, s, e, bytes)
     }
 
     fn unread_opens(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> bool {
-        self.engine.unread_wrap_opens(s, b, wrap).unwrap_or(false)
+        // a peer's wrap: a refusal opens nothing
+        let r = self.engine.unread_wrap_opens(s, b, wrap).isolate();
+        r.or_fail(self.engine, &self.store).flatten().unwrap_or(false)
     }
 
     fn take_unread(&mut self, store: &crate::store::Store, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
@@ -700,7 +724,7 @@ impl Ground for EngineGround<'_> {
     }
 
     fn stamp(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Option<osis_proto::Stamp> {
-        let w = self.engine.signing_keys(s).ok()?.stamp?;
+        let w = self.engine.signing_keys(s).local().or_fail(self.engine, &self.store)?.stamp?;
         Some(osis_blob::sign_stamp(&w, &s.name(), b, wrap, false))
     }
 
@@ -717,11 +741,11 @@ impl Ground for EngineGround<'_> {
     }
 
     fn head_write(&mut self, s: &Unit) -> Option<osis_crypto::VerifyingKey> {
-        self.engine.read_credentials(s).ok()??.head.as_ref()?.write.first().copied()
+        self.engine.read_credentials(s).local().or_fail(self.engine, &self.store)??.head.as_ref()?.write.first().copied()
     }
 
     fn rank(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Rank {
-        let Ok(secrets) = self.engine.current_read_secrets(s) else { return Rank::Unopened };
+        let Some(secrets) = self.engine.current_read_secrets(s).local().or_fail(self.engine, &self.store) else { return Rank::Unopened };
         match osis_blob::wrap_order(&secrets, b, wrap) {
             Some(o) => Rank::Order(o),
             None => Rank::Unopened,
@@ -741,7 +765,9 @@ impl Ground for EngineGround<'_> {
     }
 
     fn supersedes_epoch(&mut self, s: &Unit, role: osis_base::Role, e: &osis_crypto::Epoch, b: &BlobId) -> bool {
-        self.engine.supersedes_epoch(s, role, e, b).unwrap_or(false)
+        // judged on a peer's entry: a refusal supersedes nothing
+        let r = self.engine.supersedes_epoch(s, role, e, b).isolate();
+        r.or_fail(self.engine, &self.store).flatten().unwrap_or(false)
     }
 
     fn want(&mut self, store: &crate::store::Store, s: &Unit, c: &osis_base::CommitId) -> Result<Option<Given>> {

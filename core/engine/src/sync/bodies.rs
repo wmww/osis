@@ -937,7 +937,7 @@ impl Engine {
         let (sealed, unopened) = match b.to_unit {
             true => (self.seal_to(&b, class, rng)?, SealedSet::new()),
             false => {
-                let (sections, unopened) = self.held_sections(c, held);
+                let (sections, unopened) = self.held_sections(c, held)?;
                 // the body's parts held only in a held blob (dropped here stripping nothing) are
                 // sealed from it as the ones held as bodies are
                 let m = self.core.ix.commits.get(c);
@@ -1091,9 +1091,14 @@ impl Engine {
             if !self.core.ix.blob_parts.get(&id).is_some_and(|x| x.commit == b.commit && !x.copy) {
                 continue;
             }
-            let Ok(things) = self.read_thing(&h.unit) else { continue };
+            let things = self.read_thing(&h.unit)?;
             let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), &id, &h.wrap)) else { continue };
-            let Ok(o) = self.open_commit(&h.bytes, &key) else { continue };
+            // a peer's blob: a refusal leaves it out
+            let o = match self.open_commit(&h.bytes, &key) {
+                Ok(o) => o,
+                Err(e) if e.is_store() => return Err(e),
+                Err(_) => continue,
+            };
             if o.commit.id() != b.commit {
                 continue;
             }
@@ -1122,13 +1127,13 @@ impl Engine {
     /// the one with fewer sections wins (spec/sync-judgement.md §3), so rewrites stripping
     /// different parts this node cannot open meet in one blob. With the digests of those taken
     /// that it did not open (`BlobOf::sealed`).
-    fn held_sections(&mut self, c: &CommitId, held: &[HeldBlob]) -> (Vec<osis_commit::Section>, SealedSet) {
+    fn held_sections(&mut self, c: &CommitId, held: &[HeldBlob]) -> Result<(Vec<osis_commit::Section>, SealedSet)> {
         let mut all = Vec::new();
         let mut opened = SealedSet::new();
         for h in held {
             let b = osis_blob::blob_id(&h.bytes);
             let Some(row) = self.core.ix.blob_parts.get(&b).filter(|x| x.commit == *c && !x.copy).cloned() else { continue };
-            let Ok(things) = self.read_thing(&h.unit) else { continue };
+            let things = self.read_thing(&h.unit)?;
             let Some((_, key)) = things.iter().find_map(|t| osis_blob::unwrap_any(self.opening_secrets_of(t).iter(), &b, &h.wrap)) else { continue };
             let Ok((_, pt)) = osis_blob::open_commit(&h.bytes, &key) else { continue };
             let Ok(env) = osis_commit::Envelope::decode(&pt) else { continue };
@@ -1154,7 +1159,7 @@ impl Engine {
             true
         });
         let unopened = all.iter().map(|(d, _)| *d).filter(|d| !opened.contains(d)).collect();
-        (all.into_iter().map(|(_, sec)| sec).collect(), unopened)
+        Ok((all.into_iter().map(|(_, sec)| sec).collect(), unopened))
     }
 
     /// Certificate body `meta` of commit `c` under a unit of thing `t`, sealed (spec/sync-judgement.md

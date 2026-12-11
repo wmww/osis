@@ -3,7 +3,8 @@
 //! (`NodeHolds`); a test from a table.
 
 use super::cred::{Shown, Tested};
-use crate::types::FromEngine;
+use crate::types::{FromEngine, OrFail};
+use osis_engine::Engine;
 use crate::types::Unit;
 use crate::session::Proven;
 use crate::types::{Credential, Cx, Holding};
@@ -238,6 +239,9 @@ pub trait Holds {
     }
     /// Wanted thing `t` found by a peer naming `chain` (none: found no more; `Engine::set_found`).
     fn set_found(&mut self, _t: Tid, _chain: Option<Vec<Tid>>) {}
+    /// The step failed where its caller could not return the failure (`Ctx::or_fail`): the
+    /// node closes (`Engine::close`).
+    fn fail(&mut self) {}
 }
 
 /// The memo effects opens follows (notes/sync-facade.md, Per-key rows): the units this node syncs,
@@ -293,11 +297,12 @@ fn point_creds(cx: &mut Cx, unread: &Unread, p: &Tid) -> Option<Arc<Creds>> {
 /// How this node holds S: its holding, and the sharing points covering S's thing.
 fn node_naming(cx: &mut Cx, s: &Unit) -> Option<Naming> {
     let holding = cx.store.synced(s)?;
-    // a failed read covers nothing
-    let covering = cx.engine.covering(s).unwrap_or_default();
-    let stub_covering = if s.is_kept() { Arc::default() } else { cx.engine.stub_covering(s).unwrap_or_default() };
-    // a failed read answers nothing
-    let public = s.kind == osis_blob::UnitKind::Thing && cx.engine.answers_head(s, &[]).unwrap_or(false);
+    let covering = cx.engine.covering(s).local().or_fail(cx.engine, cx.store)?;
+    let stub_covering = match s.is_kept() {
+        true => Arc::default(),
+        false => cx.engine.stub_covering(s).local().or_fail(cx.engine, cx.store)?,
+    };
+    let public = s.kind == osis_blob::UnitKind::Thing && cx.engine.answers_head(s, &[]).local().or_fail(cx.engine, cx.store)?;
     let point = cx.engine.is_sharing_point(&s.tid);
     Some(Naming { holding, covering, stub_covering, public, point })
 }
@@ -308,20 +313,19 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
     let mut c = match holding {
         // held as a stub it opens as a reader does
         Holding::Read | Holding::Stub => {
-            let rc = cx.engine.read_credentials(s).ok()??;
-            let claims = cx.store.head_claim_keys(s).ok()?;
+            let rc = cx.engine.read_credentials(s).local().or_fail(cx.engine, cx.store)??;
+            let claims = cx.store.head_claim_keys(s).or_fail(cx.engine, cx.store)?;
             Creds { holding: Some(holding), ..Creds::reader(&rc, &claims) }
         }
         // at a head past its keys it holds S and shows only the secrets no step of its path
         // bears: S is still in the sync set, so its `changed_at` moves and the peer hears a
         // generation
         Holding::Unread => match unread.credentials(s) {
-            Some(uc) => Creds::in_blind_store(&uc, &cx.store.head_claim_keys(s).ok()?),
+            Some(uc) => Creds::in_blind_store(&uc, &cx.store.head_claim_keys(s).or_fail(cx.engine, cx.store)?),
             None => Creds { holding: Some(holding), ..Creds::default() },
         },
     };
-    // a failed read marks nothing moved
-    c.superseding = cx.engine.superseding_marks(s).unwrap_or_default();
+    c.superseding = cx.engine.superseding_marks(s).local().or_fail(cx.engine, cx.store)?;
     Some(Arc::new(c))
 }
 
@@ -415,31 +419,37 @@ impl Holds for NodeHolds<'_, '_> {
         node_naming(self.cx, s)
     }
 
+    fn fail(&mut self) {
+        self.cx.engine.close();
+    }
+
     fn named(&mut self, proven: &Proven) -> Named {
         named(proven)
     }
 
     fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Outdated {
         let Some(s) = point_unit(self.cx, p) else { return super::Outdated::NONE };
-        // a failure serves nothing
-        credential_epoch(self.cx, &s, by, bound).unwrap_or(super::Outdated::NONE)
+        credential_epoch(self.cx, &s, by, bound).or_fail(self.cx.engine, self.cx.store).unwrap_or(super::Outdated::NONE)
     }
 
     fn deposit(&mut self, item: &DepositItem) -> Code {
-        // a store failure refuses for now: the sender offers it again after its back-off
-        self.cx.store.take_deposit(item).unwrap_or(Code::RATE_LIMITED)
+        self.cx.store.take_deposit(item).or_fail(self.cx.engine, self.cx.store).unwrap_or(Code::RATE_LIMITED)
     }
 
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool {
         let Some(s) = point_unit(self.cx, p) else { return false };
-        // a failed read tells nothing
-        self.cx.engine.proven(&proven.named.claims, &proven.copies).and_then(|x| self.cx.engine.answers_head(&s, &x)).unwrap_or(false)
+        // judged on a peer's proofs: a refusal answers no
+        let engine = &mut *self.cx.engine;
+        let r = engine.proven(&proven.named.claims, &proven.copies).and_then(|x| engine.answers_head(&s, &x)).isolate();
+        r.or_fail(self.cx.engine, self.cx.store).flatten().unwrap_or(false)
     }
 
     fn holds_role(&mut self, p: &Tid, proven: &Proven) -> bool {
         let Some(s) = point_unit(self.cx, p) else { return true };
-        // a failed read counts the peer as one that may hold P
-        self.cx.engine.proven(&proven.named.claims, &proven.copies).and_then(|x| self.cx.engine.holds_role(&s, &x)).unwrap_or(true)
+        // judged on a peer's proofs: a refusal counts the peer as one that may hold P
+        let engine = &mut *self.cx.engine;
+        let r = engine.proven(&proven.named.claims, &proven.copies).and_then(|x| engine.holds_role(&s, &x)).isolate();
+        r.or_fail(self.cx.engine, self.cx.store).flatten().unwrap_or(true)
     }
 
     fn wanted_moved(&mut self) -> Vec<(Tid, bool)> {
@@ -472,8 +482,7 @@ impl Holds for NodeHolds<'_, '_> {
     }
 
     fn set_found(&mut self, t: Tid, chain: Option<Vec<Tid>>) {
-        // a failed step end is acted again at the next (`Engine::step_end`)
-        let _ = self.cx.engine.set_found(t, chain);
+        self.cx.engine.set_found(t, chain).local().or_fail(self.cx.engine, self.cx.store);
     }
 
     fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>) {
@@ -484,13 +493,20 @@ impl Holds for NodeHolds<'_, '_> {
         // held as a stub: its entries bound to the heard head, come before its step keys were
         // known, are taken now (spec/sync-store.md §3 Taking a claim), as a store's at a head move
         if self.cx.store.synced(s) == Some(Holding::Stub) {
-            for k in &keys {
-                for b in self.cx.store.entries_bound_to(s, k).unwrap_or_default() {
-                    let (Ok(Some(e)), Ok(Some(bytes))) = (self.cx.store.entry(s, &b), crate::store::blob_bytes(self.cx.engine, self.cx.store, &b)) else { continue };
-                    let pages = crate::store::page_bytes(self.cx.engine, self.cx.store, &bytes).unwrap_or_default();
-                    let _ = self.cx.engine.open_entry(s, &b, &e.wrap, &bytes, &pages);
+            let (engine, store) = (&mut *self.cx.engine, &*self.cx.store);
+            let take = |engine: &mut Engine| -> crate::types::Result<()> {
+                for k in &keys {
+                    for b in store.entries_bound_to(s, k)? {
+                        let (Some(e), Some(bytes)) = (store.entry(s, &b)?, crate::store::blob_bytes(engine, store, &b)?) else { continue };
+                        let pages = crate::store::page_bytes(engine, store, &bytes)?;
+                        // a peer's entry: a refusal leaves it unopened
+                        engine.open_entry(s, &b, &e.wrap, &bytes, &pages).isolate()?;
+                    }
                 }
-            }
+                Ok(())
+            };
+            let r = take(engine);
+            r.or_fail(engine, store);
         }
     }
 }

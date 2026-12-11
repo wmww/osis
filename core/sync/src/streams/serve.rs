@@ -310,7 +310,7 @@ fn shown(ctx: &mut Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
         // when it judged the open lets later writes through
         Some((Some(crate::opens::Outdated { at, .. }), by, _)) => {
             at.is_some_and(|(role, epoch)| ctx.ground.supersedes_epoch(s, role, &epoch, &e.blob))
-                || matches!(by, Credential::ClaimKey(k) if ctx.store.carries_claim(s, &e.blob, &k).unwrap_or(false))
+                || matches!(by, Credential::ClaimKey(k) if ctx.or_fail(ctx.store.carries_claim(s, &e.blob, &k)).unwrap_or(false))
         }
         Some((None, _, SourceClass::Stub)) => role_entry(ctx, s, e),
         _ => true,
@@ -632,12 +632,12 @@ impl Streams {
     /// §11.2 Pull): a blob several units carry (a key record, a commit under its thing's unit
     /// and its admin's) crosses a connection once; the peer takes another entry of it with the
     /// bytes it holds (spec/sync-streams.md §4 Bodies).
-    fn peer_holds_blob(&self, ctx: &Ctx, conn: ConnId, b: &BlobId) -> bool {
+    fn peer_holds_blob(&self, ctx: &mut Ctx, conn: ConnId, b: &BlobId) -> bool {
         if self.serve.get(&conn).is_some_and(|x| x.inlined.contains_key(b)) {
             return true;
         }
         let src = self.source(ctx.shared, conn);
-        ctx.store.naming(b).unwrap_or_default().iter().any(|s| self.knows(src, Some(conn), s, b))
+        ctx.or_fail(ctx.store.naming(b)).unwrap_or_default().iter().any(|s| self.knows(src, Some(conn), s, b))
     }
 
     /// The ephemeral listing (spec/sync-streams.md §4 Ephemeral): each listed member's memory
@@ -877,7 +877,7 @@ impl Streams {
     /// position of its own log at or past its events of them. `stored`: it stored that cursor too
     /// (spec/sync-opens.md §6 reported positions), which a page of a listing from the start is not.
     pub(super) fn on_applied(&mut self, ctx: &mut Ctx, conn: ConnId, cursor: Cursor, stored: bool, anchor: Option<Cursor>) {
-        let Ok(Some(pos)) = ctx.store.position(&cursor) else { return };
+        let Some(Some(pos)) = ctx.or_fail(ctx.store.position(&cursor)) else { return };
         let serve = self.serve.entry(conn).or_default();
         let sent = serve.reported_by(&cursor);
         if stored {

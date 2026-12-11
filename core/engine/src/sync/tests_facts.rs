@@ -378,7 +378,7 @@ fn a_stripping_blob_carrying_a_missing_part_gives_it() {
     m.set(t, &ak("x:a1.0"), &Value::Int(3)).unwrap();
     e.commit(m).unwrap();
     assert!(e.strip_of(&both).is_some(), "the purged part strips");
-    assert!(!e.blob_gives_missing(&both), "nothing counts missing yet");
+    assert!(!e.blob_gives_missing(&both).unwrap(), "nothing counts missing yet");
     // part 0 counts never received, as once its cover fell
     e.run(|tx| {
         crate::retention::drop_part(tx, &c, p0)?;
@@ -387,8 +387,8 @@ fn a_stripping_blob_carrying_a_missing_part_gives_it() {
         tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m.clone()))
     })
     .unwrap();
-    assert!(e.blob_gives_missing(&both), "it carries the missing part");
-    assert!(!e.blob_gives_missing(&purged), "the purged part alone gives nothing");
+    assert!(e.blob_gives_missing(&both).unwrap(), "it carries the missing part");
+    assert!(!e.blob_gives_missing(&purged).unwrap(), "the purged part alone gives nothing");
 }
 
 // notes/slim-design.md B (one stored form per commit): a seal is kept only where it makes its

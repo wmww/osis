@@ -255,7 +255,7 @@ fn evidence_under(engine: &mut Engine, store: &Store, s: &Unit, ev: &osis_engine
         for x in engine.commit_blobs(&c).local()?.iter() {
             if store.entry(s, x)?.is_some_and(|e| !e.deposited) {
                 any = true;
-                held.extend(engine.blob_parts(x).unwrap_or_default());
+                held.extend(engine.blob_parts(x).into_iter().flatten());
             }
         }
         let complete = match parts {

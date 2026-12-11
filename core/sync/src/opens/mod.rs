@@ -313,6 +313,21 @@ pub struct Ctx<'a> {
     pub mono: Mono,
 }
 
+impl Ctx<'_> {
+    /// `r`'s value; its error fails the step (`types::OrFail`): the node and the store close.
+    pub(crate) fn or_fail<T>(&mut self, r: crate::types::Result<T>) -> Option<T> {
+        match r {
+            Ok(v) => Some(v),
+            Err(e) => {
+                debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
+                self.holds.fail();
+                self.store.fail();
+                None
+            }
+        }
+    }
+}
+
 /// Work done, counted (tests: scaling by counting work, notes/principles.md).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Work {
@@ -2488,7 +2503,7 @@ impl Opens {
     fn head_answer(&mut self, ctx: &mut Ctx, conn: ConnId, id: Id, p: &Tid) {
         let unit = [Unit::thing(*p), Unit::kept(*p)].into_iter().find(|s| ctx.store.synced(s).is_some());
         let head = match unit {
-            Some(s) if self.answers_head(ctx, conn, p) => ctx.store.head(&s).ok().flatten(),
+            Some(s) if self.answers_head(ctx, conn, p) => ctx.or_fail(ctx.store.head(&s)).flatten(),
             _ => None,
         };
         let reply = match head {

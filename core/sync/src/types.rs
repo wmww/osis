@@ -286,6 +286,31 @@ mod tests {
 
 pub type Result<T> = std::result::Result<T, Error>;
 
+/// How sync takes a failure where its caller has no `Result` to return it through (a trait's
+/// answer, a judge's closure): the step fails all the same. Never a default read as an answer
+/// (a failed read is no answer); `tools/policy.py` refuses an engine or store call's error
+/// dropped so in osis-sync.
+pub(crate) trait OrFail<T> {
+    /// The value; an error fails the step: the engine and the sync store close (`Engine::close`,
+    /// `Store::fail`), so nothing after it commits and the step ends sending nothing it queued
+    /// (`Node::handle`). `None` then only lets the caller finish: nothing acts on what it answers.
+    fn or_fail(self, engine: &mut Engine, store: &Store) -> Option<T>;
+}
+
+impl<T> OrFail<T> for Result<T> {
+    fn or_fail(self, engine: &mut Engine, store: &Store) -> Option<T> {
+        match self {
+            Ok(v) => Some(v),
+            Err(e) => {
+                debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
+                engine.close();
+                store.fail();
+                None
+            }
+        }
+    }
+}
+
 /// Sync's per-node configuration (local policy).
 #[derive(Clone, Debug)]
 pub struct SyncConfig {

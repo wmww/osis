@@ -520,7 +520,7 @@ pub(super) fn class(rank: Rank, deposited: bool) -> Option<(u8, u64)> {
 /// Whether entry `b` of S is held or tombstoned here: a row a source shows of it keeps no
 /// announcement (`known`). A store read that fails answers no.
 fn held_here(ctx: &mut Ctx, s: &Unit, b: &BlobId) -> bool {
-    ctx.store.entry(s, b).ok().flatten().is_some() || ctx.store.tombstone(s, b).ok().flatten().is_some()
+    ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some()
 }
 
 fn entry_of(b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) -> Entry {
@@ -810,7 +810,7 @@ impl Streams {
         // it was told since the last Applied
         let Some(p) = self.pull.get(&conn) else { return false };
         let untold: Vec<(Unit, BlobId)> = match p.applied_owed {
-            Some(_) => p.reporting.keys().filter(|x| !p.told_now.contains(x) && ctx.store.entry(&x.0, &x.1).ok().flatten().is_none()).copied().collect(),
+            Some(_) => p.reporting.keys().filter(|x| !p.told_now.contains(x) && ctx.or_fail(ctx.store.entry(&x.0, &x.1)).flatten().is_none()).copied().collect(),
             None => Vec::new(),
         };
         for (s, b) in untold {
@@ -831,7 +831,7 @@ impl Streams {
         // what the source counts this node holding from it: each held here and not told,
         // standing on the anchor; those held as sent are filtered from what this node serves
         // it once the Applied goes (no reply of this node's passes it unreported)
-        let counted: Vec<((Unit, BlobId), Option<At>)> = p.reporting.iter().filter(|(x, _)| !p.told_now.contains(x) && ctx.store.entry(&x.0, &x.1).ok().flatten().is_some()).map(|(x, m)| (*x, *m)).collect();
+        let counted: Vec<((Unit, BlobId), Option<At>)> = p.reporting.iter().filter(|(x, _)| !p.told_now.contains(x) && ctx.or_fail(ctx.store.entry(&x.0, &x.1)).flatten().is_some()).map(|(x, m)| (*x, *m)).collect();
         let anchor = match counted.is_empty() {
             true => None,
             false => match ctx.store.log_bounds().and_then(|(end, _)| ctx.store.cursor_at(end)) {
@@ -1024,7 +1024,8 @@ impl Streams {
                         ops.push((src, Op::Remove(s, b)));
                         // a store failure loses this row only: the next delete seen there writes it again
                         if held_here(ctx, &s, &b) || (self.known.knows(src, &s, &b) && self.known.announced(src, &s, &b).is_none()) {
-                            let _ = ctx.store.saw_deleted(src, &s, &b);
+                            let r = ctx.store.saw_deleted(src, &s, &b);
+                            ctx.or_fail(r);
                         }
                     }
                     // an ephemeral entry's refusal is kept in memory: it goes with the entry
@@ -1082,8 +1083,8 @@ impl Streams {
                 p.failed.remove(&(*s, *b));
             }
             let holding = ctx.store.holding(s);
-            let entry = ctx.store.entry(s, b).ok().flatten();
-            let tomb = ctx.store.tombstone(s, b).ok().flatten().is_some();
+            let entry = ctx.or_fail(ctx.store.entry(s, b)).flatten();
+            let tomb = ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some();
             // bytes held here (under another unit, or an entry held deposited taking a stamp) are
             // taken with them as announced, as at a node it reached first (spec/sync-streams.md
             // §4 Bodies; spec/sync-store.md §6 Taking a stamped entry)
@@ -1094,12 +1095,12 @@ impl Streams {
             };
             if let Some(bytes) = blob {
                 self.take_body(ctx, conn, *s, *b, *wrap, *stamp, bytes);
-            } else if take_held && let Some(bytes) = ctx.store.blob_len(b).ok().flatten().and_then(|_| ctx.ground.bytes(ctx.store, b).ok().flatten()) {
+            } else if take_held && let Some(bytes) = ctx.or_fail(ctx.store.blob_len(b)).flatten().and_then(|_| ctx.ground.bytes(ctx.store, b).ok().flatten()) {
                 self.take_body(ctx, conn, *s, *b, *wrap, *stamp, &bytes);
             } else if holding == Some(Holding::Unread) && entry.is_none() {
                 let code = match stamp {
-                    Some(st) => ctx.store.stamp_refusal(s, b, wrap, Some(st)).unwrap_or(Code::OK),
-                    None if ctx.store.tombstone(s, b).ok().flatten().is_some() => Code::TOMBSTONED,
+                    Some(st) => ctx.or_fail(ctx.store.stamp_refusal(s, b, wrap, Some(st))).unwrap_or(Code::OK),
+                    None if ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some() => Code::TOMBSTONED,
                     None => Code::OK,
                 };
                 if code != Code::OK {
@@ -1118,11 +1119,11 @@ impl Streams {
     /// its announcement.
     #[allow(clippy::too_many_arguments)]
     fn take_held(&mut self, ctx: &mut Ctx, conn: ConnId, s: Unit, b: BlobId, wrap: Wrap, stamp: Option<Stamp>, bytes: &[u8]) {
-        let tomb = ctx.store.tombstone(&s, &b).ok().flatten().is_some();
+        let tomb = ctx.or_fail(ctx.store.tombstone(&s, &b)).flatten().is_some();
         match ctx.store.holding(&s) {
             Some(Holding::Unread) if tomb => self.tell(conn, s, Event::Refused(b, Code::TOMBSTONED)),
             Some(Holding::Unread) if stamp.is_some() => self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
-            Some(Holding::Read | Holding::Stub) if !tomb && ctx.store.entry(&s, &b).ok().flatten().is_none() => self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
+            Some(Holding::Read | Holding::Stub) if !tomb && ctx.or_fail(ctx.store.entry(&s, &b)).flatten().is_none() => self.take_body(ctx, conn, s, b, wrap, stamp, bytes),
             _ => {}
         }
     }
@@ -1147,7 +1148,7 @@ impl Streams {
         if !ctx.shared.members(conn).contains_key(&s) || !ctx.store.holding(&s).is_some_and(Holding::opens) {
             return;
         }
-        if ctx.store.blob_len(&b).ok().flatten().is_some() || ctx.store.tombstone(&s, &b).ok().flatten().is_some() {
+        if ctx.or_fail(ctx.store.blob_len(&b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(&s, &b)).flatten().is_some() {
             return;
         }
         let Some(p) = self.pull.get_mut(&conn) else { return };
@@ -1196,7 +1197,7 @@ impl Streams {
             }
             if let Some((bytes, wrap, stamp)) = w.entry {
                 let b = osis_blob::blob_id(&bytes);
-                if ctx.store.blob_len(&b).ok().flatten().is_none() {
+                if ctx.or_fail(ctx.store.blob_len(&b)).flatten().is_none() {
                     self.take_body(ctx, conn, s, b, wrap, stamp, &bytes);
                 }
             }
@@ -1470,7 +1471,7 @@ impl Streams {
                 // a body of a unit no member here, or held under it now, is not fetched here (its
                 // want places it again where S is a member)
                 let gone = !ctx.shared.members(conn).contains_key(s);
-                if gone || p.failed.contains(&(*s, *b)) || ctx.store.entry(s, b).ok().flatten().is_some() {
+                if gone || p.failed.contains(&(*s, *b)) || ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() {
                     drop.push((*k, gone.then_some((*s, *b))));
                     continue;
                 }
@@ -1642,7 +1643,7 @@ impl Streams {
                     }
                     let class = match blob {
                         Some(v) => Prefix::parse(v).map_or(Class::Durable, |p| p.class()),
-                        None => ctx.store.entry(s, b).ok().flatten().map_or(Class::Durable, |e| e.class),
+                        None => ctx.or_fail(ctx.store.entry(s, b)).flatten().map_or(Class::Durable, |e| e.class),
                     };
                     let at = if class == Class::Ephemeral { Source::Conn(conn) } else { src };
                     let kept = if self.no_row.contains(&(*s, *b)) {
@@ -1672,7 +1673,8 @@ impl Streams {
                     // a delete seen matters of an entry held here once (its row not announced)
                     let here = held_here(ctx, s, b);
                     if here || (self.knows(src, Some(conn), s, b) && self.known.announced(src, s, b).is_none()) {
-                        let _ = ctx.store.saw_deleted(src, s, b);
+                        let r = ctx.store.saw_deleted(src, s, b);
+                        ctx.or_fail(r);
                     }
                     if !here && listing.is_none() && !join_listing.contains_key(s) {
                         gone.insert(*s);
@@ -1702,7 +1704,7 @@ impl Streams {
         let mut absent = Vec::new();
         for (s, e) in batch.events.iter().filter(|_| batch.report) {
             let Event::Added { blob_id: b, wrap, stamp, .. } = e else { continue };
-            match ctx.store.entry(s, b).ok().flatten() {
+            match ctx.or_fail(ctx.store.entry(s, b)).flatten() {
                 Some(x) => {
                     let as_sent = members.contains(s) && x.wrap == *wrap && x.stamp == *stamp;
                     reporting.push(((*s, *b), as_sent.then_some(if x.class == Class::Ephemeral { At::Memory(mem) } else { At::Log(end) })));
@@ -1938,7 +1940,7 @@ impl Streams {
             if !ctx.shared.members(conn).contains_key(&s) || !held_here(ctx, &s, &b) {
                 continue;
             }
-            let ephemeral = ctx.store.entry(&s, &b).ok().flatten().is_some_and(|e| e.class == Class::Ephemeral);
+            let ephemeral = ctx.or_fail(ctx.store.entry(&s, &b)).flatten().is_some_and(|e| e.class == Class::Ephemeral);
             match (ephemeral, src) {
                 (false, Source::Record(_)) => drop(on_record.insert((s, b))),
                 (true, _) => ops.push((Source::Conn(conn), Op::Add(s, b, None))),

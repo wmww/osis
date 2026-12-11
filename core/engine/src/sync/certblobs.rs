@@ -258,7 +258,7 @@ impl Engine {
                 out.insert(t);
                 continue;
             }
-            if !(plain && *x == t.tid && self.minted_above_floor(x, &t.tid)) {
+            if !(plain && *x == t.tid && self.minted_above_floor(x, &t.tid)?) {
                 out.insert(t);
             }
         }
@@ -310,7 +310,7 @@ impl Engine {
         let role = self.core.certified.role_records.get(u).cloned().unwrap_or_default();
         let mut out = BTreeSet::new();
         for x in records.iter() {
-            if self.core.created(x).is_some() && (role.contains(x) || !(x == t && self.minted_unrotated(x) && self.minted_above_floor(x, t))) {
+            if self.core.created(x).is_some() && (role.contains(x) || !(x == t && self.minted_unrotated(x) && self.minted_above_floor(x, t)?)) {
                 out.insert(*x);
             }
         }
@@ -323,8 +323,8 @@ impl Engine {
     /// never opens, so it counts as no carrier and `x`'s record goes as a certificate, beside the
     /// snapshots carrying `x`'s state. A minting of unknown floor (read in no section) counts as
     /// below.
-    fn minted_above_floor(&mut self, x: &Tid, t: &Tid) -> bool {
-        let Some((_, f)) = self.core.seal_epoch(t).filter(|(_, f)| *f > 0) else { return true };
+    fn minted_above_floor(&mut self, x: &Tid, t: &Tid) -> Result<bool> {
+        let Some((_, f)) = self.core.seal_epoch(t).filter(|(_, f)| *f > 0) else { return Ok(true) };
         let mints: Vec<(osis_base::CommitId, usize)> = self.core.mintings(x).collect();
         let x = *x;
         self.read(|tx| {
@@ -335,7 +335,6 @@ impl Engine {
             }
             Ok(false)
         })
-        .unwrap_or(false)
     }
 
     /// Whether no held minting of `x` gives it epochs: its own-secrets rotation carrying its record

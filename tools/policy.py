@@ -286,6 +286,18 @@ def product_lines(pat, skip):
                     if pat.search(line):
                         yield rel, n
 
+# notes/sync-driver.md (Failures): in osis-sync an engine or store call's error is returned, taken
+# by `FromEngine`, or failed where no `Result` can carry it (`types::OrFail`), never read as an answer
+# (a default, a `false`, a skip): a failed read is no answer, and a store failure closes the node.
+SWALLOWED = re.compile(r"\b(?:engine|store)\.\w+\((?:[^()]|\([^()]*\))*\)\s*\.(?:ok\(\)|unwrap_or\w*\(|is_ok\(\)|is_err\(\))"
+                       r"|\blet _ = [^;]*\b(?:engine|store)\.\w+\(|\bOk\((?:[^()]|\([^()]*\))*\)[^=]*= [^;]*\b(?:engine|store)\.\w+\(")
+
+def swallowed_failures():
+    for rel, n in product_lines(SWALLOWED, lambda rel: not rel.startswith("core/sync/src/")):
+        # a line saying why it is no answer (a debug trace) is let through
+        if "// not an answer:" not in read(os.path.join(ROOT, rel)).split("\n")[n - 1]:
+            yield f"{rel}:{n}: an engine or store call's error read as an answer (types::OrFail, FromEngine)"
+
 def test_copies():
     for rel, n in product_lines(COPY_HOOKS, lambda rel: rel in COPY_DEFS):
         yield f"{rel}:{n}: a world-copy hook outside tests (notes/test-harnesses.md, Copied worlds)"
@@ -724,7 +736,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, code_refs.check, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
+CHECKS = [doc_refs.check, code_refs.check, swallowed_failures, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
 
 
 def run(check):

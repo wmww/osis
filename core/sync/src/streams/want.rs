@@ -87,7 +87,7 @@ impl Wants {
 /// The want of entry `b` of S, from its announced rows' announcement and what this node holds now.
 fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
     let Some(holding) = ctx.store.holding(s) else { return Want::No };
-    if ctx.store.entry(s, b).ok().flatten().is_some() || ctx.store.tombstone(s, b).ok().flatten().is_some() {
+    if ctx.or_fail(ctx.store.entry(s, b)).flatten().is_some() || ctx.or_fail(ctx.store.tombstone(s, b)).flatten().is_some() {
         return Want::No;
     }
     // a blob the engine knows (of a commit it holds or judged, or linked) is judged by its
@@ -96,7 +96,7 @@ fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
         return Want::No;
     }
     let Some((_, (wrap, stamp))) = known.announcements(s, b).into_iter().next() else { return Want::No };
-    if ctx.store.blob_len(b).ok().flatten().is_some() {
+    if ctx.or_fail(ctx.store.blob_len(b)).flatten().is_some() {
         return Want::Take;
     }
     let fetch = |c: Option<(u8, u64)>| c.map_or(Want::No, Want::Fetch);
@@ -133,7 +133,7 @@ impl Streams {
         let Streams { wants, known, .. } = self;
         for k in wants.fx.due() {
             // one held now is wanted no more (`Known::settle` tells it too, later in the step)
-            if ctx.store.entry(&k.0, &k.1).ok().flatten().is_some() {
+            if ctx.or_fail(ctx.store.entry(&k.0, &k.1)).flatten().is_some() {
                 wants.held(k.0, k.1);
                 continue;
             }

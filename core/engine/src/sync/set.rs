@@ -585,8 +585,8 @@ impl Engine {
     /// The held sync secrets of `s`, in a blind store,'s thing, by epoch: those its boxes give and
     /// those held from the node's own reading (a node lowered to sync keeps its sync secrets,
     /// `rotation::lost`) (spec/sync.md §3 Kept units, Held sync secrets).
-    pub fn kept_sync_secrets(&mut self, s: &Unit) -> Vec<(osis_crypto::Epoch, osis_crypto::Secret32)> {
-        let Ok(thing) = self.unit_thing(s) else { return Vec::new() };
+    pub fn kept_sync_secrets(&mut self, s: &Unit) -> Result<Vec<(osis_crypto::Epoch, osis_crypto::Secret32)>> {
+        let thing = self.unit_thing(s)?;
         let mut out = Vec::new();
         if let Some(t) = thing {
             if let Some(e) = self.core.epochs(&t) {
@@ -598,7 +598,7 @@ impl Engine {
         }
         out.sort_by_key(|x| std::cmp::Reverse(x.0));
         out.dedup_by(|a, b| a.0 == b.0);
-        out
+        Ok(out)
     }
 
     /// `s`'s thing, where it has units here (`unit_head`).

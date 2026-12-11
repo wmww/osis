@@ -256,6 +256,9 @@ pub(crate) struct Inner {
     room_gone: BTreeSet<Unit>,
     /// `now` as read by `room_fits` (an expiry it waits for is a wake, `next_wake`).
     clock: Clock,
+    /// A step failed where its caller could not return the failure (`types::OrFail`): no write
+    /// commits from then on, and the node is closed (`Store::closed`).
+    failed: bool,
 }
 
 /// What a cap refused of a unit kept in a blind store (spec/sync-streams.md §4 Full, row `R/`): the
@@ -362,6 +365,9 @@ impl Inner {
     }
 
     fn tx<T>(&mut self, memory: bool, commit: bool, f: impl FnOnce(&mut Transaction<'_>, &mut Env<'_>) -> Result<T>) -> Result<T> {
+        if commit && self.failed {
+            return Err(osis_store::Error::Broken.into());
+        }
         let Inner { store, ram, rng, now, holdings, caps, policy, mem, heads, total, .. } = self;
         let mut env = Env { now: *now, holdings, caps, policy, mem, heads, total: *total };
         let mut t = if memory { ram.transaction(&mut **rng)? } else { store.transaction(&mut **rng)? };
@@ -458,7 +464,7 @@ impl Store {
     pub fn open(backend: Box<dyn osis_store::Backend>, root: Box<dyn osis_store::RootStorage>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Store> {
         let store = osis_store::Store::open_or_create(backend, root, osis_store::StoreConfig::default(), &mut *rng)?;
         let ram = osis_store::Store::create(Box::new(osis_store::MemoryBackend::new()), Box::new(osis_store::MemoryRoot::new()), osis_store::StoreConfig::default(), &mut *rng)?;
-        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), heads: head::Heads::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default() };
+        let mut inner = Inner { store, ram, rng, open: None, now: Time(0), holdings: BTreeMap::new(), names: BTreeMap::new(), caps: Caps::default(), policy: Policy::default(), mem: Memory::default(), heads: head::Heads::default(), total: None, unheld: BTreeSet::new(), room: BTreeMap::new(), room_fx: Effects::new(ROOM_JUDGED), room_gone: BTreeSet::new(), clock: Clock::default(), failed: false };
         // what it synced before the start (`set_holdings`): `leave` judges each again
         for (k, v) in inner.read(|t, _| Ok(t.scan_local(rows::SYNCS, b"", usize::MAX)?))? {
             let s = rows::tail_sync(&k)?;
@@ -491,9 +497,17 @@ impl Store {
         self.0.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
-    /// Whether a durable write failed (`osis_store::Store::closed`): the node is closed.
+    /// Whether a durable write failed (`osis_store::Store::closed`), or a step did (`fail`): the
+    /// node is closed.
     pub fn closed(&self) -> bool {
-        self.lock().store.closed()
+        let l = self.lock();
+        l.failed || l.store.closed()
+    }
+
+    /// A step failed where its caller could not return the failure (`types::OrFail`): no write
+    /// commits from now on (`closed`).
+    pub(crate) fn fail(&self) {
+        self.lock().failed = true;
     }
 
     /// Durable commits since the open.

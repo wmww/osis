@@ -3,7 +3,7 @@
 //! failing in the middle of a settle fails the node's step, closing the node.
 
 use super::{Ask, Why};
-use crate::types::FromEngine;
+use crate::types::{FromEngine, OrFail};
 use crate::types::Unit;
 use super::ground::{BlobInfo, CertBlobsMissing, Facts, Ground, PieceAt, Seen, SrcView};
 use osis_engine::sync::PieceLink;
@@ -243,7 +243,7 @@ impl Live<'_, '_> {
             // unit's body asked per unit naming the blob, never every unit's
             let mut found = None;
             for x in self.body_ids_naming(b)? {
-                if let Some(e) = self.cx.store.entry(&x, b).ok().flatten() {
+                if let Some(e) = self.cx.store.entry(&x, b)? {
                     found = Some((x, e));
                     break;
                 }
@@ -463,7 +463,8 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.blob_loses(s, b, o, stands).local()
     }
     fn gives_missing(&mut self, b: &BlobId) -> bool {
-        self.cx.engine.blob_gives_missing(b)
+        let r = self.cx.engine.blob_gives_missing(b).local();
+        r.or_fail(self.cx.engine, self.cx.store).unwrap_or(false)
     }
     fn neither(&mut self, s: &Unit, c: &BodyId, there: &BTreeSet<BlobId>) -> Result<bool> {
         self.cx.engine.neither(s, c, there).local()

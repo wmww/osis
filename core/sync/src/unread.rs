@@ -181,7 +181,7 @@ impl Unread {
 /// claim keys at the head.
 fn judge_s(cx: &mut Cx, s: &Unit) -> Result<Kept> {
     let head = cx.store.head(s)?;
-    let k = judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s), head: head.as_deref(), claims: &[] });
+    let k = judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s).local()?, head: head.as_deref(), claims: &[] });
     let Some(head) = head.filter(|_| k.stranded) else { return Ok(k) };
     let head_keys: Vec<[u8; 32]> = head.keys(RoleKey::Sync).iter().map(|k| k.to_bytes()).collect();
     let mut took = false;
@@ -190,12 +190,12 @@ fn judge_s(cx: &mut Cx, s: &Unit) -> Result<Kept> {
         let pages = crate::store::page_bytes(cx.engine, cx.store, &bytes)?;
         // a peer's entry: a refusal takes nothing
         took |= cx.engine.take_unread_entry(s, &b, &e.wrap, &bytes, &pages).isolate()?.is_some_and(|o| !matches!(o, osis_engine::sync::Opened::NotOpen));
-        took |= cx.engine.kept_sync_secrets(s).iter().any(|(_, x)| head_keys.contains(&osis_crypto::role_key(RoleKey::Sync, x).verifying_key().to_bytes()));
+        took |= cx.engine.kept_sync_secrets(s).local()?.iter().any(|(_, x)| head_keys.contains(&osis_crypto::role_key(RoleKey::Sync, x).verifying_key().to_bytes()));
         if took {
             break;
         }
     }
     // the head is a peer's: a refusal tests no claim key
     let claims = if took { Vec::new() } else { cx.engine.unread_claim_keys(s, &head).isolate()?.unwrap_or_default() };
-    Ok(judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s), head: Some(&head), claims: &claims }))
+    Ok(judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s).local()?, head: Some(&head), claims: &claims }))
 }

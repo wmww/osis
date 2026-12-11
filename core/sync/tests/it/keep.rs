@@ -277,14 +277,14 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     let (mut w, t, s) = three(Gives::Reads, 2);
     let s = osis_blob::Unit::kept(s);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
-    let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).iter().map(|(e, _)| *e).collect();
+    let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).unwrap().iter().map(|(e, _)| *e).collect();
     let _ = crate::harness::play(&mut w, &[Remove(0, 0, Holder::Node(1)), Run], String::new());
     let c = w.set_value(0, t, "after").unwrap();
     w.run();
     let blobs = w.engine(0).commit_blobs(&c).unwrap();
     assert!(!blobs.is_empty(), "the write is logged");
     assert!(w.store(1).entries(&s).unwrap().iter().all(|e| !blobs.contains(&e.blob)), "node 1 took none of the write");
-    assert!(w.engine(1).kept_sync_secrets(&s).iter().all(|(e, _)| kept.contains(e)), "nor the removal's sync secret");
+    assert!(w.engine(1).kept_sync_secrets(&s).unwrap().iter().all(|(e, _)| kept.contains(e)), "nor the removal's sync secret");
 }
 
 // spec/sync-opens.md §4 (One open rule: an older step's sync proof opens S served up to that
