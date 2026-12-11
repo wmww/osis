@@ -43,13 +43,13 @@ pub(super) struct Delivered {
 type Signal = (Tid, Ak, Fragment);
 
 impl Engine {
-    /// Fires `signals`, one write's ephemeral signal writes (spec/sync-compaction.md §2): one relay-only
-    /// commit, built and signed now, so the write is named by it; queued for sync when a thing of
-    /// it is in the closure of a unit; told to commit listeners here as it is (`CommitChange::fired`).
-    pub(super) fn fire(&mut self, signals: Vec<(Tid, Ak, Value)>, ts: Ts, acts_for: Tid) -> Result<Written> {
+    /// The relay-only commit of `signals`, one write's ephemeral signal writes (spec/sync-compaction.md
+    /// §2), built and signed now, so the write is named by it; whether it is relayed (a thing of
+    /// it in the closure of a unit). Nothing fires until `fire`.
+    pub(super) fn relay(&mut self, signals: &[(Tid, Ak, Value)], ts: Ts, acts_for: Tid) -> Result<(EphCommit, bool)> {
         let src = Source::session(self.core.session);
         let mut deltas: Vec<Signal> = Vec::with_capacity(signals.len());
-        for (tid, ak, v) in &signals {
+        for (tid, ak, v) in signals {
             // never joined anywhere: any counter
             let w = Writer::new(ts, src.clone(), 1);
             if let Some((f, _)) = run_ops(&Fragment::default(), w, &[PathOp { path: Vec::new(), op: Op::Set(v.clone()) }], &AnyView)? {
@@ -57,22 +57,29 @@ impl Engine {
             }
         }
         let c = self.build_relay(acts_for, ts, deltas)?;
-        let id = c.id;
         // relayed when N's closure holds a thing it writes (spec/sync-set.md §2)
         let mut synced = false;
-        for (t, _, _) in &signals {
+        for (t, _, _) in signals {
             if self.in_sync_things(t)? {
                 synced = true;
                 break;
             }
         }
+        Ok((c, synced))
+    }
+
+    /// Fires `signals` as their relay-only commit `built` (`relay`): queued for sync when it is
+    /// relayed, told to commit listeners here as it is (`CommitChange::fired`). Cannot fail.
+    pub(super) fn fire(&mut self, signals: Vec<(Tid, Ak, Value)>, ts: Ts, acts_for: Tid, built: (EphCommit, bool)) -> Written {
+        let (c, synced) = built;
+        let id = c.id;
         if synced {
             self.eph.signals.push(c);
         }
         let (node, received) = (self.core.tid(), self.core.now());
         let fired = fired(signals, id, node, acts_for, ts, received);
         self.core.commits_fired(fired);
-        Ok(Written { id, ts })
+        Written { id, ts }
     }
 
     /// The relay-only commits of own ephemeral signal writes not yet sent (`take_relays`).

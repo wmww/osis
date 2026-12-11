@@ -1018,3 +1018,35 @@ fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
         assert!(unknown || fault == Fault::Fail, "a failed sync leaves some write's outcome unknown");
     }
 }
+
+// spec: none (notes/api.md Errors): `add_client` mints its thing and lists it as a client in one
+// commit, so storage failing at any of its durable writes leaves both or neither: a call that
+// failed minted nothing, and calling it again mints one thing.
+#[test]
+fn a_failed_add_client_minted_nothing() {
+    use osis::internals::{Fault, Faults, with_engine};
+    for n in 0.. {
+        let faults = Faults::new();
+        let store = osis::internals::faulty_store(faults.clone());
+        let c = clock();
+        let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
+        let before = with_engine(&db, |e| e.held_things().len());
+        faults.at(n, Fault::Fail);
+        let r = db.add_client(db.node(), None).map(|(t, _)| t);
+        if faults.writes() <= n {
+            assert!(r.is_ok(), "no fault: {r:?}");
+            break;
+        }
+        faults.revive();
+        assert!(matches!(r, Ok(_) | Err(Error::Storage(_))), "write {n}: {r:?}");
+        assert_eq!(db.close().unwrap(), osis::Close::Closed);
+        osis::internals::power_cut(&store);
+        let db = osis::internals::open(cfg(1, store, &c)).unwrap();
+        let clients: Vec<osis::Tid> = db.clients().unwrap().into_iter().map(|c| c.thing).collect();
+        let held = with_engine(&db, |e| e.held_things().len());
+        match r {
+            Ok(t) => assert_eq!((clients, held), (vec![t], before + 1), "write {n}: Ok, landed"),
+            Err(_) => assert_eq!((clients, held), (vec![], before), "write {n}: Storage, nothing minted"),
+        }
+    }
+}

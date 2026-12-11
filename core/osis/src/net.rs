@@ -283,7 +283,8 @@ impl crate::Osis {
     /// Gives this node a new key, so a new address for direct sync and for `listen`: every
     /// listener moves to it, and nodes that knew the old one reach this node again through
     /// its entries in the dial lists (`dial.0`) of the things `publish_dial_on` named. Links made before stop reaching it directly. Never
-    /// done by itself.
+    /// done by itself. `Network` where a listener could not move: the new key is kept (the
+    /// node's from then on), and calling this again moves every listener to a newer one.
     pub fn rotate_peer_address(&self) -> Result<()> {
         if let Some(at) = self.process_at("rotate_peer_address")? {
             return self.forward(&at, crate::port::method::ROTATE_PEER_ADDRESS, ());

@@ -80,25 +80,20 @@ impl Osis {
         // thing's record grant: spec/permissions.md §1.4 Path), never by a grant of its own, so the
         // thing acts for `admin` no longer than the node may (a node removed from the account,
         // notes/accounts.md Removing, loses its clients' roles there by the ordinary rules).
-        // The node thing holds the thing by a strong, in the transaction minting it
-        // (spec/sync-set.md §2 Minting a thing)
+        // The node thing holds the thing by a strong, and lists it as a client, in the transaction
+        // minting it (spec/sync-set.md §2 Minting a thing): all or nothing, so a failed call
+        // minted nothing and calling it again mints one thing
         let thing = self.engine(|e| {
             let d = e.tid();
             let (ts, _) = e.mint_actors(&[osis_engine::MintAdmin::Thing(admin)], |ts| {
                 let mut m = osis_engine::Mutation::new();
                 for t in ts {
                     m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(*t)) })?;
+                    m.op(n, &ct::CLIENTS, PathOp { path: vec![PathSeg::Key(Value::Weak(*t))], op: Op::Set(entry.to_value()) })?;
                 }
                 Ok(vec![m])
             })?;
             ts.first().copied().ok_or(osis_engine::Error::Misuse("one minted"))
-        })?;
-        // a commit of the node's own: only it writes its node thing (a crash before it leaves a
-        // thing no client can reach, holding nothing)
-        self.engine(|e| {
-            let mut m = osis_engine::Mutation::new();
-            m.op(n, &ct::CLIENTS, PathOp { path: vec![PathSeg::Key(Value::Weak(thing))], op: Op::Set(entry.to_value()) })?;
-            e.commit(m)
         })?;
         Ok((thing, secret))
     }
