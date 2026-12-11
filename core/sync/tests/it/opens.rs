@@ -2056,6 +2056,50 @@ fn claimant(head: &StepKeys, claim: &osis_crypto::SigningSecret) -> osis_sync::o
     osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), tests: vec![osis_sync::opens::cred::Tested::ClaimKey { key: Box::new(claim.clone()), sync: head.pk(), holder: None }], ..Default::default() }
 }
 
+// spec/sync-opens.md §5 (Filter: a whole generation shows no change, the additions for what
+// changed follow it): a store whose copy of a claim's proof went (it stopped following K and
+// follows it again) owes the claimant an addition showing the claim key, which alone makes the
+// claimant Hit again. Where that generation is a whole one, its acknowledgement passes nothing:
+// the additions after it, lost with the connection, go again on the next (failed while the
+// whole one's acknowledgement let `acked_pos` pass the change: the claimant's open one-sided
+// for good).
+#[test]
+fn additions_owed_after_a_whole_generation_outlive_its_connection() {
+    let s0 = StepKeys::new(1, 0);
+    let claim = claim_key();
+    let showing = || store_claiming(&s0, &[claim.verifying_key().to_bytes()]);
+    let mut g = Side::new(1);
+    let mut k = Side::new(2);
+    g.table.set(K, Some(claimant(&s0, &claim)));
+    k.table.set(K, Some(showing()));
+    let mut p = Pair::new(g, k, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "opened by the claim both ways");
+    p.b.set(K, None);
+    p.run();
+    // followed again beside more units than its filter has room to add: a whole generation
+    p.b.table.set(K, Some(showing()));
+    for i in 10..20 {
+        p.b.table.set(Unit::kept(Tid::from_bytes([i; 15])), Some(store(&StepKeys::new(i, 0))));
+    }
+    p.b.settle();
+    let mut whole = false;
+    route_with(&mut p, |from_a, _, m| match &m {
+        Msg::Beacons { base: None, .. } if !from_a => {
+            whole = true;
+            Some(m)
+        }
+        Msg::Beacons { .. } if !from_a => None,
+        _ => Some(m),
+    });
+    assert!(whole, "a whole generation");
+    assert!(!p.b.open(p.cb, &K), "the claimant's proof stands, the store's is gone");
+    p.close();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "the claim shown anew is Hit again");
+}
+
 // spec/sync-opens.md §4 (One open rule) and §6 (the head moved past its sync key or past the one its claim was bound to): a claim
 // key among the head claim keys opens S whole, proven by an open signature by it, its answer by
 // the replier's head sync key; one no longer a head claim key is outdated, served up to its step's

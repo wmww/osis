@@ -8,6 +8,8 @@ Run: `tools/heavy core/test/tla/run.sh opensverdict`, `... openslevels` (one aft
 ## OpensVerdict
 Abstracted: the stream is two atomic steps with their report; the source's filter is read as it stands, but for the generation after it follows P again; only the holder tests; one role, no forks, no listing. Head is answered by an open only where both sides state it.
 
+Constants of the build's choices (notes/opens-verdict-design.md, As built): `Ask` (where Head is asked), `ReHit = "kept"` (a proof shown anew kept until its Hit is answered on the connection), `Whole` (the generation after the source follows P again may be a whole one, its additions after it), `SrcFrom` (the source holds no epoch below it; the holder starts at epoch 1, granted at `SrcFrom`). `OVB_*` are positive instances with the build's choices.
+
 | cfg | checks | result |
 |---|---|---|
 | `OV_rule` | `Safe` (whole only to a granted holder), `Good` (at rest a granted holder reads the head, a removed one holding an epoch knows it, statements held as they are); two grants again, one connection loss | pass |
@@ -19,6 +21,14 @@ Abstracted: the stream is two atomic steps with their report; the source's filte
 | `OVC_noretell` | a HeadMoved lost with its connection not owed again | fails `Good` |
 | `OVC_norestate` | a statement lost with its connection not stated again | fails `Good` |
 | `OVC_peercloses` | a peer's close closes this side's open and re-marks it | fails `Good`: both ends closed for good |
+| `OVB_live`, `OVB_stub` | `OV_live`, `OV_stub` with the build's Head ask (`Ask = "claims"`: the open stands outdated, or a claim key is tested) | pass |
+| `OVB_rule` | `OV_rule` so (1.2M states, by hand) | pass |
+| `OVB_forget`, `OVB_forget_holder` | `OV_forget`, `OV_forget_holder` with the build's Head ask, `ReHit = "kept"` and `Whole = "holds"` (6.1M and 1.8M states, by hand) | pass |
+| `OVB_forgetlive` | `OVB_forget` at two epochs with `Live` | pass |
+| `OVC_wholepasses` | the additions after a whole generation are owed by the connection alone (its acknowledgement passes the change) | fails `Good`: lost with the connection, the stub's open one-sided for good |
+| `OV_behind` | `SrcFrom = 2`: the holder behind a source holding none of its epochs; Head asked wherever the open is not whole, closed included | pass |
+| `OVC_askclaims` | ... with the build's Head ask | fails `Good` (issues/head-not-asked-with-no-open.md): the holder holds its own head's secret, so tests no claim key, and holds no open: told the head moved, it never asks |
+| `OVC_askmoved` | ... asked also after a HeadMoved, remembered by the connection alone | fails `Good`: the connection lost between the HeadMoved and the ask |
 
 ## OpensLevels
 A sync and a read keyset, each rotated on its own; the holder at read, lowered to sync, removed, granted again at either, raised; it may stop following P and follow again holding nothing. Atomic: a Hit with its answer, a Head ask with its answer, statements read as they stand. P's thing unit is in the reader class while the holder holds a read secret and the open is at read at both, in the stub class while it holds none.

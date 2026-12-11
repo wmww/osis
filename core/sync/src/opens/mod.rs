@@ -1823,11 +1823,13 @@ impl Opens {
         let unconfirmed = std::mem::take(&mut c.again);
         let Some(rid) = c.rec.take() else { return };
         for p in &again {
-            self.unack(rid, p);
+            self.unack_point(rid, p);
         }
         // a proof the peer showed anew and this side did not prove again on this connection
+        // goes, P tested again where the record goes next
         for (p, x) in unconfirmed {
             self.unprove(rid, p, |y| y.by == x);
+            self.unack_point(rid, &p);
             self.rejudge.insert((rid, p));
         }
         if let Some(r) = self.records.get(&rid) {
@@ -3649,8 +3651,11 @@ impl Opens {
         let generation = r.own.generation + 1;
         let base = if whole { None } else { Some(r.own.acked) };
         // a whole generation shows no change (spec/sync-opens.md §5 Filter): the sharing points
-        // changed since the last one acknowledged go as additions after it
-        let after = (whole && r.own.acked != 0).then(|| self.changed.after(r.own.acked_reach));
+        // changed since the last one acknowledged go as additions after it, and its own
+        // acknowledgement reaches none of them: `acked_pos` passes a change only once the peer
+        // holds its additions, so those lost with the connection go again on the next
+        let after = (whole && r.own.acked != 0).then(|| self.changed.after(r.own.acked_reach)).filter(|a| !a.is_empty());
+        let reach = if after.is_some() { r.own.acked_reach } else { self.changed.end };
         r.own.generation = generation;
         r.own.shape.f = f;
         if whole {
@@ -3659,7 +3664,7 @@ impl Opens {
         } else {
             r.own.shape.added += values.len() as u64;
         }
-        r.own.sent_reach = self.changed.end;
+        r.own.sent_reach = reach;
         self.dirty(rid).core = true;
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.first = false;
@@ -4381,10 +4386,6 @@ impl Opens {
         {
             self.set_acked(rid, pos);
         }
-    }
-
-    fn unack(&mut self, rid: RecordId, p: &Tid) {
-        self.unack_point(rid, p);
     }
 
     /// Member S of record `rid` changed in place: stamped, and written at `flush`.
