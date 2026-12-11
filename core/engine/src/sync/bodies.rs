@@ -696,7 +696,7 @@ impl Engine {
         let none = !m.view.kind.is_role() && b.parts.iter().any(|ai| bad(*ai)) && b.parts.iter().all(|ai| bad(*ai) || m.dropped(*ai).is_some_and(|d| d.why == DropFor::Cover));
         let invalid = none && (!m.view.purges || crate::retention::purge::drops_nothing(&self.core, c, &h));
         // a bound still ahead wakes the judgement when it passes
-        let kept = b.parts.iter().any(|ai| keeps.get(*ai).is_some_and(|k| !self.core.time.reached(*k)));
+        let kept = b.parts.iter().any(|ai| keeps.get(*ai).is_some_and(|k| !self.core.time.reached(*k)) || crate::retention::rotation_keeps(&self.core, c, m, *ai));
         // a dropped part's own bound as it dropped (`Dropped::peer_delete_from`), a held one's by
         // its keep bound (`bounds::peer_delete_from`)
         let peer_delete_from = b.parts.iter().map(|ai| match m.dropped(*ai) {

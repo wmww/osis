@@ -954,15 +954,14 @@ fn a_snapshot_dot_names_no_rotation_commit() {
     assert!(made.iter().all(|e| !v.write.is_established(e)), "4 takes in no write epoch a made through Bob's raise");
 }
 
-// spec/keys.md §9 Established (an epoch judged by its rotation commit alone; issues/
-// keys-epoch-judged-by-its-rotation-commit.md, model `ForkIntake` `FI_built`): a snapshot judged
-// apart from its writer holds nothing up. Bob raises t to admin on y; Carol rotates y's write role
-// (e0), then again (e1, listing e0). a, t's member at Carol's side, snapshots y's `keys.0` and
-// `secrets.0` keying e0 as a writer whose path rests would (`vouch_all`: a writer that never held
-// what makes its path not taken in at the reader). Observer 4 holds those and Carol's second
-// rotation, not her first: e0 is not established (its rotation commit not held) and e1 is. Fails
-// with e0 judged by the snapshot's path where its rotation commit is not held: e0 waits at 4, and
-// e1, listing it, with it, for good once e0 is superseded everywhere and its rotation commit goes.
+// spec/keys.md §9 Established (an epoch judged by its rotation commit alone; model `ForkIntake`
+// `FI_built`): a snapshot judged apart from its writer holds nothing up. Bob raises t to admin on
+// y; Carol rotates y's write role (e0), then again (e1, listing e0). a, t's member at Carol's
+// side, takes e0 in and snapshots y's `keys.0` and `secrets.0` keying it. Observer 4 holds those
+// and Carol's second rotation, not her first: e0 is not established (its rotation commit not
+// held) and e1 is. Fails with e0 judged by the snapshot's path where its rotation commit is not
+// held: e0 waits at 4, and e1, listing it, with it, for good once e0 is superseded everywhere and
+// its rotation commit goes.
 #[test]
 fn an_epoch_keyed_by_a_snapshot_alone_holds_up_nothing() {
     let (mut lp, t, y, _, ps, (w, r)) = sided(true);
@@ -978,7 +977,6 @@ fn an_epoch_keyed_by_a_snapshot_alone_holds_up_nothing() {
     assert_eq!(e0.len(), 1, "Carol made e0");
     send(&mut lp, CAROL, A, &[c0]);
     assert!(lp.peers[A].engine.epochs(&y).unwrap().write.is_established(&e0[0]), "a takes e0 in");
-    lp.peers[A].engine.core.vouch_all = true;
     let snaps: Vec<CommitId> = ["keys.0", "secrets.0"].iter().map(|ak| lp.peers[A].engine.snapshot(&y, &Ak::new(*ak).unwrap()).unwrap().unwrap()).collect();
     let before = write_epochs(&lp, CAROL);
     let c1 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Write], &[]).unwrap().unwrap();

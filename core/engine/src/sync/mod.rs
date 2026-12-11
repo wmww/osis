@@ -253,7 +253,8 @@ pub struct BodyFacts {
     /// the own store, peers' stay as they came, never deleted at a peer (spec/sync-judgement.md
     /// §3, §4 Own store).
     pub idle: bool,
-    /// A delta of it is kept (before its keep-at-least bound).
+    /// A delta of it is kept (before its keep-at-least bound, or kept for keys as its epoch's
+    /// rotation commit: `retention::rotation_keeps`).
     pub kept: bool,
     /// Wall ms from which a right holder may delete it at peers keeping S unread once covered
     /// and dropped: `MAX_DRIFT` past the latest keep-at-least bound of its parts (0: at once;

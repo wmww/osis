@@ -2963,3 +2963,68 @@ fn a_removed_holders_grants_give_nothing() {
     lp.sync_all().unwrap();
     assert_eq!(lp.peers[1].engine.role_on(&a).unwrap(), None, "A's grants count no more at N");
 }
+
+// spec/keys.md §1, §9 Established (an epoch judged by its rotation commit alone); spec/history.md
+// §4 Kept for keys: m0 rotates M's read role (kR) and, once past the role keep, compacts M's
+// `keys.0` and `secrets.0`: neither part of the rotation drops, and its body stays must-hold
+// under M's unit; W, granted read on M after, takes kR in from m0. Fails with the rotation
+// commit's `keys.0` part dropped as covered: W holds the commit without the delta writing kR's
+// record, so kR has no rotation commit at W and is never established.
+#[test]
+fn a_current_epochs_rotation_commit_outlasts_its_cover() {
+    let read = BTreeSet::from([Role::Read]);
+    let mut lp = synced(2);
+    let w = lp.peers[1].engine.tid();
+    let m = sealable_actor(&mut lp, 0);
+    lp.peers[0].clock.advance(1_000);
+    let before = commit_ids(&mut lp, 0);
+    rotate_skipping(&mut lp, 0, m, &read, &[]);
+    let rot = *commit_ids(&mut lp, 0).difference(&before).next().unwrap();
+    let kr = newest_read(&lp, 0, m).unwrap();
+    lp.peers[0].engine.grant(&m, &w, &grant(Role::Read)).unwrap();
+    for ak in ["keys.0", "secrets.0"] {
+        lp.peers[0].engine.snapshot(&m, &osis_base::Ak::new(ak).unwrap()).unwrap().unwrap();
+    }
+    lp.peers[0].clock.advance(osis_base::format::ROLE_KEEP_MS + 1_000);
+    super::tests::drop_covered(&mut lp, 0, m);
+    let e = &mut lp.peers[0].engine;
+    let held = |e: &crate::Engine, ak: &str| e.core.ix.commits.get(&rot).is_some_and(|x| x.aspect(&m, &osis_base::Ak::new(ak).unwrap()).is_some_and(|ai| x.holds(ai)));
+    assert!(held(e, "keys.0") && held(e, "secrets.0"), "m0 keeps both parts of kR's rotation");
+    let f = e.body_facts(&crate::sync::Unit::thing(m), &crate::sync::BodyId { commit: rot, on: None }).unwrap();
+    assert!(f.required && f.kept, "kR's rotation is must-hold under M's unit: {f:?}");
+    lp.sync(0, 1).unwrap();
+    assert!(lp.peers[1].engine.epochs(&m).unwrap().read.is_established(&kr), "W takes kR in");
+}
+
+// spec/keys.md §1 (rotation commit of: the earliest held role commit whose own `keys.0` delta wrote
+// its record, live or removed): m0 rotates M's read role (k1, commit c1), rotates again (removing
+// k1's record), then re-writes k1's keyset. k1's rotation commit stays c1. Fails with own records
+// ordered by the state's creation stamp: c1's removed record has none, and the later re-write
+// becomes k1's rotation commit.
+#[test]
+fn a_removed_records_writer_stays_its_rotation_commit() {
+    let read = BTreeSet::from([Role::Read]);
+    let mut lp = synced(1);
+    let m = sealable_actor(&mut lp, 0);
+    lp.peers[0].clock.advance(1_000);
+    let before = commit_ids(&mut lp, 0);
+    rotate_skipping(&mut lp, 0, m, &read, &[]);
+    let c1 = *commit_ids(&mut lp, 0).difference(&before).next().unwrap();
+    let k1 = newest_read(&lp, 0, m).unwrap();
+    lp.peers[0].clock.advance(1_000);
+    rotate_skipping(&mut lp, 0, m, &read, &[]);
+    let e = &mut lp.peers[0].engine;
+    let h = e.header(&c1).unwrap();
+    let ai = h.aspects.iter().position(|a| a.tid == m && a.ak.as_str() == "keys.0").unwrap();
+    let kw = e.run(|tx| match crate::apply::held_part(tx, &c1, ai).unwrap() {
+        Some(osis_commit::Decoded::Delta(d)) => Ok(crate::apply::keys::keys_write(&d.fragment)),
+        _ => unreachable!("m0 holds its rotation's parts"),
+    }).unwrap();
+    lp.peers[0].clock.advance(1_000);
+    let mut mu = Mutation::new();
+    crate::flows::put_keysets(&mut mu, m, &kw).unwrap();
+    let again = lp.peers[0].engine.commit_hostile(mu).unwrap().unwrap();
+    let e = &lp.peers[0].engine;
+    assert!(e.core.ix.keysets.get(&(m, Role::Read, k1)).is_some_and(|k| k.rotations.contains(&again)), "the re-write writes k1's record");
+    assert_eq!(e.core.ix.epoch_intro.get(&(m, Role::Read, k1)).map(|i| i.commit), Some(c1), "k1's rotation commit stays c1");
+}

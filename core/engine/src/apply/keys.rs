@@ -139,9 +139,9 @@ pub(crate) fn keyset_puts(f: &Fragment) -> Vec<KeysetPut<'_>> {
 
 /// Re-derives the rotation commits of `things`' epochs (`Indexes::epoch_intro`, spec/keys.md §1
 /// Epochs and keysets) from their `keys.0` states and held keysets: per keyset record, live or
-/// removed, the commit its dot names, with its creation stamp's `ts` (a removed record has none),
-/// `own` where that commit's own valid body wrote it (`HeldKeyset::rotations`). Several records
-/// of one epoch: the earliest own one, else the earliest.
+/// removed, the commit its dot names, `own` where that commit's own valid body wrote it
+/// (`HeldKeyset::rotations`), with that commit's `ts`, else its creation stamp's (a removed record
+/// has none). Several records of one epoch: the earliest own one, else the earliest.
 ///
 /// Invariant (security): only a commit's own signed body says it wrote an epoch's record; a dot
 /// is its writer's word (a snapshot's copy may name any commit), so a record naming a commit
@@ -157,7 +157,10 @@ pub(crate) fn refresh_intro(tx: &mut Tx<'_>, things: &std::collections::BTreeSet
                     let osis_crdt::SourceKind::Commit(c) = dot.src.kind() else { continue };
                     let Some(e) = key_epoch(k).and_then(|e| osis_keys::aspects::from_schema(&e).ok()) else { continue };
                     let own = tx.core.ix.keysets.get(&(*t, r, e)).is_some_and(|k| k.rotations.contains(c));
-                    let v = crate::engine::Intro { ts: created.map(|s| s.ts), commit: *c, own };
+                    // an own write's `ts` is its commit's: a snapshot's copy of the record states
+                    // the stamp on its writer's word, and a removed record states none
+                    let ts = if own { tx.core.ix.commits.get(c).map(|m| m.header.ts) } else { created.map(|s| s.ts) };
+                    let v = crate::engine::Intro { ts, commit: *c, own };
                     found.entry((r, e)).and_modify(|x| *x = (*x).min(v)).or_insert(v);
                 }
             }
