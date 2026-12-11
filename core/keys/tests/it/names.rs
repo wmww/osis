@@ -1,4 +1,4 @@
-//! Establishment by names (spec/keys.md §9 Established and current): random rotation histories of one role (forks,
+//! Establishment by names (spec/keys.md §9 Established and current): random rotation histories of one role (concurrent epochs,
 //! departures in plain commits and in the rotation commits themselves, keyset lists, rotators
 //! each holding a random part of what came before, writers' forged history entries, invalid
 //! rotation commits, snapshots), observed by a node holding a random part of it
@@ -119,7 +119,7 @@ fn history() -> impl Strategy<Value = History> {
     })
 }
 
-/// The epoch-0 fork 0 is the thing's fixed epoch.
+/// The epoch at n 0, nonce 0 is the thing's fixed epoch.
 fn fixed() -> Epoch {
     ep(0, 0)
 }

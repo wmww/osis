@@ -615,20 +615,20 @@ fn arrival_order(seed: u64) {
     }
 }
 
-// spec/keys.md §14 (re-seal; replaces no box the holder has), spec/keys.md §1 (forks stand): A and D rotate G's
+// spec/keys.md §14 (re-seal; replaces no box the holder has), spec/keys.md §1 (concurrent epochs stand): A and D rotate G's
 // write concurrently, D's rotation leaving writer B out, so B lacks a box and the secret at D's
-// fork. B, holding only A's fork, writes no re-seal of itself (before: one boxing A's fork alone
-// on every pass); A, holding both, re-seals B once, a box at each fork: then nothing more is due.
+// concurrent epoch. B, holding only A's concurrent epoch, writes no re-seal of itself (before: one boxing A's concurrent epoch alone
+// on every pass); A, holding both, re-seals B once, a box at each concurrent epoch: then nothing more is due.
 #[test]
-fn forked_role_reseal_reaches_fixpoint() {
+fn concurrent_epochs_reseal_reaches_fixpoint() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Write)]);
     let b = tids[1];
     rotate_unboxed(&mut lp, 0, g, &[Role::Write], Some(Role::Write));
     rotate_as(&mut lp, 2, g, &[Role::Write].into(), &[(b, Some(Role::Read))]).unwrap();
     lp.sync_all().unwrap();
     let e = lp.peers[1].engine.epochs(&g).unwrap();
-    assert_eq!(e.write.current().len(), 2, "write forked");
-    assert_eq!(e.write.current().iter().filter(|x| e.write.secret(x).is_some()).count(), 1, "B holds one fork");
+    assert_eq!(e.write.current().len(), 2, "write has two concurrent epochs");
+    assert_eq!(e.write.current().iter().filter(|x| e.write.secret(x).is_some()).count(), 1, "B holds one concurrent epoch");
     for pass in 0..3 {
         assert!(lp.peers[1].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "B re-sealed itself on pass {pass}");
         lp.sync_all().unwrap();
@@ -653,13 +653,13 @@ fn forked_role_reseal_reaches_fixpoint() {
     assert!(e.write.current().iter().all(|x| e.write.secret(x).is_some()), "B holds every current secret");
 }
 
-// spec/keys.md §14 (re-seal: a node holding one fork re-seals at it): B and D, writers of
+// spec/keys.md §14 (re-seal: a node holding one concurrent epoch re-seals at it): B and D, writers of
 // G, rotate its write concurrently, each leaving the other out, so each holds only its own
-// fork; A, the one node holding both, never re-seals. B and D re-seal each other at the fork
-// each holds and reach a fixpoint with both forks held (requiring every fork's secret of a
+// concurrent epoch; A, the one node holding both, never re-seals. B and D re-seal each other at the concurrent epoch
+// each holds and reach a fixpoint with both concurrent epochs held (requiring every concurrent epoch's secret of a
 // re-sealer stranded them until A).
 #[test]
-fn forked_role_resealed_without_a_node_holding_every_fork() {
+fn concurrent_epochs_resealed_without_a_node_holding_every_one() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Write)]);
     let (b, d) = (tids[1], tids[2]);
     for (i, other) in [(1, d), (2, b)] {
@@ -668,8 +668,8 @@ fn forked_role_resealed_without_a_node_holding_every_fork() {
     lp.sync_all().unwrap();
     for p in [1, 2] {
         let e = lp.peers[p].engine.epochs(&g).unwrap();
-        assert_eq!(e.write.current().len(), 2, "write forked");
-        assert_eq!(e.write.current().iter().filter(|x| e.write.secret(x).is_some()).count(), 1, "peer {p} holds one fork");
+        assert_eq!(e.write.current().len(), 2, "write has two concurrent epochs");
+        assert_eq!(e.write.current().iter().filter(|x| e.write.secret(x).is_some()).count(), 1, "peer {p} holds one concurrent epoch");
     }
     for _ in 0..3 {
         for p in [1, 2] {
@@ -680,17 +680,17 @@ fn forked_role_resealed_without_a_node_holding_every_fork() {
     for p in [1, 2] {
         assert!(lp.peers[p].engine.upkeep_after_pass(&g).unwrap().commits.is_empty(), "peer {p}: fixpoint");
         let e = lp.peers[p].engine.epochs(&g).unwrap();
-        assert!(e.write.current().iter().all(|x| e.write.secret(x).is_some()), "peer {p} holds both forks");
+        assert!(e.write.current().iter().all(|x| e.write.secret(x).is_some()), "peer {p} holds both concurrent epochs");
     }
     for p in 0..3 {
-        assert!(all_boxed(&mut lp, p, &[g]), "peer {p}: every holder boxed at both forks");
+        assert!(all_boxed(&mut lp, p, &[g]), "peer {p}: every holder boxed at both concurrent epochs");
     }
 }
 
 // spec/keys.md §14 (re-seal: the trigger boxes the epochs the holder lacks a box at),
 // spec/keys.md §4 (Boxes: a box replaced is a removal): B and D, writers of G, rotate its
-// write concurrently, D leaving B out. A, holding both forks, re-seals B (the trigger's re-seals
-// alone) at D's fork alone: B's box at its own fork stays as it was
+// write concurrently, D leaving B out. A, holding both concurrent epochs, re-seals B (the trigger's re-seals
+// alone) at D's concurrent epoch alone: B's box at its own concurrent epoch stays as it was
 // (a re-seal replacing it removed a box, which a re-sealer holding its role through a holder
 // it does not show may not).
 #[test]
@@ -701,11 +701,11 @@ fn reseal_puts_missing_boxes_replaces_none() {
     rotate_leaving_out(&mut lp, 2, g, &[Role::Write].into(), &[1]);
     lp.sync_all().unwrap();
     let e = lp.peers[0].engine.epochs(&g).unwrap();
-    assert_eq!(e.write.current().len(), 2, "write forked");
+    assert_eq!(e.write.current().len(), 2, "write has two concurrent epochs");
     assert_eq!(lp.peers[0].engine.rotated_already(&g).unwrap(), Some(BTreeSet::new()), "A merges nothing");
     let before = lp.peers[0].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
     let had: BTreeMap<ct::BoxKey, ct::SecretBox> = before.boxes.iter().filter(|(k, _)| k.holder == osis_base::Weak(b)).map(|(k, v)| (k.clone(), v.clone())).collect();
-    assert!(!all_boxed(&mut lp, 0, &[g]), "B lacks a box at D's fork");
+    assert!(!all_boxed(&mut lp, 0, &[g]), "B lacks a box at D's concurrent epoch");
     lp.peers[0]
         .engine
         .run(|tx| {
@@ -719,7 +719,7 @@ fn reseal_puts_missing_boxes_replaces_none() {
     for (k, v) in &had {
         assert_eq!(after.boxes.get(k), Some(v), "B's box at {k:?} replaced");
     }
-    assert!(all_boxed(&mut lp, 0, &[g]), "B boxed at both forks");
+    assert!(all_boxed(&mut lp, 0, &[g]), "B boxed at both concurrent epochs");
 }
 
 // spec/keys.md §13 (orphaned): a node that may rotate r rotates while a current epoch of r is orphaned,
@@ -788,11 +788,11 @@ fn a_role_arriving_without_its_box_writes_nothing_until_it_does() {
 
 // spec/keys.md §9 (Established): established by its own valid rotation commit: peer 1's rotation G of read
 // (epoch s, boxing peers 2 and 4 only) falls invalid, peer 0 lowering 1 to read concurrently;
-// peer 4's rotation of read is a valid fork beside it. Unaware of the lowering, 2 and 4 re-grant
+// peer 4's rotation of read is a valid concurrent epoch beside it. Unaware of the lowering, 2 and 4 re-grant
 // each other (re-writing every box G made at s), then 2 removes reader 3: its rotation C removes
-// the boxes at s and at 4's fork. C must be established wherever it is held, else 4's fork stays
+// the boxes at s and at 4's concurrent epoch. C must be established wherever it is held, else 4's concurrent epoch stays
 // current with its boxes gone, covering 3 by the box rule, and is encrypted under while 3 holds
-// it. 4 rotates twice, so its fork is newer than s.
+// it. 4 rotates twice, so its concurrent epoch is newer than s.
 #[test]
 fn rotation_after_invalid_one_through_regrants() {
     let was = [Some(Role::Admin), Some(Role::Admin), Some(Role::Admin), Some(Role::Read), Some(Role::Admin)];
@@ -816,7 +816,7 @@ fn rotation_after_invalid_one_through_regrants() {
     lp.peers[4].engine.grant(&g, &tids[2], &grant(Role::Admin)).unwrap();
     others(&mut lp);
     let before = lp.peers[2].engine.epochs(&g).unwrap().read.current();
-    assert_eq!(before.len(), 2, "G's epoch and 4's fork current at 2: {before:?}");
+    assert_eq!(before.len(), 2, "G's epoch and 4's concurrent epoch current at 2: {before:?}");
     lp.peers[2].engine.lower(&g, &Lowering { holder: tids[3], new: None, retain: None }).unwrap();
     departures_settle(&mut lp, g, was);
 }
@@ -1125,8 +1125,8 @@ fn departures_settle(lp: &mut LocalPeer, g: Tid, was: [Option<Role>; 5]) {
             assert_eq!(c, at0, "{r:?}: peers 0 and {p} count different current epochs (roles {role:?})");
         }
         for e in &at0 {
-            // re-sealed by a node that may rotate `r`; an epoch only non-rotators hold is a fork
-            // the merge supersedes, or the lockout a removal ends (notes/keys.md, Lockouts)
+            // re-sealed by a node that may rotate `r`; an epoch only non-rotators hold is a concurrent
+            // epoch the merge supersedes, or the lockout a removal ends (notes/keys.md, Lockouts)
             let any = stay.iter().any(|&p| role[p] >= Some(r.max(Role::Write)) && ep(p).secret(e).is_some());
             let lacking: Vec<usize> = stay.iter().copied().filter(|h| role[*h] >= Some(r) && ep(*h).secret(e).is_none()).collect();
             assert!(!any || lacking.is_empty(), "{r:?} holders {lacking:?} lack current epoch {e:?} another node holds");
@@ -1141,7 +1141,7 @@ fn departures_settle(lp: &mut LocalPeer, g: Tid, was: [Option<Role>; 5]) {
                 }
             }
         }
-        // what the remaining holders encrypt under: a fork boxed to a departed peer by a
+        // what the remaining holders encrypt under: a concurrent epoch boxed to a departed peer by a
         // rotation unaware of its departure may stay current beside it, never newest
         for h in stay.iter().copied().filter(|h| role[*h] >= Some(r)) {
             let Some(e) = ep(h).newest_held().map(|x| x.0) else { continue };
@@ -1266,13 +1266,13 @@ pub(super) fn rounds_to_settle(lp: &mut LocalPeer, g: Tid) -> Vec<usize> {
     }
 }
 
-// spec/keys.md §10 (Covers), §1 (Forks stand): a later finalize of one grant takes its holder below the role as the first does, by its rotation commit's mark: rotators removing one holder at
+// spec/keys.md §10 (Covers), §1 (Concurrent epochs stand): a later finalize of one grant takes its holder below the role as the first does, by its rotation commit's mark: rotators removing one holder at
 // once each rotate, and only the first removal in order lowers it. Each removal's rotation covers
-// the departure wherever the others arrive, so the forks stand and nothing more is due. Writer
+// the departure wherever the others arrive, so the concurrent epochs stand and nothing more is due. Writer
 // D's grant ends and four rotators (two admins, two writers) finalize it before any sync; two
 // admins lower writer D to read before any sync.
 #[test]
-fn concurrent_removals_fork_once() {
+fn concurrent_removals_make_concurrent_epochs_once() {
     let (mut lp, g, tids) = granted(5, &[(1, Role::Admin), (2, Role::Write), (3, Role::Write), (4, Role::Write)]);
     let until = Time(lp.peers[0].engine.core.now().0 + 100);
     lp.peers[0].engine.lower(&g, &Lowering { holder: tids[4], new: Some(ct::Grant { until: Some(until), ..grant(Role::Write) }), retain: None }).unwrap();
@@ -1285,7 +1285,7 @@ fn concurrent_removals_fork_once() {
         assert_eq!(lp.peers[p].engine.ensure_rotated(&g).unwrap().0.commits.len(), 1, "peer {p} finalizes D with its rotation");
     }
     lp.sync_all().unwrap();
-    forks_stand(&mut lp, g, &[Role::Read, Role::Write], 4, "four finalizes");
+    concurrent_epochs_stand(&mut lp, g, &[Role::Read, Role::Write], 4, "four finalizes");
     for p in 0..4 {
         assert!(lp.peers[p].engine.ensure_rotated(&g).unwrap().1.is_empty(), "peer {p}: covered");
     }
@@ -1295,14 +1295,14 @@ fn concurrent_removals_fork_once() {
         lp.peers[p].engine.lower(&g, &Lowering { holder: tids[2], new: Some(grant(Role::Read)), retain: None }).unwrap();
     }
     lp.sync_all().unwrap();
-    forks_stand(&mut lp, g, &[Role::Write], 2, "two lowerings");
+    concurrent_epochs_stand(&mut lp, g, &[Role::Write], 2, "two lowerings");
 }
 
-// spec/keys.md §1 (Forks stand): the churn guard: no rotation answers a fork, so none forks another: five rotators fork G's write at once, and the forks reach the nodes in
+// spec/keys.md §1 (Concurrent epochs stand): the churn guard: no rotation answers concurrent epochs, so none makes more: five rotators rotate G's write at once, and the epochs reach the nodes in
 // different subsets, a complete pass ending at every node after each round. No node rotates for
-// a fork, whatever forks it holds: five forks, no further commit, each rotator holding every fork.
+// concurrent epochs, whatever it holds of them: five, no further commit, each rotator holding every concurrent epoch.
 #[test]
-fn partial_views_rotate_nothing_for_forks() {
+fn partial_views_rotate_nothing_for_concurrent_epochs() {
     let (mut lp, g, _) = granted(5, &[(1, Role::Write), (2, Role::Write), (3, Role::Write), (4, Role::Write)]);
     for p in 0..5 {
         rotate_leaving_out(&mut lp, p, g, &[Role::Write].into(), &[]);
@@ -1317,24 +1317,24 @@ fn partial_views_rotate_nothing_for_forks() {
             *m += lp.peers[p].engine.ensure_rotated(&g).unwrap().0.commits.len() + lp.peers[p].engine.upkeep_rotations(&g).unwrap().commits.len();
         }
     }
-    assert_eq!(made, [0; 5], "nothing rotates for a fork");
+    assert_eq!(made, [0; 5], "nothing rotates for concurrent epochs");
     lp.sync_all().unwrap();
-    forks_stand(&mut lp, g, &[Role::Write], 5, "five forks");
+    concurrent_epochs_stand(&mut lp, g, &[Role::Write], 5, "five concurrent epochs");
 }
 
-/// Peers `0..forks` of `lp`, each the rotator of one of `forks` current epochs of each of `roles`
-/// of `g`, all held alike: nothing is due at any peer, and each holds every fork's secret (each
+/// Peers `0..n` of `lp`, each the rotator of one of `n` current epochs of each of `roles`
+/// of `g`, all held alike: nothing is due at any peer, and each holds every concurrent epoch's secret (each
 /// rotation boxed every holder).
-fn forks_stand(lp: &mut LocalPeer, g: Tid, roles: &[Role], forks: usize, what: &str) {
+fn concurrent_epochs_stand(lp: &mut LocalPeer, g: Tid, roles: &[Role], n: usize, what: &str) {
     for r in roles {
-        assert_eq!(lp.peers[0].engine.epochs(&g).unwrap().role(*r).current().len(), forks, "{what}: {r:?} forks");
+        assert_eq!(lp.peers[0].engine.epochs(&g).unwrap().role(*r).current().len(), n, "{what}: {r:?} concurrent epochs");
     }
     assert_eq!(rounds_to_settle(lp, g), vec![0], "{what}: nothing due");
-    for p in 0..forks {
+    for p in 0..n {
         let e = lp.peers[p].engine.epochs(&g).unwrap();
         for r in roles {
             let cur = e.role(*r).current();
-            assert!(cur.len() == forks && cur.iter().all(|c| e.role(*r).secret(c).is_some()), "{what}: peer {p} {r:?} holds every fork: {cur:?}");
+            assert!(cur.len() == n && cur.iter().all(|c| e.role(*r).secret(c).is_some()), "{what}: peer {p} {r:?} holds every concurrent epoch: {cur:?}");
         }
     }
 }
@@ -1548,14 +1548,14 @@ pub(super) fn opens_through(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid, epochs
     got
 }
 
-// spec/keys.md §10 (Covers), §6 (Names), study C2: fork-sibling re-seal: a1 grants D read; a2
+// spec/keys.md §10 (Covers), §6 (Names), study C2: concurrent epoch re-seal: a1 grants D read; a2
 // rotates A twice, to e1, before reading the grant (no box for D); a1, not holding e1, removes D
-// (its own rotation forks e1 one n lower, so a1 takes e1 as newest). e1 holds no box for D but its
+// (its own rotation makes an epoch concurrent with e1, one n lower, so a1 takes e1 as newest). e1 holds no box for D but its
 // rotator never knew of the removal, so it covers nothing: a1 rotates before encrypting. a2 then
 // reads the grant but not the removal and re-seals D at e1: D opens e1, never the epoch a1
 // encrypts under.
 #[test]
-fn fork_sibling_reseal() {
+fn concurrent_epoch_reseal() {
     let read = BTreeSet::from([Role::Read]);
     let (mut lp, a, tids) = granted(3, &[(1, Role::Admin)]);
     lp.peers[0].engine.grant(&a, &tids[2], &grant(Role::Read)).unwrap();
@@ -1568,7 +1568,7 @@ fn fork_sibling_reseal() {
     lp.peers[0].engine.lower(&a, &Lowering { holder: tids[2], new: None, retain: None }).unwrap();
     let removal: BTreeSet<_> = commit_ids(&mut lp, 0).difference(&before).copied().collect();
     send_skipping(&mut lp, 1, 0, &BTreeSet::new());
-    assert_eq!(lp.peers[0].engine.epochs(&a).unwrap().read.current().len(), 2, "e1 forks a1's removal");
+    assert_eq!(lp.peers[0].engine.epochs(&a).unwrap().read.current().len(), 2, "e1 is concurrent with a1's removal");
     assert_eq!(newest_read(&lp, 0, a), Some(e1), "a1 takes e1 as newest");
     assert!(blocked_at(&mut lp, 0, a).contains(&Role::Read), "e1 does not name the removal");
     let _ = lp.peers[0].engine.ensure_rotated(&a).unwrap();
@@ -1698,19 +1698,19 @@ fn renewed_holder_resealed() {
 }
 
 // spec/keys.md §4 (rotating needs only the role to rotate), §1 (Lists), §7 (History box): B and D, writers granted concurrently, each rotate read twice leaving the other out (each
-// lacks the other's forks, one n past A's), and A removes reader X, then is gone. Each knowing
-// the removal is blocked (the newest fork does not cover it) and rotates at once, lacking the
-// other's fork; the rotations fork, and each ends holding every fork's secret (the rotations'
-// history boxes, re-seals, and history adds for what they lacked). The fork stands: once A is
+// lacks the other's concurrent epochs, one n past A's), and A removes reader X, then is gone. Each knowing
+// the removal is blocked (the newest concurrent epoch does not cover it) and rotates at once, lacking the
+// other's concurrent epoch; the rotations make concurrent epochs, and each ends holding every concurrent epoch's secret (the rotations'
+// history boxes, re-seals, and history adds for what they lacked). They stand: once A is
 // back, nothing is due. X is boxed at none of the current epochs.
 #[test]
-fn forks_unboxed_with_departure_rotate_lacking_secrets() {
+fn concurrent_epochs_unboxed_with_departure_rotate_lacking_secrets() {
     let (mut lp, g, tids) = granted(4, &[(1, Role::Write), (2, Role::Write), (3, Role::Read)]);
     let (b, d, x) = (tids[1], tids[2], tids[3]);
-    let mut forks = Vec::new();
+    let mut rotated = Vec::new();
     for (i, other) in [(1, d), (2, b)] {
         for _ in 0..2 {
-            forks.push(rotate_as(&mut lp, i, g, &[Role::Read].into(), &[(other, None)]).unwrap()[0]);
+            rotated.push(rotate_as(&mut lp, i, g, &[Role::Read].into(), &[(other, None)]).unwrap()[0]);
         }
     }
     lp.peers[0].engine.lower(&g, &Lowering { holder: x, new: None, retain: None }).unwrap();
@@ -1724,7 +1724,7 @@ fn forks_unboxed_with_departure_rotate_lacking_secrets() {
     }
     for p in [1, 2] {
         let (done, still) = lp.peers[p].engine.ensure_rotated(&g).unwrap();
-        assert!(!done.commits.is_empty(), "peer {p} did not rotate lacking a fork");
+        assert!(!done.commits.is_empty(), "peer {p} did not rotate lacking a concurrent epoch");
         assert!(still.is_empty(), "peer {p} still blocked: {still:?}");
     }
     for _ in 0..4 {
@@ -1739,9 +1739,9 @@ fn forks_unboxed_with_departure_rotate_lacking_secrets() {
         assert!(blocked_at(&mut lp, p, g).is_empty(), "peer {p} still blocked under G");
         let e = lp.peers[p].engine.epochs(&g).unwrap();
         assert!(e.read.current().iter().all(|c| e.read.secret(c).is_some()), "peer {p} holds every current epoch");
-        assert!(forks.iter().all(|f| e.read.secret(f).is_some()), "peer {p} lacks a fork's secret");
+        assert!(rotated.iter().all(|f| e.read.secret(f).is_some()), "peer {p} lacks a concurrent epoch's secret");
     }
-    // A is back: the fork stands, nothing due
+    // A is back: the concurrent epochs stand, nothing due
     lp.sync_all().unwrap();
     assert_eq!(rounds_to_settle(&mut lp, g), vec![0], "nothing due");
     let s = lp.peers[1].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap();
@@ -1791,9 +1791,9 @@ fn boxes_of(lp: &mut LocalPeer, i: usize, t: Tid, x: Tid) -> BTreeSet<ct::BoxKey
 }
 
 // spec/keys.md §12 (a grant or re-seal boxes the holder at the current epochs held; after the rotations the node may make), spec/keys.md §11 Blocked: as
-// `forks_unboxed_with_departure_rotate_lacking_secrets_*`, B and D admins, both blocked by A's
-// removal of X (their forks, each rotated twice, one n past A's). B grants fresh Z read: B
-// rotates first (lacking D's fork, superseding it), Z gets B's new epoch, and the removed X gets
+// `concurrent_epochs_unboxed_with_departure_rotate_lacking_secrets_*`, B and D admins, both blocked by A's
+// removal of X (their concurrent epochs, each rotated twice, one n past A's). B grants fresh Z read: B
+// rotates first (lacking D's concurrent epoch, superseding it), Z gets B's new epoch, and the removed X gets
 // no box.
 #[test]
 fn grant_rotates_first_boxes_grantee_only() {
@@ -1851,10 +1851,10 @@ fn ended_holder_not_resealed() {
 // spec/permissions.md §2.3 (finalize): lacking a secret, wait for a re-seal, spec/keys.md §14 (re-seal):
 // writers B and D, granted concurrently, each rotate G's read leaving the other out; reader X's
 // grant ends by `until` and mint admin A is gone. Each may finalize X but lacks the other's
-// fork (made by a writer); each re-seals the other at its own fork (X, ended, boxed nothing),
-// then finalizes, and the forks merge.
+// concurrent epoch (made by a writer); each re-seals the other at its own concurrent epoch (X, ended, boxed nothing),
+// then finalizes, and a rotation supersedes both.
 #[test]
-fn forks_with_ended_grant_finalize_after_reseal() {
+fn concurrent_epochs_with_ended_grant_finalize_after_reseal() {
     let mut lp = synced(4);
     let (b, d, x) = (lp.peers[1].engine.tid(), lp.peers[2].engine.tid(), lp.peers[3].engine.tid());
     let g = sealable_actor(&mut lp, 0);
@@ -1869,7 +1869,7 @@ fn forks_with_ended_grant_finalize_after_reseal() {
     lp.sync(2, 1).unwrap();
     for p in [1, 2] {
         lp.peers[p].clock.advance(1_000);
-        assert!(!lp.peers[p].engine.epochs(&g).unwrap().read.holds_current(), "peer {p} holds both forks");
+        assert!(!lp.peers[p].engine.epochs(&g).unwrap().read.holds_current(), "peer {p} holds both concurrent epochs");
     }
     for _ in 0..4 {
         for p in [1, 2] {

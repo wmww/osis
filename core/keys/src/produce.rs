@@ -354,8 +354,8 @@ pub fn rotate_leaving_out(thing: &Tid, roles: &BTreeSet<Role>, held: &ThingEpoch
 
 /// What a node writes as the history box of one current epoch (spec/keys.md §7, History box):
 /// the earlier secrets the live entries it opens list and every earlier superseded established
-/// secret it holds (a current fork's travels by box and by the rotation listing it, never by history: what an epoch
-/// supersedes is read alike by every node, its keyset listing every fork its rotator knew),
+/// secret it holds (a current concurrent epoch's travels by box and by the rotation listing it, never by history: what an epoch
+/// supersedes is read alike by every node, its keyset listing every concurrent epoch its rotator knew),
 /// with the epoch's names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HistoryBox {

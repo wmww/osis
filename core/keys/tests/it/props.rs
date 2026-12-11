@@ -18,7 +18,7 @@ enum Op {
     Remove(usize),
     Lower(usize, Role),
     Rotate(Role),
-    Fork,
+    Concurrent,
 }
 
 fn op() -> impl Strategy<Value = Op> {
@@ -28,7 +28,7 @@ fn op() -> impl Strategy<Value = Op> {
         2 => (0..POOL).prop_map(Op::Remove),
         1 => (0..POOL, role.clone()).prop_map(|(i, r)| Op::Lower(i, r)),
         1 => role.prop_map(Op::Rotate),
-        1 => Just(Op::Fork),
+        1 => Just(Op::Concurrent),
     ]
 }
 
@@ -123,14 +123,14 @@ impl Sim {
                 self.rotate(&lost);
             }
             Op::Rotate(r) => self.rotate(&[r].into_iter().collect()),
-            Op::Fork => {
+            Op::Concurrent => {
                 let base = (self.view.clone(), self.s.clone());
-                let mut forks = Vec::new();
+                let mut rotations = Vec::new();
                 for _ in 0..2 {
                     let mut r = self.next_rng();
-                    forks.push(rotate(&self.a, &[Role::Read].into_iter().collect(), &base.0, &base.1, &self.holders(), &osis_keys::Names::default(), &mut r).unwrap());
+                    rotations.push(rotate(&self.a, &[Role::Read].into_iter().collect(), &base.0, &base.1, &self.holders(), &osis_keys::Names::default(), &mut r).unwrap());
                 }
-                for f in &forks {
+                for f in &rotations {
                     f.secrets.apply(&mut self.s);
                     self.view = f.preview(&self.view).unwrap();
                 }

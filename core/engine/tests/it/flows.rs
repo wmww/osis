@@ -1509,27 +1509,27 @@ fn a_removed_reader_deposits_under_no_head_past_its_removal() {
     assert!(lp.peers[1].engine.head_keys(&t, &after).unwrap().deposit.is_none(), "removed: none at the head past its removal");
 }
 
-// spec/keys.md §1 (forks): two admins removing different holders concurrently fork the read
-// epoch; each fork boxes a holder the other removed, so the next node to encrypt under it
+// spec/keys.md §1 (concurrent epochs): two admins removing different holders concurrently make
+// concurrent read epochs; each boxes a holder the other removed, so the next node to encrypt under it
 // rotates again, and that epoch covers both departures; both admins converge on it.
 #[test]
-fn fork_from_concurrent_rotations() {
+fn concurrent_epochs_from_concurrent_rotations() {
     let (mut lp, ps, t) = granted(4, &[(1, Role::Admin), (2, Role::Read), (3, Role::Read)]);
     let (pc, pd) = (ps[2], ps[3]);
     lp.advance(1000);
     lp.peers[0].engine.lower(&t, &Lowering { holder: pc, new: None, retain: None }).unwrap();
     lp.peers[1].engine.lower(&t, &Lowering { holder: pd, new: None, retain: None }).unwrap();
     spread(&mut lp);
-    let forks = lp.peers[0].engine.epochs(&t).unwrap().read.current();
-    assert_eq!(forks.len(), 2, "{forks:?}");
-    assert_eq!(forks[0].n(), forks[1].n(), "one n: each counts from the epoch it supersedes");
-    assert_eq!(lp.peers[1].engine.epochs(&t).unwrap().read.current(), forks);
+    let cur = lp.peers[0].engine.epochs(&t).unwrap().read.current();
+    assert_eq!(cur.len(), 2, "{cur:?}");
+    assert_eq!(cur[0].n(), cur[1].n(), "one n: each counts from the epoch it supersedes");
+    assert_eq!(lp.peers[1].engine.epochs(&t).unwrap().read.current(), cur);
     assert_eq!(newest_read(&lp, 0, t), newest_read(&lp, 1, t), "ties broken alike");
     let (done, still) = lp.peers[0].engine.ensure_rotated(&t).unwrap();
     assert!(still.is_empty());
     assert_eq!(done.commits.len(), 1);
     let e3 = newest_read(&lp, 0, t).unwrap();
-    assert_eq!(e3.n(), forks[0].n() + 1);
+    assert_eq!(e3.n(), cur[0].n() + 1);
     spread(&mut lp);
     assert_eq!(lp.peers[1].engine.epochs(&t).unwrap().read.current(), vec![e3]);
     for i in [2, 3] {
@@ -2005,14 +2005,14 @@ fn an_ephemeral_write_with_a_rotation_due_rotates_first() {
 
 // spec/keys.md §4 (rotating needs only the role to rotate), spec/keys.md §13 Rotation duties: two writers each
 // rotate `d` from the same epoch boxing only themselves. Removing either rotates at once over
-// both forks, boxing the kept writer; removing the second rotates again. Either order; neither
+// both concurrent epochs, boxing the kept writer; removing the second rotates again. Either order; neither
 // vandal reads the last epoch.
 #[test]
 fn two_writer_lockout_recovered() {
     for (first, second) in [(1, 2), (2, 1)] {
         let (mut lp, ps, d, e0, _) = lockout(4, 4, 0);
         let rv: Vec<CommitId> = [1, 2].iter().map(|&i| lp.peers[i].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[i]]).unwrap().unwrap()).collect();
-        // the vandals never see each other's fork (each would merge the other's at once)
+        // the vandals never see each other's epoch (each would merge the other's at once)
         for (i, c) in rv.iter().enumerate() {
             let p = lp.peers[i + 1].engine.package(c).unwrap().unwrap();
             lp.deliver(0, &p).unwrap();
@@ -2020,9 +2020,9 @@ fn two_writer_lockout_recovered() {
         }
         assert_eq!(newest_read(&lp, 0, d), None, "the admin is locked out");
         let cur = lp.peers[0].engine.epochs(&d).unwrap().read.current();
-        assert_eq!(cur.len(), 2, "two forks of e0");
+        assert_eq!(cur.len(), 2, "two concurrent epochs after e0");
         let e1 = recovered(&mut lp, d, ps[first]);
-        assert_eq!(e1.n(), e0.n() + 2, "above both forks");
+        assert_eq!(e1.n(), e0.n() + 2, "above both concurrent epochs");
         assert!(!lp.peers[0].engine.roster(&d).contains_key(&ps[first]), "{first}: removed");
         spread_sealed(&mut lp);
         assert_eq!(newest_read(&lp, second, d), Some(e1), "the kept writer is boxed");
@@ -2125,11 +2125,11 @@ fn vandal_rotating_twice_recovered() {
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0]));
 }
 
-// spec/keys.md §13 Rotation duties, spec/keys.md §1 (forks stand): two admins re-key concurrently;
-// both list the vandal's epoch and fork with one n; every remaining holder agrees on the
+// spec/keys.md §13 Rotation duties, spec/keys.md §1 (concurrent epochs stand): two admins re-key concurrently;
+// both list the vandal's epoch and make concurrent epochs with one n; every remaining holder agrees on the
 // current epochs and holds them all once a merge or re-seal settles.
 #[test]
-fn concurrent_rekeys_fork() {
+fn concurrent_rekeys_make_concurrent_epochs() {
     let (mut lp, ps, d, _, _) = lockout(4, 3, 0);
     lp.peers[0].engine.grant(&d, &ps[3], &grant_of(Role::Admin)).unwrap();
     spread(&mut lp);
@@ -2732,11 +2732,11 @@ fn a_purge_stamped_before_the_named_commit_names_nothing() {
 }
 
 
-// spec/keys.md §1 (Forks stand): two nodes of one account rotating at once fork the thing's
-// epochs; nothing rotates for the fork (they share an author: both rotating for it would fork
-// again on every round, without end), so it ends quiet with both forks current alike.
+// spec/keys.md §1 (Concurrent epochs stand): two nodes of one account rotating at once make
+// concurrent epochs of the thing; nothing rotates for them (they share an author: both rotating
+// for them would make more on every round, without end), so it ends quiet with both current alike.
 #[test]
-fn a_fork_by_two_siblings_ends_quiet() {
+fn concurrent_epochs_by_two_siblings_end_quiet() {
     let (mut lp, _) = account_two_nodes();
     let mut more = net(2, 1);
     lp.peers.append(&mut more.peers);
@@ -2763,7 +2763,7 @@ fn a_fork_by_two_siblings_ends_quiet() {
     }
     assert_eq!(made[5..], [0, 0, 0], "quiet: {made:?}");
     let cur = |lp: &LocalPeer, i: usize| lp.peers[i].engine.epochs(&t).unwrap().read.current();
-    assert_eq!(cur(&lp, 0).len(), 2, "the fork stands");
+    assert_eq!(cur(&lp, 0).len(), 2, "the concurrent epochs stand");
     assert_eq!(cur(&lp, 0), cur(&lp, 1));
 }
 

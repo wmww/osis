@@ -661,7 +661,7 @@ fn a_mint_admins_reader_drops_the_thing_once_its_record_grant_is_lowered() {
 // spec/keys.md §3 Derived epochs (A derived role: its rotations are derived, by a rotator holding
 // an established current epoch of M not blocked at it; one holding none waits), Derived and boxed
 // roles (nothing differs between M and another admin): D minted with actor A, whose read epoch e1
-// is blocked at peer 0 (study C2's fork: e1 does not name a removal peer 0 made). A rotation of D's
+// is blocked at peer 0 (study C2's concurrent epoch: e1 does not name a removal peer 0 made). A rotation of D's
 // read asked there derives nothing and rotates nothing: D's read stays derived (failed: it rotated
 // random, a role derived by its history holding a random epoch boxed to A).
 #[test]
@@ -855,7 +855,7 @@ fn boxed_at(lp: &mut LocalPeer, i: usize, d: Tid, h: Tid, r: Role) -> BTreeSet<o
     s.boxes.keys().chain(s.readers.keys()).filter(|k| k.holder.0 == h && k.role == r).map(|k| osis_keys::aspects::from_schema(&k.epoch).unwrap()).collect()
 }
 
-// spec/keys.md §3 Derived epochs (Freezing: concurrent freezes fork); model freeze, control
+// spec/keys.md §3 Derived epochs (Freezing: concurrent freezes make concurrent epochs); model freeze, control
 // `E_first`. Peer 1 reads M with may-grant. M rotates at peer 0, which then grants G1 read on D;
 // peer 1, not yet holding M's rotation, grants G2: two freezes at two epochs of M. Each frozen epoch
 // is current at both peers, so each grantee holds a current epoch with no writer acting. Failed

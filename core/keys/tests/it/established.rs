@@ -96,7 +96,7 @@ impl World {
 
 // spec/keys.md §9 Established and current (Established; History box): history boxes of established secrets only, notes/representation.md; interim (steps: a step waits on its rotations), spec/sync-status.md §4 (Stranded), spec/keys.md §14 Re-seal; TLC R9: a1
 // re-seals a2 at e1 before e1's commit reaches a2. a2 holds e1's secret but not the removal: it
-// boxes e1 nowhere (re-seal, grant, history box), so m1 opens nothing of e1 through a2's fork.
+// boxes e1 nowhere (re-seal, grant, history box), so m1 opens nothing of e1 through a2's concurrent epoch.
 #[test]
 fn r9_reseal_before_rotation_commit() {
     let mut w = World::new();
@@ -123,11 +123,11 @@ fn r9_reseal_before_rotation_commit() {
         assert!(!out.history.contains_key(&history_key(Role::Read, &e1)));
     }
 
-    // a2 rotates (a fork with e1), boxing m1: it does not know the removal.
+    // a2 rotates (an epoch concurrent with e1), boxing m1: it does not know the removal.
     let r2 = w.rotate(&a2v, &s2, &[w.p, w.a2, w.m1]);
     let e2 = r2.role(Role::Read).unwrap().epoch;
     assert_eq!(r2.role(Role::Read).unwrap().supersedes, [w.e0].into_iter().collect());
-    assert_eq!(e2.n(), e1.n(), "a fork: n from established epochs only");
+    assert_eq!(e2.n(), e1.n(), "concurrent: n from established epochs only");
     let mut s3 = s2.clone();
     r2.secrets.apply(&mut s3);
     a2v = r2.preview(&a2v).unwrap();

@@ -10,6 +10,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - **Mint admin**: a thing is **minted with admin X**; say that. Never *made under X*, *created under X*, *under X*, "parent" or "child": the positional picture holds nowhere else, and what holds a thing (strong references) is another matter. Nothing *makes* a thing; an account **admins** a thing. The mint admin is an ordinary admin: nothing an app can observe treats it specially.
 - **Who did it**, each by its own word, never one word for all: an epoch's **rotator**, a link's **sharer**, a fire's **sender**, a commit's **author**, an app's **developer**.
 - **Derived epoch**, **random epoch**: internal, never in the `osis` API or its docs: which one a thing has changes cost, never behaviour. Never "dependent" or "independent" thing, or "promotion".
+- **Concurrent epochs**: current epochs of one role none of which supersedes another, made by concurrent rotations (spec/keys.md §1). Never "fork": a fork is of a thing.
 - **Left out** is a rotation's record of a holder it boxed nothing; **overlooked** is a holder whose grant and an epoch's rotation were each made without the other. Never "left out" for the latter.
 - **Actor**: a trait a thing has or lacks (the actor aspect), never a part played in a commit: what a commit acts through is its path. Never "actor" for a holder (say holder) or for the thing whose keys or secrets are meant (say thing).
 - **Key**: a value, never a thing: it has no tid or aspects, and nothing is sealed to it. An admin key is one admin among the others. No key is a "recovery key" (issues/recovery-design.md).
@@ -26,7 +27,7 @@ Each spec term is defined once, where its rule lives; spec/overview.md, Glossary
 - No **team**: for an example say "an organization" or "a shared space"; for the concept, a holder or a realm.
 - **Chain**: grants by which one thing reads another through holders. Never a chain of mint admins (say "record chain") nor a commit's path.
 - **Entry** is a store's alone: never for a claim; no "claim set".
-- **Fork**: two lowerings each cutting the other off (spec/validity.md §5); a node is on a **side** of it. An **open fork** is one whose side would change the node's reading. Never "dispute" or "fight". Concurrent rotations giving one role two epochs at one `n` are an epoch's **forks** (spec/keys.md §1), another sense: say which where both could be meant.
+- **Fork**: two lowerings each cutting the other off (spec/validity.md §5); a node is on a **side** of it. An **open fork** is one whose side would change the node's reading. Never "dispute" or "fight".
 - **Blind store**: a node holding a thing with the sync secret only keeps it **in a blind store** (spec/sync.md §3); a node doing so is, by that, a blind store of it. Never "kept unread" or "keeper". "Unread" alone keeps its plain sense (an unread unit, `Unread`).
 - **Holders** are things (an actor), keys and the public: never a "group" as a holder or "a group's members". A thing others hold roles through is a thing; say how they hold it.
 - **Locator**: it grants the public nothing. Its **reaches** is the one defined sense of "reach"; otherwise the plain verb, never a role or a relation between things (say what holds what).

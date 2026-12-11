@@ -165,8 +165,8 @@ fn a_renewal_before_the_finalize_wins() {
     assert!(sealed_write(&mut lp, 0, t, "later").contains(&2), "re-sealed");
 }
 
-// spec/permissions.md §2.3 (Finalize), spec/keys.md §1 (forks): two writers finalizing the same
-// ended grant at once fork the rotation; once their commits and re-seals spread, every node reads
+// spec/permissions.md §2.3 (Finalize), spec/keys.md §1 (concurrent epochs): two writers finalizing the same
+// ended grant at once make concurrent epochs; once their commits and re-seals spread, every node reads
 // the same roster and current epochs, and the guest reads nothing new.
 #[test]
 fn concurrent_finalizes_converge() {
@@ -179,7 +179,7 @@ fn concurrent_finalizes_converge() {
     }
     spread(&mut lp);
     let current = |lp: &LocalPeer, i: usize| -> BTreeSet<osis_crypto::Epoch> { lp.peers[i].engine.epochs(&t).unwrap().read.current().into_iter().collect() };
-    assert_eq!(current(&lp, 0).len(), 2, "forked");
+    assert_eq!(current(&lp, 0).len(), 2, "concurrent epochs");
     reseal(&mut lp, t);
     let first = current(&lp, 0);
     for i in [1, 3] {

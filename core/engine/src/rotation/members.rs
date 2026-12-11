@@ -148,7 +148,7 @@ pub(crate) fn keysets_of(tx: &mut Tx<'_>, m: &Tid, r: Role, k: Option<&Epoch>) -
 /// The fork lowerings (spec/validity.md §5.4, `Indexes::forks`) keyset `k` of role `r` of `m`
 /// names, by its held valid bodies (spec/keys.md §5 Stale): those it carries and the causes its
 /// left-out records name.
-fn keyset_forks(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitId> {
+fn keyset_fork_lowerings(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitId> {
     let Some(v) = core.ix.keysets.get(&(*m, r, *k)) else { return BTreeSet::new() };
     v.lowerings.iter().chain(v.left_out.values().flat_map(|xs| xs.values()).flatten()).filter(|c| core.ix.forks.contains(*c)).copied().collect()
 }
@@ -157,19 +157,19 @@ fn keyset_forks(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitId> 
 /// keyset names, those each keyset a box of its rotation commit (`HeldKeyset::by`) at it names,
 /// and those each epoch it lists names. Walks `e`'s whole list, each epoch once: asked only
 /// while a fork is held.
-fn epoch_forks(core: &Core, a: &Tid, r: Role, e: &Epoch) -> BTreeSet<CommitId> {
+fn named_fork_lowerings(core: &Core, a: &Tid, r: Role, e: &Epoch) -> BTreeSet<CommitId> {
     let (mut out, mut seen, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![*e]);
     while let Some(e) = todo.pop() {
         if !seen.insert(e) {
             continue;
         }
         osis_base::costs::count("rotation: epochs named", 1);
-        out.extend(keyset_forks(core, a, r, &e));
+        out.extend(keyset_fork_lowerings(core, a, r, &e));
         let Some(v) = core.ix.keysets.get(&(*a, r, e)) else { continue };
         for s in v.by.iter().filter_map(|c| core.ix.sealed.get(&(*a, *c, r, e))) {
             for (m, ks) in &s.keysets {
                 for k in ks {
-                    out.extend(keyset_forks(core, m, r, k));
+                    out.extend(keyset_fork_lowerings(core, m, r, k));
                 }
             }
         }
@@ -196,11 +196,11 @@ pub(crate) fn late_stale(core: &Core, a: &Tid, r: Role, e: &Epoch, m: &Tid, k: &
     if core.ix.forks.is_empty() {
         return BTreeSet::new();
     }
-    let named = keyset_forks(core, m, r, k);
+    let named = keyset_fork_lowerings(core, m, r, k);
     if named.is_empty() {
         return named;
     }
-    let at = epoch_forks(core, a, r, e);
+    let at = named_fork_lowerings(core, a, r, e);
     named.difference(&at).copied().collect()
 }
 

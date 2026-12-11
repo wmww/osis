@@ -176,9 +176,9 @@ pub(crate) fn readd_epochs(core: &Core, a: &Tid, x: &Tid, view: &ThingEpochs) ->
 /// Whether some current read epoch of `a` has a floor below that of a holder a rotation by `who`
 /// would box (spec/keys.md §8, Floors: a low floor): the boxing rule bars a re-seal of that
 /// holder there, so its rotation is due instead, at the end of a complete pass. The rotation's
-/// floor is the greatest of those holders' (`osis_keys::rotate`), so it settles: a fork beside a
+/// floor is the greatest of those holders' (`osis_keys::rotate`), so it settles: a concurrent epoch beside a
 /// grant without history, or a writer's low-floor epoch after it, is merged into one the holder is boxed at, whose
-/// history entry carries the fork's roles secret (Roles secrets).
+/// history entry carries that epoch's roles secret (Roles secrets).
 pub(crate) fn low_floor_due(tx: &mut Tx<'_>, who: &Tid, a: &Tid) -> Result<bool> {
     let Some(epochs) = tx.core.epochs(a).filter(|e| e.read.has_floors()) else { return Ok(false) };
     // not while it holds an epoch whose names it does not meet: it may lack a removal that epoch

@@ -647,13 +647,13 @@ fn a_peer_never_answering_holds_nothing_across_reconnects() {
     }
 }
 
-// spec/sync-store.md §3 (Head: forks, every head epoch counts), §6 (A store moves): two admin
+// spec/sync-store.md §3 (Head: concurrent epochs, every head epoch counts), §6 (A store moves): two admin
 // nodes of one account (0 and 2), apart, each rotate T's sync secret, so node 1 (another
-// account's sync grantee keeping S in a blind store) stands on node 0's fork, which node 2's head lacks;
-// node 2 then removes node 1 on its own fork. Healed, the readers judge one head, and node 1,
+// account's sync grantee keeping S in a blind store) stands on node 0's epoch, which node 2's head lacks;
+// node 2 then removes node 1 on its own concurrent epoch. Healed, the readers judge one head, and node 1,
 // served the removal, holds nothing of S.
 #[test]
-fn a_store_on_a_fork_is_moved_past_its_removal() {
+fn a_store_on_a_concurrent_epoch_is_moved_past_its_removal() {
     use osis_base::Role;
 
     let (mut w, (t, s)) = sibling_world();
@@ -664,7 +664,7 @@ fn a_store_on_a_fork_is_moved_past_its_removal() {
     assert_eq!(w.store(1).head(&s).unwrap().map(|h| h.id()), Some(a), "node 1 is moved to node 0's head");
     w.write(2, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
     w.run();
-    assert_ne!(head(&mut w, 2), a, "node 2 rotated on a fork of its own");
+    assert_ne!(head(&mut w, 2), a, "node 2 rotated to a concurrent epoch of its own");
     let removal = osis_engine::flows::grants::Lowering { holder: w.node(1).account.unwrap(), new: None, retain: None };
     w.write(2, |e| e.lower(&t, &removal).unwrap());
     w.run();
@@ -675,13 +675,13 @@ fn a_store_on_a_fork_is_moved_past_its_removal() {
     assert!(w.store(1).entries(&s).unwrap().is_empty(), "removed, node 1 holds nothing of S");
 }
 
-/// The fork setup: node 2 has made thing t (unit S) and node 1's account holds sync
+/// The concurrent epochs setup: node 2 has made thing t (unit S) and node 1's account holds sync
 /// on it, told, node 1 keeping S in a blind store; then nodes 0 and 1 are apart from node 2. Built once per
 /// process (`fixture_with`).
 fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
     use crate::harness::history::world_of;
     use crate::harness::script::{Grant, New, Run, Strong, Syncs, Write};
-    crate::harness::fixture_with("deposits fork", || {
+    crate::harness::fixture_with("deposits concurrent epochs", || {
         let mut w = world_of(0, 2, 3);
         let _ = crate::harness::play(&mut w, &[New(2), Run, Strong(1, None, 0), Write(2, 0), Grant(0, 0, 1, Syncs), Run], String::new());
         let t = w.history.things[0].0;

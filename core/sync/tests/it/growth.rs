@@ -1102,7 +1102,7 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     two_as_fresh(w, 2, "purged");
 }
 
-// Its fork arm (spec/keys.md §1 Epochs and keysets, forks are permanent): nodes 0 and 1, of two
+// Its fork arm (spec/validity.md §5 Forks; forks are permanent): nodes 0 and 1, of two
 // accounts each admin of thing 0, each remove the other's account while apart, then meet and
 // both let it go: each node as a fresh world's, whichever side it is on.
 #[test]

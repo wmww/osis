@@ -1,4 +1,4 @@
-//! Per-role epochs of one thing as a node holds them (spec/keys.md §1 Epochs and keysets): forks kept,
+//! Per-role epochs of one thing as a node holds them (spec/keys.md §1 Epochs and keysets): concurrent epochs kept,
 //! established (fixed, derived, or a held rotation commit or snapshot with its names met), current =
 //! established and not superseded by an established rotation, newest = greatest order n, ties by
 //! lowest nonce.
@@ -710,7 +710,7 @@ impl RoleEpochs {
 
     /// The **dropped** epochs (spec/keys.md §8, Floors): established, secret held, listed by a
     /// held rotation that may not carry it (the carry rule at that rotation's epoch: what a grant
-    /// without history's rotation lists, a fork beside it that a later rotation lists). No history entry carries them on;
+    /// without history's rotation lists, a concurrent epoch beside it that a later rotation lists). No history entry carries them on;
     /// a grant with history boxes them, a holder of one boxes it to a holder lacking it (the tip
     /// add). Ascending.
     pub fn dropped(&self) -> Vec<Epoch> {
@@ -861,7 +861,7 @@ fn drop_source(from: &mut BTreeSet<Unchecked>, commit: &CommitId) -> Option<bool
 /// so that a thing's own chain starts at most at `MAX_FREE_N` and a holder holding no secret of
 /// the mint admin establishes it within headroom, whatever n a writer of the mint admin jumped to. Derived
 /// epochs still order as the mint admin's (`EpochInfo::order`): a writer picks the mint admin's
-/// newest fork.
+/// newest concurrent epoch.
 fn derived_n(n: u64) -> u64 {
     n.min(MAX_FREE_N - 1)
 }
@@ -1004,7 +1004,7 @@ impl ThingEpochs {
 
     /// Adds to this view (a thing's own epochs, not yet established) the epochs of `tid` derived
     /// from `base`, its mint admin's established view (spec/keys.md §3 Derived epochs): per role,
-    /// one per epoch of the mint admin, forks included, `Derived` where their base epoch is
+    /// one per epoch of the mint admin, concurrent ones included, `Derived` where their base epoch is
     /// established. A base epoch whose secret is not held stays known as a placeholder that no
     /// secret names (`placeholder_nonce`), so what it supersedes stays superseded.
     /// `lapsed`: the roles at which the record grant does not stand: their derived epochs are
@@ -1060,7 +1060,7 @@ impl ThingEpochs {
             // the epochs of the mint admin this node derives at
             let deriving: BTreeSet<Epoch> = re.map.values().filter(|i| i.secret.is_some()).filter_map(|i| i.derived).collect();
             for (e, i) in re.map.iter_mut() {
-                // a derived epoch supersedes no frozen one: concurrent freezes fork
+                // a derived epoch supersedes no frozen one: concurrent freezes make concurrent epochs
                 if i.derived.is_some() {
                     i.supersedes.retain(|x| !frozen.contains(x) && !unkeyed.contains(x));
                 }
@@ -1176,7 +1176,7 @@ mod tests {
     }
 
     // spec/keys.md §9: current = not superseded by a held rotation; newest = greatest n, ties by
-    // lowest nonce; forks kept.
+    // lowest nonce; concurrent epochs kept.
     // spec/keys.md §7 (Roles secrets): a roles secret from a pending commit's entry opens, is
     // carried by no entry this node writes, and goes with its last source; one from a checked
     // entry is held for good.
@@ -1482,7 +1482,7 @@ mod current_oracle {
     }
 
     // `current`, `superseded` and `newest_held` agree with the spec's definition over random epoch
-    // sets: forks (one n, several nonces), cycles, self-supersedes, unestablished supersessors,
+    // sets: concurrent epochs (one n, several nonces), cycles, self-supersedes, unestablished supersessors,
     // supersedes of unknown epochs, and lists split between history box and rotation commits.
     #[test]
     fn current_matches_spec_definition() {

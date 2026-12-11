@@ -323,7 +323,7 @@ pub(crate) enum Due {
 /// (`boxes_rotator`). With `Due::Upkeep` also when an unsuperseded epoch is not current here
 /// and `who` withdraws it, when a current read epoch's floor is below a holder's
 /// (`floors::low_floor_due`), or when the pass's thing leaves holder `a` out at a current
-/// keyset of `a` (`members::rekey_due`). A fork alone is due nothing else: it stands until the role next
+/// keyset of `a` (`members::rekey_due`). Concurrent epochs alone are due nothing else: they stand until the role next
 /// rotates (spec/keys.md §4 Boxes). No secret of the role is needed; the commit must be
 /// `wrappable`, else the rotation waits for a re-seal. A memo (`Core::rotations_due`): every
 /// cascade (`rotate_below`) asks it of each thing below the one it enters, so a chain of n
@@ -356,7 +356,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         // epochs, Freezing): outside the mint admin nobody knows the one, inside it the other
         let unkeyed = epochs.role(r).current().iter().any(|e| epochs.role(r).get(e).is_some_and(|i| i.unkeyed || i.junk));
         let mut due = blocked.contains(&r) || lapsed(r) || unkeyed;
-        // any current epoch, not only the newest, missing a known departure: a fork made unaware
+        // any current epoch, not only the newest, missing a known departure: a concurrent epoch made unaware
         // of it stays current otherwise and may win the (n, nonce) order, and a holder
         // anchored on it never moves to the knowing one. One whose secret this node lacks is
         // judged by order (`uncovered`): ordered after the departure, its rotator may have known
@@ -376,7 +376,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         // a derived epoch this node wrote under, current until a rotation carries it
         // withdraw: an unsuperseded epoch whose names this node does not meet, by its rotator,
         // or by any node that may rotate when its rotator may not (or is unknown: a snapshot's
-        // epoch); withdraws by several fork, which stands
+        // epoch); withdraws by several make concurrent epochs, which stand
         let current = epochs.role(r).current();
         due = due || matches!(mode, Due::Upkeep(_)) && epochs.role(r).unsuperseded().iter().any(|e| !current.contains(e) && epoch_rotator(tx.core, who, a, r, e).is_none_or(|m| m.me || !m.may_rotate));
         // a current read epoch a holder's floor bars it from (spec/keys.md §8, Floors)
@@ -446,7 +446,7 @@ struct Rotator {
 /// author of its rotation commit (`epoch_intro`); unknown without a record (a derived epoch). It
 /// may rotate (`may_rotate`: over grants with key access): a rotator
 /// whose role runs through a keyless grant makes no valid rotation. `me` is this node, not its
-/// account: nodes of one account share an author, and two of them withdrawing alike would fork.
+/// account: nodes of one account share an author, and two of them withdrawing alike would make concurrent epochs.
 fn epoch_rotator(core: &Core, who: &Tid, a: &Tid, r: Role, e: &osis_crypto::Epoch) -> Option<Rotator> {
     let author = core.rotator(a, r, e)?;
     let me = author == *who && core.ix.epoch_intro.get(&(*a, r, *e)).and_then(|i| core.ix.commits.get(&i.commit)).is_some_and(|m| m.origin == crate::events::Origin::Local);
@@ -536,7 +536,7 @@ pub(crate) fn rotation_into_with(tx: &mut Tx<'_>, m: &mut Mutation, a: Tid, role
 /// How role `r` of `a` stands at this node (spec/keys.md §3 Derived and boxed roles), read off
 /// its role history alone, never off which epochs it holds: `None` derived; `Some(by)` boxed,
 /// `by` the commits of the applied grant writes giving a holder of `a` other than its mint admin
-/// M `r` or above (those whose frozen keysets count: concurrent freezes fork), empty where it is
+/// M `r` or above (those whose frozen keysets count: concurrent freezes make concurrent epochs), empty where it is
 /// boxed otherwise (`a` minted with a key, an actor or un-made, its mint admin destroyed or
 /// un-made, the record grant lowered: but while an own self-removal of it waits for sync,
 /// `Core::record_grant_leaving`; `r` given, `given`). Boxed once such a grant write applies, or
@@ -714,7 +714,7 @@ pub(crate) fn ensure_rotated_but(tx: &mut Tx<'_>, who: Tid, a: Tid, rewriting: &
 /// After `who` rotated each of `rotated`: the rotations due (`rotate_below`) on the things they
 /// are holders of (`above`) that `who` may rotate, upward, each once. A rotation of M makes the
 /// boxes to M at its old keyset stale; answered by M's rotator at once, no other rotator above M
-/// meets them and answers with a fork of its own. On `keep.on`, what `keep` says.
+/// meets them and answers with a concurrent epoch of its own. On `keep.on`, what `keep` says.
 fn rotate_above(tx: &mut Tx<'_>, who: Tid, mut rotated: Vec<Tid>, keep: Option<Keep<'_>>, done: &mut Done) -> Result<()> {
     let mut entered: BTreeSet<Tid> = rotated.iter().copied().collect();
     while let Some(x) = rotated.pop() {
@@ -941,7 +941,7 @@ fn reseal_scan(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<(Tid, BTreeSet<Role>)>> {
         // Fixpoint (the re-seal is written on every pass otherwise): a re-seal is made only
         // when it adds a box the trigger asks for, each at its own key: so only by a node
         // holding the secret of an epoch the holder lacks a box at (`box_holder` boxes just
-        // those held; a node may lack a fork's). Every re-seal adds a box until the forks end,
+        // those held; a node may lack a concurrent epoch's). Every re-seal adds a box until a rotation supersedes them,
         // so the trigger settles.
         // and only at an epoch the holder's floor allows (spec/keys.md §8 Floors, the boxing rule)
         // and none at a derived epoch (spec/keys.md §3 Derived epochs, Boxed: `reseal_missing`)
@@ -1138,7 +1138,7 @@ pub(crate) fn add_history(tx: &mut Tx<'_>, a: Tid) -> Result<Done> {
 }
 
 /// The tip add for `a` (spec/keys.md §13 Tip add): a node holding read (reader boxes where it may
-/// not rotate read) and holding a dropped epoch (one no history entry carries on: what a grant without history's rotation lists, a fork beside it) boxes
+/// not rotate read) and holding a dropped epoch (one no history entry carries on: what a grant without history's rotation lists, a concurrent epoch beside it) boxes
 /// it to each current holder of read its floor allows that cannot open it, as this node sees,
 /// from the live boxes and the entries it opens; and a holder re-added without history, each
 /// epoch its removal's rotation listed (`floors::readd_epochs`) alike. One commit; nothing when

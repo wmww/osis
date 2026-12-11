@@ -414,13 +414,13 @@ fn member_world(d_role: Role) -> MemberWorld {
     (lp, a, m, c_m, k0, kk, start)
 }
 
-// spec/keys.md §12 (Seal), §5 (Anchors), §1 (Forks stand): anchored until a merge; model `D0_member_anchor`: A seals
-// M at m1's knowing keyset kk. Z, not knowing D left, forks M twice from before (F2, newest by
+// spec/keys.md §12 (Seal), §5 (Anchors), §1 (Concurrent epochs stand): anchored until a merge; model `D0_member_anchor`: A seals
+// M at m1's knowing keyset kk. Z, not knowing D left, rotates M twice from before (F2, newest by
 // n, not descending from kk); A holds F2 valid and newer, yet its next rotation seals M at kk,
 // never at F2, so D opens no epoch of A made since its removal, not even by a history box. m1
 // merges (F2 current and missing D's departure): A's box at kk is stale, A moves to the merge.
 #[test]
-fn ignorant_fork_anchored_until_merge() {
+fn ignorant_keyset_anchored_until_merge() {
     let read = BTreeSet::from([Role::Read]);
     let (mut lp, a, m, c_m, _, kk, start) = member_world(Role::Read);
     let d = lp.peers[2].engine.tid();
@@ -428,7 +428,7 @@ fn ignorant_fork_anchored_until_merge() {
     assert!(blocked_at(&mut lp, 0, a).contains(&Role::Read), "A's box to M at the old keyset is stale");
     lp.peers[0].engine.ensure_rotated(&a).unwrap();
     assert_eq!(sealed_at(&mut lp, 0, a, m), Some(kk), "A sealed M at kk");
-    // Z forks M, twice, never having seen C_M
+    // Z rotates M, twice, never having seen C_M
     lp.peers[3].clock.advance(60_000);
     rotate_leaving_out(&mut lp, 3, m, &read, &[]);
     rotate_leaving_out(&mut lp, 3, m, &read, &[]);
@@ -438,7 +438,7 @@ fn ignorant_fork_anchored_until_merge() {
     assert!(lp.peers[0].engine.core.ix.keysets.contains_key(&(m, Role::Read, f2)), "F2 held valid at A");
     assert!(blocked_at(&mut lp, 0, a).is_empty(), "kk is not stale: nothing lists it");
     rotate_leaving_out(&mut lp, 0, a, &read, &[]);
-    assert_eq!(sealed_at(&mut lp, 0, a, m), Some(kk), "anchored on kk, not the newer ignorant fork");
+    assert_eq!(sealed_at(&mut lp, 0, a, m), Some(kk), "anchored on kk, not the newer ignorant keyset");
     let opened = openable(&mut lp, 0, &[m, a], d, start.clone());
     let since: Vec<_> = lp.peers[0].engine.epochs(&a).unwrap().read.held().map(|x| x.0).filter(|e| !start.contains(&(a, Role::Read, *e))).collect();
     assert_eq!(since.len(), 2, "two rotations of A since D's removal");
@@ -455,15 +455,15 @@ fn ignorant_fork_anchored_until_merge() {
     assert_eq!(leaked(&mut lp, 0, &[m, a], d, start), Vec::<Tid>::new());
 }
 
-// spec/keys.md §1 (Forks stand), §5 (Stale): merge; model `D0_member_anchor`: m1 removes D (kk1) and rotates M
-// again (kk2, n 3). Z, not knowing, forks M from before (F, n 2): it loses the (n, nonce) order
+// spec/keys.md §1 (Concurrent epochs stand), §5 (Stale): merge; model `D0_member_anchor`: m1 removes D (kk1) and rotates M
+// again (kk2, n 3). Z, not knowing, rotates M from before (F, n 2): it loses the (n, nonce) order
 // to kk2 at m1, so only merge supersedes it. A gets F first and seals M there (D opens it: the
 // keyset written without knowing the removal is sealed to, and the removed party opens what is
 // so sealed until M's knowing keyset reaches A: spec/keys.md §12 Holders). m1, holding F, rotates while F
 // is current and misses D's departure; A's box at F is then stale and A moves: D opens nothing
 // new. Without merge F stays current, A anchored on it never moves.
 #[test]
-fn merge_moves_off_losing_ignorant_fork() {
+fn merge_moves_off_losing_ignorant_keyset() {
     let read = BTreeSet::from([Role::Read]);
     let (mut lp, a, m, c_m, _, _, start) = member_world(Role::Read);
     let d = lp.peers[2].engine.tid();
@@ -477,7 +477,7 @@ fn merge_moves_off_losing_ignorant_fork() {
     assert!(f.n() < kk2.n(), "F loses the order");
     send_skipping(&mut lp, 3, 0, &c_m.union(&later).copied().collect());
     lp.peers[0].engine.ensure_rotated(&a).unwrap();
-    assert_eq!(sealed_at(&mut lp, 0, a, m), Some(f), "A sealed M at the ignorant fork");
+    assert_eq!(sealed_at(&mut lp, 0, a, m), Some(f), "A sealed M at the ignorant keyset");
     send_skipping(&mut lp, 3, 1, &BTreeSet::new());
     let (done, _) = lp.peers[1].engine.ensure_rotated(&m).unwrap();
     assert_eq!(done.commits.len(), 1, "m1 merges F, current beside its newer kk2");
@@ -496,10 +496,10 @@ fn sealed_keysets(lp: &mut LocalPeer, i: usize, a: Tid, m: Tid) -> BTreeSet<Epoc
     s.boxes.iter().filter(|(k, _)| k.holder == osis_base::Weak(m) && k.role == Role::Read && osis_keys::aspects::from_schema(&k.epoch).is_ok_and(|x| x == e)).flat_map(|(_, b)| osis_keys::box_keysets(b)).collect()
 }
 
-/// `two_admin_holder` with M forked by its admins m1 (0) and m2 (2) (keysets k1, k2) and A forked
-/// over them: a1 (3) rotated A onto k1, a2 (4) onto k2, and a1 holds both A's forks, so A's
-/// anchors for M fork. Returns the peers, M, A, k1, k2.
-fn forked_anchors() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
+/// `two_admin_holder` with concurrent epochs of M by its admins m1 (0) and m2 (2) (keysets k1, k2)
+/// and of A over them: a1 (3) rotated A onto k1, a2 (4) onto k2, and a1 holds both of A's, so A's
+/// anchors for M are concurrent. Returns the peers, M, A, k1, k2.
+fn concurrent_anchors() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
     let read = BTreeSet::from([Role::Read]);
     let none = BTreeSet::new();
     let (mut lp, m, a) = two_admin_holder();
@@ -513,11 +513,11 @@ fn forked_anchors() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
     lp.peers[3].engine.ensure_rotated(&a).unwrap();
     lp.peers[4].engine.ensure_rotated(&a).unwrap();
     send_skipping(&mut lp, 4, 3, &none);
-    assert_eq!(lp.peers[3].engine.epochs(&a).unwrap().read.current().len(), 2, "A forked over M's two keysets");
+    assert_eq!(lp.peers[3].engine.epochs(&a).unwrap().read.current().len(), 2, "A has concurrent epochs over M's two keysets");
     (lp, m, a, k1, k2)
 }
 
-// spec/keys.md §12 (Seal; jointly): where the anchors fork; model `Joint.tla` `J_safety`: A's two
+// spec/keys.md §12 (Seal; jointly): where the anchors are concurrent; model `Joint.tla` `J_safety`: A's two
 // current epochs anchor M at k1 and k2. m1 removes reader D from M (k3, listing k1 only), ordered
 // before k2 (m2's clock is ahead), so a1, holding neither secret, judges k2 by order as covering
 // it. a1, holding the removal's keyset, rotates A at once (its box at k1 is stale), sealing M
@@ -528,10 +528,10 @@ fn forked_anchors() -> (LocalPeer, Tid, Tid, Epoch, Epoch) {
 // ordered after k2 (`late`), k2 misses a departure a1 knows; k3 covers it, so a1 seals M jointly at
 // k2 and k3 all the same, and m2 reads A with no rotation of M (M's admins may all be gone).
 #[test]
-fn forked_anchors_seal_jointly() {
+fn concurrent_anchors_seal_jointly() {
     let none = BTreeSet::new();
     for late in [false, true] {
-        let (mut lp, m, a, _, k2) = forked_anchors();
+        let (mut lp, m, a, _, k2) = concurrent_anchors();
         let d = lp.peers[1].engine.tid();
         let mut start = held_by(&lp, 1, &[m, a]);
         for i in [3, 4] {
@@ -545,11 +545,11 @@ fn forked_anchors_seal_jointly() {
         send_skipping(&mut lp, 0, 3, &none);
         let (done, still) = lp.peers[3].engine.ensure_rotated(&a).unwrap();
         assert!(!done.commits.is_empty() && still.is_empty(), "late {late}: a1 rotates A at once");
-        assert_eq!(sealed_keysets(&mut lp, 3, a, m), BTreeSet::from([k2, k3]), "late {late}: M sealed jointly at both forks");
+        assert_eq!(sealed_keysets(&mut lp, 3, a, m), BTreeSet::from([k2, k3]), "late {late}: M sealed jointly at both concurrent epochs");
         let w = newest_read(&lp, 3, a).unwrap();
         assert!(!openable(&mut lp, 3, &[m, a], d, start.clone()).contains(&(a, Role::Read, w)), "late {late}: D opens none of what a1 writes");
         lp.sync_all().unwrap();
-        assert!(lp.peers[2].engine.epochs(&a).unwrap().read.secret(&w).is_some(), "late {late}: m2, holding both forks, reads A's new epoch, M not re-keyed");
+        assert!(lp.peers[2].engine.epochs(&a).unwrap().read.secret(&w).is_some(), "late {late}: m2, holding both concurrent epochs, reads A's new epoch, M not re-keyed");
         if !late {
             settle(&mut lp, &[0, 2, 3, 4], &[m, a]);
         }
@@ -557,13 +557,13 @@ fn forked_anchors_seal_jointly() {
     }
 }
 
-// spec/keys.md §13 (the rotation of a's roles it requires are one role commit), spec/keys.md §12 (Seal; jointly), model `Joint.tla` `J_gone`, `J_stay`: A's anchors for M fork, and M's admins m1 and m2, the only
+// spec/keys.md §13 (the rotation of a's roles it requires are one role commit), spec/keys.md §12 (Seal; jointly), model `Joint.tla` `J_gone`, `J_stay`: A's anchors for M are concurrent, and M's admins m1 and m2, the only
 // nodes that may rotate M, are gone for good. a1 removes a2 from A: the removal carries A's
-// rotation, M sealed jointly at both forks; nothing is left due, so a1 writes under A. a2 opens
-// nothing of the new epoch; reader D of M, boxed at both forks, reads it.
+// rotation, M sealed jointly at both concurrent epochs; nothing is left due, so a1 writes under A. a2 opens
+// nothing of the new epoch; reader D of M, boxed at both concurrent epochs, reads it.
 #[test]
-fn forked_holder_with_its_admins_gone_rotates() {
-    let (mut lp, m, a, k1, k2) = forked_anchors();
+fn concurrent_holder_epochs_with_its_admins_gone_rotate() {
+    let (mut lp, m, a, k1, k2) = concurrent_anchors();
     let (d, a2) = (lp.peers[1].engine.tid(), lp.peers[4].engine.tid());
     let start = held_by(&lp, 4, &[m, a]);
     let before = lp.peers[3].engine.epochs(&a).unwrap().read.current();
@@ -573,7 +573,7 @@ fn forked_holder_with_its_admins_gone_rotates() {
     let (done, still) = lp.peers[3].engine.ensure_rotated(&a).unwrap();
     assert!(done.commits.is_empty() && still.is_empty(), "nothing due: a1 writes under A");
     assert!(blocked_at(&mut lp, 3, a).is_empty());
-    assert_eq!(sealed_keysets(&mut lp, 3, a, m), BTreeSet::from([k1, k2]), "M sealed jointly at both forks");
+    assert_eq!(sealed_keysets(&mut lp, 3, a, m), BTreeSet::from([k1, k2]), "M sealed jointly at both concurrent epochs");
     let w = newest_read(&lp, 3, a).unwrap();
     assert!(!openable(&mut lp, 3, &[m, a], a2, start).contains(&(a, Role::Read, w)), "a2 opens nothing of A's new epoch");
     lp.sync(3, 1).unwrap();
@@ -582,14 +582,14 @@ fn forked_holder_with_its_admins_gone_rotates() {
 }
 
 // spec/keys.md §11 (Encrypting under; a joint box only when every epoch it names is): the box clause: as
-// `forked_anchors_seal_jointly` with the removal late, a1's epoch w boxes M jointly at k2
+// `concurrent_anchors_seal_jointly` with the removal late, a1's epoch w boxes M jointly at k2
 // and k3. m2 (lacking k3) makes N with a1 a reader; a1 grants N on A (w boxes N), then m2 grants M
 // on N, sealed at k2 alone. D opens k2, so N's epoch, so w: a1 may not encrypt under w though the
 // joint box to M at k2 is not blocked.
 #[test]
 fn keyset_in_joint_box_reached_alone_blocks() {
     let none = BTreeSet::new();
-    let (mut lp, m, a, _, _) = forked_anchors();
+    let (mut lp, m, a, _, _) = concurrent_anchors();
     let (d, a1) = (lp.peers[1].engine.tid(), lp.peers[3].engine.tid());
     lp.peers[0].clock.advance(60_000);
     removal(&mut lp, 0, m, d);
@@ -608,13 +608,13 @@ fn keyset_in_joint_box_reached_alone_blocks() {
     assert!(blocked_at(&mut lp, 3, a).contains(&Role::Read), "w reaches k2 alone through N");
 }
 
-// spec/keys.md §12 (Seal): a joint box held back where every keyset it names misses a departure; model `JointRule.tla` `NoPooledLeak`: A's anchors for M fork at k1 and k2 (as
-// `forked_anchors`), and a1 reads M too, so it judges M's keysets by their history. m1 removes D1
-// (k3, listing k1) and m2 removes D2 (k4, listing k2) concurrently: each fork misses the other's
+// spec/keys.md §12 (Seal): a joint box held back where every keyset it names misses a departure; model `JointRule.tla` `NoPooledLeak`: A's anchors for M are concurrent at k1 and k2 (as
+// `concurrent_anchors`), and a1 reads M too, so it judges M's keysets by their history. m1 removes D1
+// (k3, listing k1) and m2 removes D2 (k4, listing k2) concurrently: each anchor misses the other's
 // removal. D1 opens k4 and D2 k3, so pooled they would open a joint box at k3 and k4: a1 leaves
 // M out of A until a rotator of M re-keys it knowing both.
 #[test]
-fn each_fork_missing_a_different_removal_leaves_holder_out() {
+fn each_anchor_missing_a_different_removal_leaves_holder_out() {
     let roles = BTreeSet::from([Role::Sync, Role::Read]);
     let none = BTreeSet::new();
     let mut lp = synced(6);
@@ -637,7 +637,7 @@ fn each_fork_missing_a_different_removal_leaves_holder_out() {
     lp.peers[3].engine.ensure_rotated(&a).unwrap();
     lp.peers[4].engine.ensure_rotated(&a).unwrap();
     send_skipping(&mut lp, 4, 3, &none);
-    assert_eq!(lp.peers[3].engine.epochs(&a).unwrap().read.current().len(), 2, "A forked over M's two keysets");
+    assert_eq!(lp.peers[3].engine.epochs(&a).unwrap().read.current().len(), 2, "A has concurrent epochs over M's two keysets");
     let mut starts = [held_by(&lp, 1, &[m, a]), held_by(&lp, 5, &[m, a])];
     for (s, d) in starts.iter_mut().zip([d1, d2]) {
         for i in [3, 4] {
@@ -650,7 +650,7 @@ fn each_fork_missing_a_different_removal_leaves_holder_out() {
     send_skipping(&mut lp, 2, 3, &none);
     let (done, _) = lp.peers[3].engine.ensure_rotated(&a).unwrap();
     assert!(!done.commits.is_empty(), "a1 rotates A");
-    assert!(sealed_keysets(&mut lp, 3, a, m).is_empty(), "M left out: each fork misses a removal");
+    assert!(sealed_keysets(&mut lp, 3, a, m).is_empty(), "M left out: each anchor misses a removal");
     let w = newest_read(&lp, 3, a).unwrap();
     for (s, d) in starts.into_iter().zip([d1, d2]) {
         assert!(!openable(&mut lp, 3, &[m, a], d, s).contains(&(a, Role::Read, w)), "neither removed party opens A's new epoch");
@@ -718,7 +718,7 @@ fn forged_keyset_invalid_where_removal_arrived() {
 // 0's commits but not kk's (a peer withholding the carried commit): peer 0's epoch waits at W,
 // which keeps writing under the epoch before it and rotates beside it, sealing M at k0 as a node
 // not told of the removal does (failed: W took peer 0's epoch in, its rotation carried it, and D
-// opened what peer 0 wrote under it). Peer 0 re-keys the fork W made; once kk's commit reaches W,
+// opened what peer 0 wrote under it). Peer 0 re-keys the concurrent epoch W made; once kk's commit reaches W,
 // peer 0's epoch is taken in there and W seals at kk. D opens nothing a writer holding kk
 // encrypts under.
 #[test]
@@ -1087,12 +1087,12 @@ fn reader_junk_boxes_force_no_rotation() {
     assert_eq!(newest_read(&lp, 0, g), Some(e0));
 }
 
-// spec/keys.md §1 (Forks stand), §5 (Stale): merge; model `D0_nc_2adm`: X (peer 0's) holds Y keyless, Y (admins y1 = peer 2, y2 = peer 3)
+// spec/keys.md §1 (Concurrent epochs stand), §5 (Stale): merge; model `D0_nc_2adm`: X (peer 0's) holds Y keyless, Y (admins y1 = peer 2, y2 = peer 3)
 // holds X, D a reader of Y. y1 removes D (knowing keyset kk); y2, not knowing, rotates Y (an
-// ignorant fork F). Peer 0 holding both seals X at kk or F as rule 1 gives; once y1 merges F,
+// ignorant keyset F). Peer 0 holding both seals X at kk or F as rule 1 gives; once y1 merges F,
 // peer 0's box is stale and it moves: D opens no newest epoch, nothing locks out.
 #[test]
-fn second_admin_ignorant_fork_in_cycle() {
+fn second_admin_ignorant_keyset_in_cycle() {
     let read = BTreeSet::from([Role::Read]);
     let mut lp = synced(4);
     let [d, y2] = [1, 3].map(|i| lp.peers[i].engine.tid());
@@ -1452,7 +1452,7 @@ fn lowered_rotator_rotates_once() {
 // from G goes alone (no rotation, as by a remover that may not rotate); G's rotation, due at G's admin, makes T's
 // box to G stale at each of T's three admins. The admin rotates T in the same step
 // (`rotate_above`), so T's other admins, judging after, find nothing due: T moves one epoch,
-// unforked, where each admin rotating T for the stale box forked it three ways.
+// not three concurrent ones, one per admin rotating T for the stale box.
 #[test]
 fn holder_rotation_rotates_above_at_once() {
     let mut lp = synced(4);
@@ -1500,7 +1500,7 @@ fn a_write_left_unboxed_rotates_above_at_once() {
     lp.sync_all().unwrap();
     let after: Vec<usize> = [2, 3, 0].into_iter().map(|p| lp.peers[p].engine.ensure_rotated(&t).unwrap().0.commits.len()).collect();
     assert_eq!(after, vec![0, 0, 0], "T's other admins, then A, find nothing due");
-    assert_eq!(lp.peers[2].engine.epochs(&t).unwrap().read.current().len(), 1, "T unforked");
+    assert_eq!(lp.peers[2].engine.epochs(&t).unwrap().read.current().len(), 1, "T has one current epoch");
 }
 
 /// Three rounds of R (0) rotating `g` as due and W (4) re-sealing it, synced: R rotates once, W
@@ -2302,7 +2302,7 @@ fn left_out_waits_for_a_withheld_cause() {
     lp.peers[3].engine.upkeep_after_pass(&g).unwrap();
     assert!(!super::tests::openable(&mut lp, 3, &[m, g], d, start.clone()).contains(&(g, Role::Read, e_g0)), "D opens g0's epoch from W's state");
     send_skipping(&mut lp, 1, 3, &BTreeSet::new());
-    assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current().len(), 2, "taken in with its cause: G forks at W");
+    assert_eq!(lp.peers[3].engine.epochs(&g).unwrap().read.current().len(), 2, "taken in with its cause: G has concurrent epochs at W");
     assert!(!lp.peers[3].engine.ensure_rotated(&g).unwrap().0.commits.is_empty(), "W's epoch boxing M at k0 is blocked: W rotates");
     lp.peers[3].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(boxing_at(&mut lp, 3, g, m, k0), Vec::<Epoch>::new(), "the cause is in force: W seals M at k0 nowhere");

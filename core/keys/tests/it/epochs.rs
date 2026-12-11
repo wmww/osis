@@ -1,4 +1,4 @@
-//! Epochs, rotations, forks and the `secrets.0` delta rules (spec/crypto.md §3, spec/keys.md §1 Epochs and keysets).
+//! Epochs, rotations, concurrent epochs and the `secrets.0` delta rules (spec/crypto.md §3, spec/keys.md §1 Epochs and keysets).
 
 use crate::common::*;
 use osis_base::Role;
@@ -109,12 +109,12 @@ fn own_secrets_switch() {
     }
 }
 
-// spec/keys.md §1 Epochs and keysets: concurrent rotations of one role fork the epoch; each removes only boxes
+// spec/keys.md §1 Epochs and keysets: concurrent rotations of one role make concurrent epochs; each removes only boxes
 // keyed with that role at the epochs it superseded, so both rotations' boxes survive the merge in
 // either order and holders hold both secrets; the next rotation supersedes both and its history
 // box carries both.
 #[test]
-fn fork_merge() {
+fn concurrent_epochs_merge() {
     let rg = &mut rng(0);
     let w = World::new();
     let derived = ThingEpochs::derived(&w.pe, &w.a);

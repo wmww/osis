@@ -123,23 +123,23 @@ fn reaches_nothing_before(lp: &mut LocalPeer, g: Tid, x: Tid, granted_at: &Epoch
 }
 
 // spec/keys.md §8 (floors: model X_nohist): A grants N without history while B, not holding the grant, rotates
-// beside it; P adds history, A merges. N gets neither an epoch before its grant nor B's fork (its
+// beside it; P adds history, A merges. N gets neither an epoch before its grant nor B's concurrent epoch (its
 // history opens the past), and reads the merge.
 #[test]
-fn fork_beside_the_grant_never_reaches_the_newcomer() {
+fn concurrent_epoch_beside_the_grant_never_reaches_the_newcomer() {
     let (mut lp, g, tids) = two_admins(5);
     let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Read);
-    // Q, granted with history by A, never boxed at B's fork (B holds neither grant): its fork
+    // Q, granted with history by A, never boxed at B's concurrent epoch (B holds neither grant): that epoch
     // reaches Q only by a tip add once A's rotation drops it
     lp.peers[0].engine.grant(&g, &tids[4], &grant(Role::Read)).unwrap();
-    let fork = rot(&mut lp, 1, g);
-    assert_ne!(fork, granted_at);
+    let beside = rot(&mut lp, 1, g);
+    assert_ne!(beside, granted_at);
     lp.sync_all().unwrap();
-    // forks stand: A rotates over them (the model's merge) before anyone re-seals Q at the fork
+    // concurrent epochs stand: A rotates over them (the model's merge) before anyone re-seals Q at the concurrent epoch
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
-    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::from([fork]), "a fork beside the grant");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::from([beside]), "a concurrent epoch beside the grant");
     let merge = newest(&lp, 0, g);
     assert!(merge.n() > granted_at.n(), "no merge");
     assert!(lp.peers[3].engine.epochs(&g).unwrap().read.secret(&merge).is_some(), "N does not read the merge");
@@ -608,31 +608,31 @@ fn grant_without_history_through_a_holder() {
 
 // spec/keys.md §8 (Floors: an epoch's floor is what its history entries write, read under its
 // secret): B rotates twice beside the grant; H, a writer granted without history, writes a
-// rotation commit of B's newest fork epoch, its keyset listing the grant's epoch and a history entry at it
-// with a floor at its n, under a secret H made up (it holds none of the fork's). No co-holder
-// then reads the fork's floor as raised, so none carries it (its history opens the past) into
+// rotation commit of B's newest concurrent epoch, its keyset listing the grant's epoch and a history entry at it
+// with a floor at its n, under a secret H made up (it holds none of that epoch's). No co-holder
+// then reads that epoch's floor as raised, so none carries it (its history opens the past) into
 // an epoch N reads.
 #[test]
-fn forged_floor_on_a_fork_beside_the_grant_carries_nothing() {
+fn forged_floor_on_a_concurrent_epoch_beside_the_grant_carries_nothing() {
     let (mut lp, g, tids) = two_admins(5);
     let granted_at = grant_without_history(&mut lp, 0, g, tids[3], Role::Read);
     lp.peers[0].engine.grant_with(&g, &tids[4], &grant(Role::Write), History::None).unwrap();
-    let fork1 = rot(&mut lp, 1, g);
-    let fork = rot(&mut lp, 1, g);
+    let beside1 = rot(&mut lp, 1, g);
+    let beside = rot(&mut lp, 1, g);
     lp.sync_all().unwrap();
     lp.peers[4]
         .engine
         .run(|tx| {
             let names = super::departures::names(tx.core, &g, None);
             let made_up = osis_crypto::Secret32::random(&mut *tx.rng);
-            let ks = osis_keys::aspects::keyset(Role::Read, &fork, &made_up.clone().into(), &BTreeSet::from([granted_at]), &names, true);
+            let ks = osis_keys::aspects::keyset(Role::Read, &beside, &made_up.clone().into(), &BTreeSet::from([granted_at]), &names, true);
             let w = osis_keys::aspects::KeysWrite { keysets: std::collections::BTreeMap::from([(Role::Read, ks)]), ..Default::default() };
             let mut m = crate::Mutation::new();
             crate::flows::put_keysets(&mut m, g, &w)?;
-            let made_up_epoch = Epoch::derive(&g, Role::Read, fork.n(), &made_up).unwrap();
-            let entry = osis_crypto::seal_history(&made_up, &g, Role::Read, &made_up_epoch, &osis_crypto::HistoryEntry { earlier: Vec::new(), names: names.to_value(), floor: fork.n(), roles: Vec::new() })?;
+            let made_up_epoch = Epoch::derive(&g, Role::Read, beside.n(), &made_up).unwrap();
+            let entry = osis_crypto::seal_history(&made_up, &g, Role::Read, &made_up_epoch, &osis_crypto::HistoryEntry { earlier: Vec::new(), names: names.to_value(), floor: beside.n(), roles: Vec::new() })?;
             let mut sw = osis_keys::SecretsWrite::default();
-            sw.history.insert(osis_keys::aspects::history_key(Role::Read, &fork), entry);
+            sw.history.insert(osis_keys::aspects::history_key(Role::Read, &beside), entry);
             crate::flows::put_secrets(&mut m, g, &sw, false)?;
             m.unchecked();
             tx.core.skip_writer_rules = true;
@@ -648,7 +648,7 @@ fn forged_floor_on_a_fork_beside_the_grant_carries_nothing() {
     rot(&mut lp, 0, g);
     lp.sync_all().unwrap();
     settle_all(&mut lp, g);
-    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::from([fork1, fork]), "a forged floor on the fork");
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::from([beside1, beside]), "a forged floor on the concurrent epoch");
 }
 
 /// Peer `i` writes key `k` on `g`'s `x:m.0` (content, never a role part).

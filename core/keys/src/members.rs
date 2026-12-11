@@ -56,7 +56,7 @@ fn joins<'a, N: Ord + Copy + 'a, I: IntoIterator<Item = N>>(k: N, anchors: impl 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Seal {
     /// Box M at these keysets: one, or, jointly (a box opening only for a holder of each), one
-    /// per anchor where no keyset is past every anchor (they fork).
+    /// per anchor where no keyset is past every anchor (they are concurrent).
     At(BTreeSet<Epoch>),
     /// M is left out of the role and the roles above, re-sealed once a keyset exists.
     Out,
@@ -72,14 +72,14 @@ pub enum Seal {
 /// among them) is the engine's judgement of what Seal gives.
 ///
 /// Invariant: A's boxes to M move only to keysets that are, together, past every anchor: a keyset
-/// of M made without the knowledge an anchor was made with (a fork from an older keyset, made
+/// of M made without the knowledge an anchor was made with (a concurrent epoch rotated from an older keyset, made
 /// beside it, perhaps winning the (n, nonce) order) never replaces it alone, so a party removed
 /// from M by the anchor's rotation never reads A's content through A's next epoch's history box.
-/// Where the anchors fork (A's forks sealed M at M's forks), M is sealed jointly: only a holder
-/// of every fork opens it, so a party removed from M on any fork does not, and no rotation of A
+/// Where the anchors are concurrent (A's concurrent epochs sealed M at M's), M is sealed jointly: only a
+/// holder of every anchor's keyset opens it, so a party removed from M at any of them does not, and no rotation of A
 /// waits for a rotation of M (past every anchor) that only M's rotators can make: any of them may be gone for
 /// good (Joint.tla). Leaving M out instead would drop the anchors: the next re-seal, finding no
-/// box to M at A's current epochs, would seal M at its newest keyset, perhaps a fork (a
+/// box to M at A's current epochs, would seal M at its newest keyset, perhaps an ignorant one (a
 /// Depth0.tla counterexample). A tainted keyset leaves M out: its re-key descends from it.
 pub fn seal_keyset(keysets: &Keysets, anchors: &BTreeSet<Epoch>, tainted: &BTreeSet<Epoch>) -> Seal {
     let anchors: Vec<&Epoch> = anchors.iter().filter(|q| keysets.valid.contains_key(q)).collect();
@@ -107,7 +107,7 @@ pub fn seal_keyset(keysets: &Keysets, anchors: &BTreeSet<Epoch>, tainted: &BTree
 /// writer holding that writes nothing under an epoch the removed party reaches. A keyset the
 /// node holds nothing of is not stale: a co-writer may have sealed to a newer one not received
 /// yet, and rotating onto an older one would move A off it (a staleness by "any newer keyset"
-/// would move A onto an ignorant fork).
+/// would move A onto an ignorant keyset).
 pub fn stale(k: &Epoch, keysets: &Keysets, tainted: &BTreeSet<Epoch>) -> bool {
     keysets.invalid.contains(k) || tainted.contains(k) || keysets.valid.values().any(|l| l.contains(k))
 }
@@ -249,9 +249,9 @@ mod tests {
         xs.iter().copied().collect()
     }
 
-    /// M's keysets: 1 at n 1; the knowing rotation 2 (n 2) listing 1; an ignorant fork 3 (n 2,
+    /// M's keysets: 1 at n 1; the knowing rotation 2 (n 2) listing 1; an ignorant keyset 3 (n 2,
     /// lower nonce: newer) listing 1 only through the pre-removal keyset 0 (n 1, listing nothing).
-    fn fork_world() -> Keysets {
+    fn concurrent_world() -> Keysets {
         let mut k = Keysets::default();
         k.valid.insert(ep(1, 1), set(&[]));
         k.valid.insert(ep(2, 9), set(&[ep(1, 1)]));
@@ -260,14 +260,14 @@ mod tests {
     }
 
     // spec/keys.md §12 (Seal): the newest held valid keyset that is or descends from each
-    // anchor; with no anchor, the newest; none: wait while the anchors fork, else left out.
+    // anchor; with no anchor, the newest; none: wait while the anchors are concurrent, else left out.
     #[test]
     fn seal_keyset_anchored() {
         let mut k = Keysets::default();
         assert_eq!(seal_keyset(&k, &set(&[]), &set(&[])), Seal::Out, "no keyset held: left out");
         k.valid.insert(ep(1, 1), set(&[]));
         k.valid.insert(ep(2, 5), set(&[ep(1, 1)]));
-        // the knowing keyset kk (3) lists 2; the ignorant fork f (3, lower nonce: newer) lists 1
+        // the knowing keyset kk (3) lists 2; the ignorant keyset f (3, lower nonce: newer) lists 1
         k.valid.insert(ep(3, 7), set(&[ep(2, 5)]));
         k.valid.insert(ep(3, 0), set(&[ep(1, 1)]));
         assert_eq!(seal_keyset(&k, &set(&[]), &set(&[])), Seal::At(BTreeSet::from([ep(3, 0)])), "no anchor: the newest");
@@ -277,10 +277,10 @@ mod tests {
         // a rotation listing both: it descends from every anchor
         k.valid.insert(ep(4, 3), set(&[ep(3, 7), ep(3, 0)]));
         assert_eq!(seal_keyset(&k, &set(&[ep(3, 7)]), &set(&[])), Seal::At(BTreeSet::from([ep(4, 3)])));
-        // two anchors on two forks: only a keyset descending from both
+        // two concurrent anchors: only a keyset descending from both
         assert_eq!(seal_keyset(&k, &set(&[ep(3, 7), ep(3, 0)]), &set(&[])), Seal::At(BTreeSet::from([ep(4, 3)])));
         k.valid.remove(&ep(4, 3));
-        assert_eq!(seal_keyset(&k, &set(&[ep(3, 7), ep(3, 0)]), &set(&[])), Seal::At(set(&[ep(3, 7), ep(3, 0)])), "no keyset descends from both forks: jointly at both");
+        assert_eq!(seal_keyset(&k, &set(&[ep(3, 7), ep(3, 0)]), &set(&[])), Seal::At(set(&[ep(3, 7), ep(3, 0)])), "no keyset descends from both anchors: jointly at both");
         assert_eq!(seal_keyset(&k, &set(&[ep(3, 7), ep(3, 0), ep(1, 1)]), &set(&[])), Seal::At(set(&[ep(3, 7), ep(3, 0)])), "an anchor another descends from adds nothing");
         assert_eq!(seal_keyset(&k, &set(&[ep(2, 5), ep(3, 0)]), &set(&[])), Seal::At(set(&[ep(3, 7), ep(3, 0)])), "per anchor its newest candidate");
         assert_eq!(seal_keyset(&k, &set(&[ep(3, 7), ep(3, 0)]), &set(&[ep(3, 0)])), Seal::Out, "an anchor with no candidate: left out");
@@ -297,8 +297,8 @@ mod tests {
     // lists everything and passes nothing on.
     #[test]
     fn descent_skips_invalid_keysets() {
-        let mut k = fork_world();
-        // a forgery listing the knowing keyset, invalid here; an ignorant fork made from it
+        let mut k = concurrent_world();
+        // a forgery listing the knowing keyset, invalid here; an ignorant keyset made from it
         k.invalid.insert(ep(3, 4));
         k.valid.insert(ep(4, 0), set(&[ep(3, 4)]));
         assert!(!k.descends(&ep(4, 0), &ep(2, 9)), "through the forgery: no descent");
@@ -315,10 +315,10 @@ mod tests {
     // keyset, or one only newer than another, is not.
     #[test]
     fn stale_keysets() {
-        let mut k = fork_world();
+        let mut k = concurrent_world();
         let none = set(&[]);
         assert!(stale(&ep(1, 1), &k, &none), "listed by both rotations");
-        assert!(!stale(&ep(2, 9), &k, &none), "a fork is not stale for a newer fork beside it");
+        assert!(!stale(&ep(2, 9), &k, &none), "a concurrent epoch is not stale for a newer one beside it");
         assert!(!stale(&ep(7, 7), &k, &none), "unknown");
         assert!(stale(&ep(2, 9), &k, &set(&[ep(2, 9)])), "tainted");
         k.invalid.insert(ep(5, 5));

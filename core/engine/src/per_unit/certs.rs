@@ -419,7 +419,7 @@ impl Engine {
 
     /// `t`'s current key commits (spec/sync-judgement.md §2 Current key commits): every held commit whose `keys.0` or
     /// `actor.0` body on `t` has a write live in `t`'s state, a compaction snapshot among them. So
-    /// they rebuild both states whole: the newest keyset per role (forks included) with its box
+    /// they rebuild both states whole: the newest keyset per role (concurrent ones included) with its box
     /// records, and whichever commits last wrote the other fields and `actor.0`.
     pub fn current_keys(&mut self, t: &Tid) -> Result<BTreeSet<CommitId>> {
         let t = *t;

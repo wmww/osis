@@ -94,14 +94,14 @@ fn jumped_mint_admin_rotation_steps_a_derived_thing() {
     }
 }
 
-// spec/crypto.md §3, spec/keys.md §3 Derived and boxed roles: concurrent mint admin forks past the cap; U's newest derived epoch is the one
+// spec/crypto.md §3, spec/keys.md §3 Derived and boxed roles: concurrent epochs of the mint admin past the cap; U's newest derived epoch is the one
 // derived from P's newest (greater n), whatever the derived nonces.
 #[test]
-fn jumped_base_forks_derive_base_newest() {
+fn jumped_concurrent_base_epochs_derive_base_newest() {
     let (p, u) = (tid(2), tid(11));
     for b in 0..32u8 {
         let base = jumped_person(b);
-        // fork A: two rotations (n + 2); fork B: one (n + 1); both current
+        // branch A: two rotations (n + 2); branch B: one (n + 1); both current
         let mut a = base.clone();
         for i in 0..2u64 {
             let r = osis_keys::rotate(&p, &roles_up_to(Role::Admin), &a, &Default::default(), &[], &osis_keys::Names::default(), &mut rng(u64::from(b) << 8 | i)).unwrap();

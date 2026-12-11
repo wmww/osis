@@ -579,9 +579,9 @@ mod tests {
         let e1 = ep(Role::Read, 1, 1);
         let empty = seal_history(&s, &a, Role::Read, &e1, &entry(&[])).unwrap();
         assert_eq!(open_history(&s, &a, Role::Read, &e1, &empty), Ok(entry(&[])));
-        // Forks: one n, two secrets, both kept.
-        let fork = [(ep(Role::Read, 2, 2), sec(2)), (ep(Role::Read, 2, 4), sec(4))];
-        let ct = seal_history(&s, &a, Role::Read, &e3, &entry(&fork)).unwrap();
+        // Concurrent epochs: one n, two secrets, both kept.
+        let concurrent = [(ep(Role::Read, 2, 2), sec(2)), (ep(Role::Read, 2, 4), sec(4))];
+        let ct = seal_history(&s, &a, Role::Read, &e3, &entry(&concurrent)).unwrap();
         assert_eq!(open_history(&s, &a, Role::Read, &e3, &ct).unwrap().earlier.len(), 2);
         // roles secrets name their epochs alike; one of an epoch whose secret it carries collapses
         let (e2, e1b) = (ep(Role::Read, 2, 2), ep(Role::Read, 1, 3));

@@ -55,9 +55,9 @@ fn grant_raced_by_rotation() {
 }
 
 // spec/keys.md §13 Rotation duties (merge), spec/keys.md §13 Rotation duties: a node holding an eager rotation that boxes
-// M, but not yet the removal of M (which travels with its own rotation, forking), may encrypt
+// M, but not yet the removal of M (which travels with its own rotation, a concurrent epoch), may encrypt
 // under it; once the removal arrives the eager epoch does not cover it, and the node rotates
-// while it stays current, newest or not, past both forks, excluding M.
+// while it stays current, newest or not, past both concurrent epochs, excluding M.
 #[test]
 fn rotation_held_before_the_removal() {
     let rg = &mut rng(0);
@@ -80,8 +80,8 @@ fn rotation_held_before_the_removal() {
     let deps = [dep];
     assert!(!uncovered(&v, Role::Read, &e2, &deps, &AllHeld).is_empty());
     assert!(uncovered(&v, Role::Read, &e2r, &deps, &AllHeld).is_empty());
-    assert!(merge_due_at(&v, Role::Read, &deps, &AllHeld), "the eager fork is current, whichever is newest");
-    // Rotating past both forks excludes M.
+    assert!(merge_due_at(&v, Role::Read, &deps, &AllHeld), "the eager epoch is current, whichever is newest");
+    // Rotating past both concurrent epochs excludes M.
     let heal = rotate(&a, &read(), &v, &s, &with_m[..1], &naming(removed), &mut *rg).unwrap();
     let history: BTreeSet<_> = v.read.held_established().map(|x| x.0).collect();
     assert!(history.contains(&e2) && history.contains(&e2r));

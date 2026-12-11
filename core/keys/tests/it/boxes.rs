@@ -13,16 +13,16 @@ fn from(n: u8) -> osis_keys::Unchecked {
     osis_keys::Unchecked { author: osis_base::Tid::from_bytes([n; 15]), commit: osis_base::CommitId([n; 32]) }
 }
 
-struct Forked {
+struct Concurrent {
     a: osis_base::Tid,
     view: ThingEpochs,
     s: Secrets,
-    forks: [osis_crypto::Epoch; 2],
+    concurrent: [osis_crypto::Epoch; 2],
     rng: osis_crypto::SeededRng,
 }
 
-/// Thing A (mint admin P, symmetric) after its own-secrets switch and a read fork.
-fn forked() -> Forked {
+/// Thing A (mint admin P, symmetric) after its own-secrets switch and concurrent read epochs.
+fn concurrent() -> Concurrent {
     let (a, p) = (tid(1), tid(2));
     let mut g = rng(0);
     let pe = fixed_epochs(0x20);
@@ -39,10 +39,10 @@ fn forked() -> Forked {
     y.secrets.apply(&mut s);
     view = x.preview(&view).unwrap();
     view = y.preview(&view).unwrap();
-    Forked { a, view, s, forks: [x.role(Role::Read).unwrap().epoch, y.role(Role::Read).unwrap().epoch], rng: g }
+    Concurrent { a, view, s, concurrent: [x.role(Role::Read).unwrap().epoch, y.role(Role::Read).unwrap().epoch], rng: g }
 }
 
-impl Forked {
+impl Concurrent {
     /// Reader G granted read: G, its epochs, and the state holding its boxes.
     fn grant_reader(&mut self) -> (osis_base::Tid, ThingEpochs, Secrets) {
         let (g, ge) = (tid(5), fixed_epochs(0x50));
@@ -54,18 +54,18 @@ impl Forked {
 }
 
 // spec/keys.md §12 Sealing: a grant writes the grantee's boxes for every granted role at each current
-// epoch (forks included) and re-writes those epochs' history boxes unchanged; the grantee then
+// epoch (concurrent ones included) and re-writes those epochs' history boxes unchanged; the grantee then
 // reads every earlier epoch.
 #[test]
 fn grant_boxes_every_current_epoch() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (g, ge) = (tid(5), fixed_epochs(0x50));
     let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(g, Role::Write, &ge), &roles_up_to(Role::Write), &mut f.rng).unwrap().unwrap();
     let keys: BTreeSet<_> = w.boxes.keys().cloned().collect();
     let (es, ew) = (f.view.sync.newest().unwrap(), f.view.write.newest().unwrap());
-    let want: BTreeSet<_> = [box_key(g, Role::Sync, &es), box_key(g, Role::Read, &f.forks[0]), box_key(g, Role::Read, &f.forks[1]), box_key(g, Role::Write, &ew)].into_iter().collect();
+    let want: BTreeSet<_> = [box_key(g, Role::Sync, &es), box_key(g, Role::Read, &f.concurrent[0]), box_key(g, Role::Read, &f.concurrent[1]), box_key(g, Role::Write, &ew)].into_iter().collect();
     assert_eq!(keys, want);
-    for (r, e) in [(Role::Sync, es), (Role::Read, f.forks[0]), (Role::Read, f.forks[1]), (Role::Write, ew)] {
+    for (r, e) in [(Role::Sync, es), (Role::Read, f.concurrent[0]), (Role::Read, f.concurrent[1]), (Role::Write, ew)] {
         assert_eq!(w.history[&history_key(r, &e)], f.s.history[&history_key(r, &e)]);
     }
     // removes nothing; supersedes nothing (it writes no keyset)
@@ -81,16 +81,16 @@ fn grant_boxes_every_current_epoch() {
     assert!(gv.admin.held().next().is_none());
 }
 
-// spec/keys.md §12 Sealing: a grantee gets a box per granted role and current epoch (read's forks
+// spec/keys.md §12 Sealing: a grantee gets a box per granted role and current epoch (read's concurrent epochs
 // each get one).
 #[test]
 fn grant_box_per_role_and_epoch() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (k, ke) = (tid(6), fixed_epochs(0x60));
     let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(k, Role::Write, &ke), &roles_up_to(Role::Admin), &mut f.rng).unwrap().unwrap();
     let ew = f.view.write.newest().unwrap();
     let mut want: Vec<_> = f.view.read.current().iter().map(|e| box_key(k, Role::Read, e)).collect();
-    assert_eq!(want.len(), 2, "read forked");
+    assert_eq!(want.len(), 2, "read has two concurrent epochs");
     want.push(box_key(k, Role::Write, &ew));
     want.push(box_key(k, Role::Sync, &f.view.sync.newest().unwrap()));
     want.sort();
@@ -103,25 +103,25 @@ fn grant_box_per_role_and_epoch() {
     osis_keys::snapshot_keyed(&s, osis_base::CommitId([1; 32]), &mut kv).unwrap();
     kv.establish(&osis_keys::AllHeld);
     assert_eq!(kv.write.newest_held().map(|x| x.0), Some(ew));
-    assert!(f.view.read.current().iter().all(|e| kv.read.secret(e).is_some()), "every read fork held");
+    assert!(f.view.read.current().iter().all(|e| kv.read.secret(e).is_some()), "every concurrent read epoch held");
     // A writer holding its secrets writes symmetric boxes instead.
     let sym = Recipient { holder: k, role: Role::Read, keys: HolderKeys::from_keys(&keys_of(&ke)).unwrap().with_own(&ke), floor: 0 };
     let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sym, &roles_up_to(Role::Read), &mut f.rng).unwrap().unwrap();
-    assert_eq!(w.boxes.len(), 3, "sync and both read forks");
+    assert_eq!(w.boxes.len(), 3, "sync and both concurrent read epochs");
     assert!(w.boxes.values().all(|b| matches!(b, SecretBox::Symmetric(x) if x.wrap.len() == 49)));
     let mut s = f.s.clone();
     w.apply(&mut s);
     let mut kv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: k, epochs: &ke }, &mut kv, None).unwrap();
-    assert!(f.forks.iter().all(|e| kv.read.secret(e).is_some()));
+    assert!(f.concurrent.iter().all(|e| kv.read.secret(e).is_some()));
 }
 
 // spec/keys.md §12 Sealing, spec/keys.md §14 (re-seal), §1 (the other roles keep their epochs): a rotation of one role removes and
 // writes boxes of that role only, so a holder's write rotation leaves its boxes at
-// both read forks, and the trigger finds nothing to re-seal.
+// both concurrent read epochs, and the trigger finds nothing to re-seal.
 #[test]
 fn rotation_keeps_other_roles_boxes() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (p, pe) = (tid(2), fixed_epochs(0x20));
     let admin = Recipient { holder: p, role: Role::Admin, keys: HolderKeys::from_keys(&keys_of(&pe)).unwrap().with_own(&pe), floor: 0 };
     let (k, ke) = (tid(6), fixed_epochs(0x60));
@@ -131,7 +131,7 @@ fn rotation_keeps_other_roles_boxes() {
     let mut v = f.view.clone();
     rot.secrets.apply(&mut s);
     v = rot.preview(&v).unwrap();
-    let mut want: Vec<_> = f.forks.iter().map(|e| box_key(k, Role::Read, e)).collect();
+    let mut want: Vec<_> = f.concurrent.iter().map(|e| box_key(k, Role::Read, e)).collect();
     want.push(box_key(k, Role::Write, &rot.rotated[0].epoch));
     want.push(box_key(k, Role::Sync, &f.view.sync.newest().unwrap()));
     want.sort();
@@ -141,13 +141,13 @@ fn rotation_keeps_other_roles_boxes() {
     assert!(reseal_needed(&f.a, &s, &v, &holders).is_empty());
     let mut kv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: k, epochs: &ke }, &mut kv, None).unwrap();
-    assert!(f.forks.iter().all(|e| kv.read.secret(e).is_some()), "both read forks held");
+    assert!(f.concurrent.iter().all(|e| kv.read.secret(e).is_some()), "both concurrent read epochs held");
 }
 
 // spec/keys.md §14 Re-seal: a re-seal goes to the holder's newest keyset the node holds.
 #[test]
 fn reseal_to_newest_keyset() {
-    let mut f = forked();
+    let mut f = concurrent();
     let m = tid(3);
     let mut me = fixed_epochs(0x30);
     for (i, r) in ROLES.into_iter().enumerate() {
@@ -181,7 +181,7 @@ fn reseal_to_newest_keyset() {
 // spec/wire.md §7: a box opens only at its own key; its payload must name the key's epoch.
 #[test]
 fn box_checks() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (m, me) = (tid(3), fixed_epochs(0x30));
     let read: BTreeSet<Role> = [Role::Read].into_iter().collect();
     let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(m, Role::Read, &me), &read, &mut f.rng).unwrap().unwrap();
@@ -200,26 +200,26 @@ fn box_checks() {
     assert!(got.is_empty());
     assert!(matches!(failed[0].1, Error::Crypto(osis_crypto::Error::Malformed(_))), "{:?}", failed[0].1);
     // An item naming its own epoch but not the key's is refused by the sealer.
-    let slot = BoxSlot { thing: f.a, holder: m, role: Role::Read, epoch: f.forks[0] };
+    let slot = BoxSlot { thing: f.a, holder: m, role: Role::Read, epoch: f.concurrent[0] };
     let other = Secret32::from_bytes([1; 32]);
     let item = BoxItem { role: Role::Read, epoch: osis_crypto::Epoch::derive(&f.a, Role::Read, 7, &other).unwrap(), secret: other };
     assert!(seal_box(kem.public(), &slot, Some(ep(1, 0x30)), &item, &mut f.rng).is_err());
 }
 
-/// A sealed box keyed (holder, read, fork 0) of `f` carrying a secret that is not the fork's
+/// A sealed box keyed (holder, read, concurrent epoch 0) of `f` carrying a secret that is not that epoch's
 /// (built by hand: the sealer refuses it), to the KEM key of `keyset`.
-fn lying_box(f: &mut Forked, holder: osis_base::Tid, keyset: Option<(osis_crypto::Epoch, &osis_crypto::KemPublicKey)>) -> Secrets {
+fn lying_box(f: &mut Concurrent, holder: osis_base::Tid, keyset: Option<(osis_crypto::Epoch, &osis_crypto::KemPublicKey)>) -> Secrets {
     let (ks, pk) = keyset.unwrap();
-    let slot = BoxSlot { thing: f.a, holder, role: Role::Read, epoch: f.forks[0] };
+    let slot = BoxSlot { thing: f.a, holder, role: Role::Read, epoch: f.concurrent[0] };
     let form = osis_crypto::BoxForm::Sealed { keyset: Some(ks), suite: 1 };
     let payload = osis_base::cbor::encode(&osis_base::Value::List(vec![
         osis_base::Value::Int(0),
-        osis_base::Value::Int(f.forks[0].n() as i64),
+        osis_base::Value::Int(f.concurrent[0].n() as i64),
         osis_base::Value::Bytes(vec![0x66; 32]),
     ]));
     let raw = osis_crypto::seal(pk, &slot.ad(form).unwrap(), &payload, &mut f.rng).unwrap();
     let mut s = Secrets::default();
-    s.boxes.insert(box_key(holder, Role::Read, &f.forks[0]), SecretBox::Sealed(SealedBox { keyset: Some(to_schema(&ks)), suite: 1, sealed: Sealed::X25519MlKem768(raw) }));
+    s.boxes.insert(box_key(holder, Role::Read, &f.concurrent[0]), SecretBox::Sealed(SealedBox { keyset: Some(to_schema(&ks)), suite: 1, sealed: Sealed::X25519MlKem768(raw) }));
     s
 }
 
@@ -227,7 +227,7 @@ fn lying_box(f: &mut Forked, holder: osis_base::Tid, keyset: Option<(osis_crypto
 // symmetric one 49 bytes plus its epoch.
 #[test]
 fn sizes() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (m, me) = (tid(3), fixed_epochs(0x30));
     let w = box_holder(&f.a, &f.view, &hist(&f.a, &f.view, &f.s), &sealed_rcpt(m, Role::Read, &me), &roles_up_to(Role::Read), &mut f.rng).unwrap().unwrap();
     for b in w.boxes.values() {
@@ -247,11 +247,11 @@ fn sizes() {
 // nothing.
 #[test]
 fn unchecked_boxes_are_reading_only() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (g, ge, s) = f.grant_reader();
     let mut gv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: g, epochs: &ge }, &mut gv, Some(from(1))).unwrap();
-    for e in f.forks {
+    for e in f.concurrent {
         assert_eq!(gv.read.reading_secret(&e), f.view.read.secret(&e));
         assert!(gv.read.secret(&e).is_none() && gv.read.is_reading_only(&e));
         gv.read.set_established(e, osis_keys::Provenance::Rotated);
@@ -261,7 +261,7 @@ fn unchecked_boxes_are_reading_only() {
     assert!(gv.read.held_newest_first().len() >= 2, "still tried for reading");
     // the grant applies: checked
     ingest(&f.a, &s, &Opener { holder: g, epochs: &ge }, &mut gv, None).unwrap();
-    for e in f.forks {
+    for e in f.concurrent {
         assert_eq!(gv.read.secret(&e), f.view.read.secret(&e));
     }
     assert_eq!(gv.read.newest_held().map(|x| x.0), f.view.read.newest());
@@ -275,14 +275,14 @@ fn unchecked_boxes_are_reading_only() {
 // with the same sources, until the applied state carries it.
 #[test]
 fn reading_only_through_history() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (g, ge, s) = f.grant_reader();
     let mut gv = ThingEpochs::default();
     ingest(&f.a, &s, &Opener { holder: g, epochs: &ge }, &mut gv, Some(from(2))).unwrap();
-    let older: Vec<_> = gv.read.held_newest_first().into_iter().map(|x| x.0).filter(|e| !f.forks.contains(e)).collect();
+    let older: Vec<_> = gv.read.held_newest_first().into_iter().map(|x| x.0).filter(|e| !f.concurrent.contains(e)).collect();
     assert!(!older.is_empty());
     assert!(older.iter().all(|e| gv.read.is_reading_only(e) && gv.read.reading_sources(e) == [from(2)].into_iter().collect()));
-    assert!(f.forks.iter().all(|e| gv.read.get(e).unwrap().supersedes.is_empty()), "supersedes nothing");
+    assert!(f.concurrent.iter().all(|e| gv.read.get(e).unwrap().supersedes.is_empty()), "supersedes nothing");
     // applied: the history boxes open again with checked secrets
     ingest(&f.a, &s, &Opener { holder: g, epochs: &ge }, &mut gv, None).unwrap();
     assert!(older.iter().all(|e| gv.read.secret(e) == f.view.read.secret(e)));
@@ -295,7 +295,7 @@ fn reading_only_through_history() {
 // genuine secret is held either way.
 #[test]
 fn lying_box_ignored_in_either_order() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (g, ge) = (tid(5), fixed_epochs(0x50));
     let kem = osis_crypto::role_kem(ge.read.secret(&ep(1, 0x50)).unwrap());
     let lie = lying_box(&mut f, g, Some((ep(1, 0x50), kem.public())));
@@ -312,7 +312,7 @@ fn lying_box_ignored_in_either_order() {
         ingest(&f.a, &s, &opener, &mut lie_last, None).unwrap();
         ingest(&f.a, &lie, &opener, &mut lie_last, unchecked).unwrap();
         assert_eq!(lie_first, lie_last);
-        assert_eq!(lie_first.read.secret(&f.forks[0]), f.view.read.secret(&f.forks[0]));
+        assert_eq!(lie_first.read.secret(&f.concurrent[0]), f.view.read.secret(&f.concurrent[0]));
     }
 }
 
@@ -383,9 +383,9 @@ fn chainless_authors_share_one_budget() {
 // readers try each entry and still open the older epochs.
 #[test]
 fn history_alternatives_tried() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (g, ge, s) = f.grant_reader();
-    let older: Vec<_> = f.view.read.held().map(|x| x.0).filter(|e| !f.forks.contains(e)).collect();
+    let older: Vec<_> = f.view.read.held().map(|x| x.0).filter(|e| !f.concurrent.contains(e)).collect();
     assert!(!older.is_empty());
     let mut bad = s.clone();
     let mut alts = osis_keys::Alts::default();
@@ -401,18 +401,18 @@ fn history_alternatives_tried() {
     assert!(older.iter().all(|e| gv.read.secret(e) == f.view.read.secret(e)), "each entry tried");
 }
 
-/// `f` granted to a reader G, plus a lying entry next to each fork's genuine history box: put by
-/// a may-grant holder of the fork's secret, merged read first, listing a made-up secret at each
+/// `f` granted to a reader G, plus a lying entry next to each concurrent epoch's genuine history box: put by
+/// a may-grant holder of that epoch's secret, merged read first, listing a made-up secret at each
 /// older n (each names an epoch of its own). Returns G, its epochs, the state, the alternatives,
 /// the older epochs and the planted ones.
-fn poisoned(f: &mut Forked) -> (osis_base::Tid, ThingEpochs, Secrets, osis_keys::Alts, Vec<osis_crypto::Epoch>, Vec<osis_crypto::Epoch>) {
+fn poisoned(f: &mut Concurrent) -> (osis_base::Tid, ThingEpochs, Secrets, osis_keys::Alts, Vec<osis_crypto::Epoch>, Vec<osis_crypto::Epoch>) {
     let (g, ge, mut s) = f.grant_reader();
-    let older: Vec<_> = f.view.read.held().map(|x| x.0).filter(|e| !f.forks.contains(e)).collect();
+    let older: Vec<_> = f.view.read.held().map(|x| x.0).filter(|e| !f.concurrent.contains(e)).collect();
     assert!(!older.is_empty());
     let junk = Secret32::from_bytes([0x66; 32]);
     let garbage: Vec<_> = older.iter().map(|e| (osis_crypto::Epoch::derive(&f.a, Role::Read, e.n(), &junk).unwrap(), junk.clone())).collect();
     let mut alts = osis_keys::Alts::default();
-    for e in f.forks {
+    for e in f.concurrent {
         let k = history_key(Role::Read, &e);
         let lie = osis_crypto::seal_history(f.view.read.secret(&e).unwrap(), &f.a, Role::Read, &e, &osis_crypto::HistoryEntry { earlier: garbage.to_vec(), names: osis_keys::Names::default().to_value(), floor: 0, roles: Vec::new() }).unwrap();
         let genuine = std::mem::replace(s.history.get_mut(&k).unwrap(), lie.clone());
@@ -428,7 +428,7 @@ fn poisoned(f: &mut Forked) -> (osis_base::Tid, ThingEpochs, Secrets, osis_keys:
 // epoch: never established, so never encrypted under or put in a history box.
 #[test]
 fn history_box_poison_refused() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (g, ge, s, alts, older, planted) = poisoned(&mut f);
     let opener = Opener { holder: g, epochs: &ge };
     let mut gv = ThingEpochs::default();
@@ -469,7 +469,7 @@ fn decaps(f: impl FnOnce()) -> u64 {
 // none, is, and one that does not open there is reported.
 #[test]
 fn a_held_epochs_box_is_not_opened_again() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (g, ge, s) = f.grant_reader();
     let opener = Opener { holder: g, epochs: &ge };
     let boxes = s.boxes.keys().filter(|k| k.holder.0 == g).count() as u64;
@@ -512,7 +512,7 @@ fn a_held_epochs_box_is_not_opened_again() {
 // the first open
 #[test]
 fn opens_derive_each_held_key_pair_once() {
-    let mut f = forked();
+    let mut f = concurrent();
     let (g, granted, s) = f.grant_reader();
     // G's secrets held afresh: the grant derived the key pairs of `granted`'s
     let mut ge = ThingEpochs::default();

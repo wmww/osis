@@ -1,4 +1,4 @@
-//! osis-keys: per-role epochs with forks, `keys.0` and `secrets.0` writes, box production and
+//! osis-keys: per-role epochs, concurrent ones included, `keys.0` and `secrets.0` writes, box production and
 //! opening, history boxes, derived secrets, the covers rule, holders (sealing, staleness, key
 //! access), the things a removal reaches, wrap epoch
 //! choice, unit epochs (spec/crypto.md §3-§4, spec/keys.md; spec/keys.md §13 Rotation duties).

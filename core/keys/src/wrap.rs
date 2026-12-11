@@ -41,7 +41,7 @@ pub fn registered_key(a: &ThingEpochs, l: RoleKey, key: &VerifyingKey) -> Option
 /// Whether a head bears, for some role key, a key of no epoch current at a node holding `a`
 /// (notes/representation.md; interim: a step is then due). `head` gives the head's epoch per role key
 /// (`RoleKey::ALL`) where the node holds it. Concurrent epochs are all
-/// current, so a fork makes no step; a key of no held epoch (junk, or one this node never held)
+/// current, so they make no step; a key of no held epoch (junk, or one this node never held)
 /// makes one.
 pub fn head_stale(a: &ThingEpochs, head: [Option<Epoch>; 3]) -> bool {
     RoleKey::ALL.into_iter().zip(head).any(|(r, h)| !h.is_some_and(|e| a.role(r.role()).is_current(&e)))

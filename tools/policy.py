@@ -557,6 +557,9 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     # a fork, an open fork (notes/terms.md, Fork); inside identifiers too
     "dispute": r"(?i)disput",
     "fight": r"(?i)fight",
+    # concurrent epochs, never forks (notes/terms.md, Concurrent epochs): a fork is of a thing
+    "epoch fork": r"(?i)\bforks?[ _-]stand\b|\b(epoch|ignorant|read|write|sync)[ _-]forks?\b|\bforked[ _-]roles?\b|\brotations?[ _-]fork(s|ed)?\b"
+                  r"|\bfork(s|ed|ing)?[ _-](the|an?|its)[ _-](\w+[ _-])?epochs?\b|\bforks?[ _-]of[ _-](an?[ _-]|the[ _-])?(\w+[ _-])?epochs?\b",
     # a thing in a blind store (notes/terms.md, Blind store); keeper's other senses are allowed where
     # DEAD_WORDS_OK names them
     "kept unread": r"(?i)\b(kept|keeps?|keeping)([ _-][\w'`.]+){0,3}?[ _-]unread\b",

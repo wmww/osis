@@ -594,7 +594,7 @@ fn an_outdated_opens_credential_is_replaced_in_place() {
 // MN_linger: an outdated open whose peer holds no role closes once streams says its member was served
 // everything it is served, and stays closed: the same proof Hit again is refused; a holder the
 // roster still names keeps its open (it opens whole once it catches up). A rotation superseding
-// the spent proof's epoch anew (a fork's: what an open by it serves may grow) lets it open again,
+// the spent proof's epoch anew (a concurrent rotation's: what an open by it serves may grow) lets it open again,
 // ended (failed while an outdated open stayed for good, its member told and read at every reconnect).
 #[test]
 fn an_outdated_open_served_out_closes_and_its_proof_opens_nothing() {
@@ -626,7 +626,7 @@ fn an_outdated_open_served_out_closes_and_its_proof_opens_nothing() {
         adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
 
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::DECLINED, "its proof opens nothing more");
-        // a fork's rotation superseding s0 comes to be held with a new head
+        // a concurrent rotation superseding s0 comes to be held with a new head
         k.table.marks.insert(K.tid, [1; 32]);
         k.set(K, Some(store_with(&s2, &[&s1, &s0])));
         assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s0)])[0].code, Code::OK, "what it serves may have grown: it opens again");
@@ -638,7 +638,7 @@ fn an_outdated_open_served_out_closes_and_its_proof_opens_nothing() {
 
 // spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now),
 // spec/sync-streams.md §4 (Outdated members: told outdated again as what it is served grows); Routes
-// RT_grows: the superseding entries of an open outdated at s0 grow (a fork's rotation superseding s0,
+// RT_grows: the superseding entries of an open outdated at s0 grow (a concurrent rotation superseding s0,
 // logged before it could be judged one), its credential and the head as they were: the member is
 // told outdated again, so its peer joins again from where it stands and takes the entry its stream
 // passed (failed while an outdated open's service was judged once, from its credential alone).

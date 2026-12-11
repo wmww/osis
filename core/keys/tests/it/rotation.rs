@@ -66,19 +66,19 @@ fn wrap_under_held_superseded() {
     let rg = &mut rng(0);
     let (a, p, pe, mut view, s) = switched(&[], rg);
     let e1 = view.read.newest().unwrap();
-    // A fork the rotator knows (its box to P held) but holds no secret of, newer than its own.
-    let fork = Epoch::new(e1.n(), [0; 32]).unwrap();
-    view.read.set_history(fork, BTreeSet::new(), view.read.get(&e1).unwrap().supersedes.clone(), None);
-    view.read.set_established(fork, osis_keys::Provenance::Fixed);
-    assert_eq!(view.read.newest(), Some(fork));
+    // A concurrent epoch the rotator knows (its box to P held) but holds no secret of, newer than its own.
+    let other = Epoch::new(e1.n(), [0; 32]).unwrap();
+    view.read.set_history(other, BTreeSet::new(), view.read.get(&e1).unwrap().supersedes.clone(), None);
+    view.read.set_established(other, osis_keys::Provenance::Fixed);
+    assert_eq!(view.read.newest(), Some(other));
     let mut s = s;
     let p_box = s.boxes[&box_key(p, Role::Read, &e1)].clone();
-    s.boxes.insert(box_key(p, Role::Read, &fork), p_box);
+    s.boxes.insert(box_key(p, Role::Read, &other), p_box);
     let rot = rotate(&a, &roles(&[Role::Read]), &view, &s, &[admin_rcpt(p, &pe)], &osis_keys::Names::default(), &mut *rg).unwrap();
     // it supersedes the epochs its keyset lists and those its history box lists
     let held: BTreeSet<Epoch> = view.read.held_established().map(|x| x.0).collect();
-    assert_eq!(rot.role(Role::Read).unwrap().supersedes, held.iter().copied().chain([fork]).collect());
-    assert!(held.contains(&e1) && !held.contains(&fork));
+    assert_eq!(rot.role(Role::Read).unwrap().supersedes, held.iter().copied().chain([other]).collect());
+    assert!(held.contains(&e1) && !held.contains(&other));
     assert_eq!(rot.wrap_epoch(), Some(e1));
 }
 
@@ -103,7 +103,7 @@ fn wrap_without_current_secret() {
 
 // spec/keys.md §1 Epochs and keysets: what a rotation supersedes is read from its commit alone, so every node
 // holding the same commits agrees on the current epochs, in whatever order they arrived. X and
-// Y fork read; Z rotates read unaware of Y. A non-holder applying them in any order counts Y and
+// Y rotate read concurrently; Z rotates read unaware of Y. A non-holder applying them in any order counts Y and
 // Z current, as do the rotators.
 #[test]
 fn supersession_independent_of_arrival_order() {
