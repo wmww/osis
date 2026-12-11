@@ -229,13 +229,18 @@ fn a_device_failing_mid_exchange_closes_its_node_and_converges() {
 #[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
     let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..160));
-    let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, 3, 120));
-    osis::internals::base::testenv::reach_floor("values written after a removal", reached.iter().map(|r| r.0), 2, 1);
-    osis::internals::base::testenv::reach_floor("values superseded", reached.iter().map(|r| r.1), 5, 1);
-    osis::internals::base::testenv::reach_floor("durable writes failed", reached.iter().map(|r| r.2), 1, 4);
-    osis::internals::base::testenv::reach_floor("readers reached only by a locator", reached.iter().map(|r| r.3), 1, 8);
+    let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, driver::nodes(s), 120));
+    let floor = |what, f: fn(&driver::Reached) -> usize, per, over| osis::internals::base::testenv::reach_floor(what, reached.iter().map(f), per, over);
+    floor("values written after a removal", |r| r.after_removal, 2, 1);
+    floor("values superseded", |r| r.superseded, 5, 1);
+    floor("durable writes failed", |r| r.failed_writes, 1, 4);
+    floor("readers reached only by a locator", |r| r.by_locator, 1, 8);
     if driver::FORKS {
-        osis::internals::base::testenv::reach_floor("nodes on a fork's side", reached.iter().map(|r| r.4), 1, 4);
+        floor("nodes on a fork's side", |r| r.sided, 1, 4);
+        floor("forks with others on both sides", |r| r.split, 0, 1);
+        floor("nodes reaching their side only through a blind store", |r| r.through_store, 0, 1);
+        floor("roles changed on a side", |r| r.side_changes, 0, 1);
+        floor("nodes down through a fork", |r| r.forked_down, 0, 1);
     }
 }
 

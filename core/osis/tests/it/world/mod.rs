@@ -107,6 +107,13 @@ pub struct Log {
     /// received when it removed the other: dropped on its side (spec/validity.md §5.1 Seeds),
     /// so they hold their roles there.
     pub void: BTreeMap<(Tid, usize), BTreeSet<usize>>,
+    /// (forked thing, node): removed or lowered to sync after the fork by the party named, on
+    /// that party's side alone.
+    pub side_removed: BTreeMap<(Tid, usize), usize>,
+    /// (forked thing, node): its role changed after the fork, on one side alone.
+    pub fork_changed: BTreeSet<(Tid, usize)>,
+    /// Nodes down through a fork (the driver's `Step::Fork`).
+    pub forked_down: usize,
     next: i64,
 }
 
@@ -191,9 +198,15 @@ impl World {
     /// readers carry none of this side's writes, a store every side's (notes/forks-principle.md,
     /// The store).
     pub fn reached_on(&self, t: &Tid, j: usize, side: usize) -> bool {
-        let store = |i: usize| self.log.roles.get(t).and_then(|r| r.get(&i)).is_some_and(|r| *r < Role::Read);
+        // a node lowered to sync on one side only keeps no store of the other's
+        let store = |i: usize| self.log.roles.get(t).and_then(|r| r.get(&i)).is_some_and(|r| *r < Role::Read) && !self.log.side_removed.contains_key(&(*t, i));
         let on = |i: usize| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side) || store(i);
         self.reach(t, side, j, true, on)
+    }
+
+    /// `reached_on`, through nodes on that side alone (no blind store).
+    pub fn reached_on_sided(&self, t: &Tid, j: usize, side: usize) -> bool {
+        self.reach(t, side, j, true, |i| self.log.sides.get(t).and_then(|s| s.get(&i)) == Some(&side))
     }
 
     /// Whether `j` is reached on `t` from node `admin` through the holders `through` takes.
@@ -270,10 +283,18 @@ impl World {
         }
         self.log.pending = waiting;
         self.choose_sides();
-        // each node reached on a thing then holds its removals
+        // each node reached on a thing then holds its removals; of one made on a fork's side,
+        // each node on that side reached there
         let all: Vec<(Tid, usize)> = self.log.removed.iter().flat_map(|(t, s)| s.iter().map(|j| (*t, *j))).collect();
         for i in 0..self.nodes.len() {
-            let got: Vec<(Tid, usize)> = all.iter().copied().filter(|(t, _)| self.reached(t, i)).collect();
+            let got: Vec<(Tid, usize)> = all
+                .iter()
+                .copied()
+                .filter(|(t, j)| match self.log.side_removed.get(&(*t, *j)) {
+                    Some(&p) => self.log.sides[t].get(&i) == Some(&p) && self.reached_on(t, i, p),
+                    None => self.reached(t, i),
+                })
+                .collect();
             self.log.known.entry(i).or_default().extend(got);
         }
     }

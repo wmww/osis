@@ -13,10 +13,16 @@ pub enum Step {
     Share(usize, usize, usize, Role),
     Remove(usize, usize, usize),
     /// Admin `.1` of thing `.0` and node `.2`, made an admin, cut off, remove each other
-    /// (`World::fork`); every other node is a reader of `.0` first, holding both parties'
-    /// locators, and hears party `.3` (0 or 1) first, so it takes a side.
-    Fork(usize, usize, usize, usize),
-    /// Node `.0`, on a side of thing `.1`'s fork and no party to it, switches to the other side.
+    /// (`World::fork`). Every other node holds `.0` first (a reader unless it keeps it in a blind
+    /// store) by the first party's locator; `.3` draws for each, 5 bits a node in node order:
+    /// which party it hears alone first, so it takes that side (bit 0); whether it lacks the
+    /// second party's locator (bits 1-2 clear), so it may reach its side only through others;
+    /// whether it is down through the fork and hears both parties later (bits 3-4 clear). Bits
+    /// 15-16 clear, with two other nodes: the first keeps `.0` in a blind store, through which
+    /// alone the second hears the second party first.
+    Fork(usize, usize, usize, u32),
+    /// Node `.0`, on a side of thing `.1`'s fork and no party to it, its role unchanged since,
+    /// switches to the other side.
     Switch(usize, usize),
     /// Admin `.0` lowers reader `.2` of thing `.1` to sync.
     Lower(usize, usize, usize),
@@ -48,6 +54,8 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     }
     let ti = pick(things);
     let (t, admin) = w.log.things[ti];
+    // of a forked thing, a party changes roles on its own side
+    let admin = w.log.forks.get(&t).map_or(admin, |&(a, b)| [a, b][pick(2)]);
     let k = pick(super::ASPECTS.len());
     let writers: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().filter(|(_, r)| **r >= Role::Write).map(|(j, _)| *j).collect();
     let held: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().map(|(j, _)| *j).filter(|j| *j != admin).collect();
@@ -57,7 +65,7 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     match pick(100) {
         0..3 => Step::Mint(i),
         3..4 => Step::Contact(i, pick(n)),
-        4..6 if forkable => Step::Fork(ti, admin, (admin + 1 + pick(n - 1)) % n, pick(2)),
+        4..6 if forkable => Step::Fork(ti, admin, (admin + 1 + pick(n - 1)) % n, pick(1 << 17) as u32),
         4..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write, Role::Admin, Role::Admin][pick(6)].min(if FORKS { Role::Admin } else { Role::Write })),
         18..23 if !readers.is_empty() => Step::Lower(admin, ti, readers[pick(readers.len())]),
         18..28 if !held.is_empty() => Step::Remove(admin, ti, held[pick(held.len())]),
@@ -85,6 +93,7 @@ pub fn play(w: &mut World, s: &Step) {
     let thing = |w: &World, t: usize| w.log.things.get(t).map(|x| x.0);
     // a forked thing's roles change no more
     let roles = |w: &World, t: usize| thing(w, t).filter(|t| !w.log.forks.contains_key(t));
+    let forked = |w: &World, t: usize| thing(w, t).filter(|t| w.log.forks.contains_key(t));
     let writer = |w: &World, i: usize, t| up(w, i) && w.db(i).role_on(t).ok().flatten().is_some_and(|r| r >= Role::Write);
     match *s {
         Step::Mint(i) => drop(w.mint(i)),
@@ -96,6 +105,8 @@ pub fn play(w: &mut World, s: &Step) {
         Step::Share(i, t, j, role) => {
             if let Some(t) = roles(w, t) {
                 share(w, i, t, j, role);
+            } else if let Some(t) = forked(w, t) {
+                side_share(w, i, t, j, role);
             }
         }
         Step::Remove(i, t, j) => {
@@ -105,34 +116,81 @@ pub fn play(w: &mut World, s: &Step) {
                 && w.log.roles.get(&t).is_some_and(|r| r.contains_key(&j))
             {
                 let _ = w.remove(i, t, j);
+            } else if let Some(t) = forked(w, t) {
+                side_lower(w, i, t, j, None);
             }
         }
-        Step::Fork(t, a, b, first) => {
-            let others = |w: &World| (0..w.nodes.len()).filter(|i| ![a, b].contains(i)).collect::<Vec<_>>();
+        Step::Fork(t, a, b, bits) => {
+            let n = w.nodes.len();
+            let others: Vec<usize> = (0..n).filter(|i| ![a, b].contains(i)).collect();
+            // a blind store bridging to the second party's side: the first other node keeps the
+            // thing in a blind store holding the second party's locator, the next hears the second
+            // party first through it alone (a contact of the store's, lacking the second's locator)
+            let bridged = others.len() >= 2 && (bits >> 15) & 3 == 0;
+            // per other node: the party it hears first, whether it holds the second's locator,
+            // whether it is down
+            let drawn = |k: usize| {
+                let x = bits >> (5 * k);
+                match (bridged, k) {
+                    (true, 0) => (b, true, false),
+                    (true, 1) => (b, false, false),
+                    _ => ([a, b][(x & 1) as usize], x & 6 != 0, x & 24 == 0),
+                }
+            };
             if let Some(t) = roles(w, t)
                 && a != b
-                && (0..w.nodes.len()).all(|i| up(w, i))
+                && (0..n).all(|i| up(w, i))
                 && w.log.roles.get(&t).and_then(|r| r.get(&a)) == Some(&Role::Admin)
             {
-                for i in 0..w.nodes.len() {
+                for i in 0..n {
                     w.online(i, true);
                 }
                 if w.log.roles.get(&t).and_then(|r| r.get(&b)) != Some(&Role::Admin) {
                     share(w, a, t, b, Role::Admin);
                 }
-                // every other node a reader linked to both parties: each takes a side
-                for c in others(w) {
-                    if !w.log.roles.get(&t).is_some_and(|r| r.contains_key(&c)) {
+                let role = |w: &World, c: usize| w.log.roles.get(&t).and_then(|r| r.get(&c)).copied();
+                if bridged {
+                    let (s, c) = (others[0], others[1]);
+                    match role(w, s) {
+                        None => share(w, a, t, s, Role::Sync),
+                        Some(r) if r >= Role::Read => drop(w.lower(a, t, s, Some(Role::Sync))),
+                        Some(_) => {}
+                    }
+                    if !w.log.contacts.contains(&(s, c)) {
+                        let _ = w.contact(s, c);
+                    }
+                }
+                for (k, &c) in others.iter().enumerate() {
+                    if role(w, c).is_none() {
                         share(w, a, t, c, Role::Read);
                     }
-                    if w.log.held.contains(&(t, c)) {
+                    if w.log.held.contains(&(t, c)) && drawn(k).1 {
                         let _ = w.hand(b, t, c);
                     }
                 }
-                if w.log.roles.get(&t).and_then(|r| r.get(&b)) == Some(&Role::Admin) && w.fork(t, a, b).is_ok() {
-                    // the others hear one party's removal first, so take its side
-                    w.online([a, b][first], true);
-                    w.run();
+                if role(w, b) == Some(Role::Admin) {
+                    for (k, &c) in others.iter().enumerate() {
+                        w.online(c, !drawn(k).2);
+                    }
+                    if w.fork(t, a, b).is_ok() {
+                        w.log.forked_down += others.iter().enumerate().filter(|(k, _)| drawn(*k).2).count();
+                        // each reader up hears its first party alone, the second party's with the
+                        // blind stores (first, so they carry that party's removal alone)
+                        let stores: Vec<usize> = others.iter().copied().filter(|c| role(w, *c).is_some_and(|r| r < Role::Read)).collect();
+                        let mut runs: Vec<(usize, usize)> = others.iter().enumerate().filter(|(k, c)| !drawn(*k).2 && !stores.contains(c)).map(|(k, c)| (drawn(k).0, *c)).collect();
+                        runs.sort_by_key(|(p, _)| *p != b);
+                        for (p, c) in runs {
+                            for i in 0..n {
+                                w.online(i, i == c || i == p || p == b && stores.contains(&i));
+                            }
+                            w.run();
+                        }
+                        for (k, &c) in others.iter().enumerate() {
+                            w.online(c, !drawn(k).2);
+                        }
+                        w.online(a, false);
+                        w.online(b, false);
+                    }
                 }
             }
         }
@@ -141,6 +199,7 @@ pub fn play(w: &mut World, s: &Step) {
                 && up(w, i)
                 && let Some(&(a, b)) = w.log.forks.get(&t)
                 && ![a, b].contains(&i)
+                && !w.log.fork_changed.contains(&(t, i))
                 && let Some(&side) = w.log.sides[&t].get(&i)
             {
                 w.choose_side(i, t, if side == a { b } else { a });
@@ -153,6 +212,8 @@ pub fn play(w: &mut World, s: &Step) {
                 && w.log.roles.get(&t).and_then(|r| r.get(&j)).is_some_and(|r| *r >= Role::Read)
             {
                 let _ = w.lower(i, t, j, Some(Role::Sync));
+            } else if let Some(t) = forked(w, t) {
+                side_lower(w, i, t, j, Some(Role::Sync));
             }
         }
         Step::Write(i, t, k) => {
@@ -200,6 +261,46 @@ fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
     }
 }
 
+/// Fork party `p` of `t` grants node `j` read or write (`role`, clamped) on its own side: `j`
+/// holding no role on `t`, or on `p`'s side. `j` is then on `p`'s side alone.
+fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
+    let role = role.clamp(Role::Read, Role::Write);
+    let (a, b) = w.log.forks[&t];
+    let fresh = !w.log.roles.get(&t).is_some_and(|r| r.contains_key(&j)) && !w.log.sides[&t].contains_key(&j);
+    if [a, b].contains(&p)
+        && ![a, b].contains(&j)
+        // Interim (issues/regranted-writer-stops-syncing.md), as `share`
+        && !w.log.removed.get(&t).is_some_and(|r| r.contains(&j))
+        && (fresh || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_removed.contains_key(&(t, j)))
+        && w.nodes[p].online
+        && w.nodes[j].online
+        && w.grant(p, t, j, role, osis::GrantOpts::default()).is_ok()
+    {
+        w.log.fork_changed.insert((t, j));
+        w.log.sides.get_mut(&t).unwrap().insert(j, p);
+        if fresh {
+            let r = w.hand(p, t, j);
+            assert!(r.is_ok(), "node {j} granted {role:?} on {t} by fork party {p} fails to redeem its locator: {r:?}");
+        }
+    }
+}
+
+/// Fork party `p` of `t` removes node `j`, a reader on its side, or lowers it to sync (`to`):
+/// on `p`'s side alone.
+fn side_lower(w: &mut World, p: usize, t: osis::Tid, j: usize, to: Option<Role>) {
+    let (a, b) = w.log.forks[&t];
+    if [a, b].contains(&p)
+        && ![a, b].contains(&j)
+        && w.log.sides[&t].get(&j) == Some(&p)
+        && w.log.roles.get(&t).and_then(|r| r.get(&j)).is_some_and(|r| *r >= Role::Read)
+        && w.lower(p, t, j, to).is_ok()
+    {
+        w.log.fork_changed.insert((t, j));
+        w.log.side_removed.insert((t, j), p);
+        w.log.sides.get_mut(&t).unwrap().remove(&j);
+    }
+}
+
 /// Simpler forms of a step, for shrinking.
 fn simpler(s: &Step) -> Vec<Step> {
     match *s {
@@ -243,12 +344,33 @@ pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
     w.check();
 }
 
-/// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked: how many
-/// values written after a removal and values superseded the checks judged, durable writes
-/// failed, readers reached at the end only by a locator's route, and nodes put on a fork's side
-/// beside its parties. A failure prints the
-/// steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them first and prints the shrunk script.
-pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, usize, usize) {
+/// What one history reached, for the coverage floors.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Reached {
+    /// Values written after a removal, judged by `no-taking-back`.
+    pub after_removal: usize,
+    /// Values superseded, judged by `crdt-ops`.
+    pub superseded: usize,
+    /// Durable writes failed.
+    pub failed_writes: usize,
+    /// Readers reached at the end only by a locator's route.
+    pub by_locator: usize,
+    /// Nodes on a fork's side beside its parties.
+    pub sided: usize,
+    /// Forks with nodes beside the parties on both sides.
+    pub split: usize,
+    /// Nodes reached on their side only through a blind store.
+    pub through_store: usize,
+    /// Nodes whose role a fork party changed on its side.
+    pub side_changes: usize,
+    /// Nodes down through a fork.
+    pub forked_down: usize,
+}
+
+/// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked, and what
+/// it reached. A failure prints the steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them
+/// first and prints the shrunk script.
+pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
     use osis::internals::base::testenv;
     let mut pick = testenv::picker(testenv::seed_at(&[seed, 1]));
     let mut played = Vec::new();
@@ -262,10 +384,19 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, u
         }
         w.quiet();
         w.check();
-        let by_locator = w.log.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| w.reached(t, *i) && !w.reached_by(t, *i, false)).count()).sum();
-        // nodes put on a side of a fork beside its parties
-        let sided = w.log.sides.values().map(|s| s.len() - 2).sum();
-        let r = (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes, by_locator, sided);
+        let l = &w.log;
+        let beside = |t: &osis::Tid, side: usize| l.sides[t].iter().filter(|(j, s)| **s == side && **j != side).map(|(j, _)| *j).collect::<Vec<_>>();
+        let r = Reached {
+            after_removal: l.after_removal.len(),
+            superseded: l.superseded.len(),
+            failed_writes: l.failed_writes,
+            by_locator: l.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| w.reached(t, *i) && !w.reached_by(t, *i, false)).count()).sum(),
+            sided: l.sides.values().map(|s| s.len() - 2).sum(),
+            split: l.forks.iter().filter(|(t, (a, b))| !beside(t, *a).is_empty() && !beside(t, *b).is_empty()).count(),
+            through_store: l.forks.iter().flat_map(|(t, (a, b))| [*a, *b].into_iter().flat_map(move |p| beside(t, p).into_iter().map(move |j| (t, p, j)))).filter(|&(t, p, j)| w.reached_on(t, j, p) && !w.reached_on_sided(t, j, p)).count(),
+            side_changes: l.fork_changed.len(),
+            forked_down: l.forked_down,
+        };
         // the nodes' end checks (index, verdicts, rows) run as they close: a failure there is
         // the history's too, printed and shrunk
         drop(w);
@@ -287,4 +418,10 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, u
         eprintln!("seed {seed}: shrunk to {:?} ({} candidates)", shrunk.steps, shrunk.candidates);
     }
     std::panic::resume_unwind(p);
+}
+
+/// The driver's world size for `seed`: three nodes, or four at odd seeds, so two nodes beside a
+/// fork's parties can take opposite sides.
+pub fn nodes(seed: u64) -> usize {
+    3 + (seed % 2) as usize
 }
