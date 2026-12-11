@@ -918,3 +918,38 @@ fn a_write_two_rotations_back_keeps_its_epochs_rotation_commit() {
     assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at 4");
 }
 
+
+// spec/history.md §4 Kept for keys (a held content part naming its write epoch: a content
+// snapshot is one, spec/wire.md §4 field 7): Carol writes y under e0 and compacts it, then rotates
+// twice and compacts `keys.0` and `secrets.0`; the write drops as covered and the snapshot alone
+// names e0. Carol keeps e0's rotation commit, so observer 4, handed what she holds, takes the
+// snapshot in. Fails with content snapshots left out of `Indexes::writes_at`.
+#[test]
+fn a_content_snapshot_keeps_its_epochs_rotation_commit() {
+    let (mut lp, _, y, _, _) = world();
+    let o = OBSERVERS[0];
+    let c0 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    let (c, e0) = write(&mut lp, CAROL, y, 7);
+    let s = lp.peers[CAROL].engine.snapshot(&y, &Ak::new(REG).unwrap()).unwrap().unwrap();
+    assert_eq!(lp.peers[CAROL].engine.header(&s).unwrap().epoch_of(&y).unwrap().epoch, e0, "the snapshot names e0");
+    for _ in 0..2 {
+        lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    }
+    let keys = Ak::new("keys.0").unwrap();
+    for ak in [keys.clone(), Ak::new("secrets.0").unwrap()] {
+        lp.peers[CAROL].engine.snapshot(&y, &ak).unwrap().unwrap();
+    }
+    lp.settle_needs().unwrap();
+    lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
+    lp.settle_needs().unwrap();
+    for x in [c, c0] {
+        for (t, ak) in lp.peers[CAROL].engine.covered_drops(&x).unwrap() {
+            lp.peers[CAROL].engine.drop_body(&x, &t, &ak).unwrap();
+        }
+    }
+    assert!(!lp.peers[CAROL].engine.held_body_ids(&y, &Ak::new(REG).unwrap()).contains(&c), "the write drops as covered");
+    assert!(lp.peers[CAROL].engine.held_body_ids(&y, &keys).contains(&c0), "Carol keeps e0's rotation commit, which the snapshot names");
+    let held = lp.peers[CAROL].engine.commit_ids();
+    send(&mut lp, CAROL, o, &held);
+    assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "the snapshot taken in at 4");
+}

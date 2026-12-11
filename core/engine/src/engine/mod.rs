@@ -555,7 +555,7 @@ indexes! {
     /// Per (thing, aspect, author) the held parts of plain commits of a coverable aspect (`retention::snapshot::own_aspect`): what an own replace may cover, without
     /// walking the aspect (derived, as `Core::put_meta` keeps it).
     pub own_held: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
-    /// Per read epoch, the content commits with a held part naming it as its write epoch (spec/wire.md
+    /// Per read epoch, the content commits (snapshots included) with a held part naming it as its write epoch (spec/wire.md
     /// §4 field 7: of the thing atop the part's derivation list, else the part's own): what keeps
     /// its rotation commit (`retention::rotation_keeps`; derived, as `Core::put_meta` keeps it).
     pub writes_at: JSetMap<(Tid, osis_crypto::Epoch), CommitId>,
@@ -2598,10 +2598,10 @@ impl Core {
         }
     }
 
-    /// `ix.writes_at` for commit `id` as `m` now stands: a content commit is under each
-    /// epoch a part it holds names (`add`: false, gone with its commit).
+    /// `ix.writes_at` for commit `id` as `m` now stands: a content commit, a snapshot included,
+    /// is under each epoch a part it holds names (`add`: false, gone with its commit).
     fn index_writes(&mut self, id: &CommitId, m: &Meta, add: bool) {
-        if m.view.kind != osis_commit::Kind::Content {
+        if m.view.kind.is_role() {
             return;
         }
         let named = |ai: usize| {
