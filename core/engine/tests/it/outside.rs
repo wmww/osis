@@ -408,7 +408,8 @@ fn a_waiting_part_goes_at_its_expiry_ticked_or_not() {
 // spec/sync-set.md §4, spec/history.md §12 What a held thing needs: a locator's target and the
 // chain it was found with are kept, and the target wanted, until the locator is let go. Peer 1 redeems a locator of D (minted with X),
 // found within X. X's record arrives and a pass ends: X stays, as does the target, though nothing
-// held needs either, and D is still wanted; the locator let go, both go at the next pass end.
+// held needs either, and D is still wanted; the locator let go and what was found of D with it,
+// both go at the next pass end.
 // Failed with X dropped at the first pass end (nothing rooted a locator's target or its found
 // chain), and with D wanted only while its record is not held.
 #[test]
@@ -430,6 +431,9 @@ fn a_locators_found_chain_stays_while_it_is_redeemed() {
     assert!(lp.peers[1].engine.core.created(&d).is_some(), "the target stays");
     assert!(lp.peers[1].engine.wants(&d), "and is wanted, its record held");
     lp.peers[1].engine.unfollow_locator(&d);
+    // D wanted no more, sync lets what a peer found of it go (spec/sync-opens.md §4 Wanted)
+    assert!(!lp.peers[1].engine.wants(&d));
+    lp.peers[1].engine.set_found(d, None).unwrap();
     upkeep(&mut lp.peers[1].engine);
     assert!(lp.peers[1].engine.core.created(&x).is_none() && lp.peers[1].engine.core.created(&d).is_none(), "both go once the locator is let go");
 }
