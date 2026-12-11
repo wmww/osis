@@ -276,19 +276,20 @@ pub(crate) fn forget_joined_leftovers(tx: &mut Tx<'_>, h: &Header, id: &CommitId
     Ok(())
 }
 
-/// Forgets every leftover kept for the parts of commit `id` not yet applied (`forget_waiting_leftover`).
-pub(crate) fn forget_waiting_leftovers(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
+/// Forgets every leftover kept for the parts of commit `id` not yet applied (`forget_waiting_leftover`):
+/// the things its header writes on, none where no header is known.
+pub(crate) fn forget_waiting_leftovers(tx: &mut Tx<'_>, id: &CommitId) -> Result<Vec<Tid>> {
     let h = match tx.core.ix.commits.get(id) {
         Some(m) => (*m.header).clone(),
         None => match tx.txn.get_pending(id)?.and_then(|p| osis_commit::CommitBlob::decode_stored(&p.bytes).ok()) {
             Some(b) => b.header,
-            None => return Ok(()),
+            None => return Ok(Vec::new()),
         },
     };
     for ai in 0..h.aspects.len() {
         forget_waiting_leftover(tx, &h, id, ai)?;
     }
-    Ok(())
+    Ok(h.aspects.iter().map(|a| a.tid).collect())
 }
 
 /// The parts of commit `id` just joined from their leftovers (`strip_purged`: aspect, fragment):
@@ -334,6 +335,9 @@ pub(crate) fn take_parts(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>) 
     };
     for ai in ais {
         forget_waiting_leftover(tx, &h, id, *ai)?;
+        if let Some(a) = h.aspects.get(*ai) {
+            tx.core.unreceived_on(&a.tid);
+        }
     }
     Ok(tx.txn.get_pending(id)?.and_then(|p| osis_commit::CommitBlob::decode_stored(&p.bytes).ok()))
 }

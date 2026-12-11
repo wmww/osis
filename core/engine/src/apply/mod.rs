@@ -427,8 +427,6 @@ pub(crate) fn entering(tx: &Tx<'_>) -> bool {
 /// or `t` went whole. Each leaves its commit's stored copy; a copy left with no part goes, as does
 /// a commit nothing of which applied; one with other parts waiting is examined again.
 pub(crate) fn unreceive_outside(tx: &mut Tx<'_>, t: &Tid) -> Result<()> {
-    // forgotten: a strong reaching it later pulls anew (`Core::brought`)
-    tx.core.brought.remove(t);
     let ids: Vec<CommitId> = tx.core.ix.awaits.get(&Await::Enters(*t)).into_iter().flatten().copied().collect();
     for id in ids {
         let Some(mut b) = read_pending(tx, &id)? else { continue };
@@ -1438,10 +1436,13 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
     Ok(was)
 }
 
-/// The stored pending copy of `id` goes, with the leftovers its parts kept while they waited
-/// (read from it: first). Whether it was pending.
-fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
-    crate::retention::forget_waiting_leftovers(tx, id)?;
+/// The stored pending copy of `id` goes unapplied, with the leftovers its parts kept while they
+/// waited (read from it: first); its parts count as never received (`Core::unreceived_on`).
+/// Whether it was pending.
+pub(crate) fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
+    for t in crate::retention::forget_waiting_leftovers(tx, id)? {
+        tx.core.unreceived_on(&t);
+    }
     let was = unpend(tx, id)?;
     // what was opened of it stays while its entries are owed opening again (`sync::redeliver`:
     // a kept copy proved bad, a true copy may be held)

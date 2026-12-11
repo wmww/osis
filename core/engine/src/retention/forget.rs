@@ -156,6 +156,7 @@ fn unreceive(tx: &mut Tx<'_>, id: &CommitId, ais: &BTreeSet<usize>, rest: Option
     let moved = !held.is_empty();
     for ai in held {
         let Some(a) = m.view.aspects.get(ai).cloned() else { continue };
+        tx.core.unreceived_on(&a.tid);
         if m.view.kind.is_role() && a.ak.as_str() == "secrets.0" {
             let body = crate::apply::held_fragment(tx, id, ai)?;
             let e = boxes.entry((a.tid, a.ak.clone())).or_insert_with(|| (m.header.clone(), ai, Vec::new()));
@@ -220,8 +221,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
             continue;
         }
         reached.insert(t);
-        // forgotten: a strong reaching it later pulls anew (`Core::brought`)
-        tx.core.brought.remove(&t);
         let mut held: BTreeSet<Ak> = tx.core.aspects_of(&t).map(|((_, ak), _)| ak.clone()).collect();
         held.extend(tx.state_aks(&t)?);
         if held.is_empty() {
@@ -310,12 +309,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         }
         // every thing it is on gone whole: it goes, header and all, as never received
         if matches!(scope, Scope::Whole(_)) && ais.len() == blob.header.aspects.len() {
-            for (ai, a) in blob.header.aspects.iter().enumerate() {
-                super::leftover::remove(tx, &a.tid, &a.ak, &id, ai)?;
-            }
-            crate::sync::bodies::unseal_pending(tx, &id, None)?;
-            tx.txn.remove_pending(&id, Shred::Yes)?;
-            crate::apply::set_pending(tx, &id, None);
+            crate::apply::drop_pending(tx, &id)?;
             continue;
         }
         // a grant that may still apply keeps its boxes (applied later without them, the node
@@ -330,18 +324,9 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         if ais.is_empty() || !blob.parts.iter().any(|p| ais.contains(&p.ai)) {
             continue;
         }
-        let rest = osis_commit::rewrite(&blob, |ai| ais.contains(&ai));
-        for ai in &ais {
-            if let Some(a) = blob.header.aspects.get(*ai) {
-                super::leftover::remove(tx, &a.tid, &a.ak, &id, *ai)?;
-            }
-        }
-        crate::sync::bodies::unseal_pending(tx, &id, (!rest.parts.is_empty()).then_some(&rest))?;
-        tx.txn.remove_pending(&id, Shred::Yes)?;
+        let Some(rest) = super::take_parts(tx, &id, &ais)? else { continue };
         if rest.parts.is_empty() {
-            crate::apply::set_pending(tx, &id, None);
-        } else {
-            tx.txn.put_pending(&id, p.kind, p.verdict, p.received, &rest.encode())?;
+            crate::apply::drop_pending(tx, &id)?;
         }
     }
     // aspect units and per-aspect records: rebuilt from what is held (nothing), so what their

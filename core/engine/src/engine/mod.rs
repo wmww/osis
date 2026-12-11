@@ -1191,10 +1191,8 @@ pub struct Core {
     /// Things a minting of arrived while the node held none, by the pass place it arrived at
     /// (`Core::note_brought`), nothing of them forgotten since: a strong newly reaching one pulls
     /// nothing anew (`sync::units::refetch`). One goes once every pass in flight as it arrived
-    /// ended (`retention::needed::Since`), or once anything of it is forgotten sooner (`retention::forget`: a
-    /// release, lost access; `apply::unindex_unreceived`: a commit forgotten whole, its parts
-    /// waiting on other things with it; `apply::unreceive_outside`; `apply::carriers::forget`: a
-    /// waiting part's last carrier gone). In memory only: an open starts it empty, so a strong then pulls
+    /// ended (`retention::needed::Since`), or once content on it counts as never received
+    /// (`Core::unreceived_on`). In memory only: an open starts it empty, so a strong then pulls
     /// anew.
     pub brought: BTreeMap<Tid, u64>,
     /// The (context, thing) members entering the node closure since the pend table's acts last
@@ -1733,6 +1731,15 @@ impl Core {
         if self.mintings(&t).next().is_none() {
             self.brought.insert(t, self.place);
         }
+    }
+
+    /// Content on `t` counts as never received from now: `t` is brought no more (`brought`).
+    /// Called by the steps content leaves by, never by a forgetting path itself, so no path can
+    /// skip it: a held commit's parts forgotten as never received (`apply::unindex_unreceived`,
+    /// `retention::forget`'s `unreceive`), a stored pending copy or its parts going unapplied
+    /// (`apply::drop_pending`, `retention::take_parts`).
+    pub(crate) fn unreceived_on(&mut self, t: &Tid) {
+        self.brought.remove(t);
     }
 
     /// The first of `ids` the walk reads behind the index (`held::Timelines::behind`), uncounted.
