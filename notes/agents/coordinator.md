@@ -59,6 +59,7 @@ A brief names its prompt and adds only the task:
 Then: the goal and why; what is ruled out; where to read; what is out of scope, and which concurrent job touches the same files; what done looks like. A reviewer brief gives the commits, the branch and what the session was meant to do, plus any doubt to check hard. Nothing the prompt files, CLAUDE.md, notes/agents/common.md or notes/build.md already say.
 - State facts as measured or as guesses. Replay a failure on current main before briefing it (a seed's result flips across builds); a differential failure goes as its script and failure rate. A cause someone claimed is a lead.
 - Size a job by one probe per failing test, not by a label.
+- One job at a time owns full world sweeps (`OSIS_FULL=1`); name it in the briefs that might run one.
 
 ## Keeping context for judgement
 The coordinator's context is for Tess and the calls behind her questions.

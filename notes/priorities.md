@@ -37,6 +37,9 @@ Standing beside it:
 ## Waiting on Tess
 Questions for Tess are issues tagged `tess-call` (`grep -l tess-call issues/*.md`), brought one at a time with the trade-off. Not yet tagged as one: a void grant keeping nothing (issues/void-grant-secret-status.md), to mention when its build starts. The privacy session before alpha: issues/blind-store-learns-past-promise.md, issues/roster-shown-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md; and issues/p2p-own.md (relay behind NAT). Others: the vision edits (issues/vision-inconsistencies.md), recovery, connection-lived data, client auth, schema discovery and templates, sync defaults, picked numbers, settings, the app and workflow items.
 
+## Pending
+- tools/policy.py reads untracked files (a stale untracked notes/testing-map.md in a reused worktree failed two gates): it should judge tracked files only (`git ls-files`).
+
 ## Later
 Grants without history through holders (issues/history-less-grant.md); the leaks that block nothing (issues/keys-strict-model-leaks.md), each fixed where a practical way appears; slimmer things (notes/slim-design.md, notes/thing-cost.md); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).
 
