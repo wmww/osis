@@ -719,3 +719,45 @@ fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
     send_carried(&mut f.lp, 0, 3, &[id]);
     assert_eq!(f.lp.peers[3].engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("x")));
 }
+
+// spec/keys.md §15 Lost access (what a drop took comes back by a box applied valid): c lowers
+// peer 3 to sync on t; b, on its side, grants it read and writes. Peer 3 holds a's removal
+// first, so b's commits are invalid there and their boxes give t's read secrets for reading
+// only: the drop takes them and seals those boxes (taken again, they give nothing). Taking b's
+// side applies them valid: peer 3 reads b's write. Fails where the seal leaves a box readable,
+// or hides one applied valid.
+#[test]
+fn a_box_sealed_by_a_drop_gives_once_its_side_is_taken() {
+    let mut f = fork(4);
+    let (w, r) = (f.w.clone(), f.r.clone());
+    let k = f.lp.peers[3].engine.tid();
+    let before = ids(&f.lp, 2);
+    f.lp.peers[2].engine.lower(&f.t, &Lowering { holder: k, new: Some(grant_of(Role::Sync)), retain: None }).unwrap();
+    let low = new_ids(&f.lp, 2, &before);
+    send_carried(&mut f.lp, 2, 1, &low);
+    let before = ids(&f.lp, 1);
+    f.lp.peers[1].engine.grant(&f.t, &k, &grant_of(Role::Read)).unwrap();
+    let g = new_ids(&f.lp, 1, &before);
+    let mut m = osis_engine::Mutation::new();
+    m.set(f.t, &crate::common::REG, &crate::common::s("b's")).unwrap();
+    let x = f.lp.peers[1].commit(m).unwrap().unwrap();
+    send_carried(&mut f.lp, 0, 3, &r);
+    send_carried(&mut f.lp, 1, 3, &w);
+    send_carried(&mut f.lp, 2, 3, &low);
+    let gx: Vec<CommitId> = g.iter().copied().chain([x]).collect();
+    send_carried(&mut f.lp, 1, 3, &gx);
+    let e = &mut f.lp.peers[3].engine;
+    assert!(e.lost_due(&f.t).unwrap(), "lost: {}", e.why_role(&f.t));
+    assert_eq!(e.role_duties().unwrap(), vec![f.t], "dropped");
+    send_carried(&mut f.lp, 1, 3, &w);
+    send_carried(&mut f.lp, 1, 3, &gx);
+    let e = &mut f.lp.peers[3].engine;
+    assert!(!e.lost_due(&f.t).unwrap(), "sealed: {}", e.why_role(&f.t));
+    let d = the_fork(&f, 3);
+    f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
+    assert_eq!(f.lp.peers[3].engine.roster(&f.t).get(&k).map(|e| e.role), Some(Role::Read), "b's side: the grant applies");
+    send_carried(&mut f.lp, 1, 3, &[x]);
+    let e = &mut f.lp.peers[3].engine;
+    assert!(!e.lost_due(&f.t).unwrap(), "{}", e.why_role(&f.t));
+    assert_eq!(e.get(&f.t, &crate::common::ak("t:reg.0")).unwrap(), Some(crate::common::s("b's")), "read again");
+}
