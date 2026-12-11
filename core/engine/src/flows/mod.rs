@@ -528,7 +528,7 @@ impl Engine {
 
     /// Follows a locator being redeemed (spec/links.md §5 Redeeming a locator, spec/sync-set.md §4): keeps the sharing point it
     /// names (`Locator::followed`) in the sync set, opened by the public's claims, and wants its
-    /// target (`wants`), keeping it for itself (`retention::needed::Root::Located`), until
+    /// target (`wants`), keeping it for itself (`retention::needed::Root::Redeemed`), until
     /// `unfollow_locator`. Following counts the target's grants here
     /// (`rotation::role_here`), so the boxes they give that the node kept out are taken now
     /// (`retake`), as they would be by its store opened afresh.

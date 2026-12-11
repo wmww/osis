@@ -1768,13 +1768,24 @@ impl Engine {
         if self.core.role_now(&me, a) != Some(osis_base::Role::Admin) {
             return Err(crate::error::Error::Permission { tid: *a, needs: osis_base::Role::Admin });
         }
+        let grant = osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None };
         // the keys and the grant naming their thing are judged together, once the call returns
-        // (spec/history.md §12 Judged at the end of the pass)
         let p = self.open_pass();
         let r = self.take_holder_keys(node, keys, None).and_then(|_| self.current_keys(node)).and_then(|k| match k.is_empty() {
             true => Err(crate::error::Error::BadInput("pairing: the keys shown are not the node's")),
-            false => self.grant(a, node, &osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None }),
+            false => self.grant(a, node, &grant),
         });
+        self.close_pass(p)?;
+        r
+    }
+
+    /// Grants `holder`, whose keys were shown by hand (`holder_keys` at its node), `grant` on
+    /// `t`, as `osis::Osis::grant_keys` does: the keys and the grant naming their thing are
+    /// taken inside one pass, judged together once it returns (spec/history.md §12 Judged at
+    /// the end of the pass).
+    pub fn grant_shown(&mut self, t: &Tid, holder: &Tid, keys: &osis_blob::Certificates, grant: &osis_schema::core_types::Grant) -> Result<crate::flows::Done> {
+        let p = self.open_pass();
+        let r = self.take_holder_keys(holder, keys, None).and_then(|_| self.grant(t, holder, grant));
         self.close_pass(p)?;
         r
     }

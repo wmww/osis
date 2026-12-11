@@ -59,5 +59,5 @@ An admin lowering takes effect only once published on-chain, ordered by block he
 
 ## Why other L2 patterns do not fit these requirements
 - **Payment channels (Lightning):** Rely on fungible balances (for routing), long-lived two-party channels (for amortizing chain fees), and locked collateral (to slash cheaters). None of those hold for one-off transfers of a unique thing with no locked money.
-- **Blind co-signers (statechains):** Avoid a chain by having a witness co-sign transfers and delete the departing holder's share, but couple each thing to a specific witness (option E in notes/disputes.md) and trust that witness not to collude with a removed admin.
+- **Blind witnesses (statechains):** Avoid a chain by having a witness countersign each transfer and delete the departing holder's share, but couple each thing to a specific witness (option E in notes/disputes.md) and trust that witness not to collude with a removed admin.
 - **Equivocation bonds (fraud proofs):** Signed conflicting commits already prove equivocation without touching osis core, so an external escrow or bond could punish a cheating admin financially—but this does not prevent forks, requires locked collateral, and fails to deter a party acting with a compromised key.

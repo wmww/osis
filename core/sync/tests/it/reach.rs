@@ -48,7 +48,7 @@ fn group(w: &mut World) -> Tid {
 fn give(w: &mut World, i: usize, t: Tid, j: usize, role: Role) {
     let h = w.node(j).account.unwrap();
     let keys = w.engine(j).holder_keys(&h).unwrap();
-    w.write(i, |e| e.take_holder_keys(&h, &keys, None).and_then(|_| e.grant(&t, &h, &grant(role)))).unwrap();
+    w.write(i, |e| e.grant_shown(&t, &h, &keys, &grant(role))).unwrap();
     w.tell(i, t, h);
 }
 
@@ -99,7 +99,7 @@ fn world(deep: bool) -> (World, Tid, Tid) {
     w.run();
     let g = o.unwrap_or(a);
     let keys = w.engine(X).holder_keys(&g).unwrap();
-    w.write(ALICE, |e| e.take_holder_keys(&g, &keys, None).and_then(|_| e.grant(&t, &g, &grant(Role::Write)))).unwrap();
+    w.write(ALICE, |e| e.grant_shown(&t, &g, &keys, &grant(Role::Write))).unwrap();
     give(&mut w, ALICE, t, EVE, Role::Read);
     give(&mut w, ALICE, t, CAROL, Role::Sync);
     w.run();

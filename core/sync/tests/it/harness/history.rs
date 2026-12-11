@@ -818,6 +818,9 @@ pub fn reference(w: &mut World, lost: &BTreeSet<CommitId>) -> Refs {
 /// spec/history.md §10 Invalid deltas); the commits it refused in the last round.
 fn hand(r: &mut Peer, packages: &[Package], now: osis_base::Time) -> BTreeSet<CommitId> {
     r.clock.set(now);
+    // one delivery by hand: what it brings is judged together as it ends (spec/history.md §12
+    // Judged at the end of the pass)
+    let pass = r.engine.open_pass();
     let mut refused = BTreeSet::new();
     for _ in 0..=packages.len() {
         let was = r.engine.pending();
@@ -834,6 +837,7 @@ fn hand(r: &mut Peer, packages: &[Package], now: osis_base::Time) -> BTreeSet<Co
             break;
         }
     }
+    let _ = r.engine.close_pass(pass);
     let _ = r.tick();
     refused
 }

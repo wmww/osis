@@ -77,7 +77,7 @@ fn root(core: &Core, x: &Tid, r: &Root) -> String {
         Root::Held => "leaving the node closure, not released yet".into(),
         Root::Copy => "a retained copy".into(),
         Root::SelfRemoval(c) => format!("an own self-removal from it (c:{}) waits to be sealed", short(c)),
-        Root::Located => "the target of a locator being redeemed".into(),
+        Root::Redeemed => "followed for a link being redeemed".into(),
         Root::Awaited => "a pending part awaits its record or its entry into the node closure".into(),
     }
 }

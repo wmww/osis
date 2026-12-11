@@ -539,7 +539,7 @@ fn reader_account() -> (World, (Tid, Tid, usize)) {
         let t = make(&mut w, 0, "hi");
         for (i, h, role) in [(1, bob, Role::Read), (2, carol, Role::Sync)] {
             let keys = w.engine(i).holder_keys(&h).unwrap();
-            w.write(0, |e| e.take_holder_keys(&h, &keys, None).and_then(|_| e.grant(&t, &h, &grant(role)))).unwrap();
+            w.write(0, |e| e.grant_shown(&t, &h, &keys, &grant(role))).unwrap();
         }
         w.run();
         w.tell(0, t, bob);
