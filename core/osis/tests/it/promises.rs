@@ -973,8 +973,36 @@ fn a_former_admin_granted_again_redeems_the_locator() {
 // syncing with the admin (seed 17740497786, shrunk).
 #[test]
 fn a_writer_removed_and_granted_write_twice_keeps_syncing() {
-    use crate::world::driver::{Step::*, replay};
-    replay(17740497786, 3, &[Mint(0), Share(0, 0, 1, Role::Write), Remove(0, 0, 1), Quiet, Share(0, 0, 1, Role::Write), Write(0, 0, 1), Share(0, 0, 1, Role::Write)]);
+    let mut w = crate::world::driver::world(17740497786, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.remove(0, t, 1).unwrap();
+    w.quiet();
+    w.check();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.write(0, t, 1).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.quiet();
+    w.check();
+}
+
+// promise: convergence
+// An admin lowered to sync is granted admin again while it still waits out its lost-access
+// pass: it reads what the admin wrote meanwhile (seed 44, shrunk).
+#[test]
+#[ignore = "issues/regranted-within-the-pass-wait-reads-nothing.md"]
+fn a_node_lowered_to_sync_and_granted_again_within_its_wait_reads() {
+    let mut w = crate::world::driver::world(44, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.lower(0, t, 1, Some(Role::Sync)).unwrap();
+    w.share(0, t, 2, Role::Admin).unwrap();
+    w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.remove(0, t, 1).unwrap();
+    w.share(0, t, 2, Role::Admin).unwrap();
+    w.quiet();
+    w.check();
 }
 
 // promise: convergence
