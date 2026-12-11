@@ -278,8 +278,8 @@ fn hostile_rotation(lp: &mut LocalPeer, i: usize, g: Tid, lists: &BTreeSet<Epoch
 
 // spec/keys.md §8 (the carry rule: judges the rotator, model X_hostile_norotator): H, granted write
 // without history, rotates listing only the epoch the grant superseded, with floor 0. Co-holders
-// holding that epoch add no history at H's epoch: H's floor is its grant's n. H reaches nothing
-// before its grant.
+// holding that epoch add history at H's epoch before the rotation it is due, carrying nothing
+// below H's floor (its grant's n): H reaches nothing before its grant.
 #[test]
 fn hostile_low_floor_epoch_takes_no_earlier_secret() {
     let (mut lp, g, tids) = two_admins(4);
@@ -289,8 +289,13 @@ fn hostile_low_floor_epoch_takes_no_earlier_secret() {
     let h = hostile_rotation(&mut lp, 3, g, &BTreeSet::from([before]), 0);
     lp.sync_all().unwrap();
     assert!(lp.peers[2].engine.epochs(&g).unwrap().read.is_current(&h), "H's epoch is not current at P");
-    settle_all(&mut lp, g);
+    for p in 0..3 {
+        lp.peers[p].engine.upkeep_after_pass(&g).unwrap();
+    }
+    lp.sync_all().unwrap();
     reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::new(), "adds at a low-floor epoch by H");
+    settle_all(&mut lp, g);
+    reaches_nothing_before(&mut lp, g, tids[3], &granted_at, &BTreeSet::new(), "the rotation over H's epoch");
 }
 
 // spec/keys.md §8 (A party's floor: one above n is read as n, model X_cap_nocap): W, a writer with
