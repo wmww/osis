@@ -8,7 +8,7 @@ use crate::handle::{Locked, Osis, ReadOnly, WeakOsis};
 use crate::watch::{Delivery, Filter, Subscription, lock};
 use osis_base::Tid;
 use osis_sync::status::SyncStatus;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 use std::pin::Pin;
 use std::task::{Context, Poll};
@@ -37,6 +37,9 @@ pub struct UnitSync {
     /// Connected nodes with it open that take no more of it for now: full, or refusing what
     /// this node sends. Informational: they are not waited for.
     pub not_taking: usize,
+    /// While `Stranded`: who made the keys it lacks (the rotators of the epochs it cannot
+    /// read). A writer rotating to strand others shows here; removing it is an admin's call.
+    pub stranded_by: BTreeSet<Tid>,
 }
 
 /// How sync stands: connections and each thing this node syncs, read or kept in a blind store.
@@ -93,7 +96,7 @@ pub(crate) fn status_in(l: &mut Locked, acting: Option<Tid>) -> Result<Status> {
             continue;
         }
         seen.extend(st.sources.keys().copied());
-        let g = UnitSync { state: state_of(&st), not_taking: st.sources.values().filter(|x| !x.waited()).count() };
+        let g = UnitSync { state: state_of(&st), not_taking: st.sources.values().filter(|x| !x.waited()).count(), stranded_by: st.stranded_by.clone() };
         merge(&mut units, t, g);
     }
     if acting.is_some() {
@@ -109,6 +112,7 @@ pub(crate) fn merge(units: &mut BTreeMap<Tid, UnitSync>, t: Tid, g: UnitSync) {
         .and_modify(|x| {
             x.state = x.state.max(g.state);
             x.not_taking += g.not_taking;
+            x.stranded_by.extend(g.stranded_by.iter().copied());
         })
         .or_insert(g);
 }

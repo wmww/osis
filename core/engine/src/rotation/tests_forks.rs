@@ -705,7 +705,7 @@ fn write(lp: &mut LocalPeer, i: usize, x: Tid, v: i64) -> (CommitId, osis_crypto
 // epoch no rotation made, boxes it to observer 4 alone and writes under it. 4 opens the box but
 // holds no rotation commit of the epoch: the write waits there as at every reader. Fails with an
 // epoch no rotation made taken in: 4 reads what the readers 5 did not pick never open. A rotation
-// 5 makes outright picks its readers alike: issues/writer-rotation-picks-readers.md.
+// 5 makes outright picks its readers alike, a write sent to some (notes/keys.md, Lockouts).
 #[test]
 fn a_writers_own_epoch_establishes_nothing() {
     own_epoch_write();

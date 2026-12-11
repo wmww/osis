@@ -1029,8 +1029,9 @@ fn grants_out(r: &osis::Grants, raw: bool) -> (Vec<String>, J) {
 }
 
 fn status_out(s: &osis::Status) -> (Vec<String>, J) {
-    let units = s.units.iter().map(|(g, x)| format!("{} {:?}{}", g.to_uri(), x.state, if x.not_taking > 0 { format!(" not taking: {}", x.not_taking) } else { String::new() }));
-    let j = s.units.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64))]));
+    let by = |x: &osis::UnitSync| x.stranded_by.iter().map(|t| t.to_uri()).collect::<Vec<_>>().join(" ");
+    let units = s.units.iter().map(|(g, x)| format!("{} {:?}{}{}", g.to_uri(), x.state, if x.not_taking > 0 { format!(" not taking: {}", x.not_taking) } else { String::new() }, if x.stranded_by.is_empty() { String::new() } else { format!(" by: {}", by(x)) }));
+    let j = s.units.iter().map(|(g, x)| J::obj([("thing", J::tid(*g)), ("state", J::str(format!("{:?}", x.state))), ("not_taking", J::int(x.not_taking as u64)), ("stranded_by", J::tids(&x.stranded_by))]));
     (std::iter::once(format!("connected {}", s.connected)).chain(units).collect(), J::obj([("units", J::Arr(j.collect())), ("connected", J::int(s.connected as u64))]))
 }
 
@@ -1368,7 +1369,7 @@ mod tests {
     fn status_shows_not_taking_notes_api() {
         let g = osis::Tid::from_bytes([7; 15]);
         let mut s = osis::Status::default();
-        s.units.insert(g, osis::UnitSync { state: osis::SyncState::Syncing, not_taking: 2 });
+        s.units.insert(g, osis::UnitSync { state: osis::SyncState::Syncing, not_taking: 2, stranded_by: Default::default() });
         let (l, j) = super::status_out(&s);
         assert_eq!(l[1], format!("{} Syncing not taking: 2", g.to_uri()));
         assert!(j.text().contains("\"not_taking\":2"));

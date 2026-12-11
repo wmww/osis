@@ -690,11 +690,11 @@ impl Form for Stamp {
     }
 }
 
-/// `status`: `[connected, [[tid, state, not_taking]*]]`, state 0 synced, 1 syncing, 2 not
-/// connected, 3 stranded.
+/// `status`: `[connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`, state 0 synced, 1
+/// syncing, 2 not connected, 3 stranded.
 impl Form for Status {
     fn to_wire(&self) -> Value {
-        let units = self.units.iter().map(|(t, g)| Value::List(vec![t.to_wire(), g.state.to_wire(), g.not_taking.to_wire()]));
+        let units = self.units.iter().map(|(t, g)| Value::List(vec![t.to_wire(), g.state.to_wire(), g.not_taking.to_wire(), Value::List(g.stranded_by.iter().map(|x| x.to_wire()).collect())]));
         Value::List(vec![self.connected.to_wire(), Value::List(units.collect())])
     }
     fn from_wire(v: Value) -> Result<Status> {
@@ -702,8 +702,9 @@ impl Form for Status {
         let units = list(units, "status")?
             .into_iter()
             .map(|g| {
-                let [t, state, not_taking] = fixed(g, "status")?;
-                Ok((Form::from_wire(t)?, UnitSync { state: Form::from_wire(state)?, not_taking: Form::from_wire(not_taking)? }))
+                let [t, state, not_taking, by] = fixed(g, "status")?;
+                let stranded_by = list(by, "status")?.into_iter().map(Form::from_wire).collect::<Result<_>>()?;
+                Ok((Form::from_wire(t)?, UnitSync { state: Form::from_wire(state)?, not_taking: Form::from_wire(not_taking)?, stranded_by }))
             })
             .collect::<Result<_>>()?;
         Ok(Status { connected: Form::from_wire(connected)?, units })

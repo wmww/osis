@@ -11,10 +11,11 @@
 //!   held), with the holder this node reads the thing through, its current key commits and
 //!   its head's sync key; `holder_keys(holder)` (the report's keys); `resealer_of(s, proven)` (who a Stranded message goes to).
 //! - Receiving side: `take_stranded(s, holder, keys)` (a Stranded message): the keys taken (`take_holder_keys`) and the ask recorded
-//!   (rows `rs/`, durable), keyed by the holder's current key commits as held after taking:
-//!   a report again with nothing new asks nothing (a peer repeating a message). `passes_wanted` wants a pass of the thing's units from an
+//!   (rows `rs/`, durable), keyed by the holder's current key commits as held after taking and
+//!   the thing's current epochs: a report again with nothing new asks nothing (a peer repeating
+//!   a message). `passes_wanted` wants a pass of the thing's units from an
 //!   unmet ask on; `upkeep` re-seals each asked holder (`rotation::Reseal::Asked`: every
-//!   current epoch held, only where a box differs from the one Seal gives now) and marks the ask
+//!   current epoch held, whatever box is there: a junk one looks like any other) and marks the ask
 //!   met; one refused stays unmet, tried again at the thing's next pass end. An ask goes, met or
 //!   not, once its holder is no longer current (at a pass's end, which a role commit of the thing
 //!   begins) or this node loses or destroys the thing.
@@ -45,7 +46,8 @@ const ASKS: &[u8] = b"rs/";
 pub struct Ask {
     /// The pass place it was taken at (`Core::place`): a complete pass begun after it meets it.
     pub at: u64,
-    /// A digest of the holder's current key commits held when it was taken.
+    /// A digest of the holder's current key commits and the thing's current epochs held when it
+    /// was taken (`ask_digest`).
     pub keys: [u8; 32],
     /// Met at a pass's end: kept so the same report asks nothing more.
     pub met: bool,
@@ -72,6 +74,9 @@ pub struct Stranding {
     /// The holder's current key commits: a report goes again when they move
     /// (spec/sync-status.md §4 Stranded).
     pub keys: BTreeSet<CommitId>,
+    /// The rotators of the thing's current read epochs this node lacks (spec/sync-status.md §3):
+    /// who stranded it, local only. Empty where none is known (a snapshot's epoch).
+    pub by: BTreeSet<Tid>,
 }
 
 fn ask_key(a: &Tid, m: &Tid) -> Vec<u8> {
@@ -126,10 +131,20 @@ pub(crate) fn drop_asks(tx: &mut Tx<'_>, a: &Tid, keep: impl Fn(&Tid) -> bool) -
     Ok(())
 }
 
-fn keys_digest(keys: &BTreeSet<CommitId>) -> [u8; 32] {
+/// What an ask is keyed by: the holder's current key commits and `a`'s current epochs here. A
+/// report with neither moved asks nothing more; once `a` rotates, the same holder stranded again
+/// (a rotation boxing it junk) asks again.
+fn ask_digest(keys: &BTreeSet<CommitId>, epochs: Option<&osis_keys::ThingEpochs>) -> [u8; 32] {
     let mut h = osis_base::hash::Hasher::new();
     for k in keys {
         h.update(&k.0);
+    }
+    for r in osis_keys::ROLES {
+        for e in epochs.map(|x| x.role(r).current()).unwrap_or_default() {
+            h.update(&[r as u8]);
+            h.update(&e.n().to_be_bytes());
+            h.update(e.nonce());
+        }
     }
     h.finalize()
 }
@@ -149,7 +164,8 @@ impl Engine {
         if current.is_empty() || current.iter().any(|ep| read.secret(ep).is_some()) {
             return Ok(None);
         }
-        self.stranding(s)
+        let by = current.iter().filter_map(|ep| self.core.rotator(&s.tid, Role::Read, ep)).collect();
+        Ok(self.stranding(s)?.map(|x| Stranding { by, ..x }))
     }
 
     /// The report of this node stranded on read unit `s`, naming a sync key of its head. `None` for a unit not read here.
@@ -158,7 +174,7 @@ impl Engine {
         let thing = s.tid;
         let holder = self.own_holder(&thing);
         let step = o.head.keys(osis_crypto::RoleKey::Sync).first().map_or([0; 32], |k| k.to_bytes());
-        Ok(Some(Stranding { thing, holder, step, keys: self.current_keys(&holder)? }))
+        Ok(Some(Stranding { thing, holder, step, keys: self.current_keys(&holder)?, by: BTreeSet::new() }))
     }
 
     /// The holder of `a` this node reads it through, as it judges it (spec/sync-status.md §4 Stranded):
@@ -231,7 +247,7 @@ impl Engine {
         if !self.may_reseal(&a, &m) {
             return Ok(false);
         }
-        let digest = keys_digest(&self.current_keys(&m)?);
+        let digest = ask_digest(&self.current_keys(&m)?, self.core.epochs(&a).as_deref());
         if self.core.ix.reseal_asks.get(&(a, m)).is_some_and(|k| k.keys == digest) {
             return Ok(false);
         }

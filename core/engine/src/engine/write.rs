@@ -844,8 +844,8 @@ fn read_keys_of(below: Vec<Tid>, e: Arc<osis_keys::ThingEpochs>) -> ReadKeys {
 /// epoch (spec/keys.md §11 Writing: a write is encrypted under it when made). A thing of which
 /// the node holds no read secret it does not read (spec/sync-set.md §2 Node closure): `NotHeld`.
 /// Where it has no current epoch to name (`write_epoch`) or encrypting under its epochs' thing is
-/// blocked (`Engine::wrap_blocked`), the finalizes and rotations `who` owes there go first, and a
-/// rotation where it was left unboxed (`rotation::rotate_unboxed`); none in a memory transaction,
+/// blocked (`Engine::wrap_blocked`), the finalizes and rotations `who` owes there go first (one
+/// where it holds no current read secret among them); none in a memory transaction,
 /// which writes no role commit (`Engine::write` readies an ephemeral write before it). Still so
 /// (`who` may not rotate read there), the write is refused: `Permission`.
 ///
@@ -869,7 +869,6 @@ pub(crate) fn ready_to_write(tx: &mut Tx<'_>, who: Tid, creates: &Creates, thing
         if waits(tx, who, creates, t, &top)? && (tx.txn.is_memory() || {
             let mut done = crate::flows::Done::default();
             crate::rotation::ensure_rotated(tx, who, top, &mut done)?;
-            crate::rotation::rotate_unboxed(tx, who, top, &mut done)?;
             waits(tx, who, creates, t, &top)?
         }) {
             return Err(Error::Permission { tid: *t, needs: Role::Write });

@@ -43,11 +43,24 @@ pub(crate) fn send_carried(lp: &mut LocalPeer, from: usize, to: usize, ids: &[Co
 /// `spread` as units carry commits (`SealedPackage`): each peer opens only what the read
 /// secrets it holds unwrap.
 pub(crate) fn spread_sealed(lp: &mut LocalPeer) {
+    spread_sealed_duties(lp, true);
+}
+
+/// `spread_sealed` with no peer running its role duty: a lockout stands (a stranded writer
+/// rotates at its next step, spec/keys.md §13 Before encrypting, stranded), so what an admin's
+/// removal of the vandal does is seen alone.
+pub(crate) fn spread_sealed_quiet(lp: &mut LocalPeer) {
+    spread_sealed_duties(lp, false);
+}
+
+fn spread_sealed_duties(lp: &mut LocalPeer, duties: bool) {
     lp.know_all().unwrap();
     let n = lp.peers.len();
     for _ in 0..2 {
         for a in 0..n {
-            lp.role_duties(a).unwrap();
+            if duties {
+                lp.role_duties(a).unwrap();
+            }
             let ids = lp.peers[a].engine.commit_ids();
             let pks = lp.sealed(a, &ids).unwrap();
             for b in (0..n).filter(|b| *b != a) {
@@ -1994,7 +2007,7 @@ fn recovered(lp: &mut LocalPeer, d: Tid, holder: Tid) -> osis_crypto::Epoch {
 fn writer_rotating_to_itself_recovered() {
     let (mut lp, ps, d, e0, rv) = lockout(3, 3, 1);
     // units carry the rotation wrapped under e0: everyone opens it
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     assert_eq!(newest_read(&lp, 0, d), None, "the admin is locked out");
     assert_eq!(newest_read(&lp, 2, d), None, "the member is locked out");
     let ev = lp.peers[0].engine.epochs(&d).unwrap().read.current()[0];
@@ -2016,7 +2029,22 @@ fn writer_rotating_to_itself_recovered() {
     assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0]));
 }
 
-// spec/keys.md §13 (Before encrypting: left unboxed), §11 (Writing): account 2, left unboxed at
+// spec/keys.md §13 (Before encrypting, stranded): a writer rotates `d` to itself; the admin and
+// the member, stranded, each rotate at their next step, before anyone writes or removes it, and
+// read each other's writes again (notes/keys.md, Lockouts; failed: both stayed locked out until
+// the admin removed the vandal).
+#[test]
+fn writer_rotating_to_itself_healed_by_the_stranded() {
+    let (mut lp, _, d, _, _) = lockout(3, 3, 1);
+    spread_sealed(&mut lp);
+    for i in [0, 2] {
+        assert!(newest_read(&lp, i, d).is_some(), "peer {i} still stranded");
+    }
+    assert_eq!(sealed_write(&mut lp, 0, d, "admin"), BTreeSet::from([1, 2]));
+    assert_eq!(sealed_write(&mut lp, 2, d, "member"), BTreeSet::from([0, 1]));
+}
+
+// spec/keys.md §13 (Before encrypting: stranded), §11 (Writing): account 2, left unboxed at
 // D's current epoch by account 1's rotation boxing itself alone, writes D through holder H and its
 // own thing O in one commit: it rotates D's read first, so the write names an epoch it holds
 // (failed: refused, `Permission`, until another holder re-sealed it). The commit states the split
@@ -2124,7 +2152,7 @@ fn two_writer_lockout_recovered() {
 #[test]
 fn vandal_that_left_recovered_by_due_rotation() {
     let (mut lp, ps, d, _, _) = lockout(4, 4, 1);
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     let ev = lp.peers[0].engine.epochs(&d).unwrap().read.current()[0];
     lp.peers[1].engine.lower(&d, &remove(ps[1])).unwrap();
     // sealed under the vandal's epoch its leaving reaches nobody: plain packages stand in
@@ -2206,7 +2234,7 @@ fn concurrent_rekeys_make_concurrent_epochs() {
     lp.peers[0].engine.grant(&d, &ps[3], &grant_of(Role::Admin)).unwrap();
     spread(&mut lp);
     lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     assert_eq!(newest_read(&lp, 3, d), None, "the second admin is locked out too");
     let ev = lp.peers[0].engine.epochs(&d).unwrap().read.current()[0];
     lp.peers[0].engine.lower(&d, &remove(ps[1])).unwrap();
@@ -2242,7 +2270,7 @@ fn vandal_with_second_path_recovered() {
     }
     spread(&mut lp);
     lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     assert_eq!(newest_read(&lp, 0, d), None, "the admin is locked out");
     let e1 = recovered(&mut lp, d, t);
     spread_sealed(&mut lp);
@@ -2270,7 +2298,7 @@ fn rekey_reseals_holder() {
     spread(&mut lp);
     assert_eq!(newest_read(&lp, 3, d), Some(e0), "the holder's mint admin reads through it");
     lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     assert_eq!(newest_read(&lp, 3, d), None, "the holder is locked out too");
     let e1 = recovered(&mut lp, d, ps[1]);
     spread_sealed(&mut lp);
@@ -2318,7 +2346,7 @@ fn lockout_bundled_with_own_rotation_recovered() {
     lp.peers[1].engine.grant(&t, &ps[0], &grant_of(Role::Read)).unwrap();
     let (d, _, _) = locked_out(&mut lp, &ps, 0);
     let rv = lp.peers[1].engine.rotate_boxing_only(&[d, t], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     assert_eq!(newest_read(&lp, 0, d), None, "the admin is locked out");
     let e1 = recovered(&mut lp, d, ps[1]);
     assert_eq!(lp.peers[0].engine.body_valid(&rv, &d, &ak("secrets.0")), Some(true));
@@ -2354,11 +2382,11 @@ fn racing_vandal_rotation_invalid() {
 fn rotation_missing_admin_recovered() {
     let (mut lp, ps, d, _, _) = lockout(4, 3, 0);
     let rv = lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1], ps[2]]).unwrap().unwrap();
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     let ev = newest_read(&lp, 2, d).unwrap();
     assert_eq!(newest_read(&lp, 0, d), None, "the admin was missed");
     let w = put(&mut lp, 2, d, &REG, &s("under ev"));
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     recovered(&mut lp, d, ps[1]);
     lp.peers[0].engine.grant(&d, &ps[3], &grant_of(Role::Read)).unwrap();
     spread(&mut lp);
@@ -2386,7 +2414,7 @@ fn rekey_reaches_thing_below() {
     let et = newest_read(&lp, 0, t).unwrap();
     lp.peers[1].engine.rotate_boxing_only(&[d], &[Role::Read, Role::Write], &[ps[1]]).unwrap().unwrap();
     let rt = lp.peers[1].engine.rotate_boxing_only(&[t], &[Role::Read, Role::Write], &[d]).unwrap().unwrap();
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     assert_eq!(lp.peers[0].engine.body_valid(&rt, &t, &ak("secrets.0")), Some(true));
     assert_eq!(newest_read(&lp, 0, t), None, "the admin is locked out of t too");
     let done = lp.peers[0].engine.lower(&d, &remove(ps[1])).unwrap();
@@ -2486,11 +2514,12 @@ fn chat_by_record() {
     let r = lp.peers[0].engine.write(m);
     assert!(r.is_err(), "{r:?}");
     // writer 2 rotates O to itself. Its epoch, made after account 0's departure, is its
-    // readers' to judge, whatever departure the remaining admin knows: that admin holds no
-    // current read epoch and rotates nothing for it, and removing writer 2 rotates over it unread
+    // readers' to judge, whatever departure the remaining admin knows; with no step run (a
+    // stranded admin rotates at its next, spec/keys.md §13), removing writer 2 rotates over it
+    // unread
     let e0 = newest_read(&lp, 1, o).unwrap();
     lp.peers[2].engine.rotate_boxing_only(&[o], &[Role::Read, Role::Write], &[ps[2]]).unwrap().unwrap();
-    spread_sealed(&mut lp);
+    spread_sealed_quiet(&mut lp);
     assert_eq!(newest_read(&lp, 1, o), None, "the vandal's epoch boxes the vandal alone");
     lp.peers[1].engine.lower(&o, &remove(ps[2])).unwrap();
     let e2 = newest_read(&lp, 1, o).unwrap();

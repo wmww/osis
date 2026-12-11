@@ -112,7 +112,7 @@ A library over the public API, not part of it: what an account is belongs above 
 
 ## Sync configuration and status
 - `Address` is a transport URL plus a node's key. A node is reached at its one key wherever it listens: `listen(&[Url])` binds URLs (not persisted) serving sync and the client port; `rotate_peer_address` moves them to a new key.
-- `status()` gives per thing the worst state of its units (`Synced`, `Syncing`, `NotConnected`, `Stranded`), heard by `on_status_change`. `wait_synced(scope)` waits for `Synced`, failing `Stranded` on a stranded unit (spec/sync-status.md §3).
+- `status()` gives per thing the worst state of its units (`Synced`, `Syncing`, `NotConnected`, `Stranded`, with `stranded_by`: who made the keys it lacks), heard by `on_status_change`. `wait_synced(scope)` waits for `Synced`, failing `Stranded` on a stranded unit (spec/sync-status.md §3).
 - **Futures** resolve through a channel from the node's runtime, so they can be awaited on any runtime. No call takes a timeout: a future cancels on drop and the caller wraps it in its own runtime's timeout.
 
 ## Notifications

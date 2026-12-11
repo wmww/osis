@@ -1031,7 +1031,7 @@ fn self_removal_judged_only_on_change() {
 }
 
 fn stranding() -> Arc<Stranding> {
-    Arc::new(Stranding { thing: tid(5), holder: tid(6), step: [7; 32], keys: BTreeSet::new() })
+    Arc::new(Stranding { thing: tid(5), holder: tid(6), step: [7; 32], keys: BTreeSet::new(), by: BTreeSet::new() })
 }
 
 // spec/sync-status.md §4 (stranded): after a complete pass

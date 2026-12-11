@@ -53,7 +53,7 @@ use crate::streams::Streams;
 use crate::types::{ConnId, Cx, Holding, Position, RecordId, Result, Scope, SourceClass, Waiting};
 use crate::unread::Unread;
 use osis_base::memo::{Clock, Effects, Stamped, StampedSet};
-use osis_base::{BlobId, CommitId, Mono, Time};
+use osis_base::{BlobId, CommitId, Mono, Tid, Time};
 use osis_engine::sync::{Stranding, SyncSet};
 use osis_proto::limits::PASS_WAIT_MS;
 use std::collections::{BTreeMap, BTreeSet};
@@ -114,6 +114,9 @@ pub struct SyncStatus {
     /// Stranded here (spec/sync-status.md §4 Stranded): kept in a blind store at a head past its keys, or read and
     /// heard out holding no current read secret (`Status::strandings`).
     pub stranded: bool,
+    /// Read and so stranded: the rotators of the current read epochs it lacks
+    /// (spec/sync-status.md §3), whom an admin may remove where the rotation was hostile.
+    pub stranded_by: BTreeSet<Tid>,
     /// While a complete pass of S waits: the recorded peers it waits for.
     pub pass_waits: Option<BTreeSet<RecordId>>,
     /// This node's own commits under S not held elsewhere yet (none: not known yet).
@@ -1016,7 +1019,8 @@ impl Status {
             _ => Some(0),
         };
         let pass_waits = self.passes.get(s).map(|p| p.waits.clone());
-        Some(SyncStatus { holding, sources, stranded: net.stranded(s) || self.strandings.contains_key(s), pass_waits, unheld })
+        let stranded_by = self.strandings.get(s).map(|x| x.by.clone()).unwrap_or_default();
+        Some(SyncStatus { holding, sources, stranded: net.stranded(s) || self.strandings.contains_key(s), stranded_by, pass_waits, unheld })
     }
 
     /// Every unit held or shared, as `of` says each: O(units × their sources).

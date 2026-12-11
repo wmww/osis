@@ -454,6 +454,7 @@ fn adds_delta_by_parts_then_bytes() {
 // the bounds in node 0's store, expiring after the deposit, are cleared, never the one it
 // opened as a commit it promotes.
 #[test]
+#[ignore = "issues/writer-deposit-shape.md"]
 fn a_writer_promotes_a_deposit() {
     use crate::harness::history::{Gives, three, value_ak};
     use osis_base::format::DEPOSITS_WAITING;

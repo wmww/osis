@@ -321,7 +321,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 18 | make link | `[tid, role, admin, Opt(until), single_use] -> link text`, the link minted with admin `admin`; main only |
     | 19 | settle | `[] -> []`, after every Notify for changes before it |
     | 20 | now | `[] -> wall ms` |
-    | 21 | status | `[] -> [connected, [[tid, state, not_taking]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded; for a client's thing only the things it may read, `connected` the connections with one of them open |
+    | 21 | status | `[] -> [connected, [[tid, state, not_taking, [stranded_by tid*]]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded, `stranded_by` the rotators of the epochs a stranded node lacks (spec/sync-status.md §3); for a client's thing only the things it may read, `connected` the connections with one of them open |
     | 22 | holders | `[tid] -> [[holder, kind, role, Opt(until), [through*]]*]`, kind 0 thing, 1 link, 2 key, 3 the public; nothing behind a holder the session's thing may not read |
     | 23 | locator | `[tid] -> link text`; main only |
     | 25 | holds | `[holder, tid] -> bool`: `holder`'s `holds.0` holds a strong to `tid`; false for a holder the session's thing may not read |

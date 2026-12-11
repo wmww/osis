@@ -1,10 +1,11 @@
 //! Stranded reports at the receiver (spec/sync-status.md §4 Stranded, spec/keys.md §14 Re-seal): the holder
 //! keys a report brings are taken along the holder's authority chain alone, and the re-seal it
-//! asks for writes only what differs.
+//! asks for writes over whatever box is there; a writer left without the current epochs rotates
+//! (spec/keys.md §13 Before encrypting, stranded).
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{grant, granted, sealable_actor, synced};
-use super::Reseal;
+use super::tests::{grant, granted, newest_read, put_on, reads_key, sealable_actor, synced};
+use osis_schema::core_types as ct;
 use crate::local_peer::LocalPeer;
 use osis_base::{CommitId, Role, Tid};
 use std::collections::BTreeSet;
@@ -82,18 +83,125 @@ fn holder_keys_take_nothing_off_the_chain() {
     assert!(!lp.peers[0].engine.knows(&x), "X's record not kept");
 }
 
-// spec/keys.md §14 (Re-seal), spec/sync-status.md §4 (stranded): a re-seal a Stranded message asks for writes
-// the holder's boxes at every current epoch held, unless each is as Seal gives it: the asked re-seal writes only where a box is missing or
-// differs from the one Seal gives now, so asking again changes nothing once met.
+/// Peer 1, a writer of `g`, rotates `roles` boxing only those of `boxed` (peers); then peer 1
+/// puts at `junk`'s key at the new read epoch `junk`'s box from the read epoch before: sealed to
+/// its keyset, so it looks like any other box, and opens nothing. Returns the new read epoch.
+fn hostile_rotation(lp: &mut LocalPeer, g: Tid, roles: &[Role], boxed: &[usize], junk: Option<usize>) -> osis_crypto::Epoch {
+    let tid = |lp: &LocalPeer, i: usize| lp.peers[i].engine.tid();
+    let before = newest_read(lp, 1, g).unwrap();
+    let old = junk.map(|j| {
+        let m = tid(lp, j);
+        (m, lp.peers[1].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap().boxes[&osis_keys::aspects::box_key(m, Role::Read, &before)].clone())
+    });
+    let boxed: Vec<Tid> = boxed.iter().map(|i| tid(lp, *i)).collect();
+    lp.peers[1].engine.rotate_boxing_only(&[g], roles, &boxed).unwrap().unwrap();
+    let e = newest_read(lp, 1, g).unwrap();
+    if let Some((m, old)) = old {
+        let w = osis_keys::SecretsWrite { boxes: [(osis_keys::aspects::box_key(m, Role::Read, &e), old)].into(), ..Default::default() };
+        let mut mu = crate::Mutation::new();
+        crate::flows::put_secrets(&mut mu, g, &w, false).unwrap();
+        lp.peers[1].commit(mu).unwrap();
+    }
+    e
+}
+
+/// Whether peer `i` holds the secret of a current read epoch of `g`.
+fn reads_current(lp: &LocalPeer, i: usize, g: Tid) -> bool {
+    let e = lp.peers[i].engine.epochs(&g).unwrap();
+    e.read.current().iter().any(|x| e.read.secret(x).is_some())
+}
+
+// spec/keys.md §14 (Re-seal), spec/sync-status.md §4 (stranded): a re-seal a Stranded message
+// asks for writes the holder's boxes at every current epoch held, whatever box is there. A writer
+// rotates boxing peer 0 and itself, and reader 2 a junk box at its own keyset; peer 0 holds the
+// epoch, so only an ask re-seals 2, over the junk box (failed: a box at the keyset Seal gives
+// counted as met, and 2 stayed stranded while 0 held the epoch).
 #[test]
-fn an_asked_reseal_writes_only_what_differs() {
-    let (mut lp, g, tids) = granted(2, &[(1, Role::Read)]);
-    let m = tids[1];
-    let ask = |lp: &mut LocalPeer| lp.peers[0].engine.run(|tx| super::reseal_one(tx, g, m, &BTreeSet::from([Role::Read]), Reseal::Asked)).unwrap().commits.len();
-    assert_eq!(ask(&mut lp), 0, "boxed as Seal gives: nothing");
-    lp.peers[0].engine.rotate_leaving_out(&g, &[Role::Read], &[m]).unwrap().unwrap();
-    assert_eq!(ask(&mut lp), 1, "left out: re-sealed");
-    assert_eq!(ask(&mut lp), 0, "met: nothing more");
+fn an_asked_reseal_writes_over_a_junk_box() {
+    let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
+    hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1], Some(2));
+    lp.sync_all().unwrap();
+    assert!(reads_current(&lp, 0, g) && !reads_current(&lp, 2, g), "2 stranded, 0 not");
+    lp.peers[0].engine.run_upkeep(&g).unwrap();
+    lp.sync_all().unwrap();
+    assert!(!reads_current(&lp, 2, g), "the trigger sees a box: no re-seal");
+    report_and_pass(&mut lp, g, tids[2]);
+    lp.sync_all().unwrap();
+    assert!(reads_current(&lp, 2, g), "the asked re-seal left the junk box");
+}
+
+// spec/sync-status.md §4 (stranded): an ask is keyed by the holder's current key commits and the
+// thing's current epochs. Met once, the same holder stranded again by a later junk rotation asks
+// again (failed: keyed by the key commits alone, the second ask asked nothing).
+#[test]
+fn a_holder_stranded_again_asks_again() {
+    let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
+    for _ in 0..2 {
+        hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1], Some(2));
+        lp.sync_all().unwrap();
+        assert!(!reads_current(&lp, 2, g), "2 stranded");
+        report_and_pass(&mut lp, g, tids[2]);
+        lp.sync_all().unwrap();
+        assert!(reads_current(&lp, 2, g), "re-sealed");
+    }
+}
+
+// spec/keys.md §13 (Before encrypting, stranded): a writer rotates sync, read and write boxing
+// itself alone, stranding writer 0 and reader 2; 0's upkeep, writing nothing, rotates every role
+// it lacks, boxing every holder, so 2 reads 0's next write. One rotation: 0 holds the epochs it
+// made, so its next upkeep is due nothing. Fails with the rule undone: 0 rotated only before a
+// write, read alone.
+#[test]
+fn a_stranded_writer_rotates_at_its_upkeep() {
+    let (mut lp, g, _) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
+    let roles = [Role::Sync, Role::Read, Role::Write];
+    hostile_rotation(&mut lp, g, &roles, &[1], None);
+    lp.sync_all().unwrap();
+    assert!(!reads_current(&lp, 0, g) && !reads_current(&lp, 2, g), "0 and 2 stranded");
+    let n = lp.peers[0].engine.run_upkeep(&g).unwrap().commits.len();
+    assert_eq!(n, 1, "one rotation");
+    let e = lp.peers[0].engine.epochs(&g).unwrap();
+    for r in roles {
+        assert!(e.role(r).current().iter().all(|x| e.role(r).secret(x).is_some()), "{r:?} not rotated");
+    }
+    assert_eq!(lp.peers[0].engine.run_upkeep(&g).unwrap().commits.len(), 0, "due nothing more");
+    lp.sync_all().unwrap();
+    assert!(reads_current(&lp, 2, g), "2 still stranded");
+    put_on(&mut lp, 0, g, "k", 1);
+    lp.sync_all().unwrap();
+    assert!(reads_key(&mut lp, 2, g, "k"), "2 reads 0's write");
+}
+
+// spec/keys.md §13 (stranded), core/test/tla/forks/Strand.tla (SR_rule): two writers stranded
+// at once each rotate once; their epochs stand concurrent, each boxing the other, so neither is
+// stranded after and neither rotates again: no rotation war.
+#[test]
+fn two_stranded_writers_rotate_once_each() {
+    let (mut lp, g, _) = granted(4, &[(1, Role::Write), (2, Role::Read), (3, Role::Write)]);
+    hostile_rotation(&mut lp, g, &[Role::Read], &[1], None);
+    lp.sync_all().unwrap();
+    let n0 = lp.peers[0].engine.run_upkeep(&g).unwrap().commits.len();
+    let n3 = lp.peers[3].engine.run_upkeep(&g).unwrap().commits.len();
+    assert_eq!((n0, n3), (1, 1), "each stranded writer rotates once");
+    lp.sync_all().unwrap();
+    for i in [0, 2, 3] {
+        assert!(reads_current(&lp, i, g), "peer {i} stranded");
+    }
+    for i in [0, 3] {
+        let before = lp.peers[i].engine.epochs(&g).unwrap().read.current();
+        lp.peers[i].engine.run_upkeep(&g).unwrap();
+        assert_eq!(lp.peers[i].engine.epochs(&g).unwrap().read.current(), before, "peer {i} rotates again");
+    }
+}
+
+// spec/sync-status.md §3: a stranded reader's status names who made the epochs it lacks.
+#[test]
+fn a_stranding_names_its_rotator() {
+    let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
+    hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1], None);
+    lp.sync_all().unwrap();
+    let s = lp.peers[2].engine.stranded(&crate::sync::Unit::thing(g)).unwrap().expect("stranded");
+    assert_eq!(s.by, BTreeSet::from([tids[1]]));
 }
 
 // spec/sync-status.md §4 (stranded): no grant write of anything off the chain. Peer 0 knows X, a

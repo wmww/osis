@@ -364,6 +364,17 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         // secret this node lacks (so judged, or orphaned: no re-sealer) is made where its new
         // epoch reaches a rotator (`boxes_rotator`)
         let current: Vec<(osis_crypto::Epoch, Option<bool>)> = epochs.role(r).current().into_iter().map(|e| (e, epochs.role(r).secret(&e).map(|_| !osis_keys::uncovered(&epochs, r, &e, &deps, &held).is_empty()))).collect();
+        // stranded on the role: no current epoch's secret held (a rotation left this node out,
+        // or boxed it only junk). It rotates, holding the new epoch as its rotator and boxing
+        // every holder it can, so a writer boxing only whom it likes strands no honest holder
+        // for good (spec/keys.md §13 Before encrypting, stranded).
+        // Invariant (liveness, cost): the new epoch is held here and supersedes every current
+        // one, so this node is due this again only after another rotation leaves it out: at
+        // most one rotation per rotation stranding it. Two nodes so due at once make concurrent
+        // epochs, each boxing the other where it can, so neither is stranded after
+        // (core/test/tla/forks/Strand.tla). Inputs: the current epochs and the secrets this
+        // node holds, its own; a rotation of anyone who may rotate the role can strand it.
+        let stranded = current.iter().all(|(_, held)| held.is_none());
         let mut unread = false;
         for (e, uncovered_held) in current {
             due = due || members::keyless_at(tx, a, r, &e)?.is_some() || members::box_blocked(tx, a, r, &e)?.is_some();
@@ -372,7 +383,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
                 None => unread = unread || uncovered(tx, a, r, &e, &deps)? || orphaned(tx, a, r, &e)?,
             }
         }
-        due = due || unread && boxes_rotator(tx, who, a, r)?;
+        due = due || stranded || unread && boxes_rotator(tx, who, a, r)?;
         // a derived epoch this node wrote under, current until a rotation carries it
         // withdraw: an unsuperseded epoch whose names this node does not meet, by its rotator,
         // or by any node that may rotate when its rotator may not (or is unknown: a snapshot's
@@ -662,21 +673,6 @@ pub(crate) fn above(core: &Core, a: &Tid) -> Vec<Tid> {
 /// still blocked: it must not encrypt under them.
 pub(crate) fn ensure_rotated(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done) -> Result<BTreeSet<Role>> {
     ensure_rotated_but(tx, who, a, &[], &BTreeSet::new(), done)
-}
-
-/// Before `who` writes content on `a` holding the secret of no current read epoch of it (left
-/// unboxed: a rotation or grant raced its grant, or a rotator left it out), where it may rotate
-/// read and holds an established read secret to wrap the rotation under: rotates read, then
-/// upward, so it holds the new epoch, which supersedes the ones it lacks (spec/keys.md §13 Before
-/// encrypting, left unboxed). Their holders add their secrets to its history (§13 History add).
-pub(crate) fn rotate_unboxed(tx: &mut Tx<'_>, who: Tid, a: Tid, done: &mut Done) -> Result<()> {
-    let Some(e) = tx.core.epochs(&a) else { return Ok(()) };
-    let read = BTreeSet::from([Role::Read]);
-    if osis_keys::wrap_epoch(&e.read).is_some() || !wrappable(&e, &read) || !may_rotate(tx.core, &who, &a).contains(&Role::Read) || role_boxed(tx.core, &a, Role::Read).is_none() {
-        return Ok(());
-    }
-    rotate_alone(tx, who, a, &read, done)?;
-    rotate_above(tx, who, vec![a], None, done)
 }
 
 /// What the cascade before a commit leaves alone on the thing `on` the commit writes, wherever
@@ -992,8 +988,7 @@ pub(crate) enum Reseal {
     /// secret this node holds; it replaces no box (`osis_keys::reseal_holder`).
     Missing,
     /// A stranded report's ask (spec/keys.md §14 Re-seal, spec/sync-status.md §4 Stranded): at every current epoch held,
-    /// replacing the holder's boxes there, written only when a box differs from the one Seal
-    /// gives now or is missing, so asking again changes nothing once met.
+    /// replacing the holder's boxes there, whatever they are: a junk box looks like any other.
     Asked,
 }
 
@@ -1060,16 +1055,9 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
     // reads the epoch's history from the entries there (spec/keys.md §4 Reader boxes)
     let reader = !roles.is_subset(&may_rotate(tx.core, &me, &a));
     let w = w.map(|w| if reader { osis_keys::SecretsWrite { readers: w.boxes, ..Default::default() } } else { w });
-    // asked: nothing to write when `boxes` holds every box at the keysets Seal gives now; a
-    // reader box there may be junk naming the right keyset, which the holder asking shows
-    if which == Reseal::Asked
-        && let Some(w) = &w
-    {
-        let boxes = flows::secrets_state(tx, &a)?.boxes;
-        if w.boxes.iter().chain(&w.readers).all(|(k, b)| boxes.get(k).is_some_and(|x| osis_keys::box_keysets(x) == osis_keys::box_keysets(b))) {
-            return Ok(());
-        }
-    }
+    // asked: written whatever `boxes` holds there. A box at the keyset Seal gives may be junk
+    // (sealed to the holder's key, it looks like any other), which the holder asking shows; the
+    // ask is one per report, so a holder asking again with nothing new costs nothing more
     let Some(w) = w else {
         return Err(Error::Misuse("the holder's keyset is unknown"));
     };

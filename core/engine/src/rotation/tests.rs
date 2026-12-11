@@ -1101,9 +1101,10 @@ fn finalize_without_secret_rotates_history_added() {
 // spec/sync-store.md §3 (Steps: its claim epoch the newest current read epoch it holds),
 // spec/crypto.md §4 (Who wraps under what: a node holding no current secret logs nothing): mint admin A (0) rotates read leaving out
 // writer W (1), so W holds no current read secret, then sets an `until` on sync holder S's (2)
-// grant. Past it, W's pass end finalizes S alone: a sync rotation W cannot make (no claim epoch,
-// nothing to wrap under) waits, the departure uncovered, until A re-seals W, whose next
-// rotation covers it. Fails if the finalize tries the rotation anyway (`NoEpoch(Read)`).
+// grant. Past it, W's pass end finalizes S alone: a sync rotation W cannot make in it (no claim
+// epoch, nothing to wrap under) waits, the departure uncovered; W, stranded on read, then
+// rotates read and sync (spec/keys.md §13 Before encrypting, stranded), which covers it. Fails if
+// the finalize tries the rotation anyway (`NoEpoch(Read)`).
 #[test]
 fn a_finalize_rotates_only_what_its_writer_can_wrap() {
     let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Sync)]);
@@ -1116,8 +1117,9 @@ fn a_finalize_rotates_only_what_its_writer_can_wrap() {
     let sync_before = lp.peers[1].engine.epochs(&g).unwrap().sync.current();
     lp.peers[1].clock.advance(1_000);
     let done = lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
-    assert_eq!(done.commits.len(), 1, "W finalizes S alone");
-    assert_eq!(lp.peers[1].engine.epochs(&g).unwrap().sync.current(), sync_before, "no sync rotation");
+    assert_eq!(done.commits.len(), 2, "W finalizes S alone, then rotates");
+    let fin = lp.peers[1].engine.header(&done.commits[0]).unwrap();
+    assert!(fin.aspect_index(&g, "keys.0").is_none(), "the finalize carries no rotation");
     assert!(lp.peers[1].engine.core.key_holders(&g).iter().all(|h| h.0 != tids[2]), "S is no holder at W");
     lp.sync(1, 0).unwrap();
     lp.peers[0].engine.upkeep_after_pass(&g).unwrap();

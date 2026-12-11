@@ -2319,8 +2319,8 @@ fn left_out_waits_for_a_withheld_cause() {
 // (ki, ordered after the removal) leaving m0 out, D boxed. m0, M's only rotator acting (Z never
 // acts again), holds no secret of ki, so judges it by order: it covers. g0 reads ki by its names:
 // it misses D's removal, so g0 leaves M out of G recording ki. At the end of its next pass of G,
-// m0 re-keys M (ki is current and recorded with a cause in force), once; g0 re-seals M at the
-// fresh keyset, which D opens nothing of.
+// m0, holding no current secret of M, rotates it once (spec/keys.md §13 Before encrypting,
+// stranded), knowing D's removal; g0 re-seals M at the fresh keyset, which D opens nothing of.
 #[test]
 fn rotator_judging_by_order_rekeys_a_recorded_keyset() {
     let read = BTreeSet::from([Role::Read]);
@@ -2342,14 +2342,14 @@ fn rotator_judging_by_order_rekeys_a_recorded_keyset() {
     let ki = newest_read(&lp, 2, m).unwrap();
     lp.sync_all().unwrap();
     assert!(lp.peers[1].engine.epochs(&m).unwrap().read.secret(&ki).is_none(), "m0 holds no secret of ki");
-    assert!(lp.peers[1].engine.ensure_rotated(&m).unwrap().0.commits.is_empty(), "m0, judging ki by order, owes M nothing");
+    assert!(!lp.peers[1].engine.ensure_rotated(&m).unwrap().0.commits.is_empty(), "m0, stranded on M, rotates it");
     lp.peers[0].engine.ensure_rotated(&g).unwrap();
     assert_eq!(sealed_at(&mut lp, 0, g, m), None, "g0 leaves M out");
     assert!(recorded(&lp, 0, g, m).contains_key(&ki), "recording ki");
     lp.sync_all().unwrap();
     let n = ki.n();
     lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
-    assert_eq!(newest_read(&lp, 1, m).unwrap().n(), n + 1, "m0 re-keys M once");
+    assert_eq!(newest_read(&lp, 1, m).unwrap().n(), n + 1, "M rotated once");
     lp.peers[1].engine.upkeep_after_pass(&g).unwrap();
     assert_eq!(newest_read(&lp, 1, m).unwrap().n(), n + 1, "and not again");
     lp.sync_all().unwrap();
