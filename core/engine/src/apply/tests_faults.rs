@@ -167,6 +167,24 @@ fn a_tick_whose_finding_faults_sets_it_aside() {
     assert_eq!(lp.peers[0].engine.get(&t, &ak("x:a.0")).unwrap(), None, "run after the open");
 }
 
+// A fault at a step's end (`Engine::step_end`, work of no unit) is no fault of the step's
+// transactions: an arrival that applied before it is neither taken again nor set aside, and no
+// commit is blamed.
+#[test]
+fn a_fault_at_a_steps_end_is_no_fault_of_its_arrival() {
+    let (mut lp, (t, _, c3)) = world();
+    let pk = lp.peers[0].engine.package(&c3).unwrap().unwrap();
+    lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
+    let e = &mut lp.peers[1].engine;
+    let rx = e.subscribe();
+    e.core.end_fault = Some(EndFault::StepEnd);
+    assert!(e.ingest(&pk.bytes, pk.blobs).is_err_and(|x| x.is_fault()), "the step's end faults");
+    e.core.end_fault = None;
+    assert!(!e.core.ix.pending.contains_key(&c3), "the arrival applied, not set aside");
+    assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), Some(Value::Str("b".into())));
+    assert_eq!(faults_told(&rx), Vec::<Option<CommitId>>::new(), "no commit blamed");
+}
+
 // An arrival whose taking faults, carrying a record whose learning faults too (work outside the
 // commit, in the transaction setting it aside): the commit is set aside, the record left
 // unlearned, both told; the node goes on, and an open applies the commit.

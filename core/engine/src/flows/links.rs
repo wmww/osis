@@ -66,8 +66,9 @@ impl Engine {
         let (seed, k) = self.run(|tx| Ok((Secret32::random(&mut *tx.rng), crate::identity::link_record(*sharer, spec.target, &mut *tx.rng))))?;
         let l = self.hold_link_key(seed.clone(), k.tid())?;
         let res = self.run(|tx| create_link_in(tx, *sharer, spec, k.clone(), l, &seed));
-        self.drop_link_key(&l);
+        let dropped = self.drop_link_key(&l);
         let (k, keep, done) = res?;
+        dropped?;
         Ok((ShareLink { seed, target: spec.target, k, peers: spec.peers.clone(), single_use: spec.single_use }, keep, done))
     }
 
@@ -85,7 +86,8 @@ impl Engine {
         }
         let res = self.redeem_in(l, link, *grantee, single_use);
         if !held {
-            self.drop_link_key(&l);
+            let dropped = self.drop_link_key(&l);
+            return res.and_then(|d| dropped.map(|()| d));
         }
         res
     }

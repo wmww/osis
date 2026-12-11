@@ -1346,6 +1346,11 @@ impl Engine {
     /// leaving history (`leaving`), live bounds the compaction trigger waits for
     /// (`compact::Trigger::passed`), and commits parked for drift.
     pub fn tick(&mut self) -> Result<()> {
+        // one step: a fault of its end is no timer's (`Engine::in_step`)
+        self.in_step(Engine::tick_in)
+    }
+
+    fn tick_in(&mut self) -> Result<()> {
         if !self.core.fallen.is_empty() {
             self.resnapshot_fallen()?;
         }

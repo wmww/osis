@@ -577,9 +577,12 @@ impl Engine {
 
 
     /// Lets go of a link key held by `hold_link_key`; a followed link naming it still holds it.
-    pub fn drop_link_key(&mut self, tid: &Tid) {
+    pub fn drop_link_key(&mut self, tid: &Tid) -> Result<()> {
         self.core.held_link_keys.remove(tid);
         self.settle_link_key(tid);
+        // the held link keys are an input of tables acting at a transaction's end
+        // (`retention::forget::read_path`)
+        self.moved_between()
     }
 
     /// Holds link key `t` exactly while `hold_link_key` or a followed link names it.

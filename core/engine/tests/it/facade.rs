@@ -342,7 +342,7 @@ fn a_link_key_goes_with_its_followed_link() {
     e.unfollow_link(&a.k);
     assert_eq!(link_keys_held(e), BTreeSet::from([l]), "held by hold_link_key, across a reload: kept");
     e.check_index();
-    e.drop_link_key(&l);
+    e.drop_link_key(&l).unwrap();
     assert!(link_keys_held(e).is_empty());
     e.check_index();
 }

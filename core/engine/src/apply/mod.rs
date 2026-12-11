@@ -1794,6 +1794,11 @@ impl Engine {
     /// `ingest` keeping nothing of a commit `refuse` objects to (its outcome, judged in the
     /// transaction, which is then rolled back): `None` for those. One kept is carried by `from`.
     fn ingest_kept(&mut self, bytes: &[u8], from: Option<carriers::Carrier>, refuse: impl Fn(&crate::engine::Core, &CommitId, &[usize], &Ingested) -> bool) -> Result<Option<Ingested>> {
+        // one step: a fault of its end is no fault of the commit's (`Engine::in_step`)
+        self.in_step(|e| e.ingest_kept_in(bytes, from, refuse))
+    }
+
+    fn ingest_kept_in(&mut self, bytes: &[u8], from: Option<carriers::Carrier>, refuse: impl Fn(&crate::engine::Core, &CommitId, &[usize], &Ingested) -> bool) -> Result<Option<Ingested>> {
         let blob = match CommitBlob::decode(bytes) {
             Ok(b) if b.header.ephemeral.is_none() => b,
             Ok(_) => return Err(Error::BadInput("an ephemeral commit on the durable path")),
@@ -1930,6 +1935,11 @@ impl Engine {
 
     /// `memory`: a memory commit's (`ingest_memory`). `records`: `ingest_carrying`'s.
     fn ingest_class(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>, peer: Option<Tid>, memory: bool) -> Result<Ingested> {
+        // one step: a fault of its end is no fault of the commit's (`Engine::in_step`)
+        self.in_step(|e| e.ingest_class_in(bytes, blobs, records, peer, memory))
+    }
+
+    fn ingest_class_in(&mut self, bytes: &[u8], blobs: Vec<(BlobId, Vec<u8>)>, records: Vec<CreationRecord>, peer: Option<Tid>, memory: bool) -> Result<Ingested> {
         let _s = osis_base::costs::span("ingest");
         // (blobs new here, the commit's ID once decoded)
         let mut st: (bool, Option<CommitId>) = (false, None);

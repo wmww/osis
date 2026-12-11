@@ -2938,6 +2938,8 @@ pub(crate) enum EndFault {
     Record(Tid),
     /// Finding what a tick has due (`retention::find_due`), where it starts.
     Find,
+    /// A writer step's end (`Engine::step_end`), once its acts ran: work of no unit.
+    StepEnd,
 }
 
 type Nonce = [u8; osis_crdt::SESSION_NONCE_LEN];
@@ -3158,12 +3160,14 @@ impl Engine {
     /// an open derives it, never lost while the node stays up (spec/commits.md §4: every arrival
     /// that applies examines again what waits for it).
     pub(crate) fn take_units<U: Clone, T>(&mut self, units: Vec<U>, taken: bool, mut take: impl FnMut(&mut Tx<'_>, Vec<U>) -> Result<T>, aside: impl FnMut(&mut Engine, U, Error) -> Result<()>) -> Result<Vec<T>> {
-        let r = match self.run(|tx| take(tx, units.clone())) {
-            Err(e) if e.is_fault() => self.split_units(units, e, take, aside),
-            r => r.map(|v| vec![v]),
-        };
-        self.taken_failed |= taken && r.is_err();
-        r
+        self.in_step(|e| {
+            let r = match e.run(|tx| take(tx, units.clone())) {
+                Err(err) if err.is_fault() => e.split_units(units, err, take, aside),
+                r => r.map(|v| vec![v]),
+            };
+            e.taken_failed |= taken && r.is_err();
+            r
+        })
     }
 
     /// `f` taking one unit alone (`Core::alone`).
@@ -3494,6 +3498,17 @@ impl Engine {
         then(r, || self.step_end())
     }
 
+    /// `f` as one writer step: its transactions end no step of their own, the step ends once
+    /// `f` returns `Ok` (`step_end`). A caller that takes a transaction's fault as its own
+    /// (`take_units`, `tick`, an ingest) runs so: a fault of the step's end is none of its
+    /// transactions'.
+    pub(crate) fn in_step<T>(&mut self, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
+        self.depth += 1;
+        let r = f(self);
+        self.depth -= 1;
+        then(r, || self.step_end())
+    }
+
     /// The end of a writer step (the outermost `run`, or a move between transactions,
     /// `moved_between`): the tables whose acts run outside a transaction act while any is due
     /// (`settle_outside`), whichever entry point began the step. In a transaction taking one unit
@@ -3507,6 +3522,10 @@ impl Engine {
         let r = self.settle_outside();
         self.core.alone = was;
         self.depth -= 1;
+        #[cfg(test)]
+        if self.core.end_fault == Some(EndFault::StepEnd) {
+            return r.and(Err(Error::Corrupt("a step's end fault (tests)")));
+        }
         r
     }
 
