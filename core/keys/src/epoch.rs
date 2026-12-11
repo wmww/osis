@@ -793,9 +793,9 @@ impl RoleEpochs {
     /// Invariant (security): no write is taken in under an epoch no held valid rotation commit
     /// makes unless an epoch taken in lists it: a box, a history entry or a snapshot's record
     /// never takes one in, so a removed admin's rotation, another side's or a writer's own epoch
-    /// takes in nothing. Who writes the inputs: the lists, the writers of held valid keyset bodies
-    /// (admins); a list naming an epoch no honest rotator would takes in only what its writer, an
-    /// admin here, could rotate to itself.
+    /// takes in nothing. Who writes the inputs: the lists, the writers of held valid keyset bodies,
+    /// each one that may rotate the role (a writer at sync, read and write); a list naming an
+    /// epoch no honest rotator would takes in only what its writer could make by rotating outright.
     pub fn settle_taken(&mut self) {
         let mut taken: BTreeSet<Epoch> = self.map.iter().filter(|(_, i)| i.established.is_some() || (i.derived.is_none() && !i.unrecorded && !i.waiting)).map(|(e, _)| *e).collect();
         let mut todo: Vec<Epoch> = taken.iter().copied().collect();

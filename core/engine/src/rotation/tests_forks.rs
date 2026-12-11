@@ -704,32 +704,11 @@ fn write(lp: &mut LocalPeer, i: usize, x: Tid, v: i64) -> (CommitId, osis_crypto
 // spec/commits.md §4 Apply: a writer's own epoch. Observer 5, granted write on y, makes up a read
 // epoch no rotation made, boxes it to observer 4 alone and writes under it. 4 opens the box but
 // holds no rotation commit of the epoch: the write waits there as at every reader. Fails with an
-// epoch no rotation made taken in: 4 reads what the readers 5 did not pick never open.
+// epoch no rotation made taken in: 4 reads what the readers 5 did not pick never open. A rotation
+// 5 makes outright picks its readers alike: issues/writer-rotation-picks-readers.md.
 #[test]
 fn a_writers_own_epoch_establishes_nothing() {
-    let (mut lp, _, y, _, ps) = world();
-    let (o, w) = (OBSERVERS[0], OBSERVERS[1]);
-    lp.peers[BOB].engine.grant(&y, &ps[w], &grant(Role::Write)).unwrap();
-    lp.sync_all().unwrap();
-    // 5 holds a made-up epoch above y's newest, as its own
-    let e = lp.peers[w].engine.run(|tx| {
-        let mut held = tx.core.ix.secrets.get(&y).cloned().unwrap();
-        let n = tx.core.epochs(&y).unwrap().read.newest().unwrap().n() + 1;
-        let s = osis_crypto::Secret32::from_bytes([7; 32]);
-        let e = osis_crypto::Epoch::derive(&y, Role::Read, n, &s).unwrap();
-        held.read.set_secret(e, s);
-        held.read.set_established(e, osis_keys::Provenance::Fixed);
-        tx.core.ix.secrets.insert(y, held);
-        Ok(e)
-    }).unwrap();
-    let k = lp.peers[w].engine.core.keysets_of(&ps[o]).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).unwrap().1;
-    let kem = lp.peers[w].engine.keyset_kem(&ps[o], Role::Read, &k).unwrap().unwrap();
-    let boxed = force_box(&mut lp, w, y, ps[o], &e, (k, kem)).unwrap().0;
-    let (c, named) = write(&mut lp, w, y, 7);
-    assert_eq!(named, e, "5 writes under its own epoch");
-    send(&mut lp, w, o, &[boxed, c]);
-    assert!(lp.peers[o].engine.epochs(&y).unwrap().read.get(&e).is_some_and(|i| i.secret.is_some()), "4 opens the box");
-    assert!(waits_for_epoch(&mut lp, o, &c, y, 7), "5's write waits at 4");
+    own_epoch_write();
 }
 
 /// The world with t admin of y2, and a admin of y2 directly where `a_direct`, past the fork
@@ -814,4 +793,74 @@ fn a_write_under_an_epoch_listed_by_one_taken_in_is_taken_in() {
         assert!(!lp.peers[o].engine.core.ix.commits.contains_key(&c0) && !v.read.is_established(&e0), "e0 not established at {o}");
         assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at {o}");
     }
+}
+
+/// Observer 5, granted write on y, makes up a read epoch no rotation made, boxes it to observer 4
+/// alone and writes under it (`a_writers_own_epoch_establishes_nothing`). Returns the peers, y,
+/// 4, Bob's node thing and 5's write, held by 4 waiting.
+fn own_epoch_write() -> (LocalPeer, Tid, usize, Tid, CommitId) {
+    let (mut lp, _, y, _, ps) = world();
+    let (o, w) = (OBSERVERS[0], OBSERVERS[1]);
+    lp.peers[BOB].engine.grant(&y, &ps[w], &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    // 5 holds a made-up epoch above y's newest, as its own
+    let e = lp.peers[w].engine.run(|tx| {
+        let mut held = tx.core.ix.secrets.get(&y).cloned().unwrap();
+        let n = tx.core.epochs(&y).unwrap().read.newest().unwrap().n() + 1;
+        let s = osis_crypto::Secret32::from_bytes([7; 32]);
+        let e = osis_crypto::Epoch::derive(&y, Role::Read, n, &s).unwrap();
+        held.read.set_secret(e, s);
+        held.read.set_established(e, osis_keys::Provenance::Fixed);
+        tx.core.ix.secrets.insert(y, held);
+        Ok(e)
+    }).unwrap();
+    let k = lp.peers[w].engine.core.keysets_of(&ps[o]).filter(|k| k.0 == Role::Read).max_by_key(|k| k.1.n()).unwrap().1;
+    let kem = lp.peers[w].engine.keyset_kem(&ps[o], Role::Read, &k).unwrap().unwrap();
+    let boxed = force_box(&mut lp, w, y, ps[o], &e, (k, kem)).unwrap().0;
+    let (c, named) = write(&mut lp, w, y, 7);
+    assert_eq!(named, e, "5 writes under its own epoch");
+    send(&mut lp, w, o, &[boxed, c]);
+    assert!(lp.peers[o].engine.epochs(&y).unwrap().read.get(&e).is_some_and(|i| i.secret.is_some()), "4 opens the box");
+    assert!(waits_for_epoch(&mut lp, o, &c, y, 7), "5's write waits at 4");
+    (lp, y, o, ps[BOB], c)
+}
+
+// issues/derived-write-epoch-unjudged.md: 5's write as in `a_writers_own_epoch_establishes_nothing`,
+// its header naming y's epoch instead through a derivation list whose root, an epoch of y's mint
+// admin (Bob's node thing), no node knows. Sections open by trial under every held secret, so
+// a part so let in reads at 4. Fails: the part is let in unjudged.
+#[test]
+#[ignore = "issues/derived-write-epoch-unjudged.md"]
+fn repro_a_made_up_derivation_root_lets_a_write_in() {
+    let (lp, y, o, bob, c) = own_epoch_write();
+    let mut h = (*lp.peers[o].engine.header(&c).unwrap()).clone();
+    let a = h.aspects[h.aspect_index(&y, REG).unwrap()].clone();
+    let root = osis_crypto::Epoch::new(1, [9; 32]).unwrap();
+    for (t, w) in h.epochs.iter_mut() {
+        if *t == y {
+            *w = osis_commit::WriteEpoch { epoch: root, chain: vec![bob] };
+        }
+    }
+    assert!(crate::apply::epoch_waits(&lp.peers[o].engine.core, &h, &a).is_some(), "a write named through a made-up root waits");
+}
+
+// issues/superseded-epoch-two-back-waits.md: Bob writes y under Carol's e0; Carol rotates to e1,
+// then e2, and compacts `keys.0`. Observer 4 holds e2's rotation commit, the snapshot and Bob's
+// write, never e0's or e1's rotation commit (superseded, covered: dropped at every peer, spec/history.md
+// §4 Kept for keys). e2 lists e1 alone, and nothing held lists e0: the write waits for good.
+#[test]
+#[ignore = "issues/superseded-epoch-two-back-waits.md"]
+fn repro_a_write_two_rotations_back_is_taken_in() {
+    let (mut lp, _, y, _, _) = world();
+    let o = OBSERVERS[0];
+    let c0 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    send(&mut lp, CAROL, BOB, &[c0]);
+    let (c, _) = write(&mut lp, BOB, y, 7);
+    send(&mut lp, BOB, CAROL, &[c]);
+    lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    let c2 = lp.peers[CAROL].engine.rotate_leaving_out(&y, &[Role::Read], &[]).unwrap().unwrap();
+    let ks = lp.peers[CAROL].engine.snapshot(&y, &Ak::new("keys.0").unwrap()).unwrap().unwrap();
+    send(&mut lp, CAROL, o, &[c2, ks]);
+    send(&mut lp, BOB, o, &[c]);
+    assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at 4");
 }
