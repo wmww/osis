@@ -938,3 +938,15 @@ fn a_writer_lowered_removed_and_granted_read_again_reads() {
     w.quiet();
     w.check();
 }
+
+// promise: convergence
+// A writer granted write again writes over its value, a reader beside it is lowered to sync, and
+// the writer writes once more: once quiet, the writer and the admin read alike (seed 91000283,
+// shrunk; seed-dependent).
+#[test]
+#[ignore = "issues/lowering-beside-writes-diverges.md"]
+fn a_writer_and_the_admin_read_alike_across_a_readers_lowering() {
+    use crate::world::driver::{Step::*, replay};
+    replay(91000283, 3, &[Mint(0), Share(0, 0, 1, Role::Write), Write(1, 0, 0), Share(0, 0, 2, Role::Read), Share(0, 0, 1, Role::Write), Write(1, 0, 0), Lower(0, 0, 2), Write(1, 0, 1)]);
+}
+

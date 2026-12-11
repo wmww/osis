@@ -7,4 +7,6 @@ Reproducer: osis `it` `promises::a_former_admin_granted_again_redeems_the_locato
 
 Without admin, gate seed 17740497786 (`OSIS_WORLD_START=17740497786 OSIS_WORLD_SEEDS=1`, osis `it` `--ignored promises::promises_hold_of_any_history_plain` without the driver's Interim) fails the same assert: node 2, given write, sync, read and write on T over time, lowered and removed, is granted write again (`Share(0, 0, 2, Write)`, its 75th step; not shrunk). Whether it is this cause is unchecked.
 
+The Interim covers every node removed or lowered, not only one lowered to sync and then removed: narrowed to those, seed 91000245 fails the same assert (node 0 given write, lowered to sync by a grant, removed, granted write, removed again and granted write).
+
 Fixed of that family (a regranted node losing its way back): lost access keeps own invalid parts, a removed node dials its locator's peers while its strong wants the target, and following a link or locator anew redials a quiet peer. Lead: which claim keys node 0 shows at T's head after a removal that rotated past every epoch it held, and why the Head of the granter's thing is refused (spec/sync-opens.md §4).
