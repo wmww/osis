@@ -395,6 +395,8 @@ pub(crate) fn known_purged(j: &mut Judge<'_, '_>, ch: &Header, c: &CommitId, ai:
 /// (`right_holds`), so a role moving for anyone else re-judges none.
 pub(crate) fn purged_aspects<'a>(tx: &mut Tx<'_>, things: &BTreeSet<Tid>, commits: impl IntoIterator<Item = &'a CommitId>) -> Result<BTreeSet<(Tid, Ak)>> {
     let mut out = BTreeSet::new();
+    // scale checks: what an open's loading left stale is scanned by no transaction after it
+    osis_base::costs::count("purge rights: things scanned", things.len() as u64);
     for t in things {
         tx.scan(&[records::PURGES, t.as_bytes()].concat(), |k, _| {
             let ak = k.get(2..).and_then(|b| std::str::from_utf8(b).ok()).and_then(|a| Ak::new(a).ok()).ok_or(Error::Corrupt("purge key"))?;

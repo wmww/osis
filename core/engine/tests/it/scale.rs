@@ -2569,6 +2569,27 @@ fn the_validity_table_judges_what_moved() {
     flat("a grant elsewhere: validity judged", small[2], big[2]);
 }
 
+/// `n` own things, then an open and a write on one: the things scanned for purge rights.
+fn purge_scan_after_open(n: usize) -> u64 {
+    let mut lp = crate::common::net_one(1);
+    let things: Vec<Tid> = (0..n).map(|_| new_thing(&mut lp, 0)).collect();
+    let (_, w) = measured_at(&mut lp, 0, |lp| {
+        lp.peers[0].restart(1).unwrap();
+        let mut m = Mutation::new();
+        m.set(things[0], &crate::common::REG, &s("v")).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+    });
+    w.n("purge rights: things scanned")
+}
+
+// notes/verdicts-design.md (Cost model): an open from the persisted index leaves no purge right
+// to judge again (what each acted on is persisted), so neither it nor the write after it scans
+// every thing the open's loading of the walk touched for purge requests.
+#[test]
+fn an_open_leaves_no_purge_right_stale() {
+    flat("an open and a write: things scanned for purge rights", purge_scan_after_open(10), purge_scan_after_open(100));
+}
+
 // spec/commits.md §4 Pending storage, notes/verdicts-design.md (Cost model): with n own commits
 // carried, a write judges its own carriers alone, never every carried commit.
 #[test]

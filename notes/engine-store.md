@@ -23,7 +23,7 @@ Rebuildable `node/*` tables (`engine/index.rs`). The index check's rebuild must 
 - Others: boxes, epoch intros, keysets, retention, snapshots per aspect, addenda, and the reference index (notes/engine-refs.md).
 
 ## Open (`apply::load`)
-- **Fast open** under a matching rules tag (package version and a hash of the engine's and its osis dependencies' sources): reads record heads and decodes each header, the index rows and perm's inputs, re-judging nothing and reading no blob, then runs the sweep (`flows::reopen_all`) reading each `secrets.0` state whole over the persisted epochs.
+- **Fast open** under a matching rules tag (package version and a hash of the engine's and its osis dependencies' sources): reads record heads and decodes each header, the index rows and perm's inputs, reading no blob (the validity table judges each held commit once after it, agreeing with the persisted flags: notes/verdicts-design.md), then runs the sweep (`flows::reopen_all`) reading each `secrets.0` state whole over the persisted epochs.
 - **Rebuild** once, re-judging every delta and writing the index, when the tag differs, the index was invalidated, or a row fails to decode. Damaged bytes never reach decoding: the store's AEAD makes them an open error. The sweep runs only after the re-judge: until it re-derives a removal's grant writes the removal removes nobody, so the node's own boxes on a thing it left would give back what it dropped.
 - Perm's held set reads held commits only; a forgetting gives the timeline its change once after all its commits (once per commit cost O(commits × component)).
 - **Headers** stay decoded in memory for the engine's life: the view (the bulk of a header) is needed at open anyway, so a row holding it would store the header twice.
