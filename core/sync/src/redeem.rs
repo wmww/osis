@@ -417,17 +417,16 @@ impl Redemptions {
         Ok(acted)
     }
 
-    /// `peers` of a locator of held target `t` kept as dial hints beside those kept already (row
+    /// `peers` of a link or locator of held `t` kept as dial hints beside those kept already (row
     /// `p/`).
     fn keep_peers(&mut self, h: &mut Here<'_>, t: Tid, peers: &[DialHint]) -> Result<()> {
         let key = peers_key(&t);
         let mut all = h.store.with_tx(|x| x.get_local(&key))?.as_deref().and_then(decode_peers).unwrap_or_default();
         let old = all.len();
         all.extend(peers.iter().filter(|p| !all.contains(p)).cloned().collect::<Vec<_>>());
-        if all.len() == old && self.kept.wants(&t) {
-            return Ok(());
+        if all.len() != old {
+            h.store.with_tx(|x| x.put_local(&key, &encode_peers(&all), Shred::No))?;
         }
-        h.store.with_tx(|x| x.put_local(&key, &encode_peers(&all), Shred::No))?;
         self.hints.insert(t, all);
         if !self.kept.wants(&t) {
             self.kept.want(t);
@@ -441,15 +440,10 @@ impl Redemptions {
         let peers = self.pending.remove(k).map(|p| link_hints(&p.link)).unwrap_or_default();
         h.engine.unfollow_link(k);
         let keep = !peers.is_empty() && peers_kept(h.engine, k);
-        let row = encode_peers(&peers);
-        h.store.with_tx(|t| {
-            t.remove_local(&row_key(k), Shred::Yes)?;
-            if keep { t.put_local(&peers_key(k), &row, Shred::No) } else { Ok(()) }
-        })?;
+        h.store.with_tx(|t| t.remove_local(&row_key(k), Shred::Yes))?;
+        self.hints.remove(k);
         if keep {
-            self.kept.want(*k);
-        } else {
-            self.hints.remove(k);
+            self.keep_peers(h, *k, &peers)?;
         }
         Ok(())
     }
