@@ -566,9 +566,13 @@ fn a_reader_granted_outside_the_mint_admin_reads_what_was_written_under_an_older
     for ak in ["keys.0", "secrets.0"] {
         lp.peers[0].engine.snapshot(&m, &osis_base::Ak::new(ak).unwrap()).unwrap();
     }
+    lp.settle_needs().unwrap();
     lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
+    lp.settle_needs().unwrap();
     for c in lp.peers[0].engine.commit_ids() {
-        lp.peers[0].engine.covered_drops(&c).unwrap();
+        for (t, ak) in lp.peers[0].engine.covered_drops(&c).unwrap() {
+            lp.peers[0].engine.drop_body(&c, &t, &ak).unwrap();
+        }
     }
     lp.peers[0].engine.grant(&d, &p1, &grant(Role::Read)).unwrap();
     lp.sync_all().unwrap();

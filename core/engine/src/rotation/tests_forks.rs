@@ -884,9 +884,9 @@ fn a_made_up_derived_epoch_lets_no_write_in() {
 // spec/history.md §4 Kept for keys (a read epoch a held write names), spec/keys.md §9 Taken in
 // for writes: Bob writes y under Carol's e0; Carol rotates twice (e1, e2) and compacts `keys.0` and
 // `secrets.0`, covering e0's rotation commit, superseded. She keeps it while she holds Bob's
-// write, so observer 4, handed what she holds and the write, takes the write in. Does not yet fail
-// with the write clause of `retention::rotation_keeps` off: no superseded rotation commit drops
-// here, e1's included (issues/superseded-rotation-commits-never-drop.md).
+// write, so observer 4, handed what she holds and the write, takes the write in; e1's, named by no
+// write, drops. Fails with the write clause of `retention::rotation_keeps` off: Carol drops e0's
+// too and the write waits at 4 for good.
 #[test]
 fn a_write_two_rotations_back_keeps_its_epochs_rotation_commit() {
     let (mut lp, _, y, _, _) = world();
@@ -901,12 +901,20 @@ fn a_write_two_rotations_back_keeps_its_epochs_rotation_commit() {
     for ak in [keys.clone(), Ak::new("secrets.0").unwrap()] {
         lp.peers[CAROL].engine.snapshot(&y, &ak).unwrap().unwrap();
     }
+    // the keep bounds pass on the memo clock, read once the peers settle
+    lp.settle_needs().unwrap();
     lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
+    lp.settle_needs().unwrap();
     for c in [c0, c1] {
-        lp.peers[CAROL].engine.covered_drops(&c).unwrap();
+        for (t, ak) in lp.peers[CAROL].engine.covered_drops(&c).unwrap() {
+            lp.peers[CAROL].engine.drop_body(&c, &t, &ak).unwrap();
+        }
     }
-    assert!(lp.peers[CAROL].engine.held_body_ids(&y, &keys).contains(&c0), "Carol keeps e0's rotation commit");
+    let held = lp.peers[CAROL].engine.held_body_ids(&y, &keys);
+    assert!(!held.contains(&c1), "e1's rotation commit, superseded, covered and named by no write, drops");
+    assert!(held.contains(&c0), "Carol keeps e0's rotation commit, which Bob's write names");
     let held = lp.peers[CAROL].engine.commit_ids();
     send(&mut lp, CAROL, o, &held);
     assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "Bob's write taken in at 4");
 }
+

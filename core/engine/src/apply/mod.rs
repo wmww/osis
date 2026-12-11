@@ -965,10 +965,31 @@ fn epoch_waits_minting(core: &crate::engine::State, h: &Header, a: &osis_commit:
     // named as the epoch atop its derivation list, of the list's last thing (`write::write_epoch`),
     // the list each hop's mint admin up the record chain
     let w = h.epoch_of(&a.tid)?;
-    let k = (*w.chain.last().unwrap_or(&a.tid), w.epoch);
     let chained = w.chain.iter().try_fold(a.tid, |t, m| (record(&t).and_then(|r| r.mint_admin()) == Some(*m)).then_some(*m)).is_some();
     let view = |t: &Tid| core.epochs(t).or_else(|| minted_epochs(core, record, t, osis_base::format::MAX_CHAIN_DEPTH).map(std::sync::Arc::new));
-    (!chained || !view(&k.0).is_some_and(|x| x.read.get(&k.1).is_some_and(|i| i.taken))).then_some(k)
+    let mint_admin = |t: &Tid| record(t).and_then(|r| r.mint_admin());
+    let k = (a.tid, w.epoch);
+    let root = (*w.chain.last().unwrap_or(&a.tid), w.epoch);
+    (!chained || !(taken_naming(&view, &mint_admin, &a.tid, root) || root.0 != a.tid && keyed_taken(core, &root.0, &root.1))).then_some(k)
+}
+
+/// Whether `t` has a read epoch taken in for writes (`EpochInfo::taken`) that is `root`, or
+/// derives from it hop by hop up the mint admins (`EpochInfo::derived`): what a write naming
+/// `root` atop its derivation list is taken in by. Judged from `t`'s view, whose derived epochs
+/// are taken in where their epoch of the mint admin is (`root_taken`) or derived here, so it
+/// needs no view of the things above that this node does not hold.
+fn taken_naming(view: &dyn Fn(&Tid) -> Option<std::sync::Arc<osis_keys::ThingEpochs>>, mint_admin: &dyn Fn(&Tid) -> Option<Tid>, t: &Tid, root: (Tid, osis_crypto::Epoch)) -> bool {
+    let Some(v) = view(t) else { return false };
+    v.read.epochs().filter(|(_, i)| i.taken).any(|(e, i)| {
+        let (mut x, mut e, mut d) = (*t, *e, i.derived);
+        for _ in 0..osis_base::format::MAX_CHAIN_DEPTH {
+            let Some(up) = d.filter(|_| !i.is_frozen() || x != *t) else { break };
+            let Some(m) = mint_admin(&x) else { return false };
+            (x, e) = (m, up);
+            d = view(&x).and_then(|w| w.read.get(&e).and_then(|j| j.derived.filter(|_| !j.is_frozen())));
+        }
+        (x, e) == root
+    })
 }
 
 /// The epochs of thing `t` whose record `record` carries and this node has not applied: derived
@@ -987,7 +1008,44 @@ fn minted_epochs(core: &crate::engine::State, record: &dyn Fn(&Tid) -> Option<Cr
 /// Whether read epoch `e` of `t` is not taken in for writes here (`EpochInfo::taken`, spec/keys.md
 /// §9), so a write naming it waits (`epoch_waits`).
 pub(crate) fn named_waits(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
-    !core.epochs(t).is_some_and(|x| x.read.get(e).is_some_and(|i| i.taken))
+    let view = |x: &Tid| core.epochs(x);
+    let mint_admin = |x: &Tid| core.created(x).and_then(|r| r.mint_admin());
+    !(core.epochs(t).is_some_and(|v| v.read.get(e).is_some_and(|i| i.taken)) || taken_naming_any(core, &view, &mint_admin, t, e))
+}
+
+/// Whether read epoch `e` of `t`, a thing up a write's derivation list whose epochs this node
+/// holds no view of (it holds none of its secrets: its rotation commits reach it as certificates
+/// of the thing below), is taken in for writes: judged as a view would, over the keysets held
+/// (`members::set_waiting`: a valid rotation commit held, resting, naming what is held).
+fn keyed_taken(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
+    if core.epochs(t).is_some_and(|v| v.read.get(e).is_some()) {
+        return core.epochs(t).is_some_and(|v| v.read.get(e).is_some_and(|i| i.taken));
+    }
+    let mut v = osis_keys::ThingEpochs::default();
+    for (r, k, x) in core.keysets_noted(t).filter(|x| x.0 == osis_base::Role::Read) {
+        v.role_mut(r).observe(k);
+        v.role_mut(r).set_listed(&k, x.lists.clone());
+    }
+    if v.read.get(e).is_none() {
+        return false;
+    }
+    crate::rotation::members::set_waiting(core, t, &mut v);
+    v.settle_taken();
+    v.read.get(e).is_some_and(|i| i.taken)
+}
+
+/// `taken_naming` for a write on `t` naming `e` atop a derivation list not at hand: any thing
+/// up `t`'s record chain.
+fn taken_naming_any(core: &crate::engine::State, view: &dyn Fn(&Tid) -> Option<std::sync::Arc<osis_keys::ThingEpochs>>, mint_admin: &dyn Fn(&Tid) -> Option<Tid>, t: &Tid, e: &osis_crypto::Epoch) -> bool {
+    let mut x = *t;
+    for _ in 0..osis_base::format::MAX_CHAIN_DEPTH {
+        let Some(m) = mint_admin(&x) else { return false };
+        if taken_naming(view, mint_admin, t, (m, *e)) || keyed_taken(core, &m, e) {
+            return true;
+        }
+        x = m;
+    }
+    false
 }
 
 /// What part `a` of commit `h` (ID `id`) waits for, judged from held data alone: what it cannot be
