@@ -25,7 +25,7 @@ This list stays short: a new rule replaces one here or goes into a tool.
 
 ## Landing
 - Commit logical chunks. A commit deleting or replacing tests names them (old → new or cover). Messages end with a Co-Authored-By line naming your own model (CLAUDE.md, Workflow).
-- Code, notes or both: `tools/land` in your worktree (its header: rebases onto a moved main, runs policy, pushes HEAD to main; it stops when the rebase owes clippy and tests).
+- Code (tests included): `tools/merge-branch gate <branch>`, then `tools/merge-branch land <branch>` (notes/gate.md): code reaches main only after the gate passes on it. Notes, issues or spec alone: `tools/land` in your worktree (its header: rebases onto a moved main, runs policy, pushes HEAD to main).
 - To squash, reset onto the rebase base by hash, never onto a remote ref: main moves under you, and the commit would undo what landed meanwhile (`tools/land` refuses it).
 - A branch pushed for a reviewer goes under the branch's own name or `<coordinator>-<name>`: `tools/claim` and `tools/merge-branch` find either.
 - Leave the worktree claimed for the reviewer, unless the job was notes, issues and spec only (no reviewer) or the brief says to release: then `wt release` inside the worktree, last.

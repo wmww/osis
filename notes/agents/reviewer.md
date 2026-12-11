@@ -1,5 +1,5 @@
 # Reviewer
-> Summary: The reviewer's prompt: read a landed job against the model, fix, gate once, report.
+> Summary: The reviewer's prompt: read a landed (gated) job against the model, fix, gate the fixes once, report.
 
 Read notes/agents/common.md and notes/gate.md first. You commit as a worker does (notes/agents/worker.md, Landing); code fixes land through the gate (Gate).
 
