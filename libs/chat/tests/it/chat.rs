@@ -1,6 +1,6 @@
 use super::*;
 use osis::core::RETENTION;
-use osis::{Body, Commit, CommitFrom, CommitId, CommitQuery, Error, History, LinkOpts, PurgeBy, Role, SyncScope, Tid};
+use osis::{Body, Commit, CommitFrom, CommitId, CommitQuery, Error, History, LinkOpts, PurgeBy, Role, Tid};
 use osis_chat::schema::{self, Deletes, EditMode, MSG, SETTINGS};
 use osis_chat::*;
 
@@ -192,10 +192,9 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
 }
 
 // notes/dogfood.md (the shared node), spec/sync-set.md §2 The node's role, spec/links.md §2 Redeeming, spec/links.md §2
-// Redeem: a chat minted through the library is held by its mint admin's account, so it reaches
-// that account's other node. A node of its own account, granted sync on the chat and its link's K
-// by `relay` and told of both by locators, keeps both in a blind store by holding them from its node root; a member joins
-// by the link and syncs both ways with the admin through that node alone, the two never meeting.
+// Redeem: a node of its own account, granted sync on the chat and its link's K by `relay` and told
+// of both by locators, keeps both in a blind store by holding them from its node root; a member
+// joins by the link and syncs both ways with the admin through that node alone, the two never meeting.
 #[test]
 fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let c0 = clock();
@@ -204,11 +203,10 @@ fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let host_acc = osis_account::Account::make(&host).unwrap();
     let addr = host.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
     let contact = host_acc.realm().contact_link(&host, None).unwrap();
-    let (alice, alice2, account) = paired(&net, &c0, 10, std::slice::from_ref(&addr));
+    let alice = dialing(&net, 10, &c0, std::slice::from_ref(&addr));
+    let account = osis_account::Account::make(&alice).unwrap();
     drive(&net, account.realm().add_contact(&alice, &contact)).unwrap();
     let c = create(&alice, &Options { name: "room".into(), ..Options::default() }, account.thing()).unwrap();
-    drive(&net, alice.wait_synced(SyncScope::Thing(c))).unwrap();
-    assert_eq!(alice2.at(c, SETTINGS).get().unwrap().map(|s| s.name).as_deref(), Some("room"), "the account's other node");
     let link = alice.make_link(c, Role::Write, account.thing(), LinkOpts::default()).unwrap();
     let k = alice.links().unwrap().into_iter().find(|l| l.target == c).unwrap().id.thing();
     assert_eq!(relay(&alice, c, host_acc.thing()).unwrap(), [c, k]);

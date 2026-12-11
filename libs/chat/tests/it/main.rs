@@ -39,23 +39,6 @@ pub fn dialing(net: &ManualNet, seed: u64, c: &Arc<ManualClock>, dial: &[osis::A
     osis::internals::create(o).unwrap()
 }
 
-/// Two paired nodes of one account on `net`, the first dialing `dial`, the second dialing the
-/// first (listening), and the account.
-pub fn paired(net: &ManualNet, c: &Arc<ManualClock>, seed: u64, dial: &[osis::Address]) -> (Osis, Osis, osis_account::Account) {
-    let a = dialing(net, seed, c, dial);
-    let acc = osis_account::Account::make(&a).unwrap();
-    let addr = a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
-    let mut o = osis::internals::Opening::at(Store::Memory(MemStore::new()));
-    o.app.internals.seed = Some(seed + 1);
-    o.app.internals.clock = Some(c.clone());
-    o.app.internals.net = Some(net.clone());
-    o.cfg.dial = vec![addr];
-    let offering = acc.offer_pairing(&a).unwrap();
-    let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
-    let (_, reply) = offering.accept(&a, join.request()).unwrap();
-    (a, drive(net, join.finish(&reply)).unwrap().0, acc)
-}
-
 /// Runs `f` to its end, running `net` between polls.
 pub fn drive<T>(net: &ManualNet, f: impl std::future::Future<Output = T>) -> T {
     let mut f = std::pin::pin!(f);
