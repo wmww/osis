@@ -1029,8 +1029,8 @@ fn stripped_cover(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Result<(
 /// no writes of its own: one a request names stays held, its copies of what the request takes
 /// stripped by the rebuild that request runs (spec/history.md §8), so a purge never drops a
 /// cover. A part of
-/// it waiting in the stored pending copy goes at expiry (`strip_pending`); purged, the request's
-/// wake of the copy (`Wake::Thing`) holds it gone there as `pending_drops` does. A part missing
+/// it waiting in the stored pending copy goes at expiry (`strip_pending`); purged, the pend
+/// verdict of the copy reads the request and holds it gone there as `pending_drops` does. A part missing
 /// is gone by the list alone (a copy joins stripped).
 fn hold_gone(tx: &mut Tx<'_>, c: &CommitId, ai: usize, purged: bool, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     if !purged {

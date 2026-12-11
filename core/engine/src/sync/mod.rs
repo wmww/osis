@@ -778,14 +778,6 @@ impl Engine {
         osis_base::memo::Cutoff::get_in(self, |e| &e.core.read_facts, &(*s, *c), |e, (s, c)| e.read_facts_now(s, c))
     }
 
-    /// `c`'s carriers under `s`, its body taken as covered (spec/sync-compaction.md §1 Carriers):
-    /// per delta needing one, the commits one of which must be held where the body leaves. Not
-    /// kept: a judgement asks only where it would let an entry of the body go, so a body whose
-    /// entries went reads nothing of the snapshots extending its chain of covers.
-    pub fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
-        self.carriers_now(s, c)
-    }
-
     /// Stops keeping `c`'s facts under `s` (`read_facts`): its judgement went idle.
     pub fn unfollow_facts(&mut self, s: &Unit, c: &BodyId) {
         self.core.read_facts.unfollow(&(*s, *c));

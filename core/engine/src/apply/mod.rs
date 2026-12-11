@@ -799,7 +799,7 @@ pub(crate) fn examine(tx: &mut Tx<'_>, blob: &mut CommitBlob, id: &CommitId, ski
         unjudged.insert(ai, Reason::MissingChain(h.author));
     }
     if !bad.is_empty() {
-        // only bad parts beside parts of it awaiting a record (`note_unjudged`): unjudgeable,
+        // only bad parts beside parts of it awaiting a record (`unjudged`): unjudgeable,
         // as it would be judged with them
         if out.ais().is_empty() && aside.keys.is_empty() && unjudged.is_empty()
             && let Some(t) = tx.core.ix.pend_found.get(id).map(|f| f.stands.records()).unwrap_or_default().into_iter().find(|t| tx.core.created(t).is_none())
@@ -1534,8 +1534,7 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
             }
             Ingested::Applied(*id)
         }
-        // every late part waits (`Exam::Awaits`: none can be judged, each one's record noted by
-        // `pend_unjudgeable`) or the commit's header does: kept pending under the applied commit
+        // every late part waits (`Exam::Awaits`: none can be judged, each one's record noted) or the commit's header does: kept pending under the applied commit
         Exam::Pending(r) | Exam::Awaits(r) => {
             // what `examine` dropped of the late parts goes from the stored copy too
             blob.parts.retain(|p| merged.parts.binary_search_by_key(&p.ai, |x| x.ai).is_ok());

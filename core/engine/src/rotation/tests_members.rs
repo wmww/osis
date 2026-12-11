@@ -1941,8 +1941,8 @@ pub(super) fn driver_duties(lp: &mut LocalPeer, i: usize) {
 }
 
 // spec/keys.md §11 (Encrypting under: a stale box blocks, a node that may rotate the thing
-// rotates before encrypting), spec/keys.md §13 (Required rotation): as
-// `writer_rotates_past_a_stale_box_below_before_writing`, but with only what
+// rotates before encrypting), spec/keys.md §13 (Required rotation): as a
+// writer rotating past a stale box below before writing, but with only what
 // osis-sync's driver runs (the role duties and pass ends), not `ensure_rotated` by hand. M's
 // rotation is a role commit on M alone, so nothing lists G (nor A) for the duties, and no pass
 // of G's units is wanted (no role commit on G arrived): the derived duty (`role_duty_due`, per

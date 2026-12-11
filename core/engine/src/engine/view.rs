@@ -10,7 +10,7 @@
 use super::blobs::ViewBlobs;
 use super::judge::Judge;
 use super::{Engine, State};
-use crate::error::{Error, Result};
+use crate::error::Result;
 use osis_base::memo;
 use osis_base::{Ak, Link, Tid, Value};
 use osis_crdt::{Fragment, PathSeg};
@@ -249,9 +249,6 @@ const _: fn() = || {
     fn shared<T: Send + Sync>() {}
     shared::<View>();
 };
-
-#[allow(unused_imports)]
-use Error as _;
 
 #[cfg(test)]
 mod tests {

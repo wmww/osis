@@ -152,11 +152,13 @@ impl Engine {
         Ok(f)
     }
 
-    /// spec/sync-compaction.md §1 Carriers, for `c`'s body under `s` taken as covered
-    /// (`BodyFacts::covered`): per part a held valid snapshot under S covers, the snapshots
+    /// `c`'s carriers under `s`, its body taken as covered (spec/sync-compaction.md §1 Carriers,
+    /// `BodyFacts::covered`): per part a held valid snapshot under S covers, the snapshots
     /// covering it; per part dropped as covered, the held valid snapshots of its chain of covers
-    /// (spec/validity.md §2.6). One of each must be held where the body leaves.
-    pub(crate) fn carriers_now(&mut self, s: &Unit, id: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
+    /// (spec/validity.md §2.6). One of each must be held where the body leaves. Not kept: a
+    /// judgement asks only where it would let an entry of the body go, so a body whose entries
+    /// went reads nothing of the snapshots extending its chain of covers.
+    pub fn carriers(&mut self, s: &Unit, id: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         let c = &id.commit;
         let (Some(b), Some(h)) = (self.sync_body(s, id)?, self.header(c)) else { return Ok(Vec::new()) };
         if !self.core.ix.commits.contains_key(c) {

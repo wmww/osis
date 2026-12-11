@@ -1000,9 +1000,8 @@ pub struct Core {
     pub detect: bool,
     /// The running transaction called `touch` (`rollback` drops the caches).
     pub dirty: bool,
-    /// Pending commits waiting for a record or for deltas, with what their examination read
-    /// (`apply::waits`): `settle_outside` leaves out those whose inputs did not change. A cache:
-    /// dropped by a rollback that changed anything.
+    /// The reading-only budget's refusals, and the followed waits of held parts' write epochs and
+    /// of untaken secrets (`apply::Waits`).
     pub(crate) waits: crate::apply::Waits,
     /// What validity may have changed for since the last `rejudge_all`: things whose timeline
     /// changed, commits whose other inputs changed (void, required roles), or
@@ -1014,9 +1013,6 @@ pub struct Core {
     /// are a function of the received commits turns it off, `Engine::write_addenda`).
     pub addenda_on: bool,
     pub stale_under: BTreeSet<Tid>,
-    /// What the purge requests whose right moved name (`osis_perm::paths::Changed::purges`),
-    /// until `rejudge_all` judges the purges they cover again.
-    pub purges_moved: BTreeSet<osis_perm::paths::Scope>,
     pub stale_commits: BTreeSet<CommitId>,
     pub stale_all: bool,
     pub events: Events,
@@ -1634,8 +1630,6 @@ impl Core {
         // what rests on a thing's roles besides validity (`rejudge_once` reads it for purges)
         self.stale_authors.extend(moved);
         self.stale_under.extend(under);
-        // purge requests whose right moved: the deltas each names (`retention::rejudge_purges`)
-        self.purges_moved.extend(c.walk.purges.iter().cloned());
     }
 
     /// The commits on `under` by `authors` (`rejudge_once`): O(the things and their authors), not
@@ -1949,7 +1943,6 @@ impl Core {
             stale_things: _,
             stale_authors: _,
             stale_under: _,
-            purges_moved: _,
             stale_commits: _,
             stale_all: _,
             batched: _,
@@ -2293,7 +2286,6 @@ impl Core {
             stale_authors: BTreeSet::new(),
             addenda_on: true,
             stale_under: BTreeSet::new(),
-            purges_moved: BTreeSet::new(),
             stale_commits: BTreeSet::new(),
             stale_all: true,
             dirty: false,

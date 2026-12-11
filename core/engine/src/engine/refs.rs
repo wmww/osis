@@ -534,6 +534,18 @@ pub(crate) fn has(txn: &mut osis_store::Transaction<'_>, target: &Tid, source: &
 /// per aspect holding a reference to `target` (aspect names are static), never its other
 /// referrers.
 pub(crate) fn strong_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid) -> Result<bool> {
+    from_on(tx, source, target, RefKind::Strong, holds_target)
+}
+
+/// Whether `source` holds a weak to `target` in a current value (a fire's weaks are history,
+/// spec/data-model.md §8 What counts): what brings a stub (spec/sync-set.md §2 Stubs).
+pub(crate) fn weak_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid) -> Result<bool> {
+    from_on(tx, source, target, RefKind::Weak, holds_stub)
+}
+
+/// Whether `source` references `target` by `kind` on an aspect `counts` accepts: one probe per
+/// aspect holding a reference to `target`.
+fn from_on(tx: &mut Tx<'_>, source: &Tid, target: &Tid, kind: RefKind, counts: fn(RefKind, &Ak) -> bool) -> Result<bool> {
     let to = tx.txn.index(TO)?;
     let pre = target.as_bytes().to_vec();
     let end = [pre.as_slice(), &[0xff; 16]].concat();
@@ -542,24 +554,7 @@ pub(crate) fn strong_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid) -> Result
         // the next aspect's first row
         let Some((k, _)) = tx.txn.table_range(to, &start, Some(&end), 1)?.into_iter().next() else { return Ok(false) };
         let (_, ak, _) = parse_to(k.get(pre.len()..).ok_or(Error::Corrupt("reference row"))?)?;
-        if holds_target(RefKind::Strong, &ak) && tx.txn.table_get(to, &to_key(target, source, &ak, RefKind::Strong))?.is_some() {
-            return Ok(true);
-        }
-        start = [pre.as_slice(), ak.as_str().as_bytes(), &[1]].concat();
-    }
-}
-
-/// Whether `source` holds a weak to `target` in a current value (a fire's weaks are history,
-/// spec/data-model.md §8 What counts): what brings a stub (spec/sync-set.md §2 Stubs).
-pub(crate) fn weak_from(tx: &mut Tx<'_>, source: &Tid, target: &Tid) -> Result<bool> {
-    let to = tx.txn.index(TO)?;
-    let pre = target.as_bytes().to_vec();
-    let end = [pre.as_slice(), &[0xff; 16]].concat();
-    let mut start = pre.clone();
-    loop {
-        let Some((k, _)) = tx.txn.table_range(to, &start, Some(&end), 1)?.into_iter().next() else { return Ok(false) };
-        let (_, ak, _) = parse_to(k.get(pre.len()..).ok_or(Error::Corrupt("reference row"))?)?;
-        if holds_stub(RefKind::Weak, &ak) && tx.txn.table_get(to, &to_key(target, source, &ak, RefKind::Weak))?.is_some() {
+        if counts(kind, &ak) && tx.txn.table_get(to, &to_key(target, source, &ak, kind))?.is_some() {
             return Ok(true);
         }
         start = [pre.as_slice(), ak.as_str().as_bytes(), &[1]].concat();

@@ -203,7 +203,7 @@ fn a_may_grant_holder_makes_a_thing_public() {
 // public sync on P and on G. Stranger S (1) holds both and gets all three ahead of its clock: it
 // reads their boxes for reading only (P's secrets, so G's derived epochs), and the grant on G
 // waits for G's keys too. S's clock reaches G's independence alone: G's epochs start again from
-// the derived ones (`refresh_independent`), whose history is P's, and S reads G's state with no
+// the derived ones, whose history is P's, and S reads G's state with no
 // role giving it G's secrets. Its store loaded afresh says the same, rebuilt from the commit
 // records too (`check_index`). Fails when the role kept skips the read's clearing: the live
 // index keeps the derived history, which a rebuild never records.
