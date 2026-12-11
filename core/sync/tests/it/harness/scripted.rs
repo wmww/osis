@@ -215,14 +215,14 @@ impl Holds for Table {
     fn named(&mut self, proven: &Proven) -> osis_store::Named {
         proven.named.clone()
     }
-    fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> osis_sync::opens::Outdated {
+    fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> osis_sync::opens::CredEpoch {
         let (role, key) = match by {
             Credential::SyncProof(k) => (osis_base::Role::Sync, Some(*k)),
             Credential::ReadProof(m) => (osis_base::Role::Read, Some(*m)),
             Credential::ClaimKey(_) => (osis_base::Role::Sync, bound),
         };
         let at = key.and_then(|k| self.epochs.get(&k)).map(|n| (role, osis_crypto::Epoch::new(u64::from(*n), [*n; 32]).unwrap()));
-        osis_sync::opens::Outdated { at, mark: at.and(self.marks.get(p).copied()).unwrap_or_default() }
+        osis_sync::opens::CredEpoch { at, mark: at.and(self.marks.get(p).copied()).unwrap_or_default() }
     }
     fn deposit(&mut self, _item: &DepositItem) -> Code {
         self.deposited

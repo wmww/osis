@@ -196,7 +196,7 @@ impl Shared for Open {
 }
 
 fn member() -> Member {
-    Member { class: SourceClass::Reader, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), outdated: None, claim: None, via: Default::default() }
+    Member { class: SourceClass::Reader, own: SourceClass::Reader, by: Some(Credential::SyncProof([0; 32])), outdated: None, via: Default::default() }
 }
 
 struct Side {
@@ -1031,7 +1031,7 @@ fn the_class_a_source_joined_lasts_with_what_it_showed() {
     let mut p = Pair::sharing(&[s]);
     let src = p.b.src();
     let join = |side: &mut Side, now: u64, class: SourceClass| {
-        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), outdated: None, claim: None, via: Default::default() });
+        side.open.members.entry(C).or_default().insert(s, Member { class, own: SourceClass::Reader, by: Some(Credential::SyncProof([0; 32])), outdated: None, via: Default::default() });
         side.with(now, |st, ctx| st.member_moved(ctx, Moved::Joined(C, s)));
     };
     assert!(!p.b.streams.known().kept(src, &s), "joined as a reader");
@@ -1905,7 +1905,7 @@ fn ephemeral_listed_and_gone_with_the_connection() {
 
 /// Member S of side `a` outdated (`true`) or whole again, as opens would say (spec/sync-opens.md §6).
 fn set_outdated(p: &mut Pair, s: Unit, outdated: bool) {
-    let at = outdated.then(|| osis_sync::opens::Outdated { at: Some((osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap())), mark: [0; 32] });
+    let at = outdated.then(|| osis_sync::opens::Outdated { at: vec![(osis_base::Role::Sync, osis_crypto::Epoch::new(1, [1; 32]).unwrap())], claims: Vec::new(), mark: [0; 32] });
     p.a.open.members.get_mut(&C).unwrap().get_mut(&s).unwrap().outdated = at;
     p.a.with(p.now, |st, c| st.member_moved(c, Moved::Outdated(C, s)));
 }

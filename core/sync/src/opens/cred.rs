@@ -130,8 +130,9 @@ pub enum Tested {
     /// A read proof.
     Read([u8; 32]),
     /// A claim key, its secret half: the Hit carries an open signature by it; `sync` the sync key
-    /// of the head sync epoch it is a claim key at, which signs the answer.
-    ClaimKey { key: Box<SigningSecret>, sync: [u8; 32] },
+    /// of the head sync epoch it is a claim key at, which signs the answer; `holder` the X25519 key
+    /// of the claimant keyset it derives from (none: the public's).
+    ClaimKey { key: Box<SigningSecret>, sync: [u8; 32], holder: Option<[u8; 32]> },
 }
 
 impl Tested {

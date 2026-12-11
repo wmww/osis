@@ -302,17 +302,18 @@ fn outdated(ctx: &Ctx, conn: ConnId, s: &Unit) -> bool {
 /// entry is, never where it sits in the log; to one held as a stub, a role entry alone
 /// (`role_entry`).
 fn shown(ctx: &mut Ctx, conn: ConnId, s: &Unit, e: &Entry) -> bool {
-    match ctx.shared.members(conn).get(s).map(|m| (m.outdated, m.claim, m.class)) {
-        // Invariant: an outdated member is served nothing but the superseding entries of its epoch, each
-        // wrapped under an epoch it holds, and those boxing the holder whose claim key it proved
-        // (a claim key at the head here: nothing written after a holder's removal boxes it):
-        // what it is served depends on no position, so neither this node's arrival order nor
-        // when it judged the open lets later writes through
-        Some((Some(crate::opens::Outdated { at, .. }), claim, _)) => {
-            at.is_some_and(|(role, epoch)| ctx.ground.supersedes_epoch(s, role, &epoch, &e.blob))
-                || claim.is_some_and(|k| ctx.or_fail(ctx.store.carries_claim(s, &e.blob, &k)).unwrap_or(false))
+    match ctx.shared.members(conn).get(s).map(|m| (m.outdated.clone(), m.class)) {
+        // Invariant: an outdated member is served nothing but the superseding entries of the
+        // epochs its peer proved, each wrapped under an epoch a holder of that one holds, and those
+        // boxing the holders whose claim keys it proved (a claim key at the head here: nothing
+        // written after a holder's removal boxes it): what it is served depends on no position,
+        // so neither this node's arrival order nor when it judged the open lets later writes
+        // through
+        Some((Some(sv), _)) => {
+            sv.at.iter().any(|(role, epoch)| ctx.ground.supersedes_epoch(s, *role, epoch, &e.blob))
+                || sv.claims.iter().any(|k| ctx.or_fail(ctx.store.carries_claim(s, &e.blob, k)).unwrap_or(false))
         }
-        Some((None, _, SourceClass::Stub)) => role_entry(ctx, s, e),
+        Some((None, SourceClass::Stub)) => role_entry(ctx, s, e),
         _ => true,
     }
 }

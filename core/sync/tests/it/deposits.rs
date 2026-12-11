@@ -187,7 +187,7 @@ impl T {
     }
 
     fn join(&mut self, c: ConnId, s: Unit, class: SourceClass) {
-        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), outdated: None, claim: None, via: Default::default() });
+        self.net.members.insert((c, s), Member { class, own: SourceClass::Reader, by: Some(Credential::SyncProof([0; 32])), outdated: None, via: Default::default() });
         self.offers.joined(c, &s, &self.net);
         self.settle();
     }
@@ -384,7 +384,7 @@ fn an_outdated_store_takes_no_offer() {
     t.hold(&[(s, Holding::Read)]);
     let b = t.deposit(s, 1, Target::Stores);
     t.connect(conn(2));
-    let m = Member { class: SourceClass::Store, own: SourceClass::Reader, by: Credential::SyncProof([0; 32]), outdated: Some(osis_sync::opens::Outdated::NONE), claim: None, via: Default::default() };
+    let m = Member { class: SourceClass::Store, own: SourceClass::Reader, by: None, outdated: Some(osis_sync::opens::Outdated::default()), via: Default::default() };
     t.net.members.insert((conn(2), s), m);
     t.offers.joined(conn(2), &s, &t.net);
     t.settle();

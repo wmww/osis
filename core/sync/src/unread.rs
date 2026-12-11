@@ -39,8 +39,9 @@ pub struct UnreadCredentials {
     pub keys: Vec<(SigningSecret, Secret32)>,
     /// The head's sync keys (empty: no head).
     pub head: Vec<[u8; 32]>,
-    /// At a head past its keys, its claim keys there (`Engine::unread_claim_keys`), tested.
-    pub claims: Vec<SigningSecret>,
+    /// At a head past its keys, its claim keys there (`Engine::unread_claim_keys`), tested, each
+    /// with its claimant keyset's X25519 key (none: the public's).
+    pub claims: Vec<(Option<[u8; 32]>, SigningSecret)>,
 }
 
 impl PartialEq for UnreadCredentials {
@@ -50,7 +51,7 @@ impl PartialEq for UnreadCredentials {
             && self.keys.iter().zip(&o.keys).all(|((a, p), (b, q))| p == q && a.verifying_key() == b.verifying_key())
             && self.head == o.head
             && self.claims.len() == o.claims.len()
-            && self.claims.iter().zip(&o.claims).all(|(a, b)| a.verifying_key() == b.verifying_key())
+            && self.claims.iter().zip(&o.claims).all(|((h, a), (g, b))| h == g && a.verifying_key() == b.verifying_key())
     }
 }
 
@@ -73,7 +74,7 @@ pub struct Judged<'a> {
     pub head: Option<&'a Head>,
     /// Its claim keys at its head (`Engine::unread_claim_keys`), where no held secret derives a
     /// head sync key.
-    pub claims: &'a [SigningSecret],
+    pub claims: &'a [(Option<[u8; 32]>, SigningSecret)],
 }
 
 /// spec/sync-judgement.md §6 (keeps, stops), over plain values.

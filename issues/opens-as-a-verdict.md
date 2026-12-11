@@ -1,15 +1,10 @@
 # Build opens as a verdict over proven credentials
-> Summary: An open keeps one credential per level and is moved by events (replace in place, the peer's close, served out and spent, re-marks); the re-grant fixes in sync opens each patched one event order. Build notes/opens-verdict-design.md: the record keeps the credentials proven, and the open, its service, served out and what is owed (statements, Hits, HeadMoved, Head) are judged from them and what the node holds now.
+> Summary: Built (spec, code, most controls as tests); left: the remaining model controls as scripted tests, the memo key per record and P, retiring core/test/tla/opens, and the world driver's fork Interim.
 > Priority: normal
 > Tags: sync
 
-Cause (read): what a peer proved is forgotten but for one credential per level, so each change of which credential is best needs a new exchange and a rule for what crosses it. Design, costs, what it deletes and model results: notes/opens-verdict-design.md. Models: core/test/tla/opens/ (retire them once this is built and the controls are tests).
-
-Order:
-1. Spec: rewrite spec/sync-opens.md §5 Opening, Filter (additions carry what is shown unproven), Testing (what is Hit, a shown proof dropped, Re-marking), HeadMoved and §6 (Closing, Served out) to the verdict; §3 what a record keeps; §4 The rule (a credential shown on the record's connections) and What a request is answered (Head by an open at both sides). Settle there what an outdated open serves a peer that proved several epochs (the union of their superseding entries, the note's choice); issues/older-proofs-served-out-one-by-one.md goes with it.
-2. Code: `proven` and `served` per record and P in place of `Open::sync`/`read` (`Held`) and `Spent`; one service mark over the proven set in place of `Outdated::mark` per epoch; one judge function and one act that makes the record agree (state the level, list a new or risen open, compute members); the event handlers only record a fact and mark the key due. A memo `Effects` key per record and P (notes/verdicts-design.md), its inputs the credentials, `proven`, `served` and the peer's role on P.
-3. Every durable input of a node's tests of P advances `changed_at(P)`: the things whose claims it tests among them (issues/claimants-moved-while-away.md, first half).
-4. What reads "open" for waiting or keeping a connection reads the shared set (`Opens::unanswered`).
-5. Tests: the models' controls as scripted tests (a close binds only its sender; a holder served out, then granted again, asks Head; a lost HeadMoved owed again; a credential dropped between Hit and answer; a claim key's shower that stopped following P and follows again is Hit again; a second proof after served out is served; a reader lowered to sync is served no reader-class unit whole and its role entries whole; a head move told to a peer stating P closed beside a whole open), each failing with its rule undone; the tests of the rules deleted go with them. Row in notes/growth.md for `proven`.
-
-Step 1 is done: spec/sync-opens.md is written to the design, the points the review left to it settled there (a claim key's entry and when it is held, §4 Held; `served` per sharing point from per-member reports, §6; listing only within an open both sides state, §4 Listing; HeadMoved before the generation passing its move, §5; a whole filter generation showing no change, §5 Filter).
+Spec and build are done (notes/opens-verdict-design.md, As built; notes/sync-opens.md). Left:
+- The models' controls as scripted tests not yet written: a holder served out, then granted again, asks Head; a lost HeadMoved owed again; a credential dropped between Hit and answer; a head move told to a peer stating P closed beside a whole open. Written: a close binds only its sender, a second proof after served out is served, a proof shown anew is Hit again (core/sync/tests/it/opens.rs); a reader lowered to sync (`a_lower_credential_never_serves_a_higher_open`). Then retire core/test/tla/opens.
+- Judging is one function called at each input's change; a memo `Effects` key per record and P (notes/verdicts-design.md) is not built.
+- Three scale tests ignored: issues/opens-verdict-costs.md.
+- Then take the world driver's fork/regrant Interim out (issues/regranted-on-a-fork.md) and run a full sweep.

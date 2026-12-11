@@ -389,7 +389,7 @@ impl Follow {
             let r = self.creds.try_settle(&a, || match a {
                 Awaits::Sync(s) => {
                     let whole = read.contains(&s) && engine.held_whole(&s.tid);
-                    let claims = engine.read_credentials(&s).local()?.map(|c| c.claim_keys.iter().map(|(_, k)| k.verifying_key().to_bytes()).collect()).unwrap_or_default();
+                    let claims = engine.read_credentials(&s).local()?.map(|c| c.claim_keys.iter().map(|(_, _, k)| k.verifying_key().to_bytes()).collect()).unwrap_or_default();
                     engine.opening_secrets(&s).map(|v| (whole, v, claims)).local()
                 }
                 Awaits::Thing(t) => Ok(engine.section_keys(&t)).map(|(w, v)| (w, v, Vec::new())),

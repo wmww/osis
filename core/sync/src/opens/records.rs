@@ -7,9 +7,9 @@
 //! connection holds it or it holds an open; its changes are written at the end of the node's step
 //! (`Opens::flush`), after streams wrote the positions they move and before the step's sends go.
 
-use super::{Member, Open, OwnFilter, PeerFilter, RecPos, Record, Shape, Spent};
+use super::{Member, Open, OwnFilter, PeerFilter, Proof, RecPos, Record, Service, Shape};
 use crate::types::Unit;
-use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPEN, OPENS, PEER_OPEN, RECORD_AT, SAID, SPENT, STATED};
+use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPENS, PEER_OPEN, RECORD_AT, SAID, PROVEN, STATED};
 use osis_base::{Role, Tid};
 use osis_proto::Level;
 use crate::types::{Credential, RecordId, SourceClass, UnitName};
@@ -36,8 +36,8 @@ pub(super) struct Dirty {
     pub said: BTreeSet<(Tid, UnitName)>,
     /// This side's acknowledged open statements to write as memory holds them.
     pub stated: BTreeSet<Tid>,
-    /// Spent credentials to write as memory holds them.
-    pub spent: BTreeSet<Tid>,
+    /// `proven` and `served` per sharing point to write as memory holds them.
+    pub proven: BTreeSet<Tid>,
     /// The record position (`RECORD_AT` row).
     pub pos: bool,
 }
@@ -174,31 +174,37 @@ fn get_opt(r: &mut Rd<'_>) -> Res<Option<u64>> {
     }
 }
 
-/// An open's outdated epoch: 0 whole, 1 outdated at no epoch known, 2 / 3 outdated at a sync / read epoch
-/// (its n and nonce, then its superseding mark).
-fn put_outdated(w: &mut Vec<u8>, e: Option<super::Outdated>) {
-    match e {
-        None => w.push(0),
-        Some(super::Outdated { at: None, .. }) => w.push(1),
-        Some(super::Outdated { at: Some((role, epoch)), mark }) => {
-            w.push(if role == Role::Read { 3 } else { 2 });
-            w.extend_from_slice(&epoch.n().to_be_bytes());
-            w.extend_from_slice(epoch.nonce());
-            w.extend_from_slice(&mark);
-        }
+/// A service (spec/sync-opens.md §6 Service): its epochs (count, each 2 sync / 3 read, n and
+/// nonce), its claim keys (count, each 32 bytes), its mark.
+fn put_service(w: &mut Vec<u8>, sv: &Service) {
+    w.extend_from_slice(&(sv.at.len() as u64).to_be_bytes());
+    for (role, epoch) in &sv.at {
+        w.push(if *role == Role::Read { 3 } else { 2 });
+        w.extend_from_slice(&epoch.n().to_be_bytes());
+        w.extend_from_slice(epoch.nonce());
     }
+    w.extend_from_slice(&(sv.claims.len() as u64).to_be_bytes());
+    for k in &sv.claims {
+        w.extend_from_slice(k);
+    }
+    w.extend_from_slice(&sv.mark);
 }
 
-fn get_outdated(r: &mut Rd<'_>) -> Res<Option<super::Outdated>> {
-    let role = match r.u8()? {
-        0 => return Ok(None),
-        1 => return Ok(Some(super::Outdated::NONE)),
-        2 => Role::Sync,
-        3 => Role::Read,
-        _ => return Err(corrupt()),
-    };
-    let epoch = osis_crypto::Epoch::new(r.u64()?, r.a32()?).map_err(|_| corrupt())?;
-    Ok(Some(super::Outdated { at: Some((role, epoch)), mark: r.a32()? }))
+fn get_service(r: &mut Rd<'_>) -> Res<Service> {
+    let mut at = Vec::new();
+    for _ in 0..r.u64()? {
+        let role = match r.u8()? {
+            2 => Role::Sync,
+            3 => Role::Read,
+            _ => return Err(corrupt()),
+        };
+        at.push((role, osis_crypto::Epoch::new(r.u64()?, r.a32()?).map_err(|_| corrupt())?));
+    }
+    let mut claims = Vec::new();
+    for _ in 0..r.u64()? {
+        claims.push(r.a32()?);
+    }
+    Ok(Service { at, claims, mark: r.a32()? })
 }
 
 /// A member: its classes and the opens it is shared within (its credential and whether it is
@@ -219,7 +225,7 @@ fn decode_member(v: &[u8]) -> Res<Member> {
     while !r.0.is_empty() {
         via.insert(Tid::from_bytes(r.take(15)?.try_into().map_err(|_| corrupt())?));
     }
-    Ok(Member { class, own, by: Credential::SyncProof([0; 32]), outdated: None, claim: None, via })
+    Ok(Member { class, own, by: None, outdated: None, via })
 }
 
 fn level_byte(l: Level) -> u8 {
@@ -275,71 +281,106 @@ fn get_key(r: &mut Rd<'_>) -> Res<Option<[u8; 32]>> {
     }
 }
 
-fn encode_spent(v: &[Spent]) -> Vec<u8> {
+/// A sharing point's `proven`, `served` and open, one row (what a record read at a take reads
+/// per sharing point): 0 or 1 then the served mark; the open's length (0: none) then the open;
+/// then each proof: its credential, its bound key, 1 shown or 0 tested, its claimant keyset's
+/// key.
+fn encode_proven(proven: &BTreeSet<Proof>, served: Option<&[u8; 32]>, open: Option<&Open>) -> Vec<u8> {
     let mut w = Vec::new();
-    for x in v {
+    match served {
+        Some(m) => {
+            w.push(1);
+            w.extend_from_slice(m);
+        }
+        None => w.push(0),
+    }
+    let o = open.map(encode_open).unwrap_or_default();
+    w.extend_from_slice(&(o.len() as u64).to_be_bytes());
+    w.extend_from_slice(&o);
+    for x in proven {
         put_credential(&mut w, x.by);
         put_key(&mut w, x.bound);
-        put_outdated(&mut w, Some(x.at));
+        w.push(u8::from(x.shown));
+        put_key(&mut w, x.holder);
     }
     w
 }
 
-fn decode_spent(v: &[u8]) -> Res<Vec<Spent>> {
+/// A `PROVEN` row read: the proofs, the served mark, the open.
+type ProvenRow = (BTreeSet<Proof>, Option<[u8; 32]>, Option<Open>);
+
+fn decode_proven(v: &[u8]) -> Res<ProvenRow> {
     let mut r = Rd(v);
-    let mut out = Vec::new();
+    let served = match r.u8()? {
+        0 => None,
+        1 => Some(r.a32()?),
+        _ => return Err(corrupt()),
+    };
+    let n = usize::try_from(r.u64()?).map_err(|_| corrupt())?;
+    let open = if n == 0 { None } else { Some(decode_open(r.take(n)?)?) };
+    let mut out = BTreeSet::new();
     while !r.0.is_empty() {
         let by = get_credential(&mut r)?;
         let bound = get_key(&mut r)?;
-        let at = get_outdated(&mut r)?.ok_or_else(corrupt)?;
-        out.push(Spent { by, bound, at });
+        let shown = match r.u8()? {
+            0 => false,
+            1 => true,
+            _ => return Err(corrupt()),
+        };
+        out.insert(Proof { by, bound, shown, holder: get_key(&mut r)? });
     }
     if out.is_empty() {
         return Err(corrupt());
     }
-    Ok(out)
+    Ok((out, served, open))
 }
 
-/// An open: its credential at sync and its read proof, each 0 absent or 1 then the credential,
-/// its outdated epoch, beacon and bound key; its found position; relist.
+/// An open: its level, its whole credential (0 none, 1 then it), read whole, its service; its
+/// found position; relist.
 fn encode_open(o: &Open) -> Vec<u8> {
-    let mut w = Vec::new();
-    for h in [o.sync, o.read] {
-        match h {
-            None => w.push(0),
-            Some(h) => {
-                w.push(1);
-                put_credential(&mut w, h.by);
-                put_outdated(&mut w, h.outdated);
-                w.extend_from_slice(&h.beacon);
-                put_key(&mut w, h.bound);
-            }
+    let mut w = vec![level_byte(o.level)];
+    match o.whole {
+        None => w.push(0),
+        Some(c) => {
+            w.push(1);
+            put_credential(&mut w, c);
         }
     }
+    w.push(u8::from(o.read_whole));
+    put_service(&mut w, &o.service);
     put_opt(&mut w, o.found);
     w.push(u8::from(o.relist));
     w
 }
 
-fn get_held(r: &mut Rd<'_>) -> Res<Option<super::Held>> {
-    match r.u8()? {
-        0 => Ok(None),
-        1 => Ok(Some(super::Held { by: get_credential(r)?, outdated: get_outdated(r)?, beacon: r.a32()?, bound: get_key(r)? })),
-        _ => Err(corrupt()),
-    }
-}
-
 fn decode_open(v: &[u8]) -> Res<Open> {
     let mut r = Rd(v);
-    let sync = get_held(&mut r)?;
-    let read = get_held(&mut r)?;
-    if sync.is_none() && read.is_none() {
-        return Err(corrupt());
-    }
+    let level = level_of(r.take(1)?)?;
+    let whole = match r.u8()? {
+        0 => None,
+        1 => Some(get_credential(&mut r)?),
+        _ => return Err(corrupt()),
+    };
+    let read_whole = r.u8()? == 1;
+    let service = get_service(&mut r)?;
     let found = get_opt(&mut r)?;
     let relist = r.u8()? == 1;
     r.end()?;
-    Ok(Open { sync, read, found, relist })
+    Ok(Open { level, whole, read_whole, service, found, relist })
+}
+
+/// Whether record `id`'s rows hold an open (a start follows such a record).
+pub(super) fn has_open(t: &mut Transaction<'_>, id: &RecordId) -> Res<bool> {
+    for (_, v) in t.record_wide_rows(id, PROVEN)? {
+        let mut r = Rd(&v);
+        if r.u8()? == 1 {
+            r.take(32)?;
+        }
+        if r.u64()? != 0 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Record `id` as its rows hold it: none once it is gone. O(its members, and with `filter` its
@@ -368,12 +409,16 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     if let Some(p) = r.peer.as_mut().filter(|_| filter) {
         p.values = std::sync::Arc::new(filter_values(t, id, p.f)?);
     }
-    for (k, v) in t.record_wide_rows(id, OPEN)? {
-        let p = Tid::from_bytes(k.as_slice().try_into().map_err(|_| corrupt())?);
-        r.opens.insert(p, decode_open(&v)?);
-    }
-    for (k, v) in t.record_wide_rows(id, SPENT)? {
-        r.spent.insert(tid_of(&k)?, decode_spent(&v)?);
+    for (k, v) in t.record_wide_rows(id, PROVEN)? {
+        let p = tid_of(&k)?;
+        let (proven, served, open) = decode_proven(&v)?;
+        r.proven.insert(p, proven);
+        if let Some(m) = served {
+            r.served.insert(p, m);
+        }
+        if let Some(o) = open {
+            r.opens.insert(p, o);
+        }
     }
     for (k, _) in t.record_wide_rows(id, ASK)? {
         r.asks.insert(k.as_slice().try_into().map_err(|_| corrupt())?);
@@ -395,8 +440,8 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     }
     for (s, _, v) in t.record_tag_rows(id, MEMBER)? {
         let mut m = decode_member(&v)?;
-        if let Some((by, outdated, claim)) = super::derive(&r.opens, &m.via, &s, (m.class, m.own)) {
-            (m.by, m.outdated, m.claim) = (by, outdated, claim);
+        if let Some((by, outdated)) = super::derive(&r.opens, &m.via, &s, (m.class, m.own)) {
+            (m.by, m.outdated) = (by, outdated);
         }
         r.members.insert(s, m);
     }
@@ -444,16 +489,10 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     if d.pos {
         t.record_put_wide_row(id, RECORD_AT, b"", encode_pos(&r.pos))?;
     }
-    for p in d.opens {
-        match r.opens.get(&p) {
-            Some(o) => t.record_put_wide_row(id, OPEN, p.as_bytes(), encode_open(o))?,
-            None => drop(t.record_remove_wide_row(id, OPEN, p.as_bytes())?),
-        }
-    }
-    for p in d.spent {
-        match r.spent.get(&p) {
-            Some(x) => t.record_put_wide_row(id, SPENT, p.as_bytes(), encode_spent(x))?,
-            None => drop(t.record_remove_wide_row(id, SPENT, p.as_bytes())?),
+    for p in d.opens.union(&d.proven) {
+        match r.proven.get(p) {
+            Some(x) => t.record_put_wide_row(id, PROVEN, p.as_bytes(), encode_proven(x, r.served.get(p), r.opens.get(p)))?,
+            None => drop(t.record_remove_wide_row(id, PROVEN, p.as_bytes())?),
         }
     }
     for a in d.asks {

@@ -508,6 +508,10 @@ pub struct HeldSync {
     pub deposit: Option<SigningSecret>,
 }
 
+/// A claim key tested: the sync key of its epoch where known, the X25519 key of the claimant
+/// keyset it derives from (none: the public's), the key.
+pub type TestedClaim = (Option<[u8; 32]>, Option<[u8; 32]>, SigningSecret);
+
 /// What a reader of S opens and acts with (spec/sync-opens.md §4, spec/sync-store.md §3).
 #[derive(Clone, Default)]
 pub struct ReadCredentials {
@@ -522,8 +526,8 @@ pub struct ReadCredentials {
     /// head and of the heads Head answers gave (`Engine::hear_heads`), of each head sync epoch no
     /// held sync secret derives, of each holder this node reaches S's thing through
     /// (`Engine::claimants`), each with the sync key of its epoch where known (which signs the
-    /// answer).
-    pub claim_keys: Vec<(Option<[u8; 32]>, SigningSecret)>,
+    /// answer), and the X25519 key of the claimant keyset it is derived from (none: the public's).
+    pub claim_keys: Vec<TestedClaim>,
     /// Where in `claim_keys` those of heard heads alone begin: what a start cannot compute again.
     pub heard_from: usize,
     /// Holding no secret of S's thing and no head sync key to claim at, a digest of whose claims
@@ -676,7 +680,7 @@ impl ReadCredentials {
     /// What tells two apart (`Engine::read_credentials` is a memo): its public values.
     #[allow(clippy::type_complexity)]
     fn public(&self) -> (Option<osis_blob::HeadId>, &HeadKeys, Vec<([u8; 32], [u8; 32])>, Vec<(Option<[u8; 32]>, [u8; 32])>) {
-        (self.head.as_ref().map(|h| h.id()), &self.keys, self.held.iter().map(|h| (h.sync_pk, h.proof)).collect(), self.claim_keys.iter().map(|(k, c)| (*k, c.verifying_key().to_bytes())).collect())
+        (self.head.as_ref().map(|h| h.id()), &self.keys, self.held.iter().map(|h| (h.sync_pk, h.proof)).collect(), self.claim_keys.iter().map(|(k, _, c)| (*k, c.verifying_key().to_bytes())).collect())
     }
 }
 

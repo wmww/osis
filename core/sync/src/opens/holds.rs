@@ -97,8 +97,8 @@ pub struct Creds {
     /// The read proofs of its current read epochs: one of another read epoch opens outdated.
     pub read_head: Vec<[u8; 32]>,
     /// Holding no secret of P's thing and no head claim keys, whose claims it would test at a
-    /// head (`ReadCredentials::claimants`): a change asks Head again, moving no `changed_at`
-    /// (not in `digest`), so no peer waits on it.
+    /// head (`ReadCredentials::claimants`): a durable input of its tests, so a change advances
+    /// `changed_at` (spec/sync-opens.md §3) and a record taken later tests P again.
     pub claimants: Option<[u8; 32]>,
     /// What every superseding mark of P's thing reads (`Engine::superseding_marks`): its opens outdated are
     /// judged again where it moves. Not in `digest`: it shows the peer nothing.
@@ -122,7 +122,7 @@ impl Creds {
             c.tests.push(Tested::Proof(*p.expose(), k.verifying_key().to_bytes()));
         }
         if let Some(head) = uc.head.first() {
-            c.tests.extend(uc.claims.iter().map(|key| Tested::ClaimKey { key: Box::new(key.clone()), sync: *head }));
+            c.tests.extend(uc.claims.iter().map(|(holder, key)| Tested::ClaimKey { key: Box::new(key.clone()), sync: *head, holder: *holder }));
         }
         c.step = uc.step.and(uc.keys.first().map(|(k, _)| k.clone()));
         c.head = c.step.as_ref().map(|k| k.verifying_key().to_bytes()).or(uc.head.first().copied());
@@ -147,7 +147,7 @@ impl Creds {
         }
         c.tests = rc.read.iter().map(|r| Tested::Read(r.proof)).collect();
         c.tests.extend(rc.held.iter().map(|h| Tested::Proof(h.proof, h.sync_pk)));
-        let claim = |(sync, key): &(Option<[u8; 32]>, osis_crypto::SigningSecret)| Some(Tested::ClaimKey { key: Box::new(key.clone()), sync: (*sync)? });
+        let claim = |(sync, holder, key): &(Option<[u8; 32]>, Option<[u8; 32]>, osis_crypto::SigningSecret)| Some(Tested::ClaimKey { key: Box::new(key.clone()), sync: (*sync)?, holder: *holder });
         c.tests.extend(rc.claim_keys.iter().take(rc.heard_from).filter_map(claim));
         let own = c.tests.len();
         c.tests.extend(rc.claim_keys.iter().skip(rc.heard_from).filter_map(claim));
@@ -173,6 +173,9 @@ impl Creds {
         if let Some(k) = &self.head {
             h.update(b"h").update(k);
         }
+        if let Some(c) = &self.claimants {
+            h.update(b"c").update(c);
+        }
         for k in &self.heads {
             h.update(b"H").update(k);
         }
@@ -182,14 +185,11 @@ impl Creds {
         h.finalize()
     }
 
-    /// `digest`, the tests of heard heads, the claimants and the superseding marks: what a settle
+    /// `digest`, the tests of heard heads and the superseding marks: what a settle
     /// compares.
     pub fn settled(&self) -> [u8; 32] {
         let mut h = osis_base::hash::Hasher::new();
         h.update(&self.digest()).update(&self.superseding);
-        if let Some(c) = &self.claimants {
-            h.update(b"c").update(c);
-        }
         for c in self.tests.iter().skip(self.tests.len().saturating_sub(self.heard)) {
             h.update(b"t").update(&c.matched());
         }
@@ -214,9 +214,14 @@ pub trait Holds {
     /// What an open of P by `by` (a claim key's bound to head sync key `bound`) serves outdated
     /// (spec/sync-opens.md §6): its credential's epoch of P's thing, as held here, and what
     /// decides its superseding entries now.
-    fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Outdated;
+    fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::CredEpoch;
     /// Takes a Deposit item (spec/sync-deposits.md §1) a peer offered.
     fn deposit(&mut self, item: &DepositItem) -> Code;
+    /// Whether this node still holds the claimant keyset whose X25519 key is `holder` (none: the
+    /// public's claim) among those it claims P's thing through (`Engine::holds_claimant`).
+    fn holds_claimant(&mut self, _p: &Tid, _holder: Option<[u8; 32]>) -> bool {
+        true
+    }
     /// The heads of P Head answers gave, one per source on a connection up now
     /// (`Engine::hear_heads`).
     fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>);
@@ -333,7 +338,7 @@ fn node_creds(cx: &mut Cx, unread: &Unread, s: &Unit) -> Option<Arc<Creds>> {
 /// epoch, a claim key's bound head sync key's, a read proof's read epoch, as the secrets held
 /// here give them (`Engine::credential_epoch`), with what decides its superseding entries now
 /// (`Engine::superseding_mark`).
-pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<super::Outdated> {
+pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Option<[u8; 32]>) -> crate::types::Result<super::CredEpoch> {
     let (sync, read) = match by {
         Credential::SyncProof(k) => (Some(*k), None),
         Credential::ReadProof(m) => (None, Some(*m)),
@@ -345,7 +350,7 @@ pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Op
         Some((role, e)) => cx.engine.superseding_mark(s, role, &e).local()?,
         None => [0; 32],
     };
-    Ok(super::Outdated { at, mark })
+    Ok(super::CredEpoch { at, mark })
 }
 
 impl Holds for NodeHolds<'_, '_> {
@@ -427,13 +432,18 @@ impl Holds for NodeHolds<'_, '_> {
         named(proven)
     }
 
-    fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::Outdated {
-        let Some(s) = point_unit(self.cx, p) else { return super::Outdated::NONE };
-        credential_epoch(self.cx, &s, by, bound).or_fail(self.cx.engine, self.cx.store).unwrap_or(super::Outdated::NONE)
+    fn outdated(&mut self, p: &Tid, by: &Credential, bound: Option<[u8; 32]>) -> super::CredEpoch {
+        let Some(s) = point_unit(self.cx, p) else { return super::CredEpoch::NONE };
+        credential_epoch(self.cx, &s, by, bound).or_fail(self.cx.engine, self.cx.store).unwrap_or(super::CredEpoch::NONE)
     }
 
     fn deposit(&mut self, item: &DepositItem) -> Code {
         self.cx.store.take_deposit(item).or_fail(self.cx.engine, self.cx.store).unwrap_or(Code::RATE_LIMITED)
+    }
+
+    fn holds_claimant(&mut self, p: &Tid, holder: Option<[u8; 32]>) -> bool {
+        let Some(s) = point_unit(self.cx, p) else { return false };
+        self.cx.engine.holds_claimant(&s, holder).local().or_fail(self.cx.engine, self.cx.store).unwrap_or(false)
     }
 
     fn answers_head(&mut self, p: &Tid, proven: &Proven) -> bool {

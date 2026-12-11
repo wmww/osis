@@ -1,7 +1,7 @@
 # Opens as a verdict
-> Summary: Design, not built (issues/opens-as-a-verdict.md): an open of a sharing point is a function of the credentials the pair proved to each other and what this side holds now, re-judged as either moves; the record keeps the proofs, never a chosen credential. What it deletes (replace-in-place, spent credentials, closes that close, most re-marks), what stays protocol state (the proofs, kept alike at both ends by the filter), costs, the fixes it would have made impossible and those it would not, model results.
+> Summary: Design, built (core/sync/src/opens; notes/sync-opens.md, Opens as a verdict): an open of a sharing point is a function of the credentials the pair proved to each other and what this side holds now, re-judged as either moves; the record keeps the proofs, never a chosen credential. What it deletes (replace-in-place, spent credentials, closes that close, most re-marks), what stays protocol state (the proofs, kept alike at both ends by the filter), costs, the fixes it would have made impossible and those it would not, model results.
 
-Spec: spec/sync-opens.md §3-§6, written to this design. Code today (the build is under way): notes/sync-opens.md. Models: core/test/tla/opens/ (`OpensVerdict.tla`: orders, loss and crossings at one level; `OpensLevels.tla`: read and sync). Each claim below is marked **modelled** (TLC), **read** (from spec and code) or **guessed**.
+Spec: spec/sync-opens.md §3-§6. Code: notes/sync-opens.md (Opens as a verdict); where the build differs, As built below. Models: core/test/tla/opens/ (`OpensVerdict.tla`: orders, loss and crossings at one level; `OpensLevels.tla`: read and sync). Each claim below is marked **modelled** (TLC), **read** (from spec and code) or **guessed**.
 
 ## Principle
 The rule is already a verdict: P is open at a level while each side follows P and holds a credential of P at that level that the other showed (spec/sync-opens.md §4 The rule). The build is not. An open is an object made by one Hit, carrying one credential per level, and every later fact reaches it as an event: replace the credential in place, close on the peer's close, close served out and remember the credential spent, re-mark and Hit again. What the peer proved is forgotten but for those, so each change of which credential is best needs a fresh exchange and its own rule for what crosses it.
@@ -32,27 +32,21 @@ The shared set, members and their service stay the functions they are (`derive`,
 What the peer told this side and it cannot derive:
 - `proven`: a credential enters when the peer's Hit by it is accepted or the peer's answer to this side's Hit verifies. Entering is idempotent, so crossed Hits of one credential commute. It leaves when this side no longer holds it or stops following P, when the peer refuses a Hit by it, and when a new entry of the peer's filter may show it.
 - **One proof, two copies**: each end drops its copy alone, and a side Hits only what it tests. So the filter carries the difference: the additions of a sharing point carry the credentials of it this side shows and holds unproven (today: all it shows), and a tester whose proven credential a new entry shows drops that proof and Hits again. A claim key is tested by its claimant alone; without this, one its shower dropped and holds again (it stopped following P and follows again) is never proven again, the claimant's open standing one-sided for good. A filter false positive costs one Hit, and a close and open where the proof was the only one. A whole generation carries every shown credential, so it shows no change: the additions of the sharing points changed since the last acknowledged generation follow it (**read**: a credential shown again unproven would otherwise hide among entries the peer held, and counting a whole generation's entries as new would drop every proof at each periodic whole one).
-- A claim key's entry names the head sync key its claim is bound to (as `Held::bound` today): its shower holds it while it holds that key's secret, its claimant while it holds the keyset the claim key comes from. A head that moves away and back (a side switched back) then drops nothing.
+- A claim key's entry names the head sync key its claim is bound to: its shower holds it while it holds that key's secret, its claimant while it holds the keyset the claim key comes from. A head that moves away and back (a side switched back) then drops nothing.
 - `served`: the service mark the peer reported applied, one value per P, set once every outdated member of the open reported applied at that mark with no join of it under way or due. It replaces the spent list.
 - The peer's statements (its open per P, its names), this side's acknowledged statements, found positions and rounds, both filters and their generations, `acked_pos`, the record position, wanted things and asks, heard heads (connection-lived).
 
 A statement is the stating side's verdict and commands nothing: P is shared while both state it open. A peer's close never closes this side's open.
 
-## What it deletes
-- The open's chosen credential per level, each with its beacon and outdated epoch (`Open::sync`, `Open::read`, `Held`, `whole_at`): a cached verdict.
-- Replace-in-place (spec §5 Opening; `open_point`'s second half) and the tester's `newer` gate (§5 Testing: Hit only where no open, or an outdated one).
-- Spent credentials (§6 Served out; `Spent`, `judge_spent`, row `X`, `Conn::served`).
-- A peer's close closing this side's open, the crossing exemption (`Out::on_hit`), the close stated again, the tester stating its close after an answer it opens nothing by (§5 Opening, §6 Closing).
-- Re-marking at a close and at a spent credential's end (§5 Re-marking keeps: another record of the pair going, a HeadMoved, a Hit or Head unanswered at release).
-- `answered`'s "moved no open" test for asking Head.
-About 300 lines of `opens/mod.rs` and a third of spec §5 Opening and §6, by reading.
+## What it replaced
+One credential per level per open (a cached verdict), replace in place, the tester's newer gate, spent credentials, a peer's close closing this side's open with its crossing exemption and restated closes, re-marks at a close, and the Head ask on answers that moved no open. Re-marking keeps: another record of the pair going, a HeadMoved, a Hit or Head unanswered at release.
 
 ## Costs
 - **Record**: `proven` holds at most one entry per credential of P this side shows or tests, whatever the peer does: a Hit is accepted only by a credential shown, an answer only to a credential tested. As `Credential` values (class, role, epoch), not beacons. An entry stays while this side holds the credential, so a source keeps a removed holder's proofs until the record goes. A row in notes/growth.md.
 - **Wire**: no new message. An Offer already carries a Hit per credential the filter shows (strongest first); after first contact only credentials not proven are Hit, fewer than today's Hit-again after each close. Additions carry fewer entries than today's (the unproven ones of a changed sharing point, not all).
 - **One-sided opens**: a source's open toward a peer that proved an epoch and then dropped it or stopped following P stands while the record does, outdated again at each rotation: one statement per rotation per such record connected, the peer's role followed, and no listing (a side lists an open only once the peer states it open). It answers no Head, tells no head move and shares nothing.
-- **Judging**: per change of P, one verdict per record holding P, as `judge_open` and `judge_spent` cost today; the peer's role on P becomes an input followed per open not whole (today read once, at the served-out test).
-- **Service by union**: an outdated member is named the superseding entries of its oldest proven epoch, once; today one round per older proof (issues/older-proofs-served-out-one-by-one.md).
+- **Judging**: per change of P, one verdict per record holding a proof of P (`judge_open`); the peer's role on P is read where the open would be served out.
+- **Service by union**: an outdated member is served what supersedes every proven epoch at once, one `served` mark: no round per older proof.
 
 ## Protocol and promises
 - Wire bytes: unchanged. Meaning: a close binds only its sender; a tester Hits every credential not proven; an addition shows a credential held unproven; HeadMoved goes where P is not served whole, not only where no open is held.
@@ -78,8 +72,8 @@ Not touched by it, each with its own cause:
 - A dialer that closed sharing nothing redials only on a change of its own (spec §1 Redial): a peer's change reaches it only by the peer's dial. Inherent to a closed connection.
 
 Open issues:
-- older-proofs-served-out-one-by-one: gone (service by union, one `served` mark).
-- claimants-moved-while-away, first half: the things whose claims a node tests are an input of its Head ask, so their move must advance `changed_at(P)` as every durable input does; then a take tests P. The second half (a claimant through a third node's thing opens nothing even connected) is untraced and separate.
+- older-proofs-served-out-one-by-one: closed by it (service by union, one `served` mark).
+- claimants-moved-while-away, first half: closed by it (the things whose claims a node tests are in the credentials' digest, so their move advances `changed_at(P)`). The second half (a claimant through a third node's thing opens nothing even connected) is untraced and separate.
 - stranger-pends-removed-readers-commit: not an opens matter (which records a unit carries).
 
 ## Findings
@@ -93,6 +87,12 @@ Open issues:
 - **Read**: the model's `told` is a head told per P; the design's is the `acked_pos` cursor. They differ only where a HeadMoved comes due with no head move past the cursor (the peer closing beside a whole open), and there the peer's own change makes it ask Head.
 - **Guessed**: role entries of a thing unit include every superseding entry, so the union of services is a chain and "best credential" would do as well. The union needs no such order, so the design does not rest on it.
 - Not modelled: forks, a blind store, filters as bits (false positives), listing, more than one sharing point, a hostile peer. The hostile cases are those of today's Hit and answer, unchanged: a peer adds no entry to `proven` but by proving a credential this side shows.
+
+## As built
+- **Head asked** also where this side tests a claim key or holds no head of P, open or not, and not where it holds no open (the peer proved nothing of P): the design's "not whole" never holds for a side with no head (any credential is of the head there), which needs a heard head to take a claim; and asking every peer not holding P at each change of P costs a Head per peer per change. **Read**: the model's holder always holds a head.
+- **A proof shown anew** is Hit again and kept until that Hit is answered on the connection (`Conn::again`), leaving on a refusal, a test that cannot Hit it, or the connection letting the record go. Dropping it at once closed the open between the drop and the answer at every filter addition crossing a proof (the peer's additions computed before the Hit it then accepted), relisting it. Unlike the rejected flagged variant it never outlives the connection. **Not modelled.**
+- A tested claim key is held while tested or while its claimant keyset is (`Engine::holds_claimant`): its claimant keyset's X25519 key is kept in the proof.
+- A restore that loses this side's close leaves the peer holding it closed for good (issues/record-own-statements.md): the peer's close no longer re-marks.
 
 ## Rejected
 - **One credential per level** (as built) as the end state: still a slot with a replace rule; a third class (a claim key beside a sync proof) or a side switched back needs the next rule.

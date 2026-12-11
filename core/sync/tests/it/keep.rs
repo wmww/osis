@@ -448,7 +448,7 @@ fn served_outdated(w: &mut World, at: usize, to: usize, s: osis_blob::Unit, afte
     while w.now().0 < until && w.step_or_wake() {
         for (conn, peer) in w.links_of(at) {
             if let Some(m) = w.node(at).node.opens().members(conn).get(&s).filter(|_| peer == to) {
-                assert!(matches!(m.outdated, Some(osis_sync::opens::Outdated { at: Some(_), .. })), "node {to} is outdated at its epoch: {:?}", m.outdated);
+                assert!(m.outdated.as_ref().is_some_and(|o| !o.at.is_empty()), "node {to} is outdated at its epoch: {:?}", m.outdated);
                 ended += 1;
             }
         }

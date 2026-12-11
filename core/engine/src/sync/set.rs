@@ -334,7 +334,7 @@ impl Engine {
                 if i == at.len() {
                     c.heard_from = c.claim_keys.len();
                 }
-                c.claim_keys.extend(keys.into_iter().map(|(_, x)| (*sync, x)));
+                c.claim_keys.extend(keys.into_iter().map(|(k, x)| (*sync, k.map(|k| k.kem().public().x25519()), x)));
             }
         }
         if heard.is_empty() {
@@ -351,12 +351,25 @@ impl Engine {
 
     /// The claim keys a node keeping `s` in a blind store tests at `head`, where none of its sync secrets
     /// derives a head sync key (spec/sync-opens.md §4 Admissible, tests): of each holder it
-    /// reaches S's thing through (`claimants`), the public's among them, at each head step key.
-    pub fn unread_claim_keys(&mut self, s: &Unit, head: &osis_blob::Head) -> Result<Vec<SigningSecret>> {
+    /// reaches S's thing through (`claimants`), the public's among them, at each head step key;
+    /// each with the X25519 key of the claimant keyset it is derived from (none: the public's).
+    pub fn unread_claim_keys(&mut self, s: &Unit, head: &osis_blob::Head) -> Result<Vec<(Option<[u8; 32]>, SigningSecret)>> {
         let thing = self.unit_thing(s)?;
         let claimants = self.claimants(thing);
         let steps: Vec<[u8; 32]> = head.step_keys().copied().collect();
-        Ok(claimants.claim_keys(&mut self.core.claim_keys, s, &steps).into_iter().flatten().map(|(_, x)| x).collect())
+        Ok(claimants.claim_keys(&mut self.core.claim_keys, s, &steps).into_iter().flatten().map(|(k, x)| (k.map(|k| k.kem().public().x25519()), x)).collect())
+    }
+
+    /// Whether this node still holds the claimant keyset whose X25519 key is `holder` among those
+    /// it claims `s`'s thing through (none: the public's claim, while it tries it): what holding a
+    /// claim key it proved as a claimant reads (spec/sync-opens.md §4 Held).
+    pub fn holds_claimant(&mut self, s: &Unit, holder: Option<[u8; 32]>) -> Result<bool> {
+        let thing = self.unit_thing(s)?;
+        let c = self.claimants(thing);
+        Ok(match holder {
+            Some(h) => c.keys.iter().any(|k| k.kem().public().x25519() == h),
+            None => c.public || c.public_at_head,
+        })
     }
 
     /// The holders whose claims this node tries on `s`'s thing `thing` (spec/sync-opens.md §4

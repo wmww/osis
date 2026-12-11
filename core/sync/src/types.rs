@@ -76,7 +76,7 @@ pub fn class_of(h: Holding) -> SourceClass {
 }
 
 /// What a side opened S by (spec/sync-opens.md §4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Credential {
     /// The sync proof of this sync key.
     SyncProof([u8; 32]),

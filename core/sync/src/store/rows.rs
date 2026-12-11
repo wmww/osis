@@ -93,11 +93,10 @@ pub(crate) mod tag {
     pub(crate) const SEEN: u8 = b'd';
     pub(crate) const ROOM_AT: u8 = b'f';
     // opens: the record's own state (record-wide), the peer's filter by generation (record-wide),
-    // a member of the shared set, an open (record-wide, by sharing point)
+    // a member of the shared set
     pub(crate) const OPENS: u8 = b'R';
     pub(crate) const FILTER: u8 = b'F';
     pub(crate) const MEMBER: u8 = b'M';
-    pub(crate) const OPEN: u8 = b'O';
     // opens: an address the peer wants, not answered (record-wide, by address); the peer's
     // statements (spec/sync-opens.md §3): its open per sharing point, and per open the units it
     // names there with its class (record-wide, by sharing point and unit name, so no row keeps a
@@ -106,9 +105,9 @@ pub(crate) mod tag {
     pub(crate) const PEER_OPEN: u8 = b'P';
     pub(crate) const SAID: u8 = b'S';
     pub(crate) const STATED: u8 = b'Q';
-    // opens: the credential of an outdated open that served the peer out (record-wide, by sharing
-    // point; spec/sync-opens.md §6 Served out)
-    pub(crate) const SPENT: u8 = b'X';
+    // opens: `proven`, `served` and the open (record-wide, by sharing point; spec/sync-opens.md §4
+    // One open rule, §6 `served`)
+    pub(crate) const PROVEN: u8 = b'X';
     // opens: the record position (record-wide; spec/sync-opens.md §3 Record position)
     pub(crate) const RECORD_AT: u8 = b'i';
     // streams: the stream's cursor (record-wide), a member at it, where a member not at it
