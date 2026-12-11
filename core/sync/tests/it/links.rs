@@ -220,6 +220,26 @@ fn a_link_whose_sharer_never_answers_is_given_up() {
     assert_eq!(w.redeem(1, &link), Waiting::Done, "joined once redeemed again");
 }
 
+// spec/links.md §2 (Redeem steps 3-4): the join is written once K's keyset is here, which K's
+// unit brings after L's grant. A sharer whose keyset has not come (here, its blobs refused as
+// they arrive, `Core::open_fault`) leaves the redeem waiting: the join's refusal is that redeem's
+// alone, so the node stays open (else that order of arrival closed it at every step).
+#[test]
+fn a_redeem_whose_keyset_has_not_come_waits_with_the_node_open() {
+    use osis_schema::core_types::KEYS;
+    let (mut w, link) = redeeming(false);
+    // K's keyset: the commit writing its `keys.0` (its minting)
+    let e0 = w.engine(0);
+    let cs: Vec<_> = e0.commit_ids().into_iter().filter(|c| e0.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == link.k && a.ak == KEYS.name()))).collect();
+    let blobs = cs.iter().flat_map(|c| e0.commit_blobs(c).unwrap().to_vec()).collect();
+    w.engine(1).core.open_fault = blobs;
+    // to quiet, without `run`'s checks: a must-hold body is refused here
+    while w.step_or_wake() {}
+    assert_eq!(w.closes, 0, "no step failed");
+    assert!(w.engine(1).redeemable(&link), "L's grant is here");
+    assert_eq!(w.redeem(1, &link), Waiting::Pending, "no join without K's keyset");
+}
+
 // spec/links.md §2 (First contact): a sharer that answers within the follow time is joined
 // as ever: node 0 back just before it, node 1 joins.
 #[test]

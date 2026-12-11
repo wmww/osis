@@ -28,6 +28,7 @@
 //! never leave. This module keeps nothing durable of its own.
 
 use osis_engine::sync::Holding;
+use crate::types::FromEngine;
 use crate::types::Unit;
 use crate::types::Result;
 use osis_base::memo::{Effects, Feed, Stamped};
@@ -299,10 +300,10 @@ pub struct Live<'a, 'b> {
 
 impl Ground for Live<'_, '_> {
     fn held_added(&mut self, f: &mut Option<Feed<Unit>>) -> Result<Vec<Unit>> {
-        Ok(self.cx.engine.sync_held_added(f)?)
+        self.cx.engine.sync_held_added(f).local()
     }
     fn sync_held(&mut self, s: &Unit) -> Result<Option<Holding>> {
-        Ok(self.cx.engine.sync_held(s)?)
+        self.cx.engine.sync_held(s).local()
     }
     fn synced(&mut self, s: &Unit) -> Option<Holding> {
         self.cx.store.synced(s)
@@ -316,17 +317,17 @@ impl Ground for Live<'_, '_> {
         Ok(ids)
     }
     fn holder(&mut self, s: &Unit) -> Result<Option<Holding>> {
-        Ok(self.cx.engine.sync_holder(s)?)
+        self.cx.engine.sync_holder(s).local()
     }
     fn removal_waits(&mut self, s: &Unit) -> Result<bool> {
-        Ok(self.cx.engine.removal_waits_under(s)?)
+        self.cx.engine.removal_waits_under(s).local()
     }
     fn sourced(&mut self, s: &Unit) -> bool {
         self.status.sourced(s)
     }
     fn shred(&mut self, s: &Unit) -> Result<()> {
         let alone = self.cx.store.alone_under(s)?;
-        self.cx.engine.shredding(s, &alone)?;
+        self.cx.engine.shredding(s, &alone).local()?;
         self.cx.store.shred(s)
     }
     fn pass_seq(&mut self) -> u64 {
@@ -341,7 +342,7 @@ impl Ground for Live<'_, '_> {
     }
     /// `Engine::released`: the store's own entries of what it forgets go with it.
     fn release(&mut self, ts: &BTreeSet<Tid>) -> Result<()> {
-        Ok(self.cx.engine.released(ts)?)
+        self.cx.engine.released(ts).local()
     }
 }
 
@@ -349,10 +350,10 @@ impl Ground for Live<'_, '_> {
 /// entries there recorded so (`Store::elsewhere`, status's durable mark, spec/sync-status.md §2).
 /// Stamped reads.
 pub(crate) fn own_elsewhere(engine: &mut osis_engine::Engine, store: &crate::store::Store, s: &Unit) -> Result<bool> {
-    for c in engine.own_commits(s)?.iter() {
+    for c in engine.own_commits(s).local()?.iter() {
         let mut entries = 0;
         let mut held = false;
-        for b in engine.commit_blobs(c)?.iter() {
+        for b in engine.commit_blobs(c).local()?.iter() {
             if store.entry(s, b)?.is_some() {
                 entries += 1;
                 held |= store.elsewhere(s, b)?;

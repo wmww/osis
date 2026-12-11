@@ -1318,7 +1318,9 @@ impl Engine {
             self.resnapshot_fallen()?;
         }
         // finding what is due, each due timer and each leaving aspect is a unit
-        // (`Engine::take_units`): one faulting is set aside alone, until the next open
+        // (`Engine::take_units`): one failing is set aside alone, until the next open. Any
+        // failure but the store's: a timer runs on held data peers wrote, so only a store
+        // failure fails a tick (node-sync closes the node on it)
         let mut units = Vec::new();
         let r = self.run(|tx| {
             units = vec![TickUnit::Find];
@@ -1326,8 +1328,9 @@ impl Engine {
             units.extend(found.iter().cloned());
             tick_units(tx, found)
         });
+        let aside: fn(&crate::Error) -> bool = |e| !e.is_store();
         let r = match r {
-            Err(e) if e.is_fault() => self.split_units(units, e, tick_units, |e, u, err| {
+            Err(e) if aside(&e) => self.split_units(units, e, aside, tick_units, |e, u, err| {
                 let (commit, things) = match &u {
                     TickUnit::Find => (None, Vec::new()),
                     TickUnit::Timer((_, c, _, _)) => (Some(*c), Vec::new()),

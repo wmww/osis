@@ -15,6 +15,7 @@
 //! again for S each time a deposit of S changed: O(S's deposits), which its deposit budget bounds.
 
 use super::offers::{Offers, Target};
+use crate::types::FromEngine;
 use crate::types::Unit;
 use crate::types::Here;
 use crate::store::Store;
@@ -120,7 +121,7 @@ impl Held {
     /// Clears S's deposits past the bounds (spec/sync-deposits.md §2 Clearing deposits) when this
     /// node writes S.
     fn clear(&mut self, h: &mut Here<'_>, s: &Unit) -> Result<bool> {
-        if h.engine.signing_keys(s)?.stamp.is_none() {
+        if h.engine.signing_keys(s).local()?.stamp.is_none() {
             return Ok(false);
         }
         let mut idle = Vec::new();
@@ -208,19 +209,19 @@ pub enum Promotion {
 /// evidence is under S (`evidence_under`). The one judgement of it: read stamps by it, held keeps such a
 /// deposit from clearing.
 pub fn promotion(engine: &mut Engine, store: &Store, s: &Unit, c: &CommitId, b: &BlobId) -> Result<Promotion> {
-    if !store.holding(s).is_some_and(Holding::opens) || engine.signing_keys(s)?.stamp.is_none() {
+    if !store.holding(s).is_some_and(Holding::opens) || engine.signing_keys(s).local()?.stamp.is_none() {
         return Ok(Promotion::No);
     }
-    let ev = match engine.promotable(s, c)? {
+    let ev = match engine.promotable(s, c).local()? {
         Promote::Never => return Ok(Promotion::No),
         Promote::NotYet => return Ok(Promotion::Wait),
         Promote::Yes { evidence } => evidence,
     };
-    let need = engine.sync_bodies(c)?.get(&(*s, None)).map(|m| m.parts.clone()).unwrap_or_default();
+    let need = engine.sync_bodies(c).local()?.get(&(*s, None)).map(|m| m.parts.clone()).unwrap_or_default();
     let judged = |o: Arc<osis_engine::sync::BlobOf>| Judged { parts: o.parts.clone(), sealed: o.sealed.clone() };
     let mine = engine.blob_of(b).map(judged).unwrap_or_default();
     let mut others = Vec::new();
-    for x in engine.commit_blobs(c)?.iter().filter(|x| *x != b) {
+    for x in engine.commit_blobs(c).local()?.iter().filter(|x| *x != b) {
         if store.entry(s, x)?.is_some_and(|e| !e.deposited)
             && let Some(held) = engine.blob_of(x)
         {
@@ -244,14 +245,14 @@ fn evidence_under(engine: &mut Engine, store: &Store, s: &Unit, ev: &osis_engine
     let commits = ev.commits.iter().map(|(c, p)| (*c, Some(p))).chain(ev.headers.iter().map(|c| (*c, None)));
     for (c, parts) in commits {
         // what S carries of it, over its sync unit body and its certificate copies
-        let bodies = engine.sync_bodies(&c)?;
+        let bodies = engine.sync_bodies(&c).local()?;
         let carried: PartSet = bodies.iter().filter(|((x, _), _)| x == s).flat_map(|(_, m)| m.parts.iter().copied()).collect();
         if !bodies.keys().any(|(x, _)| x == s) {
             continue;
         }
         let mut held = PartSet::new();
         let mut any = false;
-        for x in engine.commit_blobs(&c)?.iter() {
+        for x in engine.commit_blobs(&c).local()?.iter() {
             if store.entry(s, x)?.is_some_and(|e| !e.deposited) {
                 any = true;
                 held.extend(engine.blob_parts(x).unwrap_or_default());

@@ -25,6 +25,7 @@
 //! key replacing it; not on S merely judged not stranded, which is also status not having judged
 //! it yet (a restart, a source reconnecting), and the report goes once per key.
 
+use crate::types::FromEngine;
 use crate::opens::Opens;
 use crate::types::Unit;
 use crate::session::{Incoming, RequestId, Sessions, To};
@@ -127,7 +128,7 @@ impl Reports {
     /// Drops what each S's report was sent to once S is no longer read here.
     fn forget_unread(&mut self, h: &mut Here<'_>) -> Result<()> {
         for s in self.read.due() {
-            let Some((_, false)) = self.read.try_settle(&s, || h.engine.read_credentials(&s).map(|c| c.is_some()))? else { continue };
+            let Some((_, false)) = self.read.try_settle(&s, || h.engine.read_credentials(&s).map(|c| c.is_some()).local())? else { continue };
             self.read.unwant(&s);
             self.sent.remove(&s);
             h.store.with_tx(|t| t.remove_local(&[ROWS, &s.to_bytes()[..]].concat(), Shred::No))?;
@@ -229,14 +230,15 @@ impl Reports {
         let sent = was.clone().filter(|x| x.key == key).unwrap_or(Sent { key, to: BTreeSet::new() });
         let mut keys = None;
         for conn in self.conns.clone() {
-            let proven = h.engine.proven(&opens.named(conn).claims, &osis_blob::Certificates::default())?;
-            let Some(acct) = h.engine.resealer_of(&s, &proven)? else { continue };
+            // the peer's claims: a refusal proves nothing there
+            let Some(proven) = h.engine.proven(&opens.named(conn).claims, &osis_blob::Certificates::default()).isolate()? else { continue };
+            let Some(acct) = h.engine.resealer_of(&s, &proven).local()? else { continue };
             if sent.to.contains(&acct) || self.out.values().any(|o| *o == (s, key, acct)) {
                 continue;
             }
             let k = match &keys {
                 Some(k) => k,
-                None => keys.insert(h.engine.holder_keys(&st.holder)?),
+                None => keys.insert(h.engine.holder_keys(&st.holder).local()?),
             };
             if let Some(id) = sessions.get_mut(conn).map(|x| x.request(To::Stranded, Msg::Stranded { id: 0, unit_tid: s.tid, holder: st.holder, keys: k.clone() })) {
                 osis_base::costs::count("stranded: sent", 1);

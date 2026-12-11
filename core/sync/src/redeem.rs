@@ -44,6 +44,7 @@
 //! Pairing (notes/accounts.md) hands over the account's locator: redeemed like any, so a
 //! node paired and restarted before it entered the account still dials the pairer.
 
+use crate::types::FromEngine;
 use crate::types::{Cx, Here, Result, Unit, Waiting};
 use osis_base::memo::{Effects, Stamped};
 use osis_base::{CommitId, Tid, Time};
@@ -76,7 +77,7 @@ fn link_hints(link: &ShareLink) -> Vec<DialHint> {
 /// A redeem's durable row (`r/`, keyed by K or a locator's target), either kind of link:
 /// `[joined: 0 | 1 commit][since][joiner][link text]`.
 fn encode_row(link: &Link, since: Time, joiner: &Tid, joined: Option<CommitId>) -> Result<Vec<u8>> {
-    let text = link.to_text().map_err(|_| crate::types::Error::NotBuilt("link text"))?;
+    let text = link.to_text().map_err(|_| crate::types::Error::Fault("link text"))?;
     let joined = joined.map_or(vec![0], |c| [&[1u8][..], &c.0].concat());
     Ok([joined, since.0.to_be_bytes().to_vec(), joiner.as_bytes().to_vec(), text.into_bytes()].concat())
 }
@@ -259,7 +260,7 @@ impl Redemptions {
     }
 
     fn follow(&mut self, h: &mut Here<'_>, k: Tid, p: Pending) -> Result<()> {
-        h.engine.follow_link(&p.link)?;
+        h.engine.follow_link(&p.link).local()?;
         self.follows += 1;
         match p.joined {
             None => self.ready.want(k),
@@ -316,7 +317,7 @@ impl Redemptions {
 
     fn follow_locator(&mut self, h: &mut Here<'_>, p: LocatorPending) -> Result<()> {
         let t = p.link.target;
-        h.engine.follow_locator(&p.link)?;
+        h.engine.follow_locator(&p.link).local()?;
         self.follows += 1;
         self.hints.insert(t, p.link.peers.clone());
         self.locators.insert(t, p);
@@ -384,7 +385,7 @@ impl Redemptions {
             }
             // kept wanted until the join is written: a refused write (K's keyset not here yet, or
             // what the link's admin wrote) is tried again at the next change of what it read
-            let Some(c) = crate::life::isolate(h.engine.redeem(&link, &joiner, link.single_use))?.and_then(|d| d.commits.first().copied()) else { continue };
+            let Some(c) = h.engine.redeem(&link, &joiner, link.single_use).isolate()?.and_then(|d| d.commits.first().copied()) else { continue };
             self.ready.unwant(&k);
             let p = Pending { link, since, joiner, joined: Some(c) };
             let row = p.encode()?;

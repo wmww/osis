@@ -498,7 +498,6 @@ fn sync_store(store: &Store, cfg: &Config, salt: u64) -> Result<osis_sync::Store
 pub(crate) fn sync_err(e: osis_sync::Error) -> Error {
     match e {
         osis_sync::Error::Engine(e) => e.into(),
-        osis_sync::Error::NotBuilt(_) => Error::NotBuilt,
         e => Error::Storage(e.to_string()),
     }
 }

@@ -11,7 +11,7 @@ use osis_store::Fault;
 use osis_sync::driver::dials::{DISCOVERED_KEEP, Dials, Peers, State, Why};
 use osis_sync::driver::{MAX_PEERS, REDIAL_MS};
 use osis_sync::session::DIAL_TIMEOUT_MS;
-use osis_sync::types::{ConnId, Entry};
+use osis_sync::types::{ConnId, Entry, Input};
 use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
@@ -236,7 +236,7 @@ const SID: Unit = Unit { tid: Tid::from_bytes([7; 15]), kind: osis_blob::UnitKin
 // nothing (a connection coming up closes at once). Opened again, it does what failed.
 #[test]
 fn a_failed_write_closes_the_node() {
-    use osis_sync::types::{Input, Out};
+    use osis_sync::types::Out;
     let mut w = two_nodes();
     let to = w.address(1);
     w.apply_as(0, vec![Out::Dial(ConnId(1), to)]);
@@ -296,6 +296,58 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     assert_eq!(e.pending().into_iter().find(|(x, _)| *x == c).map(|(_, r)| r), Some(Reason::Fault));
     let told = rx.try_iter().any(|e| matches!(e, Event::Diagnostic(d) if d.kind == DiagnosticKind::Fault && d.commit == Some(c)));
     assert!(told, "reported");
+}
+
+/// `three(Gives::Reads, 1)` with a write at node 0 of `v` under `ak`: the commit.
+fn write_at_0(w: &mut World, t: Tid, ak: &str, v: &str) -> osis_base::CommitId {
+    use osis_base::{Ak, Value};
+    w.write(0, |e| {
+        let mut m = osis_engine::Mutation::new();
+        m.set(t, &Ak::new(ak).unwrap(), &Value::Str(v.into())).unwrap();
+        e.commit(m).unwrap().unwrap()
+    })
+}
+
+/// Node 2's value of `ak` on `t`.
+fn at_2(w: &mut World, t: Tid, ak: &str) -> Option<osis_base::Value> {
+    w.engine(2).get(&t, &osis_base::Ak::new(ak).unwrap()).unwrap()
+}
+
+// spec: none (notes/sync-driver.md, Failures): only a local fault fails a
+// step. Bytes a peer sends that decode to no frame close that connection alone: the node stays
+// open, and what is written after reaches it.
+#[test]
+fn a_malformed_frame_closes_its_connection_alone() {
+    use crate::harness::history::{Gives, three};
+    let (mut w, t, _) = three(Gives::Reads, 1);
+    let conns = w.links_of(2);
+    let (conn, _) = conns[0];
+    w.deliver(2, Input::Bytes { conn, bytes: vec![0xff; 64] });
+    assert!(!w.links_of(2).iter().any(|(c, _)| *c == conn), "that connection closed");
+    assert!(!w.engine(2).closed(), "the node open");
+    assert!(conns[1..].iter().all(|c| w.links_of(2).contains(c)), "its other connections up");
+    write_at_0(&mut w, t, "u:w.0", "after");
+    w.run();
+    assert_eq!(w.closes, 0, "no step failed");
+    assert_eq!(at_2(&mut w, t, "u:w.0"), Some(osis_base::Value::Str("after".into())));
+}
+
+// spec: none (notes/sync-driver.md, Failures): only a local fault fails a step. An entry whose
+// opening the engine refuses with no store failure (planted, as a refusal of a peer's bytes) is
+// left unopened: the node stays open and takes what comes after (else the step failed and
+// closed the node, and every step after it, at each open).
+#[test]
+fn a_refused_entry_is_set_aside_and_sync_goes_on() {
+    use crate::harness::history::{Gives, three};
+    let (mut w, t, _) = three(Gives::Reads, 1);
+    let c = write_at_0(&mut w, t, "u:v.0", "refused");
+    let blobs = w.engine(0).commit_blobs(&c).unwrap();
+    w.engine(2).core.open_fault = blobs.iter().copied().collect();
+    write_at_0(&mut w, t, "u:w.0", "after");
+    w.run();
+    assert_eq!(w.closes, 0, "no step failed");
+    assert_eq!(at_2(&mut w, t, "u:w.0"), Some(osis_base::Value::Str("after".into())));
+    assert_ne!(at_2(&mut w, t, "u:v.0"), Some(osis_base::Value::Str("refused".into())), "the refused entry is not opened");
 }
 
 // a failed step sends nothing it queued (notes/sync-driver.md, Failures): here a listener's

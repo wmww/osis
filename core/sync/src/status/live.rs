@@ -1,6 +1,7 @@
 //! The product's ground: the engine's facade, the store, opens, streams, read and unread.
 
 use super::{Ground, Net};
+use crate::types::FromEngine;
 use crate::types::Unit;
 use crate::opens::Opens;
 use crate::read::{Read, Verdict};
@@ -127,13 +128,13 @@ impl Ground for Live<'_, '_> {
         self.opens.records_holding(self.cx.store, s)
     }
     fn own_commits(&mut self, s: &Unit) -> Result<Arc<BTreeSet<CommitId>>> {
-        Ok(self.cx.engine.own_commits(s)?)
+        self.cx.engine.own_commits(s).local()
     }
     fn own_feed(&mut self) -> osis_engine::sync::OwnFeed {
         self.cx.engine.own_feed()
     }
     fn follow_own(&mut self) -> Result<()> {
-        Ok(self.cx.engine.follow_own()?)
+        self.cx.engine.follow_own().local()
     }
     fn own_has(&mut self, s: &Unit, c: &CommitId) -> bool {
         self.cx.engine.own_has(s, c)
@@ -146,7 +147,7 @@ impl Ground for Live<'_, '_> {
     }
     fn commit_entries(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
         let mut out = Vec::new();
-        for b in self.cx.engine.commit_blobs(c)?.iter() {
+        for b in self.cx.engine.commit_blobs(c).local()?.iter() {
             if self.cx.store.entry(s, b)?.is_some() {
                 out.push(*b);
             }
@@ -155,8 +156,8 @@ impl Ground for Live<'_, '_> {
     }
     fn other_bodies(&mut self, s: &Unit, c: &CommitId) -> Result<Vec<BlobId>> {
         let mut out = Vec::new();
-        for b in self.cx.engine.commit_blobs(c)?.iter() {
-            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.holds_body(s, b)? {
+        for b in self.cx.engine.commit_blobs(c).local()?.iter() {
+            if self.cx.store.entry(s, b)?.is_none() && self.cx.engine.holds_body(s, b).local()? {
                 out.push(*b);
             }
         }
@@ -181,10 +182,10 @@ impl Ground for Live<'_, '_> {
         self.cx.engine.counts_for_leave(c, node.as_ref())
     }
     fn removal_done(&mut self, c: &CommitId) -> Result<()> {
-        Ok(self.cx.engine.removal_done(c)?)
+        self.cx.engine.removal_done(c).local()
     }
     fn pass_wanted(&mut self, s: &Unit) -> Result<Option<u64>> {
-        Ok(self.cx.engine.pass_wanted(s)?)
+        self.cx.engine.pass_wanted(s).local()
     }
     fn module_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::new(self.read.passes_wanted())
@@ -193,24 +194,24 @@ impl Ground for Live<'_, '_> {
         Arc::new(self.leave.passes_wanted())
     }
     fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<osis_engine::sync::Stranding>>> {
-        Ok(self.cx.engine.stranded(s)?.map(Arc::new))
+        Ok(self.cx.engine.stranded(s).local()?.map(Arc::new))
     }
     fn begin_pass(&mut self) -> u64 {
         self.cx.engine.begin_pass()
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
-        self.cx.engine.note_complete_pass(s, began)?;
+        self.cx.engine.note_complete_pass(s, began).local()?;
         // what a complete pass's end decides (spec/keys.md §14 Complete pass): the
         // engine re-seals, adds history and makes S's thing's owed rotations once every unit
         // of it had one
         // a refusal (a holder's keys as a peer sent them) is that upkeep's alone: the next complete
         // pass runs it again
-        if let Some(t) = self.cx.engine.unit_thing(s)? {
-            crate::life::isolate(self.cx.engine.upkeep(&t))?;
+        if let Some(t) = self.cx.engine.unit_thing(s).local()? {
+            self.cx.engine.upkeep(&t).isolate()?;
         }
         Ok(())
     }
     fn passes_in_flight(&mut self, at: &BTreeSet<u64>) -> Result<()> {
-        Ok(self.cx.engine.passes_in_flight(at)?)
+        self.cx.engine.passes_in_flight(at).local()
     }
 }

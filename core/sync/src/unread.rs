@@ -16,6 +16,7 @@
 //! State: `kept` (per S: stranded, credentials), which `opens` and `status` read stamped.
 //! Nothing durable of its own: a start settles every key once.
 
+use crate::types::FromEngine;
 use crate::types::{Cx, Result};
 use crate::types::Unit;
 use osis_base::memo::{Effects, Stamped};
@@ -187,12 +188,14 @@ fn judge_s(cx: &mut Cx, s: &Unit) -> Result<Kept> {
     for b in cx.store.head_bound_entries(s)? {
         let (Some(e), Some(bytes)) = (cx.store.entry(s, &b)?, crate::store::blob_bytes(cx.engine, cx.store, &b)?) else { continue };
         let pages = crate::store::page_bytes(cx.engine, cx.store, &bytes)?;
-        took |= !matches!(cx.engine.take_unread_entry(s, &b, &e.wrap, &bytes, &pages)?, osis_engine::sync::Opened::NotOpen);
+        // a peer's entry: a refusal takes nothing
+        took |= cx.engine.take_unread_entry(s, &b, &e.wrap, &bytes, &pages).isolate()?.is_some_and(|o| !matches!(o, osis_engine::sync::Opened::NotOpen));
         took |= cx.engine.kept_sync_secrets(s).iter().any(|(_, x)| head_keys.contains(&osis_crypto::role_key(RoleKey::Sync, x).verifying_key().to_bytes()));
         if took {
             break;
         }
     }
-    let claims = if took { Vec::new() } else { cx.engine.unread_claim_keys(s, &head)? };
+    // the head is a peer's: a refusal tests no claim key
+    let claims = if took { Vec::new() } else { cx.engine.unread_claim_keys(s, &head).isolate()?.unwrap_or_default() };
     Ok(judge(&Judged { secrets: &cx.engine.kept_sync_secrets(s), head: Some(&head), claims: &claims }))
 }

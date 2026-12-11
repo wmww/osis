@@ -2,7 +2,7 @@
 
 use osis_base::{Classified, CommitId, ErrorClass, Role, Tid};
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub enum Error {
     Store(osis_store::Error),
     /// A commit, chunk tree, unit object or blob failed to decode, verify, read or write

@@ -28,7 +28,7 @@ use super::Net;
 use crate::types::Unit;
 use crate::store::{Source, Store};
 use crate::session::RequestId;
-use crate::types::{ConnId, Result, SourceClass};
+use crate::types::{ConnId, FromEngine, Result, SourceClass};
 use osis_base::{BlobId, Mono};
 use osis_base::memo::Effects;
 use crate::types::SrcHead;
@@ -63,10 +63,10 @@ pub trait Judge {
 
 impl Judge for osis_engine::Engine {
     fn deposit_key(&mut self, s: &Unit) -> Result<Option<SigningSecret>> {
-        Ok(self.signing_keys(s)?.deposit)
+        Ok(self.signing_keys(s).local()?.deposit)
     }
     fn head_deposit_key(&mut self, s: &Unit, head: &SrcHead) -> Result<Option<SigningSecret>> {
-        Ok(self.read_credentials(s)?.and_then(|c| head.sync.iter().find_map(|(k, _)| c.at(&k.to_bytes())).and_then(|h| h.deposit.clone())))
+        Ok(self.read_credentials(s).local()?.and_then(|c| head.sync.iter().find_map(|(k, _)| c.at(&k.to_bytes())).and_then(|h| h.deposit.clone())))
     }
     fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {
         osis_engine::Engine::role_entry(self, s, b)

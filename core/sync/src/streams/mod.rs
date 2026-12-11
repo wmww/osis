@@ -52,7 +52,7 @@ use crate::types::Unit;
 use crate::read::Ask;
 use crate::session::{Incoming, Sessions, To};
 use crate::store::{Source, Store};
-use crate::types::{ConnId, Cx, Entry, Position, RecordId, Result};
+use crate::types::{ConnId, Cx, Entry, Error, FromEngine, Position, RecordId, Result};
 use osis_base::memo::{Stamped, StampedSet};
 use osis_base::{BlobId, Mono, Time};
 use osis_engine::Engine;
@@ -271,8 +271,8 @@ pub struct Streams {
     pulls_sent: u64,
     /// Relay-only blobs taken, per unit until their expiry, and each S's relay rate.
     relays: osis_proto::RelayGate,
-    /// A store failure this step met: `settle` fails the step with it.
-    fault: Option<osis_store::Error>,
+    /// A local fault this step met: `settle` fails the step with it.
+    fault: Option<Error>,
     work: Work,
     /// Sources whose connection ended keeping stops of members closed on it, which go at the
     /// next tick (spec/sync-opens.md §6 Positions).
@@ -603,7 +603,7 @@ impl Streams {
             self.track(ctx, c);
         }
         if let Some(e) = self.fault.take() {
-            return Err(e.into());
+            return Err(e);
         }
         Ok(acted)
     }
@@ -623,11 +623,10 @@ impl Streams {
         self.untell_full(&shredded);
     }
 
-    /// Notes a store failure (or an engine's broken invariant, its text kept): the step fails at
-    /// the next settle.
+    /// Notes a local fault: the step fails at the next settle.
     fn failed(&mut self, r: Result<()>) {
         if let Err(e) = r {
-            self.fault.get_or_insert(e.into_store("streams: store"));
+            self.fault.get_or_insert(e);
         }
     }
 }
@@ -686,16 +685,18 @@ impl Ground for EngineGround<'_> {
 
     fn take_unread(&mut self, store: &crate::store::Store, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<Opening> {
         let pages = crate::store::page_bytes(self.engine, store, bytes)?;
-        let o = self.engine.take_unread_entry(s, &e.blob, &e.wrap, bytes, &pages).map_err(Into::into);
+        // a peer's entry: a refusal leaves it unopened (`store::open_entry`)
+        let o = self.engine.take_unread_entry(s, &e.blob, &e.wrap, bytes, &pages).isolate().map(|o| o.unwrap_or(Opened::NotOpen));
         opened(self.engine, &e.blob, o)
     }
 
     fn own_relays(&mut self) -> Result<Vec<osis_engine::sync::Relay>> {
-        Ok(self.engine.take_relays(&mut *self.rng)?)
+        self.engine.take_relays(&mut *self.rng).local()
     }
 
     fn open_relay(&mut self, s: &Unit, e: &Entry, bytes: &[u8]) -> Result<osis_engine::sync::RelayOpened> {
-        Ok(self.engine.open_relay(s, &e.blob, &e.wrap, bytes)?)
+        // a peer's blob: a refusal drops it, passed on to nobody
+        Ok(self.engine.open_relay(s, &e.blob, &e.wrap, bytes).isolate()?.unwrap_or(osis_engine::sync::RelayOpened::Bad))
     }
 
     fn stamp(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Option<osis_proto::Stamp> {
@@ -745,26 +746,27 @@ impl Ground for EngineGround<'_> {
 
     fn want(&mut self, store: &crate::store::Store, s: &Unit, c: &osis_base::CommitId) -> Result<Option<Given>> {
         let id = osis_engine::sync::BodyId::unit(*c);
-        let Some(meta) = self.engine.sync_body(s, &id)? else { return Ok(None) };
-        let blobs = self.engine.commit_blobs(c)?;
+        let Some(meta) = self.engine.sync_body(s, &id).local()? else { return Ok(None) };
+        let blobs = self.engine.commit_blobs(c).local()?;
         let mut held = Vec::new();
         for b in blobs.iter() {
             let Some(bytes) = crate::store::blob_bytes(self.engine, store, b)? else { continue };
             if let Some(e) = store.entry(s, b)?
-                && self.engine.blob_body(s, b)? == Some(id)
+                && self.engine.blob_body(s, b).local()? == Some(id)
                 && self.engine.body_held_by(&meta, b)
             {
                 return Ok(Some((bytes, e.wrap, e.stamp)));
             }
             // a genuine blob under any unit: its sections go into a fresh encryption as they came
             for x in store.naming(b)? {
-                if self.engine.blob_body(&x, b)?.is_some() && let Some(e) = store.entry(&x, b)? {
+                if self.engine.blob_body(&x, b).local()?.is_some() && let Some(e) = store.entry(&x, b)? {
                     held.push(osis_engine::sync::HeldBlob { unit: x, wrap: e.wrap, bytes });
                     break;
                 }
             }
         }
-        Ok(self.engine.seal_body(s, &id, &held, &mut *self.rng)?.map(|(sealed, wrap)| (sealed.blob, wrap, None)))
+        // sections as peers sent them: a refusal (one too large, say) gives nothing
+        Ok(self.engine.seal_body(s, &id, &held, &mut *self.rng).isolate()?.flatten().map(|(sealed, wrap)| (sealed.blob, wrap, None)))
     }
 }
 

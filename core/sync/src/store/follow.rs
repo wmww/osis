@@ -5,6 +5,7 @@
 //! and the entries carrying a commit that pends here (`Carriers`).
 
 use super::Store;
+use crate::types::FromEngine;
 use crate::types::Unit;
 use osis_base::Tid;
 use crate::set::SyncsFollow;
@@ -68,7 +69,7 @@ impl Awaited {
     fn moved(&mut self, engine: &mut Engine) -> Result<BTreeSet<BlobId>> {
         let mut out: BTreeSet<BlobId> = self.unnoted.removed().into_iter().chain(self.noted.added()).collect();
         for c in self.unheld.removed().into_iter().chain(self.unpending.removed()).chain(self.held.added()).chain(self.pending.added()) {
-            out.extend(engine.commit_blobs(&c)?.iter().copied());
+            out.extend(engine.commit_blobs(&c).local()?.iter().copied());
         }
         Ok(out)
     }
@@ -151,7 +152,7 @@ struct Carriers {
 /// (`Engine::regenerate`, notes/slim-design.md B), else as the store keeps them. The one way sync
 /// reads a blob's bytes.
 pub fn blob_bytes(engine: &mut Engine, store: &Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
-    if let Some(v) = engine.regenerate(b)? {
+    if let Some(v) = engine.regenerate(b).local()? {
         return Ok(Some(v));
     }
     store.kept_bytes(b)
@@ -168,10 +169,11 @@ pub fn page_bytes(engine: &mut Engine, store: &Store, bytes: &[u8]) -> Result<Ve
     Ok(out)
 }
 
-/// `Engine::open_entry` of entry `b` of read S. The one way sync opens an entry.
+/// `Engine::open_entry` of entry `b` of read S. The one way sync opens an entry. Its bytes are
+/// a peer's: a refusal (no store failure) leaves it unopened, opened again as a parked entry is.
 pub(crate) fn open_entry(engine: &mut Engine, store: &Store, s: &Unit, b: &BlobId, wrap: &crate::types::Wrap, bytes: &[u8]) -> Result<Opened> {
     let pages = page_bytes(engine, store, bytes)?;
-    Ok(engine.open_entry(s, b, wrap, bytes, &pages)?)
+    Ok(engine.open_entry(s, b, wrap, bytes, &pages).isolate()?.unwrap_or(Opened::NotOpen))
 }
 
 /// `open_entry` of held entry `b` of S opened again: one opening bad now (a blob opened before
@@ -203,12 +205,12 @@ pub(crate) fn release(engine: &mut Engine, store: &Store, c: &CommitId) -> Resul
     if !engine.entry_carried(c) {
         return Ok(());
     }
-    for b in engine.commit_blobs(c)?.iter() {
+    for b in engine.commit_blobs(c).local()?.iter() {
         if store.named(b)? {
             return Ok(());
         }
     }
-    engine.release_entry(c)?;
+    engine.release_entry(c).local()?;
     Ok(())
 }
 
@@ -220,7 +222,7 @@ impl Carriers {
                 for b in f.added() {
                     engine.forget_carrier(&b);
                     if !store.named(&b)? {
-                        engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty())?;
+                        engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty()).local()?;
                     }
                     if let Some(c) = engine.blob_commit(&b) {
                         release(engine, store, &c)?;
@@ -247,7 +249,7 @@ impl Carriers {
         };
         for c in wanted {
             let Some(n) = engine.redeliver_naming(&c) else { continue };
-            match reopen(engine, store, &c).and_then(|a| engine.redelivered(&c, n).map_err(Into::into).map(|()| a)) {
+            match reopen(engine, store, &c).and_then(|a| engine.redelivered(&c, n).local().map(|()| a)) {
                 Ok(a) => acted |= a,
                 Err(e) => {
                     self.redeliver = None;
@@ -304,7 +306,7 @@ impl Follow {
                     let naming = store.naming(&b)?;
                     osis_base::costs::count("store: entries re-parked as held moved", naming.len() as u64);
                     if naming.is_empty() {
-                        engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty())?;
+                        engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty()).local()?;
                     }
                     for s in naming {
                         park_read(engine, store, &self.read, &mut self.parked, &mut self.creds, s, b)?;
@@ -329,7 +331,7 @@ impl Follow {
                 // read no more: its complete passes and record blobs go with it (a pass of it
                 // again when read again)
                 if !now.is_some_and(|h| h.opens()) {
-                    engine.forget_read(s)?;
+                    engine.forget_read(s).local()?;
                 }
             }
             if now.is_some_and(|h| h.opens()) {
@@ -348,7 +350,7 @@ impl Follow {
             }
         }
         if !self.caps.due().is_empty()
-            && let Some((_, c)) = self.caps.try_settle(&(), || engine.caps())?
+            && let Some((_, c)) = self.caps.try_settle(&(), || engine.caps().local())?
         {
             store.set_caps(&c);
             acted = true;
@@ -357,7 +359,7 @@ impl Follow {
             // a head this node judges no more (a hint: no current sync secret held) leaves the
             // store's as it stands; one blocked whole (no epoch covering every departure known)
             // is served, naming no key (spec/sync-store.md §3 Head)
-            let r = self.heads.try_settle(&(s, t), || Ok::<_, osis_engine::Error>(engine.unit_head(&t)?.filter(|o| o.established).map(|o| o.head.clone())))?;
+            let r = self.heads.try_settle(&(s, t), || Ok::<_, crate::types::Error>(engine.unit_head(&t).local()?.filter(|o| o.established).map(|o| o.head.clone())))?;
             if let Some((_, Some(h))) = r {
                 store.serve_head(&s, &h)?;
                 acted = true;
@@ -387,8 +389,8 @@ impl Follow {
             let r = self.creds.try_settle(&a, || match a {
                 Awaits::Sync(s) => {
                     let whole = read.contains(&s) && engine.held_whole(&s.tid);
-                    let claims = engine.read_credentials(&s)?.map(|c| c.claim_keys.iter().map(|(_, k)| k.verifying_key().to_bytes()).collect()).unwrap_or_default();
-                    engine.opening_secrets(&s).map(|v| (whole, v, claims))
+                    let claims = engine.read_credentials(&s).local()?.map(|c| c.claim_keys.iter().map(|(_, k)| k.verifying_key().to_bytes()).collect()).unwrap_or_default();
+                    engine.opening_secrets(&s).map(|v| (whole, v, claims)).local()
                 }
                 Awaits::Thing(t) => Ok(engine.section_keys(&t)).map(|(w, v)| (w, v, Vec::new())),
             })?;
@@ -416,7 +418,7 @@ impl Follow {
             }
         }
         if !wanted.is_empty() {
-            engine.put_blobs(wanted)?;
+            engine.put_blobs(wanted).local()?;
             acted = true;
         }
         acted |= self.carriers.settle(engine, store)?;
@@ -468,7 +470,7 @@ impl Follow {
 /// Whether one opened.
 fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> {
     let mut opened = false;
-    for b in engine.commit_blobs(c)?.iter() {
+    for b in engine.commit_blobs(c).local()?.iter() {
         let Some(bytes) = blob_bytes(engine, store, b)? else { continue };
         for s in store.naming(b)? {
             let Some(e) = store.entry(&s, b)? else { continue };

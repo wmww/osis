@@ -1121,6 +1121,11 @@ pub struct Core {
     /// full (`apply::ingest_blob`). Not carried over a reload.
     #[doc(hidden)]
     pub apply_fault: Option<CommitId>,
+    /// Tests (osis-sync's): opening these blobs as entries (`Engine::open_entry`,
+    /// `take_unread_entry`) refuses every time, with no store failure: a refusal of a peer's
+    /// bytes. Not carried over a reload.
+    #[doc(hidden)]
+    pub open_fault: BTreeSet<BlobId>,
     /// Tests: a transaction doing this work (`EndFault`) faults at its end, every time, outside
     /// any step (as end work or a round's shared part erring would). Not carried over a reload.
     #[cfg(test)]
@@ -2085,6 +2090,7 @@ impl Core {
             #[cfg(test)]
             step_fault: _,
             apply_fault: _,
+            open_fault: _,
             #[cfg(test)]
             end_fault: _,
             #[cfg(test)]
@@ -2324,6 +2330,7 @@ impl Core {
             #[cfg(test)]
             step_fault: None,
             apply_fault: None,
+            open_fault: BTreeSet::new(),
             #[cfg(test)]
             end_fault: None,
             #[cfg(test)]
@@ -3043,7 +3050,7 @@ impl Engine {
     pub(crate) fn take_units<U: Clone, T>(&mut self, units: Vec<U>, taken: bool, mut take: impl FnMut(&mut Tx<'_>, Vec<U>) -> Result<T>, aside: impl FnMut(&mut Engine, U, Error) -> Result<()>) -> Result<Vec<T>> {
         self.in_step(|e| {
             let r = match e.run(|tx| take(tx, units.clone())) {
-                Err(err) if err.is_fault() => e.split_units(units, err, take, aside),
+                Err(err) if err.is_fault() => e.split_units(units, err, Error::is_fault, take, aside),
                 r => r.map(|v| vec![v]),
             };
             e.shut |= taken && r.is_err();
@@ -3060,15 +3067,15 @@ impl Engine {
     }
 
     /// `take_units` past a transaction taking `units` together that failed for `fault`: each
-    /// taken alone (`alone`), set aside where that faults.
-    pub(crate) fn split_units<U: Clone, T>(&mut self, units: Vec<U>, fault: Error, mut take: impl FnMut(&mut Tx<'_>, Vec<U>) -> Result<T>, mut aside: impl FnMut(&mut Engine, U, Error) -> Result<()>) -> Result<Vec<T>> {
+    /// taken alone (`alone`), set aside where that fails as `aside_if` says.
+    pub(crate) fn split_units<U: Clone, T>(&mut self, units: Vec<U>, fault: Error, aside_if: fn(&Error) -> bool, mut take: impl FnMut(&mut Tx<'_>, Vec<U>) -> Result<T>, mut aside: impl FnMut(&mut Engine, U, Error) -> Result<()>) -> Result<Vec<T>> {
         // one unit too: taken together it did the work of the commits it woke
         let mut out = Vec::new();
         let mut told = false;
         for u in units {
             match self.alone(|e| e.run(|tx| take(tx, vec![u.clone()]))) {
                 Ok(v) => out.push(v),
-                Err(e) if e.is_fault() => {
+                Err(e) if aside_if(&e) => {
                     aside(self, u, e)?;
                     told = true;
                 }

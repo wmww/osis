@@ -193,38 +193,47 @@ impl<'a> Here<'a> {
     }
 }
 
-/// Sync's errors.
-#[derive(Debug)]
+/// Sync's error: a local fault, the one thing that fails a step and closes the node
+/// (`Node::handle`). Invariant (security): nothing a peer sends, nor the order it arrives in,
+/// makes one. A peer's malformed or refused message closes at most its connection; an item
+/// the engine refuses for what peers wrote, or for what has not arrived yet, is set aside
+/// until what it read moves. So no engine error becomes one implicitly: each engine call says
+/// which it is (`FromEngine`), and peer bytes never reach a store write unbounded (osis-proto's
+/// limits).
+#[derive(Clone, Debug)]
 pub enum Error {
-    /// A part of sync not built yet, named.
-    NotBuilt(&'static str),
-    Engine(osis_engine::Error),
+    /// Local storage failed: the sync store's, or the engine's (`osis_engine::Error::is_store`).
     Store(osis_store::Error),
-    Proto(osis_proto::Error),
+    /// The engine's own storage failed, or one of its invariants broke on this node's own state.
+    Engine(osis_engine::Error),
+    /// A broken invariant of sync's own.
+    Fault(&'static str),
 }
 
 osis_base::impl_error!(Error {
-    NotBuilt(m) => ("sync not built: {m}"),
-    Engine(e) => ("{e}"),
     Store(e) => ("store: {e}"),
-    Proto(e) => ("protocol: {e}"),
+    Engine(e) => ("{e}"),
+    Fault(m) => ("sync fault: {m}"),
 });
 
 impl Error {
-    /// As a store failure: a store's own (or the engine's), an engine's broken invariant with its
-    /// text, else `Corrupt(what)`.
+    /// Local storage failed (else a broken invariant: a bug).
+    pub fn is_store(&self) -> bool {
+        match self {
+            Error::Store(_) => true,
+            Error::Engine(e) => e.is_store(),
+            Error::Fault(_) => false,
+        }
+    }
+
+    /// As a store error, for an interface that takes only those (the ciphertext door): a
+    /// store's own, or `Corrupt` with the fault's text where it has one.
     pub fn into_store(self, what: &'static str) -> osis_store::Error {
         match self {
             Error::Store(e) | Error::Engine(osis_engine::Error::Store(e)) => e,
-            Error::Engine(osis_engine::Error::Corrupt(m)) => osis_store::Error::Corrupt(m),
-            _ => osis_store::Error::Corrupt(what),
+            Error::Engine(osis_engine::Error::Corrupt(m)) | Error::Fault(m) => osis_store::Error::Corrupt(m),
+            Error::Engine(_) => osis_store::Error::Corrupt(what),
         }
-    }
-}
-
-impl From<osis_engine::Error> for Error {
-    fn from(e: osis_engine::Error) -> Error {
-        Error::Engine(e)
     }
 }
 
@@ -234,9 +243,44 @@ impl From<osis_store::Error> for Error {
     }
 }
 
-impl From<osis_proto::Error> for Error {
-    fn from(e: osis_proto::Error) -> Error {
-        Error::Proto(e)
+/// How sync takes an engine call's outcome: the one way an engine error enters sync, so each
+/// call site says whether a peer can cause its refusal.
+pub(crate) trait FromEngine<T> {
+    /// A call over this node's own state alone (what it wrote, what it judged, its own
+    /// records): no peer's data or arrival order makes it refuse, so any error fails the step.
+    fn local(self) -> Result<T>;
+    /// A call a peer's data or arrival order can make refuse (what a peer wrote or sent, what
+    /// has not arrived yet): a store failure fails the step; any other refusal is this item's
+    /// alone, `None`, left to the next move of what it read.
+    fn isolate(self) -> Result<Option<T>>;
+}
+
+impl<T> FromEngine<T> for std::result::Result<T, osis_engine::Error> {
+    fn local(self) -> Result<T> {
+        self.map_err(Error::Engine)
+    }
+
+    fn isolate(self) -> Result<Option<T>> {
+        match self {
+            Ok(v) => Ok(Some(v)),
+            Err(e) if e.is_store() => Err(Error::Engine(e)),
+            Err(_) => Ok(None),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::unwrap_used)]
+    use super::FromEngine;
+
+    // spec: none (the step's failure, notes/sync-driver.md Failures): a refusal a peer can
+    // cause is its item's alone; only a store failure goes up
+    #[test]
+    fn an_isolated_refusal_is_its_items_unless_the_store_failed() {
+        assert_eq!(Ok::<u8, osis_engine::Error>(1).isolate().unwrap(), Some(1));
+        assert_eq!(Err::<u8, _>(osis_engine::Error::Misuse("one thing")).isolate().unwrap(), None);
+        assert!(Err::<u8, _>(osis_engine::Error::Store(osis_store::Error::Corrupt("disk"))).isolate().is_err());
     }
 }
 

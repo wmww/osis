@@ -65,7 +65,7 @@ fn encode(k: &Kept) -> Vec<u8> {
 }
 
 fn decode(v: &[u8]) -> Result<Kept> {
-    let bad = || osis_engine::Error::Corrupt("head row");
+    let bad = || osis_store::Error::Corrupt("head row");
     let mut r = R::new(v);
     let n = r.u32()? as usize;
     let head = Head::parse(r.take(n)?).map_err(|_| bad())?;

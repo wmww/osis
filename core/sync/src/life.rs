@@ -34,7 +34,7 @@
 //! State: one value per thing named a holder here (unwanted when its last holder goes) and per
 //! held thing. A restart settles every key afresh.
 
-use crate::types::Result;
+use crate::types::{FromEngine, Result};
 use crate::types::Unit;
 use osis_base::memo::{Effects, Feed};
 use osis_base::Tid;
@@ -103,7 +103,7 @@ impl Life {
         {
             // a store failure fails the step (due again after its restart); any other error is
             // this duty's alone: parked until what its value read moves (`isolate`)
-            match isolate(engine.rejudge_copies()) {
+            match engine.rejudge_copies().isolate() {
                 Ok(Some(_)) => return Ok(true),
                 Ok(None) => {}
                 Err(e) => {
@@ -124,7 +124,7 @@ impl Life {
     /// seed went is followed no more once it settles owing nothing. Whether it wrote.
     fn finalize(&mut self, engine: &mut Engine) -> Result<bool> {
         if !self.links.due().is_empty()
-            && let Some((_, ks)) = self.links.try_settle(&(), || isolate(engine.held_links()).map(|v| v.map(|v| v.iter().map(|h| h.k).collect()).unwrap_or_default()))?
+            && let Some((_, ks)) = self.links.try_settle(&(), || engine.held_links().isolate().map(|v| v.map(|v| v.iter().map(|h| h.k).collect()).unwrap_or_default()))?
         {
             for k in ks {
                 if !self.finals.wants(&k) {
@@ -134,13 +134,13 @@ impl Life {
         }
         let mut acted = false;
         for k in self.finals.due() {
-            match self.finals.try_settle(&k, || isolate(engine.link_finalize_due(&k)).map(Option::unwrap_or_default))? {
+            match self.finals.try_settle(&k, || engine.link_finalize_due(&k).isolate().map(Option::unwrap_or_default))? {
                 Some((_, ls)) if !ls.is_empty() => {
                     for l in ls {
-                        acted |= wrote(engine.finalize_link(&k, &l))?;
+                        acted |= engine.finalize_link(&k, &l).isolate().map(|w| w.is_some())?;
                     }
                 }
-                Some(_) if !isolate(engine.held_links())?.is_some_and(|v| v.iter().any(|h| h.k == k)) => self.finals.unwant(&k),
+                Some(_) if !engine.held_links().isolate()?.is_some_and(|v| v.iter().any(|h| h.k == k)) => self.finals.unwant(&k),
                 _ => {}
             }
         }
@@ -165,8 +165,8 @@ impl Life {
         // one thing's error is its own: a store failure fails the step, any other parks that
         // thing's key (settled, judged again when what it read moves) and the others go on
         for a in self.owed.due() {
-            match self.owed.try_settle(&a, || isolate(engine.role_duty_due(&a)).map(|v| v.unwrap_or(false)))? {
-                Some((_, true)) => match isolate(engine.ensure_rotated(&a)) {
+            match self.owed.try_settle(&a, || engine.role_duty_due(&a).isolate().map(|v| v.unwrap_or(false)))? {
+                Some((_, true)) => match engine.ensure_rotated(&a).isolate() {
                     Ok(done) => ran |= done.is_some(),
                     Err(e) => {
                         // due again at the next settle (the failing step closes the node anyway)
@@ -190,7 +190,7 @@ impl Life {
     fn drop_lost(&mut self, engine: &mut Engine, hears: &mut impl Hears) -> Result<bool> {
         for a in self.lost.due() {
             match self.lost.try_settle(&a, || lost_now(engine, hears, &a))? {
-                Some((_, true)) => match isolate(engine.drop_lost(&a)) {
+                Some((_, true)) => match engine.drop_lost(&a).isolate() {
                     Ok(Some(true)) => return Ok(true),
                     Ok(_) => {}
                     Err(e) => {
@@ -233,7 +233,7 @@ impl Life {
                 ended
             });
             if ended {
-                acted |= wrote(engine.leave_link(&k))?;
+                acted |= engine.leave_link(&k).isolate().map(|w| w.is_some())?;
             }
         }
         Ok(acted)
@@ -244,10 +244,10 @@ impl Life {
 /// `until` alone (spec/keys.md §15 An `until` passing) and past its wait or each unit of it heard out. An
 /// engine error but a store failure is this thing's alone (`isolate`: not due).
 fn lost_now(engine: &mut Engine, hears: &mut impl Hears, a: &Tid) -> Result<bool> {
-    if isolate(engine.lost_due(a))? == Some(true) {
-        return Ok(isolate(engine.lost_passed(a))?.unwrap_or(false));
+    if engine.lost_due(a).isolate()? == Some(true) {
+        return Ok(engine.lost_passed(a).isolate()?.unwrap_or(false));
     }
-    let Some(Some(t)) = isolate(engine.lost_timed(a))? else { return Ok(false) };
+    let Some(Some(t)) = engine.lost_timed(a).isolate()? else { return Ok(false) };
     if engine.reached(t.wait_end) {
         return Ok(true);
     }
@@ -257,41 +257,4 @@ fn lost_now(engine: &mut Engine, hears: &mut impl Hears, a: &Tid) -> Result<bool
         }
     }
     Ok(true)
-}
-
-/// One duty's engine result, isolated: a store failure goes up (the step fails and the node closes);
-/// any other error is that duty's alone, `None` (its key parked until what it read moves). A
-/// refusal a peer's data can cause (what it wrote, what it has not sent yet) must never close the node.
-pub(crate) fn isolate<T>(r: std::result::Result<T, osis_engine::Error>) -> Result<Option<T>> {
-    match r {
-        Ok(v) => Ok(Some(v)),
-        Err(e) if e.is_store() => Err(e.into()),
-        Err(_) => Ok(None),
-    }
-}
-
-/// A duty's write: a store failure fails the step; any other refusal writes nothing (the value
-/// is judged again when what it read moves). Whether it wrote.
-pub(crate) fn wrote<T>(r: std::result::Result<T, osis_engine::Error>) -> Result<bool> {
-    match r {
-        Ok(_) => Ok(true),
-        Err(e) if e.is_store() => Err(e.into()),
-        Err(_) => Ok(false),
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-    use super::isolate;
-
-    // spec: none (failure isolation, notes/sync-driver.md Failures): one duty's engine error is
-    // its own: a store failure goes up (the step fails and the node closes), any other parks that duty
-    // alone (`None`) so the others run.
-    #[test]
-    fn a_duty_error_is_its_own_unless_the_store_failed() {
-        assert_eq!(isolate(Ok::<u8, osis_engine::Error>(1)).unwrap(), Some(1));
-        assert_eq!(isolate(Err::<u8, _>(osis_engine::Error::Misuse("one thing"))).unwrap(), None);
-        assert!(isolate(Err::<u8, _>(osis_engine::Error::Store(osis_store::Error::Corrupt("disk")))).is_err());
-    }
 }

@@ -29,7 +29,7 @@ use crate::session::{Incoming, Owes, Session, Sessions, To};
 use crate::status::{NetView, Status, SyncStatus};
 use crate::store::Store;
 use crate::streams::Streams;
-use crate::types::{ConnId, Cx, Error, Input, Out, Result, Scope, SyncConfig, Waiting};
+use crate::types::{ConnId, Cx, FromEngine, Input, Out, Result, Scope, SyncConfig, Waiting};
 use dials::{Dials, NodePeers, Why};
 use crate::unread::Unread;
 use crate::leave::Leave;
@@ -259,9 +259,13 @@ impl Node {
         self.streams.set_delivery(None);
         // the compaction trigger runs at each step (spec/sync-compaction.md §1): what its snapshots
         // cover is judged by the settle after it
-        let r = self.step(input, &mut out).and_then(|()| self.engine.compactions().map(drop).map_err(Error::from)).and_then(|()| self.settle(&mut out)).and_then(|()| self.flush());
-        // a failed step leaves what the modules hold in memory unknown beside the store
-        // (issues/step-failure-closes-every-connection.md)
+        let r = self.step(input, &mut out).and_then(|()| self.engine.compactions().map(drop).local()).and_then(|()| self.settle(&mut out)).and_then(|()| self.flush());
+        // a failed step leaves what the modules hold in memory unknown beside the store: the
+        // node closes. Only a local fault fails one (`Error`): a store failure, or a broken
+        // invariant of this node's, which debug builds stop at
+        if let Err(e) = &r {
+            debug_assert!(e.is_store(), "a sync step failed on a fault: {e}");
+        }
         if r.is_err() || self.store.closed() {
             self.engine.close();
         }
@@ -479,7 +483,7 @@ impl Node {
         let net = NetView { streams: &self.streams, unread: &self.unread };
         let engine = &mut self.engine;
         let carrying = match scope {
-            Scope::Thing(t) => engine.carrying(&t).map(|x| x.into_iter().collect()).map_err(Into::into),
+            Scope::Thing(t) => engine.carrying(&t).map(|x| x.into_iter().collect()).local(),
             Scope::All => Ok(Vec::new()),
         };
         // by the rosters, not by who has S open: a unit just joined is open at no peer yet;
@@ -527,8 +531,8 @@ impl Node {
                 self.engine.set_now(self.now);
                 // the engine's own work runs once it is due: another module's wake costs it no
                 // transaction
-                if self.engine.next_timer()?.is_some_and(|t| t <= self.now.0) {
-                    self.engine.tick()?;
+                if self.engine.next_timer().local()?.is_some_and(|t| t <= self.now.0) {
+                    self.engine.tick().local()?;
                 }
                 for (conn, why) in self.driver.sessions.tick(self.mono) {
                     out.push(Out::Close(conn));
@@ -550,7 +554,7 @@ impl Node {
     /// held, an account made or joined), so it is read at `Wrote`, compared, and the sessions
     /// walked only on a move.
     fn proving(&mut self, out: &mut Vec<Out>) -> Result<()> {
-        let mut now: Vec<osis_store::Claim> = self.engine.proving()?.provers.iter().map(|p| p.claim()).collect();
+        let mut now: Vec<osis_store::Claim> = self.engine.proving().local()?.provers.iter().map(|p| p.claim()).collect();
         now.sort();
         if now == self.driver.proving {
             return Ok(());
@@ -802,14 +806,14 @@ impl Node {
             acted |= started;
             self.opens.start(cx.store)?;
             for (t, on) in self.opens.founding(cx.store) {
-                cx.engine.set_kept_at_readers(t, on)?;
+                cx.engine.set_kept_at_readers(t, on).local()?;
                 acted |= acts.by(Act::Opens, true);
             }
             if started {
-                cx.engine.forget_unread()?;
+                cx.engine.forget_unread().local()?;
             }
             // the round's one follow: every module below sees what earlier rounds wrote
-            let followed = cx.engine.follow()?;
+            let followed = cx.engine.follow().local()?;
             osis_base::costs::count("settle follows moved", u64::from(followed));
             acted |= acts.by(Act::Follow, followed);
             // leave first: what this node syncs, which every other module follows
@@ -862,7 +866,7 @@ impl Node {
                 }
                 for p in ended {
                     self.driver.delivering.remove(&p);
-                    self.engine.close_pass(p)?;
+                    self.engine.close_pass(p).local()?;
                 }
             }
             guard.round(acts, || self.settle_bound());
@@ -943,7 +947,7 @@ impl Node {
             let mut streams = self.streams.clone();
             streams.set_store(store.clone());
             Ok(Node {
-                engine: self.engine.test_copy(clock)?,
+                engine: self.engine.test_copy(clock).local()?,
                 store,
                 rng: self.rng.test_copy(),
                 cfg: self.cfg.clone(),

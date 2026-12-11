@@ -862,8 +862,8 @@ pub struct Opens {
     shreds: Option<osis_base::memo::Feed<Unit>>,
     /// What changed of each kept record since `flush`.
     dirty: BTreeMap<RecordId, records::Dirty>,
-    /// A store failure this step met: `settle` and `flush` fail the step with it.
-    fault: Option<osis_store::Error>,
+    /// A local fault this step met: `settle` and `flush` fail the step with it.
+    fault: Option<crate::types::Error>,
     /// `RECORD_BUDGET`, as this node keeps it (tests set it).
     budget: u64,
     conns: BTreeMap<ConnId, Conn>,
@@ -1081,7 +1081,7 @@ impl Opens {
     pub fn flush(&mut self, store: &mut Store) -> Result<Vec<RecordId>> {
         if let Some(e) = self.fault.take() {
             self.dirty.clear();
-            return Err(e.into());
+            return Err(e);
         }
         // in use: held by a connection, or listed in a Resume whose answer may name it
         let listed = self.conns.values().flat_map(|c| match &c.phase {
@@ -1305,9 +1305,15 @@ impl Opens {
         self.budget = budget;
     }
 
-    /// `r`'s value; a store failure is noted (the step fails at its end).
+    /// `r`'s value; a local fault is noted (the step fails at its end).
     fn ok<T>(&mut self, r: Result<T>) -> Option<T> {
-        r.map_err(|e| self.fault.get_or_insert(e.into_store("opens: store"))).ok()
+        match r {
+            Ok(v) => Some(v),
+            Err(e) => {
+                self.fault.get_or_insert(e);
+                None
+            }
+        }
     }
 
     fn dirty(&mut self, rid: RecordId) -> &mut records::Dirty {
@@ -1327,7 +1333,7 @@ impl Opens {
     pub fn settle(&mut self, cx: &mut Cx, sessions: &mut Sessions, unread: &Unread, moved: &mut Vec<Moved>) -> Result<bool> {
         let acted = self.live(cx, sessions, unread, |o, ctx| o.tick(ctx, moved));
         if let Some(e) = self.fault.take() {
-            return Err(e.into());
+            return Err(e);
         }
         Ok(acted)
     }

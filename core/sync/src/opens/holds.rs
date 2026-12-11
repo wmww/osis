@@ -3,6 +3,7 @@
 //! (`NodeHolds`); a test from a table.
 
 use super::cred::{Shown, Tested};
+use crate::types::FromEngine;
 use crate::types::Unit;
 use crate::session::Proven;
 use crate::types::{Credential, Cx, Holding};
@@ -334,9 +335,10 @@ pub(crate) fn credential_epoch(cx: &mut Cx, s: &Unit, by: &Credential, bound: Op
         Credential::ReadProof(m) => (None, Some(*m)),
         Credential::ClaimKey(_) => (bound, None),
     };
-    let at = cx.engine.credential_epoch(s, sync.as_ref(), read.as_ref())?;
+    // the credential is a peer's: a refusal finds no epoch
+    let at = cx.engine.credential_epoch(s, sync.as_ref(), read.as_ref()).isolate()?.flatten();
     let mark = match at {
-        Some((role, e)) => cx.engine.superseding_mark(s, role, &e)?,
+        Some((role, e)) => cx.engine.superseding_mark(s, role, &e).local()?,
         None => [0; 32],
     };
     Ok(super::Outdated { at, mark })
