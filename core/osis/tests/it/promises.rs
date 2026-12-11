@@ -945,7 +945,6 @@ fn a_former_admin_granted_again_redeems_the_locator() {
 // A writer lowered to sync and removed, granted read again, reads what the admin reads
 // (gate seed 213656783744, shrunk).
 #[test]
-#[ignore = "issues/regranted-after-removal-reads-nothing.md"]
 fn a_writer_lowered_removed_and_granted_read_again_reads() {
     let mut w = crate::world::driver::world(213656783744, 3);
     let t = w.mint(0).unwrap();

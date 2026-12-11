@@ -129,18 +129,15 @@ impl Creds {
     }
 
     /// What a reader of S holds (spec/sync-opens.md §4 Admissible): it shows the read proof of
-    /// each read secret it holds, the sync proof of each head sync key whose sync secret it holds
-    /// and its head claim keys (`claims`); it tests its read proofs, then its sync proofs, newest
+    /// each read secret and the sync proof of each sync secret it holds, and its head claim keys (`claims`); it tests its read proofs, then its sync proofs, newest
     /// first, then its claim keys whose sync key it knows (`ReadCredentials::claim_keys`).
     pub fn reader(rc: &ReadCredentials, claims: &[[u8; 32]]) -> Creds {
         let mut c = Creds::default();
         // read proofs first: a reader opens at read where it can
         c.shows.extend(rc.read.iter().map(|r| Shown::Read(r.proof)));
         c.read_head = rc.read.iter().filter(|r| r.current).map(|r| r.proof).collect();
-        for h in rc.at_head() {
-            c.shows.push(Shown::Proof(h.proof, h.sync_pk));
-            c.heads.push(h.sync_pk);
-        }
+        c.shows.extend(rc.held.iter().map(|h| Shown::Proof(h.proof, h.sync_pk)));
+        c.heads = rc.at_head().map(|h| h.sync_pk).collect();
         if let Some(head) = &rc.head {
             c.shows.extend(claims.iter().map(|x| Shown::ClaimKey(*x)));
             c.step = rc.keys.sync.clone();

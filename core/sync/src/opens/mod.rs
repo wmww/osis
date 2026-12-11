@@ -360,9 +360,9 @@ struct Record {
     /// The addresses the peer wants that this side has not answered (spec/sync-opens.md §4
     /// Wanted).
     asks: BTreeSet<[u8; 32]>,
-    /// Per sharing point, the credential of an outdated open of it that served the peer out
-    /// (spec/sync-opens.md §6 Served out).
-    spent: BTreeMap<Tid, Spent>,
+    /// Per sharing point, the credentials of outdated opens of it that served the peer out
+    /// (spec/sync-opens.md §6 Served out), never empty.
+    spent: BTreeMap<Tid, Vec<Spent>>,
     /// The record position (spec/sync-opens.md §3 Record position).
     pos: RecPos,
 }
@@ -3286,10 +3286,12 @@ impl Opens {
             Some(l) => r.peer_opens.insert(p, l),
             None => r.peer_opens.remove(&p),
         };
-        if was == l {
+        // a close stated again still closes this side's open (`answered`: the peer opened
+        // nothing by the answer to its Hit this side opened on)
+        if was == l && (l.is_some() || !r.opens.contains_key(&p)) {
             return;
         }
-        if r.kept {
+        if r.kept && was != l {
             self.dirty(rid).peer_opens.insert(p);
         }
         if l.is_none() {
@@ -3805,8 +3807,8 @@ impl Opens {
             // it is tested no more, or one of the head below the open's level
             let open = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| (o.level, o.by));
             // a credential that served the peer out opens nothing here (§6 Served out)
-            let spent = self.record_on(conn).and_then(|r| r.spent.get(&p)).map(|x| x.by);
-            let newer = |t: &Tested| spent != Some(t.credential()) && match open {
+            let spent: Vec<Credential> = self.record_on(conn).and_then(|r| r.spent.get(&p)).map(|v| v.iter().map(|x| x.by).collect()).unwrap_or_default();
+            let newer = |t: &Tested| !spent.contains(&t.credential()) && match open {
                 None => true,
                 Some((l, by)) => {
                     let at = adm.tests.iter().position(|x| x.credential() == by);
@@ -3818,7 +3820,7 @@ impl Opens {
                         || (t.level() < l && !adm.of_head(&by) && adm.of_head(&t.credential()))
                 }
             };
-            if (open.is_some() || spent.is_some()) && !adm.tests.iter().any(newer) {
+            if (open.is_some() || !spent.is_empty()) && !adm.tests.iter().any(newer) {
                 continue;
             }
             self.work.tested += 1;
@@ -3887,16 +3889,12 @@ impl Opens {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let Some(sent) = c.offer.take() else { return };
         let bind = c.bind;
-        let mut accepted = BTreeSet::new();
-        let mut refused = Vec::new();
+        let mut answered_ok = BTreeSet::new();
+        let before: BTreeMap<Tid, Option<Open>> = sent.iter().map(|Sent::Hit { p, .. }| (*p, self.record_on(conn).and_then(|r| r.opens.get(p)).cloned())).collect();
         for (i, x) in sent.into_iter().enumerate() {
             let a = items.get(i).cloned().unwrap_or(SharedItem::code(Code::DECLINED));
             let Sent::Hit { p, cred, beacon } = x;
             if a.code != Code::OK {
-                // a credential the peer's filter showed once and that opens nothing there now (a
-                // claim no longer at its head, an older epoch's proof served to its end): its head
-                // is asked (spec/sync-store.md §6 Head), as for claims its filter does not show
-                refused.push(p);
                 continue;
             }
             let m = cred.matched();
@@ -3904,7 +3902,7 @@ impl Opens {
             if a.tag != Some(bind.peer_tag(&m, &p, &beacon)) || a.level != cred.level() {
                 continue;
             }
-            accepted.insert(p);
+            answered_ok.insert(p);
             if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.whole_at(cred.level())) {
                 continue;
             }
@@ -3917,7 +3915,7 @@ impl Opens {
                 continue;
             }
             let by = cred.credential();
-            if self.record_on(conn).and_then(|r| r.spent.get(&p)).is_some_and(|x| x.by == by) {
+            if self.record_on(conn).and_then(|r| r.spent.get(&p)).is_some_and(|v| v.iter().any(|x| x.by == by)) {
                 continue;
             }
             let bound = match cred.as_ref() {
@@ -3928,10 +3926,23 @@ impl Opens {
                 self.start_find(ctx, conn, p);
             }
         }
-        // a refusal beside a Hit of the same Offer the peer accepted says nothing of its head
-        refused.retain(|p| !accepted.contains(p) && self.admissible(p).is_some_and(|a| a.own != SourceClass::Store));
-        refused.dedup();
-        for p in refused {
+        // the peer opened P on a Hit this side opens nothing by (its credential gone meanwhile):
+        // its close is stated again, after the peer's statement of that open, so the peer's open
+        // closes (spec/sync-opens.md §5 Opening)
+        if self.agreed(conn) {
+            for p in answered_ok {
+                if self.record_on(conn).is_some_and(|r| !r.opens.contains_key(&p)) {
+                    self.state_open(ctx, conn, p);
+                }
+            }
+        }
+        // the answers moved no open of P here: each Hit refused (a credential the peer's filter
+        // showed once and that opens nothing there now: a claim no longer at its head, an older
+        // epoch's proof served to its end) or accepted on an open the peer left as is (an older
+        // epoch's proof beside an outdated open). Its head is asked (spec/sync-opens.md §5
+        // Testing), as for claims its filter does not show; one Hit that moved it says enough.
+        let unmoved: Vec<Tid> = before.iter().filter(|(p, o)| self.record_on(conn).and_then(|r| r.opens.get(*p)) == o.as_ref() && self.admissible(p).is_some_and(|a| a.own != SourceClass::Store)).map(|(p, _)| *p).collect();
+        for p in unmoved {
             self.ask_head(ctx, conn, p);
         }
         self.rise(conn);
@@ -3994,7 +4005,7 @@ impl Opens {
         let by = shown.credential();
         // a credential that served the peer out opens nothing here (spec/sync-opens.md §6 Served
         // out)
-        if self.record_on(conn).and_then(|r| r.spent.get(&p)).is_some_and(|x| x.by == by) {
+        if self.record_on(conn).and_then(|r| r.spent.get(&p)).is_some_and(|v| v.iter().any(|x| x.by == by)) {
             return refuse;
         }
         // A proof's Hit is keyed by the proof; a claim's carries an open signature by it, and its
@@ -4115,6 +4126,9 @@ impl Opens {
             self.compute(ctx, rid, s, moved);
         }
         self.unack_point(rid, &p);
+        if let Some(c) = conn {
+            self.remark(c, &p);
+        }
     }
 
     /// Streams says outdated member S on `conn` was served everything it is served now: each
@@ -4148,7 +4162,9 @@ impl Opens {
         }
         osis_base::trace::note(|| format!("opens: {p:?} on {conn:?} served out"));
         if let Some(r) = self.records.get_mut(&rid) {
-            r.spent.insert(p, Spent { by, bound, at });
+            let v = r.spent.entry(p).or_default();
+            v.retain(|x| x.by != by);
+            v.push(Spent { by, bound, at });
         }
         if self.records.get(&rid).is_some_and(|r| r.kept) {
             self.dirty(rid).spent.insert(p);
@@ -4156,23 +4172,34 @@ impl Opens {
         self.close_open(ctx, rid, p, moved);
     }
 
-    /// Judges the spent credential of P in record `rid` again: it goes once it would open P
+    /// Judges the spent credentials of P in record `rid` again: each goes once it would open P
     /// otherwise than outdated at the same service (no longer admissible, of the head here, its
     /// epoch held where it was not, or its epoch's superseding entries may have grown), and P is
     /// tested again.
     fn judge_spent(&mut self, ctx: &mut Ctx, rid: RecordId, p: Tid) {
-        let Some(x) = self.records.get(&rid).and_then(|r| r.spent.get(&p)).cloned() else { return };
-        let stays = self.admissible(&p).is_some_and(|adm| {
-            let o = Open { level: Level::Sync, by: x.by, beacon: [0; 32], bound: x.bound, outdated: None, above: None, found: None, relist: false };
-            let shown = adm.shows.iter().any(|y| y.credential() == x.by) || adm.tests.iter().any(|t| t.credential() == x.by) || matches!(x.by, Credential::ClaimKey(_));
-            shown && !open_of_head(&adm, &o)
-        }) && ctx.holds.outdated(&p, &x.by, x.bound) == x.at;
-        if stays {
+        let Some(all) = self.records.get(&rid).and_then(|r| r.spent.get(&p)).cloned() else { return };
+        let adm = self.admissible(&p);
+        let stays: Vec<Spent> = all
+            .iter()
+            .filter(|x| {
+                adm.as_ref().is_some_and(|adm| {
+                    let o = Open { level: Level::Sync, by: x.by, beacon: [0; 32], bound: x.bound, outdated: None, above: None, found: None, relist: false };
+                    let shown = adm.shows.iter().any(|y| y.credential() == x.by) || adm.tests.iter().any(|t| t.credential() == x.by) || matches!(x.by, Credential::ClaimKey(_));
+                    shown && !open_of_head(adm, &o)
+                }) && ctx.holds.outdated(&p, &x.by, x.bound) == x.at
+            })
+            .cloned()
+            .collect();
+        if stays.len() == all.len() {
             return;
         }
         let Some(r) = self.records.get_mut(&rid) else { return };
-        r.spent.remove(&p);
-        let (kept, open) = (r.kept, r.opens.contains_key(&p));
+        if stays.is_empty() {
+            r.spent.remove(&p);
+        } else {
+            r.spent.insert(p, stays);
+        }
+        let (kept, open) = (r.kept, r.opens.contains_key(&p) || r.spent.contains_key(&p));
         if kept {
             self.dirty(rid).spent.insert(p);
         }

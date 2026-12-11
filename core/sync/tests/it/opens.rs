@@ -488,7 +488,109 @@ fn a_peer_close_after_its_answer_closes_this_sides_open() {
     let stated = |sent: &[(osis_sync::types::ConnId, Msg)], level| sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n, .. } if *tid == S.tid && *n == level));
     assert!(stated(&r.sent(), 1), "opened by the sync proof");
     adv.send(&mut r, open(0));
-    assert!(stated(&r.sent(), 0), "closed with Adv's");
+    let sent = r.sent();
+    assert!(stated(&sent, 0), "closed with Adv's");
+    // §5 Re-marking: the close re-marks S, so r tests it again on the connection (the peer may
+    // hold another credential); fails with the close lowering only the record's `acked_pos`
+    assert_eq!(offered_hits(&sent), 1, "S tested again: {sent:?}");
+}
+
+// spec/sync-opens.md §4 (Admissible: a reader shows the sync proof of each sync epoch whose secret
+// it holds): r reads S at head 1, holding head 0's sync secret too; Adv's Hit on head 0's proof
+// opens S (outdated here), so a peer holding only that older proof is served what supersedes its
+// epoch, its removal among it (fails with only the head's sync proofs shown: the Hit is refused and
+// such a peer never hears its removal).
+#[test]
+fn a_reader_shows_every_held_sync_proof() {
+    use osis_crypto::{RoleKey, Secret32, role_key};
+    let key = |r: RoleKey, e: u8| role_key(r, &Secret32::from_bytes([e + 9 + r as u8; 32]));
+    let held = |e: u8| osis_engine::sync::HeldSync { epoch: osis_crypto::Epoch::new(u64::from(e), [0; 32]).unwrap(), sync_pk: key(RoleKey::Sync, e).verifying_key().to_bytes(), proof: [e + 1; 32], sync: key(RoleKey::Sync, e), deposit: None };
+    let head = osis_blob::Head::new(S.tid, vec![osis_blob::HeadSync { sync: Some(key(RoleKey::Sync, 1).verifying_key()), deposit: None, step_keys: vec![[1; 32]] }], vec![key(RoleKey::Write, 1).verifying_key()]);
+    let rc = osis_engine::sync::ReadCredentials { head: Some(std::sync::Arc::new(head)), held: vec![held(1), held(0)], ..Default::default() };
+    let mut r = Side::new(1);
+    r.set(S, Some(osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), ..osis_sync::opens::holds::Creds::reader(&rc, &[]) }));
+    let (mut adv, _) = Adv::dials(&mut r, account(9), [2; 32]);
+    let hit = |adv: &Adv, e: u8| OfferItem::Hit { hit: adv.hit_on(&[e + 1; 32], &S), sig: None, level: osis_proto::Level::Sync };
+    assert_eq!(adv.offer(&mut r, vec![hit(&adv, 0)])[0].code, Code::OK, "head 0's sync proof shown");
+}
+
+// spec/sync-opens.md §5 (Testing: a Head is asked where the peer's answers to the Hits of S move
+// no open here): r reads S holding no head of it, open at read by its read proof, and Hits its
+// sync proof below that level; Adv accepts it on the open it leaves as is. r asks Head of S, so the
+// claims it would test at Adv's head come to be tested (fails with an accepted Hit counting as an
+// open moved: r Hits on and never learns a head).
+#[test]
+fn hits_accepted_moving_no_open_ask_head() {
+    let st = StepKeys::new(1, 0);
+    let mut r = Side::new(1);
+    let c = osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), shows: vec![osis_sync::opens::cred::Shown::Read(st.read), osis_sync::opens::cred::Shown::Proof(st.proof, st.pk())], tests: vec![osis_sync::opens::cred::Tested::Read(st.read), osis_sync::opens::cred::Tested::Proof(st.proof, st.pk())], ..Default::default() };
+    r.set(S, Some(c));
+    let (mut adv, sent) = Adv::dials(&mut r, account(9), [2; 32]);
+    for m in of_kind(&sent, 36) {
+        let id = m.id();
+        adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::OK)] });
+    }
+    let ok = |adv: &Adv, m: &[u8; 32], level| osis_proto::SharedItem { code: Code::OK, tag: Some(adv.tag_on(m, &S)), sig: None, level };
+    let head_asked = |sent: &[(osis_sync::types::ConnId, Msg)]| sent.iter().any(|(_, m)| matches!(m, Msg::Head { unit_tid, .. } if *unit_tid == S.tid));
+    adv.filter(&mut r, &[st.read, st.proof], &S);
+    let sent = r.sent();
+    assert_eq!(offered_hits(&sent), 2);
+    let oid = of_kind(&sent, 37)[0].id();
+    adv.send(&mut r, Msg::Shared { id: oid, items: vec![ok(&adv, &st.read, osis_proto::Level::Read), ok(&adv, &st.proof, osis_proto::Level::Sync)] });
+    assert!(!head_asked(&r.sent()), "opened at read: no Head");
+    // an addition at a value held tests S again: the sync proof, below the open's level
+    let (f, b) = (osis_proto::filter::filter_width(2), osis_crypto::kdf::beacon(&st.proof, S.tid.as_bytes(), &adv.r()));
+    let gcs = osis_proto::filter::encode_gcs(&[osis_proto::filter::beacon_value(&b, f)], 0);
+    let id = adv.id();
+    adv.send(&mut r, Msg::Beacons { id, generation: 2, base: Some(1), f, lo: 0, hi: 1 << f, gcs, more: false });
+    let sent = r.sent();
+    assert_eq!(offered_hits(&sent), 1, "the sync proof Hit: {sent:?}");
+    let oid = of_kind(&sent, 37)[0].id();
+    adv.send(&mut r, Msg::Shared { id: oid, items: vec![ok(&adv, &st.proof, osis_proto::Level::Sync)] });
+    assert!(head_asked(&r.sent()), "accepted, moving nothing: Head asked");
+}
+
+// spec/sync-opens.md §5 (Opening: the tester opens on the answer only while its credential is
+// still admissible): r Hits S's step-0 proof and moves to step 1 before Adv answers; Adv, having
+// opened on the Hit, states its open and answers. r opens nothing by the answer and states its
+// close again, after Adv's statement, so Adv's open closes (fails with no statement: Adv's open
+// stands for good beside r's closed one, and its peer is never told Head moves).
+#[test]
+fn a_tester_opening_nothing_by_an_accepted_hit_states_its_close() {
+    let (st, mut r, mut adv) = adv_reading(|st| vec![st.proof]);
+    let sent = r.sent();
+    assert_eq!(offered_hits(&sent), 1);
+    let oid = of_kind(&sent, 37)[0].id();
+    r.set(S, Some(reader(&StepKeys::new(1, 1), &[])));
+    r.sent();
+    let ok = osis_proto::SharedItem { code: Code::OK, tag: Some(adv.tag_on(&st.proof, &S)), sig: None, level: osis_proto::Level::Sync };
+    adv.send(&mut r, Msg::Units { tid: S.tid, kind: osis_proto::UnitsKind::Open, n: 1, round: 0, units: Vec::new(), more: false, at: None });
+    adv.send(&mut r, Msg::Shared { id: oid, items: vec![ok] });
+    let sent = r.sent();
+    assert!(!r.open(adv.peer, &S), "its credential gone, r opens nothing");
+    assert!(sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n: 0, .. } if *tid == S.tid)), "its close stated again: {sent:?}");
+}
+
+// spec/sync-opens.md §6 (Closing): r opens S on Adv's Hit and states it; Adv's close crossing that
+// statement closes nothing. Adv then answers the statement and states its close again (it opened
+// nothing by r's answer): that close is of r's open, though Adv's statement did not move, and r's
+// open closes (fails with a repeated close ignored).
+#[test]
+fn a_close_stated_again_closes_an_open_made_on_the_peers_hit() {
+    let st = StepKeys::new(1, 0);
+    let mut r = Side::new(1);
+    r.set(S, Some(reader(&st, &[])));
+    let (mut adv, _) = Adv::dials(&mut r, account(9), [2; 32]);
+    let open = |n| Msg::Units { tid: S.tid, kind: osis_proto::UnitsKind::Open, n, round: 0, units: Vec::new(), more: false, at: None };
+    let stated = |sent: &[(osis_sync::types::ConnId, Msg)], level| sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n, .. } if *tid == S.tid && *n == level));
+    let id = adv.id();
+    adv.send(&mut r, Msg::Offer { id, items: vec![OfferItem::Hit { hit: adv.hit_on(&st.proof, &S), sig: None, level: osis_proto::Level::Sync }] });
+    assert!(stated(&r.sent(), 1), "opened on the Hit");
+    adv.send(&mut r, open(0));
+    assert!(!stated(&r.sent(), 0), "a crossing close closes nothing");
+    adv.send(&mut r, Msg::Units { tid: S.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
+    adv.send(&mut r, open(0));
+    assert!(stated(&r.sent(), 0), "the close stated again closes r's open");
 }
 
 // ---- NetOpen controls (the NetOpen TLA model (removed; git history), ON_*): the hostile cases ----
@@ -680,6 +782,38 @@ fn an_outdated_open_served_out_closes_and_its_proof_opens_nothing() {
     }
 }
 
+// spec/sync-opens.md §6 (Served out: each credential an open closed served out by stays spent):
+// store K at s2, a removed holder, holding s0 and s1. Adv's s0 proof opens K outdated, served out;
+// then its s1 proof, served out too; then s0's opens nothing still (fails with one spent credential
+// per sharing point: each spent one frees the other, and the pair opens and serves out in turn for
+// good, a close re-marking K each time).
+#[test]
+fn each_credential_served_out_stays_spent() {
+    let (s0, s1, s2) = (StepKeys::new(1, 0), StepKeys::new(1, 1), StepKeys::new(1, 2));
+    let mut k = Side::new(3);
+    k.table.set(K, Some(store_with(&s2, &[&s1, &s0])));
+    for (n, st) in [(0, &s0), (1, &s1), (2, &s2)] {
+        k.table.epochs.insert(st.pk(), n);
+    }
+    k.table.removed.insert(K.tid);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    for st in [&s0, &s1] {
+        assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, st)])[0].code, Code::OK);
+        adv.find(&mut k, K.tid, SourceClass::Store);
+        assert!(k.opens.members(adv.peer)[&K].outdated.is_some(), "outdated at its proof's epoch");
+        k.opens.reported(osis_sync::opens::Reported::Served(adv.peer, K));
+        k.settle();
+        assert!(!k.open(adv.peer, &K), "served out");
+        adv.send(&mut k, Msg::Units { tid: K.tid, kind: osis_proto::UnitsKind::Answer, n: 0, round: 0, units: Vec::new(), more: false, at: None });
+        k.sent();
+    }
+    for st in [&s0, &s1] {
+        assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, st)])[0].code, Code::DECLINED, "a spent proof opens nothing");
+    }
+}
+
 // spec/sync-opens.md §6 (outdated: superseding entries judged per entry from what this node holds now),
 // spec/sync-streams.md §4 (Outdated members: told outdated again as what it is served grows); Routes
 // RT_grows: the superseding entries of an open outdated at s0 grow (a concurrent rotation superseding s0,
@@ -788,7 +922,7 @@ fn a_spent_proof_of_an_epoch_not_held_opens_again_once_held() {
 // spec/sync-opens.md §6 (Served out: its credential opens nothing more), on the tester's side:
 // store K, a removed holder, Hits Adv's s0 proof; before Adv answers, Adv's own Hit on it opens K
 // outdated, served out. Adv's answer then opens nothing by the spent proof (fails with the tester's
-// spent check off).
+// spent check off): K states its close again (§5 Opening).
 #[test]
 fn an_answer_after_the_testers_open_was_served_out_opens_nothing() {
     let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
@@ -814,9 +948,11 @@ fn an_answer_after_the_testers_open_was_served_out_opens_nothing() {
     let tag = adv.tag_on(&s0.proof, &K);
     adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Sync }] });
     k.settle();
-    // reopened, it would be stated and served out again at once
+    // reopened, it would be stated and served out again at once; its close is stated again, Adv
+    // having opened on the Hit
     let sent = k.sent();
-    assert!(!k.open(adv.peer, &K) && !sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, .. } if *tid == K.tid)), "the spent proof opens nothing: {sent:?}");
+    let opened = sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind, n, .. } if *tid == K.tid && !(*kind == osis_proto::UnitsKind::Open && *n == 0)));
+    assert!(!k.open(adv.peer, &K) && !opened, "the spent proof opens nothing: {sent:?}");
 }
 
 /// Store `a` at step 1 keeps `n` things in a blind store and holds no role for `b` on any; store `b` never

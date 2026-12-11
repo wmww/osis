@@ -20,6 +20,14 @@ pub fn cfg(seed: u64, store: MemStore, clock: &Arc<ManualClock>) -> osis::intern
     let mut c = osis::internals::Opening::at(Store::Memory(store));
     c.app.internals.seed = Some(seed);
     c.app.internals.clock = Some(clock.clone());
+    // `OSIS_NODE_TRACE=all|<only>`: each node's trace on stderr, headed by its seed
+    // (notes/sync-test-harness.md, Trace)
+    if std::env::var_os("OSIS_NODE_TRACE").is_some()
+        && let Some(v) = osis::internals::base::testenv::str_var("OSIS_NODE_TRACE")
+    {
+        let only = osis::internals::sync_trace::Only::parse(if v == "all" { "" } else { &v });
+        c.app.internals.trace = Some((only, std::sync::Arc::new(move |l: &str| eprintln!("s{seed} {l}"))));
+    }
     c
 }
 

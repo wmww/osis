@@ -20,7 +20,7 @@ Toward an alpha candidate: every big design decision made, built in roughly its 
 6. **Reads never wait on sync** (notes/snapshot-reads-design.md): `role_on` on views, read-side expiry, the other osis reads on `View`, osis and kit on views.
 7. **No designated node** (issues/waits-on-a-designated-node.md).
 8. **Work in proportion to change**: the worst of issues/work-grows-past-change.md (minting cost growing with what is held, issues/many-things-cost.md).
-9. **Open bugs**: issues/regranted-admin-locator-unanswered.md, issues/regranted-after-removal-reads-nothing.md, issues/stranger-pends-removed-readers-commit.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/step-failure-closes-every-connection.md, issues/carried-logging-unbuilt.md, the hand worlds on issues/differential-classes.md.
+9. **Open bugs**: issues/regranted-writer-stops-syncing.md, issues/stranger-pends-removed-readers-commit.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/step-failure-closes-every-connection.md, issues/carried-logging-unbuilt.md, the hand worlds on issues/differential-classes.md.
 10. **Dogfood on main** (notes/dogfood.md), then **the adversarial review** across keys, forks and convergence.
 
 ## Tests

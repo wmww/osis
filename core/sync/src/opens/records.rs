@@ -275,21 +275,29 @@ fn get_key(r: &mut Rd<'_>) -> Res<Option<[u8; 32]>> {
     }
 }
 
-fn encode_spent(x: &Spent) -> Vec<u8> {
+fn encode_spent(v: &[Spent]) -> Vec<u8> {
     let mut w = Vec::new();
-    put_credential(&mut w, x.by);
-    put_key(&mut w, x.bound);
-    put_outdated(&mut w, Some(x.at));
+    for x in v {
+        put_credential(&mut w, x.by);
+        put_key(&mut w, x.bound);
+        put_outdated(&mut w, Some(x.at));
+    }
     w
 }
 
-fn decode_spent(v: &[u8]) -> Res<Spent> {
+fn decode_spent(v: &[u8]) -> Res<Vec<Spent>> {
     let mut r = Rd(v);
-    let by = get_credential(&mut r)?;
-    let bound = get_key(&mut r)?;
-    let at = get_outdated(&mut r)?.ok_or_else(corrupt)?;
-    r.end()?;
-    Ok(Spent { by, bound, at })
+    let mut out = Vec::new();
+    while !r.0.is_empty() {
+        let by = get_credential(&mut r)?;
+        let bound = get_key(&mut r)?;
+        let at = get_outdated(&mut r)?.ok_or_else(corrupt)?;
+        out.push(Spent { by, bound, at });
+    }
+    if out.is_empty() {
+        return Err(corrupt());
+    }
+    Ok(out)
 }
 
 fn encode_open(o: &Open) -> Vec<u8> {
