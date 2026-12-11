@@ -126,7 +126,7 @@ fn a_write_outlives_a_power_loss_and_converges() {
     assert_eq!(w.read(0, t, 1), Some(v));
 }
 
-// promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops
+// promise: convergence, reader-learns-only-what-it-may, no-taking-back, crdt-ops, common-synced
 // The random driver over any history (notes/test-design.md, The world): every quiet checks the
 // promises `World::check` names, and every node's end checks run at its close (debug builds).
 // Seeds: OSIS_WORLD_START, OSIS_WORLD_SEEDS (default 0..16; 0..160 under OSIS_FULL=1).

@@ -62,18 +62,25 @@ pub struct Log {
     pub things: Vec<(Tid, usize)>,
     /// Per thing, each node's role as its admin last set it.
     pub roles: BTreeMap<Tid, BTreeMap<usize, Role>>,
-    /// Per thing, the nodes removed from it (none since granted again).
+    /// Per thing, the nodes removed from it or lowered to sync (none since granted read again).
     pub removed: BTreeMap<Tid, BTreeSet<usize>>,
     /// Values written: (thing, aspect, value) -> the writing node.
     pub writes: BTreeMap<(Tid, usize, i64), usize>,
     /// Values a later write by a node reading them replaced or removed, that write standing: read
     /// by no holder.
     pub superseded: BTreeSet<(Tid, usize, i64)>,
-    /// Writes (thing, aspect, the value it replaced, writer) not yet known to stand: one stands once
-    /// a quiet passes with its writer still a writer (the admin then holds it, and a removal keeps
-    /// what the remover received); one whose writer is removed first may be undone (spec/validity.md
-    /// §2.3 Addenda), so it supersedes nothing.
-    pending: Vec<(Tid, usize, i64, usize)>,
+    /// Writes and clears (thing, aspect, the value read before, whether a write, writer) not yet
+    /// known to stand: one stands once a quiet passes with its writer still a writer (the admin
+    /// then holds it, and a removal keeps what the remover received); one whose writer is removed
+    /// first may be undone (spec/validity.md §2.3 Addenda), so it supersedes nothing.
+    pending: Vec<(Tid, usize, Option<i64>, bool, usize)>,
+    /// Aspects a standing write set: read as some value by every reader unless cleared.
+    pub stood: BTreeSet<(Tid, usize)>,
+    /// Aspects any node cleared, its clear standing or not.
+    pub cleared: BTreeSet<(Tid, usize)>,
+    /// Interim (issues/regranted-locator-unanswered.md): nodes granted a thing again after their
+    /// removal, whose locator goes unanswered: what they read of it is not judged.
+    pub regranted: BTreeSet<(Tid, usize)>,
     /// Values written after a removal from the thing by a node holding it then: the removed never read them.
     pub after_removal: BTreeMap<(Tid, usize, i64), BTreeSet<usize>>,
     /// Removals each node has received (by a quiet with it online, or its own).
@@ -120,7 +127,8 @@ impl World {
         }
         for i in 0..n {
             for j in (0..n).filter(|j| *j != i) {
-                w.tell(i, w.homes[i], j, Role::Read).unwrap();
+                w.grant(i, w.homes[i], j, Role::Read).unwrap();
+                w.hand(i, w.homes[i], j).unwrap();
             }
         }
         w.run();
@@ -164,9 +172,14 @@ impl World {
         self.run();
         // a second round: what one node's settle wrote reaches the others
         self.run();
-        for (t, k, b, i) in std::mem::take(&mut self.log.pending) {
+        for (t, k, before, set, i) in std::mem::take(&mut self.log.pending) {
             if self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write) {
-                self.log.superseded.insert((t, k, b));
+                if let Some(b) = before {
+                    self.log.superseded.insert((t, k, b));
+                }
+                if set {
+                    self.log.stood.insert((t, k));
+                }
             }
         }
         let all: BTreeSet<(Tid, usize)> = self.log.removed.iter().flat_map(|(t, s)| s.iter().map(|j| (*t, *j))).collect();
@@ -187,6 +200,8 @@ impl World {
 
     /// Node `i` loses power: its connections end, no durable write reaches its device from then
     /// on, and it starts again on what its store held (memory gone, nothing closed cleanly).
+    // Interim (issues/failing-device-keeps-syncing.md): only between calls and network runs, so no
+    // call fails after its effect and no node runs on a dead device.
     pub fn power_loss(&mut self, i: usize) {
         self.reopen(i, true);
     }
@@ -228,11 +243,15 @@ impl World {
         Ok(t)
     }
 
-    /// Admin node `i` grants node `j` `role` on `t` and tells it (`tell`).
+    /// Admin node `i` grants node `j` `role` on `t` (`grant`) and hands it a locator (`hand`).
+    /// The log takes the role once the grant returns: a locator `j` fails to redeem leaves it
+    /// granted.
     pub fn share(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
-        self.tell(i, t, j, role)?;
-        self.log.roles.entry(t).or_default().insert(j, role);
-        self.log.removed.entry(t).or_default().remove(&j);
+        self.grant(i, t, j, role)?;
+        let had = self.log.roles.entry(t).or_default().insert(j, role).is_some();
+        if self.log.removed.entry(t).or_default().remove(&j) && !had {
+            self.log.regranted.insert((t, j));
+        }
         // granted again: what came between is its to read (`Reads::Kept`)
         for (x, gone) in self.log.after_removal.iter_mut() {
             if x.0 == t {
@@ -242,14 +261,17 @@ impl World {
         for known in self.log.known.values_mut() {
             known.remove(&(t, j));
         }
-        Ok(())
+        self.hand(i, t, j)
     }
 
-    /// Node `i` grants node `j` `role` on `t`, sealing to `j`'s keys as `j` shows them, and hands
-    /// `j` a locator, which `j` redeems: `j` then holds `t`.
-    fn tell(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
+    /// Node `i` grants node `j` `role` on `t`, sealing to `j`'s keys as `j` shows them.
+    fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
         let keys = self.db(j).keys(self.party(j))?;
-        self.db(i).grant_keys(t, &keys, role, GrantOpts::default())?;
+        self.db(i).grant_keys(t, &keys, role, GrantOpts::default()).map(drop)
+    }
+
+    /// Node `i` hands node `j` a locator of `t`, which `j` redeems: `j` then holds `t`.
+    fn hand(&mut self, i: usize, t: Tid, j: usize) -> osis::Result<()> {
         let link = self.db(i).locator(t)?;
         let joiner = self.party(j);
         let db = self.db(j).clone();
@@ -265,10 +287,20 @@ impl World {
 
     /// Admin node `i` removes node `j` from `t`.
     pub fn remove(&mut self, i: usize, t: Tid, j: usize) -> osis::Result<()> {
-        self.db(i).set_role(t, self.party(j), None, SetRoleOpts::default())?;
-        self.log.roles.entry(t).or_default().remove(&j);
+        self.lower(i, t, j, None)
+    }
+
+    /// Admin node `i` takes read on `t` from node `j`, which keeps `to` (none, or sync: it then
+    /// keeps receiving what it no longer reads).
+    pub fn lower(&mut self, i: usize, t: Tid, j: usize, to: Option<Role>) -> osis::Result<()> {
+        assert!(to.is_none_or(|r| r < Role::Read));
+        self.db(i).set_role(t, self.party(j), to, SetRoleOpts::default())?;
+        match to {
+            Some(r) => self.log.roles.entry(t).or_default().insert(j, r),
+            None => self.log.roles.entry(t).or_default().remove(&j),
+        };
         self.log.removed.entry(t).or_default().insert(j);
-        self.log.pending.retain(|p| (p.0, p.3) != (t, j));
+        self.log.pending.retain(|p| (p.0, p.4) != (t, j));
         self.log.known.entry(i).or_default().insert((t, j));
         Ok(())
     }
@@ -288,6 +320,8 @@ impl World {
         self.log.next += 1;
         let v = self.log.next;
         let before = self.read(i, t, k);
+        // logged before the call: a value read must be one the world wrote, whatever the call answered
+        self.log.writes.insert((t, k, v), i);
         crate::common::TestWrites::commit_with(self.db(i), |w| w.at(t, key(k)).set(&Value::Int(v)))?;
         self.wrote(i, t, k, v, before);
         Ok(v)
@@ -296,23 +330,25 @@ impl World {
     /// Node `i` removes aspect `k` of `t`; the value it read there is superseded.
     pub fn clear(&mut self, i: usize, t: Tid, k: usize) -> osis::Result<()> {
         let before = self.read(i, t, k);
+        self.log.cleared.insert((t, k));
         crate::common::TestWrites::commit_with(self.db(i), |w| w.at(t, key(k)).remove())?;
-        self.replaced(i, t, k, before);
+        self.replaced(i, t, k, before, false);
         Ok(())
     }
 
-    /// Node `i`'s write at aspect `k` of `t` replaced `before`: pending until it stands. A write the
-    /// log gives no role for (made before its writer heard of its removal) may stand or not.
-    fn replaced(&mut self, i: usize, t: Tid, k: usize, before: Option<i64>) {
+    /// Node `i`'s write (`set`) or clear at aspect `k` of `t` replaced `before`: pending until it
+    /// stands. A write the log gives no role for (made before its writer heard of its removal) may
+    /// stand or not.
+    fn replaced(&mut self, i: usize, t: Tid, k: usize, before: Option<i64>, set: bool) {
         let writer = self.log.roles.get(&t).and_then(|r| r.get(&i)).is_some_and(|r| *r >= Role::Write);
-        if let (Some(b), true) = (before, writer) {
-            self.log.pending.push((t, k, b, i));
+        // Interim (issues/regranted-locator-unanswered.md): a node granted again may sync nothing
+        if writer && !self.log.regranted.contains(&(t, i)) {
+            self.log.pending.push((t, k, before, set, i));
         }
     }
 
     fn wrote(&mut self, i: usize, t: Tid, k: usize, v: i64, before: Option<i64>) {
-        self.log.writes.insert((t, k, v), i);
-        self.replaced(i, t, k, before);
+        self.replaced(i, t, k, before, true);
         let gone: BTreeSet<usize> = self.log.known.get(&i).into_iter().flatten().filter(|(x, _)| *x == t).map(|(_, j)| *j).collect();
         if !gone.is_empty() {
             self.log.after_removal.insert((t, k, v), gone);

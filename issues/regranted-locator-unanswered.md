@@ -3,6 +3,6 @@
 > Priority: normal
 > Tags: sync, osis
 
-Reproducer: `promises::a_reader_granted_again_reads_by_a_locator` (osis `it`, ignored on this issue). Seen first by the world driver (notes/test-design.md, The world), which skips sharing again with a node once removed until this is fixed (`driver::play`, `Step::Share`).
+Reproducer: `promises::a_reader_granted_again_reads_by_a_locator` (osis `it`, ignored on this issue). Seen first by the world driver (notes/test-design.md, The world), which judges nothing a node granted again reads of the thing, nor its writes there, until this is fixed (`Log::regranted`).
 
 Cause unchecked. B's redeem ends before it reaches A: `redeem_over` (core/osis/src/share.rs) finds B's node no longer redeeming T at its first look, so either B's node refuses to follow a locator of a thing it once left, or A answers B's open with nothing. Start with `OSIS_NODE_TRACE` on both nodes (notes/sync-test-harness.md, Trace).

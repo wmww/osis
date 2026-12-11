@@ -9,6 +9,8 @@ pub enum Step {
     Mint(usize),
     Share(usize, usize, usize, Role),
     Remove(usize, usize, usize),
+    /// Admin `.0` lowers reader `.2` of thing `.1` to sync.
+    Lower(usize, usize, usize),
     Write(usize, usize, usize),
     Clear(usize, usize, usize),
     Offline(usize),
@@ -35,10 +37,12 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
     let k = pick(super::ASPECTS.len());
     let writers: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().filter(|(_, r)| **r >= Role::Write).map(|(j, _)| *j).collect();
     let held: Vec<usize> = w.log.roles.get(&t).into_iter().flatten().map(|(j, _)| *j).filter(|j| *j != admin).collect();
+    let readers: Vec<usize> = w.readers(&t).into_iter().filter(|j| *j != admin).collect();
     let writer = if pick(5) == 0 || writers.is_empty() { i } else { writers[pick(writers.len())] };
     match pick(100) {
         0..3 => Step::Mint(i),
         3..18 => Step::Share(admin, ti, pick(n), [Role::Sync, Role::Read, Role::Write, Role::Write][pick(4)]),
+        18..23 if !readers.is_empty() => Step::Lower(admin, ti, readers[pick(readers.len())]),
         18..28 if !held.is_empty() => Step::Remove(admin, ti, held[pick(held.len())]),
         18..28 => Step::Share(admin, ti, pick(n), Role::Write),
         28..58 => Step::Write(writer, ti, k),
@@ -68,8 +72,6 @@ pub fn play(w: &mut World, s: &Step) {
                 && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
                 && w.nodes[i].online
                 && w.nodes[j].online
-                // issues/regranted-locator-unanswered.md: a removed node granted again
-                && !w.log.removed.get(&t).is_some_and(|r| r.contains(&j))
             {
                 let _ = w.share(i, t, j, role);
             }
@@ -81,6 +83,15 @@ pub fn play(w: &mut World, s: &Step) {
                 && w.log.roles.get(&t).is_some_and(|r| r.contains_key(&j))
             {
                 let _ = w.remove(i, t, j);
+            }
+        }
+        Step::Lower(i, t, j) => {
+            if let Some(t) = thing(w, t)
+                && i != j
+                && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
+                && w.log.roles.get(&t).and_then(|r| r.get(&j)).is_some_and(|r| *r >= Role::Read)
+            {
+                let _ = w.lower(i, t, j, Some(Role::Sync));
             }
         }
         Step::Write(i, t, k) => {

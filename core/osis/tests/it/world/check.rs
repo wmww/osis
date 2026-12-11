@@ -10,6 +10,7 @@ impl World {
         self.readers_read_alike();
         self.reads_only_what_it_may();
         self.superseded_stays_gone();
+        self.standing_writes_arrive();
     }
 
     /// The nodes the log gives read or above on `t`.
@@ -17,11 +18,17 @@ impl World {
         self.log.roles.get(t).into_iter().flatten().filter(|(_, r)| **r >= Role::Read).map(|(i, _)| *i).collect()
     }
 
+    /// The readers of `t` whose reads the checks judge.
+    fn judged(&self, t: &Tid) -> Vec<usize> {
+        // Interim (issues/regranted-locator-unanswered.md): a node granted again syncs nothing of `t`
+        self.readers(t).into_iter().filter(|i| !self.log.regranted.contains(&(*t, *i))).collect()
+    }
+
     /// Promise `convergence`: nodes that exchanged what they hold read alike. Every node the log
     /// gives read on a thing reads each aspect as every other such node does.
     pub fn readers_read_alike(&self) {
         for t in self.log.roles.keys() {
-            let readers = self.readers(t);
+            let readers = self.judged(t);
             for (k, name) in ASPECTS.iter().enumerate() {
                 let reads: Vec<(usize, Option<i64>)> = readers.iter().map(|&i| (i, self.read(i, *t, k))).collect();
                 assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "convergence: holders of {t} read {name} unlike: {reads:?}");
@@ -29,18 +36,22 @@ impl World {
         }
     }
 
-    /// Promises `reader-learns-only-what-it-may` and `no-taking-back`: a node never given read on
-    /// a thing (none, or sync only: keeping it unread) reads nothing of it; a removed node reads
-    /// no value a node holding its removal wrote after it.
+    /// Promises `reader-learns-only-what-it-may` and `no-taking-back`: every value read is one the
+    /// world wrote there (values are unique in the world, so none of another thing or aspect); a
+    /// node never given read on a thing (none, or sync only: keeping it unread) reads nothing of
+    /// it; a removed node reads no value a node holding its removal wrote after it.
     pub fn reads_only_what_it_may(&self) {
         for t in self.log.roles.keys() {
             let (readers, ever) = (self.readers(t), self.log.removed.get(t));
             for i in 0..self.nodes.len() {
-                if readers.contains(&i) || ever.is_some_and(|r| r.contains(&i)) {
-                    continue;
-                }
                 for (k, name) in ASPECTS.iter().enumerate() {
-                    assert_eq!(self.read(i, *t, k), None, "reader-learns-only-what-it-may: node {i}, never given read on {t}, reads {name}");
+                    let v = self.read(i, *t, k);
+                    if let Some(v) = v {
+                        assert!(self.log.writes.contains_key(&(*t, k, v)), "reader-learns-only-what-it-may: node {i} reads {name} = {v} of {t}, never written there");
+                    }
+                    if !readers.contains(&i) && !ever.is_some_and(|r| r.contains(&i)) {
+                        assert_eq!(v, None, "reader-learns-only-what-it-may: node {i}, never given read on {t}, reads {name}");
+                    }
                 }
             }
         }
@@ -55,8 +66,18 @@ impl World {
     /// wrote over or removed after reading it is read by no holder once synced.
     pub fn superseded_stays_gone(&self) {
         for (t, k, v) in &self.log.superseded {
-            for i in self.readers(t) {
+            for i in self.judged(t) {
                 assert_ne!(self.read(i, *t, *k), Some(*v), "crdt-ops: node {i} reads {} = {v} of {t}, which a later write replaced", ASPECTS[*k]);
+            }
+        }
+    }
+
+    /// Promise `common-synced`: an aspect a standing write set and no node cleared is read as some
+    /// value by every reader (a write lost everywhere, its writer included, reads alike).
+    pub fn standing_writes_arrive(&self) {
+        for (t, k) in self.log.stood.difference(&self.log.cleared) {
+            for i in self.judged(t) {
+                assert!(self.read(i, *t, *k).is_some(), "common-synced: node {i} reads nothing at {} of {t}, set by a standing write", ASPECTS[*k]);
             }
         }
     }
