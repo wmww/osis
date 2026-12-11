@@ -688,14 +688,13 @@ fn rotation_judged_alike_by_a_node_joining_after_compaction_plain() {
     assert!(keys_dropped > 0, "no seed dropped W's keyset while holding its boxes");
 }
 
-// spec/keys.md §5 (Held keyset; Carried lowerings), spec/history.md §5 (Covered; Keep bounds):
-// B removes W from X1, its rotation's keysets carrying the removal by `lowers`, then rotates read
-// alone. The removal's write and sync keysets stay current, while its `keys.0` part
-// is replaced (its read keyset write died) and drops under B's snapshot past `ROLE_KEEP`. The
-// snapshot's copies name the removal by their writes' stamps, so a node granted X1 afterwards,
-// fed what B holds, holds those keysets as B does.
+// spec/keys.md §5 (Held keyset; Carried lowerings), spec/history.md §4 (Kept for keys): B removes
+// W from X1, its rotation's keysets carrying the removal by `lowers`, then rotates read alone and
+// compacts `keys.0`. The removal's write and sync keysets stay current, so its `keys.0` part,
+// though replaced (its read keyset write died) and covered past `ROLE_KEEP`, is kept: a node
+// granted X1 afterwards, fed what B holds, holds those keysets as B does.
 #[test]
-fn own_lowering_keyset_held_from_a_snapshot_after_read_rotated() {
+fn own_lowering_keyset_held_at_a_newcomer_after_read_rotated() {
     let (mut s, rm) = w_removed_from_x1();
     let (x1, b) = (s.x1(), s.node(B));
     // the removal's keysets still current after read rotates: all but read's (`keys.0` holds the
@@ -709,7 +708,7 @@ fn own_lowering_keyset_held_from_a_snapshot_after_read_rotated() {
     s.lp.peers[B].engine.snapshot(&x1, &keys).unwrap().unwrap();
     s.lp.advance(osis_base::format::ROLE_KEEP_MS + 1);
     super::tests::drop_covered(&mut s.lp, B, x1);
-    assert!(!s.lp.peers[B].engine.body_not_dropped(&rm, &x1, &keys), "the removal's replaced `keys.0` part drops");
+    assert!(s.lp.peers[B].engine.body_not_dropped(&rm, &x1, &keys), "the removal's replaced `keys.0` part is kept for keys");
     let (x, pks) = newcomer(&mut s, B, x1, 800, None);
     for pk in pks {
         s.lp.peers[x].receive(&pk.bytes, pk.blobs.clone()).unwrap();
