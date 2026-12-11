@@ -15,6 +15,9 @@ It applies only where "no order, no side" applies today; a node's own lowerings,
 
 No new kind of blocked: the epoch from before the fight does not cover the departure the walk knows, any epoch that would cover it names a fork lowering and is excluded here, and the other side's keysets are not held, so the node writes, seals, re-seals, rotates and adds history to nothing that boxes the forked holder. Its reach is what names a fork lowering, and the epochs blocked through the forked holder. Certificates still go out under shared sync epochs. `U_rule` and `U_ign` pass `NoLeak`, `UNoBox`, `UNoWrite`, `Quiet`, `LiveW`, `Kept` and `Readable`; `U_probe` shows the node writing again once it chooses.
 
+## Alternative to model: the thing does not read
+Tess: instead of showing what every side agrees on, an undecided node fails every read of the thing (a distinct reason, so an app can offer the choice) and treats it as kept unread (as a store does: no side, judges by every side, writes nothing). A thing read through it (a role via the disputed thing) fails alike. Would delete rule 5 and fold rules 2-3 into "kept unread writes nothing"; the API gains no read-only disputed state, only a read failure and the existing dispute choice. Cost: a removed admin can blank a thing and its reach at new and long-offline nodes until their users choose. Model it against the direction above before building either.
+
 ## What it does not do
 It does not let "No gain by a fight" go (notes/forks-principle.md, Roles and keys, It stays). It closes another leak: nodes with no order sealing new keys and writes to the removed party (`U_reseal`).
 
