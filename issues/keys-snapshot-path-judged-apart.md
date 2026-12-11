@@ -1,8 +1,0 @@
-# A reader judging a snapshot's path apart from its writer may hold its epochs waiting
-> Summary: An epoch keyed only by `secrets.0` snapshots waits at a reader judging every such snapshot's path not taken in for keys, though the writer judged it was; the rotation commits the snapshot absorbed may then never be fetched. Untraced whether that strands an honest reader.
-> Priority: normal
-> Tags: keys
-
-spec/keys.md §9 Established (the path condition): where a node lacks an epoch's rotation commit header it judges the paths of the other held commits making the epoch count, snapshots among them, by its own taken-in state at each commit's stamp. The writer leaves out of its snapshot the roles its own path does not rest on (`apply::keys::vouched_only`), so its `Absorbed` lists only rotation commits it judged covered for keys. A reader holding what the writer lacked (a fight or lowering reaching a hop of the writer's path, made before the snapshot's stamp and arriving at the writer later) judges the path apart: the epochs the snapshot keys wait there, and the rotation commits it absorbed count as covered (spec/history.md §5 Never received), so nothing fetches the headers that would let the reader judge the epochs on their own paths.
-
-Not reproduced. Check first whether something already gets the reader the headers (Kept for keys, a later rotation of the role passing the waiting epochs by). Direction if it strands: a snapshot that keys nothing at a reader for want of its path covers, there, none of the rotation commits of the epochs it would key, so they are fetched and judged on their own headers.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, netstream, netshared
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, netstream, netshared
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -85,6 +85,13 @@ instances=(
   "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's fights push an honest side out
   "forknamed forks ForkNamed FN_namesonly.cfg fail:DelExact"          # negative control: an epoch's side by its names alone, path sides dropped
   "forknamed forks ForkNamed FN_nolemma.cfg fail:Served"              # negative control: a rotation depending on a fight that blocks nothing
+  "forkintake forks ForkIntake FI_built.cfg fail:Live"            # issues/keys-epoch-judged-by-its-rotation-commit.md: as built, a reader on a side its snapshot's writer never held waits for good
+  "forkintake forks ForkIntake FI_built_safe.cfg pass"            # ... safe and live at a reader on Q's side (FI_built_u, FI_built_w alike: by hand)
+  "forkintake forks ForkIntake FI_built_forge.cfg fail:Safe"      # finding: a forged record dot picks the commit judged: Q's admin epoch taken in
+  "forkintake forks ForkIntake FI_built_forge_dos.cfg fail:NoStall" # finding: ... an honest epoch made to wait at its own rotator
+  "forkintake forks ForkIntake FI_trust.cfg fail:Safe"            # negative control: no path read without the header
+  "forkintake forks ForkIntake FI_norew.cfg fail:Safe"            # negative control: re-writes unjudged
+  "forkintake forks ForkIntake FI_canonhdr.cfg fail:Safe"         # negative control: the epoch's own rotation commit, the record's dot trusted (FI_canon* pass by hand)
   "converge converge Converge CV_flip.cfg pass"            # re-judgement over standing offers (notes/convergence-design.md): a validity flip, the voider held whole
   "converge converge Converge CV_cover.cfg pass"           # ... a cover that stops covering (a purged replacer): fetched back from a holder
   "converge converge Converge CVC_declined.cfg fail:temporal" # today: no row for an entry declined on arrival, never fetched once valid
@@ -172,7 +179,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|netstream|netshared [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|netstream|netshared [cfg...]" >&2
   exit 2
 fi
 
