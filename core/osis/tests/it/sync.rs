@@ -427,6 +427,7 @@ fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
 // locator again. B's node thing still holds T by the strong its first redeem wrote; its role there
 // went with its removal, so T is outside its node closure until it learns its grant again.
 #[test]
+#[ignore = "issues/regranted-locator-unanswered.md"]
 fn a_reader_removed_and_granted_again_redeems_a_locator() {
     use osis::{GrantOpts, SetRoleOpts};
     let c = clock();

@@ -1,5 +1,5 @@
 # Fork models (TLA+)
-> Summary: TLC models of notes/forks-principle.md, kept while the store-sides design is open: what a side excludes (`ForkSeed.tla`), a store under a direct fight (`ForkStore.tla`), whether exclusion feeds the walk (`ForkWalk.tla`), grants of a forked holder and a box put later (`ForkGrant.tla`), what a rotation's removals cost the other side once Stale reads the state (`ForkRemoval.tla`), which sides a store serves (`ForkSides.tla`), which commits make an epoch count and by whose path (`ForkIntake.tla`). Each cfg's first line says what it checks; run with `../run.sh forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake`. They go once store sides is built and its tests carry the controls; `ForkRemoval` once the role inputs design is built and its fork test carries the bound.
+> Summary: TLC models of notes/forks-principle.md, kept while the store-sides design is open: what a side excludes (`ForkSeed.tla`), a store under a direct fight (`ForkStore.tla`), whether exclusion feeds the walk (`ForkWalk.tla`), grants of a forked holder and a box put later (`ForkGrant.tla`), what a rotation's removals cost the other side once Stale reads the state (`ForkRemoval.tla`), which sides a store serves (`ForkSides.tla`), a node with no side (`ForkUndecided.tla`), when a fight ends (`ForkEnd.tla`), which commits make an epoch count and by whose path (`ForkIntake.tla`). Each cfg's first line says what it checks; run with `../run.sh forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend`. They go once store sides is built and its tests carry the controls; `ForkRemoval` once the role inputs design is built and its fork test carries the bound.
 
 ## What a side excludes (`ForkSeed.tla`)
 notes/forks-principle.md. Predates A box put later: Stale reads through histories and a rotation is due only when every current epoch is blocked, so its unfinished instances are not run until it is brought in line. X: P removes Q (rp, keyset xp, read by P); with `Fight`, Z (admin by Q's backdated grant) removes P stamped before rp (r2, keyset xz carrying r2 and lo, read by Q), an indirect fight; Q removes O after rp with its rotation xw (lo, read by P and Q), a hop no fight lowers. Side p applies rp, side z r2 and lo. Bob and Carol (Y's writers) take the side of the first fight lowering held (both at once: z, the walk's order). `Seed` picks what is defeated: `stand` (the rule: F per node by main's "cannot stand beside", so {rp, r2} where both are held, less what the side applies), `pernode` (F by main's probes), `seeds`, `contested`, `unapplied`. Excluded: what names a defeated lowering, directly or through what it names. `Carry`, `Open`, `Grant`, `GRec`, `StaleEx`, `LeftBlock`, `Store` as in the module header; the rule is `cause`, `est`, `TRUE` throughout, `Store` `none` or `pending`. Invariants: `NoLeak` (a write made on a side is read by no party that side removed: with X a holder at its writer, through anything but what had not reached it; with X no holder, through what its writer held), `NoTake` (a box resting on a grant made on a side never seals X at a keyset of the party that side removed), `Quiet`, `Kept`, `LiveW`, `Readable` (settled, every write counting at a node is readable by its later holders), `Shared` (settled, a write made before its writer had a side counts everywhere), `Served` (an epoch placed at the store stays there until every node holds it). `MaxR` 3, `MaxW` 1. Module `ForkSeed`.
@@ -113,7 +113,35 @@ issues/store-sides-found.md. Two fights reach a thing a store keeps unread: four
 Not modelled: fights made by the hostile party (under `enum` each doubles the sides), several nodes per side, validity (a rotation is taken in on its side alone), the walk.
 
 ## A node with no side (`ForkUndecided.tla`)
-issues/no-order-takes-the-backdaters-side.md. Dan holds both lowerings with no order and takes no side; Bob (side p) and Carol (side z) grant, write and rotate as in `ForkGrant`. `../run.sh forkundecided` runs the controls; the passing instances are by hand (`../run.sh forkundecided U_rule`). Each cfg's first line says what it checks. `U_rule` (the rule) and `U_ign` (Carol learning of the fight late) pass, 6.1M and 11.6M states; `U_reseal` passes with "No gain by a fight" dropped (Dan stays safe); `U_free` fails `Quiet` (a node making `keys.0` parts it excludes rotates for good); `U_reseal_gain` fails `NoGain` through a node that took a side; `U_probe` fails as a probe should (Dan writes once it chooses); `U_rule_bw` was not run.
+issues/no-order-takes-the-backdaters-side.md. Dan holds both lowerings with no order and takes no side; Bob (side p) and Carol (side z) grant, write and rotate as in `ForkGrant`. `URot`: `free` (today's duties), `own` (the direction: no part the node itself excludes), `unread` (the thing does not read: undecided, Dan acts on nothing in the fight's reach, Y once it holds a grant of X). `EndW`: the side winning once a node holds the removal ending the fight (`none`: no end). `../run.sh forkundecided` runs the controls; the passing instances are by hand. Each cfg's first line says what it checks.
+
+| cfg | result | distinct states |
+|---|---|---|
+| `U_rule`, `U_ign` | pass | 6.1M, 11.6M |
+| `U_reseal` | pass, "No gain by a fight" dropped (Dan stays safe) | |
+| `U_free` | **fails** `Quiet`: a node making `keys.0` parts it excludes rotates for good | |
+| `U_reseal_gain` | **fails** `NoGain` through a node that took a side | |
+| `U_probe` | **fails** `UChosenNever`, as a probe should (Dan writes once it chooses) | |
+| `U_unread` | pass (`UUnread` too; about 5 min at 14 workers) | 6,125,004 |
+| `U_unread_probe` | **fails** `UChosenNever`, as meant | 1,969 |
+| `U_unread_bw` | no violation (unfinished: stopped at 18.5M states) | 18.5M+ |
+| `U_end_gain` | the fight ends for z after Bob alone granted: pass `NoGain` (50 s at 14 workers) | 1,557,388 |
+| `U_end_gain_reseal` | **fails** `NoGain`: the other side sealing its own keyset, Q reads once z wins | 357 |
+| `U_end_p_read`, `U_end_z_read` | an end, Bob alone granting, re-seals: pass `Readable`, `LiveW` | 2,280,104, 2,520,392 |
+| `U_end_p` | an end for p, both grant, no re-seals, every other invariant: no violation (unfinished: stopped at 28.8M states) | 28.8M+ |
+
+Not run: `U_rule_bw`, `U_unread_ign`, `U_end_z`.
+
+## When a fight ends (`ForkEnd.tla`)
+issues/no-order-takes-the-backdaters-side.md (a fight ends when a party is removed on every side). Parties A, B, C of one account; candidate lowerings `a` (A removes B), `b` (B removes A, backdated: fight 1 with `a`), `c` (C removes B), `d` (B removes C before `c`: fight 2 with `c`), `e` (B removes itself), `f` (C removes A), arriving in any order. A side picks one lowering per live fight; the walk applies lowerings by stamp where their author stands. A fight ends when one author is removed on every side; ended fights are the least fixpoint. `../run.sh forkend`, each under a second.
+
+| cfg | lowerings | result |
+|---|---|---|
+| `FE_all` | all | pass `Mono` (ending order does not matter), `Today` |
+| `FE_probe` | all | **fails** `NeverEnds`, as a probe should: B's self-removal ends both fights |
+| `FE_one` | all but `d` | **fails** `One`: B removes itself and C removes A, two winners |
+| `FE_stays` | all but `f` | **fails** `Stays`: `c` ends fight 1, `d` reopens it |
+| `FE_stays_final` | all but `d`, `f` | pass `Stays` |
 
 ## A store judging by an epoch's own side (`ForkNamed.tla`)
 issues/store-sides-found.md. `../run.sh forknamed`; `FN_named_flood` by hand (about 4 min). It checks the rules given the claim that an epoch naming no side of a fight on a holder it boxes is blocked on every side; it does not check the claim. `Served`, `NoExtra` and `DelExact` compare the store with the exact every-side reading. `FN_named` (two fights, every side rotating) and `FN_named_flood` (the removed party adds a fight and rotates naming anything; 293,548 states) pass; `FN_enum_cliff` and `FN_enum_flood` (enumeration) fail `Served`; `FN_namesonly` (path sides dropped) fails `DelExact`; `FN_nolemma` (a rotation depending on a fight that blocks nothing) fails `Served`.

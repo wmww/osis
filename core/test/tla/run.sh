@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, netstream, netshared
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -80,6 +80,13 @@ instances=(
   "forkundecided forks ForkUndecided U_free.cfg fail:Quiet"          # issues/no-order-takes-the-backdaters-side.md: a node with no order under today's duties rotates for good on its own excluded parts (U_rule, U_ign pass at 6-12M states: by hand)
   "forkundecided forks ForkUndecided U_probe.cfg fail:UChosenNever"  # probe: the node writes once its user chooses
   "forkundecided forks ForkUndecided U_reseal_gain.cfg fail:NoGain"  # negative control: the other side sealing its own keyset for a grant gains the removed party a read through a sided node
+  "forkundecided forks ForkUndecided U_unread_probe.cfg fail:UChosenNever" # the thing does not read: the node writes once its user chooses (U_unread passes by hand)
+  "forkundecided forks ForkUndecided U_end_gain_reseal.cfg fail:NoGain" # negative control: a fight ended for z, the other side sealing its own keyset (U_end_gain passes by hand)
+  "forkend forks ForkEnd FE_all.cfg pass"                   # issues/no-order-takes-the-backdaters-side.md: ended fights a least fixpoint, any order
+  "forkend forks ForkEnd FE_probe.cfg fail:NeverEnds"       # probe: a fight ends
+  "forkend forks ForkEnd FE_one.cfg fail:One"               # finding: both parties removed on every side, two winners
+  "forkend forks ForkEnd FE_stays.cfg fail:Stays"           # finding: the loser's backdated removal of the ender reopens the fight
+  "forkend forks ForkEnd FE_stays_final.cfg pass"           # ... with none, an end stays
   "forknamed forks ForkNamed FN_named.cfg pass"                       # issues/store-sides-found.md: a store judging each epoch by its own side, two fights, every side rotating (FN_named_flood passes by hand, about 4 min)
   "forknamed forks ForkNamed FN_enum_cliff.cfg fail:Served"           # enumeration at its bound: a side unserved
   "forknamed forks ForkNamed FN_enum_flood.cfg fail:Served"           # ... the removed party's fights push an honest side out
@@ -179,7 +186,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|netstream|netshared [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared [cfg...]" >&2
   exit 2
 fi
 

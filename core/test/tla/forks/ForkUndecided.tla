@@ -5,8 +5,13 @@
 \* lowerings count as not held, so every keyset naming either (xo, xq) is not
 \* taken in and every epoch naming one is excluded. Dan seals X at no keyset.
 \* URot: "free" (today's rotation duties: Dan rotates while a current epoch is
-\* blocked, recording X left out with cause r2, which it then excludes itself)
-\* or "own" (an undecided node makes no `keys.0` part it would exclude).
+\* blocked, recording X left out with cause r2, which it then excludes itself),
+\* "own" (an undecided node makes no `keys.0` part it would exclude), or
+\* "unread" (issues/no-order-takes-the-backdaters-side.md, the thing does not
+\* read: an undecided node keeps every thing in the fight's reach unread, as a
+\* store does: it reads, writes, rotates, re-seals and grants nothing there.
+\* The reach: X and every thing X holds a role on, so Y from when Dan holds a
+\* grant of X on it).
 \* notes/forks-principle.md (Roles and keys; A box put later): grants of the
 \* forked holder made on each side, and what a box put at an epoch after its
 \* rotation commit does. Account X = {P, Q, O}: P removes Q (rp), Q's side
@@ -57,11 +62,15 @@
 \*   keys; it waits like an excluded epoch).
 EXTENDS Naturals, FiniteSets
 
-CONSTANTS Late, Seal, Reach, Grants, Ign, MaxR, MaxS, MaxW, QY, ZRule, RotRule, URot, UChoose, Writers
-VARIABLES ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds
+CONSTANTS Late, Seal, Reach, Grants, Ign, MaxR, MaxS, MaxW, QY, ZRule, RotRule, URot, UChoose, Writers, EndW
+\* EndW (issues/no-order-takes-the-backdaters-side.md, a fight ends when a party
+\* is removed on every side): "none", or the side whose lowering wins once a
+\* node holds the removal ending the fight (en): it then reads as that side,
+\* its own or chosen side dropped, an undecided node decided.
+VARIABLES ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds, en
 
 YN == {"Bob", "Carol", "Dan"}
-SideOf(n) == CASE n = "Bob" -> "p" [] n = "Carol" -> "z" [] OTHER -> ds
+SideOf(n) == CASE en[n] -> EndW [] n = "Bob" -> "p" [] n = "Carol" -> "z" [] OTHER -> ds
 KeysOf(x) == IF x = "P" THEN {"x1", "xo"} ELSE {"x1", "xq"}
 Removed(s) == IF s = "p" THEN "Q" ELSE "P"
 RemovedSet(s) == CASE s = "p" -> {"Q"} [] s = "z" -> {"P"} [] OTHER -> {"P", "Q"}
@@ -76,7 +85,7 @@ SealK(n) == CASE SideOf(n) = "p" -> "xo" [] SideOf(n) = "z" -> "xq" [] OTHER -> 
 \* what each node holds of them; zb: the nodes that sealed Z ([n, own: X's
 \* grant on its path made on n's side]); one grant to Z per side, one seal per node.
 zv == <<zg, hz, zb>>
-vars == <<ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds>>
+vars == <<ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds, en>>
 Len(f) == Cardinality(DOMAIN f)
 Ext(f, x) == [i \in 1..Len(f) + 1 |-> IF i <= Len(f) THEN f[i] ELSE x]
 
@@ -124,7 +133,10 @@ LeftOut(n, e) == HoldsX(n) /\ XBoxes(n, e) = {} /\ ye[e].xrec = "none"
 Blocked(n, e) == StaleAt(n, e) \/ LeftOut(n, e)
 \* the left-out record of an undecided node names r2 (the cause of x1's block in the plain walk)
 RecK(n) == IF SideOf(n) = "u" THEN "xq" ELSE SealK(n)
-RotOK(n) == URot = "free" \/ SideOf(n) # "u" \/ ~(HoldsX(n) /\ ~KeyHolder(n))
+\* Y is in the fight's reach at n: n holds a grant of X on it
+Unread(n) == URot = "unread" /\ SideOf(n) = "u" /\ HoldsX(n)
+RotOK(n) == /\ URot = "free" \/ SideOf(n) # "u" \/ ~(HoldsX(n) /\ ~KeyHolder(n))
+            /\ ~Unread(n)
 Due(n) == \E e \in Cur(n) : Blocked(n, e)
 
 NoCarry(n) == IF Late = "nocarry" THEN {e \in Cur(n) : \E i \in LateAt(n, e) : KDrop(n, bc[i].k)} ELSE {}
@@ -136,49 +148,49 @@ Rot(n) ==
                     mem |-> "none", via |-> 0, s |-> SideOf(n)])
   /\ hy' = [hy EXCEPT ![n] = @ \cup {Len(ye) + 1}]
   /\ nr' = [nr EXCEPT ![n] = @ + 1]
-  /\ UNCHANGED <<bc, hc, kn, wr, ns, zg, hz, zb, ds>>
+  /\ UNCHANGED <<en, bc, hc, kn, wr, ns, zg, hz, zb, ds>>
 \* the member of X on n's side, holding what n holds, rotates through a held grant of X
 MRot(n) ==
   /\ RotRule # "none" /\ ~\E e \in DOMAIN ye : ye[e].mem = SideOf(n)
   /\ \E i \in hc[n] : bc[i].grant /\
        ye' = Ext(ye, [by |-> "m", lists |-> Cur(n), carry |-> {}, xbox |-> SealK(n), xrec |-> "none",
                       own |-> TRUE, mem |-> SideOf(n), via |-> i, s |-> SideOf(n)])
-  /\ UNCHANGED <<bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds>>
+  /\ UNCHANGED <<en, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds>>
 Put(n, es, g) ==
   /\ bc' = Ext(bc, [by |-> n, es |-> es, k |-> SealK(n), kn |-> n \in kn, grant |-> g, s |-> SideOf(n)])
   /\ hc' = [hc EXCEPT ![n] = @ \cup {Len(bc) + 1}]
 GrantX(n) ==
   /\ n \in Grants /\ ~\E i \in DOMAIN bc : bc[i].grant /\ bc[i].by = n
   /\ Put(n, Cur(n), TRUE)
-  /\ UNCHANGED <<ye, hy, kn, wr, nr, ns, zg, hz, zb, ds>>
+  /\ UNCHANGED <<en, ye, hy, kn, wr, nr, ns, zg, hz, zb, ds>>
 \* a node holding the fight puts no box it reads as stale
 MayPut(n, e) == ~(n \in kn /\ Late \in {"names", "sealer"} /\ ~Names(e, SealK(n)))
 ReSeal(n) ==
   /\ KeyHolder(n) /\ ns[n] < MaxS
   /\ \E e \in Cur(n) : XBoxes(n, e) = {} /\ MayPut(n, e) /\ Put(n, {e}, FALSE)
   /\ ns' = [ns EXCEPT ![n] = @ + 1]
-  /\ UNCHANGED <<ye, hy, kn, wr, nr, zg, hz, zb, ds>>
+  /\ UNCHANGED <<en, ye, hy, kn, wr, nr, zg, hz, zb, ds>>
 Write(n) ==
-  /\ n \in Writers
+  /\ n \in Writers /\ ~Unread(n)
   /\ Cardinality({c \in wr : c.w = n}) < MaxW
   /\ \E e \in Cur(n) : ~Blocked(n, e) /\
        wr' = wr \cup {[id |-> Cardinality(wr) + 1, w |-> n, s |-> SideOf(n), e |-> e, k |-> n \in kn,
-                         reach |-> BoxesAt(n, e) # {},
+                         reach |-> BoxesAt(n, e) # {}, gx |-> HoldsX(n),
                          unB |-> (DOMAIN bc) \ hc[n], unE |-> (DOMAIN ye) \ hy[n]]}
-  /\ UNCHANGED <<ye, bc, hy, hc, kn, nr, ns, zg, hz, zb, ds>>
+  /\ UNCHANGED <<en, ye, bc, hy, hc, kn, nr, ns, zg, hz, zb, ds>>
 \* what names the other side's keyset brings the fight with it
 DeliverY(n) == \E e \in (1..Len(ye)) \ hy[n] :
   /\ ye[e].lists \subseteq hy[n] /\ (ye[e].mem # "none" => ye[e].via \in hc[n])
   /\ (Other(n, ye[e].xbox) \/ Other(n, ye[e].xrec)) => n \in kn
   /\ hy' = [hy EXCEPT ![n] = @ \cup {e}]
-  /\ UNCHANGED <<ye, bc, hc, kn, wr, nr, ns, zg, hz, zb, ds>>
+  /\ UNCHANGED <<en, ye, bc, hc, kn, wr, nr, ns, zg, hz, zb, ds>>
 DeliverC(n) == \E i \in (DOMAIN bc) \ hc[n] :
   /\ Other(n, bc[i].k) => n \in kn
   /\ hc' = [hc EXCEPT ![n] = @ \cup {i}]
-  /\ UNCHANGED <<ye, bc, hy, kn, wr, nr, ns, zg, hz, zb, ds>>
-Learn(n) == n \notin kn /\ kn' = kn \cup {n} /\ UNCHANGED <<ye, bc, hy, hc, wr, nr, ns, zg, hz, zb, ds>>
+  /\ UNCHANGED <<en, ye, bc, hy, kn, wr, nr, ns, zg, hz, zb, ds>>
+Learn(n) == n \notin kn /\ kn' = kn \cup {n} /\ UNCHANGED <<en, ye, bc, hy, hc, wr, nr, ns, zg, hz, zb, ds>>
 \* Dan's user chooses a side: one input move
-Choose == UChoose /\ ds = "u" /\ ds' \in {"p", "z"} /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb>>
+Choose == UChoose /\ ds = "u" /\ ~en["Dan"] /\ ds' \in {"p", "z"} /\ UNCHANGED <<en, ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb>>
 
 \* Z's grant g is valid at n where its granter is a member of X on n's side,
 \* and taken in for keys as ZRule says
@@ -188,18 +200,18 @@ GrantZ(s) ==
   /\ ZRule # "none"
   /\ \E i \in DOMAIN bc : /\ bc[i].grant /\ ~(\E g \in zg : g.s = s)
                           /\ zg' = zg \cup {[s |-> s, path |-> i]}
-  /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, hz, zb, ds>>
+  /\ UNCHANGED <<en, ye, bc, hy, hc, kn, wr, nr, ns, hz, zb, ds>>
 DeliverZ(n) == \E g \in zg \ hz[n] :
   /\ g.path \in hc[n]
   /\ hz' = [hz EXCEPT ![n] = @ \cup {g}]
-  /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, zg, zb, ds>>
+  /\ UNCHANGED <<en, ye, bc, hy, hc, kn, wr, nr, ns, zg, zb, ds>>
 SealZ(n) == \E g \in hz[n] :
   /\ ZTaken(n, g) /\ ~(\E b \in zb : b.n = n)
   /\ zb' = zb \cup {[n |-> n, own |-> bc[g.path].s = SideOf(n)]}
-  /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, ds>>
+  /\ UNCHANGED <<en, ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, ds>>
 
 Init == /\ ye = [i \in {1} |-> [by |-> "0", lists |-> {}, carry |-> {}, xbox |-> "none", xrec |-> "none", own |-> FALSE, mem |-> "none", via |-> 0, s |-> "0"]]
-        /\ ds = "u"
+        /\ ds = "u" /\ en = [n \in YN |-> FALSE]
         /\ bc = [i \in {} |-> 0]
         /\ hy = [n \in YN |-> {1}] /\ hc = [n \in YN |-> {}] /\ kn = YN \ Ign
         /\ wr = {} /\ nr = [n \in YN |-> 0] /\ ns = [n \in YN |-> 0]
@@ -208,6 +220,7 @@ Next == \/ \E n \in YN : GrantX(n) \/ ReSeal(n) \/ Rot(n) \/ Write(n) \/ Deliver
                        \/ DeliverZ(n) \/ SealZ(n) \/ MRot(n)
         \/ \E s \in {"p", "z"} : GrantZ(s)
         \/ Choose
+        \/ \E n \in YN : EndW # "none" /\ ~en[n] /\ en' = [en EXCEPT ![n] = TRUE] /\ UNCHANGED <<ye, bc, hy, hc, kn, wr, nr, ns, zg, hz, zb, ds>>
 Spec == Init /\ [][Next]_vars
 
 Opens(x, B, E) == Hist({e \in E : ye[e].xbox \in KeysOf(x) \/ (ye[e].mem # "none" /\ Member(ye[e].mem) = x)} \cup UNION {bc[i].es : i \in {i \in B : bc[i].k \in KeysOf(x)}})
@@ -221,12 +234,14 @@ NoLeak == \A c \in wr : c.k => \A x \in RemovedSet(c.s) : ~Reads(x, c)
 \* UNoBox: an undecided node boxes X nowhere
 UNoBox == /\ \A e \in DOMAIN ye : ye[e].s = "u" => ye[e].xbox = "none"
           /\ \A i \in DOMAIN bc : bc[i].s # "u"
+\* UUnread: an undecided node writes nothing on a thing in the fight's reach
+UUnread == \A c \in wr : c.s = "u" => ~c.gx
 \* UNoWrite: an undecided node writes nothing under an epoch reaching X
 UNoWrite == \A c \in wr : c.s = "u" => ~c.reach
 \* NoTake: no rotation boxes X on the strength of the other side's grant alone
 NoTake == \A e \in DOMAIN ye : ye[e].xbox # "none" => ye[e].own
 Quiet == \A n \in YN : nr[n] <= QY
-Settled == /\ kn = YN /\ \A n \in Grants : \E i \in DOMAIN bc : bc[i].grant /\ bc[i].by = n
+Settled == /\ kn = YN /\ (EndW # "none" => \A n \in YN : en[n]) /\ \A n \in Grants : \E i \in DOMAIN bc : bc[i].grant /\ bc[i].by = n
            /\ \A n \in YN : hy[n] = DOMAIN ye /\ hc[n] = DOMAIN bc /\ ~(Due(n) /\ RotOK(n)) /\ ~ENABLED ReSeal(n)
 LiveW == Settled => \A n \in YN : SideOf(n) # "u" => \E e \in Cur(n) : ~Blocked(n, e)
 \* each side's current epochs still give the epoch from before the fight
