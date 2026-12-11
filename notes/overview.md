@@ -28,7 +28,7 @@ Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Maps by 
 - Permissions: notes/permissions.md. Keys: notes/keys.md. Testing: notes/testing.md. Builds: notes/build.md. API: notes/api.md, judged by notes/api-design.md. App: notes/app.md.
 - The design hub for keys, heads and carriage: notes/representation.md.
 - State of the project: notes/priorities.md (what next), notes/promises.md (which promises hold), notes/growth.md (what grows).
-- Designs part built: forks (notes/forks-principle.md; the store: notes/store-sides-design.md), convergence (notes/convergence-design.md), reads from a committed view (notes/snapshot-reads-design.md). Proposals, not built: secret status (notes/secret-status-design.md), outpost (notes/outpost.md), verdicts re-judged from recorded reads (notes/verdicts-design.md), chain-anchored admin lowerings (notes/chain-lowerings-proposal.md).
+- Designs part built: forks (notes/forks-principle.md; the store: notes/store-sides-design.md), convergence (notes/convergence-design.md), reads from a committed view (notes/snapshot-reads-design.md). Proposals, not built: secret status (notes/secret-status-design.md), outpost (notes/outpost.md), verdicts re-judged from recorded reads (notes/verdicts-design.md), chain-anchored admin lowerings (notes/chain-lowerings-proposal.md), notifications (notes/notifications-design.md).
 - Rejected designs kept on purpose: admin rank (notes/rank-design.md), a sync unit shared by a thing and the things minted with it (notes/sync-unit-scope.md), node anonymity by a shared signing identity (notes/accounts.md).
 - The spec-to-test map: `tools/spec_map.py` (notes/testing.md).
 
