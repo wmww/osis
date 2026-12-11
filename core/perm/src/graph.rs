@@ -365,13 +365,13 @@ impl<'a> View<'a> {
     /// Effective role of `x` on every thing it reaches (spec/permissions.md §1.7 Effective role): the maximum
     /// over paths of the minimum role along the path; `x` is admin of itself.
     pub fn roles_from(&self, x: &Tid) -> BTreeMap<Tid, Role> {
-        self.roles_walk(x, &BTreeSet::new(), false).0
+        self.roles_walk(x, false).0
     }
 
-    /// `roles_from` over the edges not in `skip`, each named (target, holder), and the earliest
-    /// `until` of a grant it followed: the answer holds at any later ts before it.
-    pub fn roles_from_without(&self, x: &Tid, skip: &BTreeSet<(Tid, Tid)>) -> (BTreeMap<Tid, Role>, Option<Time>) {
-        self.roles_walk(x, skip, false)
+    /// `roles_from`, and the earliest `until` of a grant it followed: the answer holds at any
+    /// later ts before it.
+    pub fn roles_from_until(&self, x: &Tid) -> (BTreeMap<Tid, Role>, Option<Time>) {
+        self.roles_walk(x, false)
     }
 
     /// The highest role at which a path from `x` gives may-grant on each thing it reaches
@@ -380,19 +380,19 @@ impl<'a> View<'a> {
     /// holder grant the role, so a flagless writer of a thing grants nothing through it, on it
     /// or on what it reaches.
     pub fn may_grant_from(&self, x: &Tid) -> BTreeMap<Tid, Role> {
-        self.roles_walk(x, &BTreeSet::new(), true).0
+        self.roles_walk(x, true).0
     }
 
-    /// `roles_from`, not walking over a grant in `skip` (target, holder), and the earliest
-    /// `until` of a grant it followed; `lets`: only over grants that let grant.
-    fn roles_walk(&self, x: &Tid, skip: &BTreeSet<(Tid, Tid)>, lets: bool) -> (BTreeMap<Tid, Role>, Option<Time>) {
+    /// `roles_from`, and the earliest `until` of a grant it followed; `lets`: only over grants
+    /// that let grant.
+    fn roles_walk(&self, x: &Tid, lets: bool) -> (BTreeMap<Tid, Role>, Option<Time>) {
         let mut expires: Option<Time> = None;
         let mut best: BTreeMap<Tid, Role> = BTreeMap::from([(*x, Role::Admin)]);
         for level in Role::ALL.into_iter().rev() {
             let mut stack: Vec<Tid> = best.iter().filter(|&(_, &r)| r == level).map(|(t, _)| *t).collect();
             while let Some(e) = stack.pop() {
                 self.each_target(&e, |t, grant| {
-                    if grant.alive_at(self.ts) && !skip.contains(&(*t, e)) && (!lets || grant.lets_grant()) {
+                    if grant.alive_at(self.ts) && (!lets || grant.lets_grant()) {
                         expires = earliest(expires, grant.until);
                         let (y, v) = (*t, level.min(grant.role));
                         if best.get(&y).is_none_or(|&b| v > b) {

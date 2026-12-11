@@ -26,10 +26,6 @@ impl X25519Secret {
     pub fn from_secret(s: &Secret32) -> X25519Secret {
         X25519Secret(x25519_dalek::StaticSecret::from(*s.expose()))
     }
-    /// A fresh key (a step key, an ephemeral key).
-    pub fn random(rng: &mut dyn CryptoRngCore) -> X25519Secret {
-        X25519Secret::from_secret(&Secret32::random(rng))
-    }
     pub fn public(&self) -> [u8; 32] {
         x25519_dalek::PublicKey::from(&self.0).to_bytes()
     }

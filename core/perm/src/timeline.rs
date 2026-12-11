@@ -690,18 +690,7 @@ impl<S: Store> Timeline<S> {
                 out.entry(*t).or_default().insert(*a, None);
             }
         }
-        let end = before.map(key_of);
-        for (k, (h, t)) in self.log.iter().take_while(|(k, _)| end.is_none_or(|e| **k < e)) {
-            let v = self.paths.last_before(&Holder::Thing(*h), t, &Key { part: k.part.saturating_add(1), ..*k }).and_then(|(_, a)| a.value);
-            let on = out.entry(*t).or_default();
-            if v.is_some_and(|e| !e.says_retain()) {
-                on.entry(*h).or_insert(Some(point_of(*k)));
-            } else {
-                on.remove(h);
-            }
-        }
-        out.retain(|_, hs| !hs.is_empty());
-        out
+        self.tenure_from(out, before, |_| true)
     }
 
     /// `tenure_since_all` of the things that hold a grant themselves (a grant write named them
@@ -715,17 +704,20 @@ impl<S: Store> Timeline<S> {
                 out.entry(*t).or_default().insert(a, None);
             }
         }
+        self.tenure_from(out, before, holds)
+    }
+
+    /// `out` (each thing's mint admin) moved on by the applied grant writes before `before` on
+    /// the things `on` takes: each live holder from its earliest write still standing.
+    fn tenure_from(&self, mut out: BTreeMap<Tid, BTreeMap<Tid, Option<Point>>>, before: Option<Point>, on: impl Fn(&Tid) -> bool) -> BTreeMap<Tid, BTreeMap<Tid, Option<Point>>> {
         let end = before.map(key_of);
-        for (k, (h, t)) in self.log.iter().take_while(|(k, _)| end.is_none_or(|e| **k < e)) {
-            if !holds(t) {
-                continue;
-            }
+        for (k, (h, t)) in self.log.iter().take_while(|(k, _)| end.is_none_or(|e| **k < e)).filter(|(_, (_, t))| on(t)) {
             let v = self.paths.last_before(&Holder::Thing(*h), t, &Key { part: k.part.saturating_add(1), ..*k }).and_then(|(_, a)| a.value);
-            let on = out.entry(*t).or_default();
+            let hs = out.entry(*t).or_default();
             if v.is_some_and(|e| !e.says_retain()) {
-                on.entry(*h).or_insert(Some(point_of(*k)));
+                hs.entry(*h).or_insert(Some(point_of(*k)));
             } else {
-                on.remove(h);
+                hs.remove(h);
             }
         }
         out.retain(|_, hs| !hs.is_empty());
@@ -828,18 +820,11 @@ impl<S: Store> Timeline<S> {
         View::new(&self.records, &ever, Some(Ts::ZERO)).roles_from(node)
     }
 
-    /// `node`'s roles over the grants not in `skip`, each named (target, holder), and the earliest
-    /// `until` the walk followed (`View::roles_from_without`).
-    pub fn roles_without(&self, node: &Tid, at: At, skip: &BTreeSet<(Tid, Tid)>) -> (BTreeMap<Tid, Role>, Option<Time>) {
-        let grants = self.edges_at(at.point);
-        View::at(&grants, at.ts).roles_from_without(node, skip)
-    }
-
-    /// `roles_without` with each grant in `caps` (target, holder) counted at most at its cap
-    /// (`None`: not at all).
+    /// `node`'s roles with each grant in `caps` (target, holder) counted at most at its cap (`None`:
+    /// not at all), and the earliest `until` the walk followed (`View::roles_from_until`).
     pub fn roles_capped(&self, node: &Tid, at: At, caps: &BTreeMap<(Tid, Tid), Option<Role>>) -> (BTreeMap<Tid, Role>, Option<Time>) {
         let grants = self.capped(at.point, caps);
-        View::at(&grants, at.ts).roles_from_without(node, &BTreeSet::new())
+        View::at(&grants, at.ts).roles_from_until(node)
     }
 
     /// `ways_now` with the grants in `caps` capped as `roles_capped` caps them.
