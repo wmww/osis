@@ -137,7 +137,7 @@ fn removal_costs_what_it_held() {
         let (a, b) = (work(n, setup), work(m, setup));
         assert!(b <= a + 2, "{name}: {a} at {n}, {b} at {m}");
     }
-    // linear in what it held: the work per thing past a fixed part (the root's own stubs)
+    // linear in what it held: the work per thing past a fixed part (the node thing's own stubs)
     let (a, b, c) = (work(n, subtree), work(2 * n, subtree), work(m, subtree));
     let per = b - a;
     assert!(c - a >= 8 * per && c - a <= 10 * per, "subtree: {a} at {n}, {b} at {}, {c} at {m}", 2 * n);
@@ -151,8 +151,8 @@ fn removal_costs_what_it_held() {
 fn a_strong_nothing_carries_is_named() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
-    let (root, d) = (e.tid(), e.tid());
-    let x = make_own(e, d);
+    let n = e.tid();
+    let x = make_own(e, n);
     let y = Tid::from_bytes([7; 15]);
     let mut m = Mutation::new();
     m.op(x, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(y)) }).unwrap();
@@ -162,12 +162,12 @@ fn a_strong_nothing_carries_is_named() {
     assert_eq!(e.not_held_among(&x, &[y, z].into()).unwrap(), vec![y]);
     assert_eq!(e.not_held().unwrap(), vec![(x, y)]);
     let u = Tid::from_bytes([8; 15]);
-    strong(e, root, u, true);
+    strong(e, n, u, true);
     assert!(!e.closure_holds(&u), "a thing never got is held nowhere");
-    assert_eq!(e.not_held_among(&root, &[u].into()).unwrap(), vec![u]);
+    assert_eq!(e.not_held_among(&n, &[u].into()).unwrap(), vec![u]);
     let mut all = e.not_held().unwrap();
     all.sort();
-    let mut want = vec![(x, y), (root, u)];
+    let mut want = vec![(x, y), (n, u)];
     want.sort();
     assert_eq!(all, want);
 }
@@ -274,9 +274,9 @@ fn try_make(e: &mut Engine, admin: Tid, from: Option<Tid>) -> osis_engine::Resul
 fn a_thing_is_made_only_where_it_is_held() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
-    let (d, p) = (e.tid(), e.tid());
-    assert!(e.closure_holds(&d), "the node thing");
-    let (x, u) = (make_actor(e, p, d), make_actor(e, p, d));
+    let n = e.tid();
+    assert!(e.closure_holds(&n), "the node thing");
+    let (x, u) = (make_actor(e, n, n), make_actor(e, n, n));
     let made = try_make(e, x, Some(x)).unwrap();
     assert!(e.closure_holds(&made));
     assert!(try_make(e, u, Some(x)).is_ok_and(|t| e.closure_holds(&t)), "minted with U, referenced by X");
@@ -286,15 +286,15 @@ fn a_thing_is_made_only_where_it_is_held() {
     assert_eq!(e.commit_ids().len(), before, "held by nothing: nothing applies");
     let hold = |a: Tid| {
         let mut m = Mutation::new();
-        m.op(d, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(a)) }).unwrap();
+        m.op(n, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(a)) }).unwrap();
         Ok::<_, osis_engine::Error>(m)
     };
-    let a = e.mint_actors(&[osis_engine::MintAdmin::Thing(p)], |ts| Ok(vec![hold(ts[0])?])).unwrap().0[0];
+    let a = e.mint_actors(&[osis_engine::MintAdmin::Thing(n)], |ts| Ok(vec![hold(ts[0])?])).unwrap().0[0];
     assert!(e.closure_holds(&a), "held by the transaction's next commit");
-    let r = e.mint_actors(&[osis_engine::MintAdmin::Thing(p)], |_| Ok(vec![Mutation::new()]));
+    let r = e.mint_actors(&[osis_engine::MintAdmin::Thing(n)], |_| Ok(vec![Mutation::new()]));
     assert!(matches!(r, Err(osis_engine::Error::NotHeld(_))), "{r:?}");
     let spec = osis_engine::flows::LinkSpec { target: x, role: osis_base::Role::Read, until: None, peers: vec![], single_use: false };
-    e.create_link(&p, &spec).unwrap();
+    e.create_link(&n, &spec).unwrap();
 }
 
 // interim (notes/representation.md Build order), was (Sync unit; T's keys open): nested sharing. X and Y have random epochs, X is granted read on Y,
@@ -304,9 +304,9 @@ fn a_thing_is_made_only_where_it_is_held() {
 fn nested_sharing_holds_what_the_shared_thing_reads() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
-    let (d, p) = (e.tid(), e.tid());
-    let x = make_actor(e, p, d);
-    let y = make_actor(e, p, x);
+    let n = e.tid();
+    let x = make_actor(e, n, n);
+    let y = make_actor(e, n, x);
     let b = make(e, y, y);
     e.grant(&y, &x, &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     e.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
@@ -384,8 +384,8 @@ fn a_released_thing_goes_with_its_writes() {
 fn lowered_to_sync_a_thing_is_kept_in_a_blind_store() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
-    let (d, p) = (e.tid(), e.tid());
-    let x = make(e, p, d);
+    let n = e.tid();
+    let x = make(e, n, n);
     let reg = crate::common::REG;
     let put = |e: &mut Engine, v: &str| {
         let mut m = Mutation::new();
@@ -431,8 +431,8 @@ fn lowered_to_sync_a_thing_is_kept_in_a_blind_store() {
 fn lowered_to_sync_the_head_keeps_its_write_keys() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
-    let (d, p) = (e.tid(), e.tid());
-    let x = make(e, p, d);
+    let n = e.tid();
+    let x = make(e, n, n);
     e.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     let e1 = &mut lp.peers[1].engine;
     let d1 = e1.tid();
@@ -460,8 +460,8 @@ fn a_take_up_costs_what_the_opener_opens() {
     let work = |n: usize| {
         let (mut lp, _) = people(1);
         let e = &mut lp.peers[0].engine;
-        let (d, p) = (e.tid(), e.tid());
-        let things: Vec<Tid> = (0..n).map(|_| make(e, p, d)).collect();
+        let me = e.tid();
+        let things: Vec<Tid> = (0..n).map(|_| make(e, me, me)).collect();
         let counted = |e: &mut Engine, f: &dyn Fn(&mut Engine)| {
             osis_base::costs::take();
             f(e);
@@ -472,7 +472,7 @@ fn a_take_up_costs_what_the_opener_opens() {
         };
         let take_up = counted(e, &|e| { e.hold_link_key(osis_crypto::Secret32::from_bytes([0x5a; 32]), things[0]).unwrap(); });
         let spec = osis_engine::flows::LinkSpec { target: things[0], role: osis_base::Role::Read, until: None, peers: vec![], single_use: false };
-        let link = counted(e, &|e| drop(e.create_link(&p, &spec).unwrap()));
+        let link = counted(e, &|e| drop(e.create_link(&me, &spec).unwrap()));
         e.check_closure();
         (take_up, link)
     };

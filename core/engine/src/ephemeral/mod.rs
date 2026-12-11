@@ -115,7 +115,14 @@ impl Engine {
             if !m.unchecked {
                 crate::engine::write::check_acts(&self.core, node, &|_| None, &acts_for, ts)?;
             }
-            return self.fire(signals, ts, acts_for).map(Some);
+            // on the node thing beside others: a relay-only commit of their own (spec/sync-set.md §1)
+            let (own, others): (Vec<_>, Vec<_>) = signals.into_iter().partition(|s| s.0 == node);
+            if !own.is_empty() && !others.is_empty() {
+                self.fire(own, ts, acts_for)?;
+                let ts = self.core.next_ts();
+                return self.fire(others, ts, acts_for).map(Some);
+            }
+            return self.fire(if own.is_empty() { others } else { own }, ts, acts_for).map(Some);
         }
         // one memory commit (spec/sync-compaction.md §2; spec/crdt.md §2.1: plain writes under this open's
         // session, expiring ones under its second session, so an expired commit leaves no gap in

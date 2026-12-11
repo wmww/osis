@@ -568,18 +568,24 @@ fn a_snapshot_dot_names_no_rotation_commit() {
     // path rests: Bob's write
     lp.peers[A].engine.core.vouch_all = true;
     let ss = lp.peers[A].engine.snapshot(&y, &Ak::new("secrets.0").unwrap()).unwrap().unwrap();
-    // the swapped snapshot stays canonical only where g sorts as c does among its dots: Bob
-    // writes again until it does
-    let (g, ks) = (7..40).find_map(|v| {
-        let mut m = Mutation::new();
-        m.set(y, &Ak::new(REG).unwrap(), &Value::Int(v)).unwrap();
-        let g = lp.peers[BOB].engine.commit(m).unwrap().unwrap();
-        send(&mut lp, BOB, A, &[g]);
-        lp.peers[A].engine.core.snap_swap = vec![(c.0.to_vec(), g.0.to_vec())];
-        let ks = lp.peers[A].engine.snapshot(&y, &Ak::new("keys.0").unwrap());
-        lp.peers[A].engine.core.snap_swap.clear();
-        ks.ok().map(|ks| (g, ks.unwrap()))
-    }).unwrap();
+    // the snapshot's source table is sorted by commit ID, so the swap keeps its bytes canonical
+    // only where g sorts as c does among the table's other commits: Bob writes again until one
+    // does (LocalPeer is seeded: the same write every run). Only that refusal is retried
+    let (g, ks) = (7..40)
+        .find_map(|v| {
+            let mut m = Mutation::new();
+            m.set(y, &Ak::new(REG).unwrap(), &Value::Int(v)).unwrap();
+            let g = lp.peers[BOB].engine.commit(m).unwrap().unwrap();
+            send(&mut lp, BOB, A, &[g]);
+            lp.peers[A].engine.core.snap_swap = vec![(c.0.to_vec(), g.0.to_vec())];
+            let ks = lp.peers[A].engine.snapshot(&y, &Ak::new("keys.0").unwrap());
+            lp.peers[A].engine.core.snap_swap.clear();
+            match ks {
+                Err(crate::Error::Data(osis_commit::Error::Delta(osis_crdt::Error::Malformed("not canonical")))) => None,
+                ks => Some((g, ks.unwrap().unwrap())),
+            }
+        })
+        .expect("a write of Bob's sorts as c does");
     send(&mut lp, A, o, &[r]);
     send(&mut lp, B, o, &[w]);
     send(&mut lp, BOB, o, &raise);

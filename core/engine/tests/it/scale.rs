@@ -1877,8 +1877,8 @@ fn the_path_wait_reads_each_write_once() {
 }
 
 /// The memory commits holder `b` holds parts of for an ephemeral log on `t` once node `x`
-/// appended `n` elements, each by a commit of its own expiring a minute on, all expired and
-/// covered by `x`'s snapshot; and the bytes `b`'s state of the log holds
+/// appended `n` elements, each by a commit of its own expiring a minute on, all expired (no
+/// snapshot: an expired delta carrying no other write goes whole at its T); and the bytes `b`'s state of the log holds
 /// (`Fragment::approx_bytes`). With `map`, an ephemeral map instead, each commit
 /// putting a fresh key.
 fn expired_log_held(n: usize) -> [u64; 2] {
@@ -1916,7 +1916,6 @@ fn expired_held(n: usize, map: bool) -> [u64; 2] {
     lp.peers[1].tick().unwrap();
     lp.peers[0].tick().unwrap();
     let ak = Ak::new(RawKey::ak(&log)).unwrap();
-    lp.peers[0].engine.snapshot(&t, &ak).unwrap().expect("x snapshots the expired log");
     for bl in fresh(&mut lp) {
         lp.peers[1].engine.ingest_memory(&bl.encode()).unwrap();
     }
@@ -1928,7 +1927,7 @@ fn expired_held(n: usize, map: bool) -> [u64; 2] {
 }
 
 // spec/crdt.md §4.7, §5.7, spec/sync-compaction.md §2: what a holder holds per expired element
-// of an ephemeral list once a snapshot covers them (gone with its creation: a late insert
+// of an ephemeral list once they expire (gone with its creation: a late insert
 // anchored at it sits at its virtual anchor), from n to 10n elements: no commit each, and near
 // nothing each in its state, never a decoded record each.
 #[test]
@@ -1941,7 +1940,7 @@ fn expired_list_elements_hold_near_nothing() {
 
 // spec/crdt.md §4.7, spec/sync-compaction.md §2, notes/test-scale.md Scale: what a holder holds
 // per expired map entry of an ephemeral map, each put at a fresh key by a commit of its own, once
-// a snapshot covers them, from n to 10n keys: no commit each, and near nothing in its state (the
+// they expire, from n to 10n keys: no commit each, and near nothing in its state (the
 // entry goes with its creation, no record of it is kept).
 #[test]
 fn expired_map_keys_hold_near_nothing() {

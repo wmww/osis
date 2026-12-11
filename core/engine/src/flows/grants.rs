@@ -64,6 +64,10 @@ pub(crate) fn grant_history(tx: &mut Tx<'_>, author: Option<Tid>, target: Tid, h
     if grant.until == Some(osis_base::Time(0)) {
         return Err(Error::Misuse("`until` 0 is a removal's saying retain"));
     }
+    // no thing holds a role on the node thing, which holds the node's strongs (spec/sync-set.md §1)
+    if target == tx.core.tid() {
+        return Err(Error::Misuse("no thing is granted a role on the node thing"));
+    }
     // the writer's check on a grant to the public (spec/permissions.md §2.5; no validity rule):
     // at most read, never may-grant. Nothing acts through the public, and every party opens its
     // boxes, so a write secret boxed to it would hand every party the secret for nothing

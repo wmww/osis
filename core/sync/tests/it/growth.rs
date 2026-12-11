@@ -719,7 +719,7 @@ fn expired_things_return_storage_to_a_fresh_nodes() {
 
 /// A round: node 0 mints A with its account as admin, keeping 10 minutes of history whose
 /// strongs hold their targets (`history_holds_targets`), and B, held by A alone: A's strong to B
-/// is removed (B held by A's history), then the root's to A.
+/// is removed (B held by A's history), then the node thing's to A.
 fn history_round(w: &mut World) {
     use osis_schema::core_types::{self as ct, HOLDS};
     let d = w.node(0).account.unwrap();
@@ -768,7 +768,7 @@ fn history_round(w: &mut World) {
 
 // Releasing everything, its history arm, spec/data-model.md §8 What counts, spec/sync-set.md
 // §3: a thing whose history holds its strongs' targets, released with what only its history
-// held, leaves its rows and blobs as a fresh node's, at 1 and 10 rounds: but the root's set
+// held, leaves its rows and blobs as a fresh node's, at 1 and 10 rounds: but the node thing's set
 // tombstones (one removal a round).
 #[test]
 fn releasing_held_history_returns_storage_to_a_fresh_nodes() {

@@ -59,7 +59,7 @@ fn grown(small: &BTreeMap<&'static str, u64>, big: &BTreeMap<&'static str, u64>)
 // spec/sync-set.md §2 (Cost: a change costs work in proportion to what it adds; Minting a thing): one more thing
 // minted with the account's home as admin, in its unit, moves its own unit membership alone (no memo over the
 // whole unit: bodies, facts, own commits and judgements re-read only what it names) and no other
-// thing's certificates: every counted kind flat from 80 to 400 such things (the root's `holds.0`
+// thing's certificates: every counted kind flat from 80 to 400 such things (the node thing's `holds.0`
 // paged at both: a set pages from about 3 KB). Among them: a role is read back from its thing
 // (`perm: roles walked`), the new leaf moves its component's whole-timeline reads once
 // (`timelines: components moved`), what reaches its mint admin gains it without a walk

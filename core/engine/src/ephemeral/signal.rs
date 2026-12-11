@@ -249,6 +249,23 @@ mod tests {
         assert!(!lp.peers[1].engine.ingest_relay_blob(old).unwrap(), "at the end of its window");
     }
 
+    // spec/sync-set.md §1 (Node thing: a commit writing N writes no other thing): signals on the
+    // node thing and on t in one write go as two relay-only commits, the one t's readers get
+    // naming t alone. Fails with one commit: N's header group relayed to t's readers.
+    #[test]
+    fn a_signal_on_the_node_thing_goes_alone() {
+        let (mut lp, t) = world();
+        let n = lp.peers[0].engine.tid();
+        let ak = Ak::new("x:ring+~0").unwrap();
+        let mut m = Mutation::new();
+        m.set(t, &ak, &Value::Int(1)).unwrap();
+        m.set(n, &ak, &Value::Int(2)).unwrap();
+        lp.peers[0].engine.write(m).unwrap().unwrap();
+        let relayed: Vec<Vec<Tid>> = lp.peers[0].engine.take_signals().into_iter().map(|c| c.blob.header.aspects.iter().map(|a| a.tid).collect()).collect();
+        assert!(relayed.contains(&vec![t]), "t's signal relayed: {relayed:?}");
+        assert!(relayed.iter().all(|ts| ts.len() == 1), "each commit names one thing: {relayed:?}");
+    }
+
     // spec/permissions.md §1.4 Path, notes/engine.md (The time inside a judgement): a fire acting
     // for a thing is judged at the `ts` it is stamped with, not at the last step's time: a timed
     // grant on the thing that ended since the last step refuses it.

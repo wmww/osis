@@ -55,11 +55,11 @@ impl Engine {
     /// things named before), written now on each it may write (`republish_dial`): the osis
     /// library's `publish_dial_on`.
     pub fn publish_dial_on(&mut self, things: &[Tid]) -> Result<()> {
-        let root = self.core.tid();
+        let n = self.core.tid();
         let set: BTreeSet<Weak> = things.iter().copied().map(Weak).collect();
-        if self.get_typed(&root, &ct::DIAL_ON)?.unwrap_or_default() != set {
+        if self.get_typed(&n, &ct::DIAL_ON)?.unwrap_or_default() != set {
             let mut m = Mutation::new();
-            m.set(root, &ct::DIAL_ON, &set)?;
+            m.set(n, &ct::DIAL_ON, &set)?;
             self.commit(m)?;
         }
         self.republish_dial(things)
@@ -68,9 +68,9 @@ impl Engine {
     /// `publish_dial` again with what this node published last (its node thing's entry), on
     /// `on`: where the things it keeps its entry on changed. Nothing before its first listen.
     pub fn republish_dial(&mut self, on: &[Tid]) -> Result<()> {
-        let root = self.core.tid();
-        let me = Weak(self.core.tid());
-        let Some(last) = self.get_typed(&root, &ct::DIAL)?.unwrap_or_default().remove(&me) else { return Ok(()) };
+        let n = self.core.tid();
+        let me = Weak(n);
+        let Some(last) = self.get_typed(&n, &ct::DIAL)?.unwrap_or_default().remove(&me) else { return Ok(()) };
         self.write_dial(last, on)
     }
 
@@ -78,8 +78,8 @@ impl Engine {
     /// writable here since (an account's, arriving after its pairing) gets the entry it lacks.
     /// O(the things named).
     pub fn refresh_dial(&mut self) -> Result<()> {
-        let root = self.core.tid();
-        let on: Vec<Tid> = self.get_typed(&root, &ct::DIAL_ON)?.unwrap_or_default().into_iter().map(|w| w.0).collect();
+        let n = self.core.tid();
+        let on: Vec<Tid> = self.get_typed(&n, &ct::DIAL_ON)?.unwrap_or_default().into_iter().map(|w| w.0).collect();
         if on.is_empty() {
             return Ok(());
         }
@@ -88,13 +88,13 @@ impl Engine {
 
     /// `publish_dial`'s writes: this node's entry `d`.
     fn write_dial(&mut self, d: ct::Dial, on: &[Tid]) -> Result<()> {
-        let root = self.core.tid();
-        let me = Weak(self.core.tid());
+        let n = self.core.tid();
+        let me = Weak(n);
         let mut m = Mutation::new();
-        for t in std::iter::once(root).chain(on.iter().copied()) {
+        for t in std::iter::once(n).chain(on.iter().copied()) {
             // a node writes only what it holds: a thing not here yet (an account just paired
             // into) gets the entry at the next listen
-            if t != root && (self.role_on(&t)? < Some(osis_base::Role::Write) || !self.core.writable(&t)) {
+            if t != n && (self.role_on(&t)? < Some(osis_base::Role::Write) || !self.core.writable(&t)) {
                 continue;
             }
             if self.get_typed(&t, &ct::DIAL)?.unwrap_or_default().get(&me) != Some(&d) {

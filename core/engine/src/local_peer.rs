@@ -346,11 +346,11 @@ impl Peer {
     /// thing needs; a strong to a thing it holds no role on enters nothing). One commit; none
     /// when it keeps each already. Whether it wrote.
     pub fn know(&mut self, who: &[osis_base::Tid]) -> Result<bool> {
-        let root = self.engine.tid();
-        let kept: BTreeSet<osis_base::Tid> = self.engine.references_from(&root)?.into_iter().filter(|r| r.kind == osis_base::RefKind::Strong && r.ak.as_str() == "holds.0").map(|r| r.target).collect();
+        let n = self.engine.tid();
+        let kept: BTreeSet<osis_base::Tid> = self.engine.references_from(&n)?.into_iter().filter(|r| r.kind == osis_base::RefKind::Strong && r.ak.as_str() == "holds.0").map(|r| r.target).collect();
         let mut m = Mutation::new();
         for t in who.iter().filter(|t| **t != self.engine.tid() && !kept.contains(*t)) {
-            m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(*t)) })?;
+            m.op(n, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(*t)) })?;
         }
         let wrote = !m.is_empty();
         if wrote {
@@ -975,8 +975,7 @@ impl LocalPeer {
     pub fn tell_peer(&mut self, j: usize) -> Result<bool> {
         let me = self.peers[j].engine.tid();
         let holders: Vec<Tid> = std::iter::once(me).chain(self.peers[j].engine.settings_thing()?).collect();
-        let root = me;
-        let referred: BTreeSet<Tid> = self.peers[j].engine.references_from(&root)?.into_iter().filter(|r| r.ak.as_str() == "holds.0").map(|r| r.target).collect();
+        let referred: BTreeSet<Tid> = self.peers[j].engine.references_from(&me)?.into_iter().filter(|r| r.ak.as_str() == "holds.0").map(|r| r.target).collect();
         let mut m = Mutation::new();
         let mut granted = BTreeSet::new();
         for i in (0..self.peers.len()).filter(|i| *i != j) {
@@ -994,7 +993,7 @@ impl LocalPeer {
                         self.memo.told.insert((j, t));
                     }
                     if !referred.contains(&t) {
-                        m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Weak(t)) })?;
+                        m.op(me, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Weak(t)) })?;
                     }
                 }
             }
@@ -1780,11 +1779,11 @@ impl Engine {
     /// Holds account `a` by a strong from the node thing and names it in `settings^.0`: the new
     /// node's half of pairing beside redeeming A's locator, by which it reaches A.
     pub fn take_pairing(&mut self, a: &Tid) -> Result<crate::flows::Done> {
-        let root = self.core.tid();
+        let n = self.core.tid();
         let mut done = crate::flows::Done::default();
         let mut m = Mutation::new();
-        m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(*a)) })?;
-        m.set(root, &osis_schema::core_types::SETTINGS, &osis_base::Weak(*a))?;
+        m.op(n, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(*a)) })?;
+        m.set(n, &osis_schema::core_types::SETTINGS, &osis_base::Weak(*a))?;
         done.add(self.commit(m)?);
         Ok(done)
     }

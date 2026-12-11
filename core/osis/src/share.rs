@@ -416,6 +416,9 @@ impl Osis {
     /// `may_grant` (`Invalid`); `set_role(target, Tid::PUBLIC, None, ..)` makes it private again,
     /// for what is written from then on.
     ///
+    /// Nothing is granted a role on `node()`, which holds what the node holds (`Invalid`; so
+    /// `make_link` to it too).
+    ///
     /// Needs admin on the target (or `may_grant` with a role of at least `role`, for someone with no grant yet;
     /// a grant that ended above `role` counts as one until an admin takes it away), else `Permission`,
     /// and the holder known here (`UnknownThing`) with its current keys: the public, a thing this

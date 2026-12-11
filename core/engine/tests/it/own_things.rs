@@ -81,3 +81,19 @@ fn a_held_grant_counts_only_where_its_thing_is_held() {
     assert!(held(&lp), "and its boxes open");
     assert_eq!(lp.peers[1].engine.get(&x, &ak("t:reg.0")).unwrap(), Some(s("x")), "Bob reads X");
 }
+
+// spec/sync-set.md §1 (Node thing: a node grants no thing a role on N): a grant on the node's
+// own thing, to another node, to the public or to a share link's key, is refused, and nothing
+// is written. Fails with the grant written: its holder would read N's strongs and settings.
+#[test]
+fn no_thing_is_granted_a_role_on_the_node_thing() {
+    let (mut lp, ps) = people(2);
+    let n = ps[0];
+    let e = &mut lp.peers[0].engine;
+    let before = e.commit_ids().len();
+    assert!(e.grant(&n, &ps[1], &grant_of(Role::Read)).is_err(), "a grant to another node");
+    assert!(e.grant(&n, &Tid::PUBLIC, &grant_of(Role::Read)).is_err(), "a grant to the public");
+    let spec = osis_engine::flows::LinkSpec { target: n, role: Role::Read, until: None, peers: Vec::new(), single_use: false };
+    assert!(e.create_link(&n, &spec).is_err(), "a share link");
+    assert_eq!(e.commit_ids().len(), before, "nothing written");
+}

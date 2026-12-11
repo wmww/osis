@@ -26,7 +26,7 @@ fn minting_an_account() {
 }
 
 // spec/sync-set.md §1, notes/accounts.md Minting: a node's settings are its node thing's
-// entries on the thing its root's `settings^.0` names, A from its minting. A sibling holding admin
+// entries on the thing its node thing's `settings^.0` names, A from its minting. A sibling holding admin
 // on A writes the node's caps entry there and the node applies it; one holding write on A cannot
 // (`caps^.0` is admin-only: its commit, sent past its own rules, is invalid at the node); and no
 // sibling signs as the node: only a key holding a grant on the node thing does.
