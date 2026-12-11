@@ -889,6 +889,62 @@ fn a_lower_credential_never_serves_a_higher_open() {
     assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))), "the sync proof of the head serves the thing unit nothing more");
 }
 
+// spec/sync-opens.md §5 (Opening: the units needing the open's level stay served what the replaced
+// credential serves them), §6 (an outdated open whose credential comes back to the head is whole
+// again): as above, then the replaced read proof's epoch is the head again (a side switched back,
+// spec/validity.md §5.2): the thing unit is served whole (failed while the replaced proof's
+// service was kept as it stood at the replacement: a switched writer's write reached no peer).
+#[test]
+fn a_replaced_read_proof_back_at_the_head_serves_whole() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
+    k.table.epochs.insert(s0.read, 0);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    let read = OfferItem::Hit { hit: adv.hit_on(&s0.read, &S), sig: None, level: osis_proto::Level::Read };
+    assert_eq!(adv.offer(&mut k, vec![read])[0].code, Code::OK);
+    adv.find(&mut k, S.tid, SourceClass::Reader);
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s1)])[0].code, Code::OK);
+    k.settle();
+    let ended = |k: &Side, adv: &Adv| k.opens.members(adv.peer).get(&S).map(|m| m.outdated.map(|e| e.at.map(|(r, x)| (r, x.n()))));
+    assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))), "replaced: outdated at the read proof's epoch");
+    k.table.set(S, Some(reader(&s0, std::slice::from_ref(&s1))));
+    k.settle();
+    assert_eq!(ended(&k, &adv), Some(None), "the read proof of the head again: whole");
+}
+
+// spec/sync-opens.md §5 (Opening: a Hit accepted on an outdated open replaces its credential where
+// the new one is of the head here): as `a_lower_credential_never_serves_a_higher_open`, then this
+// side tests its head's read proof, which the peer's filter shows, and the peer accepts: the
+// thing unit is served whole (failed while the tester took a sync credential's open at read as
+// whole whatever its read service: a writer's write never reached an admin it reconnected to).
+#[test]
+fn a_read_proof_of_the_head_answered_serves_an_open_below_its_level_whole() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut k = Side::new(3);
+    k.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
+    k.table.epochs.insert(s0.read, 0);
+    k.settle();
+    let (mut adv, _) = Adv::dials(&mut k, Proven::default(), [2; 32]);
+    hit_once(&mut k, &mut adv);
+    let read = OfferItem::Hit { hit: adv.hit_on(&s0.read, &S), sig: None, level: osis_proto::Level::Read };
+    assert_eq!(adv.offer(&mut k, vec![read])[0].code, Code::OK);
+    adv.find(&mut k, S.tid, SourceClass::Reader);
+    assert_eq!(adv.offer(&mut k, vec![proof_hit(&adv, &s1)])[0].code, Code::OK);
+    k.settle();
+    let ended = |k: &Side, adv: &Adv| k.opens.members(adv.peer).get(&S).map(|m| m.outdated.map(|e| e.at.map(|(r, x)| (r, x.n()))));
+    assert_eq!(ended(&k, &adv), Some(Some(Some((osis_base::Role::Read, 0)))));
+    k.sent();
+    adv.filter(&mut k, &[s1.read], &S);
+    let Some(Msg::Offer { id, .. }) = of_kind(&k.sent(), 37).pop() else { panic!("S's head read proof Hit") };
+    let tag = adv.tag_on(&s1.read, &S);
+    adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Read }] });
+    k.settle();
+    assert_eq!(ended(&k, &adv), Some(None), "the head's read proof: whole");
+}
+
 // spec/sync-opens.md §3 (`changed_at`: a node that stops holding S drops S from every record in
 // the step that stops it), spec/sync-set.md §3 (Stopping): S leaving while no connection holds the
 // record drops the member there, and what the other modules keep of it for that record goes

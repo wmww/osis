@@ -296,7 +296,14 @@ fn encode_open(o: &Open) -> Vec<u8> {
     let mut w = vec![u8::from(o.level == Level::Read)];
     put_credential(&mut w, o.by);
     put_outdated(&mut w, o.outdated);
-    put_outdated(&mut w, o.above);
+    match o.above {
+        None => w.push(0),
+        Some(a) => {
+            w.push(1);
+            put_credential(&mut w, a.by);
+            put_outdated(&mut w, a.at);
+        }
+    }
     w.extend_from_slice(&o.beacon);
     put_opt(&mut w, o.found);
     put_key(&mut w, o.bound);
@@ -309,7 +316,11 @@ fn decode_open(v: &[u8]) -> Res<Open> {
     let level = if r.u8()? == 1 { Level::Read } else { Level::Sync };
     let by = get_credential(&mut r)?;
     let outdated = get_outdated(&mut r)?;
-    let above = get_outdated(&mut r)?;
+    let above = match r.u8()? {
+        0 => None,
+        1 => Some(super::Above { by: get_credential(&mut r)?, at: get_outdated(&mut r)? }),
+        _ => return Err(corrupt()),
+    };
     let beacon = r.a32()?;
     let found = get_opt(&mut r)?;
     let bound = get_key(&mut r)?;

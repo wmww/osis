@@ -1486,10 +1486,13 @@ impl World {
                         if !opens || (capped && blobs.iter().any(|b| self.store(j).tombstone(&s, b).unwrap().is_some())) {
                             continue;
                         }
-                        // held with no part of its body under S missing, or an entry of it
-                        // fetched that waits to open (parked)
+                        // held with no part of its body under S missing, held with its entry
+                        // and waiting for its epoch (excluded on j's side, spec/validity.md
+                        // §5.4), or an entry of it fetched that waits to open (parked)
+                        let entry = |w: &mut Self| blobs.iter().any(|b| w.store(j).entry(&s, b).unwrap().is_some());
                         let reached = if self.engine(j).holds_commit(&c.commit) {
-                            !self.engine(j).read_facts(&s, &c).unwrap().missing
+                            let waits = self.engine(j).pending().iter().any(|(x, why)| *x == c.commit && matches!(why, osis_engine::Reason::Epoch(..)));
+                            !self.engine(j).read_facts(&s, &c).unwrap().missing || waits && entry(self)
                         } else {
                             blobs.iter().any(|b| self.store(j).entry(&s, b).unwrap().is_some())
                         };

@@ -171,12 +171,12 @@ fn choose_switches_sides_and_persists() {
     assert!(matches!(f.lp.peers[2].engine.choose(d.commit, 7, d.holder, true), Err(osis_engine::Error::UnknownCommit(_))));
 }
 
-// spec/validity.md §5.2 Sides, spec/history.md §10 Invalid: a side chosen late, after content its
-// default dropped as invalid, reads as a node that always stood there once the dropped write
-// comes again. `a` writes, ordered between the two removals; peer 2, on b's side by default, drops the write, then takes a's side; peer 3 stood there
-// from the start.
+// spec/validity.md §5.2 Sides, §5.4 Exclusion: a side chosen late, after content its default
+// excluded, reads as a node that always stood there, with nothing fetched. `a` writes under its
+// rotation, which names its removal of `b`; peer 2, on b's side by default, holds the write
+// waiting, then takes a's side; peer 3 stood there from the start.
 #[test]
-fn late_choice_brings_back_what_the_default_dropped() {
+fn late_choice_takes_in_what_the_default_excluded() {
     let mut f = fork(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let mut m = osis_engine::Mutation::new();
@@ -189,12 +189,11 @@ fn late_choice_brings_back_what_the_default_dropped() {
         send_carried(&mut f.lp, 0, i, &[x]);
     }
     assert_eq!(reg(&mut f, 3), Some(crate::common::s("a's")));
-    assert_ne!(reg(&mut f, 2), reg(&mut f, 3), "b's side: a's write dropped as invalid");
+    assert_ne!(reg(&mut f, 2), reg(&mut f, 3), "b's side: a's write excluded");
     let d = the_fork(&f, 2);
     f.lp.peers[2].engine.choose(d.commit, d.op, d.holder, false).unwrap();
     assert_eq!(admins(&f, 2), (true, false));
-    assert!(f.lp.peers[2].engine.commit_parts_missing().iter().any(|(c, m)| *c == x && !m.is_empty()), "valid again: missing");
-    send_carried(&mut f.lp, 0, 2, &[x]);
+    assert!(f.lp.peers[2].engine.commit_parts_missing().get(&x).is_none_or(|m| m.is_empty()), "held waiting: nothing to fetch");
     assert_eq!(reg(&mut f, 2), reg(&mut f, 3));
 }
 
@@ -639,15 +638,12 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     assert_eq!(e3.get(&y, &ak("t:tags.0")).unwrap(), Some(tags), "D");
 }
 
-// spec/history.md §10 Invalid, §12 What a held thing needs: a part dropped while invalid and made
-// valid again (missing, to fetch) that turns invalid again before it arrives is dropped as
-// invalid, as one held throughout: neither held nor missing. `a`, past its backdated removal of
-// `b`, mints Y with the strong on `t`'s `holds.0`. Peer 3 takes `a`'s side, then `b`'s again
-// before the pass ends; peer 2 is given the same and stays on `b`'s side. Both then release Y
-// alike. Fails where the part stays missing: a missing part on a held thing keeps its commit's
-// other things needed, so peer 3 would keep Y's record and read its roster.
+// spec/validity.md §5.4 Exclusion, spec/history.md §12 What a held thing needs: a part excluded,
+// taken in on the other side and excluded again waits as one excluded throughout. `a`, past its backdated removal of `b`, mints Y with the strong on `t`'s `holds.0`.
+// Peer 3 takes `a`'s side, then `b`'s again; peer 2 is given the same and stays on `b`'s side.
+// Both then release Y alike.
 #[test]
-fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
+fn a_part_excluded_again_waits_as_one_excluded_throughout() {
     let mut f = fork(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let before = ids(&f.lp, 0);
@@ -664,9 +660,9 @@ fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     // the minting's part on t (its part on Y, under Y's unit, never came: Y was never wanted)
     let on_t = p.engine.header(&ys[0]).unwrap().aspects.iter().position(|x| x.tid == f.t).unwrap();
-    assert!(p.engine.commit_parts_missing().get(&ys[0]).is_some_and(|m| m.contains(&on_t)), "a's side: the minting's part on t is fetched again");
+    assert!(p.engine.commit_parts_missing().get(&ys[0]).is_none_or(|m| !m.contains(&on_t)), "a's side: the minting's part on t taken in");
     p.engine.choose(d.commit, d.op, d.holder, true).unwrap();
-    assert!(p.engine.commit_parts_missing().get(&ys[0]).is_none_or(|m| !m.contains(&on_t)), "b's side again: nothing to fetch");
+    assert!(p.engine.pending().iter().any(|(c, why)| *c == ys[0] && matches!(why, osis_engine::Reason::Epoch(..))), "b's side again: held waiting for its epoch");
     for i in [2, 3] {
         let e = &mut f.lp.peers[i].engine;
         e.role_duties().unwrap();
@@ -677,14 +673,13 @@ fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
     assert_eq!(f.lp.peers[3].engine.roster(&y), f.lp.peers[2].engine.roster(&y));
 }
 
-// spec/history.md §10 Invalid: a part never received that a
-// node judges invalid is dropped as invalid with no body, not fetched; valid again (the other side
-// taken) it counts as never received, is fetched and applies. `a`, past its backdated removal of
-// `b`, writes two aspects of `t` in one commit; peer 3, on `b`'s side, receives one part only;
-// peer 2 receives that part between the removals, pending (its keys are placed by a's removal),
-// and ends alike.
+// spec/validity.md §5.4 Exclusion, spec/commits.md §4: a part never received that a node's side
+// excludes is never dropped as invalid: once it comes it is held waiting, unread; the other side
+// taken, it applies. `a`, past its backdated removal of `b`, writes two aspects of `t` in one commit; peer
+// 3, on `b`'s side, receives one part only; peer 2 receives that part between the removals,
+// pending (its keys are placed by a's removal), and ends alike.
 #[test]
-fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
+fn a_part_never_received_excluded_waits_once_it_comes() {
     use crate::common::{ak, s, REG, TAGS};
     let mut f = fork(4);
     let (w, r, t) = (f.w.clone(), f.r.clone(), f.t);
@@ -705,11 +700,13 @@ fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
     assert_eq!(f.lp.peers[2].engine.commit_parts_missing().get(&id), f.lp.peers[3].engine.commit_parts_missing().get(&id), "either order");
     let p = &mut f.lp.peers[3];
     assert_ne!(p.engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("x")));
-    assert!(p.engine.commit_parts_missing().get(&id).is_some_and(|m| !m.contains(&reg)), "b's side: the part never received is not fetched");
+    assert!(p.engine.commit_parts_missing().get(&id).is_some_and(|m| m.contains(&reg)), "b's side: the part never received is not dropped as invalid");
+    send_carried(&mut f.lp, 0, 3, &[id]);
+    let p = &mut f.lp.peers[3];
+    assert_ne!(p.engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("x")), "b's side: unread");
+    assert!(p.engine.pending().iter().any(|(c, why)| *c == id && matches!(why, osis_engine::Reason::Epoch(..))), "b's side: held waiting for its epoch");
     let (ds, _) = p.engine.forks(usize::MAX);
     let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default").clone();
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
-    assert!(p.engine.commit_parts_missing().get(&id).is_some_and(|m| m.contains(&reg)), "a's side: it is fetched");
-    send_carried(&mut f.lp, 0, 3, &[id]);
     assert_eq!(f.lp.peers[3].engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("x")));
 }

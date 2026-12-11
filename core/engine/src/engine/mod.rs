@@ -1341,7 +1341,7 @@ impl crate::engine::State {
     /// arrives. Who writes the inputs: the box's writer names the keyset; a
     /// keyset that never comes stalls only that writer's part.
     pub(crate) fn named_held(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
-        self.keyset(m, r, k).is_some() || (self.keyset_invalid(m, r, k) && !self.invalid_names_defeated(m, r, k)) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
+        self.keyset(m, r, k).is_some() || (self.keyset_invalid(m, r, k) && !self.keyset_excluded(m, r, k)) || !self.keysets_of(m).any(|(x, e, _)| x == r && e.n() < k.n())
     }
 
     /// The boxes held valid `secrets.0` bodies of thing `a` put, by epoch and writing commit
@@ -1388,12 +1388,13 @@ impl crate::engine::State {
         !self.ix.keysets.contains_key(&k) && self.ix.keysets_invalid.contains_key(&k)
     }
 
-    /// Whether keyset `k` of role `r` of `m`, held invalid, names a lowering this node's reading
-    /// defeats (`Indexes::keysets_invalid_names`): the other side's keyset of a forked holder,
-    /// invalid here as its rotator was removed on this side. Not taken in (spec/validity.md §5.4),
-    /// so a grant boxing there is not taken in for keys and an epoch boxing there waits.
-    fn invalid_names_defeated(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
-        self.ix.keysets_invalid_names.get(&(*m, r, *k)).is_some_and(|cs| cs.iter().any(|c| self.ix.defeated.contains(c)))
+    /// Whether keyset `k` of role `r` of `m` is held invalid and names a lowering this node's
+    /// reading defeats (`Indexes::keysets_invalid_names`): the other side's keyset, invalid here
+    /// as its rotator was removed on this side. Not taken in (spec/validity.md §5.4): a grant
+    /// boxing there is not taken in for keys, and an epoch boxing there, or this keyset's own
+    /// epoch, waits with every part naming it.
+    pub(crate) fn keyset_excluded(&self, m: &Tid, r: osis_base::Role, k: &osis_crypto::Epoch) -> bool {
+        self.keyset_invalid(m, r, k) && self.ix.keysets_invalid_names.get(&(*m, r, *k)).is_some_and(|cs| cs.iter().any(|c| self.ix.defeated.contains(c)))
     }
 
     /// The held valid keysets of thing `m`: (role, epoch, what is held of it) (`keyset`).

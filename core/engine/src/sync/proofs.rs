@@ -127,14 +127,6 @@ impl Core {
         own.iter().any(|(w, h, t, set)| !tl.is_applied(w) && grants.get(h, t).map(|e| e.role) > *set)
     }
 
-    /// The role proven thing `p` is trusted at on `a` (spec/sync-opens.md §2 proven role): the
-    /// least of what its path gives and its own role on `a` here. The public's grant proves
-    /// nothing of the peer: where it reads `a`, any party may hold it.
-    pub(crate) fn proven_role(&self, p: &ProvenThing, a: &Tid) -> Option<Role> {
-        self.refuse_one_reading(a);
-        proven_role_by(p, a, |t| self.role_now(t, a))
-    }
-
     /// Whether `t` is held only by this node: an own thing, or a thing without a key of its own
     /// whose holders are all held only by this node (spec/sync-status.md §3 held by no other node).
     fn held_here_only(&self, t: &Tid, seen: &mut BTreeSet<Tid>) -> bool {
@@ -147,11 +139,6 @@ impl Core {
         let holders = self.key_holders(t);
         !holders.is_empty() && holders.iter().all(|(m, _)| self.held_here_only(m, seen))
     }
-}
-
-/// `proven_role` with `on` giving a thing's role on `a`.
-fn proven_role_by(p: &ProvenThing, a: &Tid, on: impl FnOnce(&Tid) -> Option<Role>) -> Option<Role> {
-    p.role.min(if p.thing == *a { Some(Role::Admin) } else { on(&p.thing) })
 }
 
 impl Engine {
@@ -262,7 +249,12 @@ impl Engine {
             return Ok(None);
         }
         let a = s.tid;
-        Ok(proven.iter().find(|p| self.core.proven_role(p, &a) >= Some(Role::Read)).map(|p| p.thing))
+        for p in proven {
+            if self.proven_role(p, &a)? >= Some(Role::Read) {
+                return Ok(Some(p.thing));
+            }
+        }
+        Ok(None)
     }
 
     /// Whether a peer whose proofs prove `proven` is answered Head of `s` where S is not open on
@@ -283,11 +275,19 @@ impl Engine {
         self.proves_role(&a, proven)
     }
 
-    /// Whether a thing among `proven` holds a role on `a` by `a`'s readings (`proven_role_by`).
+    /// The role proven thing `p` is trusted at on `a` (spec/sync-opens.md §2 proven role): the
+    /// least of what its path gives and its own role on `a` here, by `a`'s readings
+    /// (`Engine::view_role`: a thing kept in a blind store under a fork, on some side). The
+    /// public's grant proves nothing of the peer: where it reads `a`, any party may hold it.
+    fn proven_role(&mut self, p: &ProvenThing, a: &Tid) -> Result<Option<Role>> {
+        let on = if p.thing == *a { Some(Role::Admin) } else { self.view_role(a, &p.thing)? };
+        Ok(p.role.min(on))
+    }
+
+    /// Whether a thing among `proven` holds a role on `a` (`proven_role`).
     fn proves_role(&mut self, a: &Tid, proven: &[ProvenThing]) -> Result<bool> {
         for p in proven {
-            let on = if p.thing == *a { None } else { self.view_role(a, &p.thing)? };
-            if proven_role_by(p, a, |_| on).is_some() {
+            if self.proven_role(p, a)?.is_some() {
                 return Ok(true);
             }
         }
@@ -303,7 +303,8 @@ impl Engine {
         if holding == super::Holding::Unread {
             return Ok(true);
         }
-        Ok(proven.iter().any(|p| !self.core.is_own(&p.thing) && self.core.proven_role(p, &s.tid).is_some()))
+        let others: Vec<ProvenThing> = proven.iter().filter(|p| !self.core.is_own(&p.thing)).copied().collect();
+        self.proves_role(&s.tid, &others)
     }
 
     /// Whether a thing a peer's proofs prove holds a role on `s`'s thing by the rosters here

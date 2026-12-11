@@ -23,9 +23,8 @@ pub(crate) fn trust_set(e: &osis_engine::Engine) -> BTreeSet<(osis_base::CommitI
 // is fetched like anything newly valid), spec/validity.md §4 What gives: admins a (node 0) and b
 // (node 1) of T remove each other apart; reader c (node 2) holds b's removal first, so it stands
 // on b's side. a then writes a value and floods T with role commits: on b's side they give c
-// nothing, yet c holds each whole, and drops the value as invalid. c takes a's side: over real
-// connections, with nothing written since, it reads the value. Fails where a choice owes no pull
-// of what was dropped (the wants of T's entries unmoved).
+// nothing, yet c holds each whole, and the value, under a's epoch, waits (excluded, §5.4). c
+// takes a's side: over real connections, with nothing written since, it reads the value.
 #[test]
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let mut w = world_of(0, 3, 3);
@@ -60,7 +59,7 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     assert_eq!(reads(&mut w, 0), Some(x.clone()), "a reads its own write");
     let roster = w.engine(2).roster(&t);
     assert!(!roster.contains_key(&a) && roster.contains_key(&b), "c on b's side");
-    assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write invalid on b's side");
+    assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write excluded on b's side");
     assert_eq!(held(&mut w), flood.len(), "c holds a's flood whole, though it gives nothing");
     let (ds, _) = w.engine(2).forks(usize::MAX);
     assert_eq!(ds.len(), 1, "{ds:?}");

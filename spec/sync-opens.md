@@ -179,9 +179,9 @@ Each side shows beacons of its credentials in a filter and tests its own credent
   - The receiver opens P on a Hit that is a credential its filter to this peer shows, carries its proof and is not spent in the record (§6 Served out). The session learns of the open before the answer goes.
   - The tester opens P on the answer's valid tag or signature while its credential is still admissible: by a sync or read proof whole or outdated as its epoch is current here or not, by a claim key whole.
   - One Hit and its answer open P both ways, and each side states its open (§3 Statements).
-  - A Hit accepted on an open whole here at that level or above leaves the open as it is.
+  - A Hit accepted on an open whole here at that level or above, its units needing that level served whole too (below), leaves the open as it is.
   - A Hit accepted on an outdated open replaces the open's credential in place, nothing else moving, where the new credential is of the head here (whole again) or, at the open's level, of a newer epoch than the open's (outdated at it, §6). Any other leaves the open as it is.
-  - A credential below the open's level replaces it in place under the same conditions, the open keeping its level. The units the open names that need that level, such as a thing unit both sides read, stay served what the replaced credential served them: a credential serves no unit above its own level.
+  - A credential below the open's level replaces it in place under the same conditions, the open keeping its level. The units the open names that need that level, such as a thing unit both sides read, stay served what the replaced credential serves them, judged again as an open by it is (§6: whole again once it is of the head here): a credential serves no unit above its own level.
   - A tester whose head here moved past the credential the peer's open is by Hits its head credential below the open's level too.
 
 ## 6. Outdated opens and positions

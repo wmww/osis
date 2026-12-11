@@ -89,9 +89,10 @@ pub struct Open {
     pub bound: Option<[u8; 32]>,
     /// Outdated (spec/sync-opens.md §6): its credential's epoch, as held here; none: whole.
     pub outdated: Option<Outdated>,
-    /// Its credential below its level (replacing one at its level that was outdated, §5 Opening):
-    /// what the units it names that need its level are served, outdated at that one's epoch.
-    pub above: Option<Outdated>,
+    /// Its credential below its level (replacing a read proof that was outdated, §5 Opening):
+    /// that read proof, whose service the units it names that need its level keep, judged again
+    /// as an open's is (`judge_open`). None: they are served nothing.
+    pub above: Option<Above>,
     /// This side's found position there (spec/sync-opens.md §4 Listing): every held-set log
     /// entry up to it that touches the open was named and answered. None: its units are being (or
     /// are to be) listed, and nothing is shared within it meanwhile: this side's naming there is
@@ -100,6 +101,24 @@ pub struct Open {
     /// Its units are listed again when a connection next takes the record (a naming the peer's
     /// statement holds ended while none held it, spec/sync-opens.md §4 Held-set log).
     pub relist: bool,
+}
+
+impl Open {
+    /// Whether it serves whole every unit a credential at `level` would (§5 Opening: a Hit
+    /// accepted on such an open leaves it as it is): whole at or above `level`, and where its
+    /// credential is below its level and `level` is its level, its units needing that level too
+    /// (`above`).
+    fn whole_at(&self, level: Level) -> bool {
+        self.level >= level && self.outdated.is_none() && (self.above.is_none_or(|a| a.at.is_none()) || self.level > level)
+    }
+}
+
+/// The read proof an open below its level was replaced from (`Open::above`), and what it serves:
+/// none whole, else outdated.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Above {
+    pub by: Credential,
+    pub at: Option<Outdated>,
 }
 
 /// What an outdated open or member serves (spec/sync-opens.md §6): the superseding entries of `at`, an
@@ -139,7 +158,7 @@ pub(crate) fn derive(opens: &BTreeMap<Tid, Open>, via: &BTreeSet<Tid>, s: &Unit,
     let needs_read = s.kind == osis_blob::UnitKind::Thing && classes == (SourceClass::Reader, SourceClass::Reader);
     let service = |o: &Open| match o.by {
         Credential::ReadProof(_) => o.outdated,
-        _ if needs_read && o.level == Level::Read => Some(o.above.unwrap_or(Outdated::NONE)),
+        _ if needs_read && o.level == Level::Read => o.above.map_or(Some(Outdated::NONE), |a| a.at),
         _ => o.outdated,
     };
     let held = || via.iter().filter_map(|p| Some((*p, opens.get(p)?)));
@@ -3886,7 +3905,7 @@ impl Opens {
                 continue;
             }
             accepted.insert(p);
-            if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.outdated.is_none() && o.level >= cred.level()) {
+            if self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.whole_at(cred.level())) {
                 continue;
             }
             let Some(adm) = self.admissible(&p) else { continue };
@@ -4006,7 +4025,7 @@ impl Opens {
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return false };
         let Some(r) = self.records.get(&rid) else { return false };
         if let Some(x) = r.opens.get(&p).filter(|x| x.level >= o.level) {
-            if x.outdated.is_none() && (x.above.is_none() || x.level > o.level) {
+            if x.whole_at(o.level) {
                 return false;
             }
             let Some(adm) = self.admissible(&p) else { return false };
@@ -4025,7 +4044,7 @@ impl Opens {
             }
             // below the open's level, the units needing its level keep what the credential at
             // its level served them, outdated (`derive`); at its level, the new one serves them
-            let above = if x.level > o.level { if matches!(x.by, Credential::ReadProof(_)) { x.outdated } else { x.above } } else { None };
+            let above = if x.level > o.level { if matches!(x.by, Credential::ReadProof(_)) { Some(Above { by: x.by, at: x.outdated }) } else { x.above } } else { None };
             {
                 if let Some(x) = self.records.get_mut(&rid).and_then(|r| r.opens.get_mut(&p)) {
                     (x.by, x.beacon, x.bound, x.above) = (o.by, o.beacon, o.bound, above);
@@ -4186,6 +4205,25 @@ impl Opens {
         // its superseding entries judged now: a move of what decides them is told (a member
         // outdated again), whether or not its credential moved
         let now = (!open_of_head(&adm, &o)).then(|| ctx.holds.outdated(&p, &o.by, o.bound));
+        // the read proof it was replaced from, likewise: whole again once of the head (a side
+        // switched back, spec/validity.md §5.2), served nothing once no longer admissible
+        let above = o.above.map(|a| {
+            let at = if !adm.shows.iter().any(|x| x.credential() == a.by) && !adm.tests.iter().any(|t| t.credential() == a.by) {
+                Some(Outdated::NONE)
+            } else {
+                (adm.head.is_some() && !adm.of_head(&a.by)).then(|| ctx.holds.outdated(&p, &a.by, None))
+            };
+            Above { by: a.by, at }
+        });
+        if above != o.above
+            && let Some(x) = self.records.get_mut(&rid).and_then(|r| r.opens.get_mut(&p))
+        {
+            x.above = above;
+            if self.records.get(&rid).is_some_and(|r| r.kept) {
+                self.dirty(rid).opens.insert(p);
+            }
+            self.compute_in(ctx, rid, p, moved);
+        }
         self.set_outdated(ctx, rid, p, now, moved);
         // what it serves may already have gone out, or its peer have lost its role since
         if now.is_some()

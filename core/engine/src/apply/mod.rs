@@ -954,9 +954,14 @@ pub(crate) fn epoch_waits(core: &crate::engine::State, h: &Header, a: &osis_comm
     named_waits(core, &k.0, &k.1).then_some(k)
 }
 
-/// Whether read epoch `e` of `t` waits here (`epoch_waits`).
+/// Whether read epoch `e` of `t` waits here (`epoch_waits`): its keyset is not taken in
+/// (`members::set_waiting`), or it is held only invalid and names a lowering this node's reading
+/// defeats (`Core::keyset_excluded`): the other side's epoch, its rotator removed on this side, so
+/// no valid body states its names, excluded whether this node holds its secret or not
+/// (spec/validity.md §5.4). Who writes the inputs: the invalid body's writer names the lowering
+/// its keyset carries; the defeated set is this node's reading alone.
 pub(crate) fn named_waits(core: &crate::engine::State, t: &Tid, e: &osis_crypto::Epoch) -> bool {
-    core.epochs(t).and_then(|x| x.read.get(e).map(|i| i.waiting)).unwrap_or(false)
+    core.epochs(t).and_then(|x| x.read.get(e).map(|i| i.waiting)).unwrap_or(false) || core.keyset_excluded(t, osis_base::Role::Read, e)
 }
 
 /// What part `a` of commit `h` (ID `id`) waits for, judged from held data alone: what it cannot be
