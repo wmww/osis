@@ -395,12 +395,10 @@ fn a_thing_found_and_no_longer_readable_stays_a_stub() {
     assert_eq!(set.ids.get(&osis_engine::sync::Unit::thing(t)), Some(&osis_engine::sync::Holding::Stub), "node 0 follows thing 0 as a stub");
 }
 
-// issues/differential-classes.md, A caught-up reader lacks a must-hold body: node 1 makes thing 0
-// readable by the public and pairs node 3; after a run it gives node 0's account read, node 3
-// rotates, node 1 lowers node 0's account to sync and powers off; node 0 then holds thing 0 by a
-// strong. At quiet a caught-up reader lacks bodies a holder must hold (`World` quiet check).
+// Node 1 makes thing 0 readable by the public and pairs node 3; after a run it gives node 0's
+// account read, node 3 rotates, node 1 lowers node 0's account to sync and powers off; node 0
+// then holds thing 0 by a strong. At quiet a caught-up reader holds every body a holder must hold (`World` quiet check).
 #[test]
-#[ignore = "issues/differential-classes.md"]
 fn a_caught_up_reader_holds_every_must_hold_body() {
     use crate::harness::script::*;
     holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Public, Reads), Pair(1), Run, Give(1, 0, Holder::Node(0), Reads), Rotate(3, 0), Lower(1, 0, Holder::Node(0), Syncs), PowerOff(1), Strong(0, None, 0)], String::new(), false);

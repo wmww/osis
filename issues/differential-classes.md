@@ -1,12 +1,9 @@
 # Sync faults the retired random sync tests found
-> Summary: Untraced sync faults shrunk from the retired random differential and sims, each a script: two hand worlds in osis-sync `reference.rs` still failing (a paired node with no role on its account after a failed write; a reader reading a write after a node removal unlike the reference), a storm under loss beside a peer holding every request, and a third world (a caught-up reader lacking must-hold bodies) that passes at 0894d30ba4, to re-enable.
+> Summary: Untraced sync faults shrunk from the retired random differential and sims, each a script: two hand worlds in osis-sync `reference.rs` still failing (a paired node with no role on its account after a failed write; a reader reading a write after a node removal unlike the reference), and a storm under loss beside a peer holding every request.
 > Priority: normal
 > Tags: sync, engine, tests
 
 Each `reference.rs` test is a script on `world_of(0, 2, 3)` checked at quiet by the harness's quiet checks and `history::check` (`reference::holds_on`). They are faces of issues/diverged-while-held.md. Replay one: `cargo test -p osis-sync --test it -- --ignored --exact reference::<name>`.
-
-## A caught-up reader lacks a must-hold body
-`reference::a_caught_up_reader_holds_every_must_hold_body`: node 1 makes thing 0 readable by the public and pairs node 3; after a run it gives node 0's account read, node 3 rotates, node 1 lowers node 0's account to sync and powers off; node 0 then holds thing 0 by a strong. Failed the quiet check (harness/mod.rs `unreached_must_holds`): "must-hold bodies a caught-up reader lacks at quiet"; passes at 0894d30ba4 (fix not identified): re-enable it, and drop this section. Earlier faces of this class were a Fetch answered nothing while its member was outdated (fixed) and a position taken while a stub outlives the raise to read (issues/diverged-while-held.md, A position taken under the old class of S).
 
 ## A paired node holding no role on its account
 `reference::a_paired_node_whose_write_failed_holds_its_role`: node 1 pairs node 3, whose device fails its 13th write (`Disk(3, 13, Fail)`). Fails the quiet check (harness/mod.rs `pairs_entered`): "node 3, paired by node 1, holds no role on its account at quiet". Not traced; a pairing step whose write failed is apparently never taken again.
