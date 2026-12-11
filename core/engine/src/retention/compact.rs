@@ -776,12 +776,18 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let memory_only = tx.txn.is_memory();
     let due: Vec<((Tid, Ak), Option<Judged>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.trigger = Some(t);
+    let now = tx.now().0;
     let resumed = match memory_only || tx.core.compaction.resumed {
         true => None,
         false => {
             tx.core.compaction.resumed = true;
-            let at = tx.txn.get_local(crate::engine::records::TRIGGER)?.and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok());
-            Some(at.map_or(0, u64::from_be_bytes))
+            let at = tx.txn.get_local(crate::engine::records::TRIGGER)?.and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok()).map_or(0, u64::from_be_bytes);
+            // written by a clock since set back: the bounds after now count again (at most twice),
+            // else none passing while down before the clock is back there would
+            if at > now {
+                tx.txn.put_local(crate::engine::records::TRIGGER, &now.to_be_bytes(), osis_store::Shred::No)?;
+            }
+            Some(at.min(now))
         }
     };
     let mut passed = false;
@@ -789,7 +795,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         passed |= act(tx, &k, v, resumed)? && !k.1.ephemeral();
     }
     if passed && !memory_only {
-        tx.txn.put_local(crate::engine::records::TRIGGER, &tx.now().0.to_be_bytes(), osis_store::Shred::No)?;
+        tx.txn.put_local(crate::engine::records::TRIGGER, &now.to_be_bytes(), osis_store::Shred::No)?;
     }
     Ok(())
 }
@@ -1352,13 +1358,14 @@ mod tests {
     // spec/history.md §3 (Kept while live), spec/sync-compaction.md §1 (trigger): live bodies a
     // setting keeps until T count for nothing before then, and once the clock passes T the
     // aspect is weighed with no write between (the trigger table's live bound, `settle`), once;
-    // and so when T passed while the node was down (`records::TRIGGER`)
+    // and so when T passed while the node was down (`records::TRIGGER`), also after an open by a
+    // clock behind when the trigger last acted (`ahead`)
     #[test]
     fn live_bodies_kept_until_a_time_count_once_it_passes() {
         use osis_schema::core_types as ct;
         let x = Ak::new("x:m.0").unwrap();
         let start = 1_700_000_000_000;
-        for down in [false, true] {
+        for (down, ahead) in [(false, false), (true, false), (true, true)] {
             let mut lp = LocalPeer::fresh(1, osis_base::Time(start));
             let me = lp.peers[0].engine.tid();
             let mut m = Mutation::new();
@@ -1373,13 +1380,18 @@ mod tests {
             }
             let of_t = |cs: Vec<(Tid, Ak, CommitId)>| cs.into_iter().filter(|c| c.0 == t && c.1 == x).count();
             assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 0, "kept while live");
+            if ahead {
+                let later = (start + 100 * 3_600_000u64).to_be_bytes();
+                lp.peers[0].engine.run(|tx| Ok(tx.txn.put_local(crate::engine::records::TRIGGER, &later, osis_store::Shred::No)?)).unwrap();
+                lp.peers[0].restart(2).unwrap();
+            }
             lp.advance(3_600_000);
             if down {
                 lp.peers[0].restart(3).unwrap();
             } else {
                 lp.peers[0].tick().unwrap();
             }
-            assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 1, "down {down}: weighed once the bound passed");
+            assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 1, "down {down} ahead {ahead}: weighed once the bound passed");
             assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 0);
             if down {
                 lp.peers[0].restart(4).unwrap();

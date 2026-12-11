@@ -1442,16 +1442,25 @@ fn unpend(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
 /// waited (read from it: first); its parts count as never received (`Core::unreceived_on`).
 /// Whether it was pending.
 pub(crate) fn drop_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<bool> {
-    for t in crate::retention::forget_waiting_leftovers(tx, id)? {
+    let (was, things) = discard_pending(tx, id)?;
+    for t in things {
         tx.core.unreceived_on(&t);
     }
+    Ok(was)
+}
+
+/// The stored pending copy of `id` goes with its leftovers, nothing of it forgotten: alone where
+/// each of its parts is held or dropped for good (`late_parts`). Whether it was pending, and the
+/// things its header writes on.
+fn discard_pending(tx: &mut Tx<'_>, id: &CommitId) -> Result<(bool, Vec<Tid>)> {
+    let things = crate::retention::forget_waiting_leftovers(tx, id)?;
     let was = unpend(tx, id)?;
     // what was opened of it stays while its entries are owed opening again (`sync::redeliver`:
     // a kept copy proved bad, a true copy may be held)
     if !tx.core.ix.commits.contains_key(id) && crate::sync::redeliver::judge(tx.core, id).is_empty() {
         crate::per_unit::opened::forget(tx, id)?;
     }
-    Ok(was)
+    Ok((was, things))
 }
 
 /// The parts of the stored pending copy of `id` past their expiry go, as their timers take them
@@ -1571,7 +1580,7 @@ fn late_parts(tx: &mut Tx<'_>, id: &CommitId, mut blob: CommitBlob) -> Result<In
     blob = pending;
     blob.parts.retain(|p| !skip.contains(&p.ai));
     if blob.parts.is_empty() {
-        drop_pending(tx, id)?;
+        discard_pending(tx, id)?;
         return Ok(Ingested::Duplicate(*id));
     }
     let mut merged = merge_parts(held, blob.clone());
@@ -2923,6 +2932,30 @@ mod tests {
         }
         assert_eq!(lp.deliver(1, &pk).unwrap(), Ingested::Applied(id));
         assert_eq!(lp.peers[1].engine.roster(&t), lp.peers[0].engine.roster(&t));
+    }
+
+    // spec/sync-judgement.md §4 (Dropped bodies): a copy of a held commit bringing nothing new
+    // forgets nothing, so a thing it writes on stays brought (`Core::unreceived_on`; failed: its
+    // discarded copy counted as never received)
+    #[test]
+    fn a_copy_bringing_nothing_leaves_its_things_brought() {
+        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let me = lp.peers[0].engine.tid();
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        let c = lp.peers[0].commit(m).unwrap().unwrap();
+        let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
+        let e = &mut lp.peers[1].engine;
+        e.passes_in_flight(&Default::default()).unwrap();
+        e.open_pass();
+        lp.deliver_any(1, &pk).unwrap();
+        assert!(lp.peers[1].engine.core.brought.contains_key(&t), "control: brought");
+        let mut none = osis_commit::CommitBlob::decode(&pk.bytes).unwrap();
+        none.parts.clear();
+        let out = lp.peers[1].engine.run(|tx| super::late_parts(tx, &c, none)).unwrap();
+        assert_eq!(out, Ingested::Duplicate(c));
+        assert!(lp.peers[1].engine.core.brought.contains_key(&t), "still brought");
     }
 
     // spec/permissions.md §1.3 (record grant), spec/validity.md §1: a writer of X mints A, B and C with admin X in one
