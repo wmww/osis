@@ -379,26 +379,25 @@ impl Sink for KeyedResets {
     }
 }
 
-/// `Fragment::each_valued`: value-carrying writes (§4.7).
+/// `Fragment::each_valued`: value-carrying writes (§4.7), and every write inside a keyed map
+/// record (`keyed` deep): each holds the record's key, which a purge must reach though the read
+/// shows it through the creation alone (spec/history.md §12 A forgotten commit's name).
 struct Valued<'a> {
     f: &'a mut dyn FnMut(&Dot),
+    keyed: usize,
 }
 
 impl Sink for Valued<'_> {
     fn put(&mut self, _: &[Place], kind: Kind, s: &Stamp) -> bool {
-        if matches!(kind, Kind::W | Kind::Value | Kind::Case) {
+        if self.keyed > 0 || matches!(kind, Kind::W | Kind::Value | Kind::Case) {
             (self.f)(s.dot.origin());
         }
         false
     }
     fn rec(&mut self, _: &[Place], r: Rec<'_>) -> Next {
         match r {
-            // a keyed record's creation carries its key (§5.6)
-            Rec::Entry(id, e) if id.key.is_some() => {
-                if let Some(c) = &e.created {
-                    (self.f)(c.dot.origin());
-                }
-            }
+            Rec::Entry(id, _) if id.key.is_some() => self.keyed += 1,
+            Rec::Elem(d, ..) if self.keyed > 0 && r.created() => (self.f)(d.origin()),
             Rec::Seq(d, el, text) => {
                 // an undelete's char is its flag write's own value
                 if el.undel.is_some()
@@ -407,13 +406,21 @@ impl Sink for Valued<'_> {
                     (self.f)(st.dot.origin());
                 }
                 // a range record's creations (list) or chars (text), each its own
-                if !text && el.created.is_some() || matches!(el.content, SeqContent::Char(_)) {
+                let valued = !text && el.created.is_some() || matches!(el.content, SeqContent::Char(_));
+                if valued || self.keyed > 0 && el.created.is_some() {
                     (0..el.span).for_each(|k| (self.f)(crate::seq_span::nth(d, k).origin()));
                 }
             }
             _ => {}
         }
         Next::On
+    }
+    fn left(&mut self, r: Rec<'_>) {
+        if let Rec::Entry(id, _) = r
+            && id.key.is_some()
+        {
+            self.keyed -= 1;
+        }
     }
 }
 
@@ -510,10 +517,10 @@ impl Fragment {
     }
 
     /// Calls `f` with the origin dot of every value-carrying write held here with its value
-    /// (§4.7). A dot may
+    /// (§4.7), and every write of a keyed map record (each holds the record's key). A dot may
     /// come more than once; once `remove_gone` took a dot's writes, a fragment names it no more.
     pub fn each_valued(&self, f: &mut dyn FnMut(&Dot)) {
-        walk(self, &mut Valued { f });
+        walk(self, &mut Valued { f, keyed: 0 });
     }
 
     /// Whether the fragment holds a write stamped exactly `s`: a register, case, reset or `W`

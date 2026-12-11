@@ -364,8 +364,8 @@ A gone write has no effect on any read.
   - A map record's creation carries its key.
   - A sequence creation carries the char or the list element.
   - An undelete's char is its flag write's own value.
-- Resets, flags and position writes carry no app data, in a map record too: its key shows only while its creation is held (§5.6 Live).
-- Expiry and purge treat both kinds alike. Undo (spec/history.md §14) and a forgotten commit's name (spec/history.md §12 Forgetting) tell them apart.
+- Resets, flags and position writes carry no app data. One in a keyed map record still holds the key, which reads only while the record's creation is held (§5.6 Live).
+- Expiry and purge treat all writes alike. Undo (spec/history.md §14) takes value-carrying writes alone; a forgotten commit's name (spec/history.md §12 Forgetting) also every write in a keyed map record.
 - What snapshots carry of writes with an end: §8 Values.
 
 ### 4.8 Death of a write

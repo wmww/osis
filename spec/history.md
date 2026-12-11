@@ -219,7 +219,7 @@ A node forgets a commit, header and ID included, only where forgetting changes n
   - Of a cover that falls, its author's copy of a live write still held comes back while the author counts, and a snapshot or own replace that reached a node before the removal's `ts` still counts for what it carries.
 - **Undo**: forgetting may narrow what undo allows (§14), never widens it and never brings data back. Only the undoing node judges this.
 - **Last forgotten `ts`**: per aspect of a thing whose record it holds, but a signal, a node keeps across restarts the newest `ts` of a commit it forgot with a part valid there (§14).
-- **A forgotten commit's name**: a node forgetting a commit with writes of its own keeps, per aspect where a held snapshot carries a value-carrying write (spec/crdt.md §4.7) stamped with the commit's `ts` and own source, across restarts: the commit's ID with that stamp and, from its header, its purge-by class there, its purge author there and its `expires`.
+- **A forgotten commit's name**: a node forgetting a commit with writes of its own keeps, per aspect where a held snapshot carries a value-carrying write or a write in a keyed map record (spec/crdt.md §4.7) stamped with the commit's `ts` and own source, across restarts: the commit's ID with that stamp and, from its header, its purge-by class there, its purge author there and its `expires`.
   - It keeps them until no held snapshot of the aspect carries such a write, it holds the header again, or the `expires` passes.
   - A purge by commit ID resolves through the name to the stamp.
   - Only the header binds an ID to a stamp: a node that never held it keeps no name and refuses a purge by that ID.

@@ -764,11 +764,11 @@ fn shown_writes_are_what_the_read_shows() {
     assert_eq!(out, want);
 }
 
-/// spec/crdt.md §4.7, spec/history.md §12 (a forgotten commit's name): `each_valued` names a
-/// map record's creation, which carries its key, and inside the record only what is
-/// value-carrying of itself: no reset, no delete flag.
+/// spec/history.md §12 (a forgotten commit's name), spec/crdt.md §4.7: `each_valued` names
+/// every write held in a keyed map record, a reset and a delete flag too, each holding the key a
+/// purge must reach; so too in a record whose creation is gone.
 #[test]
-fn a_map_record_values_only_its_creation_and_values() {
+fn every_write_in_a_keyed_map_record_is_valued() {
     use crdt_model::state::{Anchor, Composite, Content, Entry, SeqElem};
     use crdt_model::stamp::Stamp as MStamp;
     use crdt_model::value::Value as MValue;
@@ -779,10 +779,18 @@ fn a_map_record_values_only_its_creation_and_values() {
         elems: [(st(4).dot, SeqElem { created: Some((st(4), Anchor::Head)), content: Content::Frag(Box::new(MFrag::Register { reset: None, write: None })), pos: vec![], deleted: Some((st(5), true)), undel: None })].into(),
     };
     let inner = MFrag::Struct { c: Composite::default(), fields: [(0, MFrag::Register { reset: Some(st(2)), write: Some((st(3), MValue::Int(1))) }), (1, list)].into() };
-    let map = MFrag::Map { c: Composite::default(), entries: [((st(1).dot, Some(MValue::Int(1))), Entry { reset: None, frag: Some(Box::new(inner)), created: Some(st(1)) })].into() };
+    let uncreated = MFrag::Struct { c: Composite::default(), fields: [(0, MFrag::Register { reset: Some(st(7)), write: None })].into() };
+    let map = MFrag::Map {
+        c: Composite::default(),
+        entries: [
+            ((st(1).dot, Some(MValue::Int(1))), Entry { reset: None, frag: Some(Box::new(inner)), created: Some(st(1)) }),
+            ((st(6).dot, Some(MValue::Int(2))), Entry { reset: None, frag: Some(Box::new(uncreated)), created: None }),
+        ]
+        .into(),
+    };
     let mut out = BTreeSet::new();
     frag(&map).each_valued(&mut |d| _ = out.insert(d.clone()));
-    let want: BTreeSet<Dot> = [1, 3, 4].iter().map(|n| crate::testutil::dot(&st(*n).dot)).collect();
+    let want: BTreeSet<Dot> = [1, 2, 3, 4, 5, 7].iter().map(|n| crate::testutil::dot(&st(*n).dot)).collect();
     assert_eq!(out, want);
 }
 

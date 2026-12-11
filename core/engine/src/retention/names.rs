@@ -6,8 +6,8 @@
 //! a verdict per aspect (`judge`, a table of stratum 5 over `Indexes::forgotten_names`) reading
 //! its held snapshots' bodies, whether each named commit is held again and the time, acted on at
 //! the transaction's end (`settle`). Only a
-//! value-carrying write not past its expiry keeps one: a purge acts on values alone, so a
-//! removal's tombstone keeps none, nor an expired write gone. So names are bounded by the live values held snapshots carry; a dead write's goes with
+//! value-carrying write or a write in a keyed map record (it holds the key) not past its expiry
+//! keeps one: a purge acts on values alone, so a removal's tombstone keeps none, nor an expired write gone. So names are bounded by the live values held snapshots carry; a dead write's goes with
 //! the last snapshot holding it. Durable rows `records::FORGOTTEN_NAMES`; an ephemeral aspect's in memory, as its
 //! data.
 //!
@@ -130,9 +130,9 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> BTreeSet<CommitId> {
 }
 
 /// The stamps `(ts, origin source)` of every value-carrying write (spec/crdt.md §4.7) the held
-/// snapshots of `k` carry, valid or not: one body read each. A purge acts only on values, so a
-/// reset, flag, position write or value removal (a set element's tombstone among them) needs no
-/// name.
+/// snapshots of `k` carry, valid or not, and of every write in a keyed map record (it holds the
+/// key): one body read each. A purge acts only on values, so elsewhere a reset, flag, position
+/// write or value removal (a set element's tombstone among them) needs no name.
 fn carried(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> Result<BTreeSet<(Ts, Source)>> {
     let st = j.st();
     let snaps: Vec<(CommitId, usize)> = st.held_snapshots(k).filter_map(|x| st.ix.commits.get(&x.1).and_then(|m| m.aspect(&k.0, &k.1).filter(|ai| m.holds(*ai))).map(|ai| (x.1, ai))).collect();
