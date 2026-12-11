@@ -724,13 +724,15 @@ fn write_under(core: &Core, creates: &Creates, t: &Tid) -> Option<(osis_commit::
         views.push(Arc::new(osis_keys::ThingEpochs::derived(&up, x)));
     }
     let at = &views.last()?.read;
-    let mut ep = osis_keys::wrap_epoch(at)?;
-    let roles = at.roles_secret(&ep)?;
-    // back up the views to `top`'s epoch it derives from (a thing minted here has no frozen epoch)
+    let epoch = osis_keys::wrap_epoch(at)?;
+    let roles = at.roles_secret(&epoch)?;
+    // the derivation list: back up the views to `top`'s epoch it derives from (a thing minted
+    // here has no frozen epoch), then up from `top`
+    let mut ep = epoch;
     for v in views.iter().skip(1).rev() {
         ep = v.read.get(&ep)?.derived?;
     }
-    let (up, epoch) = core.derivation(&top, Role::Read, &ep, true);
+    let (up, _) = core.derivation(&top, Role::Read, &ep, true);
     let chain: Vec<Tid> = below.iter().skip(1).copied().chain((top != *t).then_some(top)).chain(up).collect();
     (chain.len() <= osis_base::format::MAX_CHAIN_DEPTH).then_some((osis_commit::WriteEpoch { epoch, chain }, roles))
 }

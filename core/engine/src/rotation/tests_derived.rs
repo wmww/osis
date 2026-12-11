@@ -541,10 +541,11 @@ fn a_boxed_role_stays_boxed_once_its_outside_holder_leaves() {
     assert!(keyset(&mut lp, 0, d, Role::Read).is_some_and(|ks| ks.frozen.is_none()), "a random keyset");
 }
 
-// spec/keys.md §4 Boxes (a grant writes the history box at each epoch it boxes; model depcarry
-// `E_hist`): D written under its derived read epoch, M rotates, D written again; a reader outside
+// spec/keys.md §4 Boxes (a grant writes the history box at each epoch it boxes), §9 Taken in for
+// writes: D written under its derived read epoch, M rotates, D written again; a reader outside
 // M granted then reads the first write's value through the history box of the frozen epoch, and
-// the second.
+// takes it in: its header names D's own epoch, which that history box carries (model
+// `ForkIntake` `FD_root`, `FD_list`). Then the second.
 #[test]
 fn a_reader_granted_outside_the_mint_admin_reads_what_was_written_under_an_older_epoch_of_it() {
     let mut lp = synced(2);
@@ -562,6 +563,7 @@ fn a_reader_granted_outside_the_mint_admin_reads_what_was_written_under_an_older
     let w = *first.last().unwrap();
     assert!(lp.peers[1].engine.header(&w).is_some(), "the first write is held at peer 1");
     assert_eq!(lp.peers[1].engine.body_valid(&w, &d, &osis_base::Ak::new(REG).unwrap()), Some(true), "and opened");
+    assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(1)), "and taken in");
     write(&mut lp, 0, d, 2);
     lp.sync_all().unwrap();
     assert_eq!(reads(&mut lp, 1, d), Some(osis_base::Value::Int(2)));

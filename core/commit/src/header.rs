@@ -146,11 +146,6 @@ pub struct WriteEpoch {
 }
 
 impl WriteEpoch {
-    /// The thing whose random epoch it names, for thing `t`'s parts.
-    pub fn root(&self, t: &Tid) -> Tid {
-        self.chain.last().copied().unwrap_or(*t)
-    }
-
     /// Its layout rules for thing `t` (spec/wire.md §4): at most `MAX_CHAIN_DEPTH` things, none
     /// twice, not `t`.
     pub(crate) fn check(&self, t: &Tid) -> Result<(), Error> {

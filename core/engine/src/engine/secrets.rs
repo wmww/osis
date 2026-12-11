@@ -199,6 +199,7 @@ impl Core {
                         let into = epochs.role_mut(r).observe(*e);
                         into.names = i.names.clone();
                         into.supersedes = i.supersedes.clone();
+                        into.roled = i.roled.clone();
                         into.floor = i.floor;
                     }
                 }
@@ -669,6 +670,7 @@ pub(crate) fn encode_epochs(a: &ThingEpochs) -> Vec<u8> {
                             Value::List(i.floor.iter().map(|f| Value::Int(i64::try_from(*f).unwrap_or(i64::MAX))).collect()),
                             Value::List(i.roles.iter().map(|s| Value::Bytes(s.expose().to_vec())).collect()),
                             sources(&i.roles_reading),
+                            Value::List(i.roled.iter().map(Epoch::to_wire).collect()),
                         ])
                     })
                     .collect(),
@@ -771,7 +773,7 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ThingEpochs> {
         let Value::List(items) = items else { return Err(bad()) };
         for it in items {
             let Value::List(f) = it else { return Err(bad()) };
-            let [e, Value::List(rotations), Value::List(snapshots), Value::List(names), Value::Bool(fixed), Value::List(sup), Value::List(sec), Value::List(reading), Value::List(floor), Value::List(roles), Value::List(roles_reading)] = f.as_slice() else { return Err(bad()) };
+            let [e, Value::List(rotations), Value::List(snapshots), Value::List(names), Value::Bool(fixed), Value::List(sup), Value::List(sec), Value::List(reading), Value::List(floor), Value::List(roles), Value::List(roles_reading), Value::List(roled)] = f.as_slice() else { return Err(bad()) };
             let e = Epoch::from_wire(e).map_err(|_| bad())?;
             let info = a.role_mut(*r).observe(e);
             for x in rotations {
@@ -798,6 +800,9 @@ pub(crate) fn decode_epochs(b: &[u8]) -> Result<ThingEpochs> {
             info.established = fixed.then_some(Provenance::Fixed);
             for s in sup {
                 info.supersedes.insert(Epoch::from_wire(s).map_err(|_| bad())?);
+            }
+            for s in roled {
+                info.roled.insert(Epoch::from_wire(s).map_err(|_| bad())?);
             }
             let secret = |v: &Value| match v {
                 Value::Bytes(s) => Ok(Secret32::from_bytes(s.as_slice().try_into().map_err(|_| bad())?)),

@@ -60,6 +60,10 @@ pub struct EpochInfo {
     /// `names` (`RoleEpochs::set_history`): a function of the entries live now, so an entry that
     /// leaves the state (stripped as invalid, overwritten) leaves nothing behind.
     pub supersedes: BTreeSet<Epoch>,
+    /// The earlier epochs a live entry of its history box carries the roles secret of and no entry
+    /// the secret of (a grant without history's, spec/keys.md §7), set with `supersedes`: they
+    /// supersede nothing, but are taken in for writes through it (`RoleEpochs::settle_taken`).
+    pub roled: BTreeSet<Epoch>,
     /// The held valid rotation commits of it (writing its keyset and history box), each with what
     /// its keyset lists: a holder may re-write an epoch's keyset in a later
     /// commit, and one found invalid leaves the others.
@@ -103,6 +107,9 @@ pub struct EpochInfo {
     /// A derived epoch's epoch of the mint admin (spec/keys.md §3 Derived epochs). Set on the
     /// view (`ThingEpochs::add_derived`), never stored.
     pub derived: Option<Epoch>,
+    /// A derived epoch whose epoch of the mint admin is taken in for writes there (`taken`). Set
+    /// on the view (`ThingEpochs::add_derived`), never stored.
+    pub root_taken: bool,
     /// The derived and frozen epochs it supersedes as a rotation (spec/keys.md §1 Supersedes:
     /// every rotation supersedes every one). Set on the view, never stored.
     pub supersedes_derived: BTreeSet<Epoch>,
@@ -138,8 +145,7 @@ pub struct EpochInfo {
     /// waits unless it is taken in by a list (`taken`). Set on the view
     /// (`RoleEpochs::set_unrecorded`) before `establish`, never stored.
     pub unrecorded: bool,
-    /// Taken in for writes (spec/keys.md §9 Taken in): established with the names condition
-    /// dropped, or listed by the held keyset of an epoch taken in, and not waiting. A content
+    /// Taken in for writes (spec/keys.md §9 Taken in, `RoleEpochs::settle_taken`). A content
     /// part naming it as its write epoch is taken in only while it is (spec/commits.md §4
     /// Apply). Set on the view (`RoleEpochs::settle_taken`) after `establish`, never stored.
     pub taken: bool,
@@ -332,7 +338,14 @@ impl RoleEpochs {
         let info = self.observe(e);
         info.names = names;
         info.supersedes = listed.into_iter().filter(|s| s.n() < e.n()).collect();
+        info.roled.clear();
         info.floor = floor;
+    }
+
+    /// After `set_history`, the epochs whose roles secrets its live entries carry (`EpochInfo::roled`).
+    pub fn set_history_roles(&mut self, e: Epoch, roled: impl IntoIterator<Item = Epoch>) {
+        let info = self.observe(e);
+        info.roled = roled.into_iter().filter(|s| s.n() < e.n() && !info.supersedes.contains(s)).collect();
     }
 
     /// `e`'s history box says nothing (no live entry opened under its secret held): it names and
@@ -341,6 +354,7 @@ impl RoleEpochs {
         if let Some(i) = self.map.get_mut(e) {
             i.names.clear();
             i.supersedes.clear();
+            i.roled.clear();
             i.floor = None;
         }
     }
@@ -782,26 +796,34 @@ impl RoleEpochs {
         }
     }
 
-    /// Sets `EpochInfo::taken` (spec/keys.md §9 Taken in for writes): the epochs established, and
-    /// the random ones with a valid rotation commit held (not `unrecorded`) that do not wait (a
-    /// function of the held commits, not of the secrets held: an epoch whose secret a lost role
-    /// took stays taken in), and down the lists of their held keysets (`EpochInfo::listed`, its
-    /// rotation commits' lists) those not waiting. An epoch whose rotation commit a node never
-    /// fetched (superseded, and covered: spec/history.md §4) is so taken in by the epoch
-    /// superseding it.
+    /// Sets `EpochInfo::taken` (spec/keys.md §9 Taken in for writes): the epochs established, the
+    /// random ones with a valid rotation commit held (not `unrecorded`) that do not wait, and the
+    /// derived ones whose epoch of the mint admin is taken in there (`root_taken`); then, from
+    /// each so taken in, the epochs it names as earlier (its held keysets' lists,
+    /// `EpochInfo::listed` and its rotation commits', and the epochs whose secret or roles secret
+    /// its history box carries, read where its secret is held) that do not wait. So an epoch whose
+    /// rotation commit a node never fetched (superseded, and covered: spec/history.md §4), however
+    /// far back, is taken in through the epochs after it, the history box closing the gap a
+    /// compaction snapshot of `keys.0` leaves (it keeps current keysets alone) and a history add
+    /// closing one a rotator left (model `ForkIntake`, `FI_two*`). A node that cannot open that
+    /// history box holds the content under those epochs only by a box of its own.
     ///
-    /// Invariant (security): no write is taken in under an epoch no held valid rotation commit
-    /// makes unless an epoch taken in lists it: a box, a history entry or a snapshot's record
-    /// never takes one in, so a removed admin's rotation, another side's or a writer's own epoch
-    /// takes in nothing. Who writes the inputs: the lists, the writers of held valid keyset bodies,
-    /// each one that may rotate the role (a writer at sync, read and write); a list naming an
-    /// epoch no honest rotator would takes in only what its writer could make by rotating outright.
+    /// Invariant (security): no write is taken in under an epoch that no held valid rotation
+    /// commit makes, that derives from no epoch of the mint admin taken in, and that no epoch taken
+    /// in lists or carries: a box or a snapshot's record never takes one in, and an epoch not known
+    /// is not taken in, so a removed admin's rotation, another side's, a writer's own epoch or a
+    /// made-up one takes in nothing. Who writes the inputs: a list, a writer of a held valid keyset
+    /// body, one that may rotate the role; a history entry, a holder of the epoch it is at, and it
+    /// carries only a secret its writer holds, naming that secret's own epoch (spec/keys.md §1).
+    /// What either takes in is read by every holder of the epoch taken in that names it, as that
+    /// epoch's own writes are, so it gains its writer nothing a write under that epoch would not.
     pub fn settle_taken(&mut self) {
-        let mut taken: BTreeSet<Epoch> = self.map.iter().filter(|(_, i)| i.established.is_some() || (i.derived.is_none() && !i.unrecorded && !i.waiting)).map(|(e, _)| *e).collect();
+        let mut taken: BTreeSet<Epoch> =
+            self.map.iter().filter(|(_, i)| i.established.is_some() || (i.derived.is_none() && !i.unrecorded && !i.waiting) || (i.is_derived() && i.root_taken)).map(|(e, _)| *e).collect();
         let mut todo: Vec<Epoch> = taken.iter().copied().collect();
         while let Some(f) = todo.pop() {
             let Some(i) = self.map.get(&f) else { continue };
-            for e in i.listed.iter().chain(i.rotations.values().flat_map(|l| &l.epochs)) {
+            for e in i.listed.iter().chain(i.rotations.values().flat_map(|l| &l.epochs)).chain(&i.supersedes).chain(&i.roled) {
                 if self.map.get(e).is_some_and(|j| !j.waiting) && taken.insert(*e) {
                     todo.push(*e);
                 }
@@ -942,6 +964,7 @@ fn derive_role(base: &RoleEpochs, tid: &Tid, r: Role) -> Vec<(Epoch, EpochInfo)>
                 order: Some(order).filter(|&x| x != de.n()),
                 floor: base.floors.as_ref().map(|_| base.floor(e)),
                 derived: Some(*e),
+                root_taken: i.taken,
                 ..EpochInfo::default()
             },
         ));
@@ -1058,6 +1081,7 @@ impl ThingEpochs {
                 into.order = info.order;
                 into.floor = into.floor.max(info.floor);
                 into.derived = info.derived;
+                into.root_taken = info.root_taken;
                 into.lapsed = lapsed(r);
                 if info.established.is_some() {
                     into.established = Some(Provenance::Derived);
@@ -1170,6 +1194,7 @@ impl ThingEpochs {
             for i in re.map.values_mut() {
                 i.established = i.established.filter(|p| *p == Provenance::Fixed);
                 i.derived = None;
+                i.root_taken = false;
                 i.supersedes_derived.clear();
                 i.listed.clear();
                 i.lapsed = false;

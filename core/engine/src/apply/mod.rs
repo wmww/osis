@@ -69,10 +69,8 @@ pub enum Reason {
     /// Unjudgeable: a content part on a thing the node does not hold whole (outside the node
     /// closure, spec/commits.md §4 Outside the node closure), until it enters.
     Outside(Tid),
-    /// A part waits: the write epoch its header names for its thing waits here (a body of its
-    /// keyset is held, not all it names, spec/keys.md §9 Established and current), until it is
-    /// taken in (spec/commits.md §4 Apply). The thing whose random epoch it names, and that
-    /// epoch (`WriteEpoch::root`).
+    /// A part waits: the write epoch its header names for its thing is not taken in for writes
+    /// (spec/keys.md §9), until it is (spec/commits.md §4 Apply). The thing and that epoch.
     Epoch(Tid, osis_crypto::Epoch),
     /// `ts` more than `MAX_DRIFT` ahead of the wall clock.
     Drift,
@@ -938,30 +936,43 @@ fn bad_alone(tx: &mut Tx<'_>, h: &Header, id: &CommitId, p: &osis_commit::Part, 
 /// (notes/forks-principle.md, The idea). A `created.0` part never waits: a record proves itself
 /// by its hash (a record blob brings it under no epoch).
 ///
-/// Invariant (security, convergence): a part waits exactly while its named epoch is not taken
-/// in, a function of held data: the header is the writer's, signed, and what takes an
-/// epoch in is its own rotation commit or an epoch taken in listing it (`RoleEpochs::settle_taken`).
-/// An epoch of the thing itself this node does not know is not taken in, so no box, history
-/// entry or snapshot record lets in a write under an epoch no valid rotation commit made. A part joined so waits
-/// again once its epoch is not taken in (`atomic::wait_again`). No part counts toward letting
-/// itself in: what takes an epoch in reads role parts and records, which wait for no epoch, and
-/// validity reads grant writes alone. Who writes the inputs: any writer names any epoch (the
-/// header is its claim); a `created.0` part is exactly one minting or bad by itself, so nothing
-/// but a record passes the wait so. A role commit's parts wait on no epoch: rotating needs no
-/// secret (spec/commits.md §4 Apply). The named epoch, keyed by the thing whose random epoch it
-/// is, where it waits.
+/// Invariant (security, convergence): a part waits exactly while the epoch its header names for
+/// its thing, an epoch of that thing derived or not (spec/wire.md §4 field 7), is not taken in
+/// (`RoleEpochs::settle_taken`), a function of held data: the header is the writer's, signed. An
+/// epoch this node does not know is not taken in, a made-up one included, so no box or snapshot
+/// record lets in a write under an epoch nothing taken in makes, derives or names. A part joined
+/// so waits again once its epoch is not taken in (`atomic::wait_again`). No part counts toward
+/// letting itself in: what takes an epoch in reads role parts and records, which wait for no
+/// epoch, and validity reads grant writes alone. Who writes the inputs: any writer names any
+/// epoch (the header is its claim); a `created.0` part is exactly one minting or bad by itself,
+/// so nothing but a record passes the wait so. A role commit's parts wait on no epoch: rotating
+/// needs no secret (spec/commits.md §4 Apply). The named epoch, with its thing, where it waits.
 pub(crate) fn epoch_waits(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry) -> Option<(Tid, osis_crypto::Epoch)> {
+    epoch_waits_minting(core, h, a, &|t| core.created(t).cloned())
+}
+
+/// `epoch_waits` for a commit not applied, `record` giving the records it carries too: a thing it
+/// mints has its epochs derived from its mint admin's (spec/keys.md §3 Derived epochs).
+fn epoch_waits_minting(core: &crate::engine::State, h: &Header, a: &osis_commit::AspectEntry, record: &dyn Fn(&Tid) -> Option<CreationRecord>) -> Option<(Tid, osis_crypto::Epoch)> {
     if h.kind.is_role() || a.ak.as_str() == osis_commit::retention::CREATED {
         return None;
     }
-    let w = h.epoch_of(&a.tid)?;
-    let k = (w.root(&a.tid), w.epoch);
-    // a write named through a derivation list whose root epoch this node knows nothing of (it
-    // holds none of the mint admin's epochs) is not judged: issues/derived-write-epoch-unjudged.md
-    if !w.chain.is_empty() && core.epochs(&k.0).is_none_or(|v| v.read.get(&k.1).is_none()) {
-        return None;
-    }
-    named_waits(core, &k.0, &k.1).then_some(k)
+    let k = (a.tid, h.epoch_of(&a.tid)?.epoch);
+    let view = |t: &Tid| core.epochs(t).or_else(|| minted_epochs(core, record, t, osis_base::format::MAX_CHAIN_DEPTH).map(std::sync::Arc::new));
+    (!view(&k.0).is_some_and(|x| x.read.get(&k.1).is_some_and(|i| i.taken))).then_some(k)
+}
+
+/// The epochs of thing `t` whose record `record` carries and this node has not applied: derived
+/// from its mint admin's, down the chain of such things.
+fn minted_epochs(core: &crate::engine::State, record: &dyn Fn(&Tid) -> Option<CreationRecord>, t: &Tid, depth: usize) -> Option<osis_keys::ThingEpochs> {
+    let m = record(t)?.mint_admin()?;
+    let base = match core.epochs(&m) {
+        Some(b) => (*b).clone(),
+        None => minted_epochs(core, record, &m, depth.checked_sub(1)?)?,
+    };
+    let mut v = osis_keys::ThingEpochs::derived(&base, t);
+    v.settle_taken();
+    Some(v)
 }
 
 /// Whether read epoch `e` of `t` is not taken in for writes here (`EpochInfo::taken`, spec/keys.md
@@ -993,7 +1004,7 @@ pub(crate) fn part_wait(
     if remote && record(&a.tid).is_some() && !crate::retention::needed::applies_on(core, &a.tid, &a.ak) {
         return Some(Reason::Outside(a.tid));
     }
-    epoch_waits(core, h, a).map(|(t, e)| Reason::Epoch(t, e))
+    epoch_waits_minting(core, h, a, record).map(|(t, e)| Reason::Epoch(t, e))
 }
 
 /// The author's record of commit `h`, else what it waits for whole: that record, or the record

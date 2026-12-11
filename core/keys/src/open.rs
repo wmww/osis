@@ -192,7 +192,7 @@ pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &Alts, epochs: &mut 
             done.insert(k.clone(), checked);
             progress = true;
             let mut opened_any = false;
-            let (mut named, mut listed, mut floor) = (BTreeSet::new(), BTreeSet::new(), None);
+            let (mut named, mut listed, mut roled, mut floor) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new(), None);
             for c in std::iter::once(ct).chain(alts.history.get(k).into_iter().flatten()) {
                 let Ok(h) = open_history(&s, thing, k.role, &e, c) else { continue };
                 // an entry whose names do not parse opens nothing
@@ -201,6 +201,7 @@ pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &Alts, epochs: &mut 
                 named.insert(names);
                 floor = floor.max(Some(h.floor));
                 listed.extend(h.earlier.iter().map(|(x, _)| *x));
+                roled.extend(h.roles.iter().map(|(x, _)| *x));
                 let re = epochs.role_mut(k.role);
                 for (x, sx) in h.earlier {
                     if checked {
@@ -225,6 +226,7 @@ pub fn open_histories(thing: &Tid, secrets: &Secrets, alts: &Alts, epochs: &mut 
             }
             if checked {
                 epochs.role_mut(k.role).set_history(e, named, listed, floor);
+                epochs.role_mut(k.role).set_history_roles(e, roled);
             }
             if opened_any {
                 failed.remove(k);

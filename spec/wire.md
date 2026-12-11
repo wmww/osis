@@ -93,7 +93,7 @@ Paths     := Path | Split                  ; one Path for every thing written, o
 Split     := [Opt(tid), [bytes+]]          ; the purge author (absent: the author), one sealed path per thing written
 PathKey   := [index, bytes]                ; a thing's place among the things written, its path key
 Group     := [tid, WriteEpoch?, Aspect+]   ; the epoch the thing's section is sealed under, and its aspects, each its six items in turn
-WriteEpoch := [epoch, [tid*]]             ; the random epoch the named epoch derives from, the derivation list
+WriteEpoch := [epoch, [tid*]]             ; an epoch of the group's thing, its derivation list
 Aspect    := ak, lo, hi, by, hash, replaces   ; replaces := [] | [commit_id] | [commit_id, floor]
 PurgeItem := [tid, ak] | [tid, ak, author] | [tid, ak, ts, source]
 CommitBlobPlaintext := [Header, sig, [Section*]]
@@ -114,7 +114,7 @@ Header fields by position:
 5. `form`: 0 commit form, or `[1, nonce]` session form with the session's 16-byte nonce (spec/commits.md §3).
 6. `expires`: `Opt(T)`, the commit's expiry, wall ms (spec/history.md §9).
 7. `aspects`: `[Group+]`, one group per thing written, ascending by tid, distinct; each its thing's aspects ascending by the canonical bytes of `ak`, distinct. The header's aspect order is the groups' aspects in turn.
-   - A group holds, after its tid, the thing's **write epoch**: the epoch the commit's section of its parts on the thing is sealed under (spec/crypto.md §4 Section). Of a content commit (`kind` 0 or 2) it is a read epoch (spec/keys.md §11 Writing; a part waits on it, spec/commits.md §4 Apply); of a role commit writing the thing's `keys.0` or `secrets.0`, the sync epoch its role parts there go under, at every node (spec/crypto.md §4 Who wraps under what). A content commit names it as the random epoch it derives from (of the derivation list's last thing, else of the thing itself) and its derivation list, read as a `Section`'s, the derivation ending at a frozen epoch, which is named as itself (spec/keys.md §3 Freezing); a role commit as itself, with an empty list. A role commit's other groups have none.
+   - A group holds, after its tid, the thing's **write epoch**: the epoch the commit's section of its parts on the thing is sealed under (spec/crypto.md §4 Section). Of a content commit (`kind` 0 or 2) it is a read epoch (spec/keys.md §11 Writing; a part waits on it, spec/commits.md §4 Apply); of a role commit writing the thing's `keys.0` or `secrets.0`, the sync epoch its role parts there go under, at every node (spec/crypto.md §4 Who wraps under what). It is named as an epoch of the thing itself, derived or not, with its derivation list, read as a `Section`'s: per hop up the record chain while the epoch is derived, the mint admin, ending at a frozen epoch (spec/keys.md §3 Freezing); a role commit's with an empty list. A role commit's other groups have none.
    - Bad input: a group without a write epoch where one is due, or with one where none is; a derivation list longer than `MAX_CHAIN_DEPTH`, listing a tid twice or the group's own tid.
 8. `purge`: the purge request (spec/history.md §8), `[PurgeItem*]` sorted by canonical bytes, distinct, empty when there is none: `[tid, ak]` the whole aspect, `[tid, ak, author]` by author, `[tid, ak, ts, source]` by commit, `source` the commit's own writes' source (spec/crdt.md §2.1: 31 bytes, a session; 32, a commit-form commit's ID; else bad input).
 9. `undoes`: `Opt(commit_id)` (spec/history.md §14).

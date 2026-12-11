@@ -248,8 +248,7 @@ impl crate::engine::Core {
         let w = h.epoch_of(t)?;
         let e = self.epochs(t)?;
         let re = &e.read;
-        let names = |ep: &Epoch| self.derivation(t, Role::Read, ep, true) == (w.chain.clone(), w.epoch);
-        let ep = osis_keys::wrap_epoch(re).filter(names).or_else(|| re.held().map(|(ep, _)| ep).find(names))?;
+        let ep = osis_keys::wrap_epoch(re).filter(|ep| *ep == w.epoch).or_else(|| re.held().map(|(ep, _)| ep).find(|ep| *ep == w.epoch))?;
         Some((ep, re.secret(&ep)?.secret().clone()))
     }
 

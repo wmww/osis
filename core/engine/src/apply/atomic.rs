@@ -82,7 +82,7 @@ fn index_acting(core: &mut Core, id: &CommitId, h: &crate::engine::View) {
 /// commit's, which its parts wait on (a role commit's parts never do, `epoch_waits`).
 pub(crate) fn index_commit(core: &mut Core, id: &CommitId, h: &crate::engine::View, hd: &Header) {
     for (t, w) in hd.epochs.iter().filter(|_| !hd.kind.is_role()) {
-        let k = (w.root(t), w.epoch);
+        let k = (*t, w.epoch);
         core.ix.by_named_epoch.insert(k, *id);
         core.waits.follow_named(k);
     }
