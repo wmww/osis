@@ -184,23 +184,33 @@ fn a_removal_and_a_clear_bind_every_node_receiving_them() {
 }
 
 // promise: offline-operations
-// A node with no peer online mints, grants, writes and clears; once a peer is reached, it reads
-// what was done.
+// A node with no peer online mints, grants, writes, clears, makes a locator, removes a reader and
+// lowers a writer to sync; once its peers are reached, each reads what was done.
 #[test]
 fn every_operation_completes_with_no_peer_online() {
-    let mut w = World::new(12, 2);
-    w.online(0, false);
+    let mut w = World::new(12, 3);
     let t = w.mint(0).unwrap();
-    w.grant(0, t, 1, Role::Write, GrantOpts::default()).unwrap();
-    let v = w.write(0, t, 0).unwrap();
-    w.write(0, t, 1).unwrap();
-    w.clear(0, t, 1).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.quiet();
+    w.online(0, false);
+    let u = w.mint(0).unwrap();
+    w.grant(0, u, 1, Role::Write, GrantOpts::default()).unwrap();
+    let v = w.write(0, u, 0).unwrap();
+    w.write(0, u, 1).unwrap();
+    w.clear(0, u, 1).unwrap();
+    w.db(0).locator(u).unwrap();
+    w.remove(0, t, 1).unwrap();
+    w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+    let after = w.write(0, t, 0).unwrap();
     w.run();
     w.online(0, true);
-    w.hand(0, t, 1).unwrap();
+    w.hand(0, u, 1).unwrap();
     w.quiet();
     w.check();
-    assert_eq!((w.read(1, t, 0), w.read(1, t, 1)), (Some(v), None));
+    assert_eq!((w.read(1, u, 0), w.read(1, u, 1)), (Some(v), None));
+    assert_eq!((w.read(1, t, 0), w.read(2, t, 0)), (None, None), "neither reads {after}, written after");
+    assert!(w.grant(2, t, 1, Role::Read, GrantOpts::default()).is_err(), "node 2 lost write");
 }
 
 // promise: no-designated-node
@@ -221,21 +231,44 @@ fn writers_sync_with_their_admin_gone() {
 }
 
 // promise: lost-message-rereads
-// Writes cross while a message to one end or the other is lost each time, the connection cut:
-// every node reads only values written there throughout, and alike at quiet.
+// Writes cross while a message to one end or the other is lost each time, the connection cut.
+// Read after every delivery, no node reads a value never written, loses a value it read, or reads
+// again a value it moved past; at quiet both read alike.
 #[test]
 fn lost_messages_cost_no_wrong_view() {
     let mut w = World::new(14, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.quiet();
+    // per node and aspect, the values read so far, in order
+    let mut seen = [[Vec::<i64>::new(), Vec::new()], [Vec::new(), Vec::new()]];
     let mut last = 0;
+    let ups = w.net.ups(w.nodes[0].fab_index());
     for k in 0..6 {
         last = w.write(k % 2, t, k / 3).unwrap();
         w.net.lose_next_bytes_to(w.nodes[(k + 1) % 2].fab_index());
+        loop {
+            for (i, node) in seen.iter_mut().enumerate() {
+                for (a, s) in node.iter_mut().enumerate() {
+                    let v = w.read(i, t, a);
+                    match v {
+                        None => assert!(s.is_empty(), "node {i} lost {} after reading {s:?}", crate::world::ASPECTS[a]),
+                        Some(v) if s.last() == Some(&v) => {}
+                        Some(v) => {
+                            assert!(w.log.writes.contains_key(&(t, a, v)), "node {i} reads {v}, never written");
+                            assert!(!s.contains(&v), "node {i} reads {v} again after {s:?}");
+                            s.push(v);
+                        }
+                    }
+                }
+            }
+            if !w.net.step() {
+                break;
+            }
+        }
         w.run();
-        w.reads_only_what_it_may();
     }
+    assert!(w.net.ups(w.nodes[0].fab_index()) - ups >= 6, "each loss cut a connection, dialed again");
     w.quiet();
     w.check();
     assert_eq!((w.read(0, t, 1), w.read(1, t, 1)), (Some(last), Some(last)));

@@ -100,7 +100,7 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 - `Core::timer_floor = 0` does not wake a sync daemon (`Node::next_wake`).
 
 **The world (osis `it`, `world/`)**
-- `internals::ManualNet` routes a dial by the key a node listens under; a node opened again on its store takes its key over from its closed self (`ManualNet::listen`). A dial entry lists only global addresses, so world nodes listen at `203.0.113.x`.
+- `internals::ManualNet` routes a dial by the key a node listens under; a node opened again on its store takes its key over from its closed self (`ManualNet::listen`). A dial entry lists only global addresses, so world nodes listen at `203.0.113.x`. `ManualNet::step` delivers one input, so a test reads a node between deliveries; it never settles a node.
 - A power loss (`World::power_loss`) happens between steps: a call failing on a dead device may have taken effect, which the log cannot know (issues/failing-device-keeps-syncing.md).
 - A write by a node removed before it heard is undone unless another writer held it in time (spec/validity.md §2.3 Addenda): the log counts a write as superseding only once a quiet passed with its writer still a writer.
 

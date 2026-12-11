@@ -561,23 +561,31 @@ impl ManualNet {
     /// moving the clock to each wake. Panics past `MANUAL_CAP` deliveries (a storm).
     pub fn run(&self) {
         let horizon = Time(lock(&self.0).clock.now_wall_ms().0.saturating_add(MANUAL_HORIZON_MS));
-        self.until(horizon, false);
+        self.until(horizon, false, false);
     }
 
     /// Delivers what is queued and the wakes due now, leaving the clock where it is: what a call
     /// through another node on this network waits on (`port::client`).
     pub(crate) fn deliver(&self) {
         let now = lock(&self.0).clock.now_wall_ms();
-        self.until(now, false);
+        self.until(now, false, false);
     }
 
     /// Delivers every input and wake up to `ms` from now, then sets the clock there.
     pub fn advance(&self, ms: u64) {
         let to = Time(lock(&self.0).clock.now_wall_ms().0.saturating_add(ms));
-        self.until(to, true);
+        self.until(to, true, false);
     }
 
-    fn until(&self, to: Time, set: bool) {
+    /// Delivers one input or wake due now, if any: tests read a node between deliveries.
+    pub fn step(&self) -> bool {
+        let now = lock(&self.0).clock.now_wall_ms();
+        self.until(now, false, true)
+    }
+
+    /// Delivers up to `to` (one delivery if `once`); whether anything was delivered.
+    fn until(&self, to: Time, set: bool, once: bool) -> bool {
+        let mut any = false;
         lock(&self.0).deliveries = 0;
         loop {
             let next = {
@@ -597,6 +605,7 @@ impl ManualNet {
                 }
             };
             let Some((i, input)) = next else { break };
+            any = true;
             let (db, main) = {
                 let mut f = lock(&self.0);
                 f.deliveries += 1;
@@ -618,6 +627,9 @@ impl ManualNet {
             if let Some(db) = db {
                 db.step(input, main);
             }
+            if once {
+                break;
+            }
         }
         if set {
             let f = lock(&self.0);
@@ -625,6 +637,7 @@ impl ManualNet {
                 f.clock.set(to);
             }
         }
+        any
     }
 }
 
