@@ -48,7 +48,7 @@ A delta falling out of the history window is *not* a guarantee the item is immed
 To default to guaranteed deletion a specified time after a edit/fire, an expiry setting can be applied per-thing or per-aspect. This causes an expiry time to be baked into commits by default, and changing this setting does not retroactively apply to old commits. The purge-on-replace settings can also be used to keep edits only until they are replaced. Also baked into commits and overridable per-commit.
 
 ## Permissions
-A thing that is an `actor` may hold `role`s on other things. Keys and "the public" may also hold roles. A role allows the `holder` rights to interact with the thing. The act of giving a holder a role is called a `grant`, and a grant is unilateral (just requires admin on the thing with the role granted on it). Roles may be used indirectly—a holder on a thing which itself has a role on another thing may act on the latter with the minimum role of the chain. A thing may have any number of holders with the same or different roles. Each role is a superset of previous roles. The roles are:
+A thing that is an `actor` may hold `role`s on other things. Keys and "the public" may also hold roles. A role allows the `holder` rights to interact with the thing. The act of giving a holder a role is called a `grant`, and a grant is unilateral (just requires admin on the thing with the role granted on it). A thing may have any number of holders with the same or different roles. Each role is a superset of previous roles. The roles are:
 - `sync`: allows receiving the data but not decrypting it.
 - `read`: allows decrypting.
 - `write`: allows editing/firing signals.
@@ -56,11 +56,16 @@ A thing that is an `actor` may hold `role`s on other things. Keys and "the publi
 
 In addition to its role, a holder may be given `may_grant`, which allows that holder to grant other holders up to the same role as itself.
 
+Roles may be used indirectly—a holder on a thing which itself has a role on another thing may act on the latter with the minimum role of the chain. Nodes are considered to have a role on a thing if the node root holds that role (including indirectly). Things are minted with one admin, and often require no additional direct grants.
+
 ## `Sync`
 Connected nodes sync changes to the things they have in common. Nodes with the `sync` role on a thing sync only metadata and encrypted data, without getting the keys to decrypt it. Things sync along with the subset of their closure they hold at least `read` on, so a node can receive a new thing when a strong reference is added from a thing it already syncs.
+
+## `Blind store`
+A node with only the sync permission may sync a thing and its closure without being able to read its data. We say it keeps it in a blind store. A node may gain or lose read on a thing, and thus its closure may start or stop being synced as a blind store.
 
 ## Data merging
 Values use conflict-free replicated data types (CRDTs), but apps don't need to worry about this. Two simultaneous edits (or edits when two nodes are disconnected) are merged without user intervention. For some types this just means the most recent write wins (there is no meaningful way to merge two cases of an enum). Others, especially containers and strings, merge changes. Data merges recursively, strings inside map values merge just as top-level strings.
 
-## `Dispute`
-Admins may remove other admins, so two admins may remove each other. This situation cannot be trivially resolved, and so creates a dispute. A node always takes a side in a dispute, and a user may change the side taken. Heuristics (such as the order conflicting commits were received) inform a node's decision of which side to take. In some cases a side is clearly preferred (eg a node will take the side where it keeps admin) and so the node will take it silently. In other cases it's not clear which side is preferred and so the node attempts to surface the decision to a human.
+## `Fork`
+A thing may [fork](./forks.md) in specific situations involving conflicting admin removals. Ideally forks would not be part of the abstract model, but are the least bad option.
