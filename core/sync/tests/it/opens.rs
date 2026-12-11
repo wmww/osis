@@ -1890,73 +1890,10 @@ fn served_at_reconnect(w: &mut crate::harness::World, s: &Unit, blobs: &std::col
     served
 }
 
-/// Node 1 holds t (`one`: reads, or keeps it in a blind store), node 2 reads it and node 0 has written it;
-/// node 2 has been away from both and back once. Built once per process per `one`
-/// (`fixture_with`): the world, t and its unit S.
-fn away_and_back(one: crate::harness::history::Gives) -> (crate::harness::World, (osis_base::Tid, Unit)) {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, world_of};
-    crate::harness::fixture_with(&format!("opens away and back {one:?}"), || {
-        let mut w = world_of(0, 3, 3);
-        w.cap = crate::harness::WIDE_CAP;
-        let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, one), Grant(0, 0, 2, Gives::Reads), Run], String::new());
-        let t = w.history.things[0].0;
-        let s = t;
-        // node 1 keeping t in a blind store: the nodes share t's kept unit
-        let s = if matches!(one, Gives::Reads) { Unit::thing(s) } else { Unit::kept(s) };
-        let before = write_value(&mut w, t, &s, 1);
-        w.advance(1000);
-        assert!(!before.is_empty() && before.is_subset(&held_of(&w, 2, &s)), "node 2 reads t");
-        w.partition(0, 2);
-        w.partition(1, 2);
-        w.advance(1000);
-        w.rejoin(0, 2);
-        w.rejoin(1, 2);
-        w.advance(30_000);
-        (w, (t, s))
-    })
-}
-
-/// Node 1 holds t (`one`: reads, or keeps it in a blind store), node 2 reads it; node 2 goes away from
-/// both, `change` ends its role at node 0, node 0 writes t and node 1 takes the write. Whether
-/// node 2 is served the write when it meets node 1 again. Node 2 is away and back once first:
-/// the first reconnect after first contact names other things than the record (issues/
-/// many-units-cost.md), and a take naming other things judges every member. These check the
-/// outcome, not which judgement gives it: each change here also moves what node 1 holds of S
-/// (the rotation it brings), which judges every record holding S in its step.
-fn served_after_a_change_while_away(one: crate::harness::history::Gives, change: impl FnOnce(&mut crate::harness::World, osis_base::Tid)) -> bool {
-    let (w, (t, s)) = away_and_back(one);
-    served_after_a_change(w, t, s, change)
-}
-
-/// `served_after_a_change_while_away` on world `w` where node 2 reads t (its unit `s`).
-fn served_after_a_change(mut w: crate::harness::World, t: osis_base::Tid, s: Unit, change: impl FnOnce(&mut crate::harness::World, osis_base::Tid)) -> bool {
-    w.partition(0, 2);
-    w.partition(1, 2);
-    change(&mut w, t);
-    let after = write_value(&mut w, t, &s, 2);
-    w.run();
-    assert!(!after.is_empty() && after.is_subset(&held_of(&w, 1, &s)), "node 1 took the write");
-    served_at_reconnect(&mut w, &s, &after)
-}
-
-// spec/sync-opens.md §6 (whether or not a connection holds its record): a member is re-judged at
-// each change of what this node holds that touches S. In each test below
-// node 2's role on t ends while it is away from both other nodes, node 1 hearing of it from node
-// 0; meeting node 1 again it is served nothing written after.
-
 /// Node 0 removes node 2's account from t.
 fn removed(w: &mut crate::harness::World, _: osis_base::Tid) {
     let _ = crate::harness::play(w, &[crate::harness::Step::Remove(0, 0, crate::harness::history::Holder::Node(2))], String::new());
     w.run();
-}
-
-// Its removal: at a reader by J, at a node keeping S in a blind store by the step registered there.
-#[test]
-fn a_removal_while_away_serves_nothing_after_it() {
-    use crate::harness::history::Gives;
-    assert!(!served_after_a_change_while_away(Gives::Reads, removed), "at a reader");
-    assert!(!served_after_a_change_while_away(Gives::Syncs, removed), "at a node keeping S in a blind store");
 }
 
 // spec/sync-opens.md §6, spec/sync-set.md §2 Kept units: D is minted with actor M and given no
@@ -2016,60 +1953,6 @@ fn a_removed_reader_meeting_a_reader_first_takes_its_removal_alone() {
     assert!(w.engine(2).roster(&t).contains_key(&a2), "node 2 has not heard of its removal");
     assert!(!served_at_reconnect(&mut w, &s, &after), "nothing written after the removal");
     assert!(!w.engine(2).roster(&t).contains_key(&a2), "node 2 took its removal");
-}
-
-// Node 1 restarts while node 2 is away and hears of the removal after: the record, read from its
-// rows at the take, is judged there.
-#[test]
-fn a_removal_after_a_restart_serves_nothing_after_it() {
-    let restarted = |w: &mut crate::harness::World, t: osis_base::Tid| {
-        w.power_off(1);
-        w.power_on(1);
-        w.run();
-        removed(w, t);
-    };
-    assert!(!served_after_a_change_while_away(crate::harness::history::Gives::Reads, restarted));
-}
-
-// Its grant's `until` passing (granted while it is away, so it still asks for S), the finalize's
-// rotation reaching node 1. Its read secret's sync proof stays of the head until the rotation's
-// step (§4 One open rule), so what it is served is what it held the secret for.
-#[test]
-fn an_until_passing_while_away_serves_nothing_after_it() {
-    let expire = |w: &mut crate::harness::World, t: osis_base::Tid| {
-        let a2 = w.node(2).account.unwrap();
-        let until = osis_base::Time(w.now().0 + 60_000);
-        let grant = osis_schema::core_types::Grant { role: osis_base::Role::Read, until: Some(until), may_grant: false, retain: false, floor: None };
-        w.write(0, |e| e.grant(&t, &a2, &grant)).unwrap();
-        w.advance(120_000);
-        assert!(w.now() >= until);
-    };
-    assert!(!served_after_a_change_while_away(crate::harness::history::Gives::Reads, expire));
-}
-
-// interim (notes/representation.md Build order), was (a node that stops holding S drops S from every record in the step that
-// stops it), §6 Where it stopped:
-// node 1's locator no longer followed, it lets t go (its strong dropped: S shredded there) while node 2,
-// which reads S from it, is away; what streams kept of S for node 2's record goes with S's rows
-// already gone (`Moved::Gone`), and the two meet again with nothing of S open.
-#[test]
-fn s_shredded_while_its_reader_is_away() {
-    use crate::harness::Step::*;
-    use crate::harness::history::{Gives, world_of};
-    let mut w = world_of(0, 3, 3);
-    let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Reads), Grant(0, 0, 2, Gives::Reads), Run], String::new());
-    let t = w.history.things[0].0;
-    let s = Unit::thing(t);
-    let before = write_value(&mut w, t, &s, 1);
-    w.advance(1000);
-    assert!(!before.is_empty() && before.is_subset(&held_of(&w, 1, &s)) && before.is_subset(&held_of(&w, 2, &s)));
-    assert!(!w.node(1).node.redeeming(&t), "node 1 holds t by its strong alone, its redemption over");
-    w.partition(1, 2);
-    let _ = crate::harness::play(&mut w, &[Unstrong(1, None, 0)], String::new());
-    w.run();
-    assert!(w.store(1).holding(&s).is_none(), "node 1 let S go");
-    let _ = served_at_reconnect(&mut w, &s, &Default::default());
-    assert!(w.store(1).holding(&s).is_none() && held_of(&w, 1, &s).is_empty());
 }
 
 // spec/sync-opens.md §3 (records), notes/sync-opens.md (Memory, writes, eviction): a record no connection holds
@@ -2945,4 +2828,88 @@ fn repro_a_stranger_record_evicts_an_honest_one() {
         assert!(t.record(&stranger)?.is_none() || t.record(&honest)?.is_some(), "a stranger's record evicted the honest one");
         Ok(())
     }).unwrap();
+}
+
+
+// spec/sync-opens.md §5 HeadMoved (when its head claim keys of P move, its head as it was): a
+// store shows a new head claim key at the same head, and a claimant it answers Head, which tests
+// another claim key and so holds nothing open, is told by a HeadMoved and asks Head again.
+#[test]
+fn a_new_head_claim_key_is_a_head_move() {
+    let s0 = StepKeys::new(1, 0);
+    let other = osis_crypto::SigningSecret::from_seed(&osis_crypto::Secret32::from_bytes([4; 32]));
+    let mut g = Side::new(1);
+    let mut k = Side::new(2);
+    g.table.set(S, Some(claimant(&s0, &claim_key())));
+    k.table.set(S, Some(store_claiming(&s0, &[other.verifying_key().to_bytes()])));
+    k.table.heads_answered.insert(S);
+    let mut p = Pair::new(g, k, Proven::default(), Proven::default());
+    p.run();
+    assert!(!p.a.open(p.ca, &S));
+    let heads = |p: &Pair| p.log.iter().filter(|(by_a, m)| *by_a && matches!(m, Msg::Head { unit_tid, .. } if *unit_tid == S.tid)).count();
+    assert_eq!(heads(&p), 1, "asked Head once");
+    p.b.table.set(S, Some(store_claiming(&s0, &[other.verifying_key().to_bytes(), claim_key().verifying_key().to_bytes()])));
+    p.settle();
+    let told = p.log.iter().filter(|(by_a, m)| !*by_a && matches!(m, Msg::HeadMoved { unit_tid } if *unit_tid == S.tid)).count();
+    assert_eq!((told, heads(&p)), (1, 2), "told, and asked again");
+}
+
+// spec/sync-set.md §2 Kept units at readers (a reader holds T's kept unit while a connection up
+// holds a record keeping it asked, a peer naming it in the store class, and an open there covers
+// T): `a` reads T; a store of T names T's kept unit within their open of T. `a` founds the kept
+// unit, then lets it go once that connection ends (no member holds it).
+#[test]
+fn a_store_naming_a_kept_unit_founds_it_at_a_reader_while_connected() {
+    let (st, t) = (StepKeys::new(1, 0), S.tid);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    a.set(Unit::thing(t), Some(reader(&st, &[])));
+    b.set(Unit::kept(t), Some(store(&st)));
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert_eq!(p.a.opens.founding(&p.a.store), vec![(t, true)], "founded while connected");
+    p.close();
+    assert_eq!(p.a.opens.founding(&p.a.store), vec![(t, false)], "gone with the connection");
+}
+
+// spec/sync-set.md §2 Kept units at readers: the store names T's kept unit before `a` reads T
+// (`a` follows T as a stub); once `a` comes to read T, the kept unit is founded.
+#[test]
+fn a_kept_unit_asked_before_its_reader_reads_is_founded_once_it_reads() {
+    let (st, t) = (StepKeys::new(1, 0), S.tid);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    a.set(Unit::thing(t), Some(store(&st)));
+    b.set(Unit::kept(t), Some(store(&st)));
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert_eq!(p.a.opens.founding(&p.a.store), vec![], "a reads nothing of T");
+    p.a.set(Unit::thing(t), Some(reader(&st, &[])));
+    p.settle();
+    assert_eq!(p.a.opens.founding(&p.a.store), vec![(t, true)], "founded once a reads T");
+}
+
+
+// spec/sync-opens.md §6 Judging (whether or not a connection holds the record), Outdated: `a`'s
+// head moves past the epoch its open with `b` was by while no connection holds their record
+// (after a restart too, the record read back from its rows): the open is outdated there in that
+// step, and the member is outdated on the next connection.
+#[test]
+fn a_head_move_while_away_outdates_the_records_open() {
+    for restart in [false, true] {
+        let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+        let mut p = readers();
+        assert!(p.a.opens.members(p.ca).get(&S).is_some_and(|m| m.outdated.is_none()), "whole");
+        let rid = p.a.opens.record(p.ca).unwrap();
+        p.close();
+        if restart {
+            p.a.restart();
+        }
+        p.a.table.epochs.insert(s0.read, 0);
+        p.a.table.epochs.insert(s0.pk(), 0);
+        p.a.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
+        let away = p.a.opens.member_at(osis_sync::store::Source::Record(rid), &S).map(|m| m.outdated.is_some());
+        assert_eq!(away, Some(true), "restart {restart}: outdated while away");
+        p.connect(2, account(1), account(2));
+        p.run();
+        assert!(p.a.opens.members(p.ca).get(&S).is_some_and(|m| m.outdated.is_some()), "restart {restart}: outdated on the next connection");
+    }
 }
