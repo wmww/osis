@@ -175,7 +175,9 @@ pub enum By {
 pub struct Changed {
     /// Grant-class parts whose status changed, every new part, addenda whose validity changed.
     pub parts: BTreeSet<WriteId>,
-    /// Per grant (holder, target), the earliest key from which its history changed.
+    /// Per grant (holder, target), the earliest key from which its history changed, or its
+    /// holder's close (a closing part, its record `expires`) for a grant with a history or a
+    /// record grant, before or after.
     pub grants: BTreeMap<(Holder, Tid), Key>,
     /// Per grant, the latest key of a cut added or removed.
     pub cuts: BTreeMap<(Holder, Tid), Key>,
@@ -582,6 +584,11 @@ impl<S: Store> Paths<S> {
     /// record grant nothing wrote).
     pub fn histories(&self) -> BTreeMap<(Holder, Tid), History> {
         self.timeline.histories()
+    }
+
+    /// The keys of the applied closing parts, per thing they close (spec/permissions.md §1.5 Close).
+    pub fn closings(&self) -> BTreeMap<Tid, BTreeSet<Key>> {
+        self.timeline.closings()
     }
 
     /// The value of (holder, target) just before `key`: the last applied write before it, else

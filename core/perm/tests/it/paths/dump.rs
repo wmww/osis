@@ -19,8 +19,8 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A reading, as two strings: every reading but the requests' rights; the rights.
 fn full(p: &mut Paths, forks: bool) -> [String; 2] {
-    let (st, h, f, c, cp, ch, rights) = reading(p);
-    let mut s = format!("{st:?}|{h:?}|{f:?}|{c:?}|{cp:?}|{ch:?}|{:?}", p.void_trusted());
+    let (st, h, f, c, cp, ch, rights, z) = reading(p);
+    let mut s = format!("{st:?}|{h:?}|{f:?}|{c:?}|{cp:?}|{ch:?}|{z:?}|{:?}", p.void_trusted());
     if forks {
         let _ = write!(s, "|{:?}", p.forks());
     }

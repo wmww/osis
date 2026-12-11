@@ -1,7 +1,7 @@
 //! Incremental update is from-scratch evaluation restricted to what changed (notes/perm-paths.md,
 //! One definition): commits added one at a time in any arrival order read as the walk of all of
 //! them from scratch, and each update's `Changed` names exactly the parts whose status changed
-//! and, per grant, the first key from which its history changed.
+//! and, per grant, the first key from which its history or its holder's close changed.
 //! spec: none (the walk's update path; its rules are those of spec/validity.md §1).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -15,12 +15,12 @@ use std::collections::{BTreeMap, BTreeSet};
 
 type Finals = BTreeMap<(Holder, Tid), (Option<Role>, Option<Role>)>;
 /// Statuses each with whether the part gives (`Paths::gives`), histories, finals, verdicts,
-/// copies, first points and each request's right.
-pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Holder, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Holder, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>);
+/// copies, first points, each request's right and each thing's closing parts.
+pub(super) type Reading = (BTreeMap<WriteId, (Status, bool)>, BTreeMap<(Holder, Tid), History>, Finals, BTreeMap<WriteId, Content>, BTreeSet<CommitId>, BTreeMap<(Holder, Tid), [Option<Key>; 2]>, BTreeMap<WriteId, Right>, BTreeMap<Tid, BTreeSet<Key>>);
 
 pub(super) fn reading<S: Store>(p: &Paths<S>) -> Reading {
     let rights = p.store().all().into_iter().filter_map(|id| Some((id, p.right(&id)?))).collect();
-    (p.statuses().into_iter().map(|(id, st)| (id, (st, p.gives(&id)))).collect(), p.histories(), p.finals(), p.contents(), p.copies(), p.first_points(), rights)
+    (p.statuses().into_iter().map(|(id, st)| (id, (st, p.gives(&id)))).collect(), p.histories(), p.finals(), p.contents(), p.copies(), p.first_points(), rights, p.closings())
 }
 
 fn valid(c: Option<&Content>) -> bool {
@@ -62,13 +62,14 @@ impl Tracked {
 }
 
 /// Whether `ch`, reported by the update from `a` to `b`, is what the two readings differ by:
-/// exact for grant-class statuses, history, cuts and re-grant points; every new part reported;
+/// exact for grant-class statuses, history (and, for a grant in either reading's histories, its
+/// holder's closing parts), cuts, re-grant points and the things whose closing parts changed; every new part reported;
 /// any other delta reported is one whose validity changed (an addendum's); and every delta whose
 /// verdict, or request whose right, changed is reachable from `ch` by `Changed`'s rule. A part of a commit in
 /// `renewed` may be reported as new.
 fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<CommitId>) -> Option<String> {
-    let ((sa, ha, fa, ca, _, xa, _), a) = (&ta.r, &ta.p);
-    let ((sb, hb, fb, cb, _, xb, _), b) = (&tb.r, &tb.p);
+    let ((sa, ha, fa, ca, _, xa, _, za), a) = (&ta.r, &ta.p);
+    let ((sb, hb, fb, cb, _, xb, _, zb), b) = (&tb.r, &tb.p);
     let mut want = Changed::default();
     for (id, s) in sb {
         if sa.get(id) != Some(s) {
@@ -96,13 +97,25 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
             want.cuts.insert(*e, k);
         }
     }
+    // a holder's close moved from its earliest closing part added or gone
+    let none = BTreeSet::new();
+    for g in za.keys().chain(zb.keys()) {
+        let (x, y) = (za.get(g).unwrap_or(&none), zb.get(g).unwrap_or(&none));
+        if let Some(&k) = x.symmetric_difference(y).min() {
+            want.closes.insert(*g);
+            for e in ha.keys().chain(hb.keys()).filter(|e| e.0 == Holder::Thing(*g)) {
+                let at = want.grants.entry(*e).or_insert(k);
+                *at = (*at).min(k);
+            }
+        }
+    }
     let fin: BTreeSet<&(Holder, Tid)> = fa.keys().chain(fb.keys()).chain(xa.keys()).chain(xb.keys()).collect();
     for e in fin {
         if fa.get(e).and_then(|f| f.0) != fb.get(e).and_then(|f| f.0) || xa.get(e).copied().unwrap_or_default() != xb.get(e).copied().unwrap_or_default() {
             want.regrant.insert(*e);
         }
     }
-    if (&ch.grants, &ch.cuts, &ch.regrant) != (&want.grants, &want.cuts, &want.regrant) {
+    if (&ch.grants, &ch.cuts, &ch.regrant, &ch.closes) != (&want.grants, &want.cuts, &want.regrant, &want.closes) {
         return Some(format!("reported {ch:?}, readings differ by {want:?}"));
     }
     let (judged, moved) = rejudged(ta, tb, ch);

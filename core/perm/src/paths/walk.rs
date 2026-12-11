@@ -318,8 +318,8 @@ struct Journal {
     /// Each part's status, and whether it gives (`Walk::gives`), as first found.
     status: BTreeMap<WriteId, Option<(Status, bool)>>,
     hist: BTreeMap<(E, Key), Option<Entry>>,
-    /// The grants whose holder's close changed, from the earliest key it changed at.
-    closed: BTreeMap<E, Key>,
+    /// The things whose record `expires` changed: closed differently from the start.
+    expired: BTreeSet<Tid>,
     finals: BTreeMap<E, Lvl>,
     firsts: BTreeMap<E, [Option<Key>; 2]>,
 }
@@ -687,14 +687,12 @@ impl Walk {
         }
     }
 
-    /// Before thing `e`'s close changes at `k`: every grant it holds, as changed from `k`.
-    fn note_close(&mut self, e: E, k: Key) {
+    /// Before thing `e`'s close changes: the final pair of every grant it holds.
+    fn note_close(&mut self, e: E) {
         let Holder::Thing(g) = self.ed(e).name.0 else { return };
         for h in self.held_by.of(&g).iter().copied().collect::<Vec<_>>() {
             let fin = self.final_pair(h).0;
             self.journal.finals.entry(h).or_insert(fin);
-            let at = self.journal.closed.entry(h).or_insert(k);
-            *at = (*at).min(k);
         }
     }
 
@@ -703,7 +701,7 @@ impl Walk {
         let (e, k) = (self.it(s).e, self.it(s).key);
         if self.it(s).how.is_some() {
             if self.it(s).close {
-                self.note_close(e, k);
+                self.note_close(e);
                 self.closes.remove(&(k, self.it(s).on));
             }
             self.note_grant(e, k);
@@ -720,7 +718,7 @@ impl Walk {
     fn apply(&mut self, s: Slot, how: How, en: Entry) {
         let (e, k) = (self.it(s).e, self.it(s).key);
         if self.it(s).close {
-            self.note_close(e, k);
+            self.note_close(e);
             self.closes.insert((k, self.it(s).on));
         }
         self.note_grant(e, k);
@@ -756,17 +754,31 @@ impl Walk {
                 }
             }
         }
-        for (e, k) in j.closed {
-            let at = ch.grants.entry(self.ed(e).name).or_insert(k);
-            *at = (*at).min(k);
+        // per thing, the earliest key its close changed from: a closing part applied or not
+        // there, or its record `expires` (from the start)
+        let mut closed: BTreeMap<Tid, Key> = j.expired.iter().map(|&g| (g, FIRST)).collect();
+        for ((e, k), was) in &j.hist {
+            if let (true, Holder::Thing(g)) = (self.ed(*e).close, self.ed(*e).name.0)
+                && was.is_some() != self.ed(*e).hist.contains_key(k)
+            {
+                ch.closes.insert(g);
+                let at = closed.entry(g).or_insert(*k);
+                *at = (*at).min(*k);
+            }
+        }
+        // a grant that gives something before or after (a record grant, or one with a history)
+        // changed from there; one giving nothing either way did not
+        for (g, k) in closed {
+            for &h in self.held_by.of(&g).iter() {
+                let had = j.hist.range((h, FIRST)..(h + 1, FIRST)).any(|(_, w)| w.is_some());
+                if self.ed(h).record || had || !self.ed(h).hist.is_empty() {
+                    let at = ch.grants.entry(self.ed(h).name).or_insert(k);
+                    *at = (*at).min(k);
+                }
+            }
         }
         for ((e, k), was) in j.hist {
             if self.ed(e).close {
-                if let Holder::Thing(g) = self.ed(e).name.0
-                    && was.is_some() != self.ed(e).hist.contains_key(&k)
-                {
-                    ch.closes.insert(g);
-                }
                 continue;
             }
             let now = self.ed(e).hist.get(&k).copied();
@@ -1031,13 +1043,13 @@ impl Walk {
         for h in self.held_by.of(&t).iter().copied().collect::<Vec<_>>() {
             let fin = self.final_pair(h).0;
             self.journal.finals.entry(h).or_insert(fin);
-            self.journal.closed.insert(h, FIRST);
             // a grant no held part sets joins nothing: the parts resting on it are walked again
             let resting: Vec<E> = self.ed(h).resting.iter().map(|&(_, s)| self.it(s).e).collect();
             for e in resting.into_iter().chain([h]) {
                 self.touch(e, FIRST);
             }
         }
+        self.journal.expired.insert(t);
         match at {
             Some(x) => self.expires.insert(t, x),
             None => self.expires.remove(&t),
@@ -1371,6 +1383,14 @@ impl Walk {
     }
 
     /// Every grant with an applied write, and every record grant, with its history.
+    pub(super) fn closings(&self) -> BTreeMap<Tid, BTreeSet<Key>> {
+        let mut out: BTreeMap<Tid, BTreeSet<Key>> = BTreeMap::new();
+        for &(k, g) in &self.closes {
+            out.entry(g).or_default().insert(k);
+        }
+        out
+    }
+
     pub(super) fn histories(&self) -> BTreeMap<(Holder, Tid), History> {
         self.grants.iter().filter(|e| !e.close && (e.record || !e.hist.is_empty())).map(|e| (e.name, e.hist.values().map(|en| (en.a.key, en.a.value)).collect())).collect()
     }

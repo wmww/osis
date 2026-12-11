@@ -215,10 +215,12 @@ pub(super) fn soup(i: u64) -> (BTreeMap<Tid, Holder>, Vec<Commit>) {
                     1 => DeltaClass::RoleClass,
                     2 => DeltaClass::Snapshot { carries: ids(&mut r), own: false },
                     3 => DeltaClass::Addendum { entries: BTreeMap::from([(cid(r.below(40) as u64), ids(&mut r))]) },
-                    _ => DeltaClass::Purge { destroy: false },
+                    _ => DeltaClass::Purge { destroy: r.below(2) == 0 },
                 };
                 let needs = [Role::Write, Role::Admin][r.below(2)];
-                PartKind::Delta(Delta { aspect: Ak::new(["doc.0", "addenda.0"][r.below(2)]).unwrap(), needs, purge_author: r.below(3) as u32, class })
+                let destroy = matches!(class, DeltaClass::Purge { destroy: true });
+                let aspect = Ak::new(if destroy { "created.0" } else { ["doc.0", "addenda.0"][r.below(2)] }).unwrap();
+                PartKind::Delta(Delta { aspect, needs, purge_author: r.below(3) as u32, class })
             } else {
                 let value = (r.below(4) > 0).then(|| Grant {
                     role: role(&mut r),
@@ -374,4 +376,27 @@ fn hostile_requests_judge_alike_without_panicking() {
     cs.retain(|c| c.id != cid(16));
     let p = robust(&records(), &cs, &mut rng);
     assert!(p.copies().is_empty());
+}
+
+// spec/permissions.md §1.5 Close: H destroys A (its mint admin, along the descent []): A's record
+// grants on LK and T1 change from the destruction, its grant on X that never applied gives nothing
+// either way and is not reported, and A's close moved. Again with the destruction gone.
+#[test]
+fn a_destruction_changes_the_grants_its_thing_holds_that_give() {
+    const X: u32 = 50;
+    let stray = commit(1, ms(1), 999, vec![grant(X, &[5000], A, Some(Grant::new(Role::Write)), Some(&[]))]);
+    let destroy = commit(2, ms(2), H, vec![request(A, &[], true)]);
+    let mut tr = Tracked::new(Paths::new(&records(), BTreeSet::new()));
+    assert_eq!(tr.step(|p| p.add(std::slice::from_ref(&stray))), None);
+    for step in 0..2 {
+        let mut ch = Changed::default();
+        let d = tr.step(|p| {
+            ch = if step == 0 { p.add(std::slice::from_ref(&destroy)) } else { p.forget(&[destroy.id]) };
+            ch.clone()
+        });
+        assert_eq!(d, None, "step {step}");
+        let at = |e: u32| ch.grants.get(&(Holder::Thing(t(A)), t(e))).map(|k| k.commit);
+        assert_eq!((at(LK), at(T1), at(X)), (Some(cid(2)), Some(cid(2)), None), "step {step}: {ch:?}");
+        assert_eq!(ch.closes, BTreeSet::from([t(A)]), "step {step}");
+    }
 }
