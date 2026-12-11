@@ -11,3 +11,6 @@ The lists and history boxes take in epochs whose rotation commits a node lawfull
 - count a history entry only from a writer that may rotate the role (as a list): a reader then vouches for nothing, and the refusal above could go; rotators still can (an entry's author is not plumbed to `keys::open_histories` today);
 - take in an epoch named as earlier only where its rotation commit is covered (a held valid snapshot pair absorbs it), so one that may yet arrive is waited for;
 - accept the window: it closes once the commit arrives (a store serves every side's), and a node takes nothing in for good (`TakenHeld` holds).
+
+## Recommended decision (coordinator to confirm)
+Not Tess's: the second option is a fix, not a limit. Take in an epoch named as earlier only where its rotation commit is covered (a held valid snapshot pair absorbs it), else wait for the commit; this closes both the reader's and the rotator's route, and the invalid-keyset refusal can go. Model it in `ForkIntake` first. Remove `tess-call`.

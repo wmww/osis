@@ -36,3 +36,7 @@ The wrap exists because a recipient may hold only an older epoch. A recipient la
 - Per-holder KEM wrap of the blob key outside the blob: by holder tid it shows X who was boxed; anonymous, it needs trial decapsulation by every recipient (O(holders²) per rotation).
 
 Any design where a recipient lacking e finds its box without X learning it was boxed needs anonymous per-holder delivery and trial decryption: judged too costly now.
+
+## Question for Tess
+The privacy promises, one question for this issue, issues/blind-store-learns-past-promise.md, issues/readers-see-readers.md, issues/per-thing-headers.md and issues/privacy.md. Today a thing's readers can learn who holds roles on other things, and a node keeping data in a blind store learns which kept things carry which, every member's device list and churn, and what else a role commit wrote. For alpha: (1) hold both promises as written, each leak a bug, at a cost (per-thing headers, more storage at stores, no cheap fix yet for a removed party seeing later role changes); (2) state weaker promises naming what leaks; or (3) hold the blind-store promise and weaken the roster one?
+Then, once that is answered: a per-thing hide-readers setting (readers stop seeing each other, and stop serving and granting each other), yes or no; and whether the two privacy defaults built the reversible way (issues/privacy.md) stay.

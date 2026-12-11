@@ -9,7 +9,7 @@ A setting is an aspect on a thing only the account's nodes read. Privacy and syn
 ## Built (core)
 A node's settings are its node thing's entries, keyed by it, on the thing its node thing's `settings^.0` names (the account A; spec/sync-set.md §1, `schema/core.osis`): `caps^.0` is `map<weak, caps>` there, written by A's admins, read by `Engine::caps`. They are not on the node thing N: A's write grant on N would close a key cycle (N holds admin on A).
 
-## Question for Tess
+## `clients^.0`
 `clients^.0` stays on the node thing, read by no other node: an entry makes the node sign as N for the thing it names, so a sibling writing it could name N itself, or another account of a linked node, and have N sign as it. Options: (a) keep it node-local (a remote node cannot authorise clients); (b) sync it with the others, once a node can act for an entry only through the thing that wrote it (`Osis::act_as` confined to paths starting at that thing), which is not built.
 
 ## To build
@@ -23,3 +23,6 @@ A node's settings are its node thing's entries, keyed by it, on the thing its no
 - A setting written on one node reads on another node of the account, and on neither through a peer of another account sharing a thing with it.
 - Resolution node, then account, then default; the listener fires on a change at either level, not on a write hidden behind the node's value.
 - A window's content reaches no other node; two windows on one node keep separate state.
+
+## Recommended decision (coordinator to confirm)
+(a) now, (b) once `act_as` confined to paths from the writing thing is built (issues/act-as-several.md). The end state is Tess's direction (per-node settings sync), so nothing to ask. Remove `tess-call`.

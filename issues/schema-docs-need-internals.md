@@ -3,4 +3,5 @@
 > Priority: low
 > Tags: tess-call, schema
 
-**Tess question:** is telling apps to leave core protocol aspects alone enough, or should they move out of the user-visible aspect space?
+## Recommended decision (coordinator to confirm)
+Keep them where they are, documented as protocol records apps leave alone, their schema docs pointing to the spec: a second aspect space for them adds a concept to the model with no reader's gain. Remove `tess-call`.

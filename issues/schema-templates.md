@@ -3,8 +3,6 @@
 > Priority: low
 > Tags: tess-call, schema, api
 
-**Tess question:** go ahead with schema templates as proposed below (and, if so, fixed values or parameters, flat or composed)?
-
 ## Proposal
 - Things have no kind (ECS entities, not classes), so per-thing properties that a schema would like to suggest (a history setting, an expiry, starting values) have nowhere to come from except the writes that create the thing.
 - A template is declared in a schema: a name and the aspects with initial values it writes. `create from template` makes exactly those writes, in the creating commit, plus whatever else the caller writes.
@@ -15,3 +13,6 @@
 - Parameters (a template needing caller values) or fixed values only.
 - Composition (one template including another) or flat.
 - Whether the app and kit would use templates for their own things (chat, contacts, notes) or keep writing directly.
+
+## Question for Tess
+Schemas could declare templates: named starting writes (aspects, values, a history setting) a thing is created with, recorded nowhere, so things stay kindless. Go ahead, or keep creating a thing as plain writes in its creating commit (one way to create)? If yes: fixed values or parameters, flat or composed. The other schema issues (issues/schema-discovery.md, issues/schema-docs-need-internals.md) are recommended as the coordinator's.

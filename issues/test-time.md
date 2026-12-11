@@ -32,10 +32,9 @@ Each binary's budget is its line in tools/test_cost.txt; each new default test n
 9. **Fixed-seed loops in default tests** (engine lib `engine::pages` `seq_placement_differential_*`, 10-20 G each): a pinned sample of a property; plant its rule's code with `tools/mutate.py`, keep a hand test for what it alone catches, delete it.
 10. **Properties whose controls default tests catch** go (notes/test-design.md, Target, step 1): plant each named control with `tools/mutate.py` against the crate's default tests, narrowest module first. Left: the three that alone catch a control, each waiting on a hand test or the world driver's forks.
 
-Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or memoized crypto in tests (debug and release differ; every forgery test must opt out).
+11. **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured.
 
-## Levers that need Tess
-- **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured. For test binaries only, every build, or not at all?
+Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or memoized crypto in tests (debug and release differ; every forgery test must opt out).
 
 ## Builds
 - **The engine compiles twice** (library, then with its 700-odd lib tests): the build's critical path on every engine edit. Moving the lib tests into `it` saves at most about 15 s of wall per edit and is not mechanical (about 1,500 `pub(crate)` items reached, `cfg(test)` code in the library); count what they reach before deciding.
@@ -43,3 +42,6 @@ Rejected: workspace `opt-level` 2 or 3 for dependencies (a few percent); fake or
 
 ## Method
 Per test or module: `tools/pertest.py` (`top`, `compare`, `run --modules`). Whole binaries: `tools/icount <bin> -q` under `tools/heavy`. Profile: `tools/cpuprof OUT <bin> -q`. Why a judgement re-ran: `osis_base::costs::take()` (notes/engine.md, Why a key went due). Compare instructions, not CPU seconds (they move 20-40% with load). A slow test is fixed, never turned down (notes/principles.md, Slow tests are fixed, never turned down). Test-writing patterns that keep cost down: notes/testing.md, notes/test-harnesses.md.
+
+## Recommended decision (coordinator to confirm)
+Lever 11 is not Tess's (a build dependency, not the model): measure first (`tools/icount` on the three largest binaries); if it saves 5% or more, use it for test binaries only, product builds keeping the system allocator. Remove `tess-call`.

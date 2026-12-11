@@ -31,3 +31,6 @@ A node keeping S in a blind store shows its filter to every connection, so anyon
 ## What deciding needs
 - Tess: hold the promise as written, or state what a blind store learns (and whether a privacy pass on blind stores comes before shipping). Each face is then a bug, or a case the weaker promise names.
 - If held: a model of what a blind store observes, then per face the change named above.
+
+## Question for Tess
+Asked once with the privacy group: issues/roster-shown-past-promise.md (Question for Tess).

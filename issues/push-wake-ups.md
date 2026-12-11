@@ -11,4 +11,5 @@ Proposal:
 - Rate limits: at most one wake per handle per interval; events batch into one wake.
 - Constraints: per-entry attributes set when logged stay outside the hashed blob prefix (as the deposit flag does), so a wake bit never touches blob IDs; local-store root keys must be readable after first unlock while the device is locked, or a woken app cannot prove its sync key.
 
-For Tess when it comes up: who operates the push proxy (iOS needs one for APNs); which writes wake (a per-entry wake bit, which shows the peer which entries matter; a separate wake unit per chat, whose overlap shows its pairing; or wake on everything with client-side filtering, which costs battery); who pays (accounts are deferred).
+## Question for Tess
+Not before alpha. When push comes up: who runs the push proxy iOS needs for APNs; which writes wake a device (a per-entry wake bit shows the peer which entries matter, a wake unit per chat shows its pairing, waking on everything costs battery); who pays (accounts are deferred).

@@ -7,6 +7,8 @@
 `Osis::act_as` exists crate-internal for the client port (notes/client-port.md §3). To make it public, every call must honour it: the sharing, sync and process-wide calls (the engine's grant and lower flows act with the node's authority and take no thing to act as); a text session (`edit_text`), whose idle-commit timer holds a `WeakOsis` that keeps no acting thing, so its merge reads and commits as the node; and `on_fork`, which filters removals by the acting thing's role while `forks` lists by the node's. Pairing a second account into a node is then a flow over it.
 
 ## Client credentials
-**Question for Tess**: does "cryptographically authenticated" accept today's bearer secret inside TLS, or must the client sign with its client's thing's key?
 - To build: a credential names the thing it acts as, the main one included if the node's operator chooses.
-- notes/client-port.md Rejected ("Thin nodes", phrased as a default) argues from one threat model; machine, transport and the account acted as are independent (vision/abstract-model.md, Client).
+- notes/client-port.md Rejected ("Thin nodes", phrased as a default) argues from one threat model; machine, transport and the account acted as are independent.
+
+## Recommended decision (coordinator to confirm)
+Not Tess's: the vision line the old question quoted ("cryptographically authenticated", vision's Client section) is gone from vision/. A bearer secret inside TLS authenticates whoever the node gave it to, which is all a node can check; signing with a client thing's key adds nothing for a secret the node itself minted. Build credentials naming the thing acted as. Remove `tess-call`.

@@ -45,3 +45,6 @@ Whole loads:
 - Tess: which growth the design allows where notes/test-scale.md (Cost goals) is not yet exact, for example whether a rotation's one box per holder counts as the change, and what a removal may cost across m holders.
 - Which kind-1 rules change in the spec (names, evidence, removal lists, box fetches).
 - For kinds 2 and 3, a scale check per face (notes/test-scale.md, Scale checks) as an ignored repro naming its issue, so each is measured rather than guessed.
+
+## Question for Tess
+The cost goals, one question for this issue, issues/start-cost-grows-with-held.md and issues/removal-list-cost.md. Which costs may grow with what is held rather than with what changed (notes/test-scale.md, Cost goals)? A node start re-judges everything it holds (making it cost only what changed is a multi-crate job); a removal keeps 34 B per listed commit of the removed party for good, k times over for k removals; a rotation writes one box per holder. For each: allowed and stated, or a goal to build to?

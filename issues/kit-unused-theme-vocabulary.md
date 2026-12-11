@@ -4,3 +4,6 @@
 > Tags: kit, tess-call
 
 The parameter list in notes/theming.md is the theme spec shared with the mockup, so dropping any of it changes the theme design rather than tidying kit: a call for the UX session.
+
+## Recommended decision (coordinator to confirm)
+Keep them: themes as data is the design (notes/theming.md) and dropping the vocabulary changes the theme spec, not kit; the 1.8 MB of fonts is weighed with the binary size at the first release. Not a model question. Remove `tess-call`.

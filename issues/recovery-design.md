@@ -25,10 +25,13 @@ What differs between the stories is not in the commits: in the owner's the other
 
 The window is a picked number (notes/arbitrary-values.md): at 0 the key has full effect at once, so whoever holds an admin node for a moment wins; at infinity no added key ever takes effect, so only keys a thing was minted with count. It protects against an admin turning hostile after the window, never inside it, and each node counts its own window, so nodes differ on whether a key has taken effect until all have passed it (a fork like any fork: notes/principles.md, Forks are permanent).
 
-## To settle with Tess
+## Open under a waiting period
 - A role can be changed or removed by those whose roles allow it (spec/permissions.md §1.6 Admins: admins are equal and may remove each other). A key no admin can remove fits only where some party (other such keys, a cancel in the window) holds such a role.
 - Whether a thing minted with a key gives that key the stronger standing from the start (the infinity end), and whether that standing can be given up.
 - What a node that first syncs after the add counts its window from, and whether a node given another's recorded sides takes its receipt times.
 - Who may cancel, and whether a cancel can itself be contested.
 - A key held by two parties: they cannot be told apart.
 - Authority, not data: nothing is sealed to a key, so a key that takes a thing back reads again only what another reader re-seals to it.
+
+## Question for Tess
+Parked by Tess. When taken up: should a key written down be able to take a thing back from its admins? Nothing in the commits tells it from a hostile admin's takeover, so it needs a waiting period, counted at each node, in which admins are told and may cancel. (1) No: a key stays one admin among the others (today). (2) Yes, with a waiting period whose length trades protection against a quick takeover for how fast the owner gets the thing back.

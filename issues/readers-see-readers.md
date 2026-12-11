@@ -39,3 +39,6 @@ Readers see no grant at all, only those a held write's path names, so a writer s
 - They can no longer judge covering for writer departures (names they don't see).
 
 An intermediary thing per recipient is no answer (a thing with its own holders each, and the readers of the intermediary see each other).
+
+## Question for Tess
+Asked once with the privacy group: issues/roster-shown-past-promise.md (Question for Tess).

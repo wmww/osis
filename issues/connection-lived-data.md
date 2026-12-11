@@ -23,7 +23,7 @@ A thing may carry an aspect naming its keeper accounts (by default its creator's
 ## Model (the retired held-model's `connlived`, tests spec_connlived: `git show a3678cccca:core/test/held-model/README.md`)
 An oracle applies the rule to the connection graph after every event; the protocol (path-vector plus copy sync, messages in random order) is compared at quiescence. Findings: one table sent to every neighbour drops copies the rule keeps, so each neighbour is told the best route avoiding it (path-vector gives no general guarantee against transient unreachability, hence "generally" in the proposal); loops keep nothing alive; a node keeping the thing in a blind store cannot judge keepers (question 1: keeping copies brings departed data back, relaying without holding starves late readers).
 
-## Questions for Tess
+## Open under the keeper model
 1. **Nodes keeping S in a blind store** (finding 2). Options: (a) they never take connection-lived entries: such data flows only between readers, so two readers meeting only through a node keeping S in a blind store share none (the requirement says so); (b) the blob prefix names its keepers as tokens per unit and routes carry tokens per S: the unread node judges like a reader, but learns which entries share a keeper (linking writes by author within S, against spec/sync-store.md §2 What a sync holder learns) and routes cost per unit; (c) they keep copies until restart: departed data can come back (finding 2). Lean: (a).
 2. **Presence leak**: every node in a component learns which accounts are online in it and the node paths to them, strangers included. Scoping routes per unit (only S's keepers, only to peers reading S) closes it at a cost per shared unit. Accept, or scope?
 3. **Hub cost**: n² route entries per connect at a node with n peers (question 2's scoping divides it by unit, not away).
@@ -35,3 +35,6 @@ Ephemeral data, replacing its first two lines:
 - Naming other accounts as keepers keeps a thing while any of them is connected; it grants nothing.
 
 Generality: "Presence and selections use expiring ephemeral writes, not durable add and remove (state growth)" becomes "Presence and selections live on things their author keeps, not in durable add and remove (state growth)". Plus whatever weakening questions 1-4 settle.
+
+## Question for Tess
+What ephemeral means (with issues/ephemeral-signals.md; vision/abstract-model.md has its own TODO on durable vs ephemeral). Parked by Tess. (1) Keep `+` per aspect and drop relay-only signals, so a `+~` fire is held in memory like a `+` value: no fire-and-forget, so a ring or ping needs a short keep window. (2) The keeper model above: a thing lives while a keeper account is connected, replacing `+`, keep-alive and superseded parts, at the cost of every node seeing who is online in its component and a dishonest node keeping departed data alive (then questions 1-4 above). (3) Today's split.

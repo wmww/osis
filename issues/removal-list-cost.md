@@ -17,7 +17,10 @@ spec/validity.md §1.7 Frontier, Bound; issues/spec-rewrite.md item 7. Counted f
 - Every copy still carries the list whole: validity is a function of held commits, and a node passes on only pages it holds.
 
 ## Left
-Bytes are unchanged: 34 B per listed commit for good, k times over for repeated removals; whether that counts as work in proportion to the change is for Tess. A list in proportion to the change was studied and is not worth building now:
+Bytes are unchanged: 34 B per listed commit for good, k times over for repeated removals; whether that counts as work in proportion to the change is the cost question below. A list in proportion to the change was studied and is not worth building now:
 - counters fail: once a commit is forgotten everywhere, its removed writer signs a new one on the old counters (`removed_writer_forging_into_covered_counters`), and role commits and snapshots have none;
 - a hash-chained tip per (author, thing) with listed gaps survives equivocation and backdating, but checking a commit needs chain headers forgotten exactly where bodies are dropped, and every commit pays a header field for good;
 - a digest of the ID set is sound, but its proofs are the pages.
+
+## Question for Tess
+Asked once with the cost group: issues/work-grows-past-change.md (Question for Tess).
