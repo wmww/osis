@@ -127,7 +127,8 @@ impl World {
         }
         for i in 0..n {
             for j in (0..n).filter(|j| *j != i) {
-                w.grant(i, w.homes[i], j, Role::Read).unwrap();
+                let keys = w.db(j).keys(w.party(j)).unwrap();
+                w.db(i).grant_keys(w.homes[i], &keys, Role::Read, GrantOpts::default()).unwrap();
                 w.hand(i, w.homes[i], j).unwrap();
             }
         }
@@ -244,10 +245,17 @@ impl World {
     }
 
     /// Admin node `i` grants node `j` `role` on `t` (`grant`) and hands it a locator (`hand`).
-    /// The log takes the role once the grant returns: a locator `j` fails to redeem leaves it
-    /// granted.
     pub fn share(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
-        self.grant(i, t, j, role)?;
+        self.grant(i, t, j, role, GrantOpts::default())?;
+        self.hand(i, t, j)
+    }
+
+    /// Node `i` grants node `j` `role` on `t` with `o`, sealing to `j`'s keys as `j` shows them:
+    /// no peer needed. The log takes the role once the grant returns: a locator `j` fails to
+    /// redeem leaves it granted.
+    pub fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
+        let keys = self.db(j).keys(self.party(j))?;
+        self.db(i).grant_keys(t, &keys, role, o)?;
         let had = self.log.roles.entry(t).or_default().insert(j, role).is_some();
         if self.log.removed.entry(t).or_default().remove(&j) && !had {
             self.log.regranted.insert((t, j));
@@ -261,17 +269,11 @@ impl World {
         for known in self.log.known.values_mut() {
             known.remove(&(t, j));
         }
-        self.hand(i, t, j)
-    }
-
-    /// Node `i` grants node `j` `role` on `t`, sealing to `j`'s keys as `j` shows them.
-    fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
-        let keys = self.db(j).keys(self.party(j))?;
-        self.db(i).grant_keys(t, &keys, role, GrantOpts::default()).map(drop)
+        Ok(())
     }
 
     /// Node `i` hands node `j` a locator of `t`, which `j` redeems: `j` then holds `t`.
-    fn hand(&mut self, i: usize, t: Tid, j: usize) -> osis::Result<()> {
+    pub fn hand(&mut self, i: usize, t: Tid, j: usize) -> osis::Result<()> {
         let link = self.db(i).locator(t)?;
         let joiner = self.party(j);
         let db = self.db(j).clone();

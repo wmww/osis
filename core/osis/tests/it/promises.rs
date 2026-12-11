@@ -2,7 +2,7 @@
 //! `// promise: <id>` line (notes/promises.md); `tools/promises.py` lists them by promise.
 
 use crate::world::{World, driver};
-use osis::Role;
+use osis::{GrantOpts, Role};
 
 // promise: convergence
 // Nodes apart write the same aspect and others; once they exchange what they hold, every
@@ -88,7 +88,7 @@ fn a_clock_far_ahead_delays_only_its_own_writes() {
     assert_eq!(w.read(2, t, 0), Some(ahead), "and arrives once the clocks reach it");
 }
 
-// promise: availability-only
+// promise: availability-only, keeper-only-copy
 // A reader whose admin is away syncs through a node keeping the thing unread, which reads
 // nothing of it.
 #[test]
@@ -156,4 +156,104 @@ fn a_reader_granted_again_reads_by_a_locator() {
     w.share(1, t, 0, Role::Read).unwrap();
     w.quiet();
     assert_eq!(w.read(0, t, 0), Some(v));
+}
+
+// promise: deletion-binds
+// A writer writes while away and is removed before anyone receives it; the admin clears what
+// all had read. Once exchanged, no other node reads the removed writer's write or the cleared
+// value.
+#[test]
+fn a_removal_and_a_clear_bind_every_node_receiving_them() {
+    let mut w = World::new(11, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.online(1, false);
+    let late = w.write(1, t, 1).unwrap();
+    w.remove(0, t, 1).unwrap();
+    w.clear(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    for i in [0, 2] {
+        assert_eq!((w.read(i, t, 0), w.read(i, t, 1)), (None, None), "node {i} reads the cleared value or the removed writer's {late}");
+    }
+}
+
+// promise: offline-operations
+// A node with no peer online mints, grants, writes and clears; once a peer is reached, it reads
+// what was done.
+#[test]
+fn every_operation_completes_with_no_peer_online() {
+    let mut w = World::new(12, 2);
+    w.online(0, false);
+    let t = w.mint(0).unwrap();
+    w.grant(0, t, 1, Role::Write, GrantOpts::default()).unwrap();
+    let v = w.write(0, t, 0).unwrap();
+    w.write(0, t, 1).unwrap();
+    w.clear(0, t, 1).unwrap();
+    w.run();
+    w.online(0, true);
+    w.hand(0, t, 1).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!((w.read(1, t, 0), w.read(1, t, 1)), (Some(v), None));
+}
+
+// promise: no-designated-node
+// The admin that minted a thing goes away for good; its writers keep syncing with each other.
+#[test]
+fn writers_sync_with_their_admin_gone() {
+    let mut w = World::new(13, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.quiet();
+    w.online(0, false);
+    let (a, b) = (w.write(1, t, 0).unwrap(), w.write(2, t, 1).unwrap());
+    w.run();
+    assert_eq!((w.read(1, t, 1), w.read(2, t, 0)), (Some(b), Some(a)));
+    w.quiet();
+    w.check();
+}
+
+// promise: lost-message-rereads
+// Writes cross while a message to one end or the other is lost each time, the connection cut:
+// every node reads only values written there throughout, and alike at quiet.
+#[test]
+fn lost_messages_cost_no_wrong_view() {
+    let mut w = World::new(14, 2);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.quiet();
+    let mut last = 0;
+    for k in 0..6 {
+        last = w.write(k % 2, t, k / 3).unwrap();
+        w.net.lose_next_bytes_to(w.nodes[(k + 1) % 2].fab_index());
+        w.run();
+        w.reads_only_what_it_may();
+    }
+    w.quiet();
+    w.check();
+    assert_eq!((w.read(0, t, 1), w.read(1, t, 1)), (Some(last), Some(last)));
+}
+
+// promise: may-grant
+// A reader granted read with may_grant grants a third node read, which reads; write, above its
+// own role, it may not grant.
+#[test]
+fn a_holder_may_grant_up_to_its_own_role() {
+    let mut w = World::new(15, 3);
+    let t = w.mint(0).unwrap();
+    let v = w.write(0, t, 0).unwrap();
+    w.grant(0, t, 1, Role::Read, GrantOpts { may_grant: true, ..Default::default() }).unwrap();
+    w.hand(0, t, 1).unwrap();
+    w.quiet();
+    assert!(w.grant(1, t, 2, Role::Write, GrantOpts::default()).is_err(), "write is above node 1's role");
+    w.grant(1, t, 2, Role::Read, GrantOpts::default()).unwrap();
+    w.hand(1, t, 2).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(2, t, 0), Some(v));
 }
