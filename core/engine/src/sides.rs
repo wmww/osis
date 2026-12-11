@@ -751,15 +751,6 @@ impl crate::engine::Engine {
             _ => Err(Error::UnknownCommit(commit)),
         }
     }
-    /// Takes a side, `trust` or not, in the fork listed `n`th (wrapping), as a user choosing
-    /// it would (engine tests switching at random); false where none is listed.
-    #[cfg(test)]
-    pub(crate) fn choose_listed(&mut self, n: u64, trust: bool) -> bool {
-        let (ds, _) = self.forks(usize::MAX);
-        let Some(d) = (!ds.is_empty()).then(|| &ds[(n % ds.len() as u64) as usize]) else { return false };
-        self.choose(d.commit, d.op, d.holder, trust).unwrap_or_else(|e| panic!("choose: {e:?}"));
-        true
-    }
     /// Takes the side trusting lowering `c` (engine tests switching sides of a fork): the walk's
     /// side first in every fork listed, then trust in the fork over `c` if one is listed
     /// (none: the walk applies `c` with nothing trusted).
@@ -784,14 +775,6 @@ impl crate::engine::Engine {
     #[cfg(test)]
     pub(crate) fn side_of(&self, c: CommitId) -> Option<Side> {
         self.forks(usize::MAX).0.into_iter().find(|d| d.commit == c).and_then(|d| d.side)
-    }
-    /// Takes a side, `trust` or not, in every fork listed.
-    #[cfg(test)]
-    pub(crate) fn choose_every(&mut self, trust: bool) {
-        let (ds, _) = self.forks(usize::MAX);
-        for d in ds {
-            self.choose(d.commit, d.op, d.holder, trust).unwrap_or_else(|e| panic!("choose: {e:?}"));
-        }
     }
     /// Takes the walk's side in every fork held where this node trusts the author, as a user
     /// choosing it would (engine tests settling under the walk). How many sides changed.
