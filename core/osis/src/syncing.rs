@@ -38,7 +38,8 @@ pub struct UnitSync {
     /// this node sends. Informational: they are not waited for.
     pub not_taking: usize,
     /// While `Stranded`: who made the keys it lacks (the rotators of the epochs it cannot
-    /// read). A writer rotating to strand others shows here; removing it is an admin's call.
+    /// read). A writer rotating to strand others shows here, as does one that left this node out
+    /// unknowingly; removing it is an admin's call.
     pub stranded_by: BTreeSet<Tid>,
 }
 

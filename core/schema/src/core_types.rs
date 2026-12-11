@@ -413,7 +413,12 @@ codec_struct! {
     pub struct ForkFound { 0 target: Weak, 1 author: Weak, 2 holder: osis_base::Holder, 3 commit: CommitId, 4 op: u64, 5 side: Option<ForkSide> }
 }
 codec_struct! {
-    /// A thing (`stranded`, `lost_access`, `mismatch`, `unreadable`).
+    /// Stranded on `thing`; `by`: the rotators of the read epochs it lacks.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Stranded { 0 thing: Weak, 1 by: BTreeSet<Weak> }
+}
+codec_struct! {
+    /// A thing (`lost_access`, `mismatch`, `unreadable`).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub struct About { 0 thing: Weak }
 }
@@ -452,7 +457,7 @@ codec_enum! {
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub enum NotificationKind {
         0 Fork(x: ForkFound),
-        1 Stranded(x: About),
+        1 Stranded(x: Stranded),
         2 Refused(x: Refused),
         3 Store(x: StoreNote),
         4 LostAccess(x: About),

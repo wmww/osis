@@ -358,9 +358,11 @@ type notification_kind = enum {
         op 4: int,
         side 5: option<fork_side>,
     }),
-    /// This node can read nothing new of `thing` until a holder gives it the keys.
+    /// This node can read nothing new of `thing` until a holder gives it the keys; `by`: the
+    /// rotators of the read epochs it lacks (spec/sync-status.md §3).
     stranded 1 (struct {
         thing 0: weak,
+        by 1: set<weak>,
     }),
     /// Data from another node refused; `author` where the commit names one.
     refused 2 (struct {

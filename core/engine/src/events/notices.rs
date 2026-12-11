@@ -8,7 +8,7 @@
 
 use osis_base::{CommitId, Mono, Tid, Weak};
 use osis_schema::core_types::NotificationKind as K;
-use osis_schema::core_types::{About, ForkFound, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Things};
+use osis_schema::core_types::{About, ForkFound, NotificationKind, OwnWriteInvalid, Parked, Refusal, Refused, StoreNote, StoreReport, Stranded, Things};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// `things` as weaks.
@@ -83,9 +83,9 @@ impl Note {
         Note::new(K::Fork(x), "Two admins removed each other: this device took a side. Another side can be chosen.", "")
     }
 
-    /// Stranded on `thing`.
-    pub fn stranded(thing: Tid) -> Note {
-        Note::new(K::Stranded(About { thing: Weak(thing) }), "This device cannot read new changes of a thing until someone with access to it is online.", "")
+    /// Stranded on `thing`; `by`: the rotators of the read epochs it lacks.
+    pub fn stranded(thing: Tid, by: &BTreeSet<Tid>) -> Note {
+        Note::new(K::Stranded(Stranded { thing: Weak(thing), by: weaks(by.iter().copied()) }), "This device cannot read new changes of a thing until someone with access to it is online.", "")
     }
 
     /// This node's clock and a peer's differ.
@@ -129,7 +129,8 @@ impl Note {
         let first = |s: &BTreeSet<Weak>| s.first().map(|w| w.0);
         match &self.kind {
             K::Fork(x) => Some(x.target.0),
-            K::Stranded(x) | K::LostAccess(x) | K::Mismatch(x) | K::Unreadable(x) => Some(x.thing.0),
+            K::Stranded(x) => Some(x.thing.0),
+            K::LostAccess(x) | K::Mismatch(x) | K::Unreadable(x) => Some(x.thing.0),
             K::Refused(x) => x.author.map(|a| a.0).or_else(|| first(&x.things)),
             K::Store(x) => first(&x.things),
             K::OwnWriteInvalid(x) => first(&x.things),

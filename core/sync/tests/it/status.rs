@@ -232,7 +232,7 @@ impl Ground for Fake {
     fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<Stranding>>> {
         Ok(self.strandings.get(s).cloned())
     }
-    fn stranded_now(&mut self, s: &Unit) {
+    fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<osis_base::Tid>) {
         self.stranded_told.push(*s);
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
@@ -1031,7 +1031,7 @@ fn self_removal_judged_only_on_change() {
 }
 
 fn stranding() -> Arc<Stranding> {
-    Arc::new(Stranding { thing: tid(5), holder: tid(6), step: [7; 32], keys: BTreeSet::new(), by: BTreeSet::new() })
+    Arc::new(Stranding { thing: tid(5), holder: tid(6), step: [7; 32], keys: BTreeSet::new(), lacks: BTreeSet::new(), by: BTreeSet::new() })
 }
 
 // spec/sync-status.md §4 (stranded): after a complete pass

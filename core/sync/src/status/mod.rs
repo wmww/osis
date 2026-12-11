@@ -269,8 +269,8 @@ pub trait Ground: Net {
     fn leave_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
         Arc::default()
     }
-    /// This node became stranded on read S (a `stranded` notification).
-    fn stranded_now(&mut self, s: &Unit);
+    /// This node became stranded on read S (a `stranded` notification), by the rotators `by`.
+    fn stranded_now(&mut self, s: &Unit, by: &BTreeSet<Tid>);
 }
 
 /// A complete pass of S under way (§1).
@@ -662,8 +662,9 @@ impl Status {
             })?;
             match r {
                 Some((_, Some(x))) => {
+                    let by = x.by.clone();
                     if self.strandings.insert(s, x).is_none() {
-                        g.stranded_now(&s);
+                        g.stranded_now(&s, &by);
                     }
                 }
                 Some((_, None)) => {

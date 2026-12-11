@@ -6,9 +6,9 @@
 //! message, naming the holder with its holder keys, to each connected peer that proved a
 //! thing whose proven role on S's thing is read or above (`Engine::resealer_of`: any of them
 //! may re-seal it, spec/keys.md §4 Reader boxes). Each once per
-//! peer's proven re-sealer for each report key: the step's sync key and the holder's current
-//! key commits, so a report goes
-//! again when the node reaches a newer step or its holder's keys move. A peer counts as told on
+//! peer's proven re-sealer for each report key: the step's sync key, the holder's current
+//! key commits and the read epochs lacked, so a report goes
+//! again when the node reaches a newer step, its holder's keys move or a rotation strands it again. A peer counts as told on
 //! its Ok answer: one closed first, or answering otherwise (a store failure there), is told again
 //! at the next proof of a connection.
 //!
@@ -66,13 +66,17 @@ impl Sent {
     }
 }
 
-/// A report's key: the step reached and the holder's current keys (spec/sync-status.md §4 Stranded:
-/// once per sync key of the newest step and the holder's current key commits).
+/// A report's key: the step reached, the holder's current keys and the read epochs lacked
+/// (spec/sync-status.md §4 Stranded: once per sync key of the newest step, the holder's current
+/// key commits and the thing's current read epochs).
 fn report_key(st: &Stranding) -> [u8; 32] {
     let mut h = osis_base::hash::Hasher::new();
     h.update(&st.step).update(st.holder.as_bytes());
     for k in &st.keys {
         h.update(&k.0);
+    }
+    for e in &st.lacks {
+        h.update(&e.n().to_be_bytes()).update(e.nonce());
     }
     h.finalize()
 }

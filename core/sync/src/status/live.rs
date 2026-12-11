@@ -196,8 +196,8 @@ impl Ground for Live<'_, '_> {
     fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<osis_engine::sync::Stranding>>> {
         Ok(self.cx.engine.stranded(s).local()?.map(Arc::new))
     }
-    fn stranded_now(&mut self, s: &Unit) {
-        self.cx.engine.notify(osis_engine::Note::stranded(s.tid));
+    fn stranded_now(&mut self, s: &Unit, by: &std::collections::BTreeSet<osis_base::Tid>) {
+        self.cx.engine.notify(osis_engine::Note::stranded(s.tid, by));
     }
     fn begin_pass(&mut self) -> u64 {
         self.cx.engine.begin_pass()

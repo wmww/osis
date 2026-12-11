@@ -4,8 +4,7 @@
 //! (spec/keys.md §13 Before encrypting, stranded).
 
 #![allow(clippy::unwrap_used)]
-use super::tests::{grant, granted, newest_read, put_on, reads_key, sealable_actor, synced};
-use osis_schema::core_types as ct;
+use super::tests::{grant, granted, put_on, reads_key, sealable_actor, synced};
 use crate::local_peer::LocalPeer;
 use osis_base::{CommitId, Role, Tid};
 use std::collections::BTreeSet;
@@ -83,26 +82,12 @@ fn holder_keys_take_nothing_off_the_chain() {
     assert!(!lp.peers[0].engine.knows(&x), "X's record not kept");
 }
 
-/// Peer 1, a writer of `g`, rotates `roles` boxing only those of `boxed` (peers); then peer 1
-/// puts at `junk`'s key at the new read epoch `junk`'s box from the read epoch before: sealed to
-/// its keyset, so it looks like any other box, and opens nothing. Returns the new read epoch.
+/// Peer 1, a writer of `g`, rotates `roles` boxing only those of `boxed` (peers), and `junk`
+/// a junk box (`Engine::rotate_boxing_junk`). Returns the new read epoch.
 fn hostile_rotation(lp: &mut LocalPeer, g: Tid, roles: &[Role], boxed: &[usize], junk: Option<usize>) -> osis_crypto::Epoch {
-    let tid = |lp: &LocalPeer, i: usize| lp.peers[i].engine.tid();
-    let before = newest_read(lp, 1, g).unwrap();
-    let old = junk.map(|j| {
-        let m = tid(lp, j);
-        (m, lp.peers[1].engine.get_typed(&g, &ct::SECRETS).unwrap().unwrap().boxes[&osis_keys::aspects::box_key(m, Role::Read, &before)].clone())
-    });
-    let boxed: Vec<Tid> = boxed.iter().map(|i| tid(lp, *i)).collect();
-    lp.peers[1].engine.rotate_boxing_only(&[g], roles, &boxed).unwrap().unwrap();
-    let e = newest_read(lp, 1, g).unwrap();
-    if let Some((m, old)) = old {
-        let w = osis_keys::SecretsWrite { boxes: [(osis_keys::aspects::box_key(m, Role::Read, &e), old)].into(), ..Default::default() };
-        let mut mu = crate::Mutation::new();
-        crate::flows::put_secrets(&mut mu, g, &w, false).unwrap();
-        lp.peers[1].commit(mu).unwrap();
-    }
-    e
+    let tid = |i: &usize| lp.peers[*i].engine.tid();
+    let (boxed, junk): (Vec<Tid>, Vec<Tid>) = (boxed.iter().map(tid).collect(), junk.iter().map(tid).collect());
+    lp.peers[1].engine.rotate_boxing_junk(&g, roles, &boxed, &junk).unwrap()
 }
 
 /// Whether peer `i` holds the secret of a current read epoch of `g`.
@@ -172,7 +157,7 @@ fn a_stranded_writer_rotates_at_its_upkeep() {
     assert!(reads_key(&mut lp, 2, g, "k"), "2 reads 0's write");
 }
 
-// spec/keys.md §13 (stranded), core/test/tla/forks/Strand.tla (SR_rule): two writers stranded
+// spec/keys.md §13 (stranded), notes/keys.md (Lockouts, Cost): two writers stranded
 // at once each rotate once; their epochs stand concurrent, each boxing the other, so neither is
 // stranded after and neither rotates again: no rotation war.
 #[test]

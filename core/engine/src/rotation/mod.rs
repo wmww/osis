@@ -372,7 +372,7 @@ fn rotation_due_now(tx: &mut Tx<'_>, who: &Tid, a: &Tid, mode: Due, kept: &BTree
         // one, so this node is due this again only after another rotation leaves it out: at
         // most one rotation per rotation stranding it. Two nodes so due at once make concurrent
         // epochs, each boxing the other where it can, so neither is stranded after
-        // (core/test/tla/forks/Strand.tla). Inputs: the current epochs and the secrets this
+        // (`two_stranded_writers_rotate_once_each`). Inputs: the current epochs and the secrets this
         // node holds, its own; a rotation of anyone who may rotate the role can strand it.
         let stranded = current.iter().all(|(_, held)| held.is_none());
         let mut unread = false;

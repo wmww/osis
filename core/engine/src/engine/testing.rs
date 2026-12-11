@@ -177,6 +177,27 @@ impl Engine {
         })
     }
 
+    /// `rotate_boxing_only` of `a`, then a box to each of `junk` at the new read epoch, as a
+    /// hostile writer would: each one's box from the newest read epoch before, sealed to its
+    /// keyset, so it looks like any other box and opens nothing. Returns the new read epoch.
+    #[doc(hidden)]
+    pub fn rotate_boxing_junk(&mut self, a: &Tid, roles: &[osis_base::Role], boxed: &[Tid], junk: &[Tid]) -> Result<osis_crypto::Epoch> {
+        let newest = |e: &Self| e.core.epochs(a).and_then(|x| x.read.newest_held().map(|x| x.0)).ok_or(Error::Misuse("no read secret held"));
+        let key = |m: &Tid, e| osis_keys::aspects::box_key(*m, osis_base::Role::Read, e);
+        let before = newest(self)?;
+        let secrets = self.get_typed(a, &osis_schema::core_types::SECRETS)?.ok_or(Error::Misuse("no secrets held for the thing"))?;
+        let old: Vec<_> = junk.iter().map(|m| secrets.boxes.get(&key(m, &before)).cloned().map(|b| (*m, b)).ok_or(Error::Misuse("no box to junk"))).collect::<Result<_>>()?;
+        self.rotate_boxing_only(&[*a], roles, boxed)?;
+        let e = newest(self)?;
+        if !old.is_empty() {
+            let w = osis_keys::SecretsWrite { boxes: old.into_iter().map(|(m, b)| (key(&m, &e), b)).collect(), ..Default::default() };
+            let mut m = crate::Mutation::new();
+            crate::flows::put_secrets(&mut m, *a, &w, false)?;
+            self.commit(m)?;
+        }
+        Ok(e)
+    }
+
     /// Tests only: what `LocalPeer`'s plaintext delivery stands for. A package stands for an
     /// entry sealed under the newest read epoch of each of its things whose secret is held here,
     /// established or not (its writer sealed under its newest; a newer one here is only

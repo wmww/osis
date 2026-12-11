@@ -642,3 +642,35 @@ fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
     let s = Unit::thing(t);
     assert!(w.engine(1).stranded(&s).unwrap().is_none(), "Bob is not stranded");
 }
+
+// spec/sync-status.md §4 (Stranded), spec/keys.md §14 (Re-seal): writer Bob rotates T's read
+// boxing Alice and himself, and Carol a junk box (her box from the epoch before, which looks
+// like any other and opens nothing), twice. Each time Carol, stranded, tells Alice, whose asked
+// re-seal writes over the junk box, and Carol reads again (failed: a report went once per sync
+// key and holder keys, which a read rotation moves neither of, so Carol never asked again).
+#[test]
+fn a_reader_junk_boxed_twice_asks_twice() {
+    let mut w = World::new(0);
+    for _ in 0..3 {
+        w.add_node();
+    }
+    crate::harness::history::introduce(&mut w);
+    w.run();
+    let t = make(&mut w, 0, "hi");
+    let [alice, bob, carol] = [0, 1, 2].map(|i| w.node(i).account.unwrap());
+    w.told(0, t, bob, &grant(Role::Write)).unwrap();
+    w.told(0, t, carol, &grant(Role::Read)).unwrap();
+    w.run();
+    for i in [1, 2] {
+        root_strong(&mut w, i, t, true);
+    }
+    let s = Unit::thing(t);
+    assert!(w.engine(2).stranded(&s).unwrap().is_none(), "Carol reads T");
+    for round in 0..2 {
+        let before = newest_read(&mut w, 1, &t);
+        w.write(1, |e| e.rotate_boxing_junk(&t, &[Role::Read], &[alice, bob], &[carol])).unwrap();
+        w.run();
+        assert_ne!(newest_read(&mut w, 0, &t), before, "round {round}: Alice holds Bob's epoch");
+        assert!(w.engine(2).stranded(&s).unwrap().is_none(), "round {round}: Carol stays stranded");
+    }
+}

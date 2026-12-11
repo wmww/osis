@@ -14,14 +14,14 @@
 ## Kinds
 A new kind is a new enum case in core's schema, noted where the engine, sync or the API layer finds it (`Engine::notify` with an `osis_engine::Note`; its constructors hold the messages).
 - `fork { target, author, holder, commit, op, side }`: a fork found over a thing the node reads, with the side taken by default (`side` none once vision's pending state is built). `forks()` and `choose_side` stay: a listing of state and an act, which a bounded, expiring log cannot stand in for.
-- `stranded { thing }`: this node can read nothing new of `thing` until a holder gives it the keys (osis-sync's status, at a read unit turning stranded). `status()` keeps the state; this is the event.
+- `stranded { thing, by }`: this node can read nothing new of `thing` until a holder gives it the keys; `by` the rotators of the read epochs it lacks (osis-sync's status, at a read unit turning stranded). `status()` keeps the state; this is the event.
 - `refused { reason, author, things, commit }`: data from another node refused; `reason` malformed, double signed (one session's counters used twice), colliding record.
 - `store { reason, things, commit }`: the local store: readable by others, a commit set aside for a fault of this build or of damaged storage (Failed store for the third), the last session ended without closing.
 - `lost_access { thing }`, `own_write_invalid { commit, things }`, `uncommitted { things }` (a background write waiting: a text session's edits, an addendum, a cover or snapshot the engine could not write), `not_held { thing, target }`, `mismatch { thing }`, `unreadable { thing }`, `parked { things, commit, author }`, `clock_skew`, `callback` (an app callback panicked).
 
 Not notifications: what nobody acts on (a commit waiting for what it depends on, a connection up or down, a dial failing) goes to `tracing`, the standard Rust log facade, never into a commit: as commits, connection events would be N's busiest writes.
 
-Not built: `flood` (a resource limit another node reaches, issues/resource-limits.md), `unreachable` (dials to an address keep failing), `sync_stopped` (no code reports the driver's death today: waits fail `Network`), `stranded`'s writer (who left the node out: the status has it, `UnitSync::stranded_by`, notes/keys.md, Lockouts), `lost_access`'s remover (issues/api-deferred.md).
+Not built: `flood` (a resource limit another node reaches, issues/resource-limits.md), `unreachable` (dials to an address keep failing), `sync_stopped` (no code reports the driver's death today: waits fail `Network`), `lost_access`'s remover (issues/api-deferred.md).
 
 ## Coalescing and the bound
 A hostile peer can provoke reports without end; each report is a commit. `osis_engine::events::notices`:

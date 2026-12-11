@@ -74,6 +74,9 @@ pub struct Stranding {
     /// The holder's current key commits: a report goes again when they move
     /// (spec/sync-status.md §4 Stranded).
     pub keys: BTreeSet<CommitId>,
+    /// The thing's current read epochs, none held: a report goes again when they move (a
+    /// rotation strands it again, which moves neither the step's sync key nor `keys`).
+    pub lacks: BTreeSet<osis_crypto::Epoch>,
     /// The rotators of the thing's current read epochs this node lacks (spec/sync-status.md §3):
     /// who stranded it, local only. Empty where none is known (a snapshot's epoch).
     pub by: BTreeSet<Tid>,
@@ -155,9 +158,7 @@ impl Engine {
     /// epoch of S's thing is known here and none is held. `None` otherwise, or for a unit not
     /// read here. Whether a complete pass came first is sync's (it reads this at a heard-out S).
     pub fn stranded(&mut self, s: &Unit) -> Result<Option<Stranding>> {
-        if self.read_head(s)?.is_none() {
-            return Ok(None);
-        }
+        let Some(o) = self.read_head(s)? else { return Ok(None) };
         let Some(e) = self.core.epochs(&s.tid) else { return Ok(None) };
         let read = e.role(Role::Read);
         let current = read.current();
@@ -165,16 +166,9 @@ impl Engine {
             return Ok(None);
         }
         let by = current.iter().filter_map(|ep| self.core.rotator(&s.tid, Role::Read, ep)).collect();
-        Ok(self.stranding(s)?.map(|x| Stranding { by, ..x }))
-    }
-
-    /// The report of this node stranded on read unit `s`, naming a sync key of its head. `None` for a unit not read here.
-    fn stranding(&mut self, s: &Unit) -> Result<Option<Stranding>> {
-        let Some(o) = self.read_head(s)? else { return Ok(None) };
-        let thing = s.tid;
-        let holder = self.own_holder(&thing);
+        let holder = self.own_holder(&s.tid);
         let step = o.head.keys(osis_crypto::RoleKey::Sync).first().map_or([0; 32], |k| k.to_bytes());
-        Ok(Some(Stranding { thing, holder, step, keys: self.current_keys(&holder)?, by: BTreeSet::new() }))
+        Ok(Some(Stranding { thing: s.tid, holder, step, keys: self.current_keys(&holder)?, lacks: current.into_iter().collect(), by }))
     }
 
     /// The holder of `a` this node reads it through, as it judges it (spec/sync-status.md §4 Stranded):
