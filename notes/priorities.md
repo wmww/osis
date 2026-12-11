@@ -22,7 +22,7 @@ Toward an alpha candidate: every big design decision made, built in roughly its 
 8. **Reads never wait on sync** (notes/snapshot-reads-design.md): engine views finished, then osis and kit on views.
 9. **No designated node** (issues/waits-on-a-designated-node.md).
 10. **Work in proportion to change**: the worst of issues/work-grows-past-change.md (minting cost growing with what is held, issues/many-things-cost.md).
-11. **Open bugs**: issues/world-pends-on-an-epoch-at-quiet.md (a full-breadth seed failing on main), issues/stranger-pends-removed-readers-commit.md (the mirror shape), the hand worlds on issues/differential-classes.md, issues/redeemable-reads-no-keyset.md, issues/rotations-first-or-last-pends.md, issues/live-bound-passed-while-down.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/carried-logging-unbuilt.md.
+11. **Open bugs**: issues/regranted-on-a-fork.md (full-breadth seeds, the driver's Interim keeping them out), issues/stranger-pends-removed-readers-commit.md (the mirror shape), the hand worlds on issues/differential-classes.md, issues/redeemable-reads-no-keyset.md, issues/rotations-first-or-last-pends.md, issues/live-bound-passed-while-down.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/carried-logging-unbuilt.md.
 12. **Notifications** (notes/notifications-design.md, issues/notifications-unbuilt.md) once Tess answers its questions.
 13. **Dogfood on main** (notes/dogfood.md), then **the adversarial review** across keys, forks and convergence.
 

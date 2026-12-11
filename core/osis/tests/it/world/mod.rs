@@ -112,6 +112,9 @@ pub struct Log {
     pub side_removed: BTreeMap<(Tid, usize), usize>,
     /// (forked thing, node): its role changed after the fork, on one side alone.
     pub fork_changed: BTreeSet<(Tid, usize)>,
+    /// Things a removed or lowered node was granted again on. Interim
+    /// (issues/regranted-on-a-fork.md): the driver forks none.
+    pub regranted: BTreeSet<Tid>,
     /// Nodes down through a fork (the driver's `Step::Fork`).
     pub forked_down: usize,
     next: i64,

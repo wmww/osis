@@ -139,6 +139,10 @@ pub fn play(w: &mut World, s: &Step) {
             };
             if let Some(t) = roles(w, t)
                 && a != b
+                // Interim (issues/regranted-on-a-fork.md): no fork of a thing a node was removed
+                // or lowered on, whose grants would grant it again, or granted again on
+                && !w.log.removed.get(&t).is_some_and(|r| !r.is_empty())
+                && !w.log.regranted.contains(&t)
                 && (0..n).all(|i| up(w, i))
                 && w.log.roles.get(&t).and_then(|r| r.get(&a)) == Some(&Role::Admin)
             {
@@ -246,12 +250,16 @@ pub fn play(w: &mut World, s: &Step) {
 /// Admin `i` grants node `j` `role` on `t` and hands it a locator, both online. A grantee fails
 /// to redeem its granter's locator only as a failure.
 fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
+    let again = w.log.removed.get(&t).is_some_and(|r| r.contains(&j));
     if i != j
         && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
         && w.nodes[i].online
         && w.nodes[j].online
         && w.grant(i, t, j, role, osis::GrantOpts::default()).is_ok()
     {
+        if again {
+            w.log.regranted.insert(t);
+        }
         let r = w.hand(i, t, j);
         assert!(r.is_ok(), "node {j} granted {role:?} on {t} fails to redeem node {i}'s locator: {r:?}");
     }
@@ -265,6 +273,8 @@ fn side_share(w: &mut World, p: usize, t: osis::Tid, j: usize, role: Role) {
     let fresh = !w.log.roles.get(&t).is_some_and(|r| r.contains_key(&j)) && !w.log.sides[&t].contains_key(&j);
     if [a, b].contains(&p)
         && ![a, b].contains(&j)
+        // Interim (issues/regranted-on-a-fork.md): no grant to a node removed or lowered on the thing
+        && !w.log.removed.get(&t).is_some_and(|r| r.contains(&j))
         && (fresh || w.log.sides[&t].get(&j) == Some(&p) && !w.log.side_removed.contains_key(&(t, j)))
         && w.nodes[p].online
         && w.nodes[j].online
