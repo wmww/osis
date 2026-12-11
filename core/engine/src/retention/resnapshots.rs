@@ -135,15 +135,15 @@ fn judge(j: &mut Judge<'_, '_>, k: &(Tid, Ak), skip: bool) -> bool {
 /// own: one that fails is reported, never failing the transaction, and stays owed, tried again at
 /// the next transaction's end.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.resnapshots.take() else { return Ok(()) };
+    let Some(mut t) = tx.core.tables.resnapshots.take() else { return Ok(()) };
     if !t.may_be_due() {
-        tx.core.resnapshots = Some(t);
+        tx.core.tables.resnapshots = Some(t);
         return Ok(());
     }
     super::bounds::settle_changed(tx)?;
     let skip = tx.core.skip_writer_rules;
     let keys = t.due(tx, |tx, k| tx.core.ix.resnapshots_owed.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |_, _, due| !*due);
-    tx.core.resnapshots = Some(t);
+    tx.core.tables.resnapshots = Some(t);
     let memory_only = tx.txn.is_memory();
     for (tid, ak) in keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()) {
         if let Some(e) = write_owed(tx, &tid, &ak)? {

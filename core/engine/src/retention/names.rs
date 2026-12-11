@@ -150,14 +150,14 @@ fn carried(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> Result<BTreeSet<(Ts, Source)
 
 /// Drops the names whose verdict says they go (`judge`).
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.names.take() else { return Ok(()) };
+    let Some(mut t) = tx.core.tables.names.take() else { return Ok(()) };
     if !t.may_be_due() {
-        tx.core.names = Some(t);
+        tx.core.tables.names = Some(t);
         return Ok(());
     }
     let due = t.due(tx, |tx, k| tx.core.ix.forgotten_names.get(k).is_some(), |tx, k| judge(&mut Judge::of(tx), k), |_, _, go| go.is_empty());
     let out: Vec<((Tid, Ak), BTreeSet<CommitId>)> = due.into_iter().filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.names = Some(t);
+    tx.core.tables.names = Some(t);
     for ((tid, ak), go) in out {
         for c in go {
             if tx.core.ix.forgotten_names.get(&(tid, ak.clone())).is_some_and(|m| m.contains_key(&c)) {

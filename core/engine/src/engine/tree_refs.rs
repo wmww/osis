@@ -422,9 +422,9 @@ pub(crate) fn table(on: &super::maps::JSetMap<Tid, BlobId>) -> Table {
 /// doc). The writer's settle: its verdict reads through the transaction (the roots memo), and
 /// what it moves is stamped for the verdicts reading the counts.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut table) = tx.core.reach_table.take() else { return Ok(()) };
+    let Some(mut table) = tx.core.tables.reach.take() else { return Ok(()) };
     if !table.may_be_due() {
-        tx.core.reach_table = Some(table);
+        tx.core.tables.reach = Some(table);
         return Ok(());
     }
     let due = table.due(
@@ -434,7 +434,7 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         |tx, t, v| v.as_ref().is_ok_and(|v| v.came.is_empty() && tx.core.reach.things.get(t).and_then(|r| r.from.as_ref()) == Some(v)),
     );
     let out: Vec<(Tid, std::result::Result<From, String>)> = due.into_iter().filter_map(|t| table.verdict(&t).map(|v| (t, v))).collect();
-    tx.core.reach_table = Some(table);
+    tx.core.tables.reach = Some(table);
     for (t, v) in out {
         let mut v = v.map_err(|_| Error::Corrupt("tree reach: what a count is counted from"))?;
         counted(tx, &t, false, |_| ())?;

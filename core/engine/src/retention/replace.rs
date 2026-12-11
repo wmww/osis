@@ -238,12 +238,12 @@ fn agrees(core: &Core, k: &(Tid, Ak), v: &Owed) -> bool {
 /// memory transaction acts on ephemeral aspects only (it writes no durable commit): the rest are
 /// given again at the next.
 fn due(tx: &mut Tx<'_>) -> Vec<((Tid, Ak), Owed)> {
-    let Some(mut t) = tx.core.none.take() else { return Vec::new() };
+    let Some(mut t) = tx.core.tables.none.take() else { return Vec::new() };
     let skip = tx.core.skip_writer_rules;
     let keys = t.due(tx, |tx, k| tx.core.ix.by_aspect.contains_key(k), |tx, k| judge(&mut Judge::of(tx), k, skip), |tx, k, v| agrees(tx.core, k, v));
     let memory_only = tx.txn.is_memory();
     let out = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.none = Some(t);
+    tx.core.tables.none = Some(t);
     out
 }
 
@@ -334,7 +334,7 @@ fn mark_strips(tx: &mut Tx<'_>, parts: &[Part]) -> Result<()> {
 
 /// When an aspect's purge-on-replace verdict next turns by the time alone (`memo::Verdicts::next`).
 pub(crate) fn none_next(core: &Core) -> Option<u64> {
-    core.none.as_ref().and_then(|t| t.next())
+    core.tables.none.as_ref().and_then(|t| t.next())
 }
 
 /// Aspect `(t, ak)` waits to be snapshotted before this node covers its bodies, weighs it for
@@ -375,14 +375,14 @@ fn judge_wait(j: &mut Judge<'_, '_>, k: &(Tid, Ak)) -> MayWrite {
 /// may be written now, the trigger's owed weighings woken (`compact::Trigger::wake`). The purge-on-replace verdict reads the same
 /// rule (`snapshot::may_snapshot_now`), so it turns with it.
 pub(crate) fn wake_covers(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut table) = tx.core.may_write.take() else { return Ok(()) };
+    let Some(mut table) = tx.core.tables.may_write.take() else { return Ok(()) };
     if !table.may_be_due() {
-        tx.core.may_write = Some(table);
+        tx.core.tables.may_write = Some(table);
         return Ok(());
     }
     let due = table.due(tx, |tx, k| tx.core.ix.cover_waiting.contains(k), |tx, k| judge_wait(&mut Judge::of(tx), k), |_, _, may| *may == MayWrite::Later);
     let out: Vec<((Tid, Ak), MayWrite)> = due.into_iter().filter_map(|k| table.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.may_write = Some(table);
+    tx.core.tables.may_write = Some(table);
     for ((t, ak), may) in out {
         end_wait(tx.core, &t, &ak);
         if may == MayWrite::Yes {

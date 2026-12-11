@@ -183,13 +183,13 @@ pub(crate) fn unname(tx: &mut Tx<'_>, s: &CommitId, tid: &Tid, ak: &Ak) -> Resul
 
 /// The entries whose verdict says they go (`judge`): spliced out where not held, dropped.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.handed.take() else { return Ok(()) };
+    let Some(mut t) = tx.core.tables.handed.take() else { return Ok(()) };
     if !t.may_be_due() {
-        tx.core.handed = Some(t);
+        tx.core.tables.handed = Some(t);
         return Ok(());
     }
     let due = t.due(tx, |tx, k| tx.core.ix.handed.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |_, _, keep| *keep);
-    tx.core.handed = Some(t);
+    tx.core.tables.handed = Some(t);
     for id in due {
         let Some(h) = tx.core.ix.handed.get(&id).cloned() else { continue };
         if !tx.core.ix.commits.contains_key(&id) {

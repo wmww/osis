@@ -582,15 +582,15 @@ fn judge(st: &State, k: &(Tid, Ak)) -> From {
 /// history (`left`), each it passes back came back (`moved`, told). A memory transaction moves
 /// an ephemeral aspect's alone (it writes no durable row): the rest are given again at the next.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.leaving.take() else { return Ok(()) };
+    let Some(mut t) = tx.core.tables.leaving.take() else { return Ok(()) };
     if !t.may_be_due() {
-        tx.core.leaving = Some(t);
+        tx.core.tables.leaving = Some(t);
         return Ok(());
     }
     let keys = t.due(tx, |tx, k| tx.core.ix.leave_from.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.leave_from.get(k).is_none_or(|f| f == v));
     let memory_only = tx.txn.is_memory();
     let due: Vec<((Tid, Ak), From)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.leaving = Some(t);
+    tx.core.tables.leaving = Some(t);
     let now = tx.now().0;
     for ((tid, ak), to) in due {
         let Some(from) = tx.core.ix.leave_from.get(&(tid, ak.clone())).copied() else { continue };
@@ -617,5 +617,5 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 
 /// When a cursor's verdict next turns by the time alone (`memo::Verdicts::next`).
 pub(crate) fn next(core: &Core) -> Option<u64> {
-    core.leaving.as_ref().and_then(|t| t.next())
+    core.tables.leaving.as_ref().and_then(|t| t.next())
 }

@@ -28,6 +28,7 @@ pub mod records;
 pub(crate) mod secrets;
 pub(crate) mod stamped;
 pub(crate) mod state;
+pub(crate) mod tables;
 pub(crate) mod tree_refs;
 pub(crate) mod view;
 mod tx;
@@ -909,51 +910,11 @@ pub struct Core {
     /// The pend table (`apply::pend`), its subjects the pending set's keys; out only while it
     /// judges (`pend::due`).
     pub(crate) pend: Option<crate::apply::pend::Table>,
-    /// The drop table (`retention::drops`), its subjects `Indexes::drops`; out only while it
-    /// judges.
-    pub(crate) drops: Option<crate::retention::drops::Table>,
-    /// The handed table (`retention::handed`), its subjects `Indexes::handed`; out only while it
-    /// judges.
-    pub(crate) handed: Option<crate::retention::handed::Table>,
-    /// The reach table (`tree_refs::settle`), its subjects `Indexes::freed_on`; out only while it
-    /// judges.
-    pub(crate) reach_table: Option<tree_refs::Table>,
-    /// The freed table (`retention::freed`), its subjects `Indexes::freed_rows`; out only while it
-    /// judges.
-    pub(crate) freed: Option<crate::retention::freed::Table>,
-    /// The re-snapshot table (`retention::resnapshots`), its subjects `Indexes::resnapshots_owed`;
-    /// out only while it judges.
-    pub(crate) resnapshots: Option<crate::retention::resnapshots::Table>,
-    /// The asks table (`sync::missing`), its subjects the held commits and `Indexes::asks`; out
-    /// only while it judges.
-    pub(crate) asks: Option<crate::sync::missing::Table>,
+    /// The tables a transaction's end acts on (`tables`).
+    pub(crate) tables: tables::Tables,
     /// The loose records table (`apply::waits::LooseTable`), judged by `Engine::promote_loose`;
     /// out only while it judges.
     pub(crate) loose_records: Option<crate::apply::LooseTable>,
-    /// The needed table (`retention::needed`), its subjects the things whose record or secrets
-    /// are held and `Indexes::needs_wait`; out only while it judges.
-    pub(crate) needed: Option<crate::retention::needed::Table>,
-    /// The forgotten table (`apply::unindex`), its subjects `Indexes::forgotten`; out only while
-    /// it judges.
-    pub(crate) forgotten: Option<crate::apply::unindex::ForgottenTable>,
-    /// The names table (`retention::names`), its subjects the aspects of
-    /// `Indexes::forgotten_names`; out only while it judges.
-    pub(crate) names: Option<crate::retention::names::Table>,
-    /// The may-write table (`retention::replace`), its subjects `Indexes::cover_waiting`; out
-    /// only while it judges.
-    pub(crate) may_write: Option<crate::retention::replace::Table>,
-    /// The purge-on-replace table (`retention::replace`), its subjects the aspects of
-    /// `Indexes::by_aspect`; out only while it judges.
-    pub(crate) none: Option<crate::retention::replace::NoneTable>,
-    /// The leaving table (`retention::leaving`), its subjects `Indexes::leave_from`; out only
-    /// while it judges.
-    pub(crate) leaving: Option<crate::retention::leaving::Table>,
-    /// The kept references table (`refs::kept`), its subjects the held commits and those with
-    /// rows; out only while it judges.
-    pub(crate) kept_refs: Option<refs::kept::Table>,
-    /// The carriers table (`apply::carriers`), its subjects the pending set and the commits with
-    /// carrier rows; out only while it judges.
-    pub(crate) carriers: Option<crate::apply::carriers::Table>,
     /// The pend verdict of each copy an examination running began on (`pend::examining`), taken
     /// as what it found when it leaves the copy stored (`pend::found`).
     pub(crate) pend_seen: BTreeMap<CommitId, crate::apply::pend::Stands>,
@@ -1309,29 +1270,6 @@ pub struct Core {
 }
 
 impl Core {
-    /// Whether a table acting at a transaction's end may give a key now (`Verdicts::may_be_due`):
-    /// a move between transactions (`Engine::moved_between`) then owes a transaction. The pend
-    /// and loose records tables act outside one (`Engine::settle_outside`).
-    pub(crate) fn tables_may_be_due(&self) -> bool {
-        fn due<T>(t: &Option<T>, f: impl Fn(&T) -> bool) -> bool {
-            t.as_ref().is_some_and(f)
-        }
-        due(&self.drops, |t| t.may_be_due())
-            || due(&self.handed, |t| t.may_be_due())
-            || due(&self.reach_table, |t| t.may_be_due())
-            || due(&self.freed, |t| t.may_be_due())
-            || due(&self.resnapshots, |t| t.may_be_due())
-            || due(&self.asks, |t| t.may_be_due())
-            || due(&self.needed, |t| t.may_be_due())
-            || due(&self.forgotten, |t| t.may_be_due())
-            || due(&self.names, |t| t.may_be_due())
-            || due(&self.may_write, |t| t.may_be_due())
-            || due(&self.none, |t| t.may_be_due())
-            || due(&self.leaving, |t| t.may_be_due())
-            || due(&self.kept_refs, |t| t.may_be_due())
-            || due(&self.carriers, |t| t.may_be_due())
-    }
-
     /// Tests only (`Engine::test_copy`): this state for a copy of the node, inside a
     /// world copy (`osis_base::copying`). Commit listeners are not copied (their owner listens
     /// again); event subscribers neither (`Events`).
@@ -2042,21 +1980,8 @@ impl Core {
             // a verdict table (`memo::Verdicts`): what a rollback restores moves its reads, and a
             // copy given and not acted on is given again until it agrees
             pend: _,
-            drops: _,
-            handed: _,
-            reach_table: _,
-            freed: _,
-            resnapshots: _,
-            asks: _,
+            tables: _,
             loose_records: _,
-            needed: _,
-            forgotten: _,
-            names: _,
-            may_write: _,
-            none: _,
-            leaving: _,
-            kept_refs: _,
-            carriers: _,
             // taken by the examination that put it, within its step
             pend_seen: _,
             holders_named: _,
@@ -2475,39 +2400,13 @@ impl Core {
             sourced_elsewhere: Arc::default(),
             kept_scopes: Default::default(),
             pend: None,
-            drops: None,
-            handed: None,
-            reach_table: None,
-            freed: None,
-            resnapshots: None,
-            asks: None,
+            tables: Default::default(),
             loose_records: None,
-            needed: None,
-            forgotten: None,
-            names: None,
-            may_write: None,
-            none: None,
-            leaving: None,
-            kept_refs: None,
-            carriers: None,
             pend_seen: BTreeMap::new(),
         };
         core.pend = Some(crate::apply::pend::table(&core.ix.pending));
-        core.drops = Some(crate::retention::drops::table(&core.ix.drops));
-        core.handed = Some(crate::retention::handed::table(&core.ix.handed));
-        core.reach_table = Some(tree_refs::table(&core.ix.freed_on));
-        core.freed = Some(crate::retention::freed::table(&core.ix.freed_rows));
-        core.resnapshots = Some(crate::retention::resnapshots::table(&core.ix.resnapshots_owed));
-        core.needed = Some(crate::retention::needed::table(&core.st));
-        core.asks = Some(crate::sync::missing::table(&core.ix));
+        core.tables = tables::Tables::new(&core.st);
         core.loose_records = Some(crate::apply::loose_table(&core.st.loose));
-        core.forgotten = Some(crate::apply::unindex::forgotten_table(&core.ix.forgotten));
-        core.names = Some(crate::retention::names::table(&core.ix.forgotten_names));
-        core.may_write = Some(crate::retention::replace::table(&core.ix.cover_waiting));
-        core.none = Some(crate::retention::replace::none_table(&core.ix.by_aspect));
-        core.leaving = Some(crate::retention::leaving::table(&core.ix.leave_from));
-        core.kept_refs = Some(refs::kept::table(&core.ix.commits, &core.ix.kept_parts));
-        core.carriers = Some(crate::apply::carriers::table(&core.ix.pending, &core.ix.carriers));
         // a load judges at the time it runs
         core.time.set(now);
         core
@@ -3068,7 +2967,7 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
             break;
         }
         // each thing acts at most thrice (a wait noted, then gone or stripped, then its wait dropped)
-        let n = tx.core.needed.as_ref().map_or(0, |t| t.len() as u64);
+        let n = tx.core.tables.needed.as_ref().map_or(0, |t| t.len() as u64);
         guard.round(acted, || (3 * n + 4, format!("{n} things")));
     }
     // what the held changes above moved in the walk is judged here: a transaction leaves the
@@ -3533,7 +3432,7 @@ impl Engine {
     /// ...): a transaction runs where a table acting at a transaction's end may be due, and the
     /// step ends (`step_end`).
     pub(crate) fn moved_between(&mut self) -> Result<()> {
-        match self.core.tables_may_be_due() {
+        match self.core.tables.may_be_due() {
             true => self.run(|_| Ok(())),
             false => self.step_end(),
         }

@@ -111,11 +111,11 @@ fn agrees(st: &State, k: &Part, v: &Option<DropFor>) -> bool {
 /// (`memo::Verdicts::due`), with the verdict. A memory transaction acts on memory parts only (it
 /// writes no durable row): the rest are given again at the next.
 fn due(tx: &mut Tx<'_>) -> Vec<(Part, Option<DropFor>)> {
-    let Some(mut t) = tx.core.drops.take() else { return Vec::new() };
+    let Some(mut t) = tx.core.tables.drops.take() else { return Vec::new() };
     let keys = t.due(tx, |tx, k| tx.core.ix.drops.contains(k), |tx, k| judge(&Judge::of(tx), k), |tx, k, v| agrees(&tx.core.st, k, v));
     let memory_only = tx.txn.is_memory();
     let out = keys.into_iter().filter(|k| !memory_only || tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
-    tx.core.drops = Some(t);
+    tx.core.tables.drops = Some(t);
     out
 }
 

@@ -152,14 +152,14 @@ fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Asked) -> bool {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let mut guard = osis_base::loop_guard::LoopGuard::new("sync::missing::settle");
     loop {
-        let Some(mut t) = tx.core.asks.take() else { return Ok(()) };
+        let Some(mut t) = tx.core.tables.asks.take() else { return Ok(()) };
         if !t.may_be_due() {
-            tx.core.asks = Some(t);
+            tx.core.tables.asks = Some(t);
             return Ok(());
         }
         let due = t.due(tx, |tx, c| tx.core.ix.commits.contains_key(c) || tx.core.ix.asks.contains_key(c), |tx, c| judge(tx.core, c), agrees);
         let out: Vec<(CommitId, Asked)> = due.into_iter().filter_map(|c| t.verdict(&c).map(|v| (c, v))).collect();
-        tx.core.asks = Some(t);
+        tx.core.tables.asks = Some(t);
         if out.is_empty() {
             return Ok(());
         }

@@ -224,13 +224,13 @@ fn forgotten_stays(st: &crate::engine::State, k: &(Tid, osis_base::Ak)) -> bool 
 
 /// The forgotten marks whose verdict says they go (`forgotten_stays`): dropped with their rows.
 pub(crate) fn settle_forgotten(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(mut t) = tx.core.forgotten.take() else { return Ok(()) };
+    let Some(mut t) = tx.core.tables.forgotten.take() else { return Ok(()) };
     if !t.may_be_due() {
-        tx.core.forgotten = Some(t);
+        tx.core.tables.forgotten = Some(t);
         return Ok(());
     }
     let due = t.due(tx, |tx, k| tx.core.ix.forgotten.contains_key(k), |tx, k| forgotten_stays(crate::engine::judge::Judge::of(tx).st(), k), |_, _, stays| *stays);
-    tx.core.forgotten = Some(t);
+    tx.core.tables.forgotten = Some(t);
     for k in due {
         let (tid, ak) = k.clone();
         if !tx.core.ix.forgotten.contains_key(&k) {

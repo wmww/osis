@@ -723,7 +723,7 @@ impl crate::engine::Engine {
     pub(crate) fn trial_sides<T>(&mut self, sides: &[(WriteId, Holder, bool)], f: impl FnOnce(&mut Tx<'_>) -> T) -> Result<T> {
         let waits = self.core.waits.clone();
         let pend = self.core.pend.clone();
-        let drops = self.core.drops.clone();
+        let drops = self.core.tables.drops.clone();
         let queues = self.core.ix.held.queues();
         let mut out = None;
         let r = self.run(|tx| {
@@ -734,7 +734,7 @@ impl crate::engine::Engine {
         });
         self.core.waits = waits;
         self.core.pend = pend;
-        self.core.drops = drops;
+        self.core.tables.drops = drops;
         self.core.ix.held.requeue(queues);
         match (out, r) {
             (Some(v), _) => Ok(v),

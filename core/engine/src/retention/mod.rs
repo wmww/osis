@@ -1398,7 +1398,7 @@ impl Engine {
     /// When a stored copy's pend verdict, a part's drop verdict or an aspect's purge-on-replace
     /// verdict next turns by the time alone (`memo::Verdicts::next`).
     fn verdicts_next(&self) -> Option<u64> {
-        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.drops.as_ref().and_then(|t| t.next())).chain(replace::none_next(&self.core)).chain(leaving::next(&self.core)).min()
+        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.tables.drops.as_ref().and_then(|t| t.next())).chain(replace::none_next(&self.core)).chain(leaving::next(&self.core)).min()
     }
 
     /// When the next retention timer is due (wall ms).
