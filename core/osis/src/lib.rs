@@ -4,10 +4,10 @@
 //!
 //! The data is made of **things**. A thing has an identity (a `Tid`) and any number of **aspects**,
 //! each one typed value under a name like `note:title.0`, so many apps can share one thing and each
-//! read the parts it understands. A thing references others in its values; a node holds what its
-//! node root reaches by strong references.
+//! read the parts it understands. A thing references others in its values.
 //! A running osis with its own store is a **node**, and `Osis` is a handle to one. A node writes as
-//! its own thing, its **node thing** (`node()`), and holds roles as it. A person, an organization or
+//! its own thing, its **node thing** (`node()`), holds roles as it, and holds what its node thing
+//! reaches by strong references. A person, an organization or
 //! a shared space is a thing like any other, holding roles on others; an account (a person's
 //! identity held by a set of nodes) is an arrangement of things a library makes (osis-account).
 //!

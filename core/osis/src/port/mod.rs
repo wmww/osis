@@ -66,8 +66,6 @@ pub mod method {
     pub const MAKE_LINK: u64 = 18;
     /// `[tid] -> link text` (`locator`)
     pub const LOCATOR: u64 = 23;
-    /// `[] -> tid` (`node_root`)
-    pub const NODE_ROOT: u64 = 24;
     /// `[tid, query] -> page` (`backlinks`)
     pub const BACKLINKS: u64 = 5;
     /// `[holder, tid] -> bool` (`holds`)

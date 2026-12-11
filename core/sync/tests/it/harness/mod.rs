@@ -704,7 +704,7 @@ impl World {
     /// A new node paired at admin as a node of node `i`'s account (notes/accounts.md
     /// Pairing, as osis-account's `Account::offer_pairing`/`Offering::accept`): it shows its node
     /// thing's public key record, node `i` grants it and hands back A's locator, which it
-    /// redeems for its node root; then it publishes where it is dialed.
+    /// redeems for its node thing; then it publishes where it is dialed.
     pub fn pair(&mut self, i: usize) -> usize {
         let j = self.add_bare_node();
         let (acc, profile) = (self.node(i).account.expect("an account"), self.node(i).profile);
@@ -715,10 +715,10 @@ impl World {
             r => drop(r.expect("pair")),
         }
         // A's locator, naming where the pairer is dialed: the new node redeems it for its
-        // node root, entering A by its role at the pairer
+        // node thing, entering A by its role at the pairer
         let link = self.locator(i, acc).expect("A's locator");
         self.write(j, |e| e.take_pairing(&acc)).expect("name the account");
-        let root = self.write(j, |e| e.node_root()).expect("a node root");
+        let root = self.engine(j).tid();
         let n = self.node_mut(j);
         assert!(!matches!(n.node.redeem(&link, root), osis_sync::types::Waiting::Never(_)), "A's link redeemed");
         self.deliver(j, Input::Wrote);

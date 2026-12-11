@@ -141,7 +141,7 @@ fn leave_ends_only_own_ways_and_refuses_before_writing() {
     deliver(&alice, &bob);
     let t = bob.commit_with(|w| w.create_held()).unwrap();
     crate::common::grant_shown(&bob, t, alice.author(), Role::Admin, Default::default()).unwrap();
-    { let mut w = alice.write(); w.hold(alice.node_root().unwrap(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = alice.write(); w.hold(alice.node(), t).unwrap(); w.commit().unwrap(); }
     crate::common::told(&bob, &alice, t);
     deliver(&bob, &alice);
     alice.make_link(t, Role::Read, alice.node(), Default::default()).unwrap();
@@ -166,7 +166,7 @@ fn purge_without_the_right_is_refused() {
     let (alice, bob) = alice_knows_bob();
     let g = alice.commit_with(|w| w.create_held()).unwrap();
     crate::common::grant_shown(&alice, g, bob.author(), Role::Write, Default::default()).unwrap();
-    { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
     crate::common::told(&alice, &bob, g);
     let k = || untyped("t:m.0");
     let hers = commit_with(&alice, |w| w.at(g, k()).set(&s("hers"))).stamp.id;
@@ -210,8 +210,8 @@ fn forks_listed_told_and_chosen() {
     crate::common::grant_shown(&a, g, b.author(), Role::Admin, Default::default()).unwrap();
     crate::common::grant_shown(&a, g, c.author(), Role::Read, Default::default()).unwrap();
     // each writes only what it holds
-    { let mut w = b.write(); w.hold(b.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
-    { let mut w = c.write(); w.hold(c.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = b.write(); w.hold(b.node(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = c.write(); w.hold(c.node(), g).unwrap(); w.commit().unwrap(); }
     deliver(&a, &b);
     deliver(&a, &c);
     crate::common::told(&a, &b, g);
@@ -264,13 +264,13 @@ fn the_owners_rule_one_write_through_different_holders_is_one_commit() {
     crate::common::grant_shown(&bob, o, carol.author(), Role::Read, Default::default()).unwrap();
     mesh(&all);
     // Bob holds what he writes (spec/sync-set.md §2 Writing): H, which he acts through, and G
-    { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), h).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.hold(bob.node(), h).unwrap(); w.commit().unwrap(); }
     crate::common::told(&alice, &bob, h);
-    { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
     crate::common::told(&alice, &bob, g);
-    { let mut w = carol.write(); w.hold(carol.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = carol.write(); w.hold(carol.node(), g).unwrap(); w.commit().unwrap(); }
     crate::common::told(&alice, &carol, g);
-    { let mut w = carol.write(); w.hold(carol.node_root().unwrap(), o).unwrap(); w.commit().unwrap(); }
+    { let mut w = carol.write(); w.hold(carol.node(), o).unwrap(); w.commit().unwrap(); }
     crate::common::told(&bob, &carol, o);
     mesh(&all);
     let k = || untyped("t:x.0");
@@ -353,14 +353,14 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     crate::common::grant_shown(&bob, m, alice.author(), Role::Read, Default::default()).unwrap();
     mesh(&all);
     // alice holds the organization she reads
-    { let mut w = alice.write(); w.hold(alice.node_root().unwrap(), m).unwrap(); w.commit().unwrap(); }
+    { let mut w = alice.write(); w.hold(alice.node(), m).unwrap(); w.commit().unwrap(); }
     crate::common::told(&bob, &alice, m);
     mesh(&all);
     let g = alice.commit_with(|w| w.create_held()).unwrap();
     alice.grant(g, m, Role::Write, Default::default()).unwrap();
     crate::common::grant_shown(&alice, g, carol.author(), Role::Read, Default::default()).unwrap();
     mesh(&all);
-    { let mut w = carol.write(); w.hold(carol.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = carol.write(); w.hold(carol.node(), g).unwrap(); w.commit().unwrap(); }
     crate::common::told(&alice, &carol, g);
     mesh(&all);
     assert!(carol.grants(g).unwrap().contains_key(&m), "G's roster shows to its reader");

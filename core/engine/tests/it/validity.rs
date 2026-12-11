@@ -4380,7 +4380,7 @@ fn split_commits_waiting_on_a_path_cost_an_unrelated_write_nothing() {
 
 // A write is never refused or split for its paths (notes/path-form.md), spec/wire.md §4 `Split`: a write making things beside
 // writes reached another way is one commit, never refused: Bob makes X with admin D (through H), Y
-// with his own root and Z with P, each beside a write reached another way. Alice (D's and P's
+// with his node thing and Z with P, each beside a write reached another way. Alice (D's and P's
 // admin) reads each new thing from that commit; Carol, a reader of P, reads Z from it; granted D
 // after, she reads X from what she then syncs.
 #[test]
@@ -4393,10 +4393,10 @@ fn a_write_making_things_beside_writes_reached_another_way_is_one_commit() {
         let x = lp.peers[1].engine.new_thing(&mut m, admin);
         m.set(x, &REG, &s("made")).unwrap();
         m.set(beside, &REG, &s(&format!("beside {n}"))).unwrap();
-        // the node root's strong to Y goes in a commit of its own (spec/sync-set.md §1)
+        // the node thing's strong to Y goes in a commit of its own (spec/sync-set.md §1)
         let before = lp.commit_ids(1).len();
         let id = lp.peers[1].commit(m).unwrap().unwrap();
-        assert_eq!(lp.commit_ids(1).len(), before + 1, "one commit");
+        assert_eq!(lp.commit_ids(1).len(), before + 1 + usize::from(admin == root), "one commit, and the node thing's own");
         assert!(lp.peers[1].engine.header(&id).unwrap().is_split(), "{admin:?}: split");
         made.push(x);
     }
@@ -4733,7 +4733,7 @@ fn the_engine_states_one_path_for_a_creation() {
     let t = new_thing(&mut lp, 0);
     let made = |lp: &LocalPeer, i: usize, t: Tid| lp.peers[i].engine.commit_ids().into_iter().find(|c| lp.peers[i].engine.header(c).is_some_and(|h| h.aspects.iter().any(|a| a.tid == t && a.ak.as_str() == "created.0"))).unwrap();
     let h = lp.peers[0].engine.header(&made(&lp, 0, t)).unwrap();
-    assert_eq!(h.things(), vec![t], "the node root's strong to it goes in a commit of its own (spec/sync-set.md §1)");
+    assert_eq!(h.things(), vec![t], "the node thing's strong to it goes in a commit of its own (spec/sync-set.md §1)");
     assert_eq!(h.path, osis_commit::Paths::One(osis_commit::Path::default()));
     assert_eq!(path_bytes(&h), 18);
     // with a mint admin Bob holds by a grant

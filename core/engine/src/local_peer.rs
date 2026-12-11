@@ -342,11 +342,11 @@ impl Peer {
     }
 
     /// This node keeps the nodes `who` (a contact, a peer it will grant): a strong to each in its
-    /// node root's `holds.0`, so their records stay once received (spec/history.md §12 What a held
+    /// node thing's `holds.0`, so their records stay once received (spec/history.md §12 What a held
     /// thing needs; a strong to a thing it holds no role on enters nothing). One commit; none
     /// when it keeps each already. Whether it wrote.
     pub fn know(&mut self, who: &[osis_base::Tid]) -> Result<bool> {
-        let root = self.engine.node_root().ok_or(crate::error::Error::Misuse("no node root"))?;
+        let root = self.engine.tid();
         let kept: BTreeSet<osis_base::Tid> = self.engine.references_from(&root)?.into_iter().filter(|r| r.kind == osis_base::RefKind::Strong && r.ak.as_str() == "holds.0").map(|r| r.target).collect();
         let mut m = Mutation::new();
         for t in who.iter().filter(|t| **t != self.engine.tid() && !kept.contains(*t)) {
@@ -700,8 +700,7 @@ type Hashed = Arc<Vec<Arc<Sent>>>;
 /// package's hash beside it.
 type Whole = (Sent, Arc<CommitBlob>);
 
-/// Every commit engine `e` holds (applied), packaged whole, but those on its node root
-/// alone (local: no unit carries them, spec/sync-set.md §1), in (`ts`, ID) order, with each
+/// Every commit engine `e` holds (applied), packaged whole, in (`ts`, ID) order, with each
 /// commit's record, hash and things: what `sent_of` trims.
 fn whole_of(e: &mut Engine, m: &SyncMemo) -> Result<Arc<Vec<Arc<Whole>>>> {
     e.memo(&m.whole, &(), |e| {
@@ -715,10 +714,6 @@ fn whole_of(e: &mut Engine, m: &SyncMemo) -> Result<Arc<Vec<Arc<Whole>>>> {
 
 /// Commit `c` packaged whole (`whole_of`).
 fn package_whole(e: &mut Engine, c: &CommitId) -> Result<Option<Arc<Whole>>> {
-    let root = e.node_root();
-    if e.header(c).is_some_and(|h| h.aspects.iter().all(|a| Some(a.tid) == root)) {
-        return Ok(None);
-    }
     let Some((pk, b)) = e.package_with_record(c)? else { return Ok(None) };
     let n = hash_of(&pk);
     let on = b.header.aspects.iter().map(|a| a.tid).collect();
@@ -789,22 +784,21 @@ pub struct Account {
 /// Makes an account on `e`, a node acting for none, as `osis-account`'s `Account::make` does, call
 /// for call on the engine (an `osis::Write` commits as one `Engine::write`): one write minting A
 /// (its mint admin the node) and its profile (its mint admin A), each with its keys, A held by the
-/// node root and named its settings thing, the profile held by A; then the dial entries on A and
+/// node thing and named its settings thing, the profile held by A; then the dial entries on A and
 /// the profile (`Engine::publish_dial_on`). The realm's own aspects (schema/realm.osis), which no
 /// core rule reads, are left out. libs/account's `harness_account_is_laid_out_as_the_librarys`
 /// holds the two to one commit layout.
 pub fn make_account(e: &mut Engine) -> Result<Account> {
     use osis_crdt::{Op, PathOp};
     use osis_schema::core_types as ct;
-    let root = e.node_root().ok_or(crate::Error::Misuse("no node root"))?;
     let node = e.tid();
     let mut m = Mutation::new();
     let thing = m.create_actor(e.thing_record(node, None));
     let profile = m.create_actor(e.thing_record(thing, None));
-    for (holder, t) in [(root, thing), (thing, profile)] {
+    for (holder, t) in [(node, thing), (thing, profile)] {
         m.op(holder, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(osis_base::Value::Strong(t)) })?;
     }
-    m.set(root, &ct::SETTINGS, &osis_base::Weak(thing))?;
+    m.set(node, &ct::SETTINGS, &osis_base::Weak(thing))?;
     m.act_as(node);
     e.write(m)?;
     e.publish_dial_on(&[thing, profile])?;
@@ -901,7 +895,7 @@ impl LocalPeer {
         let a = self.peers[by].engine.settings_thing()?.ok_or(crate::error::Error::Misuse("the pairer acts for no account"))?;
         let (node, keys) = (p.engine.tid(), p.engine.node_keys()?);
         self.peers[by].engine.pair(&a, &node, &keys, osis_base::Role::Admin)?;
-        // `by` hands over A's locator, which `p` redeems for its node root
+        // `by` hands over A's locator, which `p` redeems for its node thing
         let link = self.peers[by].engine.locator(&a, Vec::new())?.ok_or(crate::error::Error::Misuse("the account has no unit"))?;
         p.engine.follow_locator(&link)?;
         p.engine.take_pairing(&a)?;
@@ -975,13 +969,13 @@ impl LocalPeer {
     /// Peer `j` is told of each grant another peer holds to its node thing or account on a thing
     /// its node closure does not hold, as a grantee is handed a locator (spec/permissions.md §2.5:
     /// core tells no grantee; the harness stands in for the telling): it follows the granter's
-    /// locator of the thing and refers to it by a weak from its node root, holding its stub until
+    /// locator of the thing and refers to it by a weak from its node thing, holding its stub until
     /// it holds the thing (a strong). Whether it wrote.
     #[allow(clippy::indexing_slicing)] // indices of the net
     pub fn tell_peer(&mut self, j: usize) -> Result<bool> {
         let me = self.peers[j].engine.tid();
         let holders: Vec<Tid> = std::iter::once(me).chain(self.peers[j].engine.settings_thing()?).collect();
-        let root = self.peers[j].engine.node_root().ok_or(crate::error::Error::Misuse("no node root"))?;
+        let root = me;
         let referred: BTreeSet<Tid> = self.peers[j].engine.references_from(&root)?.into_iter().filter(|r| r.ak.as_str() == "holds.0").map(|r| r.target).collect();
         let mut m = Mutation::new();
         let mut granted = BTreeSet::new();
@@ -1183,14 +1177,14 @@ impl LocalPeer {
         }
     }
 
-    /// Every peer not holding `t` holds it from its node root (`hold_at`).
+    /// Every peer not holding `t` holds it from its node thing (`hold_at`).
     pub fn hold(&mut self, t: Tid) {
         for i in 0..self.peers.len() {
             self.hold_at(i, t);
         }
     }
 
-    /// Peer `i` holds `t` from its node root (`Engine::hold`) unless its node closure does: a
+    /// Peer `i` holds `t` from its node thing (`Engine::hold`) unless its node closure does: a
     /// node keeps what it receives only while something it holds needs it, so a peer a test
     /// shares a thing with holds it, as a real node takes only what it holds.
     #[allow(clippy::panic)] // test harness: a hold that fails fails the test
@@ -1204,12 +1198,10 @@ impl LocalPeer {
         self.peers.get_mut(i)
     }
 
-    /// The IDs of the commits `from` holds (applied) but those on its node root alone: what its
-    /// syncs may send (`packages_for`).
+    /// The IDs of the commits `from` holds (applied): what its syncs may send (`packages_for`).
     pub fn commit_ids(&self, from: usize) -> BTreeSet<CommitId> {
         let Some(p) = self.peers.get(from) else { return BTreeSet::new() };
-        let root = p.engine.node_root();
-        p.engine.commit_ids().into_iter().filter(|id| !p.engine.header(id).is_some_and(|h| h.aspects.iter().all(|a| Some(a.tid) == root))).collect()
+        p.engine.commit_ids().into_iter().collect()
     }
 
     /// What `from` sends a node syncing `t`'s units (as `from` holds them) alone:
@@ -1785,10 +1777,10 @@ impl Engine {
         r
     }
 
-    /// Holds account `a` by a strong from the node root and names it in `settings^.0`: the new
+    /// Holds account `a` by a strong from the node thing and names it in `settings^.0`: the new
     /// node's half of pairing beside redeeming A's locator, by which it reaches A.
     pub fn take_pairing(&mut self, a: &Tid) -> Result<crate::flows::Done> {
-        let root = self.core.node_root.ok_or(crate::error::Error::Misuse("no node root"))?;
+        let root = self.core.tid();
         let mut done = crate::flows::Done::default();
         let mut m = Mutation::new();
         m.op(root, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(osis_base::Value::Strong(*a)) })?;

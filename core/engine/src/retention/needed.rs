@@ -22,7 +22,7 @@
 //! self-removal still waits to seal under, or a
 //! thing whose record what waits under Pending storage awaits (nothing on it applies before its
 //! record: what came for it pends, kept while carried, `apply::carriers`).
-//! Keys held here root nothing: the node itself is needed by its node root (its mint admin). What
+//! Keys held here root nothing: the node thing is held, the node closure's start. What
 //! the sync set follows outside the node closure (a link's K or target, a locator's sharing
 //! point, a found thing and its chain) is rooted while it is, read by the sync set's own rule
 //! (`Root::Redeemed`): the needed table never lets go of a thing whose unit sync follows, so

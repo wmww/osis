@@ -1,9 +1,9 @@
-//! Clients of this node by a secret (notes/client-port.md §3): `clients^.0` on the node root
+//! Clients of this node by a secret (notes/client-port.md §3): `clients^.0` on the node thing
 //! (spec/data-model.md §9, spec/sync-set.md §1) lists a thing per client, by a weak, with
 //! the hash of its bearer secret
 //! and its end. The node mints the thing (minted with the admin `add_client` names, the account where
 //! the node acts for one, like a link's K) and acts as it for the client's session (the client port, spec/wire.md §11.2); what the client may read and write is
-//! that thing's grants, nothing else. Only the node writes its node root: an entry makes the node
+//! that thing's grants, nothing else. Only the node writes its node thing: an entry makes the node
 //! sign as its node thing for the thing it names, so it is no setting a sibling writes (unlike
 //! `caps^.0`, spec/sync-set.md §1: a sibling naming the node thing, or another account of the
 //! node, would sign as the node).
@@ -75,15 +75,15 @@ impl Osis {
         }
         let secret = ClientSecret::generate();
         let entry = secret.entry(until);
-        let root = self.inner.node_root;
+        let root = self.inner.node;
         // Invariant: the node reaches the thing only through `admin` (its path to it, then the
         // thing's record grant: spec/permissions.md §1.4 Path), never by a grant of its own, so the
         // thing acts for `admin` no longer than the node may (a node removed from the account,
         // notes/accounts.md Removing, loses its clients' roles there by the ordinary rules).
-        // The node root holds the thing by a strong, in the transaction minting it
+        // The node thing holds the thing by a strong, in the transaction minting it
         // (spec/sync-set.md §2 Minting a thing)
         let thing = self.engine(|e| {
-            let d = e.node_root().ok_or(osis_engine::Error::Misuse("no node root"))?;
+            let d = e.tid();
             let (ts, _) = e.mint_actors(&[osis_engine::MintAdmin::Thing(admin)], |ts| {
                 let mut m = osis_engine::Mutation::new();
                 for t in ts {
@@ -93,7 +93,7 @@ impl Osis {
             })?;
             ts.first().copied().ok_or(osis_engine::Error::Misuse("one minted"))
         })?;
-        // a commit of the node's own: only it writes its node root (a crash before it leaves a
+        // a commit of the node's own: only it writes its node thing (a crash before it leaves a
         // thing no client can reach, holding nothing)
         self.engine(|e| {
             let mut m = osis_engine::Mutation::new();
@@ -109,7 +109,7 @@ impl Osis {
         if let Some(at) = self.process_at("clients")? {
             return self.forward(&at, crate::port::method::CLIENTS, ());
         }
-        Ok(self.at(self.inner.node_root, ct::CLIENTS).get()?.unwrap_or_default().into_iter().map(|(thing, c)| Client { thing: thing.into(), until: c.until }).collect())
+        Ok(self.at(self.inner.node, ct::CLIENTS).get()?.unwrap_or_default().into_iter().map(|(thing, c)| Client { thing: thing.into(), until: c.until }).collect())
     }
 
     /// Removes a client: its sessions end at once, its thing loses every role it holds, then
@@ -126,7 +126,7 @@ impl Osis {
         if let Some(at) = self.process_at("remove_client")? {
             return self.forward(&at, crate::port::method::REMOVE_CLIENT, (thing,));
         }
-        let node = self.inner.node_root;
+        let node = self.inner.node;
         let Some(e) = self.at(node, ct::CLIENTS).get()?.unwrap_or_default().remove(&osis_base::Weak(thing)) else { return Ok(false) };
         // ended under any clock: one moved back revives no half-removed client
         let ended = Some(Time(0));
@@ -151,7 +151,7 @@ impl Osis {
         if let Some(at) = self.process_at("rotate_client_secret")? {
             return self.forward(&at, crate::port::method::ROTATE_CLIENT_SECRET, (thing,));
         }
-        let node = self.inner.node_root;
+        let node = self.inner.node;
         let e = self.at(node, ct::CLIENTS).get()?.unwrap_or_default().remove(&osis_base::Weak(thing)).ok_or_else(|| Error::Invalid(format!("no client {thing}")))?;
         let secret = ClientSecret::generate();
         let entry = secret.entry(e.until);

@@ -675,7 +675,7 @@ fn setup(seed: u64) -> (LocalPeer, (Vec<Tid>, Tid)) {
     let mut lp = local_peer_off(3, seed, T0);
     lp.sync_all().unwrap();
     let ids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
-    // G's holding strong on the node root in a commit of its own: the root is local (spec/sync-set.md §1)
+    // G's holding strong on the node thing in a commit of its own (spec/sync-set.md §1)
     let mut m = Mutation::new();
     let g = m.create(lp.peers[0].engine.held_record(ids[0]).unwrap());
     m.set(g, &REG, &s("g")).unwrap();
@@ -703,9 +703,9 @@ fn setup(seed: u64) -> (LocalPeer, (Vec<Tid>, Tid)) {
     (lp, (ids, g))
 }
 
-/// A new thing's record (its epochs derived) at peer `by`, held by the node root's strong in a commit of its
+/// A new thing's record (its epochs derived) at peer `by`, held by the node thing's strong in a commit of its
 /// own (spec/sync-set.md §2 Minting a thing), so the commit making it is on it alone. That commit
-/// is on the peer's node root, which no other node syncs: marked `seen`, never played.
+/// is on the peer's node thing, which no other node reads: marked `seen`, never played.
 fn held_record(lp: &mut LocalPeer, by: usize, seen: &mut BTreeSet<CommitId>) -> osis_base::CreationRecord {
     let me = lp.peers[by].engine.tid();
     held_record_of(lp, by, me, seen)
@@ -723,7 +723,7 @@ fn held_record_of(lp: &mut LocalPeer, by: usize, admin: Tid, seen: &mut BTreeSet
 /// Peer `by`'s new thing `t` outside G (its mint admin `by`'s account or node
 /// thing) shared as G is: every other peer and the nodes under test (`reader`, `Played::reader`)
 /// hold it and read it, granted through the flow (`write`: that peer granted write instead).
-/// Each peer's hold is on its node root, which no other node syncs: marked `seen`, never played;
+/// Each peer's hold is on its node thing, which no other node reads: marked `seen`, never played;
 /// the grants are marked `seen` too, as the setup's: each node under test takes them before the
 /// history (`access`, pending until the record comes), as a node is granted a thing before it
 /// fetches it. The grants, which the peers sync among them.
@@ -782,10 +782,10 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
     let mut own: Vec<Vec<CommitId>> = vec![Vec::new(); 3];
     // collects the commits peer `i` made since the last call
     let collect = |lp: &mut LocalPeer, i: usize, seen: &mut BTreeSet<CommitId>, packs: &mut Vec<Package>, authors: &mut Vec<usize>, own: &mut Vec<Vec<CommitId>>| {
-        let roots: BTreeSet<Tid> = lp.peers.iter().filter_map(|p| p.engine.node_root()).collect();
+        let nodes: BTreeSet<Tid> = lp.peers.iter().map(|p| p.engine.tid()).collect();
         for id in lp.peers[i].engine.commit_ids() {
-            // a commit on a node root alone stays at its node: the root is local (spec/sync-set.md §1)
-            let local = lp.peers[i].engine.header(&id).is_some_and(|h| h.aspects.iter().all(|a| roots.contains(&a.tid)));
+            // a node thing's content stays at its node: no other reads it (spec/sync-set.md §1)
+            let local = lp.peers[i].engine.header(&id).is_some_and(|h| h.aspects.iter().all(|a| nodes.contains(&a.tid) && !osis_schema::core_types::is_role_class(a.ak.as_str())));
             if seen.insert(id) && !local {
                 let by = lp.peers[i].engine.header(&id).map(|h| h.author);
                 let author = ids.iter().position(|x| Some(*x) == by);
@@ -934,7 +934,7 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
             Step::New { by, admin: p, write } => {
                 let admin = th(p);
                 let mut m = Mutation::new();
-                // held from the node root (local: in a commit of its own, never played), else
+                // held from the node thing (in a commit of its own, never played), else
                 // from its admin beside its creation
                 let e = &lp.peers[by].engine;
                 let t = if admin == e.tid() || !e.closure_holds(&admin) { m.create(held_record_of(&mut lp, by, admin, &mut seen)) } else { lp.peers[by].engine.new_thing(&mut m, admin) };

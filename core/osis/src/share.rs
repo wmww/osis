@@ -388,19 +388,6 @@ impl ReadOnly {
     pub fn holders(&self, target: Tid) -> Result<Vec<Holder>> {
         self.thing_read(target, "holders", crate::port::method::HOLDERS, crate::watch::Filter::Due(crate::watch::Watch::RoleGraph), move |r| Ok(holders_in(r, target)))
     }
-
-    /// This node's root: the thing holding what this node keeps (`Write::hold(root, t)`: this
-    /// node alone syncs and keeps `t` so) and naming the thing it keeps its settings on
-    /// (`core::SETTINGS`, read by `settings_thing`). Its own: nothing references it, no other
-    /// node reads it, and its writes beside others in a `Write` are a commit of their own in the
-    /// same transaction, so a thing it holds can be made in one write with its strong. In a
-    /// main session, its node's; `Unsupported` for a client's thing.
-    pub fn node_root(&self) -> Result<Tid> {
-        if let Some(at) = self.process_at("node_root")? {
-            return self.forward(&at, crate::port::method::NODE_ROOT, ());
-        }
-        Ok(self.inner.node_root)
-    }
 }
 
 impl Osis {

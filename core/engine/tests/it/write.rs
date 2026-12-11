@@ -20,7 +20,7 @@ fn peer(seed: u64) -> Peer {
 
 // spec/sync-set.md §1, spec/keys.md §1 Epochs and keysets: a new node holds its node thing, minted with its
 // key and with random epochs from its minting: `created.0` holding the key, `keys.0` with a keyset per
-// role and a unit; its node root, minted with admin N, holds a strong to N.
+// role and a unit; the node closure starts at N, and its minting is the node's one commit.
 #[test]
 fn node_identity() {
     let p = peer(0);
@@ -30,9 +30,8 @@ fn node_identity() {
     assert_eq!(rec.key().map(|k| k.0), Some(p.engine.identity().signing().verifying_key().to_bytes()));
     let keys = p.engine.get_typed(&me, &ct::KEYS).unwrap().unwrap();
     assert!([&keys.read, &keys.write, &keys.admin, &keys.sync].iter().all(|k| k.len() == 1), "a keyset per role");
-    let root = p.engine.node_root().unwrap();
-    assert_eq!(p.engine.core.created(&root).and_then(|r| r.mint_admin()), Some(me), "the node root is minted with admin N");
-    assert!(p.engine.get_typed(&root, &ct::HOLDS).unwrap().is_some_and(|h| h.contains(&osis_base::Ref::Strong(osis_base::Strong(me)))), "the node root holds N");
+    assert!(p.engine.closure_holds(&me), "N is in the node closure");
+    assert_eq!(p.engine.commit_ids().len(), 1, "N's minting alone");
     let aspects = p.engine.aspects(&me).unwrap();
     assert!(aspects.contains(&ak("created.0")) && aspects.contains(&ak("keys.0")));
     assert_eq!(p.engine.core.role_now(&me, &me), Some(osis_base::Role::Admin));

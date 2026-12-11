@@ -1333,18 +1333,13 @@ impl Engine {
 
     /// Tests: writes in `m` the strong that holds `t`, minted with admin `admin` (spec/sync-set.md §2
     /// Minting a thing): from `admin` where that is a thing `m` makes or the node holds, else from
-    /// the node root, as for the node thing (its sync unit is itself alone, spec/sync-set.md §1).
+    /// the node thing.
     #[doc(hidden)]
     #[allow(clippy::expect_used)] // tests: an op on a static core aspect
     pub fn hold_where_it_lives(&self, m: &mut Mutation, t: Tid, admin: Tid) {
-        let holder = if admin != self.core.tid() && (m.creates.contains_key(&admin) || m.actors.iter().any(|r| r.tid() == admin) || self.closure_holds(&admin)) {
-            Some(admin)
-        } else {
-            self.core.node_root
-        };
-        if let Some(h) = holder {
-            m.op(h, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(t)) }).expect("holds.0 takes a strong");
-        }
+        let held = m.creates.contains_key(&admin) || m.actors.iter().any(|r| r.tid() == admin) || self.closure_holds(&admin);
+        let holder = if held { admin } else { self.core.tid() };
+        m.op(holder, &ct::HOLDS, PathOp { path: Vec::new(), op: Op::Add(Value::Strong(t)) }).expect("holds.0 takes a strong");
     }
 
     /// The creation record of a new thing whose mint admin is `admin`, ending at `expires`
@@ -1362,33 +1357,33 @@ impl Engine {
 }
 
 /// Commits `m` in `tx` as one commit (`commit_mutation`), the things it mints as actors first
-/// (`acting::mint_actors_in`) and its writes on the node root after, in a commit of their own
-/// where it writes anything else: the root is local, with no unit (spec/sync-set.md §1), so a
-/// commit carrying a shared thing never carries it. The commit of `m`'s other writes, else the
-/// root's; none when it changes nothing.
+/// (`acting::mint_actors_in`) and its writes on the node thing after, in a commit of their own
+/// where it writes anything else (spec/sync-set.md §1): a commit carrying a shared thing never
+/// shows its readers that the node thing was written. The commit of `m`'s other writes, else
+/// the node thing's; none when it changes nothing.
 pub(crate) fn commit_in(tx: &mut Tx<'_>, mut m: Mutation) -> Result<Option<CommitId>> {
     let actors = std::mem::take(&mut m.actors);
     if !actors.is_empty() {
         super::acting::mint_actors_in(tx, actors, &mut crate::flows::Done::default())?;
     }
-    let local = tx.core.node_root.and_then(|r| local_part(&mut m, r));
+    let own = node_part(&mut m, tx.core.tid());
     let id = commit_mutation(tx, m)?;
-    let Some(l) = local else { return Ok(id) };
+    let Some(l) = own else { return Ok(id) };
     let other = commit_mutation(tx, l)?;
     Ok(id.or(other))
 }
 
-/// The writes of `m` on node root `root`, taken out into a mutation of their own where `m` writes
+/// The writes of `m` on node thing `n`, taken out into a mutation of their own where `m` writes
 /// anything else too (`commit_in`).
-fn local_part(m: &mut Mutation, root: Tid) -> Option<Mutation> {
-    let others = m.creates.keys().any(|t| *t != root) || !m.purge.is_empty() || m.aspects.keys().any(|k| k.0 != root);
-    if !others || !m.aspects.keys().any(|k| k.0 == root) {
+fn node_part(m: &mut Mutation, n: Tid) -> Option<Mutation> {
+    let others = m.creates.keys().any(|t| *t != n) || !m.purge.is_empty() || m.aspects.keys().any(|k| k.0 != n);
+    if !others || !m.aspects.keys().any(|k| k.0 == n) {
         return None;
     }
     let mut l = Mutation::new();
     l.acts_for = m.acts_for;
     l.confined = m.confined;
-    let picked: Vec<(Tid, Ak)> = m.aspects.keys().filter(|k| k.0 == root).cloned().collect();
+    let picked: Vec<(Tid, Ak)> = m.aspects.keys().filter(|k| k.0 == n).cloned().collect();
     for k in picked {
         if let Some(a) = m.aspects.remove(&k) {
             l.aspects.insert(k, a);

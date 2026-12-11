@@ -248,30 +248,33 @@ fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them() {
     w.engine(1).check_index();
 }
 
-// spec/sync-set.md §1, §2 (Node closure): a node of an account makes a thing minted with its node
-// thing as admin, held from its node root: the node writes it as itself, holds and reads it, and
-// nothing its sibling holds reaches it, so the sibling never holds it.
+// spec/sync-set.md §1 (Node thing: no thing holds a role on N, so a node reaching N follows it as
+// a stub), §2 (Stubs: none of X's content): node 1, of an account, holds X (minted with its node
+// thing N as admin) by a strong from N, and its sibling's thing Y too. Its sibling, node 2, reads
+// the account, so follows N (on the account's roster) as a stub: it never learns X, opens none of
+// N's content and receives none of N's strong commits. Node 1 reads X.
 #[test]
-fn a_thing_under_the_node_root_stays_on_its_node() {
+fn a_node_things_strongs_reach_no_other_node() {
     let mut w = siblings();
-    let x = w.write(1, |e| {
-        let root = e.node_root().unwrap();
+    let y = make(&mut w, 2, None, "y");
+    w.run();
+    let n = w.engine(1).tid();
+    let (x, held) = w.write(1, |e| {
         let mut m = Mutation::new();
-        let x = m.create(e.thing_record(e.tid(), None));
+        let x = m.create(e.thing_record(n, None));
         m.set(x, &ak(), &Value::Str("mine".into())).unwrap();
-        m.op(root, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
+        m.op(n, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
         e.commit(m).unwrap();
-        x
-    });
-    w.write(1, |e| {
         let mut m = Mutation::new();
-        m.set(x, &ak(), &Value::Str("still mine".into())).unwrap();
-        e.commit(m).unwrap();
+        m.op(n, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(y)) }).unwrap();
+        (x, e.commit(m).unwrap().unwrap())
     });
     w.run();
-    assert!(w.engine(1).closure_holds(&x), "held in the local part");
-    assert_eq!(value(&mut w, 1, &x), Some(Value::Str("still mine".into())));
-    assert!(!w.engine(2).knows(&x), "the sibling never holds it");
+    assert_eq!(value(&mut w, 1, &x), Some(Value::Str("mine".into())), "node 1 reads X");
+    assert_eq!(w.engine(2).sync_set().unwrap().ids.get(&Unit::thing(n)), Some(&Holding::Stub), "node 2 follows N as a stub");
+    assert!(!w.engine(2).knows(&x), "node 2 never learns X");
+    assert!(w.engine(2).get(&n, &ct::HOLDS.name()).ok().flatten().is_none(), "node 2 opens none of N's content");
+    assert!(!w.engine(2).commit_ids().contains(&held), "node 2 receives no commit of N's strongs");
 }
 
 /// Alice (node 0) makes T0 and T1 (`make`: "v1" and "v2"; T1 minted with admin T0 when `of_t0`,

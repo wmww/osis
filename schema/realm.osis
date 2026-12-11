@@ -5,7 +5,7 @@
 //! Nesting, overlap and roles inside a realm are grants between realms.
 //!
 //! A person's account is a realm whose members are the person's nodes, each writing as its node
-//! thing through it; each node names it in its node root's `settings^.0`. It is the person's
+//! thing through it; each node names it in its node thing's `settings^.0`. It is the person's
 //! home: what they make is minted with it as admin and held from its `holds.0`, and their own
 //! state in apps (schema/ui.osis) is on it.
 revision 1;

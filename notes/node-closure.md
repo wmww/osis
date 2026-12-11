@@ -1,9 +1,9 @@
 # The node closure (engine)
-> Summary: How the engine holds spec/sync-set.md §1-§2: the node root, the closure as one spanning tree, how a grant is learned, the minting rule, work counts.
+> Summary: How the engine holds spec/sync-set.md §1-§2: the node thing, the closure as one spanning tree, how a grant is learned, the minting rule, work counts.
 
-Spec: spec/sync-set.md. Checked against its own walk afresh (engine `closure::`). Code: core/engine/src/sync/units.rs (module doc: the structure and its costs), flows/roots.rs, sync/set.rs, retention/release.rs, apply/carriers.rs (module doc: the carrier invariant). Deposits and Stranded: notes/sync-deposits.md.
+Spec: spec/sync-set.md. Checked against its own walk afresh (engine `closure::`). Code: core/engine/src/sync/units.rs (module doc: the structure and its costs), flows/node.rs, sync/set.rs, retention/release.rs, apply/carriers.rs (module doc: the carrier invariant). Deposits and Stranded: notes/sync-deposits.md.
 
-**Principle:** a node holds exactly what its node root reaches by strongs, sync unit by sync unit; the structure is kept by edits, each costing what it changed.
+**Principle:** a node holds exactly what its node thing reaches by strongs, sync unit by sync unit; the structure is kept by edits, each costing what it changed.
 
 ## Design rules
 - **A strong grants nothing.** It says the target belongs to this closure; anyone knowing a tid may write one. Permission is a separate act by someone who may grant, and removing a reference removes nothing.
@@ -31,7 +31,7 @@ Tess: every stored row is attributable to what the node holds, and releasing eve
 Links between owners are counts over acyclic structure (entry → blob `X/`; blob → commit `bp/`, `cb/`; commit → thing; thing or commit → derived rows keyed owner-first), so no walk beyond the closure is needed. Releasing everything also leaves, each bounded: a link's unit while redeemed, role changes under a former grantee's unit for `ROLE_KEEP`, tombstones for `TOMBSTONE_LIFETIME`. Until they go, a declined or removed grant's unit stays read at the grantee (stranded), so work per operation must not walk them (issues/many-units-cost.md). Checked by osis-sync `growth::` (storage after releasing equals a fresh node's).
 
 ## Roots
-- The node root: made at the first start with the node thing (`flows::roots::first_start`; local record `records::NODE_ROOT`), holding a strong to it. The node writes it as its node thing, in commits of its own (a commit writing it beside a shared thing travels with that thing). Minting an account (osis-account) adds the root's strong to the account A.
+- The node thing N, the walk's start: minted at the first start (`flows::node::first_start`), holding the node's strongs. Its writes beside another thing's go in a commit of their own (`engine::write::commit_in`), so no reader of a shared thing sees N's header group; no thing holds a role on N, so other nodes follow it as a stub (its role entries) and its strongs reach no other node (osis-sync `holding::a_node_things_strongs_reach_no_other_node`). Minting an account (osis-account) adds N's strong to the account A.
 - **The walk** (`units::given_by`, `class_of`): one vertex per thing reached by a strong of a thing held read (`Kind::Reach`) or followed as a stub (`Kind::Stub`); a reached thing's class is the node's role there with the secret it gives (`Class`: read, kept in a blind store, stub). Every vertex gives, by its own thing, its mint admin's stub unless the thing is a sharing point (`chain_stub`, `Core::sharing_point`), so stubs chain up the record chain to the first sharing point, and its roster's holders (`holder_stubs`). Own things are followed as stubs like any holder. No contexts, local part, Dependent entry or carriage: a thing is held by its own role, whatever brought it.
 
 ## The structure (`Closure`: an index, built again by an open)
@@ -63,7 +63,7 @@ spec/sync-set.md §2 The node's role. Checked by engine `closure::` hand worlds.
 - Owed writes follow it: `write::writable_split` holds back what goes to a thing not held. Without it an owed addendum on an unheld thing would fail every ingest transaction.
 - Making the next thing costs what it changed: no per-thing or per-unit memo reads a whole unit, a whole permission component (`Timelines::on`/`role`, `Core::bound_to_horizon`), a whole store table, or every unit's body of a commit (`Engine::sync_body`; `Live::may_log` tries S's own entries first). Certificate records are followed per record (`CertRecords`, `Engine::cert_carriers`), and a new leaf's record judges no component's key access. What a thing costs: notes/thing-cost.md. Things an app keeps account-wide and dependent are minted with the account as admin.
 - A peer handed a thing's role commits by `LocalPeer::deliver` alone, tells held (`hold_tells`), neither syncs the thing nor holds an offer, and counts nothing.
-- Test peers enter as real nodes do: a grant tells nobody, so fixtures reach it by a reference (`LocalPeer::refer`, `grant_through`) or a redeemed locator, and `LocalPeer::hold` writes a strong from the receiving node root, so a peer keeps another's thing only held, opened and needed. An observer is given its access before what it reads, since content a node cannot yet open goes at the next need-judgement.
+- Test peers enter as real nodes do: a grant tells nobody, so fixtures reach it by a reference (`LocalPeer::refer`, `grant_through`) or a redeemed locator, and `LocalPeer::hold` writes a strong from the receiving node thing, so a peer keeps another's thing only held, opened and needed. An observer is given its access before what it reads, since content a node cannot yet open goes at the next need-judgement.
 
 ## Not carried
 The write path's warning reads the strongs the write's ops name (`osis_engine::strongs_in`, `Engine::not_held_among`): O(the write). `Engine::not_held` lists the whole node closure's, O(its strongs).

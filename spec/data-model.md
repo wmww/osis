@@ -123,8 +123,8 @@ The core aspects form the core schema, evolving under spec/versioning.md. `schem
 | `addenda.0` | spec/validity.md §2.3 Addenda; read per delta, never as state, and never compacted |
 | `keys.0`, `secrets.0`, `actor.0` | spec/crypto.md §3, spec/keys.md §1 Epochs and keysets; spec/sync-store.md §2; box layouts spec/wire.md §7 |
 | `dial.0` | each node's dial entry by node thing, each node writing its own (spec/sync-set.md §1, spec/sync-opens.md §1) |
-| `settings^.0`, `dial_on^.0` | on the node root (spec/sync-set.md §1) |
-| `clients^.0` | on the node root: the clients it serves, by client thing, each an actor (spec/keys.md §1 Actors) acting by its roles (spec/sync-transport.md §6) |
+| `settings^.0`, `dial_on^.0` | on the node thing (spec/sync-set.md §1) |
+| `clients^.0` | on the node thing: the clients it serves, by client thing, each an actor (spec/keys.md §1 Actors) acting by its roles (spec/sync-transport.md §6) |
 | `caps^.0` | on the thing `settings^.0` names: local policy limiting what peers make a node store unread, absent the defaults (spec/sync-store.md §5) |
 | `retention^.0` | the thing's setting (spec/history.md §3 The setting), with ordinary retention |
 | `purge.0` | what a purge request resetting nothing writes (spec/history.md §8 Purge) |

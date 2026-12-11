@@ -19,7 +19,7 @@ fn base() -> (LocalPeer, Tid) {
     e0.commit(m).unwrap();
     e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     crate::common::told(&mut lp, 0, 1, x);
-    let d1 = lp.peers[1].engine.node_root().unwrap();
+    let d1 = lp.peers[1].engine.tid();
     let mut m = Mutation::new();
     m.op(d1, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(x)) }).unwrap();
     lp.peers[1].engine.commit(m).unwrap();

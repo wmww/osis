@@ -208,7 +208,7 @@ fn two_nodes_remote_watch() {
     // b reads t
     deliver(&b, &a);
     crate::common::grant_shown(&a, t, b.author(), Role::Read, Default::default()).unwrap();
-    { let mut w = b.write(); w.hold(b.node_root().unwrap(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = b.write(); w.hold(b.node(), t).unwrap(); w.commit().unwrap(); }
     crate::common::told(&a, &b, t);
     deliver(&a, &b);
     let (tx, rx) = channel();
@@ -248,7 +248,7 @@ fn an_until_passing_tells_a_roster_watcher() {
     crate::common::grant_shown(&alice, h, bob.author(), osis::Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &carol);
     for t in [g, h, k] {
-        { let mut w = carol.write(); w.hold(carol.node_root().unwrap(), t).unwrap(); w.commit().unwrap(); }
+        { let mut w = carol.write(); w.hold(carol.node(), t).unwrap(); w.commit().unwrap(); }
         crate::common::told(&alice, &carol, t);
     }
     deliver(&alice, &carol);
@@ -827,7 +827,7 @@ fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     // the client a reader of a thing of bob's, so its read keysets carry KEM keys (spec/crypto.md
     // §3): alice may grant it
     bob.grant(thing(&bob), client, Role::Read, Default::default()).unwrap();
-    { let mut w = alice.write(); w.hold(alice.node_root().unwrap(), client).unwrap(); w.commit().unwrap(); }
+    { let mut w = alice.write(); w.hold(alice.node(), client).unwrap(); w.commit().unwrap(); }
     deliver(&bob, &alice);
     crate::common::told(&bob, &alice, client);
     let (grp, t) = (thing(&alice), thing(&alice));
@@ -840,7 +840,7 @@ fn an_until_ending_a_clients_way_in_tells_its_roster_watch() {
     alice.grant(t, grp, Role::Read, osis::GrantOpts::default()).unwrap();
     deliver(&alice, &bob);
     for x in [grp, t] {
-        { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), x).unwrap(); w.commit().unwrap(); }
+        { let mut w = bob.write(); w.hold(bob.node(), x).unwrap(); w.commit().unwrap(); }
         crate::common::told(&alice, &bob, x);
     }
     deliver(&alice, &bob);

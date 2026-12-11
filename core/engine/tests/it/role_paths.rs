@@ -504,7 +504,7 @@ fn a_detached_things_owner_states_a_marked_hop() {
     m.set(t, &REG, &s("before")).unwrap();
     let before = lp.peers[0].commit(m).unwrap().unwrap();
     grant(&mut lp, 0, t, ps[0], grant_of(Role::Admin));
-    // A references T from its own node root: detached from G, T is held by that reference
+    // A references T from its own node thing: detached from G, T is held by that reference
     lp.peers[0].engine.hold(osis_base::Strong(t)).unwrap();
     let mut m = Mutation::new();
     m.set(t, &REG, &s("both routes")).unwrap();

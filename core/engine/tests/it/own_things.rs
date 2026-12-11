@@ -50,7 +50,7 @@ fn a_grant_standing_again_by_an_invalid_removal_gives_its_role_again() {
 // spec/sync-set.md §2 The node's role (a grant is its target's own data: its grants count where the
 // node holds the thing, and a strong is the node's choice to hold it): Alice grants Bob read on
 // X, untold. The grant's commits handed to his node are held as another thing's certificate
-// would be: they name him on X's roster and give no role and no secret of X. Then his node root
+// would be: they name him on X's roster and give no role and no secret of X. Then his node thing
 // strongly references X: X is held, and the same commits give him read, X's secrets and X.
 // Fails with a role read from every held grant write.
 #[test]

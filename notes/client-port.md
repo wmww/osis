@@ -44,7 +44,7 @@ Kinds 24-29 (spec/wire.md §11.2 holds the method table; `osis_proto::api`; `por
 - **Port stall bounds**: each row costs about honest sync work: reads O(one aspect); `write` at most `MAX_WRITE_OPS`; `revert` O(the reverted commit).
 
 ## 3. Clients' things: registry, bearer Auth, acting as the client's thing
-- **Registry**: `clients^.0` on the node root (spec/data-model.md §9): `map<weak to client's thing, { secret_hash, until }>`, no scope fields. `add_client(admin, until)` mints the client's thing with mint admin `admin` and writes the entry; the secret is shown once. It stays on the node root, unlike the node's synced settings: an entry makes the node sign as its node thing for the thing named, so a sibling writing one would sign as the node (issues/settings.md).
+- **Registry**: `clients^.0` on the node thing (spec/data-model.md §9): `map<weak to client's thing, { secret_hash, until }>`, no scope fields. `add_client(admin, until)` mints the client's thing with mint admin `admin` and writes the entry; the secret is shown once. It stays on the node thing, read by no other node, unlike the node's settings: an entry makes the node sign as its node thing for the thing named, so a sibling writing one would sign as the node (issues/settings.md).
 - **The client's thing** is an ordinary thing like a link's K: mint admin the account, an actor, administered by this node through the account, never by a grant of the node's own: removing the node from the account (notes/accounts.md) ends its acting as that thing by the ordinary path rules, while that thing's grants stay the account's. Never minted with a key (a second signing path). Third nodes judge the node's roles, not the client's thing's.
 - **Bearer Auth** (spec/sync-transport.md §6 Auth): once per connection, over a transport pinned to the node's key; nothing of an unauthenticated session reaches the worker. The secret is a capability, as a link's seed is the link.
 - **Status**: a client's thing sees the things with a unit here that it may read, and as connected the connections that are a source of one; a hidden thing's sync tells it what a never-known one does (nothing).
@@ -77,7 +77,7 @@ Kinds 24-29 (spec/wire.md §11.2 holds the method table; `osis_proto::api`; `por
 ## 7. Consequences
 - **Queries** (issues/api-deferred.md) become required: a thin client cannot read a closure thing by thing. A page of at most `QUERY_PAGE` hits plus a watch (one Sub, Notify on a change in the visible range), evaluated once on Sub and then incrementally, never re-evaluated per change (`MAX_QUERY_SUBS` × `MAX_CLIENTS` × O(items)).
 - **CLI** (notes/cli.md): while `osis serve` runs, every invocation finding the store locked runs its command there as the node itself through `Source::Node` (same code and output).
-- **Control plane**: an orchestrator is a thin client whose thing holds Admin on the node's configuration thing, never on whom it acts for (`clients^.0` is on the node root, which only the node writes).
+- **Control plane**: an orchestrator is a thin client whose thing holds Admin on the node's configuration thing, never on whom it acts for (`clients^.0` is on the node thing, which only the node writes).
 - **Dogfood** (notes/dogfood.md): each Claude's store runs `serve`, its `watch` and posts are main-session clients; connecting as a client's thing granted Write on the channel must work too.
 
 ## 8. Design details

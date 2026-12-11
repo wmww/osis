@@ -243,7 +243,7 @@ fn commands_run_through_the_daemon_plan_cli() {
     assert_eq!(ok(&["get", &t, "t:made.0"]).trim(), "true");
     ok(&["unhold", &t]);
     ok(&["hold", &t]);
-    assert!(held.holds(held.node_root().unwrap(), osis::Tid::parse(&t).unwrap()).unwrap());
+    assert!(held.holds(held.node(), osis::Tid::parse(&t).unwrap()).unwrap());
     let read = ok(&["chat", "read", &c]);
     assert!(read.contains(&format!("{one} ")) && read.contains(": one"), "{read}");
     let cursor = read.lines().last().unwrap().strip_prefix("cursor ").unwrap().to_string();

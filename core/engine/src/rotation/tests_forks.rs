@@ -566,15 +566,20 @@ fn a_snapshot_dot_names_no_rotation_commit() {
     assert!(!made.is_empty(), "a holds the write epoch it made");
     // an honest commit on y with no `keys.0` part (so not yet in the snapshot's tables) whose
     // path rests: Bob's write
-    let mut m = Mutation::new();
-    m.set(y, &Ak::new(REG).unwrap(), &Value::Int(7)).unwrap();
-    let g = lp.peers[BOB].engine.commit(m).unwrap().unwrap();
-    send(&mut lp, BOB, A, &[g]);
     lp.peers[A].engine.core.vouch_all = true;
     let ss = lp.peers[A].engine.snapshot(&y, &Ak::new("secrets.0").unwrap()).unwrap().unwrap();
-    lp.peers[A].engine.core.snap_swap = vec![(c.0.to_vec(), g.0.to_vec())];
-    let ks = lp.peers[A].engine.snapshot(&y, &Ak::new("keys.0").unwrap()).unwrap().unwrap();
-    lp.peers[A].engine.core.snap_swap.clear();
+    // the swapped snapshot stays canonical only where g sorts as c does among its dots: Bob
+    // writes again until it does
+    let (g, ks) = (7..40).find_map(|v| {
+        let mut m = Mutation::new();
+        m.set(y, &Ak::new(REG).unwrap(), &Value::Int(v)).unwrap();
+        let g = lp.peers[BOB].engine.commit(m).unwrap().unwrap();
+        send(&mut lp, BOB, A, &[g]);
+        lp.peers[A].engine.core.snap_swap = vec![(c.0.to_vec(), g.0.to_vec())];
+        let ks = lp.peers[A].engine.snapshot(&y, &Ak::new("keys.0").unwrap());
+        lp.peers[A].engine.core.snap_swap.clear();
+        ks.ok().map(|ks| (g, ks.unwrap()))
+    }).unwrap();
     send(&mut lp, A, o, &[r]);
     send(&mut lp, B, o, &[w]);
     send(&mut lp, BOB, o, &raise);

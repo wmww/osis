@@ -370,13 +370,13 @@ codec_struct! {
 /// `dial.0` on any thing: each node's dial entry, by its node thing (spec/sync-set.md §1).
 pub type DialList = BTreeMap<Weak, Dial>;
 pub const DIAL: Aspect<DialList> = Aspect::new("dial.0", &CORE);
-/// `settings^.0` on a node root: the thing holding the node's settings (spec/sync-set.md §1).
+/// `settings^.0` on a node thing: the thing holding the node's settings (spec/sync-set.md §1).
 pub const SETTINGS: Aspect<Weak> = Aspect::new("settings^.0", &CORE);
-/// `dial_on^.0` on a node root: the things the node keeps its dial entry on (spec/sync-set.md §1).
+/// `dial_on^.0` on a node thing: the things the node keeps its dial entry on (spec/sync-set.md §1).
 pub const DIAL_ON: Aspect<BTreeSet<Weak>> = Aspect::new("dial_on^.0", &CORE);
 /// `caps^.0`: each node's caps, by its node thing.
 pub const CAPS: Aspect<BTreeMap<Weak, Caps>> = Aspect::new("caps^.0", &CORE);
-/// `clients^.0`: by client's thing, a strong (the node root holds each client's thing).
+/// `clients^.0` on a node thing: by client's thing, a weak (the node thing holds each client's thing).
 pub const CLIENTS: Aspect<BTreeMap<Weak, Client>> = Aspect::new("clients^.0", &CORE);
 /// `retention^.0`: what the thing keeps of replaced content (spec/history.md §3); fixed retention.
 pub const RETENTION: Aspect<RetentionSetting> = Aspect::new("retention^.0", &CORE);

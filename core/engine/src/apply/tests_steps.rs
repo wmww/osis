@@ -95,7 +95,7 @@ fn reexamined_commit_failing_keeps_nothing() {
 fn two_parts(f: Option<StepFault>) -> (LocalPeer, CommitId) {
     let (mut lp, c) = LocalPeer::cached("apply::tests_steps::two_parts", two_parts_setup);
     lp.peers[1].engine.core.step_fault = f;
-    // the commit alone (peer 0's node root's commits, which peer 1 does not keep, are no sync's)
+    // the commit alone (peer 0's node thing's content commits, which peer 1 does not keep, are no sync's)
     let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     lp.deliver(1, &pk).unwrap();
     (lp, c)

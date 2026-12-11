@@ -161,8 +161,6 @@ pub(crate) struct Inner {
     pub eng: Mutex<Locked>,
     pub dispatch: Dispatch,
     pub node: Tid,
-    /// The node root (spec/sync-set.md §1): this node's strongs and settings.
-    pub node_root: Tid,
     pub limit: usize,
     pub idle_commit: Duration,
     /// `Knobs::text_save`.
@@ -584,7 +582,6 @@ impl Osis {
             }
         }
         let node = engine.tid();
-        let node_root = engine.node_root().ok_or_else(|| Error::Storage("no node root".into()))?;
         let events = engine.subscribe();
         let secret = node_secret(&mut engine, cfg, salt)?;
         let key = secret.public_key();
@@ -608,7 +605,6 @@ impl Osis {
             eng: Mutex::new(locked),
             dispatch,
             node,
-            node_root,
             limit: cfg.app.read_limit,
             idle_commit: cfg.app.idle_commit,
             text_save: cfg.app.internals.text_save.clone(),
@@ -689,8 +685,12 @@ impl ReadOnly {
         ReadOnly { inner, user: true, acting: None, tracking: None }
     }
 
-    /// This node's own thing, the node thing: what it signs as and holds roles as (a thin client:
-    /// its node's).
+    /// This node's own thing, the node thing: what it signs as and holds roles as, and what holds
+    /// what this node keeps (`Write::hold(node(), t)`: this node alone syncs and keeps `t` so) and
+    /// names the thing it keeps its settings on (`core::SETTINGS`, read by `settings_thing`). No
+    /// other node reads it: its readers see its roles alone. Its writes beside others in a
+    /// `Write` are a commit of their own in the same transaction, so a thing it holds can be made
+    /// in one write with its strong. A thin client: its node's.
     pub fn node(&self) -> Tid {
         self.inner.thin.get().map_or(self.inner.node, |t| t.node)
     }
@@ -703,11 +703,10 @@ impl ReadOnly {
     }
 
     /// The thing this node keeps its settings on (its entry in that thing's `core::CAPS`, keyed
-    /// by `node()`), if it names one: `core::SETTINGS` on `node_root()`, written where the node
+    /// by `node()`), if it names one: `core::SETTINGS` on `node()`, written where the node
     /// comes to act for such a thing, as an account library does when it makes or pairs into an
     /// account; none while `node()` holds no grant of write or admin on it (removed from an account, say). On a
-    /// thin client, its node's (which `node_root` does not reach): `Network` when it cannot be
-    /// reached.
+    /// thin client, its node's: `Network` when it cannot be reached.
     pub fn settings_thing(&self) -> Result<Option<Tid>> {
         if !self.has_store() {
             let at = self.locked(|l| l.remotes.first().map(|r| r.addr.clone())).ok_or_else(|| Error::Network("not connected".into()))?;

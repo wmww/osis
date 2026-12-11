@@ -256,7 +256,7 @@ pub(crate) fn big(marker: &str) -> String {
 const SEALED_MARK: &str = "SEALED-MARK-9c41";
 
 // spec/sync-judgement.md §1 (Sealed sections), spec/crypto.md, Deleted stays deleted: bob's commit makes
-// y under t, held from his node root alone, with a value beside a write to x, which alice
+// y under t, held from his node thing alone, with a value beside a write to x, which alice
 // reads through t. She derives y's read secret but does not hold y: of the sealed commit she
 // opens x's section and takes y's record alone, never y's value, and no disk of hers ever holds
 // it. Fails if a node opens the sections of a thing it merely has the secret for.
@@ -265,7 +265,7 @@ fn a_section_of_a_thing_not_held_leaves_nothing_on_disk() {
     let mut lp = LocalPeer::of(vec![forensic_peer(0, &osis_store::Faults::new()), forensic_peer(1, &osis_store::Faults::new())], 0).unwrap();
     let pa = lp.peers[0].engine.tid();
     spread(&mut lp);
-    let d = lp.peers[1].engine.node_root().unwrap();
+    let d = lp.peers[1].engine.tid();
     // a thing minted with admin `admin` held from `from`, its value `v`, beside `also` written "x2"
     let make = |lp: &mut LocalPeer, admin: Tid, from: Tid, v: &str, also: Option<Tid>| {
         let e = &mut lp.peers[1].engine;

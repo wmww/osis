@@ -242,11 +242,11 @@ fn a_commit_set_aside_on_arrival_keeps_its_blobs() {
 fn a_commit_woken_by_an_arrival_faults_alone() {
     let (mut lp, (t, _, _)) = world();
     lp.peers[1].clock.advance(3 * MAX_DRIFT_MS);
-    let d0 = lp.peers[0].engine.node_root().unwrap();
+    let d0 = lp.peers[0].engine.tid();
     let holds = |m: &mut Mutation, from: Tid, to: Tid| {
         m.op(from, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: Vec::new(), op: osis_crdt::Op::Add(Value::Strong(to)) }).unwrap();
     };
-    // w, minted with admin t, held from peer 0's node root alone: outside peer 1's node closure
+    // w, minted with admin t, held from peer 0's node thing alone: outside peer 1's node closure
     let rec = lp.peers[0].engine.thing_record(t, None);
     let mut m = Mutation::new();
     let w = m.create(rec);

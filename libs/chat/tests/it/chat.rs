@@ -42,9 +42,10 @@ fn shown(db: &Osis, c: Tid, id: CommitId) -> (String, bool) {
 #[test]
 fn create_is_one_whole_commit() {
     let db = node(1, &clock());
+    let a = osis_account::Account::make(&db).unwrap().thing();
     let day = std::time::Duration::from_secs(86_400);
     let n = commits(&db);
-    let c = create(&db, &Options { name: "room".into(), purge_by: PurgeBy::Admin, edit: None, disappear: Some(day), retain_copies: false }, db.node()).unwrap();
+    let c = create(&db, &Options { name: "room".into(), purge_by: PurgeBy::Admin, edit: None, disappear: Some(day), retain_copies: false }, a).unwrap();
     assert_eq!(commits(&db), n + 1, "one commit");
     let keys = |db: &Osis, c: Tid| db.engine(|e| e.get_typed(&c, &osis::internals::core_types::KEYS).unwrap().is_some());
     assert!(!keys(&db, c), "epochs derived until shared");
@@ -111,7 +112,7 @@ fn edit_is_own_and_purges_as_the_set_lets() {
         // interim (notes/representation.md Build order): was First entry)
         let link = alice.engine(|e| e.locator(&c, Vec::new())).unwrap().unwrap();
         bob.engine(|e| e.follow_locator(&link)).unwrap();
-        { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), c).unwrap(); w.commit().unwrap(); }
+        { let mut w = bob.write(); w.hold(bob.node(), c).unwrap(); w.commit().unwrap(); }
         let hers = post(&alice, c, "hers");
         deliver(&alice, &bob);
         // what came while the channel's epochs were still derived, which bob could not open, again now he holds
@@ -193,10 +194,10 @@ fn texts(db: &Osis, c: Tid) -> Vec<String> {
 
 // notes/dogfood.md (the shared node), spec/sync-set.md §2 The node's role, spec/links.md §2 Redeeming, spec/links.md §2
 // Redeem: a node of its own account, granted sync on the chat and its link's K by `relay` and told
-// of both by locators, keeps both in a blind store by holding them from its node root; a member
+// of both by locators, keeps both in a blind store by holding them from its node thing; a member
 // joins by the link and syncs both ways with the admin through that node alone, the two never meeting.
 #[test]
-fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
+fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_thing() {
     let c0 = clock();
     let net = ManualNet::new(c0.clone());
     let host = on(&net, 30, &c0);
@@ -212,8 +213,8 @@ fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_root() {
     let k = alice.links().unwrap().into_iter().find(|l| l.target == c).unwrap().id.thing();
     assert_eq!(relay(&alice, c, host_acc.thing()).unwrap(), [c, k]);
     net.run();
-    // the host is told of both by Alice's locators, and holds each from its node root
-    let root = host.node_root().unwrap();
+    // the host is told of both by Alice's locators, and holds each from its node thing
+    let root = host.node();
     for t in [c, k] {
         drive(&net, host.redeem(&alice.locator(t).unwrap(), root)).unwrap();
     }

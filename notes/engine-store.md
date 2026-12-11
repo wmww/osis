@@ -6,7 +6,7 @@ The commit records and local records are the truth; every `node/*` table is an i
 
 ## Local records
 Layouts are in `engine/records.rs` and the module each names. A map of the prefixes:
-- `c/` applied commit records (a head with what this node holds of each part, the header's linked lists, then the blob: a held header is whole in its record, so no open reads list blobs); `t/` creation records; `seed`, `hlc`, `node root`, `blobseq`.
+- `c/` applied commit records (a head with what this node holds of each part, the header's linked lists, then the blob: a held header is whole in its record, so no open reads list blobs); `t/` creation records; `seed`, `hlc`, `blobseq`.
 - Retention (notes/engine-retention-history.md): `v/` gone list, `w/` leftovers, `p/` `pn/` purge requests, `z/` lasting purges, `ro/` re-snapshots owed, `f/` forgotten `ts`, `fn/` forgotten names, `cv/` a forgotten coverer's covers, `fl/` freed links, `dt/` destroyed things, `x/` `xc/` timers, `hr/` `hf/` history rows and cursors (notes/engine-retention-dating.md Rows).
 - Validity and keys: `o/` commits voided by overlapping sessions, `um/` unmakings, `g/` keyset parts, `k/` opened epochs (written from what the transaction changed in the index, never by hand; never re-inferred), `ou/` epochs another's parts were opened under, `cs/` owed read floors, `b/` boxes kept sealed by forgetting, `T/` `K/` timed losses and kept copies (notes/engine-lost-access.md), `cl/` boxes the node's claim reached.
 - Other: `d/` local schemas, `u/` API records, `sides` (notes/forks.md), `i/v` the index's rules tag, `pi/` a paged part's page index, `pc/` pending carriers, `sg/` `su/` `se/` sync-only excerpts and claim-given sync secrets, and the tables kept for sync (notes/sync-facade.md).

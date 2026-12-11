@@ -41,10 +41,10 @@ fn keeps(lp: &mut LocalPeer, t: &Tid) -> bool {
 }
 
 /// A thing minted with the node thing as admin with a value, held by a strong in the
-/// node root D's `holds.0`.
+/// node thing D's `holds.0`.
 fn minted_with_d(lp: &mut LocalPeer) -> Tid {
     let e = &mut lp.peers[0].engine;
-    let d = e.node_root().unwrap();
+    let d = e.tid();
     let mut m = Mutation::new();
     let t = m.create(e.thing_record(e.tid(), None));
     m.set(t, &REG, &s("new")).unwrap();
@@ -66,7 +66,7 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing() {
     assert!(keeps(&mut lp, &t), "held: t keeps its record past the floor");
     assert!(lp.peers[0].engine.commit_ids().contains(&q), "held: the request stays");
     let e = &mut lp.peers[0].engine;
-    let d = e.node_root().unwrap();
+    let d = e.tid();
     let mut m = Mutation::new();
     m.op(d, &ct::HOLDS, holds(t, false)).unwrap();
     m.op(d, &ct::HOLDS, holds(x, false)).unwrap();
@@ -79,7 +79,7 @@ fn a_destroyed_thing_is_held_and_released_as_any_thing() {
 
 // spec/history.md §11 (Destruction: a destroyed thing keeps its record while a held thing needs
 // it: a thing relying on it, by a held creation record naming it mint admin): t, minted with the
-// node as admin and held from D, is u's mint admin; u is held from the node root and granted the
+// node as admin and held from D, is u's mint admin; u is held from the node thing and granted the
 // node admin directly, so it is read on once t is destroyed (a role through t gives no keys,
 // spec/keys.md §2 Closed). t destroyed and released from the node closure keeps its record
 // while u lives; u destroyed and released too, t keeps nothing once the pass ends (it lost its
@@ -93,7 +93,7 @@ fn a_thing_relying_on_a_destroyed_thing_keeps_its_record() {
     lp.peers[0].engine.hold(Strong(u)).unwrap();
     purge(&mut lp, t);
     let e = &mut lp.peers[0].engine;
-    let d = e.node_root().unwrap();
+    let d = e.tid();
     let mut m = Mutation::new();
     m.op(d, &ct::HOLDS, holds(t, false)).unwrap();
     e.commit(m).unwrap();

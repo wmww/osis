@@ -215,7 +215,7 @@ fn an_until_passing_tells_tracked_role_reads() {
     let g = thing(&alice);
     let until = osis::GrantOpts { until: Some(osis::Time(T0 + 60_000)), ..Default::default() };
     crate::common::grant_shown(&alice, g, bob.author(), osis::Role::Read, until).unwrap();
-    { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.hold(bob.node(), g).unwrap(); w.commit().unwrap(); }
     deliver(&alice, &bob);
     crate::common::told(&alice, &bob, g);
     let ((_s1, roles, h1), (_s2, holders, h2)) = (tracked(&bob), tracked(&bob));

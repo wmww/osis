@@ -259,7 +259,7 @@ fn auth(db: &ReadOnly, conn: ConnId, secret: Option<[u8; 32]>, id: [u8; 16]) -> 
 /// The node's own read, whatever `db` acts as (a session's callback checks it).
 fn clients(db: &ReadOnly) -> BTreeMap<Tid, [u8; 32]> {
     let now = db.inner.clock.now_wall_ms();
-    let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.node_root, &osis_schema::core_types::CLIENTS)).ok().flatten().unwrap_or_default();
+    let entries = ReadAs { limit: db.inner.limit, acting: None }.read(db, |r| r.get(db.inner.node, &osis_schema::core_types::CLIENTS)).ok().flatten().unwrap_or_default();
     entries.into_iter().filter(|(_, c)| c.until.is_none_or(|u| u.0 > now.0)).map(|(a, c)| (a.0, c.secret_hash)).collect()
 }
 
@@ -387,7 +387,6 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         }),
         method::MAKE_LINK => on(args, |(t, role, admin, until, single_use): (Tid, crate::Role, Tid, Option<crate::Time>, bool)| h.make_link(t, role, admin, crate::LinkOpts { until, single_use })),
         method::LOCATOR => on(args, |(t,): (Tid,)| h.locator(t)),
-        method::NODE_ROOT => on(args, |()| h.node_root()),
         method::BACKLINKS => on(args, |(t, q): (Tid, crate::BacklinkQuery)| h.backlinks(here(h, t)?, &q)),
         method::HOLDS => on(args, |(holder, t): (Tid, Tid)| h.holds(here(h, holder)?, t)),
         method::RETAINED_COPIES => on(args, |()| h.retained_copies()),

@@ -13,7 +13,7 @@ pub(crate) mod addenda;
 pub mod grants;
 pub(crate) mod links;
 mod create;
-pub(crate) mod roots;
+pub(crate) mod node;
 
 
 pub use grants::{Lowering, Removal};
@@ -511,7 +511,7 @@ impl Engine {
 
     /// Follows a link being redeemed (spec/sync-set.md §4, spec/links.md §2 Redeem): holds its key
     /// L while a followed link names it, and holds K and the link's target as the node closure
-    /// holds what its node root reaches (`sync::units`), each thing unit in the sync set, until
+    /// holds what its node thing reaches (`sync::units`), each thing unit in the sync set, until
     /// `unfollow_link`. Returns L.
     pub fn follow_link(&mut self, link: &osis_blob::ShareLink) -> Result<Tid> {
         let id = Arc::new(Identity::link_key(link.seed.clone(), link.k));
@@ -556,12 +556,12 @@ impl Engine {
         let _ = self.refollow(point.into_iter());
     }
 
-    /// The node root's follow of `ts` moved: the node closure judges them again.
+    /// The node thing's follow of `ts` moved: the node closure judges them again.
     fn refollow(&mut self, ts: impl Iterator<Item = Tid>) -> Result<()> {
         let ts: Vec<Tid> = ts.collect();
         self.run(|tx| {
             for t in ts {
-                tx.core.st.ix.closure.note_followed(tx.core.node_root, t);
+                tx.core.st.ix.closure.note_followed(tx.core.tid(), t);
             }
             Ok(())
         })

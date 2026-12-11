@@ -36,7 +36,7 @@ fn read_credentials() {
     assert!(rc.keys.write.is_some(), "it writes its head");
 }
 
-// spec/data-model.md §9 (`caps^.0`: each node's entry, on the thing its node root's
+// spec/data-model.md §9 (`caps^.0`: each node's entry, on the thing its node thing's
 // `settings^.0` names), spec/sync-store.md §5 (caps).
 #[test]
 fn caps_read_from_the_nodes_entry() {

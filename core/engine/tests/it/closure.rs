@@ -1,4 +1,4 @@
-//! The node closure (spec/sync-set.md §1-§3): what the node root reaches by strongs, sync unit
+//! The node closure (spec/sync-set.md §1-§3): what the node thing reaches by strongs, sync unit
 //! by sync unit, what left it, and what its changes cost.
 
 use crate::common::upkeep;
@@ -11,10 +11,10 @@ use osis_engine::{Engine, Mutation};
 use osis_schema::core_types as ct;
 
 /// Writes (`on`) or removes a strong from `from`'s `holds.0` to `to`.
-/// One person's node (`people(1)`) and its node root D.
+/// One person's node (`people(1)`) and its node thing D.
 fn alone() -> (LocalPeer, Tid) {
     let (lp, _) = people(1);
-    let d = lp.peers[0].engine.node_root().unwrap();
+    let d = lp.peers[0].engine.tid();
     (lp, d)
 }
 
@@ -46,19 +46,18 @@ fn make_actor(e: &mut Engine, admin: Tid, from: Tid) -> Tid {
     t
 }
 
-// spec/sync-set.md §1, §2: a new account's node holds its node root, its node thing (by the node
-// root's strong), the account and the profile. A thing minted with the
+// spec/sync-set.md §1, §2: a new account's node holds its node thing and the account. A thing
+// minted with the
 // account as admin and referenced from it is held in its sync unit; removing the strong takes it out and
 // notes it as left with the sync unit it was in.
 #[test]
 fn the_node_closure_follows_strongs() {
     let (mut lp, ps) = crate::flows::accounts(1);
     let e = &mut lp.peers[0].engine;
-    let (root, d) = (e.node_root().unwrap(), ps[0]);
-    for t in [root, d] {
+    let (n, d) = (e.tid(), ps[0]);
+    for t in [n, d] {
         assert!(e.closure_holds(&t), "{t:?}");
     }
-    assert!(e.closure_holds(&e.tid()), "the node root holds the node thing");
     let x = make(e, d, d);
     assert!(e.closure_holds(&x));
     assert!(e.sync_unit(&d).unwrap().contains(&x));
@@ -146,13 +145,13 @@ fn removal_costs_what_it_held() {
 
 // spec/sync-set.md §2 Not held: X in D's sync unit strongly references Y, a thing this node
 // never got, so D's keys do not open it and nothing else holds it: the strong is named, from X's
-// written strongs and in the whole list; a strong to a held thing is not. So is the node root's
-// strong to a thing never got: the local part holds only things with derived epochs the node opens.
+// written strongs and in the whole list; a strong to a held thing is not. So is the node thing's
+// strong to a thing never got.
 #[test]
 fn a_strong_nothing_carries_is_named() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
-    let (root, d) = (e.node_root().unwrap(), e.node_root().unwrap());
+    let (root, d) = (e.tid(), e.tid());
     let x = make_own(e, d);
     let y = Tid::from_bytes([7; 15]);
     let mut m = Mutation::new();
@@ -182,8 +181,7 @@ fn cut_work(n: usize, m: usize, edit: impl Fn(&mut Engine, Tid, Tid)) -> u64 {
     for _ in 0..n {
         make_own(e, d);
     }
-    // minted with the node thing: the node enters it by its record grant's piece (a thing
-    // minted with the local node root would have no carrier, interim (notes/representation.md Build order): was First entry)
+    // minted with the node thing: the node enters it by its record grant
     let me = e.tid();
     let a = make_actor(e, me, d);
     for _ in 0..m {
@@ -276,8 +274,8 @@ fn try_make(e: &mut Engine, admin: Tid, from: Option<Tid>) -> osis_engine::Resul
 fn a_thing_is_made_only_where_it_is_held() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
-    let (d, p) = (e.node_root().unwrap(), e.tid());
-    assert!(e.closure_holds(&d), "the node root");
+    let (d, p) = (e.tid(), e.tid());
+    assert!(e.closure_holds(&d), "the node thing");
     let (x, u) = (make_actor(e, p, d), make_actor(e, p, d));
     let made = try_make(e, x, Some(x)).unwrap();
     assert!(e.closure_holds(&made));
@@ -306,14 +304,14 @@ fn a_thing_is_made_only_where_it_is_held() {
 fn nested_sharing_holds_what_the_shared_thing_reads() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
-    let (d, p) = (e.node_root().unwrap(), e.tid());
+    let (d, p) = (e.tid(), e.tid());
     let x = make_actor(e, p, d);
     let y = make_actor(e, p, x);
     let b = make(e, y, y);
     e.grant(&y, &x, &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     e.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     let e1 = &mut lp.peers[1].engine;
-    let d1 = e1.node_root().unwrap();
+    let d1 = e1.tid();
     strong(e1, d1, x, true);
     lp.sync_all().unwrap();
     let e1 = &mut lp.peers[1].engine;
@@ -386,7 +384,7 @@ fn a_released_thing_goes_with_its_writes() {
 fn lowered_to_sync_a_thing_is_kept_in_a_blind_store() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
-    let (d, p) = (e.node_root().unwrap(), e.tid());
+    let (d, p) = (e.tid(), e.tid());
     let x = make(e, p, d);
     let reg = crate::common::REG;
     let put = |e: &mut Engine, v: &str| {
@@ -397,7 +395,7 @@ fn lowered_to_sync_a_thing_is_kept_in_a_blind_store() {
     put(e, "before");
     e.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     let e1 = &mut lp.peers[1].engine;
-    let d1 = e1.node_root().unwrap();
+    let d1 = e1.tid();
     strong(e1, d1, x, true);
     lp.sync_all().unwrap();
     let read = |lp: &mut LocalPeer| lp.peers[1].engine.get(&x, &crate::common::ak("t:reg.0")).unwrap();
@@ -433,11 +431,11 @@ fn lowered_to_sync_a_thing_is_kept_in_a_blind_store() {
 fn lowered_to_sync_the_head_keeps_its_write_keys() {
     let (mut lp, ps) = people(2);
     let e = &mut lp.peers[0].engine;
-    let (d, p) = (e.node_root().unwrap(), e.tid());
+    let (d, p) = (e.tid(), e.tid());
     let x = make(e, p, d);
     e.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     let e1 = &mut lp.peers[1].engine;
-    let d1 = e1.node_root().unwrap();
+    let d1 = e1.tid();
     strong(e1, d1, x, true);
     lp.sync_all().unwrap();
     let e = &mut lp.peers[0].engine;
@@ -462,7 +460,7 @@ fn a_take_up_costs_what_the_opener_opens() {
     let work = |n: usize| {
         let (mut lp, _) = people(1);
         let e = &mut lp.peers[0].engine;
-        let (d, p) = (e.node_root().unwrap(), e.tid());
+        let (d, p) = (e.tid(), e.tid());
         let things: Vec<Tid> = (0..n).map(|_| make(e, p, d)).collect();
         let counted = |e: &mut Engine, f: &dyn Fn(&mut Engine)| {
             osis_base::costs::take();
@@ -631,7 +629,7 @@ fn a_part_missing_outside_the_node_closure_keeps_nothing() {
 #[test]
 fn a_commit_needs_the_thing_it_acts_as() {
     let mut lp = crate::common::net(2, 0);
-    let d = lp.peers[0].engine.node_root().unwrap();
+    let d = lp.peers[0].engine.tid();
     let x = crate::common::new_shared(&mut lp, 0);
     let e0 = &mut lp.peers[0].engine;
     let me = e0.tid();
@@ -654,7 +652,7 @@ fn a_commit_needs_the_thing_it_acts_as() {
 fn a_node_writes_only_what_it_holds() {
     let (mut lp, ps) = people(2);
     let e0 = &mut lp.peers[0].engine;
-    let d0 = e0.node_root().unwrap();
+    let d0 = e0.tid();
     let t = make_own(e0, d0);
     e0.grant(&t, &ps[1], &crate::flows::grant_of(osis_base::Role::Write)).unwrap();
     let ids = lp.peers[0].engine.commit_ids();
@@ -666,7 +664,7 @@ fn a_node_writes_only_what_it_holds() {
     m.set(t, &v, &Value::Str("unaccepted".into())).unwrap();
     assert!(matches!(e1.commit(m), Err(osis_engine::Error::NotHeld(x)) if x == t), "not held: refused");
     assert_eq!(e1.commit_ids().len(), before, "nothing applied");
-    let d1 = e1.node_root().unwrap();
+    let d1 = e1.tid();
     let mut m = Mutation::new();
     m.op(d1, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(Value::Strong(t)) }).unwrap();
     m.set(t, &v, &Value::Str("held".into())).unwrap();
@@ -675,17 +673,16 @@ fn a_node_writes_only_what_it_holds() {
 }
 
 // spec/sync-set.md §3 (Nothing of R stays), spec/history.md §12 (What a held thing needs): a node's
-// own things are released whole as another's are. Things minted with the node thing and
-// with the node root as admin, each written and then released, keep no
+// own things are released whole as another's are. Things minted with the node thing as admin
+// (`make_own`, `create_with_admin`), each written and then released, keep no
 // record, secret or part here: their record chains topping at this node keep nothing of them.
 #[test]
 fn own_things_are_released_whole() {
     let (mut lp, _) = people(1);
     let e = &mut lp.peers[0].engine;
-    let root = e.node_root().unwrap();
-    let p = e.tid();
+    let root = e.tid();
     let c = make_own(e, root);
-    let b = e.create_with_admin(&p).unwrap().0;
+    let b = e.create_with_admin(&root).unwrap().0;
     for t in [b, c] {
         let mut m = Mutation::new();
         m.set(t, &crate::common::REG, &crate::common::s("new")).unwrap();
@@ -697,7 +694,7 @@ fn own_things_are_released_whole() {
     for t in [b, c] {
         assert!(e.core.created(&t).is_none(), "{t:?}: its record");
         assert!(!e.held_things_has(&t), "{t:?}: its secrets");
-        // a commit with a part held elsewhere (the strong's, on the node root) keeps its header alone
+        // a commit with a part held elsewhere (the strong's, on the node thing) keeps its header alone
         let held = e.core.on_thing(&t).filter(|c| e.core.ix.commits.get(c).is_some_and(|m| m.view.aspects.iter().enumerate().any(|(i, x)| x.tid == t && m.holds(i)))).count();
         assert_eq!(held, 0, "{t:?}: its parts");
     }
@@ -783,14 +780,14 @@ fn a_strong_in_held_history_holds_its_target_while_the_body_is_held() {
 
 // spec/history.md §12 What a held thing needs: a strong in an ephemeral aspect needs its target as a
 // durable one does, and going loses that need alike. Peer 0 keeps account Q (peer 1) by such a
-// strong on its node root alone; the aspect removed, Q's chain goes at the pass's end.
+// strong on its node thing alone; the aspect removed, Q's chain goes at the pass's end.
 #[test]
 fn an_ephemeral_strong_going_lets_its_target_go() {
     let mut lp = LocalPeer::new_apart(2, 0, crate::common::T0).unwrap();
     let q = lp.peers[1].engine.tid();
     let theirs: Vec<_> = lp.peers[1].engine.commit_ids();
     let e0 = &mut lp.peers[0].engine;
-    let (d0, a) = (e0.node_root().unwrap(), osis_base::Ak::new("t:keep+.0").unwrap());
+    let (d0, a) = (e0.tid(), osis_base::Ak::new("t:keep+.0").unwrap());
     let mut m = Mutation::new();
     m.set(d0, &a, &Value::Strong(q)).unwrap();
     e0.write(m).unwrap();
@@ -859,7 +856,7 @@ fn a_strong_in_held_history_needs_its_target() {
     let q = lp.peers[1].engine.tid();
     let theirs: Vec<_> = lp.peers[1].engine.commit_ids();
     let e0 = &mut lp.peers[0].engine;
-    let d0 = e0.node_root().unwrap();
+    let d0 = e0.tid();
     let t = make_own(e0, d0);
     let keep = osis_schema::History::Keep { until: None, after: Some(10 * 60_000) };
     let mut m = Mutation::new();
@@ -883,7 +880,7 @@ fn a_strong_in_held_history_needs_its_target() {
 #[test]
 fn a_release_keeps_the_leftover_of_a_commit_on_a_thing_still_held() {
     let (mut lp, _) = people(1);
-    let d = lp.peers[0].engine.node_root().unwrap();
+    let d = lp.peers[0].engine.tid();
     let (x, t) = (make_own(&mut lp.peers[0].engine, d), make_own(&mut lp.peers[0].engine, d));
     let now = lp.peers[0].engine.wall().0;
     let mut m = Mutation::new();
@@ -1016,7 +1013,7 @@ fn x_read_at_1() -> (LocalPeer, Tid) {
         let x = e0.new_actor_in(&mut m, ps[0]);
         e0.commit(m).unwrap();
         e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
-        let d1 = lp.peers[1].engine.node_root().unwrap();
+        let d1 = lp.peers[1].engine.tid();
         strong(&mut lp.peers[1].engine, d1, x, true);
         crate::common::told(&mut lp, 0, 1, x);
         let all = lp.peers[0].engine.commit_ids();
@@ -1074,11 +1071,11 @@ fn parts_held(e: &Engine, ids: &BTreeSet<osis_base::CommitId>) -> BTreeMap<osis_
 
 /// Peer 0 makes Y (register "y") and X with mint admin Y (register "x"), and grants peer 1 read on
 /// both; every commit reaches peer 1 (`n` things of its own held first), which holds X by its
-/// node root's strong, and Y too when `y_too`; the pass ends. Y outside peer 1's node closure
+/// node thing's strong, and Y too when `y_too`; the pass ends. Y outside peer 1's node closure
 /// is needed as X's mint admin.
 fn minted_with_y(n: usize, y_too: bool) -> (LocalPeer, Tid, Tid) {
     let (mut lp, ps) = people(2);
-    let d1 = lp.peers[1].engine.node_root().unwrap();
+    let d1 = lp.peers[1].engine.tid();
     for _ in 0..n {
         make_own(&mut lp.peers[1].engine, d1);
     }
@@ -1119,7 +1116,7 @@ fn a_thing_once_in_the_node_closure_holds_as_one_never_in_it() {
     let (mut never, _, y) = minted_with_y(0, false);
     let (mut once, _, _) = minted_with_y(0, true);
     assert_eq!(once.peers[1].engine.get(&y, &reg).unwrap(), Some(Value::Str("y".into())), "held, Y reads");
-    let d1 = once.peers[1].engine.node_root().unwrap();
+    let d1 = once.peers[1].engine.tid();
     strong(&mut once.peers[1].engine, d1, y, false);
     upkeep(&mut once.peers[1].engine);
     let ids: BTreeSet<osis_base::CommitId> = never.peers[0].engine.commit_ids().into_iter().collect();
@@ -1153,7 +1150,7 @@ fn a_thing_entering_again_with_its_record_held_is_pulled_anew() {
     m.set(y, &crate::common::REG, &Value::Str("y".into())).unwrap();
     e0.commit(m).unwrap();
     e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
-    let d1 = lp.peers[1].engine.node_root().unwrap();
+    let d1 = lp.peers[1].engine.tid();
     strong(&mut lp.peers[1].engine, d1, x, true);
     let all = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &all);
@@ -1202,7 +1199,7 @@ fn a_thing_minted_again_with_the_strong_back_is_pulled_anew() {
     m.set(y, &crate::common::REG, &Value::Str("y".into())).unwrap();
     e0.commit(m).unwrap();
     e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
-    let d1 = lp.peers[1].engine.node_root().unwrap();
+    let d1 = lp.peers[1].engine.tid();
     strong(&mut lp.peers[1].engine, d1, x, true);
     let all = lp.peers[0].engine.commit_ids();
     crate::flows::send_carried(&mut lp, 0, 1, &all);
@@ -1374,7 +1371,7 @@ fn a_part_outside_the_node_closure_waits_beside_one_in_it() {
 fn waiting_and_pulling_anew_cost_the_thing_not_the_node_closure() {
     let work = |n: usize| {
         let (mut lp, _, y) = minted_with_y(n, false);
-        let d1 = lp.peers[1].engine.node_root().unwrap();
+        let d1 = lp.peers[1].engine.tid();
         // a source whose view puts Y in a sync unit peer 1 syncs sends its writes whole
         let give = |lp: &mut LocalPeer, c: &osis_base::CommitId| {
             let pk = lp.peers[0].engine.package(c).unwrap().unwrap();
@@ -1443,7 +1440,7 @@ fn record_with_strong(orders: &[&[&str]]) -> Vec<End> {
         e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
         let all = lp.peers[0].engine.commit_ids();
         crate::flows::send_carried(&mut lp, 0, 1, &all);
-        let d1 = lp.peers[1].engine.node_root().unwrap();
+        let d1 = lp.peers[1].engine.tid();
         strong(&mut lp.peers[1].engine, d1, x, true);
         upkeep(&mut lp.peers[1].engine);
         let e0 = &mut lp.peers[0].engine;

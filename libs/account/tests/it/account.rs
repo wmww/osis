@@ -315,18 +315,18 @@ fn a_node_acts_for_the_account_while_it_may_write() {
 }
 
 /// The durable commits `e` holds beyond `before`, in order: each one's kind, author and (thing,
-/// aspect) entries, the node thing and its root named so, the other things by first appearance.
+/// aspect) entries, the node thing named so, the other things by first appearance.
 /// Left out: the realm's own aspects
 /// (schema/realm.osis), which the harness does not write, and a commit of dial entries alone,
 /// which a node writes once it listens (a harness node never does). Then the value each written
 /// aspect ends with, its things named so, but those carrying keys, times or a writer's id (keys,
 /// secrets, sync, created).
 fn layout(e: &mut osis::internals::engine::Engine, before: &[osis::internals::RawCommitId]) -> Vec<String> {
-    let mut names: std::collections::BTreeMap<Tid, String> = [(e.tid(), "node".to_string()), (e.node_root().unwrap(), "root".to_string())].into();
+    let mut names: std::collections::BTreeMap<Tid, String> = [(e.tid(), "node".to_string())].into();
     let mut valued = std::collections::BTreeSet::new();
     let mut out = Vec::new();
     let mut name = |t: Tid| {
-        let n = names.len() - 2;
+        let n = names.len() - 1;
         names.entry(t).or_insert_with(|| format!("t{n}")).clone()
     };
     for id in e.commit_ids().into_iter().filter(|id| !before.contains(id)) {

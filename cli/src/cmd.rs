@@ -300,11 +300,11 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
     match cmd {
         Cmd::Init | Cmd::Pair(PairCmd::Join { .. }) | Cmd::Whoami => whoami(ctx),
         Cmd::Hold { ref t } | Cmd::Unhold { ref t } => {
-            let (root, hold) = (db.node_root()?, matches!(cmd, Cmd::Hold { .. }));
+            let (node, hold) = (db.node(), matches!(cmd, Cmd::Hold { .. }));
             let mut w = db.write();
             for x in t {
                 let x = ctx.tid(x)?;
-                if hold { w.hold(root, x)? } else { w.unhold(root, x)? }
+                if hold { w.hold(node, x)? } else { w.unhold(node, x)? }
             }
             w.commit()?;
             Ok(())

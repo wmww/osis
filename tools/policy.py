@@ -472,6 +472,7 @@ def spec_anchors():
 DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
     "key actor": r"(?i)\bkey[ _-]?actors?\b",
     "account root": r"(?i)\baccount[ _-]?roots?\b",
+    "node root": r"(?i)\bnode[ _-]?roots?\b",
     "account side": r"(?i)\baccount[ _-]?sides?\b",
     "account epoch": r"(?i)\baccount[ _-]?epochs?\b",
     "signing chain": r"(?i)\bsigning[ _-]?chains?\b",
@@ -568,6 +569,7 @@ DEAD_WORDS = {w: re.compile(p, re.A) for w, p in {
 # Files a DEAD_WORDS word stays in until the change its row in issues/deprecated-terms.md (Still in the
 # repo) names lands.
 DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/vision-inconsistencies.md",),
+                 "node root": ("issues/vision-inconsistencies.md",),
                  "signer": ("issues/vision-inconsistencies.md", "notes/terms.md"),
                  "dependent thing": ("core/engine/tests/it/refs.rs", "core/engine/tests/it/validity.rs", "issues/vision-inconsistencies.md",
                                      "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),

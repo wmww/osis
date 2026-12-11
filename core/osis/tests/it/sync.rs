@@ -394,7 +394,7 @@ fn the_publics_grant_round_trip() {
 // spec/links.md §5 Redeeming a locator: the joiner's strong is written once this node reaches the
 // target, also where it reached it before the redeem. B reads S by a locator; H, a holder on S's
 // roster, is followed there as a stub, and B learns its own read on H with it; redeeming H's
-// locator then makes B's node root hold H.
+// locator then makes B's node thing hold H.
 #[test]
 fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
     use osis::GrantOpts;
@@ -413,7 +413,7 @@ fn a_locator_of_a_thing_reached_already_is_held_by_its_joiner() {
         a.grant_keys(t, &keys, Role::Read, GrantOpts::default()).unwrap();
     }
     a.grant(s, h, Role::Read, GrantOpts::default()).unwrap();
-    let root = b.node_root().unwrap();
+    let root = b.node();
     assert_eq!(drive(&net, b.redeem(&a.locator(s).unwrap(), root)).unwrap(), s);
     net.run();
     assert_eq!(b.role_on(h).unwrap(), Some(Role::Read), "B reaches H before redeeming its locator");

@@ -109,11 +109,12 @@ impl Engine {
 
     /// Sets the sync units the handle reads and writes at another node (spec/sync-set.md §4):
     /// `elsewhere`, of which those also in `moving_back` (moving back, catching up) sync here; the
-    /// others `sync_things` walks no path through, the node root aside: it is never away. A
+    /// others `sync_things` walks no path through, the node thing aside: it is never away. A
     /// client of this node reads nothing of any of them (`readable_by`). Between transactions.
     pub fn set_sourced(&mut self, elsewhere: BTreeSet<Tid>, moving_back: &BTreeSet<Tid>) -> Result<()> {
-        let away: BTreeSet<Tid> = elsewhere.difference(moving_back).filter(|g| Some(**g) != self.core.node_root).copied().collect();
-        self.core.st.ix.closure.set_away(self.core.node_root, away)?;
+        let n = self.core.tid();
+        let away: BTreeSet<Tid> = elsewhere.difference(moving_back).filter(|g| **g != n).copied().collect();
+        self.core.st.ix.closure.set_away(n, away)?;
         self.core.sourced_elsewhere = std::sync::Arc::new(elsewhere);
         self.moved_between()
     }
@@ -605,7 +606,7 @@ impl Engine {
         Ok(self.unit_head(&s.tid)?.map(|_| s.tid))
     }
 
-    /// The thing holding this node's settings (spec/sync-set.md §1): the one its node root's
+    /// The thing holding this node's settings (spec/sync-set.md §1): the one its node thing's
     /// `settings^.0` names, written only by this node, while its node thing holds a grant of
     /// write or admin on it (acts for it).
     pub fn settings_thing(&mut self) -> Result<Option<Tid>> {
@@ -613,11 +614,11 @@ impl Engine {
         Ok(self.core.grant_now(&t, &self.core.tid()).is_some_and(|e| e.role >= Role::Write).then_some(t))
     }
 
-    /// The thing this node's root's `settings^.0` names, whatever this node holds of it: where a
+    /// The thing its node thing's `settings^.0` names, whatever this node holds of it: where a
     /// node paired to an account keeps its settings before it enters it (notes/accounts.md).
     pub fn settings_named(&mut self) -> Result<Option<Tid>> {
-        let Some(root) = self.core.node_root else { return Ok(None) };
-        Ok(self.get_typed(&root, &ct::SETTINGS)?.map(|w| w.0))
+        let n = self.core.tid();
+        Ok(self.get_typed(&n, &ct::SETTINGS)?.map(|w| w.0))
     }
 
     /// This node's caps: its node thing's entry in the `caps^.0` of the thing holding its

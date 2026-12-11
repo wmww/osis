@@ -74,7 +74,7 @@ fn a_paired_node_pairs_another() {
     let mut w = crate::harness::siblings();
     let n = w.pair(2);
     w.run();
-    assert!(w.engine(n).node_root().is_some());
+    assert_eq!(w.engine(n).settings_thing().unwrap(), w.node(1).account, "the third node acts for the account");
 }
 
 // spec/keys.md §17 (Granted without history), §17 (Passing on: floors), notes/history-less-grant.md (What

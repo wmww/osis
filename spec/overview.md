@@ -161,7 +161,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Must-hold**, **may-hold**, **must-not-hold**, **required set**: a node's judgement of each body at a unit (spec/sync-judgement.md §3).
 - **Names**: the grant writes a rotation's rotator held that took holders down (spec/keys.md §6).
 - **Node**: a running osis instance with its own key and store (spec/sync.md §2).
-- **Node closure**: what a node holds, reached from its node root by strongs (spec/sync-set.md §2).
+- **Node closure**: what a node holds, reached from its node thing by strongs (spec/sync-set.md §2).
 - **Node log**, **cursor**: a store's one sequence of entry events, and a sealed position in it (spec/sync-streams.md §3).
 - **Open fork**, **side**, **trust set**: a lowering whose trust would change a node's reading, the lowerings a node sides with (spec/validity.md §5).
 - **Open**: a sharing point opened on a connection, at sync or read (spec/sync-opens.md §4).

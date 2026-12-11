@@ -324,11 +324,11 @@ impl crate::Osis {
     /// Publishes where this node is dialed after it listened under `key` at `addrs` (spec/sync-transport.md
     /// §3, §5 Key change; spec/sync-set.md §1): its entry, listing each `peer://`
     /// listener's global addresses (an unspecified one standing for `routes`) and relays, in the
-    /// dial lists of the things its node root's `dial_on^.0` names. A failed write is
+    /// dial lists of the things its node thing's `dial_on^.0` names. A failed write is
     /// published again at the next listen.
     pub(crate) fn publish_dial(&self, key: [u8; 32], addrs: &[osis_blob::Address], routes: &[std::net::IpAddr]) {
         let items: Vec<String> = addrs.iter().flat_map(|a| osis_transport::p2p::peer_url_items(&a.url, routes)).collect();
-        let root = self.inner.node_root;
+        let root = self.inner.node;
         let _ = self.engine(|e| {
             let on: Vec<Tid> = e.get_typed(&root, &osis_schema::core_types::DIAL_ON)?.unwrap_or_default().into_iter().map(|w| w.0).collect();
             e.publish_dial(key, items, &on)

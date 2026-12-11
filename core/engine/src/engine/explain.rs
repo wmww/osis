@@ -32,9 +32,7 @@ pub struct Row {
 
 /// `t` with what it is to this node, if anything.
 fn label(core: &Core, t: &Tid) -> String {
-    let what = if core.node_root == Some(*t) {
-        " (node root)"
-    } else if core.tid() == *t {
+    let what = if core.tid() == *t {
         " (node thing)"
     } else if core.link_keys.contains_key(t) {
         " (a held link key)"
@@ -243,7 +241,7 @@ impl Engine {
 
     /// Debug builds: why `t` is still held, from the retention rule's own needs
     /// (`retention::needed::search`): rooted (in the node closure, by its path of strongs from
-    /// the node root and their contexts, or otherwise), the chain of needs to the first rooted
+    /// the node thing and their contexts, or otherwise), the chain of needs to the first rooted
     /// thing, or that nothing rooted needs it and which judgement it waits for.
     #[doc(hidden)]
     pub fn why_kept(&mut self, t: &Tid) -> String {
@@ -333,7 +331,7 @@ impl Engine {
         let ix = &self.core.ix;
         let mut known: BTreeSet<Tid> = ix.commits.values().flat_map(|m| m.view.aspects.iter().map(|a| a.tid)).collect();
         known.extend(ix.closure.things().copied().chain(ix.closure.left().keys().copied()).chain(ix.held.things().copied()).chain(ix.secrets.keys().copied()).chain(ix.kept.keys().copied()));
-        known.extend(self.core.node_root);
+        known.insert(self.core.tid());
         let mut out = Vec::new();
         for (k, v) in rows {
             let fam = family(&k);

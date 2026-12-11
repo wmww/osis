@@ -954,10 +954,10 @@ impl Engine {
     }
 
     /// Whether this node publishes a `dial.0` entry (a reader can pull from it,
-    /// spec/sync-judgement.md §4 Own store; `publish_dial`: its node root's list keeps it).
+    /// spec/sync-judgement.md §4 Own store; `publish_dial`: its node thing's list keeps it).
     pub fn publishes_dial(&mut self) -> Result<bool> {
-        let Some(root) = self.core.node_root else { return Ok(false) };
-        Ok(self.get_typed(&root, &osis_schema::core_types::DIAL)?.is_some_and(|d| !d.is_empty()))
+        let n = self.core.tid();
+        Ok(self.get_typed(&n, &osis_schema::core_types::DIAL)?.is_some_and(|d| !d.is_empty()))
     }
 
     /// The nodes this node may dial for S (spec/sync-opens.md §1 Whom to dial), each at the

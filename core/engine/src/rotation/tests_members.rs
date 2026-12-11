@@ -1774,7 +1774,7 @@ fn destroyed_world() -> (LocalPeer, Tid, Tid, Tid, Tid) {
     lp.peers[0].commit(m).unwrap();
     let x = sealable_actor(&mut lp, 0);
     let g = sealable_actor(&mut lp, 2);
-    // the granters keep the nodes they grant (a strong from the node root): nothing else
+    // the granters keep the nodes they grant (a strong from the node thing): nothing else
     // needs another account's node
     let (n1, n3) = (lp.peers[1].engine.tid(), lp.peers[3].engine.tid());
     lp.peers[0].know(&[n1]).unwrap();

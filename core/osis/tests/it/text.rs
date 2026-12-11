@@ -373,7 +373,7 @@ fn text_session_refused_commit_keeps_edits() {
         deliver(&alice, &bob);
         bob.settle();
     };
-    { let mut w = bob.write(); w.hold(bob.node_root().unwrap(), t).unwrap(); w.commit().unwrap(); }
+    { let mut w = bob.write(); w.hold(bob.node(), t).unwrap(); w.commit().unwrap(); }
     role(osis::Role::Read);
     crate::common::told(&alice, &bob, t);
     let s = open(&bob, t, &k);

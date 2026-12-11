@@ -26,7 +26,8 @@ Each line: the retired sense, what stands in its place, where it lives. A word m
 - **revoke**, **revocation** (refused, but the lines Still in the repo names): a **removal**; a link is **ended** (`Osis::end_link`).
 - **rights**, the **right to** an act, where a role is meant (refused): the **role**, named (notes/terms.md, Right).
 - **key actor** (refused): a thing minted with a key (spec/keys.md §1 Epochs and keysets).
-- **account root** (refused): an **account**, an ordinary thing (notes/accounts.md); a node's **node root** (spec/sync-set.md §1).
+- **account root** (refused): an **account**, an ordinary thing (notes/accounts.md); a node's **node thing** (spec/sync-set.md §1).
+- **node root** (refused; vision/abstract-model.md still uses it, issues/vision-inconsistencies.md), a second local thing per node holding its strongs: the **node thing**, which holds the node's roles and its strongs (spec/sync-set.md §1).
 - **client actor**, **main actor**, **own actor**, **link actor** (refused): a client's thing, the node itself, a node's own things, a link's thing (notes/terms.md, API words).
 - `UnknownActor` (refused), **actor** for a holder, a link's thing or a lost thing: `UnknownKeys`, `HolderKind::Thing`, `Holder::thing`, `LinkId::thing`, `LostAccess::thing`.
 - **actor** for a part played in a commit (refused: "through an actor", "foreign actor", "reading-only actor"): the commit's **path** (notes/terms.md, Actor).

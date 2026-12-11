@@ -1268,8 +1268,6 @@ pub struct Core {
     pub(crate) closure_follow: crate::sync::units::Follow,
     /// `Engine::sync_unit` per thing (`memo`).
     pub(crate) unit_of: memo::Memo<Tid, Arc<BTreeSet<Tid>>>,
-    /// This node's node root (spec/sync-set.md §1), from its first start (`records::NODE_ROOT`).
-    pub(crate) node_root: Option<Tid>,
     /// The things the running transaction's own commits made or wrote, each held at its end as
     /// it says (spec/sync-set.md §2 Writing, Minting a thing).
     pub(crate) wrote_on: Vec<Written>,
@@ -2027,7 +2025,6 @@ impl Core {
             caught_up: _,
             unit_of: _,
             closure_follow: _,
-            node_root: _,
             part_bounds: _,
             tree_roots: _,
             departures: _,
@@ -2407,7 +2404,6 @@ impl Core {
             caught_up: memo::Memo::new("sync: caught up"),
             closure_follow: Default::default(),
             unit_of: memo::Memo::new("sync: unit of"),
-            node_root: None,
             wrote_on: Vec::new(),
             sourced_elsewhere: Arc::default(),
             kept_scopes: Default::default(),
@@ -3177,8 +3173,7 @@ impl Engine {
         Engine { instance: INSTANCES.fetch_add(1, std::sync::atomic::Ordering::Relaxed), store, store_rng, blobs, blob_stamps: Default::default(), blob_seq: 1, blobs_unsettled: false, failed_seen: (0, 0), taken_failed: false, depth: 0, loads: 0, rng, core: Core::new(id, (clock.now_wall_ms().0, clock.mono()), session, expiring, rows), eph: crate::ephemeral::Eph::default(), clock, cfg, #[cfg(debug_assertions)] index_unchecked: false, #[cfg(debug_assertions)] verdicts_unchecked: false, #[cfg(debug_assertions)] changed_since_whole: 0, #[cfg(debug_assertions)] rolled_back: false, #[cfg(debug_assertions)] pasts: Default::default(), #[cfg(debug_assertions)] last_tx_wall: None, #[cfg(debug_assertions)] loading: false, #[cfg(test)] index_poked: false, #[cfg(debug_assertions)] check_every_tx: false }
     }
 
-    /// A new node over an empty backend: a fresh signing key, its node thing and node root
-    /// (`bootstrap`).
+    /// A new node over an empty backend: a fresh signing key and its node thing (`bootstrap`).
     pub fn create(backend: Box<dyn Backend>, root: Box<dyn RootStorage>, blobs: Arc<dyn osis_store::Ciphertext>, cfg: Config, clock: Arc<dyn Clock>, mut rng: Box<dyn osis_crypto::NodeRng>) -> Result<Engine> {
         let store = Store::create(backend, root, cfg.store, &mut *rng)?;
         let mut seed = [0u8; 32];
@@ -3212,12 +3207,7 @@ impl Engine {
         let s: [u8; 32] = s.try_into().map_err(|_| Error::Corrupt("seed"))?;
         let nonce: [u8; 32] = nonce.try_into().map_err(|_| Error::Corrupt("seed"))?;
         let id = Identity::node(osis_crypto::Secret32::from_bytes(s), nonce);
-        let node_root = {
-            let mut txn = store.transaction(&mut store_rng)?;
-            txn.get_local(records::NODE_ROOT)?.map(|b| <[u8; osis_base::format::TID_LEN]>::try_from(b.as_slice()).map(Tid::from_bytes).map_err(|_| Error::Corrupt("node root"))).transpose()?
-        };
         let mut e = Engine::over(store, store_rng, blobs, cfg, clock, rng, id);
-        e.core.node_root = node_root;
         e.load()?;
         Ok(e)
     }
@@ -3285,9 +3275,9 @@ impl Engine {
         Ok(())
     }
 
-    /// The node's first start (`flows::roots::first_start`).
+    /// The node's first start (`flows::node::first_start`).
     fn bootstrap(&mut self) -> Result<()> {
-        self.run(crate::flows::roots::first_start)
+        self.run(crate::flows::node::first_start)
     }
 
     /// Registers an app schema: typed views of its AKs for undo and large-value write-back
@@ -3723,7 +3713,6 @@ impl Engine {
         // loose records are carried by sync's entries, with the table judging them
         fresh.loose = std::mem::take(&mut self.core.loose);
         fresh.loose_records = self.core.loose_records.take();
-        fresh.node_root = self.core.node_root;
         // states loaded as stored: still unchecked
         #[cfg(debug_assertions)]
         {
@@ -3731,7 +3720,7 @@ impl Engine {
             fresh.unchecked_rows.extend(std::mem::take(&mut self.core.unchecked_rows));
         }
         // and so is what the sync set's walk takes no path through: the fresh closure is built with the same things away
-        fresh.ix.closure.set_away(None, self.core.ix.closure.away().iter().copied().collect())?;
+        fresh.ix.closure.set_away(self.core.tid(), self.core.ix.closure.away().iter().copied().collect())?;
         self.core = fresh;
         let r = {
             let txn = self.store.transaction(&mut self.store_rng)?;

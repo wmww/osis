@@ -29,7 +29,7 @@ fn give_parts(lp: &mut LocalPeer, c: &CommitId, keep: impl Fn(Tid) -> bool) {
     lp.peers[1].receive(&bytes, pk.blobs.clone()).unwrap();
 }
 
-/// Peer 0 makes X and grants peer 1 read on it; peer 1 holds X by its node root.
+/// Peer 0 makes X and grants peer 1 read on it; peer 1 holds X by its node thing.
 fn base() -> (LocalPeer, Tid) {
     base_n(2).0
 }
@@ -42,7 +42,7 @@ fn base_n(n: usize) -> ((LocalPeer, Tid), Vec<Tid>) {
     e0.commit(m).unwrap();
     e0.grant(&x, &ps[1], &crate::flows::grant_of(osis_base::Role::Read)).unwrap();
     crate::common::told(&mut lp, 0, 1, x);
-    let d1 = lp.peers[1].engine.node_root().unwrap();
+    let d1 = lp.peers[1].engine.tid();
     let mut m = Mutation::new();
     strong_m(&mut m, d1, x);
     lp.peers[1].engine.commit(m).unwrap();
@@ -312,9 +312,9 @@ fn waiting_on_w(expiring: bool, aside: bool) -> (LocalPeer, Tid, Tid, CommitId, 
     (lp, x, w, c, exp)
 }
 
-/// Peer 1 holds W from its node root: W enters its node closure, what it pulls anew given.
+/// Peer 1 holds W from its node thing: W enters its node closure, what it pulls anew given.
 fn enter(lp: &mut LocalPeer, w: Tid) {
-    let d1 = lp.peers[1].engine.node_root().unwrap();
+    let d1 = lp.peers[1].engine.tid();
     let mut m = Mutation::new();
     strong_m(&mut m, d1, w);
     lp.peers[1].engine.commit(m).unwrap();
@@ -363,7 +363,7 @@ fn a_purged_part_waiting_outside_joins_once_its_thing_enters() {
     let p = lp.peers[0].engine.commit(m).unwrap().unwrap();
     let pk = lp.peers[0].engine.package(&p).unwrap().unwrap();
     assert_eq!(lp.deliver(1, &pk).unwrap(), osis_engine::Ingested::Applied(p));
-    let d1 = lp.peers[1].engine.node_root().unwrap();
+    let d1 = lp.peers[1].engine.tid();
     let mut m = Mutation::new();
     strong_m(&mut m, d1, w);
     lp.peers[1].engine.commit(m).unwrap();

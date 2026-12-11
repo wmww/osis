@@ -1,11 +1,11 @@
-//! The node closure (spec/sync-set.md §2): what the walk from the node root by strongs reaches,
+//! The node closure (spec/sync-set.md §2): what the walk from the node thing by strongs reaches,
 //! each thing held as the node's role there gives it (read, kept in a blind store, or a stub), and the
 //! stubs the node follows to judge that role.
 //!
-//! One structure holds it (`Closure`): a spanning tree over vertices rooted at the node root, a
+//! One structure holds it (`Closure`): a spanning tree over vertices rooted at the node thing, a
 //! vertex a thing reached by a strong (`Kind::Reach`) or a thing followed as a stub alone
 //! (`Kind::Stub`). A vertex's out-list (`given_by`) is what the walk takes from it: from a thing
-//! held read (the node root among them), each target of its strongs whose record the node holds;
+//! held read, each target of its strongs whose record the node holds;
 //! from every vertex whose record is held, a stub included, its record chain up to its first
 //! sharing point and the holders at sync or above on its roster whose record is held, as stubs.
 //! A strong's target or a holder whose record is not held is wanted (`unknown`). A reached
@@ -55,7 +55,7 @@ pub enum Class {
     Stub,
 }
 
-/// A spanning tree over held vertices rooted at the node root, its grants the closure's out-lists
+/// A spanning tree over held vertices rooted at the node thing, its grants the closure's out-lists
 /// (`Grants`). Two follow the same out-lists: the node closure's, and the sync set's, where a
 /// grant on a thing sourced at another node leads nowhere (spec/sync-set.md §4).
 #[derive(Clone, Debug, Default)]
@@ -435,7 +435,7 @@ impl Closure {
         self.left.get(t).copied()
     }
 
-    /// The things on `t`'s path in the node closure's tree, from `t` up to the node root.
+    /// The things on `t`'s path in the node closure's tree, from `t` up to the node thing.
     pub(crate) fn path_of(&self, t: &Tid) -> Vec<Tid> {
         let mut out = vec![*t];
         let mut at = (Kind::Reach, *t);
@@ -513,7 +513,7 @@ impl Closure {
     }
 
     /// Tests and debugging (`Engine::why_kept`): the node closure's tree path to `t`, from the
-    /// node root, by one vertex of it.
+    /// node thing, by one vertex of it.
     #[cfg(debug_assertions)]
     pub(crate) fn path(&self, t: &Tid) -> Option<Vec<Vx>> {
         let ks = self.tree.held.get(t)?;
@@ -584,12 +584,10 @@ impl Closure {
         }
     }
 
-    /// The node root's follow of `t` (a link or locator being redeemed) moved: judged again as a
-    /// strong of the root appearing or going.
-    pub(crate) fn note_followed(&mut self, root: Option<Tid>, t: Tid) {
-        if let Some(r) = root {
-            self.note_row(r, t);
-        }
+    /// The node thing `n`'s follow of `t` (a link or locator being redeemed) moved: judged again
+    /// as a strong of `n` appearing or going.
+    pub(crate) fn note_followed(&mut self, n: Tid, t: Tid) {
+        self.note_row(n, t);
     }
 
     /// The held vertices.
@@ -722,14 +720,13 @@ impl Closure {
     /// Sets the things the sync set's walk takes no path through (spec/sync-set.md §4 Sourced
     /// away), between transactions: each thing sourced away detaches its vertices from the sync set's tree
     /// (work in proportion to what is below it), each one back spreads from its held referrers.
-    pub(crate) fn set_away(&mut self, root: Option<Tid>, away: BTreeSet<Tid>) -> Result<()> {
+    pub(crate) fn set_away(&mut self, root: Tid, away: BTreeSet<Tid>) -> Result<()> {
         let gone: Vec<Tid> = self.away.iter().filter(|t| !away.contains(*t)).copied().collect();
         let new: Vec<Tid> = away.iter().filter(|t| !self.away.contains(*t)).copied().collect();
         for t in &gone {
             self.away.remove(t);
         }
         self.away.extend(new.iter().copied());
-        let Some(root) = root else { return Ok(()) };
         let rv = (Kind::Reach, root);
         for t in &new {
             for c in self.synced.held.get(t).into_iter().flatten().copied().collect::<Vec<_>>() {
@@ -869,13 +866,10 @@ pub(crate) fn reads(core: &crate::engine::State, t: &Tid) -> bool {
 /// How the node holds reached thing `x` (spec/sync-set.md §2 Node closure): read at its role read
 /// or above with a read secret of `x` held for its role (boxed or derived; never one held for
 /// opening only, spec/keys.md §9 Reading-only secrets); kept in a blind store at sync with a sync secret of
-/// it so held (one a box gave, `Core::unread`, among them); else a stub. The node root is read. The
+/// it so held (one a box gave, `Core::unread`, among them); else a stub. The
 /// role is the node's own things' and the public's over the grants that count
 /// (`rotation::role_here`).
 pub(super) fn class_of(core: &Core, x: &Tid) -> Class {
-    if core.node_root == Some(*x) {
-        return Class::Read;
-    }
     let role = crate::rotation::role_here(core, x);
     let e = core.epochs(x);
     let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_for_role());
@@ -919,7 +913,7 @@ fn refs_from(tx: &mut Tx<'_>, x: &Tid) -> Result<std::collections::BTreeMap<Tid,
             RefKind::Weak => drop(out.entry(t).or_insert(false)),
         }
     }
-    if tx.core.node_root == Some(*x) {
+    if tx.core.tid() == *x {
         out.extend(followed(tx.core).map(|t| (t, true)));
     }
     out.remove(x);
@@ -927,7 +921,7 @@ fn refs_from(tx: &mut Tx<'_>, x: &Tid) -> Result<std::collections::BTreeMap<Tid,
 }
 
 /// The things of share links being redeemed, each K and target (spec/sync-set.md §4): held as
-/// strongs of the node root are, so each is in the node closure while followed, read once a read
+/// strongs of the node thing are, so each is in the node closure while followed, read once a read
 /// secret of it is held, else a stub. A locator's thing is wanted, never held so: only the strong
 /// its redeemer writes brings it in.
 fn followed(core: &Core) -> impl Iterator<Item = Tid> + '_ {
@@ -948,7 +942,7 @@ fn ref_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<Option<bool>> {
     if x == y {
         return Ok(None);
     }
-    if tx.core.node_root == Some(*x) && link_held(tx.core, y) {
+    if tx.core.tid() == *x && link_held(tx.core, y) {
         return Ok(Some(true));
     }
     written_ref_to(tx, x, y)
@@ -972,13 +966,13 @@ fn strong_to(tx: &mut Tx<'_>, x: &Tid, y: &Tid) -> Result<bool> {
 /// `strong` (spec/sync-set.md §2):
 /// - with `y` its own thing, from every vertex (held or followed): its mint admin's stub
 ///   (`chain_stub`) and its roster's holders whose record the node holds (`holder_stubs`);
-/// - from a thing held read (the node root among them), a strong to a thing whose record the node
+/// - from a thing held read, a strong to a thing whose record the node
 ///   holds reaches it; a weak brings nothing.
 fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
     let mut out = BTreeSet::new();
     let (k, x) = v;
     if y == x {
-        if core.created(&x).is_some() && core.node_root != Some(x) {
+        if core.created(&x).is_some() {
             chain_stub(core, &x, &mut out);
             if gives_holders(core, &x) {
                 holder_stubs(core, &x, &mut out);
@@ -988,14 +982,14 @@ fn given_by(core: &Core, v: Vx, y: Tid, strong: bool) -> BTreeSet<Vx> {
         return out;
     }
     let class = core.ix.closure.class.get(&x).copied().unwrap_or(Class::Stub);
-    if k == Kind::Stub || (class != Class::Read && core.node_root != Some(x)) || !strong || core.created(&y).is_none() {
+    if k == Kind::Stub || class != Class::Read || !strong || core.created(&y).is_none() {
         return out;
     }
     out.insert((Kind::Reach, y));
     out
 }
 
-/// The stub of `y`'s mint admin, unless `y` is a sharing point or the admin the node root: each
+/// The stub of `y`'s mint admin, unless `y` is a sharing point: each
 /// stub followed gives its own, so the node follows `y`'s record chain up to and including its
 /// first sharing point (spec/sync-set.md §2 Stubs: the things whose role parts decide `y`'s
 /// derived secrets), and holds the role parts that judge its role on `y`. A vertex reads only
@@ -1005,7 +999,7 @@ fn chain_stub(core: &Core, y: &Tid, out: &mut BTreeSet<Vx>) {
     if core.sharing_point(y) {
         return;
     }
-    if let Some(m) = core.mint_admin(y).filter(|m| core.node_root != Some(*m)) {
+    if let Some(m) = core.mint_admin(y) {
         out.insert((Kind::Stub, m));
     }
 }
@@ -1015,7 +1009,7 @@ fn chain_stub(core: &Core, y: &Tid, out: &mut BTreeSet<Vx>) {
 /// roster is the mint admin's, capped by the record grant). Following them per such thing would
 /// make each a reader of its mint admin's roster.
 fn gives_holders(core: &Core, x: &Tid) -> bool {
-    core.sharing_point(x) || core.mint_admin(x).is_none_or(|m| core.node_root == Some(m))
+    core.sharing_point(x) || core.mint_admin(x).is_none()
 }
 
 /// The holders with a role on `x` whose record is held (spec/sync-set.md §2
@@ -1026,14 +1020,14 @@ fn holder_stubs(core: &Core, x: &Tid, out: &mut BTreeSet<Vx>) {
     out.extend(roster_holders(core, x).into_iter().filter(|h| core.exists(h)).map(|h| (Kind::Stub, h)));
 }
 
-/// The holders with a role on `x` now, neither `x`, the node root nor the public.
+/// The holders with a role on `x` now, neither `x` nor the public.
 fn roster_holders(core: &Core, x: &Tid) -> Vec<Tid> {
     let a = *x;
     let roles = core.time.at(|now| {
         let (r, until) = core.timelines().roles_now(&a, crate::flows::ts_at(now));
         (r, until.map(|u| u.0))
     });
-    roles.keys().filter(|h| **h != a && **h != Tid::PUBLIC && core.node_root != Some(**h)).copied().collect()
+    roles.keys().filter(|h| **h != a && **h != Tid::PUBLIC).copied().collect()
 }
 
 /// Brings the node closure up to date with what moved since the last settle (module doc): at
@@ -1041,8 +1035,12 @@ fn roster_holders(core: &Core, x: &Tid) -> Vec<Tid> {
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     // the strongs held history holds, as its bodies moved (`refs::kept`)
     crate::engine::refs::kept::settle(tx)?;
-    let Some(root) = tx.core.node_root else { return Ok(()) };
-    let rv = (Kind::Reach, root);
+    // before the node's first start there is no node thing to walk from
+    let n = tx.core.tid();
+    if tx.core.created(&n).is_none() {
+        return Ok(());
+    }
+    let rv = (Kind::Reach, n);
     loop {
         let mut f = std::mem::take(&mut tx.core.closure_follow);
         let r = settle_with(tx, &mut f, rv);
@@ -1174,7 +1172,7 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
             return Ok(BTreeSet::new());
         };
         // only a thing held read reaches by its strongs
-        let reads = tx.core.ix.closure.class.get(&v.1) == Some(&Class::Read) || tx.core.node_root == Some(v.1);
+        let reads = tx.core.ix.closure.class.get(&v.1) == Some(&Class::Read);
         let strong = strong && reads;
         set_targeted(tx, y, v, strong);
         // a strong to a thing whose record is not held awaits it: a record blob's copy of it,
@@ -1197,7 +1195,7 @@ fn judge(tx: &mut Tx<'_>, f: &mut Follow, v: Vx, y: Tid) -> Result<BTreeSet<Vx>>
     // its roster's holders whose record is not held are wanted, as a strong's target is (the
     // grant's settle read their records, so it is due again once one arrives)
     if y == v.1 {
-        let wanted: BTreeSet<Tid> = match tx.core.created(&y).is_some() && tx.core.node_root != Some(y) && gives_holders(tx.core, &y) {
+        let wanted: BTreeSet<Tid> = match tx.core.created(&y).is_some() && gives_holders(tx.core, &y) {
             true => roster_holders(&*tx.core, &y).into_iter().filter(|h| !tx.core.exists(h)).collect(),
             false => BTreeSet::new(),
         };
@@ -1303,13 +1301,16 @@ pub fn strongs_in(v: &osis_base::Value, out: &mut BTreeSet<Tid>) {
     });
 }
 
-/// Debug: the node closure as followed equals one walked afresh from the node root by
+/// Debug: the node closure as followed equals one walked afresh from the node thing by
 /// `class_of` and `given_by` over every reference, and so does the sync set's tree, walked so
 /// with every grant on a thing sourced away leading nowhere; each tree hangs every held vertex
 /// from a held referrer (`Engine::check_index`, `Engine::check_closure`).
 pub(crate) fn check_whole(tx: &mut Tx<'_>) -> Result<()> {
-    let Some(root) = tx.core.node_root else { return Ok(()) };
-    let rv = (Kind::Reach, root);
+    let n = tx.core.tid();
+    if tx.core.created(&n).is_none() {
+        return Ok(());
+    }
+    let rv = (Kind::Reach, n);
     let away: BTreeSet<Tid> = tx.core.ix.closure.away.iter().copied().collect();
     for v in tx.core.ix.closure.vertices().into_iter().filter(|v| v.0 == Kind::Reach) {
         let c = class_of(tx.core, &v.1);
@@ -1379,10 +1380,10 @@ pub(crate) enum Written {
 
 /// The things this transaction's own commits made or wrote, each held at its end as `Written`
 /// says, or the transaction is refused (spec/sync-set.md §2 Writing, Minting a thing: a node writes
-/// only what it holds; it fires at what it does not). A node with no node root yet (its first
-/// start) checks nothing, nor a hostile writer (`skip_writer_rules`): a writer's rule.
+/// only what it holds; it fires at what it does not). A hostile writer (`skip_writer_rules`)
+/// checks nothing: a writer's rule.
 pub(crate) fn check_written(tx: &mut Tx<'_>) -> Result<()> {
-    if tx.core.node_root.is_none() || tx.core.skip_writer_rules {
+    if tx.core.skip_writer_rules {
         tx.core.wrote_on.clear();
         return Ok(());
     }
@@ -1493,7 +1494,7 @@ impl Engine {
         osis_base::costs::paused(|| osis_base::memo::unrecorded(|| self.read(check_whole)))
     }
 
-    /// The things the node closure reaches `t` through, `t` first, up to the node root
+    /// The things the node closure reaches `t` through, `t` first, up to the node thing
     /// (spec/sync-set.md §4: a thing on it sourced at another node takes `t` there).
     pub fn closure_path(&self, t: &Tid) -> Vec<Tid> {
         self.core.ix.closure.path_of(t)

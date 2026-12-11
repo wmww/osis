@@ -58,23 +58,23 @@ fn only_an_admin_of_the_account_pairs() {
     assert!(!lp.peers[1].engine.roster(&a).contains_key(&n2));
 }
 
-// spec/sync-set.md §1 (Node root: its commits go under no unit): a write on the root beside a shared
-// thing goes in a commit of its own, so no commit a peer receives carries a section of the root.
-// Publishing the dial entry writes the root's `dial.0` and A's together; the account's other node
-// reads A's entry, nothing pending. Fails where the root's part travels with A's.
+// spec/sync-set.md §1 (Node thing: its writes beside another thing's are a commit of their own):
+// no commit a reader of a shared thing receives shows it the node thing's header group.
+// Publishing the dial entry writes N's `dial.0` and A's together; the account's other node
+// reads A's entry, nothing pending. Fails where N's part travels with A's.
 #[test]
-fn a_root_write_beside_a_shared_thing_is_a_commit_of_its_own() {
+fn a_node_thing_write_beside_a_shared_thing_is_a_commit_of_its_own() {
     let mut lp = crate::common::net_one(2);
     let a = crate::common::account_of(&mut lp);
     lp.sync_all().unwrap();
-    let root = lp.peers[0].engine.node_root().unwrap();
+    let n = lp.peers[0].engine.tid();
     let before = lp.peers[0].engine.commit_ids();
     lp.peers[0].engine.publish_dial([9; 32], vec!["udp:1.2.3.4:6".into()], &[a]).unwrap();
     let made: Vec<_> = lp.peers[0].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
-    assert_eq!(made.len(), 2, "the root's write and A's");
+    assert_eq!(made.len(), 2, "N's write and A's");
     for c in &made {
         let things = lp.peers[0].engine.header(c).unwrap().things();
-        assert!(!things.contains(&root) || things == vec![root], "a commit writing the root and more: {things:?}");
+        assert!(!things.contains(&n) || things == vec![n], "a commit writing N and more: {things:?}");
     }
     lp.sync_all().unwrap();
     let n0 = osis_base::Weak(lp.peers[0].engine.tid());

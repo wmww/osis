@@ -1,5 +1,5 @@
 # A node's default side by where it holds admin
-> Summary: vision/forks.md names "admin on one side but not the other" as information a node may use to pick a default side. Not built: today a node trusts only lowerings it made itself (spec/validity.md §5.2). Direction: at detection, a node holding admin on the thing on one side and not the other (directly or indirectly, through its node root) takes that side; decided once, not re-judged later.
+> Summary: vision/forks.md names "admin on one side but not the other" as information a node may use to pick a default side. Not built: today a node trusts only lowerings it made itself (spec/validity.md §5.2). Direction: at detection, a node holding admin on the thing on one side and not the other (directly or indirectly, through its node thing) takes that side; decided once, not re-judged later.
 > Priority: normal
 > Tags: engine, perm
 

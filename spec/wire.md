@@ -324,7 +324,6 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 21 | status | `[] -> [connected, [[tid, state, not_taking]*]]`, state 0 synced, 1 syncing, 2 not connected, 3 stranded; for a client's thing only the things it may read, `connected` the connections with one of them open |
     | 22 | holders | `[tid] -> [[holder, kind, role, Opt(until), [through*]]*]`, kind 0 thing, 1 link, 2 key, 3 the public; nothing behind a holder the session's thing may not read |
     | 23 | locator | `[tid] -> link text`; main only |
-    | 24 | node root | `[] -> tid`, the node root (spec/sync-set.md §1); main only |
     | 25 | holds | `[holder, tid] -> bool`: `holder`'s `holds.0` holds a strong to `tid`; false for a holder the session's thing may not read |
     | 26 | retained copies | `[] -> [tid*]`: the things retained after a removal (spec/keys.md §16 Retain); for a client's thing those it reads |
     | 28 | drop retained copy | `[tid] -> []`; main only |

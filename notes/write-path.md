@@ -14,7 +14,7 @@ The exact rules: spec/permissions.md §1-§2 (paths, grants), spec/validity.md �
 - **K5. A key outranks nothing.** A path with no grants (signed as S, writing S) gives its key hop's role. An admin key is one of S's admins, removed by them and removing them by the same rules.
 - **K6.** Nothing is sealed to a key: a thing's secrets are held by its holders and the key store that made it.
 
-So no kind of thing signs: a node root is an ordinary thing minted with its node's key, a link a thing minted with a key derived from the link's secret, and a limited key a thing with a key granted what it should have. A key is removed like any member, by another admin with a list; where it was the only admin there is no remedy, since two parties holding one key cannot be told apart (recovery: issues/recovery-design.md).
+So no kind of thing signs: a node thing is an ordinary thing minted with its node's key, a link a thing minted with a key derived from the link's secret, and a limited key a thing with a key granted what it should have. A key is removed like any member, by another admin with a list; where it was the only admin there is no remedy, since two parties holding one key cannot be told apart (recovery: issues/recovery-design.md).
 
 ## 1. Paths
 **Rule: a write is judged along the one path it states, hop by hop, and a removal is judged in the world its list makes.**
@@ -36,7 +36,7 @@ A grant's value is a role, an `until` and a may-grant flag. May-grant stays: wit
 
 ### The purge author
 Who may purge an edit is fixed when it is written (spec/history.md §2), so the write names one of its path's things as purge author: an index into [S, A1, ..., Ak], always present, never defaulted on the wire. Core picks no position; a session's default is set by the layer that knows what it acts through.
-- A request holds the `author` right over a delta iff its own path for that thing contains the delta's purge author and gives write there. So an edit authored as an organization is purged by any member writing through it, one authored as a node root by that node alone.
+- A request holds the `author` right over a delta iff its own path for that thing contains the delta's purge author and gives write there. So an edit authored as an organization is purged by any member writing through it, one authored as a node thing by that node alone.
 - "Purge everything by X" matches deltas whose purge author is exactly X, never every delta whose path contains X.
 
 ### Judging content

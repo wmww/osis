@@ -490,11 +490,11 @@ fn one_and_ten<T>(mut w: World, mut round: impl FnMut(&mut World, usize), end: i
 }
 
 /// A round: node 0 mints a thing with its account D as admin held from D, and one minted
-/// with its node thing (held from the node root, `Engine::create_with_admin`), writes each, removes every strong to them and runs (a pass
+/// with its node thing (held from the node thing, `Engine::create_with_admin`), writes each, removes every strong to them and runs (a pass
 /// releases them).
 fn own_round(w: &mut World) {
     use osis_schema::core_types::HOLDS;
-    let (root, d) = (w.engine(0).node_root().unwrap(), w.node(0).account.unwrap());
+    let (root, d) = (w.engine(0).tid(), w.node(0).account.unwrap());
     let p = w.engine(0).tid();
     let strong = |m: &mut Mutation, from: Tid, to: Tid, on: bool| {
         let v = Value::Strong(to);
@@ -544,10 +544,10 @@ fn aged(w: &mut World) -> Held {
     held(w, 0)
 }
 
-/// Node `i` snapshots its node root's and account's `holds.0`.
+/// Node `i` snapshots its node thing's and account's `holds.0`.
 fn snapshot_roots(w: &mut World, i: usize) {
     use osis_schema::core_types::HOLDS;
-    let (root, d) = (w.engine(i).node_root().unwrap(), w.node(i).account.unwrap());
+    let (root, d) = (w.engine(i).tid(), w.node(i).account.unwrap());
     w.write(i, |e| {
         for (t, ak) in [(d, HOLDS.name()), (root, HOLDS.name())] {
             e.snapshot(&t, &ak).unwrap();
@@ -668,7 +668,7 @@ fn fresh_node() -> (World, Held) {
 }
 
 // Releasing everything, its own-things arm (notes/node-closure.md, Storage owners), spec/sync-set.md §3 (Nothing of R stays): what a node mints with its account as admin, its account
-// and its node root, written and then released, leaves its rows and blobs as a fresh node's of the
+// and its node thing, written and then released, leaves its rows and blobs as a fresh node's of the
 // same account once tombstones have aged out, at 1 and 10 rounds: but the roots' set tombstones,
 // a few bytes per removal (the round's strongs), and `cv/` (flat).
 // A mismatch prints the rows a fresh node lacks and why each thing they name is kept (`leaked`:
@@ -1594,6 +1594,51 @@ fn filter_after_minting(n: usize) -> u64 {
 #[test]
 fn unshared_things_show_no_credential() {
     let few = filter_after_minting(10);
-    assert!(few > 0, "node 0 shows its account's and node root's credentials");
+    assert!(few > 0, "node 0 shows its account's and node thing's credentials");
     assert_eq!(filter_after_minting(100), few);
+}
+
+/// Node `i`'s held commits and its two disks' bytes (rows and blobs).
+fn commits_and_bytes(w: &mut World, i: usize) -> (u64, u64) {
+    let c = w.engine(i).commit_ids().len() as u64;
+    let d = w.disk_use(i);
+    (c, d.iter().map(|x| x.1 + x.3).sum())
+}
+
+// spec/sync-set.md §1 (Node thing), notes/growth.md: what a hold and a release cost. Node 1 holds
+// `K` things its account holds from its node thing, one write each, then releases each. Per hold
+// and per release: the commits node 1 writes and keeps, the bytes its disks grow by, and what its
+// sibling, node 2, grows by (nothing of node 1's strongs reaches it).
+#[test]
+fn a_hold_and_a_release_cost() {
+    const K: u64 = 20;
+    let mut w = crate::harness::siblings();
+    let (n, a) = (w.engine(1).tid(), w.node(1).account.unwrap());
+    let ts: Vec<Tid> = w.write(1, |e| (0..K).map(|_| {
+        let mut m = Mutation::new();
+        let t = m.create(e.thing_record(a, None));
+        m.op(a, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(Value::Strong(t)) }).unwrap();
+        e.commit(m).unwrap();
+        t
+    }).collect());
+    w.run();
+    let each = |w: &mut World, on: bool| {
+        let (h0, s0) = (commits_and_bytes(w, 1), commits_and_bytes(w, 2));
+        for t in &ts {
+            let v = Value::Strong(*t);
+            let mut m = Mutation::new();
+            m.op(n, &osis_schema::core_types::HOLDS, osis_crdt::PathOp { path: vec![], op: if on { osis_crdt::Op::Add(v) } else { osis_crdt::Op::Remove(v) } }).unwrap();
+            w.write(1, |e| e.commit(m)).unwrap();
+        }
+        let written = commits_and_bytes(w, 1).0 - h0.0;
+        w.run();
+        let (h1, s1) = (commits_and_bytes(w, 1), commits_and_bytes(w, 2));
+        let per = |x: f64| x / K as f64;
+        (per(written as f64), per(h1.0 as f64 - h0.0 as f64), per(h1.1 as f64 - h0.1 as f64), per(s1.1 as f64 - s0.1 as f64))
+    };
+    let hold = each(&mut w, true);
+    let release = each(&mut w, false);
+    println!("per hold (commits written, commits kept, node bytes, sibling bytes): {hold:?}; per release: {release:?}");
+    assert_eq!((hold.0, release.0), (1.0, 1.0), "a commit each");
+    assert_eq!((hold.3, release.3), (0.0, 0.0), "the sibling stores nothing of them");
 }

@@ -1915,11 +1915,11 @@ fn expired_held(n: usize, map: bool) -> [u64; 2] {
     lp.advance(61_000);
     lp.peers[1].tick().unwrap();
     lp.peers[0].tick().unwrap();
-    assert!(!lp.peers[0].engine.compactions().unwrap().is_empty(), "x snapshots the expired log");
+    let ak = Ak::new(RawKey::ak(&log)).unwrap();
+    lp.peers[0].engine.snapshot(&t, &ak).unwrap().expect("x snapshots the expired log");
     for bl in fresh(&mut lp) {
         lp.peers[1].engine.ingest_memory(&bl.encode()).unwrap();
     }
-    let ak = Ak::new(RawKey::ak(&log)).unwrap();
     assert_eq!(lp.peers[1].engine.get(&t, &ak).unwrap(), lp.peers[0].engine.get(&t, &ak).unwrap());
     let e = &mut lp.peers[1].engine;
     let held = e.memory_commits().into_iter().filter(|h| h.1 > 0).count() as u64;
@@ -2400,7 +2400,7 @@ fn removing_a_node_is_flat_in_unshared_things() {
 fn chain_then_one(d: usize) -> Work {
     let mut lp = net(2, 0);
     lp.sync_all().unwrap();
-    let root = lp.peers[0].engine.node_root().unwrap();
+    let root = lp.peers[0].engine.tid();
     let mut up = lp.peers[0].engine.tid();
     let mint = |lp: &mut LocalPeer, up: &mut Tid| {
         let mut m = Mutation::new();

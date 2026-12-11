@@ -305,7 +305,7 @@ fn a_strong_where_the_public_syncs_keeps_the_thing_in_a_blind_store() {
 }
 
 // spec/sync-set.md §2 (Node closure; Not held): node 0 grants node 1's account read on X and
-// tells it nothing; node 1 strongs X from its node root. Nothing it syncs carries X and it holds
+// tells it nothing; node 1 strongs X from its node thing. Nothing it syncs carries X and it holds
 // no signal: it holds nothing of X, and X's unit is not in its sync set (control:
 // `a_public_thing_referenced_is_read_by_the_referrers_reader_*`, the reference carried by U).
 #[test]

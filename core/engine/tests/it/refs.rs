@@ -292,7 +292,7 @@ fn r2_world() -> (LocalPeer, Vec<Tid>) {
 }
 
 // spec/data-model.md §8 What counts: core aspects name things by weaks, so none of
-// them holds anything. X is minted with the node root as admin, Y with admin X, and Y is held by the node root; G, an independent thing
+// them holds anything. X is minted with the node thing as admin, Y with admin X, and Y is held by the node thing; G, an independent thing
 // nothing holds, is granted read on X. Every reference a core aspect holds is a weak, and
 // removing the strong to X takes X out of the node closure though Y's `created.0` names it, and G
 // is held by none though X's roster and boxes name it.
@@ -300,7 +300,7 @@ fn r2_world() -> (LocalPeer, Vec<Tid>) {
 fn core_aspects_hold_nothing() {
     let mut lp = net(1, 0);
     let e = &mut lp.peers[0].engine;
-    let d = e.node_root().unwrap();
+    let d = e.tid();
     let mut m = Mutation::new();
     let me = e.tid();
     let x = e.new_actor_in(&mut m, me);

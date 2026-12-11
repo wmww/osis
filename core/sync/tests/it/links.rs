@@ -372,7 +372,7 @@ fn a_held_locators_peers_stay_dial_hints() {
 }
 
 // spec/links.md §2 (A redeemer not joined within a time of its node's choosing: a locator to
-// the thing its node root's settings name is followed until held),
+// the thing its node thing's settings name is followed until held),
 // notes/accounts.md (Pairing): node 1, paired to node 0's account, is off for longer than a
 // redeem's follow time before it meets node 0; back on, it still enters its account. Failed with
 // the follow time ending the pairing's locator: the node gave it up at its start and never entered.
@@ -440,7 +440,7 @@ fn a_link_redeemer_and_its_sharer_hold_each_others_keys() {
 
 // spec/links.md §2 (Redeem: at any node holding K's unit), spec/sync-set.md §2 (the node's
 // role: its own things' effective role, through the holders on the way): node 0 makes T and a link
-// to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node root (as
+// to it; node 1's account is granted sync on T and on K, and node 1 holds K from its node thing (as
 // `chat relay` and its host's `osis hold`), so it keeps K in a blind store; node 2 redeems while it reaches
 // node 1 only, and reads T.
 #[test]
@@ -456,7 +456,7 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
     let link = w.make_link(0, t, Role::Read);
     let a1 = w.node(1).account.unwrap();
     w.told(0, link.k, a1, &grant(Role::Sync)).unwrap();
-    let root1 = w.engine(1).node_root().unwrap();
+    let root1 = w.engine(1).tid();
     w.write(1, |e| {
         let mut m = Mutation::new();
         m.op(root1, &ct::HOLDS, PathOp { path: vec![], op: Op::Add(osis_base::Value::Strong(link.k)) }).unwrap();

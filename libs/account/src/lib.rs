@@ -158,15 +158,15 @@ impl Account {
         if let Some(a) = Account::of(db)? {
             return Err(Error::Invalid(format!("this node acts for {} already", a.thing)));
         }
-        let root = db.node_root()?;
-        // A and its profile, held: A by the node root, naming A its settings thing, the profile
+        let node = db.node();
+        // A and its profile, held: A by the node thing, naming A its settings thing, the profile
         // by A, in one transaction (notes/accounts.md Minting)
         let mut w = db.write();
         // with their keys: a node paired in or a contact learns of each from its role parts
-        let a = w.create_actor(db.node())?;
+        let a = w.create_actor(node)?;
         let profile = w.create_actor(a)?;
-        w.hold(root, a)?;
-        w.at(root, SETTINGS).set(&Weak(a))?;
+        w.hold(node, a)?;
+        w.at(node, SETTINGS).set(&Weak(a))?;
         w.at(a, REALM).set(&schema::Realm { color: None })?;
         w.hold(a, profile)?;
         w.at(a, PROFILE).set(&Weak(profile))?;
@@ -414,7 +414,7 @@ impl Joining {
 
     /// Takes the offering node's reply and returns the node, now a node of the account, with
     /// the account: once it reaches the account by the reply's link (`Osis::redeem`, which holds
-    /// it from the node root), at the offering node or any other of the account's.
+    /// it from the node thing), at the offering node or any other of the account's.
     pub async fn finish(self, reply: &PairReply) -> Result<(Osis, Account)> {
         let items = unpack(&reply.0, REPLY)?;
         let malformed = || Error::Invalid("malformed pairing reply".into());
@@ -426,12 +426,12 @@ impl Joining {
         if link.target()? != self.account {
             return Err(malformed());
         }
-        let root = self.db.node_root()?;
+        let node = self.db.node();
         let mut w = self.db.write();
-        w.hold(root, self.account)?;
-        w.at(root, SETTINGS).set(&Weak(self.account))?;
+        w.hold(node, self.account)?;
+        w.at(node, SETTINGS).set(&Weak(self.account))?;
         w.commit()?;
-        self.db.redeem(&link, root).await?;
+        self.db.redeem(&link, node).await?;
         self.db.publish_dial_on(&[self.account, self.profile])?;
         Ok((self.db, Account { thing: self.account }))
     }

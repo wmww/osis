@@ -45,7 +45,7 @@ aspect body.0: markdown;
 // What a thing holds (spec/data-model.md §8): a strong says its target belongs with this thing,
 // a weak only points.
 
-/// Strongs and weaks. A node holds what its node root reaches by strongs; a tag tags what its
+/// Strongs and weaks. A node holds what its node thing reaches by strongs; a tag tags what its
 /// `holds.0` references.
 aspect holds.0: set<ref>;
 
@@ -233,13 +233,13 @@ aspect dial.0: map<weak, dial>;
 
 // ---- Nodes ----
 // A node's settings (spec/sync-set.md §1): its entries, keyed by its node thing, on the thing its
-// node root's `settings^.0` names (an account), which that thing's admins write; and, on the node
-// root, what only the node decides.
+// node thing's `settings^.0` names (an account), which that thing's admins write; and, on the node
+// thing, what only the node decides.
 
-/// On a node root: the thing holding this node's settings, its node thing's entries there.
+/// On a node thing: the thing holding this node's settings, its entries there.
 admin aspect settings^.0: weak;
 
-/// On a node root: the things this node keeps its dial entry on, besides the node root
+/// On a node thing: the things this node keeps its dial entry on, besides the node thing
 /// (spec/sync-set.md §1).
 admin aspect dial_on^.0: set<weak>;
 
@@ -269,7 +269,7 @@ type client = struct {
     until 1: option<timestamp>,
 };
 
-/// The thin clients this node serves, by the client's thing (on the node root: the node acts
+/// The thin clients this node serves, by the client's thing (on the node thing: the node acts
 /// for the thing an entry names, so only the node writes them).
 admin aspect clients^.0: map<weak, client>;
 

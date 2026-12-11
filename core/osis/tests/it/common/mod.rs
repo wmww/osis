@@ -298,7 +298,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     .unwrap();
     grant_shown(&a, g, b.node(), osis::Role::Admin, Default::default()).unwrap();
     let settle_on = |d: &Osis| {
-        let root = d.engine(|e| e.node_root().unwrap());
+        let root = d.engine(|e| e.tid());
         d.engine(|e| {
             let mut m = osis::internals::engine::Mutation::new();
             m.set(root, &osis::internals::core_types::SETTINGS, &osis::Weak(g)).unwrap();
@@ -311,7 +311,7 @@ pub fn shared_in(sa: MemStore, sb: MemStore) -> (Osis, Osis, Arc<ManualClock>) {
     // is no entry)
     let link = a.engine(|e| e.locator(&g, Vec::new())).unwrap().unwrap();
     b.engine(|e| e.follow_locator(&link)).unwrap();
-    { let mut w = b.write(); w.hold(b.node_root().unwrap(), g).unwrap(); w.commit().unwrap(); }
+    { let mut w = b.write(); w.hold(b.node(), g).unwrap(); w.commit().unwrap(); }
     settle_on(&b);
     (a, b, c)
 }
