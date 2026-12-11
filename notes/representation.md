@@ -49,12 +49,11 @@ Every model failed under deliberately weakened rules (both retired once settled;
 Not yet checked: sync and admin epochs apart from read and write, floors and forks of M in a joint model (depcarry rotates read and sync together, depjoint has no sync); carriage with more than one rotator of M or of D through M, with nodes disagreeing whether a thing is a sharing point, and with holder stubs (held-model `addresses` only, without epochs); a writer's sync rotation under derived epochs with an outside grantee below write; what a keeper learns (issues/keeper-learns-past-promise.md).
 
 ## Build order
-Built: keys and heads (roles derived or boxed, actors, heads by current covering epochs, no steps or `sync.0`), carriage (thing and kept units by address, opens per sharing point with finding, wants and found, holder stubs, kept units at readers, ending opens) and purge (a bag's current writers delete; no per-blob delete keys). What is open, by the ignore labels naming this section (`step 3 piece N`, `tools/ignores.py 'step 3'`):
+Built: keys and heads (roles derived or boxed, actors, heads by current covering epochs, no steps or `sync.0`), carriage (thing and kept units by address, opens per sharing point with finding, wants and found, holder stubs, kept units at readers, ending opens) and purge (a bag's current writers delete; no per-blob delete keys). What is open:
 - **Piece 1** (the walk per thing): minting n things costs minutes at 2000 and its work moves with the batch size (issues/many-things-cost.md); fetching again at a new strong; the walk missing a change holder stubs read.
 - **Piece 2** (opens and finding): a naming ended while away lists its open again (issues/carriage-close-while-away-lists.md).
-- **Piece 3** (kept units at readers, holder stubs): the locator tests at a store; the holder stub bound (notes/carriage-design.md, Open); `first::a_first_sync_of_n_units_*` (issues/many-units-cost.md).
-- **Piece 4** (boxed roles at holders outside M): the `order::` fixed histories (issues/order-gaps.md); the tests labelled `untraced since randomize went`.
-- **Purge**: `flows::a_reader_joining_after_role_compaction_*` (ignored, untraced).
+- **Piece 3** (kept units at readers, holder stubs): the holder stub bound (notes/carriage-design.md, Open).
+- **Piece 4** (boxed roles at holders outside M): the `order::` fixed histories (issues/order-gaps.md).
 - **Code and models still naming the old design** (dependent things, steps; code marked `interim (notes/representation.md Build order)`): issues/deprecated-terms.md (Still in the repo).
 
 ## Prior art

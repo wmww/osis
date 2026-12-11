@@ -2897,7 +2897,7 @@ fn a_rotation_moves_the_superseding_marks_of_what_it_supersedes() {
 // honest peer's (holding S as a member) goes and the stranger's stays. Fails until records are
 // bounded by who pays (issues/resource-limits.md).
 #[test]
-#[ignore]
+#[ignore = "issues/resource-limits.md"]
 fn repro_a_stranger_record_evicts_an_honest_one() {
     let mut p = readers();
     let honest = p.a.opens.record(p.ca).unwrap();

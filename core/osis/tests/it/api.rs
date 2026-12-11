@@ -379,16 +379,17 @@ fn local_rights_check() {
 }
 
 // spec/permissions.md §1.3 (record grant; names as mint admin), spec/validity.md §1; notes/api.md Writes: one commit
-// creates A, B minted with admin A and C with admin B; another node granted read on A and holding
-// all three reads them. A thing minted with admin one the writer may not write is still refused.
-#[ignore = "untraced since actors: the commit mints y with admin x, which is no actor, refused as NotActor (api.rs:395; spec/keys.md §1 Actors)"]
+// creates actors A and B, B minted with admin A, and C minted with admin B (only an actor is a mint
+// admin: spec/keys.md §1 Actors); another node granted read on A and holding all three reads them.
+// A thing minted with admin one the writer may not write is still refused.
 #[test]
 fn tree_in_one_commit() {
     let a = db(1);
     let b = db(2);
     let mut w = a.write();
-    let x = w.create_held().unwrap();
-    let y = w.create_held_with_admin(x).unwrap();
+    let x = w.create_held_actor().unwrap();
+    let y = w.create_actor(x).unwrap();
+    w.hold(x, y).unwrap();
     let z = w.create_held_with_admin(y).unwrap();
     for (i, t) in [x, y, z].into_iter().enumerate() {
         w.at(t, untyped("t:x.0")).set(&Value::Int(i as i64)).unwrap();

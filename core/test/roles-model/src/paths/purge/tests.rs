@@ -88,7 +88,7 @@ fn a_destruction_falls_with_a_later_cut_as_any_request() {
 /// spec/validity.md §2.3 Addenda keeps an edit a remaining writer vouches for having received by
 /// then; the draft (no addendum vouches for a purge request) drops it, so H's message comes back.
 #[test]
-#[ignore = "notes/reference-models.md, paths 41: a purge request only a witness received in time falls"]
+#[ignore = "issues/addenda-gaps.md"]
 fn repro_a_request_only_a_witness_received_stands() {
     let (w, h) = witnessed();
     assert!(read(&w, &Rules::purging(), &[]).purged.contains(&h));

@@ -141,7 +141,6 @@ fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
 // none waits on its fetch under another (Bodies: not asked while asked under another unit),
 // and the first sync takes two Fetch round trips fewer (133 deliveries).
 #[test]
-#[ignore = "step 3 piece 2 (notes/representation.md Build order): 122 deliveries at 2 members, 178 at 5 (first.rs:140; the spec's Joining gives one Offer and one Pull for the members): per member about 6 Heads (Error answers: asked of peers not holding the unit), 27 Units frames, 4 Wants and a Found, 2.7 Pulls, as each member's unit comes to be held one at a time (wanted, found, then read)"]
 fn a_first_sync_of_n_units_takes_the_same_round_trips() {
     const MEMBERS: u64 = (LARGE - 2) as u64;
     let (small, large) = (cost(2), cost(LARGE));

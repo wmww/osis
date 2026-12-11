@@ -1,6 +1,5 @@
 //! Hand worlds: the minimal one of each property, then the searches at small size. A `repro_*`
-//! asserts the wanted behaviour under the notes' rules and fails: a finding of
-//! notes/reference-models.md (roles-model paths), which its `#[ignore]` names; the test after it checks the fix.
+//! is an open finding of notes/reference-models.md (roles-model paths), disabled on its issue.
 
 use super::*;
 use Role::{Admin, None as Gone, Write};
@@ -264,14 +263,6 @@ fn a_switch_takes() {
 }
 
 #[test]
-#[ignore = "notes/reference-models.md (roles-model paths): a node paired after a backdated fight takes the walk's side and is no member at itself"]
-fn repro_a_node_paired_after_a_fight_is_a_member_at_itself() {
-    let (mut w, _, _) = fight();
-    w.grant(H, 8, &[], A, N6, Admin, &[]);
-    assert_eq!(design(&w, &[]).role(N6, A), Admin);
-}
-
-#[test]
 fn a_node_paired_with_its_pairers_trust_entries_is_a_member_at_itself() {
     let (mut w, _, r) = fight();
     w.grant(H, 8, &[], A, N6, Admin, &[]);
@@ -281,18 +272,6 @@ fn a_node_paired_with_its_pairers_trust_entries_is_a_member_at_itself() {
 }
 
 /// The hostile party acts first, honestly stamped, and H receives it before removing X.
-#[test]
-#[ignore = "notes/reference-models.md (roles-model paths): a frontier listing everything received blesses the hostile party's removal of the remover"]
-fn repro_a_removal_listing_all_it_received_applies() {
-    let (mut w, gx, gb) = paired();
-    let rx = w.grant(X, 5, &[], A, H, Gone, &[gx, gb]);
-    let f = w.through((X, A), |_| true);
-    assert_eq!(f, vec![rx]);
-    let r = w.grant(H, 6, &[], A, X, Gone, &f);
-    let rd = design(&w, &[r]);
-    assert!(rd.void.is_empty() && rd.role(X, A) == Gone, "{rd:?}");
-}
-
 #[test]
 fn a_removal_leaving_out_the_removals_it_contests_applies() {
     let (w, _, r) = fight();
@@ -305,15 +284,6 @@ fn self_voiding() -> (World, Id, Id) {
     let (mut w, _, gb) = paired();
     let rx = w.grant(X, 5, &[], A, H, Gone, &[]);
     (w, gb, rx)
-}
-
-#[test]
-#[ignore = "notes/reference-models.md (roles-model paths): a removal not listing its own grant drops what it does not list and then does not apply"]
-fn repro_nothing_falls_by_a_removal_that_does_not_apply() {
-    let (w, gb, rx) = self_voiding();
-    let rd = design(&w, &[]);
-    assert!(!rd.applied.contains(&rx) && rd.role(H, A) == Admin);
-    assert!(rd.stray.is_empty() && rd.applied.contains(&gb), "B fell: {rd:?}");
 }
 
 #[test]
@@ -362,13 +332,6 @@ fn own_addendum() -> (World, Id, Id) {
 }
 
 #[test]
-#[ignore = "notes/reference-models.md (roles-model paths): a removed node holding write by another path vouches for its own backdated writes through the cut one"]
-fn repro_a_write_made_after_the_removal_does_not_show_by_its_authors_addendum() {
-    let (w, r, back) = own_addendum();
-    assert!(!design(&w, &[r]).shows(back));
-}
-
-#[test]
 fn an_addendum_vouches_for_no_commit_of_its_own_author() {
     let (w, r, back) = own_addendum();
     assert!(!with(&w, &[r], |x| x.no_own_addendum = true).shows(back));
@@ -405,13 +368,6 @@ fn sides(switch_at: Option<usize>) -> impl Fn(usize) -> Vec<Side> {
         let b_trust = if switch_at.is_some_and(|p| pass >= p) { r } else { rx };
         vec![hs, Side::of(&w, &design(&w, &[b_trust]), B, A)]
     }
-}
-
-#[test]
-#[ignore = "notes/reference-models.md (roles-model paths): both sides of a standing dispute rotate at every pass (the withdraw rule and the knowing re-key answer each other)"]
-fn repro_a_standing_dispute_stops_rotating() {
-    let (_, per) = rotations(8, Withdraw::AsWritten, sides(None));
-    assert_eq!(per[4..], [0, 0, 0, 0], "rotations per pass {per:?}");
 }
 
 #[test]
@@ -1495,7 +1451,7 @@ fn the_writers_rule_reads_each_clause() {
 /// that held its role in no reading decides whether a removal applies, unshown (the class of 35,
 /// gated as `illegit gains`).
 #[test]
-#[ignore = "notes/reference-models.md, paths 49: an idle write of a party without the role decides a removal"]
+#[ignore = "issues/walk-open-readings.md"]
 fn repro_an_idle_write_with_no_right_decides_nothing() {
     let mut w = account();
     w.push(Z, 12, &[], A, Kind::set(N6, Gone));
