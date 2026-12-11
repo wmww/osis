@@ -11,19 +11,20 @@
 - Keep items a few lines with pointers; detail lives in notes and issues.
 
 ## The work
-Keys and forks keep their promises and their shape (notes/handoff.md, How the project stands): the work is to build what the studies settled, finish the lines under way, and make the tests say what works.
-1. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking; the writer looks up by thing and author.
-2. **Secret status** (notes/secret-status-design.md, issues/void-grant-secret-status.md): sources recorded, status derived, a void grant keeps nothing. It replaces four rounds of patches and re-enables four tests.
-3. **No side, and stores by an epoch's own side** (issues/no-order-takes-the-backdaters-side.md, issues/store-sides-found.md): one model of both first (`ForkUndecided` and `ForkNamed` are each alone), then the engine test the store design rests on, then the builds. The first changes the API (a thing disputed here and not writable) and needs Tess's vision edit.
-4. **Verdicts** (notes/verdicts-design.md): next is any pass's end as a stamped fact, then needed (Build order 3), timeline grain, validity, the sync remnants, the record-blob face, convergence piece 3, the timer feed (one runner exists, `Node::next_wake`; only what feeds it changes).
-5. **Reads never wait on sync** (notes/snapshot-reads-design.md): left are `role_on` on views, read-side expiry, the other osis reads on `View`, then osis and kit on views.
-6. **Open bugs**: the three hand worlds disabled on issues/differential-classes.md; issues/diverged-while-held.md (A purging setting dropped before a body written under it arrives); issues/keep-alive-rewrite-after-drop.md; issues/step-failure-closes-every-connection.md; issues/carried-logging-unbuilt.md; the lossy storm (issues/sims-lossy-storm.md), unless the world harness below replaces the sims first; minting cost growing with what the node holds (issues/many-things-cost.md).
-7. **Work in proportion to change**: the worst of issues/work-grows-past-change.md.
-8. **No designated node**: relay via deposited copies, tip add and overlooked holder tests, deposit eviction, ended link (issues/waits-on-a-designated-node.md).
-9. **Before alpha**: an adversarial review across keys, forks and convergence; the privacy session with Tess (below).
+Toward an alpha candidate: every big design decision made, built in roughly its final form, working. The bar for a candidate: dogfood runs on current main and is used; every promise on the board is tested or disabled on a named issue; the adversarial review is done.
+1. **Decisions open**: the privacy session with Tess (Waiting on Tess; three of the four promises broken at the root); what a pass is (issues/diverged-while-held.md, the arrival rule under trace; convergence, the fourth); stores by an epoch's own side (issues/store-sides-found.md); what a failed write call promises (issues/failing-device-keeps-syncing.md, Direction).
+2. **Forks** (vision/forks.md): the rotation-commit rule (in review), then the pending state (issues/no-order-takes-the-backdaters-side.md), then a default side by own admin (issues/default-side-by-own-admin.md). Network-wide resolution waits on its gaps (issues/vision-inconsistencies.md).
+3. **Verdicts** (notes/verdicts-design.md, Left): every arrival inside a pass, redelivery, compaction's dues, timeline grain, validity, the sync remnants, convergence piece 3, the timer feed.
+4. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking.
+5. **Secret status** (notes/secret-status-design.md, issues/void-grant-secret-status.md): a void grant keeps nothing; re-enables four tests.
+6. **Reads never wait on sync** (notes/snapshot-reads-design.md): `role_on` on views, read-side expiry, the other osis reads on `View`, osis and kit on views.
+7. **No designated node** (issues/waits-on-a-designated-node.md).
+8. **Work in proportion to change**: the worst of issues/work-grows-past-change.md (minting cost growing with what is held, issues/many-things-cost.md).
+9. **Open bugs**: issues/stranger-pends-removed-readers-commit.md, issues/world-wide-seeds-fail.md, issues/field-rows-too-large.md, issues/seq-cold-written-in-place.md, issues/keep-alive-rewrite-after-drop.md, issues/step-failure-closes-every-connection.md, issues/carried-logging-unbuilt.md, the hand worlds on issues/differential-classes.md.
+10. **Dogfood on main** (notes/dogfood.md), then **the adversarial review** across keys, forks and convergence.
 
 ## Tests
-One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): measure the properties step 1 left; design the generated promise board and the one world harness, then build them; fill osis-sync's module layers and delete the world tests they cover; planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is about 555 s and CPU-bound, about half of its hold in properties (issues/test-time.md).
+One line of work, owned end to end, beside the work above (notes/test-design.md, Target, in its order): measure the properties step 1 left; grow the promise board (14 of 70 passing) and move LocalPeer and the sync World onto the world harness; fill osis-sync's module layers and delete the world tests they cover; planted faults as an audit of a rewritten module; ask of each gate check on tests what it has caught. Slow tests are fixed, never turned down (notes/principles.md); the gate is about 555 s and CPU-bound, about half of its hold in properties (issues/test-time.md).
 
 Standing beside it:
 - **Debug checks proportional to change**: per transaction the whole index check is not yet (issues/index-check-not-per-transaction.md).
