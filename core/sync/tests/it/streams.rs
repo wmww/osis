@@ -3993,6 +3993,35 @@ fn what_a_peer_owes_a_stream() {
     p.a.log(s, 101);
     p.run();
     assert_eq!(owed(&p), (None, None), "pulled to the end and reported");
+    // b joins S again from the start, its reply asked small: followed, but its join is left in
+    // pages, so its next Pull is owed
+    for i in 0..300 {
+        p.a.log(s, 1000 + i);
+    }
+    p.run();
+    let c = last_cursor_from_a(&p);
+    let r = pull_at(&mut p.a, p.now, Pull { follow: true, ..plain_pull(Some(c), vec![(s, None)], SMALL_REPLY) });
+    assert!(!r.more && matches!(r.joins.as_slice(), [(_, Some(_))]), "the stream at its end, the join in pages");
+    assert!(matches!(owed(&p), (_, Some(_))), "a join left to read on owes a Pull: {:?}", owed(&p));
+}
+
+// spec/sync-streams.md principle (a lost or replayed message costs a re-read, never a wrong view),
+// spec/wire.md §11.1 (replies carry it): b's first Pull is answered with a
+// whole listing naming x; a drops x and b learns it. That reply delivered again, with no Pull of b
+// out, is ignored: a is not counted holding x again.
+#[test]
+fn a_reply_delivered_again_is_ignored() {
+    let (mut p, s, x) = Pair::read_one();
+    let (id, first) = p.seen.iter().find_map(|(ab, m)| match m {
+        Msg::PullReply(r) if *ab && r.whole => Some((m.id(), m.clone())),
+        _ => None,
+    }).unwrap();
+    p.a.store.drop_entry(&s, &x, Vec::new()).unwrap();
+    p.run();
+    assert!(!knows(&p.b, p.b.src(), s, x), "b learned x left a");
+    deliver(&mut p.b, p.now, Frame::Ans(id, first.encode()));
+    p.run();
+    assert!(!knows(&p.b, p.b.src(), s, x), "the old reply moved nothing");
 }
 
 // spec/sync-judgement.md §4 (What a source holds: each row's want judged again when what it reads

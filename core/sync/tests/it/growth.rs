@@ -1016,7 +1016,6 @@ fn declined_grants_count_alike_beside_neighbours() {
             a_make_keeps_no_commit_blob_bytes_once_its_holds_part_is_covered,
             a_thing_leaving_goes_while_its_mint_admins_unit_stays,
             a_lowered_writers_invalid_writes_leave_nothing_and_return_on_regrant,
-            a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks,
             a_released_things_forgotten_commits_leave_no_own_entry,
             a_request_given_force_again_reaches_a_node_that_forgot_it,
             a_thing_another_node_makes_pulls_nothing_anew,
@@ -1397,37 +1396,6 @@ fn same_frames_per_make((n, fp): (&Frames, u64), (n10, fp10): (&Frames, u64)) {
             assert!(count(n10) <= 10 * count(n) + fp10, "node {x} {kind}: {} at n ({fp} false positives), {} at 10n ({fp10})", count(n), count(n10));
         }
     }
-}
-
-// spec/sync-streams.md §4 (Reports: a server counts what its peer reported applied, the count
-// anchored in the peer's log), spec/sync-judgement.md §4 (`known`), NetStream S_echorestore:
-// node 1, A's second node, is restored from a backup taken before three makes it took from
-// node 0, and reconnects. At no step after is node 0, caught up with it on a unit, counting
-// it holding an entry of that unit it lacks; at quiet it holds again what node 0 counts. This
-// world passes without the anchor too (being caught up waits for node 1 to have pulled node 0's
-// stream to its end); the anchor's own case: streams::a_restored_store_is_not_counted_*.
-#[test]
-fn a_node_restored_from_a_backup_is_counted_holding_nothing_it_lacks() {
-    let mut w = World::paired();
-    makes(&mut w, 1, a_thing);
-    let backup = w.backup(1);
-    makes(&mut w, 3, a_thing);
-    let counted = |w: &World| w.node(0).node.streams().known().rows_all().unwrap();
-    let lacked = |w: &World, caught_only: bool| -> Vec<(osis_sync::store::Source, Unit, osis_base::BlobId)> {
-        let status = w.node(0).node.status();
-        counted(w).into_iter().filter(|(_, s, b)| (!caught_only || status.get(s).is_some_and(|st| st.sources.values().any(|x| x.caught_up))) && w.store(1).entry(s, b).unwrap().is_none()).collect()
-    };
-    assert!(!counted(&w).is_empty());
-    w.restore(1, &backup);
-    w.power_on(1);
-    let mut steps = 0;
-    while w.step_or_wake() {
-        steps += 1;
-        assert!(steps < 100_000, "settles");
-        let l = lacked(&w, true);
-        assert!(l.is_empty(), "step {steps}: node 0 caught up counts node 1 holding what it lacks: {l:?}");
-    }
-    assert!(lacked(&w, false).is_empty(), "at quiet");
 }
 
 // spec/sync-store.md §5 (Across units: a commit blob held as what makes it again), notes/slim-design.md B
