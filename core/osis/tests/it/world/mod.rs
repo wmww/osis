@@ -95,7 +95,8 @@ pub struct Log {
     /// Per forked thing, each node's side as the world chose it (`quiet`): the fork party whose
     /// removal of the other counts there. Each party stands with itself.
     pub sides: BTreeMap<Tid, BTreeMap<usize, usize>>,
-    /// Values a fork party wrote on its thing after the fork: read by no node on the other side.
+    /// Values written on a forked thing by a node on a side (a party, or a node put on one), and
+    /// that side: read by no node on the other side.
     pub fork_writes: BTreeMap<(Tid, usize, i64), usize>,
     next: i64,
 }
@@ -494,10 +495,10 @@ impl World {
     fn wrote(&mut self, i: usize, t: Tid, k: usize, v: i64, before: Option<i64>) {
         self.replaced(i, t, k, before, true);
         let fork = self.log.forks.get(&t).copied();
-        if let Some((a, b)) = fork
-            && (i == a || i == b)
-        {
-            self.log.fork_writes.insert((t, k, v), i);
+        // a write on a side (a party's, or a node's put on one) is read on that side alone; one
+        // by a node on no side yet may be under an epoch both sides share
+        if let Some(side) = self.log.sides.get(&t).and_then(|s| s.get(&i)) {
+            self.log.fork_writes.insert((t, k, v), *side);
         }
         // a fork party reads a third node's write as that node's side has it: judged by side
         let party = |j: usize| fork.is_some_and(|(a, b)| (j == a || j == b) && j != i);

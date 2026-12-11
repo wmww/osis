@@ -87,8 +87,8 @@ impl World {
     }
 
     /// Promise `forks-permanent` (notes/forks-principle.md, Properties 3 and 4): of a forked
-    /// thing, the nodes reached on one side read alike, and none reads what the other side's fork
-    /// party wrote after the fork.
+    /// thing, the nodes reached on one side read alike, and none reads what a node on the other
+    /// side wrote there.
     pub fn sides_read_alike(&self) {
         for (t, sides) in &self.log.sides {
             let (a, b) = self.log.forks[t];
@@ -101,7 +101,7 @@ impl World {
                         if let Some(v) = v
                             && let Some(&w) = self.log.fork_writes.get(&(*t, k, v))
                         {
-                            assert_eq!(w, side, "forks: node {i}, on node {side}'s side of {t}, reads {name} = {v}, written by node {w} after the fork");
+                            assert_eq!(w, side, "forks: node {i}, on node {side}'s side of {t}, reads {name} = {v}, written on node {w}'s side");
                         }
                     }
                 }

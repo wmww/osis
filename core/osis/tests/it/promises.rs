@@ -445,6 +445,21 @@ fn a_strong_holds_its_target_and_a_weak_nothing() {
     assert_eq!(read(&w), None, "out of the closure: collected");
 }
 
+// promise: strong-ref
+// Node 1 reads t and is granted read on u, never told of u; t holds a strong to u: node 1 syncs u.
+#[test]
+#[ignore = "issues/granted-strong-target-unfound.md"]
+fn repro_a_strong_to_a_granted_thing_syncs_it() {
+    let mut w = World::new(29, 2);
+    let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.grant(0, u, 1, Role::Read, GrantOpts::default()).unwrap();
+    let v = w.write(0, u, 0).unwrap();
+    refer(&w, 0, t, Some(Value::Strong(u)));
+    w.quiet();
+    assert_eq!(w.db(1).at(u, crate::world::key(0)).get().ok().flatten(), Some(Value::Int(v)));
+}
+
 /// The typed aspects `nested_edits_merge_and_a_removed_entry_stays_gone` and `ephemeral_writes_converge` write.
 const MERGES: &str = "revision 1;
 aspect w:m.0: map<string, map<string, int>>;
@@ -616,9 +631,9 @@ fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
 }
 
 // promise: forks-permanent
-// Two admins, cut off, remove each other; each writes after. Readers on either side read as their
-// side's party does, never the other party's later writes, and a writer's later writes reach its
-// side.
+// Two admins, cut off, remove each other; each writes after, at an aspect of its own. Readers on
+// either side read as their side's party does, never the other party's later write, and a
+// writer's later write reaches its side alone.
 #[test]
 fn a_fork_keeps_each_side_apart_and_syncing() {
     let mut w = World::new(28, 4);
@@ -626,24 +641,55 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
     w.share(0, t, 1, Role::Admin).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
     w.share(0, t, 3, Role::Write).unwrap();
-    w.write(3, t, 0).unwrap();
+    let before = w.write(3, t, 0).unwrap();
     w.quiet();
     w.fork(t, 0, 1).unwrap();
-    let (a, b) = (w.write(0, t, 1).unwrap(), w.write(1, t, 1).unwrap());
+    let (a, b) = (w.write(0, t, 1).unwrap(), w.write(1, t, 0).unwrap());
     w.quiet();
     w.check();
     let sides = w.log.sides[&t].clone();
     assert_eq!(sides.len(), 4, "both readers on a side: {sides:?}");
     for j in [2, 3] {
-        assert_eq!(w.read(j, t, 1), Some(if sides[&j] == 0 { a } else { b }), "node {j}");
+        let want = if sides[&j] == 0 { (Some(before), Some(a)) } else { (Some(b), None) };
+        assert_eq!((w.read(j, t, 0), w.read(j, t, 1)), want, "node {j} on node {}'s side", sides[&j]);
     }
     let v = w.write(3, t, 0).unwrap();
     w.quiet();
     w.check();
     assert_eq!(w.read(sides[&3], t, 0), Some(v), "the writer's side reads its write");
+    assert_ne!(w.read(1 - sides[&3], t, 0), Some(v), "the other side does not");
 }
 
 // promise: forks-permanent
+// As `a_fork_keeps_each_side_apart_and_syncing`, reader 2 hearing of node 0's removal first and
+// writer 3 of node 1's, so each takes that side: the writer's later write, under its side's
+// epoch, reaches its side alone (notes/forks-principle.md, Properties 3 and 4).
+#[test]
+#[ignore = "issues/fork-side-write-read-across.md"]
+fn a_write_on_one_side_reaches_that_side_alone() {
+    let mut w = World::new(28, 4);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.share(0, t, 3, Role::Write).unwrap();
+    w.quiet();
+    w.fork(t, 0, 1).unwrap();
+    for (party, other) in [(1, 2), (0, 3)] {
+        w.online(other, false);
+        w.online(party, true);
+        w.run();
+        w.online(party, false);
+        w.online(other, true);
+    }
+    w.quiet();
+    assert_eq!((w.log.sides[&t].get(&2), w.log.sides[&t].get(&3)), (Some(&0), Some(&1)), "each on the side it heard first");
+    let v = w.write(3, t, 1).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!((w.read(1, t, 1), w.read(2, t, 1)), (Some(v), None));
+}
+
+// promise: fork-switchable
 // As `a_fork_keeps_each_side_apart_and_syncing`, the writer switched to the side it did not take
 // by default before it writes: its side's admin reads the write.
 #[test]
@@ -664,7 +710,7 @@ fn a_writer_switched_to_a_side_reaches_it() {
     assert_eq!(w.read(other, t, 0), Some(v));
 }
 
-// promise: forks-permanent
+// promise: fork-blind-store
 // A fork over a thing a third node keeps in a blind store (an admin lowered to sync): every node
 // goes on reading and syncing (the driver's seed 2024, shrunk).
 #[test]
