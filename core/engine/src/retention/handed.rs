@@ -83,7 +83,7 @@ fn key(id: &CommitId) -> Vec<u8> {
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 5;
 
-/// The handed table (`Core::handed`): whether each entry stays.
+/// The handed table (`Tables::handed`): whether each entry stays.
 pub(crate) type Table = Verdicts<CommitId, bool>;
 
 /// A new table, its subjects the keys of `Indexes::handed`.

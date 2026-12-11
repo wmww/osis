@@ -202,7 +202,7 @@ pub(crate) fn unjudge_part(core: &mut crate::engine::Core, c: &CommitId, ai: usi
 /// The forgotten table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const FORGOTTEN_STRATUM: u8 = 5;
 
-/// The forgotten table (`Core::forgotten`): whether each aspect's forgotten mark stays.
+/// The forgotten table (`Tables::forgotten`): whether each aspect's forgotten mark stays.
 pub(crate) type ForgottenTable = osis_base::memo::Verdicts<(Tid, osis_base::Ak), bool>;
 
 /// A new forgotten table, its subjects the keys of `Indexes::forgotten`.

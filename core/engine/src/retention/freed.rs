@@ -184,7 +184,7 @@ pub(crate) enum Fate {
 /// it reads (`tree_refs::STRATUM`).
 pub(crate) const STRATUM: u8 = 5;
 
-/// The freed table (`Core::freed`): each freed link's fate.
+/// The freed table (`Tables::freed`): each freed link's fate.
 pub(crate) type Table = Verdicts<(BlobId, Tid), Fate>;
 
 /// A new table, its subjects the keys of `Indexes::freed_rows`.

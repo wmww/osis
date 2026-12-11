@@ -104,7 +104,7 @@ pub(crate) enum Asked {
 /// reads the asks (`waiting`).
 pub(crate) const STRATUM: u8 = 4;
 
-/// The asks table (`Core::asks`).
+/// The asks table (`Tables::asks`).
 pub(crate) type Table = Verdicts<CommitId, Asked>;
 
 /// A new table, its subjects the held commits and those asked for.

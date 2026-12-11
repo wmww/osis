@@ -22,7 +22,7 @@ pub(crate) const STRATUM: u8 = 4;
 /// A part: its commit and index.
 pub(crate) type Part = (CommitId, usize);
 
-/// The drop table (`Core::drops`): the reason each subject is dropped for now, `None` where
+/// The drop table (`Tables::drops`): the reason each subject is dropped for now, `None` where
 /// nothing drops it.
 pub(crate) type Table = Verdicts<Part, Option<DropFor>>;
 

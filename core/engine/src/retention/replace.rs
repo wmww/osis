@@ -132,7 +132,7 @@ pub(crate) struct Owed {
 /// The table's place in the fixed order (`memo::Verdicts`).
 const NONE_STRATUM: u8 = STRATUM;
 
-/// The purge-on-replace table (`Core::none`): what each aspect with held commits owes.
+/// The purge-on-replace table (`Tables::none`): what each aspect with held commits owes.
 pub(crate) type NoneTable = osis_base::memo::Verdicts<(Tid, Ak), Owed>;
 
 /// A new table, its subjects the aspects of `Indexes::by_aspect`.
@@ -352,7 +352,7 @@ fn end_wait(core: &mut Core, t: &Tid, ak: &Ak) {
 /// The may-write table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 5;
 
-/// The may-write table (`Core::may_write`): whether a snapshot of each waiting aspect may be
+/// The may-write table (`Tables::may_write`): whether a snapshot of each waiting aspect may be
 /// written now, as far as the held inputs say.
 pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), MayWrite>;
 

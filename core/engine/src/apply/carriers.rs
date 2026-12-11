@@ -166,7 +166,7 @@ pub(crate) enum Carried {
     Strip,
 }
 
-/// The carriers table (`Core::carriers`).
+/// The carriers table (`Tables::carriers`).
 pub(crate) type Table = osis_base::memo::Verdicts<CommitId, Carried>;
 
 /// A new table, its subjects the pending set's keys and the commits with carrier rows.

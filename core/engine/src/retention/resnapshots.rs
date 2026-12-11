@@ -109,7 +109,7 @@ pub(crate) fn unowe(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 5;
 
-/// The re-snapshot table (`Core::resnapshots`): whether each owed re-snapshot is due.
+/// The re-snapshot table (`Tables::resnapshots`): whether each owed re-snapshot is due.
 pub(crate) type Table = Verdicts<(Tid, Ak), bool>;
 
 /// A new table, its subjects the keys of `Indexes::resnapshots_owed`.

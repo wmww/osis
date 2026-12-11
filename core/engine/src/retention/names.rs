@@ -108,7 +108,7 @@ pub(crate) fn note(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 5;
 
-/// The names table (`Core::names`): per aspect, the names that go now.
+/// The names table (`Tables::names`): per aspect, the names that go now.
 pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), BTreeSet<CommitId>>;
 
 /// A new table, its subjects the aspects of `Indexes::forgotten_names`.

@@ -545,7 +545,7 @@ pub(crate) fn forget_aspects(tx: &mut Tx<'_>, keys: impl IntoIterator<Item = (Ti
 /// The leaving table's place in the fixed order (`memo::Verdicts`).
 const STRATUM: u8 = 5;
 
-/// The leaving table (`Core::leaving`): where each aspect's cursor stands now.
+/// The leaving table (`Tables::leaving`): where each aspect's cursor stands now.
 pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), From>;
 
 /// A new table, its subjects the aspects with a cursor (`Indexes::leave_from`).

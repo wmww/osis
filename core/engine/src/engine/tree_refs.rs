@@ -410,7 +410,7 @@ fn from(tx: &mut Tx<'_>, t: &Tid) -> Result<From> {
 /// the counts (`retention::freed::STRATUM`).
 pub(crate) const STRATUM: u8 = 5;
 
-/// The reach table (`Core::reach_table`): what each thing a freed link names is counted from.
+/// The reach table (`Tables::reach`): what each thing a freed link names is counted from.
 pub(crate) type Table = Verdicts<Tid, std::result::Result<From, String>>;
 
 /// A new table, its subjects the things with freed links (`Indexes::freed_on`).

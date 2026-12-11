@@ -196,7 +196,7 @@ pub(crate) enum Fate {
 /// The table's place in the fixed order (`memo::Verdicts`).
 pub(crate) const STRATUM: u8 = 5;
 
-/// The needed table (`Core::needed`).
+/// The needed table (`Tables::needed`).
 pub(crate) type Table = Verdicts<Tid, Fate>;
 
 /// A new table, its subjects the things whose record or secrets are held and those waiting.

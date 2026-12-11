@@ -165,7 +165,7 @@ pub(crate) type Rows = BTreeMap<usize, (Tid, Ak, Part)>;
 /// The table's place in the fixed order (`memo::Verdicts`).
 const STRATUM: u8 = 5;
 
-/// The kept references table (`Core::kept_refs`): each commit's rows.
+/// The kept references table (`Tables::kept_refs`): each commit's rows.
 pub(crate) type Table = osis_base::memo::Verdicts<CommitId, Rows>;
 
 /// A new table, its subjects the held commits and those with rows (`Indexes::kept_parts`).
