@@ -68,7 +68,7 @@ impl Engine {
         let res = self.run(|tx| create_link_in(tx, *sharer, spec, k.clone(), l, &seed));
         let dropped = self.drop_link_key(&l);
         let (k, keep, done) = res?;
-        dropped?;
+        self.after_commit(dropped);
         Ok((ShareLink { seed, target: spec.target, k, peers: spec.peers.clone(), single_use: spec.single_use }, keep, done))
     }
 

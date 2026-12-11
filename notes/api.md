@@ -120,7 +120,7 @@ Where problems that are not the caller's error go: bad data from a peer, rejecte
 
 ## Errors
 `error.rs`. Peer-caused problems are diagnostics, never errors. Engine errors map to API errors in one place, never at a call site. `InUse` (a store another process holds) is apart from `Storage` because nothing is wrong with the store: an app must not offer to replace it.
-- **A write's `Err` means it did not apply**, but for `OutcomeUnknown`: a write through another node whose reply was lost, or one whose local storage failed to confirm it (a failed sync). One meaning: it may have applied, read before repeating it. Work after a write's commit (the step's end, a report of the commit) never fails the call.
+- **A write's `Err` means it did not apply**, but for `OutcomeUnknown`: a write through another node whose reply was lost, or one whose local storage failed to confirm it (a failed sync). One meaning: it may have applied, read before repeating it. Work after a write's commit (the step's end, a report of the commit) never fails the call. A call of several commits (`set_role`, `leave`, `remove_client`) may fail after its first ones landed: its docs say so, and calling it again finishes it.
 - **A failed durable write closes the node** (notes/local-store.md, Failed writes): the write whose commit failed answers `Storage` (or `OutcomeUnknown`), and every call after fails `Closed`, as after `close`; the app opens the store again, which reads what committed.
 
 ## Typed reads

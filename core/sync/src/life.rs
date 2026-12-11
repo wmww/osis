@@ -260,21 +260,22 @@ fn lost_now(engine: &mut Engine, hears: &mut impl Hears, a: &Tid) -> Result<bool
 }
 
 /// One duty's engine result, isolated: a store failure goes up (the step fails and the node closes);
-/// any other error is that duty's alone, `None` (its key parked until what it read moves).
-fn isolate<T>(r: std::result::Result<T, osis_engine::Error>) -> Result<Option<T>> {
+/// any other error is that duty's alone, `None` (its key parked until what it read moves). A
+/// refusal a peer's data can cause (what it wrote, what it has not sent yet) must never close the node.
+pub(crate) fn isolate<T>(r: std::result::Result<T, osis_engine::Error>) -> Result<Option<T>> {
     match r {
         Ok(v) => Ok(Some(v)),
-        Err(e @ osis_engine::Error::Store(_)) => Err(e.into()),
+        Err(e) if e.is_store() => Err(e.into()),
         Err(_) => Ok(None),
     }
 }
 
 /// A duty's write: a store failure fails the step; any other refusal writes nothing (the value
 /// is judged again when what it read moves). Whether it wrote.
-fn wrote<T>(r: std::result::Result<T, osis_engine::Error>) -> Result<bool> {
+pub(crate) fn wrote<T>(r: std::result::Result<T, osis_engine::Error>) -> Result<bool> {
     match r {
         Ok(_) => Ok(true),
-        Err(e @ osis_engine::Error::Store(_)) => Err(e.into()),
+        Err(e) if e.is_store() => Err(e.into()),
         Err(_) => Ok(false),
     }
 }

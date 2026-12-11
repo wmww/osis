@@ -567,7 +567,7 @@ impl Osis {
     /// to it. `holder` is `author()`, or an organization or other thing this node is an admin of (as when an organization's
     /// admin drops a thing that was shared with it). The keys change when the target's next writer or
     /// admin writes, or at once when this node is an admin of `target` by another way. With no such way it
-    /// writes nothing.
+    /// writes nothing. Failed midway, the ways already ended stay so (call again).
     ///
     /// An organization or other thing the holder reaches `target` through stays: `Invalid` when that is all it
     /// has, naming that thing, as leaving it is what ends the role. `Invalid` for another

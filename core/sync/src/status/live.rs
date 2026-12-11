@@ -203,8 +203,10 @@ impl Ground for Live<'_, '_> {
         // what a complete pass's end decides (spec/keys.md §14 Complete pass): the
         // engine re-seals, adds history and makes S's thing's owed rotations once every unit
         // of it had one
+        // a refusal (a holder's keys as a peer sent them) is that upkeep's alone: the next complete
+        // pass runs it again
         if let Some(t) = self.cx.engine.unit_thing(s)? {
-            self.cx.engine.upkeep(&t)?;
+            crate::life::isolate(self.cx.engine.upkeep(&t))?;
         }
         Ok(())
     }

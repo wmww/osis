@@ -3378,11 +3378,16 @@ impl Engine {
         r.inspect(|_| self.end_step())
     }
 
-    /// `step_end` after work that committed: its failure is the node's, never the call's (a
-    /// call's `Err` means its commit did not land). A store failure there has closed the node; a
-    /// fault is told.
+    /// `step_end` after work that committed (`after_commit`).
     fn end_step(&mut self) {
-        if let Err(e) = self.step_end()
+        let r = self.step_end();
+        self.after_commit(r);
+    }
+
+    /// The outcome of work after a call's commit landed: a failure is the node's, never the
+    /// call's (a store failure there closed the node; a fault is told).
+    pub(crate) fn after_commit(&mut self, r: Result<()>) {
+        if let Err(e) = r
             && e.is_fault()
         {
             crate::apply::tell_fault(&mut self.core, None, Vec::new(), &e);
@@ -3531,10 +3536,11 @@ impl Engine {
                         txn.set_memory(false);
                         let seq = if noted { txn.put_local(records::BLOB_SEQ, &self.blob_seq.to_be_bytes(), Shred::No).map_err(Error::from) } else { Ok(()) };
                         txn.set_memory(mode);
-                        // the ciphertext store's outcome, unknown or not, is no outcome of this
-                        // transaction's: its store never committed
+                        // the ciphertext store's failure, its outcome unknown or not, is a failed
+                        // write of this transaction's, never its node's closing: its store never
+                        // committed (a node closed before is refused at the start, `open_check`)
                         let held_first = |e: Error| match e {
-                            Error::Store(osis_store::Error::Unknown) => Error::Store(osis_store::Error::Broken),
+                            Error::Store(osis_store::Error::Unknown | osis_store::Error::Broken) => Error::Store(osis_store::Error::Backend(osis_store::BackendError::Io("a write of the ciphertext store failed".into()))),
                             e => e,
                         };
                         let r = seq

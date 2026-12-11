@@ -382,9 +382,9 @@ impl Redemptions {
                 acted = true;
                 continue;
             }
-            // kept wanted until the join is written: a failed write is tried again at the next
-            // change of what it read
-            let Some(c) = h.engine.redeem(&link, &joiner, link.single_use)?.commits.first().copied() else { continue };
+            // kept wanted until the join is written: a refused write (K's keyset not here yet, or
+            // what the link's admin wrote) is tried again at the next change of what it read
+            let Some(c) = crate::life::isolate(h.engine.redeem(&link, &joiner, link.single_use))?.and_then(|d| d.commits.first().copied()) else { continue };
             self.ready.unwant(&k);
             let p = Pending { link, since, joiner, joined: Some(c) };
             let row = p.encode()?;

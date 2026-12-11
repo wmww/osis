@@ -963,15 +963,17 @@ fn from_now_grant_is_kept_until_a_grant_shows_everything() {
 }
 
 // spec: none (notes/api.md Errors; notes/local-store.md, Failed writes): a write whose storage fails at any
-// durable write (a failed write or a failed sync) answers its outcome: `Ok` only if it landed,
-// `Storage` only if it did not, `OutcomeUnknown` only where a sync failed. The node is closed from
-// then on (`Closed`); opened again, after a power cut, it reads as answered and writes on.
+// durable write (a failed write or a failed sync, of the engine's store or of the ciphertext store a
+// large value goes to) answers its outcome: `Ok` only if it landed, `Storage` only if it did not,
+// `OutcomeUnknown` only where a sync failed. The node is closed from then on (`Closed`); opened
+// again, after a power cut, it reads as answered and writes on.
 #[test]
 fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
     use osis::internals::{Fault, Faults};
-    let k = "t:reg.0";
+    let (k, big) = ("t:reg.0", "t:blob.0");
     let s = |x: &str| Value::Str(x.into());
-    for fault in [Fault::Fail, Fault::Unsynced] {
+    let data = vec![7u8; 300_000];
+    for (fault, large) in [(Fault::Fail, false), (Fault::Unsynced, false), (Fault::Fail, true), (Fault::Unsynced, true)] {
         let mut unknown = false;
         for n in 0.. {
             let faults = Faults::new();
@@ -983,14 +985,19 @@ fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
             w.at(t, untyped(k)).set(&s("one")).unwrap();
             w.commit().unwrap();
             faults.at(n, fault);
-            let r = db.commit_set(t, untyped(k), &s("two"));
+            let mut w = db.write();
+            w.at(t, untyped(k)).set(&s("two")).unwrap();
+            if large {
+                w.at(t, untyped(big)).path(osis::p![]).set_stream(&data[..]).unwrap();
+            }
+            let r = w.commit().map(drop);
             if faults.writes() <= n {
                 assert!(r.is_ok(), "{fault:?}: no fault: {r:?}");
                 break;
             }
             faults.revive();
             unknown |= r == Err(Error::OutcomeUnknown);
-            assert!(matches!(r, Ok(()) | Err(Error::Storage(_))) || (r == Err(Error::OutcomeUnknown) && fault == Fault::Unsynced), "{fault:?} write {n}: {r:?}");
+            assert!(matches!(r, Ok(()) | Err(Error::Storage(_))) || (r == Err(Error::OutcomeUnknown) && fault == Fault::Unsynced), "{fault:?} large {large} write {n}: {r:?}");
             assert_eq!(db.at(t, untyped(k)).get(), Err(Error::Closed), "{fault:?} write {n}: closed");
             assert_eq!(db.commit_set(t, untyped(k), &s("three")), Err(Error::Closed), "{fault:?} write {n}: closed");
             assert_eq!(db.close().unwrap(), osis::Close::Closed);
@@ -998,9 +1005,13 @@ fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
             let db = osis::internals::open(cfg(1, store, &c)).unwrap();
             let now = db.at(t, untyped(k)).get().unwrap();
             match r {
-                Ok(()) => assert_eq!(now, Some(s("two")), "{fault:?} write {n}: Ok, landed"),
-                Err(Error::Storage(_)) => assert_eq!(now, Some(s("one")), "{fault:?} write {n}: Storage, not landed"),
+                Ok(()) => assert_eq!(now, Some(s("two")), "{fault:?} large {large} write {n}: Ok, landed"),
+                Err(Error::Storage(_)) => assert_eq!(now, Some(s("one")), "{fault:?} large {large} write {n}: Storage, not landed"),
                 _ => assert!(now == Some(s("one")) || now == Some(s("two")), "{fault:?} write {n}: {now:?}"),
+            }
+            if large && now == Some(s("two")) {
+                let len = db.at(t, untyped(big)).path(osis::p![]).stream().unwrap().map(|s| s.len());
+                assert_eq!(len, Some(300_000), "{fault:?} write {n}: the large value landed with its commit");
             }
             db.commit_set(t, untyped(k), &s("three")).unwrap();
         }
