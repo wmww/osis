@@ -1,7 +1,7 @@
 # Settings: one private place per account and per node
 > Summary: Settings are ordinary aspects on things only the account's nodes read. Core's per-node settings are built (entries keyed by node thing on the account, `caps^.0`); the app's per-node settings, an account settings thing, windows and theme are not, and must use one shape with core's. Tess: `clients^.0` stays node-local, against her direction that per-node settings sync?
 > Priority: low
-> Tags: api, app, kit, spec, tess-call
+> Tags: api, app, kit, spec
 
 ## Principle
 A setting is an aspect on a thing only the account's nodes read. Privacy and sync come from where the thing sits; there is no settings protocol, store or merge rule. Per-node settings sync among the account's nodes by default, so a node's siblings can read and change them.

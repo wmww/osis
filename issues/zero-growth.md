@@ -1,7 +1,7 @@
 # Storage must not grow with writes or thing churn
 > Summary: notes/test-scale.md Scale: neither repeated writes where history is not kept nor making and releasing things grows storage without bound; a long-lived thing may grow modestly with the role changes on it or on what its writers act through. Replacing writes are flat and tested; set removals' tombstones, role-class map tombstones and deleted sequence elements' records grow with churn, and a removal's list (frontier, addenda) stays with the removal for good, outliving the commits it names where history is kept.
 > Priority: normal
-> Tags: engine, crdt, perm, spec, tests, tess-call
+> Tags: engine, crdt, perm, spec, tests
 
 Tested by counting stored bytes at n and 10n writes. Purge requests listed in every removal of their author while held (32 B per request per removal, notes/growth.md) are within the rule. What cannot be fixed without a significant trade-off goes to Tess with the trade-off stated.
 

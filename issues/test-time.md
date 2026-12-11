@@ -1,7 +1,7 @@
 # Test and gate time
 > Summary: Target: the whole gate within 10 minutes on ostrich (`gate`, notes/time-limits.md), by less CPU, never by smaller sizes. A full gate (`--all`) at ad95b2448a held the lock 295 s for 4,227 CPU-s (default tests 2,509, properties 1,717), the gate 560 s without its build (237 s of lints after a rebase); gates reaching the engine since hold about 250 s for 3,400 CPU-s, the gate 300-530 s, the worst 677 s. The hold is CPU-bound; default tests are about 70% of an engine gate's hold, three binaries 80% of those. Where the cost goes, the levers, the method.
 > Priority: normal
-> Tags: tests, performance, sync, engine, tess-call
+> Tags: tests, performance, sync, engine
 
 Each binary's budget is its line in tools/test_cost.txt; each new default test needs a cut beside it. Limits: notes/time-limits.md. Profiles: `/home/ai/osis-profiles/` (newest `pertest-*`).
 
