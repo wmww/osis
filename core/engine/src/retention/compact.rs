@@ -1469,4 +1469,56 @@ mod tests {
             assert!(e.compactions().unwrap().is_empty(), "restart {restart}: owed once");
         }
     }
+
+    /// Writer Bob writes one body on each of `n` aspects of a thing and eight on `x:m.0`, is
+    /// lowered to reader (`x:m.0` owed a weighing) and granted write again: (aspects weighed,
+    /// trigger verdicts judged) by the grant's step.
+    fn regranted(n: usize) -> (u64, u64) {
+        use osis_base::Role;
+        use osis_schema::core_types as ct;
+        let mut lp = LocalPeer::fresh(2, osis_base::Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let [a, b] = [0, 1].map(|i| lp.peers[i].engine.tid());
+        let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
+        lp.hold(t);
+        let grant = |role| ct::Grant { role, until: None, may_grant: false, retain: false, floor: None };
+        lp.peers[0].engine.grant(&t, &b, &grant(Role::Write)).unwrap();
+        lp.sync_all().unwrap();
+        let mut m = Mutation::new();
+        for i in 0..n {
+            m.set(t, &Ak::new(&format!("x:n{i}.0")).unwrap(), &Value::Int(1)).unwrap();
+        }
+        lp.peers[1].commit(m).unwrap().unwrap();
+        for i in 0..8 {
+            lp.advance(10);
+            let mut m = Mutation::new();
+            m.op(t, &Ak::new("x:m.0").unwrap(), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str(format!("k{i}")))], op: osis_crdt::Op::Set(Value::Int(1)) }).unwrap();
+            lp.peers[1].commit(m).unwrap().unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(10);
+        lp.peers[0].engine.lower(&t, &crate::flows::Lowering { holder: b, new: Some(grant(Role::Read)), retain: None }).unwrap();
+        lp.sync_all().unwrap();
+        assert!(lp.peers[1].engine.compactions().unwrap().is_empty(), "a reader writes no snapshot");
+        lp.advance(10);
+        lp.peers[0].engine.grant(&t, &b, &grant(Role::Write)).unwrap();
+        osis_base::costs::take();
+        lp.sync_all().unwrap();
+        let snaps = lp.peers[1].engine.compactions().unwrap();
+        let c = osis_base::costs::take();
+        let get = |k: &str| c.iter().find(|x| x.0 == k).map_or(0, |x| x.2);
+        assert_eq!(snaps.len(), 1, "the owed aspect compacted: {snaps:?}");
+        (get("compact: aspects weighed"), get("trigger: judged"))
+    }
+
+    // spec/sync-compaction.md §1 (trigger), notes/principles.md (Check scaling): write granted
+    // again on a thing of 3 or 30 other aspects weighs only the aspect owed a weighing; the
+    // trigger table judges each aspect of the thing once (the role it reads moved), no body read
+    #[test]
+    fn a_regrant_weighs_only_the_owed_aspect_at_any_count() {
+        let (w3, j3) = regranted(3);
+        let (w30, j30) = regranted(30);
+        assert_eq!((w3, w30), (1, 1), "weighed");
+        assert!(j30 > j3 && j30 <= j3 + 27 * 4, "judged: {j3} at 3, {j30} at 30");
+    }
 }
