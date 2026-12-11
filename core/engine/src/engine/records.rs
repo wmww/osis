@@ -11,6 +11,9 @@ pub const SEED: &[u8] = b"seed";
 pub const BLOB_SEQ: &[u8] = b"blobseq";
 /// The last `ts` issued or seen (the HLC survives restarts).
 pub const HLC: &[u8] = b"hlc";
+/// The wall ms the compaction trigger last acted on a live bound of a durable aspect passing
+/// (`retention::compact`): every bound up to it was counted by then.
+pub const TRIGGER: &[u8] = b"trigger";
 /// A thing's own secrets held (`Indexes::secrets`): `k/` + tid, its epochs.
 pub const SECRETS: &[u8] = b"k/";
 /// Applied commit records: `c/` + commit ID.

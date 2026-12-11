@@ -56,6 +56,10 @@ pub struct Trigger {
     forced: BTreeSet<(Tid, Ak)>,
     /// Each aspect's trigger verdict as last acted on (`settle`).
     found: BTreeMap<(Tid, Ak), Judged>,
+    /// Whether this process read when the trigger last acted on a bound passing
+    /// (`records::TRIGGER`): the open's first durable settle reads it, to count what passed
+    /// while the node was down.
+    resumed: bool,
 }
 
 /// What the trigger knows of an aspect (`Trigger::est`).
@@ -749,6 +753,9 @@ fn uncounted(tx: &Tx<'_>, c: &CommitId, k: &(Tid, Ak), ai: usize) -> bool {
 /// (`Core::rollback_classes`), not restored: an act only asks for work (a weighing, a body
 /// counted, an estimate made due), so an act a rollback undid the inputs of leaves extra work,
 /// never lost work, and the verdict judged again afterwards is acted on from what was found.
+/// When it last acted on a durable aspect's bound passing is durable (`records::TRIGGER`), so
+/// the open's first durable settle counts the bounds that passed after it, while the node was
+/// down (`act`); a rollback leaves it earlier, which counts a bound again at most.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut t) = tx.core.tables.trigger.take() else { return Ok(()) };
     if !t.may_be_due() {
@@ -769,8 +776,20 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let memory_only = tx.txn.is_memory();
     let due: Vec<((Tid, Ak), Option<Judged>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.trigger = Some(t);
+    let resumed = match memory_only || tx.core.compaction.resumed {
+        true => None,
+        false => {
+            tx.core.compaction.resumed = true;
+            let at = tx.txn.get_local(crate::engine::records::TRIGGER)?.and_then(|b| <[u8; 8]>::try_from(b.as_slice()).ok());
+            Some(at.map_or(0, u64::from_be_bytes))
+        }
+    };
+    let mut passed = false;
     for (k, v) in due {
-        act(tx, &k, v)?;
+        passed |= act(tx, &k, v, resumed)? && !k.1.ephemeral();
+    }
+    if passed && !memory_only {
+        tx.txn.put_local(crate::engine::records::TRIGGER, &tx.now().0.to_be_bytes(), osis_store::Shred::No)?;
     }
     Ok(())
 }
@@ -778,40 +797,61 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
 /// The act on aspect `k` for verdict `v`, from what was last acted on: first judged (an open, an
 /// aspect new here), an aspect of two bodies or more this node may not write and holds no
 /// estimate of is owed a weighing (`Trigger::owe`: the estimates went with the last process,
-/// and what it may not write it could not keep within `FACTOR`); come to may write, it is due
-/// (through its estimate: weighed only if owed one or grown past it); a live bound passed, what
-/// it kept counts: a setting's (one bound for every body) by a weighing, a role-class aspect's
-/// (one per body) by each body whose bound passed (`counts`, O(those bodies)).
-fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: Option<Judged>) -> Result<()> {
+/// and what it may not write it could not keep within `FACTOR`), and at an open (`resumed`: when
+/// the trigger last acted on a bound passing) one it may write counts the bounds that passed
+/// since, which no process saw pass; come to may write, it is due (through its estimate: weighed
+/// only if owed one or grown past it); a live bound passed, what it kept counts: a setting's
+/// (one bound for every body) by a weighing, a role-class aspect's (one per body) by each body
+/// whose bound passed (`count_passed`, O(those bodies)). Whether a bound passed.
+fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: Option<Judged>, resumed: Option<u64>) -> Result<bool> {
     let Some(v) = v else {
         tx.core.compaction.found.remove(k);
-        return Ok(());
+        return Ok(false);
     };
+    let now = tx.now().0;
     let Some(f) = tx.core.compaction.found.insert(k.clone(), v) else {
-        let two = tx.core.ix.by_aspect.get(k).is_some_and(|s| s.iter().nth(1).is_some());
-        if !v.may && two && !tx.core.compaction.est.contains_key(k) {
-            tx.core.compaction.owe(k.clone());
+        if !v.may {
+            let two = tx.core.ix.by_aspect.get(k).is_some_and(|s| s.iter().nth(1).is_some());
+            if two && !tx.core.compaction.est.contains_key(k) {
+                tx.core.compaction.owe(k.clone());
+            }
+            return Ok(false);
         }
-        return Ok(());
+        let Some(after) = resumed.filter(|t| *t < now) else { return Ok(false) };
+        if osis_commit::retention::role_kept(k.1.as_str()) {
+            return count_passed(tx, k, after, now);
+        }
+        let bound = super::history::of(tx.core, &k.0, &k.1).live_until(Ts::MAX);
+        if bound == super::history::NEVER || bound <= after || bound > now {
+            return Ok(false);
+        }
+        tx.core.compaction.weigh(k.clone());
+        return Ok(true);
     };
     if v.may && !f.may {
         tx.core.compaction.due.insert(k.clone());
     }
     if f.live == v.live || f.live == 0 {
-        return Ok(());
+        return Ok(false);
     }
     if !osis_commit::retention::role_kept(k.1.as_str()) {
         if v.live < f.live {
             tx.core.compaction.weigh(k.clone());
         }
-        return Ok(());
+        return Ok(f.live <= now);
     }
-    let now = tx.now().0;
     if f.live > now {
-        return Ok(());
+        return Ok(false);
     }
+    count_passed(tx, k, f.live - 1, now)
+}
+
+/// Counts each body of role-class aspect `k` whose live bound lies after `after` and at or before
+/// `now` (`Trigger::counts`), unless out of history or gone; whether any bound passed.
+fn count_passed(tx: &mut Tx<'_>, k: &(Tid, Ak), after: u64, now: u64) -> Result<bool> {
     let (tid, ak) = (&k.0, &k.1);
-    let passed: Vec<CommitId> = tx.core.ix.by_aspect.get(k).into_iter().flat_map(|s| s.range((first_live(f.live - 1), CommitId([0; 32]))..(first_live(now), CommitId([0; 32])))).map(|x| x.1).collect();
+    let passed: Vec<CommitId> = tx.core.ix.by_aspect.get(k).into_iter().flat_map(|s| s.range((first_live(after), CommitId([0; 32]))..(first_live(now), CommitId([0; 32])))).map(|x| x.1).collect();
+    let any = !passed.is_empty();
     tx.in_class(ak.ephemeral(), |tx| {
         for c in passed {
             let Some(ai) = tx.core.ix.commits.get(&c).and_then(|m| m.aspect(tid, ak)) else { continue };
@@ -823,7 +863,8 @@ fn act(tx: &mut Tx<'_>, k: &(Tid, Ak), v: Option<Judged>) -> Result<()> {
             }
         }
         Ok(())
-    })
+    })?;
+    Ok(any)
 }
 
 /// When an aspect's trigger verdict next turns by the time alone (`memo::Verdicts::next`).
@@ -1308,38 +1349,48 @@ mod tests {
 
     // spec/history.md §3 (Kept while live), spec/sync-compaction.md §1 (trigger): live bodies a
     // setting keeps until T count for nothing before then, and once the clock passes T the
-    // aspect is weighed with no write between (the trigger table's live bound, `settle`), once
+    // aspect is weighed with no write between (the trigger table's live bound, `settle`), once;
+    // and so when T passed while the node was down (`records::TRIGGER`)
     #[test]
     fn live_bodies_kept_until_a_time_count_once_it_passes() {
         use osis_schema::core_types as ct;
         let x = Ak::new("x:m.0").unwrap();
         let start = 1_700_000_000_000;
-        let mut lp = LocalPeer::fresh(1, osis_base::Time(start));
-        let me = lp.peers[0].engine.tid();
-        let mut m = Mutation::new();
-        let t = lp.peers[0].engine.new_thing(&mut m, me);
-        m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Keep { until: Some(start + 3_600_000), after: None })).unwrap();
-        lp.peers[0].commit(m).unwrap();
-        for i in 0..8 {
-            lp.advance(10);
+        for down in [false, true] {
+            let mut lp = LocalPeer::fresh(1, osis_base::Time(start));
+            let me = lp.peers[0].engine.tid();
             let mut m = Mutation::new();
-            m.op(t, &x, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str(format!("k{i}")))], op: osis_crdt::Op::Set(Value::Int(1)) }).unwrap();
+            let t = lp.peers[0].engine.new_thing(&mut m, me);
+            m.set(t, &ct::RETENTION, &ct::RetentionSetting::of(x.clone(), osis_schema::History::Keep { until: Some(start + 3_600_000), after: None })).unwrap();
             lp.peers[0].commit(m).unwrap();
+            for i in 0..8 {
+                lp.advance(10);
+                let mut m = Mutation::new();
+                m.op(t, &x, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(Value::Str(format!("k{i}")))], op: osis_crdt::Op::Set(Value::Int(1)) }).unwrap();
+                lp.peers[0].commit(m).unwrap();
+            }
+            let of_t = |cs: Vec<(Tid, Ak, CommitId)>| cs.into_iter().filter(|c| c.0 == t && c.1 == x).count();
+            assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 0, "kept while live");
+            lp.advance(3_600_000);
+            if down {
+                lp.peers[0].restart(3).unwrap();
+            } else {
+                lp.peers[0].tick().unwrap();
+            }
+            assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 1, "down {down}: weighed once the bound passed");
+            assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 0);
+            if down {
+                lp.peers[0].restart(4).unwrap();
+                assert_eq!(step(&mut lp.peers[0].engine).0, 0, "a bound counted is not counted again at the next open");
+            }
         }
-        let of_t = |cs: Vec<(Tid, Ak, CommitId)>| cs.into_iter().filter(|c| c.0 == t && c.1 == x).count();
-        assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 0, "kept while live");
-        lp.advance(3_600_000);
-        lp.peers[0].tick().unwrap();
-        assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 1, "weighed once the bound passed");
-        assert_eq!(of_t(lp.peers[0].engine.compactions().unwrap()), 0);
     }
 
-    // spec/history.md §3 (Kept while live: a live role-class delta is kept `ROLE_KEEP` from its own `ts`),
-    // spec/sync-compaction.md §1 (trigger): a body counts once its own bound passes, with no
-    // write between (the trigger table's earliest bound, `settle`), and once (the first, the
-    // minting's, the keys keep: it counts for nothing)
-    #[test]
-    fn role_class_bodies_count_as_each_bound_passes() {
+    /// An admin granting three readers `ROLE_KEEP / 4` apart, then the clock moved to each
+    /// granted body's live bound in turn, the node ticking there (or, `down` at the last,
+    /// restarting instead): the trigger's estimate of the role-class aspect each moved, before
+    /// the first and after each.
+    fn role_bounds_passed(down: bool) -> Vec<usize> {
         use osis_base::format::ROLE_KEEP_MS;
         let mut lp = LocalPeer::fresh(4, osis_base::Time(1_700_000_000_000));
         lp.sync_all().unwrap();
@@ -1357,18 +1408,40 @@ mod tests {
         assert!(ts.len() >= 3, "{role:?}");
         let k = (t, ak.clone());
         let held = |e: &Engine| e.core.compaction.est.get(&k).map_or(0, |x| x.held);
-        assert_eq!(held(e), 0, "none counted while live");
-        let mut was = Vec::new();
-        for w in &ts {
+        let mut was = vec![held(e)];
+        for (i, w) in ts.iter().enumerate() {
             let at = w.wall_ms().0 + ROLE_KEEP_MS;
             let now = lp.peers[0].engine.wall().0;
             lp.advance(at.saturating_sub(now));
-            lp.peers[0].tick().unwrap();
+            match down && i + 1 == ts.len() {
+                true => lp.peers[0].restart(3).unwrap(),
+                false => lp.peers[0].tick().unwrap(),
+            }
             was.push(held(&lp.peers[0].engine));
         }
         lp.peers[0].tick().unwrap();
-        assert!(was.windows(2).skip(1).all(|w| w[1] > w[0]) && was[1] > 0, "each granted body counts at its own bound: {was:?}");
-        assert_eq!(held(&lp.peers[0].engine), *was.last().unwrap(), "and once");
+        assert_eq!(held(&lp.peers[0].engine), *was.last().unwrap(), "down {down}: counted once");
+        if down {
+            lp.peers[0].restart(4).unwrap();
+            was.push(held(&lp.peers[0].engine));
+        }
+        was
+    }
+
+    // spec/history.md §3 (Kept while live: a live role-class delta is kept `ROLE_KEEP` from its own `ts`),
+    // spec/sync-compaction.md §1 (trigger): a body counts once its own bound passes, with no
+    // write between (the trigger table's earliest bound, `settle`), and once (the first, the
+    // minting's, the keys keep: it counts for nothing); a bound passed while the node was down
+    // counts at the open (`records::TRIGGER`), and those passed before it not again
+    #[test]
+    fn role_class_bodies_count_as_each_bound_passes() {
+        let was = role_bounds_passed(false);
+        assert_eq!(was[0], 0, "none counted while live");
+        assert!(was.windows(2).skip(2).all(|w| w[1] > w[0]) && was[2] > 0, "each granted body counts at its own bound: {was:?}");
+        let down = role_bounds_passed(true);
+        let n = was.len();
+        assert_eq!(down[n - 1], was[n - 1] - was[n - 2], "the open counts the body whose bound passed while down, alone: {was:?} {down:?}");
+        assert_eq!(down[n], 0, "and the next open none: {down:?}");
     }
 
     // spec/sync-compaction.md §1 (trigger): a writer whose held bodies of an aspect passed the trigger while
