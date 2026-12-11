@@ -1,7 +1,7 @@
 # Nodes stay diverged while another node holds the data
 > Summary: Broken at the root: Convergence (spec/overview.md). One cause: a judgement or position taken on the inputs of one moment (a verdict, a cover, the secrets or class held, a stamp, a listing's end) is kept after those inputs move, with nothing that judges it again, so a node lacks for good data another node still holds. Faces: a refused entry restamped, a record blob dropped before the entry awaiting it, a first sync stopped after its listing, a position outliving a class change, a naming kept across a raise to read, arrivals with no pass in flight judged at an unrelated pass end, a purging setting dropped before a body written under it arrives, the covered-drop and differential classes, a dozen unbuilt sync rules. A drop where no copy is left, gone at every node alike, is fine.
 > Priority: normal
-> Tags: sync, engine, spec, tess-call
+> Tags: sync, engine, spec
 
 The promise: nodes that exchange what they hold come to read alike, at the latest once a writer of that data has synced with them. Its allowed loss: a delta dropped and later valid again "is fetched from any holder; with none it stays gone, at every node alike" (spec/history.md §10 Invalid deltas). So the worry is never that data is gone, only that it is gone at some nodes while others still hold it.
 
