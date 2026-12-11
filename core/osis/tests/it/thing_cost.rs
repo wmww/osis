@@ -85,10 +85,11 @@ fn make(a: &Node, b: &Node, home: Tid, by_account: bool, label: &str, show: bool
         }
     }
     costs::take();
+    let p = b.db.engine(|e| e.open_pass());
     for pk in &pks {
         b.db.engine(|e| e.ingest(&pk.bytes, pk.blobs.clone()).unwrap());
     }
-    b.db.engine(|e| e.settle_needs().unwrap());
+    b.db.engine(|e| e.close_pass(p).unwrap());
     b.db.settle();
     cost.reader_ops = ops();
     let (mg, rg) = (grown(&c0, &a.census()), grown(&r0, &b.census()));

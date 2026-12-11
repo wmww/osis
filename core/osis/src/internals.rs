@@ -24,20 +24,18 @@ pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {
     db.engine(f)
 }
 
-/// Every commit `from` holds, taken in at `to` as one sync pass (spec/history.md §12 Judged at the end
-/// of the pass): what came before ends its pass first, so what this one brings
-/// waits for its own end (`Engine::settle_needs`), when what nothing at `to` needs goes. The
-/// engine-level path of hand-delivering harnesses: what arrives with none of `to`'s sync passes in
-/// flight waits for the next pass to end (`retention::needed::Since::Quiet`).
+/// Every commit `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
+/// spec/history.md §12 Judged at the end of the pass): what nothing at `to` needs of it goes as
+/// it returns.
 pub fn deliver(from: &Osis, to: &Osis) -> osis_engine::Result<Vec<osis_engine::Result<osis_engine::Ingested>>> {
-    to.engine(|e| e.settle_needs())?;
     let ids = from.engine(|e| e.commit_ids());
     let mut pks = Vec::new();
     for id in &ids {
         pks.extend(from.engine(|e| e.package(id))?);
     }
+    let p = to.engine(|e| e.open_pass());
     let out = pks.into_iter().map(|pk| to.engine(|e| e.ingest(&pk.bytes, pk.blobs))).collect();
-    to.engine(|e| e.settle_needs())?;
+    to.engine(|e| e.close_pass(p))?;
     Ok(out)
 }
 

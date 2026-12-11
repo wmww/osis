@@ -241,8 +241,9 @@ A node forgets a commit, header and ID included, only where forgetting changes n
   - It is held for itself while: in the node closure or not yet released from it; held as a stub; the target of a locator being redeemed or on the chain it was found with (spec/sync-set.md §4); a retained copy (spec/keys.md §16 Retain); under an own self-removal not yet out (spec/keys.md §15 Own self-removal); or awaited by a pending commit or part (its record, or its entry into the node closure while the node does not hold its minting). What awaits it stays while carried (spec/commits.md §4 Pending storage).
   - Needs are followed transitively, cycles included.
   - Another thing's public key record (spec/sync-judgement.md §2 Public key record) goes with the last held thing holding a strong to it or on which it holds a role or is a holder; a fire's sender's goes once the pass bringing the fire ends.
-  - **Judged at the end of the pass**: a thing outside the node closure is judged once every complete pass (spec/sync-status.md §1) under way as its record or minting arrived, or as a pending commit came to await it, has ended or been given up; one arriving with none under way, once the next one ends.
-    - One that lost a need is judged once the complete passes under way then end, at once with none under way.
+  - **Judged at the end of the pass**: a thing outside the node closure is judged once every pass under way as its record or minting arrived, or as a pending commit came to await it, has ended or been given up.
+    - The passes: a complete pass (spec/sync-status.md §1); a connection's delivery, from a message arriving on it until no message from it waits to be applied and no body is queued or being fetched on it; a call taking something by hand (keys shown, a delivery by hand), until it returns. Every arrival comes inside one; one that comes with none under way is judged at once.
+    - One that lost a need is judged once the passes under way then end, at once with none under way.
     - A released thing, and what it is named holder on, is judged in the transaction that releases it.
     - What nothing needs then goes, its commits as at a release; what something needs keeps its evidence and keys alone.
     - So what a node holds outside its closure at quiet is a function of the commits it holds and its node closure.

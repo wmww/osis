@@ -386,6 +386,11 @@ impl Pulling {
         Some(b)
     }
 
+    /// A message in hand, or a body queued or being fetched (`Streams::delivering`).
+    pub(super) fn delivering(&self) -> bool {
+        !self.pending.is_empty() || !self.queue.is_empty() || !self.fetches.is_empty()
+    }
+
     pub(super) fn holding(&self) -> usize {
         let listed = self.listing.iter().flat_map(|l| l.values()).chain(self.join_listing.values()).map(BTreeSet::len).sum::<usize>();
         let reports = self.reporting.len() + self.told_now.len() + self.waiting.as_ref().map_or(0, |w| w.1.len());

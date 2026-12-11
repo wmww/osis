@@ -34,12 +34,13 @@
 //! more of it than `holding` allows (`excess`) and, if so, whether its wait is over
 //! (`Indexes::needs_wait`, `Since`). An arrival (a record learned, `apply::atomic::learn_record`;
 //! a record or entry a pending commit comes to await, `apply::pend::found`; a minting held while
-//! content waits on it) waits for every pass in flight as it came, or with none in flight for the
-//! next pass to end, so a parent's record arriving before what needs it stays. A lost need (the
-//! verdict turning to excess with no wait noted) waits for the passes in flight then, none: at
-//! once. A release judges what it released, and what each was named holder on, in its own
-//! transaction (`Engine::released`, `Since::Now`). The passes in flight are sync's
-//! (`Engine::passes_in_flight`, `Flights`). Acted on at the end of a transaction
+//! content waits on it) waits for every pass in flight as it came, so a parent's record arriving
+//! before what needs it in one pass stays. Every arrival comes inside a pass: sync's complete
+//! passes (`Engine::passes_in_flight`) and the passes its callers open and close themselves
+//! (`Engine::open_pass`: a stream's delivery, a call taking something by hand), so one with none
+//! in flight is judged at once, as is a lost need (the verdict turning to excess with no wait
+//! noted) with none in flight. A release judges what it released, and what each was named holder
+//! on, in its own transaction (`Engine::released`, `Since::Now`). Acted on at the end of a transaction
 //! (`Engine::run`, in turn with destructions, on the node closure settled): what goes, goes
 //! (`go`). The judgement walks the needs up from the thing (`search`) and stops at the first
 //! rooted one, so it costs O(1) while the thing is needed and the unrooted things reached when it
@@ -61,19 +62,39 @@ impl Engine {
     /// thing needs). At each pass's end this node's dial entry is written where missing
     /// (`refresh_dial`).
     pub fn passes_in_flight(&mut self, now: &BTreeSet<u64>) -> Result<()> {
-        if self.core.flights.set(now) > 0 {
+        if self.core.flights.set(now) {
             self.pass_ended()?;
         }
         self.moved_between()
     }
 
-    /// A pass no sync status follows ended (a hand-delivering harness: a delivery batch): what
-    /// arrived with no pass in flight is judged, as at a pass end (`passes_in_flight`).
-    pub fn settle_needs(&mut self) -> Result<()> {
-        if !self.core.flights.end_open() {
-            self.core.flights.end(1);
+    /// Opens a pass no sync status follows: its place. A caller bringing what belongs together
+    /// in more than one step opens one first and closes it once all of it is in (`close_pass`):
+    /// a stream's delivery, a call taking something by hand. What arrives meanwhile is judged
+    /// once it and every pass in flight as it came end (spec/history.md §12 Judged at the end of
+    /// the pass).
+    pub fn open_pass(&mut self) -> u64 {
+        let p = self.begin_pass_now();
+        self.core.flights.open(p);
+        p
+    }
+
+    /// Closes pass `p` (`open_pass`).
+    pub fn close_pass(&mut self, p: u64) -> Result<()> {
+        if self.core.flights.close(p) {
+            self.pass_ended()?;
         }
-        self.pass_ended()?;
+        self.moved_between()
+    }
+
+    /// A hand-delivering harness's pass ends and its next begins (`Flights::standing`): such a
+    /// harness is always inside a pass of its own, so what it delivers between two calls is
+    /// judged together at the second, as one sync pass's arrivals are.
+    pub fn settle_needs(&mut self) -> Result<()> {
+        let p = self.begin_pass_now();
+        if self.core.flights.stand(p) {
+            self.pass_ended()?;
+        }
         self.moved_between()
     }
 
@@ -89,46 +110,44 @@ impl Engine {
 /// When a thing outside the node closure is judged (the module doc).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Since {
-    /// Released, or named holder by a thing released: in this transaction.
+    /// Released, named holder by a thing released, or arrived with no pass in flight: in this
+    /// transaction.
     Now,
     /// Arrived or lost a need at pass place `p` (`Core::place`): once no pass begun at or before
     /// `p` is in flight.
     At(u64),
-    /// Arrived with no pass in flight, `n` passes ended then: once another ends.
-    Quiet(u64),
 }
 
-/// The sync passes as the needed table reads them: the place each pass in flight began at, as
-/// sync last stated them (`Engine::passes_in_flight`), and how many ended. Set between
-/// transactions; memory only. An open is a pass in flight at place 0, ended by the first
-/// statement or `Engine::settle_needs`: what arrived before it came by a pass the open ended, so
-/// every held thing is judged then, as no open keeps what was leaving.
+/// The passes in flight as the needed table reads them: the place each began at, sync's as it
+/// last stated them (`Engine::passes_in_flight`) and those opened by hand (`Engine::open_pass`).
+/// Set between transactions; memory only.
 #[derive(Clone)]
 pub(crate) struct Flights {
     at: memo::StampedSet<u64>,
-    ended: memo::Stamped<(), u64>,
+    /// Of `at`, the passes opened by hand: no statement of sync's ends them.
+    opened: BTreeSet<u64>,
+    /// Of `at`, the pass standing until sync's first statement: the open's, at place 0 (what
+    /// arrived before it came by a pass the open ended, so every held thing is judged then, as
+    /// no open keeps what was leaving), or a hand-delivering harness's (`Engine::settle_needs`).
+    standing: Option<u64>,
 }
 
 impl Default for Flights {
     fn default() -> Self {
         let mut at = memo::StampedSet::default();
         at.insert(OPEN);
-        Flights { at, ended: memo::Stamped::default() }
+        Flights { at, opened: BTreeSet::new(), standing: Some(OPEN) }
     }
 }
 
-/// The open's pass place (`Flights`): below every pass sync begins.
+/// The open's pass place (`Flights`): below every pass begun.
 const OPEN: u64 = 0;
 
 impl Flights {
-    fn ended(&self) -> u64 {
-        self.ended.get(&()).copied().unwrap_or(0)
-    }
-
     /// When a thing arriving now at pass place `place` is judged.
     pub(crate) fn since_arrival(&self, place: u64) -> Since {
         match self.at.is_empty() {
-            true => Since::Quiet(self.ended()),
+            true => Since::Now,
             false => Since::At(place),
         }
     }
@@ -138,43 +157,43 @@ impl Flights {
         match s {
             Since::Now => true,
             Since::At(p) => self.at.iter().next().is_none_or(|b| b > p),
-            Since::Quiet(n) => self.ended() > *n,
         }
     }
 
-    /// The passes in flight are `now`: how many ended.
-    fn set(&mut self, now: &BTreeSet<u64>) -> u64 {
-        let gone: Vec<u64> = memo::unrecorded(|| self.at.iter().filter(|b| !now.contains(b)).copied().collect());
+    /// Sync's passes in flight are `now`: whether any ended.
+    fn set(&mut self, now: &BTreeSet<u64>) -> bool {
+        let gone: Vec<u64> = memo::unrecorded(|| self.at.iter().filter(|b| !now.contains(b) && !self.opened.contains(b)).copied().collect());
         for b in &gone {
             self.at.remove(b);
         }
+        self.standing = self.standing.filter(|p| !gone.contains(p));
         for b in now {
             self.at.insert(*b);
         }
-        self.end(gone.len() as u64);
-        gone.len() as u64
+        !gone.is_empty()
     }
 
-    /// The open's pass ended, if it was in flight: whether it was.
-    fn end_open(&mut self) -> bool {
-        let was = self.at.remove(&OPEN);
-        if was {
-            self.end(1);
-        }
-        was
+    /// Pass `p` opened by hand.
+    fn open(&mut self, p: u64) {
+        self.opened.insert(p);
+        self.at.insert(p);
     }
 
-    /// `n` more passes ended.
-    fn end(&mut self, n: u64) {
-        if n > 0 {
-            let e = memo::unrecorded(|| self.ended());
-            self.ended.insert((), e + n);
-        }
+    /// Pass `p` opened by hand closed: whether it was open.
+    fn close(&mut self, p: u64) -> bool {
+        self.opened.remove(&p) && self.at.remove(&p)
+    }
+
+    /// The standing pass ends and `p` stands: whether one was in flight.
+    fn stand(&mut self, p: u64) -> bool {
+        let ended = self.standing.replace(p).is_some_and(|q| self.at.remove(&q));
+        self.at.insert(p);
+        ended
     }
 
     /// Debug builds: the state, set outside transactions (`Core::rollback_classes`).
-    pub(crate) fn state(&self) -> (Vec<u64>, u64) {
-        memo::unrecorded(|| (self.at.iter().copied().collect(), self.ended()))
+    pub(crate) fn state(&self) -> (Vec<u64>, Vec<u64>, Option<u64>) {
+        memo::unrecorded(|| (self.at.iter().copied().collect(), self.opened.iter().copied().collect(), self.standing))
     }
 }
 
@@ -632,18 +651,31 @@ mod tests {
         assert!(!held(&lp, &t), "the pass in flight as it came ended: nothing needs it");
     }
 
-    // spec/history.md §12 (Judged at the end of the pass): one arriving with no pass in flight
-    // waits for the next pass to end.
+    // spec/history.md §12 (Judged at the end of the pass): every arrival comes inside a pass, so
+    // one with none in flight is judged at once (failed: it waited for whichever pass ended next,
+    // for good on an idle node).
     #[test]
-    fn an_arrival_with_no_pass_in_flight_waits_for_the_next_end() {
+    fn an_arrival_with_no_pass_in_flight_is_judged_at_once() {
         let (mut lp, t, pk) = world();
         lp.peers[1].engine.passes_in_flight(&Default::default()).unwrap();
         lp.deliver_any(1, &pk).unwrap();
-        assert!(held(&lp, &t), "it waits");
+        assert!(!held(&lp, &t), "judged as it arrived");
+    }
+
+    // spec/history.md §12 (Judged at the end of the pass): a pass opened by hand (a stream's
+    // delivery, a call taking something by hand) is in flight until it is closed, whatever sync
+    // states of its own passes.
+    #[test]
+    fn an_arrival_waits_for_the_pass_opened_by_hand() {
+        let (mut lp, t, pk) = world();
         let e = &mut lp.peers[1].engine;
-        let a = e.begin_pass();
-        e.passes_in_flight(&[a].into()).unwrap();
         e.passes_in_flight(&Default::default()).unwrap();
-        assert!(!held(&lp, &t), "the next pass ended");
+        let p = e.open_pass();
+        lp.deliver_any(1, &pk).unwrap();
+        let e = &mut lp.peers[1].engine;
+        e.passes_in_flight(&Default::default()).unwrap();
+        assert!(held(&lp, &t), "sync's statement ends no pass opened by hand");
+        lp.peers[1].engine.close_pass(p).unwrap();
+        assert!(!held(&lp, &t), "closed: nothing needs it");
     }
 }

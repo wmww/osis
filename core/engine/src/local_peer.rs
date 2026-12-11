@@ -1768,12 +1768,15 @@ impl Engine {
         if self.core.role_now(&me, a) != Some(osis_base::Role::Admin) {
             return Err(crate::error::Error::Permission { tid: *a, needs: osis_base::Role::Admin });
         }
-        self.take_holder_keys(node, keys, None)?;
-        if self.current_keys(node)?.is_empty() {
-            return Err(crate::error::Error::BadInput("pairing: the keys shown are not the node's"));
-        }
-        let grant = osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None };
-        self.grant(a, node, &grant)
+        // the keys and the grant naming their thing are judged together, once the call returns
+        // (spec/history.md §12 Judged at the end of the pass)
+        let p = self.open_pass();
+        let r = self.take_holder_keys(node, keys, None).and_then(|_| self.current_keys(node)).and_then(|k| match k.is_empty() {
+            true => Err(crate::error::Error::BadInput("pairing: the keys shown are not the node's")),
+            false => self.grant(a, node, &osis_schema::core_types::Grant { role, until: None, may_grant: false, retain: false, floor: None }),
+        });
+        self.close_pass(p)?;
+        r
     }
 
     /// Holds account `a` by a strong from the node root and names it in `settings^.0`: the new

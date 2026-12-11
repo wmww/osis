@@ -20,7 +20,7 @@ Outside the table:
 - Blob waits (`apply::walks`): a slot's walk lacking a blob, taken on by `walks::round`.
 - A path waiting (`apply::paths::Wait`, its doc): `paths::refresh` at each `rejudge_all` and at load.
 - A box the reading-only budget refused: room, read at every step end (`waits::arrivals`).
-- What arrives outside the node closure is judged for what a held thing needs once the passes in flight as it came end (`retention::needed`, `Since`); one with none in flight waits for the next pass end (judging it at once would judge hand-carried deliveries midway).
+- What arrives outside the node closure is judged for what a held thing needs once the passes in flight as it came end (`retention::needed`, `Since`); every arrival comes inside a pass (a complete pass; a connection's delivery, open from a message's arrival until its streams hold nothing in hand, `Driver::delivering`; a hand-taking call such as `Osis::grant_keys`, `Engine::open_pass`), so one with none in flight is judged at once.
 
 **Failures reload.** After a failed store write the next transaction reads the store again as an open does (`Engine::reload_owed`), carrying over only what no open derives (`waits`, the compaction trigger, `fallen`); the pend table gives a copy again until a look finds it agreeing, so an examination lost to a failed transaction is made again.
 

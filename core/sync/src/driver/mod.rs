@@ -110,6 +110,10 @@ struct Driver {
     /// Connections whose peer owed this side something beside replies at the last step's end
     /// (`owe`).
     owing: std::collections::BTreeSet<ConnId>,
+    /// Per connection a message came in on, the pass its delivery is inside (`Engine::open_pass`,
+    /// spec/history.md §12 Judged at the end of the pass): closed once its streams hold nothing
+    /// in hand there (`Streams::delivering`) at a settle's end.
+    delivering: BTreeMap<ConnId, u64>,
 }
 
 /// The client port as the node's owner sees it (spec/wire.md §11.2 kinds 24-29): sync carries
@@ -665,6 +669,9 @@ impl Node {
 
     fn bytes(&mut self, conn: ConnId, bytes: &[u8], out: &mut Vec<Out>) {
         let Some(s) = self.driver.sessions.get_mut(conn) else { return };
+        if !self.driver.delivering.contains_key(&conn) {
+            self.driver.delivering.insert(conn, self.engine.open_pass());
+        }
         let r = s.receive(bytes, &mut cx!(self, out));
         self.dispatch(conn, r, out);
     }
@@ -873,8 +880,20 @@ impl Node {
             acted |= acts.by(Act::Life, self.life.settle(&mut self.engine, &mut LifeHears { status, opens, store })?);
             // the engine read its store again (a write of unknown outcome): every feed followed is
             // stale, so the settle ends and the step restarts the modules (`engine_reloaded`)
-            if !acted || self.engine.loads() != self.driver.engine_loads {
+            if self.engine.loads() != self.driver.engine_loads {
                 return Ok(());
+            }
+            // a delivery ends once what its messages brought is applied: at a round that moved
+            // nothing, its connection's streams holding nothing in hand
+            if !acted {
+                let ended: Vec<(ConnId, u64)> = self.driver.delivering.iter().filter(|(c, _)| !self.streams.delivering(**c)).map(|(c, p)| (*c, *p)).collect();
+                if ended.is_empty() {
+                    return Ok(());
+                }
+                for (c, p) in ended {
+                    self.driver.delivering.remove(&c);
+                    self.engine.close_pass(p)?;
+                }
             }
             guard.round(acts, || self.settle_bound());
         }

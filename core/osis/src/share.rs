@@ -725,12 +725,15 @@ impl Osis {
             return self.forward(&at, crate::port::method::GRANT_KEYS, (target, keys.clone(), role, opts));
         }
         let t = keys.thing;
-        let taken = self.engine(|e| e.take_holder_keys(&t, &keys.certs, None).and_then(|_| e.current_keys(&t)).map(|k| !k.is_empty()))?;
-        if !taken {
-            return Err(Error::Invalid(format!("the keys shown are no keys of {t}")));
-        }
-        self.grant_checked(target, t, role, opts, false)?;
-        Ok(t)
+        // the keys and the grant naming their thing are judged together, once the call returns
+        // (spec/history.md §12 Judged at the end of the pass)
+        let p = self.engine(|e| e.open_pass());
+        let r = self.engine(|e| e.take_holder_keys(&t, &keys.certs, None).and_then(|_| e.current_keys(&t)).map(|k| !k.is_empty())).map_err(Error::from).and_then(|taken| match taken {
+            true => self.grant_checked(target, t, role, opts, false),
+            false => Err(Error::Invalid(format!("the keys shown are no keys of {t}"))),
+        });
+        self.engine(|e| e.close_pass(p))?;
+        r.map(|()| t)
     }
 
     /// Makes `t` an actor, or no longer one (`actor`): only an actor holds a role (a grant to

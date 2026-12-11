@@ -386,6 +386,12 @@ impl Streams {
         self.pulls_sent
     }
 
+    /// Whether `conn`'s delivery is under way: a message in hand, or a body queued or being
+    /// fetched there (`Driver::delivering`).
+    pub fn delivering(&self, conn: ConnId) -> bool {
+        self.pull.get(&conn).is_some_and(pull::Pulling::delivering)
+    }
+
     /// Tests only: what a connection holds for its peer (messages in hand, queued and failed
     /// bodies, refusals to tell, what a listing under way keeps, what the next Applied reports
     /// either way).
