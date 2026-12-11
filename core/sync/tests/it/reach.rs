@@ -30,8 +30,8 @@ fn hold(w: &mut World, i: usize, t: Tid) {
     w.run();
 }
 
-/// A group X's account mints and holds.
-fn group(w: &mut World) -> Tid {
+/// An actor X's account mints and holds.
+fn actor(w: &mut World) -> Tid {
     let x = w.node(X).account.unwrap();
     let g = w.write(X, |e| {
         let mut m = Mutation::new();
@@ -56,8 +56,8 @@ fn read(w: &mut World, i: usize, t: Tid) -> Option<Value> {
     w.engine(i).get(&t, &ak()).unwrap()
 }
 
-/// X mints group A, granting K's account write and Eve's read on it. Alice mints T and grants
-/// Eve read and Carol sync on it, and write to A or, `deep`, to group O that A writes (X's). K
+/// X mints actor A, granting K's account write and Eve's read on it. Alice mints T and grants
+/// Eve read and Carol sync on it, and write to A or, `deep`, to actor O that A writes (X's). K
 /// and Eve hold A (and O), K, Eve and Carol hold T. X never holds T, Alice never A.
 fn world(deep: bool) -> (World, Tid, Tid) {
     let mut w = World::new(0);
@@ -74,9 +74,9 @@ fn world(deep: bool) -> (World, Tid, Tid) {
         }
     }
     w.run();
-    let a = group(&mut w);
+    let a = actor(&mut w);
     let o = deep.then(|| {
-        let o = group(&mut w);
+        let o = actor(&mut w);
         w.write(X, |e| e.grant(&o, &a, &grant(Role::Write))).unwrap();
         o
     });

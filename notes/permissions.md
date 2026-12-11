@@ -3,13 +3,13 @@
 
 Principle: **a small set of concepts that compose**: hierarchical; keys for nodes, holders and other scopes; private keys wrapped to a target to grant access; a set of things shared with a changing set of holders managed in one place; nested holders (tess -> tess-human, tess-agent) possible but not baked in. UX vocabulary stays familiar: admins, editors, viewers. Roles live on grants, never on references.
 
-Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/addenda.md; certificates: notes/certificates.md; mint admins and record chains: notes/mint-admins.md; links: notes/links.md; a removed holder's retained copy: notes/retained-copy.md; purge rights and the history setting: notes/purge-model.md; timed ends: notes/timed-ends.md; osis-perm: notes/perm-paths.md; role flows: notes/engine-roles.md; keys and rotation: notes/keys.md; disputes: notes/disputes.md.
+Other permission notes: removal and frontiers: notes/removal.md; addenda: notes/addenda.md; certificates: notes/certificates.md; mint admins and record chains: notes/mint-admins.md; links: notes/links.md; a removed holder's retained copy: notes/retained-copy.md; purge rights and the history setting: notes/purge-model.md; timed ends: notes/timed-ends.md; osis-perm: notes/perm-paths.md; role flows: notes/engine-roles.md; keys and rotation: notes/keys.md; forks: notes/forks.md.
 
 ## Concepts
 - **Terms** (spec/permissions.md §1.1): roles are given by role grants, and a thing with a role is a holder ("Dana holds write on X"); a strong says a thing belongs to a closure ("Work holds this note") and grants nothing (notes/node-closure.md Design rules). One word per sense in code, API, CLI and spec; a CRDT set's value is an element, a `Slots` entry a slot.
 - Any thing may have holders: people, agents, organizations, shared documents, a single shared note; it gets random epochs only when a holder outside its mint admin needs them (spec/keys.md §3 Derived epochs). Identity is the tid, so keys rotate freely.
 - A role on a thing covers both editing the thing and acting as it: only the role-class aspects would differ, and they are admin-gated anyway.
-- Admins are equals: seniority ranking is unintuitive and leaks into UX. A hostile admin is out of scope beyond per-node sides in a fight (notes/disputes.md).
+- Admins are equals: seniority ranking is unintuitive and leaks into UX. A hostile admin is out of scope beyond per-node sides in a fork (notes/forks.md).
 - Not promised: anonymity against network, timing and style analysis; removal reaching a thing's holders before one of the remover's nodes next syncs it.
 - A commit spanning two things reveals to a reader of only one no values, only metadata (spec/crypto.md, Readers); the exact metadata is spec/wire.md §4's.
 - A node signs as its node thing, minted with its key (spec/sync-set.md §1 Node thing); readers dial nodes by their entries in `dial.0` lists (spec/sync-set.md §1, notes/networking.md). A thing of nodes readable by contacts is rejected: it leaks the node roster.

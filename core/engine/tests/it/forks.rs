@@ -1,4 +1,4 @@
-//! Admin disputes end to end (spec/validity.md §5.1 Trust set; notes/disputes.md
+//! Forks end to end (spec/validity.md §5.1 Trust set; notes/forks.md
 //! step 4): the backdating attack, default sides, switching, the
 //! trust store across a restart. Over `LocalPeer`: commits delivered by hand, so who holds what
 //! first is the test's.
@@ -11,13 +11,13 @@ use osis_engine::Event;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
-/// Takes the walk's side in every admin dispute `p` detected, as a user choosing it would (the
-/// order harness's nodes, `order::deliver_with`); how many disputes `p` holds. A node's default
+/// Takes the walk's side in every fork `p` detected, as a user choosing it would (the
+/// order harness's nodes, `order::deliver_with`); how many forks `p` holds. A node's default
 /// side is the one it received first, so two arrival orders of one held set may rightly differ
 /// until the sides agree; under the walk's side everywhere (an empty trust set) every order
 /// must judge alike (spec/validity.md §5.1 Trust set).
 pub(crate) fn walk_sides(p: &mut osis_engine::local_peer::Peer) -> usize {
-    let (ds, _) = p.engine.disputes(usize::MAX);
+    let (ds, _) = p.engine.forks(usize::MAX);
     for d in ds.iter().filter(|d| d.side.is_some_and(|s| s.trust)) {
         p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     }
@@ -28,7 +28,7 @@ pub(crate) fn walk_sides(p: &mut osis_engine::local_peer::Peer) -> usize {
 /// other, neither having seen the other's removal: `b` removes `a` at a later time (`w`), `a`
 /// removes `b` stamped earlier (`r`: backdated, or a clock behind). Peer 2 and any
 /// peers after it hold neither yet.
-pub(crate) struct Fight {
+pub(crate) struct Fork {
     pub(crate) lp: LocalPeer,
     pub(crate) a: Tid,
     pub(crate) b: Tid,
@@ -38,15 +38,15 @@ pub(crate) struct Fight {
 }
 
 /// Built once per `n` (`LocalPeer::cached`).
-pub(crate) fn fight(n: usize) -> Fight {
-    let (lp, (a, b, t, w, r)) = LocalPeer::cached(&format!("disputes::fight/{n}"), || {
-        let f = fight_built(n);
+pub(crate) fn fork(n: usize) -> Fork {
+    let (lp, (a, b, t, w, r)) = LocalPeer::cached(&format!("forks::fork/{n}"), || {
+        let f = fork_built(n);
         (f.lp, (f.a, f.b, f.t, f.w, f.r))
     });
-    Fight { lp, a, b, t, w, r }
+    Fork { lp, a, b, t, w, r }
 }
 
-fn fight_built(n: usize) -> Fight {
+fn fork_built(n: usize) -> Fork {
     let (mut lp, ps) = people(n);
     let (a, b, c) = (ps[0], ps[1], ps[2]);
     let t = crate::flows::actor_of(&mut lp, 2, c);
@@ -66,7 +66,7 @@ fn fight_built(n: usize) -> Fight {
     let before = ids(&lp, 0);
     lp.peers[0].engine.lower(&t, &Lowering { holder: b, new: None, retain: None }).unwrap();
     let r = new_ids(&lp, 0, &before);
-    Fight { lp, a, b, t, w, r }
+    Fork { lp, a, b, t, w, r }
 }
 
 fn ids(lp: &LocalPeer, i: usize) -> BTreeSet<CommitId> {
@@ -78,14 +78,14 @@ fn new_ids(lp: &LocalPeer, i: usize, before: &BTreeSet<CommitId>) -> Vec<CommitI
 }
 
 /// Which of `a` and `b` peer `i` reads as admin of `t`.
-pub(crate) fn admins(f: &Fight, i: usize) -> (bool, bool) {
+pub(crate) fn admins(f: &Fork, i: usize) -> (bool, bool) {
     let r = f.lp.peers[i].engine.roster(&f.t);
     (r.contains_key(&f.a), r.contains_key(&f.b))
 }
 
-/// The one open dispute at peer `i`: b's removal of a, voided by a's earlier-stamped one.
-fn the_dispute(f: &Fight, i: usize) -> osis_engine::sides::DisputeInfo {
-    let (ds, left) = f.lp.peers[i].engine.disputes(64);
+/// The one open fork at peer `i`: b's removal of a, voided by a's earlier-stamped one.
+fn the_fork(f: &Fork, i: usize) -> osis_engine::sides::ForkInfo {
+    let (ds, left) = f.lp.peers[i].engine.forks(64);
     assert_eq!((ds.len(), left), (1, 0), "{ds:?}");
     let d = ds[0].clone();
     assert_eq!((d.holder, d.author, d.target), (f.a.into(), f.lp.peers[1].engine.tid(), f.t));
@@ -93,17 +93,17 @@ fn the_dispute(f: &Fight, i: usize) -> osis_engine::sides::DisputeInfo {
 }
 
 fn detected(lp: &LocalPeer, i: usize) -> Vec<(Tid, Tid, bool)> {
-    lp.peers[i].drain_events().into_iter().filter_map(|e| if let Event::DisputeDetected { holder, author, trust, .. } = e { Some((holder.thing().unwrap(), author, trust)) } else { None }).collect()
+    lp.peers[i].drain_events().into_iter().filter_map(|e| if let Event::ForkDetected { holder, author, trust, .. } = e { Some((holder.thing().unwrap(), author, trust)) } else { None }).collect()
 }
 
-// spec/validity.md §5.1 Trust set; notes/disputes.md, Detection and sides (first received): a
+// spec/validity.md §5.1 Trust set; notes/forks.md, Detection and sides (first received): a
 // node that held the honest removal first keeps its side when the backdated one arrives (the
-// removal it applied stops applying: the dispute is detected, the side taken by default and
+// removal it applied stops applying: the fork is detected, the side taken by default and
 // told); one that got the backdated removal first stays with it, warned the same way, with no
 // side recorded (No order).
 #[test]
 fn backdated_removal_loses_where_the_honest_one_was_first() {
-    let mut f = fight(4);
+    let mut f = fork(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     // peer 2: b's removal first, then a's backdated one
     send_carried(&mut f.lp, 1, 2, &w);
@@ -112,7 +112,7 @@ fn backdated_removal_loses_where_the_honest_one_was_first() {
     send_carried(&mut f.lp, 0, 2, &r);
     assert_eq!(admins(&f, 2), (false, true), "the side it had stays");
     assert_eq!(detected(&f.lp, 2), vec![(f.a, f.lp.peers[1].engine.tid(), true)]);
-    let d = the_dispute(&f, 2);
+    let d = the_fork(&f, 2);
     assert_eq!(d.side.map(|s| (s.trust, s.chosen)), Some((true, false)));
     // peer 3: the backdated one first
     send_carried(&mut f.lp, 0, 3, &r);
@@ -121,24 +121,24 @@ fn backdated_removal_loses_where_the_honest_one_was_first() {
     send_carried(&mut f.lp, 1, 3, &w);
     assert_eq!(admins(&f, 3), (true, false), "first received: the backdated side, warned");
     assert_eq!(detected(&f.lp, 3), vec![(f.a, f.lp.peers[1].engine.tid(), false)]);
-    let d = the_dispute(&f, 3);
+    let d = the_fork(&f, 3);
     assert_eq!(d.side, None, "the seed held before the removal: no order, no side");
     // each party sides with itself
     send_carried(&mut f.lp, 0, 1, &r);
     send_carried(&mut f.lp, 1, 0, &w);
     assert_eq!((admins(&f, 0), admins(&f, 1)), ((true, false), (false, true)));
-    assert_eq!(the_dispute(&f, 0).side, None);
-    assert_eq!(the_dispute(&f, 1).side.map(|s| s.trust), Some(true));
+    assert_eq!(the_fork(&f, 0).side, None);
+    assert_eq!(the_fork(&f, 1).side.map(|s| s.trust), Some(true));
 }
 
-// notes/disputes.md, Detection and sides (choices): the default side is durable: after a restart the
-// node reads as before, and the dispute is listed with the side it took. A chosen side replaces
+// notes/forks.md, Detection and sides (choices): the default side is durable: after a restart the
+// node reads as before, and the fork is listed with the side it took. A chosen side replaces
 // the default, switching back and forth reads each side as a node that always stood there, and a
-// choice survives a restart as the default does. A node on neither side of a fight reads the
-// things the fight cannot reach alike whichever side it takes, and switching does not touch them.
+// choice survives a restart as the default does. A node on neither side of a fork reads the
+// things the fork cannot reach alike whichever side it takes, and switching does not touch them.
 #[test]
 fn choose_switches_sides_and_persists() {
-    let mut f = fight(3);
+    let mut f = fork(3);
     let (w, r) = (f.w.clone(), f.r.clone());
     let c = f.lp.peers[2].engine.tid();
     let other = thing_of(&mut f.lp, 2, c);
@@ -148,16 +148,16 @@ fn choose_switches_sides_and_persists() {
     assert_eq!(admins(&f, 2), (false, true));
     reopen(&mut f.lp, 2).unwrap();
     assert_eq!(admins(&f, 2), (false, true));
-    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((true, false)));
+    assert_eq!(the_fork(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((true, false)));
     assert!(detected(&f.lp, 2).is_empty(), "an open detects nothing anew");
-    let d = the_dispute(&f, 2);
-    let on_other = |f: &Fight| f.lp.peers[2].engine.roster(&other).get(&f.a).map(|e| e.role);
+    let d = the_fork(&f, 2);
+    let on_other = |f: &Fork| f.lp.peers[2].engine.roster(&other).get(&f.a).map(|e| e.role);
     assert_eq!(on_other(&f), Some(Role::Write));
     let e = &mut f.lp.peers[2].engine;
     e.choose(d.commit, d.op, d.holder, false).unwrap();
     assert_eq!(admins(&f, 2), (true, false), "a's side: its removal of b counts");
     assert_eq!(on_other(&f), Some(Role::Write));
-    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((false, true)));
+    assert_eq!(the_fork(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((false, true)));
     let e = &mut f.lp.peers[2].engine;
     e.choose(d.commit, d.op, d.holder, true).unwrap();
     assert_eq!(admins(&f, 2), (false, true));
@@ -166,7 +166,7 @@ fn choose_switches_sides_and_persists() {
     assert_eq!(admins(&f, 2), (true, false));
     reopen(&mut f.lp, 2).unwrap();
     assert_eq!(admins(&f, 2), (true, false), "the choice is durable");
-    assert_eq!(the_dispute(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((false, true)));
+    assert_eq!(the_fork(&f, 2).side.map(|s| (s.trust, s.chosen)), Some((false, true)));
     // an unknown removal cannot be chosen
     assert!(matches!(f.lp.peers[2].engine.choose(d.commit, 7, d.holder, true), Err(osis_engine::Error::UnknownCommit(_))));
 }
@@ -177,12 +177,12 @@ fn choose_switches_sides_and_persists() {
 // from the start.
 #[test]
 fn late_choice_brings_back_what_the_default_dropped() {
-    let mut f = fight(4);
+    let mut f = fork(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let mut m = osis_engine::Mutation::new();
     m.set(f.t, &crate::common::REG, &crate::common::s("a's")).unwrap();
     let x = f.lp.peers[0].commit(m).unwrap().unwrap();
-    let reg = |f: &mut Fight, i: usize| f.lp.peers[i].engine.get(&f.t, &crate::common::ak("t:reg.0")).unwrap();
+    let reg = |f: &mut Fork, i: usize| f.lp.peers[i].engine.get(&f.t, &crate::common::ak("t:reg.0")).unwrap();
     for (i, first, then) in [(2, &w, &r), (3, &r, &w)] {
         send_carried(&mut f.lp, if i == 2 { 1 } else { 0 }, i, first);
         send_carried(&mut f.lp, if i == 2 { 0 } else { 1 }, i, then);
@@ -190,7 +190,7 @@ fn late_choice_brings_back_what_the_default_dropped() {
     }
     assert_eq!(reg(&mut f, 3), Some(crate::common::s("a's")));
     assert_ne!(reg(&mut f, 2), reg(&mut f, 3), "b's side: a's write dropped as invalid");
-    let d = the_dispute(&f, 2);
+    let d = the_fork(&f, 2);
     f.lp.peers[2].engine.choose(d.commit, d.op, d.holder, false).unwrap();
     assert_eq!(admins(&f, 2), (true, false));
     assert!(f.lp.peers[2].engine.commit_parts_missing().iter().any(|(c, m)| *c == x && !m.is_empty()), "valid again: missing");
@@ -199,16 +199,16 @@ fn late_choice_brings_back_what_the_default_dropped() {
 }
 
 // spec/validity.md §5.2 Sides (a node keeps only what it judges valid on its own side): of the
-// other side a node keeps the contested write alone, so it lists the dispute and offers the
+// other side a node keeps the contested write alone, so it lists the fork and offers the
 // choice; switching fetches the newly valid side like anything newly valid. Peer 3 holds a's
-// removal first (the walk's side): b's removal of a, the dispute, gives there though it does not
+// removal first (the walk's side): b's removal of a, the fork, gives there though it does not
 // apply, and b's grant written after it gives nothing. Peer 2 holds b's removal first and trusts
 // it: a's removal, its seed, gives nothing there. Peer 3, holding b's grant whole, takes b's side:
 // the grant applies. Fails where a node keeps the other side's writes beyond the contested one (a
 // dropped seed giving), drops the contested write, or switching leaves b's grant out.
 #[test]
 fn of_the_other_side_only_the_contested_write_gives_and_switching_applies_the_rest() {
-    let mut f = fight(4);
+    let mut f = fork(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let k = f.lp.peers[3].engine.tid();
     let before = ids(&f.lp, 1);
@@ -219,13 +219,13 @@ fn of_the_other_side_only_the_contested_write_gives_and_switching_applies_the_re
     send_carried(&mut f.lp, 0, 3, &r);
     send_carried(&mut f.lp, 1, 3, &w);
     send_carried(&mut f.lp, 1, 3, &g);
-    let d = the_dispute(&f, 3);
+    let d = the_fork(&f, 3);
     assert!(f.lp.peers[3].engine.gives(&d.commit).unwrap(), "the contested write gives on the walk's side");
     assert!(g.iter().all(|c| !f.lp.peers[3].engine.gives(c).unwrap()), "b's later grant gives nothing there");
     let removal: Vec<CommitId> = r.iter().copied().filter(|c| f.lp.peers[2].engine.header(c).is_some_and(|h| h.kind.is_role())).collect();
     assert!(removal.iter().all(|c| !f.lp.peers[2].engine.gives(c).unwrap()), "a's removal, a seed of the trusted one, gives nothing at peer 2");
     assert!(g.iter().all(|c| f.lp.peers[3].engine.header(c).is_some()), "held whole all the same");
-    let role = |f: &Fight| f.lp.peers[3].engine.roster(&f.t).get(&k).map(|e| e.role);
+    let role = |f: &Fork| f.lp.peers[3].engine.roster(&f.t).get(&k).map(|e| e.role);
     assert_eq!(role(&f), Some(Role::Read), "its read alone");
     f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
     assert_eq!(admins(&f, 3), (false, true), "b's side");
@@ -234,7 +234,7 @@ fn of_the_other_side_only_the_contested_write_gives_and_switching_applies_the_re
 
 // spec/validity.md §5.4 Exclusion (notes/forks-principle.md, Properties 3 and 5): a node takes in
 // nothing naming a lowering its reading defeats. Admins a (peer 0) and b (peer 1) of t remove
-// each other (`fight`'s shape); t holds read on y, whose admins Bob (peer 2) and Carol (peer 3)
+// each other (`fork`'s shape); t holds read on y, whose admins Bob (peer 2) and Carol (peer 3)
 // hold their roles directly, so both are admins on both sides. Bob holds b's removal first (b's
 // side) and rotates y knowing it: his keyset carries b's removal. Carol holds a's first (a's
 // side): there b's removal is defeated, so Bob's epoch waits, and so does his write under it,
@@ -287,7 +287,7 @@ fn a_side_takes_in_nothing_naming_the_lowering_it_defeats() {
     let reg = |lp: &mut LocalPeer, i: usize| lp.peers[i].engine.get(&y, &crate::common::ak("t:reg.0")).unwrap();
     assert_ne!(reg(&mut lp, 3), Some(crate::common::s("Bob's")), "Bob's write waits with it");
     // Carol takes b's side: Bob's epoch and write are taken in
-    let d = lp.peers[3].engine.disputes(64).0.into_iter().find(|d| d.holder == a.into()).unwrap();
+    let d = lp.peers[3].engine.forks(64).0.into_iter().find(|d| d.holder == a.into()).unwrap();
     lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
     assert!(at(&lp, 3).established.is_some(), "taken in on b's side");
     assert_eq!(reg(&mut lp, 3), Some(crate::common::s("Bob's")));
@@ -300,7 +300,7 @@ fn a_side_takes_in_nothing_naming_the_lowering_it_defeats() {
 // removal. Fails where `gives` judges g alone.
 #[test]
 fn a_creation_a_giving_removal_waits_for_gives() {
-    let mut f = fight(5);
+    let mut f = fork(5);
     let (w, r) = (f.w.clone(), f.r.clone());
     let k = f.lp.peers[4].engine.tid();
     let before = ids(&f.lp, 1);
@@ -353,13 +353,13 @@ fn a_dropped_lowering_whose_drops_stand_gives() {
 // spec/validity.md §5.1 Trust set: admins a,
 // b and c of P (c's actor) and of t below it grant and lower one another and a holder k on P and
 // t, on skewed clocks, now and then hearing one another; readers 3 and 4 take every commit, each
-// in its own random order, and take the walk's side in every dispute (default sides follow
+// in its own random order, and take the walk's side in every fork (default sides follow
 // arrival order). Both read the same rosters. Fails where arrival order decides a reading.
 #[test]
 #[ignore = "property"]
 fn orders_read_alike_plain() {
     let seeds: Vec<u64> = (0..16).collect();
-    let idle = osis_base::testenv::run_seeds("disputes::orders_read_alike_plain", &seeds, false, |s| orders_replay(s, "orders_read_alike_large"), orders_history);
+    let idle = osis_base::testenv::run_seeds("forks::orders_read_alike_plain", &seeds, false, |s| orders_replay(s, "orders_read_alike_large"), orders_history);
     osis_base::testenv::reach_floor("seeds with a role commit giving nothing", idle.into_iter().map(|n| usize::from(n > 0)), 1, 4);
 }
 
@@ -368,18 +368,18 @@ fn orders_read_alike_plain() {
 #[ignore = "property"]
 fn orders_read_alike_large() {
     let range = osis_base::testenv::Seeds::from_env("OSIS_ORDERS_START", "OSIS_ORDERS_SEEDS", osis_base::testenv::large(0..400));
-    let idle = range.run("disputes::orders_read_alike_large", |s| orders_replay(s, "orders_read_alike_large"), orders_history);
+    let idle = range.run("forks::orders_read_alike_large", |s| orders_replay(s, "orders_read_alike_large"), orders_history);
     osis_base::testenv::reach_floor("seeds with a role commit giving nothing", idle.into_iter().map(|n| usize::from(n > 0)), 1, 4);
 }
 
 fn orders_replay(s: u64, test: &str) -> String {
-    format!("OSIS_ORDERS_START={s} OSIS_ORDERS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact disputes::{test}")
+    format!("OSIS_ORDERS_START={s} OSIS_ORDERS_SEEDS=1 cargo test -p osis-engine --test it -- --ignored --exact forks::{test}")
 }
 
 /// The world of `orders_read_alike_plain`, built once: peers 0-2 (a, b, c) admins of P and so
 /// of t; readers 3 and 4 and holder k (5's account) read both.
 fn orders_world() -> (LocalPeer, Vec<Tid>, Tid, Tid) {
-    let (lp, (ps, p, t)) = LocalPeer::cached("disputes::orders_world", || {
+    let (lp, (ps, p, t)) = LocalPeer::cached("forks::orders_world", || {
         let (mut lp, ps) = people(6);
         let p = crate::flows::actor_of(&mut lp, 2, ps[2]);
         for x in [0, 1] {
@@ -446,7 +446,7 @@ fn orders_history(seed: u64) -> usize {
     walk_sides(&mut lp.peers[4]);
     for round in 0.. {
         assert!(round < 50, "seed {seed}: taking the walk's sides never settles");
-        if !lp.peers[3].engine.disputes(usize::MAX).0.iter().any(|d| d.side.is_some_and(|s| s.trust)) {
+        if !lp.peers[3].engine.forks(usize::MAX).0.iter().any(|d| d.side.is_some_and(|s| s.trust)) {
             break;
         }
         walk_sides(&mut lp.peers[3]);
@@ -457,7 +457,7 @@ fn orders_history(seed: u64) -> usize {
     made_ids.iter().filter(|c| lp.peers[4].engine.header(c).is_some_and(|h| h.kind.is_role()) && !lp.peers[4].engine.gives(c).unwrap()).count()
 }
 
-// notes/disputes.md, Detection and sides (first received): a removal waiting for an entry's creation
+// notes/forks.md, Detection and sides (first received): a removal waiting for an entry's creation
 // (spec/permissions.md §2.1) counts from when it applies. `a` plants a forward-stamped removal of
 // `b` waiting at peer 2 on an entry only `a` holds; `b`'s removal of `a` (stamped earlier)
 // applies there; `a` then releases the entry: peer 2 keeps `b`.
@@ -535,7 +535,7 @@ fn a_removed_partys_grant_the_removal_does_not_list_falls_where_it_was_held() {
 #[test]
 fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side_taken() {
     use crate::common::{ak, s, REG};
-    let mut f = fight(4);
+    let mut f = fork(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let before = ids(&f.lp, 0);
     let (y, _) = f.lp.peers[0].engine.create_with_admin(&f.t).unwrap();
@@ -555,7 +555,7 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
     };
     upkeep(&mut p.engine);
     assert_eq!(p.engine.get(&y, &ak("t:reg.0")).unwrap(), None, "b's side: Y never applied");
-    let (ds, _) = p.engine.disputes(usize::MAX);
+    let (ds, _) = p.engine.forks(usize::MAX);
     let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     // the sync exchange: what the node counts missing, then all again
@@ -580,7 +580,7 @@ fn a_thing_released_while_its_minting_was_invalid_comes_back_whole_with_the_side
 #[test]
 fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     use crate::common::{ak, s, REG, TAGS};
-    let mut f = fight(4);
+    let mut f = fork(4);
     let (w, r, t, a) = (f.w.clone(), f.r.clone(), f.t, f.a);
     let strong = |m: &mut osis_engine::Mutation, y: Tid| {
         m.op(t, &ct::HOLDS, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Add(osis_base::Value::Strong(y)) }).unwrap();
@@ -621,7 +621,7 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
     let p = &mut f.lp.peers[3];
     upkeep(&mut p.engine);
     assert!(!p.engine.closure_holds(&y) && p.engine.header(&d).is_none() && p.engine.get(&y, &ak("t:reg.0")).unwrap().is_none(), "b's side: W outside, D never received");
-    let (ds, _) = p.engine.disputes(usize::MAX);
+    let (ds, _) = p.engine.forks(usize::MAX);
     let dp = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default");
     p.engine.choose(dp.commit, dp.op, dp.holder, false).unwrap();
     // the sync exchange: what the node counts missing, the minting where it holds none of it
@@ -648,7 +648,7 @@ fn content_dropped_as_not_carried_comes_back_with_a_minting_valid_again() {
 // other things needed, so peer 3 would keep Y's record and read its roster.
 #[test]
 fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
-    let mut f = fight(4);
+    let mut f = fork(4);
     let (w, r) = (f.w.clone(), f.r.clone());
     let before = ids(&f.lp, 0);
     let (y, _) = f.lp.peers[0].engine.create_with_admin(&f.t).unwrap();
@@ -659,7 +659,7 @@ fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
         send_carried(&mut f.lp, 0, i, &ys);
     }
     let p = &mut f.lp.peers[3];
-    let (ds, _) = p.engine.disputes(usize::MAX);
+    let (ds, _) = p.engine.forks(usize::MAX);
     let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default").clone();
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     // the minting's part on t (its part on Y, under Y's unit, never came: Y was never wanted)
@@ -686,7 +686,7 @@ fn a_part_missing_again_that_turns_invalid_drops_as_invalid() {
 #[test]
 fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
     use crate::common::{ak, s, REG, TAGS};
-    let mut f = fight(4);
+    let mut f = fork(4);
     let (w, r, t) = (f.w.clone(), f.r.clone(), f.t);
     let mut m = osis_engine::Mutation::new();
     m.set(t, &REG, &s("x")).unwrap();
@@ -706,7 +706,7 @@ fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
     let p = &mut f.lp.peers[3];
     assert_ne!(p.engine.get(&t, &ak("t:reg.0")).unwrap(), Some(s("x")));
     assert!(p.engine.commit_parts_missing().get(&id).is_some_and(|m| !m.contains(&reg)), "b's side: the part never received is not fetched");
-    let (ds, _) = p.engine.disputes(usize::MAX);
+    let (ds, _) = p.engine.forks(usize::MAX);
     let d = ds.iter().find(|d| d.side.is_some_and(|s| s.trust)).expect("b's side taken by default").clone();
     p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     assert!(p.engine.commit_parts_missing().get(&id).is_some_and(|m| m.contains(&reg)), "a's side: it is fetched");

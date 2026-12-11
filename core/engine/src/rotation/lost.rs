@@ -139,7 +139,7 @@ pub fn node_role(core: &Core, a: &Tid) -> Option<Role> {
 /// it may hold secrets of, read and keep.
 ///
 /// Judged by `a`'s readings (notes/store-sides-design.md, One view): where this node's own
-/// reading gives it less than sync and fights reach `a`, the sync some side's walk gives it
+/// reading gives it less than sync and forks reach `a`, the sync some side's walk gives it
 /// (`State::side_role`): a node keeping `a` unread has no side, so it keeps syncing `a` while any
 /// side gives it that role. Never more than sync by another side: it reads by its own.
 pub(crate) fn role_here(core: &State, a: &Tid) -> Option<Role> {

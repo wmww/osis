@@ -156,7 +156,7 @@ fn keyset_forks(core: &Core, m: &Tid, r: Role, k: &Epoch) -> BTreeSet<CommitId> 
 /// The fork lowerings epoch `e` of role `r` of `a` names (spec/keys.md §5 Stale): those its
 /// keyset names, those each keyset a box of its rotation commit (`HeldKeyset::by`) at it names,
 /// and those each epoch it lists names. Walks `e`'s whole list, each epoch once: asked only
-/// while a fight is held.
+/// while a fork is held.
 fn epoch_forks(core: &Core, a: &Tid, r: Role, e: &Epoch) -> BTreeSet<CommitId> {
     let (mut out, mut seen, mut todo) = (BTreeSet::new(), BTreeSet::new(), vec![*e]);
     while let Some(e) = todo.pop() {
@@ -180,13 +180,13 @@ fn epoch_forks(core: &Core, a: &Tid, r: Role, e: &Epoch) -> BTreeSet<CommitId> {
 
 /// The fork lowerings keyset `k` of `m` names that epoch `e` of role `r` of `a` does not
 /// (spec/keys.md §5 Stale): a box put later at `e` naming `k` is stale where there is one, and
-/// they are its causes (Left out). None while this node holds no fight.
+/// they are its causes (Left out). None while this node holds no fork.
 ///
 /// Invariant: an epoch is of a side by its rotation commit alone (notes/forks-principle.md, A box
 /// put later): a write names its epoch and nothing else of its readers, so a box put later that
 /// gave `e` a reader of one side its names do not show would make that side's writes under `e`
 /// read as shared, and the other side's history would hand them to the party the first removed
-/// (ForkGrant `FG_waits`). Stale at every node holding the fight, whichever side it reads, so no
+/// (ForkGrant `FG_waits`). Stale at every node holding the fork, whichever side it reads, so no
 /// such node writes under `e`, and none puts such a box (`late_roles`): it rotates instead, and
 /// the rotation commit's box names the lowering. Who writes the inputs: the box, a writer of
 /// `a` or a holder of `e`, either of which can already force one rotation with a box at a
@@ -665,7 +665,7 @@ fn write_taken(core: &State, c: &CommitId, a: &Tid, m: &Tid) -> bool {
 ///
 /// Invariant (security, notes/forks-principle.md, Roles and keys, Through the role): rotating
 /// needs only the role, never a secret, so a rotation through a grant made on the other side of
-/// a fight would give its rotator keys: that side would take the epoch in, write under it and
+/// a fork would give its rotator keys: that side would take the epoch in, write under it and
 /// add the earlier epochs to its history. A grant not taken in for keys gives its holder nothing
 /// to read, so neither does a rotation through it. The epoch is judged by its rotation commit
 /// alone, whose own body wrote its record (`refresh_intro`): a re-write or a snapshot of it never

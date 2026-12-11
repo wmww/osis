@@ -65,7 +65,7 @@ How each known divergence falls under the principle.
 4. **Inputs first** (not built): the two halves of point 3, in spec/sync-judgement.md §4 Role entries first and §5.
 
 ## Forks (notes/forks-principle.md)
-What convergence requires of fork exclusion: an excluded part is pending for storage, never judged invalid, so its entries stay where they are shown and their rows stay (a side switch or a fight no longer told fetches them back by re-judgement, no pull anew); an exclusion drops bytes, never rows; and a node keeping a unit unread has no side there, judging stamps, opens and deletes by every side, so point 2 holds across a fork. Readers stay on their side: the chain of honest nodes holding S runs through nodes of one side and through stores.
+What convergence requires of fork exclusion: an excluded part is pending for storage, never judged invalid, so its entries stay where they are shown and their rows stay (a side switch or a fork no longer told fetches them back by re-judgement, no pull anew); an exclusion drops bytes, never rows; and a node keeping a unit unread has no side there, judging stamps, opens and deletes by every side, so point 2 holds across a fork. Readers stay on their side: the chain of honest nodes holding S runs through nodes of one side and through stores.
 
 ## Costs
 - A row per entry shown and not held: bounded by what sources show, released when the source stops showing it or its record goes. A hostile writer filling rows pays a store entry first; a hostile source listing made-up IDs is bounded by nothing yet (issues/resource-limits.md).

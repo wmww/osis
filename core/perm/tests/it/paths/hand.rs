@@ -2,7 +2,7 @@
 //! same names), each read by the walk and the model at the views the model's test reads, so every
 //! rule has a small named world besides the random runs. Each world is built as the model's test
 //! builds it; `agree` compares the whole reading (statuses, histories, final roles and may-grants,
-//! void trusted writes, disputes). Content commits are left out: the walk judges grant-class parts.
+//! void trusted writes, forks). Content commits are left out: the walk judges grant-class parts.
 //! spec/permissions.md §1, §2, spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -389,7 +389,7 @@ fn each_lowering_judged_once() {
             w.grant(N5, 2, &[], A, Z, Admin, &[]);
             (w, vec![vec![], vec![r]])
         }),
-        ("a_stray_drop_in_a_fight_of_admins_is_shown", || {
+        ("a_stray_drop_in_a_fork_of_admins_is_shown", || {
             let mut w = account();
             let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
             let g6 = w.grant(N5, 1, &[], A, N6, Admin, &[g5]);
@@ -482,7 +482,7 @@ fn the_audit_puts_the_held_writes_in_question() {
     agree_all(&w, &[r]);
 }
 
-// ---- Lists, trust, seeds, disputes ----
+// ---- Lists, trust, seeds, forks ----
 
 #[test]
 fn a_list_keeping_what_unmakes_its_removal_voids_it() {
@@ -527,7 +527,7 @@ fn a_remover_keeps_what_it_received_first() {
 }
 
 #[test]
-fn lists_trust_seeds_disputes() {
+fn lists_trust_seeds_forks() {
     rows(&[
         ("a_removed_node_writing_a_grant_to_the_remover_stays_removed", || {
             let (mut w, ..) = paired();
@@ -553,8 +553,8 @@ fn lists_trust_seeds_disputes() {
             w.grant(N5, 2, &[], A, H, Admin, &[]);
             (w, vec![vec![], vec![r]])
         }),
-        // spec/validity.md §5.1 Trust set: a node trusting nothing is shown the removal as a dispute.
-        ("a_node_trusting_nothing_is_shown_the_removal_as_a_dispute", || {
+        // spec/validity.md §5.1 Trust set: a node trusting nothing is shown the removal as a fork.
+        ("a_node_trusting_nothing_is_shown_the_removal_as_a_fork", || {
             let (mut w, gx, gb) = paired();
             let tg = w.grant(X, 4, &[], A, H, Admin, &[]);
             w.set_until(tg, 7);
@@ -562,7 +562,7 @@ fn lists_trust_seeds_disputes() {
             w.grant(X, 7, &[], A, H, Gone, &[gx, gb]);
             (w, vec![vec![], vec![r]])
         }),
-        ("a_dispute_whose_write_is_a_no_op_where_trusted_is_shown", || {
+        ("a_fork_whose_write_is_a_no_op_where_trusted_is_shown", || {
             let (mut w, ..) = paired();
             w.grant(K, 1, &[], A2, X, Admin, &[]);
             let gs = w.grant(B, 2, &[A], T1, A2, Admin, &[]);
@@ -572,9 +572,9 @@ fn lists_trust_seeds_disputes() {
             let r3 = w.grant(B, 6, &[A], T1, A2, Gone, &[]);
             (w, vec![vec![], vec![r3], vec![r]])
         }),
-        // spec/validity.md §5.1 Trust set: dispute candidates are explicit lowerings (control
+        // spec/validity.md §5.1 Trust set: fork candidates are explicit lowerings (control
         // `-all-candidates`).
-        ("an_honest_holder_leave_is_no_dispute", || {
+        ("an_honest_holder_leave_is_no_fork", || {
             let mut w = account();
             w.grant(H, 1, &[A], T1, A2, Admin, &[]);
             w.grant(K, 2, &[A2], T1, Z, Write, &[]);
@@ -583,7 +583,7 @@ fn lists_trust_seeds_disputes() {
         }),
         // spec/validity.md §5.1 Seeds: a trusted write void by its own seeds (X's removal of H,
         // taking X's grant and B's) takes no other trusted write with it: B's removal of A2 applies
-        // trusted beside it, so it is a dispute where untrusted (control `-void-together`).
+        // trusted beside it, so it is a fork where untrusted (control `-void-together`).
         ("a_void_trusted_write_takes_no_other_trusted_write_with_it", || {
             let (mut w, ..) = paired();
             w.grant(K, 1, &[], A2, X, Admin, &[]);
@@ -948,7 +948,7 @@ fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed(
     }
 }
 
-// ---- Writes that apply nowhere and still decide a fight (findings 33 to 36: accepted) ----
+// ---- Writes that apply nowhere and still decide a fork (findings 33 to 36: accepted) ----
 
 #[test]
 fn an_unapplied_grant_changes_nothing_observed() {
@@ -997,7 +997,7 @@ fn a_grant_applying_nowhere_gives_a_lowering_its_verdict() {
 }
 
 #[test]
-fn with_honest_writers_a_grant_applying_nowhere_decides_a_fight() {
+fn with_honest_writers_a_grant_applying_nowhere_decides_a_fork() {
     for end in [Kind::set(H, Admin).until(8), Kind::set(H, Gone)] {
         let mut w = account();
         w.push(H, 5, &[], A, Kind::set(B, Admin));

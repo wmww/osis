@@ -451,7 +451,7 @@ fn settle(run: &mut Run, seed: u64, rotate: bool) {
     panic!("seed {seed}: no fixpoint in 16 rounds");
 }
 
-/// Every peer takes the walk's side in each admin dispute it holds, as its user choosing it
+/// Every peer takes the walk's side in each fork it holds, as its user choosing it
 /// would: a default side is the first received (a party sides with its own removal), and only
 /// nodes under one trust set must read alike (spec/validity.md §5.1 Trust set); forks are permanent, so
 /// the property is checked within the walk's side. How many sides changed.

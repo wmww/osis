@@ -1014,7 +1014,7 @@ impl Timelines {
         out
     }
 
-    /// The timeline for a reading that changes it and puts it back (`Timeline::disputes`).
+    /// The timeline for a reading that changes it and puts it back (`Timeline::forks`).
     pub fn aside(&mut self) -> &mut osis_perm::Timeline {
         self.changes += 1;
         &mut self.of

@@ -457,7 +457,7 @@ fn gather(core: &Core, r: &CommitId, me: Tid, count: bool) -> Option<Gathered> {
     let frontier = m.view.frontier.clone()?;
     let rc = core.ix.held.grant_commit(r)?;
     let tl = core.timelines().get(&rc.ops.first()?.target)?;
-    // R not applying (dropped, or its author's authority in dispute) owes nothing; it may come
+    // R not applying (dropped, or its author's authority in fork) owes nothing; it may come
     // to apply, and then its change enters the walk's history: judged again then
     // (`note_changed`)
     out.applies = (0..rc.ops.len()).filter_map(|k| u32::try_from(k).ok()).any(|k| tl.is_applied(&osis_perm::WriteId(*r, k)));

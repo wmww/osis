@@ -4,7 +4,7 @@
 dependency has its line in notes/architecture.md §5, no target marked `test = false` /
 `doctest = false` has tests that would silently not run,
 core/base/testenv-known.txt lists exactly the `OSIS_*` variables the sources name (`env_vars`),
-dispute queries stay in their places (`dispute_types`), no test binds the real LAN port or announces on the
+fork queries stay in their places (`fork_types`), no test binds the real LAN port or announces on the
 real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), world copies stay
 test-only (`test_copies`), only the engine's `apply::checked` vouches for checked delta bytes
 (`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), sync keeps
@@ -199,29 +199,29 @@ def env_vars():
     for v in sorted(v for v in known if v not in used):
         yield f"{listed}:{known[v]}: {v} is listed but nothing reads it"
 
-# notes/disputes.md, the coherence rule: the dispute queries are private to osis-perm and
-# the API layer; nothing else names a side or asks whether a dispute is open.
+# notes/forks.md, the coherence rule: the fork queries are private to osis-perm and
+# the API layer; nothing else names a side or asks whether a fork is open.
 # The trust store (core/engine/src/sides.rs) is the rule's second exception: durable sides, fed
-# to the walk; its end-to-end tests are core/engine/tests/it/disputes.rs, and over real
-# connections core/sync/tests/it/disputes.rs.
-DISPUTE_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides.rs", "core/engine/tests/it/disputes.rs", "core/sync/tests/it/disputes.rs")
-DISPUTE_CALLS = re.compile(r"\.(set_trust|disputes|seed_commits|defeated)\s*\(")
-# The engine's own dispute names (the store and its event) outside the store itself: only its
+# to the walk; its end-to-end tests are core/engine/tests/it/forks.rs, and over real
+# connections core/sync/tests/it/forks.rs.
+FORK_DIRS = ("core/perm/", "core/osis/", "core/engine/src/sides.rs", "core/engine/tests/it/forks.rs", "core/sync/tests/it/forks.rs")
+FORK_CALLS = re.compile(r"\.(set_trust|forks|seed_commits|defeated)\s*\(")
+# The engine's own fork names (the store and its event) outside the store itself: only its
 # hooks (the `Core` field and the update, commit and rollback calls, the load at open, the
 # event's definition and the module's export).
-SIDES_NAMES = re.compile(r"\bsides::|\bDisputeInfo\b|\bDisputeDetected\b|\.choose\s*\(")
+SIDES_NAMES = re.compile(r"\bsides::|\bForkInfo\b|\bForkDetected\b|\.choose\s*\(")
 SIDES_HOOKS = ("core/engine/src/engine/mod.rs", "core/engine/src/engine/stamped.rs", "core/engine/src/apply/mod.rs", "core/engine/src/events/mod.rs", "core/engine/src/lib.rs")
 
-def dispute_types():
+def fork_types():
     for path, rel in walk(("core",), ".rs"):
-        if rel.startswith(DISPUTE_DIRS) or rel.startswith("core/test/"):
+        if rel.startswith(FORK_DIRS) or rel.startswith("core/test/"):
             continue
-        # the public `osis` calls (`disputes`, `choose_side`) are for every app; the names
+        # the public `osis` calls (`forks`, `choose_side`) are for every app; the names
         # are checked inside core only
-        if has(DISPUTE_CALLS, code_of(path)):
-            yield f"{rel}: calls a dispute query of osis-perm (private to osis-perm and the API layer)"
+        if has(FORK_CALLS, code_of(path)):
+            yield f"{rel}: calls a fork query of osis-perm (private to osis-perm and the API layer)"
         elif not rel.startswith(SIDES_HOOKS) and has(SIDES_NAMES, code_of(path)):
-            yield f"{rel}: names the trust store or its dispute event (engine sides.rs, its hooks and the API layer only)"
+            yield f"{rel}: names the trust store or its fork event (engine sides.rs, its hooks and the API layer only)"
 
 # notes/testing.md (Conventions): agents run tests side by side, so none binds the real LAN port or
 # announces on the real network. `Lan::bind` in tests takes a free port (0, or another socket's);
@@ -717,7 +717,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, dispute_types, signer_idents, dead_words, bookkeeping, promises.check]
+CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
 
 
 def run(check):

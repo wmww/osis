@@ -747,12 +747,12 @@ impl crate::Osis {
         })
     }
 
-    /// `on_dispute` at the node at `at`: each dispute it finds while connected.
-    pub(crate) fn remote_disputes(&self, at: &Address, mut f: impl FnMut(&crate::Osis, crate::Dispute) + Send + 'static) -> Result<Subscription> {
-        let filter = Value::List(vec![Value::uint(super::filter::DISPUTES)]);
+    /// `on_fork` at the node at `at`: each fork it finds while connected.
+    pub(crate) fn remote_forks(&self, at: &Address, mut f: impl FnMut(&crate::Osis, crate::Fork) + Send + 'static) -> Result<Subscription> {
+        let filter = Value::List(vec![Value::uint(super::filter::FORKS)]);
         self.remote_sub(std::slice::from_ref(at), filter, true, move |db, _, got| {
             if let Pushed::Delivery(v) = got
-                && let Ok(d) = crate::Dispute::from_wire(v)
+                && let Ok(d) = crate::Fork::from_wire(v)
             {
                 f(db, d)
             }

@@ -80,9 +80,9 @@ pub enum Event {
     /// The store was read whole again in place (`Engine::run`, after a write whose outcome was
     /// unknown): a commit answered `Err` may have landed, so any read may answer otherwise.
     Reloaded,
-    /// An admin dispute was detected and a side taken by default (`crate::sides`): `author`'s
+    /// A fork was detected and a side taken by default (`crate::sides`): `author`'s
     /// grant write `op` of `commit` lowering `holder` on `target`, `trust`: this node sides with it.
-    DisputeDetected { commit: CommitId, op: u32, holder: osis_base::Holder, target: Tid, author: Tid, trust: bool },
+    ForkDetected { commit: CommitId, op: u32, holder: osis_base::Holder, target: Tid, author: Tid, trust: bool },
     Diagnostic(Diagnostic),
 }
 

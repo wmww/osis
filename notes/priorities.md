@@ -42,8 +42,8 @@ Grants without history through holders (issues/history-less-grant.md); the leaks
 - Outsiders verifying a thing's keys or head without reading it.
 - A list on a holder of what it holds roles on (grants belong to things).
 - No grant list with the holder, no taken or accepted grant, no fire kept as proof; no reachability tied to admin structure; no "person" concept: accounts are not people.
-- A weaker keys promise for removals from a holder; dropping addenda; dropping "No gain by a fight".
+- A weaker keys promise for removals from a holder; dropping addenda; dropping "No gain by a fork".
 - A store keeping one side; a peer or a rotation stating its side to a store; a node following another node's or an account's choice of side.
-- A grant waiting whole on the other side of a fight (keys would feed the walk; no fixpoint).
+- A grant waiting whole on the other side of a fork (keys would feed the walk; no fixpoint).
 - A rank among admins, or any authority above them.
 - A removal's list by counters or hash-chained tips.

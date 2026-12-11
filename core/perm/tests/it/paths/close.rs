@@ -6,7 +6,7 @@ use super::diff;
 use crate::common::{seeded, sharded};
 use roles_model::paths::{self as m, View};
 
-/// Close worlds `start..start + n` (disputes in one world in ten); the failures, at most three.
+/// Close worlds `start..start + n` (forks in one world in ten); the failures, at most three.
 pub fn run(start: u64, n: u64) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {

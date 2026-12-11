@@ -161,8 +161,8 @@ Each only made a bug unlikely (class X); the code ends by a fixpoint, a window o
 | `PART_OVERHEAD` 2048 (`apply/memory.rs`, the compaction trigger's weight per held part) | P, measured estimate (commented; `memory::eph_decoded_memory`) | a holder of many small parts waits for a snapshot as if they cost their bytes / every part triggers one |
 | events `PER_PEER` 64 per `WINDOW_MS` 60 s, `DEDUP` 1024 | M (diagnostics) | |
 
-| engine `SIDES_MAX` 64 (`sides.rs`, assignments of trust to the fights reaching one thing kept unread, tried per change: six fights in full) | R (past it the sides trusting fewest fights are tried, the rest not served at that store: notes/forks-principle.md, What leaks) | a store serves its own reading alone / work exponential in the fights a removed admin can sign |
-| osis `LIST_MAX` 64 (per `disputes()` call) | R (the list counts what it skipped) | the listing shows only recorded sides / one call builds every open dispute's line |
+| engine `SIDES_MAX` 64 (`sides.rs`, assignments of trust to the forks reaching one thing kept unread, tried per change: six forks in full) | R (past it the sides trusting fewest forks are tried, the rest not served at that store: notes/forks-principle.md, What leaks) | a store serves its own reading alone / work exponential in the forks a removed admin can sign |
+| osis `LIST_MAX` 64 (per `forks()` call) | R (the list counts what it skipped) | the listing shows only recorded sides / one call builds every open fork's line |
 | crdt `BLOCK` 256, `STEP` 8, `SIBS` 256, `isqrt().clamp(4, BLOCK)`, work `max(1024)`, follow count cap `max(√n, 64)` new runs and moves a delta (0: each such delta laid out anew; infinity: their flat charges, never checked against the work budget, grow with the delta) (`seq_lin.rs`), `LIN_MIN` 64, `MAX_D` 512, `CTX` 32 (`seq_diff.rs`) | P | |
 | store `arity` 256, `depth` 5 | R: 2^40 unit slots, never reused; exhaustion refuses writes for good, after about 35 years at 1000 unit writes/s | |
 | store `page_max` 8 KiB, `spill_bytes` 16 MiB, `node_cache` 4096, `unit_cache_bytes` 16 MiB | P | |

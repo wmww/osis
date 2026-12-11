@@ -1,6 +1,6 @@
 //! A by-hand comparison of two builds of the walk: every reading and every update's `Changed`
 //! over the differential worlds and soups (arrival in a shuffled order, half forgotten one at a
-//! time, a grant write trusted and put aside, disputes), written one line per world to
+//! time, a grant write trusted and put aside, forks), written one line per world to
 //! `OSIS_DUMP`, so a build before a rewrite of the walk and the build after it can be diffed; the
 //! purged deltas, and the other purge readings, hash in columns of their own.
 //! spec: none (test infrastructure: a comparison of two builds).
@@ -19,11 +19,11 @@ use std::hash::{DefaultHasher, Hash, Hasher};
 
 /// A reading, as three strings: every reading but the purged deltas and the purge readings; the
 /// purged deltas; the purge readings (purged copies, requests' rights).
-fn full(p: &mut Paths, disputes: bool) -> [String; 3] {
+fn full(p: &mut Paths, forks: bool) -> [String; 3] {
     let (st, h, f, c, cp, pu, ch, more) = reading(p);
     let mut s = format!("{st:?}|{h:?}|{f:?}|{c:?}|{cp:?}|{ch:?}|{:?}", p.void_trusted());
-    if disputes {
-        let _ = write!(s, "|{:?}", p.disputes());
+    if forks {
+        let _ = write!(s, "|{:?}", p.forks());
     }
     [s, format!("{pu:?}"), format!("{more:?}")]
 }
@@ -33,7 +33,7 @@ fn changed(c: &Changed) -> [String; 3] {
     [format!("{:?}{:?}{:?}{:?}{:?}", c.parts, c.grants, c.cuts, c.regrant, c.named.union(&c.carried).collect::<Vec<_>>()), String::new(), format!("{:?}", c.purges)]
 }
 
-fn trace(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, disputes: bool) -> [String; 3] {
+fn trace(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, forks: bool) -> [String; 3] {
     let mut out: [String; 3] = Default::default();
     let mut take = |x: [String; 3]| {
         for (o, x) in out.iter_mut().zip(x) {
@@ -60,7 +60,7 @@ fn trace(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[
         take(changed(&p.set_trust(more)));
         take(changed(&p.set_trust(trust.clone())));
     }
-    take(full(&mut p, disputes));
+    take(full(&mut p, forks));
     out
 }
 

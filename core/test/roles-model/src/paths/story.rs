@@ -994,7 +994,7 @@ impl Sim {
                     // (a seed is ordered before it; the cheapest test first)
                     .filter(|&r| arrived.iter().any(|&j| w.key(j) < w.key(r)))
                     .filter(|&r| !trust.contains(&r) && explicit(r))
-                    // no side in its fight yet: nothing recorded stands against it
+                    // no side in its fork yet: nothing recorded stands against it
                     .filter(|&r| rules.sides == Sides::Both || !trust.iter().any(|&l| against_by(w, rules, r, l, &seeds_of)))
                     .filter_map(|r| {
                         let late: Vec<Id> = seeds_of(r).into_iter().filter(|j| arrived.contains(j)).collect();
@@ -1399,7 +1399,7 @@ pub fn idle(w: &World, v: &View, rd: &Reading) -> Vec<Vec<Id>> {
 
 /// What an idle commit may change (notes/write-path.md §1, Each lowering is judged once): for
 /// each `idle` commit (`id` its first part, `parts` all), whether taking it out of the held set
-/// changes what users observe, whether the reading then shows a dispute (`disputes`, computed once
+/// changes what users observe, whether the reading then shows a fork (`forks`, computed once
 /// and only where some commit has an effect), and whether it changes which writes apply (nobody
 /// sees that: finding 33). `kind`: `void` (a void lowering among its parts), `unapplied` (a lowering
 /// among them), else `idle` (grants, may-grant grants, finalizes, self-removals).
@@ -1421,7 +1421,7 @@ pub fn effects(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Vec<Effect> 
         .into_iter()
         .map(|parts| {
             let (seen, same, roles_same) = no_effect_of(w, rules, v, rd, &observed, &parts);
-            let shown = !seen && *shown.get_or_insert_with(|| !disputes(w, rules, v).is_empty());
+            let shown = !seen && *shown.get_or_insert_with(|| !forks(w, rules, v).is_empty());
             let kind = if parts.iter().any(|i| rd.voided.contains(i)) {
                 "void"
             } else if parts.iter().any(|&i| rules.lowering(w, i).is_some() && !w.leave(i)) {
@@ -1434,20 +1434,20 @@ pub fn effects(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Vec<Effect> 
         .collect()
 }
 
-/// Who an idle commit's effect is a fight among (notes/reference-models.md, paths 34 to 36): its parts
+/// Who an idle commit's effect is a fork among (notes/reference-models.md, paths 34 to 36): its parts
 /// and every grant-class commit whose applying it changes (`involved`); of them, those whose author
 /// held what they need at their key in no reading (`illegit`: the node's; without the commit; with
 /// each held explicit lowering of another holder trusted besides, with and without it; trusting
 /// nothing): applied in none, nor every grant of their path giving admin there (a key lowering
 /// its own grant: its key hop giving a role there); and of those, the
 /// ones the commit makes apply, or its own parts (`gains`).
-pub struct Fight {
+pub struct Fork {
     pub involved: Set,
     pub illegit: Set,
     pub gains: Set,
 }
 
-pub fn fight_among(w: &World, rules: &Rules, v: &View, rd: &Reading, parts: &[Id]) -> Fight {
+pub fn fork_among(w: &World, rules: &Rules, v: &View, rd: &Reading, parts: &[Id]) -> Fork {
     let less = v.clone().without(parts);
     let o = judge(w, rules, &less);
     let mut involved: Set = parts.iter().copied().collect();
@@ -1475,17 +1475,17 @@ pub fn fight_among(w: &World, rules: &Rules, v: &View, rd: &Reading, parts: &[Id
     let held = |i: Id| readings.iter().any(|r| r.applied.contains(&i) || (own_hop(i) && at(r, w.key_hop(i), w.key(i)) > Role::None) || (!w.rests(i).is_empty() && (!w.hops(i).is_empty() || w.commits[i].on == w.commits[i].author) && w.rests(i).iter().all(|&e| at(r, e, w.key(i)) == Role::Admin)));
     let illegit: Set = involved.iter().copied().filter(|&i| !held(i)).collect();
     let gains = illegit.iter().copied().filter(|i| parts.contains(i) || (rd.applied.contains(i) && !o.applied.contains(i))).collect();
-    Fight { involved, illegit, gains }
+    Fork { involved, illegit, gains }
 }
 
 /// At one node's reading: `self-taken` (no applied commit's path loses its authority to the
 /// commit's own drops) and, at the node `relabel` picks, `one reading` (a relabelling of commit IDs
 /// keeping the walk's order reads the same), failing; `stray` (a drop whose dropper does not apply
 /// at the end), counted. Of each idle write (`effects`), counted, not failing (an idle write may
-/// decide a fight among admins, judged once: notes/reference-models.md, paths 34 to 36): an effect
-/// users observe with no dispute shown, as `void` (a void lowering), `unapplied` (any other
+/// decide a fork among admins, judged once: notes/reference-models.md, paths 34 to 36): an effect
+/// users observe with no fork shown, as `void` (a void lowering), `unapplied` (any other
 /// lowering) or `idle` (any other grant write), by trust (`unshown T`/`N`), whether it is
-/// the hostile party's and which side of H's removal it decides; one with a dispute shown (`fight`); any
+/// the hostile party's and which side of H's removal it decides; one with a fork shown (`fork`); any
 /// effect in an honest history (`honest`); `void shown`, `unapplied shown`, `idle shown` (only which
 /// writes apply differs). Failing, `idle gains`: an unshown effect making a commit of the hostile party's
 /// show that is signed by a key that never legitimately held the role (Z, N5's after its removal)
@@ -1513,9 +1513,9 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
             st.note("content only", m, format!("node {n}: the idle write {} changes which content counts, no role, unshown", e.id));
         }
         if e.observed && !e.shown {
-            st.note(k, m, format!("node {n}: the idle write {} has an effect, no dispute shown", e.id));
-            st.note(if t { "unshown T" } else { "unshown N" }, m, format!("node {n}: the idle write {} has an effect, no dispute shown", e.id));
-            // who the fight is among, from the generated history: the hostile party's writes it makes show
+            st.note(k, m, format!("node {n}: the idle write {} has an effect, no fork shown", e.id));
+            st.note(if t { "unshown T" } else { "unshown N" }, m, format!("node {n}: the idle write {} has an effect, no fork shown", e.id));
+            // who the fork is among, from the generated history: the hostile party's writes it makes show
             let o = judge(w, rules, &v.clone().without(&e.parts));
             let gained: Set = rd.applied.difference(&o.applied).chain(rd.valid.difference(&o.valid)).copied().filter(|i| m.hostile_moves.contains_key(i)).collect();
             if e.parts.iter().any(|i| m.hostile_moves.contains_key(i)) {
@@ -1555,7 +1555,7 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
                 }
             }
         } else if e.observed {
-            st.note("fight", m, format!("node {n}: the idle write {} has an effect, a dispute shown", e.id));
+            st.note("fork", m, format!("node {n}: the idle write {} has an effect, a fork shown", e.id));
         }
         if quiet {
             st.count("honest");
@@ -1588,8 +1588,8 @@ fn void_checks(w: &World, rules: &Rules, v: &View, rd: &Reading, n: Thing, t: bo
 /// lowerings it holds at `AFTER` (`Sim::chose`), a step of the history whose consequences follow
 /// (its answers once its walk applies the removal), and is checked on its own reading as the
 /// first kind is, and, like the nodes trusting nothing, on what it was shown before choosing
-/// (`Sim::view_unchosen`): each honest lowering it does not apply is an open dispute or a
-/// counter-removal told (`disputes`, `countered`), and choosing those shown reads as choosing
+/// (`Sim::view_unchosen`): each honest lowering it does not apply is an open fork or a
+/// counter-removal told (`forks`, `countered`), and choosing those shown reads as choosing
 /// them all. Content only a witness keeps is wanted wherever a witness received it.
 pub fn check(m: &Sim, rules: &Rules, st: &mut Stats) {
     judging_once(&m.w, || check_world(m, rules, st))
@@ -1687,7 +1687,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     // holds, and its own leave), Z, X and N5 removed before X turns hostile end with no role, and no key
     // the hostile party made up ends on A's list. At a
     // node trusting nothing (`late`) only what the hostile party stamped after the removal, or signed with
-    // N5's key, counts: what X stamped before it is X's standing, which is the dispute.
+    // N5's key, counts: what X stamped before it is X's standing, which is the fork.
     let rts = w.commits[m.r].ts;
     // a hostile party's commit that holds its role by a path X keeps
     let by_right = |i: Id| {
@@ -1866,8 +1866,8 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
     }
     // nodes trusting nothing: the walk settles; where the honest removals apply there, the hostile party
     // gains nothing past its standing and H keeps its own; a
-    // removal not applied is a dispute shown there; a reading unlike the trusted side's comes with
-    // a dispute, and trusting the honest ones shown reads as the trusting side
+    // removal not applied is a fork shown there; a reading unlike the trusted side's comes with
+    // a fork, and trusting the honest ones shown reads as the trusting side
     let plain: BTreeMap<Thing, (View, Reading)> = m.untrusting().into_iter().map(|n| (n, (own[&n].0.clone(), own[&n].1.clone()))).collect();
     // the nodes trusting nothing as they stand, and the nodes whose user chose at `AFTER` as they
     // stood without the choice (what they were shown)
@@ -1886,23 +1886,23 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         st.most("rounds", rd.rounds as u64);
         void_checks(w, rules, v, rd, n, false, quiet, no_sides && n == pick, &by_right, m, st);
         let held_hon = hon_held(v);
-        // where every honest lowering it holds applies (else X keeps its standing there: a dispute)
+        // where every honest lowering it holds applies (else X keeps its standing there: a fork)
         if held_hon.iter().all(|r| rd.applied.contains(r)) {
             safety(n, v, rd, "safety N", true, st);
             own_path(n, v, rd, "own path N", st);
         }
-        // the open disputes, and the counter-removals of its recorded sides (F5)
-        let all_shown = |v: &View| -> Vec<Id> { disputes(w, rules, v).into_iter().chain(countered(w, rules, v)).collect() };
+        // the open forks, and the counter-removals of its recorded sides (F5)
+        let all_shown = |v: &View| -> Vec<Id> { forks(w, rules, v).into_iter().chain(countered(w, rules, v)).collect() };
         let shown = all_shown(v);
         // an honest history (no move of the hostile party, X removing H neither as X turns hostile nor after)
         // shows none
         if quiet {
             st.count("quiet");
             if !shown.is_empty() {
-                st.fail("quiet", m, format!("node {n}: an honest history shows the disputes {shown:?}"));
+                st.fail("quiet", m, format!("node {n}: an honest history shows the forks {shown:?}"));
             }
         }
-        // trusting the honest removals among the disputes shown, and among those then shown,
+        // trusting the honest removals among the forks shown, and among those then shown,
         // applies every honest removal: never a silent loss
         let honest_shown = |d: Vec<Id>, t: &Set| -> Vec<Id> { d.into_iter().filter(|r| hon.contains(r) && !t.contains(r)).collect() };
         let mut sides = v.clone();
@@ -1915,18 +1915,18 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         }
         let sided = judge(w, rules, &sides);
         for &r in &held_hon {
-            st.count("dispute");
+            st.count("fork");
             if !rd.applied.contains(&r) && !sided.applied.contains(&r) {
-                st.fail("dispute", m, format!("node {n}: removal {r} is not applied, nor where the disputes shown are trusted {:?}", sides.trust));
+                st.fail("fork", m, format!("node {n}: removal {r} is not applied, nor where the forks shown are trusted {:?}", sides.trust));
             }
         }
         // a reading unlike the trusted side's (H's, on the things both sync), or unlike its own
-        // held set's trusting every honest removal held, comes with a dispute shown, and trusting
+        // held set's trusting every honest removal held, comes with a fork shown, and trusting
         // the honest ones shown reads as that
         let chosen = held_hon.iter().fold(v.clone(), |v, &r| choose(w, rules, &v, r));
         let t = judge(w, rules, &chosen);
         if sided.applied != t.applied || sided.valid != t.valid || sided.roles != t.roles {
-            st.fail("dispute", m, format!("node {n}: trusting the disputes shown {:?} does not read as trusting the honest removals", sides.trust));
+            st.fail("fork", m, format!("node {n}: trusting the forks shown {:?} does not read as trusting the honest removals", sides.trust));
         }
         let (vh, rh) = &rds[&H];
         let differs = v.held.intersection(&vh.held).any(|&i| m.sync[&n].contains(&w.commits[i].on) && m.sync[&H].contains(&w.commits[i].on) && rd.shows(i) != rh.shows(i))
@@ -1936,12 +1936,12 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         if differs {
             st.count("untrusted differs");
             if shown.is_empty() {
-                st.fail("dispute", m, format!("node {n}: reads otherwise than the trusted side with no dispute shown"));
+                st.fail("fork", m, format!("node {n}: reads otherwise than the trusted side with no fork shown"));
             }
             // shown under spec/validity.md §1's rule only where a shown write is one the walk
             // does not apply (counted: what the reach-back leaves, finding 16)
             if !shown.iter().any(|r| !rd.applied.contains(r)) {
-                st.note("silent under the spec's dispute rule", m, format!("node {n}: reads otherwise than the trusted side, every removal shown applying"));
+                st.note("silent under the spec's fork rule", m, format!("node {n}: reads otherwise than the trusted side, every removal shown applying"));
             }
         }
     }
@@ -2700,15 +2700,15 @@ pub fn unaudited_key_commits(w: &World, rd: &Reading) -> Vec<(Id, Id)> {
 /// needs that does not list it: `unaudited_flag_grants`), `key right` (every grant of admin to a key applied by
 /// a right its history shows: `unright_key_writes`), `key audited` (no commit a key signed shows
 /// past a lowering of that key's grant taking the least it could apply by and not listing it,
-/// but where the node is shown that lowering as a dispute, counted `key unaudited, shown`:
+/// but where the node is shown that lowering as a fork, counted `key unaudited, shown`:
 /// `unaudited_key_commits`),
 /// `illegit gains N`/`T`/`V` (an idle write's unshown effect never makes apply, nor is, a write whose author held its role in no
-/// reading: `fight_among`). Counted: of each idle write (a void lowering, any other lowering, any
+/// reading: `fork_among`). Counted: of each idle write (a void lowering, any other lowering, any
 /// other grant write, held and doing nothing), an effect users observe (`Reading::observed`)
-/// with no dispute shown (`void`, `unapplied N`/`T`/`V`, `idle N`/`T`/`V`; findings 34 to 36), each
-/// classified as a fight among parties holding their role in some reading (`fight legit`) or not
-/// (`fight illegit`); any effect in a world whose lists all follow the writers' rule (`honest`,
-/// `lists_honest`); `fight` (an effect, a dispute shown), `void shown`, `unapplied shown`, `idle
+/// with no fork shown (`void`, `unapplied N`/`T`/`V`, `idle N`/`T`/`V`; findings 34 to 36), each
+/// classified as a fork among parties holding their role in some reading (`fork legit`) or not
+/// (`fork illegit`); any effect in a world whose lists all follow the writers' rule (`honest`,
+/// `lists_honest`); `fork` (an effect, a fork shown), `void shown`, `unapplied shown`, `idle
 /// shown` (only which grant writes apply changes: nobody sees it, finding 33), `stray` (a drop
 /// whose dropper does not apply at the end), and the worlds whose lists are honest
 /// (`honest worlds`).
@@ -2745,14 +2745,14 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
             "unapplied" => (k("unapplied"), "unapplied shown"),
             _ => (k("idle"), "idle shown"),
         };
-        st.hit(kk, false, e.observed && !e.shown, i, w, || format!("{x} has an effect, no dispute shown (voided {:?}, applied {:?})", rd.voided, rd.applied));
+        st.hit(kk, false, e.observed && !e.shown, i, w, || format!("{x} has an effect, no fork shown (voided {:?}, applied {:?})", rd.voided, rd.applied));
         if e.observed && !e.shown {
-            let f = fight_among(w, rules, v, &rd, &e.parts);
+            let f = fork_among(w, rules, v, &rd, &e.parts);
             let what = || format!("{x}: involved {:?}, illegit {:?}, gains {:?}", f.involved, f.illegit, f.gains);
-            st.hit(if f.illegit.is_empty() { "fight legit" } else { "fight illegit" }, false, true, i, w, what);
+            st.hit(if f.illegit.is_empty() { "fork legit" } else { "fork illegit" }, false, true, i, w, what);
             st.hit(k("gains"), true, !f.gains.is_empty(), i, w, what);
         }
-        st.hit("fight", false, e.observed && e.shown, i, w, || format!("{x} has an effect, a dispute shown"));
+        st.hit("fork", false, e.observed && e.shown, i, w, || format!("{x} has an effect, a fork shown"));
         st.hit("content only", false, e.observed && !e.shown && !e.roles, i, w, || format!("{x} changes which content counts, no role"));
         if honest {
             st.hit("honest", false, e.observed, i, w, || format!("{x} has an effect, every list the writers' rule's"));
@@ -2785,13 +2785,13 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
     let keys = unright_key_writes(w, &rd);
     st.hit("key right", true, !keys.is_empty(), i, w, || format!("key grants {keys:?} made with no right"));
     // a node not trusting the lowering reads by the walk, each lowering judged once: a commit it
-    // keeps past one is its failure only where the node is not shown that lowering as a dispute
+    // keeps past one is its failure only where the node is not shown that lowering as a fork
     // (W10); shown, it is counted
     let kept = unaudited_key_commits(w, &rd);
-    let shown = if kept.is_empty() { vec![] } else { disputes(w, rules, v) };
+    let shown = if kept.is_empty() { vec![] } else { forks(w, rules, v) };
     let (told, kept): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(_, l)| shown.contains(l));
-    st.hit("key audited", true, !kept.is_empty(), i, w, || format!("(commit, lowering) {kept:?}: commits show past a lowering of their key's grant, unlisted, no dispute shown"));
-    st.hit("key unaudited, shown", false, !told.is_empty(), i, w, || format!("(commit, lowering) {told:?}: commits show past a lowering of their key's grant shown as a dispute"));
+    st.hit("key audited", true, !kept.is_empty(), i, w, || format!("(commit, lowering) {kept:?}: commits show past a lowering of their key's grant, unlisted, no fork shown"));
+    st.hit("key unaudited, shown", false, !told.is_empty(), i, w, || format!("(commit, lowering) {told:?}: commits show past a lowering of their key's grant shown as a fork"));
 }
 
 /// `t` less one commit at a time while `fails` holds of it (receipts follow the relabelling).

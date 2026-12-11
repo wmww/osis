@@ -31,7 +31,7 @@ HAS_CASES = [  # (pattern, text that matches it)
     (r"^\bfoo", "foo"),
     (r"a[\b]c", "a\bc"),  # a backspace in a class
     (r"\\b\b q", "\\b q"),  # a literal backslash before b
-    (r"\.(set_trust|disputes)\s*\(|\bTrust\s*\{", "x.disputes ("),
+    (r"\.(set_trust|forks)\s*\(|\bTrust\s*\{", "x.forks ("),
 ]
 for pat, text in HAS_CASES:
     if not re.search(pat, text):
@@ -58,11 +58,11 @@ PLANTS = [
     ("core/base/src/format.rs", None, f'\nconst _P: &str = "{V}PROBE_PLANTED";\n'),
     ("tools/gate.sh", None, f"\n# {V}PLANTED_UNKNOWN\n"),
     ("core/base/testenv-known.txt", None, f"{V}PLANTED_UNUSED\n"),
-    # dispute_types
-    ("core/store/src/lib.rs", None, "\nfn planted(x: X) { x.disputes(); }\n"),
+    # fork_types
+    ("core/store/src/lib.rs", None, "\nfn planted(x: X) { x.forks(); }\n"),
     ("core/commit/src/lib.rs", None, "\nfn planted(x: X) { x.set_trust(&t); }\n"),
-    ("core/keys/src/lib.rs", None, "\nfn planted(_: DisputeInfo) {}\n"),
-    ("libs/chat/src/lib.rs", None, "\nfn near_miss(x: X) { x.disputes(); }\n"),  # outside core: allowed
+    ("core/keys/src/lib.rs", None, "\nfn planted(_: ForkInfo) {}\n"),
+    ("libs/chat/src/lib.rs", None, "\nfn near_miss(x: X) { x.forks(); }\n"),  # outside core: allowed
     # real_lan_tests
     ("core/sync/tests/it/flows.rs", None, "\nfn planted_lan() { Lan::bind(4242); }\n"
      "fn planted_bare() { let _ = Config { runtime: Runtime::Own, x: 1 }; }\n"
@@ -141,8 +141,8 @@ EXPECT = [  # regexes the output must hold
     r"core/base/src/format\.rs:\d+: OSIS[_]PROBE_PLANTED is a throwaway probe",
     r"tools/gate\.sh:\d+: OSIS[_]PLANTED_UNKNOWN is read but not in",
     r"core/base/testenv-known\.txt:\d+: OSIS[_]PLANTED_UNUSED is listed but nothing reads it",
-    r"core/store/src/lib\.rs: calls a dispute query",
-    r"core/commit/src/lib\.rs: calls a dispute query",
+    r"core/store/src/lib\.rs: calls a fork query",
+    r"core/commit/src/lib\.rs: calls a fork query",
     r"core/keys/src/lib\.rs: names the trust store",
     r"core/sync/tests/it/flows\.rs: Lan::bind in a test on a fixed port: fn planted_lan",
     r"core/sync/tests/it/flows\.rs: a test node from a bare Config is on the real LAN: Config \{ runtime",
@@ -191,7 +191,7 @@ EXPECT = [  # regexes the output must hold
     r"notes/planted-plan\.md: a note named as a brief",
 ]
 ABSENT = [  # near misses: what the plants show must not be reported
-    r"libs/chat/src/lib\.rs: calls a dispute query",
+    r"libs/chat/src/lib\.rs: calls a fork query",
     r"core/sync/tests/it/flows\.rs: Lan::bind in a test on a fixed port: fn near_miss",
     r"core/engine/tests/it/flows\.rs:\d+: engine",
     r"core/transport/src/lib\.rs:\d+: `",

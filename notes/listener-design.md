@@ -20,7 +20,7 @@ Judged against notes/api-design.md and notes/principles.md.
 | `db.at(t, k).writes(&q)` (value key) | `db.at(t, k).on_write(f)` | commits |
 | `db.writes(&scope, &q)` (`Scope::{Thing, Aspects}`) | `db.on_write(&scope, f)` | commits |
 | `db.at(t, s).fired(&q)` (signal key) | `db.at(t, s).on_fire(f)` | commits |
-| diagnostics / `db.disputes()` | `db.on_diagnostic(f)` / `db.on_dispute(f)` | entries |
+| diagnostics / `db.forks()` | `db.on_diagnostic(f)` / `db.on_fork(f)` | entries |
 | a `TextSession`'s text | `session.on_merge(f)` | value (as splices) |
 
 Every listing returns a `CommitPage` and every commit listener gets `CommitEvent`s of the one `Commit`. A listing and its listener share a word, as the act does: `write`/`writes`/`on_write`, `fire`/`fired`/`on_fire`, `get`/`on_change`.

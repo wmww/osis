@@ -17,7 +17,7 @@ As read's (notes/sync-read.md, State): what status follows of a peer is the reco
 
 ## Self-removals
 `removal_done` judges whether a self-removal is out (spec/keys.md §15 Own self-removal); the waits come from `Engine::waiting_removals` (notes/engine-lost-access.md Self-removal drops), held elsewhere or no peer to wait for is `Ground::waited` (`Opens::waited` with `own` false: a peer proving this node's node thing, or one the rosters give no role on S's thing, never counts), every leaver holding it is `Ground::leavers_waited`, and `Engine::removal_done` drops each thing lost that no other waiting removal is behind.
-- Siblings (and a group's other members) leave by the same commit and are waited for as leavers until each holds it: staying holders share S with them no more once they hold it, so only a leaver tells another. They never wait on each other for good: a peer seen holding it is done, and one that dropped S shares it no more (roles-model `leave`, controls `-held-bar`, `-no-idle`).
+- Other nodes holding S through the thing that leaves (an account's other nodes) leave by the same commit and are waited for as leavers until each holds it: staying holders share S with them no more once they hold it, so only a leaver tells another. They never wait on each other for good: a peer seen holding it is done, and one that dropped S shares it no more (roles-model `leave`, controls `-held-bar`, `-no-idle`).
 - `by_commit` is a plain map: a pair leaving it leaves `held_pairs`, which the judgement reads per (S, commit).
 - Own commits come by pair (`Engine::own_feed`, each pair read as it stands with `own_has`), so one more own commit costs one pair, never the S's set.
 

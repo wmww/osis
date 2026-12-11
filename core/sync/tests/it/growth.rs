@@ -1026,7 +1026,7 @@ fn declined_grants_count_alike_beside_neighbours() {
             expired_things_return_storage_to_a_fresh_nodes,
             granted_and_redeemed_things_return_storage_to_a_fresh_worlds,
             record_blobs_at_a_store_stay_flat,
-            releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds,
+            releasing_a_forked_thing_returns_storage_to_a_fresh_worlds,
             releasing_a_purged_thing_returns_storage_to_a_fresh_worlds,
             releasing_a_retained_copy_returns_storage_to_a_fresh_worlds,
             releasing_held_history_returns_storage_to_a_fresh_nodes,
@@ -1102,12 +1102,12 @@ fn releasing_a_purged_thing_returns_storage_to_a_fresh_worlds() {
     two_as_fresh(w, 2, "purged");
 }
 
-// Its admin dispute arm (spec/keys.md §1 Epochs and keysets, forks are permanent): nodes 0 and 1, of two
+// Its fork arm (spec/keys.md §1 Epochs and keysets, forks are permanent): nodes 0 and 1, of two
 // accounts each admin of thing 0, each remove the other's account while apart, then meet and
 // both let it go: each node as a fresh world's, whichever side it is on.
 #[test]
 #[ignore = "issues/told-grantee-storage.md: its holds.0 snapshot records keep more than a fresh node's"]
-fn releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds() {
+fn releasing_a_forked_thing_returns_storage_to_a_fresh_worlds() {
     let mut w = world_of(0, 2, 2);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run], String::new());
     let t = w.history.things[0].0;
@@ -1117,7 +1117,7 @@ fn releasing_a_disputed_thing_returns_storage_to_a_fresh_worlds() {
     w.write(0, |e| e.lower(&t, &Lowering { holder: a1, new: None, retain: None })).unwrap();
     w.write(1, |e| e.lower(&t, &Lowering { holder: a0, new: None, retain: None })).unwrap();
     let _ = play(&mut w, &[Run, Heal, Run, Unstrong(1, None, 0), Unstrong(0, None, 0), Run], String::new());
-    two_as_fresh(w, 2, "disputed");
+    two_as_fresh(w, 2, "forked");
 }
 
 // Its retained copy arm (spec/keys.md §16 Retain: the user may erase a copy at any time,

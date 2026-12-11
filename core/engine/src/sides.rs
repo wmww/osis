@@ -1,12 +1,12 @@
-//! The trust store (notes/disputes.md, Detection and sides): this node's sides in admin disputes,
+//! The trust store (notes/forks.md, Detection and sides): this node's sides in forks,
 //! durable in one local record (`records::SIDES`), fed to the walk as its trust set. With the
-//! `osis` API the one home of dispute types outside osis-perm (the coherence rule;
+//! `osis` API the one home of fork types outside osis-perm (the coherence rule;
 //! tools/policy.py).
 //!
-//! A side is recorded per dispute (R, holder) by default or by `Engine::choose`
+//! A side is recorded per fork (R, holder) by default or by `Engine::choose`
 //! (spec/validity.md §5.2 Sides): R trusted where this node made it (its own), or where an
 //! update brought another party's seed of R while the reading before applied R (held first);
-//! with no order between R and its seeds, nothing, the dispute only told. A recorded side stays
+//! with no order between R and its seeds, nothing, the fork only told. A recorded side stays
 //! until chosen otherwise or until R is forgotten (`forget_commit`: a side's owner is R); a
 //! trusted write the walk cannot apply is void there.
 
@@ -21,7 +21,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 use osis_blob::Head;
 
-/// The side taken in one dispute.
+/// The side taken in one fork.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Side {
     /// R (the author's removal) is trusted; else the walk's side (the holder's).
@@ -30,14 +30,14 @@ pub struct Side {
     pub chosen: bool,
 }
 
-/// An open dispute as the engine reports it (`Engine::disputes`, `Event::DisputeDetected`):
+/// An open fork as the engine reports it (`Engine::forks`, `Event::ForkDetected`):
 /// `author`'s grant write `op` of `commit`, lowering `holder` on `target`, which held writes
 /// `author` had not received void; trusting it turns that around.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct DisputeInfo {
+pub struct ForkInfo {
     pub commit: CommitId,
     pub op: u32,
-    /// A thing, or a key (a dispute over a key's grant, spec/permissions.md §2.4 Key grants).
+    /// A thing, or a key (a fork over a key's grant, spec/permissions.md §2.4 Key grants).
     pub holder: Holder,
     pub target: Tid,
     pub author: Tid,
@@ -45,8 +45,8 @@ pub struct DisputeInfo {
     pub side: Option<Side>,
 }
 
-/// The sides recorded per admin dispute, an index (`Engine::run` persists them when the
-/// transaction changed any). `None`: the dispute was told and no side is recorded (no order).
+/// The sides recorded per fork, an index (`Engine::run` persists them when the
+/// transaction changed any). `None`: the fork was told and no side is recorded (no order).
 #[derive(Clone, Default)]
 pub struct Sides {
     map: JMap<(WriteId, Holder), Option<Side>>,
@@ -85,17 +85,17 @@ impl Sides {
         self.map.iter().filter(|(_, s)| s.is_some_and(|s| s.trust)).map(|(k, _)| k.0).collect()
     }
 
-    /// The side recorded in dispute (R, holder).
+    /// The side recorded in fork (R, holder).
     pub(crate) fn get(&self, op: WriteId, holder: Holder) -> Option<Side> {
         self.map.get(&(op, holder)).copied().flatten()
     }
 
-    /// Whether commit `c` holds the R of a dispute told here.
+    /// Whether commit `c` holds the R of a fork told here.
     pub(crate) fn names(&self, c: &CommitId) -> bool {
         self.map.range(first_of(c)..).next().is_some_and(|(k, _)| k.0 .0 == *c)
     }
 
-    /// Whether dispute (R, holder) was told.
+    /// Whether fork (R, holder) was told.
     fn told(&self, op: WriteId, holder: Holder) -> bool {
         self.map.contains_key(&(op, holder))
     }
@@ -105,7 +105,7 @@ impl Sides {
     }
 }
 
-/// The least key of commit `c`'s disputes.
+/// The least key of commit `c`'s forks.
 fn first_of(c: &CommitId) -> (WriteId, Holder) {
     (WriteId(*c, 0), Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])))
 }
@@ -126,9 +126,9 @@ impl Indexed for Sides {
     }
 }
 
-/// Records the default side of every dispute held after the timeline update that reported `c`
+/// Records the default side of every fork held after the timeline update that reported `c`
 /// that has no side recorded (spec/validity.md §5.2 Sides), feeds the trust set to the walk
-/// when one trusts, and reports each dispute once (`Event::DisputeDetected`). R is trusted when
+/// when one trusts, and reports each fork once (`Event::ForkDetected`). R is trusted when
 /// this node made it (Its own: decided at the first update where trusting it matters, which
 /// reads as recording it when made), or when the update brought another party's seed of R and
 /// the reading before applied R, other than as a may-grant grant (Held first); else nothing is
@@ -139,7 +139,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
     if c.ops.is_empty() && c.held.is_empty() {
         return;
     }
-    let found_all = core.timelines_mut().aside().disputes();
+    let found_all = core.timelines_mut().aside().forks();
     let found = found_all.clone();
     let mut trusts = false;
     for op in found {
@@ -162,7 +162,7 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         }
         trusts |= trust;
         if !told {
-            core.events.queue(Event::DisputeDetected { commit: op.0, op: op.1, holder, target, author, trust });
+            core.events.queue(Event::ForkDetected { commit: op.0, op: op.1, holder, target, author, trust });
         }
     }
     if trusts {
@@ -187,21 +187,21 @@ fn held_first(core: &mut Core, c: &osis_perm::Changed, op: WriteId) -> bool {
 }
 
 /// Records this node's fork lowerings and what its reading defeats of them (spec/validity.md
-/// §5.4, `Indexes::forks`, `Indexes::defeated`): the commits of the fork lowerings of its fights
-/// (each recorded trusted write with a seed, each dispute: `disputes`, else found afresh), and
+/// §5.4, `Indexes::forks`, `Indexes::defeated`): the commits of the fork lowerings of its forks
+/// (each recorded trusted write with a seed, each fork: `forks`, else found afresh), and
 /// those the settled walk does not apply. Read after the walk settles and never by it (the
-/// coherence rule's walk output; notes/disputes.md).
-pub(crate) fn defeat(core: &mut Core, disputes: Option<BTreeSet<WriteId>>) {
+/// coherence rule's walk output; notes/forks.md).
+pub(crate) fn defeat(core: &mut Core, forks: Option<BTreeSet<WriteId>>) {
     let trust = core.sides.trust();
-    let (f, d): (BTreeSet<CommitId>, BTreeSet<CommitId>) = if core.sides.map.is_empty() && disputes.as_ref().is_none_or(BTreeSet::is_empty) {
-        // no fight recorded or told: nothing defeated (every dispute found is told at once)
+    let (f, d): (BTreeSet<CommitId>, BTreeSet<CommitId>) = if core.sides.map.is_empty() && forks.as_ref().is_none_or(BTreeSet::is_empty) {
+        // no fork recorded or told: nothing defeated (every fork found is told at once)
         Default::default()
     } else {
-        let disputes = match disputes {
+        let forks = match forks {
             Some(d) => d,
-            None => core.timelines_mut().aside().disputes(),
+            None => core.timelines_mut().aside().forks(),
         };
-        let (f, d) = core.timelines_mut().aside().forks(&trust, &disputes);
+        let (f, d) = core.timelines_mut().aside().fork_lowerings(&trust, &forks);
         (f.into_iter().map(|w| w.0).collect(), d.into_iter().map(|w| w.0).collect())
     };
     let same = |set: &crate::engine::maps::JSet<CommitId>, to: &BTreeSet<CommitId>| set.len() == to.len() && to.iter().all(|c| set.contains(c));
@@ -226,7 +226,7 @@ fn feed(core: &mut Core) {
     core.timelines_changed(changed);
 }
 
-/// Commit `c` is forgotten: the sides recorded in its disputes go with it (a side's owner is its
+/// Commit `c` is forgotten: the sides recorded in its forks go with it (a side's owner is its
 /// removal R; a node holding R again judges its side as one that never held it).
 pub(crate) fn forget_commit(core: &mut Core, c: &CommitId) {
     let gone: Vec<((WriteId, Holder), bool)> = core.sides.map.range(first_of(c)..).take_while(|(k, _)| k.0 .0 == *c).map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
@@ -257,7 +257,7 @@ pub(crate) fn persist(tx: &mut Tx<'_>) -> Result<()> {
     Ok(())
 }
 
-/// Takes side `trust` in dispute (`w`, `holder`), for each one given, as one input move
+/// Takes side `trust` in fork (`w`, `holder`), for each one given, as one input move
 /// (spec/validity.md §5.2 A side is an answer): recorded, fed to the walk, the defeated set read
 /// again, and every judgement letting a part in judged again in this transaction (`apply::take_in`): a part
 /// the side excludes waits, one it takes in joins, whatever came first.
@@ -273,16 +273,16 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> R
 
 /// Most sides a node keeping units unread tries per update (notes/forks-principle.md, The store).
 /// Resource bound against hostile input: a removed admin signing a backdated lowering per holder
-/// makes 2^n sides. Past it the sides trusting the fewest fights are tried and the rest are not
+/// makes 2^n sides. Past it the sides trusting the fewest forks are tried and the rest are not
 /// served (`assignments`). 0: a store serves its own reading alone; infinity: work exponential in
-/// the fights held.
+/// the forks held.
 const SIDES_MAX: usize = 64;
 
 /// The view every judgement of a unit kept unread reads (notes/store-sides-design.md, One view):
-/// each thing's **readings**. A thing read here, or kept unread with no fight reaching it, has
-/// one, this node's own, and is not listed. One kept unread in the reach of fights it holds is
+/// each thing's **readings**. A thing read here, or kept unread with no fork reaching it, has
+/// one, this node's own, and is not listed. One kept unread in the reach of forks it holds is
 /// listed with each side's reading that gives this node's things sync there, distinct, or with its
-/// own alone where none does (a store that lost access on every side, judged as with no fight
+/// own alone where none does (a store that lost access on every side, judged as with no fork
 /// until its drop).
 ///
 /// Two layers, each with one source (the layering rule): what depends on the walk alone (roles)
@@ -290,7 +290,7 @@ const SIDES_MAX: usize = 64;
 /// readable anywhere, in a transaction too (`State::side_role`, read by `rotation::role_here`);
 /// what depends on exclusion (heads, keys taken in, lineage, gives) comes from one trial switch
 /// per side (`Engine::trial_sides`). Both run over the same sides: the trust assignments of the
-/// fights reaching the thing (`State::fights_reaching`). Every question is asked of all of a
+/// forks reaching the thing (`State::forks_reaching`). Every question is asked of all of a
 /// thing's readings at once (`Engine::view_*`, `Engine::unit_head`, `Engine::store_deletes`), so
 /// no path judges a listed thing by one reading.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -325,7 +325,7 @@ impl Readings {
         self.things.get(g).map(Vec::as_slice)
     }
 
-    /// Whether `g` is listed: kept unread in the reach of a fight held here.
+    /// Whether `g` is listed: kept unread in the reach of a fork held here.
     pub(crate) fn lists(&self, g: &Tid) -> bool {
         self.things.contains_key(g)
     }
@@ -355,16 +355,16 @@ impl Readings {
     }
 }
 
-/// One fight: a disputed lowering R (its grant write and the holder it lowers) and the thing it
+/// One fork: a contested lowering R (its grant write and the holder it lowers) and the thing it
 /// is on.
-pub(crate) type Fight = (WriteId, Holder, Tid);
+pub(crate) type Fork = (WriteId, Holder, Tid);
 
 /// One side's walk: this node's timeline with the trust set of one assignment of trust to the
-/// fights listed (`State::side_walks`). Read only through the memo that made it, which read the
+/// forks listed (`State::side_walks`). Read only through the memo that made it, which read the
 /// whole timeline, so it holds exactly while that does.
 #[derive(Clone)]
 pub(crate) struct SideWalk {
-    /// The assignment: per fight listed, whether it is trusted.
+    /// The assignment: per fork listed, whether it is trusted.
     trust: Vec<bool>,
     tl: osis_perm::Timeline,
     keyless: Arc<BTreeSet<(Tid, Tid)>>,
@@ -394,7 +394,7 @@ impl crate::engine::held::Walk for SideWalk {
     }
 }
 
-/// The trust assignments tried over `n` fights: each trusting some of them, those trusting
+/// The trust assignments tried over `n` forks: each trusting some of them, those trusting
 /// fewest first, at most `SIDES_MAX`.
 fn assignments(n: usize) -> Vec<Vec<bool>> {
     let mut out = Vec::new();
@@ -404,7 +404,7 @@ fn assignments(n: usize) -> Vec<Vec<bool>> {
     out
 }
 
-/// Pushes to `out` each assignment trusting `chosen` and `k - chosen.len()` more fights from
+/// Pushes to `out` each assignment trusting `chosen` and `k - chosen.len()` more forks from
 /// `from` on, in order, while `out` holds fewer than `SIDES_MAX`.
 fn subsets(n: usize, k: usize, from: usize, chosen: &mut Vec<usize>, out: &mut Vec<Vec<bool>>) {
     if out.len() >= SIDES_MAX {
@@ -422,46 +422,46 @@ fn subsets(n: usize, k: usize, from: usize, chosen: &mut Vec<usize>, out: &mut V
 }
 
 impl crate::engine::State {
-    /// The fights held: each dispute listed (`disputes`: open, or with a side recorded). None
-    /// where no dispute was ever told (every one found is told at once, `after_update`).
-    pub(crate) fn fights(&self) -> Arc<Vec<Fight>> {
+    /// The forks held: each fork listed (`forks`: open, or with a side recorded). None
+    /// where no fork was ever told (every one found is told at once, `after_update`).
+    pub(crate) fn forks(&self) -> Arc<Vec<Fork>> {
         if self.sides.map.is_empty() {
             return Arc::default();
         }
-        self.fights.get(&(), || Arc::new(self.disputes(usize::MAX).0.into_iter().map(|d| (WriteId(d.commit, d.op), d.holder, d.target)).collect()))
+        self.forks.get(&(), || Arc::new(self.forks(usize::MAX).0.into_iter().map(|d| (WriteId(d.commit, d.op), d.holder, d.target)).collect()))
     }
 
-    /// The fights whose disputed thing's reach holds `a`: the sides `a` is judged by are the
-    /// assignments of trust to these alone, so fights on unrelated things add, never multiply
+    /// The forks whose forked thing's reach holds `a`: the sides `a` is judged by are the
+    /// assignments of trust to these alone, so forks on unrelated things add, never multiply
     /// (notes/store-sides-design.md, `SIDES_MAX`).
-    pub(crate) fn fights_reaching(&self, a: &Tid) -> Arc<Vec<Fight>> {
-        if self.fights().is_empty() {
+    pub(crate) fn forks_reaching(&self, a: &Tid) -> Arc<Vec<Fork>> {
+        if self.forks().is_empty() {
             return Arc::default();
         }
-        // the fights read inside, so the answer holds only while they do
-        self.fights_of.get(a, || Arc::new(self.fights().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
+        // the forks read inside, so the answer holds only while they do
+        self.forks_of.get(a, || Arc::new(self.forks().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
     }
 
-    /// A walk per side of `fights` (layer 1 of the view, `Readings`): per assignment of trust
+    /// A walk per side of `forks` (layer 1 of the view, `Readings`): per assignment of trust
     /// (`assignments`), this node's timeline with its recorded sides and that assignment as its
     /// trust set, skipping one whose trusted writes the walk does not all apply (they cannot stand
     /// beside one another: a subset of them reads it). Cost: a timeline copy and walk per side,
-    /// once per change of the timeline, only under fights.
-    pub(crate) fn side_walks(&self, fights: &Arc<Vec<Fight>>) -> Arc<Vec<SideWalk>> {
-        self.side_walks.get(fights, || {
+    /// once per change of the timeline, only under forks.
+    pub(crate) fn side_walks(&self, forks: &Arc<Vec<Fork>>) -> Arc<Vec<SideWalk>> {
+        self.side_walks.get(forks, || {
             let base: osis_perm::Timeline = (**self.timelines()).clone();
             let mut out = Vec::new();
             let recorded: BTreeMap<(WriteId, Holder), bool> = self.sides.map.iter().map(|(k, s)| (*k, s.is_some_and(|s| s.trust))).collect();
-            for a in assignments(fights.len()) {
+            for a in assignments(forks.len()) {
                 // the trust set `choose_in` of this assignment feeds the walk
                 let mut sides = recorded.clone();
-                for ((w, h, _), t) in fights.iter().zip(&a) {
+                for ((w, h, _), t) in forks.iter().zip(&a) {
                     sides.insert((*w, *h), *t);
                 }
                 let trust: BTreeSet<WriteId> = sides.iter().filter(|(_, t)| **t).map(|(k, _)| k.0).collect();
                 let mut tl = base.clone();
                 tl.set_trust(&trust);
-                if fights.iter().zip(&a).any(|((w, _, _), t)| *t && !tl.is_applied(w)) {
+                if forks.iter().zip(&a).any(|((w, _, _), t)| *t && !tl.is_applied(w)) {
                     continue;
                 }
                 let keyless = Arc::new(crate::rotation::members::keyless_in(&tl));
@@ -471,14 +471,14 @@ impl crate::engine::State {
         })
     }
 
-    /// The best role a side of the fights reaching `a` gives this node there
-    /// (`rotation::role_here_in` on each side's walk); none where no fight reaches `a`.
+    /// The best role a side of the forks reaching `a` gives this node there
+    /// (`rotation::role_here_in` on each side's walk); none where no fork reaches `a`.
     pub(crate) fn side_role(&self, a: &Tid) -> Option<osis_base::Role> {
-        let fights = self.fights_reaching(a);
-        if fights.is_empty() {
+        let forks = self.forks_reaching(a);
+        if forks.is_empty() {
             return None;
         }
-        self.side_roles.get(a, || self.side_walks(&fights).iter().filter_map(|w| crate::rotation::role_here_in(self, w, a)).max())
+        self.side_roles.get(a, || self.side_walks(&forks).iter().filter_map(|w| crate::rotation::role_here_in(self, w, a)).max())
     }
 }
 
@@ -498,7 +498,7 @@ fn trial_reading(tx: &mut Tx<'_>, unread: &[Tid]) -> Result<Trial> {
 
 /// The held commits with a delta on `g` whose entries are role entries (a role commit or one
 /// carrying a purge request, `Engine::role_commit`) and that give here. O(the held commits on
-/// `g`), read only under a fight reaching a thing kept unread.
+/// `g`), read only under a fork reaching a thing kept unread.
 fn role_entries_giving(core: &Core, g: &Tid) -> BTreeSet<CommitId> {
     let (lo, hi) = (Tid::from_bytes([0; osis_base::format::TID_LEN]), Tid::from_bytes([0xff; osis_base::format::TID_LEN]));
     core.ix
@@ -535,12 +535,12 @@ pub(crate) fn in_view<T>(f: impl FnOnce() -> T) -> T {
 impl Core {
     /// Debug builds: panics where `g` is listed in the view (`Readings`, as last derived and still
     /// holding) and this is no derivation of the view: an accessor of this node's own reading of
-    /// a thing kept unread under a fight, which only the view may read (notes/store-sides-design.md,
+    /// a thing kept unread under a fork, which only the view may read (notes/store-sides-design.md,
     /// One view).
     pub(crate) fn refuse_one_reading(&self, g: &Tid) {
         if cfg!(debug_assertions) && !IN_VIEW.with(std::cell::Cell::get) {
             let listed = self.readings.held(&()).is_some_and(|(r, _)| r.lists(g));
-            assert!(!listed, "{g} is kept unread under a fight: judged by the view's readings, never by one (notes/store-sides-design.md, One view)");
+            assert!(!listed, "{g} is kept unread under a fork: judged by the view's readings, never by one (notes/store-sides-design.md, One view)");
         }
     }
 }
@@ -608,34 +608,34 @@ impl crate::engine::Engine {
         Ok(listed.iter().any(|rs| rs.iter().any(|r| r.gives.contains(c))))
     }
 
-    /// `readings` derived anew: per thing kept unread that fights reach, grouped by the fights
-    /// reaching it (`State::fights_reaching`), a trial per side of them that the side's walk does
+    /// `readings` derived anew: per thing kept unread that forks reach, grouped by the forks
+    /// reaching it (`State::forks_reaching`), a trial per side of them that the side's walk does
     /// not skip (`State::side_walks`); per thing, the readings of the sides whose walk gives this
     /// node's things sync there (`rotation::role_here_in`), distinct, else its own reading alone.
-    /// Cost: a trial per side per group, only where a fight reaches a thing kept unread.
+    /// Cost: a trial per side per group, only where a fork reaches a thing kept unread.
     fn readings_now(&mut self) -> Result<Readings> {
-        if self.core.fights().is_empty() {
+        if self.core.forks().is_empty() {
             return Ok(Readings::default());
         }
-        let mut groups: BTreeMap<Arc<Vec<Fight>>, Vec<Tid>> = BTreeMap::new();
+        let mut groups: BTreeMap<Arc<Vec<Fork>>, Vec<Tid>> = BTreeMap::new();
         let held: Vec<Tid> = self.core.ix.secrets.keys().copied().filter(|g| self.core.holds_sync_alone(g)).collect();
         for g in held {
-            let fights = self.core.fights_reaching(&g);
-            if !fights.is_empty() {
-                groups.entry(fights).or_default().push(g);
+            let forks = self.core.forks_reaching(&g);
+            if !forks.is_empty() {
+                groups.entry(forks).or_default().push(g);
             }
         }
         let mut out = Readings::default();
-        for (fights, unread) in groups {
+        for (forks, unread) in groups {
             let own = self.read(|tx| trial_reading(tx, &unread))?;
-            let walks = self.core.side_walks(&fights);
+            let walks = self.core.side_walks(&forks);
             let mut per: BTreeMap<Tid, Vec<Reading>> = BTreeMap::new();
             for w in walks.iter() {
                 let served: Vec<Tid> = unread.iter().filter(|g| crate::rotation::role_here_in(&self.core, w, g) >= Some(osis_base::Role::Sync)).copied().collect();
                 if served.is_empty() {
                     continue;
                 }
-                let trial: Vec<(WriteId, Holder, bool)> = fights.iter().zip(&w.trust).map(|((op, h, _), t)| (*op, *h, *t)).collect();
+                let trial: Vec<(WriteId, Holder, bool)> = forks.iter().zip(&w.trust).map(|((op, h, _), t)| (*op, *h, *t)).collect();
                 let r = self.trial_sides(&trial, |tx| trial_reading(tx, &served))??;
                 for (g, (head, keys, gives, lineage)) in r {
                     let roles = roles_on(&self.core, w, &g);
@@ -663,22 +663,22 @@ impl crate::engine::Engine {
 }
 
 impl crate::engine::State {
-    /// `Engine::disputes`.
-    pub(crate) fn disputes(&self, max: usize) -> (Vec<DisputeInfo>, usize) {
-        let mut out: BTreeMap<(WriteId, Holder), DisputeInfo> = BTreeMap::new();
+    /// `Engine::forks`.
+    pub(crate) fn forks(&self, max: usize) -> (Vec<ForkInfo>, usize) {
+        let mut out: BTreeMap<(WriteId, Holder), ForkInfo> = BTreeMap::new();
         let mut tl: osis_perm::Timeline = (**self.timelines()).clone();
-        let open = tl.disputes();
+        let open = tl.forks();
         let left = open.len().saturating_sub(max);
         for op in open.into_iter().take(max) {
             let Some((author, holder, target)) = tl.grant_op(&op) else { continue };
-            out.insert((op, holder), DisputeInfo { commit: op.0, op: op.1, holder, target, author, side: self.sides.get(op, holder) });
+            out.insert((op, holder), ForkInfo { commit: op.0, op: op.1, holder, target, author, side: self.sides.get(op, holder) });
         }
         for ((op, holder), side) in self.sides.map.iter() {
             if out.contains_key(&(*op, *holder)) {
                 continue;
             }
             if let Some((author, h, target)) = tl.grant_op(op).filter(|x| x.1 == *holder) {
-                out.insert((*op, *holder), DisputeInfo { commit: op.0, op: op.1, holder: h, target, author, side: *side });
+                out.insert((*op, *holder), ForkInfo { commit: op.0, op: op.1, holder: h, target, author, side: *side });
             }
         }
         (out.into_values().collect(), left)
@@ -698,20 +698,20 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 impl crate::engine::Engine {
-    /// The disputes this node knows: the open ones (trusting a removal closes its dispute: the
+    /// The forks this node knows: the open ones (trusting a removal closes its fork: the
     /// walk then applies it), and every side recorded whose removal is still held, each with the
-    /// side taken here; at most `max` open ones are listed: (disputes, those left out). Reads a
+    /// side taken here; at most `max` open ones are listed: (forks, those left out). Reads a
     /// copy of the timeline (each candidate's trust is switched on and back).
-    pub fn disputes(&self, max: usize) -> (Vec<DisputeInfo>, usize) {
-        self.core.disputes(max)
+    pub fn forks(&self, max: usize) -> (Vec<ForkInfo>, usize) {
+        self.core.forks(max)
     }
 
-    /// Takes a side in the dispute over grant write `op` of `commit` lowering `holder`: trust
+    /// Takes a side in the fork over grant write `op` of `commit` lowering `holder`: trust
     /// it (the author's side) or not (the walk's). Stays until chosen again or R is forgotten.
     /// One input move (`choose_in`): the transaction leaves the node reading the side chosen.
     /// `UnknownCommit` when no held grant write is that.
     pub fn choose(&mut self, commit: CommitId, op: u32, holder: Holder, trust: bool) -> Result<()> {
-        let w = self.dispute_op(commit, op, holder)?;
+        let w = self.fork_op(commit, op, holder)?;
         self.run(|tx| choose_in(tx, &[(w, holder, trust)]))
     }
 
@@ -744,61 +744,61 @@ impl crate::engine::Engine {
     }
 
     /// Grant write `op` of `commit`, if it lowers `holder`.
-    fn dispute_op(&self, commit: CommitId, op: u32, holder: Holder) -> Result<WriteId> {
+    fn fork_op(&self, commit: CommitId, op: u32, holder: Holder) -> Result<WriteId> {
         let w = WriteId(commit, op);
         match self.core.timelines().grant_op(&w) {
             Some((_, h, _)) if h == holder => Ok(w),
             _ => Err(Error::UnknownCommit(commit)),
         }
     }
-    /// Takes a side, `trust` or not, in the dispute listed `n`th (wrapping), as a user choosing
+    /// Takes a side, `trust` or not, in the fork listed `n`th (wrapping), as a user choosing
     /// it would (engine tests switching at random); false where none is listed.
     #[cfg(test)]
     pub(crate) fn choose_listed(&mut self, n: u64, trust: bool) -> bool {
-        let (ds, _) = self.disputes(usize::MAX);
+        let (ds, _) = self.forks(usize::MAX);
         let Some(d) = (!ds.is_empty()).then(|| &ds[(n % ds.len() as u64) as usize]) else { return false };
         self.choose(d.commit, d.op, d.holder, trust).unwrap_or_else(|e| panic!("choose: {e:?}"));
         true
     }
-    /// Takes the side trusting lowering `c` (engine tests switching sides of a fight): the walk's
-    /// side first in every dispute listed, then trust in the dispute over `c` if one is listed
+    /// Takes the side trusting lowering `c` (engine tests switching sides of a fork): the walk's
+    /// side first in every fork listed, then trust in the fork over `c` if one is listed
     /// (none: the walk applies `c` with nothing trusted).
     #[cfg(test)]
     pub(crate) fn side_with(&mut self, c: CommitId) {
-        let (ds, _) = self.disputes(usize::MAX);
+        let (ds, _) = self.forks(usize::MAX);
         if !ds.iter().any(|d| d.commit == c) {
             for d in &ds {
                 self.choose(d.commit, d.op, d.holder, false).unwrap_or_else(|e| panic!("choose: {e:?}"));
             }
         }
-        if let Some((op, holder)) = self.dispute_of(c) {
+        if let Some((op, holder)) = self.fork_of(c) {
             self.choose(c, op, holder, true).unwrap_or_else(|e| panic!("choose: {e:?}"));
         }
     }
-    /// The grant write and holder of the dispute listed over commit `c`.
+    /// The grant write and holder of the fork listed over commit `c`.
     #[cfg(test)]
-    pub(crate) fn dispute_of(&self, c: CommitId) -> Option<(u32, Holder)> {
-        self.disputes(usize::MAX).0.into_iter().find(|d| d.commit == c).map(|d| (d.op, d.holder))
+    pub(crate) fn fork_of(&self, c: CommitId) -> Option<(u32, Holder)> {
+        self.forks(usize::MAX).0.into_iter().find(|d| d.commit == c).map(|d| (d.op, d.holder))
     }
-    /// The side recorded in the dispute listed over commit `c`.
+    /// The side recorded in the fork listed over commit `c`.
     #[cfg(test)]
     pub(crate) fn side_of(&self, c: CommitId) -> Option<Side> {
-        self.disputes(usize::MAX).0.into_iter().find(|d| d.commit == c).and_then(|d| d.side)
+        self.forks(usize::MAX).0.into_iter().find(|d| d.commit == c).and_then(|d| d.side)
     }
-    /// Takes a side, `trust` or not, in every dispute listed.
+    /// Takes a side, `trust` or not, in every fork listed.
     #[cfg(test)]
     pub(crate) fn choose_every(&mut self, trust: bool) {
-        let (ds, _) = self.disputes(usize::MAX);
+        let (ds, _) = self.forks(usize::MAX);
         for d in ds {
             self.choose(d.commit, d.op, d.holder, trust).unwrap_or_else(|e| panic!("choose: {e:?}"));
         }
     }
-    /// Takes the walk's side in every dispute held where this node trusts the author, as a user
+    /// Takes the walk's side in every fork held where this node trusts the author, as a user
     /// choosing it would (engine tests settling under the walk). How many sides changed.
     #[cfg(test)]
     pub(crate) fn take_walk_sides(&mut self) -> usize {
-        let (ds, _) = self.disputes(usize::MAX);
-        let trusted: Vec<DisputeInfo> = ds.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).collect();
+        let (ds, _) = self.forks(usize::MAX);
+        let trusted: Vec<ForkInfo> = ds.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).collect();
         for d in &trusted {
             self.choose(d.commit, d.op, d.holder, false).unwrap_or_else(|e| panic!("choose: {e:?}"));
         }
@@ -815,8 +815,8 @@ mod tests {
     use osis_base::{Role, Tid};
 
     // notes/forks-principle.md, The store (`SIDES_MAX`, a resource bound): the sides a store
-    // tries are every assignment of trust to its fights, those trusting fewest first, distinct;
-    // past the bound the side trusting none and each trusting one fight are still tried.
+    // tries are every assignment of trust to its forks, those trusting fewest first, distinct;
+    // past the bound the side trusting none and each trusting one fork are still tried.
     #[test]
     fn the_sides_tried_trust_fewest_first_up_to_the_bound() {
         let three = super::assignments(3);
@@ -825,7 +825,7 @@ mod tests {
         assert_eq!(three.iter().collect::<std::collections::BTreeSet<_>>().len(), 8, "distinct");
         let many = super::assignments(20);
         assert_eq!(many.len(), super::SIDES_MAX);
-        assert!(many[..21].iter().all(|a| a.iter().filter(|x| **x).count() <= 1), "none, then each fight alone");
+        assert!(many[..21].iter().all(|a| a.iter().filter(|x| **x).count() <= 1), "none, then each fork alone");
     }
 
     // spec/sync-store.md §6 Delete (one side has the signing key at its head and takes the
@@ -850,7 +850,7 @@ mod tests {
         assert!(!sides.deletes(&g, &ka, &Admits::Commit(cb)), "a role commit giving only on b");
         assert!(sides.deletes(&g, &ka, &Admits::Commit(none)) && sides.deletes(&g, &kb, &Admits::Key([9; 32])), "what no side takes");
         assert!(sides.deletes(&g, &kb, &Admits::Record), "a record blob");
-        assert!(Readings::default().deletes(&g, &ka, &Admits::Key(kb.to_bytes())), "no fight: any head key");
+        assert!(Readings::default().deletes(&g, &ka, &Admits::Key(kb.to_bytes())), "no fork: any head key");
     }
 
     /// Admins H (peer 1) and X (peer 2) of g (peer 0's); X removes H, every peer holding it.
@@ -871,7 +871,7 @@ mod tests {
     // spec/validity.md §5.2 Sides (Its own; No order): H, holding X's removal of it, writes its
     // counter-removal of X, its list leaving X's removal out (The list). H records its own
     // lowering trusted, so its seeds take X's removal and H stands. Peer 0 held X's removal
-    // before H's: it records nothing, the dispute told with no side, and reads the walk's side.
+    // before H's: it records nothing, the fork told with no side, and reads the walk's side.
     // As roles-model `a_remover_sides_with_its_own_removal`.
     #[test]
     fn a_remover_sides_with_its_own_counter_removal() {
@@ -889,21 +889,21 @@ mod tests {
         let e = &mut lp.peers[1].engine;
         let r = e.roster(&g);
         assert!(r.contains_key(&tids[1]) && !r.contains_key(&tids[2]), "H sides with its own removal: {r:?}");
-        let (ds, _) = e.disputes(64);
+        let (ds, _) = e.forks(64);
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_some_and(|s| s.trust)), "{ds:?}");
         lp.sync_all().unwrap();
         let r = lp.peers[0].engine.roster(&g);
         assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer 0: the walk's side: {r:?}");
-        let (ds, _) = lp.peers[0].engine.disputes(64);
+        let (ds, _) = lp.peers[0].engine.forks(64);
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
     }
 
-    // notes/store-sides-design.md (`SIDES_MAX`): the fights reaching a thing follow the fights
-    // held. Admin pairs (1, 2) and (3, 4) of g each remove each other; peer 0 reads g's fights
-    // after the first fight and again after the second. Fails with the fights read outside the
+    // notes/store-sides-design.md (`SIDES_MAX`): the forks reaching a thing follow the forks
+    // held. Admin pairs (1, 2) and (3, 4) of g each remove each other; peer 0 reads g's forks
+    // after the first fork and again after the second. Fails with the forks read outside the
     // memo of those reaching g: the first answer kept.
     #[test]
-    fn the_fights_reaching_a_thing_follow_the_fights_held() {
+    fn the_forks_reaching_a_thing_follow_the_forks_held() {
         let mut lp = synced(5);
         let tids: Vec<Tid> = (0..5).map(|i| lp.peers[i].engine.tid()).collect();
         let g = target_thing(&mut lp, 0);
@@ -911,7 +911,7 @@ mod tests {
             lp.peers[0].engine.grant(&g, h, &grant(Role::Admin)).unwrap();
         }
         lp.sync_all().unwrap();
-        let fight = |lp: &mut LocalPeer, x: usize, h: usize| {
+        let fork = |lp: &mut LocalPeer, x: usize, h: usize| {
             lp.advance(1_000);
             lp.peers[x].engine.lower(&g, &Lowering { holder: tids[h], new: None, retain: None }).unwrap();
             lp.advance(1_000);
@@ -923,13 +923,13 @@ mod tests {
             lp.peers[h].commit(m).unwrap().unwrap();
             lp.peers[h].engine.core.skip_writer_rules = false;
             lp.sync_all().unwrap();
-            lp.peers[0].engine.core.fights_reaching(&g).len()
+            lp.peers[0].engine.core.forks_reaching(&g).len()
         };
-        let one = fight(&mut lp, 2, 1);
-        assert!(one >= 1, "the first fight reaches g");
-        let both = fight(&mut lp, 4, 3);
-        assert_eq!(both, lp.peers[0].engine.core.fights().len(), "every fight held reaches g");
-        assert!(both > one, "the second fight reaches g too");
+        let one = fork(&mut lp, 2, 1);
+        assert!(one >= 1, "the first fork reaches g");
+        let both = fork(&mut lp, 4, 3);
+        assert_eq!(both, lp.peers[0].engine.core.forks().len(), "every fork held reaches g");
+        assert!(both > one, "the second fork reaches g too");
     }
 
     // notes/store-sides-design.md (One view): a node's role for keys is its own reading's, raised
@@ -971,7 +971,7 @@ mod tests {
     // what its kept grant writes are read through. A session writer can reset an entry of its own
     // it has yet to write, so two of its role commits can each read through the other's entry
     // (stood in for here by their index rows). Kept while one is the contested write of a
-    // dispute, neither keeps the other once that ends. Fails where a commit gives while a reader
+    // fork, neither keeps the other once that ends. Fails where a commit gives while a reader
     // gives, judged one at a time.
     #[test]
     fn reads_naming_each_other_keep_nothing_of_themselves() {
@@ -1022,13 +1022,13 @@ mod tests {
     }
 
     // spec/validity.md §5.4 Fork lowerings: a part signed with no authority applies in no pass,
-    // so it joins no fight. H and X read g, then administer it. H removes X (L); X, not having
-    // seen L, removes H later (R). Peer 0 holds R first, then L: R is recorded and fights L.
+    // so it joins no fork. H and X read g, then administer it. H removes X (L); X, not having
+    // seen L, removes H later (R). Peer 0 holds R first, then L: R is recorded and forks L.
     // H then signs a removal of X stamped while it only read g, its list empty: a lowering
     // ordered before R of a hop R rests on, applied by no pass. Peer 0 defeats L alone. Fails
-    // where every held lowering that cannot stand beside a fight joins it.
+    // where every held lowering that cannot stand beside a fork joins it.
     #[test]
-    fn junk_signed_with_no_authority_joins_no_fight() {
+    fn junk_signed_with_no_authority_joins_no_fork() {
         let mut lp = synced(3);
         let tids: Vec<Tid> = (0..3).map(|i| lp.peers[i].engine.tid()).collect();
         let g = target_thing(&mut lp, 0);
@@ -1065,7 +1065,7 @@ mod tests {
         lp.deliver(0, &pk).unwrap();
         let e = &mut lp.peers[0].engine;
         assert!(e.core.ix.commits.contains_key(&junk) && !e.gives(&junk).unwrap(), "the junk is held and applies in no pass");
-        assert!(e.disputes(64).0.iter().any(|d| d.author == tids[2] && d.side.is_some_and(|s| s.trust)), "R is recorded");
+        assert!(e.forks(64).0.iter().any(|d| d.author == tids[2] && d.side.is_some_and(|s| s.trust)), "R is recorded");
         let defeated: std::collections::BTreeSet<osis_base::CommitId> = e.core.ix.defeated.iter().copied().collect();
         assert_eq!(defeated, l.iter().copied().collect(), "L alone is defeated");
     }

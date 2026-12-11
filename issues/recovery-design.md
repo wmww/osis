@@ -23,7 +23,7 @@ What differs between the stories is not in the commits: in the owner's the other
 - For a window counted from each node's own receipt of the add (never from a stamp), any admin may cancel the add.
 - After the window the key has its full effect at that node, and only such keys remove it.
 
-The window is a picked number (notes/arbitrary-values.md): at 0 the key has full effect at once, so whoever holds an admin node for a moment wins; at infinity no added key ever takes effect, so only keys a thing was minted with count. It protects against an admin turning hostile after the window, never inside it, and each node counts its own window, so nodes differ on whether a key has taken effect until all have passed it (a fork like any admin dispute: notes/principles.md, Forks are permanent).
+The window is a picked number (notes/arbitrary-values.md): at 0 the key has full effect at once, so whoever holds an admin node for a moment wins; at infinity no added key ever takes effect, so only keys a thing was minted with count. It protects against an admin turning hostile after the window, never inside it, and each node counts its own window, so nodes differ on whether a key has taken effect until all have passed it (a fork like any fork: notes/principles.md, Forks are permanent).
 
 ## To settle with Tess
 - A role can be changed or removed by those whose roles allow it (spec/permissions.md §1.6 Admins: admins are equal and may remove each other). A key no admin can remove fits only where some party (other such keys, a cancel in the window) holds such a role.

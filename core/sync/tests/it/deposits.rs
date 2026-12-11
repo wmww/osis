@@ -795,7 +795,7 @@ fn a_store_behind_is_moved_by_another_store_with_no_reader_online() {
 // spec/validity.md §4 What gives, spec/sync-judgement.md §3 may-hold, §4 Own store: node 1 reads
 // node 0's T; node 2 is T's admin. Split from both, node 0 removes node 2; node 2, unaware, floods
 // T with role commits, which node 1 takes as valid. Node 1 then takes the removal: no side there
-// applies them (no dispute), so they give it nothing; it holds each whole, the entries it pulled
+// applies them (no fork), so they give it nothing; it holds each whole, the entries it pulled
 // stay as they came, and it keeps no own entry of them. Fails where a reader forgets a role
 // commit giving nothing.
 #[test]

@@ -49,15 +49,15 @@ An admin lowering takes effect only once published on-chain, ordered by block he
 - Bitcoin L1 and Ethereum L1 directly do not meet the cost bound under load for per-lowering data publication.
 
 ## What this removes and what it costs
-**Removes:** Admin disputes and forks (notes/disputes.md, notes/forks-principle.md): trust sets, per-node sides, `choose_side`, fork exclusion rules, and per-side store readings.
+**Removes:** Forks (notes/forks.md, notes/forks-principle.md): trust sets, per-node sides, `choose_side`, fork exclusion rules, and per-side store readings.
 
 **Costs and open risks:**
 - **Chain coupling:** Things are decoupled from services, but coupled to the chosen chain. A long-lived system needs a migration path if that chain stalls, forks, or becomes expensive.
 - **On-chain metadata:** Outsiders cannot read content or recover unknown `tid`s, but anyone who knows a thing's `tid` can observe when its admins are lowered, and keys reused across things in grant paths become linkable on-chain.
-- **Mempool front-running:** Forks disappear, but simultaneous fights between co-admins still race. A hostile co-admin watching a public mempool can try to land its counter-lowering first by paying higher fees. (This does not break ownership transfers—the recipient waits for on-chain finality before paying—and private submission or first-come-first-served L2 sequencers reduce it.)
+- **Mempool front-running:** Forks disappear, but simultaneous forks between co-admins still race. A hostile co-admin watching a public mempool can try to land its counter-lowering first by paying higher fees. (This does not break ownership transfers—the recipient waits for on-chain finality before paying—and private submission or first-come-first-served L2 sequencers reduce it.)
 - **Indirect path checks:** Verifying an admin acting through a chain of holders (`Key -> Account -> Realm -> Thing`) requires querying the indexer for each holder thing along the path, not only the target thing.
 
 ## Why other L2 patterns do not fit these requirements
 - **Payment channels (Lightning):** Rely on fungible balances (for routing), long-lived two-party channels (for amortizing chain fees), and locked collateral (to slash cheaters). None of those hold for one-off transfers of a unique thing with no locked money.
-- **Blind witnesses (statechains):** Avoid a chain by having a witness countersign each transfer and delete the departing holder's share, but couple each thing to a specific witness (option E in notes/disputes.md) and trust that witness not to collude with a removed admin.
+- **Blind witnesses (statechains):** Avoid a chain by having a witness countersign each transfer and delete the departing holder's share, but couple each thing to a specific witness (option E in notes/forks.md) and trust that witness not to collude with a removed admin.
 - **Equivocation bonds (fraud proofs):** Signed conflicting commits already prove equivocation without touching osis core, so an external escrow or bond could punish a cheating admin financially—but this does not prevent forks, requires locked collateral, and fails to deter a party acting with a compromised key.

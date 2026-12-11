@@ -5,8 +5,8 @@
 //! as made, reversed, as a first sync fetches it; `Cfg` adds shuffles, late parts, an earlier
 //! clock, reopening after every ingest, parts left out as covered), some multi-part commits given
 //! in part for good (`withhold`). Each node is judged by `node_checks` against the node holding the
-//! same commits and keeping every body. Every node takes the walk's side in each admin dispute it
-//! detected before every judgment, after every ingest included (`disputes::walk_sides`): a default
+//! same commits and keeping every body. Every node takes the walk's side in each fork it
+//! detected before every judgment, after every ingest included (`forks::walk_sides`): a default
 //! side is first received, so it may rightly differ by arrival order (spec/validity.md §1: alike
 //! under the same trust set).
 
@@ -87,7 +87,7 @@ pub(crate) enum Step {
     Send { from: usize, to: usize, back: u8 },
     /// Time passes (`who`: one peer's clock, else every one).
     Advance { who: Option<usize>, ms: u64 },
-    /// Every peer takes the walk's side in each admin dispute it detected (`disputes::walk_sides`),
+    /// Every peer takes the walk's side in each fork it detected (`forks::walk_sides`),
     /// as every judged node does: `settled`'s compactions are then made under the judged nodes'
     /// trust set (spec/overview.md Determinism: reads are a function of the data and the
     /// trust set).
@@ -1162,7 +1162,7 @@ pub(crate) fn play(seed: u64, steps: &[Step]) -> Played {
             }
             Step::WalkSides => {
                 for p in &mut lp.peers {
-                    crate::disputes::walk_sides(p);
+                    crate::forks::walk_sides(p);
                 }
                 None
             }
@@ -1635,7 +1635,7 @@ fn oracle(played: &Played, held: &[usize]) -> Oracle {
     }
     p.tick().unwrap();
     upkeep(&mut p);
-    crate::disputes::walk_sides(&mut p);
+    crate::forks::walk_sides(&mut p);
     // a purge drops at this node too: what one that fell left missing comes back as anywhere
     fetch_missing(&mut p, played, held);
     let now = shown(&mut p, &played.things);
@@ -1849,7 +1849,7 @@ fn reopens_alike(played: &Played, order: &[usize], o: &Oracle) -> Result<(), Str
 /// A node holding what peers keep once covered bodies go (spec/validity.md §1.7 Frontier: a frontier
 /// lists commit IDs; §2.6: a valid snapshot vouches for what it carries): every role commit and
 /// snapshot whole, each other commit without the parts a held snapshot covers at the node keeping
-/// every body, on the walk's side of each dispute as every node checked (none of it when that leaves
+/// every body, on the walk's side of each fork as every node checked (none of it when that leaves
 /// no part), as made. `node_checks` it against `o`, the
 /// whole set's keep-everything node; how many parts it left out.
 fn covered_away(played: &Played, o: &Oracle) -> Result<usize, String> {
@@ -1859,7 +1859,7 @@ fn covered_away(played: &Played, o: &Oracle) -> Result<usize, String> {
         received(&mut full, &pk.bytes, pk.blobs.clone());
     }
     full.reexamine().unwrap();
-    crate::disputes::walk_sides(&mut full);
+    crate::forks::walk_sides(&mut full);
     let snaps: Vec<(CommitId, Tid, Ak)> = full.engine.commit_ids().iter().filter_map(|c| full.engine.header(c).filter(|h| h.kind.is_compaction()).map(|h| h.aspects.iter().map(|a| (*c, a.tid, a.ak.clone())).collect::<Vec<_>>())).flatten().collect();
     let mut packs = played.packs.clone();
     let (mut order, mut ais, mut left) = (Vec::new(), BTreeMap::new(), 0);
@@ -2011,10 +2011,10 @@ fn ingest(played: &Played, p: &mut Peer, m: Move) {
 }
 
 /// What a judged node does after every ingest and clock move: takes the walk's side in each
-/// dispute it detected (`disputes::walk_sides`), so its trust set is empty wherever it is judged
+/// fork it detected (`forks::walk_sides`), so its trust set is empty wherever it is judged
 /// (spec/validity.md §5.1 Trust set), and runs sync's covered drops (`drop_covered`).
 fn settle(p: &mut Peer) {
-    crate::disputes::walk_sides(p);
+    crate::forks::walk_sides(p);
     drop_covered(p);
 }
 
@@ -2394,7 +2394,7 @@ fn explain(played: &Played, held: &[usize], p: &mut Peer, what: &str) {
     }
     o.clock.set(p.engine.wall());
     o.tick().unwrap();
-    crate::disputes::walk_sides(&mut o);
+    crate::forks::walk_sides(&mut o);
     fetch_missing(&mut o, played, held);
     let (a, b) = (p.engine.index_digest(), o.engine.index_digest());
     let mut out = format!("index differences ({what}), node at {:?}:\n", p.engine.wall());
@@ -2935,7 +2935,7 @@ fn chainless_part_creation_missing() {
     assert_eq!(read(g, t), read(t, g));
 }
 
-/// `h`, then every peer holds what the others do, takes the walk's side in each dispute (as the
+/// `h`, then every peer holds what the others do, takes the walk's side in each fork (as the
 /// judged nodes do), fetches again what it dropped while invalid on its first side (a snapshot
 /// written without it would not carry it) and compacts every aspect of every thing it may write
 /// (`holds.0` first: a thing a strong dropped while invalid brings in is in no node closure, so
@@ -3695,8 +3695,8 @@ fn record_after_a_waiting_role_commit_applies_fetches_its_thrown_out_part() {
 }
 
 // The order harness's parts-away node (`covered_away`) leaves out what the keep-everything node's
-// snapshots cover, judged on the walk's side of the admin dispute the history makes, as every node
-// checked is (`disputes::walk_sides`): on its default side a snapshot valid there covered a write
+// snapshots cover, judged on the walk's side of the fork the history makes, as every node
+// checked is (`forks::walk_sides`): on its default side a snapshot valid there covered a write
 // that the walk's side reads, so the fresh node read the older value.
 #[test]
 fn covered_away_judged_on_the_walks_side() {
@@ -3818,7 +3818,7 @@ fn record_after_a_waiting_commit_applied_fetches_its_thrown_out_part() {
 }
 
 // spec/history.md §8 Purge, Never received, spec/crdt.md §4.7: the keep-everything node judges 2's
-// m8 invalid under 0's backdated lowering of 2 and drops it; walking 2's side of the dispute (2
+// m8 invalid under 0's backdated lowering of 2 and drops it; walking 2's side of the fork (2
 // removed 0) turns it valid and 2's purge of it standing at once, so it is missing when purged:
 // never received, not fetched again. It reads 1's m4, as a node that held m8 and removed it does.
 #[test]

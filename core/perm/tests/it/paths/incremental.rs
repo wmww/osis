@@ -373,7 +373,7 @@ fn a_trust_switch_equals_evaluating_under_it() {
 /// A view's commits added and forgotten one to three at a time at random (a commit forgotten
 /// while not held, added while held, forgotten and added again), each `Changed` checked; the end
 /// reads as from scratch over what is held (counting entries and void trusted writes too; the
-/// dispute set in one world in eight).
+/// fork set in one world in eight).
 fn forgetting(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
     let inp = input(w, v);
     let n = inp.commits.len();
@@ -399,8 +399,8 @@ fn forgetting(w: &m::World, v: &m::View, seed: u64) -> Option<String> {
     if t.r != reading(&scratch) || p.void_trusted() != scratch.void_trusted() {
         return Some(format!("forgetting and from scratch differ, held {held:?}\n{}", m::tiny_trace(w)));
     }
-    if seed.is_multiple_of(8) && p.disputes() != scratch.disputes() {
-        return Some(format!("disputes differ after forgetting, held {held:?}\n{}", m::tiny_trace(w)));
+    if seed.is_multiple_of(8) && p.forks() != scratch.forks() {
+        return Some(format!("forks differ after forgetting, held {held:?}\n{}", m::tiny_trace(w)));
     }
     None
 }

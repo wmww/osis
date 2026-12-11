@@ -33,7 +33,7 @@ fn arrive(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &
 }
 
 /// Every check of this module on one input: from scratch, arrival forward, backward and in a
-/// shuffled order, a switch to each single trusted write and back, the dispute set.
+/// shuffled order, a switch to each single trusted write and back, the fork set.
 #[track_caller]
 fn robust(records: &BTreeMap<Tid, Holder>, commits: &[Commit], rng: &mut Rng) -> Paths {
     let none = BTreeSet::new();
@@ -64,9 +64,9 @@ fn robust(records: &BTreeMap<Tid, Holder>, commits: &[Commit], rng: &mut Rng) ->
         assert_eq!(t.step(|p| p.add(std::slice::from_ref(&commits[k]))), None, "adding {k} again\n{commits:#?}");
     }
     assert!(t.r == scratch.r, "forgotten and added again\n{commits:#?}");
-    // the dispute set's switches leave the reading as it was
-    let _ = t.p.disputes();
-    assert!(t.r == reading(&t.p), "the reading after disputes\n{commits:#?}");
+    // the fork set's switches leave the reading as it was
+    let _ = t.p.forks();
+    assert!(t.r == reading(&t.p), "the reading after forks\n{commits:#?}");
     let ids: Vec<WriteId> = t.r.0.keys().copied().collect();
     for id in ids.iter().take(6) {
         for trust in [BTreeSet::from([*id]), BTreeSet::new()] {

@@ -9,7 +9,7 @@
 //! The input is plain structs, independent of the header's types; the output is per part
 //! (`Status`, `Content`), per delta and copy (purged), per request (its right,
 //! what it could hold), per grant (history, point queries, final values), the trusted writes left
-//! void, the dispute set and, per update, `Changed`.
+//! void, the fork set and, per update, `Changed`.
 
 mod content;
 mod path;
@@ -522,13 +522,13 @@ impl<S: Store> Paths<S> {
         self.timeline.seed_commits(id)
     }
 
-    /// The fork lowerings given the node's fight candidates `fights` (spec/validity.md §5.4;
-    /// each with whether it is a fight only with a signed seed: a recorded side): each fight and
+    /// The fork lowerings given the node's fork candidates `forks` (spec/validity.md §5.4;
+    /// each with whether it is a fork only with a signed seed: a recorded side): each fork and
     /// every held lowering that cannot stand beside one; and of them the defeated, those the
     /// settled walk does not apply. Exclusion and Stale read them; nothing they decide feeds
     /// the walk.
-    pub fn forks(&mut self, fights: &[(WriteId, bool)]) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
-        let f = self.timeline.fork_lowerings(fights);
+    pub fn fork_lowerings(&mut self, forks: &[(WriteId, bool)]) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
+        let f = self.timeline.fork_lowerings(forks);
         let d = f.iter().filter(|w| !matches!(self.timeline.status(w), Some(Status::Applied | Status::MayGrant))).copied().collect();
         (f, d)
     }
@@ -731,19 +731,19 @@ impl<S: Store> Paths<S> {
 
 
     /// The held lowerings whose trust would change what applies, which deltas are valid or the
-    /// final roles (spec/validity.md §5.1 Trust set, dispute; `Candidates::Explicit`): per candidate the
+    /// final roles (spec/validity.md §5.1 Trust set, fork; `Candidates::Explicit`): per candidate the
     /// trust switched on and back in place, each an update of the candidate's component, the
     /// readings compared only where the switch's `Changed` reaches (notes/perm-paths.md, Trust
     /// per component); and, where two or more candidates' drops each include another candidate's
     /// lowering, each of those switched off and back with the others trusted (two that undo
     /// masking lowerings change nothing alone). The reading after equals the reading before.
-    pub fn disputes(&mut self) -> BTreeSet<WriteId> {
-        self.disputes_counted(&mut Counts::default())
+    pub fn forks(&mut self) -> BTreeSet<WriteId> {
+        self.forks_counted(&mut Counts::default())
     }
 
-    /// `disputes`, counting into `counts` the work of the switches' walks and of the verdicts
+    /// `forks`, counting into `counts` the work of the switches' walks and of the verdicts
     /// compared.
-    pub fn disputes_counted(&mut self, counts: &mut Counts) -> BTreeSet<WriteId> {
+    pub fn forks_counted(&mut self, counts: &mut Counts) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
         let cands = self.timeline.candidates(&self.trust);
         let base = self.counts();
@@ -792,7 +792,7 @@ impl<S: Store> Paths<S> {
         (by_flag, self.probe(&ch, &reached, counts) != there)
     }
 
-    /// What a dispute compares, read only where `ch` reaches: whether each part it reports
+    /// What a fork compares, read only where `ch` reaches: whether each part it reports
     /// applies, the final role of each grant it reports, whether each delta `reached` is valid.
     fn probe(&self, ch: &Changed, reached: &BTreeSet<WriteId>, counts: &mut Counts) -> (Vec<bool>, Vec<Option<Role>>, Vec<bool>) {
         let applied = ch.parts.iter().map(|id| matches!(self.status(id), Some(Status::Applied | Status::MayGrant))).collect();

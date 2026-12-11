@@ -337,7 +337,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 38 | end link | `[link] -> []`; main only |
     | 39 | publish dial on | `[[tid*]] -> []`; main only |
     | 40 | rotate peer address | `[] -> []`; main only |
-    | 41 | disputes | `[] -> [[dispute*], left out]`, a dispute `[id text, target, author, holder, commit id, side, chosen]`, side 0 author, 1 holder; main only |
+    | 41 | forks | `[] -> [[fork*], left out]`, a fork `[id text, target, author, holder, commit id, side, chosen]`, side 0 author, 1 holder; main only |
     | 42 | choose side | `[id text, side] -> []`; main only |
     | 43 | add client | `[admin, Opt(until)] -> [thing, secret]`; main only |
     | 44 | clients | `[] -> [[thing, Opt(until)]*]`; main only |
@@ -358,7 +358,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | `[5, method, [arg*]]` | `[]` | `[0, value]` or `[1, code, detail*]`: the row's outcome, once, whatever the room; an Unsub or the connection's end cancels it; main only |
     | `[6, address]` | `[]` | `[0, commit id, Opt(commit)]` a commit reading otherwise at the address (as row 17 reads it then), `[1]` read the address again, `[2, code, detail*]` ended |
     | `[7, tid, query]` | as row 5 | as row 5 |
-    | `[8]` | `[]` | a dispute as row 41, one per dispute the node finds over a thing it reads; main only |
+    | `[8]` | `[]` | a fork as row 41, one per fork the node finds over a thing it reads; main only |
 
     Filters 0-3 and 7 are value filters (spec/sync-transport.md §6 Notifies). A Sub of a filter marked main only, from a client session, is answered `[1, 11, text]`.
   - **Outcome error codes**: an unknown method is `[1, 11, text]`.

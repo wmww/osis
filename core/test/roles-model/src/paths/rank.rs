@@ -42,7 +42,7 @@
 //! Properties, each a message kind:
 //! - `order`: the reading is a function of the held commits: the same from any arrival order.
 //!   There is no other input (no trust set, no receipt order).
-//! - `dispute`: no lowering's fate is a choice: trusting it (today's trust set: its seeds, the
+//! - `fork`: no lowering's fate is a choice: trusting it (today's trust set: its seeds, the
 //!   unlisted earlier parts resting on its hop by authors it outranked there, dropped from the
 //!   start; void and seeds lost where it then does not apply) never changes whether it applies.
 //!   Today (every admin outranking every other) two admins' lowerings of each other, each
@@ -649,7 +649,7 @@ pub fn rank_check(rw: &RankWorld, rules: &RankRules, rng: &mut Rng, st: &mut Ran
         fails.push("order: another arrival order reads otherwise".to_string());
     }
 
-    // dispute: trusting a lowering never changes whether it applies
+    // fork: trusting a lowering never changes whether it applies
     for (ci, c) in w.iter().enumerate() {
         for (pi, p) in c.parts.iter().enumerate() {
             if c.is_self(p) {
@@ -658,7 +658,7 @@ pub fn rank_check(rw: &RankWorld, rules: &RankRules, rng: &mut Rng, st: &mut Ran
             st.count("lowerings probed", 1);
             let rt = judge_trusting(w, rules, &all, &[(ci, pi)]);
             if rt.applied.contains(&(ci, pi)) != rd.applied.contains(&(ci, pi)) {
-                fails.push(format!("dispute: trusting part {ci}.{pi} flips whether it applies"));
+                fails.push(format!("fork: trusting part {ci}.{pi} flips whether it applies"));
             } else if rt.roster != rd.roster || rt.applied != rd.applied {
                 st.count("trust drops more", 1);
             }
@@ -729,7 +729,7 @@ pub fn rank_check(rw: &RankWorld, rules: &RankRules, rng: &mut Rng, st: &mut Ran
             fails.push("honest: reads otherwise than today though rank refused nothing".to_string());
         }
         if (0..w.len()).any(|ci| (0..w[ci].parts.len()).any(|pi| !w[ci].is_self(&w[ci].parts[pi]) && judge_trusting(w, &RankRules::today(), &all, &[(ci, pi)]).applied.contains(&(ci, pi)) != today.applied.contains(&(ci, pi)))) {
-            st.count("honest worlds with a dispute today", 1);
+            st.count("honest worlds with a fork today", 1);
         }
     }
     st.failed(fails, rw);
@@ -789,7 +789,7 @@ mod tests {
         let w = [c(S, 1, &[(X, Admin(10))], &[]), c(S, 10, &[(X, Gone)], &[0]), c(X, 5, &[(S, Gone)], &[0])];
         let rd = read(&w, RankRules::spec());
         assert_eq!((on_t(&rd, S), on_t(&rd, X)), (Admin(0), Gone));
-        // without rank the backdated counter-removal wins, and trusting S's removal flips it: a dispute
+        // without rank the backdated counter-removal wins, and trusting S's removal flips it: a fork
         let today = read(&w, RankRules::today());
         assert_eq!((on_t(&today, S), on_t(&today, X)), (Gone, Admin(10)));
         assert!(judge_trusting(&w, &RankRules::today(), &every(&w), &[(1, 0)]).applied.contains(&(1, 0)));
@@ -928,7 +928,7 @@ mod tests {
     #[test]
     #[ignore = "property"]
     fn each_rank_control_fails_plain() {
-        for (m, kind) in [("rank-equal", "dispute"), ("rank-any", "dispute"), ("rank-first-hop", "undone"), ("rank-rerank-free", "survived")] {
+        for (m, kind) in [("rank-equal", "fork"), ("rank-any", "fork"), ("rank-first-hop", "undone"), ("rank-rerank-free", "survived")] {
             let st = rank_search(3_000, &control(m));
             st.print(m);
             assert!(st.kinds.get(kind).copied().unwrap_or(0) > 0, "{m} fails no {kind}");

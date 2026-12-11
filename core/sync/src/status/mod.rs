@@ -1111,8 +1111,8 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
             srcs = f();
         }
         for &(conn, src, left) in &srcs {
-            // a peer that leaves by the same self-removal (the account's other node, a group's
-            // member) holds nothing for those who stay (roles-model leave, control `-any-source`)
+            // a peer that leaves by the same self-removal (another node holding S through the thing
+            // that leaves) holds nothing for those who stay (roles-model leave, control `-any-source`)
             if !g.counts_for(c, src.node) {
                 continue;
             }
@@ -1151,8 +1151,8 @@ fn holds_entry(g: &mut impl Ground, s: &Unit, b: &BlobId, first: Option<Position
 /// Whether self-removal `c` is out (spec/keys.md §15 Own self-removal): under
 /// each read S it has a body under (`ids`), held elsewhere or no peer that counts for it
 /// (spec/sync-set.md §3 To be waited for) to
-/// wait for (`Opens::waited`), and no peer leaving by it (the account's other nodes, a group's
-/// members) sharing S that does not hold it (`Ground::leavers_waited`). With no such S, done at
+/// wait for (`Opens::waited`), and no peer leaving by it (the other nodes holding S through the
+/// thing that leaves) sharing S that does not hold it (`Ground::leavers_waited`). With no such S, done at
 /// once: no peer could take it. `sources` gives S's sources as `held_at` takes them.
 fn removal_done<'a>(g: &mut impl Ground, c: &CommitId, ids: impl Iterator<Item = &'a Unit>, held_pairs: &StampedSet<(Unit, CommitId)>, sources: impl Fn(&Unit) -> Vec<(ConnId, Src, Option<LeftAt>)>) -> Result<bool> {
     for s in ids {

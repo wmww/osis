@@ -6,15 +6,15 @@ Read notes/agents/coordinator.md, notes/principles.md and notes/priorities.md fi
 ## How the project stands
 - About 330,000 lines of Rust in core, 145,000 of them tests; the spec is about 111,000 words against about 1,900 of vision. Code size has been flat since Dec 1: the weeks before this were rework and deletion.
 - Nothing runs for real: dogfood is not in use, the sims property and a few dozen tests are disabled on issues or untraced, four promises are broken at the root (notes/promises.md), and planted faults show the tests blind to much of osis-sync.
-- **Keys and forks are about as simple as their promises allow.** Six studies looked for a simplification (below) and found targeted changes, no large one. The promises behind the cost (admins are equals so fights fork; things hold roles on things and keys follow; any writer may rotate; grants without history; epochs derived from the mint admin) are fixed points for Tess. So the way to a working core is finishing and testing, not another redesign of keys or forks.
+- **Keys and forks are about as simple as their promises allow.** Six studies looked for a simplification (below) and found targeted changes, no large one. The promises behind the cost (admins are equals so they fork; things hold roles on things and keys follow; any writer may rotate; grants without history; epochs derived from the mint admin) are fixed points for Tess. So the way to a working core is finishing and testing, not another redesign of keys or forks.
 - Built and reviewed, as before: forks (exclusion, switching, store sides, the path clause), role inputs, history by setting timeline, most of verdicts and of snapshot reads, one step time. Each design note says what is left.
 
 ## To build from the studies
 Each is a design to build, in its issue with the model or measurement behind it. Only the fork key intake is built.
-- **"No gain by a fight" stays**, its hole fixed as designed: built (notes/forks-principle.md, Build plan, The rotation path).
+- **"No gain by a fork" stays**, its hole fixed as designed: built (notes/forks-principle.md, Build plan, The rotation path).
 - **A removal's list has no cap** and is looked up by seeking; its writer's scan is far too wide (issues/removal-list-cost.md).
 - **A void grant keeps nothing** (issues/void-grant-secret-status.md; notes/secret-status-design.md).
-- **A node with no order between two lowerings takes no side** until its user chooses: it writes nothing in the fight's reach and shows only what every side agrees on (issues/no-order-takes-the-backdaters-side.md; modelled, `ForkUndecided`).
+- **A node with no order between two lowerings takes no side** until its user chooses: it writes nothing in the fork's reach and shows only what every side agrees on (issues/no-order-takes-the-backdaters-side.md; modelled, `ForkUndecided`).
 - **A store judges each operation by the side its own epoch names**: no enumeration, no `SIDES_MAX` (issues/store-sides-found.md; modelled, `ForkNamed`, resting on one claim not yet tested).
 - **The strict keys promise stays.** A weaker one (a party removed from a holder reads on until that holder's knowing rotation reaches the writer) would delete left-out records, Re-key and most of blocked through holders, about 50 spec lines and 1,000-1,500 of code; Tess refused it: a removed party reading new content is a bug. Names, covers, carried lowerings and key access are needed under any honest promise.
 - **Grants without history** cost about 11% of the keys spec and 7-13% of its code, behind gates: not worth revisiting. Holding through holders is wanted and no part of the alpha (issues/history-less-grant.md).
@@ -32,7 +32,7 @@ Each is a design to build, in its issue with the model or measurement behind it.
 
 ## Still with Tess
 - The vision edits: a node may take no side (issues/vision-inconsistencies.md); and vision says nothing of what removing a holder promises, for its earlier writes or for what it reads after, the two promises settled above.
-- Store sides: readers of a side that has not rotated since a fight cannot open at stores until it rotates (issues/store-sides-found.md, Costs). Not yet put to her as a call.
+- Store sides: readers of a side that has not rotated since a fork cannot open at stores until it rotates (issues/store-sides-found.md, Costs). Not yet put to her as a call.
 - A removal kept whole for good at 34 B per listed commit, again at each later removal of the hop (issues/removal-list-cost.md, Left).
 - A void grant keeps nothing: she raised no objection; mention it when the build starts.
 - Where she saw test or simulation runs taking hours: the lock log shows gates holding 4-11 minutes, about a third of them failing and run again, and nothing longer.
@@ -47,7 +47,7 @@ Each is a design to build, in its issue with the model or measurement behind it.
 6. **Open correctness bugs**: purged content shown as history once the last purge-on-replace setting drops (issues/diverged-while-held.md, A purging setting dropped ...); carried logging unbuilt (issues/carried-logging-unbuilt.md); a rewrite checking the keep-alive flag before a drop can commit after it (issues/keep-alive-rewrite-after-drop.md); a failing sync step closes every connection (issues/step-failure-closes-every-connection.md).
 
 ## Workflow lessons
-- **Study before proposing.** Three recommendations made from reading alone in this session were wrong (dropping addenda, dropping "No gain by a fight", closing the store cliff as it stood); Tess caught the first two and a model the third. Six parallel study agents, each told to try to break its idea and to mark every finding as modelled, read or guessed, settled in about half an hour what a week of patching had not.
+- **Study before proposing.** Three recommendations made from reading alone in this session were wrong (dropping addenda, dropping "No gain by a fork", closing the store cliff as it stood); Tess caught the first two and a model the third. Six parallel study agents, each told to try to break its idea and to mark every finding as modelled, read or guessed, settled in about half an hour what a week of patching had not.
 - **Ask which promise, not which rule.** A study asking "is each rule needed for the property as written" always answers yes. State the property a user relies on, then a weaker one, and see what each needs.
 - **The box is the limit.** It is saturated most of the time; cutting test CPU helps every agent at once. A planted fault costs about 550-1,400 CPU-s even scoped.
 - **Agents run out of context at about 400-600k tokens**; a long line passes through several fresh workers, so keep design notes current.

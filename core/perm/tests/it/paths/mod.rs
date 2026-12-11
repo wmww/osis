@@ -4,7 +4,7 @@
 //! spec/validity.md §1, §2, spec/history.md §2). For each node's view of a world (what it holds, the frontier leaves it sees,
 //! its trust set) both read: every grant-class part's status, every grant's history, the final
 //! roles and may-grants, the trusted writes left void, every delta's validity, the copies valid
-//! snapshots show, the purged deltas and copies, what a request could hold, and the dispute set.
+//! snapshots show, the purged deltas and copies, what a request could hold, and the fork set.
 //! spec/validity.md §1, §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
@@ -197,16 +197,16 @@ fn model_status(rd: &Reading, i: Id) -> Status {
     }
 }
 
-/// Where the walk and the model read `v` of `w` otherwise, the first difference; `disputes`
-/// also compares the dispute sets (a walk per candidate on each side).
-pub fn diff(w: &World, v: &View, disputes: bool) -> Option<String> {
+/// Where the walk and the model read `v` of `w` otherwise, the first difference; `forks`
+/// also compares the fork sets (a walk per candidate on each side).
+pub fn diff(w: &World, v: &View, forks: bool) -> Option<String> {
     let rules = rules();
     let w = &as_known(w, v);
     let rd = m::judge(w, &rules, v);
     let inp = input(w, v);
     let mut p = Paths::evaluate(&inp.records, inp.trust.clone(), &inp.commits);
     p.expiries(&w.expires.iter().map(|(&t, &x)| (tid(t), Some(Time(x as u64)))).collect::<Vec<_>>());
-    compare(w, v, &rules, &rd, &inp, &mut p, disputes)
+    compare(w, v, &rules, &rd, &inp, &mut p, forks)
 }
 
 /// `w` as node view `v` can know it (issues/walk-open-readings.md 3, (a) as the walk takes it): a
@@ -225,7 +225,7 @@ pub fn as_known(w: &World, v: &View) -> World {
     w
 }
 
-fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mut Paths, disputes: bool) -> Option<String> {
+fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mut Paths, forks: bool) -> Option<String> {
     let back: BTreeMap<WriteId, Id> = inp.ids.iter().map(|(&i, &id)| (id, i)).collect();
     for (&i, id) in &inp.ids {
         if !w.grant_class(i) {
@@ -295,11 +295,11 @@ fn compare(w: &World, v: &View, rules: &Rules, rd: &Reading, inp: &Input, p: &mu
     if void != p.void_trusted() {
         return Some(format!("void trusted: model {void:?}, walk {:?}", p.void_trusted()));
     }
-    if disputes {
-        let md: BTreeSet<WriteId> = m::disputes(w, rules, v).into_iter().map(|i| inp.ids[&i]).collect();
-        let pd = p.disputes();
+    if forks {
+        let md: BTreeSet<WriteId> = m::forks(w, rules, v).into_iter().map(|i| inp.ids[&i]).collect();
+        let pd = p.forks();
         if md != pd {
-            return Some(format!("disputes: model {md:?}, walk {pd:?}"));
+            return Some(format!("forks: model {md:?}, walk {pd:?}"));
         }
     }
     None
@@ -396,13 +396,13 @@ const MODES: [TinyMode; 12] = [
 ];
 
 /// Tiny worlds `start..start + n` of every kind; the failures, at most three.
-fn tiny_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
+fn tiny_run(start: u64, n: u64, forks: bool) -> Vec<String> {
     let rules = rules();
     let mut fails = vec![];
     for mode in MODES {
         for i in start..start + n {
             let t = m::tiny_world(i, mode, &rules);
-            if let Some(d) = diff(&t.w, &t.v, disputes) {
+            if let Some(d) = diff(&t.w, &t.v, forks) {
                 fails.push(format!("tiny {mode:?} world {i}: {d}\ntrust {:?}\n{}", t.v.trust, m::tiny_trace(&t.w)));
                 if fails.len() >= 3 {
                     return fails;
@@ -415,7 +415,7 @@ fn tiny_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
 
 /// Story worlds `start..start + n`, at every node's view (honest nodes and those trusting
 /// nothing); the failures, at most three.
-fn story_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
+fn story_run(start: u64, n: u64, forks: bool) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {
         let s = m::random_world(i, &Rules::fixed());
@@ -424,7 +424,7 @@ fn story_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
                 continue;
             }
             let v = s.view(node, &Rules::fixed());
-            if let Some(d) = diff(&s.w, &v, disputes) {
+            if let Some(d) = diff(&s.w, &v, forks) {
                 fails.push(format!("story world {i} node {node}: {d}"));
                 if fails.len() >= 3 {
                     return fails;
@@ -436,7 +436,7 @@ fn story_run(start: u64, n: u64, disputes: bool) -> Vec<String> {
 }
 
 // spec/validity.md §1: the walk reads small worlds of admins, of may-grant grants and of a detached
-// thing written by marked direct hops as the model does, at every honesty, disputes included.
+// thing written by marked direct hops as the model does, at every honesty, forks included.
 #[test]
 #[ignore = "property"]
 fn paths_tiny_agree_plain() {
@@ -445,7 +445,7 @@ fn paths_tiny_agree_plain() {
 }
 
 // spec/validity.md §1: the walk reads the removed-node story's worlds at every node as the
-// model does (disputes in a few).
+// model does (forks in a few).
 #[test]
 #[ignore = "property"]
 fn paths_story_agree_plain() {

@@ -192,7 +192,7 @@ pub fn proof_family(mut k: usize) -> ProofWorld {
 }
 
 /// V's trust set after taking in `batches` one by one (Sides, held first: a held lowering its
-/// reading applied, no side in its fight yet, whose seed a batch brings, is recorded). V writes
+/// reading applied, no side in its fork yet, whose seed a batch brings, is recorded). V writes
 /// nothing, so it has no own sides.
 pub fn sides_after(w: &World, rules: &Rules, held: &Set, trust: &Set, batch: &Set) -> Set {
     let now: Set = held.union(batch).copied().collect();

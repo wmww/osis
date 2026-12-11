@@ -3,4 +3,4 @@
 > Priority: normal
 > Tags: engine, perm
 
-Open: a node whose root reaches the thing through several actors, admin on one side through one and on the other through another, gets no default from this rule. Check it against "No gain by a fight" and withholding (notes/disputes.md, What follows from the rules) before building; bring problems to Tess.
+Open: a node whose root reaches the thing through several actors, admin on one side through one and on the other through another, gets no default from this rule. Check it against "No gain by a fork" and withholding (notes/forks.md, What follows from the rules) before building; bring problems to Tess.

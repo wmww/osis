@@ -42,7 +42,7 @@ Most fiddly bugs this project has had came from breaking one of these upstream, 
   - Tests are not a sample of use: nobody knows how osis will be used. They aim to reach every relevant case once. Permission management fills the tests because it is subtle, though in real use even its common cases are rare.
   - The same holds, more weakly, for performance: a profile of tests is a clue, the count of work at n and 10n the evidence (Check scaling).
 - **Removing what a user can do is a change to the model**, whatever its measured rarity: it goes to Tess before it is built, or is built so that reversing it is cheap and surfaced to her at once.
-- **Forks are permanent.** Admin disputes are forks tolerated indefinitely; no rule may wait for one to be settled. Disputes get the simplest rule to build.
+- **Forks are permanent.** Forks are forks tolerated indefinitely; no rule may wait for one to be settled. Forks get the simplest rule to build.
 
 **Testing**
 - **Tests are designed like the system** (Tess): complete, philosophically coherent and correct by design, not a patchwork of partly working, overlapping, inefficient systems. No model, simulation, harness or test is owed its existence: each was made because it seemed good at the time, and goes or is rethought once a better way to ensure correctness is clear. Judge them by science: plant faults, measure what each catches uniquely, and reason out why; then refactor at whatever scale that calls for.

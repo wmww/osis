@@ -96,9 +96,9 @@ pub mod method {
     pub const PUBLISH_DIAL_ON: u64 = 39;
     /// `[] -> []` (`rotate_peer_address`)
     pub const ROTATE_PEER_ADDRESS: u64 = 40;
-    /// `[] -> [[dispute*], left out]` (`disputes`)
-    pub const DISPUTES: u64 = 41;
-    /// `[dispute id, side] -> []` (`choose_side`)
+    /// `[] -> [[fork*], left out]` (`forks`)
+    pub const FORKS: u64 = 41;
+    /// `[fork id, side] -> []` (`choose_side`)
     pub const CHOOSE_SIDE: u64 = 42;
     /// `[admin, Opt(until)] -> [thing, secret]` (`add_client`)
     pub const ADD_CLIENT: u64 = 43;
@@ -151,8 +151,8 @@ pub mod filter {
     /// `[7, tid, query]`: a page of its backlinks, as `BACKLINKS` answers; a Notify when it reads
     /// otherwise.
     pub const BACKLINKS: u64 = 7;
-    /// `[8]`: each dispute as the node finds one (`on_dispute`); the Reply `[]`. Main only.
-    pub const DISPUTES: u64 = 8;
+    /// `[8]`: each fork as the node finds one (`on_fork`); the Reply `[]`. Main only.
+    pub const FORKS: u64 = 8;
 }
 
 /// Ops of one write through another node (notes/client-port.md §2 Decoder limits): a write's

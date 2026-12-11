@@ -20,8 +20,8 @@ pub struct State {
     /// for the node, so a reader opening a paged state reads it as the writer laid it out.
     pub key_salt: [u8; 32],
     pub(crate) timelines: held::Timelines,
-    /// The sides taken in admin disputes (`crate::sides`), the walk's trust set; `detect`:
-    /// dispute detection is on (after open: a held set loaded again has no arrivals).
+    /// The sides taken in forks (`crate::sides`), the walk's trust set; `detect`:
+    /// fork detection is on (after open: a held set loaded again has no arrivals).
     pub sides: crate::sides::Sides,
     /// The local schema of each app AK, registered or written with here (`records::SCHEMAS`):
     /// typed views for undo and large-value write-back, also after a restart (snapshots need
@@ -53,12 +53,12 @@ pub struct State {
     /// Wanted things a peer found, with the chains it named (spec/sync-opens.md §4 Wanted).
     /// `Engine::set_found` sets it.
     pub(crate) found: crate::sync::Found,
-    /// The fights held (`State::fights`, `memo`).
-    pub(crate) fights: memo::Memo<(), Arc<Vec<crate::sides::Fight>>>,
-    /// Per thing, the fights whose disputed thing's reach holds it (`State::fights_reaching`).
-    pub(crate) fights_of: memo::Memo<Tid, Arc<Vec<crate::sides::Fight>>>,
-    /// Per list of fights, a walk per side of them (`State::side_walks`).
-    pub(crate) side_walks: memo::Memo<Arc<Vec<crate::sides::Fight>>, Arc<Vec<crate::sides::SideWalk>>>,
+    /// The forks held (`State::forks`, `memo`).
+    pub(crate) forks: memo::Memo<(), Arc<Vec<crate::sides::Fork>>>,
+    /// Per thing, the forks whose forked thing's reach holds it (`State::forks_reaching`).
+    pub(crate) forks_of: memo::Memo<Tid, Arc<Vec<crate::sides::Fork>>>,
+    /// Per list of forks, a walk per side of them (`State::side_walks`).
+    pub(crate) side_walks: memo::Memo<Arc<Vec<crate::sides::Fork>>, Arc<Vec<crate::sides::SideWalk>>>,
     /// Per thing, the best role a side gives this node there (`State::side_role`).
     pub(crate) side_roles: memo::Memo<Tid, Option<osis_base::Role>>,
     /// `retention::snapshot::covered` per (cover, body, aspect) (`memo`): a verdict reads it.
@@ -89,7 +89,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, seal_caps, link_keys, setting_timelines, kept_on, found, fights, fights_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, seal_caps, link_keys, setting_timelines, kept_on, found, forks, forks_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -105,8 +105,8 @@ impl State {
             setting_timelines: setting_timelines.share(),
             kept_on: kept_on.share(),
             found: found.clone(),
-            fights: fights.share(),
-            fights_of: fights_of.share(),
+            forks: forks.share(),
+            forks_of: forks_of.share(),
             side_walks: side_walks.share(),
             side_roles: side_roles.share(),
             covers: covers.share(),

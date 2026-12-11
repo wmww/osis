@@ -1,11 +1,11 @@
 //! An own self-removal and when it binds its author's node (spec/keys.md §15 Own
 //! self-removal): a holder X of T leaves T by a self-removal made by a node M through a path to X;
-//! every node whose own things administer X (M, its siblings, a group's admins) judges T's keys as
+//! every node whose own things administer X (M and every other node holding admin on X) judges T's keys as
 //! though the commit were not applied until it is **out** there, then drops T if it lost it.
 //! Findings: notes/accounts.md, Models.
 //!
-//! The world: nodes N1, N2 (A's admins or writer, or N2 outside A), B (a member of G) and O (T's
-//! admin, staying, or absent); things A (the account), G (a group A may administer) and T; grants
+//! The world: nodes N1, N2 (A's admins or writer, or N2 outside A), B (holding a role on G) and O (T's
+//! admin, staying, or absent); things A (the account), G (a thing A may administer) and T; grants
 //! as `Grants`; X is A or G, and may be T's mint admin (`derived`: T's epochs derive from X's, and
 //! X's grant is T's record grant); M a node holding admin on X. Roles are effective roles (the most
 //! over paths, the least along one). T's current epoch e is boxed to its holders before the leave,

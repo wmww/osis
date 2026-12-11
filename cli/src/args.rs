@@ -353,9 +353,9 @@ pub enum Cmd {
     /// Group chat
     #[command(subcommand)]
     Chat(ChatCmd),
-    /// Admin disputes: fights this node settles for itself
+    /// Forks: the side this node is on in each, chosen or by default
     #[command(subcommand)]
-    Disputes(DisputeCmd),
+    Forks(ForkCmd),
     /// Sync connections up, then how each sync unit's sync stands
     Status {
         #[arg(long)]
@@ -455,7 +455,7 @@ pub struct OpArgs {
 }
 
 #[derive(Subcommand, Debug)]
-pub enum DisputeCmd {
+pub enum ForkCmd {
     /// List them: `ID TARGET AUTHOR HOLDER SIDE [chosen]`, then how many removals were not examined
     Ls,
     /// Take a side of a removal: `author` (it counts) or `holder` (it does not)

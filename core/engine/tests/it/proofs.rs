@@ -2,7 +2,7 @@
 //! claim's path judged with the proof's copies taken in as a trial, the guard, and the proven role.
 //! The model: roles-model `paths::proofs` (notes/accounts.md, Models).
 
-use crate::disputes::{admins, fight};
+use crate::forks::{admins, fork};
 use crate::flows::{grant_of, people, send_carried, thing_of};
 use osis_base::{Role, Tid};
 use osis_engine::local_peer::LocalPeer;
@@ -27,7 +27,7 @@ fn role_of(proven: &[ProvenThing], t: &Tid) -> Option<Role> {
 // 3 sides with w (held first); the guard denies it too. And the trial keeps nothing.
 #[test]
 fn a_removed_nodes_counter_removal_proves_nothing() {
-    let mut f = fight(4);
+    let mut f = fork(4);
     let (t, a, w, r) = (f.t, f.a, f.w.clone(), f.r.clone());
     send_carried(&mut f.lp, 1, 3, &w);
     assert_eq!(admins(&f, 3), (false, true));
@@ -132,7 +132,7 @@ fn a_cherry_picked_removal_of_the_remover_proves_nothing() {
 // under the trust set as it stands, r voids w, the guard sees w undone, and e proves nothing.
 #[test]
 fn copies_are_judged_with_the_sides_their_receipt_records() {
-    let mut f = fight(5);
+    let mut f = fork(5);
     let (t, a, w, r) = (f.t, f.a, f.w.clone(), f.r.clone());
     send_carried(&mut f.lp, 1, 3, &w);
     let c4 = claim(&mut f.lp, 4, &[t]);

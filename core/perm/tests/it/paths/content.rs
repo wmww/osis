@@ -115,11 +115,11 @@ pub fn world(i: u64) -> (World, View) {
 }
 
 /// Content worlds `start..start + n`; the failures, at most three.
-pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
+pub fn run(start: u64, n: u64, forks: bool) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {
         let (w, v) = world(i);
-        if let Some(d) = diff(&w, &v, disputes) {
+        if let Some(d) = diff(&w, &v, forks) {
             fails.push(format!("content world {i}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::tiny_trace(&w)));
             if fails.len() >= 3 {
                 return fails;
@@ -130,7 +130,7 @@ pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
 }
 
 // spec/validity.md §2: the walk reads small worlds of content, addenda, covers and
-// purges as the model does, disputes included in a share.
+// purges as the model does, forks included in a share.
 #[test]
 #[ignore = "property"]
 fn paths_content_agree_plain() {

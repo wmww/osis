@@ -725,7 +725,7 @@ fn lowering_frontier() {
 
 // notes/permissions.md (roles model: mutual removal): two admins removing each other
 // concurrently resolve to the earlier removal; the later one's author was already out, and
-// keeps its own side (notes/disputes.md, Detection and sides).
+// keeps its own side (notes/forks.md, Detection and sides).
 // spec/validity.md §1
 #[test]
 fn mutual_removal() {
@@ -741,7 +741,7 @@ fn mutual_removal() {
     lp.peers[1].engine.lower(&t, &Lowering { holder: pa, new: None, retain: None }).unwrap();
     spread(&mut lp);
     // the earlier removal wins at every node but the removed party, which holds its own write
-    // first and sides with itself (notes/disputes.md, Detection and sides)
+    // first and sides with itself (notes/forks.md, Detection and sides)
     for i in [0, 2] {
         let r = lp.peers[i].engine.roster(&t);
         assert!(r.contains_key(&pa) && !r.contains_key(&pb), "peer {i}: {r:?}");

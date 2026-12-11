@@ -525,15 +525,15 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             let a = confirm(ctx, account.realm().add_contact(&db, &c))?;
             ctx.one("thing", a.to_uri())
         }
-        Cmd::Disputes(DisputeCmd::Ls) => {
-            let (ds, left) = db.disputes()?;
+        Cmd::Forks(ForkCmd::Ls) => {
+            let (ds, left) = db.forks()?;
             let side = |s: osis::Side| name_in(&SIDES, s);
             let (mut lines, js): (Vec<String>, Vec<J>) = ds
                 .iter()
                 .map(|d| {
                     let (chosen, flag) = if d.chosen() { (" chosen", "true") } else { ("", "false") };
                     match d {
-                        osis::Dispute::Removal { id, target, author, holder, side: s, .. } => (
+                        osis::Fork::Removal { id, target, author, holder, side: s, .. } => (
                             format!("{id} {} {} {} {}{chosen}", target.to_uri(), author.to_uri(), holder.to_uri(), side(*s)),
                             J::obj([("id", J::str(id.to_string())), ("target", J::tid(*target)), ("author", J::tid(*author)), ("holder", J::tid(*holder)), ("side", J::str(side(*s))), ("chosen", J::str(flag))]),
                         ),
@@ -543,9 +543,9 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             if left > 0 {
                 lines.push(format!("{left} not examined"));
             }
-            ctx.emit(&lines, J::obj([("disputes", J::Arr(js)), ("unexamined", J::int(left as i64))]))
+            ctx.emit(&lines, J::obj([("forks", J::Arr(js)), ("unexamined", J::int(left as i64))]))
         }
-        Cmd::Disputes(DisputeCmd::Choose { id, side }) => {
+        Cmd::Forks(ForkCmd::Choose { id, side }) => {
             Ok(db.choose_side(id.parse()?, parse_in(&SIDES, "side", &side)?)?)
         }
         Cmd::Status { watch: false } => {

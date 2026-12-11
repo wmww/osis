@@ -402,8 +402,8 @@ fn row(h: &crate::Osis, method: u64, args: Value, limit: usize) -> Result<Value>
         method::END_LINK => on(args, |(id,): (crate::LinkId,)| h.end_link(id)),
         method::PUBLISH_DIAL_ON => on(args, |(things,): (Vec<Tid>,)| h.publish_dial_on(&things)),
         method::ROTATE_PEER_ADDRESS => on(args, |()| h.rotate_peer_address()),
-        method::DISPUTES => on(args, |()| h.disputes()),
-        method::CHOOSE_SIDE => on(args, |(id, side): (crate::DisputeId, crate::Side)| h.choose_side(id, side)),
+        method::FORKS => on(args, |()| h.forks()),
+        method::CHOOSE_SIDE => on(args, |(id, side): (crate::ForkId, crate::Side)| h.choose_side(id, side)),
         method::ADD_CLIENT => on(args, |(admin, until): (Tid, Option<crate::Time>)| h.add_client(admin, until)),
         method::CLIENTS => on(args, |()| h.clients()),
         method::REMOVE_CLIENT => on(args, |(t,): (Tid,)| h.remove_client(t)),
@@ -564,7 +564,7 @@ enum Watched {
     Diagnostics,
     Commits(Address),
     Backlinks(Tid, crate::BacklinkQuery),
-    Disputes,
+    Forks,
     /// A row that waits: its method and arguments.
     Wait(u64, Value),
 }
@@ -582,7 +582,7 @@ fn watched(f: Value) -> Result<Watched> {
         Some(filter::DIAGNOSTICS) => no_args(Watched::Diagnostics),
         Some(filter::COMMITS) => Form::from_wire(rest).map(|(a,)| Watched::Commits(a)),
         Some(filter::BACKLINKS) => Form::from_wire(rest).map(|(t, q)| Watched::Backlinks(t, q)),
-        Some(filter::DISPUTES) => no_args(Watched::Disputes),
+        Some(filter::FORKS) => no_args(Watched::Forks),
         Some(filter::WAIT) => {
             let [m, args] = fixed(rest, "filter")?;
             Ok(Watched::Wait(codec::uint(&m, "method")?, args))
@@ -695,12 +695,12 @@ fn watch(l: &mut Locked, ra: ReadAs, w: Watched, limit: usize) -> Result<(Value,
             let tell = told_on_change(&first, source, |d| matches!(d, Delivery::Due), move |db| db.read_as().read(db, |r| r.backlinks(t, &q)).ok().map(|p| p.to_wire()));
             (first, filter, tell)
         }
-        Watched::Disputes => {
+        Watched::Forks => {
             let tell: Tell = Box::new(move |db, d| match d {
-                Delivery::Dispute(x) if crate::disputes::shown(db, &x) => vec![(x.to_wire(), Value::List(Vec::new()))],
+                Delivery::Fork(x) if crate::forks::shown(db, &x) => vec![(x.to_wire(), Value::List(Vec::new()))],
                 _ => Vec::new(),
             });
-            (Value::List(Vec::new()), Filter::Disputes, tell)
+            (Value::List(Vec::new()), Filter::Forks, tell)
         }
         // started by `sub` itself: no dispatcher filter
         Watched::Wait(..) => return Err(Error::Unsupported("a row that waits".into())),
@@ -760,8 +760,8 @@ fn sub(db: &ReadOnly, conn: ConnId, id: osis_sync::session::RequestId, max_reply
         Watched::Commits(a) => here_all(&h, &a.things()),
         Watched::Status => Ok(()),
         // the node's own state (spec/wire.md §11.2: main only)
-        Watched::Diagnostics | Watched::Disputes | Watched::Wait(..) if who != Who::Main => Err(main_only()),
-        Watched::Diagnostics | Watched::Disputes | Watched::Wait(..) => Ok(()),
+        Watched::Diagnostics | Watched::Forks | Watched::Wait(..) if who != Who::Main => Err(main_only()),
+        Watched::Diagnostics | Watched::Forks | Watched::Wait(..) => Ok(()),
     };
     if let Err(e) = checked {
         return refuse(reply(outcome_of(&e)));

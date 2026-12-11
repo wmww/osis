@@ -96,7 +96,6 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Derived epoch**, **random epoch**: an epoch derived from the mint admin's, or random and boxed (spec/keys.md §3 Derived epochs).
 - **Destruction**: the end of a thing and all its data (spec/history.md §11 Destruction).
 - **Dialable key**: a node's P2P transport key, published in its `dial.0` entries (spec/sync-transport.md §1).
-- **Dispute**, **side**, **trust set**: a lowering whose trust would change a node's reading, the lowerings a node sides with (spec/validity.md §5).
 - **Dot**: a write's identity: its source and counter (spec/crdt.md §2.1).
 - **Effective reset**: the greatest reset over a fragment and its parents; writes below it are pruned (spec/crdt.md §4.2).
 - **Effective role**: the best role a thing holds on another along any path of grants (spec/permissions.md §1.7).
@@ -107,12 +106,12 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Evidence of a unit**: the evidence of each body under a unit, carried there as certificates (spec/sync-judgement.md §2).
 - **Excerpt**: the parts of one commit on one thing a certificate copy holds: S's excerpt, the walk's excerpt, an excerpt to keys (spec/sync-judgement.md §2 Copies).
 - **Expiry**: the time after which a commit's content is gone everywhere (spec/history.md §9).
-- **Fight**, **seed**: a held lowering carrying a frontier and a seed of it; a grant-class part a trusted lowering's list leaves out that it takes off its hop (spec/validity.md §5.2, §5.1 Seeds).
 - **Fire**: a write of a signal (spec/data-model.md §2).
 - **Floor** of a read epoch, a party's floor and a **seal floor**: how far back a holder granted without history reads (spec/keys.md §8, §17 Granted without history). A unit's relay-only floor: spec/sync-store.md §6 Relay-only; an author's relay-only floor: spec/sync-compaction.md §2 Delivered once.
 - **Follow** a unit: sync it without holding its thing in the node closure (spec/sync-set.md §2 Sync set).
 - **Forget** a commit: drop it, header and ID included, where that changes no read (spec/history.md §12).
-- **Fork lowering**, **defeated**, **excluded**: a lowering of a node's fights or one that cannot stand beside them; one its reading does not apply; a key or content part naming a defeated one, which waits (spec/validity.md §5.4).
+- **Fork**, **seed**: a held lowering carrying a frontier and a seed of it; a grant-class part a trusted lowering's list leaves out that it takes off its hop (spec/validity.md §5.2, §5.1 Seeds).
+- **Fork lowering**, **defeated**, **excluded**: a lowering of a node's forks or one that cannot stand beside them; one its reading does not apply; a key or content part naming a defeated one, which waits (spec/validity.md §5.4).
 - **Fragment**, **encoding**, **position**: a node of an aspect state, its merge kind, and where it sits (spec/crdt.md §1).
 - **Frontier**, **list**: the commits resting on a hop that a lowering's writer had received (spec/validity.md §1.7 Frontier).
 - **Frozen** epoch: a derived epoch fixed when its role becomes boxed (spec/keys.md §3 Freezing).
@@ -164,6 +163,7 @@ Each term with a few words and the section that defines it. A term's definition 
 - **Node**: a running osis instance with its own key and store (spec/sync.md §2).
 - **Node closure**: what a node holds, reached from its node root by strongs (spec/sync-set.md §2).
 - **Node log**, **cursor**: a store's one sequence of entry events, and a sealed position in it (spec/sync-streams.md §3).
+- **Open fork**, **side**, **trust set**: a lowering whose trust would change a node's reading, the lowerings a node sides with (spec/validity.md §5).
 - **Open**: a sharing point opened on a connection, at sync or read (spec/sync-opens.md §4).
 - **Outdated** open or member: one served only the superseding entries of its credential's epoch (spec/sync-opens.md §6).
 - **Order** of a blob: the number a first sync fetches by (spec/crypto.md §4 Order).

@@ -1,7 +1,7 @@
 //! Hand worlds of step 3b: one counterpart per rule-naming hand test of roles-model `paths` on
 //! content, addenda, covers and purges (src/paths/tests.rs, same names), read by the walk
 //! and the model at the views the model's test reads (`agree`: statuses, histories, roles, void
-//! trusted writes, every delta's validity, copies, purges, disputes), with the walk's own reason
+//! trusted writes, every delta's validity, copies, purges, forks), with the walk's own reason
 //! where the rule is named; then the walk's own worlds for spec sentences no model test reaches.
 //! spec/validity.md §1, §2, spec/history.md §2.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
@@ -372,7 +372,7 @@ fn a_fallen_cover_takes_nothing_honest() {
     assert_eq!(verdict(&w, &all(&w, &[r]), x), Some(Content::Valid(By::Listed)));
 }
 
-// ---- Disputes ----
+// ---- Forks ----
 
 // spec/validity.md §5.1 Trust set: two removals each undoing one of two removed keys' backdated
 // lowerings of B (X's and N5's, after X removed N5 and H removed X) change nothing trusted alone,
@@ -385,7 +385,7 @@ fn masking_lowerings_removals_are_shown_together() {
     let v = m.view(N6, &Rules::fixed());
     agree(&m.w, &v);
     let (_, mut p) = walk(&m.w, &v);
-    assert_eq!(p.disputes().len(), 2);
+    assert_eq!(p.forks().len(), 2);
     agree(&m.w, &v.trusting(&[m.r, m.out5.unwrap()]));
 }
 

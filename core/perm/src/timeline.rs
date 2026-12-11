@@ -367,9 +367,9 @@ impl<S: Store> Timeline<S> {
         self.paths.trust().iter().filter_map(|w| self.op_of(w)).collect()
     }
 
-    /// The held lowerings whose trust would change the reading (`Paths::disputes`).
-    pub fn disputes(&mut self) -> BTreeSet<WriteId> {
-        self.paths.disputes().iter().filter_map(|w| self.op_of(w)).collect()
+    /// The held lowerings whose trust would change the reading (`Paths::forks`).
+    pub fn forks(&mut self) -> BTreeSet<WriteId> {
+        self.paths.forks().iter().filter_map(|w| self.op_of(w)).collect()
     }
 
     /// Notes under the first thing with no held record up each member's chain that `c` is to be
@@ -491,15 +491,15 @@ impl<S: Store> Timeline<S> {
     }
 
     /// The fork lowerings and the defeated ones (spec/validity.md §5.4), as grant writes:
-    /// `Paths::forks` over the node's fights, each recorded trusted write `trusted` with a signed
-    /// seed and each of `disputes`.
-    pub fn forks(&mut self, trusted: &BTreeSet<WriteId>, disputes: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
-        let mut fights: Vec<(WriteId, bool)> = trusted.iter().filter_map(|w| self.part_of(w)).map(|p| (p, true)).collect();
-        fights.extend(disputes.iter().filter_map(|w| self.part_of(w)).map(|p| (p, false)));
-        if fights.is_empty() {
+    /// `Paths::fork_lowerings` over the node's forks, each recorded trusted write `trusted` with a signed
+    /// seed and each of `forks`.
+    pub fn fork_lowerings(&mut self, trusted: &BTreeSet<WriteId>, forks: &BTreeSet<WriteId>) -> (BTreeSet<WriteId>, BTreeSet<WriteId>) {
+        let mut forks: Vec<(WriteId, bool)> = trusted.iter().filter_map(|w| self.part_of(w)).map(|p| (p, true)).collect();
+        forks.extend(forks.iter().filter_map(|w| self.part_of(w)).map(|p| (p, false)));
+        if forks.is_empty() {
             return Default::default();
         }
-        let (f, d) = self.paths.forks(&fights);
+        let (f, d) = self.paths.fork_lowerings(&forks);
         let ops = |s: BTreeSet<WriteId>| s.iter().filter_map(|w| self.op_of(w)).collect();
         (ops(f), ops(d))
     }

@@ -325,9 +325,9 @@
 //! # Ok::<(), osis::Error>(())
 //! ```
 //!
-//! Two admins who remove each other without having seen the other's removal start a dispute that
-//! every node settles for itself: `disputes` lists them with the side this node took (by default,
-//! whichever removal it held first), `on_dispute` tells when one is found, `choose_side` switches.
+//! Two admins who remove each other without having seen the other's removal start a fork that
+//! every node settles for itself: `forks` lists them with the side this node took (by default,
+//! whichever removal it held first), `on_fork` tells when one is found, `choose_side` switches.
 //!
 //! Lowering or removing a role writes at once. It keeps what this node and every other writer had
 //! received of the holder's work by then (the writers vouch for it); what reached no writer is undone
@@ -473,7 +473,7 @@ mod keys;
 mod large;
 mod net;
 mod port;
-mod disputes;
+mod forks;
 mod read;
 mod retention;
 mod share;
@@ -491,7 +491,7 @@ pub use commit_id::{CommitFrom, CommitId, CommitPos};
 pub use clients::{Client, ClientSecret};
 pub use error::{Error, Result};
 pub use diagnostic::Diagnostic;
-pub use disputes::{Dispute, DisputeId, Side};
+pub use forks::{Fork, ForkId, Side};
 pub use handle::{Close, Config, AppConfig, MemStore, Osis, ReadOnly, Store, WeakOsis};
 pub use net::{Lan, Runtime};
 pub use keep::KeepAlive;

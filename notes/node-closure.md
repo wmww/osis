@@ -15,7 +15,7 @@ Spec: spec/sync-set.md. Checked against its own walk afresh (engine `closure::`)
 
 Why a sync unit stops where its root has no read access: a closure granted read on a large thing carries just what it references of it, so one row of a table syncs without the table and without keys per cell (no unit is synced whole). So A, admin of T, references T; R, a reader of A, adds a strong to T from its thing B; A's strong goes: B never carried T (R reads T, B does not), so T is gone for both, unless A's admins shared T with R or with B (sync `holding::a_strong_grants_nothing_and_its_removal_removes_nothing`).
 
-In an admin dispute the sides differ on what is valid, and so on what belongs.
+In a fork the sides differ on what is valid, and so on what belongs.
 
 Kept, each following from a rule above (don't simplify them away): release's one wait (an own self-removal); the retained copy (an option keeping its property); fetching again at a new strong (rare-path brute force).
 
@@ -25,7 +25,7 @@ Tess: every stored row is attributable to what the node holds, and releasing eve
 - **Store entries** of each unit in the sync set (or leaving it), limited by the required-set judgement (spec/sync-judgement.md §3): unit bodies, lasting headers, certificate copies, deposits. Engine data taken from an entry about no whole thing is owned by the entries carrying it.
 - **Peer records**: what a connection proved, owned by the record, the record by its members (the units both share), bounded by `RECORD_BUDGET`.
 - **The node's identity rows** (`seed`, `hlc`, `u/`, `d/`), held unconditionally.
-- **Derived rows, stored or in memory, by what they derive from**, followed as it moves, never swept: a stranded report's `S/` row by its S being read (`stranded`, an `Effects` per S); `Waits::untaken` by its thing's `secrets.0` state (a whole read replaces the entry; dropping an aspect observes the emptied state: `retention::forget`, `destroy`); a timed-loss `T/` by its thing's secrets (`sync::held::forget_thing`, every way they go); a dispute's side (`sides`) by its removal commit (`Core::take_meta`; the record goes once none is left).
+- **Derived rows, stored or in memory, by what they derive from**, followed as it moves, never swept: a stranded report's `S/` row by its S being read (`stranded`, an `Effects` per S); `Waits::untaken` by its thing's `secrets.0` state (a whole read replaces the entry; dropping an aspect observes the emptied state: `retention::forget`, `destroy`); a timed-loss `T/` by its thing's secrets (`sync::held::forget_thing`, every way they go); a fork's side (`sides`) by its removal commit (`Core::take_meta`; the record goes once none is left).
 - A retained copy is no closure member: it stays, whatever strongs go, while a holder it retains through does, until its user erases it (spec/keys.md §16 Retain; `Engine::forget_lost(LostScope::Kept)`).
 
 Links between owners are counts over acyclic structure (entry → blob `X/`; blob → commit `bp/`, `cb/`; commit → thing; thing or commit → derived rows keyed owner-first), so no walk beyond the closure is needed. Releasing everything also leaves, each bounded: a link's unit while redeemed, role changes under a former grantee's unit for `ROLE_KEEP`, tombstones for `TOMBSTONE_LIFETIME`. Until they go, a declined or removed grant's unit stays read at the grantee (stranded), so work per operation must not walk them (issues/many-units-cost.md). Checked by osis-sync `growth::` (storage after releasing equals a fresh node's).

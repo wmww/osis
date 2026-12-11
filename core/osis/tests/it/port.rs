@@ -966,7 +966,7 @@ fn a_main_session_holds_by_its_nodes_root() {
 // notes/client-port.md §0 (a main session is the node), spec/wire.md §11.2: through its socket
 // a main session makes every call that does not need its own process to be the node, each
 // answered as the node answers it in process: backlinks and holds and their watch, sharing,
-// keys, links, clients, disputes and their watch, the node's addresses.
+// keys, links, clients, forks and their watch, the node's addresses.
 #[test]
 fn a_main_session_makes_the_nodes_calls() {
     let c = clock();
@@ -1001,8 +1001,8 @@ fn a_main_session_makes_the_nodes_calls() {
     cl.end_link(links[0].id).unwrap();
     assert!(a.links().unwrap().is_empty());
     assert_eq!(cl.retained_copies().unwrap(), a.retained_copies().unwrap());
-    assert_eq!(cl.disputes().unwrap(), a.disputes().unwrap());
-    let _d = cl.on_dispute(|_, _| {}).unwrap();
+    assert_eq!(cl.forks().unwrap(), a.forks().unwrap());
+    let _d = cl.on_fork(|_, _| {}).unwrap();
     cl.publish_dial_on(&[t]).unwrap();
     assert!(cl.remove_client(x).unwrap());
     assert!(a.clients().unwrap().is_empty());

@@ -1,5 +1,5 @@
-//! Admin disputes over real connections (spec/validity.md §5.2 Sides): what a side chosen
-//! makes valid reaches the node. Beside core/engine/tests/it/disputes.rs, the other place outside
+//! Forks over real connections (spec/validity.md §5.2 Sides): what a side chosen
+//! makes valid reaches the node. Beside core/engine/tests/it/forks.rs, the other place outside
 //! the API layer that names sides (tools/policy.py, the coherence rule).
 
 use crate::harness::Step::*;
@@ -13,10 +13,10 @@ use osis_schema::Codec;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
-/// The grant writes engine `e` trusts (spec/validity.md §5.1 Trust set), read off its disputes:
+/// The grant writes engine `e` trusts (spec/validity.md §5.1 Trust set), read off its forks:
 /// the harness's oracles compare nodes on one side only (`World::unreached_must_holds`).
 pub(crate) fn trust_set(e: &osis_engine::Engine) -> BTreeSet<(osis_base::CommitId, u32, osis_base::Holder)> {
-    e.disputes(usize::MAX).0.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).map(|d| (d.commit, d.op, d.holder)).collect()
+    e.forks(usize::MAX).0.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).map(|d| (d.commit, d.op, d.holder)).collect()
 }
 
 // spec/validity.md §5.2 A side is an answer (what the new reading makes valid and the node lacks
@@ -62,7 +62,7 @@ fn switching_sides_fetches_what_the_new_side_makes_valid() {
     assert!(!roster.contains_key(&a) && roster.contains_key(&b), "c on b's side");
     assert_ne!(reads(&mut w, 2), Some(x.clone()), "a's write invalid on b's side");
     assert_eq!(held(&mut w), flood.len(), "c holds a's flood whole, though it gives nothing");
-    let (ds, _) = w.engine(2).disputes(usize::MAX);
+    let (ds, _) = w.engine(2).forks(usize::MAX);
     assert_eq!(ds.len(), 1, "{ds:?}");
     let d = &ds[0];
     // a's side: trust a's removal of b, or not b's of a
@@ -88,27 +88,27 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
 // apart; node 3, another node of a's account, holds a's removal first, and node 4, of b's, b's
 // (held first). Then each side's members reach one another only through store node 2, which
 // keeps T's unit unread and comes to hold both removals in an order drawn per seed (both at once,
-// or either side first). Drawn per seed too: once the store holds the fight, one side removes the
+// or either side first). Drawn per seed too: once the store holds the fork, one side removes the
 // store's holder (none, the side the store holds first, or the other), and one side's reader
 // is cut from the store while its side rotates three times. Each side writes and rotates at
 // random, before and after the store joins. Each reader of a side keeping the store's holder
-// holds every write of its side made after the fight (served through the store: opened there by
+// holds every write of its side made after the fork (served through the store: opened there by
 // its own side's head, its stamps taken under it, caught up from three rotations behind) and none
 // of the other side's (no key crosses); then b, removed on a's side, signs a Delete of every entry
 // the store holds with its own head write key: where a's side keeps the store's holder, every
-// entry of a's side's writes after the fight stays. Fails with the store judging by its own reading alone (a side's stamps refused, its
+// entry of a's side's writes after the fork stays. Fails with the store judging by its own reading alone (a side's stamps refused, its
 // reader not served), with a Delete taken under any head write key (b deletes a's side's writes),
 // with an open of the head by one head sync key alone (a side's members served outdated), with a
 // reader behind its side's head left behind: its outdated open served only the store's own
 // superseding entries, served out by the store's own roles, or the peer's proofs judged without
 // their copies; or with the store dropping its sync secrets once its own side removes its holder
-// though the other keeps it. Every history starts from one fight (`fight`), built once per process.
+// though the other keeps it. Every history starts from one fork (`fork`), built once per process.
 // Seeds: OSIS_SYNC_START, OSIS_SYNC_SEEDS (default 0..4; 0..40 under OSIS_FULL=1).
 #[test]
 #[ignore = "property"]
-fn a_store_serves_every_side_of_a_fight_plain() {
+fn a_store_serves_every_side_of_a_fork_plain() {
     let seeds = osis_base::testenv::Seeds::from_env("OSIS_SYNC_START", "OSIS_SYNC_SEEDS", osis_base::testenv::large(0..40));
-    seeds.run("a_store_serves_every_side_of_a_fight_plain", |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), fork_store);
+    seeds.run("a_store_serves_every_side_of_a_fork_plain", |s| format!("OSIS_SYNC_START={s} OSIS_SYNC_SEEDS=1"), fork_store);
 }
 
 /// Admin node `i` rotates T (thing 0) once: it gives a fresh actor read and removes it.
@@ -117,11 +117,11 @@ fn rotate_once(w: &mut World, i: usize) {
     let _ = crate::harness::play(w, &[New(i), Rotate(i, k), Give(i, 0, Holder::Thing(k), Gives::Reads), Remove(i, 0, Holder::Thing(k)), Run], String::new());
 }
 
-/// The fight every history of `a_store_serves_every_side_of_a_fight_plain` starts from, built once
+/// The fork every history of `a_store_serves_every_side_of_a_fork_plain` starts from, built once
 /// per process: admins a (node 0) and b (node 1) of T (thing 0), store node 2 holding T to sync,
 /// nodes 3 and 4 a second node of a's account and of b's; every pair apart, a and b remove each
 /// other. T, a and b.
-fn fight() -> (World, (Tid, Tid, Tid)) {
+fn fork() -> (World, (Tid, Tid, Tid)) {
     let mut w = world_of(0, 3, 5);
     w.cap = crate::harness::WIDE_CAP;
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
@@ -140,7 +140,7 @@ fn fight() -> (World, (Tid, Tid, Tid)) {
     (w, (t, a, b))
 }
 
-/// One history of `a_store_serves_every_side_of_a_fight_plain`, drawn by `seed`.
+/// One history of `a_store_serves_every_side_of_a_fork_plain`, drawn by `seed`.
 fn fork_store(seed: u64) {
     let mut rng = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
     let mut draw = |n: u64| {
@@ -149,7 +149,7 @@ fn fork_store(seed: u64) {
         rng ^= rng << 17;
         rng % n
     };
-    let (mut w, (t, _, _)) = crate::harness::fixture_with("disputes::fight", fight);
+    let (mut w, (t, _, _)) = crate::harness::fixture_with("forks::fork", fork);
     let s = osis_blob::Unit::kept(t);
     let first = draw(3);
     // the store's own side: the removal it holds first (both at once: the walk's, taken as a's)
@@ -184,7 +184,7 @@ fn fork_store(seed: u64) {
     }
     w.run();
     act(&mut w, &mut made, &mut draw);
-    // the store holds the fight: one side removes the store's holder
+    // the store holds the fork: one side removes the store's holder
     if let Some(c) = cut {
         for m in [0, 1, 3, 4] {
             w.rejoin(m, 2);

@@ -326,7 +326,7 @@ fn one_path(h: &osis_commit::Header) -> Vec<Tid> {
 
 // spec/permissions.md §1.4 Path, §2.3 Self-removal: B, admin of holder H, removes H from T, where
 // B's only admin on T is through H: a self-removal (its path, [H], ends at the holder), carrying
-// no frontier (roles-model `an_honest_holder_leave_is_no_dispute`: K makes A2 leave T1 by [A2]).
+// no frontier (roles-model `an_honest_holder_leave_is_no_fork`: K makes A2 leave T1 by [A2]).
 // With a direct admin grant of its own on T, the same removal is explicit: the empty path, a
 // frontier, and B's own grant the last grant.
 #[test]

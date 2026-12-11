@@ -10,7 +10,7 @@ mod setting;
 mod caches;
 mod corrupt;
 mod crash;
-mod disputes;
+mod forks;
 mod edits;
 mod facade;
 mod finalize;

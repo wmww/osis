@@ -9,15 +9,15 @@ use super::{diff, rules};
 use crate::common::{seeded, sharded};
 use roles_model::paths as m;
 
-/// Purge worlds `start..start + n` at every node (disputes in one world in ten); the failures,
+/// Purge worlds `start..start + n` at every node (forks in one world in ten); the failures,
 /// at most three.
-pub fn run(start: u64, n: u64, disputes: bool) -> Vec<String> {
+pub fn run(start: u64, n: u64, forks: bool) -> Vec<String> {
     let mut fails = vec![];
     for i in start..start + n {
         let pw = m::purge_world(i, &rules());
         for node in pw.nodes() {
             let v = pw.view_at(node, None);
-            if let Some(d) = diff(&pw.w, &v, disputes && i % 10 == 0) {
+            if let Some(d) = diff(&pw.w, &v, forks && i % 10 == 0) {
                 fails.push(format!("purge world {i} node {node}: {d}\nheld {:?} trust {:?}\n{}", v.held, v.trust, m::purge_trace(&pw)));
                 if fails.len() >= 3 {
                     return fails;

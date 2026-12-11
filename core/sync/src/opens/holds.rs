@@ -90,7 +90,7 @@ pub struct Creds {
     pub head: Option<[u8; 32]>,
     /// Every sync key of its head, beside `head`'s (a reader's: those whose sync secret it holds):
     /// a member opened by any is of the head (every head epoch counts, spec/sync-store.md §3 Head;
-    /// each side's at a store holding a fight).
+    /// each side's at a store holding a fork).
     pub heads: Vec<[u8; 32]>,
     /// The read proofs of its current read epochs: one of another read epoch opens outdated.
     pub read_head: Vec<[u8; 32]>,

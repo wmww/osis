@@ -1448,7 +1448,7 @@ impl World {
     /// holder (its things' certificates name the commit) is owed only to a reader whose own
     /// certificates of S name it; a body the reader deleted is owed nowhere it serves S outdated
     /// (spec/sync-opens.md §6: the holder is served no deletion). Only between nodes on one
-    /// side (`disputes::trust_set`): another side's writes are no reader's to hold
+    /// side (`forks::trust_set`): another side's writes are no reader's to hold
     /// (spec/validity.md §5.2 Another side's writes).
     fn unreached_must_holds(&mut self) {
         if !self.liars.is_empty() {
@@ -1456,7 +1456,7 @@ impl World {
         }
         let mut lost = Vec::new();
         let on: Vec<usize> = (0..self.nodes.len()).filter(|j| self.online(*j)).collect();
-        let sides: BTreeMap<usize, _> = on.iter().map(|&i| (i, crate::disputes::trust_set(self.engine(i)))).collect();
+        let sides: BTreeMap<usize, _> = on.iter().map(|&i| (i, crate::forks::trust_set(self.engine(i)))).collect();
         for &j in &on {
             let peers: BTreeMap<ConnId, usize> = self.net.links.iter().filter(|((m, _), _)| *m == j).map(|((_, c), (t, _))| (*c, *t)).collect();
             for (s, h) in self.store(j).syncs() {

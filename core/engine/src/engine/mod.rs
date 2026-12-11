@@ -1529,8 +1529,8 @@ impl Core {
     /// Sets whether the held commits `ids`, and what they read through, are kept beside what
     /// their other parts give (`Meta::gives`): some pass of the walk applies a grant write of one
     /// (a dropped lowering's drops stand, and a verdict reached in a pass stands past it), one is the
-    /// contested write of a dispute told here (`sides`), kept on either side so the node can list
-    /// the dispute and offer the choice (spec/validity.md §5.2 Sides), a held valid keyset or
+    /// contested write of a fork told here (`sides`), kept on either side so the node can list
+    /// the fork and offer the choice (spec/validity.md §5.2 Sides), a held valid keyset or
     /// left-out record names one (`Indexes::named_on`: a carried lowering or a cause, whatever its
     /// own verdict), or a held role commit kept reads its grant writes through an entry it
     /// created (`Indexes::read_by`). Every other grant write of the other side gives nothing here.
@@ -1939,7 +1939,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, fights: _, fights_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers, flights, loose: _ },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, forks: _, forks_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers, flights, loose: _ },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2218,8 +2218,8 @@ impl Core {
         let mut core = Core {
             st: State {
                 followed_links: Default::default(),
-                fights: memo::Memo::new("fights"),
-                fights_of: memo::Memo::new("fights of"),
+                forks: memo::Memo::new("forks"),
+                forks_of: memo::Memo::new("forks of"),
                 side_walks: memo::Memo::new("side walks"),
                 side_roles: memo::Memo::new("side roles"),
                 covers: memo::Memo::new("covered"),
@@ -2574,7 +2574,7 @@ impl Core {
             self.st.ix.drops.remove(&(*id, ai));
         }
         self.ix.held.touch_commit(*id);
-        // the sides taken in its disputes go with it
+        // the sides taken in its forks go with it
         crate::sides::forget_commit(self, id);
         osis_base::costs::count("meta: parts indexed", m.view.aspects.len() as u64);
         let had = missing_of(&m);
@@ -3995,7 +3995,7 @@ impl Engine {
         Ok(())
     }
 
-    /// Dispute detection on, once the store is loaded (`crate::sides`): what arrives from here
+    /// Fork detection on, once the store is loaded (`crate::sides`): what arrives from here
     /// on may raise one.
     fn start_detection(&mut self) {
         self.core.detect = true;

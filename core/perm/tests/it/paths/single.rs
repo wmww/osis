@@ -19,8 +19,8 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// Where the walk by components and the single walk read `commits` otherwise (statuses,
 /// histories, finals, verdicts, copies, purges, first points, counting entries, void trusted
-/// writes, and with `disputes` the dispute set): the first difference.
-pub(super) fn differs(a: &mut Paths, b: &mut Paths, disputes: bool) -> Option<String> {
+/// writes, and with `forks` the fork set): the first difference.
+pub(super) fn differs(a: &mut Paths, b: &mut Paths, forks: bool) -> Option<String> {
     if reading(a) != reading(b) {
         let (ra, rb) = (reading(a), reading(b));
         let what = if ra.0 != rb.0 {
@@ -36,14 +36,14 @@ pub(super) fn differs(a: &mut Paths, b: &mut Paths, disputes: bool) -> Option<St
     if a.void_trusted() != b.void_trusted() {
         return Some(format!("void trusted {:?} / {:?}", a.void_trusted(), b.void_trusted()));
     }
-    if disputes {
-        let (da, db) = (a.disputes(), b.disputes());
+    if forks {
+        let (da, db) = (a.forks(), b.forks());
         if da != db {
-            return Some(format!("disputes {da:?} / {db:?}"));
+            return Some(format!("forks {da:?} / {db:?}"));
         }
         // the switches leave the reading as it was
         if differs(a, b, false).is_some() {
-            return Some("the reading after disputes".into());
+            return Some("the reading after forks".into());
         }
     }
     None
@@ -51,11 +51,11 @@ pub(super) fn differs(a: &mut Paths, b: &mut Paths, disputes: bool) -> Option<St
 
 /// `commits` from scratch, in a shuffled arrival, and with a shuffled half forgotten: the walk by
 /// components against the single walk of the same held set.
-pub(super) fn alike(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, disputes: bool) -> Option<String> {
+pub(super) fn alike(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, commits: &[Commit], seed: u64, forks: bool) -> Option<String> {
     let mut one = Paths::single(records, trust.clone());
     one.add(commits);
     let mut by = Paths::evaluate(records, trust.clone(), commits);
-    if let Some(d) = differs(&mut by, &mut one, disputes) {
+    if let Some(d) = differs(&mut by, &mut one, forks) {
         return Some(format!("from scratch: {d}"));
     }
     let mut rng = Rng(seed);
@@ -72,10 +72,10 @@ pub(super) fn alike(records: &BTreeMap<Tid, Holder>, trust: &BTreeSet<WriteId>, 
     let rest: Vec<Commit> = (0..commits.len()).filter(|k| !gone.contains(k)).map(|k| commits[k].clone()).collect();
     let mut one = Paths::single(records, trust.clone());
     one.add(&rest);
-    differs(&mut p, &mut one, disputes).map(|d| format!("forgetting {gone:?}: {d}"))
+    differs(&mut p, &mut one, forks).map(|d| format!("forgetting {gone:?}: {d}"))
 }
 
-/// A comparison of two walks over `(records, trust, commits, seed, disputes)`: the first
+/// A comparison of two walks over `(records, trust, commits, seed, forks)`: the first
 /// difference.
 pub(super) type Alike = fn(&BTreeMap<Tid, Holder>, &BTreeSet<WriteId>, &[Commit], u64, bool) -> Option<String>;
 

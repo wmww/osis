@@ -10,7 +10,7 @@ use crate::read::{Grant, Grants, Stamp};
 use crate::share::{GrantOpts, Holder, HolderKind, Keys, Link, LinkId, LinkInfo, Reads, SetRoleOpts};
 use crate::backlinks::{Backlink, BacklinkPage, BacklinkQuery};
 use crate::clients::{Client, ClientSecret};
-use crate::disputes::{Dispute, DisputeId, Side};
+use crate::forks::{Fork, ForkId, Side};
 use crate::syncing::{Status, SyncScope, SyncState, UnitSync};
 use crate::watch::{DerivedFrom, Origin};
 use crate::write::{Expiry, WriteOp};
@@ -285,7 +285,7 @@ macro_rules! form_text {
         }
     )+};
 }
-form_text!(Link, Keys, DisputeId);
+form_text!(Link, Keys, ForkId);
 
 /// A link's id: its thing.
 impl Form for LinkId {
@@ -333,15 +333,15 @@ impl Form for LinkInfo {
     }
 }
 
-/// A removal dispute: `[id, target, author, holder, commit id, side, chosen]`.
-impl Form for Dispute {
+/// A removal fork: `[id, target, author, holder, commit id, side, chosen]`.
+impl Form for Fork {
     fn to_wire(&self) -> Value {
-        let Dispute::Removal { id, target, author, holder, commit, side, chosen } = self;
+        let Fork::Removal { id, target, author, holder, commit, side, chosen } = self;
         Value::List(vec![id.to_wire(), target.to_wire(), author.to_wire(), holder.to_wire(), commit.to_wire(), side.to_wire(), chosen.to_wire()])
     }
-    fn from_wire(v: Value) -> Result<Dispute> {
-        let [id, target, author, holder, commit, side, chosen] = fixed(v, "dispute")?;
-        Ok(Dispute::Removal { id: Form::from_wire(id)?, target: Form::from_wire(target)?, author: Form::from_wire(author)?, holder: Form::from_wire(holder)?, commit: Form::from_wire(commit)?, side: Form::from_wire(side)?, chosen: Form::from_wire(chosen)? })
+    fn from_wire(v: Value) -> Result<Fork> {
+        let [id, target, author, holder, commit, side, chosen] = fixed(v, "fork")?;
+        Ok(Fork::Removal { id: Form::from_wire(id)?, target: Form::from_wire(target)?, author: Form::from_wire(author)?, holder: Form::from_wire(holder)?, commit: Form::from_wire(commit)?, side: Form::from_wire(side)?, chosen: Form::from_wire(chosen)? })
     }
 }
 

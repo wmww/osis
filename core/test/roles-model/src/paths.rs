@@ -59,7 +59,7 @@
 //!   does not meet (`Rules::seeds_by_need`); of the trusted writes the settled walk does not
 //!   apply, those it does not apply with the others untrusted either are void (all of them where
 //!   none is: `Rules::void_alone`), lose their seeds, and the walk is redone.
-//! - **Disputes** (`disputes`): a held explicit lowering of another holder's grant (no
+//! - **Forks** (`forks`): a held explicit lowering of another holder's grant (no
 //!   self-removal or may-grant grant: `Candidates`), not trusted, whose trust changes the reading.
 //! - **May-grant and finalizes** (notes/write-path.md §1 G1 to G5). A grant carries a
 //!   may-grant flag. A grant write without admin on its path applies as a may-grant grant where it
@@ -81,7 +81,7 @@
 //!
 //! `Sim` plays the removed-node story over that rule (parties, ticks, honest writing and the
 //! properties: `Sim::build`, `check`); `rotations` is a small keys layer for A's epochs under a
-//! standing dispute.
+//! standing fork.
 
 use crate::{Rng, Role};
 use std::cell::RefCell;
@@ -223,7 +223,7 @@ pub struct Commit {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Sides {
     /// The rule: its own lowerings, each a choice (F1, F4); a lowering its walk applied before a
-    /// write that lowering leaves out arrived, where it has no side in that fight yet (F2);
+    /// write that lowering leaves out arrived, where it has no side in that fork yet (F2);
     /// nothing where they came together or the write first (F3); the counter-removal of a
     /// recorded side told (F5).
     Received,
@@ -242,7 +242,7 @@ pub enum Sides {
     /// Control `-both`: a lowering is recorded though one that cannot stand beside it is.
     Both,
     /// Control `-choice-adds`: a choice (a node's own lowering among them) only adds its lowering,
-    /// leaving the other side of its fights recorded.
+    /// leaving the other side of its forks recorded.
     ChoiceAdds,
     /// Control `-choice-seeds`: a choice drops only the lowerings its seeds take and those whose
     /// seeds take it, not an earlier lowering of a hop of its own path.
@@ -334,10 +334,10 @@ pub struct Rules {
     /// (control `-void-together`): all of them at once, so a write failing only under another's
     /// seeds loses its own, and an honest removal falls to a void write of the removed party.
     pub void_alone: bool,
-    /// Which held writes are dispute candidates.
+    /// Which held writes are fork candidates.
     pub candidates: Candidates,
     /// A candidate whose drops in the reading include another explicit lowering of another
-    /// holder's grant (a reach-back candidate) is a dispute also where trusting it beside every
+    /// holder's grant (a reach-back candidate) is a fork also where trusting it beside every
     /// other reach-back candidate changes the reading from trusting those others alone
     /// (notes/write-path.md §1 W10). False (control `-alone`): each candidate is tried
     /// alone, so two that each undo one of two masking lowerings show nothing.
@@ -447,7 +447,7 @@ pub enum Close {
 pub enum Until {
     /// The rule: a grant, no lowering. It applies in a pass only where its path gives admin there.
     Plain,
-    /// Variant (`-until-at-key`): a lowering judged at its key (verdict, audit, frontier, dispute
+    /// Variant (`-until-at-key`): a lowering judged at its key (verdict, audit, frontier, fork
     /// candidate), whose drops are the writes resting on its grant whose need there its value does
     /// not meet at their own `ts`. Every write before it in key order is stamped before the end,
     /// so it drops nothing, seeds nothing and its trust never changes a reading: its one effect is
@@ -455,7 +455,7 @@ pub enum Until {
     AtKey,
 }
 
-/// The dispute candidates (`disputes`): held grant writes of another holder's grant giving it below
+/// The fork candidates (`forks`): held grant writes of another holder's grant giving it below
 /// admin at their `ts`, but finalizes, and of those:
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Candidates {
@@ -534,7 +534,7 @@ impl Rules {
         Rules { purge_classes: true, purge_copies: true, own_cover: true, ..Rules::fixed() }
     }
     /// A lowering (`World::lowers`), and under `Until::AtKey` a write giving admin until
-    /// an end after its `ts` (`World::ends`): judged where it takes its grant down, a dispute
+    /// an end after its `ts` (`World::ends`): judged where it takes its grant down, a fork
     /// candidate, carrying a frontier.
     pub fn lowering(&self, w: &World, i: Id) -> Option<Grant> {
         w.lowers(i).or_else(|| if self.until == Until::Plain { None } else { w.ends(i) })
@@ -1951,28 +1951,28 @@ fn unjustified(w: &World, rules: &Rules, v: &View, rd: &Reading) -> Set {
         .collect()
 }
 
-/// Disputes: the candidates (`Candidates`: held grant writes of another holder's grant giving it
+/// Forks: the candidates (`Candidates`: held grant writes of another holder's grant giving it
 /// below admin at their `ts`, but finalizes; under `Candidates::Explicit` no self-removal and none
 /// applied as a may-grant grant where trusted), not trusted and not dropped by a trusted write's
 /// seeds, whose trust changes the reading (what applies, what is valid, the roles), or (`joint`)
 /// a reach-back candidate whose trust beside the others changes it from the others alone.
-/// spec/validity.md §5.3 Dispute asks instead that the walk not apply it, that it apply once trusted and
+/// spec/validity.md §5.3 Open forks asks instead that the walk not apply it, that it apply once trusted and
 /// lower its grant (finding 21); a removal that applies but whose reach-back the walk cannot undo
 /// (its drops of a lowering that dropped in turn, or of a grant a lowering applied under) changes
 /// the reading once trusted and is shown only by this rule (finding 16). A grant at admin is never
 /// one: trusted, its seeds drop its holder's earlier writes, so an honest re-grant would be shown.
 /// What a node forgetting every held commit that gives nothing reads otherwise than one
 /// keeping all (spec/validity.md §4 What gives): a commit gives nothing where each part
-/// of it is grant-class, untrusted, no dispute (another side's contested write, §5.2) and applied
+/// of it is grant-class, untrusted, no fork (another side's contested write, §5.2) and applied
 /// by no pass (`Reading::ever`; `settled_only`, the weaker control: by no settled walk,
-/// `Reading::applied`). A dispute applying in no pass of the reading can still be what voided a
+/// `Reading::applied`). A fork applying in no pass of the reading can still be what voided a
 /// trusted write, so forgetting it would move the reading. Compared: what users observe, which
 /// held writes the settled walk applies and which some pass applies, so a node forgetting
 /// judges what it keeps as one keeping all does.
 pub fn forget_moves(w: &World, rules: &Rules, v: &View, settled_only: bool) -> Option<String> {
     let rd = judge(w, rules, v);
     let mut gives = if settled_only { rd.applied.clone() } else { rd.ever.clone() };
-    gives.extend(disputes(w, rules, v));
+    gives.extend(forks(w, rules, v));
     let cids: BTreeSet<Id> = v.held.iter().map(|&i| w.cid(i)).collect();
     let gone: Vec<Id> = cids.into_iter().filter(|&c| w.part_ids(c).filter(|j| v.held.contains(j)).all(|j| w.grant_class(j) && !gives.contains(&j) && !v.trust.contains(&j))).flat_map(|c| w.part_ids(c)).collect();
     if gone.is_empty() {
@@ -1990,13 +1990,13 @@ pub fn forget_moves(w: &World, rules: &Rules, v: &View, settled_only: bool) -> O
     None
 }
 
-pub fn disputes(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
-    disputes_by(w, rules, v, |t, rd| t.applied != rd.applied || t.valid != rd.valid || t.roles != rd.roles || t.keys != rd.keys)
+pub fn forks(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
+    forks_by(w, rules, v, |t, rd| t.applied != rd.applied || t.valid != rd.valid || t.roles != rd.roles || t.keys != rd.keys)
 }
 
-/// `disputes`, with what a candidate's trust must change given: `differs(trusting it, the
+/// `forks`, with what a candidate's trust must change given: `differs(trusting it, the
 /// reading)` (osis-perm's walk judges grant-class parts first: what applies and the roles).
-pub fn disputes_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading, &Reading) -> bool) -> Vec<Id> {
+pub fn forks_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading, &Reading) -> bool) -> Vec<Id> {
     let rd = judge(w, rules, v);
     let explicit = rules.candidates == Candidates::Explicit;
     let cands: Vec<Id> = v
@@ -2036,7 +2036,7 @@ pub fn disputes_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading
 }
 
 
-/// A dispute candidate: an explicit lowering of another holder's grant (no self-removal).
+/// A fork candidate: an explicit lowering of another holder's grant (no self-removal).
 fn candidate(w: &World, rules: &Rules, r: Id) -> bool {
     rules.lowering(w, r).is_some() && !w.leave(r) && w.sets(r).is_some_and(|h| h.0 != w.commits[r].author)
 }
@@ -2076,7 +2076,7 @@ pub fn choose(w: &World, rules: &Rules, v: &View, r: Id) -> View {
 
 /// The counter-removals of a node's recorded sides (F5): the held explicit lowerings a trusted
 /// lowering's seeds take whose choice (`choose`) would change the reading. Shown beside the open
-/// disputes (`disputes`) while both are held.
+/// forks (`forks`) while both are held.
 pub fn countered(w: &World, rules: &Rules, v: &View) -> Vec<Id> {
     let active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i)).collect();
     let cands: Vec<Id> = seeds(w, rules, v, &active).into_keys().filter(|&j| candidate(w, rules, j) && !v.trust.contains(&j)).collect();
@@ -2179,7 +2179,7 @@ pub fn evidence(w: &World, unit: &Set, avail: &Set) -> Set {
     s
 }
 
-// ---- The keys layer: A's epochs under a standing dispute (spec/keys.md §9 Established and current) ----
+// ---- The keys layer: A's epochs under a standing fork (spec/keys.md §9 Established and current) ----
 
 /// What one node's reading gives the keys layer: A's admins and the departures it knows.
 #[derive(Clone, Debug, PartialEq)]

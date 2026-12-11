@@ -97,7 +97,7 @@ pub(crate) enum Filter {
     /// Per commit: the commits listed at an address (`on_write`, `on_fire`).
     Commits(crate::commits::Address),
     Diagnostics,
-    Disputes,
+    Forks,
     /// How sync stands (`on_status_change`): `Delivery::Due` after each sync step.
     Status,
     /// A text session's `on_merge`: called by the session, no message reaches it.
@@ -135,7 +135,7 @@ enum Slot {
     Commits(Tid, Ak),
     CommitsThing(Tid),
     Diagnostics,
-    Disputes,
+    Forks,
     Status,
     CommitsOf(Tid),
     Roles,
@@ -159,7 +159,7 @@ impl Filter {
                 crate::commits::Scope::Aspects(v) => v.iter().map(|(t, ak)| Slot::Commits(*t, ak.clone())).collect(),
             },
             Filter::Diagnostics => vec![Slot::Diagnostics],
-            Filter::Disputes => vec![Slot::Disputes],
+            Filter::Forks => vec![Slot::Forks],
             Filter::Status => vec![Slot::Status],
             Filter::Text | Filter::Remote => Vec::new(),
             Filter::Due(Watch::CommitsOf(t)) => vec![Slot::CommitsOf(*t)],
@@ -252,7 +252,7 @@ pub(crate) enum Delivery {
     /// `tids`: the things of its parts at the address.
     Commit { id: CommitId, tids: Vec<Tid>, fired: Option<osis_engine::engine::listing::CommitRow> },
     Diagnostic(Diagnostic),
-    Dispute(crate::Dispute),
+    Fork(crate::Fork),
     /// A text session's merged text.
     Text { text: String, edits: Vec<crate::text::Splice> },
     /// A `Filter::Due` read may answer otherwise.
@@ -671,7 +671,7 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
                     Filter::Thing(_) | Filter::Commits(_) => Pre::Ready(Delivery::Reread),
                     // events, not reads (status follows every change on its own); a session's
                     // merge hears its aspect's; another node's store did not move
-                    Filter::Diagnostics | Filter::Disputes | Filter::Text | Filter::Remote => return None,
+                    Filter::Diagnostics | Filter::Forks | Filter::Text | Filter::Remote => return None,
                     Filter::Status => Pre::Ready(Delivery::Due),
                 };
                 Some((s, pre))
@@ -763,10 +763,10 @@ fn targets(sh: &Shared, seq: u64, m: &Msg) -> Vec<(Arc<Sub>, Pre)> {
         Msg::Event(Event::References(rows)) => due(&rows.iter().flat_map(|(t, ak)| [Slot::Backlinks(*t, None), Slot::Backlinks(*t, Some(ak.clone()))]).collect::<Vec<_>>(), Delivery::Due),
         Msg::Event(Event::Diagnostic(d)) => due(&[Slot::Diagnostics], Delivery::Diagnostic(d.clone())),
         Msg::Status => due(&[Slot::Status], Delivery::Due),
-        Msg::Event(Event::DisputeDetected { commit, op, holder, target, author, trust }) => {
+        Msg::Event(Event::ForkDetected { commit, op, holder, target, author, trust }) => {
             let side = osis_engine::sides::Side { trust: *trust, chosen: false };
-            match crate::Dispute::of(&osis_engine::sides::DisputeInfo { commit: *commit, op: *op, holder: *holder, target: *target, author: *author, side: Some(side) }) {
-                Some(d) => due(&[Slot::Disputes], Delivery::Dispute(d)),
+            match crate::Fork::of(&osis_engine::sides::ForkInfo { commit: *commit, op: *op, holder: *holder, target: *target, author: *author, side: Some(side) }) {
+                Some(d) => due(&[Slot::Forks], Delivery::Fork(d)),
                 None => Vec::new(),
             }
         }

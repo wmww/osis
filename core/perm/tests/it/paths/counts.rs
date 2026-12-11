@@ -653,14 +653,14 @@ fn delta_facts_live_in_the_store() {
     assert_eq!(per[0], per[1], "{per:?}");
 }
 
-// Disputes are read per candidate in the candidate's component (notes/perm-paths.md, Trust per
-// component): X and Y remove each other on A (Y's removal, applying nowhere, a dispute: trusted
+// Forks are read per candidate in the candidate's component (notes/perm-paths.md, Trust per
+// component): X and Y remove each other on A (Y's removal, applying nowhere, a fork: trusted
 // it drops X's), beside n grants and n deltas on B; probing the candidates
 // walks A's parts and compares the verdicts its switch reaches: the same work at n = 100 and
 // 1000. Mutation: every delta's verdict compared per candidate (`reached` returning `all`):
 // content work tenfold.
 #[test]
-fn a_dispute_probe_reads_its_component_alone() {
+fn a_fork_probe_reads_its_component_alone() {
     let mut per = vec![];
     for n in [100u64, 1000] {
         let mut c = vec![write(1, H, 1, &[], A, X, Some(Role::Admin)), write(2, H, 1, &[], A, Y, Some(Role::Admin)), write(3, X, 3, &[], A, Y, None), write(4, Y, 4, &[], A, X, None)];
@@ -669,7 +669,7 @@ fn a_dispute_probe_reads_its_component_alone() {
         c.extend((0..n).map(|i| content(600_000 + i, 88, 10 + i, &[B], 99, None)));
         let mut p = Paths::evaluate(&records(), BTreeSet::new(), &c);
         let mut k = Counts::default();
-        let d = p.disputes_counted(&mut k);
+        let d = p.forks_counted(&mut k);
         assert!(d.contains(&WriteId(cid(4), 0)), "{d:?}");
         per.push((k.steps, k.content));
     }

@@ -811,7 +811,7 @@ impl Walk {
     /// `seeds_of`, or with `signed` only the seeds by themselves its holder's grant let sign
     /// (spec/validity.md §5.4 Fork lowerings): whose least need at `r`'s hop that hop met just
     /// before the seed's own key in the settled walk. A part signed where the hop never gave
-    /// what it needs applies in no pass, so it makes no fight.
+    /// what it needs applies in no pass, so it makes no fork.
     ///
     /// Invariant: what applies in no pass moves no exclusion. The hop's value before a seed is
     /// set by the hop's setters, which never rest on it, so trusting `r` leaves it as is. Who
@@ -1509,7 +1509,7 @@ impl Walk {
         (0..self.grants.len()).map(|e| (self.ed(e).name, self.firsts(e))).filter(|(_, p)| p.iter().any(Option::is_some)).collect()
     }
 
-    /// The dispute candidates (spec/validity.md §5.1 Trust set): the held lowerings of another holder's grant,
+    /// The fork candidates (spec/validity.md §5.1 Trust set): the held lowerings of another holder's grant,
     /// not in `trust`, not dropped by a trusted write, that have a seed; each with whether its
     /// drops include another lowering of another holder's grant (a reach-back candidate).
     pub(super) fn candidates(&mut self, trust: &Set<WriteId>) -> Vec<(WriteId, bool)> {
@@ -1534,18 +1534,18 @@ impl Walk {
         self.seeds_of(r).into_iter().map(|j| self.it(j).id.0).collect()
     }
 
-    /// The fork lowerings of fight candidates `fights` (spec/validity.md §5.4): each fight (a
+    /// The fork lowerings of fork candidates `forks` (spec/validity.md §5.4): each fork (a
     /// candidate marked `seeded`, a recorded side, only with a signed seed: `seeds`), its
     /// signed seeds that lower, and every held lowering whose path gave admin at its key that
     /// cannot stand beside it (§5.2): one whose seeds take it, or one ordered before it that
-    /// lowers a hop it rests on. Only lowerings on the hops a fight rests on can take it, so a
-    /// fight costs its seeds and those lowerings' seeds.
+    /// lowers a hop it rests on. Only lowerings on the hops a fork rests on can take it, so a
+    /// fork costs its seeds and those lowerings' seeds.
     ///
     /// Invariant: a part applying in no pass moves no exclusion, so a removed party's parts
-    /// signed with no authority (charged, kept by nobody) neither make a fight nor join one.
-    pub(super) fn fork_lowerings(&mut self, fights: &[(WriteId, bool)]) -> BTreeSet<WriteId> {
+    /// signed with no authority (charged, kept by nobody) neither make a fork nor join one.
+    pub(super) fn fork_lowerings(&mut self, forks: &[(WriteId, bool)]) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
-        for (id, seeded) in fights {
+        for (id, seeded) in forks {
             let Some(&r) = self.ids.get(id) else { continue };
             if !self.it(r).lowering() {
                 continue;

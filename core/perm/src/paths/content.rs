@@ -148,7 +148,7 @@ pub trait Store {
     fn through(&self, e: &Pair, from: Bound<Key>, to: Bound<Key>) -> Vec<WriteId>;
     fn valid_addendum(&self, id: &WriteId) -> bool;
     fn set_valid_addendum(&mut self, id: &WriteId, valid: bool);
-    /// Every delta held (full readings: tests, disputes).
+    /// Every delta held (full readings: tests, forks).
     fn all(&self) -> Vec<WriteId>;
 }
 

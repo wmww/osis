@@ -48,7 +48,7 @@ X purges at 4; B, an admin, receives it; H, which did not, removes X at 6 listin
 ## Indistinguishable pairs
 The role-write pair (notes/removal.md, Nothing vouches for a role write) arises where a witness's word is weighed by a standing the removed party can contest. For purges:
 - Honest X purging at 4, witnessed, removed at 6; and X, turned hostile, making the same request before its removal, witnessed: one held set. Keeping the honest one keeps the hostile one, exactly as content X made before its removal is kept.
-- Honest X purging before its removal by a hostile admin; and a hostile X erasing after an honest admin's removal, backdated: one held set where the removal is trusted. Which removal is honest is the role layer's fight; the purge rule adds nothing.
+- Honest X purging before its removal by a hostile admin; and a hostile X erasing after an honest admin's removal, backdated: one held set where the removal is trusted. Which removal is honest is the role layer's fork; the purge rule adds nothing.
 - A witness contested by a removed key's backdated lowering: answered as for content addenda (notes/write-path.md §1, First received).
 So the purge property has no pair of its own: no weaker promise is needed beyond the content one.
 

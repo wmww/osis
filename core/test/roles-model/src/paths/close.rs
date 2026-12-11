@@ -1,12 +1,12 @@
 //! A holder's close (spec/permissions.md §1.5 Close): its un-making (`Kind::Close`), a request
 //! destroying it (`Names::Destroy`), both closing parts in the walk, or its record's `expires`.
 //!
-//! Random worlds: authors P1..P3 (own keys), groups G1 (P1's) and G2 (P2's), targets A1 (P3's) and
-//! A2 (minted with G1, so G1 holds a record grant). Grants at the start give members roles on the
-//! groups (each group may hold one on the other: a cycle) and the groups write or admin on A1. Then
-//! events at distinct `ts`: content on A1 and A2 along paths through the groups, grant writes
-//! (lowerings listing a random part of what came before), un-makings and destructions of a group
-//! along a path to it, and an expiry of a group.
+//! Random worlds: authors P1..P3 (own keys), actors G1 (P1's) and G2 (P2's), targets A1 (P3's) and
+//! A2 (minted with G1, so G1 holds a record grant). Grants at the start give P1..P3 roles on the
+//! actors (each actor may hold one on the other: a cycle) and the actors write or admin on A1. Then
+//! events at distinct `ts`: content on A1 and A2 along paths through the actors, grant writes
+//! (lowerings listing a random part of what came before), un-makings and destructions of an actor
+//! along a path to it, and an expiry of an actor.
 //!
 //! Properties (`check`):
 //! - **after close**: no applied grant-class part, no valid content and no roster entry rests on a
@@ -35,7 +35,7 @@ const G2: Thing = 5;
 const A1: Thing = 6;
 const A2: Thing = 7;
 const THINGS: [Thing; 7] = [P1, P2, P3, G1, G2, A1, A2];
-const GROUPS: [Thing; 2] = [G1, G2];
+const MIDS: [Thing; 2] = [G1, G2];
 
 pub type CStats = Findings<u64>;
 
@@ -64,7 +64,7 @@ pub fn close_world(i: u64) -> CWorld {
         ts
     };
     let roles = [Role::Admin, Role::Write, Role::None];
-    // the start: members of the groups, a group on the other, the groups on A1
+    // the start: P1..P3 on the actors, an actor on the other, the actors on A1
     for (on, by, holders) in [(G1, P1, [P2, P3, G2]), (G2, P2, [P1, P3, G1]), (A1, P3, [G1, G2, P1])] {
         for h in holders {
             let r = pick(&mut rng, &roles);
@@ -92,14 +92,14 @@ pub fn close_world(i: u64) -> CWorld {
                 w.grant(s, t, path, on, holder, pick(&mut rng, &roles), &f);
             }
             7 | 8 => {
-                // a group's mint admin removes a member, listing part of what came before
+                // an actor's mint admin removes a holder, listing part of what came before
                 let (g, m) = pick(&mut rng, &[(G1, P1), (G2, P2)]);
                 let f: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(4) > 0).collect();
                 w.grant(m, t, &[], g, pick(&mut rng, &[P1, P2, P3, G1, G2]), Role::None, &f);
             }
             _ => {
-                // most often a member of the group closes it directly, whose grant may fall later
-                let (g, s, path) = if rng.below(3) > 0 { let (g, m) = pick(&mut rng, &[(G1, P2), (G1, P3), (G2, P1), (G2, P3)]); (g, m, &[][..]) } else { (pick(&mut rng, &GROUPS), s, path) };
+                // most often a holder on the actor closes it directly, whose grant may fall later
+                let (g, s, path) = if rng.below(3) > 0 { let (g, m) = pick(&mut rng, &[(G1, P2), (G1, P3), (G2, P1), (G2, P3)]); (g, m, &[][..]) } else { (pick(&mut rng, &MIDS), s, path) };
                 if rng.below(3) > 0 {
                     w.push(s, t, path, g, Kind::Close);
                 } else {
@@ -108,7 +108,7 @@ pub fn close_world(i: u64) -> CWorld {
             }
         }
     }
-    for g in GROUPS {
+    for g in MIDS {
         if rng.below(6) == 0 {
             let at = 2 + rng.below(ts as usize) as u32;
             w.expires.insert(g, at);
@@ -155,7 +155,7 @@ pub fn close_check(cw: &CWorld, rules: &Rules, st: &mut CStats) {
     // final: the target's record holder grants the closed thing admin after everything
     let last = w.commits.iter().map(|c| c.ts).max().unwrap_or(1) + 1;
     for (&g, _) in &closed {
-        for &(m, x) in records().iter().filter(|e| e.1 != g && e.0 != g && !GROUPS.contains(&e.0)) {
+        for &(m, x) in records().iter().filter(|e| e.1 != g && e.0 != g && !MIDS.contains(&e.0)) {
             let mut w2 = w.clone();
             let j = w2.grant(m, last, &[], x, g, Role::Admin, &[]);
             let rd2 = judge(&w2, rules, &View::all(&w2));

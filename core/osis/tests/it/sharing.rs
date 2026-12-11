@@ -195,14 +195,14 @@ fn purge_without_the_right_is_refused() {
     assert!(matches!(&r, Err(Error::Invalid(m)) if m.starts_with("unknown commit")), "{r:?}");
 }
 
-// spec/validity.md §5.1 (Trust set: a node's side is its own), notes/api.md Disputes: two admins
+// spec/validity.md §5.1 (Trust set: a node's side is its own), notes/api.md Forks: two admins
 // remove each other, neither having seen the other's removal; a third node takes the side of the
-// removal it held first, is told, lists the dispute and can switch; each party stands with
-// itself. Either removal may name the dispute (the walk's key order picks which one is open), so
-// the sides are read from the one told. A dispute's id reads back from its text; a side of
+// removal it held first, is told, lists the fork and can switch; each party stands with
+// itself. Either removal may name the fork (the walk's key order picks which one is open), so
+// the sides are read from the one told. A fork's id reads back from its text; a side of
 // another kind is `Invalid`.
 #[test]
-fn disputes_listed_told_and_chosen() {
+fn forks_listed_told_and_chosen() {
     let (a, b, c) = (db(1), db(2), db(3));
     deliver(&b, &a);
     deliver(&c, &a);
@@ -219,7 +219,7 @@ fn disputes_listed_told_and_chosen() {
     b.set_role(g, a.author(), None, SetRoleOpts::default()).unwrap();
     a.set_role(g, b.author(), None, SetRoleOpts::default()).unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
-    let _sub = c.on_dispute(move |_, d| drop(tx.send(d))).unwrap();
+    let _sub = c.on_fork(move |_, d| drop(tx.send(d))).unwrap();
     deliver(&b, &c);
     deliver(&a, &c);
     deliver(&a, &b);
@@ -228,17 +228,17 @@ fn disputes_listed_told_and_chosen() {
     let holds = |db: &osis::Osis, x: osis::Tid| db.grants(g).unwrap().contains_key(&x);
     assert!(!holds(&c, a.author()) && holds(&c, b.author()), "b's removal was here first");
     let told = rx.try_iter().last().expect("told");
-    let osis::Dispute::Removal { author, holder, side, chosen, .. } = told.clone();
+    let osis::Fork::Removal { author, holder, side, chosen, .. } = told.clone();
     assert!((author, holder) == (a.author(), b.author()) || (author, holder) == (b.author(), a.author()), "one of the two removals: {told:?}");
     // the side a stands on: the author's of a's removal, the holder's of b's
     let (a_side, b_side) = if author == a.author() { (osis::Side::Author, osis::Side::Holder) } else { (osis::Side::Holder, osis::Side::Author) };
     assert_eq!((side, chosen), (b_side, false), "b's side, by the removal held first");
-    assert_eq!(c.disputes().unwrap(), (vec![told.clone()], 0));
-    let id: osis::DisputeId = told.id().to_string().parse().unwrap();
+    assert_eq!(c.forks().unwrap(), (vec![told.clone()], 0));
+    let id: osis::ForkId = told.id().to_string().parse().unwrap();
     assert_eq!(id, told.id());
     c.choose_side(id, a_side).unwrap();
     assert!(holds(&c, a.author()) && !holds(&c, b.author()), "a's side: b's removal of a does not count, a's of b does");
-    let (ds, _) = c.disputes().unwrap();
+    let (ds, _) = c.forks().unwrap();
     assert_eq!((ds[0].side(), ds[0].chosen()), (a_side, true));
     c.choose_side(id, b_side).unwrap();
     assert!(!holds(&c, a.author()) && holds(&c, b.author()));
