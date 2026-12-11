@@ -394,13 +394,14 @@ pub struct Rules {
 /// (spec/validity.md §2.1 Content).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Answers {
-    /// The rule (`fixed`): it answers that cut and every earlier cut of the same grant: the delta
+    /// The rule (`fixed`): it answers that cut and the earlier cuts of the same grant: the delta
     /// is valid as if the cuts answering it had not cut it. Per grant of its path the grant gives
     /// the role just before the delta, or its last write before the delta is a cut answering it
     /// with the grant before that cut giving the role at the delta's `ts`; and every cut of the
-    /// grant ordered after the delta answers it. A later cut takes the grant down from the role
-    /// again, so a write raised it back between the two: the later remover read the delta as
-    /// re-granted, and its answer keeps it so (`a_second_cut_answers_the_first_cut_of_its_grant`).
+    /// grant ordered after the delta answers it. A later cut answers the earlier ones only where
+    /// the grant gave the role untimed just before it: it took down a re-grant, under which its
+    /// remover read the delta valid (`a_second_cut_answers_the_first_cut_of_its_grant`; after a
+    /// leave or a run-out or timed grant it did not: `..._only_after_a_re_grant_it_took_down`).
     PerGrant,
     /// Control (`-list-own-cut`): it answers that cut alone: a write the first cut refused,
     /// re-granted and named by the second cut, is lost to the second cut.
@@ -1589,8 +1590,14 @@ fn stands(w: &World, rules: &Rules, p: &Pass, hops: &[Grant], pos: Key, ts: u32,
     }
     hops.iter().all(|&e| {
         let on = cuts.iter().filter(|l| l.grant == e);
-        // under `PerGrant` a cut answered by a later cut of its grant is answered
-        let latest = on.clone().filter(|l| answers(l)).map(|l| w.key(l.id)).max();
+        // under `PerGrant` a cut answered by a later cut of its grant that took down a re-grant
+        // (the grant gave `r` untimed just before it) is answered
+        let regrant = |l: &Low| {
+            let k = w.key(l.id);
+            let last = p.hist.get(&e).and_then(|h| h.iter().rev().find(|(x, _)| *x < k));
+            last.is_some_and(|&(x, (role, until))| role >= r && until.is_none() && !p.shut(e, w.commits[l.id].ts, Some(x)))
+        };
+        let latest = on.clone().filter(|l| answers(l) && regrant(l)).map(|l| w.key(l.id)).max();
         let answers = |l: &Low| answers(l) || rules.answers == Answers::PerGrant && latest.is_some_and(|k| w.key(l.id) < k);
         on.clone().filter(after).all(|l| answers(l))
             && (role_at(w, p, e, pos) >= r || {

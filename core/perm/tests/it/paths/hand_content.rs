@@ -739,7 +739,7 @@ fn a_role_class_delta_in_its_removals_millisecond_is_ordered_before_it() {
     assert_eq!(verdicts(&w).content(&WriteId(cid(4), 0)), Some(Content::Valid(By::Listed)));
 }
 
-// ---- A cut's list answers that cut and its grant's earlier cuts (notes/reference-models.md, evidence 26) ----
+// ---- A cut's list answers that cut and, after a re-grant it took down, its grant's earlier cuts (notes/reference-models.md, evidence 26) ----
 
 const CT: Thing = 43;
 
@@ -857,6 +857,28 @@ fn a_second_cut_answers_the_first_cut_of_its_grant() {
     agree_all(&w, &[]);
     assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(Content::Valid(By::Listed)));
     assert_eq!(verdict(&w, &all(&w, &[]), c1), Some(Content::Valid(By::Listed)));
+}
+
+// spec/validity.md §2.1 (content): as above, but Z's grant stops giving write before H cuts
+// again (Z leaves, or the grant given back was timed): H's list answers its own cut alone, the
+// first still refusing Z's write. Mutation: any later answering cut answering the first fails it.
+#[test]
+fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
+    for how in ["leave", "until", "timed"] {
+        let mut w = World::new(&[(H, A)]);
+        w.grant(H, 1, &[], A, Z, Write, &[]);
+        let c0 = w.content(Z, 2, &[], A);
+        w.grant(H, 3, &[], A, Z, Gone, &[]);
+        let g = w.grant(H, 4, &[], A, Z, Write, &[]);
+        match how {
+            "leave" => drop(w.grant(Z, 5, &[], A, Z, Gone, &[])),
+            "until" => w.set_until(g, 5),
+            _ => w.set_until(g, 9),
+        }
+        w.grant(H, 6, &[], A, Z, Gone, &[c0]);
+        agree_all(&w, &[]);
+        assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(Content::Invalid), "{how}");
+    }
 }
 
 // spec/validity.md §2.3 (addenda): B's addendum against H's removal of Z keeps Z's write while

@@ -510,7 +510,7 @@ impl<S: Store> Facts<S> {
     }
 
     /// The grant writes answering `d` (spec/validity.md §2.1 Content): those whose frontier names its commit,
-    /// and with `addenda` the removal parts a valid addendum naming it vouches against. Each answers its own cut and its hop's earlier cuts (`upheld`).
+    /// and with `addenda` the removal parts a valid addendum naming it vouches against. Each answers its own cut, and where it took down a re-grant its hop's earlier cuts (`upheld`).
     fn answered(&self, tl: &Walk, d: &Fact, addenda: bool, counts: &mut Counts) -> BTreeSet<WriteId> {
         let mut out = BTreeSet::new();
         for n in self.namers(d, counts) {
@@ -533,16 +533,19 @@ impl<S: Store> Facts<S> {
     /// per hop, every cut ordered at or after it (read: as `holds_role`) is answered, and the hop
     /// gives `r` just before it, or its last write before it is an answered cut that the hop gave
     /// `r` just before, read at `d`'s `ts`. A cut is answered by its own answer or by a later
-    /// cut of its hop answering `d`: valid as if the cuts answering it had not cut it, the others
-    /// standing.
+    /// cut of its hop answering `d` that took down a re-grant: valid as if the cuts answering it
+    /// had not cut it, the others standing.
     fn upheld(tl: &Walk, d: &Fact, r: Role, answered: &BTreeSet<WriteId>, counts: &mut Counts) -> bool {
         d.hops.iter().all(|&(h, t)| {
             counts.content += 1;
             let later = tl.cuts_from(&h, &t, r, &d.pos);
             counts.content += later.len() as u64;
-            // the last answered cut answers every cut of the hop before it: the hop gave `r` again
-            // between them, and its remover read `d` so
-            let Some(last) = later.iter().rposition(|c| answered.contains(c)) else {
+            // the last answered cut that took down a re-grant (the hop gave `r` untimed just before
+            // it) answers every cut of the hop before it: its remover read `d` re-granted
+            let regrant = |c: &WriteId| {
+                tl.applied_write(c).is_some_and(|(_, a)| a.before.is_some_and(|v| v.role >= r && v.until.is_none()) && !tl.shut_before(&h, &t, &a.key, a.key.ts))
+            };
+            let Some(last) = later.iter().rposition(|c| answered.contains(c) && regrant(c)) else {
                 return later.is_empty() && Self::gave(tl, d, r, |id| answered.contains(id), (h, t));
             };
             later.iter().skip(last).all(|c| answered.contains(c)) && Self::gave(tl, d, r, |_| true, (h, t))

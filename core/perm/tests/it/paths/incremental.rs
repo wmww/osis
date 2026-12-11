@@ -92,8 +92,10 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
         if let Some(k) = x.get(at).map(|p| p.0).into_iter().chain(y.get(at).map(|q| q.0)).min() {
             want.grants.insert(*e, k);
         }
-        let cuts = |p: &Paths| -> BTreeSet<(Key, [bool; 2])> { p.writes(&e.0, &e.1).iter().map(|w| (w.key, [w.cuts(Role::Write), w.cuts(Role::Admin)])).filter(|c| c.1 != [false, false]).collect() };
-        if let Some(k) = cuts(a).symmetric_difference(&cuts(b)).map(|c| c.0).max() {
+        // a cut with what its grant gave just before it (whether it took down a re-grant)
+        let cuts = |p: &Paths| -> BTreeMap<Key, ([bool; 2], Option<osis_perm::Grant>)> { p.writes(&e.0, &e.1).iter().map(|w| (w.key, ([w.cuts(Role::Write), w.cuts(Role::Admin)], w.before))).filter(|c| c.1 .0 != [false, false]).collect() };
+        let (cx, cy) = (cuts(a), cuts(b));
+        if let Some(k) = cx.keys().chain(cy.keys()).filter(|k| cx.get(k) != cy.get(k)).max().copied() {
             want.cuts.insert(*e, k);
         }
     }
@@ -106,6 +108,11 @@ fn differs_by(ta: &Tracked, tb: &Tracked, ch: &Changed, renewed: &BTreeSet<Commi
             for e in ha.keys().chain(hb.keys()).filter(|e| e.0 == Holder::Thing(*g)) {
                 let at = want.grants.entry(*e).or_insert(k);
                 *at = (*at).min(k);
+                // a cut after it reads the close
+                if let Some(c) = b.writes(&e.0, &e.1).iter().filter(|w| w.key >= k && (w.cuts(Role::Write) || w.cuts(Role::Admin))).map(|w| w.key).max() {
+                    let at = want.cuts.entry(*e).or_insert(c);
+                    *at = (*at).max(c);
+                }
             }
         }
     }
@@ -319,6 +326,23 @@ fn a_commit_far_before_a_void_lowering_flips_it() {
     w.grant(H, 3, &[], A, B, Admin, &[]);
     every_order(&w);
     w.grant(H, 4, &[], A, B, Gone, &[1, 3]);
+    every_order(&w);
+}
+
+// Whether a second cut answers the first rests on what its grant gave just before it
+// (spec/validity.md §2.1): Z's leave arriving last, between H's re-grant and H's second cut,
+// takes Z's first write back, though no cut came or went.
+#[test]
+fn a_late_leave_before_a_second_cut_reaches_what_it_answered() {
+    use m::{World, A, H, Z};
+    use roles_model::Role::{None as Gone, Write};
+    let mut w = World::new(&[(H, A)]);
+    w.grant(H, 1, &[], A, Z, Write, &[]);
+    let c0 = w.content(Z, 2, &[], A);
+    w.grant(H, 3, &[], A, Z, Gone, &[]);
+    w.grant(H, 4, &[], A, Z, Write, &[]);
+    w.grant(H, 6, &[], A, Z, Gone, &[c0]);
+    w.grant(Z, 5, &[], A, Z, Gone, &[]);
     every_order(&w);
 }
 

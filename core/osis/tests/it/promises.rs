@@ -73,7 +73,7 @@ fn a_value_written_over_stays_gone() {
 // The admin removes a writer, away, and grants it write again; the writer, its clock a minute
 // behind, writes over a value, stamped before the removal, which the re-grant brings back. The
 // admin then lowers it to sync, listing the write: the value it replaced stays gone
-// (spec/validity.md §2.1: a cut answers its grant's earlier cuts).
+// (spec/validity.md §2.1: a cut taking down a re-grant answers its grant's earlier cuts).
 #[test]
 fn a_write_granted_again_stays_once_its_writer_is_lowered() {
     let mut w = World::new(3, 2);

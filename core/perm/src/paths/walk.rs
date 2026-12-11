@@ -775,6 +775,11 @@ impl Walk {
                     let at = ch.grants.entry(self.ed(h).name).or_insert(k);
                     *at = (*at).min(k);
                 }
+                // a cut after it reads the close (whether it took down a re-grant)
+                if let Some(&last) = self.ed(h).cuts.iter().filter_map(|c| c.range(k..).next_back()).max() {
+                    let at = ch.cuts.entry(self.ed(h).name).or_insert(last);
+                    *at = (*at).max(last);
+                }
             }
         }
         for ((e, k), was) in j.hist {
@@ -787,7 +792,10 @@ impl Walk {
                 let at = ch.grants.entry(name).or_insert(k);
                 *at = (*at).min(k);
             }
-            if LEVELS.iter().any(|&r| was.is_some_and(|x| x.a.cuts(r)) != now.is_some_and(|x| x.a.cuts(r))) {
+            // a cut came or went, or what its grant gave just before it changed (whether it
+            // took down a re-grant: spec/validity.md §2.1)
+            let cut = |x: Option<Entry>| LEVELS.map(|r| x.is_some_and(|x| x.a.cuts(r)));
+            if cut(was) != cut(now) || (cut(now).contains(&true) && was.map(|x| x.a.before) != now.map(|x| x.a.before)) {
                 let at = ch.cuts.entry(name).or_insert(k);
                 *at = (*at).max(k);
             }

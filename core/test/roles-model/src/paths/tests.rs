@@ -3286,7 +3286,7 @@ fn masking_lowerings_removals_are_shown_together() {
     }
 }
 
-// ---- A cut's list answers that cut and its grant's earlier cuts (notes/reference-models.md, evidence 26) ----
+// ---- A cut's list answers that cut and, after a re-grant it took down, its grant's earlier cuts (notes/reference-models.md, evidence 26) ----
 
 const CT: Thing = 43;
 
@@ -3904,5 +3904,31 @@ fn a_counter_removal_changing_nothing_is_not_told() {
         assert!(rd.applied.contains(&r) && !rd.applied.contains(&out) && chosen.applied == rd.applied && chosen.roles == rd.roles, "{sides:?}: {rd:?} {chosen:?}");
         assert!(forks(&w, &rules, &v).is_empty(), "{sides:?}");
         assert_eq!(countered(&w, &rules, &v), if told { vec![out] } else { vec![] }, "{sides:?}");
+    }
+}
+
+/// H removes Z listing nothing, grants Z write again, and Z's grant then stops giving it (Z
+/// leaves, or the grant H gave back was timed and ran out) before H removes Z again listing
+/// Z's first write: H read that write invalid, so its list answers its own cut alone (the first
+/// cut still refusing it). Where the re-grant still stood untimed, the second cut answers both.
+#[test]
+fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
+    for how in ["leave", "until", "timed", "stood"] {
+        let mut w = World::new(&[(H, A)]);
+        w.grant(H, 1, &[], A, Z, Write, &[]);
+        let c0 = w.content(Z, 2, &[], A);
+        w.grant(H, 3, &[], A, Z, Gone, &[]);
+        let g = w.grant(H, 4, &[], A, Z, Write, &[]);
+        match how {
+            "leave" => drop(w.grant(Z, 5, &[], A, Z, Gone, &[])),
+            "until" => w.set_until(g, 5),
+            "timed" => w.set_until(g, 9),
+            _ => {}
+        }
+        let before = fixed(&w, &[]);
+        assert_eq!(before.valid.contains(&c0), how == "stood", "{how}: {before:?}");
+        w.grant(H, 6, &[], A, Z, Gone, &[c0]);
+        let rd = fixed(&w, &[]);
+        assert_eq!(rd.valid.contains(&c0), how == "stood", "{how}: {rd:?}");
     }
 }

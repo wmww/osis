@@ -179,7 +179,8 @@ pub struct Changed {
     /// holder's close (a closing part, its record `expires`) for a grant with a history or a
     /// record grant, before or after.
     pub grants: BTreeMap<(Holder, Tid), Key>,
-    /// Per grant, the latest key of a cut added or removed.
+    /// Per grant, the latest key of a cut added or removed, or whose value before or holder's close
+    /// moved (whether it took down a re-grant, spec/validity.md §2.1).
     pub cuts: BTreeMap<(Holder, Tid), Key>,
     /// Edges whose final role or first point (spec/validity.md §2.5 Re-grant) changed.
     pub regrant: BTreeSet<(Holder, Tid)>,
