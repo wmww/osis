@@ -88,7 +88,7 @@ Each piece lands alone, deletes what it replaces, and names the tests it deletes
 
 **Left**, in order:
 - Piece 3's untested plants: issues/untested-rules.md (osis-engine) rules get a focused test or go as their code is replaced (needed's `minted_here(core, t)` as `true` in `rooted`; leaving's `undated`).
-- Piece 4: timeline grain, then validity (stale sets, `misjudged_on`) and addenda.
+- Piece 4: timeline grain, then validity (stale sets, `misjudged_on`) and addenda. Where to start: `validity::Judge::part` reads `core.timelines()` through its `Deref`, a whole read (`Read::Whole`), while perm's update already names the held deltas whose verdict may have moved (`osis_perm::Changed::reached`, its own index along each delta's path grants, `Paths::rests`) and the grant writes moved (`ops`). A stamp per held delta moved by those (a `Read` kind per `WriteId` in `held::TlStamps`) is the grain a per-commit validity key needs; a commit not yet held still reads whole. Unchecked: whether `reached` and `ops` cover every validity input the stale sets add (`stale_things` from a record's `created`, below it; the addenda things judged whole); `stale_authors`/`stale_under` are read for purge rights (`rejudge_once`), whose reads are `roles_on`'s `Read::Into` already.
 - Piece 5: sync's remnants (parks and `lost_parks`, `moved_naming`, the `touched` sets), the record-blob face (issues/diverged-while-held.md), convergence piece 3 (inputs first, notes/convergence-design.md).
 - Piece 6: timers, as above.
 - Small: issues/entry-carrier-unreleased.md; an n/10n test for may-write.
