@@ -18,6 +18,9 @@ No new kind of blocked: the epoch from before the fight does not cover the depar
 ## Alternative to model: the thing does not read
 Tess: instead of showing what every side agrees on, an undecided node fails every read of the thing (a distinct reason, so an app can offer the choice) and treats it as kept unread (as a store does: no side, judges by every side, writes nothing). A thing read through it (a role via the disputed thing) fails alike. Would delete rule 5 and fold rules 2-3 into "kept unread writes nothing"; the API gains no read-only disputed state, only a read failure and the existing dispute choice. Cost: a removed admin can blank a thing and its reach at new and long-offline nodes until their users choose. Model it against the direction above before building either.
 
+## To model with it: a fight ends when a party is removed on every side
+Tess: an admin standing on every side, or a party of the fight itself, can end a fight for every node through an existing action. Rule: when one party of a fight is removed on every side (another admin's removal, or the party removing itself), the fight ends: that party's lowering is defeated everywhere, every node reads as the other side, local choices on it drop, undecided nodes decide. No wire or API change. Forks stay tolerated indefinitely: a fight nobody ends stays. Model: nested and overlapping fights, "No gain by a fight", stores' sides.
+
 ## What it does not do
 It does not let "No gain by a fight" go (notes/forks-principle.md, Roles and keys, It stays). It closes another leak: nodes with no order sealing new keys and writes to the removed party (`U_reseal`).
 
