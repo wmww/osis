@@ -255,7 +255,9 @@ fn unarrived(core: &Core, m: &Tid, r: Role, k: &Epoch) -> Option<BTreeSet<Commit
 /// only a snapshot's copy naming one) is marked unrecorded (`RoleEpochs::set_unrecorded`): so
 /// every established one has its rotation commit held. An unrecorded epoch holds back no epoch
 /// listing it (a reader skips a superseded epoch's rotation commit, spec/history.md §4 Kept for
-/// keys); a write naming it is taken in only through such a list (`RoleEpochs::settle_taken`).
+/// keys); a write naming it is taken in only through an epoch naming it as earlier
+/// (`RoleEpochs::settle_taken`), and never where its keyset is held invalid alone
+/// (`Core::keyset_invalid`), which marks it waiting.
 ///
 /// Invariant: an epoch is established only with what its keyset names, so a node never takes in
 /// a rotation that left a holder out or boxed it at a keyset it lacks while sealing that holder
@@ -278,6 +280,11 @@ pub(crate) fn set_waiting(core: &State, a: &Tid, view: &mut osis_keys::ThingEpoc
             // established, and no epoch listing it waits on it
             let Some(intro) = core.ix.epoch_intro.get(&(*a, r, e)).filter(|i| i.own) else {
                 view.role_mut(r).set_unrecorded(&e);
+                // its keyset held invalid alone (another side's, a removed rotator's): nothing
+                // naming it as earlier takes it in either, though no epoch listing it waits on it
+                if core.keyset_invalid(a, r, &e) {
+                    view.role_mut(r).set_waiting(&e);
+                }
                 continue;
             };
             // and one listing an epoch that waits here: its history hands that epoch on

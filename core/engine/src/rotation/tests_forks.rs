@@ -747,6 +747,40 @@ fn the_other_sides_epoch_naming_nothing_defeated_waits() {
     assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol");
 }
 
+// spec/keys.md §9 Taken in for writes (a history entry names an epoch as earlier), §4 Validity of
+// key writes (a reader's history add is valid): as `the_other_sides_epoch_naming_nothing_defeated_waits`,
+// Carol rotates y2's read twice on a's side (n past b's epoch), and observer 4, a reader valid on
+// both sides, adds to her newest epoch's history box an entry carrying b's epoch's secret. Carol
+// holds b's rotation commit, invalid there. Fails with an epoch whose keyset is held invalid alone
+// taken in through a history entry (model `ForkIntake` `FI_hadd_inv_ctl`): Bob's write, b's
+// side's, is taken in at Carol.
+#[test]
+fn a_reader_naming_the_other_sides_epoch_in_a_history_box_takes_nothing_in() {
+    let (mut lp, y2, _, rot, e) = b_rotates_y2(true);
+    let (c, _) = write(&mut lp, BOB, y2, 7);
+    send(&mut lp, B, CAROL, &[rot]);
+    send(&mut lp, BOB, CAROL, &[c]);
+    for _ in 0..2 {
+        lp.peers[CAROL].engine.rotate_leaving_out(&y2, &[Role::Read], &[]).unwrap().unwrap();
+    }
+    let (f, sf) = lp.peers[CAROL].engine.epochs(&y2).unwrap().read.newest_held().map(|(f, s)| (f, s.clone())).unwrap();
+    assert!(f.n() > e.n(), "Carol's epoch past b's");
+    let se = lp.peers[B].engine.epochs(&y2).unwrap().read.secret(&e).unwrap().secret().clone();
+    let o = OBSERVERS[0];
+    lp.sync(CAROL, o).unwrap();
+    let names = lp.peers[o].engine.run(|tx| Ok(tx.core.epochs(&y2).unwrap().read.history_names(Role::Read, &f, &tx.core.names_held(&y2)).unwrap())).unwrap();
+    let entry = osis_crypto::HistoryEntry { earlier: vec![(e, se)], names: names.to_value(), floor: 0, roles: Vec::new() };
+    let ct = osis_crypto::seal_history(&sf, &y2, Role::Read, &f, &entry).unwrap();
+    let mut m = Mutation::new();
+    let history = [(osis_keys::aspects::history_key(Role::Read, &f), ct)].into_iter().collect();
+    crate::flows::put_secrets(&mut m, y2, &osis_keys::SecretsWrite { history, ..Default::default() }, true).unwrap();
+    let add = lp.peers[o].engine.commit_hostile(m).unwrap().unwrap();
+    send(&mut lp, o, CAROL, &[add]);
+    assert_eq!(lp.peers[CAROL].engine.body_valid(&add, &y2, &Ak::new("secrets.0").unwrap()), Some(true), "4's history add is valid at Carol");
+    assert!(lp.peers[CAROL].engine.epochs(&y2).unwrap().read.get(&f).is_some_and(|i| i.taken && i.supersedes.contains(&e)), "Carol's epoch, taken in, carries b's");
+    assert!(waits_for_epoch(&mut lp, CAROL, &c, y2, 7), "Bob's write waits at Carol");
+}
+
 // spec/keys.md §1 (The rotation commit of: a snapshot's record names only what to fetch), §9 Established;
 // spec/validity.md §5.4 Exclusion: the other side's epoch, its keyset carried by a valid
 // snapshot. b rotates y2 through t, its keyset carrying b's removal of a; Bob, on b's side,

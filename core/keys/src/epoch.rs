@@ -136,7 +136,7 @@ pub struct EpochInfo {
     pub junk: bool,
     /// Its keyset is not taken in here (spec/keys.md §9 Established and current): a body of it
     /// is held, but not all it names (Held keyset; the keysets its box records name; the epochs it
-    /// lists). Its rotation
+    /// lists), or every body held is invalid. Its rotation
     /// commit and snapshots then establish nothing: it waits as a part does, superseding nothing.
     /// Set on the view (`RoleEpochs::set_waiting`) before `establish`, never stored.
     pub waiting: bool,
@@ -811,12 +811,15 @@ impl RoleEpochs {
     /// Invariant (security): no write is taken in under an epoch that no held valid rotation
     /// commit makes, that derives from no epoch of the mint admin taken in, and that no epoch taken
     /// in lists or carries: a box or a snapshot's record never takes one in, and an epoch not known
-    /// is not taken in, so a removed admin's rotation, another side's, a writer's own epoch or a
-    /// made-up one takes in nothing. Who writes the inputs: a list, a writer of a held valid keyset
-    /// body, one that may rotate the role; a history entry, a holder of the epoch it is at, and it
-    /// carries only a secret its writer holds, naming that secret's own epoch (spec/keys.md §1).
-    /// What either takes in is read by every holder of the epoch taken in that names it, as that
-    /// epoch's own writes are, so it gains its writer nothing a write under that epoch would not.
+    /// is not taken in. Who writes the inputs: a list, a writer of a held valid keyset body, one
+    /// that may rotate the role; a history entry, any holder of the epoch it is at (a reader's
+    /// history add), carrying only a secret it holds, naming that secret's own epoch
+    /// (spec/keys.md §1). Such a writer may hold the secret of another side's epoch, or a removed
+    /// rotator's, and naming it would take in that side's honest writes here: so an epoch whose
+    /// held rotation commits are all invalid waits (`rotation::members::set_waiting`) and is
+    /// never so taken in (model `ForkIntake` `FI_hadd_inv`). One whose rotation commit has not
+    /// arrived is taken in on such a writer's word until it does (`FI_hadd`,
+    /// issues/vouched-epoch-taken-in-before-its-rotation-commit.md).
     pub fn settle_taken(&mut self) {
         let mut taken: BTreeSet<Epoch> =
             self.map.iter().filter(|(_, i)| i.established.is_some() || (i.derived.is_none() && !i.unrecorded && !i.waiting) || (i.is_derived() && i.root_taken)).map(|(e, _)| *e).collect();

@@ -100,6 +100,9 @@ instances=(
   "forkintake forks ForkIntake FI_taken.cfg pass"                 # spec/keys.md §9 Taken in for writes: a write taken in under an epoch established, or listed or named by the history box of one taken in: safe, and live at a reader skipping covered rotation commits
   "forkintake forks ForkIntake FI_taken_est.cfg fail:TakenLive"   # negative control: established epochs alone: a write under a superseded epoch whose rotation commit the reader skipped waits for good
   "forkintake forks ForkIntake FI_two_list.cfg fail:TakenLive"    # negative control: lists alone: the epoch between dropped, a write two rotations back waits for good
+  "forkintake forks ForkIntake FI_hadd_inv.cfg pass"              # spec/keys.md §9 Taken in for writes: a reader's history add naming the other side's epoch, its rotation commit invalid here, takes it in nowhere
+  "forkintake forks ForkIntake FI_hadd_inv_ctl.cfg fail:TakenHeld" # negative control: such an epoch read as one whose rotation commit is not held: that side's writes taken in here for good
+  "forkintake forks ForkIntake FI_hadd.cfg fail:TakenSafe"        # open finding (issues/vouched-epoch-taken-in-before-its-rotation-commit.md): such an add takes the epoch in at a reader until its rotation commit arrives
   "forkintake forks ForkIntake FD_skip.cfg fail:TakenSafe"        # negative control: a write named by an epoch of the mint admin not known let in unjudged: a made-up one passes
   "forkintake forks ForkIntake FD_root.cfg fail:TakenLive"        # negative control: a write named by its epoch of the mint admin, one not known waiting: a reader granted at a freeze never takes in a write from before it
   "forkintake forks ForkIntake FD_list.cfg fail:TakenLive"        # negative control: lists alone: no derived epoch is taken in at that reader
