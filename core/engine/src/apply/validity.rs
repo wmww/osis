@@ -809,22 +809,17 @@ pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &s
 /// Notes the held `retention^.0` bodies among `parts` (spec/history.md §3 The setting), each read
 /// alone: one not reading as a setting is none. Each is ordered by the setting write it carries:
 /// a delta by its own key, a snapshot by its newest write's stamp, so the last is the one whose
-/// write the state holds; what rests on the thing's current setting is judged again
-/// (`setting_moved`).
+/// write the state holds; what rests on the thing's current setting reads it (`history::of`).
 pub(crate) fn note_settings(core: &mut Core, h: &Header, id: &CommitId, parts: &[(usize, Decoded)]) {
     for (ai, d) in parts {
         let Some(a) = h.aspects.get(*ai).filter(|a| a.ak.as_str() == osis_commit::retention::RETENTION) else { continue };
-        let Some(setting) = d.fragment().read().and_then(|v| ct::retention_setting(&v)) else {
-            setting_moved(core, &a.tid);
-            continue;
-        };
+        let Some(setting) = d.fragment().read().and_then(|v| ct::retention_setting(&v)) else { continue };
         let f = d.fragment();
         let ts = if h.kind.is_compaction() { f.winners().iter().map(|w| w.stamp.ts).max().unwrap_or(h.ts) } else { h.ts };
         let p = Point { ts, node: h.author, commit: *id };
         if core.ix.retention.get(&a.tid).is_none_or(|l| !l.contains_key(&p)) {
             core.ix.retention.insert(a.tid, p, Arc::new(setting.clone()));
         }
-        setting_moved(core, &a.tid);
     }
 }
 
@@ -835,14 +830,6 @@ pub(crate) fn forget_setting(core: &mut Core, t: &Tid, id: &CommitId) {
     for p in &gone {
         core.ix.retention.remove(t, p);
     }
-    setting_moved(core, t);
-}
-
-/// `t`'s held valid settings moved (one held, dropped, purged or turning valid or invalid), so
-/// its current setting may have (spec/history.md §3 Timeline): what its history judges is judged
-/// again (`retention::settings_changed`).
-pub(crate) fn setting_moved(core: &mut Core, t: &Tid) {
-    core.settings_due.insert(*t);
 }
 
 /// Re-derives the grant writes of commits whose removed keys were unknown.

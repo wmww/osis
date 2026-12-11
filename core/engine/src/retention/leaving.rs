@@ -192,37 +192,6 @@ pub(crate) fn fire_held(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place) -> Result
     set_from(tx, tid, ak, Some(out))
 }
 
-/// The settings of `tid` changed (`retention::settings_changed`): an aspect turning dated has
-/// every held part dated (`date_due`, a rare path: O(the aspect's history)) and a cursor; one
-/// turning undated loses its rows (those in history told, as they leave) and its cursor. Where
-/// the cursor stands by the new setting is its verdict's (`judge`).
-pub(crate) fn settings_changed(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
-    #[cfg(debug_assertions)]
-    tx.core.unchecked_rows.insert((*tid, ak.clone()));
-    if ak.signal() {
-        return Ok(());
-    }
-    let key = (*tid, ak.clone());
-    let from = tx.core.ix.leave_from.get(&key).copied();
-    match (from, history::of(tx.core, tid, ak).dated()) {
-        (None, true) => {
-            tx.core.to_date.push(*tid, ak.clone(), true);
-            set_from(tx, tid, ak, Some(None))
-        }
-        (Some(out), false) => {
-            let rows: Vec<Place> = tx.core.ix.leaving.get(&key).into_iter().flatten().copied().collect();
-            for p in rows {
-                if out.is_none_or(|o| p > o) {
-                    moved(tx, tid, ak, &p.1);
-                }
-                remove_row(tx, tid, ak, p)?;
-            }
-            set_from(tx, tid, ak, None)
-        }
-        _ => Ok(()),
-    }
-}
-
 /// The row of value part `(tid, ak)` of `c`: a held valid part, its own writes live, at its replaced-at
 /// (`bounds::held_date`), a purged one at its own `ts`; `None`: no row (not held, invalid, live).
 fn row_at(tx: &mut Tx<'_>, c: &CommitId, tid: &Tid, ak: &Ak) -> Result<Option<Ts>> {
@@ -362,8 +331,8 @@ pub(crate) fn date_due(tx: &mut Tx<'_>) -> Result<()> {
     for (tid, ak) in keys {
         let k = history::of(tx.core, &tid, &ak);
         let key = (tid, ak.clone());
-        // kept by a setting with no cursor: turned dated in this transaction (before
-        // `settings_changed` gave it one), its rows not kept so far
+        // kept by a setting with no cursor: turned dated in this transaction (before the
+        // leaving table gave it one, `settle`), its rows not kept so far
         let fresh = k.keeps() && !tx.core.ix.leave_from.contains_key(&key);
         let tell = if fresh { Some(true) } else { whole.get(&key).copied() };
         let every = |core: &Core| -> BTreeSet<CommitId> {
@@ -545,25 +514,34 @@ pub(crate) fn forget_aspects(tx: &mut Tx<'_>, keys: impl IntoIterator<Item = (Ti
 /// The leaving table's place in the fixed order (`memo::Verdicts`).
 const STRATUM: u8 = 5;
 
-/// The leaving table (`Tables::leaving`): where each aspect's cursor stands now.
-pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), From>;
+/// The leaving table (`Tables::leaving`): whether each aspect has a cursor, and where it stands
+/// now.
+pub(crate) type Table = osis_base::memo::Verdicts<(Tid, Ak), Option<From>>;
 
-/// A new table, its subjects the aspects with a cursor (`Indexes::leave_from`).
-pub(crate) fn table(from: &crate::engine::maps::JMap<(Tid, Ak), From>) -> Table {
-    osis_base::memo::Verdicts::new("leaving", STRATUM, from.feed(), from.removals())
+/// A new table, its subjects the aspects with a cursor (`Indexes::leave_from`) and those with
+/// held commits (`Indexes::by_aspect`).
+pub(crate) fn table(ix: &crate::engine::Indexes) -> Table {
+    osis_base::memo::Verdicts::new("leaving", STRATUM, ix.leave_from.feed(), ix.leave_from.removals()).also(ix.by_aspect.feed(), ix.by_aspect.removals())
 }
 
-/// Where aspect `k`'s cursor stands now: the last of its places in replaced order that left
+/// Aspect `k`'s cursor now (`None`: it has none). A value aspect has one while its setting
+/// timeline dates its bodies (`history::Kept::dated`); a signal while a fire is held kept
+/// (`fire_held`, `unplaced`). It stands at the last of its places in replaced order that left
 /// history by the setting now, the time read through the memo clock (`leaves` is monotone in
 /// replaced-at, so the places out are a prefix, whichever place the walk starts from). Read from
 /// the cursor held, back while it is in history, then on while the next place left: O(the
 /// places it passes), and one confirming judgement after each act moves it.
-fn judge(st: &State, k: &(Tid, Ak)) -> From {
+fn judge(st: &State, k: &(Tid, Ak)) -> Option<From> {
     // scale checks: judged only as what it reads moves
     osis_base::costs::count("leaving: judged", 1);
     let (tid, ak) = (&k.0, &k.1);
-    let mut out = st.ix.leave_from.get(k).copied()?;
     let kept = history::of(st, tid, ak);
+    let held = st.ix.leave_from.get(k).copied();
+    let mut out = match ak.signal() {
+        true => held?,
+        false if !kept.dated() => return None,
+        false => held.flatten(),
+    };
     // a place never leaving reads no time
     let left = |p: &Place| {
         let t = leaves(&kept, p.0);
@@ -575,25 +553,45 @@ fn judge(st: &State, k: &(Tid, Ak)) -> From {
     while let Some(p) = first_after(st, tid, ak, out).filter(|p| left(p)) {
         out = Some(p);
     }
-    out
+    Some(out)
 }
 
 /// Moves every cursor whose verdict moved there (`judge`): each place it passes forward left
-/// history (`left`), each it passes back came back (`moved`, told). A memory transaction moves
-/// an ephemeral aspect's alone (it writes no durable row): the rest are given again at the next.
+/// history (`left`), each it passes back came back (`moved`, told). A value aspect turning dated
+/// gets a cursor before its first place, every held part dated (`date_due`, a rare path: O(the
+/// aspect's history)) and, under a setting, a row landing in history told; one turning undated
+/// loses its rows (those in history told, as they leave) and its cursor. A memory transaction
+/// acts on an ephemeral aspect alone (it writes no durable row): the rest are given again at the
+/// next.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut t) = tx.core.tables.leaving.take() else { return Ok(()) };
     if !t.may_be_due() {
         tx.core.tables.leaving = Some(t);
         return Ok(());
     }
-    let keys = t.due(tx, |tx, k| tx.core.ix.leave_from.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.leave_from.get(k).is_none_or(|f| f == v));
+    let keys = t.due(tx, |tx, k| tx.core.ix.leave_from.contains_key(k) || tx.core.ix.by_aspect.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.leave_from.get(k) == v.as_ref());
     let memory_only = tx.txn.is_memory();
-    let due: Vec<((Tid, Ak), From)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+    let due: Vec<((Tid, Ak), Option<From>)> = keys.into_iter().filter(|k| !memory_only || k.1.ephemeral()).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.leaving = Some(t);
     let now = tx.now().0;
     for ((tid, ak), to) in due {
-        let Some(from) = tx.core.ix.leave_from.get(&(tid, ak.clone())).copied() else { continue };
+        #[cfg(debug_assertions)]
+        tx.core.unchecked_rows.insert((tid, ak.clone()));
+        let key = (tid, ak.clone());
+        let Some(to) = to else {
+            undated(tx, &tid, &ak)?;
+            continue;
+        };
+        let from = match tx.core.ix.leave_from.get(&key).copied() {
+            Some(f) => f,
+            None => {
+                if history::of(tx.core, &tid, &ak).keeps() {
+                    tx.core.to_date.push(tid, ak.clone(), true);
+                }
+                set_from(tx, &tid, &ak, Some(None))?;
+                None
+            }
+        };
         if to > from {
             let mut out = from;
             while let Some(p) = first_after(tx.core, &tid, &ak, out).filter(|p| Some(*p) <= to) {
@@ -613,6 +611,21 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
         set_from(tx, &tid, &ak, Some(to))?;
     }
     Ok(())
+}
+
+/// Value aspect `(tid, ak)` turned undated: its rows go, those in history told as they leave,
+/// and its cursor.
+fn undated(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
+    let key = (*tid, ak.clone());
+    let Some(out) = tx.core.ix.leave_from.get(&key).copied() else { return Ok(()) };
+    let rows: Vec<Place> = tx.core.ix.leaving.get(&key).into_iter().flatten().copied().collect();
+    for p in rows {
+        if out.is_none_or(|o| p > o) {
+            moved(tx, tid, ak, &p.1);
+        }
+        remove_row(tx, tid, ak, p)?;
+    }
+    set_from(tx, tid, ak, None)
 }
 
 /// When a cursor's verdict next turns by the time alone (`memo::Verdicts::next`).

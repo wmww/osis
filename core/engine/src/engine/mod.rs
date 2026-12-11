@@ -1203,9 +1203,6 @@ pub struct Core {
     /// At or before the earliest retention timer held (wall ms; `u64::MAX`: none): set by
     /// `tick` and at open, lowered by every timer put (`Engine::timers_due`).
     pub timer_floor: u64,
-    /// Things whose `retention^.0` deltas arrived, flipped or dropped this transaction: what their
-    /// settings judge is judged again at its end (`retention::settings_changed`).
-    pub settings_due: BTreeSet<Tid>,
     /// Commits named by some thing or by none since the last `Core::judge_names` (`Core::name`,
     /// `Core::unname`): judged again by the keep rule there.
     pub names_moved: BTreeSet<CommitId>,
@@ -2036,7 +2033,6 @@ impl Core {
             names_moved: _,
             learned_due: _,
             refold: _,
-            settings_due: _,
             gone_dirty: _,
             brought: _,
             entered: _,
@@ -2364,7 +2360,6 @@ impl Core {
             tree_roots: memo::Memo::new("tree roots"),
             reach_log: Vec::new(),
             timer_floor: 0,
-            settings_due: BTreeSet::new(),
             names_moved: BTreeSet::new(),
             learned_due: BTreeMap::new(),
             refold: BTreeSet::new(),
@@ -2513,8 +2508,6 @@ impl Core {
         let now = missing_of(&m);
         self.index_missing(&id, &had, &now);
         self.index_own(&id, &m, true);
-        // a setting gone (purged) is no setting (`validity::settings`)
-        let gone_settings: Vec<Tid> = m.view.aspects.iter().enumerate().filter(|(ai, a)| a.ak.as_str() == osis_commit::retention::RETENTION && self.ix.commits.get(&id).is_some_and(|o| o.own_gone(*ai) != m.own_gone(*ai))).map(|(_, a)| a.tid).collect();
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
         self.touches.note(&id, &m);
@@ -2533,9 +2526,6 @@ impl Core {
             self.judge_gives(from);
         }
         self.addenda_moved(&id, &addenda);
-        for t in gone_settings {
-            crate::apply::validity::setting_moved(self, &t);
-        }
         self.update_timelines();
     }
 
@@ -2630,7 +2620,6 @@ impl Core {
     /// Re-indexes which parts of commit `id` are invalid here (call after setting `Meta::valid`).
     pub fn index_validity(&mut self, id: &CommitId) {
         let Some(m) = self.st.ix.commits.get(id) else { return };
-        let mut settings = Vec::new();
         let mut addenda = Vec::new();
         for (ai, a) in m.view.aspects.iter().enumerate() {
             let k = (a.tid, a.ak.clone());
@@ -2640,13 +2629,6 @@ impl Core {
             if flipped && osis_schema::core_types::is_addenda(a.ak.as_str()) {
                 addenda.push(a.tid);
             }
-            // a flip of a setting may move its thing's current setting (`validity::setting_moved`)
-            if a.ak.as_str() == osis_commit::retention::RETENTION {
-                settings.push(a.tid);
-            }
-        }
-        for t in settings {
-            crate::apply::validity::setting_moved(self, &t);
         }
         if self.addenda_moved(id, &addenda) {
             self.update_timelines();
@@ -2680,7 +2662,6 @@ impl Core {
                 Some((p, s)) => drop(self.st.ix.retention.insert(t, p, s)),
                 None => crate::apply::validity::forget_setting(self, &t, id),
             }
-            crate::apply::validity::setting_moved(self, &t);
         }
     }
 
@@ -2923,15 +2904,8 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     // for what they list, and a drop no reason holds any more is fetched again; a memory
     // transaction acts on memory parts only
     r = then(r, || crate::retention::drops::settle(tx));
-    if !tx.core.settings_due.is_empty() {
-        // the new timelines walk rows dated by this transaction's joins and validity
-        // changes (a superseder turning invalid moves its victims' rows later), so the
-        // walk tells no body early
-        r = then(r, || crate::retention::leaving::date_due(tx));
-        r = then(r, || crate::retention::settings_changed(tx));
-    }
-    tx.core.settings_due.clear();
-    // each history cursor where its verdict stands (`retention::leaving`)
+    // each history cursor where its verdict stands, made or gone as its aspect turns dated or not
+    // (`retention::leaving`; again in step 5, after the rows are dated)
     r = then(r, || crate::retention::leaving::settle(tx));
     // what the steps above marked stale is judged, and the drops it moved acted on, in this
     // transaction

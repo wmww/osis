@@ -81,7 +81,7 @@ pub(crate) fn signal_bound(core: &State, h: &Header, a: &osis_commit::AspectEntr
 /// Whether part `ai` of `h` is a signal's past its keep bound at wall ms `now` (spec/history.md §7
 /// Signals): past every bound, so no read shows it and no copy of it is taken; only a setting
 /// heard later that puts it back in history (one stamped before it left) makes it missing again,
-/// fetched back (`settings_changed`).
+/// fetched back (the drop table).
 pub(crate) fn past_signal_bound(core: &Core, h: &Header, ai: usize, now: u64) -> bool {
     h.aspects.get(ai).filter(|a| a.ak.signal()).and_then(|a| signal_bound(core, h, a)).is_some_and(|t| t <= now)
 }
@@ -483,24 +483,6 @@ fn purged_unlisted(core: &Core, c: &CommitId, m: &crate::engine::Meta) -> bool {
 fn purge_unlisted(core: &Core, c: &CommitId, ai: usize) -> bool {
     let t = crate::engine::listing::purged_keep(core, c, ai);
     t < osis_commit::FOREVER && core.time.reached(t)
-}
-
-/// The things whose `retention^.0` settings arrived, flipped or dropped this transaction
-/// (`Core::settings_due`): what their settings judge is judged again (spec/history.md §3
-/// In history), from what is held, per aspect of the thing: the bodies that leave history or come
-/// back by the new timeline are told and marked (`leaving::settings_changed`: O(those bodies), no
-/// body read).
-pub(crate) fn settings_changed(tx: &mut Tx<'_>) -> Result<()> {
-    while let Some(t) = tx.core.settings_due.pop_first() {
-        let aspects: Vec<Ak> = tx.core.aspects_of(&t).map(|((_, a), _)| a.clone()).collect();
-        for ak in aspects {
-            if osis_commit::retention::fixed_purge_by(ak.as_str()).is_some() {
-                continue;
-            }
-            leaving::settings_changed(tx, &t, &ak)?;
-        }
-    }
-    Ok(())
 }
 
 /// Makes dropped part `ai` of `c` missing, as at a node that never received it: what its body
@@ -1778,10 +1760,13 @@ mod tests {
         lp.peers[0].engine.listen_commits(std::sync::Arc::new(move |y: &osis_base::Tid| *y == t));
         lp.peers[0].drain_events();
         let told = |lp: &mut LocalPeer| lp.peers[0].drain_events().into_iter().any(|e| matches!(e, crate::Event::Commits(ch) if ch.iter().any(|c| c.id == ids[0])));
-        osis_base::costs::take();
         let mut m = Mutation::new();
         let u = lp.peers[0].engine.new_thing(&mut m, me);
         m.set(u, &x, &Value::Int(1)).unwrap();
+        lp.peers[0].commit(m).unwrap();
+        osis_base::costs::take();
+        let mut m = Mutation::new();
+        m.set(u, &x, &Value::Int(2)).unwrap();
         lp.peers[0].commit(m).unwrap();
         let judged: u64 = osis_base::costs::take().iter().filter(|c| c.0 == "leaving: judged").map(|c| c.2).sum();
         assert_eq!(judged, 0, "a write elsewhere judges no cursor");
