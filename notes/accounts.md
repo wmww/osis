@@ -94,7 +94,7 @@ Kept so a later look at hiding nodes starts ahead (once built; code in git histo
 
 ## Why the account is shaped so
 - **Home is A itself**, not a thing minted with A. Home is by convention the mint admin of what the user makes; A already is one, with A's members as home's members, so home falls out with no extra thing, pointer or first-entry case. A separate home would add a thing and a pointer and buy only sharing home without sharing the account, which a separate realm gives (notes/write-path.md §3: granting a role on home is granting the account). The spec names no home: it is the schema's. A home thing admined and referenced by A can be added later if a reason shows.
-- **The node thing and the node root are two things.** A node thing holding the node's strongs would make its sync unit the node's whole readable closure (its keys open A and all A reaches), so every node would log every commit once more under its own unit. Split, the node thing's unit is itself alone and the node root stays local.
+- **The node thing and the node root are two things**, though no unit rule needs it: N's thing unit is N alone, and a stub of N shows its role entries only. Merging them is studied in issues/vision-inconsistencies.md (A node's role).
 - **A minted with N as mint admin**, made an actor at once (a key of its own would add a key nobody holds or a shared key; the record grant is an ordinary removable admin grant).
 - **Sibling dialing by `dial.0` on any thing** not a dial list of siblings: the general rule costs no more than the special one.
 - **Link keys keep seed-derived secrets**, named as the one special case (a bearer secret must open K from a store with nothing else): the record's field 3 marks the link key.
