@@ -214,10 +214,10 @@ pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
 /// steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them first and prints the shrunk script.
 pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, usize, usize) {
     use osis::internals::base::testenv;
-    let mut w = world(seed, nodes);
     let mut pick = testenv::picker(testenv::seed_at(&[seed, 1]));
     let mut played = Vec::new();
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let mut w = world(seed, nodes);
         for _ in 0..steps {
             let s = draw(&w, &mut pick);
             played.push(s.clone());
@@ -225,12 +225,18 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> (usize, usize, usize, u
         }
         w.quiet();
         w.check();
-    }));
-    let Err(p) = r else {
         let by_locator = w.log.things.iter().map(|(t, _)| w.readers(t).into_iter().filter(|i| w.reached(t, *i) && !w.reached_by(t, *i, false)).count()).sum();
         // nodes put on a side of a fork beside its parties
         let sided = w.log.sides.values().map(|s| s.len() - 2).sum();
-        return (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes, by_locator, sided);
+        let r = (w.log.after_removal.len(), w.log.superseded.len(), w.log.failed_writes, by_locator, sided);
+        // the nodes' end checks (index, verdicts, rows) run as they close: a failure there is
+        // the history's too, printed and shrunk
+        drop(w);
+        r
+    }));
+    let p = match r {
+        Ok(r) => return r,
+        Err(p) => p,
     };
     let msg = testenv::panic_message(&*p).to_string();
     let class = testenv::failure_class(&msg);
