@@ -1110,7 +1110,7 @@ mod tests {
     use crate::local_peer::LocalPeer;
     use osis_base::{Ak, Value, Time};
 
-    // spec: none (internal: notes/engine-store.md, the commit record and meta row). Every part
+    // notes/engine-store.md, the commit record and meta row. Every part
     // state and the repair mark are stored as the record head and the meta row's bits and read
     // back as they were, but `Missing::ToFetch`, a memory commit's mark, which no store keeps.
     #[test]

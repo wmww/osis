@@ -371,7 +371,7 @@ fn purge_classes() {
     }
 }
 
-// spec: none (diagnostic): an embedded source that does not parse panics at its first use,
+// An embedded source that does not parse panics at its first use,
 // naming its file and line, not as every write through it refused far away.
 #[test]
 fn an_embedded_schema_that_does_not_parse_names_its_line() {

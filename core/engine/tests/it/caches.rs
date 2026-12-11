@@ -43,7 +43,7 @@ fn reopen_same(e: &mut Engine, at: &str) {
     assert_eq!(e.perm_digest(true), perm, "{at}: from scratch");
 }
 
-// spec: none (rebuildable caches): a truncated, garbled or missing `node/perm` row, an index
+// A truncated, garbled or missing `node/perm` row, an index
 // tagged with other rules (its states joined so) or a row that does not decode, each make the
 // open evaluate anew from the commit records: what the node had (an invalid part included, its
 // state joined again), the rows saved again for the next open
@@ -91,7 +91,7 @@ fn damaged_caches_are_rebuilt() {
     }
 }
 
-// spec: none (notes/engine.md, Stamps): a reload or rebuild of the indexes builds them anew, so
+// notes/engine.md, Stamps: a reload or rebuild of the indexes builds them anew, so
 // no answer kept of the old ones (`Engine::memo`) is taken for current afterwards
 #[test]
 fn a_reload_moves_every_read_of_the_indexes() {
@@ -156,7 +156,7 @@ fn new_things_between_opens_read_alike() {
     assert!(smaller, "no new thing below the saved root");
 }
 
-// spec/commits.md §4 (applies in one storage transaction): all or none; spec: none (rebuildable caches): a crash at any durable write
+// spec/commits.md §4 (applies in one storage transaction): all or none. A crash at any durable write
 // of a content commit and then of grant writes, then open: the open computes what a rebuild of
 // what landed computes
 #[test]

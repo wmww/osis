@@ -914,7 +914,6 @@ mod tests {
         assert_eq!(on_t(&read(&w, control("rank-least-need")), R), Admin(5));
     }
 
-    // spec: none (the search)
     #[test]
     #[ignore = "property"]
     fn rank_worlds_hold_plain() {
@@ -924,7 +923,6 @@ mod tests {
         assert!(st.get("backdated later acts") > 0 && st.get("honest worlds where rank acted") > 0);
     }
 
-    // spec: none (the controls)
     #[test]
     #[ignore = "property"]
     fn each_rank_control_fails_plain() {

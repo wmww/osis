@@ -198,7 +198,7 @@ pub(crate) fn range(m: Option<&Rows>, start: &[u8], end: Option<&[u8]>, limit: u
 mod tests {
     use super::*;
 
-    // spec: none (the store's own). A key in both pages reads once, as memory holds it, either
+    // A key in both pages reads once, as memory holds it, either
     // direction.
     #[test]
     fn memory_wins_a_key_both_hold() {

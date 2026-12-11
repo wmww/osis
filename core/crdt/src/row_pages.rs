@@ -637,7 +637,7 @@ mod tests {
     use super::*;
     use crate::held::MemRows;
 
-    /// spec: none (internal: how a node stores an index's rows). `pack` gives back its input
+    /// How a node stores an index's rows. `pack` gives back its input
     /// through `unpack` for random and repeating bytes and shrinks repeats; damaged or random bytes
     /// are an error as a page, never a panic.
     #[test]
@@ -670,7 +670,7 @@ mod tests {
         assert!(pack(&repeating).len() < 200, "{} B", pack(&repeating).len());
     }
 
-    /// spec: none (internal). A page's rows decode only in strictly rising key order: one out of
+    /// A page's rows decode only in strictly rising key order: one out of
     /// order or repeated is corrupt, not a row dropped or overwritten.
     #[test]
     fn page_rows_out_of_order_are_corrupt() {
@@ -710,7 +710,7 @@ mod tests {
         }
     }
 
-    /// spec: none (internal: how a node stores an index's rows). Random puts, deletes and scans
+    /// How a node stores an index's rows. Random puts, deletes and scans
     /// both ways read as an unpaged store's, through one page cache kept across `PagedRows`
     /// (as a transaction keeps it) or a fresh one, a change sometimes dropped unflushed, with
     /// keys sharing prefixes of up to three pages' chunks; pages stay under the bound (but a lone row over it), no page is left once

@@ -32,4 +32,4 @@ Independent oracles: written from spec/ (never from code), never depended on by 
 - **Judgment vectors** (`judgment/`, generated in osis-engine `tests/it/judgment.rs`): bodies, secrets, clock and order in; validity, holdings, covers, rosters, state digests out; each case replayed on a fresh engine.
 
 ## Fuzzing (core/test/fuzz/, outside the workspace)
-core/test/fuzz/README.md: running, targets, crash handling. A target per parser of peer or disk bytes; a crash becomes a regression test in its crate citing its spec section and `fuzz: <target>`. Library crates deny `unwrap_used`, `expect_used`, `panic` and `indexing_slicing`; fuzzing runs with overflow checks on.
+core/test/fuzz/README.md: running, targets, crash handling. A target per parser of peer or disk bytes; a crash becomes a regression test in its crate naming `fuzz: <target>`. Library crates deny `unwrap_used`, `expect_used`, `panic` and `indexing_slicing`; fuzzing runs with overflow checks on.

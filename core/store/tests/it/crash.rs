@@ -219,7 +219,7 @@ proptest! {
     }
 }
 
-// spec: none (root storage rule: MemoryRoot keeps only the current record)
+// Root storage rule: MemoryRoot keeps only the current record
 #[test]
 fn memory_root_replaces() {
     let mut r = MemoryRoot::new();

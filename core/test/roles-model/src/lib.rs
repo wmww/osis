@@ -197,7 +197,6 @@ pub(crate) fn env_u64(k: &str) -> Option<u64> {
 mod stride_tests {
     use super::*;
 
-    // spec: none (the search runner)
     #[test]
     fn a_stride_sharing_a_factor_with_the_family_is_refused() {
         // dimensions 2 and 3: stride 2 holds the first at 0, stride 3 the second at two values

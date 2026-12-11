@@ -352,7 +352,7 @@ mod tests {
         assert_eq!(lp.peers[2].engine.get(&t, &ak).unwrap(), Some(Value::Int(2)), "the reader holds the writer's write");
     }
 
-    // spec: none (internal): the wall clock goes back with nothing read since. A follow
+    // The wall clock goes back with nothing read since. A follow
     // judges at now, so no read inside it moves the memo clock and leaves the certificates
     // derived before it stale (failed: judged at the clock as last set, the first read of a
     // derivation set it back and the certificates followed differed from those derived anew).

@@ -284,7 +284,7 @@ mod tests {
 
     // notes/snapshot-reads-design.md, Principle: a view reads the engine as one writer step left
     // it, whatever commits after, and runs while the writer is mid-transaction holding the store
-    // of blobs (its reads take no lock the writer's transaction holds). spec: none (internal).
+    // of blobs (its reads take no lock the writer's transaction holds).
     #[test]
     fn a_view_reads_its_step_while_the_writer_is_mid_transaction() {
         let (mut lp, t) = world();
@@ -352,7 +352,7 @@ mod tests {
     // notes/engine.md, The time inside a judgement: a read judges at the later of the wall clock
     // and the writer's time of the state it reads: a role past its `until` reads as ended before
     // the writer steps, and one the writer saw end is not read back once the wall clock goes
-    // back, on a view or through the engine. spec: none (internal).
+    // back, on a view or through the engine.
     #[test]
     fn a_read_judges_no_earlier_than_the_writer_of_its_state() {
         let (mut lp, t) = world();
@@ -378,7 +378,7 @@ mod tests {
     // notes/snapshot-reads-design.md, Who may keep what: a read at a view decoding a commit
     // record written since keeps nothing under the record's live stamp, so the writer never takes
     // the bytes the view read (debug builds check a kept decode against the stored record at its
-    // first hit). spec: none (internal).
+    // first hit).
     #[test]
     fn a_view_keeps_no_decode_of_a_record_written_since() {
         let (mut lp, t) = world();
@@ -403,7 +403,7 @@ mod tests {
     }
 
     // notes/principles.md, Check scaling: a value read on a view does the same work whatever
-    // the node holds besides (n and 10n other commits). spec: none (cost).
+    // the node holds besides (n and 10n other commits).
     #[test]
     fn a_read_on_a_view_costs_the_same_at_n_and_10n() {
         let work = |n: i64| {

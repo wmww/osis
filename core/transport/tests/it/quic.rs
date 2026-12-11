@@ -98,7 +98,7 @@ fn quic_large_transfer() {
     });
 }
 
-// spec: none (URL dispatch: other schemes are not this transport's)
+// URL dispatch: other schemes are not this transport's
 #[test]
 fn quic_unknown_scheme() {
     rt().block_on(async {

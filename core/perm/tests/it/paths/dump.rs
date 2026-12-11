@@ -3,7 +3,6 @@
 //! time, a grant write trusted and put aside, forks), written one line per world to
 //! `OSIS_DUMP`, so a build before a rewrite of the walk and the build after it can be diffed; the
 //! requests' rights hash in a column of their own.
-//! spec: none (test infrastructure: a comparison of two builds).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::incremental::reading;

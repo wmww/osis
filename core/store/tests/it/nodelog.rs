@@ -1,5 +1,5 @@
-//! spec: none (the node log's layout is the store's own; spec/sync-streams.md §3,
-//! and core/test/tla/net/README.md `SN_inc`, `SN_copies`, `SN_history` state its properties).
+//! The node log's layout is the store's own; spec/sync-streams.md §3 and
+//! core/test/tla/net/README.md (`SN_inc`, `SN_copies`, `SN_history`) state its properties.
 
 use crate::common::*;
 use osis_base::format::TOMBSTONE_LIFETIME_MS;

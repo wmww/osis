@@ -3149,7 +3149,7 @@ static KICK: osis_schema::StaticSchema = osis_schema::StaticSchema::new(
 );
 static KICK_SEQ: osis_schema::StaticSchema = osis_schema::StaticSchema::new("kick-seq.osis", "revision 1; purge_by(author, admin) aspect k:m.0: struct { text 0: string, marks 3: list<int> };\n");
 
-// spec: none (costs, notes/test-scale.md Scale; notes/chat.md): a kick that drops a kept aspect's
+// notes/test-scale.md Scale; notes/chat.md: a kick that drops a kept aspect's
 // newest writes reads its bodies only down to the newest valid one, a whole value of any
 // encoding as a scalar (`Fragment::settled_above`: nothing below it can change the state, a
 // sequence's records included), so the bodies a kick reads do not grow with the aspect's length;

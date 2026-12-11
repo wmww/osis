@@ -47,7 +47,7 @@ impl Eq for Secret32 {}
 mod tests {
     use super::*;
 
-    // spec: none (notes/architecture.md §3: Debug of secrets is redacted)
+    // notes/architecture.md §3: Debug of secrets is redacted
     #[test]
     fn debug_redacted() {
         let s = Secret32::from_bytes([0xab; 32]);

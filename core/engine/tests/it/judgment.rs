@@ -939,7 +939,7 @@ fn chainless_part_order() {
     }
 }
 
-// spec: none (a check of the judgment vectors): in every case, flipping its first own verdict
+// A check of the judgment vectors: in every case, flipping its first own verdict
 // makes the replay report that case; in some case of every file, so does dropping the last step
 // of its order (a step a user cannot see, such as a commit that waits or is refused, leaves the
 // judgment alone).

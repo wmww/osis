@@ -673,7 +673,7 @@ fn undo_absent_keeps_seen_other_write() {
 }
 
 /// `approx_bytes` (a memory bound's measure, not a spec rule): it grows with the content and
-/// stays within a small factor of the encoded size. spec: none (resource bound)
+/// stays within a small factor of the encoded size.
 #[test]
 fn approx_bytes_tracks_content() {
     let mut r = crate::testutil::rng(0);

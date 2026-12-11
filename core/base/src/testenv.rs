@@ -654,7 +654,7 @@ mod tests {
     }
 
     // `hung` answers true once after the job's mark, so a shrink's later candidates are not all
-    // ended at their first delivery (spec: none, test infrastructure)
+    // ended at their first delivery
     #[test]
     fn hung_answers_once_after_the_mark() {
         let ctx = std::sync::Arc::new(JobCtx { label: String::new(), hung: false.into(), traced: false.into(), ended: false.into(), last: std::sync::Mutex::new(None), began: std::sync::Mutex::new(None) });
@@ -669,7 +669,7 @@ mod tests {
 
     // a seed is hung by the CPU its thread used, not by the wall time it took (a starved seed
     // is not hung), or by using none at all (blocked); wall time only without a CPU clock
-    // (spec: none, test infrastructure)
+    //
     #[test]
     fn seed_hung_by_cpu_time() {
         let Some(clock) = thread_clock() else { return };
@@ -715,7 +715,7 @@ mod tests {
 
     // a seed's timeout counts per run: a shrink's candidates together past the limit, each
     // under it, are not hung; one candidate past it is; without a CPU clock, wall time per run
-    // (spec: none, test infrastructure)
+    //
     #[test]
     fn seed_timeout_counts_each_run_of_a_shrink() {
         let Some(clock) = thread_clock() else { return };
@@ -754,7 +754,7 @@ mod tests {
     }
 
     // a caller's `Cpu` counts the CPU of the threads par_map and run_jobs ran for it, nested,
-    // and a run_jobs summary carries it (spec: none, test infrastructure)
+    // and a run_jobs summary carries it
     #[test]
     fn cpu_counts_helper_threads() {
         if thread_clock().is_none() {
@@ -778,8 +778,7 @@ mod tests {
     }
 
     // a shrink counts its candidates and finds a planted failure's two steps among 40 in under
-    // a hundred, simpler forms included; a budget stops it with its progress (spec: none, test
-    // infrastructure)
+    // a hundred, simpler forms included; a budget stops it with its progress
     #[test]
     fn shrink_finds_a_planted_failure_in_few_candidates() {
         let steps: Vec<u32> = (0..40).collect();
@@ -798,7 +797,7 @@ mod tests {
     }
 
     // a failure's kind drops which node, list or id found it; a shrink keeps to the original's
-    // spec: none (test infrastructure): iterations' seeds never collide where `round * k + i`
+    // Iterations' seeds never collide where `round * k + i`
     // does (a grid wider than k), nor with a run's own seed
     #[test]
     fn seed_at_gives_each_iteration_its_own_seed() {
@@ -812,7 +811,7 @@ mod tests {
         assert!((0..64u64).all(|s| !seen.contains(&s)), "a derived seed is a plain run's seed");
     }
 
-    // kind: a candidate failing another check is not kept (spec: none, test infrastructure)
+    // kind: a candidate failing another check is not kept
     #[test]
     fn shrink_keeps_to_the_failures_kind() {
         assert_eq!(failure_class("node 2 reads thing 4 unlike the reference\n  left: 1"), "node # reads thing # unlike the reference");
@@ -839,8 +838,7 @@ mod tests {
     }
 
     // kind: two unwraps of one loop are two kinds, one unwrap failing at another step one; a
-    // shrink from the second unwrap's failure never settles on the first's (spec: none, test
-    // infrastructure)
+    // shrink from the second unwrap's failure never settles on the first's
     #[test]
     fn shrink_keeps_to_the_failures_site() {
         // 7 fails the first unwrap, 30 the second, each with the step it is at
@@ -862,7 +860,7 @@ mod tests {
     }
 
     // a failure's site is where its panic was raised on this thread: a rethrow keeps it, a panic
-    // caught and dropped before it gives way to it (spec: none, test infrastructure)
+    // caught and dropped before it gives way to it
     #[test]
     fn a_failure_is_where_its_panic_was_raised() {
         use std::panic::{catch_unwind, resume_unwind};
@@ -881,7 +879,7 @@ mod tests {
         }).expect("fails"));
     }
 
-    // a failing script offers its shrink variable only where it shrinks (spec: none, test infrastructure)
+    // a failing script offers its shrink variable only where it shrinks
     #[test]
     fn a_script_offers_to_shrink_only_inside_shrinking() {
         let shown = || {

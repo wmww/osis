@@ -1,5 +1,5 @@
-//! spec: none (the record's layout is the store's own; spec/sync-opens.md §3 and
-//! core/test/tla/net/ASSUMPTIONS.md: a record and the log are one durable unit).
+//! The record's layout is the store's own; spec/sync-opens.md §3 and
+//! core/test/tla/net/ASSUMPTIONS.md: a record and the log are one durable unit.
 
 use crate::common::*;
 use osis_base::Tid;
@@ -244,7 +244,7 @@ fn owned_rows_go_with_the_record_and_the_unit() {
     assert_eq!(t.records_total().unwrap(), 0);
 }
 
-// spec: none (notes/local-store.md, Stamps): a memo reading a module's rows, absent ones
+// notes/local-store.md, Stamps: a memo reading a module's rows, absent ones
 // included, holds while records are used (each use moves the record's LRU and thing rows): those
 // rows share no stamp table with the module rows
 #[test]
@@ -275,7 +275,7 @@ fn using_a_record_moves_no_reader_of_module_rows() {
     assert_eq!(runs(), 1, "a row read");
 }
 
-// spec: none (notes/local-store.md, Stamps): whether any record holds a row (`records_any_row`)
+// notes/local-store.md, Stamps: whether any record holds a row (`records_any_row`)
 // moves only as the answer can turn: a row put again with the same bytes, or another record's row
 // coming or going while one stands, runs no reader again, at n and 10n records holding it; the
 // row read as witness leaving does

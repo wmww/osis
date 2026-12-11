@@ -1375,7 +1375,7 @@ mod tests {
         b.dump().iter().filter(|(k, _)| k.first() == Some(&prefix)).count()
     }
 
-    // spec: none (internal). notes/local-store.md, Tables: a shape of 2..=65536 children and pages of 64 bytes or more.
+    // notes/local-store.md, Tables: a shape of 2..=65536 children and pages of 64 bytes or more.
     #[test]
     fn a_config_outside_its_shape_is_misuse() {
         let create = |arity, page_max| {
@@ -1388,7 +1388,7 @@ mod tests {
         assert!(create(2, 64).is_none() && create(65536, 64).is_none());
     }
 
-    // spec: none (internal). A key-tree node naming a child past its arity is corrupt, as is one naming a child twice.
+    // A key-tree node naming a child past its arity is corrupt, as is one naming a child twice.
     #[test]
     fn a_node_child_past_its_arity_is_corrupt() {
         let node = |i: &[u32]| {
@@ -1444,7 +1444,7 @@ mod tests {
         assert_eq!(p.read(99).unwrap(), None);
     }
 
-    // spec: none (internal). notes/local-store.md: the pointer row and the root record name one epoch; a root record of
+    // notes/local-store.md: the pointer row and the root record name one epoch; a root record of
     // another (one restored from elsewhere beside these rows) opens as corrupt.
     #[test]
     fn a_root_record_of_another_epoch_is_corrupt() {
@@ -1455,7 +1455,7 @@ mod tests {
         assert!(matches!(Pager::open(Box::new(b), Box::new(r), small()), Err(Error::Corrupt(_))));
     }
 
-    // spec: none (internal). notes/local-store.md: a spilled transaction rolled back takes the blobs it added, never one
+    // notes/local-store.md: a spilled transaction rolled back takes the blobs it added, never one
     // that was there before it (a content-addressed blob put again).
     #[test]
     fn a_rolled_back_spill_takes_only_the_blobs_it_added() {
@@ -1474,7 +1474,7 @@ mod tests {
         assert_eq!((p.txn_blob_len(&d, &old).unwrap(), p.txn_blob_len(&d, &new).unwrap()), (Some(10), None));
     }
 
-    // spec: none (internal). notes/local-store.md, Tables: the unit cache holds at most `unit_cache_bytes`, and no unit
+    // notes/local-store.md, Tables: the unit cache holds at most `unit_cache_bytes`, and no unit
     // above a quarter of it.
     #[test]
     fn the_unit_cache_holds_within_its_bytes() {
@@ -1516,7 +1516,7 @@ mod tests {
         assert_eq!(rows(&b, b'u'), 0, "a unit row left");
     }
 
-    // spec: none (internal). notes/local-store.md, Failed writes: a failed durable write, a
+    // notes/local-store.md, Failed writes: a failed durable write, a
     // spill's or a commit's, closes the store: every call fails `Broken` until it is opened again,
     // a commit whose outcome reads as not landed included.
     #[test]
@@ -1536,7 +1536,7 @@ mod tests {
         }
     }
 
-    // spec: none (internal). notes/local-store.md, Failed writes: a commit whose sync failed is
+    // notes/local-store.md, Failed writes: a commit whose sync failed is
     // `Unknown`, not the backend's error.
     #[test]
     fn a_commit_whose_sync_failed_is_unknown() {
@@ -1551,7 +1551,7 @@ mod tests {
         assert!(matches!(p.read(0), Err(Error::Broken)));
     }
 
-    // spec: none (internal). notes/local-store.md, Key tree: the node cache holds at most
+    // notes/local-store.md, Key tree: the node cache holds at most
     // `node_cache` decrypted nodes, emptied when full, however many a read walks.
     #[test]
     fn the_node_cache_holds_within_its_count() {
@@ -1628,7 +1628,7 @@ mod tests {
         assert_eq!(rows(&b, b'u'), 0);
     }
 
-    // spec: none (internal: notes/local-store.md, Key tree; notes/principles.md, Check scaling). A write rewrites its
+    // notes/local-store.md, Key tree; notes/principles.md, Check scaling. A write rewrites its
     // units and one path of the tree, as long as the slots need: a commit writing one unit seals
     // it, a node per level below the top and the top (and the old top, when it adds a level), at
     // every size, and a reopen reads every unit through the grown tree.
@@ -1739,7 +1739,7 @@ mod tests {
         assert_eq!(p.read(2).unwrap(), Some(vec![2; 40]));
     }
 
-    // spec: none (internal: notes/local-store.md, Savepoints). A savepoint's undo log holds one entry per slot and blob it touched, however often (a step
+    // notes/local-store.md, Savepoints. A savepoint's undo log holds one entry per slot and blob it touched, however often (a step
     // rewriting one page per op keeps one old copy, not one per op), and nested ones still
     // restore their own marks.
     #[test]

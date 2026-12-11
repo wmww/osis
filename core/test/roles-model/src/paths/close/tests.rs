@@ -147,7 +147,6 @@ fn close_worlds_hold_large() {
     assert_eq!(st.failures, 0, "{:?}", st.fail.first());
 }
 
-// spec: none (the controls)
 #[test]
 #[ignore = "property"]
 fn each_close_control_fails_plain() {

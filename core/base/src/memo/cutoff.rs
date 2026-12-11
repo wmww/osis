@@ -381,7 +381,7 @@ mod tests {
         Ok(at.unwrap_or(live) > 5)
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A read at
+    // notes/snapshot-reads-design.md, Derived values at a view. A read at
     // a view takes no row due at its publish, though refreshed since to the same value with its
     // stamp unmoved: it derives the key itself, over the view's input.
     #[test]
@@ -407,7 +407,7 @@ mod tests {
         assert!(c.follows(&2) && c.rows_held() == 2, "the writer's next refresh does");
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A row
+    // notes/snapshot-reads-design.md, Derived values at a view. A row
     // refreshed after a view to the same value over a later end moves its stamp: a read at the
     // view judging past the view's end does not take it.
     #[test]
@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(v.read(|| Cutoff::get_in(&mut (&m, &clock, Some(200)), |_| &c, &1, alive)), Ok(false), "past the view's end");
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Concurrency). Another thread's hold
+    // notes/snapshot-reads-design.md, Concurrency. Another thread's hold
     // of a cutoff's followers is waited for, not taken as a cycle; this thread's own is one.
     #[test]
     fn another_threads_hold_of_a_cutoff_is_waited_for() {
@@ -452,7 +452,7 @@ mod tests {
         assert!(cycle.is_err(), "this thread's own hold: a cycle");
     }
 
-    // spec: none (internal: notes/engine.md, Per-key rows). A row refreshed to the
+    // notes/engine.md, Per-key rows. A row refreshed to the
     // same value whose interval only starts later narrows in place: its readers keep their
     // answers; set back before the new start, a follower over it is due and a memo over it
     // derives again.
@@ -494,7 +494,7 @@ mod tests {
         assert_eq!(runs.get(), 1, "before the row's start: the reader derives again");
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). A reader of a key moves only when
+    // notes/engine.md, Derived values. A reader of a key moves only when
     // that key's value does, not when what it read moved to the same value; a failed derivation
     // is the answer and is tried again.
     #[test]
@@ -521,7 +521,7 @@ mod tests {
         assert_eq!(Cutoff::get_in(&mut &m, |_| &c, &3, |m, k| big(m, k)), Ok(true), "tried again");
     }
 
-    // spec: none (internal: notes/engine.md, Per-key rows). No reader holds over a row not yet
+    // notes/engine.md, Per-key rows. No reader holds over a row not yet
     // refreshed: a memo hit and an `Effects` key that read a row whose inputs moved count it
     // moved (the rerun's read refreshes it); a refresh before they are checked keeps the cutoff,
     // a row derived again to the same value moving neither.
@@ -567,7 +567,7 @@ mod tests {
         assert!(e.due().is_empty());
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A row
+    // notes/snapshot-reads-design.md, Derived values at a view. A row
     // holds over the times its derivation does, and its readers with it: past its end they
     // derive again with nothing written, and refreshed to the same value with an earlier end it
     // moves them, so none answers past that end.
@@ -597,7 +597,7 @@ mod tests {
         assert!(!other(&m, &clock), "past the row's end, with no write");
     }
 
-    // spec: none (internal): a refresh at its fixed point (`Quiet`) returns at once, yet a key
+    // A refresh at its fixed point (`Quiet`) returns at once, yet a key
     // wanted since is derived, and a write moves the rows again.
     #[test]
     fn a_quiet_cutoff_derives_what_came_since() {

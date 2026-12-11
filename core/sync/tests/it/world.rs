@@ -4,7 +4,7 @@ use crate::harness::{Seen, bare_pair, two_nodes};
 use osis_blob::Address;
 use osis_sync::{ConnId, Links, Out, apply};
 
-// spec: none (test harness): a world of two nodes, each with its account, runs to quiet: nothing
+// A world of two nodes, each with its account, runs to quiet: nothing
 // in flight, no wake within the horizon.
 #[test]
 fn two_nodes_run_to_quiet() {
@@ -16,7 +16,7 @@ fn two_nodes_run_to_quiet() {
     assert!(w.deliveries < 10, "an idle world does almost nothing: {} deliveries", w.deliveries);
 }
 
-// spec: none (test harness): each kind of output is carried out: a dial comes up at both ends (or
+// Each kind of output is carried out: a dial comes up at both ends (or
 // down at the dialer for a key nobody listens with), bytes reach the peer and the sender learns the
 // transport took them, a close reaches the peer, a wake ticks the node at its time.
 #[test]
@@ -47,7 +47,7 @@ fn every_output_reaches_the_network() {
     assert_eq!(w.seen, [Seen::Tick { node: 0, at }]);
 }
 
-// spec: none (notes/sync-driver.md, The step): a wake given as none cancels the one standing, so
+// notes/sync-driver.md, The step: a wake given as none cancels the one standing, so
 // a node that needs no wake is never ticked idle on an old one (its time moving on unasked).
 #[test]
 fn a_wake_of_none_cancels_the_standing_one() {
@@ -62,7 +62,7 @@ fn a_wake_of_none_cancels_the_standing_one() {
     assert!(w.seen.is_empty() && w.now() == before, "no tick: {:?}", w.seen);
 }
 
-// spec: none (test harness): a power loss starts the node's monotonic clock again from 0, as a
+// A power loss starts the node's monotonic clock again from 0, as a
 // process's is, while its wall clock and the other nodes' clocks run on; a wake asked on the
 // restarted clock ticks the node at that time.
 #[test]
@@ -103,7 +103,7 @@ impl Links for Record {
     }
 }
 
-// spec: none (sync's one place of outputs, notes/sync-driver.md, The step): sends and dials leave
+// Sync's one place of outputs, notes/sync-driver.md, The step: sends and dials leave
 // in the order made, closes after them, then one wake, the last given (none given: the wake left
 // as it was).
 #[test]
@@ -117,7 +117,7 @@ fn apply_orders_closes_and_the_wake_last() {
     assert_eq!(r.0, ["dial 3"]);
 }
 
-// spec: none (test harness): a script plays on a fixture copy; partitions, power loss (the node
+// A script plays on a fixture copy; partitions, power loss (the node
 // reopens over its disks) and time leave the world quiet and its nodes as they were.
 #[test]
 fn a_script_plays_on_a_fixture() {
@@ -131,7 +131,7 @@ fn a_script_plays_on_a_fixture() {
     assert!(w.engine(1).closure_holds(&a1) && w.engine(1).mint_admin(&a1) == Some(w.engine(1).tid()), "the reopened node holds the account it minted");
 }
 
-// spec: none (test harness): a shrink finds a planted failure among real steps in few candidates
+// A shrink finds a planted failure among real steps in few candidates
 // (counted, not timed): node 1 skewed and left off, among 20 steps that play on a fixture copy.
 #[test]
 fn a_shrink_finds_a_planted_failure_in_few_candidates() {
@@ -148,7 +148,7 @@ fn a_shrink_finds_a_planted_failure_in_few_candidates() {
     assert!(s.candidates < 60, "{} candidates", s.candidates);
 }
 
-// spec: none (test harness): the storm cap counts one run, a run being bounded in time by its
+// The storm cap counts one run, a run being bounded in time by its
 // horizon: a node powered off across runs is redialed through each (spec/sync-opens.md §1
 // Redial), which adds up past the cap over several runs with no run looping, and storms none.
 #[test]
@@ -163,7 +163,7 @@ fn the_storm_cap_counts_one_run() {
     assert!(w.deliveries > w.cap, "the runs together pass the cap: {} of {}", w.deliveries, w.cap);
 }
 
-// spec: none (test harness): a shrink candidate past its delivery cap stops and counts as not
+// A shrink candidate past its delivery cap stops and counts as not
 // failing (`capped`); under the cap it runs as ever, and a world's own lower cap still panics as
 // a storm, its message naming the cap and that it counts one run.
 #[test]
@@ -192,7 +192,7 @@ fn a_shrink_candidate_past_its_cap_does_not_fail() {
     assert!(m.contains(" stepped most (2 deliveries), its wake "), "the busiest node and its wake against the clock: {m}");
 }
 
-// spec: none (test harness): own commits nodes write with the clock standing are capped
+// Own commits nodes write with the clock standing are capped
 // (`WRITE_CAP`): duties writing without end fail at it, the message naming the cap; a script's
 // own writes count nothing.
 #[test]

@@ -96,7 +96,7 @@ fn table_edit_is_flat() {
 }
 
 
-// spec: none (internal: notes/local-store.md, Implementation). A table page is decoded once per
+// notes/local-store.md, Implementation. A table page is decoded once per
 // write of its unit: lookups after the first decode none, in a later transaction too; a write
 // decodes nothing of the pages it rewrites again, and the lookups after it nothing at all (the
 // pages written stay decoded).
@@ -128,7 +128,7 @@ fn a_table_page_is_decoded_once_per_write() {
     assert_eq!(gets(&mut s, &mut rng), 0, "pages a transaction wrote");
 }
 
-// spec: none (internal: notes/local-store.md, Key tree; notes/principles.md, Check scaling). A write seals the units
+// notes/local-store.md, Key tree; notes/principles.md, Check scaling. A write seals the units
 // it changed and one key tree path as tall as the store's slots need, at n and 10n rows: here a
 // changed value rewrites its leaf page, and the store's few dozen slots sit under the top alone.
 #[test]

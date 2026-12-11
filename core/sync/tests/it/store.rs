@@ -1214,7 +1214,7 @@ fn store_values_are_due_when_their_rows_move() {
     assert_eq!(heads.due(), [s.id], "a served path moved the head");
 }
 
-// spec: none (internal: notes/sync-store.md). The deposited index and the entry feed
+// notes/sync-store.md. The deposited index and the entry feed
 // follow every entry's flags: a deposit is listed until stamped or removed, durably; the feed
 // gives each entry added or changed, once per change.
 #[test]

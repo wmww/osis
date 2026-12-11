@@ -60,7 +60,7 @@ fn a_granted_thing_held_by_a_strong_syncs() {
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Read), "T's own unit");
 }
 
-// spec: none (debug dumps, notes/test-harnesses.md): after Bob holds Alice's grant, `unit_tids_of`
+// notes/test-harnesses.md: after Bob holds Alice's grant, `unit_tids_of`
 // shows each node syncing T's unit; `describe_commit` names Alice's next write on T and its
 // author, her node thing; `members_of` shows each node holding T's unit open to the other, and
 // `view` Alice's roster, that write, her syncing and her open member of T; the settle round

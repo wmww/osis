@@ -105,7 +105,7 @@ fn shredded_drops_rotate_once() {
     assert_eq!(t.scan_local(b"b/", b"", 100).unwrap(), vec![]);
 }
 
-// spec: none (node-local bookkeeping): `table_range_rev` gives a table's rows of a key range
+// `table_range_rev` gives a table's rows of a key range
 // greatest first, across leaves and the memory overlay, as a filter of the ascending range.
 #[test]
 fn table_rows_range_descending() {
@@ -131,7 +131,7 @@ fn table_rows_range_descending() {
     }
 }
 
-// spec: none (node-local bookkeeping); notes/local-store.md, Units: `*_local` records.
+// notes/local-store.md, Units: `*_local` records.
 #[test]
 fn local_records() {
     let (_dev, mut rng, mut s) = fresh(cfg());
@@ -169,7 +169,6 @@ fn blobs() {
     }
 }
 
-// spec: none (store lifecycle)
 #[test]
 fn lifecycle_errors() {
     let (b, r) = (MemoryBackend::new(), MemoryRoot::new());
@@ -184,7 +183,7 @@ fn lifecycle_errors() {
     assert!(matches!(t.put_aspect(&tid(1), &big_ak, &AspectUnit::default(), Shred::No), Err(Error::Misuse(_))));
 }
 
-// spec: none (internal: notes/local-store.md, Versions and rollback): a transaction that stores
+// notes/local-store.md, Versions and rollback: a transaction that stores
 // nothing (a read, or writes aborted before any spill) leaves the store's bytes as they would be
 // without it, so how many reads a node ran never shows in what it holds.
 #[test]
@@ -265,8 +264,7 @@ fn rollback_keeps_committed_blob() {
     }
 }
 
-// spec: none (store lifecycle: a crash at any write of create leaves a store that opens or can
-// be created again)
+// A crash at any write of create leaves a store that opens or can be created again
 #[test]
 fn crash_during_create() {
     for n in 0..4 {
@@ -788,7 +786,7 @@ fn savepoint_rollback_is_no_step() {
     }
 }
 
-// spec: none (internal: notes/local-store.md, Savepoints). What waited to spill under a
+// notes/local-store.md, Savepoints. What waited to spill under a
 // savepoint spills at the outermost release.
 #[test]
 fn savepoint_release_spills() {
@@ -803,7 +801,7 @@ fn savepoint_release_spills() {
     t.commit().unwrap();
 }
 
-// spec: none (internal: notes/local-store.md, Savepoints). Table pages a transaction changed
+// notes/local-store.md, Savepoints. Table pages a transaction changed
 // and keeps unencoded (`DirtyUnit::Page`) change again under a savepoint and roll back to it,
 // and removals of absent keys change nothing: what the transaction then reads, commits and
 // reopens is the model's.
@@ -848,7 +846,7 @@ fn unspilled_pages_roll_back_and_absent_removals_change_nothing() {
     assert_eq!(rows(&mut t), want, "reopened");
 }
 
-// spec: none (notes/local-store.md, Stamps): a memo reading the store holds until a row it read
+// notes/local-store.md, Stamps: a memo reading the store holds until a row it read
 // changes: a write, and the undo of one (a savepoint rolled back, an aborted transaction); a scan
 // moves with a row under its prefix, a table's read with a row of the table or its aspect's unit;
 // a row elsewhere moves nothing. A removal, a table dropped, a transaction set aside and
@@ -938,7 +936,7 @@ fn a_memo_over_the_store_moves_with_the_rows_it_read() {
     assert_eq!(memo.held(&0), None, "a failed commit");
 }
 
-// spec: none (notes/local-store.md, Stamps): a memo reading whether a blob is held (its length,
+// notes/local-store.md, Stamps: a memo reading whether a blob is held (its length,
 // its bytes) moves when it is put, deleted, or the delete is undone; another blob moves nothing.
 // A blob's presence read unstamped kept a sync judgement over a dropped copy (sync differential
 // seed 959507911307).
@@ -974,7 +972,7 @@ fn a_memo_over_a_blob_moves_as_it_comes_and_goes() {
     assert_eq!(ask(&mut t, 0), Some(4), "the delete undone");
 }
 
-// spec: none (internal: notes/engine-store.md, Aspect units). A thing's aspects are its units'
+// notes/engine-store.md, Aspect units. A thing's aspects are its units'
 // keys: memory and durable alike, in key order, a removed unit gone, a large state's listing
 // alike; across a reopen the durable ones.
 #[test]

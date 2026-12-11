@@ -119,7 +119,7 @@ fn socket_close_resets_queued() {
     assert_eq!(net.connections(), 0);
 }
 
-// spec: none (virtual timers fire by model time, never by wall time)
+// Virtual timers fire by model time, never by wall time
 #[test]
 fn virtual_sleep() {
     let net = Net::new(0);

@@ -4151,7 +4151,7 @@ mod tests {
         m.set(t, &Ak::new("t:reg.0").unwrap(), &Value::Str(v.into())).unwrap();
     }
 
-    // spec: none (engine internals). A read changes nothing (`Engine::read`): one that writes is
+    // A read changes nothing (`Engine::read`): one that writes is
     // caught (debug builds) rather than undone at every call.
     #[test]
     #[cfg(debug_assertions)]
@@ -4297,7 +4297,7 @@ mod tests {
         assert!(lp.peers[2].engine.core.ix.pending.is_empty());
     }
 
-    // spec: none (the local schema of an app AK, notes/data-model.md AKs): the highest
+    // The local schema of an app AK, notes/data-model.md AKs: the highest
     // version registered or written with types it, also after a restart; a stale registration
     // never downgrades it; an equal version registered again replaces it.
     #[test]

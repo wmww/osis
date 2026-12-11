@@ -2462,8 +2462,9 @@ mod tests {
         assert!(writes > 10, "{writes} writes");
         assert_eq!(mism, 0);
     }
-    // spec: none (local store paging, for notes/test-scale.md, Scale: a change costs O(change) at any
-    // depth; and spec/sync.md §2 Bounded input: no peer input causes unbounded work); notes/local-store.md (Units): a state with large collections inside map
+    // notes/test-scale.md, Scale: a change costs O(change) at any depth; spec/sync.md §2 Bounded
+    // input: no peer input causes unbounded work; notes/local-store.md (Units): a state with large
+    // collections inside map
     // entries pages each of them. Random edits, each made in a fresh session that loads only the
     // pages the edit touches (or everything where it does not fit), written page by page: a
     // whole load from the store always gives the reference state back, and reads by key in a
@@ -3246,7 +3247,7 @@ mod tests {
         received_kept(&mut txn, &unit, &mut st, delta);
     }
 
-    // spec: none (internal: notes/engine-paged.md, The work bound): however a hostile delta
+    // notes/engine-paged.md, The work bound: however a hostile delta
     // spreads its runs' work (many cheap runs, many just under the budget, one dearer than it,
     // rising), the runs go whole after at most the budget plus two runs; one dear run runs again.
     #[test]

@@ -86,7 +86,7 @@ pub fn cached<W: Send + 'static>(key: &str, build: impl FnOnce() -> W, copy: imp
 mod tests {
     use super::*;
 
-    // spec: none (internal: notes/test-harnesses.md, Copied worlds). Inside one copy a shared handle
+    // notes/test-harnesses.md, Copied worlds. Inside one copy a shared handle
     // maps to one new handle; outside, every remap is new; the copy shares nothing with the
     // original.
     #[test]

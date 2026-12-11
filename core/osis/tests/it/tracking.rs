@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Tracked reads and indexed dispatch (notes/api.md Watching, notes/fast-design.md): cost counted,
 //! never timed, on a `Dispatcher::Pump` node so what a commit dispatches runs on this thread.
-//! spec: none (API surface, notes/api.md).
 
 use crate::common::*;
 use osis::internals::Internals as _;

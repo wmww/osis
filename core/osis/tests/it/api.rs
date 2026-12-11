@@ -19,7 +19,6 @@ fn task(title: &str) -> Task {
 
 // notes/api.md Keys: a schema registered at run time types `Key` reads (reader defaults) and
 // validates writes; unknown AKs stay untyped.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn registered_schema_key() {
     let db = db(0);
@@ -70,7 +69,6 @@ fn ops_never_write_engine_aspects() {
 }
 
 // notes/api.md Writes: whole-value ops and every path op.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn write_ops() {
     let db = db(0);
@@ -144,7 +142,6 @@ fn write_ops() {
 
 // notes/api.md Writes, Footguns closed: `edit(base, new)` keeps a change made to another field
 // after the app read `base`; `set` of the same edited value writes that field back.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn edit_keeps_concurrent_change_set_clobbers() {
     let db = db(0);
@@ -216,7 +213,6 @@ fn aspects_past_the_bound_are_too_large() {
 // notes/api.md Errors: an engine error the API names is that error whatever call meets it (one
 // conversion, no call site): past a read's bound `TooLarge` with that bound, a revert needing
 // unkept content `NotUndoable`, a blob storage failure `Storage`; nothing else is one of these.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn engine_errors_map_to_their_api_error() {
     use osis::internals::{blob::Error as Data, engine::Error as E, RawCommitId};
@@ -558,7 +554,6 @@ fn stream_len_set_stream() {
 
 // notes/api.md Handle (close): close() from a callback fails at once (it would wait on the
 // dispatcher that runs it); from the app it returns once the node is closed.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn close() {
     let db = db(0);
@@ -580,7 +575,6 @@ fn close() {
 // notes/api.md Handle (close): close() tells the truth about the node. Another handle
 // keeps it open: `Close::StillOpen` at once, no error. A callback still running: close waits for it, then the
 // node is closed; a callback that kept a clone of its handle: StillOpen.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn close_waits_or_names_holders() {
     use std::sync::{Arc, Mutex};
@@ -694,7 +688,7 @@ fn aspects_agrees_with_reads_after_a_purge() {
     assert!(!db.aspects(t).unwrap().contains(&k));
 }
 
-// spec: none (client surface: notes/api.md Writes). The empty path is the whole value: each whole-value op there reads as the aspect's
+// notes/api.md Writes. The empty path is the whole value: each whole-value op there reads as the aspect's
 // own, the collection ops take it too
 #[test]
 fn the_empty_path_is_the_whole_value() {
@@ -729,7 +723,7 @@ fn the_empty_path_is_the_whole_value() {
     assert_eq!(db.at(t, osis::DynamicAspectKey::untyped(l)).get().unwrap(), Some(Value::Set([Value::Int(2)].into_iter().collect())));
 }
 
-// spec: none (client surface: notes/api.md Writes). One splice for a list and for text: replaces a range, an empty range inserts, no items delete
+// notes/api.md Writes. One splice for a list and for text: replaces a range, an empty range inserts, no items delete
 #[test]
 fn splice_lists_and_text() {
     let db = db(0);
@@ -760,7 +754,7 @@ fn splice_lists_and_text() {
     assert_eq!(db.at(t, example::BODY).get().unwrap().as_deref(), Some("goodbye world"));
 }
 
-// spec: none (client surface: notes/api.md Text editing sessions). Positions are addressed one way: a session at a path as at the aspect
+// notes/api.md Text editing sessions. Positions are addressed one way: a session at a path as at the aspect
 #[test]
 fn edit_text_by_position() {
     let db = db(0);
@@ -777,7 +771,7 @@ fn edit_text_by_position() {
     assert!(matches!(db.at(t, osis::DynamicAspectKey::untyped(k)).path(osis::p![]).edit_text(), Err(Error::Invalid(_))), "the whole aspect is no string");
 }
 
-// spec: none (API surface); notes/api.md Futures: what waits can go on any runtime's spawn
+// notes/api.md Futures: what waits can go on any runtime's spawn
 #[test]
 fn waiting_calls_are_send() {
     fn send<T: Send>(_: T) {}
@@ -794,7 +788,7 @@ fn waiting_calls_are_send() {
     let _ = all;
 }
 
-// spec: none (API surface); notes/api.md Reads: a key tells an app the shape of its values, recursive types included, with no schema in sight
+// notes/api.md Reads: a key tells an app the shape of its values, recursive types included, with no schema in sight
 #[test]
 fn value_type_describes_a_key_api_design() {
     use osis::ValueType as V;
@@ -840,7 +834,7 @@ aspect t:rec.0: rec;
     assert_eq!(key.default_purge_by(), osis::PurgeBy::Admin);
 }
 
-// spec: none (API surface); notes/api.md Commits: a commit's and a place's text form names what it was made from, an entry's or a commit's, and anything else is `Invalid`; a time's place names no commit and comes before what was written then; a place past the last time there is names the end, whichever way a page goes
+// notes/api.md Commits: a commit's and a place's text form names what it was made from, an entry's or a commit's, and anything else is `Invalid`; a time's place names no commit and comes before what was written then; a place past the last time there is names the end, whichever way a page goes
 #[test]
 fn commit_places_and_text_forms_api_design() {
     use osis::{CommitFrom as F, CommitPos as P, Time};
@@ -928,7 +922,7 @@ aspect t:when.0: stamp;
     }
 }
 
-// spec: none (API surface); notes/api-design.md No leaks: what a public signature shows can be named: a type in a public field or a call's error is exported
+// notes/api-design.md No leaks: what a public signature shows can be named: a type in a public field or a call's error is exported
 #[test]
 fn what_public_signatures_show_can_be_named_api_design() {
     let h = osis::History::Keep { until: osis::Time(0), after_replaced: std::time::Duration::ZERO };
@@ -962,7 +956,7 @@ fn from_now_grant_is_kept_until_a_grant_shows_everything() {
     assert!(matches!(db.grant(g, n, Role::Admin, opts(osis::Reads::FromNow)), Err(Error::Invalid(_))), "a holder reading what came before");
 }
 
-// spec: none (notes/api.md Errors; notes/local-store.md, Failed writes): a write whose storage fails at any
+// notes/api.md Errors; notes/local-store.md, Failed writes: a write whose storage fails at any
 // durable write (a failed write or a failed sync, of the engine's store or of the ciphertext store a
 // large value goes to) answers its outcome: `Ok` only if it landed, `Storage` only if it did not,
 // `OutcomeUnknown` only where a sync failed. The node is closed from then on (`Closed`); opened
@@ -1019,7 +1013,7 @@ fn a_write_failing_in_storage_answers_its_outcome_and_closes_the_node() {
     }
 }
 
-// spec: none (notes/api.md Errors): `add_client` mints its thing and lists it as a client in one
+// notes/api.md Errors: `add_client` mints its thing and lists it as a client in one
 // commit, so storage failing at any of its durable writes leaves both or neither: a call that
 // failed minted nothing, and calling it again mints one thing.
 #[test]

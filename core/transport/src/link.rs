@@ -264,7 +264,7 @@ mod tests {
         assert_eq!(taken, n as u64);
     }
 
-    // spec: none (driver policy): bytes the transport has not taken count against the cap; one run fits an empty queue
+    // Driver policy: bytes the transport has not taken count against the cap; one run fits an empty queue
     #[test]
     fn send_cap() {
         let (tx, _rx) = mpsc::unbounded_channel();

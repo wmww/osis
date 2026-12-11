@@ -301,7 +301,7 @@ mod tests {
         std::hint::black_box(());
     }
 
-    // spec: none (internal: notes/test-harnesses.md, Counting)
+    // notes/test-harnesses.md, Counting
     /// One thread stepping two nodes: each phase split by the node stepped, outside any node only
     /// the total; a span counts like a count.
     #[test]
@@ -331,7 +331,7 @@ mod tests {
         .unwrap();
     }
 
-    // spec: none (internal: notes/test-harnesses.md, Counting)
+    // notes/test-harnesses.md, Counting
     /// `by_caller` splits a phase by the functions calling the one that recorded it.
     #[test]
     fn counts_split_by_caller() {

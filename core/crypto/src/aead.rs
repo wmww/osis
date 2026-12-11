@@ -197,7 +197,7 @@ mod tests {
         assert_eq!(open(&key, &nonce, &ad, &ct[..10]), Err(Error::Decrypt));
     }
 
-    // spec: none (forensic test support): the unauthenticated first and last bytes are the
+    // The unauthenticated first and last bytes are the
     // plaintext's, at every length across block boundaries
     #[test]
     fn keystream_bytes_are_the_plaintexts() {

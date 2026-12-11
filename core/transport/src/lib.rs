@@ -249,7 +249,7 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    // spec: none (relay policy): full slots go to the source holding the most only while it holds
+    // Relay policy: full slots go to the source holding the most only while it holds
     // two more than the newcomer's; repeated arrivals end in equal shares
     #[test]
     fn evict_for_shares_fairly() {

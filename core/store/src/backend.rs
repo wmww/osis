@@ -181,7 +181,6 @@ pub(crate) fn blob_slice(blob: &[u8], offset: u64, len: usize) -> Vec<u8> {
 mod tests {
     use super::*;
 
-    // spec: none (backend helper)
     #[test]
     fn prefix_end_cases() {
         assert_eq!(prefix_end(b"ab"), Some(b"ac".to_vec()));

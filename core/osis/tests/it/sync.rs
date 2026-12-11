@@ -127,8 +127,8 @@ fn a_wait_on_a_thing_never_arrived_runs_on_unlisted() {
     assert!(!a.status().unwrap().units.contains_key(&never));
 }
 
-// spec: none (notes/sync-driver.md, Connection diagnostics: for a log, `osis serve`, `diag
-// --follow`): a node reports each connection up and closed, at both ends, and each failed dial
+// notes/sync-driver.md, Connection diagnostics (for a log, `osis serve`, `diag --follow`): a node
+// reports each connection up and closed, at both ends, and each failed dial
 // with its address and why.
 #[test]
 fn connections_and_failed_dials_are_diagnostics() {

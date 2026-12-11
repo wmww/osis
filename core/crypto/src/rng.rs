@@ -80,7 +80,7 @@ impl Drop for SeededRng {
 mod tests {
     use super::*;
 
-    // spec: none (notes/test-harnesses.md, Copied worlds): a copy goes on with the same stream,
+    // notes/test-harnesses.md, Copied worlds: a copy goes on with the same stream,
     // the original unmoved
     #[test]
     fn a_copy_goes_on_with_the_same_stream() {

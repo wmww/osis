@@ -461,7 +461,7 @@ async fn pipe(mut r: impl RecvStream, mut t: impl SendStream) {
     }
 }
 
-// spec: none (notes/networking.md, Implementation `P2p`: `dialer_limits`): a relay connection
+// notes/networking.md, Implementation `P2p`: `dialer_limits`: a relay connection
 // dialed ephemerally (a dial through the relay) lets the relay open no stream, so a hostile relay
 // a link names makes the dialer buffer nothing; a registration (dialed with its key) lets it
 // open the forwarded streams.
@@ -712,7 +712,7 @@ fn registration_refused() {
     assert!(matches!(r, Some(Some(Error::Unreachable(_)))), "{r:?}");
 }
 
-// spec: none (NAT model): mappings and filters behave as RFC 4787 describes
+// NAT model: mappings and filters behave as RFC 4787 describes
 #[test]
 fn nat_model() {
     let net = Net::new(0);

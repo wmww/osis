@@ -469,7 +469,7 @@ mod tests {
     }
     use osis_base::BlobId;
 
-    // spec: none (notes/local-store.md, Ciphertext store): a step rolled back keeps none of its
+    // notes/local-store.md, Ciphertext store: a step rolled back keeps none of its
     // releases and none of its holds; a committed release takes effect
     #[test]
     fn a_rolled_back_step_releases_nothing_and_holds_nothing() {

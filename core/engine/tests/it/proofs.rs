@@ -168,7 +168,7 @@ fn proofs(k: usize) -> (LocalPeer, Vec<(Claim, osis_blob::Certificates)>) {
     (lp, out)
 }
 
-// spec: none (internal: notes/engine.md, Derived values; spec/sync-opens.md §2 trials). A trial
+// notes/engine.md, Derived values; spec/sync-opens.md §2 trials. A trial
 // leaves no mark on what reads the node's state: each connection's proof, judged with copies
 // the verifier lacks, is judged once however often each is asked, at k and 10k connections, and
 // no trial moves another's answer.

@@ -166,7 +166,7 @@ fn ungeneric(sym: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    // spec: none (test support): `caller`'s frames are the repo's, short.
+    // `caller`'s frames are the repo's, short.
     #[test]
     fn frames_keep_the_repos_frames_short() {
         let bt = "   0: force_capture

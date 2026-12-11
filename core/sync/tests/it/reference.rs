@@ -205,7 +205,7 @@ fn a_holder_on_a_kept_things_roster_is_known_by_its_record() {
     assert_eq!(set.ids.get(&osis_engine::sync::Unit::kept(t)), Some(&osis_engine::sync::Holding::Unread), "node 2 keeps thing 1 in a blind store");
 }
 
-// spec: none (test harness: a write's outcome is unknown only when its store fails): node 3,
+// A write's outcome is unknown only when its store fails: node 3,
 // paired to node 0's account, removes node 2 before it holds the account's roles: the removal is
 // refused, and node 2 is of the account still (`history::unpair`), reading what node 3 makes.
 #[test]
@@ -244,7 +244,7 @@ fn a_unit_whose_stop_a_crash_cut_stops_after_the_restart() {
     assert_eq!(n, 0, "node 1 keeps entries under the thing it let go of");
 }
 
-// spec: none (test harness): a hand probe tells the engine copies apart (`osis_base::trace::copy`):
+// A hand probe tells the engine copies apart (`osis_base::trace::copy`):
 // a node the world hands out or steps is named by the world's number and its index, each
 // reference twin by the world's number and its account's, and a copy of a world is a world of
 // its own number.
@@ -395,7 +395,7 @@ fn a_thing_found_and_no_longer_readable_stays_a_stub() {
     assert_eq!(set.ids.get(&osis_engine::sync::Unit::thing(t)), Some(&osis_engine::sync::Holding::Stub), "node 0 follows thing 0 as a stub");
 }
 
-// spec: none (harness quiet check; issues/differential-classes.md, A caught-up reader lacks a must-hold body): node 1 makes thing 0
+// issues/differential-classes.md, A caught-up reader lacks a must-hold body: node 1 makes thing 0
 // readable by the public and pairs node 3; after a run it gives node 0's account read, node 3
 // rotates, node 1 lowers node 0's account to sync and powers off; node 0 then holds thing 0 by a
 // strong. At quiet a caught-up reader lacks bodies a holder must hold (`World` quiet check).
@@ -406,7 +406,7 @@ fn a_caught_up_reader_holds_every_must_hold_body() {
     holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Public, Reads), Pair(1), Run, Give(1, 0, Holder::Node(0), Reads), Rotate(3, 0), Lower(1, 0, Holder::Node(0), Syncs), PowerOff(1), Strong(0, None, 0)], String::new(), false);
 }
 
-// spec: none (harness quiet check; issues/differential-classes.md, A paired node holding no role on its account): node 1 pairs node
+// issues/differential-classes.md, A paired node holding no role on its account: node 1 pairs node
 // 3, whose device fails its 13th write. At quiet node 3 holds no role on its account.
 #[test]
 #[ignore = "issues/differential-classes.md"]
@@ -415,7 +415,7 @@ fn a_paired_node_whose_write_failed_holds_its_role() {
     holds_on(0, 2, 3, &[Pair(1), Disk(3, 13, Fail)], String::new(), false);
 }
 
-// spec: none (property: spec/overview.md Convergence; issues/differential-classes.md, A node reads a thing unlike the reference): node 0 makes thing 0,
+// spec/overview.md Convergence; issues/differential-classes.md, A node reads a thing unlike the reference: node 0 makes thing 0,
 // node 1 holds it by a strong, node 0 gives the public read; after a run node 0 removes node 2
 // from its account and writes thing 0. At quiet node 1 reads thing 0 unlike its account's twin.
 #[test]

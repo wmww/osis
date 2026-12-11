@@ -1,7 +1,7 @@
 //! Backlinks (notes/api.md Backlinks): the things whose current values reference a thing, read
 //! from the engine's reference index (notes/engine-refs.md) a page at a time, as the acting thing
-//! may read them, and live through the dispatcher as any value listener is. spec: none (a local
-//! read; the port's rows: notes/client-port.md).
+//! may read them, and live through the dispatcher as any value listener is. The port's rows:
+//! notes/client-port.md.
 
 use crate::error::Result;
 use crate::handle::{Osis, ReadOnly};

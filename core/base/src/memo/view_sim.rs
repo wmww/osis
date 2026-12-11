@@ -289,7 +289,7 @@ fn read_at(live: &Live, view: &Arc<Horizon>, w: &World, t: u64, q: Q) -> u32 {
     got
 }
 
-// spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). Reads at
+// notes/snapshot-reads-design.md, Derived values at a view. Reads at
 // views interleaved at random with the writer's writes, clock moves, refreshes, amends and
 // publishes each give what a fresh computation over the view's state at the read's time gives.
 #[test]

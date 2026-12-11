@@ -6,7 +6,7 @@ use osis::{Osis, Tid, Value, p};
 
 use crate::schemas::example;
 
-// spec: none (notes/api.md Keys): an app's generic helper over value aspects names `osis::ValueKey` alone, with or without a value type, and takes generated keys and `osis::DynamicAspectKey`
+// notes/api.md Keys: an app's generic helper over value aspects names `osis::ValueKey` alone, with or without a value type, and takes generated keys and `osis::DynamicAspectKey`
 #[test]
 fn a_generic_helper_names_value_key() {
     fn set_and_read<K: osis::ValueKey + Clone>(db: &Osis, t: Tid, k: K, v: &K::T) -> osis::Result<Option<K::T>> {
@@ -28,7 +28,7 @@ fn a_generic_helper_names_value_key() {
     assert_eq!(title_of(&db, t, example::TITLE).unwrap(), "x");
 }
 
-// spec: none (notes/api.md Writes): a backward range moves nothing and says so
+// notes/api.md Writes: a backward range moves nothing and says so
 #[test]
 fn a_backward_move_range_is_invalid() {
     let db = db(0);

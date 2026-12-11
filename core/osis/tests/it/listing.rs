@@ -196,7 +196,7 @@ fn a_purge_lists_no_part_that_had_left_the_listing() {
     assert!(got.len() == 1 && matches!(got[0], Body::Purged { .. }), "purged by author: c alone listed, as purged: {got:?}");
 }
 
-// spec: none (API surface); notes/api.md Commits (the commit): a commit writing two things lists at an aspect of one with
+// notes/api.md Commits (the commit): a commit writing two things lists at an aspect of one with
 // both parts; `at` decodes a part typed, a mismatching body reading `Held(None)` with a `Mismatch`
 // diagnostic; and `w.commit()` returns the commit as a listing then shows it.
 #[test]
@@ -372,7 +372,7 @@ fn purge_takes_no_setting_expiry() {
     assert!(got.commits.iter().any(|k| k.stamp.id == b && part(k, t, &msg()).body == Body::Purged { by: done.stamp.id, author: Some(db.author()) }), "{got:?}");
 }
 
-// spec: none (API surface); notes/api.md (the setting): `core::RETENTION` and the engine's `ct::RETENTION` are
+// notes/api.md (the setting): `core::RETENTION` and the engine's `ct::RETENTION` are
 // one aspect in one form, each reading what the other wrote; a `Duration` past what the store counts
 // is refused, not stored as something else; `History::FOREVER` stands; a `Keep` keeping nothing
 // is written as no history.

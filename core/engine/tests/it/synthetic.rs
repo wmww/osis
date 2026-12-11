@@ -6,7 +6,6 @@ use common::*;
 use osis_engine::Event;
 
 // notes/architecture.md §3: diagnostics are deduped.
-// spec: none (diagnostics are local, notes/architecture.md)
 #[test]
 fn diagnostics_deduped() {
     let mut lp = net(2, 0);

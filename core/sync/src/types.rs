@@ -274,7 +274,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::FromEngine;
 
-    // spec: none (the step's failure, notes/sync-driver.md Failures): a refusal a peer can
+    // notes/sync-driver.md Failures: a refusal a peer can
     // cause is its item's alone; only a store failure goes up
     #[test]
     fn an_isolated_refusal_is_its_items_unless_the_store_failed() {

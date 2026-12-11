@@ -267,7 +267,6 @@ mod tests {
     // Memory commits on a durable thing that are superseded, or whose last part vanishes, are
     // forgotten: every index (and perm's view) as if they had never applied, the state
     // too; the forgotten mark goes with the last body an undo could revert (`settle_forgotten`).
-    // spec: none (internal)
     #[test]
     fn forget_equals_never_indexed() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
@@ -398,7 +397,7 @@ mod tests {
 
     // notes/engine-store.md Aspect units: an aspect is listed (its unit) exactly while it has a
     // state. A durable and a memory value going at their expiry leave no unit, live or after a
-    // reload; the aspects that keep a state stay listed. spec: none (internal)
+    // reload; the aspects that keep a state stay listed.
     #[test]
     fn an_expired_state_leaves_no_unit() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));

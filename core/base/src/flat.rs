@@ -431,7 +431,7 @@ mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
 
-    // spec: none (internal: notes/snapshot-reads-design.md, The engine's state). A flattened set
+    // notes/snapshot-reads-design.md, The engine's state. A flattened set
     // map and nested map read as a `BTreeMap` of sets and of maps written alike: per key (`get`,
     // `of`, `contains`, a member range), by key range and whole, with keys past one node's worth
     // of entries so runs cross nodes.

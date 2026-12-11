@@ -275,8 +275,8 @@ fn undo_check(n: usize) -> [u64; 2] {
     [n1 - n0, noted() - n1]
 }
 
-// spec: none (internal: debug builds' check that an undone transaction left every container
-// marked undoable as it was, `memo::Undoable`). Its cost is per key a transaction wrote, not per
+// Debug builds' check that an undone transaction left every container marked undoable as it was
+// (`memo::Undoable`) costs per key a transaction wrote, not per
 // key the store or an index holds: an edit of a paged map of n and 10n entries, and a rolled-back
 // transaction writing 10 rows (each row noted, and its family's table whole).
 #[cfg(debug_assertions)]
@@ -1687,7 +1687,7 @@ fn open_role_reads(n: usize) -> u64 {
     cs.iter().filter(|c| c.0 == "commit read").map(|c| c.2).sum()
 }
 
-// spec: none (store layout, notes/engine-store.md `c/`: an open decodes no commit record): the role commits' signatures
+// notes/engine-store.md `c/`: an open decodes no commit record: the role commits' signatures
 // (`Indexes::role_sigs`) come with the header bytes an open reads, at n and 10n role commits.
 #[test]
 fn an_open_decodes_no_role_commit_record() {

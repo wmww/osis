@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 //! Watches, subscriptions, the dispatcher, diagnostics, two nodes (notes/api.md Watching,
 //! Diagnostics, Footguns closed).
-//! spec: none (API surface, notes/api.md).
 
 use osis::internals::Internals as _;
 use crate::common;

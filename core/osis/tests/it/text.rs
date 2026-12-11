@@ -1,6 +1,5 @@
 //! Text sessions follow their field, whoever writes it (notes/listener-design.md Text sessions;
 //! notes/api.md Text editing sessions), and a keystroke never waits for a save.
-//! spec: none (API surface, notes/api.md)
 
 use crate::common::*;
 use osis::{DynamicAspectKey, MemStore, Osis, Scope, TextSession, Tid, Value};

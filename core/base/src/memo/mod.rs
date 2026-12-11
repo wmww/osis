@@ -2186,7 +2186,7 @@ mod tests {
         names.map(|name| c.iter().filter(|x| x.0 == name).map(|x| x.2).sum())
     }
 
-    // spec: none (internal: notes/engine.md, Stamps). A scan outside any computation on this
+    // notes/engine.md, Stamps. A scan outside any computation on this
     // thread registers no prefix while a memo computes on another: a later write under it
     // stamps the key alone, as with nothing running elsewhere (a node's work is its own).
     #[test]
@@ -2210,7 +2210,7 @@ mod tests {
         assert_eq!(logged, 1, "the key's write alone");
     }
 
-    // spec: none (internal: notes/test-harnesses.md, Debug checks). An answer computed inside a
+    // notes/test-harnesses.md, Debug checks. An answer computed inside a
     // debug check (`costs::paused`) is not kept: the measured code's later ask runs it, so its
     // counts never follow when a check ran.
     #[test]
@@ -2223,7 +2223,7 @@ mod tests {
         assert_eq!(runs("test memo"), 1, "the measured ask ran it");
     }
 
-    // spec: none (internal: notes/test-harnesses.md, Debug checks). Inside debug checks an answer
+    // notes/test-harnesses.md, Debug checks. Inside debug checks an answer
     // is kept for checks: a check asking a chain of memos many times computes each once.
     #[test]
     fn a_debug_checks_answer_serves_later_checks() {
@@ -2239,14 +2239,14 @@ mod tests {
         assert_eq!(n.get(), 1, "the second check's ask is a hit");
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). A read kept is 32 bytes: every
+    // notes/engine.md, Derived values. A read kept is 32 bytes: every
     // memo entry, followed key and cutoff row keeps one per read for the life of what it follows.
     #[test]
     fn a_dep_is_32_bytes() {
         assert_eq!(std::mem::size_of::<Dep>(), 32);
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). A memo runs again exactly when
+    // notes/engine.md, Derived values. A memo runs again exactly when
     // something it read changed: a key it read, present or absent, or any key of a container it
     // walked; a write back to an earlier value counts as a change; another key's write does not.
     #[test]
@@ -2302,7 +2302,7 @@ mod tests {
         assert_eq!(runs("test has") + runs("test count"), 0, "no-op inserts and removals");
     }
 
-    // spec: none (internal: `Undoable`). An undone stretch leaves every stamp of an undoable
+    // `Undoable`. An undone stretch leaves every stamp of an undoable
     // container as it was: a memo kept from before (one key, the whole) holds through writes,
     // removals past a prune and a `wrote_all`, all undone, as does a memo computed inside the
     // stretch on a key it did not write; one that read a write of the stretch moves, and no
@@ -2345,7 +2345,7 @@ mod tests {
         assert_eq!(costs_of(["test one", "test whole"]), [1, 1], "kept");
     }
 
-    // spec: none (engine internals): a hit looks up the keys an answer read only in containers
+    // A hit looks up the keys an answer read only in containers
     // that changed since they last held; an unchanged one holds whole, a moved key in either
     // container runs it again, however often it was asked in between
     #[test]
@@ -2373,7 +2373,7 @@ mod tests {
         assert_eq!(runs("test pair"), 2, "a key read moved in one container, then in the other");
     }
 
-    // spec: none (internal: a count of follows is a function of the follower's history). A
+    // A count of follows is a function of the follower's history. A
     // fixed point (`Quiet`) breaks at any thread's write, so the follow runs; only this
     // thread's writes outside debug checks owe it (`holds_here`), so another thread's, or a
     // check's whose schedule other threads move, leave the count as it was.
@@ -2401,7 +2401,7 @@ mod tests {
         assert!(!Quiet::default().holds_here(true) && !quiet.holds_here(false));
     }
 
-    // spec: none (internal). A key present with no stamp of its own (there before the stamps
+    // A key present with no stamp of its own (there before the stamps
     // were, or since the container was stamped whole) is read at the absent stamp: its removal
     // moves what read it.
     #[test]
@@ -2422,7 +2422,7 @@ mod tests {
         assert!(!ask(&stamps), "the removal of a key read without a stamp");
     }
 
-    // spec: none (internal). A key read present with no stamp of its own (a store row there since
+    // A key read present with no stamp of its own (a store row there since
     // the open, or put back by an undo), then written and removed, never reads at the stamp its
     // first reader saw: that reader's answer moves, though one of another memo was asked between.
     #[test]
@@ -2446,7 +2446,7 @@ mod tests {
         assert_eq!(ask(&between), None);
     }
 
-    // spec: none (internal). A clock read whole holds its reader at that time alone; read until
+    // A clock read whole holds its reader at that time alone; read until
     // `t`, from the time read up to `t` (not a millisecond before), so a move back before that
     // time moves it. A memo's reads register no wake.
     #[test]
@@ -2470,7 +2470,7 @@ mod tests {
         assert_eq!(clock.next_wake(), None, "memos register no wake");
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Time is an input). A read judges at
+    // notes/snapshot-reads-design.md, Time is an input. A read judges at
     // its own time (`judging`) and writes nothing: an answer judged before an `until` misses
     // after it with no clock write, the writer's time and wakes stay as they were, and one
     // judged at an earlier time than the writer's sees that time.
@@ -2496,7 +2496,7 @@ mod tests {
         assert!(!ask(&clock), "an earlier time");
     }
 
-    // spec: none (internal). A reader of a horizon already reached keeps its answer as the clock
+    // A reader of a horizon already reached keeps its answer as the clock
     // moves on and moves when the clock goes back past it.
     #[test]
     fn a_reached_horizon_reader_moves_when_the_clock_goes_back() {
@@ -2520,7 +2520,7 @@ mod tests {
         assert_eq!(ran(), [1, 1]);
     }
 
-    // spec: none (internal). Debug builds compare a hit with a fresh run at the 1st, 4th, 16th,
+    // Debug builds compare a hit with a fresh run at the 1st, 4th, 16th,
     // ... hit after a change of a container it read, and at hits 16, 256, ... (`Checks`): a read
     // made without its stamp (`hidden`) is found once a container it read changes, and once the
     // answer is asked often while nothing it read changes.
@@ -2550,7 +2550,7 @@ mod tests {
         assert_eq!(failed, [false, false, false, false, false, false, false, false, false, true], "compared at its 16th hit, nothing it read changed");
     }
 
-    // spec: none (internal). A memo read inside another passes on what it read; a container
+    // A memo read inside another passes on what it read; a container
     // dropped holds nothing that read it; a memo drops answers that no longer hold as it grows.
     #[test]
     fn memos_nest_and_forget() {
@@ -2580,7 +2580,7 @@ mod tests {
         assert!(grow.len() <= 2, "answers that no longer hold are dropped: {}", grow.len());
     }
 
-    // spec: none (internal). A scan of a prefix moves with a write or removal of any key under it
+    // A scan of a prefix moves with a write or removal of any key under it
     // made after the scan, never with one elsewhere; a removal moves what read an absent key of
     // its bucket only.
     #[test]
@@ -2639,7 +2639,7 @@ mod tests {
         assert!(runs("test absent") > 0, "a prune moves the buckets");
     }
 
-    // spec: none (internal). `Stamped::update` hands its value over owned: a shared value it
+    // `Stamped::update` hands its value over owned: a shared value it
     // edits (`Arc::make_mut`) is edited in place, not copied whole at each edit.
     #[test]
     fn an_update_edits_a_shared_value_in_place() {
@@ -2663,7 +2663,7 @@ mod tests {
         Horizon::publish(Due::default())
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A read at
+    // notes/snapshot-reads-design.md, Derived values at a view. A read at
     // a view takes the writer's answer whose reads are all older than the view, and never one
     // over a write after it: it computes its own, over the view's values.
     #[test]
@@ -2685,7 +2685,7 @@ mod tests {
         assert_eq!(runs("test view"), 2);
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). What a
+    // notes/snapshot-reads-design.md, Derived values at a view. What a
     // read at a view computes over a write after it is valid at that view alone: the writer
     // never takes it, the view's next read does, a newer view's does not.
     #[test]
@@ -2707,7 +2707,7 @@ mod tests {
         assert_eq!(runs("test view only"), 0, "a newer view takes the writer's");
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A writer's
+    // notes/snapshot-reads-design.md, Derived values at a view. A writer's
     // `amend` patches only the entry it held: one kept since (a read's, once the held one
     // stopped holding at the writer's write) is left alone.
     #[test]
@@ -2731,7 +2731,7 @@ mod tests {
         assert_eq!(runs("test amend"), 0, "the entry held is patched");
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Derived values at a view). A prefix
+    // notes/snapshot-reads-design.md, Derived values at a view. A prefix
     // first read takes the container's whole stamp: read at a view after a write under it, the
     // scan is the view's alone, not one the writer could take as current.
     #[test]
@@ -2750,7 +2750,7 @@ mod tests {
         assert_eq!(memo.len(), 0, "kept for the view alone");
     }
 
-    // spec: none (internal: notes/engine.md, Stamps). Over random writes, removals, opens
+    // notes/engine.md, Stamps. Over random writes, removals, opens
     // (`wrote_all`: rows present with no stamp of their own), undos (a row put back, stamped as a
     // removal) and whole moves of keys sharing two buckets, and a `Stamped` map's inserts, removals
     // (of absent keys too) and updates (a no-op, an edit, a removal) over the same keys: a key's

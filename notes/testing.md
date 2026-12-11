@@ -17,7 +17,7 @@
 | build costs; time limits | notes/build.md, What things should cost; notes/time-limits.md |
 
 ## Principles
-- The spec is the oracle: each rule has a test that fails without it and cites its section (Conventions); a rule no test catches when planted off is listed in issues/untested-rules.md.
+- The spec is the oracle: each rule has a test that fails without it; a rule no test catches when planted off is listed in issues/untested-rules.md.
 - Determinism: seeded randomness, injected clocks, in-process transport. A failure is a seed; a flake is a bug. The default tests never sleep, assert on wall time or touch the network.
 - Peer bytes never panic: every parser is fuzzed; decoders take limits.
 - Models are independent oracles: the implementation never depends on them and they are never patched to match it.
@@ -64,7 +64,7 @@ TLA is not a release check: it runs by hand when TLA is touched.
 
 ## Conventions
 - **One test binary per crate**: `tests/it/main.rs` with a module per file, so a test's name is `<module>::<fn>`. Single-file crates (osis-base, osis-vectors, crdt-model) keep `tests/<file>.rs` (`--test cbor`, `--test vectors`, `--test props`). Nothing requires nextest, nightly or cargo-fuzz.
-- **Spec citations**: a test of a spec rule cites it right above its `#[test]`: `// spec/<file>.md §N[.M] (rule): <what>`, the rule a phrase of §N; a bare `§N` refers to the last file named in that comment, and a file's `//!` header citations stand for its tests citing none. A test of something the spec does not state names what it checks instead (a note, a promise id). Only tools/doc_refs.py checks a citation (a capitalised name after `§N` must be text there); `tools/spec_map.py` maps tests to sections by hand.
+- **Pointers in test comments** take the forms tools/doc_refs.py checks; a bare `§N` refers to the last spec file named in that comment.
 - **Ignored tests**: a property is named with a size word (notes/gate.md, The selection); a by-hand test says why (`#[ignore = "by hand: ..."]`); a known-failing reproducer is `#[ignore = "issues/<name>.md"] repro_*`. A default test stays within the `test` limit (notes/time-limits.md).
 - **Seeds are 0**: a test writes the behaviour it intends; a world or rng seed is 0, and a case the seed happened to reach is constructed (draw tids until one sorts as wanted). Distinct numbers stay only where distinctness is the point: node identities, opens of one store, rotations whose secrets must differ, seals that must not share a nonce. No test replays a pinned seed or a shrunk random script: a bug a random test finds becomes a new hand-written test holding only what triggers it (notes/principles.md, Never pin a seed), an ignored `repro_*` while its issue is open, or nothing. tools/policy.py `pinned_seeds` refuses a nonzero literal seed given to sync's harness worlds and histories.
 - **Store draws**: the store draws from the node's rng too, so how many it draws moves every later record id and session dot: a test whose outcome turns on two writes at one `ts`, on id order, on which of two connections a pair keeps (both dialing), or on a filter's false positive depends on draws. Construct the case, or check what the history shows (which dial stayed, the false positives counted) and compare like with like. Check by planting extra draws (`for _ in 0..k { let _ = Secret32::random(rng); }` at the top of `Pager::commit_inner`, k = 1..5) and, in osis-sync, with `OSIS_SYNC_SALT=1..k`.
@@ -90,7 +90,6 @@ Rules for every test change:
 - A generator does not steer around a known difference; a failure is a design question.
 - A differential finding becomes a hand-built test of the product rule it broke, on a fixture (notes/principles.md, Never pin a seed). A finding fixed in the oracle or the harness alone gets a corner test of the oracle's answer (notes/test-harnesses.md, Storms and oracle fixes): the gate's seeds need not reach the case, and a shrunk script is no test of it.
 - A test asserting an absence (nothing reaches a node, nothing is read) first asserts the presence that makes it meaningful (the node entered, read before): absence tests passed vacuously when entry broke.
-- A test comment citing the spec (a spec file, section and `;` pieces) must use text of that section for each `;` piece: policy's spec-anchor check refuses it otherwise.
 - A disabled oracle answers "no model", never panics: a panic in a shared check breaks every test that plays.
 - Before deleting a harness, every open issue whose replay uses it gets a minimal example (`#[ignore] repro_*` naming the issue) or a replay that survives the change.
 - A change that removes or adds tests updates the note describing them and compares the touched binaries' instruction counts before and after (notes/test-harnesses.md, Default-test cost). Only less work shortens the default tests.

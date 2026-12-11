@@ -598,7 +598,7 @@ mod tests {
         stretch.end(true);
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). A map's feed gives each key added
+    // notes/engine.md, Derived values. A map's feed gives each key added
     // since its last read, whatever wrote it: an insert, an upsert, a rollback
     // putting back a removed key; a change of a key present gives nothing.
     #[test]
@@ -625,7 +625,7 @@ mod tests {
         assert!(!m.contains_key(&5));
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). A rollback puts back the stamps
+    // notes/engine.md, Derived values. A rollback puts back the stamps
     // with the values: a memo and a follower settled before the write hold again (nothing they
     // read moved); a follower that settled on the written value is due, and settles back.
     #[test]
@@ -660,7 +660,7 @@ mod tests {
         assert!(during.settle(&1, || m.get(&1).copied()).is_some(), "back to the value before");
     }
 
-    // spec: none (internal: notes/engine.md, Atomic steps). What the running transaction changed
+    // notes/engine.md, Atomic steps. What the running transaction changed
     // (the persisted index's input): each key with its value at the last commit, a key changed
     // and changed back included; a commit forgets them; a set map's elements with whether each
     // was in.

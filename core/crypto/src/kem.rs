@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(rejected.len(), 14);
     }
 
-    // spec: none (notes/architecture.md §3: Debug of secrets redacted)
+    // notes/architecture.md §3: Debug of secrets redacted
     #[test]
     fn debug_redacted() {
         let k = KemSecret::derive(&Secret32::from_bytes([1; 32]));

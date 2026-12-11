@@ -389,7 +389,7 @@ mod tests {
         assert_ne!(own[..32], g1[..32]);
     }
 
-    // spec: none (notes/architecture.md §3: Debug of a private key shows only the public half)
+    // notes/architecture.md §3: Debug of a private key shows only the public half
     #[test]
     fn debug_redacted() {
         let sk = SigningSecret::from_seed(&Secret32::from_bytes([0xab; 32]));

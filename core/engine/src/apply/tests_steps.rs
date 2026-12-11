@@ -1,7 +1,7 @@
 //! Atomic steps (`Tx::step`): a step inside a transaction (one pending commit's apply, one part's
 //! judging, one removal's answer) is applied fully or not at all. A step that ran in full and then
 //! failed leaves the store and the in-memory state exactly as a run where it never ran.
-//! spec: none (internal: notes/engine.md, Atomic steps), unless a test cites more.
+//! notes/engine.md, Atomic steps.
 #![allow(clippy::unwrap_used, clippy::indexing_slicing)]
 
 use crate::engine::{Step, StepFault};

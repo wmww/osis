@@ -1833,7 +1833,7 @@ fn blocked_epoch_history_carries_nothing_new() {
     assert!(hist[&(Role::Read, g1)].earlier.contains_key(&f), "A's history at g1 lacks f");
 }
 
-// spec: none (internal: notes/engine.md, Derived values). A thing's epochs are derived when
+// notes/engine.md, Derived values. A thing's epochs are derived when
 // something they are read from changed, not per ask and not per commit held.
 #[test]
 fn epochs_are_derived_once_per_change_of_what_they_read() {

@@ -57,7 +57,7 @@ generated! {
     lan_announce => "lan/announce",
 }
 
-// spec: none (runner coverage): every subject has its test.
+// Runner coverage: every subject has its test.
 #[test]
 fn every_subject_has_a_test() {
     let mut hand: Vec<&str> = HAND_WRITTEN.iter().map(|h| h.0).collect();
@@ -70,7 +70,7 @@ fn every_subject_has_a_test() {
     assert_eq!(g, gen_, "generated! must list exactly subjects::GENERATED");
 }
 
-// spec: none (core/test/vectors/README.md, Files).
+// core/test/vectors/README.md, Files.
 #[test]
 fn format_round_trip() {
     let text = "subject: x\nspec: s\n\ncase: a\nspec: s\nhex: 00\n\ncase: b\nspec: s\npending: later\n";
@@ -80,7 +80,7 @@ fn format_round_trip() {
     assert!(osis_vectors::file::VecFile::parse("subject: x\n\ncase: a\nspec: s\n\ncase: a\nspec: s\n").is_err());
 }
 
-// spec: none (core/test/fuzz/README.md): every fuzz target but the `arbitrary`-driven ones gets
+// core/test/fuzz/README.md: every fuzz target but the `arbitrary`-driven ones gets
 // seeds, so a renamed subject or field cannot leave a corpus empty.
 #[test]
 fn every_fuzz_target_has_seeds() {

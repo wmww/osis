@@ -2,7 +2,7 @@
 //! One definition): commits added one at a time in any arrival order read as the walk of all of
 //! them from scratch, and each update's `Changed` names exactly the parts whose status changed
 //! and, per grant, the first key from which its history or its holder's close changed.
-//! spec: none (the walk's update path; its rules are those of spec/validity.md §1).
+//! The walk's update path; its rules are those of spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{input, rules, MODES};

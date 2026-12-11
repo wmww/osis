@@ -5,7 +5,7 @@ use crate::common;
 
 use osis_transport::*;
 
-// spec: none (reconnect policy): delays grow to the cap, jitter stays in [d/2, d], same seed same delays.
+// Reconnect policy: delays grow to the cap, jitter stays in [d/2, d], same seed same delays.
 #[test]
 fn backoff_grows_and_is_seeded() {
     let mut b = Backoff::with(100, 3000, 0);

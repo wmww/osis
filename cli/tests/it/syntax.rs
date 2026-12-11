@@ -1,6 +1,5 @@
 //! The text forms and the JSON mapping (notes/cli.md Value syntax, JSON
 //! mapping): every value prints one way and reads back, numbered or named.
-//! spec: none (client surface).
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use osis::{Tid, Value};

@@ -20,7 +20,6 @@ pub fn decode(s: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
-    // spec: none (text helper)
     #[test]
     fn hex_round_trip() {
         assert_eq!(super::encode(&[0, 0xab, 0x7f]), "00ab7f");

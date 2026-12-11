@@ -84,8 +84,8 @@ fn runs() -> Vec<(&'static str, u64)> {
     osis_base::costs::take().into_iter().map(|(k, _, n)| (k, n)).collect()
 }
 
-// spec: none (internal: notes/test-harnesses.md, Copied worlds and Skips that miss;
-// spec/overview.md, Determinism: what a node reads and holds is a function of its data). A copied world
+// notes/test-harnesses.md, Copied worlds and Skips that miss; spec/overview.md, Determinism: what
+// a node reads and holds is a function of its data. A copied world
 // goes on exactly as the original: the same further steps make the same commits, reads, indexes,
 // timelines, events, stored bytes and memo runs. So does a copy whose skips on process-wide
 // writes miss at random (`memo::missing_skips`, as other threads' writes make them): a skip
@@ -113,7 +113,7 @@ fn a_copied_world_goes_on_as_the_original() {
     assert_eq!(seen, observe(&mut missing, t), "skips missing: after the same steps");
 }
 
-// spec: none (internal: notes/test-harnesses.md, Copied worlds). A copy shares nothing with its
+// notes/test-harnesses.md, Copied worlds. A copy shares nothing with its
 // original: writes and fault plans of either leave the other as it was.
 #[test]
 fn a_copy_shares_nothing() {

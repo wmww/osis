@@ -1,4 +1,4 @@
-//! The NAT model of the in-process net (`mem`; a test network, spec: none): hosts with IP addresses, some
+//! The NAT model of the in-process net (`mem`; a test network): hosts with IP addresses, some
 //! behind NATs (RFC 4787 mapping and filtering behaviour), and UDP sockets (`MemUdp`, `MemSock`)
 //! whose dials, accepts and hole punches pass through them, for `p2p` over the in-process net.
 //!

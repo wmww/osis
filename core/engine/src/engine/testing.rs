@@ -1025,7 +1025,7 @@ mod tests {
     #![allow(clippy::unwrap_used)]
     use super::*;
 
-    // spec: none (test support): every index the check compares is named once, so none is
+    // Every index the check compares is named once, so none is
     // shadowed in `IndexDigest::tables` by a twin a merge left behind.
     #[test]
     fn index_tables_named_once() {
@@ -1035,7 +1035,7 @@ mod tests {
         assert_eq!(set.len(), names.len(), "{names:?}");
     }
 
-    // spec: none (test support): the index check's message names the differing table key and
+    // The index check's message names the differing table key and
     // shows that key's whole entry on each side, however long, and no other entry.
     #[test]
     fn first_diff_shows_the_differing_keys_whole_entry() {
@@ -1050,7 +1050,7 @@ mod tests {
         assert!(d.starts_with("index Table(\"versions\", \"b\"):") && d.ends_with("got  <none>"), "{d}");
     }
 
-    // spec: none (test support): every index is in `tables`, compared on its own in
+    // Every index is in `tables`, compared on its own in
     // `index_digest`, or listed here as left out of the check, so a new index is placed on purpose.
     #[test]
     fn every_index_is_placed_in_the_check() {
@@ -1074,7 +1074,7 @@ mod tests {
         assert_eq!(compared.len() + OWN.len() + LEFT_OUT.len(), super::super::INDEX_NAMES.len(), "a listed name that is no index");
     }
 
-    // spec: none (forensic test support): a section key planted on the device opens its section
+    // A section key planted on the device opens its section
     // in the attack (`Section::may_open_with` never rules out a real one), for sections of two
     // parts and of more parts than one CBOR head byte counts; without the key it stays shut.
     #[test]
@@ -1115,7 +1115,7 @@ mod tests {
         assert_eq!(tried, [2, 31], "each thing's creation and its aspects");
     }
 
-    // spec: none (forensic test support): a key that failed on a section in one attack still
+    // A key that failed on a section in one attack still
     // opens a section of the same commit at the same place in a later attack when that one was
     // sealed again under it (the attack's memo of failed tries is by a section's bytes).
     #[test]

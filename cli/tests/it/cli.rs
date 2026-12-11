@@ -2,7 +2,6 @@
 //! The `osis` binary run in-process (notes/cli.md Tests, default tests; one test spawns `serve`): commands over memory and
 //! temp-dir stores, exit codes per error category, `--json`, `write` scripts, named
 //! keys with a schema. No network, no sleeps.
-//! spec: none (client surface: notes/cli.md).
 
 use clap::CommandFactory;
 use osis::{MemStore, Store};

@@ -396,7 +396,6 @@ mod tests {
 
     /// notes/snapshot-reads-design.md, The store view: a blob read on a view takes no lock an
     /// engine transaction holds, and reads the blobs as the commit before the view left them.
-    /// spec: none (a local store).
     #[test]
     fn a_view_reads_while_a_transaction_holds_the_store() {
         let area = BlobArea::memory().unwrap();
@@ -421,8 +420,7 @@ mod tests {
     }
 
     /// A note's row is the bytes the hand-written encoder gave (counts, held, released,
-    /// forgotten IDs, made and unmade IDs with lengths), and decodes back. spec: none (a local
-    /// record).
+    /// forgotten IDs, made and unmade IDs with lengths), and decodes back.
     #[test]
     fn note_row_bytes() {
         let n = Note { seq: 7, holds: vec![BlobId([1; 32])], releases: vec![BlobId([2; 32]), BlobId([3; 32])], forgot: vec![BlobId([4; 32])], made: vec![(BlobId([5; 32]), 9)], unmade: vec![(BlobId([6; 32]), 10)] };

@@ -1,7 +1,6 @@
 //! A handle on a real runtime (notes/api.md Handle and lifecycle; `Runtime::Own`, `Runtime::Tokio`):
 //! close and reopen, stores in use or unwritable, `keep_alive`, a text session's idle commit,
 //! and the client socket's directory rules. Real timers run here; no assert is on wall time.
-//! spec: none (API surface, notes/api.md)
 
 use crate::common::*;
 use osis::{Error, Osis, Runtime, Store, Value};

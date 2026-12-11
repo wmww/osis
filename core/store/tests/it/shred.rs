@@ -89,7 +89,7 @@ fn shredded_content_is_unrecoverable() {
     assert!(dev.backend.history().iter().all(|(k, v)| !contains(k, marker) && !contains(v, marker)));
 }
 
-// spec: none (forensic test support): the record of which key sealed each row
+// The record of which key sealed each row
 // (`Evidence::sealed`) changes only the keys the attack tries, never what it recovers: with it,
 // without it and with every note wrong (a key the attacker holds, or one it does not) the
 // attack recovers the same, while the content is live and once shredded

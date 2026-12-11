@@ -495,7 +495,7 @@ pub fn attack(ev: &Evidence, ciphers: Option<&Ciphers>) -> Vec<Recovered> {
 mod tests {
     use super::*;
 
-    // spec: none (forensic test support): the sliding count finds exactly the windows of at
+    // The sliding count finds exactly the windows of at
     // least `KEY_MIN_DISTINCT` distinct byte values, in order
     #[test]
     fn random_windows_are_the_counted_ones() {

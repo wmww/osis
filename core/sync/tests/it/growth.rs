@@ -837,7 +837,7 @@ fn grant_round(w: &mut World, k: usize, held: bool, redeem: bool) {
     w.advance(1_000);
 }
 
-// spec: none (by hand: finds what grows). Every `osis_base::costs` counter per round over ten
+// Finds what grows. Every `osis_base::costs` counter per round over ten
 // rounds of an arm (`OSIS_GROWTH_ARM`: own, expiry, history, held, declined, redeemed; default
 // every arm), the growing ones first: by the last three rounds' sum less rounds 2-4's (as
 // `flat_work` windows), then by name.
@@ -987,7 +987,7 @@ fn granting_costs_read_what_the_grant_changed() {
     flat_work(&work, "held", &[0, 1, 2]);
 }
 
-// spec: none (internal: notes/test-harnesses.md, Counts beside neighbours). By hand: the decline
+// notes/test-harnesses.md, Counts beside neighbours. By hand: the decline
 // arm's state and counts alone, during and after the module's default tests (`OSIS_NEIGHBOURS`
 // picks some) are the same.
 #[cfg(debug_assertions)]
@@ -1490,7 +1490,7 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
     }
 }
 
-// spec: none (measurement: notes/test-scale.md Scale; notes/slim-design.md, Today).
+// notes/test-scale.md Scale; notes/slim-design.md, Today.
 // What a make with derived epochs, a 1-byte change and a make with random epochs cost per make over real sync
 // (`today_row`), so a slimming job and its base are each one run.
 #[test]

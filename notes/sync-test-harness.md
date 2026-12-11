@@ -47,7 +47,7 @@ A real node (debug builds): `OSIS_NODE_TRACE=all|<only>` on a CLI command holdin
 - **Fixtures built once per process, copied per test** (`osis_base::copying::cached`), through the product's flows, never planted rows. Risk: every test sees the same IDs and tie-breaks; the differential builds fresh worlds per seed. Two live copies of one fixture in one test are refused (nonce reuse).
 - **Real crypto everywhere.** Rejected: a cheap fake suite: a feature builds another tree, a runtime switch is a product carve-out, and every hostile test is about signature, wrap and proof checks a lenient fake would hide.
 - **Real store over the in-memory device**, with faults injected through `osis_store::Faults`.
-- **Table-driven rule families** as one plain `#[test]` per row, so each name and citation stands alone.
+- **Table-driven rule families** as one plain `#[test]` per row, so each failure names its row.
 - **Debug checks stay on** (`check_rebuilt`, `check_index`): the incremental-against-from-scratch oracle in every test (notes/test-harnesses.md, Debug checks).
 
 ## Layers and budget

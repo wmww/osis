@@ -1,4 +1,4 @@
-//! `Net`: the in-process network under the NAT model (`nat`; a test network, spec: none): virtual
+//! `Net`: the in-process network under the NAT model (`nat`; a test network): virtual
 //! time (model milliseconds, timers), a seeded rng, and connections as in-memory pipes. Runs under
 //! `Sched` (deterministic, no tokio). A write is readable at once; streams never lose or reorder
 //! bytes.
@@ -420,7 +420,7 @@ mod tests {
     use crate::p2p::{Alpn, Sock, Udp};
     use crate::{Sched, StaticSecret};
 
-    // spec: none (bounded memory): a connection keeps no state of streams both sides are done
+    // A connection keeps no state of streams both sides are done
     // with, accepted or not yet when the opener finished, nor of a dial never accepted
     #[test]
     fn finished_streams_and_dials_dropped() {

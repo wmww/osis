@@ -1,5 +1,5 @@
 //! The trait-generic `Backend` suite, run against every backend (notes/architecture.md §2).
-//! spec: none (storage abstraction; spec/commits.md §4 needs atomic batches).
+//! spec/commits.md §4 needs atomic batches.
 
 use osis_base::BlobId;
 use osis_store::{Backend, BackendError, Fault, Faults, MemoryBackend, WriteBatch};
@@ -59,7 +59,6 @@ fn suite(b: &mut dyn Backend) {
     assert_eq!(b.get(b"big").unwrap(), Some(big));
 }
 
-// spec: none (backend conformance)
 #[test]
 fn memory_backend_suite() {
     let mut b = MemoryBackend::new();
@@ -107,7 +106,7 @@ fn memory_faults() {
     assert_eq!(b.get(b"c").unwrap(), Some(b"v".to_vec()));
 }
 
-// spec: none (test hook): while writes are forbidden, a durable write fails without effect and
+// While writes are forbidden, a durable write fails without effect and
 // is counted.
 #[test]
 fn memory_forbid_writes() {
@@ -138,7 +137,6 @@ mod file {
         dir
     }
 
-    // spec: none (backend conformance)
     #[test]
     fn redb_backend_suite() {
         let dir = temp_dir("suite");

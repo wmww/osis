@@ -923,7 +923,7 @@ mod tests {
         e.settle(&K::from(1), read);
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). A followed key is due when it was
+    // notes/engine.md, Derived values. A followed key is due when it was
     // wanted and not settled, or when something its last value read was written since, never
     // otherwise; settle reports a value only when it differs from the one last settled; an
     // unwanted key is never due; a memo read inside a settle counts as what the memo read.
@@ -989,7 +989,7 @@ mod tests {
         assert_eq!(e.due(), [1], "written during its own settle");
     }
 
-    // spec: none (internal: `Undoable`). A settle running a stretch it undoes (a trial) moves with
+    // `Undoable`. A settle running a stretch it undoes (a trial) moves with
     // what it read, never with the stretch's own undone writes, in an undoable container: a key
     // read before the stretch wrote it, and one read first after the stretch wrote it. In a
     // container not undoable, in a stretch kept, or with a key written between the read and the
@@ -1030,7 +1030,7 @@ mod tests {
         assert_eq!(trial(&Stamps::named("test plain"), true, false).due(), [1], "not undoable");
     }
 
-    // spec: none (internal: `Undoable`). Debug builds: a stretch ended undone that left a write
+    // `Undoable`. Debug builds: a stretch ended undone that left a write
     // of a container marked undoable without its undo (`undoing`) writing that key again panics
     // naming the container; one whose undo wrote it again, or ended kept, does not.
     #[cfg(debug_assertions)]
@@ -1063,7 +1063,7 @@ mod tests {
         s.end(true);
     }
 
-    // spec: none (internal). `current` is a followed key's value while nothing it read moved:
+    // `current` is a followed key's value while nothing it read moved:
     // none before its first settle, once a read is written (before any `due`), while `due` gave
     // it and it is not settled since, and once unwanted.
     #[test]
@@ -1087,7 +1087,7 @@ mod tests {
         assert_eq!(e.current(&1), None, "unwanted");
     }
 
-    // spec: none (internal). A settle that reads the same keys again keeps its index, yet a key
+    // A settle that reads the same keys again keeps its index, yet a key
     // read present before and absent now moves with its own changes alone; a key present with no
     // stamp of its own (since `wrote_all`) moves with its removal; a write reverted before `due`
     // still makes its reader due.
@@ -1117,7 +1117,7 @@ mod tests {
         assert_eq!(e.due(), [1], "the key read present with no stamp of its own removed");
     }
 
-    // spec: none (internal). Removal stamps stay as many as the keys stamped otherwise (at least
+    // Removal stamps stay as many as the keys stamped otherwise (at least
     // the buckets): past that they are pruned, which moves each pruned key's bucket. A reader of
     // an absent key nothing wrote since moves not (its value stands), its own removal pruned
     // included; one of a key present with no
@@ -1171,7 +1171,7 @@ mod tests {
         assert_eq!(e.due(), [1], "given before, not settled since");
     }
 
-    // spec: none (internal). A prune hides no write beside it: in the window of a prune that
+    // A prune hides no write beside it: in the window of a prune that
     // moved the bucket of what a reader read, a write under a prefix it scanned, of an absent
     // key it read (in this container or another), or of one written, removed and pruned there,
     // moves it; one given by a write and pruned before its settle stays due until settled.
@@ -1240,7 +1240,7 @@ mod tests {
         assert_eq!(e.due(), Vec::<u16>::new(), "settled: prunes alone move it not");
     }
 
-    // spec: none (internal). Nothing reacts to what did not change: a reader of an absent key is
+    // Nothing reacts to what did not change: a reader of an absent key is
     // not moved by removing another absent key of its bucket, by `update` adding a key there and
     // editing it in place, nor by that key's removal.
     #[test]
@@ -1260,7 +1260,7 @@ mod tests {
         assert_eq!(e.due(), Vec::<u8>::new(), "another key of its bucket removed");
     }
 
-    // spec: none (internal). A settle that fails records nothing: the key stays due, its next
+    // A settle that fails records nothing: the key stays due, its next
     // settle reports it anew, and nothing it read before keeps it.
     #[test]
     fn a_failed_settle_stays_due() {
@@ -1276,7 +1276,7 @@ mod tests {
         assert_eq!(e.due(), Vec::<u8>::new());
     }
 
-    // spec: none (internal). Wanting a key followed already changes nothing: it is not due, and
+    // Wanting a key followed already changes nothing: it is not due, and
     // its next settle compares with the value kept.
     #[test]
     fn a_key_wanted_again_stays_as_it_is() {
@@ -1288,7 +1288,7 @@ mod tests {
         assert_eq!(e.settle(&1, || 0), None, "the same value");
     }
 
-    // spec: none (internal). The log is kept from the oldest live mark: a reader that reads
+    // The log is kept from the oldest live mark: a reader that reads
     // seldom still sees every write since its last read while another reads often, and a
     // container nobody follows (every reader gone) logs nothing.
     #[test]
@@ -1315,7 +1315,7 @@ mod tests {
         assert_eq!(seldom.marks(), 0);
     }
 
-    // spec: none (internal). A feed gives the keys added since its last read, in order, each
+    // A feed gives the keys added since its last read, in order, each
     // once per addition; a feed started later sees only what came after it; a write of a key
     // present or a removal adds nothing.
     #[test]
@@ -1339,7 +1339,7 @@ mod tests {
         assert!(lock(&s.0).log.is_empty() && lock(&s.0).marks.is_empty());
     }
 
-    // spec: none (internal). `due` costs the writes since its last call times their readers,
+    // `due` costs the writes since its last call times their readers,
     // never the keys followed: a write, a removal of a key read, a removal of a key no one read
     // and a write of a key read whole make the same candidates at n and 10n keys followed.
     #[test]
@@ -1385,7 +1385,7 @@ mod tests {
         assert!(few.iter().all(|c| *c <= 2), "{few:?}");
     }
 
-    // spec: none (internal). A world copied without one of its readers holds no mark of that
+    // A world copied without one of its readers holds no mark of that
     // reader: its log stays empty, while a reader copied with it reads on in the copy.
     #[test]
     fn a_copy_holds_only_its_own_readers_marks() {
@@ -1403,7 +1403,7 @@ mod tests {
         assert!(lock(&both.stamps.0).marks.is_empty());
     }
 
-    // spec: none (internal). A clone follows on from where the original stands, apart from it:
+    // A clone follows on from where the original stands, apart from it:
     // each sees the writes after the clone, and dropping one keeps the other's log.
     #[test]
     fn a_clone_follows_on_its_own() {
@@ -1421,7 +1421,7 @@ mod tests {
         assert_eq!(g.added(), [7]);
     }
 
-    // spec: none (internal: notes/snapshot-reads-design.md, Time is an input). A settled key's
+    // notes/snapshot-reads-design.md, Time is an input. A settled key's
     // interval end ahead is a wake of its clock, and the key is due when the writer's time
     // reaches it, not before, idle no longer once it has; a clock set back makes due a key judged
     // later, as does a key settled at a later scoped time at an earlier one. A time read whole
@@ -1461,7 +1461,7 @@ mod tests {
         assert_eq!(w.due(), [1], "yet any move makes it due");
     }
 
-    // spec: none (internal). The time a judgement reads (`Clock::now`) holds only as far as the
+    // The time a judgement reads (`Clock::now`) holds only as far as the
     // judgement bounded it: unbounded (outside every `at` and `bound`), any move of the clock
     // moves it; inside an `at` or while a `bound` lives, only reaching that deadline does.
     #[test]
@@ -1493,7 +1493,7 @@ mod tests {
         assert_eq!(e.due(), [1, 2, 3, 4]);
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). An unwanted key leaves no reader
+    // notes/engine.md, Derived values. An unwanted key leaves no reader
     // behind: keys followed after it are due with their own reads alone, a key sharing a read
     // with it still moves with that read, and the key wanted again moves only with what it reads
     // again; a clone's unwant and want leave the original's index as it was.
@@ -1552,7 +1552,7 @@ mod tests {
         assert_eq!((e.due(), c.due()), (vec![2], vec![5]), "each moves with its own keys");
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). Debug builds with the comparison
+    // notes/engine.md, Derived values. Debug builds with the comparison
     // on (`check_effects`): a settled value that read something unstamped (a plain cell) fails
     // at a comparison once that moved alone (a key no follower read written beside it), never
     // while it holds.
@@ -1586,7 +1586,7 @@ mod tests {
         assert!(msg.contains("test effects: 1 kept Some(1)") && msg.contains("unstamped"), "{msg}");
     }
 
-    // spec: none (internal: notes/engine.md, Quiet). Debug builds with the comparison on: a
+    // notes/engine.md, Quiet. Debug builds with the comparison on: a
     // `due` reading no change, as a follow only another thread's writes ran does, moves no
     // comparison schedule, so which keys are compared (and what their settles leave) is a
     // function of what was written, never of how often other threads ran the follow.

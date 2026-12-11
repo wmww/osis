@@ -50,7 +50,6 @@ fn a_timed_grant_keeps_the_retain_it_was_written_with() {
 // notes/api.md Sharing and roles: `grant` adds and raises, never lowers (`Invalid`, nothing
 // written); `set_role` to the present role writes nothing, lowers, and with `None` removes,
 // after which another removal writes nothing. Observed at the granting node.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn grant_never_lowers_and_set_role_writes_only_changes() {
     let (alice, bob) = alice_knows_bob();
@@ -95,7 +94,6 @@ fn a_sync_holder_is_removed_whatever_retain_says() {
 // notes/api.md Sharing and roles (`holders`): a holder through an organization is listed with the organization
 // between, at the least role along the way, after the organization itself (nearest first); a holder
 // holding by two ways is listed once per way.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn holders_list_every_way_nearest_first() {
     let (alice, bob) = alice_knows_bob();
@@ -120,7 +118,6 @@ fn holders_list_every_way_nearest_first() {
 // an admin of the target, leaving for another holder is `Invalid` (that is `set_role`'s) and
 // writes nothing, a link's join of the same holder included; a holder's own leave ends its role
 // at once, and a link it made goes on.
-// spec: none (API surface, notes/api.md)
 #[test]
 fn leave_ends_only_own_ways_and_refuses_before_writing() {
     let (alice, bob) = alice_knows_bob();
@@ -396,7 +393,7 @@ fn a_parents_reader_sees_no_roster_of_its_member_org() {
     assert!(heard.lock().unwrap().last().is_some_and(|g| g.is_empty()), "her watch heard it hidden: {:?}", heard.lock().unwrap());
 }
 
-// spec: none; notes/api.md (Sharing and roles, The last admin): the last admin's
+// notes/api.md (Sharing and roles, The last admin): the last admin's
 // removal, lowering, leave or `until` is `LeavesNoAdmin`, naming the thing, and changes nothing;
 // the same call with `leave_adminless` goes through, and the thing then has no admin.
 #[test]

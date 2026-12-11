@@ -244,7 +244,7 @@ mod tests {
         osis_transport::peer_url(&[item.to_string()])
     }
 
-    // spec: none (test harness, spec/sync-transport.md §3): one route per item kind, the best one taken; no
+    // spec/sync-transport.md §3: one route per item kind, the best one taken; no
     // route where no item reaches. Each `assert` a case of the model's rule.
     #[test]
     fn routes_by_item_kind() {
@@ -298,7 +298,7 @@ mod tests {
         assert_eq!(m.route(9, 8, &url(&both), |a, b| (a, b) == (Who::Node(9), Who::Node(8))), None);
     }
 
-    // spec: none (test harness): a restart moves a node's place and keys with it.
+    // A restart moves a node's place and keys with it.
     #[test]
     fn renumbering_moves_the_place() {
         let mut m = NetMap::default();

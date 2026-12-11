@@ -149,7 +149,7 @@ fn roles_now_hold_until_the_earliest_until() {
     assert_eq!(u, Some(Time(200)));
 }
 
-// spec: none (internal). `Changed::add`: an update reads the sum of a reading's walks (a
+// `Changed::add`: an update reads the sum of a reading's walks (a
 // record's expiry, a trust change), each grant at its earliest history change and latest cut, as
 // either walk alone would reach the deltas through it.
 #[test]

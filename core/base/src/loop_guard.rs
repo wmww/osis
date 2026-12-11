@@ -56,7 +56,7 @@ impl<T: Debug> LoopGuard<T> {
 mod tests {
     use super::*;
 
-    // spec: none (diagnostic: notes/test-harnesses.md, Loop guards). A loop within its bound runs
+    // notes/test-harnesses.md, Loop guards. A loop within its bound runs
     // on, the bound derived again when passed as the size grows; past it the panic names the loop,
     // its size and its last rounds.
     #[test]

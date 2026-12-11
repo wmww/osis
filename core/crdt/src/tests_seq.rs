@@ -1078,7 +1078,7 @@ fn unmerge_keeps_undelete_char() {
     assert_eq!(left, vec![(Some((flag, false)), Some('x'))]);
 }
 
-// spec: none (costs, notes/test-scale.md Scale): a sequence's part at a delta's positions holds
+// notes/test-scale.md Scale: a sequence's part at a delta's positions holds
 // the records with its dots, not the sequence: a `covered` costs about the body's records.
 #[test]
 fn part_at_a_sequence_is_the_deltas_records() {

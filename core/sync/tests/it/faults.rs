@@ -30,7 +30,7 @@ fn closed(seen: &[Seen], node: usize) -> bool {
     seen.iter().any(|s| matches!(s, Seen::Closed { node: n, .. } if *n == node))
 }
 
-// spec: none (test harness): with every send held back up to 5 s, a connection's Hello, proofs
+// With every send held back up to 5 s, a connection's Hello, proofs
 // and pings still arrive whole and in order: it goes quiet as on a clean network, closing (or
 // not) as there, and each end receives every byte a clean network carries.
 #[test]
@@ -56,7 +56,7 @@ fn held_back_sends_keep_each_connection_in_order() {
     }
 }
 
-// spec: none (test harness): sends held back at random still arrive in the order sent on their
+// Sends held back at random still arrive in the order sent on their
 // connection (each waits behind the one before it).
 #[test]
 fn held_back_sends_never_reorder_within_a_connection() {
@@ -73,7 +73,7 @@ fn held_back_sends_never_reorder_within_a_connection() {
     assert_eq!(got, (1..=40).collect::<Vec<_>>());
 }
 
-// spec: none (test harness): a lost send resets its connection (an ordered stream never delivers
+// A lost send resets its connection (an ordered stream never delivers
 // past a hole): both ends are told it closed, and nothing after it arrives.
 #[test]
 fn a_lost_send_resets_its_connection() {
@@ -87,7 +87,7 @@ fn a_lost_send_resets_its_connection() {
     assert!(bytes_to(&w.seen, 0).is_empty() && bytes_to(&w.seen, 1).is_empty(), "no byte arrives");
 }
 
-// spec: none (test harness): a repeated send arrives, then its connection resets (both ends
+// A repeated send arrives, then its connection resets (both ends
 // told), so its sender sends it again only on a later connection: nothing arrives twice on one
 // connection.
 #[test]
@@ -106,7 +106,7 @@ fn a_repeated_send_arrives_then_its_connection_resets() {
     assert!(bytes_at < at(1), "it arrives before the close: {:?}", w.seen);
 }
 
-// spec: none (test harness): faults are drawn from the world's seed in send order: one seed and
+// Faults are drawn from the world's seed in send order: one seed and
 // one script replay the same deliveries, faults included.
 #[test]
 fn faults_replay_from_the_seed_and_script() {
@@ -161,7 +161,7 @@ fn set(w: &mut World, i: usize, v: &str) -> osis_engine::Result<()> {
     })
 }
 
-// spec: none (test harness): a device fault fails the planned durable write alone; it closes the
+// A device fault fails the planned durable write alone; it closes the
 // node, which opens again, and later writes work.
 #[test]
 fn a_failed_write_fails_once() {
@@ -172,7 +172,7 @@ fn a_failed_write_fails_once() {
     assert!(set(&mut w, 0, "b").is_ok(), "the next one works");
 }
 
-// spec: none (test harness): a crash at a durable write is a power loss there: the node opens
+// A crash at a durable write is a power loss there: the node opens
 // again over its disks (its account read again), its peers are told its connections closed, and
 // it writes again.
 #[test]
@@ -193,7 +193,7 @@ fn a_crash_reopens_the_node() {
     assert!(set(&mut w, 1, "b").is_ok());
 }
 
-// spec: none (test harness): a store failure at the old node's first write of a pairing (failed,
+// A store failure at the old node's first write of a pairing (failed,
 // unsynced, or a power loss), closing it, fails its part, and the pairing tried again
 // makes the new node a node of the account once it enters the account at the old node. Every
 // write of the pairing's own transaction: osis-engine `a_failed_pairing_keeps_no_seed_of_its_rotation`.
@@ -211,7 +211,7 @@ fn a_pairing_hit_by_a_store_failure_pairs_when_tried_again() {
     }
 }
 
-// spec: none (test harness): a node holding every request open (a lie dropping its replies) is
+// A node holding every request open (a lie dropping its replies) is
 // closed by its peer at the stall bound, as a deaf one is.
 #[test]
 fn a_peer_holding_requests_open_is_closed_at_the_stall() {
@@ -227,7 +227,7 @@ fn a_peer_holding_requests_open_is_closed_at_the_stall() {
     assert!(closed(&w.seen, 1), "closed at the bound");
 }
 
-// spec: none (test harness): a lie re-encodes through the real encoder: frames it does not
+// A lie re-encodes through the real encoder: frames it does not
 // change arrive as the honest node sent them, so a connection with no stream to lie in runs as
 // an honest one, delivery for delivery.
 #[test]
@@ -246,7 +246,7 @@ fn a_lie_leaves_other_frames_as_sent() {
     }
 }
 
-// spec: none (test harness): shrinking reaches a fixpoint: every simpler form of a step is
+// Shrinking reaches a fixpoint: every simpler form of a step is
 // smaller by a measure that cannot fall forever.
 #[test]
 fn simpler_steps_are_smaller() {

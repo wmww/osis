@@ -1146,7 +1146,7 @@ mod tests {
     }
 
 
-    // spec: none (internal: notes/engine.md, Derived values). Each read of the held set is
+    // notes/engine.md, Derived values. Each read of the held set is
     // stamped by what it read: a memo of it keeps the answer a fresh read gives through any
     // change and undo (a grant commit added or removed; a record created or
     // forgotten), and a change elsewhere reads nothing again.
@@ -1213,7 +1213,7 @@ mod tests {
         assert_eq!(h.writes(), writes, "the count goes back with the set: equal to the mark's, nothing moved");
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). Each read of the timelines moves
+    // notes/engine.md, Derived values. Each read of the timelines moves
     // with what it can see: a thing's grants (`on`) and the roles on it with the grants on what
     // reaches it, the writes held on a thing with them, the keyless grants with their value; a memo of each keeps the answer a fresh read
     // gives through grants, a write applying nothing, removals, records, a cycle of grants
@@ -1303,7 +1303,7 @@ mod tests {
         check(&tl);
     }
 
-    // spec: none (internal: notes/engine.md, Derived values). The same, differential: random
+    // notes/engine.md, Derived values. The same, differential: random
     // grant writes (grants, removals, retains, `until`s; authors with and without authority) over
     // things minted with keys and things minted with them or each other as admin, records created and forgotten,
     // commits removed, and undos; after each update a memo of every read through

@@ -1,5 +1,4 @@
 //! Command bodies (notes/cli.md One call): each one API call, plus printing.
-//! Tests: spec: none (client surface).
 
 use crate::args::*;
 use crate::json::{self, J};

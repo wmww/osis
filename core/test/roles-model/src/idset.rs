@@ -299,7 +299,7 @@ mod tests {
     use super::IdSet;
     use std::collections::BTreeSet;
 
-    // spec: none (the model's set type): every operation agrees with `BTreeSet<usize>`.
+    // The model's set type: every operation agrees with `BTreeSet<usize>`.
     #[test]
     fn an_id_set_acts_as_a_btree_set() {
         let mut r = crate::Rng(7);

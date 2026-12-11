@@ -200,7 +200,7 @@ mod tests {
     use crate::local_peer::LocalPeer;
     use osis_base::Time;
 
-    // spec: none (internal: notes/engine.md, Quiet). The comparison's schedule counts the
+    // notes/engine.md, Quiet. The comparison's schedule counts the
     // follows this thread's own writes owed: a follow another thread's write ran, which finds
     // nothing, moves it not, so when the evidence is compared is a function of the node's history.
     #[test]

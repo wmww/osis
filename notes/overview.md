@@ -16,7 +16,7 @@ Crate graph and its rules: notes/architecture.md.
 - `libs/account` osis-account (accounts on the `osis` API; notes/accounts.md); `libs/chat` osis-chat; `libs/kit` osis-kit (UI toolkit) and `app/` osis-app (prototype notes app; notes/app.md): built only when named.
 - `cli/` osis-cli (binary `osis`; notes/cli.md); `schema/` first-party schema files (notes/std.md).
 - `core/test/`: `vectors`, `fuzz`, the reference models `crdt-model`, `roles-model`, and `tla` (TLA+ models).
-- `tools/`: the gate, the heavy lock, `claim`/`land` and the checks (`policy.py`, `doc_refs.py`, `code_refs.py`, `spec_map.py`, `mutate.py`, `ignores.py` (ignored tests by label); notes/gate.md).
+- `tools/`: the gate, the heavy lock, `claim`/`land` and the checks (`policy.py`, `doc_refs.py`, `code_refs.py`, `mutate.py`, `ignores.py` (ignored tests by label); notes/gate.md).
 
 ## Running
 - CLI: `cargo run --bin osis -- --help`; `osis -s DIR init`, writes, `osis serve`.
@@ -30,7 +30,6 @@ Each note's second line is its summary: `grep '^> Summary' notes/*.md`. Maps by 
 - State of the project: notes/priorities.md (what next), notes/promises.md (which promises hold), notes/growth.md (what grows).
 - Designs part built: forks (notes/forks-principle.md; the store: notes/store-sides-design.md), convergence (notes/convergence-design.md), reads from a committed view (notes/snapshot-reads-design.md). Proposals, not built: secret status (notes/secret-status-design.md), outpost (notes/outpost.md), verdicts re-judged from recorded reads (notes/verdicts-design.md), chain-anchored admin lowerings (notes/chain-lowerings-proposal.md), notifications (notes/notifications-design.md).
 - Rejected designs kept on purpose: admin rank (notes/rank-design.md), a sync unit shared by a thing and the things minted with it (notes/sync-unit-scope.md), node anonymity by a shared signing identity (notes/accounts.md).
-- The spec-to-test map, by hand: `tools/spec_map.py` (notes/testing.md, Conventions).
 
 ## Direction
 The core comes first; apps and other use cases follow once it is solid. Long term, Claudes working on osis coordinate over it (a realm), notes become osis documents, and Tess joins in the app.

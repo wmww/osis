@@ -6,7 +6,7 @@ use osis_schema::*;
 
 const DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/");
 
-// spec: none (codegen warns on a `list<struct>`, notes/api.md).
+// Codegen warns on a `list<struct>`, notes/api.md.
 #[test]
 fn list_struct_warning() {
     let g = generate_file(std::path::Path::new(&format!("{DIR}tests/example.osis"))).unwrap();
@@ -14,7 +14,7 @@ fn list_struct_warning() {
     assert!(g.warnings[0].contains("note:tasks.0"), "{:?}", g.warnings);
 }
 
-// spec: none (codegen, notes/data-model.md): constant names are not injective in the key: a
+// notes/data-model.md: constant names are not injective in the key: a
 // collision is a codegen error, not a duplicate item in the generated module.
 #[test]
 fn colliding_constant_names_refused() {

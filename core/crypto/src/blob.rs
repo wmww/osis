@@ -336,7 +336,7 @@ mod tests {
         assert!(unwrap(&s, &id, &f).is_err());
     }
 
-    // spec: none (forensic test support): a prepared candidate never rules out a blob's own
+    // A prepared candidate never rules out a blob's own
     // key or a wrap's read secret, finds the key of every wrap it opens among filler, and
     // gives nothing for a wrong secret or blob
     #[test]

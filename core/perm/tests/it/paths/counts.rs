@@ -4,7 +4,7 @@
 //! deltas, a cut delta's query, k addenda arriving one at a time, addenda judged again only where
 //! an update reaches them; components: an appended part among c components, a merge, a trusted
 //! component, a forget. Each names the mutation that breaks its shape.
-//! spec: none (cost, notes/perm-paths.md; the rules are those of spec/validity.md §1).
+//! notes/perm-paths.md; the rules are those of spec/validity.md §1.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
 
 use super::{cid, own, t};

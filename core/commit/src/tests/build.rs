@@ -477,7 +477,7 @@ fn many_writes_per_thing_fit_one_blob() {
     assert!(osis_crypto::blob_len(prefix, env.encode().len()) <= blob_bound(&c), "the bound bounds");
 }
 
-// spec: none (forensic test support): `Section::may_open_with` never rules out a section's own
+// `Section::may_open_with` never rules out a section's own
 // key, at part counts past one byte's CBOR head too, and rules out most other keys
 #[test]
 fn section_key_filter_keeps_the_key() {

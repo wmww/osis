@@ -131,7 +131,6 @@ fn edit_is_own_and_purges_as_the_set_lets() {
 // stamped before what the reader has seen, comes after the cursor; an edit comes as its message
 // again, with its new text; nothing new reads as nothing; `n` bounds a read and `more` says
 // there is more. A cursor's text reads back; other text is `Invalid`.
-// spec: none (client surface, notes/chat.md)
 #[test]
 fn since_goes_by_arrival() {
     let c0 = clock();
@@ -175,7 +174,6 @@ fn since_goes_by_arrival() {
 
 // notes/chat.md Message: a reply id is text another writer chose: one naming a commit is a reply,
 // anything else is none.
-// spec: none (client surface, notes/chat.md)
 #[test]
 fn a_reply_names_a_commit_or_nothing() {
     let db = node(1, &clock());

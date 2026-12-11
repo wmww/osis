@@ -313,7 +313,7 @@ fn at_2(w: &mut World, t: Tid, ak: &str) -> Option<osis_base::Value> {
     w.engine(2).get(&t, &osis_base::Ak::new(ak).unwrap()).unwrap()
 }
 
-// spec: none (notes/sync-driver.md, Failures): only a local fault fails a
+// notes/sync-driver.md, Failures: only a local fault fails a
 // step. Bytes a peer sends that decode to no frame close that connection alone: the node stays
 // open, and what is written after reaches it.
 #[test]
@@ -332,7 +332,7 @@ fn a_malformed_frame_closes_its_connection_alone() {
     assert_eq!(at_2(&mut w, t, "u:w.0"), Some(osis_base::Value::Str("after".into())));
 }
 
-// spec: none (notes/sync-driver.md, Failures): only a local fault fails a step. An entry whose
+// notes/sync-driver.md, Failures: only a local fault fails a step. An entry whose
 // opening the engine refuses with no store failure (planted, as a refusal of a peer's bytes) is
 // left unopened: the node stays open and takes what comes after (else the step failed and
 // closed the node, and every step after it, at each open).
