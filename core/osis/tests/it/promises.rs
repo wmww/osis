@@ -279,3 +279,18 @@ fn a_grant_raced_by_a_rotation_reads_once_resealed() {
     w.check();
     assert_eq!(w.read(2, t, 0), Some(v));
 }
+
+// promise: close-leaks
+// A reader is removed, then a stranger to it is granted write: once all is exchanged the
+// stranger holds no commit it cannot judge (spec/commits.md §4).
+#[test]
+#[ignore = "issues/stranger-pends-removed-readers-commit.md"]
+fn a_removed_readers_commits_leave_no_stranger_pending() {
+    let mut w = World::strangers(17, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.remove(0, t, 1).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.quiet();
+    w.check();
+}
