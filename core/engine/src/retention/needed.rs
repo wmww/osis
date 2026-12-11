@@ -682,7 +682,7 @@ mod tests {
         assert!(!held(&lp, &t), "closed: nothing needs it");
     }
 
-    // spec/history.md §12 (Held for itself): a thing the sync set follows outside the node
+    // spec/history.md §12 (It is held for itself while): a thing the sync set follows outside the node
     // closure is kept while it does, here on the chain a peer found a wanted thing with (failed:
     // only a locator's chain was kept, so each delivery's end dropped what sync pulled again).
     #[test]
