@@ -145,6 +145,42 @@ fn a_reader_lowered_to_sync_opens_nothing_written_after() {
     assert!(w.opened_by(2, t, &[]).0.difference(&kept).count() >= 2, "the blind store receives both writes");
 }
 
+// promise: deleted-stays-deleted
+// A writer writes a marked value beside a kept one in one commit; the admin, which read both,
+// purges the aspect of the marked one. Once all is exchanged an attacker holding any node's
+// device (every row and blob it was given since, opened with what it yields now) recovers the
+// kept value and never the purged one (spec/crypto.md, Deleted stays deleted).
+#[test]
+fn a_purged_value_is_recovered_from_no_device() {
+    let mut w = World::new(31, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.quiet();
+    for i in 0..3 {
+        w.record(i);
+    }
+    let (gone, kept) = (crate::common::untyped("w:p.0"), crate::common::untyped("w:k.0"));
+    let (purged, stays) = (format!("PURGED-MARK-71c2{}", "x".repeat(300)), format!("KEPT-MARK-0e9d4{}", "x".repeat(300)));
+    crate::common::TestWrites::commit_with(w.db(1), |x| {
+        x.at(t, gone.clone()).set(&Value::Str(purged.clone()))?;
+        x.at(t, kept.clone()).set(&Value::Str(stays.clone()))
+    })
+    .unwrap();
+    w.quiet();
+    assert_eq!(w.db(0).at(t, gone.clone()).get().unwrap(), Some(Value::Str(purged.clone())), "the admin read it");
+    crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, gone.clone()).purge(osis::Purge::All)).unwrap();
+    w.quiet();
+    w.check();
+    for i in 0..3 {
+        let found = w.forensic(i);
+        let found = |m: &str| found.iter().any(|p| p.windows(16).any(|x| x == &m.as_bytes()[..16]));
+        assert!(found(&stays), "node {i}: the attack finds the kept value");
+        assert!(!found(&purged), "node {i}: the purged value recovered");
+        assert_eq!(w.db(i).at(t, kept.clone()).get().unwrap(), Some(Value::Str(stays.clone())), "node {i}");
+    }
+}
+
 // promise: offline-returns
 // A node loses power with a write no other node has: it starts again on its store, and the
 // write reaches the others.

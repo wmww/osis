@@ -458,6 +458,17 @@ impl World {
         (held.into_iter().map(|(b, _)| b).collect(), opened)
     }
 
+    /// Node `i`'s store records every row and blob it is given from now on (`forensic`).
+    pub fn record(&self, i: usize) {
+        osis::internals::record_history(&self.nodes[i].store);
+    }
+
+    /// The plaintexts an attacker holding node `i`'s device recovers (`internals::forensic`): what
+    /// its store was given since `record`, opened with what the device yields now.
+    pub fn forensic(&self, i: usize) -> Vec<Vec<u8>> {
+        osis::internals::forensic(self.db(i), &self.nodes[i].store).unwrap().into_iter().map(|r| r.plain).collect()
+    }
+
     /// What node `i` reads at aspect `k` of `t` (an Int value the world wrote, or nothing).
     pub fn read(&self, i: usize, t: Tid, k: usize) -> Option<i64> {
         match self.db(i).at(t, key(k)).get() {

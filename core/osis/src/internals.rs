@@ -31,6 +31,19 @@ pub fn held_entries(db: &Osis, s: &osis_engine::sync::Unit) -> crate::Result<Vec
     Ok(es.into_iter().map(|e| (e.blob, e.wrap)).collect())
 }
 
+/// `store` records every row and blob it is given from now on, for `forensic`.
+pub fn record_history(store: &crate::MemStore) {
+    store.backend.record_history();
+    store.blobs.record_history();
+}
+
+/// What an attacker holding the device of `db`, opened over `store`, recovers: every row and blob
+/// `store` was given since `record_history`, opened with what the device yields now
+/// (`Engine::forensic`; notes/test-security.md, Forensic attack).
+pub fn forensic(db: &Osis, store: &crate::MemStore) -> crate::Result<Vec<osis_store::Recovered>> {
+    Ok(db.engine(|e| e.forensic(&store.backend, &store.blobs))?)
+}
+
 /// Every commit `from` holds, taken in at `to` inside one pass of its own (`Engine::open_pass`,
 /// spec/history.md §12 Judged at the end of the pass): what nothing at `to` needs of it goes as
 /// it returns.
