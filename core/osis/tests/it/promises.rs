@@ -748,6 +748,7 @@ fn a_fork_party_redeems_the_other_partys_locator() {
     w.share(0, t0, 2, Role::Read).unwrap();
     w.quiet();
     w.check();
+}
 
 // promise: offline-returns
 // A writer lowered to sync while away writes before it hears of it; once it hears, it drops what
@@ -830,4 +831,15 @@ fn a_locator_handed_again_dials_a_peer_gone_quiet() {
     w.quiet();
     w.check();
     assert_eq!(w.read(2, t, 0), Some(v));
+}
+
+
+// promise: common-synced
+// A node that held admin, lowered to sync and removed, is granted write again: it redeems the
+// granter's locator (gate seed 417567612320, shrunk).
+#[test]
+#[ignore = "issues/regranted-admin-locator-unanswered.md"]
+fn a_former_admin_granted_again_redeems_the_locator() {
+    use crate::world::driver::{Step::*, replay};
+    replay(417567612320, 3, &[Mint(2), Share(2, 0, 0, Role::Write), Lower(2, 0, 0), Quiet, Share(2, 0, 0, Role::Admin), Lower(2, 0, 0), Remove(2, 0, 0), Mint(2), Share(2, 1, 1, Role::Admin), Share(2, 0, 0, Role::Write)]);
 }

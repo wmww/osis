@@ -238,10 +238,10 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
     for id in ids {
         let Some(m) = tx.core.ix.commits.get(&id) else { continue };
         let mut ais = lost_aspects(tx.core, scope, m.view.aspects.iter().map(|a| (&a.tid, &a.ak)), &mut memo);
-        // Invariant: lost access never forgets this node's own invalid part. Its author keeps it
+        // Invariant: lost access never forgets an invalid part of this node's own content. Its author keeps it
         // (spec/history.md §10): it was read by no secret, and a re-grant making it valid
         // (spec/validity.md §2.5) finds it only here when no other node held it valid
-        if matches!(scope, Scope::Lost(_)) && m.view.author == tx.core.tid() {
+        if matches!(scope, Scope::Lost(_)) && m.view.author == tx.core.tid() && !m.view.kind.is_role() {
             ais.retain(|ai| m.valid_at(*ai));
         }
         // lost access forgets what was read: a commit holding no part it forgets (a header alone,

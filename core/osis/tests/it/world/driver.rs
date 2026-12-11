@@ -90,11 +90,7 @@ pub fn play(w: &mut World, s: &Step) {
             }
         }
         Step::Share(i, t, j, role) => {
-            // Interim (issues/regranted-writer-write-lost.md): no grant to a node removed or
-            // lowered on the thing
-            let regrant = |w: &World, t| w.log.removed.get(&t).is_some_and(|r| r.contains(&j));
             if let Some(t) = roles(w, t)
-                && !regrant(w, t)
                 && i != j
                 && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
                 && w.nodes[i].online
