@@ -9,7 +9,8 @@
 # at origin/main); refuses after a failed gate unless --fixed; when main moved, rebases and (none
 # when main moved by notes alone) runs clippy and the tests of the packages both sides changed
 # only (again while main moves during them), a failure stopping the landing; the summary's
-# STALE-COST lines are applied in a commit landed with it. Exit 1 on a mismatch.
+# STALE-COST lines are applied in a commit landed with it. gate refuses while the cwd's tree or
+# the branch's has HEAD detached with commits not on the branch. Exit 1 on a mismatch.
 set -eu
 tools=$(cd "$(dirname "$0")" && pwd)
 d=$(mktemp -d)
@@ -238,6 +239,25 @@ branch t20 core/x/Cargo.toml
 LOCKS_STALE=1 "$mb" gate t20 > /dev/null 2>&1 && rc=0 || rc=$?
 w=$(git worktree list | awk '$3 == "[t20]" { print $1 }')
 check "manifest: locks --fix, refresh committed and gated" "$rc $(cat "$CARGO_LOG.locks") $(git -C "$w" log --format=%s -1) $(python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["head"])' .git/gate-logs/t20/record.json)" "0 --fix locks: refreshed $(git -C "$w" rev-parse HEAD)"
+# a commit on a detached HEAD, in the cwd's released tree or in the tree holding the branch: the
+# gate refused, naming it
+branch t21 core/x/f
+"$mb" gate t21 > /dev/null 2>&1
+w=$(git worktree list | awk '$3 == "[t21]" { print $1 }')
+wt release "$w"
+echo late > "$w/core/x/h" && git -C "$w" add core/x/h && git -C "$w" commit -qm after-release
+(cd "$w" && "$mb" gate t21) > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "detached commit in the cwd's tree: refused, named" "$rc $(grep -c 'after-release' "$d/err") $(ls .git/gate-logs/t21 | grep -c log)" "2 1 1"
+git -C "$w" checkout -q --detach origin/main
+branch t22 core/x/f
+"$mb" gate t22 > /dev/null 2>&1
+w=$(git worktree list | awk '$3 == "[t22]" { print $1 }')
+git -C "$w" checkout -q --detach && echo late > "$w/core/x/h" && git -C "$w" add core/x/h && git -C "$w" commit -qm detached-held
+"$mb" gate t22 > /dev/null 2> "$d/err" && rc=0 || rc=$?
+check "detached commit in the held tree: refused, named" "$rc $(grep -c 'detached-held' "$d/err") $(ls .git/gate-logs/t22 | grep -c log)" "2 1 1"
+git -C "$w" branch -f t22 HEAD && git -C "$w" checkout -q t22
+"$mb" gate t22 > /dev/null 2>&1 && rc=0 || rc=$?
+check "the commit put on the branch: gated" "$rc $(ls .git/gate-logs/t22 | grep -c log)" "0 2"
 # gate without a branch (or a flag in its place): merge-branch's own usage, pointing at gate.sh --plan
 for a in "" --plan; do
     "$mb" gate $a > /dev/null 2> "$d/err" && rc=0 || rc=$?

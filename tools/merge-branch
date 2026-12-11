@@ -3,11 +3,12 @@
 Gate), every step checked and reported, run from any checkout of the repo.
 
   gate NAME [GATE ARGS]   W = NAME's worktree (the one `wt list` shows holding NAME, else
-      `tools/claim NAME`); `git fetch`; rebase W on origin/main (rerere off), a conflict stopping
-      with its files (the rebase left in progress in W); when the branch changes a manifest or
-      lock, `tools/locks --fix` (a stale lock refreshed in a commit of its own); prints `git diff
-      origin/main` of the union-merged lists (check it shows only the branch's own change); W's
-      `tools/policy.py`; W's `tools/gate.sh GATE ARGS` with its log in LOGS/NAME/gate-N.log;
+      `tools/claim NAME`), refused while W or the cwd's tree has HEAD detached with commits on
+      neither NAME nor a remote branch (work committed after a release); `git fetch`; rebase W on
+      origin/main (rerere off), a conflict stopping with its files (the rebase left in progress in
+      W); when the branch changes a manifest or lock, `tools/locks --fix` (a stale lock refreshed in
+      a commit of its own); prints `git diff origin/main` of the union-merged lists (check it shows
+      only the branch's own change); W's `tools/policy.py`; W's `tools/gate.sh GATE ARGS` with its log in LOGS/NAME/gate-N.log;
       prints the gate's summary, the log's path and `gate=EXIT`, and records the exit, HEAD and
       origin/main in LOGS/NAME/record.json. Exit: the gate's, or 2 refused before it ran.
   land NAME [--fixed]     in W: refused unless W is clean and its last gate passed (with --fixed: a
@@ -125,7 +126,20 @@ def merged_lists(w):
     return [l.split()[0] for l in open(p) if re.search(r"\smerge=", l) and not l.startswith("#")]
 
 
+def detached(w, name):
+    """Refuses when W has HEAD detached with commits on neither NAME nor any remote branch: work
+    committed after the tree was released, which the gate of NAME would leave out."""
+    if run("git", "symbolic-ref", "-q", "HEAD", cwd=w, check=False).returncode == 0:
+        return
+    ref = f"refs/heads/{name}"
+    on = [ref] if run("git", "rev-parse", "-q", "--verify", ref, cwd=w, check=False).returncode == 0 else []
+    if extra := git("log", "--format=%h %s", "HEAD", "--not", *on, "--remotes", cwd=w):
+        stop(f"{w} has HEAD detached with commits not on {name}:\n{extra}\nput them on {name} "
+             f"(`git branch -f {name} HEAD` if they belong there), or drop them; then run this again", 2)
+
+
 def gate(name, args):
+    detached(git("rev-parse", "--show-toplevel", cwd=os.getcwd()), name)
     w = held(name)
     if w:
         say(f"{name} is held by {w}: gating there")
@@ -133,6 +147,7 @@ def gate(name, args):
             stop(f"{w} is mid-rebase or mid-merge: finish or abort it, then run this again", 2)
         if git("status", "--porcelain", "--untracked-files=no", cwd=w):
             stop(f"{w} has uncommitted changes: commit or drop them first", 2)
+        detached(w, name)
     else:
         r = subprocess.run([os.path.join(TOOLS, "claim"), name], cwd=TOOLS, stdout=subprocess.PIPE, text=True)
         if r.returncode:
