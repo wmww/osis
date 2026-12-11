@@ -113,7 +113,7 @@ fn a_released_things_unit_write_stays_off_its_mint_admins_unit() {
     }
 }
 
-// spec/history.md §12 (Judged at the end of the pass, The passes): a peer that never stops
+// spec/history.md §12 (Judged at the end of the pass; The passes): a peer that never stops
 // sending holds no judgement back. Node 0 writes thing 0's value, too large to come inline,
 // twice per two world steps, so node 1 is never without a body of it to fetch; meanwhile node 1
 // takes T, a thing nothing there needs, by hand. T goes while node 0 still sends: each read of
