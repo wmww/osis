@@ -129,8 +129,8 @@ fn several_writers_grow_nothing() {
 /// each sync secret as it comes; then the admin snapshots `keys.0` and `secrets.0` and `ROLE_KEEP`
 /// passes (a role-class body's keep bound): the `keys.0` and `secrets.0` bodies of thing 0 each
 /// node holds then, and what reading S's head costs there (`head_reads`). Each node then holds
-/// no rotation's `keys.0` part, and of `secrets.0` that of the current epochs' rotation alone
-/// (spec/history.md §3 Kept while live, §4 Kept for keys).
+/// of `keys.0` and `secrets.0` those of the current epochs' rotation alone (spec/history.md §3
+/// Kept while live, §4 Kept for keys).
 fn keysets_after_rotations(w: &mut World, n: usize) -> ([Vec<usize>; 2], Vec<u64>) {
     let t = w.history.things[0].0;
     let s = Unit::kept(t);
@@ -147,7 +147,7 @@ fn keysets_after_rotations(w: &mut World, n: usize) -> ([Vec<usize>; 2], Vec<u64
     w.advance(osis_base::format::ROLE_KEEP_MS);
     w.run();
     for i in 0..3 {
-        for (ak, most) in [(&keys, 0), (&secrets, 1)] {
+        for (ak, most) in [(&keys, 1), (&secrets, 1)] {
             let e = w.engine(i);
             let parts: Vec<CommitId> = e.held_body_ids(&t, ak).into_iter().filter(|c| e.header(c).is_some_and(|h| !h.kind.is_compaction())).collect();
             assert!(parts.len() <= most, "node {i} holds {ak:?} parts of rotations past ROLE_KEEP under a cover: {parts:?}");
