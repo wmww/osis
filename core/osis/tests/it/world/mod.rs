@@ -385,14 +385,24 @@ impl World {
     /// Node `i` writes a fresh value at aspect `k` of `t`; the value it replaces, if it read one,
     /// is superseded.
     pub fn write(&mut self, i: usize, t: Tid, k: usize) -> osis::Result<i64> {
-        self.log.next += 1;
-        let v = self.log.next;
-        let before = self.read(i, t, k);
-        // logged before the call: a value read must be one the world wrote, whatever the call answered
-        self.log.writes.insert((t, k, v), i);
-        crate::common::TestWrites::commit_with(self.db(i), |w| w.at(t, key(k)).set(&Value::Int(v)))?;
-        self.wrote(i, t, k, v, before);
-        Ok(v)
+        Ok(self.write_all(i, &[(t, k)])?[0])
+    }
+
+    /// Node `i` writes a fresh value at each of `at` (aspect `k` of `t`), in one commit.
+    pub fn write_all(&mut self, i: usize, at: &[(Tid, usize)]) -> osis::Result<Vec<i64>> {
+        let mut parts = Vec::new();
+        for &(t, k) in at {
+            self.log.next += 1;
+            let v = self.log.next;
+            // logged before the call: a value read must be one the world wrote, whatever the call answered
+            self.log.writes.insert((t, k, v), i);
+            parts.push((t, k, v, self.read(i, t, k)));
+        }
+        crate::common::TestWrites::commit_with(self.db(i), |w| parts.iter().try_for_each(|&(t, k, v, _)| w.at(t, key(k)).set(&Value::Int(v))))?;
+        for &(t, k, v, before) in &parts {
+            self.wrote(i, t, k, v, before);
+        }
+        Ok(parts.iter().map(|p| p.2).collect())
     }
 
     /// Node `i` removes aspect `k` of `t`; the value it read there is superseded.

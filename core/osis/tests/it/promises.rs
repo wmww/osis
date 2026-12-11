@@ -2,11 +2,11 @@
 //! `// promise: <id>` line (notes/promises.md); `tools/promises.py` lists them by promise.
 
 use crate::world::{World, driver};
-use osis::{GrantOpts, Role};
+use osis::{GrantOpts, Role, Tid, Value};
 
-// promise: convergence
+// promise: convergence, one-aspect-per-key
 // Nodes apart write the same aspect and others; once they exchange what they hold, every
-// holder reads alike, also one that restarted meanwhile.
+// holder reads alike, also one that restarted meanwhile, and lists the key written twice once.
 #[test]
 fn writes_made_apart_read_alike_once_exchanged() {
     let mut w = World::new(0, 3);
@@ -23,6 +23,8 @@ fn writes_made_apart_read_alike_once_exchanged() {
     let read = w.read(2, t, 0);
     assert!(read == Some(a) || read == Some(b), "one of the two writes wins: {read:?}");
     assert!(w.read(2, t, 1).is_some(), "the write apart arrives");
+    let listed = w.db(2).aspects(t).unwrap();
+    assert_eq!(listed.iter().filter(|a| a.as_str() == crate::world::ASPECTS[0]).count(), 1, "{listed:?}");
 }
 
 // promise: no-taking-back
@@ -88,9 +90,9 @@ fn a_clock_far_ahead_delays_only_its_own_writes() {
     assert_eq!(w.read(2, t, 0), Some(ahead), "and arrives once the clocks reach it");
 }
 
-// promise: availability-only, blind-store-only-copy
+// promise: availability-only, blind-store-only-copy, roles-nest
 // A reader whose admin is away syncs through a node keeping the thing in a blind store, which reads
-// nothing of it.
+// nothing of it; neither may write.
 #[test]
 fn a_reader_reads_through_a_node_keeping_it_in_a_blind_store() {
     let mut w = World::new(4, 3);
@@ -106,6 +108,7 @@ fn a_reader_reads_through_a_node_keeping_it_in_a_blind_store() {
     w.run();
     assert_eq!(w.read(2, t, 0), Some(v), "through the blind store");
     assert_eq!(w.read(1, t, 0), None, "the blind store reads nothing");
+    assert!(w.write(1, t, 1).is_err() && w.write(2, t, 1).is_err(), "sync and read do not write");
     w.quiet();
     w.check();
 }
@@ -327,4 +330,284 @@ fn a_removed_readers_commits_leave_no_stranger_pending() {
     w.share(0, t, 2, Role::Write).unwrap();
     w.quiet();
     w.check();
+}
+
+// promise: commit-whole, commit-any-parts
+// One commit writes two aspects on each of three things. A reader of all three, read after every
+// delivery, reads all six values or none; a reader of one reads its parts, and the parts on a
+// thing it starts holding later join then.
+#[test]
+fn a_commit_on_several_things_applies_whole() {
+    let mut w = World::new(20, 3);
+    let ts: Vec<Tid> = (0..3).map(|_| w.mint(0).unwrap()).collect();
+    for &t in &ts {
+        w.share(0, t, 1, Role::Read).unwrap();
+    }
+    w.share(0, ts[0], 2, Role::Read).unwrap();
+    w.quiet();
+    let at: Vec<(Tid, usize)> = ts.iter().flat_map(|t| [(*t, 0), (*t, 1)]).collect();
+    let vs = w.write_all(0, &at).unwrap();
+    loop {
+        let n = at.iter().filter(|(t, k)| w.read(1, *t, *k).is_some()).count();
+        assert!(n == 0 || n == at.len(), "node 1 reads {n} of {} parts", at.len());
+        if !w.net.step() {
+            break;
+        }
+    }
+    w.quiet();
+    w.check();
+    assert_eq!(at.iter().map(|(t, k)| w.read(1, *t, *k).unwrap()).collect::<Vec<_>>(), vs);
+    assert_eq!((w.read(2, ts[0], 0), w.read(2, ts[1], 0)), (Some(vs[0]), None));
+    w.share(0, ts[1], 2, Role::Read).unwrap();
+    w.quiet();
+    assert_eq!(w.read(2, ts[1], 1), Some(vs[3]), "a part on a thing held later joins");
+}
+
+// promise: part-authorized
+// A writer on two things writes both in one commit while the admin, apart, removes it from one:
+// once all is exchanged the part on the other stands at every reader, the part on the thing it
+// was removed from at none, though a reader held the commit before the removal arrived.
+#[test]
+fn a_removal_from_one_thing_takes_only_that_part() {
+    let mut w = World::new(21, 3);
+    let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
+    for x in [t, u] {
+        w.share(0, x, 1, Role::Write).unwrap();
+        w.share(0, x, 2, Role::Read).unwrap();
+    }
+    w.quiet();
+    w.online(0, false);
+    let vs = w.write_all(1, &[(t, 0), (u, 0)]).unwrap();
+    w.run();
+    assert_eq!(w.read(2, u, 0), Some(vs[1]), "the reader holds the commit");
+    w.remove(0, u, 1).unwrap();
+    w.quiet();
+    w.check();
+    for i in [0, 2] {
+        assert_eq!((w.read(i, t, 0), w.read(i, u, 0)), (Some(vs[0]), None), "node {i}");
+    }
+}
+
+/// The aspect `refers_*` writes a reference at.
+fn refer(w: &World, i: usize, t: Tid, to: Option<Value>) {
+    let k = crate::common::untyped("w:r.0");
+    crate::common::TestWrites::commit_with(w.db(i), |x| match &to {
+        Some(v) => x.at(t, k.clone()).set(v),
+        None => x.at(t, k.clone()).remove(),
+    })
+    .unwrap();
+}
+
+// promise: strong-ref, weak-ref, closure-synced, closure-collected
+// Thing t holds read on u, so t's readers may read u; node 1 reads t. A weak to u at t brings node
+// 1 nothing of u; a strong in its place brings u, which it then syncs; a weak in the strong's place
+// again, u leaves node 1's node closure and is collected. (u is outside the log: it has no model
+// of roles through things.)
+#[test]
+fn a_strong_holds_its_target_and_a_weak_nothing() {
+    let mut w = World::new(22, 2);
+    let me = w.party(0);
+    // t holds a role, so an actor: minted as `mint` does, logged by hand
+    let (t, u) = crate::common::TestWrites::commit_with(w.db(0), |x| {
+        let (t, u) = (x.create_actor(me)?, x.create(me, None)?);
+        x.hold(me, t)?;
+        x.hold(me, u)?;
+        Ok((t, u))
+    })
+    .unwrap();
+    w.log.things.push((t, 0));
+    w.log.roles.entry(t).or_default().insert(0, Role::Admin);
+    w.db(0).grant(u, t, Role::Read, GrantOpts::default()).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    let k = crate::world::key(0);
+    let write = |w: &World, v: i64| crate::common::TestWrites::commit_with(w.db(0), |x| x.at(u, k.clone()).set(&Value::Int(v))).unwrap();
+    let read = |w: &World| match w.db(1).at(u, k.clone()).get() {
+        Ok(Some(Value::Int(v))) => Some(v),
+        Ok(None) | Err(osis::Error::UnknownThing { .. } | osis::Error::Permission { .. }) => None,
+        other => panic!("node 1 reads {other:?}"),
+    };
+    write(&w, 1);
+    refer(&w, 0, t, Some(Value::Weak(u)));
+    w.quiet();
+    assert_eq!(read(&w), None, "a weak brings nothing");
+    refer(&w, 0, t, Some(Value::Strong(u)));
+    w.quiet();
+    assert_eq!(read(&w), Some(1), "a strong brings its target");
+    write(&w, 2);
+    w.quiet();
+    w.check();
+    assert_eq!(read(&w), Some(2), "and syncs it");
+    refer(&w, 0, t, Some(Value::Weak(u)));
+    w.quiet();
+    assert_eq!(read(&w), None, "out of the closure: collected");
+}
+
+/// The aspects `a_nested_edit_*` and `ephemeral_*` write.
+const MERGES: &str = "revision 1;
+aspect w:m.0: map<string, map<string, int>>;
+ephemeral aspect w:e+.0: int;
+";
+
+fn typed(w: &World, i: usize, ak: &str) -> osis::DynamicAspectKey {
+    let _ = w.db(i).register_schema("merges.osis", MERGES);
+    w.db(i).aspect_key(ak).unwrap()
+}
+
+// promise: edits-merge, removal-final
+// Two writers apart edit inside one nested map entry, and one removes another entry the other
+// writes into: once exchanged both read every edit and not the removed entry, and a new creation
+// at its key shows only what was written into it.
+#[test]
+fn nested_edits_merge_and_a_removed_entry_stays_gone() {
+    let mut w = World::new(23, 2);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    let m = typed(&w, 0, "w:m.0");
+    typed(&w, 1, "w:m.0");
+    let set = |w: &World, i: usize, a: &str, b: &str, v: i64| crate::common::TestWrites::commit_with(w.db(i), |x| x.at(t, m.clone()).path(osis::p![a, b]).set(&Value::Int(v))).unwrap();
+    set(&w, 0, "x", "a", 1);
+    set(&w, 0, "y", "c", 3);
+    w.quiet();
+    w.online(1, false);
+    set(&w, 0, "x", "b", 2);
+    crate::common::TestWrites::commit_with(w.db(0), |x| x.at(t, m.clone()).path(osis::p!["y"]).remove()).unwrap();
+    set(&w, 1, "x", "d", 4);
+    set(&w, 1, "y", "e", 5);
+    w.quiet();
+    let map = |xs: &[(&str, &[(&str, i64)])]| Some(Value::Map(xs.iter().map(|(k, ys)| (Value::Str(k.to_string()), Value::Map(ys.iter().map(|(k, v)| (Value::Str(k.to_string()), Value::Int(*v))).collect()))).collect()));
+    for i in 0..2 {
+        assert_eq!(w.db(i).at(t, m.clone()).get().unwrap(), map(&[("x", &[("a", 1), ("b", 2), ("d", 4)])]), "node {i}");
+    }
+    set(&w, 1, "y", "f", 6);
+    w.quiet();
+    for i in 0..2 {
+        assert_eq!(w.db(i).at(t, m.clone()).get().unwrap(), map(&[("x", &[("a", 1), ("b", 2), ("d", 4)]), ("y", &[("f", 6)])]), "node {i}");
+    }
+}
+
+// promise: ephemeral-converges
+// Writers apart set an ephemeral aspect; once exchanged, every reader reads one value, also after
+// a further write arrives through a node that restarted (ephemeral data is never stored).
+#[test]
+fn ephemeral_writes_converge() {
+    let mut w = World::new(25, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    let e: Vec<_> = (0..3).map(|i| typed(&w, i, "w:e+.0")).collect();
+    w.quiet();
+    w.online(1, false);
+    let fire = |w: &World, i: usize, v: i64| crate::common::TestWrites::commit_with(w.db(i), |x| x.at(t, e[i].clone()).set(&Value::Int(v))).unwrap();
+    fire(&w, 0, 1);
+    fire(&w, 1, 2);
+    w.quiet();
+    let reads = |w: &World| (0..3).map(|i| w.db(i).at(t, e[i].clone()).get().unwrap()).collect::<Vec<_>>();
+    let r = reads(&w);
+    assert!(r[0].is_some() && r.iter().all(|x| *x == r[0]), "{r:?}");
+    w.restart(2);
+    typed(&w, 2, "w:e+.0");
+    fire(&w, 1, 3);
+    w.quiet();
+    assert_eq!(reads(&w), vec![Some(Value::Int(3)); 3]);
+}
+
+// promise: join-laws, determinism
+// One history of writes made apart, delivered in three schedules (all at once; pairwise with a
+// lost message and a restart between; the other pair first): every node reads the same in each.
+#[test]
+fn delivery_order_decides_no_read() {
+    let play = |order: usize| {
+        let mut w = World::new(24, 3);
+        let t = w.mint(0).unwrap();
+        w.share(0, t, 1, Role::Write).unwrap();
+        w.share(0, t, 2, Role::Write).unwrap();
+        w.quiet();
+        for i in 0..3 {
+            w.online(i, false);
+        }
+        for (i, k) in [(0, 0), (1, 0), (2, 0), (1, 1), (2, 1), (0, 1), (2, 0)] {
+            w.write(i, t, k).unwrap();
+        }
+        match order {
+            1 => {
+                w.online(1, true);
+                w.online(2, true);
+                w.net.lose_next_bytes_to(w.nodes[1].fab_index());
+                w.run();
+                w.restart(2);
+                w.online(0, true);
+                w.run();
+            }
+            2 => {
+                w.online(0, true);
+                w.online(2, true);
+                w.run();
+            }
+            _ => {}
+        }
+        w.quiet();
+        w.check();
+        (0..3).flat_map(|i| [w.read(i, t, 0), w.read(i, t, 1)]).collect::<Vec<_>>()
+    };
+    let first = play(0);
+    assert!(first.iter().all(|r| r.is_some()));
+    for order in [1, 2] {
+        assert_eq!(play(order), first, "schedule {order}");
+    }
+}
+
+// promise: tids
+// Three nodes, all offline at one instant of one clock, each mint things: every tid is new, and
+// each thing, shared once they meet, reads as its own minter wrote it.
+#[test]
+fn things_minted_apart_at_once_are_distinct() {
+    let mut w = World::new(26, 3);
+    for i in 0..3 {
+        w.online(i, false);
+    }
+    let mut minted = Vec::new();
+    for _ in 0..3 {
+        for i in 0..3 {
+            let t = w.mint(i).unwrap();
+            minted.push((t, i, w.write(i, t, 0).unwrap()));
+        }
+    }
+    w.quiet();
+    let mut all: Vec<Tid> = minted.iter().map(|m| m.0).chain(w.homes.clone()).chain((0..3).map(|i| w.party(i))).collect();
+    all.sort();
+    all.dedup();
+    assert_eq!(all.len(), minted.len() + 6);
+    for &(t, i, _) in &minted {
+        w.share(i, t, (i + 1) % 3, Role::Read).unwrap();
+    }
+    w.quiet();
+    w.check();
+    for &(t, i, v) in &minted {
+        assert_eq!(w.read((i + 1) % 3, t, 0), Some(v));
+    }
+}
+
+// promise: no-server
+// Nodes 0 and 2 cannot dial each other: each only dials node 1, a reader of the thing. Writes
+// both ways and a removal reach through node 1.
+#[test]
+fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
+    let mut w = World::strangers(27, 3);
+    w.contact(1, 0).unwrap();
+    w.contact(1, 2).unwrap();
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.grant(0, t, 2, Role::Write, GrantOpts::default()).unwrap();
+    w.hand(1, t, 2).unwrap();
+    assert!(w.reached(&t, 2) && !w.log.handed.iter().any(|h| (h.1, h.2) == (0, 2)));
+    let (a, b) = (w.write(0, t, 0).unwrap(), w.write(2, t, 1).unwrap());
+    w.quiet();
+    w.check();
+    assert_eq!((w.read(2, t, 0), w.read(0, t, 1)), (Some(a), Some(b)));
+    w.remove(0, t, 2).unwrap();
+    w.quiet();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert!(!w.log.after_removal.is_empty());
 }
