@@ -17,7 +17,7 @@
 | build costs; time limits | notes/build.md, What things should cost; notes/time-limits.md |
 
 ## Principles
-- The spec is the oracle: every MUST has a test that fails without it, and every test cites the spec section it checks (notes/gate.md, Spec-to-test map).
+- The spec is the oracle: each rule has a test that fails without it and cites its section (Conventions); a rule no test catches when planted off is listed in issues/untested-rules.md.
 - Determinism: seeded randomness, injected clocks, in-process transport. A failure is a seed; a flake is a bug. The default tests never sleep, assert on wall time or touch the network.
 - Peer bytes never panic: every parser is fuzzed; decoders take limits.
 - Models are independent oracles: the implementation never depends on them and they are never patched to match it.
@@ -39,8 +39,7 @@ A seed runner's sample is a property, never a default test: a test running a har
 - the `_plain` property of each seed runner it changed or whose property its change is about (`cargo test -p <crate> <binary> -- --ignored <name>_plain`);
 - `cargo test -p osis --test it` when it changed engine judgment (validity, keys, rotation, ending) or what syncs or is kept: the osis crate holds the cross-crate flows;
 - `-p osis-sync` when it changed the engine's sync facade; roles-model's `_plain` properties when it changed the model; `-p osis-cli -p osis-chat` when it changed schema/;
-- clippy;
-- `python3 tools/policy.py` right after writing a cited test: its spec-map checks (`spec_map:` lines) catch bad citations, and its stray-anchor message quotes the whole parenthesis without naming the failing piece.
+- clippy.
 
 **Sizes**: a property's documented range is its large size (`OSIS_FULL=1`, release checks only); the gate's small size is a tenth (`osis_base::testenv::large`, at least one seed); explicit `OSIS_*_START`/`_SEEDS` override both. Sim scenarios: 15 seeds small, 150 large. A property over 5 minutes alone at small size gets an issue. Scale is checked by counting work, never by timing (notes/test-scale.md).
 
@@ -65,7 +64,7 @@ TLA is not a release check: it runs by hand when TLA is touched.
 
 ## Conventions
 - **One test binary per crate**: `tests/it/main.rs` with a module per file, so a test's name is `<module>::<fn>`. Single-file crates (osis-base, osis-vectors, crdt-model) keep `tests/<file>.rs` (`--test cbor`, `--test vectors`, `--test props`). Nothing requires nextest, nightly or cargo-fuzz.
-- **Spec citations**: `// spec/<file>.md §N[.M]: <what>` right above each `#[test]` (inside `proptest!` too); a bare `§N` refers to the last file named in that comment; a test without its own inherits the file's `//!` header citations; infrastructure tests say `// spec: none (<why>)`. An anchor `§N (name)` names the rule: each `;`-separated name (a `: gloss` after it is free) must be text of §N or a RULES anchor there. Copy a phrase from the section's body onto one comment line (a reflowed break leaves two spaces inside it); commentary goes after the parenthesis.
+- **Spec citations**: a test of a spec rule cites it right above its `#[test]`: `// spec/<file>.md §N[.M] (rule): <what>`, the rule a phrase of §N; a bare `§N` refers to the last file named in that comment, and a file's `//!` header citations stand for its tests citing none. A test of something the spec does not state names what it checks instead (a note, a promise id). Only tools/doc_refs.py checks a citation (a capitalised name after `§N` must be text there); `tools/spec_map.py` maps tests to sections by hand.
 - **Ignored tests**: a property is named with a size word (notes/gate.md, The selection); a by-hand test says why (`#[ignore = "by hand: ..."]`); a known-failing reproducer is `#[ignore = "issues/<name>.md"] repro_*`. A default test stays within the `test` limit (notes/time-limits.md).
 - **Seeds are 0**: a test writes the behaviour it intends; a world or rng seed is 0, and a case the seed happened to reach is constructed (draw tids until one sorts as wanted). Distinct numbers stay only where distinctness is the point: node identities, opens of one store, rotations whose secrets must differ, seals that must not share a nonce. No test replays a pinned seed or a shrunk random script: a bug a random test finds becomes a new hand-written test holding only what triggers it (notes/principles.md, Never pin a seed), an ignored `repro_*` while its issue is open, or nothing. tools/policy.py `pinned_seeds` refuses a nonzero literal seed given to sync's harness worlds and histories.
 - **Store draws**: the store draws from the node's rng too, so how many it draws moves every later record id and session dot: a test whose outcome turns on two writes at one `ts`, on id order, on which of two connections a pair keeps (both dialing), or on a filter's false positive depends on draws. Construct the case, or check what the history shows (which dial stayed, the false positives counted) and compare like with like. Check by planting extra draws (`for _ in 0..k { let _ = Secret32::random(rng); }` at the top of `Pager::commit_inner`, k = 1..5) and, in osis-sync, with `OSIS_SYNC_SALT=1..k`.

@@ -1,56 +1,20 @@
 #!/usr/bin/env python3
-"""Tests tools/spec_map.py's anchor check (stray_anchors) on planted citations: an anchor naming
-text of its section passes, one naming nothing there is reported (fail closed); a note's section
-is not cited. Usage: tools/spec_map_test.py (exit 1 on a failure)."""
+"""Tests tools/spec_map.py on planted citations: what it reads as a spec citation, and what
+--placement lists. Usage: tools/spec_map_test.py (exit 1 on a failure)."""
 import os, sys
 
 sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import spec_map
 
-SENTS = [
-    ("spec/sync-store.md", "6", "- **Relay-only** entry: the blob is not stored."),
-    ("spec/sync-store.md", "6.1", "**Taken once**: a repeat is dropped."),
-    ("spec/sync-store.md", "5", "Tombstones of deleted entries."),
-    ("spec/wire.md", "11.1", "`id` is 0 in a push."),
-    ("spec/crypto.md", "4", "Anything."),
-]
-RULES = {("spec/sync-store.md", "5", "a rules anchor")}
-CASES = [  # (citation, reported)
-    (("spec/sync-store.md", "6", "relay-only"), False),
-    (("spec/sync-store.md", "6", "Relay-Only"), False),  # case and markup ignored
-    (("spec/sync-store.md", "6", "taken once"), False),  # a subsection's text counts for §6
-    (("spec/sync-store.md", "6", "relay-only: the gloss after a colon is free"), False),
-    (("spec/sync-store.md", "6", "relay-only; taken once"), False),
-    (("spec/sync-store.md", "6", "relay-only; floor"), True),  # every name must match
-    (("spec/sync-store.md", "6.1", "relay-only"), True),  # §6.1 does not see §6's text
-    (("spec/sync-store.md", "5", "relay-only"), True),  # another section's rule
-    (("spec/sync-store.md", "5", "a rules anchor"), False),
-    (("spec/sync-store.md", "7", "anything"), True),  # a section with no text
-    (("spec/wire.md", "11.1", "`id` is 0 in a push"), False),
-    (("spec/wire.md", "11.1", "ids"), True),
-    (("spec/crypto.md", "4", "anything"), False),  # every spec file is checked
-    (("spec/crypto.md", "4", "free text"), True),
-    (("spec/sync-store.md", "6", None), False),  # no anchor
-]
 fails = 0
-for cite, want in CASES:
-    got = spec_map.stray_anchors([{"id": "t", "cites": [cite]}], SENTS, RULES)
-    if bool(got) != want:
-        print(f"FAIL {cite}: {'reported' if got else 'passed'}")
-        fails = 1
-# The report names the `;` piece that matched nothing, not the ones that did.
-got = spec_map.stray_anchors([{"id": "t", "cites": [("spec/sync-store.md", "6", "relay-only; floor: a gloss")]}], SENTS, RULES)
-if len(got) != 1 or ": `floor` is no text of §6" not in got[0] or "`relay-only`" in got[0]:
-    print(f"FAIL stray message {got}")
-    fails = 1
 # A section of a note is no spec citation, nor is one of an outside standard, nor one listed after them.
 for text, want in [("notes/x.md §3 (y)", []), ("RFC 8949 §4.2", []), ("draft-irtf-cfrg-xchacha-03 §2.2", []), ("notes/x.md §1, §6 and §8; §2", [("spec/commits.md", "2", None)]), ("spec/crdt.md §2, notes/x.md §3 (y), §4 (z)", [("spec/crdt.md", "2", None), ("spec/crdt.md", "4", "z")])]:
     got = spec_map.citations(text, "spec/commits.md")
     if got != want:
         print(f"FAIL citations({text!r}) = {got}")
         fails = 1
-# A RULES entry of §N names a rule in §N or a subsection, never in a sibling or a prefix look-alike.
+# §N holds §N and its subsections, never a sibling or a prefix look-alike.
 for n, sec, want in [("1", "1", True), ("1.6", "1", True), ("1.6.2", "1", True), ("10", "1", False), ("1", "1.6", False)]:
     if spec_map.within(n, sec) != want:
         print(f"FAIL within({n!r}, {sec!r})")

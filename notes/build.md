@@ -65,7 +65,7 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 - `tools/mutate.py` (docstring: usage, batching): edit nothing while it builds (its plants sit in the source until it restores them; an edit off the planted lines is kept, one on them is saved apart). One mutation per OLD site; a rule read at two sites survives a plant of one: join them with `+`. Several plants in one call, never a shell loop. A single plant leaves the mutant in `deps/` until the next build: rebuild before copying a binary. Read its whole output (rows hold the plant's own `|`: split from the right on ` | `).
 - `tools/icount -q <module>::` is a substring (`content::` also counts `paths::content::`).
 - `grep` in agent shells is Claude Code's ugrep shim: it rejects bounded repeats and skips gitignored files. Use `rg`, `command grep` or python. Notes with one-line paragraphs print tens of KB per `rg -n` hit: `rg -o '.{0,300}word.{0,300}'`, or Read with offset and limit.
-- `tools/dup_windows.py` and `tools/spec_map.py --gaps --uncited` print nothing on a clean run.
+- `tools/dup_windows.py` prints nothing on a clean run.
 - Test harness traps: notes/test-harnesses.md, Harness footguns.
 
 **Debugging**

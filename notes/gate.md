@@ -16,7 +16,7 @@ Main is green (notes/principles.md, A failure on main is traced or disabled prom
 
 ## Steps
 Each prints its wall and CPU-s and checks its time limit. Steps before the hold fail fast; every test stage runs to its end. Steps marked side by side run at once, each output printed whole once all end (`beside` in tools/gate.sh): only steps using a core or two each, so no all-core run happens outside the hold. A full gate is then about 110 s before the hold and the hold itself, whose wall is its CPU over the box's share (measurements: issues/test-time.md, Where it goes).
-1. Both lockfiles are current, the workspace's and the fuzz crate's (`tools/locks`). Then, side by side: `tools/policy.py` (the spec map's checks among it) and, when the change touched tools/, .gitattributes, notes/time-limits.md or core/test/tla/run.sh (`tooling`), the instant checks: every `tools/*_test.*` at once (`policy_test.py` plants one violation per policy check in a tree copy, each must be reported) and `tools/limits.py split`.
+1. Both lockfiles are current, the workspace's and the fuzz crate's (`tools/locks`). Then, side by side: `tools/policy.py` and, when the change touched tools/, .gitattributes, notes/time-limits.md or core/test/tla/run.sh (`tooling`), the instant checks: every `tools/*_test.*` at once (`policy_test.py` plants one violation per policy check in a tree copy, each must be reported) and `tools/limits.py split`.
 2. The selection, printed with its commands (The selection).
 3. Before anything builds, so they fail fast: `cargo deny check`, then core's bans alone (deny.toml skip-trees the GUI stack, which would hide a core duplicate). Then the unification check when a `Cargo.toml`, `Cargo.lock` or `.cargo/` changed (notes/build-internals.md, Feature unification): its workspace build counts as build.
 4. Builds, unlocked: every binary the selection runs, with the runs' own arguments, and the GUI's test binaries when the GUI tests run. Every selected property must be listed by the built binaries (`tools/test_select.py --listed`): a name no target compiles would pass silently. Then `osis schema check` on every `schema/*.osis`.
@@ -47,7 +47,7 @@ The default-test stages run under `tools/test_watch.py`: a target where no test 
 
 ## The summary
 `tools/gate_failures.py` (its docstring has the parse rules): first the property and sim runs by CPU-s, then one line per failure, each failing seed under it with its replay line. Whatever it cannot account for is a failure: a stage that did not run, a crashed or killed target, a hung-seed exit, a cargo `error` outside a target, a missing sim tally.
-- **Test cost**: each default-test binary runs under tools/test_count.sh and tools/icount and is held to its line in tools/test_cost.txt (`CRATE/NAME G`, 10^9 user-space instructions; `osis-engine/it`, `osis-engine/osis_engine` for the lib). Over G, or no line: `OVER-COST`, a failure: slim it, or write the line the summary prints with the reason in the commit message. Under G / 2, or a line for a binary the run lacked: `STALE-COST`, which `merge-branch land` lowers or drops. Instructions, not wall: a count repeats within about 2% at any load.
+- **Test cost**: each default-test binary runs under tools/test_count.sh and tools/icount and is held to its line in tools/test_cost.txt (`CRATE/NAME G`, 10^9 user-space instructions; `osis-engine/it`, `osis-engine/osis_engine` for the lib). Over G, or no line: `OVER-COST`, a failure: slim it, or write the line the summary prints with the reason in the commit message. A binary under 50 G (`FLOOR` in tools/gate_failures.py, about 1% of a full gate's default tests) needs no line. Under G / 2, under the floor, or a line for a binary the run lacked: `STALE-COST`, which `merge-branch land` lowers or drops. Instructions, not wall: a count repeats within about 2% at any load.
 
 ## Policy checks
 `python3 tools/policy.py` (its docstring lists every check; each failure names its rule). `--baseline [REF]` fails only on violations REF lacks. The ones that catch everyday edits:
@@ -58,8 +58,16 @@ The default-test stages run under `tools/test_watch.py`: a target where no test 
 - **Union-merged lists** (.gitattributes `merge=union`: tools/code_refs_allow.txt, core/base/testenv-known.txt): one name per line; duplicates and stale lines (`UNION_STALE`) are refused, since union brings back a line one side removed.
 - Every external dependency has its line in notes/architecture.md §5; `cargo deny check` (deny.toml) denies duplicate versions; the core crates below the engine pull no tokio, quinn, redb or ML-KEM.
 
-## Spec-to-test map
-`python3 tools/spec_map.py` writes notes/testing-map.md (gitignored): per numbered spec section, the tests and vector cases citing it, the rule checklist, gaps and uncited tests. `--uncited` fails on a test in core/, libs/chat/ or cli/ that cites nothing (models exempt); `--gaps` fails on a rule with neither a test nor an issue, or a MUST sentence no rule anchors. `tools/policy.py` runs both.
-- **Rules**: every MUST / MUST NOT sentence of spec/*.md plus the refusal rules, each a `RULES` entry in the script. A test or issue covers one by citing `spec/<file>.md §N (anchor)`. A new MUST fails `--gaps` until it has an entry. `VACUOUS` lists rules nothing can test yet. Citation form: notes/testing.md, Conventions.
+## Checks on tests
+What each check the gate and policy run on tests is for (what each caught and cost: notes/test-design.md, Target, item 7):
+- **Test cost** (The summary): a default-test binary that grows past its line fails, so the gate's default tests stay inside its cap; it found a quadratic in the crdt walk tests and the sims reading every node at every step.
+- **A selected property is listed** (step 4): a property name no built target has would pass unseen.
+- **Hung tests** (Hung tests): a hang fails its target instead of holding the gate.
+- **Time limits** (notes/time-limits.md): log each stage's CPU and wall against Tess's cap; never fails a run.
+- **Disabled tests** (`ignore_issues`): a test ignored on an issue stays findable from it.
+- **Promise ids** (tools/promises.py): a `// promise:` line names a promise of notes/promises.md, so the board counts it.
+- **Known `OSIS_*` variables** (`env_vars`): the harnesses panic on a set variable they do not know (a typo runs the defaults unseen), so the list matches the sources.
+- **Test isolation** (`real_lan_tests`, `test_copies`, `peer_ticks`, `pinned_seeds`, `test = false` targets): no test touches the real LAN, no product code copies a node, a test peer ticks through its wake, sync's worlds use seed 0, and no test sits in a target that never runs it.
+- **Coverage floors** (notes/test-harnesses.md, Coverage floors): a random driver that stops reaching a case fails instead of passing on less.
 
 `tools/merge-branch gate` rebases the branch in place: name commits by branch, never by a SHA taken before the gate.

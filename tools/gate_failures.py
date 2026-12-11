@@ -18,7 +18,7 @@ tools/icount's `INSTR <n>`; doctests aside) is held to its line in tools/test_co
 G` (G its budget in 10^9 user-space instructions, as many threads as it ran): over G, or with no
 line, it fails as OVER-COST, with the line to write (ROOM times its count); under G / BAND its line
 is stale (STALE-COST: tools/merge-branch land lowers it), as is a line naming a binary its crate's
-run lacked. A binary that reached its summary without a count fails: the runner did not apply, or
+run lacked. A binary under FLOOR is held to nothing, and its line is stale. A binary that reached its summary without a count fails: the runner did not apply, or
 perf counters are off (`INSTR unavailable`).
 
 First it lists the property stage's runs by CPU-seconds, costliest first: each test's own
@@ -59,6 +59,10 @@ BAND = 2
 # the band: how far a binary grows (tests added) before a landing looks at it again. 1: the next
 # added test fails; BAND: a slimmed binary's line goes stale at once.
 ROOM = 1.5
+# R: minor consequence. A binary under this many G instructions needs no line (about 1% of a full
+# gate's default tests, some 25 CPU-s): growth below it costs the gate little, and lines there
+# moved with every few tests added. 0: every binary has a line; infinity: no binary is held.
+FLOOR = 50
 
 
 def cargo_failures(text):
@@ -275,7 +279,10 @@ def main():
         rows += [("FAILED", "test-cost list", e) for e in cerrs]
         for n, (i, stage) in sorted(counts.items(), key=lambda x: -x[1][0]):
             g, has = i / 1e9, lines.get(n)
-            if has is None:
+            if g < FLOOR:
+                if has is not None:
+                    stale_cost.append(f"   STALE-COST: {n} ({stage}; {g:.4g} G instructions, under {FLOOR}: drop the line)")
+            elif has is None:
                 rows.append(("OVER-COST", stage, f"{n}: {g:.4g} G instructions, no line: add `{n} {line_g(i)}` to {COST}"))
             elif g > has:
                 rows.append(("OVER-COST", stage, f"{n}: {g:.4g} G instructions, {g / has:.2f}x its line {has:g}: slim it, or raise the line to {line_g(i)} with the reason in the commit message"))

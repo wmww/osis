@@ -104,7 +104,7 @@ One line per external crate; adding a dependency means adding its line. No serde
 
 ## 6. Conventions
 - Every crate root: a doc comment naming its contents, layer and notes, then `#![forbid(unsafe_code)]`, and `[lints] workspace = true` in its Cargo.toml. Exception: app/android, whose one unsafe call (the NDK makes a native window of a Surface only through raw JNI) needs `unsafe_code = "deny"` (notes/gate.md, Policy checks).
-- Every test cites the spec section it checks (comment above it; form in notes/testing.md, Conventions), so grep and notes/testing-map.md answer "what checks §X".
+- A test of a spec rule cites its section (comment above it; form in notes/testing.md, Conventions), so grep and `tools/spec_map.py` answer "what checks §X".
 - Wire choices the spec leaves open sit behind one constant or one function marked `provisional` (grep `provisional`). spec/wire.md fixes everything core holds; `format` constants are marked `fixed` with their spec section.
 - Prose, comments, errors and commit messages compact; no formatting tools.
 - Integration tests: one binary per crate, `tests/it/main.rs` declaring a module per area (`tests/it/<area>.rs`; helpers in `tests/it/common/`), never a new top-level `tests/*.rs` (each is its own ~60 MB executable linking every dependency). main.rs and each module start with `#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]`: clippy.toml's test exemptions cover only `#[test]` functions and `#[cfg(test)]` modules. A module needing a feature gets `#[cfg(feature = "...")]` on its `mod` line.

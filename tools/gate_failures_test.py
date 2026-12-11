@@ -140,8 +140,8 @@ check("passing log", gate_failures.cargo_failures(FAILING.split("     Running")[
 
 d = tempfile.mkdtemp()
 os.makedirs(f"{d}/tools")
-# the fixtures' binaries, each 1 G instructions
-open(f"{d}/{gate_failures.COST}", "w").write("# comment\nprobe/probe 1.5\nlate/late 1.5\n")
+# the fixtures' binaries, each 1 G instructions: under the floor, so no line
+open(f"{d}/{gate_failures.COST}", "w").write("# comment\n")
 
 
 def summary(stages, expected=None):
@@ -203,7 +203,7 @@ running 1 test
 test a ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
-INSTR 3000000000
+INSTR 300000000000
      Running tests/it/main.rs (target/debug/deps/it-2)
 gate: binary c/it
 
@@ -211,7 +211,7 @@ running 1 test
 test b ... ok
 
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
-INSTR 1000000000
+INSTR 100000000000
    Doc-tests c
 gate: binary c/rust_out
 
@@ -222,8 +222,8 @@ test src/lib.rs - f (line 1) ... ok
 test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.10s
 
 """
-check("instructions", gate_failures.instructions(COUNTED), ({"c/c": 3000000000, "c/it": 1000000000}, []))
-check("a binary without a count", gate_failures.instructions(COUNTED.replace("INSTR 1000000000\n", "INSTR unavailable (kernel.perf_event_paranoid=4, needs <= 2)\n"))[1], ["Running tests/it/main.rs (target/debug/deps/it-2)"])
+check("instructions", gate_failures.instructions(COUNTED), ({"c/c": 300000000000, "c/it": 100000000000}, []))
+check("a binary without a count", gate_failures.instructions(COUNTED.replace("INSTR 100000000000\n", "INSTR unavailable (kernel.perf_event_paranoid=4, needs <= 2)\n"))[1], ["Running tests/it/main.rs (target/debug/deps/it-2)"])
 check("lines written", [gate_failures.line_g(n) for n in (1592775257047, 34000000, 1000000000, 2000000000)], ["2400", "0.051", "1.5", "3"])
 
 
@@ -232,20 +232,24 @@ def costed(lines, stages):
     return summary(stages)
 
 
-rc, out = costed("c/c 4\nc/it 1.5\nother/x 1\n", [("default-tests", "0", COUNTED)])
-check("counts within their lines pass", (rc, out), (0, "== test cost: 2 binaries, 4 G instructions (tools/test_cost.txt)\n== test stages: 1 run of 1, 0 failed\n"))
-rc, out = costed("c/c 2\n", [("default-tests", "0", COUNTED)])
+rc, out = costed("c/c 400\nc/it 150\nother/x 100\n", [("default-tests", "0", COUNTED)])
+check("counts within their lines pass", (rc, out), (0, "== test cost: 2 binaries, 400 G instructions (tools/test_cost.txt)\n== test stages: 1 run of 1, 0 failed\n"))
+rc, out = costed("c/c 200\n", [("default-tests", "0", COUNTED)])
 check("over its line or with none: OVER-COST", (rc, [l for l in out.split("\n") if "COST" in l], out.split("\n")[-2]), (1, [
-    "   OVER-COST default-tests  c/c: 3 G instructions, 1.50x its line 2: slim it, or raise the line to 4.5 with the reason in the commit message",
-    "   OVER-COST default-tests  c/it: 1 G instructions, no line: add `c/it 1.5` to tools/test_cost.txt"], "== gate FAILED: 2 failures"))
-rc, out = costed("c/c 7\nc/it 2\nc/gone 1\n", [("default-tests", "0", COUNTED)])
+    "   OVER-COST default-tests  c/c: 300 G instructions, 1.50x its line 200: slim it, or raise the line to 450 with the reason in the commit message",
+    "   OVER-COST default-tests  c/it: 100 G instructions, no line: add `c/it 150` to tools/test_cost.txt"], "== gate FAILED: 2 failures"))
+rc, out = costed("c/c 700\nc/it 200\nc/gone 100\n", [("default-tests", "0", COUNTED)])
 check("under half its line, or not run beside its crate: STALE-COST", (rc, out.split("\n")[-4:-1]), (0, [
     "== STALE-COST (2): test-cost lines past their binaries' counts. tools/merge-branch land updates each in tools/test_cost.txt",
-    "   STALE-COST: c/c (default-tests; 3 G instructions, under its line 7 / 2: lower it to 4.5)",
+    "   STALE-COST: c/c (default-tests; 300 G instructions, under its line 700 / 2: lower it to 450)",
     "   STALE-COST: c/gone (its crate ran, it did not: drop the line)"]))
-rc, out = costed("c/c 4\nc/it 1.5\n", [("default-tests", "0", COUNTED.replace("INSTR 3000000000", "INSTR 1000000000")), ("gate.gui-tests", "0", COUNTED.replace("INSTR 3000000000", "INSTR 5000000000"))])
-check("a binary's largest count over the counted stages", (rc, "OVER-COST gate.gui-tests  c/c: 5 G" in out), (1, True))
-rc, out = costed("c/c 4\n", [("default-tests", "0", COUNTED.replace("INSTR 1000000000\n", ""))])
+rc, out = costed("c/c 400\nc/it 150\n", [("default-tests", "0", COUNTED.replace("INSTR 300000000000", "INSTR 100000000000")), ("gate.gui-tests", "0", COUNTED.replace("INSTR 300000000000", "INSTR 500000000000"))])
+check("a binary's largest count over the counted stages", (rc, "OVER-COST gate.gui-tests  c/c: 500 G" in out), (1, True))
+rc, out = costed("c/c 60\nc/it 150\n", [("default-tests", "0", COUNTED.replace("INSTR 300000000000", "INSTR 40000000000"))])
+check("under the floor: no line needed, a line there stale", (rc, [l for l in out.split("\n") if "COST" in l]), (0, [
+    "== STALE-COST (1): test-cost lines past their binaries' counts. tools/merge-branch land updates each in tools/test_cost.txt",
+    "   STALE-COST: c/c (default-tests; 40 G instructions, under 50: drop the line)"]))
+rc, out = costed("c/c 400\n", [("default-tests", "0", COUNTED.replace("INSTR 100000000000\n", ""))])
 check("a binary without a count fails (the runner did not apply)", (rc, "FAILED default-tests  Running tests/it/main.rs (target/debug/deps/it-2) ran without an instruction count" in out), (1, True))
 rc, out = costed("", [("default-tests", "101", HUNG + COUNT1)])
 check("a stopped target is its hang, not a missing count", (rc, "instruction count" in out), (1, False))

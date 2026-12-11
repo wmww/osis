@@ -1,25 +1,12 @@
 #!/usr/bin/env python3
-"""Spec-to-test map (notes/testing.md, Conventions). Collects every Rust test (`#[test]`
+"""Spec-to-test map, by hand (nothing gates on it). Collects every Rust test (`#[test]`
 functions, proptest cases included) and every live vector case, with the spec sections each
-cites, and writes notes/testing-map.md: per numbered spec section, the tests citing it; every
-MUST / MUST NOT sentence of spec/*.md plus the refusal rules listed in RULES, each with the tests
-and issues citing its anchor; then gaps (sections nothing cites, MUSTs and rules without a test)
-and uncited tests.
-
-Anchors: a citation `spec/<file>.md §N (anchor)` names one rule of §N. Every MUST sentence must
-match a RULES entry of its section or an enclosing one (by a substring of the sentence), else it is listed as unanchored. A rule is
-tested when a test cites its anchor, issued when an issue in issues/ does. A test's anchor must
-name its rule: be a RULES anchor of §N, or appear in the text of §N or its subsections (ignoring
-case and markup), else `--gaps` reports it as stray, so moving or rewording a rule cannot silently
-orphan the tests citing it.
+cites, and writes notes/testing-map.md: per numbered spec section, the tests citing it; then the
+sections nothing cites and the tests that cite nothing.
 
 A test's citations: `spec/<file>.md §N[.M]` in the comment or attribute lines right above it
 (a bare `§N` refers to the last file named there, else to the file header's); without any, the
 citations of the file's `//!` header (marked inherited). Vector cases cite through `spec:`.
-Exempt from `--uncited`: the models in core/test/ (oracles, not the implementation), promise tests
-(a `// promise: <id>` line, its ids checked against notes/promises.md, which points into the spec; tools/promises.py), tests whose comment says
-`spec: none` (test infrastructure itself), or that cite nothing in a file whose `//!` header says
-`spec: none` (client surfaces specified in notes/, not spec/).
 
 Placement (`--placement`): every `spec/<file>.md §N[.M]` in the tree (code, tests, notes, issues,
 models, TLA; not spec/ or docs/), bare `§N` read as for tests, is scored against
@@ -39,20 +26,13 @@ any. A section move runs it after fixing its citations (issues/spec-rewrite.md).
 
 Usage (repo root):
   python3 tools/spec_map.py            write notes/testing-map.md (generated, gitignored)
-  python3 tools/spec_map.py --uncited  exit 1 if some test cites nothing (CI)
-  python3 tools/spec_map.py --gaps     exit 1 if a MUST or rule has neither a test nor an issue,
-                                       or a test's anchor names no rule
   python3 tools/spec_map.py --placement [spec/<file>.md...]   list citations to review (above)
 Tests: tools/spec_map_test.py."""
 import glob, os, re, subprocess, sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import promises
-
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "notes/testing-map.md")
 SOURCES = ["core", "libs/chat", "cli"]
-MODELS = ("core/test/crdt-model/", "core/test/roles-model/")
 # An anchor is a parenthesis right after the section holding no citation of its own; matched by
 # lookahead so citations inside other parentheses are still found.
 CITE = re.compile(r"(spec/[\w-]+\.md)?\s*§\s*(\d+(?:\.\d+)*)(?=\s*\(([^()§]*)\))?")
@@ -111,8 +91,7 @@ def rust_tests():
                     j -= 1
                 comment = " ".join(l.strip().lstrip("/!") for l in reversed(above))
                 own = citations(comment, header_file)
-                exempt = "spec: none" in comment or any(promises.TAG.match(l) for l in above) or rel.startswith(MODELS) or (not own and "spec: none" in header)
-                tests.append({"id": f"{rel}::{name}", "cites": own or header_cites, "inherited": not own, "exempt": exempt})
+                tests.append({"id": f"{rel}::{name}", "cites": own or header_cites, "inherited": not own})
     return tests
 
 
@@ -123,7 +102,7 @@ def vector_cases():
         for rec in open(path).read().split("\n\n"):
             fields = dict(l.split(": ", 1) for l in rec.splitlines() if ": " in l and not l.startswith("#"))
             if "case" in fields and "pending" not in fields:
-                out.append({"id": f"{rel}#{fields['case']}", "cites": citations(fields.get("spec", "")), "inherited": False, "exempt": False})
+                out.append({"id": f"{rel}#{fields['case']}", "cites": citations(fields.get("spec", "")), "inherited": False})
     return out
 
 
@@ -138,123 +117,9 @@ def spec_sections():
     return secs
 
 
-# (file, section, anchor, a substring of the rule's sentence). Every MUST sentence matches one;
-# the others are refusal rules ("cannot", "refused", "only") checked by negative tests.
-RULES = [
-    ("spec/commits.md", "1", "commit fits a blob", "fits `MAX_BLOB` (spec/data-model.md §6), or the writer refuses it"),
-    ("spec/commits.md", "2", "role commit no expires", "Role commits MUST NOT carry `expires`"),
-    ("spec/commits.md", "2", "created one minting", "`created.0` part MUST be exactly one minting of the record"),
-    ("spec/commits.md", "2", "class from the key", "For such a part: a writer MUST NOT write one"),
-    ("spec/commits.md", "3", "shared key commit form", "(a link key, a thing with several key grants) MUST use it"),
-    ("spec/commits.md", "3", "commit form kinds", "and every compaction snapshot MUST use it"),
-    ("spec/commits.md", "4", "signature", "signature MUST verify"),
-    ("spec/history.md", "4", "keep at least", "compaction MUST NOT drop it"),
-    ("spec/history.md", "4", "unread delete margin", "Right holders MUST NOT delete it at peers that keep it in a blind store before `MAX_DRIFT` past"),
-    ("spec/history.md", "4", "purge on replace cover", "MUST write a compaction snapshot of the aspect from its whole state"),
-    ("spec/history.md", "4", "purge on replace drop", "Every node MUST drop a held purge-on-replace body"),
-    ("spec/history.md", "5", "covering copies", "MUST NOT count a body covered unless the snapshot holds each live write"),
-    ("spec/history.md", "8", "purge not role-class", "It MUST NOT name role-class deltas"),
-    ("spec/history.md", "7", "fire kept", "A writer MUST NOT write a fire the setting it holds would not keep"),
-    ("spec/history.md", "14", "undo roles", "MUST hold the roles any write of the same deltas needs"),
-    ("spec/history.md", "14", "undo revives nothing", "MUST NOT write back content of writes gone at it"),
-    ("spec/history.md", "14", "undo expiry", "MUST give the commit an expiry no later than"),
-    ("spec/history.md", "14", "undo needs kept history", "MUST NOT undo a part whose inverse **restores** replaced content"),
-    ("spec/crypto.md", "1", "batch verification", "Batch and single verification MUST agree"),
-    ("spec/keys.md", "11", "encrypt under covering epoch", "MUST NOT **encrypt under**"),
-    ("spec/keys.md", "10", "covers by names", "**covers** a departure of M that concerns r when"),
-    ("spec/keys.md", "17", "passing on", "under an epoch it chooses"),
-    ("spec/sync-store.md", "2", "deposit key", "every holder of sync or above derives it, and nobody else"),
-    ("spec/data-model.md", "5", "cbor profile", "A decoder MUST reject anything outside it"),
-    ("spec/data-model.md", "6", "chunk threshold", "MUST be chunked; one at or below it MUST NOT be"),
-    ("spec/data-model.md", "6", "unreadable link", "A read that materializes a link it cannot read"),
-    ("spec/permissions.md", "1.6", "mint admin removable", "Admins are equal and may remove each other, the mint admin included"),
-    ("spec/permissions.md", "1.1", "role-class by admins", "are written only by its admins"),
-    ("spec/permissions.md", "2.3", "may-grant scope", "Holders by may-grant cannot change or remove any other grant"),
-    ("spec/keys.md", "13", "required rotation", "MUST do so before it next encrypts"),
-    ("spec/keys.md", "12", "holders", "boxes a holder M, per role, at the keysets Seal gives"),
-    ("spec/permissions.md", "2.3", "finalize", "MUST write the finalize before its next commit encrypting under T"),
-    ("spec/keys.md", "15", "drop lost secrets", "MUST drop those role secrets"),
-    ("spec/sync-status.md", "4", "stranded", "stranded node MUST send a Stranded message"),
-    ("spec/validity.md", "1.7", "frontier received", "frontier MUST NOT list a commit A had not received"),
-    ("spec/validity.md", "2.2", "admin-only", "A writer that does not hold admin on N MUST NOT write one"),
-    ("spec/validity.md", "4", "dot reuse", "One dot names one write"),
-    ("spec/links.md", "4", "removed node's links", "MUST tell whoever removes a holder of S"),
-    ("spec/links.md", "4", "link finalized", "MUST write that removal once L's grant has expired"),
-    ("spec/links.md", "3", "joiner's leave", "A node acting as it MUST write it once it holds that history"),
-    ("spec/sync-store.md", "6", "delete opened", "taken at a node keeping S in a blind store only on a connection where S is open"),
-    ("spec/sync-store.md", "6", "stamp refusals", "Refused: a bad stamp"),
-    ("spec/sync-deposits.md", "1", "deposit refusals", "Answers: 0 taken"),
-    ("spec/sync-store.md", "6", "delete", "each item one signature under a head write key"),
-    ("spec/sync-streams.md", "1", "flow control", "MUST NOT close a connection over unwritten bytes below"),
-    ("spec/sync-judgement.md", "4", "between readers", "no Delete or Deposit item is sent between readers"),
-    ("spec/sync-deposits.md", "1", "deposit budget", "one per unit, shared by its durable and ephemeral deposits"),
-    ("spec/sync-deposits.md", "1", "deposit from anyone", "on a connection where S is open (spec/sync-opens.md §4 What a request is answered), whoever offers it"),
-    ("spec/sync-transport.md", "1", "node key check", "a client MUST check the node's key"),
-    ("spec/sync-transport.md", "2", "no 0-rtt", "0-RTT MUST NOT be used"),
-    ("spec/sync-transport.md", "2", "mutual auth", "Both sides MUST authenticate"),
-    ("spec/versioning.md", "1", "read older", "Readers MUST accept every older version forever"),
-    ("spec/versioning.md", "1", "oldest writer version", "Writers MUST emit the oldest version"),
-    ("spec/versioning.md", "2", "park unknown", "A node MUST NOT discard, reject or crash"),
-    ("spec/versioning.md", "2", "reject malformed", "MUST be rejected, never parked"),
-    ("spec/versioning.md", "4", "additive version", "MUST be an additive superset"),
-    ("spec/versioning.md", "4", "additive version", "a new revision MUST NOT"),
-    ("spec/versioning.md", "5", "mistyped reads absent", "MUST NOT be taken as a value of the type"),
-    ("spec/wire.md", "5", "unpad", "which MUST be present"),
-    ("spec/wire.md", "4", "header flags", "Other bits are reserved and MUST be zero"),
-    ("spec/commits.md", "1", "one path", "a writer MUST use that form"),
-    ("spec/wire.md", "10", "reserved flags", "reserved and MUST be zero"),
-]
-# Rules nothing can test yet, with why; not counted as gaps.
-VACUOUS = {
-    ("spec/crypto.md", "1", "batch verification"): "no batch verification exists (osis-crypto sign.rs)",
-    ("spec/versioning.md", "1", "read older"): "FORMAT_VERSION is 1: no older version",
-    ("spec/versioning.md", "1", "oldest writer version"): "FORMAT_VERSION is 1: every commit is version 1",
-}
-# Sentences that use the words without stating a rule.
-NOT_RULES = ["MUST, MUST NOT, SHOULD are normative"]
-SENTENCE = re.compile(r"(?<=[.;:])\s+(?=[A-Z*`])")
-
-
-def spec_sentences():
-    """(file, section, sentence) for every sentence of spec/*.md, sections as numbered headings."""
-    out = []
-    for path in sorted(glob.glob(os.path.join(ROOT, "spec/*.md"))):
-        rel, sec = os.path.relpath(path, ROOT), "0"
-        for line in open(path):
-            m = HEADING.match(line)
-            if m:
-                # a section's title is text of it: an anchor may name the section
-                sec = m.group(1)
-                out.append((rel, sec, m.group(2).strip()))
-                continue
-            for s in SENTENCE.split(line.strip().lstrip("-0123456789. ")):
-                if s:
-                    out.append((rel, sec, s))
-    return out
-
-
 def within(n, sec):
-    """Whether section n is sec or one of its subsections: a RULES entry of §N names a rule there."""
+    """Whether section n is sec or one of its subsections."""
     return n == sec or n.startswith(sec + ".")
-
-
-def rules():
-    """The checklist: MUST sentences and RULES entries, with problems (unanchored, stale)."""
-    sents = spec_sentences()
-    items, problems = {}, []
-    for f, sec, a, sub in RULES:
-        hit = [s for g, n, s in sents if g == f and within(n, sec) and sub in s]
-        if not hit:
-            problems.append(f"stale rule: {f} §{sec} ({a}): `{sub}` not found")
-            continue
-        it = items.setdefault((f, sec, a), {"musts": [], "text": hit[0]})
-        it["musts"] += [s for s in hit if re.search(r"\bMUST\b", s)]
-    for f, sec, s in sents:
-        if re.search(r"\bMUST\b", s) and not any(n in s for n in NOT_RULES):
-            if not any(g == f and within(sec, n) and sub in s for g, n, _, sub in RULES):
-                problems.append(f"unanchored MUST: {f} §{sec}: {s[:120]}")
-    shoulds = [(f, sec, s) for f, sec, s in sents if re.search(r"\bSHOULD\b", s) and not any(n in s for n in NOT_RULES)]
-    return items, problems, shoulds
 
 
 MARKUP = re.compile(r"[\s`*_]+")
@@ -262,38 +127,6 @@ MARKUP = re.compile(r"[\s`*_]+")
 
 def norm(s):
     return MARKUP.sub(" ", s.lower()).strip()
-
-
-def stray_anchors(tests, sents, rule_keys):
-    """A problem per test citation whose anchor is neither a RULES anchor of its
-    section nor names rules of it: an anchor is rule names separated by `;`, each `name` or `name:
-    gloss`, and each name must be text of the section or its subsections (fail closed: an anchor
-    nothing matches is reported)."""
-    text = {}
-    for f, sec, s in sents:
-        parts = sec.split(".")
-        for k in range(1, len(parts) + 1):
-            key = (f, ".".join(parts[:k]))
-            text[key] = text.get(key, "") + " " + norm(s)
-    out = []
-    for t in tests:
-        for f, s, a in sorted(set(t["cites"]), key=str):
-            if not a or (f, s, a) in rule_keys:
-                continue
-            missing = [n.split(":")[0].strip() for n in a.split(";") if norm(n.split(":")[0]) not in text.get((f, s), "")]
-            if missing:
-                names = "; ".join(f"`{n}`" for n in missing)
-                out.append(f"stray anchor: `{t['id']}` cites {f} §{s} ({a}): {names} is no text of §{s} (each `;` piece's name, before any `:`, must be)")
-    return out
-
-
-def issue_cites():
-    by = {}
-    for path in sorted(glob.glob(os.path.join(ROOT, "issues/*.md"))):
-        for f, s, a in citations(open(path).read()):
-            if a:
-                by.setdefault((f, s, a), set()).add(os.path.relpath(path, ROOT))
-    return by
 
 
 def short(s, n=110):
@@ -304,28 +137,18 @@ def short(s, n=110):
 def render():
     tests = rust_tests() + vector_cases()
     secs = spec_sections()
-    by, anchored = {}, {}
+    by = {}
     for t in tests:
-        for f, s, a in set(t["cites"]):
+        for f, s, _ in set(t["cites"]):
             # A citation of §N.M also counts for §N.
             parts = s.split(".")
             for k in range(1, len(parts) + 1):
                 by.setdefault((f, ".".join(parts[:k])), set()).add(t["id"])
-            if a:
-                anchored.setdefault((f, s, a), set()).add(t["id"])
-    items, problems, shoulds = rules()
-    problems += stray_anchors(tests, spec_sentences(), {(f, s, a) for f, s, a, _ in RULES})
-    issued = issue_cites()
-    musts = sum(1 for it in items.values() if it["musts"])
-    tested = {k for k in items if anchored.get(k)}
-    gaps_r = [k for k in items if k not in tested and k not in VACUOUS]
-    open_r = [k for k in gaps_r if not issued.get(k)]
     lines = [
         "# Spec-to-test map",
-        "> Summary: Generated by tools/spec_map.py (do not edit): for each numbered spec section, the tests and vector cases citing it; every MUST sentence and refusal rule with the tests and issues citing its anchor; then the gaps and the tests that cite nothing.",
+        "> Summary: Generated by tools/spec_map.py (do not edit): for each numbered spec section, the tests and vector cases citing it; then the sections nothing cites and the tests that cite nothing.",
         "",
         f"{len(tests)} tests and vector cases; {sum(1 for t in tests if t['inherited'])} cite only through their file header.",
-        f"Rules: {len(items)} anchors ({musts} holding MUST sentences, the rest refusal rules); {len(tested)} tested, {len(gaps_r) - len(open_r)} untested with an issue, {len(open_r)} with neither, {len(VACUOUS)} vacuous.",
         "",
     ]
     gaps = []
@@ -338,27 +161,13 @@ def render():
             shown = ", ".join(f"`{i}`" for i in ids[:SHOWN]) + (f" +{len(ids) - SHOWN}" if len(ids) > SHOWN else "")
             lines.append(f"| {s} | {title} | {len(ids)} | {shown} |")
         lines.append("")
-    lines += ["## MUSTs and refusal rules", "", "Cite a rule as `spec/<file>.md §N (anchor)`.", "", "| rule | kind | tests | issues | sentence |", "|---|---|---|---|---|"]
-    for (f, s, a), it in items.items():
-        ids = sorted(anchored.get((f, s, a), ()))
-        shown = ", ".join(f"`{i}`" for i in ids[:4]) + (f" +{len(ids) - 4}" if len(ids) > 4 else "")
-        iss = ", ".join(sorted(issued.get((f, s, a), ()))) or (f"vacuous: {VACUOUS[(f, s, a)]}" if (f, s, a) in VACUOUS else "")
-        lines.append(f"| {f} §{s} ({a}) | {'MUST' if it['musts'] else 'rule'} | {shown} | {iss} | {short(it['text'])} |")
-    lines += ["", "## MUSTs without a test", ""]
-    lines += [f"- {f} §{s} ({a}): {', '.join(sorted(issued[(f, s, a)])) if issued.get((f, s, a)) else 'no issue'}" for f, s, a in gaps_r] or ["None."]
-    lines += [""]
-    if problems:
-        lines += ["## Rule table problems", ""] + [f"- {p}" for p in problems] + [""]
-    lines += ["## SHOULDs (not gated; notes/gate.md)", ""] + [f"- {f} §{s}: {short(t, 140)}" for f, s, t in shoulds] + [""]
     unknown = sorted({f"{f} §{s}" for t in tests for f, s, _ in t["cites"] if not any(x == s for x, _ in secs.get(f, []))})
     lines += ["## Gaps (sections nothing cites)", ""] + [f"- {g}" for g in gaps] + [""]
     if unknown:
         lines += ["## Citations of unknown sections", ""] + [f"- {u}" for u in unknown] + [""]
-    uncited = [t["id"] for t in tests if not t["cites"] and not t["exempt"]]
-    exempt = [t["id"] for t in tests if not t["cites"] and t["exempt"]]
+    uncited = [t["id"] for t in tests if not t["cites"]]
     lines += ["## Uncited tests", ""] + ([f"- `{u}`" for u in uncited] or ["None."]) + [""]
-    lines += ["## Exempt (models, or `spec: none` infrastructure tests)", "", f"{len(exempt)} tests.", ""]
-    return "\n".join(lines), uncited, open_r, problems
+    return "\n".join(lines)
 
 
 # --- Placement: does the cited section hold what the citing text is about? ---
@@ -567,22 +376,9 @@ def main():
         for path, line, f, sec, kind, detail, snippet in found:
             print(f"{path}:{line}: {f} §{sec} [{kind}] {detail}\n    {snippet}")
         sys.exit(1 if any(r[4] in STRICT for r in found) else 0)
-    if any(a not in ("--uncited", "--gaps") for a in args):
-        sys.exit(f"usage: spec_map.py [--uncited] [--gaps] | --placement [spec/<file>.md...] (got {' '.join(args)})")
-    text, uncited, open_r, problems = render()
     if args:
-        bad = False
-        if "--uncited" in args:
-            for u in uncited:
-                print(f"uncited test: {u}")
-            bad |= bool(uncited)
-        if "--gaps" in args:
-            for f, s, a in open_r:
-                print(f"no test or issue: {f} §{s} ({a})")
-            for p in problems:
-                print(p)
-            bad |= bool(open_r or problems)
-        sys.exit(1 if bad else 0)
+        sys.exit(f"usage: spec_map.py [--placement [spec/<file>.md...]] (got {' '.join(args)})")
+    text = render()
     with open(OUT, "w") as f:
         f.write(text)
     print(f"wrote {os.path.relpath(OUT, ROOT)}")

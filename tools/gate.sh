@@ -233,7 +233,7 @@ gui_only() {
 # both lockfiles (the fuzz crate's too), in about two seconds, so a stale one fails here rather than
 # at the first `--locked` build or the fuzz check (tools/merge-branch gate refreshes them first)
 step sh tools/locks
-# instant checks first (policy.py above holds the spec map's): the tools' own tests (every
+# instant checks first (policy.py above): the tools' own tests (every
 # tools/*_test.*) only when what they read changed (tooling), all at once (each works in its own
 # scratch dirs; one at a time, the stage's wall is their sum), then each one's output in order
 instant() {

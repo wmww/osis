@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tests tools/policy.py (doc_refs.py, code_refs.py and spec_map.py with it) by planting violations, at least one
+"""Tests tools/policy.py (doc_refs.py and code_refs.py with it) by planting violations, at least one
 per check, in a copy of the working tree and asserting each is reported, and a near miss is not;
 and that `rustsrc.has`'s prefilter never rejects a text its pattern matches. A check that silently
 stops finding violations would otherwise pass every gate.
@@ -13,7 +13,7 @@ ROOT = os.path.dirname(TOOLS)
 sys.path.insert(0, TOOLS)
 from rustsrc import has
 
-CHECKERS = ("policy.py", "doc_refs.py", "code_refs.py", "spec_map.py", "rustsrc.py", "gate_failures.py")
+CHECKERS = ("policy.py", "doc_refs.py", "code_refs.py", "rustsrc.py", "gate_failures.py", "promises.py")
 fails = 0
 
 
@@ -101,8 +101,6 @@ PLANTS = [
     ("core/base/src/planted_doc.rs", None, "/// `planted_doc_gone` and `PlantedDoc::gone`.\npub struct PlantedDoc {\n    pub here: u8, // planted_doc_gone\n}\n"),
     ("notes/planted-fresh.md", None, "# Fresh\n> Summary: planted.\n"),
     ("notes/build.md", None, "\nSee notes/planted-fresh.md, `core/base/src/planted_fresh.rs` and `planted_fresh_fn`.\n"),
-    # spec_anchors: a test citing nothing, an anchor naming no rule
-    ("core/base/src/planted_spec.rs", None, "#[test]\nfn planted_uncited() {}\n\n// spec/wire.md §4 (planted no such anchor)\n#[test]\nfn planted_stray() {}\n"),
     # registries: a number taken twice; a marker off its heading; an unmarked list after (a near miss)
     ("notes/planted-registry.md", None, "# Planted\n> Summary: planted.\n\n## Open\n<!-- registry -->\n1. a\n2. b\n2. c\n\n## Other\n5. x\n1. y\ntext\n<!-- registry -->\n"),
     # union_lists: a duplicate line in each union-merged list, a key listed twice, a union list unchecked
@@ -157,6 +155,7 @@ EXPECT = [  # regexes the output must hold
     r"core/base/src/planted_ignore\.rs:2: #\[ignore\] names issues/planted-missing\.md, which does not exist",
     r"core/base/src/planted_ignore\.rs:5: #\[ignore\] names issues/sync-unbuilt\.md, which does not name the test planted_ignored_unnamed",
     r"tools/test_cost\.txt: planted-crate/it: want CRATE/NAME, CRATE a workspace package",
+    r"tools/test_cost\.txt: planted-crate/it: a line under 50 G holds nothing",
     r"tools/test_cost\.txt:\d+: want `CRATE/NAME G` \(G over 0\), got 'osis-base/planted 0'",
     r"sync store: row key 'zq/x' \(core/sync/src/life\.rs:\d+ PLANTED_SUB\) and 'zq/' \(core/sync/src/life\.rs:\d+ PLANTED_ROW\) collide|sync store: row key 'zq/' \(core/sync/src/life\.rs:\d+ PLANTED_ROW\) and 'zq/x' \(core/sync/src/life\.rs:\d+ PLANTED_SUB\) collide",
     r"core/sync/src/life\.rs: a row key `b\"zr/\.\.\.` written as a literal",
@@ -175,8 +174,6 @@ EXPECT = [  # regexes the output must hold
     r"\.gitattributes: notes/time-limits\.md has merge=union but no stale-line check",
     r"notes/planted-registry\.md:\d+: registry item 2 after 2 in ## Open",
     r"notes/planted-registry\.md:\d+: <!-- registry --> belongs on the line under a section's heading",
-    r"spec_map: uncited test: \S*planted_uncited",
-    r"spec_map: stray anchor: `\S*planted_stray`",
     r'notes/testing\.md:\d+: uses "key ' 'actor"',
     r'notes/testing\.md:\d+: uses "way in"',
     r'core/base/src/format\.rs:\d+: uses "Edge' 'Write"',

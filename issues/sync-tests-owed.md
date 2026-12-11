@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: sync, tests
 
-Test conventions: notes/sync-test-harness.md (one harness, one fast test per spec rule cited per tools/spec_map.py, the differential, simulations, scale by counting work at n and 10n; long runs are release checks).
+Test conventions: notes/sync-test-harness.md (one harness, one fast test per spec rule, citing it, the differential, simulations, scale by counting work at n and 10n; long runs are release checks).
 
 ## Reference graph properties with no sync world test
 Each needs a sync world (three nodes, contacts or siblings, deposits) unless it says otherwise.

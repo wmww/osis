@@ -247,7 +247,7 @@ def crate_tests(w, name):
 COST = "tools/test_cost.txt"
 
 
-STALE_COST = re.compile(r"^   STALE-COST: (\S+) \((?:.*under its line (\S+) / .*: lower it to (\S+)|its crate ran, it did not: drop the line)\)$", re.M)
+STALE_COST = re.compile(r"^   STALE-COST: (\S+) \((?:.*under its line (\S+) / .*: lower it to (\S+)|.*: drop the line)\)$", re.M)
 
 
 def apply_stale(w, summary):

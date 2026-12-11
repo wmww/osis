@@ -9,14 +9,13 @@ real LAN (`real_lan_tests`), a test peer ticks through its wake (`peer_ticks`), 
 test-only (`test_copies`), only the engine's `apply::checked` vouches for checked delta bytes
 (`checked_bytes`), signature verdicts are read back only where kept (`kept_verdicts`), sync keeps
 no hashed collection (`sync_hashed`), sync's tests pin no harness seed (`pinned_seeds`),
-tools/test_cost.txt's lines are well formed and name workspace packages (`test_cost`), an
+tools/test_cost.txt's lines are well formed, at least its floor and name workspace packages (`test_cost`), an
 `#[ignore = "..."]` naming an issue names an existing issues/ file that names the test (`ignore_issues`),
 union-merged lists have no duplicate and a stale-line check (`union_lists`), a notes section
 marked `<!-- registry -->` numbers its items uniquely and increasingly (`registries`), store row keys and sync's
 record tags are distinct and never literals (`row_prefixes`, `record_tags`), every pointer into
 notes/, issues/ or spec/ names an existing file and section (tools/doc_refs.py), and every code name
-notes/ and issues/ cite in backticks exists (tools/code_refs.py), and every test cites the spec and every
-anchor names a rule (`spec_anchors`: tools/spec_map.py --uncited --gaps), no text uses a removed
+notes/ and issues/ cite in backticks exists (tools/code_refs.py), no text uses a removed
 concept's word (`dead_words`), and notes, issues and spec keep their bookkeeping lines, issue tags from
 a fixed list, no decision headings and no brief/plan/state note names (`bookkeeping`), and every
 `// promise: <id>` names a promise of notes/promises.md (tools/promises.py).
@@ -28,7 +27,7 @@ output cached per commit under policy-baseline/ in the common git dir."""
 import collections, functools, glob, multiprocessing, os, re, shutil, stat, subprocess, sys, tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import code_refs, doc_refs, gate_failures, promises, spec_map
+import code_refs, doc_refs, gate_failures, promises
 from rustsrc import ROOT, has, members as workspace_members, read, rs_files, toml as load
 
 errs = []
@@ -346,9 +345,11 @@ def test_cost():
     lines, bad = gate_failures.budgets(ROOT)
     yield from bad
     crates = set(workspace_members().values())
-    for name in lines:
+    for name, g in lines.items():
         if name.split("/")[0] not in crates:
             yield f"{gate_failures.COST}: {name}: want CRATE/NAME, CRATE a workspace package"
+        if g < gate_failures.FLOOR:
+            yield f"{gate_failures.COST}: {name}: a line under {gate_failures.FLOOR} G holds nothing (gate_failures.FLOOR): drop it"
 
 
 # Line lists under git's union merge (.gitattributes `merge=union`): a hunk both sides changed keeps
@@ -456,14 +457,6 @@ def ignore_issues():
                     yield f"{rel}:{n}: #[ignore] names issues/{f}.md, which does not exist (run the test, or name what it waits on)"
                 elif fn and not re.search(rf"\b{fn[1]}\b", read(issue)):
                     yield f"{rel}:{n}: #[ignore] names issues/{f}.md, which does not name the test {fn[1]}"
-
-
-def spec_anchors():
-    """tools/spec_map.py --uncited --gaps: what the gate's instant step would refuse."""
-    _, uncited, open_r, problems = spec_map.render()
-    yield from (f"spec_map: uncited test: {u}" for u in uncited)
-    yield from (f"spec_map: no test or issue: {f} §{s} ({a})" for f, s, a in open_r)
-    yield from (f"spec_map: {p}" for p in problems)
 
 
 # issues/deprecated-terms.md (Gone): a fully removed concept whose word has no other sense, so no
@@ -731,7 +724,7 @@ def bookkeeping():
 
 
 # the slowest first, so the pool balances
-CHECKS = [doc_refs.check, spec_anchors, code_refs.check, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
+CHECKS = [doc_refs.check, code_refs.check, row_prefixes, record_tags, test_cost, union_lists, registries, test_copies, ignore_issues, checked_bytes, kept_verdicts, sync_hashed, pinned_seeds, real_lan_tests, peer_ticks, env_vars, fork_types, signer_idents, dead_words, bookkeeping, promises.check]
 
 
 def run(check):

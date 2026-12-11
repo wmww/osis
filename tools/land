@@ -12,7 +12,7 @@
 # current, the fuzz crate's too) and `tools/policy.py --baseline` on the tree to be pushed, and a fetch: if main moved meanwhile, the
 # whole round again, so policy always judges the rebased tree (a rebase picking up a deleted file
 # leaves dangling links in the branch's text). Policy runs whole, even after a rebase touching none of
-# the branch's files: its costly checks (doc_refs, code_refs, spec_map) are cross-file.
+# the branch's files: its costly checks (doc_refs, code_refs) are cross-file.
 # Before each policy run it refuses a commit that sets a code file to content it had before a later
 # commit on main changed it: the signature of a commit made on a reset onto a moved main, whose index
 # held the older tree (undoing a commit the message names by hash is let through: a revert). The
