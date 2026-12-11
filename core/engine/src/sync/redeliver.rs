@@ -12,9 +12,11 @@
 //! Each commit with blob rows has its verdict (`judge`, the redelivery table); the act names it
 //! for sync where the verdict owes something it was not named for (`Indexes::redeliver_found`,
 //! what it was owed when last named), so a reopening that brings nothing names it no more, and
-//! an input moving again (a thing leaving and entering) names it again. A commit owed nothing is
-//! named no more, its openings kept for the reopening gone where it is neither held nor pending.
-//! Names and what they were owed for are memory only: an open names every owed commit once.
+//! an input moving again (a thing leaving and entering) names it again. A commit owed nothing
+//! loses what it was named for, and its openings where it is neither held nor pending; its name
+//! stays until sync opens it (`Engine::redelivered`), so the names are a superset of the owed
+//! whatever a rollback puts back (`redeliver_found` is, the names are not). Names and what they
+//! were named for are memory only: an open names every owed commit once.
 
 use crate::engine::{State, Tx};
 use crate::error::Result;
@@ -76,7 +78,7 @@ fn agrees(tx: &mut Tx<'_>, c: &CommitId, v: &Owed) -> bool {
 }
 
 /// At a transaction's end: each commit whose entries may bring what they were not named for is
-/// named (`Core::name_redeliver`), and one owed nothing is named no more.
+/// named (`Core::name_redeliver`), and one owed nothing loses what it was named for.
 pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     let Some(mut t) = tx.core.tables.redeliver.take() else { return Ok(()) };
     if !t.may_be_due() {
@@ -89,7 +91,6 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     for (c, v) in out {
         if v.is_empty() {
             tx.core.ix.redeliver_found.remove(&c);
-            tx.core.redeliver.remove(&c);
             if !tx.core.ix.commits.contains_key(&c) && !tx.core.ix.pending.contains_key(&c) {
                 crate::per_unit::opened::forget(tx, &c)?;
             }
@@ -156,8 +157,9 @@ mod tests {
 
     // spec/commits.md §4 Copies (a copy that proves not to match goes, and the node judges again the
     // copies it holds as blobs), BlobOf::unchecked: a blob opened short of a check names its commit
-    // once it is not pending, held or not, and checked it is named no more. Fails without the
-    // unchecked clause.
+    // once it is not pending, held or not; checked, it is owed nothing, so opened short of a check
+    // again it is named again. Fails without the unchecked clause, or if what it was named for
+    // outlives a verdict owing nothing.
     #[test]
     fn a_blob_opened_unchecked_names_its_commit_not_pending() {
         let (mut lp, _) = node();
@@ -170,8 +172,65 @@ mod tests {
             opened(&mut lp, b, c, &[], true);
             assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "{c:?} named");
             opened(&mut lp, b, c, &[], false);
-            assert_eq!(lp.peers[0].engine.redeliver_naming(&c), None, "checked: named no more");
+            let e = &mut lp.peers[0].engine;
+            let n = e.redeliver_naming(&c).expect("named until sync opens it");
+            e.redelivered(&c, n).unwrap();
+            opened(&mut lp, b, c, &[], true);
+            assert!(lp.peers[0].engine.redeliver_naming(&c).is_some(), "{c:?} named again");
         }
+    }
+
+    // spec/sync-streams.md §4 Fill order (an entry of a held commit missing a part on a thing
+    // held whole opens again): a blob that opened part 0 of a held commit names it once that part
+    // counts missing (its thing held whole), and one that opened no part of it does not. Fails
+    // without the held-commit clause.
+    #[test]
+    fn a_held_commit_missing_a_part_a_blob_opened_is_named() {
+        let named = |opens: bool| {
+            let (mut lp, t) = node();
+            let e = &mut lp.peers[0].engine;
+            let k = osis_base::Ak::new("x:a.0").unwrap();
+            let mut m = Mutation::new();
+            m.set(t, &k, &osis_base::Value::Int(1)).unwrap();
+            let c = e.commit(m).unwrap().unwrap();
+            let ai = e.core.ix.commits.get(&c).unwrap().aspect(&t, &k).unwrap();
+            let parts: BTreeSet<usize> = if opens { BTreeSet::from([ai]) } else { BTreeSet::new() };
+            let row = BlobOf { commit: c, ais: BTreeSet::from([ai]), parts, sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], things: BTreeSet::from([t]), seal: None };
+            e.run(|tx| note_blob(tx, &BlobId([1; 32]), row)).unwrap();
+            assert_eq!(e.redeliver_naming(&c), None, "the part held: owed nothing");
+            e.run(|tx| {
+                crate::retention::drop_part(tx, &c, ai)?;
+                let mut m = tx.core.ix.commits.get(&c).cloned().unwrap();
+                crate::retention::reopen_in(tx, &c, &mut m, ai);
+                tx.in_class(m.view.memory, |tx| tx.put_meta_record(&c, m.clone()))
+            })
+            .unwrap();
+            assert!(e.core.ix.commits.get(&c).unwrap().missing(ai));
+            e.redeliver_naming(&c).is_some()
+        };
+        assert_eq!((named(true), named(false)), (true, false));
+    }
+
+    // Core::redeliver (never removed in a transaction): a transaction that finds a named commit
+    // owed nothing and then fails leaves it named, as what it was named for comes back. Fails if
+    // the act lets the name go (the commit, owed again, named no more).
+    #[test]
+    fn a_rolled_back_transaction_leaves_an_owed_commit_named() {
+        let (mut lp, _) = node();
+        let (b, c) = (BlobId([9; 32]), CommitId([7; 32]));
+        opened(&mut lp, b, c, &[], true);
+        let e = &mut lp.peers[0].engine;
+        assert!(e.redeliver_naming(&c).is_some(), "named");
+        let row = BlobOf { unchecked: false, ..(*e.blob_of(&b).unwrap()).clone() };
+        let r = e.run(|tx| {
+            note_blob(tx, &b, row.clone())?;
+            tx.core.end_fault_due = true;
+            Ok(())
+        });
+        assert!(r.is_err());
+        assert!(e.blob_of(&b).unwrap().unchecked, "rolled back");
+        e.run(|_| Ok(())).unwrap();
+        assert!(e.redeliver_naming(&c).is_some(), "still owed: still named");
     }
 
     // notes/principles.md, Check scaling: an edit on a thing judges no commit's redelivery, however

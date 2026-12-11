@@ -1064,8 +1064,8 @@ pub struct Core {
     /// The commits whose held entries are wanted opened again (`Engine::redeliver_feed`), each
     /// with how many times it was named: named by the redelivery table (`sync::redeliver`), sync
     /// follows them and lets each go once its entries opened (`Engine::redelivered`). Not put
-    /// back by a rollback: naming one a rollback undid costs a look. At most one per commit with
-    /// blob rows.
+    /// back by a rollback: naming one a rollback undid costs a look; never removed in a
+    /// transaction, so a rollback leaves no owed commit unnamed.
     pub(crate) redeliver: memo::Stamped<CommitId, u64>,
     /// Aspects whose deltas `Engine::commit_forged` replaces by bytes that do not decode.
     pub(crate) forge_bad: BTreeSet<(Tid, Ak)>,

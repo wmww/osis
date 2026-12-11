@@ -95,7 +95,7 @@ pub struct BlobOf {
     pub copy: bool,
     /// Opened short of a check: a section is in `sealed` for want of a record, or the header's
     /// lists did not resolve (no section opened, its prefix unchecked). The blob opens again once
-    /// its commit stops pending (`apply::unpend`, through `Engine::redeliver_feed`).
+    /// its commit stops pending (`sync::redeliver`).
     pub unchecked: bool,
     /// Its prefix salt and the aspects its sections list, kept past its bytes: with the header,
     /// what makes its prefix again (`Engine::regenerate`) and what its sealed sections wait for
