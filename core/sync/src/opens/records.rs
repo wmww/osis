@@ -9,7 +9,7 @@
 
 use super::{Member, Open, OwnFilter, PeerFilter, Proof, RecPos, Record, Service, Shape};
 use crate::types::Unit;
-use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPENS, PEER_OPEN, RECORD_AT, SAID, PROVEN, STATED};
+use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPENS, PEER_MOVED, PEER_OPEN, RECORD_AT, SAID, PROVEN, STATED};
 use osis_base::{Role, Tid};
 use osis_proto::Level;
 use crate::types::{Credential, RecordId, SourceClass, UnitName};
@@ -34,6 +34,8 @@ pub(super) struct Dirty {
     /// The peer's statements to write as memory holds them: its opens, and its units per open.
     pub peer_opens: BTreeSet<Tid>,
     pub said: BTreeSet<(Tid, UnitName)>,
+    /// The peer's head moves told (`Record::moved`) to write as memory holds them.
+    pub moved: BTreeSet<Tid>,
     /// This side's acknowledged open statements to write as memory holds them.
     pub stated: BTreeSet<Tid>,
     /// `proven` and `served` per sharing point to write as memory holds them.
@@ -429,6 +431,9 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     for (k, v) in t.record_wide_rows(id, PEER_OPEN)? {
         r.peer_opens.insert(tid_of(&k)?, level_of(&v)?);
     }
+    for (k, _) in t.record_wide_rows(id, PEER_MOVED)? {
+        r.moved.insert(tid_of(&k)?);
+    }
     for (k, v) in t.record_wide_rows(id, SAID)? {
         let (p, n) = k.split_at_checked(15).ok_or_else(corrupt)?;
         let name = UnitName(n.try_into().map_err(|_| corrupt())?);
@@ -511,6 +516,12 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
         match r.peer_opens.get(&p) {
             Some(l) => t.record_put_wide_row(id, PEER_OPEN, p.as_bytes(), vec![level_byte(*l)])?,
             None => drop(t.record_remove_wide_row(id, PEER_OPEN, p.as_bytes())?),
+        }
+    }
+    for p in d.moved {
+        match r.moved.contains(&p) {
+            true => t.record_put_wide_row(id, PEER_MOVED, p.as_bytes(), Vec::new())?,
+            false => drop(t.record_remove_wide_row(id, PEER_MOVED, p.as_bytes())?),
         }
     }
     for (p, n) in d.said {

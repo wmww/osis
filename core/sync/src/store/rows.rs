@@ -105,6 +105,9 @@ pub(crate) mod tag {
     pub(crate) const PEER_OPEN: u8 = b'P';
     pub(crate) const SAID: u8 = b'S';
     pub(crate) const STATED: u8 = b'Q';
+    // opens: a head move the peer told that this side has not asked its head after (record-wide,
+    // by sharing point; spec/sync-opens.md §5 HeadMoved)
+    pub(crate) const PEER_MOVED: u8 = b'v';
     // opens: `proven`, `served` and the open (record-wide, by sharing point; spec/sync-opens.md §4
     // One open rule, §6 `served`)
     pub(crate) const PROVEN: u8 = b'X';

@@ -369,6 +369,10 @@ struct Record {
     unstated: BTreeSet<Tid>,
     /// The peer's statements (spec/sync-opens.md §3): its open per sharing point.
     peer_opens: BTreeMap<Tid, Level>,
+    /// The sharing points whose head the peer told moved (HeadMoved) and this side has not asked
+    /// and tested at since (spec/sync-opens.md §5 HeadMoved): Head is owed there (`moved_followed`
+    /// ends it).
+    moved: BTreeSet<Tid>,
     /// Within each open of this side's, the units the peer names there with its class: kept
     /// while this side's open stands (one opened again lists anew).
     said: BTreeMap<Tid, BTreeMap<UnitName, SourceClass>>,
@@ -416,7 +420,7 @@ impl RecPos {
 
 impl Record {
     fn new(r: [u8; 32], named: Named, kept: bool) -> Record {
-        Record { r, named, kept, proven: BTreeMap::new(), served: BTreeMap::new(), opens: BTreeMap::new(), members: BTreeMap::new(), stated: BTreeMap::new(), unstated: BTreeSet::new(), peer_opens: BTreeMap::new(), said: BTreeMap::new(), said_in: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new(), pos: RecPos::default() }
+        Record { r, named, kept, proven: BTreeMap::new(), served: BTreeMap::new(), opens: BTreeMap::new(), members: BTreeMap::new(), stated: BTreeMap::new(), unstated: BTreeSet::new(), peer_opens: BTreeMap::new(), moved: BTreeSet::new(), said: BTreeMap::new(), said_in: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new(), pos: RecPos::default() }
     }
 
     /// The peer's statement of `name` within this side's open of P.
@@ -667,9 +671,13 @@ struct Conn {
     /// It lost its record to this connection (spec/sync-opens.md §1 One connection per pair):
     /// it closes, and acts on nothing meanwhile.
     lost_to: Option<ConnId>,
-    /// Per P, the `changed_at` position at which this side last asked the peer Head: asked once per change of P, and again after the peer's
-    /// HeadMoved of P (spec/sync-opens.md §5 Testing).
+    /// Per P, the `changed_at` position at which this side last asked the peer Head here: asked
+    /// once per change of P, and again after the peer's HeadMoved of P (spec/sync-opens.md §5
+    /// Testing).
     asked_head: BTreeMap<Tid, u64>,
+    /// Sharing points whose Head answer was read with no settle since: what this side tests at
+    /// the head it gave is not read yet (`Opens::tick` makes their test due).
+    heard_new: BTreeSet<Tid>,
     /// Per P, the `changed_at` position at which this side last told the peer a HeadMoved: owed
     /// once per head (spec/sync-opens.md §5 HeadMoved).
     told_moved: BTreeMap<Tid, u64>,
@@ -1989,11 +1997,16 @@ impl Opens {
         }
         let conns: Vec<ConnId> = self.conns.keys().copied().collect();
         for c in conns {
-            if let Some(k) = self.conns.get_mut(&c)
-                && k.resync_at.is_some_and(|t| t <= ctx.mono)
-            {
-                k.resync_at = None;
-                k.whole_next = true;
+            if let Some(k) = self.conns.get_mut(&c) {
+                if k.resync_at.is_some_and(|t| t <= ctx.mono) {
+                    k.resync_at = None;
+                    k.whole_next = true;
+                }
+                // what a Head answer gave is in the credentials read above: tested now
+                if !k.heard_new.is_empty() {
+                    k.retest.append(&mut k.heard_new);
+                    k.test_due = true;
+                }
             }
             self.run(ctx, c);
         }
@@ -2246,6 +2259,7 @@ impl Opens {
             heard: BTreeMap::new(),
             tested_ix: None,
             retest: BTreeSet::new(),
+            heard_new: BTreeSet::new(),
             again: BTreeSet::new(),
             served: BTreeSet::new(),
             answered: 0,
@@ -2378,6 +2392,8 @@ impl Opens {
         c.phase = Phase::Running;
         c.tested_pos = r.acked_pos;
         c.test_due = true;
+        // a head move the peer told and this side did not follow up: Head is owed here
+        c.retest.extend(r.moved.iter().copied());
         let members: Vec<Unit> = r.members.keys().copied().collect();
         let unstated: Vec<Tid> = r.unstated.iter().copied().collect();
         if core {
@@ -2487,10 +2503,15 @@ impl Opens {
             (Req::Head { p }, Msg::HeadReply { head, .. }) => {
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.heard.insert(p, head);
+                    c.heard_new.insert(p);
                 }
                 self.hear_heads(ctx, p);
             }
-            (Req::Head { .. }, _) => {}
+            (Req::Head { p }, _) => {
+                if let Some(c) = self.conns.get_mut(&conn) {
+                    c.heard_new.insert(p);
+                }
+            }
             (Req::Wants { upto: Some(upto) }, Msg::Ok { .. }) => self.told_wants(conn, upto),
             (Req::Wants { .. }, _) => {}
             (Req::Found { asks }, Msg::Ok { .. }) => self.asks_found(conn, &asks),
@@ -2843,15 +2864,47 @@ impl Opens {
         }
     }
 
-    /// The peer's head of P moved (spec/sync-opens.md §5 HeadMoved): P, followed here and not
-    /// open there, is tested again, asking Head again where it would.
+    /// The peer's head of P moved (spec/sync-opens.md §5 HeadMoved): the record of `conn` holds
+    /// it for a P followed here, so Head is owed (`ask_head_where_due`) until asked and tested at
+    /// (`moved_followed`), whatever becomes of this connection; P is tested now.
     fn head_moved(&mut self, conn: ConnId, p: Tid) {
         if !self.changed.at.contains_key(&p) {
             return;
         }
         let Some(c) = self.conns.get_mut(&conn) else { return };
         c.asked_head.remove(&p);
-        self.remark(conn, &p);
+        c.retest.insert(p);
+        c.test_due = true;
+        let Some(rid) = c.rec else { return };
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        if r.moved.insert(p) && r.kept {
+            self.dirty(rid).moved.insert(p);
+        }
+    }
+
+    /// The peer's head move of P leaves the record of `conn` (spec/sync-opens.md §5 HeadMoved)
+    /// once a Head of P asked after it on this connection is answered and what this side tests
+    /// at that head is tested: no Head of P unanswered, no test of P due, no Hit of P unanswered.
+    /// A side that asks no Head of P (not followed, or kept in a blind store) keeps none.
+    /// Invariant: while this side has not tested at the peer's head as told, the record says so;
+    /// a head heard and lost with its connection before its claim keys were Hit is asked again.
+    fn moved_followed(&mut self, conn: ConnId, p: Tid) {
+        let Some(c) = self.conns.get(&conn) else { return };
+        let Some(rid) = c.rec else { return };
+        if !self.records.get(&rid).is_some_and(|r| r.moved.contains(&p)) {
+            return;
+        }
+        let asks = self.admissible(&p).is_some_and(|a| a.own != SourceClass::Store);
+        let answered = c.asked_head.contains_key(&p) && !c.heard_new.contains(&p) && !c.reqs.values().any(|r| matches!(r, Req::Head { p: q } if *q == p));
+        let tested = !c.retest.contains(&p) && self.changed.pos(&p) <= c.tested_pos && !c.offer.iter().flatten().any(|Sent::Hit { p: q, .. }| *q == p);
+        if asks && !(answered && tested) {
+            return;
+        }
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        r.moved.remove(&p);
+        if r.kept {
+            self.dirty(rid).moved.insert(p);
+        }
     }
 
 
@@ -3983,26 +4036,31 @@ impl Opens {
         sent.truncate(MAX_OFFER_ITEMS);
         if items.is_empty() {
             self.rise(conn);
-            return;
+        } else {
+            let id = ctx.wire.request(conn, Msg::Offer { id: 0, items });
+            c.reqs.insert(id, Req::Offer);
+            c.offer = Some(sent);
         }
-        let id = ctx.wire.request(conn, Msg::Offer { id: 0, items });
-        c.reqs.insert(id, Req::Offer);
-        c.offer = Some(sent);
+        for p in judged {
+            self.moved_followed(conn, p);
+        }
     }
 
     /// Asks the peer on `conn` Head of P where its tests of P are answered and its open of P
-    /// toward it stands whole at no level, or it tests a claim key of P or holds no head of P
-    /// (spec/sync-opens.md §5 Testing); not for P kept in a blind store.
+    /// toward it stands whole at no level, it tests a claim key of P or holds no head of P, or
+    /// the record holds the peer's head move of P (spec/sync-opens.md §5 Testing); not for P
+    /// kept in a blind store.
     fn ask_head_where_due(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
         if !self.admissible(&p).is_some_and(|a| a.own != SourceClass::Store) {
             return;
         }
         // holding no head, it judges by the heads Head answers give (spec/sync-opens.md §4 One
         // open rule), and claim keys are computed at the peer's head: those it asks whatever its
-        // open; else only an open standing outdated asks (none: the peer proved nothing of P, and
-        // its head would open nothing more)
+        // open. An open standing outdated asks. Else (the peer proved nothing of P, and for all
+        // this side knows its head would open nothing more) it asks only a peer that told it its
+        // head moved: asking any other would name P to it.
         let headless = self.admissible(&p).is_some_and(|a| a.head.is_none() || a.tests.iter().any(|t| matches!(t, Tested::ClaimKey { .. })));
-        if !headless && !self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.whole.is_none()) {
+        if !headless && !self.record_on(conn).is_some_and(|r| r.moved.contains(&p) || r.opens.get(&p).is_some_and(|o| o.whole.is_none())) {
             return;
         }
         self.ask_head(ctx, conn, p);
@@ -4043,11 +4101,13 @@ impl Opens {
             self.judge_open(ctx, rid, *p, moved);
         }
         // answered: Head is asked where the answers left no open whole (a headless side whose
-        // Hits opened P whole has the claims it needs; one they opened nothing by asks)
+        // Hits opened P whole has the claims it needs; one they opened nothing by asks), or the
+        // peer told its head moved
         for p in points {
-            if !self.record_on(conn).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.whole.is_some()) {
+            if !self.record_on(conn).is_some_and(|r| !r.moved.contains(&p) && r.opens.get(&p).is_some_and(|o| o.whole.is_some())) {
                 self.ask_head_where_due(ctx, conn, p);
             }
+            self.moved_followed(conn, p);
         }
         self.rise(conn);
         if let Some(c) = self.conns.get_mut(&conn) {

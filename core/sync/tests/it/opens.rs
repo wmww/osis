@@ -5,6 +5,7 @@
 
 use crate::harness::scripted::*;
 use osis_base::Tid;
+use std::collections::BTreeSet;
 use osis_blob::{Unit, UnitKind};
 use osis_proto::{Code, Msg, OfferItem};
 use osis_sync::opens::{Leaving, Moved, Peer};
@@ -2327,6 +2328,124 @@ fn a_head_moved_tests_what_moved_alone_at_n_and_10n() {
     assert_eq!((small.1 - small.0, large.1 - large.0), (1, 1), "one Head asked for the move");
     assert_eq!(small.2, large.2, "the units tested for the move do not grow with those shared");
     assert!(small.2 <= 2, "tested {}", small.2);
+}
+
+/// A reader of S at step 0 and its only peer, a reader at step 1 holding no secret of step 0
+/// that answers it Head of S (the reader's proven role): nothing either shows is tested by the
+/// other, so no open stands. Met and run: the peer told the reader its head (HeadMoved, at the
+/// take).
+fn behind_pair() -> Pair {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut b = Side::new(1);
+    let mut k = Side::new(2);
+    b.table.set(S, Some(reader(&s0, &[])));
+    k.table.set(S, Some(reader(&s1, &[])));
+    k.table.heads_answered.insert(S);
+    Pair::new(b, k, account(1), account(2))
+}
+
+fn is_head(m: &Msg) -> bool {
+    matches!(m, Msg::Head { unit_tid, .. } if *unit_tid == S.tid)
+}
+
+/// Routes `p` through `f`, the peer's answer to each Head of S made a head (the scripted store
+/// registers none, so it answers 13). Returns the Heads `a` asked that reached the peer.
+fn route_heads(p: &mut Pair, mut f: impl FnMut(bool, &Msg) -> bool) -> usize {
+    let mut asked = BTreeSet::new();
+    let mut n = 0;
+    route_with(p, |by_a, _, m| {
+        if !f(by_a, &m) {
+            return None;
+        }
+        match m {
+            Msg::Head { id, .. } if by_a && is_head(&m) => {
+                asked.insert(id);
+                n += 1;
+                Some(m)
+            }
+            Msg::Error { id, .. } if !by_a && asked.remove(&id) => Some(Msg::HeadReply { id, head: osis_blob::WireHead { sync: vec![(StepKeys::new(1, 1).sync.verifying_key(), Vec::new())], write: Vec::new() } }),
+            m => Some(m),
+        }
+    });
+    n
+}
+
+// spec/sync-opens.md §5 (Testing: Head is owed while the record holds the peer's HeadMoved of P):
+// a reader whose own secrets derive its head tests no claim key, and toward a peer holding none
+// of its epochs holds no open; told the peer's head moved, it asks Head (failed: it never asked,
+// and stayed behind until it met a holder of its epoch).
+#[test]
+fn a_holder_told_a_head_move_asks_head_with_no_open() {
+    let mut p = behind_pair();
+    let mut told = 0;
+    let asked = route_heads(&mut p, |by_a, m| {
+        told += usize::from(!by_a && matches!(m, Msg::HeadMoved { unit_tid } if *unit_tid == S.tid));
+        true
+    });
+    assert!(!p.a.open(p.ca, &S), "nothing opens S");
+    assert_eq!(told, 1, "told the peer's head");
+    assert_eq!(asked, 1, "asked Head once");
+    assert_eq!(p.a.table.heard.get(&S).map(Vec::len), Some(1), "heard the peer's head");
+    // asked and tested at: the record holds the move no more
+    p.close();
+    p.connect(2, account(1), account(2));
+    assert_eq!(route_heads(&mut p, |_, _| true), 0, "not asked again at the next take");
+}
+
+// spec/sync-opens.md §5 (HeadMoved: the record holds the peer's head move until asked and tested
+// at): the Head asked after a HeadMoved is lost with its connection, and the node restarts; the
+// record's next connection asks again (failed while the move was the connection's: nothing of
+// the reader's own moved, and the peer's `acked_pos` was past its move).
+#[test]
+fn a_head_move_told_is_owed_a_head_across_a_lost_connection() {
+    let mut p = behind_pair();
+    let mut lost = 0;
+    route_heads(&mut p, |by_a, m| {
+        lost += usize::from(by_a && is_head(m));
+        !(by_a && is_head(m))
+    });
+    assert_eq!(lost, 1, "asked Head, unanswered");
+    p.close();
+    p.a.restart();
+    p.connect(2, account(1), account(2));
+    assert_eq!(route_heads(&mut p, |_, _| true), 1, "asked again on the record's next connection");
+    assert_eq!(p.a.table.heard.get(&S).map(Vec::len), Some(1), "heard the peer's head");
+}
+
+// spec/sync-opens.md §5 (HeadMoved: ... until asked and tested at): the head a Head answer gave
+// is the connection's, so one lost before its claim key was Hit is asked again: the reader's
+// Head is answered, the Offer by the claim key computed at that head is lost with the
+// connection, and the next connection asks Head and Hits again (failed while the move left the
+// record at the answer).
+#[test]
+fn a_head_heard_and_lost_before_its_test_is_asked_again() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let claim = claim_key();
+    let mut p = behind_pair();
+    let mut showing = reader(&s1, &[]);
+    showing.shows.push(osis_sync::opens::cred::Shown::ClaimKey(claim.verifying_key().to_bytes()));
+    p.b.set(S, Some(showing));
+    let mut with = reader(&s0, &[]);
+    with.tests.push(osis_sync::opens::cred::Tested::ClaimKey { key: Box::new(claim.clone()), sync: s1.pk(), holder: None });
+    with.heard = 1;
+    p.a.table.heard_as(S, with, reader(&s0, &[]));
+    let is_offer = |m: &Msg| matches!(m, Msg::Offer { items, .. } if items.iter().any(|i| matches!(i, OfferItem::Hit { sig: Some(_), .. })));
+    let mut lost = 0;
+    route_heads(&mut p, |by_a, m| {
+        lost += usize::from(by_a && is_offer(m));
+        !(by_a && is_offer(m))
+    });
+    assert_eq!(lost, 1, "the claim key at the heard head Hit, unanswered");
+    p.close();
+    p.a.settle();
+    assert_eq!(p.a.table.heard.get(&S).map(Vec::len), Some(0), "the head heard went with its connection");
+    p.connect(2, account(1), account(2));
+    let mut hits = 0;
+    let heads = route_heads(&mut p, |by_a, m| {
+        hits += usize::from(by_a && is_offer(m));
+        true
+    });
+    assert_eq!((heads, hits), (1, 1), "Head asked and the claim key Hit again");
 }
 
 /// A thing node `i` mints with its account as admin and holds, its value `v`.

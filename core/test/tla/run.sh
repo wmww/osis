@@ -190,13 +190,15 @@ instances=(
   "opensverdict opens OpensVerdict OV_forget.cfg pass"            # ... the source stops following P and follows it again: it adds what it shows unproven, the stub's proof goes and is Hit again
   "opensverdict opens OpensVerdict OV_forget_holder.cfg pass"     # ... toward a holder of epochs
   "opensverdict opens OpensVerdict OVC_forget.cfg fail:Good"      # negative control: a proof stands whatever the peer's filter adds: the stub's open one-sided for good
-  "opensverdict opens OpensVerdict OVB_live.cfg pass"             # the build's Head ask (an open outdated, or a claim key tested): OV_live
+  "opensverdict opens OpensVerdict OVB_live.cfg pass"             # the build's Head ask (an open outdated, a claim key tested, or the record holding a head move the peer told): OV_live
   "opensverdict opens OpensVerdict OVB_stub.cfg pass"             # ... OV_stub
   "opensverdict opens OpensVerdict OVB_forgetlive.cfg pass"       # ... and a proof shown anew kept until its Hit is answered on the connection, the generation a whole one with its additions owed after it: comes to rest
   "opensverdict opens OpensVerdict OVC_wholepasses.cfg fail:Good" # negative control: the additions after a whole generation owed by the connection alone: lost with it, the stub's open one-sided for good
   "opensverdict opens OpensVerdict OV_behind.cfg pass"            # a source holding none of the holder's epochs: Head asked wherever the open is not whole, closed included
-  "opensverdict opens OpensVerdict OVC_askclaims.cfg fail:Good"   # open finding (issues/head-not-asked-with-no-open.md): the build's Head ask there: a holder behind, told the head moved, never asks
-  "opensverdict opens OpensVerdict OVC_askmoved.cfg fail:Good"    # ... asked also after a HeadMoved, remembered by the connection alone: lost with it
+  "opensverdict opens OpensVerdict OVB_behind.cfg pass"           # ... with the build's Head ask: the head move told is the record's until a Head answered after it is tested at
+  "opensverdict opens OpensVerdict OVC_askclaims.cfg fail:Good"   # negative control: no Head asked for a head move told: a holder behind, holding its own head and no open, never asks
+  "opensverdict opens OpensVerdict OVC_askmoved.cfg fail:Good"    # negative control: the head move told kept by the connection alone: lost with it
+  "opensverdict opens OpensVerdict OVC_askanswered.cfg fail:Good" # negative control: the head move told kept by the record until the Head is answered: the head heard is lost with the connection before it is tested at
   "openslevels opens OpensLevels OL_rule.cfg pass"                # notes/opens-verdict-design.md, levels: a unit served by a credential of the level it needs or above; read, lowered to sync, removed, granted again, raised
   "openslevels opens OpensLevels OL_live.cfg pass"                # ... and the protocol always comes to rest
   "openslevels opens OpensLevels OL_forget.cfg pass"              # ... the holder stops following P and follows it again

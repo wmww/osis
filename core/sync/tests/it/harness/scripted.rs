@@ -96,6 +96,9 @@ pub struct Table {
     pub epochs: BTreeMap<[u8; 32], u8>,
     /// The heads Head answers gave (`Holds::hear_heads`).
     pub heard: BTreeMap<Unit, Vec<osis_blob::WireHead>>,
+    /// What a unit's credentials become while a head of it is heard (as the engine computes its
+    /// claim keys at a heard head), and what they go back to once none is (`heard_as`).
+    pub at_heard: BTreeMap<Unit, (Creds, Creds)>,
     /// The units whose Head every peer is answered (`Holds::answers_head`).
     pub heads_answered: BTreeSet<Unit>,
     /// What the store answers a Deposit item it is handed (`Holds::deposit`).
@@ -117,7 +120,7 @@ pub struct Table {
 
 impl Table {
     pub fn new(seed: u64) -> Table {
-        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), epochs: BTreeMap::new(), heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new(), removed: BTreeSet::new(), marks: BTreeMap::new() }
+        Table { rng: SeededRng::from_u64(seed), creds: BTreeMap::new(), due: BTreeSet::new(), points: BTreeMap::new(), units: BTreeMap::new(), due_points: BTreeSet::new(), epochs: BTreeMap::new(), heard: BTreeMap::new(), at_heard: BTreeMap::new(), heads_answered: BTreeSet::new(), deposited: Code::DECLINED, wanted: BTreeSet::new(), told_wanted: None, found: BTreeMap::new(), chains: BTreeMap::new(), removed: BTreeSet::new(), marks: BTreeMap::new() }
     }
 
     /// S's credentials are now `c` (none: S left the sync set).
@@ -146,6 +149,11 @@ impl Table {
             None => self.units.remove(&s),
         };
         self.due.insert(s);
+    }
+
+    /// S's credentials are `with` while a head of it is heard, and `without` once none is.
+    pub fn heard_as(&mut self, s: Unit, with: Creds, without: Creds) {
+        self.at_heard.insert(s, (with, without));
     }
 
     /// Head of S is answered from now on (the public comes to hold a role on its thing).
@@ -228,7 +236,11 @@ impl Holds for Table {
         self.deposited
     }
     fn hear_heads(&mut self, p: &Tid, heads: Vec<osis_blob::WireHead>) {
-        self.heard.insert(Unit::thing(*p), heads);
+        let s = Unit::thing(*p);
+        if let Some((with, without)) = self.at_heard.get(&s).cloned() {
+            self.set(s, Some(if heads.is_empty() { without } else { with }));
+        }
+        self.heard.insert(s, heads);
     }
     fn answers_head(&mut self, p: &Tid, _proven: &Proven) -> bool {
         self.heads_answered.iter().any(|s| s.tid == *p)

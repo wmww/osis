@@ -28,7 +28,9 @@ CONSTANTS MaxE, MaxRegrant, MaxReset, Cap,
           ReHit,      \* a proof this side holds of a credential a new entry of the peer's filter shows (the peer adds what it shows unproven): "unproven" (stands) | "shown" (goes, and the credential is Hit again)
                       \* | "kept" (Hit again and kept unless that Hit is refused, cannot go, or is unanswered when the connection ends)
           Ask,        \* where B asks Head: "notWhole" (its open is not whole, closed included) | "claims" (its open stands outdated, or it tests
-                      \* a claim key: at its own head where no secret it holds derives it, at a heard one, or as a stub) | "claimsMoved" (... or S told it a head move)
+                      \* a claim key: at its own head where no secret it holds derives it, at a heard one, or as a stub) | "moved" (... or its record
+                      \* holds a head move S told it, kept until a Head answered after it is tested at) | "movedAnswered" (... kept until that Head
+                      \* is answered) | "claimsMoved" (... kept by the connection alone, until the Head is asked)
           Whole,      \* the generation after a Forget: "none" (additions) | "holds" (it may be a whole one, its additions owed after it until acknowledged)
                       \* | "passes" (... the additions after it owed by the connection alone)
           SrcFrom     \* the oldest epoch S holds (1: every epoch); B starts holding epoch 1, granted at SrcFrom
@@ -41,7 +43,7 @@ VARIABLES E, granted, boxed, rboxed, cv, shownC, \* S: head epoch; B granted; ep
           told, served,                       \* S: the head it told B; the head B reported served out at
           heard, asked,                       \* B: the epoch a Head answer gave (connection-lived); asked since its last change
           toS, toB, regrants, resets, forgets, genS, \* S: a filter generation naming P owed
-          again, movedB                       \* B: proofs S showed anew, Hit again; a head move told it, no Head asked since
+          again, movedB                       \* B: proofs S showed anew, Hit again; a head move S told it: "no" | "told" | "heard" (a Head answered since)
 
 envS == <<E, granted, boxed, rboxed, cv, shownC>>
 vars == <<envS, heldB, headB, provS, provB, triedB, outB, statedS, statedB, peerS, peerB, told, served, heard, asked, toS, toB, regrants, resets, forgets, genS, again, movedB>>
@@ -66,9 +68,10 @@ Best == LET es == {x[2] : x \in provS} IN CHOOSE e \in es : \A f \in es : f <= e
 Tests == {P(e) : e \in heldB} \cup (IF heard # 0 /\ heard \in shownC THEN {C(heard)} ELSE {})
 Untested == (Tests \ (provB \cup triedB)) \cup (again \cap Tests)
 ClaimTester == Stub \/ headB \notin heldB \/ (heard # 0 /\ heard \notin heldB)
+MovedKept == Ask \in {"moved", "movedAnswered"}     \* the head move told is the record's
 AskDue == CASE Ask = "notWhole" -> VB # "whole"
             [] Ask = "claims" -> VB = "outd" \/ ClaimTester
-            [] OTHER -> VB = "outd" \/ ClaimTester \/ movedB
+            [] OTHER -> VB = "outd" \/ ClaimTester \/ movedB # "no"
 
 Init == /\ E = SrcFrom /\ granted = TRUE /\ boxed = {1, SrcFrom} /\ rboxed = {} /\ cv = 0 /\ shownC = {SrcFrom}
         /\ heldB = (IF Stub THEN {} ELSE {1}) /\ headB = 1
@@ -76,7 +79,7 @@ Init == /\ E = SrcFrom /\ granted = TRUE /\ boxed = {1, SrcFrom} /\ rboxed = {} 
         /\ statedS = "closed" /\ statedB = "closed" /\ peerS = "closed" /\ peerB = "closed"
         /\ told = (IF SrcFrom = 1 THEN <<1, 0>> ELSE None) /\ served = 0 /\ heard = 0 /\ asked = FALSE
         /\ toS = <<>> /\ toB = <<>> /\ regrants = 0 /\ resets = 0 /\ forgets = 0 /\ genS = "acked"
-        /\ again = {} /\ movedB = FALSE
+        /\ again = {} /\ movedB = "no"
 
 \* ---- what S's users do ----
 Remove == /\ granted /\ E < MaxE
@@ -98,13 +101,15 @@ Reset == /\ resets < MaxReset
          /\ resets' = resets + 1
          /\ toS' = <<>> /\ toB' = <<>> /\ outB' = None /\ heard' = 0
          \* a Hit or Head unanswered, or a test due, is tested again at the take; else nothing is
-         /\ asked' = IF outB # None \/ Untested # {} \/ again # {} \/ In(toS, "head") \/ In(toB, "headans") THEN FALSE ELSE asked
+         \* so is P where the record holds a head move told
+         /\ asked' = IF outB # None \/ Untested # {} \/ again # {} \/ In(toS, "head") \/ In(toB, "headans") \/ (MovedKept /\ movedB # "no") THEN FALSE ELSE asked
          /\ statedS' = IF Restate /\ In(toB, "open") THEN "unsent" ELSE statedS
          /\ statedB' = IF Restate /\ In(toS, "open") THEN "unsent" ELSE statedB
          /\ told' = IF Retell /\ In(toB, "moved") THEN None ELSE told
          \* a proof shown anew and not proven again on the connection goes with it, P tested again;
-         \* a head move told is the connection's alone
-         /\ provB' = provB \ again /\ triedB' = triedB \ again /\ again' = {} /\ movedB' = FALSE
+         \* a head move told is the record's (the head heard after it went with the connection) or the connection's alone
+         /\ provB' = provB \ again /\ triedB' = triedB \ again /\ again' = {}
+         /\ movedB' = IF MovedKept /\ movedB # "no" THEN "told" ELSE "no"
          \* a whole generation unanswered goes again; its additions owed by the connection alone are lost
          /\ genS' = CASE genS = "wholesent" -> "whole" [] genS = "after" -> "acked" [] OTHER -> genS
          /\ UNCHANGED <<envS, heldB, headB, provS, peerS, peerB, served, regrants, forgets>>
@@ -159,8 +164,12 @@ TellHead == /\ told # <<E, cv>> /\ AnswersHead /\ Len(toB) < Cap
             /\ toB' = Append(toB, [t |-> "moved"]) /\ told' = <<E, cv>>
             /\ UNCHANGED <<envS, heldB, headB, provS, provB, triedB, outB, statedS, statedB, peerS, peerB, served, heard, asked, toS, regrants, resets, forgets, genS, again, movedB>>
 AskHead == /\ ~asked /\ AskDue /\ outB = None /\ Untested = {} /\ Len(toS) < Cap
-           /\ toS' = Append(toS, [t |-> "head"]) /\ asked' = TRUE /\ movedB' = FALSE
+           /\ toS' = Append(toS, [t |-> "head"]) /\ asked' = TRUE /\ movedB' = (IF Ask = "claimsMoved" THEN "no" ELSE movedB)
            /\ UNCHANGED <<envS, heldB, headB, provS, provB, triedB, outB, statedS, statedB, peerS, peerB, told, served, heard, toB, regrants, resets, forgets, genS, again>>
+\* the head move told leaves the record once a Head answered after it is tested at
+Followed == /\ movedB = "heard" /\ outB = None /\ Untested = {}
+            /\ movedB' = "no"
+            /\ UNCHANGED <<envS, heldB, headB, provS, provB, triedB, outB, statedS, statedB, peerS, peerB, told, served, heard, asked, toS, toB, regrants, resets, forgets, genS, again>>
 \* a proof shown anew that no test can Hit goes
 Unhit == /\ again \ Tests # {}
          /\ provB' = provB \ (again \ Tests) /\ again' = again \cap Tests
@@ -194,11 +203,12 @@ RecvB == /\ toB # <<>> /\ toB' = Tail(toB)
                    /\ again' = again \ {m.c}
                    /\ UNCHANGED <<peerB, heard, asked, movedB>>
               [] m.t = "moved" ->
-                   /\ asked' = FALSE /\ movedB' = (Ask = "claimsMoved")
+                   /\ asked' = FALSE /\ movedB' = (IF Ask \in {"moved", "movedAnswered", "claimsMoved"} THEN "told" ELSE "no")
                    /\ UNCHANGED <<peerB, provB, triedB, outB, heard, again>>
               [] m.t = "headans" ->
                    /\ heard' = IF m.h = 0 THEN heard ELSE m.h
-                   /\ UNCHANGED <<peerB, provB, triedB, outB, asked, again, movedB>>
+                   /\ movedB' = (IF movedB = "told" /\ MovedKept THEN (IF Ask = "moved" THEN "heard" ELSE "no") ELSE movedB)
+                   /\ UNCHANGED <<peerB, provB, triedB, outB, asked, again>>
               [] m.t = "gen" ->
                    /\ triedB' = {} /\ asked' = FALSE
                    /\ provB' = IF ReHit = "shown" THEN provB \cap m.pr ELSE provB
@@ -218,7 +228,7 @@ SendGen == /\ genS \in {"owed", "after"} /\ ~In(toB, "gen") /\ Len(toB) < Cap
            /\ toB' = Append(toB, [t |-> "gen", pr |-> provS])
            /\ UNCHANGED <<envS, heldB, headB, provS, provB, triedB, outB, statedS, statedB, peerS, peerB, told, served, heard, asked, toS, regrants, resets, forgets, genS, again, movedB>>
 
-Proto == SendWhole \/ Unhit \/ SendGen \/ ServeWhole \/ ServeOutd \/ Drop \/ StateS \/ StateB \/ HitB \/ TellHead \/ AskHead \/ RecvS \/ RecvB
+Proto == SendWhole \/ Unhit \/ Followed \/ SendGen \/ ServeWhole \/ ServeOutd \/ Drop \/ StateS \/ StateB \/ HitB \/ TellHead \/ AskHead \/ RecvS \/ RecvB
 Next == Env \/ Proto
 Spec == Init /\ [][Next]_vars /\ WF_vars(Proto)
 
