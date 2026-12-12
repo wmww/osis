@@ -2,7 +2,7 @@
 //! held purge request they are gone, what was stripped of them kept as the part's
 //! leftover (`leftover`) until it joins.
 
-use super::{T_EXPIRY, known_purged, leftover, make_leftover, writes_of};
+use super::{known_purged, leftover, make_leftover, writes_of};
 use crate::engine::Tx;
 use crate::engine::judge::Judge;
 use crate::error::Result;
@@ -21,7 +21,8 @@ pub(crate) fn pending_expired(tx: &Tx<'_>, h: &Header, ai: usize) -> bool {
 /// Parts of commit `id` held pending (stored as `blob`, header `h`) whose expiry has passed count
 /// as never received (spec/history.md §9: no copy past T): they leave the stored copy before it
 /// is kept: their writes are gone everywhere (spec/crdt.md §4.7), so this node reads as one that
-/// applied them before T. The others get a timer doing the same at T (`hold_gone`). One a held purge request names is gone instead
+/// applied them before T. The others go so at T, as the pend verdict of the copy turns then
+/// (`expire_waiting`). One a held purge request names is gone instead
 /// (`strip_purged`), as an applied one is: the request is a held commit, so nodes holding the same
 /// commits read alike; one applied later wakes the commit (`purge_one`). A header whose aspects
 /// are not resolved yet is judged once they are.
@@ -35,9 +36,6 @@ pub(crate) fn pending_drops(tx: &mut Tx<'_>, id: &CommitId, blob: &mut osis_comm
             blob.parts.retain(|p| p.ai != ai);
             strip_pending(tx, id, ai)?;
             continue;
-        }
-        if let Some(t) = h.expires {
-            tx.put_timer(t, id, ai, T_EXPIRY)?;
         }
         if known_purged(&mut Judge::of(tx), h, id, ai)? {
             strip_purged(tx, id, blob, h, ai)?;

@@ -711,8 +711,6 @@ pub(crate) fn rejudged(tx: &mut Tx<'_>, held_changed: bool) -> Result<Vec<(Tid, 
         }
         // roles may have grown: boxes kept out for want of them open now
         crate::flows::retake(tx)?;
-        // and so may the secrets opening split commits' paths (`paths::settle`)
-        super::paths::settle(tx);
         all.extend(flipped);
         // a commit whose held parts all turned unjudgeable pends again: what it gave moves
         pend_again(tx, &judged)?;

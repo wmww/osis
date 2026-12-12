@@ -104,67 +104,6 @@ fn a_commit_faulting_in_a_round_is_set_aside_alone() {
     }
 }
 
-// A tick's timer whose run faults is left unrun until the next open: the tick's other timer runs,
-// the app is told, the next timer is not left at now (a driver ticking at once, failing again),
-// and an open runs it.
-#[test]
-fn a_timer_faulting_at_a_tick_is_set_aside_alone() {
-    let mut lp = LocalPeer::fresh(1, T0);
-    let me = lp.peers[0].engine.tid();
-    let mut m = Mutation::new();
-    let t = lp.peers[0].engine.new_thing(&mut m, me);
-    lp.peers[0].commit(m).unwrap().unwrap();
-    let at = osis_base::Time(lp.peers[0].engine.wall().0 + 60_000);
-    let mut expiring = |k: &str| {
-        let mut m = Mutation::new();
-        m.set(t, &ak(k), &Value::Int(1)).unwrap();
-        m.expires(t, &ak(k), at).unwrap();
-        lp.peers[0].commit(m).unwrap().unwrap()
-    };
-    let ca = expiring("x:a.0");
-    expiring("x:b.0");
-    lp.peers[0].engine.core.end_fault = Some(EndFault::Commit(ca));
-    lp.peers[0].clock.advance(120_000);
-    lp.peers[0].tick().unwrap();
-    let e = &mut lp.peers[0].engine;
-    assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), None, "the other timer ran");
-    assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(1)), "its timer set aside");
-    assert_eq!(faults_told(e), vec![(Some(ca), 1)]);
-    let now = e.wall().0;
-    assert!(e.next_timer().unwrap().is_none_or(|x| x > now) && !e.timers_due(), "nothing due now");
-    lp.peers[0].restart(1).unwrap();
-    lp.peers[0].tick().unwrap();
-    assert_eq!(lp.peers[0].engine.get(&t, &ak("x:a.0")).unwrap(), None, "run after the open");
-}
-
-// A tick whose finding of what is due faults (its work shared by every timer) sets that finding
-// aside until the next open: the tick returns, nothing is left due (a driver ticking at once,
-// faulting again: a spin), the app is told once, and an open finds and runs the timer.
-#[test]
-fn a_tick_whose_finding_faults_sets_it_aside() {
-    let mut lp = LocalPeer::fresh(1, T0);
-    let me = lp.peers[0].engine.tid();
-    let mut m = Mutation::new();
-    let t = lp.peers[0].engine.new_thing(&mut m, me);
-    lp.peers[0].commit(m).unwrap().unwrap();
-    let mut m = Mutation::new();
-    m.set(t, &ak("x:a.0"), &Value::Int(1)).unwrap();
-    m.expires(t, &ak("x:a.0"), osis_base::Time(lp.peers[0].engine.wall().0 + 60_000)).unwrap();
-    lp.peers[0].commit(m).unwrap().unwrap();
-    lp.peers[0].engine.core.end_fault = Some(EndFault::Find);
-    lp.peers[0].clock.advance(120_000);
-    lp.peers[0].tick().unwrap();
-    let e = &mut lp.peers[0].engine;
-    let now = e.wall().0;
-    assert!(e.next_timer().unwrap().is_none_or(|x| x > now) && !e.timers_due(), "nothing due now");
-    assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(1)), "its timer not found");
-    lp.peers[0].tick().unwrap();
-    assert_eq!(faults_told(&lp.peers[0].engine), vec![(None, 1)], "told once");
-    lp.peers[0].restart(1).unwrap();
-    lp.peers[0].tick().unwrap();
-    assert_eq!(lp.peers[0].engine.get(&t, &ak("x:a.0")).unwrap(), None, "run after the open");
-}
-
 // A fault at a step's end (`Engine::step_end`, work of no unit) is no fault of the step's
 // transactions: an arrival that applied before it is neither taken again nor set aside, no commit
 // is blamed, and the call answers its arrival's outcome (work after a commit is the node's).

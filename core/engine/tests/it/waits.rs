@@ -912,8 +912,8 @@ fn drift_work(n: usize) -> (u64, u64, usize) {
     let pk = lp.peers[0].engine.package(&c).unwrap().unwrap();
     assert!(matches!(lp.deliver(1, &pk).unwrap(), Ingested::Applied(_)));
     let e1 = lp.peers[1].engine.examined();
-    // its timer: the first `ts` within reach
-    let at = lp.peers[1].engine.next_timer().unwrap().expect("a wake for the drift");
+    // its wake: the first `ts` within reach
+    let at = lp.peers[1].engine.clock_next().expect("a wake for the drift").0;
     assert!(at <= lp.peers[2].engine.wall().0, "{at}");
     lp.peers[1].clock.advance(3 * osis_base::format::MAX_DRIFT_MS);
     lp.peers[1].tick().unwrap();
@@ -935,10 +935,10 @@ fn pending_commits_wake_only_for_what_they_await() {
 }
 
 // spec/commits.md §4 (its `ts` is more than `MAX_DRIFT` ahead: pending until the clock reaches
-// it), spec/history.md §9 (`expires: T`: at T every value-carrying write dies): the engine's next
-// timer is the earliest of every kind, a pending `ts` and an expiry either side of it.
+// it), spec/history.md §9 (`expires: T`: at T every value-carrying write dies): the memo clock's
+// next wake is the earliest of every kind, a pending `ts` and an expiry either side of it.
 #[test]
-fn the_next_timer_is_the_earliest_of_every_kind() {
+fn the_next_wake_is_the_earliest_of_every_kind() {
     let mut lp = net(3, 0);
     let mine = new_shared(&mut lp, 1);
     let t2 = new_shared(&mut lp, 2);
@@ -949,14 +949,14 @@ fn the_next_timer_is_the_earliest_of_every_kind() {
     let c = lp.peers[2].commit(m).unwrap().unwrap();
     let pk = lp.peers[2].engine.package(&c).unwrap().unwrap();
     assert!(matches!(lp.deliver(1, &pk).unwrap(), Ingested::Pending(_, Reason::Drift)));
-    let drift = lp.peers[1].engine.next_timer().unwrap().expect("a wake for the drift");
+    let drift = lp.peers[1].engine.clock_next().expect("a wake for the drift").0;
     let now = lp.peers[1].engine.wall().0;
     let mut expire = |at: u64| {
         let mut m = Mutation::new();
         m.set(mine, &REG, &s(&at.to_string())).unwrap();
         m.expires_all(Time(at));
         lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.next_timer().unwrap()
+        lp.peers[1].engine.clock_next().map(|t| t.0)
     };
     assert_eq!(expire(drift + 1_000), Some(drift), "an expiry after the drift wake");
     assert!(now + 1_000 < drift);
@@ -1096,11 +1096,11 @@ fn an_expiry_passed_while_pending_sets_no_timer() {
     // nor has its grant's fire come
     lp.hold_tells(true);
     assert!(matches!(lp.deliver(1, &pk).unwrap(), Ingested::Pending(..)));
-    assert!(lp.peers[1].engine.next_timer().unwrap().is_some_and(|x| x <= at), "a wake at its expiry");
+    assert!(lp.peers[1].engine.clock_next().is_some_and(|x| x.0 <= at), "a wake at its expiry");
     lp.peers[1].clock.advance(2 * 3_600_000);
     lp.peers[1].tick().unwrap();
     let now = lp.peers[1].engine.wall().0;
-    assert!(lp.peers[1].engine.next_timer().unwrap().is_none_or(|x| x > now), "nothing due once it passed");
+    assert!(lp.peers[1].engine.clock_next().is_none_or(|x| x.0 > now) && !lp.peers[1].engine.timers_due(), "nothing due once it passed");
 }
 
 /// Peer `i`'s commit minting `t`, whole, as `t`'s thing unit carries it.

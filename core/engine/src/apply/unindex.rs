@@ -145,8 +145,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     if void {
         tx.txn.remove_local(&[records::VOID, &id.0[..]].concat(), Shred::No)?;
     }
-    // its retention timers
-    tx.remove_timers_of(id, None)?;
     // its writes off the gone list: a copy arriving again applies as new (a batched
     // rebuild still to run strips their values first, `apply::run_batched`)
     for (ai, a) in m.header.aspects.iter().enumerate() {

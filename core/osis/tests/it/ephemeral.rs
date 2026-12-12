@@ -178,7 +178,7 @@ fn ephemeral_expiry() {
     let (tx, rx) = channel();
     let _sub = db.at(t, typing.clone()).on_change(move |_, c| tx.send(c).unwrap()).unwrap();
     recv(&rx);
-    assert_eq!(db.engine(|e| e.next_timer().unwrap()), Some(T0 + 5_000));
+    assert_eq!(db.engine(|e| e.clock_next().map(|t| t.0)), Some(T0 + 5_000));
     c.advance(4_000);
     db.engine(|e| e.tick().unwrap());
     assert_eq!(db.at(t, typing.clone()).get().unwrap(), Some(Value::Bool(true)));

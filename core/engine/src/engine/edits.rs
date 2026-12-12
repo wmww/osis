@@ -8,9 +8,10 @@
 //! that changed and each claim that changed, from the state it finds, at the end of the transaction:
 //! the same function whatever arrived first. The fire reads as its newest listed honored version,
 //! found at read time (`newest_version`). An original leaving the listing by time alone (a purged
-//! part's listing ending) is told by a timer (`time_passed`).
+//! part's listing ending) is told as the clock passes it (`time_passed`: `retention::leaving`,
+//! `listing::Ends`).
 
-use super::listing::{CommitPos, Here, listed, purged_keep};
+use super::listing::{CommitPos, Here, listed};
 use super::{AspectView, Core, Tx, View};
 use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Ts};
@@ -187,17 +188,10 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
     }
     for (tid, ak, c) in &whole {
         refold(tx, tid, ak, c)?;
-        let Some((ai, named)) = tx.core.ix.commits.get(c).and_then(|m| { let ai = m.aspect(tid, ak)?; Some((ai, m.view.aspects.get(ai)?.replaces)) }) else { continue };
-        // a claim's change (a bound passed: from the timer) changes its original's reading
-        if let Some(o) = named.filter(|o| tx.core.ix.commits.contains_key(o)) {
-            tx.core.commits_named(*tid, ak.clone(), o);
-        }
-        // a part listed as purged leaves the listing by time alone
-        if let Some((_, Here::Purged(_))) = listed(tx, c, ai)? {
-            let t = purged_keep(tx.core, c, ai);
-            if tx.now().0 < t && t < osis_commit::FOREVER {
-                tx.put_timer(t, c, ai, crate::retention::T_KEPT)?;
-            }
+        let Some(named) = tx.core.ix.commits.get(c).and_then(|m| m.view.aspects.get(m.aspect(tid, ak)?)?.replaces) else { continue };
+        // a claim's change (a bound passed: `listing::Ends`) changes its original's reading
+        if tx.core.ix.commits.contains_key(&named) {
+            tx.core.commits_named(*tid, ak.clone(), named);
         }
     }
     for (tid, ak, o, v, ts) in &claims {

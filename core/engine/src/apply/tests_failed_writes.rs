@@ -142,31 +142,30 @@ fn a_removal_owing_an_addendum() {
 }
 
 // spec/commits.md §4 (Apply: a transaction that fails or is refused leaves the node as it was,
-// waits included): a transaction or step that fails leaves nothing due that it brought, so the
-// next timer stays as it was. A wait kept for commit C, unknown here, its trees asked, and a
-// memory snapshot owed (`Core::fallen`), in a transaction that then fails, and in a step that
-// fails inside one that commits: a round due for C finds nothing and the snapshot did not fall,
-// yet either put the next timer at now, and a driver ticking then tried the transaction again,
-// failing again: a loop.
+// waits included): a transaction or step that fails leaves nothing due that it brought. A wait
+// kept for commit C, unknown here, and its trees asked, in a transaction that then fails, and in
+// a step that fails inside one that commits: no round is due for C, nothing is due by the clock,
+// and the next wake is as it was.
 #[test]
 fn a_failed_transaction_leaves_no_wait_due_for_what_it_brought() {
     let mut lp = LocalPeer::fresh(1, T0);
     let e = &mut lp.peers[0].engine;
-    let before = e.next_timer().unwrap();
+    let before = e.clock_next();
     let c = CommitId([7; 32]);
     let waits = |tx: &mut crate::engine::Tx<'_>| -> crate::Result<()> {
         crate::apply::walks::wait_part(tx, &c, 0, &[], false)?;
         tx.core.walks.trees_of(c);
-        tx.core.fallen.insert((Tid::from_bytes([7; osis_base::format::TID_LEN]), Ak::new(X).unwrap()));
         Err(crate::Error::Misuse("fails"))
     };
     assert!(e.run(waits).is_err());
-    assert_eq!(e.next_timer().unwrap(), before, "a failed transaction");
+    assert!(!e.core.walks.due() && !e.timers_due(), "a failed transaction");
+    assert_eq!(e.clock_next(), before, "a failed transaction");
     e.run(|tx| {
         assert!(tx.step(crate::engine::Step::Commit, waits).is_err());
         Ok(())
     })
     .unwrap();
-    assert_eq!(e.next_timer().unwrap(), before, "a failed step");
+    assert!(!e.core.walks.due() && !e.timers_due(), "a failed step");
+    assert_eq!(e.clock_next(), before, "a failed step");
 }
 

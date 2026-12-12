@@ -170,3 +170,37 @@ fn a_compacted_node_reads_what_a_purge_brought_back_from_a_holder() {
     lp.sync(1, 0).unwrap();
     assert_eq!(lp.peers[0].engine.get(&t, &reg()).unwrap(), old, "fetched back from the writer");
 }
+
+// spec/sync-compaction.md §2 (A snapshot turning invalid), spec/validity.md §2.6: writer 1's
+// memory snapshot, held valid by admin 0, falls as 0 removes 1 with a frontier listing nothing;
+// 0, still holding a valid memory part of the aspect (its own later write), writes a snapshot of
+// it in that transaction (`resnapshots::owe` at the flip).
+#[test]
+fn a_memory_snapshot_falling_is_written_again_by_a_writer() {
+    let (mut lp, t) = world();
+    let eph = Ak::new("x:e+.0").unwrap();
+    let w = lp.peers[1].engine.tid();
+    let mut m = Mutation::new();
+    m.set(t, &eph, &Value::Str("one".into())).unwrap();
+    lp.peers[1].engine.write(m).unwrap();
+    lp.advance(10);
+    let s = lp.peers[1].engine.snapshot(&t, &eph).unwrap().unwrap();
+    for (c, ..) in lp.peers[1].engine.memory_commits() {
+        let bl = lp.peers[1].engine.memory_blob(&c).unwrap().unwrap().encode();
+        lp.peers[0].engine.ingest_memory(&bl).unwrap();
+    }
+    lp.advance(10);
+    let mut m = Mutation::new();
+    m.set(t, &eph, &Value::Str("two".into())).unwrap();
+    lp.peers[0].engine.write(m).unwrap();
+    let own = |lp: &LocalPeer| {
+        let e = &lp.peers[0].engine;
+        let me = e.tid();
+        e.core.held_snapshots(&(t, eph.clone())).filter(|x| e.header(&x.1).is_some_and(|h| h.author == me && h.ephemeral.is_some())).count()
+    };
+    assert!(lp.peers[0].engine.core.held_snapshots(&(t, eph.clone())).any(|x| x.1 == s), "1's snapshot held by 0");
+    assert_eq!(own(&lp), 0);
+    lp.advance(10);
+    crate::common::grant_write(&mut lp.peers[0].engine, t, w, None, Some(ct::Frontier::default()));
+    assert_eq!(own(&lp), 1, "0 wrote its own snapshot of the aspect");
+}

@@ -55,6 +55,8 @@ tables! {
     drops: crate::retention::drops::Table = |st: &State| crate::retention::drops::table(&st.ix.drops);
     /// The chains table (`retention::drops::Chains`), its subjects `Indexes::drops`.
     chains: crate::retention::drops::Chains = |st: &State| crate::retention::drops::chains(&st.ix.drops);
+    /// The listing ends table (`engine::listing::Ends`), its subjects `Indexes::drops`.
+    listing_ends: super::listing::Ends = |st: &State| super::listing::ends(&st.ix.drops);
     /// The handed table (`retention::handed`), its subjects `Indexes::handed`.
     handed: crate::retention::handed::Table = |st: &State| crate::retention::handed::table(&st.ix.handed);
     /// The reach table (`tree_refs::settle`), its subjects `Indexes::freed_on`.

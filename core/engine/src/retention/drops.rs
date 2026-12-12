@@ -32,16 +32,21 @@ pub(crate) fn table(subjects: &crate::engine::maps::JSet<Part>) -> Table {
 }
 
 /// Whether part `ai` of `m` is a subject of the table (`Indexes::drops`): dropped, or judged
-/// invalid (held or missing, it may come to drop as invalid).
+/// invalid (held or missing, it may come to drop as invalid), or bounded by a time no setting
+/// moves (its commit expires, or carries a purge request whose floor keeps it: a fire to the
+/// floor, a value part listed to it, `listing::Ends`), each read from the header alone. A fire
+/// with no floor goes as its aspect's history cursor passes it (`leaving`).
 pub(crate) fn subject(m: &Meta, ai: usize) -> bool {
-    m.is_dropped(ai) || !m.valid_at(ai)
+    m.is_dropped(ai) || !m.valid_at(ai) || m.header.expires.is_some() || osis_commit::retention::purge_keep_until(&m.header).is_some()
 }
 
 /// The drop verdict of part `k` (the module doc): a dropped part stays dropped for its reason
 /// while that stands, else for the first other reason standing (invalid, then purged, expired or
 /// past a keep bound, then its thing's destruction); never as covered anew, which is judged from
 /// the body on arrival (spec/history.md §1 Replaced at). A part held or missing drops as invalid
-/// where judged so (`drops_invalid`).
+/// where judged so (`drops_invalid`); a held part goes for its bounds (`DropFor::Other`) past its
+/// expiry while its own writes are not gone yet (`expiry_due`), or a fire past its keep bound
+/// where its commit's purge floor keeps it past its place in history (`floor_due`).
 pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
     let st = j.st();
     let (c, ai) = (&k.0, k.1);
@@ -49,8 +54,25 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
     match m.dropped(ai) {
         Some(d) if stands(st, c, m, ai, d) => Some(d.why),
         Some(_) => [DropFor::Invalid, DropFor::Other, DropFor::Destroyed].into_iter().find(|w| other_stands(st, c, m, ai, *w)),
-        None => ((m.holds(ai) || m.missing(ai)) && super::drops_invalid(st, c, m, ai)).then_some(DropFor::Invalid),
+        None if (m.holds(ai) || m.missing(ai)) && super::drops_invalid(st, c, m, ai) => Some(DropFor::Invalid),
+        None => (m.holds(ai) && (floor_due(st, &m.header, ai) || expiry_due(st, c, m, ai))).then_some(DropFor::Other),
     }
+}
+
+/// Whether held part `ai` of `h` is a fire past its keep bound (`past_signal_bound`) whose
+/// commit carries a purge floor: one with none goes as its history cursor passes it
+/// (`leaving`), so only these read the setting here.
+fn floor_due(st: &State, h: &Header, ai: usize) -> bool {
+    osis_commit::retention::purge_keep_until(h).is_some() && past_signal_bound(st, h, ai)
+}
+
+/// Whether held part `ai` of `m` (commit `c`) is past its expiry with its own writes not gone
+/// (spec/history.md §9: they go everywhere at T, spec/crdt.md §4.7): a body with writes of its
+/// own until they are on its aspect's gone list (`is_gone`), a snapshot (none of its own) until
+/// it drops whole. Its act (`super::expire`) makes either so, so the verdict turns `None` (or
+/// stays dropped as expired) after it.
+fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
+    m.header.expires.is_some_and(|t| st.time.reached(t)) && (super::writes_of(&m.header, c, ai).is_empty() || !is_gone(st, c, ai))
 }
 
 /// Whether dropped part `ai` of `m` (commit `c`, dropped as `d`) stays dropped for its own reason,
@@ -254,6 +276,8 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
     // writes), and the things a `keys.0` part reopened on (its keysets left with it)
     let mut rebuilt: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     let mut keys: BTreeSet<Tid> = BTreeSet::new();
+    // the aspects an expiry changed (told as one event)
+    let mut expired: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     crate::apply::run_batched(tx, |tx| {
         for ((c, ai), v) in &due {
             let Some(m) = tx.core.ix.commits.get(c) else { continue };
@@ -276,11 +300,15 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
                 (Some(_), Some(why)) => super::drop_again(tx, c, *ai, *why),
                 (None, Some(DropFor::Invalid)) if held => super::drop_part_for(tx, c, *ai, DropFor::Invalid),
                 (None, Some(DropFor::Invalid)) if missing => super::drop_missing_invalid(tx, c, *ai),
+                (None, Some(DropFor::Other)) if held => bounded(tx, c, *ai, &mut expired),
                 _ => Ok(()),
             })?;
         }
         Ok(())
     })?;
+    if !expired.is_empty() {
+        tx.core.events.queue(crate::events::Event::Changed { cause: crate::events::Cause::Expiry, changed: expired.into_iter().collect() });
+    }
     if !keys.is_empty() {
         crate::apply::keys::rebuild_keysets(tx, &keys)?;
     }
@@ -288,4 +316,20 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
         crate::apply::rebuild(tx, &tid, &ak)?;
     }
     Ok(())
+}
+
+/// Held part `ai` of `c` goes for its bounds (`judge`'s held branch): past its expiry its own
+/// writes go (`super::expire`), then a fire past its keep bound drops, its versions read again
+/// (`edits::time_passed`). The aspects the expiry changed go to `changed`.
+fn bounded(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
+    if expiry_due(&tx.core.st, c, m, ai) {
+        super::expire(tx, c, ai, changed)?;
+    }
+    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
+    if m.holds(ai) && floor_due(&tx.core.st, &m.header, ai) {
+        super::drop_part(tx, c, ai)?;
+        crate::engine::edits::time_passed(tx, c, ai);
+    }
+    super::memory::forget_if_spent(tx, c)
 }

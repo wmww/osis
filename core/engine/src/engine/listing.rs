@@ -11,7 +11,9 @@
 //! invalid write: not listed, whatever this node still holds. So every node holding the same
 //! commits lists the same ones.
 
-use super::{Engine, Tx};
+use super::judge::Judge;
+use super::{Engine, State, Tx};
+use osis_base::memo::Verdicts;
 use crate::error::Result;
 use osis_base::{Ak, CommitId, Tid, Ts, Value, Time};
 use osis_commit::{Header, Kind};
@@ -222,7 +224,7 @@ fn opened_at(tx: &mut Tx<'_>, o: &CommitId, tid: &Tid, ak: &osis_base::Ak, floor
 
 /// The wall ms before which purged part `ai` of `c` is listed: its keep rule counted from its own
 /// `ts`, never past its own expiry or (a signal's) keep bound, where it would leave unpurged.
-pub(crate) fn purged_keep(core: &crate::engine::Core, c: &CommitId, ai: usize) -> u64 {
+pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
     let Some(m) = core.ix.commits.get(c) else { return 0 };
     let Some(a) = m.view.aspects.get(ai) else { return 0 };
     let keep = crate::retention::history::of(core, &a.tid, &a.ak).leaves_at(Some(m.view.ts), m.view.ts);
@@ -231,36 +233,60 @@ pub(crate) fn purged_keep(core: &crate::engine::Core, c: &CommitId, ai: usize) -
     due.map_or(keep, |t| keep.min(t))
 }
 
-/// The wall ms before which part `ai` of `c` is listed by its keep bound alone; `None` when no
-/// bound decides it (not held as a valid part, or a live write: its state decides; a purged
-/// part's bound always does).
-fn keep_bound(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<u64>> {
-    let Some(m) = tx.core.ix.commits.get(c) else { return Ok(None) };
-    let Some(a) = m.view.aspects.get(ai) else { return Ok(None) };
-    let (tid, ak, valid) = (a.tid, a.ak.clone(), m.valid_at(ai));
-    if !valid {
-        return Ok(None);
-    }
-    Ok(match part_here(tx, c, ai)? {
-        Here::Dropped => None,
-        Here::Purged(_) => Some(purged_keep(tx.core, c, ai)),
-        _ if crate::retention::bounds::delta_live(tx, c, &tid, &ak)? => None,
-        _ => Some(crate::retention::bounds::body_history_keep(tx, c, &tid, &ak)?),
-    })
+/// The listing ends table (notes/verdicts-design.md, stratum 5): per drop table subject
+/// (`retention::drops::subject`), the latest of the times past which its listing may end with
+/// nothing held changing (`end`), which `Core::commit_changes` would not see: its commit's expiry
+/// (a purged part, gone already, is listed no more), a purge request's floor (a part it keeps
+/// listed past its history), and a purged fire's listing end (`purged_keep`: one its floor keeps
+/// held past it). Each read through the memo clock, so no timer: the act tells the commit's
+/// listeners at each, and the versions of a fire read again (`edits::time_passed`). Places
+/// leaving history by the setting alone are told by `retention::leaving`.
+pub(crate) type Ends = Verdicts<(CommitId, usize), Option<u64>>;
+
+/// The table's place in the fixed order (`memo::Verdicts`).
+const STRATUM: u8 = 5;
+
+/// A new table, its subjects the drop table's (`Indexes::drops`).
+pub(crate) fn ends(subjects: &super::maps::JSet<(CommitId, usize)>) -> Ends {
+    Verdicts::new("listing ends", STRATUM, subjects.feed(), subjects.removals())
 }
 
-/// The purge floor of value part `ai` of `c` passed (its timer, armed when the part arrived,
-/// `retention::on_parts`): told when that ends its listing. One its history keeps longer is told
-/// as it leaves (`retention::leaving`).
-pub(crate) fn kept_passed(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<()> {
-    if !tx.core.commits_watched {
+/// The latest listing bound of part `k` the clock reached (`Ends`), `None`: none yet.
+fn end(st: &State, k: &(CommitId, usize)) -> Option<u64> {
+    // scale checks: judged only as what it reads moves
+    osis_base::costs::count("listing ends: judged", 1);
+    let m = st.ix.commits.get(&k.0)?;
+    let a = m.view.aspects.get(k.1)?;
+    let h = &m.header;
+    let floor = osis_commit::retention::purge_keep_until(h);
+    let fire = super::edits::durable_signal(&a.ak).then(|| purged_keep(st, &k.0, k.1));
+    h.expires.into_iter().chain(floor).chain(fire).filter(|t| *t < osis_commit::FOREVER && st.time.reached(*t)).max()
+}
+
+/// Tells each part whose listing bound the clock passed since it was last told (`Ends`). A
+/// memory transaction tells memory commits' parts only; the rest are given again at the next.
+pub(crate) fn settle_ends(tx: &mut Tx<'_>) -> Result<()> {
+    let Some(mut t) = tx.core.tables.listing_ends.take() else { return Ok(()) };
+    if !t.may_be_due() {
+        tx.core.tables.listing_ends = Some(t);
         return Ok(());
     }
-    if keep_bound(tx, c, ai)?.is_some_and(|t| t <= tx.now().0)
-        && let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai))
-    {
-        let (tid, ak) = (a.tid, a.ak.clone());
-        tx.core.commits_named(tid, ak, *c);
+    let keys = t.due(tx, |tx, k| tx.core.ix.drops.contains(k), |tx, k| end(Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.listing_told.get(k).copied() == *v);
+    let memory_only = tx.txn.is_memory();
+    let due: Vec<((CommitId, usize), Option<u64>)> = keys.into_iter().filter(|k| !memory_only || tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
+    tx.core.tables.listing_ends = Some(t);
+    for ((c, ai), v) in due {
+        match v {
+            Some(at) => {
+                if let Some(a) = tx.core.ix.commits.get(&c).and_then(|m| m.view.aspects.get(ai)) {
+                    let (tid, ak) = (a.tid, a.ak.clone());
+                    tx.core.commits_named(tid, ak, c);
+                    super::edits::time_passed(tx, &c, ai);
+                }
+                tx.core.ix.listing_told.insert((c, ai), at);
+            }
+            None => drop(tx.core.ix.listing_told.remove(&(c, ai))),
+        }
     }
     Ok(())
 }

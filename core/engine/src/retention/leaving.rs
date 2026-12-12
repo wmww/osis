@@ -16,14 +16,14 @@
 //! date reads its row (`bounds::dated_replaced_at`), and `date_due` dates again, at a
 //! transaction's end, each part whose date the transaction may have moved.
 //!
-//! What leaving does: a value part is told to commit listeners (`listing`) and marked for
-//! sync (its keep bound passed); a fire's body drops. A purge
-//! request's header keeps its commit's parts to its purge floor (spec/history.md §8 Purge), a time
-//! no setting moves, as an expiry: a per-part `T_KEPT` timer, armed at the floor when a value part
-//! arrives (`on_parts`), and for a fire the walk reaches before it (as a purged fire's listing end,
-//! `edits::settle`).
+//! What leaving does: a value part is told to commit listeners (`listing`) and marked for sync
+//! (its keep bound passed); a fire's body drops, its versions read again (`edits::time_passed`).
+//! A purge request's header keeps its commit's parts to its purge floor (spec/history.md §8
+//! Purge), a time no setting moves, as an expiry: a fire it keeps past its place goes by the drop
+//! table (`drops::judge`), a value part it keeps listed is told by its own verdict
+//! (`listing::Ends`).
 
-use super::{T_KEPT, history};
+use super::history;
 use crate::engine::records::{self, Rd, Wr};
 use crate::engine::{Core, State, Tx};
 use crate::error::{Error, Result};
@@ -135,7 +135,8 @@ fn moved(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, c: &CommitId) {
 }
 
 /// Place `p` of `(tid, ak)` left history at `now` (its setting's bound passed): a value part is
-/// told, a held fire's body drops; a fire its commit's purge floor keeps gets a timer at the floor.
+/// told; a held fire's body drops, its versions read again, unless its commit's purge floor keeps
+/// it later (the drop table drops it then, `listing::Ends` tells its listing's end).
 fn left(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place, now: u64) -> Result<()> {
     drop(osis_base::costs::span("leaving: place left"));
     let c = p.1;
@@ -157,17 +158,11 @@ fn left(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, p: Place, now: u64) -> Result<()> {
         }
         return Ok(());
     }
-    if !held {
-        return Ok(());
+    if held && floor.is_none() {
+        super::drop_part(tx, &c, ai)?;
+        crate::engine::edits::time_passed(tx, &c, ai);
     }
-    match floor {
-        Some(t) => tx.put_timer(t, &c, ai, T_KEPT),
-        None => {
-            super::drop_part(tx, &c, ai)?;
-            crate::engine::edits::time_passed(tx, &c, ai);
-            Ok(())
-        }
-    }
+    Ok(())
 }
 
 /// Signal `(tid, ak)` lost a fire: with none left held its cursor goes (every fire held later is
@@ -484,7 +479,6 @@ pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     for (k, f) in froms {
         tx.core.ix.leave_from.insert(k, f);
     }
-    tx.core.timer_floor = 0;
     Ok(())
 }
 
@@ -626,9 +620,4 @@ fn undated(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) -> Result<()> {
         remove_row(tx, tid, ak, p)?;
     }
     set_from(tx, tid, ak, None)
-}
-
-/// When a cursor's verdict next turns by the time alone (`memo::Verdicts::next`).
-pub(crate) fn next(core: &Core) -> Option<u64> {
-    core.tables.leaving.as_ref().and_then(|t| t.next())
 }

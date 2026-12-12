@@ -328,11 +328,6 @@ fn mark_strips(tx: &mut Tx<'_>, parts: &[Part]) -> Result<()> {
     Ok(())
 }
 
-/// When an aspect's purge-on-replace verdict next turns by the time alone (`memo::Verdicts::next`).
-pub(crate) fn none_next(core: &Core) -> Option<u64> {
-    core.tables.none.as_ref().and_then(|t| t.next())
-}
-
 /// Aspect `(t, ak)` waits to be snapshotted before this node covers its bodies, weighs it for
 /// the trigger or writes its owed re-snapshot (`Indexes::cover_waiting`), until its may-write
 /// verdict (`judge`) turns.

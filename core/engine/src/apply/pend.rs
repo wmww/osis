@@ -317,7 +317,7 @@ mod tests {
         .unwrap();
         assert!(e.pends(&c), "the copy waits");
         let ts = e.core.ix.commits.get(&c).unwrap().view.ts.wall_ms().0;
-        assert_eq!(e.next_timer().unwrap(), Some(ts + HOUR), "a wake at the keep bound");
+        assert_eq!(e.clock_next(), Some(osis_base::Time(ts + HOUR)), "a wake at the keep bound");
         lp.advance(HOUR - 1_000);
         lp.peers[0].tick().unwrap();
         assert!(lp.peers[0].engine.pends(&c), "before the bound it stays");

@@ -36,9 +36,9 @@ A covered drop past the body's keep bound never changes whether a held body is i
 - A forgotten aspect loses its rows and cursor with it.
 
 ## Leaving history (`retention/leaving.rs`)
-- Bodies of one aspect leave in replaced order, so per (thing, AK) the engine keeps places in that order, a cursor (everything before it is out) and one timer at the first place past it. A place leaves at the first time the current setting does not keep it (a body under the floor is scheduled as one above it: told late, never early). Leaving: a value part is told to listeners and marked for sync; a held fire drops.
-- A tick walks due places; a setting change walks those it moves: O(bodies that move), no body read. Rows exist whoever listens. Rejected: rows as a "never early" schedule beside a date judged when asked (two forms of one date, O(n²) per window); a timer per body (a setting change re-armed every body).
-- A purge request's header keeps its commit's parts to its floor, which no setting moves: a per-part `T_KEPT` timer.
+- Bodies of one aspect leave in replaced order, so per (thing, AK) the engine keeps places in that order, a cursor (everything before it is out), judged by the leaving table through the memo clock, so the clock wakes the node at the first place past it. A place leaves at the first time the current setting does not keep it (a body under the floor is scheduled as one above it: told late, never early). Leaving: a part is told to listeners and marked for sync; a held fire drops unless its purge floor keeps it later.
+- The clock passing walks due places; a setting change walks those it moves: O(bodies that move), no body read. Rows exist whoever listens. Rejected: rows as a "never early" schedule beside a date judged when asked (two forms of one date, O(n²) per window); a timer per body (a setting change re-armed every body).
+- A purge request's header keeps its commit's parts to its floor, which no setting moves: the drop table drops a fire it keeps (`drops::judge`), and the listing ends table tells a part it keeps listed (`listing::Ends`), each reading the floor through the clock.
 
 ## Costs
 - A write on a kept aspect reads the rows of the positions it writes and supersedes, no body but its own: an edit of an 800k-char text written in one commit reads no blob; its first death reads the body once.

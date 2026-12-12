@@ -105,32 +105,4 @@ impl Engine {
         let me = self.core.tid();
         self.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|(id, m)| (*id, (0..m.view.aspects.len()).filter(|ai| m.holds(*ai)).count(), m.view.author == me)).collect()
     }
-
-    /// Writes a fresh snapshot of each aspect a held valid memory compaction snapshot turned
-    /// invalid on (`Core::fallen`; a compactor's lowering not listing it, spec/validity.md
-    /// §2.6): its covered bodies were forgotten here and deleted at peers by any writer, so a
-    /// writer that still holds a valid memory part of the aspect writes what it holds
-    /// (spec/sync-compaction.md §2), stamped after every held snapshot. Run by `tick`.
-    pub(crate) fn resnapshot_fallen(&mut self) -> Result<()> {
-        let out = self.core.fallen.clone();
-        for (tid, ak) in &out {
-            let holds_valid = self.core.ix.by_aspect.get(&(*tid, ak.clone())).into_iter().flatten().any(|(_, c)| {
-                self.core.ix.commits.get(c).is_some_and(|m| m.view.memory && m.aspect(tid, ak).is_some_and(|ai| m.holds(ai) && m.valid_at(ai)))
-            });
-            if !holds_valid {
-                continue;
-            }
-            // a node that may not write the aspect leaves it to the authors
-            // each aspect a unit: one refusing but for the store is told, and leaves `fallen`
-            // until it falls again (a held part's state is what peers wrote: no refusal of it
-            // fails the tick)
-            match self.snapshot(tid, ak) {
-                Ok(_) | Err(Error::Permission { .. }) => {}
-                Err(e) if e.is_store() => return Err(e),
-                Err(e) => crate::apply::tell_fault(&mut self.core, None, vec![*tid], &e),
-            }
-        }
-        self.core.fallen.retain(|x| !out.contains(x));
-        Ok(())
-    }
 }

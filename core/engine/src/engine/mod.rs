@@ -599,6 +599,9 @@ indexes! {
     /// chains table's output, `retention::drops::Chains`). Never persisted: judged again at an
     /// open.
     pub chained: JSet<(CommitId, usize)>,
+    /// Of `drops`, per part, the listing bound last told (the listing ends table's output,
+    /// `listing::Ends`). Never persisted: judged again at an open.
+    pub listing_told: JMap<(CommitId, usize), u64>,
     /// The pending commits by what their found verdicts await (`apply::pend::Await`).
     pub awaits: JSetMap<crate::apply::pend::Await, CommitId>,
     /// Pending commits per thing they need held (`retention::needed`): its author (and
@@ -851,9 +854,7 @@ pub(crate) struct CoreMark {
     /// `wrote_on`'s length: a write undone owes no holding.
     wrote_on: usize,
     batched: Option<BTreeMap<(Tid, Ak), Batched>>,
-    /// `fallen`: a snapshot a rolled-back flip owed is owed no more.
-    fallen: BTreeSet<(Tid, Ak)>,
-    /// `refetch`: as `fallen`.
+    /// `refetch`: things a rolled-back fall named are named no more.
     refetch: BTreeSet<Tid>,
     memory_tx: bool,
     dirty: bool,
@@ -1090,10 +1091,6 @@ pub struct Core {
     pub later_sessions: u64,
     /// The compaction trigger's state (spec/sync-compaction.md §1 trigger), in memory.
     pub compaction: crate::retention::compact::Trigger,
-    /// Aspects a held valid memory compaction snapshot turned invalid on, whose fresh snapshot
-    /// the next `Engine::tick` writes (`apply::memory::resnapshot_fallen`; `next_timer` is now
-    /// while any waits).
-    pub fallen: BTreeSet<(Tid, Ak)>,
     /// Things a held memory part fell on (turned invalid or purged, `retention::memory::fell`):
     /// node-sync asks its peers for their live ephemeral entries of the units holding them again
     /// (`Engine::take_refetch`, spec/sync-compaction.md §1 A snapshot turning invalid).
@@ -1132,9 +1129,6 @@ pub struct Core {
     /// Tests: this transaction did `end_fault`'s work (set where it does, read at its end).
     #[cfg(test)]
     pub(crate) end_fault_due: bool,
-    /// The tick's units of work set aside for a fault (`Engine::take_units`): not run again
-    /// until the next open, which starts it empty.
-    pub(crate) ticks_aside: BTreeSet<crate::retention::TickUnit>,
     /// The running transaction takes one unit alone (`Engine::split_units`; an arrival tried
     /// again after a fault): the commits a thing entering the node closure wakes are left to
     /// the next transaction (`apply::take_due`), so a fault of theirs is theirs alone.
@@ -1202,9 +1196,6 @@ pub struct Core {
     /// The things whose count (`State::reach`) was taken since the transaction began: a failed
     /// step or transaction drops theirs (`forget_reach_since`), as it may have read blobs it held.
     pub(crate) reach_log: Vec<Tid>,
-    /// At or before the earliest retention timer held (wall ms; `u64::MAX`: none): set by
-    /// `tick` and at open, lowered by every timer put (`Engine::timers_due`).
-    pub timer_floor: u64,
     /// Commits named by some thing or by none since the last `Core::judge_names` (`Core::name`,
     /// `Core::unname`): judged again by the keep rule there.
     pub names_moved: BTreeSet<CommitId>,
@@ -1821,7 +1812,6 @@ impl Core {
             died: self.died.len(),
             wrote_on: self.wrote_on.len(),
             batched: self.batched.clone(),
-            fallen: self.fallen.clone(),
             refetch: self.refetch.clone(),
             memory_tx: self.memory_tx,
             dirty: self.dirty,
@@ -1907,7 +1897,6 @@ impl Core {
         self.index_settled.clear();
         self.wrote_on.truncate(m.wrote_on);
         self.batched = m.batched;
-        self.fallen = m.fallen;
         self.refetch = m.refetch;
         self.memory_tx = m.memory_tx;
     }
@@ -1935,7 +1924,6 @@ impl Core {
             wrote_on: _,
             written: _,
             batched: _,
-            fallen: _,
             refetch: _,
             memory_tx: _,
             dirty: _,
@@ -2035,9 +2023,6 @@ impl Core {
             openings: _,
             redeliver: _,
             missed: _,
-            timer_floor: _,
-            // written between transactions only (`Engine::take_units`)
-            ticks_aside: _,
             alone: _,
             hlc: _,
             mono: _,
@@ -2307,7 +2292,6 @@ impl Core {
             expiring,
             later_sessions: 0,
             compaction: Default::default(),
-            fallen: Default::default(),
             refetch: Default::default(),
             #[cfg(test)]
             check_ingest: false,
@@ -2324,7 +2308,6 @@ impl Core {
             end_fault: None,
             #[cfg(test)]
             end_fault_due: false,
-            ticks_aside: Default::default(),
             alone: false,
             #[cfg(test)]
             lie_facts: None,
@@ -2356,7 +2339,6 @@ impl Core {
             part_bounds: memo::Memo::new("part bounds"),
             tree_roots: memo::Memo::new("tree roots"),
             reach_log: Vec::new(),
-            timer_floor: 0,
             names_moved: BTreeSet::new(),
             learned_due: BTreeMap::new(),
             refold: BTreeSet::new(),
@@ -2710,6 +2692,7 @@ impl Core {
                 false => {
                     self.st.ix.drops.remove(&(*id, ai));
                     self.st.ix.chained.remove(&(*id, ai));
+                    self.st.ix.listing_told.remove(&(*id, ai));
                 }
             }
         }
@@ -2835,12 +2818,10 @@ pub struct Engine {
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EndFault {
-    /// Examining this commit (`apply::ingest_blob`) or running a timer of it (`retention::run_timer`).
+    /// Examining this commit (`apply::ingest_blob`).
     Commit(CommitId),
     /// Learning this thing's record (`apply::learn_records_in`).
     Record(Tid),
-    /// Finding what a tick has due (`retention::find_due`), where it starts.
-    Find,
     /// A writer step's end (`Engine::step_end`), once its acts ran: work of no unit.
     StepEnd,
 }
@@ -2985,6 +2966,8 @@ fn end_drops<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
 fn end_settle<T>(tx: &mut Tx<'_>, mut r: Result<T>) -> Result<T> {
     r = then(r, || crate::retention::persist_gone(tx));
     tx.core.gone_dirty.clear();
+    // the listing bounds the clock passed, told (`listing::Ends`), a fire's versions refolded
+    r = then(r, || listing::settle_ends(tx));
     r = then(r, || edits::settle(tx));
     tx.core.refold.clear();
     // freed links judged once every rebuild ran: a walked one keeps no key here
@@ -3216,7 +3199,6 @@ impl Engine {
         // a reload inside a transaction is no step's end
         self.settle_outside()?;
         self.forget_gone_causes()?;
-        self.core.timer_floor = self.next_timer()?.unwrap_or(u64::MAX);
         #[cfg(debug_assertions)]
         {
             self.loading = false;
@@ -3343,12 +3325,6 @@ impl Engine {
         self.core.pulled_anew.replace(BTreeSet::new()).unwrap_or_default()
     }
 
-    /// The first `limit` local records under `prefix`, read in a store transaction dropped after:
-    /// a read of rows alone, for a caller that reads nothing else through a `Tx` (`next_timer`).
-    pub(crate) fn scan_local(&mut self, prefix: &[u8], limit: usize) -> Result<Vec<osis_store::KeyValue>> {
-        Ok(self.store.transaction(&mut self.store_rng)?.scan_local(prefix, &[], limit)?)
-    }
-
     /// What `f` returns, run as a read: in a store transaction dropped after, and whatever `f`
     /// changed in memory undone (`Core::rollback_to`), so it changes nothing. A read does none
     /// of a transaction's end work (`run`): that work follows changes, and a read keeps none.
@@ -3384,29 +3360,36 @@ impl Engine {
     }
 
     /// Runs `f` in one store transaction; events go out once it is durable. The outermost
-    /// transaction of a writer step, once committed, ends the step (`end_step`). `Err` only
+    /// transaction of a writer step ends the step (`end_step`), committed or not. `Err` only
     /// where the transaction did not commit, or its outcome is unknown (`Store(Unknown)`).
     #[cfg_attr(debug_assertions, track_caller)]
     pub fn run<T>(&mut self, f: impl FnOnce(&mut Tx<'_>) -> Result<T>) -> Result<T> {
         self.depth += 1;
         let r = self.run_tx(f);
         self.depth -= 1;
-        r.inspect(|_| self.end_step())
+        self.end_step();
+        r
     }
 
     /// `f` as one writer step: its transactions end no step of their own, the step ends once
-    /// `f` returns `Ok` (`step_end`). A caller that takes a transaction's fault as its own
-    /// (`take_units`, `tick`, an ingest) runs so: a fault of the step's end is none of its
-    /// transactions'.
+    /// `f` returns, whatever it returns (`step_end`). A caller that takes a transaction's fault
+    /// as its own (`take_units`, `tick`, an ingest) runs so: a fault of the step's end is none of
+    /// its transactions'.
     pub(crate) fn in_step<T>(&mut self, f: impl FnOnce(&mut Engine) -> Result<T>) -> Result<T> {
         self.depth += 1;
         let r = f(self);
         self.depth -= 1;
-        r.inspect(|_| self.end_step())
+        self.end_step();
+        r
     }
 
-    /// `step_end` after work that committed (`after_commit`).
+    /// `step_end`, its failure the node's (`after_commit`). A step whose work failed ends too:
+    /// what its rollback left due (a blob wait lost, `walks::rolled_back`) is taken there, so no
+    /// work waits for a later step. None on a closed node.
     fn end_step(&mut self) {
+        if self.closed() {
+            return;
+        }
         let r = self.step_end();
         self.after_commit(r);
     }
@@ -3435,6 +3418,8 @@ impl Engine {
         let r = self.settle_outside();
         self.core.alone = was;
         self.depth -= 1;
+        // no blob wait is left for a later step: nothing wakes one
+        debug_assert!(r.is_err() || !self.core.walks.due(), "blob waits due at a step's end");
         #[cfg(test)]
         if self.core.end_fault == Some(EndFault::StepEnd) {
             return r.and(Err(Error::Corrupt("a step's end fault (tests)")));
@@ -3672,9 +3657,7 @@ impl Engine {
         // the trigger's estimates and due aspects (in memory, an open starts them empty): a write
         // that failed counted more than landed, which costs a weighing at most
         fresh.compaction = std::mem::take(&mut self.core.compaction);
-        // memory snapshots owed (a superset is harmless; no open derives them)
-        fresh.fallen = std::mem::take(&mut self.core.fallen);
-        // as `fallen`
+        // things to fetch again (a superset is harmless; no open derives them)
         fresh.refetch = std::mem::take(&mut self.core.refetch);
         fresh.pulled_anew = self.core.pulled_anew.take();
         // the sync units' sources are the handle's, set between transactions (`set_sourced`)
@@ -3805,7 +3788,7 @@ impl Engine {
             Err(e @ Error::Store(_)) => return Err(e),
             r => assert!(r.is_ok(), "node closure walked afresh: {:?}", r.err()),
         }
-        // the index is as of the last transaction: a timer due since has not run
+        // the index is as of the last transaction: what the clock turned since has not acted
         #[cfg(debug_assertions)]
         let at = self.last_tx_wall.unwrap_or(self.core.time.now());
         #[cfg(not(debug_assertions))]
@@ -4306,10 +4289,22 @@ mod tests {
         failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&first, tpk.blobs.clone()));
         failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&tpk.bytes, tpk.blobs.clone()));
         failing(&mut lp.peers[2], &mut failed, |e| e.ingest(&vpk.bytes, vpk.blobs.clone()));
-        // past the expiry: drops and expiry run on both
+        // past the expiry: drops and expiry run on both. The open after a failed tick acts on
+        // what the clock turned, as the tick would have: the tick then finds nothing
         lp.advance(2 * 3_600_000);
         for i in [0, 2] {
-            failing(&mut lp.peers[i], &mut failed, |e| e.tick());
+            let p = &mut lp.peers[i];
+            let before = digest(p);
+            p.backend.faults().at(0, osis_store::Fault::Fail);
+            let r = p.engine.tick();
+            p.backend.faults().revive();
+            assert!(r.is_err() && digest(p) == before, "a failed tick changed the indexes");
+            failed += 1;
+            p.restart(failed as u64).unwrap();
+            p.engine.check_index();
+            let opened = digest(p);
+            p.engine.tick().unwrap();
+            assert_eq!(digest(p), opened, "the open acted on what the clock turned");
         }
         let s = failing(&mut lp.peers[0], &mut failed, |e| e.snapshot(&g, &kept)).unwrap();
         let spk = lp.peers[0].engine.package(&s).unwrap().unwrap();

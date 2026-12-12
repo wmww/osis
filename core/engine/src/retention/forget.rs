@@ -323,16 +323,6 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         // its role arrival and loss place: nothing left names it
         crate::sync::held::forget_thing(tx, t)?;
     }
-    // timers of forgotten parts
-    for (c, ais) in &parts {
-        if whole.contains_key(c) {
-            tx.remove_timers_of(c, None)?;
-        } else {
-            for ai in ais {
-                tx.remove_timers_of(c, Some(*ai))?;
-            }
-        }
-    }
     // what a purge request dropped there (`retention::lasting`): on the things, and of the
     // requests forgotten whole
     for t in &things {

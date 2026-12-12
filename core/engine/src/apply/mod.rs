@@ -2181,8 +2181,9 @@ impl Engine {
             .into_iter()
             .any(|p| p);
             // a commit examined again may now await a record kept loose (`set_pending` named it
-            // due): learned at the next round's `promote_loose`, though nothing applied
-            if !progressed && !waits::loose_may_be_due(&self.core) {
+            // due): learned at the next round's `promote_loose`, though nothing applied; a blob
+            // the round held may be one a walk lacks
+            if !progressed && !waits::loose_may_be_due(&self.core) && !self.core.walks.due() {
                 return Ok(());
             }
         }
@@ -2597,8 +2598,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             validity::rejudge_all(tx, false, &mut BTreeSet::new())?;
         }
     }
-    // the split commits' paths the loaded secrets open (`paths::settle`)
-    paths::settle(tx);
     if fast {
         return Ok(None);
     }

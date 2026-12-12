@@ -860,13 +860,14 @@ impl ReadOnly {
     }
 }
 
-/// Runs the engine's due expiry timers (spec/history.md §9), so nothing past its expiry is seen. A
-/// failure goes to the log (a store failure closes the node); the timers stay due.
+/// Acts on what the clock turned (`Engine::tick`: expiries among it, spec/history.md §9), so
+/// nothing past its expiry is seen. A failure goes to the log (a store failure closes the node);
+/// what was due stays due.
 fn expire_due(e: &mut Engine) {
     if e.timers_due()
         && let Err(x) = e.tick()
     {
-        tracing::warn!("expiry timers: {x}");
+        tracing::warn!("tick: {x}");
     }
 }
 

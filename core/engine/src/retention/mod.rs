@@ -7,7 +7,7 @@
 //! snapshots and the covered test. node-sync judges what to delete at peers and what to re-snapshot from the commit
 //! index (parts with no body, `Meta::body_gone`, `covered`), so no queue is kept here.
 //!
-//! Here: bodies dropping and coming back, leftovers, what runs on apply and by timer.
+//! Here: bodies dropping and coming back, leftovers, what runs on apply and as the clock passes.
 //! `purge`: purge requests. `pending`: parts held while their commit waits. `snapshot`: compaction.
 //! `history`: the one door to what history keeps of a body. `bounds`: a body's keep bound, when
 //! it was replaced, and liveness. `replace`: purge on
@@ -63,13 +63,6 @@ use pending::strip_pending;
 pub(crate) use purge::{check_request, known_purged, lasting, note_requests, purged_by, rejudge_purges, requests_resting_on};
 pub(crate) use snapshot::covered;
 pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
-
-const T_EXPIRY: u8 = 1;
-/// A part kept by a purge request's header (its commit's purge floor, the end of a purged fire's listing):
-/// a signal's body goes then (`signal_bound`); a value part is told at its floor, armed when it
-/// arrives (`listing::kept_passed`). Leaving history by the setting alone is `leaving`'s one
-/// timer per aspect.
-pub(crate) const T_KEPT: u8 = 3;
 
 /// A signal delta's keep bound, wall ms (spec/history.md §7 Signals): any body's keep at least
 /// (`bounds::part_keep`), replaced when written; `None`: kept for good.
@@ -1078,7 +1071,7 @@ pub(crate) fn persist_gone(tx: &mut Tx<'_>) -> Result<()> {
 }
 
 /// After commit `id` applied (`ais` `None`) or its late parts `ais` joined: their expiry (now or
-/// by timer), held purge requests against them, and, the commit applied, its purge request
+/// by the drop table), held purge requests against them, and, the commit applied, its purge request
 /// against held deltas.
 pub(crate) fn on_late(tx: &mut Tx<'_>, id: &CommitId, ais: Option<&BTreeSet<usize>>, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     let Some(h) = tx.core.ix.commits.get(id).map(|m| m.header.clone()) else { return Ok(()) };
@@ -1103,7 +1096,7 @@ fn carried_gone(core: &Core, tid: &Tid, ak: &Ak, src: &osis_crdt::Source) -> boo
     core.ix.gone.of(&(*tid, ak.clone())).iter().any(|o| matches!(o, Owned::Dots { src: s, .. } if s == src))
 }
 
-/// Parts `ais` of applied commit `id`: expiry (now or by timer), held purge requests naming
+/// Parts `ais` of applied commit `id`: expiry (now or by the drop table), held purge requests naming
 /// them, held snapshots' parts carrying purged values, and on a memory commit what it supersedes
 /// or covers. One gone (a copy of an expired or purged delta, joined stripped) is held
 /// as its leftover: the list holds only what is past its expiry or a standing purge drops
@@ -1111,12 +1104,11 @@ fn carried_gone(core: &Core, tid: &Tid, ak: &Ak, src: &osis_crdt::Source) -> boo
 fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, purged: &mut BTreeSet<(Tid, Ak)>, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     for &ai in &ais {
         let Some(a) = h.aspects.get(ai) else { continue };
+        // past its expiry its writes go now; later, by the drop table (`drops::judge`)
         if let Some(t) = h.expires {
             bounds::follow(tx, &a.tid, &a.ak)?;
             if t <= tx.now().0 {
                 hold_gone(tx, id, ai, false, purged)?;
-            } else {
-                tx.put_timer(t, id, ai, T_EXPIRY)?;
             }
         }
         purge::purge_arrived(tx, id, h, ai, purged)?;
@@ -1126,25 +1118,14 @@ fn on_parts(tx: &mut Tx<'_>, id: &CommitId, h: &Header, ais: BTreeSet<usize>, pu
             purge::rejudge_carried(tx, &a.tid, &a.ak, purged)?;
         }
         drop_gone(tx, id, ai, purged)?;
-        // a value part a purge request's header keeps listed to its floor, replaced or not by then,
-        // whatever its aspect keeps: told when the floor passes (`listing::kept_passed`)
-        if let Some(t) = osis_commit::retention::purge_keep_until(h).filter(|t| *t > tx.now().0 && *t < osis_commit::FOREVER)
-            && !a.ak.signal()
-        {
-            tx.put_timer(t, id, ai, T_KEPT)?;
-        }
         // a signal body goes at its keep bound, whole or as its leftover: by its aspect's walk
-        // while its setting keeps it (`leaving`), then by its commit's purge floor if later
+        // while its setting keeps it (`leaving`), then by its commit's purge floor if later (the
+        // drop table, `drops::judge`)
         if a.ak.signal() {
-            let now = tx.now().0;
-            if history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(h.ts), h.ts) > now {
+            if history::of(tx.core, &a.tid, &a.ak).leaves_at(Some(h.ts), h.ts) > tx.now().0 {
                 leaving::fire_held(tx, &a.tid, &a.ak, (h.ts, *id))?;
-            } else {
-                match signal_bound(tx.core, h, a) {
-                    Some(t) if t <= now => drop_part(tx, id, ai)?,
-                    Some(t) => tx.put_timer(t, id, ai, T_KEPT)?,
-                    None => {}
-                }
+            } else if past_signal_bound(tx.core, h, ai, tx.now().0) {
+                drop_part(tx, id, ai)?;
             }
         }
     }
@@ -1163,144 +1144,29 @@ fn purged_changed(tx: &mut Tx<'_>, purged: BTreeSet<(Tid, Ak)>, changed: &mut BT
     }
 }
 
-/// A due timer: its time, commit, part index and kind (`T_EXPIRY`, `T_KEPT`).
-pub(crate) type Due = (u64, CommitId, usize, u8);
-
-/// A unit of a tick's work (`Engine::tick`), set aside alone at a fault (`Engine::take_units`,
-/// `Core::ticks_aside`): finding what is due (`find_due`), or a due timer row (its time, commit,
-/// part and kind).
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) enum TickUnit {
-    Find,
-    Timer(Due),
+/// Part `ai` of `c` past its expiry (spec/history.md §9): its own writes go (`hold_gone`), the
+/// aspects that changed to `changed`. The act of a held part's expiry (`drops::judge`) and of a
+/// part waiting in a stored pending copy (`expire_waiting`).
+pub(crate) fn expire(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+    hold_gone(tx, c, ai, false, changed)
 }
 
-/// What a tick has due (`TickUnit::Find`, a unit of its own): the timers not set aside, the timer floor moved past them all.
-/// Set aside, it finds nothing until the next open, and the floor waits on drift alone.
-fn find_due(tx: &mut Tx<'_>) -> Result<Vec<TickUnit>> {
-    if tx.core.ticks_aside.contains(&TickUnit::Find) {
-        tx.core.timer_floor = u64::MAX;
-        return Ok(Vec::new());
-    }
-    #[cfg(test)]
-    if tx.core.end_fault == Some(crate::engine::EndFault::Find) {
-        return Err(crate::error::Error::Corrupt("a find fault (tests)"));
-    }
-    let (due, next) = due_timers(tx)?;
-    // the timers these put lower it again
-    tx.core.timer_floor = next;
-    Ok(due.into_iter().map(TickUnit::Timer).collect())
-}
-
-/// The timers due by the wall clock, and when the first of the others is (`u64::MAX`: none).
-fn due_timers(tx: &mut Tx<'_>) -> Result<(Vec<Due>, u64)> {
-    let now = tx.now().0;
-    let mut due = Vec::new();
-    // keys sort by time: read up to the first not due
-    let mut from: Vec<u8> = Vec::new();
-    loop {
-        let page = tx.txn.scan_local(records::TIMER, &from, 64)?;
-        let n = page.len();
-        for (k, v) in page {
-            let tail = k.get(records::TIMER.len()..).unwrap_or_default();
-            let (t, c, ai) = records::parse_timer(tail)?;
-            if t > now {
-                return Ok((due, t));
-            }
-            from = [tail, &[0]].concat();
-            let d = (t, c, ai, v.first().copied().unwrap_or(0));
-            if !tx.core.ticks_aside.contains(&TickUnit::Timer(d)) {
-                due.push(d);
-            }
-        }
-        if n < 64 {
-            return Ok((due, u64::MAX));
-        }
-    }
-}
-
-/// Runs a tick's `units` (`Engine::tick`), their rebuilds once per aspect (`run_batched`).
-fn tick_units(tx: &mut Tx<'_>, units: Vec<TickUnit>) -> Result<()> {
-    let mut changed = BTreeSet::new();
-    crate::apply::run_batched(tx, |tx| {
-        for u in units {
-            match u {
-                // taken alone: what it finds are units of their own
-                TickUnit::Find => {
-                    find_due(tx)?;
-                }
-                TickUnit::Timer((t, c, ai, kind)) => {
-                    // a memory commit's timer is memory work: what it writes stays in memory
-                    let memory = tx.is_memory_commit(&c);
-                    tx.in_class(memory, |tx| run_timer(tx, t, &c, ai, kind, &mut changed))?;
-                }
-            }
-        }
-        Ok(())
-    })?;
-    if !changed.is_empty() {
-        tx.core.events.queue(Event::Changed { cause: Cause::Expiry, changed: changed.into_iter().collect() });
-    }
-    Ok(())
-}
-
-/// Runs due timer `t` of part `ai` of `c`, of `kind`; the aspects it changed go to `changed`.
-fn run_timer(tx: &mut Tx<'_>, t: u64, c: &CommitId, ai: usize, kind: u8, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
-    #[cfg(test)]
-    {
-        tx.core.end_fault_due |= tx.core.end_fault == Some(crate::engine::EndFault::Commit(*c));
-    }
-    tx.remove_timer(t, c, ai)?;
-    // a value part's keep bound changes nothing held, only its listing
-    if kind == T_KEPT && tx.core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai)).is_some_and(|a| !a.ak.signal()) {
-        return crate::engine::listing::kept_passed(tx, c, ai);
-    }
-    // judged again by node-sync whatever the timer did
-    let mut ch = BTreeSet::new();
-    if kind == T_KEPT {
-        // a setting since may have moved the bound: judged by the setting now
-        let now = tx.now().0;
-        let bound = tx.core.ix.commits.get(c).map(|m| m.header.clone()).and_then(|h| Some(signal_bound(tx.core, &h, h.aspects.get(ai)?)));
-        match bound {
-            Some(Some(t)) if t > now => tx.put_timer(t, c, ai, T_KEPT)?,
-            Some(None) => {}
-            _ => {
-                drop_part(tx, c, ai)?;
-                crate::engine::edits::time_passed(tx, c, ai);
-            }
-        }
-    } else {
-        hold_gone(tx, c, ai, false, &mut ch)?;
-    }
-    // the bound may have ended the part's listing with nothing held changing (a purged
-    // part's): its fold under its original judged again, and told (an event repeating a
-    // page is harmless)
-    if crate::engine::listing::listed(tx, c, ai)?.is_none()
-        && let Some(a) = tx.core.ix.commits.get(c).and_then(|m| m.view.aspects.get(ai))
-    {
-        let (tid, ak) = (a.tid, a.ak.clone());
-        tx.core.commits_named(tid, ak, *c);
-        crate::engine::edits::time_passed(tx, c, ai);
-    }
-    memory::forget_if_spent(tx, c)?;
-    changed.extend(ch);
-    Ok(())
-}
-
-/// The parts of commit `id`'s stored pending copy (header `h`, resolved) past their expiry go as
-/// their expiry timers take them (`Engine::tick`), before anything reads the copy to apply it: a
-/// part waiting when its expiry passes counts as never received (spec/history.md §9), whenever
-/// ticks run.
+/// The parts of commit `id`'s stored pending copy (header `h`, resolved) past their expiry go
+/// (`expire`), before anything reads the copy to apply it: a part waiting when its expiry passes
+/// counts as never received (spec/history.md §9), whenever its copy is examined.
 pub(crate) fn expire_waiting(tx: &mut Tx<'_>, id: &CommitId, pending: &osis_commit::CommitBlob, h: &Header) -> Result<()> {
-    let Some(t) = h.expires.filter(|t| *t <= tx.now().0) else { return Ok(()) };
+    if h.expires.is_none_or(|t| t > tx.now().0) {
+        return Ok(());
+    }
     let ais: BTreeSet<usize> = pending.parts.iter().map(|p| p.ai).filter(|ai| h.aspects.get(*ai).is_some()).collect();
     if ais.is_empty() {
         return Ok(());
     }
     let mut changed = BTreeSet::new();
     for ai in ais {
-        run_timer(tx, t, id, ai, T_EXPIRY, &mut changed)?;
+        expire(tx, id, ai, &mut changed)?;
     }
+    memory::forget_if_spent(tx, id)?;
     if !changed.is_empty() {
         tx.core.events.queue(Event::Changed { cause: Cause::Expiry, changed: changed.into_iter().collect() });
     }
@@ -1336,88 +1202,24 @@ fn forget_in(tx: &mut Tx<'_>, cs: &[CommitId]) -> Result<()> {
 }
 
 impl Engine {
-    /// Runs what is due by the wall clock: expiries, purge floors (`T_KEPT`), and a transaction
-    /// whose end acts on the verdicts the clock turned (bodies leaving history, `leaving`; live
-    /// bounds the compaction trigger waits for, `compact::settle`; commits parked for drift).
+    /// A writer step at the wall clock: what the clock turned since the last step acts (each
+    /// table's verdicts read the time through the memo clock: expiries, keep bounds and listing
+    /// ends, bodies leaving history, the compaction trigger's live bounds, commits parked for
+    /// drift), as at any step's end (`Engine::moved_between`).
     pub fn tick(&mut self) -> Result<()> {
-        // one step: a fault of its end is no timer's (`Engine::in_step`)
-        self.in_step(Engine::tick_in)
+        self.step_to_now();
+        self.moved_between()
     }
 
-    fn tick_in(&mut self) -> Result<()> {
-        if !self.core.fallen.is_empty() {
-            self.resnapshot_fallen()?;
-        }
-        // finding what is due, each due timer and each leaving aspect is a unit
-        // (`Engine::take_units`): one failing is set aside alone, until the next open. Any
-        // failure but the store's: a timer runs on held data peers wrote, so only a store
-        // failure fails a tick (node-sync closes the node on it)
-        let mut units = Vec::new();
-        let r = self.run(|tx| {
-            units = vec![TickUnit::Find];
-            let found = find_due(tx)?;
-            units.extend(found.iter().cloned());
-            tick_units(tx, found)
-        });
-        let aside: fn(&crate::Error) -> bool = |e| !e.is_store();
-        let r = match r {
-            Err(e) if aside(&e) => self.split_units(units, e, aside, tick_units, |e, u, err| {
-                let (commit, things) = match &u {
-                    TickUnit::Find => (None, Vec::new()),
-                    TickUnit::Timer((_, c, _, _)) => (Some(*c), Vec::new()),
-                };
-                crate::apply::tell_fault(&mut e.core, commit, things, &err);
-                e.core.ticks_aside.insert(u);
-                Ok(())
-            }),
-            r => r.map(|()| Vec::new()),
-        };
-        if r.is_err() {
-            // the timers stay: due again
-            self.core.timer_floor = 0;
-        }
-        r?;
-        self.core.timer_floor = match self.core.ticks_aside.contains(&TickUnit::Find) {
-            // as `find_due` set aside leaves it, whatever the faulting finding did not get to
-            true => u64::MAX,
-            false => self.core.timer_floor,
-        };
-        Ok(())
-    }
-
-    /// Whether a retention timer, durable or memory, is due by the wall
-    /// clock: in memory, no store read (a timer removed without running may leave a false
-    /// `true`, which the next `tick` clears). None on a closed node (`Engine::closed`).
+    /// Whether the clock turned a verdict of a table acting at a step's end since its last
+    /// judgement (`Tables::moved`, the pend table), judged at the wall clock: no store read.
+    /// None on a closed node (`Engine::closed`).
     pub fn timers_due(&self) -> bool {
-        !self.closed() && self.core.timer_floor.min(self.verdicts_next().unwrap_or(u64::MAX)) <= self.wall().0
-    }
-
-    /// When a stored copy's pend verdict, a part's drop verdict or an aspect's purge-on-replace,
-    /// history cursor or trigger verdict next turns by the time alone (`memo::Verdicts::next`).
-    fn verdicts_next(&self) -> Option<u64> {
-        self.core.pend.as_ref().and_then(|t| t.next()).into_iter().chain(self.core.tables.drops.as_ref().and_then(|t| t.next())).chain(replace::none_next(&self.core)).chain(leaving::next(&self.core)).chain(compact::next(&self.core)).min()
-    }
-
-    /// When the next retention timer is due (wall ms).
-    /// Asked by a driver at every step: one row read and the in-memory indexes borrowed, with
-    /// none of a read's in-memory work (`Engine::read`: a mark, an undo, its debug check), which
-    /// a borrow cannot need.
-    pub fn next_timer(&mut self) -> Result<Option<u64>> {
-        // past the rows set aside (`Core::ticks_aside`), each due already; with the finding set
-        // aside, nothing it would find
-        let found = !self.core.ticks_aside.contains(&TickUnit::Find);
-        let aside = self.core.ticks_aside.len();
-        let first = if found { self.scan_local(records::TIMER, aside + 1)? } else { Vec::new() };
-        let core = &self.core;
-        let part = first.iter().filter_map(|(k, v)| Some((records::parse_timer(k.get(records::TIMER.len()..)?).ok()?, v.first().copied().unwrap_or(0)))).find(|((t, c, ai), kind)| !core.ticks_aside.contains(&TickUnit::Timer((*t, *c, *ai, *kind)))).map(|((t, _, _), _)| t);
-        let fallen = (!core.fallen.is_empty()).then(|| self.wall().0);
-        // a stored copy whose pend verdict turns at a time (a `ts` ahead, an expiry, a signal's
-        // keep bound: `apply::pend`), a part's drop verdict, an aspect's purge-on-replace
-        // verdict or its history cursor's (`leaving`)
-        let drift = self.verdicts_next();
-        // blob waits a round takes on (`apply::walks::Walks::due`)
-        let walks = core.walks.due().then(|| self.wall().0);
-        Ok(part.into_iter().chain(fallen).chain(drift).chain(walks).min())
+        if self.closed() {
+            return false;
+        }
+        let _j = self.core.time.judging(self.wall().0.max(self.core.time.writer()));
+        !self.core.tables.moved().is_empty() || self.core.pend.as_ref().is_some_and(|t| t.moved())
     }
 
     /// Whether held commit `c` is an own replace of `(tid, ak)` (`snapshot::covered`).
@@ -1813,6 +1615,73 @@ mod tests {
         assert!(small > 0 && big == small, "verdicts judged by one edit: {small} of 4 aspects, {big} of 40");
     }
 
+    /// A thing keeping `t:log~0` an hour, and a fire on it in a commit carrying a purge request
+    /// (its purge floor `ROLE_KEEP` past it); with `purged`, that fire purged after. Commit
+    /// listeners on. The peer, the thing, the fire's commit and its purge floor.
+    fn fire_under_a_floor(purged: bool) -> (LocalPeer, osis_base::Tid, CommitId, u64) {
+        const HOUR: u64 = 3_600_000;
+        let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
+        let a = lp.peers[0].engine.tid();
+        let (t, _) = lp.peers[0].engine.create_with_admin(&a).unwrap();
+        let (log, reg) = (Ak::new("t:log~0").unwrap(), Ak::new("t:reg.0").unwrap());
+        let keep = ct::RetentionEntry { history: Some(osis_schema::History::Keep { until: None, after: Some(HOUR) }), ..Default::default() };
+        let mut m = Mutation::new();
+        m.set(t, &ct::RETENTION, &ct::RetentionSetting::from(std::collections::BTreeMap::from([(log.clone(), keep)]))).unwrap();
+        m.set(t, &reg, &Value::Int(0)).unwrap();
+        let z = lp.peers[0].commit(m).unwrap().unwrap();
+        lp.hold(t);
+        lp.advance(1_000);
+        let mut m = Mutation::new();
+        m.set(t, &log, &Value::Int(1)).unwrap();
+        m.purge_commit(z, t, reg);
+        let f = lp.peers[0].commit(m).unwrap().unwrap();
+        let floor = osis_commit::retention::purge_keep_until(&lp.peers[0].engine.header(&f).unwrap()).unwrap();
+        if purged {
+            lp.advance(1_000);
+            let mut m = Mutation::new();
+            m.set(t, &ct::PURGE, &lp.peers[0].engine.wall()).unwrap();
+            m.purge_commit(f, t, log);
+            lp.peers[0].commit(m).unwrap();
+        }
+        lp.peers[0].engine.listen_commits(std::sync::Arc::new(|_| true));
+        (lp, t, f, floor)
+    }
+
+    // spec/history.md §7 Signals (a fire's keep bound: its history, or its commit's purge floor
+    // if later), §8 Purge: a fire whose commit carries a purge request stays held past its place
+    // in history, to the floor, and goes as the clock passes the floor, by the drop table
+    // (`drops::judge`, no timer).
+    #[test]
+    fn a_fire_kept_by_its_purge_floor_goes_at_the_floor() {
+        let (mut lp, t, f, floor) = fire_under_a_floor(false);
+        let log = Ak::new("t:log~0").unwrap();
+        lp.advance(2 * 3_600_000);
+        lp.peers[0].tick().unwrap();
+        assert!(lp.peers[0].engine.body_not_dropped(&f, &t, &log), "past its history, short of the floor: held");
+        let now = lp.peers[0].engine.wall().0;
+        lp.advance(floor + 1 - now);
+        lp.peers[0].tick().unwrap();
+        assert!(!lp.peers[0].engine.body_not_dropped(&f, &t, &log), "past the floor: gone");
+    }
+
+    // spec/history.md §13 Listed parts (a purged part is listed while a body of it replaced at its
+    // own `ts` would be in history), notes/api.md Commits (listeners): a purged fire, dropped,
+    // its commit held to its purge floor, leaves the listing at its history's end with nothing
+    // held changing, and is told then (`listing::Ends`).
+    #[test]
+    fn a_purged_fire_is_told_leaving_the_listing() {
+        let (mut lp, t, f, _) = fire_under_a_floor(true);
+        let log = Ak::new("t:log~0").unwrap();
+        assert!(lp.peers[0].engine.listed_at(&f, &[(t, log.clone())]).unwrap(), "listed as purged");
+        let rx = lp.peers[0].engine.subscribe();
+        lp.advance(2 * 3_600_000);
+        lp.peers[0].tick().unwrap();
+        let e = &mut lp.peers[0].engine;
+        assert!(!e.listed_at(&f, &[(t, log.clone())]).unwrap() && e.core.ix.commits.contains_key(&f), "unlisted, its commit still held");
+        let told = rx.try_iter().any(|ev| matches!(ev, crate::Event::Commits(ch) if ch.iter().any(|x| x.id == f)));
+        assert!(told, "told leaving the listing");
+    }
+
     /// A purge-on-replace body whose commit carries a purge request, replaced and covered: whether
     /// it is held just short of its purge floor and just past it, the clock passing it with no
     /// write, a restart between when `restart`; and whether its aspect's verdict wakes the node at
@@ -1844,8 +1713,8 @@ mod tests {
         if restart {
             lp.peers[0].restart(1).unwrap();
         }
-        // the verdict's own wake, not a timer (a listing's at the floor may come too)
-        let woken = super::replace::none_next(&lp.peers[0].engine.core) == Some(floor);
+        // the verdict's own wake at the floor
+        let woken = lp.peers[0].engine.clock_next() == Some(osis_base::Time(floor));
         lp.advance(2);
         lp.peers[0].tick().unwrap();
         (before, lp.peers[0].engine.body_not_dropped(&body, &t, &x), woken)

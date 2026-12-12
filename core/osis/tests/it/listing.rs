@@ -128,7 +128,7 @@ fn listed_while_in_read_or_kept_api_commits() {
 
 // spec/history.md §13 (Listed parts), notes/api.md Commits (listeners): a replaced part leaving
 // the listing at its keep bound is told, to a listener added before its replacement and to one
-// added after, once; the kept aspect has one timer whoever listens, and an aspect whose writes keep
+// added after, once; the kept aspect has one wake whoever listens, and an aspect whose writes keep
 // no history has none.
 #[test]
 fn kept_part_is_told_leaving_at_its_bound_api_commits() {
@@ -137,17 +137,17 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     typed_any(&db, &["t:kept.0"]);
     let t = thing(&db);
     let (k, plain) = (ak("t:kept.0"), ak("t:plain.0"));
-    let timer = || db.engine(|e| e.next_timer().unwrap());
+    let timer = || db.engine(|e| e.clock_next().map(|t| t.0));
     let x = commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("x"))).stamp.id;
     commit_with(&db, |w| w.at(t, kept(&db, &k)).set(&s("y")));
     let first = timer();
-    assert!(first.is_some(), "the kept aspect's timer, listened or not");
+    assert!(first.is_some(), "the kept aspect's wake, listened or not");
     let p = thing(&db);
     let (_p, prx) = watch(&db, p, plain.clone());
     for v in ["x", "y"] {
         db.commit_set(p, key(plain.clone()), &s(v)).unwrap();
     }
-    assert_eq!(timer(), first, "no history kept: no timer of its own");
+    assert_eq!(timer(), first, "no history kept: no wake of its own");
     let u = thing(&db);
     let (_before, rx) = watch(&db, u, k.clone());
     let a = commit_with(&db, |w| w.at(u, kept(&db, &k)).set(&s("a"))).stamp.id;
@@ -167,6 +167,33 @@ fn kept_part_is_told_leaving_at_its_bound_api_commits() {
     let after = ids(&heard(&db, &rx));
     assert!(after.iter().all(|x| x.0 != a || !x.1), "never listed again: {after:?}");
     assert_eq!(bodies(&db, u, &k), vec![Body::Held(Some(s("b"))), Body::Held(Some(s("d")))]);
+}
+
+// spec/history.md §13 (Listed parts), §8 Purge (a request's header keeps its commit's parts to
+// its purge floor), notes/api.md Commits (listeners): a register write beside a purge request,
+// replaced with no history kept, stays listed to the request's floor; as the clock passes it the
+// listener is told it left, though nothing held changed (`listing::Ends`).
+#[test]
+fn a_part_kept_by_its_purge_floor_is_told_leaving_at_the_floor() {
+    let c = clock();
+    let db = osis::internals::create(cfg(0, osis::MemStore::new(), &c)).unwrap();
+    let t = thing(&db);
+    let reg = ak("t:reg.0");
+    let z = say(&db, t, "z");
+    let (_sub, rx) = watch(&db, t, reg.clone());
+    let a = commit_with(&db, |w| {
+        w.at(t, key(reg.clone())).set(&s("a"))?;
+        w.at(t, untyped("t:msg.0")).purge(osis::Purge::Commit(z))
+    })
+    .stamp
+    .id;
+    commit_with(&db, |w| w.at(t, key(reg.clone())).set(&s("b")));
+    assert_eq!(bodies(&db, t, &reg), vec![Body::Held(Some(s("a"))), Body::Held(Some(s("b")))], "a kept to its floor");
+    heard(&db, &rx);
+    c.advance(osis_base::format::ROLE_KEEP_MS + 1_000);
+    db.engine(|e| e.tick().unwrap());
+    assert_eq!(ids(&heard(&db, &rx)), vec![(a, false)], "told leaving at its floor");
+    assert_eq!(bodies(&db, t, &reg), vec![Body::Held(Some(s("b")))]);
 }
 
 // spec/history.md §13 (Listed parts: a purged part is listed while a body of it replaced at its own

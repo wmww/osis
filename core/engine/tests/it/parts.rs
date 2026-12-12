@@ -825,7 +825,7 @@ fn cut(b: &CommitBlob, things: &[Tid]) -> Vec<u8> {
 
 // spec/versioning.md §2, spec/history.md §9: a part this build cannot read goes at its expiry like any
 // other pending part: past T when it came, or parked before T, alone or beside a part that applied, by
-// its timer or at the next look. Its commit's other parts expire with it (one expiry per commit).
+// the clock passing T or at the next look. Its commit's other parts expire with it (one expiry per commit).
 #[test]
 fn parked_part_goes_at_its_expiry() {
     let mut f = forge_setup();
@@ -847,7 +847,7 @@ fn parked_part_goes_at_its_expiry() {
     crate::common::unless_refused(p.engine.ingest(&cut(&b, &[x]), Vec::new()));
     assert!(!copy_held(&mut p), "no copy past T");
     assert_eq!(p.engine.pending(), vec![]);
-    // parked before T, alone or beside a part that applied; its timer takes it
+    // parked before T, alone or beside a part that applied; the clock passing T takes it
     for things in [&[x][..], &[x, y]] {
         let mut p = new(live);
         let r = p.engine.ingest(&cut(&b, things), Vec::new()).unwrap();

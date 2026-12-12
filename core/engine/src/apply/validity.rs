@@ -1088,7 +1088,6 @@ pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<
     let mut out: BTreeSet<(Tid, Ak)> = BTreeSet::new();
     let mut guard = osis_base::loop_guard::LoopGuard::new("validity::rejudge_all");
     loop {
-        super::paths::settle(tx);
         let flipped = rejudge_once(tx, rebuild, judged)?;
         // each pass after the first follows a verdict an act moved, and no verdict reads back
         // through itself: bounded by the held commits
@@ -1149,6 +1148,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     let current = tx.core.current_sessions();
     let mut falls: Vec<(Tid, Ak)> = Vec::new();
     let mut memory_falls: Vec<(Tid, Ak)> = Vec::new();
+    let mut snapshots_fell: BTreeMap<(Tid, Ak), osis_base::Ts> = BTreeMap::new();
     for (id, now) in news {
         let Some(m) = tx.core.st.ix.commits.get(&id) else { continue };
         let h = m.header.clone();
@@ -1167,10 +1167,10 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
             {
                 flipped.insert((x.tid, x.ak.clone()));
                 tx.core.compaction.weigh((x.tid, x.ak.clone()));
-                // a memory snapshot's covered bodies were forgotten: a fresh one is written
-                // (`memory::resnapshot_fallen`)
+                // a memory snapshot's covered bodies were forgotten: a fresh one is owed
                 if *a && m.view.kind.is_compaction() && m.view.memory {
-                    tx.core.fallen.insert((x.tid, x.ak.clone()));
+                    let at = snapshots_fell.entry((x.tid, x.ak.clone())).or_insert(h.ts);
+                    *at = (*at).max(h.ts);
                 }
                 if *b {
                     rose.insert((x.tid, x.ak.clone()));
@@ -1199,6 +1199,22 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         tx.core.index_validity(&id);
     }
     drop(judge_span);
+    // a held valid memory snapshot turned invalid (a compactor's lowering not listing it,
+    // spec/validity.md §2.6): its covered bodies were forgotten here and deleted at peers by any
+    // writer, so a writer still holding valid memory parts of the aspect owes a snapshot of what
+    // it holds, stamped after every held snapshot (spec/sync-compaction.md §2;
+    // `retention::resnapshots`), unless it holds a valid one stamped after the fallen (a rebuild
+    // judging afresh finds the one it wrote)
+    for ((tid, ak), at) in snapshots_fell {
+        let k = (tid, ak.clone());
+        if tx.core.held_snapshots(&k).any(|x| x.0 > at && crate::retention::bounds::valid_snapshot_held(tx.core, &x.1, &tid, &ak)) {
+            continue;
+        }
+        let held: BTreeSet<CommitId> = tx.core.ix.by_aspect.get(&(tid, ak.clone())).into_iter().flatten().map(|x| x.1).filter(|c| tx.core.ix.commits.get(c).is_some_and(|m| m.view.memory && m.aspect(&tid, &ak).is_some_and(|ai| m.holds(ai) && m.valid_at(ai)))).collect();
+        if !held.is_empty() {
+            crate::retention::resnapshots::owe(tx, &tid, &ak, held, false)?;
+        }
+    }
     for (t, ak) in falls {
         crate::sync::falls::fell(tx, &t, &ak)?;
     }

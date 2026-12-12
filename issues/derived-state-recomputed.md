@@ -18,7 +18,7 @@ A face of issues/work-grows-past-change.md.
 ## Not memos, by audit
 - Clock-relative, per ask: `rotation::blocked_roles_of`, `Engine::upkeep`, `rotation_due`, `reseal_candidates`, `Core::keys_open`, `finalizable`, `roster_of`.
 - Not clock-relative, per ask: `per_unit::certs::destroyed_upstream`, `part_body`, `Engine::epochs`' fallback.
-- Blocked by unstamped reads: `readable_by` (`sourced_elsewhere`), `next_timer`/`timers_due`.
+- Blocked by unstamped reads: `readable_by` (`sourced_elsewhere`).
 
 ## Sync read judges again with the answer it held
 A judgement re-runs whenever a read under it moves; in the grant rounds about a seventh of read's judgements give the value already held, mostly from `held_blobs`' scan of a commit logged under many units (`X/` rows), which grows slowly with the units holding it. Guarded by `read::a_new_unit_judges_nothing_again_under_the_others` and `growth::flat_work`'s third count.

@@ -107,7 +107,6 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 - Hand a grant's packages to a node only after it holds the thing; a kept copy syncs nothing.
 - A hand-again-until-quiet loop stops once a round applies nothing (a pending commit returns `Pending` every round).
 - `PageParams::set_test` shrinks wire and commit pages only (stored states page past 3 KiB whatever is set); a world built under it must not be cached. `Engine::set_claim_page(n)` is memory only: set it after the node's last `power_off`.
-- `Core::timer_floor = 0` does not wake a sync daemon (`Node::next_wake`).
 
 **The world (osis `it`, `world/`)**
 - **Honest runs notify nothing**: every `ManualNet::run` and `advance` reads each open node's new notification fires and panics at one its test does not expect. A test provoking one says so with `ManualNet::expect(|node, kind| ..)` before the run that fires it (the world's `World::expect`; its steps expect what they provoke: a removal's `lost_access`, a fork, a power loss's `store`, a clock skewed past `OFFSET_REPORT_MS`). An allowance for a bug is an Interim naming its issue, with a focused test ignored on it. osis-sync's `World` checks each engine's `noted` at the end of every `run` alike (`World::expect`, `expect_lost`, `expect_stranded`, `expect_fallen`; its history's lowerings and removals expect theirs).

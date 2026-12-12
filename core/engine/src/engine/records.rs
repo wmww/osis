@@ -51,11 +51,6 @@ pub const HANDED: &[u8] = b"cv/";
 /// Freed links (`retention::freed`): `fl/` + blob ID + tid, flags and the link, in the class of
 /// the body that freed them.
 pub const FREED: &[u8] = b"fl/";
-/// Timers: `x/` + T (8 bytes, big endian) + commit ID + part index (4 bytes), the kind.
-pub const TIMER: &[u8] = b"x/";
-/// Each timer again by its part: `xc/` + commit ID + part index + T, empty (a forgetting finds
-/// its parts' timers by prefix).
-pub const TIMER_OF: &[u8] = b"xc/";
 /// History rows (`Indexes::leaving`): `hr/` + aspect key + replaced-at (`Ts`, 8 bytes) +
 /// commit ID, empty.
 pub const LEAVING: &[u8] = b"hr/";
@@ -167,29 +162,6 @@ pub fn unmaking_key(id: &CommitId, tid: &Tid) -> Vec<u8> {
 
 pub fn commit_key(id: &CommitId) -> Vec<u8> {
     [COMMIT, &id.0[..]].concat()
-}
-
-pub fn timer_key(t: u64, id: &CommitId, ai: usize) -> Vec<u8> {
-    let mut k = TIMER.to_vec();
-    k.extend_from_slice(&t.to_be_bytes());
-    k.extend_from_slice(&id.0);
-    k.extend_from_slice(&(ai as u32).to_be_bytes());
-    k
-}
-
-/// The `TIMER_OF` row of timer `timer_key(t, id, ai)`.
-pub fn timer_of_key(t: u64, id: &CommitId, ai: usize) -> Vec<u8> {
-    [TIMER_OF, &id.0[..], &(ai as u32).to_be_bytes(), &t.to_be_bytes()].concat()
-}
-
-/// Parses a timer key's tail (after `x/`).
-pub fn parse_timer(k: &[u8]) -> Result<(u64, CommitId, usize)> {
-    let mut r = Rd::new(k);
-    let t = r.u64()?;
-    let id = CommitId(r.arr()?);
-    let ai = r.u32()? as usize;
-    r.end()?;
-    Ok((t, id, ai))
 }
 
 /// Byte writer for local layouts.

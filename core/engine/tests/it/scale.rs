@@ -1593,7 +1593,7 @@ fn chunk_drop_judgment_is_flat() {
 }
 
 /// Bob reads alice's things `d` (three writes on it) and `other`, his own thing holding `n` rows
-/// of each table a forgetting clears of what it forgets: expiry timers (writes expiring
+/// of each table a forgetting clears of what it forgets: expiring writes (expiring
 /// tomorrow), purge requests' named permanent drops and freed links (8 KiB values kept forever,
 /// each purged), and commits pending (alice's writes on `other`, stamped past his drift). Alice
 /// removes him from `d`: (the commits his drop of the lost secrets looks at, `forget: commits

@@ -44,7 +44,7 @@ Security: keep is promised only by nodes holding the setting. Beyond purge an ad
 Model: the retired held-model's thing_history.rs (`git show a3678cccca:core/test/held-model/README.md`) checked the judgement and its negative controls over every small world and random larger ones (purged content never shows, leaving history is final, kept while live, concurrent admins). Not modelled: covers and rights, validity flips of settings, settings kept, fetch back; the engine's `setting::` hand tests cover a setting heard late around covered drops.
 
 ## Signals (spec/history.md §7)
-A signal's body is in no state, so nothing covers it: it is replaced when written and kept to its keep bound under its AK's entry. Past the bound this engine drops it (at apply, at its place leaving, or by `T_KEPT`), needing no compaction. Convergence with a node that keeps it: reads judge by the bound from the header; no copy past the bound is taken; nothing makes it missing again.
+A signal's body is in no state, so nothing covers it: it is replaced when written and kept to its keep bound under its AK's entry. Past the bound this engine drops it (at apply, at its place leaving, or by the drop table at its commit's purge floor), needing no compaction. Convergence with a node that keeps it: reads judge by the bound from the header; no copy past the bound is taken; nothing makes it missing again.
 
 ## Leftovers
 A gone write (expired, purged) has no effect on the read (spec/crdt.md §4.7): it is removed from every held body and every arriving copy, so every node reads the same whatever it held or when.

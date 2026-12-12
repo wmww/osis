@@ -873,11 +873,6 @@ fn count_passed(tx: &mut Tx<'_>, k: &(Tid, Ak), after: u64, now: u64) -> Result<
     Ok(any)
 }
 
-/// When an aspect's trigger verdict next turns by the time alone (`memo::Verdicts::next`).
-pub(crate) fn next(core: &crate::engine::Core) -> Option<u64> {
-    core.tables.trigger.as_ref().and_then(|t| t.next())
-}
-
 impl Engine {
     /// The compaction trigger (spec/sync-compaction.md §1 trigger), at each step: every aspect due whose
     /// estimate passes `FACTOR` times its last snapshot cost (or asked to be weighed) is weighed,

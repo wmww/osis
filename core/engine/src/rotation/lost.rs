@@ -642,8 +642,6 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     }
     let set: BTreeSet<Tid> = lost.iter().copied().collect();
     crate::retention::forget::forget(tx, crate::retention::forget::Scope::Lost(&set), &held)?;
-    // the paths their read secrets opened, decided again without them
-    crate::apply::paths::settle(tx);
     // kept in a blind store: what its kept unit carries that the node knew as a reader is
     // fetched as a blind store takes it, from every source anew
     for a in &set {

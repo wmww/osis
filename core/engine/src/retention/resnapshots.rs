@@ -1,6 +1,7 @@
-//! Re-snapshots owed (spec/history.md §8 Purge, spec/keys.md §17 Granted without history): a
-//! writer of an aspect owes a snapshot from its whole state after a purge dropped something
-//! there, or where it holds a body below its seal floor, with the bodies the snapshot must cover
+//! Re-snapshots owed (spec/history.md §8 Purge, spec/keys.md §17 Granted without history,
+//! spec/sync-compaction.md §2): a writer of an aspect owes a snapshot from its whole state after a
+//! purge dropped something there, where it holds a body below its seal floor, or where a held
+//! valid memory snapshot fell, with the bodies the snapshot must cover
 //! (`Indexes::resnapshots_owed`, rows `records::RESNAPSHOTS_OWED`). Each owed aspect is a verdict
 //! (`judge`, a table of stratum 5): due once this node may write a snapshot of it as the held
 //! inputs say (`snapshot::may_snapshot_now`) and, for one owed for a body that arrived late

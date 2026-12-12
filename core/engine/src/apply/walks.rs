@@ -334,7 +334,8 @@ impl Walks {
         self.wanted.contains_key(b)
     }
 
-    /// Whether a round has work here (`Engine::next_timer`).
+    /// Whether a round has work here (`Engine::settle_outside` takes it all: none is left at a
+    /// step's end).
     pub fn due(&self) -> bool {
         !self.arrived.is_empty() || !self.lost.is_empty() || !self.trees_due.is_empty()
     }
