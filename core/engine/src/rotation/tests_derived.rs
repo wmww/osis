@@ -23,6 +23,16 @@ fn thing(lp: &mut LocalPeer, i: usize, admin: Tid) -> Tid {
 }
 
 /// Whether some current epoch of role `r` of `t` at peer `i` is derived.
+/// Two synced peers; peer 0 mints actor M and thing D under M (`thing`). Peer 1's Tid, M, D.
+fn derived() -> (LocalPeer, Tid, Tid, Tid) {
+    let mut lp = synced(2);
+    let me = lp.peers[0].engine.tid();
+    let p1 = lp.peers[1].engine.tid();
+    let m = lp.peers[0].engine.new_actor(me).unwrap();
+    let d = thing(&mut lp, 0, m);
+    (lp, p1, m, d)
+}
+
 fn derived_current(lp: &LocalPeer, i: usize, t: Tid, r: Role) -> bool {
     let e = lp.peers[i].engine.epochs(&t).unwrap();
     e.role(r).current().iter().any(|x| e.role(r).provenance(x) == Some(Provenance::Derived))
@@ -277,11 +287,7 @@ fn head(lp: &mut LocalPeer, i: usize, d: Tid) -> osis_blob::Head {
 // second grant outside M freezes nothing again (a cost: it would write the same keyset anew).
 #[test]
 fn a_grant_outside_the_mint_admin_freezes_the_derived_sync_epoch() {
-    let mut lp = synced(2);
-    let me = lp.peers[0].engine.tid();
-    let p1 = lp.peers[1].engine.tid();
-    let m = lp.peers[0].engine.new_actor(me).unwrap();
-    let d = thing(&mut lp, 0, m);
+    let (mut lp, p1, m, d) = derived();
     for t in [m, d] {
         lp.hold(t);
     }
@@ -334,11 +340,7 @@ fn after_the_mint_admin_rotates_a_boxed_role_rotates_random() {
 /// D (minted with M, M with peer 0's node) granted read to peer 1's node, a holder outside M,
 /// synced; D's register written by peer 0 as `v`.
 fn read_outside(v: i64) -> (LocalPeer, Tid, Tid) {
-    let mut lp = synced(2);
-    let me = lp.peers[0].engine.tid();
-    let p1 = lp.peers[1].engine.tid();
-    let m = lp.peers[0].engine.new_actor(me).unwrap();
-    let d = thing(&mut lp, 0, m);
+    let (mut lp, p1, m, d) = derived();
     for t in [m, d] {
         lp.hold(t);
     }
@@ -395,11 +397,7 @@ fn a_reader_outside_the_mint_admin_establishes_frozen_epochs() {
 #[test]
 fn sharing_outside_the_mint_admin_costs_a_write_rotation_for_a_writer_alone() {
     for (role, want) in [(Role::Read, 0), (Role::Write, 1)] {
-        let mut lp = synced(2);
-        let me = lp.peers[0].engine.tid();
-        let p1 = lp.peers[1].engine.tid();
-        let m = lp.peers[0].engine.new_actor(me).unwrap();
-        let d = thing(&mut lp, 0, m);
+        let (mut lp, p1, _, d) = derived();
         let e = lp.peers[0].engine.epochs(&d).unwrap();
         let was: Vec<osis_crypto::Epoch> = [Role::Read, Role::Sync].into_iter().map(|r| e.role(r).newest_held().unwrap().0).collect();
         lp.peers[0].engine.grant(&d, &p1, &grant(role)).unwrap();
@@ -493,11 +491,7 @@ fn a_reader_outside_the_mint_admin_computes_the_frozen_step_secret() {
 // read). Failed when a may-grant grant's boxes to the mint admin were invalid.
 #[test]
 fn a_may_grant_grant_by_a_reader_through_the_mint_admin_freezes() {
-    let mut lp = synced(2);
-    let me = lp.peers[0].engine.tid();
-    let p1 = lp.peers[1].engine.tid();
-    let m = lp.peers[0].engine.new_actor(me).unwrap();
-    let d = thing(&mut lp, 0, m);
+    let (mut lp, p1, m, d) = derived();
     let h = super::tests::sealable_actor(&mut lp, 0);
     for t in [m, d, h] {
         lp.hold(t);
@@ -551,11 +545,7 @@ fn a_boxed_role_stays_boxed_once_its_outside_holder_leaves() {
 // M).
 #[test]
 fn a_reader_granted_outside_the_mint_admin_reads_what_was_written_under_an_older_epoch_of_it() {
-    let mut lp = synced(2);
-    let me = lp.peers[0].engine.tid();
-    let p1 = lp.peers[1].engine.tid();
-    let m = lp.peers[0].engine.new_actor(me).unwrap();
-    let d = thing(&mut lp, 0, m);
+    let (mut lp, p1, m, d) = derived();
     for t in [m, d] {
         lp.hold(t);
     }
@@ -798,11 +788,7 @@ fn boxed_at(lp: &mut LocalPeer, i: usize, d: Tid, h: Tid, r: Role) -> BTreeSet<o
 // when only the first freezing commit by key order counted.
 #[test]
 fn concurrent_freezes_each_count() {
-    let mut lp = synced(2);
-    let me = lp.peers[0].engine.tid();
-    let p1 = lp.peers[1].engine.tid();
-    let m = lp.peers[0].engine.new_actor(me).unwrap();
-    let d = thing(&mut lp, 0, m);
+    let (mut lp, p1, m, d) = derived();
     let (g1, g2) = (super::tests::sealable_actor(&mut lp, 0), super::tests::sealable_actor(&mut lp, 0));
     for t in [m, d] {
         lp.hold(t);
@@ -847,11 +833,7 @@ fn a_frozen_epoch_stays_current_past_the_mint_admins_close() {
 /// D minted with M (peer 0's), peer 1 holding M at `role` with may-grant, an actor H whose keys
 /// both peers hold; synced.
 fn may_grant_through(role: Role) -> (LocalPeer, Tid, Tid, Tid) {
-    let mut lp = synced(2);
-    let me = lp.peers[0].engine.tid();
-    let p1 = lp.peers[1].engine.tid();
-    let m = lp.peers[0].engine.new_actor(me).unwrap();
-    let d = thing(&mut lp, 0, m);
+    let (mut lp, p1, m, d) = derived();
     let h = super::tests::sealable_actor(&mut lp, 0);
     for t in [m, d] {
         lp.hold(t);
