@@ -12,3 +12,6 @@
 **Test**: osis-cli `cli::a_pairing_never_finished_lists_no_node` (ignored on this issue). Setup where pairing cannot work at all: issues/p2p-own.md.
 
 Decision (coordinator): not a Tess call. The offering node writes no grant for a node that has not arrived: the grant is written when the new node proves itself on the pairing connection; an offer never taken leaves nothing.
+
+**Blocked** (building the decision): there is no pairing connection before the grant. Checked (osis-account `pair` with the grant moved to after a wait for a connection proving the new node's thing, a probe of the offering node's connections): no connection between the two nodes ever forms, either side. The reply's locator names the offering node by its dialable key with no URL (`Osis::link_peers`: its configured `dial` addresses only), and redeem dials only hints with a URL; guessed: today the offering node dials the new node once the grant makes it a holder. So the design needs how the two nodes meet before any grant, e.g. the offer or reply carrying an address the new node dials (then `pair join` proves its node thing there and the offering node grants), or the offering node dialing an address the request carries. Either is a new wire or text field (spec/wire.md §10) and an API call to wait for a connected node.
+
