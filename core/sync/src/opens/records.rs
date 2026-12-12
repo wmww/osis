@@ -446,10 +446,12 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
     for (k, _) in t.record_wide_rows(id, PEER_MOVED)? {
         r.moved.insert(tid_of(&k)?);
     }
+    // not in memory yet: what reads its statements reads them once it comes in (`insert_record`)
+    let unread = osis_base::memo::Stamps::default();
     for (k, v) in t.record_wide_rows(id, SAID)? {
         let (p, n) = k.split_at_checked(15).ok_or_else(corrupt)?;
         let name = UnitName(n.try_into().map_err(|_| corrupt())?);
-        r.set_said(tid_of(p)?, name, Some(class_of(*v.first().ok_or_else(corrupt)?)?));
+        r.set_said(tid_of(p)?, name, Some(class_of(*v.first().ok_or_else(corrupt)?)?), &unread);
     }
     for (k, _) in t.record_wide_rows(id, UNANSWERED)? {
         let (p, n) = k.split_at_checked(15).ok_or_else(corrupt)?;

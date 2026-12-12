@@ -449,7 +449,7 @@ impl Record {
 
     /// The peer's statement of `name` within P becomes `class` (none: it names it there no
     /// more). Whether it moved.
-    fn set_said(&mut self, p: Tid, name: UnitName, class: Option<SourceClass>) -> bool {
+    fn set_said(&mut self, p: Tid, name: UnitName, class: Option<SourceClass>, said: &osis_base::memo::Stamps) -> bool {
         let moved = match class {
             Some(c) => self.said.entry(p).or_default().insert(name, c) != Some(c),
             None => {
@@ -461,6 +461,7 @@ impl Record {
             }
         };
         if moved {
+            said.wrote(&name, true);
             match class {
                 Some(_) => drop(self.said_in.entry(name).or_default().insert(p)),
                 None => {
@@ -477,10 +478,10 @@ impl Record {
     }
 
     /// Every statement of the peer's within P goes; the units they named.
-    fn clear_said(&mut self, p: &Tid) -> Vec<UnitName> {
+    fn clear_said(&mut self, p: &Tid, said: &osis_base::memo::Stamps) -> Vec<UnitName> {
         let names: Vec<UnitName> = self.said.get(p).map(|m| m.keys().copied().collect()).unwrap_or_default();
         for n in &names {
-            self.set_said(*p, *n, None);
+            self.set_said(*p, *n, None, said);
         }
         names
     }
@@ -949,14 +950,20 @@ pub struct Opens {
     conns: BTreeMap<ConnId, Conn>,
     changed: Changed,
     /// How this node holds each unit it syncs (`Holds::naming`).
-    naming: BTreeMap<Unit, Naming>,
-    /// The things whose kept unit this node's records found it holding while it reads them
-    /// (`founding`), and the kept units whose founding may have moved since the last look.
-    founded: BTreeSet<Tid>,
-    founding_touched: BTreeSet<Unit>,
-    /// The things (by address) whose kept unit a peer's statement names declaring the store
-    /// class that moved, or whose record a connection took or let go, since the last `founding`.
-    kept_touched: BTreeSet<[u8; 32]>,
+    naming: osis_base::memo::Stamped<Unit, Naming>,
+    /// Stamped per unit name as the records in memory whose peer names it within an open move
+    /// (`said_by`) or one's statements of it do (`Record::set_said`).
+    said: osis_base::memo::Stamps,
+    /// Stamped per (record, P) as the record's open of P opens or closes.
+    opened: osis_base::memo::Stamps,
+    /// The things this node's records may found the kept unit of (`founds`): each it reads, and
+    /// each whose kept unit a record in memory holds as a member.
+    may_found: osis_base::memo::StampedSet<Tid>,
+    /// The things whose kept unit this node's records found it holding while it reads them,
+    /// as `founding` last acted.
+    founded: osis_base::memo::StampedSet<Tid>,
+    /// `founds` per thing of `may_found` and `founded` (`founding` acts on it).
+    founding: Option<osis_base::memo::Verdicts<Tid, bool>>,
     /// Sharing points whose heads heard (`Conn::heard`) moved by a connection going: handed to
     /// the engine at the next tick.
     heard_touched: BTreeSet<Tid>,
@@ -1034,6 +1041,7 @@ pub struct Opens {
 
 impl Default for Opens {
     fn default() -> Opens {
+        let (may_found, founded) = (osis_base::memo::StampedSet::default(), osis_base::memo::StampedSet::default());
         Opens {
             records: BTreeMap::new(),
             shreds: None,
@@ -1042,10 +1050,12 @@ impl Default for Opens {
             budget: osis_store::RECORD_BUDGET,
             conns: BTreeMap::new(),
             changed: Changed::default(),
-            naming: BTreeMap::new(),
-            founded: BTreeSet::new(),
-            founding_touched: BTreeSet::new(),
-            kept_touched: BTreeSet::new(),
+            naming: osis_base::memo::Stamped::named("opens: naming"),
+            said: osis_base::memo::Stamps::named("opens: said"),
+            opened: osis_base::memo::Stamps::named("opens: record opens"),
+            may_found: may_found.clone(),
+            founded: founded.clone(),
+            founding: Some(osis_base::memo::Verdicts::new("opens: kept units at readers", 0, may_found.feed(), may_found.removals()).also(founded.feed(), founded.removals())),
             heard_touched: BTreeSet::new(),
             covered: BTreeMap::new(),
             log: HeldLog::default(),
@@ -1268,6 +1278,7 @@ impl Opens {
 
     /// Record `rid` in memory has a statement of the peer's naming `name` (`said_by`), or not.
     fn said_index(&mut self, name: UnitName, rid: RecordId, on: bool) {
+        self.said.wrote(&name, true);
         if on {
             self.said_by.entry(name).or_default().insert(rid);
         } else if let Some(set) = self.said_by.get_mut(&name) {
@@ -1294,9 +1305,6 @@ impl Opens {
     /// Record `rid` in memory holds S as a member at `src` (`Some`), or not (`held`): S's sources
     /// moved (`sources`).
     fn hold(&mut self, s: Unit, rid: RecordId, src: Option<Source>) {
-        if s.is_kept() {
-            self.founding_touched.insert(s);
-        }
         let was = self.held.get(&s).map_or(0, BTreeSet::len);
         match src {
             Some(src) => {
@@ -1321,38 +1329,67 @@ impl Opens {
         }
         if (now == 0) != (was == 0) {
             self.sources.wrote(&("any", s), true);
+            if s.is_kept() {
+                self.may_found_moved(s.tid);
+            }
         }
     }
 
-    /// The things whose kept unit this node holds while reading them that moved since the last
-    /// call, each with whether it is held now (spec/sync-set.md §2 Kept units at readers): held
-    /// exactly while a record in memory holds it as a member a peer declared the store class
-    /// for, or a connection's record holds the peer's statement naming it so within an open and
-    /// this node reads the thing within an open there covering it (`reads_covered`). Founded by
-    /// blind stores alone: a reader source founds nothing. O(the kept units touched, and the records
-    /// whose peer names each).
-    pub fn founding(&mut self, store: &Store) -> Vec<(Tid, bool)> {
-        let mut out = Vec::new();
-        let mut touched = std::mem::take(&mut self.founding_touched);
-        touched.extend(std::mem::take(&mut self.kept_touched).into_iter().filter_map(|a| store.unit_named(&thing_name(&a))).map(|u| Unit::kept(u.tid)));
-        for s in touched {
-            let member = self.held.get(&s).into_iter().flatten().any(|id| self.records.get(id).and_then(|r| r.members.get(&s)).is_some_and(|m| m.class == SourceClass::Store));
-            let name = s.name();
-            let named = || {
-                self.said_by.get(&name).into_iter().flatten().filter_map(|id| Some((self.conn_on(*id)?, self.records.get(id)?))).any(|(c, r)| {
-                    r.said_in.get(&name).into_iter().flatten().any(|p| r.said_of(p, &name) == Some(SourceClass::Store)) && self.reads_covered(c, &s.tid)
-                })
-            };
-            let now = member || named();
-            if now != self.founded.contains(&s.tid) {
-                if now {
-                    self.founded.insert(s.tid);
-                } else {
-                    self.founded.remove(&s.tid);
-                }
-                out.push((s.tid, now));
-            }
+    /// Thing T is one this node's records may found the kept unit of (`may_found`), or not.
+    fn may_found_moved(&mut self, t: Tid) {
+        let now = self.naming.get(&Unit::thing(t)).is_some_and(|n| n.holding == Holding::Read) || self.held.contains_key(&Unit::kept(t));
+        if now {
+            self.may_found.insert(t);
+        } else {
+            self.may_found.remove(&t);
         }
+    }
+
+    /// Whether this node holds T's kept unit while reading T (spec/sync-set.md §2 Kept units at
+    /// readers): exactly while a record in memory holds it as a member a peer declared the store
+    /// class for, or a connection's record holds the peer's statement naming it so within an
+    /// open and this node reads T within an open there covering it. Founded by blind stores
+    /// alone: a reader source founds nothing. A pure function of stamped state: `naming`,
+    /// `said`, `opened`, the sources and members, and `connected`.
+    fn founds(&self, t: &Tid) -> bool {
+        osis_base::costs::count("opens: kept units at readers judged", 1);
+        let s = Unit::kept(*t);
+        if self.sources_of(&s).into_iter().any(|src| self.member_at(src, &s).is_some_and(|m| m.class == SourceClass::Store)) {
+            return true;
+        }
+        let Some(n) = self.naming.get(&Unit::thing(*t)).filter(|n| n.holding == Holding::Read) else { return false };
+        let name = s.name();
+        self.said.read(&name);
+        self.said_by.get(&name).into_iter().flatten().any(|id| {
+            let Some(r) = self.records.get(id) else { return false };
+            if r.kept {
+                self.connected.read(&Source::Record(*id));
+            }
+            self.conn_on(*id).is_some()
+                && r.said_in.get(&name).into_iter().flatten().any(|p| r.said_of(p, &name) == Some(SourceClass::Store))
+                && n.covering.keys().any(|q| {
+                    self.opened.read(&(*id, *q));
+                    r.opens.contains_key(q)
+                })
+        })
+    }
+
+    /// The things whose kept unit this node holds while reading them (`founds`) that moved
+    /// since the last call, each with whether it is held now: the table's due keys.
+    pub fn founding(&mut self) -> Vec<(Tid, bool)> {
+        let Some(mut table) = self.founding.take() else { return Vec::new() };
+        let due = table.due(self, |o, t| o.may_found.contains(t) || o.founded.contains(t), |o, t| o.founds(t), |o, t, v| o.founded.contains(t) == *v);
+        let mut out = Vec::new();
+        for t in due {
+            let Some(now) = table.verdict(&t) else { continue };
+            if now {
+                self.founded.insert(t);
+            } else {
+                self.founded.remove(&t);
+            }
+            out.push((t, now));
+        }
+        self.founding = Some(table);
         out
     }
 
@@ -1814,6 +1851,9 @@ impl Opens {
         let members: Vec<Unit> = r.members.keys().copied().collect();
         let opens: Vec<Tid> = r.proven.keys().copied().collect();
         let said: Vec<UnitName> = r.said_in.keys().copied().collect();
+        for p in r.opens.keys() {
+            self.opened.wrote(&(id, *p), true);
+        }
         self.records.insert(id, r);
         for s in members {
             self.hold(s, id, Some(Source::Record(id)));
@@ -1879,9 +1919,6 @@ impl Opens {
             self.unprove(rid, p, |y| y.by == x);
             self.unack_point(rid, &p);
             self.rejudge.insert((rid, p));
-        }
-        if let Some(r) = self.records.get(&rid) {
-            self.kept_touched.extend(kept_named(r));
         }
         let Some(c) = self.conns.get(&conn) else { return };
         if self.on.get(&rid) == Some(&conn) {
@@ -2085,7 +2122,7 @@ impl Opens {
                 }
                 let Some(r) = self.records.get_mut(&rid) else { continue };
                 if r.said_of(&p, &name).is_some_and(|c| !asked(&name, c)) {
-                    r.set_said(p, name, None);
+                    r.set_said(p, name, None, &self.said);
                     if r.kept {
                         self.dirty(rid).said.insert((p, name));
                     }
@@ -2200,10 +2237,6 @@ impl Opens {
             }
         };
         self.log.set(s, self.naming.get(&s), now.as_ref(), pos);
-        // how this node reads S's thing moved: a kept ask of it may found its kept unit now
-        if !s.is_kept() {
-            self.founding_touched.insert(Unit::kept(s.tid));
-        }
         if let Some(old) = self.naming.remove(&s) {
             for p in covered_by(&old) {
                 if let Some(set) = self.covered.get_mut(&p) {
@@ -2219,6 +2252,9 @@ impl Opens {
                 self.covered.entry(p).or_default().insert(s);
             }
             self.naming.insert(s, n);
+        }
+        if s.kind == osis_blob::UnitKind::Thing {
+            self.may_found_moved(s.tid);
         }
     }
 
@@ -2444,7 +2480,6 @@ impl Opens {
             core = true;
         }
         c.rec = Some(id);
-        self.kept_touched.extend(kept_named(r));
         for p in r.opens.keys() {
             self.peers.wrote(&("f", *p), true);
         }
@@ -3355,7 +3390,7 @@ impl Opens {
         let s = ctx.store.unit_named(&name).filter(|s| self.naming.contains_key(s));
         let class = class.filter(|c| s.is_some() || asked(&name, *c));
         let Some(r) = self.records.get_mut(&rid) else { return };
-        if !r.opens.contains_key(&p) || !r.set_said(p, name, class) {
+        if !r.opens.contains_key(&p) || !r.set_said(p, name, class, &self.said) {
             return;
         }
         osis_base::trace::note(|| format!("opens: the peer states {s:?} within {p:?}: {class:?}"));
@@ -3365,9 +3400,6 @@ impl Opens {
             self.dirty(rid).said.insert((p, name));
         }
         self.said_index(name, rid, indexed);
-        if let Some(a) = kept_address(&name) {
-            self.kept_touched.insert(a);
-        }
         if let Some(s) = s {
             self.compute(ctx, rid, s, moved);
         }
@@ -3592,12 +3624,6 @@ impl Opens {
             self.start_find(ctx, c, p);
         }
         self.compute_in(ctx, rid, p, moved);
-    }
-
-    /// Whether this node holds `t`'s thing unit read and an open on `conn` covers `t`.
-    fn reads_covered(&self, conn: ConnId, t: &Tid) -> bool {
-        let Some(n) = self.naming.get(&Unit::thing(*t)).filter(|n| n.holding == Holding::Read) else { return false };
-        self.record_on(conn).is_some_and(|r| r.opens.keys().any(|q| n.covering.contains_key(q)))
     }
 
     // ---- the shared set (§4) ----
@@ -4535,6 +4561,9 @@ impl Opens {
         let level = r.opens.get(&p).map(|x| x.level);
         let list = o.found.is_none() && level != Some(o.level);
         r.opens.insert(p, o.clone());
+        if level.is_none() {
+            self.opened.wrote(&(rid, p), true);
+        }
         r.restate(p);
         if r.kept {
             self.dirty(rid).opens.insert(p);
@@ -4574,6 +4603,7 @@ impl Opens {
         if r.opens.remove(&p).is_none() {
             return;
         }
+        self.opened.wrote(&(rid, p), true);
         r.restate(p);
         let kept = r.kept;
         if kept {
@@ -4590,7 +4620,7 @@ impl Opens {
         // the peer drops this side's unit statements there as it reads the close
         self.answered_within(rid, &p);
         let members: Vec<Unit> = self.records.get(&rid).map(|r| r.members.iter().filter(|(_, m)| m.via.contains(&p)).map(|(s, _)| *s).collect()).unwrap_or_default();
-        let names = self.records.get_mut(&rid).map(|r| r.clear_said(&p)).unwrap_or_default();
+        let names = self.records.get_mut(&rid).map(|r| r.clear_said(&p, &self.said)).unwrap_or_default();
         for name in &names {
             if kept {
                 self.dirty(rid).said.insert((p, *name));
@@ -4747,12 +4777,6 @@ fn break_format(ctx: &mut Ctx, conn: ConnId, id: Id, why: &'static str) {
     ctx.wire.close(conn, why);
 }
 
-/// The things (by address) whose kept unit the peer's statements in `r` name declaring the store
-/// class.
-fn kept_named(r: &Record) -> Vec<[u8; 32]> {
-    r.said_in.keys().filter(|n| r.said_in.get(*n).into_iter().flatten().any(|p| r.said_of(p, n) == Some(SourceClass::Store))).filter_map(kept_address).collect()
-}
-
 /// A thing's address (spec/wire.md §8 Unit).
 fn address_of(t: &Tid) -> [u8; 32] {
     osis_crypto::kdf::address(t.as_bytes())
@@ -4766,13 +4790,6 @@ fn thing_address(name: &osis_blob::UnitName) -> Option<[u8; 32]> {
 /// The address a kept unit's name carries; none for any other unit's.
 fn kept_address(name: &osis_blob::UnitName) -> Option<[u8; 32]> {
     (name.0[0] == 1).then(|| name.0[1..].try_into().ok()).flatten()
-}
-
-/// The name of the thing unit of the thing at address `addr`.
-fn thing_name(addr: &[u8; 32]) -> osis_blob::UnitName {
-    let mut n = [0; osis_blob::UNIT_NAME_LEN];
-    n[1..].copy_from_slice(addr);
-    osis_blob::UnitName(n)
 }
 
 /// The held-set log row of a wanted thing: its address under a kind byte no unit name has.

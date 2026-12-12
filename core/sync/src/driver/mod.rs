@@ -808,7 +808,7 @@ impl Node {
             started |= acts.by(Act::Start, osis_base::costs::scoped("stranded", || self.stranded.start(&mut cx))?);
             acted |= started;
             self.opens.start(cx.store)?;
-            for (t, on) in self.opens.founding(cx.store) {
+            for (t, on) in self.opens.founding() {
                 cx.engine.set_kept_at_readers(t, on).local()?;
                 acted |= acts.by(Act::Opens, true);
             }

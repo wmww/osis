@@ -3474,9 +3474,9 @@ fn a_store_naming_a_kept_unit_founds_it_at_a_reader_while_connected() {
     b.set(Unit::kept(t), Some(store(&st)));
     let mut p = Pair::new(a, b, account(1), account(2));
     p.run();
-    assert_eq!(p.a.opens.founding(&p.a.store), vec![(t, true)], "founded while connected");
+    assert_eq!(p.a.opens.founding(), vec![(t, true)], "founded while connected");
     p.close();
-    assert_eq!(p.a.opens.founding(&p.a.store), vec![(t, false)], "gone with the connection");
+    assert_eq!(p.a.opens.founding(), vec![(t, false)], "gone with the connection");
 }
 
 // spec/sync-set.md §2 Kept units at readers: the store names T's kept unit before `a` reads T
@@ -3489,10 +3489,65 @@ fn a_kept_unit_asked_before_its_reader_reads_is_founded_once_it_reads() {
     b.set(Unit::kept(t), Some(store(&st)));
     let mut p = Pair::new(a, b, account(1), account(2));
     p.run();
-    assert_eq!(p.a.opens.founding(&p.a.store), vec![], "a reads nothing of T");
+    assert_eq!(p.a.opens.founding(), vec![], "a reads nothing of T");
     p.a.set(Unit::thing(t), Some(reader(&st, &[])));
     p.settle();
-    assert_eq!(p.a.opens.founding(&p.a.store), vec![(t, true)], "founded once a reads T");
+    assert_eq!(p.a.opens.founding(), vec![(t, true)], "founded once a reads T");
+}
+
+// spec/sync-set.md §2 Kept units at readers (an open there covering T): `b` names T's kept unit
+// in the store class within their open of T, while `a` reads T covered by Q alone. Their open of
+// Q opening founds the kept unit, and closing it lets the kept unit go, with nothing else moving.
+#[test]
+fn an_open_covering_t_moving_moves_its_kept_unit_at_a_reader() {
+    let (st, sq, t, q) = (StepKeys::new(1, 0), StepKeys::new(3, 0), S.tid, sid(0x33).tid);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    a.set(Unit::thing(t), Some(reader(&st, &[])));
+    a.table.set_unit(Unit::thing(t), Some((osis_sync::types::Holding::Read, &[(q, osis_base::Role::Read)])));
+    b.set(Unit::kept(t), Some(store(&st)));
+    b.table.set_point(q, Some(store(&sq)));
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert_eq!(p.a.opens.founding(), vec![], "no open covers T");
+    p.a.table.set_point(q, Some(reader(&sq, &[])));
+    p.settle();
+    assert_eq!(p.a.opens.founding(), vec![(t, true)], "Q's open covers T");
+    p.a.table.set_point(q, None);
+    p.settle();
+    assert_eq!(p.a.opens.founding(), vec![(t, false)], "Q's open closed");
+}
+
+/// `a` reads `n` things under P, `b` keeps each in a blind store under P, naming its kept unit
+/// there; once every kept unit is founded at `a`, `a` stops reading the first: the kept units at
+/// readers judged, and what moved.
+fn founding_after_one_goes(n: u32) -> (u64, Vec<(Tid, bool)>) {
+    let st = StepKeys::new(7, 0);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..n);
+    b.table.set_point(P, Some(store(&st)));
+    for i in 0..n {
+        b.table.set_unit(Unit::kept(nth(i).tid), Some((osis_sync::types::Holding::Unread, &[(P, osis_base::Role::Sync)])));
+    }
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert_eq!(p.a.opens.founding().len(), n as usize, "every kept unit founded");
+    assert_eq!(p.a.opens.founding(), vec![], "and confirmed");
+    osis_base::costs::take();
+    p.a.table.set_unit(nth(0), None);
+    p.settle();
+    let moved = p.a.opens.founding();
+    let judged = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "opens: kept units at readers judged").map(|(.., n)| n).sum();
+    (judged, moved)
+}
+
+// spec/sync-set.md §2 Kept units at readers, Cost: a reader that stops reading one thing judges
+// that thing's kept unit alone, at n and 10n kept units named.
+#[test]
+fn a_thing_read_no_more_judges_its_kept_unit_alone() {
+    let (small, moved) = founding_after_one_goes(10);
+    assert_eq!(moved, vec![(nth(0).tid, false)], "the first kept unit goes");
+    let (large, _) = founding_after_one_goes(100);
+    assert_eq!((small, large), (1, 1));
 }
 
 

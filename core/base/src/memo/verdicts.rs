@@ -32,6 +32,12 @@ impl<K: Ord + Hash + Clone, V: Clone> Clone for Verdicts<K, V> {
     }
 }
 
+impl<K, V> std::fmt::Debug for Verdicts<K, V> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Verdicts").field("open", &self.open.len()).finish_non_exhaustive()
+    }
+}
+
 impl<K: Ord + Hash + Clone + std::fmt::Debug + 'static, V: Clone + PartialEq + std::fmt::Debug> Verdicts<K, V> {
     /// Table `name` at place `stratum` of the fixed order, its subjects the keys a container adds
     /// (`added`) from now on, judged no more once it removes them (`removed`).
