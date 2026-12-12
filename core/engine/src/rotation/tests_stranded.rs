@@ -295,6 +295,30 @@ fn a_met_ask_goes_with_its_holder() {
     assert_eq!(asks(&mut lp, g), Vec::new(), "gone with the holder");
 }
 
+// notes/principles.md (Removed is never held), spec/keys.md §14 (Re-seal): an asked re-seal is
+// made at once, so a removed holder may ask a peer that has not seen its removal. It gets only
+// epochs that peer holds, none past the removal: reader 2, stranded by writer 1, is removed by
+// peer 0; 1 (not told) re-seals it, 0 refuses, and 2 never holds the removal's epoch.
+#[test]
+fn a_removed_holder_asking_a_lagging_peer_gets_no_epoch_past_its_removal() {
+    let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
+    hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1], None);
+    lp.sync_all().unwrap();
+    assert!(!reads_current(&lp, 2, g), "2 stranded");
+    let before = lp.peers[0].engine.epochs(&g).unwrap().read.current();
+    lp.peers[0].engine.lower(&g, &crate::flows::Lowering { holder: tids[2], new: None, retain: None }).unwrap();
+    lp.peers[0].engine.run_upkeep(&g).unwrap();
+    let after = lp.peers[0].engine.epochs(&g).unwrap().read.current();
+    assert_ne!(before, after, "the removal rotated");
+    let s = crate::sync::Unit::thing(g);
+    let none = osis_blob::Certificates::default();
+    assert!(!lp.peers[0].engine.take_stranded(&s, &tids[2], &none).unwrap(), "0 saw the removal: no ask");
+    assert!(lp.peers[1].engine.take_stranded(&s, &tids[2], &none).unwrap(), "1 has not: asked");
+    lp.sync_all().unwrap();
+    let e = lp.peers[2].engine.epochs(&g).unwrap();
+    assert!(after.iter().all(|x| e.read.secret(x).is_none()), "2 holds no epoch past its removal");
+}
+
 /// G, a thing of peer 0's, granting peer 1 read until a second on; synced.
 fn until_granted() -> (LocalPeer, Tid, Vec<Tid>) {
     let (lp, (g, tids)) = LocalPeer::cached("rotation::tests_stranded::until_granted", || {

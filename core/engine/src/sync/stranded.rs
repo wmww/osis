@@ -312,9 +312,12 @@ impl Engine {
         // answered at once (spec/keys.md §14 Re-seal). Invariant (security): it boxes only a
         // holder current as this node judges now (`may_reseal`, judged again in `reseal_asked`),
         // only at epochs it holds: a holder removed where this node has not heard of it yet gets
-        // the epochs this node would box it at anyway, as at its next upkeep
-        self.reseal_asked(&a)?;
-        Ok(true)
+        // the epochs this node would box it at anyway, as at its next upkeep. A refusal a peer
+        // can cause leaves the ask for that upkeep: the report was taken (spec/wire.md, Stranded)
+        match self.reseal_asked(&a) {
+            Err(e) if e.is_store() => Err(e),
+            _ => Ok(true),
+        }
     }
 
     /// `m` is a current holder of `a` and this node re-seals a role of `a` at or below `m`'s
