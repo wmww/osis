@@ -465,7 +465,7 @@ impl<S: Store> Timeline<S> {
         self.paths.status(&self.part_of(w)?)
     }
 
-    /// Whether some pass of the settled walk applies held grant write `w`: what gives
+    /// Whether some pass of a walk the reading reads applies held grant write `w`: what gives
     /// (spec/validity.md §4 What gives), the settled walk's applied writes among them.
     pub fn gives(&self, w: &WriteId) -> bool {
         self.part_of(w).is_some_and(|p| self.paths.gives(&p))

@@ -3958,5 +3958,3 @@ fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
         assert_eq!(rd.valid.contains(&c0), how == "stood", "{how}: {rd:?}");
     }
 }
-
-

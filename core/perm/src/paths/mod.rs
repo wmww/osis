@@ -417,7 +417,7 @@ impl<S: Store> Paths<S> {
         self.timeline.status(id)
     }
 
-    /// Whether some pass of the settled walk applies held part `id` (`Walk::gives`).
+    /// Whether held part `id` gives: some pass of a walk the reading reads applies it (`Walk::gives`).
     pub fn gives(&self, id: &WriteId) -> bool {
         self.timeline.gives(id)
     }
