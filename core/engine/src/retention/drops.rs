@@ -9,7 +9,7 @@
 
 use super::{DropFor, Dropped, State, destroy, is_gone, signal_bound, snapshot};
 use crate::engine::judge::Judge;
-use crate::engine::{Hold, Meta, Missing, Tx};
+use crate::engine::{Hold, Meta, Missing, Step, Tx};
 use crate::error::Result;
 use osis_base::memo::Verdicts;
 use osis_base::{Ak, CommitId, Tid};
@@ -44,9 +44,9 @@ pub(crate) fn subject(m: &Meta, ai: usize) -> bool {
 /// while that stands, else for the first other reason standing (invalid, then purged, expired or
 /// past a keep bound, then its thing's destruction); never as covered anew, which is judged from
 /// the body on arrival (spec/history.md §1 Replaced at). A part held or missing drops as invalid
-/// where judged so (`drops_invalid`); a held part goes for its bounds (`DropFor::Other`) past its
-/// expiry while its own writes are not gone yet (`expiry_due`), or a fire past its keep bound
-/// where its commit's purge floor keeps it past its place in history (`floor_due`).
+/// where judged so (`drops_invalid`); a part goes for its bounds (`DropFor::Other`) past its
+/// expiry, held with its own writes not gone yet or missing (`expiry_due`), or held, a fire past
+/// its keep bound where its commit's purge floor keeps it past its place in history (`floor_due`).
 pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
     let st = j.st();
     let (c, ai) = (&k.0, k.1);
@@ -55,7 +55,7 @@ pub(crate) fn judge(j: &Judge<'_, '_>, k: &Part) -> Option<DropFor> {
         Some(d) if stands(st, c, m, ai, d) => Some(d.why),
         Some(_) => [DropFor::Invalid, DropFor::Other, DropFor::Destroyed].into_iter().find(|w| other_stands(st, c, m, ai, *w)),
         None if (m.holds(ai) || m.missing(ai)) && super::drops_invalid(st, c, m, ai) => Some(DropFor::Invalid),
-        None => (m.holds(ai) && (floor_due(st, &m.header, ai) || expiry_due(st, c, m, ai))).then_some(DropFor::Other),
+        None => (m.holds(ai) && floor_due(st, &m.header, ai) || expiry_due(st, c, m, ai)).then_some(DropFor::Other),
     }
 }
 
@@ -66,13 +66,13 @@ fn floor_due(st: &State, h: &Header, ai: usize) -> bool {
     osis_commit::retention::purge_keep_until(h).is_some() && past_signal_bound(st, h, ai)
 }
 
-/// Whether held part `ai` of `m` (commit `c`) is past its expiry with its own writes not gone
-/// (spec/history.md §9: they go everywhere at T, spec/crdt.md §4.7): a body with writes of its
-/// own until they are on its aspect's gone list (`is_gone`), a snapshot (none of its own) until
-/// it drops whole. Its act (`super::expire`) makes either so, so the verdict turns `None` (or
-/// stays dropped as expired) after it.
+/// Whether part `ai` of `m` (commit `c`) is past its expiry with its own writes not gone
+/// (spec/history.md §9: they go everywhere at T, spec/crdt.md §4.7): a held body with writes of
+/// its own until they are on its aspect's gone list (`is_gone`), a held snapshot (none of its
+/// own) until it drops whole, a missing part (never received) until it drops. Its act
+/// (`bounded`) makes each so, so the verdict turns `None` (or stays dropped as expired) after it.
 fn expiry_due(st: &State, c: &CommitId, m: &Meta, ai: usize) -> bool {
-    m.header.expires.is_some_and(|t| st.time.reached(t)) && (super::writes_of(&m.header, c, ai).is_empty() || !is_gone(st, c, ai))
+    m.header.expires.is_some_and(|t| st.time.reached(t)) && (m.missing(ai) || m.holds(ai) && (super::writes_of(&m.header, c, ai).is_empty() || !is_gone(st, c, ai)))
 }
 
 /// Whether dropped part `ai` of `m` (commit `c`, dropped as `d`) stays dropped for its own reason,
@@ -142,7 +142,8 @@ fn agrees(st: &State, k: &Part, v: &Option<DropFor>) -> bool {
 /// writes no durable row): the rest are given again at the next.
 fn due(tx: &mut Tx<'_>) -> Vec<(Part, Option<DropFor>)> {
     let Some(mut t) = tx.core.tables.drops.take() else { return Vec::new() };
-    let keys = t.due(tx, |tx, k| tx.core.ix.drops.contains(k), |tx, k| judge(&Judge::of(tx), k), |tx, k, v| agrees(&tx.core.st, k, v));
+    // a subject set aside agrees until the next open (`act_steps`)
+    let keys = t.due(tx, |tx, k| tx.core.ix.drops.contains(k), |tx, k| judge(&Judge::of(tx), k), |tx, k, v| tx.core.drops_aside.contains(k) || agrees(&tx.core.st, k, v));
     let memory_only = tx.txn.is_memory();
     let out = keys.into_iter().filter(|k| !memory_only || tx.core.ix.commits.get(&k.0).is_some_and(|m| m.view.memory)).filter_map(|k| t.verdict(&k).map(|v| (k, v))).collect();
     tx.core.tables.drops = Some(t);
@@ -261,7 +262,38 @@ pub(crate) fn settle(tx: &mut Tx<'_>) -> Result<()> {
             let held = tx.core.ix.drops.len() as u64;
             (held + 2, format!("{held} parts dropped or invalid"))
         });
-        act(tx, due)?;
+        act_steps(tx, due)?;
+    }
+}
+
+/// `due`'s acts in one step (`Step::Drop`). On a fault (anything but the store: an act works over
+/// held data peers wrote) each is tried alone in a step of its own, and one faulting alone is
+/// set aside until the next open (`Core::drops_aside`) and told, so no part's fault holds back
+/// another's act (an expiry, a purge) or fails the transaction.
+fn act_steps(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
+    let one = due.len() == 1;
+    match tx.step(Step::Drop, |tx| act(tx, due.clone())) {
+        Err(e) if e.is_fault() => {
+            let mut faults = Vec::new();
+            match one {
+                true => faults.extend(due.into_iter().map(|d| (d, e.clone()))),
+                false => {
+                    for d in due {
+                        match tx.step(Step::Drop, |tx| act(tx, vec![d.clone()])) {
+                            Err(e) if e.is_fault() => faults.push((d, e)),
+                            r => r?,
+                        }
+                    }
+                }
+            }
+            for (((c, ai), _), e) in faults {
+                let things = tx.core.ix.commits.get(&c).and_then(|m| m.header.aspects.get(ai)).map(|a| vec![a.tid]).unwrap_or_default();
+                crate::apply::tell_fault(tx.core, Some(c), things, &e);
+                tx.core.drops_aside.insert((c, ai));
+            }
+            Ok(())
+        }
+        r => r,
     }
 }
 
@@ -300,7 +332,7 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
                 (Some(_), Some(why)) => super::drop_again(tx, c, *ai, *why),
                 (None, Some(DropFor::Invalid)) if held => super::drop_part_for(tx, c, *ai, DropFor::Invalid),
                 (None, Some(DropFor::Invalid)) if missing => super::drop_missing_invalid(tx, c, *ai),
-                (None, Some(DropFor::Other)) if held => bounded(tx, c, *ai, &mut expired),
+                (None, Some(DropFor::Other)) if held || missing => bounded(tx, c, *ai, &mut expired),
                 _ => Ok(()),
             })?;
         }
@@ -318,13 +350,21 @@ fn act(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
     Ok(())
 }
 
-/// Held part `ai` of `c` goes for its bounds (`judge`'s held branch): past its expiry its own
-/// writes go (`super::expire`), then a fire past its keep bound drops, its versions read again
-/// (`edits::time_passed`). The aspects the expiry changed go to `changed`.
+/// Part `ai` of `c` goes for its bounds (`judge`'s held or missing branch): past its expiry its
+/// own writes go (`super::expire`), one still missing then dropped (never fetched); then a held
+/// fire past its keep bound drops, its versions read again (`edits::time_passed`). The aspects
+/// the expiry changed go to `changed`.
 fn bounded(tx: &mut Tx<'_>, c: &CommitId, ai: usize, changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
+    #[cfg(test)]
+    if tx.core.end_fault == Some(crate::engine::EndFault::Commit(*c)) {
+        return Err(crate::Error::Corrupt("a drop act's fault (tests)"));
+    }
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
     if expiry_due(&tx.core.st, c, m, ai) {
         super::expire(tx, c, ai, changed)?;
+        if tx.core.ix.commits.get(c).is_some_and(|m| m.missing(ai)) {
+            super::drop_part(tx, c, ai)?;
+        }
     }
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
     if m.holds(ai) && floor_due(&tx.core.st, &m.header, ai) {

@@ -819,6 +819,8 @@ pub(crate) enum Step {
     Cover,
     /// One owed re-snapshot written (`retention::resnapshots`).
     Resnapshot,
+    /// The drop table's acts, together or one subject alone (`retention::drops::act_steps`).
+    Drop,
 }
 
 /// Tests: after `skip` more steps of kind `site` run, every later one fails (`BadInput`), before
@@ -1095,6 +1097,9 @@ pub struct Core {
     /// node-sync asks its peers for their live ephemeral entries of the units holding them again
     /// (`Engine::take_refetch`, spec/sync-compaction.md §1 A snapshot turning invalid).
     pub refetch: BTreeSet<Tid>,
+    /// Drop table subjects whose act faulted alone (`retention::drops::act_steps`): taken as
+    /// agreeing with their verdict until the next open, which starts it empty.
+    pub(crate) drops_aside: BTreeSet<(CommitId, usize)>,
     /// Tests: after each per-entry `secrets.0` ingestion, check that ingesting the whole state
     /// learns nothing more (`apply::atomic::observe_secrets_keys`).
     #[cfg(test)]
@@ -2014,6 +2019,8 @@ impl Core {
             // costs a weighing at most
             compaction: _,
             names_moved: _,
+            // a set-aside a rolled-back transaction made waits for the next open
+            drops_aside: _,
             learned_due: _,
             refold: _,
             gone_dirty: _,
@@ -2293,6 +2300,7 @@ impl Core {
             later_sessions: 0,
             compaction: Default::default(),
             refetch: Default::default(),
+            drops_aside: Default::default(),
             #[cfg(test)]
             check_ingest: false,
             #[cfg(test)]
@@ -2818,7 +2826,8 @@ pub struct Engine {
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum EndFault {
-    /// Examining this commit (`apply::ingest_blob`).
+    /// Examining this commit (`apply::ingest_blob`), or acting on its part's bounds
+    /// (`retention::drops`).
     Commit(CommitId),
     /// Learning this thing's record (`apply::learn_records_in`).
     Record(Tid),

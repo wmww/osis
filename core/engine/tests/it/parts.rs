@@ -867,6 +867,35 @@ fn parked_part_goes_at_its_expiry() {
     assert_eq!(p.engine.pending(), vec![]);
 }
 
+// spec/history.md §9: a part not received when its expiry passes counts as never received, as
+// one whose commit came past T: no node asks for it, however the clock passed T (a tick, an open).
+#[test]
+fn a_missing_part_goes_at_its_expiry() {
+    let mut f = forge_setup();
+    let (x, y) = (f.x, f.y);
+    let b = forge(&mut f, &[(x, "t:reg.0", Made::Good, Some(1000)), (y, "t:reg.0", Made::Good, Some(1000))]);
+    let live = f.lp.peers[0].engine.wall();
+    let mut new = |now| {
+        let mut p = f.fresh(now);
+        for pk in &f.setup {
+            crate::common::unless_refused(p.engine.ingest(&pk.bytes, Vec::new()));
+        }
+        p
+    };
+    let missing = |p: &Peer| p.engine.commit_parts_missing().get(&b.id()).cloned().unwrap_or_default();
+    for restart in [false, true] {
+        let mut p = new(live);
+        crate::common::unless_refused(p.engine.ingest(&cut(&b, &[x]), Vec::new()));
+        assert_eq!(missing(&p).len(), 1, "y's part missing");
+        p.clock.advance(5000);
+        match restart {
+            false => p.tick().unwrap(),
+            true => p.restart(1).unwrap(),
+        }
+        assert!(missing(&p).is_empty(), "past T: not missing (restart: {restart})");
+    }
+}
+
 // spec/commits.md §4 (pending; order independence): nothing waits for a part, the header included.
 // A purge request whose only part is parked applies, from the whole blob or from a header-only copy
 // first (as a node holds it after a destruction dropped the part and fell): the write it names reads

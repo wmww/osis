@@ -1,6 +1,6 @@
 //! Work that fails for a fault of this node (`Error::is_fault`) is set aside by its unit
 //! (`Engine::take_units`): a received commit whose taking faults pends (`apply::set_aside`), a
-//! tick's timer is left unrun, a record unlearned; the node goes on with everything else, the app
+//! drop table subject's act is left undone (`retention::drops::act_steps`), a record unlearned; the node goes on with everything else, the app
 //! is told, and an open takes the unit again. Planted in a commit's own step (`Core::apply_fault`)
 //! or in a unit's work (`Core::end_fault`).
 //! spec: spec/commits.md §4 (No local error from peer bytes).
@@ -102,6 +102,40 @@ fn a_commit_faulting_in_a_round_is_set_aside_alone() {
         lp.peers[1].restart(1).unwrap();
         assert_eq!(lp.peers[1].engine.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(2)), "end {end}: applied at the open");
     }
+}
+
+// A part's expiry faulting is set aside alone, until the next open: the other expiry acts, the
+// node writes on, the app is told once, nothing is left due (a driver ticking at once, faulting
+// again: a spin), and an open acts on it.
+#[test]
+fn an_expiry_faulting_is_set_aside_alone() {
+    let mut lp = LocalPeer::fresh(1, T0);
+    let me = lp.peers[0].engine.tid();
+    let mut m = Mutation::new();
+    let t = lp.peers[0].engine.new_thing(&mut m, me);
+    lp.peers[0].commit(m).unwrap().unwrap();
+    let at = osis_base::Time(lp.peers[0].engine.wall().0 + 60_000);
+    let mut expiring = |k: &str| {
+        let mut m = Mutation::new();
+        m.set(t, &ak(k), &Value::Int(1)).unwrap();
+        m.expires(t, &ak(k), at).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap()
+    };
+    let ca = expiring("x:a.0");
+    expiring("x:b.0");
+    lp.peers[0].engine.core.end_fault = Some(EndFault::Commit(ca));
+    lp.peers[0].clock.advance(120_000);
+    lp.peers[0].tick().unwrap();
+    let mut m = Mutation::new();
+    m.set(t, &ak("x:c.0"), &Value::Int(1)).unwrap();
+    lp.peers[0].commit(m).unwrap().unwrap();
+    let e = &mut lp.peers[0].engine;
+    assert_eq!(e.get(&t, &ak("x:b.0")).unwrap(), None, "the other expiry acted");
+    assert_eq!(e.get(&t, &ak("x:a.0")).unwrap(), Some(Value::Int(1)), "its expiry set aside");
+    assert_eq!(faults_told(e), vec![(Some(ca), 1)]);
+    assert!(!e.timers_due(), "nothing due now");
+    lp.peers[0].restart(1).unwrap();
+    assert_eq!(lp.peers[0].engine.get(&t, &ak("x:a.0")).unwrap(), None, "acted at the open");
 }
 
 // A fault at a step's end (`Engine::step_end`, work of no unit) is no fault of the step's
