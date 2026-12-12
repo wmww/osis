@@ -379,6 +379,12 @@ struct Record {
     said: BTreeMap<Tid, BTreeMap<UnitName, SourceClass>>,
     /// `said` by unit: the sharing points the peer names each unit within.
     said_in: BTreeMap<UnitName, BTreeSet<Tid>>,
+    /// Per found open of this side's, the units it stated there (named or gone) with the answer
+    /// to its latest such statement unread: what the peer holds of each is unknown, so it is
+    /// stated again as it is now when a connection next takes the record (spec/sync-opens.md §3
+    /// Statements). A unit synced no more stays here by its name until the answer to its
+    /// statement gone is read. An open being listed keeps none: its round states it whole.
+    unanswered: BTreeMap<Tid, BTreeSet<UnitName>>,
     acked_pos: u64,
     own: OwnFilter,
     peer: Option<PeerFilter>,
@@ -432,7 +438,7 @@ impl RecPos {
 
 impl Record {
     fn new(r: [u8; 32], named: Named, kept: bool) -> Record {
-        Record { r, named, kept, proven: BTreeMap::new(), served: BTreeMap::new(), opens: BTreeMap::new(), members: BTreeMap::new(), stated: BTreeMap::new(), unstated: BTreeSet::new(), peer_opens: BTreeMap::new(), moved: BTreeSet::new(), said: BTreeMap::new(), said_in: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new(), pos: RecPos::default() }
+        Record { r, named, kept, proven: BTreeMap::new(), served: BTreeMap::new(), opens: BTreeMap::new(), members: BTreeMap::new(), stated: BTreeMap::new(), unstated: BTreeSet::new(), peer_opens: BTreeMap::new(), moved: BTreeSet::new(), said: BTreeMap::new(), said_in: BTreeMap::new(), unanswered: BTreeMap::new(), acked_pos: 0, own: OwnFilter::default(), peer: None, told: true, wants_at: 0, asks: BTreeSet::new(), pos: RecPos::default() }
     }
 
     /// The peer's statement of `name` within this side's open of P.
@@ -476,6 +482,20 @@ impl Record {
             self.set_said(*p, *n, None);
         }
         names
+    }
+
+    /// This side's statement of `name` within P is unanswered (`on`) or answered. Whether it
+    /// moved.
+    fn set_unanswered(&mut self, p: Tid, name: UnitName, on: bool) -> bool {
+        if on {
+            return self.unanswered.entry(p).or_default().insert(name);
+        }
+        let Some(names) = self.unanswered.get_mut(&p) else { return false };
+        let was = names.remove(&name);
+        if names.is_empty() {
+            self.unanswered.remove(&p);
+        }
+        was
     }
 
     /// This side's open of P now, as stated: none closed.
@@ -571,7 +591,7 @@ enum Sent {
 }
 
 /// A list or name page as sent: each unit with the class this side declared (none: gone).
-type Page = Vec<(Unit, Option<SourceClass>)>;
+type Page = Vec<(UnitName, Option<SourceClass>)>;
 
 /// A page out, to read its answer by: a list or name page's units, the held-set log position its
 /// naming reaches (none: within a listing, or a name that reaches none), and the round whose
@@ -2038,18 +2058,31 @@ impl Opens {
 
     /// This node holds S no more (spec/sync-set.md §3 Stopping, spec/sync-opens.md §3): S left the
     /// sync set, or its rows went with a shred. Its naming ends in this step: on each connection
-    /// it is stated gone within each open the peer names it in; a record no connection holds
+    /// it is stated gone within each open the peer names it in or a page out there states it
+    /// in; a record no connection holds
     /// lists that open again at its next take; the peer's statements of S go but an ask; and
     /// S's record rows go with it.
     fn left(&mut self, ctx: &mut Ctx, s: Unit, moved: &mut Vec<Moved>) {
         let name = s.name();
+        // a page out on a connection states S: the peer may hold that statement, and this
+        // record holds none of the peer's naming S to say so. O(connections and their pages out)
+        let stated: Vec<(ConnId, Vec<Tid>)> = self.conns.iter().filter(|(c, _)| self.agreed(**c)).map(|(c, k)| {
+            let said = k.rec.and_then(|rid| self.records.get(&rid)).and_then(|r| r.said_in.get(&name));
+            let ps = k.pages.iter().filter(|(p, q)| !said.is_some_and(|x| x.contains(*p)) && q.iter().any(|o| o.units.iter().any(|(n, _)| *n == name)));
+            (*c, ps.map(|(p, _)| *p).collect())
+        }).collect();
+        for (c, ps) in stated {
+            for p in ps {
+                self.send_names(ctx, c, p, vec![(name, None)], None);
+            }
+        }
         for rid in self.said_by.get(&name).cloned().unwrap_or_default() {
             let Some(r) = self.records.get(&rid) else { continue };
             let ps: Vec<Tid> = r.said_in.get(&name).into_iter().flatten().copied().collect();
             let conn = self.conn_on(rid).filter(|c| self.agreed(*c));
             for p in ps {
                 match conn {
-                    Some(c) => self.send_names(ctx, c, p, vec![(s, None)], None),
+                    Some(c) => self.send_names(ctx, c, p, vec![(name, None)], None),
                     None => self.relist(rid, p),
                 }
                 let Some(r) = self.records.get_mut(&rid) else { continue };
@@ -2136,7 +2169,7 @@ impl Opens {
             }
             for (p, is) in names {
                 if let Some(c) = conn {
-                    self.send_names(ctx, c, p, vec![(s, is)], Some(self.log.end));
+                    self.send_names(ctx, c, p, vec![(name, is)], Some(self.log.end));
                 }
             }
             if let Some(c) = conn {
@@ -2969,16 +3002,26 @@ impl Opens {
         let past = self.log.past(&p, from);
         osis_base::costs::count("opens: log entries named", past.len() as u64);
         osis_base::trace::note(|| format!("opens: naming within {p:?} the log past {from} to {}: {} entries", self.log.end, past.len()));
-        let units: Vec<(Unit, Option<SourceClass>)> = past
+        let mut units: Page = past
             .into_iter()
             .filter_map(|s| {
-                let peer = r.said_of(&p, &s.name());
+                let name = s.name();
+                let peer = r.said_of(&p, &name);
                 match naming_of(self.naming.get(&s), &s, &p, level, peer) {
-                    Some(c) => Some((s, Some(c))),
-                    None => peer.map(|_| (s, None)),
+                    Some(c) => Some((name, Some(c))),
+                    None => peer.map(|_| (name, None)),
                 }
             })
             .collect();
+        // Invariant: a unit statement the peer may hold with its answer unread is stated again
+        // as it is now, gone included, whatever the log holds: a unit that left the sync set
+        // since has no entry there, and the peer would share it alone.
+        let named: BTreeSet<UnitName> = units.iter().map(|(n, _)| *n).collect();
+        for name in r.unanswered.get(&p).into_iter().flatten().filter(|n| !named.contains(*n)).copied() {
+            let s = ctx.store.unit_named(&name);
+            let now = s.and_then(|s| naming_of(self.naming.get(&s), &s, &p, level, r.said_of(&p, &name)));
+            units.push((name, now));
+        }
         let end = self.log.end;
         if units.is_empty() {
             if self.conns.get(&conn).is_some_and(|c| c.pages.get(&p).is_none_or(|q| q.iter().all(|o| o.open.is_some()))) {
@@ -3013,6 +3056,9 @@ impl Opens {
         }
         if was.is_none() {
             self.pending.insert((rid, p));
+            // found with pages still out: each is owed from here like any page of a found open
+            let out: Vec<UnitName> = self.conns.get(&conn).and_then(|c| c.pages.get(&p)).into_iter().flatten().flat_map(|o| o.units.iter().map(|(n, _)| *n)).collect();
+            self.names_unanswered(rid, p, out, true);
         }
     }
 
@@ -3028,6 +3074,7 @@ impl Opens {
         }
         self.peers.wrote(&("f", p), true);
         self.pending.insert((rid, p));
+        self.answered_within(rid, &p);
     }
 
     /// The open of P in record `rid`, which no connection holds, is listed again at its next
@@ -3070,14 +3117,13 @@ impl Opens {
     /// its class: those a list names, the kept units held in the store class, and the stubs'
     /// thing units. The last two are named whichever side lists: a reader of a kept unit's
     /// thing holds it only once a store names it (spec/sync-set.md §2 Kept units at readers).
-    #[allow(clippy::type_complexity)]
-    fn listable(&self, p: &Tid, level: Level) -> (Vec<(Unit, Option<SourceClass>)>, Vec<(Unit, Option<SourceClass>)>, Vec<(Unit, Option<SourceClass>)>) {
+    fn listable(&self, p: &Tid, level: Level) -> (Page, Page, Page) {
         let (mut own, mut kept, mut stubs) = (Vec::new(), Vec::new(), Vec::new());
         for s in self.covered.get(p).into_iter().flatten() {
             match naming_of(self.naming.get(s), s, p, level, None) {
-                Some(SourceClass::Stub) => stubs.push((*s, Some(SourceClass::Stub))),
-                Some(SourceClass::Store) => kept.push((*s, Some(SourceClass::Store))),
-                Some(c) => own.push((*s, Some(c))),
+                Some(SourceClass::Stub) => stubs.push((s.name(), Some(SourceClass::Stub))),
+                Some(SourceClass::Store) => kept.push((s.name(), Some(SourceClass::Store))),
+                Some(c) => own.push((s.name(), Some(c))),
                 None => {}
             }
         }
@@ -3136,29 +3182,62 @@ impl Opens {
         // peer would share it alone.
         let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| o.level) else { return };
         let units = self.listable(&p, level).0;
-        let mut chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
+        let mut chunks: Vec<Page> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
         if chunks.is_empty() {
             chunks.push(Vec::new());
         }
         let k = chunks.len();
         for (i, page) in chunks.into_iter().enumerate() {
             let last = i + 1 == k;
-            let units = page.iter().map(|(s, c)| (s.name(), *c)).collect();
-            let at = self.conns.get(&conn).and_then(|c| c.rec).and_then(|rid| self.record_write(ctx, rid));
-            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::List, n: 0, round, units, more: !last, at });
-            self.page_out(conn, p, Out { units: page, ends_list: last.then_some(round), ..Out::default() });
+            self.unit_page(ctx, conn, p, Some((round, !last)), Out { units: page, ends_list: last.then_some(round), ..Out::default() });
         }
+    }
+
+    /// Sends page `out` of P on `conn`: a list page (`list`: its round, and whether more
+    /// follow) or a name page.
+    /// Invariant: within a found open, a unit statement the peer may hold otherwise than this
+    /// side knows is in the record's `unanswered`: each unit of the page is, from the step that
+    /// states it (written before the page goes) until the answer to this side's latest page
+    /// stating it there is read, so a connection lost in between leaves it owed as it is then,
+    /// gone included. An open being listed owes its round instead: it stays unfound until the
+    /// round is found, and the pages still out then are owed from that step (`set_found`).
+    fn unit_page(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, list: Option<(u64, bool)>, out: Out) {
+        let rid = self.conns.get(&conn).and_then(|c| c.rec);
+        if let Some(rid) = rid
+            && self.records.get(&rid).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.found.is_some())
+        {
+            self.names_unanswered(rid, p, out.units.iter().map(|(n, _)| *n), true);
+        }
+        let at = rid.and_then(|rid| self.record_write(ctx, rid));
+        let (kind, (round, more)) = (if list.is_some() { UnitsKind::List } else { UnitsKind::Name }, list.unwrap_or((0, false)));
+        ctx.wire.push(conn, Msg::Units { tid: p, kind, n: 0, round, units: out.units.clone(), more, at });
+        self.page_out(conn, p, out);
+    }
+
+    /// This side's statements of `names` within P in record `rid` are unanswered (`on`) or
+    /// answered.
+    fn names_unanswered(&mut self, rid: RecordId, p: Tid, names: impl IntoIterator<Item = UnitName>, on: bool) {
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        let kept = r.kept;
+        let moved: Vec<UnitName> = names.into_iter().filter(|n| r.set_unanswered(p, *n, on)).collect();
+        if kept {
+            self.dirty(rid).unanswered.extend(moved.into_iter().map(|n| (p, n)));
+        }
+    }
+
+    /// Nothing this side stated within P in record `rid` is owed any more: its open there
+    /// closed, or a round states it whole.
+    fn answered_within(&mut self, rid: RecordId, p: &Tid) {
+        let names: Vec<UnitName> = self.records.get(&rid).and_then(|r| r.unanswered.get(p)).into_iter().flatten().copied().collect();
+        self.names_unanswered(rid, *p, names, false);
     }
 
     /// Names `units` within the open of P on `conn` (each with this side's class, none: gone),
     /// the naming reaching held-set log position `upto` (none: within a listing).
-    fn send_names(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, units: Vec<(Unit, Option<SourceClass>)>, upto: Option<u64>) {
-        let chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
+    fn send_names(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, units: Page, upto: Option<u64>) {
+        let chunks: Vec<Page> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
         for page in chunks {
-            let units = page.iter().map(|(s, c)| (s.name(), *c)).collect();
-            let at = self.conns.get(&conn).and_then(|c| c.rec).and_then(|rid| self.record_write(ctx, rid));
-            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at });
-            self.page_out(conn, p, Out { units: page, upto, ..Out::default() });
+            self.unit_page(ctx, conn, p, None, Out { units: page, upto, ..Out::default() });
         }
     }
 
@@ -3404,8 +3483,12 @@ impl Opens {
                 }
                 let theirs: BTreeMap<UnitName, SourceClass> = units.into_iter().filter_map(|(n, c)| Some((n, c?))).collect();
                 let finding = self.records.get(&rid).and_then(|r| r.opens.get(&p)).is_some_and(|o| o.found.is_none());
-                for (s, _) in &page.units {
-                    let name = s.name();
+                // answered, but a unit a later page out states again: the peer holds that one
+                // once written, and its answer is still to come
+                let later: BTreeSet<UnitName> = self.conns.get(&conn).and_then(|c| c.pages.get(&p)).into_iter().flatten().flat_map(|o| o.units.iter().map(|(n, _)| *n)).collect();
+                self.names_unanswered(rid, p, page.units.iter().map(|(n, _)| *n).filter(|n| !later.contains(n)), false);
+                for (name, _) in &page.units {
+                    let name = *name;
                     let class = theirs.get(&name).copied();
                     if finding && class.is_some() && let Some(l) = self.conns.get_mut(&conn).and_then(|c| c.listing.get_mut(&p)) {
                         l.seen.insert(name);
@@ -4444,6 +4527,9 @@ impl Opens {
         if r.kept {
             self.dirty(rid).opens.insert(p);
         }
+        if o.found.is_none() {
+            self.answered_within(rid, &p);
+        }
         self.peers.wrote(&("f", p), true);
         let conn = self.conn_on(rid).filter(|c| self.agreed(*c));
         if level != Some(o.level)
@@ -4489,6 +4575,8 @@ impl Opens {
             }
             self.state_open(ctx, c, p);
         }
+        // the peer drops this side's unit statements there as it reads the close
+        self.answered_within(rid, &p);
         let members: Vec<Unit> = self.records.get(&rid).map(|r| r.members.iter().filter(|(_, m)| m.via.contains(&p)).map(|(s, _)| *s).collect()).unwrap_or_default();
         let names = self.records.get_mut(&rid).map(|r| r.clear_said(&p)).unwrap_or_default();
         for name in &names {

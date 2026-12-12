@@ -2858,6 +2858,162 @@ fn a_list_names_what_is_named_when_it_is_sent() {
     assert!(!p.b.open(p.cb, &nth(0)), "b shares nothing a stopped syncing");
 }
 
+/// `a` and `b` met sharing units 0 and 1 under P, `b` holding unit 2 too; `a` comes to hold
+/// unit 2 and names it, and `b` took the page: its answer is in `b`'s pipe, unread.
+fn named_and_unanswered() -> Pair {
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..2);
+    holds_under_p(&mut b, 0..3);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    p.a.table.set_unit(nth(2), Some((osis_sync::types::Holding::Read, &[(P, osis_base::Role::Read)])));
+    p.a.settle();
+    for (_, m) in p.a.sent() {
+        p.b.take(p.cb, incoming(m));
+    }
+    assert!(p.b.open(p.cb, &nth(2)), "b holds a's statement and names the unit: shared at b");
+    p
+}
+
+// spec/sync-opens.md §3 (Statements: a unit statement unanswered is owed as it is now): `a` names
+// a unit and stops syncing it before `b`'s answer is read; it states it gone, though its record
+// holds no statement of `b`'s naming it. Fails with gone stated only where the peer is known to
+// name the unit: `b` shares it alone.
+#[test]
+fn a_unit_named_and_dropped_before_its_answer_is_stated_gone() {
+    let mut p = named_and_unanswered();
+    p.a.table.set_unit(nth(2), None);
+    p.a.settle();
+    p.run();
+    assert!(!p.b.open(p.cb, &nth(2)) && !p.a.open(p.ca, &nth(2)), "neither shares what a dropped");
+    assert!((0..2).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))), "the rest stay shared");
+}
+
+// spec/sync-opens.md §3 (Statements: a unit statement unanswered is owed as it is now): the
+// answer to `a`'s page naming a unit is lost with the connection, and `a` stops syncing the unit
+// while apart: the held-set log holds no entry of it, yet the next connection states it gone.
+// Fails with unit statements owed by the log alone: `b` keeps `a`'s statement and shares the
+// unit alone at every later connection.
+#[test]
+fn a_unit_named_its_answer_lost_then_dropped_is_stated_gone() {
+    let mut p = named_and_unanswered();
+    p.close();
+    p.a.restart();
+    p.a.table.set_unit(nth(2), None);
+    p.a.settle();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(!p.b.open(p.cb, &nth(2)) && !p.a.open(p.ca, &nth(2)), "neither shares what a dropped");
+    assert!((0..2).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))), "the rest stay shared");
+    p.close();
+    p.log.clear();
+    p.connect(3, account(1), account(2));
+    p.run();
+    assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Units { .. })), "nothing left to state: {:?}", p.log);
+}
+
+// spec/sync-opens.md §3 (Statements: until the answer to the latest statement of the unit is
+// read): `a` names a unit, then states it gone, both pages out; the first page's answer is read
+// and the connection lost before the second reaches `b`. The next connection states it gone.
+// Fails with the first answer ending what is owed: `b` shares the unit alone.
+#[test]
+fn a_unit_stated_twice_is_owed_until_its_latest_answer() {
+    let mut p = named_and_unanswered();
+    p.a.table.set_unit(nth(2), None);
+    p.a.settle();
+    for (_, m) in p.b.sent() {
+        p.a.take(p.ca, incoming(m));
+    }
+    p.close();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(!p.b.open(p.cb, &nth(2)), "b shares nothing a stopped syncing");
+}
+
+/// `a` (units 0 and 1 under P) and `b` (units 0 to 2) meet and `a`, naming fewer, lists: its
+/// list is taken by `b`, whose answers are in its pipe, unread.
+fn listed_and_unanswered() -> Pair {
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..2);
+    holds_under_p(&mut b, 0..3);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    loop {
+        let fa = p.a.sent();
+        let listed = fa.iter().any(|(_, m)| matches!(m, Msg::Units { kind: osis_proto::UnitsKind::List, .. }));
+        for (_, m) in fa {
+            p.b.take(p.cb, incoming(m));
+        }
+        if listed {
+            return p;
+        }
+        for (_, m) in p.b.sent() {
+            p.a.take(p.ca, incoming(m));
+        }
+    }
+}
+
+// spec/sync-opens.md §3 (Statements: a unit statement unanswered is owed as it is now), §4
+// (Listing): `a` lists a unit and stops syncing it before the list's answer is read: it states
+// it gone after the list. Fails with gone stated only where the peer is known to name the unit:
+// the round ends with `b` sharing it alone.
+#[test]
+fn a_unit_listed_and_dropped_before_its_answer_is_stated_gone() {
+    let mut p = listed_and_unanswered();
+    p.a.table.set_unit(nth(0), None);
+    p.a.settle();
+    p.run();
+    assert!(!p.b.open(p.cb, &nth(0)) && !p.a.open(p.ca, &nth(0)), "neither shares what a dropped");
+    assert!(p.a.open(p.ca, &nth(1)) && p.b.open(p.cb, &nth(1)), "the other stays shared");
+}
+
+// spec/sync-opens.md §3 (Statements: a unit statement unanswered is owed as it is now), §4
+// (Listing): `a` names a unit while its round is under way, the round is found with that page
+// still out, and the page's answer is lost with the connection; `a` stops syncing the unit while
+// apart, and the next connection states it gone. Fails with only the pages sent within a found
+// open owed: `b` shares the unit alone.
+#[test]
+fn a_page_out_as_its_round_is_found_is_owed_too() {
+    let mut p = listed_and_unanswered();
+    p.a.table.set_unit(nth(2), Some((osis_sync::types::Holding::Read, &[(P, osis_base::Role::Read)])));
+    p.a.settle();
+    for (_, m) in p.a.sent() {
+        p.b.take(p.cb, incoming(m));
+    }
+    // every answer but the last, which answers the page naming unit 2
+    let mut fb = p.b.sent();
+    assert!(matches!(fb.pop(), Some((_, Msg::Units { kind: osis_proto::UnitsKind::Answer, units, .. })) if units.iter().any(|(n, _)| *n == nth(2).name())), "the page naming unit 2 is answered last");
+    for (_, m) in fb {
+        p.a.take(p.ca, incoming(m));
+    }
+    assert!(p.a.open(p.ca, &nth(1)), "a's round is found: it shares what it listed");
+    p.close();
+    p.a.table.set_unit(nth(2), None);
+    p.a.settle();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(!p.b.open(p.cb, &nth(2)), "b shares nothing a stopped syncing");
+    assert!((0..2).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))), "the rest stay shared");
+}
+
+// spec/sync-opens.md §3 (Statements: a unit statement unanswered is owed as it is now): `a`'s
+// page stating a unit gone is lost with the connection; the next one states it again. Fails with
+// the statement dropped as it goes: `b` shares the unit alone.
+#[test]
+fn a_unit_stated_gone_on_a_lost_page_is_stated_gone_again() {
+    let (_, mut p) = first_contact(3, 3);
+    p.a.table.set_unit(nth(0), None);
+    p.a.settle();
+    p.close();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(!p.b.open(p.cb, &nth(0)), "b shares nothing a stopped syncing");
+    assert!((1..3).all(|i| p.a.open(p.ca, &nth(i)) && p.b.open(p.cb, &nth(i))), "the rest stay shared");
+}
+
 // spec/sync-opens.md §4 (Held-set log), §3 (Record: what a record keeps): the log and the found
 // positions outlast a restart: a reconnect after one names nothing and lists nothing.
 #[test]

@@ -105,6 +105,9 @@ pub(crate) mod tag {
     pub(crate) const PEER_OPEN: u8 = b'P';
     pub(crate) const SAID: u8 = b'S';
     pub(crate) const STATED: u8 = b'Q';
+    // opens: a unit statement of this side's whose answer is unread (record-wide, by sharing
+    // point and unit name; spec/sync-opens.md §3 Statements)
+    pub(crate) const UNANSWERED: u8 = b'N';
     // opens: a head move the peer told that this side has not asked its head after (record-wide,
     // by sharing point; spec/sync-opens.md §5 HeadMoved)
     pub(crate) const PEER_MOVED: u8 = b'v';

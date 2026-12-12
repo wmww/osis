@@ -9,7 +9,7 @@
 
 use super::{Member, Open, OwnFilter, PeerFilter, Proof, RecPos, Record, Service, Shape, Stated};
 use crate::types::Unit;
-use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPENS, PEER_MOVED, PEER_OPEN, RECORD_AT, SAID, PROVEN, STATED};
+use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPENS, PEER_MOVED, PEER_OPEN, RECORD_AT, SAID, PROVEN, STATED, UNANSWERED};
 use osis_base::{Role, Tid};
 use osis_proto::Level;
 use crate::types::{Credential, RecordId, SourceClass, UnitName};
@@ -34,6 +34,9 @@ pub(super) struct Dirty {
     /// The peer's statements to write as memory holds them: its opens, and its units per open.
     pub peer_opens: BTreeSet<Tid>,
     pub said: BTreeSet<(Tid, UnitName)>,
+    /// This side's unit statements unanswered (`Record::unanswered`) to write as memory holds
+    /// them.
+    pub unanswered: BTreeSet<(Tid, UnitName)>,
     /// The peer's head moves told (`Record::moved`) to write as memory holds them.
     pub moved: BTreeSet<Tid>,
     /// What the peer holds of this side's opens (`Record::stated`) to write as memory holds it.
@@ -447,6 +450,10 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
         let name = UnitName(n.try_into().map_err(|_| corrupt())?);
         r.set_said(tid_of(p)?, name, Some(class_of(*v.first().ok_or_else(corrupt)?)?));
     }
+    for (k, _) in t.record_wide_rows(id, UNANSWERED)? {
+        let (p, n) = k.split_at_checked(15).ok_or_else(corrupt)?;
+        r.set_unanswered(tid_of(p)?, UnitName(n.try_into().map_err(|_| corrupt())?), true);
+    }
     let ps: BTreeSet<Tid> = r.opens.keys().chain(r.stated.keys()).copied().collect();
     for p in ps {
         r.restate(p);
@@ -538,6 +545,13 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
         match r.said_of(&p, &n) {
             Some(c) => t.record_put_wide_row(id, SAID, &k, vec![class_byte(c)])?,
             None => drop(t.record_remove_wide_row(id, SAID, &k)?),
+        }
+    }
+    for (p, n) in d.unanswered {
+        let k = [p.as_bytes().as_slice(), &n.0].concat();
+        match r.unanswered.get(&p).is_some_and(|x| x.contains(&n)) {
+            true => t.record_put_wide_row(id, UNANSWERED, &k, Vec::new())?,
+            false => drop(t.record_remove_wide_row(id, UNANSWERED, &k)?),
         }
     }
     for s in d.members {
