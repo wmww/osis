@@ -1338,8 +1338,10 @@ fn makes(w: &mut World, n: u64, make: impl FnMut(&mut osis_engine::Engine, Tid))
     (f, anew)
 }
 
-/// `makes` with the filters' false positives the makes met (Hits on nothing shown, each declined).
-fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::Engine, Tid)) -> (Frames, u64, u64) {
+/// `makes` with what chance and the filters' sizes added to the makes' frames: the false
+/// positives met (Hits on nothing shown, each declined), and the addition generations that
+/// followed a whole one.
+fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::Engine, Tid)) -> (Frames, u64, (u64, u64)) {
     let a = w.node(0).account.unwrap();
     let frames = |w: &World| -> Frames { w.net.frames.iter().filter(|((x, y, _), _)| (*x, *y) == (0, 1) || (*x, *y) == (1, 0)).map(|((x, _, k), v)| ((*x, *k), *v)).collect() };
     osis_base::costs::take();
@@ -1357,7 +1359,7 @@ fn makes_counting(w: &mut World, n: u64, mut make: impl FnMut(&mut osis_engine::
         *v = (v.0 - b.0, v.1 - b.1);
     }
     out.retain(|_, v| v.0 > 0);
-    (out, sum("units pulled anew"), sum("opens: hits on nothing shown"))
+    (out, sum("units pulled anew"), (sum("opens: hits on nothing shown"), sum("opens: additions after a whole filter")))
 }
 
 /// The frame kinds a filter's false positive may add to (`fp` counted, each a Hit on nothing
@@ -1374,7 +1376,6 @@ const FALSE_POSITIVE_KINDS: [&str; 4] = ["Head", "HeadReply", "Offer", "Shared"]
 // among them; but what filter false positives add), at n and 10n. Fails with A's unit pulled anew at the strong. (A's `holds.0` grows
 // a strong a make: its compaction snapshot grows with it, so bytes are not compared.)
 #[test]
-#[ignore = "issues/opens-verdict-costs.md: node 1 Beacons 20 per 3 makes x10, 22 per 30"]
 fn a_thing_another_node_makes_pulls_nothing_anew() {
     let mut w = World::paired();
     makes(&mut w, 3, a_thing);
@@ -1386,9 +1387,12 @@ fn a_thing_another_node_makes_pulls_nothing_anew() {
 /// Frames per make at 3 and 30 makes (`makes_counting`): each node sends no more per make at 10n
 /// (by kind they may trade: which frame first brings a make's minting follows the run's order),
 /// but what the filters' false positives (`fp`) add, each a Hit on nothing shown, declined, and
-/// at most one frame of each of `FALSE_POSITIVE_KINDS` each way: chance, not growth.
-fn same_frames_per_make((n, fp): (&Frames, u64), (n10, fp10): (&Frames, u64)) {
-    let per = |f: &Frames| f.iter().filter(|(k, _)| !FALSE_POSITIVE_KINDS.contains(&k.1)).map(|(k, v)| (*k, v.0)).collect::<BTreeMap<_, _>>();
+/// at most one frame of each of `FALSE_POSITIVE_KINDS` each way: chance, not growth; and but the
+/// addition generations that followed a whole one (`after`; spec/sync-opens.md §5 Filter: a whole
+/// generation shows no change, and one comes each time the additions pass its entries, so about
+/// log2 of the filter's growth).
+fn same_frames_per_make((n, (fp, _)): (&Frames, (u64, u64)), (n10, (fp10, after10)): (&Frames, (u64, u64))) {
+    let per = |f: &Frames| f.iter().filter(|(k, _)| !FALSE_POSITIVE_KINDS.contains(&k.1) && k.1 != "Beacons").map(|(k, v)| (*k, v.0)).collect::<BTreeMap<_, _>>();
     let ten: BTreeMap<_, _> = per(n).into_iter().map(|(k, c)| (k, 10 * c)).collect();
     let got = per(n10);
     let off: BTreeMap<_, _> = ten.keys().chain(got.keys()).filter(|k| ten.get(*k) != got.get(*k)).map(|k| (*k, (ten.get(k).copied().unwrap_or(0), got.get(k).copied().unwrap_or(0)))).collect();
@@ -1396,10 +1400,14 @@ fn same_frames_per_make((n, fp): (&Frames, u64), (n10, fp10): (&Frames, u64)) {
         let sent = |m: &BTreeMap<(usize, &str), u64>| m.iter().filter(|(k, _)| k.0 == x).map(|(_, c)| c).sum::<u64>();
         assert!(sent(&got) <= sent(&ten), "node {x} sends more frames per make at 10n (10 times those at n, at 10n): {off:?}");
     }
+    let beacons = |f: &Frames| [0, 1].map(|x| f.get(&(x, "Beacons")).map_or(0, |v| v.0)).iter().sum::<u64>();
+    assert!(beacons(n10) <= 10 * beacons(n) + after10, "Beacons: {} at n, {} at 10n ({after10} after a whole one)", beacons(n), beacons(n10));
     for x in [0, 1] {
         for kind in FALSE_POSITIVE_KINDS {
             let count = |f: &Frames| f.get(&(x, kind)).map_or(0, |v| v.0);
-            assert!(count(n10) <= 10 * count(n) + fp10, "node {x} {kind}: {} at n ({fp} false positives), {} at 10n ({fp10})", count(n), count(n10));
+            // a generation's answer is a Shared
+            let more = fp10 + if kind == "Shared" { after10 } else { 0 };
+            assert!(count(n10) <= 10 * count(n) + more, "node {x} {kind}: {} at n ({fp} false positives), {} at 10n ({fp10}, {after10} generations after a whole one)", count(n), count(n10));
         }
     }
 }

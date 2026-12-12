@@ -3863,6 +3863,9 @@ impl Opens {
         // holds its additions, so those lost with the connection go again on the next
         let after = (whole && r.own.acked != 0).then(|| self.changed.after(r.own.acked_reach)).filter(|a| !a.is_empty());
         let reach = if after.is_some() { r.own.acked_reach } else { self.changed.end };
+        if after.is_some() {
+            osis_base::costs::count("opens: additions after a whole filter", 1);
+        }
         r.own.generation = generation;
         r.own.shape.f = f;
         if whole {
@@ -3999,6 +4002,7 @@ impl Opens {
         let whole_arrived = p.base.is_none();
         // the generation's row: its run, as the filter's own coding (`encode_gcs`) of its values
         let row = values.gcs().to_vec();
+        let none = values.is_empty();
         let whole = match (&mut r.peer, p.base) {
             (Some(old), Some(_)) => {
                 old.generation = p.generation;
@@ -4035,7 +4039,10 @@ impl Opens {
         if let Some(rid) = rec {
             let d = self.dirty(rid);
             d.core = true;
+            // additions bringing no entry write no row (an idle take's: a row per connection
+            // otherwise, read at every later take)
             match &mut d.filter {
+                _ if !whole && none => {}
                 Some((_, gens)) if !whole => gens.push((p.generation, row)),
                 f => *f = Some((whole, vec![(p.generation, row)])),
             }

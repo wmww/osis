@@ -93,7 +93,6 @@ fn sum(costs: &[(&'static str, u64)], named: &[&str]) -> u64 {
 // node handles, not per unit (about 15 each: `Store::next_wake`'s scans 8, the driver's store
 // step 5, flush 1), and an idle reconnect at 10n handles about as many inputs as at n.
 #[test]
-#[ignore = "issues/opens-verdict-costs.md: opens reads 27 rows at n, 41 at 10n"]
 fn an_idle_reconnect_sends_reads_and_judges_the_same_at_10n() {
     const READER: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "sync set: entered", "status: members moved", "deposits: members moved", "deposits: offer judged"];
     const STORE: &[&str] = &["opens: members judged", "status: stranded", "opens standing", "perm: roles walked", "read: certificate blobs", "status: lacking", "status: members moved", "deposits: members moved", "deposits: offer judged"];
@@ -211,4 +210,18 @@ fn wakes_run_no_engine_transaction_until_it_is_due() {
         assert!(sum(&costs, &["driver: wakes"]) > 0, "the nodes woke");
         assert_eq!(sum(&costs, &["tx"]), 0, "engine transactions");
     }
+}
+
+// spec/sync-opens.md §5 (Filter: a take sends the additions since the last acknowledged
+// generation), spec/sync.md §2 (Work in proportion to change): an idle take's additions bring
+// no entry and write no row, so the rows opens reads at a reconnect do not grow with the
+// reconnects before it (failed with a row per addition generation, entries or none: two rows
+// more at each reconnect).
+#[test]
+fn an_idle_reconnect_reads_no_row_per_reconnect_before_it() {
+    let mut w = shared(N);
+    let mut rows = || sum(&reconnect(&mut w, 0, 2).3, &["store rows read <- opens"]);
+    let first = rows();
+    let later = (0..3).map(|_| rows()).max().unwrap();
+    assert!(later <= first, "opens reads {first} rows at a reconnect, {later} at one of the next three");
 }

@@ -136,18 +136,16 @@ fn a_new_reader_logs_no_copy_of_what_its_source_holds() {
 // requester fetches every body announced without bytes), spec/wire.md §11.2 (Fetch: blob IDs
 // grouped by unit): the members' opens go in one Offer, their joins in one Pull, their bodies
 // in Fetches of up to `MAX_FETCH_IDS` whatever units they are under, so a first sync's round
-// trips do not grow per member: 159 deliveries at 2 members, 157 at 5 and 10, 161 at 20
-// (`probe_first`). Counted from 2 members: with one, no blob is carried under two members' units, so
-// none waits on its fetch under another (Bodies: not asked while asked under another unit),
-// and the first sync takes two Fetch round trips fewer (133 deliveries).
+// trips do not grow per member. The run's order moves the count by up to 16 with no trend (267
+// to 283 deliveries over 1 to 20 members, `probe_first`), so the sizes compared are far enough
+// apart that two deliveries per member would show past it.
 #[test]
-#[ignore = "issues/opens-verdict-costs.md: 267 deliveries at 2 members, 283 at 5"]
 fn a_first_sync_of_n_units_takes_the_same_round_trips() {
-    const MEMBERS: u64 = (LARGE - 2) as u64;
-    let (small, large) = (cost(2), cost(LARGE));
-    assert!(large.deliveries <= small.deliveries + 2 * MEMBERS, "{} deliveries at 2 members, {} at {LARGE}", small.deliveries, large.deliveries);
+    const MANY: usize = 4 * LARGE;
+    let (small, large) = (cost(LARGE), cost(MANY));
+    assert!(large.deliveries <= small.deliveries + 2 * (MANY - LARGE) as u64, "{} deliveries at {LARGE} members, {} at {MANY}", small.deliveries, large.deliveries);
     let (a, b) = (small.sent(2, 0, "Fetch").0, large.sent(2, 0, "Fetch").0);
-    assert!(b <= a + 1, "the reader sent {a} Fetches at 2 members, {b} at {LARGE}");
+    assert!(b <= a + 1, "the reader sent {a} Fetches at {LARGE} members, {b} at {MANY}");
 }
 
 /// The blobs fetched more than once under one holding (`Cost::fetched`), with how each fetch held.
@@ -287,7 +285,7 @@ fn restarts_hold_no_pass_past_its_wait() {
 #[test]
 #[ignore = "by hand: prints counts"]
 fn probe_first() {
-    for n in [N, LARGE, 10 * N] {
+    for n in [N, 2, LARGE, 10 * N, 4 * LARGE] {
         let mut w = closure(n);
         let c = first(&mut w);
         println!("F{n} deliveries {}", c.deliveries);
