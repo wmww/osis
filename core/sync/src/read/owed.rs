@@ -42,9 +42,10 @@ pub(crate) type On = (Option<ConnId>, Arc<BTreeSet<Unit>>);
 
 #[derive(Clone)]
 pub(crate) struct Owed {
-    /// Per source, the acts owed and where each stands: stamped, so `on` reads a source's acts
-    /// and is due when one is owed or moves.
-    pub by: Stamped<Source, BTreeMap<Key, State>>,
+    /// Per source, the acts owed: stamped, so `on` reads a source's acts and is due when one
+    /// comes to be owed. Where each stands (`state`) moves nothing: only a connection does.
+    pub by: Stamped<Source, BTreeSet<Key>>,
+    pub state: BTreeMap<Key, State>,
     /// Per connection, the requests out and the act each answers.
     out: BTreeMap<ConnId, BTreeMap<RequestId, (Source, Key)>>,
     /// Per source owed something, where its acts go (`On`): a take, a release, an agreement, a
@@ -58,7 +59,7 @@ pub(crate) struct Owed {
 
 impl Default for Owed {
     fn default() -> Self {
-        Owed { by: Stamped::named("read: acts owed"), out: BTreeMap::new(), on: Effects::new("read: owed"), wanted_full: Stamped::named("read: owed while full"), full_count: BTreeMap::new() }
+        Owed { by: Stamped::named("read: acts owed"), state: BTreeMap::new(), out: BTreeMap::new(), on: Effects::new("read: owed"), wanted_full: Stamped::named("read: owed while full"), full_count: BTreeMap::new() }
     }
 }
 
@@ -66,11 +67,12 @@ impl Owed {
     /// A judgement came to hold act `k` toward its source.
     pub fn add(&mut self, k: Key) {
         let Some(at) = k.2.toward() else { return };
-        if !self.by.get(&at).is_some_and(|m| m.contains_key(&k)) {
+        if !self.state.contains_key(&k) {
             self.count_full(at, &k, true);
+            self.state.insert(k.clone(), State::Waiting);
             self.by.update(at, |m| {
                 let mut m = m.unwrap_or_default();
-                m.insert(k, State::Waiting);
+                m.insert(k);
                 Some(m)
             });
         }
@@ -80,7 +82,7 @@ impl Owed {
     /// No judgement holds act `k` any more.
     pub fn remove(&mut self, k: &Key) {
         let Some(at) = k.2.toward() else { return };
-        let Some(st) = self.by.get(&at).and_then(|m| m.get(k)).copied() else { return };
+        let Some(st) = self.state.remove(k) else { return };
         let mut empty = false;
         self.by.update(at, |m| {
             let mut m = m.unwrap_or_default();
@@ -98,7 +100,7 @@ impl Owed {
 
     /// Every act owed under S goes (S no longer read here).
     pub fn forget(&mut self, s: &Unit) {
-        let keys: Vec<Key> = self.by.values().flat_map(|m| m.keys().filter(|k| k.0 == *s).cloned()).collect();
+        let keys: Vec<Key> = self.state.keys().filter(|k| k.0 == *s).cloned().collect();
         for k in keys {
             self.remove(&k);
         }
@@ -137,15 +139,8 @@ impl Owed {
 
     /// Act `k` toward `at` stands at `st` now.
     pub fn set(&mut self, at: Source, k: &Key, st: State) {
-        let Some(was) = self.by.get(&at).and_then(|m| m.get(k)).copied() else { return };
-        if was == st {
-            return;
-        }
-        self.by.update(at, |m| {
-            let mut m = m.unwrap_or_default();
-            m.insert(k.clone(), st);
-            Some(m)
-        });
+        let Some(x) = self.state.get_mut(k) else { return };
+        let was = std::mem::replace(x, st);
         if was != State::Done && st == State::Done {
             self.count_full(at, k, false);
         }
@@ -173,6 +168,6 @@ impl Owed {
 
     /// Tests: the acts owed, not done.
     pub fn pending(&self) -> usize {
-        self.by.values().flat_map(|m| m.values()).filter(|st| **st != State::Done).count()
+        self.state.values().filter(|st| **st != State::Done).count()
     }
 }

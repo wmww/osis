@@ -633,7 +633,7 @@ impl Read {
         let mut on: owed::On = (None, Arc::default());
         let (wanted, by) = (&self.owed.wanted_full, &self.owed.by);
         self.owed.on.try_settle(&at, || {
-            // its acts read: an act owed or moving makes `at` due
+            // its acts read: an act coming to be owed makes `at` due
             by.get(&at);
             let conn = g.connected(&at);
             let full = conn.map(|c| wanted.get(&at).into_iter().flatten().copied().filter(|s| g.told_full(c, s)).collect()).unwrap_or_default();
@@ -641,7 +641,8 @@ impl Read {
             Ok::<_, crate::types::Error>(on.clone())
         })?;
         let (Some(conn), full) = on else { return Ok(false) };
-        let todo: Vec<owed::Key> = self.owed.by.get(&at).into_iter().flatten().filter(|(k, st)| !matches!(st, owed::State::Done) && **st != owed::State::Sent(conn) && (!k.2.needs_full() || full.contains(&k.0))).map(|(k, _)| k.clone()).collect();
+        let state = &self.owed.state;
+        let todo: Vec<owed::Key> = self.owed.by.get(&at).into_iter().flatten().filter(|k| state.get(*k).is_some_and(|st| *st != owed::State::Done && *st != owed::State::Sent(conn)) && (!k.2.needs_full() || full.contains(&k.0))).cloned().collect();
         let mut acted = false;
         for k in todo {
             osis_base::costs::count("read: acts", 1);
