@@ -20,13 +20,13 @@ fn address(key: &[u8], urls: &[String]) -> Option<Address> {
 
 impl Engine {
     /// See `Engine::dial_peers`.
-    pub(crate) fn dial_peers_now(&mut self, s: &Unit) -> Result<Arc<Vec<Address>>> {
+    pub(crate) fn dial_peers_now(&mut self, s: &Unit) -> Result<Arc<Vec<(Tid, Address)>>> {
         let Some(holding) = self.synced_holding(s)? else { return Ok(Arc::default()) };
-        let mut out: BTreeMap<[u8; 32], Address> = BTreeMap::new();
+        let mut out: BTreeMap<[u8; 32], (Tid, Address)> = BTreeMap::new();
         if holding != Holding::Unread {
-            for d in self.get_typed(&s.tid, &ct::DIAL)?.unwrap_or_default().into_values() {
+            for (n, d) in self.get_typed(&s.tid, &ct::DIAL)?.unwrap_or_default() {
                 if let Some(x) = address(&d.key, &d.urls) {
-                    out.entry(x.key).or_insert(x);
+                    out.entry(x.key).or_insert((n.0, x));
                 }
             }
         }

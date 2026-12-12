@@ -320,7 +320,6 @@ fn a_removal_and_a_clear_bind_every_node_receiving_them() {
 // A join to a sharer already connected waits on no timer: node 1, holding t in a blind store
 // from node 0, redeems node 0's locator of u at once (`ManualNet::drive`: no simulated time).
 #[test]
-#[ignore = "issues/join-through-shared-node-slow.md"]
 fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
     let mut w = World::new(31, 2);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());

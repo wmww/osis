@@ -16,8 +16,9 @@
 //! this node knows of that could make a peer share something (opens' `changed_at` moved, or a link or locator
 //! followed anew: `Redemptions::follows`), and
 //! still no sooner than `REDIAL_MS` after its last dial, so a stream of changes dials each peer at
-//! most once per `REDIAL_MS`. A new address, or acting for a thing a connection did not prove,
-//! dials at once. Dials go out while fewer than `max_peers` connections share something or are
+//! most once per `REDIAL_MS`; a link or locator followed anew makes them due at once (a redemption
+//! is its user's, and waits on whoever may answer it). A new address, or acting for a thing a
+//! connection did not prove (`redial_now`), dials at once. Dials go out while fewer than `max_peers` connections share something or are
 //! being dialed, by priority, then the longest undialed first (no candidate starves the others of
 //! slots). A dialer whose connection lost the pair rule to another connection (`Opens::lost_to`)
 //! does not dial that peer while the winner lasts.
@@ -29,7 +30,7 @@
 use crate::types::{ConnId, FromEngine, OrFail};
 use crate::types::Unit;
 use osis_base::memo::Effects;
-use osis_base::Mono;
+use osis_base::{Mono, Tid};
 use osis_engine::Engine;
 use osis_blob::Address;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -165,15 +166,15 @@ pub trait Peers {
     /// The units whose dial peers may have moved since the last call, those that left the
     /// sync set included.
     fn due(&mut self) -> Vec<Unit>;
-    /// S's dial peers now (empty: S is not synced).
-    fn peers(&mut self, s: &Unit) -> Arc<Vec<Address>>;
+    /// S's dial peers now, each with its node thing (empty: S is not synced).
+    fn peers(&mut self, s: &Unit) -> Arc<Vec<(Tid, Address)>>;
 }
 
 /// The memo effects the product's `Peers` settles: the sync set, and per unit its dial peers.
 #[derive(Clone)]
 pub struct PeersFx {
     set: crate::set::SyncsFollow,
-    peers: Effects<Unit, Arc<Vec<Address>>>,
+    peers: Effects<Unit, Arc<Vec<(Tid, Address)>>>,
     /// Redeem's dial hints (`Redemptions::dial_hints`), read again only as they move.
     hints: Effects<(), Arc<Vec<Address>>>,
 }
@@ -210,7 +211,7 @@ pub struct NodePeers<'a> {
     pub fx: &'a mut PeersFx,
 }
 
-fn dial_peers(engine: &mut Engine, store: &crate::store::Store, s: &Unit) -> Arc<Vec<Address>> {
+fn dial_peers(engine: &mut Engine, store: &crate::store::Store, s: &Unit) -> Arc<Vec<(Tid, Address)>> {
     let r = engine.dial_peers(s).local();
     r.or_fail(engine, store).unwrap_or_default()
 }
@@ -236,7 +237,7 @@ impl Peers for NodePeers<'_> {
         out
     }
 
-    fn peers(&mut self, s: &Unit) -> Arc<Vec<Address>> {
+    fn peers(&mut self, s: &Unit) -> Arc<Vec<(Tid, Address)>> {
         if !self.fx.peers.wants(s) {
             return Arc::default();
         }
@@ -269,7 +270,10 @@ pub struct Dials {
     /// Quiet candidates: due after the next change.
     quiet: BTreeSet<[u8; 32]>,
     /// Each unit's dial peers as last applied.
-    by_sync: BTreeMap<Unit, Arc<Vec<Address>>>,
+    by_sync: BTreeMap<Unit, Arc<Vec<(Tid, Address)>>>,
+    /// Per node thing, the keys its dial peer entries give, each with the count of units
+    /// giving it: whom to dial for a peer proven as that node (`redial_now`).
+    nodes: BTreeMap<Tid, BTreeMap<[u8; 32], usize>>,
     configured: Vec<Address>,
     hinted: Vec<Address>,
     discovered: VecDeque<[u8; 32]>,
@@ -348,8 +352,9 @@ impl Dials {
 
     /// Every dial peer and hint goes (the modules start again: they are offered afresh).
     pub fn forget_peers(&mut self) {
+        self.nodes.clear();
         for (s, addrs) in std::mem::take(&mut self.by_sync) {
-            for a in addrs.iter() {
+            for (_, a) in addrs.iter() {
                 self.withdraw(&Why::Sync(s), &a.key);
             }
         }
@@ -381,6 +386,23 @@ impl Dials {
         for s in src.due() {
             let new = src.peers(&s);
             let old = if new.is_empty() { self.by_sync.remove(&s) } else { self.by_sync.insert(s, new.clone()) }.unwrap_or_default();
+            for (n, a) in old.iter() {
+                if let Some(keys) = self.nodes.get_mut(n) {
+                    if let Some(c) = keys.get_mut(&a.key) {
+                        *c -= 1;
+                        if *c == 0 {
+                            keys.remove(&a.key);
+                        }
+                    }
+                    if keys.is_empty() {
+                        self.nodes.remove(n);
+                    }
+                }
+            }
+            for (n, a) in new.iter() {
+                *self.nodes.entry(*n).or_default().entry(a.key).or_default() += 1;
+            }
+            let (old, new): (Vec<Address>, Vec<Address>) = (old.iter().map(|x| x.1.clone()).collect(), new.iter().map(|x| x.1.clone()).collect());
             self.readdress(Why::Sync(s), &old, &new, now);
         }
     }
@@ -397,11 +419,15 @@ impl Dials {
     }
 
     /// A change this node knows of that could make a peer share something: every quiet
-    /// candidate is due again, `REDIAL_MS` after its last dial at the soonest.
-    pub fn changed(&mut self, now: Mono) {
+    /// candidate is due again, `REDIAL_MS` after its last dial at the soonest, or at once for a
+    /// link or locator followed anew (`at_once`).
+    pub fn changed(&mut self, now: Mono, at_once: bool) {
         for key in std::mem::take(&mut self.quiet) {
             if let Some(c) = self.cands.get_mut(&key) {
                 c.quiet = false;
+                if at_once {
+                    c.last = None;
+                }
             }
             self.schedule(key, now);
         }
@@ -497,12 +523,24 @@ impl Dials {
         }
     }
 
-    /// The candidate a dialed connection is to, and its candidate dialed again at once: it came
-    /// to act for a thing it did not prove there (spec/sync-opens.md §1).
-    pub fn redial_now(&mut self, conn: ConnId) {
-        if let Some(c) = self.conns.get(&conn).and_then(|k| self.cands.get_mut(k)) {
+    /// The candidates `conn` reaches are due at once, whatever their last dial, once it ends: its
+    /// dial's, those held by it, and those the dial lists give for `node`, the node thing its
+    /// peer proved. This node closes it for acting for a thing it did not prove there
+    /// (spec/sync-opens.md §1), whichever side dialed it.
+    pub fn redial_now(&mut self, conn: ConnId, node: Option<Tid>, now: Mono) {
+        let by_node = node.and_then(|n| self.nodes.get(&n)).into_iter().flat_map(|k| k.keys());
+        let keys: BTreeSet<[u8; 32]> = self.conns.get(&conn).into_iter().chain(self.held.get(&conn).into_iter().flatten()).chain(by_node).copied().collect();
+        for key in keys {
+            let Some(c) = self.cands.get_mut(&key) else { continue };
+            match c.state {
+                // one reached another way stays as it is
+                State::Up(o) | State::Held(o) | State::Dialing(o) if o != conn => continue,
+                _ => {}
+            }
             c.last = None;
             c.quiet = false;
+            self.quiet.remove(&key);
+            self.schedule(key, now);
         }
     }
 

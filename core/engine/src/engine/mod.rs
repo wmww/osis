@@ -905,7 +905,7 @@ pub struct Core {
     /// `Engine::sync_set` (`memo`): sync reads it every step.
     pub(crate) sync_set: memo::Memo<(), Arc<crate::sync::SyncSet>>,
     /// `Engine::dial_peers` per unit (`memo`): sync's dials read it at each move of what it read.
-    pub(crate) dial_peers: memo::Memo<crate::sync::Unit, Arc<Vec<osis_base::Address>>>,
+    pub(crate) dial_peers: memo::Memo<crate::sync::Unit, Arc<Vec<(osis_base::Tid, osis_base::Address)>>>,
     pub(crate) covering: memo::Memo<crate::sync::Unit, Arc<BTreeMap<Tid, osis_base::Role>>>,
     pub(crate) stub_covering: memo::Memo<crate::sync::Unit, Arc<BTreeSet<Tid>>>,
     /// `Engine::proven` per (claims, copies) digest (`memo`): opens reads a connection's per sync

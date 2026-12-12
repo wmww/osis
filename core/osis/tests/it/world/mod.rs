@@ -143,9 +143,8 @@ pub struct World {
 }
 
 /// How long a join (`redeem`) may take, in simulated time (`ManualNet::drive`): deliveries take
-/// none, so it is all waits on timers, and a join to a sharer it reaches waits on none. Interim
-/// (issues/join-through-shared-node-slow.md): one redial pause.
-const JOIN_MS: u64 = osis::internals::REDIAL_MS;
+/// none, so it is all waits on timers, and a join to a sharer it reaches waits on none.
+const JOIN_MS: u64 = 0;
 /// How long a node back (online again, or started again) may take to catch up on what it reads
 /// (`wait_synced`): its peers that dial it, or it them, find each other at the next redial,
 /// `REDIAL_MS` after the last.

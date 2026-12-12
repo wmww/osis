@@ -550,7 +550,9 @@ impl Node {
 
     /// spec/sync-opens.md §1: a connection proves once, at its start: one where this node now
     /// acts for a claim it did not act for when it proved there (none, a policy proving nothing,
-    /// counts) closes, and its dialer dials again. What it acts for moves by writes (a link key
+    /// counts) closes, and this node dials the peer again at once, whichever side dialed it: by
+    /// the connection's dial, or by the dial list entries of the node thing the peer proved there.
+    /// What it acts for moves by writes (a link key
     /// held, an account made or joined), so it is read at `Wrote`, compared, and the sessions
     /// walked only on a move.
     fn proving(&mut self, out: &mut Vec<Out>) -> Result<()> {
@@ -562,7 +564,8 @@ impl Node {
         let stale: Vec<ConnId> = self.driver.sessions.conns().filter(|c| self.driver.sessions.get(*c).is_some_and(|s| s.acted_for().is_some_and(|was| now.iter().any(|a| !was.contains(a))))).collect();
         self.driver.proving = now;
         for c in stale {
-            self.driver.dials.redial_now(c);
+            let node = self.driver.sessions.get(c).and_then(|s| s.proven().node());
+            self.driver.dials.redial_now(c, node, self.mono);
             out.push(Out::Close(c));
             self.closed(c, "this node acts for a thing it did not prove there", out);
         }
@@ -583,11 +586,12 @@ impl Node {
         if let Some(hints) = d.fx.hints_moved(all) {
             d.dials.hint(&hints, now);
         }
-        // a link or locator followed anew asks its peers for what they may now share
+        // a link or locator followed anew asks its peers for what they may now share, at once
         let changed = (self.opens.changed_end(), redeem.follows());
         if changed != d.changed {
+            let at_once = changed.1 != d.changed.1;
             d.changed = changed;
-            d.dials.changed(now);
+            d.dials.changed(now, at_once);
         }
         d.dials.tick(now);
         for (conn, to) in d.dials.dial(now, self.cfg.max_peers) {
