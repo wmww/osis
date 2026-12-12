@@ -1027,6 +1027,53 @@ mod tests {
         assert!(!e.core.fork_pending(&g) && !e.in_blind_store(&g), "a side chosen: read again");
     }
 
+    // spec/validity.md §5.2 Pending (the node writes nothing there), §2.3 Addenda: admins H
+    // (peer 1) and X (peer 2) of g remove each other, so peer 0 holds g pending. Then X removes
+    // writer W (peer 3) without W's write, which peer 0 received first: peer 0 would owe an
+    // addendum to that removal, but pending it owes nothing there and reports no failed write
+    // (it notified `Uncommitted`: world seed 422175430570); a side trusting X's removals owes
+    // it again, and the addendum is written.
+    #[test]
+    fn a_node_pending_on_a_fork_owes_no_addenda_there() {
+        let mut lp = synced(4);
+        let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for (i, r) in [(1, Role::Admin), (2, Role::Admin), (3, Role::Write)] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(r)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let mut m = crate::Mutation::new();
+        m.set(g, &osis_base::Ak::new("x:e.0").unwrap(), &osis_base::Value::Int(7)).unwrap();
+        lp.peers[3].commit(m).unwrap().unwrap();
+        lp.sync(3, 0).unwrap();
+        lp.advance(1_000);
+        lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+        lp.sync(2, 1).unwrap();
+        lp.sync(2, 0).unwrap();
+        lp.advance(1_000);
+        counter_removal(&mut lp, 1, g, tids[2]);
+        lp.sync(1, 0).unwrap();
+        lp.sync(1, 2).unwrap();
+        lp.advance(1_000);
+        assert!(lp.peers[0].engine.core.fork_pending(&g), "peer 0 holds g pending");
+        lp.peers[2].engine.lower(&g, &Lowering { holder: tids[3], new: None, retain: None }).unwrap();
+        lp.advance(1_000);
+        lp.sync(2, 0).unwrap();
+        let e = &mut lp.peers[0].engine;
+        assert!(e.core.fork_pending(&g), "peer 0 holds g pending");
+        let reported: Vec<_> = e.noted().into_iter().filter(|(n, _)| matches!(n.kind, osis_schema::core_types::NotificationKind::Uncommitted(_))).collect();
+        assert!(reported.is_empty(), "nothing owed fails: {reported:?}");
+        let addenda = |e: &crate::engine::Engine| e.core.ix.addenda.keys().filter(|(t, c)| *t == g && e.core.ix.commits.get(c).is_some_and(|m| m.view.author == tids[0])).count();
+        assert_eq!(addenda(e), 0, "none written while pending");
+        let d = e.forks(64).0.into_iter().find(|d| d.target == g).unwrap();
+        // trust X's removal of H, or not H's of X
+        let trust = d.holder == osis_base::Holder::from(tids[1]);
+        e.choose(d.commit, d.op, d.holder, trust).unwrap();
+        assert!(!e.core.fork_pending(&g) && !e.roster(&g).contains_key(&tids[1]), "X's side");
+        assert_eq!(addenda(e), 1, "the addendum written once a side is chosen");
+    }
+
     // notes/forks-store.md (`SIDES_MAX`): the forks reaching a thing follow the forks
     // held. Admin pairs (1, 2) and (3, 4) of g each remove each other; peer 0 reads g's forks
     // after the first fork and again after the second. Fails with the forks read outside the

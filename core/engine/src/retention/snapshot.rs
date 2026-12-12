@@ -1216,7 +1216,7 @@ fn may_snapshot_by<R: Reads + ?Sized>(r: &mut R, tid: &Tid, ak: &Ak, need: Optio
 
 /// What a snapshot of `(tid, ak)` waits for among the held inputs, whatever the role: every write
 /// it would carry may go under this node's epoch (`carried_passes_on`), and the thing takes
-/// writes here (`write::may_write_held`: minting, setting, destruction). A thing whose snapshot
+/// writes here (`write::may_write_held`: minting, setting, destruction, a fork pending). A thing whose snapshot
 /// may only `Later` waits (`Indexes::cover_waiting`) on this one rule, the may-write table's
 /// verdict (`replace::wake_covers`).
 pub(crate) fn snapshot_waits<R: Reads + ?Sized>(tx: &mut R, tid: &Tid, ak: &Ak) -> Result<MayWrite> {

@@ -313,13 +313,15 @@ pub(crate) enum MayWrite {
     Yes,
     /// Not yet: the thing's minting, the setting this node knows it has, or (a snapshot) the
     /// establishment of an epoch a write it carries was read under is not here; they may arrive.
+    /// Or the thing is pending on a fork here (spec/validity.md §5.2 Pending), until a side is chosen.
     Later,
     /// Not on what is held: the thing does not exist here (or was destroyed), or the node lacks the role.
     No,
 }
 
-/// Whether the thing takes writes here (`Core::writable`) and this
-/// node holds the setting they are written under (`secrets::awaits_setting`).
+/// Whether the thing takes writes here (`Core::writable`), this node holds the setting they
+/// are written under (`secrets::awaits_setting`), and the thing is not pending on a fork here
+/// (`State::fork_pending`: an upkeep write there would fail `Pending`).
 pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
     Ok(may_write_held(&tx.core.st, tid))
 }
@@ -329,7 +331,7 @@ pub(crate) fn may_write_held(st: &super::State, tid: &Tid) -> MayWrite {
     if st.created(tid).is_none() || st.destroyed(tid) {
         return MayWrite::No;
     }
-    if st.mintings(tid).next().is_some() && !super::secrets::awaits_setting(st, tid) { MayWrite::Yes } else { MayWrite::Later }
+    if st.mintings(tid).next().is_some() && !super::secrets::awaits_setting(st, tid) && !st.fork_pending(tid) { MayWrite::Yes } else { MayWrite::Later }
 }
 
 /// The path a commit signed by `author` states where no path is found for what it writes (a
