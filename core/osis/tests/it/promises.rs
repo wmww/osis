@@ -1372,10 +1372,45 @@ fn what_a_pending_actor_holds_a_role_on_is_pending() {
 }
 
 // promise: fork-side-or-pending
+// Node 1 leaves t and node 0 grants it read again, or (not having received the leave) lowers it
+// from write to read: a leave rests on no authority but node 1's own, so neither is a fork
+// (spec/validity.md §1.4, a self-removal's need). Node 2, reading t throughout, lists no fork,
+// holds nothing pending and reads on.
+#[test]
+fn a_leave_and_a_grant_again_leave_readers_reading() {
+    let mut w = World::new(42, 3);
+    // t: node 0 grants again after the leave; u: node 0 lowers node 1 not having received it
+    let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
+    for (x, r) in [(t, Role::Read), (u, Role::Write)] {
+        w.share(0, x, 1, r).unwrap();
+        w.share(0, x, 2, Role::Read).unwrap();
+    }
+    w.quiet();
+    let leave = |w: &World, x: Tid| w.db(1).leave(w.party(1), x, osis::SetRoleOpts::default()).unwrap();
+    leave(&w, t);
+    w.quiet();
+    leave(&w, u);
+    let mut v = vec![];
+    for x in [t, u] {
+        w.db(0).set_role(x, w.party(1), Some(Role::Read), osis::SetRoleOpts::default()).unwrap();
+        v.push(w.write(0, x, 0).unwrap());
+    }
+    w.quiet();
+    for j in [0, 2] {
+        let (forks, _) = w.db(j).forks().unwrap();
+        assert!(forks.is_empty(), "node {j}: {forks:?}");
+    }
+    for (x, v) in [(t, v[0]), (u, v[1])] {
+        assert_eq!(w.db(0).grants(x).unwrap().get(&w.party(1)).map(|g| g.role), Some(Role::Read));
+        assert!(!w.pending(2, x));
+        assert_eq!(w.read(2, x, 0), Some(v));
+    }
+}
+
+// promise: fork-side-or-pending
 // As above, but node 0 removed a from y before the fork: a holds no role on y on any side, so y,
 // which node 2 reads by its own grant, is not pending there.
 #[test]
-#[ignore = "issues/pending-reach-counts-past-namings.md"]
 fn what_a_pending_actor_was_removed_from_is_not_pending() {
     let mut w = World::new(38, 3);
     let a = w.mint(0).unwrap();

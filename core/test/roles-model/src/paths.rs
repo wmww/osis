@@ -272,6 +272,8 @@ pub struct Rules {
     /// (finding 14): else the removed node's backdated leave, which no audit reaches, voids its
     /// own role writes ordered after it.
     pub leave_in_question: bool,
+    /// What a self-removal needs of the grant it lowers (spec/validity.md §1.4).
+    pub leave_need: LeaveNeed,
     /// A lowering whose own drops would take its authority is void: it does not apply and drops
     /// nothing (notes/write-path.md §1). False (control `-no-void`): it applies and drops.
     pub self_void: bool,
@@ -390,6 +392,22 @@ pub struct Rules {
     pub answers: Answers,
 }
 
+/// What a self-removal needs of the grant it lowers, where `leave_in_question` puts it in question
+/// there (spec/validity.md §1.4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum LeaveNeed {
+    /// The rule: more than its own value leaves the holder (a timed value leaves nothing), and
+    /// it applies only where the grant meets that just before it (a leave of an absent grant,
+    /// or an unchanged rewrite, applies nothing). A lowering leaving the holder more (a grant
+    /// again over a leave) neither puts it in question nor takes it as a seed; one leaving no
+    /// more (a removal over a backdated leave) does, in the walk and as a seed alike.
+    Above,
+    /// Control `-leave-admin`: admin, as any write that is no may-grant grant or finalize, and it
+    /// applies wherever it does not raise, so a grant again below admin over a leave takes it as
+    /// a seed and is a fork.
+    Admin,
+}
+
 /// What a cut's list, or a valid addendum against the cut, keeps of a delta it names
 /// (spec/validity.md §2.1 Content).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -501,6 +519,7 @@ impl Rules {
             no_own_addendum: true,
             rewrite: true,
             leave_in_question: true,
+            leave_need: LeaveNeed::Above,
             self_void: true,
             audit_held: true,
             stands: true,
@@ -1121,6 +1140,9 @@ pub fn grantable(role: Role, flag: bool) -> Role {
 enum Need {
     Role(Role),
     Flag(Role),
+    /// A self-removal's need at the grant it lowers (`LeaveNeed::Above`): more than its own value
+    /// gives (a role, or what it lets grant, above).
+    Above(Role, Role),
 }
 
 impl Need {
@@ -1129,6 +1151,7 @@ impl Need {
         match self {
             Need::Role(r) => role >= r,
             Need::Flag(r) => grants >= r,
+            Need::Above(r, g) => role > r || grants > g,
         }
     }
 }
@@ -1149,6 +1172,11 @@ pub fn flag_grant(w: &World, i: Id) -> Option<Role> {
 /// `flag_hop`). The key hop is a hop like any: the last where the path has no grant.
 fn need(w: &World, rules: &Rules, i: Id, e: Grant, by_flag: bool) -> Need {
     let hops = rest_of(w, rules, i);
+    if let (LeaveNeed::Above, true, Kind::Grant { role, until, may_grant, .. }) = (rules.leave_need, w.leave(i) && w.sets(i) == Some(e) && !hops.contains(&e), &w.commits[i].kind) {
+        // what it leaves the holder: a timed value ends, so it leaves nothing
+        let u = if until.is_some() { Role::None } else { *role };
+        return Need::Above(u, grantable(u, *may_grant && until.is_none()));
+    }
     match (by_flag, flag_grant(w, i)) {
         (true, Some(_)) if !reads_hop(rules, hops, e) => Need::Role(Role::None),
         (true, Some(r)) if flag_hop(rules, hops, e) => Need::Flag(r),
@@ -1438,6 +1466,10 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
             // `until`) above the grant's
             let old_flag = p.flag.get(&e).copied().unwrap_or(false);
             if leave && new.0 > Role::None && (new.0 > old.0 || (*may_grant && !old_flag) || old.1.is_some_and(|u| new.1.is_none_or(|n| n > u))) {
+                continue;
+            }
+            // `LeaveNeed::Above`: it applies only where the grant gives more than it leaves
+            if leave && rules.leave_need == LeaveNeed::Above && !need(w, rules, i, e, false).met(p.at(e, c.ts), p.grantable_at(e, c.ts)) {
                 continue;
             }
             let restored = p.restored.get(&e).copied().unwrap_or(Role::None).max(p.at(e, c.ts));

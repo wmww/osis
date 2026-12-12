@@ -166,6 +166,9 @@ pub enum Way {
 enum Need {
     Role(Lvl),
     Flag(Lvl),
+    /// A self-removal's at the grant it lowers: that the grant give, or let grant, more than
+    /// its value leaves the holder.
+    Above(Lvl, Lvl),
 }
 
 impl Need {
@@ -173,6 +176,7 @@ impl Need {
         match self {
             Need::Role(r) => role >= r,
             Need::Flag(r) => grants >= r,
+            Need::Above(r, g) => role > r || grants > g,
         }
     }
 }
@@ -262,6 +266,13 @@ impl Item {
     }
     fn rests_on(&self, e: E) -> bool {
         self.rests().any(|h| h == e)
+    }
+    /// A self-removal's need at the grant it lowers (spec/validity.md §1.4): more than its value
+    /// leaves the holder; a value with an `until` leaves nothing.
+    fn leave_need(&self) -> Need {
+        let v = self.value.filter(|v| v.until.is_none());
+        let r = v.map(|v| v.role);
+        Need::Above(r, grantable(r, flag(v.as_ref())))
     }
 }
 
@@ -829,7 +840,7 @@ impl Walk {
     /// ordered before it, resting on its hop, not named, its least need there not met.
     fn seeds_alone(&self, r: Slot, j: Slot) -> bool {
         let (rt, jt) = (self.it(r), self.it(j));
-        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && !self.need(j, true).met(rt.after(), rt.after_grant())
+        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && !self.need(j, rt.e, true).met(rt.after(), rt.after_grant())
     }
 
     /// The seeds of `r`: those by themselves, and with each the other parts of its commit on its
@@ -854,7 +865,7 @@ impl Walk {
             .into_iter()
             .filter(|&j| {
                 let jt = self.it(j);
-                self.seeds_alone(r, j) && (!signed || self.need(j, true).met(self.at(rt.e, jt.key, jt.ts), self.lets(rt.e, jt.key, jt.ts)))
+                self.seeds_alone(r, j) && (!signed || self.need(j, rt.e, true).met(self.at(rt.e, jt.key, jt.ts), self.lets(rt.e, jt.key, jt.ts)))
             })
             .collect();
         let mut out: BTreeSet<Slot> = alone.iter().copied().collect();
@@ -1100,11 +1111,14 @@ impl Walk {
         self.it(r).frontier.as_ref().is_some_and(|f| f.covers(&jt.id.0))
     }
 
-    /// What `j` needs of a grant it rests on (spec/validity.md §1.4): admin; a may-grant grant (`as_flag`:
+    /// What `j` needs of grant `e` it rests on (spec/validity.md §1.4): admin; a may-grant grant (`as_flag`:
     /// applied as one, or not applied and one that may) its role as what the grant lets grant; a
-    /// finalize write.
-    fn need(&self, j: Slot, as_flag: bool) -> Need {
+    /// finalize write; a self-removal, of the grant it lowers, more than it leaves the holder.
+    fn need(&self, j: Slot, e: E, as_flag: bool) -> Need {
         let jt = self.it(j);
+        if jt.leave && jt.e == e && !jt.hops.contains(&e) {
+            return jt.leave_need();
+        }
         match jt.flag_grant().filter(|_| as_flag) {
             Some(r) => Need::Flag(Some(r)),
             None if jt.finalize => Need::Role(Some(Role::Write)),
@@ -1240,8 +1254,9 @@ impl Walk {
                 How::Flag
             }
         };
-        // a self-removal only lowers (spec/permissions.md §2.3 Self-removal)
-        if it.leave && it.value.is_some_and(|n| !old.is_some_and(|o| leaves(&n, &o))) {
+        // a self-removal only lowers, and only where the grant gives more than it leaves
+        // (spec/permissions.md §2.3 Self-removal)
+        if it.leave && (it.value.is_some_and(|n| !old.is_some_and(|o| leaves(&n, &o))) || !it.leave_need().met(self.at(it.e, it.key, it.ts), self.lets(it.e, it.key, it.ts))) {
             return;
         }
         let explicit = how == How::Admin && !it.leave;
@@ -1294,7 +1309,7 @@ impl Walk {
         let alone: Vec<Slot> = before
             .into_iter()
             .filter(|&j| {
-                let n = self.need(j, self.it(j).how.is_none_or(|h| h == How::Flag));
+                let n = self.need(j, lt.e, self.it(j).how.is_none_or(|h| h == How::Flag));
                 droppable(self, j) && !self.listed(l, j) && n.met(restored, rgrant) && !n.met(lt.after(), lt.after_grant())
             })
             .collect();
@@ -1485,7 +1500,8 @@ impl Walk {
         } else {
             self.admin(it) || alive(old.as_ref(), it.ts).is_none() && self.may_grant(it)
         };
-        by && !(it.leave && it.value.is_some_and(|n| !old.is_some_and(|o| leaves(&n, &o))))
+        let cur = alive(old.as_ref(), it.ts);
+        by && !(it.leave && (it.value.is_some_and(|n| !old.is_some_and(|o| leaves(&n, &o))) || !it.leave_need().met(cur, grantable(cur, flag(old.as_ref())))))
     }
 
     /// The lowering whose drops hold part `id` (`None`: not dropped, or a trusted write's seed).

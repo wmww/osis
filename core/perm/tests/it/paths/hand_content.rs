@@ -860,24 +860,29 @@ fn a_second_cut_answers_the_first_cut_of_its_grant() {
 }
 
 // spec/validity.md §2.1 (content): as above, but Z's grant stops giving write before H cuts
-// again (Z leaves, or the grant given back was timed): H's list answers its own cut alone, the
-// first still refusing Z's write. Mutation: any later answering cut answering the first fails it.
+// again (Z leaves and H's cut lists the leave, or the grant given back was timed): H's list
+// answers its own cut alone, the first still refusing Z's write. An unlisted leave H's cut drops
+// (spec/validity.md §1.4: it leaves Z no more than the leave), so it took down the re-grant and
+// answers both. Mutation: any later answering cut answering the first fails it.
 #[test]
 fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
-    for how in ["leave", "until", "timed"] {
+    for how in ["leave", "leave unlisted", "until", "timed"] {
         let mut w = World::new(&[(H, A)]);
         w.grant(H, 1, &[], A, Z, Write, &[]);
         let c0 = w.content(Z, 2, &[], A);
         w.grant(H, 3, &[], A, Z, Gone, &[]);
         let g = w.grant(H, 4, &[], A, Z, Write, &[]);
+        let mut list = vec![c0];
         match how {
-            "leave" => drop(w.grant(Z, 5, &[], A, Z, Gone, &[])),
+            "leave" => list.push(w.grant(Z, 5, &[], A, Z, Gone, &[])),
+            "leave unlisted" => drop(w.grant(Z, 5, &[], A, Z, Gone, &[])),
             "until" => w.set_until(g, 5),
             _ => w.set_until(g, 9),
         }
-        w.grant(H, 6, &[], A, Z, Gone, &[c0]);
+        w.grant(H, 6, &[], A, Z, Gone, &list);
         agree_all(&w, &[]);
-        assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(Content::Invalid), "{how}");
+        let want = if how == "leave unlisted" { Content::Valid(By::Listed) } else { Content::Invalid };
+        assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(want), "{how}");
     }
     // the second cut still answers itself: Z's write after the timed re-grant stands
     let mut w = World::new(&[(H, A)]);

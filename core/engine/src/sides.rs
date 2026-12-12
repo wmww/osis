@@ -478,7 +478,7 @@ impl crate::engine::State {
     }
 
     /// Whether this node holds `a` pending (spec/validity.md §5.2 Pending): an open fork on a thing
-    /// it reads (`shows_fork`), with no side recorded here, reaches `a` (as `forks_reaching`), and
+    /// it reads (`shows_fork`), with no side recorded here, reaches `a` (`pending_reach`), and
     /// `a` is no own thing (the node itself, read through nobody's role). It keeps `a` as one kept
     /// in a blind store (`sync::units::class_of`, `readings_now`), writes nothing there
     /// (`write::check_role`, `may_rotate`, `run_upkeep`, `node_role`) and the API reads nothing
@@ -492,8 +492,26 @@ impl crate::engine::State {
             // open: a fork no longer open (a trusted write drops its R) asks nothing of the user
             let open = (**self.timelines()).clone().forks();
             let undecided: BTreeSet<Tid> = self.forks_held().iter().filter(|(w, h, t)| open.contains(w) && self.sides.get(*w, *h).is_none() && self.shows_fork(t)).map(|f| f.2).collect();
-            Arc::new(if undecided.is_empty() { BTreeSet::new() } else { self.ix.held.reach(&undecided) })
+            Arc::new(if undecided.is_empty() { BTreeSet::new() } else { self.pending_reach(&undecided) })
         }).contains(a)
+    }
+
+    /// `from` and each thing a thing so reached holds a role on now, in this node's reading or on
+    /// a side of the forks reaching it (spec/validity.md §5.2 Pending): `Held::reach` stepping
+    /// only along roles held, so a naming removed on every side, or never valid, reaches nothing.
+    /// The steps read the rosters they cross, so the memo holding it moves with them.
+    fn pending_reach(&self, from: &BTreeSet<Tid>) -> BTreeSet<Tid> {
+        let holds = |x: &Tid, y: &Tid| roles_on(self, self.timelines(), y).contains_key(x) || self.side_walks(&self.forks_reaching(y)).iter().any(|w| roles_on(self, w, y).contains_key(x));
+        let mut out = BTreeSet::new();
+        let mut stack: Vec<Tid> = from.iter().copied().collect();
+        while let Some(x) = stack.pop() {
+            if !out.insert(x) {
+                continue;
+            }
+            let next: Vec<Tid> = self.ix.held.mint_admin_of(&x).chain(self.ix.held.named_on(&x)).copied().collect();
+            stack.extend(next.into_iter().filter(|y| !out.contains(y) && holds(&x, y)));
+        }
+        out
     }
 
     /// Whether this node shows a fork on `target` (the `fork` notification, `osis::forks`) and,

@@ -1470,9 +1470,10 @@ pub fn fork_among(w: &World, rules: &Rules, v: &View, rd: &Reading, parts: &[Id]
         let rec = if w.is_record(e) { (Role::Admin, None) } else { (Role::None, None) };
         alive(r.hist.get(&e).and_then(|h| h.iter().rev().find(|(x, _)| *x < k)).map_or(rec, |x| x.1), k.0)
     };
-    // a key lowering its own grant needs only to hold it (K4)
+    // a key lowering its own grant needs only to hold it (K4); a thing leaving by itself, its
+    // key hop alone
     let own_hop = |i: Id| w.well(i) && w.leave(i) && w.rests(i).is_empty() && w.sets(i) == Some(w.key_hop(i));
-    let held = |i: Id| readings.iter().any(|r| r.applied.contains(&i) || (own_hop(i) && at(r, w.key_hop(i), w.key(i)) > Role::None) || (!w.rests(i).is_empty() && (!w.hops(i).is_empty() || w.commits[i].on == w.commits[i].author) && w.rests(i).iter().all(|&e| at(r, e, w.key(i)) == Role::Admin)));
+    let held = |i: Id| readings.iter().any(|r| r.applied.contains(&i) || (own_hop(i) && at(r, w.key_hop(i), w.key(i)) > Role::None) || (!w.rests(i).is_empty() && (!w.hops(i).is_empty() || w.commits[i].on == w.commits[i].author || w.leave(i)) && w.rests(i).iter().all(|&e| at(r, e, w.key(i)) == Role::Admin)));
     let illegit: Set = involved.iter().copied().filter(|&i| !held(i)).collect();
     let gains = illegit.iter().copied().filter(|i| parts.contains(i) || (rd.applied.contains(i) && !o.applied.contains(i))).collect();
     Fork { involved, illegit, gains }
@@ -2115,6 +2116,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-exempt" => Rules { exempt_chain: true, ..f },
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },
+        "-leave-admin" => Rules { leave_need: LeaveNeed::Admin, ..f },
         "-audit-applied" => Rules { audit_held: false, ..f },
         "-key-order" => Rules { key_order: true, ..f },
         "-no-flag" => Rules { flag_check: false, ..f },
@@ -2144,7 +2146,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
 
 /// A small world of admins removing and granting each other on A (H its mint): `n` commits, each
 /// by a random party at a random `ts`, one in four carrying two or three grant writes on distinct
-/// holders (`tiny_commit`), each setting a random party's grant to admin (untimed, or one in three
+/// holders, the author's own among them (a self-removal: `tiny_commit`), each setting a random party's grant to admin (untimed, or one in three
 /// until two ticks on) or none, listing each earlier write with probability one half.
 pub fn tiny(i: u64, n: usize) -> World {
     let mut rng = Rng::thread(0x701d, i as usize);
@@ -2176,7 +2178,8 @@ fn tiny_commit(w: &mut World, rng: &mut Rng, n: usize, t1: bool, part: impl Fn(T
         let h = parties[rng.below(5)];
         let list: Vec<Id> = (0..w.commits.len()).filter(|_| rng.below(2) == 0).collect();
         let kind = part(h, rng, ts);
-        if s != h && !holders.contains(&h) {
+        // the author's own grant on A is a self-removal (applying only where it lowers)
+        if !holders.contains(&h) {
             holders.push(h);
             let fin = matches!(kind, Kind::Grant { finalize: true, .. });
             parts.push(if fin { kind } else { kind.listing(list.iter().collect()) });
@@ -2383,6 +2386,8 @@ pub struct Tiny {
     pub w: World,
     pub v: View,
     pub recv: Vec<Vec<Id>>,
+    /// Drawn under `Honesty::Writers`.
+    pub honest_writers: bool,
 }
 
 /// Which small worlds: `tiny`, `tiny_flags` or `tiny_detached`, and how honest their writers
@@ -2412,14 +2417,15 @@ impl TinyMode {
 pub enum Honesty {
     /// Each writer received every commit made before it; lists are drawn at random.
     None,
-    /// Each writer received its own earlier commits and each other earlier commit with
-    /// probability one half, in the order made, and every lowering's list is the writers' rule's
+    /// Each writer received its own earlier commits, what it received before, and each other
+    /// earlier commit with probability one half, in the order made, and every lowering's list is the writers' rule's
     /// over that (`writers_list`); the world is otherwise the one `None` gives.
     Lists,
-    /// As `Lists`, with honest writers: a commit is stamped after everything its writer received
-    /// (a clock never behind what it saw: one drawn earlier moves later, its `until`s with it), and
-    /// is kept only where its writer's own walk over what it received applies it (its lowerings
-    /// trusted there, with their lists). A writer receives only commits kept.
+    /// As `Lists`, with honest writers: a commit is stamped after
+    /// everything its writer received (a clock never behind what it saw: one drawn earlier moves
+    /// later, its `until`s with it), and is kept only where its writer's own walk over what it
+    /// received, trusting its own earlier lowerings, applies it both before and after trusting its
+    /// lowerings (with their lists). A writer receives only commits kept.
     Writers,
 }
 
@@ -2432,10 +2438,15 @@ pub fn tiny_world(i: u64, mode: TinyMode, rules: &Rules) -> Tiny {
     if mode.honest != Honesty::None {
         let mut rng = Rng::thread(0x4e57, i as usize);
         let mut kept: Vec<Id> = vec![];
+        // what each writer received so far: a writer forgets nothing it received
+        let mut seen: BTreeMap<Thing, Set> = BTreeMap::new();
         let cids: Vec<Id> = (0..w.commits.len()).filter(|&k| w.cid(k) == k).collect();
         for cid in cids {
             let parts: Vec<Id> = (cid..w.commits.len()).take_while(|&k| w.cid(k) == cid).collect();
-            let got: Vec<Id> = kept.iter().copied().filter(|&j| w.commits[j].author == w.commits[cid].author || rng.below(2) == 0).collect();
+            let author = w.commits[cid].author;
+            let had = seen.entry(author).or_default();
+            let got: Vec<Id> = kept.iter().copied().filter(|&j| had.contains(&j) || w.commits[j].author == author || rng.below(2) == 0).collect();
+            had.extend(got.iter().copied());
             // an honest clock is never behind what its writer saw: the commit moves later, its
             // `until`s with it
             let floor = got.iter().map(|&j| w.commits[j].ts + 1).max().unwrap_or(0);
@@ -2456,11 +2467,17 @@ pub fn tiny_world(i: u64, mode: TinyMode, rules: &Rules) -> Tiny {
                     w.edit(r, |k| k.listing(f));
                 }
             }
+            // the writer reads trusting its own earlier lowerings, and writes only what that
+            // reading applies, before it trusts the new lowerings and after
             let honest = mode.honest == Honesty::Lists || {
-                let lows: Set = parts.iter().copied().filter(|&r| rules.lowering(&w, r).is_some() && !w.leave(r)).collect();
-                let v = View { held: got.iter().chain(&parts).copied().collect(), trust: lows };
-                let rd = judge(&w, rules, &v);
-                parts.iter().all(|r| rd.applied.contains(r)) && rd.void.is_empty()
+                let low = |r: &Id| rules.lowering(&w, *r).is_some() && !w.leave(*r);
+                let mine: Set = got.iter().copied().filter(|j| w.commits[*j].author == author && low(j)).collect();
+                let held: Set = got.iter().chain(&parts).copied().collect();
+                let applies = |trust: Set| {
+                    let rd = judge(&w, rules, &View { held: held.clone(), trust });
+                    parts.iter().all(|r| rd.applied.contains(r)) && rd.void.is_empty()
+                };
+                applies(mine.clone()) && applies(mine.iter().chain(parts.iter().filter(|r| low(r))).copied().collect())
             };
             if honest {
                 kept.extend(&parts);
@@ -2474,11 +2491,11 @@ pub fn tiny_world(i: u64, mode: TinyMode, rules: &Rules) -> Tiny {
     }
     let mut v = View::all(&w);
     // (a write below admin: the same worlds under every `Until`)
-    let lows: Vec<Id> = (0..w.commits.len()).filter(|&k| w.lowers(k).is_some()).collect();
+    let lows: Vec<Id> = (0..w.commits.len()).filter(|&k| w.lowers(k).is_some() && !w.leave(k)).collect();
     if i % 3 == 0 && !lows.is_empty() {
         v.trust.insert(lows[(i / 3) as usize % lows.len()]);
     }
-    Tiny { w, v, recv }
+    Tiny { w, v, recv, honest_writers: mode.honest == Honesty::Writers }
 }
 
 /// The commits of `recv` resting on lowering `r`'s grant, its own commit's parts aside.
@@ -2784,13 +2801,21 @@ pub fn tiny_check(i: u64, t: &Tiny, rules: &Rules, st: &mut TinyStats) {
     *st.checked.entry("reach: a node signed by a granted key").or_default() += n(&node_key) + rd.valid.iter().filter(|&&j| node_key(j)).count() as u64;
     *st.checked.entry("reach: through A").or_default() += n(&|j| w.commits[j].path == [A]) + rd.valid.iter().filter(|&&j| w.commits[j].path == [A]).count() as u64;
     *st.checked.entry("reach: key drops").or_default() += rd.dropped.iter().filter(|j| rd.dropper.get(j).is_some_and(|&d| w.sets(d).is_some_and(|e| is_key(e.0)))).count() as u64;
+    // a lowering after a leave of its grant that it does not list (a grant again, or a removal
+    // not having received the leave)
+    let over_leave = |r: Id| candidate(w, rules, r) && v.held.iter().any(|&j| w.leave(j) && w.sets(j) == w.sets(r) && w.key(j) < w.key(r) && rd.ever.contains(&j) && !w.in_frontier(r, j));
+    *st.checked.entry("reach: a lowering over an unlisted leave").or_default() += n(&over_leave);
     let keys = unright_key_writes(w, &rd);
     st.hit("key right", true, !keys.is_empty(), i, w, || format!("key grants {keys:?} made with no right"));
     // a node not trusting the lowering reads by the walk, each lowering judged once: a commit it
     // keeps past one is its failure only where the node is not shown that lowering as a fork
     // (W10); shown, it is counted
     let kept = unaudited_key_commits(w, &rd);
-    let shown = if kept.is_empty() { vec![] } else { forks(w, rules, v) };
+    let shown = forks(w, rules, v);
+    // a self-removal rests on no authority but its holder's own, so it is never what a fork
+    // stands on: each fork has a seed that is no self-removal of its grant
+    let leave_only: Vec<Id> = shown.iter().copied().filter(|&r| seeds(w, rules, v, &Set::from([r])).keys().all(|&j| w.leave(j) && w.sets(j) == w.sets(r))).collect();
+    st.hit(if t.honest_writers { "leave fork" } else { "leave fork, dishonest" }, t.honest_writers, !leave_only.is_empty(), i, w, || format!("forks {leave_only:?} have no seed but self-removals of their grant"));
     let (told, kept): (Vec<_>, Vec<_>) = kept.into_iter().partition(|(_, l)| shown.contains(l));
     st.hit("key audited", true, !kept.is_empty(), i, w, || format!("(commit, lowering) {kept:?}: commits show past a lowering of their key's grant, unlisted, no fork shown"));
     st.hit("key unaudited, shown", false, !told.is_empty(), i, w, || format!("(commit, lowering) {told:?}: commits show past a lowering of their key's grant shown as a fork"));
@@ -2806,7 +2831,7 @@ pub fn shrink_world(t: &Tiny, fails: &dyn Fn(&Tiny) -> bool) -> Tiny {
             let m = |s: &Set| s.iter().filter_map(|i| map.get(i).copied()).collect::<Set>();
             let v2 = View { held: m(&t.v.held), trust: m(&t.v.trust) };
             let recv = keep.iter().map(|&j| t.recv[j].iter().filter_map(|i| map.get(i).copied()).collect()).collect();
-            let t2 = Tiny { w: w2, v: v2, recv };
+            let t2 = Tiny { w: w2, v: v2, recv, honest_writers: t.honest_writers };
             if fails(&t2) {
                 t = t2;
                 continue 'step;

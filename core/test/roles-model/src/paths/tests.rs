@@ -777,6 +777,52 @@ fn a_backdated_leave_undoes_nothing_the_removed_node_made() {
     assert!(rd.applied.contains(&leave) && !rd.applied.contains(&down) && rd.role(N5, A) == Gone);
 }
 
+/// A leave and a grant again in any order: B holds
+/// read (or write) on A and leaves; H, not listing the leave, grants B read again, lowers B to
+/// read or removes B. A self-removal needs of the grant it lowers only more than it leaves the
+/// holder (`LeaveNeed::Above`): a grant again leaving B more neither puts the leave in question
+/// nor takes it as a seed, and a removal over it drops it in the walk as a trusted write's seeds
+/// do, so trusting H's write changes nothing and nothing is a fork. Control `-leave-admin`: each
+/// is a fork.
+#[test]
+fn a_leave_and_a_grant_again_in_any_order_are_no_fork() {
+    for (was, then) in [(Role::Read, Role::Read), (Write, Role::Read), (Write, Gone), (Role::Read, Write)] {
+        let mut w = account();
+        w.grant(H, 1, &[], A, B, was, &[]);
+        let leave = w.grant(B, 2, &[], A, B, Gone, &[]);
+        let r = w.grant(H, 3, &[], A, B, then, &[]);
+        assert!(w.leave(leave) && Rules::fixed().lowering(&w, r).is_some());
+        let (rd, trusting) = (fixed(&w, &[]), fixed(&w, &[r]));
+        assert!(rd.applied == trusting.applied && rd.roles == trusting.roles, "{was:?} {then:?}");
+        assert!(rd.applied.contains(&r) && rd.role(B, A) == then);
+        assert!(forks(&w, &Rules::fixed(), &View::all(&w)).is_empty(), "{was:?} {then:?}");
+        let admin = Rules { leave_need: LeaveNeed::Admin, ..Rules::fixed() };
+        assert_eq!(forks(&w, &admin, &View::all(&w)), vec![r], "{was:?} {then:?}");
+    }
+}
+
+/// A removed writer backdates its own leave before the content it wrote, which the removal lists:
+/// the removal leaves B no more than the leave does, so it puts the leave in question and, unlisted, drops
+/// it: the content stays at every node and nothing is a fork. Control `-leave-admin` (the leave
+/// needs admin, which B's grant as restored never gave): no audit reaches the leave, so the
+/// content falls at a node trusting nothing and the removal is a fork.
+#[test]
+fn a_backdated_leave_of_a_writer_undoes_nothing_listed() {
+    let mut w = account();
+    w.grant(H, 1, &[], A, B, Write, &[]);
+    let c = w.content(B, 3, &[A], T1);
+    let r = w.grant(H, 6, &[], A, B, Gone, &[c]);
+    let leave = w.grant(B, 2, &[], A, B, Gone, &[]);
+    for t in [&[][..], &[r]] {
+        let rd = fixed(&w, t);
+        assert!(rd.valid.contains(&c) && !rd.applied.contains(&leave) && rd.applied.contains(&r), "{t:?} {rd:?}");
+    }
+    assert!(forks(&w, &Rules::fixed(), &View::all(&w)).is_empty());
+    let admin = Rules { leave_need: LeaveNeed::Admin, ..Rules::fixed() };
+    assert!(!judge(&w, &admin, &View::all(&w)).valid.contains(&c));
+    assert_eq!(forks(&w, &admin, &View::all(&w)), vec![r]);
+}
+
 // ---- The searches (properties: every roles-model gate selects them, and nothing else can move them) ----
 
 fn assert_holds(st: &Stats, what: &str) {
@@ -2283,7 +2329,7 @@ fn keyed(w: &World) -> Reading {
 fn tiny_gates(w: &World, trust: &[Id]) {
     let mut st = TinyStats::default();
     let recv = (0..w.commits.len()).map(|k| (0..w.cid(k)).collect()).collect();
-    tiny_check(0, &Tiny { w: w.clone(), v: View::all(w).trusting(trust), recv }, &Rules::fixed(), &mut st);
+    tiny_check(0, &Tiny { w: w.clone(), v: View::all(w).trusting(trust), recv, honest_writers: false }, &Rules::fixed(), &mut st);
     assert!(st.failures() == 0, "{:?} {:?}", st.fails, st.first);
 }
 
@@ -2355,7 +2401,7 @@ fn a_link_key_used_after_redemption_keeps_nothing_past_the_sharers_removal() {
 fn tiny_gates_under(w: &World, trust: &[Id], rules: &Rules) -> TinyStats {
     let mut st = TinyStats::default();
     let recv = (0..w.commits.len()).map(|k| (0..w.cid(k)).collect()).collect();
-    tiny_check(0, &Tiny { w: w.clone(), v: View::all(w).trusting(trust), recv }, rules, &mut st);
+    tiny_check(0, &Tiny { w: w.clone(), v: View::all(w).trusting(trust), recv, honest_writers: false }, rules, &mut st);
     st
 }
 
@@ -2369,12 +2415,13 @@ fn tiny_gates_under(w: &World, trust: &[Id], rules: &Rules) -> TinyStats {
 /// - `neither`: as `unseen`, H lists nothing.
 /// - `multi`: a link for many (no leave part): R2 at 3 unseen, R1 at 4 listed.
 /// The rule (`Drops::Commit`): R2's grant falls and its leave with it (one commit's parts on LK),
-/// so R1's grant applies: R1 holds LK, as today's walk has it. Control `-part-drops`: in `unseen`
-/// and `backdated`, at a node not trusting the removal, R2's leave stands (its need at L's grant,
-/// admin, was never met there), so R1's grant finds L's grant gone and nobody holds LK; a node
-/// trusting it seeds the leave too (a seed asks only that the removal's value not meet the need)
-/// and gives R1 LK: the nodes read differently by trust. The other worlds read alike under both
-/// readings and trust.
+/// so R1's grant applies: R1 holds LK, as today's walk has it. Control `-part-drops` with
+/// `-leave-admin`: in `unseen` and `backdated`, at a node not trusting the removal, R2's leave
+/// stands (its need at L's grant, admin, was never met there), so R1's grant finds L's grant gone
+/// and nobody holds LK; a node trusting it seeds the leave too (a seed asks only that the
+/// removal's value not meet the need) and gives R1 LK: the nodes read differently by trust. Under
+/// the leave's own need (`LeaveNeed::Above`) the removal puts R2's leave in question either way.
+/// The other worlds read alike under every reading and trust.
 #[test]
 fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed() {
     type Want = (Role, Role);
@@ -2405,13 +2452,13 @@ fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed(
         add("multi", Some(3), 4, &|a, _| a.to_vec(), false, (read, Gone), (read, Gone));
         out
     };
-    let readings = [Drops::Commit, Drops::Part];
+    let readings = [(Drops::Commit, LeaveNeed::Above), (Drops::Part, LeaveNeed::Above), (Drops::Commit, LeaveNeed::Admin), (Drops::Part, LeaveNeed::Admin)];
     for (name, w, end, fixed_want, fair) in &worlds {
-        for ln in readings {
-            let rules = Rules { drops: ln, ..Rules::fixed() };
+        for (ln, need) in readings {
+            let rules = Rules { drops: ln, leave_need: need, ..Rules::fixed() };
             for t in [&[][..], &[*end]] {
                 let rd = judge(w, &rules, &View::all(w).trusting(t));
-                let want = if ln == Drops::Part && t.is_empty() { *fixed_want } else { *fair };
+                let want = if ln == Drops::Part && need == LeaveNeed::Admin && t.is_empty() { *fixed_want } else { *fair };
                 assert_eq!((rd.role(R1, LK), rd.role(R2, LK), rd.role(L, LK)), (want.0, want.1, Gone), "{name} {ln:?} trust {t:?}: {rd:?}");
                 assert!(rd.applied.contains(end), "{name} {ln:?}");
                 let st = tiny_gates_under(w, t, &rules);
@@ -3934,27 +3981,31 @@ fn a_counter_removal_changing_nothing_is_not_told() {
 }
 
 /// H removes Z listing nothing, grants Z write again, and Z's grant then stops giving it (Z
-/// leaves, or the grant H gave back was timed and ran out) before H removes Z again listing
-/// Z's first write: H read that write invalid, so its list answers its own cut alone (the first
-/// cut still refusing it). Where the re-grant still stood untimed, the second cut answers both.
+/// leaves and H's second removal lists the leave, or the grant H gave back was timed and ran out)
+/// before H removes Z again listing Z's first write: H read that write invalid, so its list
+/// answers its own cut alone (the first cut still refusing it). Where the re-grant still stood
+/// untimed, the second cut answers both; so too where Z's leave is unlisted, since the removal
+/// drops it (it leaves Z no more than the leave: `LeaveNeed::Above`).
 #[test]
 fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
-    for how in ["leave", "until", "timed", "stood"] {
+    for how in ["leave", "leave unlisted", "until", "timed", "stood"] {
         let mut w = World::new(&[(H, A)]);
         w.grant(H, 1, &[], A, Z, Write, &[]);
         let c0 = w.content(Z, 2, &[], A);
         w.grant(H, 3, &[], A, Z, Gone, &[]);
         let g = w.grant(H, 4, &[], A, Z, Write, &[]);
+        let mut list = vec![c0];
         match how {
-            "leave" => drop(w.grant(Z, 5, &[], A, Z, Gone, &[])),
+            "leave" => list.push(w.grant(Z, 5, &[], A, Z, Gone, &[])),
+            "leave unlisted" => drop(w.grant(Z, 5, &[], A, Z, Gone, &[])),
             "until" => w.set_until(g, 5),
             "timed" => w.set_until(g, 9),
             _ => {}
         }
         let before = fixed(&w, &[]);
         assert_eq!(before.valid.contains(&c0), how == "stood", "{how}: {before:?}");
-        w.grant(H, 6, &[], A, Z, Gone, &[c0]);
+        w.grant(H, 6, &[], A, Z, Gone, &list);
         let rd = fixed(&w, &[]);
-        assert_eq!(rd.valid.contains(&c0), how == "stood", "{how}: {rd:?}");
+        assert_eq!(rd.valid.contains(&c0), ["stood", "leave unlisted"].contains(&how), "{how}: {rd:?}");
     }
 }

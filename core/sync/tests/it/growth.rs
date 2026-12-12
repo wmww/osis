@@ -1164,10 +1164,9 @@ fn a_thing_leaving_goes_while_its_mint_admins_unit_stays() {
 
 // spec/sync-judgement.md §4 (Restart and forgetting: an own entry logs a commit held here),
 // spec/sync-set.md §3 (Nothing of R stays), spec/history.md §12 (A released thing): node 0 mints a
-// thing T with its account D as admin, held from D, writes it, grants D admin on it by a grant
-// write and releases it. T's commits whose every part is on T (its value, the grant) are
-// forgotten, and no own entry of one stays under any unit; the minting, with its part on D's
-// `holds.0`, stays held.
+// thing T with its account D as admin, held from D, writes two of its aspects in two commits and
+// releases it. T's commits whose every part is on T (the two writes) are forgotten, and no own
+// entry of one stays under any unit; the minting, with its part on D's `holds.0`, stays held.
 #[test]
 fn a_released_things_forgotten_commits_leave_no_own_entry() {
     use osis_schema::core_types::HOLDS;
@@ -1178,7 +1177,9 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
         let mut m = Mutation::new();
         m.set(t, &value_ak(), &Value::Str("new".into())).unwrap();
         e.commit(m).unwrap();
-        e.grant(&t, &d, &grant(Role::Admin)).unwrap();
+        let mut m = Mutation::new();
+        m.set(t, &Ak::new("u:w.0").unwrap(), &Value::Str("other".into())).unwrap();
+        e.commit(m).unwrap();
         t
     });
     w.run();
@@ -1201,7 +1202,7 @@ fn a_released_things_forgotten_commits_leave_no_own_entry() {
     w.run();
     assert!(w.engine(0).core.created(&t).is_none(), "released");
     let forgotten: Vec<_> = logged.iter().filter(|(c, _)| w.engine(0).header(c).is_none()).collect();
-    assert!(forgotten.len() >= 2, "t's value and grant forgotten: {forgotten:?} of {logged:?}");
+    assert!(forgotten.len() >= 2, "t's two writes forgotten: {forgotten:?} of {logged:?}");
     assert!(forgotten.len() < logged.len(), "the minting stays: {logged:?}");
     for (c, b) in forgotten {
         let naming = w.store(0).naming(b).unwrap();
