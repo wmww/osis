@@ -964,9 +964,14 @@ pub struct Opens {
     founded: osis_base::memo::StampedSet<Tid>,
     /// `founds` per thing of `may_found` and `founded` (`founding` acts on it).
     founding: Option<osis_base::memo::Verdicts<Tid, bool>>,
-    /// Sharing points whose heads heard (`Conn::heard`) moved by a connection going: handed to
-    /// the engine at the next tick.
-    heard_touched: BTreeSet<Tid>,
+    /// Stamped per P as a connection's head heard of P (`Conn::heard`) moves.
+    heard_at: osis_base::memo::Stamps,
+    /// The sharing points some connection heard a head of.
+    heard_points: osis_base::memo::StampedSet<Tid>,
+    /// The heads of each P as last handed to `Holds::hear_heads` (none: none).
+    handed: osis_base::memo::Stamped<Tid, Vec<osis_blob::WireHead>>,
+    /// `heads_heard` per P of `heard_points` and `handed` (`hand_heard` acts on it).
+    hearing: Option<osis_base::memo::Verdicts<Tid, Vec<osis_blob::WireHead>>>,
     /// Per sharing point, the units it covers here: a stub's thing unit in the stub class, any
     /// other as its holding needs.
     covered: BTreeMap<Tid, BTreeSet<Unit>>,
@@ -1042,6 +1047,7 @@ pub struct Opens {
 impl Default for Opens {
     fn default() -> Opens {
         let (may_found, founded) = (osis_base::memo::StampedSet::default(), osis_base::memo::StampedSet::default());
+        let (heard_points, handed) = (osis_base::memo::StampedSet::default(), osis_base::memo::Stamped::named("opens: heads handed"));
         Opens {
             records: BTreeMap::new(),
             shreds: None,
@@ -1056,7 +1062,10 @@ impl Default for Opens {
             may_found: may_found.clone(),
             founded: founded.clone(),
             founding: Some(osis_base::memo::Verdicts::new("opens: kept units at readers", 0, may_found.feed(), may_found.removals()).also(founded.feed(), founded.removals())),
-            heard_touched: BTreeSet::new(),
+            heard_at: osis_base::memo::Stamps::named("opens: heads heard"),
+            heard_points: heard_points.clone(),
+            handed: handed.clone(),
+            hearing: Some(osis_base::memo::Verdicts::new("opens: heads handed", 0, heard_points.feed(), heard_points.removals()).also(handed.feed(), handed.removals())),
             covered: BTreeMap::new(),
             log: HeldLog::default(),
             held: BTreeMap::new(),
@@ -1787,7 +1796,12 @@ impl Opens {
     pub fn closed(&mut self, conn: ConnId, moved: &mut Vec<Moved>) {
         self.release(conn, moved);
         if let Some(c) = self.conns.remove(&conn) {
-            self.heard_touched.extend(c.heard.into_keys());
+            for p in c.heard.keys() {
+                self.heard_at.wrote(p, true);
+                if !self.conns.values().any(|k| k.heard.contains_key(p)) {
+                    self.heard_points.remove(p);
+                }
+            }
         }
     }
 
@@ -2051,9 +2065,7 @@ impl Opens {
             self.moved_naming(ctx, s, now, shreds.contains(&s), moved);
         }
         self.follow_wanted(ctx);
-        for p in std::mem::take(&mut self.heard_touched) {
-            self.hear_heads(ctx, p);
-        }
+        self.hand_heard(ctx);
         for p in due.points {
             self.work.creds += 1;
             let now = ctx.holds.creds(&p);
@@ -2606,8 +2618,10 @@ impl Opens {
                 if let Some(c) = self.conns.get_mut(&conn) {
                     c.heard.insert(p, head);
                     c.heard_new.insert(p);
+                    self.heard_at.wrote(&p, true);
+                    self.heard_points.insert(p);
                 }
-                self.hear_heads(ctx, p);
+                self.hand_heard(ctx);
             }
             (Req::Head { p }, _) => {
                 if let Some(c) = self.conns.get_mut(&conn) {
@@ -2621,15 +2635,35 @@ impl Opens {
         }
     }
 
-    /// Hands the engine the heads of P each connection's source last answered (`Conn::heard`).
-    fn hear_heads(&mut self, ctx: &mut Ctx, p: Tid) {
+    /// The heads of P each connection's source last answered (`Conn::heard`), each once: a pure
+    /// function of `heard_at`'s stamps. O(connections).
+    fn heads_heard(&self, p: &Tid) -> Vec<osis_blob::WireHead> {
+        osis_base::costs::count("opens: heads heard judged", 1);
+        self.heard_at.read(p);
         let mut heads: Vec<osis_blob::WireHead> = Vec::new();
-        for h in self.conns.values().filter_map(|c| c.heard.get(&p)) {
+        for h in self.conns.values().filter_map(|c| c.heard.get(p)) {
             if !heads.contains(h) {
                 heads.push(h.clone());
             }
         }
-        ctx.holds.hear_heads(&p, heads);
+        heads
+    }
+
+    /// Hands the engine the heads heard of each P where they differ from those last handed
+    /// (`heads_heard`, `handed`).
+    fn hand_heard(&mut self, ctx: &mut Ctx) {
+        let Some(mut table) = self.hearing.take() else { return };
+        let due = table.due(self, |o, p| o.heard_points.contains(p) || o.handed.contains_key(p), |o, p| o.heads_heard(p), |o, p, v| o.handed.get(p).map_or(v.is_empty(), |h| h == v));
+        for p in due {
+            let heads = table.verdict(&p).unwrap_or_default();
+            if heads.is_empty() {
+                self.handed.remove(&p);
+            } else {
+                self.handed.insert(p, heads.clone());
+            }
+            ctx.holds.hear_heads(&p, heads);
+        }
+        self.hearing = Some(table);
     }
 
     /// Whether both sides state P open on `conn` (spec/sync-opens.md §4 The rule: P is shared

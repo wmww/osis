@@ -2541,6 +2541,41 @@ fn route_heads(p: &mut Pair, mut f: impl FnMut(bool, &Msg) -> bool) -> usize {
     n
 }
 
+/// `a` reads `n` units behind `b`'s head of each, which `b` answers Head of; their routes run,
+/// every Head answered: the heads heard judged, and the units whose heads `a` heard.
+fn heads_heard_of(n: u8) -> (u64, usize) {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    for i in 0..n {
+        a.table.set(sid(i), Some(reader(&s0, &[])));
+        b.table.set(sid(i), Some(reader(&s1, &[])));
+        b.table.heads_answered.insert(sid(i));
+    }
+    let mut p = Pair::new(a, b, account(1), account(2));
+    osis_base::costs::take();
+    let mut asked = BTreeSet::new();
+    route_with(&mut p, |by_a, _, m| match m {
+        Msg::Head { id, .. } if by_a => {
+            asked.insert(id);
+            Some(m)
+        }
+        Msg::Error { id, .. } if !by_a && asked.remove(&id) => Some(Msg::HeadReply { id, head: osis_blob::WireHead { sync: vec![(s1.sync.verifying_key(), Vec::new())], write: Vec::new() } }),
+        m => Some(m),
+    });
+    let judged = osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "opens: heads heard judged").map(|(.., n)| n).sum();
+    (judged, p.a.table.heard.values().filter(|h| !h.is_empty()).count())
+}
+
+// spec/sync-opens.md §5 (Testing; the heads heard handed to the engine, `Engine::hear_heads`): a
+// Head answer judges the heads heard of its own point alone: as many judgements per head heard at
+// n and 10n points.
+#[test]
+fn a_head_heard_judges_its_own_point_alone() {
+    let ((small, a), (large, b)) = (heads_heard_of(5), heads_heard_of(50));
+    assert_eq!((a, b), (5, 50), "every head heard");
+    assert!(small > 0 && large == 10 * small, "{small} judged at n, {large} at 10n");
+}
+
 // spec/sync-opens.md §5 (Testing: Head is owed while the record holds the peer's HeadMoved of P):
 // a reader whose own secrets derive its head tests no claim key, and toward a peer holding none
 // of its epochs holds no open; told the peer's head moved, it asks Head (failed: it never asked,
