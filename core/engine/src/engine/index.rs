@@ -856,7 +856,7 @@ pub(crate) fn parse_head(v: &[u8]) -> Result<(RecordHead, &[u8])> {
             }
         };
         let role = Role::ALL.get(<usize as From<u8>>::from((flags >> 2) & 7).wrapping_sub(1)).copied();
-        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, setting, role, keysets, superseded_by: BTreeSet::new(), strips: flags & 128 != 0 });
+        dropped.insert(a, super::Dropped { covered_by, why: if flags & 1 != 0 { super::DropFor::Cover } else if flags & 64 != 0 { super::DropFor::Invalid } else if flags & 2 != 0 { super::DropFor::Destroyed } else { super::DropFor::Other }, peer_delete_from, dated, setting, role, keysets, superseded: false, strips: flags & 128 != 0 });
     }
     let (mut stripped, mut own_live) = (BTreeSet::new(), BTreeSet::new());
     for _ in 0..r.u32()? {

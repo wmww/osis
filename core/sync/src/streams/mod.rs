@@ -499,6 +499,28 @@ impl Streams {
         }
     }
 
+    /// A held ephemeral part fell on a thing of each of `units` (`Engine::take_refetch`): each
+    /// stream carrying one asks the peer's live ephemeral entries again (a Pull with
+    /// `ephemeral`), so what the fallen part superseded comes back from any holder
+    /// (spec/sync-compaction.md §2 Superseded parts, §1 A snapshot turning invalid).
+    pub fn ephemeral_again(&mut self, cx: &mut Cx, sessions: &mut Sessions, opens: &Opens, units: &BTreeSet<Unit>, reported: &mut Vec<Reported>) {
+        product(cx, sessions, opens, reported, |ctx| {
+            let conns: Vec<ConnId> = self.pull.keys().copied().filter(|c| ctx.shared.members(*c).keys().any(|s| units.contains(s))).collect();
+            for conn in conns {
+                if let Some(p) = self.pull.get_mut(&conn) {
+                    p.ask_ephemeral();
+                }
+                self.run(ctx, conn);
+                self.track(ctx, conn);
+            }
+        });
+    }
+
+    /// The units some stream carries.
+    pub fn units(&self, opens: &Opens) -> BTreeSet<Unit> {
+        self.pull.keys().flat_map(|c| opens.members(*c).keys().copied()).collect()
+    }
+
     /// Wants a Pull from the stream's cursor on `conn` though nothing else is due, sent once any
     /// under way ends (a complete pass, spec/sync-status.md §1; spec/keys.md §14 Re-seal).
     pub fn again(&mut self, ctx: &mut Ctx, conn: ConnId) {

@@ -1148,6 +1148,7 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     let mut fresh = false;
     let current = tx.core.current_sessions();
     let mut falls: Vec<(Tid, Ak)> = Vec::new();
+    let mut memory_falls: Vec<(Tid, Ak)> = Vec::new();
     for (id, now) in news {
         let Some(m) = tx.core.st.ix.commits.get(&id) else { continue };
         let h = m.header.clone();
@@ -1173,6 +1174,9 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                     // a held part's fall: one missing here (a release's) marks nothing
                     if m.holds(ai) {
                         falls.push((x.tid, x.ak.clone()));
+                        if m.view.memory {
+                            memory_falls.push((x.tid, x.ak.clone()));
+                        }
                     }
                 }
                 if x.ak.as_str() == "secrets.0" {
@@ -1192,6 +1196,9 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     drop(judge_span);
     for (t, ak) in falls {
         crate::sync::falls::fell(tx, &t, &ak)?;
+    }
+    for (t, ak) in memory_falls {
+        crate::retention::memory::fell(tx, &t, &ak);
     }
     // an own write of the current sessions fell: later writes go under fresh ones, past the hole
     // (`Core::fresh_session`)

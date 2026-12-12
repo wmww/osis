@@ -267,8 +267,8 @@ fn ephemeral_undo_from_kept_history() {
 }
 
 // spec/history.md §14: a memory part dropped here (an expiring write superseded by its author's
-// next one vanishes, spec/sync-compaction.md §2) still counts as a part the undone write may have
-// replaced: two expiring sets keeping no history, then a setting keeping the aspect (the second
+// next one vanishes and is forgotten, spec/sync-compaction.md §2) still counts as a part the undone
+// write may have replaced (its aspect's forgotten mark): two expiring sets keeping no history, then a setting keeping the aspect (the second
 // set now kept while live): undoing it is `NotUndoable`, never the field emptied.
 #[test]
 fn undo_over_a_superseded_ephemeral_part_not_undoable() {
@@ -277,7 +277,7 @@ fn undo_over_a_superseded_ephemeral_part_not_undoable() {
     let t = kept_thing(&db);
     let first = sets(&db, t, "app:xe+.0", &[1]);
     let last = sets(&db, t, "app:xe+.0", &[2]);
-    assert!(db.engine(|e| e.memory_commits().contains(&(first.raw(), 0, true))), "the first set dropped");
+    assert!(db.engine(|e| e.memory_commits().iter().all(|h| h.0 != first.raw())), "the first set dropped and forgotten");
     keep_day(&db, t, &["app:xe+.0"]);
     let scope = Scope::Aspects(vec![(t, ak("app:xe+.0"))]);
     assert_eq!(db.undo_target(&scope), Err(gone(last)));

@@ -1525,29 +1525,29 @@ fn cut_carries_what_expiring_writes_superseded() {
 
 /// spec/sync-compaction.md §2 Superseded parts, at nodes that write on what they hold. Node 0, the author, edits
 /// few places often; nodes 1 and 2 write too; node 3 only reads. Each node holds what reached it and drops a held
-/// part of the author's that a held valid later part supersedes (`supersede::supersedes`). The drop stands while
-/// its superseder is held valid or dropped so in turn; else the part is missing again, fetched from a node holding
-/// it. Writers build ops on what they hold, parts dropped; once node 2 or 3 removes the author, the author's
-/// commits it never received turn invalid. With every body spread, each node reads as the join of every valid
-/// commit.
+/// part of the author's that a held valid later part supersedes (`supersede::supersedes`), forgetting it whole:
+/// an exchange offers a node only what the peer holds that was not offered it before (a stream's listing), so a
+/// forgotten part is not taken again. A held part turning invalid at a node (a fall) makes it ask its peers for
+/// every part they hold again. Writers build ops on what they hold; once node 2 or 3 removes the author, the
+/// author's commits it never received turn invalid. With every body spread, each node reads as the join of every
+/// valid commit.
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Supersede {
     /// The rule.
     Full,
-    /// A part creating records superseded too, while no other held part writes into them, the drop standing
-    /// only while none does: a removal of the superseder's entry, written where the part was dropped, leaves
-    /// the part's entry live in the full join.
+    /// A part creating records superseded too, while no other held part writes into them: a removal of the
+    /// superseder's entry, written where the part was dropped, leaves the part's entry live in the full join.
     Records,
-    /// A drop standing for good.
-    ForGood,
+    /// A fall asks nothing again: a part dropped stays gone where a holder still has it.
+    NoAsk,
 }
 
 #[derive(Default, Clone)]
 struct SNode {
     held: std::collections::BTreeSet<usize>,
-    /// Each dropped part by its superseder.
-    dropped: std::collections::BTreeMap<usize, usize>,
-    missing: std::collections::BTreeSet<usize>,
+    /// What peers offered it since it last asked again (a stream's listing; it holds what it took).
+    offered: std::collections::BTreeSet<usize>,
+    /// Every commit that ever reached it (the removal's frontier).
     received: std::collections::BTreeSet<usize>,
 }
 
@@ -1555,7 +1555,7 @@ struct SNode {
 #[derive(Default, Debug)]
 struct SCounts {
     fired: usize,
-    fell: usize,
+    asked: usize,
 }
 
 struct SWorld<'a> {
@@ -1602,33 +1602,19 @@ impl SWorld<'_> {
         s
     }
 
+    /// Drops each held part a held valid later part supersedes, forgotten.
     fn settle(&mut self, x: &mut SNode) {
         loop {
             let mut moved = false;
-            let falls: Vec<usize> = x
-                .dropped
-                .iter()
-                .filter(|(&p, &q)| self.rule != Supersede::ForGood && (!(x.held.contains(&q) && self.valid(q) || x.dropped.contains_key(&q)) || self.blocked(x, p)))
-                .map(|(&p, _)| p)
-                .collect();
-            for p in falls {
-                x.dropped.remove(&p);
-                x.missing.insert(p);
-                self.n.fell += 1;
-                moved = true;
-            }
             for p in x.held.clone() {
                 if !self.author(p) || !self.valid(p) {
                     continue;
                 }
                 let cands: Vec<usize> = x.held.iter().copied().filter(|&q| self.author(q) && self.valid(q) && self.commits[q].w.ts > self.commits[p].w.ts).collect();
-                let sup = cands.into_iter().filter(|&q| self.supersedes(q, p)).collect::<Vec<_>>().into_iter().max_by_key(|&q| self.commits[q].w.ts);
-                let Some(q) = sup else { continue };
-                if self.blocked(x, p) {
+                if !cands.into_iter().any(|q| self.supersedes(q, p)) || self.blocked(x, p) {
                     continue;
                 }
                 x.held.remove(&p);
-                x.dropped.insert(p, q);
                 self.n.fired += 1;
                 moved = true;
             }
@@ -1638,16 +1624,30 @@ impl SWorld<'_> {
         }
     }
 
-    /// Commit `k` reaches node `x`: held unless held or dropped there already.
+    /// A held part fell at `x`: it asks its peers for all they hold again.
+    fn fall(&mut self, x: &mut SNode) {
+        if self.rule != Supersede::NoAsk {
+            x.offered.clone_from(&x.held);
+            self.n.asked += 1;
+        }
+    }
+
+    /// Commit `k` offered to node `x`: taken unless held. Whether `x`'s holding moved.
     fn receive(&mut self, x: &mut SNode, k: usize) -> bool {
-        if x.held.contains(&k) || x.dropped.contains_key(&k) {
+        x.offered.insert(k);
+        if x.held.contains(&k) {
             return false;
         }
+        let before = x.held.clone();
         x.received.insert(k);
-        x.missing.remove(&k);
         x.held.insert(k);
         self.settle(x);
-        true
+        x.held != before
+    }
+
+    /// What `b` holds that was not offered `x`.
+    fn news(x: &SNode, b: &SNode) -> Vec<usize> {
+        b.held.iter().copied().filter(|k| !x.offered.contains(k)).collect()
     }
 }
 
@@ -1699,15 +1699,11 @@ fn supersede_world(seed: u64, ty: &Ty, rule: Supersede, n: &mut SCounts) -> Resu
                 }
             }
             5..=8 => {
-                // a reaches what b holds: a body, or one a holds missing
+                // a reaches what b holds that was not offered it
                 let a = r.below(4);
                 let b = (a + 1 + r.below(3)) % 4;
                 let mut x = std::mem::take(&mut nodes[a]);
-                let want: Vec<usize> = x.missing.iter().copied().filter(|k| nodes[b].held.contains(k)).collect();
-                let new: Vec<usize> = nodes[b].held.iter().copied().filter(|k| !x.received.contains(k)).collect();
-                for k in want {
-                    w.receive(&mut x, k);
-                }
+                let new = SWorld::news(&x, &nodes[b]);
                 for _ in 0..1 + r.below(3) {
                     if !new.is_empty() {
                         w.receive(&mut x, new[r.below(new.len())]);
@@ -1721,6 +1717,9 @@ fn supersede_world(seed: u64, ty: &Ty, rule: Supersede, n: &mut SCounts) -> Resu
                 w.invalid = (0..w.commits.len()).filter(|&k| w.author(k) && !nodes[by].received.contains(&k)).collect();
                 removed = true;
                 for x in nodes.iter_mut() {
+                    if x.held.iter().any(|k| w.invalid.contains(k)) {
+                        w.fall(x);
+                    }
                     w.settle(x);
                 }
             }
@@ -1733,7 +1732,7 @@ fn supersede_world(seed: u64, ty: &Ty, rule: Supersede, n: &mut SCounts) -> Resu
         for a in 0..4 {
             for b in 0..4 {
                 let mut x = std::mem::take(&mut nodes[a]);
-                for k in nodes[b].held.clone() {
+                for k in SWorld::news(&x, &nodes[b]) {
                     moved |= w.receive(&mut x, k);
                 }
                 nodes[a] = x;
@@ -1751,7 +1750,7 @@ fn supersede_world(seed: u64, ty: &Ty, rule: Supersede, n: &mut SCounts) -> Resu
     for (i, x) in nodes.iter().enumerate() {
         let got = w.state(x).and_then(|s| s.read());
         if got != want {
-            return Err(format!("seed {seed}, node {i} ({rule:?}): reads {got:?}, the join {want:?}; missing {:?}", x.missing));
+            return Err(format!("seed {seed}, node {i} ({rule:?}): reads {got:?}, the join {want:?}; held {:?}", x.held));
         }
     }
     Ok(())
@@ -1768,9 +1767,9 @@ fn superseded_parts_change_no_read() {
         supersede_world(seed, &types[(seed % 5) as usize], Supersede::Full, &mut n).unwrap();
     }
     println!("{n:?} over {} seeds", seeds.end);
-    assert!(n.fired >= 300 && n.fell > 0, "the rule fires and drops fall: {n:?}");
+    assert!(n.fired >= 300 && n.asked > 0, "the rule fires and falls ask again: {n:?}");
     // each is needed: weaker, the same seeds find a difference
-    for weaker in [Supersede::Records, Supersede::ForGood] {
+    for weaker in [Supersede::Records, Supersede::NoAsk] {
         let found = seeds.clone().find(|&seed| supersede_world(seed, &types[(seed % 5) as usize], weaker, &mut SCounts::default()).is_err());
         assert!(found.is_some(), "{weaker:?} passes every seed");
         println!("{weaker:?} fails at seed {found:?}");

@@ -2,8 +2,8 @@
 //! parts); an expired one is held as its
 //! leftover like a durable one (spec/crdt.md §4.7) and drops once covered (`drop_covered`). A
 //! memory commit no part of which is held any more is forgotten, header included
-//! (`apply::unindex_commit`, spec/history.md §12 Forgetting), one with a superseded part at its
-//! expiry (`forget_if_spent`). Invariant: a memory
+//! (`apply::unindex_commit`, spec/history.md §12 Forgetting); a held part falling asks peers
+//! for what it may have superseded (`fell`). Invariant: a memory
 //! aspect's state is the join of the valid parts held of it, so two nodes holding the same
 //! memory commits read alike whatever was superseded when.
 
@@ -29,6 +29,29 @@ pub(crate) fn vanish(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
     Ok(Some((tid, ak)))
 }
 
+/// A held part on memory aspect `(tid, ak)` falls here (turns invalid, `apply::validity`, or is
+/// purged, `drop_body`), so a part it superseded may read again (spec/sync-compaction.md §2 Superseded
+/// parts; a snapshot's covered bodies likewise, §1 A snapshot turning invalid). Each part dropped
+/// as superseded on the aspect whose commit is still known is fetched again (its mark cleared,
+/// `drops` reopens it), and node-sync asks its peers for their live ephemeral entries of the
+/// units holding `tid` (`Core::refetch`), so one forgotten comes back from any holder. Each is
+/// judged again on arrival: one a standing part supersedes drops again. Invariant: a node holds
+/// no part as superseded that no valid held part supersedes, beyond the time to fetch it again;
+/// the trigger is a held part's validity or purge, each judged alike from the held set.
+pub(crate) fn fell(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak) {
+    let k = (*tid, ak.clone());
+    let cs: Vec<CommitId> = tx.core.ix.by_aspect.get(&k).into_iter().flatten().map(|x| x.1).collect();
+    for c in cs {
+        let Some(mut m) = tx.core.ix.commits.get(&c).cloned() else { continue };
+        let Some(ai) = m.aspect(tid, ak).filter(|ai| super::drops::superseded(&m, *ai)) else { continue };
+        if let Some(d) = m.dropped_mut(ai) {
+            d.superseded = false;
+        }
+        tx.core.put_meta(c, m);
+    }
+    tx.core.refetch.insert(*tid);
+}
+
 /// Forgets memory commit `c` once no part of it is held (each dropped or never received) and
 /// none waits: as if it had never applied (`unindex_commit`), its receipt kept. A copy arriving
 /// again applies again and goes again by the same rule. One with a part dropped while invalid
@@ -36,13 +59,11 @@ pub(crate) fn vanish(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
 /// is fetched (`drops`), the commit known until the part is back (`Missing::ToFetch`: a
 /// part to come is not spent); node-sync forgets it once it knows no entry of it
 /// (`Engine::forgettable`, spec/sync-compaction.md §2 forgetting). One with a part dropped as
-/// superseded stays known until its expiry (its expiry timer forgets it): its drop stands only
-/// while its superseder does (`drops::superseded_stands`), and falling, the part is fetched.
+/// superseded goes at once, as a covered one: should its superseder fall, peers are asked
+/// again (`fell`).
 pub(crate) fn forget_if_spent(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
-    let now = tx.now().0;
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
-    let superseded = m.dropped_parts().any(|(_, d)| !d.superseded_by.is_empty()) && m.header.expires.is_some_and(|t| t > now);
-    if !m.view.memory || m.dropped_parts().next().is_none() || (0..m.view.aspects.len()).any(|ai| m.holds(ai)) || tx.core.ix.pending.contains_key(c) || super::kept_invalid(m) || superseded {
+    if !m.view.memory || m.dropped_parts().next().is_none() || (0..m.view.aspects.len()).any(|ai| m.holds(ai)) || tx.core.ix.pending.contains_key(c) || super::kept_invalid(m) {
         return Ok(());
     }
     crate::apply::unindex_commit(tx, c)
@@ -70,7 +91,7 @@ pub(crate) fn drop_superseded(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>) ->
 /// before `id` came no held commit was superseded, so only one `id` supersedes a part of can be
 /// now. Cost: `id`'s parts decoded once, and the author's held expiring parts filed at one of
 /// their places (`Indexes::supersedable`) decoded once each: what the author holds at those
-/// places alone. Those spent are forgotten (`forget_if_spent`, a superseded one at its expiry), but `id` (its caller forgets it
+/// places alone. Those spent are forgotten (`forget_if_spent`), but `id` (its caller forgets it
 /// once done). The aspects changed.
 pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTreeSet<(Tid, Ak)>> {
     let Some(m) = tx.core.ix.commits.get(id).filter(|m| plain_memory(m)).cloned() else { return Ok(BTreeSet::new()) };
@@ -132,9 +153,9 @@ fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSe
     places
 }
 
-/// Of `cands`, each held part superseded (`superseder`) vanishes whole, its superseder recorded
-/// (`Dropped::superseded_by`; its drop stands while that does, `drops::superseded_stands`), and
-/// a commit so spent is forgotten at its expiry (`forget_if_spent`), but `keep`. The aspects changed.
+/// Of `cands`, each held part superseded (`superseder`) vanishes whole, marked so
+/// (`Dropped::superseded`: its drop stands until a held part on its aspect falls, `fell`), and
+/// a commit so spent is forgotten (`forget_if_spent`), but `keep`. The aspects changed.
 fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&CommitId>) -> Result<BTreeSet<(Tid, Ak)>> {
     let mut changed = BTreeSet::new();
     for c in cands {
@@ -143,12 +164,14 @@ fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&
             if !tx.core.ix.commits.get(&c).is_some_and(|m| m.holds(ai)) {
                 continue;
             }
-            let Some(by) = superseder(tx, &c, ai)? else { continue };
+            if !superseder(tx, &c, ai)? {
+                continue;
+            }
             changed.extend(vanish(tx, &c, ai)?);
             if let Some(mut m) = tx.core.ix.commits.get(&c).cloned()
                 && let Some(d) = m.dropped_mut(ai)
             {
-                d.superseded_by.insert(by);
+                d.superseded = true;
                 tx.core.put_meta(c, m);
             }
         }
@@ -265,17 +288,17 @@ pub(crate) fn plain_memory(m: &crate::engine::Meta) -> bool {
 
 /// Whether held part `ai` of plain memory commit `c` expires, keeps no history (a keep bound
 /// only limits drops, spec/history.md §4), carries no reset and is superseded by a valid held part
-/// of another plain memory commit of its author on the aspect (`supersedes`): that superseder.
+/// of another plain memory commit of its author on the aspect (`supersedes`).
 /// Judged by the two parts alone, whatever else either commit holds.
-fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<CommitId>> {
-    let Some(m) = tx.core.ix.commits.get(c).filter(|m| plain_memory(m)).cloned() else { return Ok(None) };
-    let (Some(p_exp), Some(a)) = (m.header.expires, m.header.aspects.get(ai)) else { return Ok(None) };
+fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<bool> {
+    let Some(m) = tx.core.ix.commits.get(c).filter(|m| plain_memory(m)).cloned() else { return Ok(false) };
+    let (Some(p_exp), Some(a)) = (m.header.expires, m.header.aspects.get(ai)) else { return Ok(false) };
     if super::history::of(tx.core, &a.tid, &a.ak).keeps() {
-        return Ok(None);
+        return Ok(false);
     }
     let p = joined(tx, c, ai)?;
     if p.has_any_reset() {
-        return Ok(None);
+        return Ok(false);
     }
     // newest first, one at a time, down to `c`'s own `ts`: a superseder is stamped later
     let k = (a.tid, a.ak.clone());
@@ -298,10 +321,10 @@ fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<CommitI
             continue;
         };
         if supersedes(&joined(tx, &x, xai)?, x_exp, &p, Some(p_exp)) {
-            return Ok(Some(x));
+            return Ok(true);
         }
     }
-    Ok(None)
+    Ok(false)
 }
 
 /// Held part `ai` of `c` as one fragment.

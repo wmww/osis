@@ -81,60 +81,25 @@ fn stands(st: &State, c: &CommitId, m: &Meta, ai: usize, d: &Dropped) -> bool {
 /// Whether reason `why` drops part `ai` of `m` (commit `c`) now, whatever it was dropped for:
 /// invalid (`drops_invalid`); purged, expired or a signal past its keep bound (`DropFor::Other`,
 /// spec/history.md §7, §8, §9: while a held request drops it, its own writes on the gone list,
-/// for good once expired), or a memory part superseded while its superseder stands
-/// (`superseded_stands`); its thing destroyed, where the destruction drops it
-/// (`destroy::destruction_drops`, spec/history.md §11). Never as covered.
+/// for good once expired), or a memory part superseded (`superseded`); its thing destroyed,
+/// where the destruction drops it (`destroy::destruction_drops`, spec/history.md §11). Never as
+/// covered.
 fn other_stands(st: &State, c: &CommitId, m: &Meta, ai: usize, why: DropFor) -> bool {
     let Some(a) = m.header.aspects.get(ai) else { return false };
     match why {
         DropFor::Invalid => super::drops_invalid(st, c, m, ai),
-        DropFor::Other => m.header.expires.is_some_and(|t| st.time.reached(t)) || past_signal_bound(st, &m.header, ai) || is_gone(st, c, ai) || m.view.memory && superseded_stands(st, m, ai),
+        DropFor::Other => m.header.expires.is_some_and(|t| st.time.reached(t)) || past_signal_bound(st, &m.header, ai) || is_gone(st, c, ai) || m.view.memory && superseded(m, ai),
         DropFor::Destroyed => st.destroyed(&a.tid) && destroy::destruction_drops(destroy::Destruction::of(st, &a.tid).as_ref(), a.ak.as_str(), &m.header),
         DropFor::Cover => false,
     }
 }
 
-/// Whether memory part `ai` of `m`, dropped as superseded (`memory::drop_superseded_of`), stays
-/// so (spec/sync-compaction.md §2 Superseded parts): while a superseder it dropped for holds its
-/// body valid, or is dropped as superseded in turn (its own drop judged so: each superseder is
-/// stamped later, so the chain ends). Invariant: a node drops a superseded part only while a
-/// valid body read over it is held or itself so dropped; once none is (the superseder turned
-/// invalid or purged), the part counts as never received and is fetched from any holder. Its
-/// commit stays known until its expiry for this (`memory::forget_if_spent`). Inputs: the
-/// superseders' holds and validity, each judged alike from the held set at every node.
-fn superseded_stands(st: &State, m: &Meta, ai: usize) -> bool {
-    let (Some(a), Some(d)) = (m.header.aspects.get(ai), m.dropped(ai)) else { return false };
-    d.superseded_by.iter().any(|q| {
-        let Some(qm) = st.ix.commits.get(q) else { return false };
-        let Some(qai) = qm.aspect(&a.tid, &a.ak) else { return false };
-        matches!(qm.hold(qai), Some(Hold::Body { .. })) && qm.valid_at(qai) || superseded(qm, qai)
-    })
-}
-
-/// Whether part `ai` of `m` is dropped as superseded (`memory::drop_superseded_of`).
+/// Whether part `ai` of `m` is dropped as superseded (`memory::drop_superseded_of`). Such a drop
+/// stands until a held part on its aspect falls here (`memory::fell` clears it): what a fallen
+/// superseder dropped is fetched again, and what a standing one still supersedes is dropped
+/// again on arrival.
 pub(crate) fn superseded(m: &Meta, ai: usize) -> bool {
-    m.dropped(ai).is_some_and(|d| d.why == DropFor::Other && !d.superseded_by.is_empty())
-}
-
-/// The superseders part `ai` of `c`, dropped as superseded, stands by (`superseded_stands`): each
-/// one it dropped for whose body is held valid, and those of each dropped as superseded in turn.
-/// What carries it at a peer keeping S in a blind store (spec/sync-compaction.md §2).
-pub(crate) fn superseders(st: &State, c: &CommitId, ai: usize) -> BTreeSet<CommitId> {
-    let Some(m) = st.ix.commits.get(c) else { return BTreeSet::new() };
-    let Some(a) = m.header.aspects.get(ai) else { return BTreeSet::new() };
-    let mut out = BTreeSet::new();
-    let mut seen = BTreeSet::new();
-    let mut todo: Vec<CommitId> = m.dropped(ai).map(|d| d.superseded_by.iter().copied().collect()).unwrap_or_default();
-    while let Some(q) = todo.pop() {
-        let Some(qm) = st.ix.commits.get(&q).filter(|_| seen.insert(q)) else { continue };
-        let Some(qai) = qm.aspect(&a.tid, &a.ak) else { continue };
-        if matches!(qm.hold(qai), Some(Hold::Body { .. })) && qm.valid_at(qai) {
-            out.insert(q);
-        } else if superseded(qm, qai) {
-            todo.extend(qm.dropped(qai).into_iter().flat_map(|d| d.superseded_by.iter().copied()));
-        }
-    }
-    out
+    m.dropped(ai).is_some_and(|d| d.why == DropFor::Other && d.superseded)
 }
 
 /// Whether part `ai` of `h` is a signal's past its keep bound (spec/history.md §7 Signals), the

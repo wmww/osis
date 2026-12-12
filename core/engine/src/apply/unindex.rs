@@ -263,7 +263,7 @@ mod tests {
     }
 
     // Memory commits on a durable thing that are superseded, or whose last part vanishes, are
-    // forgotten (a superseded one at its expiry): every index (and perm's view) as if they had
+    // forgotten: every index (and perm's view) as if they had
     // never applied, the state too; the forgotten mark goes with the last body an undo could
     // revert (`settle_forgotten`).
     #[test]
@@ -286,8 +286,8 @@ mod tests {
             e.commit_in_memory(m).unwrap().unwrap();
         }
         let memory = |e: &Engine| e.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|(c, m)| (*c, (0..m.view.aspects.len()).any(|ai| m.holds(ai)))).collect::<Vec<_>>();
-        assert_eq!(memory(e).iter().filter(|x| !x.1).count(), 1, "the superseded set is known, not held");
-        let last = memory(e).into_iter().filter(|x| x.1).map(|x| x.0).collect::<Vec<_>>();
+        assert!(memory(e).iter().all(|x| x.1), "the superseded set is forgotten at once");
+        let last = memory(e).into_iter().map(|x| x.0).collect::<Vec<_>>();
         e.run(|tx| {
             for c in &last {
                 crate::retention::memory::vanish(tx, c, 0)?;
@@ -296,11 +296,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert_eq!(memory(e).len(), 1, "the superseded set stays known until its expiry");
-        lp.advance(1000);
-        let e = &mut lp.peers[0].engine;
-        e.tick().unwrap();
-        assert_eq!(memory(e), vec![], "forgotten at its expiry");
+        assert_eq!(memory(e), vec![], "forgotten once spent");
         assert_eq!(digest(e), before);
         assert_eq!(e.get(&g, &ak("t:m+.0")).unwrap(), None);
     }

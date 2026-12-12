@@ -305,6 +305,11 @@ pub(super) struct Pulling {
 }
 
 impl Pulling {
+    /// The next Pull asks the peer's live ephemeral entries (`Streams::ephemeral_again`).
+    pub(super) fn ask_ephemeral(&mut self) {
+        self.eph_next = true;
+    }
+
     fn new(src: Source, cursor: Option<Cursor>) -> Pulling {
         Pulling {
             src,

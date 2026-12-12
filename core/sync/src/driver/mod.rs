@@ -825,6 +825,18 @@ impl Node {
             acted |= acts.by(Act::Redeem, osis_base::costs::scoped("redeem", || self.redeem.settle(&mut cx, &self.status))?);
             acted |= acts.by(Act::Stranded, osis_base::costs::scoped("stranded", || self.stranded.settle(&mut cx, sessions, &self.opens, &self.status))?);
             let mut cx = cx!(self, out);
+            // a held ephemeral part fell: the streams carrying its thing ask again
+            let fell = cx.engine.take_refetch();
+            if !fell.is_empty() {
+                let mut units = BTreeSet::new();
+                for s in self.streams.units(&self.opens) {
+                    if cx.engine.scope(&s).local()?.iter().any(|t| fell.contains(t)) {
+                        units.insert(s);
+                    }
+                }
+                self.streams.ephemeral_again(&mut cx, &mut self.driver.sessions, &self.opens, &units, &mut self.driver.reported);
+                acted = acts.by(Act::Streams, true);
+            }
             let sessions = &mut self.driver.sessions;
             acted |= acts.by(Act::Streams, self.streams.settle(&mut cx, sessions, &self.opens, &mut self.driver.reported)?);
             acted |= acts.by(Act::Opens, self.reports(out));

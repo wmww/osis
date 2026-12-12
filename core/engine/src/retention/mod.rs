@@ -322,6 +322,11 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
     // (a plain commit counts only as its author's own whole replace: `snapshot::own_covers`)
     // (a gone delta's writes no body carries: nothing covers it)
     let gone = why == DropFor::Other && is_gone(tx.core, c, ai);
+    // a held memory part purged: what it superseded may come back (turning invalid:
+    // `apply::validity`)
+    if m.view.memory && m.holds(ai) && gone {
+        memory::fell(tx, &a.tid, &a.ak);
+    }
     let snaps: Vec<CommitId> = if invalid || gone || why == DropFor::Destroyed { Vec::new() } else { tx.core.held_snapshots(&k).map(|x| x.1).chain(snapshot::own_covers(tx.core, c, &a.tid, &a.ak)).filter(|s| s != c).collect() };
     let mut covered_by = BTreeSet::new();
     for s in snaps {
@@ -362,7 +367,7 @@ fn drop_body(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<b
         leftover::remove(tx, &a.tid, &a.ak, c, ai)?;
     }
     // a part missing (again) and dropped is dropped, as an open reads it: received
-    m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, setting, role, keysets, superseded_by: BTreeSet::new(), strips: false }));
+    m.set_hold(ai, Hold::Dropped(Dropped { covered_by, why, peer_delete_from, dated, setting, role, keysets, superseded: false, strips: false }));
     if osis_schema::core_types::is_addenda(a.ak.as_str()) {
         crate::apply::validity::forget_addendum_body(tx.core, c, &a.tid);
     }

@@ -160,10 +160,10 @@ pub struct Dropped {
     /// `epoch_intro` candidates; every valid one's are held keysets (`keysets`, spec/keys.md
     /// §5 Holders' keysets), and an invalid one's held invalid.
     pub keysets: Vec<KeysetRec>,
-    /// A memory part vanished as superseded (spec/sync-compaction.md §2): the later parts of its author's
-    /// that superseded it (the lane's carriers once its commit is forgotten). Never stored:
-    /// memory commits are not.
-    pub superseded_by: BTreeSet<CommitId>,
+    /// A memory part vanished as superseded (spec/sync-compaction.md §2): its drop stands until a
+    /// held part on its aspect falls here (`retention::memory::fell`). Never stored: memory
+    /// commits are not.
+    pub superseded: bool,
     /// A part dropped as covered that its blobs drop too (spec/sync-judgement.md §3 Per blob,
     /// `sync::bodies::strips`): set, for good, by the purge-on-replace verdict of its aspect
     /// (`retention::replace`) once a held valid snapshot reaches it by its tables
@@ -853,6 +853,8 @@ pub(crate) struct CoreMark {
     batched: Option<BTreeMap<(Tid, Ak), Batched>>,
     /// `fallen`: a snapshot a rolled-back flip owed is owed no more.
     fallen: BTreeSet<(Tid, Ak)>,
+    /// `refetch`: as `fallen`.
+    refetch: BTreeSet<Tid>,
     memory_tx: bool,
     dirty: bool,
     /// `store_rows`: a row written alone (a commit record, a leftover) changes no index.
@@ -1092,6 +1094,10 @@ pub struct Core {
     /// the next `Engine::tick` writes (`apply::memory::resnapshot_fallen`; `next_timer` is now
     /// while any waits).
     pub fallen: BTreeSet<(Tid, Ak)>,
+    /// Things a held memory part fell on (turned invalid or purged, `retention::memory::fell`):
+    /// node-sync asks its peers for their live ephemeral entries of the units holding them again
+    /// (`Engine::take_refetch`, spec/sync-compaction.md §1 A snapshot turning invalid).
+    pub refetch: BTreeSet<Tid>,
     /// Tests: after each per-entry `secrets.0` ingestion, check that ingesting the whole state
     /// learns nothing more (`apply::atomic::observe_secrets_keys`).
     #[cfg(test)]
@@ -1816,6 +1822,7 @@ impl Core {
             wrote_on: self.wrote_on.len(),
             batched: self.batched.clone(),
             fallen: self.fallen.clone(),
+            refetch: self.refetch.clone(),
             memory_tx: self.memory_tx,
             dirty: self.dirty,
             records: self.store_rows.get(),
@@ -1901,6 +1908,7 @@ impl Core {
         self.wrote_on.truncate(m.wrote_on);
         self.batched = m.batched;
         self.fallen = m.fallen;
+        self.refetch = m.refetch;
         self.memory_tx = m.memory_tx;
     }
 
@@ -1928,6 +1936,7 @@ impl Core {
             written: _,
             batched: _,
             fallen: _,
+            refetch: _,
             memory_tx: _,
             dirty: _,
             // drops what a failed step or transaction touched (`walks::rolled_back`)
@@ -2299,6 +2308,7 @@ impl Core {
             later_sessions: 0,
             compaction: Default::default(),
             fallen: Default::default(),
+            refetch: Default::default(),
             #[cfg(test)]
             check_ingest: false,
             #[cfg(test)]
@@ -3664,6 +3674,8 @@ impl Engine {
         fresh.compaction = std::mem::take(&mut self.core.compaction);
         // memory snapshots owed (a superset is harmless; no open derives them)
         fresh.fallen = std::mem::take(&mut self.core.fallen);
+        // as `fallen`
+        fresh.refetch = std::mem::take(&mut self.core.refetch);
         fresh.pulled_anew = self.core.pulled_anew.take();
         // the sync units' sources are the handle's, set between transactions (`set_sourced`)
         fresh.sourced_elsewhere = std::mem::take(&mut self.core.sourced_elsewhere);

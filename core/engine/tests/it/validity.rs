@@ -4967,3 +4967,36 @@ fn a_superseder_purged_where_every_holder_dropped_what_it_superseded() {
         assert_eq!(lp.peers[i].engine.get(&d, &ak).unwrap(), zero, "peer {i}");
     }
 }
+
+// spec/sync-compaction.md §2 Superseded parts: as `a_superseder_purged_brings_back_what_it_superseded`,
+// but Bob's first set also appends to his log in the same commit, so the reader keeps that commit
+// known for its log part while its `k` part is dropped as superseded. Bob purges the second set:
+// the reader fetches the `k` part again (it does not come as a new commit).
+#[test]
+fn a_superseder_purged_brings_back_a_part_of_a_commit_still_held() {
+    let (mut lp, d, _, _) = setup();
+    let r = push_reader(&mut lp, d, 77);
+    lp.sync_all().unwrap();
+    bob_sets(&mut lp, d, "zero", &[0, r]);
+    // "one" and a log entry, in one commit
+    lp.advance(10);
+    let mut m = Mutation::new();
+    m.op(d, &EMAP, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("k"))], op: osis_crdt::Op::Set(s("one")) }).unwrap();
+    m.op(d, &LOG, osis_crdt::PathOp { path: vec![], op: osis_crdt::Op::Insert { at: 0, items: vec![s("x")] } }).unwrap();
+    let exp = Time(lp.peers[1].engine.wall().0 + 600_000);
+    m.expires(d, &EMAP, exp).unwrap();
+    m.expires(d, &LOG, exp).unwrap();
+    let one = lp.peers[1].engine.write(m).unwrap().unwrap().id;
+    let bl = lp.peers[1].engine.memory_blob(&one).unwrap().unwrap().encode();
+    for i in [0, r] {
+        lp.peers[i].engine.ingest_memory(&bl).unwrap();
+    }
+    let q = bob_sets(&mut lp, d, "two", &[r]);
+    assert!(lp.peers[r].engine.memory_commits().iter().any(|h| h.0 == one && h.1 == 1), "the reader holds only the log part of the first set");
+    let item = lp.peers[1].engine.purge_item(&q, d, osis_base::Ak::new(osis_schema::RawKey::ak(&EMAP)).unwrap()).unwrap();
+    let mut m = Mutation::new();
+    m.set(d, &osis_schema::core_types::PURGE, &lp.peers[1].engine.wall()).unwrap();
+    m.purge(item);
+    lp.peers[1].commit(m).unwrap();
+    both_read_the_first_set(&mut lp, d, r);
+}

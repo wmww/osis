@@ -2755,9 +2755,9 @@ fn eph_ops(map: bool) -> (impl Fn(usize) -> PathOp, impl Fn(usize, usize) -> Pat
     (make, edit)
 }
 
-/// One element or key made, then edited `n` times, each a commit of its own expiring later: the
-/// memory commits each peer holds.
-fn edits_held(n: usize, map: bool) -> [usize; 2] {
+/// The making of element or key 0 and `n` edits of it, each a commit of its own: the memory
+/// commits each peer holds a part of, then those it knows (held or not).
+fn edits_kept(n: usize, map: bool) -> [[usize; 2]; 2] {
     let (mut lp, t, asp) = eph_pair(map);
     let (make, edit) = eph_ops(map);
     eph_write(&mut lp, t, &asp, make(0));
@@ -2766,18 +2766,22 @@ fn edits_held(n: usize, map: bool) -> [usize; 2] {
     }
     let ak = Ak::new(RawKey::ak(&asp)).unwrap();
     assert_eq!(lp.peers[1].engine.get(&t, &ak).unwrap(), lp.peers[0].engine.get(&t, &ak).unwrap());
-    [0, 1].map(|i| lp.peers[i].engine.memory_commits().into_iter().filter(|h| h.1 > 0).count())
+    [0, 1].map(|i| {
+        let m = lp.peers[i].engine.memory_commits();
+        [m.iter().filter(|h| h.1 > 0).count(), m.len()]
+    })
 }
 
 // spec/sync-compaction.md §2 Superseded parts, issues/zero-growth.md: an ephemeral list element
-// or map entry edited again and again holds its making and its last edit, at the author and a
-// holder, at n and 10n edits (each edit writes into a record it does not create; a fresh `Put`
-// makes a record of its own, never superseded: `retention::memory` tests).
+// or map entry edited again and again holds and knows its making and its last edit, at the author
+// and a holder, at n and 10n edits (each edit writes into a record it does not create; a fresh
+// `Put` makes a record of its own, never superseded: `retention::memory` tests). A superseded
+// edit is forgotten at once: should its superseder fall, peers are asked again.
 #[test]
 fn edited_ephemeral_elements_hold_their_last_edit() {
     for map in [false, true] {
-        let (a, b) = (edits_held(10, map), edits_held(100, map));
-        assert!(a == b && b.iter().all(|h| *h <= 2), "map {map}: held at 10 {a:?}, at 100 {b:?}");
+        let (a, b) = (edits_kept(10, map), edits_kept(100, map));
+        assert!(a == b && b.iter().flatten().all(|h| *h <= 2), "map {map}: held and known at 10 {a:?}, at 100 {b:?}");
     }
 }
 
