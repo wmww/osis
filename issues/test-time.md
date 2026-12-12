@@ -32,7 +32,7 @@ Each binary's budget is its line in tools/test_cost.txt; each new default test n
 9. **Fixed-seed loops in default tests** (engine lib `engine::pages` `seq_placement_differential_*`, 10-20 G each): a pinned sample of a property; plant its rule's code with `tools/mutate.py`, keep a hand test for what it alone catches, delete it.
 10. **Properties whose controls default tests catch** go (notes/test-design.md, Target, step 1): plant each named control with `tools/mutate.py` against the crate's default tests, narrowest module first. Left: the three that alone catch a control, each waiting on a hand test or the world driver's forks.
 
-11. **osis's named world tests** (`promises`, built on tests/it/world): 64 tests, 500 G of osis/it's 813 G at 9eeb45a9af (osis/it was 317 G two days before, the growth all new tests), 5-30 G each, each building its world afresh (module count equals the per-test sum). Shared worlds copied per test (lever 2), or the cases a driver run already reaches left to the property.
+11. **osis's named world tests** (`promises`, built on tests/it/world): 64 tests, 305 G of osis/it's 610 G, each starting from a copied world (`World::new`, `World::sharing`), so what is left is their own steps. Of the module: deliveries 69% (lever 1), redeems (`World::hand`, every `share`) 33%, the copies' debug end checks at drop 6% (lever 4), `Engine::refresh_dial` at every pass end 4% (it reads and decodes the node's `DIAL_ON` and each named thing's `DIAL` whatever the pass brought).
 
 12. **A C allocator** (mimalloc or jemalloc; no maintained pure-Rust one): perhaps 5-10% of the heaviest binaries, unmeasured.
 
