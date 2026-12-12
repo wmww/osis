@@ -36,6 +36,14 @@ impl Clock for Skewed {
     }
 }
 
+/// `copying::cached`, or `build` itself under `OSIS_NODE_TRACE`: a copied node prints no trace.
+fn cached<W: Send + 'static>(key: &str, build: impl FnOnce() -> W, copy: impl FnOnce(&mut W) -> W) -> W {
+    if std::env::var_os("OSIS_NODE_TRACE").is_some() {
+        return build();
+    }
+    osis::internals::base::copying::cached(key, build, copy)
+}
+
 /// One node: its store outlives the handle, so a restart opens it again.
 pub struct Node {
     pub db: Option<Osis>,
@@ -183,7 +191,7 @@ impl World {
             w.run();
             w
         };
-        osis::internals::base::copying::cached(&format!("osis world {seed} {n}"), build, |w| w.copy())
+        cached(&format!("osis world {seed} {n}"), build, |w| w.copy())
     }
 
     /// `new(seed, n)` where node 0 has minted a thing and shared `roles[k]` on it with node
@@ -198,7 +206,7 @@ impl World {
             }
             (w, t)
         };
-        osis::internals::base::copying::cached(&format!("osis world {seed} {n} sharing {roles:?}"), build, |(w, t)| (w.copy(), *t))
+        cached(&format!("osis world {seed} {n} sharing {roles:?}"), build, |(w, t)| (w.copy(), *t))
     }
 
     /// An exact copy sharing nothing with this world (notes/test-harnesses.md, Copied worlds): it
@@ -931,4 +939,59 @@ fn a_held_message_arrives_once_released() {
     assert_eq!(w.read(1, t, 0), Some(v));
     w.quiet();
     w.check();
+}
+
+/// What a world shows of itself: per node, the plaintexts its store was given since `record` (as
+/// a set: the attack's order is its own), what it reads, its notifications and status, its
+/// connections up; the clock.
+fn shown(w: &World, t: Tid) -> String {
+    let mut s = format!("{:?}\n", w.clock.mono());
+    for i in 0..w.nodes.len() {
+        let db = w.db(i);
+        let given: BTreeSet<Vec<u8>> = w.forensic(i).into_iter().collect();
+        s += &format!("{i}: {given:?} {:?} {:?}\n{:?}\n{:?}\n", w.read(i, t, 0), w.read(i, t, 1), crate::common::notified(db), db.status().unwrap());
+        s += &format!("{}\n", w.net.ups(w.nodes[i].fab));
+    }
+    s
+}
+
+// notes/test-harnesses.md (Copied worlds): a world copied mid-exchange, built fresh, goes on as it
+// does through writes, a removal (a rotation, a lost access told), a blind store, a node away and
+// back, the clock past every redial, a restart and a power loss, and a write after the restart.
+#[test]
+fn a_copied_world_goes_on_as_its_original() {
+    let mut a = World::strangers(28, 3);
+    for i in 0..3 {
+        for j in (0..3).filter(|j| *j != i) {
+            a.contact(i, j).unwrap();
+        }
+    }
+    for _ in 0..20 {
+        a.net.step();
+    }
+    let t = a.mint(0).unwrap();
+    a.share(0, t, 1, Role::Write).unwrap();
+    a.share(0, t, 2, Role::Read).unwrap();
+    a.write(0, t, 0).unwrap();
+    let mut b = a.copy();
+    let play = |w: &mut World| {
+        for i in 0..3 {
+            w.record(i);
+        }
+        w.run();
+        w.write(1, t, 1).unwrap();
+        w.online(2, false);
+        w.write(0, t, 0).unwrap();
+        w.remove(0, t, 1).unwrap();
+        w.run();
+        w.net.advance(3 * osis::internals::REDIAL_MS);
+        w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+        w.quiet();
+        w.restart(0);
+        w.power_loss(2);
+        w.write(0, t, 1).unwrap();
+        w.quiet();
+        shown(w, t)
+    };
+    assert_eq!(play(&mut a), play(&mut b), "the copy goes on as its original");
 }

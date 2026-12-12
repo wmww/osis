@@ -267,12 +267,12 @@ def peer_ticks():
 # notes/test-harnesses.md (Copied worlds): a test copy is the same node twice (identity, session, rng
 # stream), so product code never makes one. Product sources name the copy hooks only in the
 # files that define them; tests, the test crates and the LocalPeer harness may use them freely.
-COPY_HOOKS = re.compile(r"\btest_copy\b|\btest_copy_boxed\b|\bcopying::|\btest_subscribe_with\b")
+COPY_HOOKS = re.compile(r"\btest_copy\w*|\bcopying::|\btest_subscribe_with\b")
 COPY_DEFS = {"core/base/src/copying.rs", "core/crypto/src/rng.rs", "core/store/src/memory.rs", "core/store/src/root.rs",
              "core/store/src/backend.rs", "core/store/src/pager.rs", "core/store/src/store.rs", "core/engine/src/engine/testing.rs",
              "core/engine/src/engine/mod.rs", "core/base/src/memo/mod.rs", "core/base/src/memo/effects.rs", "core/engine/src/events/mod.rs",
              "core/engine/src/local_peer.rs", "core/engine/src/engine/commits.rs",
-             "core/store/src/cipher.rs",
+             "core/store/src/cipher.rs", "core/store/src/lib.rs",
              "core/sync/src/driver/mod.rs", "core/sync/src/store/mod.rs", "core/sync/src/store/cipher.rs",
              "core/osis/src/internals.rs", "core/osis/src/net.rs"}
 

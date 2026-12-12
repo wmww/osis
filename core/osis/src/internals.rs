@@ -62,6 +62,10 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
     if inner.store_dir.is_some() || inner.thin.get().is_some() {
         return Err(crate::Error::Invalid("copy: a node with a store in memory only".into()));
     }
+    // a runtime's armed timers are threads holding the original
+    if inner.timers {
+        return Err(crate::Error::Invalid("copy: a node with no runtime only".into()));
+    }
     let locked = {
         let l = crate::watch::lock(&inner.eng);
         if !l.remotes.is_empty() || !l.port.unused() || !l.out.is_empty() {
@@ -82,7 +86,7 @@ pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Cloc
         clock,
         schemas: Mutex::new(crate::watch::lock(&inner.schemas).clone()),
         undo: Mutex::new(()),
-        timers: inner.timers,
+        timers: false,
         net: crate::net::Net::Manual { net: net.clone(), index: *index },
         store_dir: None,
         waiters: Mutex::new(Vec::new()),
