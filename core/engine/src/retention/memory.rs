@@ -2,7 +2,8 @@
 //! parts); an expired one is held as its
 //! leftover like a durable one (spec/crdt.md §4.7) and drops once covered (`drop_covered`). A
 //! memory commit no part of which is held any more is forgotten, header included
-//! (`apply::unindex_commit`, spec/history.md §12 Forgetting). Invariant: a memory
+//! (`apply::unindex_commit`, spec/history.md §12 Forgetting), one with a superseded part at its
+//! expiry (`forget_if_spent`). Invariant: a memory
 //! aspect's state is the join of the valid parts held of it, so two nodes holding the same
 //! memory commits read alike whatever was superseded when.
 
@@ -34,10 +35,14 @@ pub(crate) fn vanish(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<
 /// stays known (`super::kept_invalid`): a copy is not taken while it stays invalid, and valid again it
 /// is fetched (`drops`), the commit known until the part is back (`Missing::ToFetch`: a
 /// part to come is not spent); node-sync forgets it once it knows no entry of it
-/// (`Engine::forgettable`, spec/sync-compaction.md §2 forgetting).
+/// (`Engine::forgettable`, spec/sync-compaction.md §2 forgetting). One with a part dropped as
+/// superseded stays known until its expiry (its expiry timer forgets it): its drop stands only
+/// while its superseder does (`drops::superseded_stands`), and falling, the part is fetched.
 pub(crate) fn forget_if_spent(tx: &mut Tx<'_>, c: &CommitId) -> Result<()> {
+    let now = tx.now().0;
     let Some(m) = tx.core.ix.commits.get(c) else { return Ok(()) };
-    if !m.view.memory || m.dropped_parts().next().is_none() || (0..m.view.aspects.len()).any(|ai| m.holds(ai)) || tx.core.ix.pending.contains_key(c) || super::kept_invalid(m) {
+    let superseded = m.dropped_parts().any(|(_, d)| !d.superseded_by.is_empty()) && m.header.expires.is_some_and(|t| t > now);
+    if !m.view.memory || m.dropped_parts().next().is_none() || (0..m.view.aspects.len()).any(|ai| m.holds(ai)) || tx.core.ix.pending.contains_key(c) || super::kept_invalid(m) || superseded {
         return Ok(());
     }
     crate::apply::unindex_commit(tx, c)
@@ -65,7 +70,7 @@ pub(crate) fn drop_superseded(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>) ->
 /// before `id` came no held commit was superseded, so only one `id` supersedes a part of can be
 /// now. Cost: `id`'s parts decoded once, and the author's held expiring parts filed at one of
 /// their places (`Indexes::supersedable`) decoded once each: what the author holds at those
-/// places alone. Those spent are forgotten (`forget_if_spent`), but `id` (its caller forgets it
+/// places alone. Those spent are forgotten (`forget_if_spent`, a superseded one at its expiry), but `id` (its caller forgets it
 /// once done). The aspects changed.
 pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTreeSet<(Tid, Ak)>> {
     let Some(m) = tx.core.ix.commits.get(id).filter(|m| plain_memory(m)).cloned() else { return Ok(BTreeSet::new()) };
@@ -128,7 +133,8 @@ fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSe
 }
 
 /// Of `cands`, each held part superseded (`superseder`) vanishes whole, its superseder recorded
-/// (`Dropped::superseded_by`), and a commit so spent is forgotten, but `keep`. The aspects changed.
+/// (`Dropped::superseded_by`; its drop stands while that does, `drops::superseded_stands`), and
+/// a commit so spent is forgotten at its expiry (`forget_if_spent`), but `keep`. The aspects changed.
 fn drop_superseded_of(tx: &mut Tx<'_>, cands: BTreeSet<CommitId>, keep: Option<&CommitId>) -> Result<BTreeSet<(Tid, Ak)>> {
     let mut changed = BTreeSet::new();
     for c in cands {
@@ -358,5 +364,20 @@ mod tests {
         let z = delta(&st, 2, 10, &["k", "z"], Op::Set(Value::Int(5)));
         assert!(super::supersedes(&delta(&st, 2, 20, &["k", "z"], Op::Set(Value::Int(2))), Some(100), &z, Some(50)), "k.z written again");
         assert!(p.holds_uncreated() && p.read() == Some(Value::Map(ValueMap::new())), "k hidden in p alone");
+    }
+
+    // spec/sync-compaction.md §2 Superseded parts: a fresh `Put` of `k` makes an entry of its own,
+    // and the next one reads over it, yet it is no superseder: dropped, the first entry would take
+    // with it what others write into it, and a removal of `k` written where it was dropped would
+    // leave it live (crdt-model `superseded_parts_change_no_read`, `Supersede::Records`).
+    #[test]
+    fn a_part_making_a_record_is_never_superseded() {
+        let none = Fragment::default();
+        let p = delta(&none, 2, 10, &["k"], Op::Put(Value::Int(1)));
+        let q = delta(&none, 2, 20, &["k"], Op::Put(Value::Int(2)));
+        let mut j = q.clone();
+        j.join(p.clone());
+        assert_eq!(j.read(), q.read(), "the later entry reads over the first");
+        assert!(!super::supersedes(&q, Some(100), &p, Some(50)));
     }
 }

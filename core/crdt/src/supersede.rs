@@ -31,12 +31,22 @@ impl Fragment {
 
     /// Whether this part supersedes part `p` of the same author stamped before it (spec/sync-compaction.md §2
     /// Superseded parts, the fragments' share): neither writes a reset (`has_any_reset`), `p`
-    /// creates no sequence element (an anchor: dropped, what others anchor at it would move to its
-    /// virtual anchor, §6.1), this writes at every place `p` does (`places`), the join reads as
-    /// this alone, and every write of `p` into a record it does not create, which its read does
-    /// not show, is dead in the join (§4.8).
+    /// creates no record (a map entry, set, bag or sequence element: a record is addressed by its
+    /// dot, so dropped with its creation it would take with it what others write into it, and stay
+    /// live in the join beside a removal written where it was dropped), this writes at every place
+    /// `p` does (`places`), the join reads as this alone, and every write of `p` (each into a record
+    /// it does not create), which its read does not show, is dead in the join (§4.8).
     pub fn supersedes(&self, p: &Fragment) -> bool {
         if self.has_any_reset() || p.has_any_reset() || creates_elements(p) || !p.places().is_subset(&self.places()) {
+            return false;
+        }
+        let pw = p.winners();
+        let creates = pw.iter().any(|w| match (w.path.as_slice(), w.kind) {
+            ([.., Place::Entry(_) | Place::Item(_)], Kind::Created) => true,
+            ([.., Place::Elem(d), Place::In], Kind::Value) => w.stamp.dot == *d,
+            _ => false,
+        });
+        if creates {
             return false;
         }
         let mut j = self.clone();
@@ -44,17 +54,8 @@ impl Fragment {
         if j.read() != self.read() {
             return false;
         }
-        let pw = p.winners();
-        let mine: BTreeSet<Dot> = pw
-            .iter()
-            .filter_map(|w| match (w.path.as_slice(), w.kind) {
-                ([.., Place::Entry(d) | Place::Item(d)], Kind::Created) => Some(d.clone()),
-                ([.., Place::Elem(d), Place::In], Kind::Value) if w.stamp.dot == *d => Some(d.clone()),
-                _ => None,
-            })
-            .collect();
         let jw = j.winners();
-        pw.iter().filter(|w| w.path.iter().any(|s| matches!(s, Place::Entry(d) | Place::Item(d) | Place::Elem(d) if !mine.contains(d)))).all(|w| !jw.contains(&w))
+        pw.iter().filter(|w| w.path.iter().any(|s| matches!(s, Place::Entry(_) | Place::Item(_) | Place::Elem(_)))).all(|w| !jw.contains(&w))
     }
 }
 

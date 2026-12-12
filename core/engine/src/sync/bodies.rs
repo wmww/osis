@@ -735,8 +735,9 @@ impl Engine {
             return Ok(Some(false));
         }
         // dropped as covered: covered while its chain of covers carries it, else it is missing
-        // again (`retention::drops`), so no join of a later snapshot is asked
-        if self.core.ix.commits.get(c).and_then(|m| m.dropped(ai)).is_some_and(|d| d.as_cover()) {
+        // again (`retention::drops`), so no join of a later snapshot is asked; dropped as
+        // superseded, so while its superseders stand, its carriers (spec/sync-compaction.md §2)
+        if self.core.ix.commits.get(c).is_some_and(|m| m.dropped(ai).is_some_and(|d| d.as_cover()) || crate::retention::drops::superseded(m, ai)) {
             return Ok(Some(true));
         }
         // its author's own replaces cover it by the same test (spec/history.md §6 Own replaces)

@@ -1523,49 +1523,257 @@ fn cut_carries_what_expiring_writes_superseded() {
     }
 }
 
-/// spec/sync-compaction.md §2 Superseded parts: writer 0's commits arrive at a node in a random order beside the
-/// others'; one a held later commit of writer 0 supersedes (`supersede::supersedes`) is not held, and one arriving
-/// drops what it supersedes. The node reads as the join of every commit, and so alike whatever the order: dropping
-/// is a function of what arrived. Writer 0 edits few places often, so the rule fires.
-#[test]
-fn superseded_parts_change_no_read() {
-    use crdt_model::supersede::supersedes;
-    let small = Ty::Struct([(1, Ty::Register), (2, Ty::Text), (3, Ty::List(Box::new(Ty::Register))), (4, Ty::Map(Box::new(Ty::Register), Box::new(Ty::Register)))].into_iter().collect());
-    let types = [small, kitchen_sink(), Ty::Text, Ty::List(Box::new(Ty::Struct([(1, Ty::Register), (2, Ty::Text)].into_iter().collect())))];
-    let (mut fired, mut cases) = (0usize, 0usize);
-    for seed in 0..400u64 {
-        let mut r = Rng(seed | 1);
-        let ty = types[(seed % 4) as usize].clone();
-        let commits = crdt_model::gen::history_led(&mut r, &[ty], (1..=3).map(|i| Source::session(i, 0)).collect(), 3, 6, false, true, false);
-        let mine = |c: &crdt_model::gen::Commit| c.w.source == Source::session(1, 0);
-        let full = commits.iter().fold(None, |s: Option<Frag>, c| Some(match s { None => { let mut x = c.delta.clone(); x.prune(None); x } Some(mut x) => { x.join(c.delta.clone()); x } }));
-        let want = full.as_ref().and_then(|s| s.read());
-        for _ in 0..3 {
-            let mut order: Vec<usize> = (0..commits.len()).collect();
-            for k in (1..order.len()).rev() {
-                let j = r.below(k + 1);
-                order.swap(k, j);
+/// spec/sync-compaction.md §2 Superseded parts, at nodes that write on what they hold. Node 0, the author, edits
+/// few places often; nodes 1 and 2 write too; node 3 only reads. Each node holds what reached it and drops a held
+/// part of the author's that a held valid later part supersedes (`supersede::supersedes`). The drop stands while
+/// its superseder is held valid or dropped so in turn; else the part is missing again, fetched from a node holding
+/// it. Writers build ops on what they hold, parts dropped; once node 2 or 3 removes the author, the author's
+/// commits it never received turn invalid. With every body spread, each node reads as the join of every valid
+/// commit.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Supersede {
+    /// The rule.
+    Full,
+    /// A part creating records superseded too, while no other held part writes into them, the drop standing
+    /// only while none does: a removal of the superseder's entry, written where the part was dropped, leaves
+    /// the part's entry live in the full join.
+    Records,
+    /// A drop standing for good.
+    ForGood,
+}
+
+#[derive(Default, Clone)]
+struct SNode {
+    held: std::collections::BTreeSet<usize>,
+    /// Each dropped part by its superseder.
+    dropped: std::collections::BTreeMap<usize, usize>,
+    missing: std::collections::BTreeSet<usize>,
+    received: std::collections::BTreeSet<usize>,
+}
+
+/// Counts over a run of `supersede_world`.
+#[derive(Default, Debug)]
+struct SCounts {
+    fired: usize,
+    fell: usize,
+}
+
+struct SWorld<'a> {
+    commits: Vec<crdt_model::gen::Commit>,
+    created: Vec<std::collections::BTreeSet<Dot>>,
+    invalid: std::collections::BTreeSet<usize>,
+    rule: Supersede,
+    n: &'a mut SCounts,
+    sup: std::collections::HashMap<(usize, usize), bool>,
+}
+
+impl SWorld<'_> {
+    fn author(&self, k: usize) -> bool {
+        self.commits[k].w.source == Source::session(1, 0)
+    }
+
+    fn valid(&self, k: usize) -> bool {
+        !self.invalid.contains(&k)
+    }
+
+    /// Another held part writes into a record `p` creates (`Supersede::Records`).
+    fn blocked(&self, x: &SNode, p: usize) -> bool {
+        self.rule == Supersede::Records && !self.created[p].is_empty() && x.held.iter().any(|&o| o != p && crdt_model::supersede::writes_into(&self.commits[o].delta, &self.created[p]))
+    }
+
+    fn supersedes(&mut self, q: usize, p: usize) -> bool {
+        if let Some(&b) = self.sup.get(&(q, p)) {
+            return b;
+        }
+        let (qf, pf) = (&self.commits[q].delta, &self.commits[p].delta);
+        let b = match self.rule {
+            Supersede::Records => crdt_model::supersede::shares(qf, pf),
+            _ => crdt_model::supersede::supersedes(qf, pf),
+        };
+        self.sup.insert((q, p), b);
+        b
+    }
+
+    fn state(&self, x: &SNode) -> Option<Frag> {
+        let mut s = None;
+        for &k in x.held.iter().filter(|&&k| self.valid(k)) {
+            crdt_model::gen::apply(&mut s, self.commits[k].delta.clone());
+        }
+        s
+    }
+
+    fn settle(&mut self, x: &mut SNode) {
+        loop {
+            let mut moved = false;
+            let falls: Vec<usize> = x
+                .dropped
+                .iter()
+                .filter(|(&p, &q)| self.rule != Supersede::ForGood && (!(x.held.contains(&q) && self.valid(q) || x.dropped.contains_key(&q)) || self.blocked(x, p)))
+                .map(|(&p, _)| p)
+                .collect();
+            for p in falls {
+                x.dropped.remove(&p);
+                x.missing.insert(p);
+                self.n.fell += 1;
+                moved = true;
             }
-            let mut held: Vec<usize> = Vec::new();
-            for k in order {
-                let c = &commits[k];
-                if mine(c) {
-                    let sup = |q: usize, p: usize| commits[q].w.ts > commits[p].w.ts && supersedes(&commits[q].delta, &commits[p].delta);
-                    if held.iter().any(|&q| mine(&commits[q]) && sup(q, k)) {
-                        fired += 1;
-                        continue;
-                    }
-                    let before = held.len();
-                    held.retain(|&p| !(mine(&commits[p]) && sup(k, p)));
-                    fired += before - held.len();
+            for p in x.held.clone() {
+                if !self.author(p) || !self.valid(p) {
+                    continue;
                 }
-                held.push(k);
+                let cands: Vec<usize> = x.held.iter().copied().filter(|&q| self.author(q) && self.valid(q) && self.commits[q].w.ts > self.commits[p].w.ts).collect();
+                let sup = cands.into_iter().filter(|&q| self.supersedes(q, p)).collect::<Vec<_>>().into_iter().max_by_key(|&q| self.commits[q].w.ts);
+                let Some(q) = sup else { continue };
+                if self.blocked(x, p) {
+                    continue;
+                }
+                x.held.remove(&p);
+                x.dropped.insert(p, q);
+                self.n.fired += 1;
+                moved = true;
             }
-            let got = held.iter().fold(None, |s: Option<Frag>, &k| Some(match s { None => { let mut x = commits[k].delta.clone(); x.prune(None); x } Some(mut x) => { x.join(commits[k].delta.clone()); x } }));
-            assert_eq!(got.as_ref().and_then(|s| s.read()), want, "seed {seed}");
-            cases += 1;
+            if !moved {
+                return;
+            }
         }
     }
-    println!("superseded {fired} parts over {cases} orders");
-    assert!(fired >= cases / 4, "the rule fires: {fired} over {cases}");
+
+    /// Commit `k` reaches node `x`: held unless held or dropped there already.
+    fn receive(&mut self, x: &mut SNode, k: usize) -> bool {
+        if x.held.contains(&k) || x.dropped.contains_key(&k) {
+            return false;
+        }
+        x.received.insert(k);
+        x.missing.remove(&k);
+        x.held.insert(k);
+        self.settle(x);
+        true
+    }
 }
+
+fn supersede_world(seed: u64, ty: &Ty, rule: Supersede, n: &mut SCounts) -> Result<(), String> {
+    let mut r = Rng(seed | 1);
+    let mut w = SWorld { commits: Vec::new(), created: Vec::new(), invalid: Default::default(), rule, n, sup: Default::default() };
+    let mut ws: Vec<Writer> = (1..=3).map(|i| Writer::new(Source::session(i, 0), 1 << 16, 0)).collect();
+    let mut nodes: Vec<SNode> = vec![SNode::default(); 4];
+    let mut removed = false;
+    for step in 0..60 {
+        match r.below(10) {
+            0..=4 => {
+                let i = if r.chance(1, 2) { 0 } else { 1 + r.below(2) };
+                // the author stops a while before the end, so others' last writes stand
+                if i == 0 && (removed || step >= 40) {
+                    continue;
+                }
+                let st = w.state(&nodes[i]);
+                // a clock read, past every stamp the node holds
+                let t = nodes[i].received.iter().map(|&k| w.commits[k].w.ts + 1).max().unwrap_or(0).max(ws[i].ts + 1).max((step as u64 * 8 + r.below(24) as u64) << 16);
+                let before = ws[i].clone();
+                ws[i].next_commit(t);
+                // the author rewrites map entries afresh half the time: each a record of its own
+                // the author rewrites map entries afresh now and then, each a record of its own; writers mostly
+                // write into live entries
+                let live = match st.as_ref().and_then(|s| s.slot(ty.enc())) {
+                    Some(Frag::Map { entries, .. }) => ops::live_entries(entries).into_iter().map(|(_, ids)| (entries.clone(), ids)).collect(),
+                    _ => Vec::new(),
+                };
+                let op = match ty {
+                    Ty::Map(_, vt) if i == 0 && r.chance(1, 3) => {
+                        let k = random_value(&mut r, &Ty::Register, 1);
+                        Some(ops::map_put_new(&mut ws[i], vt, &k, &random_value(&mut r, vt, 1)))
+                    }
+                    Ty::Map(_, vt) if !live.is_empty() && r.chance(4, 5) => {
+                        let (entries, ids) = &live[r.below(live.len())];
+                        random_op(&mut r, &mut ws[i], vt, ops::key_state(entries, ids).as_ref()).map(|d| Frag::Map { c: Default::default(), entries: ops::key_writes(entries, ids, d) })
+                    }
+                    _ => random_op(&mut r, &mut ws[i], ty, st.as_ref()),
+                };
+                match op {
+                    Some(d) => {
+                        w.created.push(crdt_model::supersede::created(&d));
+                        w.commits.push(crdt_model::gen::Commit { w: ws[i].clone(), delta: d });
+                        let k = w.commits.len() - 1;
+                        w.receive(&mut nodes[i], k);
+                    }
+                    None => ws[i] = before,
+                }
+            }
+            5..=8 => {
+                // a reaches what b holds: a body, or one a holds missing
+                let a = r.below(4);
+                let b = (a + 1 + r.below(3)) % 4;
+                let mut x = std::mem::take(&mut nodes[a]);
+                let want: Vec<usize> = x.missing.iter().copied().filter(|k| nodes[b].held.contains(k)).collect();
+                let new: Vec<usize> = nodes[b].held.iter().copied().filter(|k| !x.received.contains(k)).collect();
+                for k in want {
+                    w.receive(&mut x, k);
+                }
+                for _ in 0..1 + r.below(3) {
+                    if !new.is_empty() {
+                        w.receive(&mut x, new[r.below(new.len())]);
+                    }
+                }
+                nodes[a] = x;
+            }
+            // in about half the runs
+            _ if !removed && step > 10 && r.chance(1, 8) => {
+                let by = 2 + r.below(2);
+                w.invalid = (0..w.commits.len()).filter(|&k| w.author(k) && !nodes[by].received.contains(&k)).collect();
+                removed = true;
+                for x in nodes.iter_mut() {
+                    w.settle(x);
+                }
+            }
+            _ => {}
+        }
+    }
+    // every body spread
+    for _ in 0..50 {
+        let mut moved = false;
+        for a in 0..4 {
+            for b in 0..4 {
+                let mut x = std::mem::take(&mut nodes[a]);
+                for k in nodes[b].held.clone() {
+                    moved |= w.receive(&mut x, k);
+                }
+                nodes[a] = x;
+            }
+        }
+        if !moved {
+            break;
+        }
+    }
+    let mut all = None;
+    for k in (0..w.commits.len()).filter(|&k| w.valid(k)) {
+        crdt_model::gen::apply(&mut all, w.commits[k].delta.clone());
+    }
+    let want = all.and_then(|s| s.read());
+    for (i, x) in nodes.iter().enumerate() {
+        let got = w.state(x).and_then(|s| s.read());
+        if got != want {
+            return Err(format!("seed {seed}, node {i} ({rule:?}): reads {got:?}, the join {want:?}; missing {:?}", x.missing));
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn superseded_parts_change_no_read() {
+    let small = Ty::Struct([(1, Ty::Register), (2, Ty::Text), (3, Ty::List(Box::new(Ty::Register))), (4, Ty::Map(Box::new(Ty::Register), Box::new(Ty::Register)))].into_iter().collect());
+    let entries = Ty::Map(Box::new(Ty::Register), Box::new(Ty::Struct([(1, Ty::Register), (2, Ty::Register)].into_iter().collect())));
+    let types = [small, entries, kitchen_sink(), Ty::Map(Box::new(Ty::Register), Box::new(Ty::Register)), Ty::List(Box::new(Ty::Struct([(1, Ty::Register), (2, Ty::Text)].into_iter().collect())))];
+    let seeds = 0..300u64;
+    let mut n = SCounts::default();
+    for seed in seeds.clone() {
+        supersede_world(seed, &types[(seed % 5) as usize], Supersede::Full, &mut n).unwrap();
+    }
+    println!("{n:?} over {} seeds", seeds.end);
+    assert!(n.fired >= 300 && n.fell > 0, "the rule fires and drops fall: {n:?}");
+    // each is needed: weaker, the same seeds find a difference
+    for weaker in [Supersede::Records, Supersede::ForGood] {
+        let found = seeds.clone().find(|&seed| supersede_world(seed, &types[(seed % 5) as usize], weaker, &mut SCounts::default()).is_err());
+        assert!(found.is_some(), "{weaker:?} passes every seed");
+        println!("{weaker:?} fails at seed {found:?}");
+    }
+}
+

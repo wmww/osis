@@ -92,7 +92,7 @@ fn has_list_delete(f: &Frag) -> bool {
 }
 
 /// The records `f` creates: map entries, sequence elements and set or bag elements whose creation it holds.
-fn created(f: &Frag) -> BTreeSet<Dot> {
+pub fn created(f: &Frag) -> BTreeSet<Dot> {
     writes(f)
         .iter()
         .filter_map(|(n, _)| {
@@ -116,9 +116,16 @@ fn creates_elements(f: &Frag) -> bool {
 }
 
 /// Whether part `q` supersedes part `p`, a part of the same author's stamped earlier (every write of `q` later than
-/// every write of `p`; the caller's): neither writes a reset, `p` creates no sequence element, `q` writes at every place `p` does, `q ⊔ p` reads as
-/// `q`, and every write of `p` into a record it does not create is dead in `p ⊔ q` (§4.8).
+/// every write of `p`; the caller's): `p` creates no record (a map entry, set, bag or sequence element) and the two
+/// share (`shares`). A record is addressed by its dot: dropped with its creation, it would take with it what others
+/// write into it, and stay live in the full join beside a removal written where it was dropped.
 pub fn supersedes(q: &Frag, p: &Frag) -> bool {
+    created(p).is_empty() && shares(q, p)
+}
+
+/// The rest of `supersedes`: neither writes a reset, `p` creates no sequence element, `q` writes at every place `p`
+/// does, `q ⊔ p` reads as `q`, and every write of `p` into a record it does not create is dead in `p ⊔ q` (§4.8).
+pub fn shares(q: &Frag, p: &Frag) -> bool {
     if has_reset(q) || has_reset(p) || creates_elements(p) || !places(p).is_subset(&places(q)) {
         return false;
     }
@@ -131,4 +138,9 @@ pub fn supersedes(q: &Frag, p: &Frag) -> bool {
     let into_others = |n: &Vec<Step>| n.iter().any(|s| matches!(s, Step::Record(d, _) | Step::Elem(d) if !mine.contains(d)));
     let after = winning(&j);
     winning(p).iter().filter(|n| into_others(n)).all(|n| !after.contains(&key(n)))
+}
+
+/// Whether `x` writes into one of records `dots` (any write at or below a map entry or element of those dots).
+pub fn writes_into(x: &Frag, dots: &BTreeSet<Dot>) -> bool {
+    writes(x).iter().any(|(n, _)| n.iter().any(|s| matches!(s, Step::Record(d, _) | Step::Elem(d) if dots.contains(d))))
 }

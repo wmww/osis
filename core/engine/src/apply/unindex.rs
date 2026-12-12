@@ -263,8 +263,9 @@ mod tests {
     }
 
     // Memory commits on a durable thing that are superseded, or whose last part vanishes, are
-    // forgotten: every index (and perm's view) as if they had never applied, the state
-    // too; the forgotten mark goes with the last body an undo could revert (`settle_forgotten`).
+    // forgotten (a superseded one at its expiry): every index (and perm's view) as if they had
+    // never applied, the state too; the forgotten mark goes with the last body an undo could
+    // revert (`settle_forgotten`).
     #[test]
     fn forget_equals_never_indexed() {
         let mut lp = LocalPeer::fresh(1, Time(1_700_000_000_000));
@@ -278,17 +279,28 @@ mod tests {
         let key = Value::Str("k".into());
         for i in 0..3 {
             let mut m = Mutation::new();
-            m.op(g, &ak("t:m+.0"), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(key.clone())], op: osis_crdt::Op::Put(Value::Str(format!("v{i}"))) }).unwrap();
+            let v = Value::Str(format!("v{i}"));
+            let op = if i == 0 { osis_crdt::Op::Put(v) } else { osis_crdt::Op::Set(v) };
+            m.op(g, &ak("t:m+.0"), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(key.clone())], op }).unwrap();
             m.expires(g, &ak("t:m+.0"), Time(e.wall().0 + 1000)).unwrap();
             e.commit_in_memory(m).unwrap().unwrap();
         }
-        assert_eq!(e.core.ix.commits.values().filter(|m| m.view.memory).count(), 1, "superseded moves are forgotten");
-        let last = *e.core.ix.commits.iter().find(|(_, m)| m.view.memory).unwrap().0;
+        let memory = |e: &Engine| e.core.ix.commits.iter().filter(|(_, m)| m.view.memory).map(|(c, m)| (*c, (0..m.view.aspects.len()).any(|ai| m.holds(ai)))).collect::<Vec<_>>();
+        assert_eq!(memory(e).iter().filter(|x| !x.1).count(), 1, "the superseded set is known, not held");
+        let last = memory(e).into_iter().filter(|x| x.1).map(|x| x.0).collect::<Vec<_>>();
         e.run(|tx| {
-            crate::retention::memory::vanish(tx, &last, 0)?;
-            crate::retention::memory::forget_if_spent(tx, &last)
+            for c in &last {
+                crate::retention::memory::vanish(tx, c, 0)?;
+                crate::retention::memory::forget_if_spent(tx, c)?;
+            }
+            Ok(())
         })
         .unwrap();
+        assert_eq!(memory(e).len(), 1, "the superseded set stays known until its expiry");
+        lp.advance(1000);
+        let e = &mut lp.peers[0].engine;
+        e.tick().unwrap();
+        assert_eq!(memory(e), vec![], "forgotten at its expiry");
         assert_eq!(digest(e), before);
         assert_eq!(e.get(&g, &ak("t:m+.0")).unwrap(), None);
     }

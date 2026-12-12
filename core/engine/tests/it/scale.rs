@@ -2744,23 +2744,22 @@ fn eph_write(lp: &mut LocalPeer, t: Tid, asp: &osis_schema::Aspect<Value>, op: P
 }
 
 /// The op making element or key `i`, and the one editing it to `v`: a list element set by its
-/// index, a map key set (into its entry) or put afresh (`fresh`).
-fn eph_ops(map: bool, fresh: bool) -> (impl Fn(usize) -> PathOp, impl Fn(usize, usize) -> PathOp) {
+/// index, a map key set (into its entry).
+fn eph_ops(map: bool) -> (impl Fn(usize) -> PathOp, impl Fn(usize, usize) -> PathOp) {
     let key = |i: usize| s(&format!("k{i}"));
     let make = move |i: usize| if map { PathOp { path: vec![PathSeg::Key(key(i))], op: Op::Put(s("start")) } } else { PathOp { path: vec![], op: Op::Insert { at: i, items: vec![s("start")] } } };
-    let edit = move |i: usize, v: usize| match (map, fresh) {
-        (false, _) => PathOp { path: vec![PathSeg::Index(i)], op: Op::Set(s(&v.to_string())) },
-        (true, false) => PathOp { path: vec![PathSeg::Key(key(i))], op: Op::Set(s(&v.to_string())) },
-        (true, true) => PathOp { path: vec![PathSeg::Key(key(i))], op: Op::Put(s(&v.to_string())) },
+    let edit = move |i: usize, v: usize| match map {
+        false => PathOp { path: vec![PathSeg::Index(i)], op: Op::Set(s(&v.to_string())) },
+        true => PathOp { path: vec![PathSeg::Key(key(i))], op: Op::Set(s(&v.to_string())) },
     };
     (make, edit)
 }
 
 /// One element or key made, then edited `n` times, each a commit of its own expiring later: the
 /// memory commits each peer holds.
-fn edits_held(n: usize, map: bool, fresh: bool) -> [usize; 2] {
+fn edits_held(n: usize, map: bool) -> [usize; 2] {
     let (mut lp, t, asp) = eph_pair(map);
-    let (make, edit) = eph_ops(map, fresh);
+    let (make, edit) = eph_ops(map);
     eph_write(&mut lp, t, &asp, make(0));
     for v in 0..n {
         eph_write(&mut lp, t, &asp, edit(0, v));
@@ -2772,13 +2771,13 @@ fn edits_held(n: usize, map: bool, fresh: bool) -> [usize; 2] {
 
 // spec/sync-compaction.md §2 Superseded parts, issues/zero-growth.md: an ephemeral list element
 // or map entry edited again and again holds its making and its last edit, at the author and a
-// holder, at n and 10n edits (each edit writes into a record it does not create; a fresh put
-// shadows the entry before).
+// holder, at n and 10n edits (each edit writes into a record it does not create; a fresh `Put`
+// makes a record of its own, never superseded: `retention::memory` tests).
 #[test]
 fn edited_ephemeral_elements_hold_their_last_edit() {
-    for (map, fresh) in [(false, false), (true, false), (true, true)] {
-        let (a, b) = (edits_held(10, map, fresh), edits_held(100, map, fresh));
-        assert!(a == b && b.iter().all(|h| *h <= 2), "map {map}, fresh {fresh}: held at 10 {a:?}, at 100 {b:?}");
+    for map in [false, true] {
+        let (a, b) = (edits_held(10, map), edits_held(100, map));
+        assert!(a == b && b.iter().all(|h| *h <= 2), "map {map}: held at 10 {a:?}, at 100 {b:?}");
     }
 }
 
@@ -2786,7 +2785,7 @@ fn edited_ephemeral_elements_hold_their_last_edit() {
 /// the edit's superseding judged at the holder.
 fn superseding_judged(m: usize, map: bool) -> u64 {
     let (mut lp, t, asp) = eph_pair(map);
-    let (make, edit) = eph_ops(map, map);
+    let (make, edit) = eph_ops(map);
     for i in 0..m {
         eph_write(&mut lp, t, &asp, make(i));
     }

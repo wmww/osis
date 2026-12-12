@@ -4824,41 +4824,80 @@ fn a_path_opened_by_a_mint_admins_read_secrets_waits_once_they_are_lost() {
     lost_secrets_paths(&mut lp, d, p, a);
 }
 
-// spec/sync-compaction.md §2 Superseded parts, spec/history.md §1: Bob puts ephemeral `k` twice;
-// a reader holds both (the second drops the first), Alice only the first, and removes Bob. The
-// second is invalid wherever the removal is held, so both nodes hold the same valid commits and
-// must read alike: the first's drop stands only while its superseder is held valid.
-#[test]
-#[ignore = "issues/superseded-drop-outlives-superseder.md"]
-fn a_superseder_turning_invalid_brings_back_what_it_superseded() {
-    let (mut lp, d, b, _) = setup();
-    let r = push_reader(&mut lp, d, 77);
-    lp.sync_all().unwrap();
-    let put = |lp: &mut LocalPeer, v: &str, to: &[usize]| {
-        lp.advance(10);
-        let mut m = Mutation::new();
-        m.op(d, &EMAP, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("k"))], op: osis_crdt::Op::Put(s(v)) }).unwrap();
-        m.expires(d, &EMAP, Time(lp.peers[1].engine.wall().0 + 600_000)).unwrap();
-        let before: BTreeSet<_> = lp.peers[1].engine.memory_commits().into_iter().map(|h| h.0).collect();
-        lp.peers[1].engine.write(m).unwrap();
-        for (c, ..) in lp.peers[1].engine.memory_commits().into_iter().filter(|h| !before.contains(&h.0)) {
-            let bl = lp.peers[1].engine.memory_blob(&c).unwrap().unwrap().encode();
-            for &i in to {
-                lp.peers[i].engine.ingest_memory(&bl).unwrap();
-            }
-        }
-    };
-    put(&mut lp, "one", &[0, r]);
-    put(&mut lp, "two", &[r]);
+/// Bob (1) writes ephemeral `k` = `v` on `d` (made by a `Put` for "zero", else set into the
+/// entry), handed to peers `to`: its commit.
+fn bob_sets(lp: &mut LocalPeer, d: Tid, v: &str, to: &[usize]) -> osis_base::CommitId {
     lp.advance(10);
-    remove(&mut lp, 0, d, b);
+    let mut m = Mutation::new();
+    let op = if v == "zero" { osis_crdt::Op::Put(s(v)) } else { osis_crdt::Op::Set(s(v)) };
+    m.op(d, &EMAP, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("k"))], op }).unwrap();
+    m.expires(d, &EMAP, Time(lp.peers[1].engine.wall().0 + 600_000)).unwrap();
+    let before: BTreeSet<_> = lp.peers[1].engine.memory_commits().into_iter().map(|h| h.0).collect();
+    lp.peers[1].engine.write(m).unwrap();
+    let new: Vec<_> = lp.peers[1].engine.memory_commits().into_iter().map(|h| h.0).filter(|c| !before.contains(c)).collect();
+    for c in &new {
+        let bl = lp.peers[1].engine.memory_blob(c).unwrap().unwrap().encode();
+        for &i in to {
+            lp.peers[i].engine.ingest_memory(&bl).unwrap();
+        }
+    }
+    new[0]
+}
+
+/// A reader of `d` holding Bob's `k` made and set to "one" then "two" (the second set dropping
+/// the first), Alice the first two: the reader.
+fn superseded_at_a_reader(lp: &mut LocalPeer, d: Tid) -> (usize, osis_base::CommitId) {
+    let r = push_reader(lp, d, 77);
+    lp.sync_all().unwrap();
+    bob_sets(lp, d, "zero", &[0, r]);
+    bob_sets(lp, d, "one", &[0, r]);
+    let q = bob_sets(lp, d, "two", &[r]);
+    assert_eq!(lp.peers[r].engine.memory_commits().into_iter().filter(|h| h.1 > 0).count(), 2, "the reader drops the first set");
+    (r, q)
+}
+
+/// After a few sync rounds, Alice's memory commits handed to the reader `r` (fetched from any
+/// holder: `LocalPeer` carries no memory commits), and both read `k` = "one".
+fn both_read_the_first_set(lp: &mut LocalPeer, d: Tid, r: usize) {
     for _ in 0..3 {
         lp.advance(1_000);
         lp.sync_all().unwrap();
+    }
+    for (c, ..) in lp.peers[0].engine.memory_commits() {
+        let bl = lp.peers[0].engine.memory_blob(&c).unwrap().unwrap().encode();
+        lp.peers[r].engine.ingest_memory(&bl).unwrap();
     }
     let ak = osis_base::Ak::new(osis_schema::RawKey::ak(&EMAP)).unwrap();
     let one = Some(Value::Map(osis_base::ValueMap::from_iter([(s("k"), s("one"))])));
     for i in [0, r] {
         assert_eq!(lp.peers[i].engine.get(&d, &ak).unwrap(), one, "peer {i}");
     }
+}
+
+// spec/sync-compaction.md §2 Superseded parts, spec/history.md §1: Bob makes ephemeral `k`, then
+// sets it twice; a reader holds all three (the second set drops the first), Alice the first two,
+// and removes Bob. The second set is invalid wherever the removal is held, so both nodes hold the
+// same valid commits and must read alike: the first set's drop stands only while its superseder
+// is held valid, and falling, the first set counts as never received, taken from Alice.
+#[test]
+fn a_superseder_turning_invalid_brings_back_what_it_superseded() {
+    let (mut lp, d, b, _) = setup();
+    let (r, _) = superseded_at_a_reader(&mut lp, d);
+    lp.advance(10);
+    remove(&mut lp, 0, d, b);
+    both_read_the_first_set(&mut lp, d, r);
+}
+
+// spec/sync-compaction.md §2 Superseded parts, spec/history.md §8: as above, but Bob purges his
+// second set: its writes are gone wherever the request is held, so the first set reads again.
+#[test]
+fn a_superseder_purged_brings_back_what_it_superseded() {
+    let (mut lp, d, _, _) = setup();
+    let (r, q) = superseded_at_a_reader(&mut lp, d);
+    let item = lp.peers[1].engine.purge_item(&q, d, osis_base::Ak::new(osis_schema::RawKey::ak(&EMAP)).unwrap()).unwrap();
+    let mut m = Mutation::new();
+    m.set(d, &osis_schema::core_types::PURGE, &lp.peers[1].engine.wall()).unwrap();
+    m.purge(item);
+    lp.peers[1].commit(m).unwrap();
+    both_read_the_first_set(&mut lp, d, r);
 }

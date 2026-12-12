@@ -181,7 +181,11 @@ impl Engine {
         for ai in &b.parts {
             let Some(a) = h.aspects.get(*ai) else { continue };
             let covered_drop = self.core.ix.commits.get(c).is_some_and(|m| m.dropped(*ai).is_some_and(|d| d.as_cover()));
-            let covering: BTreeSet<CommitId> = if covered_drop {
+            let superseded = self.core.ix.commits.get(c).is_some_and(|m| crate::retention::drops::superseded(m, *ai));
+            let covering: BTreeSet<CommitId> = if superseded {
+                // dropped as superseded: its standing superseders carry it (spec/sync-compaction.md §2)
+                crate::retention::drops::superseders(&self.core.st, c, *ai)
+            } else if covered_drop {
                 // the chain of covers it dropped under (spec/validity.md §2.6): its held valid
                 // snapshots carry it
                 let carries = |x: &CommitId| self.core.ix.commits.get(x).is_some_and(|sm| sm.view.kind.is_compaction() && sm.aspect(&a.tid, &a.ak).is_some_and(|sai| sm.valid_at(sai) && !sm.is_dropped(sai) && !sm.missing(sai)));
