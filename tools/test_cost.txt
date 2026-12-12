@@ -12,4 +12,4 @@ osis-engine/it 1800
 osis-engine/osis_engine 1300
 osis-kit/it 240
 osis-sync/it 1800
-osis/it 1300
+osis/it 1200

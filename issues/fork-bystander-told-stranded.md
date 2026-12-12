@@ -7,6 +7,8 @@
 
 `[Mint(2), Share(2, 0, 0, Write), Device(0, 2, Fault::Unsynced), Offline(2), Lose(1), Fork(0, 2, 0, 102629), Lose(1), Quiet, Share(2, 0, 0, Write)]`
 
+**Also, no fork step at all**: seed 712585353197 fails alike on main 5e4da6c323 (the cost-lines gate; `OSIS_WORLD_START=712585353197 OSIS_WORLD_SEEDS=1`, same replay): a reader `LeftOut` by a writer removed (`Remove(2, 0, 1)`) and granted write again (`Share(2, 0, 2, Write)`), after power losses and `Lose` steps. Unshrunk.
+
 **What the replay shows** (probes at quiet, the notification expected away):
 - The fork step makes no fork: node 0 is granted admin and node 1 read, then both parties are cut off; node 2 removes node 0, and node 0's removal of node 2 is refused (`Permission`: it had not heard its admin grant). The log has node 0 removed, node 1 reading.
 - The last step grants node 0 write again. In the last quiet node 0 writes rotation `c64c..` on T (`keys.0`, `secrets.0`; read epoch 3), and at the next tick `847..` (`secrets.0` alone: a re-seal). At the end every node, node 1 included, holds epoch 3's secret.
