@@ -465,16 +465,17 @@ fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> 
 /// `Engine::blob_awaits_secrets`; a sibling's account rotation, its seed under a D epoch
 /// established only once the rotation's header and list count; a commit held from a
 /// certificate copy, the rest of which opens once its thing's secrets arrive). A blob naming no
-/// commit waits for S's read secrets until it opens to something: records, noted under S
-/// (`Engine::cert_blob_noted`), or a blob a waiting commit links, held by the engine
-/// (`Engine::holds_blob`). An own entry naming no commit (a certificate blob sealed here from
-/// what is held) waits for nothing, as does an entry gone.
+/// commit waits for S's read secrets until it opens to records, noted under S
+/// (`Engine::cert_blob_noted`), or is logged as an own entry (a certificate blob sealed here, a
+/// piece taken): an own entry naming no commit waits for nothing, as does an entry gone. A
+/// pulled piece not yet logged as own (S's first sync under way) is opened again as S's read
+/// secrets move, at no other cost.
 fn awaits(engine: &mut Engine, store: &Store, s: &Unit, b: &BlobId) -> Result<BTreeSet<Awaits>> {
     osis_base::costs::count("store: parks judged", 1);
     let Some(e) = store.entry(s, b)? else { return Ok(BTreeSet::new()) };
     Ok(match engine.blob_commit(b) {
         Some(_) => engine.blob_awaits_secrets(b).into_iter().map(Awaits::Thing).collect(),
-        None if e.own || engine.cert_blob_noted(s, b) || engine.holds_blob(b).local()? => BTreeSet::new(),
+        None if e.own || engine.cert_blob_noted(s, b) => BTreeSet::new(),
         None => BTreeSet::from([Awaits::Sync(*s)]),
     })
 }

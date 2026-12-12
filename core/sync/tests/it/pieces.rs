@@ -251,3 +251,32 @@ fn a_blob_framed_under_another_prefix_is_dropped_once_its_lists_resolve() {
     assert_eq!(w.engine(1).get(&t, &Ak::new("u:a0.0").unwrap()).unwrap(), Some(Value::Int(1)), "the reader reads the commit");
     assert!(w.store(1).entry(&s, &framed).unwrap().is_none(), "no entry of the framed blob");
 }
+
+/// Entries examined as parked (`store: parked examined`) at node 2, a reader, while a rotation of
+/// `t` moves S's read secrets after node 0 wrote a large value of `kib` KiB, and its pieces.
+fn reopened_by_a_rotation(w: &mut World, t: Tid, kib: usize) -> (u64, usize) {
+    let mut v = vec![0u8; kib << 10];
+    osis_crypto::RngCore::fill_bytes(&mut osis_crypto::SeededRng::from_u64(kib as u64), &mut v);
+    write_big(w, 0, t, v.clone());
+    w.run();
+    assert_eq!(read_big(w, 2, &t), Some(Value::Bytes(v)), "read whole at node 2");
+    osis_base::costs::take();
+    let _ = play(w, &[Rotate(0, 0), Run], String::new());
+    let taken = osis_base::costs::take();
+    (taken.iter().filter(|(k, _, _)| *k == "store: parked examined").map(|(_, _, n)| n).sum(), live(w, 0, &t).len())
+}
+
+// spec/sync.md §2 (work in proportion to change), spec/sync-judgement.md §1 (chunk and tree-node
+// blobs): a piece a reader took is its own entry, parked under nothing (`follow::awaits`), so a
+// rotation moving S's read secrets opens no piece again: as many entries examined at n as at 10n
+// pieces held.
+#[test]
+fn a_rotation_opens_no_piece_again() {
+    let at = |kib| {
+        let (mut w, t, _) = three(Gives::Reads);
+        reopened_by_a_rotation(&mut w, t, kib)
+    };
+    let (small, large) = (at(256), at(2560));
+    assert!(large.1 >= 4 * small.1, "pieces: {small:?} {large:?}");
+    assert!(large.0 <= small.0, "parked entries examined: {} at n, {} at 10n", small.0, large.0);
+}
