@@ -52,8 +52,11 @@ pub(super) struct Serve {
     told_outdated: BTreeSet<Unit>,
     /// Members told outdated again (what they are served widened), or whose peer told it does not
     /// hold an entry served it: the requester joins them again from where they stand, so they
-    /// are served out only once such a join merged.
-    rejoin: BTreeSet<Unit>,
+    /// are served out only once such a join merged. With the least number of a reply whose
+    /// merge is such a join's: the reply carrying the tell, or one after the peer's word.
+    /// Invariant: a join answered before the peer told an entry not held clears nothing: the
+    /// open stays (a Fetch of that entry is answered) until a join read after it merged.
+    rejoin: BTreeMap<Unit, u64>,
     /// Outdated members reported served out (`Reported::Served`), until what they are served moves.
     served_out: BTreeSet<Unit>,
     /// The highest position an Applied reported (reported positions, spec/sync-opens.md §6).
@@ -176,7 +179,9 @@ impl Serve {
         // an outdated member left without what it was served (it was no member at the peer as it
         // applied it): served out only once a join of it merged
         if self.told_outdated.contains(&s) {
-            self.rejoin.insert(s);
+            // past every reply sent so far, one merging a join of it without a report included
+            let after = self.merging.get(&s).map_or(0, |n| n + 1).max(self.sent + 1);
+            self.rejoin.entry(s).and_modify(|n| *n = (*n).max(after)).or_insert(after);
             self.served_out.remove(&s);
         }
     }
@@ -863,7 +868,7 @@ impl Streams {
         let out: Vec<Unit> = x
             .told_outdated
             .iter()
-            .filter(|s| !x.served_out.contains(*s) && !busy.contains(*s) && !x.tell.contains_key(*s) && !x.rejoin.contains(*s) && !x.merging.contains_key(*s) && outdated(ctx, conn, s))
+            .filter(|s| !x.served_out.contains(*s) && !busy.contains(*s) && !x.tell.contains_key(*s) && !x.rejoin.contains_key(*s) && !x.merging.contains_key(*s) && outdated(ctx, conn, s))
             .copied()
             .collect();
         let Some(x) = self.serve.get_mut(&conn) else { return };
@@ -903,10 +908,12 @@ impl Streams {
         // a merge is covered by message order, never by position: an Applied of a message sent
         // before the merging reply may name the very position the merge stood at
         let r = serve.reported;
-        let merged: Vec<Unit> = serve.merging.iter().filter(|(_, n)| **n <= r).map(|(s, _)| *s).collect();
-        for s in merged {
+        let merged: Vec<(Unit, u64)> = serve.merging.iter().filter(|(_, n)| **n <= r).map(|(s, n)| (*s, *n)).collect();
+        for (s, n) in merged {
             serve.merging.remove(&s);
-            serve.rejoin.remove(&s);
+            if serve.rejoin.get(&s).is_some_and(|due| *due <= n) {
+                serve.rejoin.remove(&s);
+            }
             serve.own.remove(&s);
             ctx.reported.push(Reported::Merged(conn, s));
         }
@@ -983,7 +990,7 @@ impl Streams {
             }
             // told outdated again: the requester joins it again from where it stands
             if *e && !serve.told_outdated.insert(*s) {
-                serve.rejoin.insert(*s);
+                serve.rejoin.entry(*s).and_modify(|x| *x = (*x).max(n)).or_insert(n);
             }
         }
     }

@@ -1466,6 +1466,35 @@ fn missing_body_keeps_out_an_entry_that_would_leave_at_once() {
     }
 }
 
+// spec/sync-judgement.md §3 (Per blob: as spare; one carrying a part counting as never received
+// here loses to none), §4 (Dropped bodies): a fetched entry that did not open (a stub holding no
+// sync secret keeps its role entries unopened) stays beside the held entry it would lose to
+// while its part counts missing, so the fetch that brought it is not followed by a drop and a
+// fetch again (a removed sync holder fetched and dropped its removal's entry without end). Once
+// the part no longer counts missing it leaves as spare, its tombstone kept and nothing fetched.
+#[test]
+fn an_entry_giving_a_missing_part_stays_beside_the_one_it_loses_to() {
+    let e = |b: u8, own: bool| Entry { blob: BlobId([b; 32]), wrap: [0; osis_crypto::WRAP_LEN], stamp: Some(stamp_at(0)), deposited: false, own, role: false, class: Class::Durable, expires: None };
+    let (held, b) = (BlobId([65; 32]), BlobId([66; 32]));
+    let mut w = W::new();
+    w.source(S, Source::Conn(RC), RC, false);
+    w.g.own.insert((S, cid(1)), vec![e(65, true), e(66, false)]);
+    w.g.spare.insert((b, held), ());
+    w.g.gives.insert(b, ());
+    w.g.put_seen((Source::Conn(RC), S, cid(1)), Seen { present: [b].into(), deleted: BTreeSet::new() });
+    let mut f = uncovered();
+    f.missing = true;
+    w.hold(cid(1), &[S], f);
+    assert_eq!(w.own_blobs(S, cid(1)), [held, b], "held unopened, it stays to give its part");
+    assert!(!w.g.sent.contains(&Sent::Fetch(RC, b)), "nothing to fetch: {:?}", w.g.sent);
+    // its part is held now (it opened): it leaves as spare and is kept out
+    w.g.gives.remove(&b);
+    w.judge(S, cid(1), uncovered());
+    assert_eq!(w.own_blobs(S, cid(1)), [held]);
+    assert!(w.g.tombs.get(&(S, cid(1))).is_some_and(|t| t.contains(&b)));
+    assert!(!w.g.sent.contains(&Sent::Fetch(RC, b)), "{:?}", w.g.sent);
+}
+
 // spec/sync-judgement.md §4 (Dropped bodies: a body counting as never received again is fetched
 // again where present): a body dropped here (no own entry, no tombstone) that counts missing is
 // fetched from each source whose stream shows an entry of it, a source joining later included,

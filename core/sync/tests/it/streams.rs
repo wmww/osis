@@ -2137,6 +2137,37 @@ fn an_outdated_member_is_served_out_once_applied() {
     }
 }
 
+// spec/sync-opens.md §6 (`served`: a join is due after the peer told an entry served it as not
+// held, until a join from where it stands merged): the reply that merges b's join of outdated S
+// also serves it the rotation; b applies it holding none of the rotation yet, tells so and
+// reports the reply applied. That merge is of a join answered before b's word: S is not served
+// out by it (failed: the open closed, b's Fetch of the rotation was answered none, and a removed
+// writer granted again never took its removal), only once a join read after it merged.
+#[test]
+fn a_join_answered_before_an_entry_was_told_not_held_serves_nothing_out() {
+    let (s, t) = (sid(1), sid(2));
+    let mut p = Pair::sharing(&[t]);
+    p.a.hold(s, Holding::Read);
+    p.b.hold(s, Holding::Read);
+    let rotation = p.a.log(s, 100);
+    p.a.table.superseding.insert(rotation);
+    p.a.log(t, 101);
+    p.run();
+    let served = |p: &Pair| p.a.reported.iter().filter(|r| matches!(r, Reported::Served(_, x) if *x == s)).count();
+    p.a.join(p.now, s);
+    set_outdated(&mut p, s, true);
+    p.b.join(p.now, s);
+    p.run();
+    assert!(p.sent_by_a(42).iter().any(|m| matches!(m, Msg::PullReply(r) if r.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Outdated(true))) && r.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Added { blob_id, .. } if *blob_id == rotation)))), "the reply merging b's join tells it and serves the rotation");
+    assert!(p.sent_by_b(43).iter().any(|m| matches!(m, Msg::Stream(st) if st.events.iter().any(|(n, e)| *n == s.name() && matches!(e, Event::Refused(x, Code::DECLINED) if *x == rotation)))), "b told it holds none of it");
+    assert_eq!(served(&p), 0, "the join merged was answered before b's word");
+    // b keeps what it takes now; told outdated again, it joins again, and that join's merge counts
+    p.b.table.held = true;
+    set_outdated(&mut p, s, true);
+    p.run();
+    assert_eq!(served(&p), 1, "once a join read after b's word merged");
+}
+
 // spec/sync-streams.md §4 (Bodies: the rest of an answered Fetch is asked before what came is
 // taken): a reply holding only a prefix leaves the rest asked, so S is not caught up until the
 // rest comes.

@@ -413,6 +413,13 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
                 break;
             }
         }
+        // one carrying a part that counts as never received here loses to none: held unopened
+        // (no secret opens it now), it stays to give that part once it opens. Invariant: an
+        // entry `would_leave` lets be fetched is not dropped for losing while what let it be
+        // fetched holds, or the two would fetch and drop it without end
+        if lost.is_some() && g.gives_missing(b) {
+            lost = None;
+        }
         match lost {
             Some(Loss::Needed) => subsets.push(*b),
             Some(Loss::Spare) => spare.push(*b),
