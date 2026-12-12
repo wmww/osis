@@ -74,14 +74,9 @@ pub(crate) fn window(got: osis_base::Time, r_ts: Ts, r_got: osis_base::Time) -> 
 }
 
 /// What a judgement of removal R gathers (`gather`): whether it applies, and its candidates, read
-/// off R's standing in the walk (applied, the cuts it makes) and the commits held before it with their
-/// receipts. Kept per removal (`Indexes::addenda_gathered`) and
-/// gathered anew only when one of those may have changed: R's own status in the walk
-/// (`note_changed`), a grant R writes changing at or before it or a delta stated through one
-/// coming (`wake`), its late parts (`note_due`), an open. Receipts are final
-/// once R is held (its window closes at its arrival), and a commit arriving after R is in no
-/// window, so nothing else adds a candidate. Debug builds check every kept gathering against a
-/// fresh one after each durable transaction (`missed`).
+/// off R's standing in the walk (applied, the cuts it makes) and the commits held before it with
+/// their receipts: the gather table's verdict (`Table`), kept per removal
+/// (`Indexes::addenda_gathered`).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Gathered {
     /// R applies in this node's walk.
