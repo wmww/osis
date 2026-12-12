@@ -581,12 +581,11 @@ fn an_invalid_box_gives_nothing_back_after_a_drop() {
     assert!(e.role_duties().unwrap().is_empty(), "nothing dropped again");
 }
 
-// spec/keys.md §15 (Lost access: an invalid part of the node's own content commit stays): bob
-// writes on d while alice lowers him to sync; once he applies the lowering his write is invalid,
-// and the drop keeps it. What it keeps never makes d lost again: one drop, then nothing due. Fails where
-// the verdict counts the kept part as content still read (a drop at every settle, for good).
+// spec/keys.md §15 (Lost access: its own commits go as any other): bob writes on d while alice
+// lowers him to sync; once he applies the lowering his write is invalid, and the drop forgets it
+// with the rest of d's content. One drop, then nothing due.
 #[test]
-fn an_own_invalid_part_kept_by_the_drop_leaves_nothing_due() {
+fn an_own_invalid_part_goes_with_the_access() {
     let (mut lp, ps, d) = granted(2, &[(1, Role::Write)]);
     let mut m = Mutation::new();
     m.op(d, &ak("t:emap+.0"), osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("k"))], op: osis_crdt::Op::Set(s("v")) }).unwrap();
@@ -597,7 +596,7 @@ fn an_own_invalid_part_kept_by_the_drop_leaves_nothing_due() {
     let e = &mut lp.peers[1].engine;
     assert!(e.lost_due(&d).unwrap(), "lost");
     assert_eq!(e.role_duties().unwrap(), vec![d], "dropped");
-    assert!(e.header(&w.id).is_some(), "its own invalid write kept");
+    assert!(e.header(&w.id).is_none(), "its own invalid write forgotten");
     assert!(!e.lost_due(&d).unwrap() && e.lost_timed(&d).unwrap().is_none(), "{}", e.why_role(&d));
     assert!(e.role_duties().unwrap().is_empty(), "nothing dropped again");
 }

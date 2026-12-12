@@ -68,7 +68,7 @@ Impossible under the design:
 
 Not touched by it, each with its own cause:
 - A reader showing only head sync proofs (e021c9f1ff): what is admissible, an input.
-- The pass gate, sealed invalid boxes, own invalid parts (engine lost access): engine verdicts, already of this form.
+- The pass gate, sealed invalid boxes (engine lost access): engine verdicts, already of this form.
 - Kept peers of links and locators (30c7016f27): already one predicate over what the node follows.
 - A dialer that closed sharing nothing redials only on a change of its own (spec §1 Redial): a peer's change reaches it only by the peer's dial. Inherent to a closed connection.
 

@@ -104,16 +104,6 @@ fn forgotten_ak(fate: Fate, ak: &Ak) -> bool {
     }
 }
 
-/// Whether lost access keeps part `ai` of held commit `m` (spec/keys.md §15 Lost access).
-/// Invariant: lost access never forgets an invalid part of this node's own content commit: no
-/// secret gave it, and a re-grant making it valid (spec/validity.md §2.5) finds it only here when
-/// no other node held it valid. An own role commit goes: its boxes give the secrets lost access
-/// drops. The drop's verdict reads the same rule (`rotation::lost`), so what it keeps never makes
-/// the thing lost again.
-pub(crate) fn kept_at_loss(core: &State, m: &crate::engine::commits::Meta, ai: usize) -> bool {
-    m.view.author == core.tid() && !m.view.kind.is_role() && !m.valid_at(ai)
-}
-
 /// Whether a part on `ak` is content: what a thing held as certificates alone loses
 /// (`retention::needed::Holding`), a released thing's local copy.
 pub(crate) fn content(ak: &Ak) -> bool {
@@ -246,10 +236,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
     let mut judged: Vec<(CommitId, BTreeSet<usize>, bool)> = Vec::new();
     for id in ids {
         let Some(m) = tx.core.ix.commits.get(&id) else { continue };
-        let mut ais = lost_aspects(tx.core, scope, m.view.aspects.iter().map(|a| (&a.tid, &a.ak)), &mut memo);
-        if matches!(scope, Scope::Lost(_)) {
-            ais.retain(|ai| !kept_at_loss(tx.core, m, *ai));
-        }
+        let ais = lost_aspects(tx.core, scope, m.view.aspects.iter().map(|a| (&a.tid, &a.ak)), &mut memo);
         // lost access forgets what was read: a commit holding no part it forgets (a header alone,
         // judged by its evidence) keeps as it is
         if ais.is_empty() || (matches!(scope, Scope::Lost(_)) && !ais.iter().any(|ai| m.holds(*ai))) {

@@ -269,6 +269,9 @@ fn promises_hold_of_any_history_plain() {
         floor("roles changed on a side", |r| r.side_changes, 0, 1);
         floor("nodes down through a fork", |r| r.forked_down, 0, 1);
     }
+    if driver::NEVER_HELD {
+        floor("lost roles judged against a twin", |r| r.never_held, 1, 1);
+    }
 }
 
 
@@ -905,27 +908,28 @@ fn a_fork_party_redeems_the_other_partys_locator() {
     w.check();
 }
 
-// promise: offline-returns
+// promise: removed-never-held
 // A writer lowered to sync while away writes before it hears of it; once it hears, it drops what
-// it no longer reads, but not its own write: granted write again, that write is valid (spec/validity.md
-// §2.5) and reaches the admin.
+// it no longer reads, its own write too (losing access deletes): granted write again, it reads
+// what the admin holds, and its write is gone everywhere.
 #[test]
-fn a_writer_lowered_while_away_and_granted_again_keeps_its_write() {
+fn a_writer_lowered_while_away_loses_its_write_with_the_access() {
     let mut w = World::strangers(73, 3);
     let t = w.mint(0).unwrap();
-    w.write(0, t, 0).unwrap();
+    let before = w.write(0, t, 0).unwrap();
     w.share(0, t, 2, Role::Write).unwrap();
     w.quiet();
     w.online(2, false);
     w.lower(0, t, 2, Some(Role::Sync)).unwrap();
-    let v = w.write(2, t, 0).unwrap();
+    w.write(2, t, 0).unwrap();
     w.quiet();
     assert_eq!(w.read(2, t, 0), None, "lowered to sync");
     w.share(0, t, 2, Role::Write).unwrap();
     w.quiet();
     w.check();
-    assert_eq!((w.read(0, t, 0), w.read(2, t, 0)), (Some(v), Some(v)));
+    assert_eq!((w.read(0, t, 0), w.read(2, t, 0)), (Some(before), Some(before)));
 }
+
 // A writer that wrote a role commit is lowered to sync while away: lost access drops that commit's
 // parts too, its boxes giving the read secrets it lost (spec/keys.md §15 Lost access); the node's
 // end check finds its store giving them back otherwise (world seed 57, shrunk).
@@ -1490,3 +1494,99 @@ fn a_commit_past_the_blob_bound_is_refused_whole() {
     }
 }
 
+
+// promise: removed-never-held
+// A reader removed holds, opens and lists of the thing nothing a node never given a role there
+// does, once it has heard of its removal (`World::removed_never_held`).
+#[test]
+#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+fn a_removed_reader_holds_what_a_node_never_granted_does() {
+    let mut w = World::new(40, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.write(1, t, 1).unwrap();
+    w.quiet();
+    w.remove(0, t, 2).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    w.removed_never_held();
+}
+
+// promise: removed-never-held
+// A reader lowered to sync holds what a node only ever given sync does.
+#[test]
+#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+fn a_reader_lowered_to_sync_holds_what_a_blind_store_does() {
+    let mut w = World::new(41, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.write(1, t, 1).unwrap();
+    w.quiet();
+    w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    w.removed_never_held();
+}
+
+// promise: removed-never-held
+// A reader that leaves holds what a node never given a role there does.
+#[test]
+#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+fn a_reader_that_left_holds_what_a_node_never_granted_does() {
+    let mut w = World::new(42, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Write).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.write(1, t, 1).unwrap();
+    w.quiet();
+    w.leave(2, t).unwrap();
+    w.quiet();
+    w.write(0, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    w.removed_never_held();
+}
+
+// promise: removed-never-held
+// Node 1 holds write on p, which held read on x and was removed from it; later x gains a reader.
+// Node 1 holds of x what a twin does that holds write on q, never granted on x, both holding x
+// by a strong: nothing of x's content or of its roster after p left.
+#[test]
+#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
+    let mut w = World::new(43, 3);
+    let x = w.mint(0).unwrap();
+    let (p, q) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
+    w.log.things.extend([(p, 0), (q, 0)]);
+    w.log.held.extend([(p, 0), (q, 0)]);
+    w.log.roles.entry(p).or_default().insert(0, Role::Admin);
+    w.log.roles.entry(q).or_default().insert(0, Role::Admin);
+    w.share(0, p, 1, Role::Write).unwrap();
+    w.db(0).grant(x, p, Role::Read, GrantOpts::default()).unwrap();
+    w.hand(0, x, 1).unwrap();
+    w.write(0, x, 0).unwrap();
+    w.quiet();
+    assert!(w.read(1, x, 0).is_some(), "node 1 reads x through p");
+    w.db(0).set_role(x, p, None, osis::SetRoleOpts::default()).unwrap();
+    w.write(0, x, 0).unwrap();
+    w.share(0, x, 2, Role::Read).unwrap();
+    w.quiet();
+    let t = w.join(4300);
+    for i in 0..3 {
+        w.contact(i, t).unwrap();
+        w.contact(t, i).unwrap();
+    }
+    w.share(0, q, t, Role::Write).unwrap();
+    let me = w.party(t);
+    crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(me, x)).unwrap();
+    w.quiet();
+    // not checked: node 2 pends p's commits, p removed before it joined
+    // (issues/stranger-pends-removed-readers-commit.md)
+    w.holds_alike(1, t, x, &[(q, p)], &format!("node 1, a writer of p, removed from {x},"));
+}

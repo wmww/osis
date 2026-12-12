@@ -5,6 +5,7 @@
 
 pub mod check;
 pub mod driver;
+pub mod never_held;
 
 use osis::internals::{Clock, Fault, Faults, ManualClock, ManualNet};
 use osis::{GrantOpts, MemStore, Osis, Role, SetRoleOpts, Tid, Value};
@@ -120,6 +121,9 @@ pub struct Log {
     /// (forked thing, node): the party whose side the node's user chooses when it holds the
     /// fork pending (`quiet`), the one it heard first (the driver's `Step::Fork`).
     pub answers: BTreeMap<(Tid, usize), usize>,
+    /// (thing, node): the highest role the node was ever given there. A role below it now is one
+    /// lost, judged by `removed_never_held`.
+    pub peak: BTreeMap<(Tid, usize), Role>,
     next: i64,
 }
 
@@ -154,25 +158,30 @@ impl World {
         let net = ManualNet::new(clock.clone());
         let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0 };
         for i in 0..n {
-            let s = osis::internals::base::testenv::seed_at(&[seed, i as u64]);
-            let faults = Faults::new();
-            let store = osis::internals::faulty_store(faults.clone());
-            let skew = Arc::new(AtomicI64::new(0));
-            let db = w.start(s, &store, &skew, true);
-            let party = db.node();
-            w.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: w.joined - 1, party, online: true });
-        }
-        for i in 0..n {
-            let home = crate::common::TestWrites::commit_with(w.db(i), |x| {
-                let t = x.create(w.party(i), None)?;
-                x.hold(w.party(i), t)?;
-                Ok(t)
-            })
-            .unwrap();
-            w.db(i).publish_dial_on(&[home]).unwrap();
-            w.homes.push(home);
+            w.join(osis::internals::base::testenv::seed_at(&[seed, i as u64]));
         }
         w
+    }
+
+    /// A new node from `seed`, listening, with a home it publishes where it is dialed on; a
+    /// contact of no other node. Its index.
+    pub fn join(&mut self, s: u64) -> usize {
+        let faults = Faults::new();
+        let store = osis::internals::faulty_store(faults.clone());
+        let skew = Arc::new(AtomicI64::new(0));
+        let db = self.start(s, &store, &skew, true);
+        let party = db.node();
+        self.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: self.joined - 1, party, online: true });
+        let i = self.nodes.len() - 1;
+        let home = crate::common::TestWrites::commit_with(self.db(i), |x| {
+            let t = x.create(self.party(i), None)?;
+            x.hold(self.party(i), t)?;
+            Ok(t)
+        })
+        .unwrap();
+        self.db(i).publish_dial_on(&[home]).unwrap();
+        self.homes.push(home);
+        i
     }
 
     /// Node `j` becomes a contact of node `i`: `i` shares read on its home with `j`, so `j` can
@@ -451,6 +460,7 @@ impl World {
         })?;
         self.log.things.push((t, i));
         self.log.roles.entry(t).or_default().insert(i, Role::Admin);
+        self.log.peak.insert((t, i), Role::Admin);
         self.log.held.insert((t, i));
         Ok(t)
     }
@@ -467,7 +477,7 @@ impl World {
     pub fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
         let keys = self.db(j).keys(self.party(j))?;
         self.db(i).grant_keys(t, &keys, role, o)?;
-        self.log.roles.entry(t).or_default().insert(j, role);
+        self.given(t, j, role);
         self.log.removed.entry(t).or_default().remove(&j);
         // granted again: what came between is its to read (`Reads::Kept`)
         for (x, gone) in self.log.after_removal.iter_mut() {
@@ -481,12 +491,19 @@ impl World {
         Ok(())
     }
 
+    /// The log gives node `j` `role` on `t`.
+    fn given(&mut self, t: Tid, j: usize, role: Role) {
+        self.log.roles.entry(t).or_default().insert(j, role);
+        let peak = self.log.peak.entry((t, j)).or_insert(role);
+        *peak = role.max(*peak);
+    }
+
     /// Admin node `i` grants node `j` `role` on `t` by a share link `j` redeems (spec/links.md §2):
     /// `j`'s node thing joins the link's thing, which holds `role` on `t`.
     pub fn link(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
         let link = self.db(i).make_link(t, role, self.party(i), osis::LinkOpts::default())?;
         self.redeem(&link, t, i, j)?;
-        self.log.roles.entry(t).or_default().insert(j, role);
+        self.given(t, j, role);
         self.log.removed.entry(t).or_default().remove(&j);
         Ok(())
     }
@@ -526,6 +543,16 @@ impl World {
     /// Admin node `i` removes node `j` from `t`.
     pub fn remove(&mut self, i: usize, t: Tid, j: usize) -> osis::Result<()> {
         self.lower(i, t, j, None)
+    }
+
+    /// Node `j` leaves `t`: its node thing's grant there ends (`Osis::leave`).
+    pub fn leave(&mut self, j: usize, t: Tid) -> osis::Result<()> {
+        self.db(j).leave(self.party(j), t, SetRoleOpts::default())?;
+        self.log.roles.entry(t).or_default().remove(&j);
+        self.log.removed.entry(t).or_default().insert(j);
+        self.log.pending.retain(|p| (p.0, p.4) != (t, j));
+        self.log.known.entry(j).or_default().insert((t, j));
+        Ok(())
     }
 
     /// Admin node `i` takes read on `t` from node `j`, which keeps `to` (none, or sync: it then

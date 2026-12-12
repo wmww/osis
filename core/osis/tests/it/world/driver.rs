@@ -39,6 +39,10 @@ pub enum Step {
     Quiet,
 }
 
+/// Whether a history ends with `World::removed_never_held`. Interim
+/// (issues/removed-holds-what-never-held-lacks.md): off, it fails on most seeds.
+pub const NEVER_HELD: bool = false;
+
 /// Whether the driver gives admin beside the minting one, forks things (`Step::Fork`) and
 /// switches sides (`Step::Switch`).
 pub const FORKS: bool = true;
@@ -378,6 +382,8 @@ pub struct Reached {
     pub side_changes: usize,
     /// Nodes down through a fork.
     pub forked_down: usize,
+    /// (thing, node) pairs a lost role was judged against a twin (`World::removed_never_held`).
+    pub never_held: usize,
 }
 
 /// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked, and what
@@ -397,6 +403,7 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
         }
         w.quiet();
         w.check();
+        let never_held = if NEVER_HELD { w.removed_never_held() } else { 0 };
         let l = &w.log;
         let beside = |t: &osis::Tid, side: usize| l.sides[t].iter().filter(|(j, s)| **s == side && **j != side).map(|(j, _)| *j).collect::<Vec<_>>();
         let r = Reached {
@@ -409,6 +416,7 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
             through_store: l.forks.iter().flat_map(|(t, (a, b))| [*a, *b].into_iter().flat_map(move |p| beside(t, p).into_iter().map(move |j| (t, p, j)))).filter(|&(t, p, j)| w.reached_on(t, j, p) && !w.reached_on_sided(t, j, p)).count(),
             side_changes: l.fork_changed.len(),
             forked_down: l.forked_down,
+            never_held,
         };
         // the nodes' end checks (index, verdicts, rows) run as they close: a failure there is
         // the history's too, printed and shrunk

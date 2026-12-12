@@ -177,7 +177,7 @@ A node keeps no delta it judges invalid, but its own and role commits'.
 - **Invalid**: a node drops a held delta it judges invalid at the end of the transaction that judged it, whatever its keep bounds, never as covered. A delta of an applied commit never received that it judges invalid drops so too, with no body, and is not fetched. An unjudgeable or waiting one (spec/commits.md §4) is not judged.
 - It keeps only:
   - a delta of a role commit: the role timeline reads every held grant-class part, of any validity (spec/validity.md §1), and a unit holds the commit whole;
-  - a delta of its own commit: its user is told the write was refused and may write it again.
+  - a delta of its own commit: its user is told the write was refused and may write it again. Lost access drops it as any other (spec/keys.md §15).
 - While a delta stays invalid and its commit is known (§12), a copy arriving again is not taken; once valid its drop no longer stands (§1). Its writer and any node that held it valid log it again (spec/sync-judgement.md §4).
 - A commit with no part held left and a part dropped as invalid stays known only while an entry of it is (spec/commits.md §4 Pending storage).
 - No node deletes a delta at peers for being invalid (spec/sync-judgement.md §3), and no node's own store keeps an entry of a body it judges invalid (spec/sync-judgement.md §4 Own store).

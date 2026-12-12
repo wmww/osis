@@ -288,7 +288,7 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
 /// held things: the lowering that ends the derivation comes with a rotation of `a`, whose
 /// `secrets.0` entries a node still holding `a` reads into a record of `a`'s secrets.
 fn content_unread(core: &Core, a: &Tid) -> bool {
-    held_role(core, a) < Some(Role::Read) && !crate::retention::forget::is_copy(core, a) && crate::retention::needed::holds_lost_content(core, a)
+    held_role(core, a) < Some(Role::Read) && !crate::retention::forget::is_copy(core, a) && crate::retention::needed::holds_content(core, a)
 }
 
 /// Whether the node keeps sync secrets `ks` of `a` (`over_held`'s rule for sync secrets): each
@@ -344,7 +344,7 @@ pub(super) fn lost_by_time(core: &Core, a: &Tid) -> bool {
 /// The role giving what the node holds of `a`: read for read secrets (a lowering to sync with
 /// times ahead is no loss by time), sync for a sync-only holder.
 fn held_need(core: &Core, a: &Tid) -> Role {
-    let reads = core.ix.secrets.get(a).is_some_and(|e| ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any())) || crate::retention::needed::holds_lost_content(core, a);
+    let reads = core.ix.secrets.get(a).is_some_and(|e| ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any())) || crate::retention::needed::holds_content(core, a);
     if reads { Role::Read } else { Role::Sync }
 }
 
