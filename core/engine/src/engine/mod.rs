@@ -3203,7 +3203,6 @@ impl Engine {
         }
         self.settle_blobs()?;
         self.reload()?;
-        self.run(crate::flows::reopen_all)?;
         // a reload inside a transaction is no step's end
         self.settle_outside()?;
         self.forget_gone_causes()?;
@@ -3976,8 +3975,9 @@ impl Engine {
         osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.read(|tx| crate::apply::check_states(tx, aspects)))))
     }
 
-    /// Rebuilds every in-memory cache and index from the store (keeps identity, clock and
-    /// subscribers; tests call it for what an open reads).
+    /// Rebuilds every in-memory cache and index from the store, then re-opens every held
+    /// `secrets.0` (`flows::reopen_all`), listing again the boxes kept out (keeps identity, clock
+    /// and subscribers; tests call it for what an open reads).
     #[doc(hidden)]
     pub fn reload(&mut self) -> Result<()> {
         let rebuilt = match self.load_fresh(false) {
@@ -4000,7 +4000,7 @@ impl Engine {
             self.run(|_| Ok(()))?;
         }
         self.start_detection();
-        Ok(())
+        self.run(crate::flows::reopen_all)
     }
 
     /// Fork detection on, once the store is loaded (`crate::sides`): what arrives from here

@@ -347,11 +347,12 @@ fn regrant_after_tag_removal() {
 // node's is taken once the grant applies): A grants N read (G) and
 // rotates (R, boxing N). N receives R before `g`'s creation, so R waits and its box is read as
 // pending (reading only); then the creation, so R applies while N holds no grant (its box kept
-// out); then G. N holds R's epoch as it does receiving them in order. Fails when only a box
-// giving a secret not held even for reading counts as kept out (the pending read hid it).
+// out); then G, with N reloaded, restarted or neither between. N holds R's epoch as it does receiving them in
+// order. Fails when only a box giving a secret not held even for reading counts as kept out (the
+// pending read hid it), or when a reload forgets the box kept out (`Indexes::untaken`).
 #[test]
 fn box_applied_before_its_grant_is_taken_after_a_pending_read() {
-    for late in [false, true] {
+    for (late, reopen) in [(false, ""), (true, ""), (true, "reload"), (true, "restart")] {
         let mut lp = synced(2);
         let (a, n) = (lp.peers[0].engine.tid(), lp.peers[1].engine.tid());
         // not shown to N: its record comes late
@@ -370,6 +371,11 @@ fn box_applied_before_its_grant_is_taken_after_a_pending_read() {
             }
             assert!(lp.peers[1].engine.core.ix.commits.contains_key(&r), "R does not apply before G");
             assert!(lp.peers[1].engine.epochs(&g).is_none_or(|x| x.read.secret(&e).is_none()), "N holds R's epoch before its grant");
+            match reopen {
+                "reload" => lp.peers[1].engine.reload().unwrap(),
+                "restart" => lp.peers[1].restart(7).unwrap(),
+                _ => {}
+            }
             for pk in g_pks {
                 lp.peers[1].receive(&pk.bytes, pk.blobs.clone()).unwrap();
             }
@@ -380,7 +386,7 @@ fn box_applied_before_its_grant_is_taken_after_a_pending_read() {
         }
         // G is taken as its fire comes
         lp.tell_unless_held(1).unwrap();
-        assert!(lp.peers[1].engine.epochs(&g).is_some_and(|x| x.read.secret(&e).is_some()), "late {late}: N lacks R's epoch");
+        assert!(lp.peers[1].engine.epochs(&g).is_some_and(|x| x.read.secret(&e).is_some()), "late {late}, {reopen}: N lacks R's epoch");
     }
 }
 

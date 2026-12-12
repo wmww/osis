@@ -3534,8 +3534,6 @@ fn bob_writes_both(lp: &mut LocalPeer, d: Tid, p: Tid) -> (osis_base::CommitId, 
     (id, held(lp, 1, &id))
 }
 
-/// `two_paths_world` with Bob's write of both made (`bob_writes_both`): D, P, its ID and opened
-/// form. Built once (`LocalPeer::cached`).
 /// Whether held split commit `id` has a thing whose path opens nowhere at `e` yet (`View::paths`).
 fn waits_on_path(e: &osis_engine::Engine, id: &osis_base::CommitId) -> bool {
     let m = e.core.ix.commits.get(id).unwrap();
@@ -3547,6 +3545,8 @@ fn waiting_on_paths(e: &osis_engine::Engine) -> usize {
     e.core.ix.commits.iter().filter(|(id, _)| waits_on_path(e, id)).count()
 }
 
+/// `two_paths_world` with Bob's write of both made (`bob_writes_both`): D, P, its ID and opened
+/// form. Built once (`LocalPeer::cached`).
 fn split_world() -> (LocalPeer, (Tid, Tid, osis_base::CommitId, osis_commit::CommitBlob)) {
     LocalPeer::cached("validity::split_world", || {
         let (mut lp, _, d, p) = two_paths_world();
@@ -3587,6 +3587,45 @@ fn paths_stated(c: &osis_commit::CommitBlob) -> Vec<(Tid, Vec<Tid>)> {
         Some(osis_commit::ThingPath::Known(p)) => (t, p.to(&t).to_vec()),
         x => panic!("{t:?}: {x:?}"),
     }).collect()
+}
+
+// notes/principles.md Fast by construction (n and 10n): a roles secret opening waiting paths costs
+// the commits it opens. Carol holds k of Bob's split commits without D's part, each waiting on
+// D's path; granted D, she judges and decides again each of them, a fixed number of times each,
+// at k = 1 and k = 10.
+#[test]
+fn a_roles_secret_opening_paths_costs_the_commits_it_opens() {
+    let work = |k: usize| {
+        let (mut lp, _, d, p) = two_paths_world();
+        for n in 0..k {
+            let mut m = Mutation::new();
+            m.set(d, &REG, &s(&format!("on d {n}"))).unwrap();
+            m.set(p, &REG, &s(&format!("on p {n}"))).unwrap();
+            let id = lp.peers[1].commit(m).unwrap().unwrap();
+            let c = held(&mut lp, 1, &id);
+            let ip = place(&c, p);
+            let only_p = osis_commit::CommitBlob { keys: BTreeMap::from([(ip, c.keys[&ip])]), ..osis_commit::rewrite(&c, |ai| c.header.aspects[ai].tid != p) };
+            unless_refused(lp.peers[2].engine.ingest(&only_p.encode(), Vec::new()));
+        }
+        lp.peers[2].reexamine().unwrap();
+        assert_eq!(waiting_on_paths(&lp.peers[2].engine), k);
+        let carol = lp.peers[2].engine.tid();
+        let grant = lp.peers[0].engine.grant(&d, &carol, &grant(Role::Read)).unwrap().commits;
+        lp.show(&d, 2).unwrap();
+        osis_base::costs::take();
+        for g in grant {
+            let pk = lp.peers[0].engine.package(&g).unwrap().unwrap();
+            unless_refused(lp.peers[2].engine.ingest(&pk.bytes, pk.blobs.clone()));
+        }
+        lp.tell_unless_held(2).unwrap();
+        lp.peers[2].reexamine().unwrap();
+        let costs = osis_base::costs::take();
+        assert_eq!(waiting_on_paths(&lp.peers[2].engine), 0, "k = {k}: every path opened");
+        ["paths: judged", "paths: decided again"].map(|n| costs.iter().find(|x| x.0 == n).map_or(0, |x| x.2))
+    };
+    let (one, ten) = (work(1), work(10));
+    assert_eq!(one[1], 1);
+    assert_eq!(ten, one.map(|x| 10 * x));
 }
 
 // A write is never refused or split for its paths (notes/path-form.md), spec/wire.md §4 `Split`: a write of things
