@@ -274,6 +274,11 @@ pub struct Rules {
     pub leave_in_question: bool,
     /// What a self-removal needs of the grant it lowers (spec/validity.md §1.4).
     pub leave_need: LeaveNeed,
+    /// A lowering of h judged in the walk puts in question every self-removal of h ordered
+    /// before it, whatever the leave's need (spec/validity.md §1.4): only its list keeps one.
+    /// False (control `-leave-by-need`): by the leave's need alone, so a lowered party's backdated
+    /// leave undoes what the list keeps.
+    pub leave_by_list: bool,
     /// A lowering whose own drops would take its authority is void: it does not apply and drops
     /// nothing (notes/write-path.md §1). False (control `-no-void`): it applies and drops.
     pub self_void: bool,
@@ -398,9 +403,10 @@ pub struct Rules {
 pub enum LeaveNeed {
     /// The rule: more than its own value leaves the holder (a timed value leaves nothing), and
     /// it applies only where the grant meets that just before it (a leave of an absent grant,
-    /// or an unchanged rewrite, applies nothing). A lowering leaving the holder more (a grant
-    /// again over a leave) neither puts it in question nor takes it as a seed; one leaving no
-    /// more (a removal over a backdated leave) does, in the walk and as a seed alike.
+    /// or an unchanged rewrite, applies nothing). A trusted write leaving the holder more (a
+    /// grant again over a leave) takes it as no seed; one leaving no more (a removal over a
+    /// backdated leave) does. In the walk a judged lowering puts it in question whatever it
+    /// needs (`Rules::leave_by_list`).
     Above,
     /// Control `-leave-admin`: admin, as any write that is no may-grant grant or finalize, and it
     /// applies wherever it does not raise, so a grant again below admin over a leave takes it as
@@ -498,6 +504,7 @@ impl Rules {
             no_own_addendum: false,
             rewrite: false,
             leave_in_question: false,
+            leave_by_list: false,
             self_void: false,
             audit_held: false,
             stands: false,
@@ -520,6 +527,7 @@ impl Rules {
             rewrite: true,
             leave_in_question: true,
             leave_need: LeaveNeed::Above,
+            leave_by_list: true,
             self_void: true,
             audit_held: true,
             stands: true,
@@ -1493,11 +1501,14 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
                 let exempt = if rules.exempt_chain { chain(w, &v.held, i) } else { Set::new() };
                 // in question: a write resting on the grant whose need there the grant as restored
                 // met and its new value does not, of another commit (no list can name its own)
+                // (`leave_by_list`: every self-removal of the grant, whatever its need: only the
+                // list keeps one)
                 let alone = |j: Id| {
                     let n = need(w, rules, j, e, p.by_flag.contains(&j) || !p.applied.contains(&j));
                     let (a, ag) = at(w.commits[j].ts);
                     let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
-                    w.cid(j) != c.cid && rests_on(w, rules, j, e) && !exempt.contains(&j) && !unfallen && !w.in_frontier(i, j) && n.met(restored, rgrant) && !n.met(a, ag)
+                    let by_list = rules.leave_by_list && rules.leave_in_question && w.leave(j) && w.sets(j) == Some(e);
+                    w.cid(j) != c.cid && rests_on(w, rules, j, e) && !exempt.contains(&j) && !unfallen && !w.in_frontier(i, j) && (by_list || (n.met(restored, rgrant) && !n.met(a, ag)))
                 };
                 // `Drops::Commit`: with another part of its commit on its thing, not dropped or void
                 let gone = |j: Id| {
@@ -1576,6 +1587,12 @@ fn walk(w: &World, rules: &Rules, v: &View, d0: &Set) -> Walk {
 /// that its list does not name and (`seeds_by_need`) whose need there its value does not meet,
 /// with the trusted write that drops it.
 fn seeds(w: &World, rules: &Rules, v: &View, active: &Set) -> BTreeMap<Id, Id> {
+    seeds_with(w, rules, v, active, &Set::new())
+}
+
+/// `seeds`, those of the writes in `pressed` (trusted writes a walk failed) also taking every
+/// self-removal of their grant they do not name (`Rules::leave_by_list`).
+fn seeds_with(w: &World, rules: &Rules, v: &View, active: &Set, pressed: &Set) -> BTreeMap<Id, Id> {
     let mut d = BTreeMap::new();
     for &r in active {
         let (Some(h), Kind::Grant { role, until, may_grant, .. }) = (w.sets(r), &w.commits[r].kind) else { continue };
@@ -1585,7 +1602,10 @@ fn seeds(w: &World, rules: &Rules, v: &View, active: &Set) -> BTreeMap<Id, Id> {
             // its value as `j` needs it (`Until::Plain`: as at its own `ts`)
             let a = if rules.until == Until::Plain { after } else { alive((*role, *until), w.commits[j].ts) };
             let n = || need(w, rules, j, h, true);
-            let unmet = || !rules.seeds_by_need || !n().met(a, grantable(a, *may_grant));
+            // (`leave_by_list`: a failing trusted write takes every self-removal of its grant it
+            // does not name, as the walk would judging it)
+            let pressed_leave = || rules.leave_by_list && pressed.contains(&r) && w.leave(j) && w.sets(j) == Some(h);
+            let unmet = || !rules.seeds_by_need || !n().met(a, grantable(a, *may_grant)) || pressed_leave();
             let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
             if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && rests_on(w, rules, j, h) && !exempt.contains(&j) && !unfallen && !w.in_frontier(r, j) && unmet() {
                 d.entry(j).or_insert(r);
@@ -1601,8 +1621,8 @@ fn seeds(w: &World, rules: &Rules, v: &View, active: &Set) -> BTreeMap<Id, Id> {
 }
 
 /// The settled walk under the active trusted writes, and the seeds with their trusted writes.
-fn settle(w: &World, rules: &Rules, v: &View, active: &Set) -> (Walk, BTreeMap<Id, Id>) {
-    let d0 = seeds(w, rules, v, active);
+fn settle(w: &World, rules: &Rules, v: &View, active: &Set, pressed: &Set) -> (Walk, BTreeMap<Id, Id>) {
+    let d0 = seeds_with(w, rules, v, active, pressed);
     let wk = walk(w, rules, v, &d0.keys().copied().collect());
     (wk, d0)
 }
@@ -1912,12 +1932,15 @@ pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
 fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
     let mut active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i) && w.sets(*i).is_some()).collect();
     let mut void = Set::new();
+    // the trusted writes a walk failed: their seeds take every self-removal of their grant they
+    // do not name (`Rules::leave_by_list`)
+    let mut pressed = Set::new();
     // what some pass of any walk the reading reads applied: an earlier round's or a void
     // check's walk decides which trusted writes are void, so what it applied gives
     let mut ever = Set::new();
     let (mut rounds, mut passes, mut walked, mut checked) = (0, 0, 0, 0);
     loop {
-        let (mut wk, d0) = settle(w, rules, v, &active);
+        let (mut wk, d0) = settle(w, rules, v, &active, &pressed);
         rounds += wk.rounds;
         passes += wk.passes;
         walked += wk.walked;
@@ -1925,13 +1948,20 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
         ever.append(&mut wk.ever);
         let applied: Set = wk.pass.applied.iter().copied().collect();
         let failing: Vec<Id> = active.iter().copied().filter(|r| !applied.contains(r)).collect();
+        // a failing write first takes every self-removal of its grant it does not name
+        let press: Vec<Id> = failing.iter().copied().filter(|r| rules.leave_by_list && !pressed.contains(r)).collect();
+        if !press.is_empty() {
+            rounds += 1;
+            pressed.extend(press);
+            continue;
+        }
         // void: each failing write the walk does not apply without the other failing writes'
         // seeds either, or every failing one where none is (spec/validity.md §5.1 Seeds)
         let mut gone: Vec<Id> = failing.clone();
         if rules.void_alone && failing.len() > 1 {
             gone.retain(|&r| {
                 let rest: Set = active.iter().copied().filter(|j| *j == r || !failing.contains(j)).collect();
-                let mut t = settle(w, rules, v, &rest).0;
+                let mut t = settle(w, rules, v, &rest, &pressed).0;
                 ever.append(&mut t.ever);
                 !t.pass.applied.contains(&r)
             });
@@ -2067,8 +2097,9 @@ pub fn forks_by(w: &World, rules: &Rules, v: &View, differs: impl Fn(&Reading, &
                 && !(explicit && w.leave(r))
                 && !v.trust.contains(&r)
                 && !rd.dropper.get(&r).is_some_and(|d| v.trust.contains(d))
-                // trusted, a write with no seeds of its own reads as untrusted: the same walk
-                && !seeds(w, rules, v, &Set::from([r])).is_empty()
+                // trusted, a write with no seeds of its own reads as untrusted: the same walk (one
+                // the walk does not apply fails trusted: its seeds take its grant's unnamed leaves)
+                && !seeds_with(w, rules, v, &Set::from([r]), &if rd.applied.contains(&r) { Set::new() } else { Set::from([r]) }).is_empty()
         })
         .collect();
     // the reach-back candidates: those whose drops include another candidate-shaped lowering;

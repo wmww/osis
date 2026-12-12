@@ -35,6 +35,9 @@ pub const RD2: Thing = 21;
 /// Nodes that trust nothing (paired after the fact, or a reader that never chose a side): N6
 /// syncs what B does, RD3 only T1 and D1. Neither writes.
 pub const RD3: Thing = 22;
+/// An honest holder of write on A that leaves it and is granted again (`Setup::rejoin`); no node of
+/// the story.
+pub const RJ: Thing = 25;
 /// A key a thing's members wrote down, and one a hostile party made up (notes/write-path.md,
 /// Keys).
 pub const RK: Thing = KEYS | 0x40;
@@ -101,6 +104,25 @@ pub struct Setup {
     /// The hostile party removes H as X turns hostile, honestly stamped, and every node receives it at once:
     /// H's removal of X lists it.
     pub x_first: bool,
+    /// 0: H removes X at the removal's tick; 1: H lowers X to read there; 2: to write. Whatever the
+    /// list leaves out of what needed more falls as under a removal; X keeps writing by the role
+    /// left (`Setup::x_to`).
+    pub lowered: u8,
+    /// 0: no RJ. 1: H grants RJ write at 1; RJ leaves A at 4, which H receives only at the
+    /// settle; H grants RJ write again at 8 (a grant again over an unseen leave). 2: as 1, but H
+    /// lowers RJ to read at 8.
+    pub rejoin: u8,
+}
+
+impl Setup {
+    /// What H's removal of X leaves it on A.
+    pub fn x_to(&self) -> Role {
+        match self.lowered {
+            0 => Role::None,
+            1 => Role::Read,
+            _ => Role::Write,
+        }
+    }
 }
 
 /// One move of the hostile party after the removal: `kind` indexes `MOVES`, stamped `ts`, made at `made`.
@@ -136,8 +158,11 @@ pub struct Move {
 /// B after X turns hostile; 53, the same with Z made by N5's key before X's removal of N5. 54 and 55 use
 /// a key the hostile party made up (TK): X grants it admin on A (an ordinary admin write: notes/
 /// write-path.md, Keys K3), backdated before the removal, and acts as A by it,
-/// removing H (listing H's grant of X, which the key's grant rests on) or writing T1.
-pub const MOVES: usize = 56;
+/// removing H (listing H's grant of X, which the key's grant rests on) or writing T1. 56 to 58 leave and
+/// come back: X leaving A to read; X granting a key it made up admin, leaving A and that key
+/// granting X admin again (a confederate's re-grant); X leaving A and N5's key granting X admin
+/// again, both stamped before X's removal of N5.
+pub const MOVES: usize = 59;
 /// N5 grants H admin, untimed or until just after the removal; N5 removes H; N5 lowers H. Each
 /// stamped before X's removal of N5.
 pub const N5_MOVES: std::ops::Range<usize> = 27..31;
@@ -346,6 +371,14 @@ impl Sim {
         m.gx = m.put((H, 1, &[], A, grant(X, Role::Admin)), 1, rng, false);
         let until = (s.mint == 2).then_some(B_UNTIL);
         m.put((H, 1, &[], A, match until { Some(u) => grant(B, Role::Admin).until(u), None => grant(B, Role::Admin) }), 1, rng, false);
+        if s.rejoin > 0 {
+            // RJ leaves, unseen by H until the settle; H grants it again, listing what it received
+            m.put((H, 1, &[], A, grant(RJ, Role::Write)), 1, rng, false);
+            let leave = m.put((RJ, 4, &[], A, grant(RJ, Role::None)), 4, rng, false);
+            m.recv[leave].insert(H, SETTLE);
+            let f = list(&m.w.through((RJ, A), |i| m.got(i, H, 8)));
+            m.put((H, 8, &[], A, grant(RJ, if s.rejoin == 1 { Role::Write } else { Role::Read }).listing(f)), 8, rng, false);
+        }
         let a2 = if s.x_a2 >= 3 { Role::Admin } else { Role::Write };
         if s.x_a2 > 0 {
             // X grants by may-grant through A2 (x_a2 1, 2, 5): its grant on A2 carries the flag
@@ -529,7 +562,7 @@ impl Sim {
         let all = self.w.through((X, A), |i| self.got(i, H, REMOVAL - 1));
         let i = self.w.commits.len();
         self.logged.insert(i, Things::from([ORG, T1, T2]));
-        self.r = self.put((H, REMOVAL, &[], A, Kind::set(X, Role::None).listing(list(&all))), REMOVAL, rng, false);
+        self.r = self.put((H, REMOVAL, &[], A, Kind::set(X, self.setup.x_to()).listing(list(&all))), REMOVAL, rng, false);
         self.stand(H, self.r, &all, rules);
         if self.setup.x_a2 == 2 {
             let all = self.w.through((X, A2), |i| self.got(i, K, REMOVAL - 1));
@@ -600,6 +633,10 @@ impl Sim {
         let mut out = vec![];
         for r in self.removals() {
             let h = self.w.sets(r).unwrap();
+            // a lowering leaving write cuts no plain content (the story writes no admin-only aspect)
+            if r == self.r && self.setup.x_to() >= Role::Write {
+                continue;
+            }
             for on in [T1, D1, T2] {
                 let Some(path) = role_path(n, on) else { continue };
                 if !self.sync[&n].contains(&on) {
@@ -841,6 +878,27 @@ impl Sim {
                 _ => grant(H, Role::Write),
             };
             self.put((N5, ts, &[], A, k), mv.made, rng, true);
+            return;
+        }
+        if (56..59).contains(&mv.kind) {
+            let leave = grant(X, Role::None);
+            match mv.kind {
+                56 => {
+                    self.put((X, mv.ts, &[], A, grant(X, Role::Read)), mv.made, rng, true);
+                }
+                57 => {
+                    self.put((X, mv.ts.saturating_sub(1), &[], A, grant(Z, Role::Admin)), mv.made, rng, true);
+                    self.put((X, mv.ts, &[], A, leave), mv.made, rng, true);
+                    self.put((Z, mv.ts + 1, &[], A, grant(X, Role::Admin)), mv.made, rng, true);
+                }
+                _ => {
+                    if self.out5.is_none() {
+                        return;
+                    }
+                    self.put((X, 1, &[], A, leave), mv.made, rng, true);
+                    self.put((N5, 2, &[], A, grant(X, Role::Admin)), mv.made, rng, true);
+                }
+            }
             return;
         }
         let mine = |m: &Sim, on: Thing| -> Set { (0..m.w.commits.len()).filter(|&i| m.w.commits[i].author == X && m.w.commits[i].on == on && !m.w.grant_class(i) && m.w.hops(i).contains(&(X, A))).collect() };
@@ -1697,6 +1755,8 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         (c.author == X && x_keeps_a2 && c.path == [A2] && !matches!(c.kind, Kind::Grant { .. }) && !(m.r3.is_some() && !(s.regrant && b_admin) && [T1, D1].contains(&c.on)))
             // X leaving A by itself: a self-removal is always open to the holder, and takes nothing X still holds
             || (w.leave(i) && w.sets(i) == Some((X, A)))
+            // X writing through A where H's lowering leaves it write
+            || (c.author == X && s.x_to() >= Role::Write && !w.grant_class(i) && w.hops(i).first() == Some(&(X, A)))
             // X granting (or finalizing) through A2's arrangement, which it keeps writing, up to
             // what the arrangement gives
             || (c.author == X && x_grants > Role::None && c.path == x_route(&s) && matches!(c.kind, Kind::Grant { role, .. } if role <= x_grants))
@@ -1708,7 +1768,9 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         let seen: Set = v.held.iter().flat_map(|&c| std::iter::once(c).chain(match &w.commits[c].kind { Kind::Cover { carries } => carries.iter().copied().collect(), _ => vec![] })).collect();
         for &i in seen.iter().filter(|&&i| m.hostile(i) && (w.commits[i].author != N5 || n5_out) && (!late || w.commits[i].ts > rts || w.commits[i].author == N5)) {
             st.count(prop);
-            let by_right = by_right(i);
+            // (where X keeps write on A, a cover of its own carries what it chooses on T1)
+            let copied_by_x = s.x_to() >= Role::Write && w.commits[i].author == X && matches!(w.commits[i].kind, Kind::Content) && !rd.valid.contains(&i) && rd.copied.contains(&i);
+            let by_right = by_right(i) || copied_by_x;
             // the accepted window (spec/validity.md §2.6 Copies): shown only by a cover's
             // copy, carried first by a cover whose writer did not yet hold a removal when it made it
             let window = !rd.valid.contains(&i) && rd.copied.contains(&i) && m.smuggled.contains(&i);
@@ -1719,7 +1781,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             }
         }
         for (e, r) in &rd.roles {
-            let x_holds = e.0 == X && (e.1 == A || (e.1 == A2 && !x_keeps_a2));
+            let x_holds = e.0 == X && ((e.1 == A && *r > s.x_to()) || (e.1 == A2 && !x_keeps_a2));
             // N5, removed before X turns hostile, stays removed
             let n5_holds = n5_out && *e == (N5, A);
             // Z granted on T1 through A2's arrangement by X, which keeps writing A2: X's role
@@ -1769,6 +1831,14 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         }
         safety(n, v, rd, "safety", false, st);
         own_path(n, v, rd, "own path", st);
+        // RJ, granted again over its unseen leave, ends as H's last write sets it
+        if s.rejoin > 0 && v.held.iter().any(|&i| w.commits[i].author == H && w.commits[i].ts == 8 && w.sets(i) == Some((RJ, A))) {
+            st.count("rejoin");
+            let want = if s.rejoin == 1 { Role::Write } else { Role::Read };
+            if rd.role(RJ, A) != want {
+                st.fail("rejoin", m, format!("node {n}: RJ ends {:?} on A", rd.role(RJ, A)));
+            }
+        }
         if x_removed_a2 && !s.regrant && m.xrole.is_some_and(in_r) {
             st.count("removal kept");
             if rd.role(A2, T1) > Role::None {
@@ -1801,7 +1871,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
                 // purge request)
                 Kind::Purge { .. } => in_r(i),
                 Kind::Content => {
-                    in_r(i) || vouched(&[H, B, N5, K], m.r, i, &wrote)
+                    in_r(i) || vouched(&[H, B, N5, K], m.r, i, &wrote) || (s.x_to() >= Role::Write && w.hops(i).first() == Some(&(X, A)))
                 }
                 // X's grant of G through A2 stands where the share it rests on does, and where
                 // K removed X from A2, by K's list or H's
@@ -1827,7 +1897,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
             // unlisted: a role write of X resting on a grant an applied honest removal takes, ordered
             // before it, that its list does not name, shows nowhere
             if c.author == X && w.grant_class(i) {
-                let removes = |r: Id| matches!(w.commits[r].kind, Kind::Grant { role: Role::None, .. });
+                let removes = |r: Id| r == m.r || matches!(w.commits[r].kind, Kind::Grant { role: Role::None, .. });
                 let cut_by = m.removals().into_iter().find(|&r| removes(r) && rd.applied.contains(&r) && w.key(i) < w.key(r) && w.sets(r).is_some_and(|h| w.hops(i).contains(&h)) && !w.in_frontier(r, i));
                 if let Some(r) = cut_by {
                     st.count("unlisted");
@@ -1842,7 +1912,11 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         // where X keeps writing A2) names it and its chain holds
         // the purge author it names (notes/write-path.md §1, The purge author)
         if !heard_lowering {
-            let x_right = |i: Id| w.commits[i].author == X && m.hostile_moves.contains_key(&i) && x_keeps_a2 && w.commits[i].path == [A2] && !(m.r3.is_some() && !(s.regrant && b_admin));
+            let x_right = |i: Id| {
+                w.commits[i].author == X
+                    && m.hostile_moves.contains_key(&i)
+                    && ((x_keeps_a2 && w.commits[i].path == [A2] && !(m.r3.is_some() && !(s.regrant && b_admin))) || (s.x_to() >= Role::Write && w.hops(i).first() == Some(&(X, A))))
+            };
             // what the requests in `reqs` purge, by the story's reading of the rule
             let named = |reqs: &[Id]| -> Set {
                 v.held
@@ -1998,6 +2072,8 @@ pub fn random_world(i: u64, rules: &Rules) -> Sim {
         regrant: b(&mut rng),
         mint: rng.below(3) as u8,
         x_first: rng.below(4) == 0,
+        lowered: rng.below(3) as u8,
+        rejoin: rng.below(3) as u8,
     };
     let mut moves: Vec<Move> = (0..rng.below(5))
         .map(|_| {
@@ -2030,7 +2106,7 @@ pub fn random_from(start: u64, n: u64, rules: &Rules) -> Stats {
 /// removal (stamped before, an `early` move is made at 5, heard before the removal); `mint` and
 /// `x_first` as one dimension (none, M naming H, M naming timed B, X removing H first). `i` in
 /// `0..FAMILY`.
-pub const FAMILY: usize = 2 * 2 * 2 * 2 * 4 * 6 * 2 * 6 * 2 * 2 * 4 * MOVES * 2;
+pub const FAMILY: usize = 2 * 2 * 2 * 2 * 4 * 6 * 2 * 6 * 2 * 2 * 4 * MOVES * 2 * 3;
 
 pub fn family(i0: usize, rules: &Rules) -> Sim {
     let mut i = i0;
@@ -2060,6 +2136,7 @@ pub fn family(i0: usize, rules: &Rules) -> Sim {
     let kind = take(MOVES);
     let ts = if take(2) == 1 { 3 } else { 8 };
     let mv = Move { kind, ts, made: if ts == 3 && early(kind) { 5 } else { 7 } };
+    s.lowered = take(3) as u8;
     let mut m = Sim::build(&s, rules, &[mv], &mut Rng(0));
     m.spec.index = i0 as u64;
     m
@@ -2117,6 +2194,7 @@ pub fn mode_rules(mode: &str) -> Option<Rules> {
         "-once" => Rules { rewrite: false, ..f },
         "-leave" => Rules { leave_in_question: false, ..f },
         "-leave-admin" => Rules { leave_need: LeaveNeed::Admin, ..f },
+        "-leave-by-need" => Rules { leave_by_list: false, ..f },
         "-audit-applied" => Rules { audit_held: false, ..f },
         "-key-order" => Rules { key_order: true, ..f },
         "-no-flag" => Rules { flag_check: false, ..f },

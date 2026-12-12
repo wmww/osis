@@ -780,10 +780,10 @@ fn a_backdated_leave_undoes_nothing_the_removed_node_made() {
 /// A leave and a grant again in any order: B holds
 /// read (or write) on A and leaves; H, not listing the leave, grants B read again, lowers B to
 /// read or removes B. A self-removal needs of the grant it lowers only more than it leaves the
-/// holder (`LeaveNeed::Above`): a grant again leaving B more neither puts the leave in question
-/// nor takes it as a seed, and a removal over it drops it in the walk as a trusted write's seeds
-/// do, so trusting H's write changes nothing and nothing is a fork. Control `-leave-admin`: each
-/// is a fork.
+/// holder (`LeaveNeed::Above`), so a grant again leaving B more takes it as no seed; a write the
+/// walk judges (one taking the grant down) drops it, whatever it leaves B, and one it does not
+/// judge leaves it: trusting H's write changes nothing and nothing is a fork. Control
+/// `-leave-admin` with `-leave-by-need`: each is a fork.
 #[test]
 fn a_leave_and_a_grant_again_in_any_order_are_no_fork() {
     for (was, then) in [(Role::Read, Role::Read), (Write, Role::Read), (Write, Gone), (Role::Read, Write)] {
@@ -796,15 +796,16 @@ fn a_leave_and_a_grant_again_in_any_order_are_no_fork() {
         assert!(rd.applied == trusting.applied && rd.roles == trusting.roles, "{was:?} {then:?}");
         assert!(rd.applied.contains(&r) && rd.role(B, A) == then);
         assert!(forks(&w, &Rules::fixed(), &View::all(&w)).is_empty(), "{was:?} {then:?}");
-        let admin = Rules { leave_need: LeaveNeed::Admin, ..Rules::fixed() };
+        let admin = Rules { leave_need: LeaveNeed::Admin, leave_by_list: false, ..Rules::fixed() };
         assert_eq!(forks(&w, &admin, &View::all(&w)), vec![r], "{was:?} {then:?}");
     }
 }
 
 /// A removed writer backdates its own leave before the content it wrote, which the removal lists:
-/// the removal leaves B no more than the leave does, so it puts the leave in question and, unlisted, drops
-/// it: the content stays at every node and nothing is a fork. Control `-leave-admin` (the leave
-/// needs admin, which B's grant as restored never gave): no audit reaches the leave, so the
+/// the removal leaves B no more than the leave does, and the leave is ordered before content the
+/// list names, so either rule puts it in question and, unlisted, drops it: the content stays at
+/// every node and nothing is a fork. Control `-leave-admin` (the leave needs admin, which B's
+/// grant as restored never gave) with `-leave-by-need`: no audit reaches the leave, so the
 /// content falls at a node trusting nothing and the removal is a fork.
 #[test]
 fn a_backdated_leave_of_a_writer_undoes_nothing_listed() {
@@ -818,18 +819,21 @@ fn a_backdated_leave_of_a_writer_undoes_nothing_listed() {
         assert!(rd.valid.contains(&c) && !rd.applied.contains(&leave) && rd.applied.contains(&r), "{t:?} {rd:?}");
     }
     assert!(forks(&w, &Rules::fixed(), &View::all(&w)).is_empty());
-    let admin = Rules { leave_need: LeaveNeed::Admin, ..Rules::fixed() };
+    for one in [Rules { leave_need: LeaveNeed::Admin, ..Rules::fixed() }, Rules { leave_by_list: false, ..Rules::fixed() }] {
+        assert!(judge(&w, &one, &View::all(&w)).valid.contains(&c) && forks(&w, &one, &View::all(&w)).is_empty());
+    }
+    let admin = Rules { leave_need: LeaveNeed::Admin, leave_by_list: false, ..Rules::fixed() };
     assert!(!judge(&w, &admin, &View::all(&w)).valid.contains(&c));
     assert_eq!(forks(&w, &admin, &View::all(&w)), vec![r]);
 }
 
 /// H lowers X from admin to write, listing X's earlier removal of N5 and grant of Z; X backdates
-/// a leave to read before both. Write is more than the leave leaves X, so the lowering does not
-/// put the leave in question: at every node the leave applies, X's removal and grant apply
-/// nowhere, N5 is back and Z holds nothing, no fork shown. Wanted: what the lowering lists stands.
+/// a leave to read before both. Write is more than the leave leaves X, so its need is met; the
+/// lowering puts it in question all the same (`leave_by_list`: only a list keeps a leave before
+/// it) and, unlisted, drops it: X's removal and grant stand at every node. Control
+/// `-leave-by-need`: the leave applies, N5 is back and Z holds nothing, no fork shown.
 #[test]
-#[ignore = "issues/a-lowered-partys-backdated-leave-undoes-its-listed-writes.md"]
-fn repro_a_lowered_partys_backdated_leave_undoes_nothing_listed() {
+fn a_lowered_partys_backdated_leave_undoes_nothing_listed() {
     let mut w = account();
     w.grant(H, 1, &[], A, X, Admin, &[]);
     let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
@@ -842,6 +846,72 @@ fn repro_a_lowered_partys_backdated_leave_undoes_nothing_listed() {
         assert!(rd.applied.contains(&out) && rd.applied.contains(&gz), "{t:?} {rd:?}");
         assert_eq!((rd.role(N5, A), rd.role(Z, A), rd.role(X, A)), (Gone, Write, Write), "{t:?}");
     }
+    assert!(forks(&w, &Rules::fixed(), &View::all(&w)).is_empty());
+    let by_need = Rules { leave_by_list: false, ..Rules::fixed() };
+    let rd = judge(&w, &by_need, &View::all(&w));
+    assert_eq!((rd.role(N5, A), rd.role(Z, A)), (Admin, Gone));
+    assert!(forks(&w, &by_need, &View::all(&w)).is_empty());
+}
+
+/// The same for content: H lowers X from write to read; X's write on T1 at 3 is kept by H's list,
+/// or by B's addendum against the lowering, and X backdates a leave to none before it. The
+/// lowering drops the unlisted leave, so the write stands at every node. Control
+/// `-leave-by-need`: the leave applies and the write falls.
+#[test]
+fn a_lowered_writers_backdated_leave_undoes_no_kept_write() {
+    for listed in [true, false] {
+        let mut w = account();
+        w.grant(H, 1, &[], A, X, Write, &[]);
+        w.grant(H, 1, &[], A, B, Admin, &[]);
+        let c = w.content(X, 3, &[A], T1);
+        let list: Vec<Id> = if listed { vec![c] } else { vec![] };
+        let r = w.grant(H, 6, &[], A, X, Role::Read, &list);
+        if !listed {
+            w.addendum(B, 7, &[A], T1, r, &[c]);
+        }
+        w.grant(X, 2, &[], A, X, Gone, &[]);
+        for t in [&[][..], &[r]] {
+            assert!(fixed(&w, t).valid.contains(&c), "{listed} {t:?}");
+        }
+        let rd = judge(&w, &Rules { leave_by_list: false, ..Rules::fixed() }, &View::all(&w));
+        assert!(!rd.valid.contains(&c), "{listed}");
+    }
+}
+
+/// The lowering's own authority came back by a write of X it lists (X lowered H to write, then
+/// granted H admin again), and X backdates a leave between them: in the walk the leave makes X's
+/// grant of H apply nowhere, so H's lowering of X does not apply and is never judged. Trusted, it
+/// fails, so its seeds take every self-removal of its grant it does not name and the walk is
+/// redone: it applies, H holds admin. Trusting nothing, the lowering is a fork. Control
+/// `-leave-by-need`: the trusted lowering is void.
+#[test]
+fn a_failing_trusted_lowering_takes_the_leaves_it_does_not_name() {
+    let mut w = account();
+    let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
+    let down = w.grant(X, 2, &[], A, H, Write, &[gx]);
+    let back = w.grant(X, 4, &[], A, H, Admin, &[]);
+    let r = w.grant(H, 6, &[], A, X, Write, &[down, back]);
+    w.grant(X, 3, &[], A, X, Gone, &[]);
+    let rd = fixed(&w, &[r]);
+    assert!(rd.applied.contains(&r) && rd.void.is_empty() && rd.role(H, A) == Admin, "{rd:?}");
+    assert_eq!(forks(&w, &Rules::fixed(), &View::all(&w)), vec![r]);
+    let by_need = judge(&w, &Rules { leave_by_list: false, ..Rules::fixed() }, &View::all(&w).trusting(&[r]));
+    assert!(by_need.void.contains(&r));
+}
+
+/// A holder raises no fork by a part past a leave it withholds: X holds read, leaves at 2
+/// (withheld), then writes a grant needing admin at 3, which H's grant of write again lists.
+/// H's write does not take X's grant down, so the walk keeps the leave; it applies, so trusting
+/// it takes no leave as a seed either (only a failing trusted write does): nothing is a fork.
+#[test]
+fn a_holder_raises_no_fork_by_a_part_past_its_withheld_leave() {
+    let mut w = account();
+    w.grant(H, 1, &[], A, X, Role::Read, &[]);
+    let junk = w.grant(X, 3, &[], A, Z, Admin, &[]);
+    let r = w.grant(H, 5, &[], A, X, Write, &[junk]);
+    w.grant(X, 2, &[], A, X, Gone, &[]);
+    assert!(forks(&w, &Rules::fixed(), &View::all(&w)).is_empty());
+    assert_eq!(fixed(&w, &[r]).applied, fixed(&w, &[]).applied);
 }
 
 // ---- The searches (properties: every roles-model gate selects them, and nothing else can move them) ----
@@ -897,8 +967,8 @@ fn random_worlds_hold_large() {
     assert_holds(&st, &format!("OSIS_ROLES_START={start}"));
 }
 
-/// Every 367th world of the small family (22,501 worlds; `-- 0 paths-exh` runs all
-/// of them by hand): a stride coprime with every dimension's size (2, 4, 6, 56;
+/// Every 1103rd world of the small family (23,663 worlds; `-- 0 paths-exh` runs all
+/// of them by hand): a stride coprime with every dimension's size (2, 3, 4, 6, 59;
 /// `family_on_every_core` refuses one that is not), so every value of every dimension is reached
 /// and none is tied to another (an even stride keeps `h_t1` false in every world): each hostile
 /// move about 400 times, stamped before and after the removal alike, each setup field's values
@@ -906,7 +976,7 @@ fn random_worlds_hold_large() {
 #[test]
 #[ignore = "property"]
 fn small_family_holds_large() {
-    let st = family_run(&Rules::fixed(), 367);
+    let st = family_run(&Rules::fixed(), 1103);
     st.print("paths family", &Rules::fixed());
     assert_holds(&st, "family");
 }
@@ -2441,8 +2511,9 @@ fn tiny_gates_under(w: &World, trust: &[Id], rules: &Rules) -> TinyStats {
 /// stands (its need at L's grant, admin, was never met there), so R1's grant finds L's grant gone
 /// and nobody holds LK; a node trusting it seeds the leave too (a seed asks only that the
 /// removal's value not meet the need) and gives R1 LK: the nodes read differently by trust. Under
-/// the leave's own need (`LeaveNeed::Above`) the removal puts R2's leave in question either way.
-/// The other worlds read alike under every reading and trust.
+/// the leave's own need (`LeaveNeed::Above`) the removal puts R2's leave in question either way;
+/// so does `leave_by_list` alone (the list names R1's redemption, after R2's leave), which the
+/// readings here leave off. The other worlds read alike under every reading and trust.
 #[test]
 fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed() {
     type Want = (Role, Role);
@@ -2476,7 +2547,7 @@ fn a_single_use_link_redeemed_twice_stays_with_the_redemption_the_sharer_listed(
     let readings = [(Drops::Commit, LeaveNeed::Above), (Drops::Part, LeaveNeed::Above), (Drops::Commit, LeaveNeed::Admin), (Drops::Part, LeaveNeed::Admin)];
     for (name, w, end, fixed_want, fair) in &worlds {
         for (ln, need) in readings {
-            let rules = Rules { drops: ln, leave_need: need, ..Rules::fixed() };
+            let rules = Rules { drops: ln, leave_need: need, leave_by_list: false, ..Rules::fixed() };
             for t in [&[][..], &[*end]] {
                 let rd = judge(w, &rules, &View::all(w).trusting(t));
                 let want = if ln == Drops::Part && need == LeaveNeed::Admin && t.is_empty() { *fixed_want } else { *fair };
@@ -4006,7 +4077,7 @@ fn a_counter_removal_changing_nothing_is_not_told() {
 /// before H removes Z again listing Z's first write: H read that write invalid, so its list
 /// answers its own cut alone (the first cut still refusing it). Where the re-grant still stood
 /// untimed, the second cut answers both; so too where Z's leave is unlisted, since the removal
-/// drops it (it leaves Z no more than the leave: `LeaveNeed::Above`).
+/// drops it (only a list keeps a leave before a judged lowering: `leave_by_list`).
 #[test]
 fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
     for how in ["leave", "leave unlisted", "until", "timed", "stood"] {

@@ -46,7 +46,7 @@ A delta with path P needing role r is valid iff every hop gives r just before it
 
 ### Grant writes
 A grant-class part applies iff its path gives admin on the target (an explicit write), or it is a may-grant grant (G2), a self-removal whose path gives admin on the holder, a finalize (spec/permissions.md §2.3), or a closing part whose path gives admin on its thing (Closes, below). Effective role (the maximum over paths) is no part of validity, and no rule reads how many admins a thing has.
-- An applied part **rests on** its key hop and each grant of its path; a self-removal also on the grant it gives up (else a removed party's backdated leave undoes its own earlier honest writes).
+- An applied part **rests on** its key hop and each grant of its path; a self-removal also on the grant it gives up, and only a list keeps one ordered before a lowering of that grant (else a removed or lowered party's backdated leave undoes its own earlier writes the list keeps).
 - A **lowering** gives its hop less than it gave. A write putting a later `until` on an untimed admin is no lowering but a grant. Taken as a lowering it fails either way: judged at its key it drops nothing and lets a made-up key end the remover's admin by its verdict; judged with forward drops it takes more than a removal and its drops outlive it.
 
 ### Closes

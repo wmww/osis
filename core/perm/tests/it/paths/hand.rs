@@ -87,6 +87,37 @@ fn descent_leaves_and_until() {
             w.grant(X, 2, &[], A, X, Gone, &[]);
             (w, vec![vec![r], vec![]])
         }),
+        // spec/validity.md §1.4: a judged lowering puts every self-removal of its grant before it
+        // in question, whatever the leave needs (control `-leave-by-need`).
+        ("a_lowered_partys_backdated_leave_undoes_nothing_listed", || {
+            let mut w = account();
+            w.grant(H, 1, &[], A, X, Admin, &[]);
+            let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
+            let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
+            let gz = w.grant(X, 3, &[], A, Z, Write, &[]);
+            let r = w.grant(H, 6, &[], A, X, Write, &[out, gz]);
+            w.grant(X, 2, &[], A, X, Read, &[]);
+            (w, vec![vec![], vec![r]])
+        }),
+        // spec/validity.md §5.1 Seeds: a failing trusted write takes the self-removals of its
+        // grant it does not name.
+        ("a_failing_trusted_lowering_takes_the_leaves_it_does_not_name", || {
+            let mut w = account();
+            let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
+            let down = w.grant(X, 2, &[], A, H, Write, &[gx]);
+            let back = w.grant(X, 4, &[], A, H, Admin, &[]);
+            let r = w.grant(H, 6, &[], A, X, Write, &[down, back]);
+            w.grant(X, 3, &[], A, X, Gone, &[]);
+            (w, vec![vec![], vec![r]])
+        }),
+        ("a_holder_raises_no_fork_by_a_part_past_its_withheld_leave", || {
+            let mut w = account();
+            w.grant(H, 1, &[], A, X, Read, &[]);
+            let junk = w.grant(X, 3, &[], A, Z, Admin, &[]);
+            let r = w.grant(H, 5, &[], A, X, Write, &[junk]);
+            w.grant(X, 2, &[], A, X, Gone, &[]);
+            (w, vec![vec![], vec![r]])
+        }),
         ("a_backdated_leave_shields_nothing_from_the_removal", || {
             let (mut w, ..) = paired();
             w.grant(X, 4, &[], A, Z, Admin, &[]);

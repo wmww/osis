@@ -226,6 +226,9 @@ struct Item {
     dropped: Option<Slot>,
     /// In D as a trusted write's seed.
     seeded: bool,
+    /// A trusted write a walk of its component's settle failed: its seeds also take every
+    /// self-removal of its grant it does not name (spec/validity.md §5.1 Seeds).
+    pressed: bool,
     /// How the pass applied it, where it did.
     how: Option<How>,
     /// The events whose pass applied it as it ended (`Event::ran`): with `how` and `before`,
@@ -240,7 +243,7 @@ impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, ran: 0, before: false }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, pressed: false, how: None, ran: 0, before: false }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -581,6 +584,7 @@ impl Walk {
                 verdict: None,
                 dropped: None,
                 seeded: false,
+                pressed: false,
                 how: None,
                 ran: 0,
                 before: false,
@@ -843,7 +847,20 @@ impl Walk {
     /// ordered before it, resting on its hop, not named, its least need there not met.
     fn seeds_alone(&self, r: Slot, j: Slot) -> bool {
         let (rt, jt) = (self.it(r), self.it(j));
-        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && !self.need(j, rt.e, true).met(rt.after(), rt.after_grant())
+        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && ((rt.pressed && self.leave_of(j, rt.e)) || !self.need(j, rt.e, true).met(rt.after(), rt.after_grant()))
+    }
+
+    /// Whether `j` is a self-removal of grant `e`.
+    fn leave_of(&self, j: Slot, e: E) -> bool {
+        let jt = self.it(j);
+        jt.leave && jt.e == e && !jt.hops.contains(&e)
+    }
+
+    /// Whether held lowering `r` is ordered after a self-removal of its grant it does not name:
+    /// trusted and failing, it would take it as a seed.
+    fn presses(&self, r: Slot) -> bool {
+        let rt = self.it(r);
+        self.ed(rt.e).resting.range(..(rt.key, 0)).any(|&(_, j)| self.leave_of(j, rt.e) && self.it(j).id.0 != rt.id.0 && !self.listed(r, j))
     }
 
     /// The seeds of `r`: those by themselves, and with each the other parts of its commit on its
@@ -944,12 +961,26 @@ impl Walk {
                         self.note(s);
                         self.items[s].before = false;
                     }
+                    for &s in &all {
+                        self.items[s].pressed = false;
+                    }
                 }
                 self.set_active(c, active);
                 self.run(c);
                 let failing: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.active.iter().copied()).filter(|&s| self.it(s).how.is_none()).collect();
                 if failing.is_empty() {
                     break;
+                }
+                // a failing write first takes every self-removal of its grant it does not name
+                let press: Vec<Slot> = failing.iter().copied().filter(|&s| !self.it(s).pressed).collect();
+                if !press.is_empty() {
+                    for s in press {
+                        self.items[s].pressed = true;
+                    }
+                    self.mark_before(c);
+                    self.reseed(c);
+                    round += 1;
+                    continue;
                 }
                 self.mark_before(c);
                 for s in self.void_of(c, failing) {
@@ -1299,8 +1330,10 @@ impl Walk {
 
     /// The drops of lowering `l`, taking its grant down from `restored` and `rgrant` (spec/validity.md §1.4
     /// Judging a lowering): the held parts of other commits ordered before it, resting on its grant, not in D, not
-    /// void, not named, whose need there the grant as restored met and its value does not; and
-    /// with each the other parts of its commit on its thing.
+    /// void, not named, whose need there the grant as restored met and its value does not, and
+    /// every self-removal of its grant whatever it needs (only a list keeps a leave before a
+    /// lowering, so none undoes what the list keeps); and with each the other parts of its
+    /// commit on its thing.
     fn audit(&mut self, l: Slot, restored: Lvl, rgrant: Lvl) -> Vec<Slot> {
         let lt = self.it(l).clone();
         let before: Vec<Slot> = self.ed(lt.e).resting.range(..(lt.key, 0)).map(|x| x.1).collect();
@@ -1312,8 +1345,10 @@ impl Walk {
         let alone: Vec<Slot> = before
             .into_iter()
             .filter(|&j| {
-                let n = self.need(j, lt.e, self.it(j).how.is_none_or(|h| h == How::Flag));
-                droppable(self, j) && !self.listed(l, j) && n.met(restored, rgrant) && !n.met(lt.after(), lt.after_grant())
+                let jt = self.it(j);
+                let n = self.need(j, lt.e, jt.how.is_none_or(|h| h == How::Flag));
+                let leave = self.leave_of(j, lt.e);
+                droppable(self, j) && !self.listed(l, j) && (leave || (n.met(restored, rgrant) && !n.met(lt.after(), lt.after_grant())))
             })
             .collect();
         let mut q: BTreeSet<Slot> = alone.iter().copied().collect();
@@ -1604,7 +1639,9 @@ impl Walk {
             let it = self.it(s);
             let by_trusted = it.seeded || it.dropped.is_some_and(|d| trust.contains(&self.it(d).id));
             let id = it.id;
-            if contested(self, s) && !trust.contains(&id) && !by_trusted && !self.seeds_of(s).is_empty() {
+            // (one the walk does not apply would fail trusted, its seeds taking its grant's unnamed leaves)
+            let failing = self.it(s).how.is_none() && self.presses(s);
+            if contested(self, s) && !trust.contains(&id) && !by_trusted && (failing || !self.seeds_of(s).is_empty()) {
                 out.push((id, back.contains(&s)));
             }
         }

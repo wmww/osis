@@ -862,8 +862,8 @@ fn a_second_cut_answers_the_first_cut_of_its_grant() {
 // spec/validity.md §2.1 (content): as above, but Z's grant stops giving write before H cuts
 // again (Z leaves and H's cut lists the leave, or the grant given back was timed): H's list
 // answers its own cut alone, the first still refusing Z's write. An unlisted leave H's cut drops
-// (spec/validity.md §1.4: it leaves Z no more than the leave), so it took down the re-grant and
-// answers both. Mutation: any later answering cut answering the first fails it.
+// (spec/validity.md §1.4: only a list keeps a leave before a judged lowering), so it took down the
+// re-grant and answers both. Mutation: any later answering cut answering the first fails it.
 #[test]
 fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
     for how in ["leave", "leave unlisted", "until", "timed"] {
@@ -892,6 +892,28 @@ fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
     w.grant(H, 6, &[], A, Z, Gone, &[c1]);
     agree_all(&w, &[]);
     assert_eq!(verdict(&w, &all(&w, &[]), c1), Some(Content::Valid(By::Listed)));
+}
+
+// spec/validity.md §1.4: H lowers X from write to read, X's write at 3 kept by H's list or by B's
+// addendum; X's backdated leave to none before it is dropped (unlisted), so the write stands.
+#[test]
+fn a_lowered_writers_backdated_leave_undoes_no_kept_write() {
+    for listed in [true, false] {
+        let mut w = account();
+        w.grant(H, 1, &[], A, X, Write, &[]);
+        w.grant(H, 1, &[], A, B, Admin, &[]);
+        let c = w.content(X, 3, &[A], T1);
+        let list: Vec<Id> = if listed { vec![c] } else { vec![] };
+        let r = w.grant(H, 6, &[], A, X, roles_model::Role::Read, &list);
+        if !listed {
+            w.addendum(B, 7, &[A], T1, r, &[c]);
+        }
+        w.grant(X, 2, &[], A, X, Gone, &[]);
+        agree_all(&w, &[]);
+        agree_all(&w, &[r]);
+        let want = Content::Valid(if listed { By::Listed } else { By::Vouched });
+        assert_eq!(verdict(&w, &all(&w, &[]), c), Some(want), "{listed}");
+    }
 }
 
 // spec/validity.md §2.3 (addenda): B's addendum against H's removal of Z keeps Z's write while
