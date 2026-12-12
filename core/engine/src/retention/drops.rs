@@ -279,7 +279,7 @@ fn act_steps(tx: &mut Tx<'_>, due: Vec<(Part, Option<DropFor>)>) -> Result<()> {
                 true => faults.extend(due.into_iter().map(|d| (d, e.clone()))),
                 false => {
                     for d in due {
-                        match tx.step(Step::Drop, |tx| act(tx, vec![d.clone()])) {
+                        match tx.step(Step::Drop, |tx| act(tx, vec![d])) {
                             Err(e) if e.is_fault() => faults.push((d, e)),
                             r => r?,
                         }
