@@ -49,7 +49,7 @@ import gate_paths
 
 SIZE_WORD = re.compile(r"_(large|plain|exhaustive)$")
 IGNORE = re.compile(r"^(?!\s*//).*#\[(ignore\b|cfg_attr\(.*\bignore\b)")
-# a test disabled until its issue is fixed (notes/principles.md, A failure on main is traced or disabled promptly)
+# a test disabled until its issue is fixed (notes/principles.md, A failure on main gets an owner, never a weaker test)
 DISABLED = re.compile(r'#\[ignore\s*=\s*"[^"]*\bissues/')
 FN = re.compile(r"^(?!\s*//).*?\bfn\s+(\$?\w+)")
 # How far past `#[ignore]` the test's `fn` can be: only other attributes and comments sit between.
