@@ -6,7 +6,7 @@ Symbols: H things held, P messages on the page, W rows visible, S live listeners
 ## 1. Why
 A view system where listening is declared apart from reading, every change re-renders the whole tree and lists build every row makes every view's cost grow with what is held (H) and the page (P), not with what is shown (W): one chat message costs about 12H engine reads plus every row of the page, and a status change or a typing pause the same.
 
-## 2. Paths the design keeps closed
+## 2. Paths kept closed
 1. Whole-tree refresh as the only update path, so every view inherits it.
 2. Listening declared apart from reading: too broad (per thing) and too narrow to trust.
 3. Unwindowed lists: every row built.
@@ -15,8 +15,8 @@ A view system where listening is declared apart from reading, every change re-re
 6. Listeners keeping a materialized copy of every value they watch.
 7. The same work twice (a parent rendering a child to learn its shape).
 
-## 3. The design
-**Rule: a render depends on exactly what it read, and has no other way to read.** This completes the principle in notes/listener-design.md: every read has one listener at the same address, so a read can subscribe itself. No parallel system.
+## 3. How it works
+**Rule: a render depends on exactly what it read, and has no other way to read.** This completes the principle in notes/listeners.md: every read has one listener at the same address, so a read can subscribe itself. No parallel system.
 
 **Core** (one noun, no second read API)
 - `ReadSet::new(on_change)`, `db.tracking(&set) -> ReadOnly`, the read-only handle `Osis` derefs to, and `set.sweep()`.

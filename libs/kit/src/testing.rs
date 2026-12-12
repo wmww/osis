@@ -1,4 +1,4 @@
-//! The cost harness (notes/fast-design.md section 4): every registered view is shown from its
+//! The cost harness (notes/fast.md section 4): every registered view is shown from its
 //! `sample`, and what it reads and what a write then re-runs is checked generically, from the
 //! recorded read sets. A kit test runs it over kit's views, an app test over the app's: a new view
 //! is covered when it registers. Counts work, never time.

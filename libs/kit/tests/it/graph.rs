@@ -1,4 +1,4 @@
-//! The view graph counts work, never time (notes/fast-design.md): what runs after a change is what
+//! The view graph counts work, never time (notes/fast.md): what runs after a change is what
 //! read it, nothing runs twice, equal output stops propagation.
 use crate::view_tree::{data, name};
 use osis::core::{BODY, NAME};

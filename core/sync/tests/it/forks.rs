@@ -83,7 +83,7 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
     })
 }
 
-// notes/forks-principle.md (The store), notes/store-sides-design.md (One view; At a store),
+// notes/forks-principle.md (The store), notes/forks-store.md (One view; At a store),
 // spec/sync-store.md §3 Head, §6 Delete: admins a (node 0) and b (node 1) of T remove each other
 // apart; node 3, another node of a's account, holds a's removal first (held first), and node 4,
 // of b's, b's, the earlier (no order: pending until it takes b's side, as its user would, before

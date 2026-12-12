@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, sync, keys, security, tess-call
 
-notes/store-sides-design.md (`SIDES_MAX`). Models: core/test/tla/forks/README.md (Which sides a store serves; A store judging by an epoch's own side).
+notes/forks-store.md (`SIDES_MAX`). Models: core/test/tla/forks/README.md (Which sides a store serves; A store judging by an epoch's own side).
 
 ## The direction
 - **An epoch's own side**: its side of each fork its names give (spec/keys.md §5), and, for each fork on its rotation commit's stated path (spec/keys.md §9 Established, the path condition: one path per epoch), the side under which that path holds, for validity and for keys (the grants it runs through taken in for keys, which reads the boxes and records of their writes, `members::commit_rests`). Every other fork is read the store's own way; any fixed choice gives the same answers.

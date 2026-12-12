@@ -1,4 +1,4 @@
-//! The one list block (notes/fast-design.md): `cx.list(page, row)`. `page` returns keys of a window
+//! The one list block (notes/fast.md): `cx.list(page, row)`. `page` returns keys of a window
 //! of the list, `row` runs only for those. Where the window is lives in a local cell per list, set
 //! by the list widget as it scrolls, so a render asks only for what is shown and scrolling is a
 //! re-render of one node.

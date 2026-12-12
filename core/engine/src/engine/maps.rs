@@ -310,7 +310,7 @@ impl<K: Ord + Clone, T: Ord + Clone> SetCopy<K, T> {
 
 /// A map of sets as one flattened set of `(key, member)` (`osis_base::flat::SetMap`), with each
 /// entry the running transaction changed. A write copies one path, however many members its key
-/// has (notes/snapshot-reads-design.md, The engine's state).
+/// has (notes/committed-views.md, The engine's state).
 #[derive(Clone)]
 pub struct JSetMap<K: Ord + Clone, T: Ord + Clone> {
     set: SetMap<K, T>,

@@ -32,7 +32,7 @@
 osis-chat holds only what every chat reader or writer must do alike for chat to be correct, where a mistake would show forged or wrong messages or leave a chat open to erasure. Everything else is a plain `osis` call at the caller (app `facets/log.rs`, CLI `chat.rs`) on the keys in `osis_chat::schema`.
 - `schema` (keys of schema/chat.osis): the one generated copy every chat user goes through.
 - `Options`, `create`: the creation rules are chat's security: `retention^.0` set before anyone is granted.
-- `edit`: a writer skipping the settings' purge would leave old text a chat promised gone. The edit rule itself is osis's (notes/signal-edits-design.md): a forged edit is refused at its writer and honored nowhere.
+- `edit`: a writer skipping the settings' purge would leave old text a chat promised gone. The edit rule itself is osis's (notes/signal-edits.md): a forged edit is refused at its writer and honored nowhere.
 - `since`/`cursor`, `Cursor`: reading by arrival, which no osis listing orders by (the CLI's `read --after`, `watch --after`). A cursor is its reader's own, so this is a helper, not a shared rule, kept beside its sim tests.
 - `send`, `message_purge_by`: a message is purgeable as `chat:settings^.0` says; a writer skipping it would let others erase what the chat keeps, or keep what it lets them erase.
 - `schema::Message::reply`: a reply id another writer chose is no reply unless it names a commit.

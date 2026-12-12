@@ -953,7 +953,7 @@ impl Drop for Stamps {
     }
 }
 
-/// What a read at a committed view checks derived values by (notes/snapshot-reads-design.md,
+/// What a read at a committed view checks derived values by (notes/committed-views.md,
 /// Derived values at a view): the view's horizon `h`, the process's stamp when it was published
 /// (`STAMPS`), and every cutoff's keys due then (`Due`). A derived value is valid at a read when
 /// every read it made holds now, every stamp it saw is at most `h`, every cutoff row it read was
@@ -2518,7 +2518,7 @@ mod tests {
         assert_eq!(clock.next_wake(), None, "memos register no wake");
     }
 
-    // notes/snapshot-reads-design.md, Time is an input. A read judges at
+    // notes/committed-views.md, Time is an input. A read judges at
     // its own time (`judging`) and writes nothing: an answer judged before an `until` misses
     // after it with no clock write, the writer's time and wakes stay as they were, and one
     // judged at an earlier time than the writer's sees that time.
@@ -2763,7 +2763,7 @@ mod tests {
         Horizon::publish(Due::default())
     }
 
-    // notes/snapshot-reads-design.md, Derived values at a view. A read at
+    // notes/committed-views.md, Derived values at a view. A read at
     // a view takes the writer's answer whose reads are all older than the view, and never one
     // over a write after it: it computes its own, over the view's values.
     #[test]
@@ -2785,7 +2785,7 @@ mod tests {
         assert_eq!(runs("test view"), 2);
     }
 
-    // notes/snapshot-reads-design.md, Derived values at a view. What a
+    // notes/committed-views.md, Derived values at a view. What a
     // read at a view computes over a write after it is valid at that view alone: the writer
     // never takes it, the view's next read does, a newer view's does not.
     #[test]
@@ -2807,7 +2807,7 @@ mod tests {
         assert_eq!(runs("test view only"), 0, "a newer view takes the writer's");
     }
 
-    // notes/snapshot-reads-design.md, Derived values at a view. A writer's
+    // notes/committed-views.md, Derived values at a view. A writer's
     // `amend` patches only the entry it held: one kept since (a read's, once the held one
     // stopped holding at the writer's write) is left alone.
     #[test]
@@ -2831,7 +2831,7 @@ mod tests {
         assert_eq!(runs("test amend"), 0, "the entry held is patched");
     }
 
-    // notes/snapshot-reads-design.md, Derived values at a view. A prefix
+    // notes/committed-views.md, Derived values at a view. A prefix
     // first read takes the container's whole stamp: read at a view after a write under it, the
     // scan is the view's alone, not one the writer could take as current.
     #[test]

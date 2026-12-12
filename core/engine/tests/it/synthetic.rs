@@ -4,7 +4,7 @@
 use crate::common;
 use common::*;
 
-// notes/notifications-design.md, Coalescing: one report per (kind, subject), counting each
+// notes/notifications.md, Coalescing: one report per (kind, subject), counting each
 // occurrence.
 #[test]
 fn notifications_coalesce() {

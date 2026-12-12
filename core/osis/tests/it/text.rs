@@ -1,4 +1,4 @@
-//! Text sessions follow their field, whoever writes it (notes/listener-design.md Text sessions;
+//! Text sessions follow their field, whoever writes it (notes/listeners.md Text sessions;
 //! notes/api.md Text editing sessions), and a keystroke never waits for a save.
 
 use crate::common::*;

@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Tracked reads and indexed dispatch (notes/api.md Watching, notes/fast-design.md): cost counted,
+//! Tracked reads and indexed dispatch (notes/api.md Watching, notes/fast.md): cost counted,
 //! never timed, on a `Dispatcher::Pump` node so what a commit dispatches runs on this thread.
 
 use crate::common::*;
@@ -57,7 +57,7 @@ fn fired(db: &Osis, n: &AtomicUsize) -> usize {
     n.swap(0, Ordering::SeqCst)
 }
 
-// fast-design Scale: a commit reaches the listeners at its address, whatever else is registered.
+// notes/fast.md, Scale: a commit reaches the listeners at its address, whatever else is registered.
 #[test]
 fn dispatch_counts_matched_listeners_at_n_and_10n() {
     let dispatched = |others: usize| {

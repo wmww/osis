@@ -49,7 +49,7 @@ fn parts_before(core: &Core, tid: &Tid, ak: &Ak, at: (Ts, CommitId)) -> Vec<(Ts,
 
 /// Whether part `ci` of `c` on `(tid, ak)` is in kept history at wall ms `now`: held, and in
 /// the aspect's read (a write of its own live, `delta_live`) or kept by its history until its
-/// bound (`body_history_keep`), so listed (notes/listener-design.md).
+/// bound (`body_history_keep`), so listed (notes/listeners.md).
 fn kept(tx: &mut Tx<'_>, c: &CommitId, ci: usize, tid: &Tid, ak: &Ak, now: u64) -> Result<bool> {
     if !tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ci)) {
         return Ok(false);
@@ -218,7 +218,7 @@ fn kept_all(tx: &mut Tx<'_>, tid: &Tid, ak: &Ak, at: (Ts, CommitId), strip: Stri
 /// only commits with writes of their own, and a node may hold a snapshot without the parts that
 /// wrote it. Any other part counts unless it is `kept` or, held or dropped, its retention would
 /// keep it now had this write replaced it (then, not kept, it was replaced earlier). A part not
-/// fetched yet counts (notes/listener-design.md), and so does a commit forgotten here
+/// fetched yet counts (notes/listeners.md), and so does a commit forgotten here
 /// (`Indexes::forgotten`: memory, or durable once covered) unless a reset
 /// stamped after it is kept: its header is gone, so no snapshot can be shown to reach it. By headers and kept history
 /// alone, never by a body held but not kept.

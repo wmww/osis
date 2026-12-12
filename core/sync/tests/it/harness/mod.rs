@@ -1386,7 +1386,7 @@ impl World {
     }
 
     /// At quiet, every notification a node noted is one its test expects (`expect`): a
-    /// notification reports a problem (notes/notifications-design.md), so an honest run notes
+    /// notification reports a problem (notes/notifications.md), so an honest run notes
     /// none but those its test provokes.
     fn notified_as_expected(&mut self) {
         let mut out = Vec::new();

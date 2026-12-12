@@ -1,4 +1,4 @@
-//! The views on screen (notes/fast-design.md): a tree of nodes, each a graph node. A change runs the
+//! The views on screen (notes/fast.md): a tree of nodes, each a graph node. A change runs the
 //! marked nodes only, parents first; a parent that came out different reconciles its children,
 //! and what is not marked does not run. Toolkit-free: the shell is a `Surface`.
 

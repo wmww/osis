@@ -1,9 +1,9 @@
-# Signal edits: design
+# Signal edits
 > Summary: Signal edits: an edit is a whole fire naming the fire it replaces, honoured only for the same author (spec/history.md §7 Signals); API, costs, properties.
 
-**Verdict:** an edit is a whole fire that names the fire it replaces, and the fire's commit is its address. The register's rule is reused, but not the register state.
+An edit is a whole fire that names the fire it replaces, and the fire's commit is its address. The register's rule is reused, but not the register state.
 
-## Design
+## The rule
 The rule is spec/history.md §7 Signals (`replaces` with the fire's floor, honored from headers alone, the read, the writer's rules, `final`); what follows from it:
 - **One rule covers the cases:**
   - edit turned invalid or expired: unlisted, so the previous version shows;

@@ -1,18 +1,18 @@
-# Store sides
+# Forks: the store
 > Summary: A node keeping a unit in a blind store judges by every side through one view (roles on a walk per side, the rest by a trial per side); what it holds and opens is blind to sides; every entry is of the epoch whose key admitted it; a box in a commit not taken in gives its secret for reading only (opens and fetches, never writes). The cliffs left (`SIDES_MAX`, the per-author reading cap).
 
-The rule and what each operation takes: notes/forks-principle.md (The store). A node keeping a unit in a blind store has no side there; this note is how it is built, in three parts, each one mechanism:
+The rule and what each operation takes: notes/forks-principle.md (The store). A node keeping a unit in a blind store has no side there. Three parts, each one mechanism:
 1. **Judging is by sides**, through one view.
 2. **Holding and opening are blind to sides.**
 3. **Every entry is of what admitted it.**
 
-## Why the walk per side stays
+## Why roles are read per side
 A store with no fork judgement at all would be simpler. It does not work, for a reason the model shows:
 - Sides differ in validity before they differ in names. A rotation by the removed party names nothing and is valid on its own side only; nothing signed says so. A store reading roles one way is on a side (`FT_text`: the honest party's rotations are invalid there).
 - Taking every epoch valid on some side, and sorting deletes by the lists rotations sign, fails too: the removed party's rotation lists the other side's epoch and deletes under it (`FT_valid_lineage`).
 - A store serving only what every side takes needs every side's reading to know it, and no removal would take effect at a store while any fork stands, which a removed admin starts at will.
 
-So a store reads roles once per side. What can be blind to sides is everything else: what it holds, and what its keys open. `../run.sh forkstore` passes as listed (run for this note).
+So a store reads roles once per side. What can be blind to sides is everything else: what it holds, and what its keys open. Model: `core/test/tla/run.sh forkstore`.
 
 ## 1. One view
 Every judgement of a unit goes through one view, given by the engine: each thing's **readings** (`sides::Readings`). A thing read here, or kept in a blind store with no fork reaching it, has one, its own, and is not listed. A thing kept in a blind store in the reach of forks the node holds has one per side that gives the node's things sync there, distinct; where no side does, its own alone (a store that lost access everywhere, judged as with no fork until its drop). The view answers only questions over all of a thing's readings:
@@ -64,7 +64,7 @@ Enumerating sides needs a bound: each side costs a walk and a trial, and a party
 
 An arbitrary cap a hostile party pushes toward is a bug (notes/principles.md). Rotations stating their side move the cliff rather than remove it; judging by each epoch's own side removes it, and the bound with it (issues/store-sides-found.md).
 
-## Where it is built
+## Where it lives
 - What a box gives: spec/keys.md §9 Reading-only secrets; the rotation oracle (`rotation::tests_property`) counts only secrets held for a role; nothing is signed with a secret held for reading only.
 - Entries of their epoch: a deposit keeps its deposit key as its verdict; `Store::take_delete` asks `Engine::store_deletes`, `Readings::deletes`.
 - The view: `sides::Readings`, the layering rule, `role_here` through layer 1; walks and trials per group of forks reaching a thing.

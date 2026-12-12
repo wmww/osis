@@ -5006,7 +5006,7 @@ fn told_fallen(lp: &LocalPeer, i: usize, d: Tid) -> bool {
     lp.peers[i].engine.noted().iter().any(|(n, _)| matches!(&n.kind, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == d)))
 }
 
-// notes/notifications-design.md (`own_write_invalid`): a write refused while its thing is held
+// notes/notifications.md (`own_write_invalid`): a write refused while its thing is held
 // is told, and stays told once the thing is dropped; a part on a thing no longer held tells
 // nothing.
 #[test]

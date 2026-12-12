@@ -1688,7 +1688,7 @@ fn told_lost(w: &World, i: usize, t: Tid) -> bool {
     crate::common::notified(w.db(i)).iter().any(|(k, _)| matches!(k, N::LostAccess(x) if x.thing.0 == t))
 }
 
-// notes/notifications-design.md (`lost_access`): node 1 reads t through g and h; it leaves g
+// notes/notifications.md (`lost_access`): node 1 reads t through g and h; it leaves g
 // itself, still reading t through h, and is then removed from h: it lost t to another's act, and
 // is told so.
 #[test]

@@ -224,7 +224,7 @@ fn a_thin_client_answers_nothing_of_its_own_notes_client_port() {
     u(cl.add_client(cl.node(), None).map(drop));
     u(cl.clients().map(drop));
     u(cl.grant(t, w.client, Role::Read, osis::GrantOpts::default()));
-    // the node thing is the node's alone (notes/notifications-design.md, Who reads them)
+    // the node thing is the node's alone (notes/notifications.md, Who reads them)
     assert!(cl.at(cl.node(), osis::core::NOTIFICATION).fired(&Default::default()).unwrap().commits.is_empty());
     u(cl.make_link(t, Role::Read, cl.author(), Default::default()).map(drop));
     u(cl.publish_dial_on(&[t]));
@@ -928,7 +928,7 @@ fn a_dropped_wait_ends_at_the_node_notes_client_port() {
     assert_eq!(osis::internals::port_waits(&a), 0);
 }
 
-// notes/client-port.md §2, notes/notifications-design.md (Who reads them): a main session listening
+// notes/client-port.md §2, notes/notifications.md (Who reads them): a main session listening
 // on the node thing's notifications through a socket hears the node's (here: a callback of the
 // node's that panicked), by the commit listener filter like any fire.
 #[test]

@@ -1,4 +1,4 @@
-//! Committed views (notes/snapshot-reads-design.md): the engine as one writer step left it, for
+//! Committed views (notes/committed-views.md): the engine as one writer step left it, for
 //! reads that never wait on the writer. A `View` holds a copy of the stamped state (`State`,
 //! persistent maps: a pointer copy a field) sharing the writer's memos, cutoffs and clock, the
 //! store and the held blobs as committed (`osis_store::StoreView`, `BlobView`), the stamp horizon
@@ -282,7 +282,7 @@ mod tests {
         e.commit(m).unwrap();
     }
 
-    // notes/snapshot-reads-design.md, Principle: a view reads the engine as one writer step left
+    // notes/committed-views.md, Principle: a view reads the engine as one writer step left
     // it, whatever commits after, and runs while the writer is mid-transaction holding the store
     // of blobs (its reads take no lock the writer's transaction holds).
     #[test]
@@ -313,7 +313,7 @@ mod tests {
         .unwrap();
     }
 
-    // notes/snapshot-reads-design.md, Principle: reads on views published while the writer
+    // notes/committed-views.md, Principle: reads on views published while the writer
     // commits on another thread each see one commit whole (two aspects written together read
     // alike) and never an older one than the view before. spec/commits.md §4: a commit applies
     // atomically.
@@ -375,7 +375,7 @@ mod tests {
         assert!(!e.roster(&t).contains_key(&h), "the engine's read");
     }
 
-    // notes/snapshot-reads-design.md, Who may keep what: a read at a view decoding a commit
+    // notes/committed-views.md, Who may keep what: a read at a view decoding a commit
     // record written since keeps nothing under the record's live stamp, so the writer never takes
     // the bytes the view read (debug builds check a kept decode against the stored record at its
     // first hit).

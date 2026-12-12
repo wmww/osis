@@ -553,7 +553,7 @@ fn purge_request_floor_holds_purge_on_replace() {
     assert!(!lp.peers[0].engine.body_not_dropped(&p, &d, &reg()), "past its floor");
 }
 
-// spec/history.md §14, notes/listener-design.md (a kept part not fetched yet): Bob holds the
+// spec/history.md §14, notes/listeners.md (a kept part not fetched yet): Bob holds the
 // header of Alice's kept set of the register and not its part. Undoing his own later set
 // would replace it, so it is `NotKept` until the part arrives, never the field emptied;
 // then it undoes back to Alice's value.

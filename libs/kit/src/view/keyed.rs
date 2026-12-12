@@ -1,4 +1,4 @@
-//! The keyed list reconciler (notes/fast-design.md, notes/app.md Layers): which rows of a node's
+//! The keyed list reconciler (notes/fast.md, notes/app.md Layers): which rows of a node's
 //! lists changed, as remove and insert steps, so rows that stayed keep their widgets and one changed
 //! row costs one row. Toolkit-free; `render` applies the steps to a `VirtualList`.
 

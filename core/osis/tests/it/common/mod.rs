@@ -395,7 +395,7 @@ impl Held for Write<'_> {
     }
 }
 
-/// The notifications on `db`'s node thing (notes/notifications-design.md), each as its newest
+/// The notifications on `db`'s node thing (notes/notifications.md), each as its newest
 /// edit reads, oldest first; what is due is written first.
 pub fn notifications(db: &Osis) -> Vec<osis::core::Notification> {
     db.engine(|_| ());

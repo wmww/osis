@@ -1,4 +1,4 @@
-//! Store views (notes/snapshot-reads-design.md, The store view): a view reads the store as its
+//! Store views (notes/committed-views.md, The store view): a view reads the store as its
 //! commit left it, whatever commits after, on every backend.
 
 use crate::common::*;

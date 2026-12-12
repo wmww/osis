@@ -1,4 +1,4 @@
-//! The window's dependency graph (notes/fast-design.md): one node type, a key, a value, a `ReadSet`
+//! The window's dependency graph (notes/fast.md): one node type, a key, a value, a `ReadSet`
 //! and a dirty flag. A view render is a node, `cx.memo(key, f)` is a node, and a local cell (`Local`)
 //! is a node set from outside. A node runs when asked for while dirty; a node whose new value equals
 //! its old stops propagation. `Cx`/`Reader` hold a node's scope, so what runs inside `f` is what it

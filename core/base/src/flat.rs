@@ -1,7 +1,7 @@
 //! Maps of sets and maps of maps as one persistent ordered map (`imbl`) keyed by `(key, inner
 //! key)`: a clone costs a pointer copy, and a write copies one path of the tree however many
 //! entries its key has, where a map whose values are sets or maps would copy a whole value
-//! (notes/snapshot-reads-design.md, The engine's state). A key with no entry is absent. A key's
+//! (notes/committed-views.md, The engine's state). A key with no entry is absent. A key's
 //! entries are a run of the map, found by a probe before or after all of them, so a lookup or range
 //! by key needs no least or greatest inner key.
 
@@ -431,7 +431,7 @@ mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};
 
-    // notes/snapshot-reads-design.md, The engine's state. A flattened set
+    // notes/committed-views.md, The engine's state. A flattened set
     // map and nested map read as a `BTreeMap` of sets and of maps written alike: per key (`get`,
     // `of`, `contains`, a member range), by key range and whole, with keys past one node's worth
     // of entries so runs cross nodes.

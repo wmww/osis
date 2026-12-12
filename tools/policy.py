@@ -600,7 +600,7 @@ DEAD_WORDS_OK = {"grant signal": ("notes/dogfood.md",), "actor chain": ("issues/
                                      "notes/representation.md", "notes/sync-unit-scope.md", "notes/thing-cost.md"),
                  **{w: ("notes/terms.md",) for w in ("thief", "stolen", "accomplice", "ex-admin", "malicious", "kiosk", "dispute", "fight", "kept unread")},
                  "keeper": ("notes/terms.md", "issues/connection-lived-data.md", "issues/ephemeral-signals.md", "notes/accounts.md",
-                            "notes/snapshot-reads-design.md", "core/engine/tests/it/setting.rs")}
+                            "notes/committed-views.md", "core/engine/tests/it/setting.rs")}
 # Tess's files (CLAUDE.md, Ownership): agents never edit them, so no word check reads them.
 HUMAN_OWNED = ("README.md", "CLAUDE.md", "AGENTS.md", "vision/")
 

@@ -1,4 +1,4 @@
-//! The cost harness over kit's views (notes/fast-design.md section 4).
+//! The cost harness over kit's views (notes/fast.md section 4).
 use crate::view_tree::data;
 use osis_kit::testing::{check_view_scale, check_views};
 

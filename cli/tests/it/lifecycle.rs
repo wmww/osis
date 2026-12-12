@@ -1,7 +1,7 @@
 //! The daemon's lifecycle as a user runs it: the real `osis` binary as separate processes, `serve`
 //! stopped by a signal and started again, the store reopened. A clean stop (SIGINT, SIGTERM) is
 //! told as clean and a kill as unclean at the next open, and nothing written through the daemon is
-//! lost either way (notes/cli.md Streaming, notes/notifications-design.md Failed store).
+//! lost either way (notes/cli.md Streaming, notes/notifications.md Failed store).
 
 use std::io::BufRead;
 use std::process::{Child, Command, Output, Stdio};

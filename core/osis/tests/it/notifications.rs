@@ -1,5 +1,5 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::indexing_slicing)]
-//! Notifications (notes/notifications-design.md): fires of `notification~0` on the node thing,
+//! Notifications (notes/notifications.md): fires of `notification~0` on the node thing,
 //! by the node, kept as its setting says, coalesced per (kind, subject).
 
 use crate::common::*;
@@ -24,7 +24,7 @@ fn mistyped_read(db: &Osis, t: Tid) {
     assert_eq!(db.at(t, untyped("t:x.0")).path(osis::p![]).get::<i64>().unwrap(), None);
 }
 
-// notes/notifications-design.md, Coalescing and the bound: a flood of k occurrences from s
+// notes/notifications.md, Coalescing and the bound: a flood of k occurrences from s
 // subjects is at most SUBJECTS reports and one overflow report per kind, each a fire and its
 // edits at doubling intervals: the commits depend on neither k nor s, the counts are exact.
 #[test]
@@ -60,7 +60,7 @@ fn a_flood_is_bounded_commits_with_exact_counts() {
     assert_eq!(commits(&db), (SUBJECTS + 1, SUBJECTS + 1));
 }
 
-// notes/notifications-design.md, Writing: a clean close writes every count not yet written,
+// notes/notifications.md, Writing: a clean close writes every count not yet written,
 // though its edit was not due yet
 #[test]
 fn a_clean_close_writes_the_last_counts() {
@@ -81,7 +81,7 @@ fn a_clean_close_writes_the_last_counts() {
     assert_eq!(n, vec![3]);
 }
 
-// notes/notifications-design.md, Failed store: a failed durable write closes the node and
+// notes/notifications.md, Failed store: a failed durable write closes the node and
 // writes nothing; the next open tells that the last session ended without closing. A clean
 // close leaves nothing to tell.
 #[test]
@@ -105,7 +105,7 @@ fn a_session_ended_without_closing_is_told_at_the_next_open() {
     assert_eq!(unclosed(&db), 1, "the failed session told");
 }
 
-// notes/notifications-design.md, Writing: the node thing keeps its notifications as its
+// notes/notifications.md, Writing: the node thing keeps its notifications as its
 // setting says, written at first start; a setting keeping none turns them off (a writer writes
 // no fire its setting would not keep, spec/history.md §7).
 #[test]
@@ -132,7 +132,7 @@ fn the_node_things_setting_keeps_notifications_or_turns_them_off() {
     assert!(!told(&db, t2), "none written");
 }
 
-// notes/notifications-design.md, Kinds: a kind another build writes and this one does not know
+// notes/notifications.md, Kinds: a kind another build writes and this one does not know
 // (a thin client of a newer node reads the node's fires with its own build's key) reads with
 // `kind: None`, its message, details and count still read. A node never stores one: a core
 // aspect holds only what its build's core type takes.

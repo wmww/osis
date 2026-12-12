@@ -285,7 +285,7 @@ pub(crate) fn choose_in(tx: &mut Tx<'_>, sides: &[(WriteId, Holder, bool)]) -> R
 /// the forks held.
 const SIDES_MAX: usize = 64;
 
-/// The view every judgement of a unit kept in a blind store reads (notes/store-sides-design.md, One view):
+/// The view every judgement of a unit kept in a blind store reads (notes/forks-store.md, One view):
 /// each thing's **readings**. A thing read here, or kept in a blind store with no fork reaching it, has
 /// one, this node's own, and is not listed. One kept in a blind store in the reach of forks it holds is
 /// listed with each side's reading that gives this node's things sync there, distinct, or with its
@@ -468,7 +468,7 @@ impl crate::engine::State {
 
     /// The forks whose forked thing's reach holds `a`: the sides `a` is judged by are the
     /// assignments of trust to these alone, so forks on unrelated things add, never multiply
-    /// (notes/store-sides-design.md, `SIDES_MAX`).
+    /// (notes/forks-store.md, `SIDES_MAX`).
     pub(crate) fn forks_reaching(&self, a: &Tid) -> Arc<Vec<Fork>> {
         if self.forks_held().is_empty() {
             return Arc::default();
@@ -615,12 +615,12 @@ pub(crate) fn in_view<T>(f: impl FnOnce() -> T) -> T {
 impl Core {
     /// Debug builds: panics where `g` is listed in the view (`Readings`, as last derived and still
     /// holding) and this is no derivation of the view: an accessor of this node's own reading of
-    /// a thing kept in a blind store under a fork, which only the view may read (notes/store-sides-design.md,
+    /// a thing kept in a blind store under a fork, which only the view may read (notes/forks-store.md,
     /// One view).
     pub(crate) fn refuse_one_reading(&self, g: &Tid) {
         if cfg!(debug_assertions) && !IN_VIEW.with(std::cell::Cell::get) {
             let listed = self.readings.held(&()).is_some_and(|(r, _)| r.lists(g));
-            assert!(!listed, "{g} is kept in a blind store under a fork: judged by the view's readings, never by one (notes/store-sides-design.md, One view)");
+            assert!(!listed, "{g} is kept in a blind store under a fork: judged by the view's readings, never by one (notes/forks-store.md, One view)");
         }
     }
 }
@@ -1026,7 +1026,7 @@ mod tests {
         assert!(!e.core.fork_pending(&g) && !e.in_blind_store(&g), "a side chosen: read again");
     }
 
-    // notes/store-sides-design.md (`SIDES_MAX`): the forks reaching a thing follow the forks
+    // notes/forks-store.md (`SIDES_MAX`): the forks reaching a thing follow the forks
     // held. Admin pairs (1, 2) and (3, 4) of g each remove each other; peer 0 reads g's forks
     // after the first fork and again after the second. Fails with the forks read outside the
     // memo of those reaching g: the first answer kept.
@@ -1099,7 +1099,7 @@ mod tests {
         assert!(f.required && !f.idle, "must-hold at the store: {f:?}");
     }
 
-    // notes/store-sides-design.md (One view): a node's role for keys is its own reading's, raised
+    // notes/forks-store.md (One view): a node's role for keys is its own reading's, raised
     // to sync where some side gives it more, never above. H and X remove each other; peer 3, a
     // reader of g, reads X's side (no order) and X then removes it. On H's side X's removal of
     // peer 3 is void and peer 3 still reads g: peer 3 keeps g at sync, not read. Fails with

@@ -1,4 +1,4 @@
-//! Notifications in memory (notes/notifications-design.md, Coalescing and the bound): what the
+//! Notifications in memory (notes/notifications.md, Coalescing and the bound): what the
 //! node noted and has yet to write as fires of `notification~0` on its node thing
 //! (`Engine::write_notifications`). One open report per (kind, subject), at most `SUBJECTS` per
 //! kind, the rest of a kind in one overflow report: a report's first occurrence is a fire, later
@@ -250,7 +250,7 @@ mod tests {
         Note::new(NotificationKind::Mismatch(About { thing: Weak(Tid::from_bytes([n; 15])) }), "m", "")
     }
 
-    // notes/notifications-design.md, Coalescing: past SUBJECTS subjects a kind goes to one
+    // notes/notifications.md, Coalescing: past SUBJECTS subjects a kind goes to one
     // overflow report; counts stay exact
     #[test]
     fn subjects_past_the_bound_overflow() {

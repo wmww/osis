@@ -1,4 +1,4 @@
-# Listener design
+# Listeners
 > Summary: The listener model and the one `Commit` type: one listener per changing read, `Signal<T>` keys, what a listing shows, undo, when listeners fire; properties 1-8, cited by tests.
 
 Judged against notes/api-design.md and notes/principles.md.

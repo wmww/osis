@@ -95,7 +95,7 @@ A side exists only for a party that held the role before the fork, so each party
 
 A side that removed the store's holder is not served there: the store's readings are the sides that give its things sync, and it keeps the unit and its sync secrets while one does.
 
-A node holding a thing pending (spec/validity.md §5.2 Pending) judges it the same way. Built through one view of each thing's readings: notes/store-sides-design.md.
+A node holding a thing pending (spec/validity.md §5.2 Pending) judges it the same way. Built through one view of each thing's readings: notes/forks-store.md.
 
 Readers stay on their side: a reader serves and takes by its own head and keeps what it excludes like any waiting part. Convergence across a fork runs through nodes of one side and through stores (notes/convergence-design.md, Forks).
 
@@ -117,7 +117,7 @@ The subsystem is the walk wrapper (trust set, probes, F, defeated, the sides of 
 - **Races**: a box or epoch of the other side that has not reached a writer does not stop its write, as main's race of a keyset made without knowing a removal. A write under a removed admin's rotation made before it heard of its removal waits for good at a node holding the removal (no valid rotation commit takes its epoch in). A writer not holding the fork writes under an epoch holding a box put later, and the other side's history hands those writes on.
 - **A backdated lowering reaches back to its stamp on its own side.**
 - **No-order readers read nothing** of the forked thing and what it holds roles on until their users choose (notes/forks.md, Pending and ending); a node paired after the fork reads itself no member until its user chooses.
-- **At a store**: each party keeps its pre-fork access while the fork stands, and a flood from either side can push the unit to its cap, where its oldest entries go whichever side stamped them. Sides past `SIDES_MAX`, and a side's head held back by the reading-only per-author cap, go unserved there (notes/store-sides-design.md; issues/store-sides-found.md).
+- **At a store**: each party keeps its pre-fork access while the fork stands, and a flood from either side can push the unit to its cap, where its oldest entries go whichever side stamped them. Sides past `SIDES_MAX`, and a side's head held back by the reading-only per-author cap, go unserved there (notes/forks-store.md; issues/store-sides-found.md).
 - **Forced rotations**: a hostile writer, or one not holding the fork, may box the forked holder into a shared epoch, making it stale on both sides: one rotation per side per such box.
 - **A backdated re-write**: a holder of admin with no keys on a side may re-write an epoch of that side stamped before its rotation commit, becoming its rotation commit there: the epoch waits on that side (issues/backdated-rewrite-takes-an-epoch.md).
 - **Costs carried**: the write-epoch header (about 40 bytes per thing per commit); one more rotation where a node knows a removal below a holder left out with nothing recorded; the one-side stall under Roles and keys; where every admin of a thing on a side reaches it only through a grant across sides, its rotations there above the cap wait until a holder grants again.

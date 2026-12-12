@@ -183,7 +183,7 @@ fn derived_change_on_expiry() {
     assert_eq!((ch.origin, ch.value), (Origin::Derived(DerivedFrom::Expired), Ok(None)));
 }
 
-// notes/notifications-design.md, Who reads them: malformed data from a peer is a `refused`
+// notes/notifications.md, Who reads them: malformed data from a peer is a `refused`
 // notification, heard by an ordinary `on_fire` on the node thing, never an error the app must
 // handle beyond the ingest call.
 #[test]
@@ -516,7 +516,7 @@ fn a_parked_commit_is_told_once() {
     assert_eq!(parked, vec![(Some(id), 1)], "told once");
 }
 
-// Path listeners (notes/listener-design.md, step 5): a path listener is called exactly when the
+// Path listeners (notes/listeners.md, step 5): a path listener is called exactly when the
 // value at its path differs after a transaction, from any cause.
 
 fn map(kv: &[(&str, i64)]) -> Value {
@@ -539,7 +539,7 @@ fn heard(db: &Osis, rx: &Heard) -> Vec<osis::Result<Option<Value>>> {
     rx.try_iter().map(|x| x.0).collect()
 }
 
-// notes/listener-design.md (step 5), notes/api.md Typed reads: a value that does not read as the
+// notes/listeners.md (step 5), notes/api.md Typed reads: a value that does not read as the
 // listener's type reads `None` (a `mismatch` notification), as `get` reads it; a path the schema
 // does not have fails `Type` at registration.
 #[test]
@@ -559,7 +559,7 @@ fn path_listener_mismatch_reads_none() {
     assert!(matches!(db.at(t, example::TITLE).path(osis::Path(vec![osis::Step::Index(0)])).on_change::<Value>(|_, _| {}), Err(osis::Error::Type { .. })));
 }
 
-// notes/listener-design.md (step 5): N listeners on N entries and one write: one call, one read
+// notes/listeners.md (step 5): N listeners on N entries and one write: one call, one read
 // per listener (`watch: value read`) and none for listeners elsewhere, each reading only its entry: the pages a listener's
 // read loads stay flat as the map grows tenfold, where a whole-aspect watch's grow with it.
 #[test]
@@ -624,7 +624,7 @@ fn path_listeners_one_write_one_call_n_reads() {
     assert!(large <= small + 1, "a path read loads its pages only: {small} -> {large}");
 }
 
-// notes/listener-design.md (step 5), spec/history.md §8, spec/history.md §9: an expiry and a purge change a value
+// notes/listeners.md (step 5), spec/history.md §8, spec/history.md §9: an expiry and a purge change a value
 // with no new write to it: each calls the listener at the path it changed, and not the one beside
 // it.
 #[test]

@@ -172,7 +172,7 @@ impl Events {
 mod tests {
     use super::*;
 
-    // notes/notifications-design.md, Writing: what a failed transaction or step noted goes with
+    // notes/notifications.md, Writing: what a failed transaction or step noted goes with
     // it (`truncate`); what stood is counted
     #[test]
     fn a_failed_steps_notes_go_with_it() {

@@ -381,7 +381,7 @@ mod tests {
         Ok(at.unwrap_or(live) > 5)
     }
 
-    // notes/snapshot-reads-design.md, Derived values at a view. A read at
+    // notes/committed-views.md, Derived values at a view. A read at
     // a view takes no row due at its publish, though refreshed since to the same value with its
     // stamp unmoved: it derives the key itself, over the view's input.
     #[test]
@@ -407,7 +407,7 @@ mod tests {
         assert!(c.follows(&2) && c.rows_held() == 2, "the writer's next refresh does");
     }
 
-    // notes/snapshot-reads-design.md, Derived values at a view. A row
+    // notes/committed-views.md, Derived values at a view. A row
     // refreshed after a view to the same value over a later end moves its stamp: a read at the
     // view judging past the view's end does not take it.
     #[test]
@@ -430,7 +430,7 @@ mod tests {
         assert_eq!(v.read(|| Cutoff::get_in(&mut (&m, &clock, Some(200)), |_| &c, &1, alive)), Ok(false), "past the view's end");
     }
 
-    // notes/snapshot-reads-design.md, Concurrency. Another thread's hold
+    // notes/committed-views.md, Concurrency. Another thread's hold
     // of a cutoff's followers is waited for, not taken as a cycle; this thread's own is one.
     #[test]
     fn another_threads_hold_of_a_cutoff_is_waited_for() {
@@ -567,7 +567,7 @@ mod tests {
         assert!(e.due().is_empty());
     }
 
-    // notes/snapshot-reads-design.md, Derived values at a view. A row
+    // notes/committed-views.md, Derived values at a view. A row
     // holds over the times its derivation does, and its readers with it: past its end they
     // derive again with nothing written, and refreshed to the same value with an earlier end it
     // moves them, so none answers past that end.

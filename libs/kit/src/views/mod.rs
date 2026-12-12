@@ -43,7 +43,7 @@ pub struct ViewType {
     /// Set for a view type that is not a stack of parts.
     pub custom: Option<fn(&Cx, &ViewSpec) -> Result<Section>>,
     /// A subject the cost harness shows this view with (usually one line through an `Offer`), so a
-    /// view without one does not compile (notes/fast-design.md).
+    /// view without one does not compile (notes/fast.md).
     pub sample: fn(&Data) -> Tid,
     /// Adds `n` of what the view lists to the subject (`None`: it lists nothing that grows).
     pub grow: Option<fn(&Data, Tid, usize)>,

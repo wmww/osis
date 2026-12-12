@@ -548,7 +548,7 @@ pub(crate) fn fresh_engine(store: &Store, cfg: &Config) -> Result<Fresh> {
 /// The app record holding this node's dialable secret.
 const NODE_KEY: &str = "sync/node-key";
 /// The app record present while a session is open: written at open, removed by a clean close
-/// (notes/notifications-design.md, Failed store).
+/// (notes/notifications.md, Failed store).
 const SESSION: &str = "session";
 /// How long the node thing keeps a notification, written at first start (`fresh_engine`): long
 /// enough to read what happened while no app ran. At 0 none is kept (notifications off), at
@@ -773,7 +773,7 @@ impl ReadOnly {
         expire_due(g.engine());
         let stepped = g.stepped;
         let r = f(&mut g);
-        // what the call noted, after its own work (notes/notifications-design.md, Writing)
+        // what the call noted, after its own work (notes/notifications.md, Writing)
         if let Some(at) = g.engine().write_notifications(false) {
             self.arm_notifications(&mut g, at);
         }

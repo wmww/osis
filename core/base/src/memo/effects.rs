@@ -1421,7 +1421,7 @@ mod tests {
         assert_eq!(g.added(), [7]);
     }
 
-    // notes/snapshot-reads-design.md, Time is an input. A settled key's
+    // notes/committed-views.md, Time is an input. A settled key's
     // interval end ahead is a wake of its clock, and the key is due when the writer's time
     // reaches it, not before, idle no longer once it has; a clock set back makes due a key judged
     // later, as does a key settled at a later scoped time at an earlier one. A time read whole

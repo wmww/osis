@@ -1,4 +1,4 @@
-//! The node's stamped state (`State`, notes/snapshot-reads-design.md, The engine's state): every
+//! The node's stamped state (`State`, notes/committed-views.md, The engine's state): every
 //! fact a verdict reads, each in a stamped container (or a memo over them), so what a verdict
 //! read is all its inputs. `Core` holds it beside what only the writer touches (work lists,
 //! scratch, events, sessions); a verdict takes a `State` (through `engine::judge::Judge`), so a
@@ -91,7 +91,7 @@ pub struct State {
 }
 
 impl State {
-    /// A committed view's copy (notes/snapshot-reads-design.md, The engine's state): the facts as
+    /// A committed view's copy (notes/committed-views.md, The engine's state): the facts as
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {

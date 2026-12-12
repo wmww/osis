@@ -982,7 +982,7 @@ impl Node {
 }
 
 /// A connection came up or ended, or a dial failed: for a log (`tracing`), never read back and
-/// never a notification (notes/notifications-design.md, Kinds).
+/// never a notification (notes/notifications.md, Kinds).
 fn log_conn(detail: &str) {
     tracing::info!(target: "osis::sync", "{detail}");
 }

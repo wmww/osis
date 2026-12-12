@@ -394,7 +394,7 @@ impl CipherStore for BlobArea {
 mod tests {
     use super::*;
 
-    /// notes/snapshot-reads-design.md, The store view: a blob read on a view takes no lock an
+    /// notes/committed-views.md, The store view: a blob read on a view takes no lock an
     /// engine transaction holds, and reads the blobs as the commit before the view left them.
     #[test]
     fn a_view_reads_while_a_transaction_holds_the_store() {

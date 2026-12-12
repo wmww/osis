@@ -45,7 +45,7 @@ MAX_QUERY_SUBS  planned: issues/cli-proxy.md, notes/client-port.md
 HostAddr  rejected: notes/api-design.md
 ListenerId  rejected: notes/api.md
 load_schema  rejected: notes/data-model.md
-on_versions  rejected: notes/signal-edits-design.md
+on_versions  rejected: notes/signal-edits.md
 
 MAX_DEPTH  removed
 MAX_INBOX_TRIES  removed
@@ -71,4 +71,4 @@ Osis::open_link  planned: issues/api-deferred.md (bearer read)
 Tx::header  planned: issues/long-aspect-cost.md
 Try  rejected: notes/api.md (a timeout in the API)
 Value::Large  rejected: notes/api.md
-sync_stopped  planned: notes/notifications-design.md
+sync_stopped  planned: notes/notifications.md

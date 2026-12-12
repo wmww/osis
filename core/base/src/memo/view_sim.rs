@@ -1,4 +1,4 @@
-//! A random differential of the view rule (notes/snapshot-reads-design.md, Derived values at a
+//! A random differential of the view rule (notes/committed-views.md, Derived values at a
 //! view): writer writes, clock moves (back too), refreshes, publishes and reads interleaved with
 //! reads at the last few views at times of their own; every answer is compared with a fresh
 //! computation over the state it reads (the view's copy at the read's time, or the live state at
@@ -289,7 +289,7 @@ fn read_at(live: &Live, view: &Arc<Horizon>, w: &World, t: u64, q: Q) -> u32 {
     got
 }
 
-// notes/snapshot-reads-design.md, Derived values at a view. Reads at
+// notes/committed-views.md, Derived values at a view. Reads at
 // views interleaved at random with the writer's writes, clock moves, refreshes, amends and
 // publishes each give what a fresh computation over the view's state at the read's time gives.
 #[test]

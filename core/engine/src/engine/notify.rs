@@ -1,4 +1,4 @@
-//! Writing notifications (notes/notifications-design.md, Writing): what the node noted in memory
+//! Writing notifications (notes/notifications.md, Writing): what the node noted in memory
 //! (`Events::notify`) becomes fires of `notification~0` on its node thing, each a commit of its
 //! own, written after the work that found it, never inside it.
 

@@ -618,7 +618,7 @@ impl ManualNet {
 
     /// From now on, notifications of node thing `node` of a kind `f` takes are expected: every
     /// other one a node on this network fires fails the next `run` or `advance`. A notification
-    /// reports a problem (notes/notifications-design.md), so an honest run fires none but those
+    /// reports a problem (notes/notifications.md), so an honest run fires none but those
     /// its test provokes.
     pub fn expect(&self, f: impl Fn(Tid, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync + 'static) {
         lock(&self.0).expected.push(Arc::new(f));

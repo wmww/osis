@@ -140,7 +140,7 @@ pub fn node_role(core: &Core, a: &Tid) -> Option<Role> {
 /// (`Core::keyed_role_now`), where `a`'s grants count (`grants_count`), else the public's. What
 /// it may hold secrets of, read and keep.
 ///
-/// Judged by `a`'s readings (notes/store-sides-design.md, One view): where this node's own
+/// Judged by `a`'s readings (notes/forks-store.md, One view): where this node's own
 /// reading gives it less than sync and forks reach `a`, the sync some side's walk gives it
 /// (`State::side_role`): a node keeping `a` in a blind store has no side, so it keeps syncing `a` while any
 /// side gives it that role. Never more than sync by another side: it reads by its own.

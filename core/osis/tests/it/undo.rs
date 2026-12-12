@@ -1,5 +1,5 @@
 //! Undo, redo and revert touch only kept history (spec/history.md §14,
-//! notes/listener-design.md): whether an undo works, and what it writes, follows from the
+//! notes/listeners.md): whether an undo works, and what it writes, follows from the
 //! history setting and the edit's age alone, durable and ephemeral alike, never from what a node
 //! happens to hold.
 

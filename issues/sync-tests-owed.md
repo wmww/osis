@@ -56,7 +56,7 @@ Names from `git show 28641727e`; each goes through the facade.
 - libs/chat across synced nodes (libs/chat/tests/it has create, edits, purge sets, cursors on hand-carried commits, a chat minted, joined by link and relayed over sync): deletes and tombstones reaching a new node; a participant kicked while offline: its late post rejected and told, then revived by its re-adding (design E, notes/chat.md Left out).
 - A removed node's links: spec/links.md §4 (removed node's links) is built (a removal from S does not end a link): `Account::remove_node` (libs/account) returns S's links still working and any node of the account ends them (`links_are_the_accounts`), but no test removes a node while a link stands: the list returned non-empty, the removed node still joining through L, and nothing after `end_link`.
 - Redeem grants (spec/links.md §2 Redeem): after a joiner left, a node removal, an expired delivery, a mismatched target, a stalled pull, one refusing peer (old sharing.rs `redeem_*`).
-- Cross-node rules other notes list as awaiting sync tests: retention dating (notes/engine-retention-dating.md), destruction (notes/expiry-creation-design.md), paged scale checks (notes/engine-paged.md).
+- Cross-node rules other notes list as awaiting sync tests: retention dating (notes/engine-retention-dating.md), destruction (notes/expiry-creation.md), paged scale checks (notes/engine-paged.md).
 
 ## Simulations still missing
 - A rotation of the granter's account thing leaves its grant counted at a node keeping S in a blind store (sync-only-chain).
