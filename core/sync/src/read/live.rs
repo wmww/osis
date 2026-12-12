@@ -136,11 +136,10 @@ impl Live<'_, '_> {
     }
 
     /// Of `at`, the read units whose own store holds an entry of blob `b` (all of them when
-    /// `None`), each with the body `b` is of there where this node holds its commit
-    /// (`entries_added`).
+    /// `None`), each with the body `b` is judged as there (`Engine::judged_body`;
+    /// `entries_added`).
     fn entries_of(&mut self, b: &BlobId, at: Option<Unit>, out: &mut Vec<(Unit, BodyId)>) -> Result<()> {
-        let Some(c) = self.cx.engine.blob_commit(b) else { return Ok(()) };
-        if !self.cx.engine.holds_commit(&c) {
+        if self.cx.engine.blob_commit(b).is_none() {
             return Ok(());
         }
         let ids = match at {
@@ -150,7 +149,7 @@ impl Live<'_, '_> {
         };
         for s in ids {
             if self.cx.store.holding(&s).is_some_and(osis_engine::sync::Holding::opens)
-                && let Some(id) = self.cx.engine.blob_body(&s, b).local()?
+                && let Some(id) = self.cx.engine.judged_body(&s, b).local()?
             {
                 out.push((s, id));
             }
@@ -286,9 +285,10 @@ impl Ground for Live<'_, '_> {
     fn entries_added(&mut self) -> Result<Vec<(Unit, BodyId)>> {
         let mut out = Vec::new();
         let Some((entries, blobs, commits)) = self.feeds.entries.as_mut() else {
-            // a start: every entry of every held commit
+            // a start: every entry of every held or pending commit
             self.feeds.entries = Some((self.cx.store.entry_feed(), self.cx.engine.blob_feed(), self.cx.engine.commit_feed()));
-            for c in self.cx.engine.commit_ids() {
+            let pending = self.cx.engine.pending().into_iter().map(|(c, _)| c);
+            for c in self.cx.engine.commit_ids().into_iter().chain(pending) {
                 for b in self.cx.engine.commit_blobs(&c).local()?.iter() {
                     self.entries_of(b, None, &mut out)?;
                 }

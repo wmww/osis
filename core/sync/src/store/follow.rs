@@ -222,10 +222,12 @@ impl Carriers {
             Some(f) => {
                 for b in f.added() {
                     engine.forget_carrier(&b);
+                    // its commit read first: an unnamed copy's row goes with it
+                    let c = engine.blob_commit(&b);
                     if !store.named(&b)? {
                         engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty()).local()?;
                     }
-                    if let Some(c) = engine.blob_commit(&b) {
+                    if let Some(c) = c {
                         release(engine, store, &c)?;
                     }
                 }

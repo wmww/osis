@@ -520,7 +520,6 @@ fn a_removed_readers_commits_leave_no_stranger_pending() {
 // A writer is removed and goes offline, then a stranger to it is granted sync: once all is
 // exchanged the stranger holds no commit it cannot judge (spec/commits.md §4).
 #[test]
-#[ignore = "issues/stranger-pends-removed-readers-commit.md"]
 fn a_removed_writers_commits_leave_no_blind_stranger_pending() {
     let mut w = World::strangers(89, 4);
     let t = w.mint(1).unwrap();
@@ -529,7 +528,6 @@ fn a_removed_writers_commits_leave_no_blind_stranger_pending() {
     w.online(0, false);
     w.share(1, t, 3, Role::Sync).unwrap();
     w.quiet();
-    // read directly: `nothing_pends` allows this shape under its Interim
     assert_eq!(osis::internals::with_engine(w.db(3), |e| e.pending()), vec![], "node 3 pends");
     w.check();
 }
@@ -1293,8 +1291,6 @@ fn a_role_through_things_is_the_least_of_each_chain() {
     w.quiet();
     assert_ne!(read(&w, 1), Some(Value::Int(4)), "no chain left");
     w.check();
-    // not checked after: node 2 pends the key commits of g and h, removed before it joined
-    // (issues/stranger-pends-removed-readers-commit.md)
     w.db(0).grant(t, Tid::PUBLIC, Role::Read, GrantOpts::default()).unwrap();
     w.hand(0, t, 2).unwrap();
     set(&w, 0, 5).unwrap();
@@ -1303,6 +1299,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
         assert_eq!(read(&w, i), Some(Value::Int(5)), "node {i} reads as the public");
         assert!(matches!(set(&w, i, 6), Err(osis::Error::Permission { .. })), "node {i}");
     }
+    w.check();
 }
 
 // promise: roster, blind-store-learns, one-kind-of-node
@@ -1750,9 +1747,8 @@ fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
     w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
     crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(me, x)).unwrap();
     w.quiet();
-    // not checked: node 2 pends p's commits, p removed before it joined
-    // (issues/stranger-pends-removed-readers-commit.md)
     w.holds_alike(1, t, x, &[(q, p)], &format!("node 1, a writer of p, removed from {x},"));
+    w.check();
 }
 
 // promise: removed-never-held

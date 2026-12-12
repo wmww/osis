@@ -618,12 +618,19 @@ impl Engine {
     /// certificate copy on it, the walk's where a thing reading `s` names them all as its walk
     /// reads them (`Named::walk`); in a thing unit, a copy holding parts on its thing alone is
     /// its readable excerpt (`readable_excerpt`: no body there is a copy); any other blob of the commit
-    /// is of its sync unit body. `None` for a blob not opened or sealed here.
+    /// is of its sync unit body. A copy of a pending commit is told by the parts its section lists
+    /// (`BlobOf::ais`, under its pending copy's header): it may have opened none of them, short of
+    /// a record. `None` for a blob not opened or sealed here.
     pub fn blob_body(&mut self, s: &Unit, b: &BlobId) -> Result<Option<BodyId>> {
         let Some(row) = self.core.ix.blob_parts.get(b).cloned() else { return Ok(None) };
         let mut on = None;
-        if row.copy && !row.parts.is_empty() && let Some(h) = self.header(&row.commit) {
-            let things: BTreeSet<Tid> = row.parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
+        let (h, parts) = match self.header(&row.commit) {
+            Some(h) => (Some(h), &row.parts),
+            None if row.copy && self.pends(&row.commit) => (self.read(|tx| pending_copy(tx, &row.commit))?.map(|p| Arc::new(p.header)), &row.ais),
+            None => (None, &row.parts),
+        };
+        if row.copy && !parts.is_empty() && let Some(h) = h {
+            let things: BTreeSet<Tid> = parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
             let own = match (s.kind, things.len(), things.first()) {
                 (crate::sync::UnitKind::Thing, 1, Some(x)) => self.read_thing(s)?.filter(|t| t == x),
                 _ => None,
@@ -633,12 +640,29 @@ impl Engine {
             } else if let (1, Some(x)) = (things.len(), things.first()) && self.outside(s, x)? {
                 let mut walk = false;
                 if self.read_thing(s)?.is_some() {
-                    walk |= self.certified_of(&row.commit, s)?.is_some_and(|n| row.parts.iter().all(|ai| n.walk.contains(ai)));
+                    walk |= self.certified_of(&row.commit, s)?.is_some_and(|n| parts.iter().all(|ai| n.walk.contains(ai)));
                 }
                 on = Some(CopyOf { thing: *x, walk });
             }
         }
         Ok(Some(BodyId { commit: row.commit, on }))
+    }
+
+    /// The body held blob `b` is judged as under `s` (`blob_body`): any, its commit held; its
+    /// commit pending, only a certificate copy on a thing outside `s`'s sync unit
+    /// (spec/sync-judgement.md §1 Unjudged blobs): no held commit names a pending one, so it is
+    /// outside S's required set (§3) once a complete pass agrees, and its entry leaves, with it
+    /// what it carried. `None`: unjudged.
+    pub fn judged_body(&mut self, s: &Unit, b: &BlobId) -> Result<Option<BodyId>> {
+        let Some(c) = self.blob_commit(b) else { return Ok(None) };
+        if self.holds_commit(&c) {
+            return self.blob_body(s, b);
+        }
+        if !self.pends(&c) {
+            return Ok(None);
+        }
+        let own = self.read_thing(s)?.filter(|_| s.kind == crate::sync::UnitKind::Thing);
+        Ok(self.blob_body(s, b)?.filter(|id| id.on.is_some_and(|x| Some(x.thing) != own)))
     }
 
     /// Commit `c`'s closure body under `ctx` (`reading_ctx`), if any.
