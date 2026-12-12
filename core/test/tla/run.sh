@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensverdict, openslevels
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensverdict, openslevels, opensrestore
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -199,6 +199,10 @@ instances=(
   "opensverdict opens OpensVerdict OVC_askclaims.cfg fail:Good"   # negative control: no Head asked for a head move told: a holder behind, holding its own head and no open, never asks
   "opensverdict opens OpensVerdict OVC_askmoved.cfg fail:Good"    # negative control: the head move told kept by the connection alone: lost with it
   "opensverdict opens OpensVerdict OVC_askanswered.cfg fail:Good" # negative control: the head move told kept by the record until the Head is answered: the head heard is lost with the connection before it is tested at
+  "opensrestore opens OpensRestore ORC_owes.cfg fail:Good"        # negative control: a side behind its peer's position owes nothing: an acknowledgement lost leaves the peer holding its open
+  "opensrestore opens OpensRestore ORC_count.cfg fail:Good"       # negative control: a proof added moves no position: the shower restored from before it, the tester's proof one-sided
+  "opensrestore opens OpensRestore ORC_whole.cfg fail:Good"       # negative control: a whole filter tests nothing anew: the tester restored from before an addition never tests its credential
+  "opensrestore opens OpensRestore ORC_wholeowes.cfg fail:Good"   # negative control: ... though a side behind tests everything again: no position moved
   "openslevels opens OpensLevels OL_rule.cfg pass"                # notes/opens-verdict-design.md, levels: a unit served by a credential of the level it needs or above; read, lowered to sync, removed, granted again, raised
   "openslevels opens OpensLevels OL_live.cfg pass"                # ... and the protocol always comes to rest
   "openslevels opens OpensLevels OL_forget.cfg pass"              # ... the holder stops following P and follows it again
@@ -216,7 +220,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensverdict|openslevels [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensverdict|openslevels|opensrestore [cfg...]" >&2
   exit 2
 fi
 

@@ -251,6 +251,11 @@ pub fn play(w: &mut World, s: &Step) {
 /// to redeem its granter's locator only as a failure.
 fn share(w: &mut World, i: usize, t: osis::Tid, j: usize, role: Role) {
     let again = w.log.removed.get(&t).is_some_and(|r| r.contains(&j));
+    // Interim (issues/world-locator-no-holder-answered.md): no grant to a node removed on the
+    // thing; it never comes to share the thing's unit again, so its redeem finds no holder
+    if again {
+        return;
+    }
     if i != j
         && w.log.roles.get(&t).and_then(|r| r.get(&i)) == Some(&Role::Admin)
         && w.nodes[i].online

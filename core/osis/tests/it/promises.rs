@@ -253,7 +253,7 @@ fn a_device_failing_mid_exchange_closes_its_node_and_converges() {
 // coverage floor is at most half the least any 16-seed window reached over 160 seeds
 // (notes/test-design.md, The world).
 #[test]
-#[ignore = "issues/world-locator-no-holder-answered.md"]
+#[ignore = "property"]
 fn promises_hold_of_any_history_plain() {
     let seeds = osis::internals::base::testenv::Seeds::from_env("OSIS_WORLD_START", "OSIS_WORLD_SEEDS", osis::internals::base::testenv::large(0..160));
     let reached = seeds.run("promises_hold_of_any_history_plain", |s| format!("OSIS_WORLD_START={s} OSIS_WORLD_SEEDS=1"), |s| driver::history(s, driver::nodes(s), 120));
