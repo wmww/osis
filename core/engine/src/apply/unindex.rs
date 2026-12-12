@@ -44,7 +44,8 @@ pub(crate) fn unindex_unreceived(tx: &mut Tx<'_>, id: &CommitId) -> Result<()> {
 fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     // the indexes change
     tx.core.touch();
-    crate::flows::addenda::note_leaving(tx.core, id);
+    // its deltas leave what a removal's gathering reads (`flows::addenda::gather`)
+    tx.core.st.timelines.stated_went(id);
     // its bodies leave with the record
     let held: Vec<usize> = tx.core.ix.commits.get(id).map(|m| (0..m.view.aspects.len()).filter(|ai| m.holds(*ai) && !m.stripped(*ai)).collect()).unwrap_or_default();
     tx.pin_states(id, &held)?;

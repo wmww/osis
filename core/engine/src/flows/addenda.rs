@@ -10,22 +10,18 @@
 //!
 //! Invariant: what is owed is a function of the held set, the receipts and the trust set (the
 //! walk, the counting addenda, the clock), never of what this node wrote before, so an open
-//! re-derives it (`all_due`) and nothing about it is durable. A judgement gathers (`gather`:
-//! whether R applies, its candidates) and then decides (`decide`: this node's roles, its own
-//! counting addenda, the node closure, whether it may write there). The gathering is kept
-//! (`Gathered`, `Indexes::addenda_gathered`) and done again only when what it reads may have
-//! moved: R's own status in the walk (`note_changed`: the only input of one not applying), the
-//! history of a grant R writes changing at or before it, or a delta stated through such a grant,
-//! ordered no later than R and received before it, coming (`wake`, filed per grant,
-//! `Indexes::addenda_wake`), R's late parts (`note_due`). Another grant's change, or a removed
-//! party's commits on grants R does not write, gather nothing, so a commit wakes in proportion to
-//! the grants it names and the removals on them, never to what its author reaches. The window
-//! closes at R's own arrival, so its candidates' receipts are final once R is held. The decide is
-//! followed (`Core::addenda_owed`, `memo::Effects` per removal): settled again exactly where
-//! something it read moved, so no input of it has a trigger to forget. It reads this node's role
-//! on each thing with an unvouched candidate as a row (`Core::own_roles`), so a role change there
-//! that leaves this node's role as it was decides nothing. So a removal owing nothing costs nothing per step,
-//! and a node ingesting a history it received after it (a joiner) judges each removal once.
+//! re-derives it and nothing about it is durable. A judgement gathers (`gather`: whether R
+//! applies, its candidates) and then decides (`decide`: this node's roles, its own counting
+//! addenda, the node closure, whether it may write there). The gathering is a verdict table
+//! (`Table`, notes/verdicts-design.md): judged again exactly where what it read moved, each read
+//! at the grain of the answer (`gather`), so a write on a grant after R, a delta received after
+//! R, another grant's change or a removed party's commits on grants R does not write gather
+//! nothing. The window closes at R's own arrival, so its candidates' receipts are final once R
+//! is held. The decide is followed (`Core::addenda_owed`, `memo::Effects` per removal): settled
+//! again exactly where something it read moved. It reads this node's role on each thing with an
+//! unvouched candidate as a row (`Core::own_roles`), so a role change there that leaves this
+//! node's role as it was decides nothing. So a removal owing nothing costs nothing per step, and
+//! a node ingesting a history it received after it (a joiner) judges each removal once.
 //!
 //! Who writes each input: R, the candidates and every addendum are their authors' word (a
 //! removed party may sign any number, at any key and `ts`; any writer writes `addenda.0`); the
@@ -36,8 +32,8 @@
 //! party's commits after R are not candidates (ordered after R, or received after its `ts` or
 //! after R: a remover's clock running ahead lengthens nothing).
 
-use crate::engine::write::{MayWrite, may_write_on, writable_split};
-use crate::engine::{Core, Engine, Step, Tx};
+use crate::engine::write::{MayWrite, may_write_on};
+use crate::engine::{Core, Engine, State, Step, Tx};
 use crate::error::Result;
 use osis_base::{CommitId, Role, Tid, Ts, Value};
 use osis_crdt::{Op, PathOp, PathSeg};
@@ -50,91 +46,22 @@ use std::sync::Arc;
 /// there lists (`decide`).
 pub(crate) type Owes = Arc<BTreeMap<Tid, BTreeSet<CommitId>>>;
 
-/// Notes removal `r` (a role commit with a frontier, applied here) as due to gather again (its
-/// late parts may change what it names).
-pub(crate) fn note_due(core: &mut Core, r: &CommitId) {
-    core.ix.addenda_due.insert(*r);
+/// The gather table's place in the fixed order (`memo::Verdicts`): with the flows.
+pub(crate) const STRATUM: u8 = 6;
+
+/// The gather table (`Tables::addenda`): each held removal's gathering (`gather`), `None` for a
+/// held commit that is no removal.
+pub(crate) type Table = osis_base::memo::Verdicts<CommitId, Option<Arc<Gathered>>>;
+
+/// A new table, its subjects the held commits that are removals (`is_removal`).
+pub(crate) fn table(commits: &crate::engine::Commits) -> Table {
+    osis_base::memo::Verdicts::new("addenda: gathered", STRATUM, commits.feed(), commits.removals())
 }
 
-/// The walk changed (`osis_perm::Changed`): the removals whose gathering may have moved are due
-/// again (`wake`). A removal not applying reads nothing else (`gather`), so its own grant write's
-/// status moving is its only trigger: no write elsewhere gathers it, however many such removals
-/// are held.
-pub(crate) fn note_changed(core: &mut Core, c: &osis_perm::Changed) {
-    for w in &c.ops {
-        if core.ix.commits.get(&w.0).is_some_and(|m| m.view.kind.is_role() && m.view.frontier.is_some()) {
-            note_due(core, &w.0);
-        }
-    }
-    if core.ix.addenda_wake.is_empty() {
-        return;
-    }
-    wake(core, c);
-}
-
-/// The removals a walk change `c` may have moved the gathering of (`gather`) are due again,
-/// gathered anew; the work is per grant and delta `c` names, never per party behind them. A
-/// gathering reads, besides R's own status (`note_changed`), only R's grant histories before R
-/// (whether each write is a cut: the grant as restored before it) and the held deltas stated
-/// through R's grants (`Paths::through`, `rests`: facts of their own commits). So R, filed under
-/// each grant its writes are on (`file_wake`), is woken by a grant whose history changed at or
-/// before R's `ts`, a record grant of its target coming or going, and a delta new in the walk
-/// stated through its grant, stamped no later than R and received before it (`window`: a
-/// removed party's backdated content judges nothing).
-///
-/// Invariant: every input a kept gathering reads besides R's own status moves only by such a
-/// change or a candidate leaving the held set (`note_leaving`): who R cuts and whether R
-/// applies are read from R's grants' histories, the candidates are held deltas stated along
-/// R's grants.
-fn wake(core: &mut Core, c: &osis_perm::Changed) {
-    let mut due: BTreeSet<CommitId> = BTreeSet::new();
-    let on = |core: &Core, (holder, target): (osis_base::Holder, Tid), from: Ts, due: &mut BTreeSet<CommitId>, got: Option<osis_base::Time>| {
-        osis_base::costs::count("addenda: wake lookups", 1);
-        let lo = (target, holder, from, CommitId([0; 32]));
-        let hi = (target, holder, Ts::MAX, CommitId([0xff; 32]));
-        due.extend(core.ix.addenda_wake.range(lo..=hi).map(|x| x.3).filter(|r| got.is_none_or(|g| core.ix.commits.get(r).is_none_or(|rm| g < rm.received))));
-    };
-    for (&e, k) in &c.walk.grants {
-        on(core, e, k.ts, &mut due, None);
-    }
-    // a record grant coming or going moves every grant on its thing as restored
-    for t in &c.created {
-        osis_base::costs::count("addenda: wake lookups", 1);
-        let (lo, hi) = (osis_base::Holder::Thing(Tid::from_bytes([0; osis_base::format::TID_LEN])), osis_base::Holder::Key(osis_base::SignKey([0xff; 32])));
-        due.extend(core.ix.addenda_wake.range((*t, lo, Ts::ZERO, CommitId([0; 32]))..=(*t, hi, Ts::MAX, CommitId([0xff; 32]))).map(|x| x.3));
-    }
-    for w in &c.walk.parts {
-        let Some((hops, k)) = core.timelines().paths().rests(w) else { continue };
-        let got = core.ix.commits.get(&w.0).map(|m| m.received);
-        for e in hops {
-            on(core, e, k.ts, &mut due, got);
-        }
-    }
-    for r in due {
-        osis_base::costs::count("addenda: removals woken", 1);
-        note_due(core, &r);
-    }
-}
-
-/// Files removal `r` (its grant commit `rc`) under the grants its writes are on (`wake`): one
-/// entry each, keyed (target, holder, `ts`, R).
-fn file_wake(core: &mut Core, r: &CommitId) {
-    let Some(rc) = core.ix.held.grant_commit(r) else { return };
-    let ts = rc.ts;
-    let grants: BTreeSet<(Tid, osis_base::Holder)> = rc.ops.iter().map(|o| (o.target, o.holder)).collect();
-    for (target, holder) in grants {
-        if core.ix.addenda_wake.insert((target, holder, ts, *r)) {
-            osis_base::costs::count("addenda: wake entries", 1);
-        }
-    }
-}
-
-/// Every held removal due (an open: what is owed is re-derived, never kept).
-pub(crate) fn all_due(core: &mut Core) {
-    let rs: Vec<CommitId> = core.ix.commits.iter().filter(|(_, m)| m.view.kind.is_role() && m.view.frontier.is_some()).map(|(id, _)| *id).collect();
-    for r in rs {
-        note_due(core, &r);
-    }
+/// Whether held commit `r` is an explicit lowering this node judges addenda for: a role commit
+/// with a frontier (a fact of its header).
+fn is_removal(st: &State, r: &CommitId) -> bool {
+    st.ix.commits.get(r).is_some_and(|m| m.view.kind.is_role() && m.view.frontier.is_some())
 }
 
 /// Whether a commit received at `got` is in removal R's window at this node (spec/validity.md
@@ -212,73 +139,51 @@ impl Decides {
     }
 }
 
-/// Writes every addendum owed: gathers the removals due (`Indexes::addenda_due`), then decides
+/// Writes every addendum owed: gathers the removals due (`Table`), then, while this node writes
+/// addenda (`Engine::write_addenda`), decides
 /// every followed removal whose reads moved (`Core::addenda_owed`) and writes what one owes, each
 /// removal's addenda in a step of its own (`Tx::step`): one that fails leaves nothing, is
 /// reported (an `uncommitted` notification) and is decided again at the next call. An addendum
 /// owed on a thing outside the node closure, or one this node may write on only once its minting
 /// or keys arrive, is decided again when that moves, as any other read of the decide.
 pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
-    if !tx.core.addenda_on {
-        return Ok(());
-    }
-    let me = tx.core.tid();
     let mut ds = std::mem::take(&mut tx.core.addenda_owed);
-    let due: Vec<CommitId> = tx.core.ix.addenda_due.iter().copied().collect();
-    for r in due {
-        gather_due(tx, &mut ds, &r, me);
+    let mut out = Ok(());
+    // to a fixpoint: a write moves what the table follows (an undone failed one too), seldom a
+    // gathering, so the table is drained before the transaction's end asks what moved
+    let mut first = true;
+    while gather_due(tx, &mut ds) || first {
+        first = false;
+        if !tx.core.addenda_on || out.is_err() {
+            break;
+        }
+        // a decide reads its roles as rows: brought up to date before asking what moved
+        refresh_roles(tx.core);
+        out = decide_due(tx, &mut ds);
     }
-    // a decide reads its roles as rows: brought up to date before asking what moved
-    refresh_roles(tx.core);
-    let out = decide_due(tx, &mut ds);
     tx.core.addenda_owed = ds;
     out
 }
 
-/// Gathers removal `r` again (`gather`), keeping the gathering where it changed and following
-/// its decide; one that never owes (not held, no frontier) is followed no more.
-fn gather_due(tx: &mut Tx<'_>, ds: &mut Decides, r: &CommitId, me: Tid) {
-    tx.core.ix.addenda_due.remove(r);
-    let Some(g) = gather(tx.core, r, me, true) else {
-        keep_gathering(tx.core, r, None);
-        ds.unwant(tx.core, r);
-        return;
-    };
-    keep_gathering(tx.core, r, Some(g));
-    // filed under the grants that may bring it a candidate later (a commit of one received in
-    // time applying late, a late grant bringing one into question)
-    file_wake(tx.core, r);
-    ds.fx.want(*r);
-}
-
-/// Keeps `g` as removal `r`'s gathering (`None`: none), its candidates beside it
-/// (`Indexes::addenda_candidates`).
-fn keep_gathering(core: &mut Core, r: &CommitId, g: Option<Gathered>) {
-    let old = core.ix.addenda_gathered.get(r).cloned();
-    if old.as_deref() == g.as_ref() {
-        return;
+/// Keeps each removal's gathering as the gather table judges it (`Indexes::addenda_gathered`),
+/// following its decide while it has one. Whether a gathering changed.
+fn gather_due(tx: &mut Tx<'_>, ds: &mut Decides) -> bool {
+    let Some(mut t) = tx.core.tables.addenda.take() else { return false };
+    let me = tx.core.tid();
+    let due = t.due(tx, |tx, r| is_removal(&tx.core.st, r), |tx, r| gather(crate::engine::judge::Judge::of(tx).st(), r, me).map(Arc::new), |tx, r, v| tx.core.ix.addenda_gathered.get(r) == v.as_ref());
+    for r in due.iter().copied() {
+        let g = t.verdict(&r).flatten();
+        match &g {
+            Some(_) => ds.fx.want(r),
+            None => ds.unwant(tx.core, &r),
+        }
+        match g {
+            Some(g) => tx.core.ix.addenda_gathered.insert(r, g),
+            None => tx.core.ix.addenda_gathered.remove(&r),
+        };
     }
-    let candidates = |g: &Gathered| g.addenda.values().flat_map(|cs| cs.keys().copied()).collect::<BTreeSet<CommitId>>();
-    let (was, now) = (old.as_deref().map(candidates).unwrap_or_default(), g.as_ref().map(candidates).unwrap_or_default());
-    for c in was.difference(&now) {
-        core.ix.addenda_candidates.remove(&(*c, *r));
-    }
-    for c in now.difference(&was) {
-        core.ix.addenda_candidates.insert((*c, *r));
-    }
-    match g {
-        Some(g) => core.ix.addenda_gathered.insert(*r, Arc::new(g)),
-        None => core.ix.addenda_gathered.remove(r),
-    };
-}
-
-/// Commit `id` leaves the held set (`apply::unindex`): the removals whose kept gathering lists
-/// it are due again, as a gathering's candidates are held commits (`gather`).
-pub(crate) fn note_leaving(core: &mut Core, id: &CommitId) {
-    let due: Vec<CommitId> = core.ix.addenda_candidates.range((*id, CommitId([0; 32]))..=(*id, CommitId([0xff; 32]))).map(|x| x.1).collect();
-    for r in due {
-        note_due(core, &r);
-    }
+    tx.core.tables.addenda = Some(t);
+    !due.is_empty()
 }
 
 /// Decides every followed removal whose reads moved and writes what it owes, until none moved
@@ -307,11 +212,6 @@ fn decide_due(tx: &mut Tx<'_>, ds: &mut Decides) -> Result<()> {
             let Some((owes, read)) = owes else { continue };
             ds.note_read(tx.core, &r, read);
             if owes.is_empty() {
-                // a removal no longer held owes nothing again
-                if !tx.core.ix.commits.contains_key(&r) {
-                    ds.unwant(tx.core, &r);
-                    keep_gathering(tx.core, &r, None);
-                }
                 continue;
             }
             debug_assert!(!wrote.contains(&r), "an addendum written here does not count here: {r:?} on {:?}", owes.keys().collect::<Vec<_>>());
@@ -346,7 +246,7 @@ fn report(tx: &mut Tx<'_>, r: CommitId, e: &crate::Error) {
 
 /// What removal `r` owes at this node and may write now (`Owes`; `Core::addenda_owed` follows
 /// it), with the things whose role row it read: what its kept gathering leaves unvouched (`unvouched`), on the things in
-/// the node closure this node may write `addenda.0` on now (`may_write`'s checks, the role read
+/// the node closure this node may write `addenda.0` on now (`may_write_on`, the role read
 /// as a row only where a candidate is unvouched). Every read is stamped, so it is decided again
 /// exactly where one moves: this node's role on a thing with an unvouched candidate, its own
 /// counting addenda (`Indexes::addenda_keyed` by R, their validity), the candidates still held,
@@ -388,48 +288,26 @@ fn refresh_roles(core: &mut Core) {
     let Ok(_) = osis_base::memo::Cutoff::refresh_in(core, |c| &c.own_roles, own_role_now);
 }
 
-/// Tests: whether removal `r`'s addenda are still to judge (gathered or decided).
+/// Tests: whether removal `r`'s addenda are still to judge (its gathering kept differs from
+/// its verdict, or its decide unsettled).
 #[cfg(test)]
 pub(crate) fn owing(core: &Core, r: &CommitId) -> bool {
-    core.ix.addenda_due.contains(r) || core.addenda_owed.fx.wants(r) && core.addenda_owed.fx.current(r).is_none()
+    let gathered = core.tables.addenda.as_ref().and_then(|t| t.verdict(r));
+    gathered.is_none_or(|g| core.ix.addenda_gathered.get(r) != g.as_ref()) || core.addenda_owed.fx.wants(r) && core.addenda_owed.fx.current(r).is_none()
+}
+
+impl Gathered {
+    /// Tests: whether it lists candidate `c` on some thing.
+    #[cfg(test)]
+    pub(crate) fn lists(&self, c: &CommitId) -> bool {
+        self.addenda.values().any(|cs| cs.contains_key(c))
+    }
 }
 
 /// Tests: the own-role rows held (`Core::own_roles`).
 #[cfg(test)]
 pub(crate) fn rows_held(core: &Core) -> usize {
     core.own_roles.rows_held()
-}
-
-/// Debug builds, after every durable transaction and at an engine's drop: no read of a judgement
-/// went unseen. Of every held removal not due to gather, a kept gathering is what a fresh one
-/// gathers, and a fresh judgement (roles read whole, `may_write` in full) owes nothing this node
-/// may write now unless its decide is due: a stale gathering is a missed wake, an answer owed with
-/// its decide settled a read the decide made unstamped. `Some`: what differs.
-#[cfg(debug_assertions)]
-pub(crate) fn missed(tx: &mut Tx<'_>) -> Result<Option<String>> {
-    if !tx.core.addenda_on {
-        return Ok(None);
-    }
-    let me = tx.core.tid();
-    // the decides read the rows as last refreshed: refreshed as the next judgement does
-    refresh_roles(tx.core);
-    let rs: Vec<CommitId> = tx.core.ix.commits.iter().filter(|(id, m)| m.view.kind.is_role() && m.view.frontier.is_some() && !tx.core.ix.addenda_due.contains(id)).map(|(id, _)| *id).collect();
-    for r in rs {
-        let fresh = gather(tx.core, &r, me, false);
-        if let Some(kept) = tx.core.ix.addenda_gathered.get(&r)
-            && fresh.as_ref() != Some(&**kept)
-        {
-            return Ok(Some(format!("removal {r:?}: kept gathering {kept:?}, fresh {fresh:?}")));
-        }
-        let Some(g) = fresh else { continue };
-        let owes: BTreeMap<Tid, BTreeSet<CommitId>> = unvouched(tx.core, &r, &g, me).into_iter().filter(|(n, (_, needs))| may_vouch(tx.core.role_now(&me, n), needs)).map(|(n, (lists, _))| (n, lists)).collect();
-        let a = writable_split(tx, me, owes, Some(Role::Write))?;
-        let due = tx.core.addenda_owed.fx.wants(&r) && tx.core.addenda_owed.fx.current(&r).is_none();
-        if !a.now.is_empty() && !due {
-            return Ok(Some(format!("removal {r:?}, its decide settled, owes addenda on {:?}", a.now.keys().collect::<Vec<_>>())));
-        }
-    }
-    Ok(None)
 }
 
 /// Writes one `addenda.0` entry on `n` keyed by removal `r` listing `lists`: a new entry of this
@@ -443,31 +321,44 @@ fn write_entry(tx: &mut Tx<'_>, n: Tid, r: &CommitId, lists: BTreeSet<CommitId>)
 }
 
 /// What a judgement of removal `r` at this node (account `me`) gathers (`Gathered`); `None`: it
-/// never owes (not held, not a role commit with a frontier). `count`: counts the commits scanned.
+/// never owes (not held, not a role commit with a frontier).
 /// The candidates (spec/validity.md §2.3 Addenda, Writing): for each explicit lowering R makes
 /// in this node's view of a node X other than this one below write on a thing N, X's plain
 /// content commits on N or acting for N (no role-class or admin-only part), and for each below
 /// admin, X's commits with admin-only content on N that is not role-class, ordered before R,
 /// received in R's window and not listed by its frontier, no snapshot or purge request, each with
 /// the role it needs.
-fn gather(core: &Core, r: &CommitId, me: Tid, count: bool) -> Option<Gathered> {
+///
+/// Its reads, each stamped at the grain the answer has: R's header and grant writes; per grant R
+/// writes, its history up to R's `ts` (whether R applies there, whether each write cuts:
+/// `Timelines::history_to`), so a write on the grant after R moves nothing; per hop R cuts, the
+/// deltas stated through it received in R's window (`Timelines::stated_to`), so a delta received
+/// after R moves nothing; and each candidate's presence. What it reads of every other delta
+/// through the hop (header, receipt, stated path) is that commit's own and never changes while
+/// held, so it is read unrecorded: whether it is a candidate turns only with its coming or going.
+/// So a grant cut and given again k times gathers each removal once per change of its own window,
+/// never once per later write through the grant.
+fn gather(st: &State, r: &CommitId, me: Tid) -> Option<Gathered> {
+    use osis_base::memo::unrecorded;
+    osis_base::costs::count("addenda: gathered", 1);
     let mut out = Gathered::default();
-    let m = core.ix.commits.get(r)?;
+    let m = st.ix.commits.get(r)?;
     let frontier = m.view.frontier.clone()?;
-    let rc = core.ix.held.grant_commit(r)?;
-    let tl = core.timelines().get(&rc.ops.first()?.target)?;
+    let rc = st.ix.held.grant_commit(r)?;
+    let tls = st.timelines();
+    let applied = |k: u32, op: &osis_perm::GrantOp| tls.history_to(&(op.holder, op.target), m.view.ts).applied(&osis_perm::WriteId(*r, k));
     // R not applying (dropped, or its author's authority in fork) owes nothing; it may come
-    // to apply, and then its change enters the walk's history: judged again then
-    // (`note_changed`)
-    out.applies = (0..rc.ops.len()).filter_map(|k| u32::try_from(k).ok()).any(|k| tl.is_applied(&osis_perm::WriteId(*r, k)));
+    // to apply, and then its grant's history moves at its key
+    out.applies = (0u32..).zip(&rc.ops).any(|(k, op)| applied(k, op).is_some());
     if !out.applies {
         return Some(out);
     }
+    // R's window by receipt (`window`): none where it closes before it opens
+    let Some(upto) = m.received.0.checked_sub(1).map(|x| x.min(m.view.ts.wall_ms().0)) else { return Some(out) };
     // each cut R makes (spec/validity.md §2.4 Writing): an applied write taking its hop
     // below write, or below admin
-    let paths = core.timelines().paths();
     for (k, op) in (0u32..).zip(&rc.ops) {
-        let Some(a) = tl.applied(&osis_perm::WriteId(*r, k)) else { continue };
+        let Some(a) = applied(k, op) else { continue };
         // below write it cuts plain content, below admin admin-only content (a removal both)
         let cuts: Vec<Role> = [Role::Write, Role::Admin].into_iter().filter(|r| a.cuts(*r)).collect();
         if cuts.is_empty() {
@@ -475,28 +366,34 @@ fn gather(core: &Core, r: &CommitId, me: Tid, count: bool) -> Option<Gathered> {
         }
         let hop = (op.holder, op.target);
         // the content commits with a delta stated along a path with that hop
-        for c in paths.through(&hop.0, &hop.1) {
-            if count {
-                osis_base::costs::count("addenda: commits scanned", 1);
-            }
-            let Some(cm) = core.ix.commits.get(&c) else { continue };
-            let v = &cm.view;
-            // not made by itself; ordered before R (at its `ts` or earlier, spec/validity.md §2.1 Position); what
-            // the frontier lists needs no addendum
-            if v.author == me || v.purges || v.kind != osis_commit::Kind::Content || frontier.covers(&c) || v.ts > m.view.ts || !window(cm.received, m.view.ts, m.received) {
+        for c in tls.stated_to(&hop, upto) {
+            osis_base::costs::count("addenda: commits scanned", 1);
+            let found = unrecorded(|| {
+                let cm = st.ix.commits.get(&c)?;
+                let v = &cm.view;
+                // not made by itself; ordered before R (at its `ts` or earlier, spec/validity.md §2.1 Position); what
+                // the frontier lists needs no addendum
+                if v.author == me || v.purges || v.kind != osis_commit::Kind::Content || frontier.covers(&c) || v.ts > m.view.ts || !window(cm.received, m.view.ts, m.received) {
+                    return Some(Vec::new());
+                }
+                let paths = (**tls).paths();
+                Some((0u32..).zip(&v.aspects).filter_map(|(ai, x)| {
+                    let below = if plain_ak(&x.ak) {
+                        Role::Write
+                    } else if admin_listable_ak(&x.ak) {
+                        Role::Admin
+                    } else {
+                        return None;
+                    };
+                    (cuts.contains(&below) && paths.rests(&osis_perm::WriteId(c, ai)).is_some_and(|(hops, _)| hops.contains(&hop))).then_some((x.tid, below))
+                }).collect::<Vec<_>>())
+            });
+            // a delta not held as a commit here, or a candidate: its presence is read
+            if found.as_ref().is_none_or(|f| !f.is_empty()) && !st.ix.commits.contains_key(&c) {
                 continue;
             }
-            for (ai, x) in (0u32..).zip(&v.aspects) {
-                let below = if plain_ak(&x.ak) {
-                    Role::Write
-                } else if admin_listable_ak(&x.ak) {
-                    Role::Admin
-                } else {
-                    continue;
-                };
-                if cuts.contains(&below) && paths.rests(&osis_perm::WriteId(c, ai)).is_some_and(|(hops, _)| hops.contains(&hop)) {
-                    out.addenda.entry(x.tid).or_default().entry(c).or_default().insert(below);
-                }
+            for (n, below) in found.into_iter().flatten() {
+                out.addenda.entry(n).or_default().entry(c).or_default().insert(below);
             }
         }
     }

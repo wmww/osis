@@ -303,7 +303,7 @@ pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid
     Err(Error::Permission { tid: *tid, needs: need })
 }
 
-/// Whether this node may write on a held thing now (`may_write`).
+/// Whether this node may write on a held thing now (`may_write_held`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum MayWrite {
     Yes,
@@ -314,53 +314,7 @@ pub(crate) enum MayWrite {
     No,
 }
 
-/// Whether `node` may write on held thing `tid` at `ts` needing role `need` (`None`: a write
-/// needing none, a listing): the checks `commit_in` and `framing_for` make of a write there, asked
-/// first by every write this node makes on its own (answers, covers), so a write it may not make
-/// yet waits and never fails the transaction around it.
-pub(crate) fn may_write(tx: &mut Tx<'_>, node: Tid, tid: &Tid, need: Option<Role>, ts: Ts) -> Result<MayWrite> {
-    if !tx.core.exists(tid) {
-        return Ok(MayWrite::No);
-    }
-    if let Some(need) = need
-        && check_role(tx.core, node, &|_| None, tid, need, ts).is_err()
-    {
-        return Ok(MayWrite::No);
-    }
-    may_write_on(tx, tid)
-}
-
-/// `by_thing` split by when `node` may write on each (`may_write`, at the next stamp); the
-/// things it may never write on are left out.
-pub(crate) struct Writable<V> {
-    /// Held: written now.
-    pub(crate) now: BTreeMap<Tid, V>,
-    /// Outside the node closure (a node writes only what it holds, spec/sync-set.md §2 Writing),
-    /// writable there otherwise.
-    pub(crate) unheld: BTreeMap<Tid, V>,
-    /// One may be written on only once its minting or keys arrive.
-    pub(crate) later: bool,
-}
-
-pub(crate) fn writable_split<V>(tx: &mut Tx<'_>, node: Tid, by_thing: BTreeMap<Tid, V>, need: Option<Role>) -> Result<Writable<V>> {
-    let ts = tx.core.peek_ts();
-    let mut w = Writable { now: BTreeMap::new(), unheld: BTreeMap::new(), later: false };
-    for (t, v) in by_thing {
-        match may_write(tx, node, &t, need, ts)? {
-            MayWrite::Yes if tx.core.ix.closure.holds(&t) => {
-                w.now.insert(t, v);
-            }
-            MayWrite::Yes => {
-                w.unheld.insert(t, v);
-            }
-            MayWrite::Later => w.later = true,
-            MayWrite::No => {}
-        }
-    }
-    Ok(w)
-}
-
-/// `may_write` but for the role: whether the thing takes writes here (`Core::writable`) and this
+/// Whether the thing takes writes here (`Core::writable`) and this
 /// node holds the setting they are written under (`secrets::awaits_setting`).
 pub(crate) fn may_write_on(tx: &mut Tx<'_>, tid: &Tid) -> Result<MayWrite> {
     Ok(may_write_held(&tx.core.st, tid))

@@ -1249,6 +1249,52 @@ fn a_role_change_elsewhere_rescans_no_candidates() {
     assert_eq!((small, big), ((0, 0), (0, 0)));
 }
 
+/// Alice (0) cuts Bob (1) from `t` and grants him write again `k` times, Carol (2) receiving an
+/// edit of Bob's before each cut. Then, counted at Carol: the removals gathered as a later edit of
+/// Bob's arrives, and as one more edit and cut arrive.
+fn regrant_cost(k: usize) -> (u64, u64) {
+    let (mut lp, t) = world(3, &[Role::Write, Role::Write]);
+    let bob = lp.peers[1].engine.tid();
+    let mut n = 0;
+    let mut cycle = |lp: &mut LocalPeer| {
+        n += 1;
+        write(lp, 1, t, "x:e.0", n);
+        lp.sync(1, 2).unwrap();
+        remove(lp, 0, t, 1);
+        lp.sync(0, 2).unwrap();
+        lp.peers[0].engine.grant(&t, &bob, &grant(Role::Write)).unwrap();
+        lp.advance(1000);
+        lp.sync_all().unwrap();
+    };
+    for _ in 0..k {
+        cycle(&mut lp);
+    }
+    let gathered = |lp: &mut LocalPeer, f: &mut dyn FnMut(&mut LocalPeer)| {
+        osis_base::costs::take();
+        f(lp);
+        osis_base::costs::take().iter().find(|x| x.0 == "addenda: gathered").map_or(0, |x| x.2)
+    };
+    let later = gathered(&mut lp, &mut |lp| {
+        write(lp, 1, t, "x:e.0", -1);
+        lp.sync(1, 2).unwrap();
+    });
+    let cut = gathered(&mut lp, &mut cycle);
+    (later, cut)
+}
+
+// notes/verdicts-design.md (Build order 4: addenda, counted at n and 10n), spec/validity.md §2.4
+// (Writing addenda: received in R's window): a removal's gathering reads its grant's history up
+// to its own `ts` and the deltas through its hop received before it, so a write on the grant
+// after k cuts gathers no earlier removal, and one more cut gathers the same whatever k. Read
+// per grant whole, each would gather all k.
+#[test]
+fn a_grant_cut_and_given_again_gathers_in_proportion_to_change() {
+    let (small, big) = (regrant_cost(2), regrant_cost(20));
+    println!("addenda: (later write, one more cut) gathered: {small:?} at k = 2, {big:?} at k = 20");
+    assert_eq!(small.0, 0, "a later write gathers no removal");
+    assert_eq!(small, big, "(later write, one more cut) at k = 2 and k = 20");
+}
+
 /// Alice (0) shares `k` things with Bob (1) and Carol (2) as writers; Bob writes on each, Carol
 /// receives the edits, Alice removes Bob from each without them and Carol answers each: (the
 /// own-role rows Carol holds before the removals, after her answers, the addenda she wrote).
@@ -1440,8 +1486,7 @@ fn a_lowerings_scope_holds_what_a_commit_just_applied_writes() {
 // of `t`, so she writes no addendum on `u` that would keep it needed) gathers Bob's write on `u`,
 // where `t` holds write, for his removal from `t`, then releases `u`: the write leaves her held
 // set, so the removal is gathered again without it, in the release's own transaction (debug
-// builds check every kept gathering against a fresh one after each transaction,
-// `flows::addenda::missed`). Failed with the transaction's end run once: the removal stayed due
+// builds compare kept verdicts with fresh judgements in random worlds, `memo::check_effects`). Failed with the transaction's end run once: the removal stayed due
 // for a later transaction, which an idle node may never run.
 #[test]
 fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
@@ -1460,8 +1505,9 @@ fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
     lp.sync(1, 2).unwrap();
     let r = remove(&mut lp, 0, t, 1);
     lp.sync_all().unwrap();
-    let listed = |lp: &LocalPeer| lp.peers[2].engine.core.ix.addenda_candidates.contains(&(e, r));
+    let listed = |lp: &LocalPeer| lp.peers[2].engine.core.ix.addenda_gathered.get(&r).is_some_and(|g| g.lists(&e));
     assert!(listed(&lp), "Carol gathers Bob's write");
+    assert!(lp.peers[2].engine.core.timelines().states(&e), "stated through Alice's grants");
     let e2 = &mut lp.peers[2].engine;
     e2.unhold(osis_base::Strong(u)).unwrap();
     let left = e2.left_closure();
@@ -1470,6 +1516,7 @@ fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
     assert!(!lp.peers[2].engine.core.ix.commits.contains_key(&e), "the write left Carol's held set");
     // the release's own transaction gathers it again (its end runs to a fixpoint)
     assert!(!listed(&lp), "gathered again without it");
+    assert!(!lp.peers[2].engine.core.timelines().states(&e), "its receipt's stamps go with it");
 }
 
 // spec/crdt.md §4.8 (When: a write only writes ending sooner supersede has no death), spec/history.md

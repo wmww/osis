@@ -602,10 +602,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
     index_commit(tx.core, &id, &view, &h);
     validity::note_addenda(tx.core, &h, &id, &parts.whole);
     super::keys::note_unmakings(tx, &h, &id, &parts.whole)?;
-    // an explicit lowering: this node judges what addenda it owes (`flows::addenda`)
-    if h.kind.is_role() && view.frontier.is_some() {
-        crate::flows::addenda::note_due(tx.core, &id);
-    }
     let valid = validity::parts_valid(tx.core, &h, &view, &id);
     let missing: BTreeSet<usize> = (0..h.aspects.len()).filter(|ai| !parts.has(*ai)).collect();
     let hold = (0..h.aspects.len()).map(|ai| if missing.contains(&ai) { Hold::Missing(Missing::Plain) } else { Hold::Body { whole: false } }).collect();
@@ -850,9 +846,6 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
     let perm = h.kind.is_role() && late.iter().any(|ai| h.aspects.get(*ai).is_some_and(|a| osis_schema::core_types::is_role_class(a.ak.as_str())));
     validity::note_addenda(tx.core, &h, id, &parts.whole);
     super::keys::note_unmakings(tx, &h, id, &parts.whole)?;
-    if grants && meta.view.frontier.is_some() {
-        crate::flows::addenda::note_due(tx.core, id);
-    }
     let (held, n) = with_held(tx, &h, id, &parts)?;
     let read = super::PartsRead::of(&h, &held);
     if h.kind.is_role() {

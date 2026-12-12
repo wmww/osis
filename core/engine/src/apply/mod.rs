@@ -2603,8 +2603,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     } else {
         paths::refresh(tx);
     }
-    // what addenda are owed is re-derived, never kept (`flows::addenda`)
-    crate::flows::addenda::all_due(tx.core);
     if fast {
         return Ok(None);
     }

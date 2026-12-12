@@ -731,21 +731,9 @@ indexes! {
     pub addenda: JMap<(Tid, CommitId), Arc<crate::apply::validity::Addendum>>,
     /// `addenda` by the removal an entry is keyed by: (thing, addendum commit).
     pub addenda_keyed: JSetMap<CommitId, (Tid, CommitId)>,
-    /// Removals to gather again at the end of the transaction (`flows::addenda`): every held
-    /// one at an open, then those whose gathering a walk change or late part may have moved.
-    pub addenda_due: JSet<CommitId>,
-    /// What each held removal's judgement gathered (`flows::addenda::Gathered`): gathered anew
-    /// only when what it reads may have changed (`addenda_due`), read by its decide
-    /// (`Core::addenda_owed`). Memory only.
+    /// What each held removal gathers (`flows::addenda::Gathered`), as the gather table last
+    /// judged it (`Tables::addenda`), read by its decide (`Core::addenda_owed`). Memory only.
     pub addenda_gathered: JMap<CommitId, Arc<crate::flows::addenda::Gathered>>,
-    /// The candidates of each kept gathering (`addenda_gathered`): (candidate, removal). A
-    /// candidate leaving the held set makes its removals due again
-    /// (`flows::addenda::note_leaving`). Memory only.
-    pub addenda_candidates: JSet<(CommitId, CommitId)>,
-    /// The removals judged by `flows::addenda`, by the grants their writes are on: (target,
-    /// holder, the removal's `ts`, removal). A walk change naming such a grant at or before the
-    /// removal, or a delta stated through it, makes it due again (`flows::addenda::wake`).
-    pub addenda_wake: JSet<(Tid, osis_base::Holder, osis_base::Ts, CommitId)>,
     /// Each epoch's rotation commit, from its keyset record in the `keys.0` state, live or
     /// removed (`Intro`, spec/keys.md §1 Epochs and keysets): (thing, role, epoch). Absent: no
     /// record. What a box naming the keyset carries (spec/keys.md §12, Carried) and the rotator
@@ -1615,8 +1603,13 @@ impl Core {
     /// only for those upstream of a changed grant's holder or a new record, and only down from
     /// its target or that record; what is below a new record has a new record chain.
     pub(crate) fn timelines_changed(&mut self, c: osis_perm::Changed) {
-        // the removals whose gathering it may move are due again for addenda
-        crate::flows::addenda::note_changed(self, &c);
+        // the deltas new in the walk, by the hops they are stated through and their receipt
+        // (`held::Timelines::stated_to`): one not held as a commit here at receipt 0, in every window
+        for w in &c.walk.parts {
+            let Some((hops, _)) = self.timelines.paths().rests(w) else { continue };
+            let got = self.ix.commits.get(&w.0).map_or(0, |m| m.received.0);
+            self.timelines.stated_came(w.0, &hops, got);
+        }
         // the commits whose walk verdicts may have moved (`held::Timelines::verdicts`): a grant
         // write that is new or whose status moved, with its commit's other parts (a may-grant
         // grant's boxes rest on how it applies, `validity::Judge::by_path`); an un-making whose
@@ -3493,7 +3486,7 @@ impl Engine {
         // debug builds: how many commits it changed
         #[cfg(debug_assertions)]
         let mut commits_changed = 0u64;
-        // debug builds: whether the transaction was durable (`flows::addenda::missed` after it)
+        // debug builds: whether the transaction was durable (`check_missed_wakes` after it)
         #[cfg(debug_assertions)]
         let mut durable = false;
         // the blobs it held, once committed
@@ -4094,11 +4087,9 @@ impl Engine {
         }
     }
 
-    /// Debug builds: no addendum trigger missed (`flows::addenda::missed`), and no
-    /// waiting split path a fresh attempt opens (`apply::paths::missed`), counting nothing.
+    /// Debug builds: no waiting split path a fresh attempt opens (`apply::paths::missed`),
+    /// counting nothing.
     fn check_missed_wakes(&mut self, when: &str) {
-        let m = osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.read(crate::flows::addenda::missed))));
-        assert!(matches!(m, Ok(None) | Err(Error::Store(_))), "{when}: an addenda trigger missed: {m:?}");
         let p = osis_base::costs::paused(|| osis_perm::uncounted(|| memo::unrecorded(|| self.read(crate::apply::paths::missed))));
         assert!(matches!(p, Ok(None) | Err(Error::Store(_))), "{when}: a split path's wake missed: {p:?}");
     }

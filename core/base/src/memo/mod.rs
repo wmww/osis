@@ -279,6 +279,11 @@ fn prefix_hash(p: &[u8]) -> u64 {
     hash(&("prefix", p))
 }
 
+/// The stamp key of dyadic interval `i` of width `2^level` of ordered run `g` (`Stamps::wrote_at`).
+fn range_hash(g: u64, level: u32, i: u128) -> u64 {
+    hash(&("range", g, level, i))
+}
+
 /// A key as its stamps name it (`Stamps::key`): for a writer that logs what it wrote and stamps
 /// it again later (an undo).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -494,6 +499,43 @@ impl Stamps {
                 }
             }
             record(&self.0, || Some(h));
+        }
+    }
+
+    /// Place `at` of ordered run `g` was written: moves what read a range of `g` holding it
+    /// (`read_range`), nothing else. Stamps each dyadic interval holding `at` (one per power of
+    /// two), so a range read is moved exactly by the writes inside it; one `empty` says holds no
+    /// place now (its places `lo..=hi`) is stamped as a removal, so the stamps of a run whose
+    /// places come and go stay proportional to the places it holds (`Table::prune`).
+    pub fn wrote_at<G: Hash + ?Sized>(&self, g: &G, at: u64, empty: impl Fn(u64, u64) -> bool) {
+        let g = hash(g);
+        let mut t = lock(&self.0);
+        for level in 0..=64u32 {
+            let i = u128::from(at) >> level;
+            let lo = u64::try_from(i << level).unwrap_or(u64::MAX);
+            let hi = u64::try_from(((i + 1) << level) - 1).unwrap_or(u64::MAX);
+            self.write(&mut t, range_hash(g, level, i), !empty(lo, hi), None);
+        }
+    }
+
+    /// Places `lo..=hi` of ordered run `g` are read: moved by a write of a place inside them
+    /// (`wrote_at`) alone, read as the fewest dyadic intervals covering them (at most two per
+    /// power of two).
+    pub fn read_range<G: Hash + ?Sized>(&self, g: &G, lo: u64, hi: u64) {
+        if lo > hi || RECORDING.load(Ordering::Relaxed) == 0 {
+            return;
+        }
+        let g = hash(g);
+        let (mut at, end) = (u128::from(lo), u128::from(hi) + 1);
+        while at < end {
+            // the widest interval starting at `at` and ending inside the range
+            let mut level = at.trailing_zeros().min(64);
+            while at + (1u128 << level) > end {
+                level -= 1;
+            }
+            let h = range_hash(g, level, at >> level);
+            record(&self.0, || Some(h));
+            at += 1u128 << level;
         }
     }
 
@@ -2578,6 +2620,62 @@ mod tests {
             grow.get(&k, || t.len() as u8);
         }
         assert!(grow.len() <= 2, "answers that no longer hold are dropped: {}", grow.len());
+    }
+
+    // notes/verdicts-design.md (What memo needs, ordered range stamps). A range read of an
+    // ordered run moves with a write of a place inside it, its ends included, a place going
+    // too, never with one outside it or in another run, whatever the range's alignment
+    // (removal stamps unpruned: a prune moves buckets, amortized).
+    #[test]
+    fn a_range_read_moves_with_writes_inside_it_alone() {
+        prune_removals(false);
+        let stamps = Stamps::default();
+        for (lo, hi) in [(0, 0), (0, 41), (5, 5), (3, 1000), (1 << 40, u64::MAX), (0, u64::MAX)] {
+            let memo: Memo<u8, u8> = Memo::new("test range");
+            let ask = || memo.get(&0, || {
+                stamps.read_range(&1u8, lo, hi);
+                0
+            });
+            ask();
+            crate::costs::take();
+            let outside = [lo.checked_sub(1), hi.checked_add(1)];
+            for at in outside.into_iter().flatten() {
+                stamps.wrote_at(&1u8, at, |_, _| false);
+            }
+            stamps.wrote_at(&2u8, lo, |_, _| true);
+            ask();
+            assert_eq!(runs("test range"), 0, "{lo}..={hi}: writes outside it");
+            for (at, gone) in [(lo, false), (hi, false), (lo + (hi - lo) / 2, true)] {
+                stamps.wrote_at(&1u8, at, |_, _| gone);
+                ask();
+                assert_eq!(runs("test range"), 1, "{lo}..={hi}: a write at {at}");
+            }
+        }
+        prune_removals(true);
+    }
+
+    // notes/verdicts-design.md (What memo needs, ordered range stamps). A run whose places come
+    // and go keeps stamps in proportion to the places it holds: a thousand places written and
+    // gone leave what one place leaves.
+    #[test]
+    fn a_runs_stamps_follow_the_places_it_holds() {
+        let stamps = Stamps::default();
+        let held = |s: &Stamps| {
+            let t = lock(&s.0);
+            t.keys.len() - t.removed.len()
+        };
+        let places: std::collections::BTreeSet<u64> = (0..1000u64).map(|i| i * 7919 % 100_003).collect();
+        let mut now = places.clone();
+        for p in &places {
+            stamps.wrote_at(&1u8, *p, |_, _| false);
+        }
+        let all = held(&stamps);
+        assert!(all > 1000, "a place stamps the intervals holding it: {all}");
+        for p in places.iter().skip(1) {
+            now.remove(p);
+            stamps.wrote_at(&1u8, *p, |lo, hi| now.range(lo..=hi).next().is_none());
+        }
+        assert_eq!(held(&stamps), 65, "one place left");
     }
 
     // A scan of a prefix moves with a write or removal of any key under it
