@@ -8,11 +8,11 @@
 //! so each may grant the other roles (notes/keys-holders.md). "Me", for a person, is the account
 //! (`Account::thing`); a node itself is its node thing (`Osis::node`).
 //!
-//! Pairing a new node is transport-agnostic: the app carries three texts between the nodes (a QR
+//! Pairing a new node is transport-agnostic: the app carries two texts between the nodes (a QR
 //! code, the clipboard, a local socket), the pairing channel of notes/accounts.md: the offer
-//! (the account, its profile and a one-time secret), the new node's request (its node thing's
-//! public key record) and the existing node's reply (the account's locator: the account, its
-//! unit and where to reach the offering node), the last two authenticated by the offer's secret.
+//! (the account's locator, naming where to reach the offering node, its profile and a one-time
+//! secret) and the new node's request (its node thing's public key record, authenticated by the
+//! secret). The new node dials the offering node and proves itself there; only then is it granted.
 
 #![forbid(unsafe_code)]
 
@@ -249,14 +249,15 @@ impl Account {
         let profile = self.realm().profile(db)?.ok_or_else(|| Error::Invalid("the account's profile is not here yet".into()))?;
         let mut secret = [0u8; 32];
         crypto::RngCore::fill_bytes(&mut crypto::OsRng, &mut secret);
-        let offer = PairOffer(pack(OFFER, &Value::List(vec![Value::Int(1), Value::bytes(self.thing.as_bytes()), Value::bytes(profile.as_bytes()), Value::Bytes(secret.to_vec())])));
+        // the account's locator: where the new node dials this node, and reaches the account once granted
+        let locator = db.locator(self.thing)?;
+        let offer = PairOffer(pack(OFFER, &Value::List(vec![Value::Int(1), Value::Str(locator.to_string()), Value::bytes(profile.as_bytes()), Value::Bytes(secret.to_vec())])));
         Ok(Offering { account: *self, offer, secret })
     }
 }
 
 const OFFER: &str = "osis://pair/";
 const REQUEST: &str = "osis://pair-request/";
-const REPLY: &str = "osis://pair-reply/";
 
 /// A secret-bearing text form: checked by `$parse` when parsed (`parse` reads it), redacted in `Debug`.
 macro_rules! secret_text {
@@ -291,10 +292,6 @@ secret_text!(
 secret_text!(
     /// The new node's answer to an offer, for `Offering::accept` on the offering node.
     PairRequest, String, |s: &str| unpack(s, REQUEST).map(|_| s.to_string())
-);
-secret_text!(
-    /// The offering node's answer to a request, for `Joining::finish` on the new node.
-    PairReply, String, |s: &str| unpack(s, REPLY).map(|_| s.to_string())
 );
 
 fn pack(prefix: &str, v: &Value) -> String {
@@ -353,10 +350,12 @@ impl Offering {
         &self.offer
     }
 
-    /// Accepts the new node's request to this offer: makes it an admin node of the account and
-    /// returns its node thing with the reply to carry back. The offer is used up. `Invalid` for a
-    /// request to another offer; `Unsupported` on a client with a thing of its own.
-    pub fn accept(self, db: &Osis, req: &PairRequest) -> Result<(Tid, PairReply)> {
+    /// Accepts the new node's request to this offer: once the new node is connected here and
+    /// has proven itself (it dials this node on `Joining::finish`), makes it an admin node of the
+    /// account and returns its node thing. Until then nothing is written: an offer whose node
+    /// never comes leaves nothing. The offer is used up. `Invalid` for a request to another
+    /// offer; `Unsupported` on a client with a thing of its own.
+    pub async fn accept(self, db: &Osis, req: &PairRequest) -> Result<Tid> {
         let items = unpack(&req.0, REQUEST)?;
         let malformed = || Error::Invalid("malformed pairing request".into());
         let [_, Value::Str(keys), Value::Bytes(_)] = items.as_slice() else { return Err(malformed()) };
@@ -370,19 +369,18 @@ impl Offering {
         if db.role_on(a)? != Some(Role::Admin) {
             return Err(Error::Permission { tid: a, needs: Role::Admin });
         }
-        let node = db.grant_keys(a, &keys, Role::Admin, GrantOpts::default())?;
-        // the account's locator: the new node reaches the account by it, as its holder
-        let link = db.locator(a)?;
-        Ok((node, PairReply(seal(REPLY, &self.secret, "osis pair reply", vec![Value::Str(link.to_string())]))))
+        // the grant waits for the node itself: proven by its node key on a connection here
+        db.wait_connected(keys.thing()).await?;
+        db.grant_keys(a, &keys, Role::Admin, GrantOpts::default())
     }
 }
 
-/// A new node waiting for the offering node's reply (`pair`).
+/// A new node pairing into an account (`pair`).
 pub struct Joining {
     db: Osis,
+    locator: Link,
     account: Tid,
     profile: Tid,
-    secret: [u8; 32],
     request: PairRequest,
 }
 
@@ -393,17 +391,18 @@ impl std::fmt::Debug for Joining {
 }
 
 /// Starts pairing a fresh store as a new node of the account that made `offer`: returns the
-/// request to carry to the offering node and, with its reply, `Joining::finish`.
+/// request to carry to the offering node and `Joining::finish`.
 pub fn pair(store: Store, offer: &PairOffer, cfg: osis::Config) -> Result<Joining> {
     let items = unpack(&offer.0, OFFER)?;
     let malformed = || Error::Invalid("malformed pairing offer".into());
-    let [_, account, profile, Value::Bytes(secret)] = items.as_slice() else { return Err(malformed()) };
-    let (account, profile) = (tid(account).ok_or_else(malformed)?, tid(profile).ok_or_else(malformed)?);
+    let [_, Value::Str(locator), profile, Value::Bytes(secret)] = items.as_slice() else { return Err(malformed()) };
+    let locator: Link = locator.parse()?;
+    let (account, profile) = (locator.target()?, tid(profile).ok_or_else(malformed)?);
     let secret: [u8; 32] = secret.as_slice().try_into().map_err(|_| malformed())?;
     let db = Osis::create(store, cfg)?;
     let keys = db.keys(db.node())?;
     let request = PairRequest(seal(REQUEST, &secret, "osis pair request", vec![Value::Str(keys.to_string())]));
-    Ok(Joining { db, account, profile, secret, request })
+    Ok(Joining { db, locator, account, profile, request })
 }
 
 impl Joining {
@@ -412,27 +411,17 @@ impl Joining {
         &self.request
     }
 
-    /// Takes the offering node's reply and returns the node, now a node of the account, with
-    /// the account: once it reaches the account by the reply's link (`Osis::redeem`, which holds
-    /// it from the node thing), at the offering node or any other of the account's.
-    pub async fn finish(self, reply: &PairReply) -> Result<(Osis, Account)> {
-        let items = unpack(&reply.0, REPLY)?;
-        let malformed = || Error::Invalid("malformed pairing reply".into());
-        let [_, Value::Str(link), Value::Bytes(_)] = items.as_slice() else { return Err(malformed()) };
-        if !tag_ok(&self.secret, "osis pair reply", &items) {
-            return Err(Error::Invalid("pairing reply does not match the offer".into()));
-        }
-        let link: osis::Link = link.parse()?;
-        if link.target()? != self.account {
-            return Err(malformed());
-        }
+    /// Dials the offering node, proves itself there, and returns the node, now a node of the
+    /// account, with the account: once the offering node has accepted its request and it
+    /// reaches the account, at the offering node or any other of the account's.
+    pub async fn finish(self) -> Result<(Osis, Account)> {
         let node = self.db.node();
         // the strong to the account comes with reaching it (`redeem`): one written before would
-        // name a thing not held yet
+        // name a thing not held yet; the setting keeps the account's locator followed until then
         let mut w = self.db.write();
         w.at(node, SETTINGS).set(&Weak(self.account))?;
         w.commit()?;
-        self.db.redeem(&link, node).await?;
+        self.db.redeem(&self.locator, node).await?;
         self.db.publish_dial_on(&[self.account, self.profile])?;
         Ok((self.db, Account { thing: self.account }))
     }

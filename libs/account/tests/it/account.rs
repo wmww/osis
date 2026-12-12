@@ -81,12 +81,31 @@ fn pairing_and_removing_a_node() {
     let first = a.offer_pairing(db).unwrap();
     let join = osis_account::pair(o.store, first.offer(), o.cfg).unwrap();
     let other = a.offer_pairing(db).unwrap();
-    assert!(matches!(other.accept(db, join.request()), Err(Error::Invalid(_))), "another offer's request");
+    assert!(matches!(drive(&net, other.accept(db, join.request())), Err(Error::Invalid(_))), "another offer's request");
     // removing
     assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), []);
     assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }]);
     assert_eq!(dials(db, a.thing()).len(), 1, "the removed node's entry gone");
     assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), [], "no node of the account: nothing to do");
+}
+
+// notes/accounts.md Pairing: the offering node grants the new node only once it has come; an
+// offer accepted whose node never dials writes nothing.
+#[test]
+fn an_accepted_offer_whose_node_never_comes_writes_nothing() {
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let (db, a, _) = person(&net, 1, &c);
+    let o = opening(&net, 2, &c, Vec::new());
+    let offering = a.offer_pairing(&db).unwrap();
+    // the new node never finishes: it never dials
+    let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
+    let mut accept = std::pin::pin!(offering.accept(&db, join.request()));
+    for _ in 0..3 {
+        assert!(accept.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending());
+        net.advance(3_600_000);
+    }
+    assert_eq!(a.nodes(&db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }], "no node that never came");
 }
 
 // notes/keys-holders.md, spec/permissions.md §2, spec/links.md §2 Redeem: Bob redeems Alice's contact link: he reads
@@ -239,10 +258,7 @@ fn a_removed_node_acts_for_no_account() {
     let (db, a, _) = &first;
     let o = opening(&net, 2, &c, Vec::new());
     let store = o.store.clone();
-    let offering = a.offer_pairing(db).unwrap();
-    let join = osis_account::pair(o.store, offering.offer(), o.cfg.clone()).unwrap();
-    let (_, reply) = offering.accept(db, join.request()).unwrap();
-    let (b, _) = drive(&net, join.finish(&reply)).unwrap();
+    let b = crate::join(&net, db, a, o);
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
     // a client of b's (its thing b's node thing's, so it outlives the removal) reads as b
     let (_, secret) = b.add_client(b.node(), None).unwrap();
@@ -288,10 +304,7 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     let first = person(&net, 1, &c);
     let (db, a, _) = &first;
     let o = opening(&net, 2, &c, Vec::new());
-    let offering = a.offer_pairing(db).unwrap();
-    let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
-    let (_, reply) = offering.accept(db, join.request()).unwrap();
-    let (b, _) = drive(&net, join.finish(&reply)).unwrap();
+    let b = crate::join(&net, db, a, o);
     assert_eq!(Account::of(&b).unwrap(), Some(*a), "paired, before it syncs");
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
     // far beyond what the syncs below run the clock on
@@ -404,9 +417,6 @@ fn a_contact_link_and_a_pairing_notify_nothing() {
     drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     net.run();
     let o = opening(&net, 3, &c, Vec::new());
-    let offering = aa.offer_pairing(&alice).unwrap();
-    let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
-    let (_, reply) = offering.accept(&alice, join.request()).unwrap();
-    let (b, _) = drive(&net, join.finish(&reply)).unwrap();
+    let b = crate::join(&net, &alice, &aa, o);
     drive(&net, b.wait_synced(SyncScope::All)).unwrap();
 }

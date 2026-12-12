@@ -232,6 +232,13 @@ impl Redemptions {
         r.or_fail(h.engine, h.store).unwrap_or(Waiting::Never("the node closed: its store failed"))
     }
 
+    /// Whether a link or locator being redeemed here names the node of dialable key `key` among
+    /// its peers: what it waits for may come from there (spec/sync-opens.md §1 Keep or close).
+    pub fn redeeming_at(&self, key: &[u8; 32]) -> bool {
+        let names = |peers: &[DialHint]| peers.iter().any(|h| h.dialable == *key);
+        self.pending.values().any(|p| names(&p.link.peers)) || self.locators.values().any(|p| names(&p.link.peers))
+    }
+
     /// Dial hints from links and locators being redeemed, and joined links' peers: dial
     /// candidates (spec/sync-opens.md §1), for dialing only. Stamped reads: the driver follows
     /// them in an `Effects` key, read again only as they move.

@@ -447,6 +447,10 @@ fn wait_row(h: &crate::Osis, method: u64, args: Value) -> Result<Pending> {
             let (l, joiner): (crate::Link, Tid) = Form::from_wire(args)?;
             Ok(boxed(h.redeeming(&l, joiner)?))
         }
+        method::WAIT_CONNECTED => {
+            let (n,): (Tid,) = Form::from_wire(args)?;
+            Ok(boxed(h.connecting(n)))
+        }
         m => Err(Error::Unsupported(format!("no row that waits {m}"))),
     }
 }

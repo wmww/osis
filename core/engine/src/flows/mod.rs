@@ -554,7 +554,7 @@ impl Engine {
     /// (`retake`), as they would be by its store opened afresh.
     pub fn follow_locator(&mut self, link: &osis_blob::Locator) -> Result<()> {
         let was = self.core.followed_links.insert_locator(link.target, link.followed());
-        self.refollow([link.followed()].into_iter().chain(was))?;
+        self.refollow([link.followed(), link.target].into_iter().chain(was))?;
         self.run(|tx| retake(tx).map(drop))
     }
 
@@ -573,7 +573,7 @@ impl Engine {
     pub fn unfollow_locator(&mut self, target: &Tid) {
         let point = self.core.followed_links.remove_locator(target);
         // a failed settle is tried again at the next transaction's end
-        let _ = self.refollow(point.into_iter());
+        let _ = self.refollow(point.into_iter().chain([*target]));
     }
 
     /// The node thing's follow of `ts` moved: the node closure judges them again.

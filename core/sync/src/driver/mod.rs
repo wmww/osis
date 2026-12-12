@@ -367,6 +367,11 @@ impl Node {
         self.driver.sessions.conns().count()
     }
 
+    /// Whether a connection up now proved `node` as the peer's node thing (spec/sync-opens.md §2).
+    pub fn connected_to(&self, node: &osis_base::Tid) -> bool {
+        self.driver.sessions.conns().any(|c| self.driver.sessions.get(c).is_some_and(|s| s.proven().node() == Some(*node)))
+    }
+
     /// The client port's requests and ended connections since the last call, in order.
     pub fn port(&mut self) -> Vec<PortEvent> {
         std::mem::take(&mut self.driver.port)
@@ -628,12 +633,13 @@ impl Node {
     /// closes one it serves for sharing nothing, spec/sync-transport.md §5; those it dialed are
     /// at most `max_peers` sharing ones plus those about to close, so each step reads them all):
     /// one whose shared set has no member, with nothing of opens under way, no deposit to it that
-    /// may land, and a quiet peer (`Session::quiet`: whatever the peer sent in answer to this
-    /// side has arrived) closes; its candidate is dialed again after a change.
+    /// may land, no link or locator redeemed here naming it, and a quiet peer (`Session::quiet`:
+    /// whatever the peer sent in answer to this side has arrived) closes; its candidate is
+    /// dialed again after a change.
     fn keep_or_close(&mut self, out: &mut Vec<Out>) {
         let mut close = Vec::new();
         for c in self.driver.dials.dialed_conns() {
-            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c) || self.deposits.may_deposit(c) {
+            if !self.driver.sessions.get(c).is_some_and(|s| s.dialer && s.closing().is_none()) || !self.opens.idle(c) || self.deposits.may_deposit(c) || self.driver.dials.dialed_to(c).is_some_and(|a| self.redeem.redeeming_at(&a.key)) {
                 continue;
             }
             if self.driver.sessions.get_mut(c).is_some_and(Session::quiet) {

@@ -172,6 +172,20 @@ impl Osis {
         self.syncing(scope).await
     }
 
+    /// Resolves once a node that proved itself as `node` (its node thing) is connected here.
+    /// With no network (`Runtime::None`) one not done at once fails `Network`.
+    pub async fn wait_connected(&self, node: Tid) -> Result<()> {
+        if let Some(at) = self.process_at("wait_connected")? {
+            return self.remote_wait(&at, crate::port::method::WAIT_CONNECTED, (node,))?.await;
+        }
+        self.connecting(node).await
+    }
+
+    /// `wait_connected` here, as a future holding nothing of the node.
+    pub(crate) fn connecting(&self, node: Tid) -> impl Future<Output = Result<()>> + Send + 'static {
+        self.waiting(move |db| db.locked(|l| l.node.connected_to(&node)).then_some(Ok(())))
+    }
+
     /// `wait_synced` here, as a future holding nothing of the node (the port runs it for a main
     /// session).
     pub(crate) fn syncing(&self, scope: SyncScope) -> impl Future<Output = Result<()>> + Send + 'static {

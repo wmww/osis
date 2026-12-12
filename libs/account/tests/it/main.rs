@@ -22,6 +22,14 @@ pub fn opening(net: &ManualNet, seed: u64, c: &Arc<ManualClock>, dial: Vec<osis:
     o.app.internals.clock = Some(c.clone());
     o.app.internals.net = Some(net.clone());
     o.cfg.dial = dial;
+    // `OSIS_NODE_TRACE=all|<only>`: each node's trace on stderr, headed by its seed
+    // (notes/sync-test-harness.md, Trace)
+    if std::env::var_os("OSIS_NODE_TRACE").is_some()
+        && let Some(v) = osis::internals::base::testenv::str_var("OSIS_NODE_TRACE")
+    {
+        let only = osis::internals::sync_trace::Only::parse(if v == "all" { "" } else { &v });
+        o.app.internals.trace = Some((only, Arc::new(move |l: &str| eprintln!("s{seed} {l}"))));
+    }
     o
 }
 
@@ -37,13 +45,30 @@ pub fn person(net: &ManualNet, seed: u64, c: &Arc<ManualClock>) -> (Osis, Accoun
 /// `db` as the offer says; synced.
 pub fn pair(net: &ManualNet, first: &(Osis, Account, osis::Address), seed: u64, c: &Arc<ManualClock>) -> Osis {
     let (db, a, _) = first;
-    let o = opening(net, seed, c, Vec::new());
-    let offering = a.offer_pairing(db).unwrap();
-    let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
-    let (node, reply) = offering.accept(db, join.request()).unwrap();
-    let (b, got) = drive(net, join.finish(&reply)).unwrap();
-    assert_eq!((got, node), (*a, b.node()));
+    let b = join(net, db, a, opening(net, seed, c, Vec::new()));
     drive(net, b.wait_synced(osis::SyncScope::All)).unwrap();
+    b
+}
+
+/// The node opened by `o` paired into `a`'s account at `db`: `pair` there, `Offering::accept` here, both
+/// run together until each is done.
+pub fn join(net: &ManualNet, db: &Osis, a: &Account, o: Opening) -> Osis {
+    let offering = a.offer_pairing(db).unwrap();
+    let joining = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
+    let request = joining.request().clone();
+    let (mut accept, mut finish) = (std::pin::pin!(offering.accept(db, &request)), std::pin::pin!(joining.finish()));
+    let (mut node, mut got) = (None, None);
+    drive(net, std::future::poll_fn(|cx| {
+        if node.is_none() && let std::task::Poll::Ready(r) = accept.as_mut().poll(cx) {
+            node = Some(r.unwrap());
+        }
+        if got.is_none() && let std::task::Poll::Ready(r) = finish.as_mut().poll(cx) {
+            got = Some(r.unwrap());
+        }
+        if node.is_some() && got.is_some() { std::task::Poll::Ready(()) } else { std::task::Poll::Pending }
+    }));
+    let (b, acc) = got.unwrap();
+    assert_eq!((acc, node), (*a, Some(b.node())));
     b
 }
 

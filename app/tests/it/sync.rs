@@ -31,13 +31,24 @@ fn two_clocked() -> (Data, Data, Arc<ManualClock>) {
     let offering = acc.offer_pairing(&a).unwrap();
     let o = on(2);
     let j = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
-    let (_, reply) = offering.accept(&a, j.request()).unwrap();
-    let mut f = std::pin::pin!(j.finish(&reply));
-    let b = loop {
-        if let std::task::Poll::Ready(r) = f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
-            break r.unwrap().0;
+    let request = j.request().clone();
+    let b = {
+        let (mut accept, mut finish) = (std::pin::pin!(offering.accept(&a, &request)), std::pin::pin!(j.finish()));
+        let (mut granted, mut b) = (false, None);
+        for _ in 0..20 {
+            if granted && b.is_some() {
+                break;
+            }
+            let cx = &mut std::task::Context::from_waker(std::task::Waker::noop());
+            if !granted && let std::task::Poll::Ready(r) = accept.as_mut().poll(cx) {
+                granted = r.map(|_| true).unwrap();
+            }
+            if b.is_none() && let std::task::Poll::Ready(r) = finish.as_mut().poll(cx) {
+                b = Some(r.unwrap().0);
+            }
+            net.run();
         }
-        net.run();
+        b.unwrap()
     };
     // the pairing's connection ends: a pass over a peer nobody runs would never end
     net.set_online(0, false);

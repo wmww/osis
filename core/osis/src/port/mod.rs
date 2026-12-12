@@ -113,6 +113,8 @@ pub mod method {
     pub const WAIT_SYNCED: u64 = 27;
     /// `[link text, joiner] -> tid` (`redeem`)
     pub const REDEEM: u64 = 29;
+    /// `[node] -> []` (`wait_connected`)
+    pub const WAIT_CONNECTED: u64 = 47;
 
     /// Whether a client session may call `m`: a row on things the acting thing may read, or on its own
     /// roles (`leave`, of the acting thing's own grants alone). The others carry the node's own state

@@ -235,15 +235,13 @@ pub fn dispatch(cli: Cli, store: Option<Store>, stdin: &mut dyn BufRead, out: &m
     let db = match &cli.cmd {
         Cmd::Init => crate::create(&sel, &g)?,
         Cmd::Pair(PairCmd::Join { offer }) => {
-            // the app carries two messages: print the request, read the reply
+            // print the request, then dial the offering node until it grants this node
             let cfg = crate::config(&g, crate::Network::Node)?;
             let offer: osis_account::PairOffer = offer.parse()?;
             let join = osis_account::pair(sel.clone(), &offer, cfg)?;
             writeln!(out, "{}", join.request())?;
             out.flush()?;
-            let mut line = String::new();
-            stdin.read_line(&mut line)?;
-            within(crate::wait_bound(&g)?, join.finish(&line.parse()?))
+            within(crate::wait_bound(&g)?, join.finish())
                 .map_err(|e| match e {
                     Error::Network(_) => exit(6, "pairing did not finish: no node of the account was reached in time"),
                     e => e.into(),
@@ -314,13 +312,16 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             Ok(())
         }
         Cmd::Pair(PairCmd::Offer) => {
-            // print the offer, read the new node's request, print the reply and its node
+            // print the offer, read the new node's request, print its node once it came
             let o = ctx.account()?.offer_pairing(&db)?;
             ctx.one("offer", o.offer())?;
             let mut line = String::new();
             ctx.stdin.read_line(&mut line)?;
-            let (node, reply) = o.accept(&db, &line.parse()?)?;
-            ctx.emit(&[reply.to_string(), node.to_uri()], J::obj([("reply", J::str(reply.to_string())), ("node", J::tid(node))]))
+            let node = within(ctx.timeout()?, o.accept(&db, &line.parse()?)).map_err(|e| match e {
+                Error::Network(_) => exit(6, "pairing did not finish: the new node did not come in time"),
+                e => e.into(),
+            })?;
+            ctx.one("node", node.to_uri())
         }
         Cmd::Node(NodeCmd::Ls) => {
             let ds = ctx.account()?.nodes(&db)?;

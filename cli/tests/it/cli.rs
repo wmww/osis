@@ -276,46 +276,71 @@ fn commands_run_through_the_daemon_plan_cli() {
     waits(&["chat", "relay", &c, &x]);
     assert!(ok(&["grants", &k]).contains(&format!("{x} sync")), "relay grants sync on the link's K");
     assert_eq!(ok(&["chat", "join", &link]).trim(), c, "the chat its own link names");
-    // pairing: the offer printed, the new node's request read back, its reply printed
-    pair_through(&s, &d);
+    // pairing: the offer printed, the new node's request read back, the node printed once it came
+    pair_through(&s, &held, &d);
     assert_eq!(ok(&["node", "ls"]).lines().count(), 2, "the paired node");
     // a removal's role change is set-role's, above: here a thing that is no node of the account
     ok(&["node", "rm", &y]);
     drop(held);
 }
 
-/// `pair offer` on `s`, answered by a fresh store's `osis_account::pair` in this process: the
-/// offer read from its output, the request given on its stdin.
-fn pair_through(s: &S, d: &std::path::Path) {
+/// `pair offer` on `s`, run by `held`, answered by a fresh store's `osis_account::pair` in this
+/// process: the offer read from its output, the request given on its stdin; the new node dials
+/// `held` at a loopback address and finishes.
+fn pair_through(s: &S, held: &osis::Osis, d: &std::path::Path) {
+    let at = held.listen(&["peer://127.0.0.1:0".parse().unwrap()]).unwrap();
     let (mut out_r, out_w) = std::io::pipe().unwrap();
     let (in_r, mut in_w) = std::io::pipe().unwrap();
     std::thread::scope(|sc| {
         let run = sc.spawn(move || {
             let (mut out_w, mut e) = (out_w, Vec::new());
             let mut i = std::io::BufReader::new(in_r);
-            let args = ["osis", "--no-lan", "pair", "offer"];
+            let args = ["osis", "--no-lan", "--timeout", "60s", "pair", "offer"];
             (run(args, Some(s.sel.clone()), Io { stdin: &mut i, stdout: &mut out_w, stderr: &mut e, tty: false }), String::from_utf8(e).unwrap())
         });
         let mut offer = String::new();
         let mut r = std::io::BufReader::new(&mut out_r);
         std::io::BufRead::read_line(&mut r, &mut offer).unwrap();
+        let mut joined = None;
         if let Ok(offer) = offer.trim().parse() {
             let joiner = Store::Dir(d.with_extension("joiner"));
             let mut cfg = osis::Config::default();
             cfg.app.internals.no_listen = true;
             cfg.lan = osis::Lan::Off;
+            cfg.dial = at;
+            cfg.runtime = osis::Runtime::Own;
             let join = osis_account::pair(joiner, &offer, cfg).unwrap();
             std::io::Write::write_all(&mut in_w, format!("{}\n", join.request()).as_bytes()).unwrap();
-            drop(join);
+            joined = Some(block_on(join.finish()).unwrap().0);
         }
         drop(in_w);
         let mut rest = String::new();
         std::io::Read::read_to_string(&mut r, &mut rest).unwrap();
         let (code, err) = run.join().unwrap();
         assert_eq!(code, 0, "pair offer: {offer}{err}");
-        assert!(rest.starts_with("osis://pair-reply/"), "{rest}");
+        let joined = joined.unwrap();
+        assert_eq!(rest.trim(), joined.node().to_uri(), "the new node, once it came");
+        assert!(matches!(joined.close().unwrap(), osis::Close::Closed));
     });
     let _ = std::fs::remove_dir_all(d.with_extension("joiner"));
+}
+
+/// Runs `f` to its end on this thread.
+fn block_on<T>(f: impl std::future::Future<Output = T>) -> T {
+    struct Unpark(std::thread::Thread);
+    impl std::task::Wake for Unpark {
+        fn wake(self: std::sync::Arc<Self>) {
+            self.0.unpark();
+        }
+    }
+    let waker = std::sync::Arc::new(Unpark(std::thread::current())).into();
+    let mut f = std::pin::pin!(f);
+    loop {
+        if let std::task::Poll::Ready(r) = f.as_mut().poll(&mut std::task::Context::from_waker(&waker)) {
+            return r;
+        }
+        std::thread::park();
+    }
 }
 
 // notes/cli.md JSON mapping: --json output carries tids under their API names.
@@ -894,9 +919,11 @@ fn each_wait_on_an_unreachable_node_ends_at_its_timeout() {
 }
 
 // notes/cli.md Futures: `pair join` ends at its `--timeout` when no node of the account is
-// reachable, as every wait does. The offer is made and answered in this process, by a node that
-// never runs sync: the count of its account's nodes after.
-fn pair_join_unreached() -> usize {
+// reachable, as every wait does; notes/accounts.md Pairing: a pairing that never finished leaves
+// no node in the account's list. The offer is made and its request accepted in this process, by a
+// node that never runs sync, so the new node never comes.
+#[test]
+fn a_pairing_never_finished_lists_no_node() {
     let first = S::mem();
     let db = osis::internals::open(osis::internals::Opening::at(first.sel.clone())).unwrap();
     let account = osis_account::Account::of(&db).unwrap().unwrap();
@@ -904,32 +931,23 @@ fn pair_join_unreached() -> usize {
     let d = tmp("pairjoin");
     let joiner = S::dir(&d);
     let (mut out_r, out_w) = std::io::pipe().unwrap();
-    let (in_r, mut in_w) = std::io::pipe().unwrap();
     let (tx, rx) = std::sync::mpsc::channel();
     let (sel, offer) = (joiner.sel.clone(), offering.offer().to_string());
     std::thread::spawn(move || {
         let (mut out_w, mut e) = (out_w, Vec::new());
-        let mut i = std::io::BufReader::new(in_r);
+        let mut i = std::io::empty();
         let code = run(["osis", "--no-lan", "--timeout", "1s", "pair", "join", &offer], Some(sel), Io { stdin: &mut i, stdout: &mut out_w, stderr: &mut e, tty: false });
         let _ = tx.send(code);
     });
     let mut request = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(&mut out_r), &mut request).unwrap();
-    let (_, reply) = offering.accept(&db, &request.trim().parse().unwrap()).unwrap();
-    std::io::Write::write_all(&mut in_w, format!("{reply}\n").as_bytes()).unwrap();
+    // with no network the wait for the new node fails at once
+    let req = request.trim().parse().unwrap();
+    let accepted = std::pin::pin!(offering.accept(&db, &req)).poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
+    let std::task::Poll::Ready(accepted) = accepted else { panic!("accept waits with no network") };
+    assert!(matches!(accepted, Err(osis::Error::Network(_))), "{accepted:?}");
     let code = rx.recv_timeout(std::time::Duration::from_secs(60)).ok();
     assert_eq!(code, Some(6), "pair join past its timeout");
-    account.nodes(&db).unwrap().len()
+    assert_eq!(account.nodes(&db).unwrap().len(), 1, "no node that never came");
 }
 
-#[test]
-fn pair_join_with_the_account_unreachable_ends_at_its_timeout() {
-    pair_join_unreached();
-}
-
-/// A pairing that never finished leaves no node in the account's list.
-#[test]
-#[ignore = "issues/pair-unfinished-leaves-a-node.md"]
-fn a_pairing_never_finished_lists_no_node() {
-    assert_eq!(pair_join_unreached(), 1, "no node that never came");
-}
