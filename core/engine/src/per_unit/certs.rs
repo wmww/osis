@@ -164,8 +164,9 @@ impl Engine {
     /// walk: the public key records of its thing's holders, with their evidence, and the
     /// records its thing's role entries' evidence names (its `role_records`,
     /// `role_records_into`). A kept unit carries none of the walk: its blind stores follow the thing
-    /// unit as a stub (spec/sync-judgement.md §2 Copies).
-    pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Unit) -> Certs {
+    /// unit as a stub (spec/sync-judgement.md §2 Copies). A read the store refuses fails it: never
+    /// an answer.
+    pub(crate) fn sync_certificates(&mut self, ev: &Ev, g: &Unit) -> Result<Certs> {
         let mut out = Certs::default();
         let req: BTreeSet<(CommitId, Tid)> = ev.required(g).map(|r| r.keys().copied().collect()).unwrap_or_default();
         for (c, x) in &req {
@@ -179,7 +180,7 @@ impl Engine {
         self.shared_certificates(ev, g, &mut out);
         if g.is_kept() {
             self.close_records(ev, &mut out);
-            return out;
+            return Ok(out);
         }
         let g = &g.tid;
         // the public key records of `g`'s holders (spec/sync-judgement.md §2 Public key record): every admin can seal
@@ -189,7 +190,7 @@ impl Engine {
         let holders: BTreeSet<Tid> = self.core.roster_of(g).into_keys().collect();
         let mut keys = Certs::default();
         for h in &holders {
-            self.public_key_record_into(ev, h, &mut keys);
+            self.public_key_record_into(ev, h, &mut keys)?;
         }
         self.close_records(ev, &mut keys);
         out.extend_from(&keys);
@@ -197,7 +198,7 @@ impl Engine {
         self.close_records(ev, &mut out);
         out.walk.take(&keys);
         out.walk.take(&roles);
-        out
+        Ok(out)
     }
 
     /// The records the evidence of `g`'s role entries names (spec/validity.md §3 Evidence of a
@@ -230,7 +231,7 @@ impl Engine {
                 e.join(g, *x);
             }
         }
-        Ok(self.sync_certificates(&ev, g))
+        self.sync_certificates(&ev, g)
     }
 
     /// The evidence of parts `parts` of commit `c` (spec/validity.md §3 Evidence of a commit):
@@ -431,7 +432,7 @@ impl Engine {
     pub(crate) fn public_key_record(&mut self, t: &Tid) -> Result<Certs> {
         let ev = self.evidence_now()?;
         let mut out = Certs::default();
-        self.public_key_record_into(&ev, t, &mut out);
+        self.public_key_record_into(&ev, t, &mut out)?;
         self.close_records(&ev, &mut out);
         Ok(out)
     }
@@ -439,15 +440,16 @@ impl Engine {
     /// `t`'s public key record (spec/sync-judgement.md §2 Public key record): its record and current key commits
     /// excerpted to keys, each a certificate copy with its evidence (a reader judges it) and the lowerings its keysets carry
     /// (spec/sync-judgement.md §2 Public key record), added to `out`.
-    fn public_key_record_into(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) {
+    fn public_key_record_into(&mut self, ev: &Ev, t: &Tid, out: &mut Certs) -> Result<()> {
         out.records.insert(*t);
         let mut seeds = BTreeSet::new();
-        for c in self.current_keys(t).unwrap_or_default() {
+        for c in self.current_keys(t)? {
             out.add(c, self.excerpt_parts(&c, t, Excerpt::Keys));
             self.carried_lowerings(ev, t, &c, out);
             seeds.insert((c, *t));
         }
         self.add_closure(ev, &seeds, out);
+        Ok(())
     }
 
     /// The lowerings the keysets of `t` that commit `c` introduces carry (spec/keys.md §5,

@@ -206,6 +206,14 @@ impl Engine {
         self.follow_rows()?;
         let ev = self.kept_evidence()?;
         let mut f = std::mem::take(&mut self.core.certified.follow);
+        let r = self.follow_due_in(&ev, &mut f);
+        self.core.certified.follow = f;
+        r
+    }
+
+    /// `follow_due` on `f`, taken out of `Certified`: a failed derivation leaves its unit due
+    /// (`Effects::try_settle`).
+    fn follow_due_in(&mut self, ev: &Ev, f: &mut Follow) -> Result<bool> {
         let came: Vec<Unit> = match f.read.as_mut() {
             Some(feed) => feed.added(),
             None => {
@@ -227,7 +235,7 @@ impl Engine {
             if !f.certs.checking(&g) {
                 self.core.certified.derived += 1;
             }
-            let Some((was, now)) = f.certs.settle(&g, || self.certificates_read(&ev, &g)) else { continue };
+            let Some((was, now)) = f.certs.try_settle(&g, || self.certificates_read(ev, &g))? else { continue };
             self.core.certified.put(&g, was.flatten().as_deref(), now.as_deref());
             moved = true;
             if now.is_none() {
@@ -236,35 +244,37 @@ impl Engine {
         }
         #[cfg(debug_assertions)]
         if compare {
-            let differs = osis_base::costs::paused(|| self.certified_differs(&ev, &f));
+            let differs = osis_base::costs::paused(|| self.certified_differs(ev, f))?;
             debug_assert_eq!(differs, None, "the followed certificates differ from those derived anew");
         }
-        self.core.certified.follow = f;
         Ok(moved)
     }
 
     /// `g`'s certificates while it is opened.
-    fn certificates_read(&mut self, ev: &Ev, g: &Unit) -> Option<Arc<Certs>> {
-        self.core.sync_rows.read.contains(g).then(|| Arc::new(self.sync_certificates(ev, g)))
+    fn certificates_read(&mut self, ev: &Ev, g: &Unit) -> Result<Option<Arc<Certs>>> {
+        if !self.core.sync_rows.read.contains(g) {
+            return Ok(None);
+        }
+        Ok(Some(Arc::new(self.sync_certificates(ev, g)?)))
     }
 
     /// The first difference between what `f` and the rows keep and every opened unit's
     /// certificates derived anew (tests, debug builds).
-    fn certified_differs(&mut self, ev: &Ev, f: &Follow) -> Option<String> {
+    fn certified_differs(&mut self, ev: &Ev, f: &Follow) -> Result<Option<String>> {
         let read: Vec<Unit> = self.core.sync_rows.read.iter().copied().collect();
         let mut anew = Certified::default();
         for g in &read {
-            let now = self.sync_certificates(ev, g);
+            let now = self.sync_certificates(ev, g)?;
             if f.certs.current(g).flatten().as_deref() != Some(&now) {
-                return Some(format!("unit {g:?}: followed {:?}, derived anew {now:?}", f.certs.current(g)));
+                return Ok(Some(format!("unit {g:?}: followed {:?}, derived anew {now:?}", f.certs.current(g))));
             }
             anew.put(g, None, Some(&now));
         }
         let c = &self.core.certified;
         if !c.read.iter().eq(read.iter()) {
-            return Some(format!("the rows' read things {:?}, read {read:?}", c.read.iter().collect::<Vec<_>>()));
+            return Ok(Some(format!("the rows' read things {:?}, read {read:?}", c.read.iter().collect::<Vec<_>>())));
         }
-        (!c.of.iter().eq(anew.of.iter()) || !c.naming.iter().eq(anew.naming.iter()) || !c.records.iter().eq(anew.records.iter()) || !c.namers.iter().eq(anew.namers.iter()) || !c.role_records.iter().eq(anew.role_records.iter()) || !c.walk.iter().eq(anew.walk.iter())).then(|| "a certificate row is not the one written from nothing".to_string())
+        Ok((!c.of.iter().eq(anew.of.iter()) || !c.naming.iter().eq(anew.naming.iter()) || !c.records.iter().eq(anew.records.iter()) || !c.namers.iter().eq(anew.namers.iter()) || !c.role_records.iter().eq(anew.role_records.iter()) || !c.walk.iter().eq(anew.walk.iter())).then(|| "a certificate row is not the one written from nothing".to_string()))
     }
 
     /// `certified_differs` of the state as followed (tests: `check_evidence`).
@@ -274,7 +284,7 @@ impl Engine {
         let f = std::mem::take(&mut self.core.certified.follow);
         let out = osis_base::costs::paused(|| self.certified_differs(&ev, &f));
         self.core.certified.follow = f;
-        Ok(out)
+        out
     }
 
     /// The opened units whose certificates name commit `c` (spec/sync-judgement.md §2 Evidence of a unit): a read of
@@ -350,6 +360,29 @@ mod tests {
             check(&mut p.engine, "written");
         }
         assert_eq!(lp.peers[2].engine.get(&t, &ak).unwrap(), Some(Value::Int(2)), "the reader holds the writer's write");
+    }
+
+    // Certificates derived on a closed node fail: a read the store refuses is never an answer
+    // (failed: the holders' current key commits read as none, so certificates derived anew
+    // there differed from those followed).
+    #[test]
+    fn certificates_derived_on_a_closed_node_fail() {
+        let mut lp = LocalPeer::fresh(2, Time(1_700_000_000_000));
+        lp.sync_all().unwrap();
+        let me = lp.peers[0].engine.tid();
+        let b = lp.peers[1].engine.tid();
+        let mut m = Mutation::new();
+        let t = lp.peers[0].engine.new_thing(&mut m, me);
+        m.set(t, &Ak::new("x:a.0").unwrap(), &Value::Int(1)).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+        lp.hold(t);
+        let read = ct::Grant { role: Role::Read, until: None, may_grant: false, retain: false, floor: None };
+        lp.peers[0].engine.grant(&t, &b, &read).unwrap();
+        lp.sync_all().unwrap();
+        let e = &mut lp.peers[0].engine;
+        e.follow_certificates().unwrap();
+        e.close();
+        assert!(e.certificates(&crate::sync::Unit::thing(t)).is_err(), "certificates derived on a closed node");
     }
 
     // The wall clock goes back with nothing read since. A follow
