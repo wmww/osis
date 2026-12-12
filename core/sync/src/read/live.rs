@@ -2,10 +2,10 @@
 //! memory holding it) and streams' `known` (notes/sync-read.md). A call
 //! failing in the middle of a settle fails the node's step, closing the node.
 
-use super::{Ask, Why};
+use super::Ask;
 use crate::types::{FromEngine, OrFail};
 use crate::types::Unit;
-use super::ground::{BlobInfo, CertBlobsMissing, Facts, Ground, PieceAt, Seen, SrcView};
+use super::ground::{BlobInfo, CertBlobsMissing, Ground, PieceAt, Seen, SrcView};
 use osis_engine::sync::PieceLink;
 use crate::types::SrcHead;
 use crate::opens::Opens;
@@ -18,7 +18,7 @@ use crate::types::{ConnId, Cx, Entry, Result};
 use osis_base::memo::{Cutoff, Feed};
 use osis_base::{BlobId, CommitId, Tid, Time};
 use osis_crypto::SigningSecret;
-use osis_engine::sync::{BodyId, BodyMeta, HeldBlob, Loss, MustNot, ReadCredentials, Strip};
+use osis_engine::sync::{BodyId, BodyMeta, HeldBlob, Loss, ReadCredentials, ReadFacts, Strip};
 use osis_blob::{Class, DeleteItem};
 use osis_proto::Msg;
 use std::collections::{BTreeMap, BTreeSet};
@@ -312,12 +312,8 @@ impl Ground for Live<'_, '_> {
     fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>> {
         self.cx.engine.sync_bodies(c).local()
     }
-    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<Facts> {
-        let f = self.cx.engine.read_facts(s, c).local()?;
-        let must_not = f.must_not.map(|m| match m {
-            MustNot::Purged => Why::Purged,
-        });
-        Ok(Facts { body: f.body, must_not, own: f.own, repair_fresh: f.repair_fresh, role: f.role, later_unheld: f.later_unheld, missing: f.missing, asked: f.asked })
+    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts> {
+        self.cx.engine.read_facts(s, c).local()
     }
     fn carriers(&mut self, s: &Unit, c: &BodyId) -> Result<Vec<BTreeSet<CommitId>>> {
         self.cx.engine.carriers(s, c).local()

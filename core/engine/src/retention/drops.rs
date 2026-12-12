@@ -165,6 +165,13 @@ pub(crate) fn chains(subjects: &crate::engine::maps::JSet<Part>) -> Chains {
 
 /// Whether a held valid snapshot carries part `k` along its chain of covers (`Chains`).
 fn chained(st: &State, k: &Part) -> bool {
+    carried(st, k, true)
+}
+
+/// Whether a held valid snapshot carries part `k` along its chain of covers: a held coverer's
+/// chain flag (`Indexes::chained`) read where `flags`, else its covers walked too. A forgotten
+/// coverer carries as the covers it kept do (`retention::handed`).
+fn carried(st: &State, k: &Part, flags: bool) -> bool {
     let Some(a) = st.ix.commits.get(&k.0).and_then(|m| m.header.aspects.get(k.1)) else { return false };
     let (tid, ak) = (&a.tid, &a.ak);
     let mut seen = BTreeSet::new();
@@ -173,16 +180,20 @@ fn chained(st: &State, k: &Part) -> bool {
         if !seen.insert(y) {
             continue;
         }
-        // scale checks: links read per judgement
-        osis_base::costs::count("drops: chain links read", 1);
+        if flags {
+            // scale checks: links read per judgement
+            osis_base::costs::count("drops: chain links read", 1);
+        }
+        if super::carries(st, &y, tid, ak) {
+            return true;
+        }
         match st.ix.commits.get(&y) {
-            Some(m) => {
-                if super::carries(st, &y, tid, ak) || m.aspect(tid, ak).is_some_and(|yai| st.ix.chained.contains(&(y, yai))) {
+            Some(m) if flags => {
+                if m.aspect(tid, ak).is_some_and(|yai| st.ix.chained.contains(&(y, yai))) {
                     return true;
                 }
             }
-            // a forgotten coverer carries as the covers it kept do (`retention::handed`)
-            None => todo.extend(super::covers_named(st, &y, tid, ak)),
+            _ => todo.extend(super::covers_named(st, &y, tid, ak)),
         }
     }
     false
@@ -193,23 +204,7 @@ fn chained(st: &State, k: &Part) -> bool {
 /// were held as it dropped, so each one dropped since dropped later, and a flag holds only where
 /// a carrier is reached.
 pub(crate) fn chained_wrong(st: &State) -> Option<Part> {
-    let walk = |k: &Part| {
-        let Some(a) = st.ix.commits.get(&k.0).and_then(|m| m.header.aspects.get(k.1)) else { return false };
-        let (tid, ak) = (&a.tid, &a.ak);
-        let mut seen = BTreeSet::new();
-        let mut todo = super::covers_named(st, &k.0, tid, ak);
-        while let Some(y) = todo.pop() {
-            if !seen.insert(y) {
-                continue;
-            }
-            if super::carries(st, &y, tid, ak) {
-                return true;
-            }
-            todo.extend(super::covers_named(st, &y, tid, ak));
-        }
-        false
-    };
-    st.ix.drops.iter().find(|k| st.ix.chained.contains(*k) != walk(k)).copied()
+    st.ix.drops.iter().find(|k| st.ix.chained.contains(*k) != carried(st, k, false)).copied()
 }
 
 /// Brings every chain flag into line with its verdict (`Chains`), to a fixpoint (each flag is

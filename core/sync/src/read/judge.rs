@@ -2,7 +2,7 @@
 //! (`toward`), from the ground's values alone. Pure reads: `Read`
 //! runs these inside its effects and acts on what a new value adds.
 
-use super::ground::{BlobInfo, Facts, Ground, PieceAt, Seen, SrcView};
+use super::ground::{BlobInfo, Ground, PieceAt, Seen, SrcView};
 use crate::types::Unit;
 use super::{Verdict, Why};
 use crate::deposits::Promotion;
@@ -12,7 +12,7 @@ use osis_base::format::MAX_DRIFT_MS;
 use osis_base::memo::{Clock, Stamped};
 use osis_base::{BlobId, CommitId, Tid};
 use osis_engine::retention::Minting;
-use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, CopyOf, Dup, Loss, PieceLink, ReadCredentials};
+use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, CopyOf, Dup, Loss, PieceLink, ReadCredentials, ReadFacts};
 use crate::types::SrcHead;
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -125,7 +125,7 @@ pub(crate) struct Judged {
 /// not held, one judged invalid, which any peer can send) holds back no act.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Grounds {
-    must_not: Option<Why>,
+    purged: bool,
     body: Option<BodyFacts>,
     strips: Vec<BlobId>,
     promotable: Vec<BlobId>,
@@ -292,9 +292,9 @@ fn unnamed_copies(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId, blobs:
 
 /// spec/sync-judgement.md §3: what the body is at S, with the clause that decided it (a debug
 /// trace's reason, `last_why`).
-fn classify(mine: &Mine, f: &Facts, s: &Unit, c: &BodyId, meta: &BodyMeta, later_held: bool) -> (Verdict, &'static str) {
-    if let Some(w) = f.must_not {
-        return (Verdict::MustNot(w), "its facts say must-not");
+fn classify(mine: &Mine, f: &ReadFacts, s: &Unit, c: &BodyId, meta: &BodyMeta, later_held: bool) -> (Verdict, &'static str) {
+    if f.purged {
+        return (Verdict::MustNot(Why::Purged), "purged");
     }
     if meta.expires.is_some_and(|e| mine.reached(e.0)) {
         return (Verdict::MustNot(Why::Expired), "expired");
@@ -352,7 +352,7 @@ pub(crate) fn last_why() -> &'static str {
 /// keep-at-least bound, each delta needing a carrier having one held there. A certificate (a
 /// lasting header has no delta to cover) is required whatever snapshot covers it: never dropped
 /// as covered.
-fn covered_dropped<G: Ground>(g: &mut G, s: &Unit, c: &BodyId, v: &Verdict, f: &Facts, mut held: impl FnMut(&mut G, &CommitId) -> Result<bool>) -> Result<bool> {
+fn covered_dropped<G: Ground>(g: &mut G, s: &Unit, c: &BodyId, v: &Verdict, f: &ReadFacts, mut held: impl FnMut(&mut G, &CommitId) -> Result<bool>) -> Result<bool> {
     if *v != Verdict::May || f.body.covered != Some(true) || f.body.kept || !f.body.closure {
         return Ok(false);
     }
@@ -472,7 +472,7 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     WHY.with(|x| x.set(why));
     #[cfg(not(debug_assertions))]
     let _ = why;
-    j.grounds.must_not = f.as_ref().and_then(|f| f.must_not);
+    j.grounds.purged = f.as_ref().is_some_and(|f| f.purged);
     j.grounds.body = f.as_ref().map(|f| f.body.clone());
     j.grounds.strips = own.iter().map(|e| e.blob).filter(|b| g.gone(b).is_some()).collect();
     for b in g.own_tombstones(s, c)? {
@@ -853,7 +853,7 @@ fn role_wait(g: &mut impl Ground, mine: &Mine, src: &SrcView, full: bool, s: &Un
 /// Carriers, Duplicates) of the entries this node can sign a Delete of, while no role entry of this node's is lacking there and its stream
 /// shows no role commit this node does not hold.
 #[allow(clippy::too_many_arguments)]
-fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Unit, c: &BodyId, f: Option<&Facts>, verdict: &Verdict, head: SrcHead, creds: &ReadCredentials) -> Result<()> {
+fn deletes(g: &mut impl Ground, mine: &Mine, t: &mut Toward, src: &SrcView, full: bool, seen: &Seen, s: &Unit, c: &BodyId, f: Option<&ReadFacts>, verdict: &Verdict, head: SrcHead, creds: &ReadCredentials) -> Result<()> {
     let why = match verdict {
         // an expired entry leaves every store by itself
         Verdict::MustNot(Why::Expired) => return Ok(()),

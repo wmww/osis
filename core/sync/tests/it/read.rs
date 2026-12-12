@@ -12,10 +12,10 @@ use osis_blob::{Unit, UnitKind};
 use osis_crypto::{RoleKey, Secret32, Signature, SigningSecret, role_key};
 use osis_engine::per_unit::HeadKeys;
 use osis_engine::retention::{Goes, Minting, Order};
-use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, ReadCredentials, Strip};
+use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, ReadCredentials, ReadFacts, Strip};
 use osis_blob::{Class, Head, HeadSync};
 use osis_sync::types::SrcHead;
-use osis_sync::read::{BlobInfo, Facts, Ground, PieceAt, Read, CertBlobsMissing, Seen, SrcView, Verdict, Why};
+use osis_sync::read::{BlobInfo, Ground, PieceAt, Read, CertBlobsMissing, Seen, SrcView, Verdict, Why};
 use osis_engine::sync::PieceLink;
 use osis_sync::deposits::Promotion;
 use osis_sync::store::{Source, Stand};
@@ -78,28 +78,28 @@ fn meta() -> BodyMeta {
 /// A body's facts and its carriers (`Ground::facts`, `Ground::carriers`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Fx {
-    facts: Facts,
+    facts: ReadFacts,
     carriers: Vec<BTreeSet<CommitId>>,
 }
 
 impl std::ops::Deref for Fx {
-    type Target = Facts;
-    fn deref(&self) -> &Facts {
+    type Target = ReadFacts;
+    fn deref(&self) -> &ReadFacts {
         &self.facts
     }
 }
 
 impl std::ops::DerefMut for Fx {
-    fn deref_mut(&mut self) -> &mut Facts {
+    fn deref_mut(&mut self) -> &mut ReadFacts {
         &mut self.facts
     }
 }
 
 /// A body of this node's own, established uncovered: must-hold.
 fn uncovered() -> Fx {
-    let facts = Facts {
+    let facts = ReadFacts {
         body: BodyFacts { required: true, closure: true, dropped: None, invalid: false, idle: false, kept: false, peer_delete_from: 0, covered: Some(false), lasting_header: false },
-        must_not: None,
+        purged: false,
         own: true,
         repair_fresh: Arc::default(),
         role: false,
@@ -371,7 +371,7 @@ impl Ground for Fake {
         let _ = self.bodies_read.get(c);
         Ok(Arc::new(self.bodies.get(c).into_iter().flat_map(|m| m.iter()).map(|(s, m)| ((*s, None), m.clone())).collect()))
     }
-    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<Facts> {
+    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts> {
         let c = &c.commit;
         Ok(self.facts.get(&(*s, *c)).cloned().unwrap_or_else(uncovered).facts)
     }
@@ -850,7 +850,7 @@ fn verdicts_follow_the_facts() {
     w.judge(S, cid(1), covered(cid(9)));
     assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::May));
     let mut f = uncovered();
-    f.must_not = Some(Why::Purged);
+    f.purged = true;
     w.judge(S, cid(1), f);
     assert_eq!(w.read.verdict(&S, &cid(1)), Some(Verdict::MustNot(Why::Purged)));
     let mut f = uncovered();
@@ -1223,7 +1223,7 @@ fn no_delete_between_readers() {
     w.judge(S, cid(1), covered(cid(2)));
     assert!(!w.g.sent.iter().any(|m| matches!(m, Sent::Delete(c, _) if *c == RC)));
     let mut f = uncovered();
-    f.must_not = Some(Why::Purged);
+    f.purged = true;
     w.judge(S, cid(1), f);
     assert!(!w.g.sent.iter().any(|m| matches!(m, Sent::Delete(c, _) if *c == RC)));
 }
@@ -1665,7 +1665,7 @@ fn a_delete_resting_on_a_verdict_waits_for_a_complete_pass() {
         w.g.place = 5;
         let f = match purged {
             false => covered(cid(2)),
-            true => Fx { facts: Facts { must_not: Some(Why::Purged), ..uncovered().facts }, carriers: Vec::new() },
+            true => Fx { facts: ReadFacts { purged: true, ..uncovered().facts }, carriers: Vec::new() },
         };
         w.judge(S, cid(1), f);
         assert_eq!(w.deletes(), 0, "purged {purged}: deleted with no pass since its verdict turned");
@@ -1715,7 +1715,7 @@ fn a_delete_resting_on_a_verdict_waits_for_no_move_turning_none() {
     w.stream();
     w.pass(1);
     w.g.place = 5;
-    let mut f = Fx { facts: Facts { must_not: Some(Why::Purged), ..uncovered().facts }, carriers: Vec::new() };
+    let mut f = Fx { facts: ReadFacts { purged: true, ..uncovered().facts }, carriers: Vec::new() };
     w.judge(S, cid(1), f.clone());
     w.g.place = 7;
     f.later_unheld = vec![(cid(9), true)];

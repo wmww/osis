@@ -4,7 +4,7 @@
 //! engine holds; every one answers the side that keeps data while it cannot be judged.
 
 use crate::sync::Unit;
-use super::{BlobOf, BodyFacts, BodyId, MustNot, PartSet, ReadFacts};
+use super::{BlobOf, BodyFacts, BodyId, PartSet, ReadFacts};
 use crate::engine::{DropFor, Engine};
 use crate::error::Result;
 use osis_base::{BlobId, CommitId, Tid};
@@ -94,7 +94,7 @@ impl Engine {
 
     /// spec/sync-judgement.md §3 must-not-hold (the clauses only the engine judges), §4 Role
     /// entries first, Dropped bodies.
-    /// - `must_not`: purged (held requests purge every part of the body, `purged_by`). A blob
+    /// - `purged`: held requests purge every part of the body (`purged_by`). A blob
     ///   losing to another is per blob (`blob_loses`).
     /// - `own`: written here. `role`: a role commit or a purge request.
     /// - `later_unheld`: snapshots stamped later than it whose part is dropped here, each with
@@ -110,7 +110,7 @@ impl Engine {
     pub(crate) fn read_facts_now(&mut self, s: &Unit, id: &BodyId) -> Result<ReadFacts> {
         let c = &id.commit;
         let body: BodyFacts = self.body_facts(s, id)?;
-        let mut f = ReadFacts { body, must_not: None, own: false, repair_fresh: Arc::default(), role: false, later_unheld: Vec::new(), missing: false, asked: false };
+        let mut f = ReadFacts { body, purged: false, own: false, repair_fresh: Arc::default(), role: false, later_unheld: Vec::new(), missing: false, asked: false };
         let (Some(b), Some(h)) = (self.sync_body(s, id)?, self.header(c)) else { return Ok(f) };
         let Some(m) = self.core.ix.commits.get(c) else { return Ok(f) };
         f.own = m.origin == crate::events::Origin::Local;
@@ -138,9 +138,7 @@ impl Engine {
             }
             Ok(true)
         })?;
-        if purged {
-            f.must_not = Some(MustNot::Purged);
-        }
+        f.purged = purged;
         // a later snapshot not held matters only for a delta otherwise established uncovered
         // and not kept (spec/sync-judgement.md §3): so a snapshot of an aspect moves no fact of a
         // covered or kept body

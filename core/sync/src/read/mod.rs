@@ -29,7 +29,7 @@ mod live;
 mod owed;
 mod pieces;
 
-pub use ground::{BlobInfo, CertBlobsMissing, Facts, Ground, PieceAt, Seen, SrcView};
+pub use ground::{BlobInfo, CertBlobsMissing, Ground, PieceAt, Seen, SrcView};
 pub use live::Live;
 
 /// What read asks a source for on a connection, outside any message (spec/sync-judgement.md §4

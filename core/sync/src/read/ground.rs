@@ -10,37 +10,11 @@ use crate::session::RequestId;
 use crate::types::{ConnId, Entry, Result};
 use osis_base::{BlobId, CommitId, Tid, Ts, Time};
 use osis_engine::retention::Minting;
-use osis_engine::sync::{BodyFacts, BodyId, BodyMeta, Loss, PartSet, PieceLink, ReadCredentials, SealedSet, Strip};
+use osis_engine::sync::{BodyId, BodyMeta, Loss, PartSet, PieceLink, ReadCredentials, ReadFacts, SealedSet, Strip};
 use crate::types::SrcHead;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use super::Why;
-
-/// The engine's facts about one body at S (spec/sync-judgement.md §3-§4): the facade's
-/// `BodyFacts` and what the judgement reads beside it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Facts {
-    pub body: BodyFacts,
-    /// A must-not-hold condition only the engine judges (purged, a superseded
-    /// write), if any.
-    pub must_not: Option<Why>,
-    /// This node's own commit (`own_commits`).
-    pub own: bool,
-    /// An own commit a repair wrote: the blobs it encrypted afresh, never repaired by way of it
-    /// (spec/sync-store.md §1 Repair); empty for any other commit.
-    pub repair_fresh: Arc<BTreeSet<BlobId>>,
-    /// A role commit or request (spec/sync-judgement.md §4 Role entries first).
-    pub role: bool,
-    /// Snapshots of the body's aspects stamped later than it that this node does not hold
-    /// (forgotten, dropped), each with whether this node judged it invalid (spec/sync-judgement.md
-    /// §3 established uncovered).
-    pub later_unheld: Vec<(CommitId, bool)>,
-    /// The body counts as never received again (spec/sync-judgement.md §4 Dropped bodies).
-    pub missing: bool,
-    /// It counts so and is still asked for by ID (spec/sync-judgement.md §4 Asked by ID).
-    pub asked: bool,
-}
 
 /// One source of S (spec/sync-opens.md §4): a member S of a record in memory, connected or not.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -101,7 +75,7 @@ pub trait Ground {
     /// Per unit of the sync set, `c`'s bodies there (`Engine::sync_bodies`): its sync unit
     /// body (no thing) and its certificate copies (each excerpted) on each thing outside the sync unit.
     fn bodies(&mut self, c: &CommitId) -> Result<Arc<osis_engine::sync::Bodies>>;
-    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<Facts>;
+    fn facts(&mut self, s: &Unit, c: &BodyId) -> Result<ReadFacts>;
     /// `c`'s body under S taken as covered: per delta needing a carrier (holding a live write,
     /// kept, or dropped as covered and not purged), the commits whose entries under S would
     /// carry it (spec/sync-compaction.md §1 Carriers, `Engine::carriers`): one of each set must

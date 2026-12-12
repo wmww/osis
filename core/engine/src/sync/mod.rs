@@ -268,12 +268,6 @@ pub struct BodyFacts {
     pub lasting_header: bool,
 }
 
-/// A must-not-hold condition only the engine judges (spec/sync-judgement.md §3).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum MustNot {
-    Purged,
-}
-
 /// How a held blob of a commit loses to another of it (`Engine::blob_loses`, spec/sync-judgement.md
 /// §3 Per blob).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -311,7 +305,9 @@ pub struct HeldFate {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReadFacts {
     pub body: BodyFacts,
-    pub must_not: Option<MustNot>,
+    /// Must-not-hold, a clause only the engine judges (spec/sync-judgement.md §3): held requests
+    /// purge every part of the body.
+    pub purged: bool,
     /// Written here.
     pub own: bool,
     /// Written here by a repair (`Engine::relink`): the blobs it encrypted afresh, never repaired
