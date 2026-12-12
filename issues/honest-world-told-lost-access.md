@@ -1,5 +1,5 @@
 # A node in an honest world history is told it lost access (world seed 110048657580)
-> Summary: osis `promises::promises_hold_of_any_history_plain` fails at seeds 110048657580 and 51 on main (9ce6831387) as on the leave-rule review: a node is notified `LostAccess` on a thing in an honest run (`ManualNet::expect`, core/osis/src/net.rs:646). Untraced.
+> Summary: osis `promises::promises_hold_of_any_history_plain` fails at seeds 110048657580 and 51 on main (and 32 with the never-held check on, branch `removal-proof-wip`) (9ce6831387) as on the leave-rule review: a node is notified `LostAccess` on a thing in an honest run (`ManualNet::expect`, core/osis/src/net.rs:646). Untraced.
 > Priority: critical
 > Tags: tests, engine
 
