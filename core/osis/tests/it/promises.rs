@@ -1051,9 +1051,8 @@ fn a_link_joiner_removed_and_granted_again_dials_the_links_peers() {
     w.link(0, t, 1, Role::Write).unwrap();
     w.quiet();
     w.remove(0, t, 1).unwrap();
-    // its role on t was the link's thing's, which it loses; Interim
-    // (issues/removed-node-told-stranded.md): stranded there first
-    w.expect(1, |k| matches!(k, N::LostAccess(_) | N::Stranded(_)));
+    // its role on t was the link's thing's, which it loses
+    w.expect(1, |k| matches!(k, N::LostAccess(_)));
     w.quiet();
     w.net.advance(3_600_000);
     w.run();

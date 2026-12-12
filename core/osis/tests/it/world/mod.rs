@@ -364,7 +364,7 @@ impl World {
         }
         for i in 0..self.nodes.len() {
             self.expect(i, move |k| matches!(k, N::Fork(f) if f.target.0 == t));
-            // Interim (issues/removed-node-told-stranded.md): stranded by the other side's rotation
+            // Interim (issues/fork-bystander-told-stranded.md): stranded by the other side's rotation
             self.expect(i, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
         }
         self.remove(a, t, b)?;
@@ -608,8 +608,6 @@ impl World {
     pub fn removed_from(&self, j: usize, t: Tid) {
         self.expect(j, move |k| matches!(k, N::LostAccess(x) if x.thing.0 == t) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t)));
         self.expect(j, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
-        // Interim (issues/removed-node-told-stranded.md): it may be told stranded there first
-        self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
     }
 
     /// Node `j` leaves `t`: its node thing's grant there ends (`Osis::leave`).

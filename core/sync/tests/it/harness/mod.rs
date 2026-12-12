@@ -1369,11 +1369,10 @@ impl World {
         self.expected.push(Arc::new(f));
     }
 
-    /// Node `i` loses read on a thing in this test: it is told so; Interim
-    /// (issues/removed-node-told-stranded.md): it may be told stranded first.
+    /// Node `i` loses read on a thing in this test: it is told so.
     pub fn expect_lost(&mut self, i: usize) {
         use osis_schema::core_types::NotificationKind as N;
-        self.expect(move |n, k| n == i && matches!(k, N::LostAccess(_) | N::Stranded(_)));
+        self.expect(move |n, k| n == i && matches!(k, N::LostAccess(_)));
     }
 
     /// Node `i` is stranded in this test (no box it can open at a current epoch).

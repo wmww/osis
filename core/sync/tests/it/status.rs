@@ -1082,12 +1082,13 @@ fn stranding() -> Arc<Stranding> {
 
 // spec/sync-status.md §4 (stranded): after a complete pass
 // there it cannot open the current epoch, and reports itself stranded. A read S whose engine
-// holds no current read secret is stranded only once heard out (the reading of a complete pass
-// there), and a wait on it fails so; a secret arriving ends it, and an S in a blind store is never
-// judged so, nor is a stub (it holds no read secret by design), heard out. Becoming stranded is
-// told once (a `stranded` notification), and again after it ended.
+// holds no current read secret is judged stranded once heard out (the reading of a complete pass
+// there); an S in a blind store is never judged so, nor is a stub (it holds no read secret by
+// design), heard out. Judged so, it settles once a complete pass begun after ends with it still
+// stranded: only then is it stranded in status, a wait on it fails, and it is told (a `stranded`
+// notification), once; a secret arriving ends it, and stranded again is told again.
 #[test]
-fn a_read_unit_is_stranded_once_heard_out() {
+fn a_read_unit_is_stranded_once_settled() {
     let (u, stub) = (kid(2), sid(3));
     let mut t = T::new(&[(S, Holding::Read), (u, Holding::Unread), (stub, Holding::Stub)]);
     t.g.strandings.insert(S, stranding());
@@ -1095,13 +1096,18 @@ fn a_read_unit_is_stranded_once_heard_out() {
     t.g.strandings.insert(stub, stranding());
     t.join(S, A, reader(RA, 1));
     t.join(stub, A, reader(RA, 1));
-    assert!(!t.st.of(&S, &t.g).unwrap().stranded && t.st.strandings().is_empty(), "not heard out yet");
+    assert!(t.st.strandings().is_empty(), "not heard out yet");
     t.caught(A, S, 0);
     t.caught(A, stub, 0);
     assert!(t.heard_out(stub));
-    assert!(t.st.of(&S, &t.g).unwrap().stranded);
     assert_eq!(t.st.strandings().keys().copied().collect::<Vec<_>>(), vec![S], "only the read S");
-    assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |s| t.g.shared.contains(s)), Waiting::Stranded(vec![S]));
+    let st = t.st.of(&S, &t.g).unwrap();
+    assert!(!st.stranded && st.settling && !st.synced(), "judged, not settled");
+    assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |_| true), Waiting::Pending);
+    assert!(t.g.stranded_told.is_empty(), "not told before the pass");
+    settle_pass(&mut t, 10);
+    assert!(t.st.of(&S, &t.g).unwrap().stranded);
+    assert_eq!(t.st.wait(&t.g, Scope::All, |_| Ok(Vec::new()), |_| true), Waiting::Stranded(vec![S]));
     t.settle();
     assert_eq!(t.g.stranded_told, vec![S], "told once");
     t.g.strandings.remove(&S);
@@ -1109,7 +1115,31 @@ fn a_read_unit_is_stranded_once_heard_out() {
     assert!(!t.st.of(&S, &t.g).unwrap().stranded && t.st.strandings().is_empty(), "a current secret held");
     t.g.strandings.insert(S, stranding());
     t.settle();
+    settle_pass(&mut t, 20);
     assert_eq!(t.g.stranded_told, vec![S, S], "stranded again: told again");
+}
+
+/// At `now`, S's source A catches up from a fresh Pull: the complete pass under way ends.
+fn settle_pass(t: &mut T, now: u64) {
+    t.at(now);
+    t.caught(A, S, now);
+}
+
+// spec/sync-status.md §4 (Settled): a stranding a re-seal ends within the complete pass after it
+// was judged is told nothing, and never shows stranded.
+#[test]
+fn a_stranding_resealed_in_its_pass_tells_nothing() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.g.strandings.insert(S, stranding());
+    t.join(S, A, reader(RA, 1));
+    t.caught(A, S, 0);
+    assert!(t.st.of(&S, &t.g).unwrap().settling);
+    t.g.strandings.remove(&S);
+    t.settle();
+    settle_pass(&mut t, 10);
+    let st = t.st.of(&S, &t.g).unwrap();
+    assert!(!st.stranded && !st.settling && st.heard_out());
+    assert!(t.g.stranded_told.is_empty());
 }
 
 /// What one reconnect of a record holding `n` units moves in status: members moved (the

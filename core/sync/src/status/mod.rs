@@ -112,8 +112,11 @@ pub struct SyncStatus {
     /// Its sources, by connection: none is unconnected.
     pub sources: BTreeMap<ConnId, SourceStatus>,
     /// Stranded here (spec/sync-status.md §4 Stranded): kept in a blind store at a head past its keys, or read and
-    /// heard out holding no current read secret (`Status::strandings`).
+    /// heard out holding no current read secret, settled (`Status::strandings`).
     pub stranded: bool,
+    /// Read, heard out holding no current read secret, and not settled yet: a re-seal may still
+    /// come in the complete pass under way. Not synced.
+    pub settling: bool,
     /// Read and so stranded: whose writes stranded it, and what each did (spec/sync-status.md
     /// §3), whom an admin may remove where the write was hostile.
     pub stranded_by: BTreeSet<osis_schema::core_types::StrandedBy>,
@@ -134,9 +137,10 @@ impl SyncStatus {
         self.sources.values().filter(|x| x.src.class == SourceClass::Reader).filter_map(|x| x.src.node).collect()
     }
 
-    /// What `wait` waits for: heard out, and every own commit under S held elsewhere (§3).
+    /// What `wait` waits for: heard out, every own commit under S held elsewhere (§3), and no
+    /// stranding settling.
     pub fn synced(&self) -> bool {
-        self.heard_out() && self.unheld == Some(0)
+        self.heard_out() && self.unheld == Some(0) && !self.settling
     }
 }
 
@@ -373,8 +377,12 @@ pub struct Status {
     passes: Stamped<Unit, Pass>,
     pass_fx: Effects<Unit, PassNow>,
     /// Per read S: stranded there (heard out, and the engine's `stranded`).
-    stranding_fx: Effects<Unit, Option<Arc<Stranding>>>,
+    stranding_fx: Effects<Unit, Option<(Arc<Stranding>, bool)>>,
     strandings: Stamped<Unit, Arc<Stranding>>,
+    /// Per S in `strandings` not settled yet, the place (`Ground::begin_pass`) taken as it was
+    /// first judged stranded: settled, and told, once a complete pass begun after it ends with S
+    /// still stranded (spec/sync-status.md §4 Settled).
+    unsettled: Stamped<Unit, u64>,
     /// Per S held, the place (`Ground::pass_seq`) of its last complete pass here: what read
     /// waits on. Goes with S.
     done: Stamped<Unit, u64>,
@@ -426,6 +434,7 @@ impl Default for Status {
             pass_fx: Effects::new("status: pass"),
             stranding_fx: Effects::new("status: stranded"),
             strandings: Stamped::default(),
+            unsettled: Stamped::default(),
             done: Stamped::default(),
             modules_fx: Effects::new("status: passes modules want"),
             leave_fx: Effects::new("status: passes leave waits on"),
@@ -594,7 +603,7 @@ impl Status {
         // what arrived or lost a need is judged as passes end (spec/history.md §12 What a held
         // thing needs)
         g.passes_in_flight(&self.passes.values().map(|p| p.noted).collect())?;
-        self.judge_strandings(g)?;
+        acted |= self.judge_strandings(g, pulls)?;
         Ok(acted)
     }
 
@@ -649,35 +658,63 @@ impl Status {
     fn unstrand(&mut self, s: &Unit) {
         self.stranding_fx.unwant(s);
         self.strandings.remove(s);
+        self.unsettled.remove(s);
     }
 
     /// Per read S, whether this node is stranded there (spec/sync-status.md §4 Stranded): heard out (the
     /// reading of "after a complete pass there": every unrefusing source caught up) and the
     /// engine holding no current read secret of S's thing though one is known. O(keys moved):
     /// S's sources are read only where the engine's word could make it stranded, so a source
-    /// joining or leaving (a reconnect) judges no other S again.
-    fn judge_strandings(&mut self, g: &mut impl Ground) -> Result<()> {
+    /// joining or leaving (a reconnect) judges no other S again. Once judged it lasts while the
+    /// engine's word does, heard out or not (a fresh Pull ends nothing). A stranding first judged
+    /// waits for a complete pass begun after it (`unsettled`): one still stranded at its end is
+    /// settled and told; one a re-seal ends meanwhile tells nothing. Whether anything acted.
+    fn judge_strandings(&mut self, g: &mut impl Ground, pulls: &mut Vec<ConnId>) -> Result<bool> {
+        let mut acted = false;
         for s in self.stranding_fx.due() {
             let (members, up) = (&self.members, &self.up);
             let r = self.stranding_fx.try_settle(&s, || {
                 let Some(engine) = g.stranding(&s)? else { return Ok::<_, crate::types::Error>(None) };
                 let srcs = sources_of(members, up, &s);
-                Ok((!srcs.is_empty() && heard_out_at(&*g, &s, &srcs)).then_some(engine))
+                Ok(Some((engine, !srcs.is_empty() && heard_out_at(&*g, &s, &srcs))))
             })?;
             match r {
-                Some((_, Some(x))) => {
-                    let by = x.by.clone();
-                    if self.strandings.insert(s, x).is_none() {
-                        g.stranded_now(&s, &by);
+                Some((_, Some((x, heard)))) => {
+                    let first = !self.strandings.contains_key(&s);
+                    if first && !heard {
+                        continue;
+                    }
+                    self.strandings.insert(s, x);
+                    if first {
+                        // a pass begun after this place: one under way began before it
+                        let place = g.begin_pass();
+                        self.unsettled.insert(s, place);
+                        self.want_pass(g, s, place.saturating_sub(1), pulls)?;
+                        acted = true;
                     }
                 }
                 Some((_, None)) => {
                     self.strandings.remove(&s);
+                    self.unsettled.remove(&s);
                 }
                 _ => {}
             }
         }
-        Ok(())
+        let ended: Vec<Unit> = self.unsettled.iter().filter(|(s, place)| self.done.get(s).is_some_and(|d| d >= place)).map(|(s, _)| *s).collect();
+        for s in ended {
+            self.unsettled.remove(&s);
+            if let Some(x) = self.strandings.get(&s) {
+                let by = x.by.clone();
+                g.stranded_now(&s, &by);
+                acted = true;
+            }
+        }
+        Ok(acted)
+    }
+
+    /// Whether S is stranded here, settled (`judge_strandings`).
+    fn settled(&self, s: &Unit) -> bool {
+        self.strandings.contains_key(s) && !self.unsettled.contains_key(s)
     }
 
     /// The read units this node is stranded on, with what each report names (stamped).
@@ -1028,8 +1065,9 @@ impl Status {
             _ => Some(0),
         };
         let pass_waits = self.passes.get(s).map(|p| p.waits.clone());
-        let stranded_by = self.strandings.get(s).map(|x| x.by.clone()).unwrap_or_default();
-        Some(SyncStatus { holding, sources, stranded: net.stranded(s) || self.strandings.contains_key(s), stranded_by, pass_waits, unheld })
+        let settled = self.settled(s);
+        let stranded_by = self.strandings.get(s).filter(|_| settled).map(|x| x.by.clone()).unwrap_or_default();
+        Some(SyncStatus { holding, sources, stranded: net.stranded(s) || settled, settling: self.unsettled.contains_key(s), stranded_by, pass_waits, unheld })
     }
 
     /// Every unit held or shared, as `of` says each: O(units × their sources).
@@ -1080,7 +1118,7 @@ impl Status {
                 _ => return Waiting::Pending,
             },
         };
-        let stranded: Vec<Unit> = ids.iter().filter(|s| net.stranded(s) || self.strandings.contains_key(*s)).copied().collect();
+        let stranded: Vec<Unit> = ids.iter().filter(|s| net.stranded(s) || self.settled(s)).copied().collect();
         if !stranded.is_empty() {
             return Waiting::Stranded(stranded);
         }

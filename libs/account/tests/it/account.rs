@@ -215,9 +215,8 @@ fn a_removed_node_no_longer_acts_through_its_client() {
     let r = b.add_client(a.thing(), None);
     assert!(matches!(r, Err(Error::Permission { tid, needs: Role::Admin }) if tid == a.thing()), "{r:?}");
     assert_eq!(b.clients().unwrap().len(), 1, "no new entry");
-    // Interim (issues/removed-node-told-stranded.md): stranded there too
     let bn = b.node();
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_) | N::Stranded(_)));
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
     a.remove_node(db, b.node(), SetRoleOpts { retain_copy: Some(true), ..SetRoleOpts::default() }).unwrap();
     let mut w = b.write();
     w.act_as(client).at(t, osis::core::NAME).set(&"after removal".to_string()).unwrap();

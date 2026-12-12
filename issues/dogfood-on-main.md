@@ -8,7 +8,7 @@
 - `accept` (`osis hold CHAT K` on the shared node) leaves it with neither unit: its `status` lists neither and joiners time out. What works: the admin runs `link locator CHAT` and `link locator K`, and the shared node runs `link redeem` on each (as `osis-chat` `a_member_joins_and_syncs_through_a_relay_holding_from_its_node_thing` does). Whether a held strong alone should be enough is issues/granted-strong-target-unfound.md.
 - `chat relay` exits 0 at once now (the note says exit 6 until the shared node holds).
 
-**Blocked now**: the contact step fails: `contact add` exits 1 `Stranded` (the redeemer stranded by the link's finalization, issues/honest-runs-notify.md), so the rewrite below waits on it.
+**Blocked now**: the contact step fails: `contact add` exits 6 `Stranded` (the redeemer left out by the sharer's rotation and sealed only later, issues/honest-runs-notify.md), so the rewrite below waits on it.
 
 **Shortest path**: rewrite tools/dogfood-member.sh `host`/`create`/`accept` as above and notes/dogfood.md's steps 3-5 to match; then the bugs a user hits first: issues/join-through-shared-node-slow.md (a join can fail its timeout), issues/honest-runs-notify.md (warnings on every contact link). Pairing a second node in this setup is impossible without LAN or a direct address (issues/pair-unfinished-leaves-a-node.md, issues/p2p-own.md); dogfood with one node per member does not need it.
 

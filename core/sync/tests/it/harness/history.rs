@@ -513,7 +513,7 @@ fn unpair(w: &mut World, i: usize, j: usize) -> Result<String, String> {
         return Ok("skipped: not another removable node of the account".into());
     }
     let node = w.nodes[j].node.engine().tid();
-    // node j loses read on what the account reads; Interim (issues/removed-node-told-stranded.md)
+    // node j loses read on what the account reads
     w.expect_lost(j);
     let also: Vec<Tid> = w.node(i).profile.into_iter().collect();
     let r = w.write(i, |e| e.remove_node(&a, &node, false, &also));
@@ -624,13 +624,12 @@ fn lower(w: &mut World, i: usize, k: usize, h: Holder, g: Option<Gives>) -> Resu
     let (Some(t), Some(holder)) = (thing(w, k), holder_tid(w, h)) else { return Ok("skipped: no such thing or holder".into()) };
     let new = g.map(|g| Grant { role: g.role(), until: None, may_grant: false, retain: false, floor: None });
     // the lowered holder's nodes, and those reading through it, lose read on t (through a thing,
-    // on what it holds roles on too) and writes the lowering left out fall; Interim
-    // (issues/removed-node-told-stranded.md): stranded there first
+    // on what it holds roles on too) and writes the lowering left out fall
     let chain = matches!(h, Holder::Thing(_));
     w.expect(move |_, k| {
         use osis_schema::core_types::NotificationKind as N;
         let on = |x: &osis_base::Weak| chain || x.0 == t;
-        matches!(k, N::LostAccess(x) if on(&x.thing)) || matches!(k, N::Stranded(x) if on(&x.thing)) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(on))
+        matches!(k, N::LostAccess(x) if on(&x.thing)) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(on))
     });
     let r = w.write(i, |e| e.lower(&t, &Lowering { holder, new, retain: None }));
     let unknown = r.as_ref().is_err_and(osis_engine::Error::is_store);
