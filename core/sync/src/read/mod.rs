@@ -784,10 +784,11 @@ impl Read {
             (Act::Log, Some(c)) => {
                 g.log_own(s, c, false, &[])?;
             }
-            (Act::Rewrite(old), Some(c)) => {
-                g.log_own(s, c, false, &old)?;
-                for b in old {
-                    g.drop_own(s, &b, c)?;
+            (Act::Rewrite { strips, unlike }, Some(c)) => {
+                let old: Vec<BlobId> = strips.iter().chain(&unlike).copied().collect();
+                let logged = g.log_own(s, c, false, &old)?.is_some();
+                for b in strips.iter().chain(unlike.iter().filter(|_| logged)) {
+                    g.drop_own(s, b, c)?;
                 }
             }
             (Act::Restamp(b), _) => g.restamp(s, &b)?,

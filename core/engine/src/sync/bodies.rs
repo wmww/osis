@@ -1250,16 +1250,23 @@ impl Engine {
     /// Whether wrap `wrap` of entry `b` under `s` is one for S here: it opens under no read epoch
     /// of S's thing whose secret this node holds but may not encrypt under (an epoch its reading
     /// does not establish, or one held for reading only: spec/keys.md §9; one made on the other
-    /// side of a fork, a rotation pending here). Such a wrap is no wrap for S here (spec/crypto.md
-    /// §4 Who wraps under what): S's readers by this node's reading may hold nothing opening it,
-    /// so its entry is no log of a body (spec/sync-judgement.md §4 Own store). Only those
-    /// epochs' secrets are tried (usually none).
+    /// side of a fork, a rotation pending here), or also under one it may. Such a wrap is no
+    /// wrap for S here (spec/crypto.md §4 Who wraps under what): S's readers by this node's
+    /// reading may hold nothing opening it, so its entry is no log of a body
+    /// (spec/sync-judgement.md §4 Own store). Only those epochs' secrets are tried (usually
+    /// none), the others only on a hit. Invariant: a wrap made under an epoch this node may
+    /// encrypt under is one for S, whatever else it opens under (a pending commit's box may name
+    /// a current epoch's secret at another epoch), or the node would log it again without end.
     pub fn wrap_for(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> Result<bool> {
         let Some(t) = self.read_thing(s)? else { return Ok(true) };
         let Some(e) = self.core.epochs(&t) else { return Ok(true) };
         let read = e.role(Role::Read);
-        let uncounted = read.epochs().filter(|(x, i)| i.secret.is_some() && !(read.is_established(x) && read.secret(x).is_some()));
-        Ok(!uncounted.filter_map(|(_, i)| i.secret.as_ref()).any(|x| osis_crypto::unwrap(x.secret(), b, wrap).is_ok()))
+        let counted = |x: &osis_crypto::Epoch| read.is_established(x) && read.secret(x).is_some();
+        let opens = |x: &osis_crypto::RoleSecret| osis_crypto::unwrap(x.secret(), b, wrap).is_ok();
+        if !read.epochs().filter(|(x, _)| !counted(x)).filter_map(|(_, i)| i.secret.as_ref()).any(opens) {
+            return Ok(true);
+        }
+        Ok(read.epochs().filter(|(x, _)| counted(x)).filter_map(|(x, _)| read.secret(x)).any(opens))
     }
 
     /// Opens entry `blob` (`bytes`, its `wrap`) logged under `s` and takes what it holds

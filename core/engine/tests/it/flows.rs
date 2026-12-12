@@ -1896,6 +1896,33 @@ fn planted_epoch_blocks_no_removal() {
     assert!(after.read.epochs().all(|(e, _)| e.n() <= n0 + 1 || *e == top));
 }
 
+// spec/sync-judgement.md §4 (The log), spec/keys.md §9 (Reading-only secrets): a stranger's
+// pending commit boxes alice d's current read secret at another epoch, reading-only. A wrap
+// alice makes under her current epoch opens under both and stays a wrap for d's unit: else her
+// every log of a body there would be no log, and logged again without end.
+#[test]
+fn a_current_secret_boxed_at_another_epoch_leaves_wraps_under_it_standing() {
+    let (mut lp, ps, d) = granted(2, &[(1, Role::Read)]);
+    let pa = ps[0];
+    let held = lp.peers[0].engine.epochs(&d).unwrap();
+    let cur = held.read.newest().unwrap();
+    let secret = held.read.secret(&cur).unwrap().secret().clone();
+    let alias = osis_crypto::Epoch::derive(&d, Role::Read, cur.n() + 7, &secret).unwrap();
+    let mut v = osis_keys::ThingEpochs::default();
+    v.read.set_secret(alias, secret.clone());
+    v.read.set_established(alias, osis_keys::Provenance::Fixed);
+    let rc = osis_keys::Recipient { holder: pa, role: Role::Admin, keys: osis_keys::HolderKeys::from_keys(&lp.peers[0].engine.get_typed(&pa, &ct::KEYS).unwrap().unwrap()).unwrap(), floor: 0 };
+    let w = osis_keys::box_holder(&d, &v, &osis_keys::HistoryBoxes::new(), &rc, &BTreeSet::from([Role::Read]), &mut osis_crypto::SeededRng::from_u64(5)).unwrap().unwrap();
+    let mut s = ct::Secrets::default();
+    w.apply(&mut s);
+    let forged = stranger_secrets(&mut lp, d, &s);
+    lp.peers[0].receive(&forged, Vec::new()).unwrap();
+    assert!(lp.peers[0].engine.epochs(&d).unwrap().read.is_reading_only(&alias), "the alias: reading-only");
+    let b = osis_base::BlobId([9; 32]);
+    let wrap = osis_crypto::wrap(&secret, &b, &osis_crypto::Secret32::from_bytes([3; 32]), 0).unwrap();
+    assert!(lp.peers[0].engine.wrap_for(&osis_engine::sync::Unit::thing(d), &b, &wrap).unwrap(), "a wrap under the current epoch is one for d");
+}
+
 // spec/validity.md §1.7 Frontier (commit IDs only, never counters): a lowerer lists C's held
 // edit by its commit ID, whatever thing it is under.
 #[test]

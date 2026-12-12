@@ -22,9 +22,10 @@ use std::sync::Arc;
 pub(crate) enum Act {
     /// The body into the own store (spec/sync-judgement.md §4 Own store).
     Log,
-    /// The body into the own store as a strip's rewrite (spec/sync-judgement.md §3 per blob), then these entries, which
-    /// it replaces, leave the own log.
-    Rewrite(Vec<BlobId>),
+    /// The body into the own store as a rewrite of entries that are no log of it, which then
+    /// leave the own log: `strips` (spec/sync-judgement.md §3 Per blob) whether or not it was
+    /// logged, `unlike` (wraps no wrap for S here, spec/sync-judgement.md §4 The log) only once it was.
+    Rewrite { strips: Vec<BlobId>, unlike: Vec<BlobId> },
     /// Entry `b` of the body in the own store stamped in place under S's head write key (same
     /// blob and wrap; spec/sync-judgement.md §4 Own store), its own from then on.
     Restamp(BlobId),
@@ -389,14 +390,16 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     // a lower ID). The body counts as unlogged until the rest is logged as the strip's rewrite
     let mut stale: Vec<BlobId> = own.iter().map(|e| e.blob).filter(|b| g.gone(b).is_some()).collect();
     // an entry under a wrap that is none for S here (an epoch this node's reading does not
-    // establish: one made on the other side of a fork it took) is no log of the body either:
-    // stamped in place, its readers here could not open it, so it leaves as the rest is logged
+    // establish: one made on the other side of a fork it took, or a rotation pending here) is no
+    // log of the body either: stamped in place, its readers here could not open it. Unlike a
+    // strip it leaves only beside or as the body is logged again, or as the body's verdict says
+    let mut unlike = Vec::new();
     for e in &own {
         if !stale.contains(&e.blob) && !g.wrap_for(s, e)? {
-            stale.push(e.blob);
+            unlike.push(e.blob);
         }
     }
-    let mut held: BTreeSet<BlobId> = own.iter().map(|e| e.blob).filter(|b| !stale.contains(b)).collect();
+    let mut held: BTreeSet<BlobId> = own.iter().map(|e| e.blob).filter(|b| !stale.contains(b) && !unlike.contains(b)).collect();
     // a certificate copy holding none of S's excerpt of it leaves as outside, once final
     let (unnamed, unnamed_gone, unnamed_wait) = unnamed_copies(g, mine, s, c, &held)?;
     let unnamed: Vec<BlobId> = if unnamed_gone { unnamed } else { Vec::new() };
@@ -437,6 +440,12 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     stale.extend(spare);
     held.retain(|b| !stale.contains(b));
     let live: Vec<BlobId> = held.iter().copied().filter(|b| !subsets.contains(b)).collect();
+    // beside another entry that may stand as the log, one whose wrap is none for S leaves at once
+    if live.iter().any(|b| stands.contains(b)) {
+        stale.append(&mut unlike);
+    }
+    // what leaves as the verdict says: the live entries and those whose wrap is none for S here
+    let ruled: Vec<BlobId> = live.iter().chain(&unlike).copied().collect();
     #[allow(unused_assignments)]
     let mut why = "no body meta at S: its unit is not settled";
     let (f, verdict) = match mine.meta(s, c) {
@@ -557,11 +566,11 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
     // judging it invalid drops its entry only while every holder judging it valid keeps it)
     let invalid = f.as_ref().is_some_and(|f| f.body.invalid);
     if verdict == Verdict::MustNot(Why::OutsideRequired) || (verdict == Verdict::May && invalid) {
-        j.acts.extend(live.iter().map(|b| Act::Unlog(*b)));
+        j.acts.extend(ruled.iter().map(|b| Act::Unlog(*b)));
     } else if verdict == Verdict::May && f.as_ref().is_some_and(|f| f.body.idle) {
-        j.acts.extend(own.iter().filter(|e| e.own && live.contains(&e.blob)).map(|e| Act::Unlog(e.blob)));
+        j.acts.extend(own.iter().filter(|e| e.own && ruled.contains(&e.blob)).map(|e| Act::Unlog(e.blob)));
     } else if matches!(verdict, Verdict::MustNot(_)) || dropped_here {
-        j.acts.extend(live.iter().map(|b| Act::DropOwn(*b)));
+        j.acts.extend(ruled.iter().map(|b| Act::DropOwn(*b)));
     }
     // a body counting missing is logged once it is held again. Where this node writes S's head,
     // an entry stands as its log only stamped under that head (`Ground::stands`): each own entry
@@ -632,13 +641,13 @@ pub(crate) fn body(g: &mut impl Ground, mine: &Mine, s: &Unit, c: &BodyId) -> Re
             j.acts.extend(restamp.into_iter().map(Act::Restamp));
         }
     }
-    // a strip's rewrite is one act: the rest logged, then the entries it replaces leave (a log
-    // already called for before the entries went stale is no new act)
-    if !stale.is_empty() && j.acts.remove(&Act::Log) {
+    // a rewrite is one act: the rest logged, then the entries it replaces leave (a log already
+    // called for before the entries went stale is no new act)
+    if !(stale.is_empty() && unlike.is_empty()) && j.acts.remove(&Act::Log) {
         for b in &stale {
             j.acts.remove(&Act::DropOwn(*b));
         }
-        j.acts.insert(Act::Rewrite(stale.clone()));
+        j.acts.insert(Act::Rewrite { strips: stale.clone(), unlike: unlike.clone() });
     }
     if verdict == Verdict::Must {
         // the body's parts as its meta gives them (read's `bodies` effect), not `sync_bodies`

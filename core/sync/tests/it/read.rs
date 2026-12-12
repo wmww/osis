@@ -191,6 +191,8 @@ struct Fake {
     blobs: Stamped<BlobId, Option<BlobInfo>>,
     /// Blobs holding a part dropped here for good (a purge).
     gone: Stamped<BlobId, Strip>,
+    /// Entries whose wrap is no wrap for their unit here (`Ground::wrap_for`).
+    unlike: Stamped<BlobId, ()>,
     /// (b, o): blob b loses as spare to blob o (`Ground::loses`).
     spare: Stamped<(BlobId, BlobId), ()>,
     /// Per blob compared (`Ground::loses`), whether read held it as one that may stand as the
@@ -433,6 +435,9 @@ impl Ground for Fake {
     }
     fn gone(&mut self, b: &BlobId) -> Option<Strip> {
         self.gone.get(b).cloned()
+    }
+    fn wrap_for(&mut self, _s: &Unit, e: &Entry) -> Result<bool> {
+        Ok(!self.unlike.contains_key(&e.blob))
     }
     // every entry of a commit carries its whole body here: none loses to another but as `spare`
     // says (the engine's own judgement: core/engine/src/sync/tests_facts.rs)
@@ -1578,6 +1583,33 @@ fn a_deposit_awaiting_promotion_does_not_stand_as_the_log() {
     w.hold(cid(1), &[S], uncovered());
     let stood: Vec<(u8, bool)> = w.g.stood.iter().map(|(b, x)| (b.0[0], *x)).collect();
     assert_eq!(stood, [(65, true), (66, true), (67, false)]);
+}
+
+// spec/sync-judgement.md §4 (The log: an entry under another wrap leaves once the body is logged
+// again): a peer's entry of a body under a wrap that is no wrap for S here is no log of it. Where
+// the node may log the body it is logged afresh and the entry leaves; where it may not (a pending
+// rotation's epoch: it opened the body under none it may pass on), the entry stays; beside
+// another entry standing as the log, it leaves.
+#[test]
+fn an_entry_under_another_wrap_leaves_once_the_body_is_logged_again() {
+    for (loggable, beside, logs, stays) in [(true, false, 1, false), (false, false, 0, true), (false, true, 0, false)] {
+        let mut w = W::new();
+        let mut held = vec![peer_entry(66)];
+        if beside {
+            held.push(peer_entry(65));
+        }
+        w.g.own.insert((S, cid(1)), held);
+        w.g.unlike.insert(BlobId([66; 32]), ());
+        if !loggable {
+            w.g.unloggable.insert((S, cid(1)), ());
+        }
+        let mut f = uncovered();
+        f.own = false;
+        w.hold(cid(1), &[S], f);
+        let case = format!("loggable {loggable}, beside {beside}");
+        assert_eq!(w.g.logged.len(), logs, "{case}: logged afresh");
+        assert_eq!(w.own_blobs(S, cid(1)).contains(&BlobId([66; 32])), stays, "{case}: the entry stays");
+    }
 }
 
 // spec/sync-deposits.md §2 (promotion: a writer stamps a deposit in its own store, one stamped copy
