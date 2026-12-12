@@ -166,6 +166,8 @@ struct Data {
     syncs: u64,
     /// Shared with its views, whose reads count too.
     io: Arc<IoCount>,
+    /// A lease is out (`MemoryBackend::lease`).
+    leased: bool,
 }
 
 /// `Io`'s counts, counted by the backend and its views alike.
@@ -225,6 +227,18 @@ impl std::ops::Sub for Io {
 pub struct MemoryBackend {
     data: Arc<Mutex<Data>>,
     faults: Faults,
+    /// This handle's lease, shared by its clones.
+    _lease: Option<Arc<Lease>>,
+}
+
+/// Releases the lease when the last handle carrying it drops.
+#[derive(Debug)]
+struct Lease(Arc<Mutex<Data>>);
+
+impl Drop for Lease {
+    fn drop(&mut self) {
+        lock(&self.0).leased = false;
+    }
 }
 
 impl MemoryBackend {
@@ -232,7 +246,18 @@ impl MemoryBackend {
         MemoryBackend::default()
     }
     pub fn with_faults(faults: Faults) -> MemoryBackend {
-        MemoryBackend { data: Arc::default(), faults }
+        MemoryBackend { data: Arc::default(), faults, _lease: None }
+    }
+    /// The one open of this storage, as a file backend's lock (`BackendError::InUse` while
+    /// another lease lives): held until the handle returned and its clones drop. A store opened
+    /// twice at once would have each open delete rows the other still reads.
+    pub fn lease(&self) -> Result<MemoryBackend, BackendError> {
+        let mut d = self.lock();
+        if d.leased {
+            return Err(BackendError::InUse);
+        }
+        d.leased = true;
+        Ok(MemoryBackend { data: self.data.clone(), faults: self.faults.clone(), _lease: Some(Arc::new(Lease(self.data.clone()))) })
     }
     /// Records every value and blob written from now on (`history`, `blob_history`), for
     /// shredding tests.
@@ -270,7 +295,7 @@ impl MemoryBackend {
     /// An independent copy of the durable state, recorded history and counters, sharing the
     /// faults: a backup, or one device set up once and run down several paths.
     pub fn copy(&self) -> MemoryBackend {
-        MemoryBackend { data: Arc::new(Mutex::new(self.lock().copy())), faults: self.faults.clone() }
+        MemoryBackend { data: Arc::new(Mutex::new(self.lock().copy())), faults: self.faults.clone(), _lease: None }
     }
     /// Tests only (world copies, `osis_base::copying`): an exact copy of the data, recorded
     /// history, counters and fault plan (`Faults::test_copy`), sharing none of them; two handles
@@ -278,7 +303,7 @@ impl MemoryBackend {
     /// product: a node and its copy would reuse one identity, session and rng stream.
     #[doc(hidden)]
     pub fn test_copy(&self) -> MemoryBackend {
-        MemoryBackend { data: osis_base::copying::remap(&self.data, |m| Mutex::new(lock(m).copy())), faults: self.faults.test_copy() }
+        MemoryBackend { data: osis_base::copying::remap(&self.data, |m| Mutex::new(lock(m).copy())), faults: self.faults.test_copy(), _lease: None }
     }
     /// Power loss: what reads see falls back to what reached the disk, dropping writes whose
     /// sync failed (`Fault::Unsynced`).
@@ -319,9 +344,9 @@ impl MemoryBackend {
 }
 
 impl Data {
-    /// A copy sharing nothing, its counts included.
+    /// A copy sharing nothing, its counts included; not leased.
     fn copy(&self) -> Data {
-        Data { io: self.io.copy(), ..self.clone() }
+        Data { io: self.io.copy(), leased: false, ..self.clone() }
     }
 }
 

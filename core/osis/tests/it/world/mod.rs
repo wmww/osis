@@ -490,8 +490,9 @@ impl World {
         let db = self.nodes[i].db.take().expect("node is up");
         if power_lost {
             self.expect(i, |k| matches!(k, N::Store(x) if x.reason == StoreReport::Unclosed));
+            // the node ends with the device down, so nothing of it is written after the crash
             self.nodes[i].faults.at(0, Fault::Crash);
-            drop(db);
+            assert!(matches!(db.close().unwrap(), osis::Close::Closed), "node {i} still open elsewhere");
             self.nodes[i].faults.revive();
             osis::internals::power_cut(&self.nodes[i].store);
         } else {

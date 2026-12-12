@@ -82,7 +82,7 @@ fn no_history_no_undo() {
     let eph = sets(&db, t, "app:ne+.0", &[1]);
     assert_eq!(db.undo(&Scope::Aspects(vec![(t, ak("app:ne+.0"))])), Err(gone(eph)), "an ephemeral first write alike");
     assert_eq!(db.at(t, key(&db, "app:n.0")).get().unwrap(), int(1));
-    drop(db);
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let db = osis::internals::open(cfg(2, store, &c)).unwrap();
     assert_eq!(db.undo(&Scope::Aspects(vec![(t, ak("app:n.0"))])), Err(gone(first)), "after a reopen");
     // a second node
@@ -111,7 +111,7 @@ fn register_with_history_undoes_anywhere() {
     db.register_schema("undo.osis", SCHEMA).unwrap();
     let t = kept_thing(&db);
     sets(&db, t, "app:k.0", &[1, 2, 3]);
-    drop(db);
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let db = osis::internals::open(cfg(2, store, &c)).unwrap();
     db.register_schema("undo.osis", SCHEMA).unwrap();
     let scope = Scope::Aspects(vec![(t, ak("app:k.0"))]);

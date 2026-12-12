@@ -234,10 +234,13 @@ fn window_state_survives_reopening() {
     Act::new(&d, &w).set_state(osis_app::schema::DRAFT, "n#text", &"half".to_string()).unwrap();
     let win = d.window().unwrap();
     drop(cx);
-    drop(d);
+    let db = d.db.clone();
+    drop((d, w));
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let d = make(osis::internals::open(opening()).unwrap()).unwrap();
     assert_eq!(d.opened().unwrap(), Some(t));
     assert_eq!(d.window().unwrap(), win);
+    let w = WindowState::default();
     let cx = Cx::new(&d, &w, false);
     assert_eq!(cx.state(osis_kit::schema::WEEK, "cal").unwrap(), Some(2));
     assert_eq!(cx.state(osis_app::schema::DRAFT, "n#text").unwrap().as_deref(), Some("half"));
@@ -482,7 +485,9 @@ fn a_second_rename_undoes_back_to_the_first_after_reopen() {
         w.sessions.typed(&k, "second").unwrap();
     }
     assert_eq!(d.name(t).unwrap(), "second", "a closed editor commits");
+    let db = d.db.clone();
     drop(d);
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
     let d = make(osis::internals::open(opening()).unwrap()).unwrap();
     let w = WindowState::default();
     assert_eq!(w.sessions.show(&d, &k).unwrap(), "second");

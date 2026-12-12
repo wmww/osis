@@ -20,7 +20,8 @@ const DEFAULT_LIMIT: usize = 64 << 20;
 /// Default inactivity before a text session commits.
 const DEFAULT_IDLE_COMMIT: Duration = Duration::from_secs(2);
 
-/// A store in memory; clones share it, so a test can close a node and open it again.
+/// A store in memory; clones share it, so a test can close a node and open it again. Like a
+/// store in a directory, it is one node's until that node is closed (`InUse`).
 #[derive(Clone, Debug, Default)]
 pub struct MemStore {
     pub(crate) backend: MemoryBackend,
@@ -457,8 +458,8 @@ impl std::fmt::Debug for Inner {
 /// `blobs` its ciphertext store's (`blobs.redb`, `blobs.root`).
 fn parts(store: &Store, blobs: bool) -> Result<(Box<dyn osis_store::Backend>, Box<dyn osis_store::RootStorage>)> {
     match store {
-        Store::Memory(m) if blobs => Ok((Box::new(m.blobs.clone()), Box::new(m.blobs_root.clone()))),
-        Store::Memory(m) => Ok((Box::new(m.backend.clone()), Box::new(m.root.clone()))),
+        Store::Memory(m) if blobs => Ok((Box::new(m.blobs.lease().map_err(|_| Error::InUse)?), Box::new(m.blobs_root.clone()))),
+        Store::Memory(m) => Ok((Box::new(m.backend.lease().map_err(|_| Error::InUse)?), Box::new(m.root.clone()))),
         Store::Dir(p) => {
             let mut d = std::fs::DirBuilder::new();
             d.recursive(true);

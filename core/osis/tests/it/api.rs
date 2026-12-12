@@ -240,7 +240,7 @@ fn a_whole_read_loads_at_most_its_bound() {
             Ok(t)
         })
         .unwrap();
-        drop(db);
+        assert_eq!(db.close().unwrap(), osis::Close::Closed);
         // reopened: nothing of the state loaded yet
         let mut cf = cfg(0, store, &c);
         cf.app.read_limit = limit;
@@ -616,6 +616,30 @@ fn close_waits_or_names_holders() {
         }
         assert!(weak.upgrade().is_none(), "closed when close() returns");
     }
+}
+
+// notes/api.md Errors (`InUse`): a store in memory is one node's until that node is closed, as a
+// store in a directory is: with its last handle dropped and a callback still running, the node
+// lives on, and an open of its store meanwhile fails `InUse` (two nodes on one store would each
+// delete rows the other reads).
+#[test]
+fn a_store_in_memory_is_in_use_until_its_node_ends() {
+    use std::sync::Mutex;
+    let c = clock();
+    let store = MemStore::new();
+    let db = osis::internals::create(cfg(0, store.clone(), &c)).unwrap();
+    let t = db.commit_with(|w| w.create_held()).unwrap();
+    let (entered, rx) = std::sync::mpsc::channel();
+    let (go, wait) = std::sync::mpsc::channel::<()>();
+    let wait = Mutex::new(wait);
+    db.at(t, untyped("t:x.0")).on_change(move |_, _| {
+        let _ = entered.send(());
+        let _ = wait.lock().unwrap().recv();
+    }).unwrap().detach();
+    recv(&rx);
+    drop(db);
+    assert_eq!(osis::internals::open(cfg(1, store, &c)).map(drop).unwrap_err(), Error::InUse);
+    go.send(()).unwrap();
 }
 
 // spec/data-model.md §5 (Depth: writers refuse deeper values); notes/api.md Errors: a value past
