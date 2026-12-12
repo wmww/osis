@@ -548,7 +548,6 @@ fn a_reader_granted_write_clears_deposits_past_the_bound() {
     w.run();
     let held = |w: &crate::harness::World| junk.iter().filter(|b| w.store(2).entry(&s, b).unwrap().is_some()).count();
     assert_eq!(held(&w), junk.len(), "a reader clears none");
-    eprintln!("DBG GRANT {s:?}");
     let a2 = w.node(2).account.unwrap();
     w.told(0, t, a2, &crate::harness::grant(osis_base::Role::Write)).unwrap();
     w.run();
