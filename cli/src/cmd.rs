@@ -902,19 +902,26 @@ impl Drop for OnStop {
 /// as its timeout would without `--count`: the command closes its store and exits 0.
 pub(crate) fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> (String, bool)) -> anyhow::Result<()> {
     let limit = crate::timeout_of(&ctx.g, None)?;
-    // items and a signal on one channel: the items forwarded, their source's end told as `End`
+    // items and a signal on one channel: the items forwarded, their source's end told as `End`;
+    // those sent by the time it settled (the initial values) moved first, so a deadline cannot
+    // pass them by
     let (tx, evs) = mpsc::channel::<Ev<T>>();
-    let fwd = tx.clone();
+    let _on_stop = OnStop::new({
+        let tx = tx.clone();
+        move || drop(tx.send(Ev::Stop))
+    })?;
+    ctx.db.settle();
+    while let Ok(x) = rx.try_recv() {
+        let _ = tx.send(Ev::Item(x));
+    }
     std::thread::spawn(move || {
         for x in rx {
-            if fwd.send(Ev::Item(x)).is_err() {
+            if tx.send(Ev::Item(x)).is_err() {
                 return;
             }
         }
-        let _ = fwd.send(Ev::End);
+        let _ = tx.send(Ev::End);
     });
-    let _on_stop = OnStop::new(move || drop(tx.send(Ev::Stop)))?;
-    ctx.db.settle();
     let end = deadline(limit);
     let mut n = 0;
     while count.is_none_or(|c| n < c) {
