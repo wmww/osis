@@ -390,13 +390,24 @@ impl crate::engine::State {
 
     /// The view of `tid`, a thing up a write's derivation list that this node holds no view of
     /// (none of its secrets: its rotation commits reach it as certificates of the thing below),
-    /// over its held keysets alone, judged as any view (`settle_view`).
-    pub(crate) fn keyset_epochs(&self, tid: &Tid) -> ThingEpochs {
-        let mut e = ThingEpochs::default();
-        for (r, k, _) in self.keysets_noted(tid) {
-            e.role_mut(r).observe(k);
-        }
-        self.settle_view(tid, e, None)
+    /// over its held keysets alone, judged as any view (`settle_view`), kept while what it read
+    /// stands (`keyset_views`).
+    pub(crate) fn keyset_view(&self, tid: &Tid) -> Arc<ThingEpochs> {
+        self.keyset_views.get(tid, || {
+            // scale checks: judged once per change of what it reads
+            osis_base::costs::count("epochs: keyset view judged", 1);
+            let mut e = ThingEpochs::default();
+            for (r, k, _) in self.keysets_noted(tid) {
+                e.role_mut(r).observe(k);
+            }
+            Arc::new(self.settle_view(tid, e, None))
+        })
+    }
+
+    /// `apply::taken_roots` of `tid` over the held views (`epochs`), kept while what it read
+    /// stands (`taken_roots_of`): a write's epoch judged by a lookup, not a walk of every epoch.
+    pub(crate) fn taken_roots(&self, tid: &Tid) -> Arc<std::collections::BTreeSet<(Tid, osis_crypto::Epoch)>> {
+        self.taken_roots_of.get(tid, || Arc::new(crate::apply::taken_roots(&|x| self.epochs(x), &|x| self.created(x).and_then(|r| r.mint_admin()), tid)))
     }
 
     /// `e`, the epochs of `tid` this node holds a record of, judged: derived from `base` (the

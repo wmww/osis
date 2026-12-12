@@ -1,8 +1,8 @@
-# Judging a derived write's epoch walks every epoch, and re-settles the mint admin's view
-> Summary: `apply::epoch_waits` on a write named through a derivation list costs O(the thing's taken read epochs) (`taken_naming`), and at a node holding no view of the mint admin a full unmemoized view settle over its keysets (`Core::keyset_epochs`), per part per judgement. Read from code, not measured.
-> Priority: normal
-> Tags: engine, keys, performance
+# A derived write's epoch judged by the mint admin's keysets is not counted
+> Summary: `apply::keyed_taken` judges a write named through a derivation list by the mint admin's held keysets where this node holds no view of it (`State::keyset_view`, memoized), but no test reaches that path while counting its work, so its cost at n and 10n rotations of the mint admin is unchecked.
+> Priority: low
+> Tags: engine, keys, tests
 
-`taken_naming` scans every taken read epoch of the part's thing and walks each one's derivation, to find one ending at the epoch the header names. A derived role has one derived epoch per epoch of the mint admin the view holds, so this grows with the mint admin's rotations. Where it finds none (every node outside the mint admin, so every reader granted at a freeze), `keyed_taken` runs `keyset_epochs`: `keysets_noted`, `set_waiting`, `establish`, floors over the mint admin's keysets, recomputed on each call. `epoch_waits` runs on apply, in `retention::cover_waits` and in `atomic::wait_again`, so each part pays this several times.
+`State::taken_roots` (a memo per view: where each taken read epoch ends up its derivation list) made the derivation walk a lookup (`scale::a_derived_write_epoch_is_looked_up`: 28 and 118 epochs walked per write without it, 0 with). The other half, `keyed_taken`'s view over the mint admin's keysets, is memoized the same way (`State::keyset_view`), but in that test's world the reader finds the root among its taken roots and never asks it (0 views judged with or without the memo).
 
-Direction: index the derived epochs of a view by the epoch they end at (the lookup becomes O(log)), and memoize the keyset view beside `epochs_of`, or fold it into `view_epochs` so a stub's view is the one memoized view. Count the work in a debug test (notes/principles.md).
+Direction: a world where a reader holds the thing's view frozen and no view of its mint admin (spec/keys.md §9: a reader granted at a freeze), its mint admin rotated n and 10n times, counting `epochs: keyset view judged` per write.

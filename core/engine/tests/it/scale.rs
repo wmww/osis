@@ -2679,3 +2679,39 @@ fn a_write_judges_the_asks_it_moves() {
     assert!(small > 0, "the new commit's ask judged");
     flat("asks judged", small, big);
 }
+
+/// Peer 0's actor A, its thing D (A its mint admin), peer 1 granted read on D; A's read epoch
+/// rotated `n` times (peer 2 granted read on A and removed); then two writes on D by peer 0,
+/// spread: the taken epochs walked as the second reaches every peer.
+fn derived_epoch_work(n: usize) -> u64 {
+    use crate::flows::{actor_of, grant_of, people, thing_of};
+    let (mut lp, ps) = people(3);
+    let a = actor_of(&mut lp, 0, ps[0]);
+    let d = thing_of(&mut lp, 0, a);
+    lp.peers[0].engine.grant(&d, &ps[1], &grant_of(Role::Read)).unwrap();
+    crate::flows::spread(&mut lp);
+    for _ in 0..n {
+        lp.peers[0].engine.grant(&a, &ps[2], &grant_of(Role::Read)).unwrap();
+        lp.advance(10);
+        lp.peers[0].engine.lower(&a, &osis_engine::flows::Lowering { holder: ps[2], new: None, retain: None }).unwrap();
+        lp.advance(10);
+    }
+    let write = |lp: &mut LocalPeer, v: &str| {
+        let mut m = Mutation::new();
+        m.set(d, &crate::common::REG, &s(v)).unwrap();
+        lp.peers[0].commit(m).unwrap().unwrap();
+        crate::flows::spread(lp);
+    };
+    write(&mut lp, "a");
+    let (_, w) = measured(&lp.peers[1].backend.clone(), || write(&mut lp, "b"));
+    w.n("epochs: taken walked")
+}
+
+// spec/keys.md §9 (taken in for writes), notes/principles.md (Check scaling): judging a write's
+// epoch named through its derivation list looks its root up in the taken roots kept per view,
+// so with the mint admin rotated n or 10n times a write walks no epoch (28 and 118 walked without).
+#[test]
+fn a_derived_write_epoch_is_looked_up() {
+    let (small, big) = (derived_epoch_work(2), derived_epoch_work(20));
+    flat("a write: taken epochs walked", small, big);
+}

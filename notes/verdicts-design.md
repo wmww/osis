@@ -88,7 +88,7 @@ Each piece lands alone, deletes what it replaces, and names the tests it deletes
 
 **Left**, in order:
 - Piece 3's untested plants: issues/untested-rules.md (osis-engine) rules get a focused test or go as their code is replaced (needed's `minted_here(core, t)` as `true` in `rooted`; leaving's `undated`).
-- Piece 4: addenda wakes (table 6, the smaller form: no fixpoint).
+- Piece 4: addenda wakes (table 6, the smaller form: no fixpoint): key each held removal R, value its gathering (`flows::addenda::gather`), act the kept gathering and the decide followed. Its reads today are whole-timeline (`timelines().get`, `paths()` through `Deref`); at the grain the hand wake has they are R's status (`verdicts(R)`), the history of each grant R writes up to R's `ts`, and the deltas stated through those grants received before R. Per-grant stamps alone are quadratic where a grant is cut and given again n times (every later write through it would gather every earlier removal), so this needs ordered range stamps first (What memo needs, item 3): a grant's history read up to R's key, the deltas through a hop read by receipt up to R's arrival (a delta received later is in no window, so it moves nothing).
 - Piece 5: sync's remnants (parks and `lost_parks`, `moved_naming`, the `touched` sets), the record-blob face (issues/diverged-while-held.md), convergence piece 3 (inputs first, notes/convergence-design.md).
 - Piece 6: timers, as above.
 - Small: issues/entry-carrier-unreleased.md; an n/10n test for may-write.

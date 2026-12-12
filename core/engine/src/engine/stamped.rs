@@ -38,6 +38,10 @@ pub struct State {
     pub(crate) waiting_carried: memo::Memo<(CommitId, usize), Option<crate::retention::snapshot::Carried>>,
     /// `Core::epochs` per thing (`memo`).
     pub(crate) epochs_of: memo::Memo<Tid, Option<Arc<osis_keys::ThingEpochs>>>,
+    /// `State::taken_roots` per thing (`memo`).
+    pub(crate) taken_roots_of: memo::Memo<Tid, Arc<std::collections::BTreeSet<(Tid, osis_crypto::Epoch)>>>,
+    /// `State::keyset_view` per thing (`memo`).
+    pub(crate) keyset_views: memo::Memo<Tid, Arc<osis_keys::ThingEpochs>>,
     /// The holders of each thing sealed below their role for keys, with the cap
     /// (`rotation::members::seal_caps`, `memo`).
     pub(crate) seal_caps: memo::Memo<Tid, Arc<std::collections::BTreeMap<Tid, Option<osis_base::Role>>>>,
@@ -89,7 +93,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, seal_caps, link_keys, setting_timelines, kept_on, found, forks, forks_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, taken_roots_of, keyset_views, seal_caps, link_keys, setting_timelines, kept_on, found, forks, forks_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -100,6 +104,8 @@ impl State {
             time: time.share(),
             waiting_carried: waiting_carried.share(),
             epochs_of: epochs_of.share(),
+            taken_roots_of: taken_roots_of.share(),
+            keyset_views: keyset_views.share(),
             seal_caps: seal_caps.share(),
             link_keys: link_keys.clone(),
             setting_timelines: setting_timelines.share(),
