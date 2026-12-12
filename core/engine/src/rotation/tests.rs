@@ -2767,3 +2767,53 @@ fn a_removed_reader_holds_nothing_in_either_arrival_order() {
         assert!(held.is_empty(), "{name}: N holds {held:?}");
     }
 }
+
+// spec/keys.md §15 Lost access (What a drop took comes back only by a box applied valid): peer
+// 1, lowered from write to read on `g`, drops its write secrets; re-granted write, it takes the
+// newest again from the grant's box, live and loaded afresh. Fails where a seal of the drop holds
+// back a valid box.
+#[test]
+fn a_lowered_writer_regranted_takes_its_secrets_again() {
+    let (mut lp, g, tids) = granted(2, &[(1, Role::Write)]);
+    lp.peers[0].engine.lower(&g, &Lowering { holder: tids[1], new: Some(grant(Role::Read)), retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    lp.peers[1].engine.drop_lost_secrets().unwrap();
+    assert!(!holds_role(&lp, 1, g, Role::Write), "lowered, it holds write secrets");
+    lp.peers[0].engine.grant(&g, &tids[1], &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    lp.peers[1].engine.drop_lost_secrets().unwrap();
+    let new = lp.peers[0].engine.epochs(&g).unwrap().write.newest().unwrap();
+    for at in ["live", "reload"] {
+        if at == "reload" {
+            lp.peers[1].engine.reload().unwrap();
+        }
+        assert!(lp.peers[1].engine.epochs(&g).unwrap().write.get(&new).is_some_and(|i| i.checked().is_some()), "{at}: re-granted, it lacks the newest write secret");
+    }
+    lp.peers[1].engine.check_index();
+}
+
+// spec/keys.md §15 When it learns it (reading-only secrets from a pending commit are no loss):
+// reader peer 1 gets peer 2's write grant on `g` before the grant making peer 2 admin (pending),
+// its box giving write for reading. Nothing drops: it is no lowering. Once the rest arrives it
+// holds write. Fails with every secret above the role counted (`holds_counted`): a reader
+// granted write drops the grant's secret as lowered.
+#[test]
+fn a_readers_pending_write_grant_is_no_lowering() {
+    let (mut lp, g, tids) = granted(3, &[(1, Role::Read)]);
+    lp.peers[0].engine.grant(&g, &tids[2], &grant(Role::Admin)).unwrap();
+    lp.sync(0, 2).unwrap();
+    let done = lp.peers[2].engine.grant(&g, &tids[1], &grant(Role::Write)).unwrap();
+    let last = *done.commits.last().unwrap();
+    let pk = lp.packages_for(2, 1).unwrap().into_iter().find(|pk| pk.id == last).unwrap();
+    lp.peers[1].receive(&pk.bytes, pk.blobs.clone()).unwrap();
+    assert!(lp.peers[1].engine.pending().iter().any(|(c, _)| *c == last), "the grant waits");
+    let reading = |lp: &LocalPeer| lp.peers[1].engine.epochs(&g).is_some_and(|e| e.write.epochs().any(|(k, _)| e.write.is_reading_only(k)));
+    assert!(reading(&lp), "its box gives write for reading");
+    assert!(!lp.peers[1].engine.lost_due(&g).unwrap(), "judged lowered");
+    assert!(lp.peers[1].engine.drop_lost_secrets().unwrap().is_empty(), "dropped as lowered");
+    assert!(reading(&lp), "the pending box's secret went");
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[1].engine.role_on(&g).unwrap(), Some(Role::Write));
+    assert!(lp.peers[1].engine.epochs(&g).is_some_and(|e| e.write.held().next().is_some()), "granted write, it holds no write secret");
+    lp.peers[1].engine.check_index();
+}

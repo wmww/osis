@@ -273,11 +273,19 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
         return Ok(true);
     }
     let Some(e) = core.ix.secrets.get(a) else { return Ok(false) };
-    if ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any() && !may_hold(core, a, *r)) {
+    if ROLES.iter().any(|r| *r != Role::Sync && holds_counted(core, e, *r) && !may_hold(core, a, *r)) {
         return Ok(true);
     }
     let held: Vec<osis_crypto::Epoch> = e.role(Role::Sync).held().map(|(k, _)| k).collect();
     Ok(!sync_kept(tx, a, &held)?)
+}
+
+/// Whether the node holds a secret of role `r` in `e` that its roles must give (spec/keys.md §15
+/// When it learns it): any but, above read, one held for reading only from pending commits alone,
+/// which may yet give it the role (a reader's write grant arriving before what it rests on).
+fn holds_counted(core: &Core, e: &ThingEpochs, r: Role) -> bool {
+    let pending = |i: &osis_keys::EpochInfo| i.checked().is_none() && i.sources().next().is_some() && i.sources().all(|u| core.ix.pending.contains_key(&u.commit));
+    e.role(r).epochs().any(|(_, i)| i.secret.is_some() && (r <= Role::Read || !pending(i)))
 }
 
 /// Whether the node holds content of `a` that `a`'s grants as held no longer give it read on
@@ -345,7 +353,7 @@ pub(super) fn lost_by_time(core: &Core, a: &Tid) -> bool {
 /// read for content (a lowering to sync with times ahead is no loss by time), sync for a
 /// sync-only holder.
 fn held_need(core: &Core, a: &Tid) -> Role {
-    let held = core.ix.secrets.get(a).and_then(|e| ROLES.iter().copied().filter(|r| *r != Role::Sync && e.role(*r).holds_any()).max()).map(|r| r.max(Role::Read));
+    let held = core.ix.secrets.get(a).and_then(|e| ROLES.iter().copied().filter(|r| *r != Role::Sync && holds_counted(core, e, *r)).max()).map(|r| r.max(Role::Read));
     let content = crate::retention::needed::holds_content(core, a).then_some(Role::Read);
     held.max(content).unwrap_or(Role::Sync)
 }

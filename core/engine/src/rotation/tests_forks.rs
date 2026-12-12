@@ -953,3 +953,40 @@ fn a_content_snapshot_keeps_its_epochs_rotation_commit() {
     send(&mut lp, CAROL, o, &held);
     assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "the snapshot taken in at 4");
 }
+
+// spec/validity.md §5.2 Pending; spec/keys.md §15 Lost access: X, Bob's writer on t, holds a's
+// removal of b first, then b's, then a's lowering of X to read and b's write rotation (invalid at
+// X's reading). Pending on the fork, it reads by its own reading: it drops its write secrets and
+// seals b's invalid part for write; dropping again or loaded afresh it drops nothing more. Taking
+// b's side, where it is a writer, it holds write again, b's rotation's epoch among them. Fails
+// where the seal holds back a part applied valid, or the drop is judged again without end.
+#[test]
+fn lowered_on_one_side_its_write_comes_back_on_the_other() {
+    const X: usize = 4;
+    let (mut lp, t, y, y2, ps) = world();
+    lp.peers[BOB].engine.grant(&t, &ps[X], &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    let (mut lp, t, _, _, ps, (w, r)) = sided_from(lp, t, y, y2, ps, false);
+    let low = lp.peers[A].engine.lower(&t, &Lowering { holder: ps[X], new: Some(grant(Role::Read)), retain: None }).unwrap().commits;
+    let before: BTreeSet<CommitId> = lp.peers[B].engine.commit_ids().into_iter().collect();
+    super::tests::rotate_random(&mut lp, B, t, &BTreeSet::from([Role::Write]));
+    let rot: Vec<CommitId> = lp.peers[B].engine.commit_ids().into_iter().filter(|c| !before.contains(c)).collect();
+    send(&mut lp, A, X, &[r]);
+    send(&mut lp, B, X, &[w]);
+    send(&mut lp, A, X, &low);
+    send(&mut lp, B, X, &rot);
+    let e = &mut lp.peers[X].engine;
+    assert!(e.core.fork_pending(&t), "X is pending");
+    assert!(!e.drop_lost_secrets().unwrap().is_empty(), "nothing dropped");
+    let writes = |e: &crate::Engine| e.epochs(&t).is_some_and(|x| x.write.holds_any());
+    assert!(!writes(e), "a write secret stays");
+    assert!(e.drop_lost_secrets().unwrap().is_empty(), "dropped again");
+    e.reload().unwrap();
+    assert!(!writes(e) && !e.lost_due(&t).unwrap(), "loaded afresh, a write secret comes back");
+    side_with(&mut lp, X, w);
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[X].engine.role_on(&t).unwrap(), Some(Role::Write));
+    let newest = lp.peers[B].engine.epochs(&t).unwrap().write.newest().unwrap();
+    assert!(lp.peers[X].engine.epochs(&t).unwrap().write.get(&newest).is_some_and(|i| i.checked().is_some()), "b's side: it lacks b's write epoch");
+    lp.peers[X].engine.check_index();
+}
