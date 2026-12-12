@@ -4296,14 +4296,14 @@ mod tests {
             let p = &mut lp.peers[i];
             let before = digest(p);
             p.backend.faults().at(0, osis_store::Fault::Fail);
-            let r = p.engine.tick();
+            let r = p.tick();
             p.backend.faults().revive();
             assert!(r.is_err() && digest(p) == before, "a failed tick changed the indexes");
             failed += 1;
             p.restart(failed as u64).unwrap();
             p.engine.check_index();
             let opened = digest(p);
-            p.engine.tick().unwrap();
+            p.tick().unwrap();
             assert_eq!(digest(p), opened, "the open acted on what the clock turned");
         }
         let s = failing(&mut lp.peers[0], &mut failed, |e| e.snapshot(&g, &kept)).unwrap();
