@@ -270,10 +270,7 @@ pub trait Ground: Net {
     /// The place (`begin_pass`) taken once stranding `st` of S was reported to every re-sealer
     /// connected and each answered or closed (`Reports::reported_from`); none while one is
     /// owed or awaited.
-    fn reported_from(&mut self, s: &Unit, st: &Stranding) -> Option<u64> {
-        let _ = (s, st);
-        Some(self.begin_pass())
-    }
+    fn reported_from(&mut self, s: &Unit, st: &Stranding) -> Option<u64>;
     /// The complete passes read wants, each after its judgements outside S's required set
     /// (`Read::passes_wanted`).
     fn module_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {

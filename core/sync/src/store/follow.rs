@@ -72,15 +72,14 @@ impl Unnamed {
     }
 }
 
-/// What an awaited value opens with: its read secrets, and whether they open whole (a thing's
-/// sections open whole only while this node holds it, `Engine::section_keys`; S's entries
-/// while S's thing is held whole, `Engine::held_whole`).
-/// What opens a parked entry: whether S's thing is held whole, the read secrets, and the claim
-/// keys (public halves) its blocks may hold a claim to (spec/sync-store.md §3 Taking a claim).
+/// What opens a parked entry: whether its read secrets open whole (a thing's sections open
+/// whole only while this node holds it, `Engine::section_keys`; S's always), the read secrets,
+/// and the claim keys (public halves) its blocks may hold a claim to (spec/sync-store.md §3
+/// Taking a claim).
 type Keys = (bool, Vec<osis_crypto::Secret32>, Vec<[u8; 32]>);
 
-/// A read secret an entry waits for: one of S's (`Engine::opening_secrets`: its wrap opened
-/// to nothing held or pending here), or one of a thing's (`Engine::section_keys`: a section of
+/// A read secret an entry waits for: one of S's (`Engine::opening_secrets`: its blob opened
+/// to no commit or records), or one of a thing's (`Engine::section_keys`: a section of
 /// its held commit's blob holding a missing part on that thing did not open, for want of a
 /// secret or because this node does not hold the thing, spec/sync-judgement.md §1 Sealed
 /// sections).
@@ -384,16 +383,11 @@ impl Follow {
         }
         // a parked entry is opened as read secrets arrive (spec/sync-streams.md §4 Fill order;
         // S's first settle tries each once; a thing's, once it names a secret)
-        // an entry of S whose commit is neither held nor pending, thrown out while S's thing was
-        // not held whole (spec/commits.md §4 Outside the node closure: before its
-        // keysets arrive), opens again as one comes to be: no pull brings a blob held
-        let read = &self.read;
         for a in self.creds.due() {
             let r = self.creds.try_settle(&a, || match a {
                 Awaits::Sync(s) => {
-                    let whole = read.contains(&s) && engine.held_whole(&s.tid);
                     let claims = engine.read_credentials(&s).local()?.map(|c| c.claim_keys.iter().map(|(_, _, k)| k.verifying_key().to_bytes()).collect()).unwrap_or_default();
-                    engine.opening_secrets(&s).map(|v| (whole, v, claims)).local()
+                    engine.opening_secrets(&s).map(|v| (true, v, claims)).local()
                 }
                 Awaits::Thing(t) => Ok(engine.section_keys(&t)).map(|(w, v)| (w, v, Vec::new())),
             })?;
@@ -403,7 +397,7 @@ impl Follow {
                 (w, _) => w,
             };
             // opened again by a secret or a claim key it did not have, or as its thing comes to
-            // be held
+            // be held whole
             let (whole, keys, claims) = &now;
             if was.is_some_and(|(ww, w, wc)| (ww || !whole || keys.is_empty() && claims.is_empty()) && keys.iter().all(|e| w.contains(e)) && claims.iter().all(|c| wc.contains(c))) {
                 continue;
@@ -465,10 +459,8 @@ fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> 
     Ok(opened)
 }
 
-/// What entry `b` of S waits for, a verdict over stamped reads (`Follow::parks`): S's read
-/// secrets when its commit is neither held nor pending here (it did not open, what it opened to
-/// was thrown out, or, an own log, the commit was forgotten with lost access and opens again
-/// when access returns); the read secrets of each thing a section of its blob did not open on,
+/// What entry `b` of S waits for, a verdict over stamped reads (`Follow::parks`): the read
+/// secrets of each thing a section of its blob did not open on,
 /// held from another blob or not (one held may be dropped later with no move of the entry:
 /// `Engine::blob_awaits_secrets`; a sibling's account rotation, its seed under a D epoch
 /// established only once the rotation's header and list count; a commit held from a
@@ -481,13 +473,7 @@ fn awaits(engine: &mut Engine, store: &Store, s: &Unit, b: &BlobId) -> Result<BT
     osis_base::costs::count("store: parks judged", 1);
     let Some(e) = store.entry(s, b)? else { return Ok(BTreeSet::new()) };
     Ok(match engine.blob_commit(b) {
-        Some(c) => {
-            let mut a: BTreeSet<Awaits> = engine.blob_awaits_secrets(b).into_iter().map(Awaits::Thing).collect();
-            if !engine.holds_commit(&c) && !engine.pends(&c) {
-                a.insert(Awaits::Sync(*s));
-            }
-            a
-        }
+        Some(_) => engine.blob_awaits_secrets(b).into_iter().map(Awaits::Thing).collect(),
         None if e.own || engine.cert_blob_noted(s, b) || engine.holds_blob(b).local()? => BTreeSet::new(),
         None => BTreeSet::from([Awaits::Sync(*s)]),
     })

@@ -800,8 +800,7 @@ impl Engine {
     /// tombstone names (spec/sync-set.md §3, Nothing of R stays): what this node noted of each
     /// that only S's entries own goes. A per-unit copy is S's (sealed for its unit's thing,
     /// spec/sync-judgement.md §1), whether its commit is held or not; a blob of a commit neither
-    /// held nor pending (forgotten with lost access, its entries parked for the access to return)
-    /// is its entries'. A shared blob of a held commit stays the commit's, and openings under S's
+    /// held nor pending (forgotten with lost access) is its entries'. A shared blob of a held commit stays the commit's, and openings under S's
     /// thing go with the thing (`per_unit::opened::forget_thing`). Before the shred, so a crash
     /// between does both again. S's claim keys go too (`ClaimKeys`).
     pub fn shredding(&mut self, s: &Unit, blobs: &[BlobId]) -> Result<()> {
