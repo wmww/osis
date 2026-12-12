@@ -33,7 +33,7 @@ fn two_clocked() -> (Data, Data, Arc<ManualClock>) {
     let j = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
     let request = j.request().clone();
     let b = {
-        let (mut accept, mut finish) = (std::pin::pin!(offering.accept(&a, &request)), std::pin::pin!(j.finish()));
+        let (mut accept, mut finish) = (std::pin::pin!(offering.accept(&request)), std::pin::pin!(j.finish()));
         let (mut granted, mut b) = (false, None);
         for _ in 0..20 {
             if granted && b.is_some() {

@@ -56,7 +56,7 @@ pub fn join(net: &ManualNet, db: &Osis, a: &Account, o: Opening) -> Osis {
     let offering = a.offer_pairing(db).unwrap();
     let joining = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
     let request = joining.request().clone();
-    let (mut accept, mut finish) = (std::pin::pin!(offering.accept(db, &request)), std::pin::pin!(joining.finish()));
+    let (mut accept, mut finish) = (std::pin::pin!(offering.accept(&request)), std::pin::pin!(joining.finish()));
     let (mut node, mut got) = (None, None);
     drive(net, std::future::poll_fn(|cx| {
         if node.is_none() && let std::task::Poll::Ready(r) = accept.as_mut().poll(cx) {

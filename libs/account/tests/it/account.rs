@@ -59,6 +59,8 @@ fn pairing_and_removing_a_node() {
     let (net, c, first, b) = paired();
     let (db, a, _) = &first;
     assert_eq!(Account::of(&b).unwrap(), Some(*a));
+    // the offer's link ended
+    assert_eq!(db.links().unwrap(), []);
     let mut nodes = a.nodes(db).unwrap();
     nodes.sort_by_key(|n| n.node);
     let mut want = vec![AccountNode { node: db.node(), role: Role::Admin }, AccountNode { node: b.node(), role: Role::Admin }];
@@ -81,7 +83,11 @@ fn pairing_and_removing_a_node() {
     let first = a.offer_pairing(db).unwrap();
     let join = osis_account::pair(o.store, first.offer(), o.cfg).unwrap();
     let other = a.offer_pairing(db).unwrap();
-    assert!(matches!(drive(&net, other.accept(db, join.request())), Err(Error::Invalid(_))), "another offer's request");
+    assert!(matches!(drive(&net, other.accept(join.request())), Err(Error::Invalid(_))), "another offer's request");
+    // an offer's link lasts while its `Offering` is kept
+    assert_eq!(db.links().unwrap().len(), 1, "the open offer's");
+    drop(first);
+    assert_eq!(db.links().unwrap(), [], "ended with its offering");
     // removing
     assert_eq!(a.remove_node(db, b.node(), SetRoleOpts::default()).unwrap(), []);
     assert_eq!(a.nodes(db).unwrap(), [AccountNode { node: db.node(), role: Role::Admin }]);
@@ -100,7 +106,7 @@ fn an_accepted_offer_whose_node_never_comes_writes_nothing() {
     let offering = a.offer_pairing(&db).unwrap();
     // the new node never finishes: it never dials
     let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
-    let mut accept = std::pin::pin!(offering.accept(&db, join.request()));
+    let mut accept = std::pin::pin!(offering.accept(join.request()));
     for _ in 0..3 {
         assert!(accept.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())).is_pending());
         net.advance(3_600_000);

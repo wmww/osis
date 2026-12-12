@@ -328,7 +328,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
             ctx.one("offer", o.offer())?;
             let mut line = String::new();
             ctx.stdin.read_line(&mut line)?;
-            let node = within(ctx.timeout()?, o.accept(&db, &line.parse()?)).map_err(|e| match e {
+            let node = within(ctx.timeout()?, o.accept(&line.parse()?)).map_err(|e| match e {
                 Error::Network(_) => exit(6, "pairing did not finish: the new node did not come in time"),
                 e => e.into(),
             })?;

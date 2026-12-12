@@ -941,13 +941,14 @@ fn a_pairing_never_finished_lists_no_node() {
     });
     let mut request = String::new();
     std::io::BufRead::read_line(&mut std::io::BufReader::new(&mut out_r), &mut request).unwrap();
-    // with no network the wait for the new node fails at once
+    // accept waits for the new node's join, which never reaches a node running no sync
     let req = request.trim().parse().unwrap();
-    let accepted = std::pin::pin!(offering.accept(&db, &req)).poll(&mut std::task::Context::from_waker(std::task::Waker::noop()));
-    let std::task::Poll::Ready(accepted) = accepted else { panic!("accept waits with no network") };
-    assert!(matches!(accepted, Err(osis::Error::Network(_))), "{accepted:?}");
+    let mut accept = std::pin::pin!(offering.accept(&req));
+    let cx = &mut std::task::Context::from_waker(std::task::Waker::noop());
+    assert!(accept.as_mut().poll(cx).is_pending(), "accept waits for the join");
     let code = rx.recv_timeout(std::time::Duration::from_secs(60)).ok();
     assert_eq!(code, Some(6), "pair join past its timeout");
+    assert!(accept.as_mut().poll(cx).is_pending(), "still no join");
     assert_eq!(account.nodes(&db).unwrap().len(), 1, "no node that never came");
 }
 

@@ -367,11 +367,6 @@ impl Node {
         self.driver.sessions.conns().count()
     }
 
-    /// Whether a connection up now proved `node` as the peer's node thing (spec/sync-opens.md §2).
-    pub fn connected_to(&self, node: &osis_base::Tid) -> bool {
-        self.driver.sessions.conns().any(|c| self.driver.sessions.get(c).is_some_and(|s| s.proven().node() == Some(*node)))
-    }
-
     /// The client port's requests and ended connections since the last call, in order.
     pub fn port(&mut self) -> Vec<PortEvent> {
         std::mem::take(&mut self.driver.port)

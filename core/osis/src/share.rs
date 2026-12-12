@@ -201,6 +201,15 @@ impl Link {
     pub fn target(&self) -> Result<Tid> {
         Ok(self.parse()?.target())
     }
+
+    /// The share link's id (`end_link`; its joiners hold through `LinkId::thing`). `Invalid` for
+    /// a locator, which names no link of its own.
+    pub fn id(&self) -> Result<LinkId> {
+        match self.parse()? {
+            osis_blob::Link::Share(l) => Ok(LinkId(l.k)),
+            osis_blob::Link::Locator(_) => Err(Error::Invalid("a locator has no link id".into())),
+        }
+    }
 }
 
 /// A text form `prefix` + base64url(CBOR of `v`).

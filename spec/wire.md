@@ -344,7 +344,6 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 46 | rotate client secret | `[thing] -> secret`; main only |
     | 27 | wait synced | `[scope] -> []`, scope `[0]` all, `[1, tid]` a thing; waits; main only |
     | 29 | redeem | `[link text, joiner] -> tid`; waits; main only |
-    | 47 | wait connected | `[node] -> []`: once a connection up proved `node` as the peer's node thing (spec/sync-opens.md §2); waits; main only |
 
     A row that waits is a Sub with filter 5, never a Call (a Call naming one is code 11).
 
