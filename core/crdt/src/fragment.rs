@@ -585,8 +585,8 @@ impl Fragment {
     }
 
     /// Whether some reset is written anywhere in this fragment (a fragment's, a register's, an
-    /// element's or entry's, tombstones included; `has_reset` judges the top alone); a sequence
-    /// counts as having one (its deletes and moves are not judged here).
+    /// element's or entry's, a list delete and tombstones included; a text delete is a flag, no
+    /// reset; `has_reset` judges the top alone).
     pub fn has_any_reset(&self) -> bool {
         self.resets_in(true)
     }
@@ -606,7 +606,7 @@ impl Fragment {
                 Fragment::Bag(Bag { elems, .. }) | Fragment::Set(Set { elems, .. }) => elems.values().any(|x| records && (x.reset.is_some() || x.gone.is_some()) || inner(x.frag.as_deref())),
                 Fragment::Struct(Struct { fields: m, .. }) | Fragment::Enum(Enum { payloads: m, .. }) => m.values().any(|x| inner(Some(x))),
                 Fragment::Map(m) => m.entries.values().any(|e| records && e.reset.is_some() || inner(e.frag.as_deref())),
-                Fragment::Seq(_) => records,
+                Fragment::Seq(s) => records && s.elems().iter().any(|(_, e)| !s.text && e.deleted.is_some() || matches!(&e.content, crate::seq::SeqContent::Frag(x) if x.resets_in(true))),
                 Fragment::Slots(s) => s.slots.values().any(|x| inner(Some(x))),
             }
     }

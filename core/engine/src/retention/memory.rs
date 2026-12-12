@@ -63,43 +63,68 @@ pub(crate) fn drop_superseded(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>) ->
 /// `drop_superseded` on memory commit `id` applied: `id` itself, and the held commits of its
 /// author a part of `id` supersedes, are judged. A function of the commits held, so convergent:
 /// before `id` came no held commit was superseded, so only one `id` supersedes a part of can be
-/// now. Cost: `id`'s parts decoded once, and on each of its aspects the author's held expiring
-/// commits expiring no later decoded once (none unless `id` expires, carries no reset and is
-/// no sequence or bag). Those spent are forgotten (`forget_if_spent`), but `id` (its caller
-/// forgets it once done). The aspects changed.
+/// now. Cost: `id`'s parts decoded once, and the author's held expiring parts filed at one of
+/// their places (`Indexes::supersedable`) decoded once each: what the author holds at those
+/// places alone. Those spent are forgotten (`forget_if_spent`), but `id` (its caller forgets it
+/// once done). The aspects changed.
 pub(crate) fn drop_superseded_by(tx: &mut Tx<'_>, id: &CommitId) -> Result<BTreeSet<(Tid, Ak)>> {
     let Some(m) = tx.core.ix.commits.get(id).filter(|m| plain_memory(m)).cloned() else { return Ok(BTreeSet::new()) };
     let mut cands: BTreeSet<CommitId> = [*id].into();
-    if let Some(q_exp) = m.header.expires {
-        for (ai, a) in m.header.aspects.iter().enumerate() {
-            if !m.holds(ai) || !m.valid_at(ai) {
-                continue;
-            }
-            let q = joined(tx, id, ai)?;
-            if !may_supersede(&q) {
-                continue;
-            }
-            let others: Vec<(CommitId, usize, Option<u64>)> = tx
+    let Some(q_exp) = m.header.expires else { return drop_superseded_of(tx, cands, Some(id)) };
+    for (ai, a) in m.header.aspects.iter().enumerate() {
+        if !m.holds(ai) {
+            continue;
+        }
+        let q = joined(tx, id, ai)?;
+        let places = index_part(tx, id, ai, &q);
+        if !m.valid_at(ai) {
+            continue;
+        }
+        for place in places {
+            let key = (a.tid, a.ak.clone(), m.view.author, place);
+            let found: Vec<(CommitId, usize, Option<u64>)> = tx
                 .core
                 .ix
-                .by_aspect
-                .get(&(a.tid, a.ak.clone()))
+                .supersedable
+                .of(&key)
                 .into_iter()
-                .flatten()
-                .filter_map(|(_, x)| {
-                    let xm = tx.core.ix.commits.get(x).filter(|xm| *x != *id && plain_memory(xm) && xm.view.author == m.view.author && xm.header.expires.is_some_and(|t| t <= q_exp))?;
+                .filter(|(ts, x)| *ts < m.view.ts && *x != *id && !cands.contains(x))
+                .filter_map(|&(_, x)| {
+                    let xm = tx.core.ix.commits.get(&x).filter(|xm| plain_memory(xm) && xm.view.author == m.view.author && xm.header.expires.is_some_and(|t| t <= q_exp))?;
                     let xai = xm.aspect(&a.tid, &a.ak).filter(|xai| xm.holds(*xai))?;
-                    Some((*x, xai, xm.header.expires))
+                    Some((x, xai, xm.header.expires))
                 })
                 .collect();
-            for (x, xai, x_exp) in others {
-                if !cands.contains(&x) && supersedes(&q, Some(q_exp), &joined(tx, &x, xai)?, x_exp) {
+            for (x, xai, x_exp) in found {
+                if supersedes(&q, Some(q_exp), &joined(tx, &x, xai)?, x_exp) {
                     cands.insert(x);
                 }
             }
         }
     }
     drop_superseded_of(tx, cands, Some(id))
+}
+
+/// Files held part `ai` of plain memory commit `c`, of fragment `f`, under its least place in
+/// `Indexes::supersedable` (moved there if filed elsewhere), when it expires: a part that does
+/// not is never superseded. `f`'s places.
+fn index_part(tx: &mut Tx<'_>, c: &CommitId, ai: usize, f: &Fragment) -> BTreeSet<Vec<osis_crdt::At>> {
+    let places = f.places();
+    let Some(m) = tx.core.ix.commits.get(c) else { return places };
+    let (Some(a), true) = (m.header.aspects.get(ai), m.header.expires.is_some()) else { return places };
+    let e = (m.view.ts, *c);
+    let key = places.first().map(|p| (a.tid, a.ak.clone(), m.view.author, p.clone()));
+    if let Some(old) = tx.core.ix.supersedable_at.get(&(*c, ai)).cloned()
+        && Some(&old) != key.as_ref()
+    {
+        tx.core.ix.supersedable.remove(&old, &e);
+        tx.core.ix.supersedable_at.remove(&(*c, ai));
+    }
+    if let Some(k) = key {
+        tx.core.ix.supersedable.insert(k.clone(), e);
+        tx.core.ix.supersedable_at.insert((*c, ai), k);
+    }
+    places
 }
 
 /// Of `cands`, each held part superseded (`superseder`) vanishes whole, its superseder recorded
@@ -216,8 +241,13 @@ pub(crate) fn drop_covered(tx: &mut Tx<'_>, aspects: &BTreeSet<(Tid, Ak)>, keep:
 /// (spec/sync-compaction.md §2: its leftover may be superseded now). Not forgotten here: its caller
 /// does.
 pub(crate) fn superseded_rest(tx: &mut Tx<'_>, c: &CommitId) -> Result<BTreeSet<(Tid, Ak)>> {
-    if !tx.core.ix.commits.get(c).is_some_and(plain_memory) {
-        return Ok(BTreeSet::new());
+    let Some(n) = tx.core.ix.commits.get(c).filter(|m| plain_memory(m)).map(|m| m.parts()) else { return Ok(BTreeSet::new()) };
+    // a leftover writes at fewer places: filed again under its least
+    for ai in 0..n {
+        if tx.core.ix.commits.get(c).is_some_and(|m| m.holds(ai)) {
+            let f = joined(tx, c, ai)?;
+            index_part(tx, c, ai, &f);
+        }
     }
     drop_superseded_of(tx, [*c].into(), Some(c))
 }
@@ -241,7 +271,7 @@ fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<CommitI
     if p.has_any_reset() {
         return Ok(None);
     }
-    // newest first, one at a time: a later write of the author is the likely superseder
+    // newest first, one at a time, down to `c`'s own `ts`: a superseder is stamped later
     let k = (a.tid, a.ak.clone());
     let mut next: Option<(osis_base::Ts, CommitId)> = None;
     loop {
@@ -252,7 +282,7 @@ fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<CommitI
                 Some(x) => set.range(..*x).next_back().copied(),
             }
         };
-        let Some(x) = step else { break };
+        let Some(x) = step.filter(|x| x.0 > m.view.ts) else { break };
         next = Some(x);
         let x = x.1;
         let Some((xai, x_exp)) = tx.core.ix.commits.get(&x).filter(|xm| x != *c && plain_memory(xm) && xm.view.author == m.view.author && xm.header.expires.is_some_and(|t| t >= p_exp)).and_then(|xm| {
@@ -277,37 +307,22 @@ fn joined(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Fragment> {
     Ok(f)
 }
 
-/// What `supersedes` asks of `q` alone: no sequence or bag (every element shows in the read, none
-/// shadows another's) and no reset.
-fn may_supersede(q: &Fragment) -> bool {
-    !matches!(q, Fragment::Seq(_) | Fragment::Bag(_)) && !q.has_any_reset()
-}
-
 /// Whether writes `q` of an author supersede its earlier writes `p` on one aspect (spec/sync-compaction.md
-/// §2 Superseded parts): `p` expires (`p_exp`), `q` too and no earlier (`q_exp`), neither carries a reset, every write of `q` is
-/// later than every write of `p`, none of `p`'s is into a record it did not create (the read
-/// hides that record without its creation, so the read cannot tell `p` is lost), and `p` joined
-/// into `q` reads as `q` alone (a cursor's newer entry at its key, a register's newer write).
+/// §2 Superseded parts): `p` expires (`p_exp`), `q` too and no earlier (`q_exp`), every write of
+/// `q` is later than every write of `p`, and the fragments' share holds (`Fragment::supersedes`).
 /// While `q` is held nothing reads `p`, and `p` goes first.
 pub(crate) fn supersedes(q: &Fragment, q_exp: Option<u64>, p: &Fragment, p_exp: Option<u64>) -> bool {
+    osis_base::costs::count("supersede: parts judged", 1);
     let Some(tp) = p_exp else { return false };
-    // a superseder expires, no earlier than `p`: a plain one could be absorbed
-    // by a cover that does not supersede `p`, and a node getting only the cover would hold `p`;
-    // a reset in either part would make the relation intransitive or drop a tombstone, and the
-    // drop order-dependent
-    if q_exp.is_none_or(|t| t < tp) || !may_supersede(q) || p.has_any_reset() || p.holds_uncreated() {
+    // a superseder expires, no earlier than `p`: a plain one could be absorbed by a cover that
+    // does not supersede `p`, and a node getting only the cover would hold `p`
+    if q_exp.is_none_or(|t| t < tp) {
         return false;
     }
     let Some(newest_p) = p.writes().into_iter().filter_map(|(_, ts)| ts).max() else { return false };
     let qw = q.writes();
-    if qw.is_empty() || !qw.iter().all(|(_, ts)| ts.is_some_and(|t| t > newest_p)) {
-        return false;
-    }
-    let mut j = q.clone();
-    j.join(p.clone());
-    j.read() == q.read()
+    !qw.is_empty() && qw.iter().all(|(_, ts)| ts.is_some_and(|t| t > newest_p)) && q.supersedes(p)
 }
-
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used)]
@@ -328,17 +343,20 @@ mod tests {
     }
 
     // spec/sync-compaction.md §2 Superseded parts: node 1 creates record `k`; node 2 writes
-    // `k.a` into it (`p`), then later `k.b` or `m` (`q`). Without the creation `k` reads as
-    // nothing, so read equality cannot tell that dropping `p` loses `k.a` wherever the creation
-    // is held: a part writing into a record it does not create is never superseded.
+    // `k.a` into it (`p`), then later `k.b` or `m` (`q`); or `k.z` twice. Without the creation `k`
+    // reads as nothing, so read equality cannot tell whether dropping `p` loses `k.a` wherever
+    // the creation is held: a write into a record the part does not create must be dead under
+    // `q`, as the first `k.z` is under the second.
     #[test]
-    fn a_write_into_anothers_record_is_never_superseded() {
+    fn a_write_into_anothers_record_goes_only_once_dead() {
         let inner = |k: &str| Value::Map(ValueMap::from_iter([(Value::Str(k.into()), Value::Int(1))]));
         let st = delta(&Fragment::default(), 1, 1, &["k"], Op::Set(inner("z")));
         let p = delta(&st, 2, 10, &["k", "a"], Op::Set(Value::Int(1)));
         for q in [delta(&st, 2, 20, &["k", "b"], Op::Set(Value::Int(2))), delta(&st, 2, 20, &["m"], Op::Set(Value::Int(2)))] {
             assert!(!super::supersedes(&q, Some(100), &p, Some(50)), "{q:?}");
         }
+        let z = delta(&st, 2, 10, &["k", "z"], Op::Set(Value::Int(5)));
+        assert!(super::supersedes(&delta(&st, 2, 20, &["k", "z"], Op::Set(Value::Int(2))), Some(100), &z, Some(50)), "k.z written again");
         assert!(p.holds_uncreated() && p.read() == Some(Value::Map(ValueMap::new())), "k hidden in p alone");
     }
 }

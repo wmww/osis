@@ -30,6 +30,7 @@ mod seq_span;
 mod seq_wire;
 mod stamp;
 mod stream;
+mod supersede;
 mod touch;
 mod state;
 mod undo;
@@ -78,6 +79,7 @@ mod tests_walk;
 mod tests_winners;
 
 pub use changes::Changes;
+pub use supersede::At;
 pub use winners::{Kind, Place, Winners, Won};
 pub use held::{BUCKET, Body, BodyWrites, Corrupt, Held, covers_after, HeldWrite, MemRows, Row, Rows};
 pub use row_pages::{PageCache, PagedRows};

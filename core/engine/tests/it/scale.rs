@@ -2715,3 +2715,92 @@ fn a_derived_write_epoch_is_looked_up() {
     let (small, big) = (derived_epoch_work(2), derived_epoch_work(20));
     flat("a write: taken epochs walked", small, big);
 }
+
+/// Peers where peer 0 writes ephemeral `t:log+.0` (a list) or `t:emap+.0` (a map) on a thing
+/// peer 1 holds: (peers, thing, aspect).
+fn eph_pair(map: bool) -> (LocalPeer, Tid, osis_schema::Aspect<Value>) {
+    let mut lp = net(2, 0);
+    let t = new_thing(&mut lp, 0);
+    let b = lp.peers[1].engine.tid();
+    set_grant(&mut lp.peers[0].engine, t, b, Some(grant(Role::Write)), None);
+    lp.sync_all().unwrap();
+    (lp, t, if map { crate::common::EMAP } else { crate::common::LOG })
+}
+
+/// Peer 0 writes `op` to `asp` on `t` expiring ten minutes on, in a commit of its own, and hands
+/// its memory commits to peer 1.
+fn eph_write(lp: &mut LocalPeer, t: Tid, asp: &osis_schema::Aspect<Value>, op: PathOp) {
+    lp.advance(10);
+    let mut m = Mutation::new();
+    m.op(t, asp, op).unwrap();
+    m.expires(t, asp, osis_base::Time(lp.peers[0].engine.wall().0 + 600_000)).unwrap();
+    lp.peers[0].engine.write(m).unwrap();
+    let e = &mut lp.peers[0].engine;
+    let ids: Vec<_> = e.memory_commits().into_iter().filter(|h| h.2).map(|h| h.0).collect();
+    let blobs: Vec<_> = ids.iter().filter_map(|c| e.memory_blob(c).unwrap()).collect();
+    for bl in blobs {
+        lp.peers[1].engine.ingest_memory(&bl.encode()).unwrap();
+    }
+}
+
+/// The op making element or key `i`, and the one editing it to `v`: a list element set by its
+/// index, a map key set (into its entry) or put afresh (`fresh`).
+fn eph_ops(map: bool, fresh: bool) -> (impl Fn(usize) -> PathOp, impl Fn(usize, usize) -> PathOp) {
+    let key = |i: usize| s(&format!("k{i}"));
+    let make = move |i: usize| if map { PathOp { path: vec![PathSeg::Key(key(i))], op: Op::Put(s("start")) } } else { PathOp { path: vec![], op: Op::Insert { at: i, items: vec![s("start")] } } };
+    let edit = move |i: usize, v: usize| match (map, fresh) {
+        (false, _) => PathOp { path: vec![PathSeg::Index(i)], op: Op::Set(s(&v.to_string())) },
+        (true, false) => PathOp { path: vec![PathSeg::Key(key(i))], op: Op::Set(s(&v.to_string())) },
+        (true, true) => PathOp { path: vec![PathSeg::Key(key(i))], op: Op::Put(s(&v.to_string())) },
+    };
+    (make, edit)
+}
+
+/// One element or key made, then edited `n` times, each a commit of its own expiring later: the
+/// memory commits each peer holds.
+fn edits_held(n: usize, map: bool, fresh: bool) -> [usize; 2] {
+    let (mut lp, t, asp) = eph_pair(map);
+    let (make, edit) = eph_ops(map, fresh);
+    eph_write(&mut lp, t, &asp, make(0));
+    for v in 0..n {
+        eph_write(&mut lp, t, &asp, edit(0, v));
+    }
+    let ak = Ak::new(RawKey::ak(&asp)).unwrap();
+    assert_eq!(lp.peers[1].engine.get(&t, &ak).unwrap(), lp.peers[0].engine.get(&t, &ak).unwrap());
+    [0, 1].map(|i| lp.peers[i].engine.memory_commits().into_iter().filter(|h| h.1 > 0).count())
+}
+
+// spec/sync-compaction.md §2 Superseded parts, issues/zero-growth.md: an ephemeral list element
+// or map entry edited again and again holds its making and its last edit, at the author and a
+// holder, at n and 10n edits (each edit writes into a record it does not create; a fresh put
+// shadows the entry before).
+#[test]
+fn edited_ephemeral_elements_hold_their_last_edit() {
+    for (map, fresh) in [(false, false), (true, false), (true, true)] {
+        let (a, b) = (edits_held(10, map, fresh), edits_held(100, map, fresh));
+        assert!(a == b && b.iter().all(|h| *h <= 2), "map {map}, fresh {fresh}: held at 10 {a:?}, at 100 {b:?}");
+    }
+}
+
+/// `m` elements or keys made by commits of their own, then one edit of the first: the parts
+/// the edit's superseding judged at the holder.
+fn superseding_judged(m: usize, map: bool) -> u64 {
+    let (mut lp, t, asp) = eph_pair(map);
+    let (make, edit) = eph_ops(map, map);
+    for i in 0..m {
+        eph_write(&mut lp, t, &asp, make(i));
+    }
+    let (_, w) = measured_at(&mut lp, 1, |lp| eph_write(lp, t, &asp, edit(0, 1)));
+    w.n("supersede: parts judged")
+}
+
+// spec/sync-compaction.md §2 Superseded parts: a write judges the author's parts at the places
+// it writes, never every part the author holds on the aspect: one edit beside 10 or 100 live
+// elements or keys judges alike.
+#[test]
+fn superseding_judges_the_places_written() {
+    for map in [false, true] {
+        let (a, b) = (superseding_judged(10, map), superseding_judged(100, map));
+        assert!(a > 0 && a == b, "map {map}: judged beside 10 {a}, beside 100 {b}");
+    }
+}

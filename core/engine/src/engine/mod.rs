@@ -560,6 +560,14 @@ indexes! {
     /// §4 field 7: of the thing atop the part's derivation list, else the part's own): what keeps
     /// its rotation commit (`retention::rotation_keeps`; derived, as `Core::put_meta` keeps it).
     pub writes_at: JSetMap<(Tid, osis_crypto::Epoch), CommitId>,
+    /// Per (thing, aspect, author, place) the held parts of plain memory commits that expire, each
+    /// under its least place (`osis_crdt::Fragment::places`): a later part of the author
+    /// supersedes only a part writing at none of the places it does not, so its own places find
+    /// every part it may supersede (`retention::memory::drop_superseded_by`). Set where the part
+    /// is judged (`retention::memory::index_part`), gone with the part (`Core::put_meta`).
+    pub supersedable: JSetMap<(Tid, Ak, Tid, Vec<osis_crdt::At>), (Ts, CommitId)>,
+    /// `supersedable`'s key per part.
+    pub supersedable_at: JMap<(CommitId, usize), (Tid, Ak, Tid, Vec<osis_crdt::At>)>,
     /// `own_held`'s subset of whole replaces (spec/history.md §6 Own replaces), any validity:
     /// the candidates that may cover an older commit of the author.
     pub own_replaces: JSetMap<(Tid, Ak, Tid), (Ts, CommitId)>,
@@ -2500,6 +2508,7 @@ impl Core {
         let now = missing_of(&m);
         self.index_missing(&id, &had, &now);
         self.index_own(&id, &m, true);
+        self.index_supersedable(&id, &m, true);
         self.index_writes(&id, &m, true);
         let had = self.ix.commits.get(&id).map(covers_of).unwrap_or_default();
         self.index_covers(&id, &had, &covers_of(&m));
@@ -2542,6 +2551,7 @@ impl Core {
         let had = missing_of(&m);
         self.index_missing(id, &had, &BTreeSet::new());
         self.index_own(id, &m, false);
+        self.index_supersedable(id, &m, false);
         self.index_writes(id, &m, false);
         self.index_covers(id, &covers_of(&m), &BTreeSet::new());
         self.touches.note(id, &m);
@@ -2616,6 +2626,20 @@ impl Core {
                 self.ix.own_replaces.insert(k, e);
             } else {
                 self.ix.own_replaces.remove(&k, &e);
+            }
+        }
+    }
+
+    /// Drops from `Indexes::supersedable` each part of `id` not held (every part unless `add`).
+    fn index_supersedable(&mut self, id: &CommitId, m: &Meta, add: bool) {
+        if !m.view.memory {
+            return;
+        }
+        for ai in 0..m.parts() {
+            if (!add || !m.holds(ai))
+                && let Some(k) = self.ix.supersedable_at.remove(&(*id, ai))
+            {
+                self.ix.supersedable.remove(&k, &(m.view.ts, *id));
             }
         }
     }
@@ -3757,6 +3781,12 @@ impl Engine {
             assert!(behind.is_none(), "check_index: the walk reads {behind:?} behind the index");
             self.checked_changed()?;
         }
+        // each filed part is held, under the key it is filed by (`retention::memory::index_part`)
+        for ((c, ai), k) in self.core.ix.supersedable_at.iter() {
+            let m = self.core.ix.commits.get(c);
+            assert!(m.is_some_and(|m| m.holds(*ai) && self.core.ix.supersedable.contains(k, &(m.view.ts, *c))), "supersedable: {c:?} part {ai} filed but not held");
+        }
+        assert_eq!(self.core.ix.supersedable.entries().len(), self.core.ix.supersedable_at.iter().count(), "supersedable: one key per filed part");
         // link keys are derived: held exactly while `hold_link_key` or a followed link names them
         let named: BTreeSet<Tid> = self.core.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|l| l.as_ref())).copied().collect();
         assert_eq!(self.core.link_keys.keys().copied().collect::<BTreeSet<_>>(), named, "link keys: held or named by a followed link");

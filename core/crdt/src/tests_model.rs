@@ -546,6 +546,27 @@ fn check_case(mut r: crate::testutil::SeedRng, c: &Case) -> BTreeSet<&'static st
     seen
 }
 
+/// `Fragment::supersedes` against the model's (`crdt_model::supersede`, spec/sync-compaction.md
+/// §2 Superseded parts) on every pair of one writer's deltas, the later as the superseder.
+fn supersedes_as_the_model(c: &Case) {
+    let ws: Vec<(&MFrag, &MWriter)> = c.deltas.iter().filter_map(|(d, w)| Some((d, w.as_ref()?))).collect();
+    for (i, (p, pw)) in ws.iter().enumerate() {
+        for (q, qw) in &ws[i + 1..] {
+            if qw.source == pw.source && qw.ts > pw.ts {
+                assert_eq!(frag(q).supersedes(&frag(p)), crdt_model::supersede::supersedes(q, p), "{q:?} over {p:?}");
+            }
+        }
+    }
+}
+
+/// `supersedes_as_the_model` over every mode's histories.
+#[test]
+fn supersedes_as_the_models() {
+    for k in 0..60 {
+        supersedes_as_the_model(&case(k).1);
+    }
+}
+
 /// `Fragment::writes`, `holds_owned_write` and `write_ranges` against the model's writes
 /// (`crdt_model::writes`, spec/crdt.md §4.1): every stamp by its origin dot and `ts`, and every
 /// element or entry identity whose record holds its creation (spec/history.md §1, live writes),
@@ -794,12 +815,12 @@ fn every_write_in_a_keyed_map_record_is_valued() {
     assert_eq!(out, want);
 }
 
-/// `has_any_reset` sees every reset, an element's or entry's tombstone and a set's value removal
-/// included; `has_position_reset` only a position's, at any depth (inside an element or entry
+/// `has_any_reset` sees every reset, an element's or entry's tombstone, a list delete and a set's
+/// value removal included, never a text delete; `has_position_reset` only a position's, at any depth (inside an element or entry
 /// too).
 #[test]
 fn resets_anywhere_and_at_positions() {
-    use crdt_model::state::{Composite, Elem, Entry, Removal};
+    use crdt_model::state::{Composite, Content, Elem, Entry, Removal, SeqElem};
     use crdt_model::stamp::Stamp as MStamp;
     use crdt_model::value::Value as MValue;
     let st = |n: u8| MStamp { ts: u64::from(n) << 16, dot: MDot { source: MSource::session(n, 0), ctr: 1 } };
@@ -809,6 +830,7 @@ fn resets_anywhere_and_at_positions() {
     let map = |e: Entry| MFrag::Map { c: Composite::default(), entries: [((st(1).dot, Some(MValue::Int(1))), e)].into() };
     let elem = |reset, gone: bool, inner| Elem { reset, frag: Some(Box::new(inner)), gone: gone.then(|| Removal { stamp: st(3), value: MValue::Int(1), seen: vec![] }) };
     let entry = |reset, inner| Entry { reset, frag: Some(Box::new(inner)), created: Some(st(1)) };
+    let seq = |text, e: SeqElem| MFrag::Seq { text, c: Composite::default(), elems: [(st(1).dot, e)].into() };
     let cases = [
         (field(false), false, false),
         (field(true), true, true),
@@ -819,6 +841,9 @@ fn resets_anywhere_and_at_positions() {
         (map(entry(None, reg(false))), false, false),
         (map(entry(Some(st(2)), reg(false))), true, false),
         (map(entry(None, field(true))), true, true),
+        (seq(false, SeqElem::write(Content::None, vec![], Some((st(2), true)))), true, false),
+        (seq(true, SeqElem::write(Content::None, vec![], Some((st(2), true)))), false, false),
+        (seq(false, SeqElem::write(Content::Frag(Box::new(field(true))), vec![], None)), true, false),
     ];
     for (f, any, position) in cases {
         let f = frag(&f);

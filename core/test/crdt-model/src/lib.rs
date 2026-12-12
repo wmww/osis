@@ -9,6 +9,7 @@ pub mod origins;
 pub mod received;
 pub mod seq;
 pub mod stamp;
+pub mod supersede;
 pub mod state;
 pub mod value;
 pub mod wire;

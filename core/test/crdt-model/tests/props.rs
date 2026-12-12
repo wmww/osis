@@ -1522,3 +1522,50 @@ fn cut_carries_what_expiring_writes_superseded() {
         cut_reads_as_history(h, Cut::AsItEnds, &mut r).unwrap();
     }
 }
+
+/// spec/sync-compaction.md §2 Superseded parts: writer 0's commits arrive at a node in a random order beside the
+/// others'; one a held later commit of writer 0 supersedes (`supersede::supersedes`) is not held, and one arriving
+/// drops what it supersedes. The node reads as the join of every commit, and so alike whatever the order: dropping
+/// is a function of what arrived. Writer 0 edits few places often, so the rule fires.
+#[test]
+fn superseded_parts_change_no_read() {
+    use crdt_model::supersede::supersedes;
+    let small = Ty::Struct([(1, Ty::Register), (2, Ty::Text), (3, Ty::List(Box::new(Ty::Register))), (4, Ty::Map(Box::new(Ty::Register), Box::new(Ty::Register)))].into_iter().collect());
+    let types = [small, kitchen_sink(), Ty::Text, Ty::List(Box::new(Ty::Struct([(1, Ty::Register), (2, Ty::Text)].into_iter().collect())))];
+    let (mut fired, mut cases) = (0usize, 0usize);
+    for seed in 0..400u64 {
+        let mut r = Rng(seed | 1);
+        let ty = types[(seed % 4) as usize].clone();
+        let commits = crdt_model::gen::history_led(&mut r, &[ty], (1..=3).map(|i| Source::session(i, 0)).collect(), 3, 6, false, true, false);
+        let mine = |c: &crdt_model::gen::Commit| c.w.source == Source::session(1, 0);
+        let full = commits.iter().fold(None, |s: Option<Frag>, c| Some(match s { None => { let mut x = c.delta.clone(); x.prune(None); x } Some(mut x) => { x.join(c.delta.clone()); x } }));
+        let want = full.as_ref().and_then(|s| s.read());
+        for _ in 0..3 {
+            let mut order: Vec<usize> = (0..commits.len()).collect();
+            for k in (1..order.len()).rev() {
+                let j = r.below(k + 1);
+                order.swap(k, j);
+            }
+            let mut held: Vec<usize> = Vec::new();
+            for k in order {
+                let c = &commits[k];
+                if mine(c) {
+                    let sup = |q: usize, p: usize| commits[q].w.ts > commits[p].w.ts && supersedes(&commits[q].delta, &commits[p].delta);
+                    if held.iter().any(|&q| mine(&commits[q]) && sup(q, k)) {
+                        fired += 1;
+                        continue;
+                    }
+                    let before = held.len();
+                    held.retain(|&p| !(mine(&commits[p]) && sup(k, p)));
+                    fired += before - held.len();
+                }
+                held.push(k);
+            }
+            let got = held.iter().fold(None, |s: Option<Frag>, &k| Some(match s { None => { let mut x = commits[k].delta.clone(); x.prune(None); x } Some(mut x) => { x.join(commits[k].delta.clone()); x } }));
+            assert_eq!(got.as_ref().and_then(|s| s.read()), want, "seed {seed}");
+            cases += 1;
+        }
+    }
+    println!("superseded {fired} parts over {cases} orders");
+    assert!(fired >= cases / 4, "the rule fires: {fired} over {cases}");
+}
