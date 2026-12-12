@@ -3,6 +3,9 @@
 //! while the node lacks something they may bring:
 //! - a part a blob of it opened, missing from the held commit, on a thing held whole now (taken
 //!   out as outside the node closure, its thing entered since);
+//! - a role part a blob of it opened, missing from the held commit, on a thing followed by its
+//!   role entries alone (a stub, a blind store: a loss forgot its `secrets.0` parts), again as
+//!   each sync secret of that thing arrives;
 //! - a thing a blob of it opened a part on, held whole now, the commit neither held nor pending
 //!   (forgotten to pend again, `apply::atomic::pend_again`; thrown out as bad);
 //! - a blob of it opened short of a check (`BlobOf::unchecked`), the commit no longer pending:
@@ -32,6 +35,9 @@ use std::sync::Arc;
 pub enum Ground {
     /// A part of the held commit, missing, that a blob opened, its thing held whole.
     Part(usize),
+    /// A role part of the held commit, missing, that a blob opened, its thing followed by its
+    /// role entries alone, with how many sync secrets of it that open role sections are held.
+    Role(usize, usize),
     /// A thing held whole that a blob opened a part on, the commit neither held nor pending.
     Thing(Tid),
     /// A blob opened short of a check, the commit not pending.
@@ -59,6 +65,14 @@ pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
     let rows: Vec<(BlobId, Arc<super::BlobOf>)> = st.ix.commit_blobs.get(c).into_iter().flatten().filter_map(|b| Some((*b, st.ix.blob_parts.get(b)?.clone()))).collect();
     let pending = st.ix.pending.contains_key(c);
     let whole = |t: &Tid| crate::retention::needed::whole(st, t);
+    // a role part on a thing followed by its role entries alone (a stub, a blind store): what a
+    // loss forgot of them is taken again (spec/keys.md §15 Lost access) though the blob that
+    // carried it stays held for its other parts, opened again as each sync secret opening role
+    // sections arrives (how many are held is part of the ground)
+    let retaken = |t: &Tid, ak: &osis_base::Ak| -> Option<usize> {
+        let n = st.ix.secrets.get(t).map_or(0, |e| e.role(osis_base::Role::Sync).opening_newest_first().len());
+        (n > 0 && !crate::retention::forget::content(ak) && crate::retention::needed::takes_part(st, t, ak)).then_some(n)
+    };
     let mut owed = Owed::new();
     if !pending {
         owed.extend(rows.iter().filter(|(_, r)| r.unchecked).map(|(b, _)| Ground::Unchecked(*b)));
@@ -66,7 +80,13 @@ pub(crate) fn judge(st: &State, c: &CommitId) -> Owed {
     match st.ix.commits.get(c) {
         Some(m) => {
             let opened = rows.iter().flat_map(|(_, r)| r.parts.iter().copied());
-            owed.extend(opened.filter(|ai| m.missing(*ai) && m.view.aspects.get(*ai).is_some_and(|a| whole(&a.tid))).map(Ground::Part));
+            for (ai, a) in opened.filter(|ai| m.missing(*ai)).filter_map(|ai| Some((ai, m.view.aspects.get(ai)?))) {
+                if whole(&a.tid) {
+                    owed.insert(Ground::Part(ai));
+                } else if let Some(n) = retaken(&a.tid, &a.ak) {
+                    owed.insert(Ground::Role(ai, n));
+                }
+            }
         }
         None if !pending => owed.extend(rows.iter().flat_map(|(_, r)| r.things.iter()).filter(|t| whole(t)).map(|t| Ground::Thing(*t))),
         None => {}
@@ -218,6 +238,34 @@ mod tests {
             e.redeliver_naming(&c).is_some()
         };
         assert_eq!((named(true), named(false)), (true, false));
+    }
+
+    // spec/sync-streams.md §4 Fill order, spec/keys.md §15 Lost access (`secrets.0` taken again
+    // from the role entries): a held role commit missing its `secrets.0` part on a thing kept in
+    // a blind store, which a blob of it opened, is named while a sync secret of that thing is
+    // held, though the thing is not held whole. Fails without the role-part clause (`judge`'s `retaken`).
+    #[test]
+    fn a_role_part_missing_on_a_thing_kept_in_a_blind_store_is_named() {
+        use crate::rotation::tests::{grant, synced, target_thing};
+        let mut lp = synced(2);
+        let g = target_thing(&mut lp, 0);
+        let h = lp.peers[1].engine.tid();
+        lp.peers[0].engine.grant(&g, &h, &grant(osis_base::Role::Sync)).unwrap();
+        lp.sync_all().unwrap();
+        let e = &mut lp.peers[1].engine;
+        assert!(!e.judged(|st| crate::retention::needed::whole(st, &g)), "g kept in a blind store");
+        let k = osis_base::Ak::new("secrets.0").unwrap();
+        let (c, ai) = e.core.ix.by_aspect.get(&(g, k.clone())).into_iter().flatten().map(|x| x.1).find_map(|c| {
+            let m = e.core.ix.commits.get(&c)?;
+            m.aspect(&g, &k).filter(|ai| m.holds(*ai)).map(|ai| (c, ai))
+        }).expect("a held secrets.0 part on g");
+        let row = BlobOf { commit: c, ais: BTreeSet::from([ai]), parts: BTreeSet::from([ai]), sealed: Default::default(), copy: false, unchecked: false, salt: [0; 16], things: BTreeSet::from([g]), seal: None };
+        e.run(|tx| note_blob(tx, &BlobId([1; 32]), row)).unwrap();
+        // a loss of g forgets its `secrets.0` parts, as at a node lowered from read
+        let lost = BTreeSet::from([g]);
+        e.run(|tx| crate::retention::forget::forget(tx, crate::retention::forget::Scope::Lost(&lost), &Default::default())).unwrap();
+        assert!(e.core.ix.commits.get(&c).unwrap().missing(ai), "forgotten as never received");
+        assert!(e.redeliver_naming(&c).is_some(), "a sync secret of g held: named");
     }
 
     // The module doc (while named, what it was named for stays named for): a ground going and
