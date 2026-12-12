@@ -941,6 +941,18 @@ mod tests {
         assert!(Readings::default().deletes(&g, &ka, &Admits::Key(kb.to_bytes())), "no fork: any head key");
     }
 
+    /// Peer `h` removes `x` from `g`, its list leaving out what came before (a fork's other
+    /// side): the writer's check refuses a removed admin's lowering, so it is written past it.
+    fn counter_removal(lp: &mut LocalPeer, h: usize, g: Tid, x: Tid) {
+        let mut m = crate::Mutation::new();
+        lp.peers[h].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, x)).unwrap();
+        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
+        m.unchecked();
+        lp.peers[h].engine.core.skip_writer_rules = true;
+        lp.peers[h].commit(m).unwrap().unwrap();
+        lp.peers[h].engine.core.skip_writer_rules = false;
+    }
+
     /// Admins H (peer 1) and X (peer 2) of g (peer 0's); X removes H, every peer holding it.
     fn removed_h() -> (LocalPeer, Tid, Vec<Tid>) {
         let mut lp = synced(3);
@@ -966,14 +978,7 @@ mod tests {
         let (mut lp, g, tids) = removed_h();
         assert!(!lp.peers[1].engine.roster(&g).contains_key(&tids[1]), "H removed at H");
         lp.advance(1_000);
-        // the writer's check refuses a removed admin's lowering: written past it
-        let mut m = crate::Mutation::new();
-        lp.peers[1].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[2])).unwrap();
-        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
-        m.unchecked();
-        lp.peers[1].engine.core.skip_writer_rules = true;
-        lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        counter_removal(&mut lp, 1, g, tids[2]);
         let e = &mut lp.peers[1].engine;
         let r = e.roster(&g);
         assert!(r.contains_key(&tids[1]) && !r.contains_key(&tids[2]), "H sides with its own removal: {r:?}");
@@ -1004,13 +1009,7 @@ mod tests {
         lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
         lp.sync_all().unwrap();
         lp.advance(1_000);
-        let mut m = crate::Mutation::new();
-        lp.peers[1].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[2])).unwrap();
-        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
-        m.unchecked();
-        lp.peers[1].engine.core.skip_writer_rules = true;
-        lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        counter_removal(&mut lp, 1, g, tids[2]);
         lp.sync_all().unwrap();
         let no_side = |e: &crate::engine::Engine| e.forks(64).0.iter().any(|d| d.target == g && d.side.is_none());
         let e = &mut lp.peers[0].engine;
@@ -1043,13 +1042,7 @@ mod tests {
             lp.advance(1_000);
             lp.peers[x].engine.lower(&g, &Lowering { holder: tids[h], new: None, retain: None }).unwrap();
             lp.advance(1_000);
-            let mut m = crate::Mutation::new();
-            lp.peers[h].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[x])).unwrap();
-            m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
-            m.unchecked();
-            lp.peers[h].engine.core.skip_writer_rules = true;
-            lp.peers[h].commit(m).unwrap().unwrap();
-            lp.peers[h].engine.core.skip_writer_rules = false;
+            counter_removal(lp, h, g, tids[x]);
             lp.sync_all().unwrap();
             lp.peers[0].engine.core.forks_reaching(&g).len()
         };
@@ -1079,13 +1072,7 @@ mod tests {
         lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
         lp.sync_all().unwrap();
         lp.advance(1_000);
-        let mut m = crate::Mutation::new();
-        lp.peers[1].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[2])).unwrap();
-        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
-        m.unchecked();
-        lp.peers[1].engine.core.skip_writer_rules = true;
-        lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        counter_removal(&mut lp, 1, g, tids[2]);
         lp.sync_all().unwrap();
         lp.advance(1_000);
         lp.peers[2].engine.lower(&g, &Lowering { holder: tids[3], new: None, retain: None }).unwrap();
@@ -1120,13 +1107,7 @@ mod tests {
         lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
         lp.sync_all().unwrap();
         lp.advance(1_000);
-        let mut m = crate::Mutation::new();
-        lp.peers[1].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[2])).unwrap();
-        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
-        m.unchecked();
-        lp.peers[1].engine.core.skip_writer_rules = true;
-        lp.peers[1].commit(m).unwrap().unwrap();
-        lp.peers[1].engine.core.skip_writer_rules = false;
+        counter_removal(&mut lp, 1, g, tids[2]);
         lp.sync_all().unwrap();
         assert_eq!(crate::rotation::role_here(&lp.peers[3].engine.core, &g), Some(Role::Read), "peer 3 reads g on X's side");
         lp.advance(1_000);
