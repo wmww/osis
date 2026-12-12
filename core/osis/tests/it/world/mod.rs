@@ -138,7 +138,7 @@ pub struct World {
     joined: usize,
     /// Nodes back online or started again since the last quiet (`quiet`, `BACK_MS`).
     back: BTreeSet<usize>,
-    /// Bytes were lost since the last quiet (`lose`): a join may wait a redial.
+    /// Bytes were lost since the last quiet (`lose`): a join or a catch-up may wait a redial more.
     lossy: bool,
 }
 
@@ -310,7 +310,8 @@ impl World {
             let things: Vec<Tid> = self.log.roles.keys().copied().filter(|t| !self.log.forks.contains_key(t) && !removed(t) && self.readers(t).contains(&i) && self.reached(t, i)).collect();
             for t in things {
                 let ms = self.net.drive(db.wait_synced(osis::SyncScope::Thing(t))).1;
-                assert!(ms <= BACK_MS, "node {i}, back, caught up on {t} in {ms} ms, past {BACK_MS}");
+                let bound = BACK_MS + if self.lossy { osis::internals::REDIAL_MS } else { 0 };
+                assert!(ms <= bound, "node {i}, back, caught up on {t} in {ms} ms, past {bound}");
             }
         }
         self.lossy = false;
@@ -366,6 +367,8 @@ impl World {
         }
         for i in 0..self.nodes.len() {
             self.expect(i, move |k| matches!(k, N::Fork(f) if f.target.0 == t));
+            // Interim (issues/removed-node-told-stranded.md): stranded by the other side's rotation
+            self.expect(i, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
         }
         self.remove(a, t, b)?;
         self.remove(b, t, a)?;
