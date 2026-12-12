@@ -243,7 +243,12 @@ pub fn dispatch(cli: Cli, store: Option<Store>, stdin: &mut dyn BufRead, out: &m
             out.flush()?;
             let mut line = String::new();
             stdin.read_line(&mut line)?;
-            race_until(None, join.finish(&line.parse()?)).ok_or_else(|| anyhow::anyhow!("pairing did not finish"))??.0
+            within(crate::wait_bound(&g)?, join.finish(&line.parse()?))
+                .map_err(|e| match e {
+                    Error::Network(_) => exit(6, "pairing did not finish: no node of the account was reached in time"),
+                    e => e.into(),
+                })?
+                .0
         }
         c => open(&sel, &g, network(c), !matches!(c, Cmd::Inspect(_) | Cmd::Serve { .. }))?,
     };

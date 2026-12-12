@@ -894,11 +894,9 @@ fn each_wait_on_an_unreachable_node_ends_at_its_timeout() {
 }
 
 // notes/cli.md Futures: `pair join` ends at its `--timeout` when no node of the account is
-// reachable, as every wait does, and the offering node lists no node that never came. The offer
-// is made and answered in this process, by a node that never runs sync.
-#[test]
-#[ignore = "issues/pair-join-unbounded.md"]
-fn pair_join_with_the_account_unreachable_ends_at_its_timeout() {
+// reachable, as every wait does. The offer is made and answered in this process, by a node that
+// never runs sync: the count of its account's nodes after.
+fn pair_join_unreached() -> usize {
     let first = S::mem();
     let db = osis::internals::open(osis::internals::Opening::at(first.sel.clone())).unwrap();
     let account = osis_account::Account::of(&db).unwrap().unwrap();
@@ -921,5 +919,17 @@ fn pair_join_with_the_account_unreachable_ends_at_its_timeout() {
     std::io::Write::write_all(&mut in_w, format!("{reply}\n").as_bytes()).unwrap();
     let code = rx.recv_timeout(std::time::Duration::from_secs(60)).ok();
     assert_eq!(code, Some(6), "pair join past its timeout");
-    assert_eq!(account.nodes(&db).unwrap().len(), 1, "no node that never came");
+    account.nodes(&db).unwrap().len()
+}
+
+#[test]
+fn pair_join_with_the_account_unreachable_ends_at_its_timeout() {
+    pair_join_unreached();
+}
+
+/// A pairing that never finished leaves no node in the account's list.
+#[test]
+#[ignore = "issues/pair-unfinished-leaves-a-node.md"]
+fn a_pairing_never_finished_lists_no_node() {
+    assert_eq!(pair_join_unreached(), 1, "no node that never came");
 }

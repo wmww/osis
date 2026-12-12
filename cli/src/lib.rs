@@ -190,7 +190,7 @@ fn app_config(g: &Global) -> AppConfig {
 }
 
 /// The `--timeout` bound of a call that waits on other nodes (default 30 s; `0`: none).
-fn wait_bound(g: &Global) -> anyhow::Result<Option<Duration>> {
+pub(crate) fn wait_bound(g: &Global) -> anyhow::Result<Option<Duration>> {
     timeout_of(g, Some(DEFAULT_WAIT))
 }
 
