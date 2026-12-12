@@ -246,7 +246,7 @@ pub fn play(w: &mut World, s: &Step) {
         }
         Step::Offline(i) => w.online(i, false),
         Step::Restart(i) => w.restart(i),
-        Step::Lose(i) => w.net.lose_next_bytes_to(w.nodes[i].fab_index()),
+        Step::Lose(i) => w.lose(i),
         Step::Device(i, n, f) => w.run_failing(i, n, f),
         Step::Advance(ms) => w.net.advance(ms),
         Step::Run => w.run(),

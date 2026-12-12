@@ -136,7 +136,20 @@ pub struct World {
     /// Each node's home, which every other node reads (`new`): outside the log.
     pub homes: Vec<Tid>,
     joined: usize,
+    /// Nodes back online or started again since the last quiet (`quiet`, `BACK_MS`).
+    back: BTreeSet<usize>,
+    /// Bytes were lost since the last quiet (`lose`): a join may wait a redial.
+    lossy: bool,
 }
+
+/// How long a join (`redeem`) may take, in simulated time (`ManualNet::drive`): deliveries take
+/// none, so it is all waits on timers, and a join to a sharer it reaches waits on none. Interim
+/// (issues/join-through-shared-node-slow.md): one redial pause.
+const JOIN_MS: u64 = osis::internals::REDIAL_MS;
+/// How long a node back (online again, or started again) may take to catch up on what it reads
+/// (`wait_synced`): its peers that dial it, or it them, find each other at the next redial,
+/// `REDIAL_MS` after the last.
+const BACK_MS: u64 = osis::internals::REDIAL_MS;
 
 impl World {
     /// `n` nodes, each a contact of every other (`strangers`, then `contact` both ways for each
@@ -157,7 +170,7 @@ impl World {
     pub fn strangers(seed: u64, n: usize) -> World {
         let clock = crate::common::clock();
         let net = ManualNet::new(clock.clone());
-        let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0 };
+        let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0, back: BTreeSet::new(), lossy: false };
         for i in 0..n {
             w.join(osis::internals::base::testenv::seed_at(&[seed, i as u64]));
         }
@@ -287,6 +300,19 @@ impl World {
         for i in 0..self.nodes.len() {
             self.online(i, true);
         }
+        // each node back catches up within its bound on each unforked thing it reads, reached
+        for i in std::mem::take(&mut self.back) {
+            let Some(db) = self.nodes[i].db.clone() else { continue };
+            // Interim (issues/wait-synced-after-a-removal-away.md): not on a thing a node was
+            // removed from or lowered on, since granted again or not
+            let removed = |t: &Tid| self.log.removed.get(t).is_some_and(|r| !r.is_empty()) || self.log.regranted.contains(t);
+            let things: Vec<Tid> = self.log.roles.keys().copied().filter(|t| !self.log.forks.contains_key(t) && !removed(t) && self.readers(t).contains(&i) && self.reached(t, i)).collect();
+            for t in things {
+                let ms = self.net.drive(db.wait_synced(osis::SyncScope::Thing(t))).1;
+                assert!(ms <= BACK_MS, "node {i}, back, caught up on {t} in {ms} ms, past {BACK_MS}");
+            }
+        }
+        self.lossy = false;
         self.run();
         // a second round: what one node's settle wrote reaches the others
         self.run();
@@ -395,6 +421,9 @@ impl World {
     }
 
     pub fn online(&mut self, i: usize, on: bool) {
+        if on && !self.nodes[i].online && self.nodes[i].db.is_some() {
+            self.back.insert(i);
+        }
         self.nodes[i].online = on;
         self.net.set_online(self.nodes[i].fab, on);
     }
@@ -411,6 +440,9 @@ impl World {
     }
 
     fn reopen(&mut self, i: usize, power_lost: bool) {
+        if self.nodes[i].online {
+            self.back.insert(i);
+        }
         self.net.set_online(self.nodes[i].fab, false);
         let db = self.nodes[i].db.take().expect("node is up");
         if power_lost {
@@ -457,6 +489,12 @@ impl World {
             Fault::Fail | Fault::Unsynced if !fired => {}
             _ => self.power_loss(i),
         }
+    }
+
+    /// The next bytes delivered to node `i` are lost, their connection cut.
+    pub fn lose(&mut self, i: usize) {
+        self.lossy = true;
+        self.net.lose_next_bytes_to(self.nodes[i].fab);
     }
 
     /// Node `i`'s wall clock `ms` off the world's from now on (a restart keeps it).
@@ -540,18 +578,14 @@ impl World {
     fn redeem(&mut self, link: &osis::Link, t: Tid, i: usize, j: usize) -> osis::Result<()> {
         let joiner = self.party(j);
         let db = self.db(j).clone();
-        let mut f = std::pin::pin!(db.redeem(link, joiner));
-        for _ in 0..20 {
-            if let std::task::Poll::Ready(r) = f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
-                match r {
-                    Ok(_) => self.log.handed.insert((t, i, j)) | self.log.held.insert((t, j)),
-                    Err(_) => self.log.handed.remove(&(t, i, j)),
-                };
-                return r.map(drop);
-            }
-            self.run();
-        }
-        panic!("redeem by node {j} of {t} did not resolve");
+        let (r, ms) = self.net.drive(db.redeem(link, joiner));
+        let bound = JOIN_MS + if self.lossy { osis::internals::REDIAL_MS } else { 0 };
+        assert!(ms <= bound, "node {j} joined {t} by node {i}'s locator in {ms} ms, past {bound}");
+        match r {
+            Ok(_) => self.log.handed.insert((t, i, j)) | self.log.held.insert((t, j)),
+            Err(_) => self.log.handed.remove(&(t, i, j)),
+        };
+        r.map(drop)
     }
 
     /// Node `i` drops its node thing's strong to `t`: it holds `t` no more, whatever its role.

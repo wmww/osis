@@ -317,6 +317,41 @@ fn a_removal_and_a_clear_bind_every_node_receiving_them() {
     }
 }
 
+// A join to a sharer already connected waits on no timer: node 1, holding t in a blind store
+// from node 0, redeems node 0's locator of u at once (`ManualNet::drive`: no simulated time).
+#[test]
+#[ignore = "issues/join-through-shared-node-slow.md"]
+fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
+    let mut w = World::new(31, 2);
+    let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
+    w.share(0, t, 1, Role::Sync).unwrap();
+    w.grant(0, u, 1, Role::Read, GrantOpts::default()).unwrap();
+    let link = w.db(0).locator(u).unwrap();
+    let db = w.db(1).clone();
+    let (r, ms) = w.net.drive(db.redeem(&link, w.party(1)));
+    assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
+}
+
+// spec/sync-status.md §3: an admin that removed a reader and lowered a writer to sync while
+// away, back, is synced on the thing within a redial pause: the store keeping it in a blind
+// store holds its commits.
+#[test]
+#[ignore = "issues/wait-synced-after-a-removal-away.md"]
+fn an_admin_back_from_removing_away_is_synced_within_a_redial() {
+    let mut w = World::new(12, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.quiet();
+    w.online(0, false);
+    w.remove(0, t, 1).unwrap();
+    w.lower(0, t, 2, Some(Role::Sync)).unwrap();
+    w.online(0, true);
+    let db = w.db(0).clone();
+    let (r, ms) = w.net.drive(db.wait_synced(osis::SyncScope::Thing(t)));
+    assert!(r.is_ok() && ms <= osis::internals::REDIAL_MS, "{r:?} in {ms} ms");
+}
+
 // promise: offline-operations
 // A node with no peer online mints, grants, writes, clears, makes a locator, removes a reader and
 // lowers a writer to sync; once its peers are reached, each reads what was done.

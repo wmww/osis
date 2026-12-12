@@ -859,3 +859,67 @@ fn expiry_admin_and_splice_commands() {
     assert_eq!(s.code(&["op", &schema, "t:made.0", "", "splice"]), 2, "a range");
 }
 
+
+/// `args` on `s` in a thread: its exit code and stderr, or `None` if it has not returned within
+/// a minute (a wait its `--timeout` does not bound hangs the test no longer than that).
+fn bounded(s: &S, args: &[&str], stdin: &str) -> Option<(i32, String)> {
+    let (sel, pre) = (s.sel.clone(), s.pre.clone());
+    let args: Vec<String> = args.iter().map(|a| a.to_string()).collect();
+    let stdin = stdin.to_string();
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let o = S { sel, pre }.call(&args.iter().map(String::as_str).collect::<Vec<_>>(), &stdin);
+        let _ = tx.send((o.code, o.err));
+    });
+    rx.recv_timeout(std::time::Duration::from_secs(60)).ok()
+}
+
+// notes/cli.md Futures: every command that waits on another node ends at its `--timeout` with
+// exit 6 when no node it needs is reachable: here each link's sharer is a store no process
+// serves.
+#[test]
+fn each_wait_on_an_unreachable_node_ends_at_its_timeout() {
+    let them = S::mem();
+    let t = them.thing();
+    let link = them.ok(&["link", "make", &t, "read"]).line().to_string();
+    let contact = them.ok(&["contact", "link"]).line().to_string();
+    let c = them.ok(&["chat", "create", "--name", "room"]).line().to_string();
+    let chat = them.ok(&["chat", "link", &c]).line().to_string();
+    let me = S::mem();
+    let mine = me.thing();
+    for args in [&["link", "redeem", &link][..], &["contact", "add", &contact], &["chat", "join", &chat], &["grant", &mine, "public", "read"]] {
+        let o = bounded(&me, &[&["--timeout", "1s"][..], args].concat(), "");
+        assert!(matches!(o, Some((6, _))), "{args:?}: {o:?}");
+    }
+}
+
+// notes/cli.md Futures: `pair join` ends at its `--timeout` when no node of the account is
+// reachable, as every wait does, and the offering node lists no node that never came. The offer
+// is made and answered in this process, by a node that never runs sync.
+#[test]
+#[ignore = "issues/pair-join-unbounded.md"]
+fn pair_join_with_the_account_unreachable_ends_at_its_timeout() {
+    let first = S::mem();
+    let db = osis::internals::open(osis::internals::Opening::at(first.sel.clone())).unwrap();
+    let account = osis_account::Account::of(&db).unwrap().unwrap();
+    let offering = account.offer_pairing(&db).unwrap();
+    let d = tmp("pairjoin");
+    let joiner = S::dir(&d);
+    let (mut out_r, out_w) = std::io::pipe().unwrap();
+    let (in_r, mut in_w) = std::io::pipe().unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let (sel, offer) = (joiner.sel.clone(), offering.offer().to_string());
+    std::thread::spawn(move || {
+        let (mut out_w, mut e) = (out_w, Vec::new());
+        let mut i = std::io::BufReader::new(in_r);
+        let code = run(["osis", "--no-lan", "--timeout", "1s", "pair", "join", &offer], Some(sel), Io { stdin: &mut i, stdout: &mut out_w, stderr: &mut e, tty: false });
+        let _ = tx.send(code);
+    });
+    let mut request = String::new();
+    std::io::BufRead::read_line(&mut std::io::BufReader::new(&mut out_r), &mut request).unwrap();
+    let (_, reply) = offering.accept(&db, &request.trim().parse().unwrap()).unwrap();
+    std::io::Write::write_all(&mut in_w, format!("{reply}\n").as_bytes()).unwrap();
+    let code = rx.recv_timeout(std::time::Duration::from_secs(60)).ok();
+    assert_eq!(code, Some(6), "pair join past its timeout");
+    assert_eq!(account.nodes(&db).unwrap().len(), 1, "no node that never came");
+}

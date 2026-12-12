@@ -6,6 +6,7 @@ use osis_engine::Engine;
 
 pub use crate::commits::COMMIT_PAGE;
 pub use osis_sync::types::FOLLOW_LINK_MS;
+pub use osis_sync::driver::dials::REDIAL_MS;
 pub use crate::value_type::of_schema;
 pub use osis_base::{Clock, CommitId as RawCommitId, CreationRecord, ManualClock, Ts};
 pub use osis_base::costs;

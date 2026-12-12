@@ -600,6 +600,22 @@ impl ManualNet {
         self.check_notified();
     }
 
+    /// Delivers one input or wake at a time until `f` is ready, and how long that took in
+    /// simulated time (wakes move the clock; deliveries take none). Panics if no wake within an
+    /// hour moves it on, or as `run` at a storm or a notification its test does not expect.
+    pub fn drive<T>(&self, f: impl std::future::Future<Output = T>) -> (T, u64) {
+        let mut f = std::pin::pin!(f);
+        let start = lock(&self.0).clock.now_wall_ms();
+        loop {
+            if let std::task::Poll::Ready(r) = f.as_mut().poll(&mut std::task::Context::from_waker(std::task::Waker::noop())) {
+                self.check_notified();
+                return (r, lock(&self.0).clock.now_wall_ms().0.saturating_sub(start.0));
+            }
+            let horizon = Time(lock(&self.0).clock.now_wall_ms().0.saturating_add(MANUAL_HORIZON_MS));
+            assert!(self.until(horizon, false, true), "manual net: a call waits on nothing due within an hour");
+        }
+    }
+
     /// From now on, notifications of node thing `node` of a kind `f` takes are expected: every
     /// other one a node on this network fires fails the next `run` or `advance`. A notification
     /// reports a problem (notes/notifications-design.md), so an honest run fires none but those
