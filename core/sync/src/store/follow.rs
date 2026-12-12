@@ -433,11 +433,6 @@ impl Follow {
 }
 
 impl Follow {
-    /// Tests: the entries of S parked under S's read secrets.
-    pub fn parked_for(&self, s: &Unit) -> Vec<BlobId> {
-        self.parked.under.get(&Awaits::Sync(*s)).into_iter().flatten().map(|k| k.1).collect()
-    }
-
     /// Brings `parked` to `parks`' verdicts on what moved. Whether an entry was parked anew.
     fn settle_parks(&mut self, engine: &mut Engine, store: &Store) -> Result<bool> {
         let mut moved = false;

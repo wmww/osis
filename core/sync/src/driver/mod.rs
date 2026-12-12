@@ -338,13 +338,6 @@ impl Node {
         &self.read
     }
 
-    /// Tests only: the entries of S parked to open again as S's read secrets move
-    /// (`store::Follow::parks`).
-    #[doc(hidden)]
-    pub fn parked_for(&self, s: &Unit) -> Vec<osis_base::BlobId> {
-        self.driver.store.parked_for(s)
-    }
-
     /// Tests only: connection `c`'s session.
     #[doc(hidden)]
     pub fn session(&self, c: ConnId) -> Option<&Session> {
