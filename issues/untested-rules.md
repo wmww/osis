@@ -62,6 +62,7 @@ Plants (timeline.rs, graph.rs, types.rs, paths/walk.rs) that fail no osis-perm, 
   - `retention/mod.rs`: `tx.core.mintings(&a.tid).nth(1).is_some()` as `false`; `history::permanent(core, &m.header, a)` as `false`; `m.header.aspects.get(ai).is_some_and(|a| a.ak.signal())` as `true`.
   - `retention/snapshot.rs`: `live_part(tx.core, &x.1, ai)` as `true`; `m.valid_at(ai)` as `true`; `x.1 != *c` as `true`; `h.kind.has_own_writes()` as `true`.
   - `retention/purge.rs`: `!crate::apply::copies::snapshot_valid(tx.core, &s, tid, ak)` as `false`; `self.wide.is_empty()` as `false`; `on(tx.core, &a.tid)` as `true`; `writes_of(&m.header, &c, ai).is_empty()` as `false`.
+  - `retention/pending.rs` `stripped_joined`: the purges of a part joined stripped that no held request drops now judged again (`rejudge_purges`) dropped: a purge falling while the part waits, then the part joining.
   - `retention/compact.rs`: `s != c` as `s == c`; `level - 1` as `level`.
   - `retention/freed.rs`: `refs.blobs.contains(&l.blob)` as `false`; `done.is_empty()` as `false`.
   - `retention/bounds.rs`: `last > k` as `true`; `m.aspect(tid, ak).is_some_and(|ai| !m.body_gone(ai) && !m.missing(ai) && m.valid_at(ai))` as `true`; in `engine/reads.rs` (`Reads::replaced_at` for `Tx`) `crate::retention::leaving::dating_due(self.core, tid, ak)` as `false`.

@@ -117,12 +117,10 @@ fn entries_of(h: &Header, id: &CommitId, ai: usize, d: &Decoded) -> Vec<Addendum
     es
 }
 
-/// Indexes what commit `id` (at `point`) says as an addendum (`Indexes::addenda`); its things
-/// get judged again.
+/// Indexes what commit `id` (at `point`) says as an addendum (`Indexes::addenda`).
 pub(crate) fn index_addenda(core: &mut Core, point: Point, parts: &AddendaParts) {
     for (t, es) in &parts.0 {
         set_addendum(core, *t, point.commit, Some(Addendum { point, entries: es.clone() }));
-        core.stale_things.insert(*t);
     }
 }
 
@@ -152,7 +150,6 @@ pub(crate) fn forget_addendum_body(core: &mut Core, id: &CommitId, tid: &Tid) {
     if let Some(a) = core.ix.addenda.get(&(*tid, *id)).filter(|a| !a.entries.is_empty()) {
         let point = a.point;
         set_addendum(core, *tid, *id, Some(Addendum { point, entries: Vec::new() }));
-        core.stale_things.insert(*tid);
     }
 }
 
@@ -161,9 +158,7 @@ pub(crate) fn forget_addendum_body(core: &mut Core, id: &CommitId, tid: &Tid) {
 /// stays as judged.
 pub(crate) fn forget_addenda(core: &mut Core, id: &CommitId, aspects: &[crate::engine::AspectView]) {
     for a in aspects.iter().filter(|a| ct::is_addenda(a.ak.as_str())) {
-        if set_addendum(core, a.tid, *id, None).is_some_and(|x| !x.entries.is_empty()) {
-            core.stale_things.insert(a.tid);
-        }
+        set_addendum(core, a.tid, *id, None);
     }
 }
 
@@ -417,7 +412,6 @@ pub(crate) fn add_role_commit(core: &mut Core, h: &View, path: &osis_commit::Pat
 
 /// `add_role_commit` short of giving it to the walk: a batch's, which gives its changes at its end.
 pub(crate) fn hold_role_commit(core: &mut Core, h: &View, path: &osis_commit::Paths, id: &CommitId, parts: &PermParts) {
-    core.stale_commits.insert(*id);
     for (ai, es) in &parts.grants {
         if let Some(a) = h.aspects.get(*ai)
             && grant_ak(a.ak.as_str())
@@ -794,7 +788,6 @@ fn entry_maps(f: &Fragment) -> Option<Vec<(u64, &osis_crdt::Map)>> {
 /// commit. The commit's reading moves with them (`reading`): touched, the caller giving it to the walk.
 pub(crate) fn note_required(core: &mut Core, h: &Header, id: &CommitId, read: &super::PartsRead<'_>) {
     let parts = read.all();
-    core.stale_commits.insert(*id);
     core.ix.held.touch_commit(*id);
     for (ai, d) in parts {
         let own = crate::engine::Owned::of(h, id, *ai);
@@ -1111,8 +1104,8 @@ pub(crate) fn rejudge_all(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<
     }
 }
 
-/// The first held commit whose flags differ from what judging it now gives (decodes every
-/// header). Debug builds check it at the end of an engine's history (`Engine::checked_verdicts`)
+/// The first held commit whose flags, or a request's grades its purges were judged by, differ
+/// from what judging it now gives (decodes every header). Debug builds check it at the end of an engine's history (`Engine::checked_verdicts`)
 /// and after an open from the persisted index (every input of a judgment that comes from a body
 /// is persisted with the flag, `index::meta_row`).
 pub(crate) fn misjudged(core: &Core) -> Option<String> {
@@ -1121,6 +1114,13 @@ pub(crate) fn misjudged(core: &Core) -> Option<String> {
 
 fn misjudged_one(core: &Core, id: &CommitId, m: &Meta) -> Option<String> {
     let h = &m.header;
+    // a request's purges were last judged by its grades now (`retention::purge::Rights`)
+    if m.view.purges {
+        let now = crate::retention::purge::grades(core, h, id);
+        if now != m.rights() {
+            return Some(format!("purge rights of {id:?} by {}: {:?} acted on, {now:?} now", h.author, m.rights()));
+        }
+    }
     let now = parts_valid(core, h, &m.view, id);
     (now != m.valid()).then(|| {
         let parts: Vec<_> = h.aspects.iter().zip(m.valid().iter().zip(&now)).filter(|(_, (a, b))| a != b).map(|(x, (a, _))| (x.tid, x.ak.as_str(), *a)).collect();
@@ -1139,20 +1139,6 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
     let mut secrets_flips: Vec<(CommitId, usize, bool)> = Vec::new();
     let mut keyset_flips: BTreeSet<Tid> = BTreeSet::new();
     let mut rotation_flips: Vec<(CommitId, Tid, bool)> = Vec::new();
-    let things = std::mem::take(&mut tx.core.stale_things);
-    let authors = std::mem::take(&mut tx.core.stale_authors);
-    let under = std::mem::take(&mut tx.core.stale_under);
-    // every commit whose walk verdicts moved is read by the walk as now: each input of `reading`
-    // touches where it moves (debug builds; once per pass, so the check costs what moved)
-    #[cfg(debug_assertions)]
-    {
-        let behind = tx.core.walk_behind(tx.core.stale_commits.iter());
-        debug_assert!(behind.is_none(), "the walk reads behind an input of {behind:?}");
-    }
-    let explicit = std::mem::take(&mut tx.core.stale_commits);
-    // the commits whose author's role may have moved on a thing they write: their requests'
-    // rights with it
-    let authored: BTreeSet<CommitId> = tx.core.authored_under(&under, &authors).collect();
     let judge_span = osis_base::costs::span("rejudge: judge");
     let Some(mut t) = tx.core.tables.validity.take() else { return Ok(Vec::new()) };
     let due = t.due(tx, |tx, k| tx.core.ix.commits.contains_key(k), |tx, k| judge(crate::engine::judge::Judge::of(tx).st(), k), |tx, k, v| tx.core.ix.commits.get(k).is_none_or(|m| m.valid() == v.as_slice()));
@@ -1233,13 +1219,10 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
                     super::atomic::rebuild(tx, tid, ak)
                 })?;
             }
-            // a request's right rests on its authors' roles as a write's validity does
-            // (spec/history.md §2): the requests among the commits re-judged
-            for (tid, ak) in crate::retention::purged_aspects(tx, &things, authored.iter().chain(&explicit))? {
-                crate::retention::rejudge_purges(tx, &tid, &ak, &mut flipped)?;
-            }
         }
-        Ok(())
+        // a request's right rests on its authors' roles as a write's validity does
+        // (spec/history.md §2): the purge rights table, after the flags it reads
+        crate::retention::purge::settle_rights(tx, rebuild, &mut flipped)
     })?;
     // memory parts turned valid may supersede held ones (spec/sync-compaction.md §2): after the rebuilds,
     // as a cover's keep bound reads the state (`bounds::part_keep`)

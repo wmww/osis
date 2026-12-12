@@ -60,7 +60,7 @@ pub(crate) use snapshot::write_snapshot;
 pub(crate) use replace::settle_none;
 pub(crate) use pending::{carries_gone, verify_waiting, emptied, forget_joined_leftovers, forget_waiting_leftovers, pending_drops, pending_expired, stripped_joined, take_parts, waiting_stripped};
 use pending::strip_pending;
-pub(crate) use purge::{check_request, known_purged, lasting, note_requests, purged_aspects, purged_by, rejudge_purges, requests_resting_on};
+pub(crate) use purge::{check_request, known_purged, lasting, note_requests, purged_by, rejudge_purges, requests_resting_on};
 pub(crate) use snapshot::covered;
 pub(crate) use bounds::{Killed, mark_killed, mark_bounded};
 
@@ -499,8 +499,6 @@ pub(super) fn reopen_in(tx: &mut Tx<'_>, c: &CommitId, m: &mut crate::engine::Me
     tx.core.touch();
     m.set_hold(ai, Hold::Missing(Missing::Plain));
     crate::apply::unjudge_part(tx.core, c, ai);
-    // those are inputs of its judgment (`validity::rejudge_all` judges it again)
-    tx.core.stale_commits.insert(*c);
 }
 
 /// Held part `ai` of `c` leaves the state for its commit's pending copy (`apply::atomic::wait_again`,
@@ -526,14 +524,13 @@ pub(super) fn drop_missing_invalid(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> 
 }
 
 /// Dropped part `ai` of `c` is dropped for `why` in place, keeping the judgments its body made
-/// (`Dropped::role`); judged again (`stale_commits`).
+/// (`Dropped::role`).
 pub(crate) fn drop_again(tx: &mut Tx<'_>, c: &CommitId, ai: usize, why: DropFor) -> Result<()> {
     let Some(mut m) = tx.core.ix.commits.get(c).cloned() else { return Ok(()) };
     let view = m.view.clone();
     let Some(d) = m.dropped_mut(ai).filter(|d| d.why != why) else { return Ok(()) };
     tx.core.touch();
     *d = Dropped { why, role: d.role, keysets: std::mem::take(&mut d.keysets), ..Dropped::default() };
-    tx.core.stale_commits.insert(*c);
     tx.in_class(view.memory, |tx| tx.put_meta_record(c, m))
 }
 
@@ -964,7 +961,6 @@ fn unstrip(tx: &mut Tx<'_>, c: &CommitId, ai: usize, kept: bool) -> Result<()> {
     // a memory commit stays known while the part is to come back (`drops`); a copy
     // joining makes way itself (`kept` false)
     m.set_hold(ai, Hold::Missing(if kept && m.view.memory { Missing::ToFetch } else { Missing::Plain }));
-    tx.core.stale_commits.insert(*c);
     if let Some(blob) = tx.get_commit(c)? {
         tx.put_commit(c, &blob, &m, Shred::No, None)?;
     }

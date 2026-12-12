@@ -293,8 +293,8 @@ pub(crate) fn forget_waiting_leftovers(tx: &mut Tx<'_>, id: &CommitId) -> Result
 }
 
 /// The parts of commit `id` just joined from their leftovers (`strip_purged`: aspect, fragment):
-/// gone as a purge leaves an applied part, the leftover their body. A purge that fell
-/// while they waited is judged again next (`rejudge_purges`).
+/// gone as a purge leaves an applied part, the leftover their body. One no held request drops
+/// now (a purge that fell while it waited) has its aspect's purges judged again (`rejudge_purges`).
 pub(crate) fn stripped_joined(tx: &mut Tx<'_>, id: &CommitId, joined: &[(usize, Decoded)], changed: &mut BTreeSet<(Tid, Ak)>) -> Result<()> {
     let ais: BTreeSet<usize> = joined.iter().map(|x| x.0).collect();
     for ai in ais {
@@ -316,7 +316,7 @@ pub(crate) fn stripped_joined(tx: &mut Tx<'_>, id: &CommitId, joined: &[(usize, 
         if let Some(a) = h.aspects.get(ai)
             && !known_purged(&mut Judge::of(tx), &h, id, ai)?
         {
-            tx.core.stale_things.insert(a.tid);
+            super::rejudge_purges(tx, &a.tid, &a.ak, changed)?;
         }
     }
     Ok(())

@@ -142,7 +142,6 @@ fn unindex(tx: &mut Tx<'_>, id: &CommitId, marks: bool) -> Result<()> {
     super::validity::forget_reads(core, id);
     // perm reads nothing of a commit not held: its grant writes
     core.ix.held.remove(id);
-    core.stale_commits.remove(id);
     if void {
         tx.txn.remove_local(&[records::VOID, &id.0[..]].concat(), Shred::No)?;
     }

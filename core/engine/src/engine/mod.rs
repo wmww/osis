@@ -853,7 +853,6 @@ pub(crate) struct CoreMark {
     died: usize,
     /// `wrote_on`'s length: a write undone owes no holding.
     wrote_on: usize,
-    stale: (BTreeSet<Tid>, BTreeSet<Tid>, BTreeSet<Tid>, BTreeSet<CommitId>),
     batched: Option<BTreeMap<(Tid, Ak), Batched>>,
     /// `fallen`: a snapshot a rolled-back flip owed is owed no more.
     fallen: BTreeSet<(Tid, Ak)>,
@@ -1009,18 +1008,9 @@ pub struct Core {
     /// The reading-only budget's refusals, and the followed waits of held parts' write epochs and
     /// of untaken secrets (`apply::Waits`).
     pub(crate) waits: crate::apply::Waits,
-    /// What purge requests' rights may have changed for since the last `rejudge_all`
-    /// (`retention::purged_aspects`), by hand: things whose timeline or addenda changed, commits
-    /// whose walk verdicts or other inputs moved, and the commits on `stale_under` by
-    /// `stale_authors`. Validity is a table (`apply::validity::Table`), these are not
-    /// (notes/verdicts-design.md, Left).
-    pub stale_things: BTreeSet<Tid>,
-    pub stale_authors: BTreeSet<Tid>,
     /// Whether this node answers removals with addenda (tests: an oracle checking that reads
     /// are a function of the received commits turns it off, `Engine::write_addenda`).
     pub addenda_on: bool,
-    pub stale_under: BTreeSet<Tid>,
-    pub stale_commits: BTreeSet<CommitId>,
     pub events: Events,
     /// States the running transaction wrote (dropped from the cache on rollback).
     pub written: Vec<(Tid, Ak)>,
@@ -1625,24 +1615,7 @@ impl Core {
         self.judge_gives(ops.iter().copied());
         let unmakings = c.walk.parts.iter().filter(|w| self.ix.commits.get(&w.0).and_then(|m| m.header.aspects.get(w.1 as usize)).is_some_and(|a| crate::apply::validity::unmaking(self, &w.0, a))).map(|w| w.0);
         let moved: BTreeSet<CommitId> = ops.iter().copied().chain(unmakings).chain(c.reached.iter().map(|w| w.0)).collect();
-        self.timelines.verdicts_moved(moved.iter().copied());
-        // a request among them is judged again for its purges (`rejudge_once`)
-        self.stale_commits.extend(moved);
-        let below = self.ix.held.below(&c.created);
-        self.stale_things.extend(below);
-        let holders: BTreeSet<Tid> = c.grants().map(|p| p.0).chain(c.created.iter().copied()).collect();
-        let targets: BTreeSet<Tid> = c.grants().map(|p| p.1).chain(c.created.iter().copied()).collect();
-        let moved = self.ix.held.upstream(&holders);
-        let under = self.ix.held.reach(&targets);
-        // what rests on a thing's roles besides validity (`rejudge_once` reads it for purges)
-        self.stale_authors.extend(moved);
-        self.stale_under.extend(under);
-    }
-
-    /// The commits on `under` by `authors` (`rejudge_once`): O(the things and their authors), not
-    /// their product.
-    pub(crate) fn authored_under<'a>(&'a self, under: &'a BTreeSet<Tid>, authors: &'a BTreeSet<Tid>) -> impl Iterator<Item = CommitId> + 'a {
-        under.iter().flat_map(move |t| run_of(&self.ix.by_thing, *t).filter(|(a, _)| authors.contains(a)).flat_map(|(_, s)| s.iter().copied()))
+        self.timelines.verdicts_moved(moved.into_iter());
     }
 
     /// Every keyset of thing `m` an invalid `keys.0` body writes (`Indexes::keysets_invalid`).
@@ -1782,10 +1755,10 @@ impl Core {
         }
     }
 
-    /// Whether some validity or purge right waits for `rejudge_all`: a validity verdict may be
-    /// due (`apply::validity::Table`), or a purge set is not empty.
+    /// Whether a validity verdict or a purge right may be due for `rejudge_all`
+    /// (`apply::validity::Table`, `retention::purge::Rights`).
     pub fn stale(&self) -> bool {
-        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || !self.stale_things.is_empty() || !self.stale_commits.is_empty() || !self.stale_authors.is_empty()
+        self.tables.validity.as_ref().is_some_and(|t| t.may_be_due()) || self.tables.rights.as_ref().is_some_and(|t| t.may_be_due())
     }
 
     /// Notes that the running transaction writes the state of `k` (evicted on rollback).
@@ -1839,7 +1812,6 @@ impl Core {
             bodies_rewritten: self.bodies_rewritten.len(),
             died: self.died.len(),
             wrote_on: self.wrote_on.len(),
-            stale: (self.stale_things.clone(), self.stale_authors.clone(), self.stale_under.clone(), self.stale_commits.clone()),
             batched: self.batched.clone(),
             fallen: self.fallen.clone(),
             memory_tx: self.memory_tx,
@@ -1860,7 +1832,6 @@ impl Core {
     /// What `rollback_to` would restore that moved since `m`, by name (`Engine::read`'s check).
     #[cfg(debug_assertions)]
     fn moved_since(&mut self, m: &CoreMark) -> Vec<&'static str> {
-        let stale = (&self.stale_things, &self.stale_authors, &self.stale_under, &self.stale_commits);
         [
             ("indexes", self.ix.writes() != m.ix.writes()),
             ("sides", self.sides.writes() != m.sides.writes()),
@@ -1875,7 +1846,6 @@ impl Core {
             ("bodies_rewritten", self.bodies_rewritten.len() != m.bodies_rewritten),
             ("died", self.died.len() != m.died),
             ("wrote_on", self.wrote_on.len() != m.wrote_on),
-            ("stale", stale != (&m.stale.0, &m.stale.1, &m.stale.2, &m.stale.3)),
             ("batched", self.batched != m.batched),
             ("memory_tx", self.memory_tx != m.memory_tx),
             ("dirty", self.dirty != m.dirty),
@@ -1919,7 +1889,6 @@ impl Core {
         self.ix.held.restore(old_held);
         self.timelines.restore(m.timelines);
         self.schemas = m.schemas;
-        (self.stale_things, self.stale_authors, self.stale_under, self.stale_commits) = m.stale;
         self.events.truncate(m.events);
         self.commits_named.truncate(m.commits_named);
         self.listed_before.truncate(m.listed_before);
@@ -1957,10 +1926,6 @@ impl Core {
             revivals: _,
             wrote_on: _,
             written: _,
-            stale_things: _,
-            stale_authors: _,
-            stale_under: _,
-            stale_commits: _,
             batched: _,
             fallen: _,
             memory_tx: _,
@@ -2299,11 +2264,7 @@ impl Core {
             held_fates: memo::Cutoff::new("sync: held fate"),
             pages: HashMap::new(),
             detect: false,
-            stale_things: BTreeSet::new(),
-            stale_authors: BTreeSet::new(),
             addenda_on: true,
-            stale_under: BTreeSet::new(),
-            stale_commits: BTreeSet::new(),
             dirty: false,
             waits: crate::apply::Waits::default(),
             events: Events::default(),
@@ -2661,9 +2622,7 @@ impl Core {
         for c in &listed {
             self.ix.held.touch_commit(*c);
         }
-        let any = !listed.is_empty();
-        self.stale_commits.extend(listed);
-        any
+        !listed.is_empty()
     }
 
     /// Re-indexes which parts of commit `id` are invalid here (call after setting `Meta::valid`).
@@ -3550,8 +3509,6 @@ impl Engine {
                     durable = !tx.txn.is_memory();
                 }
                 r = end_store(&mut tx, r);
-                // every validity change was judged before the index is persisted
-                debug_assert!(r.is_err() || (tx.core.stale_things.is_empty() && tx.core.stale_authors.is_empty() && tx.core.stale_commits.is_empty()), "stale validity left unjudged: {:?} {:?} {:?}", tx.core.stale_things, tx.core.stale_authors, tx.core.stale_commits);
                 #[cfg(debug_assertions)]
                 if r.is_ok() {
                     commits_changed = tx.core.ix.commits.before().len() as u64;

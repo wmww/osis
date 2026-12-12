@@ -191,9 +191,11 @@ pub(crate) fn apply_destructions(tx: &mut Tx<'_>) -> Result<()> {
     }
     let mut changed = BTreeSet::new();
     for t in &fell {
-        // the parts it dropped are fetched again by their drop verdicts (`drops`); reads of the
-        // thing and its roles move, and whatever waited on it is judged again
+        // the parts it dropped are fetched again by their drop verdicts (`drops`), but those a held
+        // request drops, gone again; reads of the thing and its roles move, and whatever waited on
+        // it is judged again
         tx.core.ix.held.record_back(*t);
+        super::purge::rejudge_thing(tx, t, &mut changed)?;
         reads_again(t, &mut changed);
     }
     for t in &due {

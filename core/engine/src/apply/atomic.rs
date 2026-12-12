@@ -594,7 +594,6 @@ pub(crate) fn apply_verified(tx: &mut Tx<'_>, blob: &CommitBlob, parts: Parts, o
         for c in ov.iter().chain(std::iter::once(&id)) {
             tx.core.ix.void.insert(*c);
             tx.core.ix.held.touch_commit(*c);
-            tx.core.stale_commits.insert(*c);
             tx.txn.put_local(&[records::VOID, &c.0[..]].concat(), &[], Shred::No)?;
         }
         tx.core.update_timelines();
@@ -833,7 +832,6 @@ pub(crate) fn join_late(tx: &mut Tx<'_>, id: &CommitId, merged: &CommitBlob, par
         }
         let v = validity::parts_valid(tx.core, &h, &meta.view, id);
         meta.set_valid(v);
-        tx.core.stale_commits.insert(*id);
     }
     for ai in parts.ais() {
         if meta.missing(ai) {
