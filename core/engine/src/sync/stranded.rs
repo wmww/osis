@@ -210,14 +210,18 @@ fn ask_digest(keys: &BTreeSet<CommitId>, epochs: Option<&osis_keys::ThingEpochs>
 impl Engine {
     /// Whether this node is stranded on read unit `s` as its keys tell (spec/sync-status.md §4 Stranded,
     /// spec/keys.md §4 Boxes: a node holding no current read secret of the thing): a current read
-    /// epoch of S's thing is known here and none is held. `None` otherwise, or for a unit not
-    /// read here. Whether a complete pass came first is sync's (it reads this at a heard-out S).
+    /// epoch of S's thing is known here and none is held. `None` otherwise, for a unit not
+    /// read here, or where this node lost read (`read_lost`). Whether a complete pass came first is sync's (it reads this at a heard-out S).
     pub fn stranded(&mut self, s: &Unit) -> Result<Option<Stranding>> {
         let Some(o) = self.read_head(s)? else { return Ok(None) };
         let Some(e) = self.core.epochs(&s.tid) else { return Ok(None) };
         let read = e.role(Role::Read);
         let current = read.current();
         if current.is_empty() || current.iter().any(|ep| read.secret(ep).is_some()) {
+            return Ok(None);
+        }
+        // a node that lost read there is no reader, its drop waiting or not: no one re-seals it
+        if self.read(|tx| crate::rotation::lost::read_lost(tx, &s.tid))? {
             return Ok(None);
         }
         let holder = self.own_holder(&s.tid);

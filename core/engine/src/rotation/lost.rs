@@ -785,6 +785,13 @@ fn due_now(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
     Ok(!own_leaving(tx, a)?.iter().any(|c| tx.core.ix.held_wait.contains(c)))
 }
 
+/// Whether this node lost read on `a` (spec/keys.md §15 Lost access): its roles there, by the
+/// grants as held, give no read, and it holds what they no longer give (`judge`: the loss
+/// stands, its drop maybe waiting for a pass). A grantee before its grant holds nothing over.
+pub(crate) fn read_lost(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
+    Ok(held_role(tx.core, a) < Some(Role::Read) && !judge(tx, vec![*a])?.is_empty())
+}
+
 /// Whether held thing `a` is lost by an `until` passing alone, no own self-removal behind it
 /// (`Leaving::timed`, `timed_loss`): a thing let go is none, before its release as at it.
 fn timed_now(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {

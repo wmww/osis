@@ -132,6 +132,23 @@ fn a_holder_stranded_again_asks_again() {
     }
 }
 
+// spec/sync-status.md §4 (When), spec/keys.md §15 (Lost access): a node that holds its loss of
+// read, its drop waiting for its pass, is no reader: stranded nowhere on the thing, though it
+// holds no current read epoch. Reader 2, left out of a rotation, is stranded; removed, it is not
+// (failed: told stranded, `LeftOut`, at the pass that then dropped what it held).
+#[test]
+fn a_reader_that_lost_read_is_not_stranded() {
+    let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Read)]);
+    hostile_rotation(&mut lp, g, &[Role::Read], &[0, 1], None);
+    lp.sync_all().unwrap();
+    let s = crate::sync::Unit::thing(g);
+    assert!(lp.peers[2].engine.stranded(&s).unwrap().is_some(), "left out: stranded");
+    lp.peers[0].engine.lower(&g, &crate::flows::Lowering { holder: tids[2], new: None, retain: None }).unwrap();
+    lp.sync(0, 2).unwrap();
+    assert!(lp.peers[2].engine.lost_due(&g).unwrap(), "2 holds its removal, its drop not made");
+    assert!(lp.peers[2].engine.stranded(&s).unwrap().is_none(), "lost read: not stranded");
+}
+
 // spec/keys.md §13 (Before encrypting, stranded): a writer rotates sync, read and write boxing
 // itself alone, stranding writer 0 and reader 2; 0's upkeep, writing nothing, rotates every role
 // it lacks, boxing every holder, so 2 reads 0's next write. One rotation: 0 holds the epochs it
