@@ -1483,10 +1483,12 @@ impl World {
     /// it (spec/sync-judgement.md §3 Loggable is no way to lose a body a reader needs: who may
     /// log it does). Not while a node lies (it may withhold). A certificate S carries at the
     /// holder (its things' certificates name the commit) is owed only to a reader whose own
-    /// certificates of S name it; a body the reader deleted is owed nowhere it serves S outdated
-    /// (spec/sync-opens.md §6: the holder is served no deletion). Only between nodes on one
-    /// side (`forks::trust_set`): another side's writes are no reader's to hold
-    /// (spec/validity.md §5.2 Another side's writes).
+    /// certificates of S name it. A reader the holder serves S outdated is owed only that
+    /// service, and of it no body the reader deleted (spec/sync-opens.md §6 Service: the
+    /// superseding entries of the epochs it proved and the entries carrying its claims; the
+    /// holder is served no deletion): a store under a fork serves outdated a side that removed
+    /// its holder. Only between nodes on one side (`forks::trust_set`): another side's writes are
+    /// no reader's to hold (spec/validity.md §5.2 Another side's writes).
     fn unreached_must_holds(&mut self) {
         if !self.liars.is_empty() {
             return;
@@ -1501,15 +1503,17 @@ impl World {
                     continue;
                 }
                 let Some(st) = self.node(j).node.status_of(&s) else { continue };
-                let opens = self.node(j).node.opens();
-                let holders: Vec<(usize, bool)> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| Some((*peers.get(c)?, opens.member(*c, &s).is_some_and(|m| m.outdated.is_some())))).filter(|(i, _)| on.contains(i)).collect();
+                let holders: Vec<(usize, ConnId)> = st.sources.iter().filter(|(_, x)| x.caught_up).filter_map(|(c, _)| Some((*peers.get(c)?, *c))).filter(|(i, _)| on.contains(i)).collect();
                 let t: BTreeSet<Tid> = [s.tid].into();
                 let secrets: Vec<_> = t.iter().flat_map(|t| self.engine(j).opening_secrets_of(t)).flat_map(|x| [x.clone(), osis_crypto::roles_secret(&x)]).collect();
                 let certified_at_j = self.certified(j, &t);
-                for (i, capped) in holders {
+                for (i, c) in holders {
                     if sides.get(&i) != sides.get(&j) {
                         continue;
                     }
+                    // what i serves j outdated, as i's member of the connection's other end
+                    let Some(&(_, back)) = self.net.links.get(&(j, c)) else { continue };
+                    let outdated = self.node(i).node.opens().member(back, &s).and_then(|m| m.outdated.clone());
                     let held_at_i: BTreeSet<Tid> = self.store(i).syncs().contains_key(&s).then_some(s.tid).into_iter().collect();
                     let certified_at_i = self.certified(i, &held_at_i);
                     for (_, c) in self.musts(i, Some(&s)) {
@@ -1520,8 +1524,15 @@ impl World {
                         // needed: j opens the wrap of an entry of it at i (one under an epoch j
                         // never held, say before a grant without history, is not j's to read)
                         let opens = blobs.iter().any(|b| self.store(i).entry(&s, b).unwrap().is_some_and(|e| osis_blob::unwrap_any(secrets.iter(), b, &e.wrap).is_some()));
-                        if !opens || (capped && blobs.iter().any(|b| self.store(j).tombstone(&s, b).unwrap().is_some())) {
+                        if !opens {
                             continue;
+                        }
+                        if let Some(o) = &outdated {
+                            let deleted = blobs.iter().any(|b| self.store(j).tombstone(&s, b).unwrap().is_some());
+                            let served = blobs.iter().any(|b| o.at.iter().any(|(r, e)| self.engine(i).supersedes_epoch(&s, *r, e, b).unwrap()) || o.claims.iter().any(|k| self.store(i).carries_claim(&s, b, k).unwrap()));
+                            if deleted || !served {
+                                continue;
+                            }
                         }
                         // held with no part of its body under S missing, held with its entry
                         // and waiting for its epoch (excluded on j's side, spec/validity.md

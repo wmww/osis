@@ -685,6 +685,11 @@ impl Engine {
         let Some(b) = self.sync_body(s, id)? else { return Ok(BodyFacts { required: false, closure: false, dropped: None, invalid: false, idle: false, kept: false, peer_delete_from: 0, covered: Some(false), lasting_header: false }) };
         let Some(h) = self.header(c) else { return Err(Error::UnknownCommit(*c)) };
         let keeps = self.part_keeps(c)?;
+        // a role commit by whether it gives anything held here, by the unit's readings
+        // (spec/sync-store.md §3 Readings: a store under a fork judges by the sides that keep it
+        // as a holder, never by its own reading alone; `Meta::gives` reads its grant writes,
+        // which a part's validity leaves out)
+        let gives = self.gives(c)?;
         let Some(m) = self.core.ix.commits.get(c) else { return Err(Error::UnknownCommit(*c)) };
         // dropped here: no part of the body held (a part dropped beside a held one leaves the
         // body judged by what is held)
@@ -695,9 +700,7 @@ impl Engine {
         let bad = |ai: usize| m.dropped_invalid(ai) || (m.holds(ai) && !m.valid_at(ai) && !crate::apply::unjudgeable(&self.core, c, &h, &m.view, ai));
         // a request holding a right over some delta is in force whatever its parts are
         // (`Engine::forgettable`): a re-grant gives it force with its parts still invalid
-        // a role commit by whether it gives anything held here (`Meta::gives`: the timeline
-        // reads its grant writes, which a part's validity leaves out)
-        let idle = m.view.kind.is_role() && !m.gives();
+        let idle = m.view.kind.is_role() && !gives;
         let none = !m.view.kind.is_role() && b.parts.iter().any(|ai| bad(*ai)) && b.parts.iter().all(|ai| bad(*ai) || m.dropped(*ai).is_some_and(|d| d.why == DropFor::Cover));
         let invalid = none && (!m.view.purges || crate::retention::purge::drops_nothing(&self.core, c, &h));
         // a bound still ahead wakes the judgement when it passes

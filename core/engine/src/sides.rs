@@ -1060,6 +1060,45 @@ mod tests {
         assert!(both > one, "the second fork reaches g too");
     }
 
+    // spec/sync-store.md §3 Readings, spec/sync-judgement.md §3 may-hold: a store under a fork
+    // judges whether a role commit gives by the sides that keep it as a holder, never by its own
+    // reading alone. H and X remove each other; store peer 3 holds X's removal first, so its own
+    // reading is X's side; X then removes the store, so H's side alone serves it there. A role
+    // commit of H's after that is must-hold under g's unit at the store, not idle. Fails with
+    // the judgement reading the store's own reading (`Meta::gives`).
+    #[test]
+    fn a_store_judges_a_role_commit_by_the_sides_it_serves() {
+        let mut lp = synced(4);
+        let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for (i, r) in [(1, Role::Admin), (2, Role::Admin), (3, Role::Sync)] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(r)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let mut m = crate::Mutation::new();
+        lp.peers[1].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[2])).unwrap();
+        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
+        m.unchecked();
+        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].commit(m).unwrap().unwrap();
+        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        lp.peers[2].engine.lower(&g, &Lowering { holder: tids[3], new: None, retain: None }).unwrap();
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let c = lp.peers[1].engine.lower(&g, &Lowering { holder: tids[0], new: None, retain: None }).unwrap().commits[0];
+        lp.sync_all().unwrap();
+        let e = &mut lp.peers[3].engine;
+        assert!(e.core.ix.commits.get(&c).is_some_and(|m| !m.gives()) && e.gives(&c).unwrap(), "gives on H's side alone");
+        let f = e.body_facts(&crate::sync::Unit::thing(g), &crate::sync::BodyId { commit: c, on: None }).unwrap();
+        assert!(f.required && !f.idle, "must-hold at the store: {f:?}");
+    }
+
     // notes/store-sides-design.md (One view): a node's role for keys is its own reading's, raised
     // to sync where some side gives it more, never above. H and X remove each other; peer 3, a
     // reader of g, reads X's side (no order) and X then removes it. On H's side X's removal of
