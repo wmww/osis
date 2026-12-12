@@ -3514,6 +3514,53 @@ fn a_store_naming_a_kept_unit_founds_it_at_a_reader_while_connected() {
     assert_eq!(p.a.opens.founding(), vec![(t, false)], "gone with the connection");
 }
 
+// spec/sync-set.md §2 Kept units at readers (a connection up holds the record): as above, but
+// the record stays in memory once its connection ends (it keeps a member, T's thing unit), its
+// statements and opens with it. The kept unit goes with the connection all the same.
+#[test]
+fn a_kept_record_left_in_memory_founds_nothing_once_its_connection_ends() {
+    let (st, t) = (StepKeys::new(1, 0), S.tid);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    a.set(Unit::thing(t), Some(reader(&st, &[])));
+    b.set(Unit::thing(t), Some(reader(&st, &[])));
+    b.set(Unit::kept(t), Some(store(&st)));
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert_eq!(p.a.opens.founding(), vec![(t, true)], "founded while connected");
+    assert_eq!(p.a.opens.founding(), vec![], "and confirmed");
+    p.close();
+    p.a.flush();
+    assert_eq!(p.a.opens.records_in_memory(), 1, "the record stays in memory");
+    assert_eq!(p.a.opens.founding(), vec![(t, false)], "gone with the connection");
+}
+
+// spec/sync-set.md §2 Kept units at readers (some peer record holds that unit shared with a
+// peer that declared the store class there): founded, `a` holds T's kept unit and shares it with
+// the store; the connection ends and the record, kept in memory, still holds it shared; evicted,
+// it holds it no more.
+#[test]
+fn a_kept_unit_shared_with_a_store_stays_founded_while_its_record_holds_it() {
+    let (st, t) = (StepKeys::new(1, 0), S.tid);
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    a.set(Unit::thing(t), Some(reader(&st, &[])));
+    b.set(Unit::thing(t), Some(reader(&st, &[])));
+    b.set(Unit::kept(t), Some(store(&st)));
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert_eq!(p.a.opens.founding(), vec![(t, true)], "founded while connected");
+    p.a.set(Unit::kept(t), Some(reader(&st, &[])));
+    p.settle();
+    assert!(p.a.open(p.ca, &Unit::kept(t)), "shared with the store");
+    assert_eq!(p.a.opens.founding(), vec![], "and confirmed");
+    p.close();
+    p.a.flush();
+    assert_eq!(p.a.opens.founding(), vec![], "the record kept in memory holds it shared");
+    p.a.opens.set_record_budget(0);
+    p.a.flush();
+    assert_eq!(p.a.opens.records_in_memory(), 0, "evicted");
+    assert_eq!(p.a.opens.founding(), vec![(t, false)], "no record holds it");
+}
+
 // spec/sync-set.md §2 Kept units at readers: the store names T's kept unit before `a` reads T
 // (`a` follows T as a stub); once `a` comes to read T, the kept unit is founded.
 #[test]
