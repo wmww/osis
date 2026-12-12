@@ -53,7 +53,7 @@ Properties: `Good` (at rest both hold a proof of each credential shown and held,
 | cfg | checks | result |
 |---|---|---|
 | `OR_tester`, `OR_shower` | `Good`, `Stable`, `Cheap`; one credential, one drop, one loss, one restore of that record; `"doubt"`, `OwnCount`, `WholeTests`, `CountProofs` | pass (227,289 and 173,921 states) |
-| `OR_tester2`, `OR_shower2` | the same at two credentials (by hand: `tools/heavy core/test/tla/run.sh opensrestore OR_tester2.cfg OR_shower2.cfg`) | TWO_CRED |
+| `OR_tester2`, `OR_shower2` | the same at two credentials (by hand: `tools/heavy core/test/tla/run.sh opensrestore OR_tester2.cfg OR_shower2.cfg`) | pass (35,759,036 and 22,754,135 states; 286 s and 120 s at every core) |
 | `ORC_unacked` | `"none"`: only a verdict that is not the acknowledged one is stated | fails `Good`: an answer lost, the verdict back where it was acknowledged, the peer holding the open |
 | `ORC_owncount` | `OwnCount` off | fails `Good`: the tester restored from before a statement it made, the record resumed |
 | `ORC_count` | `CountProofs` off | fails `Good`: the shower restored from before a Hit it accepted |
