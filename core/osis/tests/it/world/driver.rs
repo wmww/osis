@@ -177,6 +177,10 @@ pub fn play(w: &mut World, s: &Step) {
                         let _ = w.hand(b, t, c);
                     }
                 }
+                // both parties hear the roles set above before they cut each other off: a grant
+                // of the first's the second had not heard falls on the second's side
+                // (spec/validity.md §5.1 Seeds), where the log has its holder read
+                w.run();
                 if role(w, b) == Some(Role::Admin) {
                     for (k, &c) in others.iter().enumerate() {
                         w.online(c, !drawn(k).2);

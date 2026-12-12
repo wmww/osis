@@ -943,6 +943,50 @@ fn a_reader_reaches_its_side_through_a_blind_store_alone() {
     assert_eq!(w.read(3, t, 0), Some(v));
 }
 
+// promise: forks-permanent, fork-switchable
+// Node 0 grants reader 3 while admin 1 is away; 0 and 1 then remove each other, 1 never having
+// heard the grant, so it falls on 1's side (spec/validity.md §5.1 Seeds). Node 3 hears 1's removal
+// of 0 first, through blind store 2: it lost read there and is told so (a fact, not a passing
+// state), takes 1's side, and reads again once its user switches to 0's.
+#[test]
+fn a_grant_one_fork_party_never_heard_falls_on_its_side() {
+    let mut w = World::strangers(28, 4);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 2, Role::Sync).unwrap();
+    w.hand(1, t, 2).unwrap();
+    w.quiet();
+    w.online(1, false);
+    w.share(0, t, 3, Role::Read).unwrap();
+    w.contact(2, 3).unwrap();
+    w.run();
+    w.removed_from(3, t);
+    w.fork(t, 0, 1).unwrap();
+    for i in 1..4 {
+        w.online(i, true);
+    }
+    w.run();
+    w.quiet();
+    w.check();
+    assert_eq!(w.log.sides[&t].get(&3), Some(&1), "on the side it heard first");
+    assert!(told_lost(&w, 3, t), "told it lost read on its side");
+    assert!(w.db(3).role_on(t).unwrap() < Some(Role::Read));
+    let v = w.write(0, t, 0).unwrap();
+    w.choose_side(3, t, 0);
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(3, t, 0), Some(v), "reads node 0's side once on it");
+}
+
+// The driver's fork step lets both parties hear the roles it sets before they cut each other
+// off: else the second party's removal drops a grant it never heard, and the log has that reader
+// read on its side (world seed 51, shrunk).
+#[test]
+fn a_fork_step_forks_once_both_parties_heard_its_grants() {
+    use crate::world::driver::{Step::*, replay};
+    replay(51, 4, &[Mint(3), Share(3, 0, 1, Role::Admin), Fork(0, 3, 0, 29700)]);
+}
+
 // promise: forks-permanent
 // Admins 0 and 2 fork over one thing; node 0 then grants node 2 read on another thing, which node
 // 2 redeems by node 0's locator (the driver's seed 2025, shrunk).
