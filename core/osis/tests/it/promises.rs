@@ -1371,6 +1371,31 @@ fn what_a_pending_actor_holds_a_role_on_is_pending() {
     assert_eq!(w.read(2, y, 0), Some(v), "y readable once a side of a's fork is chosen");
 }
 
+// promise: fork-side-or-pending
+// As above, but node 0 removed a from y before the fork: a holds no role on y on any side, so y,
+// which node 2 reads by its own grant, is not pending there.
+#[test]
+#[ignore = "issues/pending-reach-counts-past-namings.md"]
+fn what_a_pending_actor_was_removed_from_is_not_pending() {
+    let mut w = World::new(38, 3);
+    let a = w.mint(0).unwrap();
+    w.db(0).set_actor(a, true).unwrap();
+    w.share(0, a, 1, Role::Admin).unwrap();
+    let y = w.mint(0).unwrap();
+    w.db(0).grant(y, a, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.db(0).set_role(y, a, None, osis::SetRoleOpts::default()).unwrap();
+    w.quiet();
+    w.fork(a, 0, 1).unwrap();
+    w.quiet();
+    w.share(0, a, 2, Role::Read).unwrap();
+    w.share(0, y, 2, Role::Read).unwrap();
+    let v = w.write(0, y, 0).unwrap();
+    w.quiet();
+    assert!(w.pending(2, a), "a pending at node 2");
+    assert!(!w.pending(2, y), "y, which a no longer holds a role on, is not");
+    assert_eq!(w.read(2, y, 0), Some(v));
+}
+
 // promise: fork-resolves
 // Admins 0 and 1 of t fork; admin 2, on both sides, removes node 1: the fork ends at every node,
 // listed nowhere, and every reader reads node 0's side.

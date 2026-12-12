@@ -22,7 +22,7 @@ pub enum Step {
     /// alone the second hears the second party first.
     Fork(usize, usize, usize, u32),
     /// Node `.0`, on a side of thing `.1`'s fork and no party to it, its role unchanged since,
-    /// switches to the other side.
+    /// switches to the other side; one pending there takes a side.
     Switch(usize, usize),
     /// Admin `.0` lowers reader `.2` of thing `.1` to sync.
     Lower(usize, usize, usize),
@@ -204,9 +204,13 @@ pub fn play(w: &mut World, s: &Step) {
                 && let Some(&(a, b)) = w.log.forks.get(&t)
                 && ![a, b].contains(&i)
                 && !w.log.fork_changed.contains(&(t, i))
-                && let Some(&side) = w.log.sides[&t].get(&i)
             {
-                w.choose_side(i, t, if side == a { b } else { a });
+                match w.log.sides[&t].get(&i) {
+                    Some(&side) => w.choose_side(i, t, if side == a { b } else { a }),
+                    // pending (no order): its user chooses, by the node's parity
+                    None if w.pending(i, t) => w.choose_side(i, t, if i % 2 == 0 { a } else { b }),
+                    None => {}
+                }
             }
         }
         Step::Lower(i, t, j) => {
