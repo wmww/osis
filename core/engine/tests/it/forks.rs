@@ -730,10 +730,11 @@ fn a_part_never_received_dropped_as_invalid_is_fetched_once_valid() {
 
 // spec/keys.md §15 Lost access (what a drop took comes back by a box applied valid): c lowers
 // peer 3 to sync on t; b, on its side, grants it read and writes. Peer 3 holds a's removal
-// first, so b's commits are invalid there and their boxes give t's read secrets for reading
-// only: the drop takes them and seals those boxes (taken again, they give nothing). Taking b's
-// side applies them valid: peer 3 reads b's write. Fails where the seal leaves a box readable,
-// or hides one applied valid.
+// first and takes a's side (pending, b's side would keep it a reader: spec/validity.md §5.2), so
+// b's commits are invalid there and their boxes give t's read secrets for reading only: the
+// drop takes them and seals those boxes (taken again, they give nothing). Taking b's side
+// applies them valid: peer 3 reads b's write. Fails where the seal leaves a box readable, or
+// hides one applied valid.
 #[test]
 fn a_box_sealed_by_a_drop_gives_once_its_side_is_taken() {
     let mut f = fork(4);
@@ -754,14 +755,16 @@ fn a_box_sealed_by_a_drop_gives_once_its_side_is_taken() {
     send_carried(&mut f.lp, 2, 3, &low);
     let gx: Vec<CommitId> = g.iter().copied().chain([x]).collect();
     send_carried(&mut f.lp, 1, 3, &gx);
+    let d = the_fork(&f, 3);
     let e = &mut f.lp.peers[3].engine;
+    assert!(!e.lost_due(&f.t).unwrap(), "pending, b's side keeps it a reader: {}", e.why_role(&f.t));
+    e.choose(d.commit, d.op, d.holder, false).unwrap();
     assert!(e.lost_due(&f.t).unwrap(), "lost: {}", e.why_role(&f.t));
     assert_eq!(e.role_duties().unwrap(), vec![f.t], "dropped");
     send_carried(&mut f.lp, 1, 3, &w);
     send_carried(&mut f.lp, 1, 3, &gx);
     let e = &mut f.lp.peers[3].engine;
     assert!(!e.lost_due(&f.t).unwrap(), "sealed: {}", e.why_role(&f.t));
-    let d = the_fork(&f, 3);
     f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, true).unwrap();
     assert_eq!(f.lp.peers[3].engine.roster(&f.t).get(&k).map(|e| e.role), Some(Role::Read), "b's side: the grant applies");
     send_carried(&mut f.lp, 1, 3, &[x]);

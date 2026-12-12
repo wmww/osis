@@ -143,9 +143,16 @@ pub fn node_role(core: &Core, a: &Tid) -> Option<Role> {
 /// Judged by `a`'s readings (notes/forks-store.md, One view): where this node's own
 /// reading gives it less than sync and forks reach `a`, the sync some side's walk gives it
 /// (`State::side_role`): a node keeping `a` in a blind store has no side, so it keeps syncing `a` while any
-/// side gives it that role. Never more than sync by another side: it reads by its own.
+/// side gives it that role. Never more than sync by another side: it reads by its own. But `a`
+/// pending on a fork, kept as in a blind store and judged by its sides there (spec/validity.md
+/// §5.2 Pending, Sides of its forks): the best its own reading or any side gives, so it keeps
+/// what some side's role gives until a side is recorded (`node_role` lets it read and write
+/// nothing there meanwhile).
 pub(crate) fn role_here(core: &State, a: &Tid) -> Option<Role> {
     let own = role_here_in(core, core.timelines(), a);
+    if core.fork_pending(a) {
+        return own.max(core.side_role(a));
+    }
     if own >= Some(Role::Sync) {
         return own;
     }
@@ -161,9 +168,13 @@ pub(crate) fn role_here_in(core: &State, w: &impl crate::engine::held::Walk, a: 
 }
 
 /// What the node holds on `a` for keys by `a`'s grants as held (`role_here`), whether or not
-/// they count.
+/// they count; on `a` pending, the best a side gives too (`role_here`).
 pub(crate) fn held_role(core: &State, a: &Tid) -> Option<Role> {
-    held_by(core, core.timelines(), a, |m| core.keyed_role_now(m, a))
+    let own = held_by(core, core.timelines(), a, |m| core.keyed_role_now(m, a));
+    if core.fork_pending(a) {
+        return own.max(core.side_role(a));
+    }
+    own
 }
 
 /// The best `role` of its node thing, the public, and each own thing among the holders reaching

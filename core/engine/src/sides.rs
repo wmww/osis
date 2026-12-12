@@ -519,7 +519,7 @@ impl crate::engine::State {
     /// or on a side of the forks reaching it (`side_role`; a node keeping `target` in a blind store
     /// takes no side). Another's roster is not its to show.
     pub fn shows_fork(&self, target: &Tid) -> bool {
-        crate::rotation::lost::readable(self, target) || self.side_role(target) >= Some(osis_base::Role::Read)
+        crate::rotation::role_here_in(self, self.timelines(), target).max(self.side_role(target)) >= Some(osis_base::Role::Read)
     }
 
     /// A walk per side of `forks` (layer 1 of the view, `Readings`): per assignment of trust
@@ -1100,10 +1100,13 @@ mod tests {
     }
 
     // notes/forks-store.md (One view): a node's role for keys is its own reading's, raised
-    // to sync where some side gives it more, never above. H and X remove each other; peer 3, a
-    // reader of g, reads X's side (no order) and X then removes it. On H's side X's removal of
-    // peer 3 is void and peer 3 still reads g: peer 3 keeps g at sync, not read. Fails with
-    // `role_here` on the own reading alone (none), or a side's role taken whole (read).
+    // to sync where some side gives it more, never above; but on a thing pending, the best any
+    // side gives (spec/validity.md §5.2 Pending: judged by its sides). H and X remove each
+    // other; peer 3, a reader of g, reads X's side (no order) and X then removes it. On H's side
+    // X's removal of peer 3 is void and peer 3 still reads g: pending, peer 3 holds g at read;
+    // once it takes the walk's side, at sync, not read. Fails with `role_here` on the own reading
+    // alone (none), or a side's role taken whole (read) on a thing not pending, or capped
+    // (sync) on one pending.
     #[test]
     fn a_node_removed_on_its_own_side_keeps_sync_where_another_side_keeps_it() {
         let mut lp = synced(4);
@@ -1129,9 +1132,15 @@ mod tests {
         lp.advance(1_000);
         lp.peers[2].engine.lower(&g, &Lowering { holder: tids[3], new: None, retain: None }).unwrap();
         lp.sync_all().unwrap();
-        let core = &lp.peers[3].engine.core;
-        assert_eq!(core.side_role(&g), Some(Role::Read), "H's side keeps peer 3 a reader");
-        assert_eq!(crate::rotation::role_here(core, &g), Some(Role::Sync), "sync by H's side, never read");
+        let e = &mut lp.peers[3].engine;
+        assert!(e.core.fork_pending(&g), "g is pending at peer 3");
+        assert_eq!(e.core.side_role(&g), Some(Role::Read), "H's side keeps peer 3 a reader");
+        assert_eq!(crate::rotation::role_here(&e.core, &g), Some(Role::Read), "pending, judged by H's side: read");
+        for d in e.forks(usize::MAX).0 {
+            e.choose(d.commit, d.op, d.holder, false).unwrap();
+        }
+        assert!(!e.core.fork_pending(&g) && crate::rotation::role_here_in(&e.core, e.core.timelines(), &g).is_none(), "the walk's side: peer 3 removed");
+        assert_eq!(crate::rotation::role_here(&e.core, &g), Some(Role::Sync), "sync by H's side, never read");
     }
 
     // spec/validity.md §4 What gives: what a node keeps is the least set closed under

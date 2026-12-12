@@ -954,12 +954,12 @@ fn a_content_snapshot_keeps_its_epochs_rotation_commit() {
     assert_eq!(lp.peers[o].engine.get(&y, &Ak::new(REG).unwrap()).unwrap(), Some(Value::Int(7)), "the snapshot taken in at 4");
 }
 
-// spec/validity.md §5.2 Pending; spec/keys.md §15 Lost access: X, Bob's writer on t, holds a's
-// removal of b first, then b's, then a's lowering of X to read and b's write rotation (invalid at
-// X's reading). Pending on the fork, it reads by its own reading: it drops its write secrets and
-// seals b's invalid part for write; dropping again or loaded afresh it drops nothing more. Taking
-// b's side, where it is a writer, it holds write again, b's rotation's epoch among them. Fails
-// where the seal holds back a part applied valid, or the drop is judged again without end.
+// spec/validity.md §5.2 Pending, Sides of its forks; spec/keys.md §15 Lost access: X, Bob's
+// writer on t, holds a's removal of b first, then b's, then a's lowering of X to read and b's
+// write rotation (invalid at X's reading). Pending on the fork, it keeps t as in a blind store,
+// judged by its sides: b's keeps it a writer, so it drops nothing, live or loaded afresh, and
+// writes nothing there. Taking b's side it holds write again, b's rotation's epoch among them.
+// Fails with the pending thing judged by X's own reading (its write secrets dropped).
 #[test]
 fn lowered_on_one_side_its_write_comes_back_on_the_other() {
     const X: usize = 4;
@@ -977,12 +977,16 @@ fn lowered_on_one_side_its_write_comes_back_on_the_other() {
     send(&mut lp, B, X, &rot);
     let e = &mut lp.peers[X].engine;
     assert!(e.core.fork_pending(&t), "X is pending");
-    assert!(!e.drop_lost_secrets().unwrap().is_empty(), "nothing dropped");
     let writes = |e: &crate::Engine| e.epochs(&t).is_some_and(|x| x.write.holds_any());
-    assert!(!writes(e), "a write secret stays");
-    assert!(e.drop_lost_secrets().unwrap().is_empty(), "dropped again");
-    e.reload().unwrap();
-    assert!(!writes(e) && !e.lost_due(&t).unwrap(), "loaded afresh, a write secret comes back");
+    assert!(writes(e), "X held no write secret");
+    for at in ["live", "reload"] {
+        if at == "reload" {
+            e.reload().unwrap();
+        }
+        assert!(!e.lost_due(&t).unwrap() && e.drop_lost_secrets().unwrap().is_empty(), "{at}: pending, judged lowered");
+        assert!(writes(e), "{at}: pending, its write secrets went");
+    }
+    assert_eq!(e.role_on(&t).unwrap(), Some(Role::Sync), "pending, it reads or writes");
     side_with(&mut lp, X, w);
     lp.sync_all().unwrap();
     assert_eq!(lp.peers[X].engine.role_on(&t).unwrap(), Some(Role::Write));
