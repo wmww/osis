@@ -137,7 +137,6 @@ A node writes addenda unasked, for what it had received before a cut that the cu
 
 ### 2.7 Ephemeral parts
 - A part of an ephemeral commit (spec/commits.md §2) is judged as the durable part of its kind, at the commit's key, along its stated path, needing the aspect's role: a session-form part as content, a snapshot part as a compaction snapshot's delta.
-- A part on a core aspect (spec/data-model.md §9) is invalid.
 - Frontiers and addenda name ephemeral commits as durable ones. An ephemeral snapshot vouches, turns invalid and leaves the bodies it covered never received as a durable one does (§2.6).
 
 ## 3. Evidence of a commit

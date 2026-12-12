@@ -57,10 +57,10 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
   - **Deleting at a peer that keeps S in a blind store**: a writer of S deletes the entries of a dropped commit at such a peer (spec/sync-store.md §6 Delete) once an entry of a snapshot covering it is held there. One dropped for no coverer (expired, its things freed) goes at once.
     - At a peer full for S a covering snapshot it lacks counts as held there (spec/sync-judgement.md §4 Deletes).
     - A forgotten commit's pages and trees go by its freed links (§1).
-  - **Superseded parts**: a node also drops a held part of a plain ephemeral commit that has `expires` once the part carries no reset (spec/crdt.md §4.2; tombstones included) and is superseded by a valid held part of another plain ephemeral commit of its author on the same aspect, whatever else either commit holds.
+  - **Superseded parts**: a node also drops a held part of a plain ephemeral commit that has `expires` once the part carries no reset (spec/crdt.md §4.2; tombstones included) and is superseded by a valid held part of another plain ephemeral commit of its author on the same aspect, whatever else either commit holds, while no entry of its AK's timeline (spec/history.md §3 Timeline) is a `keep`.
     - The superseding commit and part qualify when all of these hold:
       - its `expires` is not earlier;
-      - it carries no reset;
+      - it carries no reset, and its fragment is no `Seq` or `Bag` (spec/crdt.md §3.2);
       - each of its writes has a later `ts` than every write of the superseded part;
       - the superseded part writes into no record it does not create;
       - its delta joined with the superseded part reads (spec/crdt.md §4.4) as it does alone.

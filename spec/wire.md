@@ -196,7 +196,7 @@ A blob is `prefix || ciphertext`, at most `MAX_BLOB` bytes. The prefix is a fixe
 - **Claim key** of a holder: the Ed25519 key pair with seed `kdf("claim key", DH(step secret, M's X25519 key), unit_tid || step_key)`; M computes the same DH from its X25519 private key and `step_key`. A non-contributory DH result gives no claim key (no claim is made, none taken). **Public's claim key**: seed `kdf("public claim key", unit_tid, step_key)`.
 
 ## 9. Holder keys
-- **Holder keys** (spec/sync-status.md §4 Stranded): `HolderKeys := [CommitBlobPlaintext*], [creation*]`: the holder's current key commits (spec/sync-judgement.md §2 Current key commits), each excerpted to keys on the holder (spec/sync-judgement.md §2 Copies) with their evidence and the `roles.0` parts of the lowerings their keysets carry with theirs (spec/keys.md §5 Carried lowerings), as certificate copies; then that evidence's creation records, ascending by tid, distinct. What a receiver takes of them: spec/sync-status.md §4 Stranded.
+- **Holder keys** (spec/sync-status.md §4 Stranded): Stranded's last two fields, `[CommitBlobPlaintext*], [creation*]`: the holder's current key commits (spec/sync-judgement.md §2 Current key commits), each excerpted to keys on the holder (spec/sync-judgement.md §2 Copies) with their evidence and the `roles.0` parts of the lowerings their keysets carry with theirs (spec/keys.md §5 Carried lowerings), as certificate copies; then that evidence's creation records, ascending by tid, distinct. What a receiver takes of them: spec/sync-status.md §4 Stranded.
 
 ## 10. Links
 ```
@@ -233,7 +233,7 @@ Reply     [26, id, outcome]
 Sub       [27, id, max_reply, filter]          -> Reply | Error
 Unsub     [28, id, sub_id]                     -> Ok
 Notify    [29, 0, sub_id, payload]
-Stranded  [30, id, tid, holder, HolderKeys] -> Ok
+Stranded  [30, id, tid, holder, [CommitBlobPlaintext*], [creation*]] -> Ok | Error
 Prove     [32, id, [proof*], [CommitBlobPlaintext*], [creation*]]  -> Proved | Error
 Proved    [33, id, [proof*], [CommitBlobPlaintext*], [creation*]]
 Resume    [34, id, nonce, [[tag, Opt(at)]*]]  -> Resumed | Error
@@ -291,7 +291,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - **Deposit item**: `sig` by the deposit key under `"osis v1 deposit"` (`"osis v1 role entry"` for a role entry), digest as for a stamp.
 - **Delete** (spec/sync-store.md §6 Delete): each `ditem`'s `salt` 16 bytes, its `sig` under `"osis v1 delete"` over digest BLAKE3(canonical `[unit, blob_id, Opt(salt)]`), by a head write key. Status gives one code per item in order.
 - **Events**: 0 an entry added or a deposited one stamped, its wrap and stamp replaced (no stamp: deposited), 1 deleted, 2 the sender is full for the unit (`full` a bool: true full, false room again; only in a Stream with no cursor), 3 a new head, 4 the sender refused a pulled entry for anything but room, with the refusal's code (neither 0 nor 12; only in a Stream with no cursor), 5 the member is outdated (`outdated` a bool: true outdated, its position kept; false whole again; only in a message with a cursor), 6 the sender began holding the unit (only in a message with a cursor, never in a listing of the unit from the start). Their meaning: spec/sync-streams.md §3, §4 (Full, Refused, Outdated members).
-- **Stranded** (spec/sync-status.md §4 Stranded): node to node only, answered Ok whatever the receiver does with it: the thing the sender is stranded on, the holder (a tid) it reads that thing through, and that holder's holder keys (§9).
+- **Stranded** (spec/sync-status.md §4 Stranded): node to node only, answered Ok once taken, whatever the receiver judges of it, and Error 1 where a local failure kept it from taking it (the sender counts the peer told only on Ok): the thing the sender is stranded on, the holder (a tid) it reads that thing through, and that holder's holder keys (§9).
 - **Client port** (kinds 24-29; spec/sync-transport.md §5 One key, §6 Local and client sessions): `session_id` is 16 bytes; `secret` is exactly 32 bytes. Auth is answered Reply `[0, []]` or Error (spec/sync-transport.md §6 Auth).
   - **`max_reply`**:
     - A Reply whose message exceeds it is replaced by `[1, 5, max_reply]`.

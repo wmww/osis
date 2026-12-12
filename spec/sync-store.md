@@ -97,7 +97,7 @@ Each operation names a unit S. Writes are signed with the role keys of the recei
 - **Taking a stamped entry**: a node keeping S in a blind store takes the stamped entries it pulls (spec/sync-streams.md §4) by these rules, each with wrap and stamp.
   - Anyone holding a stamped entry may relay it. A stamp under a superseded write key is refused (code 9, which carries nothing more, never the head): such an entry goes as a deposit (spec/sync-deposits.md §1).
   - A stamp counts while the epoch whose write key it verifies under counts; one that stops counting leaves its entry as an unstamped one. A stamp that verifies under no head write key replaces no stamp held.
-  - Refused: a bad stamp; a blob whose prefix expiry has passed; a blob ID with a tombstone; a blob above `MAX_BLOB` (code 3); an ephemeral blob past S's ephemeral cap (code 12).
+  - Refused: a bad stamp, or any stamp at a head past its keys (spec/sync-judgement.md §6 Stops); a blob whose prefix expiry has passed; a blob ID with a tombstone; a blob above `MAX_BLOB` (code 3); an ephemeral blob past S's ephemeral cap (code 12).
   - A stamped entry of a deposited entry's blob ID replaces its wrap and stamp and clears its deposited flag.
   - A stamped entry's wrap and stamp never change while it lives: taking its blob ID again changes nothing and logs no event, as does a deposit of a held blob ID.
 - **Relay-only** entry: the blob is not stored. It goes on to S's other holders by the stream (spec/sync-streams.md §4, a Stream with no cursor) and leaves no entry, log event, tombstone or expiry.

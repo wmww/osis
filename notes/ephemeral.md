@@ -27,7 +27,7 @@ Ephemeral data has the same semantics as durable data, just held in memory, with
 
 **Holders.** A node holds the ephemeral state of the things it writes or receives: every node syncing a unit whose closure holds the thing, and the nodes keeping its units in a blind store, while they run.
 
-**Roles and validity.** Ephemeral writes need what the durable write would need; readers cannot write ephemeral data. Synced ephemeral commits are judged like compaction snapshots (spec/validity.md §2.7) and un-merged like any commit on removal. Parts on core aspects are invalid.
+**Roles and validity.** Ephemeral writes need what the durable write would need; readers cannot write ephemeral data. Synced ephemeral commits are judged like compaction snapshots (spec/validity.md §2.7) and un-merged like any commit on removal.
 
 **Reads and merge.** An aspect reads the join of its durable and its ephemeral state (spec/crdt.md §4.1); normally one side is empty (both: schemas that disagree; the join is defined).
 
