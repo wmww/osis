@@ -89,7 +89,7 @@ Each piece lands alone, deletes what it replaces, and names the tests it deletes
 **Left**, in order:
 - Piece 3's untested plants: issues/untested-rules.md (osis-engine) rules get a focused test or go as their code is replaced (needed's `minted_here(core, t)` as `true` in `rooted`; leaving's `undated`).
 - Piece 5: sync's remnants (parks and `lost_parks`, `moved_naming`, the `touched` sets), the record-blob face (issues/diverged-while-held.md), convergence piece 3 (inputs first, notes/convergence-design.md).
-- Piece 6: timers, as above.
+- Piece 6: timers, as above. `next_timer`'s hand sources are three writer paths, each a table to build first: the `TIMER` rows (expiry and a signal's keep bound, `run_timer`) make drops the drop table only judges once made (its keys are parts already dropped, `Indexes::drops`), so the make moves into a verdict keyed by each held part with a bound, reading the clock; `fallen` (memory snapshots to write again, `resnapshot_fallen`) is a work list; `walks` (blob waits, `check_walks`) the pend table's left blob walks.
 - Small: issues/entry-carrier-unreleased.md; an n/10n test for may-write.
 - Design, after: plain things' class pulled on demand (issues/plain-class-per-thing.md).
 
