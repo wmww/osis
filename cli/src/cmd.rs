@@ -54,10 +54,17 @@ fn ts_text(raw: bool, ms: u64) -> String {
 
 // ---- futures without a runtime: the API's futures are runtime-agnostic (notes/api.md).
 
-struct Unpark(std::thread::Thread);
+/// Wakes the thread `race_until` polls on. The wake is kept in `woken`, not in the thread's park
+/// token alone: a poll that blocks (a call to another process, a channel read) may park and take
+/// the token, and a wake that came during that poll must still bring the next one.
+struct Unpark {
+    thread: std::thread::Thread,
+    woken: std::sync::atomic::AtomicBool,
+}
 impl Wake for Unpark {
     fn wake(self: Arc<Self>) {
-        self.0.unpark();
+        self.woken.store(true, std::sync::atomic::Ordering::Release);
+        self.thread.unpark();
     }
 }
 
@@ -74,20 +81,24 @@ fn race<F: Future>(limit: Option<Duration>, f: F) -> Option<F::Output> {
 /// `race` to a deadline (`None`: none). `f` is polled once even past it: what is done already is done.
 fn race_until<F: Future>(end: Option<Instant>, f: F) -> Option<F::Output> {
     let mut f = std::pin::pin!(f);
-    let waker = Waker::from(Arc::new(Unpark(std::thread::current())));
+    let unpark = Arc::new(Unpark { thread: std::thread::current(), woken: std::sync::atomic::AtomicBool::new(false) });
+    let waker = Waker::from(unpark.clone());
     let mut cx = Context::from_waker(&waker);
     loop {
         if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {
             return Some(v);
         }
-        match end {
-            None => std::thread::park(),
-            Some(e) => {
-                let left = e.saturating_duration_since(Instant::now());
-                if left.is_zero() {
-                    return None;
+        // parked until woken since the poll began; a park may return unasked
+        while !unpark.woken.swap(false, std::sync::atomic::Ordering::AcqRel) {
+            match end {
+                None => std::thread::park(),
+                Some(e) => {
+                    let left = e.saturating_duration_since(Instant::now());
+                    if left.is_zero() {
+                        return None;
+                    }
+                    std::thread::park_timeout(left);
                 }
-                std::thread::park_timeout(left);
             }
         }
     }
@@ -1384,6 +1395,26 @@ fn schema_reg(sel: &Store, file: &std::path::Path, add: bool) -> anyhow::Result<
 
 #[cfg(test)]
 mod tests {
+    // A wake that comes while the future is being polled brings another poll, though that poll
+    // parked meanwhile and took the thread's park token (a blocking channel read does: `pair
+    // offer` waited out its whole timeout on a grant that had come). The clock only tells the
+    // wake's poll from one made as the limit passes.
+    #[test]
+    fn a_wake_during_a_poll_that_parks_polls_again() {
+        let limit = std::time::Duration::from_secs(20);
+        let (start, mut polls) = (std::time::Instant::now(), 0);
+        let f = std::future::poll_fn(|cx| {
+            polls += 1;
+            if polls > 1 {
+                return std::task::Poll::Ready(start.elapsed() < limit / 2);
+            }
+            cx.waker().wake_by_ref();
+            std::thread::park();
+            std::task::Poll::Pending
+        });
+        assert_eq!(super::race(Some(limit), f), Some(true), "polled again at the wake, not left to its limit");
+    }
+
     // A notification's details may quote peer-written text: printed as text it is one line with
     // no control character (no faked line, no terminal escape).
     #[test]

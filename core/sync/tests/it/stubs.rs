@@ -193,6 +193,34 @@ fn a_holder_refused_head_asks_again_once_it_holds_new_keys() {
     assert_eq!(reads(&mut w, 1, &r1), Some(Value::Str("r1".into())), "node 1 reads R1 through R2");
 }
 
+// spec/sync-opens.md §5 (HeadMoved: owed where a head claim key moved and the peer is answered
+// Head): node 1 redeems a locator of R for its node thing before any grant, as a pairing node
+// redeems its account's: it follows R as a stub and node 0 refuses it Head of R. Node 0 then
+// grants the node thing read by its keys shown by hand (`grant_shown`) and hands it nothing
+// more: R's head moves with the grant, the role held when it does, so node 1 is told the head
+// moved, asks Head again on the same connection and reads R (fails with no HeadMoved told at
+// the move).
+#[test]
+fn a_locator_redeemed_before_its_grant_reads_the_thing_once_granted() {
+    let mut r = Tid::PUBLIC;
+    let (mut w, _) = redeemed(|w, _| r = make(w, "r"));
+    let (n1, keys) = w.write(1, |e| (e.tid(), e.node_keys().expect("node keys")));
+    let link = w.locator(0, r).expect("R's locator");
+    assert!(!matches!(w.node_mut(1).node.redeem(&link, n1), osis_sync::types::Waiting::Never(_)), "R's locator redeemed");
+    w.deliver(1, osis_sync::Input::Wrote);
+    // no time passes: the redeem is still waited on
+    w.flush();
+    assert_eq!(holding(&mut w, 1, &r), Some(Holding::Stub), "R a stub, Head refused");
+    assert_eq!(reads(&mut w, 1, &r), None);
+    let frames = |w: &World, kind| w.net.frames.iter().filter(|((_, _, k), _)| *k == kind).map(|(_, x)| x.0).sum::<u64>();
+    let (hellos, moved) = (frames(&w, "Hello"), frames(&w, "HeadMoved"));
+    w.write(0, |e| e.grant_shown(&r, &n1, &keys, &grant(Role::Read))).unwrap();
+    w.flush();
+    assert_eq!(reads(&mut w, 1, &r), Some(Value::Str("r".into())), "node 1 reads R, told its head moved");
+    assert!(frames(&w, "HeadMoved") > moved, "told");
+    assert_eq!(frames(&w, "Hello"), hellos, "on the connection that refused it");
+}
+
 // spec/sync-opens.md §4 (Admissible): U strongs X; X grants R1 read, R1 grants R2 read,
 // R2 grants U and node 1's account B read. Node 1 is told of R2 and of R1 (it redeems each's
 // locator and holds both): it reads R1 by R2's claim key and X by R1's, neither roster held
