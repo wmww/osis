@@ -1009,15 +1009,12 @@ pub(crate) fn reseal_one_into(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTre
     // holder), not under the epoch it carries (spec/keys.md §11, Encrypting under), so
     // nobody new reads under a blocked epoch
     let me = tx.core.tid();
-    let before = done.commits.len();
     ensure_rotated(tx, me, a, done)?;
-    // a rotation just made boxed the holder at the new epoch already
-    let rotated = done.commits.len() > before;
-    reseal_write(tx, a, holder, roles, which, rotated, done)
+    reseal_write(tx, a, holder, roles, which, done)
 }
 
-/// `reseal_one_into` past its rotations (`rotated`: whether it made one).
-fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, which: Reseal, rotated: bool, done: &mut Done) -> Result<()> {
+/// `reseal_one_into` past its rotations.
+fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, which: Reseal, done: &mut Done) -> Result<()> {
     let me = tx.core.tid();
     let epochs = tx.core.epochs(&a).ok_or(Error::Misuse("no secrets held for the thing"))?;
     let secrets = trigger_secrets(tx, &me, &a)?;
@@ -1039,7 +1036,7 @@ fn reseal_write(tx: &mut Tx<'_>, a: Tid, holder: Tid, roles: &BTreeSet<Role>, wh
         .filter(|r| *r <= rcpt.role)
         .filter(|r| match which {
             Reseal::Missing => missing(*r),
-            Reseal::Asked => held(*r) && (!rotated || missing(*r)),
+            Reseal::Asked => held(*r),
         })
         .collect();
     if roles.is_empty() {
