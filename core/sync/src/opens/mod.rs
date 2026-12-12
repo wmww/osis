@@ -2097,8 +2097,13 @@ impl Opens {
             }
             let mut names = Vec::new();
             let mut lists = Vec::new();
+            let listing = conn.and_then(|c| self.conns.get(&c)).map(|c| &c.listing);
             for (p, o) in &r.opens {
-                let peer = r.said_of(p, &name);
+                // within a round under way the peer's statements are those it made in the round
+                // (`size_at` named by none): one of the round before is no statement of it, or a
+                // unit this side came to name unasked would count as named already
+                let stale = o.found.is_none() && listing.is_some_and(|l| l.get(p).is_none_or(|l| !l.seen.contains(&name)));
+                let peer = r.said_of(p, &name).filter(|_| !stale);
                 let was = naming_of(old.as_ref(), &s, p, o.level, peer);
                 let is = naming_of(now.as_ref(), &s, p, o.level, peer);
                 match conn {

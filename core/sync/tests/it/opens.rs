@@ -2960,6 +2960,34 @@ fn a_reader_shared_as_a_stub_that_leaves_rejoins_from_the_start() {
     assert!(p.a.moved.iter().any(|m| matches!(m, Moved::Left(c, s, at) if *c == p.ca && *s == h && at.how == Leaving::Forgot)), "left keeping nothing: {:?}", p.a.moved);
 }
 
+// spec/sync-opens.md §4 (Finding units: a stub's thing unit is named unasked; Rounds: the peer's
+// statements of a round are those it made in it): both read H through P. `a` loses P's read
+// secret, so its open falls to sync and lists again while it still holds H read, naming nothing
+// of it; it then holds H as a stub, the round still under way. It names H in the stub class, and
+// H is shared as a stub, so `a` is still served H's role entries, a later grant among them
+// (failed: `b`'s statement of the round before counted as one of this round, H read as named in
+// answer to it already, and neither side named H again: a removed reader granted again found
+// no holder).
+#[test]
+fn a_reader_made_a_stub_while_its_open_lists_again_names_it() {
+    use osis_sync::types::Holding::Stub;
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..1);
+    holds_under_p(&mut b, 0..1);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    let h = nth(0);
+    assert_eq!(p.a.opens.member(p.ca, &h).map(|m| m.own), Some(SourceClass::Reader), "shared as a reader");
+    p.a.table.set_point(P, Some(crate::harness::scripted::store(&StepKeys::new(7, 0))));
+    p.a.settle();
+    p.a.table.set_unit(h, Some((Stub, &[(P, osis_base::Role::Read)])));
+    p.settle();
+    let stub = Some(SourceClass::Stub);
+    assert_eq!((p.a.opens.member(p.ca, &h).map(|m| m.own), p.b.opens.member(p.cb, &h).map(|m| m.class)), (stub, stub), "H shared as a stub at `a`");
+}
+
 // spec/sync-opens.md §4 (Changes: the found position rises to a page's end once its answer is
 // read): changes named on a connection that ends before any arrives are named again at the next
 // reconnect, and found then.
