@@ -9,4 +9,4 @@ Spec and build are done (notes/opens-verdict-design.md, As built; notes/sync-ope
 - Three scale tests ignored: issues/opens-verdict-costs.md.
 - A restore owes its naming and proofs again: issues/record-own-statements.md.
 - The record still writes the last verdict (`Open::whole`, `read_whole`, `service`) beside the proofs; only its level and listing positions are state.
-- Then take the world driver's fork/regrant Interim out (issues/regranted-on-a-fork.md) and run a full sweep. The driver grants removed nodes again on things with no fork.
+- Then take the world driver's fork/regrant Interim out (issues/regranted-on-a-fork.md) and run a full sweep. With the driver granting removed nodes again on things with no fork, `OSIS_FULL=1 promises_hold_of_any_history_plain` passes at its 160 seeds.

@@ -47,7 +47,7 @@ A seed runner's sample is a property, never a default test: a test running a har
 - TLA+ when a model or its spec sections change: `core/test/tla/run.sh <module>` (notes/test-properties.md, Models).
 - Networking, for a sync, link or transport change: notes/build.md, Profile and command forms. Real sockets, not seeded: any failure is a bug.
 - osis-crdt's lib test `stream_memory_big_map` (alone, `--exact`).
-- Fuzz (notes/test-properties.md, Fuzzing); roles-model searches (notes/test-properties.md, Models); world driver seeds beyond the gate's (`OSIS_FULL=1`); `cargo bench` and memory checks (notes/test-scale.md); coverage with `cargo llvm-cov --lcov --output-path lcov.info` if installed (never gated).
+- Fuzz (notes/test-properties.md, Fuzzing); roles-model searches (notes/test-properties.md, Models); world driver seeds beyond the gate's (`OSIS_FULL=1`: its 160 seeds cost about 5,500 CPU-s, past the `heavy` limit, so run them as two halves, `OSIS_WORLD_START=0 OSIS_WORLD_SEEDS=80` and `OSIS_WORLD_START=80 OSIS_WORLD_SEEDS=80`, each a `tools/heavy` run started at once); `cargo bench` and memory checks (notes/test-scale.md); coverage with `cargo llvm-cov --lcov --output-path lcov.info` if installed (never gated).
 
 ## Release checks
 Seed-breadth runs reach what per-change sizes never do. They detect design smells, not a safety net: a bug only they find names a subtle property (notes/principles.md, Testing), fixed by a simpler rule plus a small default test.
