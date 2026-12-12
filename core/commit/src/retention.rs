@@ -62,11 +62,11 @@ pub fn write_purge_by(ak: &str, defaults: Option<&AspectDefaults>, set: Option<P
 }
 
 /// Whether a setting's entry is one a writer can follow (spec/history.md §3 The setting): an
-/// expiry above 0 and below forever, history bounds within range (`until` at most `FOREVER`,
-/// `after` below it).
+/// expiry above 0 and below forever, a `keep` with at least one bound, each within range
+/// (`until` at most `FOREVER`, `after` below it).
 pub fn entry_fits(e: &RetentionEntry) -> bool {
     let history = match e.history {
-        Some(History::Keep { until, after }) => until.is_none_or(|t| t <= FOREVER) && after.is_none_or(|d| d < FOREVER),
+        Some(History::Keep { until, after }) => (until.is_some() || after.is_some()) && until.is_none_or(|t| t <= FOREVER) && after.is_none_or(|d| d < FOREVER),
         _ => true,
     };
     history && e.expires.is_none_or(|d| d > 0 && d < FOREVER)

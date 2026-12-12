@@ -192,6 +192,22 @@ fn setting_over_its_bounds_is_none() {
     }
 }
 
+// spec/history.md §3 The setting: a writer writes no entry a write could not follow: a `keep`
+// with neither bound, a zero expiry
+#[test]
+fn setting_entry_no_write_follows_refused() {
+    let (mut lp, d) = setup();
+    for entry in [
+        ct::RetentionEntry { history: Some(History::Keep { until: None, after: None }), ..Default::default() },
+        ct::RetentionEntry { expires: Some(0), ..Default::default() },
+    ] {
+        let x: ct::RetentionSetting = [(ak(A), entry)].into_iter().collect();
+        let mut m = Mutation::new();
+        m.set(d, &ct::RETENTION, &x).unwrap();
+        assert!(matches!(lp.peers[0].commit(m), Err(osis_engine::Error::Misuse(_))), "{entry:?} refused");
+    }
+}
+
 // spec/history.md §3 Timeline: the timeline (`ix.retention`) survives an open and a rebuild
 #[test]
 fn setting_after_reopen() {
