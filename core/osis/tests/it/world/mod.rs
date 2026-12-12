@@ -109,6 +109,12 @@ pub struct Log {
     /// received when it removed the other: dropped on its side (spec/validity.md §5.1 Seeds),
     /// so they hold their roles there.
     pub void: BTreeMap<(Tid, usize), BTreeSet<usize>>,
+    /// Per (forked thing, party), the readers the other party granted read whose grant that party
+    /// had not received when it removed the other: dropped on its side (spec/validity.md §5.1
+    /// Seeds), so they read nothing there until it grants them read.
+    pub dropped: BTreeMap<(Tid, usize), BTreeSet<usize>>,
+    /// (thing, node): the node that last granted it its role.
+    pub granter: BTreeMap<(Tid, usize), usize>,
     /// (forked thing, node): removed or lowered to sync after the fork by the party named, on
     /// that party's side alone.
     pub side_removed: BTreeMap<(Tid, usize), usize>,
@@ -352,7 +358,7 @@ impl World {
     /// removal, so `t` forks (spec/validity.md §5).
     pub fn fork(&mut self, t: Tid, a: usize, b: usize) -> osis::Result<()> {
         for db in self.nodes.iter().filter_map(|n| n.db.as_ref()) {
-            let held: Vec<_> = osis::internals::with_engine(db, |x| x.epochs(&t).map(|v| v.read.epochs().map(|(e, _)| e.clone()).collect()).unwrap_or_default());
+            let held: Vec<_> = osis::internals::with_engine(db, |x| x.epochs(&t).map(|v| v.read.epochs().map(|(e, _)| *e).collect()).unwrap_or_default());
             for e in held {
                 self.log.rotated_on.insert((t, e), None);
             }
@@ -368,6 +374,11 @@ impl World {
             let known = self.log.known.get(&p);
             assert!(unheard.iter().all(|j| !known.is_some_and(|k| k.contains(&(t, *j)))), "node {p} holds a removal from {t} of {unheard:?} yet reads it a holder");
             self.log.void.insert((t, p), unheard);
+            // a grant by the other party that a party has not received: its removal of that party
+            // does not list it, so its side drops it
+            let q = if p == a { b } else { a };
+            let unseen: BTreeSet<usize> = self.readers(&t).into_iter().filter(|j| ![a, b].contains(j) && !holders.contains(&self.party(*j)) && self.log.granter.get(&(t, *j)) == Some(&q)).collect();
+            self.log.dropped.insert((t, p), unseen);
         }
         for i in 0..self.nodes.len() {
             self.expect(i, move |k| matches!(k, N::Fork(f) if f.target.0 == t));
@@ -418,7 +429,7 @@ impl World {
         if let Some(&old) = self.log.sides[&t].get(&j).filter(|s| **s != side) {
             let me = self.party(j);
             let mine: Vec<_> = osis::internals::with_engine(self.db(j), |x| {
-                x.epochs(&t).map(|v| v.read.epochs().filter(|(_, info)| info.rotations.keys().any(|c| x.header(c).is_some_and(|h| h.author == me))).map(|(e, _)| e.clone()).collect()).unwrap_or_default()
+                x.epochs(&t).map(|v| v.read.epochs().filter(|(_, info)| info.rotations.keys().any(|c| x.header(c).is_some_and(|h| h.author == me))).map(|(e, _)| *e).collect()).unwrap_or_default()
             });
             for e in mine {
                 self.log.rotated_on.entry((t, e)).or_insert(Some(old));
@@ -554,7 +565,7 @@ impl World {
     pub fn grant(&mut self, i: usize, t: Tid, j: usize, role: Role, o: GrantOpts) -> osis::Result<()> {
         let keys = self.db(j).keys(self.party(j))?;
         self.db(i).grant_keys(t, &keys, role, o)?;
-        self.given(t, j, role);
+        self.given(i, t, j, role);
         self.log.removed.entry(t).or_default().remove(&j);
         // granted again: what came between is its to read (`Reads::Kept`)
         for (x, gone) in self.log.after_removal.iter_mut() {
@@ -568,9 +579,10 @@ impl World {
         Ok(())
     }
 
-    /// The log gives node `j` `role` on `t`.
-    fn given(&mut self, t: Tid, j: usize, role: Role) {
+    /// Node `i` gives node `j` `role` on `t`, by the log.
+    fn given(&mut self, i: usize, t: Tid, j: usize, role: Role) {
         self.log.roles.entry(t).or_default().insert(j, role);
+        self.log.granter.insert((t, j), i);
         let peak = self.log.peak.entry((t, j)).or_insert(role);
         *peak = role.max(*peak);
     }
@@ -580,7 +592,7 @@ impl World {
     pub fn link(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
         let link = self.db(i).make_link(t, role, self.party(i), osis::LinkOpts::default())?;
         self.redeem(&link, t, i, j)?;
-        self.given(t, j, role);
+        self.given(i, t, j, role);
         self.log.removed.entry(t).or_default().remove(&j);
         Ok(())
     }

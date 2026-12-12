@@ -88,13 +88,15 @@ impl World {
     }
 
     /// Promise `forks-permanent` (notes/forks-principle.md, Properties 3 and 4): of a forked
-    /// thing, the nodes of one side reached through that side's nodes (`reached_on`) read alike,
+    /// thing, the nodes of one side reached through that side's nodes (`reached_on`), but those
+    /// whose grant it dropped (`Log::dropped`), read alike,
     /// and none of a side, nor one removed there, reads what a node on the other side wrote there.
     pub fn sides_read_alike(&self) {
         for (t, sides) in &self.log.sides {
             let (a, b) = self.log.forks[t];
             for side in [a, b] {
-                let on: Vec<usize> = sides.iter().filter(|(j, s)| **s == side && self.reached_on(t, **j, side)).map(|(j, _)| *j).collect();
+                let dropped = self.log.dropped.get(&(*t, side));
+                let on: Vec<usize> = sides.iter().filter(|(j, s)| **s == side && !dropped.is_some_and(|d| d.contains(j)) && self.reached_on(t, **j, side)).map(|(j, _)| *j).collect();
                 for (k, name) in ASPECTS.iter().enumerate() {
                     let reads: Vec<(usize, Option<i64>)> = on.iter().map(|&i| (i, self.read(i, *t, k))).collect();
                     assert!(reads.windows(2).all(|p| p[0].1 == p[1].1), "forks: side of node {side} on {t} reads {name} unlike: {reads:?}");
@@ -141,7 +143,7 @@ impl World {
     /// rotation by the party it removed.
     fn other_sides(&self, i: usize, t: &Tid, e: &osis::internals::crypto::Epoch) -> bool {
         let Some(mine) = self.log.sides.get(t).and_then(|s| s.get(&i)) else { return false };
-        match self.log.rotated_on.get(&(*t, e.clone())) {
+        match self.log.rotated_on.get(&(*t, *e)) {
             Some(None) => return false,
             Some(Some(side)) => return side != mine,
             None => {}
