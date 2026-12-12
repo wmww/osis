@@ -641,6 +641,13 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     crate::retention::forget::forget(tx, crate::retention::forget::Scope::Lost(&set), &held)?;
     // the paths their read secrets opened, decided again without them
     crate::apply::paths::settle(tx);
+    // kept in a blind store: what its kept unit carries that the node knew as a reader is
+    // fetched as a blind store takes it, from every source anew
+    for a in &set {
+        if tx.core.ix.secrets.contains_key(a) && tx.core.ix.closure.kept(a) {
+            crate::flows::pull_anew(tx, a)?;
+        }
+    }
     // a kept sync role's history (what it supersedes, its names and floor) is what the entries
     // still held say, as a load reads them: those it opened while it read went with the read
     let ak = crate::flows::ak("secrets.0")?;

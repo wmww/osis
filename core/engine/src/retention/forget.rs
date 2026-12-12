@@ -4,9 +4,9 @@
 //! secrets, so it is done whole or not at all.
 //!
 //! A thing is forgotten when it is one of the things just lost and neither the
-//! node nor a held link key may read it now. Of a forgotten thing only the certificate material
-//! perm judges others' writes by stays: `created.0`, and the role-class aspects except
-//! `secrets.0` (grants, public keysets, units). Everything else goes, shredded:
+//! node nor a held link key may read it now. Of a forgotten thing only what a blind store opens
+//! stays: the role-class aspects but `secrets.0` (grants, public keysets, units). Everything
+//! else goes, shredded, headers alone included:
 //! aspect units (state, tables), the deltas in commit
 //! records (a commit left with no part is deleted, so a re-grant fetches it again; the others
 //! keep their readable parts, the forgotten ones joining late if they come back), pending parts,
@@ -31,10 +31,6 @@ use osis_commit::{CommitBlob, Header};
 use osis_base::{Ak, CommitId, Tid};
 use osis_store::Shred;
 use std::collections::{BTreeMap, BTreeSet};
-
-/// Aspects of a forgotten thing that stay: what perm judges others' writes by, no content and
-/// no secret.
-const KEPT: [&str; 5] = ["created.0", "retention^.0", "roles.0", "keys.0", "actor.0"];
 
 /// Whether a part on `ak` is a certificate (spec/history.md §12 What a held thing needs): the
 /// record or a role-class part, `secrets.0` included.
@@ -98,7 +94,8 @@ fn forgotten_ak(fate: Fate, ak: &Ak) -> bool {
     match fate {
         Fate::Stays => false,
         Fate::Kept => ak.as_str() == "secrets.0",
-        Fate::Erased => !KEPT.contains(&ak.as_str()),
+        // what a node given only the sync role opens: role entries, their boxes aside
+        Fate::Erased => !matches!(ak.as_str(), "roles.0" | "keys.0" | "actor.0"),
         Fate::Local => !certificate(ak),
         Fate::Whole => true,
     }
@@ -113,7 +110,7 @@ pub(crate) fn content(ak: &Ak) -> bool {
 /// Whether a part on `(t, ak)` is content of a kept copy, which takes none: everything an erased
 /// thing's forgetting would drop but `secrets.0`, where a re-grant's boxes come.
 pub(crate) fn frozen(core: &State, t: &Tid, ak: &Ak) -> bool {
-    !KEPT.contains(&ak.as_str()) && ak.as_str() != "secrets.0" && is_copy(core, t)
+    !osis_schema::core_types::is_role_class(ak.as_str()) && is_copy(core, t)
 }
 
 /// Whether `t`, its record held, is a kept copy (`Core::ix.kept`), unless a held path still
@@ -237,9 +234,7 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
     for id in ids {
         let Some(m) = tx.core.ix.commits.get(&id) else { continue };
         let ais = lost_aspects(tx.core, scope, m.view.aspects.iter().map(|a| (&a.tid, &a.ak)), &mut memo);
-        // lost access forgets what was read: a commit holding no part it forgets (a header alone,
-        // judged by its evidence) keeps as it is
-        if ais.is_empty() || (matches!(scope, Scope::Lost(_)) && !ais.iter().any(|ai| m.holds(*ai))) {
+        if ais.is_empty() {
             continue;
         }
         // whole when no part it keeps stays (a leftover is held outside the blob's parts) and
@@ -264,11 +259,8 @@ pub(crate) fn forget(tx: &mut Tx<'_>, scope: Scope<'_>, held: &BTreeMap<Tid, u64
         if rest.is_some() && !keeps {
             whole.insert(id, m.view.aspects.iter().map(|a| a.tid).collect());
             crate::apply::unindex_unreceived(tx, &id)?;
-            // a release's blobs go with it, the store's own entries of them too (`bodies::forget`);
-            // losing access keeps them: an own entry naming one waits for the access to return
-            if matches!(scope, Scope::Local(_) | Scope::Whole(_)) {
-                crate::sync::bodies::forget(tx, &id)?;
-            }
+            // its blobs go with it, the store's own entries of them too (`bodies::forget`)
+            crate::sync::bodies::forget(tx, &id)?;
         } else {
             unreceive(tx, &id, &ais, rest.as_ref(), &mut boxes)?;
         }

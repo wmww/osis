@@ -40,7 +40,8 @@ pub enum Step {
 }
 
 /// Whether a history ends with `World::removed_never_held`. Interim
-/// (issues/removed-holds-what-never-held-lacks.md): off, it fails on most seeds.
+/// (issues/removed-holds-what-never-held-lacks.md): off, a removed node is still served its
+/// thing's stub.
 pub const NEVER_HELD: bool = false;
 
 /// Whether the driver gives admin beside the minting one, forks things (`Step::Fork`) and

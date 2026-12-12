@@ -606,9 +606,11 @@ impl World {
     }
 
     /// Node `j` loses read on `t` (a lowering, or a chain giving it read gone): it is told so,
-    /// and of its writes there the lowering left out, which fall.
+    /// of its writes there the lowering left out, which fall, and, left with no role, that a
+    /// strong of its own names a thing it no longer holds.
     pub fn removed_from(&self, j: usize, t: Tid) {
         self.expect(j, move |k| matches!(k, N::LostAccess(x) if x.thing.0 == t) || matches!(k, N::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == t)));
+        self.expect(j, move |k| matches!(k, N::NotHeld(x) if x.target.0 == t));
         // Interim (issues/removed-node-told-stranded.md): it may be told stranded there first
         self.expect(j, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
     }

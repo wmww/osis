@@ -309,6 +309,15 @@ impl Ground for Live<'_, '_> {
         self.cx.store.synced(s)
     }
     fn set_synced(&mut self, s: &Unit, now: Option<Holding>) -> Result<()> {
+        // read to a stub: it holds what a node only ever following it as a stub does, its
+        // role entries (spec/sync-set.md §2 Stubs); the rest leaves with no tombstone
+        if now == Some(Holding::Stub) && self.cx.store.synced(s) == Some(Holding::Read) {
+            for e in self.cx.store.entries(s)? {
+                if !e.role && !self.cx.engine.role_entry(s, &e.blob) {
+                    self.cx.store.unlog_entry(s, &e.blob)?;
+                }
+            }
+        }
         self.cx.store.set_holdings(&[(*s, now)])
     }
     fn stored(&mut self) -> Result<BTreeSet<Unit>> {

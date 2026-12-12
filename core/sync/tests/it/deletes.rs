@@ -572,7 +572,7 @@ fn every_held_blob_is_made_again_from_its_seal() {
 // commit forgotten) the entries it keeps have their bytes again. Node 2 writes thing 0, node 1
 // keeps it in a blind store: each commit blob node 2 holds with a seal has no bytes in its store and is made
 // to the bytes node 1 serves. Node 0 then lowers node 2 to keeping S in a blind store: node 2 forgets the
-// commits and keeps their entries, each with its bytes. Fails if a sealed blob's bytes stay beside
+// commits and holds their entries, each with its bytes. Fails if a sealed blob's bytes stay beside
 // its seal, if a made blob differs from the one served, or if a lost commit's entries are left
 // without bytes.
 #[test]
@@ -608,7 +608,7 @@ fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
         let bytes = w.bytes(2, &e.blob).expect("every entry kept has its bytes");
         assert_eq!(osis_blob::blob_id(&bytes), e.blob);
         let c = w.engine(2).blob_commit(&e.blob);
-        if c.is_some_and(|c| !w.engine(2).holds_commit(&c)) {
+        if c.is_none_or(|c| !w.engine(2).holds_commit(&c)) {
             lost += 1;
             assert_eq!(w.store(2).kept_bytes(&e.blob).unwrap(), Some(bytes), "a lost commit's blob kept as bytes");
         }

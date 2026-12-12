@@ -1563,7 +1563,6 @@ fn a_removed_reader_holds_what_a_node_never_granted_does() {
 // promise: removed-never-held
 // A reader lowered to sync holds what a node only ever given sync does.
 #[test]
-#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
 fn a_reader_lowered_to_sync_holds_what_a_blind_store_does() {
     let mut w = World::new(41, 3);
     let t = w.mint(0).unwrap();
@@ -1618,6 +1617,7 @@ fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
     w.write(0, x, 0).unwrap();
     w.quiet();
     assert!(w.read(1, x, 0).is_some(), "node 1 reads x through p");
+    w.removed_from(1, x);
     w.db(0).set_role(x, p, None, osis::SetRoleOpts::default()).unwrap();
     w.write(0, x, 0).unwrap();
     w.share(0, x, 2, Role::Read).unwrap();
@@ -1629,9 +1629,45 @@ fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
     }
     w.share(0, q, t, Role::Write).unwrap();
     let me = w.party(t);
+    w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
     crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(me, x)).unwrap();
     w.quiet();
     // not checked: node 2 pends p's commits, p removed before it joined
     // (issues/stranger-pends-removed-readers-commit.md)
     w.holds_alike(1, t, x, &[(q, p)], &format!("node 1, a writer of p, removed from {x},"));
+}
+
+// promise: removed-never-held
+// Node 1 reads p, which reads x; node 1 is removed from p, so loses x too, and opens no sharing
+// point covering x as a stub. It then holds of x what a node never granted does, holding x by
+// a strong: nothing (spec/keys.md §15 Lost access: unknown, as at a node that never held it).
+#[test]
+#[ignore = "issues/removed-holds-what-never-held-lacks.md"]
+fn a_reader_of_a_holder_removed_holds_of_its_thing_what_one_never_granted_does() {
+    let mut w = World::new(44, 3);
+    let x = w.mint(0).unwrap();
+    let p = mint_unlogged(&w, 0, true);
+    w.log.things.push((p, 0));
+    w.log.held.insert((p, 0));
+    w.log.roles.entry(p).or_default().insert(0, Role::Admin);
+    w.share(0, p, 1, Role::Read).unwrap();
+    w.db(0).grant(x, p, Role::Read, GrantOpts::default()).unwrap();
+    w.hand(0, x, 1).unwrap();
+    w.write(0, x, 0).unwrap();
+    w.quiet();
+    assert!(w.read(1, x, 0).is_some(), "node 1 reads x through p");
+    w.removed_from(1, x);
+    w.remove(0, p, 1).unwrap();
+    w.write(0, x, 0).unwrap();
+    w.quiet();
+    let t = w.join(4400);
+    for i in 0..3 {
+        w.contact(i, t).unwrap();
+        w.contact(t, i).unwrap();
+    }
+    let me = w.party(t);
+    w.expect(t, move |k| matches!(k, N::NotHeld(n) if n.target.0 == x));
+    crate::common::TestWrites::commit_with(w.db(t), |c| c.hold(me, x)).unwrap();
+    w.quiet();
+    w.holds_alike(1, t, x, &[], &format!("node 1, a reader of p, removed from p and so from {x},"));
 }

@@ -77,6 +77,8 @@ impl World {
         let mut twins = Vec::new();
         for (&j, things) in &lost {
             let x = self.join(self.nodes[j].seed ^ 0x7417);
+            // its clock the node's: told of skew where the node is
+            self.skew(x, self.nodes[j].skew.load(std::sync::atomic::Ordering::Relaxed));
             for (a, b) in self.log.contacts.clone() {
                 if b == j {
                     self.contact(a, x).unwrap();
@@ -102,6 +104,8 @@ impl World {
                 // strong alone, as one written into its node thing
                 if !by.filter(|_| role(self, &u, j).is_some()).is_some_and(|i| self.hand(i, u, x).is_ok()) {
                     let me = self.party(x);
+                    // a strong to a thing it holds no role on names a thing it does not hold
+                    self.expect(x, move |k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(n) if n.target.0 == u));
                     crate::common::TestWrites::commit_with(self.db(x), |w| w.hold(me, u)).unwrap();
                     self.log.held.insert((u, x));
                 }
@@ -132,10 +136,21 @@ impl World {
     /// What differs between `a`'s and `b`'s holding, named.
     fn unlike(&self, i: usize, x: usize, a: &Held, b: &Held) -> String {
         let mut out = Vec::new();
+        // a blob named by the commit some live node knows it as
+        let commit = |bl: &BlobId| {
+            (0..self.nodes.len()).filter(|n| self.nodes[*n].db.is_some()).find_map(|n| {
+                osis::internals::with_engine(self.db(n), |e| {
+                    let c = e.blob_commit(bl)?;
+                    let m = e.core.st.ix.commits.get(&c)?;
+                    Some(format!("{c:?} {:?} [{}]", m.view.kind, m.view.aspects.iter().map(|p| p.ak.as_str().to_string()).collect::<Vec<_>>().join(", ")))
+                })
+            })
+        };
         for (k, unit) in ["thing unit", "kept unit"].iter().enumerate() {
             let (more, less): (Vec<_>, Vec<_>) = (a.entries[k].difference(&b.entries[k]).collect(), b.entries[k].difference(&a.entries[k]).collect());
             if !more.is_empty() || !less.is_empty() {
-                out.push(format!("  {unit} entries: {} more {more:?}, {} fewer {less:?}", more.len(), less.len()));
+                let name = |v: &[&BlobId]| v.iter().map(|bl| format!("{bl:?} ({:?})", commit(bl))).collect::<Vec<_>>().join(", ");
+                out.push(format!("  {unit} entries: {} more [{}], {} fewer [{}]", more.len(), name(&more), less.len(), name(&less)));
             }
         }
         if a.opened != b.opened {
