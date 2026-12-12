@@ -5,7 +5,7 @@
 
 **Replay**: `OSIS_WORLD_START=738743883591 OSIS_WORLD_SEEDS=1 cargo test -p osis --test it -- --ignored --exact promises::promises_hold_of_any_history_plain` (101 steps, ending `... Device(3, 3, Crash), Write(2, 0, 0), Run, Write(2, 0, 1), Quiet`). RUST_BACKTRACE=1: the hanging call is `World::quiet`'s catch-up wait (world/mod.rs, `self.net.drive(db.wait_synced(SyncScope::Thing(t)))`) for node 3 (back after `Device(3, 3, Crash)`) on thing `u8EG..`. Its status before the wait: `UnitSync { state: Syncing, not_taking: 1 }`. The shrink (`OSIS_WORLD_SHRINK=1`) did not finish within a `heavy` hold (stopped at 600 s): run it under a larger limit.
 
-Seed 953788512289 fails on main with the same message (90 steps, a fork among them; not traced, so maybe another cause): `OSIS_WORLD_START=953788512289 OSIS_WORLD_SEEDS=1`.
+Seed 953788512289 fails on main with the same message (90 steps, a fork among them; not traced, so maybe another cause): `OSIS_WORLD_START=953788512289 OSIS_WORLD_SEEDS=1`. So does 948405899507 (100 steps, no fork; not traced).
 
 **What `OSIS_NODE_TRACE=all` shows** (on t's thing unit, `record blobs` lines): both nodes list the same rows [B5f3851 B6a45b6 Bd391d6]. The restarted node holds [B6a45b6 Bd391d6] with B5f3851 shown. Its peer holds [B5f3851] with the other two shown. Before the crash the peer had rewritten the two into B5f3851 (a beating record blob, spec/sync-judgement.md §2 Logging certificates). The other node first refused B5f3851 with code 14 and then fetched it. After the crash it is back on the two losing blobs, and no fetch or delete follows: nothing moves, and the wait never ends.
 
