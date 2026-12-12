@@ -84,8 +84,9 @@ fn write_own(w: &mut World, i: usize, t: Tid, n: usize) -> osis_base::CommitId {
 
 // notes/forks-principle.md (The store), notes/store-sides-design.md (One view; At a store),
 // spec/sync-store.md §3 Head, §6 Delete: admins a (node 0) and b (node 1) of T remove each other
-// apart; node 3, another node of a's account, holds a's removal first, and node 4, of b's, b's
-// (held first). Then each side's members reach one another only through store node 2, which
+// apart; node 3, another node of a's account, holds a's removal first (held first), and node 4,
+// of b's, b's, the earlier (no order: pending until it takes b's side, as its user would, before
+// the end). Then each side's members reach one another only through store node 2, which
 // keeps T's unit in a blind store and comes to hold both removals in an order drawn per seed (both at once,
 // or either side first). Drawn per seed too: once the store holds the fork, one side removes the
 // store's holder (none, the side the store holds first, or the other), and one side's reader
@@ -164,7 +165,7 @@ fn fork_store(seed: u64) {
         rng ^= rng << 17;
         rng % n
     };
-    let (mut w, (t, _, _)) = crate::harness::fixture_with("forks::fork", fork);
+    let (mut w, (t, a, b)) = crate::harness::fixture_with("forks::fork", fork);
     let s = osis_blob::Unit::kept(t);
     let first = draw(3);
     // the store's own side: the removal it holds first (both at once: the walk's, taken as a's)
@@ -225,6 +226,14 @@ fn fork_store(seed: u64) {
     // past every dial's backoff from the partitions
     let _ = crate::harness::play(&mut w, &[Advance(3_600_000), Run], String::new());
     act(&mut w, &mut made, &mut draw);
+    w.run();
+    // a member with no side takes its account's (spec/validity.md §5.2 Pending)
+    for (reader, party) in [(3, a), (4, b)] {
+        let (ds, _) = w.engine(reader).forks(64);
+        for d in ds.into_iter().filter(|d| d.target == t && d.side.is_none()) {
+            w.engine(reader).choose(d.commit, d.op, d.holder, d.author == party).unwrap();
+        }
+    }
     w.run();
     for (side, reader, other) in [(0, 3, 4), (1, 4, 3)] {
         for c in &made[side] {
