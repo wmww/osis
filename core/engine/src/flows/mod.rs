@@ -565,15 +565,13 @@ impl Engine {
         if let Some(l) = l {
             self.settle_link_key(&l);
         }
-        // a failed settle is tried again at the next transaction's end
-        let _ = self.refollow(std::iter::once(*k).chain(target));
+        let _ = self.refollow(std::iter::once(*k).chain(target)); // not an answer: a failed settle is tried again at the next transaction's end
     }
 
     /// Stops following the locator of `target` (`follow_locator`).
     pub fn unfollow_locator(&mut self, target: &Tid) {
         let point = self.core.followed_links.remove_locator(target);
-        // a failed settle is tried again at the next transaction's end
-        let _ = self.refollow(point.into_iter().chain([*target]));
+        let _ = self.refollow(point.into_iter().chain([*target])); // not an answer: as `unfollow_link`
     }
 
     /// The node thing's follow of `ts` moved: the node closure judges them again.

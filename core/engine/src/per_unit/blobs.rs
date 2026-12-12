@@ -440,7 +440,9 @@ impl Engine {
                 of_thing.entry(*t).or_default().push(p.ai);
             }
         }
-        let (env, seals) = osis_commit::seal_commit_keyed(
+        // a failed read under the sealing fails the seal (its closure answers `Option`)
+        let mut failed = None;
+        let sealed = osis_commit::seal_commit_keyed(
             &c,
             &resolved,
             |ai| (things.get(ai).copied(), roles.get(ai).copied().unwrap_or(false)),
@@ -449,12 +451,22 @@ impl Engine {
                 // role parts in a section of their own under the sync roles secret
                 // (spec/keys.md §7, Roles secrets)
                 let role = if *is_roles { Role::Sync } else { Role::Read };
-                let (e, k) = self.section_secret(&id, &resolved, &t, of_thing.get(&t)?, parts, role)?;
+                let (e, k) = match self.section_secret(&id, &resolved, &t, of_thing.get(&t)?, parts, role) {
+                    Ok(x) => x?,
+                    Err(e) => {
+                        failed = Some(e);
+                        return None;
+                    }
+                };
                 Some((k, self.section_chain(&t, role, &e)))
             },
             &whole,
             rng,
-        )?;
+        );
+        if let Some(e) = failed {
+            return Err(e);
+        }
+        let (env, seals) = sealed?;
         // its claims (spec/sync-store.md §3 Claim block): a fresh encryption of a body, never a copy
         let boxing = self.boxing(&c, &resolved, &seals)?;
         let s = framed(osis_crypto::BlobKey::fresh(rng), &env, Some(seals), &resolved, class, rng, &c, |k, salt, frame, rng| self.claim_blocks(&boxing, k, salt, frame, rng))?;
@@ -472,17 +484,15 @@ impl Engine {
     /// gate is the wrap's alone (`wrap_under`): a commit's sections cost its parts once each.
     /// This node's own content goes under the write epoch its header names (`written_under`).
     /// `seal` and `may_log` alike.
-    pub(crate) fn section_secret(&mut self, id: &CommitId, h: &osis_commit::Header, t: &Tid, of_thing: &[usize], parts: &[usize], role: Role) -> Option<(Epoch, Secret32)> {
+    pub(crate) fn section_secret(&mut self, id: &CommitId, h: &osis_commit::Header, t: &Tid, of_thing: &[usize], parts: &[usize], role: Role) -> Result<Option<(Epoch, Secret32)>> {
         let own = self.core.ix.commits.get(id).is_some_and(|m| m.origin == crate::events::Origin::Local) || h.ephemeral == Some(osis_commit::EphClass::Relay);
-        let (e, k) = match role == Role::Read && own && !h.kind.is_role() && h.epoch_of(t).is_some() {
-            true => self.core.written_under(h, t)?,
-            false => self.epoch_under(t, Some((id, of_thing)), role).ok().flatten()?,
+        let under = match role == Role::Read && own && !h.kind.is_role() && h.epoch_of(t).is_some() {
+            true => self.core.written_under(h, t),
+            false => self.epoch_under(t, Some((id, of_thing)), role)?,
         };
+        let Some((e, k)) = under else { return Ok(None) };
         let floor = if role == Role::Read { self.core.read_floor(t, &e) } else { 0 };
-        if !self.passes_on_all(id, h, parts, floor).ok()? {
-            return None;
-        }
-        Some((e, k))
+        Ok(self.passes_on_all(id, h, parts, floor)?.then_some((e, k)))
     }
 
     /// Opens a commit blob (spec/wire.md §4): each section under the read secrets of its thing
@@ -506,7 +516,7 @@ impl Engine {
         let header: Option<std::sync::Arc<osis_commit::Header>> = match self.core.ix.commits.get(&id) {
             Some(m) if !env.header.is_resolved() => Some(m.header.clone()),
             _ if env.header.is_resolved() => Some(std::sync::Arc::new(env.header.clone())),
-            _ => self.held_resolved(env.header.clone()).map(std::sync::Arc::new),
+            _ => self.held_resolved(env.header.clone())?.map(std::sync::Arc::new),
         };
         let ais = env.ais();
         // its expiry is the commit's (spec/sync-store.md §1), from the header's own fields, checked

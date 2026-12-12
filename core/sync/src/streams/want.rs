@@ -25,8 +25,8 @@ use std::collections::{BTreeMap, BTreeSet};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Want {
     No,
-    /// Its bytes are held (under another unit) and the engine does not know the blob: taken with
-    /// them (as at its announcement, `pull::stage`, which a start or a failed take may have
+    /// Its bytes are held (under another unit) and the engine does not know the blob, or S is kept
+    /// in a blind store: taken with them (as at its announcement, `pull::stage`, which a start or a failed take may have
     /// passed).
     Take,
     /// Fetched, in this fill-order class (`pull::class`).

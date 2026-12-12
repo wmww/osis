@@ -542,7 +542,13 @@ impl Engine {
                 self.tree_blobs(&l, &h, &mut ids)?;
             }
         }
-        Ok(ids.into_iter().filter(|b| self.has_blob(b)).collect())
+        let mut out = BTreeSet::new();
+        for b in ids {
+            if self.holds_blob(&b)? {
+                out.insert(b);
+            }
+        }
+        Ok(out)
     }
 
     /// A held commit sealed as units carry it (`SealedPackage`): its blob framed with a fresh

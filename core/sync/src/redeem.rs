@@ -119,9 +119,12 @@ fn peers_key(k: &Tid) -> Vec<u8> {
 /// still come to stand (`Engine::join_unsettled`), or a strong of the node closure names it or a
 /// link's target (`Engine::strong_in_closure`). One lifetime for every kept peer row, whatever
 /// ended the role.
-fn peers_kept(engine: &mut Engine, k: &Tid) -> bool {
+fn peers_kept(engine: &mut Engine, k: &Tid) -> Result<bool> {
     let target = engine.link_target(k);
-    engine.joiner_of(k).is_some() || engine.join_unsettled(k) || engine.strong_in_closure(k) || target.is_some_and(|t| engine.strong_in_closure(&t))
+    Ok(engine.joiner_of(k).is_some() || engine.join_unsettled(k) || engine.strong_in_closure(k).local()? || match target {
+        Some(t) => engine.strong_in_closure(&t).local()?,
+        None => false,
+    })
 }
 
 fn encode_peers(hints: &[DialHint]) -> Vec<u8> {
@@ -308,8 +311,8 @@ impl Redemptions {
     /// may name a holder no other address reaches.
     fn redeem_locator(&mut self, h: &mut Here<'_>, link: &Locator, joiner: Tid) -> Result<Waiting> {
         let t = link.target;
-        if h.engine.holds_by_strong(&t) {
-            if !link.peers.is_empty() && peers_kept(h.engine, &t) {
+        if h.engine.holds_by_strong(&t).local()? {
+            if !link.peers.is_empty() && peers_kept(h.engine, &t)? {
                 self.keep_peers(h, t, &link.peers)?;
             }
             return Ok(Waiting::Done);
@@ -343,14 +346,14 @@ impl Redemptions {
             let settings = h.engine.settings_named().local()?;
             let engine = &mut *h.engine;
             let until = Time(p.since.0.saturating_add(h.policy.follow_link_ms()));
-            let stage = || match () {
-                _ if engine.holds_by_strong(&t) && engine.reaches(&t) => LocatorStage::Held,
+            let stage = || -> Result<LocatorStage> { Ok(match () {
+                _ if engine.holds_by_strong(&t).local()? && engine.reaches(&t) => LocatorStage::Held,
                 _ if engine.reaches(&t) => LocatorStage::Ready,
                 // the node's own settings thing (pairing) is followed until held: no time ends it
                 _ if settings != Some(t) && engine.reached(until) => LocatorStage::GaveUp,
                 _ => LocatorStage::Waiting,
-            };
-            let Some((_, stage)) = self.locators_ready.settle(&t, stage) else { continue };
+            }) };
+            let Some((_, stage)) = self.locators_ready.try_settle(&t, stage)? else { continue };
             match stage {
                 LocatorStage::Waiting => continue,
                 // followed on until the strong brings the target in (`Held`), once its role
@@ -368,7 +371,7 @@ impl Redemptions {
             // held, its peers stay dial hints as a joined link's do (`kept`): the node may hold
             // the target before the `dial.0` entries naming where to reach it (a paired node, its
             // account before the account's nodes' entries)
-            let keep = stage == LocatorStage::Held && !p.link.peers.is_empty() && peers_kept(h.engine, &t);
+            let keep = stage == LocatorStage::Held && !p.link.peers.is_empty() && peers_kept(h.engine, &t)?;
             h.store.with_tx(|x| x.remove_local(&row_key(&t), Shred::No))?;
             self.hints.remove(&t);
             if keep {
@@ -419,7 +422,7 @@ impl Redemptions {
         }
         for k in self.kept.due() {
             let engine = &mut *h.engine;
-            let Some((_, false)) = self.kept.settle(&k, || peers_kept(engine, &k)) else { continue };
+            let Some((_, false)) = self.kept.try_settle(&k, || peers_kept(engine, &k))? else { continue };
             self.kept.unwant(&k);
             self.hints.remove(&k);
             h.store.with_tx(|t| t.remove_local(&peers_key(&k), Shred::No))?;
@@ -450,7 +453,7 @@ impl Redemptions {
     fn forget(&mut self, h: &mut Here<'_>, k: &Tid) -> Result<()> {
         let peers = self.pending.remove(k).map(|p| link_hints(&p.link)).unwrap_or_default();
         h.engine.unfollow_link(k);
-        let keep = !peers.is_empty() && peers_kept(h.engine, k);
+        let keep = !peers.is_empty() && peers_kept(h.engine, k)?;
         h.store.with_tx(|t| t.remove_local(&row_key(k), Shred::Yes))?;
         self.hints.remove(k);
         if keep {

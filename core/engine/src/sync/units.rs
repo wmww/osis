@@ -1511,16 +1511,16 @@ impl Engine {
 
     /// Whether the node closure holds `t` by a written strong, not only by the follow of a link
     /// or locator being redeemed (`held_by_strong`): what redeeming it waits for.
-    pub fn holds_by_strong(&mut self, t: &Tid) -> bool {
+    pub fn holds_by_strong(&mut self, t: &Tid) -> Result<bool> {
         let t = *t;
-        self.read(|tx| held_by_strong(tx, &t)).unwrap_or(false)
+        self.read(|tx| held_by_strong(tx, &t))
     }
 
     /// Whether a thing of the node closure holds a written strong to `t`, whether or not the
     /// node closure holds `t` (one it was removed from stays wanted by it).
-    pub fn strong_in_closure(&mut self, t: &Tid) -> bool {
+    pub fn strong_in_closure(&mut self, t: &Tid) -> Result<bool> {
         let t = *t;
-        self.read(|tx| strong_in_closure(tx, &t)).unwrap_or(false)
+        self.read(|tx| strong_in_closure(tx, &t))
     }
 
     /// Whether the node reads `t` (`reads`), not kept in a blind store.

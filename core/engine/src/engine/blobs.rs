@@ -302,7 +302,7 @@ impl osis_blob::BlobSink for TxBlobs<'_, '_> {
 
 impl osis_blob::BlobFetch for TxBlobs<'_, '_> {
     fn fetch(&mut self, id: &BlobId) -> Result<Vec<u8>, osis_blob::Error> {
-        self.blobs.get(id).ok().flatten().ok_or(osis_blob::Error::Missing)
+        self.blobs.get(id).ok().flatten().ok_or(osis_blob::Error::Missing) // swallowed: issues/store-failures-swallowed.md
     }
 }
 
@@ -415,10 +415,6 @@ impl crate::engine::Engine {
         self.core.missed.insert((tid, ak, entry));
     }
 
-    pub fn has_blob(&self, id: &BlobId) -> bool {
-        self.holds_blob(id).unwrap_or(false)
-    }
-
     /// Whether the engine holds blob `id`, as the last commit left the store: a stamped read of
     /// `id` alone, moved by its hold or release.
     pub fn holds_blob(&self, id: &BlobId) -> crate::error::Result<bool> {
@@ -496,7 +492,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert!(e.has_blob(&x) && !e.has_blob(&y));
+        assert!(e.holds_blob(&x).unwrap() && !e.holds_blob(&y).unwrap());
         // a release made before the step, taken back by a hold inside it, stands after its rollback
         let (z, zb) = blob(3);
         e.put_blobs(vec![(z, zb)]).unwrap();
@@ -513,9 +509,9 @@ mod tests {
             Ok(())
         })
         .unwrap();
-        assert!(!e.has_blob(&z) && e.has_blob(&x));
+        assert!(!e.holds_blob(&z).unwrap() && e.holds_blob(&x).unwrap());
         e.run(|tx| tx.blobs.release(&x, false)).unwrap();
-        assert!(!e.has_blob(&x));
+        assert!(!e.holds_blob(&x).unwrap());
         assert_eq!(e.run(|tx| tx.blobs.get(&x)).unwrap(), None, "its bytes go once the engine's store committed");
     }
 }

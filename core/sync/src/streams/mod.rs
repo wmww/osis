@@ -779,7 +779,7 @@ impl Ground for EngineGround<'_> {
     }
 
     fn holds(&mut self, b: &BlobId) -> bool {
-        self.engine.blob_commit(b).is_some() || self.engine.has_blob(b)
+        self.engine.blob_commit(b).is_some() || self.engine.holds_blob(b).local().or_fail(self.engine, &self.store).unwrap_or(false)
     }
 
     fn role_entry(&mut self, s: &Unit, b: &BlobId) -> bool {

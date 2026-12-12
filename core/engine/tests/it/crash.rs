@@ -269,7 +269,7 @@ fn crash_every_write_of_a_hold_and_release() {
         drop(e);
         dev.faults.revive();
         let mut e = dev.open().unwrap();
-        let (held_a, held_c) = (e.has_blob(&a), e.has_blob(&c));
+        let (held_a, held_c) = (e.holds_blob(&a).unwrap(), e.holds_blob(&c).unwrap());
         let bytes = |e: &mut Engine, id| e.run(|tx| tx.blobs.get(&id)).unwrap();
         assert_ne!(held_a, held_c, "write {n}: before or after");
         assert!(held_c || r.is_err(), "write {n}: a transaction answered done is there");

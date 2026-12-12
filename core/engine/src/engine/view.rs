@@ -227,9 +227,9 @@ impl View {
         self.read(|j| super::large::read_value(j, tid, link, max_len, room))
     }
 
-    /// Whether blob `id` is held (`Engine::has_blob`).
-    pub fn has_blob(&self, id: &osis_base::BlobId) -> bool {
-        self.read(|j| j.held_blob(id)).unwrap_or(false)
+    /// Whether blob `id` is held (`Engine::holds_blob`).
+    pub fn has_blob(&self, id: &osis_base::BlobId) -> Result<bool> {
+        self.read(|j| j.held_blob(id))
     }
 
     /// The local state fragment of `(tid, ak)` (tests, simulator invariants).
@@ -305,7 +305,7 @@ mod tests {
             tx.blobs.hold(&oid, other, false)?;
             let (tx_done, rx) = std::sync::mpsc::channel();
             let v = v.clone();
-            std::thread::spawn(move || tx_done.send((v.has_blob(&id), v.has_blob(&oid), v.get_within(&t, &a, None).unwrap())).unwrap());
+            std::thread::spawn(move || tx_done.send((v.has_blob(&id).unwrap(), v.has_blob(&oid).unwrap(), v.get_within(&t, &a, None).unwrap())).unwrap());
             let read = rx.recv_timeout(std::time::Duration::from_secs(30)).expect("a view's read waited on the writer");
             assert_eq!(read, (true, false, Some(Value::Int(1))));
             Ok(())

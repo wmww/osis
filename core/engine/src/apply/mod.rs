@@ -1699,12 +1699,16 @@ pub(crate) fn apply_local(tx: &mut Tx<'_>, blob: &CommitBlob, signed: osis_commi
 
 impl Engine {
     /// `h` with its lists resolved from held blobs (`resolve_held`, in a transaction kept only
-    /// when they resolve): `None` while one is away.
-    pub(crate) fn held_resolved(&mut self, mut h: Header) -> Option<Header> {
+    /// when they resolve): `None` while one is away; a store failure fails it.
+    pub(crate) fn held_resolved(&mut self, mut h: Header) -> Result<Option<Header>> {
         if !h.is_resolved() {
-            self.run(|tx| if resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut h) { Ok(()) } else { Err(Error::Misuse("not resolved")) }).ok()?;
+            match self.run(|tx| if resolve_held(&mut crate::engine::judge::Judge::of(tx), &mut h) { Ok(()) } else { Err(Error::Misuse("not resolved")) }) {
+                Err(e) if e.is_store() => return Err(e),
+                Err(_) => return Ok(None),
+                Ok(()) => {}
+            }
         }
-        Some(h)
+        Ok(Some(h))
     }
 
     /// A cursor over the commits newly wanted redelivered: their held entries opened again while
@@ -2402,7 +2406,7 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
     // a rebuild's `index::write_all` drops the rows and fills them again
     crate::engine::refs::kept::load(tx)?;
     let fast = !rebuild && crate::engine::index::current(tx)?;
-    let old = if fast { None } else { crate::engine::index::old_judgments(tx) };
+    let old = if fast { None } else { crate::engine::index::old_judgments(tx)? };
     if fast {
         {
             let _s = osis_base::costs::span("open: index");

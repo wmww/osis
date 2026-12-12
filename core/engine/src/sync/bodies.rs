@@ -1089,7 +1089,7 @@ impl Engine {
                         continue;
                     }
                     let all = of_thing.get(tid).cloned().unwrap_or_default();
-                    if self.section_secret(c, &h, tid, &all, parts, if *roles { Role::Sync } else { Role::Read }).is_some() {
+                    if self.section_secret(c, &h, tid, &all, parts, if *roles { Role::Sync } else { Role::Read })?.is_some() {
                         sealed.extend(parts.iter().copied());
                     }
                 }
@@ -1504,7 +1504,7 @@ impl Engine {
         let rows: Vec<(BlobId, Arc<BlobOf>)> = self.core.ix.blob_parts.iter().filter(|(_, r)| r.seal.is_some()).map(|(b, r)| (*b, r.clone())).collect();
         let (mut made, mut out) = (0, Vec::new());
         for (b, row) in rows {
-            let kept = self.read(|tx| tx.blobs.get(&b)).ok().flatten();
+            let kept = self.read(|tx| tx.blobs.get(&b)).ok().flatten(); // not an answer: a debug check; an unread blob compares nothing
             match self.regenerate(&b) {
                 Ok(Some(r)) if kept.is_none_or(|k| k == r) => made += 1,
                 r => {

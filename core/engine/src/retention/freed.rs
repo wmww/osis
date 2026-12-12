@@ -463,7 +463,7 @@ mod tests {
         assert_eq!(e.freed_now(), want, "freed: the dropped body's pieces nothing held links");
         // judged in the drop's transaction: no key of a freed piece stays (spec/history.md §8 Dropping a body)
         assert!(e.freed_links().iter().all(|f| f.judged && f.link.key == [0; 32] && f.tid == t), "freed links on their thing keep no key");
-        assert!(want.iter().all(|b| !e.has_blob(b)), "their bytes went");
+        assert!(want.iter().all(|b| !e.holds_blob(b).unwrap()), "their bytes went");
         let done: Vec<(Tid, BlobId)> = want.iter().map(|b| (t, *b)).collect();
         e.freed_done(&done).unwrap();
         assert!(e.freed_links().is_empty());
@@ -643,7 +643,7 @@ mod tests {
         e.drop_body(&cs[0], &t1, &a).unwrap();
         assert!(e.freed_now().is_empty(), "nothing of t2 freed under t1");
         assert!(e.freed_links().is_empty(), "the link leaves the set");
-        assert!(live.iter().all(|b| e.has_blob(b)), "t2's tree held");
+        assert!(live.iter().all(|b| e.holds_blob(b).unwrap()), "t2's tree held");
     }
 
     // spec/sync-compaction.md §1 freed links, spec/crypto.md §5 piece salt (a link is judged
@@ -817,7 +817,7 @@ mod tests {
         lp.sync_all().unwrap();
         let tree1 = lp.peers[0].engine.live_trees(&t1).unwrap().blobs;
         let tree2 = lp.peers[0].engine.live_trees(&t2).unwrap().blobs;
-        assert!(tree1.iter().chain(&tree2).all(|b| lp.peers[1].engine.has_blob(b)), "peer 1 holds both trees");
+        assert!(tree1.iter().chain(&tree2).all(|b| lp.peers[1].engine.holds_blob(b).unwrap()), "peer 1 holds both trees");
         lp.advance(1000);
         let removal = lp.peers[0].engine.lower(&t1, &Lowering { holder: v, new: None, retain: None }).unwrap().commits;
         for c in removal {
@@ -828,7 +828,7 @@ mod tests {
         e.role_duties().unwrap();
         assert_eq!(e.get(&t1, &a).unwrap(), None, "peer 1 forgot t1");
         assert_eq!(e.get_full(&t2, &a).unwrap(), Some(Value::Bytes(x)), "peer 1 reads t2");
-        (tree1.iter().filter(|b| e.has_blob(b)).count(), tree2.iter().all(|b| e.has_blob(b)))
+        (tree1.iter().filter(|b| e.holds_blob(b).unwrap()).count(), tree2.iter().all(|b| e.holds_blob(b).unwrap()))
     }
 
     // spec/keys.md §15 Lost access, spec/sync-compaction.md §1 freed links (lost access drops the pieces the
