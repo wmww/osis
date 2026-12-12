@@ -782,6 +782,48 @@ impl World {
         Ok(())
     }
 
+    /// What node `i` holds, for tracing a seed by hand: each held commit (`Engine::describe_commit`),
+    /// each pending one with its reason, and per thing of the log whether it is pending on a fork
+    /// there, how each unit of it stands (`internals::unit_status`), and each epoch of each role
+    /// it knows: established, current, its secret held for its role, for reading only, or not.
+    pub fn dump(&self, i: usize) -> String {
+        use std::fmt::Write;
+        let things: Vec<Tid> = self.log.things.iter().map(|(t, _)| *t).collect();
+        let pending = things.iter().map(|t| (*t, self.pending(i, *t))).collect::<Vec<_>>();
+        let status = osis::internals::unit_status(self.db(i));
+        osis::internals::with_engine(self.db(i), |e| {
+            let mut out = format!("node {i}:\n");
+            for c in e.commit_ids() {
+                let _ = writeln!(out, "  {}", e.describe_commit(&c).unwrap_or_else(|| format!("{c:?}")));
+            }
+            for (c, why) in e.pending() {
+                let _ = writeln!(out, "  pending {c:?}: {why:?}");
+            }
+            for (t, fork) in pending {
+                let _ = writeln!(out, "  thing {t}{}", if fork { ", pending on a fork" } else { "" });
+                for (s, st) in status.iter().filter(|(s, _)| s.tid == t) {
+                    let _ = writeln!(out, "    {s:?}: {st:?}");
+                }
+                let Some(v) = e.epochs(&t) else { continue };
+                for role in [Role::Read, Role::Write, Role::Sync, Role::Admin] {
+                    let r = v.role(role);
+                    let current = r.current();
+                    for (x, info) in r.epochs() {
+                        let secret = match (info.secret.is_some(), r.is_reading_only(x)) {
+                            (false, _) => "no secret",
+                            (true, true) => "reading-only",
+                            (true, false) => "secret held",
+                        };
+                        let est = if r.is_established(x) { "established" } else { "not established" };
+                        let cur = if current.contains(x) { ", current" } else { "" };
+                        let _ = writeln!(out, "    {role:?} {}.{}: {est}{cur}, {secret}", x.n(), osis::internals::base::hex::encode(&x.nonce()[..3]));
+                    }
+                }
+            }
+            out
+        })
+    }
+
     /// The read secrets of `t` node `i` holds now, current or not, which open content (not its
     /// roles secrets, which open role entries: a test-only probe of state).
     pub fn read_secrets(&self, i: usize, t: Tid) -> Vec<osis::internals::Secret32> {

@@ -1269,6 +1269,36 @@ impl Engine {
         Ok(read.epochs().filter(|(x, _)| counted(x)).filter_map(|(x, _)| read.secret(x)).any(opens))
     }
 
+    /// Trace lines: the epoch of `s`'s thing whose held secret opens wrap `wrap` of entry `b`,
+    /// as `<role> <n>.<nonce> <standing>` (established and current, reading-only, not
+    /// established), its read secret's wrap key tried first, then its roles secret's; `none held`
+    /// where nothing held opens it. Every held secret is tried: for tracing only.
+    #[doc(hidden)]
+    pub fn wrap_epoch(&mut self, s: &Unit, b: &BlobId, wrap: &Wrap) -> String {
+        let Ok(Some(t)) = self.opening_thing(s) else { return "no thing".into() };
+        if let Some(e) = self.core.epochs(&t) {
+            for role in [Role::Read, Role::Sync, Role::Write, Role::Admin] {
+                let r = e.role(role);
+                let current = r.current();
+                for (x, i) in r.epochs() {
+                    let read = i.secret.as_ref().is_some_and(|k| osis_crypto::unwrap(k.secret(), b, wrap).is_ok());
+                    let roles = !read && r.roles_secret(x).is_some_and(|k| osis_crypto::unwrap(&k, b, wrap).is_ok());
+                    if read || roles {
+                        let standing = match (r.is_established(x), r.is_reading_only(x)) {
+                            (_, true) => "reading-only",
+                            (true, false) if current.contains(x) => "current",
+                            (true, false) => "established",
+                            (false, false) => "not established",
+                        };
+                        let nonce = osis_base::hex::encode(&x.nonce()[..3]);
+                        return format!("{role:?}{} {}.{nonce} {standing}", if roles { " roles" } else { "" }, x.n());
+                    }
+                }
+            }
+        }
+        "none held".into()
+    }
+
     /// Opens entry `blob` (`bytes`, its `wrap`) logged under `s` and takes what it holds
     /// (spec/sync-store.md §5): a commit blob whose wrap opens under a held read secret of `s`'s thing, opened
     /// (`open_commit`, each section's opening kept) and ingested, the epoch its wrap opened under
@@ -1310,6 +1340,7 @@ impl Engine {
                 }
             }
         };
+        osis_base::trace::note(|| format!("opened {blob:?} under {s:?}: wrap {}", self.wrap_epoch(s, blob, wrap)));
         self.opened_entry(s, blob, wrap, bytes, t, &key, section.as_slice())
     }
 

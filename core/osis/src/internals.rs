@@ -32,6 +32,12 @@ pub fn held_entries(db: &Osis, s: &osis_engine::sync::Unit) -> crate::Result<Vec
     Ok(es.into_iter().map(|e| (e.blob, e.wrap)).collect())
 }
 
+/// How node `db` stands on each unit it holds or shares (`Node::status`), its sync status
+/// whole: a probe of a wait that does not end (notes/test-harnesses.md).
+pub fn unit_status(db: &Osis) -> std::collections::BTreeMap<osis_engine::sync::Unit, osis_sync::status::SyncStatus> {
+    db.locked(|l| l.node.status())
+}
+
 /// `store` records every row and blob it is given from now on, for `forensic`.
 pub fn record_history(store: &crate::MemStore) {
     store.backend.record_history();

@@ -256,6 +256,30 @@ fn promises_hold_of_any_history_plain() {
     }
 }
 
+// By hand: the script a failing world history printed (`OSIS_WORLD_SCRIPT`, as printed, parsed
+// by `driver::parse`) played on its seed's world (`OSIS_WORLD_START`), then quiet and checked;
+// `OSIS_WORLD_DUMP=1` prints each node's `World::dump` after each step.
+#[test]
+#[ignore = "by hand"]
+fn replay_a_world_script_by_hand() {
+    use osis::internals::base::testenv;
+    let seed = testenv::u64_var("OSIS_WORLD_START").expect("OSIS_WORLD_START: the seed");
+    let steps = driver::parse(&testenv::str_var("OSIS_WORLD_SCRIPT").expect("OSIS_WORLD_SCRIPT: the script"));
+    let dump = testenv::u64_var("OSIS_WORLD_DUMP") == Some(1);
+    let mut w = driver::world(seed, driver::nodes(seed));
+    for (k, s) in steps.iter().enumerate() {
+        driver::play(&mut w, s);
+        if dump {
+            eprintln!("step {k}: {s:?}");
+            for i in 0..w.nodes.len() {
+                eprint!("{}", w.dump(i));
+            }
+        }
+    }
+    w.quiet();
+    w.check();
+}
+
 
 // promise: common-synced
 // A reader removed and granted again, told by a locator as the first time, reads the thing's

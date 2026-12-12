@@ -569,6 +569,7 @@ impl Ground for Live<'_, '_> {
                     let pages: Vec<_> = self.cx.store.pages_of(from, b)?.into_iter().map(|p| (p, None)).collect();
                     self.log_pages(s, pages, e.class, role)?;
                     let e = own_entry(self.cx, s, *b, wrap, e.class, role)?;
+                    osis_base::trace::note(|| format!("logged {b:?} under {s:?} verbatim: wrap {}", self.cx.engine.wrap_epoch(s, b, &wrap)));
                     let code = self.cx.store.log(s, e, None, false)?;
                     return Ok((code == osis_proto::Code::OK).then_some(*b));
                 }
@@ -579,6 +580,7 @@ impl Ground for Live<'_, '_> {
         let pages: Vec<_> = sealed.pages.into_iter().map(|p| (osis_blob::blob_id(&p), Some(p))).collect();
         self.log_pages(s, pages, class, role)?;
         let e = own_entry(self.cx, s, sealed.id, wrap, class, role)?;
+        osis_base::trace::note(|| format!("logged {:?} under {s:?} fresh: wrap {}", sealed.id, self.cx.engine.wrap_epoch(s, &sealed.id, &wrap)));
         let code = self.cx.store.log(s, e, Some(sealed.blob), false)?;
         Ok((code == osis_proto::Code::OK).then_some(sealed.id))
     }

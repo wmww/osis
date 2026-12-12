@@ -390,6 +390,63 @@ fn replay_on(mut w: World, steps: &[Step]) {
     w.check();
 }
 
+/// A script as a failing history prints it (`[Mint(1), Write(1, 0, 0), ...]`, the `Debug` of
+/// `Vec<Step>`), parsed back. Panics on what it does not read.
+pub fn parse(script: &str) -> Vec<Step> {
+    let body = script.trim().trim_start_matches('[').trim_end_matches(']');
+    let mut out = Vec::new();
+    let mut rest = body;
+    while !rest.trim().is_empty() {
+        let r = rest.trim_start_matches([',', ' ', '\n']);
+        let (name, args, tail) = match (r.find('('), r.find(',')) {
+            (Some(p), c) if c.is_none_or(|c| p < c) => {
+                let end = r[p..].find(')').map(|e| p + e).unwrap_or_else(|| panic!("no ')' after {r:?}"));
+                (&r[..p], r[p + 1..end].split(',').map(str::trim).collect::<Vec<_>>(), &r[end + 1..])
+            }
+            (_, Some(c)) => (&r[..c], Vec::new(), &r[c..]),
+            (_, None) => (r, Vec::new(), ""),
+        };
+        let n = |k: usize| -> u64 { args.get(k).and_then(|a| a.parse().ok()).unwrap_or_else(|| panic!("{name}: argument {k} of {args:?}")) };
+        let u = |k: usize| n(k) as usize;
+        let role = |k: usize| match args.get(k).copied() {
+            Some("Sync") => Role::Sync,
+            Some("Read") => Role::Read,
+            Some("Write") => Role::Write,
+            Some("Admin") => Role::Admin,
+            a => panic!("{name}: no role {a:?}"),
+        };
+        let step = match name.trim() {
+            "Contact" => Step::Contact(u(0), u(1)),
+            "Mint" => Step::Mint(u(0)),
+            "Share" => Step::Share(u(0), u(1), u(2), role(3)),
+            "Remove" => Step::Remove(u(0), u(1), u(2)),
+            "Fork" => Step::Fork(u(0), u(1), u(2), n(3) as u32),
+            "Switch" => Step::Switch(u(0), u(1)),
+            "Lower" => Step::Lower(u(0), u(1), u(2)),
+            "Write" => Step::Write(u(0), u(1), u(2)),
+            "Clear" => Step::Clear(u(0), u(1), u(2)),
+            "Offline" => Step::Offline(u(0)),
+            "Restart" => Step::Restart(u(0)),
+            "Lose" => Step::Lose(u(0)),
+            "Hold" => Step::Hold(u(0), u(1), u(2)),
+            "Release" => Step::Release,
+            "Device" => Step::Device(u(0), n(1), match args.get(2).copied() {
+                Some("Fail") => Fault::Fail,
+                Some("Crash") => Fault::Crash,
+                Some("Unsynced") => Fault::Unsynced,
+                a => panic!("Device: no fault {a:?}"),
+            }),
+            "Advance" => Step::Advance(n(0)),
+            "Run" => Step::Run,
+            "Quiet" => Step::Quiet,
+            x => panic!("no step {x:?}"),
+        };
+        out.push(step);
+        rest = tail;
+    }
+    out
+}
+
 /// What one history reached, for the coverage floors.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Reached {
