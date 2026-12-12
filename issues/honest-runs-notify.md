@@ -10,3 +10,5 @@
 **`diag` drops the kind's data** (checked: `cli/src/cmd.rs` `diag_line`): it prints the message and `details`; `commit`, `things`, `thing`, `target` are printed neither as text nor in `--json`.
 
 **The check**: every `ManualNet::run` and `advance` fails at a notification its test does not expect (`ManualNet::expect`); osis-sync's `World` checks at quiet (`notified_as_expected`).
+
+Decision (coordinator): a notification states a settled fact. `stranded` is told only once the node has stayed stranded through a complete pass of the unit after it first judged itself so (a re-seal in that pass means nothing is told); the transient left-out state of a link redemption then raises nothing.
