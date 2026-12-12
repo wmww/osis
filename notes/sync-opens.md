@@ -124,7 +124,7 @@ With the rules as built the verdict models passed: the protocol always comes to 
 
 Never modelled: forks, a blind store, filters as bits (false positives), a Hit cut from a full Offer, listing, more than one sharing point, a hostile peer. The hostile cases are those of the Hit and its answer: a peer adds no entry to `proven` but by proving a credential this side shows. Hits past what one Offer carries go in the Offers that follow, each once (`Conn::hits`): a test made again from the same position sent a refused prefix again at every answer and never reached the rest (`hits_past_one_offer_go_once_each`).
 
-Forks, by the world driver: with its fork Interims out, the scripts that fail are the driver's own bookkeeping, and every node holds what it is owed (issues/regranted-on-a-fork.md).
+Forks, by the world driver (removed nodes granted again on a forked thing, and forks of things with removals): every node holds what it is owed.
 
 ## Rejected
 - **One credential per level per open**, replaced in place: a slot with a replace rule; each further class (a claim key beside a sync proof) or a side switched back needs the next rule, as do spent credentials, a peer's close acting here and its crossing exemptions.

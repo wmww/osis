@@ -8,5 +8,3 @@ Spec and build are done (notes/sync-opens.md). Left:
 - The record still writes the last verdict (`Open::whole`, `read_whole`, `service`) beside the proofs; only its level and listing positions are state.
 - Cost per epoch held by both sides: issues/opens-cost-per-epoch.md.
 - What a lost answer or a restore owes: issues/record-own-statements.md (a filter arrival's tests owed by the connection alone are the one input of the verdict a crash can lose).
-
-The world driver's fork failures are not opens' (issues/regranted-on-a-fork.md). With the driver granting removed nodes again on things with no fork, `OSIS_FULL=1 promises_hold_of_any_history_plain` passes at its 160 seeds.
