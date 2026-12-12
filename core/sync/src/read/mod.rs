@@ -604,7 +604,7 @@ impl Read {
             self.owed.forget(&s);
             g.unread(&s);
         }
-        // what is owed each source goes on its record's connection: a new act, or a take,
+        // what is owed each source goes on its record's connection: its acts, or a take,
         // agreement or `full` moving where it goes
         for at in self.owed.due() {
             acted |= self.deliver(g, at)?;
@@ -631,8 +631,10 @@ impl Read {
             return Ok(false);
         }
         let mut on: owed::On = (None, Arc::default());
-        let wanted = &self.owed.wanted_full;
+        let (wanted, by) = (&self.owed.wanted_full, &self.owed.by);
         self.owed.on.try_settle(&at, || {
+            // its acts read: an act owed or moving makes `at` due
+            by.get(&at);
             let conn = g.connected(&at);
             let full = conn.map(|c| wanted.get(&at).into_iter().flatten().copied().filter(|s| g.told_full(c, s)).collect()).unwrap_or_default();
             on = (conn, Arc::new(full));

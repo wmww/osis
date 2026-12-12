@@ -42,7 +42,9 @@ pub(crate) type On = (Option<ConnId>, Arc<BTreeSet<Unit>>);
 
 #[derive(Clone)]
 pub(crate) struct Owed {
-    pub by: BTreeMap<Source, BTreeMap<Key, State>>,
+    /// Per source, the acts owed and where each stands: stamped, so `on` reads a source's acts
+    /// and is due when one is owed or moves.
+    pub by: Stamped<Source, BTreeMap<Key, State>>,
     /// Per connection, the requests out and the act each answers.
     out: BTreeMap<ConnId, BTreeMap<RequestId, (Source, Key)>>,
     /// Per source owed something, where its acts go (`On`): a take, a release, an agreement, a
@@ -52,13 +54,11 @@ pub(crate) struct Owed {
     /// reads it. How many such acts each has: `full_count`.
     pub wanted_full: Stamped<Source, BTreeSet<Unit>>,
     full_count: BTreeMap<(Source, Unit), usize>,
-    /// Sources owed a new act since the last `due`.
-    touched: BTreeSet<Source>,
 }
 
 impl Default for Owed {
     fn default() -> Self {
-        Owed { by: BTreeMap::new(), out: BTreeMap::new(), on: Effects::new("read: owed"), wanted_full: Stamped::named("read: owed while full"), full_count: BTreeMap::new(), touched: BTreeSet::new() }
+        Owed { by: Stamped::named("read: acts owed"), out: BTreeMap::new(), on: Effects::new("read: owed"), wanted_full: Stamped::named("read: owed while full"), full_count: BTreeMap::new() }
     }
 }
 
@@ -68,25 +68,31 @@ impl Owed {
         let Some(at) = k.2.toward() else { return };
         if !self.by.get(&at).is_some_and(|m| m.contains_key(&k)) {
             self.count_full(at, &k, true);
-            self.by.entry(at).or_default().insert(k, State::Waiting);
+            self.by.update(at, |m| {
+                let mut m = m.unwrap_or_default();
+                m.insert(k, State::Waiting);
+                Some(m)
+            });
         }
         self.on.want(at);
-        self.touched.insert(at);
     }
 
     /// No judgement holds act `k` any more.
     pub fn remove(&mut self, k: &Key) {
         let Some(at) = k.2.toward() else { return };
-        let Some(m) = self.by.get_mut(&at) else { return };
-        let Some(st) = m.remove(k) else { return };
-        let empty = m.is_empty();
+        let Some(st) = self.by.get(&at).and_then(|m| m.get(k)).copied() else { return };
+        let mut empty = false;
+        self.by.update(at, |m| {
+            let mut m = m.unwrap_or_default();
+            m.remove(k);
+            empty = m.is_empty();
+            (!empty).then_some(m)
+        });
         if st != State::Done {
             self.count_full(at, k, false);
         }
         if empty {
-            self.by.remove(&at);
             self.on.unwant(&at);
-            self.touched.remove(&at);
         }
     }
 
@@ -98,11 +104,9 @@ impl Owed {
         }
     }
 
-    /// The sources whose acts may go now: owed a new one, or where they go moved.
+    /// The sources whose acts may go now: what they are owed, or where they go, moved.
     pub fn due(&mut self) -> Vec<Source> {
-        let mut out: BTreeSet<Source> = std::mem::take(&mut self.touched);
-        out.extend(self.on.due());
-        out.into_iter().collect()
+        self.on.due()
     }
 
     /// One more (`up`) or one fewer act `k` toward `at` owed and not done: counted in
@@ -133,10 +137,16 @@ impl Owed {
 
     /// Act `k` toward `at` stands at `st` now.
     pub fn set(&mut self, at: Source, k: &Key, st: State) {
-        let Some(x) = self.by.get_mut(&at).and_then(|m| m.get_mut(k)) else { return };
-        let done = *x != State::Done && st == State::Done;
-        *x = st;
-        if done {
+        let Some(was) = self.by.get(&at).and_then(|m| m.get(k)).copied() else { return };
+        if was == st {
+            return;
+        }
+        self.by.update(at, |m| {
+            let mut m = m.unwrap_or_default();
+            m.insert(k.clone(), st);
+            Some(m)
+        });
+        if was != State::Done && st == State::Done {
             self.count_full(at, k, false);
         }
     }

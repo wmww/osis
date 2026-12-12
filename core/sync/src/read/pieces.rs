@@ -14,7 +14,7 @@
 
 use super::judge::{Act, PieceJudged};
 use crate::types::Unit;
-use osis_base::memo::Effects;
+use osis_base::memo::{Effects, Stamped, Verdicts};
 use osis_base::{BlobId, CommitId};
 use osis_engine::sync::BodyId;
 use osis_engine::sync::PieceLink;
@@ -31,16 +31,22 @@ pub(crate) enum Linker {
 }
 
 /// One followed piece: the link it is walked by (the first that linked it), what links it (none:
-/// dormant), its last judgement, and the acts taken on it since it last woke.
-#[derive(Clone, Debug)]
+/// dormant), and its last judgement.
+#[derive(Clone, Debug, PartialEq)]
 struct Linked {
     link: PieceLink,
     by: BTreeSet<Linker>,
     judged: Option<PieceJudged>,
-    done: BTreeSet<Act>,
 }
 
 impl Linked {
+    /// What the piece calls for: an acting one's judgement's acts, a dormant one's none.
+    fn calls(&self) -> BTreeSet<Act> {
+        match &self.judged {
+            Some(j) if !self.by.is_empty() => j.acts.clone(),
+            _ => BTreeSet::new(),
+        }
+    }
     fn kids(&self) -> Arc<Vec<PieceLink>> {
         self.judged.as_ref().map(|j| j.kids.clone()).unwrap_or_default()
     }
@@ -60,9 +66,12 @@ pub(crate) type Repairs = BTreeMap<CommitId, BTreeSet<BlobId>>;
 #[derive(Clone)]
 pub(crate) struct Pieces {
     pub judged: Effects<Key, PieceJudged>,
-    linked: BTreeMap<Key, Linked>,
-    /// Pieces judged, woken or gone dormant since the last `acts`.
-    touched: BTreeSet<Key>,
+    linked: Stamped<Key, Linked>,
+    /// What each followed piece calls for (`Linked::calls`), judged as its row moves (judged,
+    /// woken or gone dormant).
+    calls: Verdicts<Key, BTreeSet<Act>>,
+    /// The acts taken on each piece since it last woke: the held state `calls` is kept to.
+    done: BTreeMap<Key, BTreeSet<Act>>,
     /// Lost pieces a linker joined since the last `acts`: repaired in the bodies over them.
     relinked: BTreeSet<Key>,
     /// Per own repair body linking pieces, the blobs it encrypted afresh: never repaired by way
@@ -74,7 +83,9 @@ pub(crate) struct Pieces {
 
 impl Default for Pieces {
     fn default() -> Self {
-        Pieces { judged: Effects::new("read: pieces"), linked: BTreeMap::new(), touched: BTreeSet::new(), relinked: BTreeSet::new(), fresh: BTreeMap::new(), gone: Vec::new() }
+        let linked = Stamped::named("read: pieces linked");
+        let calls = Verdicts::new("read: pieces' acts", 0, linked.feed(), linked.removals());
+        Pieces { judged: Effects::new("read: pieces"), linked, calls, done: BTreeMap::new(), relinked: BTreeSet::new(), fresh: BTreeMap::new(), gone: Vec::new() }
     }
 }
 
@@ -116,11 +127,11 @@ impl Pieces {
     /// A settled piece: an acting one's kids follow what lies below it; a dormant one no longer
     /// held is dropped.
     pub fn settled(&mut self, k: &Key, now: PieceJudged) {
-        let Some(e) = self.linked.get_mut(k) else { return };
-        self.touched.insert(*k);
+        let Some(mut e) = self.linked.get(k).cloned() else { return };
         let was = e.kids();
         let held = now.held;
         e.judged = Some(now);
+        self.linked.update_fed(*k, |_| Some(e.clone()));
         if e.by.is_empty() {
             if !held {
                 self.forget(k);
@@ -147,7 +158,7 @@ impl Pieces {
         let mut todo = vec![(*p, by)];
         while let Some((p, by)) = todo.pop() {
             let k = (*s, p.blob());
-            let e = self.linked.entry(k).or_insert_with(|| Linked { link: p, by: BTreeSet::new(), judged: None, done: BTreeSet::new() });
+            let mut e = self.linked.get(&k).cloned().unwrap_or_else(|| Linked { link: p, by: BTreeSet::new(), judged: None });
             if e.judged.is_none() && e.by.is_empty() {
                 self.judged.want(k);
             }
@@ -159,9 +170,9 @@ impl Pieces {
                 self.relinked.insert(k);
             }
             if woke {
-                self.touched.insert(k);
                 todo.extend(e.kids().iter().map(|kid| (*kid, Linker::Node(k.1))));
             }
+            self.linked.update_fed(k, |_| Some(e));
         }
     }
 
@@ -170,13 +181,17 @@ impl Pieces {
     fn unlink(&mut self, k: Key, by: Linker) {
         let mut todo = vec![(k, by)];
         while let Some((k, by)) = todo.pop() {
-            let Some(e) = self.linked.get_mut(&k) else { continue };
-            if !e.by.remove(&by) || !e.by.is_empty() {
+            let Some(mut e) = self.linked.get(&k).cloned() else { continue };
+            if !e.by.remove(&by) {
                 continue;
             }
-            self.touched.insert(k);
-            todo.extend(e.kids().iter().map(|p| ((k.0, p.blob()), Linker::Node(k.1))));
-            if !e.judged.as_ref().is_some_and(|j| j.held) {
+            let dormant = e.by.is_empty();
+            let held = e.judged.as_ref().is_some_and(|j| j.held);
+            if dormant {
+                todo.extend(e.kids().iter().map(|p| ((k.0, p.blob()), Linker::Node(k.1))));
+            }
+            self.linked.update_fed(k, |_| Some(e));
+            if dormant && !held {
                 self.forget(&k);
             }
         }
@@ -184,34 +199,35 @@ impl Pieces {
 
     /// Piece `k` is followed no more: the acts taken on it are called for no more.
     fn forget(&mut self, k: &Key) {
-        if let Some(e) = self.linked.remove(k) {
-            self.gone.extend(e.done.into_iter().map(|a| (*k, a)));
-        }
+        self.linked.remove_fed(k);
+        self.gone.extend(self.done.remove(k).into_iter().flatten().map(|a| (*k, a)));
         self.judged.unwant(k);
     }
 
-    /// What the pieces touched since the last call newly call for (an acting piece's acts not
-    /// taken since it woke) and no longer call for, with the pieces of each own body over a lost
+    /// What the pieces newly call for (an acting piece's acts not taken since it woke) and no
+    /// longer call for (`calls` against `done`), with the pieces of each own body over a lost
     /// one to repair (spec/sync-store.md §1 Repair: a body's pieces in one commit; again when a
     /// body comes to link one already lost).
     pub fn acts(&mut self) -> (PieceActs, PieceActs, Repairs) {
         let mut out = Vec::new();
         let mut gone = std::mem::take(&mut self.gone);
         let mut lost = std::mem::take(&mut self.relinked);
-        for k in std::mem::take(&mut self.touched) {
-            let Some(e) = self.linked.get_mut(&k) else { continue };
-            let now: BTreeSet<Act> = match &e.judged {
-                Some(j) if !e.by.is_empty() => j.acts.clone(),
-                _ => BTreeSet::new(),
-            };
-            for a in now.difference(&e.done) {
+        let mut cx = (&self.linked, &self.done);
+        let empty = BTreeSet::new();
+        let due = self.calls.due(&mut cx, |(l, _), k| l.contains_key(k), |(l, _), k| l.get(k).map(Linked::calls).unwrap_or_default(), |(_, d), k, v| d.get(k).unwrap_or(&empty) == v);
+        for k in due {
+            let Some(now) = self.calls.verdict(&k) else { continue };
+            let done = self.done.remove(&k).unwrap_or_default();
+            for a in now.difference(&done) {
                 match a {
                     Act::Repair(_) => drop(lost.insert(k)),
                     a => out.push((k, a.clone())),
                 }
             }
-            gone.extend(e.done.difference(&now).map(|a| (k, a.clone())));
-            e.done = now;
+            gone.extend(done.difference(&now).map(|a| (k, a.clone())));
+            if !now.is_empty() {
+                self.done.insert(k, now);
+            }
         }
         (out, gone, self.repairs(&lost))
     }
