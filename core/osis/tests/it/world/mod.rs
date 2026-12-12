@@ -594,8 +594,13 @@ impl World {
     /// Admin node `i` grants node `j` `role` on `t` by a share link `j` redeems (spec/links.md §2):
     /// `j`'s node thing joins the link's thing, which holds `role` on `t`.
     pub fn link(&mut self, i: usize, t: Tid, j: usize, role: Role) -> osis::Result<()> {
+        let ks = |w: &Self| w.db(i).links().map(|v| v.into_iter().map(|l| l.id.thing()).collect::<BTreeSet<_>>());
+        let before = ks(self)?;
         let link = self.db(i).make_link(t, role, self.party(i), osis::LinkOpts::default())?;
+        let k = *ks(self)?.difference(&before).next().expect("the link's thing");
         self.redeem(&link, t, i, j)?;
+        // spec/links.md §2 Redeem: returned once joined, not once L reads t
+        assert!(osis::internals::with_engine(self.db(j), |e| e.joined_link(&k)), "node {j} redeemed node {i}'s link to {t} unjoined");
         self.given(i, t, j, role);
         self.log.removed.entry(t).or_default().remove(&j);
         Ok(())

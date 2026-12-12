@@ -319,6 +319,37 @@ fn an_ended_links_joiner_stays_until_removed() {
     assert!(!joined(&a), "removed");
 }
 
+// spec/links.md §2 Redeem: a share link's redeem returns once its join is written, not once the
+// link key L reads the target. K's keyset kept from B (`Core::open_fault`), the join waits on it
+// while L's grant is here and L reads t: the redeem waits too.
+#[test]
+fn a_redeem_returns_once_joined() {
+    use osis::internals::Internals as _;
+    use std::task::{Context, Waker};
+    let c = clock();
+    let net = ManualNet::new(c.clone());
+    let a = on(&net, 52, &c);
+    a.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap();
+    let b = on(&net, 53, &c);
+    let mut w = a.write();
+    let t = w.create_held().unwrap();
+    w.commit().unwrap();
+    let link = a.make_link(t, Role::Write, a.node(), LinkOpts::default()).unwrap();
+    let k = a.links().unwrap().into_iter().find(|l| l.target == t).unwrap().id.thing();
+    let keys = osis::internals::schema::core_types::KEYS.name();
+    let blobs = a.engine(|e| {
+        let cs: Vec<_> = e.commit_ids().into_iter().filter(|c| e.header(c).is_some_and(|h| h.aspects.iter().any(|x| x.tid == k && x.ak == keys))).collect();
+        cs.iter().flat_map(|c| e.commit_blobs(c).unwrap().to_vec()).collect()
+    });
+    b.engine(|e| e.core.open_fault = blobs);
+    let mut f = std::pin::pin!(b.redeem(&link, b.node()));
+    let mut poll = || f.as_mut().poll(&mut Context::from_waker(Waker::noop()));
+    assert!(poll().is_pending());
+    net.run();
+    assert!(b.role_on(t).unwrap().is_some(), "L reads t");
+    assert!(poll().is_pending(), "not joined without K's keyset");
+}
+
 // spec/permissions.md §1.2, §2 (the public), spec/wire.md §10 (locator), interim (notes/representation.md Build order), was (entitlement): a grant to the public lets every party read: a client's thing of the node
 // granted nothing, and a stranger node by a locator, which a private thing has none of. The
 // public holds read at most, and removing its grant makes the thing private again.
