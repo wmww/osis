@@ -842,3 +842,25 @@ fn access_down_a_holder_chain_is_lost_at_its_until() {
     assert!(!e1.lost_due(&g).unwrap() && e1.lost_timed(&g).unwrap().is_some(), "lost by the until alone");
 }
 
+
+// spec/keys.md §9 Taken in for writes, spec/validity.md §1.7: W, a writer, rotates read while A
+// removes it, neither seeing the other (an honest race). Z takes W's rotation first and writes
+// under its epoch; A's removal's list does not name W's rotation, so it is invalid everywhere,
+// its epoch takes no write in, and Z's write, valid by its path, is refused at Z and waits for
+// good at A.
+#[test]
+#[ignore = "issues/write-under-a-cut-rotation-lost.md"]
+fn repro_a_write_under_a_concurrently_removed_writers_epoch_is_kept() {
+    let (mut lp, g, tids) = granted(3, &[(1, Role::Write), (2, Role::Write)]);
+    lp.advance(1_000);
+    super::tests::rotate_as(&mut lp, 1, g, &BTreeSet::from([Role::Read]), &[]).unwrap();
+    let e_w = newest_read(&lp, 1, g).unwrap();
+    lp.sync(1, 2).unwrap();
+    assert_eq!(newest_read(&lp, 2, g), Some(e_w), "Z takes W's epoch");
+    lp.advance(1_000);
+    lp.peers[0].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+    put(&mut lp, 2, g, "z");
+    lp.sync_all().unwrap();
+    lp.sync_all().unwrap();
+    assert_eq!((reads(&mut lp, 0, g, "z"), reads(&mut lp, 2, g, "z")), (true, true), "A and Z read Z's write");
+}
