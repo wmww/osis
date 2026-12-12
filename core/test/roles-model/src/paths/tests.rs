@@ -823,6 +823,27 @@ fn a_backdated_leave_of_a_writer_undoes_nothing_listed() {
     assert_eq!(forks(&w, &admin, &View::all(&w)), vec![r]);
 }
 
+/// H lowers X from admin to write, listing X's earlier removal of N5 and grant of Z; X backdates
+/// a leave to read before both. Write is more than the leave leaves X, so the lowering does not
+/// put the leave in question: at every node the leave applies, X's removal and grant apply
+/// nowhere, N5 is back and Z holds nothing, no fork shown. Wanted: what the lowering lists stands.
+#[test]
+#[ignore = "issues/a-lowered-partys-backdated-leave-undoes-its-listed-writes.md"]
+fn repro_a_lowered_partys_backdated_leave_undoes_nothing_listed() {
+    let mut w = account();
+    w.grant(H, 1, &[], A, X, Admin, &[]);
+    let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
+    let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
+    let gz = w.grant(X, 3, &[], A, Z, Write, &[]);
+    let r = w.grant(H, 6, &[], A, X, Write, &[out, gz]);
+    w.grant(X, 2, &[], A, X, Role::Read, &[]);
+    for t in [&[][..], &[r]] {
+        let rd = fixed(&w, t);
+        assert!(rd.applied.contains(&out) && rd.applied.contains(&gz), "{t:?} {rd:?}");
+        assert_eq!((rd.role(N5, A), rd.role(Z, A), rd.role(X, A)), (Gone, Write, Write), "{t:?}");
+    }
+}
+
 // ---- The searches (properties: every roles-model gate selects them, and nothing else can move them) ----
 
 fn assert_holds(st: &Stats, what: &str) {
