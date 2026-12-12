@@ -182,6 +182,21 @@ impl World {
         osis::internals::base::copying::cached(&format!("osis world {seed} {n}"), build, |w| w.copy())
     }
 
+    /// `new(seed, n)` where node 0 has minted a thing and shared `roles[k]` on it with node
+    /// `k + 1` (`share`), nothing run since: a copy of the one built once per process. The
+    /// thing.
+    pub fn sharing(seed: u64, n: usize, roles: &[Role]) -> (World, Tid) {
+        let build = || {
+            let mut w = World::new(seed, n);
+            let t = w.mint(0).unwrap();
+            for (k, r) in roles.iter().enumerate() {
+                w.share(0, t, k + 1, *r).unwrap();
+            }
+            (w, t)
+        };
+        osis::internals::base::copying::cached(&format!("osis world {seed} {n} sharing {roles:?}"), build, |(w, t)| (w.copy(), *t))
+    }
+
     /// An exact copy sharing nothing with this world (notes/test-harnesses.md, Copied worlds): it
     /// goes on as this one would.
     pub fn copy(&self) -> World {
