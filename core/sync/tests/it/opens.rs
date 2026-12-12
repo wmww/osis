@@ -168,6 +168,33 @@ fn a_reader_opens_a_store_at_its_step() {
     assert_eq!(p.a.opens.members(p.ca)[&K].class, SourceClass::Store);
 }
 
+// spec/sync-opens.md §4 (Held-set log: a side that stops naming a unit while no connection
+// holds the record lists that open again at its next take): a store stops keeping K in a step
+// whose opens' work is lost (a store failure, a crash after the sync set moved), so its opens
+// first sees K gone at its restart; the reader's record still holds the store's statement of K.
+// At their next take the store lists again and the reader drops it as a source of K. A start
+// judging from an empty baseline drops K from its own record alone and fails this.
+#[test]
+fn a_unit_left_across_a_restart_is_stated_gone() {
+    let st = StepKeys::new(1, 0);
+    let mut r = Side::new(1);
+    let mut k = Side::new(2);
+    for x in [&mut r, &mut k] {
+        x.table.set(S, Some(reader(&st, &[])));
+    }
+    r.table.set(K, Some(reader(&st, &[])));
+    k.table.set(K, Some(store(&st)));
+    let mut p = Pair::new(r, k, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &K) && p.a.open(p.ca, &S), "a store source of K");
+    p.close();
+    p.b.table.set(K, None);
+    p.b.restart();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &S) && !p.a.open(p.ca, &K), "the store keeps K no more: no source of it");
+}
+
 // spec/sync-opens.md §4 (Admissible: keeping S in a blind store with no head, its step is the newest sync
 // secret it holds) and spec/sync-store.md §6 (Walk): a node granted sync that starts keeping S
 // after the reader tested it there (nothing shown then) opens S by its own test when it does;

@@ -1887,6 +1887,17 @@ impl Opens {
     fn follow_kept(&mut self, ctx: &mut Ctx, moved: &mut Vec<Moved>) -> Result<()> {
         self.start(ctx.store)?;
         self.following = true;
+        // a unit the held-set log holds that this node syncs no more left in a step whose work
+        // here was lost (a store failure, a crash after the sync set moved): it leaves now as it
+        // would have then, stated gone or listed again in each record whose peer names it, so
+        // no peer keeps counting this node a source of it (spec/sync-opens.md §4 Held-set log)
+        let held = ctx.store.with_read(|t| t.held_subjects())?;
+        for subject in held {
+            let Some(s) = Unit::from_bytes(&subject) else { continue };
+            if !self.naming.contains_key(&s) && ctx.holds.naming(&s).is_none() {
+                self.moved_naming(ctx, s, None, false, moved);
+            }
+        }
         for id in self.unjudged.take().unwrap_or_default() {
             self.judge_record(ctx, id, moved);
         }
@@ -2111,6 +2122,7 @@ impl Opens {
     /// S's record rows go with it.
     fn left(&mut self, ctx: &mut Ctx, s: Unit, moved: &mut Vec<Moved>) {
         let name = s.name();
+        osis_base::trace::note(|| format!("opens: {s:?} left, stated by the peers of {:?}", self.said_by.get(&name).map(|x| x.iter().map(rid_name).collect::<Vec<_>>())));
         // a page out on a connection states S: the peer may hold that statement, and this
         // record holds none of the peer's naming S to say so. O(connections and their pages out)
         let stated: Vec<(ConnId, Vec<Tid>)> = self.conns.iter().filter(|(c, _)| self.agreed(**c)).map(|(c, k)| {
@@ -2240,7 +2252,7 @@ impl Opens {
         let pos = match &now {
             Some(n) => {
                 let digest = n.digest();
-                self.ok(ctx.store.with_tx(|t| t.held_note(&name.0, &digest)))
+                self.ok(ctx.store.with_tx(|t| t.held_note(&name.0, &digest, &s.to_bytes())))
             }
             None => {
                 let r = ctx.store.with_tx(|t| t.held_forget(&name.0));
@@ -2502,6 +2514,8 @@ impl Opens {
         // a head move the peer told and this side did not follow up: Head is owed here
         c.retest.extend(r.moved.iter().copied());
         let members: Vec<Unit> = r.members.keys().copied().collect();
+        // what it brings to the connection changes no member, so `set_member` notes none of it
+        osis_base::trace::note(|| format!("opens: {} taken on {conn:?}: members {:?}", rid_name(&id), r.members.iter().map(|(s, m)| (s, m.class, m.own, &m.via)).collect::<Vec<_>>()));
         if core {
             self.dirty(id).core = true;
             self.acks_moved(id, was);
@@ -2825,7 +2839,7 @@ impl Opens {
                 if self.wanted.contains_key(&t) {
                     continue;
                 }
-                let Some(pos) = self.ok(ctx.store.with_tx(|x| x.held_note(&key, &[0; 32]))) else { continue };
+                let Some(pos) = self.ok(ctx.store.with_tx(|x| x.held_note(&key, &[0; 32], t.as_bytes()))) else { continue };
                 self.wanted.insert(t, pos);
                 self.wanted_by.insert(addr, t);
                 self.wanted_log.insert((pos, t));
@@ -3149,6 +3163,7 @@ impl Opens {
     fn relist(&mut self, rid: RecordId, p: Tid) {
         let Some(r) = self.records.get_mut(&rid) else { return };
         let Some(o) = r.opens.get_mut(&p).filter(|o| !o.relist) else { return };
+        osis_base::trace::note(|| format!("opens: {p:?} of {} lists again at its next take", rid_name(&rid)));
         o.relist = true;
         if r.kept {
             self.dirty(rid).opens.insert(p);
@@ -3732,7 +3747,7 @@ impl Opens {
             k.served.remove(&s);
         }
         let Some(src) = (if kept { Some(Source::Record(rid)) } else { conn.map(Source::Conn) }) else { return };
-        osis_base::trace::note(|| format!("opens: member {s:?} on {conn:?}: {:?} -> {:?}", old.as_ref().map(|m| (m.class, m.own, &m.outdated, &m.via)), now.as_ref().map(|m| (m.class, m.own, &m.outdated, &m.via))));
+        osis_base::trace::note(|| format!("opens: member {s:?} of {} on {conn:?}: {:?} -> {:?}", rid_name(&rid), old.as_ref().map(|m| (m.class, m.own, &m.outdated, &m.via)), now.as_ref().map(|m| (m.class, m.own, &m.outdated, &m.via))));
         match &now {
             Some(m) => drop(r.members.insert(s, m.clone())),
             None => drop(r.members.remove(&s)),
@@ -4883,4 +4898,9 @@ fn may_hold(engine: &mut osis_engine::Engine, claims: &[osis_store::Claim], copi
             true
         }
     }
+}
+
+/// A record as a trace line names it: its id's first bytes.
+fn rid_name(r: &RecordId) -> String {
+    r[..3].iter().map(|b| format!("{b:02x}")).collect()
 }

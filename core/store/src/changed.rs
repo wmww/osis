@@ -4,13 +4,15 @@
 //! with it; it shares no positions with the node log, which may live in another store.
 //!
 //! The held-set log (spec/sync-opens.md §4 Held-set log) lives here too, a sequence of its own:
-//! per unit the position of its latest change and the fingerprint of how it was held then.
+//! per unit the position of its latest change, the fingerprint of how it was held then, and the
+//! unit itself (a start finds there the units that left the sync set unseen).
 //!
 //! Rows, catalog rows under `kind::CHANGED`: `n` the sequence's end; `c tid` a sharing point's
 //! `changed_at` and the fingerprint it was computed from; `h` the held-set log's end; `u unit`
-//! a unit's log position and fingerprint, by its wire name; `f tid` a wanted thing a peer found
+//! a unit's log position, fingerprint and the unit, by its wire name (a wanted thing's, its tid); `f tid` a wanted thing a peer found
 //! (spec/sync-opens.md §4 Wanted), what the peer named. A fingerprint is a keyed hash: it shows nothing to whoever lacks the node's
-//! credentials, so overwrites shred nothing.
+//! credentials, and a unit's row is overwritten only by the same unit, so overwrites shred
+//! nothing; a unit's row is shredded as it leaves.
 
 use crate::codec::{R, W};
 use crate::store::{Shred, Transaction, kind};
@@ -58,18 +60,29 @@ impl Transaction<'_> {
         self.cat_remove(&[SLOT, p.as_bytes()].concat(), Shred::No).map(drop)
     }
 
-    /// How unit `unit` (its bytes) is held now, as a fingerprint: its held-set log position, a new
-    /// one where the fingerprint is new or differs. One row per unit.
-    pub fn held_note(&mut self, unit: &[u8], fingerprint: &[u8; 32]) -> Result<u64, Error> {
+    /// How unit `unit` (its name's bytes) is held now, as a fingerprint: its held-set log position,
+    /// a new one where the fingerprint is new or differs. `subject` is what the entry is of (a
+    /// unit's bytes), read back by `held_subjects`. One row per unit.
+    pub fn held_note(&mut self, unit: &[u8], fingerprint: &[u8; 32], subject: &[u8]) -> Result<u64, Error> {
         let slot = [HELD, unit].concat();
         let old = self.cat_get(&slot)?;
-        if let Some(v) = old.as_ref().filter(|v| v.get(8..) == Some(fingerprint.as_slice())) {
+        if let Some(v) = old.as_ref().filter(|v| v.get(8..40) == Some(fingerprint.as_slice())) {
             return slot_pos(v);
         }
         let pos = self.held_end()? + 1;
         self.cat_put_to(HELD_END, W::new().u64(pos).take(), Shred::No, false)?;
-        self.cat_put_to(&slot, W::new().u64(pos).raw(fingerprint).take(), Shred::No, false)?;
+        self.cat_put_to(&slot, W::new().u64(pos).raw(fingerprint).raw(subject).take(), Shred::No, false)?;
         Ok(pos)
+    }
+
+    /// Every held-set log entry's `subject` (`held_note`). O(entries).
+    pub fn held_subjects(&mut self) -> Result<Vec<Vec<u8>>, Error> {
+        let mut out = Vec::new();
+        self.cat_each(HELD, |_, _, v| {
+            out.push(v.get(40..).unwrap_or_default().to_vec());
+            Ok(())
+        })?;
+        Ok(out)
     }
 
     /// The held-set log's end: the position `held_note` last gave, 0 before any.
