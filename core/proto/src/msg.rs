@@ -331,7 +331,8 @@ pub enum Msg {
     /// One page of generation `generation` of a side's filter; `base` present: additions to it.
     Beacons { id: Id, generation: u64, base: Option<u64>, f: u8, lo: u64, hi: u64, gcs: Vec<u8>, more: bool },
     Offer { id: Id, items: Vec<OfferItem> },
-    Shared { id: Id, items: Vec<SharedItem> },
+    /// `at`: the answerer's record position after a Hit it accepted added a proof.
+    Shared { id: Id, items: Vec<SharedItem>, at: Option<RecordAt> },
     NoRecord { id: Id },
     Pull(Box<Pull>),
     PullReply(Box<PullReply>),
@@ -344,7 +345,7 @@ pub enum Msg {
     HeadMoved { unit_tid: Tid },
     /// Statements within the sender's open of `tid` (spec/sync-opens.md §3 Statements, §4 Finding
     /// units); a unit's class none: gone (255). `n` only in a size or an open, `round` only in a
-    /// size or a list; `at` only in an answer, the answerer's record position.
+    /// size or a list; `at`, the sender's record position, never in a size.
     Units { tid: Tid, kind: UnitsKind, n: u64, round: u64, units: Vec<(UnitName, Option<SourceClass>)>, more: bool, at: Option<RecordAt> },
     /// Addresses the sender wants (true) or no longer wants (spec/sync-opens.md §4 Wanted).
     Wants { id: Id, items: Vec<([u8; 32], bool)> },
@@ -557,7 +558,7 @@ impl Msg {
             M::Resumed { nonce, tag, at, .. } => vec![k, id, Value::bytes(nonce), Value::opt(tag.as_ref().map(|t| Value::bytes(t))), Value::opt(at.as_ref().map(RecordAt::value))],
             M::Beacons { generation, base, f, lo, hi, gcs, more, .. } => vec![k, id, Value::uint(*generation), Value::opt(base.map(Value::uint)), Value::uint(u64::from(*f)), Value::uint(*lo), Value::uint(*hi), Value::bytes(gcs), Value::Bool(*more)],
             M::Offer { items, .. } => vec![k, id, Value::List(items.iter().map(offer_item_value).collect())],
-            M::Shared { items, .. } => vec![k, id, Value::List(items.iter().map(shared_item_value).collect())],
+            M::Shared { items, at, .. } => vec![k, id, Value::List(items.iter().map(shared_item_value).collect()), Value::opt(at.as_ref().map(RecordAt::value))],
             M::Pull(p) => vec![k, id, opt_cursor(&p.cursor), joins_value(&p.joins), Value::uint(p.inline_limit), Value::uint(p.max_reply), Value::Bool(p.follow), Value::Bool(p.ephemeral), opt_cursor(&p.anchor)],
             M::PullReply(r) => vec![k, id, events_value(&r.events), opt_cursor(&r.cursor), Value::Bool(r.whole), Value::Bool(r.trimmed), Value::Bool(r.more), Value::Bool(r.report), joins_value(&r.joins)],
             M::Stream(st) => vec![k, id, events_value(&st.events), opt_cursor(&st.cursor), Value::Bool(st.report), Value::uint(st.seq)],
@@ -685,7 +686,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
         35 => Msg::Resumed { id, nonce: f.fixed()?, tag: f.opt()?.map(|v| dec::fixed(v, "tag")).transpose()?, at: f.opt()?.map(RecordAt::of).transpose()? },
         36 => beacons(id, &mut f)?,
         37 => Msg::Offer { id, items: f.list(1, MAX_OFFER_ITEMS, "offer items")?.into_iter().map(offer_item).collect::<Result<_, _>>()? },
-        39 => Msg::Shared { id, items: f.list(1, MAX_OFFER_ITEMS, "shared items")?.into_iter().map(shared_item).collect::<Result<_, _>>()? },
+        39 => Msg::Shared { id, items: f.list(1, MAX_OFFER_ITEMS, "shared items")?.into_iter().map(shared_item).collect::<Result<_, _>>()?, at: f.opt()?.map(RecordAt::of).transpose()? },
         40 => Msg::NoRecord { id },
         41 => Msg::Pull(Box::new(Pull {
             id,
@@ -754,7 +755,7 @@ fn decode_body(kind: u64, id: Id, v: Value) -> Result<Msg, Error> {
 
 /// `Units [52, 0, tid, kind, n, round, [[unit, class]*], more, Opt(at)]` (spec/wire.md §11.2
 /// Units): `n` only in a size or an open, no units in either; `round` (from 1) only in a size or a
-/// list; class 255 (gone) only in a name; `more` only in a list or a name; `at` only in an answer.
+/// list; class 255 (gone) only in a name; `more` only in a list or a name; `at` never in a size.
 fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
     let tid = unit_tid(f)?;
     let kind = match f.uint()? {
@@ -783,7 +784,7 @@ fn units_msg(f: &mut Fields) -> Result<Msg, Error> {
         .collect::<Result<Vec<_>, Error>>()?;
     let more = f.bool()?;
     let at = f.opt()?.map(RecordAt::of).transpose()?;
-    let ok = (at.is_none() || kind == UnitsKind::Answer) && match kind {
+    let ok = (at.is_none() || kind != UnitsKind::Size) && match kind {
         UnitsKind::Size => round > 0 && units.is_empty() && !more,
         UnitsKind::List => n == 0 && round > 0 && units.iter().all(|(_, c)| c.is_some()),
         UnitsKind::Name => n == 0 && round == 0,

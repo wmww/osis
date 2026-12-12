@@ -328,7 +328,7 @@ fn after_a_lost_answer(stored: bool) -> (Vec<Option<u64>>, Vec<Code>) {
         _ => None,
     }).collect();
     let codes = p.log.iter().filter_map(|(from_a, m)| match m {
-        Msg::Shared { id, items } if !from_a && gens.iter().any(|(g, _)| g == id) => items.first().map(|i| i.code),
+        Msg::Shared { id, items, .. } if !from_a && gens.iter().any(|(g, _)| g == id) => items.first().map(|i| i.code),
         _ => None,
     }).collect();
     (gens.into_iter().map(|(_, b)| b).collect(), codes)
@@ -384,7 +384,7 @@ fn adv_reading(shown: fn(&StepKeys) -> Vec<[u8; 32]>) -> (StepKeys, Side, Adv) {
     let (mut adv, sent) = Adv::dials(&mut r, account(9), [2; 32]);
     for m in of_kind(&sent, 36) {
         let id = m.id();
-        adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::OK)] });
+        adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::OK)], at: None });
     }
     adv.filter(&mut r, &shown(&st), &S);
     (st, r, adv)
@@ -396,7 +396,7 @@ fn refused_hit() -> (StepKeys, Side, Adv) {
     let sent = r.sent();
     assert_eq!(offered_hits(&sent), 1);
     let oid = of_kind(&sent, 37)[0].id();
-    adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED)] });
+    adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED)], at: None });
     r.sent();
     (st, r, adv)
 }
@@ -443,7 +443,7 @@ fn a_hit_refused_beside_another_of_its_point_leaves_the_other_to_open_it() {
     assert_eq!(offered_hits(&sent), 2, "each shown credential offered");
     let oid = of_kind(&sent, 37)[0].id();
     let ok = osis_proto::SharedItem { code: Code::OK, tag: Some(adv.tag_on(&st.proof, &S)), sig: None, level: osis_proto::Level::Sync };
-    adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED), ok] });
+    adv.send(&mut r, Msg::Shared { id: oid, items: vec![osis_proto::SharedItem::code(Code::DECLINED), ok], at: None });
     // opened, r finds its units there
     assert!(r.sent().iter().any(|(_, m)| matches!(m, Msg::Units { tid, .. } if *tid == S.tid)), "S open by the sync proof");
 }
@@ -890,7 +890,7 @@ fn a_read_proof_of_the_head_answered_serves_an_open_below_its_level_whole() {
     adv.filter(&mut k, &[s1.read], &S);
     let Some(Msg::Offer { id, .. }) = of_kind(&k.sent(), 37).pop() else { panic!("S's head read proof Hit") };
     let tag = adv.tag_on(&s1.read, &S);
-    adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Read }] });
+    adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Read }], at: None });
     k.settle();
     assert_eq!(ended(&k, &adv), Some(None), "the head's read proof: whole");
 }
@@ -1063,7 +1063,7 @@ fn no_open_of_s_without_a_valid_tag() {
     adv.filter(&mut r, &[st.proof], &S);
     let sent = r.sent();
     let Some(Msg::Offer { id, .. }) = of_kind(&sent, 37).pop() else { panic!("an Offer") };
-    adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some([0; 32]), sig: None, level: osis_proto::Level::Sync }] });
+    adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some([0; 32]), sig: None, level: osis_proto::Level::Sync }], at: None });
     assert!(!r.open(adv.peer, &S));
 }
 
@@ -1488,7 +1488,6 @@ fn a_record_restored_from_before_an_acknowledgement_is_lost() {
 // name it (NetMember `Agree`). Without the rule a restored side keeps an acknowledged statement
 // lost (or lacks one) and the two disagree for good.
 #[test]
-#[ignore = "issues/record-own-statements.md: a restore loses a close the peer holds (seed 23)"]
 fn random_restores_leave_both_sides_agreeing() {
     const UNITS: u8 = 3;
     for seed in 0..24u64 {
@@ -1508,7 +1507,7 @@ fn random_restores_leave_both_sides_agreeing() {
         let mut named = [[true, false, false], [true, false, false]];
         let mut p = Pair::new(a, b, account(1), account(2));
         p.run();
-        let mut backups: [Option<(osis_store::MemoryBackend, osis_store::MemoryRoot)>; 2] = [None, None];
+        let mut backups: [Option<Backup>; 2] = [None, None];
         let mut n = 1;
         let again = |p: &mut Pair, n: &mut u64| {
             p.close();
@@ -1579,6 +1578,151 @@ fn random_restores_leave_both_sides_agreeing() {
             assert!(p.a.open(p.ca, &s) == both && p.b.open(p.cb, &s) == both, "seed {seed}, unit {k}: named {named:?}, shared at a {} at b {}; script (side, roll) {script:?}", p.a.open(p.ca, &s), p.b.open(p.cb, &s));
         }
     }
+}
+
+// spec/sync-opens.md §3 (Statements: a statement is unacknowledged from the step that makes it):
+// a opens S and states it; b writes the statement and its answer is lost with the connection.
+// Away, a stops following S: its open is closed, as b last acknowledged it. a states it again
+// (failed while a side stated only an open that was not the acknowledged one: b held a's open
+// and its units for good, S a member there and not at a).
+#[test]
+fn an_open_whose_answer_was_lost_is_stated_again_though_back_as_acknowledged() {
+    let st = StepKeys::new(1, 0);
+    let a = Side::new(1);
+    let mut b = Side::new(2);
+    b.table.set(sid(1), Some(reader(&st, &[])));
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert!(!p.b.open(p.cb, &sid(1)), "a follows nothing yet");
+    p.a.set(sid(1), Some(reader(&st, &[])));
+    route_with(&mut p, |from_a, _, m| (from_a || !matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Answer, .. })).then_some(m));
+    assert!(p.b.open(p.cb, &sid(1)), "b wrote a's open and its units");
+    p.close();
+    p.a.set(sid(1), None);
+    p.log.clear();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.log.iter().any(|(_, m)| matches!(m, Msg::Resumed { tag: Some(_), .. })), "the record resumed");
+    assert!(p.log.iter().any(|(from_a, m)| *from_a && matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Open, n: 0, .. })), "a states its close: {:?}", p.log);
+    assert!(!p.b.open(p.cb, &sid(1)), "b holds a's open no more");
+}
+
+// spec/sync-opens.md §3 (Record position: the count moves at a statement made, which carries
+// it), §6 (Incarnations: of the record): a closes S and b acknowledges it; a is then restored
+// from before that close, holding S as its backup did. Its record holds its open acknowledged,
+// as its open is now, and no statement unanswered, so by its record it owes nothing, and b holds
+// it closed. b names the position a's close carried, the restored record does not hold it, and
+// the pair starts over on its next connection (failed while only the peer's statements moved a position: the record
+// resumed, S shared at a and never at b).
+#[test]
+fn a_record_restored_from_before_a_statement_it_made_is_lost() {
+    let st = StepKeys::new(1, 0);
+    let mut a = Side::new(1);
+    let mut b = Side::new(2);
+    for x in [&mut a, &mut b] {
+        x.table.set(sid(1), Some(reader(&st, &[])));
+    }
+    let mut p = Pair::new(a, b, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &sid(1)) && p.b.open(p.cb, &sid(1)));
+    let backup = p.a.backup();
+    p.a.set(sid(1), None);
+    p.run();
+    assert!(!p.b.open(p.cb, &sid(1)), "a's close is acknowledged");
+    p.close();
+    p.a.table.set(sid(1), Some(reader(&st, &[])));
+    p.a.restore(&backup);
+    p.log.clear();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.a.pipe.closed.iter().any(|(c, why)| *c == p.ca && why.contains("older")), "a's record does not hold the position b names: {:?}", p.a.pipe.closed);
+    p.close();
+    p.connect(3, account(1), account(2));
+    p.run();
+    assert!(p.a.open(p.ca, &sid(1)) && p.b.open(p.cb, &sid(1)), "shared at both from the start");
+}
+
+// spec/sync-opens.md §5 (Testing: a whole generation after additions on a base not held is
+// tested whole): the claimant tested its claim key against a filter not showing it; the store
+// then shows it in an addition, which the claimant acknowledges, its Hit lost with the
+// connection. The claimant is restored from before the addition: its record holds the claim key
+// tested and no entry of it, the store's additions name a base it lacks, and the whole filter
+// that follows has no new entry (failed while a whole generation tested nothing anew: the claim
+// key never Hit again).
+#[test]
+fn a_whole_filter_after_a_base_not_held_is_tested_whole() {
+    let s0 = StepKeys::new(1, 0);
+    let claim = claim_key();
+    let mut g = Side::new(1);
+    let mut k = Side::new(2);
+    g.table.set(K, Some(claimant(&s0, &claim)));
+    k.table.set(K, Some(store(&s0)));
+    let mut p = Pair::new(g, k, account(1), account(2));
+    p.run();
+    assert!(!p.a.open(p.ca, &K), "nothing shown: no open");
+    let backup = p.a.backup();
+    p.b.set(K, Some(store_claiming(&s0, &[claim.verifying_key().to_bytes()])));
+    let mut hit = false;
+    route_with(&mut p, |from_a, _, m| {
+        let lost = from_a && matches!(m, Msg::Offer { .. });
+        hit |= lost;
+        (!lost).then_some(m)
+    });
+    assert!(hit, "the claimant Hit the claim key the addition showed");
+    p.close();
+    p.a.restore(&backup);
+    p.log.clear();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.log.iter().any(|(_, m)| matches!(m, Msg::Resumed { tag: Some(_), .. })), "the record resumed");
+    assert!(p.log.iter().any(|(from_a, m)| !from_a && matches!(m, Msg::Beacons { base: None, .. })), "a whole filter followed: {:?}", p.log);
+    assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "the claim key is Hit against the whole filter");
+}
+
+// spec/sync-opens.md §3 (Record position: the count moves at a credential a Hit adds, the Shared
+// carrying it), §6 (Incarnations: of the record): the store accepts the claimant's Hit and the
+// two open statements are lost with the connection, so no statement moved the store's position
+// or gave it. The store is restored from before the Hit, its filter showing the claim key
+// already: the claimant names the position the answer gave, the restored record does not hold
+// it, and the pair starts over (failed while only statements moved a position: the claimant
+// kept a proof the store lacked, nothing showed it anew, and its open stood one-sided for good).
+#[test]
+fn a_record_restored_from_before_a_hit_it_accepted_is_lost() {
+    let s0 = StepKeys::new(1, 0);
+    let claim = claim_key();
+    let mut g = Side::new(1);
+    let mut k = Side::new(2);
+    g.table.set(K, Some(claimant(&s0, &claim)));
+    k.table.set(K, Some(store_claiming(&s0, &[claim.verifying_key().to_bytes()])));
+    let mut p = Pair::new(g, k, account(1), account(2));
+    let mut held = Vec::new();
+    route_with(&mut p, |from_a, _, m| {
+        if from_a && matches!(m, Msg::Offer { .. }) {
+            held.push(m);
+            return None;
+        }
+        Some(m)
+    });
+    assert_eq!(held.len(), 1, "the claimant's Hit, held back");
+    let backup = p.b.backup();
+    for m in held {
+        p.b.take(p.cb, incoming(m));
+    }
+    let mut at = None;
+    route_with(&mut p, |_, _, m| {
+        if let Msg::Shared { at: Some(x), .. } = &m {
+            at = Some(*x);
+        }
+        (!matches!(m, Msg::Units { .. })).then_some(m)
+    });
+    assert!(at.is_some(), "the Hit's answer carries the store's position");
+    p.close();
+    p.b.restore(&backup);
+    p.log.clear();
+    p.connect(2, account(1), account(2));
+    p.run();
+    assert!(p.log.iter().any(|(_, m)| matches!(m, Msg::Resumed { tag: None, .. })), "the store's record does not hold the position named: {:?}", p.log);
+    assert!(p.a.open(p.ca, &K) && p.b.open(p.cb, &K), "opened again from the start");
 }
 
 // spec/sync-opens.md §3 (Record position: the incarnation before kept), §6 (Incarnations: a
@@ -1897,7 +2041,7 @@ fn an_answer_after_the_testers_class_moved_opens_nothing_at_the_old_class() {
             k.sent();
         }
         let tag = adv.tag_on(&s0.proof, &K);
-        adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Sync }] });
+        adv.send(&mut k, Msg::Shared { id, items: vec![osis_proto::SharedItem { code: Code::OK, tag: Some(tag), sig: None, level: osis_proto::Level::Sync }], at: None });
         adv.find(&mut k, K.tid, SourceClass::Store);
         let own = k.opens.members(adv.peer).get(&K).map(|m| m.own);
         // a class is declared at finding, whichever Hit opened P: the class now
@@ -3226,7 +3370,7 @@ fn a_proof_the_peer_shows_anew_is_hit_again() {
         adv.filter(&mut k, &[s0.proof], &K);
         let Some(Msg::Offer { id, .. }) = of_kind(&k.sent(), 37).pop() else { panic!("K Hits the s0 proof Adv shows") };
         let ok = |adv: &Adv| osis_proto::SharedItem { code: Code::OK, tag: Some(adv.tag_on(&s0.proof, &K)), sig: None, level: osis_proto::Level::Sync };
-        adv.send(&mut k, Msg::Shared { id, items: vec![ok(&adv)] });
+        adv.send(&mut k, Msg::Shared { id, items: vec![ok(&adv)], at: None });
         adv.find(&mut k, K.tid, SourceClass::Store);
         assert!(k.open(adv.peer, &K), "open by the answer");
         // an addition showing the proof again
@@ -3237,7 +3381,7 @@ fn a_proof_the_peer_shows_anew_is_hit_again() {
         let sent = k.sent();
         let Some(Msg::Offer { id, .. }) = of_kind(&sent, 37).pop() else { panic!("Hit again: {sent:?}") };
         let answer = if accepted { ok(&adv) } else { osis_proto::SharedItem::code(Code::DECLINED) };
-        adv.send(&mut k, Msg::Shared { id, items: vec![answer] });
+        adv.send(&mut k, Msg::Shared { id, items: vec![answer], at: None });
         k.settle();
         let sent = k.sent();
         assert_eq!(states_open(&sent, Some(0)), !accepted, "accepted {accepted}: {sent:?}");

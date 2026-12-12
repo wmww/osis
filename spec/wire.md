@@ -240,7 +240,7 @@ Resume    [34, id, nonce, [[tag, Opt(at)]*]]  -> Resumed | Error
 Resumed   [35, id, nonce, Opt(tag), Opt(at)]
 Beacons   [36, id, generation, Opt(base), f, lo, hi, gcs, more]  -> Shared
 Offer     [37, id, [item+]]                    -> Shared
-Shared    [39, id, [[code, Opt(tag), Opt(sig), level]+]]
+Shared    [39, id, [[code, Opt(tag), Opt(sig), level]+], Opt(at)]
 NoRecord  [40, id]                             -> Shared
 Pull      [41, id, Opt(cursor), [join*], inline_limit, max_reply, follow, ephemeral, Opt(anchor)]
                                                -> PullReply [42, id, [[unit, event]*], Opt(cursor), whole, trimmed, more, report, [join*]]
@@ -271,7 +271,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
 - **Offer** (spec/sync-opens.md §5): `hit` 32 bytes, at most 1024 items.
   - A Hit's `sig`, present for a claim key's Hit and absent for a sync or read proof's, is an **open signature** under `"osis v1 sync open"`, digest BLAKE3(canonical `[side, tid, challenge, static_key]`): `side` its author's (0 the dialer, 1 the listener), `tid` the sharing point opened, `challenge` the other side's Hello challenge, `static_key` the listener's static key. Its `level` (a uint) is 0 sync, 1 read (a read proof's Hit only); any other value is malformed.
   - A Deposit item (`[2, ...]`, spec/sync-deposits.md §1) carries a durable or ephemeral blob (`blob`, `wrap`, `sig` by the deposit key, below: Deposit item), at most `MAX_BLOB`; the Offer as a whole fits `MAX_MESSAGE`.
-  - Shared gives one item per Offer item, in order: its code (a Hit: 0 accepted, 14 refused; a Deposit item: spec/sync-deposits.md §1 Who takes it); a 32-byte tag for a Hit accepted, none otherwise; `sig` for a Hit accepted on a claim, an open signature (digest as for a Hit's, with the replier's side) by the sync key of the replier's current sync epoch, absent otherwise; `level` the Hit's for a Hit accepted, 0 otherwise.
+  - Shared gives one item per Offer item, in order: its code (a Hit: 0 accepted, 14 refused; a Deposit item: spec/sync-deposits.md §1 Who takes it); a 32-byte tag for a Hit accepted, none otherwise; `sig` for a Hit accepted on a claim, an open signature (digest as for a Hit's, with the replier's side) by the sync key of the replier's current sync epoch, absent otherwise; `level` the Hit's for a Hit accepted, 0 otherwise. `at`: the answerer's record position where a Hit of the Offer added a credential to `proven` (spec/sync-opens.md §3 Record position), none otherwise and in every other Shared.
 - **NoRecord** (spec/sync-opens.md §3): id `2^31`. Shared answers it with one item, code 0.
 - **Shared-set request ids**: `id`s of Beacons, Offer, NoRecord, Pull, Fetch (every Fetch fetches stream bodies) and Want are chosen by each side with its top bit set, and every other request's with it clear. An Error, FetchReply or Wanted with such an id answers that request.
 - **Pull**, **PullReply**, **Stream**, **Applied** (spec/sync-streams.md §4): a `cursor` (here and in `join`) is at most 256 opaque bytes the answering node sealed (spec/sync-streams.md §3 Cursor). `inline_limit` and `max_reply` are uints, `follow`, `ephemeral`, `whole`, `trimmed`, `more`, `report`, `stored` bools; their meaning: spec/sync-streams.md §1 Reply bound, §4 (Reading, Pushes, Bodies, Reports). A Stream's `seq` is 0 where it has no cursor. A Stream with no cursor carries only a relay-only entry (spec/sync-compaction.md §2) or Full and Refused events, and its `report` is false.
@@ -282,7 +282,7 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
   - `n` is 0 in a list, name or answer; `round`, in a size or a list the listing's round (from 1), is 0 in every other kind.
   - `class` the sender's class for that unit (0 reader, 1 store, 2 stub; for a kept unit 0 or 1, for a thing unit 0 or 2; 255 gone, in a name page only).
   - `more`: in a listing, true on every list or name page of the sender's but its last; false otherwise.
-  - `at` only in an answer page: the answerer's record position after the write the page acknowledges (spec/sync-opens.md §3 Record position), none from a side keeping no record for the connection.
+  - `at`, in an open, list, name or answer page and never in a size: the sender's record position after the write that makes or acknowledges the page (spec/sync-opens.md §3 Record position), none from a side keeping no record for the connection.
 - **Wants** (spec/sync-opens.md §4 Wanted): addresses the sender wants (`wanted` true) or no longer wants (false), at most 4096 a message. **Found**: per wanted address answered, the sharing point and the thing's record chain, its mint admin first. Each is answered Ok once taken (a Wants with no record kept on the connection: Error 14).
 - **HeadMoved** (spec/sync-opens.md §5 HeadMoved): not answered.
 - **Head** (spec/sync-store.md §6 Head): any time after the peer's Hello. HeadReply: the answerer's `head`; else Error 13.

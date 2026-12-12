@@ -200,12 +200,15 @@ instances=(
   "opensverdict opens OpensVerdict OVC_askclaims.cfg fail:Good"   # negative control: no Head asked for a head move told: a holder behind, holding its own head and no open, never asks
   "opensverdict opens OpensVerdict OVC_askmoved.cfg fail:Good"    # negative control: the head move told kept by the connection alone: lost with it
   "opensverdict opens OpensVerdict OVC_askanswered.cfg fail:Good" # negative control: the head move told kept by the record until the Head is answered: the head heard is lost with the connection before it is tested at
-  "opensrestore opens OpensRestore OR_tester.cfg pass"            # issues/record-own-statements.md: the tester's record restored: a side behind its peer's position restates and the peer drops its statement, a whole filter on a base it lacked is tested whole, a Hit accepted counts in the position
+  "opensrestore opens OpensRestore OR_tester.cfg pass"            # spec/sync-opens.md §3: a statement unacknowledged from the step that makes it, a statement made and a Hit accepted counted in the position, a whole filter on a base not held tested whole: the tester's record restored, a connection lost
   "opensrestore opens OpensRestore OR_shower.cfg pass"            # ... the shower's record restored
-  "opensrestore opens OpensRestore ORC_owes.cfg fail:Good"        # negative control: a side behind its peer's position owes nothing: an acknowledgement lost leaves the peer holding its open
+  "opensrestore opens OpensRestore ORC_unacked.cfg fail:Good"     # negative control: only a verdict that is not the acknowledged one is stated: an answer lost leaves the peer holding the open
+  "opensrestore opens OpensRestore ORC_owncount.cfg fail:Good"    # negative control: a statement made moves no position: the tester restored from before one resumes its record
   "opensrestore opens OpensRestore ORC_count.cfg fail:Good"       # negative control: a proof added moves no position: the shower restored from before it, the tester's proof one-sided
   "opensrestore opens OpensRestore ORC_whole.cfg fail:Good"       # negative control: a whole filter tests nothing anew: the tester restored from before an addition never tests its credential
-  "opensrestore opens OpensRestore ORC_wholeowes.cfg fail:Good"   # negative control: ... though a side behind tests everything again: no position moved
+  "opensrestore opens OpensRestore ORC_wholeowes.cfg fail:Good"   # negative control: ... though a side behind its peer's position tests everything again: no position moved
+  "opensrestore opens OpensRestore ORC_drop.cfg fail:Stable"      # rejected: a side behind its peer's position restates and the peer drops its statement: a lost answer unshares what was right
+  "opensrestore opens OpensRestore ORC_replace.cfg fail:Cheap"    # rejected: ... the peer keeping it until restated: a lost Hit answer restates an open acknowledged and unchanged
   "openslevels opens OpensLevels OL_rule.cfg pass"                # notes/opens-verdict-design.md, levels: a unit served by a credential of the level it needs or above; read, lowered to sync, removed, granted again, raised
   "openslevels opens OpensLevels OL_live.cfg pass"                # ... and the protocol always comes to rest
   "openslevels opens OpensLevels OL_forget.cfg pass"              # ... the holder stops following P and follows it again

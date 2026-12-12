@@ -302,6 +302,14 @@ impl Wire for Pipe {
     }
 }
 
+/// A backup of a `Side` (`Side::backup`).
+pub struct Backup {
+    device: (MemoryBackend, MemoryRoot),
+    creds: BTreeMap<Unit, Arc<Creds>>,
+    points: BTreeMap<Tid, Arc<Creds>>,
+    units: BTreeMap<Unit, Naming>,
+}
+
 /// An honest side: the product's opens over its table and connections.
 pub struct Side {
     pub opens: Opens,
@@ -356,15 +364,24 @@ impl Side {
         self.settle();
     }
 
-    /// A backup of its device as it stands (`restore`).
-    pub fn backup(&self) -> (MemoryBackend, MemoryRoot) {
-        (self.device.0.copy(), self.device.1.copy())
+    /// A backup of the node as it stands (`restore`): its device and what it holds.
+    pub fn backup(&self) -> Backup {
+        Backup { device: (self.device.0.copy(), self.device.1.copy()), creds: self.table.creds.clone(), points: self.table.points.clone(), units: self.table.units.clone() }
     }
 
-    /// Restored from backup `b`: its device replaced by a copy of the backup's, and restarted.
-    pub fn restore(&mut self, b: &(MemoryBackend, MemoryRoot)) {
-        self.device = (b.0.copy(), b.1.copy());
+    /// Restored from backup `b` and restarted, then holding what it held before the restore
+    /// again: a restore brings back the whole node, so what the table holds past the backup is a
+    /// change made after it (the store's notes of what it follows are of the backup's holdings).
+    pub fn restore(&mut self, b: &Backup) {
+        self.device = (b.device.0.copy(), b.device.1.copy());
+        let now = (std::mem::replace(&mut self.table.creds, b.creds.clone()), std::mem::replace(&mut self.table.points, b.points.clone()), std::mem::replace(&mut self.table.units, b.units.clone()));
         self.restart();
+        let t = &mut self.table;
+        let was = (std::mem::replace(&mut t.creds, now.0), std::mem::replace(&mut t.points, now.1), std::mem::replace(&mut t.units, now.2));
+        t.due.extend(was.0.into_keys().chain(was.2.into_keys()));
+        t.due_points.extend(was.1.into_keys());
+        t.redue();
+        self.settle();
     }
 
     /// Takes one message and settles, then loses power before the step's end: opens' records of
@@ -574,7 +591,7 @@ pub fn unkept_r(b: &Bind) -> [u8; 32] {
 /// The Shared answering request `id` among `sent`.
 pub fn shared(sent: &[(ConnId, Msg)], id: Id) -> Option<Vec<SharedItem>> {
     sent.iter().find_map(|(_, m)| match m {
-        Msg::Shared { id: i, items } if *i == id => Some(items.clone()),
+        Msg::Shared { id: i, items, .. } if *i == id => Some(items.clone()),
         _ => None,
     })
 }

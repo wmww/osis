@@ -297,7 +297,7 @@ fn field_rules() {
     let mut x = s.clone();
     x.report = true;
     assert_eq!(refused(Msg::Stream(x)), Error::Malformed("stream"));
-    // Units: `more` only in a list or a name, class 255 (gone) only in a name
+    // Units: `more` only in a list or a name, class 255 (gone) only in a name, no record position in a size
     let Msg::Units { tid, n, round, units, .. } = ms["units list"].clone() else { unreachable!() };
     let gone = vec![(units[0].0, None)];
     for m in [
@@ -305,7 +305,7 @@ fn field_rules() {
         Msg::Units { tid, kind: UnitsKind::List, n, round, units: gone.clone(), more: false, at: None },
         Msg::Units { tid, kind: UnitsKind::Answer, n, round: 0, units: gone.clone(), more: false, at: None },
         Msg::Units { tid, kind: UnitsKind::Open, n: 2, round: 0, units: vec![], more: true, at: None },
-        Msg::Units { tid, kind: UnitsKind::List, n, round, units: units.clone(), more: false, at: Some(RecordAt { inc: [1; 16], count: 1 }) },
+        Msg::Units { tid, kind: UnitsKind::Size, n: 2, round: 1, units: vec![], more: false, at: Some(RecordAt { inc: [1; 16], count: 1 }) },
     ] {
         assert_eq!(refused(m.clone()), Error::Malformed("units"), "{m:?}");
     }

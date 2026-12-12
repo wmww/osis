@@ -343,7 +343,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         35 => n(3).and_then(|_| b(&a[0], 32)).and_then(|_| opt_of(&a[1], |t| b(t, 32))).and_then(|_| opt_of(&a[2], record_at)),
         36 => beacons(a),
         37 => n(1).and_then(|_| list(&a[0], 1, 1024, item)),
-        39 => n(1).and_then(|_| list(&a[0], 1, 1024, shared)),
+        39 => n(2).and_then(|_| list(&a[0], 1, 1024, shared)).and_then(|_| opt_of(&a[1], record_at)),
         41 => n(7).and_then(|_| opt_of(&a[0], cursor)).and_then(|_| list(&a[1], 0, usize::MAX, join)).and_then(|_| u(&a[2])).and_then(|_| max_reply(&a[3])).and_then(|_| boolean(&a[4])).and_then(|_| boolean(&a[5])).and_then(|_| opt_of(&a[6], cursor)),
         42 => n(7).and_then(|_| events(&a[0], false)).and_then(|_| opt_of(&a[1], cursor)).and_then(|_| a[2..6].iter().try_for_each(boolean)).and_then(|_| list(&a[6], 0, usize::MAX, join)),
         43 => n(4).and_then(|_| {
@@ -358,7 +358,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
         44 => n(3).and_then(|_| cursor(&a[0])).and_then(|_| boolean(&a[1])).and_then(|_| opt_of(&a[2], cursor)),
         // Units: a size carries `n`, a round from 1 and no units; an open `n` up to 2 and no
         // units; a list a round; only a name a gone class; an answer, a size and an open no `more`;
-        // only an answer a record position
+        // a size no record position
         52 => n(7).and_then(|_| b(&a[0], UNIT_TID)).and_then(|_| {
             let kind = uint(&a[1]).filter(|k| *k <= 4).ok_or("units kind")?;
             let n = uint(&a[2]).ok_or("n")?;
@@ -374,7 +374,7 @@ fn spec_decode(body: &[u8]) -> Result<(), &'static str> {
             };
             let empty = arr(&a[4])?.is_empty();
             opt_of(&a[6], record_at)?;
-            ok(kind == 3 || opt(&a[6])?.is_none(), "units record position")?;
+            ok(kind != 0 || opt(&a[6])?.is_none(), "units record position")?;
             ok(match kind {
                 0 => round > 0 && empty && !more,
                 1 => n == 0 && round > 0,

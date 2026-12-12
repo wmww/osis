@@ -362,10 +362,11 @@ struct Record {
     opens: BTreeMap<Tid, Open>,
     /// The shared set, as computed from this side's naming and the peer's statements.
     members: BTreeMap<Unit, Member>,
-    /// This side's open statements the peer acknowledged, by sharing point (none: closed).
-    stated: BTreeMap<Tid, Level>,
-    /// The sharing points whose open here is not the one the peer acknowledged: stated on the
-    /// connection holding the record, and at each take until acknowledged.
+    /// What the peer holds of this side's open of each sharing point, as far as this side
+    /// knows (none: closed, acknowledged).
+    stated: BTreeMap<Tid, Stated>,
+    /// The sharing points whose open here the peer is not known to hold (`restate`): stated on
+    /// the connection holding the record, and at each take until acknowledged.
     unstated: BTreeSet<Tid>,
     /// The peer's statements (spec/sync-opens.md §3): its open per sharing point.
     peer_opens: BTreeMap<Tid, Level>,
@@ -391,6 +392,17 @@ struct Record {
     asks: BTreeSet<[u8; 32]>,
     /// The record position (spec/sync-opens.md §3 Record position).
     pos: RecPos,
+}
+
+/// What the peer holds of this side's open of a sharing point (`Record::stated`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Stated {
+    /// The level it acknowledged.
+    At(Level),
+    /// A statement went and its answer was not read: the peer holds the open as stated then or
+    /// as acknowledged before, so this side's open is owed whatever it is (spec/sync-opens.md §3
+    /// Statements).
+    Unknown,
 }
 
 /// Earlier incarnations of a record's position kept (spec/wire.md §2 `RECORD_INCARNATIONS_KEPT`).
@@ -471,9 +483,14 @@ impl Record {
         self.opens.get(p).map(|o| o.level)
     }
 
-    /// Whether this side's open of P is not the one the peer acknowledged (`unstated`).
+    /// Whether this side's open of P is not known to be the one the peer holds (`unstated`).
     fn restate(&mut self, p: Tid) {
-        if self.open_level(&p) == self.stated.get(&p).copied() {
+        let told = match self.stated.get(&p) {
+            None => Some(None),
+            Some(Stated::At(l)) => Some(Some(*l)),
+            Some(Stated::Unknown) => None,
+        };
+        if told == Some(self.open_level(&p)) {
             self.unstated.remove(&p);
         } else {
             self.unstated.insert(p);
@@ -703,6 +720,9 @@ struct Conn {
     /// What the peer owes of statements answered so far: a page's answer, its size of a round
     /// this side's size waits on, its list's end (`owed`).
     answered: u64,
+    /// This side answered additions of the peer's as on a base it does not hold: the whole
+    /// generation that follows is tested whole (spec/sync-opens.md §5 Testing).
+    base_missed: bool,
 }
 
 /// The held-set log in memory (`Opens::log`).
@@ -2268,6 +2288,7 @@ impl Opens {
             again: BTreeSet::new(),
             served: BTreeSet::new(),
             answered: 0,
+            base_missed: false,
         };
         if bind.dialer {
             if !c.named.is_empty() {
@@ -2400,7 +2421,6 @@ impl Opens {
         // a head move the peer told and this side did not follow up: Head is owed here
         c.retest.extend(r.moved.iter().copied());
         let members: Vec<Unit> = r.members.keys().copied().collect();
-        let unstated: Vec<Tid> = r.unstated.iter().copied().collect();
         if core {
             self.dirty(id).core = true;
             self.acks_moved(id, was);
@@ -2417,6 +2437,7 @@ impl Opens {
             self.member_stamps.wrote(&(conn, *s), true);
         }
         // statements first: nothing else of the shared set goes before them
+        let unstated: Vec<Tid> = self.records.get(&id).map(|r| r.unstated.iter().copied().collect()).unwrap_or_default();
         for p in unstated {
             self.state_open(ctx, conn, p);
         }
@@ -2439,7 +2460,7 @@ impl Opens {
             Msg::NoRecord { .. } => {
                 if self.conns.get(&conn).is_some_and(|c| c.phase == Phase::Waiting && !c.bind.dialer) {
                     // a Shared holds at least one item (spec/wire.md §11.2): one of code 0
-                    ctx.wire.answer(conn, id, Msg::Shared { id, items: vec![SharedItem::code(Code::OK)] });
+                    ctx.wire.answer(conn, id, Msg::Shared { id, items: vec![SharedItem::code(Code::OK)], at: None });
                     self.run_unkept(ctx, conn, moved);
                 } else {
                     ctx.wire.answer(conn, id, Msg::Error { id, code: Code::MALFORMED });
@@ -2502,7 +2523,14 @@ impl Opens {
             // the source's filter shows its new head's credentials when it moves: nothing to do
             (Req::NoRecord, _) => {}
             (Req::Beacons { generation }, m) => self.beacons_answered(ctx, conn, id, generation, &m),
-            (Req::Offer, Msg::Shared { items, .. }) => self.answered(ctx, conn, items, moved),
+            (Req::Offer, Msg::Shared { items, at, .. }) => {
+                // the position a Hit's proof moved the peer's record to (spec/sync-opens.md §3
+                // Record position)
+                if let Some((rid, at)) = self.conns.get(&conn).and_then(|c| c.rec).zip(at) {
+                    self.peer_gave(rid, at);
+                }
+                self.answered(ctx, conn, items, moved)
+            }
             (Req::Offer, _) => self.answered(ctx, conn, Vec::new(), moved),
             // the answerer's word on its own head
             (Req::Head { p }, Msg::HeadReply { head, .. }) => {
@@ -3104,7 +3132,8 @@ impl Opens {
         for (i, page) in chunks.into_iter().enumerate() {
             let last = i + 1 == k;
             let units = page.iter().map(|(s, c)| (s.name(), *c)).collect();
-            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::List, n: 0, round, units, more: !last, at: None });
+            let at = self.conns.get(&conn).and_then(|c| c.rec).and_then(|rid| self.record_write(ctx, rid));
+            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::List, n: 0, round, units, more: !last, at });
             self.page_out(conn, p, Out { units: page, ends_list: last.then_some(round), ..Out::default() });
         }
     }
@@ -3115,16 +3144,30 @@ impl Opens {
         let chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
         for page in chunks {
             let units = page.iter().map(|(s, c)| (s.name(), *c)).collect();
-            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at: None });
+            let at = self.conns.get(&conn).and_then(|c| c.rec).and_then(|rid| self.record_write(ctx, rid));
+            ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Name, n: 0, round: 0, units, more: false, at });
             self.page_out(conn, p, Out { units: page, upto, ..Out::default() });
         }
     }
 
     /// States this side's open of P to `conn`'s peer (spec/sync-opens.md §3 Statements): its
     /// level, or closed; acknowledged by an empty answer.
+    /// Invariant: an open the peer may hold otherwise than this side knows is in `unstated`. A
+    /// statement the peer may have written with its answer unread is one, so what the peer holds
+    /// is unknown from the step that states it (written before the statement goes) until the
+    /// answer to this side's latest statement of P is read (`open_stated`): a connection lost in
+    /// between leaves it owed, though the open returns to the one acknowledged before.
     fn state_open(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
-        let Some(l) = self.record_on(conn).map(|r| r.open_level(&p)) else { return };
-        ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Open, n: open_code(l), round: 0, units: Vec::new(), more: false, at: None });
+        let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        let Some(r) = self.records.get_mut(&rid) else { return };
+        let l = r.open_level(&p);
+        let known = r.stated.insert(p, Stated::Unknown) != Some(Stated::Unknown);
+        r.unstated.insert(p);
+        if known && r.kept {
+            self.dirty(rid).stated.insert(p);
+        }
+        let at = self.record_write(ctx, rid);
+        ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Open, n: open_code(l), round: 0, units: Vec::new(), more: false, at });
         self.page_out(conn, p, Out { open: Some(l), ..Out::default() });
     }
 
@@ -3252,6 +3295,11 @@ impl Opens {
             return;
         }
         let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) else { return };
+        // the sender's record position after the write its page rests on: its statement made,
+        // or the page it answers written
+        if let Some(at) = at {
+            self.peer_gave(rid, at);
+        }
         let level = self.records.get(&rid).and_then(|r| r.opens.get(&p)).map(|o| o.level);
         match kind {
             UnitsKind::Open => {
@@ -3333,11 +3381,12 @@ impl Opens {
                     return ctx.wire.close(conn, "Units answer to no page");
                 };
                 c.answered += 1;
-                if let Some(at) = at {
-                    self.peer_gave(rid, at);
-                }
                 if let Some(l) = page.open {
-                    self.open_stated(rid, p, l);
+                    // an answer to an earlier statement of P than the latest says nothing of
+                    // what the peer holds once that one is written
+                    if !c.pages.get(&p).is_some_and(|q| q.iter().any(|o| o.open.is_some())) {
+                        self.open_stated(rid, p, l);
+                    }
                     self.rise(conn);
                     return;
                 }
@@ -3356,10 +3405,15 @@ impl Opens {
         }
     }
 
-    /// Kept record `rid` writes the peer's statements: its position moves, drawing a new
-    /// incarnation at the first such write since this start, the one before kept (spec/sync-opens.md
-    /// §3 Record position). The position after the write, for the answer acknowledging them; none
-    /// for a record kept nowhere (it never resumes).
+    /// Kept record `rid` makes a write the peer's copy of it rests on (the peer's statements
+    /// written, a statement of this side's made, a proof a Hit added): its position moves, drawing
+    /// a new incarnation at the first such write since this start, the one before kept
+    /// (spec/sync-opens.md §3 Record position). The position after the write, for the message
+    /// that tells the peer of it; none for a record kept nowhere (it never resumes).
+    /// Invariant: the peer holds nothing of this record made at a write the record lacks, but
+    /// holds a position past the record's: a statement of this side's the peer wrote and a
+    /// restore here lost is then found at Resume as a record lost, like an acknowledgement lost
+    /// so (§6 Incarnations).
     fn record_write(&mut self, ctx: &mut Ctx, rid: RecordId) -> Option<RecordAt> {
         let fresh = !self.drawn.contains(&rid);
         let r = self.records.get_mut(&rid).filter(|r| r.kept)?;
@@ -3382,8 +3436,8 @@ impl Opens {
         Some(at)
     }
 
-    /// The peer gave record `rid` its position `at` in an answer (spec/sync-opens.md §3 Record
-    /// position): the latest, named at the next Resume.
+    /// The peer gave record `rid` its position `at`, in a statement or an answer
+    /// (spec/sync-opens.md §3 Record position): the latest, named at the next Resume.
     fn peer_gave(&mut self, rid: RecordId, at: RecordAt) {
         let Some(r) = self.records.get_mut(&rid).filter(|r| r.kept && r.pos.peer != Some(at)) else { return };
         r.pos.peer = Some(at);
@@ -3399,16 +3453,16 @@ impl Opens {
         self.ok(read).unwrap_or_default()
     }
 
-    /// The peer acknowledged this side's open statement of P (`l`, none closed).
+    /// The peer acknowledged this side's latest open statement of P (`l`, none closed).
     fn open_stated(&mut self, rid: RecordId, p: Tid, l: Option<Level>) {
         let Some(r) = self.records.get_mut(&rid) else { return };
-        let was = r.stated.get(&p).copied();
-        match l {
-            Some(l) => drop(r.stated.insert(p, l)),
-            None => drop(r.stated.remove(&p)),
-        }
+        let now = l.map(Stated::At);
+        let was = match now {
+            Some(x) => r.stated.insert(p, x),
+            None => r.stated.remove(&p),
+        };
         r.restate(p);
-        if r.kept && was != l {
+        if r.kept && was != now {
             self.dirty(rid).stated.insert(p);
         }
     }
@@ -3831,12 +3885,13 @@ impl Opens {
             p.held_base = false;
         }
         let code = if p.held_base { Code::OK } else { Code::UNKNOWN_UNIT };
-        ctx.wire.answer(conn, id, Msg::Shared { id, items: vec![SharedItem::code(code)] });
+        ctx.wire.answer(conn, id, Msg::Shared { id, items: vec![SharedItem::code(code)], at: None });
         if more {
             return;
         }
         let Some(p) = c.peer_gen.take() else { return };
         if !p.held_base {
+            c.base_missed = true;
             return;
         }
         let values = p.values;
@@ -3872,13 +3927,26 @@ impl Opens {
         // generation.
         c.tested_pos = c.tested_pos.min(r.acked_pos);
         c.test_due = true;
-        if let Some(rid) = c.rec {
+        // Invariant: every tested credential the peer's filter shows and `proven` lacks is
+        // tested against it. A whole generation answering additions on a base this record
+        // lacks (restored from before them, or kept for a connection only) holds entries no
+        // arrival here tested and has no new entry of its own: it is tested whole, from no
+        // position, lowered in the write that stores it (spec/sync-opens.md §5 Testing).
+        let test_whole = whole_arrived && std::mem::take(&mut c.base_missed);
+        if test_whole {
+            c.tested_pos = 0;
+        }
+        let rec = c.rec;
+        if let Some(rid) = rec {
             let d = self.dirty(rid);
             d.core = true;
             match &mut d.filter {
                 Some((_, gens)) if !whole => gens.push((p.generation, row)),
                 f => *f = Some((whole, vec![(p.generation, row)])),
             }
+        }
+        if let Some(rid) = rec.filter(|_| test_whole) {
+            self.set_acked(rid, 0);
         }
         if whole_arrived {
             self.index_tested(conn);
@@ -4129,11 +4197,15 @@ impl Opens {
         }
         let mut answers = Vec::with_capacity(items.len());
         let mut points = BTreeSet::new();
+        let mut added = false;
         for item in items {
             let a = match item {
                 OfferItem::Hit { hit: h, sig, level } => {
                     let (a, acc) = self.accept_hit(ctx, conn, &h, sig.as_ref(), level);
-                    points.extend(acc);
+                    if let Some((p, new)) = acc {
+                        points.insert(p);
+                        added |= new;
+                    }
                     a
                 }
                 // taken only for S shared here (spec/sync-opens.md §4 What a request is
@@ -4143,17 +4215,25 @@ impl Opens {
             };
             answers.push(a);
         }
+        let mut at = None;
         if let Some(rid) = self.conns.get(&conn).and_then(|c| c.rec) {
             for p in points {
                 self.judge_open(ctx, rid, p, moved);
             }
+            // spec/sync-opens.md §3 Record position: a proof a Hit added is a write the peer's
+            // copy of the proof rests on, so the position counts it and the answer carries it: a
+            // record restored from before it is then found lost (the tester would hold a proof
+            // this side lacks, and nothing shows it anew)
+            if added {
+                at = self.record_write(ctx, rid);
+            }
         }
-        ctx.wire.answer(conn, id, Msg::Shared { id, items: answers });
+        ctx.wire.answer(conn, id, Msg::Shared { id, items: answers, at });
     }
 
     /// A Hit (spec/sync-opens.md §5 Opening); `level`: the level the peer declared in it.
-    /// Accepted, the sharing point whose `proven` it added to.
-    fn accept_hit(&mut self, ctx: &mut Ctx, conn: ConnId, hit: &[u8; 32], sig: Option<&osis_crypto::Signature>, level: Level) -> (SharedItem, Option<Tid>) {
+    /// Accepted, the sharing point whose `proven` holds its credential, and whether it was added.
+    fn accept_hit(&mut self, ctx: &mut Ctx, conn: ConnId, hit: &[u8; 32], sig: Option<&osis_crypto::Signature>, level: Level) -> (SharedItem, Option<(Tid, bool)>) {
         let _ = ctx;
         let refuse = (SharedItem::code(Code::DECLINED), None);
         let Some(c) = self.conns.get(&conn) else { return refuse };
@@ -4179,22 +4259,24 @@ impl Opens {
             }
         };
         let bound = answer_sig.is_some().then_some(adm.head).flatten();
-        self.prove(rid, p, Proof { by: shown.credential(), bound, shown: true, holder: None });
-        (SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &p, &beacon)), sig: answer_sig, level }, Some(p))
+        let new = self.prove(rid, p, Proof { by: shown.credential(), bound, shown: true, holder: None });
+        (SharedItem { code: Code::OK, tag: Some(bind.tag(shown.matched(), &p, &beacon)), sig: answer_sig, level }, Some((p, new)))
     }
 
     // ---- opens as a verdict (§4, §6) ----
 
     /// `x` enters P's `proven` in record `rid` (idempotent: crossed Hits of one credential add it
-    /// once); the caller judges the open.
-    fn prove(&mut self, rid: RecordId, p: Tid, mut x: Proof) {
+    /// once); the caller judges the open. Whether it was added.
+    fn prove(&mut self, rid: RecordId, p: Tid, mut x: Proof) -> bool {
         if !matches!(x.by, Credential::ClaimKey(_)) {
             x.shown = false;
         }
-        let Some(r) = self.records.get_mut(&rid) else { return };
-        if r.proven.entry(p).or_default().insert(x) {
+        let Some(r) = self.records.get_mut(&rid) else { return false };
+        let new = r.proven.entry(p).or_default().insert(x);
+        if new {
             self.proven_moved(rid, p);
         }
+        new
     }
 
     /// The proofs of P in record `rid` that `gone` picks leave `proven`; the caller judges the

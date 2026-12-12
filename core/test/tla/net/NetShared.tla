@@ -22,7 +22,7 @@ CONSTANTS
     GenBase,                        \* additions are taken only on the generation they extend
     StmtKept,                       \* a statement is kept until acknowledged and stated again on the next connection
     RecPos,                         \* a record older than its peer was told counts as lost (a first contact)
-    WholeNaming,                    \* proposed (issues/record-own-statements.md): a side whose peer's record position
+    WholeNaming,                    \* a stand-in for spec/sync-opens.md §3 Statements (README): a side whose peer's record position
                                     \* at Resume is past the latest the peer gave it states its whole naming first
     Remark,                         \* re-marking (spec/sync-opens.md §5): the close of an open makes its credential pending again in this record, on both sides
     RepTested,                      \* that re-marking lowers tested_pos with acked_pos, so an ack in flight cannot raise it back

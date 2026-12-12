@@ -153,7 +153,7 @@ impl Trace {
                 None
             }
             // an answer goes the other way from its request
-            Msg::Shared { id, items } => {
+            Msg::Shared { id, items, .. } => {
                 let (kind, asked) = self.asked.remove(&(conn, !sent, *id))?;
                 let n = asked.len().max(items.len());
                 let pairs: Vec<String> = (0..n).map(|k| format!("{} => {}", asked.get(k).map_or("(none)", String::as_str), items.get(k).map_or("(none)".to_string(), |x| brief(&format!("{x:?}"))))).collect();

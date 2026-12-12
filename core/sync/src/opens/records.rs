@@ -7,7 +7,7 @@
 //! connection holds it or it holds an open; its changes are written at the end of the node's step
 //! (`Opens::flush`), after streams wrote the positions they move and before the step's sends go.
 
-use super::{Member, Open, OwnFilter, PeerFilter, Proof, RecPos, Record, Service, Shape};
+use super::{Member, Open, OwnFilter, PeerFilter, Proof, RecPos, Record, Service, Shape, Stated};
 use crate::types::Unit;
 use crate::store::rows::tag::{ASK, FILTER, MEMBER, OPENS, PEER_MOVED, PEER_OPEN, RECORD_AT, SAID, PROVEN, STATED};
 use osis_base::{Role, Tid};
@@ -36,7 +36,7 @@ pub(super) struct Dirty {
     pub said: BTreeSet<(Tid, UnitName)>,
     /// The peer's head moves told (`Record::moved`) to write as memory holds them.
     pub moved: BTreeSet<Tid>,
-    /// This side's acknowledged open statements to write as memory holds them.
+    /// What the peer holds of this side's opens (`Record::stated`) to write as memory holds it.
     pub stated: BTreeSet<Tid>,
     /// `proven` and `served` per sharing point to write as memory holds them.
     pub proven: BTreeSet<Tid>,
@@ -234,6 +234,14 @@ fn level_byte(l: Level) -> u8 {
     u8::from(l == Level::Read)
 }
 
+/// A `STATED` row: the level acknowledged, or 2 for a statement unanswered.
+fn stated_of(v: &[u8]) -> Res<Stated> {
+    match v {
+        [2] => Ok(Stated::Unknown),
+        _ => level_of(v).map(Stated::At),
+    }
+}
+
 fn level_of(v: &[u8]) -> Res<Level> {
     match v {
         [0] => Ok(Level::Sync),
@@ -426,7 +434,7 @@ pub(super) fn load(t: &mut Transaction<'_>, id: &RecordId, filter: bool) -> Res<
         r.asks.insert(k.as_slice().try_into().map_err(|_| corrupt())?);
     }
     for (k, v) in t.record_wide_rows(id, STATED)? {
-        r.stated.insert(tid_of(&k)?, level_of(&v)?);
+        r.stated.insert(tid_of(&k)?, stated_of(&v)?);
     }
     for (k, v) in t.record_wide_rows(id, PEER_OPEN)? {
         r.peer_opens.insert(tid_of(&k)?, level_of(&v)?);
@@ -508,7 +516,8 @@ pub(super) fn write(t: &mut Transaction<'_>, id: &RecordId, r: &Record, d: Dirty
     }
     for p in d.stated {
         match r.stated.get(&p) {
-            Some(l) => t.record_put_wide_row(id, STATED, p.as_bytes(), vec![level_byte(*l)])?,
+            Some(Stated::At(l)) => t.record_put_wide_row(id, STATED, p.as_bytes(), vec![level_byte(*l)])?,
+            Some(Stated::Unknown) => t.record_put_wide_row(id, STATED, p.as_bytes(), vec![2])?,
             None => drop(t.record_remove_wide_row(id, STATED, p.as_bytes())?),
         }
     }

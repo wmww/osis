@@ -34,7 +34,7 @@ CONSTANTS
     RecPos,                         \* a record older than its peer was told counts as lost (a first contact)
     LeftVoid,                       \* spec/sync-opens.md §6 Incarnations: a reply from the start drops the position
                                     \* and presence a member that left the stream keeps
-    WholeNaming,                    \* proposed (issues/record-own-statements.md): a side whose peer's record position
+    WholeNaming,                    \* a stand-in for spec/sync-opens.md §3 Statements (README): a side whose peer's record position
                                     \* at Resume is past the latest the peer gave it states its whole naming first
     Rearm,                          \* a change announced during a Pull denies that Pull's caught-up
     Trim,                           \* a position below the deletion horizon is answered from the start (trimmed)

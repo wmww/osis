@@ -229,7 +229,7 @@ impl T {
     }
 
     fn shared(code: Code) -> Msg {
-        Msg::Shared { id: 0, items: vec![SharedItem::code(code)] }
+        Msg::Shared { id: 0, items: vec![SharedItem::code(code)], at: None }
     }
 }
 
