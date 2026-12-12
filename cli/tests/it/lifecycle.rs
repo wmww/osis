@@ -23,8 +23,8 @@ impl Store {
     }
 
     fn cmd(&self, args: &[&str]) -> Command {
-        let mut c = Command::new(env!("CARGO_BIN_EXE_osis"));
-        c.env("XDG_RUNTIME_DIR", &*self.xdg).args(["--no-lan", "-s", self.dir.to_str().unwrap()]).args(args);
+        let mut c = Command::new(env!("CARGO_BIN_EXE_osis")); c.args(["--no-lan", "-s", self.dir.to_str().unwrap()]);
+        c.env("XDG_RUNTIME_DIR", &*self.xdg).args(args);
         c
     }
 

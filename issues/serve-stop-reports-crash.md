@@ -9,4 +9,4 @@
 
 **Direction**: a stays-up command ends on SIGINT/SIGTERM by closing the handle (`Osis::close`) and exiting 0; notes/cli.md Streaming says so.
 
-**Tests**: osis-cli `lifecycle::` runs the real binary as a user does: `a_daemon_stopped_by_sigint_closes_cleanly`, `..._sigterm_...` and `a_watch_ended_by_sigint_closes_cleanly` (ignored on this issue) fail; a kill (`a_killed_daemon_is_told_unclean_at_the_next_open`) is told unclean and loses nothing. `watch` killed by SIGINT also exits non-zero.
+**Tests**: osis-cli `lifecycle::` runs the real binary as a user does: `a_daemon_stopped_by_sigint_closes_cleanly`, `a_daemon_stopped_by_sigterm_closes_cleanly` and `a_watch_ended_by_sigint_closes_cleanly` (ignored on this issue) fail; a kill (`a_killed_daemon_is_told_unclean_at_the_next_open`) is told unclean and loses nothing. `watch` killed by SIGINT also exits non-zero.
