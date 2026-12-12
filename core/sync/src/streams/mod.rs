@@ -53,7 +53,7 @@ use crate::read::Ask;
 use crate::session::{Incoming, Sessions, To};
 use crate::store::{Source, Store};
 use crate::types::{ConnId, Cx, Entry, Error, FromEngine, OrFail, Position, RecordId, Result};
-use osis_base::memo::{Stamped, StampedSet};
+use osis_base::memo::{Effects, Stamped, StampedSet};
 use osis_base::{BlobId, Mono, Time};
 use osis_engine::Engine;
 use osis_engine::sync::Opened;
@@ -251,6 +251,72 @@ pub struct Work {
     pub members: u64,
 }
 
+/// Members per connection, stamped per (connection, S): S's traffic moves no other member.
+#[derive(Clone, Debug, Default)]
+struct PerConn {
+    set: StampedSet<(ConnId, Unit)>,
+    of: BTreeMap<ConnId, BTreeSet<Unit>>,
+}
+
+impl PerConn {
+    /// `conn`'s members are `now`: O(those that moved).
+    fn put(&mut self, conn: ConnId, now: BTreeSet<Unit>) {
+        let was = self.of.remove(&conn).unwrap_or_default();
+        for s in was.difference(&now) {
+            self.set.remove(&(conn, *s));
+        }
+        for s in now.difference(&was) {
+            self.set.insert((conn, *s));
+        }
+        if !now.is_empty() {
+            self.of.insert(conn, now);
+        }
+    }
+}
+
+/// Per member on a connection of a unit not past its first sync, whether it ends that first sync
+/// (`first_ends`).
+#[derive(Clone)]
+struct First {
+    fx: Effects<(ConnId, Unit), bool>,
+    /// Units found past their first sync (the store's `F/` row) since they last joined anew or
+    /// were shredded: their members are followed no more, so a reconnect reads nothing of them.
+    /// Bound: units held.
+    past: BTreeSet<Unit>,
+}
+
+impl std::fmt::Debug for First {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("First").field("followed", &self.fx.len()).field("past", &self.past.len()).finish()
+    }
+}
+
+impl First {
+    /// Member S joined `conn`.
+    fn joined(&mut self, conn: ConnId, s: Unit) {
+        if !self.past.contains(&s) {
+            self.fx.want((conn, s));
+        }
+    }
+
+    /// S may be in a first sync again (its places moved to the start, or it was shredded): each
+    /// member of it is followed again.
+    fn again<'a>(&mut self, s: Unit, conns: impl Iterator<Item = &'a ConnId>) {
+        self.past.remove(&s);
+        for c in conns {
+            self.fx.want((*c, s));
+        }
+    }
+
+    /// S is past its first sync: its members are followed no more.
+    fn past<'a>(&mut self, s: Unit, conns: impl Iterator<Item = &'a ConnId>) {
+        self.past.insert(s);
+        for c in conns {
+            self.fx.unwant(&(*c, s));
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Streams {
     serve: BTreeMap<ConnId, serve::Serve>,
@@ -271,6 +337,9 @@ pub struct Streams {
     asked: BTreeMap<BlobId, (ConnId, Mono)>,
     /// The connections each unit is a member on (its sources).
     holders: BTreeMap<Unit, BTreeSet<ConnId>>,
+    /// Per member on a connection, whether it ends S's first sync (`first_ends`). Bound: the
+    /// members on connections up.
+    first: First,
     /// The connections whose streams stand at their ends both ways (this side's last Pull there
     /// answered to the end with nothing of it in hand, the peer's followed): the part of caught
     /// up that is the connection's (`caught_up`).
@@ -278,9 +347,12 @@ pub struct Streams {
     /// The members busy on a connection (spec/sync-status.md §1): an event of S in hand there,
     /// or served to the peer and not reported applied, or logged and not pushed, or a join of S
     /// left to read on. Kept per (connection, S), so S's traffic moves no other member's caught
-    /// up; `busy_of` is the same per connection.
-    busy: StampedSet<(ConnId, Unit)>,
-    busy_of: BTreeMap<ConnId, BTreeSet<Unit>>,
+    /// up.
+    busy: PerConn,
+    /// What S's first sync waits on at a connection (`first_ends`): a body of S queued or asked
+    /// there, an event of S in hand there (this side's part of `busy`), or a listing of S from the
+    /// start not read to its end there.
+    pulling: PerConn,
     /// Per caught-up connection, the place (`pulls_sent`) of the Pull the last reply answered:
     /// status's passes alone read it (`caught_since`), so a Pull answered moves no one else.
     caught_at: Stamped<ConnId, u64>,
@@ -309,7 +381,7 @@ impl Streams {
         let known = Known::new(store.clone());
         let announced = known.announced_all();
         let wants = want::Wants::new(known.feed(), announced.as_ref().cloned().unwrap_or_default());
-        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), caught: StampedSet::default(), busy: StampedSet::default(), busy_of: BTreeMap::new(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new(), delivery: None };
+        let mut st = Streams { serve: BTreeMap::new(), pull: BTreeMap::new(), places: BTreeMap::new(), shreds: store.shred_feed(), anew, known, wants, no_row: BTreeSet::new(), asked: BTreeMap::new(), holders: BTreeMap::new(), first: First { fx: Effects::new("streams: first sync"), past: BTreeSet::new() }, caught: StampedSet::default(), busy: PerConn::default(), pulling: PerConn::default(), caught_at: Stamped::default(), pulls_sent: 0, relays: osis_proto::RelayGate::default(), fault: None, work: Work::default(), unkept: Vec::new(), delivery: None };
         st.failed(owed);
         st.failed(unkept);
         st.failed(announced.map(drop));
@@ -392,7 +464,31 @@ impl Streams {
     /// (spec/sync-streams.md §4; `SN_rearm`), and the peer followed this side's stream with
     /// every event of S logged here pushed and reported applied.
     pub fn caught_up(&self, conn: ConnId, s: &Unit) -> bool {
-        self.caught.contains(&conn) && !self.busy.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| (p.stands(s) && !p.joining(s)) || self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))
+        self.caught.contains(&conn) && !self.busy.set.contains(&(conn, *s)) && self.pull.get(&conn).is_some_and(|p| (p.stands(s) && !p.joining(s)) || self.places.get(&p.src).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s)))
+    }
+
+    /// S's first sync ends where a member's verdict says so (`first_ends`): O(members whose
+    /// reads moved).
+    fn first_step(&mut self, ctx: &mut Ctx) {
+        let Streams { first, pulling, pull, places, .. } = self;
+        let mut ended = BTreeSet::new();
+        let mut past = BTreeSet::new();
+        for (conn, s) in first.fx.due() {
+            if ctx.or_fail(ctx.store.first_synced(&s)) == Some(true) {
+                past.insert(s);
+                continue;
+            }
+            if let Some((_, true)) = first.fx.settle(&(conn, s), || first_ends(&pulling.set, pull, places, conn, &s)) {
+                ended.insert(s);
+            }
+        }
+        for s in &ended {
+            let r = ctx.store.set_first_synced(s);
+            self.failed(r);
+        }
+        for s in ended.into_iter().chain(past) {
+            self.first.past(s, self.holders.get(&s).into_iter().flatten());
+        }
     }
 
     /// The place (`pull_seq`) of the Pull whose reply S's caught up on `conn` rests on: none
@@ -469,6 +565,7 @@ impl Streams {
             Moved::Released(conn, _) => self.closed(conn),
             Moved::Joined(conn, s) => {
                 self.holders.entry(s).or_default().insert(conn);
+                self.first.joined(conn, s);
                 self.served_joined(ctx, conn, s);
                 self.joined(ctx, conn, s);
                 self.wants.joined(&s);
@@ -481,6 +578,7 @@ impl Streams {
                 self.run(ctx, conn);
             }
             Moved::Left(conn, s, at) => {
+                self.first.fx.unwant(&(conn, s));
                 if let Some(set) = self.holders.get_mut(&s) {
                     set.remove(&conn);
                     if set.is_empty() {
@@ -536,24 +634,16 @@ impl Streams {
         let scanned = self.scan_unpushed(ctx, conn);
         self.failed(scanned);
         let mut busy = BTreeSet::new();
-        self.first_synced(ctx, conn);
         if let Some(p) = self.pull.get(&conn) {
             busy.extend(p.in_hand().copied());
             // a body of S to fetch here keeps S busy: what the source shows is not held yet
             busy.extend(p.under_way().into_iter().map(|(s, _)| s));
         }
+        let listing = self.pull.get(&conn).map(|p| p.listing_now()).unwrap_or_default();
+        self.pulling.put(conn, busy.iter().copied().chain(listing).collect());
         self.served_busy(ctx, conn, &mut busy);
         self.served_out(ctx, conn, &busy);
-        let was = self.busy_of.remove(&conn).unwrap_or_default();
-        for s in was.difference(&busy) {
-            self.busy.remove(&(conn, *s));
-        }
-        for s in busy.difference(&was) {
-            self.busy.insert((conn, *s));
-        }
-        if !busy.is_empty() {
-            self.busy_of.insert(conn, busy);
-        }
+        self.busy.put(conn, busy);
         let now = self.pull.get(&conn).filter(|p| p.caught_up() && self.followed(conn)).map(|p| p.answered_at);
         match now {
             Some(t) => {
@@ -593,15 +683,16 @@ impl Streams {
         self.asked.retain(|_, (c, _)| *c != conn);
         let r = self.known.forget_source(Source::Conn(conn));
         self.failed(r);
-        for set in self.holders.values_mut() {
-            set.remove(&conn);
+        for (s, set) in self.holders.iter_mut() {
+            if set.remove(&conn) {
+                self.first.fx.unwant(&(conn, *s));
+            }
         }
         self.holders.retain(|_, v| !v.is_empty());
         self.caught.remove(&conn);
         self.caught_at.remove(&conn);
-        for s in self.busy_of.remove(&conn).unwrap_or_default() {
-            self.busy.remove(&(conn, s));
-        }
+        self.busy.put(conn, BTreeSet::new());
+        self.pulling.put(conn, BTreeSet::new());
     }
 
     /// Record `rid` left opens' memory: its place goes from memory (its rows stay).
@@ -642,6 +733,7 @@ impl Streams {
             self.run(ctx, c);
             self.track(ctx, c);
         }
+        self.first_step(ctx);
         if let Some(e) = self.fault.take() {
             return Err(e);
         }
@@ -659,6 +751,7 @@ impl Streams {
             for place in self.places.values_mut() {
                 place.forget(s);
             }
+            self.first.again(*s, self.holders.get(s).into_iter().flatten());
         }
         self.untell_full(&shredded);
     }
@@ -669,6 +762,23 @@ impl Streams {
             self.fault.get_or_insert(e);
         }
     }
+}
+
+/// Whether member S on `conn` ends S's first sync here (spec/sync-streams.md §5), S not past it
+/// (`first_step` reads that first): S at the stream in its place there, and nothing of S to fetch, in hand or listed in
+/// pages there (`pulling`: a whole listing's first page puts S at the stream in memory).
+/// Invariant: a place holds S at the stream past a listing's pages only once a listing of S from
+/// the start there was read to its end (a join from the start or a whole listing, its cursor
+/// stored at its end), and every change of S's class here moves it back to the start
+/// (`pull_anew`, run in a tick before this is judged): so it stands for a listing ended under the
+/// class held now, durably, and a restart part way loses nothing (what it showed is wanted again
+/// from its rows, and placed on the connection by `wants_step` before this is judged). An
+/// outdated member (`Pulling::stands`) read no listing to its end and ends nothing. The peer's
+/// pull of this side says nothing of what this side holds. Every read is stamped (`pulling`, the
+/// place's sets) but the pulling and place of a member's connection, which last as long as its
+/// key.
+fn first_ends(pulling: &StampedSet<(ConnId, Unit)>, pull: &BTreeMap<ConnId, pull::Pulling>, places: &BTreeMap<Source, pull::Place>, conn: ConnId, s: &Unit) -> bool {
+    !pulling.contains(&(conn, *s)) && pull.get(&conn).and_then(|p| places.get(&p.src)).is_some_and(|pl| pl.at_stream.contains(s) && !pl.joining.contains_key(s))
 }
 
 /// Runs `f` over the product's `Ctx`.

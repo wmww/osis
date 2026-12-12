@@ -659,6 +659,89 @@ fn cursor_stored_with_the_rows_it_covers() {
     assert!(p.b.streams.caught_up(C, &s));
 }
 
+// spec/sync-streams.md §5 (First sync: it ends when nothing is left to fetch; a node that stopped
+// part way goes on from what it listed, without listing again): b's listing of S from the start is
+// read to its end with a body's fetch held back, and b restarts. The stored place means no listing
+// again; S's first sync ends once the fetch after the restart brings the body. Fails with the end
+// kept as a mark in memory (lost at the restart), or ended before the body comes.
+#[test]
+fn a_first_sync_stopped_after_its_listing_ends_once_its_bodies_come() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    let big = p.a.log(s, 40_000);
+    p.shared_read(s);
+    p.run_with(|ab, m| ab && m.kind() == 20);
+    assert!(knows(&p.b, p.b.src(), s, big), "listed to its end");
+    assert!(!p.b.store.first_synced(&s).unwrap(), "a body is still to fetch");
+    p.held.clear();
+    p.b.restart_all(7);
+    p.a.streams.closed(C);
+    let from = p.seen.len();
+    p.join(s);
+    p.run_with(|ab, m| ab && m.kind() == 20);
+    assert!(p.seen[from..].iter().all(|(ab, m)| *ab || !matches!(m, Msg::Pull(q) if q.cursor.is_none())), "not listed again");
+    assert!(!p.b.store.first_synced(&s).unwrap(), "the body is still to fetch");
+    p.held.clear();
+    p.a.streams.closed(C);
+    p.b.streams.closed(C);
+    p.join(s);
+    p.run();
+    assert_eq!(p.b.table.opened, [big], "fetched");
+    assert!(p.b.store.first_synced(&s).unwrap(), "the first sync ended");
+}
+
+// spec/sync-streams.md §5 (First sync: it ends at the listing's end): b's whole listing of S
+// comes in pages of inline entries, nothing to fetch; with its second page held back, S's first
+// sync has not ended, and it ends once the rest is read. Fails with the first page's place
+// (S at the stream in memory) taken as the listing's end.
+#[test]
+fn a_first_sync_waits_for_its_listings_last_page() {
+    let mut p = Pair::new();
+    let s = sid(1);
+    for i in 0..50 {
+        p.a.log(s, 2_000 + i);
+    }
+    p.b.pipe.max_reply = Some(SMALL_REPLY as u64);
+    p.shared_read(s);
+    let mut replies = 0;
+    p.run_with(|ab, m| {
+        if ab && m.kind() == 42 {
+            replies += 1;
+        }
+        ab && m.kind() == 42 && replies > 1
+    });
+    assert!(!p.b.table.opened.is_empty() && p.b.table.opened.len() < 50, "a page applied, not all");
+    assert!(!p.b.store.first_synced(&s).unwrap(), "the listing has pages left");
+    p.release();
+    p.run();
+    assert_eq!(p.b.table.opened.len(), 50);
+    assert!(p.b.store.first_synced(&s).unwrap(), "the first sync ended");
+}
+
+// spec/sync-streams.md §5 (First sync), notes/principles.md (work in proportion to what changes):
+// n units shared read, each with a body b fetches; each unit's first sync is judged a bounded
+// number of times however many units there are (at n and 10n), and each ends.
+#[test]
+fn a_first_sync_judges_each_unit_a_bounded_number_of_times() {
+    let count = |n: usize| {
+        let ids: Vec<Unit> = (1..=n as u8).map(sid).collect();
+        let mut p = Pair::new();
+        for (i, s) in ids.iter().enumerate() {
+            p.a.log(*s, 40_000 + i);
+        }
+        osis_base::costs::take();
+        for s in &ids {
+            p.shared_read(*s);
+        }
+        p.run();
+        assert!(ids.iter().all(|s| p.b.store.first_synced(s).unwrap()), "each first sync ended");
+        osis_base::costs::take().iter().filter(|(name, _, _)| *name == "streams: first sync").map(|(_, _, c)| c).sum::<u64>()
+    };
+    let (small, large) = (count(3), count(30));
+    println!("first sync judged {small} at 3, {large} at 30");
+    assert!(small > 0 && large * 3 <= small * 30, "{small} at n, {large} at 10n");
+}
+
 // spec/sync-streams.md §4 (Pushes: seq), the storm-489005 scenario, SN_rearm: a lost push is
 // noticed by the next Stream's seq; the requester applies none after it, is not caught up, and
 // reads again from its stored cursor, ephemeral entries listed again.

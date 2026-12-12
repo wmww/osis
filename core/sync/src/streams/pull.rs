@@ -258,9 +258,6 @@ pub(super) struct Pulling {
     /// is another entry).
     /// Bound: the rows the source shows.
     failed: BTreeSet<(Unit, BlobId)>,
-    /// Members whose listing from the start ended here while bodies of them were still to fetch
-    /// on this connection: S's first sync ends once none is (`Streams::first_synced`).
-    first_due: BTreeSet<Unit>,
     retry_at: Option<Mono>,
     inline: u64,
     pub(super) inline_check: bool,
@@ -331,7 +328,6 @@ impl Pulling {
             queue: BTreeMap::new(),
             arrivals: 0,
             failed: BTreeSet::new(),
-            first_due: BTreeSet::new(),
             retry_at: None,
             inline: INLINE_LIMIT,
             inline_check: false,
@@ -361,6 +357,11 @@ impl Pulling {
     /// Whether the source told member S outdated on this connection: it stands where it stood.
     pub(super) fn stands(&self, s: &Unit) -> bool {
         self.stood.contains(s)
+    }
+
+    /// The members whose listing from the start (a whole one, or a join's) is under way.
+    pub(super) fn listing_now(&self) -> Vec<Unit> {
+        self.listing.iter().flat_map(|l| l.keys()).chain(self.join_listing.keys()).copied().collect()
     }
 
     /// Whether a join of member S is under way.
@@ -431,7 +432,7 @@ impl Pulling {
     pub(super) fn holding(&self) -> usize {
         let listed = self.listing.iter().flat_map(|l| l.values()).chain(self.join_listing.values()).map(BTreeSet::len).sum::<usize>();
         let reports = self.reporting.len() + self.told_now.len() + self.waiting.as_ref().map_or(0, |w| w.1.len());
-        self.pending.len() + self.queue.len() + self.failed.len() + self.first_due.len() + self.tell.len() + listed + reports
+        self.pending.len() + self.queue.len() + self.failed.len() + self.tell.len() + listed + reports
     }
 
     pub(super) fn wake(&self) -> Option<Mono> {
@@ -441,11 +442,6 @@ impl Pulling {
     /// Whether entry `b` of S is queued or asked on this connection.
     pub(super) fn has(&self, s: &Unit, b: &BlobId) -> bool {
         self.queue.values().any(|x| (x.0, x.1) == (*s, *b)) || self.fetches.values().any(|(v, ..)| v.contains(&(*s, *b)))
-    }
-
-    /// Whether S has a body queued or asked on this connection.
-    fn fetching(&self, s: &Unit) -> bool {
-        self.queue.values().any(|x| x.0 == *s) || self.fetches.values().any(|(v, ..)| v.iter().any(|x| x.0 == *s))
     }
 
     /// Whether this source answered entry `b` of S none since it last showed it.
@@ -612,20 +608,6 @@ impl Streams {
         ok
     }
 
-    /// S's first sync ends here (spec/sync-streams.md §5) once its listing from the start on
-    /// `conn` was read to its end and nothing of S is to fetch there.
-    pub(super) fn first_synced(&mut self, ctx: &mut Ctx, conn: ConnId) {
-        let Some(p) = self.pull.get_mut(&conn) else { return };
-        let done: Vec<Unit> = p.first_due.iter().filter(|s| !p.fetching(s)).copied().collect();
-        for s in &done {
-            p.first_due.remove(s);
-        }
-        for s in done {
-            let r = ctx.store.set_first_synced(&s);
-            self.failed(r);
-        }
-    }
-
     /// A member joined: from where this side's place holds it, else from the start; one at the
     /// stream's cursor joins from it, as the server takes no position for a member opened on the
     /// connection until a join names it (spec/sync-streams.md §4 Joining).
@@ -654,6 +636,7 @@ impl Streams {
         let members: Vec<Unit> = ctx.shared.members(conn).keys().copied().collect();
         for s in members {
             self.holders.entry(s).or_default().insert(conn);
+            self.first.joined(conn, s);
             self.served_joined(ctx, conn, s);
             self.join_member(ctx, conn, s, false);
             self.wants.joined(&s);
@@ -1447,6 +1430,8 @@ impl Streams {
             Ok(())
         });
         self.failed(r);
+        // S's first sync starts anew where the store's mark went with the places (a raise)
+        self.first.again(s, self.holders.get(&s).into_iter().flatten());
         // a place loaded here alone (its record not in memory) is in its rows
         for src in read.iter().filter(|src| !held.contains(src)) {
             self.places.remove(src);
@@ -1872,13 +1857,6 @@ impl Streams {
         // an Applied says what is stored: none for what failed to be
         if !self.save(ctx, src, &touched, moved_cursor, ops) {
             return;
-        }
-        // a listing from the start read to its end: S's first sync here ends once what it listed
-        // that this node wants is fetched (spec/sync-streams.md §5; `first_synced`)
-        let place = self.place(ctx.store, src);
-        let ended: Vec<Unit> = listed.keys().filter(|s| place.at_stream.contains(*s)).copied().collect();
-        if let Some(p) = self.pull.get_mut(&conn) {
-            p.first_due.extend(ended);
         }
         for (s, b) in absent {
             if self.pull.get(&conn).is_some_and(|p| !p.told_now.contains(&(s, b))) {
