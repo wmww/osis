@@ -4940,3 +4940,30 @@ fn a_superseder_purged_brings_back_what_it_superseded() {
     lp.peers[1].commit(m).unwrap();
     both_read_the_first_set(&mut lp, d, r);
 }
+
+// spec/sync-compaction.md §2 Superseded parts: Bob makes `k`, sets it to "one", then "two", and
+// every holder takes all three (each drops "one"); Bob purges "two". "one" falls back to missing
+// everywhere with no holder left: every node reads `k` as made, alike.
+#[test]
+fn a_superseder_purged_where_every_holder_dropped_what_it_superseded() {
+    let (mut lp, d, _, _) = setup();
+    let r = push_reader(&mut lp, d, 77);
+    lp.sync_all().unwrap();
+    bob_sets(&mut lp, d, "zero", &[0, r]);
+    bob_sets(&mut lp, d, "one", &[0, r]);
+    let q = bob_sets(&mut lp, d, "two", &[0, r]);
+    let ak = osis_base::Ak::new(osis_schema::RawKey::ak(&EMAP)).unwrap();
+    let item = lp.peers[1].engine.purge_item(&q, d, ak.clone()).unwrap();
+    let mut m = Mutation::new();
+    m.set(d, &osis_schema::core_types::PURGE, &lp.peers[1].engine.wall()).unwrap();
+    m.purge(item);
+    lp.peers[1].commit(m).unwrap();
+    for _ in 0..3 {
+        lp.advance(1_000);
+        lp.sync_all().unwrap();
+    }
+    let zero = Some(Value::Map(osis_base::ValueMap::from_iter([(s("k"), s("zero"))])));
+    for i in [0, 1, r] {
+        assert_eq!(lp.peers[i].engine.get(&d, &ak).unwrap(), zero, "peer {i}");
+    }
+}

@@ -2781,6 +2781,37 @@ fn edited_ephemeral_elements_hold_their_last_edit() {
     }
 }
 
+/// `n` overwrites (`Op::Replace`, as `keep_alive` writes) of map key `k`, or of the whole map
+/// (`root`), each a commit of its own expiring later: the memory commits each peer holds.
+fn overwrites_held(n: usize, root: bool) -> [usize; 2] {
+    let (mut lp, t, asp) = eph_pair(true);
+    for v in 0..n {
+        let op = match root {
+            true => PathOp { path: vec![], op: Op::Replace(Value::Map(osis_base::ValueMap::from([(s("k"), s(&v.to_string()))]))) },
+            false => PathOp { path: vec![PathSeg::Key(s("k"))], op: Op::Replace(s(&v.to_string())) },
+        };
+        eph_write(&mut lp, t, &asp, op);
+    }
+    [0, 1].map(|i| lp.peers[i].engine.memory_commits().into_iter().filter(|h| h.1 > 0).count())
+}
+
+// notes/ephemeral.md Values that live while their author is there: a value `keep_alive` rewrites
+// at a map key (a cursor map's own key) holds about one commit at the author and a holder, at n
+// and 4n rewrites.
+#[test]
+fn overwrites_of_a_key_hold_their_last() {
+    let (a, b) = (overwrites_held(5, false), overwrites_held(20, false));
+    assert!(a == b && b.iter().all(|h| *h <= 2), "held at 5 {a:?}, at 20 {b:?}");
+}
+
+// As above, of the whole aspect: each overwrite carries a reset, so none is superseded.
+#[test]
+#[ignore = "issues/keep-alive-never-sheds.md"]
+fn overwrites_of_the_root_hold_their_last() {
+    let (a, b) = (overwrites_held(5, true), overwrites_held(20, true));
+    assert!(a == b && b.iter().all(|h| *h <= 2), "held at 5 {a:?}, at 20 {b:?}");
+}
+
 /// `m` elements or keys made by commits of their own, then one edit of the first: the parts
 /// the edit's superseding judged at the holder.
 fn superseding_judged(m: usize, map: bool) -> u64 {

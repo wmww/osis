@@ -117,6 +117,9 @@ pub struct Log {
     pub regranted: BTreeSet<Tid>,
     /// Nodes down through a fork (the driver's `Step::Fork`).
     pub forked_down: usize,
+    /// (forked thing, node): the party whose side the node's user chooses when it holds the
+    /// fork pending (`quiet`), the one it heard first (the driver's `Step::Fork`).
+    pub answers: BTreeMap<(Tid, usize), usize>,
     next: i64,
 }
 
@@ -325,7 +328,8 @@ impl World {
     }
 
     /// Each reader of a forked thing that holds its fork and has no side yet is logged on the
-    /// side it took by default (a switch is the driver's `Step::Switch`).
+    /// side it took by default, or, holding it pending, takes the side its user answers
+    /// (`Log::answers`; a switch is the driver's `Step::Switch`).
     fn choose_sides(&mut self) {
         let forks: Vec<(Tid, (usize, usize))> = self.log.forks.iter().map(|(t, x)| (*t, *x)).collect();
         for (t, (a, b)) in forks {
@@ -335,6 +339,8 @@ impl World {
                 }
                 if let Some(side) = self.side_of(j, t, a, b) {
                     self.log.sides.get_mut(&t).unwrap().insert(j, side);
+                } else if let Some(&side) = self.log.answers.get(&(t, j)).filter(|_| self.pending(j, t)) {
+                    self.choose_side(j, t, side);
                 }
             }
         }

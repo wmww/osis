@@ -74,7 +74,7 @@ Ephemeral data is Core's memory class end to end.
 | relay rate per unit: `RelayLimits` 6000 and 32 MiB per minute | resource bound: code 4 | no signals / traffic at line rate times subscribers |
 | ephemeral tombstone lifetime: `MAX_DRIFT` (spec/wire.md §2) | minor consequence: past it a holder that missed the deletion may log the entry again; the next writer finding it covered deletes it again | logs again at once / memory per delete for 30 days |
 | memory commits known with no body, for a part dropped while invalid (`retention::kept_invalid`): no number of their own | kept until node-sync knows no entry of it or a restart; bounded by what peers list (issues/resource-limits.md) | - |
-| memory commits known with no body, for a part dropped as superseded: no number of their own | kept until the part's expiry, then forgotten; one per edit made within an expiry, a header each | - / every superseded edit's header until restart |
+| memory commits known with no body, for a part dropped as superseded: no number of their own | kept until the part's expiry, then forgotten; one per edit made within an expiry, a header each (issues/superseded-commits-known-per-edit.md) | - / every superseded edit's header until restart |
 | memory commits held only as purged leftovers (`retention::kept_purged`): no number of their own | kept while an entry is known or a delete of one is within `MAX_DRIFT`, then forgotten | leftovers outlive any fall's use / memory grows by every purged write until restart |
 
 ## Restarts and lost access
@@ -101,8 +101,8 @@ Ordinary (spec/sync-judgement.md §3): a holder bridging two peers carries ephem
 
 ## Values that live while their author is there
 A value that should live only while its author is there (a cursor, an "online" mark) is an ephemeral aspect with a short default expiry whose author rewrites it before it expires; when the author's node goes away the rewrites stop and the value is gone at every holder by its last write's expiry. Nobody needs to notice the departure: no connection tie at peers, no source tracking or un-merge at holders, no lease constant.
-- **Helper**: `keep_alive(&value) -> KeepAlive` writes the value and rewrites it every half of the key's default expiry until dropped. A rewrite is a `Put` (a fresh entry or register write): a `set` of an equal value writes nothing, and `Replace` at a live key writes into the old entry and goes at that entry's expiry.
-- **Cost**: a rewrite into a live entry supersedes the one before it (Superseded expiring writes); one making a record or carrying a reset does not (issues/keep-alive-never-sheds.md).
+- **Helper**: `keep_alive(&value) -> KeepAlive` writes the value and rewrites it every half of the key's default expiry until dropped. A rewrite is an `overwrite` (`Op::Replace`): a `set` of an equal value writes nothing, so the value would expire.
+- **Cost**: at a map key each rewrite supersedes the one before it (Superseded expiring writes; `scale::overwrites_of_a_key_hold_their_last`), so a holder holds about one commit per kept value; at the aspect's root the rewrite carries a reset and sheds nothing (issues/keep-alive-never-sheds.md).
 - Two nodes keeping one path alive overwrite each other: key by node, not account. The schema's expiry trades how long a departed author's value lingers against rewrite traffic.
 - Rejected: write-level "until the author disconnects". It needs a tie per connection, holders tracking which peer still has the author's entry, un-merge when none does and a lease backstop for half-open connections, and "disconnected" is per path, so holders behind different peers disagree.
 

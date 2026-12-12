@@ -178,6 +178,8 @@ pub fn play(w: &mut World, s: &Step) {
                     }
                     if w.fork(t, a, b).is_ok() {
                         w.log.forked_down += others.iter().enumerate().filter(|(k, _)| drawn(*k).2).count();
+                        // a node holding the fork pending later takes the side it heard first
+                        w.log.answers.extend(others.iter().enumerate().map(|(k, &c)| ((t, c), drawn(k).0)));
                         // each reader up hears its first party alone, the second party's with the
                         // blind stores (first, so they carry that party's removal alone)
                         let stores: Vec<usize> = others.iter().copied().filter(|c| role(w, *c).is_some_and(|r| r < Role::Read)).collect();

@@ -68,7 +68,7 @@ Ephemeral state lives in memory, converges among the nodes holding it as durable
       - every write of the superseded part into a record is dead in that join (spec/crdt.md §4.8).
     - This is judged when the superseding part is held valid (on arrival, at its build, or when it turns valid) and when the superseded part's writes go at its expiry.
     - The dropped part's writes then vanish whole, as if never applied, at every node, its author included.
-    - The drop stands while a part it was dropped for is held valid, or is itself dropped so and its drop stands (spec/history.md §1); a node keeps the commit known until its expiry for this.
+    - The drop stands while a part it was dropped for is held valid, or is itself dropped so and its drop stands (spec/history.md §1); a node keeps the commit known until its expiry for this. Once it falls the part is fetched from a node that holds it; where every holder dropped it, it stays gone at every node alike, and the aspect reads as the valid parts still held (a purged superseder held everywhere leaves neither its writes nor those it superseded).
     - A part so dropped is carried as a covered body is (§1 Carriers), by those standing superseders: entries of it are deleted at a peer that keeps S in a blind store once an entry of one is held there.
     - One whose every part is superseded on arrival is not held.
     - An own write with `expires` superseded by a later own write before it was sent is never sent.

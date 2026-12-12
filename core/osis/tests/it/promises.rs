@@ -263,7 +263,7 @@ fn promises_hold_of_any_history_plain() {
     floor("durable writes failed", |r| r.failed_writes, 1, 4);
     floor("readers reached only by a locator", |r| r.by_locator, 1, 8);
     if driver::FORKS {
-        floor("nodes on a fork's side", |r| r.sided, 1, 16);
+        floor("nodes on a fork's side", |r| r.sided, 1, 4);
         floor("forks with others on both sides", |r| r.split, 0, 1);
         floor("nodes reaching their side only through a blind store", |r| r.through_store, 0, 1);
         floor("roles changed on a side", |r| r.side_changes, 0, 1);
