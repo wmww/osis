@@ -390,6 +390,33 @@ fn adv_reading(shown: fn(&StepKeys) -> Vec<[u8; 32]>) -> (StepKeys, Side, Adv) {
     (st, r, adv)
 }
 
+// spec/sync-opens.md §5 (Testing: at most one Offer unanswered; a Hit refused is tried again only
+// once something re-marks P or moves `changed_at(P)`): Hits past what one Offer carries go in the
+// Offers that follow, each once. A test cut at a full Offer and made again from the same position
+// sent the Hits a peer refused again at each answer, for good, and those past them never.
+#[test]
+fn hits_past_one_offer_go_once_each() {
+    let head = StepKeys::new(1, 0);
+    let older: Vec<StepKeys> = (1..=3u8).flat_map(|seed| (1..=180u8).map(move |n| StepKeys::new(seed, n))).collect();
+    let mut r = Side::new(1);
+    r.set(S, Some(reader(&head, &older)));
+    let (mut adv, sent) = Adv::dials(&mut r, account(9), [2; 32]);
+    for m in of_kind(&sent, 36) {
+        adv.send(&mut r, Msg::Shared { id: m.id(), items: vec![osis_proto::SharedItem::code(Code::OK)], at: None });
+    }
+    let shown: Vec<[u8; 32]> = std::iter::once(&head).chain(&older).flat_map(|st| [st.read, st.proof]).collect();
+    adv.filter(&mut r, &shown, &S);
+    let mut offers = Vec::new();
+    for _ in 0..4 {
+        r.settle();
+        let Some(Msg::Offer { id, items }) = of_kind(&r.sent(), 37).pop() else { break };
+        offers.push(items.len());
+        adv.send(&mut r, Msg::Shared { id, items: vec![osis_proto::SharedItem::code(Code::DECLINED); items.len()], at: None });
+    }
+    let cap = osis_proto::limits::MAX_OFFER_ITEMS;
+    assert_eq!(offers, vec![cap, shown.len() - cap], "each Hit once");
+}
+
 /// `adv_reading` showing S's sync proof: r Hits once, Adv refuses.
 fn refused_hit() -> (StepKeys, Side, Adv) {
     let (st, mut r, mut adv) = adv_reading(|st| vec![st.proof]);

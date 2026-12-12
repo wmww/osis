@@ -7,10 +7,11 @@
 //! each) in the step that changes it, keeps the peer's latest statements in the record, and
 //! computes the shared set from the two (model the NetMember TLA model (removed; git history)).
 //!
-//! State: records (spec/sync-opens.md §3: pair key, proven claims, the opens with the credential,
-//! level, beacon, outdated epoch and found position each has, this side's open statements the peer
-//! acknowledged, the peer's statements, the shared set as computed from them, `acked_pos`, this
-//! side's filter generations and the peer's latest filter); per connection its binding, phase,
+//! State: records (spec/sync-opens.md §3: pair key, proven claims, per sharing point the
+//! credentials the peer proved (`proven`) and the service mark it was served out at (`served`),
+//! the opens judged from them (`judge_open`) with each one's found position, this side's open
+//! statements the peer acknowledged, the peer's statements, the shared set as computed from them,
+//! `acked_pos`, this side's filter generations and the peer's latest filter); per connection its binding, phase,
 //! filter generations in flight, the Hits its filter makes possible, the Offer in flight, the
 //! units being found per open, reported positions; `changed_at` per sharing point with the
 //! credentials it was advanced for; per unit synced how it is held and the sharing points
@@ -705,6 +706,9 @@ struct Conn {
     tested_pos: u64,
     test_due: bool,
     offer: Option<Vec<Sent>>,
+    /// Hits a test made past what one Offer carries (`MAX_OFFER_ITEMS`): they go in the Offers
+    /// that follow, before anything is tested again, so each is sent once.
+    hits: VecDeque<(OfferItem, Sent)>,
     /// Reported positions: streams' word, through `reported` (status reads them).
     reported: Positions,
     /// It lost its record to this connection (spec/sync-opens.md §1 One connection per pair):
@@ -1867,7 +1871,8 @@ impl Opens {
         // unanswered tested nothing yet: P is tested again where the record goes next
         let mut again: BTreeSet<Tid> = c.reqs.values().filter_map(|r| if let Req::Head { p } = r { Some(*p) } else { None }).collect();
         again.extend(c.retest.iter().copied());
-        again.extend(c.offer.iter().flatten().map(|Sent::Hit { p, .. }| *p));
+        again.extend(c.offer.iter().flatten().chain(c.hits.iter().map(|(_, x)| x)).map(|Sent::Hit { p, .. }| *p));
+        c.hits.clear();
         c.listing.clear();
         c.pages.clear();
         let unconfirmed = std::mem::take(&mut c.again);
@@ -1979,7 +1984,7 @@ impl Opens {
     /// unanswered). What may still come from the peer is the caller's to rule out.
     pub fn idle(&self, conn: ConnId) -> bool {
         let Some(c) = self.conns.get(&conn) else { return false };
-        c.phase == Phase::Running && c.lost_to.is_none() && self.members(conn).is_empty() && c.reqs.is_empty() && c.gen_out.is_none() && c.peer_gen.is_none() && !c.test_due && c.offer.is_none() && !c.first && c.listing.values().all(|l| l.own.is_none()) && c.pages.values().all(VecDeque::is_empty)
+        c.phase == Phase::Running && c.lost_to.is_none() && self.members(conn).is_empty() && c.reqs.is_empty() && c.gen_out.is_none() && c.peer_gen.is_none() && !c.test_due && c.offer.is_none() && c.hits.is_empty() && !c.first && c.listing.values().all(|l| l.own.is_none()) && c.pages.values().all(VecDeque::is_empty)
     }
 
     /// What the peer owes this side of statements on `conn` (spec/sync-streams.md §1 Stall): an
@@ -2312,6 +2317,7 @@ impl Opens {
             tested_pos: 0,
             test_due: false,
             offer: None,
+            hits: VecDeque::new(),
             reported: Positions::default(),
             lost_to: None,
             asked_head: BTreeMap::new(),
@@ -2598,7 +2604,6 @@ impl Opens {
         ctx.holds.hear_heads(&p, heads);
     }
 
-    /// Whether P is open on `conn`.
     /// Whether both sides state P open on `conn` (spec/sync-opens.md §4 The rule: P is shared
     /// while both state it open; an open at one side answers nothing).
     fn is_open(&self, conn: ConnId, p: &Tid) -> bool {
@@ -2964,7 +2969,7 @@ impl Opens {
         }
         let asks = self.admissible(&p).is_some_and(|a| a.own != SourceClass::Store);
         let answered = c.asked_head.contains_key(&p) && !c.heard_new.contains(&p) && !c.reqs.values().any(|r| matches!(r, Req::Head { p: q } if *q == p));
-        let tested = !c.retest.contains(&p) && self.changed.pos(&p) <= c.tested_pos && !c.offer.iter().flatten().any(|Sent::Hit { p: q, .. }| *q == p);
+        let tested = !c.retest.contains(&p) && self.changed.pos(&p) <= c.tested_pos && !c.offer.iter().flatten().chain(c.hits.iter().map(|(_, x)| x)).any(|Sent::Hit { p: q, .. }| *q == p);
         if asks && !(answered && tested) {
             return;
         }
@@ -4121,7 +4126,14 @@ impl Opens {
     /// Hit of P goes and its open here is whole at no level, Head is asked.
     fn test(&mut self, ctx: &mut Ctx, conn: ConnId) {
         let Some(c) = self.conns.get(&conn) else { return };
-        if !c.test_due || c.phase != Phase::Running || c.offer.is_some() {
+        if c.phase != Phase::Running || c.offer.is_some() {
+            return;
+        }
+        // the Hits the last test left over go first
+        if !c.hits.is_empty() {
+            return self.offer_hits(ctx, conn);
+        }
+        if !c.test_due {
             return;
         }
         let Some(rid) = c.rec else { return };
@@ -4133,9 +4145,7 @@ impl Opens {
         pending.extend(c.retest.iter().filter(|p| self.changed.pos(p) <= from).copied());
         let end = self.changed.end;
         let mut tested: Vec<(Tid, Vec<[u8; 32]>)> = Vec::new();
-        let mut sent = Vec::new();
-        let mut items = Vec::new();
-        let mut cut = false;
+        let mut items: VecDeque<(OfferItem, Sent)> = VecDeque::new();
         let mut heads = Vec::new();
         let mut judged = Vec::new();
         for p in pending {
@@ -4162,13 +4172,13 @@ impl Opens {
                 }
                 let h = bind.hit(&m, &p, &b);
                 let level = t.level();
-                items.push(match t {
+                let item = match t {
                     Tested::ClaimKey { key, .. } => OfferItem::Hit { hit: h, sig: Some(bind.sign(key, &p)), level },
                     Tested::Proof(..) | Tested::Read(_) => OfferItem::Hit { hit: h, sig: None, level },
-                });
+                };
                 // every credential the filter shows goes, strongest first: an entry may be a
                 // false positive, which the peer refuses
-                sent.push(Sent::Hit { p, cred: Box::new(t.clone()), beacon: b });
+                items.push_back((item, Sent::Hit { p, cred: Box::new(t.clone()), beacon: b }));
                 hit_again.insert(t.credential());
             }
             // a proof the peer shows anew that goes unhit here (no longer tested) leaves
@@ -4186,10 +4196,6 @@ impl Opens {
             if items.len() == before {
                 heads.push(p);
             }
-            if items.len() >= MAX_OFFER_ITEMS {
-                cut = true;
-                break;
-            }
         }
         for p in heads {
             self.ask_head_where_due(ctx, conn, p);
@@ -4203,22 +4209,27 @@ impl Opens {
                 ix.set(p, bs);
             }
         }
-        if !cut {
-            c.tested_pos = end;
-            c.test_due = false;
-        }
-        items.truncate(MAX_OFFER_ITEMS);
-        sent.truncate(MAX_OFFER_ITEMS);
-        if items.is_empty() {
+        c.tested_pos = end;
+        c.test_due = false;
+        c.hits = items;
+        if c.hits.is_empty() {
             self.rise(conn);
         } else {
-            let id = ctx.wire.request(conn, Msg::Offer { id: 0, items });
-            c.reqs.insert(id, Req::Offer);
-            c.offer = Some(sent);
+            self.offer_hits(ctx, conn);
         }
         for p in judged {
             self.moved_followed(conn, p);
         }
+    }
+
+    /// Sends the next Offer of `conn`'s Hits to send (`Conn::hits`), as many as one carries.
+    fn offer_hits(&mut self, ctx: &mut Ctx, conn: ConnId) {
+        let Some(c) = self.conns.get_mut(&conn) else { return };
+        let n = c.hits.len().min(MAX_OFFER_ITEMS);
+        let (items, sent): (Vec<OfferItem>, Vec<Sent>) = c.hits.drain(..n).unzip();
+        let id = ctx.wire.request(conn, Msg::Offer { id: 0, items });
+        c.reqs.insert(id, Req::Offer);
+        c.offer = Some(sent);
     }
 
     /// Asks the peer on `conn` Head of P where its tests of P are answered and its open of P
@@ -4278,8 +4289,9 @@ impl Opens {
         // answered: Head is asked where the answers left no open whole (a headless side whose
         // Hits opened P whole has the claims it needs; one they opened nothing by asks), or the
         // peer told its head moved
+        let owed: BTreeSet<Tid> = self.conns.get(&conn).into_iter().flat_map(|c| c.hits.iter().map(|(_, Sent::Hit { p, .. })| *p)).collect();
         for p in points {
-            if !self.record_on(conn).is_some_and(|r| !r.moved.contains(&p) && r.opens.get(&p).is_some_and(|o| o.whole.is_some())) {
+            if !owed.contains(&p) && !self.record_on(conn).is_some_and(|r| !r.moved.contains(&p) && r.opens.get(&p).is_some_and(|o| o.whole.is_some())) {
                 self.ask_head_where_due(ctx, conn, p);
             }
             self.moved_followed(conn, p);
@@ -4675,7 +4687,7 @@ impl Opens {
     /// acknowledged generation reached and the position tested (spec/sync-opens.md §5 Testing).
     fn rise(&mut self, conn: ConnId) {
         let Some(c) = self.conns.get(&conn) else { return };
-        if c.offer.is_some() {
+        if c.offer.is_some() || !c.hits.is_empty() {
             return;
         }
         let tested = c.tested_pos;
