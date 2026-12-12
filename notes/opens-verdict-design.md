@@ -47,8 +47,10 @@ A statement is the stating side's verdict and commands nothing: P is shared whil
 ## Costs
 - **Record**: `proven` holds at most one entry per credential of P this side shows or tested, whatever the peer does: a Hit is accepted only by a credential shown, an answer only to a credential tested. As `Credential` values (class, role, epoch), not beacons. An entry stays while this side holds the credential, so a source keeps a removed holder's proofs until the record goes; a claimant keeps one proof per head it proved a claim at while it holds the keyset. Rows in notes/growth.md.
 - **Wire**: an Offer carries a Hit per credential the filter shows that is not proven (strongest first). Additions carry the unproven credentials of a changed sharing point. One addition generation follows each whole one.
+- **Per epoch**: both sides show and test a proof of every epoch of P they hold, so two holders of e epochs exchange 4e Hits at first contact (a read and a sync proof each way), keep 2e proofs per record, and scan them at each judgement (O(e²)). Too much where e is large: issues/opens-cost-per-epoch.md.
 - **One-sided opens**: a source's open toward a peer that proved an epoch and then dropped it or stopped following P stands while the record does, outdated again at each rotation: one statement per rotation per such record connected, the peer's role followed, and no listing (a side lists an open only once the peer states it open). It answers no Head, tells no head move and shares nothing.
 - **Judging**: per change of P, one verdict per record holding a proof of P; the peer's role on P is read where the open would be served out.
+- **A hostile peer** adds to `proven` only by proving a credential this side shows or tests, so at most what an honest holder of the same secrets adds. Showing a proven credential anew costs it a Hit to answer and this side a Hit to send; a filter showing everything makes this side Hit every tested credential once per change (spec/sync-opens.md Properties, Filter work). Stating P open and closed in turn makes this side list its units there each time, as any peer holding a credential of P can by claiming the larger size.
 - **Service by union**: an outdated member is served what supersedes every proven epoch at once, one `served` mark: no round per older proof.
 
 ## Protocol and promises
@@ -83,7 +85,9 @@ Two TLC models settled the design and are retired (OpensVerdict: orders, loss an
 
 With the rules as built both models passed: the protocol always comes to rest, and at rest a granted holder reads the head, a removed one holding any epoch knows the head, and each side holds the other's statement as it is, over removals, rotations, two grants again, one connection loss, the holder dropping its secrets at any point, a holder with a claim key alone, and a holder at read lowered, removed, granted again at either level and raised with each keyset rotated on its own.
 
-Never modelled: forks, a blind store, filters as bits (false positives), a Hit cut from a full Offer, listing, more than one sharing point, a hostile peer. The hostile cases are those of the Hit and its answer: a peer adds no entry to `proven` but by proving a credential this side shows.
+Never modelled: forks, a blind store, filters as bits (false positives), a Hit cut from a full Offer, listing, more than one sharing point, a hostile peer. The hostile cases are those of the Hit and its answer: a peer adds no entry to `proven` but by proving a credential this side shows. Hits past what one Offer carries go in the Offers that follow, each once (`Conn::hits`): a test made again from the same position sent a refused prefix again at every answer and never reached the rest (`hits_past_one_offer_go_once_each`).
+
+Forks, by the world driver: with its fork Interims out, the scripts that fail are the driver's own bookkeeping, and every node holds what it is owed (issues/regranted-on-a-fork.md).
 
 ## Rejected
 - **One credential per level per open**, replaced in place: a slot with a replace rule; each further class (a claim key beside a sync proof) or a side switched back needs the next rule, as do spent credentials, a peer's close acting here and its crossing exemptions.

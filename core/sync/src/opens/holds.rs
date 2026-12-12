@@ -87,11 +87,11 @@ pub struct Creds {
     /// a claim key.
     pub step: Option<osis_crypto::SigningSecret>,
     /// A sync key of its head, the one `step` holds where it holds one (none: no head known
-    /// here): a member opened by a credential of another is outdated (spec/sync-opens.md §4 One open
+    /// here): a proven credential of another is not of the head (spec/sync-opens.md §4 One open
     /// rule).
     pub head: Option<[u8; 32]>,
     /// Every sync key of its head, beside `head`'s (a reader's: those whose sync secret it holds):
-    /// a member opened by any is of the head (every head epoch counts, spec/sync-store.md §3 Head;
+    /// a proven credential of any is of the head (every head epoch counts, spec/sync-store.md §3 Head;
     /// each side's at a store holding a fork).
     pub heads: Vec<[u8; 32]>,
     /// The read proofs of its current read epochs: one of another read epoch opens outdated.

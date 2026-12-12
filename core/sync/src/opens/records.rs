@@ -1,6 +1,7 @@
 //! Opens' rows in a peer's record (spec/sync-opens.md §3): the record's own state (`acked_pos`,
 //! this side's filter generations, the peer's filter's shape), the peer's filter by generation,
-//! each open with its level, credential, beacon, outdated epoch and found position, this side's open
+//! per sharing point the proofs, the served mark and the open judged from them with its found
+//! position, this side's open
 //! statements the peer acknowledged, the peer's statements (its opens, and the units it names
 //! per open, keyed by unit name so no row keeps a tid), and each member of the shared set (as
 //! computed, the index of which records hold a unit). A record in use is held in memory while a
