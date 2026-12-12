@@ -392,7 +392,7 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
 #[test]
 fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
     let mut w = world_of(0, 2, 2);
-    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
+    // its write made while lowered falls
     w.expect_fallen(1);
     let _ = play(&mut w, &[New(0), New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 1, 1, Gives::Writes), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);

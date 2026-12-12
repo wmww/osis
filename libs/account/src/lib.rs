@@ -427,8 +427,9 @@ impl Joining {
             return Err(malformed());
         }
         let node = self.db.node();
+        // the strong to the account comes with reaching it (`redeem`): one written before would
+        // name a thing not held yet
         let mut w = self.db.write();
-        w.hold(node, self.account)?;
         w.at(node, SETTINGS).set(&Weak(self.account))?;
         w.commit()?;
         self.db.redeem(&link, node).await?;

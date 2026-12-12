@@ -100,8 +100,6 @@ fn a_covered_body_leaves_by_time_alone() {
 #[test]
 fn a_released_things_unit_write_stays_off_its_mint_admins_unit() {
     let mut w = world_of(0, 2, 2);
-    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
-    w.expect_fallen(0);
     let _ = play(&mut w, &[New(0), Rotate(0, 0), Grant(0, 0, 1, Gives::Reads), NewIn(0, 0), Run, Strong(1, None, 1), Grant(0, 1, 1, Gives::Syncs), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     let s = osis_engine::sync::Unit::thing(t);

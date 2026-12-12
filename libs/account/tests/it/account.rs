@@ -1,4 +1,4 @@
-use crate::{clock, contact_link_falls, drive, opening, paired, pairing_not_held, person};
+use crate::{clock, contact_link_strands, drive, opening, paired, person};
 use osis::internals::ManualNet;
 use osis::internals::core_types::NotificationKind as N;
 use osis::{Error, GrantOpts, Osis, Role, SetRoleOpts, SyncScope, Tid, Weak};
@@ -103,8 +103,8 @@ fn a_contact_link_lets_both_grant_each_other() {
     let mut w = alice.write();
     w.at(p, osis::core::NAME).set(&"Alice".to_string()).unwrap();
     w.commit().unwrap();
+    contact_link_strands(&net);
     let link = aa.realm().contact_link(&alice, None).unwrap();
-    contact_link_falls(&net, &aa);
     assert_eq!(aa.realm().contact_links(&alice).unwrap().len(), 1, "listed until redeemed");
     let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     assert_eq!(who, aa.thing());
@@ -131,7 +131,6 @@ fn a_removed_contact_is_granted_nothing() {
     let (alice, aa, _) = person(&net, 1, &c);
     let (bob, ba, _) = person(&net, 2, &c);
     let link = aa.realm().contact_link(&alice, None).unwrap();
-    contact_link_falls(&net, &aa);
     let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     net.run();
     // Interim (issues/own-leave-told-lost-access.md): Bob, leaving, is told his access was removed
@@ -244,7 +243,6 @@ fn a_removed_node_acts_for_no_account() {
     let (db, a, _) = &first;
     let o = opening(&net, 2, &c, Vec::new());
     let store = o.store.clone();
-    pairing_not_held(&net, a);
     let offering = a.offer_pairing(db).unwrap();
     let join = osis_account::pair(o.store, offering.offer(), o.cfg.clone()).unwrap();
     let (_, reply) = offering.accept(db, join.request()).unwrap();
@@ -294,7 +292,6 @@ fn a_node_acts_for_the_account_while_it_may_write() {
     let first = person(&net, 1, &c);
     let (db, a, _) = &first;
     let o = opening(&net, 2, &c, Vec::new());
-    pairing_not_held(&net, a);
     let offering = a.offer_pairing(db).unwrap();
     let join = osis_account::pair(o.store, offering.offer(), o.cfg).unwrap();
     let (_, reply) = offering.accept(db, join.request()).unwrap();
@@ -402,7 +399,6 @@ fn harness_account_is_laid_out_as_the_librarys() {
 
 // Honest flows notify nothing: a contact link redeemed and a node paired, with nothing failing.
 #[test]
-#[ignore = "issues/honest-runs-notify.md"]
 fn a_contact_link_and_a_pairing_notify_nothing() {
     let c = clock();
     let net = ManualNet::new(c.clone());

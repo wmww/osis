@@ -149,8 +149,6 @@ fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
 #[test]
 fn a_strong_grants_nothing_and_its_removal_removes_nothing() {
     let mut w = contacts();
-    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
-    w.expect_fallen(0);
     let t = make(&mut w, 0, None, "hi");
     let d1 = w.node(1).account.unwrap();
     strong(&mut w, 1, None, t, true);
@@ -185,8 +183,6 @@ fn a_strong_grants_nothing_and_its_removal_removes_nothing() {
 #[test]
 fn a_strong_to_a_thing_never_fetched_holds_nothing() {
     let mut w = contacts();
-    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
-    w.expect_fallen(0);
     let before = w.engine(1).sync_set().unwrap().ids.clone();
     let never = Tid::from_bytes([0x5a; 15]);
     let gone = make(&mut w, 0, None, "gone");
@@ -1316,8 +1312,6 @@ fn a_reader_away_judges_its_removal_past_a_later_rotation() {
 #[test]
 fn a_thing_let_go_is_no_timed_loss_before_its_release() {
     let mut w = contacts();
-    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
-    w.expect_fallen(0);
     let t = make(&mut w, 0, None, "hi");
     let bob = w.node(1).account.unwrap();
     strong(&mut w, 1, None, t, true);

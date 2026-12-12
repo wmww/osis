@@ -1153,8 +1153,13 @@ fn rejudge_once(tx: &mut Tx<'_>, rebuild: bool, judged: &mut BTreeSet<CommitId>)
         let Some(m) = tx.core.st.ix.commits.get(&id) else { continue };
         let h = m.header.clone();
         if h.author == me && h.kind.has_own_writes() && m.valid().iter().zip(&now).any(|(a, b)| *a && !*b) {
-            own_fell.push((id, h.aspects.iter().map(|a| a.tid).collect::<BTreeSet<_>>().into_iter().collect()));
             fresh |= matches!(h.form, osis_commit::Form::Session(n) if current.contains(&n));
+            // told only of a part on a thing still held here: one released or lost (its record
+            // gone) is judged against nothing, so its fall says nothing of the write
+            let told: BTreeSet<Tid> = h.aspects.iter().zip(m.valid().iter().zip(&now)).filter(|(x, (a, b))| **a && !**b && tx.core.ix.held.created(&x.tid).is_some()).map(|(x, _)| x.tid).collect();
+            if !told.is_empty() {
+                own_fell.push((id, told.into_iter().collect()));
+            }
         }
         for (ai, (a, b)) in m.valid().iter().zip(&now).enumerate() {
             if a != b

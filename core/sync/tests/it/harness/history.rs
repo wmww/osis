@@ -470,11 +470,7 @@ pub fn step(w: &mut World, s: &Step) -> String {
             }
         }
         Step::Strong(_, from, k) => strong(w, i, *from, *k, true),
-        Step::Unstrong(_, from, k) => {
-            // its own writes fall with what it releases (issues/honest-runs-notify.md)
-            w.expect_fallen(i);
-            strong(w, i, *from, *k, false)
-        }
+        Step::Unstrong(_, from, k) => strong(w, i, *from, *k, false),
         Step::Pair(_) => {
             let n = w.pair(i);
             w.history.know.resize(n + 1, BTreeSet::new());

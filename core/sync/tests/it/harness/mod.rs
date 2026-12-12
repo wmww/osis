@@ -1381,8 +1381,7 @@ impl World {
         self.expect(move |n, k| n == i && matches!(k, osis_schema::core_types::NotificationKind::Stranded(_)));
     }
 
-    /// Writes of node `i`'s fall in this test (a lowering left them out, or Interim
-    /// issues/honest-runs-notify.md: a thing it released or a link it finalized took them).
+    /// Writes of node `i`'s fall in this test (a lowering left them out).
     pub fn expect_fallen(&mut self, i: usize) {
         self.expect(move |n, k| n == i && matches!(k, osis_schema::core_types::NotificationKind::OwnWriteInvalid(_)));
     }

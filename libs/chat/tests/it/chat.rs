@@ -202,10 +202,6 @@ fn a_member_joins_and_syncs_through_a_relay_holding_from_its_node_thing() {
     let host_acc = osis_account::Account::make(&host).unwrap();
     let addr = host.listen(&["peer://127.0.0.1:1".parse().unwrap()]).unwrap().remove(0);
     let contact = host_acc.realm().contact_link(&host, None).unwrap();
-    // Interim (issues/honest-runs-notify.md): the contact link's sharer is told
-    // `own_write_invalid` once it is redeemed
-    let a = host_acc.thing();
-    net.expect(move |_, k| matches!(k, osis::internals::core_types::NotificationKind::OwnWriteInvalid(x) if x.things.iter().any(|w| w.0 == a)));
     let alice = dialing(&net, 10, &c0, std::slice::from_ref(&addr));
     let account = osis_account::Account::make(&alice).unwrap();
     drive(&net, account.realm().add_contact(&alice, &contact)).unwrap();

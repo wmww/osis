@@ -293,8 +293,6 @@ fn a_held_join_forgets_the_link_and_k_stays_synced() {
     let mut w = two_nodes();
     // Interim (issues/honest-runs-notify.md): a link's redeemer stranded by its finalization
     w.expect_stranded(1);
-    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
-    w.expect_fallen(0);
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
@@ -517,8 +515,6 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
 #[test]
 fn an_expired_link_is_finalized_by_its_sharer() {
     let mut w = two_nodes();
-    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
-    w.expect_fallen(0);
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let until = osis_base::Time(w.now().0 + 4 * 3_600_000);
@@ -555,11 +551,9 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 
 fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     let mut w = three_nodes();
-    // Interim (issues/honest-runs-notify.md): the finalization strands the redeemers and fails
-    // the sharer's own write
+    // Interim (issues/honest-runs-notify.md): the finalization strands the redeemers
     w.expect_stranded(1);
     w.expect_stranded(2);
-    w.expect_fallen(0);
     w.pair(0);
     w.run();
     let (p0, a0, a1, a2) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap(), w.node(2).account.unwrap());
