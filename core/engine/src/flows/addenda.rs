@@ -145,7 +145,11 @@ pub(crate) fn write_owed(tx: &mut Tx<'_>) -> Result<()> {
     let mut ds = std::mem::take(&mut tx.core.addenda_owed);
     let mut out = Ok(());
     // to a fixpoint: a write moves what the table follows (an undone failed one too), seldom a
-    // gathering, so the table is drained before the transaction's end asks what moved
+    // gathering, so the table is drained before the transaction's end asks what moved. It ends:
+    // a gathering moves only with a grant's history up to its removal's `ts` or the held deltas
+    // in its window; an own addendum is content received now, past every held removal's window,
+    // so a round past the first follows an undone write (gathered as before) or a commit the
+    // write brought in, once each (notes/engine.md, The transaction's end)
     let mut first = true;
     while gather_due(tx, &mut ds) || first {
         first = false;

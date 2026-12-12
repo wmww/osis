@@ -1519,6 +1519,34 @@ fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
     assert!(!lp.peers[2].engine.core.timelines().states(&e), "its receipt's stamps go with it");
 }
 
+// spec/validity.md §2.4 (Writing addenda: a lowering below write), notes/verdicts-design.md
+// (table 6: per grant R writes, its history up to R's `ts`): Alice raises Bob from read to write;
+// Dave, not having it, removes Bob. Carol receives Bob's edit, then the removal, then the raise:
+// the removal first finds Bob a reader (no cut), then, with the raise at a key before it, a writer
+// (a cut). A change in the grant's history before R's `ts` gathers R again: Carol vouches.
+#[test]
+fn an_earlier_grant_write_arriving_late_makes_the_removal_a_cut() {
+    let (mut lp, t) = world(4, &[Role::Read, Role::Write, Role::Admin]);
+    let bob = lp.peers[1].engine.tid();
+    let raise = *lp.peers[0].engine.grant(&t, &bob, &grant(Role::Write)).unwrap().commits.last().unwrap();
+    lp.advance(1000);
+    lp.sync(0, 1).unwrap();
+    let send = |lp: &mut LocalPeer, from: usize, c: CommitId| {
+        let pk = lp.peers[from].engine.package(&c).unwrap().unwrap();
+        lp.deliver_any(2, &pk).unwrap();
+    };
+    let e = write(&mut lp, 1, t, "x:e.0", 7);
+    send(&mut lp, 1, e);
+    let r = remove(&mut lp, 3, t, 1);
+    send(&mut lp, 3, r);
+    assert!(lp.peers[2].engine.core.ix.addenda_gathered.get(&r).is_some_and(|g| !g.lists(&e)), "Bob a reader at the removal: no cut");
+    send(&mut lp, 0, raise);
+    lp.peers[2].reexamine().unwrap();
+    assert!([e, r, raise].iter().all(|c| lp.peers[2].engine.core.ix.commits.contains_key(c)), "all three apply at Carol");
+    let carol = lp.peers[2].engine.tid();
+    assert_eq!(addenda(&lp, 2, t).iter().filter(|(a, _)| *a == carol).count(), 1, "Carol vouches for the edit");
+}
+
 // spec/crdt.md §4.8 (When: a write only writes ending sooner supersede has no death), spec/history.md
 // §4 Purge on replace: Bob writes 1, then 2 expiring in a minute. Alice removes him without
 // either and re-grants him write. At Bob both writes fall invalid and rise valid again; his 1
