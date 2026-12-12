@@ -758,6 +758,13 @@ impl ReadOnly {
     /// the lock is released the futures waiting on sync are polled again.
     pub(crate) fn locked<R>(&self, f: impl FnOnce(&mut Locked) -> R) -> R {
         let mut g = lock(&self.inner.eng);
+        // lines noted on this thread outside any node's hold are no node's
+        #[cfg(debug_assertions)]
+        if g.node.traces() {
+            for l in osis_base::trace::take() {
+                eprintln!("world {l}");
+            }
+        }
         let holder = &self.inner.dispatch.shared.holder;
         *lock(holder) = Some(std::thread::current().id());
         g.stepped = false;
@@ -774,6 +781,9 @@ impl ReadOnly {
         expire_due(g.engine());
         let stepped = g.stepped;
         let r = f(&mut g);
+        // what the call noted outside a step is this node's
+        #[cfg(debug_assertions)]
+        g.node.trace_noted();
         // what the call noted, after its own work (notes/notifications.md, Writing)
         if let Some(at) = g.engine().write_notifications(false) {
             self.arm_notifications(&mut g, at);

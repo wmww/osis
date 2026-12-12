@@ -138,6 +138,8 @@ pub struct Log {
     /// (thing, node): the highest role the node was ever given there. A role below it now is one
     /// lost, judged by `removed_never_held`.
     pub peak: BTreeMap<(Tid, usize), Role>,
+    /// Messages held back and then delivered (`hold`, `release`).
+    pub released: usize,
     next: i64,
 }
 
@@ -153,6 +155,8 @@ pub struct World {
     back: BTreeSet<usize>,
     /// Bytes were lost since the last quiet (`lose`): a join or a catch-up may wait a redial more.
     lossy: bool,
+    /// Holds armed (`hold`) until `release`.
+    holds: Vec<osis::internals::Hold>,
 }
 
 /// How long a join (`redeem`) may take, in simulated time (`ManualNet::drive`): deliveries take
@@ -214,7 +218,7 @@ impl World {
                     Node { db, store, faults: n.faults.test_copy(), skew, seed: n.seed, fab: n.fab, party: n.party, online: n.online }
                 })
                 .collect();
-            World { clock, net, nodes, log: self.log.clone(), homes: self.homes.clone(), joined: self.joined, back: self.back.clone(), lossy: self.lossy }
+            World { clock, net, nodes, log: self.log.clone(), homes: self.homes.clone(), joined: self.joined, back: self.back.clone(), lossy: self.lossy, holds: self.holds.clone() }
         })
     }
 
@@ -223,7 +227,7 @@ impl World {
     pub fn strangers(seed: u64, n: usize) -> World {
         let clock = crate::common::clock();
         let net = ManualNet::new(clock.clone());
-        let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0, back: BTreeSet::new(), lossy: false };
+        let mut w = World { clock, net, nodes: Vec::new(), log: Log::default(), homes: Vec::new(), joined: 0, back: BTreeSet::new(), lossy: false, holds: Vec::new() };
         for i in 0..n {
             w.join(osis::internals::base::testenv::seed_at(&[seed, i as u64]));
         }
@@ -236,7 +240,7 @@ impl World {
         let faults = Faults::new();
         let store = osis::internals::faulty_store(faults.clone());
         let skew = Arc::new(AtomicI64::new(0));
-        let db = self.start(s, &store, &skew, true);
+        let db = self.start(self.nodes.len(), s, &store, &skew, true);
         let party = db.node();
         self.nodes.push(Node { db: Some(db), store, faults, skew, seed: s, fab: self.joined - 1, party, online: true });
         let i = self.nodes.len() - 1;
@@ -311,11 +315,21 @@ impl World {
         seen.contains(&j)
     }
 
-    fn start(&mut self, seed: u64, store: &MemStore, skew: &Arc<AtomicI64>, create: bool) -> Osis {
+    fn start(&mut self, i: usize, seed: u64, store: &MemStore, skew: &Arc<AtomicI64>, create: bool) -> Osis {
         let mut c = crate::common::cfg(seed, store.clone(), &self.clock);
+        // a trace's lines headed by the node's index, which a restart keeps (its seed does not)
+        #[cfg(debug_assertions)]
+        let traced = c.app.internals.trace.take().map(|(only, _)| {
+            let sink: osis::internals::TraceSink = Arc::new(move |l: &str| eprintln!("n{i} {l}"));
+            c.app.internals.trace = Some((only, sink));
+        });
         c.app.internals.clock = Some(Arc::new(Skewed { base: self.clock.clone(), skew: skew.clone() }));
         c.app.internals.net = Some(self.net.clone());
         let db = if create { osis::internals::create(c) } else { osis::internals::open(c) }.unwrap();
+        #[cfg(debug_assertions)]
+        if traced.is_some() {
+            eprintln!("n{i} is node thing {} (seed {seed})", db.node());
+        }
         self.joined += 1;
         // a global address: only those go in a dial entry (spec/sync-transport.md §3)
         db.listen(&[format!("peer://203.0.113.{}:4040", self.joined).parse().unwrap()]).unwrap();
@@ -337,8 +351,11 @@ impl World {
         self.net.expect(move |n, k| n == p && f(k));
     }
 
-    /// Delivers until quiet with every node as it is (online or not).
-    pub fn run(&self) {
+    /// Delivers until quiet with every node as it is (online or not). What a hold holds back
+    /// (`hold`) comes once nothing else is due at this instant, before the clock moves: after
+    /// every other message, before a held link times out.
+    pub fn run(&mut self) {
+        self.release_at_idle();
         self.net.run();
         for n in &self.nodes {
             if let Some(db) = &n.db {
@@ -350,6 +367,7 @@ impl World {
     /// Every node back online and delivered until quiet: each node reached on a thing (`reached`)
     /// then holds its removals.
     pub fn quiet(&mut self) {
+        self.release_at_idle();
         for i in 0..self.nodes.len() {
             self.online(i, true);
         }
@@ -538,7 +556,7 @@ impl World {
             assert!(matches!(db.close().unwrap(), osis::Close::Closed), "node {i} still open elsewhere");
         }
         let (seed, store, skew) = (self.nodes[i].seed, self.nodes[i].store.clone(), self.nodes[i].skew.clone());
-        let db = self.start(seed ^ self.joined as u64, &store, &skew, false);
+        let db = self.start(i, seed ^ self.joined as u64, &store, &skew, false);
         self.nodes[i].db = Some(db);
         self.nodes[i].fab = self.joined - 1;
         if !self.nodes[i].online {
@@ -571,6 +589,35 @@ impl World {
             Fault::Fail if fired => self.restart(i),
             Fault::Fail | Fault::Unsynced if !fired => {}
             _ => self.power_loss(i),
+        }
+    }
+
+    /// Holds back node `i`'s messages, on each connection from its first of kind `kind` (where
+    /// `t` is given and the message names units, one naming `t`'s) on, until `release`, a run's
+    /// first instant ending (`run`) or a quiet (`ManualNet::hold`): a slow link, every other
+    /// connection going on.
+    pub fn hold(&mut self, i: usize, kind: u64, t: Option<Tid>) {
+        use osis::internals::engine::sync::Unit;
+        let from = self.nodes[i].fab;
+        let names = t.map(|t| [Unit::thing(t).name(), Unit::kept(t).name()]);
+        let h = self.net.hold(move |s| s.from == from && s.msg.kind() == kind && names.is_none_or(|n| units_of(s.msg).is_none_or(|us| us.iter().any(|u| n.contains(u)))));
+        self.holds.push(h);
+    }
+
+    /// Delivers what is due at this instant, then what every hold held back (`hold`): before
+    /// the clock moves, so a held link does not time out.
+    pub fn release_at_idle(&mut self) {
+        if !self.holds.is_empty() {
+            while self.net.step() {}
+            self.release();
+        }
+    }
+
+    /// Delivers what every hold held back (`hold`), and disarms them.
+    pub fn release(&mut self) {
+        self.log.released += self.net.held();
+        for h in std::mem::take(&mut self.holds) {
+            self.net.release(h);
         }
     }
 
@@ -664,8 +711,10 @@ impl World {
         self.redeem(&link, t, i, j)
     }
 
-    /// Node `j` redeems `link`, from node `i`, of `t`.
+    /// Node `j` redeems `link`, from node `i`, of `t`, every hold released first: a join's time
+    /// (`JOIN_MS`) is judged on links that deliver.
     fn redeem(&mut self, link: &osis::Link, t: Tid, i: usize, j: usize) -> osis::Result<()> {
+        self.release_at_idle();
         let joiner = self.party(j);
         let db = self.db(j).clone();
         let (r, ms) = self.net.drive(db.redeem(link, joiner));
@@ -848,4 +897,38 @@ fn a_copied_node_holds_its_store() {
     let db = w.nodes[0].db.take().unwrap();
     assert_eq!(db.close().unwrap(), osis::Close::Closed);
     open(&w).unwrap();
+}
+
+/// The units a message names (`World::hold`), `None` for a kind naming none.
+fn units_of(m: &osis::internals::proto::Msg) -> Option<Vec<osis::internals::blob::UnitName>> {
+    use osis::internals::engine::sync::Unit;
+    use osis::internals::proto::Msg;
+    Some(match m {
+        Msg::Stream(x) => x.events.iter().map(|e| e.0).collect(),
+        Msg::PullReply(x) => x.events.iter().map(|e| e.0).chain(x.joins.iter().map(|j| j.0)).collect(),
+        Msg::Pull(x) => x.joins.iter().map(|j| j.0).collect(),
+        Msg::Fetch { ids, .. } => ids.iter().map(|x| x.0).collect(),
+        Msg::Want { ids, .. } => ids.iter().map(|x| x.0).collect(),
+        Msg::Delete { unit, .. } => vec![*unit],
+        Msg::Units { tid, units, .. } => units.iter().map(|u| u.0).chain([Unit::thing(*tid).name()]).collect(),
+        _ => return None,
+    })
+}
+
+// The hold (`World::hold`, `ManualNet::hold`): a message held back reaches its receiver only once
+// released, while the network goes on.
+#[test]
+fn a_held_message_arrives_once_released() {
+    let (mut w, t) = World::sharing(28, 2, &[Role::Write]);
+    w.quiet();
+    w.hold(0, 43, Some(t));
+    let v = w.write(0, t, 0).unwrap();
+    while w.net.step() {}
+    assert!(w.net.held() > 0, "the write's push is held");
+    assert_eq!(w.read(1, t, 0), None);
+    w.release();
+    while w.net.step() {}
+    assert_eq!(w.read(1, t, 0), Some(v));
+    w.quiet();
+    w.check();
 }

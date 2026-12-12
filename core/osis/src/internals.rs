@@ -18,7 +18,7 @@ pub use osis_sync::trace as sync_trace;
 pub use osis_schema as schema;
 pub use osis_schema::core_types;
 pub use osis_store::{Fault, Faults};
-pub use crate::net::ManualNet;
+pub use crate::net::{Hold, ManualNet, Sent};
 
 /// Runs `f` on `db`'s engine: a harness reading what the engine holds (a commit's header).
 pub fn with_engine<R>(db: &Osis, f: impl FnOnce(&mut Engine) -> R) -> R {

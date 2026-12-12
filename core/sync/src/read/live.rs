@@ -667,6 +667,13 @@ impl Ground for Live<'_, '_> {
         // where shown, and a held blob leaves only for a held one beating it, so a source showing
         // a winner it never serves leaves the own store no poorer (spec/sync-judgement.md §2 Logging certificates)
         let wins = |b: &BlobId, mut among: &mut dyn Iterator<Item = &BlobId>| !at(b).is_empty() && !Iterator::any(&mut among, |o| beats(o, b));
+        // a blob carrying a record something here awaits is kept and fetched whatever it
+        // carries for S: what awaits it may come after the blob was judged (a commit taken
+        // later, or pending on another reason then), and the record is learned only from a
+        // blob held (spec/sync-judgement.md §2 Logging certificates)
+        let engine = &*self.cx.engine;
+        let awaited: BTreeSet<BlobId> = rows.iter().filter(|(_, c)| c.tids.iter().any(|t| engine.record_awaited(t))).map(|(b, _)| *b).collect();
+        let wins = |b: &BlobId, among: &mut dyn Iterator<Item = &BlobId>| awaited.contains(b) || wins(b, among);
         let mut whole = BTreeSet::new();
         for (b, e) in &held {
             if !wins(b, &mut held.keys()) {

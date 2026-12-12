@@ -223,6 +223,21 @@ impl Node {
         self.trace = Some(Box::new(own));
     }
 
+    /// Debug builds: lines noted on this thread for this node outside a step (a call on it
+    /// reading or waiting) go to its own trace, if any, as a step with no input.
+    #[cfg(debug_assertions)]
+    pub fn trace_noted(&mut self) {
+        if self.trace.is_some() && osis_base::trace::len() > 0 {
+            self.traced(None, &[]);
+        }
+    }
+
+    /// Debug builds: whether the node keeps its own trace (`trace`).
+    #[cfg(debug_assertions)]
+    pub fn traces(&self) -> bool {
+        self.trace.is_some()
+    }
+
     /// Debug builds: hands the node's own trace (if any) a step's input and outputs.
     #[cfg(debug_assertions)]
     fn traced(&mut self, input: Option<&Input>, out: &[Out]) {

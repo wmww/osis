@@ -31,6 +31,12 @@ pub enum Step {
     Offline(usize),
     Restart(usize),
     Lose(usize),
+    /// Node `.0`'s messages held back, on each connection from its first of kind `HELD[.1]`
+    /// naming thing `.2`'s units (where it names units) on (`World::hold`), until a `Release`
+    /// or the next delivery's instant ends.
+    Hold(usize, usize, usize),
+    /// What every hold held back is delivered (`World::release`).
+    Release,
     /// A run with node `i`'s `.1`-th durable write failing so (`World::run_failing`): a power
     /// loss there (`Crash`), a failed write, or a failed sync.
     Device(usize, u64, Fault),
@@ -38,6 +44,9 @@ pub enum Step {
     Run,
     Quiet,
 }
+
+/// The kinds a `Hold` stops at: entries and their asks, statements, opens and reports.
+pub const HELD: [u64; 9] = [43, 42, 20, 48, 19, 52, 39, 41, 44];
 
 /// Whether a history ends with `World::removed_never_held`. Interim
 /// (issues/removed-holds-what-never-held-lacks.md): off, a removed node is still served its
@@ -77,14 +86,16 @@ pub fn draw(w: &World, pick: &mut impl FnMut(usize) -> usize) -> Step {
         18..28 => Step::Share(admin, ti, pick(n), Role::Write),
         28..58 => Step::Write(writer, ti, k),
         58..64 => Step::Clear(writer, ti, k),
-        64..70 => Step::Offline(i),
-        70..72 => Step::Restart(i),
-        72..74 => Step::Device(i, pick(4) as u64, Fault::Crash),
+        64..67 => Step::Offline(i),
+        67..72 => Step::Hold(i, pick(HELD.len()), ti),
+        72..73 => Step::Restart(i),
+        73..74 => Step::Device(i, pick(4) as u64, Fault::Crash),
         74..78 => Step::Lose(i),
         78..82 => Step::Advance(1 + pick(3_600_000) as u64),
         82..88 => Step::Device(i, pick(3) as u64, [Fault::Fail, Fault::Unsynced][pick(2)]),
         88..92 if FORKS && w.log.forks.contains_key(&t) => Step::Switch(i, ti),
-        88..94 => Step::Run,
+        88..92 => Step::Run,
+        92..94 => Step::Release,
         _ => Step::Quiet,
     }
 }
@@ -254,8 +265,17 @@ pub fn play(w: &mut World, s: &Step) {
         Step::Offline(i) => w.online(i, false),
         Step::Restart(i) => w.restart(i),
         Step::Lose(i) => w.lose(i),
+        Step::Hold(i, k, t) => {
+            if let Some(&kind) = HELD.get(k) {
+                w.hold(i, kind, thing(w, t));
+            }
+        }
+        Step::Release => w.release(),
         Step::Device(i, n, f) => w.run_failing(i, n, f),
-        Step::Advance(ms) => w.net.advance(ms),
+        Step::Advance(ms) => {
+            w.release_at_idle();
+            w.net.advance(ms);
+        }
         Step::Run => w.run(),
         Step::Quiet => {
             w.quiet();
@@ -395,6 +415,8 @@ pub struct Reached {
     pub partial: usize,
     /// Readers on a fork's side whose grant that side's party never received.
     pub dropped: usize,
+    /// Messages held back and then delivered (`Step::Hold`).
+    pub released: usize,
     /// (thing, node) pairs a lost role was judged against a twin (`World::removed_never_held`).
     pub never_held: usize,
 }
@@ -432,6 +454,7 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
             partial: l.partial,
             dropped: l.dropped.iter().map(|((t, p), d)| d.iter().filter(|j| l.sides[t].get(*j) == Some(p)).count()).sum(),
             never_held,
+            released: l.released,
         };
         // the nodes' end checks (index, verdicts, rows) run as they close: a failure there is
         // the history's too, printed and shrunk

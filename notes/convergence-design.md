@@ -54,7 +54,7 @@ How each known divergence falls under the principle.
 | Ephemeral refused for the cap | Full marks, no rows; building the marks for readers is issues/sync-unbuilt.md |
 | An ended holder never served what ends it | routes (`RT_*` against `RTC_*`). Built. Left: a link every source refuses (issues/waits-on-a-designated-node.md) |
 | A left-out holder (issues/waits-on-a-designated-node.md) | any holder relays its Stranded report, any reader re-seals it |
-| Differential: a stub dropping a record blob a role entry then awaits | rows and re-judgement, the blob's verdict reading what awaits its records (issues/differential-classes.md) |
+| Differential: a stub dropping a record blob a role entry then awaits | the blob's verdict reads what awaits its records: kept, and fetched again where shown, while one it carries is awaited. Built |
 | Retention state of an aspect dropped with its last valid body | what retention derives from an aspect is a function of the commits held there, valid or not; today `bounds::expiring_held` keeps it while a commit with an end is held; piece 2 keys it by held commits |
 | Freed links, `role_unheld`, pieces under an old unit, deposits clearing | instances to build, no rules (issues/sync-unbuilt.md) |
 

@@ -241,6 +241,7 @@ fn promises_hold_of_any_history_plain() {
     floor("values superseded", |r| r.superseded, 5, 1);
     floor("durable writes failed", |r| r.failed_writes, 1, 4);
     floor("readers reached only by a locator", |r| r.by_locator, 1, 8);
+    floor("messages held back and delivered", |r| r.released, 3, 1);
     if driver::FORKS {
         floor("nodes on a fork's side", |r| r.sided, 1, 4);
         floor("forks with others on both sides", |r| r.split, 0, 1);
@@ -1749,4 +1750,29 @@ fn a_leave_then_a_removal_on_another_path_tells_lost_access() {
     w.quiet();
     assert_eq!(w.read(1, t, 0), None);
     assert!(told_lost(&w, 1, t), "told lost access to t");
+}
+
+// promise: convergence
+// A grant to a stranger reaches a reader pending on the admin's clock, with the record blob
+// carrying the grantee's record, which nothing there awaits yet, so the reader lets the blob go.
+// Once the grantee writes, the reader awaits its record and fetches the blob again
+// (spec/sync-judgement.md §2 Logging certificates: kept and fetched while a record it carries is
+// awaited; fails without).
+#[test]
+fn a_record_blob_let_go_is_fetched_again_once_its_record_is_awaited() {
+    let mut w = World::strangers(17, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Read).unwrap();
+    w.quiet();
+    w.skew(0, 6 * 3_600_000);
+    // the grantee's own grant waits on the clock too
+    w.expect(2, |k| matches!(k, N::Stranded(_)));
+    w.grant(0, t, 2, Role::Write, GrantOpts::default()).unwrap();
+    w.quiet();
+    w.net.advance(6 * 3_600_000);
+    w.hand(0, t, 2).unwrap();
+    let v = w.write(2, t, 0).unwrap();
+    w.quiet();
+    w.check();
+    assert_eq!(w.read(1, t, 0), Some(v));
 }

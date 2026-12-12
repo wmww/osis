@@ -73,8 +73,7 @@ Each a fault hand wakes made possible; the tables make it impossible or reduce i
 
 ## Left
 - Untested plants: issues/untested-rules.md (osis-engine) rules get a focused test or go as their code is replaced (needed's `minted_here(core, t)` as `true` in `rooted`; leaving's `undated`).
-- **Sync** (its own driver step, reading the engine's containers): sync's remnants (`moved_naming`, `relinked`), the record-blob face (issues/diverged-while-held.md), convergence's inputs first (notes/convergence-design.md). A unit's logging again is due when any verdict of the unit went due.
-  - **The record-blob face**: not reproduced now; its direction and the test it waits on are in issues/diverged-while-held.md.
+- **Sync** (its own driver step, reading the engine's containers): sync's remnants (`moved_naming`, `relinked`), convergence's inputs first (notes/convergence-design.md). A unit's logging again is due when any verdict of the unit went due.
 - **Timers** (built): no hand source. The memo clock's wake list (`Engine::clock_next`) is the engine's one timer, folded into osis/sync's node wake (`Node::next_wake`), the one runner; `Engine::timers_due` asks whether the clock turned a verdict of a table acting at a step's end (`Tables::moved`, the pend table's) and `tick` is a writer step at the wall clock. A memory snapshot falling owes a re-snapshot (`resnapshots::owe` at the flip). Blob waits wake nothing: a step ends whatever its work returned (`Engine::end_step`), so what a rollback left due is taken there (checked at each step's end). Left of it: the blob walks as reads of held blobs (`walks`' wait index, `check_walks`; a held blob is a stamped read, `Cipher::held`, `Engine::holds_blob`), the pend table's last hand index.
 - Small: issues/entry-carrier-unreleased.md; an n/10n test for may-write.
 - Design, after: plain things' class pulled on demand (issues/plain-class-per-thing.md).

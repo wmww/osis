@@ -402,6 +402,13 @@ impl Engine {
         Ok(Some(tids))
     }
 
+    /// Whether something here awaits record `t` and lacks it (spec/commits.md §4 Records;
+    /// `apply::awaits_record`): a record blob carrying it is kept and fetched whatever it carries
+    /// for its unit. A stamped read.
+    pub fn record_awaited(&self, t: &Tid) -> bool {
+        crate::apply::awaits_record(&self.core, t) && self.core.created(t).is_none()
+    }
+
     /// Whether blob `b` carries a record or thing lists kept loose here (its entry is kept as
     /// its carrier).
     pub fn carries_loose(&self, b: &BlobId) -> bool {

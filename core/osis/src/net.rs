@@ -491,12 +491,35 @@ struct Fabric {
     sooner: bool,
     /// The notifications the test expects (`ManualNet::expect`).
     expected: Vec<Expected>,
+    /// Holds armed (`ManualNet::hold`), by id, and the next id.
+    holds: BTreeMap<u64, HoldRule>,
+    next_hold: u64,
+    /// Per receiving end held back: the hold that stopped it, and the bytes sent to it since, in
+    /// order.
+    held: BTreeMap<(usize, ConnId), (u64, Vec<u8>)>,
     /// Per node thing, the place of the last notification checked.
     notified: BTreeMap<Tid, crate::CommitPos>,
 }
 
 /// A notification a test expects: of the node (its node thing) and the kind given.
 type Expected = Arc<dyn Fn(Tid, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync>;
+
+/// A message on its way, as a hold judges it (`ManualNet::hold`): sent by node `from` to node `to`.
+pub struct Sent<'a> {
+    /// The sender's place on the network.
+    pub from: usize,
+    /// The receiver's place on the network.
+    pub to: usize,
+    /// The message.
+    pub msg: &'a osis_proto::Msg,
+}
+
+/// What a hold stops at (`ManualNet::hold`).
+type HoldRule = Arc<dyn Fn(&Sent) -> bool + Send + Sync>;
+
+/// A hold armed (`ManualNet::hold`), for its `release`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hold(u64);
 
 /// Deliveries one `run` may make before it panics as a storm. At 0 nothing runs; at infinity a
 /// storm whose clock moves (wakes) hangs the test instead of failing it. A storm of costly ones
@@ -523,7 +546,7 @@ const MANUAL_HORIZON_MS: u64 = 3_600_000;
 impl ManualNet {
     /// A network whose nodes run on `clock` (give each node the same clock, `Knobs::clock`).
     pub fn new(clock: Arc<ManualClock>) -> ManualNet {
-        ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, standing: (0, Time(0)), sooner: false, expected: Vec::new(), notified: BTreeMap::new() })))
+        ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, standing: (0, Time(0)), sooner: false, expected: Vec::new(), notified: BTreeMap::new(), holds: BTreeMap::new(), next_hold: 0, held: BTreeMap::new() })))
     }
 
     /// Tests only: this network as it stands, on `clock` (a copy of its own), inside a world copy
@@ -551,6 +574,9 @@ impl ManualNet {
             sooner: f.sooner,
             expected: f.expected.clone(),
             notified: f.notified.clone(),
+            holds: f.holds.clone(),
+            next_hold: f.next_hold,
+            held: f.held.clone(),
         })))
     }
 
@@ -599,6 +625,36 @@ impl ManualNet {
     /// reply lost on the way.
     pub fn lose_next_bytes_to(&self, i: usize) {
         lock(&self.0).lose = Some(i);
+    }
+
+    /// Holds back each connection's traffic from the first message sent on it that `f` takes on:
+    /// that message and every one after it in that direction wait, as on a slow link (a
+    /// connection still delivers in order, spec/sync-transport.md §1), until `release`, while
+    /// every other connection goes on. A connection cut while held loses what it held. A
+    /// message sent before the hold is armed is never held.
+    pub fn hold(&self, f: impl Fn(&Sent) -> bool + Send + Sync + 'static) -> Hold {
+        let mut fb = lock(&self.0);
+        fb.next_hold += 1;
+        let id = fb.next_hold;
+        fb.holds.insert(id, Arc::new(f));
+        Hold(id)
+    }
+
+    /// Disarms hold `h` and delivers, next, what it held back, each connection in order.
+    pub fn release(&self, h: Hold) {
+        let mut f = lock(&self.0);
+        f.holds.remove(&h.0);
+        let ends: Vec<(usize, ConnId)> = f.held.iter().filter(|(_, (id, _))| *id == h.0).map(|(k, _)| *k).collect();
+        for (t, c) in ends {
+            if let Some((_, bytes)) = f.held.remove(&(t, c)) {
+                f.queue.push_back((t, Input::Bytes { conn: c, bytes }));
+            }
+        }
+    }
+
+    /// Messages held back now (`hold`), over every connection.
+    pub fn held(&self) -> usize {
+        lock(&self.0).held.values().map(|(_, b)| frames(b).len()).sum()
     }
 
     /// Connections that came up at node `i` so far.
@@ -769,10 +825,51 @@ impl Fabric {
     fn cut(&mut self, a: usize, c: ConnId) {
         if let Some((b, d)) = self.links.remove(&(a, c)) {
             self.links.remove(&(b, d));
+            self.held.remove(&(a, c));
+            self.held.remove(&(b, d));
             self.queue.push_back((a, Input::Closed { conn: c }));
             self.queue.push_back((b, Input::Closed { conn: d }));
         }
     }
+}
+
+impl Fabric {
+    /// Of `bytes` sent by node `from` to end (`to`, `c`), what goes now: all of it but where a
+    /// hold stops the connection (`ManualNet::hold`), whose held bytes take the rest.
+    fn hold_back(&mut self, from: usize, to: usize, c: ConnId, bytes: &[u8]) -> Vec<u8> {
+        if let Some((_, held)) = self.held.get_mut(&(to, c)) {
+            held.extend_from_slice(bytes);
+            return Vec::new();
+        }
+        if self.holds.is_empty() {
+            return bytes.to_vec();
+        }
+        // a session sends whole frames: the Hello decodes as no message
+        for (at, body) in frames(bytes) {
+            let Ok(msg) = osis_proto::Msg::decode(body) else { continue };
+            let sent = Sent { from, to, msg: &msg };
+            if let Some(id) = self.holds.iter().find(|(_, f)| f(&sent)).map(|(id, _)| *id) {
+                let (now, held) = bytes.split_at(at);
+                self.held.insert((to, c), (id, held.to_vec()));
+                return now.to_vec();
+            }
+        }
+        bytes.to_vec()
+    }
+}
+
+/// The frames of `bytes` (spec/wire.md §11.1), each where it starts and its body; a frame cut
+/// short ends them.
+fn frames(bytes: &[u8]) -> Vec<(usize, &[u8])> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(&[a, b, c, d]) = bytes.get(at..at + 4) {
+        let len = u32::from_be_bytes([a, b, c, d]) as usize;
+        let Some(body) = bytes.get(at + 4..at + 4 + len) else { break };
+        out.push((at, body));
+        at += 4 + len;
+    }
+    out
 }
 
 /// One node's `Links` on the fabric.
@@ -813,7 +910,10 @@ impl Links for FabricLinks<'_> {
         let total = f.sent.entry((self.node, conn)).or_default();
         *total += bytes.len() as u64;
         let total = *total;
-        f.queue.push_back((t, Input::Bytes { conn: c, bytes: bytes.to_vec() }));
+        let bytes = f.hold_back(self.node, t, c, bytes);
+        if !bytes.is_empty() {
+            f.queue.push_back((t, Input::Bytes { conn: c, bytes }));
+        }
         f.queue.push_back((self.node, Input::Taken { conn, bytes: total }));
     }
 
@@ -821,6 +921,8 @@ impl Links for FabricLinks<'_> {
         let f = &mut *self.f;
         if let Some((t, c)) = f.links.remove(&(self.node, conn)) {
             f.links.remove(&(t, c));
+            f.held.remove(&(t, c));
+            f.held.remove(&(self.node, conn));
             f.queue.push_back((t, Input::Closed { conn: c }));
         }
     }
