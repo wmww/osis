@@ -7,4 +7,4 @@ Spec and build are done (notes/opens-verdict-design.md; notes/sync-opens.md). Le
 - Judging is one function called at each input's change; a memo `Effects` key per record and P (notes/verdicts-design.md) is not built.
 - What a lost answer or a restore owes is built; what is left of it: issues/record-own-statements.md.
 - The record still writes the last verdict (`Open::whole`, `read_whole`, `service`) beside the proofs; only its level and listing positions are state.
-- The world driver's fork/regrant Interim stays until its failures are fixed (issues/regranted-on-a-fork.md: none of them traced to opens); then a full sweep. With the driver granting removed nodes again on things with no fork, `OSIS_FULL=1 promises_hold_of_any_history_plain` passes at its 160 seeds.
+- The world driver's fork/regrant Interim stays until its failures are fixed (issues/regranted-on-a-fork.md: untraced; whether opens is involved is open); then a full sweep. With the driver granting removed nodes again on things with no fork, `OSIS_FULL=1 promises_hold_of_any_history_plain` passes at its 160 seeds.
