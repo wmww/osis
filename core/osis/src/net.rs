@@ -641,7 +641,8 @@ impl ManualNet {
                 for c in &page.commits {
                     lock(&self.0).notified.insert(node, c.pos());
                     let Some(crate::Body::Held(Some(x))) = c.at(node, osis_schema::core_types::NOTIFICATION).map(|p| p.body) else { continue };
-                    let kind = x.kind.unwrap_or_else(|| panic!("manual net: node {node} notified a kind this build does not know: {}", x.message));
+                    assert!(x.kind.is_some(), "manual net: node {node} notified a kind this build does not know: {}", x.message);
+                    let Some(kind) = x.kind else { continue };
                     assert!(expected.iter().any(|e| e(node, &kind)), "manual net: node {node} notified {kind:?} unexpected ({}; {}): an honest run notifies nothing (`ManualNet::expect`)", x.message, x.details);
                 }
                 if !page.more {
