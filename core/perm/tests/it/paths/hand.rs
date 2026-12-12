@@ -127,6 +127,57 @@ fn descent_leaves_and_until() {
             w.set_until(z, 7);
             (w, vec![vec![g], vec![g, z]])
         }),
+        ("a_leave_one_lowering_lists_is_no_seed_of_a_later_one", || {
+            let (mut w, ..) = paired();
+            let leave = w.grant(X, 2, &[], A, X, Gone, &[]);
+            let h = w.grant(H, 6, &[], A, X, Gone, &[leave]);
+            let b = w.grant(B, 7, &[], A, X, Gone, &[]);
+            (w, vec![vec![], vec![h], vec![b], vec![h, b]])
+        }),
+        // A lowered party's backdated leave, then its honest leave after the lowering, then a
+        // removal listing neither.
+        ("a_lowered_then_removed_partys_leaves_undo_nothing_listed", || {
+            let (mut w, ..) = paired();
+            let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
+            let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
+            let r1 = w.grant(H, 6, &[], A, X, Write, &[out]);
+            w.grant(X, 7, &[], A, X, Read, &[]);
+            let r2 = w.grant(H, 9, &[], A, X, Gone, &[out]);
+            w.grant(X, 2, &[], A, X, Read, &[]);
+            (w, vec![vec![], vec![r1], vec![r2], vec![r1, r2]])
+        }),
+        // A leave of a holder thing's grant by a member through it, backdated before what its
+        // lowering lists.
+        ("a_members_leave_for_its_thing_undoes_nothing_its_lowering_lists", || {
+            let (mut w, ..) = paired();
+            w.grant(K, 1, &[], A2, X, Admin, &[]);
+            let g2 = w.grant(B, 1, &[A], T1, A2, Admin, &[]);
+            let gn = w.grant(K, 3, &[A2], T1, N6, Admin, &[]);
+            let r = w.grant(B, 6, &[A], T1, A2, Write, &[g2, gn]);
+            w.grant(X, 2, &[A2], T1, A2, Gone, &[]);
+            (w, vec![vec![], vec![r]])
+        }),
+        // Leaves after a fork: X removes H, H removes X unseen, then each leaves (agreement only).
+        ("a_leave_after_a_fork", || {
+            let (mut w, gx, gb) = paired();
+            let xh = w.grant(X, 5, &[], A, H, Gone, &[gx, gb]);
+            let hx = w.grant(H, 6, &[], A, X, Gone, &[]);
+            w.grant(X, 7, &[], A, X, Gone, &[]);
+            w.grant(H, 8, &[], A, H, Read, &[]);
+            (w, vec![vec![], vec![xh], vec![hx]])
+        }),
+        // A pressed trusted write beside a void one.
+        ("a_pressed_trusted_write_beside_a_void_one", || {
+            let mut w = account();
+            let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
+            let down = w.grant(X, 2, &[], A, H, Write, &[gx]);
+            let back = w.grant(X, 4, &[], A, H, Admin, &[]);
+            let r = w.grant(H, 6, &[], A, X, Write, &[down, back]);
+            w.grant(X, 3, &[], A, X, Gone, &[]);
+            let z = w.grant(Z, 9, &[], A, H, Gone, &[]);
+            w.set_until(z, 7);
+            (w, vec![vec![r], vec![r, z], vec![z]])
+        }),
         ("a_backdated_leave_shields_nothing_from_the_removal", || {
             let (mut w, ..) = paired();
             w.grant(X, 4, &[], A, Z, Admin, &[]);

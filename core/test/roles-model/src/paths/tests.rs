@@ -780,9 +780,9 @@ fn a_backdated_leave_undoes_nothing_the_removed_node_made() {
 /// A leave and a grant again in any order: B holds
 /// read (or write) on A and leaves; H, not listing the leave, grants B read again, lowers B to
 /// read or removes B. A self-removal needs of the grant it lowers only more than it leaves the
-/// holder (`LeaveNeed::Above`), so a grant again leaving B more takes it as no seed; a write the
-/// walk judges (one taking the grant down) drops it, whatever it leaves B, and one it does not
-/// judge leaves it: trusting H's write changes nothing and nothing is a fork. Control
+/// holder (`LeaveNeed::Above`), and a trusted write takes it as no seed where the walk applies
+/// it; a write the walk judges (one taking the grant down) drops it, whatever it leaves B, and
+/// one it does not judge leaves it: trusting H's write changes nothing and nothing is a fork. Control
 /// `-leave-admin` with `-leave-by-need`: each is a fork.
 #[test]
 fn a_leave_and_a_grant_again_in_any_order_are_no_fork() {
@@ -932,6 +932,84 @@ fn a_holder_raises_no_fork_by_a_part_past_its_withheld_leave() {
     w.grant(X, 2, &[], A, X, Gone, &[]);
     assert!(forks(&w, &Rules::fixed(), &View::all(&w)).is_empty());
     assert_eq!(fixed(&w, &[r]).applied, fixed(&w, &[]).applied);
+}
+
+/// A trusted write takes no self-removal of its grant as a seed where the walk applies it: X
+/// leaves A; H, having received the leave, removes X listing it; B, not having received it,
+/// removes X after. H's removal keeps the leave and B's takes nothing down, so the walk keeps it
+/// at every node: trusting B's removal changes nothing and nothing is a fork, an honest history.
+/// Control `-leave-by-need` (a leave is a seed by its need): B's removal is a fork.
+#[test]
+fn a_leave_one_lowering_lists_is_no_seed_of_a_later_one() {
+    let (mut w, ..) = paired();
+    let leave = w.grant(X, 2, &[], A, X, Gone, &[]);
+    let h = w.grant(H, 6, &[], A, X, Gone, &[leave]);
+    let b = w.grant(B, 7, &[], A, X, Gone, &[]);
+    for t in [&[][..], &[h], &[b], &[h, b]] {
+        let rd = fixed(&w, t);
+        assert!(rd.applied.contains(&leave) && forks(&w, &Rules::fixed(), &View::all(&w).trusting(t)).is_empty(), "{t:?} {rd:?}");
+    }
+    assert_eq!(forks(&w, &Rules { leave_by_list: false, ..Rules::fixed() }, &View::all(&w)), vec![b]);
+}
+
+/// Lowered then removed: H lowers X to write listing X's removal of N5, X leaves to read (after
+/// it, honestly, and backdated before the removal of N5), and H removes X listing neither leave.
+/// Each lowering drops the leaves before it it does not name: N5 stays removed at every node.
+/// Control `-leave-by-need`: before the removal, the backdated leave applies and N5 is back.
+#[test]
+fn a_lowered_then_removed_partys_leaves_undo_nothing_listed() {
+    let (mut w, ..) = paired();
+    let g5 = w.grant(H, 1, &[], A, N5, Admin, &[]);
+    let out = w.grant(X, 3, &[], A, N5, Gone, &[g5]);
+    let r1 = w.grant(H, 6, &[], A, X, Write, &[out]);
+    w.grant(X, 7, &[], A, X, Role::Read, &[]);
+    let r2 = w.grant(H, 9, &[], A, X, Gone, &[out]);
+    w.grant(X, 2, &[], A, X, Role::Read, &[]);
+    for t in [&[][..], &[r1], &[r2], &[r1, r2]] {
+        let rd = fixed(&w, t);
+        assert_eq!((rd.role(N5, A), rd.role(X, A)), (Gone, Gone), "{t:?}");
+    }
+    let by_need = judge(&w, &Rules { leave_by_list: false, ..Rules::fixed() }, &View::all(&w).without(&[r2]));
+    assert_eq!(by_need.role(N5, A), Admin);
+}
+
+/// A leave reached through a holder: X, an admin of A2, makes A2 leave T1, backdated before K's
+/// grant of N6 through [A2]; B lowers A2 on T1 to write listing K's grant. The lowering drops the
+/// unnamed leave: N6 keeps admin on T1. Control `-leave-by-need`: the leave applies, K's grant
+/// applies nowhere.
+#[test]
+fn a_members_leave_for_its_thing_undoes_nothing_its_lowering_lists() {
+    let (mut w, ..) = paired();
+    w.grant(K, 1, &[], A2, X, Admin, &[]);
+    let g2 = w.grant(B, 1, &[A], T1, A2, Admin, &[]);
+    let gn = w.grant(K, 3, &[A2], T1, N6, Admin, &[]);
+    let r = w.grant(B, 6, &[A], T1, A2, Write, &[g2, gn]);
+    w.grant(X, 2, &[A2], T1, A2, Gone, &[]);
+    for t in [&[][..], &[r]] {
+        let rd = fixed(&w, t);
+        assert_eq!((rd.role(N6, T1), rd.role(A2, T1)), (Admin, Write), "{t:?}");
+    }
+    let by_need = judge(&w, &Rules { leave_by_list: false, ..Rules::fixed() }, &View::all(&w));
+    assert_eq!(by_need.role(N6, T1), Gone);
+}
+
+/// A pressed trusted write beside a void one: the world of
+/// `a_failing_trusted_lowering_takes_the_leaves_it_does_not_name`, and Z, holding nothing,
+/// lowers H. Trusting both, Z's write is void and H's lowering, failing until it takes X's leave,
+/// applies: H holds admin, X write.
+#[test]
+fn a_pressed_trusted_write_beside_a_void_one() {
+    let mut w = account();
+    let gx = w.grant(H, 1, &[], A, X, Admin, &[]);
+    let down = w.grant(X, 2, &[], A, H, Write, &[gx]);
+    let back = w.grant(X, 4, &[], A, H, Admin, &[]);
+    let r = w.grant(H, 6, &[], A, X, Write, &[down, back]);
+    w.grant(X, 3, &[], A, X, Gone, &[]);
+    let z = w.grant(Z, 9, &[], A, H, Gone, &[]);
+    w.set_until(z, 7);
+    let rd = fixed(&w, &[r, z]);
+    assert!(rd.applied.contains(&r) && rd.void == Set::from([z]), "{rd:?}");
+    assert_eq!((rd.role(H, A), rd.role(X, A)), (Admin, Write));
 }
 
 // ---- The searches (properties: every roles-model gate selects them, and nothing else can move them) ----

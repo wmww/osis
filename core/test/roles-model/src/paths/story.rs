@@ -110,7 +110,8 @@ pub struct Setup {
     pub lowered: u8,
     /// 0: no RJ. 1: H grants RJ write at 1; RJ leaves A at 4, which H receives only at the
     /// settle; H grants RJ write again at 8 (a grant again over an unseen leave). 2: as 1, but H
-    /// lowers RJ to read at 8.
+    /// lowers RJ to read at 8. 3: H receives the leave at once and removes RJ at 8 listing it; B,
+    /// receiving it only at the settle, removes RJ at 9 (a lowering after one listing a leave).
     pub rejoin: u8,
 }
 
@@ -375,9 +376,18 @@ impl Sim {
             // RJ leaves, unseen by H until the settle; H grants it again, listing what it received
             m.put((H, 1, &[], A, grant(RJ, Role::Write)), 1, rng, false);
             let leave = m.put((RJ, 4, &[], A, grant(RJ, Role::None)), 4, rng, false);
-            m.recv[leave].insert(H, SETTLE);
+            if s.rejoin == 3 {
+                m.recv[leave].insert(H, 4);
+                m.recv[leave].insert(B, SETTLE);
+            } else {
+                m.recv[leave].insert(H, SETTLE);
+            }
             let f = list(&m.w.through((RJ, A), |i| m.got(i, H, 8)));
-            m.put((H, 8, &[], A, grant(RJ, if s.rejoin == 1 { Role::Write } else { Role::Read }).listing(f)), 8, rng, false);
+            m.put((H, 8, &[], A, grant(RJ, [Role::Write, Role::Read, Role::None][s.rejoin as usize - 1]).listing(f)), 8, rng, false);
+            if s.rejoin == 3 {
+                let f = list(&m.w.through((RJ, A), |i| m.got(i, B, 9)));
+                m.put((B, 9, &[], A, grant(RJ, Role::None).listing(f)), 9, rng, false);
+            }
         }
         let a2 = if s.x_a2 >= 3 { Role::Admin } else { Role::Write };
         if s.x_a2 > 0 {
@@ -1834,7 +1844,7 @@ fn check_world(m: &Sim, rules: &Rules, st: &mut Stats) {
         // RJ, granted again over its unseen leave, ends as H's last write sets it
         if s.rejoin > 0 && v.held.iter().any(|&i| w.commits[i].author == H && w.commits[i].ts == 8 && w.sets(i) == Some((RJ, A))) {
             st.count("rejoin");
-            let want = if s.rejoin == 1 { Role::Write } else { Role::Read };
+            let want = [Role::Write, Role::Read, Role::None][s.rejoin as usize - 1];
             if rd.role(RJ, A) != want {
                 st.fail("rejoin", m, format!("node {n}: RJ ends {:?} on A", rd.role(RJ, A)));
             }
@@ -2073,7 +2083,7 @@ pub fn random_world(i: u64, rules: &Rules) -> Sim {
         mint: rng.below(3) as u8,
         x_first: rng.below(4) == 0,
         lowered: rng.below(3) as u8,
-        rejoin: rng.below(3) as u8,
+        rejoin: rng.below(4) as u8,
     };
     let mut moves: Vec<Move> = (0..rng.below(5))
         .map(|_| {

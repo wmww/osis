@@ -56,9 +56,11 @@
 //!   it write (`first_applied`).
 //! - **Trust sets.** A trusted lowering R of grant h seeds D with the held grant-class commits
 //!   ordered before R whose path holds h, R's list does not name and whose need at h R's value
-//!   does not meet (`Rules::seeds_by_need`); of the trusted writes the settled walk does not
-//!   apply, those it does not apply with the others untrusted either are void (all of them where
-//!   none is: `Rules::void_alone`), lose their seeds, and the walk is redone.
+//!   does not meet (`Rules::seeds_by_need`), no self-removal of h; a trusted write the settled
+//!   walk does not apply also takes the self-removals of h it does not name and the walk is
+//!   redone (`Rules::leave_by_list`); of those still failing, those it does not apply with the
+//!   others untrusted either are void (all of them where none is: `Rules::void_alone`), lose
+//!   their seeds, and the walk is redone.
 //! - **Forks** (`forks`): a held explicit lowering of another holder's grant (no
 //!   self-removal or may-grant grant: `Candidates`), not trusted, whose trust changes the reading.
 //! - **May-grant and finalizes** (notes/write-path.md §1 G1 to G5). A grant carries a
@@ -275,9 +277,11 @@ pub struct Rules {
     /// What a self-removal needs of the grant it lowers (spec/validity.md §1.4).
     pub leave_need: LeaveNeed,
     /// A lowering of h judged in the walk puts in question every self-removal of h ordered
-    /// before it, whatever the leave's need (spec/validity.md §1.4): only its list keeps one.
-    /// False (control `-leave-by-need`): by the leave's need alone, so a lowered party's backdated
-    /// leave undoes what the list keeps.
+    /// before it, whatever the leave's need (spec/validity.md §1.4): only its list keeps one. A
+    /// trusted write takes one as a seed only where the walk fails it (§5.1). False (control
+    /// `-leave-by-need`): in question and a seed by the leave's need alone, so a lowered party's
+    /// backdated leave undoes what the list keeps, and a lowering after one that lists a leave
+    /// takes it as a seed: a fork in an honest history.
     pub leave_by_list: bool,
     /// A lowering whose own drops would take its authority is void: it does not apply and drops
     /// nothing (notes/write-path.md §1). False (control `-no-void`): it applies and drops.
@@ -403,10 +407,9 @@ pub struct Rules {
 pub enum LeaveNeed {
     /// The rule: more than its own value leaves the holder (a timed value leaves nothing), and
     /// it applies only where the grant meets that just before it (a leave of an absent grant,
-    /// or an unchanged rewrite, applies nothing). A trusted write leaving the holder more (a
-    /// grant again over a leave) takes it as no seed; one leaving no more (a removal over a
-    /// backdated leave) does. In the walk a judged lowering puts it in question whatever it
-    /// needs (`Rules::leave_by_list`).
+    /// or an unchanged rewrite, applies nothing). Under `Rules::leave_by_list` that is all it
+    /// decides; else a lowering leaving the holder no more puts it in question and takes it as a
+    /// seed, and one leaving more does neither.
     Above,
     /// Control `-leave-admin`: admin, as any write that is no may-grant grant or finalize, and it
     /// applies wherever it does not raise, so a grant again below admin over a leave takes it as
@@ -1602,10 +1605,10 @@ fn seeds_with(w: &World, rules: &Rules, v: &View, active: &Set, pressed: &Set) -
             // its value as `j` needs it (`Until::Plain`: as at its own `ts`)
             let a = if rules.until == Until::Plain { after } else { alive((*role, *until), w.commits[j].ts) };
             let n = || need(w, rules, j, h, true);
-            // (`leave_by_list`: a failing trusted write takes every self-removal of its grant it
-            // does not name, as the walk would judging it)
-            let pressed_leave = || rules.leave_by_list && pressed.contains(&r) && w.leave(j) && w.sets(j) == Some(h);
-            let unmet = || !rules.seeds_by_need || !n().met(a, grantable(a, *may_grant)) || pressed_leave();
+            // (`leave_by_list`: a self-removal of its grant only where it fails, every one it does
+            // not name, as the walk would judging it; the walk judges it where it applies)
+            let leave = rules.leave_by_list && w.leave(j) && w.sets(j) == Some(h) && !rest_of(w, rules, j).contains(&h);
+            let unmet = || if leave { pressed.contains(&r) } else { !rules.seeds_by_need || !n().met(a, grantable(a, *may_grant)) };
             let unfallen = rules.close == Close::Unfallen && w.closes(j).is_some();
             if w.grant_class(j) && w.key(j) < w.key(r) && w.cid(j) != w.cid(r) && rests_on(w, rules, j, h) && !exempt.contains(&j) && !unfallen && !w.in_frontier(r, j) && unmet() {
                 d.entry(j).or_insert(r);

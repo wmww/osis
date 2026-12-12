@@ -844,10 +844,11 @@ impl Walk {
     // ---- trust ----
 
     /// Whether `j` is a seed of trusted write `r` by itself (spec/validity.md §5.1 Seeds): of another commit,
-    /// ordered before it, resting on its hop, not named, its least need there not met.
+    /// ordered before it, resting on its hop, not named, its least need there not met; a
+    /// self-removal of its grant only where `r` is pressed (a walk failed it).
     fn seeds_alone(&self, r: Slot, j: Slot) -> bool {
         let (rt, jt) = (self.it(r), self.it(j));
-        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && ((rt.pressed && self.leave_of(j, rt.e)) || !self.need(j, rt.e, true).met(rt.after(), rt.after_grant()))
+        jt.key < rt.key && jt.id.0 != rt.id.0 && jt.rests_on(rt.e) && !self.listed(r, j) && if self.leave_of(j, rt.e) { rt.pressed } else { !self.need(j, rt.e, true).met(rt.after(), rt.after_grant()) }
     }
 
     /// Whether `j` is a self-removal of grant `e`.
