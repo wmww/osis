@@ -1121,7 +1121,7 @@ mod tests {
 
     // spec/sync-compaction.md §1 (trigger): a snapshot this node cannot write (a local error of
     // its own, not its store's) costs that aspect alone: the step weighs and compacts the aspects
-    // after it and does not fail, the failure is reported (`OwnWriteFailed`), and the failing one
+    // after it and does not fail, the failure is counted (`compact: snapshots failed`), and the failing one
     // is weighed again once what it holds doubles (`Trigger::failed`), not per body: n bodies
     // after the failure cost about log2 n weighings (each a state encode), at n and 10n; once
     // it may write, it compacts at the next weighing

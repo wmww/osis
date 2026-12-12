@@ -30,13 +30,11 @@ fn stamps<C>() -> Stamps {
     Stamps::of::<C>().restored()
 }
 
-/// A map, with each key the running transaction changed and its value before.
+/// A map, with each key the running transaction changed.
 #[derive(Clone)]
 pub struct JMap<K: Ord + Clone, V: Clone> {
     map: OrdMap<K, V>,
-    /// The map as the last committed transaction left it.
-    base: OrdMap<K, V>,
-    /// The keys changed since.
+    /// The keys changed since the last committed transaction.
     touched: OrdSet<K>,
     stamps: Stamps,
     /// Each key's run (`by_run`): a write stamps its run too, read by `run`.
@@ -56,7 +54,7 @@ struct Run(u64);
 
 impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> Default for JMap<K, V> {
     fn default() -> Self {
-        JMap { map: OrdMap::new(), base: OrdMap::new(), touched: OrdSet::new(), stamps: stamps::<Self>(), run: None, written: None, writes: 0 }
+        JMap { map: OrdMap::new(), touched: OrdSet::new(), stamps: stamps::<Self>(), run: None, written: None, writes: 0 }
     }
 }
 
@@ -149,10 +147,6 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> JMap<K, V> {
     pub fn removals(&self) -> osis_base::memo::Removals<K> {
         self.stamps.removals()
     }
-    /// What the running transaction changed, each key with its value before it.
-    pub fn before(&self) -> BTreeMap<&K, Option<&V>> {
-        self.touched.iter().map(|k| (k, self.base.get(k))).collect()
-    }
     /// The value to change in place.
     pub fn get_mut(&mut self, k: &K) -> Option<&mut V> {
         if !self.map.contains_key(k) {
@@ -204,7 +198,6 @@ impl<K: Ord + Clone + Hash + Send + Sync + 'static, V: Clone> Indexed for JMap<K
         if let Some(w) = &mut self.written {
             w.extend(touched.iter().cloned());
         }
-        self.base = self.map.clone();
     }
     fn writes(&self) -> u64 {
         self.writes
@@ -661,9 +654,8 @@ mod tests {
     }
 
     // notes/engine.md, Atomic steps. What the running transaction changed
-    // (the persisted index's input): each key with its value at the last commit, a key changed
-    // and changed back included; a commit forgets them; a set map's elements with whether each
-    // was in.
+    // (the persisted index's input): each key, a key changed and changed back included; a commit
+    // forgets them; a set map's elements with whether each was in.
     #[test]
     fn what_a_transaction_changed() {
         let mut m: JMap<u8, u8> = JMap::default();
@@ -674,7 +666,7 @@ mod tests {
         m.remove(&2);
         m.insert(3, 3);
         m.remove(&3);
-        assert_eq!(m.before(), BTreeMap::from([(&1, Some(&1)), (&2, Some(&2)), (&3, None)]));
+        assert_eq!(m.logged(), vec![1, 2, 3]);
         m.commit();
         assert!(!m.changed());
         let mut s: JSetMap<u8, u8> = JSetMap::default();

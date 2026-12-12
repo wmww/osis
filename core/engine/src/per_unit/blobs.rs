@@ -608,12 +608,6 @@ impl Engine {
         self.core.ix.closure.holds(t)
     }
 
-    /// Whether this node holds thing `t` whole: its content applies here (spec/commits.md §4
-    /// Outside the node closure).
-    pub fn held_whole(&self, t: &Tid) -> bool {
-        crate::retention::needed::whole(&self.core, t)
-    }
-
     /// What a held blob's sealed section of thing `t` awaits to open again (store `Follow`):
     /// whether this node opens `t`'s sections whole (`section_opens`), and `t`'s read secrets
     /// while it opens them at all (whole, or for a record it lacks).
@@ -702,8 +696,8 @@ impl Engine {
     /// their own thing's unit, which read fetches as missing once this node may hold it.
     /// Invariant: no part taken from a copy gives a node anything of a thing it cannot read now.
     /// Content is left out here; a role-class part is taken because each is judged as it is used:
-    /// `secrets.0` boxes by `rotation::may_take_role` as they open; `roles.0`, `keys.0`,
-    /// `listing.0` and `account.0` are certificate material.
+    /// `secrets.0` boxes by `rotation::may_take_role` as they open; `roles.0`, `keys.0`
+    /// and `actor.0` are certificate material.
     pub fn copy_stale(&self, g: &Tid, c: &CommitBlob) -> BTreeSet<usize> {
         let thing = *g;
         let h = &c.header;

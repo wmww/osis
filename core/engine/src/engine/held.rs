@@ -209,12 +209,6 @@ impl Held {
         walk(from, |t, s| s.extend(self.created(t).and_then(CreationRecord::mint_admin).into_iter().chain(self.holders_of(t).copied())))
     }
 
-    /// `from` and everything below them by record links: the things whose record chains hold
-    /// them.
-    pub fn below(&self, from: &BTreeSet<Tid>) -> BTreeSet<Tid> {
-        walk(from, |t, s| s.extend(self.mint_admin_of(t)))
-    }
-
     /// Who named whom on `t` with `role` or above, as (author, holder), of any validity and whatever
     /// followed, by grant writes.
     fn named_with(&self, t: &Tid, role: Role) -> impl Iterator<Item = (Tid, Tid)> {

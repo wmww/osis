@@ -351,19 +351,6 @@ impl Dials {
         }
     }
 
-    /// Every dial peer and hint goes (the modules start again: they are offered afresh).
-    pub fn forget_peers(&mut self) {
-        self.nodes.clear();
-        for (s, addrs) in std::mem::take(&mut self.by_sync) {
-            for (_, a) in addrs.iter() {
-                self.withdraw(&Why::Sync(s), &a.key);
-            }
-        }
-        for a in std::mem::take(&mut self.hinted) {
-            self.withdraw(&Why::Hint, &a.key);
-        }
-    }
-
     /// The configured addresses are now `addrs`.
     pub fn configure(&mut self, addrs: &[Address], now: Mono) {
         if self.configured == addrs {

@@ -834,22 +834,10 @@ impl Engine {
         self.core.ix.commits.removals()
     }
 
-    /// A cursor over the commits this node comes to pend from now on (`memo::Feed`).
-    pub fn pending_feed(&self) -> osis_base::memo::Feed<CommitId> {
-        self.core.ix.pending.feed()
-    }
-
     /// A cursor over the commits this node stops pending from now on (`memo::Removals`): its
     /// pending copy forgotten, or held.
     pub fn unpending_feed(&self) -> osis_base::memo::Removals<CommitId> {
         self.core.ix.pending.removals()
-    }
-
-    /// A cursor over the blobs this node stops noting from now on (`memo::Removals`):
-    /// `blob_commit` names nothing for one (its commit forgotten other than with lost access,
-    /// or the blob opened again bad).
-    pub fn unnoted_feed(&self) -> osis_base::memo::Removals<BlobId> {
-        self.core.ix.blob_parts.removals()
     }
 
     /// A cursor over the blobs this node comes to open or seal from now on (`blob_commit` names

@@ -2580,9 +2580,6 @@ pub(crate) fn load(tx: &mut Tx<'_>, rebuild: bool) -> Result<Option<Vec<(Tid, os
             // reads from the index or not at all (a rebuild holds none to end)
             "keys.0" => {}
             "secrets.0" => {}
-            // seeds are judged by D's epochs established, known only once loaded: the open
-            // takes them up after (`Engine::take_account`), a reload keeps those held
-            "account.0" => {}
             _ => atomic::observe_state(tx, &tid, &ak)?,
         }
     }

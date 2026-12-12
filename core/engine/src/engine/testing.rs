@@ -11,9 +11,6 @@ use std::collections::{BTreeMap, BTreeSet};
 #[doc(hidden)]
 pub struct HeldBody {
     pub id: CommitId,
-    /// Its commit's purge author (`View::purge_author`).
-    pub purge_author: Option<Tid>,
-    pub ts: osis_base::Ts,
     pub valid: bool,
     pub value: Option<osis_base::Value>,
 }
@@ -374,30 +371,29 @@ impl Engine {
     }
 
     /// A page of `n` held bodies of `(tid, ak)` by `(ts, ID)`, read as a history read would:
-    /// `skip` from the newest or the oldest end, each with its author, its `ts`, its validity
-    /// and its value (tests).
+    /// `skip` from the newest or the oldest end, each with its validity and value (tests).
     #[doc(hidden)]
     pub fn body_page(&mut self, tid: &Tid, ak: &Ak, newest: bool, skip: usize, n: usize) -> Result<Vec<HeldBody>> {
         let k = (*tid, ak.clone());
         let set = self.core.ix.by_aspect.get(&k);
-        let page: Vec<(osis_base::Ts, CommitId)> = match set {
-            Some(s) if newest => s.iter().rev().skip(skip).take(n).copied().collect(),
-            Some(s) => s.iter().skip(skip).take(n).copied().collect(),
+        let page: Vec<CommitId> = match set {
+            Some(s) if newest => s.iter().rev().skip(skip).take(n).map(|(_, c)| *c).collect(),
+            Some(s) => s.iter().skip(skip).take(n).map(|(_, c)| *c).collect(),
             None => Vec::new(),
         };
         let (tid, ak) = (*tid, ak.clone());
         self.run(|tx| {
             let mut out = Vec::new();
-            for (ts, c) in &page {
+            for c in &page {
                 let Some(m) = tx.core.ix.commits.get(c) else { continue };
                 let Some(ai) = m.aspect(&tid, &ak) else { continue };
-                let (purge_author, valid) = (Some(m.view.purge_author), m.valid_at(ai));
+                let valid = m.valid_at(ai);
                 let mut v = None;
                 crate::apply::each_held_piece(tx, c, ai, &mut |_, f| {
                     v = f.read();
                     Ok(())
                 })?;
-                out.push(HeldBody { id: *c, purge_author, ts: *ts, valid, value: v });
+                out.push(HeldBody { id: *c, valid, value: v });
             }
             Ok(out)
         })

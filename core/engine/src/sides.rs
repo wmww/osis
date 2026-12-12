@@ -298,7 +298,7 @@ const SIDES_MAX: usize = 64;
 /// what depends on exclusion (heads, keys taken in, lineage, gives) comes from one trial switch
 /// per side (`Engine::trial_sides`). Both run over the same sides: the trust assignments of the
 /// forks reaching the thing (`State::forks_reaching`). Every question is asked of all of a
-/// thing's readings at once (`Engine::view_*`, `Engine::unit_head`, `Engine::store_deletes`), so
+/// thing's readings at once (`Engine::unit_head`, `Engine::store_deletes`), so
 /// no path judges a listed thing by one reading.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Readings {

@@ -186,12 +186,6 @@ pub struct LoweringScope {
     pub content: BTreeMap<Tid, BTreeSet<Tid>>,
 }
 
-impl LoweringScope {
-    pub fn is_empty(&self) -> bool {
-        self.roles.is_empty() && self.content.is_empty()
-    }
-}
-
 /// What lowering the grants `grants` (holder, target) puts in question (spec/validity.md §1.7
 /// Frontier): every commit with a part resting on one of them. Of those held, their authors and
 /// the things they write (a grant-class part by its path, a delta along it:

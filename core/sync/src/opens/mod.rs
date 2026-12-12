@@ -1356,13 +1356,6 @@ impl Opens {
         out
     }
 
-    /// A restart: the things the engine holds the kept unit of as a reader, judged again at the
-    /// next `founding`.
-    pub fn founded_before(&mut self, ts: Vec<Tid>) {
-        self.founding_touched.extend(ts.iter().map(|t| Unit::kept(*t)));
-        self.founded.extend(ts);
-    }
-
     /// The sources of S: each record in memory holding S as a member, whether or not a
     /// connection holds it (a record kept nowhere: its connection). Stamped per S: a take or
     /// release moves nothing of it.
