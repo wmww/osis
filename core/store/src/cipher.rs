@@ -106,7 +106,7 @@ pub trait CipherStore: Send + Any {
         Ok(())
     }
     /// The engine makes blob `id` (`len` bytes long) again whenever asked (a commit blob from its
-    /// seal, notes/slim-design.md B): the store keeps no bytes of it but those the engine holds,
+    /// seal, notes/engine-store.md, Blob seals): the store keeps no bytes of it but those the engine holds,
     /// and counts it held. Applied after the engine's store commits. A store of blobs only keeps
     /// its bytes.
     fn made(&mut self, id: &BlobId, len: u64, memory: bool) -> Result<(), Error> {

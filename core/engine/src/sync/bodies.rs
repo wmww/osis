@@ -309,7 +309,7 @@ fn remove_row(tx: &mut Tx<'_>, b: &BlobId, row: &BlobOf) -> Result<()> {
 }
 
 /// Blob `b` (noted as `row`) made again, byte for byte, from its seal and the commit as held now
-/// (its record's parts and its pending copy's; notes/slim-design.md B). `None`: no seal (not a
+/// (its record's parts and its pending copy's; notes/engine-store.md, Blob seals). `None`: no seal (not a
 /// commit blob, or none kept), or the commit as held does not give `b`.
 pub(crate) fn regenerate_in(tx: &mut Tx<'_>, b: &BlobId, row: &BlobOf) -> Result<Option<Vec<u8>>> {
     let Some(seal) = row.seal.clone() else { return Ok(None) };

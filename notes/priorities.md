@@ -40,7 +40,7 @@ Questions for Tess are issues tagged `tess-call` (`grep -l tess-call issues/*.md
 - tools/policy.py reads untracked files (a stale untracked generated test map in a reused worktree failed two gates): it should judge tracked files only (`git ls-files`).
 
 ## Later
-Grants without history through holders (issues/history-less-grant.md); the leaks that block nothing (issues/keys-strict-model-leaks.md), each fixed where a practical way appears; slimmer things (notes/slim-design.md, notes/thing-cost.md); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).
+Grants without history through holders (issues/history-less-grant.md); the leaks that block nothing (issues/keys-strict-model-leaks.md), each fixed where a practical way appears; slimmer things (notes/thing-cost.md, Open); what the model promises and the build lacks (issues/zero-growth.md, issues/addenda-gaps.md).
 
 ## Not to build
 - A role or relation giving one thing standing to find another, and a request/accept exchange for first contact.

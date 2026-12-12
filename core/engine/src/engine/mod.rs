@@ -4045,7 +4045,7 @@ impl Drop for Engine {
         if r.is_ok() {
             let r = self.check_walks(true);
             assert!(matches!(r, Ok(()) | Err(Error::Store(_))), "blob waits at the end of history: {:?}", r.err());
-            // every held blob with a seal is made again byte for byte (notes/slim-design.md B)
+            // every held blob with a seal is made again byte for byte (notes/engine-store.md, Blob seals)
             let (_, failed) = self.check_seals();
             assert!(failed.is_empty(), "held blobs not made again from their seals at the end of history:\n{}", failed.join("\n"));
             // every strip due is written in the transaction that makes it due

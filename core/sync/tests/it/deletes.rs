@@ -525,7 +525,7 @@ fn make_held(w: &mut World) -> Tid {
     })
 }
 
-// notes/slim-design.md B (one stored form per commit): every commit blob a node holds with a seal
+// notes/engine-store.md, Blob seals: every commit blob a node holds with a seal
 // is made again byte for byte from its seal and the commit as held: its own fresh encryptions,
 // blobs others sealed, a section it cannot open (kept as it came), and a strip's rewrite. Node
 // 0's commit writes A, B and C; node 1 reads A and C, node 2 C alone; node 1 purges A's part and
@@ -567,7 +567,7 @@ fn every_held_blob_is_made_again_from_its_seal() {
     }
 }
 
-// notes/slim-design.md B (one stored form per commit): a node keeps no bytes of a blob it makes
+// notes/engine-store.md, Blob seals: a node keeps no bytes of a blob it makes
 // again from its seal, and serves it byte for byte; once it cannot make it (access lost, the
 // commit forgotten) the entries it keeps have their bytes again. Node 2 writes thing 0, node 1
 // keeps it in a blind store: each commit blob node 2 holds with a seal has no bytes in its store and is made
@@ -717,7 +717,7 @@ fn a_minting_stripped_before_a_siblings_fetch_reaches_the_sibling() {
     assert_eq!(w.engine(2).get(&t, &value_ak()).unwrap(), Some(Value::Str("v1".into())));
 }
 
-// notes/slim-design.md B (one stored form per commit), spec/sync-store.md §5 (Across units): node 2 loses power at each durable write in turn, while it writes a commit (its blob's
+// notes/engine-store.md, Blob seals, spec/sync-store.md §5 (Across units): node 2 loses power at each durable write in turn, while it writes a commit (its blob's
 // bytes go once its seal is durable) and while node 0 lowers it to keeping S in a blind store (its commits
 // lost, their blobs' bytes kept again), and restarts in place. Every entry it keeps then has its
 // blob's bytes, kept or made again, and every seal makes its blob. Fails if a crash between the

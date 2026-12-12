@@ -78,7 +78,7 @@ Compare old and new code by instruction counts, never wall time. Usage is in eac
 - `tools/pertest.py`: every default test or module alone; compare against the last profile (under `/home/ai/osis-profiles/`) to catch a storm that landed passing.
 - A test comparing work per round sets `memo::check_effects(false)` and `memo::prune_removals(false)` on its thread: neither a debug comparison nor a removal-stamp prune (amortized over the removals of many rounds) then lands in one round.
 - osis-crdt `seq_wire::RUN_RECORDS` (tests only, per thread): the records the run decoder made before coalescing.
-- osis-sync `growth::today_table` (what a make costs, notes/slim-design.md) and `growth::probe_counts` (what grows per round, by arm).
+- osis-sync `growth::today_table` (what a make costs, notes/thing-cost.md) and `growth::probe_counts` (what grows per round, by arm).
 
 ## Default-test cost
 Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where time goes: issues/test-time.md. Only less work shortens the default tests. Measured not to help: oracles from kept copies, harness threads at 1, opt-level 2. Patterns that keep a test cheap: shared setups copied per case; a size bound checked at its real constant with a cheap fixture; a rare case drawn on purpose; debug checks that compare, never recompute; smaller data where the property is relative.

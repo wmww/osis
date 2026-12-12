@@ -391,7 +391,7 @@ fn a_stripping_blob_carrying_a_missing_part_gives_it() {
     assert!(!e.blob_gives_missing(&purged).unwrap(), "the purged part alone gives nothing");
 }
 
-// notes/slim-design.md B (one stored form per commit): a seal is kept only where it makes its
+// notes/engine-store.md, Blob seals: a seal is kept only where it makes its
 // blob again from the commit as held. Peer 0 seals a blob of its commit; the
 // same opening noted for another blob of the commit (framed otherwise: other signatures, another
 // prefix) keeps no seal, so its bytes stay; the seal of the true blob makes it byte for byte.

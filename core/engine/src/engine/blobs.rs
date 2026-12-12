@@ -137,7 +137,7 @@ impl<'a> Cipher<'a> {
     }
 
     /// The engine makes blob `id` (`len` bytes; `memory`: a memory commit's) again from now on, from
-    /// its seal (notes/slim-design.md B): the store's bytes of it go once the engine's store
+    /// its seal (notes/engine-store.md, Blob seals): the store's bytes of it go once the engine's store
     /// committed (`CipherStore::made`).
     pub fn made(&mut self, id: &BlobId, len: u64, memory: bool) {
         self.stamps.wrote(id, false);

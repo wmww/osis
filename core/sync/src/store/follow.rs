@@ -149,7 +149,7 @@ struct Carriers {
 }
 
 /// Blob `b`'s bytes held here: made again by the engine where it keeps the blob's seal
-/// (`Engine::regenerate`, notes/slim-design.md B), else as the store keeps them. The one way sync
+/// (`Engine::regenerate`, notes/engine-store.md, Blob seals), else as the store keeps them. The one way sync
 /// reads a blob's bytes.
 pub fn blob_bytes(engine: &mut Engine, store: &Store, b: &BlobId) -> Result<Option<Vec<u8>>> {
     if let Some(v) = engine.regenerate(b).local()? {

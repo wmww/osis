@@ -1412,7 +1412,7 @@ fn same_frames_per_make((n, (fp, _)): (&Frames, (u64, u64)), (n10, (fp10, after1
     }
 }
 
-// spec/sync-store.md §5 (Across units: a commit blob held as what makes it again), notes/slim-design.md B
+// spec/sync-store.md §5 (Across units: a commit blob held as what makes it again), notes/engine-store.md, Blob seals
 // (a part leaving the record keeps its section in the seal), notes/test-scale.md Scale: a make's
 // commit writes the thing's value and A's `holds.0` part; a compaction snapshot of A's `holds.0`
 // covers that part, which leaves the record, while the value stays live. Over 10 makes after 3,
@@ -1463,7 +1463,7 @@ fn an_actor(e: &mut osis_engine::Engine, a: Tid) {
     .unwrap();
 }
 
-/// One unit of notes/slim-design.md's Today table in a world of its own (`World::new(0)`,
+/// One unit of notes/thing-cost.md's Over real sync table in a world of its own (`World::new(0)`,
 /// `add_node`, `pair(0)`): three warm-up makes by `make`, then per make over 10, A's `holds.0`
 /// compactions included. Printed: frames each way (count, bytes, by kind), stored rows at the
 /// minting node (node 0) and the second node (node 1), engine local rows (`local_census`: no index
@@ -1504,11 +1504,11 @@ fn today_row(name: &str, mut make: impl FnMut(&mut World) -> Box<dyn FnMut(&mut 
     }
 }
 
-// notes/test-scale.md Scale; notes/slim-design.md, Today.
+// notes/test-scale.md Scale; notes/thing-cost.md, Over real sync.
 // What a make with derived epochs, a 1-byte change and a make with random epochs cost per make over real sync
 // (`today_row`), so a slimming job and its base are each one run.
 #[test]
-#[ignore = "by hand: prints notes/slim-design.md's Today table (three worlds)"]
+#[ignore = "by hand: prints notes/thing-cost.md's Over real sync table (three worlds)"]
 fn today_table() {
     today_row("one thing, one small value, alone", |_| Box::new(a_thing));
     today_row("a 1-byte change on one thing", |w| {

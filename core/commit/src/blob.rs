@@ -591,7 +591,7 @@ pub struct Opened {
 }
 
 /// One section of a commit blob as the node holding the blob keeps it, to make the blob again
-/// byte for byte from the commit as held (`regenerate`; notes/slim-design.md B).
+/// byte for byte from the commit as held (`regenerate`; notes/engine-store.md, Blob seals).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum SectionSeal {
     /// A section whose parts the commit as held carries: its list, chain, nonce and section key;
