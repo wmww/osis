@@ -417,6 +417,66 @@ fn a_sync_holder_takes_the_sync_secret_in_any_order() {
     }
 }
 
+// spec/keys.md §15 Lost access: a holder lowered and still reading holds what a node only ever
+// given the lower role does: no secret of a role above it, live or loaded afresh. Peer 0 lowers
+// peer 1 from admin to write and from write to read on `g`, directly or through `p`, an actor
+// peer 1 is admin of: peer 1 keeps the lower role's secrets and drops those above it. Fails with
+// every role's secrets kept while it reads (`may_hold` by read alone), or with a lowering still
+// reading judged a loss by the time alone (`held_need`).
+#[test]
+fn a_holder_lowered_drops_the_secrets_above_its_role() {
+    for (from, to) in [(Role::Admin, Role::Write), (Role::Write, Role::Read)] {
+        for through in [false, true] {
+            let what = format!("{from:?} to {to:?}, through {through}");
+            let mut lp = synced(2);
+            let b = lp.peers[1].engine.tid();
+            let g = target_thing(&mut lp, 0);
+            let holder = if through { sealable_actor(&mut lp, 1) } else { b };
+            lp.sync_all().unwrap();
+            lp.grant_through(0, g, holder, &grant(from));
+            lp.sync_all().unwrap();
+            assert!(holds_role(&lp, 1, g, from), "{what}: granted, it holds {from:?}'s secrets");
+            lp.peers[0].engine.lower(&g, &Lowering { holder, new: Some(grant(to)), retain: None }).unwrap();
+            lp.sync_all().unwrap();
+            // as node-sync's drop does: due, by no `until`
+            assert!(lp.peers[1].engine.lost_due(&g).unwrap(), "{what}: its drop is due");
+            lp.peers[1].engine.drop_lost_secrets().unwrap();
+            lp.sync_all().unwrap();
+            assert_eq!(lp.peers[1].engine.role_on(&g).unwrap(), Some(to), "{what}");
+            assert!(holds_role(&lp, 1, g, to), "{what}: it keeps {to:?}'s secrets");
+            assert!(!holds_role(&lp, 1, g, from), "{what}: it holds {from:?}'s secrets");
+            lp.peers[1].engine.check_index();
+        }
+    }
+}
+
+/// Whether peer `i` holds a secret of `g`'s role `r`, for reading only or not.
+fn holds_role(lp: &LocalPeer, i: usize, g: Tid, r: Role) -> bool {
+    lp.peers[i].engine.epochs(&g).is_some_and(|e| e.role(r).epochs().any(|(_, x)| x.secret.is_some()))
+}
+
+// spec/keys.md §15 Lost access (What a drop took comes back only by a box applied valid): admin
+// peer 1 rotates admin on `g` while peer 0, not having seen it, lowers it to write. Its rotation
+// is invalid and boxes it the new admin secret, given for reading only: the drop takes it, and
+// neither the next reading of `g`'s invalid parts nor a load gives it back. Fails with the
+// invalid box left unsealed (`seal_invalid` in `drop_above`).
+#[test]
+fn a_lowered_admins_own_invalid_rotation_gives_back_nothing() {
+    let mut lp = synced(2);
+    let b = lp.peers[1].engine.tid();
+    let g = target_thing(&mut lp, 0);
+    lp.grant_through(0, g, b, &grant(Role::Admin));
+    lp.sync_all().unwrap();
+    rotate_random(&mut lp, 1, g, &BTreeSet::from([Role::Admin]));
+    lp.peers[0].engine.lower(&g, &Lowering { holder: b, new: Some(grant(Role::Write)), retain: None }).unwrap();
+    lp.sync_all().unwrap();
+    lp.peers[1].engine.drop_lost_secrets().unwrap();
+    lp.sync_all().unwrap();
+    assert_eq!(lp.peers[1].engine.role_on(&g).unwrap(), Some(Role::Write));
+    assert!(!holds_role(&lp, 1, g, Role::Admin), "it holds admin secrets");
+    lp.peers[1].engine.check_index();
+}
+
 /// A step of an arrival-order history (`Arrival::play`): peer `by` grants N read, removes N, or
 /// rotates read and write boxing A, B, M and N; a sync between two peers.
 #[derive(Clone, Copy, Debug)]

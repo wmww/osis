@@ -1591,6 +1591,28 @@ fn a_reader_lowered_to_sync_holds_what_a_blind_store_does() {
 }
 
 // promise: removed-never-held
+// An admin lowered to write, and a writer lowered to read, hold what a node only ever given the
+// lower role does: no secret of the role above it.
+#[test]
+fn a_holder_lowered_holds_what_one_given_the_lower_role_does() {
+    for (from, to) in [(Role::Admin, Role::Write), (Role::Write, Role::Read)] {
+        let mut w = World::new(45, 3);
+        let t = w.mint(0).unwrap();
+        w.share(0, t, 1, Role::Write).unwrap();
+        w.share(0, t, 2, from).unwrap();
+        w.write(0, t, 0).unwrap();
+        w.write(2, t, 1).unwrap();
+        w.quiet();
+        w.db(0).set_role(t, w.party(2), Some(to), osis::SetRoleOpts::default()).unwrap();
+        w.log.roles.entry(t).or_default().insert(2, to);
+        w.write(0, t, 0).unwrap();
+        w.quiet();
+        w.check();
+        assert_eq!(w.removed_never_held(), 1, "{from:?} to {to:?}");
+    }
+}
+
+// promise: removed-never-held
 // A reader that leaves holds what a node never given a role there does.
 #[test]
 #[ignore = "issues/removed-holds-what-never-held-lacks.md"]

@@ -213,18 +213,18 @@ pub(crate) fn readable(core: &crate::engine::State, a: &Tid) -> bool {
     holds_at(core, a, Role::Read)
 }
 
-/// Whether the node's roles on `a` now give it secrets there (spec/keys.md §15 Lost access: a node
-/// holds no secret of a thing it cannot read): every role's, reading `a`; none else.
-fn may_hold(core: &crate::engine::State, a: &Tid) -> bool {
-    readable(core, a)
+/// Whether the node's roles on `a` now give it `a`'s secrets of role `r` (spec/keys.md §15 No
+/// secret taken back): sync and read's at read, write's and admin's each at that role.
+fn may_hold(core: &crate::engine::State, a: &Tid, r: Role) -> bool {
+    holds_at(core, a, r.max(Role::Read))
 }
 
 /// Whether a box may give this node `a`'s secret of role `r` (spec/keys.md §15 No secret
-/// taken back): every role's where its roles give them (`may_hold`), the sync secret where
-/// they give only sync. Every applied box is opened by this rule (`Core::ingest_view`), so no
+/// taken back): where its roles give it (`may_hold`), the sync secret where they give only
+/// sync. Every applied box is opened by this rule (`Core::ingest_view`), so no
 /// box gives back what the trigger dropped.
 pub(crate) fn may_take_role(core: &crate::engine::State, a: &Tid, r: Role) -> bool {
-    may_hold(core, a) || r == Role::Sync && holds_sync(core, a)
+    may_hold(core, a, r) || r == Role::Sync && holds_sync(core, a)
 }
 
 /// Whether the node may derive `a`'s secret of role `r` from its mint admin's (spec/keys.md
@@ -239,7 +239,7 @@ pub(crate) fn may_take_role(core: &crate::engine::State, a: &Tid, r: Role) -> bo
 /// lost-access drop (`content_unread`).
 pub(crate) fn may_derive(core: &State, a: &Tid, r: Role) -> bool {
     let Some(on) = core.timelines().on(a) else { return true };
-    held_role(core, a) >= Some(if r == Role::Sync { Role::Sync } else { Role::Read }) || may_take_role(core, a, r) || core.ix.held_wait.iter().any(|c| on.grants().role_commit(c).is_some())
+    held_role(core, a) >= Some(if r == Role::Sync { Role::Sync } else { r.max(Role::Read) }) || may_take_role(core, a, r) || core.ix.held_wait.iter().any(|c| on.grants().role_commit(c).is_some())
 }
 
 /// Whether the node holds secrets of `a` no current role of its there covers (lost access): a
@@ -273,7 +273,7 @@ fn over_held(tx: &mut Tx<'_>, a: &Tid) -> Result<bool> {
         return Ok(true);
     }
     let Some(e) = core.ix.secrets.get(a) else { return Ok(false) };
-    if ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any() && !holds_at(core, a, Role::Read)) {
+    if ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any() && !may_hold(core, a, *r)) {
         return Ok(true);
     }
     let held: Vec<osis_crypto::Epoch> = e.role(Role::Sync).held().map(|(k, _)| k).collect();
@@ -341,11 +341,13 @@ pub(super) fn lost_by_time(core: &Core, a: &Tid) -> bool {
     role(&core.tid()) || core.link_keys.keys().any(role)
 }
 
-/// The role giving what the node holds of `a`: read for read secrets (a lowering to sync with
-/// times ahead is no loss by time), sync for a sync-only holder.
+/// The role giving what the node holds of `a` (`may_hold`): the highest whose secrets it holds,
+/// read for content (a lowering to sync with times ahead is no loss by time), sync for a
+/// sync-only holder.
 fn held_need(core: &Core, a: &Tid) -> Role {
-    let reads = core.ix.secrets.get(a).is_some_and(|e| ROLES.iter().any(|r| *r != Role::Sync && e.role(*r).holds_any())) || crate::retention::needed::holds_content(core, a);
-    if reads { Role::Read } else { Role::Sync }
+    let held = core.ix.secrets.get(a).and_then(|e| ROLES.iter().copied().filter(|r| *r != Role::Sync && e.role(*r).holds_any()).max()).map(|r| r.max(Role::Read));
+    let content = crate::retention::needed::holds_content(core, a).then_some(Role::Read);
+    held.max(content).unwrap_or(Role::Sync)
 }
 
 /// Whether `a`'s grants as held, counted or not (`held_role`), give the node less than it holds
@@ -558,11 +560,16 @@ pub(crate) fn without_frozen(core: &Core, blob: osis_commit::CommitBlob) -> osis
 
 /// Drops the secrets of `lost` things (a notification each) and forgets what only they read; keeps
 /// what the rules keep, and erases the held copies (minus `dropped`, the user's) nothing keeps
-/// now. `rejudge`: a role commit may have changed what the held copies hang on.
+/// now; of those it still reads, only the secrets above its role (`drop_above`). `rejudge`: a
+/// role commit may have changed what the held copies hang on.
 fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) -> Result<Vec<Tid>> {
+    let (lowered, lost): (Vec<Tid>, Vec<Tid>) = lost.into_iter().partition(|a| readable(tx.core, a));
+    for a in &lowered {
+        drop_above(tx, a)?;
+    }
     let lost = with_unread_below(tx.core, lost);
     if lost.is_empty() && dropped.is_empty() && !(rejudge && !tx.core.ix.kept.is_empty()) {
-        return Ok(lost);
+        return Ok(lowered);
     }
     tx.core.touch();
     // a copy re-granted is a holder's again once a secret came too: with none, a loss would not be
@@ -589,8 +596,6 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
     let lost: Vec<Tid> = lost.into_iter().chain(gone).collect();
     let held: BTreeMap<Tid, u64> = lost.iter().filter_map(|a| Some((*a, tx.core.ix.secrets.get(a)?.read.held().map(|(e, _)| e.n()).max()?))).collect();
     for a in &lost {
-        let sources: BTreeSet<osis_base::CommitId> = tx.core.ix.secrets.get(a).into_iter().flat_map(|e| ROLES.iter().flat_map(|r| e.role(*r).epochs().flat_map(|(_, i)| i.sources().map(|u| u.commit)).collect::<Vec<_>>())).collect();
-        crate::apply::keys::seal_invalid(tx, a, &sources)?;
         if tx.core.holds_sync_alone(a) {
             osis_base::costs::count("lost access: sync secrets alone dropped", 1);
         }
@@ -610,6 +615,8 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
             }
         }
         let sync = sync.filter(|r| r.holds_any());
+        let took: Vec<Role> = ROLES.into_iter().filter(|r| *r != Role::Sync || sync.is_none()).collect();
+        crate::apply::keys::seal_invalid(tx, a, &took)?;
         #[cfg(debug_assertions)]
         osis_base::trace::note(|| {
             let went = tx.core.ix.secrets.get(a).map_or("none".into(), |e| secrets_brief(e, sync.is_some()));
@@ -657,7 +664,26 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
             crate::apply::observe_state(tx, a, &ak)?;
         }
     }
-    Ok(lost)
+    Ok(lost.into_iter().chain(lowered).collect())
+}
+
+/// Lowered on `a` and still reading it: the secrets of each role above its own go, as a node
+/// granted only its role now holds none (spec/keys.md §15 Lost access); its content stays.
+/// Invariant: what the drop took comes back only by a box applied valid while its roles give
+/// that role (`may_take_role`); the invalid boxes that gave it for reading are sealed
+/// (`seal_invalid`), as at a loss of read access.
+fn drop_above(tx: &mut Tx<'_>, a: &Tid) -> Result<()> {
+    let Some(mut e) = tx.core.ix.secrets.get(a).cloned() else { return Ok(()) };
+    tx.core.touch();
+    let above: Vec<Role> = [Role::Write, Role::Admin].into_iter().filter(|q| !may_hold(tx.core, a, *q)).collect();
+    crate::apply::keys::seal_invalid(tx, a, &above)?;
+    for q in above {
+        *e.role_mut(q) = e.role(q).listed_only();
+    }
+    #[cfg(debug_assertions)]
+    osis_base::trace::note(|| format!("lowered on {a}: secrets above its role dropped"));
+    tx.core.ix.secrets.insert(*a, e);
+    Ok(())
 }
 
 /// `lost` and each thing minted below one of them, transitively, that the node does not read now

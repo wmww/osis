@@ -94,15 +94,20 @@ impl World {
                     self.grant(a, u, x, r, osis::GrantOpts::default()).unwrap();
                 }
             }
+            twins.push((j, x, things.clone()));
+        }
+        // its grants reach every holder before it redeems
+        self.quiet();
+        for (j, x, _) in twins.clone() {
             let held: Vec<Tid> = self.log.held.iter().filter(|(_, i)| *i == j).map(|(u, _)| *u).filter(|u| !self.log.forks.contains_key(u)).collect();
             for u in held {
-                // a node given no role redeems no locator (no holder answers it): it holds the
-                // thing by its strong alone, as one written into its node thing
-                // by a locator of a node holding a role there, as `j`'s was
-                let by = self.log.roles.get(&u).into_iter().flatten().map(|(i, _)| *i).find(|i| *i != j && self.log.held.contains(&(u, *i)) && self.nodes[*i].db.is_some());
+                // by a locator of a node holding a role there, as `j`'s was; a twin given no role
+                // there (no other admin could grant it) redeems none, no holder answering it
+                let given = role(self, &u, x);
+                let by = self.log.roles.get(&u).into_iter().flatten().find(|(i, r)| **i != j && **i != x && Some(**r) >= given.map(|g| g.min(Role::Read)) && self.log.held.contains(&(u, **i)) && self.nodes[**i].db.is_some()).map(|(i, _)| *i);
                 // one it cannot dial (or holding no role, which no holder answers) it holds by its
                 // strong alone, as one written into its node thing
-                if !by.filter(|_| role(self, &u, j).is_some()).is_some_and(|i| self.hand(i, u, x).is_ok()) {
+                if !by.filter(|_| given.is_some()).is_some_and(|i| self.hand(i, u, x).is_ok()) {
                     let me = self.party(x);
                     // a strong to a thing it holds no role on names a thing it does not hold
                     self.expect(x, move |k| matches!(k, osis::internals::core_types::NotificationKind::NotHeld(n) if n.target.0 == u));
@@ -110,7 +115,6 @@ impl World {
                     self.log.held.insert((u, x));
                 }
             }
-            twins.push((j, x, things.clone()));
         }
         self.quiet();
         for (j, x, things) in twins {
@@ -126,7 +130,8 @@ impl World {
     /// Node `j`, which lost a role on `t` (`what` says how), holds of `t` exactly what node `x`,
     /// never given it, does (`Held`), `x`'s things in `twins` read as the node's.
     pub fn holds_alike(&self, j: usize, x: usize, t: Tid, twins: &[(Tid, Tid)], what: &str) {
-        let twins: Vec<(Tid, Tid)> = twins.iter().copied().chain([(self.party(x), self.party(j))]).collect();
+        // the twin and the node swap names: where the node still holds a role both are holders
+        let twins: Vec<(Tid, Tid)> = twins.iter().copied().chain([(self.party(x), self.party(j)), (self.party(j), self.party(x))]).collect();
         let (mine, twin) = (self.held_of(j, t, &[]), self.held_of(x, t, &twins));
         if mine != twin {
             panic!("removed-never-held: {what} holds unlike its twin (node {x}), never given more:\n{}", self.unlike(j, x, &mine, &twin));
