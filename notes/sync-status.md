@@ -23,7 +23,7 @@ As read's (notes/sync-read.md, State): what status follows of a peer is the reco
 - Own commits come by pair (`Engine::own_feed`, each pair read as it stands with `own_has`), so one more own commit costs one pair, never the S's set.
 
 ## Stranded
-The rule is mod.rs's (`judge_strandings`: heard out and the engine's word, the report from `Engine::stranded`). The judgement reads the engine's word first and S's sources only where it could strand S, so a reconnect judges no other S. `SyncStatus::stranded` is that or unread's stranded.
+The rule is mod.rs's (`judge_strandings`: first judged at heard out with the engine's word, the report from `Engine::stranded`; it lasts while the engine's word does). The judgement reads the engine's word first and S's sources only where it could strand S, so a reconnect judges no other S. A first judgement takes a pass place and wants a pass after it (`unsettled`); `strandings` (all judged) drives the Stranded messages, the settled ones status, waits and the notification. `SyncStatus::stranded` is settled or unread's stranded; `settling` keeps `synced` false meanwhile.
 
 ## Caught up and passes
 - **Caught up**: streams' `caught_since(conn, s)` gives the place (`Streams::pull_seq`) of the Pull the last reply answered, so a Pull answered moves only the passes. Two stamped parts: the connection's (`caught`, `SN_rearm`) and S's (`busy` per (connection, S), notes/sync-streams.md, Reports and caught up). One unit's traffic moves only its own key, so a commit judges one S's stranding, not every S shared on the connections its stream crosses. `track` keeps both: O(members busy there and events logged since its last read of the log).
