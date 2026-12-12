@@ -132,13 +132,16 @@ impl World {
 
     /// Whether read epoch `e` of forked thing `t` was made on the other side from node `i`'s:
     /// its rotator, as any node holding it valid records, stood on the other side when it
-    /// rotated it (`Log::rotated_on`, else where it stands now, or, lowered on a side since, that
-    /// side: `Log::side_removed`, which leaves it nothing to rotate); none held at the fork was. The
+    /// rotated it (`Log::rotated_on`, else where it stands now); none held at the fork was. A node
+    /// lowered or removed on its side since (`Log::side_removed`) stands on that side still: it
+    /// takes no side's role change after, and rotates nothing there. The
     /// one epoch a write may wait on at quiet (spec/keys.md §9 Taken in for writes): its side takes in nothing made knowing
     /// the lowering it defeats (spec/validity.md §5.4, the node's own writes included), nor a
     /// rotation by the party it removed.
     fn other_sides(&self, i: usize, t: &Tid, e: &osis::internals::crypto::Epoch) -> bool {
-        let Some(mine) = self.log.sides.get(t).and_then(|s| s.get(&i)) else { return false };
+        let Some(sides) = self.log.sides.get(t) else { return false };
+        let stood = |j: usize| sides.get(&j).or_else(|| self.log.side_removed.get(&(*t, j)));
+        let Some(mine) = stood(i) else { return false };
         match self.log.rotated_on.get(&(*t, *e)) {
             Some(None) => return false,
             Some(Some(side)) => return side != mine,
@@ -150,7 +153,6 @@ impl World {
             .filter_map(|n| n.db.as_ref())
             .flat_map(|db| osis::internals::with_engine(db, |x| x.epochs(t).and_then(|v| v.read.get(e).map(|info| info.rotations.keys().filter_map(|c| x.header(c).map(|h| h.author)).collect::<Vec<_>>())).unwrap_or_default()))
             .collect();
-        let stood = |j: usize| self.log.sides[t].get(&j).or_else(|| self.log.side_removed.get(&(*t, j)));
         (0..self.nodes.len()).any(|j| authors.contains(&self.party(j)) && stood(j).is_some_and(|s| s != mine))
     }
 }
