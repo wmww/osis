@@ -22,7 +22,7 @@
 
 ## Copied worlds
 A setup many tests share is built once per process and each test gets an exact in-memory copy that goes on as the original would (same next commit IDs, rng draws, connections, memo hits). Reopening stores is not a copy.
-- Adding one: `LocalPeer::cached(key, ..)`, `LocalPeer::cached_world`, or `osis_base::copying::cached` (its module doc).
+- Adding one: `LocalPeer::cached(key, ..)`, `LocalPeer::cached_world`, or `osis_base::copying::cached` (its module doc). osis's world (`World::copy`) copies each node with `internals::test_copy_node` on a copy of its `ManualNet` (`ManualNet::test_copy`), its store with `internals::test_copy_store`; watchers are not copied.
 - Hooks are test-only (`Engine::test_copy`, `Store::test_copy`, `NodeRng::test_copy`, `Peer::copy`, `LocalPeer::copy`); policy.py keeps them out of product code, since two live copies are one node twice. `World::probe(i, input)` steps a node outside the network. Commit listeners are not copied.
 - **A test passing fresh and failing on a cached setup** has found a copy that is not its original: rerun it fresh before suspecting the edit. A copy's gap may be a state a product path also reaches (a rollback): check before fixing only the copy.
 

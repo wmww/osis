@@ -526,6 +526,34 @@ impl ManualNet {
         ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, standing: (0, Time(0)), sooner: false, expected: Vec::new(), notified: BTreeMap::new() })))
     }
 
+    /// Tests only: this network as it stands, on `clock` (a copy of its own), inside a world copy
+    /// (`osis_base::copying`; notes/test-harnesses.md, Copied worlds): its queue, connections,
+    /// wakes and expectations, no node bound yet (`internals::test_copy_node` binds each copy at
+    /// its original's place).
+    #[doc(hidden)]
+    pub fn test_copy(&self, clock: Arc<ManualClock>) -> ManualNet {
+        let f = lock(&self.0);
+        ManualNet(Arc::new(Mutex::new(Fabric {
+            clock,
+            nodes: f.nodes.iter().map(|n| (None, n.1)).collect(),
+            queue: f.queue.clone(),
+            wakes: f.wakes.clone(),
+            links: f.links.clone(),
+            sent: f.sent.clone(),
+            accepted: f.accepted,
+            offline: f.offline.clone(),
+            sockets: f.sockets.clone(),
+            main: f.main.clone(),
+            lose: f.lose,
+            ups: f.ups.clone(),
+            deliveries: f.deliveries,
+            standing: f.standing,
+            sooner: f.sooner,
+            expected: f.expected.clone(),
+            notified: f.notified.clone(),
+        })))
+    }
+
     /// A new node's place (`Osis::start`).
     pub(crate) fn join(&self) -> usize {
         let mut f = lock(&self.0);

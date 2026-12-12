@@ -59,7 +59,7 @@ impl Node {
 }
 
 /// What the world did, as the checks read it: roles by grant, and every write's value.
-#[derive(Default, Debug)]
+#[derive(Clone, Default, Debug)]
 pub struct Log {
     /// Each thing and the node that minted it (its admin, the only one changing its roles).
     pub things: Vec<(Tid, usize)>,
@@ -167,16 +167,40 @@ const BACK_MS: u64 = osis::internals::REDIAL_MS;
 
 impl World {
     /// `n` nodes, each a contact of every other (`strangers`, then `contact` both ways for each
-    /// pair).
+    /// pair): a copy of the one built once per process (`copy`).
     pub fn new(seed: u64, n: usize) -> World {
-        let mut w = World::strangers(seed, n);
-        for i in 0..n {
-            for j in (0..n).filter(|j| *j != i) {
-                w.contact(i, j).unwrap();
+        let build = || {
+            let mut w = World::strangers(seed, n);
+            for i in 0..n {
+                for j in (0..n).filter(|j| *j != i) {
+                    w.contact(i, j).unwrap();
+                }
             }
-        }
-        w.run();
-        w
+            w.run();
+            w
+        };
+        osis::internals::base::copying::cached(&format!("osis world {seed} {n}"), build, |w| w.copy())
+    }
+
+    /// An exact copy sharing nothing with this world (notes/test-harnesses.md, Copied worlds): it
+    /// goes on as this one would.
+    pub fn copy(&self) -> World {
+        let clock = Arc::new(self.clock.copy());
+        osis::internals::base::copying::copying(|| {
+            let net = self.net.test_copy(clock.clone());
+            let nodes = self
+                .nodes
+                .iter()
+                .map(|n| {
+                    let skew = Arc::new(AtomicI64::new(n.skew.load(Ordering::Relaxed)));
+                    let c: Arc<dyn Clock> = Arc::new(Skewed { base: clock.clone(), skew: skew.clone() });
+                    let store = osis::internals::test_copy_store(&n.store);
+                    let db = n.db.as_ref().map(|db| osis::internals::test_copy_node(db, &net, c).expect("node copy"));
+                    Node { db, store, faults: n.faults.test_copy(), skew, seed: n.seed, fab: n.fab, party: n.party, online: n.online }
+                })
+                .collect();
+            World { clock, net, nodes, log: self.log.clone(), homes: self.homes.clone(), joined: self.joined, back: self.back.clone(), lossy: self.lossy }
+        })
     }
 
     /// `n` nodes, each listening, each with a home it publishes where it is dialed on; no node a

@@ -78,6 +78,10 @@ impl ManualClock {
     pub fn new(start: Time) -> ManualClock {
         ManualClock { wall: AtomicU64::new(start.0), mono: AtomicU64::new(start.0), tick: AtomicU64::new(0) }
     }
+    /// A clock reading as this one does now, moving on its own from here (a world copy's).
+    pub fn copy(&self) -> ManualClock {
+        ManualClock { wall: AtomicU64::new(self.wall.load(Ordering::SeqCst)), mono: AtomicU64::new(self.mono.load(Ordering::SeqCst)), tick: AtomicU64::new(self.tick()) }
+    }
     /// From now on each wall reading moves both clocks on by `ms` after it.
     pub fn ticking(&self, ms: u64) {
         self.tick.store(ms, Ordering::SeqCst);

@@ -11,7 +11,7 @@ use std::collections::BTreeSet;
 // holder reads alike, also one that restarted meanwhile, and lists the key written twice once.
 #[test]
 fn writes_made_apart_read_alike_once_exchanged() {
-    let mut w = World::new(0, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -34,7 +34,7 @@ fn writes_made_apart_read_alike_once_exchanged() {
 // though the reader was offline when it was removed.
 #[test]
 fn a_removed_reader_reads_nothing_written_after() {
-    let mut w = World::new(1, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -56,7 +56,7 @@ fn a_removed_reader_reads_nothing_written_after() {
 // was away for the overwrite and returns.
 #[test]
 fn a_value_written_over_stays_gone() {
-    let mut w = World::new(2, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     let old = w.write(1, t, 0).unwrap();
@@ -77,7 +77,7 @@ fn a_value_written_over_stays_gone() {
 // (spec/validity.md §2.1: a cut taking down a re-grant answers its grant's earlier cuts).
 #[test]
 fn a_write_granted_again_stays_once_its_writer_is_lowered() {
-    let mut w = World::new(3, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(1).unwrap();
     let old = w.write(1, t, 0).unwrap();
     w.share(1, t, 0, Role::Write).unwrap();
@@ -103,7 +103,7 @@ fn a_write_granted_again_stays_once_its_writer_is_lowered() {
 // write until their clocks reach it, and meanwhile their own writes reach everyone at once.
 #[test]
 fn a_clock_far_ahead_delays_only_its_own_writes() {
-    let mut w = World::new(3, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -124,7 +124,7 @@ fn a_clock_far_ahead_delays_only_its_own_writes() {
 // nothing of it; neither may write.
 #[test]
 fn a_reader_reads_through_a_node_keeping_it_in_a_blind_store() {
-    let mut w = World::new(4, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Sync).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -150,7 +150,7 @@ fn a_reader_reads_through_a_node_keeping_it_in_a_blind_store() {
 // blocked planted off); with the departure's alone off, the blind store receives nothing new.
 #[test]
 fn a_reader_lowered_to_sync_opens_nothing_written_after() {
-    let mut w = World::new(6, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -180,7 +180,7 @@ fn a_reader_lowered_to_sync_opens_nothing_written_after() {
 // kept value and never the purged one (spec/crypto.md, Deleted stays deleted).
 #[test]
 fn a_purged_value_is_recovered_from_no_device() {
-    let mut w = World::new(31, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -214,7 +214,7 @@ fn a_purged_value_is_recovered_from_no_device() {
 // write reaches the others.
 #[test]
 fn a_write_outlives_a_power_loss_and_converges() {
-    let mut w = World::new(5, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.online(1, false);
@@ -234,7 +234,7 @@ fn a_write_outlives_a_power_loss_and_converges() {
 fn a_device_failing_mid_exchange_closes_its_node_and_converges() {
     use osis::internals::Fault;
     for (n, fault) in [(0, Fault::Crash), (1, Fault::Fail), (2, Fault::Unsynced)] {
-        let mut w = World::new(5, 2);
+        let mut w = World::new(28, 2);
         let t = w.mint(0).unwrap();
         w.share(0, t, 1, Role::Write).unwrap();
         let v = w.write(0, t, 0).unwrap();
@@ -283,7 +283,7 @@ fn promises_hold_of_any_history_plain() {
 // current value again.
 #[test]
 fn a_reader_granted_again_reads_by_a_locator() {
-    let mut w = World::new(9, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(1).unwrap();
     let v = w.write(1, t, 0).unwrap();
     w.share(1, t, 0, Role::Read).unwrap();
@@ -300,7 +300,7 @@ fn a_reader_granted_again_reads_by_a_locator() {
 // had read. Once the removal arrives, no other node reads that write or the cleared value.
 #[test]
 fn a_removal_and_a_clear_bind_every_node_receiving_them() {
-    let mut w = World::new(11, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -323,7 +323,7 @@ fn a_removal_and_a_clear_bind_every_node_receiving_them() {
 // from node 0, redeems node 0's locator of u at once (`ManualNet::drive`: no simulated time).
 #[test]
 fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
-    let mut w = World::new(31, 2);
+    let mut w = World::new(28, 2);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     w.share(0, t, 1, Role::Sync).unwrap();
     w.grant(0, u, 1, Role::Read, GrantOpts::default()).unwrap();
@@ -340,7 +340,7 @@ fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
 // joins it there until the connection stalls).
 #[test]
 fn an_admin_back_from_removing_away_is_synced_within_a_redial() {
-    let mut w = World::new(12, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
     w.share(0, t, 2, Role::Write).unwrap();
@@ -359,7 +359,7 @@ fn an_admin_back_from_removing_away_is_synced_within_a_redial() {
 // node could hold it in the thing unit, which the store follows for its role entries alone.
 #[test]
 fn a_writer_is_synced_on_a_thing_only_a_blind_store_also_holds() {
-    let mut w = World::new(12, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Sync).unwrap();
     w.quiet();
@@ -374,7 +374,7 @@ fn a_writer_is_synced_on_a_thing_only_a_blind_store_also_holds() {
 // lowers a writer to sync; once its peers are reached, each reads what was done.
 #[test]
 fn every_operation_completes_with_no_peer_online() {
-    let mut w = World::new(12, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
     w.share(0, t, 2, Role::Write).unwrap();
@@ -403,7 +403,7 @@ fn every_operation_completes_with_no_peer_online() {
 // The admin that minted a thing goes away for good; its writers keep syncing with each other.
 #[test]
 fn writers_sync_with_their_admin_gone() {
-    let mut w = World::new(13, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Write).unwrap();
@@ -422,7 +422,7 @@ fn writers_sync_with_their_admin_gone() {
 // again a value it moved past; at quiet both read alike.
 #[test]
 fn lost_messages_cost_no_wrong_view() {
-    let mut w = World::new(14, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.quiet();
@@ -465,7 +465,7 @@ fn lost_messages_cost_no_wrong_view() {
 // own role, it may not grant.
 #[test]
 fn a_holder_may_grant_up_to_its_own_role() {
-    let mut w = World::new(15, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     let v = w.write(0, t, 0).unwrap();
     w.grant(0, t, 1, Role::Read, GrantOpts { may_grant: true, ..Default::default() }).unwrap();
@@ -485,7 +485,7 @@ fn a_holder_may_grant_up_to_its_own_role() {
 // reads what node 1 writes under it (spec/keys.md §14 Re-seal; fails with re-seals off).
 #[test]
 fn a_grant_raced_by_a_rotation_reads_once_resealed() {
-    let mut w = World::new(16, 4);
+    let mut w = World::new(28, 4);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Admin).unwrap();
     w.share(0, t, 3, Role::Read).unwrap();
@@ -538,7 +538,7 @@ fn a_removed_writers_commits_leave_no_blind_stranger_pending() {
 // thing it starts holding later join then.
 #[test]
 fn a_commit_on_several_things_applies_whole() {
-    let mut w = World::new(20, 3);
+    let mut w = World::new(28, 3);
     let ts: Vec<Tid> = (0..3).map(|_| w.mint(0).unwrap()).collect();
     for &t in &ts {
         w.share(0, t, 1, Role::Read).unwrap();
@@ -569,7 +569,7 @@ fn a_commit_on_several_things_applies_whole() {
 // was removed from at none, though a reader held the commit before the removal arrived.
 #[test]
 fn a_removal_from_one_thing_takes_only_that_part() {
-    let mut w = World::new(21, 3);
+    let mut w = World::new(28, 3);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     for x in [t, u] {
         w.share(0, x, 1, Role::Write).unwrap();
@@ -605,7 +605,7 @@ fn refer(w: &World, i: usize, t: Tid, to: Option<Value>) {
 // of roles through things.)
 #[test]
 fn a_strong_holds_its_target_and_a_weak_nothing() {
-    let mut w = World::new(22, 2);
+    let mut w = World::new(28, 2);
     let me = w.party(0);
     // t holds a role, so an actor: minted as `mint` does, logged by hand
     let (t, u) = crate::common::TestWrites::commit_with(w.db(0), |x| {
@@ -647,7 +647,7 @@ fn a_strong_holds_its_target_and_a_weak_nothing() {
 #[test]
 #[ignore = "issues/granted-strong-target-unfound.md"]
 fn repro_a_strong_to_a_granted_thing_syncs_it() {
-    let mut w = World::new(29, 2);
+    let mut w = World::new(28, 2);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     w.share(0, t, 1, Role::Read).unwrap();
     w.grant(0, u, 1, Role::Read, GrantOpts::default()).unwrap();
@@ -674,7 +674,7 @@ fn typed(w: &World, i: usize, ak: &str) -> osis::DynamicAspectKey {
 // at its key shows only what was written into it.
 #[test]
 fn nested_edits_merge_and_a_removed_entry_stays_gone() {
-    let mut w = World::new(23, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     let m = typed(&w, 0, "w:m.0");
@@ -705,7 +705,7 @@ fn nested_edits_merge_and_a_removed_entry_stays_gone() {
 // a further write arrives through a node that restarted (ephemeral data is never stored).
 #[test]
 fn ephemeral_writes_converge() {
-    let mut w = World::new(25, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -732,7 +732,7 @@ fn ephemeral_writes_converge() {
 #[test]
 fn delivery_order_decides_no_read() {
     let play = |order: usize| {
-        let mut w = World::new(24, 3);
+        let mut w = World::new(28, 3);
         let t = w.mint(0).unwrap();
         w.share(0, t, 1, Role::Write).unwrap();
         w.share(0, t, 2, Role::Write).unwrap();
@@ -776,7 +776,7 @@ fn delivery_order_decides_no_read() {
 // each thing, shared once they meet, reads as the node that minted it wrote it.
 #[test]
 fn things_minted_apart_at_once_are_distinct() {
-    let mut w = World::new(26, 3);
+    let mut w = World::new(28, 3);
     for i in 0..3 {
         w.online(i, false);
     }
@@ -1101,7 +1101,7 @@ fn a_reader_removed_and_granted_again_keeps_dialing_by_its_locator() {
 // still wants, and reads once the granter is back.
 #[test]
 fn a_node_hearing_only_its_removal_dials_on_for_the_grant_behind_it() {
-    let mut w = World::strangers(4, 3);
+    let mut w = World::strangers(4, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.online(0, false);
@@ -1261,7 +1261,7 @@ fn mint_unlogged(w: &World, i: usize, actor: bool) -> Tid {
 // holds nothing but the public's read.
 #[test]
 fn a_role_through_things_is_the_least_of_each_chain() {
-    let mut w = World::new(30, 3);
+    let mut w = World::new(28, 3);
     let t = mint_unlogged(&w, 0, false);
     let (g, h) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
     w.log.things.extend([(g, 0), (h, 0)]);
@@ -1310,7 +1310,7 @@ fn a_role_through_things_is_the_least_of_each_chain() {
 // nothing of u's roster.
 #[test]
 fn a_blind_store_learns_neither_roster_nor_content() {
-    let mut w = World::new(31, 3);
+    let mut w = World::new(28, 3);
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     w.share(0, t, 1, Role::Sync).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -1336,7 +1336,7 @@ fn a_blind_store_learns_neither_roster_nor_content() {
 // nothing of t again. Node 2 holds a strong to t with no role: it holds t as a stub, reading nothing.
 #[test]
 fn a_strong_decides_what_syncs_and_a_role_only_how() {
-    let mut w = World::new(32, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.grant(0, t, 1, Role::Read, GrantOpts::default()).unwrap();
     let a = w.write(0, t, 0).unwrap();
@@ -1399,7 +1399,7 @@ fn data_of_a_schema_a_node_lacks_syncs_through_it() {
 // until it holds the write; synced again once it does.
 #[test]
 fn status_says_what_is_true_now() {
-    let mut w = World::new(34, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
     w.quiet();
@@ -1429,7 +1429,7 @@ fn status_says_what_is_true_now() {
 // none of the writes replaced, though they reached it.
 #[test]
 fn history_is_listed_only_where_retention_keeps_it() {
-    let mut w = World::new(35, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -1464,7 +1464,16 @@ fn history_is_listed_only_where_retention_keeps_it() {
 // its own side.
 #[test]
 fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
-    let mut w = World::new(36, 3);
+    both_lowerings_at_once(World::new(36, 3));
+}
+
+#[test]
+#[ignore = "issues/pending-bystander-told-lost.md"]
+fn repro_a_node_holding_both_lowerings_at_once_is_told_no_loss() {
+    both_lowerings_at_once(World::new(28, 3));
+}
+
+fn both_lowerings_at_once(mut w: World) {
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Admin).unwrap();
     let v = w.write(0, t, 0).unwrap();
@@ -1492,7 +1501,7 @@ fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
 // in a's fork gives it back.
 #[test]
 fn what_a_pending_actor_holds_a_role_on_is_pending() {
-    let mut w = World::new(38, 3);
+    let mut w = World::new(28, 3);
     let a = w.mint(0).unwrap();
     w.db(0).set_actor(a, true).unwrap();
     w.share(0, a, 1, Role::Admin).unwrap();
@@ -1520,7 +1529,7 @@ fn what_a_pending_actor_holds_a_role_on_is_pending() {
 // holds nothing pending and reads on.
 #[test]
 fn a_leave_and_a_grant_again_leave_readers_reading() {
-    let mut w = World::new(42, 3);
+    let mut w = World::new(28, 3);
     // t: node 0 grants again after the leave; u: node 0 lowers node 1 not having received it
     let (t, u) = (w.mint(0).unwrap(), w.mint(0).unwrap());
     for (x, r) in [(t, Role::Read), (u, Role::Write)] {
@@ -1554,7 +1563,7 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
 // which node 2 reads by its own grant, is not pending there.
 #[test]
 fn what_a_pending_actor_was_removed_from_is_not_pending() {
-    let mut w = World::new(38, 3);
+    let mut w = World::new(28, 3);
     let a = w.mint(0).unwrap();
     w.db(0).set_actor(a, true).unwrap();
     w.share(0, a, 1, Role::Admin).unwrap();
@@ -1579,7 +1588,7 @@ fn what_a_pending_actor_was_removed_from_is_not_pending() {
 #[test]
 #[ignore = "issues/fork-ends-when-a-party-is-removed-everywhere.md"]
 fn a_fork_ends_once_a_party_is_removed_on_every_side() {
-    let mut w = World::new(37, 4);
+    let mut w = World::new(28, 4);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Admin).unwrap();
     w.share(0, t, 2, Role::Admin).unwrap();
@@ -1620,7 +1629,7 @@ fn a_second_locator_of_a_held_thing_is_dialed() {
 // past `MAX_BLOB`: it is refused whole, and no node reads any of it (spec/overview.md, Commits).
 #[test]
 fn a_commit_past_the_blob_bound_is_refused_whole() {
-    let mut w = World::new(41, 2);
+    let mut w = World::new(28, 2);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Read).unwrap();
     let keys: Vec<_> = (0..72).map(|i| crate::common::untyped(&format!("w:big{i}.0"))).collect();
@@ -1639,7 +1648,7 @@ fn a_commit_past_the_blob_bound_is_refused_whole() {
 #[test]
 #[ignore = "issues/removed-holds-what-never-held-lacks.md"]
 fn a_removed_reader_holds_what_a_node_never_granted_does() {
-    let mut w = World::new(40, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -1657,7 +1666,7 @@ fn a_removed_reader_holds_what_a_node_never_granted_does() {
 // A reader lowered to sync holds what a node only ever given sync does.
 #[test]
 fn a_reader_lowered_to_sync_holds_what_a_blind_store_does() {
-    let mut w = World::new(41, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -1677,7 +1686,7 @@ fn a_reader_lowered_to_sync_holds_what_a_blind_store_does() {
 #[test]
 fn a_holder_lowered_holds_what_one_given_the_lower_role_does() {
     for (from, to) in [(Role::Admin, Role::Write), (Role::Write, Role::Read)] {
-        let mut w = World::new(45, 3);
+        let mut w = World::new(28, 3);
         let t = w.mint(0).unwrap();
         w.share(0, t, 1, Role::Write).unwrap();
         w.share(0, t, 2, from).unwrap();
@@ -1698,7 +1707,7 @@ fn a_holder_lowered_holds_what_one_given_the_lower_role_does() {
 #[test]
 #[ignore = "issues/removed-holds-what-never-held-lacks.md"]
 fn a_reader_that_left_holds_what_a_node_never_granted_does() {
-    let mut w = World::new(42, 3);
+    let mut w = World::new(28, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Write).unwrap();
     w.share(0, t, 2, Role::Read).unwrap();
@@ -1719,7 +1728,7 @@ fn a_reader_that_left_holds_what_a_node_never_granted_does() {
 #[test]
 #[ignore = "issues/removed-holds-what-never-held-lacks.md"]
 fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
-    let mut w = World::new(43, 3);
+    let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
     let (p, q) = (mint_unlogged(&w, 0, true), mint_unlogged(&w, 0, true));
     w.log.things.extend([(p, 0), (q, 0)]);
@@ -1758,7 +1767,7 @@ fn a_holder_of_a_thing_removed_holds_what_one_never_granted_does() {
 #[test]
 #[ignore = "issues/removed-holds-what-never-held-lacks.md"]
 fn a_reader_of_a_holder_removed_holds_of_its_thing_what_one_never_granted_does() {
-    let mut w = World::new(44, 3);
+    let mut w = World::new(28, 3);
     let x = w.mint(0).unwrap();
     let p = mint_unlogged(&w, 0, true);
     w.log.things.push((p, 0));
@@ -1795,7 +1804,7 @@ fn told_lost(w: &World, i: usize, t: Tid) -> bool {
 // is told so.
 #[test]
 fn a_leave_then_a_removal_on_another_path_tells_lost_access() {
-    let mut w = World::new(43, 2);
+    let mut w = World::new(28, 2);
     let (t, g, h) = (w.mint(0).unwrap(), w.mint(0).unwrap(), w.mint(0).unwrap());
     for x in [g, h] {
         w.db(0).set_actor(x, true).unwrap();

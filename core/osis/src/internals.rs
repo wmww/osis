@@ -38,6 +38,64 @@ pub fn record_history(store: &crate::MemStore) {
     store.blobs.record_history();
 }
 
+/// Tests only: `store` inside a world copy (`osis_base::copying`; notes/test-harnesses.md, Copied
+/// worlds): the copy of every backend and root the copied node on it holds.
+#[doc(hidden)]
+pub fn test_copy_store(store: &crate::MemStore) -> crate::MemStore {
+    let opens = osis_base::copying::remap(&store.opens, |o| std::sync::atomic::AtomicU64::new(o.load(std::sync::atomic::Ordering::SeqCst)));
+    crate::MemStore { backend: store.backend.test_copy(), root: store.root.test_copy(), blobs: store.blobs.test_copy(), blobs_root: store.blobs_root.test_copy(), opens }
+}
+
+/// Tests only: an exact copy of node `db` on `net`, a copy of its network
+/// (`ManualNet::test_copy`), at its place there, on `clock`, inside a world copy
+/// (`osis_base::copying`; notes/test-harnesses.md, Copied worlds): it goes on as `db` would.
+/// Its sync node and engine are copies (`osis_sync::Node::test_copy`); not copied: subscriptions
+/// and commit listeners (as the engine's), which the copy's owner makes again. A node with a
+/// store on disk, a runtime, a client or a client port in use is refused. Never in a product: the
+/// copy is the same node twice.
+#[doc(hidden)]
+pub fn test_copy_node(db: &Osis, net: &ManualNet, clock: std::sync::Arc<dyn Clock>) -> crate::Result<Osis> {
+    use crate::handle::{Inner, LifeGuard, Locked};
+    use std::sync::{Arc, Mutex};
+    let inner = &db.inner;
+    let crate::net::Net::Manual { index, .. } = &inner.net else { return Err(crate::Error::Invalid("copy: a node on a test network only".into())) };
+    if inner.store_dir.is_some() || inner.thin.get().is_some() {
+        return Err(crate::Error::Invalid("copy: a node with a store in memory only".into()));
+    }
+    let locked = {
+        let l = crate::watch::lock(&inner.eng);
+        if !l.remotes.is_empty() || !l.port.unused() || !l.out.is_empty() {
+            return Err(crate::Error::Invalid("copy: a node with no client, client port or output pending".into()));
+        }
+        let mut node = l.node.test_copy(clock.clone()).map_err(crate::handle::sync_err)?;
+        let events = node.engine().subscribe();
+        let secret = osis_transport::StaticSecret::from_bytes(*l.secret.as_bytes());
+        Locked { node, events, seq: l.seq, out: Vec::new(), wake: l.wake, stepped: l.stepped, secret, port: Default::default(), remotes: Vec::new(), unit_sources: l.unit_sources.clone(), moving_back: l.moving_back.clone(), notify_at: l.notify_at }
+    };
+    let copy = Arc::new(Inner {
+        eng: Mutex::new(locked),
+        dispatch: inner.dispatch.fresh(),
+        node: inner.node,
+        limit: inner.limit,
+        idle_commit: inner.idle_commit,
+        text_save: inner.text_save.clone(),
+        clock,
+        schemas: Mutex::new(crate::watch::lock(&inner.schemas).clone()),
+        undo: Mutex::new(()),
+        timers: inner.timers,
+        net: crate::net::Net::Manual { net: net.clone(), index: *index },
+        store_dir: None,
+        waiters: Mutex::new(Vec::new()),
+        thin: std::sync::OnceLock::new(),
+        has_sources: std::sync::atomic::AtomicBool::new(inner.has_sources.load(std::sync::atomic::Ordering::SeqCst)),
+        life: LifeGuard(Arc::default()),
+    });
+    copy.dispatch.start(Arc::downgrade(&copy))?;
+    let copy = Osis::user(copy);
+    net.bind(*index, copy.downgrade());
+    Ok(copy)
+}
+
 /// What an attacker holding the device of `db`, opened over `store`, recovers: every row and blob
 /// `store` was given since `record_history`, opened with what the device yields now
 /// (`Engine::forensic`; notes/test-security.md, Forensic attack).

@@ -424,6 +424,15 @@ impl Dispatch {
         Dispatch { tx, shared: Arc::default(), pump: Mutex::new(Some(Pump::new(rx))), wake, due: AtomicBool::new(false), owed: AtomicBool::new(false) }
     }
 
+    /// A new dispatch of this one's kind, with no subscription (a world copy's node:
+    /// `internals::test_copy_node`).
+    pub fn fresh(&self) -> Dispatch {
+        Dispatch::new(&match &self.wake {
+            None => Dispatcher::Thread,
+            Some(w) => Dispatcher::Pump(w.clone()),
+        })
+    }
+
     /// With `Dispatcher::Thread`, starts the dispatcher thread; it runs until the node
     /// closes.
     pub fn start(&self, db: Weak<Inner>) -> Result<()> {

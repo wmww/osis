@@ -105,6 +105,12 @@ impl std::fmt::Debug for Port {
 }
 
 impl Port {
+    /// No client has used this port: a world copy's node (`internals::test_copy_node`) starts
+    /// with a fresh one.
+    pub fn unused(&self) -> bool {
+        self.main.is_empty() && self.sessions.is_empty() && self.nonces.is_empty()
+    }
+
     /// `conn` runs over the unix transport: its Auth without a secret makes a main session.
     pub fn main(&mut self, conn: ConnId) {
         self.main.insert(conn);
