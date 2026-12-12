@@ -4,7 +4,8 @@
 # and calls a line stale under G / 2 (STALE-COST); a new or raised line is 1.5x the count, as the
 # summary prints it, with the reason in the commit message. A binary under 50 G
 # (gate_failures.FLOOR) needs no line.
-osis-app/it 270
+osis-account/it 120
+osis-app/it 490
 osis-cli/it 140
 osis-crdt/osis_crdt 82
 osis-engine/it 1800
