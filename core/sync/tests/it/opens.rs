@@ -3583,3 +3583,142 @@ fn a_proof_the_peer_shows_anew_is_hit_again() {
         assert_eq!(states_open(&sent, Some(0)), !accepted, "accepted {accepted}: {sent:?}");
     }
 }
+
+/// Routes `p` (`route_heads`); the HeadMoveds of S `b` told and the Heads of S `a` asked.
+fn told_and_asked(p: &mut Pair) -> (usize, usize) {
+    let mut told = 0;
+    let asked = route_heads(p, |by_a, m| {
+        told += usize::from(!by_a && matches!(m, Msg::HeadMoved { unit_tid } if *unit_tid == S.tid));
+        true
+    });
+    (told, asked)
+}
+
+// spec/sync-opens.md §5 (HeadMoved: owed where P is not served whole to the peer), §6 (Served
+// out: a role's return ends it): a removed reader behind its source is served out, the source's
+// open closing; granted again, the open is back outdated with no exchange, and the grant's claim
+// key then shows at the source's head. Nothing the reader holds moved and it judges its own open
+// whole, so it asks Head only once told (failed while a head move was told only where no open
+// was held: OVC_notopen).
+#[test]
+fn a_holder_served_out_then_granted_again_is_told_the_head_and_asks() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut a = Side::new(1);
+    let mut b = Side::new(2);
+    a.table.set(S, Some(reader(&s0, &[])));
+    b.table.set(S, Some(reader(&s1, std::slice::from_ref(&s0))));
+    for (n, st) in [(0, &s0), (1, &s1)] {
+        b.table.epochs.insert(st.pk(), n);
+        b.table.epochs.insert(st.read, n);
+    }
+    b.table.removed.insert(S.tid);
+    let mut p = Pair::new(a, b, account(1), account(2));
+    told_and_asked(&mut p);
+    let outdated = |p: &Pair| p.b.opens.members(p.cb).get(&S).map(|m| m.outdated.is_some());
+    assert_eq!(outdated(&p), Some(true), "shared, the source's member outdated");
+    assert_eq!(p.a.opens.members(p.ca).get(&S).map(|m| m.outdated.is_some()), Some(false), "the reader judges its open whole");
+    p.b.opens.reported(osis_sync::opens::Reported::Served(p.cb, S));
+    p.b.settle();
+    told_and_asked(&mut p);
+    assert_eq!(outdated(&p), None, "served out");
+    // granted again: the role is back
+    p.b.table.removed.remove(&S.tid);
+    let mut c = reader(&s1, std::slice::from_ref(&s0));
+    c.superseding = [1; 32];
+    p.b.set(S, Some(c.clone()));
+    assert_eq!(told_and_asked(&mut p), (0, 0), "no head moved: nothing told or asked");
+    assert_eq!(outdated(&p), Some(true), "outdated again, no Hit");
+    // the grant's claim key shows at the head
+    c.shows.push(osis_sync::opens::cred::Shown::ClaimKey(claim_key().verifying_key().to_bytes()));
+    p.b.set(S, Some(c));
+    assert_eq!(told_and_asked(&mut p), (1, 1), "told beside the outdated open, and Head asked");
+}
+
+// spec/sync-opens.md §5 (HeadMoved: owed while P's head is past the record's `acked_pos`): a
+// HeadMoved told at the head's move is lost with its connection, before any filter generation
+// past the move is acknowledged; the record's next connection tells it again and the peer asks
+// Head (failed with a HeadMoved owed by its connection alone: OVC_noretell).
+#[test]
+fn a_head_moved_lost_with_its_connection_is_told_again() {
+    let mut p = behind_pair();
+    told_and_asked(&mut p);
+    p.b.set(S, Some(reader(&StepKeys::new(1, 2), &[])));
+    let lost = p.b.sent();
+    assert!(lost.iter().any(|(_, m)| matches!(m, Msg::HeadMoved { unit_tid } if *unit_tid == S.tid)), "told at the move: {lost:?}");
+    p.close();
+    p.connect(2, account(1), account(2));
+    assert_eq!(told_and_asked(&mut p), (1, 1), "told again on the record's next connection, Head asked");
+    p.close();
+    p.connect(3, account(1), account(2));
+    assert_eq!(told_and_asked(&mut p), (0, 0), "acknowledged: told no more");
+}
+
+// spec/sync-opens.md §4 (The rule: each side opens on its own proof judged on what it holds
+// now), §3 (Statements: a statement is its sender's verdict): a reader Hits by its s0 proofs
+// and holds s0 no more when the answer comes: the answer opens nothing there, and the open the
+// peer made on the Hit shares nothing; holding s0 again, the reader Hits again and S is shared
+// (failed while an answer opened by a credential gone meanwhile; before opens were verdicts the
+// peer's open then stood for good).
+#[test]
+fn a_credential_dropped_before_its_answer_opens_nothing() {
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut a = Side::new(1);
+    let mut b = Side::new(2);
+    a.set(S, Some(reader(&s0, &[])));
+    // the source tests nothing, so the reader's Hits alone open S
+    let mut source = reader(&s0, &[]);
+    source.tests.clear();
+    b.set(S, Some(source));
+    let mut p = Pair::new(a, b, account(1), account(2));
+    let mut held = Vec::new();
+    route_with(&mut p, |by_a, _, m| {
+        if !by_a && matches!(m, Msg::Shared { .. }) {
+            held.push(m);
+            return None;
+        }
+        Some(m)
+    });
+    assert!(!held.is_empty(), "the reader's Hits are accepted, their answers on the way");
+    p.a.set(S, Some(reader(&s1, &[])));
+    for m in held {
+        p.a.take(p.ca, incoming(m));
+    }
+    let sent = p.a.sent();
+    assert!(!sent.iter().any(|(_, m)| matches!(m, Msg::Units { tid, kind: osis_proto::UnitsKind::Open, n, .. } if *tid == S.tid && *n != 0)), "the reader states no open: {sent:?}");
+    for (c, m) in sent {
+        if c == p.ca {
+            p.b.take(p.cb, incoming(m));
+        }
+    }
+    route_all(&mut p);
+    assert!(!p.a.open(p.ca, &S) && !p.b.open(p.cb, &S), "nothing shared");
+    p.a.set(S, Some(reader(&s0, &[])));
+    route_all(&mut p);
+    assert!(p.a.open(p.ca, &S) && p.b.open(p.cb, &S), "held again: Hit again and shared");
+}
+
+// spec/sync-opens.md §5 (HeadMoved: owed where the peer states P closed, whatever this side's
+// open): a reader stops following S and follows it again holding nothing; its source still
+// counts the read proof it proved, so the source's open stands whole, one-sided. The source's
+// sync head moves, its read epoch as it was: the open stays whole, and the reader, holding
+// nothing that moved, asks Head again only once told (failed with no head move told beside a
+// whole open: OLC_noclosed).
+#[test]
+fn a_head_move_is_told_to_a_peer_stating_p_closed_beside_a_whole_open() {
+    use osis_sync::opens::cred::{Shown, Tested};
+    let (s0, s1) = (StepKeys::new(1, 0), StepKeys::new(1, 1));
+    let mut p = readers();
+    p.b.table.heads_answered.insert(S);
+    p.a.set(S, None);
+    told_and_asked(&mut p);
+    assert!(!p.b.open(p.cb, &S), "the reader closed: shared no more");
+    p.a.set(S, Some(osis_sync::opens::holds::Creds { holding: Some(osis_sync::types::Holding::Read), ..Default::default() }));
+    assert_eq!(told_and_asked(&mut p), (0, 1), "following again with no head, it asks Head");
+    // the sync head moves, the read epoch stays
+    let mut c = reader(&s1, std::slice::from_ref(&s0));
+    c.shows.retain(|x| !matches!(x, Shown::Read(r) if *r == s1.read));
+    c.tests.retain(|x| !matches!(x, Tested::Read(r) if *r == s1.read));
+    c.read_head = vec![s0.read];
+    p.b.set(S, Some(c));
+    assert_eq!(told_and_asked(&mut p), (1, 1), "told beside the whole open, and Head asked");
+}

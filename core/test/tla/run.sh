@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Run one TLA+ module's TLC instances. Usage: run.sh <module> [cfg...]
-#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensverdict, openslevels, opensrestore
+#   <module>: converge, incarnation, routes, forkseed, forkstore, forkwalk, forkgrant, forkremoval, forksides, forkundecided, forknamed, forkintake, forkend, netstream, netshared, opensrestore
 #   no cfg: the module's instances listed below (each module under 3 min at
 #   one worker); with cfg names: those instances instead
 #   (the larger ones in the module's README, by hand), judged only if listed
@@ -181,25 +181,6 @@ instances=(
   "netshared net MCShared TN_stmtkept.cfg fail:RuleHolds" # negative control: a close lost with a drop is never stated again
   "netshared net MCShared TN_fresh.cfg fail:RuleHolds"    # negative control: a filter arrival's new entries untested
   "netshared net MCShared TN_naming.cfg fail:RuleHolds"   # finding (issues/record-own-statements.md): an acknowledgement lost with a drop, the open stated again, the spec as written
-  "opensverdict opens OpensVerdict OV_rule.cfg pass"              # notes/opens-verdict-design.md: an open as a verdict over the credentials proven and what each side holds: at rest a granted holder reads the head and a removed one knows it
-  "opensverdict opens OpensVerdict OV_live.cfg pass"              # ... and the protocol always comes to rest (one grant again)
-  "opensverdict opens OpensVerdict OVC_notopen.cfg fail:Good"     # negative control: a head move told only where no open is held: a holder granted again behind an outdated open never asks Head
-  "opensverdict opens OpensVerdict OVC_noretell.cfg fail:Good"    # negative control: a HeadMoved lost with its connection is not owed again
-  "opensverdict opens OpensVerdict OVC_norestate.cfg fail:Good"   # negative control: a statement lost with its connection is not stated again
-  "opensverdict opens OpensVerdict OVC_peercloses.cfg fail:Good"  # negative control: a peer's close closes this side's open and re-marks it (the event rule): both ends closed for good
-  "opensverdict opens OpensVerdict OV_stub.cfg pass"              # ... a holder following P without reading it: its only credential a claim key
-  "opensverdict opens OpensVerdict OV_forget.cfg pass"            # ... the source stops following P and follows it again: it adds what it shows unproven, the stub's proof goes and is Hit again
-  "opensverdict opens OpensVerdict OV_forget_holder.cfg pass"     # ... toward a holder of epochs
-  "opensverdict opens OpensVerdict OVC_forget.cfg fail:Good"      # negative control: a proof stands whatever the peer's filter adds: the stub's open one-sided for good
-  "opensverdict opens OpensVerdict OVB_live.cfg pass"             # the build's Head ask (an open outdated, a claim key tested, or the record holding a head move the peer told): OV_live
-  "opensverdict opens OpensVerdict OVB_stub.cfg pass"             # ... OV_stub
-  "opensverdict opens OpensVerdict OVB_forgetlive.cfg pass"       # ... and a proof shown anew kept until its Hit is answered on the connection, the generation a whole one with its additions owed after it: comes to rest
-  "opensverdict opens OpensVerdict OVC_wholepasses.cfg fail:Good" # negative control: the additions after a whole generation owed by the connection alone: lost with it, the stub's open one-sided for good
-  "opensverdict opens OpensVerdict OV_behind.cfg pass"            # a source holding none of the holder's epochs: Head asked wherever the open is not whole, closed included
-  "opensverdict opens OpensVerdict OVB_behind.cfg pass"           # ... with the build's Head ask: the head move told is the record's until a Head answered after it is tested at
-  "opensverdict opens OpensVerdict OVC_askclaims.cfg fail:Good"   # negative control: no Head asked for a head move told: a holder behind, holding its own head and no open, never asks
-  "opensverdict opens OpensVerdict OVC_askmoved.cfg fail:Good"    # negative control: the head move told kept by the connection alone: lost with it
-  "opensverdict opens OpensVerdict OVC_askanswered.cfg fail:Good" # negative control: the head move told kept by the record until the Head is answered: the head heard is lost with the connection before it is tested at
   "opensrestore opens OpensRestore OR_tester.cfg pass"            # spec/sync-opens.md §3: a statement unacknowledged from the step that makes it, a statement made and a Hit accepted counted in the position, a whole filter on a base not held tested whole: the tester's record restored, a connection lost
   "opensrestore opens OpensRestore OR_shower.cfg pass"            # ... the shower's record restored
   "opensrestore opens OpensRestore ORC_unacked.cfg fail:Good"     # negative control: only a verdict that is not the acknowledged one is stated: an answer lost leaves the peer holding the open
@@ -209,13 +190,6 @@ instances=(
   "opensrestore opens OpensRestore ORC_wholeowes.cfg fail:Good"   # negative control: ... though a side behind its peer's position tests everything again: no position moved
   "opensrestore opens OpensRestore ORC_drop.cfg fail:Stable"      # rejected: a side behind its peer's position restates and the peer drops its statement: a lost answer unshares what was right
   "opensrestore opens OpensRestore ORC_replace.cfg fail:Cheap"    # rejected: ... the peer keeping it until restated: a lost Hit answer restates an open acknowledged and unchanged
-  "openslevels opens OpensLevels OL_rule.cfg pass"                # notes/opens-verdict-design.md, levels: a unit served by a credential of the level it needs or above; read, lowered to sync, removed, granted again, raised
-  "openslevels opens OpensLevels OL_live.cfg pass"                # ... and the protocol always comes to rest
-  "openslevels opens OpensLevels OL_forget.cfg pass"              # ... the holder stops following P and follows it again
-  "openslevels opens OpensLevels OLC_blind.cfg fail:Safe"         # negative control: any proven credential of the head serves every unit whole: a reader lowered to sync is served the reader class whole
-  "openslevels opens OpensLevels OLC_slot.cfg fail:Good"          # negative control: a proven read proof alone decides the service: a reader lowered to sync is never served whole
-  "openslevels opens OpensLevels OLC_mark.cfg fail:Good"          # negative control: the served mark leaves out the proven set: a removed reader served out by its read proof is never served what supersedes its sync proof
-  "openslevels opens OpensLevels OLC_noclosed.cfg fail:Good"      # negative control: no head move told where the peer states P closed: whole by a read proof the holder dropped, a sync head move is never told
 )
 
 module=${1:-}
@@ -226,7 +200,7 @@ for line in "${instances[@]}"; do
   [ "$m" = "$module" ] && dir=$d tla=$t
 done
 if [ -z "$dir" ]; then
-  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensverdict|openslevels|opensrestore [cfg...]" >&2
+  echo "usage: $0 converge|incarnation|routes|forkseed|forkstore|forkwalk|forkgrant|forkremoval|forksides|forkundecided|forknamed|forkintake|forkend|netstream|netshared|opensrestore [cfg...]" >&2
   exit 2
 fi
 
