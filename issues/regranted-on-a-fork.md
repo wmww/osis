@@ -1,5 +1,5 @@
 # A node removed and granted again on a forked thing does not read its side
-> Summary: With the world driver granting removed nodes again, every failure over 160 seeds (`OSIS_FULL=1`) is a fork with a grant again: a fork party granting a node removed on a side, or a fork whose party or readers were removed before it (`node pends at quiet`, `forks: side .. reads .. unlike`). Cause untraced: the driver's per-side bookkeeping (a removal on one side, a grant by the other party to a node `log.roles` shows as holding nothing) or sync. The driver forks no thing a node was removed on or granted again on (`Log::regranted`) and grants no removed node on a side (Interim).
+> Summary: With the world driver granting removed nodes again, every failure over 160 seeds (`OSIS_FULL=1`) is a fork with a grant again: a fork party granting a node removed on a side, or a fork whose party or readers were removed before it (`node pends at quiet`, `forks: side .. reads .. unlike`). Cause untraced: the driver's per-side bookkeeping (a removal on one side, a grant by the other party to a node `log.roles` shows as holding nothing) or sync. The driver forks no thing a node was removed on or granted again on (`Log::regranted`) and grants no removed node on a side (Interim). At 6a60e13953 two of the shrunk scripts pass with the Interims out, two fail as before and one does not end.
 > Priority: normal
 > Tags: sync, tests
 
@@ -10,5 +10,13 @@ Shrunk (`promises_hold_of_any_history_plain`, replay `OSIS_WORLD_START=<seed> OS
 - seed 21, a fork after a removal: `[Mint(1), Contact(3, 2), Share(1, 0, 0, Read), Remove(1, 0, 0), Share(1, 0, 3, Write), Fork(0, 1, 0, 86540), Write(3, 0, 0), Quiet, Switch(3, 0)]`: `node 3 pends at quiet` on epoch 3 (world/check.rs:129).
 
 Checked for the other-party class (world seeds 492644950854, ..856, ..860, each drawn on branch `epoch-simplify` and each played script failing on main alike; shrunk `[Mint(2), Fork(0, 2, 0, 116288), Mint(0), Write(0, 0, 0), Fork(1, 0, 1, 51662), Quiet, Remove(2, 0, 1), Share(0, 0, 1, Admin)]`): at quiet node 1, removed on side 2 and granted by party 0, lists no fork of the thing (`Osis::forks`), holds it as a blind store (`why_role`: Sync, no path) and lacks party 0's rotation commit removing party 2, so it reads nothing; the driver logs it on side 0 (`fresh`). Excluding side-removed nodes from `fresh` makes all three pass. Open: whether the grant should take such a node to party 0's side, or it stays on side 2 (spec/validity.md §5.2 defaults) and `fresh` is the bug.
+
+Replayed at 6a60e13953 with the three Interims out (the scripts above, a five-minute bound):
+- seeds 66 and 39 pass.
+- seed 58 fails as before: `forks: side of node 2 on .. reads w:a.0 unlike: [(1, None), (2, Some(1))]` (world/check.rs:100).
+- seed 73 fails as before: `node 1 pends at quiet` on epoch 3 (world/check.rs:129).
+- seed 21 does not end: its replay was still running after five minutes (untraced: a quiet that never comes, or a storm; before, it failed at world/check.rs:129).
+- the `epoch-simplify` script was not reached.
+So the same-party class may be gone (two of its scripts pass; seeds 96 and 32 not replayed), and the other-party class, the fork after a grant again and the fork after a removal stand. The Interims stay until each is fixed: with them out the driver's default seeds fail on main.
 
 Direction: first decide what the other party's grant to a node removed on one side is (the driver's `fresh`: per-side roles, not `log.roles`), then replay each class with `OSIS_NODE_TRACE=all`. Once fixed: take the Interims out (`side_share`, `Step::Fork`, `Log::regranted`) and run the driver at `OSIS_FULL=1`.
