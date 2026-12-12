@@ -11,8 +11,10 @@
 //! - an own deposit: offered (`offers`, to the sources keeping S in a blind store) until stamped or gone.
 //!
 //! Clearing: a writer of S keeps at most `DEPOSITS_WAITING` (and
-//! `DEPOSITS_WAITING_BYTES`) of the deposits in its own store it can do nothing with, judged
-//! again for S each time a deposit of S changed: O(S's deposits), which its deposit budget bounds.
+//! `DEPOSITS_WAITING_BYTES`) of the deposits in its own store it can do nothing with: one
+//! `Effects` key per S holding deposits (`clearing`), judged again as what it read moves (S's
+//! deposits, their acts, whether this node writes S): O(S's deposits), which its deposit budget
+//! bounds.
 
 use super::offers::{Offers, Target};
 use crate::types::FromEngine;
@@ -21,11 +23,11 @@ use crate::types::Here;
 use crate::store::Store;
 use crate::types::{Entry, Holding, Result};
 use osis_base::format::{DEPOSITS_WAITING, DEPOSITS_WAITING_BYTES};
-use osis_base::memo::{Effects, Feed};
+use osis_base::memo::{Effects, Feed, Stamped};
 use osis_base::{BlobId, CommitId};
 use osis_engine::Engine;
 use osis_engine::sync::{Opened, PartSet, Promote, SealedSet};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 type Key = (Unit, BlobId);
@@ -49,18 +51,19 @@ pub(crate) enum Act {
 pub(super) struct Held {
     feed: Option<Feed<Key>>,
     judged: Effects<Key, Act>,
-    acts: BTreeMap<Key, Act>,
+    /// What each deposit's judgement last acted on: clearing reads which read promotes.
+    acts: Stamped<Key, Act>,
     /// Peers' deposits opened here to a commit (`deposit_commit`): taken, so opened again only
     /// as any entry is, by the store's follow (its read secrets moving), never as their commit
     /// goes. Bounded by the deposits held.
     taken: BTreeSet<Key>,
-    /// Units a deposit of which changed: clearing judges them again.
-    clear_due: BTreeSet<Unit>,
+    /// Per S holding deposits, the ones to clear (`to_clear_of`; none: S holds none).
+    clearing: Effects<Unit, Option<Vec<BlobId>>>,
 }
 
 impl Default for Held {
     fn default() -> Self {
-        Held { feed: None, judged: Effects::new("deposits: held"), acts: BTreeMap::new(), taken: BTreeSet::new(), clear_due: BTreeSet::new() }
+        Held { feed: None, judged: Effects::new("deposits: held"), acts: Stamped::named("deposits: acts"), taken: BTreeSet::new(), clearing: Effects::new("deposits: clearing") }
     }
 }
 
@@ -70,6 +73,7 @@ impl Held {
         self.feed = Some(h.store.entry_feed());
         for (s, e) in h.store.all_deposits()? {
             self.judged.want((s, e.blob));
+            self.clearing.want(s);
         }
         Ok(())
     }
@@ -80,6 +84,7 @@ impl Held {
             for k in feed.added() {
                 osis_base::costs::count("deposits: entry fed", 1);
                 self.judged.want(k);
+                self.clearing.want(k.0);
             }
         }
         for k in self.judged.due() {
@@ -94,17 +99,23 @@ impl Held {
             }
             self.act(offers, &k, &now);
         }
-        for s in std::mem::take(&mut self.clear_due) {
-            acted |= self.clear(h, &s)?;
+        for s in self.clearing.due() {
+            let (engine, store, acts) = (&mut *h.engine, &*h.store, &self.acts);
+            self.clearing.try_settle(&s, || to_clear_of(engine, store, acts, &s))?;
+            match self.clearing.value(&s) {
+                Some(Some(gone)) => {
+                    for b in gone {
+                        acted |= h.store.drop_entry(&s, &b, Vec::new())?;
+                    }
+                }
+                _ => self.clearing.unwant(&s),
+            }
         }
         Ok(acted)
     }
 
     fn act(&mut self, offers: &mut Offers, k: &Key, now: &Act) {
         let (s, _) = k;
-        if matches!(now, Act::Promote | Act::Offer | Act::Waiting) || matches!(self.acts.get(k), Some(Act::Offer | Act::Waiting)) {
-            self.clear_due.insert(*s);
-        }
         match now {
             Act::Gone | Act::Nothing => {
                 self.taken.remove(k);
@@ -117,30 +128,29 @@ impl Held {
         }
         self.acts.insert(*k, now.clone());
     }
+}
 
-    /// Clears S's deposits past the bounds (spec/sync-deposits.md §2 Clearing deposits) when this
-    /// node writes S.
-    fn clear(&mut self, h: &mut Here<'_>, s: &Unit) -> Result<bool> {
-        if h.engine.signing_keys(s).local()?.stamp.is_none() {
-            return Ok(false);
-        }
-        let mut idle = Vec::new();
-        for e in h.store.deposits(s)? {
-            let act = self.acts.get(&(*s, e.blob));
-            if matches!(act, Some(Act::Promote)) {
-                continue;
-            }
-            let Some(size) = h.store.blob_len(&e.blob)?.filter(|n| *n > 0) else { continue };
-            idle.push((e, size));
-        }
-        osis_base::costs::count("deposits: clearing read", idle.len() as u64);
-        let mut acted = false;
-        for b in to_clear(idle) {
-            h.store.drop_entry(s, &b, Vec::new())?;
-            acted = true;
-        }
-        Ok(acted)
+/// S's deposits to clear (spec/sync-deposits.md §2 Clearing deposits): where this node writes S,
+/// those past the bounds of the ones it can do nothing with (`to_clear`), none where it does
+/// not; `None` where S holds no deposit.
+fn to_clear_of(engine: &mut Engine, store: &Store, acts: &Stamped<Key, Act>, s: &Unit) -> Result<Option<Vec<BlobId>>> {
+    let deposits = store.deposits(s)?;
+    if deposits.is_empty() {
+        return Ok(None);
     }
+    if engine.signing_keys(s).local()?.stamp.is_none() {
+        return Ok(Some(Vec::new()));
+    }
+    let mut idle = Vec::new();
+    for e in deposits {
+        if matches!(acts.get(&(*s, e.blob)), Some(Act::Promote)) {
+            continue;
+        }
+        let Some(size) = store.blob_len(&e.blob)?.filter(|n| *n > 0) else { continue };
+        idle.push((e, size));
+    }
+    osis_base::costs::count("deposits: clearing read", idle.len() as u64);
+    Ok(Some(to_clear(idle)))
 }
 
 /// spec/sync-deposits.md §2 Clearing deposits: of the deposits a writer of S can do

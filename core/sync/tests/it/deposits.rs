@@ -525,6 +525,59 @@ fn a_writer_promotes_a_deposit() {
 );
 }
 
+// spec/sync-deposits.md §2 Clearing deposits (a writer of S keeps at most `DEPOSITS_WAITING` of
+// the deposits it can do nothing with): node 2 reads T, junk deposits past the bound under T's
+// unit in its store, and clears none; granted write, it clears them to the bound, though no
+// deposit moved.
+#[test]
+fn a_reader_granted_write_clears_deposits_past_the_bound() {
+    use crate::harness::history::{Gives, three};
+    use osis_base::format::DEPOSITS_WAITING;
+    let (mut w, t, _) = three(Gives::Reads, 1);
+    let s = Unit::thing(t);
+    w.power_off(2);
+    let junk: Vec<BlobId> = (0..DEPOSITS_WAITING as u64 + 8)
+        .map(|i| {
+            let (b, bytes) = blob(i, 8, Some(u64::MAX / 2));
+            let e = Entry { blob: b, wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: Some(Time(u64::MAX / 2)) };
+            w.store(2).clone().log(&s, e, Some(bytes), false).unwrap();
+            b
+        })
+        .collect();
+    w.power_on(2);
+    w.run();
+    let held = |w: &crate::harness::World| junk.iter().filter(|b| w.store(2).entry(&s, b).unwrap().is_some()).count();
+    assert_eq!(held(&w), junk.len(), "a reader clears none");
+    eprintln!("DBG GRANT {s:?}");
+    let a2 = w.node(2).account.unwrap();
+    w.told(0, t, a2, &crate::harness::grant(osis_base::Role::Write)).unwrap();
+    w.run();
+    assert!(held(&w) <= DEPOSITS_WAITING, "a writer clears past the bound: {} held", held(&w));
+}
+
+/// On `history::shared(n)`, a deposit logged under the first thing's unit at node 2 (which reads
+/// every thing): the clearing judgements it moves.
+fn clearing_judged(n: usize) -> u64 {
+    let mut w = crate::harness::history::shared(n);
+    let s = Unit::thing(w.history.things[0].0);
+    w.run();
+    osis_base::costs::take();
+    let (b, bytes) = blob(1, 8, Some(u64::MAX / 2));
+    let e = Entry { blob: b, wrap: [0; osis_crypto::WRAP_LEN], stamp: None, deposited: true, own: false, role: false, class: Class::Durable, expires: Some(Time(u64::MAX / 2)) };
+    w.store(2).clone().log(&s, e, Some(bytes), false).unwrap();
+    w.deliver(2, osis_sync::types::Input::Tick);
+    w.run();
+    osis_base::costs::take().into_iter().filter(|(k, ..)| *k == "deposits: clearing").map(|(.., n)| n).sum()
+}
+
+// spec/sync-deposits.md §2 Clearing deposits, held.rs: a deposit arriving under S judges S's
+// clearing alone, at n and 10n things read.
+#[test]
+fn a_deposit_judges_its_units_clearing_alone() {
+    let (small, large) = (clearing_judged(1), clearing_judged(10));
+    assert!(small > 0 && small == large, "{small} at n, {large} at 10n");
+}
+
 // spec/sync-deposits.md §2 Clearing deposits: a reader flooding a store with deposits nobody can
 // act on (junk with no expiry or one far off, a blob past the byte bound) leaves at most
 // `DEPOSITS_WAITING` entries and `DEPOSITS_WAITING_BYTES` bytes, whatever the flood's size: those
