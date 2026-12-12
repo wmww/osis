@@ -1,7 +1,7 @@
 # `wait_connected` is a public call for one library flow
 > Summary: `Osis::wait_connected(node)` (port row 47) exists only so osis-account's `Offering::accept` grants a new node once it has connected. It exposes a live connection, a transport fact with no meaning in the model, through a call no other flow uses (notes/api-design.md: No leaks, One way). Either the model gets a word for "a node is here now", or pairing gets another proof that the new node came.
 > Priority: normal
-> Tags: osis, account, tess-call
+> Tags: osis, tess-call
 
 **Why it is there**: pairing grants the new node only after it dials the offering node and proves its node thing, so an offer whose node never comes writes no grant (notes/accounts.md Pairing). osis-account uses the public API alone, so the wait had to be public.
 
@@ -10,4 +10,4 @@
 **Directions**:
 - Keep it, as the API's word for presence, written into notes/api.md's vocabulary with what it promises (nothing past the moment).
 - Have the proof come through data: the new node's redeem of the account's locator, seen by the offering node as something the model already names.
-- Accept that an unfinished pairing grants a node, and make removing it cheap (what issues/pair-unfinished-leaves-a-node.md, now closed, asked to avoid).
+- Accept that an unfinished pairing grants a node, and make removing it cheap (the dead node this flow was built to avoid).
