@@ -253,7 +253,7 @@ pub(crate) fn superseded_rest(tx: &mut Tx<'_>, c: &CommitId) -> Result<BTreeSet<
 }
 
 /// A held plain memory commit (what the superseded rule judges).
-fn plain_memory(m: &crate::engine::Meta) -> bool {
+pub(crate) fn plain_memory(m: &crate::engine::Meta) -> bool {
     m.view.memory && m.header.ephemeral == Some(EphClass::Plain)
 }
 
@@ -299,7 +299,7 @@ fn superseder(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Option<CommitI
 }
 
 /// Held part `ai` of `c` as one fragment.
-fn joined(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Fragment> {
+pub(crate) fn joined(tx: &mut Tx<'_>, c: &CommitId, ai: usize) -> Result<Fragment> {
     let mut f = Fragment::default();
     if let Some(x) = crate::apply::held_fragment(tx, c, ai)? {
         f.join(x);

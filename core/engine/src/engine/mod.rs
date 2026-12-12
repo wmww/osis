@@ -3780,6 +3780,13 @@ impl Engine {
             assert!(m.is_some_and(|m| m.holds(*ai) && self.core.ix.supersedable.contains(k, &(m.view.ts, *c))), "supersedable: {c:?} part {ai} filed but not held");
         }
         assert_eq!(self.core.ix.supersedable.entries().len(), self.core.ix.supersedable_at.iter().count(), "supersedable: one key per filed part");
+        // and each held part of a plain memory commit that expires is filed, under its least
+        // place: one left out is never superseded here, though it is at a holder that filed it
+        let parts: Vec<(CommitId, usize)> = self.core.ix.commits.iter().filter(|(_, m)| crate::retention::memory::plain_memory(m) && m.header.expires.is_some()).flat_map(|(c, m)| (0..m.parts()).filter(|ai| m.holds(*ai)).map(move |ai| (*c, ai))).collect();
+        for (c, ai) in parts {
+            let least = self.read(|tx| crate::retention::memory::joined(tx, &c, ai))?.places().into_iter().next();
+            assert_eq!(self.core.ix.supersedable_at.get(&(c, ai)).map(|k| &k.3), least.as_ref(), "supersedable: {c:?} part {ai} filed under its least place");
+        }
         // link keys are derived: held exactly while `hold_link_key` or a followed link names them
         let named: BTreeSet<Tid> = self.core.held_link_keys.keys().chain(self.core.followed_links.all().values().filter_map(|l| l.as_ref())).copied().collect();
         assert_eq!(self.core.link_keys.keys().copied().collect::<BTreeSet<_>>(), named, "link keys: held or named by a followed link");

@@ -4813,3 +4813,42 @@ fn a_path_opened_by_a_mint_admins_read_secrets_waits_once_they_are_lost() {
     lp.sync_all().unwrap();
     lost_secrets_paths(&mut lp, d, p, a);
 }
+
+// spec/sync-compaction.md §2 Superseded parts, spec/history.md §1: Bob puts ephemeral `k` twice;
+// a reader holds both (the second drops the first), Alice only the first, and removes Bob. The
+// second is invalid wherever the removal is held, so both nodes hold the same valid commits and
+// must read alike: the first's drop stands only while its superseder is held valid.
+#[test]
+#[ignore = "issues/superseded-drop-outlives-superseder.md"]
+fn a_superseder_turning_invalid_brings_back_what_it_superseded() {
+    let (mut lp, d, b, _) = setup();
+    let r = push_reader(&mut lp, d, 77);
+    lp.sync_all().unwrap();
+    let put = |lp: &mut LocalPeer, v: &str, to: &[usize]| {
+        lp.advance(10);
+        let mut m = Mutation::new();
+        m.op(d, &EMAP, osis_crdt::PathOp { path: vec![osis_crdt::PathSeg::Key(s("k"))], op: osis_crdt::Op::Put(s(v)) }).unwrap();
+        m.expires(d, &EMAP, Time(lp.peers[1].engine.wall().0 + 600_000)).unwrap();
+        let before: BTreeSet<_> = lp.peers[1].engine.memory_commits().into_iter().map(|h| h.0).collect();
+        lp.peers[1].engine.write(m).unwrap();
+        for (c, ..) in lp.peers[1].engine.memory_commits().into_iter().filter(|h| !before.contains(&h.0)) {
+            let bl = lp.peers[1].engine.memory_blob(&c).unwrap().unwrap().encode();
+            for &i in to {
+                lp.peers[i].engine.ingest_memory(&bl).unwrap();
+            }
+        }
+    };
+    put(&mut lp, "one", &[0, r]);
+    put(&mut lp, "two", &[r]);
+    lp.advance(10);
+    remove(&mut lp, 0, d, b);
+    for _ in 0..3 {
+        lp.advance(1_000);
+        lp.sync_all().unwrap();
+    }
+    let ak = osis_base::Ak::new(osis_schema::RawKey::ak(&EMAP)).unwrap();
+    let one = Some(Value::Map(osis_base::ValueMap::from_iter([(s("k"), s("one"))])));
+    for i in [0, r] {
+        assert_eq!(lp.peers[i].engine.get(&d, &ak).unwrap(), one, "peer {i}");
+    }
+}
