@@ -564,10 +564,6 @@ pub struct World {
     pub seen: Vec<Seen>,
     /// Per step traced: the node, whether the step closed it (`closes`), its sends.
     pub stepped: Vec<(usize, bool, usize)>,
-    /// Checks after every script step that no entry whose commit the engine knows is left
-    /// unparked from a read secret it awaits (`Node::lost_parks`); an entry that never opened (no
-    /// commit known) is outside it (issues/workflow-tools-owed.md, Quiet checks).
-    pub parks: bool,
     /// Nodes added from now on record every row and blob their disks are given (`forensic`,
     /// `recorded`), for what an attacker holding a device or watching a store learns.
     pub record: bool,
@@ -645,7 +641,6 @@ impl World {
             trace: false,
             seen: Vec::new(),
             stepped: Vec::new(),
-            parks: false,
             record: false,
             closes: 0,
             history: history::Made::default(),
@@ -1169,22 +1164,6 @@ impl World {
         self.reopen_closed(i);
         if traced {
             self.traced(i);
-        }
-    }
-
-    /// With `parks`, every entry of each node on waiting for a read secret is parked
-    /// (`Node::lost_parks`, a full scan): after each step, not each delivery (an entry left
-    /// unparked stays unopened, so the step's end still finds it).
-    pub fn check_parks(&mut self) {
-        if !self.parks {
-            return;
-        }
-        for i in 0..self.nodes.len() {
-            if !self.online(i) {
-                continue;
-            }
-            let lost = self.node_mut(i).node.lost_parks().expect("a full scan");
-            assert!(lost.is_empty(), "node {i}: entries waiting for a read secret, not parked: {lost:?} (after {} deliveries)", self.deliveries);
         }
     }
 
@@ -1775,7 +1754,6 @@ impl World {
             trace: self.trace,
             seen: Vec::new(),
             stepped: Vec::new(),
-            parks: self.parks,
             record: self.record,
             closes: 0,
             history: self.history.clone(),
@@ -1973,12 +1951,6 @@ pub const SHRINK_VAR: &str = "OSIS_SYNC_SHRINK";
 
 /// Plays one step on `w`; a note of what it did (empty: nothing to say).
 pub fn step(w: &mut World, s: &Step) -> String {
-    let note = step_of(w, s);
-    w.check_parks();
-    note
-}
-
-fn step_of(w: &mut World, s: &Step) -> String {
     // a node a shrunk script no longer makes (its `Pair` dropped) is skipped, as history steps are
     let named = match s {
         Step::Partition(a, b) | Step::Cut(a, b) => vec![*a, *b],

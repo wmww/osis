@@ -27,16 +27,17 @@ pub struct Follow {
     /// Per awaited value, the read secrets it names, current or not, and whether they open its
     /// sections whole: what opens a parked entry.
     creds: Effects<Awaits, Keys>,
-    /// The entries of the units read here that wait for a read secret, each parked under what
-    /// it awaits (notes/sync.md Arriving early) and opened again only as that moves. Found by the
-    /// store's entry feed and at S's start.
+    /// Per entry of a unit read here, what it awaits (`awaits`, a verdict over stamped reads:
+    /// the entry, what its blob opened to, its commit held or pending), judged again as any of
+    /// that moves. Followed from the store's entry feed and S's start.
+    parks: Effects<(Unit, BlobId), BTreeSet<Awaits>>,
+    /// The entries parked under each value they await (notes/sync.md Arriving early): `parks`'
+    /// verdicts as an index, so a value moving opens only what is parked under it.
     parked: Parked,
     entries: Option<Feed<(Unit, BlobId)>>,
-    /// What `awaits` reads of an entry moving with no entry of the store moving: its commit
-    /// held or pending, or no more, by any route (another unit's entry of the same blob, lost
-    /// access), or its blob noted or no more (`awaits`: a commit neither held nor pending, or a
-    /// peer entry of a blob naming no commit, waits for S).
-    awaited: Option<Awaited>,
+    /// The blob rows no entry names judged again as their commit leaves the held and pending
+    /// sets, or as they are noted (`Engine::unnamed_blob`).
+    unnamed: Option<Unnamed>,
     /// The units pulled anew (`Store::anew_feed`): a pull anew fetches what is not held, so
     /// what is held and parked opens again here (spec/sync-judgement.md §4 Dropped bodies: it
     /// opens again each entry its store still holds).
@@ -46,29 +47,25 @@ pub struct Follow {
     carriers: Carriers,
 }
 
-/// The engine's cursors over what `awaits` reads (`Follow::awaited`), each way.
+/// The engine's cursors over what makes a blob row no entry names change its fate
+/// (`Follow::unnamed`): the blob noted, its commit held or pending no more (forgotten with lost
+/// access, its rows kept for its entries).
 #[derive(Clone)]
-struct Awaited {
-    held: Feed<CommitId>,
+struct Unnamed {
     unheld: Removals<CommitId>,
-    pending: Feed<CommitId>,
     unpending: Removals<CommitId>,
     noted: Feed<BlobId>,
-    unnoted: Removals<BlobId>,
 }
 
-impl Awaited {
-    fn new(engine: &Engine) -> Awaited {
-        Awaited { held: engine.commit_feed(), unheld: engine.unheld_feed(), pending: engine.pending_feed(), unpending: engine.unpending_feed(), noted: engine.blob_feed(), unnoted: engine.unnoted_feed() }
+impl Unnamed {
+    fn new(engine: &Engine) -> Unnamed {
+        Unnamed { unheld: engine.unheld_feed(), unpending: engine.unpending_feed(), noted: engine.blob_feed() }
     }
 
-    /// The blobs whose entries are judged again: those of each commit come to be held or
-    /// pending, or no more (held by another unit's entry of its blob, forgotten with lost
-    /// access with its blobs still noted), and each blob noted or no more (its commit forgotten
-    /// whole: a peer entry of it stays under a read S, and waits for S).
+    /// The blobs moved since the last call.
     fn moved(&mut self, engine: &mut Engine) -> Result<BTreeSet<BlobId>> {
-        let mut out: BTreeSet<BlobId> = self.unnoted.removed().into_iter().chain(self.noted.added()).collect();
-        for c in self.unheld.removed().into_iter().chain(self.unpending.removed()).chain(self.held.added()).chain(self.pending.added()) {
+        let mut out: BTreeSet<BlobId> = self.noted.added().into_iter().collect();
+        for c in self.unheld.removed().into_iter().chain(self.unpending.removed()) {
             out.extend(engine.commit_blobs(&c).local()?.iter().copied());
         }
         Ok(out)
@@ -102,8 +99,9 @@ struct Parked {
 }
 
 impl Parked {
-    /// Parks entry `b` of S under `now`, unparked from whatever else it awaited.
-    fn set(&mut self, creds: &mut Effects<Awaits, Keys>, s: Unit, b: BlobId, now: BTreeSet<Awaits>) {
+    /// Parks entry `b` of S under `now`, unparked from whatever else it awaited. Whether it is
+    /// parked under a value it was not.
+    fn set(&mut self, creds: &mut Effects<Awaits, Keys>, s: Unit, b: BlobId, now: BTreeSet<Awaits>) -> bool {
         let was = match now.is_empty() {
             true => self.of.remove(&(s, b)).unwrap_or_default(),
             false => self.of.insert((s, b), now.clone()).unwrap_or_default(),
@@ -119,12 +117,15 @@ impl Parked {
                 }
             }
         }
+        let mut came = false;
         for a in now.difference(&was) {
+            came = true;
             self.under.entry(*a).or_default().insert((s, b));
             if matches!(a, Awaits::Thing(_)) {
                 creds.want(*a);
             }
         }
+        came
     }
 
     /// Every entry of S unparked (S read no more).
@@ -265,7 +266,7 @@ impl Default for Follow {
     fn default() -> Follow {
         let mut caps = Effects::new("store: caps");
         caps.want(());
-        Follow { set: SyncsFollow::default(), caps, heads: Effects::new("store: heads"), creds: Effects::new("store: read secrets"), parked: Parked::default(), entries: None, awaited: None, anew: None, read: BTreeSet::new(), carriers: Carriers::default() }
+        Follow { set: SyncsFollow::default(), caps, heads: Effects::new("store: heads"), creds: Effects::new("store: read secrets"), parks: Effects::new("store: parks"), parked: Parked::default(), entries: None, unnamed: None, anew: None, read: BTreeSet::new(), carriers: Carriers::default() }
     }
 }
 
@@ -279,41 +280,33 @@ impl Follow {
     /// Follows what moved, then the store's own time (`Store::settle_at`): whether anything
     /// acted.
     pub fn settle(&mut self, engine: &mut Engine, store: &mut Store, now: Time) -> Result<bool> {
-        // entries added or gone since: parked or unparked before any read secret is looked at,
+        // entries added or gone since: followed or not before any read secret is looked at,
         // so a secret that came after an entry failed to open finds it parked
+        let mut woken = Vec::new();
         match self.entries.as_mut() {
             Some(f) => {
-                let mut woken = Vec::new();
                 for (s, b) in f.added() {
-                    park_read(engine, store, &self.read, &mut self.parked, &mut self.creds, s, b)?;
+                    match self.read.contains(&s) && store.entry(&s, &b)?.is_some() {
+                        true => self.parks.want((s, b)),
+                        false => unfollow(&mut self.parks, &mut self.parked, &mut self.creds, s, b),
+                    }
                     // a claim page come after its blob: the blob, parked, may open by it now
                     // (spec/wire.md §5 Claim pages)
-                    woken.extend(store.page_owner(&s, &b)?.map(|o| (s, o)).filter(|k| self.parked.of.contains_key(k)));
-                }
-                if !woken.is_empty() {
-                    open_these(engine, store, &mut self.parked, &mut self.creds, woken)?;
+                    woken.extend(store.page_owner(&s, &b)?.map(|o| (s, o)));
                 }
             }
             None => self.entries = Some(store.entry_feed()),
         }
-        // a commit held by another route parks its entries under what they await now; one
-        // forgotten (lost access) leaves its own entries waiting for it to open again, one
-        // forgotten whole its peer entries; a blob of it no entry names keeps no note
-        // (`Engine::unnamed_blob`)
-        match self.awaited.as_mut() {
+        // a blob row no entry names keeps no note (`Engine::unnamed_blob`)
+        match self.unnamed.as_mut() {
             Some(u) => {
                 for b in u.moved(engine)? {
-                    let naming = store.naming(&b)?;
-                    osis_base::costs::count("store: entries re-parked as held moved", naming.len() as u64);
-                    if naming.is_empty() {
+                    if !store.named(&b)? {
                         engine.unnamed_blob(&b, !store.tombstoned_under(&b)?.is_empty()).local()?;
-                    }
-                    for s in naming {
-                        park_read(engine, store, &self.read, &mut self.parked, &mut self.creds, s, b)?;
                     }
                 }
             }
-            None => self.awaited = Some(Awaited::new(engine)),
+            None => self.unnamed = Some(Unnamed::new(engine)),
         }
         let moved = self.set.settle(store);
         let mut acted = !moved.is_empty();
@@ -327,6 +320,9 @@ impl Follow {
             }
             if self.read.remove(s) {
                 self.creds.unwant(&Awaits::Sync(*s));
+                for e in store.entries(s)? {
+                    unfollow(&mut self.parks, &mut self.parked, &mut self.creds, *s, e.blob);
+                }
                 self.parked.forget(&mut self.creds, *s);
                 // read no more: its complete passes and record blobs go with it (a pass of it
                 // again when read again)
@@ -339,15 +335,20 @@ impl Follow {
                 self.creds.want(Awaits::Sync(*s));
             }
         }
-        // S read from now on (a start, a grant, raised from kept in a blind store): its entries that did not
-        // open are parked once, and its read secrets' first settle opens them (spec/sync-judgement.md
+        // S read from now on (a start, a grant, raised from kept in a blind store): its entries are
+        // followed, and its read secrets' first settle opens those parked (spec/sync-judgement.md
         // §6 Read and unread move: raised to read opens what is held)
         for (s, _, now) in &moved {
             if now.is_some_and(|h| h.opens()) {
                 for e in store.entries(s)? {
-                    park(engine, &mut self.parked, &mut self.creds, *s, e.blob, Some(&e));
+                    self.parks.want((*s, e.blob));
                 }
             }
+        }
+        self.settle_parks(engine, store)?;
+        woken.retain(|k| self.parked.of.contains_key(k));
+        if !woken.is_empty() {
+            acted |= open_these(engine, store, woken)?;
         }
         if !self.caps.due().is_empty()
             && let Some((_, c)) = self.caps.try_settle(&(), || engine.caps().local())?
@@ -369,7 +370,7 @@ impl Follow {
             Some(f) => {
                 for s in f.added() {
                     if self.read.contains(&s) {
-                        acted |= open_parked_of(engine, store, &mut self.parked, &mut self.creds, s)?;
+                        acted |= open_parked_of(engine, store, &self.parked, s)?;
                     }
                 }
             }
@@ -405,8 +406,10 @@ impl Follow {
             if was.is_some_and(|(ww, w, wc)| (ww || !whole || keys.is_empty() && claims.is_empty()) && keys.iter().all(|e| w.contains(e)) && claims.iter().all(|c| wc.contains(c))) {
                 continue;
             }
-            acted |= open_parked(engine, store, &mut self.parked, &mut self.creds, &a)?;
+            acted |= open_parked(engine, store, &self.parked, &a)?;
         }
+        // what the opens moved (a commit taken, a blob held or noted) parks its entries anew
+        acted |= self.settle_parks(engine, store)?;
         // a blob a waiting commit came to want that the store holds already (taken unopened
         // before any walk named it: a chunk fetched ahead of the node above it) is handed over,
         // as one arriving wanted is (`Engine::open_entry`); what the walk wants next comes at
@@ -428,42 +431,26 @@ impl Follow {
 }
 
 impl Follow {
-    /// Tests: the entries of a read S that opened to a commit neither held nor pending here yet
-    /// are not parked, by a full scan of every read S's entries (the engine's pend table needs
-    /// none: its verdicts record their own reads): empty when a new read secret, opening the parked entries
-    /// alone, opens what opening every entry would. An entry that never opened to a commit is
-    /// parked by the feed or S's start and unparked only by `open_parked`, as it opens to
-    /// something no later read secret changes (records taken, bad bytes, a linked blob).
-    pub fn lost_parks(&self, engine: &mut Engine, store: &Store) -> Result<Vec<(Unit, BlobId)>> {
-        let mut parked = self.parked.clone();
-        let mut creds = self.creds.clone();
-        // entries the feed has not yet given (a clone of the cursor reads on alone)
-        if let Some(mut f) = self.entries.clone() {
-            for (s, b) in f.added() {
-                park_read(engine, store, &self.read, &mut parked, &mut creds, s, b)?;
-            }
-        }
-        if let Some(mut u) = self.awaited.clone() {
-            for b in u.moved(engine)? {
-                for s in store.naming(&b)? {
-                    park_read(engine, store, &self.read, &mut parked, &mut creds, s, b)?;
-                }
-            }
-        }
-        let mut lost = Vec::new();
-        for s in self.read.iter() {
-            for e in store.entries(s)? {
-                if engine.blob_commit(&e.blob).is_none() {
-                    continue;
-                }
-                let a = awaits(engine, s, &e);
-                if !a.is_empty() && parked.of.get(&(*s, e.blob)).is_none_or(|p| !a.is_subset(p)) {
-                    lost.push((*s, e.blob));
-                }
-            }
-        }
-        Ok(lost)
+    /// Tests: the entries of S parked under S's read secrets.
+    pub fn parked_for(&self, s: &Unit) -> Vec<BlobId> {
+        self.parked.under.get(&Awaits::Sync(*s)).into_iter().flatten().map(|k| k.1).collect()
     }
+
+    /// Brings `parked` to `parks`' verdicts on what moved. Whether an entry was parked anew.
+    fn settle_parks(&mut self, engine: &mut Engine, store: &Store) -> Result<bool> {
+        let mut moved = false;
+        for (s, b) in self.parks.due() {
+            let Some((_, now)) = self.parks.try_settle(&(s, b), || awaits(engine, store, &s, &b))? else { continue };
+            moved |= self.parked.set(&mut self.creds, s, b, now);
+        }
+        Ok(moved)
+    }
+}
+
+/// Entry `b` of S followed no more (gone, or S read no more): unparked.
+fn unfollow(parks: &mut Effects<(Unit, BlobId), BTreeSet<Awaits>>, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Unit, b: BlobId) {
+    parks.unwant(&(s, b));
+    parked.set(creds, s, b, BTreeSet::new());
 }
 
 /// Opens again every entry in the store naming a blob of commit `c` (`Engine::redeliver_feed`).
@@ -481,80 +468,58 @@ fn reopen(engine: &mut Engine, store: &mut Store, c: &CommitId) -> Result<bool> 
     Ok(opened)
 }
 
-/// What entry `e` of S waits for: S's read secrets when its commit is neither held nor pending
-/// here (it did not open, what it opened to was thrown out, or, an own log, the commit was
-/// forgotten with lost access and opens again when access returns); the read secrets of each
-/// thing a section of its blob did not open on, held from another blob or not (one held may be
-/// dropped later with no move of the entry: `Engine::blob_awaits_secrets`; a sibling's account rotation, its seed under a D epoch
-/// established only once the rotation's header and list count; a commit held from a certificate
-/// copy, the rest of which opens once its thing's secrets arrive). An own entry naming no commit
-/// (a certificate blob sealed here from what is held) waits for nothing.
-fn awaits(engine: &mut Engine, s: &Unit, e: &crate::types::Entry) -> BTreeSet<Awaits> {
-    match engine.blob_commit(&e.blob) {
+/// What entry `b` of S waits for, a verdict over stamped reads (`Follow::parks`): S's read
+/// secrets when its commit is neither held nor pending here (it did not open, what it opened to
+/// was thrown out, or, an own log, the commit was forgotten with lost access and opens again
+/// when access returns); the read secrets of each thing a section of its blob did not open on,
+/// held from another blob or not (one held may be dropped later with no move of the entry:
+/// `Engine::blob_awaits_secrets`; a sibling's account rotation, its seed under a D epoch
+/// established only once the rotation's header and list count; a commit held from a
+/// certificate copy, the rest of which opens once its thing's secrets arrive). A blob naming no
+/// commit waits for S's read secrets until it opens to something: records, noted under S
+/// (`Engine::cert_blob_noted`), or a blob a waiting commit links, held by the engine
+/// (`Engine::holds_blob`). An own entry naming no commit (a certificate blob sealed here from
+/// what is held) waits for nothing, as does an entry gone.
+fn awaits(engine: &mut Engine, store: &Store, s: &Unit, b: &BlobId) -> Result<BTreeSet<Awaits>> {
+    osis_base::costs::count("store: parks judged", 1);
+    let Some(e) = store.entry(s, b)? else { return Ok(BTreeSet::new()) };
+    Ok(match engine.blob_commit(b) {
         Some(c) => {
-            let mut a: BTreeSet<Awaits> = engine.blob_awaits_secrets(&e.blob).into_iter().map(Awaits::Thing).collect();
+            let mut a: BTreeSet<Awaits> = engine.blob_awaits_secrets(b).into_iter().map(Awaits::Thing).collect();
             if !engine.holds_commit(&c) && !engine.pends(&c) {
                 a.insert(Awaits::Sync(*s));
             }
             a
         }
-        None if !e.own => BTreeSet::from([Awaits::Sync(*s)]),
-        None => BTreeSet::new(),
-    }
-}
-
-/// Parks entry `b` of S (`e`: held now) under what it waits for, else unparks it (gone, or
-/// taken).
-fn park(engine: &mut Engine, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Unit, b: BlobId, e: Option<&crate::types::Entry>) {
-    let now = match e {
-        Some(e) => awaits(engine, &s, e),
-        None => BTreeSet::new(),
-    };
-    parked.set(creds, s, b, now);
-}
-
-/// `park` of entry `b` of S as the store holds it, where S is read.
-fn park_read(engine: &mut Engine, store: &Store, read: &BTreeSet<Unit>, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Unit, b: BlobId) -> Result<()> {
-    if read.contains(&s) {
-        park(engine, parked, creds, s, b, store.entry(&s, &b)?.as_ref());
-    }
-    Ok(())
+        None if e.own || engine.cert_blob_noted(s, b) || engine.holds_blob(b).local()? => BTreeSet::new(),
+        None => BTreeSet::from([Awaits::Sync(*s)]),
+    })
 }
 
 /// Opens the entries parked under `a`, the only ones its read secrets may open; each is parked
-/// again under what it still waits for. Whether one opened. O(the entries parked under `a`), never S's entries.
-fn open_parked(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, a: &Awaits) -> Result<bool> {
+/// again under what it still waits for by `Follow::parks`, as what it opened to moves its
+/// verdict. Whether one opened. O(the entries parked under `a`), never S's entries.
+fn open_parked(engine: &mut Engine, store: &mut Store, parked: &Parked, a: &Awaits) -> Result<bool> {
     let xs: Vec<(Unit, BlobId)> = parked.under.get(a).map(|x| x.iter().copied().collect()).unwrap_or_default();
-    open_these(engine, store, parked, creds, xs)
+    open_these(engine, store, xs)
 }
 
 /// Opens again every parked entry of S, whatever it awaits (S pulled anew, spec/sync-judgement.md
 /// §4 Dropped bodies: a strong newly reaching a thing whose record is not held, so a held blob's
 /// section of it may give the record now, §1 Sealed sections).
-fn open_parked_of(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, s: Unit) -> Result<bool> {
+fn open_parked_of(engine: &mut Engine, store: &mut Store, parked: &Parked, s: Unit) -> Result<bool> {
     let lo = (s, BlobId([0; 32]));
     let xs: Vec<(Unit, BlobId)> = parked.of.range(lo..).take_while(|(k, _)| k.0 == s).map(|(k, _)| *k).collect();
-    open_these(engine, store, parked, creds, xs)
+    open_these(engine, store, xs)
 }
 
-fn open_these(engine: &mut Engine, store: &mut Store, parked: &mut Parked, creds: &mut Effects<Awaits, Keys>, xs: Vec<(Unit, BlobId)>) -> Result<bool> {
+fn open_these(engine: &mut Engine, store: &mut Store, xs: Vec<(Unit, BlobId)>) -> Result<bool> {
     let mut opened = false;
     osis_base::costs::count("store: parked examined", xs.len() as u64);
     for (s, b) in xs {
-        let Some(e) = store.entry(&s, &b)? else {
-            parked.set(creds, s, b, BTreeSet::new());
-            continue;
-        };
+        let Some(e) = store.entry(&s, &b)? else { continue };
         let Some(bytes) = blob_bytes(engine, store, &b)? else { continue };
         let o = open_held(engine, store, &s, &b, &e.wrap, &bytes)?;
-        // still parked: what does not open yet, and a commit opened but thrown out or with a
-        // section still sealed on a part it lacks
-        let still = match o {
-            Opened::NotOpen => parked.of.get(&(s, b)).cloned().unwrap_or_default(),
-            Opened::Commit(..) => awaits(engine, &s, &e),
-            _ => BTreeSet::new(),
-        };
-        parked.set(creds, s, b, still);
         if pends(engine, &b, &o) {
             continue;
         }

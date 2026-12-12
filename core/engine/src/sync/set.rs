@@ -526,7 +526,7 @@ impl Engine {
         {
             return Ok(true);
         }
-        Ok(self.cert_blobs(s).get(b).is_some_and(|y| y.under.is_some_and(|u| x.certs.contains(&u))))
+        Ok(self.core.ix.cert_blobs.get(&(*s, *b)).is_some_and(|y| y.under.is_some_and(|u| x.certs.contains(&u))))
     }
 
     /// What decides the superseding entries of epoch `e` of `role` of `s`'s thing (`superseding`), as a

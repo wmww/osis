@@ -416,7 +416,14 @@ impl crate::engine::Engine {
     }
 
     pub fn has_blob(&self, id: &BlobId) -> bool {
-        self.view().is_ok_and(|v| v.has_blob(id))
+        self.holds_blob(id).unwrap_or(false)
+    }
+
+    /// Whether the engine holds blob `id`, as the last commit left the store: a stamped read of
+    /// `id` alone, moved by its hold or release.
+    pub fn holds_blob(&self, id: &BlobId) -> crate::error::Result<bool> {
+        self.blob_stamps.read(id);
+        Ok(self.blobs.view()?.held(id)?)
     }
 }
 

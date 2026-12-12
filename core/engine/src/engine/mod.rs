@@ -634,9 +634,10 @@ indexes! {
     pub blob_parts: JMap<osis_base::BlobId, Arc<crate::sync::BlobOf>>,
     /// `blob_parts`' blobs per commit: they go with it (`sync::bodies::forget`).
     pub commit_blobs: JSetMap<CommitId, osis_base::BlobId>,
-    /// The certificate blobs sealed here per unit, each with what it carries
-    /// (`sync::certblobs`).
-    pub cert_blobs: JMap<crate::sync::Unit, Arc<crate::sync::CertBlobs>>,
+    /// The certificate blobs sealed or opened here, by unit and blob, each with what it carries
+    /// (`sync::certblobs`): a unit's blobs a run, so a read of one blob moves with that blob
+    /// alone (an entry's parking) and a read of the unit's with its blobs alone.
+    pub cert_blobs: JMap<(crate::sync::Unit, osis_base::BlobId), crate::sync::CertBlob>,
     /// Fall marks per aspect (`sync::falls`, spec/sync-judgement.md §5): a count of events, not
     /// derived from the commits held, so no rebuild compares it.
     pub falls: JMap<(Tid, Ak), u64>,
@@ -2218,6 +2219,7 @@ impl Core {
                     steps: JSetMap::by_run(|k| thing_run(&k.0)),
                     by_thing: JSetMap::by_run(|k| thing_run(&k.0)),
                     by_acting: JSetMap::by_run(|k| thing_run(&k.0)),
+                    cert_blobs: JMap::by_run(|k| crate::sync::certblobs::unit_run(&k.0)),
                     // what a write frees of a reading-only cap is read again (`waits::wake`)
                     secrets: JMap::noting_writes(),
                     ..Indexes::default()

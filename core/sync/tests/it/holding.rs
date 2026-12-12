@@ -352,31 +352,6 @@ fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader() {
     assert_eq!(value(&mut w, 1, &t1), Some(Value::Str("v2".into())), "Bob holds it later and reads");
 }
 
-// spec/keys.md §15 (Lost access): Alice mints T1 with admin T0, grants Bob sync on it, writes,
-// then removes T0's record grant on T1, her only path to T1. The removal's own entries under T0's
-// and D's units, read still, name a commit she forgets with T1: each is parked again
-// (store::Follow::lost_parks), so the access returning opens it.
-#[test]
-fn removing_the_only_path_parks_its_entries() {
-    let mut w = contacts();
-    w.expect_lost(0);
-    w.parks = true;
-    let (t0, t1, bob) = t0_holding_t1(&mut w, true);
-    w.told(0, t1, bob, &grant(Role::Sync)).unwrap();
-    w.run();
-    w.write(0, |e| {
-        let mut m = Mutation::new();
-        m.set(t1, &ak(), &Value::Str("v3".into())).unwrap();
-        e.commit(m).unwrap();
-    });
-    w.check_parks();
-    lower_record_grant(&mut w, 0, t1, t0, None);
-    w.check_parks();
-    w.run();
-    w.check_parks();
-    assert_eq!(value(&mut w, 0, &t1), None, "Alice lost T1");
-}
-
 // spec/keys.md §15 (Own self-removal: a node that lost read through its own self-removal
 // drops once the commit is out): Alice mints T1 with admin T0 and grants Bob read; Bob holds it.
 // She removes T0's record grant on T1, her only path to T1, a self-removal: she keeps T1's

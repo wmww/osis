@@ -338,11 +338,11 @@ impl Node {
         &self.read
     }
 
-    /// Tests only: entries of a read S that wait for a read secret yet are not parked
-    /// (`store::Follow::lost_parks`).
+    /// Tests only: the entries of S parked to open again as S's read secrets move
+    /// (`store::Follow::parks`).
     #[doc(hidden)]
-    pub fn lost_parks(&mut self) -> Result<Vec<(Unit, osis_base::BlobId)>> {
-        self.driver.store.lost_parks(&mut self.engine, &self.store)
+    pub fn parked_for(&self, s: &Unit) -> Vec<osis_base::BlobId> {
+        self.driver.store.parked_for(s)
     }
 
     /// Tests only: connection `c`'s session.

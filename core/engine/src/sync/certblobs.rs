@@ -62,39 +62,44 @@ fn decode(v: &[u8]) -> Option<CertBlob> {
 /// The certificate blobs noted here under one unit.
 pub type CertBlobs = BTreeMap<BlobId, CertBlob>;
 
+/// The run of unit `s`'s certificate blobs in `Indexes::cert_blobs`.
+pub(crate) fn unit_run(s: &Unit) -> u64 {
+    crate::engine::thing_run(&s.tid) ^ u64::from(s.kind == crate::sync::UnitKind::Kept)
+}
+
+/// Unit `s`'s keys in `Indexes::cert_blobs`.
+fn of_unit(s: &Unit) -> std::ops::RangeInclusive<(Unit, BlobId)> {
+    (*s, BlobId([0; 32]))..=(*s, BlobId([0xff; 32]))
+}
+
 /// Loads the certificate blobs kept (an open or reload).
 pub(crate) fn load(tx: &mut Tx<'_>) -> Result<()> {
     let bad = || Error::Corrupt("certificate blob row");
-    let mut rows: BTreeMap<Unit, CertBlobs> = BTreeMap::new();
+    let mut rows: Vec<((Unit, BlobId), CertBlob)> = Vec::new();
     tx.scan(CERT_BLOBS, |k, v| {
         let (s, b) = k.split_at_checked(osis_blob::UNIT_LEN).ok_or_else(bad)?;
         let s = Unit::from_bytes(s).ok_or_else(bad)?;
         let b = BlobId(b.try_into().map_err(|_| bad())?);
-        let c = decode(&v).ok_or_else(bad)?;
-        rows.entry(s).or_default().insert(b, c);
+        rows.push(((s, b), decode(&v).ok_or_else(bad)?));
         Ok(())
     })?;
-    for (k, m) in rows {
-        tx.core.ix.cert_blobs.insert(k, Arc::new(m));
-    }
+    tx.core.ix.cert_blobs.extend(rows);
     Ok(())
 }
 
 fn note(tx: &mut Tx<'_>, s: &Unit, b: &BlobId, c: CertBlob) -> Result<()> {
-    let mut m = tx.core.ix.cert_blobs.get(s).map(|x| (**x).clone()).unwrap_or_default();
-    if m.get(b) == Some(&c) {
+    if tx.core.ix.cert_blobs.get(&(*s, *b)) == Some(&c) {
         return Ok(());
     }
     tx.txn.put_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), &encode(&c), Shred::No)?;
-    m.insert(*b, c);
-    tx.core.ix.cert_blobs.insert(*s, Arc::new(m));
+    tx.core.ix.cert_blobs.insert((*s, *b), c);
     Ok(())
 }
 
 impl Engine {
     /// Certificate blob `b`, opened under `s`, is `c` (`certblobs`).
     pub(crate) fn note_cert_blob(&mut self, s: &Unit, b: &BlobId, c: CertBlob) -> Result<()> {
-        if self.core.ix.cert_blobs.get(s).is_some_and(|m| m.get(b) == Some(&c)) {
+        if self.core.ix.cert_blobs.get(&(*s, *b)) == Some(&c) {
             return Ok(());
         }
         let (s, b) = (*s, *b);
@@ -104,34 +109,25 @@ impl Engine {
 
 /// Whether a certificate blob sealed under `s` is kept.
 pub(crate) fn any(core: &crate::engine::Core, s: &Unit) -> bool {
-    core.ix.cert_blobs.get(s).is_some()
+    core.ix.cert_blobs.run(unit_run(s), of_unit(s)).next().is_some()
 }
 
 /// The rows of every certificate blob sealed under `s` go (`s` is read here no more).
 pub(crate) fn forget(tx: &mut Tx<'_>, s: &Unit) -> Result<()> {
-    let Some(m) = tx.core.ix.cert_blobs.get(s).cloned() else { return Ok(()) };
-    for b in m.keys() {
-        tx.txn.remove_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), Shred::No)?;
+    let keys: Vec<(Unit, BlobId)> = tx.core.ix.cert_blobs.run(unit_run(s), of_unit(s)).map(|(k, _)| *k).collect();
+    for k in keys {
+        tx.txn.remove_local(&[CERT_BLOBS, &k.0.to_bytes()[..], &k.1.0].concat(), Shred::No)?;
+        tx.core.ix.cert_blobs.remove(&k);
     }
-    tx.core.ix.cert_blobs.remove(s);
     Ok(())
 }
 
 /// The row of certificate blob `b` under `s` goes (neither the own store nor a source holds it
 /// any more).
 pub(crate) fn forget_blob(tx: &mut Tx<'_>, s: &Unit, b: &BlobId) -> Result<()> {
-    let k = *s;
-    let Some(m) = tx.core.ix.cert_blobs.get(&k).cloned() else { return Ok(()) };
-    if !m.contains_key(b) {
-        return Ok(());
+    if tx.core.ix.cert_blobs.remove(&(*s, *b)).is_some() {
+        tx.txn.remove_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), Shred::No)?;
     }
-    let mut m = (*m).clone();
-    m.remove(b);
-    tx.txn.remove_local(&[CERT_BLOBS, &s.to_bytes()[..], &b.0].concat(), Shred::No)?;
-    match m.is_empty() {
-        true => tx.core.ix.cert_blobs.remove(&k),
-        false => tx.core.ix.cert_blobs.insert(k, Arc::new(m)),
-    };
     Ok(())
 }
 
@@ -354,14 +350,16 @@ impl Engine {
     }
 
     /// The certificate blobs noted under `s` (sealed here or opened), each with what it carries.
+    /// A read of `s`'s blobs alone.
     pub fn cert_blobs(&self, s: &Unit) -> Arc<CertBlobs> {
-        self.core.ix.cert_blobs.get(s).cloned().unwrap_or_default()
+        Arc::new(self.core.ix.cert_blobs.run(unit_run(s), of_unit(s)).map(|((_, b), c)| (*b, c.clone())).collect())
     }
 
     /// Whether `b` is a certificate blob noted under `s`: what it carries is known here, held in
     /// the own store or shown at a source (spec/sync-judgement.md §2 Logging certificates: it counts).
+    /// A read of `(s, b)` alone.
     pub fn cert_blob_noted(&self, s: &Unit, b: &BlobId) -> bool {
-        self.core.ix.cert_blobs.get(s).is_some_and(|m| m.contains_key(b))
+        self.core.ix.cert_blobs.contains_key(&(*s, *b))
     }
 
     /// One record blob of `records` (those held here) under `s` and its wrap (`seal_cert_blob`).

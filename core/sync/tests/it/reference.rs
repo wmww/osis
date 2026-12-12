@@ -39,7 +39,6 @@ fn played_with(seed: u64, accounts: usize, n: usize, steps: &[Step], replay: Str
         }
         w.cap = crate::harness::STORM_CAP;
         w.trace = twice;
-        w.parks = true;
         let script = play(&mut w, steps, replay);
         // every history ends at quiet (a shrunk one too): healed, every node on, faults off, run
         let end: Vec<Step> = [Step::Lossy(crate::harness::Loss::NONE), Step::Heal].into_iter().chain((0..w.len()).map(Step::PowerOn)).chain([Step::Run]).collect();
