@@ -879,6 +879,14 @@ fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
         agree_all(&w, &[]);
         assert_eq!(verdict(&w, &all(&w, &[]), c0), Some(Content::Invalid), "{how}");
     }
+    // the second cut still answers itself: Z's write after the timed re-grant stands
+    let mut w = World::new(&[(H, A)]);
+    let g = w.grant(H, 4, &[], A, Z, Write, &[]);
+    w.set_until(g, 9);
+    let c1 = w.content(Z, 5, &[], A);
+    w.grant(H, 6, &[], A, Z, Gone, &[c1]);
+    agree_all(&w, &[]);
+    assert_eq!(verdict(&w, &all(&w, &[]), c1), Some(Content::Valid(By::Listed)));
 }
 
 // spec/validity.md §2.3 (addenda): B's addendum against H's removal of Z keeps Z's write while

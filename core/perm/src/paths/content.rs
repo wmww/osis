@@ -546,7 +546,7 @@ impl<S: Store> Facts<S> {
                 tl.applied_write(c).is_some_and(|(_, a)| a.before.is_some_and(|v| v.role >= r && v.until.is_none()) && !tl.shut_before(&h, &t, &a.key, a.key.ts))
             };
             let Some(last) = later.iter().rposition(|c| answered.contains(c) && regrant(c)) else {
-                return later.is_empty() && Self::gave(tl, d, r, |id| answered.contains(id), (h, t));
+                return later.iter().all(|c| answered.contains(c)) && Self::gave(tl, d, r, |id| answered.contains(id), (h, t));
             };
             later.iter().skip(last).all(|c| answered.contains(c)) && Self::gave(tl, d, r, |_| true, (h, t))
         })
