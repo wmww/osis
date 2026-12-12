@@ -872,6 +872,31 @@ fn a_write_on_one_side_reaches_that_side_alone() {
     assert_eq!((w.read(1, t, 1), w.read(2, t, 1)), (Some(v), None));
 }
 
+// promise: forks-permanent
+// Reader 2 takes node 1's side (its removal heard first), is removed there, and node 0, the other
+// party, then grants it write. A node's side is the trust it recorded, which no grant on the other
+// side moves (notes/forks.md, Detection and sides): it reads nothing of node 0's side.
+#[test]
+fn a_node_removed_on_its_side_stays_there_through_the_other_partys_grant() {
+    let mut w = World::new(28, 3);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Admin).unwrap();
+    w.share(0, t, 2, Role::Read).unwrap();
+    w.quiet();
+    w.fork(t, 0, 1).unwrap();
+    w.online(1, true);
+    w.run();
+    w.quiet();
+    assert_eq!(w.log.sides[&t].get(&2), Some(&1), "on the side it heard first");
+    w.remove(1, t, 2).unwrap();
+    w.quiet();
+    let keys = w.db(2).keys(w.party(2)).unwrap();
+    w.db(0).grant_keys(t, &keys, Role::Write, GrantOpts::default()).unwrap();
+    let v = w.write(0, t, 0).unwrap();
+    w.quiet();
+    assert_eq!((w.read(0, t, 0), w.read(2, t, 0), w.pending(2, t)), (Some(v), None, false));
+}
+
 // promise: fork-switchable
 // As `a_write_on_one_side_reaches_that_side_alone`, the writer switched to the side it did not
 // take by default before it writes: its side's admin reads the write.
