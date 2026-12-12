@@ -487,6 +487,8 @@ struct Fabric {
     /// Deliveries since the clock last moved, over every run, against `MANUAL_STANDING_CAP`, and
     /// where it stood.
     standing: (u64, Time),
+    /// The storm caps are divided by `SHRINK_STORM_DIV` (`ManualNet::storm_sooner`).
+    sooner: bool,
 }
 
 /// Deliveries one `run` may make before it panics as a storm. At 0 nothing runs; at infinity a
@@ -501,6 +503,12 @@ const MANUAL_CAP: u64 = 20_000;
 /// or the seed timeout.
 const MANUAL_STANDING_CAP: u64 = 2_000;
 
+/// What `ManualNet::storm_sooner` divides both storm caps by, for a shrink's candidates of a
+/// storm: each runs to the cap, so the cap is their cost. At 1 a shrink of a storm of costly
+/// deliveries takes an hour; past 4 the standing cap is under what a history with no storm
+/// delivers (506), and a candidate that only looks like the storm is kept.
+const SHRINK_STORM_DIV: u64 = 4;
+
 /// How far ahead `run` looks for a wake before it calls the network quiet: an hour of simulated
 /// time. At 0 timers never run; at infinity a node with a periodic timer never lets `run` end.
 const MANUAL_HORIZON_MS: u64 = 3_600_000;
@@ -508,7 +516,7 @@ const MANUAL_HORIZON_MS: u64 = 3_600_000;
 impl ManualNet {
     /// A network whose nodes run on `clock` (give each node the same clock, `Knobs::clock`).
     pub fn new(clock: Arc<ManualClock>) -> ManualNet {
-        ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, standing: (0, Time(0)) })))
+        ManualNet(Arc::new(Mutex::new(Fabric { clock, nodes: Vec::new(), queue: VecDeque::new(), wakes: BTreeMap::new(), links: BTreeMap::new(), sent: BTreeMap::new(), ups: BTreeMap::new(), accepted: 0, offline: Default::default(), sockets: BTreeMap::new(), main: Default::default(), lose: None, deliveries: 0, standing: (0, Time(0)), sooner: false })))
     }
 
     /// A new node's place (`Osis::start`).
@@ -566,6 +574,13 @@ impl ManualNet {
     fn queue(&self, from: usize, out: Vec<Out>) {
         let mut f = lock(&self.0);
         apply(out, &mut FabricLinks { f: &mut f, node: from });
+    }
+
+    /// From now on a storm is one at a quarter of the caps (`SHRINK_STORM_DIV`): for a shrink's
+    /// candidates of a history that stormed at the full ones, whose result is then played at
+    /// the full caps again.
+    pub fn storm_sooner(&self) {
+        lock(&self.0).sooner = true;
     }
 
     /// Delivers until nothing is queued and no wake is due within an hour of simulated time,
@@ -627,7 +642,8 @@ impl ManualNet {
                 f.standing = if now == f.standing.1 { (f.standing.0 + 1, now) } else { (1, now) };
                 let still = f.standing.0;
                 let hung = osis_base::testenv::hung();
-                assert!(f.deliveries <= MANUAL_CAP && still <= MANUAL_STANDING_CAP && !hung, "manual net: a storm: {} deliveries this run, {still} with the clock standing, queued {}{}", f.deliveries, f.queue.len(), if hung { "; its seed hung" } else { "" });
+                let div = if f.sooner { SHRINK_STORM_DIV } else { 1 };
+                assert!(f.deliveries <= MANUAL_CAP / div && still <= MANUAL_STANDING_CAP / div && !hung, "manual net: a storm: {} deliveries this run, {still} with the clock standing, queued {}{}", f.deliveries, f.queue.len(), if hung { "; its seed hung" } else { "" });
                 let main = matches!(input, Input::Up { conn, .. } if f.main.remove(&(i, conn)));
                 if let (Some(l), Input::Bytes { conn, .. }) = (f.lose, &input)
                     && l == i

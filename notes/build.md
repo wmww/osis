@@ -39,6 +39,7 @@ One dev profile (notes/build-internals.md, Profile). Every new combination of pr
 ## Footguns
 **Waiting and exit codes**
 - A foreground call past 120 s moves to the background and its later steps keep running: keep edits out of a call that may run long.
+- Several long runs wanted of one tree (a shrink per seed): start each `tools/heavy cargo test ...` at once, each in the background. Each copies its binary before it queues, so the tree is free to edit; a shell loop running them one after another builds each when the one before ends, from the tree as it is then.
 - `tools/logrun LOG CMD...` is the unpiped form: output to LOG, then its verdict lines and CMD's exit; it exits 1 when a filtered `cargo test` or an `--exact` name ran nothing (a misspelled name). A `| head` ends the call while the binary runs on unseen; a `tail` of a failing differential cuts the panic above its dump.
 - Never nest heredocs: a `python3 - <<'EOF'` whose text holds its own `EOF` line ends there and bash runs the rest. Write longer scripts to a file and run it.
 

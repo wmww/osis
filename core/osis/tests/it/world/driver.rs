@@ -343,7 +343,10 @@ pub fn world(seed: u64, nodes: usize) -> World {
 
 /// `steps` played on a fresh world of `nodes` nodes from `seed`, then quiet and checked.
 pub fn replay(seed: u64, nodes: usize, steps: &[Step]) {
-    let mut w = world(seed, nodes);
+    replay_on(world(seed, nodes), steps)
+}
+
+fn replay_on(mut w: World, steps: &[Step]) {
     for s in steps {
         osis::internals::base::testenv::checkpoint();
         play(&mut w, s);
@@ -377,7 +380,7 @@ pub struct Reached {
 
 /// One history of `steps` steps on `nodes` nodes from `seed`, ending quiet and checked, and what
 /// it reached. A failure prints the steps played; under `OSIS_WORLD_SHRINK=1` it shrinks them
-/// first and prints the shrunk script.
+/// first, candidates side by side (`testenv::shrink_wide`), and prints the shrunk script.
 pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
     use osis::internals::base::testenv;
     let mut pick = testenv::picker(testenv::seed_at(&[seed, 1]));
@@ -418,12 +421,23 @@ pub fn history(seed: u64, nodes: usize, steps: usize) -> Reached {
     let class = testenv::failure_class(&msg);
     eprintln!("seed {seed}: failed after {} steps: {played:?}", played.len());
     if testenv::u64_var("OSIS_WORLD_SHRINK") == Some(1) {
-        let fails = |h: &[Step]| {
-            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| replay(seed, nodes, h)));
-            r.is_err_and(|p| testenv::failure_class(testenv::panic_message(&*p)) == class)
+        // a storm's candidates each run to the storm cap: a lower one for them
+        // (`ManualNet::storm_sooner`), and the shrunk script played at the full caps after
+        let storm = msg.starts_with("manual net: a storm");
+        let fails_at = |h: &[Step], sooner: bool| {
+            let f = testenv::quiet_failure(|| {
+                let w = world(seed, nodes);
+                if sooner {
+                    w.net.storm_sooner();
+                }
+                replay_on(w, h)
+            });
+            f.is_some_and(|f| testenv::failure_class(&f.msg) == class)
         };
-        let shrunk = testenv::shrink(played.clone(), 300, fails, simpler, |_, _| {});
-        eprintln!("seed {seed}: shrunk to {:?} ({} candidates)", shrunk.steps, shrunk.candidates);
+        let found = |h: &[Step], tried: u64| eprintln!("seed {seed}: {} steps fail after {tried} candidates", h.len());
+        let shrunk = testenv::shrink_wide(played.clone(), 300, |h| fails_at(h, storm), simpler, found);
+        let full = if storm && !fails_at(&shrunk.steps, false) { "; NOT a storm at the full caps" } else { "" };
+        eprintln!("seed {seed}: shrunk to {:?} ({} candidates{full})", shrunk.steps, shrunk.candidates);
     }
     std::panic::resume_unwind(p);
 }

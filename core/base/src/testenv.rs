@@ -796,6 +796,28 @@ mod tests {
         assert_eq!(cut.steps.len(), 30);
     }
 
+    // candidates side by side find the steps the serial shrink finds, in as many candidates
+    // counted, whatever the width
+    #[test]
+    fn shrink_wide_finds_what_shrink_finds() {
+        let steps: Vec<u32> = (0..40).collect();
+        let fails = |h: &[u32]| h.contains(&7) && h.iter().any(|x| (30..=31).contains(x));
+        let simpler = |x: &u32| if *x == 31 { vec![29, 30] } else { Vec::new() };
+        let serial = shrink(steps.clone(), SHRINK_CANDIDATES, fails, simpler, |_: &[u32], _| {});
+        for width in [2, 3, 16] {
+            let first = |batch: &[Vec<u32>]| {
+                assert!(batch.len() <= width);
+                batch.iter().position(|h| fails(h))
+            };
+            let wide = shrink_by(steps.clone(), SHRINK_CANDIDATES, width, first, simpler, |_: &[u32], _| {});
+            assert_eq!(wide, serial, "width {width}");
+            // cut short, it stops where the serial shrink stops
+            let cut = shrink_by(steps.clone(), 9, width, first, simpler, |_: &[u32], _| {});
+            assert_eq!(cut, shrink(steps.clone(), 9, fails, simpler, |_: &[u32], _| {}), "width {width}, cut");
+        }
+        assert_eq!(shrink_wide(steps, SHRINK_CANDIDATES, fails, simpler, |_: &[u32], _| {}), serial);
+    }
+
     // a failure's kind drops which node, list or id found it; a shrink keeps to the original's
     // Iterations' seeds never collide where `round * k + i`
     // does (a grid wider than k), nor with a run's own seed
@@ -981,30 +1003,60 @@ pub struct Shrunk<A> {
 /// drops something), then each step replaced by a `simpler` form, to a fixpoint. `found` sees
 /// each smaller failing run as it is found (a shrink cut short keeps its progress). Each candidate,
 /// and the caller's run of what it returns, is a run of its own for `SEED_TIMEOUT_SECS` (`new_run`).
-pub fn shrink<A: Clone>(mut steps: Vec<A>, budget: u64, mut fails: impl FnMut(&[A]) -> bool, simpler: impl Fn(&A) -> Vec<A>, mut found: impl FnMut(&[A], u64)) -> Shrunk<A> {
-    let mut tried = 0u64;
-    let mut attempt = |h: &[A], tried: &mut u64| {
-        *tried += 1;
+pub fn shrink<A: Clone>(steps: Vec<A>, budget: u64, mut fails: impl FnMut(&[A]) -> bool, simpler: impl Fn(&A) -> Vec<A>, found: impl FnMut(&[A], u64)) -> Shrunk<A> {
+    let first = |batch: &[Vec<A>]| batch.iter().position(|h| {
         new_run();
         fails(h)
+    });
+    shrink_by(steps, budget, 1, first, simpler, found)
+}
+
+/// `shrink` with its candidates run side by side, a thread per core (`pooled_map`): the next
+/// candidates of a sweep are tried together and the first that fails is kept, so the steps found
+/// and the candidates counted are those `shrink` finds and counts, in a fraction of the wall
+/// time: the candidates run past the one kept count for nothing. Each batch is a run for
+/// `SEED_TIMEOUT_SECS`, counted on the caller's thread, which waits: a batch must end within it.
+pub fn shrink_wide<A: Clone + Sync>(steps: Vec<A>, budget: u64, fails: impl Fn(&[A]) -> bool + Sync, simpler: impl Fn(&A) -> Vec<A>, found: impl FnMut(&[A], u64)) -> Shrunk<A> {
+    let width = threads("OSIS_SEED_THREADS");
+    let first = |batch: &[Vec<A>]| {
+        new_run();
+        let idx: Vec<u64> = (0..batch.len() as u64).collect();
+        pooled_map(&idx, width, |k| batch.get(k as usize).is_some_and(|h| fails(h))).into_iter().position(|x| x)
     };
+    shrink_by(steps, budget, width, first, simpler, found)
+}
+
+/// The shrink of `shrink` and `shrink_wide`: `first_failing` is given up to `width` candidates
+/// in the order `shrink` tries them and answers the first that fails.
+fn shrink_by<A: Clone>(mut steps: Vec<A>, budget: u64, width: usize, mut first_failing: impl FnMut(&[Vec<A>]) -> Option<usize>, simpler: impl Fn(&A) -> Vec<A>, mut found: impl FnMut(&[A], u64)) -> Shrunk<A> {
+    let mut tried = 0u64;
     'fix: loop {
         let mut changed = false;
         let mut chunk = steps.len().div_ceil(2).max(1);
         loop {
             let mut i = 0;
             while i < steps.len() {
-                if tried >= budget {
+                let room = usize::try_from(budget - tried).unwrap_or(usize::MAX).min(width);
+                if room == 0 {
                     break 'fix;
                 }
-                let mut fewer = steps.clone();
-                fewer.drain(i..(i + chunk).min(steps.len()));
-                if attempt(&fewer, &mut tried) {
-                    steps = fewer;
-                    changed = true;
-                    found(&steps, tried);
-                } else {
-                    i += chunk;
+                let batch: Vec<Vec<A>> = (i..steps.len()).step_by(chunk).take(room).map(|at| {
+                    let mut fewer = steps.clone();
+                    fewer.drain(at..(at + chunk).min(steps.len()));
+                    fewer
+                }).collect();
+                match first_failing(&batch) {
+                    Some(k) => {
+                        tried += k as u64 + 1;
+                        i += k * chunk;
+                        steps = batch.into_iter().nth(k).expect("a candidate of the batch");
+                        changed = true;
+                        found(&steps, tried);
+                    }
+                    None => {
+                        tried += batch.len() as u64;
+                        i += batch.len() * chunk;
+                    }
                 }
             }
             if chunk == 1 {
@@ -1014,16 +1066,23 @@ pub fn shrink<A: Clone>(mut steps: Vec<A>, budget: u64, mut fails: impl FnMut(&[
         }
         for i in 0..steps.len() {
             let Some(step) = steps.get(i) else { break };
-            for s in simpler(step) {
-                if tried >= budget {
-                    break 'fix;
-                }
+            let mut forms = simpler(step).into_iter().map(|s| {
                 let mut simple = steps.clone();
                 if let Some(x) = simple.get_mut(i) {
                     *x = s;
                 }
-                if attempt(&simple, &mut tried) {
-                    steps = simple;
+                simple
+            }).collect::<Vec<_>>().into_iter().peekable();
+            while forms.peek().is_some() {
+                let room = usize::try_from(budget - tried).unwrap_or(usize::MAX).min(width);
+                if room == 0 {
+                    break 'fix;
+                }
+                let batch: Vec<Vec<A>> = forms.by_ref().take(room).collect();
+                let first = first_failing(&batch);
+                tried += first.map_or(batch.len(), |k| k + 1) as u64;
+                if let Some(k) = first {
+                    steps = batch.into_iter().nth(k).expect("a candidate of the batch");
                     changed = true;
                     found(&steps, tried);
                     break;
@@ -1180,7 +1239,7 @@ fn same_failure(first: &Failure) -> impl Fn(&Failure) -> bool + use<> {
 }
 
 /// `f` played silent (nothing printed, no script kept): its failure, if it panicked.
-fn quiet_failure(f: impl FnOnce()) -> Option<Failure> {
+pub fn quiet_failure(f: impl FnOnce()) -> Option<Failure> {
     use std::panic::{AssertUnwindSafe, catch_unwind};
     panic_sites();
     PANIC_AT.take();

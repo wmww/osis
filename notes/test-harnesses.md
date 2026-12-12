@@ -151,5 +151,5 @@ Each binary's budget is its line in tools/test_cost.txt (notes/gate.md); where t
 - A failure class in an issue keeps its script, not only its seed.
 
 ## Storms and oracle fixes
-- A storm seed is shrunk by hand (trace the loop, print the two rules undoing each other), never by the shrinker: each candidate runs to the delivery cap.
+- A storm seed of the world driver shrinks like any (`OSIS_WORLD_SHRINK=1`): its candidates storm at a quarter of the caps (`ManualNet::storm_sooner`) and the shrunk script is played at the full caps after. Then trace the loop (`OSIS_NODE_TRACE=all`) and print the two rules undoing each other.
 - An oracle or harness fix gets a corner test: a small world reaching the corner, asserting the oracle's answer there, checked to fail with the fix undone. A fix no world can reach any more is simplified away.
