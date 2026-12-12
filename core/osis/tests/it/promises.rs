@@ -1432,8 +1432,6 @@ fn a_leave_and_a_grant_again_leave_readers_reading() {
         w.share(0, x, 2, Role::Read).unwrap();
     }
     w.quiet();
-    // Interim (issues/own-leave-told-lost-access.md): node 1 is told its access was removed
-    w.expect(1, |k| matches!(k, N::LostAccess(_)));
     let leave = |w: &World, x: Tid| w.db(1).leave(w.party(1), x, osis::SetRoleOpts::default()).unwrap();
     leave(&w, t);
     w.quiet();

@@ -133,9 +133,6 @@ fn a_removed_contact_is_granted_nothing() {
     let link = aa.realm().contact_link(&alice, None).unwrap();
     let who = drive(&net, ba.realm().add_contact(&bob, &link)).unwrap();
     net.run();
-    // Interim (issues/own-leave-told-lost-access.md): Bob, leaving, is told his access was removed
-    let bn = bob.node();
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
     ba.realm().remove_contact(&bob, who).unwrap();
     net.run();
     assert_eq!(ba.realm().profile_of(&bob, who).unwrap(), None, "no longer recorded");

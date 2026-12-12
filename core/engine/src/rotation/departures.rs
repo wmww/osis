@@ -331,6 +331,28 @@ fn administered(core: &crate::engine::State, h: &Tid) -> bool {
     core.is_own(h) || core.role_now(&core.tid(), h) == Some(Role::Admin)
 }
 
+/// Whether this node left `a` itself, or a holder of `a` it read `a` through: the newest write
+/// changing an own holder's grant there (its own things', or a holder they administer: its
+/// account) is an own self-removal (`own_removal_on`), on `a` or, transitively, on a holder of a
+/// grant on `a`. Its loss of `a` is then its own act, not a removal (`lost_access`). O(the
+/// grant writes on `a` and the things reaching it).
+pub(crate) fn left_itself(core: &State, a: &Tid) -> bool {
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![*a];
+    while let Some(x) = todo.pop() {
+        if !seen.insert(x) {
+            continue;
+        }
+        let Some(tl) = core.timelines().get(&x) else { continue };
+        let holders: BTreeSet<Tid> = grant_writes(tl, &x).filter_map(|(_, op)| op.holder.thing()).collect();
+        if holders.iter().any(|h| administered(core, h) && own_removal_on(core, tl, &x, h).is_some()) {
+            return true;
+        }
+        todo.extend(holders.into_iter().filter(|h| !administered(core, h)));
+    }
+    false
+}
+
 /// Whether the newest write changing `holder`'s grant on `a` is an own self-removal sync waits
 /// on (`own_removal_on`, `held_wait`).
 pub(crate) fn own_leave_waits(core: &State, a: &Tid, holder: &Tid) -> bool {

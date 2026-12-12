@@ -443,8 +443,8 @@ fn a_grant_needs_the_holders_current_keys() {
     net.run();
     a.grant(t, bn, Role::Read, GrantOpts::default()).unwrap();
     let k = a.links().unwrap().into_iter().find(|l| l.target == p).expect("the link").id.thing();
-    // t's removal; Interim (issues/own-leave-told-lost-access.md): its own leaves of K and p
-    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(_)));
+    // t's removal
+    net.expect(move |n, k| n == bn && matches!(k, N::LostAccess(x) if x.thing.0 == t));
     for x in [k, p] {
         b.leave(bn, x, SetRoleOpts::default()).unwrap();
     }

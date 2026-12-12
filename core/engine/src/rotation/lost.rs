@@ -635,7 +635,10 @@ fn drop_things(tx: &mut Tx<'_>, lost: Vec<Tid>, dropped: &[Tid], rejudge: bool) 
         }
         crate::sync::stranded::drop_asks(tx, a, |_| false)?;
         crate::sync::held::forget_thing(tx, a)?;
-        tx.core.events.notify(crate::Note::lost_access(*a, if kept.contains_key(a) { "lost read access: secrets dropped, a read-only copy kept" } else { "lost read access: secrets and what only they read dropped" }), tx.core.mono);
+        // lost by its own leave: the user's act, told nothing
+        if !crate::rotation::departures::left_itself(tx.core, a) {
+            tx.core.events.notify(crate::Note::lost_access(*a, if kept.contains_key(a) { "lost read access: secrets dropped, a read-only copy kept" } else { "lost read access: secrets and what only they read dropped" }), tx.core.mono);
+        }
     }
     let set: BTreeSet<Tid> = lost.iter().copied().collect();
     crate::retention::forget::forget(tx, crate::retention::forget::Scope::Lost(&set), &held)?;

@@ -618,8 +618,6 @@ impl World {
 
     /// Node `j` leaves `t`: its node thing's grant there ends (`Osis::leave`).
     pub fn leave(&mut self, j: usize, t: Tid) -> osis::Result<()> {
-        // Interim (issues/own-leave-told-lost-access.md): told as a removal
-        self.removed_from(j, t);
         self.db(j).leave(self.party(j), t, SetRoleOpts::default())?;
         self.log.roles.entry(t).or_default().remove(&j);
         self.log.removed.entry(t).or_default().insert(j);
