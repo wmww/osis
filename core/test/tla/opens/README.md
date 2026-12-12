@@ -22,8 +22,8 @@ Constants of the build's choices (notes/opens-verdict-design.md, As built): `Ask
 | `OVC_norestate` | a statement lost with its connection not stated again | fails `Good` |
 | `OVC_peercloses` | a peer's close closes this side's open and re-marks it | fails `Good`: both ends closed for good |
 | `OVB_live`, `OVB_stub` | `OV_live`, `OV_stub` with the build's Head ask (`Ask = "moved"`: the open stands outdated, a claim key is tested, or the record holds a head move the source told, until a Head answered after it is tested at) | pass |
-| `OVB_rule` | `OV_rule` so (1.2M states, by hand) | pass |
-| `OVB_forget`, `OVB_forget_holder` | `OV_forget`, `OV_forget_holder` with the build's Head ask, `ReHit = "kept"` and `Whole = "holds"` (6.1M and 1.8M states, by hand) | pass |
+| `OVB_rule` | `OV_rule` so (2.7M states, by hand) | pass |
+| `OVB_forget`, `OVB_forget_holder` | `OV_forget`, `OV_forget_holder` with the build's Head ask, `ReHit = "kept"` and `Whole = "holds"` (by hand) | passed with `Ask = "claims"` (6.1M and 1.8M states); not run to the end with `"moved"` (past a hold's limit at one worker) |
 | `OVB_forgetlive` | `OVB_forget` at two epochs with `Live` | pass |
 | `OVC_wholepasses` | the additions after a whole generation are owed by the connection alone (its acknowledgement passes the change) | fails `Good`: lost with the connection, the stub's open one-sided for good |
 | `OV_behind` | `SrcFrom = 2`: the holder behind a source holding none of its epochs; Head asked wherever the open is not whole, closed included | pass |
@@ -50,7 +50,7 @@ The proofs half of issues/record-own-statements.md, not built: a shower and a te
 
 | cfg | checks | result |
 |---|---|---|
-| `OR_tester`, `OR_shower` | `Good` (at rest both hold a proof of each credential shown and held, each holds the other's statement as it is); one credential, one drop, one loss, one restore of that record; `Owes`, `WholeTests`, `CountProofs` | not exhausted (by hand, not in run.sh): `OR_tester` 36 million states to depth 60 with no violation |
+| `OR_tester`, `OR_shower` | `Good` (at rest both hold a proof of each credential shown and held, each holds the other's statement as it is); one credential, one drop, one loss, one restore of that record; `Owes`, `WholeTests`, `CountProofs` | not exhausted (by hand, not in run.sh): `OR_tester` 124 million states to depth 78 with no violation: the search wants a bound (positions grow with each restatement) |
 | `ORC_owes` | `Owes` off | fails `Good`: an acknowledgement lost, the verdict back where it was acknowledged, the peer holding the open |
 | `ORC_count` | `CountProofs` off | fails `Good`: the shower restored from before a Hit it accepted |
 | `ORC_whole`, `ORC_wholeowes` | `WholeTests` off; and with `OwesTests` | fails `Good`: the tester restored from before a filter addition; no position moved |
