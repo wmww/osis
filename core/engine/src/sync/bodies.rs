@@ -618,17 +618,18 @@ impl Engine {
     /// certificate copy on it, the walk's where a thing reading `s` names them all as its walk
     /// reads them (`Named::walk`); in a thing unit, a copy holding parts on its thing alone is
     /// its readable excerpt (`readable_excerpt`: no body there is a copy); any other blob of the commit
-    /// is of its sync unit body. A copy of a pending commit is told by the parts its section lists
-    /// (`BlobOf::ais`, under its pending copy's header): it may have opened none of them, short of
-    /// a record. `None` for a blob not opened or sealed here.
+    /// is of its sync unit body. A copy opened short of a check (`BlobOf::unchecked`: a record
+    /// missing) is told by the parts its section lists, under its commit's header as held or
+    /// pending. `None` for a blob not opened or sealed here.
     pub fn blob_body(&mut self, s: &Unit, b: &BlobId) -> Result<Option<BodyId>> {
         let Some(row) = self.core.ix.blob_parts.get(b).cloned() else { return Ok(None) };
         let mut on = None;
-        let (h, parts) = match self.header(&row.commit) {
-            Some(h) => (Some(h), &row.parts),
-            None if row.copy && self.pends(&row.commit) => (self.read(|tx| pending_copy(tx, &row.commit))?.map(|p| Arc::new(p.header)), &row.ais),
-            None => (None, &row.parts),
+        let h = match self.header(&row.commit) {
+            Some(h) => Some(h),
+            None if row.copy && self.pends(&row.commit) => self.read(|tx| pending_copy(tx, &row.commit))?.map(|p| Arc::new(p.header)),
+            None => None,
         };
+        let parts = if row.unchecked { &row.ais } else { &row.parts };
         if row.copy && !parts.is_empty() && let Some(h) = h {
             let things: BTreeSet<Tid> = parts.iter().filter_map(|ai| h.aspects.get(*ai)).map(|a| a.tid).collect();
             let own = match (s.kind, things.len(), things.first()) {
