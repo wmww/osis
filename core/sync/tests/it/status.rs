@@ -111,6 +111,8 @@ struct Fake {
     strandings: Stamped<Unit, Arc<Stranding>>,
     /// Each S this node became stranded on (`stranded_now`: a notification).
     stranded_told: Vec<Unit>,
+    /// The S whose Stranded messages await an answer (`reported_from`).
+    reporting: BTreeSet<Unit>,
 }
 
 impl Net for Fake {
@@ -236,6 +238,9 @@ impl Ground for Fake {
     }
     fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<Stranding>>> {
         Ok(self.strandings.get(s).cloned())
+    }
+    fn reported_from(&mut self, s: &Unit, _: &Stranding) -> Option<u64> {
+        (!self.reporting.contains(s)).then_some(self.now)
     }
     fn stranded_now(&mut self, s: &Unit, _: &BTreeSet<osis_schema::core_types::StrandedBy>) {
         self.stranded_told.push(*s);
@@ -1140,6 +1145,27 @@ fn a_stranding_resealed_in_its_pass_tells_nothing() {
     let st = t.st.of(&S, &t.g).unwrap();
     assert!(!st.stranded && !st.settling && st.heard_out());
     assert!(t.g.stranded_told.is_empty());
+}
+
+// spec/sync-status.md §4 (Settled), spec/keys.md §14 (an asked re-seal is written as its
+// re-sealer takes the Stranded message, before it answers): a stranding settles only by a
+// complete pass begun once its Stranded messages are answered, not by one begun earlier, whose
+// Pull may be answered before the re-seal is written.
+#[test]
+fn a_stranding_settles_by_a_pass_after_its_reports_are_answered() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.g.strandings.insert(S, stranding());
+    t.g.reporting.insert(S);
+    t.join(S, A, reader(RA, 1));
+    t.caught(A, S, 0);
+    assert!(t.st.of(&S, &t.g).unwrap().settling);
+    settle_pass(&mut t, 10);
+    assert!(t.g.stranded_told.is_empty() && t.st.of(&S, &t.g).unwrap().settling, "a pass while a report is awaited settles nothing");
+    t.g.reporting.remove(&S);
+    t.at(20);
+    assert!(t.g.stranded_told.is_empty(), "answered: a pass begun after it is waited for");
+    settle_pass(&mut t, 30);
+    assert_eq!(t.g.stranded_told, vec![S]);
 }
 
 /// What one reconnect of a record holding `n` units moves in status: members moved (the

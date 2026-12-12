@@ -267,6 +267,13 @@ pub trait Ground: Net {
     /// Whether this node holds no current read secret of read S's thing though one is known
     /// (`Engine::stranded`), with what its report names.
     fn stranding(&mut self, s: &Unit) -> Result<Option<Arc<Stranding>>>;
+    /// The place (`begin_pass`) taken once stranding `st` of S was reported to every re-sealer
+    /// connected and each answered or closed (`Reports::reported_from`); none while one is
+    /// owed or awaited.
+    fn reported_from(&mut self, s: &Unit, st: &Stranding) -> Option<u64> {
+        let _ = (s, st);
+        Some(self.begin_pass())
+    }
     /// The complete passes read wants, each after its judgements outside S's required set
     /// (`Read::passes_wanted`).
     fn module_passes(&mut self) -> Arc<BTreeMap<Unit, u64>> {
@@ -379,10 +386,10 @@ pub struct Status {
     /// Per read S: stranded there (heard out, and the engine's `stranded`).
     stranding_fx: Effects<Unit, Option<(Arc<Stranding>, bool)>>,
     strandings: Stamped<Unit, Arc<Stranding>>,
-    /// Per S in `strandings` not settled yet, the place (`Ground::begin_pass`) taken as it was
-    /// first judged stranded: settled, and told, once a complete pass begun after it ends with S
-    /// still stranded (spec/sync-status.md §4 Settled).
-    unsettled: Stamped<Unit, u64>,
+    /// Per S in `strandings` not settled yet, the place its Stranded messages were all answered
+    /// at (`Ground::reported_from`; none yet): settled, and told, once a complete pass begun
+    /// after it ends with S still stranded (spec/sync-status.md §4 Settled).
+    unsettled: Stamped<Unit, Option<u64>>,
     /// Per S held, the place (`Ground::pass_seq`) of its last complete pass here: what read
     /// waits on. Goes with S.
     done: Stamped<Unit, u64>,
@@ -502,8 +509,9 @@ impl Status {
     /// The product's settle: over the engine, the store, opens, streams, read and unread.
     /// `pulls`: the connections streams is to Pull again on for a pass (`Streams::pull_again`).
     #[allow(clippy::too_many_arguments)]
-    pub fn settle(&mut self, cx: &mut Cx, opens: &Opens, streams: &Streams, read: &Read, unread: &Unread, leave: &crate::leave::Leave, pulls: &mut Vec<ConnId>) -> Result<bool> {
-        self.settle_on(&mut Live { cx, opens, streams, read, unread, leave }, pulls)
+    #[allow(clippy::too_many_arguments)]
+    pub fn settle(&mut self, cx: &mut Cx, opens: &Opens, streams: &Streams, read: &Read, unread: &Unread, leave: &crate::leave::Leave, reports: &crate::stranded::Reports, pulls: &mut Vec<ConnId>) -> Result<bool> {
+        self.settle_on(&mut Live { cx, opens, streams, read, unread, leave, reports }, pulls)
     }
 
     // ---- the core ----
@@ -667,7 +675,8 @@ impl Status {
     /// S's sources are read only where the engine's word could make it stranded, so a source
     /// joining or leaving (a reconnect) judges no other S again. Once judged it lasts while the
     /// engine's word does, heard out or not (a fresh Pull ends nothing). A stranding first judged
-    /// waits for a complete pass begun after it (`unsettled`): one still stranded at its end is
+    /// waits for a complete pass begun after its Stranded messages were answered (`unsettled`,
+    /// `Ground::reported_from`): one still stranded at its end is
     /// settled and told; one a re-seal ends meanwhile tells nothing. Whether anything acted.
     fn judge_strandings(&mut self, g: &mut impl Ground, pulls: &mut Vec<ConnId>) -> Result<bool> {
         let mut acted = false;
@@ -686,10 +695,7 @@ impl Status {
                     }
                     self.strandings.insert(s, x);
                     if first {
-                        // a pass begun after this place: one under way began before it
-                        let place = g.begin_pass();
-                        self.unsettled.insert(s, place);
-                        self.want_pass(g, s, place.saturating_sub(1), pulls)?;
+                        self.unsettled.insert(s, None);
                         acted = true;
                     }
                 }
@@ -700,7 +706,16 @@ impl Status {
                 _ => {}
             }
         }
-        let ended: Vec<Unit> = self.unsettled.iter().filter(|(s, place)| self.done.get(s).is_some_and(|d| d >= place)).map(|(s, _)| *s).collect();
+        // the asked re-seals are written as the re-sealers take the messages, before they answer:
+        // a pass begun once all are answered brings them (spec/keys.md §14 Re-seal)
+        let asking: Vec<Unit> = self.unsettled.iter().filter(|(_, p)| p.is_none()).map(|(s, _)| *s).collect();
+        for s in asking {
+            let Some(place) = self.strandings.get(&s).and_then(|x| g.reported_from(&s, x)) else { continue };
+            self.unsettled.insert(s, Some(place));
+            self.want_pass(g, s, place.saturating_sub(1), pulls)?;
+            acted = true;
+        }
+        let ended: Vec<Unit> = self.unsettled.iter().filter(|(s, place)| place.is_some_and(|p| self.done.get(s).is_some_and(|d| *d >= p))).map(|(s, _)| *s).collect();
         for s in ended {
             self.unsettled.remove(&s);
             if let Some(x) = self.strandings.get(&s) {

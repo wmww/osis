@@ -390,8 +390,6 @@ impl World {
         }
         for i in 0..self.nodes.len() {
             self.expect(i, move |k| matches!(k, N::Fork(f) if f.target.0 == t));
-            // Interim (issues/fork-bystander-told-stranded.md): stranded by the other side's rotation
-            self.expect(i, move |k| matches!(k, N::Stranded(x) if x.thing.0 == t));
         }
         self.remove(a, t, b)?;
         self.remove(b, t, a)?;

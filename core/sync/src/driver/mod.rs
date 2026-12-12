@@ -847,7 +847,7 @@ impl Node {
             acted |= acts.by(Act::Opens, self.reports(out));
             let mut cx = cx!(self, out);
             let mut pulls = Vec::new();
-            acted |= acts.by(Act::Status, osis_base::costs::scoped("status", || self.status.settle(&mut cx, &self.opens, &self.streams, &self.read, &self.unread, &self.leave, &mut pulls))?);
+            acted |= acts.by(Act::Status, osis_base::costs::scoped("status", || self.status.settle(&mut cx, &self.opens, &self.streams, &self.read, &self.unread, &self.leave, &self.stranded, &mut pulls))?);
             for conn in pulls {
                 let mut cx = cx!(self, out);
                 self.streams.pull_again(&mut cx, &mut self.driver.sessions, &self.opens, conn, &mut self.driver.reported);

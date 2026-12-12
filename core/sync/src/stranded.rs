@@ -93,6 +93,9 @@ pub struct Reports {
     out: BTreeMap<(ConnId, RequestId), (Unit, [u8; 32], Tid)>,
     /// S whose `sent` an answer moved, written at the next settle.
     unsaved: BTreeSet<Unit>,
+    /// Per S of `now`, at its report key, the place (`Engine::begin_pass`) taken once no
+    /// Stranded message of it was owed or awaited (`reported_from`).
+    answered: BTreeMap<Unit, ([u8; 32], u64)>,
     conns: BTreeSet<ConnId>,
     dirty: bool,
 }
@@ -101,7 +104,7 @@ impl Default for Reports {
     fn default() -> Self {
         let mut seen = Effects::new("stranded: strandings");
         seen.want(());
-        Reports { started: false, seen, read: Effects::new("stranded: read"), now: Arc::default(), sent: BTreeMap::new(), out: BTreeMap::new(), unsaved: BTreeSet::new(), conns: BTreeSet::new(), dirty: false }
+        Reports { started: false, seen, read: Effects::new("stranded: read"), now: Arc::default(), sent: BTreeMap::new(), out: BTreeMap::new(), unsaved: BTreeSet::new(), answered: BTreeMap::new(), conns: BTreeSet::new(), dirty: false }
     }
 }
 
@@ -217,13 +220,30 @@ impl Reports {
                 acted = true;
             }
         }
-        if !std::mem::take(&mut self.dirty) {
-            return Ok(acted);
+        if std::mem::take(&mut self.dirty) {
+            for (s, st) in self.now.clone().iter() {
+                acted |= self.report(h, sessions, opens, *s, st)?;
+            }
         }
-        for (s, st) in self.now.clone().iter() {
-            acted |= self.report(h, sessions, opens, *s, st)?;
+        // after `report`, so a stranding's messages are sent before it counts as answered
+        self.answered.retain(|s, _| self.now.contains_key(s));
+        for (s, st) in self.now.iter() {
+            let key = report_key(st);
+            if self.answered.get(s).is_some_and(|x| x.0 == key) || self.out.values().any(|o| o.0 == *s && o.1 == key) {
+                continue;
+            }
+            self.answered.insert(*s, (key, h.engine.begin_pass()));
+            acted = true;
         }
         Ok(acted)
+    }
+
+    /// The place taken once stranding `st` of S was reported to each connected re-sealer not
+    /// told before, and each answered or closed: a re-sealer writes its asked re-seal as it takes
+    /// the message, before it answers (spec/keys.md §14 Re-seal), so a complete pass begun after
+    /// it brings that re-seal (spec/sync-status.md §4 Settled). None while one is owed or awaited.
+    pub fn reported_from(&self, s: &Unit, st: &Stranding) -> Option<u64> {
+        self.answered.get(s).filter(|x| x.0 == report_key(st)).map(|x| x.1)
     }
 
     /// Sends what is owed of S's report: a Stranded message to each connected re-sealer's account

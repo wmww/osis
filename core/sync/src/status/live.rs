@@ -50,6 +50,7 @@ pub struct Live<'a, 'b> {
     pub read: &'a Read,
     pub unread: &'a Unread,
     pub leave: &'a crate::leave::Leave,
+    pub reports: &'a crate::stranded::Reports,
 }
 
 impl Live<'_, '_> {
@@ -204,6 +205,9 @@ impl Ground for Live<'_, '_> {
     }
     fn begin_pass(&mut self) -> u64 {
         self.cx.engine.begin_pass()
+    }
+    fn reported_from(&mut self, s: &Unit, st: &osis_engine::sync::Stranding) -> Option<u64> {
+        self.reports.reported_from(s, st)
     }
     fn note_complete_pass(&mut self, s: &Unit, began: u64) -> Result<()> {
         self.cx.engine.note_complete_pass(s, began).local()?;
