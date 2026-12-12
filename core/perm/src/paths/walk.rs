@@ -1417,6 +1417,10 @@ impl Walk {
         self.entries(holder, target).map(|en| (en.a.key, en.a.value)).collect()
     }
 
+    pub(super) fn writes_at(&self, holder: &Holder, target: &Tid, ts: Ts) -> bool {
+        self.grant(holder, target).is_some_and(|e| e.hist.range(Key::start(ts)..).next().is_some_and(|(k, _)| k.ts == ts))
+    }
+
     pub(super) fn writes(&self, holder: &Holder, target: &Tid) -> Vec<Applied> {
         self.entries(holder, target).map(|en| en.a).collect()
     }

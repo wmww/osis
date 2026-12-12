@@ -1574,3 +1574,48 @@ fn a_write_behind_an_expiring_one_lives_through_a_fall_and_rise() {
     lp.peers[1].tick().unwrap();
     assert_eq!(reads(&mut lp, 1, t, "x:e.0"), Some(Value::Int(1)), "Bob's 1 once his 2 expires");
 }
+
+/// Carol (2), reading `t`, holds `u`, where `t` holds write; Alice (0) changes Bob's (1) grant
+/// on `u` `k` times (given, removed), then Carol releases `u`: (the grant history stamps Carol holds before `u`,
+/// those after the release).
+fn history_stamps_after_release(k: usize) -> (usize, usize) {
+    let (mut lp, t) = world(3, &[Role::Write, Role::Read]);
+    let stamps = |lp: &LocalPeer| lp.peers[2].engine.core.timelines().history_stamps();
+    let before = stamps(&lp);
+    let mut m = Mutation::new();
+    let me = lp.peers[0].engine.tid();
+    let u = lp.peers[0].engine.new_thing(&mut m, me);
+    m.set(u, &ak("x:a.0"), &Value::Int(0)).unwrap();
+    lp.peers[0].commit(m).unwrap();
+    lp.peers[0].engine.grant(&u, &t, &grant(Role::Write)).unwrap();
+    lp.sync_all().unwrap();
+    lp.hold(u);
+    let bob = lp.peers[1].engine.tid();
+    for i in 0..k {
+        lp.advance(1000);
+        match i % 2 {
+            0 => drop(lp.peers[0].engine.grant(&u, &bob, &grant(Role::Write)).unwrap()),
+            _ => drop(remove(&mut lp, 0, u, 1)),
+        }
+        lp.sync(0, 2).unwrap();
+    }
+    assert!(lp.peers[2].engine.core.timelines().paths().history(&bob.into(), &u).len() == k, "Carol holds each change");
+    let e2 = &mut lp.peers[2].engine;
+    e2.unhold(osis_base::Strong(u)).unwrap();
+    let left = e2.left_closure();
+    assert!(left.contains(&u), "u left Carol's node closure");
+    e2.released(&left).unwrap();
+    (before, stamps(&lp))
+}
+
+// notes/principles.md (Close leaks), notes/verdicts-design.md (table 6: per grant, its history
+// as ordered range stamps): the stamps of a grant's history follow the writes held on it, so
+// once Carol releases a thing whose grants changed k times she holds the stamps she held
+// before it, at k = 2 and 20 (kept past their writes, each change left about 50).
+#[test]
+fn a_released_things_grant_history_leaves_no_stamps() {
+    for k in [2, 20] {
+        let (before, after) = history_stamps_after_release(k);
+        assert_eq!(after, before, "history stamps after {k} changes released");
+    }
+}

@@ -544,6 +544,12 @@ impl Stamps {
         record(&self.0, || None);
     }
 
+    /// How many keys are stamped present: the stamps' size, less removals due a prune.
+    pub fn held(&self) -> usize {
+        let t = lock(&self.0);
+        t.keys.len() - t.removed.len()
+    }
+
     /// The container's latest stamp, readable where the container is not (`Changes`).
     pub fn counter(&self) -> Changes {
         Changes(self.0.clone())
@@ -2660,22 +2666,18 @@ mod tests {
     #[test]
     fn a_runs_stamps_follow_the_places_it_holds() {
         let stamps = Stamps::default();
-        let held = |s: &Stamps| {
-            let t = lock(&s.0);
-            t.keys.len() - t.removed.len()
-        };
         let places: std::collections::BTreeSet<u64> = (0..1000u64).map(|i| i * 7919 % 100_003).collect();
         let mut now = places.clone();
         for p in &places {
             stamps.wrote_at(&1u8, *p, |_, _| false);
         }
-        let all = held(&stamps);
+        let all = stamps.held();
         assert!(all > 1000, "a place stamps the intervals holding it: {all}");
         for p in places.iter().skip(1) {
             now.remove(p);
             stamps.wrote_at(&1u8, *p, |lo, hi| now.range(lo..=hi).next().is_none());
         }
-        assert_eq!(held(&stamps), 65, "one place left");
+        assert_eq!(stamps.held(), 65, "one place left");
     }
 
     // A scan of a prefix moves with a write or removal of any key under it

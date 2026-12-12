@@ -576,6 +576,11 @@ impl<S: Store> Paths<S> {
         self.timeline.history(holder, target)
     }
 
+    /// Whether an applied write on (holder, target) has key `ts`.
+    pub fn writes_at(&self, holder: &Holder, target: &Tid, ts: Ts) -> bool {
+        self.timeline.writes_at(holder, target, ts)
+    }
+
     /// The applied writes on (holder, target) with what each found there.
     pub fn writes(&self, holder: &Holder, target: &Tid) -> Vec<Applied> {
         self.timeline.writes(holder, target)

@@ -616,7 +616,13 @@ pub struct Timelines {
     stated_by: OrdMap<CommitId, Arc<BTreeSet<Stated>>>,
     /// Per hop and receipt, the commits of `stated_by` there.
     stated_at: OrdMap<Stated, u32>,
+    /// Per grant, the places of its history stamped present (`history_to`): each `ts` a change
+    /// stamped where an applied write held it, kept until one no longer does (`placed`).
+    placed: OrdSet<Placed>,
 }
+
+/// A grant (holder, target) and a place (`ts`) of its history (`Timelines::placed`).
+type Placed = ((Holder, Tid), u64);
 
 /// A hop (holder, target) and a receipt (wall-clock ms) a held delta is stated through
 /// (`Timelines::stated_to`).
@@ -628,6 +634,7 @@ pub(crate) struct TlMark {
     keyless: Arc<BTreeSet<(Tid, Tid)>>,
     stated_by: OrdMap<CommitId, Arc<BTreeSet<Stated>>>,
     stated_at: OrdMap<Stated, u32>,
+    placed: OrdSet<Placed>,
     changes: u64,
 }
 
@@ -922,6 +929,12 @@ impl Timelines {
         self.stated_by.insert(id, Arc::new(set));
     }
 
+    /// Tests: the keys the grant histories' stamps hold (`history_to`).
+    #[cfg(test)]
+    pub(crate) fn history_stamps(&self) -> usize {
+        self.stamps.history.held()
+    }
+
     /// Tests: whether commit `id`'s deltas are in `stated_to`.
     #[cfg(test)]
     pub(crate) fn states(&self, id: &CommitId) -> bool {
@@ -1073,10 +1086,10 @@ impl Timelines {
         }
         // a grant's history changed from its key on: what read it up to a later key moved
         for (e, k) in &w.grants {
-            self.stamps.history.wrote_at(e, k.ts.to_u64(), |_, _| false);
+            self.placed(e, k.ts);
         }
         for t in &c.created {
-            self.stamps.history.wrote(&Record(*t), true);
+            self.stamps.history.wrote(&Record(*t), self.of.records().link(t).is_some());
         }
         if !c.known.is_empty() {
             self.stamps.wrote(&Read::Things, true);
@@ -1088,6 +1101,28 @@ impl Timelines {
         let leaf = |t: &Tid| records.link(t).is_some() && records.mint_admin_of(t).is_empty() && !self.of.holds_grant(t);
         if c.grants().next().is_some() || c.created.iter().any(|t| !leaf(t)) {
             self.rekey();
+        }
+    }
+
+    /// Grant `e`'s history changed from `ts` on: stamps `ts`, moving what read it up to a later
+    /// key. A stamped place goes once no applied write holds it, which a change at or before it
+    /// reports (`osis_perm::paths::Changed::grants`): it is stamped again, so an interval holding
+    /// no place is stamped a removal and the stamps follow the places held (`Stamps::wrote_at`).
+    fn placed(&mut self, e: &(Holder, Tid), ts: osis_base::Ts) {
+        let paths = self.of.paths();
+        let holds = |p: u64| osis_base::Ts::from_u64(p).is_some_and(|ts| paths.writes_at(&e.0, &e.1, ts));
+        let at = ts.to_u64();
+        let gone: Vec<u64> = self.placed.range((*e, at)..=(*e, u64::MAX)).map(|(_, p)| *p).filter(|p| *p != at && !holds(*p)).collect();
+        for p in &gone {
+            self.placed.remove(&(*e, *p));
+        }
+        match holds(at) {
+            true => self.placed.insert((*e, at)),
+            false => self.placed.remove(&(*e, at)),
+        };
+        let placed = &self.placed;
+        for p in gone.iter().chain([&at]) {
+            self.stamps.history.wrote_at(e, *p, |lo, hi| placed.range((*e, lo)..=(*e, hi)).next().is_none());
         }
     }
 
@@ -1118,6 +1153,14 @@ impl Timelines {
         self.roles.clear();
         let out = f(&mut self.of);
         self.keyless = Arc::new(crate::rotation::members::keyless_in(&self.of));
+        // any history may have changed: each place no write holds now goes
+        let paths = self.of.paths();
+        let gone: Vec<Placed> = self.placed.iter().filter(|(e, p)| !osis_base::Ts::from_u64(*p).is_some_and(|ts| paths.writes_at(&e.0, &e.1, ts))).copied().collect();
+        for (e, p) in gone {
+            self.placed.remove(&(e, p));
+            let placed = &self.placed;
+            self.stamps.history.wrote_at(&e, p, |lo, hi| placed.range((e, lo)..=(e, hi)).next().is_none());
+        }
         out
     }
 
@@ -1129,7 +1172,7 @@ impl Timelines {
 
     /// A point to put the timeline back to (`restore`): a clone of what it holds.
     pub(crate) fn mark(&self) -> TlMark {
-        TlMark { of: self.of.clone(), keyless: self.keyless.clone(), stated_by: self.stated_by.clone(), stated_at: self.stated_at.clone(), changes: self.changes }
+        TlMark { of: self.of.clone(), keyless: self.keyless.clone(), stated_by: self.stated_by.clone(), stated_at: self.stated_at.clone(), placed: self.placed.clone(), changes: self.changes }
     }
 
     /// Puts back the timeline of mark `m` (the held set put back beside it, `Held::restore`),
@@ -1139,7 +1182,7 @@ impl Timelines {
         if m.changes == self.changes {
             return;
         }
-        (self.of, self.keyless, self.stated_by, self.stated_at, self.changes) = (m.of, m.keyless, m.stated_by, m.stated_at, m.changes);
+        (self.of, self.keyless, self.stated_by, self.stated_at, self.placed, self.changes) = (m.of, m.keyless, m.stated_by, m.stated_at, m.placed, m.changes);
         self.ways.clear();
         self.roles.clear();
     }
