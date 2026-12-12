@@ -1180,6 +1180,32 @@ fn what_some_pass_applied_gives() {
     assert!(forget_moves(&w, &Rules::fixed(), &View::all(&w), true).is_some());
 }
 
+/// What gives: a grant write a walk other than the settled one applied (spec/validity.md §5.1
+/// Seeds). H pairs N5 and Z, then removes N5 and gives Z admin until 6; Z removes N5 at 6; N5
+/// removes H at 10, listing all three. Trusting N5's removal, its seeds take H's commit, Z's
+/// removal applies and N5's fails: void. Walked again, Z's removal applies in no pass, but
+/// forgetting it would leave N5's removal standing (paths-tiny world 753708). And X, holding
+/// nothing, removes H listing H's commit alone, trusted too: its seeds take H's grants, so Z's
+/// removal applies only in the void check of N5's removal, which it fails.
+#[test]
+fn what_an_earlier_round_or_a_void_check_applied_gives() {
+    let mut w = account();
+    let gn = w.grant(H, 3, &[], A, N5, Admin, &[]);
+    let gz = w.grant(H, 3, &[], A, Z, Admin, &[]);
+    let zn = w.grant(Z, 6, &[], A, N5, Gone, &[gz]);
+    let nh = w.grant(N5, 10, &[], A, H, Gone, &[gn, gz, zn]);
+    let hc = w.commit(H, 4, &[], A, vec![Kind::set(N5, Gone).listing(list(&[zn, nh])), Kind::set(Z, Admin).until(6).listing(list(&[gn, gz]))]);
+    let xh = w.grant(X, 11, &[], A, H, Gone, &[hc[0]]);
+    for trust in [vec![nh], vec![nh, xh]] {
+        let v = View::all(&w).trusting(&trust);
+        let rd = judge(&w, &Rules::fixed(), &v);
+        assert!(rd.void == Set::from_iter(trust.clone()) && !rd.applied.contains(&zn) && rd.ever.contains(&zn), "{trust:?} {rd:?}");
+        let lr = judge(&w, &Rules::fixed(), &v.clone().without(&[zn]));
+        assert!(!lr.void.contains(&nh) && lr.applied.contains(&nh), "{trust:?} {lr:?}");
+        assert_eq!(forget_moves(&w, &Rules::fixed(), &v, false), None, "{trust:?}");
+    }
+}
+
 /// Small worlds of admins granting and removing each other (`tiny`), of may-grant (`tiny_flags`;
 /// README.md, Paths, for the search), and of a thing detached from its folder written by marked
 /// direct hops (`tiny_detached`): one reading under a relabelling. Controls: a lowering whose drops take its author's
@@ -3932,3 +3958,5 @@ fn a_second_cut_answers_the_first_only_after_a_re_grant_it_took_down() {
         assert_eq!(rd.valid.contains(&c0), how == "stood", "{how}: {rd:?}");
     }
 }
+
+

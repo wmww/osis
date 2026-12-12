@@ -223,16 +223,19 @@ struct Item {
     seeded: bool,
     /// How the pass applied it, where it did.
     how: Option<How>,
-    /// The events whose pass applied it as it ended (`Event::ran`): with `how`, whether some pass
-    /// of the walk applies it (`Walk::gives`).
+    /// The events whose pass applied it as it ended (`Event::ran`): with `how` and `before`,
+    /// whether it gives (`Walk::gives`).
     ran: u32,
+    /// Some pass of an earlier round or a void check of its component's last settle applied it
+    /// (`Comp::before`).
+    before: bool,
 }
 
 impl Item {
     /// The item of a slot not in use.
     fn nil() -> Item {
         let none = Tid::from_bytes([0; 15]);
-        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, ran: 0 }
+        Item { key: FIRST, id: WriteId(CommitId([0; 32]), 0), ts: Ts::ZERO, author: none, on: none, e: E::MAX, value: None, frontier: None, hops: vec![], well: false, leave: false, finalize: false, close: false, under: vec![], live: false, verdict: None, dropped: None, seeded: false, how: None, ran: 0, before: false }
     }
     fn after(&self) -> Lvl {
         alive(self.value.as_ref(), self.ts)
@@ -309,6 +312,9 @@ struct Comp {
     events: imbl::Vector<Arc<Event>>,
     active: Set<Slot>,
     void: Set<Slot>,
+    /// The parts some walk of its last settle other than the settled one applied: an earlier
+    /// round's, a void check's (`Item::before`).
+    before: Set<Slot>,
     dirty: Option<Key>,
 }
 
@@ -479,6 +485,7 @@ impl Walk {
             c.events.append(s.events);
             c.active.extend(s.active);
             c.void.extend(s.void);
+            c.before.extend(s.before);
             c.dirty = [c.dirty, s.dirty].into_iter().flatten().min();
         }
         big
@@ -562,6 +569,7 @@ impl Walk {
                 seeded: false,
                 how: None,
                 ran: 0,
+                before: false,
             });
         }
         out
@@ -641,9 +649,11 @@ impl Walk {
                 let c = self.comps.entry(root).or_default();
                 // its place among the trusted writes stays until `settle` finds it gone
                 c.order.remove(&it.key);
+                c.before.remove(&s);
                 self.touch(it.e, it.key);
                 let dead = &mut self.items[s];
                 dead.live = false;
+                dead.before = false;
                 dead.hops.clear();
                 dead.frontier = None;
                 self.freed.push(s);
@@ -911,9 +921,14 @@ impl Walk {
             while let Some(comp) = self.comps.get_mut(&c) {
                 let active: Set<Slot> = if round == 0 { all.iter().copied().collect() } else { comp.active.iter().filter(|s| !comp.void.contains(*s)).copied().collect() };
                 if round == 0 {
+                    let before = std::mem::take(&mut comp.before);
                     for s in std::mem::take(&mut comp.void) {
                         let id = self.items[s].id;
                         self.void.remove(&id);
+                    }
+                    for s in before {
+                        self.note(s);
+                        self.items[s].before = false;
                     }
                 }
                 self.set_active(c, active);
@@ -922,6 +937,7 @@ impl Walk {
                 if failing.is_empty() {
                     break;
                 }
+                self.mark_before(c);
                 for s in self.void_of(c, failing) {
                     self.void.insert(self.it(s).id);
                     if let Some(comp) = self.comps.get_mut(&c) {
@@ -943,12 +959,26 @@ impl Walk {
         for &s in &failing {
             self.set_active(c, base.iter().copied().filter(|r| *r == s || !failing.contains(r)).collect());
             self.run(c);
+            self.mark_before(c);
             if self.it(s).how.is_none() {
                 gone.push(s);
             }
         }
         self.set_active(c, base);
         if gone.is_empty() { failing } else { gone }
+    }
+
+    /// Marks what some pass of component `c`'s walk as it stands applies as given by a walk
+    /// other than the settled one (`Comp::before`): which trusted writes are void reads it.
+    fn mark_before(&mut self, c: E) {
+        let ran: Vec<Slot> = self.comps.get(&c).into_iter().flat_map(|c| c.order.values().copied()).filter(|&s| !self.it(s).before && self.gives_of(s)).collect();
+        for s in ran {
+            self.note(s);
+            self.items[s].before = true;
+            if let Some(comp) = self.comps.get_mut(&c) {
+                comp.before.insert(s);
+            }
+        }
     }
 
     /// Walks component `c` under the trusted writes `active` from its next run.
@@ -1359,13 +1389,14 @@ impl Walk {
 
     fn gives_of(&self, s: Slot) -> bool {
         let it = self.it(s);
-        it.live && (it.how.is_some() || it.ran > 0)
+        it.live && (it.how.is_some() || it.ran > 0 || it.before)
     }
 
-    /// Whether some pass of the settled walk applies held part `id` (spec/validity.md §4 What
-    /// gives). Invariant: walking without every commit of which no part gives moves no pass:
-    /// a part no pass applies sets no hop, so no verdict or drop reads it, and its own drop
-    /// keeps out only what never applies (roles-model `forget_moves`).
+    /// Whether some pass of a walk the reading reads applies held part `id`: the settled walk,
+    /// an earlier round's or a void check's (spec/validity.md §4 What gives). Invariant: walking
+    /// without every commit of which no part gives moves no walk: a part no pass applies sets
+    /// no hop, so no verdict or drop reads it, and its own drop keeps out only what never
+    /// applies (roles-model `forget_moves`).
     pub(super) fn gives(&self, id: &WriteId) -> bool {
         self.ids.get(id).is_some_and(|&s| self.gives_of(s))
     }

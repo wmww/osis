@@ -978,10 +978,10 @@ pub struct Reading {
     pub dropper: BTreeMap<Id, Id>,
     /// Trusted writes the settled walk does not apply.
     pub void: Set,
-    /// The grant-class parts some pass of the settled walk applied (a superset of `applied`):
-    /// what gives (spec/validity.md §4 What gives); a commit none of whose parts is here
-    /// moves no pass, so forgetting it reads alike (`forget_moves`). An earlier round under the
-    /// trust set (§5.1) counts nothing: the searches find no world where it matters.
+    /// The grant-class parts some pass applied (a superset of `applied`) of any walk the
+    /// reading reads: each round under the trust set and each void check (§5.1 Seeds). What
+    /// gives (spec/validity.md §4 What gives): a commit none of whose parts is here moves no
+    /// pass, so forgetting it reads alike (`forget_moves`).
     pub ever: Set,
     /// Lowerings judged void (their own drops would take their authority) and not dropped later.
     pub voided: Set,
@@ -1880,13 +1880,17 @@ pub fn judge(w: &World, rules: &Rules, v: &View) -> Reading {
 fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
     let mut active: Set = v.trust.iter().copied().filter(|i| v.held.contains(i) && w.sets(*i).is_some()).collect();
     let mut void = Set::new();
+    // what some pass of any walk the reading reads applied: an earlier round's or a void
+    // check's walk decides which trusted writes are void, so what it applied gives
+    let mut ever = Set::new();
     let (mut rounds, mut passes, mut walked, mut checked) = (0, 0, 0, 0);
     loop {
-        let (wk, d0) = settle(w, rules, v, &active);
+        let (mut wk, d0) = settle(w, rules, v, &active);
         rounds += wk.rounds;
         passes += wk.passes;
         walked += wk.walked;
         checked += wk.checked;
+        ever.append(&mut wk.ever);
         let applied: Set = wk.pass.applied.iter().copied().collect();
         let failing: Vec<Id> = active.iter().copied().filter(|r| !applied.contains(r)).collect();
         // void: each failing write the walk does not apply without the other failing writes'
@@ -1895,7 +1899,9 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
         if rules.void_alone && failing.len() > 1 {
             gone.retain(|&r| {
                 let rest: Set = active.iter().copied().filter(|j| *j == r || !failing.contains(j)).collect();
-                !settle(w, rules, v, &rest).0.pass.applied.contains(&r)
+                let mut t = settle(w, rules, v, &rest).0;
+                ever.append(&mut t.ever);
+                !t.pass.applied.contains(&r)
             });
             if gone.is_empty() {
                 gone = failing;
@@ -1942,7 +1948,7 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
             dropper,
             void,
             voided: wk.voided,
-            ever: wk.ever,
+            ever,
             stray: Set::new(),
             rounds,
             passes,

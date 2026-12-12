@@ -511,6 +511,25 @@ fn a_list_keeping_what_unmakes_its_removal_voids_it() {
     }
 }
 
+/// What gives (spec/validity.md §4): Z's removal of N5 applies only in the round where N5's trusted
+/// removal fails, or (X's removal trusted too) only in the void check of N5's removal.
+#[test]
+fn what_an_earlier_round_or_a_void_check_applied_gives() {
+    let mut w = account();
+    let gn = w.grant(H, 3, &[], A, N5, Admin, &[]);
+    let gz = w.grant(H, 3, &[], A, Z, Admin, &[]);
+    let zn = w.grant(Z, 6, &[], A, N5, Gone, &[gz]);
+    let nh = w.grant(N5, 10, &[], A, H, Gone, &[gn, gz, zn]);
+    let hc = w.commit(H, 4, &[], A, vec![Kind::set(N5, Gone).listing(list(&[zn, nh])), Kind::set(Z, Admin).until(6).listing(list(&[gn, gz]))]);
+    let xh = w.grant(X, 11, &[], A, H, Gone, &[hc[0]]);
+    for trust in [vec![nh], vec![nh, xh]] {
+        let (inp, p) = super::walk(&w, &super::all(&w, &trust));
+        let id = inp.ids[&zn];
+        assert!(p.gives(&id) && p.status(&id) != Some(osis_perm::paths::Status::Applied), "{trust:?}");
+        agree_all(&w, &trust);
+    }
+}
+
 #[test]
 fn a_remover_keeps_what_it_received_first() {
     let (mut w, gx, gb) = paired();

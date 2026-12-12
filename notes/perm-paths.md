@@ -43,7 +43,7 @@ Plain structs (`paths::Commit`, `Part`, `PartKind`, `GrantWrite`, `Delta`, `Delt
 ## One definition: the walk, replayed from a key
 The walk is a run of passes over the held parts in key order; D and the verdicts carry from pass to pass (spec/validity.md §1.3). Each component (Scale, below) keeps:
 - the **pass**: per grant its applied writes by key, each with the grant's state just after it (value, grant as restored in what it gives and lets grant), so the state before any key is a point query and going back to a key is a truncation: every key is a checkpoint; per part, how it applied;
-- the **events**, in the order given: each lowering judged (its verdict in its part; applied, its drops); the last event of a pass that ends also lists the parts that pass applied from its earliest drop on, so whether some pass applies a part (`Walk::gives`, what gives: spec/validity.md §4 What gives) is its settled status or a count of those lists, undone with their events.
+- the **events**, in the order given: each lowering judged (its verdict in its part; applied, its drops); the last event of a pass that ends also lists the parts that pass applied from its earliest drop on, so whether some pass applies a part (`Walk::gives`, what gives: spec/validity.md §4 What gives) is its settled status or a count of those lists, undone with their events, or a mark (`Comp::before`) that some pass of an earlier round or a void check of the component's last settle applied it, cleared when the component settles again.
 
 A pass that ends at a commit whose lowerings dropped does not start over: the pass is truncated to the earliest drop and goes on from there, since every part before it steps unchanged.
 
