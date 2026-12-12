@@ -12,4 +12,4 @@ To catch these per transaction, each derived table needs a derivation from one r
 Most of the whole check's cost is the two loads (`apply::load`). Rejected: reusing the live engine's decoded states (needs a bytes compare per state) or its opened boxes (memoized crypto: issues/test-time.md).
 
 ## Direction
-Not a Tess call: once derived indexes are memos over the records (notes/verdicts-design.md), each derived row is checkable against its own inputs per transaction; build it with that work, not apart.
+Not a Tess call: once derived indexes are memos over the records (notes/engine-verdicts.md), each derived row is checkable against its own inputs per transaction; build it with that work, not apart.

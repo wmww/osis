@@ -1,4 +1,4 @@
-//! The verdict tables a transaction's end acts on (notes/verdicts-design.md, The tables), each
+//! The verdict tables a transaction's end acts on (notes/engine-verdicts.md, The tables), each
 //! declared once here: the struct, its construction and the check that a move between
 //! transactions owes one (`Tables::may_be_due`) all come from this list, so no table is missing
 //! from any of them. The pend and loose records tables act outside a transaction

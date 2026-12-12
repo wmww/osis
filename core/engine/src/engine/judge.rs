@@ -1,4 +1,4 @@
-//! The judging view (notes/verdicts-design.md): what a verdict function may read. A verdict is a
+//! The judging view (notes/engine-verdicts.md): what a verdict function may read. A verdict is a
 //! function of the node's stamped state (`State`), the store's rows and the held blobs, each read
 //! through a stamped container, and the time through the memo clock, so the reads `memo` records
 //! while it runs are all its inputs; its table judges it again when one moves. A verdict takes a

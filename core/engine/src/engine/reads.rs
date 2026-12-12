@@ -1,4 +1,4 @@
-//! The stamped read-only surface (notes/verdicts-design.md, What memo needs 1): what a reader of
+//! The stamped read-only surface (notes/engine-verdicts.md, Memo's parts 1): what a reader of
 //! held bodies needs, given alike by a writer's transaction (`Tx`) and a verdict's view
 //! (`Judge`): the stamped state, the store's local rows (each read stamped by the store), the
 //! held blobs and the decode cache (a cache keyed by each record's stamp, so a hit is the read it

@@ -1282,7 +1282,7 @@ fn regrant_cost(k: usize) -> (u64, u64) {
     (later, cut)
 }
 
-// notes/verdicts-design.md (Build order 4: addenda, counted at n and 10n), spec/validity.md §2.4
+// notes/engine-verdicts.md (The tables 6: addenda, counted at n and 10n), spec/validity.md §2.4
 // (Writing addenda: received in R's window): a removal's gathering reads its grant's history up
 // to its own `ts` and the deltas through its hop received before it, so a write on the grant
 // after k cuts gathers no earlier removal, and one more cut gathers the same whatever k. Read
@@ -1519,7 +1519,7 @@ fn a_candidate_leaving_the_held_set_is_gathered_no_more() {
     assert!(!lp.peers[2].engine.core.timelines().states(&e), "its receipt's stamps go with it");
 }
 
-// spec/validity.md §2.4 (Writing addenda: a lowering below write), notes/verdicts-design.md
+// spec/validity.md §2.4 (Writing addenda: a lowering below write), notes/engine-verdicts.md
 // (table 6: per grant R writes, its history up to R's `ts`): Alice raises Bob from read to write;
 // Dave, not having it, removes Bob. Carol receives Bob's edit, then the removal, then the raise:
 // the removal first finds Bob a reader (no cut), then, with the raise at a key before it, a writer
@@ -1608,7 +1608,7 @@ fn history_stamps_after_release(k: usize) -> (usize, usize) {
     (before, stamps(&lp))
 }
 
-// notes/principles.md (Close leaks), notes/verdicts-design.md (table 6: per grant, its history
+// notes/principles.md (Close leaks), notes/engine-verdicts.md (table 6: per grant, its history
 // as ordered range stamps): the stamps of a grant's history follow the writes held on it, so
 // once Carol releases a thing whose grants changed k times she holds the stamps she held
 // before it, at k = 2 and 20 (kept past their writes, each change left about 50).

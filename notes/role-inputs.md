@@ -3,7 +3,7 @@
 
 **Principle:** a key judgement reads the role-class state and role commit headers alone; an input the state does not show makes the epoch unusable, never usable. The exceptions are two body reads, each holding its part only while it matters: Established's box clause and a grant taken in for keys.
 
-Fits notes/verdicts-design.md: each judgement is a function of stamped containers (the aspect states, the commits index, headers). Model: `ForkRemoval` (core/test/tla/forks/README.md).
+Fits notes/engine-verdicts.md: each judgement is a function of stamped containers (the aspect states, the commits index, headers). Model: `ForkRemoval` (core/test/tla/forks/README.md).
 
 ## Inputs
 **Rotation commit and rotator: the keyset's write in the state.**

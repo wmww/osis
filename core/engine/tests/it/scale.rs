@@ -2476,7 +2476,7 @@ fn pend_work(n: usize) -> [u64; 4] {
     [get(&other, "pend"), get(&other, "examine"), get(&record, "pend"), get(&record, "examine")]
 }
 
-// spec/commits.md §4 (Judged again), notes/verdicts-design.md (Cost model): with n commits
+// spec/commits.md §4 (Judged again), notes/engine-verdicts.md (Cost model): with n commits
 // waiting, an arrival none awaits judges no verdict of theirs, and a record one awaits judges
 // and examines that one alone: the pend table's work follows what moved, never what waits.
 #[test]
@@ -2558,7 +2558,7 @@ fn validity_work(n: usize) -> [u64; 3] {
     [other.n("validity: judged"), same.n("validity: judged"), granted.n("validity: judged")]
 }
 
-// spec/validity.md §1, notes/verdicts-design.md (Cost model): with n commits held on a thing,
+// spec/validity.md §1, notes/engine-verdicts.md (Cost model): with n commits held on a thing,
 // a commit's validity is judged as the walk's verdicts on it move (`held::Timelines::verdicts`):
 // a write, on that thing or another, and a grant elsewhere judge none of the n.
 #[test]
@@ -2592,7 +2592,7 @@ fn purge_rights_after_open(n: usize) -> (u64, u64) {
     (w.n("purge rights: aspects judged again"), w.n("purge rights: judged"))
 }
 
-// notes/verdicts-design.md (Cost model): the grades each request's purges were last judged by
+// notes/engine-verdicts.md (Cost model): the grades each request's purges were last judged by
 // are persisted with its validity, so after an open, which judges each request's grades once,
 // neither the open nor the write after it judges any aspect's purges again.
 #[test]
@@ -2602,7 +2602,7 @@ fn an_open_leaves_no_purge_right_stale() {
     linear("an open and a write: grades judged", small.1, big.1);
 }
 
-// spec/commits.md §4 Pending storage, notes/verdicts-design.md (Cost model): with n own commits
+// spec/commits.md §4 Pending storage, notes/engine-verdicts.md (Cost model): with n own commits
 // carried, a write judges its own carriers alone, never every carried commit.
 #[test]
 fn the_carriers_table_judges_what_moved() {
@@ -2611,7 +2611,7 @@ fn the_carriers_table_judges_what_moved() {
     flat("a write on their thing: carriers judged", small[1], big[1]);
 }
 
-// spec/history.md §1 (A drop stands while its reason does), notes/verdicts-design.md
+// spec/history.md §1 (A drop stands while its reason does), notes/engine-verdicts.md
 // (Cost model): with n bodies dropped as covered, the drop table judges each drop once as it is
 // made, a write elsewhere judges none of them, and a write on their aspect judges what it moved,
 // never every drop held.

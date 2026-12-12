@@ -1,4 +1,4 @@
-//! Tables of verdicts (notes/verdicts-design.md): `Effects` whose keys are a container's keys,
+//! Tables of verdicts (notes/engine-verdicts.md): `Effects` whose keys are a container's keys,
 //! each judged again whenever what its last judgement read moves, and acted on by its owner
 //! while the held state disagrees with it.
 
@@ -145,7 +145,7 @@ mod tests {
         t.due(w, |w, k| w.subjects.contains(k), |w, k| w.facts.get(k).copied().unwrap_or(0), |w, k, v| w.held.get(k) == Some(v))
     }
 
-    // notes/verdicts-design.md. A subject added is judged, one removed is not; a verdict is given
+    // notes/engine-verdicts.md. A subject added is judged, one removed is not; a verdict is given
     // while the held state disagrees, and again after a move of what it read; a key whose fact
     // moves to what it held is not given.
     #[test]
@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(t.len(), 1);
     }
 
-    // notes/verdicts-design.md, The design. Subjects of two containers
+    // notes/engine-verdicts.md, The rule. Subjects of two containers
     // (`also`): a key either adds is judged, one leaving one container stays while the other
     // holds it.
     #[test]
@@ -193,7 +193,7 @@ mod tests {
         assert_eq!(t.due(&mut both, present, judge, agrees), vec![2]);
     }
 
-    // notes/verdicts-design.md, Time. A verdict judged by the clock is due once the time leaves
+    // notes/engine-verdicts.md, The rule (Time). A verdict judged by the clock is due once the time leaves
     // the interval it holds over, with nothing registered by hand.
     #[test]
     fn a_verdict_turning_at_a_time_is_due_then() {
@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(t.due(&mut w, present, judge, agrees), vec![1], "the time reached the bound");
     }
 
-    // notes/verdicts-design.md, The design. A table reading a container a later table's acts write
+    // notes/engine-verdicts.md, The rule. A table reading a container a later table's acts write
     // fails in debug builds, naming the container.
     #[cfg(debug_assertions)]
     #[test]

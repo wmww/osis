@@ -1,4 +1,4 @@
-//! The drop table (notes/verdicts-design.md, stratum 4): one verdict per part dropped or judged
+//! The drop table (notes/engine-verdicts.md, stratum 4): one verdict per part dropped or judged
 //! invalid, saying what drops it now (spec/history.md §1: a drop stands while any of its reasons
 //! does). Its inputs are what the verdict read through the judging view (`Judge`), the time
 //! through the memo clock among them, so whatever moves one judges the part again and nothing is

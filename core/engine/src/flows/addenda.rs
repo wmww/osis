@@ -13,7 +13,7 @@
 //! re-derives it and nothing about it is durable. A judgement gathers (`gather`: whether R
 //! applies, its candidates) and then decides (`decide`: this node's roles, its own counting
 //! addenda, the node closure, whether it may write there). The gathering is a verdict table
-//! (`Table`, notes/verdicts-design.md): judged again exactly where what it read moved, each read
+//! (`Table`, notes/engine-verdicts.md): judged again exactly where what it read moved, each read
 //! at the grain of the answer (`gather`), so a write on a grant after R, a delta received after
 //! R, another grant's change or a removed party's commits on grants R does not write gather
 //! nothing. The window closes at R's own arrival, so its candidates' receipts are final once R

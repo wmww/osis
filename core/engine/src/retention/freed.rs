@@ -590,7 +590,7 @@ mod tests {
         assert!(e.freed_now().is_empty() && e.freed_links().is_empty(), "every freed link left the set");
     }
 
-    // notes/principles.md (check scaling), notes/verdicts-design.md (a verdict judged only as
+    // notes/principles.md (check scaling), notes/engine-verdicts.md (a verdict judged only as
     // what it reads moves): with n freed links held, an edit of their thing on another aspect
     // judges the thing's count once and no freed link, at n and 10n.
     #[test]

@@ -1390,7 +1390,7 @@ fn a_setting_dropped_as_covered_stays_in_the_timeline() {
 // spec/history.md §3 Settings kept (settings go oldest first): the newest setting, live and
 // covered by a snapshot of the setting, stays held while an older setting is: node-sync's covered
 // drop and the drop verdict read one keep bound (`bounds::kept_until`), so neither drops it
-// (notes/verdicts-design.md Faces, two derivations of what keeps a body).
+// (notes/engine-verdicts.md, What construction rules out, two derivations of what keeps a body).
 #[test]
 fn the_newest_setting_stays_while_an_older_is_held() {
     let (mut lp, d) = setup();

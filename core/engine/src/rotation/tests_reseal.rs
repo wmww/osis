@@ -161,7 +161,7 @@ fn snapshot_without_the_removal_leaks_nothing() {
     assert!(!reads(&mut lp, M, g, "w"));
 }
 
-// spec/keys.md §17 (Passing on), notes/verdicts-design.md (the may-write table): V holds its own
+// spec/keys.md §17 (Passing on), notes/engine-verdicts.md (the may-write table): V holds its own
 // write and R's under e_R, not established there, so it may snapshot the aspect only later and it
 // waits (`Indexes::cover_waiting`) by the rule that made it wait (`snapshot::snapshot_waits`):
 // a transaction touching nothing of g judges nothing of it (failed: a verdict reading only the

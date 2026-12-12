@@ -15,7 +15,7 @@ Toward an alpha candidate: every big design decision made, built in roughly its 
 1. **Decisions open**: the privacy session with Tess (Waiting on Tess; three of the four promises broken at the root); stores by an epoch's own side (issues/store-sides-found.md); whether a node opens a thing it wants on its own proof (issues/granted-strong-target-unfound.md).
 2. **Epochs and opens**: which epochs take a write in: the backdated face (issues/backdated-rewrite-takes-an-epoch.md); opens judged from the credentials proven (issues/opens-as-a-verdict.md), which the re-grant faces wait on (issues/claimants-moved-while-away.md, its second half).
 3. **Forks** (vision/forks.md): a default side by own admin (issues/default-side-by-own-admin.md). Network-wide resolution waits on its gaps (issues/fork-ends-when-a-party-is-removed-everywhere.md).
-4. **Verdicts** (notes/verdicts-design.md, Build order, Left): timeline grain, then validity and addenda; sync's remnants and the record-blob face; timers.
+4. **Verdicts** (notes/engine-verdicts.md, Left): sync's remnants and the record-blob face; timers; one driver for the end's tables.
 5. **The peer-fault boundary's rest**: a local sync write's transaction end sets a faulting table key aside (issues/local-engine-calls-without-set-aside.md); large values' chunk reads (issues/store-failures-swallowed.md).
 6. **A removal's list** (issues/removal-list-cost.md): no bound, looked up by seeking.
 7. **Secret status** (issues/void-grant-secret-status.md): a void grant keeps nothing; re-enables four tests.

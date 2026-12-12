@@ -1,4 +1,4 @@
-//! The pend table (notes/verdicts-design.md, stratum 2): one verdict per stored copy (a pending
+//! The pend table (notes/engine-verdicts.md, stratum 2): one verdict per stored copy (a pending
 //! commit, or the parts of a held one waiting under its ID), saying what holds it back now. Its
 //! inputs are what the verdict read (`Judge`), the time through the memo clock among them, so
 //! whatever moves one judges the copy again and nothing is listed by hand. The act is an
@@ -285,7 +285,7 @@ mod tests {
     // spec/history.md §7 Signals (a fire out of history takes no copy), §8 Purge, spec/commits.md
     // §4 Judged again: a late copy of a purged fire, stored waiting under the held commit, goes once
     // the fire passes its keep bound, by the clock alone (order seed 294126764479's lost commit,
-    // notes/verdicts-design.md Faces).
+    // notes/engine-verdicts.md, What construction rules out).
     #[test]
     fn a_late_copy_of_a_purged_fire_goes_at_its_keep_bound() {
         let mut lp = LocalPeer::fresh(1, T0);

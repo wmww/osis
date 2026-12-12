@@ -1703,7 +1703,7 @@ mod tests {
         (moved.len(), judge(e, &writes[0]))
     }
 
-    // spec/history.md §1 (Bodies and deaths), notes/verdicts-design.md (Build order 3): a verdict
+    // spec/history.md §1 (Bodies and deaths), notes/engine-verdicts.md (Reads at the answer's grain): a verdict
     // reading whether a body is replaced reads the state and the held writes at its positions,
     // a row at a time: a write at one key of a large paged map moves the verdicts of the bodies on
     // the pages it touched, never every body's.
@@ -1752,7 +1752,7 @@ mod tests {
         (judged, !lp.peers[0].engine.body_not_dropped(&last.unwrap(), &t, &aks[0]))
     }
 
-    // spec/history.md §3 (In history), notes/verdicts-design.md (history cursors): a replaced body
+    // spec/history.md §3 (In history), notes/engine-verdicts.md (history cursors): a replaced body
     // kept a second is told leaving when the clock passes that, by its cursor's verdict alone (no
     // timer), and a write on another thing judges no cursor.
     #[test]
@@ -1792,7 +1792,7 @@ mod tests {
         assert!(told(&mut lp), "told leaving once the clock passed its bound");
     }
 
-    // notes/verdicts-design.md (history cursors), notes/principles.md (Check scaling): an edit of
+    // notes/engine-verdicts.md (history cursors), notes/principles.md (Check scaling): an edit of
     // one dated aspect judges that aspect's cursor alone, at 4 and 40 aspects with cursors.
     #[test]
     fn an_edit_judges_its_own_aspects_cursor() {
@@ -1802,7 +1802,7 @@ mod tests {
         assert!(small > 0 && big == small, "cursors judged by one edit: {small} of 4 aspects, {big} of 40");
     }
 
-    // spec/history.md §4 (Purge on replace), notes/verdicts-design.md (the none table): an edit
+    // spec/history.md §4 (Purge on replace), notes/engine-verdicts.md (the none table): an edit
     // of one purge-on-replace aspect judges that aspect's verdict alone, whatever the other
     // aspects held: its cover written and the body it replaced dropped, at 4 and 40 aspects.
     #[test]
@@ -1851,7 +1851,7 @@ mod tests {
         (before, lp.peers[0].engine.body_not_dropped(&body, &t, &x), woken)
     }
 
-    // spec/history.md §4 (A request's commit), notes/verdicts-design.md (the
+    // spec/history.md §4 (A request's commit), notes/engine-verdicts.md (the
     // none table): a replaced purge-on-replace body its commit's purge floor keeps goes as the
     // clock passes the floor, by its aspect's verdict alone (no timer), across a restart alike.
     #[test]
@@ -2724,7 +2724,7 @@ mod tests {
         assert_eq!(e.core.ix.dated.get(&(c1, t, reg.clone())), None, "its row gone");
     }
 
-    // spec/history.md §3 (The setting: only held valid settings make the timeline), notes/verdicts-design.md
+    // spec/history.md §3 (The setting: only held valid settings make the timeline), notes/engine-verdicts.md
     // (history cursors): reader R holds admin W's setting keeping a register's history and A's
     // body C1 replaced by writer V's under it, so the register is dated (a cursor, C1's row in
     // history); A's removal of W, written before the setting, reaches R last: the setting turns
@@ -2831,7 +2831,7 @@ mod tests {
         e.check_index();
     }
 
-    // spec/history.md §12 (Forgetting), notes/verdicts-design.md (names, forgotten marks): with n
+    // spec/history.md §12 (Forgetting), notes/engine-verdicts.md (names, forgotten marks): with n
     // aspects each holding a forgotten commit's name and mark, an edit and a snapshot of one aspect
     // judge that aspect's verdicts alone, at 4 and 40 aspects.
     #[test]
