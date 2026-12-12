@@ -331,11 +331,12 @@ fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
     assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
 }
 
-// spec/sync-status.md §3: an admin that removed a reader and lowered a writer to sync while
-// away, back, is synced on the thing within a redial pause: the store keeping it in a blind
-// store holds its commits.
+// spec/sync-status.md §3, spec/sync-opens.md §4 (Listing): an admin that removed a reader and
+// lowered a writer to sync while away, back, is synced on the thing within a redial pause: the
+// store keeping it in a blind store holds its commits, and the removed reader, hearing its
+// removal between its size and its list, lists no kept unit it stopped syncing (else the admin
+// joins it there until the connection stalls).
 #[test]
-#[ignore = "issues/catch-up-after-away-slow.md"]
 fn an_admin_back_from_removing_away_is_synced_within_a_redial() {
     let mut w = World::new(12, 3);
     let t = w.mint(0).unwrap();
@@ -349,6 +350,21 @@ fn an_admin_back_from_removing_away_is_synced_within_a_redial() {
     let db = w.db(0).clone();
     let (r, ms) = w.net.drive(db.wait_synced(osis::SyncScope::Thing(t)));
     assert!(r.is_ok() && ms <= osis::internals::REDIAL_MS, "{r:?} in {ms} ms");
+}
+
+// spec/sync-status.md §2 (what no other node may hold): a writer whose thing's only other holder
+// keeps it in a blind store is synced on it once the store holds the write in the kept unit: no
+// node could hold it in the thing unit, which the store follows for its role entries alone.
+#[test]
+fn a_writer_is_synced_on_a_thing_only_a_blind_store_also_holds() {
+    let mut w = World::new(12, 2);
+    let t = w.mint(0).unwrap();
+    w.share(0, t, 1, Role::Sync).unwrap();
+    w.quiet();
+    w.write(0, t, 0).unwrap();
+    let db = w.db(0).clone();
+    let (r, ms) = w.net.drive(db.wait_synced(osis::SyncScope::Thing(t)));
+    assert!(r.is_ok() && ms == 0, "{r:?} in {ms} ms");
 }
 
 // promise: offline-operations

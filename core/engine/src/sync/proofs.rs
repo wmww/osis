@@ -319,6 +319,13 @@ impl Engine {
         self.proves_role(&s.tid, proven)
     }
 
+    /// Whether some node other than this one may read `t` by the rosters here
+    /// (spec/sync-status.md §2): a holder at read or above that is not held only by this node. A
+    /// holder below read holds of `t`'s thing unit its role entries alone.
+    pub fn others_may_read(&self, t: &Tid) -> bool {
+        self.core.key_holders(t).iter().any(|(m, r)| *r >= Role::Read && !self.core.held_here_only(m, &mut BTreeSet::new()))
+    }
+
     /// Whether some node other than this one may hold `s` by the rosters here (spec/sync-status.md
     /// §3): S kept in a blind store, yes; read, unless no thing holds a role on its thing but this node's
     /// own things and things only they hold roles on.

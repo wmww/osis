@@ -233,6 +233,10 @@ pub trait Ground: Net {
     /// whose proven node still holds a role on each thing left, with the leave applied
     /// (spec/sync-status.md §2); for any other commit, every source.
     fn counts_for(&mut self, c: &CommitId, node: Option<osis_base::Tid>) -> bool;
+    /// Whether some other node may hold `c`'s body under S (spec/sync-status.md §2): a kept
+    /// unit's, any commit's; a thing unit's, a role commit's (its stubs hold it), any other's only
+    /// where some other node may read S's thing (`Engine::others_may_read`).
+    fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool;
     /// Some peer is to be waited for on S (`Opens::waited`); `own`: this account's own nodes
     /// count (a self-removal skips them). Stamped.
     fn waited(&mut self, s: &Unit, own: bool) -> Result<bool>;
@@ -1131,7 +1135,9 @@ fn held_at(g: &mut impl Ground, s: &Unit, c: &CommitId, sources: impl FnOnce() -
             }
         }
     }
-    Ok(if must { Held::No } else { Held::Yes(None) })
+    // what no other node may hold waits on none: a thing unit's entries past its role entries
+    // are held only by a node reading its thing
+    Ok(if must && g.others_hold(s, c) { Held::No } else { Held::Yes(None) })
 }
 
 /// The blobs that hold `c`'s parts S must hold in an entry (spec/sync-status.md §2), each with

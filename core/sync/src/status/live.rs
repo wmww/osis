@@ -178,6 +178,9 @@ impl Ground for Live<'_, '_> {
     fn leavers_waited(&mut self, s: &Unit, holding: &std::collections::BTreeSet<ConnId>) -> Result<bool> {
         self.opens.leavers_waited(self.cx.engine, self.cx.store, s, holding)
     }
+    fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool {
+        s.is_kept() || self.cx.engine.role_commit(c) || self.cx.engine.others_may_read(&s.tid)
+    }
     fn counts_for(&mut self, c: &CommitId, node: Option<osis_base::Tid>) -> bool {
         self.cx.engine.counts_for_leave(c, node.as_ref())
     }

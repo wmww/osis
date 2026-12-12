@@ -96,6 +96,8 @@ struct Fake {
     /// (self-removal, node): a peer proving the node holds no role on what the leave left
     /// (`counts_for`).
     leaving: BTreeSet<(CommitId, Tid)>,
+    /// (unit, commit) whose body no other node may hold there (`others_hold` false).
+    unheld_by_others: StampedSet<(Unit, CommitId)>,
     /// The engine's wants, by pass place; the fake's places are its ms (`begin_pass`).
     wanted: Stamped<(), Arc<BTreeMap<Unit, u64>>>,
     /// Leave's waits, by pass place (`leave_passes`).
@@ -209,6 +211,9 @@ impl Ground for Fake {
     }
     fn leavers_waited(&mut self, s: &Unit, holding: &BTreeSet<ConnId>) -> Result<bool> {
         Ok(self.leavers.get(s).is_some_and(|ls| !ls.is_subset(holding)))
+    }
+    fn others_hold(&mut self, s: &Unit, c: &CommitId) -> bool {
+        !self.unheld_by_others.contains(&(*s, *c))
     }
     fn counts_for(&mut self, c: &CommitId, node: Option<Tid>) -> bool {
         node.is_none_or(|n| !self.leaving.contains(&(*c, n)))
@@ -523,6 +528,26 @@ fn an_outdated_members_position_counts_for_nothing() {
     t.g.knows.insert((Source::Record(RA), S, blob(1)));
     t.settle();
     assert!(t.st.held(&cid(1)), "its stream shows it");
+}
+
+// spec/sync-status.md §2 (what no other node may hold): an own commit's body under S that no
+// other node may hold waits on none, though S has a source that holds role entries alone; one
+// may again (a reader granted) and it waits.
+#[test]
+fn a_body_no_other_node_may_hold_is_held() {
+    let mut t = T::new(&[(S, Holding::Read)]);
+    t.join(S, B, Src { class: SourceClass::Stub, at: Source::Record(RB), node: None });
+    t.caught(B, S, 0);
+    t.own(S, cid(1), blob(1), 3);
+    t.settle();
+    assert!(!t.st.held(&cid(1)) && !t.wait(S), "a stub never shows it");
+    t.g.unheld_by_others.insert((S, cid(1)));
+    t.settle();
+    assert!(t.st.held(&cid(1)) && t.wait(S), "nobody else may hold it");
+    assert!(!t.g.elsewhere.contains(&(S, blob(1))), "no source holds it: nothing is recorded");
+    t.g.unheld_by_others.remove(&(S, cid(1)));
+    t.settle();
+    assert!(!t.st.held(&cid(1)) && !t.wait(S), "a reader may hold it again");
 }
 
 // spec/sync-status.md §2 (must hold): only what S must hold of the commit waits.

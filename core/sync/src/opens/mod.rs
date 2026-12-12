@@ -590,8 +590,10 @@ struct Out {
 #[derive(Clone, Debug, Default)]
 struct Listing {
     round: u64,
-    /// This side's nameable units there at `round`, its stubs aside (sent as its size).
-    own: Option<Vec<(Unit, SourceClass)>>,
+    /// This side's size sent at `round` (its nameable units there then, its stubs and blind
+    /// stores aside), until it lists or the peer does. Only the number is kept: it decides which
+    /// side lists, and a list names what this side names in the step that sends it.
+    own: Option<u64>,
     /// The peer's size at `round`.
     peer: Option<u64>,
     /// The held-set log's end when this side began naming in its latest round: its found
@@ -3064,27 +3066,33 @@ impl Opens {
         self.size_at(ctx, conn, p, round);
     }
 
+    /// The units P covers here that this side names within its open of P at `level`, each with
+    /// its class: those a list names, the kept units held in the store class, and the stubs'
+    /// thing units. The last two are named whichever side lists: a reader of a kept unit's
+    /// thing holds it only once a store names it (spec/sync-set.md §2 Kept units at readers).
+    #[allow(clippy::type_complexity)]
+    fn listable(&self, p: &Tid, level: Level) -> (Vec<(Unit, Option<SourceClass>)>, Vec<(Unit, Option<SourceClass>)>, Vec<(Unit, Option<SourceClass>)>) {
+        let (mut own, mut kept, mut stubs) = (Vec::new(), Vec::new(), Vec::new());
+        for s in self.covered.get(p).into_iter().flatten() {
+            match naming_of(self.naming.get(s), s, p, level, None) {
+                Some(SourceClass::Stub) => stubs.push((*s, Some(SourceClass::Stub))),
+                Some(SourceClass::Store) => kept.push((*s, Some(SourceClass::Store))),
+                Some(c) => own.push((*s, Some(c))),
+                None => {}
+            }
+        }
+        (own, kept, stubs)
+    }
+
     /// Sends this side's size of P's listing at `round` and names the stubs P covers there.
     fn size_at(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid, round: u64) {
         let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| o.level) else { return };
-        let mut stubs: Vec<(Unit, Option<SourceClass>)> = Vec::new();
-        let own: Vec<(Unit, SourceClass)> = self.covered.get(&p).into_iter().flatten().filter_map(|s| {
-            let c = naming_of(self.naming.get(s), s, &p, level, None)?;
-            if c == SourceClass::Stub {
-                stubs.push((*s, Some(c)));
-                return None;
-            }
-            Some((*s, c))
-        }).collect();
-        // kept units held in the store class are named whichever side lists: a reader of their
-        // thing holds them only once a store names them (spec/sync-set.md §2 Kept units at
-        // readers)
-        let (kept, own): (Vec<_>, Vec<_>) = own.into_iter().partition(|(_, c)| *c == SourceClass::Store);
+        let (own, kept, stubs) = self.listable(&p, level);
         osis_base::costs::count("opens: units listed", (own.len() + kept.len()) as u64);
         let n = own.len() as u64;
         ctx.wire.push(conn, Msg::Units { tid: p, kind: UnitsKind::Size, n, round, units: Vec::new(), more: false, at: None });
         if !kept.is_empty() {
-            self.send_names(ctx, conn, p, kept.into_iter().map(|(s, c)| (s, Some(c))).collect(), None);
+            self.send_names(ctx, conn, p, kept, None);
         }
         if !stubs.is_empty() {
             self.send_names(ctx, conn, p, stubs, None);
@@ -3099,7 +3107,7 @@ impl Opens {
             l.peer = None;
         }
         l.round = round;
-        l.own = Some(own);
+        l.own = Some(n);
         l.start = start;
         l.found_at = None;
         l.awaits_list = None;
@@ -3113,17 +3121,21 @@ impl Opens {
     fn maybe_list(&mut self, ctx: &mut Ctx, conn: ConnId, p: Tid) {
         let Some(c) = self.conns.get_mut(&conn) else { return };
         let Some(l) = c.listing.get_mut(&p) else { return };
-        let (Some(own), Some(peer)) = (&l.own, l.peer) else { return };
-        let n = own.len() as u64;
+        let (Some(n), Some(peer)) = (l.own, l.peer) else { return };
         let lists = n < peer || (n == peer && c.bind.lower());
         l.peer = None;
+        l.own = None;
         let round = l.round;
-        let Some(own) = l.own.take() else { return };
         if !lists {
             l.awaits_list = Some(peer);
             return;
         }
-        let units: Vec<(Unit, Option<SourceClass>)> = own.into_iter().map(|(s, c)| (s, Some(c))).collect();
+        // Invariant: a page states this side's naming as it is in the step that sends it, so
+        // the list is read from the naming now, never from the one the size counted: a unit
+        // that left between the two would be stated named after its statement gone, and the
+        // peer would share it alone.
+        let Some(level) = self.record_on(conn).and_then(|r| r.opens.get(&p)).map(|o| o.level) else { return };
+        let units = self.listable(&p, level).0;
         let mut chunks: Vec<Vec<(Unit, Option<SourceClass>)>> = units.chunks(MAX_UNITS).map(<[_]>::to_vec).collect();
         if chunks.is_empty() {
             chunks.push(Vec::new());

@@ -88,7 +88,7 @@ Two sides share a unit only within an open of a sharing point that covers its th
   - A wanted thing's entry is at the position the node came to want it.
   - A unit leaving the sync set, or a thing no longer wanted, leaves the log.
   - A side that stops naming a unit within an open while no connection holds the record, the record holding the peer's statement naming it there, lists that open again once a connection takes the record.
-- **Listing**: a side lists only within an open both sides state open (§3 Statements). It lists an open's units where no record holds them found: an open new on the connection's record, an open on a connection with no record, or a rise to read. It also lists them where its found position there is below what its log still holds.
+- **Listing**: a side lists only within an open both sides state open (§3 Statements). A list names what its sender names as it sends it, whatever its size counted. It lists an open's units where no record holds them found: an open new on the connection's record, an open on a connection with no record, or a rise to read. It also lists them where its found position there is below what its log still holds.
   - Each side sends its `size`: how many units it may name there, leaving out those it names unasked in the stub class and the kept units it keeps in a blind store.
   - The side with the smaller size lists, the one with the lower Hello challenge on equal sizes. It lists in one empty page where it has none.
   - Whichever side lists, each side names itself the units it names unasked in the stub class and the kept units it keeps in a blind store. A reader holds a kept unit only once a store names it (spec/sync-set.md §2 Kept units at readers).

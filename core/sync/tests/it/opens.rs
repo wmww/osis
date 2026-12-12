@@ -2818,6 +2818,46 @@ fn a_listing_leaves_what_it_does_not_find() {
     assert!(!p.log.iter().any(|(_, m)| matches!(m, Msg::Units { .. })), "nothing left to state: {:?}", p.log);
 }
 
+// spec/sync-opens.md §4 (Listing), §3 (Statements: a side's naming as it is when stated): `a`,
+// naming fewer, sizes its round with two units and stops syncing one before `b`'s size arrives;
+// its list names only the unit it still syncs, so the two shared sets agree. Fails with a list
+// kept from the size: `a` states the unit it dropped, `b` shares it alone, and its joins of it
+// are answered as for a unit not shared until the connection stalls.
+#[test]
+fn a_list_names_what_is_named_when_it_is_sent() {
+    let (mut a, mut b) = (Side::new(1), Side::new(2));
+    holds_under_p(&mut a, 0..2);
+    holds_under_p(&mut b, 0..3);
+    a.settle();
+    b.settle();
+    let mut p = Pair::new(a, b, account(1), account(2));
+    let (mut dropped, mut listed) = (false, Vec::new());
+    loop {
+        let (fa, fb) = (p.a.sent(), p.b.sent());
+        if fa.is_empty() && fb.is_empty() {
+            break;
+        }
+        for (_, m) in fa {
+            if let Msg::Units { kind: osis_proto::UnitsKind::List, units, .. } = &m {
+                listed.extend(units.iter().map(|(n, _)| *n));
+            }
+            p.b.take(p.cb, incoming(m));
+        }
+        for (_, m) in fb {
+            if !dropped && matches!(m, Msg::Units { kind: osis_proto::UnitsKind::Size, .. }) {
+                dropped = true;
+                p.a.table.set_unit(nth(0), None);
+                p.a.settle();
+            }
+            p.a.take(p.ca, incoming(m));
+        }
+    }
+    assert!(dropped, "b sized the round");
+    assert_eq!(listed, vec![nth(1).name()], "a lists what it names as it lists");
+    assert!(p.a.open(p.ca, &nth(1)) && p.b.open(p.cb, &nth(1)), "the unit both sync is shared");
+    assert!(!p.b.open(p.cb, &nth(0)), "b shares nothing a stopped syncing");
+}
+
 // spec/sync-opens.md §4 (Held-set log), §3 (Record: what a record keeps): the log and the found
 // positions outlast a restart: a reconnect after one names nothing and lists nothing.
 #[test]
