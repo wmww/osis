@@ -25,6 +25,7 @@ osis-account.workspace = true
 osis-schema.workspace = true
 clap.workspace = true
 anyhow.workspace = true
+signal-hook.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

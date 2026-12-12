@@ -842,26 +842,83 @@ fn watch_pages<T>(
         let (l, j) = r.map_or_else(|e| (vec![format!("(error: {e})")], J::obj([("error", J::str(e.to_string()))])), |p| show(&p));
         let _ = tx.send((if json { j.text() } else { l.join(", ") }, !std::mem::take(&mut initial)));
     }))?;
-    stream(ctx, &rx, count, "change", false, |_, l| l)
+    stream(ctx, rx, count, "change", false, |_, l| l)
 }
 
-/// Prints items from `rx` until `count` of them, `--timeout` (none by default), or the senders
-/// are gone. `line` prints an item and says whether it counts toward `count` (an initial value
-/// does not). `--timeout` counts from once the callbacks due at the call (the initial values)
-/// have run, so it bounds only the wait for changes. `best_effort`: write errors are ignored
-/// (the lines are notifications, not what the command is run for).
-pub(crate) fn stream<T>(ctx: &mut Ctx<'_>, rx: &mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> (String, bool)) -> anyhow::Result<()> {
+/// What a stream waits on: an item, its source gone, or SIGINT/SIGTERM.
+enum Ev<T> {
+    Item(T),
+    End,
+    Stop,
+}
+
+/// What the next SIGINT/SIGTERM does: stop the stream running. With none (none running, or the
+/// one running already told), the process ends at once, as a kill.
+static STOP: std::sync::Mutex<Option<Box<dyn FnOnce() + Send>>> = std::sync::Mutex::new(None);
+
+/// While it lives, SIGINT/SIGTERM calls `stop`. The handler, once installed, stays.
+struct OnStop;
+
+impl OnStop {
+    fn new(stop: impl FnOnce() + Send + 'static) -> anyhow::Result<OnStop> {
+        use signal_hook::consts::{SIGINT, SIGTERM};
+        static INSTALLED: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+        INSTALLED
+            .get_or_init(|| {
+                let mut s = signal_hook::iterator::Signals::new([SIGINT, SIGTERM]).map_err(|e| e.to_string())?;
+                std::thread::spawn(move || {
+                    for sig in s.forever() {
+                        match STOP.lock().unwrap_or_else(|e| e.into_inner()).take() {
+                            Some(stop) => stop(),
+                            None => std::process::exit(128 + sig),
+                        }
+                    }
+                });
+                Ok(())
+            })
+            .clone()
+            .map_err(|e| anyhow!("signal handler: {e}"))?;
+        *STOP.lock().unwrap_or_else(|e| e.into_inner()) = Some(Box::new(stop));
+        Ok(OnStop)
+    }
+}
+
+impl Drop for OnStop {
+    fn drop(&mut self) {
+        STOP.lock().unwrap_or_else(|e| e.into_inner()).take();
+    }
+}
+
+/// Prints items from `rx` until `count` of them, `--timeout` (none by default), SIGINT/SIGTERM,
+/// or the senders are gone. `line` prints an item and says whether it counts toward `count` (an
+/// initial value does not). `--timeout` counts from once the callbacks due at the call (the
+/// initial values) have run, so it bounds only the wait for changes. `best_effort`: write errors
+/// are ignored (the lines are notifications, not what the command is run for). A signal ends it
+/// as its timeout would without `--count`: the command closes its store and exits 0.
+pub(crate) fn stream<T: Send + 'static>(ctx: &mut Ctx<'_>, rx: mpsc::Receiver<T>, count: Option<usize>, what: &str, best_effort: bool, line: impl Fn(&Ctx<'_>, T) -> (String, bool)) -> anyhow::Result<()> {
     let limit = crate::timeout_of(&ctx.g, None)?;
+    // items and a signal on one channel: the items forwarded, their source's end told as `End`
+    let (tx, evs) = mpsc::channel::<Ev<T>>();
+    let fwd = tx.clone();
+    std::thread::spawn(move || {
+        for x in rx {
+            if fwd.send(Ev::Item(x)).is_err() {
+                return;
+            }
+        }
+        let _ = fwd.send(Ev::End);
+    });
+    let _on_stop = OnStop::new(move || drop(tx.send(Ev::Stop)))?;
     ctx.db.settle();
     let end = deadline(limit);
     let mut n = 0;
     while count.is_none_or(|c| n < c) {
         let r = match end {
-            None => rx.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
-            Some(e) => rx.recv_timeout(e.saturating_duration_since(Instant::now())),
+            None => evs.recv().map_err(|_| mpsc::RecvTimeoutError::Disconnected),
+            Some(e) => evs.recv_timeout(e.saturating_duration_since(Instant::now())),
         };
         match r {
-            Ok(x) => {
+            Ok(Ev::Item(x)) => {
                 let (l, counts) = line(ctx, x);
                 let w = ctx.line(&l).and_then(|()| Ok(ctx.out.flush()?));
                 if !best_effort {
@@ -870,7 +927,7 @@ pub(crate) fn stream<T>(ctx: &mut Ctx<'_>, rx: &mpsc::Receiver<T>, count: Option
                 n += usize::from(counts);
             }
             Err(mpsc::RecvTimeoutError::Timeout) if count.is_some() => return Err(exit(6, format!("timed out after {n} {what}(s)"))),
-            Err(_) => return Ok(()),
+            Ok(Ev::End | Ev::Stop) | Err(_) => return Ok(()),
         }
     }
     Ok(())
@@ -906,7 +963,7 @@ fn watch(ctx: &mut Ctx<'_>, t: &str, ak: Option<&str>, path: Option<&str>, count
         }
         None => db.on_thing_change(t, f)?,
     };
-    stream(ctx, &rx, count, "change", false, |ctx, c| (change_line(ctx, &c, pty.as_ref()), !matches!(c.origin, Origin::Initial)))
+    stream(ctx, rx, count, "change", false, |ctx, c| (change_line(ctx, &c, pty.as_ref()), !matches!(c.origin, Origin::Initial)))
 }
 
 /// A place printed by `writes` or `fired`.
@@ -934,7 +991,7 @@ fn listing(ctx: &mut Ctx<'_>, at: &Listed, l: &ListArgs) -> anyhow::Result<()> {
             Listed::Writes(s) => db.on_write(s, f)?,
             Listed::Fired(t, ak) | Listed::Versions(t, ak, _) => db.at(*t, DynamicAspectKey::untyped(ak.clone())).on_fire(f)?,
         };
-        return stream(ctx, &rx, l.count, "commit", false, |ctx, e| match e {
+        return stream(ctx, rx, l.count, "commit", false, |ctx, e| match e {
             osis::CommitEvent::Commit { commit: Some(c), .. } => (commit_line(ctx, &c), true),
             osis::CommitEvent::Commit { id, commit: None } => (format!("{id} not-listed"), true),
             osis::CommitEvent::Reread => ("reread".to_string(), false),
@@ -1128,7 +1185,7 @@ fn diag(ctx: &mut Ctx<'_>, follow: bool, best_effort: bool) -> anyhow::Result<()
     if !follow {
         return Ok(());
     }
-    stream(ctx, &rx, None, "line", best_effort, |_, l| (l, true))
+    stream(ctx, rx, None, "line", best_effort, |_, l| (l, true))
 }
 
 /// Copies notifications to `err` while it lives (`-v` on a command that syncs): best effort.

@@ -248,7 +248,7 @@ pub(crate) fn run(ctx: &mut Ctx<'_>, c: ChatCmd) -> anyhow::Result<()> {
                 }
             }
             drop(wake);
-            let r = crate::cmd::stream(ctx, &rx, count, "line", false, |_, l| (l, true));
+            let r = crate::cmd::stream(ctx, rx, count, "line", false, |_, l| (l, true));
             drop(sub);
             let why = ended.lock().unwrap_or_else(|e| e.into_inner()).take();
             match why {

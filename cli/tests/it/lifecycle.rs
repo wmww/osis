@@ -88,13 +88,11 @@ fn stopped_by(name: &str, sig: &str, unclean: bool) {
 }
 
 #[test]
-#[ignore = "issues/serve-stop-reports-crash.md"]
 fn a_daemon_stopped_by_sigint_closes_cleanly() {
     stopped_by("sigint", "INT", false);
 }
 
 #[test]
-#[ignore = "issues/serve-stop-reports-crash.md"]
 fn a_daemon_stopped_by_sigterm_closes_cleanly() {
     stopped_by("sigterm", "TERM", false);
 }
@@ -106,7 +104,6 @@ fn a_killed_daemon_is_told_unclean_at_the_next_open() {
 
 /// A streaming command (`watch`) ended by Ctrl-C closes its store like any other end.
 #[test]
-#[ignore = "issues/serve-stop-reports-crash.md"]
 fn a_watch_ended_by_sigint_closes_cleanly() {
     let s = Store::new("watch-int");
     let t = s.ok(&["create", "t:made.0", "true"]).trim().to_string();
