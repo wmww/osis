@@ -217,7 +217,8 @@ struct Item {
     finalize: bool,
     /// A closing part (spec/permissions.md §1.5 Close): `e` is its thing's close (`GrantInfo::close`).
     close: bool,
-    /// The closes of the holders of its hops: it rests on them, so it shares their component.
+    /// The closes of the holders of its hops (and of the grant a self-removal lowers): it rests
+    /// on them, so it shares their component.
     under: Vec<E>,
     live: bool,
     verdict: Option<Verdict>,
@@ -557,14 +558,16 @@ impl Walk {
             let sh = shape(&self.mint, c.key, c.author, path, *direct, on, Some(holder), true);
             let well = sh.well && !twice;
             let hops: Vec<E> = if well { sh.hops.iter().map(|&h| self.intern(h)).collect() } else { vec![] };
-            let under = self.under(&hops);
+            let e = self.intern((holder, on));
+            // a self-removal reads the grant it lowers too, its holder's close included
+            let under = self.under(&hops.iter().copied().chain(sh.leave.then_some(e)).collect::<Vec<E>>());
             out.push(Item {
                 key,
                 id: WriteId(c.id, n),
                 ts: c.ts,
                 author: c.author,
                 on,
-                e: self.intern((holder, on)),
+                e,
                 value: w.value,
                 frontier: w.frontier.clone(),
                 hops,
