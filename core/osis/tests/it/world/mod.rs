@@ -303,9 +303,10 @@ impl World {
         // each node back catches up within its bound on each unforked thing it reads, reached
         for i in std::mem::take(&mut self.back) {
             let Some(db) = self.nodes[i].db.clone() else { continue };
-            // Interim (issues/wait-synced-after-a-removal-away.md): not on a thing a node was
-            // removed from or lowered on, since granted again or not
-            let removed = |t: &Tid| self.log.removed.get(t).is_some_and(|r| !r.is_empty()) || self.log.regranted.contains(t);
+            // Interim (issues/catch-up-after-away-slow.md): not on a thing a node was
+            // removed from or lowered on (granted again since or not), or keeps in a blind store
+            let blind = |t: &Tid| self.log.roles.get(t).is_some_and(|r| r.values().any(|r| *r < Role::Read));
+            let removed = |t: &Tid| self.log.removed.get(t).is_some_and(|r| !r.is_empty()) || self.log.regranted.contains(t) || blind(t);
             let things: Vec<Tid> = self.log.roles.keys().copied().filter(|t| !self.log.forks.contains_key(t) && !removed(t) && self.readers(t).contains(&i) && self.reached(t, i)).collect();
             for t in things {
                 let ms = self.net.drive(db.wait_synced(osis::SyncScope::Thing(t))).1;

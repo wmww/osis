@@ -336,7 +336,7 @@ fn a_second_join_from_a_connected_sharer_waits_on_no_timer() {
 // away, back, is synced on the thing within a redial pause: the store keeping it in a blind
 // store holds its commits.
 #[test]
-#[ignore = "issues/wait-synced-after-a-removal-away.md"]
+#[ignore = "issues/catch-up-after-away-slow.md"]
 fn an_admin_back_from_removing_away_is_synced_within_a_redial() {
     let mut w = World::new(12, 3);
     let t = w.mint(0).unwrap();
