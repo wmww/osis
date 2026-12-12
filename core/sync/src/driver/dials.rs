@@ -16,9 +16,10 @@
 //! this node knows of that could make a peer share something (opens' `changed_at` moved, or a link or locator
 //! followed anew: `Redemptions::follows`), and
 //! still no sooner than `REDIAL_MS` after its last dial, so a stream of changes dials each peer at
-//! most once per `REDIAL_MS`; a link or locator followed anew makes them due at once (a redemption
-//! is its user's, and waits on whoever may answer it). A new address, or acting for a thing a
-//! connection did not prove (`redial_now`), dials at once. Dials go out while fewer than `max_peers` connections share something or are
+//! most once per `REDIAL_MS`. A link or locator followed anew dials at once every hinted and
+//! every quiet candidate (`changed`): a redemption is its user's, and waits on whoever may answer
+//! it. A new address, or acting for a thing a connection did not prove (`redial_now`), dials at
+//! once. Dials go out while fewer than `max_peers` connections share something or are
 //! being dialed, by priority, then the longest undialed first (no candidate starves the others of
 //! slots). A dialer whose connection lost the pair rule to another connection (`Opens::lost_to`)
 //! does not dial that peer while the winner lasts.
@@ -419,15 +420,18 @@ impl Dials {
     }
 
     /// A change this node knows of that could make a peer share something: every quiet
-    /// candidate is due again, `REDIAL_MS` after its last dial at the soonest, or at once for a
-    /// link or locator followed anew (`at_once`).
-    pub fn changed(&mut self, now: Mono, at_once: bool) {
-        for key in std::mem::take(&mut self.quiet) {
-            if let Some(c) = self.cands.get_mut(&key) {
-                c.quiet = false;
-                if at_once {
-                    c.last = None;
-                }
+    /// candidate is due again, `REDIAL_MS` after its last dial at the soonest. A link or locator
+    /// followed anew (`redeemed`): every quiet and every idle hinted candidate is due at once.
+    pub fn changed(&mut self, now: Mono, redeemed: bool) {
+        let hinted: Vec<[u8; 32]> = if redeemed { self.hinted.iter().map(|a| a.key).collect() } else { Vec::new() };
+        for key in std::mem::take(&mut self.quiet).into_iter().chain(hinted) {
+            let Some(c) = self.cands.get_mut(&key) else { continue };
+            c.quiet = false;
+            if c.state != State::Idle {
+                continue;
+            }
+            if redeemed {
+                c.last = None;
             }
             self.schedule(key, now);
         }

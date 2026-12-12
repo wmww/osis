@@ -589,9 +589,9 @@ impl Node {
         // a link or locator followed anew asks its peers for what they may now share, at once
         let changed = (self.opens.changed_end(), redeem.follows());
         if changed != d.changed {
-            let at_once = changed.1 != d.changed.1;
+            let redeemed = changed.1 != d.changed.1;
             d.changed = changed;
-            d.dials.changed(now, at_once);
+            d.dials.changed(now, redeemed);
         }
         d.dials.tick(now);
         for (conn, to) in d.dials.dial(now, self.cfg.max_peers) {

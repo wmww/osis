@@ -70,6 +70,20 @@ fn a_redemption_dials_a_quiet_peer_at_once() {
     assert_eq!(dials_to(&w, 0, 1), 2);
 }
 
+// spec/sync-opens.md §1 (Redial: a link or locator it starts redeeming dials its sharer nodes at
+// once): a sharer whose dial just failed is dialed at once as another redemption naming it starts.
+#[test]
+fn a_redemption_dials_its_sharer_at_once() {
+    let mut d = Dials::default();
+    d.hint(&[addr(1)], T0);
+    let (c, _) = d.dial(T0, MAX_PEERS).remove(0);
+    d.ended(c, None, T0);
+    d.changed(T0, false);
+    assert!(d.dial(T0, MAX_PEERS).is_empty(), "waits out the pause");
+    d.changed(T0, true);
+    assert_eq!(d.dial(T0, MAX_PEERS).len(), 1);
+}
+
 // spec/sync-opens.md §1 (own key): a node never dials its own key, whatever lists it.
 #[test]
 fn a_node_never_dials_its_own_key() {
