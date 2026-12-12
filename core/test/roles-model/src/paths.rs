@@ -1971,6 +1971,8 @@ fn judge_afresh(w: &World, rules: &Rules, v: &View) -> Reading {
         }
         if !gone.is_empty() {
             rounds += 1;
+            // which writes fail is read again under the writes left
+            pressed.clear();
             for r in gone {
                 active.remove(&r);
                 void.insert(r);

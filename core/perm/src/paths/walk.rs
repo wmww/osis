@@ -989,6 +989,10 @@ impl Walk {
                         comp.void.insert(s);
                     }
                 }
+                // which writes fail is read again under the writes left
+                for &s in &all {
+                    self.items[s].pressed = false;
+                }
                 round += 1;
             }
         }

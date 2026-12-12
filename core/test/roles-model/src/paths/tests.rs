@@ -899,6 +899,26 @@ fn a_failing_trusted_lowering_takes_the_leaves_it_does_not_name() {
     assert!(by_need.void.contains(&r));
 }
 
+/// Which trusted writes fail is read again once one is void: H trusts its grant of RJ again over
+/// RJ's unseen leave; Z, holding nothing, lowers H's grant. Trusting Z's write too, its seeds take
+/// H's writes, so H's grant of RJ fails and takes the leave as a seed; Z's write applies nowhere
+/// and is void, and with its seeds gone H's grant applies again: the leave stands, so trusting
+/// Z's write changes nothing and nothing is a fork.
+#[test]
+fn a_void_trusted_write_leaves_no_other_write_failing() {
+    let mut w = account();
+    w.grant(H, 1, &[], A, RJ, Write, &[]);
+    w.grant(RJ, 4, &[], A, RJ, Gone, &[]);
+    let g = w.grant(H, 8, &[], A, RJ, Write, &[]);
+    w.grant(Z, 9, &[], A, H, Admin, &[]);
+    let last = w.commits.len() - 1;
+    w.set_until(last, 7);
+    let v = View::all(&w).trusting(&[g]);
+    assert!(forks(&w, &Rules::fixed(), &v).is_empty());
+    let t = judge(&w, &Rules::fixed(), &v.clone().trusting_also(last));
+    assert!(t.void.contains(&last) && t.dropped.is_empty(), "{t:?}");
+}
+
 /// A holder raises no fork by a part past a leave it withholds: X holds read, leaves at 2
 /// (withheld), then writes a grant needing admin at 3, which H's grant of write again lists.
 /// H's write does not take X's grant down, so the walk keeps the leave; it applies, so trusting

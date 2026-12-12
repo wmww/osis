@@ -118,6 +118,15 @@ fn descent_leaves_and_until() {
             w.grant(X, 2, &[], A, X, Gone, &[]);
             (w, vec![vec![], vec![r]])
         }),
+        ("a_void_trusted_write_leaves_no_other_write_failing", || {
+            let mut w = account();
+            w.grant(H, 1, &[], A, RJ, Write, &[]);
+            w.grant(RJ, 4, &[], A, RJ, Gone, &[]);
+            let g = w.grant(H, 8, &[], A, RJ, Write, &[]);
+            let z = w.grant(Z, 9, &[], A, H, Admin, &[]);
+            w.set_until(z, 7);
+            (w, vec![vec![g], vec![g, z]])
+        }),
         ("a_backdated_leave_shields_nothing_from_the_removal", || {
             let (mut w, ..) = paired();
             w.grant(X, 4, &[], A, Z, Admin, &[]);
