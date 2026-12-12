@@ -46,3 +46,6 @@ Judgement in brackets. Line numbers drift; grep the quoted words.
 - §11.2 Stranded "answered Ok whatever the receiver does with it": a store failure answers Error 1 so the reporter sends again. [Low: a local failure, not a judgement; state it or leave.]
 - Code only: `MAX_WRITE_OPS` (1024 ops in one client write), stated in notes/client-port.md alone. [Low while the client port's ops are a note.]
 - §9 `HolderKeys` takes two positions inside Stranded; notation ambiguous. [Spell Stranded out.]
+## spec/keys.md
+- §14 asked re-seal: the spec boxes the holder at every current epoch held, whatever box is there. `reseal_write` (core/engine/src/rotation/mod.rs) re-seals a role on an ask only where a box is missing once this node rotated in the same step (`Reseal::Asked => held(r) && (!rotated || missing(r))`). [Small: state it (the step's own rotation just boxed the holder), or drop the condition.]
+- §15 When it learns it: the spec waits for a complete pass of each unit of the thing the node syncs. `lost_passed` waits on the units it opens (`opened_ids`: read, or the thing unit followed as a stub), never a unit kept in a blind store, whose pass is never noted. [Small: say "opens" in the spec if that is the rule.]
