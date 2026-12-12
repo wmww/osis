@@ -325,6 +325,20 @@ with open(os.path.join(d, "hold.err"), "w") as e:
 expect("over limit: said while held", ("past limit heavy" in open(os.path.join(d, "hold.err")).read(),
        [o["ev"] for o in map(json.loads, open(logf)) if o["ev"] == "over"]), (True, ["over"]))
 expect("waiter names the holder past its limit", "another all-core run: `t` on t, held 0 min, past its limit heavy)" in werr, True)
+# a by-hand hold past its limit is stopped once a gate waits (it holds the gate queue shared), its
+# tree first asked to exit; with no gate waiting it runs on (the case above)
+open(logf, "w").close()
+t0 = time.time()
+hp = subprocess.Popen([sys.executable, "-c", HOLD, HEAVY, "0", "sh", "-c", "trap 'echo termed; exit 3' TERM; sleep 30 & wait"],
+                      env=dict(ENV, HOLD_WALL_LIMIT="0.3"), cwd=d, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+while '"ev":"acq"' not in open(logf).read():  # held: a gate waiting before would keep it from starting
+    time.sleep(0.05)
+q = os.open(os.path.join(d, "osis-gate-queue.lock"), os.O_RDWR | os.O_CREAT, 0o666)
+fcntl.flock(q, fcntl.LOCK_SH)
+hout, herr = hp.communicate()
+os.close(q)
+expect("over limit with a gate waiting: stopped", (hout.split()[-1:], "termed" in hout, "heavy: stopped for the gate" in herr,
+       [o["ev"] for o in map(json.loads, open(logf)) if o["ev"] == "gstop"], time.time() - t0 < 10), (["75"], True, True, ["gstop"], True))
 # memory: every line has the box's MemAvailable, every sample the run's resident MB; the report shows both
 smp = [o for o in ev if o["ev"] == "smp"]
 expect("memory logged", (all(isinstance(o.get("avail"), int) for o in ev), bool(smp) and all(isinstance(o.get("rss"), int) for o in smp)), (True, True))

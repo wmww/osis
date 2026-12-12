@@ -52,7 +52,11 @@ shared while it waits; a by-hand run that takes the lock while any gate holds it
 back and waits for GATE_QUEUE to empty, then queues again; a by-hand hold made of several runs
 ends at the first boundary a gate waits at (`gate_waits`). Among gates, and among by-hand runs, the
 kernel's flock wake order (about first come, first served). A steady stream of gates waits out
-every by-hand run: intended, as a gate is what lands work.
+every by-hand run: intended, as a gate is what lands work. A by-hand hold past its limit while a
+gate waits is stopped (`stop_for_gate`): SIGTERM to its tree, SIGKILL after STOP_GRACE_S, a `gstop`
+event logged, and exit STOPPED_RC with a `heavy: stopped for the gate` line. A hold sized past
+`heavy` by design names a limit sized for it (--limit NAME) or is split into runs, so it ends at a
+boundary instead.
 
 A quiet hold yields (notes/build.md, Heavy lock): the lock keeps all-core runs apart, so a hold
 whose process tree has used under YIELD_CORES cores over the last YIELD_WINDOW_S, at most SHORT_RSS
@@ -104,6 +108,12 @@ SAMPLE_S = 10
 # core; a hung test is stopped at 150 s) and is the most a waiter loses to a one-core hold.
 YIELD_CORES = 1.5
 YIELD_WINDOW_S = 300
+# A by-hand hold past its limit while a gate waits is stopped (module doc). STOP_GRACE_S: its tree's
+# time to exit on SIGTERM before SIGKILL; 0 leaves it no cleanup (a TLC's states dir, a run's
+# temp files), infinity lets a run that ignores SIGTERM keep the gate waiting. STOPPED_RC: its exit,
+# EX_TEMPFAIL, apart from a test's 101 and a signal's 128+n.
+STOP_GRACE_S = 10
+STOPPED_RC = 75
 
 
 def stat():
@@ -320,6 +330,24 @@ def gate_waits():
         return True
     finally:
         os.close(q)
+
+
+def stop_for_gate(p):
+    """Stop process p's tree for a waiting gate: SIGTERM, then SIGKILL to what is left once p has
+    exited or STOP_GRACE_S passed (its tree as at the SIGTERM too: an exited parent's children
+    are orphaned out of it); p reaped."""
+    pids = tree(p.pid)[0]
+    signal_tree(p.pid, signal.SIGTERM)
+    try:
+        p.wait(STOP_GRACE_S)
+    except subprocess.TimeoutExpired:
+        kill_tree(p.pid)
+    for q in pids[1:]:  # p itself is reaped
+        try:
+            os.kill(q, signal.SIGKILL)
+        except OSError:
+            pass
+    p.wait()
 
 
 def take(fd, gate, waiting):
@@ -551,7 +579,14 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
                         over = True
                         log("over", cpu=round(cpu, 1), held=round(held, 1))
                         say(f"past limit {name} (CPU {cpu:.0f}/{lim[0]:.0f} s, wall {held:.0f}/{lim[1]:.0f} s), "
-                            f"{waiters(fd)} run(s) waiting for the lock: stop it if it is not sized past the limit by design")
+                            f"{waiters(fd)} run(s) waiting for the lock: stopped if a gate waits")
+                    if over and not gate and yfd is None and gate_waits():
+                        stop_for_gate(p)
+                        stop = f"for the gate: past limit {name} (CPU {cpu:.0f} s, wall {held:.0f} s)"
+                        log("gstop", cpu=round(cpu, 1), held=round(held, 1))
+                        note(out, f"heavy: stopped {stop} while a gate waits; rerun it once the gate is done, "
+                                  "split into runs or under a limit sized for it (--limit NAME)")
+                        break
                     if yfd is None:
                         if quiet(samples) and rss <= SHORT_RSS and waiters(fd):
                             yfd = os.open(YIELD_LOCK, os.O_RDWR | os.O_CREAT, 0o666)
@@ -581,7 +616,7 @@ def hold(cmd, name, out, who, runs, sub, lane=None, failed=False, gate=False):
                               f"{time.time() - t1:.0f} s; rerunning it in a hold")
                     break
         if stop:
-            rc = 137
+            rc = 137 if lane else STOPPED_RC
             break
         rc = 128 - rc if rc < 0 else rc
         if rc:

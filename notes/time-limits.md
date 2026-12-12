@@ -47,7 +47,7 @@ Known causes of overruns. A report of a hit names the one that fits, or the caus
 - **A manifest or lock change selects everything** and runs the unification check, which rebuilds the GUI (`gate.unify` up to thousands of CPU-s). By design (notes/gate.md, The selection).
 - **Other builds in the gating worktree.** A `tools/bin-at` or by-hand variant build leaves the target at another revision: the gate rebuilds every dependent.
 - **Small wall shares trip on load**: `gate.checks`, `gate.clippy`.
-- **By-hand holds over `heavy`**: sweeps, A/B and plant batches, roles-model exhaustive families, TLC configs, full-size differentials. Sized by design; log what ran. Back-to-back holds starve the unlocked runs beside them.
+- **By-hand holds over `heavy`**: sweeps, A/B and plant batches, roles-model exhaustive families, TLC configs, full-size differentials. Sized by design; log what ran. Stopped past their limit once a gate waits (notes/build.md, Heavy lock): split them into runs or give them a limit sized for them. Back-to-back holds starve the unlocked runs beside them.
 - **A one-core tail in a hold.** A search shrinking on one core after its result held the lock for up to an hour; such a hold yields after 5 quiet minutes (notes/build.md, Heavy lock).
 - **Mutation runs pay a whole run of every selected binary once per batch** (the unmutated run recording what each test reaches; each plant then runs only those tests), and a low plant relinks every dependent: batch plants into one call, several per hold (`MUTATE_PER_HOLD`).
 - **Single tests over `test`**: issues/test-time.md.
