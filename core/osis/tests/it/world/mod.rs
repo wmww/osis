@@ -837,3 +837,15 @@ impl World {
         }
     }
 }
+
+// notes/api.md Errors (`InUse`): a copied world's node holds its copied store as the original
+// holds its own, so a second open of it fails until the node closes.
+#[test]
+fn a_copied_node_holds_its_store() {
+    let mut w = World::new(28, 1);
+    let open = |w: &World| osis::internals::open(crate::common::cfg(9, w.nodes[0].store.clone(), &w.clock)).map(drop);
+    assert_eq!(open(&w).unwrap_err(), osis::Error::InUse);
+    let db = w.nodes[0].db.take().unwrap();
+    assert_eq!(db.close().unwrap(), osis::Close::Closed);
+    open(&w).unwrap();
+}

@@ -299,11 +299,19 @@ impl MemoryBackend {
     }
     /// Tests only (world copies, `osis_base::copying`): an exact copy of the data, recorded
     /// history, counters and fault plan (`Faults::test_copy`), sharing none of them; two handles
-    /// on one data stay one data in the copy. A copy of a live node's store, never for a
-    /// product: a node and its copy would reuse one identity, session and rng stream.
+    /// on one data stay one data in the copy, and a lease stays a lease: the copy of a leased
+    /// handle holds the copy's lease. A copy of a live node's store, never for a product: a node
+    /// and its copy would reuse one identity, session and rng stream.
     #[doc(hidden)]
     pub fn test_copy(&self) -> MemoryBackend {
-        MemoryBackend { data: osis_base::copying::remap(&self.data, |m| Mutex::new(lock(m).copy())), faults: self.faults.test_copy(), _lease: None }
+        osis_base::copying::copying(|| {
+            let data = |d: &Arc<Mutex<Data>>| osis_base::copying::remap(d, |m| {
+                let d = lock(m);
+                Mutex::new(Data { leased: d.leased, ..d.copy() })
+            });
+            let lease = self._lease.as_ref().map(|l| osis_base::copying::remap(l, |l| Lease(data(&l.0))));
+            MemoryBackend { data: data(&self.data), faults: self.faults.test_copy(), _lease: lease }
+        })
     }
     /// Power loss: what reads see falls back to what reached the disk, dropping writes whose
     /// sync failed (`Fault::Unsynced`).
