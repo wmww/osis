@@ -9,7 +9,7 @@
 \* fork, taken in everywhere. Fork 2 on X: K removes O (lo, carried by xo too),
 \* O removes K; P, Bob and Carol never hold it. Views (a node's side): "p"
 \* (rp), "z" (r2), "o" (rp, and O's side of fork 2: lo defeated, so xo not
-\* taken in), "u" (no order, issues/no-order-takes-the-backdaters-side.md:
+\* taken in), "u" (no order, spec/validity.md §5.2 Pending:
 \* every fork lowering defeated, the walk z's). Every rotation after the raise
 \* names its rotator's side (it boxes X at its side's keyset or records X left
 \* out, notes/forks-principle.md), so an epoch is excluded wherever a name is

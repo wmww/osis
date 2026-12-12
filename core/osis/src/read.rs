@@ -203,6 +203,11 @@ impl Reader<'_> {
         self.acting.is_some_and(|a| !self.e.readable_by(&a, &t))
     }
 
+    /// `Pending` where this node holds `tid` pending on a fork: it reads nothing of it.
+    fn pending(&self, tid: Tid) -> Result<()> {
+        if self.e.core.fork_pending(&tid) { Err(Error::Pending { tid }) } else { Ok(()) }
+    }
+
     /// Whether `tid`'s `ak` reads as absent here: a thing hidden from the acting thing, or a
     /// roster (`roles.0`) not shown here (`shows_roster`, as `grants`).
     fn unshown(&self, tid: Tid, ak: &Ak) -> bool {
@@ -211,6 +216,7 @@ impl Reader<'_> {
 
     /// The stored value of `tid` (its tid returned too), large values still links.
     pub(crate) fn raw(&mut self, tid: Tid, ak: &Ak) -> Result<(Tid, Option<Value>)> {
+        self.pending(tid)?;
         if self.unshown(tid, ak) {
             return Ok((tid, None));
         }
@@ -300,6 +306,7 @@ impl Reader<'_> {
             let (_, v) = self.raw(tid, ak)?;
             return Ok(v.and_then(|v| value_at(&v, &rest).cloned()));
         }
+        self.pending(tid)?;
         if self.unshown(tid, ak) {
             return Ok(None);
         }
@@ -334,6 +341,7 @@ impl Reader<'_> {
 
     /// AKs present on the thing; `TooLarge` when telling a state's presence would hold past the bound.
     pub fn aspects(&mut self, tid: Tid) -> Result<Vec<Ak>> {
+        self.pending(tid)?;
         if self.hidden(tid) {
             return Ok(Vec::new());
         }
@@ -379,6 +387,7 @@ impl Reader<'_> {
     /// there is one. A write or admin role reads as read until this node holds the thing's delete
     /// keys (spec/keys.md §9 Established and current): until then a write is `Permission`.
     pub fn role_on(&mut self, tid: Tid) -> Result<Option<Role>> {
+        self.pending(tid)?;
         let role = match self.acting {
             Some(a) => self.e.acting_role(&a, &tid).filter(|_| !self.hidden(tid)),
             None => self.e.role_on(&tid)?,
@@ -391,6 +400,7 @@ impl Reader<'_> {
     /// sets is present. `false` for an unknown thing and for one with no content, never written
     /// or cleared (a thing just created, a thing carrying only role data).
     pub fn knows(&mut self, tid: Tid) -> Result<bool> {
+        self.pending(tid)?;
         if self.hidden(tid) {
             return Ok(false);
         }

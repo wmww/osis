@@ -378,6 +378,8 @@ Every `max_reply` is in `SMALL_REPLY..=REPLY_BUDGET`; what it bounds: spec/sync-
     | 14 | closed: the node closed while the call was in hand | `[]` |
     | 15 | in use: the node's store is open elsewhere | `[]` |
     | 16 | leaves no admin: the write would leave a thing that had an admin grant with no `until` with none, and its call's `leave_adminless` is not set (notes/api.md, The last admin) | `[tid]` |
+    | 17 | not actor: a grant, or a thing's minting as admin, names a thing that is no actor | `[tid]` |
+    | 18 | pending: the node holds the thing pending on a fork (spec/validity.md §5.2 Pending) | `[tid]` |
 
   - **Payload**: `[0, ..]` is a delivery, `[1]` the subscription lapsed (its id is free), `[2, source]` a delivery above `max_reply`.
   - **Subscriptions**: at most `MAX_SUBS` live subscriptions per connection (Error 4 past it).

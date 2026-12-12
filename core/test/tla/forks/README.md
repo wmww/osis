@@ -113,7 +113,7 @@ issues/store-sides-found.md. Two forks reach a thing a store keeps in a blind st
 Not modelled: forks made by the hostile party (under `enum` each doubles the sides), several nodes per side, validity (a rotation is taken in on its side alone), the walk.
 
 ## A pending node (`ForkUndecided.tla`)
-issues/no-order-takes-the-backdaters-side.md. Dan holds both lowerings with no order and takes no side; Bob (side p) and Carol (side z) grant, write and rotate as in `ForkGrant`. `URot`: `free` (today's duties), `own` (the rejected reading on: no part the node itself excludes), `unread` (the pending state, the direction: Dan acts on nothing in the fork's reach, Y once it holds a grant of X). `EndW`: the side winning once a node holds the removal ending the fork (`none`: no end). `../run.sh forkundecided` runs the controls; the passing instances are by hand. Each cfg's first line says what it checks.
+spec/validity.md §5.2 Pending (built; notes/forks.md, Pending and ending). Dan holds both lowerings with no order and takes no side; Bob (side p) and Carol (side z) grant, write and rotate as in `ForkGrant`. `URot`: `free` (today's duties), `own` (the rejected reading on: no part the node itself excludes), `unread` (the pending state, the direction: Dan acts on nothing in the fork's reach, Y once it holds a grant of X). `EndW`: the side winning once a node holds the removal ending the fork (`none`: no end). `../run.sh forkundecided` runs the controls; the passing instances are by hand. Each cfg's first line says what it checks.
 
 | cfg | result | distinct states |
 |---|---|---|

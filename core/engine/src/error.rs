@@ -41,6 +41,9 @@ pub enum Error {
     /// A grant, or a thing's minting as mint admin, names a thing that is no actor here
     /// (spec/keys.md §1 Actors: only an actor holds a role). Local.
     NotActor(Tid),
+    /// This node holds the thing pending on a fork with no side here (spec/validity.md §5.2
+    /// Pending): it reads and writes nothing of it until a side is chosen. Local.
+    Pending(Tid),
 }
 
 osis_base::impl_error!(Error {
@@ -62,6 +65,7 @@ osis_base::impl_error!(Error {
     NotHeld(t) => ("{t} would be held by nothing: write a strong to it from a held thing in the same write"),
     LeavesNoAdmin(t) => ("this would leave {t} with no admin"),
     NotActor(t) => ("{t} is no actor: only an actor holds a role"),
+    Pending(t) => ("{t} is pending on a fork: choose a side"),
 });
 
 impl Classified for Error {
@@ -74,7 +78,7 @@ impl Classified for Error {
             Error::Crypto(e) => e.class(),
             Error::Path(e) => e.class(),
             Error::BadInput(_) => ErrorClass::BadInput,
-            Error::Permission { .. } | Error::UnknownThing(_) | Error::UnknownCommit(_) | Error::NotKept(_) | Error::Misuse(_) | Error::Clash(_) | Error::Corrupt(_) | Error::PastBound { .. } | Error::NotHeld(_) | Error::LeavesNoAdmin(_) | Error::NotActor(_) => ErrorClass::Local,
+            Error::Permission { .. } | Error::UnknownThing(_) | Error::UnknownCommit(_) | Error::NotKept(_) | Error::Misuse(_) | Error::Clash(_) | Error::Corrupt(_) | Error::PastBound { .. } | Error::NotHeld(_) | Error::LeavesNoAdmin(_) | Error::NotActor(_) | Error::Pending(_) => ErrorClass::Local,
         }
     }
 }

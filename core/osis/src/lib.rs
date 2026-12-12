@@ -327,7 +327,10 @@
 //!
 //! Two admins who remove each other without having seen the other's removal start a fork that
 //! every node settles for itself: `forks` lists them with the side this node took (by default,
-//! whichever removal it held first), a `fork` notification (`core::NOTIFICATION`) tells when one is found, `choose_side` switches.
+//! its own removal's, else whichever removal it held first), a `fork` notification
+//! (`core::NOTIFICATION`) tells when one is found, `choose_side` switches. Holding both first
+//! together, a node takes no side: reads and writes of the thing, and of what it holds a role
+//! on, fail `Pending` until a side is chosen.
 //!
 //! Lowering or removing a role writes at once. It keeps what this node and every other writer had
 //! received of the holder's work by then (the writers vouch for it); what reached no writer is undone

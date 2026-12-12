@@ -1322,6 +1322,10 @@ impl Engine {
     /// `upkeep`'s work, its complete pass found.
     fn run_upkeep(&mut self, thing: &Tid) -> Result<Done> {
         let a = *thing;
+        // pending on a fork: this node writes nothing there (spec/validity.md §5.2 Pending)
+        if self.core.fork_pending(&a) {
+            return Ok(Done::default());
+        }
         self.run(|tx| {
             let mut done = Done::default();
             // a node removed from its account writes nothing as it (it may still hold the read

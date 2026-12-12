@@ -865,15 +865,17 @@ pub(crate) fn reads(core: &crate::engine::State, t: &Tid) -> bool {
 
 /// How the node holds reached thing `x` (spec/sync-set.md §2 Node closure): read at its role read
 /// or above with a read secret of `x` held for its role (boxed or derived; never one held for
-/// opening only, spec/keys.md §9 Reading-only secrets); kept in a blind store at sync with a sync secret of
-/// it so held (one a box gave, `Core::unread`, among them); else a stub. The
+/// opening only, spec/keys.md §9 Reading-only secrets) unless it is pending on a fork; kept in a
+/// blind store at sync or above with a sync secret of it so held (one a box gave, `Core::unread`, among them); else a stub. The
 /// role is the node's own things' and the public's over the grants that count
 /// (`rotation::role_here`).
 pub(super) fn class_of(core: &Core, x: &Tid) -> Class {
     let role = crate::rotation::role_here(core, x);
     let e = core.epochs(x);
     let holds = |r: Role| e.as_ref().is_some_and(|e| e.role(r).holds_for_role());
-    if role >= Some(Role::Read) && holds(Role::Read) {
+    // pending on a fork: kept as in a blind store, whatever its secrets (spec/validity.md §5.2
+    // Pending)
+    if role >= Some(Role::Read) && holds(Role::Read) && !core.fork_pending(x) {
         Class::Read
     } else if role >= Some(Role::Sync) && (holds(Role::Sync) || core.unread(x).holds_any()) {
         Class::Kept

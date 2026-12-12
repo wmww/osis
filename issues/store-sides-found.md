@@ -27,7 +27,7 @@ Every side applies one lowering of each fork, so each fork is a departure on eve
 - Rotations stating their side (`ForkSides` `stated`): the cliff moves to the count of rotators, with a privacy cost, a duty, and a side with no rotator unserved.
 - Enumerating only coherent sides: a removed party's own forks collapse where the honest removal is trusted, but parties it grants removing each other give 2^k distinct sides.
 
-Build with issues/no-order-takes-the-backdaters-side.md: both change what an epoch's side means at a node and both walk per side, so they are modelled together first.
+Model it with the pending state (notes/forks.md, Pending and ending) first: both change what an epoch's side means at a node and both walk per side.
 
 ## Question for Tess
 After a fork, a side none of whose writers has rotated since cannot open at blind stores until one does (its readers still catch up there; its writers are blocked anyway). Accept that, so stores need no cap on forks an attacker can push past? Today stores try every combination of sides up to a cap, and a side past the cap goes unserved. Lean: accept.

@@ -65,6 +65,8 @@ pub struct State {
     pub(crate) side_walks: memo::Memo<Arc<Vec<crate::sides::Fork>>, Arc<Vec<crate::sides::SideWalk>>>,
     /// Per thing, the best role a side gives this node there (`State::side_role`).
     pub(crate) side_roles: memo::Memo<Tid, Option<osis_base::Role>>,
+    /// The things this node holds pending (`State::fork_pending`).
+    pub(crate) fork_pending: memo::Memo<(), Arc<std::collections::BTreeSet<Tid>>>,
     /// `retention::snapshot::covered` per (cover, body, aspect) (`memo`): a verdict reads it.
     pub(crate) covers: memo::Memo<(CommitId, CommitId, Tid, Ak), Option<bool>>,
     /// Links this node redeems (`Engine::follow_link`): K to the link key L, held in
@@ -93,7 +95,7 @@ impl State {
     /// they stand (persistent maps: a pointer copy a field), the memos, cutoffs and clock shared
     /// with this state's, so a read at the view takes and keeps derived values by the view rule.
     pub(crate) fn view_copy(&self) -> State {
-        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, taken_roots_of, keyset_views, seal_caps, link_keys, setting_timelines, kept_on, found, forks, forks_of, side_walks, side_roles, covers, followed_links, reach, thing_syncs, kept_at_readers, flights, loose } = self;
+        let State { ix, id, key_salt, timelines, sides, schemas, time, waiting_carried, epochs_of, taken_roots_of, keyset_views, seal_caps, link_keys, setting_timelines, kept_on, found, forks, forks_of, side_walks, side_roles, fork_pending, covers, followed_links, reach, thing_syncs, kept_at_readers, flights, loose } = self;
         State {
             ix: ix.clone(),
             id: id.clone(),
@@ -115,6 +117,7 @@ impl State {
             forks_of: forks_of.share(),
             side_walks: side_walks.share(),
             side_roles: side_roles.share(),
+            fork_pending: fork_pending.share(),
             covers: covers.share(),
             followed_links: followed_links.clone(),
             reach: reach.clone(),

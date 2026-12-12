@@ -10,14 +10,14 @@ use osis_engine::local_peer::LocalPeer;
 use osis_schema::core_types as ct;
 use std::collections::BTreeSet;
 
-/// Takes the walk's side in every fork `p` detected, as a user choosing it would (the
-/// order harness's nodes, `order::deliver_with`); how many forks `p` holds. A node's default
-/// side is the one it received first, so two arrival orders of one held set may rightly differ
+/// Takes the walk's side in every fork `p` detected where it trusts the author or has no side
+/// (pending), as a user choosing it would (the order harness's nodes, `order::deliver_with`);
+/// how many forks `p` holds. A node's default side is the one it received first, so two arrival orders of one held set may rightly differ
 /// until the sides agree; under the walk's side everywhere (an empty trust set) every order
 /// must judge alike (spec/validity.md §5.1 Trust set).
 pub(crate) fn walk_sides(p: &mut osis_engine::local_peer::Peer) -> usize {
     let (ds, _) = p.engine.forks(usize::MAX);
-    for d in ds.iter().filter(|d| d.side.is_some_and(|s| s.trust)) {
+    for d in ds.iter().filter(|d| d.side.is_none_or(|s| s.trust)) {
         p.engine.choose(d.commit, d.op, d.holder, false).unwrap();
     }
     ds.len()
@@ -123,11 +123,12 @@ fn backdated_removal_loses_where_the_honest_one_was_first() {
     assert_eq!(detected(&f.lp, 3), vec![(f.a, f.lp.peers[1].engine.tid(), false)]);
     let d = the_fork(&f, 3);
     assert_eq!(d.side, None, "the seed held before the removal: no order, no side");
+    assert!(f.lp.peers[3].engine.core.fork_pending(&f.t), "so pending");
     // each party sides with itself
     send_carried(&mut f.lp, 0, 1, &r);
     send_carried(&mut f.lp, 1, 0, &w);
     assert_eq!((admins(&f, 0), admins(&f, 1)), ((true, false), (false, true)));
-    assert_eq!(the_fork(&f, 0).side, None);
+    assert_eq!(the_fork(&f, 0).side.map(|s| s.trust), Some(false), "a: b's removal cannot stand beside its own");
     assert_eq!(the_fork(&f, 1).side.map(|s| s.trust), Some(true));
 }
 
@@ -175,7 +176,7 @@ fn choose_switches_sides_and_persists() {
 // Invalid: a side chosen late, after content its default dropped as invalid, reads as a node that
 // always stood there once the dropped write comes again. `a` writes under its own rotation,
 // ordered between the two removals; peer 2, on b's side by default, drops the write (a is removed
-// there, whatever epoch it names), then takes a's side; peer 3 stood there from the start. Fails
+// there, whatever epoch it names), then takes a's side; peer 3, with no order, chose it before the write. Fails
 // with exclusion judged before validity: peer 2 holds the removed party's write whole, waiting.
 #[test]
 fn late_choice_brings_back_what_the_default_dropped() {
@@ -188,6 +189,11 @@ fn late_choice_brings_back_what_the_default_dropped() {
     for (i, first, then) in [(2, &w, &r), (3, &r, &w)] {
         send_carried(&mut f.lp, if i == 2 { 1 } else { 0 }, i, first);
         send_carried(&mut f.lp, if i == 2 { 0 } else { 1 }, i, then);
+        if i == 3 {
+            // no order: pending until it takes a's side
+            let d = the_fork(&f, 3);
+            f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, false).unwrap();
+        }
         send_carried(&mut f.lp, 0, i, &[x]);
     }
     assert_eq!(reg(&mut f, 3), Some(crate::common::s("a's")));
@@ -203,7 +209,7 @@ fn late_choice_brings_back_what_the_default_dropped() {
 // spec/validity.md §5.2 Sides (a node keeps only what it judges valid on its own side): of the
 // other side a node keeps the contested write alone, so it lists the fork and offers the
 // choice; switching fetches the newly valid side like anything newly valid. Peer 3 holds a's
-// removal first (the walk's side): b's removal of a, the fork, gives there though it does not
+// removal first, then b's (no order), and takes the walk's side: b's removal of a, the fork, gives there though it does not
 // apply, and b's grant written after it gives nothing. Peer 2 holds b's removal first and trusts
 // it: a's removal, its seed, gives nothing there. Peer 3, holding b's grant whole, takes b's side:
 // the grant applies. Fails where a node keeps the other side's writes beyond the contested one (a
@@ -222,6 +228,8 @@ fn of_the_other_side_only_the_contested_write_gives_and_switching_applies_the_re
     send_carried(&mut f.lp, 1, 3, &w);
     send_carried(&mut f.lp, 1, 3, &g);
     let d = the_fork(&f, 3);
+    // no order: pending, judged by every side, until it takes the walk's
+    f.lp.peers[3].engine.choose(d.commit, d.op, d.holder, false).unwrap();
     assert!(f.lp.peers[3].engine.gives(&d.commit).unwrap(), "the contested write gives on the walk's side");
     assert!(g.iter().all(|c| !f.lp.peers[3].engine.gives(c).unwrap()), "b's later grant gives nothing there");
     let removal: Vec<CommitId> = r.iter().copied().filter(|c| f.lp.peers[2].engine.header(c).is_some_and(|h| h.kind.is_role())).collect();

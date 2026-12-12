@@ -21,9 +21,9 @@ impl World {
     }
 
     /// The readers of `t` the checks of reaching judge: those holding it reached from its admin
-    /// (`reached`).
+    /// (`reached`), and not pending on a fork there (they read nothing).
     fn judged(&self, t: &Tid) -> Vec<usize> {
-        self.readers(t).into_iter().filter(|i| self.reached(t, *i)).collect()
+        self.readers(t).into_iter().filter(|i| self.reached(t, *i) && !self.pending(*i, *t)).collect()
     }
 
     /// Promise `convergence`: nodes that exchanged what they hold read alike. Every node the log

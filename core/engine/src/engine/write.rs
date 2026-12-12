@@ -296,6 +296,10 @@ pub(crate) fn check_authority(core: &Core, node: Tid, records: Records<'_>, tid:
 
 /// `check_authority` needing role `need`.
 pub(crate) fn check_role(core: &Core, node: Tid, records: Records<'_>, tid: &Tid, need: Role, ts: Ts) -> Result<()> {
+    // a thing pending on a fork: this node writes nothing there (spec/validity.md §5.2 Pending)
+    if core.is_own(&node) && core.fork_pending(tid) {
+        return Err(Error::Pending(*tid));
+    }
     let role = role_with(core, node, records, tid, ts);
     if role >= Some(need) {
         return Ok(());

@@ -262,6 +262,10 @@ pub(crate) fn grant_departures(tx: &mut Tx<'_>, a: &Tid) -> Result<Vec<Departure
 /// The time is read up to the next `until` the answer turns at (`Clock::at`): a memo reading it
 /// (a thing's epochs, `Core::record_grant_leaving`) holds until then, not moving at every tick.
 pub fn may_rotate(core: &State, who: &Tid, a: &Tid) -> BTreeSet<Role> {
+    // this node rotates nothing it holds pending on a fork (spec/validity.md §5.2 Pending)
+    if core.is_own(who) && core.fork_pending(a) {
+        return BTreeSet::new();
+    }
     let skip = super::members::key_skip(core, core.timelines());
     let role = core.time.at(|now| {
         let ts = crate::flows::ts_at(now);

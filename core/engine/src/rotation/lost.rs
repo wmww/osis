@@ -115,8 +115,10 @@ fn holds_at(core: &crate::engine::State, a: &Tid, min: Role) -> bool {
 /// grant, synced or not: it is every party's, so it gives no node a secret anyone else lacks.
 pub fn node_role(core: &Core, a: &Tid) -> Option<Role> {
     let keyed = role_here(core, a);
-    if keyed < Some(Role::Read) {
-        return keyed;
+    // pending on a fork: held as in a blind store, read and written by nothing (spec/validity.md
+    // §5.2 Pending)
+    if keyed < Some(Role::Read) || core.fork_pending(a) {
+        return keyed.map(|r| r.min(Role::Sync));
     }
     // its keys not arrived: it holds `a` unread or as a stub, and writes nothing there; or none
     // it holds is established yet (spec/keys.md §9), so it reads and writes nothing there yet

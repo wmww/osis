@@ -154,17 +154,20 @@ pub(crate) fn after_update(core: &mut Core, c: &osis_perm::Changed) {
         // stands for a record made when R was made only while nothing drops an unchosen record
         // ("cannot stand beside", not read: notes/perm-paths.md); once that is built, record own
         // lowerings at commit instead.
-        let own = core.ix.commits.get(&op.0).is_some_and(|m| m.origin == Origin::Local);
-        let trust = own || held_first(core, c, op);
+        let own = |core: &Core, c: &CommitId| core.ix.commits.get(c).is_some_and(|m| m.origin == Origin::Local);
+        let trust = own(core, &op.0) || held_first(core, c, op);
+        // its own lowering among R's seeds: R cannot stand beside it, so the node is on the
+        // holder's side (Its own)
+        let against = !trust && core.timelines_mut().aside().seed_commits(&op).iter().any(|s| own(core, s));
+        let side = (trust || against).then_some(Side { trust, chosen: false });
         let told = core.sides.told(op, holder);
-        if trust || !told {
-            core.sides.set(op, holder, trust.then_some(Side { trust, chosen: false }));
+        if side.is_some() || !told {
+            core.sides.set(op, holder, side);
             core.judge_gives([op.0]);
         }
         trusts |= trust;
-        // over a thing this node reads: another's roster is not its to show
-        if !told && crate::rotation::node_role(core, &target) >= Some(osis_base::Role::Read) {
-            let side = Some(if trust { ForkSide::Author } else { ForkSide::Holder });
+        if !told && core.shows_fork(&target) {
+            let side = side.map(|s| if s.trust { ForkSide::Author } else { ForkSide::Holder });
             let n = crate::Note::fork(ForkFound { target: Weak(target), author: Weak(author), holder, commit: op.0, op: op.1 as u64, side });
             core.events.notify(n, core.mono);
         }
@@ -474,6 +477,33 @@ impl crate::engine::State {
         self.forks_of.get(a, || Arc::new(self.forks_held().iter().filter(|f| self.ix.held.reach(&std::iter::once(f.2).collect()).contains(a)).copied().collect()))
     }
 
+    /// Whether this node holds `a` pending (spec/validity.md §5.2 Pending): an open fork on a thing
+    /// it reads (`shows_fork`), with no side recorded here, reaches `a` (as `forks_reaching`), and
+    /// `a` is no own thing (the node itself, read through nobody's role). It keeps `a` as one kept
+    /// in a blind store (`sync::units::class_of`, `readings_now`), writes nothing there
+    /// (`write::check_role`, `may_rotate`, `run_upkeep`, `node_role`) and the API reads nothing
+    /// of it, until a side is recorded. Cost: a timeline copy and fork search per change of the
+    /// timeline, only while a fork is held (as `forks_held`).
+    pub fn fork_pending(&self, a: &Tid) -> bool {
+        if self.forks_held().is_empty() || self.is_own(a) {
+            return false;
+        }
+        self.fork_pending.get(&(), || {
+            // open: a fork no longer open (a trusted write drops its R) asks nothing of the user
+            let open = (**self.timelines()).clone().forks();
+            let undecided: BTreeSet<Tid> = self.forks_held().iter().filter(|(w, h, t)| open.contains(w) && self.sides.get(*w, *h).is_none() && self.shows_fork(t)).map(|f| f.2).collect();
+            Arc::new(if undecided.is_empty() { BTreeSet::new() } else { self.ix.held.reach(&undecided) })
+        }).contains(a)
+    }
+
+    /// Whether this node shows a fork on `target` (the `fork` notification, `osis::forks`) and,
+    /// with no side, holds it pending: where its roles give it `target` to read on its own reading
+    /// or on a side of the forks reaching it (`side_role`; a node keeping `target` in a blind store
+    /// takes no side). Another's roster is not its to show.
+    pub fn shows_fork(&self, target: &Tid) -> bool {
+        crate::rotation::lost::readable(self, target) || self.side_role(target) >= Some(osis_base::Role::Read)
+    }
+
     /// A walk per side of `forks` (layer 1 of the view, `Readings`): per assignment of trust
     /// (`assignments`), this node's timeline with its recorded sides and that assignment as its
     /// trust set, skipping one whose trusted writes the walk does not all apply (they cannot stand
@@ -652,7 +682,7 @@ impl crate::engine::Engine {
             return Ok(Readings::default());
         }
         let mut groups: BTreeMap<Arc<Vec<Fork>>, Vec<Tid>> = BTreeMap::new();
-        let held: Vec<Tid> = self.core.ix.secrets.keys().copied().filter(|g| self.core.holds_sync_alone(g)).collect();
+        let held: Vec<Tid> = self.core.ix.secrets.keys().copied().filter(|g| self.core.holds_sync_alone(g) || self.core.fork_pending(g)).collect();
         for g in held {
             let forks = self.core.forks_reaching(&g);
             if !forks.is_empty() {
@@ -832,12 +862,13 @@ impl crate::engine::Engine {
     pub(crate) fn side_of(&self, c: CommitId) -> Option<Side> {
         self.forks(usize::MAX).0.into_iter().find(|d| d.commit == c).and_then(|d| d.side)
     }
-    /// Takes the walk's side in every fork held where this node trusts the author, as a user
-    /// choosing it would (engine tests settling under the walk). How many sides changed.
+    /// Takes the walk's side in every fork held where this node trusts the author or has no side
+    /// (pending), as a user choosing it would (engine tests settling under the walk). How many
+    /// sides changed.
     #[cfg(test)]
     pub(crate) fn take_walk_sides(&mut self) -> usize {
         let (ds, _) = self.forks(usize::MAX);
-        let trusted: Vec<ForkInfo> = ds.into_iter().filter(|d| d.side.is_some_and(|s| s.trust)).collect();
+        let trusted: Vec<ForkInfo> = ds.into_iter().filter(|d| d.side.is_none_or(|s| s.trust)).collect();
         for d in &trusted {
             self.choose(d.commit, d.op, d.holder, false).unwrap_or_else(|e| panic!("choose: {e:?}"));
         }
@@ -935,6 +966,46 @@ mod tests {
         assert!(!r.contains_key(&tids[1]) && r.contains_key(&tids[2]), "peer 0: the walk's side: {r:?}");
         let (ds, _) = lp.peers[0].engine.forks(64);
         assert!(ds.iter().any(|d| d.author == tids[1] && d.side.is_none()), "no order, no side: {ds:?}");
+    }
+
+    // spec/validity.md §5.2 Pending: as `a_remover_sides_with_its_own_counter_removal`, with
+    // peer 3 keeping g in a blind store. Peer 0, a reader holding X's removal before H's, has no
+    // side: it holds g pending, kept as in a blind store, and its writes there fail `Pending`.
+    // Peer 3, with no side either, keeps g as before: a blind store is never pending. Choosing a
+    // side ends it.
+    #[test]
+    fn a_reader_with_no_side_holds_the_thing_pending_and_a_store_does_not() {
+        let mut lp = synced(4);
+        let tids: Vec<Tid> = (0..4).map(|i| lp.peers[i].engine.tid()).collect();
+        let g = target_thing(&mut lp, 0);
+        for (i, r) in [(1, Role::Admin), (2, Role::Admin), (3, Role::Sync)] {
+            lp.peers[0].engine.grant(&g, &tids[i], &grant(r)).unwrap();
+        }
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        lp.peers[2].engine.lower(&g, &Lowering { holder: tids[1], new: None, retain: None }).unwrap();
+        lp.sync_all().unwrap();
+        lp.advance(1_000);
+        let mut m = crate::Mutation::new();
+        lp.peers[1].engine.run(|tx| crate::flows::grants::removal(tx, &mut m, g, tids[2])).unwrap();
+        m.frontier(osis_perm::Frontier::new(Vec::<osis_base::CommitId>::new()));
+        m.unchecked();
+        lp.peers[1].engine.core.skip_writer_rules = true;
+        lp.peers[1].commit(m).unwrap().unwrap();
+        lp.peers[1].engine.core.skip_writer_rules = false;
+        lp.sync_all().unwrap();
+        let no_side = |e: &crate::engine::Engine| e.forks(64).0.iter().any(|d| d.target == g && d.side.is_none());
+        let e = &mut lp.peers[0].engine;
+        assert!(no_side(e) && e.core.fork_pending(&g), "peer 0 holds g pending");
+        assert!(e.in_blind_store(&g), "kept as in a blind store");
+        assert!(matches!(e.lower(&g, &Lowering { holder: tids[3], new: None, retain: None }), Err(crate::Error::Pending(t)) if t == g), "it writes nothing there");
+        let e = &lp.peers[3].engine;
+        assert!(no_side(e) && !e.core.fork_pending(&g), "peer 3, a blind store, is not pending");
+        let d = lp.peers[0].engine.forks(64).0.into_iter().find(|d| d.target == g).unwrap();
+        lp.peers[0].engine.choose(d.commit, d.op, d.holder, false).unwrap();
+        lp.sync_all().unwrap();
+        let e = &lp.peers[0].engine;
+        assert!(!e.core.fork_pending(&g) && !e.in_blind_store(&g), "a side chosen: read again");
     }
 
     // notes/store-sides-design.md (`SIDES_MAX`): the forks reaching a thing follow the forks

@@ -77,12 +77,12 @@ instances=(
   "forksides forks ForkSides FX_stated_noduty.cfg fail:ServedAlways" # until the duty is done, a side whose shared epoch another side superseded is unserved
   "forksides forks ForkSides FX_stated_flood.cfg fail:Served"   # every statement counted: a hostile party's statements push an honest side out
   "forksides forks ForkSides FX_stated_bound.cfg pass"          # each author's newest statement alone, the bound at the authors
-  "forkundecided forks ForkUndecided U_free.cfg fail:Quiet"          # issues/no-order-takes-the-backdaters-side.md: a node with no order under today's duties rotates for good on its own excluded parts (U_rule, U_ign pass at 6-12M states: by hand)
+  "forkundecided forks ForkUndecided U_free.cfg fail:Quiet"          # notes/forks.md (Pending and ending): a node with no order under today's duties rotates for good on its own excluded parts (U_rule, U_ign pass at 6-12M states: by hand)
   "forkundecided forks ForkUndecided U_probe.cfg fail:UChosenNever"  # probe: the node writes once its user chooses
   "forkundecided forks ForkUndecided U_reseal_gain.cfg fail:NoGain"  # negative control: the other side sealing its own keyset for a grant gains the removed party a read through a sided node
   "forkundecided forks ForkUndecided U_unread_probe.cfg fail:UChosenNever" # the thing does not read: the node writes once its user chooses (U_unread passes by hand)
   "forkundecided forks ForkUndecided U_end_gain_reseal.cfg fail:NoGain" # negative control: a fork ended for z, the other side sealing its own keyset (U_end_gain passes by hand)
-  "forkend forks ForkEnd FE_all.cfg pass"                   # issues/no-order-takes-the-backdaters-side.md: ended forks a least fixpoint, any order
+  "forkend forks ForkEnd FE_all.cfg pass"                   # issues/fork-ends-when-a-party-is-removed-everywhere.md: ended forks a least fixpoint, any order
   "forkend forks ForkEnd FE_probe.cfg fail:NeverEnds"       # probe: a fork ends
   "forkend forks ForkEnd FE_one.cfg fail:One"               # finding: both parties removed on every side, two winners
   "forkend forks ForkEnd FE_stays.cfg fail:Stays"           # finding: the loser's backdated removal of the ender reopens the fork

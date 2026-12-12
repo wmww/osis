@@ -135,4 +135,6 @@ impl ApiCode {
     pub const LEAVES_NO_ADMIN: u64 = 16;
     /// `[tid]`: a grant names a thing that is no actor.
     pub const NOT_ACTOR: u64 = 17;
+    /// `[tid]`: the thing is pending on a fork here until a side is chosen.
+    pub const PENDING: u64 = 18;
 }

@@ -1917,7 +1917,7 @@ impl Core {
         let Core {
             // restored to the mark: put back by value (`ix`, `timelines`, `sides`, `schemas`)
             // or copied or cut back to its length
-            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, taken_roots_of: _, keyset_views: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, forks: _, forks_of: _, side_walks: _, side_roles: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers, flights, loose: _ },
+            st: State { ix: _, sides: _, schemas: _, timelines: _, time: _, id, key_salt, waiting_carried: _, epochs_of: _, taken_roots_of: _, keyset_views: _, seal_caps: _, found, link_keys, setting_timelines: _, kept_on: _, forks: _, forks_of: _, side_walks: _, side_roles: _, fork_pending: _, followed_links, covers: _, reach: _, thing_syncs: _, kept_at_readers, flights, loose: _ },
             events: _,
             commits_named: _,
             listed_before: _,
@@ -2193,6 +2193,7 @@ impl Core {
                 forks_of: memo::Memo::new("forks of"),
                 side_walks: memo::Memo::new("side walks"),
                 side_roles: memo::Memo::new("side roles"),
+                fork_pending: memo::Memo::new("fork pending"),
                 covers: memo::Memo::new("covered"),
                 reach: Default::default(),
                 thing_syncs: memo::Cutoff::new("sync: thing sync"),

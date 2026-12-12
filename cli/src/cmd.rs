@@ -526,7 +526,7 @@ fn run(ctx: &mut Ctx<'_>, cmd: Cmd) -> anyhow::Result<()> {
         }
         Cmd::Forks(ForkCmd::Ls) => {
             let (ds, left) = db.forks()?;
-            let side = |s: osis::Side| name_in(&SIDES, s);
+            let side = |s: Option<osis::Side>| s.map_or("pending", |s| name_in(&SIDES, s));
             let (mut lines, js): (Vec<String>, Vec<J>) = ds
                 .iter()
                 .map(|d| {

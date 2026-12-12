@@ -3,7 +3,7 @@
 > Priority: normal
 > Tags: engine, perm, tess-call
 
-The rule: when one party of a fork is removed on every side, its lowering is defeated at every node whatever its trust set; local choices on that fork drop and pending nodes (issues/no-order-takes-the-backdaters-side.md) decide. An admin standing on every side, or a party of the fork itself, ends it by an ordinary removal: no wire or API change. A fork nobody ends stays. Models: core/test/tla/forks/README.md (When a fork ends; A node with no side).
+The rule: when one party of a fork is removed on every side, its lowering is defeated at every node whatever its trust set; local choices on that fork drop and pending nodes (spec/validity.md §5.2 Pending) decide. An admin standing on every side, or a party of the fork itself, ends it by an ordinary removal: no wire or API change. A fork nobody ends stays. Models: core/test/tla/forks/README.md (When a fork ends; A node with no side).
 
 Reproducer: osis `it` `promises::a_fork_ends_once_a_party_is_removed_on_every_side` (ignored on this issue): node 0 still lists the fork after admin 2 removes party 1 (promises.rs, "node 0 lists the fork").
 

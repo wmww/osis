@@ -27,7 +27,7 @@ Each has one umbrella issue: the root cause as far as known, its faces (the deta
 - [commit-any-parts] **A commit has any number of parts on any number of things** (Concepts; spec/overview.md Commits): holds except a rotation past about 6,000 holders (account-evidence-per-unit) and a removal over about 1.9 million commits (rule: spec/validity.md §1.7 Frontier, Bound: such a removal "cannot be written"; removal-list-cost).
 
 ## Forks (vision/forks.md)
-- [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; reads and writes of a pending thing, and of what it holds roles on, fail** (The fork concept; User interaction; Indirect effects): broken: no-order-takes-the-backdaters-side (a node with no order reads by the walk, the backdater's side; the pending state is not built).
+- [fork-side-or-pending] **A node reading a forked thing is on a side or holds it pending; reads and writes of a pending thing, and of what it holds roles on, fail** (The fork concept; User interaction; Indirect effects): holds (choosing R does not yet decide the lowerings that cannot stand beside it: notes/forks.md, Pending and ending).
 - [fork-blind-store] **A node keeping a forked thing in a blind store syncs every side and takes none** (Forks on blind stores; spec/sync-store.md §3 Readings): holds except store-sides-found (sides past `SIDES_MAX` unserved).
 - [fork-switchable] **A fork with a default side stays listed and its side can be switched** (Automatic side selection; User interaction; notes/forks.md, Listing, Choices): holds.
 - [fork-resolves] **A fork ends at every node once an offending party is removed on every side** (Network-wide resolution): broken: fork-ends-when-a-party-is-removed-everywhere (not built; two gaps).

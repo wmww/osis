@@ -341,12 +341,13 @@ impl World {
     }
 
     /// The fork party of `t` (`a` or `b`) whose removal counts at node `j`, as `j` lists the fork
-    /// (none: it holds no such fork).
+    /// (none: it holds no such fork, or holds it pending).
     fn side_of(&self, j: usize, t: Tid, a: usize, b: usize) -> Option<usize> {
         let (pa, pb) = (self.party(a), self.party(b));
         let (forks, _) = self.db(j).forks().ok()?;
         forks.into_iter().find_map(|f| {
             let osis::Fork::Removal { target, author, holder, side, .. } = f;
+            let side = side?;
             (target == t && [(pa, pb), (pb, pa)].contains(&(author, holder))).then(|| if (side == osis::Side::Author) == (author == pa) { a } else { b })
         })
     }
@@ -564,13 +565,19 @@ impl World {
         osis::internals::forensic(self.db(i), &self.nodes[i].store).unwrap().into_iter().map(|r| r.plain).collect()
     }
 
-    /// What node `i` reads at aspect `k` of `t` (an Int value the world wrote, or nothing).
+    /// What node `i` reads at aspect `k` of `t` (an Int value the world wrote, or nothing: one
+    /// pending on a fork there reads nothing).
     pub fn read(&self, i: usize, t: Tid, k: usize) -> Option<i64> {
         match self.db(i).at(t, key(k)).get() {
             Ok(Some(Value::Int(v))) => Some(v),
-            Ok(None) | Err(osis::Error::UnknownThing { .. } | osis::Error::Permission { .. }) => None,
+            Ok(None) | Err(osis::Error::UnknownThing { .. } | osis::Error::Permission { .. } | osis::Error::Pending { .. }) => None,
             other => panic!("node {i} reads {other:?} at {t} {}", ASPECTS[k]),
         }
+    }
+
+    /// Whether node `i` holds `t` pending on a fork (spec/validity.md §5.2 Pending).
+    pub fn pending(&self, i: usize, t: Tid) -> bool {
+        matches!(self.db(i).role_on(t), Err(osis::Error::Pending { .. }))
     }
 
     /// Node `i` writes a fresh value at aspect `k` of `t`; the value it replaces, if it read one,

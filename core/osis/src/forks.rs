@@ -47,17 +47,18 @@ impl std::str::FromStr for ForkId {
 }
 
 /// A fork this node settles for itself. `side` is this node's: taken by default when the
-/// fork was found, or by `choose_side` (`chosen`). Other nodes may stand on another side
-/// until they switch: what they read then differs.
+/// fork was found, or by `choose_side` (`chosen`). With none, the thing and everything it holds
+/// a role on are pending here: reading or writing them fails `Pending` until a side is chosen.
+/// Other nodes may stand on another side until they switch: what they read then differs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 // each field is said above
 #[allow(missing_docs)]
 pub enum Fork {
     /// Between admins over `target`: `author` removed (or lowered) `holder` in `commit` without
     /// having seen writes of `holder`'s side that make the removal not count, so `holder` stays
-    /// unless a node takes `author`'s side. By default a node takes the side its own role
-    /// exists on, else whichever write it held first.
-    Removal { id: ForkId, target: Tid, author: Tid, holder: Tid, commit: CommitId, side: Side, chosen: bool },
+    /// unless a node takes `author`'s side. By default a node takes the side of its own removal,
+    /// else of whichever write it held first; holding both first together, it takes none.
+    Removal { id: ForkId, target: Tid, author: Tid, holder: Tid, commit: CommitId, side: Option<Side>, chosen: bool },
 }
 
 /// Open removal forks `forks` lists at most beside those with a recorded side (a removed
@@ -70,10 +71,8 @@ impl Fork {
     /// until the API names keys.
     pub(crate) fn of(d: &ForkInfo) -> Option<Fork> {
         let osis_base::Holder::Thing(holder) = d.holder else { return None };
-        let (side, chosen) = match d.side {
-            Some(s) => (if s.trust { Side::Author } else { Side::Holder }, s.chosen),
-            None => (Side::Holder, false),
-        };
+        let side = d.side.map(|s| if s.trust { Side::Author } else { Side::Holder });
+        let chosen = d.side.is_some_and(|s| s.chosen);
         Some(Fork::Removal { id: ForkId(Key::Removal { commit: d.commit, op: d.op, holder }), target: d.target, author: d.author, holder, commit: CommitId(d.commit), side, chosen })
     }
 
@@ -84,8 +83,8 @@ impl Fork {
         }
     }
 
-    /// The side this node follows.
-    pub fn side(&self) -> Side {
+    /// The side this node follows; none while the fork is pending here.
+    pub fn side(&self) -> Option<Side> {
         match self {
             Fork::Removal { side, .. } => *side,
         }
@@ -110,8 +109,7 @@ impl Osis {
         }
         self.locked(|l| {
             let (ds, left) = l.engine().forks(LIST_MAX);
-            // over a thing this node reads: another's roster is not its to show (`grants`)
-            let out: Vec<Fork> = ds.iter().filter(|d| osis_engine::rotation::node_role(&l.engine().core, &d.target) >= Some(osis_base::Role::Read)).filter_map(Fork::of).collect();
+            let out: Vec<Fork> = ds.iter().filter(|d| l.engine().core.shows_fork(&d.target)).filter_map(Fork::of).collect();
             Ok((out, left))
         })
     }

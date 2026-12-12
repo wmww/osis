@@ -37,6 +37,11 @@ pub enum Error {
     /// A grant, or a `Write::create`, names as holder or admin a thing that is no actor: only an
     /// actor holds a role (`Write::create_actor`, `Osis::set_actor`).
     NotActor { tid: Tid },
+    /// This node has no side in a fork that `tid` depends on (its admins removed each other, and
+    /// nothing here says which removal counts), so it reads and writes nothing of `tid` until a
+    /// side is chosen (`Osis::forks`, `Osis::choose_side`). Not the caller's error: offer the
+    /// choice to the user.
+    Pending { tid: Tid },
     /// What was asked cannot be done as asked: a malformed argument (value, link, keys, path, op,
     /// purge-by), or writes that cannot share a commit. The text says which.
     Invalid(String),
@@ -76,6 +81,7 @@ osis_base::impl_error!(Error {
     Stranded { things } => ("{} thing(s) stranded: they cannot sync", things.len()),
     LeavesNoAdmin { tid } => ("this would leave {tid} with no admin"),
     NotActor { tid } => ("{tid} is no actor: only an actor holds a role"),
+    Pending { tid } => ("{tid} is pending on a fork: choose a side"),
     Invalid(m) => ("invalid: {m}"),
     Storage(m) => ("storage: {m}"),
     InUse => ("store in use by another process or another open node"),
@@ -105,6 +111,7 @@ impl From<osis_engine::Error> for Error {
             N::UnknownThing(tid) => Error::UnknownThing { tid },
             N::LeavesNoAdmin(tid) => Error::LeavesNoAdmin { tid },
             N::NotActor(tid) => Error::NotActor { tid },
+            N::Pending(tid) => Error::Pending { tid },
             N::Path(p) => p.into(),
             N::PastBound { bound } => Error::TooLarge { limit: bound },
             N::NotKept(commit) => Error::NotUndoable { commit: CommitId(commit), reason: NotUndoableReason::NotKept },

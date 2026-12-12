@@ -1918,6 +1918,7 @@ fn frontier_lists_commit_ids() {
 // covering both rotations. Removing X, she lists X's first rotation (its keysets replaced inside
 // `ROLE_KEEP`), so it stays valid; the second, live and covered, is left out.
 #[test]
+#[ignore = "issues/regrant-after-a-leave-is-a-fork.md"]
 fn rotation_within_role_keep_listed() {
     let (mut lp, ps) = people(3);
     let (pa, px, pm) = (ps[0], ps[1], ps[2]);

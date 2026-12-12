@@ -13,7 +13,7 @@
 
 ## Kinds
 A new kind is a new enum case in core's schema, noted where the engine, sync or the API layer finds it (`Engine::notify` with an `osis_engine::Note`; its constructors hold the messages).
-- `fork { target, author, holder, commit, op, side }`: a fork found over a thing the node reads, with the side taken by default (`side` none once vision's pending state is built). `forks()` and `choose_side` stay: a listing of state and an act, which a bounded, expiring log cannot stand in for.
+- `fork { target, author, holder, commit, op, side }`: a fork found over a thing the node reads, with the side taken by default, or none: the thing is pending (spec/validity.md §5.2 Pending). `forks()` and `choose_side` stay: a listing of state and an act, which a bounded, expiring log cannot stand in for.
 - `stranded { thing, by }`: this node can read nothing new of `thing` until a holder gives it the keys; `by` whose writes stranded it, each with what it did (spec/sync-status.md §3, Who stranded; osis-sync's status, at a read unit turning stranded). `status()` keeps the state; this is the event.
 - `refused { reason, author, things, commit }`: data from another node refused; `reason` malformed, double signed (one session's counters used twice), colliding record.
 - `store { reason, things, commit }`: the local store: readable by others, a commit set aside for a fault of this build or of damaged storage (Failed store for the third), the last session ended without closing.

@@ -754,9 +754,10 @@ fn nodes_that_cannot_dial_each_other_sync_through_a_third() {
 }
 
 // promise: forks-permanent
-// Two admins, cut off, remove each other; each writes after, at an aspect of its own. Readers on
-// either side read as their side's party does, never the other party's later write, and a
-// writer's later write reaches its side alone.
+// Two admins, cut off, remove each other; each writes after, at an aspect of its own. The readers,
+// holding both removals first together, are pending; each takes a side. Readers on either side
+// read as their side's party does, never the other party's later write, and a writer's later
+// write reaches its side alone.
 #[test]
 fn a_fork_keeps_each_side_apart_and_syncing() {
     let mut w = World::new(28, 4);
@@ -770,8 +771,10 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
     let (a, b) = (w.write(0, t, 1).unwrap(), w.write(1, t, 0).unwrap());
     w.quiet();
     w.check();
+    assert!(w.pending(2, t) && w.pending(3, t), "no order: pending");
+    w.choose_side(2, t, 0);
+    w.choose_side(3, t, 1);
     let sides = w.log.sides[&t].clone();
-    assert_eq!(sides.len(), 4, "both readers on a side: {sides:?}");
     for j in [2, 3] {
         let want = if sides[&j] == 0 { (Some(before), Some(a)) } else { (Some(b), None) };
         assert_eq!((w.read(j, t, 0), w.read(j, t, 1)), want, "node {j} on node {}'s side", sides[&j]);
@@ -784,9 +787,10 @@ fn a_fork_keeps_each_side_apart_and_syncing() {
 }
 
 // promise: forks-permanent
-// As `a_fork_keeps_each_side_apart_and_syncing`, reader 2 hearing of node 0's removal first and
-// writer 3 of node 1's, so each takes that side: the writer's later write, under its side's
-// epoch, reaches its side alone (notes/forks-principle.md, Properties 3 and 4).
+// As `a_fork_keeps_each_side_apart_and_syncing`, writer 3 hearing of node 1's removal first, so
+// it takes that side (held first), and reader 2 of node 0's, the earlier, so it has none (no
+// order) until it takes node 0's: the writer's later write, under its side's epoch, reaches its
+// side alone (notes/forks-principle.md, Properties 3 and 4).
 #[test]
 fn a_write_on_one_side_reaches_that_side_alone() {
     let mut w = World::new(28, 4);
@@ -804,7 +808,8 @@ fn a_write_on_one_side_reaches_that_side_alone() {
         w.online(other, true);
     }
     w.quiet();
-    assert_eq!((w.log.sides[&t].get(&2), w.log.sides[&t].get(&3)), (Some(&0), Some(&1)), "each on the side it heard first");
+    assert_eq!((w.pending(2, t), w.log.sides[&t].get(&3)), (true, Some(&1)), "the writer on the side it heard first, the reader pending");
+    w.choose_side(2, t, 0);
     let v = w.write(3, t, 1).unwrap();
     w.quiet();
     w.check();
@@ -812,8 +817,8 @@ fn a_write_on_one_side_reaches_that_side_alone() {
 }
 
 // promise: fork-switchable
-// As `a_fork_keeps_each_side_apart_and_syncing`, the writer switched to the side it did not take
-// by default before it writes: its side's admin reads the write.
+// As `a_write_on_one_side_reaches_that_side_alone`, the writer switched to the side it did not
+// take by default before it writes: its side's admin reads the write.
 #[test]
 fn a_writer_switched_to_a_side_reaches_it() {
     let mut w = World::new(28, 4);
@@ -822,6 +827,8 @@ fn a_writer_switched_to_a_side_reaches_it() {
     w.share(0, t, 3, Role::Write).unwrap();
     w.quiet();
     w.fork(t, 0, 1).unwrap();
+    w.online(1, true);
+    w.run();
     w.quiet();
     let other = 1 - w.log.sides[&t][&3];
     w.choose_side(3, t, other);
@@ -1309,29 +1316,59 @@ fn history_is_listed_only_where_retention_keeps_it() {
 }
 
 // promise: fork-side-or-pending
-// Node 3, away while two admins of t fork, holds both lowerings first together: with no order it
-// has no side, so its reads of t fail until it chooses one (or the fork ends).
+// Node 2, granted t by node 0 after admins 0 and 1 of t forked, holds both lowerings first
+// together: with no order it has no side, so it lists the fork with none, and reading or writing
+// t fails `Pending` until it chooses a side; then it reads t as that side does. Each party is on
+// its own side.
 #[test]
-#[ignore = "issues/no-order-takes-the-backdaters-side.md"]
 fn a_node_holding_both_lowerings_at_once_holds_the_thing_pending() {
-    let mut w = World::new(36, 4);
+    let mut w = World::new(36, 3);
     let t = w.mint(0).unwrap();
     w.share(0, t, 1, Role::Admin).unwrap();
-    w.share(0, t, 2, Role::Read).unwrap();
-    w.share(0, t, 3, Role::Read).unwrap();
-    w.write(0, t, 0).unwrap();
+    let v = w.write(0, t, 0).unwrap();
     w.quiet();
-    w.online(3, false);
     w.fork(t, 0, 1).unwrap();
-    for i in 0..3 {
-        w.online(i, true);
+    w.quiet();
+    w.share(0, t, 2, Role::Write).unwrap();
+    w.quiet();
+    let (forks, _) = w.db(2).forks().unwrap();
+    assert!(forks.iter().any(|f| matches!(f, osis::Fork::Removal { target, side: None, .. } if *target == t)), "node 2 lists the fork with no side: {forks:?}");
+    let pending = |r: osis::Result<_>| matches!(r, Err(osis::Error::Pending { tid }) if tid == t);
+    assert!(pending(w.db(2).at(t, crate::world::key(0)).get().map(drop)), "a pending thing's read fails");
+    assert!(pending(w.write(2, t, 1).map(drop)), "and its write");
+    for i in [0, 1] {
+        assert_eq!(w.read(i, t, 0), Some(v), "party {i} reads on its side");
     }
-    w.run();
-    w.online(3, true);
-    w.run();
-    let (forks, _) = w.db(3).forks().unwrap();
-    assert!(forks.iter().any(|f| matches!(f, osis::Fork::Removal { target, .. } if *target == t)), "node 3 lists the fork");
-    assert!(w.db(3).at(t, crate::world::key(0)).get().is_err(), "a pending thing's read fails");
+    w.choose_side(2, t, 0);
+    w.quiet();
+    assert_eq!(w.read(2, t, 0), Some(v), "readable once a side is chosen");
+}
+
+// promise: fork-side-or-pending
+// As above on actor a; node 0 then grants a read on y, and node 2 read on y: y, which a holds a
+// role on, is pending at node 2 too though node 2 reads it by its own grant, and choosing a side
+// in a's fork gives it back.
+#[test]
+fn what_a_pending_actor_holds_a_role_on_is_pending() {
+    let mut w = World::new(38, 3);
+    let a = w.mint(0).unwrap();
+    w.db(0).set_actor(a, true).unwrap();
+    w.share(0, a, 1, Role::Admin).unwrap();
+    w.quiet();
+    w.fork(a, 0, 1).unwrap();
+    w.quiet();
+    w.share(0, a, 2, Role::Read).unwrap();
+    let y = w.mint(0).unwrap();
+    w.db(0).grant(y, a, Role::Read, osis::GrantOpts::default()).unwrap();
+    w.share(0, y, 2, Role::Read).unwrap();
+    let v = w.write(0, y, 0).unwrap();
+    w.quiet();
+    for t in [a, y] {
+        assert!(matches!(w.db(2).at(t, crate::world::key(0)).get(), Err(osis::Error::Pending { tid }) if tid == t), "{t} pending at node 2");
+    }
+    w.choose_side(2, a, 0);
+    w.quiet();
+    assert_eq!(w.read(2, y, 0), Some(v), "y readable once a side of a's fork is chosen");
 }
 
 // promise: fork-resolves

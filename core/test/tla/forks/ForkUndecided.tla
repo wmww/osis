@@ -7,7 +7,7 @@
 \* URot: "free" (today's rotation duties: Dan rotates while a current epoch is
 \* blocked, recording X left out with cause r2, which it then excludes itself),
 \* "own" (an undecided node makes no `keys.0` part it would exclude), or
-\* "unread" (issues/no-order-takes-the-backdaters-side.md, the direction: the thing does not
+\* "unread" (spec/validity.md §5.2 Pending, the direction: the thing does not
 \* read: an undecided node keeps every thing in the fork's reach unread, as a
 \* store does: it reads, writes, rotates, re-seals and grants nothing there.
 \* The reach: X and every thing X holds a role on, so Y from when Dan holds a
