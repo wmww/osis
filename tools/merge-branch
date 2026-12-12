@@ -13,8 +13,8 @@ Gate), every step checked and reported, run from any checkout of the repo.
       origin/main in LOGS/NAME/record.json. Exit: the gate's, or 2 refused before it ran.
   land NAME [--fixed]     in W: refused unless W is clean and its last gate passed (with --fixed: a
       failure or failed check was fixed and its tests rerun by name); prints the commits after the
-      checked HEAD (refused if HEAD is no descendant of it, unless HEAD has its tree on the checked
-      base: a reworded message); if origin/main moved past the checked
+      checked HEAD (refused if HEAD is no descendant of it, unless a commit of HEAD's line on the
+      checked base has its tree: a reworded message, the commits after it then listed alike); if origin/main moved past the checked
       base, rebases as gate does, then (when both sides changed code, as tools/land counts it)
       `cargo clippy --all-targets -- -D warnings`, the same with `-p` for each non-default package
       both sides changed, and `cargo test -p --no-fail-fast` each package both sides changed
@@ -276,6 +276,20 @@ def apply_stale(w, summary):
     return done
 
 
+def rewritten(w, checked, base, head, main):
+    """The newest commit of HEAD's line since `base` with `checked`'s tree, while HEAD is on `base`
+    (its merge base with main): the checked HEAD rewritten (a reworded message); None if none."""
+    if git("merge-base", head, main, cwd=w) != base:
+        return None
+    want = git("rev-parse", checked + "^{tree}", cwd=w)
+    for line in git("rev-list", "--first-parent", "--format=%T", f"{base}..{head}", cwd=w).splitlines():
+        if line.startswith("commit "):
+            c = line.split()[1]
+        elif line == want:
+            return c
+    return None
+
+
 def land(name, fixed):
     w = held(name)
     if not w:
@@ -316,9 +330,11 @@ def land(name, fixed):
         if ancestor(rec["head"], head):
             say(f"commits after the checked HEAD:\n{git('log', '--oneline', rec['head'] + '..' + head, cwd=w)}")
         # a rewrite keeping the checked tree on the checked base (a reworded message) changes nothing
-        # checked; on a later main the same tree would undo what main changed since
-        elif tree(head) == tree(rec["head"]) and git("merge-base", head, main, cwd=w) == rec["base"]:
-            say(f"HEAD {head[:9]} is the checked {rec['head'][:9]} rewritten to the same tree: landing it")
+        # checked, and commits after it are as commits after the checked HEAD (a disable on a
+        # reword); on a later main the same tree would undo what main changed since
+        elif same := rewritten(w, rec["head"], rec["base"], head, main):
+            say(f"{same[:9]} is the checked {rec['head'][:9]} rewritten to the same tree; commits after it:\n"
+                f"{git('log', '--oneline', same + '..' + head, cwd=w) or '(none)'}")
         else:
             stop(f"HEAD is no descendant of the checked {rec['head'][:9]} and differs from its tree: rewritten since; gate it again "
                  f"(if it was only rebased: `git reset --hard {rec['head'][:9]}` and land; land rebases itself)", 1)

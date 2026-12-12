@@ -11,7 +11,7 @@
 # only (again while main moves during them), a failure stopping the landing; the summary's
 # STALE-COST lines are applied in a commit landed with it. gate refuses while the cwd's tree or
 # the branch's has HEAD detached with commits not on the branch. land refuses a gated commit
-# rewritten to another tree or onto a later main, and lands one reworded. Exit 1 on a mismatch.
+# rewritten to another tree or onto a later main, and lands one reworded with a commit on top. Exit 1 on a mismatch.
 set -eu
 tools=$(cd "$(dirname "$0")" && pwd)
 d=$(mktemp -d)
@@ -274,8 +274,9 @@ git -C "$w" fetch -q && git -C "$w" reset -q --hard "$(git -C "$w" commit-tree "
 "$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
 check "the gated tree on a later main: refused" "$rc $(tip) $(grep -c 'gate it again' "$d/err")" "1 $(tip) 1"
 git -C "$w" reset -q --hard "$gated" && git -C "$w" commit -q --amend -m reworded
+echo disable >> "$w/core/x/f" && git -C "$w" commit -qam disable
 "$mb" land t23 > /dev/null 2> "$d/err" && rc=0 || rc=$?
-check "reworded: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -1 main)" "0 reworded"
+check "reworded, a commit on top: landed" "$rc $(git --git-dir="$d/origin.git" log --format=%s -2 main | tr '\n' ' ')" "0 disable reworded "
 # gate without a branch (or a flag in its place): merge-branch's own usage, pointing at gate.sh --plan
 for a in "" --plan; do
     "$mb" gate $a > /dev/null 2> "$d/err" && rc=0 || rc=$?
