@@ -495,7 +495,7 @@ fn take_up_opener(tx: &mut Tx<'_>, h: Tid) -> Result<()> {
 
 /// The open's sweep (`Engine::load`), O(the held things) as an open is: re-opens every
 /// held `secrets.0` to a fixpoint, listing again the boxes the node's roles keep out
-/// (`Waits::untaken`, in memory). What a thing learns reopens its dependents at once
+/// (`Indexes::untaken`, in memory). What a thing learns reopens its dependents at once
 /// (`reopen_from`, so a holder chain opens in one sweep whatever its tid order);
 /// sweeps repeat until one learns nothing (held epochs only grow, so no round cap is needed).
 pub(crate) fn reopen_all(tx: &mut Tx<'_>) -> Result<()> {
