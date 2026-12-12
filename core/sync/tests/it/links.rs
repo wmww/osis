@@ -96,6 +96,7 @@ fn a_third_redeemer_sharing_another_link_joins() {
 #[test]
 fn a_joiner_leaves_k_once_k_left_the_target() {
     let (mut w, link) = redeemed();
+    w.expect_lost(1);
     let a1 = w.node(1).account.unwrap();
     assert!(w.engine(1).roster(&link.k).contains_key(&a1), "joined");
     w.write(0, |e| e.lower(&link.target, &osis_engine::flows::Lowering { holder: link.k, new: None, retain: None })).unwrap();
@@ -112,6 +113,7 @@ fn a_joiner_leaves_k_once_k_left_the_target() {
 #[test]
 fn a_joiner_leaves_k_once_its_grant_on_the_target_expired() {
     let (mut w, link) = redeemed();
+    w.expect_lost(1);
     let a1 = w.node(1).account.unwrap();
     let until = osis_base::Time(w.now().0 + 60_000);
     let grant = osis_schema::core_types::Grant { role: Role::Read, until: Some(until), may_grant: false, retain: false, floor: None };
@@ -289,6 +291,10 @@ fn a_joined_redeem_is_followed_past_the_follow_time_until_its_join_is_held() {
 #[test]
 fn a_held_join_forgets_the_link_and_k_stays_synced() {
     let mut w = two_nodes();
+    // Interim (issues/honest-runs-notify.md): a link's redeemer stranded by its finalization
+    w.expect_stranded(1);
+    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
+    w.expect_fallen(0);
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let spec = osis_engine::flows::LinkSpec { target: p0, role: Role::Read, until: None, peers, single_use: true };
@@ -321,6 +327,7 @@ fn a_held_join_forgets_the_link_and_k_stays_synced() {
 fn a_joined_links_peers_stay_dial_hints_while_it_follows_k() {
     use osis_sync::driver::dials::Why;
     let (mut w, link) = redeemed();
+    w.expect_lost(1);
     let sharer = w.node(0).key.0;
     assert!(!w.node(1).node.redeeming(&link.k), "joined, the link forgotten");
     let hinted = |w: &World| w.dials(1).why(&sharer).contains(&Why::Hint);
@@ -510,6 +517,8 @@ fn a_link_is_redeemed_at_a_node_keeping_t_and_k_unread() {
 #[test]
 fn an_expired_link_is_finalized_by_its_sharer() {
     let mut w = two_nodes();
+    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
+    w.expect_fallen(0);
     let (p0, a0, a1) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap());
     let peers = osis_blob::link_peers(w.node(0).key.0, &w.net.map.items(0), &[]);
     let until = osis_base::Time(w.now().0 + 4 * 3_600_000);
@@ -546,6 +555,11 @@ fn race_flipped() -> (World, ShareLink, osis_base::Tid, osis_base::Tid) {
 
 fn race_flip() -> (World, (ShareLink, osis_base::Tid, osis_base::Tid)) {
     let mut w = three_nodes();
+    // Interim (issues/honest-runs-notify.md): the finalization strands the redeemers and fails
+    // the sharer's own write
+    w.expect_stranded(1);
+    w.expect_stranded(2);
+    w.expect_fallen(0);
     w.pair(0);
     w.run();
     let (p0, a0, a1, a2) = (w.node(0).profile.unwrap(), w.node(0).account.unwrap(), w.node(1).account.unwrap(), w.node(2).account.unwrap());

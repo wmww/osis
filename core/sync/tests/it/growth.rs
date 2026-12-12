@@ -263,6 +263,7 @@ fn lowered() -> (World, (Tid, CommitId)) {
 /// each node holds (`Held`).
 fn lowered_writes(n: usize) -> (World, Tid, Vec<CommitId>, Vec<Held>) {
     let (mut w, (t, mine)) = lowered();
+    w.expect_fallen(1);
     let note = Ak::new("u:n.0").unwrap();
     let mut bad = Vec::new();
     for i in 0..n {
@@ -391,6 +392,8 @@ fn a_write_valid_again_before_its_author_hears_comes_from_a_store() {
 #[test]
 fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
     let mut w = world_of(0, 2, 2);
+    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
+    w.expect_fallen(1);
     let _ = play(&mut w, &[New(0), New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 1, 1, Gives::Writes), Run], String::new());
     let (t, u) = (w.history.things[0].0, w.history.things[1].0);
     let y = Ak::new("u:y.0").unwrap();
@@ -442,6 +445,7 @@ fn a_request_given_force_again_reaches_a_node_that_forgot_it() {
 #[test]
 fn a_head_move_relists_nothing_between_a_reader_and_a_store_at_n_and_10n() {
     let mut w = world_of(0, 4, 4);
+    w.expect_lost(3);
     let _ = play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Grant(0, 0, 3, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
     let s = Unit::kept(t);

@@ -18,6 +18,7 @@ use osis_engine::flows::Lowering;
 fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, _) = three(Gives::Reads, 1);
+    w.expect_lost(2);
     let a2 = w.node(2).account.unwrap();
     w.write(0, |e| {
         e.lower(&t, &Lowering { holder: a2, new: None, retain: None })?;
@@ -38,6 +39,7 @@ fn a_removed_reader_asking_two_sources_at_two_heads_goes_quiet() {
 fn a_removal_is_logged_before_what_was_written_after_it() {
     use crate::harness::history::{Gives, three};
     let (mut w, t, s) = three(Gives::Reads, 1);
+    w.expect_lost(2);
     let s = Unit::kept(s);
     let a2 = w.node(2).account.unwrap();
     let made: Vec<osis_base::CommitId> = w.write(0, |e| {
@@ -124,6 +126,7 @@ fn a_reader_joining_after_role_compaction_judges_alike() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, check, oracle_world, value_ak};
     let mut w = oracle_world(0, 4, 4);
+    w.expect_lost(1);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 2, Gives::Writes), Write(2, 0), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Run, Grant(0, 0, 1, Gives::Reads), Run, Remove(0, 0, crate::harness::history::Holder::Node(1)), Write(2, 0), Run], String::new());
     let t = w.history.things[0].0;
     let secrets = osis_base::Ak::new("secrets.0").unwrap();

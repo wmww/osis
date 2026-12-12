@@ -173,6 +173,7 @@ fn root_strong(w: &mut World, i: usize, t: Tid, on: bool) {
 fn a_reader_granted_again_reads_again() {
     for lowered in [false, true] {
         let (mut w, t) = held(Role::Read);
+        w.expect_lost(1);
         let bob = w.node(1).account.unwrap();
         let new = lowered.then_some(grant(Role::Sync));
         w.write(0, |e| e.lower(&t, &osis_engine::flows::grants::Lowering { holder: bob, new, retain: None })).unwrap();
@@ -448,6 +449,7 @@ fn bobs_holding(w: &mut World, t: Tid) -> Option<Holding> {
 #[test]
 fn a_reader_removed_then_granted_sync_keeps_it_in_a_blind_store() {
     let (mut w, t) = granted();
+    w.expect_lost(1);
     osis_base::costs::take();
     remove_bob(&mut w, t);
     give_bob(&mut w, t, Role::Sync);
@@ -464,6 +466,7 @@ fn a_reader_removed_then_granted_sync_keeps_it_in_a_blind_store() {
 #[test]
 fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave() {
     let mut w = contacts();
+    w.expect_lost(1);
     let t = make(&mut w, 0, "hi");
     for role in [Some(Role::Sync), None, Some(Role::Read), None, Some(Role::Sync)] {
         match role {
@@ -486,6 +489,7 @@ fn a_removed_reader_given_sync_again_keeps_the_epoch_its_claim_gave() {
 #[test]
 fn a_claims_sync_secret_opens_the_boxes_it_unlocks_in_its_own_transaction() {
     let mut w = contacts();
+    w.expect_lost(1);
     w.engine(1).check_every_tx(true);
     let t = make(&mut w, 0, "hi");
     for role in [Some(Role::Sync), None, Some(Role::Read), None, Some(Role::Sync)] {
@@ -626,6 +630,7 @@ fn a_removal_from_a_reader_reaches_the_writer_with_its_new_keyset() {
 #[test]
 fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
     let (mut w, (t, bob, n3)) = reader_account();
+    w.expect_lost(3);
     let before = newest_read(&mut w, 0, &t);
     w.partition(2, n3);
     let node3 = w.engine(n3).tid();
@@ -651,6 +656,7 @@ fn a_self_removal_from_a_reader_reaches_the_writer_as_its_new_keyset() {
 #[test]
 fn a_reader_junk_boxed_twice_asks_twice() {
     let mut w = World::new(0);
+    w.expect_stranded(2);
     for _ in 0..3 {
         w.add_node();
     }

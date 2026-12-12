@@ -578,6 +578,7 @@ fn every_held_blob_is_made_again_from_its_seal() {
 #[test]
 fn a_reader_keeps_no_bytes_of_what_it_makes_again() {
     let (mut w, t, s) = three_of(Gives::Writes, 1);
+    w.expect_lost(2);
     let s = Unit::kept(s);
     for (i, v) in [(0, "v"), (2, "w")] {
         w.write(i, |e| {

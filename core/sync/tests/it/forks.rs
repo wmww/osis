@@ -29,6 +29,7 @@ pub(crate) fn trust_set(e: &osis_engine::Engine) -> BTreeSet<(osis_base::CommitI
 fn switching_sides_fetches_what_the_new_side_makes_valid() {
     let mut w = world_of(0, 3, 3);
     w.cap = crate::harness::WIDE_CAP;
+    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Reads), Run], String::new());
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());
@@ -118,6 +119,7 @@ fn a_store_serves_every_side_of_a_fork_plain() {
 #[test]
 fn a_refused_trial_sets_its_thing_aside_and_the_store_stays_open() {
     let (mut w, (t, _, _)) = crate::harness::fixture_with("forks::fork", fork);
+    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Store(_)));
     w.engine(2).core.trial_fault = true;
     for m in [0, 1] {
         w.rejoin(m, 2);
@@ -140,6 +142,7 @@ fn rotate_once(w: &mut World, i: usize) {
 fn fork() -> (World, (Tid, Tid, Tid)) {
     let mut w = world_of(0, 3, 5);
     w.cap = crate::harness::WIDE_CAP;
+    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Fork(_)));
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Grant(0, 0, 2, Gives::Syncs), Run], String::new());
     let t = w.history.things[0].0;
     let (a, b) = (w.node(0).account.unwrap(), w.node(1).account.unwrap());

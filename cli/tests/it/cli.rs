@@ -80,7 +80,7 @@ impl S {
 
 /// A test's own directory under the target's tmp, absent at first and removed when dropped (also
 /// when the test fails).
-struct Tmp(PathBuf);
+pub(crate) struct Tmp(PathBuf);
 
 impl std::ops::Deref for Tmp {
     type Target = std::path::Path;
@@ -101,7 +101,7 @@ impl Drop for Tmp {
     }
 }
 
-fn tmp(name: &str) -> Tmp {
+pub(crate) fn tmp(name: &str) -> Tmp {
     let d = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("osis-cli-{name}-{}", std::process::id()));
     Tmp(d)
 }

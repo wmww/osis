@@ -286,6 +286,8 @@ fn an_ask_is_answered_once_the_public_comes_to_hold_a_role() {
 fn a_wanted_thing_is_served_as_a_stub_by_a_node_keeping_it_in_a_blind_store() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 3, 4, &[New(3), Run, Give(0, 0, Holder::Public, Reads), Run, Pair(2), Lower(3, 0, Holder::Public, Syncs), Run, Strong(4, None, 0)], String::new(), false);
+    w.expect_lost(2);
+    w.expect_lost(4);
     let t = w.history.things[0].0;
     assert_eq!(w.engine(4).sync_holder(&osis_engine::sync::Unit::kept(t)).unwrap(), Some(osis_engine::sync::Holding::Unread), "node 4 keeps the thing in a blind store");
 }
@@ -390,6 +392,7 @@ fn a_proven_role_finds_a_thing_untold() {
 fn a_thing_found_and_no_longer_readable_stays_a_stub() {
     use crate::harness::script::*;
     let mut w = holds_on(0, 2, 3, &[New(1), Give(1, 0, Holder::Node(0), Writes), Strong(0, None, 0), Unpair(0, 2), Remove(1, 0, Holder::Node(0)), Run, New(1), Write(1, 0), Give(1, 0, Holder::Public, Reads), Remove(1, 0, Holder::Public), Run], String::new(), false);
+    w.expect_lost(2);
     let t = w.history.things[0].0;
     let set = w.engine(0).sync_set().expect("sync set");
     assert_eq!(set.ids.get(&osis_engine::sync::Unit::thing(t)), Some(&osis_engine::sync::Holding::Stub), "node 0 follows thing 0 as a stub");

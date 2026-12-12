@@ -630,6 +630,8 @@ fn a_store_on_a_concurrent_epoch_is_moved_past_its_removal() {
     use osis_base::Role;
 
     let (mut w, (t, s)) = sibling_world();
+
+    w.expect_lost(1);
     let head = |w: &mut crate::harness::World, i: usize| w.engine(i).unit_head(&t).unwrap().unwrap().head.id();
     w.write(0, |e| e.rotate_leaving_out(&t, &[Role::Sync], &[]).unwrap().expect("a rotation"));
     w.run();
@@ -676,6 +678,7 @@ fn sibling_world() -> (crate::harness::World, (osis_base::Tid, Unit)) {
 #[test]
 fn a_removed_store_is_moved_past_a_step_rotating_more_than_its_removal() {
     let (mut w, (t, s)) = sibling_world();
+    w.expect_lost(1);
     let removal = osis_engine::flows::grants::Lowering { holder: w.node(1).account.unwrap(), new: None, retain: None };
     w.write(0, |e| {
         e.lower(&t, &removal).unwrap();

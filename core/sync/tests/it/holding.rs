@@ -149,6 +149,8 @@ fn holding(w: &mut World, i: usize, t: &Tid) -> Option<Holding> {
 #[test]
 fn a_strong_grants_nothing_and_its_removal_removes_nothing() {
     let mut w = contacts();
+    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
+    w.expect_fallen(0);
     let t = make(&mut w, 0, None, "hi");
     let d1 = w.node(1).account.unwrap();
     strong(&mut w, 1, None, t, true);
@@ -183,6 +185,8 @@ fn a_strong_grants_nothing_and_its_removal_removes_nothing() {
 #[test]
 fn a_strong_to_a_thing_never_fetched_holds_nothing() {
     let mut w = contacts();
+    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
+    w.expect_fallen(0);
     let before = w.engine(1).sync_set().unwrap().ids.clone();
     let never = Tid::from_bytes([0x5a; 15]);
     let gone = make(&mut w, 0, None, "gone");
@@ -233,6 +237,7 @@ fn a_key_change_keeps_a_sync_only_holder() {
 #[test]
 fn a_reader_lowered_to_sync_keeps_its_sync_epochs_as_a_load_reads_them() {
     let mut w = crate::harness::history::world_of(0, 3, 3);
+    w.expect_lost(1);
     let t = make(&mut w, 0, None, "hi");
     let (bob, carol) = (w.node(1).account.unwrap(), w.node(2).account.unwrap());
     w.told(0, t, bob, &grant(Role::Read)).unwrap();
@@ -317,6 +322,7 @@ fn a_reader_of_a_thing_reads_what_it_is_granted() {
 #[test]
 fn lowering_the_only_path_to_sync_keeps_the_thing_in_a_blind_store() {
     let mut w = contacts();
+    w.expect_lost(0);
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
     w.told(0, t1, bob, &grant(Role::Write)).unwrap();
     w.run();
@@ -337,6 +343,7 @@ fn lowering_the_only_path_to_sync_keeps_the_thing_in_a_blind_store() {
 #[test]
 fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader() {
     let mut w = contacts();
+    w.expect_lost(0);
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
     w.told(0, t1, bob, &grant(Role::Read)).unwrap();
     w.run();
@@ -356,6 +363,7 @@ fn the_last_reader_lowered_to_sync_keeps_the_store_for_a_later_reader() {
 #[test]
 fn removing_the_only_path_parks_its_entries() {
     let mut w = contacts();
+    w.expect_lost(0);
     w.parks = true;
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
     w.told(0, t1, bob, &grant(Role::Sync)).unwrap();
@@ -380,6 +388,7 @@ fn removing_the_only_path_parks_its_entries() {
 #[test]
 fn a_self_removal_of_the_only_path_reaches_the_reader() {
     let mut w = contacts();
+    w.expect_lost(0);
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
     w.told(0, t1, bob, &grant(Role::Read)).unwrap();
     strong(&mut w, 1, None, t1, true);
@@ -398,6 +407,7 @@ fn a_self_removal_of_the_only_path_reaches_the_reader() {
 #[test]
 fn a_self_removal_made_cut_off_reaches_the_reader_once_back() {
     let mut w = contacts();
+    w.expect_lost(0);
     let (t0, t1, bob) = t0_holding_t1(&mut w, true);
     w.told(0, t1, bob, &grant(Role::Read)).unwrap();
     strong(&mut w, 1, None, t1, true);
@@ -421,6 +431,7 @@ fn a_self_removal_made_cut_off_reaches_the_reader_once_back() {
 #[test]
 fn a_read_secret_boxed_beside_a_removal_goes_once_the_role_shows_sync() {
     let mut w = siblings();
+    w.expect_lost(0);
     let t0 = make_actor(&mut w, 1, None, "v1");
     let t1 = make(&mut w, 1, Some(t0), "v2");
     strong(&mut w, 1, Some(t0), t1, true);
@@ -453,6 +464,7 @@ fn unlinked_t2(w: &mut World, t0: Tid, alice: Tid) -> Tid {
 #[test]
 fn a_reader_removed_as_a_sibling_grants_on_a_thing_minted_with_its_thing_reads_it_no_more() {
     let mut w = siblings();
+    w.expect_lost(0);
     let alice = w.node(0).account.unwrap();
     let t0 = make_actor(&mut w, 2, None, "t0");
     w.told(2, t0, alice, &grant(Role::Read)).unwrap();
@@ -701,6 +713,8 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
     // in either order the entries are filed again in
     for back in [false, true] {
         let (mut w, (alice, _, t0)) = alice_reads_t0();
+        w.expect_lost(1);
+        w.expect_lost(2);
         let t2 = unlinked_t2(&mut w, t0, alice);
         w.run();
         let s0 = Unit::thing(t0);
@@ -725,6 +739,9 @@ fn a_mint_admins_readers_read_a_thing_no_more_once_its_record_grant_goes() {
 // carrying T2's stub with the record grant's writes. She reads T0, and none of T2.
 fn later_reader_reads_nothing(to: Option<Role>) {
     let mut w = siblings();
+    for i in 0..3 {
+        w.expect_lost(i);
+    }
     let alice = w.node(0).account.unwrap();
     let t0 = make_actor(&mut w, 1, None, "t0");
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
@@ -759,6 +776,7 @@ fn a_mint_admins_later_reader_reads_nothing_its_record_grant_lowered_to_sync_no_
 #[test]
 fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
     let mut w = contacts();
+    w.expect_lost(1);
     let alice = w.node(0).account.unwrap();
     let t0 = make_actor(&mut w, 1, None, "t0");
     w.told(1, t0, alice, &grant(Role::Sync)).unwrap();
@@ -783,6 +801,7 @@ fn a_blind_stores_naming_founds_the_kept_unit_once_the_reader_comes_to_read() {
 #[test]
 fn a_mint_admins_readers_read_a_thing_again_once_granted_again() {
     let (mut w, (_, bob, t0)) = alice_reads_t0();
+    w.expect_lost(0);
     let t2 = make_in(&mut w, 2, t0, "t2");
     w.told(2, t2, bob, &grant(Role::Admin)).unwrap();
     w.run();
@@ -848,6 +867,7 @@ fn a_reader_reads_down_a_chain_of_standing_record_grants() {
 fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
     for to in [Some(Role::Sync), None] {
         let (mut w, t0, t1, t2) = record_chain_of_three(true);
+        w.expect_lost(0);
         strong(&mut w, 0, None, t2, true);
         w.run();
         assert_eq!(value(&mut w, 0, &t2), Some(Value::Str("t2".into())));
@@ -869,6 +889,7 @@ fn a_reader_down_a_chain_lowered_reads_the_thing_no_more() {
 #[test]
 fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
     let (mut w, (t, bob)) = granted();
+    w.expect_lost(1);
     strong(&mut w, 1, None, t, true);
     w.run();
     assert_eq!(value(&mut w, 1, &t), Some(Value::Str("hi".into())));
@@ -895,6 +916,7 @@ fn a_reader_lowered_to_sync_holds_no_content_across_a_restart() {
 #[test]
 fn a_thing_read_through_one_unit_and_kept_in_a_blind_store_directly() {
     let (mut w, (alice, bob, t0)) = alice_reads_t0();
+    w.expect_lost(0);
     let t2 = make_in(&mut w, 1, t0, "t2");
     w.told(1, t2, bob, &grant(Role::Admin)).unwrap();
     w.told(1, t2, alice, &grant(Role::Sync)).unwrap();
@@ -932,6 +954,7 @@ fn a_grantee_reads_the_minting_value_of_a_thing_given_random_epochs() {
 #[test]
 fn a_keyless_grant_keeps_no_copy() {
     let (mut w, (alice, t0, t1)) = keyless_way();
+    w.expect_lost(0);
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
     w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: alice, new: None, retain: None })).unwrap();
     w.run();
@@ -946,6 +969,7 @@ fn a_keyless_grant_keeps_no_copy() {
 #[test]
 fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy() {
     let (mut w, (alice, t0, t1)) = keyed_way();
+    w.expect_lost(0);
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
     w.write(1, |e| e.lower(&t1, &osis_engine::flows::Lowering { holder: alice, new: None, retain: Some(true) })).unwrap();
     w.run();
@@ -970,6 +994,7 @@ fn a_keyed_live_grant_from_a_kept_holder_keeps_a_copy() {
 #[test]
 fn an_ended_way_found_keyless_drops_its_copy() {
     let mut w = siblings();
+    w.expect_lost(0);
     let alice = w.node(0).account.unwrap();
     let t0 = make(&mut w, 1, None, "t0");
     let t1 = make(&mut w, 1, None, "t1");
@@ -1051,6 +1076,7 @@ fn a_reader_takes_a_concurrent_first_grant_through_a_rotation() {
 #[test]
 fn an_ended_keyed_grant_keeps_a_copy() {
     let (mut w, (_, t0, t1)) = keyed_way();
+    w.expect_lost(0);
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0 through T1");
     w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: t1, new: None, retain: Some(true) })).unwrap();
     w.run();
@@ -1066,6 +1092,7 @@ fn an_ended_keyed_grant_keeps_a_copy() {
 #[test]
 fn a_direct_removal_saying_retain_keeps_a_copy_that_reads() {
     let mut w = contacts();
+    w.expect_lost(0);
     let alice = w.node(0).account.unwrap();
     let t = make(&mut w, 1, None, "bob");
     w.told(1, t, alice, &grant(Role::Read)).unwrap();
@@ -1087,6 +1114,7 @@ fn a_direct_removal_saying_retain_keeps_a_copy_that_reads() {
 #[test]
 fn an_until_passing_saying_retain_keeps_a_copy_that_reads() {
     let mut w = contacts();
+    w.expect_lost(0);
     let alice = w.node(0).account.unwrap();
     let t = make(&mut w, 1, None, "bob");
     let until = osis_base::Time(w.now().0 + 3 * crate::harness::HORIZON_MS);
@@ -1137,6 +1165,7 @@ fn an_own_write_before_a_dropped_strong_reaches_its_peer() {
 #[test]
 fn an_ended_keyless_grant_keeps_no_copy() {
     let (mut w, (alice, t0, t1)) = keyless_way();
+    w.expect_lost(0);
     assert_eq!(value(&mut w, 0, &t0), Some(Value::Str("t0".into())), "Alice reads T0");
     w.write(1, |e| e.lower(&t0, &osis_engine::flows::Lowering { holder: t1, new: None, retain: Some(true) })).unwrap();
     w.run();
@@ -1197,6 +1226,7 @@ fn a_thing_nobody_carries_into_a_unit_is_not_held() {
 #[test]
 fn a_reader_judges_its_removal_by_a_author_new_to_it() {
     let mut w = siblings();
+    w.expect_lost(0);
     let t0 = make(&mut w, 1, None, "v1");
     let alice = w.node(0).account.unwrap();
     w.told(1, t0, alice, &grant(Role::Read)).unwrap();
@@ -1216,6 +1246,7 @@ fn a_reader_judges_its_removal_by_a_author_new_to_it() {
 #[test]
 fn a_stub_holder_away_judges_its_removal_once_back() {
     let mut w = siblings();
+    w.expect_lost(0);
     let t0 = make_actor(&mut w, 1, None, "v1");
     let t1 = make(&mut w, 1, Some(t0), "v2");
     strong(&mut w, 1, Some(t0), t1, true);
@@ -1255,6 +1286,7 @@ fn a_stub_holder_away_judges_its_removal_once_back() {
 #[test]
 fn a_reader_away_judges_its_removal_past_a_later_rotation() {
     let mut w = siblings();
+    w.expect_lost(0);
     let t0 = make(&mut w, 1, None, "v1");
     let alice = w.node(0).account.unwrap();
     let k = make(&mut w, 1, None, "k");
@@ -1284,6 +1316,8 @@ fn a_reader_away_judges_its_removal_past_a_later_rotation() {
 #[test]
 fn a_thing_let_go_is_no_timed_loss_before_its_release() {
     let mut w = contacts();
+    // its own write falls with what it released or finalized (issues/honest-runs-notify.md)
+    w.expect_fallen(0);
     let t = make(&mut w, 0, None, "hi");
     let bob = w.node(1).account.unwrap();
     strong(&mut w, 1, None, t, true);

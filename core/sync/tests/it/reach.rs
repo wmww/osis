@@ -121,6 +121,9 @@ fn world(deep: bool) -> (World, Tid, Tid) {
 /// Alice holds it), and Alice, who meets only Carol, drops K's write.
 fn removed_key_writes(deep: bool) {
     let (mut w, a, t) = world(deep);
+    // K's account removed from A: K loses read, its writes after fall
+    w.expect_lost(2);
+    w.expect_fallen(2);
     let keep = [(X, EVE), (ALICE, CAROL), (EVE, CAROL)];
     for i in 0..5 {
         for j in i + 1..5 {

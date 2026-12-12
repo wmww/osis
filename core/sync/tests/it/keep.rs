@@ -22,6 +22,7 @@ fn a_reader_moves_a_removed_store_past_its_keys() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, three};
     let (mut w, _, s) = three(Gives::Reads, 2);
+    w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
     w.cap = crate::harness::WIDE_CAP;
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
@@ -46,6 +47,7 @@ fn a_reader_moves_a_removed_store_it_never_showed_its_step() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 3, 3);
+    w.expect_lost(1);
     w.cap = crate::harness::WIDE_CAP;
     w.partition(1, 2);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Syncs), Grant(0, 0, 2, Gives::Reads), Run], String::new());
@@ -69,6 +71,7 @@ fn a_reader_moves_a_store_departed_before_it_kept_s_in_a_blind_store() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, world_of};
     let mut w = world_of(0, 2, 2);
+    w.expect_lost(1);
     let _ = crate::harness::play(&mut w, &[New(0), Grant(0, 0, 1, Gives::Writes), Run], String::new());
     let t = w.history.things[0].0;
     let s = osis_blob::Unit::kept(t);
@@ -275,6 +278,7 @@ fn a_removed_sync_holder_gets_nothing_past_its_removal() {
     use crate::harness::Step::*;
     use crate::harness::history::{Gives, Holder, three};
     let (mut w, t, s) = three(Gives::Reads, 2);
+    w.expect_lost(1);
     let s = osis_blob::Unit::kept(s);
     assert_eq!(w.engine(1).sync_holder(&s).unwrap(), Some(Holding::Unread));
     let kept: Vec<_> = w.engine(1).kept_sync_secrets(&s).unwrap().iter().map(|(e, _)| *e).collect();

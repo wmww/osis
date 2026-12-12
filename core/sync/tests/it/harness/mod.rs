@@ -583,7 +583,12 @@ pub struct World {
     /// This world's number on its thread, a copy's its own (`next_world`): the world part of
     /// the engine copy id hand probes print (`osis_base::trace::copy`).
     pub id: u32,
+    /// The notifications the test expects (`expect`).
+    expected: Vec<Expected>,
 }
+
+/// A notification a test expects: of the node and the kind given.
+pub type Expected = Arc<dyn Fn(usize, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync>;
 
 thread_local! {
     /// Fixtures copied and still live on this thread (one test): a second live copy of one
@@ -647,6 +652,7 @@ impl World {
             fixture: None,
             tracer: trace::Tracer::from_env().map(Box::new),
             id: next_world(),
+            expected: Vec::new(),
         }
     }
 
@@ -1348,12 +1354,52 @@ impl World {
         // the checks are the harness's: their reads are not the product's work
         if osis_base::testenv::end_checks() {
             osis_base::costs::paused(|| {
+                self.notified_as_expected();
                 self.sources_are_members();
                 self.pairs_entered();
                 self.unlogged_must_holds();
                 self.wanted_blobs_in_reach();
             });
         }
+    }
+
+    /// From now on, notifications of node `i` of a kind `f` takes are expected: every other one a
+    /// node notes fails the next `run` (`notified_as_expected`).
+    pub fn expect(&mut self, f: impl Fn(usize, &osis_schema::core_types::NotificationKind) -> bool + Send + Sync + 'static) {
+        self.expected.push(Arc::new(f));
+    }
+
+    /// Node `i` loses read on a thing in this test: it is told so; Interim
+    /// (issues/removed-node-told-stranded.md): it may be told stranded first.
+    pub fn expect_lost(&mut self, i: usize) {
+        use osis_schema::core_types::NotificationKind as N;
+        self.expect(move |n, k| n == i && matches!(k, N::LostAccess(_) | N::Stranded(_)));
+    }
+
+    /// Node `i` is stranded in this test (no box it can open at a current epoch).
+    pub fn expect_stranded(&mut self, i: usize) {
+        self.expect(move |n, k| n == i && matches!(k, osis_schema::core_types::NotificationKind::Stranded(_)));
+    }
+
+    /// Writes of node `i`'s fall in this test (a lowering left them out, or Interim
+    /// issues/honest-runs-notify.md: a thing it released or a link it finalized took them).
+    pub fn expect_fallen(&mut self, i: usize) {
+        self.expect(move |n, k| n == i && matches!(k, osis_schema::core_types::NotificationKind::OwnWriteInvalid(_)));
+    }
+
+    /// At quiet, every notification a node noted is one its test expects (`expect`): a
+    /// notification reports a problem (notes/notifications-design.md), so an honest run notes
+    /// none but those its test provokes.
+    fn notified_as_expected(&mut self) {
+        let mut out = Vec::new();
+        for i in 0..self.nodes.len() {
+            for (n, _) in self.engine(i).noted() {
+                if !self.expected.iter().any(|e| e(i, &n.kind)) {
+                    out.push((i, n));
+                }
+            }
+        }
+        assert!(out.is_empty(), "notifications no test step provoked at quiet (node, note): {out:?}");
     }
 
     /// Whether an online node has a complete pass under way.
@@ -1614,6 +1660,12 @@ impl World {
     /// its monotonic clock does not move.
     pub fn skew(&mut self, i: usize, ms: i64) {
         self.node(i).clock.skew.store(ms, Ordering::SeqCst);
+        // a clock this far from a peer's is told
+        for j in 0..self.nodes.len() {
+            if self.node(j).clock.skew.load(Ordering::SeqCst).abs_diff(ms) > osis_proto::OFFSET_REPORT_MS {
+                self.expect(move |n, k| [i, j].contains(&n) && *k == osis_schema::core_types::NotificationKind::ClockSkew);
+            }
+        }
     }
 
     /// Node `i`'s device does `f` at its `n`-th durable write from now (0: the next).
@@ -1717,6 +1769,7 @@ impl World {
             fixture: None,
             tracer: self.tracer.clone(),
             id: next_world(),
+            expected: self.expected.clone(),
         }
     }
 }

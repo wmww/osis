@@ -2487,6 +2487,7 @@ fn a_stopped_store_granted_again_reads() {
     use crate::harness::{grant};
     use osis_base::Role;
     let mut w = crate::harness::contacts();
+    w.expect_lost(1);
     let bob = w.node(1).account.unwrap();
     let t = minted(&mut w, 0, 7);
     w.told(0, t, bob, &grant(Role::Sync)).unwrap();

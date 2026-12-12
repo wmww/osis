@@ -280,6 +280,7 @@ fn a_commit_faulting_on_apply_is_set_aside_and_sync_goes_on() {
     use osis_engine::{Mutation, Reason};
     use osis_schema::core_types::{NotificationKind, StoreReport};
     let (mut w, t, _) = three(Gives::Reads, 1);
+    w.expect(|_, k| matches!(k, osis_schema::core_types::NotificationKind::Store(_)));
     let write = |w: &mut World, ak: Ak, v: &str| w.write(0, |e| {
         let mut m = Mutation::new();
         m.set(t, &ak, &Value::Str(v.into())).unwrap();

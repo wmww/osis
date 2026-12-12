@@ -75,6 +75,7 @@ fn reaching_public() -> (World, Tid, Tid, Tid) {
 #[test]
 fn removing_the_public_ends_what_a_reader_of_the_referrer_reads() {
     let (mut w, t, p, _) = reaching_public();
+    w.expect_lost(2);
     w.write(0, |e| e.lower(&p, &osis_engine::flows::Lowering { holder: Tid::PUBLIC, new: None, retain: None })).unwrap();
     w.set_value(0, p, "p2");
     w.run();
@@ -141,6 +142,7 @@ fn a_stranger_opens_a_public_thing_by_a_locator() {
 #[test]
 fn a_stranger_redeems_a_locator_naming_the_sharing_point_and_follows_it() {
     let mut w = two_nodes();
+    w.expect_lost(1);
     let a = w.node(0).account.unwrap();
     let x = make_actor(&mut w, 0, a, "x1");
     let d = make(&mut w, 0, x, "d1");
@@ -282,6 +284,7 @@ fn the_publics_removal_ends_what_it_alone_gave() {
 #[test]
 fn the_public_granted_again_is_read_again() {
     let mut w = crate::harness::contacts();
+    w.expect_lost(1);
     let a = w.node(0).account.unwrap();
     let [u, p] = ["u", "p"].map(|v| make(&mut w, 0, a, v));
     w.write(0, |e| {
@@ -311,6 +314,7 @@ fn the_public_granted_again_is_read_again() {
 #[test]
 fn a_node_keeping_a_thing_in_a_blind_store_takes_the_publics_claim_at_its_head() {
     let mut w = crate::harness::contacts();
+    w.expect_lost(1);
     let a = w.node(0).account.unwrap();
     let x = make(&mut w, 0, a, "x");
     w.write(0, |e| e.grant(&x, &Tid::PUBLIC, &grant(Role::Read))).unwrap();

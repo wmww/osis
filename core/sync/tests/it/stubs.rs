@@ -120,6 +120,7 @@ fn a_public_thing_referenced_is_read_by_the_referrers_reader() {
 fn a_holder_named_only_by_the_roster_not_held_opens_it() {
     let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
     let (mut w, u) = redeemed(|w, u| {
+    w.expect_lost(1);
         x = make(w, "x1");
         r = make(w, "r");
         set_role(w, x, r, Some(Role::Read));
@@ -462,6 +463,7 @@ fn a_sync_holder_opens_no_box_of_a_holder_whose_keys_it_reads() {
 fn a_holder_removed_from_a_shared_holder_settles() {
     let (mut x, mut r) = (Tid::PUBLIC, Tid::PUBLIC);
     let (mut w, u) = redeemed(|w, u| {
+    w.expect_lost(1);
         x = make(w, "x1");
         r = make(w, "r");
         let z = make(w, "z");
