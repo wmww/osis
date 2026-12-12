@@ -233,7 +233,7 @@ pub(crate) fn purged_keep(core: &State, c: &CommitId, ai: usize) -> u64 {
     due.map_or(keep, |t| keep.min(t))
 }
 
-/// The listing ends table (notes/verdicts-design.md, stratum 5): per drop table subject
+/// The listing ends table (notes/engine-verdicts.md, stratum 5): per drop table subject
 /// (`retention::drops::subject`), the latest of the times past which its listing may end with
 /// nothing held changing (`end`), which `Core::commit_changes` would not see: its commit's expiry
 /// (a purged part, gone already, is listed no more), a purge request's floor (a part it keeps
