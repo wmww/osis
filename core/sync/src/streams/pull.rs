@@ -1654,7 +1654,7 @@ impl Streams {
                     let at = if class == Class::Ephemeral { Source::Conn(conn) } else { src };
                     let kept = if self.no_row.contains(&(*s, *b)) {
                         false
-                    } else if held_here(ctx, s, b) || ctx.ground.holds(b) {
+                    } else if held_here(ctx, s, b) || (ctx.store.holding(s).is_some_and(Holding::opens) && ctx.ground.holds(b)) {
                         ops.push((at, Op::Add(*s, *b, None)));
                         true
                     } else {

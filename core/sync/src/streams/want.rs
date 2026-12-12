@@ -91,8 +91,9 @@ fn judge(ctx: &mut Ctx, known: &super::Known, s: &Unit, b: &BlobId) -> Want {
         return Want::No;
     }
     // a blob the engine knows (of a commit it holds or judged, or linked) is judged by its
-    // commit's body (`read`)
-    if ctx.ground.holds(b) {
+    // commit's body (`read`) where this node opens S; one keeping S in a blind store judges no
+    // body, so knowing the blob (a role entry under S's thing unit) says nothing of S's entry
+    if holding.opens() && ctx.ground.holds(b) {
         return Want::No;
     }
     let Some((_, (wrap, stamp))) = known.announcements(s, b).into_iter().next() else { return Want::No };

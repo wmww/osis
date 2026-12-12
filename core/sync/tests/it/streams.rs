@@ -1816,6 +1816,38 @@ fn a_moved_head_shows_a_refused_entry_again() {
     assert_eq!(anew(&p, pulls), 0, "a head move pulls nothing from the start");
 }
 
+// spec/sync-judgement.md §4 (Rows, Wants): a node keeping S in a blind store judges no body, so
+// its engine knowing a refused entry's blob (a role entry it took under S's thing unit) leaves
+// the row's want to S's head: the entry is taken once the head moves (world seed 948405899507:
+// the store learned the blob as a stub before its head moved, wanted nothing and never kept
+// the entry). `known_late`: the blob comes to be known after the row is announced (the want
+// judged again), else before it is shown (the row written announced).
+fn a_known_blob_refused_in_a_blind_store(known_late: bool) {
+    let (mut p, k) = Pair::kept();
+    let x = k.stamped(&mut p.a, 500, false);
+    if !known_late {
+        p.b.table.taken.insert(x);
+    }
+    p.join(k.id);
+    p.run();
+    let held = |p: &Pair| p.b.store.entry(&k.id, &x).unwrap().is_some();
+    assert!(!held(&p), "refused under its head");
+    p.b.table.taken.insert(x);
+    p.b.store.serve(&k.child(1, 0xee));
+    p.run();
+    assert!(held(&p), "taken once its head moved (known late: {known_late})");
+}
+
+#[test]
+fn a_blob_known_after_its_row_leaves_a_blind_stores_want_to_its_head() {
+    a_known_blob_refused_in_a_blind_store(true);
+}
+
+#[test]
+fn a_blob_known_before_it_is_shown_leaves_a_blind_stores_row_announced() {
+    a_known_blob_refused_in_a_blind_store(false);
+}
+
 // spec/sync-streams.md §4 (Refused), §3 (Durability): n peers each told a code 1 refusal, none
 // connected now and their records out of memory: a head move pulls S anew at each from its
 // record's rows and holds no place in memory after (a place lasts while its record is in memory),
